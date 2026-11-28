@@ -117,8 +117,16 @@ export interface WakeRainSourcesOptions {
     readonly impacts: readonly WakeRainImpact[];
     readonly grid: WakeRainGrid;
     readonly dt: number;
+    readonly water?: WakeRainWater;
     readonly cell?: Precipitation['cell'];
     readonly metresPerCell?: number;
+}
+
+export interface WakeRainWater {
+    readonly density?: number;
+    readonly gravity?: number;
+    readonly surfaceTension?: number;
+    readonly dropSurfaceTension?: number;
 }
 
 export interface WakeSample {
@@ -171,9 +179,9 @@ export function bakeWakeHullMask(mesh: HullMesh, grid: WakeHullMaskGrid, transfo
 
 export function wakeRainEquivalentDrop(x: number, z: number, { rate, impactRate, energyFlux }: Pick<HydrometeorSample, 'rate' | 'impactRate' | 'energyFlux'>): WakeRainDrop | undefined;
 
-export function wakeRainSource(drop: WakeRainDrop, grid: WakeRainGrid, dt: number): SeaSource;
+export function wakeRainSource(drop: WakeRainDrop, grid: WakeRainGrid, dt: number, water?: WakeRainWater): SeaSource;
 
-export function wakeRainSources({ precipitation, impacts, grid, dt, cell, metresPerCell }: WakeRainSourcesOptions): (midpoint: number) => readonly SeaSource[];
+export function wakeRainSources({ precipitation, impacts, grid, dt, water, cell, metresPerCell }: WakeRainSourcesOptions): (midpoint: number) => readonly SeaSource[];
 
 // Not exported from this entry, but used by the exports above:
 

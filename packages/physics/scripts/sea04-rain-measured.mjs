@@ -177,7 +177,7 @@ async function runCase(diameterMillimetres, terminalSpeed, water, { density, sur
     density: 1000, // §II, all drops were tap water.
   };
   const wake = await WakeSolver.load({ signal: AbortSignal.timeout(10_000) });
-  const impact = wakeRainSource(drop, grid, 1 / rate);
+  const impact = wakeRainSource(drop, grid, 1 / rate, { density, gravity, surfaceTension, dropSurfaceTension: 0.07 });
   const world = new PhysicsWorld({
     rate: { num: rate, den: 1 },
     gravity: [0, -gravity, 0],

@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22183321,
+  "total": 22184276,
   "history": [
     {
       "date": "2026-10-24",
@@ -16110,6 +16110,12 @@
       "commit": "hydro-01-native-swe-stages",
       "reason": "HYDRO-01 @margoengine/physics/hydro 22362 to 27043 B gzip, ceiling 22723 to 27855 B. The entry stages depth, momentum and coupled fields and optionally dispatches both SSP Runge–Kutta stages. A split would duplicate step, forcing and frame setup. Separate optional native assets load only for their selected participant count. No core or stage bytes.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "sea-04-drop-energy-bound",
+      "reason": "SEA-04 @margoengine/physics/sea 18220 to 19147 B gzip, ceiling 18767 to 19722 B. Bound the rain pressure footprint with the exact quadrature shared by the wake. A split would duplicate the disk weights and grid validation. Core and stage receive zero bytes.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17027,7 +17033,7 @@
     "@margoengine/physics/room-sound": 9139,
     "@margoengine/physics/runoff": 7186,
     "@margoengine/physics/schooling": 5102,
-    "@margoengine/physics/sea": 18767,
+    "@margoengine/physics/sea": 19722,
     "@margoengine/physics/seakeeping": 54745,
     "@margoengine/physics/sediment": 8037,
     "@margoengine/physics/seismic": 8556,

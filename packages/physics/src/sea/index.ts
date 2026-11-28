@@ -30,5 +30,6 @@ export {
   type WakeRainGrid,
   type WakeRainImpact,
   type WakeRainSourcesOptions,
+  type WakeRainWater,
 } from './wake-rain.js';
 export { SUBMERGED_WAKE_LAYOUT, SUBMERGED_WAKE_WORDS, type SubmergedWakeSource } from './submerged-wake.js';

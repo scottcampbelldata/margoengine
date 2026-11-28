@@ -11671,7 +11671,13 @@ wavelength RMS is 1.30%, compared with 22.36% for the gravity-only control. The 
 reported wavelength precision is 0.4%, so the comparison retains a measurable discrepancy.
 
 Each native transform copies the real grid and its half spectrum once. A source-free gravity step uses three forward and two inverse transforms. Submerged source bands and stored water velocities add the transforms reported by `fftWork()`. With the optional native plan, 1, 2 or 4 participants advance the independent complex modes in disjoint ranges. A mode's real and imaginary values use f64x2. Coefficients retain the existing pinned functions. The FFT order stays fixed. Modal workspace, including half spectra, uses 80 B per gravity mode or 128 B per gravity–capillary/current mode. Working memory holds two f64 candidate state grids, plus one extra bank for each enabled velocity and breaking field. The stored state and registry layouts stay compatible. The optional FFT and modes asset is 11,513 B gzip, and the shared modes asset is 626 B gzip. The shared asset loads for 2 or 4 participants. Rain contact locations and times come from the caller. Each pulse
-models linear impulse and deposition over one wake tick.
+models linear impulse and deposition over one wake tick. The sampled footprint begins at the
+larger of the drop radius and one cell and expands until the discrete energy bound holds.
+Use the receiving water's gravity, density and surface tension in the rain source configuration.
+The bound applies to each impact in initially quiescent water. Simultaneous impacts or pre-existing
+waves can exchange energy with the source. The method does not model delayed crown and stalk collapse
+or set the measured fraction of impact energy radiated as ring waves. The sea entry grows from
+18,220 to 19,147 B gzip. Its optional entry ceiling is 19,722 B.
 
 The opt-in crest field publishes a resolved onset estimate. It rejects crests without a
 trackable normal direction or displacement, and reports total rows even if the published

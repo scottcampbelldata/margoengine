@@ -3720,10 +3720,13 @@ console.log(Number.isFinite(wake.sample(0.02, 0).height));
 Use `await WakeSolver.load({ signal, threads: 1 })` for the optional Rust SIMD transforms and mode advance. Participants include the caller. Use 2 or 4 in a cross-origin-isolated browser to join workers for the independent gravity or gravity–capillary modes. The FFT keeps its own arena. Scalar and native steps publish the same accepted grid and registry layouts. `fftWork()` reports transform copies, and `readNativeWork()` reports the last accepted modal rows and pairs. Dispose the loaded solver after stopping its world. Incoming fields use the wake’s signed cell, and each source region is read in its owning memory.
 
 For measured or authored drops, `wakeRainSource` deposits the drop's volume and downward
-impulse in one wake step. When ATMO-04 supplies the local precipitation, pass recorded
-contact positions and times to `wakeRainSources` to derive the equivalent drop from its
-rain mass and energy flux. Both use metres and seconds. Give the impact a complete
-footprint inside the grid and use surface tension to resolve the propagating capillary rings.
+impulse in one wake step. It expands the pressure footprint when the drop disk could give
+initially still water more linear wave energy than the drop brings in. When ATMO-04 supplies
+the precipitation, pass contact positions and times to `wakeRainSources` to derive the drop
+from its local mass and energy fluxes. Both use metres and seconds. Pass the receiver's density,
+gravity and surface tension in the fourth argument or the callback's `water` option. Defaults
+are 1000 kg/m³, 9.81 m/s² and 0.073 N/m, with drop surface tension 0.073 N/m. Give each impact
+enough surrounding grid for the whole footprint and use capillary dispersion for the rings.
 
 ```ts
 import { WakeSolver, wakeRainSource } from 'margoengine/physics/sea';
@@ -3736,6 +3739,7 @@ const world = new PhysicsWorld({ rate: { num: 60, den: 1 } }).add(wake, {
   cells: grid.cells,
   cellSize: grid.cellSize,
   sponge: 0,
+  density: 1000,
   surfaceTension: 0.073,
   kinematicViscosity: 1e-6,
   sources: (t) => t < 1 / 60 ? [wakeRainSource(drop, grid, 1 / 60)] : [],

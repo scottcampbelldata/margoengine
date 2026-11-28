@@ -44,6 +44,11 @@ export interface WakeSourceGrid {
   readonly z0: number;
 }
 
+/** The shared raised-cosine weight inside the radius of a wake source. */
+export function wakeDiskWeight(r: number, radius: number): number {
+  return 0.5 * (1 + cos((PI * r) / radius));
+}
+
 /** Scatter a raised cosine with unit area integral for flux. Pressure uses the peak, not that normalization. */
 export function wakePatch(
   grid: WakeSourceGrid,
@@ -68,7 +73,7 @@ export function wakePatch(
           pz = z0 + (j + 0.5) * dx - z,
           r = Math.sqrt(px * px + pz * pz);
         if (r < radius) {
-          const b = 0.5 * (1 + cos((PI * r) / radius));
+          const b = wakeDiskWeight(r, radius);
           if (pass === 0) weight += b * dx * dx;
           else {
             if (press) press[i + nx * j]! += pressure * b;
