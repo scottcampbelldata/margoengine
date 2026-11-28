@@ -38,7 +38,7 @@ import { implicitWrench, type Wrench } from './held.js';
 /** The air's loads in a `PhysicsWorld`: `world.add(new AirSolver(), {physics})`, coupled air before rigid. */
 export { AirSolver, type AirSolverParams } from './world/solvers/air.js';
 import { add, crossOf, dot, flatPlate, latticeLoads, scale, sub } from './lattice.js';
-import { rotateVec, type Vec3 } from './math.js';
+import { abs, fitsFloat32, rotateVec, type Vec3 } from './math.js';
 import type { Physics, PhysicsAttachment } from './physics.js';
 
 const DEGREE = 0.017453292519943295;
@@ -76,7 +76,7 @@ function flightCell(value: unknown): asserts value is Vec3 {
 
 function checkWrench(force: Vec3, torque: Vec3): void {
   for (let axis = 0; axis < 3; axis++)
-    if (!Number.isFinite(Math.fround(force[axis]!)) || !Number.isFinite(Math.fround(torque[axis]!)))
+    if (!fitsFloat32(force[axis]!) || !fitsFloat32(torque[axis]!))
       throw flightRange(
         'The flight force or torque exceeds the rigid force range. Reduce speed, area or the load arm.',
       );
@@ -197,7 +197,11 @@ function unit(v: Vec3, label: string): Vec3 {
   flightVector(v, label);
   const length = hypot(v[0], v[1], v[2]);
   if (length > 0 && Number.isFinite(length)) return [v[0] / length, v[1] / length, v[2] / length];
-  const magnitude = Math.max(Math.abs(v[0]), Math.abs(v[1]), Math.abs(v[2]));
+  let magnitude = 0;
+  for (let axis = 0; axis < 3; axis++) {
+    const size = abs(v[axis]!);
+    if (size > magnitude) magnitude = size;
+  }
   if (magnitude === 0) throw flightInput(label + ' must be nonzero. Pass a direction of any finite length.');
   const x = v[0] / magnitude,
     y = v[1] / magnitude,
@@ -661,7 +665,7 @@ export class RotorForce implements PhysicsAttachment, AirLoad {
       pitchAt = (r: number) => (typeof this.options.pitch === 'function' ? this.options.pitch(r) : this.options.pitch),
       spin = omega < 0 ? -omega : omega,
       dr = (radius - hubRadius) / stations,
-      reach = spin * radius + Math.abs(inflow) + 1;
+      reach = spin * radius + abs(inflow) + 1;
     if (!(dr > 0 && Number.isFinite(reach)))
       throw flightRange('The annulus spacing or tip speed is unrepresentable. Rescale the rotor or reduce its speed.');
     let thrust = 0,

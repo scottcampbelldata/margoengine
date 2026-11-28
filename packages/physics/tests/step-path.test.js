@@ -13,6 +13,7 @@ const stepFiles = [
   'kernel.ts',
   'physics.ts',
   'body.ts',
+  'math.ts',
   'joints.ts',
   'kernel-shapes.ts',
   'hull.ts',

@@ -6,7 +6,7 @@
 // same way: a world and Physics stepped alone are the same bits.
 import { MargoError } from '@margoengine/math/errors';
 import type { PhysicsBody } from './body.js';
-import type { Vec3 } from './math.js';
+import { fitsFloat32, roundFloat32, type Vec3 } from './math.js';
 import type { Physics, PhysicsAttachment } from './physics.js';
 
 /** An air load the hold steps: it computes its load for a step of `dt` and hands it to {@link AirHold.hold}. */
@@ -20,7 +20,7 @@ const ENTRY = 18;
 const holds = new WeakMap<Physics, AirHold>();
 
 function requireRigidLoad(value: number): void {
-  if (!Number.isFinite(Math.fround(value)))
+  if (!fitsFloat32(value))
     throw new MargoError(
       'failed',
       'Combined air loads exceed the rigid force range. Reduce the loads or their moment arms. See https://margoengine.com/errors#physics-flight',
@@ -126,7 +126,7 @@ export class AirHold implements PhysicsAttachment {
       for (let k = 0; k < 6; k++) {
         const column = columns[k]!;
         const row = body.row;
-        const staged = Math.fround(entry[k]! + entry[6 + k]!);
+        const staged = roundFloat32(entry[k]! + entry[6 + k]!);
         // Recover the exact original f32 even when a very large load rounded it out of the recorded difference.
         column[row] = column[row] === staged ? entry[k]! : column[row]! - entry[12 + k]!;
       }

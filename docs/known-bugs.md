@@ -8015,6 +8015,15 @@ Run `node packages/physics/scripts/space02-celestial-measured.mjs`. The default 
   `tests/step-path.test.js` lists `fields.ts`, and `npm run check:pinned-math` (in verify) refuses host transcendentals
   and `**` in the world, its solvers and their fields. Regression: `packages/physics/tests/step-path.test.js`.
 
+### Fixed 2026-11-28: flight and sail step code used host Math (KB-PHYS-FLIGHTMATH1, physics)
+
+- **Repro:** `packages/physics/tests/step-path.test.js` flags host calls in `flight.ts`, `air-hold.ts`, `sail.ts` and
+  `lattice.ts` after the air-load validation and SIMD wing changes.
+- **Fix:** The aerodynamic functions use `@margoengine/math/pinned`. Air-load validation and restoration use the same
+  binary32 conversion as the kernel columns, and the native lattice uses the same integer panel indexing as the
+  TypeScript lattice. The step-path test also checks the shared numeric helpers.
+  [ECMA-262, NumericToRawBytes](https://tc39.es/ecma262/#sec-numerictorawbytes).
+
 ### Fixed 2026-11-25: a crowd agent heading straight through a corner of the navmesh border crept toward it and never passed (KB-CROWD-WALLEND1, navmesh)
 
 - **Repro:** `packages/navmesh/test/crowd-walls.test.js` "an agent aimed at a border corner passes it": a 2 m pillar in a

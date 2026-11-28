@@ -11,7 +11,7 @@
 // induced velocity is Biot-Savart's closed form (Ranneberg, eq. 2) and a leg to infinity its limit (eq. 3).
 import { hypot, sin } from '@margoengine/math/pinned';
 import type { WingLatticeKernel } from './flight/lattice-kernel.js';
-import type { Vec3 } from './math.js';
+import { abs, type Vec3 } from './math.js';
 
 /** A lattice surface: its corners and, per panel (c + nc s), the air relative to it and the air's density. */
 export interface LatticeSurface {
@@ -70,6 +70,7 @@ export function latticeLoads(
   const { nc, ns, relative, density, profileDrag = 0 } = surface,
     n = nc * ns,
     at = (c: number, s: number) => surface.corner(c, s),
+    spanOf = (panel: number) => (panel - (panel % nc)) / nc,
     boundA: Vec3[] = [],
     boundB: Vec3[] = [],
     colloc: Vec3[] = [],
@@ -103,7 +104,7 @@ export function latticeLoads(
     // The horseshoe of panel m, unit circulation: from far down the wake to the trailing edge, along the chord to the bound
     // segment, across it, back along the chord and down the wake.
     horseshoe = (m: number, point: Vec3): Vec3 => {
-      const s = (m - (m % nc)) / nc,
+      const s = spanOf(m),
         tA = at(nc, s),
         tB = at(nc, s + 1);
       let u = semiInfinite(tA, wake, point, -1);
@@ -120,8 +121,8 @@ export function latticeLoads(
   let inducedByNative: Float64Array | undefined;
   let answer: Float64Array | null = null;
   if (native) {
-    const trailA = boundA.map((_, m) => at(nc, Math.floor(m / nc)));
-    const trailB = boundA.map((_, m) => at(nc, Math.floor(m / nc) + 1));
+    const trailA = boundA.map((_, m) => at(nc, spanOf(m)));
+    const trailB = boundA.map((_, m) => at(nc, spanOf(m) + 1));
     const result = native.solve(
       { boundA, boundB, trailA, trailB, collocation: colloc, normal, points, stalled, relative, speeds, wake },
       slopes,
@@ -175,11 +176,6 @@ export function latticeLoads(
     if (slope && answer) slope[m] = density[m]! * abs(dot(lift, nm)) * abs(answer[m]!);
   }
   return { forces, points, circulation: gamma, ...(slope ? { slopes: slope } : {}) };
-}
-
-/** |x|. */
-function abs(x: number): number {
-  return x < 0 ? -x : x;
 }
 
 /** The diagonal of the inverse, by in-place partial-pivot elimination of the owned n by n row-major matrix. */

@@ -21,7 +21,7 @@ import type { FlowCell, FlowField, FlowSample } from '@margoengine/math/fields';
 import type { WindForceFrame } from './fields.js';
 import type { WingLatticeKernel, WingLatticeWorkCounts, WingLatticeWorkerWork } from './flight/lattice-kernel.js';
 import { add, flatPlate, latticeLoads, scale, sub } from './lattice.js';
-import type { Vec3 } from './math.js';
+import { fitsFloat32, type Vec3 } from './math.js';
 import type { Physics, PhysicsAttachment } from './physics.js';
 import type { SoftBody } from './soft.js';
 
@@ -236,7 +236,7 @@ export class SailForce implements PhysicsAttachment {
         const given = free ? scale(impulse[k]!, 1 / (1 + (slope / mass) * dt)) : impulse[k]!;
         if (
           !given.every(Number.isFinite) ||
-          (free && given.some((v, axis) => !Number.isFinite(Math.fround(velocities[3 * particle + axis]! + v / mass))))
+          (free && given.some((v, axis) => !fitsFloat32(velocities[3 * particle + axis]! + v / mass)))
         )
           throw sailError(
             'Use a smaller time step or wind speed so every sail impulse fits the cloth velocity columns.',

@@ -6,6 +6,24 @@ export type Vec3 = readonly [number, number, number];
 /** A quaternion [x, y, z, w]. */
 export type Quat = readonly [number, number, number, number];
 
+const single = new Float32Array(1);
+
+/** Round to binary32 exactly as a store to the kernel's float32 columns does (ECMA-262, NumericToRawBytes). */
+export function roundFloat32(value: number): number {
+  single[0] = value;
+  return single[0]!;
+}
+
+/** Whether a value stays finite when stored in a kernel float32 column. */
+export function fitsFloat32(value: number): boolean {
+  return Number.isFinite(roundFloat32(value));
+}
+
+/** Absolute value with a positive zero. */
+export function abs(value: number): number {
+  return value < 0 ? -value : value + 0;
+}
+
 export const vec = (v: Vec3 | undefined, fallback: Vec3 = [0, 0, 0]): { x: number; y: number; z: number } => {
   const [x, y, z] = v ?? fallback;
   return { x, y, z };
