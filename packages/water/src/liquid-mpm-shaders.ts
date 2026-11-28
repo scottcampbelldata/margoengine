@@ -1,5 +1,5 @@
 // WGSL of GPULiquid (`@margoengine/water/liquid`): the five compute passes of one MLS-MPM substep, the accurate profile's
-// pressure projection and the debug view.
+// staggered passes and pressure projection, and the debug view.
 // The step is the CPU twin's (liquid-mpm-sim.ts) in f32, pass for pass. Buffers:
 // - particles: per particle five vec4f, (x, y, z, density ratio), (vx, vy, vz, liquid), the APIC matrix C row by row in
 //   the next nine floats and the particle's colour in the last three;
@@ -165,6 +165,16 @@ fn splineCover(t: f32) -> f32 {
 }
 `;
 
+/** The adhesion profile: 1 within half the reach of a surface, a cubic Hermite step down to 0 at the reach. */
+const ADHESION = /* wgsl */ `
+fn adhesionKernel(d: f32, reach: f32) -> f32 {
+  if (d >= reach) { return 0.0; }
+  if (d <= 0.5 * reach) { return 1.0; }
+  let t = (d - 0.5 * reach) / (0.5 * reach);
+  return (1.0 - t) * (1.0 - t) * (1.0 + 2.0 * t);
+}
+`;
+
 /**
  * Collider distance shared by the stress, grid update and G2P passes; `binding` is where the pass binds the mesh fields.
  */
@@ -255,14 +265,7 @@ fn distanceTo(k: u32, x: vec3f) -> f32 {
   if (u32(c.center.w + 0.5) == 4u) { return meshSample(c, rotateQ(vec4f(-c.rot.xyz, c.rot.w), x - c.center.xyz)); }
   return collide(k, x).w;
 }
-// The adhesion profile: 1 within half the reach of a surface, a cubic Hermite step down to 0 at the reach.
-fn adhesionKernel(d: f32, reach: f32) -> f32 {
-  if (d >= reach) { return 0.0; }
-  if (d <= 0.5 * reach) { return 1.0; }
-  let t = (d - 0.5 * reach) / (0.5 * reach);
-  return (1.0 - t) * (1.0 - t) * (1.0 + 2.0 * t);
-}
-// The velocity of collider k's surface at x.
+${ADHESION}// The velocity of collider k's surface at x.
 fn bodyVelocity(k: u32, x: vec3f) -> vec3f {
   let c = sim.colliders[k];
   return c.vel.xyz + cross(c.ang.xyz, x - c.center.xyz);
@@ -316,14 +319,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 }
 `;
 
-/**
- * P2G, stress: density from the grid's mass, with the walls mirrored and the colliders read as liquid at rest, Tait
- * pressure (zero below rest density) and the viscous stress, scattered as -dt vol sigma D^-1 d.
- */
-export const LIQUID_STRESS_WGSL = /* wgsl */ `${HEADER}${collideWGSL(3)}
-@group(0) @binding(1) var<storage, read_write> particles: array<Particle>;
-@group(0) @binding(2) var<storage, read_write> grid: array<atomic<i32>>;
-@group(0) @binding(4) var<storage, read> tally: array<u32>;
+/** The particle's density over rest density for the stress passes, which bind the grid's sums as atomics. */
+const WALL_MASS = /* wgsl */ `
 // The grid's mass at node n plus its mirrors across the walls, in particles.
 fn wallMass(n: vec3u) -> f32 {
   let m = vec3u(mirror(0u, n.x), mirror(1u, n.y), mirror(2u, n.z));
@@ -341,19 +338,15 @@ fn wallMass(n: vec3u) -> f32 {
   }
   return f32(sum) / FIXED;
 }
-${SPLINE_COVER}
-@compute @workgroup_size(256)
-fn main(@builtin(global_invocation_id) id: vec3u) {
-  if (id.x >= tally[0]) { return; }
-  let p = particles[id.x];
-  if (p.pos.w < 0.0) { return; }
+// The particle's density over rest density: the grid's mass interpolated back, with the walls mirrored and the
+// colliders within reach read as liquid at rest.
+fn densityRatio(p: Particle) -> f32 {
   let s = stencil(p.pos.xyz);
   let hc = sim.boxMax.w;
   var near = 0u;
   for (var k = 0u; k < sim.counts.z; k++) {
     if (distanceTo(k, p.pos.xyz) < GHOST_REACH * hc) { near |= 1u << k; }
   }
-  // The particle's density: the grid's mass interpolated back, in particles per cell.
   var rho = 0.0;
   for (var c = 0u; c < 3u; c++) {
     for (var b = 0u; b < 3u; b++) {
@@ -372,7 +365,27 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       }
     }
   }
-  let ratio = rho / sim.invCell.w;
+  return rho / sim.invCell.w;
+}
+`;
+
+/**
+ * P2G, stress: density from the grid's mass, with the walls mirrored and the colliders read as liquid at rest, Tait
+ * pressure (zero below rest density) and the viscous stress, scattered as -dt vol sigma D^-1 d.
+ */
+export const LIQUID_STRESS_WGSL = /* wgsl */ `${HEADER}${collideWGSL(3)}
+@group(0) @binding(1) var<storage, read_write> particles: array<Particle>;
+@group(0) @binding(2) var<storage, read_write> grid: array<atomic<i32>>;
+@group(0) @binding(4) var<storage, read> tally: array<u32>;
+${WALL_MASS}
+${SPLINE_COVER}
+@compute @workgroup_size(256)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  if (id.x >= tally[0]) { return; }
+  let p = particles[id.x];
+  if (p.pos.w < 0.0) { return; }
+  let s = stencil(p.pos.xyz);
+  let ratio = densityRatio(p);
   particles[id.x].pos.w = ratio;
   let capped = min(ratio, MAX_RATIO);
   // Tait: vol * p = c^2 / gamma * (r^gamma - 1) / r, times dt in k4.w; no pressure below rest density.
@@ -598,8 +611,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 }
 `;
 
-/** G2P: velocity and APIC C = sum w v (D^-1 d)^T, advection, out of the colliders (counted), inside the walls. */
-export const LIQUID_G2P_WGSL = /* wgsl */ `${HEADER}${collideWGSL(4)}
+/** G2P of the fast profile, or of the accurate one's staggered grid. */
+const g2p = (mac: boolean) => /* wgsl */ `${HEADER}${collideWGSL(4)}${mac ? MAC : ''}
 @group(0) @binding(1) var<storage, read_write> particles: array<Particle>;
 @group(0) @binding(2) var<storage, read> grid: array<vec4i>;
 @group(0) @binding(3) var<storage, read_write> forces: array<atomic<i32>>;
@@ -629,12 +642,37 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
           around += weight * bitcast<f32>(more.x);
           tint += weight * vec3f(more.yzw) / FIXED;
         }
-        v += weight * gv;
+        ${
+          mac
+            ? ''
+            : `v += weight * gv;
         b0 += weight * gv.x * kd;
         b1 += weight * gv.y * kd;
-        b2 += weight * gv.z * kd;
+        b2 += weight * gv.z * kd;`
+        }
       }
     }
+  }
+  ${
+    mac
+      ? `// Each component from its own faces; a face past a wall reads its mirror image.
+  for (var e = 0u; e < 3u; e++) {
+    let fs = faceStencil(p.pos.xyz, e);
+    var row = vec3f(0.0);
+    for (var c = 0u; c < 3u; c++) {
+      for (var b = 0u; b < 3u; b++) {
+        for (var a = 0u; a < 3u; a++) {
+          let o = vec3u(a, b, c);
+          let t = tap(fs, e, o);
+          let u = pick(fs, a).x * pick(fs, b).y * pick(fs, c).z * t.s * bitcast<vec4f>(grid[2u * t.n])[e];
+          v[e] += u;
+          row += u * offsetOf(fs, o) * sim.k4.xyz;
+        }
+      }
+    }
+    if (e == 0u) { b0 = row; } else if (e == 1u) { b1 = row; } else { b2 = row; }
+  }`
+      : ''
   }
   var x = p.pos.xyz + v * sim.origin.w;
   // A particle that entered a collider goes back to its surface and loses its speed into it; the body takes that.
@@ -672,19 +710,463 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 }
 `;
 
-// The accurate profile's pressure projection (the twin's `project` in liquid-mpm-sim.ts), on the grid after its update:
-// - nodes: per node two vec4f, (the cell density's share: mirrored weight over rest plus the colliders' cover, unused,
-//   unused, W) from the nodes pass, its xyz then reused for P W P^T D^T of the solve's direction; and (the holding
-//   collider's normal, code): code bits 0-3 the holding collider + 1, bit 4 inside a collider, bits 5-7 the velocity is
-//   set (projected, then each extrapolation layer);
-// - cells: per cell two vec4f, (x, r, d, q) of the conjugate gradient solve and (1 / diagonal, density over rest, type
-//   0 none or solid, 1 liquid, 2 air, unused);
+/** G2P: velocity and APIC C = sum w v (D^-1 d)^T, advection, out of the colliders (counted), inside the walls. */
+export const LIQUID_G2P_WGSL = g2p(false);
+
+// The accurate profile (the twin's staggered substep in liquid-mpm-sim.ts): velocity on a staggered grid (Harlow and
+// Welch 1965), component a on the faces across axis a, three faces per grid index (the ones that start at its node), and
+// a pressure projection on the cells between the nodes. Its buffers beside the fast profile's:
+// - faceMass: per index one vec4i, the fixed-point mass sums of its three faces;
+// - grid: as the fast profile's, but the momentum sums and then the velocity are the three faces' own components;
+// - faces: per index four vec4f from the boundary pass, (the faces' velocity after the colliders and walls, code),
+//   (W per face, the node's collider cover), (the share of each face a collider closes, the node's density share) and
+//   (the flow through each face for the cells' divergence, unused); code bits 0-2 mark a face open to the air, bits
+//   3-14 the collider + 1 that covers most of each face;
+// - cells: per cell three vec4f, (x, r, d, unused) of the conjugate gradient solve, (1 / diagonal, density over rest,
+//   type 0 none or solid, 1 solved, 2 air; flags: 1 under the liquid share of rest density, 2 covered by a collider)
+//   and (the new direction, A times it);
 // - solve: rz, alpha, beta, goal, iterations, done (1 once converged or at the cap), then the partial sums of each
 //   workgroup of 256 cells;
 // - args: the indirect dispatch sizes of the iteration passes (nodes, cells, one), zeroed once the solve converges.
 // Every sum is in a fixed order (a workgroup's tree, then one workgroup over the partials), so the solve repeats exactly.
 
-/** The projection's shared declarations: the cell grid and the node and cell records. */
+/** The staggered grid's shared functions: a component's face stencil and the mirror image of a face past a wall. */
+const MAC = /* wgsl */ `
+// A face holds liquid from this mass up, in fixed-point units.
+const FACE_MASS: i32 = 16;
+fn rowOf(p: Particle, a: u32) -> vec3f {
+  if (a == 0u) { return row0(p); }
+  if (a == 1u) { return row1(p); }
+  return row2(p);
+}
+// The stencil of component a's faces: the lattice half a cell along on the two axes the face is centred on.
+fn faceStencil(x: vec3f, a: u32) -> Stencil {
+  var shift = vec3f(0.5);
+  shift[a] = 0.0;
+  let g = (x - sim.origin.xyz) * sim.invCell.xyz - shift;
+  let hi = vec3f(sim.dims.xyz) - 3.0;
+  let b = clamp(floor(g - 0.5), vec3f(0.0), hi);
+  let f = g - b;
+  var s: Stencil;
+  s.base = vec3u(b);
+  s.f = f;
+  s.w0 = 0.5 * (1.5 - f) * (1.5 - f);
+  s.w1 = 0.75 - (f - 1.0) * (f - 1.0);
+  s.w2 = 0.5 * (f - 0.5) * (f - 0.5);
+  return s;
+}
+// The face of component a that stands for face i along axis b: itself inside the container, else its mirror image in
+// the wall (node i to 2 wall - i along its own axis, negative for the velocity's change of sign; cell i to
+// 2 wall - 1 - i along the others).
+fn foldFace(a: u32, b: u32, i: u32) -> i32 {
+  let lo = i32(PAD);
+  let hi = lo + i32(sim.cells[b]);
+  let k = i32(i);
+  if (a == b) {
+    if (k < lo) { return -(2 * lo - k); }
+    if (k > hi) { return -(2 * hi - k); }
+    return k;
+  }
+  if (k < lo) { return 2 * lo - 1 - k; }
+  if (k >= hi) { return 2 * hi - 1 - k; }
+  return k;
+}
+struct Tap {
+  // grid index of the face
+  n: u32,
+  // 1, or -1 for the mirror image of the component across a wall
+  s: f32,
+}
+fn tap(s: Stencil, a: u32, o: vec3u) -> Tap {
+  let i = s.base + o;
+  let f = vec3i(foldFace(a, 0u, i.x), foldFace(a, 1u, i.y), foldFace(a, 2u, i.z));
+  var t: Tap;
+  t.s = select(1.0, -1.0, any(f < vec3i(0)));
+  t.n = index3(vec3u(abs(f)));
+  return t;
+}
+// World position of the face of component a at grid index i.
+fn facePoint(i: vec3u, a: u32) -> vec3f {
+  var shift = vec3f(0.5);
+  shift[a] = 0.0;
+  return sim.origin.xyz + (vec3f(i) + shift) * sim.cell.xyz;
+}
+`;
+
+/** Zeroes the grid's and the faces' fixed-point sums. */
+export const LIQUID_MAC_CLEAR_WGSL = /* wgsl */ `${HEADER}
+@group(0) @binding(1) var<storage, read_write> grid: array<vec4i>;
+@group(0) @binding(2) var<storage, read_write> faceMass: array<vec4i>;
+@compute @workgroup_size(256)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  if (id.x >= sim.counts.y) { return; }
+  grid[2u * id.x] = vec4i(0);
+  grid[2u * id.x + 1u] = vec4i(0);
+  faceMass[id.x] = vec4i(0);
+}
+`;
+
+/**
+ * Staggered P2G: the weight, mass and colour sums to the nodes as the fast profile's, and each velocity component's
+ * mass and APIC momentum w m_p (v_a + C_a d) to its own faces (Jiang et al. 2015, section 5.3).
+ */
+export const LIQUID_MAC_P2G_WGSL = /* wgsl */ `${HEADER}${MAC}
+@group(0) @binding(1) var<storage, read> particles: array<Particle>;
+@group(0) @binding(2) var<storage, read_write> grid: array<atomic<i32>>;
+@group(0) @binding(3) var<storage, read_write> faceMass: array<atomic<i32>>;
+@group(0) @binding(4) var<storage, read> tally: array<u32>;
+@compute @workgroup_size(256)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  if (id.x >= tally[0]) { return; }
+  let p = particles[id.x];
+  if (p.pos.w < 0.0) { return; }
+  let mr = sim.kinds[min(u32(p.vel.w), 3u)].x;
+  let sn = stencil(p.pos.xyz);
+  for (var c = 0u; c < 3u; c++) {
+    for (var b = 0u; b < 3u; b++) {
+      for (var a = 0u; a < 3u; a++) {
+        let o = vec3u(a, b, c);
+        let weight = pick(sn, a).x * pick(sn, b).y * pick(sn, c).z;
+        let n = nodeOf(sn, o) * 8u;
+        atomicAdd(&grid[n], toFixed(weight, FIXED));
+        atomicAdd(&grid[n + 1u], toFixed(weight * mr, FIXED));
+        if (sim.surface.w > 0.0) {
+          atomicAdd(&grid[n + 5u], toFixed(weight * p.c2.y, FIXED));
+          atomicAdd(&grid[n + 6u], toFixed(weight * p.c2.z, FIXED));
+          atomicAdd(&grid[n + 7u], toFixed(weight * p.c2.w, FIXED));
+        }
+      }
+    }
+  }
+  for (var e = 0u; e < 3u; e++) {
+    let s = faceStencil(p.pos.xyz, e);
+    let row = rowOf(p, e);
+    for (var c = 0u; c < 3u; c++) {
+      for (var b = 0u; b < 3u; b++) {
+        for (var a = 0u; a < 3u; a++) {
+          let o = vec3u(a, b, c);
+          let weight = pick(s, a).x * pick(s, b).y * pick(s, c).z;
+          let t = tap(s, e, o);
+          atomicAdd(&faceMass[t.n * 4u + e], toFixed(weight * mr, FIXED));
+          atomicAdd(&grid[t.n * 8u + 2u + e], toFixed(t.s * weight * mr * (p.vel[e] + dot(row, offsetOf(s, o))), FIXED));
+        }
+      }
+    }
+  }
+}
+`;
+
+/**
+ * Staggered P2G, stress: the particle's density as the fast profile reads it (the walls mirrored, the colliders liquid at
+ * rest), and row a of the viscous stress scattered to component a's faces; the pressure is the projection's.
+ */
+export const LIQUID_MAC_STRESS_WGSL = /* wgsl */ `${HEADER}${collideWGSL(3)}${MAC}
+@group(0) @binding(1) var<storage, read_write> particles: array<Particle>;
+@group(0) @binding(2) var<storage, read_write> grid: array<atomic<i32>>;
+@group(0) @binding(4) var<storage, read> tally: array<u32>;
+${WALL_MASS}
+${SPLINE_COVER}
+@compute @workgroup_size(256)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  if (id.x >= tally[0]) { return; }
+  let p = particles[id.x];
+  if (p.pos.w < 0.0) { return; }
+  particles[id.x].pos.w = densityRatio(p);
+  let kv = sim.kinds[min(u32(p.vel.w), 3u)].y;
+  for (var e = 0u; e < 3u; e++) {
+    let s = faceStencil(p.pos.xyz, e);
+    let row = rowOf(p, e);
+    let col = vec3f(row0(p)[e], row1(p)[e], row2(p)[e]);
+    for (var c = 0u; c < 3u; c++) {
+      for (var b = 0u; b < 3u; b++) {
+        for (var a = 0u; a < 3u; a++) {
+          let o = vec3u(a, b, c);
+          let weight = pick(s, a).x * pick(s, b).y * pick(s, c).z;
+          let kd = offsetOf(s, o) * sim.k4.xyz;
+          let t = tap(s, e, o);
+          atomicAdd(&grid[t.n * 8u + 2u + e], toFixed(t.s * weight * -kv * (dot(row, kd) + dot(col, kd)), FIXED));
+        }
+      }
+    }
+  }
+}
+`;
+
+/** div T / sigma at a node, as the fast profile's grid update takes it from the normals pass's gradient of c. */
+const TENSION = /* wgsl */ `
+fn tension(i: vec3u) -> vec3f {
+  var f = vec3f(0.0);
+  for (var j = 0u; j < 3u; j++) {
+    let u = step3(i, j, true);
+    let d = step3(i, j, false);
+    let span = f32(u[j] - d[j]) * sim.cell[j];
+    let su = surf[index3(u)];
+    let sd = surf[index3(d)];
+    var e = vec3f(0.0);
+    e[j] = 1.0;
+    if (su.w > 0.0) { f += (su.w * e - su.xyz * (su[j] / su.w)) / span; }
+    if (sd.w > 0.0) { f -= (sd.w * e - sd.xyz * (sd[j] / sd.w)) / span; }
+  }
+  return f;
+}
+`;
+
+/**
+ * The staggered grid update: each face's velocity from its momentum and mass, gravity, surface tension (the mean of its
+ * four corner nodes' continuum surface force), the pointer, adhesion to the walls and the speed limit, on the face's own
+ * component at the face's own place. It reads no other index's record, so the boundary pass can.
+ */
+export const LIQUID_MAC_GRID_WGSL = /* wgsl */ `${HEADER}${ADHESION}${MAC}
+@group(0) @binding(1) var<storage, read_write> grid: array<vec4i>;
+@group(0) @binding(2) var<storage, read> faceMass: array<vec4i>;
+@group(0) @binding(3) var<storage, read> surf: array<vec4f>;
+${TENSION}
+@compute @workgroup_size(256)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  let node = id.x;
+  if (node >= sim.counts.y) { return; }
+  let raw = grid[2u * node];
+  let more = grid[2u * node + 1u];
+  let fm = faceMass[node];
+  let dt = sim.origin.w;
+  let rest = sim.invCell.w;
+  let weight = f32(raw.x) / FIXED;
+  let m = f32(raw.y) / FIXED;
+  // The mean mass of a particle here, in particle masses.
+  var ratio = 1.0;
+  if (weight > 0.0) { ratio = m / weight; }
+  let mom = vec3f(f32(raw.z), f32(raw.w), f32(more.x)) / FIXED;
+  let i = vec3u(node % sim.dims.x, (node / sim.dims.x) % sim.dims.y, node / sim.dims.w);
+  var v = vec3f(0.0);
+  for (var a = 0u; a < 3u; a++) {
+    let mf = f32(fm[a]) / FIXED;
+    if (mf <= 0.0) { continue; }
+    var u = mom[a] / mf + sim.gravity[a] * dt;
+    let x = facePoint(i, a);
+    if (sim.surface.x > 0.0) {
+      let b = (a + 1u) % 3u;
+      let c = (a + 2u) % 3u;
+      var f = 0.0;
+      for (var k = 0u; k < 4u; k++) {
+        var at = i;
+        at[b] += k & 1u;
+        at[c] += k >> 1u;
+        if (at[b] < sim.dims[b] && at[c] < sim.dims[c]) { f += 0.25 * tension(at)[a]; }
+      }
+      u += sim.surface.x * f * rest / max(mf, 0.25 * rest * ratio);
+    }
+    if (sim.counts.w != 0u) {
+      let e = x - sim.pointer.xyz;
+      let q = dot(e, e) / (sim.pointer.w * sim.pointer.w);
+      if (q < 1.0) { u += (sim.pointerVel[a] - u) * (1.0 - exp(-sim.pointerVel.w * (1.0 - q) * (1.0 - q) * dt)); }
+    }
+    if (sim.surface.y > 0.0) {
+      let reach = sim.surface.z;
+      u -= sim.surface.y * dt * (adhesionKernel(x[a] - sim.boxMin[a], reach) - adhesionKernel(sim.boxMax[a] - x[a], reach));
+    }
+    v[a] = clamp(u, -sim.cell.w, sim.cell.w);
+  }
+  grid[2u * node] = bitcast<vec4i>(vec4f(v, m));
+  grid[2u * node + 1u] = vec4i(bitcast<i32>(weight), more.yzw);
+}
+`;
+
+/**
+ * The staggered grid's boundaries (the twin's macBoundary): per face the colliders, the walls and the smooth walls'
+ * friction, then W (rest density over the face's density, the ghost-fluid free surface), the share of the face the
+ * colliders cover (the solid fraction of Batty et al. 2007, by the B-spline's cover), the flow through it and whether it
+ * is open to the air; per node its density share for the cells.
+ */
+export const LIQUID_MAC_BOUNDARY_WGSL = /* wgsl */ `${HEADER}${collideWGSL(3)}${SPLINE_COVER}${MAC}
+@group(0) @binding(1) var<storage, read> grid: array<vec4i>;
+@group(0) @binding(2) var<storage, read> faceMass: array<vec4i>;
+@group(0) @binding(4) var<storage, read_write> faces: array<vec4f>;
+@group(0) @binding(5) var<storage, read_write> forces: array<atomic<i32>>;
+${ADD_IMPULSE}
+// The sampling depths (sublayer, log law) in cells of a first-layer face that is theta full: a film on the wall under
+// the reflected B-spline, its thickness d from theta by four Newton steps below one cell and in closed form above it
+// (the twin's wallFilmDepth).
+fn wallFilmDepth(theta: f32) -> vec2f {
+  if (!(theta < 1.0)) { return vec2f(${7 / 12}, ${Math.exp((4 / 3) * Math.log(2) - 11 / 6)}); }
+  let t = max(theta, 1e-6);
+  var first: f32;
+  var logs: f32;
+  if (t <= ${5 / 6}) {
+    var d = t;
+    for (var k = 0u; k < 4u; k++) { d -= (d - d * d * d / 6.0 - t) / (1.0 - d * d / 2.0); }
+    let l = log(d);
+    let d3 = d * d * d;
+    first = d * d / 2.0 - d3 * d / 8.0;
+    logs = d * l - d - d3 * l / 6.0 + d3 / 18.0;
+  } else {
+    let w = pow(6.0 * (1.0 - t), ${1 / 3});
+    let d = 2.0 - w;
+    let l = log(d);
+    first = ${7 / 12} - w * w * w / 3.0 + w * w * w * w / 8.0;
+    logs = ${-17 / 18} + 0.5 * (4.0 * d * l - 4.0 * d - 2.0 * d * d * l + d * d + d * d * d * l / 3.0 - d * d * d / 9.0 + ${28 / 9});
+  }
+  return vec2f(first / t, exp(logs / t));
+}
+// Launder and Spalding's (1974) wall function at the sampling depths (the twin's wallFrictionVelocity).
+fn wallFrictionVelocity(u: f32, h: f32, nu: f32, depth: vec2f) -> f32 {
+  let yl = depth.x * h;
+  let yg = depth.y * h;
+  let laminar = sqrt(u * nu / yl);
+  let re = u * yg / nu;
+  if (re <= ${11.225 * 11.225}) { return laminar; }
+  var yp = 11.225;
+  for (var k = 0u; k < 10u; k++) {
+    let l = log(9.793 * yp);
+    yp -= (yp * l - 0.4187 * re) / (l + 1.0);
+  }
+  return max(laminar, yp * nu / yg);
+}
+// Component b at the face of component a at index i: the mean of the four b-faces round it that hold liquid, or none.
+fn other(i: vec3u, a: u32, b: u32, none: f32) -> f32 {
+  var sum = 0.0;
+  var k = 0.0;
+  for (var q = 0u; q < 4u; q++) {
+    if ((q & 1u) > i[a] || i[b] + (q >> 1u) >= sim.dims[b]) { continue; }
+    var at = i;
+    at[a] -= q & 1u;
+    at[b] += q >> 1u;
+    let n = index3(at);
+    if (faceMass[n][b] <= 0) { continue; }
+    sum += bitcast<vec4f>(grid[2u * n])[b];
+    k += 1.0;
+  }
+  if (k == 0.0) { return none; }
+  return sum / k;
+}
+@compute @workgroup_size(256)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  let node = id.x;
+  if (node >= sim.counts.y) { return; }
+  let i = vec3u(node % sim.dims.x, (node / sim.dims.x) % sim.dims.y, node / sim.dims.w);
+  let dt = sim.origin.w;
+  let rest = sim.invCell.w;
+  let hc = sim.boxMax.w;
+  let raw = bitcast<vec4f>(grid[2u * node]);
+  let weight = bitcast<f32>(grid[2u * node + 1u].x);
+  // The node: its weight with its mirrors across the walls and the colliders' cover, for the cells' density.
+  let mi = vec3u(mirror(0u, i.x), mirror(1u, i.y), mirror(2u, i.z));
+  var mirrored = 0.0;
+  for (var z = 0u; z < 2u; z++) {
+    if (z == 1u && mi.z == NONE) { continue; }
+    for (var y = 0u; y < 2u; y++) {
+      if (y == 1u && mi.y == NONE) { continue; }
+      for (var x = 0u; x < 2u; x++) {
+        if (x == 1u && mi.x == NONE) { continue; }
+        let at = vec3u(select(i.x, mi.x, x == 1u), select(i.y, mi.y, y == 1u), select(i.z, mi.z, z == 1u));
+        mirrored += bitcast<f32>(grid[2u * index3(at) + 1u].x);
+      }
+    }
+  }
+  var cover = 0.0;
+  let xn = sim.origin.xyz + vec3f(i) * sim.cell.xyz;
+  for (var k = 0u; k < sim.counts.z; k++) { cover += splineCover(-distanceTo(k, xn) / hc); }
+  var ratio = 1.0;
+  if (weight > 0.0) { ratio = raw.w / weight; }
+  let fm = faceMass[node];
+  let lo = vec3u(PAD);
+  let hi = vec3u(PAD) + sim.cells.xyz;
+  var vel = vec3f(0.0);
+  var wts = vec3f(0.0);
+  var shares = vec3f(0.0);
+  var flux = vec3f(0.0);
+  var code = 0u;
+  for (var a = 0u; a < 3u; a++) {
+    let b = (a + 1u) % 3u;
+    let c = (a + 2u) % 3u;
+    let mf = f32(fm[a]) / FIXED;
+    var v = raw[a];
+    let wallFace = i[a] <= lo[a] || i[a] >= hi[a];
+    let out = i[b] < lo[b] || i[b] >= hi[b] || i[c] < lo[c] || i[c] >= hi[c];
+    let x = facePoint(i, a);
+    var covered = 0.0;
+    var most = 0.0;
+    var who = 0u;
+    var bodyA = 0.0;
+    for (var k = 0u; k < sim.counts.z; k++) {
+      let hit = collide(k, x);
+      let ck = splineCover(-hit.w / hc);
+      covered += ck;
+      if (ck > most) {
+        most = ck;
+        who = k + 1u;
+        bodyA = bodyVelocity(k, x)[a];
+      }
+      let r = x - sim.colliders[k].center.xyz;
+      var e = vec3f(0.0);
+      e[a] = 1.0;
+      if (sim.surface.y > 0.0 && hit.w > 0.0 && mf > 0.0) {
+        // Adhesion to the collider: the liquid is pulled in along -n and the body takes the opposite pull.
+        let pull = sim.surface.y * dt * adhesionKernel(hit.w, sim.surface.z) * hit[a];
+        if (pull != 0.0) {
+          v -= pull;
+          addImpulse(k, r, e * (mf * pull));
+        }
+      }
+      if (hit.w >= 0.0) { continue; }
+      let body = bodyVelocity(k, x);
+      if (mf <= 0.0) {
+        // An empty face inside a body moves with it.
+        v = body[a];
+        continue;
+      }
+      var t = vec3f(0.0);
+      t[a] = v - body[a];
+      t[b] = other(i, a, b, body[b]) - body[b];
+      t[c] = other(i, a, c, body[c]) - body[c];
+      let vn = dot(t, hit.xyz);
+      if (vn >= 0.0) { continue; }
+      t -= vn * hit.xyz;
+      let lt = length(t);
+      var keep = 0.0;
+      if (lt > 1e-9) { keep = max(0.0, 1.0 - sim.colliders[k].half.w * -vn / lt); }
+      let nv = body[a] + t[a] * keep;
+      // The body takes the opposite of the liquid's change of momentum.
+      addImpulse(k, r, e * (-mf * (nv - v)));
+      v = nv;
+    }
+    // The open share of the face, closed under 0.02.
+    var alpha = 1.0 - min(covered, 1.0);
+    if (alpha < 0.02) { alpha = 0.0; }
+    if (wallFace || out) {
+      v = 0.0;
+    } else if (mf > 0.0) {
+      for (var q = 0u; q < 2u; q++) {
+        // A smooth wall across axis e: the first layer of faces along it takes its shear.
+        let e = select(b, c, q == 1u);
+        let third = select(c, b, q == 1u);
+        if (sim.walls[e] == 0.0 || (i[e] != lo[e] && i[e] + 1u != hi[e])) { continue; }
+        let ut = length(vec2f(v, other(i, a, third, 0.0)));
+        if (ut <= 0.0) { continue; }
+        let us = wallFrictionVelocity(ut, sim.cell[e], sim.walls.w, wallFilmDepth(mf / ratio / rest));
+        let volume = mf / ratio * sim.cell.x * sim.cell.y * sim.cell.z / rest;
+        v *= 1.0 - min(ut, us * us * sim.cell[a] * sim.cell[third] * dt / volume) / ut;
+      }
+    }
+    if (wallFace || out) {
+      shares[a] = 1.0;
+    } else {
+      if (alpha > 0.0) {
+        if (fm[a] >= FACE_MASS) { wts[a] = rest * alpha / mf; } else { code |= 1u << a; }
+      }
+      shares[a] = 1.0 - alpha;
+      flux[a] = alpha * v + (1.0 - alpha) * bodyA;
+      code |= who << (3u + 4u * a);
+    }
+    vel[a] = v;
+  }
+  faces[4u * node] = vec4f(vel, f32(code));
+  faces[4u * node + 1u] = vec4f(wts, cover);
+  faces[4u * node + 2u] = vec4f(shares, mirrored / rest + cover);
+  faces[4u * node + 3u] = vec4f(flux, 0.0);
+}
+`;
+
+/** The projection's shared declarations: the cell grid and its records. */
 const PROJECT = /* wgsl */ `
 // tolerance squared, volume rate over dt, most iterations, the liquid share of a cell
 @group(0) @binding(7) var<uniform> proj: vec4f;
@@ -693,21 +1175,11 @@ fn cellCount() -> u32 { let d = cellDims(); return d.x * d.y * d.z; }
 fn cellAt(c: vec3u) -> u32 { let d = cellDims(); return c.x + d.x * (c.y + d.y * c.z); }
 fn cellCoord(c: u32) -> vec3u { let d = cellDims(); return vec3u(c % d.x, (c / d.x) % d.y, c / (d.x * d.y)); }
 fn nodeCoord(n: u32) -> vec3u { return vec3u(n % sim.dims.x, (n / sim.dims.x) % sim.dims.y, n / sim.dims.w); }
-// A node on or past a wall keeps its velocity along that wall's normal.
-fn onWall(i: vec3u, a: u32) -> bool { return i[a] <= PAD || i[a] >= PAD + sim.cells[a]; }
-// 1 / (4 h) per axis: the weight of one corner in a cell's divergence.
-fn quarter() -> vec3f { return 0.25 * sim.invCell.xyz; }
-// P W P^T g at node n with its record b: the walls' and the holding collider's normal parts out, times W, out again.
-fn applyP(i: vec3u, b: vec4f, w: f32, g0: vec3f) -> vec3f {
-  var g = g0;
-  for (var a = 0u; a < 3u; a++) { if (onWall(i, a)) { g[a] = 0.0; } }
-  let held = (u32(b.w) & 15u) != 0u;
-  if (held) { g -= dot(g, b.xyz) * b.xyz; }
-  g *= w;
-  if (held) { g -= dot(g, b.xyz) * b.xyz; }
-  for (var a = 0u; a < 3u; a++) { if (onWall(i, a)) { g[a] = 0.0; } }
-  return g;
-}
+`;
+
+/** The operator's weight of the face of component a at grid index n: its open share times W. */
+const OPEN_W = /* wgsl */ `
+fn openW(n: u32, a: u32) -> f32 { return (1.0 - faces[4u * n + 2u][a]) * faces[4u * n + 1u][a]; }
 `;
 
 /** One workgroup's sum of 256 values in a fixed tree. */
@@ -724,63 +1196,17 @@ fn groupSum(lid: u32, v: f32) -> f32 {
 }
 `;
 
-/** Per node: W, the holding collider and its normal, inside a collider or not, and the density share for the cells. */
-export const LIQUID_PROJECT_NODES_WGSL = /* wgsl */ `${HEADER}${collideWGSL(3)}${PROJECT}
-@group(0) @binding(1) var<storage, read> grid: array<vec4i>;
-@group(0) @binding(2) var<storage, read_write> nodes: array<vec4f>;
-${SPLINE_COVER}
-@compute @workgroup_size(256)
-fn main(@builtin(global_invocation_id) id: vec3u) {
-  let node = id.x;
-  if (node >= sim.counts.y) { return; }
-  let i = nodeCoord(node);
-  let rest = sim.invCell.w;
-  let m = bitcast<vec4f>(grid[2u * node]).w;
-  let weight = bitcast<f32>(grid[2u * node + 1u].x);
-  var w = 0.0;
-  if (m > 0.0) { w = rest / max(m, 0.25 * rest * (m / max(weight, 1e-30))); }
-  // The node's weight with its mirrors across the walls.
-  let mi = vec3u(mirror(0u, i.x), mirror(1u, i.y), mirror(2u, i.z));
-  var mirrored = 0.0;
-  for (var z = 0u; z < 2u; z++) {
-    if (z == 1u && mi.z == NONE) { continue; }
-    for (var y = 0u; y < 2u; y++) {
-      if (y == 1u && mi.y == NONE) { continue; }
-      for (var x = 0u; x < 2u; x++) {
-        if (x == 1u && mi.x == NONE) { continue; }
-        let at = vec3u(select(i.x, mi.x, x == 1u), select(i.y, mi.y, y == 1u), select(i.z, mi.z, z == 1u));
-        mirrored += bitcast<f32>(grid[2u * index3(at) + 1u].x);
-      }
-    }
-  }
-  let p = sim.origin.xyz + vec3f(i) * sim.cell.xyz;
-  var cover = 0.0;
-  var deepest = 0.0;
-  var normal = vec3f(0.0);
-  var code = 0u;
-  for (var k = 0u; k < sim.counts.z; k++) {
-    let hit = collide(k, p);
-    cover += splineCover(-hit.w / sim.boxMax.w);
-    if (hit.w < 0.0) { code |= 16u; }
-    if (hit.w < deepest) {
-      deepest = hit.w;
-      normal = hit.xyz;
-      code = (code & ~15u) | (k + 1u);
-    }
-  }
-  nodes[2u * node] = vec4f(mirrored / rest + cover, 0.0, 0.0, w);
-  nodes[2u * node + 1u] = vec4f(normal, f32(code));
-}
-`;
-
 /**
- * Per cell: its type (liquid when inside the container, not solid and at least the liquid share of rest density),
- * 1 / its diagonal, and minus the divergence of the updated grid velocity as the residual; the solve starts from zero.
+ * Per cell inside the container: air when one of its six faces is open, else solved when its diagonal (the faces' open
+ * share times W over h^2) is above zero, with 1 / the diagonal and minus the divergence of the faces' flow as the
+ * residual; its
+ * density (the mean of its corners') and whether a collider covers its centre for the volume pass. The solve starts
+ * from zero.
  */
 export const LIQUID_PROJECT_CELLS_WGSL = /* wgsl */ `${HEADER}${PROJECT}
-@group(0) @binding(1) var<storage, read> grid: array<vec4i>;
-@group(0) @binding(2) var<storage, read> nodes: array<vec4f>;
-@group(0) @binding(3) var<storage, read_write> cells: array<vec4f>;
+@group(0) @binding(1) var<storage, read> faces: array<vec4f>;
+@group(0) @binding(2) var<storage, read_write> cells: array<vec4f>;
+${OPEN_W}
 @compute @workgroup_size(256)
 fn main(@builtin(global_invocation_id) id: vec3u) {
   let c = id.x;
@@ -790,82 +1216,77 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   var theta = 0.0;
   var inv = 0.0;
   var r = 0.0;
-  let lo = vec3u(PAD);
-  let hi = vec3u(PAD) + sim.cells.xyz;
-  if (all(ci >= lo) && all(ci < hi)) {
-    var solid = true;
+  var flags = 0.0;
+  if (all(ci >= vec3u(PAD)) && all(ci < vec3u(PAD) + sim.cells.xyz)) {
+    var cover = 0.0;
     for (var k = 0u; k < 8u; k++) {
       let n = index3(ci + vec3u(k & 1u, (k >> 1u) & 1u, (k >> 2u) & 1u));
-      theta += nodes[2u * n].x;
-      solid = solid && (u32(nodes[2u * n + 1u].w) & 16u) != 0u;
+      theta += faces[4u * n + 2u].w / 8.0;
+      cover += faces[4u * n + 1u].w / 8.0;
     }
-    theta /= 8.0;
-    kind = 2.0;
-    if (theta >= proj.w) {
-      kind = 0.0;
-      if (!solid) {
-        let q = quarter();
-        var diag = 0.0;
-        var div = 0.0;
-        for (var k = 0u; k < 8u; k++) {
-          let o = vec3u(k & 1u, (k >> 1u) & 1u, (k >> 2u) & 1u);
-          let at = ci + o;
-          let n = index3(at);
-          let v = bitcast<vec4f>(grid[2u * n]).xyz;
-          let w = nodes[2u * n].w;
-          let b = nodes[2u * n + 1u];
-          let held = (u32(b.w) & 15u) != 0u;
-          for (var a = 0u; a < 3u; a++) {
-            div += select(-1.0, 1.0, o[a] == 1u) * q[a] * v[a];
-            if (onWall(at, a) || w == 0.0) { continue; }
-            var along = 0.0;
-            if (held) { along = b[a]; }
-            diag += q[a] * q[a] * w * (1.0 - along * along);
-          }
-        }
-        if (diag > 0.0) {
-          kind = 1.0;
-          inv = 1.0 / diag;
-          r = -div;
-        }
-      }
+    if (theta < proj.w) { flags += 1.0; }
+    if (cover >= 0.5) { flags += 2.0; }
+    let n0 = index3(ci);
+    let ih = sim.invCell.xyz;
+    var diag = 0.0;
+    var div = 0.0;
+    var air = false;
+    for (var a = 0u; a < 3u; a++) {
+      var e = vec3u(0u);
+      e[a] = 1u;
+      let n1 = index3(ci + e);
+      if (((u32(faces[4u * n0].w) | u32(faces[4u * n1].w)) & (1u << a)) != 0u) { air = true; }
+      diag += (openW(n0, a) + openW(n1, a)) * ih[a] * ih[a];
+      div += (faces[4u * n1 + 3u][a] - faces[4u * n0 + 3u][a]) * ih[a];
+    }
+    if (air) {
+      kind = 2.0;
+    } else if (diag > 0.0) {
+      kind = 1.0;
+      inv = 1.0 / diag;
+      r = -div;
     }
   }
-  cells[2u * c] = vec4f(0.0, r, 0.0, 0.0);
-  cells[2u * c + 1u] = vec4f(inv, theta, kind, 0.0);
+  cells[3u * c] = vec4f(0.0, r, 0.0, 0.0);
+  cells[3u * c + 1u] = vec4f(inv, theta, kind, flags);
+  cells[3u * c + 2u] = vec4f(0.0);
 }
 `;
 
 /**
- * The volume: a liquid cell above rest density is pushed apart, and one below drawn together where none of its six
- * neighbours is air, at the volume rate; then each workgroup's sum of r z (z = r / diagonal).
+ * The volume: a solved cell above rest density is pushed apart, and one below drawn together where none of its six
+ * neighbours is under the liquid share of rest density, at the volume rate (not a cell whose centre a collider covers);
+ * then each workgroup's sum of r z (z = r / diagonal).
  */
 export const LIQUID_PROJECT_VOLUME_WGSL = /* wgsl */ `${HEADER}${PROJECT}${GROUP_SUM}
 @group(0) @binding(1) var<storage, read_write> cells: array<vec4f>;
 @group(0) @binding(2) var<storage, read_write> solve: array<f32>;
-fn isAir(c: vec3i) -> bool {
+fn isThin(c: vec3i) -> bool {
   let d = vec3i(cellDims());
   if (any(c < vec3i(0)) || any(c >= d)) { return false; }
-  return cells[2u * cellAt(vec3u(c)) + 1u].z == 2.0;
+  return (u32(cells[3u * cellAt(vec3u(c)) + 1u].w) & 1u) != 0u;
 }
 @compute @workgroup_size(256)
 fn main(@builtin(global_invocation_id) id: vec3u, @builtin(local_invocation_index) lid: u32, @builtin(workgroup_id) wg: vec3u) {
   let c = id.x;
   var rz = 0.0;
   if (c < cellCount()) {
-    let info = cells[2u * c + 1u];
+    let info = cells[3u * c + 1u];
     if (info.z == 1.0) {
-      let ci = vec3i(cellCoord(c));
-      var enclosed = true;
-      for (var a = 0u; a < 3u; a++) {
-        var e = vec3i(0);
-        e[a] = 1;
-        if (isAir(ci - e) || isAir(ci + e)) { enclosed = false; }
+      var r = cells[3u * c].y;
+      if ((u32(info.w) & 2u) == 0u) {
+        let ci = vec3i(cellCoord(c));
+        var enclosed = true;
+        for (var a = 0u; a < 3u; a++) {
+          var e = vec3i(0);
+          e[a] = 1;
+          if (isThin(ci - e) || isThin(ci + e)) { enclosed = false; }
+        }
+        var excess = info.y - 1.0;
+        if (!enclosed) { excess = max(excess, 0.0); }
+        r += proj.y * excess;
+        cells[3u * c].y = r;
       }
-      var excess = info.y - 1.0;
-      if (!enclosed) { excess = max(excess, 0.0); }
-      let r = cells[2u * c].y + proj.y * excess;
-      cells[2u * c].y = r;
       rz = r * r * info.x;
     }
   }
@@ -884,17 +1305,14 @@ fn partials(lid: u32) -> f32 {
   for (var k = lid; k < parts; k += 256u) { s += solve[8u + k]; }
   return groupSum(lid, s);
 }
-// The iteration passes' sizes: every node and cell, or nothing once the solve has converged.
+// The iteration passes' sizes: every cell, or nothing once the solve has converged.
 fn setArgs(run: bool) {
-  args[0] = select(0u, (sim.counts.y + 255u) / 256u, run);
+  args[0] = select(0u, (cellCount() + 255u) / 256u, run);
   args[1] = 1u;
   args[2] = 1u;
-  args[3] = select(0u, (cellCount() + 255u) / 256u, run);
+  args[3] = select(0u, 1u, run);
   args[4] = 1u;
   args[5] = 1u;
-  args[6] = select(0u, 1u, run);
-  args[7] = 1u;
-  args[8] = 1u;
 }
 `;
 
@@ -917,70 +1335,42 @@ fn main(@builtin(local_invocation_index) lid: u32) {
 `;
 
 /**
- * u = P W P^T D^T d at every node from the liquid cells round it, with the direction d = z + beta d taken on the fly
- * (the cells pass stores it); zero at a node next to no liquid cell.
+ * q = A d on every solved cell, with the direction d = z + beta d of the cell and of its six neighbours taken on the
+ * fly: per face its open share times W (d - d across it) / h^2, zero across a face whose other cell is not solved.
+ * Stores d and q in the
+ * cell's third record (the update pass moves d over), and each workgroup's sum of d q.
  */
-export const LIQUID_PROJECT_APPLY_WGSL = /* wgsl */ `${HEADER}${PROJECT}
-@group(0) @binding(1) var<storage, read_write> nodes: array<vec4f>;
-@group(0) @binding(2) var<storage, read> cells: array<vec4f>;
-@group(0) @binding(3) var<storage, read> solve: array<f32>;
-@compute @workgroup_size(256)
-fn main(@builtin(global_invocation_id) id: vec3u) {
-  let node = id.x;
-  if (node >= sim.counts.y) { return; }
-  let i = nodeCoord(node);
-  let b = nodes[2u * node + 1u];
-  let w = nodes[2u * node].w;
-  var u = vec3f(0.0);
-  if (w != 0.0 || (u32(b.w) & 15u) != 0u) {
-    let q = quarter();
-    let d = cellDims();
-    let beta = solve[2];
-    var g = vec3f(0.0);
-    var touched = false;
-    for (var k = 0u; k < 8u; k++) {
-      let o = vec3u(k & 1u, (k >> 1u) & 1u, (k >> 2u) & 1u);
-      // The cell with the node as corner 1 - o: below it on axis a when o[a] is 0.
-      if (any(i + o < vec3u(1u)) || any(i + o > d)) { continue; }
-      let c = cellAt(i + o - vec3u(1u));
-      let info = cells[2u * c + 1u];
-      if (info.z != 1.0) { continue; }
-      let s = cells[2u * c];
-      let dir = s.y * info.x + beta * s.z;
-      touched = true;
-      for (var a = 0u; a < 3u; a++) { g[a] += select(-1.0, 1.0, o[a] == 0u) * q[a] * dir; }
-    }
-    if (touched) { u = applyP(i, b, w, g); }
-  }
-  nodes[2u * node] = vec4f(u, w);
-}
-`;
-
-/** q = D u on every liquid cell; stores the direction d; each workgroup's sum of d q. */
 export const LIQUID_PROJECT_MATVEC_WGSL = /* wgsl */ `${HEADER}${PROJECT}${GROUP_SUM}
-@group(0) @binding(1) var<storage, read> nodes: array<vec4f>;
+@group(0) @binding(1) var<storage, read> faces: array<vec4f>;
 @group(0) @binding(2) var<storage, read_write> cells: array<vec4f>;
 @group(0) @binding(3) var<storage, read_write> solve: array<f32>;
+${OPEN_W}
+// The direction of cell c, zero when it is not solved.
+fn direction(c: u32) -> f32 {
+  let info = cells[3u * c + 1u];
+  if (info.z != 1.0) { return 0.0; }
+  let s = cells[3u * c];
+  return s.y * info.x + solve[2] * s.z;
+}
 @compute @workgroup_size(256)
 fn main(@builtin(global_invocation_id) id: vec3u, @builtin(local_invocation_index) lid: u32, @builtin(workgroup_id) wg: vec3u) {
   let c = id.x;
   var dq = 0.0;
-  if (c < cellCount()) {
-    let info = cells[2u * c + 1u];
-    if (info.z == 1.0) {
-      let ci = cellCoord(c);
-      let q4 = quarter();
-      var q = 0.0;
-      for (var k = 0u; k < 8u; k++) {
-        let o = vec3u(k & 1u, (k >> 1u) & 1u, (k >> 2u) & 1u);
-        let u = nodes[2u * index3(ci + o)].xyz;
-        for (var a = 0u; a < 3u; a++) { q += select(-1.0, 1.0, o[a] == 1u) * q4[a] * u[a]; }
-      }
-      let s = cells[2u * c];
-      let dir = s.y * info.x + solve[2] * s.z;
-      cells[2u * c] = vec4f(s.x, s.y, dir, q);
-      dq = dir * q;
+  if (c < cellCount() && cells[3u * c + 1u].z == 1.0) {
+    let ci = cellCoord(c);
+    let n0 = index3(ci);
+    let ih = sim.invCell.xyz;
+    let d = direction(c);
+    var q = 0.0;
+    for (var a = 0u; a < 3u; a++) {
+      var e = vec3u(0u);
+      e[a] = 1u;
+      let w0 = openW(n0, a);
+      let w1 = openW(index3(ci + e), a);
+      q += (w0 * (d - direction(cellAt(ci - e))) + w1 * (d - direction(cellAt(ci + e)))) * ih[a] * ih[a];
     }
+    cells[3u * c + 2u] = vec4f(d, q, 0.0, 0.0);
+    dq = d * q;
   }
   let sum = groupSum(lid, dq);
   workgroupBarrier();
@@ -997,7 +1387,7 @@ fn main(@builtin(local_invocation_index) lid: u32) {
 }
 `;
 
-/** x += alpha d, r -= alpha q on every liquid cell; each workgroup's sum of the new r z. */
+/** x += alpha d, r -= alpha q and the direction kept on every solved cell; each workgroup's sum of the new r z. */
 export const LIQUID_PROJECT_UPDATE_WGSL = /* wgsl */ `${HEADER}${PROJECT}${GROUP_SUM}
 @group(0) @binding(1) var<storage, read_write> cells: array<vec4f>;
 @group(0) @binding(2) var<storage, read_write> solve: array<f32>;
@@ -1007,12 +1397,12 @@ fn main(@builtin(global_invocation_id) id: vec3u, @builtin(local_invocation_inde
   var rz = 0.0;
   let alpha = solve[1];
   if (c < cellCount()) {
-    let info = cells[2u * c + 1u];
+    let info = cells[3u * c + 1u];
     if (info.z == 1.0) {
-      let s = cells[2u * c];
-      let x = s.x + alpha * s.z;
-      let r = s.y - alpha * s.w;
-      cells[2u * c] = vec4f(x, r, s.z, s.w);
+      let s = cells[3u * c];
+      let t = cells[3u * c + 2u];
+      let r = s.y - alpha * t.y;
+      cells[3u * c] = vec4f(s.x + alpha * t.x, r, t.x, 0.0);
       rz = r * r * info.x;
     }
   }
@@ -1043,91 +1433,59 @@ fn main(@builtin(local_invocation_index) lid: u32) {
 `;
 
 /**
- * The new velocity v* + P W P^T D^T x at every node next to a liquid cell (marked set), the pressure a collider holds
- * back as its impulse: rest density times the normal part of D^T x, in particle masses.
+ * The new velocity v* - W grad x on every face that borders a solved cell, written to the grid for G2P with the
+ * faces the pressure does not move; the colliders' share of the push as their impulse.
  */
-export const LIQUID_PROJECT_FINAL_WGSL = /* wgsl */ `${HEADER}${PROJECT}
+export const LIQUID_PROJECT_FINAL_WGSL = /* wgsl */ `${HEADER}${PROJECT}${MAC}
 @group(0) @binding(1) var<storage, read_write> grid: array<vec4i>;
-@group(0) @binding(2) var<storage, read_write> nodes: array<vec4f>;
+@group(0) @binding(2) var<storage, read> faces: array<vec4f>;
 @group(0) @binding(3) var<storage, read> cells: array<vec4f>;
 @group(0) @binding(4) var<storage, read_write> forces: array<atomic<i32>>;
 ${ADD_IMPULSE}
+// The pressure of the cell at ci, zero when it does not exist or is not solved; .y is 1 when it is solved.
+fn pressureAt(ci: vec3i) -> vec2f {
+  if (any(ci < vec3i(0)) || any(ci >= vec3i(cellDims()))) { return vec2f(0.0); }
+  let c = cellAt(vec3u(ci));
+  if (cells[3u * c + 1u].z != 1.0) { return vec2f(0.0); }
+  return vec2f(cells[3u * c].x, 1.0);
+}
+// Minus the pressure gradient across the face of component a at index i, by the cells either side that are solved;
+// .y is 0 when neither is.
+fn push(i: vec3i, a: u32) -> vec2f {
+  var e = vec3i(0);
+  e[a] = 1;
+  let up = pressureAt(i);
+  let dn = pressureAt(i - e);
+  return vec2f((dn.x - up.x) * sim.invCell[a], up.y + dn.y);
+}
 @compute @workgroup_size(256)
 fn main(@builtin(global_invocation_id) id: vec3u) {
   let node = id.x;
   if (node >= sim.counts.y) { return; }
   let i = nodeCoord(node);
-  let b = nodes[2u * node + 1u];
-  let w = nodes[2u * node].w;
-  let code = u32(b.w);
-  if (w == 0.0 && (code & 15u) == 0u) { return; }
-  let q = quarter();
-  let d = cellDims();
-  var g = vec3f(0.0);
-  var touched = false;
-  for (var k = 0u; k < 8u; k++) {
-    let o = vec3u(k & 1u, (k >> 1u) & 1u, (k >> 2u) & 1u);
-    if (any(i + o < vec3u(1u)) || any(i + o > d)) { continue; }
-    let c = cellAt(i + o - vec3u(1u));
-    if (cells[2u * c + 1u].z != 1.0) { continue; }
-    touched = true;
-    let x = cells[2u * c].x;
-    for (var a = 0u; a < 3u; a++) { g[a] += select(-1.0, 1.0, o[a] == 0u) * q[a] * x; }
-  }
-  if (!touched) { return; }
-  nodes[2u * node + 1u].w = f32(code | 32u);
-  if ((code & 15u) != 0u) {
-    var gw = g;
-    for (var a = 0u; a < 3u; a++) { if (onWall(i, a)) { gw[a] = 0.0; } }
-    let k = (code & 15u) - 1u;
-    let held = dot(gw, b.xyz) * b.xyz * sim.invCell.w;
-    if (any(held != vec3f(0.0))) {
-      addImpulse(k, sim.origin.xyz + vec3f(i) * sim.cell.xyz - sim.colliders[k].center.xyz, held);
+  let fv = faces[4u * node];
+  let w = faces[4u * node + 1u].xyz;
+  let share = faces[4u * node + 2u].xyz;
+  let code = u32(fv.w);
+  var v = fv.xyz;
+  for (var a = 0u; a < 3u; a++) {
+    let g = push(vec3i(i), a);
+    if (g.y != 0.0) {
+      if (share[a] < 1.0) { v[a] += w[a] * g.x; }
+      let who = (code >> (3u + 4u * a)) & 15u;
+      if (who != 0u && share[a] > 0.0) {
+        var j = vec3f(0.0);
+        j[a] = sim.invCell.w * share[a] * g.x;
+        addImpulse(who - 1u, facePoint(i, a) - sim.colliders[who - 1u].center.xyz, j);
+      }
     }
   }
-  if (w == 0.0) { return; }
-  let raw = bitcast<vec4f>(grid[2u * node]);
-  grid[2u * node] = bitcast<vec4i>(vec4f(raw.xyz + applyP(i, b, w, g), raw.w));
+  grid[2u * node] = bitcast<vec4i>(vec4f(v, bitcast<vec4f>(grid[2u * node]).w));
 }
 `;
 
-/**
- * One layer of the velocity carried out past the liquid: a node with mass not set yet takes the mean velocity of its
- * set face neighbours (`layer` 0 reads those the projection set, 1 those and the first layer), its wall normals zeroed.
- */
-export const LIQUID_PROJECT_EXTEND_WGSL = /* wgsl */ `${HEADER}${PROJECT}
-@group(0) @binding(1) var<storage, read_write> grid: array<vec4i>;
-@group(0) @binding(2) var<storage, read_write> nodes: array<vec4f>;
-@group(0) @binding(6) var<uniform> layer: vec4u;
-@compute @workgroup_size(256)
-fn main(@builtin(global_invocation_id) id: vec3u) {
-  let node = id.x;
-  if (node >= sim.counts.y) { return; }
-  let read = select(32u, 96u, layer.x == 1u);
-  let code = u32(nodes[2u * node + 1u].w);
-  if ((code & read) != 0u) { return; }
-  let raw = bitcast<vec4f>(grid[2u * node]);
-  if (!(raw.w > 0.0)) { return; }
-  let i = nodeCoord(node);
-  var sum = vec3f(0.0);
-  var k = 0.0;
-  for (var a = 0u; a < 3u; a++) {
-    for (var s = 0u; s < 2u; s++) {
-      if ((s == 0u && i[a] == 0u) || (s == 1u && i[a] + 1u >= sim.dims[a])) { continue; }
-      let at = step3(i, a, s == 1u);
-      let n = index3(at);
-      if ((u32(nodes[2u * n + 1u].w) & read) == 0u) { continue; }
-      sum += bitcast<vec4f>(grid[2u * n]).xyz;
-      k += 1.0;
-    }
-  }
-  if (k == 0.0) { return; }
-  var v = sum / k;
-  for (var a = 0u; a < 3u; a++) { if (onWall(i, a)) { v[a] = 0.0; } }
-  grid[2u * node] = bitcast<vec4i>(vec4f(v, raw.w));
-  nodes[2u * node + 1u].w = f32(code | select(64u, 128u, layer.x == 1u));
-}
-`;
+/** Staggered G2P: each velocity component and its row of the APIC matrix from its own faces, then as the fast profile's. */
+export const LIQUID_MAC_G2P_WGSL = g2p(true);
 
 const EMIT_HEADER = /* wgsl */ `
 struct Emitter {

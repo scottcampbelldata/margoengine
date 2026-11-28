@@ -11872,7 +11872,13 @@ mesh as a trilinear field (`bakeLiquidMesh`) with its normal by central differen
 cleared in one submit, and `link` hands linked bodies those impulses on the CPU, one frame late. GPU
 maths: every particle-to-grid and collider sum is an integer `atomicAdd` of a fixed-point term (2^16, impulses 2^10), so
 the result does not depend on the order of the adds and a run repeats bit for bit on one GPU and driver; the grid
-update writes the node's f32 velocity bits over its integer sums in place. The WebGL2 backend has no compute, so the CPU
+update writes the node's f32 velocity bits over its integer sums in place. The accurate profile (2026-11-28) runs the
+same substep on a staggered grid: each velocity component's mass and momentum scatter to its own faces (a second
+buffer of fixed-point face masses), a boundary pass turns the faces into records for the pressure solve (velocity,
+the weight rest density over the face's density, the colliders' share, the flow through the face), and the projection
+is four dispatches an iteration on the cells (the operator with the direction taken on the fly, alpha, the update,
+beta), dispatched indirectly so they cost nothing once it has converged; its sums run in a fixed tree, so the solve
+repeats bit for bit. The WebGL2 backend has no compute, so the CPU
 twin runs the same passes and uploads the particles for the same surface draw. Evidence: the CPU twin's closed-form
 and conservation tests and the GPU-against-twin check on WebGPU and `--compat`
 (`packages/water/test/gpu-liquid-check.mjs`, Intel Arc 140V). Missing: a speed comparison with the three.js compute

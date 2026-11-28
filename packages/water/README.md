@@ -1050,8 +1050,8 @@ to a million of them on WebGPU, held by a container's walls, stirred by the poin
 pushes back), and drawn as a liquid surface by the `ParticleLiquid` above straight from its particle buffer. It steps
 by MLS-MPM, the moving least squares material point method (Hu et al. 2018) with APIC transfers (Jiang et al. 2015),
 in two profiles behind one option: `'fast'` (the default) with a Tait equation of state, five compute passes a substep,
-and `'accurate'`, incompressible, with a pressure projection on the grid each substep solved by conjugate gradients on the
-GPU. Neither reads anything back.
+and `'accurate'`, incompressible, with its velocity on a staggered grid and a pressure projection each substep solved by
+conjugate gradients on the GPU. Neither reads anything back.
 
 ```ts
 import { Engine } from '@margoengine/core';
@@ -1130,14 +1130,16 @@ debug view through `setPointer`, `setColliders` and `setDebug`):
   (fading to nothing at two); above gravity a film hangs from the ceiling and the liquid wets the walls, and a collider
   takes the opposite pull.
 - `profile` `'fast'`: the liquid is weakly compressible (the Tait equation, about g d / c² of compression at depth d),
-  explicit, with substeps 0.4 * cell / speedOfSound long. `'accurate'`: incompressible. Each substep the grid's velocity
-  is projected to zero divergence (Chorin's projection, the cell's pressure against the nodes' velocities) by
-  Jacobi-preconditioned conjugate gradients on the GPU, `pressureIterations` at most (default 128) until the residual
-  falls to `pressureTolerance` of its start (default 1e-4); a cell packed above rest density is pushed apart and the
-  liquid's velocity is carried two nodes past its surface. Its substeps are 0.5 * cell / sqrt(2 |g| H) long (H the
-  container's height along gravity), so it takes fewer substeps than the fast profile and more work in each:
-  `stats.pressureIterations` counts the last solve's iterations (a work count, 13 to 128 a substep in the dam breaks
-  of the tests) and `stats.pressureResidual` the residual it left over its first. It reads its pressure
+  explicit, with substeps 0.4 * cell / speedOfSound long. `'accurate'`: incompressible. The velocity lives on a
+  staggered grid (each component on the faces across its axis), and each substep the faces' flow is projected to zero
+  divergence (Chorin's projection, one pressure a cell) by Jacobi-preconditioned conjugate gradients on the GPU,
+  `pressureIterations` at most (default 128) until the residual falls to `pressureTolerance` of its start (default
+  1e-4); a cell packed above rest density is pushed apart, and the free surface is placed by each face's own share of
+  liquid (the ghost fluid method), so the pressure moves every face at the surface and the liquid keeps its momentum
+  there. Its substeps are 0.5 * cell / sqrt(2 |g| H) long (H the container's height along gravity), so it takes fewer
+  substeps than the fast profile and more work in each: `stats.pressureIterations` counts the last solve's iterations
+  (a work count, 30 to 65 a substep in the tests' dam breaks and falling columns) and `stats.pressureResidual` the
+  residual it left over its first. It reads its pressure
   from the solve, so `speedOfSound` is the fast profile's only; everything else (colliders and their forces, links,
   surface tension, adhesion, several liquids, emitters and drains, the debug view) works the same in both.
 - `speedOfSound` default 2 * sqrt(|g| * box height) m/s (fast profile): higher is stiffer (less compression) and takes

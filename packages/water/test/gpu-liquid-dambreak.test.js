@@ -85,9 +85,14 @@ const cases = [
   },
 ];
 
+// Cells across the column's width a. The accurate profile carries the bed's shear on the faces half a cell above it,
+// and at a / 8 its front in table 2 reads T = 7.750 and 8.396 at Z = 11 and 12 against bounds of 7.750 and 8.360; at
+// a / 12 it is inside at every station of the three tables (the bound's timing part shrinks with the cells too).
+const CELLS = { fast: 8, accurate: 12 };
+
 /** Runs one case; returns the simulated T at each station and the bound's timing part. */
 function collapse({ a, n2, norm, runs }, profile) {
-  const perA = 8;
+  const perA = CELLS[profile];
   const h = a / perA;
   const stations = Object.keys(runs).map(Number);
   const far = Math.max(...stations) + 1;

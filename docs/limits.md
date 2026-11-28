@@ -8501,54 +8501,74 @@ ParticleLiquid draws 0 to 4,194,304 particles, all of one radius (0.001 to 100 w
 ### GPU particle liquid (GPULiquid)
 
 `GPULiquid` (`@margoengine/water/liquid`, FLUID-02 and FLUID-03, parity bar P13) steps 1 to 1,048,576 particles (80 B
-each) on a grid of at most 4,194,304 nodes (32 B each, and 16 B more with surface tension), 8 to 256 cells along the container's longest side and at least
+each) on a grid of at most 4,194,304 nodes (32 B each, 16 B more with surface tension, and 128 B more in the accurate profile: 16 B of face masses, 64 B of face records and 48 B a cell), 8 to 256 cells along the container's longest side and at least
 4 on every side. What it does not do, and what was measured:
 
-- Two profiles. `'accurate'` is incompressible to its solve's tolerance: the grid's velocity is projected each substep
-  with a pressure per grid cell (the trilinear-velocity, constant-pressure pair, whose pressure can show a checkerboard
-  that leaves the velocity unaffected) by Jacobi-preconditioned conjugate gradients from zero, at most
-  `pressureIterations` (128) to a residual of `pressureTolerance` (1e-4) of the first; a solve that hits the cap leaves
-  the rest of its divergence (`stats.pressureResidual`). The Jacobi preconditioner converges slowly on the grid's
-  long-wave and checkerboard-like modes: still water converges within the cap, but a column falling round a sphere in a
-  0.8 m tank (32,768 particles, about 26 cells a side) reaches the cap with 6.4e-4 of its divergence left on the GPU
-  (4.5e-4 with free-slip walls); a multigrid preconditioner cuts the iterations by 2.5 to 3 but not the work, because of the pressure pair's null modes (KB-LIQUID-MGPCG1). A cell is liquid at half its rest density or more (the free surface lies within a cell of
-  the particles' edge, first order) and solid when all its corners lie inside colliders, so a collider's surface is
-  placed to the grid's nodes. Measured on the CPU twin (`gpu-liquid.test.js`): a 0.2 m layer on a floor collider holds
-  its centroid within a quarter particle spacing over 1.5 s, its cell pressure is rho g d within rho g h, and the floor
-  carries its weight within 1%; 0.6 s into a dam break of 8,192 particles the liquid at the floor reads 1.006 times rest
-  density, where the fast profile reads 1.028. The GPU's projection matches the twin's to 3.2e-7 m and 2.7e-5 m/s over a frame of 32,768
-  particles and their floor's force to 0.002% (`gpu-liquid-check.mjs`). The pressure enters G2P only through the
-  projected grid velocity, so a particle reads it with the B-spline's 27 nodes while the projection holds the
-  divergence of each cell's 8; the cells' density correction (half a cell's excess a substep) keeps the volume across
-  that gap. Each substep costs 7 + 5 * pressureIterations dispatches (the ones past convergence have no workgroups);
-  speed is measured in the speed phase.
+- Two profiles. `'accurate'` is incompressible to its solve's tolerance. Since 2026-11-28 its velocity lives on a
+  staggered grid (each component on the faces across its axis, the particles' B-spline APIC transfers going to each
+  component's own faces), and each substep one pressure a cell makes the faces' flow divergence-free by
+  Jacobi-preconditioned conjugate gradients from zero, at most `pressureIterations` (128) to a residual of
+  `pressureTolerance` (1e-4) of the first; a solve that hits the cap leaves the rest of its divergence
+  (`stats.pressureResidual`). The operator is the seven-point Laplacian with a weight a face and has no null mode but
+  the constant: a column falling round a sphere in a 0.8 m tank (32,768 particles, about 26 cells a side) converges in
+  65 iterations on the GPU, where the node-and-cell pair it replaced stopped at the cap with 6.4e-4 of its divergence
+  left (a multigrid preconditioner is not built; KB-LIQUID-MGPCG1). The free surface is the ghost fluid method's with
+  a face's own mass as its liquid share: a cell is solved when all six of its faces hold liquid (16 / 65,536 of a
+  particle or more) or are closed, a cell with an open empty face is air at zero pressure, and a face moves by rest
+  density over its own density times the pressure difference. So the surface is placed by the particles' B-spline
+  spread (a cell and a half to each side), not by a level set, the pressure's ramp to zero is that wide, and the few
+  faces at the far edge of the spread that border no solved cell keep their own momentum (at a flat surface none of
+  them lies along gravity). No velocity is copied past the surface: a layer sliding with nothing to take its momentum
+  keeps it to the fixed-point rounding of the scatter (1.1e-6 m/s in 12 substeps, sigma 1.2e-6; KB-LIQUID-SURFMOM1).
+  The walls reflect the B-spline (a face past a wall is its mirror image), so no liquid velocity lives outside the
+  container. A collider takes the share of each face its B-spline cover gives it (Batty et al.'s 2007 variational
+  coupling with that cover as the solid fraction; a face under 2% open is closed): its surface is spread over the
+  same cell and a half in the solve (the particles themselves are kept out at the true surface), the liquid cannot
+  separate from it inside the solve, only by the particles' own motion, and liquid and collider keep their momentum
+  between them. Measured on the CPU twin (`gpu-liquid.test.js`): a 0.2 m layer on a floor collider holds its centroid
+  within 0.004 of a particle spacing over 1.5 s, its cell pressure is rho g d from the particles' top within 2 Pa (the
+  test's bound is rho g h, 302 Pa), and the floor carries its weight within 0.2% (bound 1%); 0.6 s into a dam break of
+  8,192 particles the liquid at the floor reads 1.013 times rest density, where the fast profile reads 1.046. The
+  GPU's step matches the twin's to 1.8e-7 m and 8.1e-6 m/s over a frame of 32,768 particles and their floor's force to
+  0.0001% (`gpu-liquid-check.mjs`), and the WebGL2 layer runs the twin itself. The cells' density correction (half a
+  cell's excess a substep, two-sided where no neighbour is under half rest density, none in a cell whose centre a
+  collider covers) keeps the volume. Each substep costs 5 + 4 * pressureIterations dispatches more than the fast
+  profile's five (the ones past convergence have no workgroups); speed is measured in the speed phase.
 - Walls (`walls`, default `'smooth'`): a smooth wall is no-slip under the liquid's own `viscosity`, by Launder and
   Spalding's (1974) wall function (the viscous sublayer below y+ = 11.2, the smooth-wall log law, kappa = 0.4187 and
   E = 9.793, above it) read from the speed of the grid's node on the wall at the B-spline weights' mean (13/32 cell,
   sublayer) or geometric mean (0.2751 cell, log law) distance from it, and pushed back as the MPM traction condition on
-  the three node layers at the wall (shares 1/8, 3/4, 1/8, over the part of the wall inside the container). It is an
+  the three node layers at the wall (shares 1/8, 3/4, 1/8, over the part of the wall inside the container). The
+  accurate profile reads the speed along a wall on its first layer of faces, half a cell from it, which takes the whole
+  shear: a full face samples at the reflected B-spline's mean (7/12 cell) and geometric mean (0.4029 cell) distance,
+  and a face only partly full at those of a film of its liquid on the wall (`wallFilmDepth`: half and 1 / e of the
+  film's thickness when it is thin), so a thin run-out is slowed as a thin film is. It is an
   equilibrium boundary layer: no roughness (a rough bed slows liquid more), no developing layer at a front, no
   separation; the wetted area is resolved to the grid, so the edge of a sheet wets up to 1.5 cells too much wall (a slab
   32 cells long slid 6.5 to 7.8% more than the closed form dU/dt = -u*^2 / d, under the 3 h / L = 9.4% bound,
-  `gpu-liquid.test.js`). Each node's friction is explicit, at most its own speed along the wall a substep. `'slip'`
+  `gpu-liquid.test.js`; the accurate profile reads the faces at a sheet's edge as a thinner film and gives each that
+  film's shear over a whole face, 17.1% and 17.8% more than the closed form on the same slab at one and four cells deep,
+  under the 22.7% and 22.5% that sum of faces gives). Each node's friction is explicit, at most its own speed along the wall a substep. `'slip'`
   holds only the motion into a wall. The walls take no force back (they are fixed); the colliders keep their Coulomb
   `friction`.
 - Dam breaks against measurements (`gpu-liquid-dambreak.test.js`, the CPU twin, both profiles, nothing fitted, smooth
   walls): Martin and Moyce's (1952) two-dimensional collapses on a smooth bed between free-slip side walls, each
   station's T inside the spread of their own runs at that Z widened by the timing errors of both sides (about 0.2 to
   0.3 in T), in table 2 (n^2 = 2) to Z = 12 and, held out, table 1 (n^2 = 1) to Z = 13 and table 3 (n^2 = 4) to
-  Z = 7.67, at a / 8 cells; and Lobovsky et al.'s (2014) three-dimensional tank, the front's mean speed along the bed
-  after t* = 1 inside the 1.14 to 1.74 sqrt(g H) their Table 1 gathers from the measured dam breaks: the accurate
-  profile reads 1.632 at H = 300 mm (3 cm cells; theirs 1.56) and, held out, 1.502 at 600 mm (4 cm; theirs 1.34), the
-  fast profile 1.672 and 1.528 (with free-slip walls both ran faster, 1.668 and 1.758 at 300 mm, the fast one past the
-  measured range). With free-slip walls the late run-out ran ahead of the runs (table 1, Z = 13: T = 7.80 against 9.21
-  to 9.72; the gap did not close as the cells shrank); the bed's friction closes it: table 1 reads T = 9.56 (accurate)
-  and 9.58 (fast) at Z = 13 and 10.60 at Z = 14 (where only the 4 1/2 in column has runs, 10.5 and 11.0), the same at
-  a / 12 within 0.3. Past Z = 12 in table 2 the simulated front lags the runs by a little more than the bound: T = 8.94
-  at Z = 13 against 8.60 to 8.73 (bound 8.97, inside) and 9.62 to 9.64 at Z = 14 against 9.26 to 9.36 (bound 9.60), the
-  same at a / 12; the friction there is from the equilibrium log law, which does not know the layer is still developing
-  behind the front. The impact pressures Lobovsky et al. measured on the far wall (sensors 3 to 80 mm above the bed,
-  4.2 mm across) are not checked: a sensor is a tenth of an interactive grid's cell.
+  Z = 7.67. The fast profile runs them at a / 8 cells and the accurate profile at a / 12: the accurate profile's runs
+  pass at a / 12 and not at a / 8, where table 2 reads T = 7.750 and 8.396 at Z = 11 and 12 against bounds of 7.750
+  and 8.360 (every other station of the three tables is inside at a / 8 too). At a / 12 the accurate profile reads
+  T = 9.57 at Z = 13 in table 1 (their runs 9.21 to 9.72), 8.28 at Z = 12 in table 2 (8.02 to 8.12, bound 8.30) and
+  7.90 at Z = 7.67 in table 3 (7.44 to 8.22). Lobovsky et al.'s (2014) three-dimensional tank, the front's mean speed
+  along the bed after t* = 1 inside the 1.14 to 1.74 sqrt(g H) their Table 1 gathers from the measured dam breaks: the
+  accurate profile reads 1.558 at H = 300 mm (3 cm cells; theirs 1.56) and, held out, 1.402 at 600 mm (4 cm; theirs
+  1.34), the fast profile 1.672 and 1.528. The bed's friction sets the late run-out: with a free-slip bed (at a / 8) the accurate
+  profile's front in table 1 reaches Z = 13 at T = 6.01 against 9.21 to 9.72, and in table 2 Z = 12 at 7.41 against
+  8.02 to 8.12, so the wall function supplies all of table 1's slowing and about half as much again as table 2's
+  needs. The friction is the equilibrium wall function's, which does not know how far the boundary layer has grown
+  behind the front; table 2's front past Z = 12 is not checked. The impact pressures Lobovsky et al. measured on the
+  far wall (sensors 3 to 80 mm above the bed, 4.2 mm across) are not checked: a sensor is a tenth of an interactive
+  grid's cell.
 - The fast profile is weakly compressible: the Tait equation lets the liquid compress by about g d / c^2 at depth d. With
   the default speed of sound 2 sqrt(g H) a 0.6 m column in a 1 m tank reads 1.04 to 1.13 times rest density from its
   surface layer to its floor (CPU twin, 6,000 particles, 2.5 s), within 0.02 of the closed form (1 + 6 g d / c^2)^(1/6)

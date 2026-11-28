@@ -3,8 +3,8 @@
 // the liquid with it, and the tests check the method against it. Method: the moving least squares material point method
 // (Hu et al. 2018) with APIC transfers (Jiang et al. 2015), density from the grid and the Tait equation of state (Becker and
 // Teschner 2007), quadratic B-spline weights (Steffen et al. 2008); the accurate profile replaces the Tait pressure with a
-// pressure projection on the grid (Chorin 1968) solved by preconditioned conjugate gradients. Sources: docs/clean-room.md,
-// "GPU particle liquid".
+// pressure projection (Chorin 1968) on a staggered grid (Harlow and Welch 1965) with a ghost-fluid free surface (Gibou
+// et al. 2002), solved by preconditioned conjugate gradients. Sources: docs/clean-room.md, "GPU particle liquid".
 import { fault } from '../../shared/errors.js';
 
 /** A world-space vector [x, y, z]. */
@@ -104,8 +104,6 @@ export const LIQUID_CFL = 0.4;
 export const LIQUID_FLOW_CFL = 0.5;
 /** Share of a cell's density above rest the accurate profile's pressure solve removes in a substep. */
 export const LIQUID_VOLUME_RATE = 0.5;
-/** Layers of nodes the accurate profile carries the liquid's velocity out to past its liquid cells. */
-export const LIQUID_EXTRAPOLATION = 2;
 /** A cell is liquid in the accurate profile's pressure solve when its density is at least this share of rest density. */
 export const LIQUID_FLUID_SHARE = 0.5;
 /** Density ratio the pressure is computed at most from, so the fixed-point sums cannot overflow. */
@@ -271,10 +269,11 @@ export interface GPULiquidOptions {
   paused?: boolean;
   /**
    * The solver: `'fast'` steps a weakly compressible liquid (MLS-MPM with the Tait equation, explicit, a substep a
-   * fraction of a cell over the speed of sound) and `'accurate'` an incompressible one (the same MLS-MPM transfers with a
-   * pressure projection on the grid each substep: a preconditioned conjugate gradient solve that makes the grid's
-   * velocity divergence-free and pushes apart any cell packed above rest density, with substeps half a cell over the
-   * flow's speed). Default `'fast'`.
+   * fraction of a cell over the speed of sound) and `'accurate'` an incompressible one (the same B-spline APIC
+   * transfers onto a staggered grid, each velocity component on its own faces, with a pressure projection each substep:
+   * a preconditioned conjugate gradient solve that makes the faces' flow divergence-free and pushes apart any cell
+   * packed above rest density, the free surface placed by each face's own share of liquid, with substeps half a cell
+   * over the flow's speed). Default `'fast'`.
    */
   profile?: 'fast' | 'accurate';
   /** Most conjugate gradient iterations of the accurate profile's pressure solve a substep, integer 1..4096. Default 128. */
@@ -413,7 +412,11 @@ export interface LiquidState {
   emission: Float64Array;
   /** Per collider: impulse on the body (x, y, z) then its moment about the centre (x, y, z), in fixed-point units. */
   impulses: Float64Array;
-  /** The grid of the last substep, LIQUID_GRID_STRIDE words a node: after the update velocity, mass, weight, colour sums. */
+  /**
+   * The grid of the last substep, LIQUID_GRID_STRIDE words a node: after the update velocity, mass, weight, colour sums.
+   * In the accurate profile the three velocity words are those of the three faces that start at the node (across x, y
+   * and z), half a cell along the other two axes from it.
+   */
   grid: Float64Array;
   /**
    * The accurate profile's pressure of the last substep per grid cell (the cell between node (i, j, k) and node
@@ -463,7 +466,7 @@ export interface LiquidStats {
   /** False when the last frame needed more than `maxSubsteps` and ran in slow motion. */
   realTime: boolean;
   /**
-   * Compute dispatches of the last frame: five a substep, six with surface tension, plus 7 + 5 * pressureIterations a
+   * Compute dispatches of the last frame: five a substep, six with surface tension, plus 5 + 4 * pressureIterations a
    * substep in the accurate profile (the iterations past the solve's convergence are dispatched indirectly with no
    * workgroups), plus the emitters' and drains'.
    */
@@ -1228,9 +1231,12 @@ function rotate(
   return [vx + 2 * (qy * tz - qz * ty), vy + 2 * (qz * tx - qx * tz), vz + 2 * (qx * ty - qy * tx)];
 }
 
-/** The quadratic B-spline weights and the base node of one particle, per axis (f in w[o + 3]). */
-function stencil(p: ResolvedLiquidParams, x: number, a: number, w: Float64Array, o: number): number {
-  const g = (x - p.origin[a]!) / p.cell[a]!;
+/**
+ * The quadratic B-spline weights and the base node of one particle, per axis (f in w[o + 3]); `shift` moves the lattice
+ * by that share of a cell (0.5 for the cell-centred axes of a staggered face).
+ */
+function stencil(p: ResolvedLiquidParams, x: number, a: number, w: Float64Array, o: number, shift = 0): number {
+  const g = (x - p.origin[a]!) / p.cell[a]! - shift;
   const base = Math.min(p.dims[a]! - 3, Math.max(0, Math.floor(g - 0.5)));
   const f = g - base;
   w[o] = 0.5 * (1.5 - f) * (1.5 - f);
@@ -1375,18 +1381,69 @@ export const LIQUID_WALL_DEPTH = {
 } as const;
 
 /**
+ * The same sampling depths for the accurate profile's staggered grid, where the speed along a wall lives on the faces
+ * half a cell from it and the B-spline is reflected in the wall: the mean of |y| under the spline centred at 1/2, 7/12,
+ * and its geometric mean, exp(4/3 ln 2 - 11/6) = 0.4029.
+ */
+export const LIQUID_FACE_WALL_DEPTH = {
+  linear: 7 / 12,
+  log: Math.exp((4 / 3) * Math.log(2) - 11 / 6),
+} as const;
+
+/**
+ * The sampling depths of a face in the first layer along a wall that is only `theta` full (its liquid over the liquid
+ * it holds when full), into `out`: a film on the wall thinner than the B-spline's reach. The reflected spline's weight
+ * at y cells from the wall is k(y) = 1 - y^2 / 2 up to one cell and (2 - y)^2 / 2 from one to two, so a film d cells
+ * thick fills theta(d) = d - d^3 / 6, then 1 - (2 - d)^3 / 6; its speed is sampled at the weights' mean distance over the
+ * film, the integral of y k over that of k (the sublayer), and at their geometric mean (the log law), which tend to
+ * d / 2 and d / e for a thin film and to {@link LIQUID_FACE_WALL_DEPTH} for a full face. d comes from theta by four
+ * Newton steps below one cell and in closed form above it.
+ */
+export function wallFilmDepth(theta: number, out: { linear: number; log: number }): void {
+  if (!(theta < 1)) {
+    out.linear = LIQUID_FACE_WALL_DEPTH.linear;
+    out.log = LIQUID_FACE_WALL_DEPTH.log;
+    return;
+  }
+  const t = Math.max(theta, 1e-6);
+  let first: number, logs: number;
+  if (t <= 5 / 6) {
+    let d = t;
+    for (let k = 0; k < 4; k++) d -= (d - (d * d * d) / 6 - t) / (1 - (d * d) / 2);
+    const l = Math.log(d),
+      d3 = d * d * d;
+    first = (d * d) / 2 - (d3 * d) / 8;
+    logs = d * l - d - (d3 * l) / 6 + d3 / 18;
+  } else {
+    const w = Math.cbrt(6 * (1 - t)),
+      d = 2 - w,
+      l = Math.log(d);
+    first = 7 / 12 - (w * w * w) / 3 + (w * w * w * w) / 8;
+    logs =
+      -17 / 18 + 0.5 * (4 * d * l - 4 * d - 2 * d * d * l + d * d + (d * d * d * l) / 3 - (d * d * d) / 9 + 28 / 9);
+  }
+  out.linear = first / t;
+  out.log = Math.exp(logs / t);
+}
+
+/**
  * The friction velocity u* = sqrt(tau / rho) of a smooth wall under liquid whose grid node on the wall slides at `u`,
  * for cells `cell` across it and kinematic viscosity `nu` (Launder and Spalding 1974's wall function): the larger of the
  * viscous sublayer's, u = u*^2 y / nu, and the log law's, u / u* = ln(E y u* / nu) / kappa, each at its own
- * {@link LIQUID_WALL_DEPTH} (the sublayer's holds below y+ = {@link LIQUID_WALL_CROSSOVER}, the log law's above it, and
+ * `depth` (default {@link LIQUID_WALL_DEPTH}; the sublayer's holds below y+ = {@link LIQUID_WALL_CROSSOVER}, the log law's above it, and
  * the larger one is the one that holds). The log branch solves y+ ln(E y+) / kappa = u y / nu for y+ by Newton's method
  * from the crossover, where the function is increasing and convex, so the iterates approach the root from above after
  * the first step.
  */
-export function wallFrictionVelocity(u: number, cell: number, nu: number): number {
+export function wallFrictionVelocity(
+  u: number,
+  cell: number,
+  nu: number,
+  depth: { readonly linear: number; readonly log: number } = LIQUID_WALL_DEPTH,
+): number {
   if (!(u > 0) || !(nu > 0) || !(cell > 0)) return 0;
-  const yl = LIQUID_WALL_DEPTH.linear * cell,
-    yg = LIQUID_WALL_DEPTH.log * cell;
+  const yl = depth.linear * cell,
+    yg = depth.log * cell;
   const laminar = Math.sqrt((u * nu) / yl);
   const re = (u * yg) / nu;
   if (re <= LIQUID_WALL_CROSSOVER * LIQUID_WALL_CROSSOVER) return laminar;
@@ -1567,9 +1624,41 @@ function substep(state: LiquidState, p: ResolvedLiquidParams, dt: number): void 
     for (let r = 0; r < 3; r++) kd[r] = k4[r]! * d[r]!;
   };
   grid.fill(0);
+  // The accurate profile keeps its velocity on a staggered grid (Harlow and Welch 1965): component a on the faces across
+  // axis a, at a node along a and a cell centre along the other two, so its pressure solve has no null modes.
+  const mac = p.profile === 'accurate' ? macScratch(state, p) : undefined;
+  mac?.mass.fill(0);
+  // The 27 faces of component a round the particle at record b: their index, sign, weight and offset x_f - x_p. A face
+  // past a wall is its mirror image inside (the B-spline reflected in the wall, so the weights still sum to one inside
+  // the container): the same velocity for a component along the wall, the opposite one for the component across it.
+  const tapN = new Int32Array(27),
+    tapS = new Float64Array(27),
+    tapW = new Float64Array(27),
+    tapD = new Float64Array(81),
+    fi = new Int32Array(9);
+  const taps = (b: number, a: number): void => {
+    for (let e = 0; e < 3; e++) {
+      const first = stencil(p, particles[b + e]!, e, w, e * 4, e === a ? 0 : 0.5);
+      for (let o = 0; o < 3; o++) fi[e * 3 + o] = foldFace(p, a, e, first + o);
+    }
+    for (let c = 0, t = 0; c < 3; c++)
+      for (let bb = 0; bb < 3; bb++)
+        for (let aa = 0; aa < 3; aa++, t++) {
+          const i0 = fi[aa]!,
+            i1 = fi[3 + bb]!,
+            i2 = fi[6 + c]!;
+          tapS[t] = i0 < 0 || i1 < 0 || i2 < 0 ? -1 : 1;
+          tapN[t] = Math.abs(i0) + nx * (Math.abs(i1) + ny * Math.abs(i2));
+          tapW[t] = w[aa]! * w[4 + bb]! * w[8 + c]!;
+          tapD[t * 3] = (aa - w[3]!) * cell[0];
+          tapD[t * 3 + 1] = (bb - w[7]!) * cell[1];
+          tapD[t * 3 + 2] = (c - w[11]!) * cell[2];
+        }
+  };
 
   // P2G: weight n_i += w (the number density), mass m_i += w m_p and APIC momentum (m v)_i += w m_p (v + C d), in units
-  // of particleMass; the colour sums when the colours mix.
+  // of particleMass; the colour sums when the colours mix. Staggered: the weight, mass and colour go to the nodes as
+  // before, each velocity component's mass and momentum to its own faces (Jiang et al. 2015, section 5.3).
   for (let i = 0; i < state.live; i++) {
     const b = i * F;
     if (!(particles[b + 3]! >= 0)) continue;
@@ -1586,10 +1675,23 @@ function substep(state: LiquidState, p: ResolvedLiquidParams, dt: number): void 
           for (let r = 0; r < 3; r++) {
             const row = b + 8 + r * 3;
             const cd = particles[row]! * d[0]! + particles[row + 1]! * d[1]! + particles[row + 2]! * d[2]!;
-            grid[node + 2 + r] += fixed(weight * mr * (particles[b + 4 + r]! + cd), S);
+            if (!mac) grid[node + 2 + r] += fixed(weight * mr * (particles[b + 4 + r]! + cd), S);
             if (mixing) grid[node + 5 + r] += fixed(weight * particles[b + LIQUID_COLOR_OFFSET + r]!, S);
           }
         }
+    if (mac)
+      for (let a = 0; a < 3; a++) {
+        taps(b, a);
+        const row = b + 8 + a * 3;
+        for (let t = 0; t < 27; t++) {
+          const cd =
+            particles[row]! * tapD[t * 3]! +
+            particles[row + 1]! * tapD[t * 3 + 1]! +
+            particles[row + 2]! * tapD[t * 3 + 2]!;
+          mac.mass[tapN[t]! * 3 + a] += fixed(tapW[t]! * mr, S);
+          grid[tapN[t]! * G + 2 + a] += fixed(tapS[t]! * tapW[t]! * mr * (particles[b + 4 + a]! + cd), S);
+        }
+      }
   }
 
   // P2G, stress: density from the grid's mass (mirrored across the walls), Tait pressure (zero below rest density) and
@@ -1632,6 +1734,22 @@ function substep(state: LiquidState, p: ResolvedLiquidParams, dt: number): void 
     const kind = p.kinds[particles[b + 7]!]!;
     const pc = p.profile === 'fast' && capped > 1 ? (kind.massRatio * kp * (capped ** LIQUID_GAMMA - 1)) / capped : 0;
     const kv = dt * kind.viscosity * kind.massRatio;
+    if (mac) {
+      // Staggered: row a of the viscous stress goes to component a's faces.
+      for (let a = 0; a < 3; a++) {
+        taps(b, a);
+        const row = b + 8 + a * 3;
+        for (let t = 0; t < 27; t++) {
+          const k0 = k4[0]! * tapD[t * 3]!,
+            k1 = k4[1]! * tapD[t * 3 + 1]!,
+            k2 = k4[2]! * tapD[t * 3 + 2]!;
+          const cd = particles[row]! * k0 + particles[row + 1]! * k1 + particles[row + 2]! * k2;
+          const ctd = particles[b + 8 + a]! * k0 + particles[b + 11 + a]! * k1 + particles[b + 14 + a]! * k2;
+          grid[tapN[t]! * G + 2 + a] += fixed(tapS[t]! * tapW[t]! * -kv * (cd + ctd), S);
+        }
+      }
+      continue;
+    }
     for (let c = 0; c < 3; c++)
       for (let bb = 0; bb < 3; bb++)
         for (let aa = 0; aa < 3; aa++) {
@@ -1661,7 +1779,12 @@ function substep(state: LiquidState, p: ResolvedLiquidParams, dt: number): void 
     wi = [0, 0, 0];
   const pointer = p.pointer;
   const lo = LIQUID_PAD;
-  for (let iz = 0, node = 0; iz < p.dims[2]; iz++)
+  if (mac) {
+    macGrid(state, p, dt, mac, surf);
+    macBoundary(state, p, dt, mac);
+    macProject(state, p, dt, mac);
+  }
+  for (let iz = 0, node = 0; !mac && iz < p.dims[2]; iz++)
     for (let iy = 0; iy < ny; iy++)
       for (let ix = 0; ix < nx; ix++, node += G) {
         const mf = grid[node + 1]!;
@@ -1806,9 +1929,6 @@ function substep(state: LiquidState, p: ResolvedLiquidParams, dt: number): void 
         grid[node + 4] = count;
       }
 
-  // The accurate profile: the pressure projection makes the grid's velocity divergence-free.
-  if (p.profile === 'accurate') project(state, p, dt);
-
   // G2P: velocity and APIC C = sum w v (D^-1 d)^T, advect, out of the colliders, inside the walls.
   for (let i = 0; i < state.live; i++) {
     const b = i * F;
@@ -1826,13 +1946,14 @@ function substep(state: LiquidState, p: ResolvedLiquidParams, dt: number): void 
           const weight = w[aa]! * w[4 + bb]! * w[8 + c]!;
           offsets(aa, bb, c);
           const node = at(base[0]! + aa, base[1]! + bb, base[2]! + c);
-          const gx = grid[node]!,
-            gy = grid[node + 1]!,
-            gz = grid[node + 2]!;
           if (mixing) {
             around += weight * grid[node + 4]!;
             for (let r = 0; r < 3; r++) tint[r] = tint[r]! + (weight * grid[node + 5 + r]!) / S;
           }
+          if (mac) continue;
+          const gx = grid[node]!,
+            gy = grid[node + 1]!,
+            gz = grid[node + 2]!;
           vx += weight * gx;
           vy += weight * gy;
           vz += weight * gz;
@@ -1842,10 +1963,17 @@ function substep(state: LiquidState, p: ResolvedLiquidParams, dt: number): void 
             B[6 + r] = B[6 + r]! + weight * gz * kd[r]!;
           }
         }
-    x[0] = particles[b]! + vx * dt;
-    x[1] = particles[b + 1]! + vy * dt;
-    x[2] = particles[b + 2]! + vz * dt;
     const v = [vx, vy, vz];
+    if (mac)
+      for (let a = 0; a < 3; a++) {
+        taps(b, a);
+        for (let t = 0; t < 27; t++) {
+          const u = tapW[t]! * tapS[t]! * grid[tapN[t]! * G + a]!;
+          v[a] = v[a]! + u;
+          for (let r = 0; r < 3; r++) B[a * 3 + r] = B[a * 3 + r]! + u * k4[r]! * tapD[t * 3 + r]!;
+        }
+      }
+    for (let a = 0; a < 3; a++) x[a] = particles[b + a]! + v[a]! * dt;
     // A particle that entered a collider goes back to its surface and loses its speed into it; the body takes that
     // momentum, so every push of the body on the liquid is counted (the grid's and this one).
     for (let k = 0; k < p.colliders.length; k++) {
@@ -1905,24 +2033,359 @@ export function liquidCells(p: ResolvedLiquidParams): number {
   return (p.dims[0] - 1) * (p.dims[1] - 1) * (p.dims[2] - 1);
 }
 
+/** A face holds liquid, and takes part in the pressure solve, from this mass in particles up (16 fixed-point units). */
+export const LIQUID_FACE_MASS = 16 / LIQUID_FIXED;
+
 /**
- * The accurate profile's pressure projection (Chorin 1968) on the MLS-MPM grid: velocities on the nodes, one pressure
- * per cell (the trilinear velocity, constant pressure pair), the divergence of a cell the mean of its four edge
- * differences per axis and the gradient its transpose. It finds the kinematic pressure x (dt p / rho0) that makes
- * D (v* + W G x) equal the target divergence on every liquid cell, by Jacobi-preconditioned conjugate gradients
- * (Hestenes and Stiefel 1952), from zero. W at a node is rest density over its mass in particles (a node's share of
- * the liquid's volume over its mass, the variational weighting of Batty, Bertails and Bridson 2007, here with lumped
- * node masses), with the mass at least a quarter of rest so the edge nodes of the particles' spread are not flung. A
- * node on or past a wall moves freely along it but keeps its normal velocity, and a node inside a collider keeps its
- * velocity along the collider's normal: P W P^T with the projections P, so the system stays symmetric. A cell is
- * liquid when inside the container, not solid (all its corners inside colliders) and its density (the node weights with the
- * walls mirrored and the colliders read as liquid at rest, as the stress pass reads them) at least LIQUID_FLUID_SHARE of
- * rest; other cells hold zero pressure,
- * the free surface. The target divergence pushes a cell packed above rest density apart by LIQUID_VOLUME_RATE of its
- * excess a substep, which keeps the liquid's volume (the drift Kugelstadt et al. 2019 correct). The pressure the
- * colliders hold back is their impulse, added to the sums as the grid update's own.
+ * The index of the face of component `a` that stands for face `i` along axis `b`: itself inside the container, else its
+ * mirror image in the wall it is past. Along its own axis a face lies on a node, so node i mirrors to 2 wall - i and its
+ * velocity changes sign (returned as minus the index); along the other axes it lies at a cell centre, so cell i mirrors
+ * to 2 wall - 1 - i.
  */
-function project(state: LiquidState, p: ResolvedLiquidParams, dt: number): void {
+export function foldFace(p: ResolvedLiquidParams, a: number, b: number, i: number): number {
+  const lo = LIQUID_PAD,
+    hi = lo + p.cells[b]!;
+  if (a === b) return i < lo ? -(2 * lo - i) : i > hi ? -(2 * hi - i) : i;
+  return i < lo ? 2 * lo - 1 - i : i >= hi ? 2 * hi - 1 - i : i;
+}
+
+/** A face the colliders leave less than this share of open counts as closed. */
+export const LIQUID_FACE_OPEN = 0.02;
+
+/** The accurate profile's staggered fields, three per grid index (the faces across x, y and z that start at the node). */
+interface MacScratch {
+  /** Mass per face: fixed-point sums while particles scatter, then particle masses. */
+  mass: Float64Array;
+  /** Velocity per face after the colliders and walls, then projected. */
+  vel: Float64Array;
+  /** Per face: the velocity it gains per unit of minus the pressure gradient (rest density over its density). */
+  W: Float64Array;
+  /** Per face: the share of it the colliders cover (1 on a wall), which is their share of the pressure's push. */
+  share: Float64Array;
+  /** Per face: the collider that covers most of it, or -1. */
+  who: Int8Array;
+  /** Per face: the flow through it for the cells' divergence, its own velocity on its open share and the body's on the rest. */
+  flux: Float64Array;
+  /** Per face: 1 when it holds no liquid and nothing closes it, so the cells on either side are air. */
+  open: Uint8Array;
+  /** Per node: its weight with the wall mirrors over rest density plus the colliders' cover, and that cover alone. */
+  color: Float64Array;
+  cover: Float64Array;
+  /** The wall's push on the liquid per face of the last substep, in particle masses times m/s. */
+  wall: Float64Array;
+}
+const scratch = new WeakMap<LiquidState, MacScratch>();
+function macScratch(state: LiquidState, p: ResolvedLiquidParams): MacScratch {
+  let m = scratch.get(state);
+  if (!m || m.color.length !== p.nodes) {
+    const f = () => new Float64Array(p.nodes * 3);
+    m = {
+      mass: f(),
+      vel: f(),
+      W: f(),
+      share: f(),
+      who: new Int8Array(p.nodes * 3),
+      flux: f(),
+      open: new Uint8Array(p.nodes * 3),
+      color: new Float64Array(p.nodes),
+      cover: new Float64Array(p.nodes),
+      wall: f(),
+    };
+    scratch.set(state, m);
+  }
+  return m;
+}
+
+/** Adds impulse j along axis a on collider k at lever arm r (from its centre) to the fixed-point sums. */
+function axisImpulse(impulses: Float64Array, k: number, a: number, r: readonly number[], j: number): void {
+  const o = k * 6,
+    b = (a + 1) % 3,
+    c = (a + 2) % 3;
+  impulses[o + a] += fixed(j, LIQUID_FORCE_FIXED);
+  // r x (j e_a): no moment about a, r_c j about b and -r_b j about c.
+  impulses[o + 3 + b] += fixed(r[c]! * j, LIQUID_FORCE_FIXED);
+  impulses[o + 3 + c] += fixed(-r[b]! * j, LIQUID_FORCE_FIXED);
+}
+
+/**
+ * The staggered grid update: each face's velocity from its momentum and mass, then gravity, surface tension (the mean of
+ * its four corner nodes' continuum surface force), the pointer, adhesion to the walls and the speed limit, each on the
+ * face's own component at the face's own place.
+ */
+function macGrid(
+  state: LiquidState,
+  p: ResolvedLiquidParams,
+  dt: number,
+  mac: MacScratch,
+  surf: Float64Array | undefined,
+): void {
+  const { grid } = state;
+  const [nx, ny, nz] = p.dims;
+  const G = LIQUID_GRID_STRIDE,
+    S = LIQUID_FIXED,
+    cell = p.cell;
+  const ks = (dt * p.surfaceTension) / p.density;
+  const vmax = p.cellSize / dt;
+  const pointer = p.pointer;
+  const reach = LIQUID_ADHESION_REACH * p.cellSize;
+  const f3 = [0, 0, 0],
+    x = [0, 0, 0],
+    i3 = [0, 0, 0],
+    v3 = [0, 0, 0];
+  for (let iz = 0, n = 0; iz < nz; iz++)
+    for (let iy = 0; iy < ny; iy++)
+      for (let ix = 0; ix < nx; ix++, n++) {
+        const o = n * G;
+        const m = grid[o + 1]! / S,
+          count = grid[o]! / S;
+        // The mean mass of a particle here, in particle masses (1 for one liquid).
+        const ratio = count > 0 ? m / count : 1;
+        i3[0] = ix;
+        i3[1] = iy;
+        i3[2] = iz;
+        for (let a = 0; a < 3; a++) {
+          const mf = mac.mass[n * 3 + a]! / S;
+          mac.mass[n * 3 + a] = mf;
+          v3[a] = 0;
+          if (!(mf > 0)) continue;
+          let v = grid[o + 2 + a]! / S / mf + p.gravity[a]! * dt;
+          for (let e = 0; e < 3; e++) x[e] = p.origin[e]! + (i3[e]! + (e === a ? 0 : 0.5)) * cell[e]!;
+          if (surf) {
+            const b = (a + 1) % 3,
+              c = (a + 2) % 3;
+            let f = 0;
+            for (let k = 0; k < 4; k++) {
+              i3[b] = i3[b]! + (k & 1);
+              i3[c] = i3[c]! + (k >> 1);
+              if (i3[b]! < p.dims[b]! && i3[c]! < p.dims[c]!) {
+                surfaceForce(p, surf, i3[0]!, i3[1]!, i3[2]!, f3);
+                f += 0.25 * f3[a]!;
+              }
+              i3[b] = i3[b]! - (k & 1);
+              i3[c] = i3[c]! - (k >> 1);
+            }
+            v += (ks * f * p.restDensity) / Math.max(mf, LIQUID_TENSION_FLOOR * p.restDensity * ratio);
+          }
+          if (pointer) {
+            const ex = x[0]! - pointer.position[0],
+              ey = x[1]! - pointer.position[1],
+              ez = x[2]! - pointer.position[2];
+            const q = (ex * ex + ey * ey + ez * ez) / (pointer.radius * pointer.radius);
+            if (q < 1) v += (pointer.velocity[a]! - v) * (1 - Math.exp(-pointer.strength * (1 - q) * (1 - q) * dt));
+          }
+          if (p.adhesion)
+            v -=
+              p.adhesion *
+              dt *
+              (adhesionKernel(x[a]! - p.boxMin[a]!, reach) - adhesionKernel(p.boxMax[a]! - x[a]!, reach));
+          v3[a] = Math.min(vmax, Math.max(-vmax, v));
+        }
+        grid[o] = Math.fround(v3[0]!);
+        grid[o + 1] = Math.fround(v3[1]!);
+        grid[o + 2] = Math.fround(v3[2]!);
+        grid[o + 3] = m;
+        grid[o + 4] = count;
+      }
+}
+
+/**
+ * The staggered grid's boundaries, per face: the colliders (adhesion towards them, and a face inside one that moves
+ * into it keeps the body's normal velocity and its own tangential velocity less Coulomb friction, read with the other
+ * two components as the mean of the four faces round it; the body takes the opposite impulse), the walls (no flow
+ * through a wall; a smooth wall's whole shear on the first layer of faces along it, where the reflected B-spline puts
+ * the traction boundary condition's weight, by the wall function at the face's {@link wallFilmDepth}), and what the
+ * pressure solve needs: W, the share of the face a collider closes, the flow through the face, and whether it is open
+ * to the air.
+ *
+ * A collider takes the share of a face it covers (the variational coupling of Batty, Bertails and Bridson 2007, with
+ * the B-spline's cover of the collider as the face's solid fraction, the same cover that reads a collider as liquid at
+ * rest in the density): with the open share o = 1 - cover, the flow through the face is o times its own velocity plus
+ * (1 - o) times the body's, the face holds rest density times o when full (so W = rest o / mass), the face's weight in
+ * the solve's operator is o W, and the body takes (1 - o) of the pressure's push on the face. The liquid's share and
+ * the body's add up to the whole push, so liquid and body keep their momentum between them, and the force on a body
+ * changes smoothly as it moves through the grid. A face under {@link LIQUID_FACE_OPEN} open is closed.
+ *
+ * W is rest density over the face's density, the free surface of the ghost fluid method (Gibou et al. 2002; Enright et
+ * al. 2003): a face between a liquid cell and the air is only partly liquid, by theta, so the same pressure difference
+ * moves it 1 / theta as fast, and the pressure is zero at the liquid's edge and not at the next cell's centre. Here theta
+ * is the face's own mass over the mass it would hold when full (rest density less the part a collider covers), which the
+ * particles give without a level set, and it makes the pressure's push on a face V (p_below - p_above) / h whatever
+ * the face's mass, so the pushes of a row of faces cancel in pairs and the liquid's momentum is kept.
+ */
+function macBoundary(state: LiquidState, p: ResolvedLiquidParams, dt: number, mac: MacScratch): void {
+  const { grid, impulses } = state;
+  const [nx, ny, nz] = p.dims;
+  const G = LIQUID_GRID_STRIDE,
+    lo = LIQUID_PAD,
+    cell = p.cell,
+    rest = p.restDensity;
+  const hc = Math.cbrt(cell[0] * cell[1] * cell[2]);
+  const strides = [1, nx, nx * ny];
+  const x: [number, number, number] = [0, 0, 0],
+    normal = [0, 0, 0],
+    i3 = [0, 0, 0],
+    t3 = [0, 0, 0],
+    r3 = [0, 0, 0];
+  const mx = [0, 0],
+    my = [0, 0],
+    mz = [0, 0];
+  const depth = { linear: 0, log: 0 };
+  // Component b at face (n, a): the mean of the four b-faces round it that hold liquid, or `none`.
+  const other = (n: number, a: number, b: number, none: number): number => {
+    let sum = 0,
+      k = 0;
+    for (let q = 0; q < 4; q++) {
+      const ia = i3[a]! - (q & 1),
+        ib = i3[b]! + (q >> 1);
+      if (ia < 0 || ib >= p.dims[b]!) continue;
+      const at = n - (q & 1) * strides[a]! + (q >> 1) * strides[b]!;
+      if (!(mac.mass[at * 3 + b]! > 0)) continue;
+      sum += grid[at * G + b]!;
+      k++;
+    }
+    return k ? sum / k : none;
+  };
+  for (let iz = 0, n = 0; iz < nz; iz++)
+    for (let iy = 0; iy < ny; iy++)
+      for (let ix = 0; ix < nx; ix++, n++) {
+        i3[0] = ix;
+        i3[1] = iy;
+        i3[2] = iz;
+        // The node: its weight with the wall mirrors and the colliders' cover, for the cells' density.
+        const kx = wallMirrors(p, 0, ix, mx),
+          ky = wallMirrors(p, 1, iy, my),
+          kz = wallMirrors(p, 2, iz, mz);
+        let weight = 0;
+        for (let c = 0; c < kz; c++)
+          for (let b = 0; b < ky; b++)
+            for (let a = 0; a < kx; a++) weight += grid[(mx[a]! + nx * (my[b]! + ny * mz[c]!)) * G + 4]!;
+        let cover = 0;
+        if (p.colliders.length) {
+          for (let e = 0; e < 3; e++) x[e] = p.origin[e]! + i3[e]! * cell[e]!;
+          for (const c of p.colliders) cover += splineCover(-colliderDistance(c, x, normal) / hc);
+        }
+        mac.color[n] = weight / rest + cover;
+        mac.cover[n] = cover;
+        const count = grid[n * G + 4]!;
+        const ratio = count > 0 ? grid[n * G + 3]! / count : 1;
+        for (let a = 0; a < 3; a++) {
+          const f = n * 3 + a;
+          const mf = mac.mass[f]!;
+          let v = grid[n * G + a]!;
+          const b = (a + 1) % 3,
+            c = (a + 2) % 3;
+          const wallFace = i3[a]! <= lo || i3[a]! >= lo + p.cells[a]!;
+          const out =
+            i3[b]! < lo ||
+            i3[b]! >= lo + p.cells[b]! ||
+            i3[c]! < lo ||
+            i3[c]! >= lo + p.cells[c]! ||
+            i3[a]! > lo + p.cells[a]!;
+          for (let e = 0; e < 3; e++) x[e] = p.origin[e]! + (i3[e]! + (e === a ? 0 : 0.5)) * cell[e]!;
+          let covered = 0,
+            most = 0,
+            who = -1,
+            bodyA = 0;
+          for (let k = 0; k < p.colliders.length; k++) {
+            const col = p.colliders[k]!;
+            const sd = colliderDistance(col, x, normal);
+            const ck = splineCover(-sd / hc);
+            covered += ck;
+            for (let e = 0; e < 3; e++) r3[e] = x[e]! - col.position[e]!;
+            if (ck > most) {
+              most = ck;
+              who = k;
+              const [wx, wy, wz] = col.angularVelocity;
+              bodyA =
+                a === 0
+                  ? col.velocity[0] + wy * r3[2]! - wz * r3[1]!
+                  : a === 1
+                    ? col.velocity[1] + wz * r3[0]! - wx * r3[2]!
+                    : col.velocity[2] + wx * r3[1]! - wy * r3[0]!;
+            }
+            if (p.adhesion && sd > 0 && mf > 0) {
+              // Adhesion to the collider: the liquid is pulled in along -n and the body takes the opposite pull.
+              const pull = p.adhesion * dt * adhesionKernel(sd, LIQUID_ADHESION_REACH * p.cellSize) * normal[a]!;
+              if (pull) {
+                v -= pull;
+                axisImpulse(impulses, k, a, r3, mf * pull);
+              }
+            }
+            if (sd >= 0) continue;
+            const [wx, wy, wz] = col.angularVelocity;
+            const body = [
+              col.velocity[0] + wy * r3[2]! - wz * r3[1]!,
+              col.velocity[1] + wz * r3[0]! - wx * r3[2]!,
+              col.velocity[2] + wx * r3[1]! - wy * r3[0]!,
+            ];
+            if (!(mf > 0)) {
+              // An empty face inside a body moves with it.
+              v = body[a]!;
+              continue;
+            }
+            t3[a] = v - body[a]!;
+            t3[b] = other(n, a, b, body[b]!) - body[b]!;
+            t3[c] = other(n, a, c, body[c]!) - body[c]!;
+            const vn = t3[0]! * normal[0]! + t3[1]! * normal[1]! + t3[2]! * normal[2]!;
+            if (vn >= 0) continue;
+            for (let e = 0; e < 3; e++) t3[e] = t3[e]! - vn * normal[e]!;
+            const lt = Math.hypot(t3[0]!, t3[1]!, t3[2]!);
+            const keep = lt > 1e-9 ? Math.max(0, 1 - (col.friction * -vn) / lt) : 0;
+            const nv = body[a]! + t3[a]! * keep;
+            // The body takes the opposite of the liquid's change of momentum.
+            axisImpulse(impulses, k, a, r3, -mf * (nv - v));
+            v = nv;
+          }
+          // The open share of the face.
+          let alpha = 1 - Math.min(covered, 1);
+          if (alpha < LIQUID_FACE_OPEN) alpha = 0;
+          if (wallFace || out) v = 0;
+          else if (mf > 0)
+            for (let q = 0; q < 2; q++) {
+              // A smooth wall across axis e: the first layer of faces along it takes its shear.
+              const e = q ? c : b,
+                third = q ? b : c;
+              if (!p.walls[e] || (i3[e]! !== lo && i3[e]! !== lo + p.cells[e]! - 1)) continue;
+              const ut = Math.hypot(v, other(n, a, third, 0));
+              if (!(ut > 0)) continue;
+              wallFilmDepth(mf / ratio / rest, depth);
+              const us = wallFrictionVelocity(ut, cell[e]!, p.viscosity, depth);
+              const volume = ((mf / ratio) * cell[0] * cell[1] * cell[2]) / rest;
+              v *= 1 - Math.min(ut, (us * us * cell[a]! * cell[third]! * dt) / volume) / ut;
+            }
+          let W = 0,
+            open = 0;
+          if (wallFace || out) alpha = 0;
+          else if (alpha > 0) {
+            if (mf >= LIQUID_FACE_MASS) W = (rest * alpha) / mf;
+            else open = 1;
+          }
+          mac.vel[f] = Math.fround(v);
+          mac.W[f] = W;
+          mac.open[f] = open;
+          mac.who[f] = wallFace || out ? -1 : who;
+          mac.share[f] = 1 - alpha;
+          mac.flux[f] = wallFace || out ? 0 : alpha * Math.fround(v) + (1 - alpha) * bodyA;
+        }
+      }
+}
+
+/**
+ * The accurate profile's pressure projection (Chorin 1968) on the staggered grid (Harlow and Welch 1965): one pressure
+ * per cell, the divergence of a cell the difference of its two faces per axis and the gradient its transpose, so the
+ * operator is the seven-point Laplacian with a weight W per face and has no null mode beside the constant. It finds the
+ * kinematic pressure x (dt p / rho0) that makes the divergence of v* - W grad x equal the target on every solved cell,
+ * by Jacobi-preconditioned conjugate gradients (Hestenes and Stiefel 1952) from zero. A cell is solved when it lies in
+ * the container and each of its six faces either holds liquid or is closed (a wall, or inside a collider); a cell with
+ * an open empty face is air at zero pressure, the free surface, whose place between the cells W carries (see
+ * {@link macBoundary}). Every face that holds liquid and borders a solved cell is moved by the pressure, so no velocity
+ * is copied out past the liquid afterwards; the few faces beyond them (the far edge of the particles' spread) keep
+ * their own momentum. The target divergence pushes a cell packed above rest density apart by LIQUID_VOLUME_RATE of its
+ * excess a substep (the drift Kugelstadt et al. 2019 correct), and draws one below it together where none of its
+ * neighbours is under LIQUID_FLUID_SHARE of rest (the surface); a cell whose centre a collider covers takes neither.
+ * The push the colliders hold back is their impulse, and the walls' is kept per face in `wall`.
+ */
+function macProject(state: LiquidState, p: ResolvedLiquidParams, dt: number, mac: MacScratch): void {
   const { grid, impulses } = state;
   const [nx, ny, nz] = p.dims;
   const cx = nx - 1,
@@ -1930,221 +2393,105 @@ function project(state: LiquidState, p: ResolvedLiquidParams, dt: number): void 
     cz = nz - 1;
   const cells = cx * cy * cz;
   const G = LIQUID_GRID_STRIDE,
-    lo = LIQUID_PAD;
-  const k4 = [0.25 / p.cell[0], 0.25 / p.cell[1], 0.25 / p.cell[2]];
-  const rest = p.restDensity;
-  // Per node: W, and the collider it is held by (index + 1, 0 for none) with that collider's normal.
-  const W = new Float64Array(p.nodes);
-  const held = new Float64Array(p.nodes * 4);
-  // Per node: its weight with the wall mirrors over rest density, plus the colliders read as liquid at rest (as the
-  // stress pass reads them), for the cells' density.
-  const color = new Float64Array(p.nodes);
-  const inside = new Uint8Array(p.nodes);
-  const hc = Math.cbrt(p.cell[0] * p.cell[1] * p.cell[2]);
-  const x3: [number, number, number] = [0, 0, 0];
-  const normal = [0, 0, 0];
-  const mx = [0, 0],
-    my = [0, 0],
-    mz = [0, 0];
-  for (let iz = 0, n = 0; iz < nz; iz++)
-    for (let iy = 0; iy < ny; iy++)
-      for (let ix = 0; ix < nx; ix++, n++) {
-        // The node's weight with its mirrors across the walls, for the cells' density.
-        const kx = wallMirrors(p, 0, ix, mx),
-          ky = wallMirrors(p, 1, iy, my),
-          kz = wallMirrors(p, 2, iz, mz);
-        let w = 0;
-        for (let c = 0; c < kz; c++)
-          for (let b = 0; b < ky; b++)
-            for (let a = 0; a < kx; a++) w += grid[(mx[a]! + nx * (my[b]! + ny * mz[c]!)) * G + 4]!;
-        let cover = 0;
-        x3[0] = p.origin[0] + ix * p.cell[0];
-        x3[1] = p.origin[1] + iy * p.cell[1];
-        x3[2] = p.origin[2] + iz * p.cell[2];
-        const m = grid[n * G + 3]!,
-          count = grid[n * G + 4]!;
-        if (m > 0) W[n] = rest / Math.max(m, LIQUID_TENSION_FLOOR * rest * (m / Math.max(count, 1e-30)));
-        let deepest = 0;
-        for (let k = 0; k < p.colliders.length; k++) {
-          const sd = colliderDistance(p.colliders[k]!, x3, normal);
-          cover += splineCover(-sd / hc);
-          if (sd < 0) inside[n] = 1;
-          if (sd < deepest) {
-            deepest = sd;
-            held[n * 4] = normal[0]!;
-            held[n * 4 + 1] = normal[1]!;
-            held[n * 4 + 2] = normal[2]!;
-            held[n * 4 + 3] = k + 1;
-          }
+    lo = LIQUID_PAD,
+    rest = p.restDensity;
+  const strides = [1, nx, nx * ny],
+    cstrides = [1, cx, cx * cy],
+    cdims = [cx, cy, cz];
+  const ih = [1 / p.cell[0], 1 / p.cell[1], 1 / p.cell[2]];
+  const ih2 = [ih[0]! * ih[0]!, ih[1]! * ih[1]!, ih[2]! * ih[2]!];
+  // Per cell: 1 solved, 2 air; under the liquid share of rest density (the surface for the volume term); 1 / diagonal;
+  // the right-hand side.
+  const kind = new Uint8Array(cells),
+    thin = new Uint8Array(cells),
+    inv = new Float64Array(cells),
+    rhs = new Float64Array(cells),
+    dense = new Float64Array(cells),
+    covered = new Uint8Array(cells);
+  const { W, open, flux, share } = mac;
+  for (let l = lo, c = 0; l < lo + p.cells[2]; l++)
+    for (let j = lo; j < lo + p.cells[1]; j++)
+      for (let i = lo; i < lo + p.cells[0]; i++) {
+        c = i + cx * (j + cy * l);
+        const n = i + nx * (j + ny * l);
+        let theta = 0,
+          cover = 0;
+        for (let k = 0; k < 8; k++) {
+          const at = n + (k & 1) + nx * ((k >> 1) & 1) + nx * ny * (k >> 2);
+          theta += mac.color[at]! / 8;
+          cover += mac.cover[at]! / 8;
         }
-        color[n] = w / rest + cover;
+        thin[c] = theta < LIQUID_FLUID_SHARE ? 1 : 0;
+        let diag = 0,
+          div = 0,
+          air = false;
+        for (let a = 0; a < 3; a++) {
+          const f0 = n * 3 + a,
+            f1 = (n + strides[a]!) * 3 + a;
+          if (open[f0] || open[f1]) air = true;
+          diag += ((1 - share[f0]!) * W[f0]! + (1 - share[f1]!) * W[f1]!) * ih2[a]!;
+          div += (flux[f1]! - flux[f0]!) * ih[a]!;
+        }
+        if (air) {
+          kind[c] = 2;
+          continue;
+        }
+        if (!(diag > 0)) continue;
+        kind[c] = 1;
+        inv[c] = 1 / diag;
+        rhs[c] = -div;
+        dense[c] = theta;
+        covered[c] = cover >= 0.5 ? 1 : 0;
       }
-  const wall = (n: number, a: number): boolean => {
-    const i = a === 0 ? n % nx : a === 1 ? Math.floor(n / nx) % ny : Math.floor(n / (nx * ny));
-    return i <= lo || i >= lo + p.cells[a]!;
-  };
-  // u = P W P^T g at node n, in place; `removed` is the momentum the collider holds back along its normal, in particle
-  // masses times m/s: the node's mass times the push W g, which is rest density times g whatever the mass.
-  const removed = [0, 0, 0];
-  const apply = (n: number, g: number[]): void => {
-    for (let a = 0; a < 3; a++) if (wall(n, a)) g[a] = 0;
-    const o = n * 4;
-    removed[0] = removed[1] = removed[2] = 0;
-    if (held[o + 3]) {
-      const gn = g[0]! * held[o]! + g[1]! * held[o + 1]! + g[2]! * held[o + 2]!;
-      for (let a = 0; a < 3; a++) {
-        removed[a] = gn * held[o + a]! * rest;
-        g[a] = g[a]! - gn * held[o + a]!;
-      }
-    }
-    for (let a = 0; a < 3; a++) g[a] = g[a]! * W[n]!;
-    if (held[o + 3]) {
-      const gn = g[0]! * held[o]! + g[1]! * held[o + 1]! + g[2]! * held[o + 2]!;
-      for (let a = 0; a < 3; a++) g[a] = g[a]! - gn * held[o + a]!;
-    }
-    for (let a = 0; a < 3; a++) if (wall(n, a)) g[a] = 0;
-  };
-  // The cells: liquid or not, the inverse of the diagonal, and the right-hand side.
-  const fluid = new Uint8Array(cells);
-  const inv = new Float64Array(cells);
-  const rhs = new Float64Array(cells);
-  const density = new Float64Array(cells);
-  // Air: a cell inside the container, neither liquid nor solid (a solid cell stays 0 like one outside the walls).
-  const air = new Uint8Array(cells);
-  const corner = (c: number, k: number): number => {
-    const i = c % cx,
-      j = Math.floor(c / cx) % cy,
-      l = Math.floor(c / (cx * cy));
-    return i + (k & 1) + nx * (j + ((k >> 1) & 1) + ny * (l + ((k >> 2) & 1)));
-  };
   for (let c = 0; c < cells; c++) {
-    const i = c % cx,
-      j = Math.floor(c / cx) % cy,
-      l = Math.floor(c / (cx * cy));
-    if (i < lo || i >= lo + p.cells[0] || j < lo || j >= lo + p.cells[1] || l < lo || l >= lo + p.cells[2]) continue;
-    let theta = 0;
-    for (let k = 0; k < 8; k++) theta += color[corner(c, k)]!;
-    theta /= 8;
-    air[c] = 1;
-    if (theta < LIQUID_FLUID_SHARE) continue;
-    air[c] = 0;
-    // A cell whose corners all lie inside colliders is solid: its corners keep their normal velocity, so the solid's
-    // surface is the held nodes the grid update pushes out.
-    let solid = true;
-    for (let k = 0; k < 8 && solid; k++) solid = inside[corner(c, k)] === 1;
-    if (solid) continue;
-    air[c] = 0;
-    let diag = 0,
-      div = 0;
-    for (let k = 0; k < 8; k++) {
-      const n = corner(c, k);
-      for (let a = 0; a < 3; a++) {
-        const sgn = (k >> a) & 1 ? 1 : -1;
-        div += sgn * k4[a]! * grid[n * G + a]!;
-        if (wall(n, a) || !W[n]) continue;
-        const along = held[n * 4 + 3] ? held[n * 4 + a]! : 0;
-        diag += k4[a]! * k4[a]! * W[n]! * (1 - along * along);
-      }
-    }
-    if (!(diag > 0)) continue;
-    fluid[c] = 1;
-    inv[c] = 1 / diag;
-    rhs[c] = -div;
-    density[c] = theta;
-  }
-  // The volume: a cell packed above rest density is pushed apart, and one below it drawn together where none of its six
-  // neighbours is air (at the free surface a cell below rest is only partly full; walls and solids enclose it).
-  for (let c = 0; c < cells; c++) {
-    if (!fluid[c]) continue;
+    if (kind[c] !== 1 || covered[c]) continue;
+    const theta = dense[c]!;
     let enclosed = true;
-    for (const step of [1, cx, cx * cy]) if (air[c - step] || air[c + step]) enclosed = false;
-    const excess = enclosed ? density[c]! - 1 : Math.max(density[c]! - 1, 0);
-    rhs[c] = rhs[c]! + (LIQUID_VOLUME_RATE * excess) / dt;
+    for (const step of cstrides) if (thin[c - step] || thin[c + step]) enclosed = false;
+    rhs[c] = rhs[c]! + (LIQUID_VOLUME_RATE * (enclosed ? theta - 1 : Math.max(theta - 1, 0))) / dt;
   }
-  // u = P W P^T D^T field at every node, from the cells round it.
-  const u = new Float64Array(p.nodes * 3);
-  const g = [0, 0, 0];
-  // Nodes next to a liquid cell: the projection sets their velocity.
-  const valid = new Uint8Array(p.nodes);
-  const spread = (field: Float64Array, impulse: boolean): void => {
-    u.fill(0);
-    for (let iz = 0, n = 0; iz < nz; iz++)
-      for (let iy = 0; iy < ny; iy++)
-        for (let ix = 0; ix < nx; ix++, n++) {
-          if (!W[n] && !held[n * 4 + 3]) continue;
-          g[0] = g[1] = g[2] = 0;
-          let any = false;
-          for (let k = 0; k < 8; k++) {
-            const i = ix - 1 + (k & 1),
-              j = iy - 1 + ((k >> 1) & 1),
-              l = iz - 1 + ((k >> 2) & 1);
-            if (i < 0 || j < 0 || l < 0 || i >= cx || j >= cy || l >= cz) continue;
-            const c = i + cx * (j + cy * l);
-            if (!fluid[c]) continue;
-            any = true;
-            // The node is the cell's upper corner on axis a when the cell lies below it there.
-            for (let a = 0; a < 3; a++) g[a] = g[a]! + ((k >> a) & 1 ? -1 : 1) * k4[a]! * field[c]!;
-          }
-          if (!any) continue;
-          valid[n] = 1;
-          apply(n, g);
-          u[n * 3] = g[0]!;
-          u[n * 3 + 1] = g[1]!;
-          u[n * 3 + 2] = g[2]!;
-          if (impulse && held[n * 4 + 3] && (removed[0] || removed[1] || removed[2])) {
-            // The collider holds back the pressure's push along its normal: the liquid's momentum m * removed goes to it.
-            const k = held[n * 4 + 3]! - 1;
-            const col = p.colliders[k]!;
-            const rx = p.origin[0] + ix * p.cell[0] - col.position[0],
-              ry = p.origin[1] + iy * p.cell[1] - col.position[1],
-              rz = p.origin[2] + iz * p.cell[2] - col.position[2];
-            const jx = removed[0]!,
-              jy = removed[1]!,
-              jz = removed[2]!;
-            const o = k * 6,
-              FS = LIQUID_FORCE_FIXED;
-            impulses[o] += fixed(jx, FS);
-            impulses[o + 1] += fixed(jy, FS);
-            impulses[o + 2] += fixed(jz, FS);
-            impulses[o + 3] += fixed(ry * jz - rz * jy, FS);
-            impulses[o + 4] += fixed(rz * jx - rx * jz, FS);
-            impulses[o + 5] += fixed(rx * jy - ry * jx, FS);
-          }
-        }
-  };
-  const divergence = (c: number): number => {
-    let sum = 0;
-    for (let k = 0; k < 8; k++) {
-      const n = corner(c, k);
-      for (let a = 0; a < 3; a++) sum += ((k >> a) & 1 ? 1 : -1) * k4[a]! * u[n * 3 + a]!;
-    }
-    return sum;
-  };
-  // Preconditioned conjugate gradients from zero on A x = rhs, A = D P W P^T D^T (D^T x is minus the gradient of x, so
-  // the node's velocity takes + P W P^T D^T x).
+  // q = A d on the solved cells: per face W (d - d of the cell across it) / h^2, zero pressure in a cell not solved.
   const x = new Float64Array(cells),
     r = rhs.slice(),
     d = new Float64Array(cells),
     q = new Float64Array(cells);
+  const matvec = (): number => {
+    let dq = 0;
+    for (let l = lo; l < lo + p.cells[2]; l++)
+      for (let j = lo; j < lo + p.cells[1]; j++)
+        for (let i = lo; i < lo + p.cells[0]; i++) {
+          const c = i + cx * (j + cy * l);
+          if (kind[c] !== 1) continue;
+          const n = i + nx * (j + ny * l);
+          let sum = 0;
+          for (let a = 0; a < 3; a++) {
+            const dn = c - cstrides[a]!,
+              up = c + cstrides[a]!;
+            const f0 = n * 3 + a,
+              f1 = (n + strides[a]!) * 3 + a;
+            sum +=
+              ((1 - share[f0]!) * W[f0]! * (d[c]! - (kind[dn] === 1 ? d[dn]! : 0)) +
+                (1 - share[f1]!) * W[f1]! * (d[c]! - (kind[up] === 1 ? d[up]! : 0))) *
+              ih2[a]!;
+          }
+          q[c] = sum;
+          dq += d[c]! * sum;
+        }
+    return dq;
+  };
   let rz = 0;
-  for (let c = 0; c < cells; c++) if (fluid[c]) rz += r[c]! * r[c]! * inv[c]!;
+  for (let c = 0; c < cells; c++) if (kind[c] === 1) rz += r[c]! * r[c]! * inv[c]!;
   const goal = p.pressureTolerance * p.pressureTolerance * rz;
   const first = rz;
   let beta = 0,
     iterations = 0;
   while (iterations < p.pressureIterations && rz > goal) {
-    for (let c = 0; c < cells; c++) d[c] = fluid[c] ? r[c]! * inv[c]! + beta * d[c]! : 0;
-    spread(d, false);
-    let dq = 0;
-    for (let c = 0; c < cells; c++)
-      if (fluid[c]) {
-        q[c] = divergence(c);
-        dq += d[c]! * q[c]!;
-      }
+    for (let c = 0; c < cells; c++) d[c] = kind[c] === 1 ? r[c]! * inv[c]! + beta * d[c]! : 0;
+    const dq = matvec();
     const alpha = dq > 0 ? rz / dq : 0;
     let next = 0;
     for (let c = 0; c < cells; c++)
-      if (fluid[c]) {
+      if (kind[c] === 1) {
         x[c] = x[c]! + alpha * d[c]!;
         r[c] = r[c]! - alpha * q[c]!;
         next += r[c]! * r[c]! * inv[c]!;
@@ -2153,46 +2500,60 @@ function project(state: LiquidState, p: ResolvedLiquidParams, dt: number): void 
     rz = next;
     iterations++;
   }
-  // The new velocity: v* + P W P^T D^T x, the colliders' share as their impulse.
-  spread(x, true);
-  for (let n = 0; n < p.nodes; n++) {
-    if (!W[n]) continue;
-    for (let a = 0; a < 3; a++) grid[n * G + a] = Math.fround(grid[n * G + a]! + u[n * 3 + a]!);
-  }
-  // The liquid's velocity carried out to the nodes with mass a particle at the surface still reads (the B-spline reaches
-  // a cell and a half), LIQUID_EXTRAPOLATION layers: each takes the mean of its projected face neighbours (Bridson
-  // 2015, "Fluid Simulation for Computer Graphics", on extrapolating velocity). Spray further out keeps its own velocity.
-  for (let layer = 0; layer < LIQUID_EXTRAPOLATION; layer++) {
-    const before = valid.slice();
-    for (let iz = 0, n = 0; iz < nz; iz++)
-      for (let iy = 0; iy < ny; iy++)
-        for (let ix = 0; ix < nx; ix++, n++) {
-          if (before[n] || !(grid[n * G + 3]! > 0)) continue;
-          let k = 0;
-          g[0] = g[1] = g[2] = 0;
-          for (const [o, ok] of [
-            [-1, ix > 0],
-            [1, ix < nx - 1],
-            [-nx, iy > 0],
-            [nx, iy < ny - 1],
-            [-nx * ny, iz > 0],
-            [nx * ny, iz < nz - 1],
-          ] as const) {
-            if (!ok || !before[n + o]) continue;
-            for (let a = 0; a < 3; a++) g[a] = g[a]! + grid[(n + o) * G + a]!;
-            k++;
+  // The new velocity v* - W grad x on every face that borders a solved cell; the colliders' share as their impulse and
+  // the walls' as theirs.
+  const r3 = [0, 0, 0],
+    i3 = [0, 0, 0];
+  mac.wall.fill(0);
+  const vel = mac.vel;
+  // Minus the pressure gradient across face (n, a), by the cells either side that are solved; NaN when neither is.
+  const push = (n: number, a: number): number => {
+    const ix = n % nx,
+      iy = Math.floor(n / nx) % ny,
+      iz = Math.floor(n / (nx * ny));
+    i3[0] = ix;
+    i3[1] = iy;
+    i3[2] = iz;
+    const b = (a + 1) % 3,
+      c = (a + 2) % 3;
+    if (i3[b]! >= cdims[b]! || i3[c]! >= cdims[c]!) return NaN;
+    const up = i3[a]! < cdims[a]! ? ix + cx * (iy + cy * iz) : -1;
+    const dn = i3[a]! > 0 ? ix + cx * (iy + cy * iz) - cstrides[a]! : -1;
+    const sUp = up >= 0 && kind[up] === 1,
+      sDn = dn >= 0 && kind[dn] === 1;
+    return sUp || sDn ? ((sDn ? x[dn]! : 0) - (sUp ? x[up]! : 0)) * ih[a]! : NaN;
+  };
+  for (let iz = 0, n = 0; iz < nz; iz++)
+    for (let iy = 0; iy < ny; iy++)
+      for (let ix = 0; ix < nx; ix++, n++) {
+        i3[0] = ix;
+        i3[1] = iy;
+        i3[2] = iz;
+        for (let a = 0; a < 3; a++) {
+          const f = n * 3 + a;
+          let v = vel[f]!;
+          const g = push(n, a);
+          if (!Number.isNaN(g)) {
+            if (share[f]! < 1) v += W[f]! * g;
+            const who = mac.who[f]!;
+            if (who >= 0 && share[f]! > 0) {
+              const col = p.colliders[who]!;
+              for (let e = 0; e < 3; e++)
+                r3[e] =
+                  p.origin[e]! +
+                  ((e === 0 ? ix : e === 1 ? iy : iz) + (e === a ? 0 : 0.5)) * p.cell[e]! -
+                  col.position[e]!;
+              axisImpulse(impulses, who, a, r3, rest * share[f]! * g);
+            }
+            // A wall face holds the whole push back: rest density times g, in particle masses times m/s.
+            const ia = a === 0 ? ix : a === 1 ? iy : iz;
+            if (ia === lo || ia === lo + p.cells[a]!) mac.wall[f] = -rest * g;
           }
-          if (!k) continue;
-          for (let a = 0; a < 3; a++) u[n * 3 + a] = wall(n, a) ? 0 : g[a]! / k;
-          valid[n] = 2;
+          mac.vel[f] = v;
+          grid[n * G + a] = Math.fround(v);
         }
-    for (let n = 0; n < p.nodes; n++)
-      if (valid[n] === 2) {
-        valid[n] = 1;
-        for (let a = 0; a < 3; a++) grid[n * G + a] = Math.fround(u[n * 3 + a]!);
       }
-  }
-  for (let c = 0; c < cells; c++) state.pressure[c] = fluid[c] ? (x[c]! * p.density) / dt : 0;
+  for (let c = 0; c < cells; c++) state.pressure[c] = kind[c] === 1 ? (x[c]! * p.density) / dt : 0;
   state.iterations = iterations;
   state.residual = first > 0 ? Math.sqrt(rz / first) : 0;
 }

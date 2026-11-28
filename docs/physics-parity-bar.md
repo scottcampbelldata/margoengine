@@ -343,8 +343,10 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
   origin for large worlds (`originCell`, `shiftOrigin`: the tank steps in its world cell's frame and a shift of the
   world's origin changes no bit and draws the same picture), and two profiles behind one option (`profile`, default
   `'fast'`): the fast one weakly compressible (Tait), the accurate one incompressible, a pressure projection on the GPU
-  grid each substep by conjugate gradients with no readback (still water holds rest density and rho g d, the floor its
-  weight; GPU and twin agree to 3.2e-7 m a frame). The CPU solvers `physics/pbf`, `physics/dfsph`
+  staggered grid each substep by conjugate gradients with no readback (since 2026-11-28 the velocity lives on the cells'
+  faces and the free surface is the ghost fluid method's with a face's own mass as its liquid share, so nothing is
+  copied past the surface and a sliding layer keeps its momentum to the rounding of the sums, KB-LIQUID-SURFMOM1 fixed;
+  still water holds rest density and rho g d within 2 Pa, the floor its weight; GPU and twin agree to 1.8e-7 m a frame). The CPU solvers `physics/pbf`, `physics/dfsph`
   and `physics/flip` stay the route for liquids coupled inside a physics `World`. Not DONE; open against the wider rival set (three.js and its ecosystem,
   Babylon, PlayCanvas, LiquidFun and the WebGPU MPM and SPH liquid libraries): speed against the rivals' demos,
   measured in the speed phase (the like-for-like scene is recorded in docs/limits.md, "GPU particle liquid"). Since 2026-11-27 both profiles are checked against Martin and Moyce's (1952) dam-break
@@ -354,9 +356,10 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
   traction condition; `'slip'` per axis for symmetry planes), which slows the late run-out to the runs (table 1 to
   Z = 13, table 2 to Z = 12; past that table 2's front lags by a little more than the bound, docs/limits.md) and brings
   both profiles inside Lobovsky's measured front speeds (the fast one read 1.758 at 300 mm with free-slip walls, 1.672
-  now). Open on point 2: the far-wall impact pressures (a sensor is a tenth of a cell); on point 6: the accurate profile's
-  pressure solve (a multigrid preconditioner does more work than Jacobi on its Q1-P0 pressure pair, KB-LIQUID-MGPCG1); on
-  point 5: KB-LIQUID-SURFMOM1 (the projection's velocity extrapolation moves momentum at a free surface).
+  now; the accurate one reads 1.558 against their 1.56 since the staggered grid, its Martin and Moyce runs at a / 12
+  cells, docs/limits.md). Open on point 2: the far-wall impact pressures (a sensor is a tenth of a cell) and table 2's
+  front past Z = 12; on point 6: a multigrid preconditioner for the accurate profile's pressure solve, to be measured
+  on the staggered grid (KB-LIQUID-MGPCG1; Jacobi now converges in 65 iterations where it stopped at 128).
 
 ### P14. LIFE-04 Flocking
 

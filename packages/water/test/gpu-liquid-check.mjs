@@ -66,7 +66,10 @@ try {
   // The linked floating box: Archimedes' draft 0.1 m, within a quarter cell (where the grid meets the box), half a particle
   // spacing (the surface estimate) and half the bob still left over the averaging window.
   const draftBound = 0.25 * r.stats.cellSize + r.spacing / 2 + r.bob / 2;
-  assert.ok(Math.abs(r.draft - 0.1) <= draftBound, `floating box draft ${r.draft} m against 0.1 m (bound ${draftBound})`);
+  assert.ok(
+    Math.abs(r.draft - 0.1) <= draftBound,
+    `floating box draft ${r.draft} m against 0.1 m (bound ${draftBound})`,
+  );
   assert.equal(r.linked, 1, 'forces holds the linked body');
   // The capillary stress and adhesion passes against the twin (the same bound as the first frame above).
   if (r.compat) assert.equal(r.wetGap, 0);
@@ -102,7 +105,10 @@ try {
   assert.equal(nanSlots, emptySlots, 'every slot past the live count is empty');
   if (r.compat) assert.equal(r.flowGap, 0);
   else assert.ok(r.flowGap < 1e-4, `emitter and drain: worst position gap ${r.flowGap}`);
-  assert.ok(r.redPixels > 200 && r.bluePixels > 200, `the surface draws each liquid's colour: ${r.redPixels} red, ${r.bluePixels} blue px`);
+  assert.ok(
+    r.redPixels > 200 && r.bluePixels > 200,
+    `the surface draws each liquid's colour: ${r.redPixels} red, ${r.bluePixels} blue px`,
+  );
   // Floating origin: shifting the world's origin by the liquid's cell (the camera moved with it) changes no bit of the
   // particles and draws the same picture; a few edge pixels may round differently in the camera's f32 matrices.
   assert.equal(r.originHash[1], r.originHash[0], 'the shift changes no bit of the particles');
@@ -123,10 +129,10 @@ try {
     );
   }
   assert.equal(r.accHashes[1], r.accHashes[0], 'the accurate profile repeats its bits');
-  // The solve ran and took the divergence down by three orders at least (Jacobi-preconditioned conjugate gradients
-  // converge slowly on this grid's checkerboard-like modes, so a solve may end at its 128 iterations; docs/limits.md).
-  assert.ok(r.accIterations >= 1 && r.accIterations <= 128, `pressure iterations ${r.accIterations}`);
-  assert.ok(r.accResidual < 1e-3, `the pressure solve's residual ${r.accResidual} of its start`);
+  // The solve converged inside its 128 iterations, to its tolerance of 1e-4 (the staggered grid's operator has no null
+  // mode beside the constant; on the old node-and-cell pair this scene stopped at the cap with 6.4e-4 left).
+  assert.ok(r.accIterations >= 1 && r.accIterations < 128, `pressure iterations ${r.accIterations}`);
+  assert.ok(r.accResidual <= 1e-4, `the pressure solve's residual ${r.accResidual} of its start`);
   console.log(
     `ok gpu liquid (${r.stats.backend}): ${r.count} particles, ${r.stats.nodes} nodes, hash ${r.hashes[0]}, ` +
       `twin gap ${r.worstPos.toExponential(2)} m, force ${r.gpuForceY?.toFixed(3)} N, lifts ${r.lifts.map((x) => x.toFixed(2))} N, ` +

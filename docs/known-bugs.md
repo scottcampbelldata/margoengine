@@ -2299,21 +2299,26 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   comparison run captures with that flag (`captureArgs`, `scripts/support/visual-compat-pages.js`; regression
   `tests/visual-compat-pages.test.js`). Thresholds and the exact-frame rule are unchanged.
 
-### Open: GPULiquid's accurate profile moves momentum at a free surface (KB-LIQUID-SURFMOM1, water)
+### Fixed 2026-11-28: GPULiquid's accurate profile moved momentum at a free surface (KB-LIQUID-SURFMOM1, water)
 
 - **Repro:** `GPULiquid` CPU twin, `profile: 'accurate'`, no gravity, free-slip walls (`walls: 'slip'`), a layer 4
-  cells deep and 32 long sliding at 1 m/s in a tank of 2 cm cells (as the slab of `gpu-liquid.test.js`, "smooth
-  walls"): over 12 substeps (0.05 s) its mean speed drops by 6.2e-4 m/s with nothing to take it; the fast profile keeps
-  it to 4e-9.
-- **Cause:** after the projection, `project` (liquid-mpm-sim.ts, and the GPU's extend passes) carries the projected
-  velocity out to the nodes that hold mass but touch no liquid cell (LIQUID_EXTRAPOLATION layers, Bridson 2015): it
-  overwrites their own velocity, and with it their momentum, with the mean of their projected neighbours'. With the
-  extrapolation off the same slab loses 2.2e-6 m/s (the rounding); with the node-mass floor of W off as well it loses
-  3.8e-4, so the floor is not the cause. The extrapolation is what holds a still surface up (those nodes carry the
-  particles' gravity step, which no pressure answers because their cells count as air), so it cannot simply go: the fix
-  is to bring those nodes into the projection, a free surface whose zero pressure lies at the liquid's edge rather than
-  in the cells under half rest density (a ghost-fluid surface, Gibou et al. 2002), and check the accurate profile's dam
-  breaks and still water against it again.
+  cells deep and 32 long sliding at 1 m/s in a tank of 2 cm cells: over 12 substeps (0.05 s) its mean speed dropped by
+  6.2e-4 m/s with nothing to take it; the fast profile keeps it to 4e-9.
+- **Cause:** the projection kept its velocity on the grid's nodes with one pressure a cell. The nodes at the liquid's
+  edge hold mass but touch no liquid cell, so no pressure answered the gravity they carry, and the projection copied
+  the projected velocity out to them afterwards (Bridson 2015's extrapolation), overwriting their own momentum with
+  the mean of their neighbours'. With the copy off the slab lost 2.2e-6 m/s, but still water no longer held.
+- **Fix:** the accurate profile keeps its velocity on a staggered grid (Harlow and Welch 1965), each component on the
+  faces across its axis, the particles' APIC transfers going to each component's own faces. A cell is solved when all
+  six of its faces hold liquid or are closed, so every face that holds liquid at a surface borders a solved cell and
+  is moved by the pressure; the free surface is the ghost fluid method's (Gibou et al. 2002) with a face's own mass as
+  its liquid share, so the pressure's push on a face is V (p_below - p_above) / h whatever its mass and the pushes of a
+  row cancel in pairs. Nothing is copied past the surface. The walls reflect the B-spline, and a collider takes the
+  share of each face it covers (Batty et al. 2007), which with the liquid's share is the whole push. The slab now keeps
+  its speed within 1.1e-6 m/s, the fixed-point rounding of the scatter (a random walk of sigma 1.2e-6 m/s over those
+  substeps; with the sums at 2^28 instead of 2^16 it reads 7e-9), and still water holds rho g d within 2 Pa.
+  Regression: `packages/water/test/gpu-liquid.test.js` ('accurate profile: a layer sliding with nothing to take its
+  momentum keeps it to the rounding of its sums'), whose four-sigma bound is 5e-6 m/s.
 
 ### Open: a multigrid preconditioner does more work than Jacobi in GPULiquid's accurate pressure solve (KB-LIQUID-MGPCG1, water)
 
@@ -2337,6 +2342,11 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   the preconditioner. In a closed tank with no free surface the same multigrid converged to 3e-9 in 10 iterations. The
   route is a pressure discretization without these modes (a staggered grid, as `physics/flip` has, or a stabilized
   Q1-P0), which changes the answer, so it is the pressure pair's change, not the preconditioner's.
+- **2026-11-28:** the pressure pair is gone: the accurate profile's velocity is on a staggered grid (KB-LIQUID-SURFMOM1's
+  fix), whose operator is the seven-point Laplacian with no null mode but the constant. With Jacobi the falling column of
+  `gpu-liquid-check.html` now converges in 65 iterations on the GPU, where it stopped at the cap of 128 with 6.4e-4 of
+  its divergence left. The multigrid has not been measured on the staggered grid yet; this entry stays open until it
+  is.
 
 ### Open 2026-11-28: a rung under its own weight no longer cracks in the remeshing test (KB-SOFT-LADDERCRACKS1, physics soft tests)
 

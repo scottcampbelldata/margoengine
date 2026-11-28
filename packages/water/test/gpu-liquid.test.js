@@ -13,6 +13,7 @@ import {
   liquidStateHash,
   resolveLiquidParams,
   stepLiquidCPU,
+  wallFilmDepth,
   wallFrictionVelocity,
 } from '../dist/liquid.js';
 
@@ -47,12 +48,25 @@ test('smooth walls: the wall function solves the sublayer and the log law, and a
   // (the shear over the floor's area, over the layer's mass per area). The grid wets the floor up to 1.5 cells past each
   // free end of the slab (L = 32 cells), so its friction is at most (1 + 3 h / L) of the closed form; over 12 substeps
   // the layer stays a plug, so the node on the floor reads U within the slowing itself, which moves u*^2 by under
-  // 2 dU / U. The fast profile carries the balance exactly; the accurate profile's projection moves momentum where a free
-  // surface's cells have massless corners, so its slab is not a clean balance (both run the same wall function).
+  // 2 dU / U. The accurate profile's staggered grid keeps its speed along the floor on the faces half a cell above it,
+  // so its wall function samples the layer where those hold it: a film `cells` thick fills the face by
+  // theta = d - d^3 / 6 up to one cell (all of it from two), and wallFilmDepth gives the depths for that fill.
+  const depth = { linear: 0, log: 0 };
+  for (const [theta, linear, log] of [
+    [1, 7 / 12, Math.exp((4 / 3) * Math.log(2) - 11 / 6)],
+    [1 - 1 / 6, 0.45, Math.exp((-1 + 1 / 18) / (5 / 6))],
+    [1e-3, 5e-4, 1e-3 / Math.E],
+  ]) {
+    wallFilmDepth(theta, depth);
+    assert.ok(Math.abs(depth.linear - linear) < 1e-6 * linear + 1e-9, `theta ${theta}: mean depth ${depth.linear}`);
+    assert.ok(Math.abs(depth.log - log) < 1e-6 * log + 1e-9, `theta ${theta}: geometric mean depth ${depth.log}`);
+  }
   const h = 0.02;
   for (const [profile, cells] of [
     ['fast', 1],
     ['fast', 4],
+    ['accurate', 1],
+    ['accurate', 4],
   ]) {
     const d = cells * h;
     const p = resolveLiquidParams({
@@ -73,7 +87,12 @@ test('smooth walls: the wall function solves the sublayer and the log law, and a
     let U = 1;
     const n = 20000,
       dt = 0.05 / n;
-    const f = (u) => -(wallFrictionVelocity(u, h, 1e-6) ** 2) / d;
+    const theta = cells >= 2 ? 1 : cells - cells ** 3 / 6;
+    const shear = (u, fill) => {
+      wallFilmDepth(fill, depth);
+      return wallFrictionVelocity(u, h, 1e-6, profile === 'fast' ? undefined : depth) ** 2;
+    };
+    const f = (u) => -shear(u, theta) / d;
     for (let k = 0; k < n; k++) {
       const a = f(U),
         b = f(U + (dt * a) / 2),
@@ -83,8 +102,14 @@ test('smooth walls: the wall function solves the sublayer and the log law, and a
     }
     const lost = 1 - mean,
       closed = 1 - U;
+    // The accurate profile's faces within a cell of a free end hold 47/48, 1/2 and 1/48 of the layer's liquid (the
+    // B-spline's spread past the edge), read it as a thinner film and each take that film's shear over a whole face: at
+    // most the sum of (their shear over the layer's, less their share of the wetted wall) faces too much at each end.
+    let edge = 3 / 2;
+    if (profile === 'accurate')
+      edge = [47 / 48, 1 / 2, 1 / 48].reduce((sum, part) => sum + shear(1, theta * part) / shear(1, theta) - part, 0);
     assert.ok(
-      lost >= closed * (1 - 2 * closed) && lost <= closed * (1 + 3 / 32),
+      lost >= closed * (1 - 2 * closed) && lost <= closed * (1 + (2 * edge) / 32),
       `${profile}, ${cells} cells deep: slowed by ${lost.toFixed(5)} m/s against ${closed.toFixed(5)} closed form`,
     );
   }
@@ -108,6 +133,38 @@ test('smooth walls: the wall function solves the sublayer and the log law, and a
   assert.deepEqual(resolveLiquidParams({ walls: ['slip', 'smooth', 'slip'] }).walls, [false, true, false]);
   for (const walls of ['rough', ['smooth'], 1])
     assert.throws(() => resolveLiquidParams({ walls }), { code: 'unsupported' });
+});
+
+test('accurate profile: a layer sliding with nothing to take its momentum keeps it to the rounding of its sums (KB-LIQUID-SURFMOM1)', () => {
+  // No gravity, free-slip walls, a layer 4 cells deep and 32 long sliding at 1 m/s. The pressure moves each face by
+  // V (p_below - p_above) / h over the face's own mass, so along a row of faces the pushes cancel in pairs, and no
+  // velocity is copied out past the liquid afterwards (that copy lost 6.2e-4 m/s here in 12 substeps). What is left is
+  // the fixed-point rounding of the scatter: each particle adds 27 terms a substep to the momentum along the slide, each
+  // rounded to within half a unit of 1 / 65,536 (uniform, so its variance is 1 / 12 of a unit squared), which makes the
+  // mean speed a random walk of sigma = sqrt(27 K / (12 N)) / 65,536 after K substeps of N particles; four sigma is the
+  // bound.
+  const h = 0.02,
+    count = 8 * 32 * 4 * 4,
+    steps = 12;
+  const p = resolveLiquidParams({
+    count,
+    box: { min: [0, 0, 0], max: [64 * h, 16 * h, 4 * h] },
+    fill: { min: [8 * h, 0, 0], max: [40 * h, 4 * h, 4 * h] },
+    resolution: 64,
+    viscosity: 1e-6,
+    gravity: [0, 0, 0],
+    walls: 'slip',
+    profile: 'accurate',
+  });
+  const s = createLiquidState(p);
+  for (let i = 0; i < s.live; i++) s.particles[i * F + 4] = 1;
+  let substeps = 0;
+  for (let k = 0; k < steps; k++) substeps += stepLiquidCPU(s, p, 1 / 240);
+  let mean = 0;
+  for (let i = 0; i < s.live; i++) mean += s.particles[i * F + 4] / s.live;
+  const sigma = Math.sqrt((27 * substeps) / (12 * count)) / FIXED;
+  assert.ok(Math.abs(mean - 1) <= 4 * sigma, `mean speed off by ${mean - 1} m/s, against 4 sigma = ${4 * sigma}`);
+  assert.ok(s.iterations > 0, 'the pressure solve ran (the start jitter packs some cells above rest density)');
 });
 
 test('a lone particle falls in the closed form of its substeps: v_n = n g h, y_n = y_0 + g h^2 n (n + 1) / 2', () => {

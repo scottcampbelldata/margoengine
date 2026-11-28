@@ -448,5 +448,13 @@ export function resolveLiquidParams(options?: GPULiquidOptions, fixedCount?: num
 
 export function stepLiquidCPU(state: LiquidState, params: ResolvedLiquidParams, dt: number, cap?: number): number;
 
-export function wallFrictionVelocity(u: number, cell: number, nu: number): number;
+export function wallFilmDepth(theta: number, out: {
+    linear: number;
+    log: number;
+}): void;
+
+export function wallFrictionVelocity(u: number, cell: number, nu: number, depth?: {
+    readonly linear: number;
+    readonly log: number;
+}): number;
 ```

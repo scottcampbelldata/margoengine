@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22233223,
+  "total": 22236937,
   "history": [
     {
       "date": "2026-10-24",
@@ -16260,6 +16260,12 @@
       "commit": "dyn-08-frictionless-contact-response",
       "reason": "DYN-08 @margoengine/physics/gpu-rigid 3646 to 5154 B gzip, ceiling 3902 to 5410 B. Add one lazy native sphere-contact response with validated typed-array packing and signed plane reactions. The Rust compute is a separate 1979 B gzip lazy Wasm asset. Core and stage receive zero bytes.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "p13-staggered",
+      "reason": "@margoengine/water/liquid 47,309 to 50,902 B gzip (both measured on this tree), ceiling 48,716 to 52,430 B: the accurate profile of GPULiquid moves to a staggered grid with a ghost-fluid free surface (KB-LIQUID-SURFMOM1), which adds its own scatter, grid, boundary and gather passes in WGSL and their CPU twin beside the fast profile's. The bytes buy a liquid that keeps its momentum at a free surface and a pressure solve that converges. A separate entry for the accurate profile would make profile: 'accurate' an import instead of an option and would duplicate the shared WGSL header and collider code in both entries. Core and Stage are unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17979,7 +17985,7 @@
     "@margoengine/water/flow": 3158,
     "@margoengine/water/foam-surface": 2350,
     "@margoengine/water/ice": 13364,
-    "@margoengine/water/liquid": 48716,
+    "@margoengine/water/liquid": 52430,
     "@margoengine/water/query": 4677,
     "@margoengine/water/rain": 2757,
     "@margoengine/water/reflector": 3988,

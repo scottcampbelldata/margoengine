@@ -34,14 +34,17 @@ import {
   LIQUID_SCATTER_WGSL,
   LIQUID_SETTLE_WGSL,
   LIQUID_P2G_WGSL,
+  LIQUID_MAC_BOUNDARY_WGSL,
+  LIQUID_MAC_CLEAR_WGSL,
+  LIQUID_MAC_G2P_WGSL,
+  LIQUID_MAC_GRID_WGSL,
+  LIQUID_MAC_P2G_WGSL,
+  LIQUID_MAC_STRESS_WGSL,
   LIQUID_PROJECT_ALPHA_WGSL,
-  LIQUID_PROJECT_APPLY_WGSL,
   LIQUID_PROJECT_BETA_WGSL,
   LIQUID_PROJECT_CELLS_WGSL,
-  LIQUID_PROJECT_EXTEND_WGSL,
   LIQUID_PROJECT_FINAL_WGSL,
   LIQUID_PROJECT_MATVEC_WGSL,
-  LIQUID_PROJECT_NODES_WGSL,
   LIQUID_PROJECT_START_WGSL,
   LIQUID_PROJECT_UPDATE_WGSL,
   LIQUID_PROJECT_VOLUME_WGSL,
@@ -101,6 +104,7 @@ export {
   MAX_LIQUID_MESH_WORK,
   resolveLiquidParams,
   stepLiquidCPU,
+  wallFilmDepth,
   wallFrictionVelocity,
 } from './liquid-mpm-sim.js';
 export type {
@@ -199,9 +203,9 @@ let nextLiquidId = 0;
  *
  * On WebGPU every substep runs on the GPU (five compute passes, no readback): particles scatter mass and APIC momentum to
  * a grid, take their density back and scatter Tait pressure and viscous stress, the grid adds gravity, the pointer,
- * colliders and walls, and the particles gather their new velocity. With `profile: 'accurate'` the Tait pressure gives
- * way to a pressure projection on the grid each substep (conjugate gradients on the GPU, no readback), which keeps the
- * liquid incompressible. Sums are fixed-point integers, so the same options
+ * colliders and walls, and the particles gather their new velocity. With `profile: 'accurate'` the velocity lives on a
+ * staggered grid and the Tait pressure gives way to a pressure projection each substep (conjugate gradients on the GPU,
+ * no readback), which keeps the liquid incompressible. Sums are fixed-point integers, so the same options
  * give the same state on the same GPU and driver, also after `snapshot` and `restore`. On the WebGL2 compatibility layer
  * the CPU twin runs the same passes (`stats.backend` is `'webgl2-compat'`); keep counts there to a few thousand.
  * Throws a coded `MargoError` (help link) for any bad option.
@@ -281,26 +285,29 @@ export class GPULiquid implements EnginePlugin {
     scatter: Pass;
     settle: Pass;
   };
-  /** The accurate profile's projection: its buffers (made on its first substep) and passes. */
+  /** The accurate profile's staggered grid and projection: its buffers (made on its first substep) and passes. */
   private project?: {
-    nodes: GPUBuffer;
+    faceMass: GPUBuffer;
+    faces: GPUBuffer;
     cells: GPUBuffer;
     solve: GPUBuffer;
     args: GPUBuffer;
     uniform: GPUBuffer;
     passes?: Record<
-      | 'nodes'
+      | 'clear'
+      | 'p2g'
+      | 'stress'
+      | 'grid'
+      | 'boundary'
       | 'cells'
       | 'volume'
       | 'start'
-      | 'apply'
       | 'matvec'
       | 'alpha'
       | 'update'
       | 'beta'
       | 'final'
-      | 'extend0'
-      | 'extend1',
+      | 'g2p',
       Pass
     >;
   };
@@ -1066,36 +1073,41 @@ export class GPULiquid implements EnginePlugin {
     const proj = p.profile === 'accurate' ? this.projection(device, p, h) : undefined;
     const cellGroups = Math.ceil(liquidCells(p) / 256);
     for (let s = 0; s < n; s++) {
-      run(rt.clear, nodeGroups);
-      run(rt.p2g, particleGroups);
-      run(rt.stress, particleGroups);
-      if (tension) run(rt.normals, nodeGroups);
-      run(rt.grid, nodeGroups);
-      if (proj) {
-        // The pressure projection: the nodes' and cells' records, the volume and the start of the solve, then the
-        // conjugate gradient iterations, dispatched indirectly so they cost nothing once the solve has converged.
-        const ps = proj.passes!;
-        run(ps.nodes, nodeGroups);
-        run(ps.cells, cellGroups);
-        run(ps.volume, cellGroups);
-        run(ps.start, 1);
-        const indirect = ([pipeline, group]: Pass, offset: number) => {
-          pass.setPipeline(pipeline);
-          pass.setBindGroup(0, group);
-          pass.dispatchWorkgroupsIndirect(proj.args, offset);
-        };
-        for (let k = 0; k < p.pressureIterations; k++) {
-          indirect(ps.apply, 0);
-          indirect(ps.matvec, 12);
-          indirect(ps.alpha, 24);
-          indirect(ps.update, 12);
-          run(ps.beta, 1);
-        }
-        run(ps.final, nodeGroups);
-        run(ps.extend0, nodeGroups);
-        run(ps.extend1, nodeGroups);
+      if (!proj) {
+        run(rt.clear, nodeGroups);
+        run(rt.p2g, particleGroups);
+        run(rt.stress, particleGroups);
+        if (tension) run(rt.normals, nodeGroups);
+        run(rt.grid, nodeGroups);
+        run(rt.g2p, particleGroups);
+        continue;
       }
-      run(rt.g2p, particleGroups);
+      // The accurate profile: the same substep on the staggered grid, its boundaries, then the pressure projection: the
+      // cells' records, the volume and the start of the solve, and the conjugate gradient iterations, dispatched
+      // indirectly so they cost nothing once the solve has converged.
+      const ps = proj.passes!;
+      run(ps.clear, nodeGroups);
+      run(ps.p2g, particleGroups);
+      run(ps.stress, particleGroups);
+      if (tension) run(rt.normals, nodeGroups);
+      run(ps.grid, nodeGroups);
+      run(ps.boundary, nodeGroups);
+      run(ps.cells, cellGroups);
+      run(ps.volume, cellGroups);
+      run(ps.start, 1);
+      const indirect = ([pipeline, group]: Pass, offset: number) => {
+        pass.setPipeline(pipeline);
+        pass.setBindGroup(0, group);
+        pass.dispatchWorkgroupsIndirect(proj.args, offset);
+      };
+      for (let k = 0; k < p.pressureIterations; k++) {
+        indirect(ps.matvec, 0);
+        indirect(ps.alpha, 12);
+        indirect(ps.update, 0);
+        run(ps.beta, 1);
+      }
+      run(ps.final, nodeGroups);
+      run(ps.g2p, particleGroups);
     }
     if (drains) {
       // Compaction: count each block, scan the counts, scatter the kept particles in order, settle the live count.
@@ -1109,129 +1121,61 @@ export class GPULiquid implements EnginePlugin {
     if (drains)
       encoder.copyBufferToBuffer(this.scratchBuf!, 0, this.particleBuf!, 0, this.capacity * LIQUID_PARTICLE_FLOATS * 4);
     this.stats.steps += n;
-    this.stats.dispatches = ((tension ? 6 : 5) + (proj ? 7 + 5 * p.pressureIterations : 0)) * n + extra;
+    this.stats.dispatches = ((tension ? 6 : 5) + (proj ? 5 + 4 * p.pressureIterations : 0)) * n + extra;
     this.forceTime += n * h;
   }
 
   /**
-   * The accurate profile's projection buffers and passes (made on first use, and again when the grid's size or the
-   * mesh fields' buffer changes), with its uniform for substeps of h seconds.
+   * The accurate profile's buffers and passes (made on first use, and again when the grid's size or the mesh fields'
+   * buffer changes), with the projection's uniform for substeps of h seconds.
    */
   private projection(device: GPUDevice, p: ResolvedLiquidParams, h: number): NonNullable<GPULiquid['project']> {
     const STORAGE = GPUBufferUsage.STORAGE;
     const cells = liquidCells(p);
     let pr = this.project;
-    if (!pr) {
+    if (!pr)
       pr = this.project = {
-        nodes: this.buffer(device, p.nodes * 32, STORAGE),
-        cells: this.buffer(device, cells * 32, STORAGE),
+        faceMass: this.buffer(device, p.nodes * 16, STORAGE),
+        faces: this.buffer(device, p.nodes * 64, STORAGE),
+        cells: this.buffer(device, cells * 48, STORAGE),
         solve: this.buffer(device, (8 + Math.ceil(cells / 256)) * 4, STORAGE | GPUBufferUsage.COPY_SRC),
-        args: this.buffer(device, 48, STORAGE | GPUBufferUsage.INDIRECT),
-        uniform: this.buffer(device, 768, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST),
+        args: this.buffer(device, 24, STORAGE | GPUBufferUsage.INDIRECT),
+        uniform: this.buffer(device, 16, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST),
       };
-      // Bytes 256 and 512 (uniform offsets keep 256-byte alignment) hold the extension passes' layers 0 and 1.
-      device.queue.writeBuffer(pr.uniform, 256, new Uint32Array([0, 0, 0, 0]));
-      device.queue.writeBuffer(pr.uniform, 512, new Uint32Array([1, 0, 0, 0]));
-    }
     if (!pr.passes) {
       const sim = this.simUniform!,
         grid = this.gridBuf!,
         sdf = this.sdfBuf!,
-        forces = this.forceBuf!;
-      const { nodes, cells: cellBuf, solve, args, uniform } = pr;
-      const bound = (code: string, entries: [number, GPUBuffer, number?][]): Pass => {
+        forces = this.forceBuf!,
+        particles = this.particleBuf!,
+        tally = this.tallyBuf!,
+        surf = this.surfBuf!;
+      const { faceMass, faces, cells: cellBuf, solve, args, uniform } = pr;
+      // Each buffer at its binding; the projection's uniform sits at binding 7.
+      const bound = (code: string, buffers: GPUBuffer[], withUniform = false): Pass => {
         const pipeline = device.createComputePipeline({
           layout: 'auto',
           compute: { module: device.createShaderModule({ code }), entryPoint: 'main' },
         });
-        const group = device.createBindGroup({
-          layout: pipeline.getBindGroupLayout(0),
-          entries: entries.map(([binding, buffer, offset]) => ({
-            binding,
-            resource: offset === undefined ? { buffer } : { buffer, offset, size: 16 },
-          })),
-        });
-        return [pipeline, group];
+        const entries = buffers.map((buffer, binding) => ({ binding, resource: { buffer } }));
+        if (withUniform) entries.push({ binding: 7, resource: { buffer: uniform } });
+        return [pipeline, device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries })];
       };
-      const extend = bound(LIQUID_PROJECT_EXTEND_WGSL, [
-        [0, sim],
-        [1, grid],
-        [2, nodes],
-        [6, uniform, 256],
-      ]);
       pr.passes = {
-        nodes: bound(LIQUID_PROJECT_NODES_WGSL, [
-          [0, sim],
-          [1, grid],
-          [2, nodes],
-          [3, sdf],
-        ]),
-        cells: bound(LIQUID_PROJECT_CELLS_WGSL, [
-          [0, sim],
-          [1, grid],
-          [2, nodes],
-          [3, cellBuf],
-          [7, uniform, 0],
-        ]),
-        volume: bound(LIQUID_PROJECT_VOLUME_WGSL, [
-          [0, sim],
-          [1, cellBuf],
-          [2, solve],
-          [7, uniform, 0],
-        ]),
-        start: bound(LIQUID_PROJECT_START_WGSL, [
-          [0, sim],
-          [1, solve],
-          [2, args],
-          [7, uniform, 0],
-        ]),
-        apply: bound(LIQUID_PROJECT_APPLY_WGSL, [
-          [0, sim],
-          [1, nodes],
-          [2, cellBuf],
-          [3, solve],
-        ]),
-        matvec: bound(LIQUID_PROJECT_MATVEC_WGSL, [
-          [0, sim],
-          [1, nodes],
-          [2, cellBuf],
-          [3, solve],
-        ]),
-        alpha: bound(LIQUID_PROJECT_ALPHA_WGSL, [
-          [0, sim],
-          [1, solve],
-        ]),
-        update: bound(LIQUID_PROJECT_UPDATE_WGSL, [
-          [0, sim],
-          [1, cellBuf],
-          [2, solve],
-        ]),
-        beta: bound(LIQUID_PROJECT_BETA_WGSL, [
-          [0, sim],
-          [1, solve],
-          [2, args],
-          [7, uniform, 0],
-        ]),
-        final: bound(LIQUID_PROJECT_FINAL_WGSL, [
-          [0, sim],
-          [1, grid],
-          [2, nodes],
-          [3, cellBuf],
-          [4, forces],
-        ]),
-        extend0: extend,
-        extend1: [
-          extend[0],
-          device.createBindGroup({
-            layout: extend[0].getBindGroupLayout(0),
-            entries: [
-              { binding: 0, resource: { buffer: sim } },
-              { binding: 1, resource: { buffer: grid } },
-              { binding: 2, resource: { buffer: nodes } },
-              { binding: 6, resource: { buffer: uniform, offset: 512, size: 16 } },
-            ],
-          }),
-        ],
+        clear: bound(LIQUID_MAC_CLEAR_WGSL, [sim, grid, faceMass]),
+        p2g: bound(LIQUID_MAC_P2G_WGSL, [sim, particles, grid, faceMass, tally]),
+        stress: bound(LIQUID_MAC_STRESS_WGSL, [sim, particles, grid, sdf, tally]),
+        grid: bound(LIQUID_MAC_GRID_WGSL, [sim, grid, faceMass, surf]),
+        boundary: bound(LIQUID_MAC_BOUNDARY_WGSL, [sim, grid, faceMass, sdf, faces, forces]),
+        cells: bound(LIQUID_PROJECT_CELLS_WGSL, [sim, faces, cellBuf], true),
+        volume: bound(LIQUID_PROJECT_VOLUME_WGSL, [sim, cellBuf, solve], true),
+        start: bound(LIQUID_PROJECT_START_WGSL, [sim, solve, args], true),
+        matvec: bound(LIQUID_PROJECT_MATVEC_WGSL, [sim, faces, cellBuf, solve]),
+        alpha: bound(LIQUID_PROJECT_ALPHA_WGSL, [sim, solve]),
+        update: bound(LIQUID_PROJECT_UPDATE_WGSL, [sim, cellBuf, solve]),
+        beta: bound(LIQUID_PROJECT_BETA_WGSL, [sim, solve, args], true),
+        final: bound(LIQUID_PROJECT_FINAL_WGSL, [sim, grid, faces, cellBuf, forces]),
+        g2p: bound(LIQUID_MAC_G2P_WGSL, [sim, particles, grid, forces, sdf, tally]),
       };
     }
     device.queue.writeBuffer(

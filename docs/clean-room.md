@@ -15901,6 +15901,30 @@ compute shaders), and no companion code of any paper was opened.
   constant-pressure pair (the Q1-P0 element of finite elements) has checkerboard pressure modes; the projected velocity,
   the least-kinetic-energy divergence-free field, is unique whatever the pressure's null modes, and the conjugate
   gradient solve converges on its consistent right-hand side. No companion code of any of them was read.
+- The accurate profile's staggered grid (2026-11-28, replacing the node-and-cell pair above, whose null modes kept a
+  multigrid from paying and whose edge nodes needed the velocity copied out to them, KB-LIQUID-MGPCG1 and
+  KB-LIQUID-SURFMOM1). Francis H. Harlow and J. Eddie Welch,
+  [Numerical Calculation of Time-Dependent Viscous Incompressible Flow of Fluid with Free Surface](https://doi.org/10.1063/1.1761178)
+  (Phys. Fluids 8(12), 1965): each velocity component on the cell faces across its axis and the pressure at the cell's
+  centre, whose divergence and gradient give the seven-point Laplacian. Chenfanfu Jiang, Craig Schroeder, Andrew Selle,
+  Joseph Teran and Alexey Stomakhin, [The Affine Particle-In-Cell Method](https://doi.org/10.1145/2766996) (ACM TOG
+  34(4), 2015), section 5.3: on a staggered grid each component transfers to its own faces with its own row of the
+  affine matrix. Frederic Gibou, Ronald P. Fedkiw, Li-Tien Cheng and Myungjoo Kang,
+  [A Second-Order-Accurate Symmetric Discretization of the Poisson Equation on Irregular Domains](https://doi.org/10.1006/jcph.2001.6977)
+  (J. Comput. Phys. 176, 2002), and Douglas Enright, Duc Nguyen, Frederic Gibou and Ron Fedkiw,
+  [Using the Particle Level Set Method and a Second Order Accurate Pressure Boundary Condition for Free Surface Flows](https://doi.org/10.1115/FEDSM2003-45144)
+  (ASME FEDSM 2003; summaries of both, and Bridson 2015's account of them): the pressure is zero at the interface, a
+  fraction theta of the way from the liquid cell to the air cell, so the gradient across that face divides by theta.
+  Here theta is the face's own mass over the mass it holds when full, which the particles give without a level set; it
+  is the same weight the variational view gives (Batty, Bertails and Bridson 2007, above: the face's velocity change is
+  the pressure difference times the face's open volume over its mass), and it makes the pressure's push on a face
+  independent of its mass, so the pushes along a row cancel in pairs. The same paper's solid fractions couple the
+  colliders: the B-spline's cover of a collider at a face (the cover that already reads a collider as liquid at rest in
+  the density) is the face's solid fraction, in the divergence, in the operator and as the collider's share of the push.
+  The walls reflect the B-spline (the mirror-image condition of a symmetric wall, even for the velocity along it and
+  odd for the velocity across it). The wall function's sampling depths for a partly full face are derived in
+  `wallFilmDepth` from the reflected spline's weight over a film on the wall; Launder and Spalding (1974, above) give
+  the law. No companion code of any of them was read.
 - The dam-break checks (2026-11-27, `gpu-liquid-dambreak.test.js`). J. C. Martin and W. J. Moyce,
   [An Experimental Study of the Collapse of Liquid Columns on a Rigid Horizontal Plane](https://www.math.ntu.edu.tw/~shyue/orch08/benchmarks/lowmach/broken-dam/91519.pdf)
   (Phil. Trans. R. Soc. A 244, 1952): read from the scanned pages as images, every run of tables 1 to 3 (Z against
