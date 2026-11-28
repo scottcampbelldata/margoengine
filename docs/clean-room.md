@@ -18735,6 +18735,10 @@ Validated on data not fitted:
 No simulation code was read. Applying one tanker's measured interaction constants to another of the same form, reading
 X'_vr's ratio as that of X'_vr + m'_y, and interpolating in (T/h)^2 are this package's own.
 
+Calibration (2026-11-28, a second value): gamma_R's shallow ratio at h/T 1.5, 0.8 of deep, fitted to KRISO's 20/5 and 20/10
+overshoots there, in place of Esso Osaka's captive 1.82 (another hull; on KVLCC2 it gives a straightening coefficient above
+1), and Amin and Hasegawa's gamma_R at h/T 2.0 dropped with it; checked on KRISO's reach at h/T 1.5 and 2.0.
+
 Calibration. One value is fitted: N'r at h/T 1.2, 2.4 times deep, where the captive tests disagree twofold (Esso Osaka 1.99,
 KVLCC2's 1.4 m model 4.10), to KRISO's first 20/5 overshoot at h/T 1.2, 3.8 degrees. Validated on data not fitted:
 - h/T 1.2: KRISO's 20/10; FHR's two 20/5 overshoots; the 35 degree turn's 40 degree reach.

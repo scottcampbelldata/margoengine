@@ -1993,7 +1993,7 @@ test("banks and shallows against measurement: Vantorre et al.'s container ship a
   // 1.2, to KRISO's first 20/5 overshoot there, 3.8 degrees (Yun et al. 2015). The rest is data not fitted:
   // - h/T 1.2: KRISO's 20/10, 5.5; FHR's 20/5, 4.73 and 8.19 (Eloot et al. 2015); the 35 degree turn's 40 degree reach,
   //   2.00 L (KRISO).
-  // - h/T 1.5: KRISO's 20/10, 9.3, and reach, 1.69 L; its 20/5, 8.0, the model gives 45 percent under (docs/limits.md).
+  // - h/T 1.5: KRISO's reach, 1.69 L (gamma_R's ratio there fitted to its 20/5, 8.0, and 20/10, 9.3).
   // - h/T 2.0: KRISO's reach, 1.61 L.
   // Ankudinov's factors alone (KB-SHIP-SHALLOW1) gave 2.1 and 3.3 degrees at h/T 1.2 and 1.5, and reaches of 3.3 and 2.3 L.
   const k = 320 / 7,
@@ -2039,11 +2039,11 @@ test("banks and shallows against measurement: Vantorre et al.'s container ship a
       near(h12.reach, 2.0, 0.25),
     `h/T 1.2: ${all}`,
   );
-  // At h/T 1.5 both zigzags fall short of the derived 25 percent, the 20/5 by 45 percent and the 20/10 by 28: accepted
-  // differences (docs/limits.md; FHR's fully measured model is also too course-stable in shallow water), held at that size.
+  // At h/T 1.5, with gamma_R's shallow ratio there calibrated to these two overshoots (KVLCC2_SHALLOW), both zigzags within
+  // the derived 25 percent (+-2.0 and +-2.3 degrees), and the reach at h/T 1.5 and 2.0 within it, not fitted.
   assert.ok(
-    near(h15.z10[0], 9.3, 0.3) &&
-      near(h15.z5[0], 8.0, 0.5) &&
+    Math.abs(h15.z5[0] - 8.0) < 2.0 &&
+      Math.abs(h15.z10[0] - 9.3) < 2.3 &&
       near(h15.reach, 1.69, 0.25) &&
       near(h20.reach, 1.61, 0.25),
     `h/T 1.5 and 2.0: ${all}`,

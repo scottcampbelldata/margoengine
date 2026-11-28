@@ -97,8 +97,11 @@ export interface ShallowTable {
  *   of the same form, Kijima et al. 1984, Table 3. N'r at h/T 1.2 is calibrated (2.4): the captive tests disagree there
  *   (Esso Osaka 1.99, KVLCC2's 1.4 m model 4.10), and 2.4 gives KRISO's measured 20/5 overshoot at h/T 1.2, 3.8 degrees.
  * - Surge derivatives and R'0: a bare hull of KVLCC2's L/B, B/T and C_B, Furukawa et al. 2016, Table 2.
- * - a_H, x'_H, gamma_R and 1 - t_P: Esso Osaka, Hirano et al. 1984 and Yoshimura 1986, read off their figures.
- * - w_P0 at every depth and gamma_R at h/T 2.0: Amin and Hasegawa's 2010 regression for KVLCC2's form, as Sherif, Xin and
+ * - a_H, x'_H, gamma_R at h/T 1.2 and 1 - t_P: Esso Osaka, Hirano et al. 1984 and Yoshimura 1986, read off their figures.
+ * - gamma_R at h/T 1.5 is calibrated (0.8 of deep), to KRISO's 20/5 and 20/10 overshoots there: Esso Osaka's 1.82 would put
+ *   KVLCC2's 0.64 above 1, and KVLCC2's own shallow gamma_R is not published openly. Checked on KRISO's reach at h/T 1.5
+ *   and 2.0.
+ * - w_P0 at every depth: Amin and Hasegawa's 2010 regression for KVLCC2's form, as Sherif, Xin and
  *   Zhou reprint it (Brodogradnja 78(1), 2026, Appendix C).
  * - epsilon: a pure car carrier's, Yoshimura 1986, the only measured series.
  */
@@ -123,8 +126,7 @@ export const KVLCC2_SHALLOW: ShallowTable = Object.freeze({
     [1.2, 0.39, 0.39],
   ],
   straightening: [
-    [2, 1.403],
-    [1.5, 1.82],
+    [1.5, 0.8],
     [1.2, 1.37],
   ],
   wakeRatio: [

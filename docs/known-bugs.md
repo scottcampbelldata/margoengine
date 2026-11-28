@@ -4635,8 +4635,8 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   - At h/T 1.2: KRISO's 20/10, FHR's two 20/5 overshoots, and the turn's reach, all within 20 percent.
   - At h/T 1.5: the reach within 10 percent, and the 20/10 28 percent under.
   - At h/T 2.0: the reach within 11 percent.
-  The 20/5 at h/T 1.5 stays 45 percent under KRISO's 8.0, an accepted difference recorded with its cause in
-  docs/limits.md.
+  The h/T 1.5 zigzags, first 45 and 28 percent under, are within the derived 25 percent since gamma_R's shallow ratio
+  there was fitted to them (0.8 of deep; Esso Osaka's 1.82 would put KVLCC2's above 1), its reach checked, 2026-11-28.
 - **Test:** "banks and shallows against measurement" and "in shallow water a hull's derivatives and added masses are
   Ankudinov's or its own table's" in `packages/physics/tests/ship.test.js`.
 - **History:** filed at 2.1 and 3.3 degrees of 20/5 overshoot at h/T 1.2 and 1.5, where KRISO measured 3.8 and 8.0.
