@@ -5557,6 +5557,8 @@ Burton et al. provide the original lab geometry and an orientation trace. The tr
 
 - Run `node --test packages/physics/tests/coupling/sea04-finite-quay-foam.test.js` for accepted finite-quay crests, obstacle and forcing exclusion, live foam and spray, and late refusal.
 
+- Run `node --test packages/physics/tests/coupling/sea04-dfsph-parcels.test.js` to compare live particle mass and momentum with independently integrated wake columns and the actual mean flow. The suite also checks native and scalar mode agreement, accepted tickets, rejection and signed-cell replay.
+
 ### HYDRO-01 signed accepted water, native stages and MARIN flume
 
 - Build Physics with `node packages/physics/scripts/build.js`. Run `node --test packages/physics/tests/hydro.test.js packages/physics/tests/coupling/hydro01-accepted.test.js packages/physics/tests/coupling/hydro01-workers.test.js`.

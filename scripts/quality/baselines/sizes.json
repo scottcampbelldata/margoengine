@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22195688,
+  "total": 22198924,
   "history": [
     {
       "date": "2026-10-24",
@@ -16134,6 +16134,12 @@
       "commit": "sea-04-wave-action-boundary",
       "reason": "SEA-04 @margoengine/physics/waves 12962 to 15931 B gzip, ceiling 13351 to 16409 B. Exchange actual accepted offshore action and finite-wake aperture work through opt-in ports. A split would duplicate the transport or midpoint projection and signed registry checks. Core and stage receive zero bytes.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "sea-04-dfsph-parcel-transport",
+      "reason": "SEA-04 @margoengine/physics/sea 21789 to 24911 B gzip, ceiling 22423 to 25659 B. Reserve signed DFSPH parcels at the wake and advance the same physical modes with accepted horizontal transport. A split would duplicate source quadrature and accepted state or require copying full wake grids. Core and stage receive zero bytes.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17051,7 +17057,7 @@
     "@margoengine/physics/room-sound": 9139,
     "@margoengine/physics/runoff": 7186,
     "@margoengine/physics/schooling": 5102,
-    "@margoengine/physics/sea": 22423,
+    "@margoengine/physics/sea": 25659,
     "@margoengine/physics/seakeeping": 54745,
     "@margoengine/physics/sediment": 8037,
     "@margoengine/physics/seismic": 8556,

@@ -5,6 +5,14 @@ export { SpectralSea, type SpectralSeaOptions } from './surface.js';
 export { WakeBodySource, type WakeBodySourceParams, type WakeDisplacementBody } from './wake-body-source.js';
 export { bakeWakeHullMask, type WakeHullMaskGrid } from './wake-hull-mask.js';
 export {
+  WAKE_PARCEL_STATE_WORDS,
+  WakeParcelExchange,
+  type WakeParcelCommand,
+  type WakeParcelCommands,
+  type WakeParcelExchangeOptions,
+  type WakeParcelTransport,
+} from './wake-parcels.js';
+export {
   WAKE_HEIGHT_FIELD,
   WAKE_LAYOUT,
   WAKE_SOURCE_LAYOUT,

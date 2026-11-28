@@ -3752,6 +3752,40 @@ world.advance(12);
 console.log(Number.isFinite(wake.sample(0, 0).height));
 ```
 
+#### Exchange periodic wake water with particles
+
+A finite-depth wake can send whole DFSPH parcels and accept returning particles. The planner
+reserves the local water column before emitting. The accepted volume and horizontal momentum
+drive the basin's depth-uniform current, which advances the wake modes. Ordinary wake velocity
+queries still give the perturbation. Use `parcelTransport()` to read the mean current in this tier.
+
+Both solvers use the same signed cell, rest density and 60 Hz clock. Set `sponge: 0` and keep all
+water columns positive. Start DFSPH with at least one active particle at the matching density so
+the planner can establish a common particle mass. If a later member of the staggered group fails
+after DFSPH advances, restore the preceding whole-world snapshot before retrying.
+
+```ts
+import { DfsphSolver } from 'margoengine/physics/dfsph';
+import { WakeParcelExchange, WakeSolver } from 'margoengine/physics/sea';
+import { PhysicsWorld, worldMemory } from 'margoengine/physics/world';
+
+const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, memory: worldMemory(false) });
+const liquid = await DfsphSolver.load(world.memory, { parcelCapacity: 1 });
+const exchange = new WakeParcelExchange({ liquid, capacity: 1, radius: 0.25 });
+using wake = await WakeSolver.load({ parcels: exchange });
+world.add(exchange, {
+  commands: (tick) => tick === 0 ? [{ returnRow: 0 }] : [],
+}).add(liquid, {
+  capacity: 1, spacing: 0.25, density: 1000,
+  bounds: [[-6, -6, -6], [6, 6, 6]],
+  particles: [{ position: [0.125, 0.2, 0.125], velocity: [0.8, 0, -0.5] }],
+}).add(wake, {
+  cells: [16, 16], cellSize: 0.25, depth: 0.75, density: 1000, sponge: 0,
+}).couple([exchange.id, liquid.id, 'wake'], 'staggered');
+world.advance(1);
+console.log(wake.parcelTransport()?.current);
+```
+
 For measured or authored drops, `wakeRainSource` deposits the drop's volume and downward
 impulse in one wake step. It expands the pressure footprint when the drop disk could give
 initially still water more linear wave energy than the drop brings in. When ATMO-04 supplies

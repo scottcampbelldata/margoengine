@@ -20949,3 +20949,16 @@ water volume and the accepted standing wave on two grids.
 ### SEA-04 finite crests and foam
 
 Morteza Derakhti et al., *A Unified Breaking Onset Criterion for Surface Gravity Water Waves in Arbitrary Depth* (2020), apply the crest speed ratio from Barthélemy et al. (2018) across shallow and deep regimes. The finite wake uses the existing 0.85 candidate threshold and excludes any centred stencil that crosses an obstacle, meets a partial aperture, or contains forcing or absorption. The test uses the nonlinear onset diagnostic on a resolved linear wake and checks the resulting registered foam and spray. It does not calculate the energy dissipated in actual overturning. [Derakhti et al.](https://doi.org/10.1029/2019JC015886) · [Barthélemy et al.](https://doi.org/10.1017/jfm.2018.93)
+
+### SEA-04 periodic mean transport and DFSPH parcels
+
+Jan Bender and Dan Koschier's *Divergence-Free Smoothed Particle Hydrodynamics* (2015)
+describes the particle method used on the other side of the parcel port. The wake
+uses the finite-depth gravity-wave modes on a depth-uniform current. The periodic
+linear potential has zero integrated horizontal gradient, so the affine mean mode
+carries the net horizontal impulse. M. S. Longuet-Higgins and R. W. Stewart's
+*Radiation stresses in water waves* (1964) describes the second-order wave transport
+terms outside this closure. The live test independently sums the particle transport
+and the accepted water columns. Departure uses the actual accepted mean velocity.
+Jacques Vanneste and William R. Young distinguish Eulerian mean transport from second-order Stokes drift in *Stokes drift and its discontents* (2022), equations 2.7 and 2.10.
+[Bender and Koschier](https://doi.org/10.1145/2786784.2786796) · [Longuet-Higgins and Stewart](https://doi.org/10.1016/0011-7471(64)90001-4) · [Vanneste and Young](https://doi.org/10.1098/rsta.2021.0032)

@@ -7269,6 +7269,8 @@ One normal 1 Hz bin now drives the registered finite-wake boundary. After 36 s t
 
 The finite wake publishes accepted moving crests through the same registry field the periodic wake uses. An all-wet test suppresses four of fourteen detections at a closed and a partial face. The connected foam solver reads the remaining resolved crests, while a rejected late wave step preserves the accepted pressure, water and foam state. [Finite wake crest regression](../../packages/physics/tests/coupling/sea04-finite-quay-foam.test.js)
 
+The closed finite-depth wake exchanges whole particles with DFSPH and uses the accepted horizontal impulse to advance its modes on the resulting mean current. Joint volume and horizontal momentum residuals are 1.07e−14 m³ and 1.25e−14 kg·m/s. The scope is depth-uniform mean transport. [SEA-04 parcel test](../../packages/physics/tests/coupling/sea04-dfsph-parcels.test.js)
+
 ### HYDRO-01 accepted shallow-water steps and bench limits
 
 The hydraulic trial stays private through source, boundary, native stage and body-exchange validation. Registry and sample coordinates use signed cells, with water-relative momentum stress. The native predictor and corrector reproduce the preceding scalar fluxes and complete state across 1, 2 and 4 participants. The live signed sluice uses a known 836 L inlet volume and closes its wet-cell and outlet balance on both renderers. Independent MARIN gauges quantify the hydrostatic model’s remaining timing and depth gap. [Measured limits](../limits.md#hydro-01-native-stages-and-marin-dam-break-comparison)

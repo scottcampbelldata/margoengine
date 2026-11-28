@@ -55,6 +55,7 @@ import {
 } from './wake-breaking.js';
 import { bindWakeFft, loadWakeFft, type WakeFft } from './wake-fft.js';
 import { WakeModeStep } from './wake-modes.js';
+import { WakeParcelBank, WakeParcelExchange, type WakeParcelTransport } from './wake-parcels.js';
 import {
   bindWakeModes,
   loadWakeModes,
@@ -179,6 +180,8 @@ export class WakeSolver implements Solver<WakeParams> {
   private sources?: (t: number) => readonly SeaSource[];
   private readonly sourceField?: FieldDescriptor;
   private readonly submergedSource?: SubmergedWakeSource;
+  private readonly parcelExchange?: WakeParcelExchange;
+  private parcelBank?: WakeParcelBank;
   private projected?: ProjectedWakeSource;
   private fft!: WakeFft;
   private fftModule?: WebAssembly.Module;
@@ -196,6 +199,7 @@ export class WakeSolver implements Solver<WakeParams> {
   private sOver!: Float64Array;
   private sTimes!: Float64Array;
   private stepDt = 0;
+  private preparedCurrent: readonly [number, number] = [0, 0];
   private publishedDt = 0;
   private projectedRows = 0;
   private projectedBands = 0;
@@ -216,16 +220,21 @@ export class WakeSolver implements Solver<WakeParams> {
    * @param sourceField Optional layout-1 f64 SeaSource rows from a 60 Hz solver in the same world cell.
    * @param submergedSource Optional projected advancing-volume source with shared depth bands.
    * @param breaking Pass an options object to publish diagnostic breaking crests.
+   * @param parcels Optional whole-particle exchange on a closed finite-depth grid.
    */
   constructor(
     id = 'wake',
     sourceField?: FieldDescriptor,
     submergedSource?: SubmergedWakeSource,
     breaking?: WakeBreakingOptions,
+    parcels?: WakeParcelExchange,
   ) {
     if (sourceField && (sourceField.quantity !== 'seaSource' || sourceField.unit !== 'SI'))
       throw new MargoError('state', 'Invalid wake source descriptor. Use a seaSource field in SI units.');
     this.id = id;
+    if (parcels !== undefined && !(parcels instanceof WakeParcelExchange))
+      throw wakeFailure('Connect a WakeParcelExchange for optional DFSPH settlement.');
+    this.parcelExchange = parcels;
     if (breaking) {
       const { field = WAKE_BREAKING_FIELD, capacity } = breaking;
       if (
@@ -257,12 +266,13 @@ export class WakeSolver implements Solver<WakeParams> {
       readonly sourceField?: FieldDescriptor;
       readonly submergedSource?: SubmergedWakeSource;
       readonly breaking?: WakeBreakingOptions;
+      readonly parcels?: WakeParcelExchange;
       readonly signal?: AbortSignal;
       readonly threads?: 1 | 2 | 4;
     } = {},
   ): Promise<WakeSolver> {
-    const { id, sourceField, submergedSource, breaking, signal, threads = 1 } = options;
-    const wake = new WakeSolver(id, sourceField, submergedSource, breaking);
+    const { id, sourceField, submergedSource, breaking, parcels, signal, threads = 1 } = options;
+    const wake = new WakeSolver(id, sourceField, submergedSource, breaking, parcels);
     wake.fftModule = await loadWakeFft(signal);
     wake.modeBuilds = await loadWakeModes(wake.fftModule, threads, signal);
     return wake;
@@ -289,6 +299,14 @@ export class WakeSolver implements Solver<WakeParams> {
         ...(this.breakingField ? [{ field: this.breakingField, access: 'write' as const }] : []),
         ...(this.sourceField ? [{ field: this.sourceField, access: 'read' as const }] : []),
         ...(this.submergedSource ? [{ field: this.submergedSource.field, access: 'read' as const }] : []),
+        ...(this.parcelExchange
+          ? [
+              { field: this.parcelExchange.transport, access: 'write' as const },
+              { field: this.parcelExchange.requests, access: 'read' as const },
+              { field: this.parcelExchange.receipts, access: 'read' as const },
+              { field: this.parcelExchange.particleField, access: 'read' as const },
+            ]
+          : []),
       ],
       rate: this.level,
       stableRate: () => this.level,
@@ -316,6 +334,8 @@ export class WakeSolver implements Solver<WakeParams> {
       initial,
       waterBelow = false,
     } = params;
+    if (this.parcelExchange && (!Number.isFinite(depth) || sponge !== 0 || rate !== 0))
+      throw wakeFailure('Use finite depth, sponge: 0 and the base 60 Hz rate for the closed DFSPH parcel tier.');
     if (!(cells?.length === 2 && wakeFftLength(cells[0]) && wakeFftLength(cells[1]) && cells[0] % 2 === 0))
       throw new MargoError(
         'state',
@@ -399,7 +419,7 @@ export class WakeSolver implements Solver<WakeParams> {
           e = k * depth > 20 || !(depth < Infinity) ? 0 : exp(-2 * k * depth);
         this.kk[i + half * j] = (k * (1 - e)) / (1 + e);
       }
-    if (current[0] || current[1] || surfaceTension || kinematicViscosity) {
+    if (current[0] || current[1] || surfaceTension || kinematicViscosity || this.parcelExchange) {
       this.modeStep = new WakeModeStep(
         this.kk,
         cells,
@@ -409,6 +429,7 @@ export class WakeSolver implements Solver<WakeParams> {
         surfaceTension,
         kinematicViscosity,
         current,
+        Boolean(this.parcelExchange),
       );
       if (!waterBelow) this.surfaceRise = host.allocate(`${this.id}:rise`, n * 8, 'f64', WAKE_LAYOUT);
     } else {
@@ -438,6 +459,16 @@ export class WakeSolver implements Solver<WakeParams> {
       // The first sample and a restore of the same initial wake have zero finite-difference rise.
       (regionWords(host.memory, this.previous) as Float64Array).set(h);
     }
+    if (this.parcelExchange)
+      this.parcelBank = new WakeParcelBank(
+        host,
+        this.parcelExchange,
+        this.patchGrid,
+        depth,
+        density,
+        regionWords(host.memory, this.height) as Float64Array,
+        current,
+      );
     this.press = new Float64Array(n);
     const size = 2 * half * this.nz;
     this.nativeModes =
@@ -589,12 +620,13 @@ export class WakeSolver implements Solver<WakeParams> {
   }
 
   /** The per-mode factors of a step of `dt` s, made once for each new dt. */
-  private factors(dt: number): void {
-    if (dt === this.stepDt) return;
+  private factors(dt: number, current = this.current): void {
+    if (dt === this.stepDt && current[0] === this.preparedCurrent[0] && current[1] === this.preparedCurrent[1]) return;
     // A refused update can have written a prefix of coefficients. Rebuild the next trial even at the old duration.
     this.stepDt = 0;
     if (this.modeStep) {
-      this.modeStep.prepare(dt, this.nativeModes);
+      this.modeStep.prepare(dt, this.nativeModes, this.parcelBank ? current : undefined);
+      this.preparedCurrent = current;
       this.stepDt = dt;
       return;
     }
@@ -621,7 +653,7 @@ export class WakeSolver implements Solver<WakeParams> {
     if (!Number.isFinite(t)) throw wakeFailure('Supply a finite tick on the wake world clock.');
     h.set(regionWords(memory, this.height));
     phi.set(regionWords(memory, this.potential));
-    this.factors(dt);
+    if (!this.parcelBank) this.factors(dt);
     press.fill(0);
     // Stamp only into trial arrays. A rejected port or callback has no visible prefix.
     const sources = this.sources?.(t);
@@ -630,6 +662,8 @@ export class WakeSolver implements Solver<WakeParams> {
     for (const source of sources ?? []) this.stamp(source, h);
     const sourcePort = this.sourceField && context.inputs.get(this.sourceField.name);
     if (sourcePort) this.stampField(sourcePort, context.cell, h);
+    const current = this.parcelBank?.receive(context, h) ?? this.current;
+    if (this.parcelBank) this.factors(dt, current);
     if (!h.every(Number.isFinite) || !press.every(Number.isFinite))
       throw wakeFailure('Reduce incoming wake volume or pressure so overlapping sources stay finite.');
     const [H, P, F] = this.spectra;
@@ -651,6 +685,7 @@ export class WakeSolver implements Solver<WakeParams> {
     }
     if (!h.every(Number.isFinite) || !phi.every(Number.isFinite))
       throw wakeFailure('Reduce wake forcing so the height and potential stay finite through the transform.');
+    this.parcelBank?.finish(h);
     if (velocity) {
       this.updateWaterVelocity(phi, velocity);
       if (!velocity.every(Number.isFinite))
@@ -659,7 +694,7 @@ export class WakeSolver implements Solver<WakeParams> {
     // Reopen the arena views after callbacks. An input may have grown the owning memory.
     const acceptedHeight = regionWords(memory, this.height) as Float64Array;
     if (breaking) {
-      writeWakeBreaking(breaking, this.grid, acceptedHeight, h, phi, dt, this.current, press, this.damp);
+      writeWakeBreaking(breaking, this.grid, acceptedHeight, h, phi, dt, current, press, this.damp);
       if (!breaking.every(Number.isFinite))
         throw wakeFailure('Use a resolved wake grid and smaller forcing to keep the breaking field finite.');
     }
@@ -668,6 +703,7 @@ export class WakeSolver implements Solver<WakeParams> {
     (regionWords(memory, this.potential) as Float64Array).set(phi);
     if (velocity) (regionWords(memory, (this.below ?? this.surfaceRise)!) as Float64Array).set(velocity);
     if (breaking) (regionWords(memory, this.breaking!) as Float64Array).set(breaking);
+    this.parcelBank?.accept();
     this.publishedDt = dt;
     this.projectedRows = submergedPort ? this.projected!.rows : 0;
     this.projectedBands = submergedPort ? this.projected!.bands : 0;
@@ -862,18 +898,26 @@ export class WakeSolver implements Solver<WakeParams> {
     return regionWords(this.host.memory, this.height) as Float64Array;
   }
 
+  /** Accepted basin volume, horizontal momentum and depth-uniform current with optional parcel exchange. */
+  parcelTransport(): WakeParcelTransport | undefined {
+    return this.parcelBank?.read();
+  }
+
   exportPorts(tick: number): readonly Port[] {
     const cell = this.host.cell;
     return [
       { field: WAKE_HEIGHT_FIELD.name, region: this.height, tick, cell },
       ...(this.breaking ? [{ field: this.breakingField!.name, region: this.breaking, tick, cell }] : []),
+      ...(this.parcelBank
+        ? [{ field: this.parcelExchange!.transport.name, region: this.parcelBank.region, tick, cell }]
+        : []),
     ];
   }
 
   importPorts(): void {}
 
   stateRegions(): readonly Region[] {
-    return [this.height, this.potential];
+    return [this.height, this.potential, ...(this.parcelBank ? [this.parcelBank.region] : [])];
   }
 
   extraState(): readonly Region[] {

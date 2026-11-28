@@ -32,6 +32,7 @@ export class WakeModeStep {
   private readonly shifted: Float64Array;
   private readonly dissipation: Float64Array;
   private readonly coefficients: Float64Array;
+  private readonly currentBasis?: readonly [Float64Array, Float64Array];
 
   constructor(
     private readonly vertical: Float64Array,
@@ -42,6 +43,7 @@ export class WakeModeStep {
     tension: number,
     viscosity: number,
     current: readonly [number, number],
+    dynamicCurrent = false,
   ) {
     const [nx, nz] = cells;
     const half = nx / 2 + 1;
@@ -49,6 +51,7 @@ export class WakeModeStep {
     this.shifted = new Float64Array(vertical.length);
     this.dissipation = new Float64Array(vertical.length);
     this.coefficients = new Float64Array(ROW * vertical.length);
+    if (dynamicCurrent) this.currentBasis = [new Float64Array(vertical.length), new Float64Array(vertical.length)];
     for (let j = 0; j < nz; j++) {
       const kz = (TAU * (j < nz / 2 ? j : j - nz)) / (nz * dx);
       for (let i = 0; i < half; i++) {
@@ -65,18 +68,24 @@ export class WakeModeStep {
         this.natural[m] = omega;
         this.shifted[m] = shift;
         this.dissipation[m] = damp;
+        if (this.currentBasis) {
+          this.currentBasis[0][m] = i === nx / 2 ? 0 : kx;
+          this.currentBasis[1][m] = j === nz / 2 ? 0 : kz;
+        }
       }
     }
   }
 
-  prepare(dt: number, native?: WakeNativeModes): void {
-    const { natural, shifted, dissipation, vertical, coefficients } = this;
+  prepare(dt: number, native?: WakeNativeModes, current?: readonly [number, number]): void {
+    const { natural, shifted, dissipation, vertical, coefficients, currentBasis } = this;
     for (let m = 1; m < natural.length; m++) {
       const at = m * ROW,
         omega = natural[m]!,
         theta = omega * dt,
         a = -dissipation[m]! * dt,
-        b = -shifted[m]! * dt;
+        shift =
+          current && currentBasis ? currentBasis[0][m]! * current[0] + currentBasis[1][m]! * current[1] : shifted[m]!,
+        b = -shift * dt;
       if (!(Number.isFinite(a) && Math.abs(b) + theta < 1048576))
         throw new MargoError('state', 'Use a finer wake step or reduce the grid’s current, tension or viscosity.');
       const decay = exp(a),

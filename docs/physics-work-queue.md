@@ -96,8 +96,9 @@ there, add a line below with the solver ID and what is needed, and build against
   receipts. The real HYDRO-01 wet-cell test settles signed depth and both horizontal momentum components in
   the same tick through the signed inflow and added forcing. Vertical momentum stays in a separate ledger.
   General shoreline coupling needs HYDRO-01 to reserve donor volume and report what signed volume and
-  momentum the wet/dry update actually accepts. SEA-04 needs a paired debit and horizontal momentum
-  receipt at the solver boundary. The staggered group can accept an earlier member before a later member fails.
+  momentum the wet/dry update actually accepts. SEA-04's closed finite-depth tier now reserves local volume
+  and settles both horizontal components with the DFSPH particle bank. Local shear and full error recovery
+  remain open. The staggered group can accept an earlier member before a later member fails.
   DFSPH currently applies the parcel before its native update. Full failure recovery needs acceptance staged by
   DFSPH and a recoverable reservation and receipt, or group rollback. DFSPH now publishes current hard-contact
   position, time, normal impulse
