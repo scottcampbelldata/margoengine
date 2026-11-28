@@ -106,6 +106,15 @@ export const entries = [
     fix: "Pass finite values inside the range the message gives: a `Water` surface, `size` and `resolution` that keep a cell above `speed / 7680 / 0.45` metres, obstacles as `{kind: 'cylinder', center: [x, z], radius}`, bodies as `{position: [x, y, z]}`, and a radius of at least `size / resolution` metres.",
   },
   {
+    id: 'dam-breach',
+    title: '@margoengine/physics/breach inputs',
+    kind: 'family',
+    messages: [],
+    cause:
+      'A `DamBreach` got a dam, reservoir, failure, growth, tailwater or weir it cannot use: a crest not above the base, a crest length that is not above 0, a reservoir level below the base, a storage volume that is not above 0 or a storage table that does not rise, a storage exponent outside 1 to 4, an inflow that is negative or not finite, a failure mode other than overtopping, piping or instant, a pipe or instant bottom outside the dam, a growth model other than froehlich, froehlich1995, prescribed or erosion, a prescribed breach without its width and time, a tailwater on a breach not made to read the water, a tailwater outside the water grid, or a negative time.',
+    fix: 'Give elevations and lengths in metres with the crest above the base, the reservoir as {level, storage: {volume, exponent}} or {level, storage: {table: [[elevation, volume], ...]}} with rising pairs, a failure mode of overtopping, piping or instant, a prescribed breach its width and time, and make the breach with new DamBreach(id, { tailwater: true }) before giving it a tailwater on the ShallowWaterSolver bed. The error names the input and the change to make.',
+  },
+  {
     id: 'explosives',
     title: '@margoengine/physics/explosive inputs',
     kind: 'family',

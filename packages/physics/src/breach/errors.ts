@@ -1,0 +1,7 @@
+// The breach entry's input errors: code `unsupported`, a message naming the input and its fix, and the help link.
+import { MargoError } from '@margoengine/math/errors';
+
+/** A dam-breach input the solver cannot use, with the change to make and its help page. */
+export function invalidBreach(message: string): MargoError {
+  return new MargoError('unsupported', `${message} See https://margoengine.com/errors#dam-breach`);
+}

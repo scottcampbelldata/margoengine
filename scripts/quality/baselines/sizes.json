@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22200831,
+  "total": 22206320,
   "history": [
     {
       "date": "2026-10-24",
@@ -16152,6 +16152,12 @@
       "commit": "pending",
       "reason": "physics/ship 36,541 ceiling to its new size 36,832 (+291 B): the VPP's spinnaker (ORC 2023 Tables 5.6 to 5.8). One sail model; nothing to split. Core and stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "510391bfca",
+      "reason": "new optional entry @margoengine/physics/breach (HYDRO-05): DamBreach, a framework solver for dam and levee breaches (reservoir stage-storage, overtopping, piping and instant failure, Froehlich 2008 and 1995 growth, prescribed and excess-shear erosion breaches, the trapezoidal weir drowned by the shallow water's tailwater, the outflow and eroded-solids fields): 5,233 B gzip, budget 5,489. Its own entry, so nothing else pays for it.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17021,6 +17027,7 @@
     "@margoengine/physics/ageing": 8325,
     "@margoengine/physics/airborne": 11199,
     "@margoengine/physics/boundary-layer": 5681,
+    "@margoengine/physics/breach": 5489,
     "@margoengine/physics/breakable": 19997,
     "@margoengine/physics/bubbles": 3289,
     "@margoengine/physics/celestial": 13511,

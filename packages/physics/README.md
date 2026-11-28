@@ -5016,6 +5016,33 @@ world.advance(12);
 console.log(obstruction.linearVelocity[0] < 0.4, Math.abs(water.volume() - volume) < 1e-9);
 ```
 
+### Dam and levee breaches (`DamBreach`, `@margoengine/physics/breach`)
+
+A reservoir behind an embankment that fails, the breach it cuts and the flood hydrograph it lets through, as a framework solver that feeds the shallow water (`@margoengine/physics/hydro`) where the breach opens and reads the river's level back to drown it as the flood rises.
+
+- **Dam** (`dam`): `crest` and `base` elevations (m, the base the breach cannot cut below), `crestLength`, `crestWidth` (default 5), `upstreamSlope` and `downstreamSlope` (h:v, default 3 and 2).
+- **Reservoir** (`reservoir`): its `level` at the start and its `storage`, `{volume, exponent}` (V = V0 ((H - base) / (level - base))^m, m default 2, a V-shaped valley) or `{table: [[elevation, volume], ...]}`, and an `inflow` (m^3/s or a function of time). The volume is integrated and the level found from it, so the water out is the water lost.
+- **Failure** (`failure`): `mode` `'overtopping'` (default, when the water stands `trigger` over the crest), `'piping'` (a pipe at `pipeElevation`, `pipeSize`, from `start`; orifice flow until its roof is no thicker than the pipe and falls in) or `'instant'` (cut at `start` to `bottom` and `width`: a blast). `breach.release()` starts it now.
+- **Growth** (`growth`): `model` `'froehlich'` (default: Froehlich 2008, B = 0.27 K0 Vw^0.32 hb^0.04, tf = 63.2 sqrt(Vw / (g hb^2))), `'froehlich1995'` (B = 0.1803 K0 Vw^0.32 hb^0.19, tf = 0.00254 Vw^0.53 hb^-0.9 h), `'prescribed'` (`width`, `sideSlope`, `time`) or `'erosion'` (Hanson and Cook's excess shear, `erodibility` k_d default 1e-5 m^3/(N s), `criticalShear` default 2 Pa, `roughness`, deepening to the base and widening, Visser's stages). `bottom` (default the base) and `progression` (`'linear'` or `'sine'`) for all.
+- **Outflow**: the broad-crested trapezoidal weir, c1 b y^1.5 + c2 Z y^2.5 (`weir.c1` 1.7, `weir.c2` 1.35, Fread 1988), drowned by the tailwater by Fread's factor, and the weir over the rest of the crest.
+- **Coupling**: `breach.outflowField` (m^3/s) into the shallow water with `new ShallowWaterSolver('water', breach.runoff([x, z]))`; `new DamBreach(id, { tailwater: true })` with params `tailwater: { bed, position }` reads the flood's level at the outlet. `breach.solidsField` publishes the embankment eroded (m^3/s of solids) for the mud it makes. `timeScale` runs minutes of flood a second; give the water the same.
+- **Reading**: `breach.read()` (level, volume, phase, bottom, widths, discharge, tailwater, peak and its time, volumes in and out, eroded fill, the final width and formation time the law set) and `breach.work`. `DamBreach.alone(params).advance(seconds)` runs a hydrograph study outside a world.
+
+Validated (`tests/breach.test.js`) on thirteen real failures from Wahl's (1998) database: from each case's measured breach the routed peak outflow is 1.33 times the measured on the geometric mean, spread 0.26 log cycles; from Froehlich's predicted breaches 1.4 times, spread 0.25, ten of thirteen within a factor of two; Teton (65,120 m^3/s) within 30 percent.
+
+```js
+import { DamBreach } from '@margoengine/physics/breach';
+
+// A 30 m earth dam holding 20 million m^3 overtops and breaches; Froehlich's 2008 breach.
+const breach = DamBreach.alone({
+  dam: { crest: 30, base: 0, crestLength: 400 },
+  reservoir: { level: 30.3, storage: { volume: 2e7, exponent: 2.5 } },
+  failure: { mode: 'overtopping' },
+});
+const state = breach.advance(6 * 3600, 5);
+console.log(Math.round(state.peak), 'm^3/s at', Math.round(state.peakTime / 60), 'min'); // the hydrograph's peak
+```
+
 ### Tides, storm surge and currents (`@margoengine/physics/surge`)
 
 `SurgeSolver` forces a `ShallowWaterSolver` with the air's pressure and the Sun's and Moon's pull (SEA-07). Both act on the water as the gradient of a height:

@@ -369,6 +369,10 @@
       "types": "./dist/runoff/index.d.ts",
       "import": "./dist/runoff.js"
     },
+    "./breach": {
+      "types": "./dist/breach/index.d.ts",
+      "import": "./dist/breach.js"
+    },
     "./drainage-fog": {
       "types": "./dist/drainage-fog/index.d.ts",
       "import": "./dist/drainage-fog.js"

@@ -12870,6 +12870,18 @@ Written clean room from the paper below; its companion code was not read. A clot
 - X. Provot, "Deformation Constraints in a Mass-Spring Model to Describe Rigid Cloth Behavior", Graphics Interface 1995 (strain limiting).
 - H. M. Irvine, *Cable Structures*, 1981 (the elastic cable sag the test meets).
 
+### Dam and levee breaches (`@margoengine/physics/breach`, 2026-11-28)
+
+Written clean room from the papers and reports below; no dam-break program's source (BREACH, DL Breach, HEC-RAS, WinDAM) was read. The reservoir's volume is integrated by Heun's method in pieces of at most half a second on its stage-storage curve; the breach is a trapezoid whose flow is the broad-crested weir's with Fread's coefficients and submergence factor; a pipe is an orifice until its roof is no thicker than itself; the breach grows by Froehlich's regressions over his formation time, by a prescribed breach, or by Hanson and Cook's excess-shear erosion of its bottom and both sides under the shear of critical flow by Manning's law (deepening along the dam to its base, then widening, as Visser's stages describe). The validation cases are the measured rows of Wahl's database.
+
+- D. C. Froehlich, "Embankment Dam Breach Parameters Revisited", Proc. 1995 ASCE Conference on Water Resources Engineering, 1995 (as restated in Wahl 1998).
+- D. C. Froehlich, "Embankment Dam Breach Parameters and Their Uncertainties", Journal of Hydraulic Engineering 134(12), 2008. https://doi.org/10.1061/(ASCE)0733-9429(2008)134:12(1708)
+- T. L. Wahl, "Prediction of Embankment Dam Breach Parameters: A Literature Review and Needs Assessment", US Bureau of Reclamation DSO-98-004, 1998 (Table A1, the case database).
+- T. L. Wahl, "Uncertainty of Predictions of Embankment Dam Breach Parameters", Journal of Hydraulic Engineering 130(5), 2004 (the prediction spread).
+- D. L. Fread, "BREACH: An Erosion Model for Earthen Dam Failures", NOAA National Weather Service, 1988 (weir coefficients and submergence).
+- P. J. Visser, "Breach Growth in Sand-Dikes", PhD thesis, Delft University of Technology, 1998 (the stages of breach growth).
+- G. J. Hanson and K. R. Cook, "Apparatus, Test Procedures, and Analytical Methods to Measure Soil Erodibility In Situ", Applied Engineering in Agriculture 20(4), 2004 (excess-shear erosion, k_d and tau_c).
+
 ### Shape matching (`@margoengine/physics/soft`, 2026-11-24)
 
 - M. Müller, B. Heidelberger, M. Teschner and M. Gross, "Meshless Deformations Based on Shape Matching", ACM TOG 24(3), 2005.
