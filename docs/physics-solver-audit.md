@@ -3168,6 +3168,45 @@ What holds:
 7. **Coupling.** The catalog sends ejecta mass and speed and the hot gas to ATMO-06 (dust), FIRE-03 (fire) and EARTH-06 (ejecta deposits). Only breakables read the `explosions` field. Add those couplings with a test each, plus the blast hand-off to FIRE-04 that the air share names.
 8. **The catalog row is stale.** FIRE-05's state column in `docs/physics-solvers.md` still says "stand-in: PA-51, 52, 53".
 
+## Pass 7, 2026-11-28 (`main` at c31102106)
+
+FIRE-05 came back LANDED after its pass 6 reopen, and FIRE-04 landed for the first time. Both are rows the Mac lanes built, so the stricter rule applies: an accepted difference, a limits entry standing in for a missing capability, or a miss against measurement each counts as a failure, unless no published model or measurement makes the case possible.
+
+### FIRE-05 explosive source and fragments, second check (`@margoengine/physics/explosive`, commits ff05f925a, 8472dde42 and c31102106), owner Claude: REOPENED
+
+**Checked.** `tests/explosive.test.js`, `explosive-gun`, `explosive-plate`, `explosive-rock`, and `tests/coupling/explosive.test.js`, `explosive-gun`, `explosive-hits`, `explosive-kernel`, `explosive-threads` and `explosive-dust`: 45 tests, 45 pass (on the physics package built from c31102106).
+
+**Sources opened.**
+- Waltham, "The explosion crater at Fauld", *Mercian Geologist* 15(2), 2001, 123–125. It gives the crater as 250 m across and the bomb store about 35 m down, as the code uses.
+- Stagg, *Int. J. Surface Mining* 1(4), 1987. Its Table 2 has the 19 shots the test carries, RS-3 to RS-24, matching number for number.
+- Sandia SAND2012-7930 (VanGoethem, Cordova and Reu, 2013, unlimited release) exists on OSTI.
+- Roth, USBM OFR 77-81 (*A Model for the Determination of Flyrock Range as a Function of Shot Conditions*) exists in the CDC archive.
+- Ingalls (1912) and Rodean (1970) are standard references.
+
+Every source is civil or structural, as the rule requires.
+
+**Pass 6 items.**
+- 1, fragments and throw from civil data: DONE for rock. Roth's flyrock law is refitted on two sources, and the two held-out sources lie within the fit's own scatter. His Table 4 ranges have the mean within two standard errors and every shot within 2.5 of the shots' spread. Stagg's uniformity is fitted on the even shots and holds the odd ones within the fit's worst misfit.
+- 2, fits separated from checks: DONE. Noble and Abel's table is split into even and odd rows, and cordite's burning rate is checked on the Elswick gun (Ingalls).
+- 4, air share: DONE. It is compared as a free-air equivalent with no fitted constant: 0.92 of the model, within one standard error.
+- 5, Fauld: DONE, from Waltham, with the old overshoot claim withdrawn.
+- ATMO-06 dust: DONE (`coupling/explosive-dust.test.js`).
+- Crater: DONE (the crater solver reads the `explosions` field).
+- FIRE-04: DONE (it reads the `explosions` field).
+- 8, catalog row: DONE.
+
+**Fails points** 2, 4 and 8.
+
+**To do before it can be VERIFIED:**
+1. **Seismic share (item 3, not done).** The default (1% in competent rock, 0.05% in dry alluvium) is taken from Rodean (1970) and checked against Rodean's band, so it is checked against its own source. Sonder et al.'s 10–20% measured elastic share was dropped rather than explained, so the model now disagrees by ten to a hundred times with the one measurement of these blasts. Reconcile the two:
+   - it may be near-field against radiated energy, or the frequency band of the measurement; say which;
+   - check the result against measured seismic energies of civil blasts not used to set it, such as quarry and mine production blasts with seismograph records.
+2. **Plate holing: the held-out bound is set by hand.** The 0.5-inch punch must lie within 25% (`explosive-plate.test.js`), and it misses the measured work by 20%. Derive the bound from the replicate scatter of Sandia's repeated tests at each punch size, and bring the model inside it, for example with the punch-edge radius and dishing ahead of the tear.
+3. **Fragments tunnel.** `docs/limits.md` says a fragment can pass through a ridge thinner than one step's travel. Sweep each fragment's step against the terrain bed (continuous collision on the bed's height field) and test it with a thin ridge.
+4. **Case fragments have no measured check.** Mott's distribution for a metal case is checked only as a shape. Check it against laboratory dynamic fragmentation of expanding metal rings or cylinders (materials science, for example Grady and Benson 1983's electromagnetically driven rings), or use a model that is.
+5. **Fragment drag.** Every fragment uses one drag coefficient on a sphere of its mass. Give rock and case fragments shape-dependent, tumbling drag, from measured irregular-fragment drag (for example Haider and Levenspiel 1989), and check it against Roth's ranges.
+6. **FIRE-03 hot gas.** The catalog sends the hot gas to FIRE-03 (fire). Publish it as a field against the fire solver's contract, with a test stand-in and a coupling test.
+
 ## Catalog gaps found
 
 - **Soft bodies cut or torn into separate bodies.** SOFT-06 (landed in `a82ff99eb`) does not cover this. What exists:
