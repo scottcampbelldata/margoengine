@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22219682,
+  "total": 22219758,
   "history": [
     {
       "date": "2026-10-24",
@@ -16212,6 +16212,12 @@
       "commit": "HEAD",
       "reason": "FIRE-05 fragment drag by shape and Mach number, swept landing, plate edge radius",
       "grew": 1
+    },
+    {
+      "date": "2026-11-27",
+      "commit": "pending",
+      "reason": "scenes/fauld-blast 11,439 -> 11,515 B: the crater opening in the terrain, sized by the crater physics (fauldDig); its physics and GroundChange load lazily, and a split would put 76 B of the blast's own wiring in another entry",
+      "grew": 1
     }
   ],
   "items": {
@@ -17416,7 +17422,7 @@
     "@margoengine/scene/tags": 2932,
     "@margoengine/scenes": 4642,
     "@margoengine/scenes/dune-coast": 7618,
-    "@margoengine/scenes/fauld-blast": 11439,
+    "@margoengine/scenes/fauld-blast": 11515,
     "@margoengine/scenes/fauld-countryside": 8841,
     "@margoengine/scenes/fauld-crater": 8804,
     "@margoengine/scenes/fauld-tunnels": 13903,

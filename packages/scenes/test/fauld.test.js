@@ -163,6 +163,26 @@ test('every fauld-blast camera stays 150 m under the cloud deck in world height'
   assert.ok(checked > 0);
 });
 
+test("fauld-blast's crater is sized by the crater physics: the releases as one charge in the store, its rim 230 m across", async () => {
+  const dig = await blast.fauldDig(blast.FAULD_BLASTS);
+  // The RAF survey's crater, about 230 m across (220 by 270 m, Fielder and Guest), within the scaling's 26 percent
+  // scatter in a length (H. F. Cooper 1976: identical shots differ by a factor of 2 in volume).
+  assert.ok(Math.abs((2 * dig.radius) / 230 - 1) < 0.26, `${2 * dig.radius} m across`);
+  const e = dig.event;
+  assert.equal(e.kind, 'crater');
+  assert.equal(e.start, 0);
+  assert.equal(e.radius, dig.radius);
+  assert.equal(e.depth, dig.depth);
+  // The time it takes to form, 0.8 sqrt(V^(1/3) / g), a few seconds; the bulked share thrown beyond the rim.
+  assert.ok(Math.abs(e.duration - 0.8 * Math.sqrt(Math.cbrt(dig.volume) / 9.80665)) < 1e-9);
+  assert.ok(Math.abs(e.ejecta - 0.6 * 1.09) < 1e-12);
+  // The energy-weighted centre of the two releases, near the store's middle; the launch 0.78 sqrt(g R) at the rim.
+  assert.ok(Math.hypot(e.center[0], e.center[1]) < 10, `${e.center}`);
+  assert.ok(Math.abs(dig.launch - 0.78 * Math.sqrt(9.80665 * dig.radius)) < 1e-9);
+  await assert.rejects(blast.fauldDig([]), RangeError);
+  await assert.rejects(blast.fauldDig([{ at: 0, at_: [0, 0], tnt: 0 }]), RangeError);
+});
+
 test('fauld-blast shares the world, holds the two releases 1.6 s apart and checks its film time before building', async () => {
   assert.equal(blast.FAULD_PLACES, countryside.FAULD_PLACES);
   assert.ok(Object.isFrozen(blast.FAULD_BLASTS));

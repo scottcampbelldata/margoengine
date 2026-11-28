@@ -6,6 +6,18 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-11-28: Fauld's crater comes out about twice as deep as the survey's (KB-CRATER-FAULDDEPTH1, physics crater)
+
+- **Repro:** `craterSize(2.42e6 * 4.184e6, 35, CRATER_GROUNDS.softRock, 9.81)` from `@margoengine/physics/crater`
+  gives a radius of 104 m (Fielder and Guest's survey: 122 m, inside the 26 percent scatter) but a depth of 55 m,
+  where the survey found about 30 m. `fauldDig(FAULD_BLASTS)` of `@margoengine/scenes/fauld-blast` (4,000 t) digs
+  64 m. The same law's depths are within 20 percent at Sedan (96.7 against 98 m), Danny Boy (17.9 against 19 m) and
+  Schooner (75 against 63 m).
+- **Cause:** the depth curve against scaled burial is fitted to the Nevada alluvium shots and keeps the apparent
+  crater's steep, freshly formed walls. It has no slumping or fallback of a weak, waterlogged ground, which Fauld's
+  gypsum-bearing mudstone is. Its fix is a wall-stability law for weak rock, checked on craters in wet clay shale that
+  it is not fitted to.
+
 ### Open: person-still's Lantern prop changes 992 to 993 pixels between roughness 0.3 and 0.8, under its 1,000 bar (KB-HUMANS-PROPSKY1, humans test)
 
 - Repro: `node packages/humans/test/person-still.mjs` (and with `MARGO_COMPAT=1`) on the workstation, 2026-11-28, at

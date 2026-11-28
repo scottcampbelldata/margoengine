@@ -5,7 +5,9 @@
 // drawn into `Clouds` of @margoengine/vfx/clouds, lit by the scene's own sun, the fire inside it in a second, unlit
 // `Clouds`); earth clods and white gypsum blocks fly on ballistic paths and land with dust (`Debris` of
 // @margoengine/vfx/debris, drawn as instances of a library rock); the incendiary dump burns on the surface (`Fire` of
-// @margoengine/vfx/fire); and with `mud` the burst reservoir's mud pours down the slope to Ford's works (./fauld-mud.ts:
+// @margoengine/vfx/fire); the ground heaves and the crater opens, its size, formation time, ejecta and launch speed by
+// the crater physics (./fauld-dig.ts: EARTH-06's scaling for soft rock, drawn by the terrain's GroundChange); and with
+// `mud` the burst reservoir's mud pours down the slope to Ford's works (./fauld-mud.ts:
 // the reservoir's breach, HYDRO-05, and its mud as a granular flow, EARTH-02, drawn by Water's shallow-surface renderer).
 // Every part is a function of the film time: `seek(t)` shows the same frame from any order, the mud included, and each
 // engine frame moves the film on by its delta.
@@ -20,10 +22,14 @@ import { Debris } from '@margoengine/vfx/debris';
 import { Fire } from '@margoengine/vfx/fire';
 import { loadGLTF } from '@margoengine/gltf/pbr';
 import { PBRInstances } from '@margoengine/gltf/pbr-instancing';
+import type { GroundChange } from '@margoengine/terrain/ground-change';
 import { Water } from '@margoengine/water';
 import { ShallowWaterSurface } from '@margoengine/water/shallow-surface';
+import { type FauldDig, fauldDig } from './fauld-dig.js';
 import { type FauldMudFlow, fauldMud } from './fauld-mud.js';
 import { attachFauldWorld, FAULD_PLACES, type FauldWorld, type FauldWorldSettings } from './fauld-world.js';
+
+export { FAULD_STORE, type FauldDig, fauldDig } from './fauld-dig.js';
 
 export {
   FAULD_MUD,
@@ -65,6 +71,9 @@ export interface FauldBlast extends FauldWorld {
   readonly smoke: Clouds;
   readonly fire: Clouds;
   readonly debris: readonly Debris[];
+  /** The crater the releases dig (EARTH-06's size, formation time, ejecta and launch speed) and the terrain drawing it. */
+  readonly dig: FauldDig;
+  readonly crater: GroundChange;
   /** The reservoir's breach and its mud with `mud: true`: their world, solvers and film time. */
   readonly mud: FauldMudFlow | undefined;
   /** Film seconds since the first explosion. */
@@ -132,13 +141,26 @@ export async function attach(engine: EngineKernel, settings: FauldBlastSettings 
     }));
     const blast = new BlastCloud({ sources, altitude: base, wind: 3, windDirection: 70, fireDuration: 6, seed: 1944 });
     disposers.push(() => blast.clear());
-    // Earth clods and gypsum blocks out of the crater (230 m across): the clods brown, the gypsum white.
+    // The crater the releases dig, opening on the film clock in the terrain's own heightmap.
+    let film = -1;
+    const [dig, { GroundChange }] = await Promise.all([
+        fauldDig(FAULD_BLASTS),
+        import('@margoengine/terrain/ground-change'),
+      ]),
+      crater = GroundChange.attach(engine, world.view.terrain, {
+        events: [dig.event],
+        clock: () => Math.max(film, 0),
+        shadows: world.shadows,
+      });
+    disposers.push(() => crater.dispose());
+    // Earth clods and gypsum blocks out of the crater: the clods from its inner 70 percent, the gypsum from its deeper
+    // half, both thrown at the crater law's launch speed at the rim.
     const debris = [
       new Debris({
         origin: [0, base, 0],
-        radius: 80,
+        radius: 0.7 * dig.radius,
         count: 1400,
-        speed: 40,
+        speed: dig.launch,
         size: [0.3, 2.4],
         density: 1800,
         ground,
@@ -148,10 +170,10 @@ export async function attach(engine: EngineKernel, settings: FauldBlastSettings 
       }),
       new Debris({
         origin: [0, base, 0],
-        radius: 60,
+        radius: 0.52 * dig.radius,
         count: 260,
         start: 1.6,
-        speed: 35,
+        speed: dig.launch,
         size: [0.4, 2.8],
         density: 2300,
         ground,
@@ -253,7 +275,6 @@ export async function attach(engine: EngineKernel, settings: FauldBlastSettings 
       disposers.push(() => drawn.dispose());
       disposers.push(() => made.forEach((t) => t.destroy()));
     }
-    let film = -1;
     const show = (t: number) => {
       blast.seek(t);
       blast.draw(smoke, fire, settings.puffs ?? {});
@@ -287,6 +308,8 @@ export async function attach(engine: EngineKernel, settings: FauldBlastSettings 
       smoke,
       fire,
       debris,
+      dig,
+      crater,
       get mud() {
         return mud;
       },

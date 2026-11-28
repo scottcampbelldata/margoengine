@@ -363,7 +363,9 @@ The countryside above at 11:11 on 27 November 1944, with the explosion drawn int
 apart (`FAULD_BLASTS`, 4,000 t of TNT equivalent split 55 / 45) rise as one merging mushroom cloud (`BlastCloud` of
 `@margoengine/weather/eruption` in `Clouds` of `@margoengine/vfx/clouds`, the fire inside it in a second, unlit
 `Clouds`); earth clods and gypsum blocks fly and land with dust (`Debris` of `@margoengine/vfx/debris`); the incendiary
-dump catches at `FAULD_FIRE_AT` (`Fire` of `@margoengine/vfx/fire`); and with `mud: true` the burst reservoir's mud
+dump catches at `FAULD_FIRE_AT` (`Fire` of `@margoengine/vfx/fire`); the ground heaves and the crater opens in the
+terrain's own heightmap (`GroundChange` of `@margoengine/terrain/ground-change`, `scene.crater`), sized by the crater
+physics (`fauldDig`, below); and with `mud: true` the burst reservoir's mud
 pours down to the works from `FAULD_MUD_AT`. The mud is physics on the film clock (`fauldMud`, below). Every part is a
 function of the film time, so `seek(t)` shows the same frame in any order, the mud included, and each engine frame moves
 the film on by its delta unless `clock: false`. It takes the countryside's settings (the `sky` default is `overcast`) plus:
@@ -413,6 +415,20 @@ const mud = await fauldMud({
 mud.seek(120);
 mud.seek(60); // back a minute: the same mud as a straight run to 60 s
 console.log(mud.breach.read().phase, FAULD_RESERVOIR.volume); // open 450000
+```
+
+The crater (`scene.dig`, or `fauldDig(releases)` alone) is the releases as one charge of their summed TNT at their
+energy-weighted centre, `FAULD_STORE.depth` (35 m) down in soft rock, by `craterSize` of `@margoengine/physics/crater`
+(EARTH-06, Holsapple and Housen's scaling). It sets the terrain's crater event (its radius and depth, its formation time
+0.8 sqrt(V^(1/3) / g), the bulked share thrown beyond the rim) and the clods' and gypsum's launch speed at the rim,
+0.78 sqrt(g R). For the scene's 4,000 t it is 231 m across, as the RAF survey's crater was, but 64 m deep where the
+survey found about 30 m (docs/known-bugs.md).
+
+```ts
+import { fauldDig, FAULD_BLASTS } from 'margoengine/scenes/fauld-blast';
+
+const dig = await fauldDig(FAULD_BLASTS);
+console.log(Math.round(2 * dig.radius), dig.event.kind, Math.round(dig.launch)); // 231 crater 26
 ```
 
 The blast rows of the shot list (`margo:scenes/fauld-blast`) come from the same `node tools/shot/fauld-shots.mjs`. Every

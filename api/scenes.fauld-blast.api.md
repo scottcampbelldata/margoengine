@@ -15,6 +15,7 @@ import { PhysicsWorld } from "@margoengine/physics/world";
 import { Shadows } from "@margoengine/shadows";
 import { PresetScene } from "@margoengine/sky/scenes";
 import { VolumetricClouds } from "@margoengine/sky/volumetric-clouds";
+import { CraterEvent, GroundChange } from "@margoengine/terrain/ground-change";
 import { Clouds } from "@margoengine/vfx/clouds";
 import { Debris } from "@margoengine/vfx/debris";
 import { WeatherMachine } from "@margoengine/weather";
@@ -145,11 +146,18 @@ export const FAULD_SLOTS: Readonly<{
     };
 }>;
 
+export const FAULD_STORE: Readonly<{
+    depth: 35;
+    ground: 'softRock';
+}>;
+
 export interface FauldBlast extends FauldWorld {
     readonly blast: BlastCloud;
     readonly smoke: Clouds;
     readonly fire: Clouds;
     readonly debris: readonly Debris[];
+    readonly dig: FauldDig;
+    readonly crater: GroundChange;
     readonly mud: FauldMudFlow | undefined;
     readonly time: number;
     seek(t: number): void;
@@ -163,6 +171,14 @@ export interface FauldBlastSettings extends FauldWorldSettings {
         readonly cap?: number;
         readonly stem?: number;
     };
+}
+
+export interface FauldDig {
+    readonly event: CraterEvent;
+    readonly launch: number;
+    readonly radius: number;
+    readonly depth: number;
+    readonly volume: number;
 }
 
 export type FauldEra = 'before' | '1944' | 'today';
@@ -208,6 +224,12 @@ export interface FauldMudSurface {
 export type FauldSky = 'dawn' | 'lowSun' | 'overcast' | 'grey' | 'dusk' | 'night' | 'snow' | 'rain' | 'mist';
 
 export function attach(engine: EngineKernel, settings?: FauldBlastSettings): Promise<FauldBlast>;
+
+export function fauldDig(releases: readonly {
+    readonly at: number;
+    readonly at_: readonly [number, number];
+    readonly tnt: number;
+}[], gravity?: number): Promise<FauldDig>;
 
 export function fauldMud({ height, grid, outlet, toward, at }: {
     readonly height: (x: number, z: number) => number;
