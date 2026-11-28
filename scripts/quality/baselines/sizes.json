@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22200540,
+  "total": 22200831,
   "history": [
     {
       "date": "2026-10-24",
@@ -16146,6 +16146,12 @@
       "commit": "af07e6c8d7",
       "reason": "FIRE-04: oblique reflection with the Mach transition and stem, negative phase, dynamic pressure and face-by-face loading (+1616 B)",
       "grew": 1
+    },
+    {
+      "date": "2026-11-27",
+      "commit": "pending",
+      "reason": "physics/ship 36,541 ceiling to its new size 36,832 (+291 B): the VPP's spinnaker (ORC 2023 Tables 5.6 to 5.8). One sail model; nothing to split. Core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17067,7 +17073,7 @@
     "@margoengine/physics/seakeeping": 54745,
     "@margoengine/physics/sediment": 8037,
     "@margoengine/physics/seismic": 8556,
-    "@margoengine/physics/ship": 36541,
+    "@margoengine/physics/ship": 36832,
     "@margoengine/physics/snowpack": 8474,
     "@margoengine/physics/soft": 193804,
     "@margoengine/physics/soft base (without soft body kernel (deflated Wasm blueprint and its column table))": 70429,

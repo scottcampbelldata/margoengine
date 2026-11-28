@@ -814,6 +814,11 @@ export interface YachtRig {
     readonly mass: number;
     readonly metacentricHeight: number;
     readonly headsail?: number;
+    readonly spinnaker?: {
+        readonly area: number;
+        readonly kind?: 'symmetric' | 'asymmetric' | 'asymmetricPole';
+        readonly height?: number;
+    };
 }
 
 export interface YachtRun {
@@ -827,7 +832,10 @@ export interface YachtRun {
     drive: number;
     side: number;
     downwind: boolean;
+    set: YachtSailSet;
 }
+
+export type YachtSailSet = 'jib' | 'downwind' | 'spinnaker';
 
 export interface YachtSails {
     drive: number;
@@ -962,7 +970,7 @@ export function waveSpectrum(omega: number, h: number, t1: number): number;
 
 export const wrap: (angle: number) => number;
 
-export function yachtSails(rig: YachtRig, awa: number, aws: number, heel: number, flat?: number, reef?: number, fluids?: YachtFluids, downwind?: boolean): YachtSails;
+export function yachtSails(rig: YachtRig, awa: number, aws: number, heel: number, flat?: number, reef?: number, fluids?: YachtFluids, set?: YachtSailSet): YachtSails;
 
 export function yachtWater(h: YachtHull, speed: number, heel: number, leeway: number, fluids?: YachtFluids): YachtWater;
 

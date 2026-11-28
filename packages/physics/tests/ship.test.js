@@ -39,6 +39,7 @@ import {
   yachtWater,
   SailingSolver,
   velocityPrediction,
+  yachtSails,
   yachtWettedArea,
   bladeCoefficients,
   RowingSolver,
@@ -1657,6 +1658,28 @@ test("a sailing yacht by the Delft series and the ORC's sails: Sysser 44's wette
       n++;
     });
   assert.ok(sum / n < 0.035, `${sum / n}`);
+  // With a spinnaker: Forsatio, a YD-41 (Teixeira, Table XIII-3, its double-handed ORC certificate), its asymmetric spinnaker
+  // by ORC's eq. 5.11 from Teixeira's Table X-1 (ASL 18 m, SMW 10.7 m, the foot at ORC's default 1.8 J): from 110 degrees,
+  // where the certificate sails it, within the derived 9 percent at every wind.
+  const forsatio = { ...rig, spinnaker: { area: (18 * (1.8 * 5.1 + 4 * 10.7)) / 6 } },
+    reaching = {
+      110: [6.41, 7.83, 8.53, 8.99, 9.38, 9.74, 10.34],
+      120: [6.25, 7.71, 8.48, 9.2, 9.79, 10.27, 11.19],
+      135: [5.63, 7.09, 8.09, 8.75, 9.53, 10.48, 12.51],
+      150: [4.75, 6.06, 7.22, 8.06, 8.57, 9.18, 10.99],
+    };
+  for (const [twa, speeds] of Object.entries(reaching))
+    [6, 8, 10, 12, 14, 16, 20].forEach((tws, i) => {
+      const run = velocityPrediction(hull, forsatio, tws * kn, Number(twa) * DEG);
+      assert.ok(
+        Math.abs(run.speed / kn / speeds[i] - 1) < 0.092 && (Number(twa) < 120 || run.set === 'spinnaker'),
+        `Forsatio at ${twa} degrees in ${tws} kn: ${run.speed / kn} kn (${run.set}) against ${speeds[i]}`,
+      );
+    });
+  assert.throws(
+    () => yachtSails(rig, 1.5, 6, 0, 1, 1, {}, 'spinnaker'),
+    (e) => e.code === 'unsupported' && /spinnaker/.test(e.message),
+  );
   // On a rigid body (pitch held: nothing floats it here) under the solver, reaching across a 12 kn wind and close-hauled,
   // the yacht settles to the VPP's speed and heel at the true wind angle its helm holds it at.
   for (const twa of [90, 52]) {

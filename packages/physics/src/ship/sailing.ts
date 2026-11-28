@@ -115,6 +115,17 @@ const DOWNWIND: readonly (readonly number[])[] = [
   [0.01738, 0.69825, 0.89933, 1.04, 1.072, 1.075, 0.985, 0.805, 0.372, 0.1, 0.02, 0],
   [0.15405, 0.23925, 0.30877, 0.38852, 0.43624, 0.47713, 0.5453, 0.56574, 0.475, 0.352, 0.29, 0.262],
 ];
+/** ORC 2023's symmetric spinnaker (Table 5.6) and asymmetric spinnaker on a pole (Table 5.8): AWA, deg; C_L; C_D. */
+const SYMMETRIC: readonly (readonly number[])[] = [
+  [28, 41, 50, 60, 67, 75, 100, 115, 130, 150, 170, 180],
+  [-0.0236, 0.65965, 0.86143, 0.9918, 1.026, 1.026, 0.92, 0.805, 0.635, 0.36, 0.11, 0],
+  [0.18194, 0.26744, 0.33721, 0.41724, 0.46512, 0.50616, 0.58824, 0.615, 0.636, 0.65, 0.65, 0.63954],
+];
+const POLED: readonly (readonly number[])[] = [
+  [28, 41, 50, 60, 67, 75, 100, 115, 130, 150, 170, 180],
+  [0.01738, 0.69825, 0.89933, 1.04, 1.072, 1.075, 0.985, 0.84, 0.647, 0.36, 0.11, 0],
+  [0.15405, 0.23925, 0.30877, 0.38852, 0.43624, 0.47713, 0.5453, 0.585, 0.62, 0.65, 0.65, 0.63954],
+];
 /** ORC's fcdmult against FLAT, 0.55 to 1.00. */
 const FLAT_DRAG = [1.06, 1.055, 1.048, 1.035, 1.02, 1.008, 1.002, 1.0, 1.004, 1.06];
 
@@ -178,7 +189,20 @@ export interface YachtRig {
   readonly metacentricHeight: number;
   /** The headsail's area, m^2 (default the foretriangle's, I J / 2): a larger one is blanketed by the main past 135 degrees. */
   readonly headsail?: number;
+  /**
+   * A spinnaker, set with the main in place of the jib when it is faster (ORC 2023, section 5.2.3): its area, m^2 (ORC's eq.
+   * 5.11, SL (SFL + 4 SHW) / 6), its kind (default `'asymmetric'`, tacked on the centreline; `'symmetric'` or
+   * `'asymmetricPole'` on a pole) and its halyard's height ISP above the base of I, m (default I).
+   */
+  readonly spinnaker?: {
+    readonly area: number;
+    readonly kind?: 'symmetric' | 'asymmetric' | 'asymmetricPole';
+    readonly height?: number;
+  };
 }
+
+/** Which headsail is set: the jib, ORC's jib downwind set, or the spinnaker. */
+export type YachtSailSet = 'jib' | 'downwind' | 'spinnaker';
 
 /** The water's and air's properties for a yacht (defaults: 1025 and 1.19e-6 sea water, 1.225 air, 9.80665 gravity). */
 export interface YachtFluids {
@@ -365,8 +389,8 @@ export interface YachtSails {
 
 /**
  * The mainsail's and jib's forces (ORC 2023, low-tech sets) at apparent wind `awa` rad and `aws` m/s, heeled `heel` rad,
- * flattened to `flat` (0.42 to 1) and reefed to `reef` of their area (0 to 1); with `downwind` the headsail is ORC's "jib
- * downwind" set in its place.
+ * flattened to `flat` (0.42 to 1) and reefed to `reef` of their area (0 to 1); `set` the headsail: the jib, ORC's "jib
+ * downwind" set or the rig's spinnaker in its place.
  */
 export function yachtSails(
   rig: YachtRig,
@@ -376,11 +400,18 @@ export function yachtSails(
   flat = 1,
   reef = 1,
   fluids: YachtFluids = {},
-  downwind = false,
+  set: YachtSailSet = 'jib',
 ): YachtSails {
   const { I, J, P, E, boom, freeboard } = rig ?? ({} as YachtRig),
     fore = 0.5 * I * J,
-    headsail = rig?.headsail ?? fore;
+    headsail = rig?.headsail ?? fore,
+    spinnaker = rig?.spinnaker;
+  if (set === 'spinnaker' && !(spinnaker && spinnaker.area > 0 && Number.isFinite(spinnaker.area)))
+    throw shipError(
+      `A spinnaker set needs the rig's spinnaker, {area} in m^2 above 0 (got ${spinnaker?.area}); pass it.`,
+    );
+  const downwind = set === 'downwind',
+    flying = set === 'spinnaker';
   if (![I, J, P, E, boom, freeboard, headsail].every((v) => v > 0 && Number.isFinite(v)))
     throw shipError(
       `A yacht's rig is {I, J, P, E, boom, freeboard} in metres and its headsail in m^2, above 0 (got ${[I, J, P, E, boom, freeboard, headsail].join(', ')}); pass them.`,
@@ -392,15 +423,26 @@ export function yachtSails(
     deg = eff / DEG,
     r = Math.max(0.05, Math.min(1, reef)),
     main = 0.5 * P * E * r,
-    jib = (downwind ? 1.064 : 1) * headsail * r,
+    jib = flying ? spinnaker!.area * r : (downwind ? 1.064 : 1) * headsail * r,
     ref = main + jib,
     [clm, cdm] = column(MAIN, deg),
-    [clj, cdj] = column(downwind ? DOWNWIND : JIB, deg),
+    [clj, cdj] = column(
+      flying
+        ? spinnaker!.kind === 'symmetric'
+          ? SYMMETRIC
+          : spinnaker!.kind === 'asymmetricPole'
+            ? POLED
+            : DOWNWIND
+        : downwind
+          ? DOWNWIND
+          : JIB,
+      deg,
+    ),
     // The jib is blanketed by the main past 135 degrees by the share of its area beyond the foretriangle's, f_j; the jib
     // downwind is not (ORC p. 57, sections 5.6.2 and 5.6.3).
     share = (headsail - Math.min(headsail, fore)) / headsail,
-    bkj = downwind || deg <= 135 ? 1 : 1 - share * ((Math.min(180, deg) - 135) / 45),
-    kpj = downwind ? 0.02648 : 0.016,
+    bkj = downwind || flying || deg <= 135 ? 1 : 1 - share * ((Math.min(180, deg) - 135) / 45),
+    kpj = flying && spinnaker!.kind === 'symmetric' ? 0.02639 : downwind || flying ? 0.02648 : 0.016,
     clMax = (clm * main + clj * bkj * jib) / ref,
     cd0 = (cdm * main + cdj * bkj * jib) / ref,
     kpp = clMax !== 0 ? (0.01379 * clm * clm * main + kpj * clj * clj * bkj * jib) / (ref * clMax * clMax) : 0,
@@ -425,7 +467,8 @@ export function yachtSails(
     q = 0.5 * (fluids.air ?? 1.225) * speed * speed * ref,
     // The centres of effort: the main's at 0.39 P above its boom, the jib's at 0.39 I, weighted by their forces.
     zm = boom + 0.39 * P * r,
-    zj = freeboard + 0.39 * I * r,
+    // The spinnaker's centre of effort at 0.565 ISP above the base of I (ORC, section 5.2.3).
+    zj = freeboard + (flying ? 0.565 * (spinnaker!.height ?? I) : 0.39 * I * r),
     wm = hypot(clm, cdm) * main,
     wj = hypot(clj, cdj) * bkj * jib,
     centre = (zm * wm + zj * wj) / (wm + wj);
@@ -452,6 +495,8 @@ export interface YachtRun {
   side: number;
   /** Whether the headsail is ORC's jib downwind set (faster than the jib from 60 degrees of true wind). */
   downwind: boolean;
+  /** The headsail set: the jib, the jib downwind set or the spinnaker, whichever is fastest. */
+  set: YachtSailSet;
 }
 
 /**
@@ -474,11 +519,13 @@ export function velocityPrediction(
     throw shipError(
       `A yacht's rig has its mass, kg, and metacentric height, m, above 0 (got ${rig?.mass}, ${rig?.metacentricHeight}); pass them.`,
     );
-  // ORC's No Spinnaker configuration: the jib, and from 60 degrees of true wind the jib downwind set too, the faster kept.
-  const predict = (downwind: boolean): YachtRun => {
+  // ORC's configurations: the jib, and from 60 degrees of true wind the jib downwind set and (with one) the spinnaker, the
+  // fastest kept.
+  const predict = (set: YachtSailSet): YachtRun => {
     const g = fluids.gravity ?? 9.80665,
       lateral = hull.draught + 0.45 * (hull.keel.draught - hull.draught),
-      maxHeel = fluids.maxHeel ?? 30 * DEG,
+      // Under a spinnaker the ORC's VPP holds the heel to about 21.5 degrees (section 5.2.3).
+      maxHeel = Math.min(fluids.maxHeel ?? 30 * DEG, set === 'spinnaker' ? 21.5 * DEG : Number.POSITIVE_INFINITY),
       at = (V: number, flat: number, reef = 1) => {
         // The apparent wind on the course, then the heel where the moments meet (iterated: the heel changes the wind).
         const wx = tws * cos(twa) + V,
@@ -486,14 +533,14 @@ export function velocityPrediction(
           awa = atan2(wy, wx),
           aws = hypot(wx, wy);
         let heel = 0,
-          sails = yachtSails(rig, awa, aws, heel, flat, reef, fluids, downwind);
+          sails = yachtSails(rig, awa, aws, heel, flat, reef, fluids, set);
         for (let i = 0; i < 40; i++) {
           const moment = sails.heel * (sails.centre + lateral) * cos(heel),
             s = moment / (rig.mass * g * rig.metacentricHeight),
             next = s >= 1 ? 1.2 : atan2(s, Math.sqrt(1 - s * s));
           if (Math.abs(next - heel) < 1e-7) break;
           heel = 0.5 * (heel + next);
-          sails = yachtSails(rig, awa, aws, heel, flat, reef, fluids, downwind);
+          sails = yachtSails(rig, awa, aws, heel, flat, reef, fluids, set);
         }
         const unit = yachtWater(hull, V, heel, 1, fluids),
           leeway = unit.slope > 0 ? (sails.heel * cos(heel)) / unit.slope : 0,
@@ -582,13 +629,17 @@ export function velocityPrediction(
       apparentSpeed: r.sails.speed,
       drive: r.drive,
       side: r.side,
-      downwind,
+      downwind: set === 'downwind',
+      set,
     };
   };
-  const jib = predict(false);
-  if (Math.abs(atan2(sin(twa), cos(twa))) < 60 * DEG) return jib;
-  const set = predict(true);
-  return set.speed > jib.speed ? set : jib;
+  let best = predict('jib');
+  if (Math.abs(atan2(sin(twa), cos(twa))) < 60 * DEG) return best;
+  for (const set of rig.spinnaker ? (['downwind', 'spinnaker'] as const) : (['downwind'] as const)) {
+    const run = predict(set);
+    if (run.speed > best.speed) best = run;
+  }
+  return best;
 }
 
 /** A yacht on a rigid body: its row, hull, rig (none when its sails are another solver's, AERO-02's cloth), and frame. */
