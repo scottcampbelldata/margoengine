@@ -4578,8 +4578,30 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   towed pipe within -2 % and -9 % across, but the gentle shear +47 % and the strong shear -15 % in its first mode where the
   test shows the second, and the towed pipe at 1.6 m/s flips to a first-mode swing of about 1 D at nearby scalings. A fit
   on uniform flow does not carry to shear.
-- **Open:** a model of the wake's correlation along a sheared span (the paper's own CFD, which resolves the wake strip by
-  strip, is within 5 % on this case).
+- **Tried (2026-11-28), not landed:** the wakes' spanwise diffusion of Facchinetti, de Langre and Biolley (2002, eq. 1),
+  nu d^3q / dt dz^2 with z in diameters, taken implicitly over each run of wetted segments with the paper's zero second
+  derivative at the ends. It changes nothing: at nu = 0.033 (the paper's nu / eps of 0.11), 1, 10 and 100 (cells of 2 to
+  115 diameters) the strong shear swings 0.231 to 0.237 D, the towed pipe at 1.6 m/s 0.463 to 0.473 D. A probe of each
+  segment's wake shows why: from z / L = 0.2 to the top every wake runs at the rod's own 5.05 Hz, driven by the coupling to
+  the rod's acceleration, so the span is already one cell and diffusion has no phase differences to act on. The wakes are
+  not uncorrelated along the span; the rod's response frequency is wrong. Fu et al.'s Fig. 13 measures the swing across at
+  4.5 Hz (second mode at an added mass of 1), where the rod runs 12 % higher: the wake's force in phase with the
+  acceleration lowers the effective added mass over the power-in span, and the swing falls with it.
+- **Also short, the bidirectionally sheared pipe** (Fu et al. 2025, section 3.3 and Table 3: 7.64 m, 28.41 mm, 1.24 kg/m,
+  EI 58.6 N m^2, damping 2.58 %, 980 N; U = Umax (2 Z / L - 1); their Figs. 15, 18 and 21 read from the SVG paths with
+  their gridlines). Measured, with their CFD in brackets, against the rod (48 segments, 600 steps a second, the tensioner
+  at EA 4e4 N):
+
+  | Umax | bow, D | RMS in line, D | RMS across, D | rod: bow, in line, across |
+  | --- | --- | --- | --- | --- |
+  | 0.48 m/s | 0.090 (0.103) | 0.054 (0.104) | 0.277 (0.294), first mode | 0.076, 0.073, 0.165 in the second mode |
+  | 0.77 m/s | 0.260 (0.261) | 0.057 (0.103) | 0.264 (0.235), first mode | 0.186, 0.054, 0.215 in the third mode |
+  | 0.99 m/s | 0.445 (0.461) | 0.086 (0.159) | 0.389 (0.371), first mode | 0.314, 0.076, 0.261 in the third mode |
+
+  Across, the rod is 19 to 40 % short in a higher mode where the CFD is within 11 %; diffusion at nu = 100 leaves it there.
+- **Open:** the wake's in-phase force on a rod locked over a sheared span (the effective added mass and the mode it picks);
+  the paper's own CFD, which resolves the wake strip by strip, is within 5 % on the linear shear and 11 % on the
+  bidirectional cases.
 
 ### Fixed 2026-11-27: a pinned rod blew up at coarse steps under high tension, and at fine steps when stretched (KB-PHYS-RODSTRING1, physics rod)
 

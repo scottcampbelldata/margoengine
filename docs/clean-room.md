@@ -19377,6 +19377,15 @@ values are numbers read from the paper's figures, no data file.
   the in-line motion, U^2 + <x'^2>, from the drag on the relative flow.
 - Found on the way: `Physics.step()` takes no step length (it steps its `fixedTimestep`), so the earlier test's
   `physics.step(1 / 600)` ran at 60 steps a second, three steps an in-line period; the test now sets `fixedTimestep`.
+- Read for KB-PHYS-RODVIVSHEAR1 (2026-11-28, tried and not landed): M. L. Facchinetti, E. de Langre and F. Biolley,
+  "Vortex shedding modeling using diffusive van der Pol oscillators", C. R. Mecanique 330 (2002) 451-456,
+  https://doi.org/10.1016/S1631-0721(02)01492-4 (open from the journal's site): eq. 1, the wake's spanwise diffusion
+  nu d^3q / dt dz^2, eq. 5, the cell length 2 pi (nu / eps)^(1/2) D, and their nu / eps of 0.11; and the same authors'
+  "Vortex-induced travelling waves along a cable", Eur. J. Mech. B/Fluids 23 (2004) 199-208 (LadHyX reprint), on the
+  diffusion's regularity condition at the ends. X. Fu et al. (2025), as above, section 3.3, Table 3 and Figs. 13, 15, 18 and
+  21 (the bidirectionally sheared pipe, its measured red curves and CFD black curves read from the SVG paths with their
+  gridlines; the measured cross-flow frequency of the linear shear at 1.0 m/s from Fig. 13). Mathelin and de Langre (2005)
+  and Violette, de Langre and Szydlowski (2007) were not reachable without a bot check and were not read.
 
 ## physics mooring line and anchor chain (2026-11-27)
 
