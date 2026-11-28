@@ -359,6 +359,27 @@ and from Table II each bounce's incidence angle, incoming speed, vx2 / vx1, rebo
 Measured physical data, used with attribution; the paper's text and figures are not copied. Never shipped (test data). No
 program code is included.
 
+## Measured ship and yacht data (physics ship validation, 2026-11-27 and 2026-11-28)
+
+- **The Delft Systematic Yacht Hull Series:** J. den Ouden, "Delft Systematic Yacht Hull Series measurement data" and
+  "DSYHS hydrostatics data", 4TU.ResearchData, 2022, https://doi.org/10.4121/21501402.v1 and
+  https://doi.org/10.4121/21501375.v1, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+  packages/physics/tests/ship.test.js holds Sysser 1's measured resistance and its canoe body, keel and rudder as test
+  values. No file of the dataset is in the tree.
+- **The KVLCC2 hull:** SIMMAN 2008's geometry file, "kvlcc2.zip" (an IGES surface),
+  http://www.simman2008.dk/Technical%20data/ships/Tanker%20VLCC2/ship%20data/Geometry/Hull/kvlcc2.zip.
+  - The site states no licence, so the file is kept out of the tree (in the ignored private/ folder, with a fetch note).
+  - It was used to check the hull panel kernel's potentials on a real hull.
+  - Only numbers derived from it are in the tree: its axes, and a 768-panel mesh's 314,633 m^3 displacement and
+    28,017 m^2 wetted surface, in docs/physics-solver-audit.md.
+- **An ORC certificate:** MIRIAM (POL 000YED), the Offshore Racing Congress's 2026 double-handed certificate, ORC ref
+  04410004NQR, https://sas.orc.org/open.html?kind=cc&id=253472 (© ORC; no licence statement).
+  - packages/physics/tests/ship.test.js holds its displacement, the righting moment at 1 degree, the rated sail areas,
+    the declared crew weight and its polar of rated speeds as factual test values, with attribution.
+  - The certificate itself is not copied.
+
+All three are measured or published physical data, never shipped (test data). No program code is included.
+
 ## Measured domino wave speeds (physics rigid validation, 2026-11-27)
 
 packages/physics/tests/rigid-measured.test.js holds, as test data, five wave speeds over sqrt(g H) against the spacing over
