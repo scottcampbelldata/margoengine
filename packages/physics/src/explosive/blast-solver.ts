@@ -6,7 +6,7 @@
 // overpressure anywhere at any time for sound and camera shake (SOUND-01, PA-66).
 import type { Vec3 } from '@margoengine/math';
 import { MargoError } from '@margoengine/math/errors';
-import { hypot, pow } from '@margoengine/math/pinned';
+import { atan2, hypot, pow } from '@margoengine/math/pinned';
 import type { Physics } from '../physics.js';
 import type {
   FieldDescriptor,
@@ -23,10 +23,15 @@ import {
   type Atmosphere,
   type BlastPoint,
   blastAt,
+  dragImpulseSoFar,
   impulseSoFar,
+  machTransition,
+  negativeImpulseSoFar,
   overpressureAt,
   projectedArea,
+  reflectionCoefficient,
   scaledOverpressure,
+  triplePointHeight,
 } from './blast.js';
 import { freeAirEquivalent } from './charge.js';
 import { invalidExplosive } from './errors.js';
@@ -42,6 +47,25 @@ export interface BlastParams {
   readonly threshold?: number;
   /** What takes each body's blast impulse as an impact (a BreakableWorld, BREAK-01). */
   readonly breakables?: ImpactTarget;
+  /** A body's drag coefficient in the blast wind, on its area seen from the charge (default 1, a front wall's). */
+  readonly dragCoefficient?: number;
+  /** Whether the negative phase pulls on the faces (default true). */
+  readonly negativePhase?: boolean;
+  /**
+   * The ground's height, m, for a charge in the air: its blast reflects off the ground, as a Mach stem up to the triple point
+   * and as a second, reflected wave above it (default 0; null for no ground).
+   */
+  readonly groundHeight?: number | null;
+}
+
+/** Slots of a charge and body's delivered impulse: a vector for the incident wave, one for the ground-reflected wave. */
+const SLOTS = 6;
+
+/** A wave a body meets: the blast at its distance, the way it travels, and its strength over the free-air blast's. */
+interface Wave {
+  readonly point: BlastPoint;
+  readonly direction: Vec3;
+  readonly strength: number;
 }
 
 /** The work a step did. */
@@ -63,6 +87,9 @@ export class BlastSolver implements Solver<BlastParams> {
   /** The impulse per area each charge has delivered to each body so far, Pa s (charges by body rows). */
   private delivered: Region | null = null;
   private rows = 0;
+  private drag = 1;
+  private negative = true;
+  private groundHeight: number | null = 0;
   private loads = 0;
   private total = 0;
 
@@ -112,7 +139,16 @@ export class BlastSolver implements Solver<BlastParams> {
         'Add the ExplosionSolver to the world before the BlastSolver that reads its explosions field.',
       );
     const charges = Math.floor(port.region.byteLength / 8 / EXPLOSION_WORDS);
-    this.delivered = host.allocate('blast-delivered', Math.max(1, charges * this.rows) * 8, 'f64', 1);
+    this.delivered = host.allocate('blast-delivered', Math.max(1, charges * this.rows * SLOTS) * 8, 'f64', 1);
+    const drag = params.dragCoefficient ?? 1;
+    if (!(Number.isFinite(drag) && drag >= 0))
+      throw invalidExplosive(`Drag coefficient must be a finite number of 0 or more; got ${drag}.`);
+    this.drag = drag;
+    this.negative = params.negativePhase ?? true;
+    const ground = params.groundHeight === undefined ? 0 : params.groundHeight;
+    if (ground !== null && !Number.isFinite(ground))
+      throw invalidExplosive(`Ground height must be a finite number of metres, or null for none; got ${ground}.`);
+    this.groundHeight = ground;
   }
 
   private live(): SolverHost {
@@ -197,31 +233,110 @@ export class BlastSolver implements Solver<BlastParams> {
         const r = hypot(d[0], d[1], d[2]);
         if (!(r > 0) || r > reach) continue;
         const n: Vec3 = [d[0] / r, d[1] / r, d[2] / r];
-        const point = blastAt(energy, r, this.air);
-        // What has arrived by the step's end, at the body's distance now, less what was already delivered: a body that moves
-        // during the positive phase gets the whole impulse once, never its front twice.
-        const slot = (o / EXPLOSION_WORDS) * this.rows + row;
-        if (slot >= delivered.length) continue;
-        const target = impulseSoFar(point, end - time - point.arrival, true);
-        const dI = target - delivered[slot]!;
-        if (!(dI > 0)) continue;
-        delivered[slot] = target;
-        const area = projectedArea(half, n);
-        const j: Vec3 = [n[0] * dI * area, n[1] * dI * area, n[2] * dI * area];
+        const slot = ((o / EXPLOSION_WORDS) * this.rows + row) * SLOTS;
+        if (slot + SLOTS > delivered.length) continue;
+        // The waves it meets: the incident one, and for a charge in the air its reflection off the ground, merged with it
+        // into a Mach stem below the triple point.
+        let incident: Wave = { point: blastAt(energy, r, this.air), direction: n, strength: 1 };
+        let reflectedWave: Wave | null = null;
+        const height = this.groundHeight === null ? 0 : src[1] - this.groundHeight;
+        if (this.groundHeight !== null && rows[o + 6]! === 0 && height > 0) {
+          const across = hypot(d[0], d[2]);
+          const toGround = hypot(across, height);
+          const onGround = blastAt(energy, toGround, this.air);
+          const alphaGround = atan2(across, height);
+          const groundCr = reflectionCoefficient(onGround.overpressure, alphaGround, this.air.pressure ?? 101325);
+          const transition = machTransition(onGround.overpressure, this.air.pressure ?? 101325);
+          const stem = alphaGround > transition ? triplePointHeight(energy, height, across) : 0;
+          if (stem > 0 && centre[1] - this.groundHeight < stem && across > 0)
+            incident = {
+              point: onGround,
+              direction: [d[0] / across, 0, d[2] / across],
+              strength: groundCr,
+            };
+          else {
+            const image: Vec3 = [centre[0] - src[0], centre[1] - (2 * this.groundHeight - src[1]), centre[2] - src[2]];
+            const ri = hypot(image[0], image[1], image[2]);
+            if (ri > 0 && groundCr > 1)
+              reflectedWave = {
+                point: blastAt(energy, ri, this.air),
+                direction: [image[0] / ri, image[1] / ri, image[2] / ri],
+                strength: groundCr - 1,
+              };
+          }
+        }
+        const j = [0, 0, 0];
+        const since = end - time;
+        // Each wave's arrived impulse on the box, as a vector, less what was delivered: so a body that moves during the
+        // blast gets the whole of it once.
+        const deliver = (wave: Wave | null, base: number) => {
+          const target = wave ? this.load(wave, half, since) : [0, 0, 0];
+          for (let k = 0; k < 3; k++) {
+            j[k] = j[k]! + target[k]! - delivered[slot + base + k]!;
+            delivered[slot + base + k] = target[k]!;
+          }
+        };
+        deliver(incident, 0);
+        deliver(reflectedWave, 3);
+        if (j[0] === 0 && j[1] === 0 && j[2] === 0) continue;
         const at = row * BODY_WORDS,
           w = row * IMPULSE_WORDS;
         const arm: Vec3 = [centre[0] - bodies[at + 7]!, centre[1] - bodies[at + 8]!, centre[2] - bodies[at + 9]!];
-        impulses[w] = impulses[w]! + j[0];
-        impulses[w + 1] = impulses[w + 1]! + j[1];
-        impulses[w + 2] = impulses[w + 2]! + j[2];
-        impulses[w + 3] = impulses[w + 3]! + (arm[1] * j[2] - arm[2] * j[1]);
-        impulses[w + 4] = impulses[w + 4]! + (arm[2] * j[0] - arm[0] * j[2]);
-        impulses[w + 5] = impulses[w + 5]! + (arm[0] * j[1] - arm[1] * j[0]);
-        this.breakables?.applyImpact(centre, j);
+        const [jx, jy, jz] = j as [number, number, number];
+        impulses[w] = impulses[w]! + jx;
+        impulses[w + 1] = impulses[w + 1]! + jy;
+        impulses[w + 2] = impulses[w + 2]! + jz;
+        impulses[w + 3] = impulses[w + 3]! + (arm[1] * jz - arm[2] * jy);
+        impulses[w + 4] = impulses[w + 4]! + (arm[2] * jx - arm[0] * jz);
+        impulses[w + 5] = impulses[w + 5]! + (arm[0] * jy - arm[1] * jx);
+        this.breakables?.applyImpact(centre, [jx, jy, jz]);
         this.loads++;
-        this.total += dI * area;
+        this.total += hypot(jx, jy, jz);
       }
     }
+  }
+
+  /**
+   * The impulse, N s, a wave has given a box of half extents `half` by `since` seconds after the detonation (diffraction and
+   * drag loading). The faces it meets take the side-on pressure (positive phase, then negative), plus the reflected excess
+   * over side-on at each face's angle of incidence until that face clears, 4 S / ((1 + S / G) c0) with S and G the smaller
+   * and larger of its half sides (UFC 3-340-02's clearing time, as the JRC restates it, eq 13); the faces behind take the
+   * same side-on pressure a transit time L / U later, pushing back; and the blast wind drags on the area it sees.
+   */
+  private load(wave: Wave, half: Vec3, since: number): number[] {
+    const { point, direction, strength } = wave;
+    const ambient = this.air.pressure ?? 101325;
+    const c0 = Math.sqrt(1.4 * 287.05 * (this.air.temperature ?? 288.15));
+    const t = since - point.arrival;
+    const out = [0, 0, 0];
+    if (!(t > 0)) return out;
+    const p = point.overpressure * strength;
+    const sideOn = (tt: number) =>
+      strength * (impulseSoFar(point, tt) - (this.negative ? negativeImpulseSoFar(point, tt) : 0));
+    const length =
+      2 * (Math.abs(direction[0]) * half[0] + Math.abs(direction[1]) * half[1] + Math.abs(direction[2]) * half[2]);
+    const transit = length / (c0 * Math.sqrt(1 + ((2.4 / 2.8) * p) / ambient));
+    const behind = sideOn(t - transit);
+    const front = sideOn(t);
+    for (let axis = 0; axis < 3; axis++) {
+      const c = direction[axis]!;
+      if (!(Math.abs(c) > 1e-12)) continue;
+      const a = half[(axis + 1) % 3]!,
+        b = half[(axis + 2) % 3]!;
+      const area = 4 * a * b;
+      const alpha = atan2(Math.sqrt(Math.max(0, 1 - c * c)), Math.abs(c));
+      const cr = reflectionCoefficient(p, Math.min(alpha, Math.PI / 2), ambient);
+      const S = Math.min(a, b),
+        G = Math.max(a, b);
+      const clearing = (4 * S) / ((1 + S / G) * c0);
+      const excess = (cr - 1) * strength * impulseSoFar(point, Math.min(t, clearing));
+      // The facing face pushes along the wave's travel on this axis; the one behind pushes back.
+      out[axis] = Math.sign(c) * area * (front + excess - behind);
+    }
+    const q = strength * strength * dragImpulseSoFar(point, t);
+    const drag = projectedArea(half, direction) * this.drag * q;
+    for (let k = 0; k < 3; k++) out[k] = out[k]! + direction[k]! * drag;
+    return out;
   }
 
   exportPorts(tick: number): readonly Port[] {

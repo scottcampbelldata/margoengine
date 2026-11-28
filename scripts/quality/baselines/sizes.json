@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22198924,
+  "total": 22200540,
   "history": [
     {
       "date": "2026-10-24",
@@ -14589,7 +14589,7 @@
     },
     {
       "date": "2026-11-27",
-      "commit": "HEAD",
+      "commit": "af07e6c8d7",
       "reason": "water/liquid 31356 to 35538 B ceiling (built 30442 to 34502 B gzip): GPULiquid gains capsule, plane and triangle-mesh colliders (bakeLiquidMesh: closest-triangle distance and the generalized winding number, a field sampled trilinearly in the WGSL and the CPU twin), link(body, collider) for one-call two-way coupling with physics bodies, the force sums read and cleared in one submit so every impulse reaches a linked body once, and the debug lines of the new shapes (FLUID-02/03, parity bar P13). The mesh bake is the collider's own input and the link drives the same force sums, so a split entry would only re-export the same class. Core and stage unchanged.",
       "grew": 1
     },
@@ -14655,25 +14655,25 @@
     },
     {
       "date": "2026-11-27",
-      "commit": "HEAD",
+      "commit": "af07e6c8d7",
       "reason": "water/liquid 35538 to 37189 B ceiling (built 34502 to 36105 B gzip): GPULiquid surfaceTension (the continuum surface force in its conservative form on the grid, Brackbill et al. 1992 and Lafaurie et al. 1994, one more compute pass a substep and its CPU twin) and adhesion to walls and colliders (Akinci et al. 2013), FLUID-02/03, parity bar P13. They are terms of the same grid update, so a split entry would only move the same passes. Core and stage unchanged.",
       "grew": 1
     },
     {
       "date": "2026-11-27",
-      "commit": "HEAD",
+      "commit": "af07e6c8d7",
       "reason": "navmesh/any-angle new at 3762 B: the exact shortest any-angle search (Polyanya), its own entry sharing the point checks and portal crossing of the navmesh search chunk; no other entry grows past its budget",
       "grew": 1
     },
     {
       "date": "2026-11-27",
-      "commit": "HEAD",
+      "commit": "af07e6c8d7",
       "reason": "@margoengine/exporters 41,048 to 41,164 B gzip (+116 B, ceiling 41,130 to 42,399): GLTFOptions.styleExtensions writes plugin line widths and point diameters as the BENTLEY line and point style extensions; it is a few lines inside the glTF material writer that every glTF export runs, so an entry of its own would copy the writer.",
       "grew": 1
     },
     {
       "date": "2026-11-27",
-      "commit": "HEAD",
+      "commit": "af07e6c8d7",
       "reason": "water/liquid 37189 to 38616 B ceiling (built 36105 to 37491 B gzip): GPULiquid takes up to 4 liquids of their own density, viscosity and colour (each liquid's Tait pressure on the shared number density, Solenthaler and Pajarola 2008; the grid node holds weight and mass apart, eight words) with colour mixing, and ParticleLiquid draws each particle's colour (colorOffset: the thickness target carries colour times thickness). FLUID-02/03, parity bar P13. The liquids live in the same passes and the colour in the same surface pass, so a split would duplicate them. Core and stage unchanged.",
       "grew": 1
     },
@@ -14685,7 +14685,7 @@
     },
     {
       "date": "2026-11-27",
-      "commit": "HEAD",
+      "commit": "af07e6c8d7",
       "reason": "water/liquid 38616 to 41848 B ceiling (built 37491 to 40629 B gzip): GPULiquid capacity, emitters and drains (FLUID-02/03, parity bar P13): an emit pass and its commit, the drains' marks in G2P, and a stable prefix-sum compaction in four compute passes (block counts, a one-workgroup scan, a ranked scatter, the new count), with their CPU twin and the live count in snapshots. They run inside the same frame encode as the step, so a split entry would only move the same class's passes. Core and stage unchanged.",
       "grew": 1
     },
@@ -14709,7 +14709,7 @@
     },
     {
       "date": "2026-11-27",
-      "commit": "HEAD",
+      "commit": "af07e6c8d7",
       "reason": "navmesh/weighted-any-angle new at 4265 B: any-angle paths over weighted ground with a proven lower bound, its own entry sharing only the point and filter checks of the navmesh search chunk, so the exact search and the rest of navmesh carry none of it; no other entry grows for it",
       "grew": 1
     },
@@ -15184,7 +15184,7 @@
     },
     {
       "date": "2026-11-27",
-      "commit": "HEAD",
+      "commit": "af07e6c8d7",
       "reason": "Sky, weather and vfx ceilings follow the burning-valley fixes (KB-SKY-PALLCLOUD1, KB-SKY-SANDGREY1, KB-SKY-HAZEBELOW1, KB-SKY-FIREDAY1, KB-SKY-HAZEGLOW1, KB-SKY-NIGHTRIDGE1, KB-VFX-SMOKEFLAT1, KB-WEATHER-FIRESIGHT1, KB-WEATHER-WINDDRIFT1). Gzip at the last record to now (full build of main f204a4135a): sky/volumetric-clouds 14748 to 15850 (base 10958 to 12027), cloud-shadows 7989 to 8577 (base 4154 to 4721), shafts 11854 to 12432 (base 8029 to 8605), compat-clouds 27253 to 28775 (base 23205 to 24686), sky/look 3337 to 3770, sky/settings 9213 to 9556, sky/fog 4210 to 4490, vfx/lit 2113 to 2551, vfx/fire-front 10188 to 10563, weather 8840 to 9148, weather/drive 8833 to 9463. The bytes are the clouds seen through the low haze layer (cloudVeiled and writeVeil in the shared cloud field), the fires' light on the layer in front of the clouds and the haze's glow on the sky's rays (fire-spots: fireLayer, fireTrack, fireSky), the haze lit along the ray below the horizon, the two-stream sky and air split on lit particles, and the drive's sight from the sky fog's own density. Each draws on every frame the fires or the layer are on, inside shaders and uniforms the entry already builds; a split would put the same WGSL behind an import() every burning scene loads at once and add a second pipeline build. Core and stage unchanged.",
       "grew": 15
     },
@@ -15202,7 +15202,7 @@
     },
     {
       "date": "2026-11-27",
-      "commit": "HEAD",
+      "commit": "af07e6c8d7",
       "reason": "Four environment EXR ceilings follow KB-EXR-INTEROPID1: the readers take colorInteropID and the ACES container flag (exr-tiled 8,106 to 8,823 B, load 10,860 to 11,576, loaders 11,130 to 11,843, exr-codecs worker 2,557 to 3,314). A correctness fix on the decode path; a lazy split would add a request to every EXR load.",
       "grew": 4
     },
@@ -15238,7 +15238,7 @@
     },
     {
       "date": "2026-11-28",
-      "commit": "HEAD",
+      "commit": "af07e6c8d7",
       "reason": "lane A 2026-11-28, three.js parity row 15: raw shaders in SSR and SSGI (captureEntry, MargoMaterial, RawShaders.setCapture, depth-only capture draws). The raw chunk these three entries bundle grew 17,878 to 18,676 B gzip (+798, dist chunk). Budgets: shader/raw 17068 to 17929, shader/black-hole 26870 to 28104, shader/serialization 22025 to 22911 (measured 17406, 27285 and 22243 plus the gate headroom). The bytes are the capture pipelines, prelude and validation, inside the RawShaders plugin SSR and SSGI call each frame; a split would load the same code by import() the first captured frame and draw that frame without the raw surfaces. Only these three rows change; the other entries over budget belong to other lanes.",
       "grew": 3
     },
@@ -16140,6 +16140,12 @@
       "commit": "sea-04-dfsph-parcel-transport",
       "reason": "SEA-04 @margoengine/physics/sea 21789 to 24911 B gzip, ceiling 22423 to 25659 B. Reserve signed DFSPH parcels at the wake and advance the same physical modes with accepted horizontal transport. A split would duplicate source quadrature and accepted state or require copying full wake grids. Core and stage receive zero bytes.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-27",
+      "commit": "af07e6c8d7",
+      "reason": "FIRE-04: oblique reflection with the Mach transition and stem, negative phase, dynamic pressure and face-by-face loading (+1616 B)",
+      "grew": 1
     }
   ],
   "items": {
@@ -17021,7 +17027,7 @@
     "@margoengine/physics/drainage-fog": 8025,
     "@margoengine/physics/earth": 3456,
     "@margoengine/physics/entry": 14608,
-    "@margoengine/physics/explosive": 16052,
+    "@margoengine/physics/explosive": 17668,
     "@margoengine/physics/falling": 8954,
     "@margoengine/physics/flight": 12898,
     "@margoengine/physics/flip": 14295,

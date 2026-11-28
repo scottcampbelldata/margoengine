@@ -9140,16 +9140,36 @@ Graham's (1985) laws, scaled by Sachs's factors to the air's `pressure` (default
 - `decay`, the modified Friedlander wave that carries that impulse;
 - `reflected`, the normally reflected peak.
 
-`overpressureAt(point, t)` and `impulseSoFar(point, t, reflected)` give the wave `t` seconds after it arrives.
-A charge at or under the ground blasts as a free-air charge of `freeAirEquivalent(budget)` (twice its air energy), and
-that matches Ford et al.'s field-measured surface-burst impulse to 12 %.
+It also returns the negative phase (`negativeDuration`, `negativeImpulse`, `underpressure`) and the blast wind's peak
+`dynamic` pressure, 5 p^2 / (2 (p + 7 pa)).
+
+`overpressureAt(point, t)` gives the wave `t` seconds after it arrives: the Friedlander positive phase, then the negative
+phase's cubic underpressure. `impulseSoFar(point, t, reflected)`, `negativeImpulseSoFar` and `dragImpulseSoFar` give
+what has arrived so far. A charge at or under the ground blasts as a free-air charge of `freeAirEquivalent(budget)` (twice
+its air energy), and that matches Ford et al.'s field-measured surface-burst impulse to 12 %.
+
+Reflection at an angle. `reflectionCoefficient(p, alpha)` is the reflected over side-on overpressure for a shock meeting a
+face at angle of incidence `alpha` (radians from the face's normal). It comes from two-shock theory where the reflection is
+regular, which matches UFC 3-340-02's chart within 5 % with nothing fitted. `machTransition(p)` is where the reflection turns
+to a Mach reflection, by the detachment criterion: near 40 degrees for strong shocks and towards 90 for weak ones, 0 to 5
+degrees before each of the chart's peaks. Past it the Mach reflection peaks, then falls to 1 at grazing; that part is fitted
+to two of the chart's curves and holds the others within 22 %. `triplePointHeight(energy, height, range)` is the height
+of the Mach stem an air burst forms over the ground.
 
 `BlastSolver` reads an `ExplosionSolver`'s explosions field and loads the rigid bodies the blast reaches; add the
-explosive solver first. Each body takes, along the line from the charge, its box's area seen from the charge times the
-reflected impulse that has arrived. What it has already been given is subtracted, so a body that moves during the
-positive phase gets the whole impulse once. `threshold` (default 200 Pa) is the overpressure below which nothing is
-applied. `breakables` takes each load as an impact (BREAK-01). `pressureAt(point, time)` sums every charge's overpressure
-at a point, for sound and camera shake.
+explosive solver first. Each body's colliders' box is loaded face by face, which is diffraction and drag loading:
+
+- the faces the wave meets take the side-on pressure, positive then negative, plus the reflected excess at their angle of
+  incidence until they clear, in 4 S / ((1 + S / G) c0);
+- the faces behind take the same side-on pressure a transit time later, pushing back;
+- the blast wind drags on the area it sees, by `dragCoefficient` (default 1).
+
+For a charge in the air, the ground at `groundHeight` (default 0; `null` for none) reflects the blast. Below the triple
+point the body meets one Mach front moving along the ground; above it, the incident wave and a reflected wave from the
+charge's image. What a body has already been given is subtracted, so one that moves during the blast takes each wave
+once. `negativePhase` (default true) turns the negative phase on or off. `threshold` (default 200 Pa) is the overpressure
+below which nothing is applied. `breakables` takes each load as an impact (BREAK-01). `pressureAt(point, time)` sums
+every charge's overpressure at a point, for sound and camera shake.
 
 ```ts
 import { BlastSolver, ExplosionSolver } from '@margoengine/physics/explosive';

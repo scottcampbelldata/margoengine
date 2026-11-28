@@ -24,6 +24,9 @@ export interface BlastParams {
     readonly air?: Atmosphere;
     readonly threshold?: number;
     readonly breakables?: ImpactTarget;
+    readonly dragCoefficient?: number;
+    readonly negativePhase?: boolean;
+    readonly groundHeight?: number | null;
 }
 
 export interface BlastPoint {
@@ -33,6 +36,10 @@ export interface BlastPoint {
     readonly duration: number;
     readonly decay: number;
     readonly reflected: number;
+    readonly negativeDuration: number;
+    readonly negativeImpulse: number;
+    readonly underpressure: number;
+    readonly dynamic: number;
 }
 
 export class BlastSolver implements Solver<BlastParams> {
@@ -380,6 +387,10 @@ export function chargeEnergy(mass: number, explosive?: Explosive): number;
 
 export function closedVesselPressure(propellant: Propellant, loading: number): number;
 
+export function dragImpulseSoFar(point: BlastPoint, t: number): number;
+
+export function dynamicPressure(p: number, ambient?: number): number;
+
 export function energyBudget(energy: number, depth?: number, options?: GroundOptions, aboveGround?: boolean): EnergyBudget;
 
 export function fireGun(options: GunOptions): Firing;
@@ -394,13 +405,19 @@ export function gurneyVelocity(explosive: Explosive): number;
 
 export function impulseSoFar(point: BlastPoint, t: number, reflected?: boolean): number;
 
+export function machTransition(p: number, ambient?: number): number;
+
 export function metalSpeed(gurney: number, geometry: GurneyGeometry, metalToCharge: number, tamperToCharge?: number): number;
+
+export function negativeImpulseSoFar(point: BlastPoint, t: number): number;
 
 export function overpressureAt(point: BlastPoint, t: number, reflected?: boolean): number;
 
 export function projectedArea(e: Vec3, n: Vec3): number;
 
 export function reflectedOverpressure(p: number, ambient?: number): number;
+
+export function reflectionCoefficient(p: number, alpha: number, ambient?: number): number;
 
 export function scaledCraterRadius(scaled: number, law?: CraterLaw): number;
 
@@ -412,7 +429,11 @@ export function scaledImpulse(Z: number): number;
 
 export function scaledOverpressure(Z: number): number;
 
+export function scaledTriplePoint(charge: number, range: number): number;
+
 export function tntEquivalent(energy: number): number;
+
+export function triplePointHeight(energy: number, height: number, range: number): number;
 
 // Not exported from this entry, but used by the exports above:
 
