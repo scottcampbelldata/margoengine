@@ -1170,7 +1170,7 @@ export class LoadSolver implements Solver<LoadParams> {
       else acc.torque[i - 3]! += load;
     }
     if (!resolved || submerged <= 0 || submerged >= b.volume) return;
-    const lift = pose.half * 2 ** -20,
+    const lift = pose.half / 1048576,
       raised = this.displaced(b, pose, lift, t),
       gradient = new Float64Array(6);
     gradient[1] = -(raised[0] - submerged) / lift;
