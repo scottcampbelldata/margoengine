@@ -319,7 +319,7 @@ In the "Direction" column, "one-way" is written A→B. Everything not listed is 
 |---|---|---|
 | SEA-02 → SEA-08 | `seaSurface` height, normal, orbital velocity at hull triangles | one-way. Hull displacement writes back through SEA-04 (two-way). |
 | SEA-08 ↔ SEA-04 | Hull displaced volume and pressure drive wake; wave-making resistance returns | two-way |
-| SEA-01 ↔ SEA-04/SEA-05 | Swell enters the nearshore domain; reflection and breaking dissipation return | two-way at the boundary |
+| SEA-01 ↔ SEA-04/SEA-05 | Swell enters the nearshore domain; reflection and breaking dissipation return | two-way at the boundary. The finite SEA-04 wake exchanges one normal bin with same-depth wave action and an accepted return. |
 | SEA-01 → SEA-02 | Spectrum sets amplitudes | one-way |
 | SEA-05 ↔ HYDRO-01 | Wave radiation stress drives currents; currents refract waves and carry sediment | two-way |
 | SEA-05, SEA-07 → HYDRO-01 | Water level at the river mouth (backwater, surge) | one-way. River discharge feeds the sea outflow plume. |

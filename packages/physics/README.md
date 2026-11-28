@@ -6162,6 +6162,39 @@ to reduce the spatial phase error of short waves in open, uniform layers. The de
 All orders follow the same wet faces. The wider stencil reads up to four neighbouring cells on each side.
 Use a domain, layer and grid refinement check for wave scattering. See the [finite quay limits](../../docs/limits.md#finite-quay-wake-and-under-apron-flow-sea-12).
 
+#### Exchange wave action with a finite wake
+
+Use a shared `waveActionBoundary` for an offshore cell face and a completely wet finite-wake edge.
+The two edges share the same position, width, depth, density and signed world cell. The offshore
+solver takes actual outgoing action from one normal-incidence frequency bin and credits accepted
+return action to the opposite bin. The local boundary launches an eight-period tapered packet.
+It reports the work leaving the edge and the internal sponge loss. Both run at the 60 Hz base
+rate with the donor first in a staggered group. Start the local wake at rest. This mode uses
+midpoint integration and its own wave drive.
+
+```ts
+import { FiniteQuayWake } from 'margoengine/physics/loads';
+import { WaveSolver, waveActionBoundary } from 'margoengine/physics/waves';
+import { PhysicsWorld } from 'margoengine/physics/world';
+
+const waveAction = waveActionBoundary('transect');
+const offshore = new WaveSolver('offshore', { boundary: waveAction, axis: 'x', edge: 'high', segment: 0, frequencyBin: 0 });
+const wake = new FiniteQuayWake('wake', { waveAction });
+const world = new PhysicsWorld({ rate: { num: 60, den: 1 } })
+  .add(offshore, {
+    cells: [1, 1], cellSize: 0.5, centre: [-0.25, 0], depth: 1, density: 1000,
+    frequencies: { min: 1, max: 2, count: 2 }, directions: 4, interval: 3,
+    start: { height: 0.008, period: 1, direction: 0 },
+  })
+  .add(wake, {
+    cells: [32, 4], cellSize: 0.125, origin: [0, -0.25], density: 1000,
+    depths: Array.from({ length: 9 }, (_, i) => i / 8),
+  })
+  .couple(['offshore', 'wake'], 'staggered');
+world.advance(720);
+console.log(wake.work().joules);
+```
+
 #### Send a submerged wake source at its own depth
 
 With a finite receiver, a publisher can report the depth of each signed volume in metres below still

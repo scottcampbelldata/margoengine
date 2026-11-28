@@ -7265,6 +7265,8 @@ A resolved 2.8 mm rain impact conserves deposited volume and downward impulse. I
 
 A live compact rigid body deposits the analytic change in immersed sphere volume and receives its buoyancy from the accepted wake elevation. The volume residual is below 1.8e−16 m³ and the return-load residual below 1.2e−13 N. An imported indexed box and the same procedural geometry produce equal accepted states. [SEA-04 regression](../../packages/physics/tests/coupling/sea04-body-displacement.test.js)
 
+One normal 1 Hz bin now drives the registered finite-wake boundary. After 36 s the wall returns 99.903% of the accepted wave action. A sponge under the same incoming action removes 98.165%. The local Green work and water ledgers close to 7.77e−14 J and 2.44e−19 m³. Scalar and native offshore transports produce identical complete accepted snapshots. [SEA-04 exchange test](../../packages/physics/tests/coupling/sea04-wave-action.test.js)
+
 ### HYDRO-01 accepted shallow-water steps and bench limits
 
 The hydraulic trial stays private through source, boundary, native stage and body-exchange validation. Registry and sample coordinates use signed cells, with water-relative momentum stress. The native predictor and corrector reproduce the preceding scalar fluxes and complete state across 1, 2 and 4 participants. The live signed sluice uses a known 836 L inlet volume and closes its wet-cell and outlet balance on both renderers. Independent MARIN gauges quantify the hydrostatic model’s remaining timing and depth gap. [Measured limits](../limits.md#hydro-01-native-stages-and-marin-dam-break-comparison)

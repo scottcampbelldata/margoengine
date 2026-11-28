@@ -20,6 +20,19 @@ export const WAVE_LAYOUT = 1;
 
 export const WAVE_SPECTRUM_FIELD: FieldDescriptor;
 
+export interface WaveActionBoundary {
+    readonly offer: FieldDescriptor;
+    readonly receipt: FieldDescriptor;
+}
+
+export interface WaveActionOutlet {
+    readonly boundary: WaveActionBoundary;
+    readonly axis: 'x' | 'z';
+    readonly edge: 'low' | 'high';
+    readonly segment: number;
+    readonly frequencyBin: number;
+}
+
 export interface WaveParams {
     cells?: readonly [number, number];
     cellSize?: number;
@@ -46,7 +59,7 @@ export interface WaveParams {
 }
 
 export class WaveSolver implements Solver<WaveParams> {
-    constructor(id?: string);
+    constructor(id?: string, outlet?: WaveActionOutlet);
     static load(id?: string, native?: WaveSolverNativeOptions): Promise<WaveSolver>;
     readNativeWork(): WaveTransportWorkCounts | undefined;
     [Symbol.dispose](): void;
@@ -73,6 +86,7 @@ export class WaveSolver implements Solver<WaveParams> {
 export interface WaveSolverNativeOptions {
     readonly threads?: 1 | 2 | 4;
     readonly signal?: AbortSignal;
+    readonly outlet?: WaveActionOutlet;
 }
 
 export interface WaveTransportWorkCounts extends WaveTransportWorkerWork {
@@ -98,6 +112,8 @@ export function jonswap(state: SeaState, out: WaveSpectrumSample, g?: number): W
 export function peakFrequency(spectrum: WaveSpectrumSample): number;
 
 export function significantHeight(spectrum: WaveSpectrumSample): number;
+
+export function waveActionBoundary(name: string): WaveActionBoundary;
 
 export function wavenumber(f: number, depth: number, g?: number): number;
 

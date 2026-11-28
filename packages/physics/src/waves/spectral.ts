@@ -31,7 +31,7 @@
 // states it, eqs. 3.12 to 3.23), split by axis; first-order upwind spread fetch-limited growth too far downwind
 // (KB-SEA-GROWTH1).
 //
-// Accepted differences: no garden-sprinkler correction, no currents (no Doppler shift, no frequency shift), no diffraction or reflection, no triads, the source terms
+// Accepted differences: no garden-sprinkler correction, no currents (no Doppler shift, no frequency shift), no interior diffraction or reflection, no triads, the source terms
 // integrated semi-implicitly in each cell (the decay implicitly, the growth and transfer explicitly) rather than WAM's
 // implicit scheme, and a spectral range of its frequencies only (no parametric tail).
 
@@ -39,6 +39,8 @@ import type { Bed, FlowSample, Wind, WaveSpectrumField, WaveSpectrumSample } fro
 import { cos, exp, hypot, ln, pow, sin } from '@margoengine/math/pinned';
 import { DEFAULT_GRAVITY, gravityMagnitude } from '@margoengine/math/gravity';
 import { angleOf } from '../flight.js';
+import { invalidWaveAction } from '../sea/wave-action-boundary.js';
+import { WaveActionOutletLedger, copyWaveActionOutlet, type WaveActionOutlet } from './action-outlet.js';
 import { ST4, st4Rates, type SpectralCell } from './st4.js';
 import { waveError } from './errors.js';
 import {
@@ -353,6 +355,8 @@ export interface WaveSolverNativeOptions {
   readonly threads?: 1 | 2 | 4;
   /** Cancels loading and releases active helpers on abort. */
   readonly signal?: AbortSignal;
+  /** Optional reciprocal wave-action face with a separately stepped local receiver. */
+  readonly outlet?: WaveActionOutlet;
 }
 
 /**
@@ -361,6 +365,8 @@ export interface WaveSolverNativeOptions {
  */
 export class WaveSolver implements Solver<WaveParams> {
   private readonly id: string;
+  private readonly outletConfig: WaveActionOutlet | undefined;
+  private actionOutlet: WaveActionOutletLedger | undefined;
   private host!: SolverHost;
   private initialized = false;
   private stepping = false;
@@ -397,14 +403,15 @@ export class WaveSolver implements Solver<WaveParams> {
   private friction!: Region;
   private readonly flow: FlowSample = { velocity: [0, 0, 0], density: 0, temperature: 0 };
 
-  /** @param id The solver's id (default `'waves'`). */
-  constructor(id = 'waves') {
+  /** @param id The solver's id (default `'waves'`). @param outlet Optional reciprocal wave-action boundary. */
+  constructor(id = 'waves', outlet?: WaveActionOutlet) {
     this.id = id;
+    this.outletConfig = outlet === undefined ? undefined : copyWaveActionOutlet(outlet);
   }
 
   /** Load native spatial transport before adding the solver to a world. Dispose it when the world finishes. */
   static async load(id = 'waves', native: WaveSolverNativeOptions = {}): Promise<WaveSolver> {
-    const solver = new WaveSolver(id);
+    const solver = new WaveSolver(id, native.outlet);
     solver.nativeBuild = await loadWaveTransport(native);
     return solver;
   }
@@ -421,9 +428,16 @@ export class WaveSolver implements Solver<WaveParams> {
   }
 
   describe(): SolverDescription {
+    const boundary = this.outletConfig?.boundary;
     return {
       id: this.id,
-      fields: [{ field: WAVE_SPECTRUM_FIELD, access: 'write' }],
+      fields: boundary
+        ? [
+            { field: WAVE_SPECTRUM_FIELD, access: 'write' },
+            { field: boundary.offer, access: 'write' },
+            { field: boundary.receipt, access: 'read' },
+          ]
+        : [{ field: WAVE_SPECTRUM_FIELD, access: 'write' }],
       rate: 0 as RateLevel,
       stableRate: () => 0 as RateLevel,
     };
@@ -490,6 +504,21 @@ export class WaveSolver implements Solver<WaveParams> {
       throw waveError('unsupported', 'Wave forcing needs a sampled air wind; pass a Wind field or omit it.');
     if (bed !== undefined && typeof bed?.sample !== 'function')
       throw waveError('unsupported', 'Wave bathymetry needs a bed sampler; pass a TerrainBed view or use depth.');
+    const outlet = this.outletConfig;
+    if (outlet) {
+      if (periodic.includes(outlet.axis))
+        throw invalidWaveAction('Use a nonperiodic selected edge so the outgoing action enters only the local solver.');
+      if (typeof depth !== 'number' || !Number.isFinite(depth) || !(depth > 0) || bed !== undefined || waterLevel !== 0)
+        throw invalidWaveAction('Set one constant finite positive depth, zero water level, and omit a separate bed.');
+      if (timeScale !== 1 || warmUp !== 0)
+        throw invalidWaveAction(
+          'Run both sides on one shared physical clock with timeScale 1 and no unpaired warm-up.',
+        );
+      if (swell !== undefined)
+        throw invalidWaveAction(
+          'Use an initial spectrum or live wind without imposed swell at the externally coupled face.',
+        );
+    }
     this.host = host;
     this.originCellSize = originCellSize;
     this.wrapX = periodic.includes('x');
@@ -573,6 +602,20 @@ export class WaveSolver implements Solver<WaveParams> {
     this.energy = host.allocate('spectrum', n * per * 8, 'f64', WAVE_LAYOUT);
     this.clock = host.allocate('clock', 16, 'f64', WAVE_LAYOUT);
     this.friction = host.allocate('friction', n * 8, 'f64', WAVE_LAYOUT);
+    this.actionOutlet =
+      outlet &&
+      new WaveActionOutletLedger(host, outlet, {
+        cells,
+        corner: [this.x0, this.z0],
+        spacing: cellSize,
+        depth: this.depth[0]!,
+        density,
+        gravity: this.g,
+        frequencies: this.freqs,
+        widths: this.widths,
+        directions: this.dirs,
+        groupVelocity: this.cg,
+      });
     this.candidateEnergy = new Float64Array(n * per);
     this.candidateFriction = new Float64Array(n);
     const blank = (): WaveSpectrumSample => ({
@@ -651,13 +694,18 @@ export class WaveSolver implements Solver<WaveParams> {
       throw waveError('unsupported', 'A wave step needs finite nonnegative seconds; advance with the world time step.');
     this.stepping = true;
     try {
+      const actionOutlet = this.actionOutlet;
+      const reflected = actionOutlet ? actionOutlet.begin(context, dt) : 0;
+      // An accepted offshore tick can be visited again when a later staggered solver failed.
+      if (reflected === undefined) return;
       const { interval, timeScale } = this.settings;
       let remaining = this.clockWords()[0]! + dt * timeScale,
         elapsed = this.clockWords()[1]!;
       if (!Number.isFinite(remaining))
         throw waveError('unsupported', 'The wave time exceeds numeric range; reduce the time scale or frame duration.');
-      if (remaining >= interval) {
-        this.candidateEnergy.set(this.words());
+      const advancing = remaining >= interval;
+      if (advancing || reflected > 0) this.candidateEnergy.set(this.words());
+      if (advancing) {
         this.candidateFriction.set(this.frictionWords());
         this.transport?.resetWork();
         while (remaining >= interval) {
@@ -672,8 +720,11 @@ export class WaveSolver implements Solver<WaveParams> {
           remaining = next;
           elapsed = nextElapsed;
         }
-        this.acceptSpectrum();
       }
+      actionOutlet?.prepare(this.candidateEnergy, reflected);
+      if (advancing) this.acceptSpectrum();
+      else if (reflected > 0) this.words().set(this.candidateEnergy);
+      actionOutlet?.accept();
       this.clockWords().set([remaining, elapsed]);
     } finally {
       this.stepping = false;
@@ -681,7 +732,15 @@ export class WaveSolver implements Solver<WaveParams> {
   }
 
   exportPorts(tick: number): readonly Port[] {
-    return [{ field: WAVE_SPECTRUM_FIELD.name, region: this.energy, tick, cell: this.host.cell }];
+    const ports = [{ field: WAVE_SPECTRUM_FIELD.name, region: this.energy, tick, cell: this.host.cell }];
+    if (this.actionOutlet && this.outletConfig)
+      ports.push({
+        field: this.outletConfig.boundary.offer.name,
+        region: this.actionOutlet.offer,
+        tick,
+        cell: this.host.cell,
+      });
+    return ports;
   }
 
   importPorts(): void {}
@@ -691,7 +750,10 @@ export class WaveSolver implements Solver<WaveParams> {
   }
 
   extraState(): readonly Region[] {
-    return [this.clock, this.friction];
+    const outlet = this.actionOutlet;
+    return outlet
+      ? [this.clock, this.friction, outlet.offer, outlet.settled, outlet.unoffered]
+      : [this.clock, this.friction];
   }
 
   /** Seconds of sea time simulated since the start (after any warm-up). */
@@ -847,6 +909,7 @@ export class WaveSolver implements Solver<WaveParams> {
    * stencil cell beyond either. Waves entering over an open edge carry the open sea's swell.
    */
   private advect(words: Float64Array, axis: 'x' | 'z', dt: number): void {
+    this.actionOutlet?.capture(words, axis, dt);
     if (this.transport) {
       this.transport.advect(words, axis, dt);
       return;

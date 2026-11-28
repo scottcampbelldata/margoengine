@@ -20930,3 +20930,18 @@ sphere cap or applies the existing signed tetrahedral volume clip to the local
 indexed mesh. The engine test verifies both paths and the returning load from the
 accepted wake field. Mesh and sphere geometry are supplied in SI units.
 [Journée and Massie](https://ocw.tudelft.nl/wp-content/uploads/OffshoreHydromechanics_Journee_Massie.pdf)
+
+### SEA-04 local wave-action exchange
+
+F. P. Bretherton and C. J. R. Garrett define wave action as energy divided by
+intrinsic angular frequency in *Wavetrains in Inhomogeneous Moving Media* (1968).
+N. Booij, R. C. Ris and L. H. Holthuijsen describe coastal spectral transport in
+*A Third-Generation Wave Model for Coastal Regions, Part 1* (1999). The donor meters
+the existing exterior upwind flux. The return credits the same frequency and the opposed
+direction. Peter Wellens and Mart Borsboom's *A Generating and Absorbing Boundary
+Condition for Dispersive Waves* (2020), §3.3, describes the incoming characteristic
+and generating condition. The local model retains one finite-depth propagating mode
+on the normal face. Its midpoint solve uses a rank-one impedance correction and retains
+the half-cell energy term at the aperture. The test measures positive outgoing work,
+water volume and the accepted standing wave on two grids.
+[Bretherton and Garrett](https://doi.org/10.1098/rspa.1968.0034) · [Booij et al.](https://doi.org/10.1029/98JC02622) · [Wellens and Borsboom](https://doi.org/10.1016/j.compfluid.2019.104387)

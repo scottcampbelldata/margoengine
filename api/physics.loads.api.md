@@ -62,6 +62,7 @@ export class FiniteQuayWake implements Solver<FiniteQuayWakeParams> {
         readonly surface?: FieldDescriptor;
         readonly submerged?: SubmergedWakeSource;
         readonly points?: FieldDescriptor;
+        readonly waveAction?: WaveActionBoundary;
     });
     describe(): SolverDescription;
     init(host: SolverHost, params: FiniteQuayWakeParams): void;
@@ -2182,6 +2183,16 @@ interface WakeBreakingOptions {
 
 type WakeGrid = Readonly<Required<Pick<WakeParams, 'cells' | 'cellSize' | 'centre' | 'depth' | 'density'>>>;
 
+interface WakeNativeWorkCounts extends WakeNativeWorkerWork {
+    readonly threads: number;
+    readonly workers: readonly WakeNativeWorkerWork[];
+}
+
+interface WakeNativeWorkerWork {
+    readonly modes: number;
+    readonly pairedModes: number;
+}
+
 interface WakeParams {
     cells?: readonly [number, number];
     cellSize?: number;
@@ -2213,7 +2224,10 @@ class WakeSolver implements Solver<WakeParams> {
         readonly submergedSource?: SubmergedWakeSource;
         readonly breaking?: WakeBreakingOptions;
         readonly signal?: AbortSignal;
+        readonly threads?: 1 | 2 | 4;
     }): Promise<WakeSolver>;
+    [Symbol.dispose](): void;
+    readNativeWork(): WakeNativeWorkCounts | undefined;
     describe(): SolverDescription;
     init(host: SolverHost, params?: WakeParams): void;
     velocityAt(x: number, y: number, z: number, out?: [number, number, number]): [number, number, number];
@@ -2239,6 +2253,11 @@ class WakeSolver implements Solver<WakeParams> {
     importPorts(): void;
     stateRegions(): readonly Region[];
     extraState(): readonly Region[];
+}
+
+interface WaveActionBoundary {
+    readonly offer: FieldDescriptor;
+    readonly receipt: FieldDescriptor;
 }
 
 const densities: Readonly<{

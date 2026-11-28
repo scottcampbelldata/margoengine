@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22186977,
+  "total": 22195688,
   "history": [
     {
       "date": "2026-10-24",
@@ -16122,6 +16122,18 @@
       "commit": "sea-04-compact-displacement",
       "reason": "SEA-04 @margoengine/physics/sea 19147 to 21769 B gzip, ceiling 19722 to 22423 B. Expose signed compact displacement from accepted rigid pose rows. The optional entry shares mesh validation and clipped volume, which a split would duplicate at the usual wake entry point. Core and stage receive zero bytes.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "sea-04-wave-action-boundary",
+      "reason": "SEA-04 @margoengine/physics/loads 75764 to 79852 B gzip, ceiling 76595 to 82248 B. Exchange actual accepted offshore action and finite-wake aperture work through opt-in ports. A split would duplicate the transport or midpoint projection and signed registry checks. Core and stage receive zero bytes.",
+      "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "sea-04-wave-action-boundary",
+      "reason": "SEA-04 @margoengine/physics/waves 12962 to 15931 B gzip, ceiling 13351 to 16409 B. Exchange actual accepted offshore action and finite-wake aperture work through opt-in ports. A split would duplicate the transport or midpoint projection and signed registry checks. Core and stage receive zero bytes.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17022,7 +17034,7 @@
     "@margoengine/physics/legged": 14330,
     "@margoengine/physics/life": 10346,
     "@margoengine/physics/lightning": 9086,
-    "@margoengine/physics/loads": 76595,
+    "@margoengine/physics/loads": 82248,
     "@margoengine/physics/locomotion": 10015,
     "@margoengine/physics/meshfiles": 2857,
     "@margoengine/physics/modal-sound": 12333,
@@ -17062,7 +17074,7 @@
     "@margoengine/physics/vegetation": 12889,
     "@margoengine/physics/viscoplastic": 8812,
     "@margoengine/physics/vortices": 10511,
-    "@margoengine/physics/waves": 13351,
+    "@margoengine/physics/waves": 16409,
     "@margoengine/physics/world": 18156,
     "@margoengine/physics/wrapped-rope": 5162,
     "@margoengine/physics2d": 24024,

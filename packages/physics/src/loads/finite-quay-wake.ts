@@ -9,6 +9,15 @@ import {
 } from '../sea/submerged-wake.js';
 import { WAKE_LAYOUT, WAKE_SOURCE_LAYOUT, WAKE_SOURCE_WORDS, type WakeSample } from '../sea/wake.js';
 import { WakeHullBoundary } from '../sea/wake-hull-boundary.js';
+import { WakeActionAperture, type WakeActionApertureStep } from '../sea/wake-action-aperture.js';
+import { WakeActionBank } from '../sea/wake-action-bank.js';
+import {
+  copyWaveActionBoundary,
+  invalidWaveAction,
+  readWaveActionOffer,
+  type WaveActionBoundary,
+} from '../sea/wave-action-boundary.js';
+import { wavenumber } from '../waves/spectral.js';
 import { regionWords } from '../world/memory.js';
 import type {
   FieldDescriptor,
@@ -92,6 +101,9 @@ export class FiniteQuayWake implements Solver<FiniteQuayWakeParams> {
   private forcingPressure!: Float64Array;
   private sponge?: Float64Array;
   private stagedRise?: Float64Array;
+  private temporalOrder: 2 | 4 = 2;
+  private readonly actionFields?: WaveActionBoundary;
+  private action?: { readonly bank: WakeActionBank; readonly aperture: WakeActionAperture };
   private hull?: {
     readonly boundary: WakeHullBoundary;
     readonly velocity: NonNullable<FiniteQuayWakeParams['hull']>['velocity'];
@@ -105,6 +117,8 @@ export class FiniteQuayWake implements Solver<FiniteQuayWakeParams> {
       readonly surface?: FieldDescriptor;
       readonly submerged?: SubmergedWakeSource;
       readonly points?: FieldDescriptor;
+      /** Optional offshore face pair. Connect the matching WaveSolver first in a 60 Hz staggered group. */
+      readonly waveAction?: WaveActionBoundary;
     } = {},
   ) {
     if (sources.surface && (sources.surface.quantity !== 'seaSource' || sources.surface.unit !== 'SI'))
@@ -119,6 +133,11 @@ export class FiniteQuayWake implements Solver<FiniteQuayWakeParams> {
       (sources.submerged || sources.points.quantity !== pointWakeQuantity || sources.points.unit !== 'SI')
     )
       throw invalidLoad('Pass finiteQuayPointSource in SI units as the only submerged input.');
+    if (sources.waveAction && (sources.surface || sources.submerged || sources.points))
+      throw invalidWaveAction(
+        'Use an undriven finite wake for the offshore exchange, with no independent water sources.',
+      );
+    this.actionFields = sources.waveAction === undefined ? undefined : copyWaveActionBoundary(sources.waveAction);
     this.sourceField = sources.surface;
     this.points = sources.points;
     this.submerged = sources.submerged && {
@@ -144,6 +163,12 @@ export class FiniteQuayWake implements Solver<FiniteQuayWakeParams> {
         { field: this.heightField, access: 'write' },
         ...(this.sourceField ? [{ field: this.sourceField, access: 'read' as const }] : []),
         ...(submerged ? [{ field: submerged, access: 'read' as const }] : []),
+        ...(this.actionFields
+          ? [
+              { field: this.actionFields.offer, access: 'read' as const },
+              { field: this.actionFields.receipt, access: 'write' as const },
+            ]
+          : []),
       ],
     };
   }
@@ -163,6 +188,10 @@ export class FiniteQuayWake implements Solver<FiniteQuayWakeParams> {
       hull,
     } = params;
     const hullStart = hull?.startTime ?? 0;
+    if (this.actionFields && (initial !== undefined || hull !== undefined || temporalOrder !== 2))
+      throw invalidWaveAction(
+        'Start the receiving wake at rest without independent moving solids and use temporalOrder 2.',
+      );
     if (temporalOrder !== 2 && temporalOrder !== 4) throw invalidLoad('Set the finite quay temporalOrder to 2 or 4.');
     if (
       hull &&
@@ -207,7 +236,9 @@ export class FiniteQuayWake implements Solver<FiniteQuayWakeParams> {
     this.g = -gy;
     this.host = host;
     const { surfaceCells, volumeCells } = operator;
-    this.stagedRise = temporalOrder === 4 ? new Float64Array(surfaceCells) : undefined;
+    this.temporalOrder = temporalOrder;
+    this.stagedRise = temporalOrder === 4 || this.actionFields ? new Float64Array(surfaceCells) : undefined;
+    if (this.actionFields) this.attachAction(this.actionFields, params);
     const allocate = (label: string, count: number) =>
       host.allocate(`${this.id}:${label}`, count * 8, 'f64', WAKE_LAYOUT);
     this.regions = [
@@ -274,7 +305,59 @@ export class FiniteQuayWake implements Solver<FiniteQuayWakeParams> {
     }
   }
 
+  private attachAction(fields: WaveActionBoundary, params: FiniteQuayWakeParams): void {
+    const offer = readWaveActionOffer(
+      this.host.memory,
+      this.host.port(fields.offer.name),
+      fields.offer,
+      -1,
+      this.host.cell,
+    );
+    const {
+      cells: [nx, nz],
+      cellSize: dx,
+      origin: [x, z],
+    } = this.shape;
+    const alongX = offer.nx !== 0;
+    const positive = offer.nx > 0 || offer.nz > 0;
+    const side = alongX ? (positive ? 'minX' : 'maxX') : positive ? 'minZ' : 'maxZ';
+    const expectedX = x + (alongX ? (positive ? 0 : nx * dx) : 0.5 * nx * dx);
+    const expectedZ = z + (alongX ? 0.5 * nz * dx : positive ? 0 : nz * dx);
+    const length = (alongX ? nz : nx) * dx;
+    const depth = this.depths.at(-1)!;
+    const same = (a: number, b: number) =>
+      Math.abs(a - b) <= 16 * Number.EPSILON * Math.max(1, Math.abs(a), Math.abs(b));
+    if (
+      !same(offer.x, expectedX) ||
+      !same(offer.z, expectedZ) ||
+      !same(offer.length, length) ||
+      !same(offer.depth, depth) ||
+      !same(offer.density, this.rho)
+    )
+      throw invalidWaveAction(
+        'Align the full finite-wake edge opposite the donor face and use matching depth and density.',
+      );
+    const dt = 1 / rateOf(0);
+    const k = wavenumber(offer.frequency, depth, this.g);
+    const aperture = new WakeActionAperture(
+      params,
+      {
+        side,
+        wavenumber: k,
+        angularFrequency: 2 * Math.PI * offer.frequency,
+        density: this.rho,
+        dt,
+        surfaceLength: this.g * (dt / 2) * (dt / 2),
+      },
+      this.operator.project.bind(this.operator),
+    );
+    this.action = { aperture, bank: new WakeActionBank(this.host, fields, offer, aperture.incidentWorkScale) };
+  }
+
   step(context: StepContext, dt: number): void {
+    const action = this.action;
+    const boundaryStage = action?.bank.begin(context, dt);
+    if (action && !boundaryStage) return;
     const {
       operator,
       rho: density,
@@ -357,13 +440,27 @@ export class FiniteQuayWake implements Solver<FiniteQuayWakeParams> {
     }
     // Pressure is held over the outer tick. Its work uses the signed motion from each stage.
     // Volume and damping stay outside the composition: its middle stage runs backwards.
-    for (const fraction of staged ? fourthOrderStages : midpointStages) {
+    let boundaryWork: WakeActionApertureStep | undefined;
+    for (const fraction of this.temporalOrder === 4 ? fourthOrderStages : midpointStages) {
       const duration = dt * fraction;
       const halfStage = duration / 2;
       const robin = g * halfStage * halfStage;
       for (let i = 0; i < height.length; i++)
         mid[i] = endTrace[i]! - halfStage * (g * nextHeight[i]! + pressure[i]! / density);
-      iterations += operator.project(mid, rise, hullFlux, robin, nextBulk);
+      if (action && boundaryStage) {
+        boundaryWork = action.aperture.project(
+          mid,
+          rise,
+          hullFlux,
+          nextBulk,
+          boundaryStage.previousTrace,
+          boundaryStage.previousNormalVelocity,
+          boundaryStage.incidentPotentialRate,
+        );
+        iterations += boundaryWork.iterations;
+        sourceWork += boundaryWork.incidentWork - boundaryWork.outgoingWork;
+        volume -= boundaryWork.outwardVolume;
+      } else iterations += operator.project(mid, rise, hullFlux, robin, nextBulk);
       if (hull && hullState && endVelocity) {
         // The optional hull uses the one midpoint. Stage the accepted endpoint before taking the pressure difference.
         for (let i = 0; i < oldBulk.length; i++) nextBulk[i] = 2 * nextBulk[i]! - endBulk[i]!;
@@ -394,7 +491,7 @@ export class FiniteQuayWake implements Solver<FiniteQuayWakeParams> {
       if (hull) endBulk.set(nextBulk);
       else for (let i = 0; i < oldBulk.length; i++) endBulk[i] = 2 * nextBulk[i]! - endBulk[i]!;
     }
-    if (staged && head) {
+    if (staged && head && !action) {
       head.set(trace);
       head.set(oldBulk, height.length);
     }
@@ -404,7 +501,27 @@ export class FiniteQuayWake implements Solver<FiniteQuayWakeParams> {
       absorbed += 0.5 * (eta * eta - damped * damped);
       absorbedVolume += eta - damped;
       nextHeight[i] = damped;
-      if (head) head[i] = (head[i]! - endTrace[i]!) / dt;
+      if (head && !action) head[i] = (head[i]! - endTrace[i]!) / dt;
+    }
+    if (action && boundaryWork) {
+      action.bank.finish(boundaryWork, density * g * area * absorbed);
+      if (
+        ![nextHeight, endTrace, endBulk, endRise].every((plane) => plane.every(Number.isFinite)) ||
+        ![
+          sourceWork + ledger[0]!,
+          volume + ledger[1]!,
+          density * g * area * absorbed + ledger[3]!,
+          area * absorbedVolume + ledger[4]!,
+        ].every(Number.isFinite)
+      )
+        throw invalidWaveAction(
+          'Scale the boundary and absorber so the accepted finite-wake state and ledgers stay finite.',
+        );
+      if (head) {
+        head.set(trace);
+        head.set(oldBulk, height.length);
+        for (let i = 0; i < height.length; i++) head[i] = (head[i]! - endTrace[i]!) / dt;
+      }
     }
     if (head) {
       for (let i = 0; i < oldBulk.length; i++) head[i + height.length] = (head[i + height.length]! - endBulk[i]!) / dt;
@@ -420,6 +537,7 @@ export class FiniteQuayWake implements Solver<FiniteQuayWakeParams> {
     ledger[2] = iterations;
     ledger[3]! += density * g * area * absorbed;
     ledger[4]! += area * absorbedVolume;
+    action?.bank.accept();
   }
 
   private hullVelocity(time: number): readonly [number, number, number, number, number, number] {
@@ -864,9 +982,13 @@ export class FiniteQuayWake implements Solver<FiniteQuayWakeParams> {
     const surfaceEnergy = 0.5 * this.rho * this.shape.cellSize * this.shape.cellSize * energy;
     const hullState = this.hullWords();
     // Green's identity includes the moving hull's flux in addition to the free-surface contribution.
-    return this.hull && hullState
-      ? surfaceEnergy - 0.5 * this.rho * this.hull.boundary.potentialFlux(this.words(2), hullState)
-      : surfaceEnergy;
+    if (this.hull && hullState)
+      return surfaceEnergy - 0.5 * this.rho * this.hull.boundary.potentialFlux(this.words(2), hullState);
+    if (this.action) {
+      const { trace, normalVelocity } = this.action.bank.endpoint();
+      return surfaceEnergy + this.action.aperture.boundaryEnergy(trace, normalVelocity);
+    }
+    return surfaceEnergy;
   }
 
   /** Bilinear height over visible wet cells, with centred or one-sided slopes at the wall. */
@@ -968,13 +1090,18 @@ export class FiniteQuayWake implements Solver<FiniteQuayWakeParams> {
   }
 
   exportPorts(tick: number): readonly Port[] {
-    return [{ field: this.heightField.name, region: this.regions[0], tick, cell: this.host.cell }];
+    return [
+      { field: this.heightField.name, region: this.regions[0], tick, cell: this.host.cell },
+      ...(this.action ? [this.action.bank.port(tick)] : []),
+    ];
   }
 
   importPorts(): void {}
   stateRegions(): readonly Region[] {
     const water = this.pressureHead ? [...this.regions, this.pressureHead] : this.regions;
-    return this.hull ? [...water, this.hull.state] : water;
+    if (this.hull) return [...water, this.hull.state];
+    if (this.action) return [...water, this.action.bank.outbound, this.action.bank.history];
+    return water;
   }
   extraState(): readonly Region[] {
     return [];

@@ -5553,6 +5553,8 @@ Burton et al. provide the original lab geometry and an orientation trace. The tr
 
 - Run `node --test packages/physics/tests/coupling/sea04-body-displacement.test.js` for compact rigid displacement, the returning water load, exact snapshot replay and authored geometry equivalence.
 
+- Run `node --test packages/physics/tests/coupling/sea04-wave-action.test.js packages/physics/tests/coupling/sea04-wave-action-outlet.test.js packages/physics/tests/coupling/sea04-wave-action-aperture.test.js`. The first uses the live donor and finite wake under the wall and sponge cases. The other two independently check opposed-bin acceptance, tiny residual transfers, standing-wave accuracy, and pressure work at the open face.
+
 ### HYDRO-01 signed accepted water, native stages and MARIN flume
 
 - Build Physics with `node packages/physics/scripts/build.js`. Run `node --test packages/physics/tests/hydro.test.js packages/physics/tests/coupling/hydro01-accepted.test.js packages/physics/tests/coupling/hydro01-workers.test.js`.

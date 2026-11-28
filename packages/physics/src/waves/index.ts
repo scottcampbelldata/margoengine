@@ -17,3 +17,5 @@ export {
   type WaveSolverNativeOptions,
 } from './spectral.js';
 export type { WaveTransportWorkerWork, WaveTransportWorkCounts } from './transport-kernel.js';
+export { waveActionBoundary, type WaveActionBoundary } from '../sea/wave-action-boundary.js';
+export type { WaveActionOutlet } from './action-outlet.js';

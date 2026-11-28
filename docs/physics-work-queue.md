@@ -102,10 +102,10 @@ there, add a line below with the solver ID and what is needed, and build against
   entrained-bubble event contract. SOUND-04's modal contact field has a real impact producer.
 
 - **SEA-04 / SEA-01:** Define a bidirectional boundary wave-action contract with face position and normal,
-  frequency and direction bins, and accepted incident, reflected and dissipated fluxes per tick. The local
-  wake can resolve a supplied incident wave. `WaveSolver` currently publishes its spectrum and has no
-  input port for a reflected or dissipated flux to return to the same bins. The coupling needs one ledger
-  for wave action crossing the boundary so source energy and reflected energy are each counted once.
+  frequency and direction bins, and accepted incident, reflected and dissipated fluxes per tick. The two
+  solver-owned ports now exchange a single matched normal frequency with the finite wake. The bank and
+  returned receipts count each transfer once. General oblique and multiple-bin exchange, frequency-dependent
+  radiation at the interface and nearshore breaking returns remain open.
 
 - **SOFT-04** needs a same-tick handoff for GPU-resident positions and reciprocal rigid-contact impulses,
   with an ordered snapshot readback after the tick commits. The current SoftSolver contract steps CPU
