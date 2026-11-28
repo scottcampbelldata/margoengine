@@ -3491,6 +3491,10 @@
       "types": "./dist/physics/modal-sound.d.ts",
       "import": "./dist/physics/modal-sound.js"
     },
+    "./physics/fluid-sound": {
+      "types": "./dist/physics/fluid-sound.d.ts",
+      "import": "./dist/physics/fluid-sound.js"
+    },
     "./physics/outdoor-sound": {
       "types": "./dist/physics/outdoor-sound.d.ts",
       "import": "./dist/physics/outdoor-sound.js"

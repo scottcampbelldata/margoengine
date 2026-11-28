@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22211895,
+  "total": 22215597,
   "history": [
     {
       "date": "2026-10-24",
@@ -16182,6 +16182,12 @@
       "commit": "379b10dc40",
       "reason": "@margoengine/physics/granular-flow 6,490 to 6,750 B gzip budget (measured 6,234 to 6,494): entrainment of the bed the flow runs over (McDougall and Hungr 2005; the option, its erodible-depth region and the calls into the kernel's new entrain, erosion-changes and eroded-bed functions). The loop itself is in the Rust kernel; the entry's bytes are its wiring, and a split would load the same kernel.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "sound-05-bubble-acoustics",
+      "reason": "Add the optional SOUND-05 compact bubble acoustics entry at 3446 B gzip with a 3702 B cap. It provides the isolated radial mode, pressure mix and PCM clock without changing any existing entry.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17068,6 +17074,7 @@
     "@margoengine/physics/falling": 8954,
     "@margoengine/physics/flight": 12898,
     "@margoengine/physics/flip": 14295,
+    "@margoengine/physics/fluid-sound": 3702,
     "@margoengine/physics/foam": 14188,
     "@margoengine/physics/glacier": 6185,
     "@margoengine/physics/gpu-cloth": 15626,

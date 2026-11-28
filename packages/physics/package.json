@@ -113,6 +113,7 @@
     "test:gpu:synoptic-film": "cd ../.. && node scripts/run-with-timeout.mjs --max=3 -- node packages/physics/tests/synoptic-film.browser.mjs && node scripts/run-with-timeout.mjs --max=3 -- node packages/physics/tests/synoptic-film.browser.mjs --compat",
     "test:gpu:seismic-workers": "cd ../.. && node packages/physics/tests/seismic-workers.browser.mjs",
     "test:gpu:modal-sound-film": "cd ../.. && node packages/physics/tests/modal-sound-film.browser.mjs && node packages/physics/tests/modal-sound-film.browser.mjs --compat",
+    "test:gpu:fluid-sound-film": "cd ../.. && node scripts/run-with-timeout.mjs --max=3 -- node packages/physics/tests/fluid-sound-film.browser.mjs && node scripts/run-with-timeout.mjs --max=3 -- node packages/physics/tests/fluid-sound-film.browser.mjs --compat",
     "test:gpu:ageing-film": "cd ../.. && node packages/physics/tests/ageing-film.browser.mjs && node packages/physics/tests/ageing-film.browser.mjs --compat",
     "test:gpu:thermal-film": "cd ../.. && node packages/physics/tests/thermal-film.browser.mjs && node packages/physics/tests/thermal-film.browser.mjs --compat",
     "test:gpu:ice-thermodynamics-film": "cd ../.. && node packages/physics/tests/ice-thermodynamics-film.browser.mjs && node packages/physics/tests/ice-thermodynamics-film.browser.mjs --compat",
@@ -237,6 +238,10 @@
     "./modal-sound": {
       "types": "./dist/modal-sound.d.ts",
       "import": "./dist/modal-sound.js"
+    },
+    "./fluid-sound": {
+      "types": "./dist/fluid-sound/index.d.ts",
+      "import": "./dist/fluid-sound.js"
     },
     "./outdoor-sound": {
       "types": "./dist/outdoor-sound/index.d.ts",

@@ -15653,6 +15653,10 @@
         "raw": 31822,
         "gzip": 11973
       },
+      "./fluid-sound": {
+        "raw": 7944,
+        "gzip": 3446
+      },
       "./outdoor-sound": {
         "raw": 22064,
         "gzip": 8601

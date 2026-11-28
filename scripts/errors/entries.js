@@ -241,6 +241,14 @@ export const entries = [
     fix: 'Publish aligned f64 contact rows in their owning memory, using the source cell of the sound solver. Choose finite material parameters and a retained sample cursor. Use shared memory for two or four native participants, or choose one.',
   },
   {
+    id: 'physics-fluid-sound',
+    title: '@margoengine/physics/fluid-sound underwater bubble pressure',
+    kind: 'family',
+    messages: [],
+    cause: 'A bubble, hydrophone, sample clock or pressure bank is outside the isolated small-motion model.',
+    fix: 'Use finite SI conditions and small radial excitation, place the hydrophone at least ten radii away, and sample above twice the damped frequency. Keep the source and listener in the same water cell. Read from a retained sample or move the hydrophone away when summed pressure exceeds float32.',
+  },
+  {
     id: 'thermal',
     title: '@margoengine/physics/thermal heat, phase change and solid equilibrium',
     kind: 'family',

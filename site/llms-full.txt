@@ -1359,7 +1359,7 @@ console.log(meshes.length);
 ## No bundler: an import map from a CDN
 
 Every entry is a plain ES module, so a page can load Margo straight from a CDN with an import map.
-`margoengine/dist/importmap.json` maps every `margoengine` and `@margoengine/*` entry (3,504 of them) to jsDelivr;
+`margoengine/dist/importmap.json` maps every `margoengine` and `@margoengine/*` entry (3,506 of them) to jsDelivr;
 copy it into the page, or only the lines your imports reach:
 
 ```html
@@ -17161,6 +17161,41 @@ The work estimates share the velocity-traverse observations. This experiment est
 from omitting blade deviation with no data fitted or reused as an output target.
 [Experiment](https://ntrs.nasa.gov/citations/19970001608) ·
 [Diagnostic](../packages/physics/scripts/aero04-wellborn-measured.mjs).
+
+
+#### SOUND-05 underwater bubble pressure
+
+The optional solver emits a signed pressure waveform at a fixed hydrophone in unbounded
+liquid from prescribed small spherical-bubble displacements and wall velocities. Units
+are pascals. It propagates each pulse causally at the specified liquid sound speed and
+assumes a compact monopole with `ω₀R/c ≤ 0.1`, a receiver at least ten radii away and a
+radial amplitude envelope no bigger than 10% of the equilibrium radius. It requires positive
+absolute pressure and samples above twice the damped frequency. Available sample rates are
+8000–96000 Hz, default 48000 Hz. The clock and circular PCM history are snapshotted with the
+latest block. A receiver added after frame zero publishes samples on the same absolute
+clock from its first accepted step.
+
+The fixture checks sound for radii 0.15 mm–0.15 m, dependent on operating conditions and sample
+rate. It rejects overlapping pressure outside finite f32 before writing any accepted bank,
+and a non-divisor sample rate of 44,117 Hz keeps the same sample bounds at 24, 30 and 60 display
+frames per second. The scalar mix does one phasor update per active pulse per sample. Playback
+needs a specified conversion from Pa to device samples. Thermal transport, walls and the air
+interface, nonlinear or deformed bubbles, collective resonance, automatic birth and impact
+transfer, and fire, wind and machine source models remain open.
+
+Independent hydrophone tests used equivalent radii obtained from separately collected bubble
+volume or optical images. At 1.700 mm, the solver gives 1975.9 Hz versus 2070 Hz observed.
+At 1.616 mm, it gives 2037.7 Hz versus approximately 2000 Hz observed. Without thermal transport,
+the decay rates are 89.1 and 90.1 s⁻¹, about half the reported 175.8 and 180 s⁻¹. Four separate
+plotted observations span equivalent diameters from 6.60 to 10.60 mm. Three predictions fall
+inside their plotted vertical bars and the fourth is 10.7 Hz below its bar, within the 20 Hz
+image-reading allowance. The source leaves the statistical meaning of the bars unspecified.
+All six cases use independent geometry, published pressure or nominal pressure from measured
+depth, and nominal water properties. The recorded acoustic outcomes are comparisons only.
+[Leighton and Walton](https://doi.org/10.1088/0143-0807/8/2/005) ·
+[Gourmandie et al.](https://hal.science/hal-05723533/document) ·
+[Oku et al.](https://doi.org/10.3390/fluids5020096) ·
+[Measured comparison](../packages/physics/scripts/sound05-bubble-measured.mjs).
 
 === Known bugs and unverified features (docs/known-bugs.md) ===
 

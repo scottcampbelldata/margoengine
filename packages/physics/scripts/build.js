@@ -85,6 +85,7 @@ await build({
         accretion: resolve(root, 'src/accretion/index.ts'),
         'room-sound': resolve(root, 'src/room-sound/index.ts'),
         'modal-sound': resolve(root, 'src/modal-sound.ts'),
+        'fluid-sound': resolve(root, 'src/fluid-sound/index.ts'),
         'outdoor-sound': resolve(root, 'src/outdoor-sound/index.ts'),
         flight: resolve(root, 'src/flight.ts'),
         turbomachinery: resolve(root, 'src/turbomachinery/index.ts'),

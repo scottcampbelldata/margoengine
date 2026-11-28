@@ -3495,3 +3495,22 @@ fitting the model to either. [Model, bounds and reproducer](limits.md#aero-04-ax
 - Point 8 (`b2988ce67e`, `5bf9e63df7`). `packages/physics/scripts/aero04-wellborn-measured.mjs` compares two independently measured rotor exits against their metal-angle input. The errors are 8.3 and 10.3 degrees against a 2.4-degree allowance. Limits name the missing deviation, native scaling, shaft feedback, combustion and mixing. The film discloses its illustrative steady settings and 160× slow motion.
 
 The four remaining points and the numbered full-pass work above stay open.
+
+
+### SOUND-05 Physics-driven fluid, fire, wind and machine sound
+
+The first build is a spherical underwater bubble and hydrophone. The sample bank uses explicit
+release geometry and initial radial excitation. Its model and source keep acoustic pressure
+separate from a chosen playback gain. `packages/physics/tests/coupling/fluid-sound.test.js`
+covers causal pressure, the discrete clock and transactional replay.
+
+The test shot consumes the accepted Pa stream through Margo Audio at a fixed gain. Both
+release sizes first reach the receiver at sample 1215 of the 48 kHz audio stream. The
+0.50 mm and 1.00 mm inputs give 6580.1 and 3287.8 Hz, and the empty take is silent. The two
+backend runs reproduce the complete solver archive and the output of Web Audio and the scope.
+[Engine playback test](../packages/physics/tests/fluid-sound-film.browser.mjs).
+
+1. Accept physically resolved bubble births and the DFSPH impact record. Keep radius, excitation and contact energy distinct and consume events exactly once.
+2. Add the other named source families with independent tests for their spectra and energy.
+3. Route additional sources through the liquid, air and boundary transfer models.
+4. Push the native sample and voice workload off the TypeScript path where it is heavy.

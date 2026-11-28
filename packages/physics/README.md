@@ -7340,6 +7340,46 @@ scrape power times speed, rolling proxy power in W and rolling power times speed
 has one equivalent impulse in N s per track. The PCM field publishes layout-1 f32 track rows with zero padding.
 Its f64 clock field gives sample rate, first sample, valid samples, row capacity and track count.
 
+## Underwater bubble sound
+
+`@margoengine/physics/fluid-sound` turns a prescribed spherical bubble release into signed
+hydrophone pressure samples. It accounts for local absolute liquid pressure, surface tension,
+liquid viscosity, radiation damping and the travel time from the bubble to the receiver.
+
+```ts
+import { FluidSoundSolver } from '@margoengine/physics/fluid-sound';
+import { PhysicsWorld } from '@margoengine/physics/world';
+
+const sound = new FluidSoundSolver();
+const world = new PhysicsWorld({ rate: { num: 60, den: 1 } }).add(sound, {
+  listener: [0.45, 0, 0],
+  events: [{
+    time: 0.023,
+    position: [0, 0, 0],
+    medium: { radius: 0.001 },
+    excitation: { velocity: 0.012 },
+  }],
+});
+world.advance(3);
+const { samples } = sound.copySince(0);
+if (samples.length !== 2400 || !samples.some((pressure) => pressure !== 0))
+  throw Error('Collect the bubble pulse after its arrival.');
+```
+
+Release times use world seconds. Positions share the signed world cell. Set `sampleRate` to an
+integer from 8000 to 96000 Hz (default 48000) and `historySeconds` to at least 1/60 second (default
+0.25). `copySince(firstSample)` returns a detached pressure block starting at a retained absolute
+sample index. `block()` returns the latest accepted block. Convert pascals to playback samples with
+one explicit gain. The registered `pcmField` is layout-1 mono f32 in Pa and the `clockField` is layout-1
+f64 with sample rate, next sample, block start, block count, clock remainder and oldest retained sample.
+
+`BubbleRing` evaluates a single release without a world. The medium defaults to 101325 Pa, 998.2 kg/m³,
+1482 m/s sound speed, 0.001002 Pa·s dynamic viscosity, 0.072 N/m surface tension and gas exponent 1.4.
+`thermalDecay` adds a prescribed decay in s⁻¹ and defaults to 0. Initial displacement and velocity
+default to 0 and must keep the amplitude within 10% of the radius. The receiver is at least ten radii
+away. Use a positive absolute pressure at the release depth and an audio sample rate above twice the
+damped frequency for each active pulse. [Model, measured limits and setup](../../docs/limits.md#sound-05-underwater-bubble-pressure).
+
 ## Drainage fog
 
 `DrainageFog` is a shallow moist-air layer over a terrain grid. Clear-sky longwave loss and surface exchange cool the

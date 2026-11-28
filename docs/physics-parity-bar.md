@@ -535,7 +535,7 @@ forces (both), spatial audio (Babylon), N-body gravity (three.js protoplanet).
 | SOUND-02 | Rooms and urban acoustics | none | Base | REOPENED | MEETS |
 | SOUND-03 | Underwater acoustics | none | Base | REOPENED | MEETS |
 | SOUND-04 | Contact and modal sound | none | Base | REOPENED | MEETS |
-| SOUND-05 | Fluid, fire, wind sound | none | Base | OPEN | DON'T BUILD |
+| SOUND-05 | Fluid, fire, wind sound | none | Base | BUILDING: underwater bubble pressure | Film and user scope |
 
 ### Plants, materials and space
 

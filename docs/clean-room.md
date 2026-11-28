@@ -21019,3 +21019,38 @@ Compressor Aerodynamic Performance* (1996), NASA CR-198536, Figs. III.6, VI.15 a
 A.5. The metal angle from the geometric figure and measured upstream velocity set the input.
 Downstream traverses are held out from all parameters, and the difference is reported in limits.
 [Independent compressor measurements](https://ntrs.nasa.gov/citations/19970001608).
+
+
+### SOUND-05 isolated underwater bubble acoustics
+
+Marcel Minnaert, *On musical air-bubbles and the sounds of running water* (1933), derives
+the small radial frequency from gas compressibility and the inertia of the surrounding water.
+Andrea Prosperetti, *Thermal effects and damping mechanisms in the forced radial oscillations
+of gas bubbles in liquids* (1977), separates viscous, radiation and thermal damping. William
+Moss, Hengchin Yeh, Jeong-Mo Hong, Ming C. Lin and Dinesh Manocha, *Sounding Liquids* (2009),
+§3.1, synthesize a damped radial tone from liquid bubbles. This implementation uses a linear
+volume acceleration monopole, takes the equilibrium external absolute pressure, includes the
+static Laplace-pressure correction and advances the freely decaying radial solution from
+specified initial displacement and wall velocity. Viscous decay is `2μ/(ρR²)` and its
+first-order radiation term is `ω₀²R/(2c)`. This is the compact, adiabatic model, with
+an optional supplied thermal decay instead of a solved thermal boundary layer.
+[Minnaert](https://doi.org/10.1080/14786443309462277) · [Prosperetti](https://doi.org/10.1121/1.381252) ·
+[Moss et al., authors' paper](https://gamma.cs.unc.edu/SoundingLiquids/soundingliquids.pdf).
+
+The signed response is `p(d,t) = (ρR²/d) x''(t − d/c)`, where radial displacement `x`
+follows the free oscillator. The world mixes the variable-length 60 Hz pressure blocks on
+the integer sample clock. It uses a decaying phasor between samples, anchored at the
+retarded time of the first sample in each block. The independent fixture directly
+differentiates the analytic displacement and solves a separate compressibility balance
+to verify the actual pressure sample and energy. The measured no-fit check uses recorded
+hydrophone frequencies and independent bubble dimensions.
+
+For the measured comparison, T. G. Leighton and A. J. Walton, *An experimental study of the
+sound emitted from gas bubbles in a liquid* (1987), used collected gas volume and a separate
+hydrophone. Gourmandie et al., *Origin of the sound produced by a detaching bubble* (2026),
+and Oku et al., *Numerical Simulation of Breathing Mode Oscillation on Bubble Detachment*
+(2020), obtained the radii from images. The comparison uses independent visual or volumetric
+radii and leaves the measured frequencies and damping out of the inputs.
+[Leighton and Walton](https://doi.org/10.1088/0143-0807/8/2/005) ·
+[Gourmandie et al.](https://doi.org/10.1103/xshn-mnb8) ·
+[Oku et al.](https://doi.org/10.3390/fluids5020096).
