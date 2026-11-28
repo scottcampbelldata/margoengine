@@ -1247,7 +1247,7 @@ centre belongs to the grid when it is on or above each lower face and below each
 fit the cell width. These grid settings are required.
 
 ```ts
-import { createGpuRigidBroadPhase } from '@margoengine/physics/gpu-rigid';
+import { createGpuRigidBroadPhase, loadGpuRigidContactResponse } from '@margoengine/physics/gpu-rigid';
 
 const adapter = await navigator.gpu.requestAdapter();
 if (!adapter) throw new Error('Open this example in a browser with WebGPU.');
@@ -1258,15 +1258,29 @@ try {
   });
   const spheres = new Float32Array([0, 0, 0, 0.3, 0.5, 0, 0, 0.3]);
   const { pairs } = await search.candidates(spheres);
-  console.log([...pairs]); // [0, 1]
+  const contacts = await loadGpuRigidContactResponse();
+  const incoming = Float64Array.of(3, 0, 0, -1, 0, 0);
+  const masses = Float64Array.of(1, 3);
+  const { velocities } = contacts.resolve(spheres, incoming, masses, pairs, 0.5);
+  console.log([...velocities]); // [-1.5, 0, 0, 0.5, 0, 0]
 } finally {
   device.destroy();
 }
 ```
 
 Pass a `Float32Array` of [x, y, z, radius] rows. Returned pairs use zero-based row indices, with the lower
-index first. Run exact overlap tests on those pairs before applying contact response. Pass an optional
-`AbortSignal` to the factory or each query as `{ signal }` to cancel a wait. Dispose the search when finished.
+index first. Pass an optional `AbortSignal` to the factory or each query as `{ signal }` to cancel a wait.
+Dispose the search when finished.
+
+`loadGpuRigidContactResponse({ signal })` loads the Wasm contact pass on request. The signal is optional.
+`resolve(spheres, velocities, masses, pairs, restitution = 0)` checks exact sphere overlap and applies opposing
+normal impulses to closing pairs in the supplied order. Positions are in metres, velocity triples in m/s and
+masses in kg. The result owns its new velocity data. Restitution ranges from 0 to 1.
+
+`sweepPlane(body, axis, normalSign, planeCoordinate, dt, restitution = 0)` takes one f64
+`[x, y, z, radius, vx, vy, vz, mass]` row and sweeps it at constant velocity. The plane faces `normalSign`
+(`-1` or `1`) along the chosen axis (`0`, `1` or `2`). `dt` is positive seconds. The result gives
+the end pose and velocity, the time of impact when one occurs and the signed reaction impulse on the plane.
 
 ### GPU cloth (`@margoengine/physics/gpu-cloth`)
 

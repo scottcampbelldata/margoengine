@@ -278,11 +278,20 @@ An unsteady shed wake, meaningful post-stall lift, measured cambered-sail agreem
 
 ### DYN-08 validation research
 
-The GPU broad-phase increment is covered by `packages/physics/tests/gpu-rigid-broad-phase.browser.mjs`.
+The GPU broad-phase increment (`6a839e8ef7`) is covered by `packages/physics/tests/gpu-rigid-broad-phase.browser.mjs`.
 The real-device fixture returns 5,769 ordered candidates for 595 spheres, including all 161 true overlaps,
 with identical pairs and receipts on repetition. The dense refusal test covers a 32-bit scan wrap without
 dispatching pair writes. This is geometric and work evidence. The dynamics, world replay and rendered
 settling fixture are needed before points 5–8 can be scored.
+
+`packages/physics/tests/gpu-rigid-contacts.test.js` covers the native contact response on shipped Wasm.
+An unequal-mass pair conserves momentum and loses 4.5 J at restitution 0.5. A separate fixed-axis plane case
+advances through a halfway hit at 1/120 s and gives the plane a signed 45 N·s reaction. Caller buffers survive
+invalid requests, and a retry reproduces the accepted result. These are closed-form contact controls. The
+GPU candidate and Wasm contact passes now run together in the README example.
+
+The catalog's BREAK-01 exchange has no observed DYN-08 binding in a film on main. The fracture example
+uses the existing rigid-world bodies. The reviewed Inside a Meteorite shot displays a voxel threshold.
 
 Point 2 remains open. Lajeunesse, Monnier and Homsy (2005), Table I and Figure 4(f), report a 45 mm glass-walled
 channel and a 650 g column of nominal 3 mm glass spheres. They measured floor and wall friction separately. The

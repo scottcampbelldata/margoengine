@@ -802,6 +802,14 @@ export const LAZY_FILES = [
   },
   {
     package: '@margoengine/physics',
+    file: 'packages/physics/dist/gpu-rigid-kernel.wasm',
+    label: 'gpu-rigid-kernel.wasm',
+    kind: 'Rust SIMD frictionless sphere contact response',
+    measure: 'file',
+    when: 'loadGpuRigidContactResponse() from the optional /gpu-rigid entry',
+  },
+  {
+    package: '@margoengine/physics',
     file: 'packages/physics/dist/outdoor-sound-kernel.wasm',
     label: 'outdoor-sound-kernel.wasm',
     kind: 'Rust SIMD octave loss and time-of-flight integration',

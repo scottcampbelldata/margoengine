@@ -19533,6 +19533,12 @@ its own output range. Each sphere emits only pairs with a higher row number, so 
 the order in which GPU workgroups run. The index and candidate enumeration were written in Margo from the
 published descriptions. The tests compare the output with independently enumerated small cases.
 
+David Baraff, “Rigid Body Simulation II—Nonpenetration Constraints,” SIGGRAPH course notes, 1997, §8,
+derives the opposing normal impulses from the relative normal velocity and coefficient of restitution.
+For spheres the impulse is central, so the rotational terms vanish. For a fixed plane its inverse mass is zero.
+The sphere-plane time of impact uses the linear signed gap at the beginning of the constant-velocity step.
+[Course notes](https://www.cs.cmu.edu/~baraff/sigcourse/notesd2.pdf).
+
 ### GPU cloth (`@margoengine/physics/gpu-cloth`, SOFT-01, 2026-11-27)
 
 Built from papers and texts only; no engine source was read (three.js's `webgpu_compute_cloth` and Ammo's cloth were

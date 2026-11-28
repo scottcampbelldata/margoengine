@@ -30,9 +30,33 @@ export interface GpuRigidWork {
     readonly candidatePairs: number;
 }
 
+export interface RigidSphereContactResponse {
+    resolve(spheres: Float32Array, velocities: Float64Array, masses: Float64Array, candidatePairs: Uint32Array, restitution?: number): RigidSphereContactResult;
+    sweepPlane(body: Float64Array, axis: 0 | 1 | 2, normalSign: -1 | 1, planeCoordinate: number, dt: number, restitution?: number): RigidSpherePlaneResult;
+}
+
+export interface RigidSphereContactResult {
+    readonly velocities: Float64Array<ArrayBuffer>;
+    readonly testedPairs: number;
+    readonly appliedImpulses: number;
+}
+
+export interface RigidSpherePlaneResult {
+    readonly position: Vec3;
+    readonly velocity: Vec3;
+    readonly hitTime: number | null;
+    readonly wallImpulse: number;
+}
+
 export function createGpuRigidBroadPhase(device: GPUDevice, grid: GpuRigidGrid, { signal }?: GpuRigidOptions): Promise<GpuRigidBroadPhase>;
+
+export function loadGpuRigidContactResponse(options?: {
+    signal?: AbortSignal;
+}): Promise<RigidSphereContactResponse>;
 
 // Not exported from this entry, but used by the exports above:
 
 type Triple = readonly [x: number, y: number, z: number];
+
+type Vec3 = readonly [number, number, number];
 ```

@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22231715,
+  "total": 22233223,
   "history": [
     {
       "date": "2026-10-24",
@@ -16254,6 +16254,12 @@
       "commit": "soft01-gpu-bending",
       "reason": "@margoengine/physics/gpu-cloth 15,170 to 19,641 B gzip (both measured on this tree), ceiling 15,626 to 20,230 B: SOFT-01 point 1, the CPU cloth's measured per-triangle bending on the GPU cloth and a second solver tier, vertex block descent with its start's safeguard (five WGSL passes, their CPU twin's element builder and colourings). A split would load the vertex-block shaders through an async step of its own before a cloth could be made on that solver, which GPUCloth's synchronous construction and setup do not have; the bytes are WGSL and the element builder both solvers share. Core and Stage are unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "dyn-08-frictionless-contact-response",
+      "reason": "DYN-08 @margoengine/physics/gpu-rigid 3646 to 5154 B gzip, ceiling 3902 to 5410 B. Add one lazy native sphere-contact response with validated typed-array packing and signed plane reactions. The Rust compute is a separate 1979 B gzip lazy Wasm asset. Core and stage receive zero bytes.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17144,7 +17150,7 @@
     "@margoengine/physics/foam": 14188,
     "@margoengine/physics/glacier": 6185,
     "@margoengine/physics/gpu-cloth": 20230,
-    "@margoengine/physics/gpu-rigid": 3902,
+    "@margoengine/physics/gpu-rigid": 5410,
     "@margoengine/physics/granular-flow": 6750,
     "@margoengine/physics/granular-mpm": 6045,
     "@margoengine/physics/groundwater": 9531,

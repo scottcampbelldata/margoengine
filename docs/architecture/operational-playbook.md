@@ -3254,7 +3254,9 @@ The optional DYN-08 sphere broad phase uses exact local grid keys, stable radix 
 body from an exclusive scan. The GPU checks the scanned offsets for wrap before allocating or writing pairs.
 `packages/physics/tests/gpu-rigid-broad-phase.browser.mjs` compares 5,769 ordered pairs for 595 spheres with a
 pairwise oracle in Chromium WebGPU. It checks exact reruns and coded refusal before pair writing on a dense
-request whose count exceeds 32-bit range. The phase returns candidates for a later contact solve.
+request whose count exceeds 32-bit range. A separate lazy Rust SIMD pass applies central impulses in that
+order and resolves linear fixed-plane impacts. `packages/physics/tests/gpu-rigid-contacts.test.js` covers the
+shipped Wasm with closed-form momentum, energy, hit-time and wall-impulse checks.
 
 ## 2. Precise GPU mathematics
 

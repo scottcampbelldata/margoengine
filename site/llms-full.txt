@@ -14236,9 +14236,12 @@ and the GPU sorts and enumerates adjacent-cell pairs. Candidate count can grow q
 the same or adjacent cells. The result uses two uint32 words per candidate pair. Device buffer and dispatch limits
 bound the size of a request.
 
-This pass returns possible contacts. It leaves exact contact tests, impact response and integration to the caller.
-Readback requires awaiting the result outside the synchronous `PhysicsWorld.step()` contract. The WebGPU path needs
-a real WebGPU device. Dense-grain measured validation, reciprocal fracture coupling and film evidence remain open.
+Readback requires awaiting the candidates outside the synchronous `PhysicsWorld.step()` contract. The WebGPU
+path needs a real WebGPU device. The optional native contact pass handles one ordered pass of frictionless normal
+impulses at the supplied sphere positions, plus a constant-velocity sweep of a sphere against a fixed axis-aligned
+plane. Coincident centres and initial plane penetration require a corrected pose. The pair pass does not advance
+positions, sweep moving sphere pairs or solve static stacks. Dense-grain measured validation, reciprocal fracture
+coupling and film evidence remain open.
 
 ## Physics world parameters and readings (own solver)
 
