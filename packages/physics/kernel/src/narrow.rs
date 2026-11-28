@@ -792,10 +792,12 @@ impl World {
     /// step: a strike piece's (strike.rs), with the colliders placed where the piece has their bodies (`Window::strike`). The
     /// pair is one `refreshable` allows (no mesh or compound), and it was listed this step, so it meets and is solved, and the
     /// contact filter, if asked, said yes in the step's narrow phase and is not asked again; it writes its own row alone, as on
-    /// a narrow-phase thread. Each new point
-    /// carries what the point it continues had (`store_manifold`), scaled by `ratio`, this piece over the last. A pair found
-    /// apart keeps its row with no points, and its bodies wake next step (`PAIR_WAKES`). A pair whose old points touched or held
-    /// a load is marked `PAIR_STRUCK` for the step's events.
+    /// a narrow-phase thread. A part of a mesh, height field, voxel or compound pair is found again by what it names
+    /// (`collide_part`); no part is made or freed here, as that writes lists every island shares. Each new point
+    /// carries what the point it continues had (`store_manifold`), scaled by `ratio`, this piece over the last. A pair or part
+    /// found apart keeps its row with no points, and its bodies wake next step (`PAIR_WAKES`); the next narrow phase frees such
+    /// a part (`drop_unseen`). A pair or part whose old points touched or held a load is marked `PAIR_STRUCK` for the step's
+    /// events.
     pub(crate) fn refresh_pair(&mut self, row: usize, left: f32, ratio: f32) {
         let (a, b) = (self.uu(PAIR_A, row) as usize, self.uu(PAIR_B, row) as usize);
         let (body_a, body_b) = (self.uu(COLLIDER_BODY, a) as usize, self.uu(COLLIDER_BODY, b) as usize);
@@ -813,15 +815,21 @@ impl World {
             manifold.held[k] = self.uu(CONTACT_ID, row * MANIFOLD + k);
         }
         manifold.feature = self.uu(PAIR_FEATURE, row);
-        let limit = self.contact_limit(a, b, left);
-        self.collide(a, b, limit, &mut manifold);
+        let part = self.uu(PAIR_FLAGS, row) & PAIR_IS_PART != 0;
+        if part {
+            self.collide_part(row, a, b, left, &mut manifold);
+        } else {
+            let limit = self.contact_limit(a, b, left);
+            self.collide(a, b, limit, &mut manifold);
+        }
         self.set_u(PAIR_FEATURE, row, if manifold.count > 0 { manifold.feature } else { 0 });
         if manifold.count == 0 {
             self.drop_pair_contacts(row, body_a, body_b, true);
             self.set_s(PAIR_REL_ROT_W, row, 0.0);
         }
         self.store_manifold(row, body_a, body_b, &manifold, ratio);
-        if self.header().recycle > 0.0 && manifold.count > 0 {
+        // A part is never recycled: its mesh or compound pair is found again whole each step.
+        if self.header().recycle > 0.0 && manifold.count > 0 && !part {
             self.remember_poses(row, body_a, body_b);
         }
     }

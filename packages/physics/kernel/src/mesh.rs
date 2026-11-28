@@ -861,6 +861,68 @@ impl World {
         Motion { travel: velocity(other).sub(velocity(mesh)).scale(dt), turn: turn.scale(dt), arm, axis }
     }
 
+    /// Part `row` of the pair of colliders `a` and `b` found again from where the bodies are now, within the reach of the
+    /// `left` seconds still to go in the step: a strike piece's (strike.rs, `refresh_pair`). The part is read as the narrow
+    /// phase named it: a triangle or cell (PAIR_PART) of a mesh, height field or voxel collider against the other collider
+    /// (`mesh_pair`), or against the compound child in PAIR_SUB (`compound_pair` with a mesh collider); a triangle or cell of
+    /// a compound's mesh child (PAIR_SUB with `MESH_CHILD`) against the collider or child in PAIR_THIRD; a cell of each of
+    /// two grids (PAIR_PART of A's, PAIR_SUB of B's, `voxels_pair`); or a convex child of a compound against the other side
+    /// (B's child in PAIR_PART, A's of two compounds in PAIR_SUB). Each kind's contact limit is the narrow phase's own.
+    pub(crate) fn collide_part(&self, row: usize, a: usize, b: usize, left: f32, out: &mut Manifold) {
+        let (part, sub, third) = (self.uu(PAIR_PART, row), self.uu(PAIR_SUB, row), self.uu(PAIR_THIRD, row));
+        let meshed = self.uu(COLLIDER_SHAPE, a) == SHAPE_TRIMESH || self.uu(COLLIDER_SHAPE, b) == SHAPE_TRIMESH;
+        if !self.has_compound(a, b) {
+            let (mesh_collider, other, other_is_a) = self.mesh_sides(a, b);
+            let limit = self.contact_limit_of(a, b, left) + self.mesh_reach(self.uu(COLLIDER_HULL, mesh_collider) as usize);
+            if self.uu(COLLIDER_SHAPE, other) == SHAPE_TRIMESH {
+                let (ma, mb) = (self.uu(COLLIDER_HULL, a) as usize, self.uu(COLLIDER_HULL, b) as usize);
+                self.collide_cells((ma, part, self.collider_pose(a)), (mb, sub, self.collider_pose(b)), limit, out);
+            } else {
+                self.collide_piece(mesh_collider, other, other_is_a, part, limit, out);
+            }
+            return;
+        }
+        if meshed {
+            let (mesh_collider, _, compound_is_a) = self.mesh_of(a, b);
+            let child = sub as usize;
+            let limit = self.contact_limit_of(child, mesh_collider, left);
+            self.collide_piece(mesh_collider, child, compound_is_a, part, limit, out);
+            return;
+        }
+        if sub != NONE && sub & MESH_CHILD != 0 {
+            // The mesh child is on B's side when it is one of B's: then the other is A's.
+            let (mesh, other) = ((sub & !MESH_CHILD) as usize, third as usize);
+            let other_is_a = self.uu(COLLIDER_BODY, mesh) == self.uu(COLLIDER_BODY, b);
+            let limit = if other_is_a { self.contact_limit_of(other, mesh, left) } else { self.contact_limit_of(mesh, other, left) };
+            self.collide_piece(mesh, other, other_is_a, part, limit, out);
+            return;
+        }
+        let compound = |c: usize| self.uu(COLLIDER_SHAPE, c) == SHAPE_COMPOUND;
+        let (x, y) = match (compound(a), compound(b)) {
+            (true, true) => (sub as usize, part as usize),
+            (true, false) => (part as usize, b),
+            _ => (a, part as usize),
+        };
+        let limit = self.contact_limit_of(x, y, left);
+        self.collide(x, y, limit, out);
+        if (self.uu(COLLIDER_FLAGS, x) | self.uu(COLLIDER_FLAGS, y)) & COLLIDER_CUTS != 0 {
+            self.fix_cut_contacts(x, y, out);
+        }
+    }
+
+    /// Triangle or cell `index` of mesh, height field or voxel collider `mesh_collider` against convex row `other`, as
+    /// `mesh_walk` meets them.
+    fn collide_piece(&self, mesh_collider: usize, other: usize, other_is_a: bool, index: u32, limit: f32, out: &mut Manifold) {
+        let mesh = self.uu(COLLIDER_HULL, mesh_collider) as usize;
+        let pose = self.collider_pose(mesh_collider);
+        if self.is_voxels(mesh) {
+            self.collide_cell(other, other_is_a, mesh, index, pose, limit, out);
+        } else {
+            let motion = self.motion_of(other, mesh_collider);
+            self.collide_triangle(other, other_is_a, mesh, index, pose, limit, motion, out);
+        }
+    }
+
     /// The mesh and the other collider of a mesh pair, and whether the other is the pair's A.
     #[inline(always)]
     fn mesh_sides(&self, a: usize, b: usize) -> (usize, usize, bool) {

@@ -19,8 +19,12 @@
 // carrying what the point it continues held, scaled down to a shorter piece and kept whole going longer. An island that never
 // cuts runs its substeps exactly as before.
 //
-// Only islands whose every pair a piece can find again on its own (no mesh, compound or modified pair, `refreshable`) and that
-// hold no joint, coupling or multibody take pieces; any other island runs its substeps whole, as before. A pair the contact
+// Only islands whose every pair a piece can find again on its own (`refreshable`; no modified pair) and that hold no joint,
+// coupling or multibody take pieces; any other island runs its substeps whole, as before. A mesh, height field, voxel or
+// compound pair's parts are found again one by one by what each names (`collide_part`), on the island's thread: no part is
+// made or freed there, so a triangle, cell or child that held no points when the step began joins at the next step's narrow
+// phase, as a pair does that the broad phase finds (KB-PHYS-CCDKNOCK2). With contact clustering on, a piece finds each
+// part's own points, as a world with clustering off would, and the next step clusters them again. A pair the contact
 // filter is asked about takes pieces too: the filter is asked once a step, on the world, in the step's narrow phase, and a pair
 // the island solves had its yes, which a piece does not ask again (KB-PHYS-CCDKNOCK2). So do kinematic bodies: a piece reads
 // one where it is that far into its substep (`Window::into`), at its velocity and spin over the substep, and counts how fast
@@ -76,14 +80,18 @@ impl World {
     }
 
     /// Whether pair `row` can be found again by a strike piece on its own (`refresh_pair`), on the island's thread: it writes
-    /// its own row alone. A mesh or compound pair makes and frees parts. A pair the contact filter is asked about is one: the
-    /// filter was asked in the step's narrow phase, and a piece does not ask again.
+    /// its own row alone. A part of a mesh, height field, voxel or compound pair is, by what it names (`collide_part`); the pair
+    /// that holds parts never has points of its own to solve. A pair the contact filter is asked about is one too: the filter
+    /// was asked in the step's narrow phase, and a piece does not ask again.
     fn refreshable(&self, row: usize) -> bool {
-        if self.uu(PAIR_FLAGS, row) & PAIR_IS_PART != 0 || self.uu(PAIR_CHILD, row) != crate::world::NONE {
-            return false;
+        if self.uu(PAIR_FLAGS, row) & PAIR_IS_PART != 0 {
+            return true;
         }
         let (a, b) = (self.uu(PAIR_A, row) as usize, self.uu(PAIR_B, row) as usize);
-        self.uu(COLLIDER_SHAPE, a) != SHAPE_TRIMESH && self.uu(COLLIDER_SHAPE, b) != SHAPE_TRIMESH && !self.has_compound(a, b)
+        self.uu(PAIR_CHILD, row) == crate::world::NONE
+            && self.uu(COLLIDER_SHAPE, a) != SHAPE_TRIMESH
+            && self.uu(COLLIDER_SHAPE, b) != SHAPE_TRIMESH
+            && !self.has_compound(a, b)
     }
 
     /// Whether body `at` strikes over a step of `dt`: dynamic, with continuous collision on, and fast enough to move further

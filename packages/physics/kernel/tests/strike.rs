@@ -1,11 +1,12 @@
 // Strike pieces (KB-PHYS-CCDKNOCK1, strike.rs): a spinning steel bar with continuous collision striking a free plate at 300 m/s
 // is knocked sideways by the same speed as on a step fine enough to find its points again, and that speed settles as the
 // substeps rise; an island with nothing to strike steps bit for bit as before. The same holds for a plate the contact filter is
-// asked about and for a kinematic plate, sliding or turning (KB-PHYS-CCDKNOCK2).
+// asked about, for a kinematic plate, sliding or turning, and for a wall of mesh triangles, height field cells or voxels and a
+// compound plate, whose parts are found again (KB-PHYS-CCDKNOCK2).
 use core::sync::atomic::{AtomicU32, Ordering};
 use margoengine_physics_kernel::layout::*;
 use margoengine_physics_kernel::math::*;
-use margoengine_physics_kernel::world::World;
+use margoengine_physics_kernel::world::{NONE, World};
 
 const IDENTITY: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 const DT: f32 = 1.0 / 60.0;
@@ -46,6 +47,14 @@ enum Plate {
     Sliding { spin: f32 },
     /// kinematicPosition, the same slide given as a target every step.
     Targeted,
+    /// A fixed mesh of `quads` by `quads` squares, each two triangles, its face at x = 9.99 where the box plate's near face is.
+    Mesh { quads: usize },
+    /// A fixed height field of 4 by 4 cells, its up axis turned to -x, its face at x = 9.99.
+    HeightField,
+    /// A fixed voxel wall of 1 by 12 by 12 cells, each 2 cm by 1 m by 1 m, at x = 9.99 to 10.01.
+    Voxels,
+    /// Free, a compound of two boxes 6 m tall one above the other.
+    Compound,
 }
 
 /// The kinematic plates' slide, m/s.
@@ -66,14 +75,30 @@ fn world(index: usize, substeps: u32, adaptive: bool, kind: Plate) -> (World, u3
     w.header_mut().adaptive_substeps = adaptive as u32;
     let plate = w
         .add_body(match kind {
-            Plate::Free | Plate::Filtered => DYNAMIC,
+            Plate::Free | Plate::Filtered | Plate::Compound => DYNAMIC,
             Plate::Sliding { .. } => KINEMATIC_VELOCITY,
             Plate::Targeted => KINEMATIC_POSITION,
+            Plate::Mesh { .. } | Plate::HeightField | Plate::Voxels => FIXED,
         })
         .unwrap();
-    w.add_collider(plate, SHAPE_BOX, [0.01, 6.0, 6.0], [0.0; 3], IDENTITY, 1e7).unwrap();
+    let mut x = 9.99;
+    match kind {
+        Plate::Mesh { quads } => mesh_wall(&mut w, plate, quads),
+        Plate::HeightField => height_field_wall(&mut w, plate),
+        Plate::Voxels => voxel_wall(&mut w, plate),
+        Plate::Compound => {
+            let c = w.add_collider(plate, SHAPE_COMPOUND, [0.0; 3], [0.0; 3], IDENTITY, 1e7).unwrap();
+            w.add_compound_part(c, SHAPE_BOX, [0.01, 3.0, 6.0], [0.0, -3.0, 0.0], IDENTITY).unwrap();
+            w.add_compound_part(c, SHAPE_BOX, [0.01, 3.0, 6.0], [0.0, 3.0, 0.0], IDENTITY).unwrap();
+            x = 10.0;
+        }
+        _ => {
+            w.add_collider(plate, SHAPE_BOX, [0.01, 6.0, 6.0], [0.0; 3], IDENTITY, 1e7).unwrap();
+            x = 10.0;
+        }
+    }
     w.update_mass(plate);
-    w.set_pose(plate, v3(10.0, 0.0, 0.0), Q::IDENTITY, true);
+    w.set_pose(plate, v3(x, 0.0, 0.0), Q::IDENTITY, true);
     match kind {
         Plate::Sliding { spin } => {
             w.set_v(LINEAR_X, plate as usize, v3(SLIDE, 0.0, 0.0));
@@ -94,6 +119,72 @@ fn world(index: usize, substeps: u32, adaptive: bool, kind: Plate) -> (World, u3
     w.set_v(LINEAR_X, body as usize, v3(300.0, 0.0, 0.0));
     w.set_v(ANGULAR_X, body as usize, spin);
     (w, plate, body)
+}
+
+/// A mesh of `quads` by `quads` squares 12 m across in the plane x = 0, on `body`.
+fn mesh_wall(w: &mut World, body: u32, quads: usize) {
+    let n = quads;
+    let mut vertices = vec![];
+    for j in 0..=n {
+        for i in 0..=n {
+            vertices.push(v3(0.0, -6.0 + 12.0 * i as f32 / n as f32, -6.0 + 12.0 * j as f32 / n as f32));
+        }
+    }
+    let at = |i: usize, j: usize| (i + (n + 1) * j) as u32;
+    let mut triangles = vec![];
+    for j in 0..n {
+        for i in 0..n {
+            triangles.push([at(i, j), at(i + 1, j), at(i + 1, j + 1)]);
+            triangles.push([at(i, j), at(i + 1, j + 1), at(i, j + 1)]);
+        }
+    }
+    assert!(w.begin_mesh(vertices.len() as u32, triangles.len() as u32));
+    let [_, v0, t0, _, _] = w.header().mesh_rows;
+    for (i, &p) in vertices.iter().enumerate() {
+        w.set_v(MESH_VERTEX_X, v0 as usize + i, p);
+    }
+    for (i, t) in triangles.iter().enumerate() {
+        let row = t0 as usize + i;
+        w.set_u(TRIANGLE_A, row, t[0]);
+        w.set_u(TRIANGLE_B, row, t[1]);
+        w.set_u(TRIANGLE_C, row, t[2]);
+        for k in 0..3 {
+            w.set_u(TRIANGLE_ACROSS_0 + k, row, NONE);
+        }
+    }
+    let mesh = w.end_mesh(vertices.len() as u32, triangles.len() as u32, 0);
+    assert!(mesh >= 0);
+    w.add_collider(body, SHAPE_TRIMESH, [mesh as f32, 0.0, 0.0], [0.0; 3], IDENTITY, 0.0).unwrap();
+}
+
+/// A flat height field of 4 by 4 cells over 12 m on `body`, its up axis turned from y to -x (as `kernel/tests/ccd.rs`).
+fn height_field_wall(w: &mut World, body: u32) {
+    assert!(w.begin_mesh(25, 0));
+    assert!(w.begin_voxels(16));
+    let v0 = w.header().mesh_rows[1] as usize;
+    for c in 0..5 {
+        for r in 0..5 {
+            w.set_v(MESH_VERTEX_X, v0 + r + 5 * c, v3(-6.0 + 3.0 * c as f32, 0.0, -6.0 + 3.0 * r as f32));
+        }
+    }
+    let mesh = w.end_grid(4, 4, 0);
+    assert!(mesh >= 0);
+    let s = core::f32::consts::FRAC_1_SQRT_2;
+    w.add_collider(body, SHAPE_TRIMESH, [mesh as f32, 0.0, 0.0], [0.0; 3], [0.0, 0.0, s, s], 0.0).unwrap();
+}
+
+/// A voxel wall of 1 by 12 by 12 cells, each 2 cm by 1 m by 1 m, from x = 0 to 2 cm and y and z = -6 to 6 m, on `body`.
+fn voxel_wall(w: &mut World, body: u32) {
+    let dims = [1u32, 12, 12];
+    assert!(w.begin_voxels(dims[0] * dims[1] * dims[2]));
+    let first = w.header().mesh_rows[4] as usize;
+    for index in 0..dims[0] * dims[1] * dims[2] {
+        let at = first + (index >> 2) as usize;
+        w.set_u(VOXEL_WORD, at, w.uu(VOXEL_WORD, at) | margoengine_physics_kernel::voxel::CELL_FILLED << (8 * (index & 3)));
+    }
+    let mesh = w.end_voxels([0, -6, -6], dims, v3(0.02, 1.0, 1.0));
+    assert!(mesh >= 0, "grid refused: {mesh}");
+    w.add_collider(body, SHAPE_TRIMESH, [mesh as f32, 0.0, 0.0], [0.0; 3], IDENTITY, 0.0).unwrap();
 }
 
 /// The bullet alone with the free plate, `steps` steps of `dt` at `substeps` substeps: the bullet's sideways speed and spin
@@ -129,8 +220,28 @@ fn fine(index: usize, steps: usize) -> f32 {
 
 /// As `fine`, at plate `kind`.
 fn fine_at(index: usize, steps: usize, kind: Plate) -> f32 {
-    let parts = 32_768;
+    fine_parts(index, steps, kind, 32_768)
+}
+
+/// As `fine_at`, each step cut into `parts`.
+fn fine_parts(index: usize, steps: usize, kind: Plate, parts: usize) -> f32 {
     strike_at(index, DT / parts as f32, steps * parts, 1, false, kind).0
+}
+
+/// Bullets 64, 10, 100 and 150 struck at plate `kind` at 8 substeps are knocked within 10 percent of the fine step (cut into
+/// `parts`), with the two started events of the box plate, and bullet 64 within 10 percent at 16 to 64 substeps.
+fn holds_the_knock(kind: Plate, name: &str, parts: usize) {
+    for index in [64, 10, 100, 150] {
+        let reference = fine_parts(index, 3, kind, parts);
+        let (knock, spin, started) = strike_at(index, DT, 3, 8, true, kind);
+        assert!(near(knock, reference), "{name}, bullet {index}: knocked at {knock} m/s (spin {spin} rad/s) against {reference} on a fine step");
+        assert_eq!(started, 2, "{name}, bullet {index}: {started} started events");
+    }
+    let reference = fine_parts(64, 3, kind, parts);
+    for substeps in [16, 32, 64] {
+        let (knock, _, _) = strike_at(64, DT, 3, substeps, true, kind);
+        assert!(near(knock, reference), "{name}, {substeps} substeps: knocked at {knock} m/s against {reference}");
+    }
 }
 
 /// Within 10 percent of `reference`.
@@ -219,6 +330,54 @@ fn a_filtered_pair_takes_pieces_and_never_asks_the_filter_in_them() {
     assert!(near(knock, reference), "knocked at {knock} m/s against {reference} on a fine step");
 }
 
+#[test]
+fn a_bar_striking_a_mesh_wall_is_knocked_as_on_a_fine_step() {
+    // Before mesh parts took strike pieces bullet 64 left a two-triangle wall at 44.25, 24.65, 10.66 and 17.63 m/s at 8 to 64
+    // substeps, and a wall of 24 by 24 quads at 14.24, 18.51, 11.69 and 11.51, against 63.13 and 61.54 on the fine step.
+    holds_the_knock(Plate::Mesh { quads: 1 }, "two triangles", 32_768);
+    // 1,152 triangles: the fine step is cut into 8,192 parts, as each part walks the mesh's tree.
+    holds_the_knock(Plate::Mesh { quads: 24 }, "24 by 24 quads", 8_192);
+}
+
+#[test]
+fn a_bar_striking_a_height_field_is_knocked_as_on_a_fine_step() {
+    holds_the_knock(Plate::HeightField, "height field", 32_768);
+}
+
+#[test]
+fn a_bar_striking_a_voxel_wall_is_knocked_as_on_a_fine_step() {
+    holds_the_knock(Plate::Voxels, "voxel wall", 32_768);
+}
+
+#[test]
+fn a_bar_striking_a_compound_plate_is_knocked_as_on_a_fine_step() {
+    // Before compound parts took strike pieces bullet 64 left at 44.25, 24.65, 10.67 and 17.63 m/s against 63.20.
+    holds_the_knock(Plate::Compound, "compound", 32_768);
+}
+
+#[test]
+fn with_contact_clustering_on_the_mesh_knock_holds() {
+    // A piece finds each part's own points, as a world with clustering off would; the next step clusters them again.
+    let kind = Plate::Mesh { quads: 24 };
+    let clustered = |index: usize, dt: f32, steps: usize, substeps: u32, adaptive: bool| {
+        let (mut w, _, body) = world(index, substeps, adaptive, kind);
+        w.header_mut().cluster = 0.99;
+        for _ in 0..steps {
+            w.step(dt);
+        }
+        let v = w.v(LINEAR_X, body as usize);
+        sqrt(v.y * v.y + v.z * v.z)
+    };
+    for index in [64, 10] {
+        let parts = 8_192;
+        let reference = clustered(index, DT / parts as f32, 3 * parts, 1, false);
+        for substeps in [8, 64] {
+            let knock = clustered(index, DT, 3, substeps, true);
+            assert!(near(knock, reference), "bullet {index}, {substeps} substeps, clustered: knocked at {knock} m/s against {reference}");
+        }
+    }
+}
+
 /// A cylinder 0.3 m in radius rolling at 30 m/s on a floor, its axis along Z, with or without continuous collision: the
 /// poses of 120 steps, as bits.
 fn rolling(ccd: bool) -> Vec<[u32; 7]> {
@@ -258,10 +417,19 @@ fn a_rolling_ccd_cylinder_takes_no_strike_piece() {
 #[test]
 #[ignore]
 fn print_the_knocks() {
-    let kinds = [("free", Plate::Free), ("kinematicVelocity", Plate::Sliding { spin: 0.0 }), ("kinematicPosition", Plate::Targeted)];
-    for (name, kind) in kinds {
+    let kinds = [
+        ("free", Plate::Free, 32_768),
+        ("kinematicVelocity", Plate::Sliding { spin: 0.0 }, 32_768),
+        ("kinematicPosition", Plate::Targeted, 32_768),
+        ("two triangles", Plate::Mesh { quads: 1 }, 32_768),
+        ("24 by 24 quads", Plate::Mesh { quads: 24 }, 8_192),
+        ("height field", Plate::HeightField, 32_768),
+        ("voxel wall", Plate::Voxels, 32_768),
+        ("compound", Plate::Compound, 32_768),
+    ];
+    for (name, kind, parts) in kinds {
         for index in [64, 10, 100, 150] {
-            let fine = fine_at(index, 3, kind);
+            let fine = fine_parts(index, 3, kind, parts);
             let at: Vec<String> = [8u32, 16, 32, 64].iter().map(|&n| format!("{:.2}", strike_at(index, DT, 3, n, true, kind).0)).collect();
             println!("{name}, bullet {index}: fine {fine:.2} m/s, default {}", at.join(", "));
         }

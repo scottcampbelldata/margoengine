@@ -198,8 +198,9 @@ fn bars(w: &mut World, z: f32, k: usize) {
 }
 
 /// Plates of the kinds that take strike pieces since KB-PHYS-CCDKNOCK2, each struck by bars: a kinematicVelocity plate closing
-/// at 20 m/s and turning, and a kinematicPosition plate moving to a target. Their islands read the plates where each piece has
-/// them (`Window::into`).
+/// at 20 m/s and turning, a kinematicPosition plate moving to a target, a fixed mesh wall of 8 by 8 quads and a free compound
+/// plate of two halves. Their islands read the plates where each piece has them (`Window::into`) and find the mesh's and the
+/// compound's parts again by what each names (`collide_part`).
 fn struck_plates(w: &mut World) {
     let mover = w.add_body(KINEMATIC_VELOCITY).unwrap();
     w.add_collider(mover, SHAPE_BOX, [0.01, 2.0, 2.0], [0.0; 3], IDENTITY, 0.0).unwrap();
@@ -212,6 +213,48 @@ fn struck_plates(w: &mut World) {
     w.set_v(POSITION_X, lift as usize, v3(40.0, 4.0, -44.0));
     w.set_v(TARGET_X, lift as usize, v3(39.7, 4.0, -44.0));
     bars(w, -44.0, 4);
+    let wall = w.add_body(FIXED).unwrap();
+    let n = 8usize;
+    let mut vertices = vec![];
+    for j in 0..=n {
+        for i in 0..=n {
+            vertices.push(v3(0.0, -2.0 + 4.0 * i as f32 / n as f32, -2.0 + 4.0 * j as f32 / n as f32));
+        }
+    }
+    let at = |i: usize, j: usize| (i + (n + 1) * j) as u32;
+    let mut triangles = vec![];
+    for j in 0..n {
+        for i in 0..n {
+            triangles.push([at(i, j), at(i + 1, j), at(i + 1, j + 1)]);
+            triangles.push([at(i, j), at(i + 1, j + 1), at(i, j + 1)]);
+        }
+    }
+    assert!(w.begin_mesh(vertices.len() as u32, triangles.len() as u32));
+    let [_, v0, t0, _, _] = w.header().mesh_rows;
+    for (i, &p) in vertices.iter().enumerate() {
+        w.set_v(MESH_VERTEX_X, v0 as usize + i, p);
+    }
+    for (i, t) in triangles.iter().enumerate() {
+        let row = t0 as usize + i;
+        w.set_u(TRIANGLE_A, row, t[0]);
+        w.set_u(TRIANGLE_B, row, t[1]);
+        w.set_u(TRIANGLE_C, row, t[2]);
+        for k in 0..3 {
+            w.set_u(TRIANGLE_ACROSS_0 + k, row, margoengine_physics_kernel::world::NONE);
+        }
+    }
+    let mesh = w.end_mesh(vertices.len() as u32, triangles.len() as u32, 0);
+    assert!(mesh >= 0);
+    w.add_collider(wall, SHAPE_TRIMESH, [mesh as f32, 0.0, 0.0], [0.0; 3], IDENTITY, 0.0).unwrap();
+    w.set_pose(wall, v3(40.0, 4.0, -32.0), Q::IDENTITY, false);
+    bars(w, -32.0, 2);
+    let halves = w.add_body(DYNAMIC).unwrap();
+    let c = w.add_collider(halves, SHAPE_COMPOUND, [0.0; 3], [0.0; 3], IDENTITY, 1e5).unwrap();
+    w.add_compound_part(c, SHAPE_BOX, [0.01, 1.0, 2.0], [0.0, -1.0, 0.0], IDENTITY).unwrap();
+    w.add_compound_part(c, SHAPE_BOX, [0.01, 1.0, 2.0], [0.0, 1.0, 0.0], IDENTITY).unwrap();
+    w.update_mass(halves);
+    w.set_v(POSITION_X, halves as usize, v3(40.0, 4.0, -50.0));
+    bars(w, -50.0, 5);
 }
 
 #[test]

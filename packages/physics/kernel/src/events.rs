@@ -200,10 +200,14 @@ impl World {
                 self.set_u(PAIR_FLAGS, row, flags & !PAIR_STRUCK);
             }
             let flags = flags & !PAIR_STRUCK;
-            // A mesh pair speaks for its parts.
+            // A mesh pair speaks for its parts, a part a strike piece found again (`PAIR_STRUCK`) included.
             let mut part = row as u32;
             while part != NONE {
                 let p = part as usize;
+                if p != row && self.uu(PAIR_FLAGS, p) & PAIR_STRUCK != 0 {
+                    self.set_u(PAIR_FLAGS, p, self.uu(PAIR_FLAGS, p) & !PAIR_STRUCK);
+                    now = true;
+                }
                 for k in 0..self.uu(PAIR_CONTACTS, p) as usize {
                     let at = p * MANIFOLD + k;
                     now = now || self.s(CONTACT_SEPARATION, at) <= 0.0 || self.s(CONTACT_NORMAL_IMPULSE, at) > 0.0;

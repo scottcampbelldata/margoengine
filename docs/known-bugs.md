@@ -1328,7 +1328,7 @@ both registry mirrors and the snapshot fingerprint.
   within 10 percent at 8 to 64 substeps; a CCD cylinder rolling at 30 m/s steps bit for bit as one without CCD, so it takes
   no piece), `kernel/tests/threads.rs` (two plates struck by spinning CCD bars, the same bits on 1, 2, 4 and 8 threads).
 
-### Open 2026-11-28: a tumbling CCD body in an island with a joint, a mesh, a compound or a modified pair still strikes on the step's points (KB-PHYS-CCDKNOCK2, physics kernel, contacts)
+### Open 2026-11-28: a tumbling CCD body in an island with a joint, a coupling, a multibody or a modified pair still strikes on the step's points (KB-PHYS-CCDKNOCK2, physics kernel, contacts)
 
 - **Repro:** the KB-PHYS-CCDKNOCK1 scene (`kernel/tests/strike.rs`, bullet 64 of seed 9) with the plate as a two-triangle mesh,
   a compound of two boxes, hinged to a fixed post, or with a contact modifier that changes nothing: `strike_bound` gives such
@@ -1357,14 +1357,40 @@ both registry mirrors and the snapshot fingerprint.
   | kinematicVelocity, sliding and turning at 3 rad/s | 64 | not settled (15.4 to 19.2) | 17.66, 8.38, 12.81, 9.30 | 17.92, 17.66, 18.50, 18.57 |
   | free plate, a contact filter that says yes | 64 | 63.20 | 44.25, 24.65, 10.66, 17.63 | 60.87, 62.49, 62.22, 62.21 (the unfiltered bits) |
 
-- **Still open:** mesh, height field, voxel and compound pairs (stage 1b: their parts found again by key on the island's
-  thread), modified pairs (stage 1c: islands with one solved on the world), and islands with a joint, coupling or multibody
-  (stage 2a). A joint on the striking bar itself has no settled fine reference yet (planner's probe: a ball 0.1 m off the bar's
+- **Fixed in part (stage 1b, 2026-11-29, lane P):** mesh, height field, voxel and compound pairs take pieces. A piece finds
+  each of their parts again by what the part names (`mesh.rs` `collide_part`: a triangle or cell against the other collider
+  or a compound child, a cell of each of two grids, a compound child against the other side), on the island's thread; no
+  part is made or freed there, as that writes lists every island shares, so a triangle, cell or child that held no points
+  when the step began joins at the next step's narrow phase (the step's narrow phase already makes a part for every one
+  within the whole step's reach). A part found apart keeps its row, wakes its bodies next step and is freed by the next
+  narrow phase; a part a piece struck is marked `PAIR_STRUCK` and speaks for its pair's events (`events.rs`). With contact
+  clustering on, a piece solves each part's own points and the next step clusters them again. Knock in m/s at 8, 16, 32
+  and 64 substeps (`kernel/tests/strike.rs`, `print_the_knocks`; fine = 1 substep at 1/(60 x 32,768) s, 8,192 parts for
+  the 24 x 24 wall):
+
+  | plate | bullet | fine | before | after |
+  |---|---|---|---|---|
+  | fixed mesh, two triangles | 64 | 63.13 | 44.25, 24.65, 10.66, 17.63 | 60.42, 62.04, 62.01, 62.13 |
+  | fixed mesh, 24 x 24 quads (1,152 triangles) | 64 | 61.54 | 14.24, 18.51, 11.69, 11.51 | 60.99, 62.66, 62.50, 62.92 |
+  | fixed height field, 4 x 4 cells | 64 | 63.20 | 14.29, 17.14, 10.66, 17.61 | 60.36, 62.80, 62.27, 62.19 |
+  | fixed voxel wall, 1 x 12 x 12 cells | 64 | 63.13 | 44.25, 24.66, 10.66, 17.63 | 60.05, 61.72, 61.36, 60.19 |
+  | free compound of two boxes | 64 | 63.20 | 44.25, 24.65, 10.67, 17.63 | 60.87, 62.49, 62.23, 62.21 |
+  | every plate above | 10, 100, 150 | 61.10 to 72.58 | | within 3.7 percent at every count |
+
+  The 24 x 24 wall with clustering on knocked bullet 64 at 5.11 against 61.58 at 8 substeps before; it now holds the 10
+  percent bar at 8 and 64 substeps for bullets 64 and 10.
+- **Still open:** modified pairs (stage 1c: islands with one solved on the world), and islands with a joint, coupling or
+  multibody (stage 2a). A joint on the striking bar itself has no settled fine reference yet (planner's probe: a ball 0.1 m off the bar's
   centre gives 59.8 to 46.5 m/s from 4,096 to 131,072 fine parts) and will move to its own entry.
 - **Regression (stage 1a):** `packages/physics/kernel/tests/strike.rs` (`a_bar_striking_a_sliding_kinematic_plate_is_knocked_as_on_a_fine_step`,
   `a_bar_striking_a_sliding_turning_kinematic_plate_settles`, `a_filtered_pair_takes_pieces_and_never_asks_the_filter_in_them`),
   `kernel/tests/threads.rs` (a sliding, turning kinematicVelocity plate and a kinematicPosition plate struck by bars, the same
   bits on 1, 2, 4 and 8 threads).
+- **Regression (stage 1b):** `packages/physics/kernel/tests/strike.rs` (`a_bar_striking_a_mesh_wall_is_knocked_as_on_a_fine_step`,
+  `a_bar_striking_a_height_field_is_knocked_as_on_a_fine_step`, `a_bar_striking_a_voxel_wall_is_knocked_as_on_a_fine_step`,
+  `a_bar_striking_a_compound_plate_is_knocked_as_on_a_fine_step`, each with the box plate's two started events;
+  `with_contact_clustering_on_the_mesh_knock_holds`), `kernel/tests/threads.rs` (bars striking a mesh wall and a compound
+  of two halves, the same bits on 1, 2, 4 and 8 threads).
 
 ### Open 2026-11-28: a light free plate struck by a spinning CCD bar is knocked 10 percent under the fine step at 64 substeps (KB-PHYS-LIGHTPLATE1, physics kernel, contacts)
 

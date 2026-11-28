@@ -422,7 +422,7 @@ impl World {
     /// its B, with the ghost rule of the cell's exposed faces.
     #[allow(clippy::too_many_arguments)]
     #[inline(never)]
-    fn collide_cell(&self, other: usize, other_is_a: bool, mesh: usize, index: u32, pose: Pose, limit: f32, out: &mut Manifold) {
+    pub(crate) fn collide_cell(&self, other: usize, other_is_a: bool, mesh: usize, index: u32, pose: Pose, limit: f32, out: &mut Manifold) {
         out.count = 0;
         let (cell, half) = self.cell_pose(mesh, index, pose);
         let mut data = BoxData::new();
@@ -496,7 +496,7 @@ impl World {
     /// ghost rule of both cells.
     #[allow(clippy::too_many_arguments)]
     #[inline(never)]
-    fn collide_cells(&self, (ma, ia, pa): (usize, u32, Pose), (mb, ib, pb): (usize, u32, Pose), limit: f32, out: &mut Manifold) {
+    pub(crate) fn collide_cells(&self, (ma, ia, pa): (usize, u32, Pose), (mb, ib, pb): (usize, u32, Pose), limit: f32, out: &mut Manifold) {
         out.count = 0;
         let (cell_a, half_a) = self.cell_pose(ma, ia, pa);
         let (cell_b, half_b) = self.cell_pose(mb, ib, pb);
