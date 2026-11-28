@@ -143,12 +143,18 @@ await build({
         breakable: resolve(root, 'src/breakable/index.ts'),
         'debug-view': resolve(root, 'src/debug-view.ts'),
         'gpu-cloth': resolve(root, 'src/gpu-cloth.ts'),
+        'gpu-rigid': resolve(root, 'src/gpu-rigid/index.ts'),
       },
       formats: ['es'],
       fileName: (_, entry) => `${entry}.js`,
     },
     rollupOptions: {
-      external: packageExternal(root, ['@margoengine/core', '@margoengine/core/extension', '@margoengine/lines']),
+      external: packageExternal(root, [
+        '@margoengine/compute',
+        '@margoengine/core',
+        '@margoengine/core/extension',
+        '@margoengine/lines',
+      ]),
     },
   },
 });

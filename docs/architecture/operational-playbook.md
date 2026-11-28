@@ -3250,6 +3250,12 @@ Replay: `packages/physics/tests/replay-scene.js` runs two 10,000-step scenes, on
 
 Missing: everything beyond free motion. Bit equality is proved on one Windows x86-64 PC, in Node, native code, Chromium 156 and Firefox 157 (LIM-366); Safari, ARM and a second machine are not (section 5). Nothing is timed yet: the kernel's speed against Rapier waits for the quiet pass.
 
+The optional DYN-08 sphere broad phase uses exact local grid keys, stable radix order and one output slice per
+body from an exclusive scan. The GPU checks the scanned offsets for wrap before allocating or writing pairs.
+`packages/physics/tests/gpu-rigid-broad-phase.browser.mjs` compares 5,769 ordered pairs for 595 spheres with a
+pairwise oracle in Chromium WebGPU. It checks exact reruns and coded refusal before pair writing on a dense
+request whose count exceeds 32-bit range. The phase returns candidates for a later contact solve.
+
 ## 2. Precise GPU mathematics
 
 WGSL permits large builtin errors and floating-point reassociation. `packages/shared/precise-math.js` provides 19 f32

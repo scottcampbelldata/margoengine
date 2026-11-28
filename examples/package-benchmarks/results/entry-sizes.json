@@ -15865,6 +15865,10 @@
         "raw": 47713,
         "gzip": 16406
       },
+      "./gpu-rigid": {
+        "raw": 8912,
+        "gzip": 3646
+      },
       "./boundary-layer": {
         "raw": 14370,
         "gzip": 5705

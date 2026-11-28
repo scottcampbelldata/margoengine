@@ -1359,7 +1359,7 @@ console.log(meshes.length);
 ## No bundler: an import map from a CDN
 
 Every entry is a plain ES module, so a page can load Margo straight from a CDN with an import map.
-`margoengine/dist/importmap.json` maps every `margoengine` and `@margoengine/*` entry (3,506 of them) to jsDelivr;
+`margoengine/dist/importmap.json` maps every `margoengine` and `@margoengine/*` entry (3,508 of them) to jsDelivr;
 copy it into the page, or only the lines your imports reach:
 
 ```html
@@ -14227,6 +14227,18 @@ The block solver is the 3D default (2026-11-25): each contact manifold's two to 
 `FilmClock` (`@margoengine/math/clock`): frame rates and sub-frame offsets are fractions of whole numbers below 2^31, a frame is a whole number up to 2^53 - 1, and a tick count past the safe integers (2^53 - 1) throws a `RangeError` instead of rounding; at 7,680 Hz that is about 37,000 years of film. `time` is a double for display and uniforms; tick counts and `alpha` are exact. Proof: `packages/math/test/clock.test.js`.
 
 `VFXOptions.clock` (`@margoengine/vfx`): an effect given a `FilmClock` steps in ticks of 1/120 s and runs every tick it owes in the next drawn frame, one simulation pass each, so a seek or a hidden stretch of T seconds costs 120 T passes in one frame (no cap, so no time is dropped and no `settle()` is needed). A 60 fps frame runs two passes where it ran one. Births from `burst()` are born in the first tick of the next drawn frame, so a burst asked between two frames lands on the tick the next frame reaches first. `Flame`, `Smoke`, `FireFront`, `BlownSand`, clouds and gunfire keep their own frame-delta clocks for now. Proof: `packages/vfx/test/film-clock.test.js`, `packages/vfx/test/film-clock-check.mjs`.
+
+## GPU sphere candidate search (DYN-08)
+
+`@margoengine/physics/gpu-rigid` builds candidate pairs from interleaved float32 sphere centres and radii inside a
+local, axis-aligned grid. The cell width covers the largest diameter in the batch. The CPU assigns cell indices
+and the GPU sorts and enumerates adjacent-cell pairs. Candidate count can grow quadratically when many bodies occupy
+the same or adjacent cells. The result uses two uint32 words per candidate pair. Device buffer and dispatch limits
+bound the size of a request.
+
+This pass returns possible contacts. It leaves exact contact tests, impact response and integration to the caller.
+Readback requires awaiting the result outside the synchronous `PhysicsWorld.step()` contract. The WebGPU path needs
+a real WebGPU device. Dense-grain measured validation, reciprocal fracture coupling and film evidence remain open.
 
 ## Physics world parameters and readings (own solver)
 

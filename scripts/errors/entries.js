@@ -8,6 +8,14 @@
 /** @type {{id: string, title: string, kind: 'code' | 'family', messages: string[], cause: string, fix: string}[]} */
 export const entries = [
   {
+    kind: 'family',
+    id: 'gpu-rigid',
+    title: '@margoengine/physics/gpu-rigid: GPU sphere candidate search',
+    messages: [],
+    cause: 'The grid, sphere rows, device or result size could not be used for collision candidate search.',
+    fix: 'Use a live WebGPU device and finite local sphere rows whose centres are inside the grid. Set the cell width to at least the largest diameter and reduce the batch if it exceeds device limits.',
+  },
+  {
     id: 'gpu-cloth',
     title: '@margoengine/physics/gpu-cloth: cloth stepped on the GPU',
     kind: 'family',

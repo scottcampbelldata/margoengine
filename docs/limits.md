@@ -9465,6 +9465,18 @@ The block solver is the 3D default (2026-11-25): each contact manifold's two to 
 
 `VFXOptions.clock` (`@margoengine/vfx`): an effect given a `FilmClock` steps in ticks of 1/120 s and runs every tick it owes in the next drawn frame, one simulation pass each, so a seek or a hidden stretch of T seconds costs 120 T passes in one frame (no cap, so no time is dropped and no `settle()` is needed). A 60 fps frame runs two passes where it ran one. Births from `burst()` are born in the first tick of the next drawn frame, so a burst asked between two frames lands on the tick the next frame reaches first. `Flame`, `Smoke`, `FireFront`, `BlownSand`, clouds and gunfire keep their own frame-delta clocks for now. Proof: `packages/vfx/test/film-clock.test.js`, `packages/vfx/test/film-clock-check.mjs`.
 
+## GPU sphere candidate search (DYN-08)
+
+`@margoengine/physics/gpu-rigid` builds candidate pairs from interleaved float32 sphere centres and radii inside a
+local, axis-aligned grid. The cell width covers the largest diameter in the batch. The CPU assigns cell indices
+and the GPU sorts and enumerates adjacent-cell pairs. Candidate count can grow quadratically when many bodies occupy
+the same or adjacent cells. The result uses two uint32 words per candidate pair. Device buffer and dispatch limits
+bound the size of a request.
+
+This pass returns possible contacts. It leaves exact contact tests, impact response and integration to the caller.
+Readback requires awaiting the result outside the synchronous `PhysicsWorld.step()` contract. The WebGPU path needs
+a real WebGPU device. Dense-grain measured validation, reciprocal fracture coupling and film evidence remain open.
+
 ## Physics world parameters and readings (own solver)
 
 `maxCcdSubsteps` is 0 (CCD off for the world) or any number that runs the one pass a step takes: the sweep resolves a body's whole step in that pass, so 2 or more is the same as 1, where Rapier uses the substeps to carry on after a first impact. `lengthUnit` scales the contact reach, the allowed penetration, the push-out speeds and the sleep speed only; the kernel's other constants (the CCD touch distance of 1 mm, the hull skin) stay in metres, so a world in kilometres or smaller than centimetres needs its own check. `timing` is wall-clock milliseconds from `performance.now()`, with the step and seven phases; it is not part of a snapshot, so a restored world reads the last step it ran, and Rapier's finer solver timers are not split out. `forEachActiveBody` lists awake dynamic bodies and moving kinematic ones as the solver's awake list holds them, in its order, not the order of creation. A vehicle's `rollInfluence` (default 0.1) moves the point its sideways grip pushes at toward the centre of mass: a car with the default does not tip over in a bend, where a value of 1 (the physical one) rolls a light, grippy car. A body whose only collider is switched off keeps its mass in the own solver and falls; Rapier works the mass out again and leaves the massless body where it is.

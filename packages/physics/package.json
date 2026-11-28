@@ -91,6 +91,7 @@
     "test:gpu:resistive-soil-workers": "cd ../.. && node packages/physics/tests/resistive-soil-workers.browser.mjs",
     "test:gpu:terramechanics": "cd ../.. && node packages/physics/tests/terramechanics.browser.mjs",
     "test:gpu:wing-lattice-workers": "cd ../.. && node packages/physics/tests/wing-lattice-workers.browser.mjs",
+    "test:gpu:gpu-rigid-broad-phase": "cd ../.. && node scripts/run-with-timeout.mjs --max=3 -- node packages/physics/tests/gpu-rigid-broad-phase.browser.mjs",
     "test:gpu:sail-workers": "cd ../.. && node scripts/run-with-timeout.mjs --max=2 -- node packages/physics/tests/sail-workers.browser.mjs",
     "test:gpu:sail-film": "cd ../.. && node scripts/run-with-timeout.mjs --max=3 -- node packages/physics/tests/sail-film.browser.mjs && node scripts/run-with-timeout.mjs --max=3 -- node packages/physics/tests/sail-film.browser.mjs --compat",
     "test:gpu:aero-mobile": "cd ../.. && node packages/physics/tests/aero-mobile.browser.mjs && node packages/physics/tests/aero-mobile.browser.mjs --compat",
@@ -456,6 +457,10 @@
       "types": "./dist/gpu-cloth.d.ts",
       "import": "./dist/gpu-cloth.js"
     },
+    "./gpu-rigid": {
+      "types": "./dist/gpu-rigid/index.d.ts",
+      "import": "./dist/gpu-rigid.js"
+    },
     "./boundary-layer": {
       "types": "./dist/boundary-layer/index.d.ts",
       "import": "./dist/boundary-layer.js"
@@ -469,10 +474,14 @@
     "@margoengine/math": "^1.0.0"
   },
   "peerDependencies": {
+    "@margoengine/compute": "^1.0.0",
     "@margoengine/core": "^1.0.0",
     "@margoengine/lines": "^1.0.0"
   },
   "peerDependenciesMeta": {
+    "@margoengine/compute": {
+      "optional": true
+    },
     "@margoengine/lines": {
       "optional": true
     }

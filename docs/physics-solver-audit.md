@@ -276,6 +276,26 @@ An unsteady shed wake, meaningful post-stall lift, measured cambered-sail agreem
   allowance of roughly 0.16–0.18 ms. Predictions are consistently 0.042–0.133 ms early. The one
   scene validates early reflection timing. Independent amplitude, late decay and further rooms remain open.
 
+### DYN-08 validation research
+
+The GPU broad-phase increment is covered by `packages/physics/tests/gpu-rigid-broad-phase.browser.mjs`.
+The real-device fixture returns 5,769 ordered candidates for 595 spheres, including all 161 true overlaps,
+with identical pairs and receipts on repetition. The dense refusal test covers a 32-bit scan wrap without
+dispatching pair writes. This is geometric and work evidence. The dynamics, world replay and rendered
+settling fixture are needed before points 5–8 can be scored.
+
+Point 2 remains open. Lajeunesse, Monnier and Homsy (2005), Table I and Figure 4(f), report a 45 mm glass-walled
+channel and a 650 g column of nominal 3 mm glass spheres. They measured floor and wall friction separately. The
+overlaid deposit traces give useful profile depths, but the plot does not resolve repeat scatter for the 3 mm
+material. The research did not find a published model error for this exact apparatus and release.
+[Experiment](https://www.ipgp.fr/~lajeunes/download/2005-pof-slumping.pdf).
+
+Rousseau et al. (2023), Table 2, report measured horizontal runout of 0.18 ± 0.01 m against a model result of
+0.19 m, and measured settling time of 0.99 ± 0.02 s against 0.87 s. This experiment uses nominal 0.5 mm beads
+over an erodible bed. Reproducing its original setup would exceed 4 agent hours and needs a separate contact
+and bed validation item. Its measurement scatter and model errors apply to that setup alone.
+[Published model comparison](https://doi.org/10.1017/jfm.2023.835).
+
 ### DYN-05 four-point pass
 
 - Point 5 (`59abbb0f64`). `packages/physics/tests/coupling/rail.test.js` verifies equal projected

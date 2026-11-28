@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22223209,
+  "total": 22227111,
   "history": [
     {
       "date": "2026-10-24",
@@ -16242,6 +16242,12 @@
       "commit": "HEAD",
       "reason": "FIRE-05 hot gas field for FIRE-03 and the fireball",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "dyn-08-gpu-sphere-candidates",
+      "reason": "DYN-08 @margoengine/physics/gpu-rigid adds 3646 B gzip (new optional entry, ceiling 3902 B) for exact signed cell indexing and deterministic GPU candidate counting and scatter. One entry keeps grid validation and dispatch together. The compute peer loads lazily. Core and stage receive zero bytes.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17132,6 +17138,7 @@
     "@margoengine/physics/foam": 14188,
     "@margoengine/physics/glacier": 6185,
     "@margoengine/physics/gpu-cloth": 15626,
+    "@margoengine/physics/gpu-rigid": 3902,
     "@margoengine/physics/granular-flow": 6750,
     "@margoengine/physics/granular-mpm": 6045,
     "@margoengine/physics/groundwater": 9531,

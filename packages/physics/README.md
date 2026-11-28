@@ -1239,6 +1239,35 @@ for (let i = 0; i < 600; i++) physics.step();
 console.log(Math.abs(hose.particlePosition(30)[0]) > 0.05); // true: the swell's orbits sway its free end
 ```
 
+### GPU sphere candidate search (`@margoengine/physics/gpu-rigid`)
+
+Find possible sphere contacts on a WebGPU device. The grid is local and axis-aligned. Pass its lower corner
+in metres as `origin`, positive cell counts as `cells` and its cell width in metres as `cellWidth`. A sphere
+centre belongs to the grid when it is on or above each lower face and below each upper face. Each diameter must
+fit the cell width. These grid settings are required.
+
+```ts
+import { createGpuRigidBroadPhase } from '@margoengine/physics/gpu-rigid';
+
+const adapter = await navigator.gpu.requestAdapter();
+if (!adapter) throw new Error('Open this example in a browser with WebGPU.');
+const device = await adapter.requestDevice();
+try {
+  using search = await createGpuRigidBroadPhase(device, {
+    origin: [-2, -2, -2], cells: [4, 4, 4], cellWidth: 1,
+  });
+  const spheres = new Float32Array([0, 0, 0, 0.3, 0.5, 0, 0, 0.3]);
+  const { pairs } = await search.candidates(spheres);
+  console.log([...pairs]); // [0, 1]
+} finally {
+  device.destroy();
+}
+```
+
+Pass a `Float32Array` of [x, y, z, radius] rows. Returned pairs use zero-based row indices, with the lower
+index first. Run exact overlap tests on those pairs before applying contact response. Pass an optional
+`AbortSignal` to the factory or each query as `{ signal }` to cancel a wait. Dispose the search when finished.
+
 ### GPU cloth (`@margoengine/physics/gpu-cloth`)
 
 The same cloth description, stepped in compute on WebGPU and drawn straight from the buffer the compute writes: thousands of particles a frame with no readback and no upload. Build it with `SoftBodyDesc.cloth`, `clothAnisotropic` or `trimesh` (its particles, masses, pins, edges, bend edges, damping, gravity scale and radius carry over) and pick where it runs: `soft.create(desc)` on the CPU, `GPUCloth.attach(engine, desc)` on the GPU.

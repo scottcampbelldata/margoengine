@@ -19517,6 +19517,22 @@ code was read.
   + ...) / D^2, so the turning stiffness must not fall short of the pull's, whence the parent's arm l / 2 + s, the stretch s
   turning with the parent along whose axis it runs. The measurements of the rod probes (energy by a mode's amplitude
   sqrt(q^2 + (q' / w)^2) from the links' own positions and speeds) are recorded with KB-PHYS-RODENERGY1.
+### GPU sphere candidate search (`@margoengine/physics/gpu-rigid`, DYN-08)
+
+- Scott Le Grand, “Broad-Phase Collision Detection with CUDA,” *GPU Gems 3*, 2007, sections 32.1–32.2.
+  A uniform grid and stable key ordering restrict the search to nearby objects. Sphere centres occupy one cell each.
+  A cell at least as wide as the largest sphere diameter bounds the search to the adjacent cells on all three axes.
+  [Chapter](https://developer.nvidia.com/gpugems/gpugems3/part-v-physics-simulation/chapter-32-broad-phase-collision-detection-cuda).
+- Fuchang Liu, Takahiro Harada, Young J. Lee and Young J. Kim, “Real-Time Collision Culling of a Million Bodies on
+  Graphics Processing Units,” *ACM Transactions on Graphics*, 2010. Their GPU sweep-and-prune comparison gives a
+  more general alternative when one cell width is a poor fit for the shape distribution.
+  [Paper](https://doi.org/10.1145/1866158.1866180).
+
+GPU sorting preserves the input row order within each cell. Counting pairs and scanning the counts assign each sphere
+its own output range. Each sphere emits only pairs with a higher row number, so the result order is independent of
+the order in which GPU workgroups run. The index and candidate enumeration were written in Margo from the
+published descriptions. The tests compare the output with independently enumerated small cases.
+
 ### GPU cloth (`@margoengine/physics/gpu-cloth`, SOFT-01, 2026-11-27)
 
 Built from papers and texts only; no engine source was read (three.js's `webgpu_compute_cloth` and Ammo's cloth were
