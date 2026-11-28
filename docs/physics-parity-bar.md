@@ -250,8 +250,13 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
   triangle's curvature tensor, a plate with no Poisson coupling, solved exactly with the threads), on the exact heavy
   elastica to (cell / length)^2 and within the KES-FB2 face and back band of FAST's measured cantilever in seven of the eight
   directions of four woven fabrics (linen's warp outside, `tests/soft-bending.test.js`); KB-SOFT-LASHCONTACT1 is fixed
-  (41edc7d44). Open against the eight points: (1) one option choosing XPBD or vertex block descent on the GPU cloth (VBD
-  is on the CPU cloth only) and the measured bending on the GPU cloth (bend edges there); (2) the Cusick drape
+  (41edc7d44). Point 1 closed 2026-11-28: one choice on both backends, `setSolver('constraints' | 'vertex-block')` on the
+  CPU cloth and `solver: 'constraints' | 'vertex-block'` on the GPU cloth (default `'constraints'`, the fast tier;
+  `'vertex-block'` the high-fidelity tier), the GPU cloth bending by the CPU cloth's measured per-triangle curvature
+  elements, each tier validated on the exact heavy elastica (`tests/gpu-cloth-bending.test.js`, `tests/soft-bending.test.js`:
+  the vertex-block tier within (cell / length)^2 at the defaults on both backends, the GPU XPBD tier's error second order in
+  the substep and extrapolating onto it), and the CPU vertex-block cantilever's 64.7 degrees fixed (KB-SOFT-VBDBEND1).
+  Open against the eight points: (2) the Cusick drape
   coefficient (no published set with weight, KES-FB2 B and drape coefficient together was found on 2026-11-27); (4) the GPU cloth's
   ties to dynamic bodies are one way: two-way ties were built and measured (momentum to 2e-5 at 8 substeps) but a box
   hung on a stiff strip rings and grows, because the body's turn answers a frame late; it needs the body's inertia in the

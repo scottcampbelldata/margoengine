@@ -2,7 +2,7 @@
 <script type="module">
 import { Engine } from '/packages/core/dist/index.js';
 import { GPUCloth, clothStateHash } from '/packages/physics/dist/gpu-cloth.js';
-import { SoftBodyDesc } from '/packages/physics/dist/soft.js';
+import { FABRICS, SoftBodyDesc, SoftBodyMaterial } from '/packages/physics/dist/soft.js';
 import { drawGPUCloth } from '/packages/gltf/dist/soft-mesh.js';
 
 const W = 320, H = 240;
@@ -52,6 +52,31 @@ window.check = async () => {
     const d = Math.max(Math.abs(gpu[i] - cpu[i]), Math.abs(gpu[i + 1] - cpu[i + 1]), Math.abs(gpu[i + 2] - cpu[i + 2]));
     worst = Math.max(worst, d);
     if (d > 1e-4) off++;
+  }
+
+  // Measured bending (a cotton sheet's KES-FB2 B) on each solver: one step on the GPU against the CPU twin, and 20 steps twice
+  // from the start to one hash.
+  const solvers = {};
+  for (const solver of ['constraints', 'vertex-block']) {
+    const fabric = () => desc().setMaterial(SoftBodyMaterial.fabric(FABRICS.cottonShirting));
+    const made = { ...options, solver };
+    const g = dress(GPUCloth.attach(engine, fabric(), made));
+    const t = dress(new GPUCloth(fabric(), made));
+    const s0 = await g.snapshot();
+    g.step();
+    t.step();
+    const a = await g.readPositions(), b = t.positions();
+    let gap = 0;
+    for (let i = 0; i < a.length; i++) gap = Math.max(gap, Math.abs(a[i] - b[i]));
+    g.restore(s0);
+    g.step(20);
+    const h1 = await g.hash();
+    g.restore(s0);
+    g.step(20);
+    const h2 = await g.hash();
+    solvers[solver] = { gap, same: h1 === h2, finite: (await g.readPositions()).every(Number.isFinite), stats: { ...g.stats } };
+    g.dispose();
+    t.dispose();
   }
 
   // Determinism: 60 steps twice from the start give one hash, and so do 30 more from a restore at step 30.
@@ -124,6 +149,7 @@ window.check = async () => {
     pausedDiff: diffCount(pausedA, pausedB),
     debugSegments: lines.vertices.length / 6,
     afterDisposeLit: nonBg(frameAfterDispose),
+    solvers,
   };
 };
 window.ready = true;

@@ -13,6 +13,16 @@ import { MargoError } from '@margoengine/math/errors';
 import type { PhysicsBody } from './body.js';
 import type { DebugLines } from './debug.js';
 import type { SoftBodyDesc } from './soft.js';
+import {
+  buildClothBends,
+  buildClothBlocks,
+  type ClothBends,
+  type ClothBlocks,
+  type GPUClothBending,
+} from './gpu-cloth-bend.js';
+
+/** How a GPU cloth is solved: XPBD constraints colour by colour (`'constraints'`) or vertex block descent (`'vertex-block'`). */
+export type GPUClothSolver = 'constraints' | 'vertex-block';
 
 /** Most particles one cloth holds. */
 export const MAX_GPU_CLOTH_PARTICLES = 262_144;
@@ -124,6 +134,11 @@ export interface GPUClothOptions {
   tetherSlack?: number;
   /** Stop stepping (default false); `step()` still steps. */
   paused?: boolean;
+  /**
+   * Sweeps over the particles a substep on the `'vertex-block'` solver, 1 to 64 (default 4); the `'constraints'` solver
+   * ignores it.
+   */
+  sweeps?: number;
 }
 
 /** Options of the debug lines, {@link GPUCloth.debugRender}. */
@@ -163,6 +178,8 @@ export interface GPUClothStats {
   steps: number;
   /** Colours of edges, the constraint passes of one substep. */
   colors: number;
+  /** Colours of the measured bending's elements, its passes of one substep (0 with bend edges). */
+  bendColors: number;
   /** Particles. */
   count: number;
   /**
@@ -170,6 +187,8 @@ export interface GPUClothStats {
    * solves and particle-collider tests. The WebGPU route does the same work on the GPU and does not count it.
    */
   work: { substeps: number; particles: number; edges: number; colliderTests: number };
+  /** The CPU routes' measured-bending element solves (XPBD) and vertex blocks solved (`'vertex-block'`), counted as `work`. */
+  solverWork: { bends: number; blocks: number };
   /**
    * With threads, each thread's share of the CPU route's work so far (particle updates, edge solves and collider tests; the
    * main thread first), summing to `work`'s: the static schedule fixes it by the counts alone.
@@ -192,6 +211,7 @@ export interface ResolvedClothParams {
   paused: boolean;
   tethers: boolean;
   tetherSlack: number;
+  sweeps: number;
 }
 
 /** The cloth's fixed parts, built once from its description. */
@@ -215,6 +235,10 @@ export interface ClothTopology {
   damping: number;
   thickness: number;
   bendCompliance: number;
+  /** The measured bending's elements (gpu-cloth-bend.ts), or null when the cloth bends by its bend edges. */
+  bends: ClothBends | null;
+  /** The vertex-block solve's lists and particle colours, or null on the `'constraints'` solver. */
+  blocks: ClothBlocks | null;
 }
 
 const vec = (v: unknown, name: string): Vec3 => {
@@ -235,6 +259,12 @@ const num = (v: unknown, fallback: number, name: string, min: number, max = Infi
   const n = v === undefined ? fallback : v;
   if (typeof n !== 'number' || !Number.isFinite(n) || n < min || n > max)
     throw clothError(`GPUCloth ${name} is ${String(n)}; pass a finite number from ${min} to ${max}.`);
+  return n;
+};
+
+const whole = (v: unknown, fallback: number, name: string, min: number, max: number): number => {
+  const n = num(v, fallback, name, min, max);
+  if (!Number.isInteger(n)) throw clothError(`GPUCloth ${name} is ${n}; pass a whole number from ${min} to ${max}.`);
   return n;
 };
 
@@ -285,6 +315,7 @@ export function resolveClothParams(
     paused: options.paused === undefined ? false : !!options.paused,
     tethers: options.tethers === undefined ? true : !!options.tethers,
     tetherSlack: num(options.tetherSlack, 0.01, 'tetherSlack', 0, 10),
+    sweeps: whole(options.sweeps, 4, 'sweeps', 1, 64),
   };
 }
 
@@ -293,7 +324,11 @@ export function buildClothTopology(
   desc: SoftBodyDesc,
   uvs: ArrayLike<number> | undefined,
   alignment = 16,
+  bending?: GPUClothBending | null,
+  solver: GPUClothSolver = 'constraints',
 ): ClothTopology {
+  if (solver !== 'constraints' && solver !== 'vertex-block')
+    throw clothError(`GPUCloth solver is ${String(solver)}; pass 'constraints' or 'vertex-block'.`);
   const d = desc as unknown as {
     positions?: number[];
     edgePairs?: number[];
@@ -306,6 +341,7 @@ export function buildClothTopology(
     damping?: number;
     pinned?: Set<number>;
     resolvedMasses?: () => number[];
+    material?: { bending?: GPUClothBending | null };
   };
   if (!d || !Array.isArray(d.positions) || typeof d.resolvedMasses !== 'function')
     throw clothError(
@@ -396,7 +432,18 @@ export function buildClothTopology(
     }
   };
   push(d.edgePairs, (e) => (d.edgeKinds?.[e] === THREAD_SHEAR ? EDGE_SHEAR : EDGE_STRETCH));
-  push(d.bendPairs, () => EDGE_BEND);
+  // A cloth of measured bending bends by its triangles' curvature (gpu-cloth-bend.ts), as the CPU cloth does: its bend edges rest.
+  const measured = bending === undefined ? (d.material?.bending ?? null) : bending;
+  if (measured !== null) {
+    if (
+      !measured ||
+      typeof measured !== 'object' ||
+      !(Number.isFinite(measured.warp) && measured.warp > 0 && Number.isFinite(measured.weft) && measured.weft > 0)
+    )
+      throw clothError(
+        'GPUCloth bending is KES-FB2 B along the warp and the weft, gf cm^2/cm, both above 0 (such as FABRICS.cottonShirting.bending), or null for bend edges.',
+      );
+  } else push(d.bendPairs, () => EDGE_BEND);
   const edgeCount = list.length / 3;
   // Greedy colouring in edge order (deterministic): an edge takes the lowest colour neither end has yet.
   const used = new Uint32Array(count);
@@ -451,6 +498,18 @@ export function buildClothTopology(
   // The CPU cloth's bend edges: 10 Hz on the two masses they join, k = (2 pi f)^2 / (w_i + w_j), so alpha = (w_i + w_j) / (2 pi f)^2.
   const bendCompliance = (2 * (invMassSum / count)) / (2 * Math.PI * 10) ** 2;
   const radius = d.radius ?? null;
+  let kindOf: ((a: number, b: number) => number) | null = null;
+  if (measured && d.edgeKinds && d.edgeKinds.length > 0 && d.edgePairs) {
+    const kinds = new Map<number, number>();
+    for (let e = 0; e < d.edgePairs.length / 2; e++) {
+      const a = d.edgePairs[2 * e]!,
+        b = d.edgePairs[2 * e + 1]!;
+      kinds.set(Math.min(a, b) * count + Math.max(a, b), d.edgeKinds[e]!);
+    }
+    kindOf = (a, b) => kinds.get(Math.min(a, b) * count + Math.max(a, b)) ?? -1;
+  }
+  const bends = measured ? buildClothBends(rest, tris, measured, kindOf, alignment) : null;
+  const blocks = solver === 'vertex-block' ? buildClothBlocks(count, edges, bends) : null;
   return {
     count,
     rest,
@@ -466,6 +525,8 @@ export function buildClothTopology(
     damping: Number.isFinite(d.damping) ? d.damping! : 0,
     thickness: radius !== null && radius >= 0 ? radius : Number.isFinite(shortest) ? shortest / 2 : 0.01,
     bendCompliance,
+    bends,
+    blocks,
   };
 }
 
@@ -765,6 +826,7 @@ export function packClothFrame(
     slotsU[o + 19] = pins.length;
     slotsU[o + 20] = colliders.length;
     slots[o + 21] = 1 + params.tetherSlack;
+    slotsU[o + 22] = params.sweeps;
   }
   const pinData = new Float32Array(Math.max(1, pins.length) * 8);
   const pinU = new Uint32Array(pinData.buffer);

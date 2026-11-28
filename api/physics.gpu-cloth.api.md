@@ -30,6 +30,7 @@ export class GPUCloth implements EnginePlugin {
     readonly late = true;
     readonly options: GPUClothOptions;
     readonly count: number;
+    readonly solver: GPUClothSolver;
     readonly indices: Uint32Array;
     readonly stats: GPUClothStats;
     readonly vertices: Float32Array;
@@ -61,6 +62,11 @@ export class GPUCloth implements EnginePlugin {
     [Symbol.dispose]: () => void;
 }
 
+export interface GPUClothBending {
+    readonly warp: number;
+    readonly weft: number;
+}
+
 export type GPUClothColliderDesc = GPUClothShape & {
     position?: Vec3;
     rotation?: Quat;
@@ -75,6 +81,8 @@ export interface GPUClothCreateOptions extends GPUClothOptions {
     } | null;
     uvs?: ArrayLike<number>;
     colliders?: readonly GPUClothColliderDesc[];
+    bending?: GPUClothBending | null;
+    solver?: GPUClothSolver;
     threads?: number;
 }
 
@@ -106,6 +114,7 @@ export interface GPUClothOptions {
     tethers?: boolean;
     tetherSlack?: number;
     paused?: boolean;
+    sweeps?: number;
 }
 
 export interface GPUClothSDF {
@@ -139,16 +148,23 @@ export interface GPUClothSnapshot {
     readonly state: Float32Array;
 }
 
+export type GPUClothSolver = 'constraints' | 'vertex-block';
+
 export interface GPUClothStats {
     backend: 'webgpu' | 'webgl2-compat' | 'cpu';
     steps: number;
     colors: number;
+    bendColors: number;
     count: number;
     work: {
         substeps: number;
         particles: number;
         edges: number;
         colliderTests: number;
+    };
+    solverWork: {
+        bends: number;
+        blocks: number;
     };
     threadWork?: number[];
 }

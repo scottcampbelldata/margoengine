@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22227111,
+  "total": 22231715,
   "history": [
     {
       "date": "2026-10-24",
@@ -16248,6 +16248,12 @@
       "commit": "dyn-08-gpu-sphere-candidates",
       "reason": "DYN-08 @margoengine/physics/gpu-rigid adds 3646 B gzip (new optional entry, ceiling 3902 B) for exact signed cell indexing and deterministic GPU candidate counting and scatter. One entry keeps grid validation and dispatch together. The compute peer loads lazily. Core and stage receive zero bytes.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "soft01-gpu-bending",
+      "reason": "@margoengine/physics/gpu-cloth 15,170 to 19,641 B gzip (both measured on this tree), ceiling 15,626 to 20,230 B: SOFT-01 point 1, the CPU cloth's measured per-triangle bending on the GPU cloth and a second solver tier, vertex block descent with its start's safeguard (five WGSL passes, their CPU twin's element builder and colourings). A split would load the vertex-block shaders through an async step of its own before a cloth could be made on that solver, which GPUCloth's synchronous construction and setup do not have; the bytes are WGSL and the element builder both solvers share. Core and Stage are unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17137,7 +17143,7 @@
     "@margoengine/physics/fluid-sound": 3702,
     "@margoengine/physics/foam": 14188,
     "@margoengine/physics/glacier": 6185,
-    "@margoengine/physics/gpu-cloth": 15626,
+    "@margoengine/physics/gpu-cloth": 20230,
     "@margoengine/physics/gpu-rigid": 3902,
     "@margoengine/physics/granular-flow": 6750,
     "@margoengine/physics/granular-mpm": 6045,

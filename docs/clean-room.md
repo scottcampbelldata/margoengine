@@ -19976,6 +19976,28 @@ raising the generation): the bulk-synchronous model (L. G. Valiant, "A bridging 
 GPU route already uses), so the result does not depend on the thread count. The worker pattern is the explosive kernel's
 (`src/explosive/thread.ts`).
 
+### GPU cloth measured bending and the vertex-block tier (`@margoengine/physics/gpu-cloth` `bending`, `solver`, SOFT-01, 2026-11-28)
+
+`packages/physics/src/gpu-cloth-bend.ts`, the bending and block passes of `cloth-kernel/src/lib.rs` and
+`src/gpu-cloth-shaders.ts`. Written clean room from the papers below, as the CPU cloth's bend.rs and cloth_block.rs are; no
+companion code was read. The bending elements are the CPU cloth's (Bergou et al.'s hinge vectors gathered into each
+triangle's curvature tensor as Cohen-Steiner and Morvan gather dihedral angles), built once in TypeScript and coloured so no
+two of a colour share a particle. On the `'constraints'` solver each component is one XPBD row a substep (Macklin, Mueller
+and Chentanez 2016); its softening toward B / (1 + beta) when the element is stiff for its cells comes from the one solve a
+substep with the multiplier reset (Macklin et al. 2019), worked out for a lone element. The `'vertex-block'` solver is vertex
+block descent over a particle colouring: a Newton step a block with the springs' Hessians projected to stay positive,
+backtracked (Nocedal and Wright 2006, section 3.1); each substep starts at the point of the segment from the previous place to
+the prediction with the least incremental potential, summed per particle and joined in a fixed order (one workgroup, a fixed
+tree), so a substep never ends above its start (the minimizing-movement estimate, Ortiz and Stainier 1999).
+
+- M. Bergou, M. Wardetzky, D. Harmon, D. Zorin and E. Grinspun, "A quadratic bending model for inextensible surfaces", SGP 2006. https://doi.org/10.2312/SGP/SGP06/227-230
+- D. Cohen-Steiner and J.-M. Morvan, "Restricted Delaunay triangulations and normal cycle", SoCG 2003. https://doi.org/10.1145/777792.777839
+- M. Macklin, M. Mueller and N. Chentanez, "XPBD: position-based simulation of compliant constrained dynamics", MIG 2016. https://doi.org/10.1145/2994258.2994272
+- M. Macklin, K. Storey, M. Lu, P. Terdiman, N. Chentanez, S. Jeschke and M. Mueller, "Small steps in physics simulation", SCA 2019. https://doi.org/10.1145/3309486.3340247
+- A. H. Chen, Z. Liu, Y. Yang and C. Yuksel, "Vertex Block Descent", ACM TOG 43(4), SIGGRAPH 2024. https://doi.org/10.1145/3658179
+- J. Nocedal and S. J. Wright, *Numerical Optimization*, 2nd ed., Springer 2006.
+- M. Ortiz and L. Stainier, "The variational formulation of viscoplastic constitutive updates", CMAME 171, 1999. https://doi.org/10.1016/S0045-7825(98)00219-9
+
 ## Crossing triangles after rounding an exact boolean (2026-11-27, KB-BOOL-F32CROSS1)
 
 Read as published descriptions only (search results, abstracts and library manual pages); no source code or companion

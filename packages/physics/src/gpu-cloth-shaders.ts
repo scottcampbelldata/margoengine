@@ -8,7 +8,7 @@
  * alpha0 the share of the frame done when the substep starts (pins and colliders move by it) and alpha1 the share done
  * when it ends; time the cloth time at its end, s (the wind's gusts); damp the velocity factor of a substep,
  * exp(-damping dt); dragK 1/2 rho Cd; thickness the distance kept from colliders, m; count the particles; compliance
- * stretch, shear and bend, m/N; tetherStretch 1 + the tethers' slack.
+ * stretch, shear and bend, m/N; tetherStretch 1 + the tethers' slack; sweeps the vertex-block sweeps a substep.
  */
 const SIM = /* wgsl */ `
 struct Sim {
@@ -28,7 +28,7 @@ struct Sim {
   pinCount: u32,
   colliderCount: u32,
   tetherStretch: f32,
-  pad1: u32,
+  sweeps: u32,
   pad2: u32,
 }
 @group(0) @binding(0) var<uniform> sim: Sim;
@@ -133,6 +133,54 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   let n = d / len;
   state[ed.x] = vec4f(pi.xyz + n * (pi.w * dl), pi.w);
   state[ed.y] = vec4f(pj.xyz - n * (pj.w * dl), pj.w);
+}
+`;
+
+/**
+ * Measured bending of one element colour: each element (a triangle and the far corners across its sides, gpu-cloth-bend.ts)
+ * holds its three curvature components in turn, each a linear vector constraint C = sum r_j x_j, one XPBD solve a substep
+ * (Macklin, Mueller and Chentanez 2016): dl = -C / (sum w_j r_j^2 + alpha / dt^2), x_j += w_j r_j dl. The r_j sum to zero,
+ * so C is taken from particle 0's place and does not lose its digits far from the origin. bends holds this colour's
+ * elements only (the binding's slice), 32 words each: six particles (0xffffffff for none; in slot 0 it pads the slice),
+ * three components' six coefficients (f32 bits), three compliances (f32 bits), five spare.
+ */
+export const CLOTH_BENDS_WGSL = /* wgsl */ `${SIM}
+@group(1) @binding(0) var<storage, read_write> state: array<vec4f>;
+@group(1) @binding(1) var<storage, read> bends: array<u32>;
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) gid: vec3u) {
+  let e = gid.x;
+  if (e >= arrayLength(&bends) / 32u) { return; }
+  let o = e * 32u;
+  if (bends[o] == 0xffffffffu) { return; }
+  var x: array<vec4f, 6>;
+  for (var j = 0u; j < 6u; j++) {
+    let p = bends[o + j];
+    if (p != 0xffffffffu) { x[j] = state[p]; }
+  }
+  let base = x[0].xyz;
+  for (var k = 0u; k < 3u; k++) {
+    let alpha = bitcast<f32>(bends[o + 24u + k]) / (sim.dt * sim.dt);
+    var value = vec3f(0.0);
+    var den = alpha;
+    for (var j = 0u; j < 6u; j++) {
+      if (bends[o + j] == 0xffffffffu) { continue; }
+      let r = bitcast<f32>(bends[o + 6u + 6u * k + j]);
+      value += r * (x[j].xyz - base);
+      den += x[j].w * r * r;
+    }
+    if (!(den > 0.0)) { continue; }
+    for (var j = 0u; j < 6u; j++) {
+      if (bends[o + j] == 0xffffffffu || x[j].w == 0.0) { continue; }
+      let s = x[j].w * bitcast<f32>(bends[o + 6u + 6u * k + j]) / den;
+      x[j] = vec4f(x[j].xyz - s * value, x[j].w);
+    }
+  }
+  for (var j = 0u; j < 6u; j++) {
+    let p = bends[o + j];
+    if (p != 0xffffffffu) { state[p] = x[j]; }
+  }
 }
 `;
 
@@ -385,5 +433,263 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   vertices[o + 17u] = 1.0;
   vertices[o + 18u] = 1.0;
   vertices[o + 19u] = 1.0;
+}
+`;
+
+/**
+ * The vertex-block solve's shared functions (cloth-kernel/src/lib.rs, `solve_block` and the start's safeguard): a particle's
+ * edges and bending elements from the lists (gpu-cloth-bend.ts, `buildClothBlocks`), each edge a spring (1 / compliance, or
+ * ten times the substep's rate on its two masses when rigid) and each element's components k |sum r_j (x_j - x_0)|^2 / 2.
+ * edges holds every edge (i, j, rest length bits, kind), grouped by colour, i = 0xffffffff padding; bends the bending
+ * elements, 32 words each (one empty element when the cloth bends by its edges); lists, at 0, the word where the bending
+ * lists start, from 1 count + 1 offsets into the edge indices and those indices, and from the word at 0 count + 1 offsets
+ * into the bending slots (element x 8 + slot) and those slots. A colour's pass reads its particles from the colour's slice
+ * (0xffffffff pads it); the start's shares are eight floats a particle (six used), then the chosen start.
+ */
+const BLOCK_COMMON = /* wgsl */ `
+const NONE = 0xffffffffu;
+fn springK(kind: u32, wi: f32, wj: f32) -> f32 {
+  let c = sim.compliance[kind];
+  if (c > 0.0) { return 1.0 / c; }
+  let rate = 10.0 / sim.dt;
+  return rate * rate / (wi + wj);
+}
+fn placed(p: u32, i: u32, x: vec3f) -> vec3f {
+  if (p == i) { return x; }
+  return state[p].xyz;
+}
+fn bendValue(o: u32, c: u32, i: u32, x: vec3f) -> vec3f {
+  let base = placed(bends[o], i, x);
+  var v = vec3f(0.0);
+  for (var j = 0u; j < 6u; j++) {
+    let p = bends[o + j];
+    if (p == NONE) { continue; }
+    v += bitcast<f32>(bends[o + 6u + 6u * c + j]) * (placed(p, i, x) - base);
+  }
+  return v;
+}
+`;
+
+/** The particle's block potential, up to a constant, with it at x: inertia toward y, its springs, its bending elements. */
+const BLOCK_ENERGY = /* wgsl */ `
+fn blockEnergy(i: u32, x: vec3f, y: vec3f, inertia: f32) -> f32 {
+  let d = x - y;
+  var e = 0.5 * inertia * dot(d, d);
+  let wi = state[i].w;
+  for (var k = lists[1u + i]; k < lists[2u + i]; k++) {
+    let ed = edges[lists[2u + sim.count + k]];
+    var j = ed.x;
+    if (j == i) { j = ed.y; }
+    let s = length(x - state[j].xyz) - bitcast<f32>(ed.z);
+    e += 0.5 * springK(ed.w, wi, state[j].w) * s * s;
+  }
+  let bs = lists[0];
+  for (var k = lists[bs + i]; k < lists[bs + i + 1u]; k++) {
+    let o = (lists[bs + sim.count + 1u + k] / 8u) * 32u;
+    for (var c = 0u; c < 3u; c++) {
+      let v = bendValue(o, c, i, x);
+      e += 0.5 / bitcast<f32>(bends[o + 24u + c]) * dot(v, v);
+    }
+  }
+  return e;
+}
+`;
+
+const BLOCK_BINDINGS = /* wgsl */ `
+@group(1) @binding(1) var<storage, read> edges: array<vec4u>;
+@group(1) @binding(2) var<storage, read> bends: array<u32>;
+@group(1) @binding(3) var<storage, read> lists: array<u32>;
+`;
+
+/**
+ * The start's shares: each particle's part of the substep's potential at each of six starts, t = 1, 1/2, 1/4, 1/8, 1/16 and 0
+ * of the way from where it was to its prediction (its inertia, half of each of its springs, its share of each of its
+ * elements), for `CLOTH_START_PICK_WGSL` to sum.
+ */
+export const CLOTH_STARTS_WGSL = /* wgsl */ `${SIM}
+@group(1) @binding(0) var<storage, read> state: array<vec4f>;
+${BLOCK_BINDINGS}
+@group(1) @binding(4) var<storage, read_write> starts: array<f32>;
+${BLOCK_COMMON}
+fn startShare(k: u32) -> f32 {
+  if (k == 5u) { return 0.0; }
+  return 1.0 / f32(1u << k);
+}
+fn startAt(p: u32, t: f32) -> vec3f {
+  let s = state[p];
+  if (s.w == 0.0) { return s.xyz; }
+  let was = state[2u * sim.count + p].xyz - state[sim.count + p].xyz * sim.dt;
+  return was + t * (s.xyz - was);
+}
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) gid: vec3u) {
+  let i = gid.x;
+  if (i >= sim.count) { return; }
+  let wi = state[i].w;
+  for (var k = 0u; k < 6u; k++) {
+    let t = startShare(k);
+    let x = startAt(i, t);
+    var e = 0.0;
+    if (wi > 0.0) {
+      let d = x - state[2u * sim.count + i].xyz;
+      e += 0.5 / (wi * sim.dt * sim.dt) * dot(d, d);
+    }
+    for (var m = lists[1u + i]; m < lists[2u + i]; m++) {
+      let ed = edges[lists[2u + sim.count + m]];
+      var j = ed.x;
+      if (j == i) { j = ed.y; }
+      let s = length(x - startAt(j, t)) - bitcast<f32>(ed.z);
+      let wj = state[j].w;
+      if (wi + wj > 0.0) { e += 0.25 * springK(ed.w, wi, wj) * s * s; }
+    }
+    let bs = lists[0];
+    for (var m = lists[bs + i]; m < lists[bs + i + 1u]; m++) {
+      let o = (lists[bs + sim.count + 1u + m] / 8u) * 32u;
+      var parts = 0.0;
+      for (var j = 0u; j < 6u; j++) { if (bends[o + j] != NONE) { parts += 1.0; } }
+      let x0 = startAt(bends[o], t);
+      for (var c = 0u; c < 3u; c++) {
+        var v = vec3f(0.0);
+        for (var j = 0u; j < 6u; j++) {
+          let p = bends[o + j];
+          if (p == NONE) { continue; }
+          v += bitcast<f32>(bends[o + 6u + 6u * c + j]) * (startAt(p, t) - x0);
+        }
+        e += 0.5 / bitcast<f32>(bends[o + 24u + c]) * dot(v, v) / parts;
+      }
+    }
+    starts[i * 8u + k] = e;
+  }
+}
+`;
+
+/**
+ * The start's choice, one workgroup of 256: thread t sums the shares of particles t, t + 256, ... in order, a fixed tree joins
+ * the threads, and the start of least potential (the first of equals) is written after the shares (the CPU twin sums the same
+ * way).
+ */
+export const CLOTH_START_PICK_WGSL = /* wgsl */ `${SIM}
+@group(1) @binding(0) var<storage, read_write> starts: array<f32>;
+var<workgroup> sums: array<f32, 1536>;
+
+@compute @workgroup_size(256)
+fn main(@builtin(local_invocation_id) lid: vec3u) {
+  let t = lid.x;
+  var s: array<f32, 6>;
+  for (var i = t; i < sim.count; i += 256u) {
+    for (var k = 0u; k < 6u; k++) { s[k] += starts[i * 8u + k]; }
+  }
+  for (var k = 0u; k < 6u; k++) { sums[t * 6u + k] = s[k]; }
+  workgroupBarrier();
+  for (var stride = 128u; stride > 0u; stride /= 2u) {
+    if (t < stride) {
+      for (var k = 0u; k < 6u; k++) { sums[t * 6u + k] += sums[(t + stride) * 6u + k]; }
+    }
+    workgroupBarrier();
+  }
+  if (t == 0u) {
+    var best = 0u;
+    for (var k = 1u; k < 6u; k++) { if (sums[k] < sums[best]) { best = k; } }
+    var chosen = 0.0;
+    if (best < 5u) { chosen = 1.0 / f32(1u << best); }
+    starts[8u * sim.count] = chosen;
+  }
+}
+`;
+
+/** The start applied: each free particle put the chosen share of the way from where it was to its prediction. */
+export const CLOTH_START_APPLY_WGSL = /* wgsl */ `${SIM}
+@group(1) @binding(0) var<storage, read_write> state: array<vec4f>;
+@group(1) @binding(1) var<storage, read> starts: array<f32>;
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) gid: vec3u) {
+  let i = gid.x;
+  if (i >= sim.count) { return; }
+  let s = state[i];
+  if (s.w == 0.0) { return; }
+  let t = starts[8u * sim.count];
+  let was = state[2u * sim.count + i].xyz - state[sim.count + i].xyz * sim.dt;
+  state[i] = vec4f(was + t * (s.xyz - was), s.w);
+}
+`;
+
+/**
+ * One colour of vertex blocks (Chen, Liu, Yang and Yuksel 2024): each particle a Newton step on its own coordinates of the
+ * substep's potential (inertia toward its prediction, its springs with their Hessians projected to stay positive when
+ * squeezed, its bending elements' exact k r_i^2 I), halved until the potential falls. No two particles of a colour share an
+ * edge or an element.
+ */
+export const CLOTH_BLOCKS_WGSL = /* wgsl */ `${SIM}
+@group(1) @binding(0) var<storage, read_write> state: array<vec4f>;
+${BLOCK_BINDINGS}
+@group(1) @binding(4) var<storage, read> colour: array<u32>;
+${BLOCK_COMMON}
+${BLOCK_ENERGY}
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) gid: vec3u) {
+  if (gid.x >= arrayLength(&colour)) { return; }
+  let i = colour[gid.x];
+  if (i == NONE) { return; }
+  let s = state[i];
+  let wi = s.w;
+  if (wi == 0.0) { return; }
+  let inertia = 1.0 / (wi * sim.dt * sim.dt);
+  let x = s.xyz;
+  let y = state[2u * sim.count + i].xyz;
+  var g = inertia * (x - y);
+  var hd = vec3f(inertia);
+  var ho = vec3f(0.0);
+  for (var k = lists[1u + i]; k < lists[2u + i]; k++) {
+    let ed = edges[lists[2u + sim.count + k]];
+    var j = ed.x;
+    if (j == i) { j = ed.y; }
+    let d = x - state[j].xyz;
+    let l = length(d);
+    if (!(l > 1e-12)) { continue; }
+    let rest = bitcast<f32>(ed.z);
+    let ks = springK(ed.w, wi, state[j].w);
+    let n = d / l;
+    var side = 0.0;
+    if (l > rest) { side = 1.0 - rest / l; }
+    let along = ks * (1.0 - side);
+    g += ks * (l - rest) * n;
+    hd += along * n * n + vec3f(ks * side);
+    ho += along * vec3f(n.x * n.y, n.x * n.z, n.y * n.z);
+  }
+  let bs = lists[0];
+  for (var k = lists[bs + i]; k < lists[bs + i + 1u]; k++) {
+    let slot = lists[bs + sim.count + 1u + k];
+    let o = (slot / 8u) * 32u;
+    let own = slot % 8u;
+    for (var c = 0u; c < 3u; c++) {
+      let v = bendValue(o, c, i, x);
+      let stiff = 1.0 / bitcast<f32>(bends[o + 24u + c]);
+      let ri = bitcast<f32>(bends[o + 6u + 6u * c + own]);
+      g += stiff * ri * v;
+      hd += vec3f(stiff * ri * ri);
+    }
+  }
+  let yx = ho.x / hd.x;
+  let zx = ho.y / hd.x;
+  let dyy = hd.y - yx * ho.x;
+  let zy = (ho.z - zx * ho.x) / dyy;
+  let dzz = hd.z - zx * ho.y - zy * zy * dyy;
+  let sy = g.y - yx * g.x;
+  let sz = (g.z - zx * g.x - zy * sy) / dzz;
+  let sv = sy / dyy - zy * sz;
+  var dx = vec3f(g.x / hd.x - yx * sv - zx * sz, sv, sz);
+  if (any(dx != dx) || any(abs(dx) > vec3f(3.0e38))) { return; }
+  let start = blockEnergy(i, x, y, inertia);
+  for (var tries = 0u; tries < 24u; tries++) {
+    let trial = x - dx;
+    if (blockEnergy(i, trial, y, inertia) <= start) {
+      state[i] = vec4f(trial, wi);
+      return;
+    }
+    dx = 0.5 * dx;
+  }
 }
 `;

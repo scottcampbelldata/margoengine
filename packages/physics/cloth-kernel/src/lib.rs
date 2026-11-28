@@ -38,6 +38,16 @@ const H_TETHERS: usize = 18; // u32 [2 per particle]: anchor, rest distance bits
 const H_WORK: usize = 19; // u32 [4]: work counts of the call (substeps, particle updates, edge solves, collider tests)
 const H_TRIANGLE_COUNT: usize = 20;
 const H_BARRIER: usize = 21; // u32 [2]: the threads' barrier (arrived, generation); unused by one thread
+const H_BENDS: usize = 22; // u32 [32 per element]: the measured bending (gpu-cloth-bend.ts); particle 0 = NO_EDGE pads
+const H_BEND_COLORS: usize = 23; // u32 [2 per colour]: first element, elements
+const H_BEND_COLOR_COUNT: usize = 24; // 0 when the cloth bends by its bend edges
+const H_BLOCKS: usize = 25; // u32: the vertex-block lists (gpu-cloth-bend.ts, buildClothBlocks)
+const H_BLOCK_VERTICES: usize = 26; // u32: the particles colour by colour, NO_EDGE pads
+const H_BLOCK_COLORS: usize = 27; // u32 [2 per colour]: first particle, particles
+const H_BLOCK_COLOR_COUNT: usize = 28; // 0 on the constraints solver
+const H_STARTS: usize = 29; // f32 [8 per particle, then the chosen start]: the vertex-block start's safeguard
+const WORK: usize = 8; // work words a thread: substeps, particle updates, edge solves, collider tests, bend solves
+const BEND: usize = 32;
 
 const NO_EDGE: u32 = 0xffff_ffff;
 const SLOT: usize = 64;
@@ -105,12 +115,16 @@ fn sin_cos(x: f64) -> (f64, f64) {
         * (1.0
             + r2 * (-1.0 / 6.0
                 + r2 * (1.0 / 120.0
-                    + r2 * (-1.0 / 5040.0 + r2 * (1.0 / 362_880.0 + r2 * (-1.0 / 39_916_800.0 + r2 / 6_227_020_800.0))))));
+                    + r2 * (-1.0 / 5040.0
+                        + r2 * (1.0 / 362_880.0
+                            + r2 * (-1.0 / 39_916_800.0 + r2 / 6_227_020_800.0))))));
     let c = 1.0
         + r2 * (-0.5
             + r2 * (1.0 / 24.0
                 + r2 * (-1.0 / 720.0
-                    + r2 * (1.0 / 40_320.0 + r2 * (-1.0 / 3_628_800.0 + r2 * (1.0 / 479_001_600.0 - r2 / 87_178_291_200.0))))));
+                    + r2 * (1.0 / 40_320.0
+                        + r2 * (-1.0 / 3_628_800.0
+                            + r2 * (1.0 / 479_001_600.0 - r2 / 87_178_291_200.0))))));
     // k mod 4 picks the quadrant.
     match (k - 4.0 * floor(k / 4.0)) as u32 {
         0 => (s, c),
@@ -128,13 +142,18 @@ fn cos(x: f64) -> f64 {
 
 /// The wind at a point and time: the base wind varied by `turbulence` in smooth gusts along and across it.
 fn wind_at(w: [f64; 3], turbulence: f64, x: f64, y: f64, z: f64, t: f64) -> [f64; 3] {
-    let gust = sin(0.9 * x + 1.7 * t) * cos(1.1 * z + 1.3 * t) + 0.5 * sin(2.3 * y - 2.9 * t + 1.1 * x);
+    let gust =
+        sin(0.9 * x + 1.7 * t) * cos(1.1 * z + 1.3 * t) + 0.5 * sin(2.3 * y - 2.9 * t + 1.1 * x);
     let speed = len3(w[0], w[1], w[2]);
     let side = turbulence * speed * 0.5 * sin(1.3 * x + 0.7 * z + 2.3 * t);
     let up = turbulence * speed * 0.3 * sin(0.8 * y + 1.9 * z - 1.7 * t);
     let k = 1.0 + turbulence * gust;
     let s = if speed == 0.0 { 1.0 } else { speed };
-    [w[0] * k + side * -w[2] / s, w[1] * k + up, w[2] * k + side * w[0] / s]
+    [
+        w[0] * k + side * -w[2] / s,
+        w[1] * k + up,
+        w[2] * k + side * w[0] / s,
+    ]
 }
 
 /// Rotates `v` by the unit quaternion `q` (x, y, z, w).
@@ -185,12 +204,22 @@ fn collider_pose(d: F, c: usize, a0: f64, a1: f64) -> Pose {
         x0[k] = from + (to - from) * a0;
     }
     let q1 = nlerp(d, o + 8, o + 16, a1);
-    Pose { x0, x1, q0: nlerp(d, o + 8, o + 16, a0), q1, back: [-q1[0], -q1[1], -q1[2], q1[3]] }
+    Pose {
+        x0,
+        x1,
+        q0: nlerp(d, o + 8, o + 16, a0),
+        q1,
+        back: [-q1[0], -q1[1], -q1[2], q1[3]],
+    }
 }
 
 /// A signed distance field's value and gradient (in the collider's space), or None outside its grid.
 fn sample_sdf(d: F, du: U, o: usize, sdf: F, local: [f64; 3]) -> Option<[f64; 4]> {
-    let size = [du[o + 28] as usize, du[o + 29] as usize, du[o + 30] as usize];
+    let size = [
+        du[o + 28] as usize,
+        du[o + 29] as usize,
+        du[o + 30] as usize,
+    ];
     let off = du[o + 1] as usize;
     let mut g = [0.0; 3];
     for k in 0..3 {
@@ -248,13 +277,27 @@ fn collide(
     let x1 = pose.x1;
     let local = rotate(
         pose.back,
-        [state[p] as f64 - x1[0], state[p + 1] as f64 - x1[1], state[p + 2] as f64 - x1[2]],
+        [
+            state[p] as f64 - x1[0],
+            state[p + 1] as f64 - x1[1],
+            state[p + 2] as f64 - x1[2],
+        ],
     );
     let mut n = [0.0, 1.0, 0.0];
     let dist;
     if kind == SPHERE || kind == CAPSULE {
-        let h = if kind == CAPSULE { d[o + 3] as f64 } else { 0.0 };
-        let cy = if local[1] < -h { -h } else if local[1] > h { h } else { local[1] };
+        let h = if kind == CAPSULE {
+            d[o + 3] as f64
+        } else {
+            0.0
+        };
+        let cy = if local[1] < -h {
+            -h
+        } else if local[1] > h {
+            h
+        } else {
+            local[1]
+        };
         let v = [local[0], local[1] - cy, local[2]];
         let l = len3(v[0], v[1], v[2]);
         if l > 1e-9 {
@@ -263,15 +306,37 @@ fn collide(
         dist = l - d[o + 2] as f64 - thickness;
     } else if kind == BOX {
         let e = [d[o + 20] as f64, d[o + 21] as f64, d[o + 22] as f64];
-        let g = [local[0].abs() - e[0], local[1].abs() - e[1], local[2].abs() - e[2]];
+        let g = [
+            local[0].abs() - e[0],
+            local[1].abs() - e[1],
+            local[2].abs() - e[2],
+        ];
         let m = [g[0].max(0.0), g[1].max(0.0), g[2].max(0.0)];
         let out = len3(m[0], m[1], m[2]);
         if out > 0.0 {
-            let sign = |x: f64| if x > 0.0 { 1.0 } else if x < 0.0 { -1.0 } else { x };
-            n = [sign(local[0]) * m[0] / out, sign(local[1]) * m[1] / out, sign(local[2]) * m[2] / out];
+            let sign = |x: f64| {
+                if x > 0.0 {
+                    1.0
+                } else if x < 0.0 {
+                    -1.0
+                } else {
+                    x
+                }
+            };
+            n = [
+                sign(local[0]) * m[0] / out,
+                sign(local[1]) * m[1] / out,
+                sign(local[2]) * m[2] / out,
+            ];
             dist = out - thickness;
         } else {
-            let a = if g[0] >= g[1] && g[0] >= g[2] { 0 } else if g[1] >= g[2] { 1 } else { 2 };
+            let a = if g[0] >= g[1] && g[0] >= g[2] {
+                0
+            } else if g[1] >= g[2] {
+                1
+            } else {
+                2
+            };
             n = [0.0, 0.0, 0.0];
             n[a] = if local[a] < 0.0 { -1.0 } else { 1.0 };
             dist = g[a] - thickness;
@@ -291,7 +356,11 @@ fn collide(
         return None;
     }
     // The point pushed out to the surface, in the collider's space, then in the world now and a substep ago.
-    let lc = [local[0] - n[0] * dist, local[1] - n[1] * dist, local[2] - n[2] * dist];
+    let lc = [
+        local[0] - n[0] * dist,
+        local[1] - n[1] * dist,
+        local[2] - n[2] * dist,
+    ];
     let w1 = rotate(pose.q1, lc);
     let w0 = rotate(pose.q0, lc);
     let nw = rotate(pose.q1, n);
@@ -322,7 +391,15 @@ fn collide(
 }
 
 /// Each particle's unit normal, the area-weighted sum of its triangles' (xyz of `normals`; w, its area, is kept).
-fn write_normals(state: F, mut normals: F, adjacency: U, triangles: U, count: usize, lo: usize, hi: usize) {
+fn write_normals(
+    state: F,
+    mut normals: F,
+    adjacency: U,
+    triangles: U,
+    count: usize,
+    lo: usize,
+    hi: usize,
+) {
     for v in lo..hi {
         let (mut nx, mut ny, mut nz) = (0.0, 0.0, 0.0);
         for k in adjacency[v] as usize..adjacency[v + 1] as usize {
@@ -442,7 +519,11 @@ fn write_surface(
         let cx = ny * tz - nz * ty;
         let cy = nz * tx - nx * tz;
         let cz = nx * ty - ny * tx;
-        vertices[out + 11] = if cx * bx + cy * by + cz * bz < 0.0 { -1.0 } else { 1.0 };
+        vertices[out + 11] = if cx * bx + cy * by + cz * bz < 0.0 {
+            -1.0
+        } else {
+            1.0
+        };
         vertices[out + 12] = uvs[v * 2];
         vertices[out + 14] = uvs[v * 2];
         vertices[out + 13] = uvs[v * 2 + 1];
@@ -525,7 +606,10 @@ pub unsafe extern "C" fn cloth_step(header: *const u32) {
 pub unsafe extern "C" fn cloth_step_part(header: *const u32, thread: u32, threads: u32) {
     let h = Header(header);
     let (thread, threads) = (thread as usize, threads.max(1) as usize);
-    let barrier = Barrier { words: h.word(H_BARRIER) as *mut u32, threads: threads as u32 };
+    let barrier = Barrier {
+        words: h.word(H_BARRIER) as *mut u32,
+        threads: threads as u32,
+    };
     let n = h.word(H_COUNT);
     let adj_len = h.u32s(H_ADJACENCY, n + 1)[n] as usize + n + 1;
     let adjacency = h.u32s(H_ADJACENCY, adj_len);
@@ -558,16 +642,39 @@ pub unsafe extern "C" fn cloth_step_part(header: *const u32, thread: u32, thread
         let o = c * COLLIDER;
         if colliders_u[o] == 4 {
             let end = colliders_u[o + 1] as usize
-                + colliders_u[o + 28] as usize * colliders_u[o + 29] as usize * colliders_u[o + 30] as usize;
+                + colliders_u[o + 28] as usize
+                    * colliders_u[o + 29] as usize
+                    * colliders_u[o + 30] as usize;
             if end > sdf_len {
                 sdf_len = end;
             }
         }
     }
     let sdf = h.f32s(H_SDF, sdf_len);
-    let tethers = if h.word(H_TETHERS) != 0 { Some(h.u32s(H_TETHERS, 2 * n)) } else { None };
-    let mut work = Buf((h.word(H_WORK) as *mut u32).wrapping_add(4 * thread));
-    for k in 0..4 {
+    let tethers = if h.word(H_TETHERS) != 0 {
+        Some(h.u32s(H_TETHERS, 2 * n))
+    } else {
+        None
+    };
+    let bend_color_count = h.word(H_BEND_COLOR_COUNT);
+    let bend_colors = h.u32s(H_BEND_COLORS, 2 * bend_color_count);
+    let mut bend_words = 0;
+    for c in 0..bend_color_count {
+        let end = (bend_colors[2 * c] + bend_colors[2 * c + 1]) as usize;
+        if end > bend_words {
+            bend_words = end;
+        }
+    }
+    let bends_u = h.u32s(H_BENDS, BEND * bend_words);
+    let bends_f = h.f32s(H_BENDS, BEND * bend_words);
+    let block_color_count = h.word(H_BLOCK_COLOR_COUNT);
+    let blocks_on = block_color_count > 0;
+    let block_colors = h.u32s(H_BLOCK_COLORS, 2 * block_color_count);
+    let block_vertices = h.u32s(H_BLOCK_VERTICES, 0);
+    let block_lists = h.u32s(H_BLOCKS, 0);
+    let mut starts = h.f32s(H_STARTS, 8 * n + 8);
+    let mut work = Buf((h.word(H_WORK) as *mut u32).wrapping_add(WORK * thread));
+    for k in 0..WORK {
         work[k] = 0;
     }
     let (lo, hi) = share(n, thread, threads);
@@ -579,9 +686,17 @@ pub unsafe extern "C" fn cloth_step_part(header: *const u32, thread: u32, thread
         let a0 = slots[o + 1] as f64;
         let a1 = slots[o + 2] as f64;
         let time = slots[o + 3] as f64;
-        let gravity = [slots[o + 4] as f64, slots[o + 5] as f64, slots[o + 6] as f64];
+        let gravity = [
+            slots[o + 4] as f64,
+            slots[o + 5] as f64,
+            slots[o + 6] as f64,
+        ];
         let damp = slots[o + 7] as f64;
-        let wind = [slots[o + 8] as f64, slots[o + 9] as f64, slots[o + 10] as f64];
+        let wind = [
+            slots[o + 8] as f64,
+            slots[o + 9] as f64,
+            slots[o + 10] as f64,
+        ];
         let turbulence = slots[o + 11] as f64;
         let drag_k = slots[o + 12] as f64;
         let thickness = slots[o + 13] as f64;
@@ -604,11 +719,20 @@ pub unsafe extern "C" fn cloth_step_part(header: *const u32, thread: u32, thread
             let v = (n + i) * 4;
             let q = (2 * n + i) * 4;
             let mut vx = (state[v] as f64 + (state[p] as f64 - state[q] as f64) / dt) * damp;
-            let mut vy = (state[v + 1] as f64 + (state[p + 1] as f64 - state[q + 1] as f64) / dt) * damp;
-            let mut vz = (state[v + 2] as f64 + (state[p + 2] as f64 - state[q + 2] as f64) / dt) * damp;
+            let mut vy =
+                (state[v + 1] as f64 + (state[p + 1] as f64 - state[q + 1] as f64) / dt) * damp;
+            let mut vz =
+                (state[v + 2] as f64 + (state[p + 2] as f64 - state[q + 2] as f64) / dt) * damp;
             let area = normals[p + 3] as f64;
             if drag_k > 0.0 && area > 0.0 {
-                let u = wind_at(wind, turbulence, state[p] as f64, state[p + 1] as f64, state[p + 2] as f64, time);
+                let u = wind_at(
+                    wind,
+                    turbulence,
+                    state[p] as f64,
+                    state[p + 1] as f64,
+                    state[p + 2] as f64,
+                    time,
+                );
                 let nx = normals[p] as f64;
                 let ny = normals[p + 1] as f64;
                 let nz = normals[p + 2] as f64;
@@ -660,7 +784,70 @@ pub unsafe extern "C" fn cloth_step_part(header: *const u32, thread: u32, thread
             slots[o + 18] as f64 / (dt * dt),
         ];
         barrier.meet();
-        for c in 0..color_count {
+        if blocks_on {
+            // Vertex block descent (Chen, Liu, Yang and Yuksel 2024): sweeps over the particles colour by colour, each a
+            // Newton step on its own three coordinates of the substep's potential, backtracked until it lowers it.
+            // The start (as soft-kernel/src/cloth_block.rs): the point of the segment from where the particles were to their
+            // predictions with the least potential. The sweeps, each lowering it, then end no higher than where the substep
+            // began, so the cloth gains no energy and no sweep throws a hinge over; a cloth at rest, whose previous place is
+            // the potential's minimum, stays exactly there, whatever the sweeps.
+            for i in lo..hi {
+                for k in 0..STARTS {
+                    starts[i * 8 + k] = start_share_energy(
+                        state,
+                        n,
+                        i,
+                        start_share(k),
+                        dt,
+                        edges,
+                        block_lists,
+                        bends_u,
+                        bends_f,
+                        alpha,
+                    );
+                }
+            }
+            barrier.meet();
+            if thread == 0 {
+                starts[8 * n] = start_choice(starts, n) as f32;
+            }
+            barrier.meet();
+            let t = starts[8 * n] as f64;
+            for i in lo..hi {
+                let x = start_at(state, n, i, t, dt);
+                for a in 0..3 {
+                    state[i * 4 + a] = x[a] as f32;
+                }
+            }
+            barrier.meet();
+            let sweeps = slots_u(slots, o + 22);
+            for _ in 0..sweeps {
+                for c in 0..block_color_count {
+                    let start = block_colors[2 * c] as usize;
+                    let (first, last) = share(block_colors[2 * c + 1] as usize, thread, threads);
+                    for k in start + first..start + last {
+                        let i = block_vertices[k];
+                        if i == NO_EDGE {
+                            continue;
+                        }
+                        work[5] += 1;
+                        solve_block(
+                            state,
+                            n,
+                            i as usize,
+                            dt,
+                            edges,
+                            block_lists,
+                            bends_u,
+                            bends_f,
+                            alpha,
+                        );
+                    }
+                    barrier.meet();
+                }
+            }
+        }
+        for c in 0..if blocks_on { 0 } else { color_count } {
             let start = colors[2 * c] as usize;
             let (first, last) = share(colors[2 * c + 1] as usize, thread, threads);
             for e in start + first..start + last {
@@ -685,16 +872,73 @@ pub unsafe extern "C" fn cloth_step_part(header: *const u32, thread: u32, thread
                     continue;
                 }
                 let c = len - f32::from_bits(edges[e * 4 + 2]) as f64;
-                let dl = -c / (ws + alpha[edges[e * 4 + 3] as usize]);
                 let nx = dx / len;
                 let ny = dy / len;
                 let nz = dz / len;
+                let dl = -c / (ws + alpha[edges[e * 4 + 3] as usize]);
                 state[pi] = (state[pi] as f64 + nx * wi * dl) as f32;
                 state[pi + 1] = (state[pi + 1] as f64 + ny * wi * dl) as f32;
                 state[pi + 2] = (state[pi + 2] as f64 + nz * wi * dl) as f32;
                 state[pj] = (state[pj] as f64 - nx * wj * dl) as f32;
                 state[pj + 1] = (state[pj + 1] as f64 - ny * wj * dl) as f32;
                 state[pj + 2] = (state[pj + 2] as f64 - nz * wj * dl) as f32;
+            }
+            barrier.meet();
+        }
+        // Measured bending, one element colour after another: each element's three curvature components in turn, each a
+        // linear vector constraint C = sum r_j x_j (the r_j summing to zero, so it is taken from particle 0's place), one
+        // XPBD solve a substep: dl = -C / (sum w_j r_j^2 + alpha / dt^2), x_j += w_j r_j dl.
+        for c in 0..if blocks_on { 0 } else { bend_color_count } {
+            let start = bend_colors[2 * c] as usize;
+            let (first, last) = share(bend_colors[2 * c + 1] as usize, thread, threads);
+            for e in start + first..start + last {
+                let o = e * BEND;
+                if bends_u[o] == NO_EDGE {
+                    continue;
+                }
+                work[4] += 1;
+                let mut at = [0usize; 6];
+                let mut w = [0.0f64; 6];
+                for j in 0..6 {
+                    let p = bends_u[o + j];
+                    if p != NO_EDGE {
+                        at[j] = p as usize * 4;
+                        w[j] = state[at[j] + 3] as f64;
+                    }
+                }
+                let base = [
+                    state[at[0]] as f64,
+                    state[at[0] + 1] as f64,
+                    state[at[0] + 2] as f64,
+                ];
+                for k in 0..3 {
+                    let alpha = bends_f[o + 24 + k] as f64 / (dt * dt);
+                    let mut value = [0.0f64; 3];
+                    let mut sum = 0.0;
+                    for j in 0..6 {
+                        if bends_u[o + j] == NO_EDGE {
+                            continue;
+                        }
+                        let r = bends_f[o + 6 + 6 * k + j] as f64;
+                        for a in 0..3 {
+                            value[a] += r * (state[at[j] + a] as f64 - base[a]);
+                        }
+                        sum += w[j] * r * r;
+                    }
+                    if !(sum > 0.0) {
+                        continue;
+                    }
+                    let den = sum + alpha;
+                    for j in 0..6 {
+                        if bends_u[o + j] == NO_EDGE || w[j] == 0.0 {
+                            continue;
+                        }
+                        let s = w[j] * bends_f[o + 6 + 6 * k + j] as f64 / den;
+                        for a in 0..3 {
+                            state[at[j] + a] = (state[at[j] + a] as f64 - s * value[a]) as f32;
+                        }
+                    }
+                }
             }
             barrier.meet();
         }
@@ -725,7 +969,13 @@ pub unsafe extern "C" fn cloth_step_part(header: *const u32, thread: u32, thread
         // Colliders, in order: push out to the thickness, then hold back the slide (Coulomb).
         if collider_count > 0 {
             // Each collider's pose this substep and the last is the same for every particle: worked out once (on the stack).
-            let zero = Pose { x0: [0.0; 3], x1: [0.0; 3], q0: [0.0; 4], q1: [0.0; 4], back: [0.0; 4] };
+            let zero = Pose {
+                x0: [0.0; 3],
+                x1: [0.0; 3],
+                q0: [0.0; 4],
+                q1: [0.0; 4],
+                back: [0.0; 4],
+            };
             let mut poses = [zero; 32];
             let pose = Buf(poses.as_mut_ptr());
             for c in 0..collider_count {
@@ -739,7 +989,19 @@ pub unsafe extern "C" fn cloth_step_part(header: *const u32, thread: u32, thread
                 }
                 for c in 0..collider_count {
                     work[3] += 1;
-                    if let Some(r) = collide(state, p, n, i, dt, colliders, colliders_u, sdf, c, &pose[c], thickness) {
+                    if let Some(r) = collide(
+                        state,
+                        p,
+                        n,
+                        i,
+                        dt,
+                        colliders,
+                        colliders_u,
+                        sdf,
+                        c,
+                        &pose[c],
+                        thickness,
+                    ) {
                         state[p] = r[0] as f32;
                         state[p + 1] = r[1] as f32;
                         state[p + 2] = r[2] as f32;
@@ -749,8 +1011,366 @@ pub unsafe extern "C" fn cloth_step_part(header: *const u32, thread: u32, thread
         }
         barrier.meet();
         if (s + 1) % substeps == 0 {
-            write_surface(state, normals, vertices, adjacency, triangles, uvs, n, lo, hi);
+            write_surface(
+                state, normals, vertices, adjacency, triangles, uvs, n, lo, hi,
+            );
             barrier.meet();
         }
     }
+}
+
+/// `alpha[kind]` with no bounds check (a check's panic location would put a data section into the stateless module).
+fn pick(alpha: [f64; 3], kind: u32) -> f64 {
+    if kind == 0 {
+        alpha[0]
+    } else if kind == 1 {
+        alpha[1]
+    } else {
+        alpha[2]
+    }
+}
+
+fn slots_u(slots: F, at: usize) -> u32 {
+    slots[at].to_bits()
+}
+
+/// A rigid edge's spring on the vertex-block solver: ten times the substep's rate on the edge's two masses, which no sweep
+/// can stretch by more than a sliver (soft-kernel/src/cloth_block.rs does the same); a compliant edge's is 1 / compliance.
+fn block_stiffness(compliance: f64, wi: f64, wj: f64, dt: f64) -> f64 {
+    if compliance > 0.0 {
+        1.0 / compliance
+    } else {
+        let rate = 10.0 / dt;
+        rate * rate / (wi + wj)
+    }
+}
+
+/// Bending element `o`'s component `c` value, sum r_j (x_j - x_0), with particle `i` at `x` and the others where they are.
+fn bend_value(state: F, bu: U, bf: F, o: usize, c: usize, i: usize, x: [f64; 3]) -> [f64; 3] {
+    let at = |p: usize, a: usize| {
+        if p == i {
+            x[a]
+        } else {
+            state[p * 4 + a] as f64
+        }
+    };
+    let base = bu[o] as usize;
+    let mut v = [0.0f64; 3];
+    for j in 0..6 {
+        let pj = bu[o + j];
+        if pj == NO_EDGE {
+            continue;
+        }
+        let r = bf[o + 6 + 6 * c + j] as f64;
+        for a in 0..3 {
+            v[a] += r * (at(pj as usize, a) - at(base, a));
+        }
+    }
+    v
+}
+
+/// The block's potential, up to a constant, with particle `i` at `x` and the others where they are: its inertia toward
+/// the prediction `y`, its edges' springs and its bending elements.
+#[allow(clippy::too_many_arguments)]
+fn block_energy(
+    state: F,
+    n: usize,
+    i: usize,
+    x: [f64; 3],
+    y: [f64; 3],
+    inertia: f64,
+    dt: f64,
+    edges: U,
+    lists: U,
+    bu: U,
+    bf: F,
+    alpha: [f64; 3],
+) -> f64 {
+    let mut e = 0.0;
+    for a in 0..3 {
+        e += 0.5 * inertia * (x[a] - y[a]) * (x[a] - y[a]);
+    }
+    let wi = state[i * 4 + 3] as f64;
+    for k in lists[1 + i]..lists[2 + i] {
+        let edge = lists[1 + n + 1 + k as usize] as usize * 4;
+        let j = if edges[edge] as usize == i {
+            edges[edge + 1]
+        } else {
+            edges[edge]
+        } as usize
+            * 4;
+        let l = len3(
+            x[0] - state[j] as f64,
+            x[1] - state[j + 1] as f64,
+            x[2] - state[j + 2] as f64,
+        );
+        let s = l - f32::from_bits(edges[edge + 2]) as f64;
+        let ks = block_stiffness(
+            pick(alpha, edges[edge + 3]) * dt * dt,
+            wi,
+            state[j + 3] as f64,
+            dt,
+        );
+        e += 0.5 * ks * s * s;
+    }
+    let bs = lists[0] as usize;
+    for k in lists[bs + i]..lists[bs + i + 1] {
+        let o = (lists[bs + n + 1 + k as usize] as usize / 8) * BEND;
+        for c in 0..3 {
+            let v = bend_value(state, bu, bf, o, c, i, x);
+            e += 0.5 / bf[o + 24 + c] as f64 * (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+        }
+    }
+    e
+}
+
+/// One vertex block: a Newton step on particle `i`'s coordinates of the substep's potential (inertia m / dt^2 toward its
+/// prediction, its edges' springs with their Hessians projected to stay positive when squeezed, its bending elements' exact
+/// k r_i^2 I), halved until the potential falls (backtracking, Nocedal and Wright 2006, section 3.1).
+#[allow(clippy::too_many_arguments)]
+fn solve_block(
+    mut state: F,
+    n: usize,
+    i: usize,
+    dt: f64,
+    edges: U,
+    lists: U,
+    bu: U,
+    bf: F,
+    alpha: [f64; 3],
+) {
+    let p = i * 4;
+    let wi = state[p + 3] as f64;
+    if wi == 0.0 {
+        return;
+    }
+    let q = (2 * n + i) * 4;
+    let inertia = 1.0 / (wi * dt * dt);
+    let x = [state[p] as f64, state[p + 1] as f64, state[p + 2] as f64];
+    let y = [state[q] as f64, state[q + 1] as f64, state[q + 2] as f64];
+    let mut g = [
+        inertia * (x[0] - y[0]),
+        inertia * (x[1] - y[1]),
+        inertia * (x[2] - y[2]),
+    ];
+    // The Hessian, symmetric: xx, yy, zz, xy, xz, yz.
+    let mut h = [inertia, inertia, inertia, 0.0, 0.0, 0.0];
+    for k in lists[1 + i]..lists[2 + i] {
+        let edge = lists[1 + n + 1 + k as usize] as usize * 4;
+        let j = if edges[edge] as usize == i {
+            edges[edge + 1]
+        } else {
+            edges[edge]
+        } as usize
+            * 4;
+        let d = [
+            x[0] - state[j] as f64,
+            x[1] - state[j + 1] as f64,
+            x[2] - state[j + 2] as f64,
+        ];
+        let l = len3(d[0], d[1], d[2]);
+        if !(l > 1e-12) {
+            continue;
+        }
+        let rest = f32::from_bits(edges[edge + 2]) as f64;
+        let ks = block_stiffness(
+            pick(alpha, edges[edge + 3]) * dt * dt,
+            wi,
+            state[j + 3] as f64,
+            dt,
+        );
+        let nv = [d[0] / l, d[1] / l, d[2] / l];
+        // k [n n^T + s (I - n n^T)], s = max(0, 1 - L / l): the part of the spring's Hessian that stays positive.
+        let side = if l > rest { 1.0 - rest / l } else { 0.0 };
+        let along = ks * (1.0 - side);
+        for a in 0..3 {
+            g[a] += ks * (l - rest) * nv[a];
+        }
+        h[0] += along * nv[0] * nv[0] + ks * side;
+        h[1] += along * nv[1] * nv[1] + ks * side;
+        h[2] += along * nv[2] * nv[2] + ks * side;
+        h[3] += along * nv[0] * nv[1];
+        h[4] += along * nv[0] * nv[2];
+        h[5] += along * nv[1] * nv[2];
+    }
+    let bs = lists[0] as usize;
+    for k in lists[bs + i]..lists[bs + i + 1] {
+        let slot = lists[bs + n + 1 + k as usize] as usize;
+        let o = (slot / 8) * BEND;
+        let own = slot % 8;
+        for c in 0..3 {
+            let v = bend_value(state, bu, bf, o, c, i, x);
+            let stiff = 1.0 / bf[o + 24 + c] as f64;
+            let ri = bf[o + 6 + 6 * c + own] as f64;
+            for a in 0..3 {
+                g[a] += stiff * ri * v[a];
+            }
+            h[0] += stiff * ri * ri;
+            h[1] += stiff * ri * ri;
+            h[2] += stiff * ri * ri;
+        }
+    }
+    let mut step = solve3(h, g);
+    if !(step[0].is_finite() && step[1].is_finite() && step[2].is_finite()) {
+        return;
+    }
+    let start = block_energy(state, n, i, x, y, inertia, dt, edges, lists, bu, bf, alpha);
+    for _ in 0..24 {
+        let trial = [x[0] - step[0], x[1] - step[1], x[2] - step[2]];
+        if block_energy(
+            state, n, i, trial, y, inertia, dt, edges, lists, bu, bf, alpha,
+        ) <= start
+        {
+            for a in 0..3 {
+                state[p + a] = trial[a] as f32;
+            }
+            return;
+        }
+        step = [0.5 * step[0], 0.5 * step[1], 0.5 * step[2]];
+    }
+}
+
+/// A symmetric 3 by 3 solve (LDL^T): the Hessian is positive definite (the inertia alone is).
+fn solve3([xx, yy, zz, xy, xz, yz]: [f64; 6], b: [f64; 3]) -> [f64; 3] {
+    let yx = xy / xx;
+    let zx = xz / xx;
+    let dyy = yy - yx * xy;
+    let zy = (yz - zx * xy) / dyy;
+    let dzz = zz - zx * xz - zy * zy * dyy;
+    let sy = b[1] - yx * b[0];
+    let z = (b[2] - zx * b[0] - zy * sy) / dzz;
+    let yv = sy / dyy - zy * z;
+    [b[0] / xx - yx * yv - zx * z, yv, z]
+}
+
+/// Candidates of the vertex-block start: t = 1, 1/2, 1/4, 1/8, 1/16, 0 of the way from where a particle was to its prediction.
+const STARTS: usize = 6;
+/// Threads of the safeguard's sum (the GPU's one workgroup): each sums a fixed stride, then a fixed tree joins them.
+const SUM_THREADS: usize = 256;
+
+fn start_share(k: usize) -> f64 {
+    if k + 1 == STARTS {
+        0.0
+    } else {
+        1.0 / (1u32 << k) as f64
+    }
+}
+
+/// Particle `i`'s place at start candidate `t`: where it was (its prediction less its velocity's move) plus `t` of the way
+/// to its prediction; a pinned particle where its pin holds it.
+fn start_at(state: F, n: usize, i: usize, t: f64, dt: f64) -> [f64; 3] {
+    let p = i * 4;
+    if state[p + 3] == 0.0 {
+        return [state[p] as f64, state[p + 1] as f64, state[p + 2] as f64];
+    }
+    let (v, q) = ((n + i) * 4, (2 * n + i) * 4);
+    let mut x = [0.0f64; 3];
+    for a in 0..3 {
+        let was = state[q + a] as f64 - state[v + a] as f64 * dt;
+        x[a] = was + t * (state[p + a] as f64 - was);
+    }
+    x
+}
+
+/// Particle `i`'s share of the substep's potential at start candidate `t`, f32 as the GPU sums it: its inertia, half of
+/// each of its edges' springs and its share (one over the element's particles) of each of its bending elements.
+#[allow(clippy::too_many_arguments)]
+fn start_share_energy(
+    state: F,
+    n: usize,
+    i: usize,
+    t: f64,
+    dt: f64,
+    edges: U,
+    lists: U,
+    bu: U,
+    bf: F,
+    alpha: [f64; 3],
+) -> f32 {
+    let p = i * 4;
+    let wi = state[p + 3] as f64;
+    let x = start_at(state, n, i, t, dt);
+    let mut e = 0.0f64;
+    if wi > 0.0 {
+        let q = (2 * n + i) * 4;
+        for a in 0..3 {
+            let d = x[a] - state[q + a] as f64;
+            e += 0.5 / (wi * dt * dt) * d * d;
+        }
+    }
+    for k in lists[1 + i]..lists[2 + i] {
+        let edge = lists[1 + n + 1 + k as usize] as usize * 4;
+        let j = if edges[edge] as usize == i {
+            edges[edge + 1]
+        } else {
+            edges[edge]
+        } as usize;
+        let xj = start_at(state, n, j, t, dt);
+        let l = len3(x[0] - xj[0], x[1] - xj[1], x[2] - xj[2]);
+        let s = l - f32::from_bits(edges[edge + 2]) as f64;
+        let wj = state[j * 4 + 3] as f64;
+        if wi + wj > 0.0 {
+            let ks = block_stiffness(pick(alpha, edges[edge + 3]) * dt * dt, wi, wj, dt);
+            e += 0.25 * ks * s * s;
+        }
+    }
+    let bs = lists[0] as usize;
+    for k in lists[bs + i]..lists[bs + i + 1] {
+        let o = (lists[bs + n + 1 + k as usize] as usize / 8) * BEND;
+        let mut parts = 0.0;
+        for j in 0..6 {
+            if bu[o + j] != NO_EDGE {
+                parts += 1.0;
+            }
+        }
+        let x0 = start_at(state, n, bu[o] as usize, t, dt);
+        for c in 0..3 {
+            let mut v = [0.0f64; 3];
+            for j in 0..6 {
+                let pj = bu[o + j];
+                if pj == NO_EDGE {
+                    continue;
+                }
+                let xj = start_at(state, n, pj as usize, t, dt);
+                let r = bf[o + 6 + 6 * c + j] as f64;
+                for a in 0..3 {
+                    v[a] += r * (xj[a] - x0[a]);
+                }
+            }
+            e += 0.5 / bf[o + 24 + c] as f64 * (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) / parts;
+        }
+    }
+    e as f32
+}
+
+/// The safeguard's choice: each candidate's potential summed as the GPU's one workgroup sums it (thread t the particles
+/// t, t + 256, ... in order, in f32, then a fixed tree), and the candidate of least potential (the first of equals).
+fn start_choice(phi: F, n: usize) -> f64 {
+    let mut room = [0.0f32; SUM_THREADS * STARTS];
+    let mut sums = Buf(room.as_mut_ptr());
+    for t in 0..SUM_THREADS {
+        let mut i = t;
+        while i < n {
+            for k in 0..STARTS {
+                sums[t * STARTS + k] += phi[i * 8 + k];
+            }
+            i += SUM_THREADS;
+        }
+    }
+    let mut stride = SUM_THREADS / 2;
+    while stride > 0 {
+        for t in 0..stride {
+            for k in 0..STARTS {
+                sums[t * STARTS + k] += sums[(t + stride) * STARTS + k];
+            }
+        }
+        stride /= 2;
+    }
+    let mut best = 0;
+    for k in 1..STARTS {
+        if sums[k] < sums[best] {
+            best = k;
+        }
+    }
+    start_share(best)
 }

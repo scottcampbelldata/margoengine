@@ -19,6 +19,11 @@ import { requireWebGPU } from '../../shared/require-webgpu.js';
 import type { PhysicsBody } from './body.js';
 import type { DebugLines } from './debug.js';
 import {
+  CLOTH_BENDS_WGSL,
+  CLOTH_BLOCKS_WGSL,
+  CLOTH_START_APPLY_WGSL,
+  CLOTH_START_PICK_WGSL,
+  CLOTH_STARTS_WGSL,
   CLOTH_COLLIDE_WGSL,
   CLOTH_EDGES_WGSL,
   CLOTH_INTEGRATE_WGSL,
@@ -51,9 +56,11 @@ import {
   type GPUClothDebugOptions,
   type GPUClothOptions,
   type GPUClothSnapshot,
+  type GPUClothSolver,
   type GPUClothStats,
 } from './gpu-cloth-sim.js';
 import type { SoftBodyDesc } from './soft.js';
+import type { GPUClothBending } from './gpu-cloth-bend.js';
 import { ClothKernel, loadClothKernel, MAX_CLOTH_THREADS, type ClothWork } from './cloth/kernel.js';
 
 export {
@@ -66,6 +73,7 @@ export {
   MAX_GPU_CLOTH_PARTICLES,
   MAX_GPU_CLOTH_SUBSTEPS,
 } from './gpu-cloth-sim.js';
+export type { GPUClothBending } from './gpu-cloth-bend.js';
 export type {
   GPUClothColliderDesc,
   GPUClothDebugOptions,
@@ -73,6 +81,7 @@ export type {
   GPUClothSDF,
   GPUClothShape,
   GPUClothSnapshot,
+  GPUClothSolver,
   GPUClothStats,
 } from './gpu-cloth-sim.js';
 
@@ -84,6 +93,21 @@ export interface GPUClothCreateOptions extends GPUClothOptions {
   uvs?: ArrayLike<number>;
   /** Colliders to add at once, as {@link GPUCloth.addCollider} takes them (default none). */
   colliders?: readonly GPUClothColliderDesc[];
+  /**
+   * Measured bending, KES-FB2 B along the warp and the weft in gf cm^2/cm (default the description's
+   * `material.bending`, set by `SoftBodyMaterial.fabric`; `null` for bend edges at `bendCompliance`): each triangle's
+   * curvature from the dihedral angles of its sides, a plate of that rigidity with no Poisson coupling, as the CPU cloth
+   * of `@margoengine/physics/soft` bends. The description's bend edges then rest.
+   */
+  bending?: GPUClothBending | null;
+  /**
+   * How the cloth is solved (default `'constraints'`): `'constraints'`, XPBD constraints colour by colour, one solve a
+   * substep, the fast tier (its bending softens toward B / (1 + beta) when stiff for its cells, beta = dt^2 B A sum w r^2:
+   * docs/limits.md); `'vertex-block'`, vertex block descent (Chen et al. 2024), `sweeps` Newton passes over the particles
+   * colour by colour a substep, which settles a cloth at rest on its exact equilibrium, the high-fidelity tier. The same
+   * choice as the CPU cloth's `setSolver('constraints' | 'vertex-block')`.
+   */
+  solver?: GPUClothSolver;
   /**
    * Threads the CPU route steps on (default 1; at most 64): the main thread and `threads - 1` workers, each a fixed share
    * of every pass (a static schedule), so any count gives the same bits. Load them first with
@@ -127,6 +151,14 @@ interface Runtime {
   normalsPass: [GPUComputePipeline, GPUBindGroup];
   pin: [GPUComputePipeline, GPUBindGroup];
   edges: [GPUComputePipeline, GPUBindGroup[]];
+  bends: [GPUComputePipeline, GPUBindGroup[]] | null;
+  /** The vertex-block solve: the start's shares, choice and move, then one group a particle colour. */
+  blocks: {
+    starts: [GPUComputePipeline, GPUBindGroup];
+    pick: [GPUComputePipeline, GPUBindGroup];
+    apply: [GPUComputePipeline, GPUBindGroup];
+    solve: [GPUComputePipeline, GPUBindGroup[]];
+  } | null;
   collide: [GPUComputePipeline, GPUBindGroup];
   tether: [GPUComputePipeline, GPUBindGroup];
   surface: [GPUComputePipeline, GPUBindGroup];
@@ -152,6 +184,8 @@ export class GPUCloth implements EnginePlugin {
   readonly options: GPUClothOptions;
   /** Particles. */
   readonly count: number;
+  /** How the cloth is solved, as made. */
+  readonly solver: GPUClothSolver;
   /** Three particle indices a triangle, as the description's. */
   readonly indices: Uint32Array;
   /** Live statistics. */
@@ -196,7 +230,7 @@ export class GPUCloth implements EnginePlugin {
    */
   constructor(desc: SoftBodyDesc, options: GPUClothCreateOptions = {}) {
     if (!options || typeof options !== 'object') throw clothError('GPUCloth options must be an object.');
-    const { physics = null, uvs, colliders = [], threads = 1, ...live } = options;
+    const { physics = null, uvs, colliders = [], threads = 1, bending, solver = 'constraints', ...live } = options;
     if (!(Number.isInteger(threads) && threads >= 1 && threads <= MAX_CLOTH_THREADS))
       throw clothError(
         `GPUCloth threads must be a whole number from 1 to ${MAX_CLOTH_THREADS}; got ${threads}. Pass 1 for the main thread alone.`,
@@ -204,7 +238,8 @@ export class GPUCloth implements EnginePlugin {
     if (!Array.isArray(colliders)) throw clothError('GPUCloth colliders must be an array of collider descriptions.');
     if (physics !== null && !Array.isArray((physics as { gravity?: unknown }).gravity))
       throw clothError('GPUCloth physics must be a Physics world of @margoengine/physics.');
-    this.topology = buildClothTopology(desc, uvs);
+    this.topology = buildClothTopology(desc, uvs, 16, bending, solver);
+    this.solver = solver;
     this.world = physics;
     this.options = live;
     const t = this.topology,
@@ -230,8 +265,10 @@ export class GPUCloth implements EnginePlugin {
       backend: 'cpu',
       steps: 0,
       colors: t.colors.length,
+      bendColors: t.bends?.colors.length ?? 0,
       count: N,
       work: { substeps: 0, particles: 0, edges: 0, colliderTests: 0 },
+      solverWork: { bends: 0, blocks: 0 },
     };
     for (const c of colliders) this.addCollider(c);
   }
@@ -420,6 +457,8 @@ export class GPUCloth implements EnginePlugin {
     total.particles += work.particles;
     total.edges += work.edges;
     total.colliderTests += work.colliderTests;
+    this.stats.solverWork.bends += work.bends;
+    this.stats.solverWork.blocks += work.blocks;
     if (work.threads) {
       const shares = (this.stats.threadWork ??= work.threads.map(() => 0));
       work.threads.forEach((w, k) => (shares[k]! += w));
@@ -649,6 +688,13 @@ export class GPUCloth implements EnginePlugin {
     );
     const sdfData = this.sdf();
     const sdf = buffer(sdfData.byteLength, S, sdfData);
+    const bendWords = t.bends ? buffer(t.bends.words.byteLength, S, t.bends.words) : null;
+    const b = t.blocks;
+    // With no measured bending, the blocks read one empty element.
+    const blockBends = b ? (bendWords ?? buffer(128, S, new Uint32Array(32).fill(0xffffffff))) : null;
+    const lists = b ? buffer(b.lists.byteLength, S, b.lists) : null;
+    const colours = b ? buffer(b.vertices.byteLength, S, b.vertices) : null;
+    const starts = b ? buffer((8 * N + 8) * 4, S) : null;
 
     const C = GPUShaderStage.COMPUTE;
     const entry = (binding: number, type: GPUBufferBindingType): GPUBindGroupLayoutEntry => ({
@@ -673,6 +719,26 @@ export class GPUCloth implements EnginePlugin {
     const [normalsP, normalsL] = pipeline(CLOTH_NORMALS_WGSL, [RO, RW, RO, RO]);
     const [pinP, pinL] = pipeline(CLOTH_PIN_WGSL, [RW, RO]);
     const [edgesP, edgesL] = pipeline(CLOTH_EDGES_WGSL, [RW, RO]);
+    const bendsPass = t.bends && !b && pipeline(CLOTH_BENDS_WGSL, [RW, RO]);
+    let blocks: Runtime['blocks'] = null;
+    if (b && blockBends && lists && colours && starts) {
+      const [startsP, startsL] = pipeline(CLOTH_STARTS_WGSL, [RO, RO, RO, RO, RW]);
+      const [pickP, pickL] = pipeline(CLOTH_START_PICK_WGSL, [RW]);
+      const [applyP, applyL] = pipeline(CLOTH_START_APPLY_WGSL, [RW, RO]);
+      const [solveP, solveL] = pipeline(CLOTH_BLOCKS_WGSL, [RW, RO, RO, RO, RO]);
+      const shared = [{ buffer: edges }, { buffer: blockBends }, { buffer: lists }];
+      blocks = {
+        starts: [startsP, group(startsL, [{ buffer: state }, ...shared, { buffer: starts }])],
+        pick: [pickP, group(pickL, [{ buffer: starts }])],
+        apply: [applyP, group(applyL, [{ buffer: state }, { buffer: starts }])],
+        solve: [
+          solveP,
+          b.colors.map(([start, n]) =>
+            group(solveL, [{ buffer: state }, ...shared, { buffer: colours, offset: start * 4, size: n * 4 }]),
+          ),
+        ],
+      };
+    }
     const [collideP, collideL] = pipeline(CLOTH_COLLIDE_WGSL, [RW, RO, RO]);
     const [tetherP, tetherL] = pipeline(CLOTH_TETHER_WGSL, [RW, RO]);
     const [surfaceP, surfaceL] = pipeline(CLOTH_SURFACE_WGSL, [RO, RW, RO, RO, RO, RW]);
@@ -703,6 +769,16 @@ export class GPUCloth implements EnginePlugin {
           group(edgesL, [{ buffer: state }, { buffer: edges, offset: start * 16, size: n * 16 }]),
         ),
       ],
+      bends:
+        bendsPass && bendWords
+          ? [
+              bendsPass[0],
+              t.bends!.colors.map(([start, n]) =>
+                group(bendsPass[1], [{ buffer: state }, { buffer: bendWords, offset: start * 128, size: n * 128 }]),
+              ),
+            ]
+          : null,
+      blocks,
       collide: [collideP, group(collideL, [{ buffer: state }, { buffer: shapes }, { buffer: sdf }])],
       tether: [tetherP, group(tetherL, [{ buffer: state }, { buffer: tethers }])],
       surface: [
@@ -793,10 +869,40 @@ export class GPUCloth implements EnginePlugin {
           pass.setBindGroup(1, rt.pin[1]);
           pass.dispatchWorkgroups(Math.ceil(frame.pinCount / 64));
         }
-        pass.setPipeline(rt.edges[0]);
-        for (let c = 0; c < this.topology.colors.length; c++) {
-          pass.setBindGroup(1, rt.edges[1][c]!);
-          pass.dispatchWorkgroups(Math.ceil(this.topology.colors[c]![1] / 64));
+        const blocks = rt.blocks;
+        if (blocks) {
+          // The start's safeguard, then the sweeps colour by colour (cloth-kernel/src/lib.rs does the same).
+          pass.setPipeline(blocks.starts[0]);
+          pass.setBindGroup(1, blocks.starts[1]);
+          pass.dispatchWorkgroups(groups);
+          pass.setPipeline(blocks.pick[0]);
+          pass.setBindGroup(1, blocks.pick[1]);
+          pass.dispatchWorkgroups(1);
+          pass.setPipeline(blocks.apply[0]);
+          pass.setBindGroup(1, blocks.apply[1]);
+          pass.dispatchWorkgroups(groups);
+          pass.setPipeline(blocks.solve[0]);
+          const colors = this.topology.blocks!.colors,
+            sweeps = new Uint32Array(frame.slots.buffer)[s * GPU_CLOTH_SLOT_FLOATS + 22]!;
+          for (let k = 0; k < sweeps; k++)
+            for (let c = 0; c < colors.length; c++) {
+              pass.setBindGroup(1, blocks.solve[1][c]!);
+              pass.dispatchWorkgroups(Math.ceil(colors[c]![1] / 64));
+            }
+        } else {
+          pass.setPipeline(rt.edges[0]);
+          for (let c = 0; c < this.topology.colors.length; c++) {
+            pass.setBindGroup(1, rt.edges[1][c]!);
+            pass.dispatchWorkgroups(Math.ceil(this.topology.colors[c]![1] / 64));
+          }
+        }
+        if (rt.bends) {
+          pass.setPipeline(rt.bends[0]);
+          const colors = this.topology.bends!.colors;
+          for (let c = 0; c < colors.length; c++) {
+            pass.setBindGroup(1, rt.bends[1][c]!);
+            pass.dispatchWorkgroups(Math.ceil(colors[c]![1] / 64));
+          }
         }
         if (frame.tethers) {
           pass.setPipeline(rt.tether[0]);

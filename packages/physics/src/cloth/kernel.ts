@@ -60,16 +60,23 @@ async function startWorker(): Promise<ClothWorker> {
 }
 
 /**
- * Work a CPU step did, counted by the kernel: substeps, particle updates, edge solves and particle-collider tests; with
- * threads, each thread's particle updates, edge solves and collider tests too (the main thread first).
+ * Work a CPU step did, counted by the kernel: substeps, particle updates, edge solves, particle-collider tests and bending
+ * element solves; with threads, each thread's particle updates, edge solves, collider tests and bending solves too (the main
+ * thread first).
  */
 export interface ClothWork {
   substeps: number;
   particles: number;
   edges: number;
   colliderTests: number;
+  bends: number;
+  /** Vertex blocks solved (the `'vertex-block'` solver). */
+  blocks: number;
   threads?: number[];
 }
+
+/** Work words a thread (cloth-kernel/src/lib.rs, WORK). */
+const WORK = 8;
 
 const PAGE = 65536,
   STACK = 65536,
@@ -193,7 +200,7 @@ export class ClothKernel {
     // A stack each thread, then the fixed regions, then the sdf samples last so they can grow.
     const sizes: [string, number][] = [
       ['header', HEADER_WORDS * 4],
-      ['work', 16 * threads],
+      ['work', 4 * WORK * threads],
       ['control', 32],
       ['state', N * 48],
       ['normals', N * 16],
@@ -207,6 +214,12 @@ export class ClothKernel {
       ['pins', N * 32],
       ['colliders', MAX_GPU_CLOTH_COLLIDERS * GPU_CLOTH_COLLIDER_FLOATS * 4],
       ['tethers', N * 8],
+      ['bends', topology.bends ? topology.bends.words.byteLength : 4],
+      ['bendColors', Math.max(1, topology.bends?.colors.length ?? 0) * 8],
+      ['blocks', topology.blocks ? topology.blocks.lists.byteLength : 4],
+      ['blockVertices', topology.blocks ? topology.blocks.vertices.byteLength : 4],
+      ['blockColors', Math.max(1, topology.blocks?.colors.length ?? 0) * 8],
+      ['starts', topology.blocks ? (8 * N + 8) * 4 : 4],
     ];
     let end = STACK * threads;
     for (const [name, bytes] of sizes) {
@@ -248,6 +261,14 @@ export class ClothKernel {
       this.at.work!,
       topology.triangles.length / 3,
       this.at.control! + 16,
+      this.at.bends!,
+      this.at.bendColors!,
+      topology.bends?.colors.length ?? 0,
+      this.at.blocks!,
+      this.at.blockVertices!,
+      this.at.blockColors!,
+      topology.blocks?.colors.length ?? 0,
+      this.at.starts!,
     ]);
     // The barrier (two words) lies in the control region, after the generation, done, ready and error words.
     for (let k = 1; k < threads; k++) {
@@ -268,6 +289,15 @@ export class ClothKernel {
     this.u32('adjacency', topology.adjacency.length).set(topology.adjacency);
     this.u32('triangles', topology.triangles.length).set(topology.triangles);
     this.f32('uvs', topology.uvs.length).set(topology.uvs);
+    if (topology.bends) {
+      this.u32('bends', topology.bends.words.length).set(topology.bends.words);
+      this.u32('bendColors', topology.bends.colors.length * 2).set(topology.bends.colors.flat());
+    }
+    if (topology.blocks) {
+      this.u32('blocks', topology.blocks.lists.length).set(topology.blocks.lists);
+      this.u32('blockVertices', topology.blocks.vertices.length).set(topology.blocks.vertices);
+      this.u32('blockColors', topology.blocks.colors.length * 2).set(topology.blocks.colors.flat());
+    }
   }
 
   private f32(name: string, length: number): Float32Array {
@@ -314,14 +344,17 @@ export class ClothKernel {
     state.set(this.f32('state', 12 * N));
     normals.set(this.f32('normals', 4 * N));
     vertices.set(this.f32('vertices', vertices.length));
-    const words = this.u32('work', 4 * this.threads),
-      work: ClothWork = { substeps: words[0]!, particles: 0, edges: 0, colliderTests: 0 };
+    const words = this.u32('work', WORK * this.threads),
+      work: ClothWork = { substeps: words[0]!, particles: 0, edges: 0, colliderTests: 0, bends: 0, blocks: 0 };
     if (this.threads > 1) work.threads = [];
     for (let k = 0; k < this.threads; k++) {
-      work.particles += words[4 * k + 1]!;
-      work.edges += words[4 * k + 2]!;
-      work.colliderTests += words[4 * k + 3]!;
-      work.threads?.push(words[4 * k + 1]! + words[4 * k + 2]! + words[4 * k + 3]!);
+      const o = WORK * k;
+      work.particles += words[o + 1]!;
+      work.edges += words[o + 2]!;
+      work.colliderTests += words[o + 3]!;
+      work.bends += words[o + 4]!;
+      work.blocks += words[o + 5]!;
+      work.threads?.push(words[o + 1]! + words[o + 2]! + words[o + 3]! + words[o + 4]! + words[o + 5]!);
     }
     return work;
   }

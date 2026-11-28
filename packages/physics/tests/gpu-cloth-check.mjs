@@ -34,6 +34,14 @@ try {
   // rounding, a few ulps of 2 m (2.4e-7 each) a pass, over 30 substeps of about 20 passes.
   if (r.compat) assert.equal(r.worst, 0);
   else assert.ok(r.worst < 1e-4 && r.off === 0, `worst GPU-CPU gap ${r.worst} m, ${r.off} particles over 1e-4 m`);
+  // Measured bending on both solvers (the XPBD elements and the vertex blocks with their start's safeguard): the same bound
+  // against the twin, and a run that repeats to the bit.
+  for (const [solver, s] of Object.entries(r.solvers)) {
+    assert.ok(s.finite && s.same, `${solver}: finite ${s.finite}, repeats ${s.same}`);
+    if (r.compat) assert.equal(s.gap, 0, `${solver}: the twin is the cloth`);
+    else assert.ok(s.gap < 1e-4, `${solver}: worst GPU-CPU gap ${s.gap} m`);
+    assert.ok(s.stats.bendColors > 0, `${solver}: bends by its measured elements`);
+  }
   assert.equal(r.frameSteps, 10, 'each of the 10 frames steps once');
   assert.ok(r.lit > 1500, `cloth drawn: ${r.lit} px`);
   assert.ok(r.moved > 200, `the cloth moves across frames: ${r.moved} px`);
