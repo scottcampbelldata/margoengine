@@ -5068,6 +5068,8 @@ A reservoir behind an embankment that fails, the breach it cuts and the flood hy
 - **Coupling**: `breach.outflowField` (m^3/s) into the shallow water with `new ShallowWaterSolver('water', breach.runoff([x, z]))`; `new DamBreach(id, { tailwater: true })` with params `tailwater: { bed, position }` reads the flood's level at the outlet. `breach.solidsField` publishes the embankment eroded (m^3/s of solids) for the mud it makes. `timeScale` runs minutes of flood a second; give the water the same.
 - **Reading**: `breach.read()` (level, volume, phase, bottom, widths, discharge, tailwater, peak and its time, volumes in and out, eroded fill, the final width and formation time the law set) and `breach.work`. `DamBreach.alone(params).advance(seconds)` runs a hydrograph study outside a world.
 
+In a scene: `@margoengine/scenes/fauld-blast` binds a `DamBreach` and its mud into the Fauld film (`fauldMud`): the blast cuts the Upper Hanbury reservoir's bank at the mud's film second, a `GranularFlowSolver` takes the mud through an inflow and entrains the slope, and keyframe snapshots let the shot scrub back.
+
 Validated (`tests/breach.test.js`) on thirteen real failures from Wahl's (1998) database: from each case's measured breach the routed peak outflow is 1.33 times the measured on the geometric mean, spread 0.26 log cycles; from Froehlich's predicted breaches 1.4 times, spread 0.25, ten of thirteen within a factor of two; Teton (65,120 m^3/s) within 30 percent.
 
 ```js

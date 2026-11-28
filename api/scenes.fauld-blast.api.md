@@ -9,12 +9,14 @@ import { BiomeView } from "@margoengine/biomes/view";
 import { EngineKernel, Mesh, Vec3 } from "@margoengine/core";
 import { DOF } from "@margoengine/dof";
 import { Model } from "@margoengine/gltf";
+import { DamBreach } from "@margoengine/physics/breach";
+import { GranularFlowSolver } from "@margoengine/physics/granular-flow";
+import { PhysicsWorld } from "@margoengine/physics/world";
 import { Shadows } from "@margoengine/shadows";
 import { PresetScene } from "@margoengine/sky/scenes";
 import { VolumetricClouds } from "@margoengine/sky/volumetric-clouds";
 import { Clouds } from "@margoengine/vfx/clouds";
 import { Debris } from "@margoengine/vfx/debris";
-import { Flood } from "@margoengine/water/flood";
 import { WeatherMachine } from "@margoengine/weather";
 import { BlastCloud } from "@margoengine/weather/eruption";
 
@@ -44,6 +46,18 @@ export const FAULD_DUMP: readonly [-150, 95];
 
 export const FAULD_FIRE_AT = 3;
 
+export const FAULD_MUD: Readonly<{
+    density: 1800;
+    friction: 0.1;
+    poreSupport: 0.7;
+    turbulence: 500;
+    entrainment: {
+        growth: number;
+        depth: number;
+    };
+    concentration: number;
+}>;
+
 export const FAULD_MUD_AT = 20;
 
 export const FAULD_PLACES: Readonly<{
@@ -56,6 +70,20 @@ export const FAULD_PLACES: Readonly<{
     reservoir: readonly [210, -430];
     dove: readonly [-300, -2600];
     tutbury: readonly [3100, -1300];
+}>;
+
+export const FAULD_RESERVOIR: Readonly<{
+    volume: 450000;
+    bank: 8;
+    cut: {
+        bottom: number;
+        width: number;
+    };
+    breach: {
+        width: number;
+        sideSlope: number;
+        time: number;
+    };
 }>;
 
 export const FAULD_SIZE = 6400;
@@ -122,7 +150,7 @@ export interface FauldBlast extends FauldWorld {
     readonly smoke: Clouds;
     readonly fire: Clouds;
     readonly debris: readonly Debris[];
-    readonly flood: Flood | undefined;
+    readonly mud: FauldMudFlow | undefined;
     readonly time: number;
     seek(t: number): void;
 }
@@ -139,9 +167,55 @@ export interface FauldBlastSettings extends FauldWorldSettings {
 
 export type FauldEra = 'before' | '1944' | 'today';
 
+export interface FauldMudFlow {
+    readonly world: PhysicsWorld;
+    readonly breach: DamBreach;
+    readonly flow: GranularFlowSolver;
+    readonly time: number;
+    seek(t: number): void;
+    readonly surface: FauldMudSurface;
+    readonly sediment: {
+        readonly concentrationSize: readonly [number, number];
+        copyConcentrations(out: Float32Array): void;
+    };
+}
+
+export interface FauldMudGrid {
+    readonly cells: number;
+    readonly origin: readonly [number, number];
+    readonly size: readonly [number, number];
+}
+
+export interface FauldMudSurface {
+    readonly shape: {
+        readonly columns: number;
+        readonly rows: number;
+        readonly width: number;
+        readonly depth: number;
+        readonly centre: readonly [number, number];
+    };
+    sample(x: number, z: number, out: {
+        depth: number;
+        surface: number;
+        velocity: [number, number];
+    }): {
+        depth: number;
+        surface: number;
+        velocity: [number, number];
+    };
+}
+
 export type FauldSky = 'dawn' | 'lowSun' | 'overcast' | 'grey' | 'dusk' | 'night' | 'snow' | 'rain' | 'mist';
 
 export function attach(engine: EngineKernel, settings?: FauldBlastSettings): Promise<FauldBlast>;
+
+export function fauldMud({ height, grid, outlet, toward, at }: {
+    readonly height: (x: number, z: number) => number;
+    readonly grid: FauldMudGrid;
+    readonly outlet: readonly [number, number];
+    readonly toward: readonly [number, number];
+    readonly at: number;
+}): Promise<FauldMudFlow>;
 
 // Not exported from this entry, but used by the exports above:
 

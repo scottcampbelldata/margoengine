@@ -5,9 +5,10 @@
 // drawn into `Clouds` of @margoengine/vfx/clouds, lit by the scene's own sun, the fire inside it in a second, unlit
 // `Clouds`); earth clods and white gypsum blocks fly on ballistic paths and land with dust (`Debris` of
 // @margoengine/vfx/debris, drawn as instances of a library rock); the incendiary dump burns on the surface (`Fire` of
-// @margoengine/vfx/fire); and with `mud` the burst reservoir's mud pours down the slope to Ford's works (`Flood` of
-// @margoengine/water/flood in its mud mode). Every part is a function of the film time: `seek(t)` shows the same frame
-// from any order, and each engine frame moves the film on by its delta.
+// @margoengine/vfx/fire); and with `mud` the burst reservoir's mud pours down the slope to Ford's works (./fauld-mud.ts:
+// the reservoir's breach, HYDRO-05, and its mud as a granular flow, EARTH-02, drawn by Water's shallow-surface renderer).
+// Every part is a function of the film time: `seek(t)` shows the same frame from any order, the mud included, and each
+// engine frame moves the film on by its delta.
 // History (channel-films Docs/fauld-reference-bible.md): about 3,700 tonnes of bombs went up in two explosions seconds
 // apart; the column rose about 3 km and was seen 30 km away; the reservoir above Ford's plaster works burst and about
 // 450,000 m^3 of mud and water swept down onto the works.
@@ -20,8 +21,18 @@ import { Fire } from '@margoengine/vfx/fire';
 import { loadGLTF } from '@margoengine/gltf/pbr';
 import { PBRInstances } from '@margoengine/gltf/pbr-instancing';
 import { Water } from '@margoengine/water';
-import { Flood } from '@margoengine/water/flood';
+import { ShallowWaterSurface } from '@margoengine/water/shallow-surface';
+import { type FauldMudFlow, fauldMud } from './fauld-mud.js';
 import { attachFauldWorld, FAULD_PLACES, type FauldWorld, type FauldWorldSettings } from './fauld-world.js';
+
+export {
+  FAULD_MUD,
+  FAULD_RESERVOIR,
+  type FauldMudFlow,
+  type FauldMudGrid,
+  type FauldMudSurface,
+  fauldMud,
+} from './fauld-mud.js';
 
 export {
   FAULD_CENTRE,
@@ -37,7 +48,7 @@ export {
 export interface FauldBlastSettings extends FauldWorldSettings {
   /** Film seconds since the first explosion at attach, 0 to 3,600. Default 0. */
   readonly time?: number;
-  /** Whether the burst reservoir's mud flows (`Flood` in mud mode). Default false (it costs a GPU solver). */
+  /** Whether the burst reservoir's mud flows (the breach and its mud as physics, drawn by Water). Default false (it costs a solver). */
   readonly mud?: boolean;
   /**
    * Whether each engine frame moves the film on by its delta. Default true; false leaves the film where `seek` puts it
@@ -54,7 +65,8 @@ export interface FauldBlast extends FauldWorld {
   readonly smoke: Clouds;
   readonly fire: Clouds;
   readonly debris: readonly Debris[];
-  readonly flood: Flood | undefined;
+  /** The reservoir's breach and its mud with `mud: true`: their world, solvers and film time. */
+  readonly mud: FauldMudFlow | undefined;
   /** Film seconds since the first explosion. */
   readonly time: number;
   /** Sets the film time; every part shows that moment. */
@@ -77,11 +89,8 @@ export const FAULD_FIRE_AT = 3;
 /** The incendiary dump on the surface, [x, z] metres from the crater. */
 export const FAULD_DUMP = Object.freeze([-150, 95] as const);
 
-/** Seconds the reservoir pours and its rate, m^3/s: about 450,000 m^3 in all. */
-const MUD_SECONDS = 180,
-  MUD_RATE = 2500;
-/** The mud's ground: a patch from the reservoir down to the works, 2.5 m cells. */
-const MUD = { origin: [-200, -1000] as const, size: [800, 800] as const, cells: 320 };
+/** The mud's ground: a patch from the reservoir down to the works, 5 m cells. */
+const MUD = { origin: [-200, -1000] as const, size: [800, 800] as const, cells: 160 };
 
 /**
  * Builds the countryside with the explosion into `engine`, at film time `settings.time`.
@@ -184,9 +193,17 @@ export async function attach(engine: EngineKernel, settings: FauldBlastSettings 
     );
     // The incendiary dump burning on the surface, from FAULD_FIRE_AT on.
     let dump: Fire | undefined;
-    // The mud: the reservoir's water and the blown earth pouring from the burst bank down to the works.
-    let flood: Flood | undefined, water: Water | undefined;
+    // The mud: the reservoir's breach and the mud it lets down the slope to the works, as physics on the film clock.
+    let mud: FauldMudFlow | undefined, water: Water | undefined;
     if (settings.mud) {
+      const [rx, rz] = FAULD_PLACES.reservoir;
+      mud = await fauldMud({
+        height: ground,
+        grid: MUD,
+        outlet: [rx, rz - 40],
+        toward: FAULD_PLACES.works,
+        at: FAULD_MUD_AT,
+      });
       const n = MUD.cells,
         heights = new Float32Array(n * n);
       let low = Infinity;
@@ -225,32 +242,18 @@ export async function attach(engine: EngineKernel, settings: FauldBlastSettings 
         } as never,
       );
       disposers.push(() => water?.dispose());
-      flood = Flood.attach(
+      const drawn = ShallowWaterSurface.attach(
         engine as never,
         {
           surface: water,
-          mud: { sediment: 'aspen-natural-soil', concentration: 0.42 },
-          roughness: 0.04,
-          maxDepth: 12,
-          maxSpeed: 20,
+          source: mud.surface,
+          sediment: mud.sediment,
         } as never,
       );
-      disposers.push(() => flood?.dispose());
+      disposers.push(() => drawn.dispose());
       disposers.push(() => made.forEach((t) => t.destroy()));
     }
-    let film = -1,
-      pouring = false,
-      seeking = true;
-    // The film second the flood's clock started from: the mud's start, or the attach time when that is later (the
-    // flood is first moved on to the attach time in two legs, so the sources stop where they do in a continuous run).
-    const floodAt = Math.min(start, FAULD_MUD_AT);
-    if (flood && start > FAULD_MUD_AT) {
-      const [rx, rz] = FAULD_PLACES.reservoir,
-        pour = Math.min(start - FAULD_MUD_AT, MUD_SECONDS);
-      flood.setSources([{ position: [rx, rz - 40], discharge: MUD_RATE, radius: 25 }]);
-      flood.advanceTime(pour);
-      pouring = true;
-    }
+    let film = -1;
     const show = (t: number) => {
       blast.seek(t);
       blast.draw(smoke, fire, settings.puffs ?? {});
@@ -264,21 +267,11 @@ export async function attach(engine: EngineKernel, settings: FauldBlastSettings 
         dump = Fire.attach(engine as never, { position: [x, ground(x, z), z], flameLength: 14, width: 60 });
         disposers.push(() => dump?.dispose());
       }
-      if (flood) {
-        // The reservoir (about 450,000 m^3) empties at 2,500 m^3/s for three minutes through the breach in its north
-        // bank. The flood keeps its own clock (one engine frame moves both by the same delta); a seek moves it on.
-        const on = t >= FAULD_MUD_AT && t < FAULD_MUD_AT + MUD_SECONDS;
-        if (on !== pouring) {
-          const [rx, rz] = FAULD_PLACES.reservoir;
-          flood.setSources(on ? [{ position: [rx, rz - 40], discharge: MUD_RATE, radius: 25 }] : []);
-          pouring = on;
-        }
-        if (seeking && t > floodAt + flood.time) flood.advanceTime(t - floodAt - flood.time);
-      }
+      // The mud is physics on the film clock: any film second, in any order (snapshots every ten seconds).
+      if (mud) mud.seek(t);
       film = t;
     };
     show(start);
-    seeking = false;
     // Each engine frame moves the film on by its delta.
     const runtime = engineRuntime(engine),
       clock = {
@@ -294,19 +287,15 @@ export async function attach(engine: EngineKernel, settings: FauldBlastSettings 
       smoke,
       fire,
       debris,
-      get flood() {
-        return flood;
+      get mud() {
+        return mud;
       },
       get time() {
         return film;
       },
       seek(t: number) {
         if (!(t >= 0)) throw new RangeError(`fauld-blast seek ${t}: pass film seconds of 0 or more.`);
-        if (flood && t < floodAt + flood.time - 1e-9)
-          throw new RangeError(`fauld-blast seek ${t}: the mud runs forward only; attach a new scene to go back.`);
-        seeking = true;
         show(t);
-        seeking = false;
       },
       dispose() {
         (runtime as unknown as { sceneOf(p: object): { removePlugin(n: string): void } | undefined })

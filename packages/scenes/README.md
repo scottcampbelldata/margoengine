@@ -364,9 +364,9 @@ apart (`FAULD_BLASTS`, 4,000 t of TNT equivalent split 55 / 45) rise as one merg
 `@margoengine/weather/eruption` in `Clouds` of `@margoengine/vfx/clouds`, the fire inside it in a second, unlit
 `Clouds`); earth clods and gypsum blocks fly and land with dust (`Debris` of `@margoengine/vfx/debris`); the incendiary
 dump catches at `FAULD_FIRE_AT` (`Fire` of `@margoengine/vfx/fire`); and with `mud: true` the burst reservoir's mud
-pours down to the works from `FAULD_MUD_AT` (`Flood` of `@margoengine/water/flood`, a GPU solver). Every part is a
-function of the film time, so `seek(t)` shows the same frame in any order, and each engine frame moves the film on by
-its delta unless `clock: false`. It takes the countryside's settings (the `sky` default is `overcast`) plus:
+pours down to the works from `FAULD_MUD_AT`. The mud is physics on the film clock (`fauldMud`, below). Every part is a
+function of the film time, so `seek(t)` shows the same frame in any order, the mud included, and each engine frame moves
+the film on by its delta unless `clock: false`. It takes the countryside's settings (the `sky` default is `overcast`) plus:
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -389,6 +389,30 @@ async function show(canvas: HTMLCanvasElement) {
   return scene;
 }
 console.log(typeof show, FAULD_BLASTS.length, FAULD_CLOUD_DECK.bottom); // function 2 1000
+```
+
+The mud (`scene.mud`, or `fauldMud({height, grid, outlet, toward, at})` alone) is one `PhysicsWorld` at 60 Hz:
+
+- **The reservoir:** a `DamBreach` of `@margoengine/physics/breach` (HYDRO-05), holding `FAULD_RESERVOIR.volume` (450,000 m^3) behind an 8 m bank. The blast cuts the bank at `at` and the breach widens over 40 s.
+- **The mud:** its outflow and the torn bank run down the slope as a `GranularFlowSolver` of `@margoengine/physics/granular-flow` (EARTH-02). The flow takes the breach's mud through an inflow and picks up the loose soil it runs over (`FAULD_MUD`).
+- **Scrubbing:** snapshots every ten film seconds let `seek` go back as well as on.
+- **Drawing:** `ShallowWaterSurface` of `@margoengine/water/shallow-surface` draws it on Water from `mud.surface` and `mud.sediment`.
+
+Measured on a test slope (`test/fauld-mud.test.js`), the reservoir lets out more than 80 percent of its water within 400 s, every cubic metre of it on the slope as mud, and the mud at a film second is the same reached in any order. The bank's height, the cut and the mud's friction are model choices fitted to the historical account.
+
+```ts
+import { fauldMud, FAULD_RESERVOIR } from 'margoengine/scenes/fauld-blast';
+
+const mud = await fauldMud({
+  height: (x, z) => 60 + 0.06 * z, // a slope falling south
+  grid: { cells: 40, origin: [-50, -500], size: [400, 400] },
+  outlet: [150, -140],
+  toward: [150, -480],
+  at: 5,
+});
+mud.seek(120);
+mud.seek(60); // back a minute: the same mud as a straight run to 60 s
+console.log(mud.breach.read().phase, FAULD_RESERVOIR.volume); // open 450000
 ```
 
 The blast rows of the shot list (`margo:scenes/fauld-blast`) come from the same `node tools/shot/fauld-shots.mjs`. Every

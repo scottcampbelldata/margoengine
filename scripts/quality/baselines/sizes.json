@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22215597,
+  "total": 22216457,
   "history": [
     {
       "date": "2026-10-24",
@@ -16188,6 +16188,12 @@
       "commit": "sound-05-bubble-acoustics",
       "reason": "Add the optional SOUND-05 compact bubble acoustics entry at 3446 B gzip with a 3702 B cap. It provides the isolated radial mode, pressure mix and PCM clock without changing any existing entry.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "c4d41ab800",
+      "reason": "@margoengine/scenes/fauld-blast 10,579 to 11,439 B gzip budget (measured 11,105): the burst reservoir's mud as physics on the film clock (fauld-mud.ts: the Hanbury breach and its granular mud, keyframe snapshots so the shot scrubs back, and the views Water's shallow-surface renderer reads), in place of the GPU flood's forward-only constant source (PA-60). The physics entries load by import() with the mud, so the entry pulls in none of them.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17392,7 +17398,7 @@
     "@margoengine/scene/tags": 2932,
     "@margoengine/scenes": 4642,
     "@margoengine/scenes/dune-coast": 7618,
-    "@margoengine/scenes/fauld-blast": 10579,
+    "@margoengine/scenes/fauld-blast": 11439,
     "@margoengine/scenes/fauld-countryside": 8841,
     "@margoengine/scenes/fauld-crater": 8804,
     "@margoengine/scenes/fauld-tunnels": 13903,
