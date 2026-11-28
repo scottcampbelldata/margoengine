@@ -3627,6 +3627,10 @@
       "types": "./dist/physics/runoff.d.ts",
       "import": "./dist/physics/runoff.js"
     },
+    "./physics/breach": {
+      "types": "./dist/physics/breach.d.ts",
+      "import": "./dist/physics/breach.js"
+    },
     "./physics/drainage-fog": {
       "types": "./dist/physics/drainage-fog.d.ts",
       "import": "./dist/physics/drainage-fog.js"

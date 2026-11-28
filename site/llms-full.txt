@@ -1359,7 +1359,7 @@ console.log(meshes.length);
 ## No bundler: an import map from a CDN
 
 Every entry is a plain ES module, so a page can load Margo straight from a CDN with an import map.
-`margoengine/dist/importmap.json` maps every `margoengine` and `@margoengine/*` entry (3,500 of them) to jsDelivr;
+`margoengine/dist/importmap.json` maps every `margoengine` and `@margoengine/*` entry (3,504 of them) to jsDelivr;
 copy it into the page, or only the lines your imports reach:
 
 ```html
@@ -17128,6 +17128,39 @@ Arredondo-Galeana, Babinsky and Viola measured lift and drag on the rigid, zero-
 The optional shallow-water solver runs both SSPRK2 stages for depth and two momentum components in independent SIMD cell ranges, with 1, 2 or 4 participants. HLL reconstruction, the flux reductions and Manning friction keep their original order. Native stage storage uses 72 B per cell plus participant stack and dispatch metadata. The separate plain and shared SIMD assets are 747 B gzip each. The transactional bed and water banks use 32 B per cell plus the ledger and copies of any body exchange regions. Dense wave fields use the water cell. Set `fieldCellSize` for different signed rain or wind cells. The depth-averaged relative wind drives the neutral bulk stress. Vertical velocity, wind shelter and pressure effects from separated three-dimensional flow require a different model.
 
 The closed MARIN flume starts with 0.6754 m³ and a measured 0.55 m reservoir. An instantaneous gate release and the published obstacle supply the initial and geometric inputs. The two held-out traces are downstream H2 and reservoir H4. Coarse-to-fine first-wave RMS is 52.335 to 63.154 mm at H2 and 28.327 to 28.679 mm at H4. After the return wave it is 25.861 to 26.221 mm and 39.217 to 40.566 mm. At H2, the 10 mm wet marker arrives at 0.27849 s in the fine run and 0.35796 s in the experiment. At H4, the 10 mm drawdown arrives at 0.27915 s in the fine run and 0.062922 s on the logged clock. Water volume closes within 2.0e-15 m³. The benchmark reports neither gauge timing uncertainty nor the actual gate motion history. The hydrostatic block and depth-average model omit the vertical jet and entrained air. The 10 mm grid reached its two-minute cap. [Kleefsman et al. 2005](https://doi.org/10.1016/j.jcp.2004.12.007) [SPHERIC Test 02 workbook](https://www.spheric-sph.org/tests/test-02)
+
+
+#### AERO-04 axial mean line
+
+The optional entry advances adiabatic, constant-radius blade rows in order on the world clock.
+It takes positive static pressure, temperature, axial speed, areas and row radius, a forward
+relative discharge angle, and a pressure retention in (0, 1]. Each stage uses a calorically perfect
+gas and solves the positive subsonic continuity branch through the sonic limit. It refuses
+reverse throughflow, a blade-frame supersonic inlet and a demand above the sonic mass rate.
+The signed shaft input is prescribed. The accepted record accounts for gas work and opposite
+shaft impulse. Each step needs one scalar solve per row, using up to 54 bracket halvings, and
+stores eight f64 values per accepted station and six f64 values for the shaft. Candidate banks
+are written separately from the accepted records. Native batch acceleration, radial flow and
+deviation, dynamic shaft feedback, combustor thermochemistry, blade flex and jet mixing remain open.
+
+The illustrative rotor and stator fixtures cover radii from 0.05 to 5 m. They give the same
+station velocities after rescaling the annular area by radius squared and the angular speed by
+inverse radius. For the one-hour case at 60 Hz, 216,000 accepted steps accumulate 1,532,209.449996 J
+and −810.692830690 N·m·s. Both stay within the binary64 summation bound. The independent
+converging-nozzle fixture resolves relative Mach 0.97 and refuses a throat 1% smaller than its
+sonic minimum.
+
+In the Wellborn–Okiishi stage-3, no-cavity/no-leakage case at half span, the installed metal
+angle is approximately −37.3°. The passage uses equal area, standard-day dry air and unit
+relative pressure retention for this low-Mach turning diagnostic. At the near-peak and loaded
+conditions, the held-out relative exit angles are −45.6° and −47.6°. Feeding the metal angle
+as the relative fluid exit angle misses those observations by 8.3° and 10.3°, outside the 2.4°
+combined instrument, geometry and digitization allowances. Euler shaft work per mass is
+1392.8 and 1540.0 J/kg versus 1040.2 and 1154.7 J/kg inferred from the measured downstream velocity.
+The work estimates share the velocity-traverse observations. This experiment estimates the gap
+from omitting blade deviation with no data fitted or reused as an output target.
+[Experiment](https://ntrs.nasa.gov/citations/19970001608) ·
+[Diagnostic](../packages/physics/scripts/aero04-wellborn-measured.mjs).
 
 === Known bugs and unverified features (docs/known-bugs.md) ===
 
