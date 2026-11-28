@@ -9139,8 +9139,13 @@ detonated, then ground shock, crater work, heat and crater radius) is what the b
 read. `soil` gives the charges' ground (`GroundOptions`). A charge at depth 0 whose centre is higher above `groundHeight`
 than its own radius is in the air: all of its energy is blast. A cased charge at or above the surface throws its `case`
 as fragments (`fragmentsField`, `FRAGMENT_WORDS` words: position, velocity, mass, state). They launch at Gurney's speed for
-the case to charge mass ratio, with masses drawn from Mott's distribution (N(>m) = N0 exp(-sqrt(m/mu))) and scaled to the
-case mass. They leave in opposite pairs of equal mass, so the launch adds no momentum. They fly under the world's gravity
+the case to charge mass ratio. Each fragment's mass goes as the product of two lengths, around and along the case, each
+drawn from a Weibull distribution of shape `FRAGMENT_SHAPE` (2.91, `fragmentLength`), and the masses are scaled to the
+case mass. The shape is fitted on lab expanding-ring tests (Nieto-Fuentes et al., AlSi10Mg rings at 8,000 to 15,000 1/s,
+every fragment measured) and holds their held-out rings; Mott's random breaks, whose lengths are exponential, fail both
+sets. `meanFragmentLength(density, strainRate, fractureEnergy)` is Kipp and Grady's mean fragment length and
+`ringFragmentCount` the count it gives a ring: on those 34 rings it matches the filmed counts to a mean log ratio of
+0.006. Use it to choose a case's `fragments`. They leave in opposite pairs of equal mass, so the launch adds no momentum. They fly under the world's gravity
 and quadratic air drag on the sphere of the fragment's mass and `density` until they reach `groundHeight`, or the
 terrain bed. The drag coefficient is a tumbling fragment's: 0.46 kN, where kN is Bagheri and Bonadonna's (2016) Newton
 drag correction for a freely falling particle of the case's `shape` (`FragmentShape`: elongation I/L and flatness S/I,
@@ -9151,7 +9156,7 @@ sphere's curve and one as bluff as a cube or flatter along the cube's (`bluffnes
 low-speed coefficient and keeps the rise. Landing is swept: a fragment lands where its path over the step first goes
 below the ground or the bed (`sweepBed`), so a fast fragment stops on a ridge thinner than one step's travel. A charge's `film` is art direction, not physics: `aim` and `spread` (default
 pi / 6) send its case fragments into a cone, and `speedScale` (default 1) scales their launch speed. The masses stay
-Mott's, but aimed fragments leave one by one rather than in opposite pairs, so the launch carries momentum. With `dust`
+the physical ones, but aimed fragments leave one by one rather than in opposite pairs, so the launch carries momentum. With `dust`
 (made with `new ExplosionSolver(id, { dust: airborne.emissionField })`), each linked charge emits `fraction` of its
 crater mass into an `AirborneParticles` source (ATMO-06) at a constant rate over `duration`, by default the flight time
 of a throw past the rim at 45 degrees, sqrt(2 R / g).
@@ -9229,12 +9234,20 @@ console.log(blast.counts.hits, wall.linearVelocity);
 ```
 
 ```ts
-import { ExplosionSolver, newtonDragCorrection, sphereDrag } from '@margoengine/physics/explosive';
+import {
+  ExplosionSolver,
+  fragmentLength,
+  newtonDragCorrection,
+  ringFragmentCount,
+  sphereDrag,
+} from '@margoengine/physics/explosive';
 import { PhysicsWorld } from '@margoengine/physics/world';
 
 // Flat, plate-like case fragments: their drag correction, and a sphere's drag rise at Mach 2.
 const plates = { elongation: 0.8, flatness: 0.3 };
 console.log(newtonDragCorrection(plates, 7850 / 1.225), sphereDrag(2) / sphereDrag(0));
+// A 16 mm aluminium ring stretching at 10,000 1/s breaks into about seven pieces; a median length draw.
+console.log(ringFragmentCount(0.008, 2590, 1e4, 3795.4).toFixed(1), fragmentLength(0.5));
 const solver = new ExplosionSolver();
 const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity: [0, -9.81, 0] }).add(solver, {
   charges: [

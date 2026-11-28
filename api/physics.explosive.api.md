@@ -268,6 +268,8 @@ export interface Explosive {
     readonly gurney?: number;
 }
 
+export const FRAGMENT_SHAPE = 2.91;
+
 export const FRAGMENT_WORDS = 8;
 
 export interface Firing {
@@ -472,6 +474,8 @@ export function flyFragments(f: Float64Array, drag: Float64Array, launch: Float6
 
 export function fragmentDrag(airDensity: number, cd: number, d: number, m: number): [number, number, number];
 
+export function fragmentLength(u: number, shape?: number): number;
+
 export function freeAirEquivalent(budget: Pick<EnergyBudget, 'air' | 'ground'>): number;
 
 export function friedlanderDecay(k: number): number;
@@ -485,6 +489,8 @@ export function machDragRise(t: Float64Array, s: number, scale: number, a: numbe
 export function machDragTable(): Float64Array;
 
 export function machTransition(p: number, ambient?: number): number;
+
+export function meanFragmentLength(density: number, strainRate: number, fractureEnergy: number): number;
 
 export function metalSpeed(gurney: number, geometry: GurneyGeometry, metalToCharge: number, tamperToCharge?: number): number;
 
@@ -501,6 +507,8 @@ export function projectedArea(e: Vec3, n: Vec3): number;
 export function reflectedOverpressure(p: number, ambient?: number): number;
 
 export function reflectionCoefficient(p: number, alpha: number, ambient?: number): number;
+
+export function ringFragmentCount(radius: number, density: number, strainRate: number, fractureEnergy: number): number;
 
 export function rockFragmentSize(q: number, xc: number, uniformity?: number): number;
 

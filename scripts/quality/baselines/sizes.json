@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22219888,
+  "total": 22220086,
   "history": [
     {
       "date": "2026-10-24",
@@ -16224,6 +16224,12 @@
       "commit": "HEAD",
       "reason": "FIRE-05 seismic share of a venting charge, mechanical work",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "HEAD",
+      "reason": "FIRE-05 case fragment lengths from expanding-ring tests",
+      "grew": 1
     }
   ],
   "items": {
@@ -17106,7 +17112,7 @@
     "@margoengine/physics/drainage-fog": 8025,
     "@margoengine/physics/earth": 3456,
     "@margoengine/physics/entry": 14608,
-    "@margoengine/physics/explosive": 20035,
+    "@margoengine/physics/explosive": 20233,
     "@margoengine/physics/falling": 8954,
     "@margoengine/physics/flight": 12898,
     "@margoengine/physics/flip": 14295,

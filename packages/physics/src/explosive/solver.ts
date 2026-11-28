@@ -2,13 +2,13 @@
 // Charges are placed events: each detonates at its time, and its row of the `explosions` field gives the blast, crater and
 // plume solvers what it released and where (charge.ts: the energy, its air and ground shares, the scaled depth, the gas).
 // A cased charge at or above the surface throws its case as fragments, which fly here under gravity and air drag until
-// they reach the ground: launched at Gurney's speed for the case to charge mass ratio, their masses drawn from Mott's
-// distribution and scaled so they add up to the case mass, sent out in opposite pairs of equal mass so the launch adds
-// no momentum. A buried charge keeps its case in the ground.
+// they reach the ground: launched at Gurney's speed for the case to charge mass ratio, each mass the product of two
+// Weibull fragment lengths (around and along the case, `FRAGMENT_SHAPE`, from expanding-ring tests) scaled so they add
+// up to the case mass, sent out in opposite pairs of equal mass so the launch adds no momentum. A buried charge keeps its case in the ground.
 //
-// Sources (docs/clean-room.md): Kennedy 1970 for Gurney's speed (charge.ts); N. F. Mott, "Fragmentation of shell cases",
-// Proc. R. Soc. Lond. A 189, 1947, for the cumulative distribution N(>m) = N0 exp(-sqrt(m/mu)), sampled here by inverting
-// it; quadratic air drag on the volume-equivalent sphere of the fragment's mass and density, its coefficient set by its
+// Sources (docs/clean-room.md): Kennedy 1970 for Gurney's speed (charge.ts); Nieto-Fuentes et al.'s expanding-ring
+// fragments for the Weibull lengths (charge.ts, FRAGMENT_SHAPE), where N. F. Mott's random-break distribution ("Fragmentation
+// of shell cases", Proc. R. Soc. Lond. A 189, 1947, N(>m) = N0 exp(-sqrt(m/mu)) in two dimensions) fails; quadratic air drag on the volume-equivalent sphere of the fragment's mass and density, its coefficient set by its
 // shape and rising with its Mach number (drag.ts), integrated exactly over a step for the drag alone. A fragment lands
 // where its swept path over the step first meets the ground or the terrain bed (flight.ts).
 //
@@ -16,7 +16,7 @@
 import { invalidExplosive } from './errors.js';
 import type { Vec3 } from '@margoengine/math';
 import { MargoError } from '@margoengine/math/errors';
-import { cos, hypot, ln, pow, sin } from '@margoengine/math/pinned';
+import { cos, hypot, pow, sin } from '@margoengine/math/pinned';
 import { RandomStream, solverNumber } from '@margoengine/math/random';
 import type {
   FieldDescriptor,
@@ -45,6 +45,7 @@ import {
   rockThrowSpeed,
   type GurneyGeometry,
   gurneyVelocity,
+  fragmentLength,
   metalSpeed,
 } from './charge.js';
 import {
@@ -723,16 +724,18 @@ export class ExplosionSolver implements Solver<ExplosionParams> {
         const un = hypot(u[0], u[1], u[2]);
         u = [u[0] / un, u[1] / un, u[2] / un];
         const w: Vec3 = [ax[1] * u[2] - ax[2] * u[1], ax[2] * u[0] - ax[0] * u[2], ax[0] * u[1] - ax[1] * u[0]];
-        // Mott: N(>m) = N0 exp(-sqrt(m / mu)), so m = mu ln(1/q)^2 for a uniform q; the scale mu drops out when the masses
-        // are scaled to the case mass. One mass per pair.
+        // Each pair's mass goes as the product of two Weibull lengths (around and along the case); the scale drops out
+        // when the masses are scaled to the case mass. One mass per pair.
         const pairs = count / 2;
         const draws: number[] = [];
         let total = 0;
         for (let k = 0; k < pairs; k++) {
-          const q = random.uniform(0, owners.length + 2 * k, index);
-          const l = ln(1 / q);
-          draws.push(l * l);
-          total += 2 * l * l;
+          const slot = owners.length + 2 * k;
+          // Draws of [0, 1) taken from 1, so a length's draw is never 0.
+          const area =
+            fragmentLength(1 - random.uniform(0, slot, index)) * fragmentLength(1 - random.uniform(8, slot, index));
+          draws.push(area);
+          total += 2 * area;
         }
         for (let k = 0; k < pairs; k++) {
           const m = (caseMass * draws[k]!) / total;

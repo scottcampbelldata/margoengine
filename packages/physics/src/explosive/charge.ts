@@ -405,7 +405,7 @@ export function rockThrowSpeed(gurney: number, chargeToRock: number, rock: RockT
  * The uniformity n of blasted rock's size distribution, Rosin-Rammler (Weibull in size): the mass passing size x is
  * 1 - exp(-(x / xc)^n). Fitted on the even-numbered of M. S. Stagg's 19 fully screened dolomite bench blasts ("Influence of
  * blast delay time on rock fragmentation: one-tenth scale tests", Int. J. Surface Mining 1(4), 1987, Table 2) and held on
- * the others. Mott's distribution, which fits a ductile metal case, misses them by 11 to 17 %.
+ * the others. Mott's random-break distribution misses them by 11 to 17 %.
  */
 export const ROCK_UNIFORMITY = 1.022;
 
@@ -414,4 +414,44 @@ export function rockFragmentSize(q: number, xc: number, uniformity = ROCK_UNIFOR
   if (!(q >= 0 && q < 1)) throw invalidExplosive(`Passing fraction must be from 0 to under 1; got ${q}.`);
   finitePositive(xc, 'Characteristic size', 'Give it in metres.');
   return xc * pow(-ln(1 - q), 1 / uniformity);
+}
+
+/**
+ * The Weibull shape of fragment lengths along an expanding metal case: fitted on J. C. Nieto-Fuentes, T. Virazels, N.
+ * Jacques and J. A. Rodriguez-Martinez's gas-gun expanding rings of AlSi10Mg ("Gas gun driven dynamic expansion of
+ * 3D-printed AlSi10Mg rings", engrXiv preprint 2823, Appendix A: every recovered fragment's length), the six standard rings
+ * whose fragments were recovered to 90 % of their mass or more, each fragment's length over its ring's mean; the six
+ * such performance rings, held out, fit it within the 5 % Kolmogorov-Smirnov bound. Mott's random-break (exponential)
+ * lengths fail both sets.
+ */
+export const FRAGMENT_SHAPE = 2.91;
+
+/**
+ * A fragment length of unit scale from a uniform draw u in (0, 1): (ln(1/u))^(1/k), Weibull of shape k (default
+ * {@link FRAGMENT_SHAPE}); a case fragment's mass goes as the product of two, its lengths around and along the case.
+ */
+export function fragmentLength(u: number, shape: number = FRAGMENT_SHAPE): number {
+  if (!(u > 0 && u <= 1))
+    throw invalidExplosive(`The draw must be above 0 and up to 1; got ${u}. Pass a uniform draw.`);
+  finitePositive(shape, 'Weibull shape', 'Pass a shape such as FRAGMENT_SHAPE.');
+  return pow(ln(1 / u), 1 / shape);
+}
+
+/**
+ * The mean fragment length, m, of a metal case or ring stretching at `strainRate` (1/s) when it breaks: Kipp and Grady's
+ * (1985) energy balance (24 gamma / (rho strain rate^2))^(1/3), with `density` kg/m^3 and `fractureEnergy` gamma, J/m^2.
+ * On Nieto-Fuentes et al.'s 34 rings, with their fracture energies (from pore spacing, not fitted to the counts), the
+ * fragment counts it gives match the counts filmed to a mean log ratio of 0.006 and a spread of 0.14.
+ */
+export function meanFragmentLength(density: number, strainRate: number, fractureEnergy: number): number {
+  finitePositive(density, 'Density', 'Give it in kg/m^3.');
+  finitePositive(strainRate, 'Strain rate', 'Give the expansion speed over the radius, 1/s.');
+  finitePositive(fractureEnergy, 'Fracture energy', 'Give it in J/m^2.');
+  return pow((24 * fractureEnergy) / (density * strainRate * strainRate), 1 / 3);
+}
+
+/** How many fragments a ring of mean radius `radius` (m) breaks into: its circumference over {@link meanFragmentLength}. */
+export function ringFragmentCount(radius: number, density: number, strainRate: number, fractureEnergy: number): number {
+  finitePositive(radius, 'Ring radius', 'Give it in metres.');
+  return (2 * Math.PI * radius) / meanFragmentLength(density, strainRate, fractureEnergy);
 }

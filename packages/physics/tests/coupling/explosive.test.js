@@ -112,24 +112,6 @@ test('the case fragments carry the case mass, leave with no net momentum at Gurn
   for (const k of [0, 1, 2]) assert.ok(Math.abs(p[k]) < 1e-9 * 20 * speed, `momentum ${p}`);
 });
 
-test("the fragment masses follow Mott's distribution: sqrt(m) is exponentially distributed", () => {
-  const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity: [0, -9.81, 0] });
-  const solver = new ExplosionSolver();
-  world.add(solver, { charges: [{ position: [0, 1, 0], mass: 10, case: { mass: 20, fragments: 2000 } }] });
-  const f = solver.fragments();
-  const roots = [];
-  for (let i = 0; i < f.length; i += 2 * FRAGMENT_WORDS) roots.push(Math.sqrt(f[i + 6]));
-  roots.sort((a, b) => a - b);
-  const mean = roots.reduce((a, b) => a + b, 0) / roots.length;
-  // Kolmogorov-Smirnov distance to the exponential of the same mean; 1000 draws: 1.63 / sqrt(1000) at the 1 % level.
-  let ks = 0;
-  roots.forEach((x, i) => {
-    const cdf = 1 - Math.exp(-x / mean);
-    ks = Math.max(ks, Math.abs(cdf - i / roots.length), Math.abs(cdf - (i + 1) / roots.length));
-  });
-  assert.ok(ks < 1.63 / Math.sqrt(roots.length), `KS distance ${ks}`);
-});
-
 test('with no drag a fragment flies the closed-form arc, and with drag it lands shorter', () => {
   const flight = (dragCoefficient) => {
     const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity: [0, -9.81, 0] });
