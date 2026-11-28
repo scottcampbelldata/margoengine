@@ -3268,6 +3268,39 @@ Wahl 1998 (USBR DSO-98-004, Table A1) is a published report whose values are typ
 4. **The outflow has no momentum.** `docs/limits.md` says the outflow enters the shallow water in one cell, as a point source with no jet momentum. That is a stand-in. Give the breach a momentum source across its width, and test the jet's reach into the valley against the flood with the breach resolved in the grid.
 5. **The blast and the dam (point 4).** In the Fauld film the explosion breaks the reservoir dam, and both solvers are on `main`. Today the failure starts only through a call to `release()` or a set time. Couple it to the explosions field or to FIRE-04's overpressure and impulse at the dam, with a threshold from the embankment's strength, and add a coupling test.
 
+## Pass 9, 2026-11-28 (`main` at 266b08811)
+
+### SEA-09 manoeuvring, propulsion, resistance, sailing hull, third check (`@margoengine/physics/ship`, commits 08b6158e2 to 266b08811), owner Claude: REOPENED
+
+Judged by the pass rules of c4d41ab80: point 2 against the best published model on held-out measured data, and point 4 against neighbours on `main` that a film uses.
+
+**Checked.** `tests/ship.test.js`, `tests/coupling/ship.test.js`, `coupling/planing.test.js`, `coupling/rowing.test.js` and `coupling/sailing.test.js`: 50 tests, 50 pass (41 s, on the physics package built from 266b08811).
+
+**Pass 5 items.**
+- 1, hand-set bounds: DONE for the listed checks. Each is now 2√(reading² + repeat² + facility²) from published scatter (3a29a0c55), including FHR's ten repeats and three facilities for the shallow zigzags.
+- KVLCC2's added resistance at λ/L 1.6 passes under the pass rule. The model follows the ITTC's SNNM term by term, and SNNM gives 2.72 against the measured 2.0 ± 0.19. Its published mean error is 10.9% over 131 points on 11 ships. This is recorded in `docs/limits.md` as at the state of the art.
+- 2, bank sign at h/T 1.2: DONE. The hull part is now Lataire's (2014) model, and at h/T 1.2 the force lies inside the measured range, where Vantorre et al.'s regression gave strong repulsion.
+- 3, citation: DONE. The unsourced 2.92 L advance and its check are removed. Sherif, Xin and Zhou is now cited with doi:10.21278/brod78108 for the Amin and Hasegawa formulas it reprints. The DOI follows the journal's pattern; I did not resolve it.
+- 5, squat cap and shaft depth: DONE. The cap is Huuska's limit, Fn_h 0.7. The shaft is KCS's published propeller centre.
+- The h/T 1.5 zigzag overshoots are fitted (γ_R's ratio there) and labelled as fitted. The held-out reach is within the derived 25%.
+
+**Fails points** 2 and 8.
+
+**To do before it can be VERIFIED:**
+1. **Banks on the two held-out hulls.** Lataire's model has no published coefficients, so one set was fitted to Vantorre et al.'s carriers D and C2. Their R² is a fit quality, as the test says. On the hulls not fitted:
+   - the ro-ro A01's total force is held within 35% and its aft force within 15%, bounds not derived from scatter;
+   - KVLCC2's force toward the wall is pinned to 0.55 to 0.75 of the measured value (25% to 45% low), and it has the wrong sign at h/T 1.1.
+
+   Derive both bounds from the measurements' reading and repeat scatter (Delefortrie et al. 2024; Van Hoydonck et al. 2019). Then show the model is at least as accurate on A01 and KVLCC2 as the best published bank model (Delefortrie et al. 2024's, which reports R² of 0.47 to 0.94), or close the miss.
+2. **Sailing has no held-out measured check.**
+   - Sysser 1 belongs to the Delft series the regression was fitted on, so it is in-sample.
+   - FAIR V checks only that the measured middle speed lies between the VPP's 5 and 8 m/s answers, with the hull's waterplane, LCF, keel and rudder assumed. That is an envelope, not a bound.
+   - The YD-41 comparison is against the ORC's VPP, a code, so it is informative only.
+
+   Check against a yacht not in the regression's fit set, with measured speed and heel or measured resistance and side force, and a bound derived from its uncertainty. Candidates are a DSYHS model added after Keuning and Katgert's 2008 fit, or a full-scale instrumented yacht with published uncertainty. It must be at least as accurate as the best published VPP method on it.
+3. **A notice for the downloaded data.** The DSYHS measurement data (den Ouden 2022, 4TU.ResearchData, CC0) is a downloaded database, so it needs an entry in `THIRD-PARTY-NOTICES.md`. No third-party code was found in its use.
+4. **The catalog row is stale.** SEA-09's state column in `docs/physics-solvers.md` still says "banks (Vantorre et al. 2003)"; the hull part is now Lataire's model.
+
 ## Catalog gaps found
 
 - **Soft bodies cut or torn into separate bodies.** SOFT-06 (landed in `a82ff99eb`) does not cover this. What exists:
