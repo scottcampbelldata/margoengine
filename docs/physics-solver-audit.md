@@ -278,20 +278,20 @@ An unsteady shed wake, meaningful post-stall lift, measured cambered-sail agreem
 
 ### DYN-08 four-point pass
 
-- Point 5 (`7476cec4d8`). `packages/physics/tests/coupling/gpu-rigid-settling.test.js` checks free fall, a supported sphere,
+- Point 5 (`76bb68d231`). `packages/physics/tests/coupling/gpu-rigid-settling.test.js` checks free fall, a supported sphere,
   a two-sphere stack with the derived iteration residual, reciprocal normal momentum, dissipation and closed
   enclosure faces. Travel refusal preserves the prior tick, pose and work. The Rust settling tests cover
   both fixed-plane and normal-projection roundoff before acceptance.
-- Point 6 (`7476cec4d8`). `packages/physics/tests/gpu-rigid-broad-phase.browser.mjs` accepts a real WebGPU candidate tick for
+- Point 6 (`76bb68d231`). `packages/physics/tests/gpu-rigid-broad-phase.browser.mjs` accepts a real WebGPU candidate tick for
   100,000 spheres. It returns 50,000 ordered pairs and the native SIMD step applies 50,000 impulses in
   100,000 pair visits. A stale GPU preparation is discarded after a restore. The coupling harness checks
   equal hashes at 24, 30 and 60 fps and byte-exact replay across a signed origin shift.
-- Point 7 (`7476cec4d8`). `packages/physics/tests/gpu-rigid-settling-film.browser.mjs` releases 648 ceramic spheres on a
+- Point 7 (`76bb68d231`). `packages/physics/tests/gpu-rigid-settling-film.browser.mjs` releases 648 ceramic spheres on a
   fixed-camera tray. Both renderers draw live poses and reach the same 124,913 accepted bytes. Each renderer
   reproduces its full raw frames across hold, rewind and re-advance. All 648 spheres are floor-near at the end
   of the take. Specific kinetic energy falls from 0.48118 to 0.008949 J/kg, and 49,471 pixels change between
   the held and settled frames. The WebGPU take also matches an independent CPU-candidate replay exactly.
-- Point 8 (`7476cec4d8`). [Limits](limits.md#gpu-sphere-candidate-search-dyn-08) give the finite-pass compression residual,
+- Point 8 (`76bb68d231`). [Limits](limits.md#gpu-sphere-candidate-search-dyn-08) give the finite-pass compression residual,
   contact assumptions, shared candidate order, travel margin and current scope of physical validation.
 
 ### DYN-08 validation research
