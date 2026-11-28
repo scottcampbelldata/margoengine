@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22219758,
+  "total": 22219888,
   "history": [
     {
       "date": "2026-10-24",
@@ -16218,6 +16218,12 @@
       "commit": "pending",
       "reason": "scenes/fauld-blast 11,439 -> 11,515 B: the crater opening in the terrain, sized by the crater physics (fauldDig); its physics and GroundChange load lazily, and a split would put 76 B of the blast's own wiring in another entry",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "HEAD",
+      "reason": "FIRE-05 seismic share of a venting charge, mechanical work",
+      "grew": 1
     }
   ],
   "items": {
@@ -17100,7 +17106,7 @@
     "@margoengine/physics/drainage-fog": 8025,
     "@margoengine/physics/earth": 3456,
     "@margoengine/physics/entry": 14608,
-    "@margoengine/physics/explosive": 19905,
+    "@margoengine/physics/explosive": 20035,
     "@margoengine/physics/falling": 8954,
     "@margoengine/physics/flight": 12898,
     "@margoengine/physics/flip": 14295,

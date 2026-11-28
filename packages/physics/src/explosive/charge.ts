@@ -19,7 +19,18 @@
 // - H. C. Rodean, "Explosion-produced ground motion: technical summary with respect to seismic hazards", Symposium on
 //   Engineering with Nuclear Explosives, CONF-700101, 1970, pp. 1024 to 1050 (Fig. 9 and its text): the seismic share of an
 //   explosion's energy runs from about 1 % in competent rock such as granite or salt to hundredths of 1 % in dry alluvium,
-//   the rest dissipated by heating and breaking rock.
+//   the rest dissipated by heating and breaking rock; for contained shots in tuff, granite and salt 90 to 95 % stays as
+//   heat near the explosion (p. 1031). Those are radiated shares of contained explosions.
+// - Sonder et al. 2022 (above), section 3.3.3, eqs 17 to 23 and Figure 12: the ground motion at 30 m, r^2 times the
+//   integral of the squared radial velocity, falls linearly as the blast's airborne energy (a free-air equivalent) rises,
+//   and extrapolates to zero where the airborne energy reaches dE, 17 % of Eb for pads 1, 2 and 4 and 10 % for pad 3. They
+//   read F = 3.5e9 and 1.6e9 J s m^-4 as the factor from that integral to energy by assuming air plus seismic energy is
+//   constant (eq 21), which makes their 10 to 17 % "seismic" share the mechanical energy a change of depth moves between
+//   the air and the ground, not the energy radiated as elastic waves: a physical factor 2 pi rho c for dry fill (rho about
+//   1800 kg/m^3, c 0.2 to 1.0 km/s; Kearey, Brooks and Hill, as compiled in M. Unsworth's University of Alberta GEOPH 224
+//   notes) is about a thousand times smaller. Here the mechanical share is their dE / Eb (`mechanicalShare`), and the
+//   radiated share is Rodean's for a contained charge times exp(-A / (M E)), A the free-air equivalent airborne energy and M
+//   the mechanical share: Sonder's linear fall at small A (to first order), and never below zero for a shallow charge.
 // - T. Waltham, "The explosion crater at Fauld", Mercian Geologist 15(2), 2001, pp. 123 to 125: the bomb store about 35 m
 //   below the surface, the crater just over 250 m across and about 30 m deep, well over a million tonnes of rock and soil
 //   thrown out; with G. Fielder and J. E. Guest (Comm. Lunar Planet. Lab. 6, 1967) for the 5.34 million lb TNT equivalent and
@@ -179,6 +190,9 @@ export function freeAirEquivalent(budget: Pick<EnergyBudget, 'air' | 'ground'>):
  */
 export const SEISMIC_COUPLING = { competentRock: 0.01, dryAlluvium: 5e-4 } as const;
 
+/** Sonder et al.'s (2022) mechanical share dE / Eb for pads 1, 2 and 4 (0.10 for pad 3). */
+export const MECHANICAL_SHARE = 0.17;
+
 /**
  * Sonder, Graettinger and Valentine's (2015) single-blast crater law: the scaled crater radius (m J^-1/3) against scaled
  * depth, a parabola up to the optimal depth and a decaying root beyond it (Sonder et al. 2022, eq 11).
@@ -227,6 +241,12 @@ export function scaledCraterRadius(scaled: number, law: CraterLaw = SONDER_CRATE
 export interface GroundOptions {
   /** Bulk density of the host, kg/m^3 (default 1800, a dry soil). */
   readonly density?: number;
+  /**
+   * The share of a contained charge's energy that does mechanical work on the ground rather than staying as heat at the
+   * source, above 0 and up to 1 (default 0.17, Sonder et al.'s dE / Eb for three of their four pads; 0.10 for the fourth).
+   * Venting into the air takes from it, and the radiated `groundShock` falls with it.
+   */
+  readonly mechanicalShare?: number;
   /** Gravity's magnitude, m/s^2 (default 9.81). */
   readonly gravity?: number;
   /**
@@ -254,8 +274,17 @@ export interface EnergyBudget {
   readonly air: number;
   /** The rest, held in the ground: `groundShock` + `craterWork` + `heat`. */
   readonly ground: number;
-  /** Radiated as elastic waves in the ground (the seismic solvers read it). */
+  /**
+   * Radiated as elastic waves in the ground (the seismic solvers read it): Rodean's share of a contained charge's energy,
+   * less as the charge vents (exp(-A / (M E)) of it, A the free-air equivalent airborne energy).
+   */
   readonly groundShock: number;
+  /**
+   * Sonder et al.'s "generalized elastic" ground energy, J: the mechanical work on the ground near the charge, M E for a
+   * contained charge and less as it vents. It includes `groundShock`; the rest of it dissipates near the source and is in
+   * `craterWork` and `heat`, so it is not a fifth share of the budget.
+   */
+  readonly groundWork: number;
   /**
    * The least work that empties the crater: lifting its bowl to the surface and throwing it past the rim (the cratering
    * solver reads it). 0 for a charge in the air or one too deep to break the surface.
@@ -273,7 +302,8 @@ export interface EnergyBudget {
  * The energy budget of a charge releasing `energy` joules with its centre `depth` metres below the surface (0 for a
  * surface burst), in the ground `options` describes:
  * - `air` by Ford et al. ({@link airborneFraction});
- * - `groundShock`, the seismic coupling times the ground's share;
+ * - `groundShock`, the seismic coupling times the energy, times exp(-A / (M E)) for a charge that vents (A the free-air
+ *   equivalent air share, M `mechanicalShare`), and `groundWork`, M E times the same factor;
  * - `craterWork`, the least work to empty a paraboloid crater of radius R and depth h of host of density rho: its mass M =
  *   rho pi R^2 h / 2 raised by its centroid's depth h / 3 and thrown at least the radius R, which takes 1/2 M g R at the best
  *   angle, so M g (h / 3 + R / 2); never more than the ground's share left after the shock;
@@ -297,6 +327,15 @@ export function energyBudget(
     throw invalidExplosive(
       `Seismic coupling must be from 0 to 1; got ${coupling}. Pass a share such as SEISMIC_COUPLING.competentRock.`,
     );
+  const mechanical = options.mechanicalShare ?? MECHANICAL_SHARE;
+  if (!(Number.isFinite(mechanical) && mechanical > 0 && mechanical <= 1))
+    throw invalidExplosive(
+      `Mechanical share must be above 0 and up to 1; got ${mechanical}. Pass a share such as 0.17.`,
+    );
+  if (coupling > mechanical)
+    throw invalidExplosive(
+      `Seismic coupling ${coupling} cannot exceed the mechanical share ${mechanical}. You must raise mechanicalShare or lower seismicCoupling.`,
+    );
   const ratio = finitePositive(
     options.depthRatio ?? 0.24,
     'Crater depth ratio',
@@ -310,7 +349,11 @@ export function energyBudget(
         throw invalidExplosive(`Crater radius must be 0 or more metres; got ${radius}.`);
     } else radius = scaledCraterRadius(d, options.law) * pow(energy, 1 / 3);
   }
-  const groundShock = ground * coupling;
+  // Venting takes from the ground's mechanical work: Sonder's records fall linearly with the free-air airborne energy A
+  // at small A, which exp(-A / (M E)) follows to first order without going below zero.
+  const confinement = ground > 0 ? exp(-freeAirEquivalent({ air, ground }) / (mechanical * energy)) : 0;
+  const groundWork = Math.min(ground, mechanical * energy * confinement);
+  const groundShock = Math.min(groundWork, coupling * energy * confinement);
   const h = radius * ratio;
   const craterMass = (density * Math.PI * radius * radius * h) / 2;
   const craterWork = Math.min(craterMass * g * (h / 3 + radius / 2), ground - groundShock);
@@ -321,6 +364,7 @@ export function energyBudget(
     air,
     ground,
     groundShock,
+    groundWork,
     craterWork,
     heat: ground - groundShock - craterWork,
     craterRadius: radius,

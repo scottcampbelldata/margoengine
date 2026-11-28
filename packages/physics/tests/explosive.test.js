@@ -14,6 +14,7 @@ import {
   SONDER_CRATER_LAW,
   scaledCraterRadius,
   scaledDepth,
+  MECHANICAL_SHARE,
   SEISMIC_COUPLING,
   TNT_JOULES_PER_KG,
   tntEquivalent,
@@ -155,19 +156,57 @@ test('every joule of a buried charge is in the air, the ground shock, the crater
     close(b.air + b.groundShock + b.craterWork + b.heat, b.energy, 1e-12, `sum at ${depth} m`);
     close(b.groundShock + b.craterWork + b.heat, b.ground, 1e-12, `ground at ${depth} m`);
     for (const part of ['air', 'groundShock', 'craterWork', 'heat']) assert.ok(b[part] >= 0, `${part} at ${depth} m`);
-    close(b.groundShock, SEISMIC_COUPLING.dryAlluvium * b.ground, 1e-12, 'default seismic coupling');
+    const confinement = Math.exp(-freeAirEquivalent(b) / (MECHANICAL_SHARE * b.energy));
+    close(b.groundShock, SEISMIC_COUPLING.dryAlluvium * b.energy * confinement, 1e-12, 'default seismic coupling');
+    close(b.groundWork, MECHANICAL_SHARE * b.energy * confinement, 1e-12, 'the ground work');
+    assert.ok(b.groundShock <= b.groundWork && b.groundWork <= b.ground, `ground work at ${depth} m`);
   }
   // A charge in the air: all of it is blast; the ground gets it through FIRE-04.
   const air = energyBudget(4.184e6, 0, {}, true);
   assert.equal(air.air, air.energy);
   assert.equal(air.craterWork + air.groundShock + air.heat + air.craterRadius, 0);
   assert.throws(() => energyBudget(1e6, 1, { seismicCoupling: 2 }), /0 to 1/);
+  assert.throws(() => energyBudget(1e6, 1, { mechanicalShare: 0 }), coded);
+  assert.throws(
+    () => energyBudget(1e6, 1, { seismicCoupling: 0.5, mechanicalShare: 0.2 }),
+    /You must raise mechanicalShare/,
+  );
   assert.throws(() => energyBudget(1e6, 1, { density: 0 }), coded);
   assert.throws(() => energyBudget(1e6, 1, { craterRadius: -1 }), coded);
 });
 
-test("the seismic share lies in Rodean's measured band: about 1 % in competent rock, hundredths of 1 % in dry alluvium", () => {
-  // Rodean 1970, Fig. 9: 0.01 to 1 % of an explosion's energy radiates as seismic waves, the rest heats and breaks rock.
+// Sonder et al. 2022, Table 3, as in the air-share test: [airborne energy % of Eb (free-air equivalent), pad].
+const SONDER_AIR = [
+  [0.99, 1],
+  [0.89, 1],
+  [1.03, 1],
+  [0.39, 1],
+  [0.59, 1],
+  [0.25, 1],
+  [1.81, 2],
+  [7.47, 2],
+  [7.64, 2],
+  [0.83, 2],
+  [6.62, 2],
+  [1.41, 3],
+  [1.44, 3],
+  [3.69, 3],
+  [0.72, 3],
+  [1.56, 3],
+  [1.01, 3],
+  [1.33, 4],
+  [5.41, 4],
+  [0.84, 4],
+  [5.78, 4],
+  [1.46, 4],
+  [6.6, 4],
+];
+// Their section 3.3.3: dE / Eb and the fitted factor F (J s m^-4) for pads 1, 2 and 4 and for pad 3; Eb = 4.37e5 J.
+const SONDER_SEISMIC = { 1: [0.17, 3.5e9], 2: [0.17, 3.5e9], 3: [0.1, 1.6e9], 4: [0.17, 3.5e9] };
+
+test("Rodean's terms: a contained charge radiates his share, about 1 % in competent rock and hundredths of 1 % in dry alluvium", () => {
+  // Rodean 1970, Fig. 9: 0.01 to 1 % of a contained explosion's energy radiates as seismic waves; his abstract puts granite
+  // at a few percent down to a few tenths of a percent for the porous rocks.
   for (const [host, coupling, low, high] of [
     ['dry alluvium', SEISMIC_COUPLING.dryAlluvium, 1e-4, 1e-3],
     ['competent rock', SEISMIC_COUPLING.competentRock, 3e-3, 3e-2],
@@ -175,9 +214,67 @@ test("the seismic share lies in Rodean's measured band: about 1 % in competent r
     const b = energyBudget(4.3e5, 0.02 * Math.cbrt(4.3e5), { seismicCoupling: coupling });
     const share = b.groundShock / b.energy;
     assert.ok(share > low && share < high, `${host}: seismic share ${share}`);
+    close(share, coupling, 1e-6, `${host}: contained, nothing vents`);
   }
   assert.equal(
     energyBudget(1e6, 1).groundShock,
     energyBudget(1e6, 1, { seismicCoupling: SEISMIC_COUPLING.dryAlluvium }).groundShock,
   );
+});
+
+test("Sonder's terms: their ground motion falls with the airborne energy as the radiated share does, from the same start", () => {
+  // Their Figure 12c fits r^2 int u^2 dt = (dE - Ea) / F (eq 22): a line in the measured airborne energy Ea that reaches
+  // zero at dE. The radiated share here goes as exp(-Ea / dE): the same value and slope at Ea = 0, and over the 23 blasts'
+  // airborne energies (up to 0.45 dE) within 16 % of their line, the scatter of those integrals about it being wide
+  // (correlation 0.67 and 0.69).
+  for (const [percent, pad] of SONDER_AIR) {
+    const [m] = SONDER_SEISMIC[pad];
+    const x = percent / 100 / m;
+    const line = 1 - x,
+      model = Math.exp(-x);
+    assert.ok(model >= line && model / line - 1 < 0.16, `pad ${pad} at ${percent} %: ${model} against ${line}`);
+  }
+  // In the budget: a charge whose free-air equivalent air share is Ea keeps exp(-Ea / (M E)) of its contained shock.
+  const contained = energyBudget(4.37e5, 0.03 * Math.cbrt(4.37e5));
+  const shallow = energyBudget(4.37e5, 2.3e-3 * Math.cbrt(4.37e5));
+  close(
+    shallow.groundShock / contained.groundShock,
+    Math.exp(-freeAirEquivalent(shallow) / (MECHANICAL_SHARE * 4.37e5)),
+    1e-6,
+    'the shallow charge keeps its share',
+  );
+});
+
+test("each against the other's data: Rodean's alluvium share fits Sonder's records for dry fill, and Sonder's records fall in Rodean's band", () => {
+  // Their records give Es = F r^2 int u^2 dt with F fitted; the energy radiated is 2 pi rho c r^2 int u^2 dt (their eq 17
+  // with no site or attenuation factor). So the radiated share their records hold is (2 pi rho c / F) dE / Eb.
+  const rho = 1800,
+    dry = [200, 1000]; // dry sand's P-wave speed, m/s (Kearey, Brooks and Hill; Unsworth's GEOPH 224 notes)
+  for (const pad of [1, 3]) {
+    const [m, f] = SONDER_SEISMIC[pad];
+    // Rodean's middle value for dry alluvium radiates the share their records hold if the fill's P-wave speed is c:
+    const c = (SEISMIC_COUPLING.dryAlluvium * f) / (m * 2 * Math.PI * rho);
+    assert.ok(c > dry[0] && c < dry[1], `pad ${pad}: Rodean's share needs c = ${c} m/s`);
+    // And their records, read as radiated energy at dry sand's speeds, lie in Rodean's band for dry alluvium.
+    for (const speed of dry) {
+      const share = (2 * Math.PI * rho * speed * m) / f;
+      assert.ok(share > 1e-4 && share < 1e-3, `pad ${pad} at ${speed} m/s: radiated share ${share}`);
+    }
+    // Their 10 to 17 % is the mechanical energy, which Rodean's contained shots bound from below: 90 to 95 % stays as heat
+    // near a contained explosion, so 5 to 10 % works on the ground; a chemical charge, which vaporizes no rock, works more.
+    assert.ok(m >= 0.1 && m <= 2 * 0.1, `pad ${pad}: mechanical share ${m}`);
+  }
+});
+
+test('civil quarry blasts with seismograph records lie between the radiated share and the mechanical work, as their definition places them', () => {
+  // Sanchidrian, Segarra and Lopez, "Energy components in rock blasting", Int. J. Rock Mech. Min. Sci. 44 (2007) 130-147:
+  // ten production blasts in two quarries put 1 to 3 % of the explosive's energy into seismic energy measured on
+  // seismographs near the blast, a confined shot about 9 %; seismic, kinetic and fragmentation energy together reach 26 %.
+  // Not used to set anything here. Their seismic energy is the ground motion's energy flux within tens of metres, part of
+  // which is dissipated before the far field, so it lies above the radiated share and inside the mechanical work.
+  const rock = energyBudget(1e9, 0.02 * Math.cbrt(1e9), { seismicCoupling: SEISMIC_COUPLING.competentRock });
+  const radiated = rock.groundShock / rock.energy,
+    work = rock.groundWork / rock.energy;
+  for (const measured of [0.01, 0.03, 0.09]) assert.ok(radiated <= measured && measured <= work, `${measured}`);
+  assert.ok(work < 0.26, 'within the measured total of the mechanical terms');
 });

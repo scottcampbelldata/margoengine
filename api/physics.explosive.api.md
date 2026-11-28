@@ -154,6 +154,7 @@ export interface EnergyBudget {
     readonly air: number;
     readonly ground: number;
     readonly groundShock: number;
+    readonly groundWork: number;
     readonly craterWork: number;
     readonly heat: number;
     readonly craterRadius: number;
@@ -309,6 +310,7 @@ export const GURNEY_FRACTION = 0.7;
 
 export interface GroundOptions {
     readonly density?: number;
+    readonly mechanicalShare?: number;
     readonly gravity?: number;
     readonly seismicCoupling?: number;
     readonly craterRadius?: number;
@@ -370,6 +372,8 @@ export interface ImpactTarget {
 export const MACH_ENTRIES: number;
 
 export const MACH_STEPS = 32;
+
+export const MECHANICAL_SHARE = 0.17;
 
 export const MILD_STEEL_PLATE: {
     readonly shearStrength: 149600000;

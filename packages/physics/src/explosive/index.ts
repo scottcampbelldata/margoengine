@@ -14,6 +14,7 @@ export {
   type GroundOptions,
   type GurneyGeometry,
   gurneyVelocity,
+  MECHANICAL_SHARE,
   metalSpeed,
   SEISMIC_COUPLING,
   SONDER_CRATER_LAW,
