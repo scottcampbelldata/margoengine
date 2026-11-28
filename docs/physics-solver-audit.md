@@ -3234,6 +3234,40 @@ Every source is civil or structural, as the rule requires.
 5. **Coupling.** The catalog sends overpressure and impulse to BREAK-02, BIO-01 (trees) and SOFT-01 (cloth), and pressure arrival to SOUND-01 and the cameras. Only rigid bodies and breakables are loaded; `pressureAt` exists, but no sound, camera, vegetation, cloth or structural-damage solver reads it. Add each hand-off with a coupling test.
 6. **Scale.** Record work counts for many bodies and charges, such as a debris field under one blast, and move the per-face loop to the explosive kernel if it shows up in them.
 
+## Pass 8, 2026-11-28 (`main` at c4d41ab80)
+
+Judged by the two pass rules of c4d41ab80 (`docs/physics-work-queue.md`, "How two of the eight points are judged"):
+- **Point 2:** passes when the solver is at least as accurate as the best published model on held-out measured data, with derived bounds. Where that model itself misses, matching it passes, recorded in `docs/limits.md` as "at the state of the art". Fitting to the checked data still fails.
+- **Point 4:** covers only the neighbours on `main` that a film uses.
+
+### HYDRO-05 dam and levee breach (`@margoengine/physics/breach`, `DamBreach`, commits 4c148f9ba, 90774e013 and 254ceb714), owner Claude: REOPENED
+
+**Checked.** `tests/breach.test.js`, `tests/coupling/breach.test.js`, `tests/coupling/breach-mud.test.js` and `tests/granular-entrainment.test.js`: 15 tests, 15 pass (on the physics package built from c4d41ab80).
+
+What holds:
+- the reservoir's water balance with the flood is exact;
+- the tailwater drowns the breach;
+- frame-rate independence and seek hold;
+- the mud enters EARTH-02, and EARTH-02 entrains its bed;
+- every refusal is coded;
+- film controls: `release()`, prescribed breaches.
+
+Wahl 1998 (USBR DSO-98-004, Table A1) is a published report whose values are typed into the test. It is not a downloaded database, so it needs no `THIRD-PARTY-NOTICES.md` entry, and no third-party code is involved.
+
+**Validation.**
+- Routed through each case's measured breach (only the weir coefficient is assumed), the peak outflow is 1.33 times the measured value on the geometric mean, with a spread of 0.26 log cycles. The spread bound of 0.32 log cycles is Froehlich's published scatter (Wahl 2004), which is derived. The mean bias bound of 0.67 to 1.5, the "7 of 13 within a factor of two" and Teton's 30% are set by hand.
+- The `froehlich` and `froehlich1995` runs predict the breach from Froehlich's regressions. Those regressions were fitted on databases that contain these same embankment failures (Teton, Oros, Hell Hole, Apishapa, Castlewood, Buffalo Creek, Baldwin Hills, Kelly Barnes and others), so the check is in-sample and does not count.
+- The erosion tier (excess-shear wear) is checked only against its closed form.
+
+**Fails points** 2 and 4, and the rule against stand-ins.
+
+**To do before it can be VERIFIED:**
+1. **Held-out measured failures.** Check the Froehlich breaches on embankment failures that are not in Froehlich's 1995 or 2008 databases, with measured breach and peak outflow: failures after 2008, or cases first compiled after them. Bound the result by the published model's accuracy (Wahl 2004 for Froehlich; Froehlich 2016 or Wahl 2014 for later peak and breach models).
+2. **Derive the bias bound, and close the bias.** Routed through measured breaches, the peak runs 33% high. Either reduce it to within the best published model's mean error on the same cases, or show that the best published routing does no better and record it as "at the state of the art". The stage-storage exponent assumed for cases without an area is a likely cause, so take each reservoir's measured stage-storage where the source gives it.
+3. **Validate the erosion tier.** Test the excess-shear breach growth against measured large-scale overtopping tests: Hanson, Cook and Hunt (2005) at the USDA-ARS Stillwater laboratory, or the IMPACT project's field breaches (Morris et al. 2007), with the erodibility measured separately. Compare its accuracy with WinDAM C's headcut model and DL Breach (Wu 2013) on the same tests.
+4. **The outflow has no momentum.** `docs/limits.md` says the outflow enters the shallow water in one cell, as a point source with no jet momentum. That is a stand-in. Give the breach a momentum source across its width, and test the jet's reach into the valley against the flood with the breach resolved in the grid.
+5. **The blast and the dam (point 4).** In the Fauld film the explosion breaks the reservoir dam, and both solvers are on `main`. Today the failure starts only through a call to `release()` or a set time. Couple it to the explosions field or to FIRE-04's overpressure and impulse at the dam, with a threshold from the embankment's strength, and add a coupling test.
+
 ## Catalog gaps found
 
 - **Soft bodies cut or torn into separate bodies.** SOFT-06 (landed in `a82ff99eb`) does not cover this. What exists:
