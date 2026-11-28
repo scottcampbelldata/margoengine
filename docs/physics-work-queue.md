@@ -419,6 +419,22 @@ The physics engine is the whole job. It is built in two stages:
 Nothing outside the physics packages is touched in either stage. A failure in another package is reported to its
 owner, not fixed here.
 
+## How two of the eight points are judged (Scott, 2026-11-28)
+
+The eight points (`docs/physics-parity-bar.md`, Part 2) stay. Scott approved two pass rules, so that a solver can
+finish without having to beat published science everywhere:
+
+- **Point 2, validated against the real world.** A check passes when the solver is at least as accurate as the best
+  published model on measured data that wasn't used to fit it, with the bound derived from the measurements' scatter.
+  Where the best published model itself misses a measurement, matching that model passes. It is recorded in
+  `docs/limits.md` as "at the state of the art", naming the model and its published accuracy. It isn't a known bug.
+  Fitting a value to the same data it is checked against never passes.
+- **Point 4, fully coupled.** A coupling passes when the solver is coupled, both ways and with a coupling test, to
+  every neighbour that exists on `main` today and that a film in production uses. A hand-off to a solver that isn't
+  built yet is added when that solver is built, by that solver's builder.
+
+Everything else stays as written: no hand-set bounds, no stand-ins, and bugs are fixed, not filed.
+
 ## One solver at a time, start to finish (Scott, 2026-11-26)
 
 **Four-point pass (Scott, 2026-11-27).** Bring the lowest-scoring built solvers up to four of the eight
