@@ -1067,6 +1067,7 @@ interface DfsphOptions {
     readonly modalContactField?: FieldDescriptor;
     readonly impacts?: boolean;
     readonly parcelCapacity?: number;
+    readonly threads?: 1 | 2 | 4;
     readonly signal?: AbortSignal;
 }
 
@@ -1137,6 +1138,9 @@ class DfsphSolver implements Solver<DfsphParams> {
     stateRegions(): readonly Region[];
     extraState(): readonly Region[];
     get statistics(): DfsphStatistics;
+    get workerWork(): readonly DfsphWorkerWork[];
+    dispose(): void;
+    [Symbol.dispose](): void;
     get particleVolume(): number;
     get mass(): number;
     sample(index: number): DfsphReading;
@@ -1155,6 +1159,13 @@ interface DfsphStatistics {
     readonly compression: number;
     readonly divergence: number;
     readonly maximumSpeed: number;
+}
+
+interface DfsphWorkerWork {
+    readonly participant: number;
+    readonly residualCalls: number;
+    readonly particleRows: number;
+    readonly neighborEvaluations: number;
 }
 
 type ElementType = 'f32' | 'f64' | 'i32' | 'u32' | 'u8';

@@ -45,8 +45,10 @@ import {
   rockThrowSpeed,
   type GurneyGeometry,
   gurneyVelocity,
+  fireball,
   fragmentLength,
   metalSpeed,
+  tntEquivalent,
 } from './charge.js';
 import {
   DRAG_WORDS,
@@ -70,6 +72,12 @@ export const EXPLOSION_LAYOUT = 2;
  * detonated (0 or 1), then the ground's share split: ground shock, crater work, heat (J), and the crater's radius (m).
  */
 export const EXPLOSION_WORDS = 14;
+/**
+ * Words of a `hot-gas` row, one a charge and then one a gun, the source a plume solver (FIRE-03) starts its thermal from:
+ * x, y, z of the release at the surface (m), time (s), heat (the energy that went into the air, J), gas mass (kg), the
+ * fireball's radius (m) and burn time (s) by {@link fireball}, and 1 once released.
+ */
+export const HOT_GAS_WORDS = 9;
 /** Words of a `fragments` row: x, y, z (m), vx, vy, vz (m/s), mass (kg), state (0 waiting, 1 flying, 2 landed). */
 export const FRAGMENT_WORDS = 8;
 
@@ -444,6 +452,8 @@ function finite(value: unknown, what: string, fix: string, positive = false): nu
 export class ExplosionSolver implements Solver<ExplosionParams> {
   readonly explosionsField: FieldDescriptor;
   readonly fragmentsField: FieldDescriptor;
+  /** The hot gas each charge and gun releases into the air, `HOT_GAS_WORDS` a row (FIRE-03 reads it). */
+  readonly hotGasField: FieldDescriptor;
   /** Hits: one `HIT_WORDS` row a fragment, in fragment order (point, velocity as it struck, mass, body row, time, 1 once hit). */
   readonly hitsField: FieldDescriptor;
   /** The hull plates' damage, in the crush damage layout, with `hullPlates`. */
@@ -461,6 +471,7 @@ export class ExplosionSolver implements Solver<ExplosionParams> {
   private host: SolverHost | null = null;
   private placed: Placed[] = [];
   private explosionRegion: Region | null = null;
+  private hotGasRegion: Region | null = null;
   private fragmentRegion: Region | null = null;
   private dragRegion: Region | null = null;
   private machRegion: Region | null = null;
@@ -520,6 +531,13 @@ export class ExplosionSolver implements Solver<ExplosionParams> {
           centring: 'particle',
         }
       : null;
+    this.hotGasField = {
+      name: `${id}:hot-gas`,
+      kind: 'particleSet',
+      quantity: 'hot gas release position, time, heat, gas mass, fireball radius and burn time, released',
+      unit: 'm, s, J, kg, m, s, 1',
+      centring: 'particle',
+    };
     this.fragmentsField = {
       name: `${id}:fragments`,
       kind: 'particleSet',
@@ -585,6 +603,7 @@ export class ExplosionSolver implements Solver<ExplosionParams> {
       fields: [
         { field: this.explosionsField, access: 'write' },
         { field: this.fragmentsField, access: 'write' },
+        { field: this.hotGasField, access: 'write' },
         ...(this.carriers
           ? [
               { field: BODIES_FIELD, access: 'read' as const },
@@ -912,6 +931,12 @@ export class ExplosionSolver implements Solver<ExplosionParams> {
       'f64',
       EXPLOSION_LAYOUT,
     );
+    this.hotGasRegion = host.allocate(
+      'hot-gas',
+      (this.placed.length + this.guns.length) * HOT_GAS_WORDS * 8,
+      'f64',
+      EXPLOSION_LAYOUT,
+    );
     this.fragmentCount = fragments.length;
     this.fragmentRegion = host.allocate(
       'fragments',
@@ -986,6 +1011,7 @@ export class ExplosionSolver implements Solver<ExplosionParams> {
     );
     // A gun's muzzle blast row waits with no time until the gun fires.
     for (let k = 0; k < this.guns.length; k++) table[(this.placed.length + k) * EXPLOSION_WORDS + 3] = Infinity;
+    this.writeHotGas(table);
     const frag = this.fragmentWords();
     fragments.forEach((row, i) => frag.set(row, i * FRAGMENT_WORDS));
   }
@@ -995,6 +1021,35 @@ export class ExplosionSolver implements Solver<ExplosionParams> {
       throw new MargoError('state', 'ExplosionSolver is not in a world yet; add it with world.add(solver, {charges}).');
     return this.host;
   }
+  /**
+   * Each explosions row's hot gas: released at the surface over the charge (its scaled depth times E^(1/3) above its
+   * centre), its heat the air's share, its fireball by the TNT equivalent of that heat.
+   */
+  private writeHotGas(rows: Float64Array): void {
+    const gas = new Float64Array(
+      this.live().memory.buffer,
+      this.hotGasRegion!.byteOffset,
+      this.hotGasRegion!.byteLength / 8,
+    );
+    for (let i = 0; i < this.placed.length + this.guns.length; i++) {
+      const o = i * EXPLOSION_WORDS,
+        h = i * HOT_GAS_WORDS;
+      const energy = rows[o + 4]!,
+        heat = rows[o + 5]!;
+      const depth = energy > 0 ? rows[o + 7]! * pow(energy, 1 / 3) : 0;
+      const ball = fireball(heat > 0 ? tntEquivalent(heat) : 0);
+      gas[h] = rows[o]!;
+      gas[h + 1] = rows[o + 1]! + depth;
+      gas[h + 2] = rows[o + 2]!;
+      gas[h + 3] = rows[o + 3]!;
+      gas[h + 4] = heat;
+      gas[h + 5] = rows[o + 8]!;
+      gas[h + 6] = ball.radius;
+      gas[h + 7] = ball.duration;
+      gas[h + 8] = rows[o + 9]!;
+    }
+  }
+
   private explosions(): Float64Array {
     return new Float64Array(
       this.live().memory.buffer,
@@ -1129,6 +1184,7 @@ export class ExplosionSolver implements Solver<ExplosionParams> {
     const rows = this.explosions();
     for (let i = 0; i < this.placed.length + this.guns.length; i++)
       if (rows[i * EXPLOSION_WORDS + 3]! < end) rows[i * EXPLOSION_WORDS + 9] = 1;
+    this.writeHotGas(rows);
     const g = host.gravity;
     let bed: FlightBed | null = null;
     let bedOffset = 0;
@@ -1403,6 +1459,7 @@ export class ExplosionSolver implements Solver<ExplosionParams> {
     return [
       { field: this.explosionsField.name, region: this.explosionRegion!, tick, cell: [0, 0, 0] },
       { field: this.fragmentsField.name, region: this.fragmentRegion!, tick, cell: [0, 0, 0] },
+      { field: this.hotGasField.name, region: this.hotGasRegion!, tick, cell: [0, 0, 0] },
       { field: this.hitsField.name, region: this.hitRegion!, tick, cell: [0, 0, 0] },
       ...(this.damageField && this.damageRegion
         ? [
@@ -1436,6 +1493,7 @@ export class ExplosionSolver implements Solver<ExplosionParams> {
     this.live();
     return [
       this.explosionRegion!,
+      this.hotGasRegion!,
       this.fragmentRegion!,
       this.gunRegion!,
       this.launchRegion!,
@@ -1542,5 +1600,12 @@ export class ExplosionSolver implements Solver<ExplosionParams> {
   /** A copy of the fragments: rows of {@link FRAGMENT_WORDS} words (x, y, z, vx, vy, vz, mass, state). */
   fragments(): Float64Array {
     return Float64Array.from(this.fragmentWords());
+  }
+
+  /** A copy of the hot gas rows, `HOT_GAS_WORDS` each: the charges', then the guns'. */
+  hotGas(): Float64Array {
+    const memory = this.live().memory,
+      region = this.hotGasRegion!;
+    return Float64Array.from(new Float64Array(memory.buffer, region.byteOffset, region.byteLength / 8));
   }
 }

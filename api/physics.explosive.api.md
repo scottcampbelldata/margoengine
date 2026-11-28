@@ -195,6 +195,7 @@ export class ExplosionSolver implements Solver<ExplosionParams> {
     readonly id: string;
     readonly explosionsField: FieldDescriptor;
     readonly fragmentsField: FieldDescriptor;
+    readonly hotGasField: FieldDescriptor;
     readonly hitsField: FieldDescriptor;
     readonly damageField: FieldDescriptor | null;
     constructor(id?: string, options?: ExplosionSolverOptions, modules?: {
@@ -253,6 +254,7 @@ export class ExplosionSolver implements Solver<ExplosionParams> {
         hits: number;
     };
     fragments(): Float64Array;
+    hotGas(): Float64Array;
 }
 
 export interface ExplosionSolverOptions {
@@ -267,6 +269,8 @@ export interface Explosive {
     readonly heatOfDetonation: number;
     readonly gurney?: number;
 }
+
+export const FIREBALL_TEMPERATURE = 5000;
 
 export const FRAGMENT_SHAPE = 2.91;
 
@@ -351,6 +355,8 @@ export type GurneyGeometry = 'cylinder' | 'sphere' | 'flatSandwich' | 'openFaced
 export const HISTORY_WORDS = 5;
 
 export const HIT_WORDS = 10;
+
+export const HOT_GAS_WORDS = 9;
 
 export interface HullPlate {
     readonly body: number;
@@ -469,6 +475,11 @@ export function dynamicPressure(p: number, ambient?: number): number;
 export function energyBudget(energy: number, depth?: number, options?: GroundOptions, aboveGround?: boolean): EnergyBudget;
 
 export function fireGun(options: GunOptions): Firing;
+
+export function fireball(tnt: number, temperature?: number): {
+    radius: number;
+    duration: number;
+};
 
 export function flyFragments(f: Float64Array, drag: Float64Array, launch: Float64Array, count: number, dt: number, end: number, g: readonly [number, number, number], ground: number, bed: FlightBed | null, mach?: Float64Array, scale?: number): [number, number];
 

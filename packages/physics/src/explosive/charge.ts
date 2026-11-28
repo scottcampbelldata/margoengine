@@ -455,3 +455,25 @@ export function ringFragmentCount(radius: number, density: number, strainRate: n
   finitePositive(radius, 'Ring radius', 'Give it in metres.');
   return (2 * Math.PI * radius) / meanFragmentLength(density, strainRate, fractureEnergy);
 }
+
+/** A high explosive's fireball temperature, K: about 5,000 (Kansa 1997, after Baker et al. 1983). */
+export const FIREBALL_TEMPERATURE = 5000;
+
+/**
+ * The fireball of `tnt` kg of TNT equivalent burning at `temperature` K: its radius, m, and how long it burns, s,
+ * R = 1.93 M^0.32 / (T / 3600)^(1/3) and t = 0.299 M^0.32 / (T / 3600)^(10/3) (E. J. Kansa, "A time-dependent buoyant
+ * puff model for explosive sources", LLNL UCRL-ID-128733, 1997, eqs 1 and 2, after Baker et al. 1983). The hot gas a
+ * plume solver starts its thermal from.
+ */
+export function fireball(
+  tnt: number,
+  temperature: number = FIREBALL_TEMPERATURE,
+): { radius: number; duration: number } {
+  if (!(Number.isFinite(tnt) && tnt >= 0))
+    throw invalidExplosive(`TNT equivalent must be 0 or more kilograms; got ${tnt}. Pass tntEquivalent(energy).`);
+  finitePositive(temperature, 'Fireball temperature', 'Give it in kelvin, such as FIREBALL_TEMPERATURE.');
+  if (tnt === 0) return { radius: 0, duration: 0 };
+  const scale = pow(tnt, 0.32),
+    hot = temperature / 3600;
+  return { radius: (1.93 * scale) / pow(hot, 1 / 3), duration: (0.299 * scale) / pow(hot, 10 / 3) };
+}

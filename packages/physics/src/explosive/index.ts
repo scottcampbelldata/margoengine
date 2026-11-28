@@ -8,6 +8,8 @@ export {
   EXPLOSIVES,
   type EnergyBudget,
   energyBudget,
+  FIREBALL_TEMPERATURE,
+  fireball,
   freeAirEquivalent,
   FRAGMENT_SHAPE,
   fragmentLength,
@@ -48,6 +50,7 @@ export {
   GUN_SAMPLES,
   type GunMount,
   HIT_WORDS,
+  HOT_GAS_WORDS,
   type HullPlate,
   type ImpactTarget,
 } from './solver.js';

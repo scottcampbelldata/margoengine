@@ -9163,6 +9163,26 @@ the physical ones, but aimed fragments leave one by one rather than in opposite 
 crater mass into an `AirborneParticles` source (ATMO-06) at a constant rate over `duration`, by default the flight time
 of a throw past the rim at 45 degrees, sqrt(2 R / g).
 
+The `hotGasField` (`HOT_GAS_WORDS` words a row, one a charge and then one a gun, and `hotGas()` copies them) is the
+source a plume solver (FIRE-03) starts its rising thermal from. Each row holds the release point at the surface over
+the charge, its time, the heat that went into the air (the air share, or a gun's muzzle gas energy), the gas mass, the
+fireball's radius and burn time, and 1 once released. `fireball(tnt, temperature)` gives that fireball: R = 1.93
+M^0.32 / (T / 3600)^(1/3) and t = 0.299 M^0.32 / (T / 3600)^(10/3) for M kg of TNT equivalent (Kansa 1997, after Baker
+et al. 1983), at `FIREBALL_TEMPERATURE` (5,000 K) by default.
+
+```ts
+import { ExplosionSolver, fireball, HOT_GAS_WORDS } from '@margoengine/physics/explosive';
+import { PhysicsWorld } from '@margoengine/physics/world';
+
+const solver = new ExplosionSolver();
+const world = new PhysicsWorld({ rate: { num: 60, den: 1 } }).add(solver, {
+  charges: [{ position: [0, 0, 0], time: 0.05, mass: 63.5 }],
+});
+world.advance(6);
+const gas = solver.hotGas();
+console.log(gas.slice(0, HOT_GAS_WORDS), fireball(63.5).radius);
+```
+
 A buried charge's `ejecta` throws its crater's rock as `pieces` representative pieces flown like fragments (landing on
 the terrain bed when there is one). They leave from the crater's mouth, between 30 and 60 degrees above the ground, at the
 speed `rockThrowSpeed(gurney, c/m, rock)` gives for the charge's mass over the crater's. This is Roth's (1979) flyrock law,
