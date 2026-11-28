@@ -1342,8 +1342,8 @@ test("waves' mean drift: S175's beam-sea sway and head-sea added resistance as Y
   // + repeat^2 + facility^2): near the peak 20 percent (SNU's U95 9.8 percent at lambda / L 1.1, Park, Lee and Kim 2014,
   // with the sets' spread); at 2.0 +-0.66 (SNU's U95 61 percent there). At lambda / L 1.6 the sets agree to 0.08 and Osaka's
   // repeats to 1.2 percent (Irannezhad et al. 2023), so +-0.19, and the ITTC's SNNM, which this follows term by term (ITTC
-  // 7.5-04-01-01.1 rev. 08, G-13 to G-31), gives 2.72 there: 36 percent above, an accepted difference of the method
-  // (docs/limits.md), held at that size here.
+  // 7.5-04-01-01.1 rev. 08, G-13 to G-31), gives 2.72 there: 36 percent above, at the state of the art (SNNM's published
+  // mean error is 10.9 percent over 131 head-wave points; docs/limits.md), held at that size here.
   const kvlcc2 = { length: 320, beam: 58, draught: 20.8, block: 0.8098 },
     Uk = 0.142 * Math.sqrt(g * 320),
     unitK = (rho * g * 58 ** 2) / 320;
