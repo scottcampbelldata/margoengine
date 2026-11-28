@@ -3207,6 +3207,33 @@ Every source is civil or structural, as the rule requires.
 5. **Fragment drag.** Every fragment uses one drag coefficient on a sphere of its mass. Give rock and case fragments shape-dependent, tumbling drag, from measured irregular-fragment drag (for example Haider and Levenspiel 1989), and check it against Roth's ranges.
 6. **FIRE-03 hot gas.** The catalog sends the hot gas to FIRE-03 (fire). Publish it as a field against the fire solver's contract, with a test stand-in and a coupling test.
 
+### FIRE-04 explosive blast loading (`@margoengine/physics/explosive`, `BlastSolver` and `blastAt`, commits 48f2965f7 and 1a32481f6), owner Claude: REOPENED
+
+**Checked.** `tests/explosive-blast.test.js` and `tests/coupling/explosive-blast.test.js`: 13 tests, 13 pass. They cover frame-rate independence, seek and snapshot, each wave taken once by a moving body, and the Mach stem on a low box. Every refusal is coded (no bare `RangeError` or `TypeError` in `blast.ts` or `blast-solver.ts`). The sources are structural engineering (UFC 3-340-02's charts as Karlos and Solomos 2013 restate them for the JRC; Ford et al. 2014 through Sonder et al. 2022), within the civil-data rule.
+
+**Validation.**
+- **Regular reflection:** two-shock theory against UFC's chart within 5%, with the chart read to about 3%. Fair.
+- **Dynamic pressure:** Rankine–Hugoniot within 6% of the chart.
+- **Surface-burst impulse:** against Ford et al.'s field law within 15%, set by hand. It misses by 12%.
+- **Mach region:** fitted on two curves; the held-out curves sit within 22%, a hand-set bound, with 3 of 28 points beyond 12%.
+- **Negative phase:** the underpressure is allowed to miss the chart by 50%.
+- **Peak overpressure, arrival and positive duration:** never checked against Kingery and Bulmash (1984), the model the catalog row cites, or against any field record. The free-air law is Kinney and Graham's throughout.
+
+**Fails points** 2, 3, 4, 6 and 8.
+
+**To do before it can be VERIFIED:**
+1. **Free-air validation.** Check peak overpressure, arrival time, positive duration and impulse against Kingery and Bulmash (1984), or UFC 3-340-02's free-air and surface-burst curves, over scaled distances from about 0.2 to 40 m kg^-1/3. Also check against at least one field record not used anywhere in the model, with bounds from the data's stated scatter.
+2. **Derive every bound from the reference's stated uncertainty or scatter, and close each miss to inside it:**
+   - the Mach region's 22% held-out bound;
+   - Ford's 15% bound with its 12% miss;
+   - the negative phase's 50%.
+
+   Under the rule, "no single shape fits closer" is not a reason. Use a pulse shape fitted to the duration, impulse and underpressure together, for example a two-parameter negative phase (Teich and Gebbeken 2010; Granström 1956).
+3. **Close range and strong shocks.** Below 0.5 m kg^-1/3 the impulse ratio is held at its edge value, and above about 2 MPa the perfect-gas reflection undershoots UFC's real-gas chart. Build both regimes against the chart's near-field and real-gas curves.
+4. **Shielding and channelling.** `docs/limits.md` says shielding and channelling by other bodies are not modelled, and loads are taken on each body's world-aligned box. For the Fauld film, the hills, buildings and trees in the blast's path matter. Add line-of-sight shielding and diffraction behind obstacles and terrain, or a coarse blast-wave solve on the terrain bed. Load real collider faces, not the box. Check against published shielded-blast tests (UFC 3-340-02's barrier charts, or Rose, Smith and Mays's (1995) measured blast walls).
+5. **Coupling.** The catalog sends overpressure and impulse to BREAK-02, BIO-01 (trees) and SOFT-01 (cloth), and pressure arrival to SOUND-01 and the cameras. Only rigid bodies and breakables are loaded; `pressureAt` exists, but no sound, camera, vegetation, cloth or structural-damage solver reads it. Add each hand-off with a coupling test.
+6. **Scale.** Record work counts for many bodies and charges, such as a debris field under one blast, and move the per-face loop to the explosive kernel if it shows up in them.
+
 ## Catalog gaps found
 
 - **Soft bodies cut or torn into separate bodies.** SOFT-06 (landed in `a82ff99eb`) does not cover this. What exists:
