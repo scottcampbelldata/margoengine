@@ -549,7 +549,7 @@ Film solvers are split so both sides finish them at once (Scott, 2026-11-26: "ge
 | LIFE-04 | Collective animal motion | deterministic schooling, physical steering and intent ports | Claude (laptop), taken over from Gemini on Scott's order, 2026-11-27 | REOPENED (see [physics-solver-audit.md](physics-solver-audit.md)), landed 006faf6368; P14 GPU path (`@margoengine/vfx/flocking`) landed 2026-11-27 |
 | LIFE-05 | Pedestrian and dense-crowd dynamics | physics/pedestrians and mass-weighted NavMesh avoidance | Codex | REOPENED (4/8 at 8bdf2ce5cf, points 5–8, [evidence](physics-solver-audit.md#life-05-four-point-pass)), prior landing 561885e7a1 |
 | LIFE-06 | Mass formations and cavalry charge | stand-in | Open | OPEN |
-| FLUID-01 | SPH, divergence-free (accurate mode) | physics/dfsph pressure workers, recoverable parcels and live flume | Codex | REOPENED (4/8 at d379b3230d, points 5–8, [evidence](physics-solver-audit.md#fluid-01-four-point-pass)) |
+| FLUID-01 | SPH, divergence-free (accurate mode) | physics/dfsph pressure workers, recoverable parcels and live flume | Codex | REOPENED (4/8 at f3a4bfebed, points 5–8, [evidence](physics-solver-audit.md#fluid-01-four-point-pass)) |
 | FLUID-02 | Position based fluids (fast mode) | none | Claude (laptop), on Scott's order, 2026-11-27 | REOPENED (see [physics-solver-audit.md](physics-solver-audit.md)), landed 14a5956173; P13 GPU path (`GPULiquid`, `@margoengine/water/liquid`) landed 2026-11-27 |
 | FLUID-04 | Eulerian smoke and gas | stand-in | Open | OPEN |
 | HYDRO-03 | Sediment transport and channel morphodynamics | physics/sediment and water/shallow-surface | Codex | REOPENED (4/8 at 0991351637, points 5–8, [evidence](physics-solver-audit.md#hydro-03-four-point-pass)), prior landing db1950c88f |
