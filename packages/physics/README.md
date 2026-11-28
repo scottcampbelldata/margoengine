@@ -939,6 +939,45 @@ wing.remove();
 physics.dispose();
 ```
 
+## Axial turbomachinery
+
+`@margoengine/physics/turbomachinery` solves steady, subsonic throughflow along rotating and stationary
+blade rows on the world clock. It provides the accepted outlet states and signed shaft reaction in SI units.
+
+```ts
+import { TurbomachinerySolver } from '@margoengine/physics/turbomachinery';
+import { PhysicsWorld } from '@margoengine/physics/world';
+
+const machine = new TurbomachinerySolver();
+const world = new PhysicsWorld().add(machine, {
+  inlet: { pressure: 101325, temperature: 288.15, axialVelocity: 45, swirlVelocity: 0 },
+  inletArea: 0.15,
+  shaftSpeed: 200,
+  rows: [
+    { area: 0.145, radius: 0.3, exitAngle: -0.4, speedRatio: 1, relativePressureRetention: 0.99 },
+    { area: 0.145, radius: 0.3, exitAngle: 0 },
+  ],
+});
+world.advance(60);
+const outlet = machine.station(2);
+const { torque, power, joules } = machine.shaft();
+if (outlet.totalTemperature <= 288.15 || torque >= 0 || power <= 0 || joules <= 0)
+  throw Error('Use a driven rotor with positive work to the gas.');
+```
+
+Configure each blade's axial exit area in m², representative radius in metres and effective relative
+discharge angle in radians from the downstream axis. `speedRatio` defaults to 0 for a stationary row.
+`relativePressureRetention` defaults to 1 and lies in (0, 1]. Use a finite prescribed `shaftSpeed`
+in rad/s (default 0) and `gas: { constant, gamma }` (defaults 287.05 J/(kg K), 1.4) for a constant
+calorically perfect gas. The optional second constructor argument connects `inlet` and `shaft`
+descriptors from `turbomachineryInletField(name)` and `turbomachineryShaftSpeedField(name)`. Frame zero
+uses the supplied fallback inlet and shaft data. Each world step samples the registered fields in
+its signed cell. The layout-1 `flowField` has one f64 record per station, starting at the inlet.
+`shaftField` reports angular speed, mass flow, torque on the shaft, power into the gas, work into
+the gas and angular impulse on the shaft. The fixed-speed input represents a prescribed drive.
+Use the effective outlet angle when metal angles and fluid turning differ.
+[Model and operating range](../../docs/limits.md#aero-04-axial-mean-line)
+
 ## Soft bodies
 
 Ropes, cloth and particle meshes live in their own entry, `margoengine/physics/soft`, so a game that never imports it pays nothing: the root entry does not load it, and its kernel (a small Rust program compiled to Wasm) is a chunk of its own. Particles are held by compliant distance constraints (XPBD, Macklin, Müller and Chentanez 2016) solved in many small steps (Macklin et al. 2019); they collide with every shape of the rigid world (balls, boxes, capsules, cylinders, cones, hulls, meshes, height fields, voxels, compounds and half spaces; the rigid world is asked once a step for up to four planes each particle may meet, each collider swept along its own motion so a fast paddle cannot pass a particle, a deformable mesh's vertex speeds counted for friction, and sensors left out), and the bodies they press on take the impulse back, shared by the body's inverse mass and inertia, so a light crate on cloth sinks it and a heavy one sinks it more. The motion a contact gives a body reaches the body with its timing (what stops it at once, what holds it up over the step), and a body smaller than the gap between particles meets the triangles under it: a bead of a gram stays on a cloth of kilogram particles instead of sinking into them.

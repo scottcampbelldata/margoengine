@@ -482,6 +482,15 @@ export const entries = [
     fix: 'Use finite SI geometry with distinct wing sections and positive density, radius and chord. Return finite flap angles and wind samples. Use the rigid world cell and cell size for relocated fields. If a computed load cannot fit the rigid force columns, reduce speed, density, area or the load arm.',
   },
   {
+    id: 'physics-turbomachinery',
+    title: '@margoengine/physics/turbomachinery axial mean-line flow',
+    kind: 'family',
+    messages: [],
+    cause:
+      'An axial station, blade row, shaft speed, borrowed flow record or subsonic continuity solve could not be used.',
+    fix: 'Use positive SI pressure, temperature, throughflow, area and radius. Publish aligned inlet and shaft records in the same signed cell. Reduce throughflow or open the annulus if the row chokes; use a shock solver for supersonic flow.',
+  },
+  {
     id: 'physics-meshes',
     title: '@margoengine/physics mesh colliders, hulls, mesh mass and convex decomposition',
     kind: 'family',

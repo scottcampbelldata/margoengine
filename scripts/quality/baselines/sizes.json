@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22206320,
+  "total": 22210163,
   "history": [
     {
       "date": "2026-10-24",
@@ -16158,6 +16158,12 @@
       "commit": "510391bfca",
       "reason": "new optional entry @margoengine/physics/breach (HYDRO-05): DamBreach, a framework solver for dam and levee breaches (reservoir stage-storage, overtopping, piping and instant failure, Froehlich 2008 and 1995 growth, prescribed and excess-shear erosion breaches, the trapezoidal weir drowned by the shallow water's tailwater, the outflow and eroded-solids fields): 5,233 B gzip, budget 5,489. Its own entry, so nothing else pays for it.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "aero-04-axial-mean-line",
+      "reason": "Add the optional AERO-04 axial mean-line entry at 3587 B gzip with a 3843 B cap. It provides the row, station and shaft contracts without changing any existing entry.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17095,6 +17101,7 @@
     "@margoengine/physics/tissue": 3218,
     "@margoengine/physics/tracers": 22816,
     "@margoengine/physics/tsunami": 9164,
+    "@margoengine/physics/turbomachinery": 3843,
     "@margoengine/physics/underwater": 8242,
     "@margoengine/physics/vegetation": 12889,
     "@margoengine/physics/viscoplastic": 8812,

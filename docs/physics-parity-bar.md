@@ -428,7 +428,7 @@ forces (both), spatial audio (Babylon), N-body gravity (three.js protoplanet).
 | AERO-01 | Aerodynamic loads | none | Base | REOPENED | MEETS |
 | AERO-02 | Sails, flags, membranes | none (cloth wind is under P6) | Base | REOPENED | MEETS |
 | AERO-03 | Flight dynamics | none | Base | REOPENED | MEETS |
-| AERO-04 | Turbomachines | none | Base | OPEN | DON'T BUILD |
+| AERO-04 | Turbomachines | none | Base | BUILDING: subsonic axial mean line | Film scope |
 | AERO-05 | Falling light bodies | none | Base | REOPENED | MEETS |
 
 ### Sea

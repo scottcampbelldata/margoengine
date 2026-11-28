@@ -3503,6 +3503,10 @@
       "types": "./dist/physics/flight.d.ts",
       "import": "./dist/physics/flight.js"
     },
+    "./physics/turbomachinery": {
+      "types": "./dist/physics/turbomachinery.d.ts",
+      "import": "./dist/physics/turbomachinery.js"
+    },
     "./physics/waves": {
       "types": "./dist/physics/waves.d.ts",
       "import": "./dist/physics/waves.js"

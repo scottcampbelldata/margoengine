@@ -87,6 +87,7 @@ await build({
         'modal-sound': resolve(root, 'src/modal-sound.ts'),
         'outdoor-sound': resolve(root, 'src/outdoor-sound/index.ts'),
         flight: resolve(root, 'src/flight.ts'),
+        turbomachinery: resolve(root, 'src/turbomachinery/index.ts'),
         waves: resolve(root, 'src/waves/index.ts'),
         bubbles: resolve(root, 'src/bubbles/index.ts'),
         entry: resolve(root, 'src/entry/index.ts'),

@@ -15665,6 +15665,10 @@
         "raw": 33506,
         "gzip": 12576
       },
+      "./turbomachinery": {
+        "raw": 9042,
+        "gzip": 3587
+      },
       "./waves": {
         "raw": 40722,
         "gzip": 15931

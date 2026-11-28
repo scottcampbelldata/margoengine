@@ -346,6 +346,11 @@
       <p><strong>Cause.</strong> Flight geometry, a sampled wind, a flap or blade setting, a relative cell position, or the resulting force could not be used.</p>
       <p><strong>Fix.</strong> Use finite SI geometry with distinct wing sections and positive density, radius and chord. Return finite flap angles and wind samples. Use the rigid world cell and cell size for relocated fields. If a computed load cannot fit the rigid force columns, reduce speed, density, area or the load arm.</p>
     </section>
+    <section id="physics-turbomachinery">
+      <h2><a href="#physics-turbomachinery">@margoengine/physics/turbomachinery axial mean-line flow</a></h2>
+      <p><strong>Cause.</strong> An axial station, blade row, shaft speed, borrowed flow record or subsonic continuity solve could not be used.</p>
+      <p><strong>Fix.</strong> Use positive SI pressure, temperature, throughflow, area and radius. Publish aligned inlet and shaft records in the same signed cell. Reduce throughflow or open the annulus if the row chokes; use a shock solver for supersonic flow.</p>
+    </section>
     <section id="physics-meshes">
       <h2><a href="#physics-meshes">@margoengine/physics mesh colliders, hulls, mesh mass and convex decomposition</a></h2>
       <p><strong>Cause.</strong> A triangle mesh, convex hull, heightfield, mesh-mass estimate, OBJ file or convex decomposition got a mesh it cannot use (code unsupported): positions that are not a whole number of finite x, y, z triples, indices that are not a whole number of triangles or name a vertex the mesh does not have, fewer than four hull points or points that span no volume, an open, flat or inside-out mesh where a closed one is needed, a heightfield whose heights are not rows by columns of finite numbers, or an option out of range.</p>

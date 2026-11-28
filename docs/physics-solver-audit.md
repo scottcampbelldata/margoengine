@@ -3404,3 +3404,19 @@ Articulated gait, measured conformations and fore-hind load distribution, origin
 - Point 8 (8bdf2ce5cf). `packages/physics/scripts/life05-pedestrian-measured.mjs` compares independent single-file timings from Seyfried et al. The solver holds 1.318 m/s in both 15- and 20-person cases. Their measured speeds fall to 0.90 and 0.56 m/s. The station count and reconstructed-bend sensitivity are recorded. [Measured limits](limits.md#life-05-measured-single-file-walking)
 
 Steady headway-speed response, original film bindings and the remaining audit items stay open. The row stays REOPENED at four points.
+
+
+### AERO-04 Turbomachines in flow
+
+The first axial mean-line entry handles constant-radius adiabatic rotor and stator rows. It accepts a
+prescribed throughflow and drive through registered fields, publishes the outlet states and
+accounts for equal and opposite work at the gas and shaft. The compressor and turbine solutions,
+Mach 0.97 approach to choke, change of world cell, rejected late input and accepted-state replay
+are in `packages/physics/tests/coupling/aero04-turbomachinery.test.js`. Independent NASA
+compressor traverses show the fixed-metal discharge gap in two operating conditions, without
+fitting the model to either. [Model, bounds and reproducer](limits.md#aero-04-axial-mean-line).
+
+1. Add predictive turning, radial redistribution and losses against independent stage data.
+2. Connect shaft inertia and actuators back to the flow and apply the opposing load through LIFE-07.
+3. Couple the outside rotor path to wake fields and the core path to combustion and exhaust mixing.
+4. Prove any added fidelity with exact and measured checks, and measure native or GPU batch work where needed.

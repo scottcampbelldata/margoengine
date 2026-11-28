@@ -249,6 +249,10 @@
       "types": "./dist/flight.d.ts",
       "import": "./dist/flight.js"
     },
+    "./turbomachinery": {
+      "types": "./dist/turbomachinery/index.d.ts",
+      "import": "./dist/turbomachinery.js"
+    },
     "./waves": {
       "types": "./dist/waves/index.d.ts",
       "import": "./dist/waves.js"

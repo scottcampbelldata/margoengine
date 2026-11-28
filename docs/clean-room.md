@@ -20987,3 +20987,29 @@ terms outside this closure. The live test independently sums the particle transp
 and the accepted water columns. Departure uses the actual accepted mean velocity.
 Jacques Vanneste and William R. Young distinguish Eulerian mean transport from second-order Stokes drift in *Stokes drift and its discontents* (2022), equations 2.7 and 2.10.
 [Bender and Koschier](https://doi.org/10.1145/2786784.2786796) · [Longuet-Higgins and Stewart](https://doi.org/10.1016/0011-7471(64)90001-4) · [Vanneste and Young](https://doi.org/10.1098/rsta.2021.0032)
+
+
+### AERO-04 subsonic axial mean-line flow
+
+S. L. Dixon and C. A. Hall, *Fluid Mechanics and Thermodynamics of Turbomachinery* (7th edition, 2014),
+chapters 1 and 4, relate the Euler work of rotating blades to the station velocity triangles. Joseph
+P. Veres, *Axial and Centrifugal Compressor Mean Line Flow Analysis Method* (2009), NASA/TM-2009-215585,
+combines these balances with compressible continuity and off-design angle and loss relationships.
+Arthur J. Glassman, *Turbine Design and Application*, vol. 1 (1972), NASA SP-290, gives the Euler
+work equation in (2-14). The axial entry implements a prescribed-turning, constant-radius subset.
+The moving-frame total enthalpy is constant within each adiabatic row, and relative total-pressure
+retention sets the entropy rise. The throat is a maximum of the isentropic mass-flow function.
+For each row, a subsonic search in relative speed preserves axial mass flow. The shaft receives
+the opposite Euler torque, multiplied by the row-to-shaft speed ratio to account for gearing.
+[NASA TM](https://ntrs.nasa.gov/citations/20090042768) · [NASA SP-290](https://ntrs.nasa.gov/citations/19720019035) ·
+[NASA Glenn mass-flow equations](https://www.grc.nasa.gov/www/k-12/airplane/mflchk.html) ·
+[Dixon and Hall](https://www.sciencedirect.com/book/monograph/9780124159549/fluid-mechanics-and-thermodynamics-of-turbomachinery).
+
+The test manufactures exit area from static states and their velocity triangles, independently
+of the implementation's inverse mass-flow search. It checks reversible driving, lossy extraction,
+a reversible stator, sonic capacity and the independent f64 ledger sum. A measured comparison
+uses S. R. Wellborn and T. H. Okiishi, *Effects of Shrouded Stator Cavity Flows on Multistage Axial
+Compressor Aerodynamic Performance* (1996), NASA CR-198536, Figs. III.6, VI.15 and VI.17 and Table
+A.5. The metal angle from the geometric figure and measured upstream velocity set the input.
+Downstream traverses are held out from all parameters, and the difference is reported in limits.
+[Independent compressor measurements](https://ntrs.nasa.gov/citations/19970001608).
