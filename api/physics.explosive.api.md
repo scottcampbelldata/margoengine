@@ -66,6 +66,14 @@ export interface ChargeCase {
     readonly dragCoefficient?: number;
 }
 
+export interface ChargeEjecta {
+    readonly rock?: RockType;
+    readonly pieces?: number;
+    readonly size?: number;
+    readonly density?: number;
+    readonly dragCoefficient?: number;
+}
+
 export interface ChargeFilm {
     readonly aim?: Vec3;
     readonly spread?: number;
@@ -81,6 +89,7 @@ export interface ChargeOptions {
     readonly depth?: number;
     readonly case?: ChargeCase;
     readonly film?: ChargeFilm;
+    readonly ejecta?: ChargeEjecta;
 }
 
 export interface CraterLaw {
@@ -333,11 +342,18 @@ export interface HullPlate {
     readonly radius: number;
     readonly thickness: number;
     readonly shearStrength?: number;
+    readonly span?: number;
+    readonly failureStrain?: number;
 }
 
 export interface ImpactTarget {
     applyImpact(point: Vec3, impulse: Vec3, radius?: number): unknown;
 }
+
+export const MILD_STEEL_PLATE: {
+    readonly shearStrength: 163000000;
+    readonly failureStrain: 0.232;
+};
 
 export const PROPELLANTS: {
     readonly cordite: {
@@ -358,6 +374,12 @@ export const PROPELLANTS: {
     };
 };
 
+export interface PlatePerforation {
+    readonly force: number;
+    readonly deflection: number;
+    readonly energy: number;
+}
+
 export interface Propellant {
     readonly name: string;
     readonly force: number;
@@ -367,6 +389,21 @@ export interface Propellant {
     readonly burnRate?: number;
     readonly pressureIndex?: number;
 }
+
+export const ROCK_THROW: {
+    readonly granite: {
+        readonly kappa: 0.6589;
+        readonly lambda: 0.00010076;
+    };
+    readonly limestone: {
+        readonly kappa: number;
+        readonly lambda: number;
+    };
+};
+
+export const ROCK_UNIFORMITY = 1.022;
+
+export type RockType = keyof typeof ROCK_THROW;
 
 export const SEISMIC_COUPLING: {
     readonly competentRock: 0.01;
@@ -413,11 +450,17 @@ export function negativeImpulseSoFar(point: BlastPoint, t: number): number;
 
 export function overpressureAt(point: BlastPoint, t: number, reflected?: boolean): number;
 
+export function platePerforation(diameter: number, thickness: number, span: number, shearStrength?: number, failureStrain?: number): PlatePerforation;
+
 export function projectedArea(e: Vec3, n: Vec3): number;
 
 export function reflectedOverpressure(p: number, ambient?: number): number;
 
 export function reflectionCoefficient(p: number, alpha: number, ambient?: number): number;
+
+export function rockFragmentSize(q: number, xc: number, uniformity?: number): number;
+
+export function rockThrowSpeed(gurney: number, chargeToRock: number, rock?: RockType): number;
 
 export function scaledCraterRadius(scaled: number, law?: CraterLaw): number;
 

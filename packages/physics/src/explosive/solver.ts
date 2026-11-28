@@ -37,11 +37,16 @@ import {
   type Explosive,
   EXPLOSIVES,
   type GroundOptions,
+  ROCK_THROW,
+  type RockType,
+  rockFragmentSize,
+  rockThrowSpeed,
   type GurneyGeometry,
   gurneyVelocity,
   metalSpeed,
 } from './charge.js';
 import { type FlightBed, flyFragments } from './flight.js';
+import { MILD_STEEL_PLATE, platePerforation } from './plate.js';
 import { type Firing, fireGun, type GunOptions, HISTORY_WORDS } from './gun.js';
 
 /** The layout version of the explosion and fragment regions. */
@@ -94,6 +99,25 @@ export interface ChargeFilm {
   readonly speedScale?: number;
 }
 
+/**
+ * The rock a buried charge throws from its crater, as `pieces` representative pieces flown like fragments. They leave from
+ * the crater's mouth at Roth's (1979) flyrock speed for the charge's mass over the crater's (`rockThrowSpeed`), between 30
+ * and 60 degrees above the ground in every direction, and their sizes follow Stagg's (1987) Rosin-Rammler distribution
+ * (`ROCK_UNIFORMITY`) about `size`.
+ */
+export interface ChargeEjecta {
+  /** The rock (default granite): its throw law. */
+  readonly rock?: RockType;
+  /** How many pieces to fly (default 200). */
+  readonly pieces?: number;
+  /** The characteristic size xc of the rock's fragments, m (default 0.26 of the charge's depth, Stagg's tests scaled). */
+  readonly size?: number;
+  /** The rock's density, kg/m^3 (default 2600). */
+  readonly density?: number;
+  /** The pieces' drag coefficient (default 1). */
+  readonly dragCoefficient?: number;
+}
+
 /** One charge, placed in the world. */
 export interface ChargeOptions {
   /** Where its centre is, metres, in the solver's cell. */
@@ -111,6 +135,8 @@ export interface ChargeOptions {
   readonly case?: ChargeCase;
   /** Art direction for the shot (see {@link ChargeFilm}); leave it out for the physical launch. */
   readonly film?: ChargeFilm;
+  /** The rock a buried charge throws out of its crater (see {@link ChargeEjecta}). */
+  readonly ejecta?: ChargeEjecta;
 }
 
 /** A gun placed in the world, on a rigid body (a carrier: a ship, a carriage) or fixed. */
@@ -180,8 +206,8 @@ export interface ImpactTarget {
  * A plate of a hull that fragment and shot hits can hole. Each is a row of the solver's `damageField`, in the crush damage
  * layout (`CRUSH_WORDS`), so a seakeeping hull opening with `crushPatch` set to the plate's index opens when the plate is
  * holed. A hit inside `radius` of the plate's centre adds its work and impulse; its seal loss is the hit's kinetic energy
- * into the plate (along the surface normal) over the shear work of punching a plug of the striker's diameter d through the
- * thickness h, pi d h^2 tau / 2 (the shear force pi d h tau falling to nothing over the plug's travel h), up to 1.
+ * into the plate (along the surface normal) over the work to push the striker through ({@link platePerforation}: the plate
+ * dishes as a membrane over `span` and tears at the striker's edge, checked on Sandia's punch tests), up to 1.
  */
 export interface HullPlate {
   /** The hull's rigid body row. */
@@ -192,8 +218,12 @@ export interface HullPlate {
   readonly radius: number;
   /** The plate's thickness, m. */
   readonly thickness: number;
-  /** Its shear strength tau, Pa (default 145 MPa: mild steel's 250 MPa yield times 0.58, by von Mises). */
+  /** Its punching shear strength tau, Pa (default 163 MPa, mild steel fitted on Sandia's tests). */
   readonly shearStrength?: number;
+  /** The free span radius around a strike, between stiffeners, m (default `radius`). */
+  readonly span?: number;
+  /** The strain at which it tears (default 0.232, mild steel fitted on Sandia's tests). */
+  readonly failureStrain?: number;
 }
 
 /** The work a step did. */
@@ -581,6 +611,44 @@ export class ExplosionSolver implements Solver<ExplosionParams> {
       const budget = energyBudget(energy, depth, soil, depth === 0 && p[1] - ground > radius);
       let count = 0;
       let drag = 0;
+      if (charge.ejecta && depth > 0 && budget.craterMass > 0) {
+        const e = charge.ejecta;
+        const rock = e.rock ?? 'granite';
+        if (!(rock in ROCK_THROW))
+          throw invalidExplosive(`${at} ejecta rock must be granite or limestone; got ${String(rock)}.`);
+        const pieces = e.pieces ?? 200;
+        if (!(Number.isInteger(pieces) && pieces >= 1 && pieces <= 1_000_000))
+          throw invalidExplosive(`${at} ejecta pieces must be a whole number from 1 to 1000000; got ${pieces}.`);
+        const xc = finite(e.size ?? 0.26 * depth, `${at} ejecta size`, 'Give it in metres.', true);
+        const density = finite(e.density ?? 2600, `${at} ejecta density`, 'Give it in kg/m^3.', true);
+        const cd = finite(e.dragCoefficient ?? 1, `${at} ejecta drag coefficient`, 'Pass a number such as 1.');
+        const speed = rockThrowSpeed(gurneyVelocity(explosive), mass / budget.craterMass, rock);
+        const mouth = budget.craterRadius;
+        for (let k = 0; k < pieces; k++) {
+          const slot = owners.length;
+          const q = random.uniform(4, slot, index);
+          const x = rockFragmentSize(Math.min(q, 1 - 1e-12), xc);
+          const m = (density * Math.PI * x * x * x) / 6;
+          const azimuth = 2 * Math.PI * random.uniform(5, slot, index);
+          const elevation = (Math.PI / 6) * (1 + random.uniform(6, slot, index));
+          const at0 = mouth * pow(random.uniform(7, slot, index), 0.5);
+          const c = cos(azimuth),
+            sn = sin(azimuth);
+          fragments.push([
+            p[0] + at0 * c,
+            p[1] + depth,
+            p[2] + at0 * sn,
+            speed * cos(elevation) * c,
+            speed * sin(elevation),
+            speed * cos(elevation) * sn,
+            m,
+            WAITING,
+          ]);
+          drags.push((AIR_DENSITY * cd * Math.PI * x * x) / (8 * m));
+          diameters.push(x);
+          owners.push(index);
+        }
+      }
       if (charge.case && depth === 0) {
         const c = charge.case;
         const caseMass = finite(c.mass, `${at} case mass`, 'Give it in kilograms.', true);
@@ -747,7 +815,19 @@ export class ExplosionSolver implements Solver<ExplosionParams> {
         centre: vec(plate.centre, `${at} centre`),
         radius: finite(plate.radius, `${at} radius`, 'Give it in metres.', true),
         thickness: finite(plate.thickness, `${at} thickness`, 'Give it in metres.', true),
-        shearStrength: finite(plate.shearStrength ?? 145e6, `${at} shear strength`, 'Give it in pascals.', true),
+        shearStrength: finite(
+          plate.shearStrength ?? MILD_STEEL_PLATE.shearStrength,
+          `${at} shear strength`,
+          'Give it in pascals.',
+          true,
+        ),
+        span: finite(plate.span ?? plate.radius, `${at} span`, 'Give it in metres.', true),
+        failureStrain: finite(
+          plate.failureStrain ?? MILD_STEEL_PLATE.failureStrain,
+          `${at} failure strain`,
+          'Give it as a strain, such as 0.23.',
+          true,
+        ),
       };
     });
     this.hitRegion = host.allocate('hits', Math.max(1, fragments.length) * HIT_WORDS * 8, 'f64', EXPLOSION_LAYOUT);
@@ -1169,7 +1249,7 @@ export class ExplosionSolver implements Solver<ExplosionParams> {
     return stopped;
   }
 
-  /** A hit on a hull plate: its work and impulse, and its seal loss by the plug's shear work (see {@link HullPlate}). */
+  /** A hit on a hull plate: its work and impulse, and its seal loss by the work to push through (see {@link HullPlate}). */
   private loadPlates(
     damage: Float64Array,
     bodies: Float32Array,
@@ -1191,7 +1271,13 @@ export class ExplosionSolver implements Solver<ExplosionParams> {
       // The speed into the plate, along its surface normal, does the punching.
       const into = -(v[0] * normal[0] + v[1] * normal[1] + v[2] * normal[2]);
       const work = 0.5 * m * Math.max(into, 0) * Math.max(into, 0);
-      const plug = (Math.PI * diameter * plate.thickness * plate.thickness * plate.shearStrength) / 2;
+      const plug = platePerforation(
+        diameter,
+        plate.thickness,
+        plate.span,
+        plate.shearStrength,
+        plate.failureStrain,
+      ).energy;
       const o = k * CRUSH_WORDS;
       damage[o + 1] = damage[o + 1]! + work;
       damage[o + 4] = damage[o + 4]! + m * Math.max(into, 0);

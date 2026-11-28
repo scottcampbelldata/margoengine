@@ -27,7 +27,7 @@
 // - The crater work is the least mechanical work that empties a crater of the given size (lift and a throw past the rim at
 //   the best angle, elementary ballistics), a lower bound that needs no ejecta law.
 import { invalidExplosive } from './errors.js';
-import { exp, pow } from '@margoengine/math/pinned';
+import { exp, ln, pow } from '@margoengine/math/pinned';
 
 /** Joules in a kilogram of TNT by the convention every TNT equivalent uses (1 kcal/g). */
 export const TNT_JOULES_PER_KG = 4.184e6;
@@ -326,4 +326,48 @@ export function energyBudget(
     craterRadius: radius,
     craterMass,
   };
+}
+
+/**
+ * How fast blasted rock is thrown, by rock type: v^2 = 2E (kappa c/m - lambda) with sqrt(2E) the explosive's Gurney
+ * velocity and c/m the charge's mass over the rock it breaks. J. Roth, "A Model for the Determination of Flyrock Range as a
+ * Function of Shot Conditions", US Bureau of Mines Open File Report 77-81, 1979: granite bench faces (eq 13, Table 2; kappa
+ * and lambda refitted here on his References 4 and 15 only, the others held out) and dolomite and limestone (eq 14). Below
+ * c/m = lambda / kappa the rock is broken but not thrown.
+ */
+export const ROCK_THROW = {
+  granite: { kappa: 0.6589, lambda: 1.0076e-4 },
+  limestone: { kappa: 3e6 / (1880 * 1880), lambda: 200 / (1880 * 1880) },
+} as const;
+
+/** A rock type of {@link ROCK_THROW}. */
+export type RockType = keyof typeof ROCK_THROW;
+
+/**
+ * The speed, m/s, at which rock is thrown by a charge of Gurney velocity `gurney` m/s breaking `chargeToRock` kg of explosive
+ * per kg of rock (Roth 1979). 0 below the threshold.
+ * @throws MargoError (`unsupported`) for a ratio that is not finite and above 0, or an unknown rock.
+ */
+export function rockThrowSpeed(gurney: number, chargeToRock: number, rock: RockType = 'granite'): number {
+  finitePositive(gurney, 'Gurney velocity', 'Give it in m/s.');
+  finitePositive(chargeToRock, 'Charge to rock mass ratio', 'Give kg of explosive per kg of rock broken.');
+  const law = ROCK_THROW[rock];
+  if (!law) throw invalidExplosive(`Unknown rock "${String(rock)}"; you must use granite or limestone.`);
+  const square = law.kappa * chargeToRock - law.lambda;
+  return square > 0 ? gurney * pow(square, 0.5) : 0;
+}
+
+/**
+ * The uniformity n of blasted rock's size distribution, Rosin-Rammler (Weibull in size): the mass passing size x is
+ * 1 - exp(-(x / xc)^n). Fitted on the even-numbered of M. S. Stagg's 19 fully screened dolomite bench blasts ("Influence of
+ * blast delay time on rock fragmentation: one-tenth scale tests", Int. J. Surface Mining 1(4), 1987, Table 2) and held on
+ * the others. Mott's distribution, which fits a ductile metal case, misses them by 11 to 17 %.
+ */
+export const ROCK_UNIFORMITY = 1.022;
+
+/** The fragment size, m, at which a fraction `q` (0 to 1) of the rock's mass passes, for characteristic size `xc` m. */
+export function rockFragmentSize(q: number, xc: number, uniformity = ROCK_UNIFORMITY): number {
+  if (!(q >= 0 && q < 1)) throw invalidExplosive(`Passing fraction must be from 0 to under 1; got ${q}.`);
+  finitePositive(xc, 'Characteristic size', 'Give it in metres.');
+  return xc * pow(-ln(1 - q), 1 / uniformity);
 }

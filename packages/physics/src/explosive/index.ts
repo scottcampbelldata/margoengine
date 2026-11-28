@@ -17,6 +17,11 @@ export {
   metalSpeed,
   SEISMIC_COUPLING,
   SONDER_CRATER_LAW,
+  ROCK_THROW,
+  ROCK_UNIFORMITY,
+  type RockType,
+  rockFragmentSize,
+  rockThrowSpeed,
   scaledCraterRadius,
   scaledDepth,
   TNT_JOULES_PER_KG,
@@ -24,6 +29,7 @@ export {
 } from './charge.js';
 export {
   type ChargeCase,
+  type ChargeEjecta,
   type ChargeFilm,
   type ChargeOptions,
   EXPLOSION_LAYOUT,
@@ -71,3 +77,4 @@ export {
   triplePointHeight,
 } from './blast.js';
 export { type BlastCounts, type BlastParams, BlastSolver } from './blast-solver.js';
+export { MILD_STEEL_PLATE, type PlatePerforation, platePerforation } from './plate.js';

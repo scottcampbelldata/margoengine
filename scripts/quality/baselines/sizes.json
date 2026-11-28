@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22210163,
+  "total": 22210975,
   "history": [
     {
       "date": "2026-10-24",
@@ -16164,6 +16164,12 @@
       "commit": "aero-04-axial-mean-line",
       "reason": "Add the optional AERO-04 axial mean-line entry at 3587 B gzip with a 3843 B cap. It provides the row, station and shaft contracts without changing any existing entry.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-27",
+      "commit": "fire05c",
+      "reason": "FIRE-05 rock ejecta and plate holing (+812 B)",
+      "grew": 1
     }
   ],
   "items": {
@@ -17046,7 +17052,7 @@
     "@margoengine/physics/drainage-fog": 8025,
     "@margoengine/physics/earth": 3456,
     "@margoengine/physics/entry": 14608,
-    "@margoengine/physics/explosive": 17668,
+    "@margoengine/physics/explosive": 18480,
     "@margoengine/physics/falling": 8954,
     "@margoengine/physics/flight": 12898,
     "@margoengine/physics/flip": 14295,

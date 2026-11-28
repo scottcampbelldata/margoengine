@@ -1,0 +1,127 @@
+// Rock a charge throws (FIRE-05), against civil blasting measurements: Roth's flyrock velocities from granite bench faces
+// (US Bureau of Mines OFR 77-81, 1979, Table 2) and his observed flyrock ranges from production mine shots (Table 4), and
+// Stagg's fully screened dolomite bench blasts (Int. J. Surface Mining 1(4), 1987, Table 2).
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { ROCK_THROW, ROCK_UNIFORMITY, rockFragmentSize, rockThrowSpeed } from '../dist/explosive.js';
+
+// Roth's Table 2: [reference, observed v^2 (m/s)^2 normalized to sqrt(2E) = D/3 = 2300 m/s, c/m x 1e4]. Rows Roth did not
+// use (his footnote c) are left out. The law's constants were refitted on References 4 and 15; 16 and 5 are held out.
+const TABLE2 = [
+  [15, 1050, 4.68],
+  [15, 234, 2.25],
+  [15, 254, 2.18],
+  [15, 174, 1.95],
+  [15, 104, 1.96],
+  [15, 94, 1.8],
+  [15, 90.3, 2.1],
+  [4, 480, 2.54],
+  [4, 3730, 11.7],
+  [4, 5695, 18.32],
+  [4, 28500, 83.27],
+  [16, 349, 2.53],
+  [16, 753, 3.17],
+  [16, 1202, 4.93],
+  [5, 3885, 12.86],
+  [5, 2304, 9.92],
+  [5, 4826, 17.32],
+];
+
+test("Roth's granite flyrock: fitted on two sources, the held-out sources' velocities fall within the fit's own scatter", () => {
+  const error = ([, v2, cm]) => rockThrowSpeed(2300, cm * 1e-4, 'granite') / Math.sqrt(v2) - 1;
+  const fit = TABLE2.filter(([ref]) => ref === 4 || ref === 15);
+  const held = TABLE2.filter(([ref]) => ref === 16 || ref === 5);
+  const scatter = Math.sqrt(fit.reduce((a, row) => a + error(row) ** 2, 0) / fit.length);
+  for (const row of held)
+    assert.ok(
+      Math.abs(error(row)) < scatter,
+      `reference ${row[0]} at c/m ${row[2]}e-4: ${error(row)}, scatter ${scatter}`,
+    );
+  // Below c/m = lambda / kappa (1.5e-4) rock breaks but is not thrown, as Roth found.
+  assert.equal(rockThrowSpeed(2300, 1.4e-4, 'granite'), 0);
+  assert.ok(Math.abs(ROCK_THROW.granite.lambda / ROCK_THROW.granite.kappa - 1.53e-4) < 1e-6);
+});
+
+test("Roth's production mine shots: the thrown rock's 45-degree range against the observed flyrock range", () => {
+  // Table 4 (p. 26): vertical-face shots with an observed range, not shale and not bench tops. [rock, c/m x 1e4,
+  // sqrt(2E) ft/s, observed range ft]. Neither law used these shots.
+  const shots = [
+    ['granite', 2.9, 6350, 325],
+    ['granite', 2.18, 6710, 100],
+    ['granite', 2.71, 6710, 100],
+    ['granite', 5.2, 6200, 300],
+    ['granite', 2.42, 6480, 50],
+    ['limestone', 4.52, 6580, 300],
+    ['limestone', 4.2, 6550, 350],
+    ['limestone', 9.4, 6580, 900],
+    ['limestone', 3.78, 4670, 120],
+    ['limestone', 4.24, 6450, 250],
+  ];
+  const ft = 0.3048;
+  const logs = shots.map(([rock, cm, gurney, observed]) => {
+    const v = rockThrowSpeed(gurney * ft, cm * 1e-4, rock);
+    return Math.log((v * v) / 9.81 / (observed * ft));
+  });
+  const mean = logs.reduce((a, b) => a + b, 0) / logs.length;
+  const spread = Math.sqrt(logs.reduce((a, b) => a + (b - mean) ** 2, 0) / (logs.length - 1));
+  // Bounds from the shots' own scatter: the mean within two standard errors, every shot within 2.5 spreads.
+  assert.ok(Math.abs(mean) < (2 * spread) / Math.sqrt(logs.length), `mean log ratio ${mean}, spread ${spread}`);
+  for (const value of logs) assert.ok(Math.abs(value - mean) < 2.5 * spread, `shot log ratio ${value}`);
+});
+
+// Stagg's Table 2: pounds of rock in each screen fraction, from -3/16 in up to 12 to 24 in, for 19 shots.
+const SIEVES = [3 / 16, 3 / 8, 3 / 4, 1.5, 3, 6, 12];
+const STAGG = [
+  [208, 243, 268, 535, 639, 1389, 1607, 241],
+  [172, 243, 263, 570, 675, 1987, 2022, 241],
+  [215, 237, 258, 498, 523, 1628, 1941, 159],
+  [188, 216, 257, 466, 596, 1656, 1745, 117],
+  [196, 182, 196, 356, 421, 1197, 1173, 1415],
+  [232, 259, 320, 552, 631, 1372, 2100, 172],
+  [305, 318, 391, 587, 572, 1149, 800, 0],
+  [233, 255, 298, 557, 639, 1521, 1147, 0],
+  [238, 238, 276, 452, 516, 1550, 1857, 520],
+  [217, 240, 253, 541, 612, 1911, 1718, 266],
+  [167, 182, 208, 466, 521, 1657, 2092, 462],
+  [244, 250, 246, 471, 512, 1607, 2019, 536],
+  [242, 247, 309, 522, 630, 1801, 1546, 446],
+  [246, 275, 342, 522, 590, 1197, 876, 0],
+  [202, 234, 302, 548, 635, 1219, 911, 0],
+  [203, 194, 198, 377, 449, 1132, 1507, 688],
+  [268, 235, 258, 454, 501, 1131, 1022, 143],
+  [71, 60, 61, 123, 138, 364, 550, 178],
+  [295, 249, 270, 486, 541, 1060, 1110, 422],
+];
+const passing = (weights) => {
+  const total = weights.reduce((a, b) => a + b, 0);
+  let sum = 0;
+  return SIEVES.map((_, i) => (sum += weights[i]) / total);
+};
+// The best one-scale fit of a passing curve, and its rms misfit (a log scan of the scale).
+function bestScale(points, curve) {
+  let best = Infinity;
+  for (let lx = -1; lx < 2; lx += 0.001) {
+    const scale = 10 ** lx;
+    const e = points.reduce((a, p, i) => a + (curve(SIEVES[i], scale) - p) ** 2, 0);
+    if (e < best) best = e;
+  }
+  return Math.sqrt(best / points.length);
+}
+
+test("Stagg's screened muckpiles: Rosin-Rammler with Stagg's uniformity holds the held-out shots; Mott's distribution does not", () => {
+  // The uniformity was fitted on the even-numbered shots; the odd ones are held out, fitted by their size scale alone.
+  const rr = (x, xc) => 1 - Math.exp(-((x / xc) ** ROCK_UNIFORMITY));
+  const fit = STAGG.filter((_, i) => i % 2 === 0).map((w) => bestScale(passing(w), rr));
+  const held = STAGG.filter((_, i) => i % 2 === 1).map((w) => bestScale(passing(w), rr));
+  const worst = Math.max(...fit);
+  for (const e of held) assert.ok(e < worst, `held-out rms ${e} against the fit's worst ${worst}`);
+  // Mott's N(>m) = N0 exp(-sqrt(m/mu)), as a mass passing size x (m ~ x^3): 1 - e^-u (1 + u + u^2/2), u = (x/x0)^(3/2).
+  const mott = (x, x0) => {
+    const u = (x / x0) ** 1.5;
+    return 1 - Math.exp(-u) * (1 + u + (u * u) / 2);
+  };
+  for (const w of STAGG) assert.ok(bestScale(passing(w), mott) > 0.1, 'Mott misses blasted rock');
+  // The sampler: a fraction q of the mass passes rockFragmentSize(q).
+  const xc = 0.1;
+  for (const q of [0.1, 0.5, 0.9]) assert.ok(Math.abs(rr(rockFragmentSize(q, xc), xc) - q) < 1e-12);
+});
