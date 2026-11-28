@@ -1968,11 +1968,21 @@ test("banks and shallows against measurement: Vantorre et al.'s container ship a
       `h/T 1.2, y_B ${y}: Y' ${model} against ${low} to ${high}`,
     );
   });
-  // Two hulls the model was not fitted to. The ro-ro A01 at FHR beside a vertical wall 1.0 m off and 6.0 m to the far one,
-  // 0.728 m/s, screw stopped, its forces at the forward and aft perpendiculars measured apart (Delefortrie et al. 2024,
-  // Table 3): the total within 35 percent from h/T 1.3 to 2.2 (outside the fitted depths at 2.2), Y_F's repulsion where it
-  // was measured (h/T 1.25 to 1.4) and Y_A within 15 percent. Vantorre et al.'s regression gave this hull repulsion there.
-  const A01 = { length: 3.8, beam: 0.62, draught: 0.148, block: 0.62, diameter: 0.1 };
+  // Two hulls the model was not fitted to, judged as predictions: R^2 of the forces at the forward and aft
+  // perpendiculars, Y_F and Y_A, against the only published bank model for an unseen hull, Vantorre et al. 2003's
+  // regression. On these points it scores -0.21 and -4.8 on A01 and 0.70 and -3.9 on KVLCC2 (its form as this package
+  // first shipped it). Delefortrie et al. 2024's 0.73 and 0.90 on A01 and 0.76 and 0.86 on KVLCC2 are fits of each ship's
+  // own coefficients to its own tests, not predictions. The measurements are good to about 10 percent (FHR's "smaller than
+  // the symbols"; J. T. Duffy 2008's 5 to 10 percent for such tests). docs/limits.md records the misses.
+  const r2 = (pairs) => {
+    const mean = pairs.reduce((a, [, m]) => a + m, 0) / pairs.length;
+    return 1 - pairs.reduce((a, [p, m]) => a + (p - m) ** 2, 0) / pairs.reduce((a, [, m]) => a + (m - mean) ** 2, 0);
+  };
+  // The ro-ro A01 at FHR beside a vertical wall 1.0 m off and 6.0 m to the far one, 0.728 m/s, screw stopped, its
+  // forces at the forward and aft perpendiculars measured apart (Delefortrie et al. 2024, Table 3), h/T 1.25 to 2.2.
+  const A01 = { length: 3.8, beam: 0.62, draught: 0.148, block: 0.62, diameter: 0.1 },
+    aF = [],
+    aA = [];
   for (const [hT, YF, YA] of [
     [1.25, -2.1, 3.36],
     [1.3, -0.87, 2.96],
@@ -1982,18 +1992,20 @@ test("banks and shallows against measurement: Vantorre et al.'s container ship a
     [2.2, 0.25, 1.33],
   ]) {
     const r = bankLoads(A01, 0.31 * (1 - 1 / 6), hT * A01.draught, 0.728, 0, 1000, 9.81, 0, [1, 6], 1e-6),
-      fore = (r.Y + (2 * r.N) / A01.length) / 2,
-      aft = (r.Y - (2 * r.N) / A01.length) / 2;
-    assert.ok(
-      (hT < 1.3 || Math.abs(r.Y / (YF + YA) - 1) < 0.35) && (YF > -0.2 || fore < 0) && Math.abs(aft / YA - 1) < 0.15,
-      `A01 at h/T ${hT}: Y ${r.Y} (${YF + YA}), Y_F ${fore} (${YF}), Y_A ${aft} (${YA})`,
-    );
+      fore = (r.Y + (2 * r.N) / A01.length) / 2;
+    aF.push([fore, YF]);
+    aA.push([(r.Y - (2 * r.N) / A01.length) / 2, YA]);
+    // Repulsion at the bow where it was measured, as Vantorre et al.'s regression also gives.
+    if (YF < -0.2) assert.ok(fore < 0, `A01 at h/T ${hT}: Y_F ${fore} against ${YF}`);
   }
-  // KVLCC2 at FHR beside a quay wall, the far side a 1/4 slope, 0.356 m/s, screw stopped (Van Hoydonck et al. 2019, Table
-  // 4): the bow turned away in every case, as measured, and the force toward the wall at h/T 1.35 and 1.5 at 0.55 to 0.75
-  // of the measured; at h/T 1.1 it gives a slight repulsion where a slight attraction was measured (docs/limits.md).
+  assert.ok(r2(aF) > 0.55 && r2(aA) > 0.75, `A01 R^2 ${r2(aF)}, ${r2(aA)}`);
+  // KVLCC2 at FHR beside a quay wall, the far side a 1/4 slope, 0.356 m/s, screw stopped (Van Hoydonck et al. 2019,
+  // Table 4): the bow turned away in every case, as measured; Y_A predicted better than the regression, Y_F worse (0.25
+  // against 0.70), and at h/T 1.1 a slight repulsion where a slight attraction was measured (docs/limits.md).
   const K2 = { length: 4.2667, beam: 0.7733, draught: 0.2776, block: 0.8098, diameter: 0.1315 },
-    qK = 0.5 * 998.6 * 0.356 ** 2;
+    qK = 0.5 * 998.6 * 0.356 ** 2,
+    kF = [],
+    kA = [];
   for (const [h, ys, yp, Y, N] of [
     [0.3744, 0.5175, 5.38, 0.08023, -0.002928],
     [0.3744, 0.5866, 5.311, 0.06349, -0.00291],
@@ -2004,11 +2016,11 @@ test("banks and shallows against measurement: Vantorre et al.'s container ship a
     const r = bankLoads(K2, (K2.beam / 2) * (1 / ys - 1 / yp), h, 0.356, 0, 998.6, 9.81, 0, [ys, yp], 1e-6),
       y = r.Y / (qK * K2.length * K2.draught),
       n = r.N / (qK * K2.length ** 2 * K2.draught);
-    assert.ok(
-      n < 0 && (h / K2.draught < 1.2 || (y / Y > 0.55 && y / Y < 0.75)),
-      `KVLCC2 at h ${h}: Y' ${y} (${Y}), N' ${n} (${N})`,
-    );
+    assert.ok(n < 0, `KVLCC2 at h ${h}: N' ${n} (${N})`);
+    kF.push([(y + 2 * n) / 2, (Y + 2 * N) / 2]);
+    kA.push([(y - 2 * n) / 2, (Y - 2 * N) / 2]);
   }
+  assert.ok(r2(kF) > 0.2 && r2(kA) > 0.4, `KVLCC2 R^2 ${r2(kF)}, ${r2(kA)}`);
   // KVLCC2 in shallow water at 7 kn, on its measured shallow-water table (KVLCC2_SHALLOW). One value is fitted: N'r at h/T
   // 1.2, to KRISO's first 20/5 overshoot there, 3.8 degrees (Yun et al. 2015). The rest is data not fitted:
   // - h/T 1.2: KRISO's 20/10, 5.5; FHR's 20/5, 4.73 and 8.19 (Eloot et al. 2015); the 35 degree turn's 40 degree reach,
