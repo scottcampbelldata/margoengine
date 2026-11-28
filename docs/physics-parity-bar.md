@@ -471,7 +471,7 @@ forces (both), spatial audio (Babylon), N-body gravity (three.js protoplanet).
 | HYDRO-02 | Rainfall-runoff | none | Base | REOPENED | MEETS |
 | HYDRO-03 | Sediment transport | none | Base | REOPENED | MEETS |
 | HYDRO-04 | Landscape evolution | none | Base | REOPENED | MEETS |
-| HYDRO-05 | Dam and levee breach | none | Base | CLAIMED (Fauld film): `DamBreach` landed 2026-11-28; mud flow and the Fauld binding open | MEETS |
+| HYDRO-05 | Dam and levee breach | none | Base | LANDED 2026-11-28: `DamBreach`, its mud into EARTH-02 with entrainment; the Fauld scene binding (PA-60) open in the scenes package | MEETS |
 | HYDRO-06 | Groundwater | none | Base | REOPENED | MEETS |
 | HYDRO-07 | Pipe flow and hydraulic machines | none | Base | LANDED | MEETS |
 
