@@ -1264,19 +1264,56 @@ both registry mirrors and the snapshot fingerprint.
   within 10 percent at 8 to 64 substeps; a CCD cylinder rolling at 30 m/s steps bit for bit as one without CCD, so it takes
   no piece), `kernel/tests/threads.rs` (two plates struck by spinning CCD bars, the same bits on 1, 2, 4 and 8 threads).
 
-### Open 2026-11-28: a tumbling CCD body in an island with a joint, a kinematic body or a mesh still strikes on the step's points (KB-PHYS-CCDKNOCK2, physics kernel, contacts)
+### Open 2026-11-28: a tumbling CCD body in an island with a joint, a mesh, a compound or a modified pair still strikes on the step's points (KB-PHYS-CCDKNOCK2, physics kernel, contacts)
 
 - **Repro:** the KB-PHYS-CCDKNOCK1 scene (`kernel/tests/strike.rs`, bullet 64 of seed 9) with the plate as a two-triangle mesh,
-  as a kinematic body, or with the bar on a joint: `strike_bound` gives such an island no pieces, so it strikes on the step's
-  points, as KB-PHYS-CCDKNOCK1 measured before its fix (not measured again on these variants).
+  a compound of two boxes, hinged to a fixed post, or with a contact modifier that changes nothing: `strike_bound` gives such
+  an island no pieces, so it strikes on the step's points. Bullet 64's sideways knock at 8, 16, 32 and 64 substeps is 44.25,
+  24.65, 10.66 and 17.63 m/s on every one of them against 63.1 to 63.2 on the fine step (1 substep at 1/(60 x 32,768) s).
 - **Cause:** strike pieces (`kernel/src/strike.rs`) find a pair's points again on the island's own thread, so they take only
-  pairs that write their own row (`threadable`: no mesh or compound pair, which makes and frees parts, and no filtered pair,
-  which calls out) and no contact modifier; a kinematic body is read at the step's stages, not between them; and a joint,
-  coupling or multibody would need its carried impulses scaled to each piece and its stamps claimed per piece. Those islands
-  run their substeps whole.
-- **Needed to close:** the narrow phase's part pairs found on an island (or the struck pair's parts found again on the world
-  between pieces), kinematic poses read at a piece's time into its substep, and the joints' and multibodies' scaling, each
-  with the same bar as KB-PHYS-CCDKNOCK1 and the threads test held.
+  pairs that write their own row (`refreshable`: no mesh or compound pair, which makes and frees parts) and no contact
+  modifier, which a Wasm worker cannot call; and a joint, coupling or multibody would need its carried impulses scaled to each
+  piece and its stamps claimed per piece. Those islands run their substeps whole.
+- **Fixed in part (stage 1a, 2026-11-28, lane P):** filtered pairs and kinematic bodies take pieces. A filtered pair needs no
+  call in a piece: the filter is asked once a step, on the world, in the narrow phase, and a pair the island solves had its
+  yes. A kinematic body is read inside a cut substep at its stage's pose moved on at its velocity and spin over the substep
+  (`Window::into`, `integrate.rs` `staged_pose`), and the colliders, stored anchors, rows and recycling poses a piece makes read
+  that pose (`narrow.rs` `collider_pose` while `Window::strike`, `contact.rs` `store_manifold`, `solver.rs` `prepare_rows`);
+  its closing speed and spin count toward the piece length (`strike.rs` `strike_piece`, `turn_speed`). Knock in m/s at 8,
+  16, 32 and 64 substeps (`kernel/tests/strike.rs`, `print_the_knocks`):
+
+  | plate | bullet | fine | before | after |
+  |---|---|---|---|---|
+  | kinematicVelocity, sliding at 20 m/s | 64 | 56.13 | 0.44, 48.98, 36.12, 22.28 | 52.48, 53.62, 56.78, 53.60 |
+  | | 10 | 69.17 | 39.48, 49.40, 39.90, 38.63 | 69.99, 69.19, 69.12, 68.99 |
+  | | 100 | 77.36 | 14.52, 6.14, 10.59, 27.36 | 77.28, 78.07, 77.10, 76.24 |
+  | | 150 | 68.59 | 0.01, 3.10, 22.85, 79.50 | 70.15, 69.39, 68.88, 68.75 |
+  | kinematicPosition, the same slide by targets | 64 | 56.49 | 0.44, 48.98, 36.12, 22.27 | 53.04, 53.99, 55.83, 53.63 |
+  | | 10, 100, 150 | 69.19, 78.45, 68.44 | as kinematicVelocity to 0.01 | within 1.6 percent at every count |
+  | kinematicVelocity, sliding and turning at 3 rad/s | 64 | not settled (15.4 to 19.2) | 17.66, 8.38, 12.81, 9.30 | 17.92, 17.66, 18.50, 18.57 |
+  | free plate, a contact filter that says yes | 64 | 63.20 | 44.25, 24.65, 10.66, 17.63 | 60.87, 62.49, 62.22, 62.21 (the unfiltered bits) |
+
+- **Still open:** mesh, height field, voxel and compound pairs (stage 1b: their parts found again by key on the island's
+  thread), modified pairs (stage 1c: islands with one solved on the world), and islands with a joint, coupling or multibody
+  (stage 2a). A joint on the striking bar itself has no settled fine reference yet (planner's probe: a ball 0.1 m off the bar's
+  centre gives 59.8 to 46.5 m/s from 4,096 to 131,072 fine parts) and will move to its own entry.
+- **Regression (stage 1a):** `packages/physics/kernel/tests/strike.rs` (`a_bar_striking_a_sliding_kinematic_plate_is_knocked_as_on_a_fine_step`,
+  `a_bar_striking_a_sliding_turning_kinematic_plate_settles`, `a_filtered_pair_takes_pieces_and_never_asks_the_filter_in_them`),
+  `kernel/tests/threads.rs` (a sliding, turning kinematicVelocity plate and a kinematicPosition plate struck by bars, the same
+  bits on 1, 2, 4 and 8 threads).
+
+### Open 2026-11-28: a light free plate struck by a spinning CCD bar is knocked 10 percent under the fine step at 64 substeps (KB-PHYS-LIGHTPLATE1, physics kernel, contacts)
+
+- **Repro:** the KB-PHYS-CCDKNOCK1 scene (`kernel/tests/strike.rs`, bullet 64 of seed 9, 3 steps of 1/60 s, no gravity) with
+  the free plate at 100 kg/m3 (288 kg) in place of 1e7: the knock at 8, 16, 32 and 64 substeps is 57.85, 62.25, 58.14 and 56.72
+  m/s against 63.09 on the fine step (63.24 at 131,072 parts), so 64 substeps is 10.1 percent under, a hair outside the 10
+  percent bar KB-PHYS-CCDKNOCK1 holds at 1e7 kg/m3. At 1,000 and 10,000 kg/m3 it holds (worst 58.30 against 63.20 at 32
+  substeps, 10,000 kg/m3: 7.8 percent). Measured by the KB-PHYS-CCDKNOCK2 planner's probe on the landed kernel (2a9a956ebd).
+- **Cause:** not found. The light plate moves and turns during the strike, which the 1e7 plate does not; the knock does not
+  settle with the substeps (it dips at 32 and 64), which points at what a piece carries from the last (impulses scaled by the
+  piece ratio) or at the plate's own turn counting toward the piece length; neither is shown.
+- **Needed to close:** trace the plate's speed and the pieces' lengths through the strike at 16 and 64 substeps against the
+  fine step, find which piece loses the knock, fix it in `strike.rs` with a test at 100 kg/m3 inside the same 10 percent bar.
 
 ### Open 2026-11-28: 21 web demos cannot be rebuilt from source/: the data files their code imports are missing (KB-DEMO-SOURCEDATA1, demos)
 

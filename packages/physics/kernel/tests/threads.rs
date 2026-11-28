@@ -184,6 +184,34 @@ fn scene(w: &mut World) {
             w.set_v(ANGULAR_X, bar as usize, v3(30.0 + 7.0 * k as f32, 11.0 * i as f32, 23.0));
         }
     }
+    struck_plates(w);
+}
+
+/// Three spinning bars with continuous collision at 300 m/s, the `k`th set, flying at a plate at x = 40 and `z`.
+fn bars(w: &mut World, z: f32, k: usize) {
+    for i in 0..3 {
+        let bar = dynamic(w, SHAPE_BOX, [0.02, 0.02, 0.06], v3(34.0 + i as f32, 3.0 + 0.7 * i as f32, z - 0.5 + 0.4 * i as f32));
+        w.set_u(FLAGS, bar as usize, w.flags(bar as usize) | CCD);
+        w.set_v(LINEAR_X, bar as usize, v3(300.0, 0.0, 0.0));
+        w.set_v(ANGULAR_X, bar as usize, v3(30.0 + 7.0 * k as f32, 11.0 * i as f32, 23.0));
+    }
+}
+
+/// Plates of the kinds that take strike pieces since KB-PHYS-CCDKNOCK2, each struck by bars: a kinematicVelocity plate closing
+/// at 20 m/s and turning, and a kinematicPosition plate moving to a target. Their islands read the plates where each piece has
+/// them (`Window::into`).
+fn struck_plates(w: &mut World) {
+    let mover = w.add_body(KINEMATIC_VELOCITY).unwrap();
+    w.add_collider(mover, SHAPE_BOX, [0.01, 2.0, 2.0], [0.0; 3], IDENTITY, 0.0).unwrap();
+    w.set_v(POSITION_X, mover as usize, v3(42.0, 4.0, -38.0));
+    w.set_v(LINEAR_X, mover as usize, v3(-20.0, 0.0, 0.0));
+    w.set_v(ANGULAR_X, mover as usize, v3(0.0, 0.0, 1.0));
+    bars(w, -38.0, 3);
+    let lift = w.add_body(KINEMATIC_POSITION).unwrap();
+    w.add_collider(lift, SHAPE_BOX, [0.01, 2.0, 2.0], [0.0; 3], IDENTITY, 0.0).unwrap();
+    w.set_v(POSITION_X, lift as usize, v3(40.0, 4.0, -44.0));
+    w.set_v(TARGET_X, lift as usize, v3(39.7, 4.0, -44.0));
+    bars(w, -44.0, 4);
 }
 
 #[test]

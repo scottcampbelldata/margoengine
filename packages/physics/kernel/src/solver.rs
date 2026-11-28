@@ -366,7 +366,7 @@ impl World {
         let tangent = tangent_of(normal);
         let other = normal.cross(tangent);
         self.set_v(PAIR_TANGENT_X, row, tangent);
-        let (rotation_a, rotation_b) = (self.q(ROTATION_X, a), self.q(ROTATION_X, b));
+        let (rotation_a, rotation_b) = (self.pose_rotation(a), self.pose_rotation(b));
         let (body_a, body_b) = self.pair_moving(row, a, b);
         for k in 0..self.uu(PAIR_CONTACTS, row) as usize {
             let at = row * MANIFOLD + k;

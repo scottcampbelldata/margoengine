@@ -19,8 +19,12 @@
 // carrying what the point it continues held, scaled down to a shorter piece and kept whole going longer. An island that never
 // cuts runs its substeps exactly as before.
 //
-// Only islands whose every pair a thread could find (no mesh, compound, filtered or modified pair), whose bodies are dynamic or
-// fixed, and that hold no joint, coupling or multibody take pieces; any other island runs its substeps whole, as before.
+// Only islands whose every pair a piece can find again on its own (no mesh, compound or modified pair, `refreshable`) and that
+// hold no joint, coupling or multibody take pieces; any other island runs its substeps whole, as before. A pair the contact
+// filter is asked about takes pieces too: the filter is asked once a step, on the world, in the step's narrow phase, and a pair
+// the island solves had its yes, which a piece does not ask again (KB-PHYS-CCDKNOCK2). So do kinematic bodies: a piece reads
+// one where it is that far into its substep (`Window::into`), at its velocity and spin over the substep, and counts how fast
+// it closes and turns, as the solve does.
 use crate::layout::*;
 use crate::math::*;
 use crate::solver::soft;
@@ -37,7 +41,7 @@ pub const STRIKE_PIECES: u32 = 512;
 impl World {
     /// The least room a strike piece allows in the island of `self.window` over a step of `dt` (`STRIKE_ARC` of its thinnest
     /// striking piece), or None when the island takes no pieces: adaptive substeps or continuous collision off, a joint, coupling
-    /// or multibody in it, a pair it could not find again on its own, a body neither dynamic nor fixed, or no pair with a body
+    /// or multibody in it, a pair it could not find again on its own (`refreshable`) or a modified pair, or no pair with a body
     /// that strikes (`strikes`).
     pub(crate) fn strike_bound(&self, dt: f32) -> Option<f32> {
         let header = self.header();
@@ -51,7 +55,7 @@ impl World {
         let mut thin = f32::INFINITY;
         for i in window.pairs.0..window.pairs.1 {
             let row = self.uu(SOLVE_PAIRS, i) as usize;
-            if !self.threadable(row) {
+            if !self.refreshable(row) {
                 return None;
             }
             let (first, second) = (self.uu(PAIR_A, row) as usize, self.uu(PAIR_B, row) as usize);
@@ -60,9 +64,7 @@ impl World {
             }
             let (a, b) = self.pair_bodies(row as u32);
             for body in [a, b] {
-                let flags = self.flags(body);
-                let kind = flags & KIND;
-                if (kind != DYNAMIC && kind != FIXED) || self.uu(MB_ROLE, body) != 0 {
+                if self.uu(MB_ROLE, body) != 0 {
                     return None;
                 }
                 if self.strikes(body, dt) {
@@ -71,6 +73,17 @@ impl World {
             }
         }
         if thin.is_finite() && thin > 0.0 { Some(STRIKE_ARC * thin) } else { None }
+    }
+
+    /// Whether pair `row` can be found again by a strike piece on its own (`refresh_pair`), on the island's thread: it writes
+    /// its own row alone. A mesh or compound pair makes and frees parts. A pair the contact filter is asked about is one: the
+    /// filter was asked in the step's narrow phase, and a piece does not ask again.
+    fn refreshable(&self, row: usize) -> bool {
+        if self.uu(PAIR_FLAGS, row) & PAIR_IS_PART != 0 || self.uu(PAIR_CHILD, row) != crate::world::NONE {
+            return false;
+        }
+        let (a, b) = (self.uu(PAIR_A, row) as usize, self.uu(PAIR_B, row) as usize);
+        self.uu(COLLIDER_SHAPE, a) != SHAPE_TRIMESH && self.uu(COLLIDER_SHAPE, b) != SHAPE_TRIMESH && !self.has_compound(a, b)
     }
 
     /// Whether body `at` strikes over a step of `dt`: dynamic, with continuous collision on, and fast enough to move further
@@ -87,13 +100,14 @@ impl World {
     }
 
     /// How fast collider `c` of body `at` can bring a new feature to a contact of normal `normal` by turning: its spin across
-    /// the normal times its reach. A ball spinning about its centre and a capsule, cylinder or cone spinning about its own axis
-    /// through the centre of mass turn no new feature to it, so that part of the spin does not count.
+    /// the normal times its reach, a kinematic body's its spin over the substep (`moving`). A ball spinning about its centre and
+    /// a capsule, cylinder or cone spinning about its own axis through the centre of mass turn no new feature to it, so that
+    /// part of the spin does not count.
     fn turn_speed(&self, c: usize, at: usize, normal: V3) -> f32 {
-        if self.flags(at) & KIND != DYNAMIC {
+        if self.flags(at) & KIND == FIXED {
             return 0.0;
         }
-        let mut spin = self.v(ANGULAR_X, at);
+        let mut spin = self.moving(at).angular;
         let reach = self.collider_reach_of(c);
         let offset = self.v(COLLIDER_X, c).sub(self.v(LOCAL_CENTER_X, at));
         match self.uu(COLLIDER_SHAPE, c) {
@@ -103,7 +117,7 @@ impl World {
                 let axis = self.q(COLLIDER_ROTATION_X, c).rotate(v3(0.0, 1.0, 0.0));
                 let across = offset.cross(axis);
                 if across.dot(across) <= 1e-12 * reach * reach {
-                    let world_axis = self.q(ROTATION_X, at).rotate(axis);
+                    let world_axis = self.pose_rotation(at).rotate(axis);
                     spin = spin.sub(world_axis.scale(spin.dot(world_axis)));
                 }
             }
@@ -129,7 +143,7 @@ impl World {
             let least = gaps[..count].iter().fold(f32::INFINITY, |least, &gap| least.min(gap));
             let room = least.max(bound);
             let normal = self.v(PAIR_NORMAL_X, row);
-            let along = self.v(LINEAR_X, b).sub(self.v(LINEAR_X, a)).dot(normal);
+            let along = self.moving(b).linear.sub(self.moving(a).linear).dot(normal);
             let (first, second) = (self.uu(PAIR_A, row) as usize, self.uu(PAIR_B, row) as usize);
             let closing = along.abs() + self.turn_speed(first, a, normal) + self.turn_speed(second, b, normal);
             if closing > 0.0 {
@@ -153,6 +167,8 @@ impl World {
         let mut step_left = dt;
         for substep in 0..count {
             let mut left = hi;
+            // How fast a kinematic body moves over the substep, as the pieces below read it.
+            self.window.substep = substep;
             loop {
                 let piece = if pieces >= STRIKE_PIECES { left } else { self.strike_piece(left, bound, floor, dt) };
                 if piece < left && !striking {
@@ -168,15 +184,17 @@ impl World {
                     // A carried impulse scales down to a shorter piece and is kept whole going longer, as between substep levels
                     // (tilt.rs, `scale_of`): the part a passing strike left does not grow with the piece.
                     let ratio = if piece < last { piece / last } else { 1.0 };
+                    self.window.strike = true;
                     for i in self.window.pairs.0..self.window.pairs.1 {
                         let row = self.uu(SOLVE_PAIRS, i) as usize;
                         self.refresh_pair(row, step_left, ratio);
                         let (a, b) = self.pair_bodies(row as u32);
                         self.prepare_rows(row, a, b);
                     }
+                    self.window.strike = false;
                 }
                 let stiffness = if piece == hi { stiff(hi) } else { stiff(piece) };
-                self.run_substep(piece, substep, count, stiffness, inner, true);
+                self.run_substep(piece, substep, count, stiffness, inner, true, piece >= left);
                 pieces += 1;
                 last = piece;
                 step_left -= piece;
@@ -187,6 +205,7 @@ impl World {
             }
         }
         self.window.kin = None;
+        self.window.into = 0.0;
         // What the island carries to the next step was made over its last piece, and is kept whole going longer, as above.
     }
 }

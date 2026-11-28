@@ -175,6 +175,13 @@ pub struct Window {
     pub mb_call: u32,
     /// The substep being solved, from 0: a kinematic body on a smooth path (SMOOTH_PATH) moves at its chord over it.
     pub substep: u32,
+    /// Seconds into substep `kin` the kinematic bodies' poses are read at: where a strike piece that does not end its substep
+    /// has got to (strike.rs), 0 for a whole substep. A kinematic body is there at its stage's pose moved on that long at its
+    /// velocity over the substep.
+    pub into: f32,
+    /// Set while a strike piece finds its pairs' points again: colliders are placed at their bodies' poses as the solve reads
+    /// them (`World::collider_pose`), so a kinematic body is found where the piece has it.
+    pub strike: bool,
 }
 
 pub struct World {
@@ -944,7 +951,7 @@ impl World {
 
     pub fn whole_window(&self) -> Window {
         let h = self.header();
-        Window { bodies: (AWAKE, 0, h.awake as usize), pairs: (0, h.solving as usize), joints: (0, h.joint_solving as usize), couplings: (0, h.coupling_rows as usize), kin: None, substeps: 0, impacts: 0, mb_call: 0, substep: 0 }
+        Window { bodies: (AWAKE, 0, h.awake as usize), pairs: (0, h.solving as usize), joints: (0, h.joint_solving as usize), couplings: (0, h.coupling_rows as usize), kin: None, substeps: 0, impacts: 0, mb_call: 0, substep: 0, into: 0.0, strike: false }
     }
 
     /// FNV-1a over the world's state, the replay proof's fingerprint: the header's scalars and every column but those of `SCRATCH`, which

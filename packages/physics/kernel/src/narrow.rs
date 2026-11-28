@@ -479,12 +479,23 @@ impl World {
         is_revolved(shape) || ((shape == SHAPE_BOX || shape == SHAPE_HULL) && self.s(COLLIDER_BORDER, c) > 0.0) || self.is_round_triangle(c)
     }
 
-    /// A collider's frame in world space.
+    /// A collider's frame in world space: from its body's columns, or while a strike piece finds its points again
+    /// (`Window::strike`), from its body's pose as the solve reads it, so a kinematic body is where the piece has it.
     #[inline(always)]
     pub fn collider_pose(&self, c: usize) -> Pose {
+        if self.window.strike {
+            return self.struck_collider_pose(c);
+        }
         let at = self.uu(COLLIDER_BODY, c) as usize;
         let rotation = self.q(ROTATION_X, at);
         Pose { p: self.v(POSITION_X, at).add(rotation.rotate(self.v(COLLIDER_X, c))), q: rotation.mul(self.q(COLLIDER_ROTATION_X, c)) }
+    }
+
+    /// `collider_pose` while a strike piece finds its points again, out of line as only a piece asks for it.
+    #[inline(never)]
+    fn struck_collider_pose(&self, c: usize) -> Pose {
+        let (position, rotation) = self.pose_origin(self.uu(COLLIDER_BODY, c) as usize);
+        Pose { p: position.add(rotation.rotate(self.v(COLLIDER_X, c))), q: rotation.mul(self.q(COLLIDER_ROTATION_X, c)) }
     }
 
     /// A box or hull collider as a polyhedron; a box keeps its numbers in `data`.
@@ -778,8 +789,10 @@ impl World {
     }
 
     /// Pair `row`'s points found again from the bodies' poses now, within the reach of the `left` seconds still to go in the
-    /// step: a strike piece's (strike.rs). The pair is one `threadable` allows, of two bodies that are dynamic or fixed, and it was
-    /// listed this step, so it meets and is solved; it writes its own row alone, as on a narrow-phase thread. Each new point
+    /// step: a strike piece's (strike.rs), with the colliders placed where the piece has their bodies (`Window::strike`). The
+    /// pair is one `refreshable` allows (no mesh or compound), and it was listed this step, so it meets and is solved, and the
+    /// contact filter, if asked, said yes in the step's narrow phase and is not asked again; it writes its own row alone, as on
+    /// a narrow-phase thread. Each new point
     /// carries what the point it continues had (`store_manifold`), scaled by `ratio`, this piece over the last. A pair found
     /// apart keeps its row with no points, and its bodies wake next step (`PAIR_WAKES`). A pair whose old points touched or held
     /// a load is marked `PAIR_STRUCK` for the step's events.
@@ -813,10 +826,11 @@ impl World {
         }
     }
 
-    /// The pose of body `b` in body `a`'s frame, and the unit quaternion's dot with another, for contact recycling.
+    /// The pose of body `b` in body `a`'s frame, and the unit quaternion's dot with another, for contact recycling: from the
+    /// poses the solve reads, so a strike piece's (strike.rs) has a kinematic body where the piece has it.
     fn relative_pose(&self, a: usize, b: usize) -> (V3, Q) {
-        let (qa, qb) = (self.q(ROTATION_X, a), self.q(ROTATION_X, b));
-        (qa.unrotate(self.v(POSITION_X, b).sub(self.v(POSITION_X, a))), qa.conjugate().mul(qb))
+        let ((pa, qa), (pb, qb)) = (self.pose_origin(a), self.pose_origin(b));
+        (qa.unrotate(pb.sub(pa)), qa.conjugate().mul(qb))
     }
 
     /// Notes the poses a pair's manifold was found at, and its normal in the first body's frame.
@@ -824,7 +838,7 @@ impl World {
         let (p, q) = self.relative_pose(a, b);
         self.set_v(PAIR_REL_X, row, p);
         self.set_q(PAIR_REL_ROT_X, row, q);
-        let normal = self.q(ROTATION_X, a).unrotate(self.v(PAIR_NORMAL_X, row));
+        let normal = self.pose_rotation(a).unrotate(self.v(PAIR_NORMAL_X, row));
         self.set_v(PAIR_LOCAL_NORMAL_X, row, normal);
     }
 

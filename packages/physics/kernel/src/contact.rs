@@ -124,9 +124,10 @@ impl World {
         let mut old = [Kept { id: 0, anchor_a: zero, normal_impulse: 0.0, tangent_impulse: zero, drift: zero }; MANIFOLD];
         let old_count = self.kept(row, &mut old);
         let old_normal = self.v(PAIR_NORMAL_X, row);
-        let (rotation_a, rotation_b) = (self.q(ROTATION_X, a), self.q(ROTATION_X, b));
-        let center_a = self.v(POSITION_X, a).add(rotation_a.rotate(self.v(LOCAL_CENTER_X, a)));
-        let center_b = self.v(POSITION_X, b).add(rotation_b.rotate(self.v(LOCAL_CENTER_X, b)));
+        // The poses the solve reads: a kinematic body where a strike piece has it (strike.rs), else the columns.
+        let ((position_a, rotation_a), (position_b, rotation_b)) = (self.pose_origin(a), self.pose_origin(b));
+        let center_a = position_a.add(rotation_a.rotate(self.v(LOCAL_CENTER_X, a)));
+        let center_b = position_b.add(rotation_b.rotate(self.v(LOCAL_CENTER_X, b)));
         let mut new = [(0, zero); MANIFOLD];
         for (k, point) in manifold.points.iter().enumerate().take(manifold.count) {
             new[k] = (point.id, rotation_a.unrotate(point.on_a.sub(center_a)));

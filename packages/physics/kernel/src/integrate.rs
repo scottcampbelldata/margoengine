@@ -352,15 +352,18 @@ impl World {
     /// read at the pose of the substep's stage (see `Window`), and leaves moving them to `integrate_kinematics`.
     fn run_substeps(&mut self, h: f32, substeps: u32, stiffness: Soft, inner: &mut f64, staged: bool) {
         for substep in 0..substeps {
-            self.run_substep(h, substep, substeps, stiffness, inner, staged);
+            self.run_substep(h, substep, substeps, stiffness, inner, staged, true);
         }
         if staged {
             self.window.kin = None;
         }
     }
 
-    /// Substep `substep` of `substeps`, of length `h`: a whole one, or a strike piece of one (strike.rs).
-    pub(crate) fn run_substep(&mut self, h: f32, substep: u32, substeps: u32, stiffness: Soft, inner: &mut f64, staged: bool) {
+    /// Substep `substep` of `substeps`, of length `h`: a whole one, or a strike piece of one (strike.rs) that starts
+    /// `self.window.into` seconds into it and `ends` it or not. Staged, a piece that does not end its substep leaves the
+    /// kinematic bodies read that much further into it (`Window::into`); one that ends it moves their stage on.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn run_substep(&mut self, h: f32, substep: u32, substeps: u32, stiffness: Soft, inner: &mut f64, staged: bool, ends: bool) {
         self.window.substep = substep;
         if staged {
             self.window.kin = Some(substep);
@@ -414,7 +417,12 @@ impl World {
         self.integrate_poses(h, substep, substeps);
         self.shift_poses(&shifts);
         if staged {
-            self.window.kin = Some(substep + 1);
+            if ends {
+                self.window.kin = Some(substep + 1);
+                self.window.into = 0.0;
+            } else {
+                self.window.into += h;
+            }
         }
         self.refresh_turned_contacts();
         self.track_couplings();
@@ -470,6 +478,8 @@ impl World {
                 impacts: 0,
                 mb_call: 0,
                 substep: 0,
+                into: 0.0,
+                strike: false,
             }
         } else {
             let end = |start: usize, count: usize| start + count;
@@ -485,6 +495,8 @@ impl World {
                 impacts: 0,
                 mb_call: 0,
                 substep: 0,
+                into: 0.0,
+                strike: false,
             }
         }
     }
@@ -584,34 +596,54 @@ impl World {
 
     /// The pose of a kinematic body at the stage of the substep being solved (`Window::kin`): what `integrate_poses` has made of
     /// it after that many substeps from the pose the step began at, worked out here with the same arithmetic in the same order,
-    /// and written nowhere. A body that is not kinematic and awake, or a solve with no stage, gives None.
+    /// and written nowhere; inside a substep a strike piece has cut (`Window::into`), that pose moved on so long at the body's
+    /// velocity and spin over the substep. A body that is not kinematic and awake, or a solve with no stage, gives None. Kept
+    /// out of line: the pose reads that call it are inlined at every solve site, and a solve with no stage never calls it.
+    #[inline(never)]
     fn staged_pose(&self, at: usize) -> Option<(V3, V3, Q)> {
         let stage = self.window.kin?;
+        let into = self.window.into;
         let kind = self.flags(at) & KIND;
-        if stage == 0 || (kind != KINEMATIC_POSITION && kind != KINEMATIC_VELOCITY) || !self.is_awake(at) {
+        if (stage == 0 && into == 0.0) || (kind != KINEMATIC_POSITION && kind != KINEMATIC_VELOCITY) || !self.is_awake(at) {
             return None;
         }
         let substeps = if self.window.substeps > 0 { self.window.substeps } else { self.header().substeps };
+        let (position, center, rotation) = self.stage_pose(at, stage, kind, substeps);
+        if into == 0.0 {
+            return Some((position, center, rotation));
+        }
+        let (linear, angular) = self.kinematic_velocity(at, stage, substeps, self.v(LINEAR_X, at), self.v(ANGULAR_X, at));
+        let center = center.add(linear.scale(into));
+        let rotation = Q::from_rotation_vector(angular.scale(into)).mul(rotation).normalized();
+        Some((center.sub(rotation.rotate(self.v(LOCAL_CENTER_X, at))), center, rotation))
+    }
+
+    /// Kinematic body `at`'s pose after `stage` of `substeps` whole substeps of its step: the pose it began at for stage 0.
+    fn stage_pose(&self, at: usize, stage: u32, kind: u32, substeps: u32) -> (V3, V3, Q) {
+        if stage == 0 {
+            return (self.v(POSITION_X, at), self.v(CENTER_X, at), self.q(ROTATION_X, at));
+        }
         if kind == KINEMATIC_POSITION {
-            return Some(self.kinematic_pose(at, stage - 1, substeps));
+            return self.kinematic_pose(at, stage - 1, substeps);
         }
         let h = self.header().step_dt / substeps as f32;
         let (linear, angular, local) = (self.v(LINEAR_X, at), self.v(ANGULAR_X, at), self.v(LOCAL_CENTER_X, at));
         let (mut position, mut center, mut rotation) = (self.v(POSITION_X, at), self.v(CENTER_X, at), self.q(ROTATION_X, at));
         for step in 1..=stage {
-            if step == substeps && kind == KINEMATIC_POSITION {
-                rotation = self.q(TARGET_ROTATION_X, at);
-                position = self.v(TARGET_X, at);
-                center = position.add(rotation.rotate(local));
-                continue;
-            }
             let (linear, angular) = self.kinematic_velocity(at, step - 1, substeps, linear, angular);
             center = center.add(linear.scale(h));
             let turn = Q::from_rotation_vector(angular.scale(h));
             rotation = turn.mul(rotation).normalized();
             position = center.sub(rotation.rotate(local));
         }
-        Some((position, center, rotation))
+        (position, center, rotation)
+    }
+
+    /// A body's origin and rotation as the solve reads them, both at once: the columns, but for a kinematic body at a stage.
+    #[inline(always)]
+    pub fn pose_origin(&self, at: usize) -> (V3, Q) {
+        if self.window.kin.is_none() { return (self.v(POSITION_X, at), self.q(ROTATION_X, at)); }
+        self.staged_pose(at).map_or_else(|| (self.v(POSITION_X, at), self.q(ROTATION_X, at)), |pose| (pose.0, pose.2))
     }
 
     /// A body's rotation, centre of mass and origin as the solve reads them: the columns, but for a kinematic body at a stage.
