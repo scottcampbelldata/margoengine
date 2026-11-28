@@ -705,6 +705,15 @@ An unsteady shed wake, meaningful post-stall lift, measured cambered-sail agreem
   [Huang and Garcia (1998), experiment and rheology](https://doi.org/10.1017/S0022112098002845) and
   [Parvin et al. (2024), Figure 3 measured markers](https://doi.org/10.1016/j.apor.2024.104296)
 
+### HYDRO-01 four-point pass
+
+- Point 5 (f4a0239dd9). `packages/physics/tests/coupling/hydro01-accepted.test.js` checks signed adjacent weather, mapped runoff in its owning memory, arena growth and late bad rain and bed rows. The complete accepted hydraulic state, volume ledger and f32 publication hold on failure. Restored f32 comes from the accepted f64 state. The paired signed wind case applies zero stress in comoving water and slows the current under opposing air. `hydro.test.js` checks the constant and varying stress laws.
+- Point 6 (f4a0239dd9). `packages/physics/tests/coupling/hydro01-workers.test.js` and `packages/physics/tests/hydro01-workers.browser.mjs` run both SSPRK2 stages for depth and both momenta with 1, 2 and 4 participants. The four-way basin runs 836 rows per stage over four substeps, with 832 rows in SIMD pairs. The open case runs 884 rows and 880 paired rows per stage. The preceding scalar bytes and complete signed replay match.
+- Point 7 (f4a0239dd9). `packages/water/test/hydro01-film.browser.mjs` gives both native TerrainBed takes the same analytical 836 L pulse. A 0.90 m opening backs up water to 67.3 mm against 31.0 mm in the open take. The relative stage, outlet, wet-region and query checks close within 1.33e−15 m³ mass error and 6.20e−8 m height error. WebGPU and WebGL2 each replay the complete state and all RGBA bytes.
+- Point 8 (f4a0239dd9). `packages/physics/scripts/hydro01-shallow-measured.mjs` scores independent MARIN H2 and H4 levels withheld from input and settings. Fine first-wave RMS is 63.154 and 28.679 mm. The first H2 10 mm wet marker arrives 79.47 ms early. Refinement leaves the measured gaps open within the model, even with tank volume conserved. [Measured bounds](limits.md#hydro-01-native-stages-and-marin-dam-break-comparison)
+
+Measured dam-break acceptance, the inertial tier, river package integration and original film bindings remain open. The row stays REOPENED at four points.
+
 ### HYDRO-02 four-point pass
 
 - Point 5. `b9f194f409` and `58bd4188d0`. `runoff-extremes.test.js` checks coded corrections for invalid dimensions, cell precision and
