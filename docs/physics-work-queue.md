@@ -530,7 +530,7 @@ Film solvers are split so both sides finish them at once (Scott, 2026-11-26: "ge
 | SOUND-02 | Enclosed and urban acoustics | physics/room-sound | Codex | REOPENED (4/8 at 1956fb9218, points 5–8, [evidence](physics-solver-audit.md#sound-02-four-point-pass)), prior landing bb16680105 |
 | SOUND-03 | Underwater acoustics | physics/underwater | Codex | REOPENED (4/8 at 85765e0ef8, points 5–8, [evidence](physics-solver-audit.md#sound-03-four-point-pass)), prior landing 9f850999d0 |
 | SOUND-04 | Contact and modal sound | none | Codex | REOPENED (4/8 at b23fdc911c, points 5–8, [evidence](physics-solver-audit.md#sound-04-four-point-pass)), prior landing e0b1f274ab |
-| SOUND-05 | Physics-driven fluid, fire, wind and machine sound | physics/fluid-sound bubble ring-down and hydrophone PCM | Codex | BUILDING (codex/physics-sound-05) |
+| SOUND-05 | Physics-driven fluid, fire, wind and machine sound | physics/fluid-sound bubble ring-down, hydrophone PCM and live audio replay | Codex | REOPENED (4/8 at 2e6759f92f, points 2, 5, 7, 8, [evidence](physics-solver-audit.md#sound-05-four-point-pass)) |
 | BIO-02 | Plant growth and morphogenesis | biomes/growth with HYDRO-02 soil and live Procedural branch graphs | Codex | REOPENED (4/8 at ba3941ca5d, points 5–8, [evidence](physics-solver-audit.md#bio-02-four-point-pass)), prior landing d5e70fde20 |
 | BIO-03 | Forest ecosystem dynamics | sound | Codex | REOPENED (4/8 at 1476595e04, points 5–8, [evidence](physics-solver-audit.md#bio-03-four-point-pass)), prior landing 609d76e5ce |
 | BIO-04 | Material ageing | material exposure, decay and PBR appearance | Codex | REOPENED (4/8 at a9332e0abb, points 5–8, [evidence](physics-solver-audit.md#bio-04-four-point-pass)), prior landing 9632f2731c |

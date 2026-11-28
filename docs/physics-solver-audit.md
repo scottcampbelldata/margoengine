@@ -3514,3 +3514,12 @@ backend runs reproduce the complete solver archive and the output of Web Audio a
 2. Add the other named source families with independent tests for their spectra and energy.
 3. Route additional sources through the liquid, air and boundary transfer models.
 4. Push the native sample and voice workload off the TypeScript path where it is heavy.
+
+#### SOUND-05 four-point pass
+
+- Point 2 (`2e6759f92f`). `packages/physics/tests/coupling/fluid-sound.test.js` checks the direct radial pressure balance and differentiated ring-down at different radii, pressures and receivers. The held-out frequency diagnostic uses the independently measured geometry of a further six releases. The printed cases give 1975.9 versus 2070 Hz and 2037.7 versus about 2000 Hz. The four plotted cases report their individual uncertainty and digitization allowances.
+- Point 5 (`2e6759f92f`). The same coupling test checks 0.15 mm to 0.15 m in the isolated spherical model, causal propagation and zero excitation, late attachment at the absolute sample index, rollover and signed origin seeks at 24, 30 and 60 fps. A real f32-sum overflow preserves the two accepted field mirrors and every solver-owned bank.
+- Point 7 (`2e6759f92f`). `packages/physics/tests/fluid-sound-film.browser.mjs` uses two placed releases and a quiet control, with the same gain through Margo Audio and `OfflineAudioContext`. Both backends replay exact solver bytes, audio PCM and scope pixels. Both active takes first arrive at sample 1215 and the quiet track stays silent.
+- Point 8 (`2e6759f92f`). `packages/physics/scripts/sound05-bubble-measured.mjs` records the unfitted measured results. Default decay is about half the measured rate in both printed cases. Limits specify the thermal, entrainment, transfer and source models still open.
+
+The four remaining points and the numbered full-pass work above stay open.
