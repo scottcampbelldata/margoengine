@@ -52,7 +52,19 @@ export interface GranularFlowKernel {
     roughness: number,
     grainLoad: number,
     ground: number,
+    erosion: number,
+    growth: number,
   ): number;
+  granular_erosion_changes(
+    erosion: number,
+    changes: number,
+    vertexArea: number,
+    nx: number,
+    nz: number,
+    dx: number,
+    dz: number,
+  ): number;
+  granular_eroded_bed(work: number, erosion: number, count: number): void;
 }
 
 export async function loadGranularFlowBuilds(signal?: AbortSignal): Promise<GranularFlowBuilds> {

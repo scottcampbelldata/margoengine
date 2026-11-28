@@ -127,6 +127,13 @@ export interface GranularFlowOptions {
   readonly deposition?: GranularDeposition;
   /** Reference water surface in metres from the world cell, default 0. Requires marineDisplacement. */
   readonly seaLevel?: number;
+  /**
+   * Entrainment of the bed it runs over (McDougall and Hungr 2005): `growth` E per metre of travel (the flow's volume grows
+   * as exp(E s) over the distance s it travels; back-analysed debris flows and avalanches run from about 0.001 to 0.02 per
+   * metre) and the erodible `depth` of bed in metres, a value or one per cell. The bed taken up starts at rest, so the flow
+   * slows as it bulks; the bed lowers by what it gave, and with depositToTerrain the terrain does too. Default none.
+   */
+  readonly entrainment?: { readonly growth: number; readonly depth: GridValues };
 }
 
 /**
@@ -188,6 +195,9 @@ interface State {
   readonly shaking?: Region;
   /** Bulk volume and mass that came in through the inflows, m^3 and kg. */
   readonly inflowLedger?: Region;
+  /** Per cell: the erodible depth left, the depth entrained so far and in the last step, m. */
+  readonly erosion?: Region;
+  readonly growth: number;
   readonly inflowCells: readonly number[];
   readonly regions: readonly Region[];
 }
@@ -367,6 +377,10 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
       throw new RangeError('Granular deposition options require a bed connection. Load with depositToTerrain enabled.');
     const depositDensity = finite(options.deposition?.density ?? density, 'deposit density', Number.MIN_VALUE);
     const stopSpeed = finite(options.deposition?.stopSpeed ?? 0, 'deposit arrest speed', 0);
+    const entrainment = options.entrainment;
+    const growth = entrainment ? finite(entrainment.growth, 'entrainment growth rate', 0) : 0;
+    if (entrainment && typeof entrainment.depth !== 'number' && entrainment.depth.length !== count)
+      throw new RangeError('Invalid granular erodible depth. Provide one value per cell or a scalar.');
     const depth = options.depth ?? 0;
     const bed = options.bed ?? 0;
     const [velocityX, velocityZ] = options.velocity ?? [0, 0];
@@ -425,8 +439,12 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
         throw new RangeError('Put each granular inflow inside the grid.');
       return i + grid.columns * j;
     });
+    const erosion = entrainment
+      ? host.allocate('granular-erodible', 3 * count * amount, 'f64', GRANULAR_FLOW_LAYOUT)
+      : undefined;
     const regions = [state, ledger];
     if (inflowLedger) regions.push(inflowLedger);
+    if (erosion) regions.push(erosion);
     if (roughness) regions.push(roughness);
     if (deposit) regions.push(deposit.change.state);
     if (marine) regions.push(marine.history, marine.source, marine.budget);
@@ -452,9 +470,20 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
       shaking,
       inflowLedger,
       inflowCells,
+      erosion,
+      growth,
       regions,
     };
     words(s, state).set(initial);
+    if (erosion && entrainment) {
+      const cells = words(s, erosion);
+      for (let i = 0; i < count; i++)
+        cells[3 * i] = finite(
+          typeof entrainment.depth === 'number' ? entrainment.depth : entrainment.depth[i]!,
+          'erodible depth',
+          0,
+        );
+    }
     if (roughness && profile) words(s, roughness).set(profile);
     if (deposit) {
       words(s, deposit.areas).set(deposit.change.area);
@@ -571,6 +600,9 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
     if (this.liveTerrain) this.readBed(context, s, work);
     if (s.shaking && this.groundField) this.readGround(context, s, this.groundField, s.shaking);
     if (s.inflowLedger) this.pourIn(context, s, work, dt);
+    // A live bed this flow does not write is read fresh each step: lower it by what the flow has taken from it.
+    if (s.erosion && this.liveTerrain && !this.depositToTerrain)
+      s.kernel.granular_eroded_bed(s.working.byteOffset, s.erosion.byteOffset, s.count);
     const substeps = s.kernel.granular_step(
       s.working.byteOffset,
       s.trial.byteOffset,
@@ -585,12 +617,29 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
       s.roughness?.byteOffset ?? 0,
       s.grainLoad,
       s.shaking?.byteOffset ?? 0,
+      s.erosion?.byteOffset ?? 0,
+      s.growth,
     );
     if (substeps < 0)
       throw new RangeError(
         'Granular flow exceeded its finite-volume step range. Check layer depth, speed and spacing.',
       );
-    if (s.deposit) this.prepareDeposit(s, s.deposit);
+    if (s.deposit) {
+      this.prepareDeposit(s, s.deposit);
+      if (
+        s.erosion &&
+        s.kernel.granular_erosion_changes(
+          s.erosion.byteOffset,
+          s.deposit.deltas.byteOffset,
+          s.deposit.areas.byteOffset,
+          s.grid.columns,
+          s.grid.rows,
+          s.dx,
+          s.dz,
+        ) !== 0
+      )
+        throw new RangeError('Granular entrainment exceeded the bed change range. Use finite erodible depths.');
+    }
     const advanced = s.deposit ? s.trial : s.working;
     if (s.marine) this.prepareMarine(s, s.marine, advanced);
     if (s.deposit) {
@@ -634,6 +683,16 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
       ledger[0] = ledger[0]! + volume;
       ledger[1] = ledger[1]! + volume * s.density;
     });
+  }
+
+  /** The bed volume the flow has entrained so far, m^3 (0 without entrainment). */
+  get entrained(): number {
+    const s = this.attached();
+    if (!s.erosion) return 0;
+    const cells = words(s, s.erosion);
+    let sum = 0;
+    for (let i = 0; i < s.count; i++) sum += cells[3 * i + 1]!;
+    return sum * s.dx * s.dz;
   }
 
   /** Bulk volume and mass that came in through the inflows so far, m^3 and kg. */

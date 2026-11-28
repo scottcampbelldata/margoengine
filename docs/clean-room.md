@@ -12870,6 +12870,12 @@ Written clean room from the paper below; its companion code was not read. A clot
 - X. Provot, "Deformation Constraints in a Mass-Spring Model to Describe Rigid Cloth Behavior", Graphics Interface 1995 (strain limiting).
 - H. M. Irvine, *Cable Structures*, 1981 (the elastic cable sag the test meets).
 
+### Granular flow inflows and entrainment (`@margoengine/physics/granular-flow`, 2026-11-28)
+
+Written clean room from the paper below; no other model's source was read. Inflows add bulk volume and its momentum at a cell each step. Entrainment takes up erodible bed at rate E h |u| after each Courant substep in the kernel, at rest (the discharge kept), lowering the cell's bed by what it gave, and with a written terrain spreads the step's lowering over the cell's vertices as deposits are spread; the volume then grows as exp(E s) with the mean distance travelled.
+
+- S. McDougall and O. Hungr, "Dynamic modelling of entrainment in rapid landslides", Canadian Geotechnical Journal 42(5), 1437-1448, 2005. https://doi.org/10.1139/t05-064
+
 ### Dam and levee breaches (`@margoengine/physics/breach`, 2026-11-28)
 
 Written clean room from the papers and reports below; no dam-break program's source (BREACH, DL Breach, HEC-RAS, WinDAM) was read. The reservoir's volume is integrated by Heun's method in pieces of at most half a second on its stage-storage curve; the breach is a trapezoid whose flow is the broad-crested weir's with Fread's coefficients and submergence factor; a pipe is an orifice until its roof is no thicker than itself; the breach grows by Froehlich's regressions over his formation time, by a prescribed breach, or by Hanson and Cook's excess-shear erosion of its bottom and both sides under the shear of critical flow by Manning's law (deepening along the dam to its base, then widening, as Visser's stages describe). The validation cases are the measured rows of Wahl's database.

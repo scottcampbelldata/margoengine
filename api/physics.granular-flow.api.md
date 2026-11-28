@@ -42,6 +42,10 @@ export interface GranularFlowOptions {
     readonly density?: number;
     readonly deposition?: GranularDeposition;
     readonly seaLevel?: number;
+    readonly entrainment?: {
+        readonly growth: number;
+        readonly depth: GridValues;
+    };
 }
 
 export interface GranularFlowSample {
@@ -64,6 +68,7 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
     };
     init(host: SolverHost, options: GranularFlowOptions): void;
     step(context: StepContext, dt: number): void;
+    get entrained(): number;
     get inflowBudget(): {
         readonly volume: number;
         readonly mass: number;

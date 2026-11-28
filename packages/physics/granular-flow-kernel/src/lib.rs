@@ -375,10 +375,22 @@ pub extern "C" fn granular_step(
     roughness: *const f64,
     grain_load: f64,
     ground: *const f64,
+    erosion: *mut f64,
+    growth: f64,
 ) -> i32 {
     let count = nx * nz;
     let work = unsafe { core::slice::from_raw_parts_mut(work.cast::<Column>(), count) };
     let trial = unsafe { core::slice::from_raw_parts_mut(trial.cast::<Column>(), count) };
+    let mut erodible = if erosion.is_null() {
+        None
+    } else {
+        Some(unsafe { core::slice::from_raw_parts_mut(erosion.cast::<Erodible>(), count) })
+    };
+    if let Some(cells) = erodible.as_deref_mut() {
+        for cell in cells.iter_mut() {
+            cell.step = 0.0;
+        }
+    }
     let model = Model {
         gravity,
         dx,
@@ -407,10 +419,102 @@ pub extern "C" fn granular_step(
             return -1;
         }
         unsafe { core::ptr::copy_nonoverlapping(trial.as_ptr(), work.as_mut_ptr(), count) };
+        if let Some(cells) = erodible.as_deref_mut() {
+            if !entrain(work, cells, growth, step) {
+                return -1;
+            }
+        }
         remaining -= step;
         steps += 1;
     }
     steps
+}
+
+/// A cell of erodible bed: the depth left to entrain, the depth entrained so far and in this step, metres.
+#[derive(Clone, Copy)]
+#[repr(C)]
+struct Erodible {
+    left: f64,
+    total: f64,
+    step: f64,
+}
+
+// Entrainment by the growth law of McDougall and Hungr (2005): a flowing layer takes up the bed it runs over at the rate
+// E h |u| (depth a second), E the growth rate per metre of travel, so the flow's volume grows as exp(E s) with the distance
+// s it travels, until the erodible depth is gone. The bed taken up is at rest: the layer's discharge is unchanged, so it
+// slows as it bulks (momentum is kept), and the bed under it lowers by what it took.
+fn entrain(work: &mut [Column], cells: &mut [Erodible], growth: f64, dt: f64) -> bool {
+    for (column, cell) in work.iter_mut().zip(cells.iter_mut()) {
+        if column.depth <= 0.0 || cell.left <= 0.0 {
+            continue;
+        }
+        let speed = length(column.discharge_x, column.discharge_z) / column.depth;
+        let taken = (growth * column.depth * speed * dt).min(cell.left);
+        if !taken.is_finite() || taken < 0.0 {
+            return false;
+        }
+        column.depth += taken;
+        column.bed -= taken;
+        cell.left -= taken;
+        cell.total += taken;
+        cell.step += taken;
+    }
+    true
+}
+
+/// The step's entrainment as changes of the bed's vertices (metres; negative: lowered), added to `changes`, with each cell's
+/// lost volume shared over its corners as a deposit is.
+#[unsafe(no_mangle)]
+pub extern "C" fn granular_erosion_changes(
+    erosion: *const f64,
+    changes: *mut f64,
+    vertex_area: *const f64,
+    nx: usize,
+    nz: usize,
+    dx: f64,
+    dz: f64,
+) -> i32 {
+    if nx == 0 || nz == 0 {
+        return 0;
+    }
+    let count = nx * nz;
+    let vertices = (nx + 1) * (nz + 1);
+    let cells = unsafe { core::slice::from_raw_parts(erosion.cast::<Erodible>(), count) };
+    let area = unsafe { core::slice::from_raw_parts(vertex_area, vertices) };
+    let change = unsafe { core::slice::from_raw_parts_mut(changes, vertices) };
+    let stride = nz + 1;
+    let cell_area = dx * dz;
+    for (i, cell) in cells.iter().enumerate() {
+        if cell.step == 0.0 {
+            continue;
+        }
+        let vertex = (i % nx) * stride + i / nx;
+        let sixth = cell.step * cell_area / 6.0;
+        for (index, volume) in [
+            (vertex, sixth),
+            (vertex + 1, 2.0 * sixth),
+            (vertex + stride, 2.0 * sixth),
+            (vertex + stride + 1, sixth),
+        ] {
+            let a = unsafe { *area.get_unchecked(index) };
+            let delta = unsafe { change.get_unchecked_mut(index) };
+            *delta -= volume / a;
+            if !delta.is_finite() {
+                return -1;
+            }
+        }
+    }
+    0
+}
+
+/// Lowers a live bed the flow has read by what it has entrained so far (a world with a live bed it does not write).
+#[unsafe(no_mangle)]
+pub extern "C" fn granular_eroded_bed(work: *mut f64, erosion: *const f64, count: usize) {
+    let work = unsafe { core::slice::from_raw_parts_mut(work.cast::<Column>(), count) };
+    let cells = unsafe { core::slice::from_raw_parts(erosion.cast::<Erodible>(), count) };
+    for (column, cell) in work.iter_mut().zip(cells.iter()) {
+        column.bed -= cell.total;
+    }
 }
 
 #[repr(C)]
@@ -534,6 +638,9 @@ pub extern "C" fn granular_deposit(
     grain_load: f64,
     ground: *const f64,
 ) -> i32 {
+    if nx == 0 || nz == 0 {
+        return 0;
+    }
     let count = nx * nz;
     let vertices = (nx + 1) * (nz + 1);
     let cells = unsafe { core::slice::from_raw_parts(input.cast::<Column>(), count) };
