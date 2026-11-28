@@ -109,7 +109,9 @@ function heave(profile, w) {
 }
 
 // The fine tier's decay of the 0.1 D drop, measured by the test below: the full Cummins memory of the converged panels.
-const FINE_RATE = 0.755;
+// 0.755 before the carried water's rate terms (KB-LOADS-ADDEDRATE1, 2026-11-28): the sphere's added mass follows its
+// draft over the 0.1 D swing, and its momentum's rate and energy gradient change the decay by 1.2 %.
+const FINE_RATE = 0.746;
 const still = { drag: 0, spinDrag: 0 };
 
 test("SEA-12 floating radiation, fine tier: Kramer's sphere has WAMIT's coefficients and decays at the measured period", async () => {

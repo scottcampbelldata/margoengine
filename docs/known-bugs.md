@@ -1109,17 +1109,35 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   `tests/demo-source-data.test.js`); the rest need the same restore where the built page ships the file under a
   content hash, and the original data where Vite inlined it.
 
-### Open 2026-11-28: a floating body's carried water swaps energy with it as its draft changes (KB-LOADS-ADDEDRATE1, physics)
+### Fixed 2026-11-28: a floating body's carried water swapped energy with it as its draft changed (KB-LOADS-ADDEDRATE1, physics)
 
-- **Repro:** a 0.1 m sphere at half the water's density let go 0.04 m above its rest on still water, `LoadSolver` at 60
-  steps a second, drag 0: its energy with the water it carries (Lamb's added mass, (1/2) A v^2) swings by 13 % of
-  m g r within a swing and drifts about 10 % over 20 s; with drag (the default) the body still ends below its start.
-- **Cause:** the added mass scales with the submerged volume and the solver holds A dv/dt = F. Lagrange's equation for
-  a kinetic energy (1/2) v^T A(q) v gives A dv/dt = F - (1/2) (dA/dt) v (Lamb 1932, art. 136-137).
-- **Tried:** the rate term with each body's last submerged volumes as snapshot state, exact in energy over a step;
-  it closed the sphere's swing to 1.5 % but damped the undamped wall-sided box of KB-LOADS-HEAVEGAIN1 by 0.15 % a
-  swing (`tests/loads-floating.test.js`), so it was not landed. The term taken at the step's energy-neutral pose
-  (as the buoyancy is) is the next try.
+- **Repro:** a 0.1 m sphere at half the water's density let go 0.04 m above its rest on still water, `LoadSolver`,
+  drag 0: its heave energy with the water it carries (Lamb's added mass, (1/2) A v^2) swung by 3.9 % of m g r within
+  each swing at 60 steps a second and by 3.7 % at 240, so no step closed it (38 % let go 0.09 m up).
+- **Cause:** the added mass scales with the submerged volume and the solver held A dv/dt = F. Lagrange's equations for
+  the kinetic energy (1/2) u^T A(q) u (Lamb 1932, art. 135-137) give the water's load as -d(A u)/dt + dT/dq: the rate
+  of the momentum the water carries and the gradient of its energy over the pose, (1/2) (u^T K u) dV/dq for A = V K.
+  Along the motion the gradient gives back half of (dA/dt) u, so (m + A) dv/dt = F - (1/2) (dA/dt) v in heave.
+- **Why the first try damped the box:** it took the momentum rate -(dA/dt) v alone. That is the slamming force (von
+  Karman 1929), which loses (1/2) (dA/dt) v^2 going in and gains it coming out; over a swing of a wall-sided box the
+  two do not cancel in the step, 0.24 % of the amplitude a swing in a one-line model of the step. The box test's
+  expectation was right: with the energy (1/2) (m + A(y)) v^2 + U(y) constant, the turning points (v = 0) depend on U
+  alone, so an undamped body comes back to the height it was let go at whatever A does in between.
+- **Fix:** `packages/physics/src/loads/solver.ts` (`carry`, `closeRates`). The rigid step is symplectic Euler in the
+  pose the loads are taken at, so the load is the discrete Euler-Lagrange equation of
+  L = dt ((1/2) u1^T (m + A(y0)) u1 - U(y0)) (Marsden and West 2001): (m + A(y0)) u1 = (m + A(y-1)) u0 +
+  dt (F + (1/2) (u1^T K u1) dV/dq). The momentum part uses the last step's submerged volume (new snapshot state, two
+  words a body); the gradient part is quadratic in the end velocity and is closed on it before the hold; dV/dq (the
+  waterplane's area and centroid) is the buoyancy wrench's rate over the sea level. It holds for the ellipsoid added
+  mass and for the panel method's infinite-frequency added mass (`radiation: 'fast'` and `'fine'`), in all six axes.
+  A step that changes the carried water by more than a tenth of the body's inertia is not resolved and takes the
+  irreversible branch (the slam going in, nothing coming out), so a hard entry loses energy.
+- **Measured after:** the sphere's energy ripples by 0.83 % of m g r at 60 steps a second, 0.41 % at 120 and 0.21 % at
+  240 (the stepping's own first-order ripple, w dt of the swing's energy at most), with no trend over 400 s, and its
+  tops return to 0.0400 m; let go 0.09 m up, 8 % against 38 %.
+- **Regression:** `packages/physics/tests/loads-floating-extremes.test.js` ("an undamped sphere and the water it
+  carries keep their energy as its draft changes") fails without the fix at both rates; the undamped box of
+  KB-LOADS-HEAVEGAIN1 (`tests/loads-floating.test.js`) is unchanged and passes.
 
 ### Fixed 2026-11-28: two limits rows were short of cells, the USD texture factors and water on a transparent canvas (KB-LIMITS-USDZCELL1, usdz, water, docs)
 

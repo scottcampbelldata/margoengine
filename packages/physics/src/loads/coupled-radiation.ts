@@ -123,6 +123,19 @@ function addWorldMass(matrix: Float64Array, local: readonly number[], basis: rea
 }
 
 /**
+ * The infinite-frequency added inertia a cubic metre of the body under water, world axes, added to `out` (6 by 6):
+ * the solver scales the profile's by the wet fraction over its reference immersion.
+ */
+export function coupledInertia(
+  profile: PreparedCoupledRadiation,
+  q: Quaternion,
+  volume: number,
+  out: Float64Array,
+): void {
+  addWorldMass(out, profile.infiniteMass, rotation(q), 1 / (profile.immersion * volume));
+}
+
+/**
  * Rank-one realization of the Cummins memory: reciprocal maps make input power equal to
  * S q u. Backward Euler dissipates S λ q² plus a nonnegative state increment at each tick.
  * The end-of-step acceleration coefficient is positive semidefinite and joins A∞ in the hold.

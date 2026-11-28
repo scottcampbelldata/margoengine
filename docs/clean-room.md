@@ -20110,6 +20110,28 @@ twist that moves from a wrist into its forearm; the shared budget of a spine reg
 a motion as its largest source value rounded up to 5 degrees plus an allowance; a region's range shared among its
 levels by weight; and the roll of a straight limb read from motion as the line its hinge's swing lies along.
 
+## SEA-12 the carried water's rate terms (`LoadSolver`, KB-LOADS-ADDEDRATE1, 2026-11-28)
+
+Margo's own design from these public sources; no engine's or library's source was read.
+
+- H. Lamb, *Hydrodynamics*, 6th ed. (Cambridge University Press, 1932), art. 135-137: the motion of a solid through a
+  liquid from Lagrange's equations, with the liquid's kinetic energy a quadratic form of the solid's velocities whose
+  coefficients depend on its position; the generalized force is -d/dt (dT/du) + dT/dq.
+- T. von Karman, *The impact on seaplane floats during landing*, NACA Technical Note 321 (1929),
+  <https://ntrs.nasa.gov/citations/19930081174>: the entry force as the rate of the added mass's momentum, d(m_a v)/dt,
+  the irreversible form taken for a step that does not resolve an entry.
+- J. E. Marsden and M. West, *Discrete mechanics and variational integrators*, Acta Numerica 10 (2001) 357-514,
+  <https://doi.org/10.1017/S096249290100006X>: the discrete Euler-Lagrange equations of a discrete Lagrangian are a
+  symplectic step that keeps a nearby energy for all time; used for the position-dependent mass m + A(q).
+- E. Hairer, C. Lubich and G. Wanner, *Geometric Numerical Integration*, 2nd ed. (Springer, 2006), ch. VI and IX:
+  symplectic Euler for a Hamiltonian that does not separate is implicit in one variable, and its energy error is first
+  order in the step with no drift (the test's bound, w dt of the swing's energy).
+
+Margo's own: the rate terms for A = V(q) K (the submerged volume times a constant added inertia a cubic metre); the
+gradient of the submerged volume over the pose read as the rate of the buoyancy wrench over the sea level (the
+waterplane's area and centroid, from one more hydrostatic evaluation); the implicit quadratic closed as a fixed point on
+a scalar a body; the tenth-of-the-inertia limit past which a step takes the irreversible branch.
+
 ## SEA-12 directing floating bodies (`waveHit`, `ballast`, `impulses`, 2026-11-27)
 
 Margo's own design from these public sources; no engine's or library's source was read.

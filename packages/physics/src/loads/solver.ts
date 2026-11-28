@@ -75,6 +75,7 @@ import {
 import { cylinderCoefficients, tangentialDrag, wakeStep } from './morison.js';
 import { memberOrbit } from './oscillatory.js';
 import { type LocatedWater, localFlow, localSea } from './origin.js';
+import { coupledInertia } from './coupled-radiation.js';
 import { prepareCoupledRadiationProfile, type LoadCoupledRadiationProfile } from './radiation-coupled-profile.js';
 import { rigidMobilityWords } from './rigid-mobility.js';
 import {
@@ -209,6 +210,8 @@ interface BodyRuntime {
   readonly radiation: readonly RadiationMode[];
   readonly resonances: readonly RadiationResonance[];
   readonly coupledRadiation: PreparedCoupledRadiation | undefined;
+  /** The largest translational added mass a cubic metre under water, kg/m³; 0 for a body that carries no water. */
+  readonly carriedScale: number;
   readonly dragGeometry: CompactDragGeometry;
   readonly sphere: boolean;
   /** A box's exact half extents, also used for its vertical support. */
@@ -286,7 +289,25 @@ interface BodyLoads {
   added: Float64Array;
   rotational?: Float64Array;
   coupled?: Float64Array;
+  /** The carried water's draft-gradient loads, closed on the end-of-step velocity before the hold. */
+  rates?: CarriedRate[];
 }
+
+/**
+ * One compact body's carried water as its draft changes: its added inertia a cubic metre under water (6 by 6, world
+ * axes about the centre of mass), the gradient of its submerged volume over its pose, and the water's velocity.
+ */
+interface CarriedRate {
+  readonly inertia: Float64Array;
+  readonly gradient: Float64Array;
+  readonly flow: Vec3;
+}
+
+/**
+ * The share of a row's inertia its carried water may change by in one step and still be taken as reversible. Past it
+ * the step does not resolve the entry or the exit and the irreversible branch is taken (see `carry`).
+ */
+const CARRIED_STEP = 0.1;
 
 /** A member's load from the last step, world axes: force, N, at its middle, and its wake's lift coefficient. */
 export interface MemberLoad {
@@ -333,6 +354,9 @@ export class LoadSolver implements Solver<LoadParams> {
   private wakes!: Region;
   private wakeMotion: Region | undefined;
   private history: Region | undefined;
+  /** Each compact body's submerged volume at the last step, with a flag that it is known: two words a body. */
+  private carried: Region | undefined;
+  private readonly gradientLoads: WettedLoads = { force: [0, 0, 0], torque: [0, 0, 0], area: 0 };
   private hasCoupledRadiation = false;
   private builds: LoadsBuilds | undefined;
   private native: { kernel: LoadsKernel; scratch: Region } | undefined;
@@ -530,6 +554,8 @@ export class LoadSolver implements Solver<LoadParams> {
     if (members.some((member) => member.vortexCoupling === 'body-acceleration'))
       this.wakeMotion = host.allocate('wake-motion', members.length * 4 * 8, 'f64', LOADS_LAYOUT);
     if (radiationWords > 1) this.history = host.allocate('radiation', radiationWords * 8, 'f64', LOADS_LAYOUT);
+    if (this.bodies.some((b) => b.carriedScale > 0))
+      this.carried = host.allocate('carried', this.bodies.length * 2 * 8, 'f64', LOADS_LAYOUT);
     if (this.builds) {
       const kernel = bindLoadsKernel(host, this.builds);
       const stride = this.hasCoupledRadiation ? LOADS_KERNEL_COUPLED_WORDS : LOADS_KERNEL_WORDS;
@@ -673,6 +699,10 @@ export class LoadSolver implements Solver<LoadParams> {
       radiation,
       resonances,
       coupledRadiation,
+      carriedScale: coupledRadiation
+        ? (coupledRadiation.infiniteMass[0]! + coupledRadiation.infiniteMass[7]! + coupledRadiation.infiniteMass[14]!) /
+          (coupledRadiation.immersion * volume)
+        : this.sea.density * Math.max(...addedMass, 0),
       dragGeometry,
       sphere,
       box,
@@ -745,16 +775,21 @@ export class LoadSolver implements Solver<LoadParams> {
             bodies.length / BODY_WORDS,
           )
         : undefined;
-    for (const b of this.bodies) {
+    const carried = this.carried ? (regionWords(this.host.memory, this.carried) as Float64Array) : undefined;
+    for (const [index, b] of this.bodies.entries()) {
       b.last.active = false;
-      if (!bodies) continue;
       const at = b.spec.row * BODY_WORDS;
-      if (at + BODY_WORDS > bodies.length || bodies[at + 23] !== 1) continue;
-      this.loadBody(b, bodies, at, t, dt, rho, history);
+      // A body that is not in the step carries no water into its next one.
+      if (!bodies || at + BODY_WORDS > bodies.length || bodies[at + 23] !== 1 || !(bodies[at + 16]! > 0)) {
+        if (carried) carried[2 * index] = 0;
+        continue;
+      }
+      this.loadBody(b, bodies, at, t, dt, rho, history, carried, 2 * index);
     }
     this.members.forEach((m, index) => this.loadMember(m, index, bodies, t, dt, rho, wakes, wakeMotion));
     const late: LoadImpulse[] = [];
     if (bodies && this.impulses.length) this.push(context.tick * dt, dt, bodies, late);
+    if (bodies) this.closeRates(bodies, mobility, dt);
     this.heldBodies = this.rows.size;
     this.batchCalls = 0;
     if (this.native && bodies && this.heldBodies > 0 && (!mobility || mobility.buffer === this.host.memory.buffer))
@@ -810,6 +845,8 @@ export class LoadSolver implements Solver<LoadParams> {
     dt: number,
     rho: number,
     history: Float64Array | undefined,
+    carried: Float64Array | undefined,
+    carriedAt: number,
   ): void {
     const q: [number, number, number, number] = [bodies[at + 3]!, bodies[at + 4]!, bodies[at + 5]!, bodies[at + 6]!],
       origin: Vec3 = [bodies[at]!, bodies[at + 1]!, bodies[at + 2]!],
@@ -863,6 +900,8 @@ export class LoadSolver implements Solver<LoadParams> {
     const force: Vec3 = [0, 0, 0];
     let submerged: number;
     let torque: Vec3;
+    // The buoyancy's moment about the centre of mass for a unit specific weight, m^4 (the flat sea's under 'surface').
+    let moment: Vec3;
     // The centre of buoyancy from the centre for the analytic shapes; a mesh's is found when asked (bodyLoad).
     let analyticOffset: Vec3 = [NaN, NaN, NaN];
     if (surfacePressure) {
@@ -879,6 +918,7 @@ export class LoadSolver implements Solver<LoadParams> {
         this.hydrostatic,
       );
       submerged = Math.max(0, Math.min(b.volume, this.hydrostatic.force[1]));
+      moment = [...this.hydrostatic.torque];
       wettedLoads(b.mesh!, pose, this.sea, t, hcm, this.pressure);
       torque = [...this.pressure.torque];
       if (!this.pressure.force.every(Number.isFinite) || !torque.every(Number.isFinite))
@@ -888,7 +928,8 @@ export class LoadSolver implements Solver<LoadParams> {
     } else if (b.mesh) {
       meshHydrostatics(b.mesh, hq, hdepth, sub(hcm, hcentre), this.hydrostatic);
       submerged = Math.max(0, Math.min(b.volume, this.hydrostatic.force[1]));
-      torque = [densityGravity * this.hydrostatic.torque[0], 0, densityGravity * this.hydrostatic.torque[2]];
+      moment = [this.hydrostatic.torque[0], 0, this.hydrostatic.torque[2]];
+      torque = [densityGravity * moment[0], 0, densityGravity * moment[2]];
     } else {
       const offset: Vec3 = [0, 0, 0];
       submerged = b.capsule
@@ -897,6 +938,7 @@ export class LoadSolver implements Solver<LoadParams> {
       analyticOffset = offset;
       const buoyancyArm = add(sub(hcentre, hcm), offset);
       torque = cross(buoyancyArm, [0, densityGravity * submerged, 0]);
+      moment = cross(buoyancyArm, [0, submerged, 0]);
     }
     // The step must resolve the heave: a buoyancy held over a step of a body whose hydrostatic frequency sqrt(rho g A / m)
     // times dt passes about 1 gains energy each cycle (measured: a 4 mm box at 60 steps a second, w dt 1.17, grew its swing
@@ -921,8 +963,9 @@ export class LoadSolver implements Solver<LoadParams> {
     last.offset = analyticOffset;
     let added: Vec3 = [0, 0, 0];
     const spinInertia: Vec3 = [0, 0, 0];
+    const flow: Vec3 = [0, 0, 0];
     if (wet > 0) {
-      const u = this.water(centre[0], Math.min(centre[1], surface), centre[2], t, [0, 0, 0]),
+      const u = this.water(centre[0], Math.min(centre[1], surface), centre[2], t, flow),
         a = this.acceleration(centre[0], Math.min(centre[1], surface), centre[2], t, [0, 0, 0]),
         vc = add(v, cross(w, sub(centre, cm))),
         vr = sub(u, vc),
@@ -1011,6 +1054,16 @@ export class LoadSolver implements Solver<LoadParams> {
     if (surfacePressure) {
       for (let k = 0; k < 3; k++) acc.force[k]! += this.pressure.force[k]!;
     } else acc.force[1] += buoyancy;
+    if (carried) {
+      const known = carried[carriedAt] === 1,
+        before = carried[carriedAt + 1]!;
+      carried[carriedAt] = 1;
+      carried[carriedAt + 1] = submerged;
+      if (known && submerged !== before && b.carriedScale > 0) {
+        const pose = { q, hq, hcentre, hcm, haxes, half, hdepth, axesWorld };
+        this.carry(b, acc, mass, pose, t, dt, rho, v, w, flow, submerged, before, moment);
+      }
+    }
     for (let axis = 0; axis < 3; axis++) {
       addInertiaAxis(acc.added, axesWorld[axis]!, added[axis]!);
       const inertia = b.addedInertia[axis]! * rho * submerged + spinInertia[axis]!;
@@ -1053,6 +1106,186 @@ export class LoadSolver implements Solver<LoadParams> {
         const inertia = resonance.strength * wet * dt * dt * resonance.inverse;
         addRadiationWrench(acc, direction, angular, -resonance.strength * exposed * predicted, inertia);
       }
+    }
+  }
+
+  /**
+   * The carried water's loads as a body's draft changes (KB-LOADS-ADDEDRATE1). The water a body carries has the kinetic
+   * energy T = (1/2) u^T A(q) u, with u the body's velocity and spin against the water's and A = V(q) K: K the added
+   * inertia a cubic metre under water, V the submerged volume at the pose q. Lagrange's equations (Lamb 1932, art.
+   * 135 to 137) give the water's load on the body as -d(A u)/dt + dT/dq: the rate of the momentum the water carries,
+   * and the gradient of its energy over the pose, (1/2) (u^T K u) dV/dq. Along the motion the second gives back half
+   * of the first's (dA/dt) u, so the body and its water keep (1/2) u^T (m + A) u plus the potential; the first alone
+   * (von Karman's slamming force) loses (1/2) u^T (dA/dt) u going in and gains it coming out.
+   *
+   * In the step: the rigid step is symplectic Euler in the pose the loads are taken at (y = x + theta v dt, see
+   * loadBody), so the load is the discrete Euler-Lagrange equation of L = dt ((1/2) u1^T (m + A(y0)) u1 - U(y0)):
+   * (m + A(y0)) u1 = (m + A(y-1)) u0 + dt (F(y0) + (1/2) (u1^T K u1) dV/dq(y0)). Its first part, -(V0 - V-1) K u0 / dt,
+   * goes on the row here, with the last step's volume as state; the second is quadratic in the velocity the step ends
+   * with and is closed on it before the hold (closeRates). dV/dq is the buoyancy wrench's rate over the sea level:
+   * dV/dx = -Awp up and dV/dtheta = -Awp (r x up), the waterplane's area and centroid, which are d/dh of the unit
+   * buoyancy V up and of its moment, taken by a one-sided difference over a millionth of the body's height.
+   *
+   * A step in which the carried water changes by more than a tenth of the row's inertia does not resolve the entry or
+   * exit, and the reversible form can then hand back more energy than the body brought. Such a step is taken as the
+   * irreversible flow it is: going in, the momentum rate alone (the slam, which loses energy to the spray); coming
+   * out, neither part (the water falls away with its momentum).
+   */
+  private carry(
+    b: BodyRuntime,
+    acc: BodyLoads,
+    mass: number,
+    pose: CarriedPose,
+    t: number,
+    dt: number,
+    rho: number,
+    v: Vec3,
+    w: Vec3,
+    flow: Vec3,
+    submerged: number,
+    before: number,
+    moment: Vec3,
+  ): void {
+    const change = submerged - before,
+      resolved = b.carriedScale * Math.abs(change) <= CARRIED_STEP * (mass + b.carriedScale * submerged);
+    if (!resolved && change < 0) return;
+    const inertia = new Float64Array(36);
+    if (b.coupledRadiation) coupledInertia(b.coupledRadiation, pose.q, b.volume, inertia);
+    else
+      for (let axis = 0; axis < 3; axis++) {
+        const e = pose.axesWorld[axis]!;
+        for (let i = 0; i < 3; i++)
+          for (let j = 0; j < 3; j++) {
+            inertia[6 * i + j]! += rho * b.addedMass[axis]! * e[i]! * e[j]!;
+            inertia[6 * (i + 3) + j + 3]! += rho * b.addedInertia[axis]! * e[i]! * e[j]!;
+          }
+      }
+    // The momentum the water gained or shed over the step, against the water's own velocity.
+    const u = [v[0] - flow[0], v[1] - flow[1], v[2] - flow[2], w[0], w[1], w[2]];
+    for (let i = 0; i < 6; i++) {
+      let carriedMomentum = 0;
+      for (let j = 0; j < 6; j++) carriedMomentum += inertia[6 * i + j]! * u[j]!;
+      const load = (-change / dt) * carriedMomentum;
+      if (i < 3) acc.force[i]! += load;
+      else acc.torque[i - 3]! += load;
+    }
+    if (!resolved || submerged <= 0 || submerged >= b.volume) return;
+    const lift = pose.half * 2 ** -20,
+      raised = this.displaced(b, pose, lift, t),
+      gradient = new Float64Array(6);
+    gradient[1] = -(raised[0] - submerged) / lift;
+    for (let k = 0; k < 3; k++) gradient[3 + k] = -(raised[1 + k]! - moment[k]!) / lift;
+    (acc.rates ??= []).push({ inertia, gradient, flow: [flow[0], flow[1], flow[2]] });
+  }
+
+  /** The submerged volume and the unit buoyancy's moment about the centre of mass with the sea `lift` higher. */
+  private displaced(b: BodyRuntime, pose: CarriedPose, lift: number, t: number): [number, number, number, number] {
+    const out = this.gradientLoads,
+      { hq, hcentre, hcm, haxes, half, hdepth } = pose;
+    if (b.spec.pressureModel === 'surface') {
+      wettedLoads(
+        b.mesh!,
+        { position: hcentre, rotation: hq },
+        {
+          elevation: (x, z, time) => this.sea.elevation(x, z, time) + lift,
+          pressure: (x, y, z, time) => Math.max(0, this.sea.elevation(x, z, time) + lift - y),
+        },
+        t,
+        hcm,
+        out,
+      );
+      return [Math.max(0, Math.min(b.volume, out.force[1])), out.torque[0], out.torque[1], out.torque[2]];
+    }
+    if (b.mesh) {
+      meshHydrostatics(b.mesh, hq, hdepth + lift, sub(hcm, hcentre), out);
+      return [Math.max(0, Math.min(b.volume, out.force[1])), out.torque[0], 0, out.torque[2]];
+    }
+    const offset: Vec3 = [0, 0, 0],
+      volume = b.capsule
+        ? capsuleHydrostatics(b.capsule, haxes[1], hdepth + lift, b.volume, offset)
+        : b.volume * ellipsoidHydrostatics(b.axes, haxes, half, hdepth + lift, offset),
+      arm = add(sub(hcentre, hcm), offset);
+    return [volume, -arm[2] * volume, 0, arm[0] * volume];
+  }
+
+  /**
+   * Closes each row's draft-gradient loads on the velocity its step ends with: u1 = u* + sum_j S_j d_j, with u* the end
+   * velocity under the row's other loads, d_j the velocity half a unit of gradient j gives and S_j = u1^T K_j u1. The
+   * fixed point contracts by the share of the row's inertia the carried water changes by in the step (CARRIED_STEP
+   * at most, twice over), so its 16 passes reach rounding.
+   */
+  private closeRates(bodies: Float32Array, mobility: Float32Array | undefined, dt: number): void {
+    for (const [row, r] of this.rows) {
+      const rates = r.rates;
+      if (!rates) continue;
+      const at = row * BODY_WORDS,
+        free = freeTranslation(mobility, row),
+        angular = mobility ?? bodies,
+        inertiaAt = mobility ? row * BODY_MOBILITY_WORDS + 3 : at + 17,
+        xx = angular[inertiaAt]!,
+        xy = angular[inertiaAt + 1]!,
+        xz = angular[inertiaAt + 2]!,
+        yy = angular[inertiaAt + 3]!,
+        yz = angular[inertiaAt + 4]!,
+        zz = angular[inertiaAt + 5]!,
+        spin = [xx, xy, xz, xy, yy, yz, xz, yz, zz],
+        // The dry mobility: 1 / m along each free axis, and the inverse inertia.
+        D = new Float64Array(36);
+      for (let i = 0; i < 3; i++) {
+        D[7 * i] = free[i]! / r.mass;
+        for (let j = 0; j < 3; j++) D[6 * (i + 3) + j + 3] = spin[3 * i + j]!;
+      }
+      // (1 + A D) held = wrench, as the hold solves it; the step then adds dt D held to the velocity.
+      const A = new Float64Array(36);
+      if (r.coupled) A.set(r.coupled);
+      for (let i = 0; i < 3; i++)
+        for (let j = 0; j < 3; j++) {
+          A[6 * i + j]! += r.added[3 * i + j]!;
+          if (r.rotational) A[6 * (i + 3) + j + 3]! += r.rotational[3 * i + j]!;
+        }
+      const system = new Float64Array(36);
+      for (let i = 0; i < 6; i++)
+        for (let j = 0; j < 6; j++) {
+          let entry = i === j ? 1 : 0;
+          for (let k = 0; k < 6; k++) entry += A[6 * i + k]! * D[6 * k + j]!;
+          system[6 * i + j] = entry;
+        }
+      const gain = (wrench: number[]): number[] => {
+        const held = solve6(system, wrench);
+        return held.map((_, i) => {
+          let rate = 0;
+          for (let k = 0; k < 6; k++) rate += D[6 * i + k]! * held[k]!;
+          return dt * rate;
+        });
+      };
+      const start = gain([r.force[0], r.force[1] - r.mass * this.g, r.force[2], r.torque[0], r.torque[1], r.torque[2]]);
+      for (let i = 0; i < 6; i++) start[i]! += bodies[at + 10 + i]!;
+      const steps = rates.map((rate) => gain(Array.from(rate.gradient, (g) => 0.5 * g))),
+        energy = (rate: CarriedRate, u: readonly number[]): number => {
+          const x = [u[0]! - rate.flow[0], u[1]! - rate.flow[1], u[2]! - rate.flow[2], u[3]!, u[4]!, u[5]!];
+          let sum = 0;
+          for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++) sum += x[i]! * rate.inertia[6 * i + j]! * x[j]!;
+          return sum;
+        },
+        S = rates.map((rate) => energy(rate, start));
+      for (let pass = 0; pass < 16; pass++) {
+        const end = start.slice();
+        for (const [j, step] of steps.entries()) for (let i = 0; i < 6; i++) end[i]! += S[j]! * step[i]!;
+        let moved = false;
+        for (const [j, rate] of rates.entries()) {
+          const next = energy(rate, end);
+          if (next !== S[j]) moved = true;
+          S[j] = next;
+        }
+        if (!moved) break;
+      }
+      for (const [j, rate] of rates.entries())
+        for (let k = 0; k < 3; k++) {
+          r.force[k]! += 0.5 * S[j]! * rate.gradient[k]!;
+          r.torque[k]! += 0.5 * S[j]! * rate.gradient[3 + k]!;
+        }
+      if (!r.force.every(Number.isFinite) || !r.torque.every(Number.isFinite))
+        throw invalidLoad('Non-finite carried-water load; supply physical SI inertia and velocities.');
     }
   }
 
@@ -1441,6 +1674,7 @@ export class LoadSolver implements Solver<LoadParams> {
   stateRegions(): readonly Region[] {
     const regions = [this.wakes];
     if (this.history) regions.push(this.history);
+    if (this.carried) regions.push(this.carried);
     if (this.wakeMotion) regions.push(this.wakeMotion);
     return regions;
   }
@@ -1478,6 +1712,45 @@ function addRadiationWrench(loads: BodyLoads, direction: Vec3, angular: boolean,
   for (let axis = 0; axis < 3; axis++) wrench[axis]! += load * direction[axis]!;
   if (inertia > 0)
     addInertiaAxis(angular ? (loads.rotational ??= new Float64Array(9)) : loads.added, direction, inertia);
+}
+
+/** The poses a compact body's loads were taken at: the step's start (q, axesWorld) and its energy-neutral pose. */
+interface CarriedPose {
+  readonly q: [number, number, number, number];
+  readonly hq: [number, number, number, number];
+  readonly hcentre: Vec3;
+  readonly hcm: Vec3;
+  readonly haxes: [Vec3, Vec3, Vec3];
+  readonly half: number;
+  readonly hdepth: number;
+  readonly axesWorld: [Vec3, Vec3, Vec3];
+}
+
+/** Solves a 6 by 6 system by elimination with partial pivoting; the system is left as given. */
+function solve6(matrix: Float64Array, right: number[]): number[] {
+  const m = Float64Array.from(matrix),
+    x = right.slice();
+  for (let i = 0; i < 6; i++) {
+    let pivot = i;
+    for (let k = i + 1; k < 6; k++) if (Math.abs(m[6 * k + i]!) > Math.abs(m[6 * pivot + i]!)) pivot = k;
+    if (pivot !== i) {
+      for (let j = 0; j < 6; j++) [m[6 * i + j], m[6 * pivot + j]] = [m[6 * pivot + j]!, m[6 * i + j]!];
+      [x[i], x[pivot]] = [x[pivot]!, x[i]!];
+    }
+    const diagonal = m[7 * i]!;
+    if (!(Number.isFinite(diagonal) && diagonal !== 0))
+      throw invalidLoad('Cannot hold the carried water; use physical SI inertia and force values.');
+    for (let k = i + 1; k < 6; k++) {
+      const factor = m[6 * k + i]! / diagonal;
+      for (let j = i; j < 6; j++) m[6 * k + j]! -= factor * m[6 * i + j]!;
+      x[k]! -= factor * x[i]!;
+    }
+  }
+  for (let i = 5; i >= 0; i--) {
+    for (let k = i + 1; k < 6; k++) x[i]! -= m[6 * i + k]! * x[k]!;
+    x[i]! /= m[7 * i]!;
+  }
+  return x;
 }
 
 function freeTranslation(mobility: Float32Array | undefined, row: number): Vec3 {

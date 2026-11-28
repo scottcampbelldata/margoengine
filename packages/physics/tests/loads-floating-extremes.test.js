@@ -77,8 +77,8 @@ test('SEA-12 extremes: spheres from 1 cm to 100 m and from cork to lead float or
         run.body.position.every(Number.isFinite) && run.body.linearVelocity.every(Number.isFinite),
         `${radius} m, ${density}`,
       );
-      // With its drag the body ends with less energy than it started with (the carried water's energy swings within a
-      // cycle while its added mass changes with the draft, KB-LOADS-ADDEDRATE1, so only the end is held to the start).
+      // With its drag the body ends with less energy than it started with (the stepping ripples the energy within a
+      // swing, so the end is held to the start; the undamped test below bounds the ripple).
       const end = energy(run.body, radius, mass);
       // A body let go near its rest (cork at 0.6 r sits 0.07 r from it) keeps a little of that swing: 1e-3 m g r.
       assert.ok(
@@ -154,4 +154,58 @@ test('SEA-12 extremes: a body whose heave the step cannot resolve is refused, na
   fine.world.advance(480);
   assert.ok(fine.body.position.every(Number.isFinite));
   fine.physics[Symbol.dispose]();
+});
+
+test('SEA-12 an undamped sphere and the water it carries keep their energy as its draft changes (KB-LOADS-ADDEDRATE1)', async () => {
+  // The carried water's mass A = C_A rho V follows the submerged volume V. Lagrange's equations for the kinetic energy
+  // (1/2) (m + A(y)) v^2 (Lamb 1932, art. 135 to 137) give (m + A) dv/dt = F - (1/2) (dA/dt) v: the momentum rate
+  // -(dA/dt) v and the energy's gradient +(1/2) (dA/dy) v^2. With both, (1/2) (m + A) v^2 + U is constant, so the
+  // turning points, where v = 0 and U alone holds the energy, come back to the height the body was let go at. With
+  // neither (before the fix) the energy swung by (1/2) (dA) v^2 within each swing, at any step; with the momentum
+  // rate alone the body loses that much a swing. What is left is the stepping's own ripple: symplectic Euler on an
+  // oscillator of frequency w holds the energy to w dt of the swing's energy, peak to peak, with no trend.
+  const radius = 0.1,
+    density = 500,
+    mass = density * (4 / 3) * Math.PI * radius ** 3,
+    lift = 0.04,
+    // The swing's energy: the potential at the height it is let go at, over its rest (half under, y = 0).
+    still = { linearVelocity: [0, 0, 0] },
+    swingEnergy =
+      energy({ ...still, position: [0, lift, 0] }, radius, mass) -
+      energy({ ...still, position: [0, 0, 0] }, radius, mass),
+    // Its frequency: the waterplane pi r^2 at rest against the body and Lamb's half of the displaced half sphere.
+    omega = Math.sqrt((RHO * G * Math.PI * radius ** 2) / (mass + 0.5 * RHO * (2 / 3) * Math.PI * radius ** 3));
+  for (const [rate, level] of [
+    [60, 0],
+    [240, 2],
+  ]) {
+    const run = await drop({ radius, density, y: lift, rate, level, options: { drag: 0, spinDrag: 0 } }),
+      energies = [energy(run.body, radius, mass)],
+      tops = [];
+    let previous = lift,
+      rising = false;
+    for (let frame = 1; frame <= 20 * rate; frame++) {
+      run.world.advance(frame);
+      energies.push(energy(run.body, radius, mass));
+      const y = run.body.position[1];
+      if (rising && y < previous) tops.push(previous);
+      rising = y > previous;
+      previous = y;
+    }
+    const ripple = Math.max(...energies) - Math.min(...energies),
+      bound = (omega / rate) * swingEnergy;
+    assert.ok(ripple <= bound, `${rate} Hz: the energy swings ${ripple} J, above the stepping's ${bound} J`);
+    // No trend: after 20 s every top is the height it was let go at, sampled within half a step of the turn, so at
+    // most a (dt / 2)^2 / 2 under it, a the acceleration at the top (its weight less its buoyancy there, on its mass and
+    // the water it carries there).
+    const under = (Math.PI * (radius - lift) ** 2 * (2 * radius + lift)) / 3,
+      sag = (mass * G - RHO * G * under) / (mass + 0.5 * RHO * under) / rate ** 2 / 8;
+    assert.ok(tops.length >= 25, `${tops.length} swings`);
+    for (const top of tops)
+      assert.ok(
+        top <= lift * (1 + 1e-4) && top >= lift * (1 - 1e-4) - sag,
+        `${rate} Hz: a top at ${top} m against ${lift} m`,
+      );
+    run.physics[Symbol.dispose]();
+  }
 });
