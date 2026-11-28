@@ -5548,3 +5548,9 @@ Burton et al. provide the original lab geometry and an orientation trace. The tr
 - Build Physics with `node packages/physics/scripts/build.js` and Water with its workspace build. Run `node --test packages/physics/tests/coupling/sea04-accepted.test.js packages/physics/tests/sea-wake-fft-native.test.js packages/physics/tests/sea-wake-modes.test.js` for accepted sources, exact FFTs and capillary modes.
 - Run `npm run test:gpu:sea04-workers -w @margoengine/physics` for the native participant proof and `npm run test:gpu:quay-diffraction-film -w @margoengine/water` for the finite quay and open basin on both renderers.
 - Follow [DHI cylinder and other measured wake comparisons](../../packages/physics/scripts/sea04-measured.md). The independent upstream-gauge DHI plan uses WG1 as input and scores the separate WG9 record. The short capillary check uses Scott’s Table 1 wavelengths at published temperature and surface tension.
+
+### HYDRO-01 signed accepted water, native stages and MARIN flume
+
+- Build Physics with `node packages/physics/scripts/build.js`. Run `node --test packages/physics/tests/hydro.test.js packages/physics/tests/coupling/hydro01-accepted.test.js packages/physics/tests/coupling/hydro01-workers.test.js`.
+- Run `npm run test:gpu:hydro01-workers -w @margoengine/physics` for the native participant check and `npm run test:gpu:hydro01-film -w @margoengine/water` for the fixed-camera sluice and open take on both renderers.
+- Extract `test_case_2_exp_data.xls` from the [SPHERIC Test 02 archive](https://www.spheric-sph.org/tests/test-02). With Python `xlrd` 2.0.2 available, run `node scripts/run-with-timeout.mjs --max=2 -- node packages/physics/scripts/hydro01-shallow-measured.mjs <file.xls>`. The script verifies the workbook and scores withheld H2 and H4 after the two forecasts.

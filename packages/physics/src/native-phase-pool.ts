@@ -202,6 +202,11 @@ type NativePhaseSolver =
       readonly phase: 'modal propagation';
     }
   | {
+      readonly subject: 'Shallow water';
+      readonly phaseExport: 'shallow_step_phase';
+      readonly phase: 'conservative Runge-Kutta stages';
+    }
+  | {
       readonly subject: 'Seismic';
       readonly phaseExport: 'seismic_thread_phase';
       readonly phase: 'velocity and stress stencil';

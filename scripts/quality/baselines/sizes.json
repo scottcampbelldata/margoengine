@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22178189,
+  "total": 22183321,
   "history": [
     {
       "date": "2026-10-24",
@@ -16104,6 +16104,12 @@
       "commit": "sea-04-wake-native-modes-and-transaction",
       "reason": "SEA-04 @margoengine/physics/sea 14183 to 18220 B gzip, ceiling 14609 to 18767 B. The entry stages wake fields and dispatches optional gravity and gravity-capillary mode ranges. A split would repeat the spectral coefficient and pressure layouts plus loader lifecycle. The standalone shared modal asset loads only for multiple participants. No core or stage bytes.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "hydro-01-native-swe-stages",
+      "reason": "HYDRO-01 @margoengine/physics/hydro 22362 to 27043 B gzip, ceiling 22723 to 27855 B. The entry stages depth, momentum and coupled fields and optionally dispatches both SSP Runge–Kutta stages. A split would duplicate step, forcing and frame setup. Separate optional native assets load only for their selected participant count. No core or stage bytes.",
+      "grew": 1
     }
   ],
   "items": {
@@ -16996,7 +17002,7 @@
     "@margoengine/physics/granular-mpm": 6045,
     "@margoengine/physics/groundwater": 9531,
     "@margoengine/physics/hydraulics": 7937,
-    "@margoengine/physics/hydro": 22723,
+    "@margoengine/physics/hydro": 27855,
     "@margoengine/physics/ice": 7168,
     "@margoengine/physics/iceberg": 7192,
     "@margoengine/physics/landscape": 7724,

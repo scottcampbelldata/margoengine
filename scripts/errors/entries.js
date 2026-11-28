@@ -440,6 +440,14 @@ export const entries = [
     fix: 'Supply finite local source and listener coordinates, a valid bed and wind, and positive kelvin and density. Use a shorter local path if derived distances overflow. Use all eight finite band gains and keep travel time within the audio delay capacity.',
   },
   {
+    id: 'physics-shallow-water',
+    title: '@margoengine/physics/hydro conservative shallow water',
+    kind: 'family',
+    messages: [],
+    cause: 'The bed, boundary, forcing, origin, or candidate water state is outside the supported range.',
+    fix: 'Pass a finite resolved bed, positive finite clock and compatible source rows in their owning memories. Use the water cell for dense input or specify fieldCellSize to translate weather queries. Return finite local level, rain and wind samples. Reduce duration or forcing when water or the ledger would overflow.',
+  },
+  {
     id: 'physics-wake',
     title: '@margoengine/physics/sea dispersive wake and source fields',
     kind: 'family',

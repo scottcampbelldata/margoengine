@@ -17100,6 +17100,12 @@ recorded borehole, and the model keeps strain-independent elastic properties.
 
 Arredondo-Galeana, Babinsky and Viola measured lift and drag on the rigid, zero-twist S3 downwind sail at 0.14 m/s in a water flume. At the camera-derived 30° chord incidence, the solver produces lift coefficient 0.488 and drag coefficient 0.355. The observed values are 1.309 and 0.601. Across the five held-out trims, the 9 × 25 grid produces lift coefficients 0.295–0.488 and drag coefficients 0.202–0.489. The measured ranges are 0.405–1.309 and 0.188–0.888. Four of five comparisons miss for each coefficient after the paper’s measurement allowance, 5 × 13 to 9 × 25 refinement and ±2° incidence sensitivity. The model uses the archived geometry and the independently imaged angles. The force values only enter comparison. The isolated midsurface omits the flume, mount, thickness, turbulent return flow and shed vortices. [Primary experiment](https://doi.org/10.1017/flo.2023.1) [Shape archive](https://doi.org/10.7488/ds/2857)
 
+#### HYDRO-01 native stages and MARIN dam-break comparison
+
+The optional shallow-water solver runs both SSPRK2 stages for depth and two momentum components in independent SIMD cell ranges, with 1, 2 or 4 participants. HLL reconstruction, the flux reductions and Manning friction keep their original order. Native stage storage uses 72 B per cell plus participant stack and dispatch metadata. The separate plain and shared SIMD assets are 747 B gzip each. The transactional bed and water banks use 32 B per cell plus the ledger and copies of any body exchange regions. Dense wave fields use the water cell. Set `fieldCellSize` for different signed rain or wind cells. The depth-averaged relative wind drives the neutral bulk stress. Vertical velocity, wind shelter and pressure effects from separated three-dimensional flow require a different model.
+
+The closed MARIN flume starts with 0.6754 m³ and a measured 0.55 m reservoir. An instantaneous gate release and the published obstacle supply the initial and geometric inputs. The two held-out traces are downstream H2 and reservoir H4. Coarse-to-fine first-wave RMS is 52.335 to 63.154 mm at H2 and 28.327 to 28.679 mm at H4. After the return wave it is 25.861 to 26.221 mm and 39.217 to 40.566 mm. At H2, the 10 mm wet marker arrives at 0.27849 s in the fine run and 0.35796 s in the experiment. At H4, the 10 mm drawdown arrives at 0.27915 s in the fine run and 0.062922 s on the logged clock. Water volume closes within 2.0e-15 m³. The benchmark reports neither gauge timing uncertainty nor the actual gate motion history. The hydrostatic block and depth-average model omit the vertical jet and entrained air. The 10 mm grid reached its two-minute cap. [Kleefsman et al. 2005](https://doi.org/10.1016/j.jcp.2004.12.007) [SPHERIC Test 02 workbook](https://www.spheric-sph.org/tests/test-02)
+
 === Known bugs and unverified features (docs/known-bugs.md) ===
 
 # Known bugs and unverified features
@@ -42013,6 +42019,10 @@ mortality, crown allometry and full stand succession calibration remain open.
 ### AERO-02 downwind lift and drag deficit
 
 The [S3 rigid-sail diagnostic](limits.md#aero-02-measured-cambered-sail-polar) shows lift and drag underprediction at typical downwind trim after grid and incidence sensitivity. The solver uses instantaneous horseshoes in attached panels and a flat-plate load for separated panels. It has no shed wake state, leading-edge separation history, inter-sail shielding or porous canopy law. A self-excited flag wake, measured cambered-sail agreement and parachute and tent behaviour remain open.
+
+### HYDRO-01 measured dam-break phase and level errors
+
+The [MARIN comparison](limits.md#hydro-01-native-stages-and-marin-dam-break-comparison) holds back H2 and H4 and preserves the original clock. Refining from about 40 to 20 mm leaves the hydrostatic water-level and timing differences open. The initial gate motion is unreported and the depth-averaged obstacle model omits air entrainment and vertical flow. No fitted correction enters the depth or clock. Original flood film bindings and the broader urban-flood benchmarks remain open.
 
 === Using Margo with AI tools (docs/ai-tools.md) ===
 

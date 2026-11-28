@@ -103,6 +103,8 @@
 <tr><th scope="row"><code>pack-ice-kernel.wasm</code></th><td>Rust SIMD pack-ice contacts and floe fracture</td><td class="num">6,549</td><td class="num">3,094</td><td class="num">2,815</td><td>PackIceSolver.load() from the optional /pack-ice entry</td></tr>
 <tr><th scope="row"><code>pack-ice-kernel-shared.wasm</code></th><td>Rust SIMD pack-ice contacts and floe fracture, shared world memory</td><td class="num">6,549</td><td class="num">3,095</td><td class="num">2,815</td><td>PackIceSolver.load() with shared world memory support</td></tr>
 <tr><th scope="row"><code>thin-film-kernel.wasm</code></th><td>Rust SIMD conservative thin-film flow and capillarity</td><td class="num">32,746</td><td class="num">12,619</td><td class="num">10,878</td><td>ThinFilmSolver.load() from the optional /thin-film entry</td></tr>
+<tr><th scope="row"><code>shallow-step-kernel.wasm</code></th><td>Rust SIMD predictor and corrector for conservative shallow water</td><td class="num">1,968</td><td class="num">747</td><td class="num">705</td><td>ShallowWaterSolver.load() from the optional /hydro entry</td></tr>
+<tr><th scope="row"><code>shallow-step-kernel-shared.wasm</code></th><td>Joined Rust SIMD shallow-water time stages</td><td class="num">1,968</td><td class="num">747</td><td class="num">708</td><td>ShallowWaterSolver.load({ threads: 2 or 4 }) from the optional /hydro entry</td></tr>
 <tr><th scope="row"><code>wake-fft.wasm</code></th><td>Rust SIMD Fourier transforms and modal propagation for the dispersive wake</td><td class="num">28,185</td><td class="num">11,513</td><td class="num">9,963</td><td>WakeSolver.load() from the optional /sea entry</td></tr>
 <tr><th scope="row"><code>wake-fft-shared.wasm</code></th><td>Joined native SIMD gravity and gravity-capillary wake modes</td><td class="num">1,081</td><td class="num">626</td><td class="num">581</td><td>WakeSolver.load({ threads: 2 or 4 }) from the optional /sea entry</td></tr>
 <tr><th scope="row"><code>hull-panel-kernel.wasm</code></th><td>Rust SIMD three-dimensional hull radiation and diffraction</td><td class="num">52,774</td><td class="num">23,275</td><td class="num">20,324</td><td>bakeHullPanels() from the optional /seakeeping entry</td></tr>
@@ -5040,7 +5042,7 @@
 <tr><td><code>./schooling</code></td><td class="num">12,270</td><td class="num">4,860</td></tr>
 <tr><td><code>./vegetation</code></td><td class="num">33,836</td><td class="num">12,793</td></tr>
 <tr><td><code>./tracers</code></td><td class="num">60,307</td><td class="num">22,152</td></tr>
-<tr><td><code>./hydro</code></td><td class="num">62,589</td><td class="num">22,362</td></tr>
+<tr><td><code>./hydro</code></td><td class="num">75,583</td><td class="num">27,043</td></tr>
 <tr><td><code>./foam</code></td><td class="num">36,300</td><td class="num">13,774</td></tr>
 <tr><td><code>./surf</code></td><td class="num">33,457</td><td class="num">12,495</td></tr>
 <tr><td><code>./rogue</code></td><td class="num">32,082</td><td class="num">12,255</td></tr>

@@ -354,6 +354,20 @@ export const BLUEPRINTS = [
     args: ['shared'],
   },
   {
+    name: 'shallow-step-kernel',
+    crate: 'packages/physics/shallow-step-kernel',
+    blueprint: 'packages/physics/src/hydro/shallow-step-kernel.wasm',
+    script: 'packages/physics/scripts/build-shallow-step-kernel.mjs',
+    args: ['plain'],
+  },
+  {
+    name: 'shallow-step-kernel-shared',
+    crate: 'packages/physics/shallow-step-kernel',
+    blueprint: 'packages/physics/src/hydro/shallow-step-kernel-shared.wasm',
+    script: 'packages/physics/scripts/build-shallow-step-kernel.mjs',
+    args: ['shared'],
+  },
+  {
     name: 'pack-ice-kernel-shared',
     crate: 'packages/physics/pack-ice-kernel',
     blueprint: 'packages/physics/src/pack-ice/pack-ice-kernel-shared.wasm',

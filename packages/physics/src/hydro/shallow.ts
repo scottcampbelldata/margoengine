@@ -18,6 +18,7 @@
 // Every face's flux is worked out once and added to one side and taken from the other, so the water's volume changes only by
 // what crosses the grid's open edges and what the sources add: to rounding.
 import { pow } from '@margoengine/math/pinned';
+import { shallowError } from './errors.js';
 
 /** Depth below which a cell counts as dry for its velocity, m. */
 export const DRY = 1e-6;
@@ -373,9 +374,14 @@ function ghost(
   } else if ('sea' in side) {
     // Riemann invariants u +- 2 sqrt(g h) along the normal: in from still water at the sea's level, out from the edge cell.
     // Outside: still water at the sea's level, or with the long wave coming in from it (its elevation and normal velocity).
-    const level = typeof side.sea === 'function' ? side.sea(time) : side.sea,
-      wave = side.incoming ? side.incoming(time, x, z) : undefined,
-      b = L.b[edge]!,
+    const level = typeof side.sea === 'function' ? side.sea(time) : side.sea;
+    const wave = side.incoming?.(time, x, z);
+    if (
+      !Number.isFinite(level) ||
+      (wave !== undefined && !(wave?.length === 3 && [wave[0], wave[1], wave[2]].every(Number.isFinite)))
+    )
+      throw shallowError('Return a finite sea level and finite incoming [height, u, v] at the boundary clock.');
+    const b = L.b[edge]!,
       outside = Math.sqrt(g * Math.max(0, level - b + (wave ? wave[0] : 0))),
       flow = wave ? (alongX ? wave[1] : wave[2]) : 0,
       inside = Math.sqrt(g * L.h[edge]!),
@@ -396,8 +402,10 @@ function ghost(
       L.v[s] = leaving && depth > DRY ? L.v[edge]! : 0;
     }
   } else {
-    const level = typeof side.level === 'function' ? side.level(time) : side.level,
-      b = L.b[edge]!,
+    const level = typeof side.level === 'function' ? side.level(time) : side.level;
+    if (!Number.isFinite(level))
+      throw shallowError('Return a finite prescribed water level in metres at the boundary clock.');
+    const b = L.b[edge]!,
       depth = Math.max(0, level - b);
     for (const s of [near, far]) {
       L.h[s] = depth;

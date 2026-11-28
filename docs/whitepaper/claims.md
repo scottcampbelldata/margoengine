@@ -7260,3 +7260,7 @@ Sails sample signed air against the cloth’s collocation position and velocity.
 ### SEA-04 transactional wake sources and measured limits
 
 The dispersive wake prepares a finite candidate before publishing its levels, potential, depth velocities and crest rows. Registered wake sources and projected volume respect their signed cell and owning memory. The optional FFT and advance retain exact physical bytes across deterministic native partitions. The finite quay and open basin use the same incident packet for the live renderer witness. The DHI cylinder, Scott capillary and Craeye rain comparisons quantify the limits of the separate linear closures. [Measured comparisons](../../packages/physics/scripts/sea04-measured.md)
+
+### HYDRO-01 accepted shallow-water steps and bench limits
+
+The hydraulic trial stays private through source, boundary, native stage and body-exchange validation. Registry and sample coordinates use signed cells, with water-relative momentum stress. The native predictor and corrector reproduce the preceding scalar fluxes and complete state across 1, 2 and 4 participants. The live signed sluice uses a known 836 L inlet volume and closes its wet-cell and outlet balance on both renderers. Independent MARIN gauges quantify the hydrostatic model’s remaining timing and depth gap. [Measured limits](../limits.md#hydro-01-native-stages-and-marin-dam-break-comparison)

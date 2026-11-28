@@ -36,6 +36,7 @@ import {
 } from '../world/solver.js';
 import type { ShallowBlockageFields, ShallowMovingCylinder, ShallowMovingFootprint } from './blockage-contract.js';
 import type { CylinderBlockage } from './cylinder.js';
+import { shallowError } from './errors.js';
 import {
   FORCING_WORDS,
   SURFACE_WATER_FIELD,
@@ -56,6 +57,16 @@ export type { RigidCylinderCoupling, RigidCylinderOptions } from './cylinder-rig
 export type { FloodLoadsCoupling, FloodLoadsOptions } from '../loads/flood-actuator-settlement.js';
 export type { ProjectedFloodDragCoupling, ProjectedFloodDragOptions } from '../loads/flood-drag-settlement.js';
 import { DRY, manning, type ShallowGrid, type ShallowSide, shallowRates, velocityOf } from './shallow.js';
+import {
+  bindShallowStep,
+  loadShallowStep,
+  type ShallowNativeStep,
+  type ShallowNativeWorkCounts,
+  type ShallowStepBuilds,
+  type ShallowStepColumns,
+} from './shallow-native.js';
+
+export type { ShallowNativeWorkCounts, ShallowNativeWorkerWork } from './shallow-native.js';
 
 export {
   FORCING_WORDS,
@@ -142,10 +153,13 @@ export interface ShallowWaterParams {
   /** Rain falling on the water and the ground, sampled at each cell's bed (default none). */
   readonly rain?: Precipitation;
   /**
-   * The wind 10 m above the water, which drags it with the stress rho_a C_D |U| U, C_D = (0.75 + 0.067 U) 1e-3 (Garratt 1977)
+   * Air 10 m above the surface. Stress uses the depth-averaged flow relative to the air, rho_a C_D |U_rel| U_rel,
+   * with U_rel equal to air minus water velocity and C_D = (0.75 + 0.067 |U_rel|) 1e-3 (Garratt 1977)
    * up to `windDragLimit` (default none).
    */
   readonly wind?: Wind;
+  /** Side length in metres for translating weather from another signed origin cell. Omit for co-located fields. */
+  readonly fieldCellSize?: number;
   /**
    * The most the wind's drag coefficient C_D reaches (default 2.5e-3, where the sea's roughness saturates in very strong
    * winds, Donelan et al. 2004; Garratt's law reaches it at 26 m/s).
@@ -182,6 +196,9 @@ export const WIND_DRAG_LIMIT = 2.5e-3;
  * the work done, the steps and the Courant substeps taken since the start.
  */
 const LEDGER = 5;
+const F64 = Float64Array.BYTES_PER_ELEMENT;
+type WeatherOffset = { readonly rain: Cell; readonly wind: Cell };
+type TrialGrid = ShallowGrid & { bed: Float64Array };
 
 /** A sample of the water: its depth, surface and depth-averaged velocity. */
 export interface WaterSample {
@@ -193,6 +210,9 @@ export interface WaterSample {
 /** Conservative shallow water on the ground, a framework solver (`Solver`). */
 export class ShallowWaterSolver implements Solver<ShallowWaterParams> {
   private readonly id: string;
+  private nativeBuilds?: ShallowStepBuilds;
+  private nativeStep?: ShallowNativeStep;
+  private disposed = false;
   private cylinder?: CylinderBlockage;
   private cylinderCouplingRate?: RateLevel;
   private projectedDrag?: ProjectedFloodDragWater;
@@ -212,6 +232,7 @@ export class ShallowWaterSolver implements Solver<ShallowWaterParams> {
   private inflows: { cell: number; discharge: number | ((time: number) => number) }[] = [];
   private runoff?: ShallowRunoffInput;
   private runoffCells: ReadonlyArray<{ readonly sourceCell: number; readonly cell: number }> = [];
+  private runoffWork = new Float64Array(0);
   private rain: Precipitation | undefined;
   private wind: Wind | undefined;
   private windDragLimit = WIND_DRAG_LIMIT;
@@ -221,7 +242,10 @@ export class ShallowWaterSolver implements Solver<ShallowWaterParams> {
   /** The forcing potential the contributors summed this tick, m per cell, or none. */
   private potential: Float64Array | undefined;
   /** The grid with the bed raised by the potential, for the reconstruction. */
-  private forced: (ShallowGrid & { bed: Float64Array }) | undefined;
+  private forced: TrialGrid | undefined;
+  private trial!: { state: Float64Array; ledger: Float64Array; grid: TrialGrid };
+  private auxiliaryState: { region: Region; backup: Uint8Array }[] = [];
+  private fieldCellSize: number | undefined;
   private courant = 0.4;
   private level: RateLevel = 0;
   private scale = 1;
@@ -234,19 +258,50 @@ export class ShallowWaterSolver implements Solver<ShallowWaterParams> {
    * @param runoff Optional drainage outlets supplied through a registry field.
    */
   constructor(id = 'water', runoff?: ShallowRunoffInput) {
+    if (typeof id !== 'string' || id.length === 0) throw shallowError('Choose a nonempty shallow-water solver id.');
     this.id = id;
     if (runoff) {
       if (runoff.field.unit !== 'm^3/s')
-        throw new RangeError('Shallow-water runoff is a discharge; bind an outlet field in m^3/s.');
+        throw shallowError('Shallow-water runoff is a discharge; bind an outlet field in m^3/s.');
       const seen = new Set<number>();
       const outlets = runoff.outlets.map(({ sourceCell, position }) => {
         if (!Number.isSafeInteger(sourceCell) || sourceCell < 0 || seen.has(sourceCell))
-          throw new RangeError('Invalid shallow-water runoff outlet; use a unique nonnegative source cell index.');
+          throw shallowError('Invalid shallow-water runoff outlet; use a unique nonnegative source cell index.');
         seen.add(sourceCell);
         return { sourceCell, position: [position[0], position[1]] as const };
       });
       this.runoff = { field: { ...runoff.field }, outlets };
     }
+  }
+
+  /** Loads optional native SSP Runge–Kutta stages. Participants include the caller and default to one. */
+  static async load({
+    id,
+    runoff,
+    threads = 1,
+    signal,
+  }: {
+    id?: string;
+    runoff?: ShallowRunoffInput;
+    threads?: 1 | 2 | 4;
+    signal?: AbortSignal;
+  } = {}): Promise<ShallowWaterSolver> {
+    const water = new ShallowWaterSolver(id, runoff);
+    water.nativeBuilds = await loadShallowStep(signal, threads);
+    return water;
+  }
+
+  /** Stops the optional native helpers after stopping this world. */
+  [Symbol.dispose](): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    if (this.nativeStep) this.nativeStep.close();
+    else this.nativeBuilds?.[Symbol.dispose]();
+  }
+
+  /** Native row and pair counts for the last accepted flood tick. */
+  readNativeWork(): ShallowNativeWorkCounts | undefined {
+    return this.nativeStep?.workCounts();
   }
 
   /** Load optional moving cut cells for a full-depth cylinder and open its accepted wall reaction port. */
@@ -374,9 +429,11 @@ export class ShallowWaterSolver implements Solver<ShallowWaterParams> {
   }
 
   init(host: SolverHost, params: ShallowWaterParams): void {
+    if (this.disposed) throw shallowError('Load a new shallow-water solver after disposing this one.');
+    if (this.host) throw shallowError('Create a separate shallow-water solver before attaching another world.');
     const { bed } = params ?? ({} as ShallowWaterParams);
     if (!bed || typeof bed !== 'object' || typeof bed.sample !== 'function' || !bed.elevations)
-      throw new TypeError(
+      throw shallowError(
         "Shallow water runs over a bed: pass {bed}, the terrain's (terrain.bed of a TerrainBed) or one of its own (bedSurface).",
       );
     const shape: BedShape = {
@@ -386,7 +443,14 @@ export class ShallowWaterSolver implements Solver<ShallowWaterParams> {
       depth: bed.depth,
       centre: bed.centre ?? [0, 0],
     };
-    bedVertexCount(shape);
+    try {
+      bedVertexCount(shape);
+    } catch (cause) {
+      throw shallowError(
+        'Pass a bed with finite positive width and depth, integer cell counts and a finite centre.',
+        cause,
+      );
+    }
     this.bedShape = shape;
     this.ground = bed;
     this.host = host;
@@ -407,7 +471,7 @@ export class ShallowWaterSolver implements Solver<ShallowWaterParams> {
           const v = 'sea' in s ? s.sea : (s as { level: unknown }).level;
           if (typeof v === 'function' || Number.isFinite(v)) return s;
         }
-        throw new RangeError(
+        throw shallowError(
           `Side ${name} is 'wall', 'open', 'periodic', {level} or {sea} with a level in metres or a function of time; got ${String(s)}.`,
         );
       };
@@ -416,7 +480,7 @@ export class ShallowWaterSolver implements Solver<ShallowWaterParams> {
       ['minZ', 'maxZ'],
     ] as const)
       if ((sides[a] === 'periodic') !== (sides[b] === 'periodic'))
-        throw new RangeError(
+        throw shallowError(
           `Sides ${a} and ${b} are periodic together or not at all; make both 'periodic', or neither.`,
         );
     this.grid = {
@@ -448,26 +512,35 @@ export class ShallowWaterSolver implements Solver<ShallowWaterParams> {
       );
 
     if (!(timeScale > 0 && Number.isFinite(timeScale)))
-      throw new RangeError(
+      throw shallowError(
         `A time scale is a finite number of the water's seconds per world second above 0 (got ${timeScale}); pass one, or leave it unset for 1.`,
       );
     this.scale = timeScale;
     if (!(courant > 0 && courant <= 0.5))
-      throw new RangeError(
+      throw shallowError(
         `A Courant number lies in (0, 0.5], where the scheme keeps depths positive (got ${courant}); pass one.`,
       );
     if (!(density > 0 && Number.isFinite(density)))
-      throw new RangeError(
+      throw shallowError(
         `Water's density is a finite number of kg/m^3 above 0 (got ${density}); pass one, or leave it unset for 1000.`,
       );
     if (!(Number.isInteger(rate) && rate >= 0 && rate <= 7))
-      throw new RangeError(`A rate level is a whole number from 0 to 7 (got ${rate}); pass one.`);
+      throw shallowError(`A rate level is a whole number from 0 to 7 (got ${rate}); pass one.`);
     this.courant = courant;
     this.density = density;
     this.level = rate as RateLevel;
     this.floodLoads?.init(host, bed, density, rate, timeScale);
     this.rain = params.rain;
     this.wind = params.wind;
+    this.fieldCellSize = params.fieldCellSize;
+    if (this.fieldCellSize !== undefined && !(Number.isFinite(this.fieldCellSize) && this.fieldCellSize > 0))
+      throw shallowError('Use a finite positive fieldCellSize in metres.');
+    if (
+      (this.rain && typeof this.rain.sample !== 'function') ||
+      (this.wind && (this.wind.medium !== 'air' || typeof this.wind.sample !== 'function'))
+    )
+      throw shallowError('Provide a precipitation sampling field and a wind field of air.');
+    this.weatherOffsets(host.cell);
     // A field is read at the world's time, its state then; it must run at the water's time scale (one that does not say
     // runs at the world's), or one storm's pressure and wind would drift apart.
     for (const [name, field] of [
@@ -484,7 +557,7 @@ export class ShallowWaterSolver implements Solver<ShallowWaterParams> {
     }
     const windDragLimit = params.windDragLimit ?? WIND_DRAG_LIMIT;
     if (!(windDragLimit > 0 && windDragLimit <= 0.01))
-      throw new RangeError(
+      throw shallowError(
         `The wind's drag coefficient limit lies in (0, 0.01] (got ${windDragLimit}); pass one, or leave it for 2.5e-3.`,
       );
     this.windDragLimit = windDragLimit;
@@ -501,11 +574,11 @@ export class ShallowWaterSolver implements Solver<ShallowWaterParams> {
           min[1] < max[1]
         )
       )
-        throw new RangeError(
+        throw shallowError(
           'A building is a box {min: [x, z], max: [x, z], height} with min below max on both axes; pass one.',
         );
       if (!(height > 0 && Number.isFinite(height)))
-        throw new RangeError(`A building's height is a finite number of metres above 0 (got ${height}); pass one.`);
+        throw shallowError(`A building's height is a finite number of metres above 0 (got ${height}); pass one.`);
       for (let j = 0; j < nz; j++)
         for (let i = 0; i < nx; i++) {
           const [x, z] = this.centreOf(i, j);
@@ -521,15 +594,13 @@ export class ShallowWaterSolver implements Solver<ShallowWaterParams> {
         const [x, z] = this.centreOf(i, j),
           n = typeof roughness === 'function' ? roughness(x, z) : roughness;
         if (!(n >= 0 && Number.isFinite(n)))
-          throw new RangeError(`Manning's n is 0 or more, in s/m^(1/3) (got ${n} at ${x}, ${z}); pass one.`);
+          throw shallowError(`Manning's n is 0 or more, in s/m^(1/3) (got ${n} at ${x}, ${z}); pass one.`);
         this.roughness[i + nx * j] = n;
       }
     for (const inflow of params.inflows ?? []) {
       const cell = this.inflowCell(inflow.position);
       if (typeof inflow.discharge !== 'function' && !Number.isFinite(inflow.discharge))
-        throw new RangeError(
-          `An inflow's discharge is m^3/s or a function of time (got ${inflow.discharge}); pass one.`,
-        );
+        throw shallowError(`An inflow's discharge is m^3/s or a function of time (got ${inflow.discharge}); pass one.`);
       this.inflows.push({ cell, discharge: inflow.discharge });
     }
     this.runoffCells =
@@ -537,6 +608,7 @@ export class ShallowWaterSolver implements Solver<ShallowWaterParams> {
         sourceCell,
         cell: this.inflowCell(position),
       })) ?? [];
+    this.runoffWork = new Float64Array(this.runoffCells.length);
     this.state = host.allocate('state', count * 3 * 8, 'f64', SURFACE_WATER_LAYOUT);
     this.ledger = host.allocate('ledger', LEDGER * 8, 'f64', SURFACE_WATER_LAYOUT);
     this.published = host.allocate('published', count * 3 * 4, 'f32', SURFACE_WATER_LAYOUT);
@@ -562,8 +634,16 @@ export class ShallowWaterSolver implements Solver<ShallowWaterParams> {
         );
       this.cylinder.init(host, this.grid);
     }
+    this.trial = {
+      state: new Float64Array(count * 3),
+      ledger: new Float64Array(LEDGER),
+      grid: { ...this.grid, bed: new Float64Array(count) },
+    };
+    this.nativeStep = this.nativeBuilds && bindShallowStep(this.nativeBuilds, count);
+    this.auxiliaryState = this.bodyRegions().map((region) => ({ region, backup: new Uint8Array(region.byteLength) }));
     // The start: a level or a depth, and a velocity, at each cell centre.
     this.fill(params);
+    this.validateState(this.words(), this.ledgerWords());
     this.publish();
   }
 
@@ -574,14 +654,14 @@ export class ShallowWaterSolver implements Solver<ShallowWaterParams> {
       f = new Float64Array(nx * nz);
     if (typeof coriolis === 'number') {
       if (!(Number.isFinite(coriolis) && Math.abs(coriolis) <= 2 * EARTH_ROTATION * 10))
-        throw new RangeError(
+        throw shallowError(
           `A Coriolis parameter is finite 1/s, at most 20 Omega (got ${coriolis}); pass one such as 1.07e-4 at 47 degrees, or {latitude}.`,
         );
       return f.fill(coriolis);
     }
     const { latitude, north = 0 } = coriolis ?? ({} as { latitude: number; north?: number });
     if (!(Math.abs(latitude) <= Math.PI / 2 && Number.isFinite(north)))
-      throw new RangeError(
+      throw shallowError(
         `A latitude lies in [-pi/2, pi/2] radians and north is finite radians (got ${latitude}, ${north}); pass them.`,
       );
     const f0 = 2 * EARTH_ROTATION * sin(latitude),
@@ -618,14 +698,16 @@ export class ShallowWaterSolver implements Solver<ShallowWaterParams> {
     const i = Math.floor((x - this.x0) / dx);
     const j = Math.floor((z - this.z0) / dz);
     if (!(i >= 0 && i < this.nx && j >= 0 && j < this.nz))
-      throw new RangeError(`An inflow at (${x}, ${z}) lies off the water's grid; put it on the bed.`);
+      throw shallowError(`An inflow at (${x}, ${z}) lies off the water's grid; put it on the bed.`);
     return i + this.nx * j;
   }
 
   /** Fills the water at the start from `params` over the cells' beds. */
   private fill(params: ShallowWaterParams): void {
-    const { level, depth, velocity } = params,
-      s = this.words(),
+    const { level, depth, velocity } = params;
+    if (velocity !== undefined && typeof velocity !== 'function')
+      throw shallowError('Pass initial water velocity as a function returning [u, v].');
+    const s = this.words(),
       { nx, nz } = this;
     for (let j = 0; j < nz; j++)
       for (let i = 0; i < nx; i++) {
@@ -636,9 +718,12 @@ export class ShallowWaterSolver implements Solver<ShallowWaterParams> {
           deep = depth === undefined ? 0 : typeof depth === 'function' ? depth(x, z) : depth;
         let h = top === undefined ? deep : Math.max(0, top - b);
         if (!Number.isFinite(h) || h < 0)
-          throw new RangeError(`The water at (${x}, ${z}) starts ${h} m deep; pass a level or depth in finite metres.`);
+          throw shallowError(`The water at (${x}, ${z}) starts ${h} m deep; pass a level or depth in finite metres.`);
         if (h <= DRY) h = 0;
-        const [u, v] = velocity && h > 0 ? velocity(x, z) : [0, 0];
+        const motion = velocity && h > 0 ? velocity(x, z) : [0, 0];
+        if (!(motion?.length === 2 && Number.isFinite(motion[0]) && Number.isFinite(motion[1])))
+          throw shallowError('Return finite initial water velocities [u, v] in m/s.');
+        const [u, v] = motion;
         s[3 * k] = h;
         s[3 * k + 1] = h * u;
         s[3 * k + 2] = h * v;
@@ -650,86 +735,131 @@ export class ShallowWaterSolver implements Solver<ShallowWaterParams> {
   }
 
   /** Each cell's bed, the mean over its two triangles, from vertex elevations in the bed's layout. */
-  private cellBeds(elevations: ArrayLike<number>): void {
+  private cellBeds(elevations: ArrayLike<number>, bed = this.grid.bed): void {
     const { nx, nz } = this,
-      stride = nz + 1,
-      bed = this.grid.bed;
+      stride = nz + 1;
+    if (elevations?.length !== (nx + 1) * stride)
+      throw shallowError('Supply every vertex of the unchanged shallow-water bed grid.');
     for (let i = 0; i < nx; i++)
       for (let j = 0; j < nz; j++) {
         const a = elevations[j + stride * i]!,
           b = elevations[j + 1 + stride * i]!,
           d = elevations[j + stride * (i + 1)]!,
           e = elevations[j + 1 + stride * (i + 1)]!;
-        bed[i + nx * j] = (a + e + 2 * (b + d)) / 6 + this.blocks[i + nx * j]!;
+        const k = i + nx * j;
+        const level = (a + e + 2 * (b + d)) / 6 + this.blocks[k]!;
+        if (!Number.isFinite(level))
+          throw shallowError('Use finite bed elevations and building heights in local metres.');
+        bed[k] = level;
       }
   }
 
   private words(): Float64Array {
+    if (!this.host) throw shallowError('Add the shallow-water solver to a world before reading it.');
     return regionWords(this.host.memory, this.state) as Float64Array;
   }
 
   private ledgerWords(): Float64Array {
+    if (!this.host) throw shallowError('Add the shallow-water solver to a world before reading its ledger.');
     return regionWords(this.host.memory, this.ledger) as Float64Array;
   }
 
   step(context: StepContext, dt: number): void {
-    const dragRequest = this.projectedDrag?.request(context);
+    if (this.disposed || !this.host) throw shallowError('Add live shallow water to a world before stepping it.');
+    const t0 = context.tick / rateOf(context.level);
+    const span = dt * this.scale;
+    if (!(dt > 0 && span > 0 && Number.isFinite(span) && Number.isFinite(t0)))
+      throw shallowError('Pass a finite positive duration and time scale on a finite world tick.');
+    const { state, ledger, grid } = this.trial;
+    state.set(this.words());
+    ledger.set(this.ledgerWords());
+    this.cellBeds(this.ground.elevations, grid.bed);
     const port = this.runoff && context.inputs.get(this.runoff.field.name);
-    let runoff: Float64Array | undefined;
-    if (port) {
-      if (port.region.layout !== 1 || port.region.type !== 'f64')
-        throw new RangeError('Invalid shallow-water runoff layout; publish scalar layout-1 f64 discharges.');
-      runoff = regionWords(this.host.memory, port.region) as Float64Array;
-      for (const { sourceCell } of this.runoffCells) {
-        const rate = runoff[sourceCell]!;
-        if (!(rate >= 0 && Number.isFinite(rate)))
-          throw new RangeError(
-            'Invalid shallow-water outlet discharge; publish a finite nonnegative rate for each mapped source.',
-          );
+    const runoff = port && this.runoffWork;
+    if (port && runoff) {
+      const words = this.inputWords(port, this.runoff!.field.name, undefined);
+      for (let i = 0; i < this.runoffCells.length; i++) {
+        const flow = words[this.runoffCells[i]!.sourceCell]!;
+        if (!(flow >= 0 && Number.isFinite(flow)))
+          throw shallowError('Publish finite nonnegative runoff discharge for each mapped outlet.');
+        runoff[i] = flow;
       }
     }
-    this.cellBeds(this.ground.elevations);
-    if (this.cylinder) {
-      if (this.forcing || this.potential)
-        throw new MargoError(
-          'unsupported',
-          'Cylinder cut cells use an unforced periodic channel; disconnect surface forcing or use standard shallow water.',
-        );
-      const steps = this.cylinder.step(this.grid, this.words(), context, dt, this.density, this.courant);
-      const ledger = this.ledgerWords();
-      ledger[3]! += 1;
-      ledger[4]! += steps;
-      this.publish();
-      return;
-    }
-    // t0 the world's time; the water runs `scale` of its seconds each world second.
-    const t0 = context.tick / rateOf(context.level),
-      scale = this.scale,
-      span = dt * scale;
-    // As many substeps as the Courant bound asks, each the longest it allows (or what is left of the step): at a large
-    // time scale one world step is many of the water's seconds, never one long step.
-    const ledger = this.ledgerWords();
-    let t = 0;
-    while (t < span) {
-      const sub = Math.min(span - t, this.substep());
-      this.advance(t0 + t / scale, sub, runoff);
-      t += sub;
-      ledger[4]! += 1;
+    if (!this.cylinder) {
+      this.nativeStep?.begin();
+      const weather = this.weatherOffsets(context.cell);
+      let elapsed = 0;
+      while (elapsed < span) {
+        const sub = Math.min(span - elapsed, this.substep(state));
+        if (!(sub > 0 && elapsed + sub > elapsed))
+          throw shallowError('Use a smaller water duration or finite resolved flow speeds for the Courant substeps.');
+        this.advance(state, ledger, grid, t0 + elapsed / this.scale, sub, weather, runoff);
+        elapsed += sub;
+        ledger[4]! += 1;
+      }
     }
     ledger[3]! += 1;
-    if (dragRequest) this.projectedDrag!.settle(dragRequest, this.words(), this.grid.bed, dt);
-    if (this.floodLoads)
-      this.floodLoads.settle(context, dt, this.words(), this.grid.bed, [
-        this.grid.sides[0] === 'periodic',
-        this.grid.sides[2] === 'periodic',
+
+    for (const { region, backup } of this.auxiliaryState) backup.set(this.auxiliaryBytes(region));
+    try {
+      if (this.cylinder) {
+        if (this.forcing || this.potential)
+          throw new MargoError(
+            'unsupported',
+            'Cylinder cut cells use an unforced periodic channel. Disconnect surface forcing or use standard shallow water.',
+          );
+        ledger[4]! += this.cylinder.step(grid, state, context, dt, this.density, this.courant);
+      }
+      if (this.projectedDrag) {
+        const request = this.projectedDrag.request(context);
+        this.projectedDrag.settle(request, state, grid.bed, dt);
+      }
+      this.floodLoads?.settle(context, dt, state, grid.bed, [
+        grid.sides[0] === 'periodic',
+        grid.sides[2] === 'periodic',
       ]);
-    this.publish();
+      this.validateState(state, ledger);
+    } catch (error) {
+      for (const { region, backup } of this.auxiliaryState) this.auxiliaryBytes(region).set(backup);
+      throw error;
+    }
+    // Pure samplers can outlive arena views when another solver grows memory. Open fresh views for acceptance.
+    this.words().set(state);
+    this.ledgerWords().set(ledger);
+    this.grid.bed.set(grid.bed);
+    this.nativeStep?.accept();
+  }
+
+  private validateState(state: Float64Array, ledger: Float64Array): void {
+    if (!state.every((value) => Number.isFinite(Math.fround(value))) || !ledger.every(Number.isFinite))
+      throw shallowError('Reduce forcing or duration so water depth, momentum and the volume ledger stay finite.');
+  }
+
+  private auxiliaryBytes(region: Region): Uint8Array {
+    return new Uint8Array((region.memory ?? this.host.memory).buffer, region.byteOffset, region.byteLength);
+  }
+
+  private weatherOffsets(cell: Cell): WeatherOffset {
+    const offset = (field: Wind | Precipitation | undefined): Cell => {
+      if (!field) return ORIGIN;
+      const other = field.cell;
+      if (!other || other.length !== 3 || ![other[0], other[1], other[2]].every(Number.isSafeInteger))
+        throw shallowError('Give each rain or wind field three signed integer origin coordinates.');
+      if (cell[0] === other[0] && cell[1] === other[1] && cell[2] === other[2]) return ORIGIN;
+      const size = this.fieldCellSize;
+      if (size === undefined)
+        throw shallowError('Set fieldCellSize to sample weather from another signed origin cell.');
+      const delta: Cell = [(cell[0] - other[0]) * size, (cell[1] - other[1]) * size, (cell[2] - other[2]) * size];
+      if (!delta.every(Number.isFinite))
+        throw shallowError('Use weather and water cells whose metre offset stays finite.');
+      return delta;
+    };
+    return { rain: offset(this.rain), wind: offset(this.wind) };
   }
 
   /** The longest substep the Courant bound allows over the wet cells. */
-  private substep(): number {
-    const s = this.words(),
-      { nx, nz } = this,
+  private substep(s: Float64Array): number {
+    const { nx, nz } = this,
       { dx, dz, g } = this.grid;
     let fastest = 0;
     for (let k = 0; k < nx * nz; k++) {
@@ -745,34 +875,45 @@ export class ShallowWaterSolver implements Solver<ShallowWaterParams> {
   }
 
   /** One substep of `dt` of the water's time from world time `t`: SSP Runge-Kutta 2, friction and the sources. */
-  private advance(t: number, dt: number, runoff?: Float64Array): void {
-    const s = this.words(),
-      n = this.nx * this.nz,
-      h = new Float64Array(n),
-      hu = new Float64Array(n),
-      hv = new Float64Array(n);
+  private advance(
+    s: Float64Array,
+    ledger: Float64Array,
+    grid: TrialGrid,
+    t: number,
+    dt: number,
+    weather: WeatherOffset,
+    runoff?: Float64Array,
+  ): void {
+    const n = this.nx * this.nz;
+    const native = this.nativeStep;
+    const { h, hu, hv } = native?.base ?? { h: new Float64Array(n), hu: new Float64Array(n), hv: new Float64Array(n) };
     for (let k = 0; k < n; k++) {
       h[k] = s[3 * k]!;
       hu[k] = s[3 * k + 1]!;
       hv[k] = s[3 * k + 2]!;
     }
-    const r0 = this.rates(h, hu, hv, t, runoff),
-      h1 = new Float64Array(n),
-      hu1 = new Float64Array(n),
-      hv1 = new Float64Array(n);
-    for (let k = 0; k < n; k++) {
-      h1[k] = h[k]! + dt * r0.h[k]!;
-      hu1[k] = hu[k]! + dt * r0.hu[k]!;
-      hv1[k] = hv[k]! + dt * r0.hv[k]!;
-    }
+    const r0 = this.rates(grid, h, hu, hv, t, weather, runoff, native?.rates);
+    const {
+      h: h1,
+      hu: hu1,
+      hv: hv1,
+    } = native?.predictor ?? { h: new Float64Array(n), hu: new Float64Array(n), hv: new Float64Array(n) };
+    if (native) native.predict(dt);
+    else
+      for (let k = 0; k < n; k++) {
+        h1[k] = h[k]! + dt * r0.h[k]!;
+        hu1[k] = hu[k]! + dt * r0.hu[k]!;
+        hv1[k] = hv[k]! + dt * r0.hv[k]!;
+      }
     this.settle(h1, hu1, hv1, dt);
-    const r1 = this.rates(h1, hu1, hv1, t + dt / this.scale, runoff),
-      ledger = this.ledgerWords();
-    for (let k = 0; k < n; k++) {
-      h[k] = 0.5 * (h[k]! + h1[k]! + dt * r1.h[k]!);
-      hu[k] = 0.5 * (hu[k]! + hu1[k]! + dt * r1.hu[k]!);
-      hv[k] = 0.5 * (hv[k]! + hv1[k]! + dt * r1.hv[k]!);
-    }
+    const r1 = this.rates(grid, h1, hu1, hv1, t + dt / this.scale, weather, runoff, native?.rates);
+    if (native) native.correct(dt);
+    else
+      for (let k = 0; k < n; k++) {
+        h[k] = 0.5 * (h[k]! + h1[k]! + dt * r1.h[k]!);
+        hu[k] = 0.5 * (hu[k]! + hu1[k]! + dt * r1.hu[k]!);
+        hv[k] = 0.5 * (hv[k]! + hv1[k]! + dt * r1.hv[k]!);
+      }
     this.settle(h, hu, hv, dt / 2);
     // The Earth's rotation turns the momentum by f dt: d(u, w)/dt = f (-w, u) with x east and z south, exactly.
     const f = this.coriolis;
@@ -796,16 +937,20 @@ export class ShallowWaterSolver implements Solver<ShallowWaterParams> {
       s[3 * k + 1] = hu[k]!;
       s[3 * k + 2] = hv[k]!;
     }
+    this.validateState(s, ledger);
   }
 
   /** The grid the reconstruction sees: the bed raised by the forcing potential, or the bed itself. */
-  private forcedGrid(): ShallowGrid {
+  private forcedGrid(grid: TrialGrid): ShallowGrid {
     const potential = this.potential;
-    if (!potential) return this.grid;
-    if (!this.forced) this.forced = { ...this.grid, bed: new Float64Array(this.grid.bed.length) };
-    const bed = this.forced.bed,
-      base = this.grid.bed;
-    for (let k = 0; k < bed.length; k++) bed[k] = base[k]! + potential[k]!;
+    if (!potential) return grid;
+    if (!this.forced) this.forced = { ...grid, bed: new Float64Array(grid.bed.length) };
+    const bed = this.forced.bed;
+    for (let k = 0; k < bed.length; k++) {
+      const raised = grid.bed[k]! + potential[k]!;
+      if (!Number.isFinite(raised)) throw shallowError('Reduce the finite shallow-water potential over this bed.');
+      bed[k] = raised;
+    }
     return this.forced;
   }
 
@@ -814,24 +959,34 @@ export class ShallowWaterSolver implements Solver<ShallowWaterParams> {
    * the water's time, `t` times the time scale, the rain and the wind at `t`.
    */
   private rates(
+    grid: TrialGrid,
     h: Float64Array,
     hu: Float64Array,
     hv: Float64Array,
     t: number,
+    weather: WeatherOffset,
     runoff?: Float64Array,
+    reuse?: ShallowStepColumns,
   ): { h: Float64Array; hu: Float64Array; hv: Float64Array; inflow: number; rain: number; out: number } {
-    const n = h.length,
-      rh = new Float64Array(n),
-      rhu = new Float64Array(n),
-      rhv = new Float64Array(n),
-      own = t * this.scale,
-      out = shallowRates(this.forcedGrid(), h, hu, hv, own, rh, rhu, rhv),
+    const n = h.length;
+    const {
+      h: rh,
+      hu: rhu,
+      hv: rhv,
+    } = reuse ?? { h: new Float64Array(n), hu: new Float64Array(n), hv: new Float64Array(n) };
+    if (reuse) {
+      rh.fill(0);
+      rhu.fill(0);
+      rhv.fill(0);
+    }
+    const own = t * this.scale,
+      out = shallowRates(this.forcedGrid(grid), h, hu, hv, own, rh, rhu, rhv),
       area = this.grid.dx * this.grid.dz;
     let inflow = 0,
       rain = 0;
     for (const { cell, discharge } of this.inflows) {
       const q = typeof discharge === 'function' ? discharge(own) : discharge;
-      if (!Number.isFinite(q)) throw new RangeError(`An inflow's discharge at ${own} s is ${q}; return m^3/s.`);
+      if (!Number.isFinite(q)) throw shallowError(`An inflow's discharge at ${own} s is ${q}; return m^3/s.`);
       rh[cell]! += q / area;
       inflow += q;
     }
@@ -843,9 +998,9 @@ export class ShallowWaterSolver implements Solver<ShallowWaterParams> {
           rhv[k]! += forcing[FORCING_WORDS * k + 1]!;
         }
     if (runoff)
-      for (const { cell, sourceCell } of this.runoffCells) {
-        const q = runoff[sourceCell]!;
-        rh[cell]! += q / area;
+      for (let i = 0; i < this.runoffCells.length; i++) {
+        const q = runoff[i]!;
+        rh[this.runoffCells[i]!.cell]! += q / area;
         inflow += q;
       }
     if (this.rain || this.wind) {
@@ -854,21 +1009,39 @@ export class ShallowWaterSolver implements Solver<ShallowWaterParams> {
         for (let i = 0; i < nx; i++) {
           const k = i + nx * j,
             [x, z] = this.centreOf(i, j),
-            b = this.grid.bed[k]!;
+            b = grid.bed[k]!;
           if (this.rain) {
-            const r = this.rain.sample(x, b, z, t).rain.rate / 3.6e6;
+            const [dx, dy, dz] = weather.rain;
+            const rate = this.rain.sample(x + dx, b + dy, z + dz, t)?.rain?.rate;
+            if (!(rate >= 0 && Number.isFinite(rate)))
+              throw shallowError('Return a finite nonnegative liquid rain rate in mm/h at every wet or dry cell.');
+            const r = rate / 3.6e6;
             rh[k]! += r;
             rain += r * area;
           }
           if (this.wind && h[k]! > DRY) {
-            const air = this.wind.sample(x, b + h[k]! + 10, z, t, this.flowSample),
-              u = air.velocity[0],
-              w = air.velocity[2],
+            const [dx, dy, dz] = weather.wind;
+            const air = this.wind.sample(x + dx, b + h[k]! + 10 + dy, z + dz, t, this.flowSample);
+            const velocity = air?.velocity;
+            const density = air?.density === 0 ? AIR_DENSITY : air?.density;
+            if (
+              !(
+                velocity?.length === 3 &&
+                [velocity[0], velocity[1], velocity[2]].every(Number.isFinite) &&
+                density > 0 &&
+                Number.isFinite(density)
+              )
+            )
+              throw shallowError(
+                'Return finite wind velocity and positive air density, or zero density for standard air.',
+              );
+            const u = velocity[0] - velocityOf(h[k]!, hu[k]!),
+              w = velocity[2] - velocityOf(h[k]!, hv[k]!),
               speed = Math.sqrt(u * u + w * w),
               // Garratt (1977): C_D = (0.75 + 0.067 U10) 1e-3, fitted to 21 m/s; above, the sea's roughness saturates and
               // C_D with it (Donelan et al. 2004: 2.5e-3 from 33 m/s in the laboratory; Powell et al. 2003, 2.6e-3 near 35 m/s).
               cd = Math.min((0.75 + 0.067 * speed) * 1e-3, this.windDragLimit),
-              k2 = ((air.density || AIR_DENSITY) * cd * speed) / this.density;
+              k2 = (density * cd * speed) / this.density;
             rhu[k]! += k2 * u;
             rhv[k]! += k2 * w;
           }
@@ -916,34 +1089,61 @@ export class ShallowWaterSolver implements Solver<ShallowWaterParams> {
   private forcing: Float64Array | undefined;
 
   importPorts(_tick: number): void {
-    const cells = this.nx * this.nz,
-      potential = this.host.port(SURFACE_WATER_POTENTIAL_FIELD.name);
-    if (!potential) this.potential = undefined;
-    else {
-      const words = regionWords(this.host.memory, potential.region) as Float64Array;
-      if (words.length !== cells)
-        throw new RangeError(
-          `Contributions to "surfaceWaterPotential" have ${words.length} values; this water has ${cells} cells, so make each on the water's own grid.`,
-        );
-      if (!this.potential) this.potential = new Float64Array(cells);
-      this.potential.set(words);
-    }
-    const sum = this.host.port(SURFACE_WATER_FORCING_FIELD.name);
-    if (!sum) {
-      this.forcing = undefined;
-      return;
-    }
-    const words = regionWords(this.host.memory, sum.region) as Float64Array,
-      n = this.nx * this.nz;
-    if (words.length !== n * FORCING_WORDS)
-      throw new RangeError(
-        `Contributions to "surfaceWaterForcing" have ${words.length} values; this water has ${n} cells of ${FORCING_WORDS}, so make each on the water's own grid.`,
+    const cells = this.nx * this.nz;
+    const potential = this.host.port(SURFACE_WATER_POTENTIAL_FIELD.name);
+    const forcing = this.host.port(SURFACE_WATER_FORCING_FIELD.name);
+    const nextPotential = potential && this.inputWords(potential, SURFACE_WATER_POTENTIAL_FIELD.name, cells);
+    const nextForcing = forcing && this.inputWords(forcing, SURFACE_WATER_FORCING_FIELD.name, cells * FORCING_WORDS);
+    if (
+      (nextPotential && !nextPotential.every(Number.isFinite)) ||
+      (nextForcing &&
+        !nextForcing.every((value, i) => Number.isFinite(value) && (i % FORCING_WORDS !== 4 || value >= 0)))
+    )
+      throw shallowError('Supply finite surface forcing and potential, with nonnegative orbital speed.');
+    // Own both sums before any later solver can grow or reuse their memory.
+    this.potential = this.copyInput(nextPotential, this.potential);
+    this.forcing = this.copyInput(nextForcing, this.forcing);
+  }
+
+  private copyInput(words: Float64Array | undefined, target: Float64Array | undefined): Float64Array | undefined {
+    if (!words) return undefined;
+    const destination = target ?? new Float64Array(words.length);
+    destination.set(words);
+    return destination;
+  }
+
+  private inputWords(port: Port, name: string, count: number | undefined): Float64Array {
+    const { region, cell } = port;
+    const memory = region?.memory ?? this.host.memory;
+    if (
+      port.field !== name ||
+      region?.layout !== 1 ||
+      region.type !== 'f64' ||
+      !Number.isSafeInteger(region.byteOffset) ||
+      region.byteOffset < 0 ||
+      region.byteOffset % F64 ||
+      !Number.isSafeInteger(region.byteLength) ||
+      region.byteLength < 0 ||
+      region.byteLength % F64 ||
+      !(memory instanceof WebAssembly.Memory) ||
+      region.byteOffset + region.byteLength > memory.buffer.byteLength ||
+      (count !== undefined && region.byteLength / F64 !== count)
+    )
+      throw shallowError(
+        'Publish aligned layout-1 f64 rows on the required shallow-water grid in their owning memory.',
       );
-    if (!this.forcing) this.forcing = new Float64Array(n * FORCING_WORDS);
-    this.forcing.set(words);
+    if (
+      !cell ||
+      cell.length !== 3 ||
+      ![cell[0], cell[1], cell[2]].every(Number.isSafeInteger) ||
+      (count !== undefined && this.host.cell.some((value, i) => value !== cell[i]))
+    )
+      throw shallowError('Use signed origin coordinates and put dense forcing in the shallow-water cell.');
+    return regionWords(memory, region) as Float64Array;
   }
 
   exportPorts(tick: number): readonly Port[] {
+    this.publish();
     const cell = this.host.cell;
     const water = { field: SURFACE_WATER_FIELD.name, region: this.published, tick, cell };
     if (this.cylinder) return [water, this.cylinder.reaction(tick, cell)];
@@ -952,9 +1152,11 @@ export class ShallowWaterSolver implements Solver<ShallowWaterParams> {
   }
 
   stateRegions(): readonly Region[] {
+    return [this.state, this.ledger, ...this.bodyRegions()];
+  }
+
+  private bodyRegions(): readonly Region[] {
     return [
-      this.state,
-      this.ledger,
       ...(this.cylinder?.states() ?? []),
       ...(this.projectedDrag?.stateRegions() ?? []),
       ...(this.floodLoads?.stateRegions() ?? []),
@@ -967,11 +1169,11 @@ export class ShallowWaterSolver implements Solver<ShallowWaterParams> {
 
   /** The water at (x, z) m: depth, surface and depth-averaged velocity of the cell it is in (dry: depth 0). */
   sample(x: number, z: number, out: WaterSample = { depth: 0, surface: 0, velocity: [0, 0] }): WaterSample {
-    const { nx, nz } = this,
+    const s = this.words(),
+      { nx, nz } = this,
       i = Math.min(nx - 1, Math.max(0, Math.floor((x - this.x0) / this.grid.dx))),
       j = Math.min(nz - 1, Math.max(0, Math.floor((z - this.z0) / this.grid.dz))),
       k = i + nx * j,
-      s = this.words(),
       h = this.cylinder?.occupiedFractions()[k] === 1 ? 0 : s[3 * k]!;
     out.depth = h;
     out.surface = this.grid.bed[k]! + h;
@@ -983,7 +1185,7 @@ export class ShallowWaterSolver implements Solver<ShallowWaterParams> {
   /** The grid the water lies on: the bed's cells (columns along x, rows along z), its size and its centre. */
   get shape(): BedShape {
     if (!this.host)
-      throw new RangeError('This shallow water is not in a world yet; add it with world.add(water, {bed}) first.');
+      throw shallowError('This shallow water is not in a world yet; add it with world.add(water, {bed}) first.');
     return this.bedShape;
   }
 

@@ -12499,3 +12499,8 @@ The sail samples the cloth’s signed frame at each collocation point. Every can
 ### SEA-04 staged dispersive wake and native modes
 
 The wake trial holds surface, potential, depth velocity and crest rows until source validation and transforms finish. The signed registry checks every borrowed region in its own memory. Modal participants each own a disjoint range of complex modes, with fixed pinned coefficients and the same exact FFT order. A finite-quay witness renders the accepted reflected and diffracted waves. DHI, Scott and Craeye measurements document remaining linear-wave limits.
+
+
+### HYDRO-01 transactional inundation and native time stages
+
+The hydrology solver advances private depth, momentum, bed and ledger before publishing the accepted f32 field. Wind samples use water-relative horizontal motion and explicit signed-cell translation when needed. The optional SIMD advances both predictor and corrector in separate deterministic cell ranges, retaining fixed flux reduction and Manning order. The signed sluice witness checks the metered mass and accepted height through Water and both renderers. The independent MARIN gauge diagnostic records stage and phase errors.

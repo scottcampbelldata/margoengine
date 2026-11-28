@@ -113,6 +113,19 @@ export interface ShallowMovingFootprint extends ShallowBlockageBody {
     readonly footprint: ReadonlyArray<readonly [number, number]>;
 }
 
+export interface ShallowNativeWorkCounts extends ShallowNativeWorkerWork {
+    readonly threads: number;
+    readonly substeps: number;
+    readonly workers: readonly ShallowNativeWorkerWork[];
+}
+
+export interface ShallowNativeWorkerWork {
+    readonly predictorRows: number;
+    readonly correctorRows: number;
+    readonly pairedPredictorRows: number;
+    readonly pairedCorrectorRows: number;
+}
+
 export interface ShallowRunoffInput {
     readonly field: FieldDescriptor;
     readonly outlets: ReadonlyArray<{
@@ -144,6 +157,7 @@ export interface ShallowWaterParams {
     readonly inflows?: readonly ShallowInflow[];
     readonly rain?: Precipitation;
     readonly wind?: Wind;
+    readonly fieldCellSize?: number;
     readonly windDragLimit?: number;
     readonly coriolis?: number | {
         readonly latitude: number;
@@ -157,6 +171,14 @@ export interface ShallowWaterParams {
 
 export class ShallowWaterSolver implements Solver<ShallowWaterParams> {
     constructor(id?: string, runoff?: ShallowRunoffInput);
+    static load({ id, runoff, threads, signal }?: {
+        id?: string;
+        runoff?: ShallowRunoffInput;
+        threads?: 1 | 2 | 4;
+        signal?: AbortSignal;
+    }): Promise<ShallowWaterSolver>;
+    [Symbol.dispose](): void;
+    readNativeWork(): ShallowNativeWorkCounts | undefined;
     static withCylinder(cylinder: ShallowMovingCylinder, options?: {
         readonly id?: string;
         readonly signal?: AbortSignal;

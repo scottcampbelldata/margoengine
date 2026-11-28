@@ -713,3 +713,7 @@ The fixed-camera technical witness shows a code-built lake dinghy carrying a fle
 ### SEA-04 live finite breakwater and open comparison
 
 A fixed camera sees the same incident wave packet in an open basin and against a short impermeable breakwater with both ends open. The face reflects a 4.38 cm crest. In the lee, the diffracted surface reaches +0.92 cm while the open basin has a −3.25 cm trough at the same probe and time. WaterWake and WaveQuery use the accepted finite field, and both renderers reproduce the full snapshots and RGBA bytes through replay. The original First Wake and Broken Ship bindings remain open. [Reproduction](whitepaper/reproduce.md#sea-04-accepted-wake-native-modes-and-measured-limits)
+
+### HYDRO-01 live metered sluice
+
+A signed TerrainBed feeds a native shallow-water solver in the fixed-camera raceway. The same 836 L pulse reaches both takes. The 0.90 m opening backs water to 67.3 mm against 31.0 mm in the open channel at 4.2 s, and at 9.5 s the outlets have passed 26.8 and 158.2 L respectively. The Water surface matches the accepted grid and each renderer exactly replays the complete snapshots and raw RGBA. Original RITS and CF installations remain open. [Reproduction](whitepaper/reproduce.md#hydro-01-signed-accepted-water-native-stages-and-marin-flume)

@@ -24909,3 +24909,7 @@ mortality, crown allometry and full stand succession calibration remain open.
 ### AERO-02 downwind lift and drag deficit
 
 The [S3 rigid-sail diagnostic](limits.md#aero-02-measured-cambered-sail-polar) shows lift and drag underprediction at typical downwind trim after grid and incidence sensitivity. The solver uses instantaneous horseshoes in attached panels and a flat-plate load for separated panels. It has no shed wake state, leading-edge separation history, inter-sail shielding or porous canopy law. A self-excited flag wake, measured cambered-sail agreement and parachute and tent behaviour remain open.
+
+### HYDRO-01 measured dam-break phase and level errors
+
+The [MARIN comparison](limits.md#hydro-01-native-stages-and-marin-dam-break-comparison) holds back H2 and H4 and preserves the original clock. Refining from about 40 to 20 mm leaves the hydrostatic water-level and timing differences open. The initial gate motion is unreported and the depth-averaged obstacle model omits air entrainment and vertical flow. No fitted correction enters the depth or clock. Original flood film bindings and the broader urban-flood benchmarks remain open.

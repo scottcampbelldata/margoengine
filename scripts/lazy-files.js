@@ -135,6 +135,22 @@ export const LAZY_FILES = [
   },
   {
     package: '@margoengine/physics',
+    file: 'packages/physics/dist/shallow-step-kernel.wasm',
+    label: 'shallow-step-kernel.wasm',
+    kind: 'Rust SIMD predictor and corrector for conservative shallow water',
+    measure: 'file',
+    when: 'ShallowWaterSolver.load() from the optional /hydro entry',
+  },
+  {
+    package: '@margoengine/physics',
+    file: 'packages/physics/dist/shallow-step-kernel-shared.wasm',
+    label: 'shallow-step-kernel-shared.wasm',
+    kind: 'Joined Rust SIMD shallow-water time stages',
+    measure: 'file',
+    when: 'ShallowWaterSolver.load({ threads: 2 or 4 }) from the optional /hydro entry',
+  },
+  {
+    package: '@margoengine/physics',
     file: 'packages/physics/dist/wake-fft.wasm',
     label: 'wake-fft.wasm',
     kind: 'Rust SIMD Fourier transforms and modal propagation for the dispersive wake',

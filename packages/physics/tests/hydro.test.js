@@ -325,7 +325,7 @@ test('a periodic channel keeps its water exactly while a current runs round it',
   assert.ok(Math.abs(water.sample(79, 8).velocity[0]) > 0.3, 'the current still runs at the far end');
 });
 
-test("a storm wind's drag levels off at Donelan's 2.5e-3: 40 m/s drives the water at rho_a 2.5e-3 U^2 / rho, not Garratt's 3.4e-3", () => {
+test('storm drag caps the coefficient and accelerates the water toward the wind', () => {
   // A periodic channel of still water 10 m deep, no friction: the wind's stress is all the water feels.
   const { bed } = ground(8, 1, 80, 10, () => -10),
     wind = (speed) => ({
@@ -351,12 +351,29 @@ test("a storm wind's drag levels off at Donelan's 2.5e-3: 40 m/s drives the wate
       go(1);
       return water.sample(40, 5).velocity[0] * 10;
     };
-  // Momentum per area after 1 s: rho_a C_D U^2 / rho_w.
-  assert.ok(Math.abs(run(40) / ((1.2 * 2.5e-3 * 1600) / 1000) - 1) < 1e-9, `${run(40)}`);
-  // Below 26 m/s Garratt's law holds as it was: 15 m/s gives (0.75 + 0.067 * 15) 1e-3.
-  assert.ok(Math.abs(run(15) / ((1.2 * (0.75 + 0.067 * 15) * 1e-3 * 225) / 1000) - 1) < 1e-9);
-  // Powell et al.'s 2.6e-3, asked for.
-  assert.ok(Math.abs(run(40, { windDragLimit: 2.6e-3 }) / ((1.2 * 2.6e-3 * 1600) / 1000) - 1) < 1e-9);
+  // With constant C_D let a = rho_air C_D / rho_water. The exact depth-integrated
+  // momentum after one second is a U² / (1 + a U / h) for h = 10 m.
+  const saturated = (coefficient) => {
+    const a = (1.2 * coefficient) / 1000;
+    return (a * 40 * 40) / (1 + (a * 40) / 10);
+  };
+  assert.ok(Math.abs(run(40) / saturated(2.5e-3) - 1) < 1e-9);
+  assert.ok(Math.abs(run(40, { windDragLimit: 2.6e-3 }) / saturated(2.6e-3) - 1) < 1e-9);
+  // Independently integrate the scalar ODE at the lower, speed-dependent coefficient with small RK4 steps.
+  const rate = (momentum) => {
+    const relative = 15 - momentum / 10;
+    return 1.2e-6 * (0.75 + 0.067 * relative) * relative * relative;
+  };
+  let expected = 0;
+  const step = 1 / 512;
+  for (let i = 0; i < 512; i++) {
+    const a = rate(expected);
+    const b = rate(expected + (step * a) / 2);
+    const c = rate(expected + (step * b) / 2);
+    const d = rate(expected + step * c);
+    expected += (step / 6) * (a + 2 * b + 2 * c + d);
+  }
+  assert.ok(Math.abs(run(15) / expected - 1) < 1e-9);
   assert.throws(() => run(40, { windDragLimit: 0 }), /drag coefficient limit/);
 });
 

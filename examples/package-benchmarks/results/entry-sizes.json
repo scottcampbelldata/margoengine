@@ -15726,8 +15726,8 @@
         "gzip": 22152
       },
       "./hydro": {
-        "raw": 62589,
-        "gzip": 22362
+        "raw": 75583,
+        "gzip": 27043
       },
       "./foam": {
         "raw": 36300,
@@ -20398,6 +20398,16 @@
       "raw": 1081,
       "gzip": 626,
       "brotli": 581
+    },
+    "packages/physics/dist/shallow-step-kernel.wasm": {
+      "raw": 1968,
+      "gzip": 747,
+      "brotli": 705
+    },
+    "packages/physics/dist/shallow-step-kernel-shared.wasm": {
+      "raw": 1968,
+      "gzip": 747,
+      "brotli": 708
     }
   },
   "splits": {
