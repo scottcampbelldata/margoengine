@@ -455,7 +455,7 @@ forces (both), spatial audio (Babylon), N-body gravity (three.js protoplanet).
 
 | ID | Solver | Rivals | Must have | Status today | Verdict |
 |---|---|---|---|---|---|
-| FLUID-01 | SPH, accurate | none (B FluidRenderer draws only) | Base | BUILDING: native fluid and live flume | User scope |
+| FLUID-01 | SPH, accurate | none (B FluidRenderer draws only) | Base | 4/8: recoverable pressure workers and live flume | User scope |
 | FLUID-02 | Position based fluids | T MLS-MPM compute fluid | P13 | GPU path landed 2026-11-27 (water/liquid GPULiquid); points open (see P13) | PERFECT |
 | FLUID-03 | FLIP/APIC liquids | T MLS-MPM compute fluid | P13 | GPU path landed 2026-11-27 (water/liquid GPULiquid); points open (see P13) | PERFECT |
 | FLUID-04 | Smoke and gas | none (both have smoke particles only) | Base; smoke particles are the VFX package | OPEN | DON'T BUILD |
