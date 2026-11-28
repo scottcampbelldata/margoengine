@@ -15846,8 +15846,8 @@
         "gzip": 9862
       },
       "./dfsph": {
-        "raw": 19974,
-        "gzip": 7880
+        "raw": 21861,
+        "gzip": 8496
       },
       "./pbf": {
         "raw": 13032,
@@ -19553,14 +19553,14 @@
       "brotli": 6413
     },
     "packages/physics/dist/dfsph-kernel.wasm": {
-      "raw": 36539,
-      "gzip": 14808,
-      "brotli": 12779
+      "raw": 36955,
+      "gzip": 14923,
+      "brotli": 12916
     },
     "packages/physics/dist/dfsph-kernel-shared.wasm": {
-      "raw": 36533,
-      "gzip": 14802,
-      "brotli": 12771
+      "raw": 36949,
+      "gzip": 14919,
+      "brotli": 12879
     },
     "packages/physics/dist/explosive-kernel.wasm": {
       "raw": 1118,

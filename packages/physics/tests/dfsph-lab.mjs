@@ -4,11 +4,20 @@ import { fileURLToPath } from 'node:url';
 import { DfsphSolver } from '../dist/dfsph.js';
 import { PhysicsWorld } from '../dist/world.js';
 
-// Table 2 plane rectangular section, a = 2¼ in, H = 2a, tank thickness a.
-// Use the same experiment columns at Z = 1.44, 2.33 and 3.00; subtract their individual time origins.
-const measured = [
-  [0.71, 1.14],
-  [1.19, 1.67],
+// Martin & Moyce (1952), Table 2 p. 317, https://doi.org/10.1098/rsta.1952.0006.
+// Plane rectangular section, a = 2¼ in, H = 2a, reported tank thickness a.
+// Each row is one printed run column, in hundredths of T at Z = 1.44, 2.33 and 3.00.
+// The paper normalizes at Z = 1.44 because exact release time is unknown. Omit the mean column.
+const tableTimes = [
+  [119, 190, 238],
+  [119, 192, 240],
+  [119, 199, 247],
+  [119, 202, 255],
+  [119, 202, 257],
+  [119, 201, 260],
+  [119, undefined, 263],
+  [119, undefined, 266],
+  [119, undefined, 250],
 ];
 const target = [1.44, 2.33, 3.0];
 
@@ -56,20 +65,29 @@ export async function measureSurge({ profile, resolution, capillarity }) {
   }
   assert.equal(captured.length, target.length);
   assert.ok(Math.abs(liquid.mass - 1000 * a * (2 * a) * a) <= 32 * Number.EPSILON);
-  return measured.map(([minimum, maximum], slot) => {
+  return target.slice(1).map((station, slot) => {
+    const column = slot + 1;
+    const intervals = tableTimes.filter((run) => run[column] !== undefined).map((run) => (run[column] - run[0]) / 100);
+    const minimum = Math.min(...intervals);
+    const maximum = Math.max(...intervals);
     // Two simulated brackets, two rounded table entries, and half of a 300 fps frame per
     // experimental crossing (section 3, each trial timed from an oscillator on the film).
     const error = 2 * dt + 0.01 + rateScale / 300;
-    const elapsed = captured[slot + 1] - captured[0];
+    const lowerBound = minimum - error;
+    const upperBound = maximum + error;
+    const elapsed = captured[column] - captured[0];
     return {
       profile,
       resolution,
-      station: target[slot + 1],
+      station,
       elapsed,
+      observedRuns: intervals.length,
       minimum,
       maximum,
       error,
-      matches: elapsed >= minimum - error && elapsed <= maximum + error,
+      lowerBound,
+      upperBound,
+      matches: elapsed >= lowerBound && elapsed <= upperBound,
     };
   });
 }

@@ -910,11 +910,20 @@ energy difference. The SI example uses the IAPWS tabulated 0.07274 N/m for pure 
 [IAPWS](https://iapws.org/technical-guidance/release/Surf-H2O).
 
 The lab diagnostic follows J. C. Martin and W. J. Moyce (1952), *An Experimental Study of the Collapse of Liquid
-Columns on a Rigid Horizontal Plane*, section 3 and Table 2. The measured spread intervals exclude the unknown
-diaphragm release time. At 18 particles across the short initial cross-section, the accurate profile reaches the
-two stations in 0.709754 and 1.183967 normalized time units. Both fit the unchanged experimental ranges
-and time-quantization allowance. The 12-particle and interactive cases retain their earlier discrepancy.
+Columns on a Rigid Horizontal Plane*, section 3 and Table 2 on printed p. 317. Subtracting each earlier
+crossing from its own run removes the unknown diaphragm release time. The six observed elapsed times for
+the first gauge span 0.71–0.83 and the nine for the second span 1.19–1.47 in normalized time. At 18 particles
+across the short initial cross-section, the accurate profile reaches the two gauges in 0.671693 and
+1.185721 units. Both fit the printed observations with the existing time-quantization allowance.
+The 12-particle and interactive cases retain their earlier discrepancy.
 [Martin and Moyce](https://www.math.ntu.edu.tw/~shyue/orch08/benchmarks/lowmach/broken-dam/91519.pdf).
+
+The rejected-step regression keeps accepted particle and receipt data until both pressure constraints,
+contact and the native time step finish. The kernel's density term is the same cubic normalization
+in Bender and Koschier's fluid method. It evaluates the density-first form when cubing the inverse
+support would overflow or underflow an intermediate. The two-particle test derives the normalized
+self and neighbour weights without running the production kernel.
+[Bender and Koschier 2017](https://doi.org/10.1109/TVCG.2016.2578335).
 
 Nils Thürey, Matthias Müller-Fischer, Simon Schirm and Markus Gross (2007), *Real-time Breaking Waves for
 Shallow Water Simulations*, sections 5–7, describes creating overturning liquid from a height field and

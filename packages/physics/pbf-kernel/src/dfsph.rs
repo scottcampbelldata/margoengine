@@ -160,6 +160,18 @@ impl Neighborhood<'_, '_> {
 }
 
 #[inline]
+fn inverse_rest_volume(rest: f64, support: f64, inverse_support: f64) -> f64 {
+    let inverse_cube = inverse_support * inverse_support * inverse_support;
+    if inverse_cube.is_normal() {
+        inverse_cube / rest
+    } else {
+        // The TypeScript entry validates this density-first product. The inverse
+        // support cubed can overflow or lose precision even if the result fits.
+        1.0 / (rest * support * support * support)
+    }
+}
+
+#[inline]
 fn neighborhood<'a, 'grid>(
     points: &'a [Particle],
     boundary: &'a [Boundary],
@@ -174,7 +186,7 @@ fn neighborhood<'a, 'grid>(
         boundary,
         grid,
         inverse_support,
-        inverse_rest_volume: inverse_support * inverse_support * inverse_support / settings.rest,
+        inverse_rest_volume: inverse_rest_volume(settings.rest, support, inverse_support),
         boundary_volume_scale: scale * scale * scale,
     }
 }
@@ -498,7 +510,7 @@ fn prepare(
 ) -> usize {
     let mut cursor = 0;
     let inverse_h = 1.0 / settings.support;
-    let mass_scale = inverse_h * inverse_h * inverse_h / settings.rest;
+    let mass_scale = inverse_rest_volume(settings.rest, settings.support, inverse_h);
     let lattice = PlanarLattice::new(settings);
     for i in 0..points.len() {
         let particle = item(points, i);

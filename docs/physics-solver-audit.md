@@ -3590,3 +3590,11 @@ backend runs reproduce the complete solver archive and the output of Web Audio a
 - Point 8 (`2e6759f92f`). `packages/physics/scripts/sound05-bubble-measured.mjs` records the unfitted measured results. Default decay is about half the measured rate in both printed cases. Limits specify the thermal, entrainment, transfer and source models still open.
 
 The four remaining points and the numbered full-pass work above stay open.
+
+### FLUID-01 Divergence-free SPH
+
+- Point 5. `packages/physics/tests/coupling/dfsph-transaction.test.js` drives the shipped native CFL failure and a malformed real rigid-body port. Particle, warm-start, impact, receipt and clock state stay exact in plain and shared memory. The same parcel ticket retries, and both extremes of the algebraic cubic scale give the finite independent two-particle density.
+- Point 7. `packages/physics/tests/dfsph.browser.mjs` lifts a real kinematic sluice at frame 12 and compares its matched held-gate take. At frame 44, the released front is 1.644 m with 381 particles past the gauge. The held front is 0.328 m with zero beyond it. Both retain 77.175 kg. WebGPU and WebGL2 each reproduce all 3,389,565 snapshot bytes and the full rendered frame through hold, restore, replay and rewind.
+- Point 8. `packages/physics/tests/dfsph-lab.mjs` now derives the measured bound from six and nine paired runs in Martin–Moyce Table 2. The refined surge falls within the measured and timing allowances. The 12-across case still runs ahead, and the refined drop period remains 7.0% above Rayleigh. [Limits and source](limits.md#divergence-free-particle-liquid-fluid-01).
+
+Independent validation beyond the narrow-channel release and scaling of one shared native solve across workers remain open.

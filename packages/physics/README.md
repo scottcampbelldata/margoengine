@@ -9572,6 +9572,9 @@ A negative volume of the same magnitude withdraws the indicated row and returns 
 opposite momentum. Receipts use a zero volume when the requested row or capacity is unavailable.
 The other endpoint reserves each transfer and settles it once from the matching receipt. Outgoing transfers
 may change other particle row indices. Read the current particle field before requesting another batch.
+An invalid port or refused native step preserves DFSPH's last accepted particles, warm start,
+receipt and impact. The same ticket can be corrected and retried. Restore the preceding whole-world
+snapshot when a staggered partner has already advanced.
 In the [wet-cell integration test](tests/coupling/dfsph-hydro.test.js), a live shallow-water solver applies
 the matching signed volume through its inflow and horizontal momentum through its forcing field on the
 same tick. Vertical momentum stays in the receipt ledger. Keep donor and receiver cells wet throughout

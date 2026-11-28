@@ -11182,7 +11182,8 @@ the actual recurrence partitions. Elapsed-time speed depends on grid size and ho
 
 ### Divergence-free particle liquid (FLUID-01)
 
-The DFSPH entry measures 8,526 B gzip. The plain and shared native assets measure 36,539 and 36,533 B raw, and 14,808 and 14,802 B gzip.
+The DFSPH entry measures 8,496 B gzip under its 8,752 B ceiling. The plain and shared native assets
+measure 36,955 and 36,949 B raw, and 14,923 and 14,919 B gzip.
 
 The solver advances one liquid with a uniform rest density and particle mass. Its two pressure passes
 remove compression and positive divergence. Tolerances describe average residuals and the actual residuals
@@ -11225,10 +11226,26 @@ closed 1 m² periodic wet cell, with reciprocal volume and horizontal momentum a
 vertical ledger. Production wet/dry cells and the breaking crest need owner-side reservation and receipt
 of applied fluxes.
 
+Each step preserves the accessible accepted particle and warm-start rows before applying a parcel or
+running the native solve. The local recovery bank takes 464 B for each active or incoming row that could
+change, plus work counters, rigid reactions and the optional impact and parcel receipts. A rejected
+native step restores these arrays and the ticket clock. A staggered partner's accepted step still needs
+whole-world restore. The signed origin is taken from the live host on init and export.
+
 The integrated cubic-kernel colour energy equals the prescribed surface tension per flat area.
 The measured quadrupole period of a 20.10 mm free water drop is 0.885 s, compared with the
 0.742 s Rayleigh limit for the same density, tension and rest volume. The separated surface
 energy and pressure updates need more validation for shape frequencies.
+At 7,208 particles the computed period is 0.7865 s versus 0.7352 s for the analytic limit, a 7.0%
+error. The analytic comparator uses the droplet's discrete rest volume. For Martin–Moyce, the
+refined accurate narrow-channel result reaches the two stations in normalized intervals
+0.67169 and 1.18572. The observed within-run ranges are 0.71–0.83 and 1.19–1.47. The sum of
+the printed table precision, film-frame quantization and solver crossing brackets gives a
+0.14897 allowance at each end. At the 12-particle resolution with capillarity, accurate
+gives 0.60252 and 1.01815, with the second outside its lower bound. The model omits the moving
+gate and uses a flush narrow channel where the original receiver was slightly wider.
+[Primary table](https://www.math.ntu.edu.tw/~shyue/orch08/benchmarks/lowmach/broken-dam/91519.pdf) ·
+[Comparison](../packages/physics/tests/dfsph-lab.mjs).
 The optional layout-1 hard-contact impact record is 56 B per solver. It combines hard contacts
 within each tick at one energy-weighted position and substep arrival time. The value in joules is the
 dissipated mechanical energy. Bubble geometry, gas resonance and acoustic radiation are separate models.

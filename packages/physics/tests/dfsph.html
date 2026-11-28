@@ -5,13 +5,15 @@
 <script type="module">
   import { createStage } from '/packages/stage/dist/index.js';
   import { ParticleLiquid } from '/packages/water/dist/liquid.js';
-  import { PhysicsWorld, worldMemory } from '/packages/physics/dist/world.js';
+  import { Physics } from '/packages/physics/dist/index.js';
+  import { PhysicsWorld, RigidSolver, worldMemory } from '/packages/physics/dist/world.js';
   import { DfsphSolver } from '/packages/physics/dist/dfsph.js';
 
+  const width = 720, height = 405;
   const errors = [];
   const stage = await createStage(document.querySelector('canvas'), {
-    controls: false, autoStart: false, background: '#a9bdc2', exactSize: [720, 405],
-    camera: { position: [1.25, 0.78, 1.85], target: [0.94, 0.24, 0.17], near: 0.05, far: 6 },
+    controls: false, autoStart: false, background: '#a9bdc2', exactSize: [width, height],
+    camera: { position: [1.32, 1.23, 2.67], target: [0.94, 0.68, 0.17], fov: 48, near: 0.05, far: 6 },
     onError: error => errors.push(String(error.message ?? error)),
   });
   stage.box({ size: [2.37, 0.1, 0.76], position: [1.00, -0.05, 0.15], color: '#788286', roughness: 0.8 });
@@ -19,31 +21,113 @@
   stage.box({ size: [0.07, 0.72, 0.42], position: [-0.035, 0.36, 0.14], color: '#697274', roughness: 0.67 });
   const obstruction = { centre: [1.02, 0.09, 0.18], halfExtents: [0.06, 0.09, 0.095] };
   stage.box({ size: obstruction.halfExtents.map(x => 2 * x), position: obstruction.centre, color: '#756758', roughness: 0.65 });
+  const sill = [0.381, 0.39, 0.175];
+  const gateHalfExtents = [0.027, 0.39, 0.215];
+  const stroke = 0.85;
+  const openingFrames = 10;
+  const gateMesh = stage.box({
+    size: gateHalfExtents.map(x => 2 * x), position: sill, color: '#947954', roughness: 0.53,
+  });
 
   const memory = worldMemory(true);
   const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, memory });
-  const dfsph = await DfsphSolver.load(memory);
+  const [dfsph] = await Promise.all([
+    DfsphSolver.load(memory, { rigid: true }),
+    Physics.load({ threads: true }),
+  ]);
+  const rigid = new Physics(null, { arena: world.arena, fixedTimestep: 1 / 60, substeps: 1 });
+  const gate = rigid.addBody(null, {
+    type: 'kinematicPosition', position: sill,
+    colliders: { shape: 'box', halfExtents: gateHalfExtents, sensor: true },
+  });
   const spacing = 0.035;
+  const cell = [-8, 2, 5];
   const initial = [];
   for (let x = 0; x < 10; x++) for (let y = 0; y < 18; y++) for (let z = 0; z < 10; z++)
     initial.push({ position: [(x + .5) * spacing, (y + .5) * spacing, (z + .5) * spacing] });
-  world.add(dfsph, { spacing, particles: initial, bounds: [[0, 0, 0], [2.0, 1.1, 0.35]], boundaries: [obstruction], profile: 'interactive', surfaceTension: 0.07274 });
+  world.add(new RigidSolver(), { physics: rigid, capacity: rigid.kernel.capacity }, cell);
+  world.add(dfsph, {
+    spacing, particles: initial, bounds: [[0, 0, 0], [2.0, 1.1, 0.35]],
+    boundaries: [obstruction, { body: gate.row, halfExtents: gateHalfExtents }],
+    profile: 'interactive', surfaceTension: 0.07274,
+  }, cell);
+  world.couple(['rigid', dfsph.id], 'staggered');
   const positions = new Float32Array(3 * initial.length);
   dfsph.positions(positions);
   const liquid = ParticleLiquid.attach(stage.engine, {
     particles: { positions }, radius: 0.72 * spacing, absorption: [2.5, 0.43, 0.16],
   });
 
-  window.dfsphFrame = async frame => {
-    world.advance(frame);
+  const gpu = stage.engine.gpu;
+  const target = gpu.createTexture({
+    size: [width, height], format: 'rgba8unorm',
+    usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+  });
+  const bytesPerRow = Math.ceil(width * 4 / 256) * 256;
+  const readback = gpu.createBuffer({
+    size: bytesPerRow * height, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+  });
+  const view = { camera: stage.engine.camera, viewport: [0, 0, 1, 1], target: { color: target } };
+  const capture = document.createElement('canvas');
+  capture.width = width;
+  capture.height = height;
+  const capturePixels = capture.getContext('2d');
+
+  world.advance(0);
+  let acceptedFrame = 0;
+  const checkpoints = new Map([['initial', { frame: 0, bytes: world.takeSnapshot().bytes }]]);
+  window.dfsphFrame = async ({ frame, releaseFrame, restore, save, compare }) => {
+    if (restore) {
+      const mark = checkpoints.get(restore);
+      world.restoreSnapshot(mark.bytes);
+      acceptedFrame = mark.frame;
+    }
+    for (let next = acceptedFrame + 1; next <= frame; next++) {
+      const progress = Math.max(0, Math.min(1, (next - releaseFrame) / openingFrames));
+      const lift = stroke * progress * progress * (3 - 2 * progress);
+      gate.setNextPosition([sill[0], sill[1] + lift, sill[2]]);
+      world.advance(next);
+      acceptedFrame = next;
+    }
+    const snapshot = world.takeSnapshot();
+    if (save) checkpoints.set(save, { frame, bytes: snapshot.bytes });
+    if (compare) {
+      const expected = checkpoints.get(compare).bytes;
+      if (snapshot.bytes.length !== expected.length || !snapshot.bytes.every((byte, i) => byte === expected[i]))
+        throw new Error('DFSPH accepted world bytes differ from the saved ' + compare + ' frame.');
+    }
+    const gatePosition = gate.position;
+    gateMesh.setPosition(gatePosition);
     dfsph.positions(positions);
     liquid.update();
-    await stage.engine.render({ delta: 0 });
-    await stage.engine.render({ delta: 0 });
-    let front = 0;
-    for (let i = 0; i < positions.length; i += 3) front = Math.max(front, positions[i]);
-    return { front, mass: dfsph.mass, points: dfsph.statistics.particles, stats: liquid.frameStats,
-      errors, shared: memory.buffer instanceof SharedArrayBuffer };
+    await stage.engine.render({ delta: 0, views: [view] });
+    await stage.engine.render({ delta: 0, views: [view] });
+    const encoder = gpu.createCommandEncoder();
+    encoder.copyTextureToBuffer({ texture: target }, { buffer: readback, bytesPerRow }, [width, height]);
+    gpu.queue.submit([encoder.finish()]);
+    await readback.mapAsync(GPUMapMode.READ);
+    const padded = new Uint8Array(readback.getMappedRange());
+    const rgba = new Uint8ClampedArray(width * height * 4);
+    for (let y = 0; y < height; y++) {
+      const offset = y * bytesPerRow;
+      rgba.set(padded.subarray(offset, offset + width * 4), y * width * 4);
+    }
+    readback.unmap();
+    capturePixels.putImageData(new ImageData(rgba, width, height), 0, 0);
+    let front = 0, beyondGauge = 0;
+    for (let i = 0; i < positions.length; i += 3) {
+      front = Math.max(front, positions[i]);
+      if (positions[i] > 0.8) beyondGauge++;
+    }
+    return {
+      front, beyondGauge, gatePosition, drawnGate: [gateMesh.position.x, gateMesh.position.y, gateMesh.position.z],
+      gateUpstreamFace: sill[0] - gateHalfExtents[0],
+      mass: dfsph.mass, points: dfsph.statistics.particles, stats: liquid.frameStats,
+      cell: world.fields.port(dfsph.particleField.name).cell, snapshot: snapshot.hash, snapshotBytes: snapshot.bytes.length,
+      errors, shared: memory.buffer instanceof SharedArrayBuffer, image: capture.toDataURL('image/png').split(',')[1],
+    };
   };
-  window.closeDfsph = () => { liquid.dispose(); stage.dispose(); };
+  window.closeDfsph = () => {
+    readback.destroy(); target.destroy(); liquid.dispose(); rigid.dispose(); stage.dispose();
+  };
 </script></body></html>

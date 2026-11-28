@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22217641,
+  "total": 22218257,
   "history": [
     {
       "date": "2026-10-24",
@@ -16200,6 +16200,12 @@
       "commit": "pending",
       "reason": "physics/ship 36,832 -> 36,908 B: the crew's righting moment (ORC eq. 4.30) and the rated mainsail area; a split would put 76 B of the VPP's heel balance in another entry",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "fluid-01-transactional-step",
+      "reason": "FLUID-01 @margoengine/physics/dfsph 7880 to 8496 B gzip, ceiling 8136 to 8752 B. Preserve particle and receipt banks on a rejected native step, and validate borrowed input in its owning memory. A split would duplicate field and arena access.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17078,7 +17084,7 @@
     "@margoengine/physics/crush": 25099,
     "@margoengine/physics/debug-view": 1965,
     "@margoengine/physics/decomposition": 11487,
-    "@margoengine/physics/dfsph": 8136,
+    "@margoengine/physics/dfsph": 8752,
     "@margoengine/physics/drainage-fog": 8025,
     "@margoengine/physics/earth": 3456,
     "@margoengine/physics/entry": 14608,

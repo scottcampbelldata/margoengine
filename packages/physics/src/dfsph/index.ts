@@ -204,13 +204,13 @@ type State = {
 
 function whole(value: number, minimum: number, label: string): number {
   if (!Number.isSafeInteger(value) || value < minimum)
-    throw new RangeError(`${label} is outside its range. Pass an integer of at least ${minimum}.`);
+    throw new MargoError('state', `${label} is outside its range. Pass an integer of at least ${minimum}.`);
   return value;
 }
 
 function fraction(value: number, label: string, maximum = 1): number {
   if (!Number.isFinite(value) || value < 0 || value > maximum)
-    throw new RangeError(`${label} is out of range. Pass a value between zero and ${maximum}.`);
+    throw new MargoError('state', `${label} is out of range. Pass a value between zero and ${maximum}.`);
   return value;
 }
 
@@ -226,6 +226,39 @@ function cubicWeight(x: number, y: number, z: number): number {
 const numbers = (state: State, region: Region) => regionWords(state.host.memory, region) as Float64Array;
 const xyz = (values: Float64Array, at: number): Vec3 => [values[at]!, values[at + 1]!, values[at + 2]!];
 
+type ParcelBatch = {
+  readonly tick: number;
+  readonly requests: ReturnType<typeof getParcels>;
+};
+
+function portMemory(
+  state: State,
+  port: Port,
+  type: 'f32' | 'f64',
+  layout: number,
+  words: number,
+  fix: string,
+): WebAssembly.Memory {
+  const { region, cell } = port;
+  const size = type === 'f32' ? Float32Array.BYTES_PER_ELEMENT : Float64Array.BYTES_PER_ELEMENT;
+  const memory = region?.memory ?? state.host.memory;
+  if (
+    region?.type !== type ||
+    region.layout !== layout ||
+    region.byteLength !== words * size ||
+    !Number.isSafeInteger(region.byteOffset) ||
+    region.byteOffset < 0 ||
+    region.byteOffset % size !== 0 ||
+    !(memory instanceof WebAssembly.Memory) ||
+    region.byteOffset + region.byteLength > memory.buffer.byteLength ||
+    !Array.isArray(cell) ||
+    cell.length !== 3 ||
+    !cell.every((value) => Number.isInteger(value) && Math.abs(value) < 2147483648)
+  )
+    throw new MargoError('state', fix);
+  return memory;
+}
+
 /** Clocked, native divergence-free SPH with independent density and velocity-divergence pressure. */
 export class DfsphSolver implements Solver<DfsphParams> {
   readonly particleField: FieldDescriptor;
@@ -234,7 +267,7 @@ export class DfsphSolver implements Solver<DfsphParams> {
   /** Present when parcelCapacity is positive. Install the other endpoint at the same dyadic rate. */
   readonly parcelFields?: DfsphParcelFields;
   private state?: State;
-  private cell: Cell = ZERO;
+  private previous = new Float64Array(0);
 
   private constructor(
     readonly id: string,
@@ -268,7 +301,7 @@ export class DfsphSolver implements Solver<DfsphParams> {
   static async load(memory: WebAssembly.Memory, options: DfsphOptions = {}): Promise<DfsphSolver> {
     const rate = whole(options.rate ?? 0, 0, 'DFSPH rate');
     if (rate > 7)
-      throw new RangeError('DFSPH rate level is outside the world clock. Choose a dyadic level from 0 to 7.');
+      throw new MargoError('state', 'DFSPH rate level is outside the world clock. Choose a dyadic level from 0 to 7.');
     const modal = options.modalContactField;
     if (
       modal &&
@@ -277,7 +310,10 @@ export class DfsphSolver implements Solver<DfsphParams> {
         modal.unit !== 'N s, W, W m/s, W, W m/s' ||
         modal.centring !== 'cell')
     )
-      throw new TypeError('DFSPH modal output requires a compatible field. Pass the ModalSoundSolver contactField.');
+      throw new MargoError(
+        'state',
+        'DFSPH modal output requires a compatible field. Pass the ModalSoundSolver contactField.',
+      );
     const module = await loadDfsphKernel(memory, options.signal);
     return new DfsphSolver(
       options.id ?? 'dfsph',
@@ -323,10 +359,13 @@ export class DfsphSolver implements Solver<DfsphParams> {
     for (let k = 0; k < 3; k++) {
       const span = upper[k]! - lower[k]!;
       if (!Number.isFinite(span) || span < 2 * radius)
-        throw new RangeError('DFSPH bounds cannot hold a particle. Widen the bounds or reduce the contact radius.');
+        throw new MargoError(
+          'state',
+          'DFSPH bounds cannot hold a particle. Widen the bounds or reduce the contact radius.',
+        );
     }
     if (params.profile !== undefined && params.profile !== 'interactive' && params.profile !== 'accurate')
-      throw new TypeError('DFSPH profile is unknown. Choose interactive or accurate.');
+      throw new MargoError('state', 'DFSPH profile is unknown. Choose interactive or accurate.');
     const interactive = params.profile === 'interactive';
     const densityIterations = whole(params.densityIterations ?? (interactive ? 12 : 40), 1, 'DFSPH density iterations');
     const divergenceIterations = whole(
@@ -340,15 +379,15 @@ export class DfsphSolver implements Solver<DfsphParams> {
       'DFSPH viscosity iterations',
     );
     if (Math.max(densityIterations, divergenceIterations, viscosityIterations) >= 0x1_0000_0000)
-      throw new RangeError('DFSPH iteration count exceeds wasm32. Pass a count below 2³².');
+      throw new MargoError('state', 'DFSPH iteration count exceeds wasm32. Pass a count below 2³².');
     const viscosity = fraction(params.viscosity ?? 0.000001, 'DFSPH kinematic viscosity', Number.MAX_VALUE);
     if (!Number.isFinite(viscosity / (support * support)))
-      throw new RangeError('DFSPH viscosity scale overflows. Reduce viscosity or increase kernel support.');
+      throw new MargoError('state', 'DFSPH viscosity scale overflows. Reduce viscosity or increase kernel support.');
     if (params.wallKernel !== undefined && params.wallKernel !== 'lattice' && params.wallKernel !== 'analytic')
-      throw new TypeError('DFSPH wall kernel is unknown. Choose lattice or analytic.');
+      throw new MargoError('state', 'DFSPH wall kernel is unknown. Choose lattice or analytic.');
     const walls = params.walls ?? [true, true, true, true, true, true];
     if (walls.length !== 6 || !walls.every((value) => typeof value === 'boolean'))
-      throw new TypeError('DFSPH walls must name six faces. Pass six boolean values in min/max XYZ order.');
+      throw new MargoError('state', 'DFSPH walls must name six faces. Pass six boolean values in min/max XYZ order.');
     const mask = walls.reduce((flags, closed, index) => flags + (closed ? 1 << index : 0), 0);
     const boundaries = params.boundaries ?? [];
     const rows = boundaries.flatMap(({ body }) => (body === undefined ? [] : [body]));
@@ -377,7 +416,8 @@ export class DfsphSolver implements Solver<DfsphParams> {
       4 * (bucketCount * BUCKET_WORDS + 2 * (capacity + sampleCount)) +
       this.parcelCapacity * DFSPH_PARCEL_WORDS * 8;
     if (bytes >= MAX_MEMORY_PAGES * 65536)
-      throw new RangeError(
+      throw new MargoError(
+        'state',
         'DFSPH grid and state exceed the wasm32 arena. Reserve fewer points or use coarser boundary sampling.',
       );
     const ratio = support / spacing;
@@ -488,17 +528,22 @@ export class DfsphSolver implements Solver<DfsphParams> {
   private updateBoundaries(port: Port | undefined): void {
     const state = this.ready();
     if (!state.surfaces.length) return;
-    if (
+    const memory =
       port &&
-      (port.region.type !== 'f32' ||
-        port.region.layout !== 2 ||
-        port.region.byteLength !== state.bodyCapacity * BODY_WORDS * 4)
-    )
+      portMemory(
+        state,
+        port,
+        'f32',
+        2,
+        state.bodyCapacity * BODY_WORDS,
+        'DFSPH cannot read this bodies port. Use aligned finite body rows of the same capacity as the layout-2 RigidSolver.',
+      );
+    const bodies = port && (regionWords(memory!, port.region) as Float32Array);
+    if (bodies && !bodies.every(Number.isFinite))
       throw new MargoError(
         'state',
-        'DFSPH cannot read this bodies port. Use the same body capacity as the layout-2 RigidSolver.',
+        'Publish only finite body poses, velocities and mobility to the DFSPH boundary solver.',
       );
-    const bodies = port && (regionWords(state.host.memory, port.region) as Float32Array);
     const mobility = numbers(state, state.bodyMobility);
     if (bodies) {
       for (let row = 0; row < state.bodyCapacity; row++) {
@@ -506,15 +551,15 @@ export class DfsphSolver implements Solver<DfsphParams> {
         mobility.set(bodies.subarray(at, at + 7), row * BODY_MOBILITY_WORDS);
       }
     } else mobility.fill(0);
-    writeBoundaries(
-      state.surfaces,
-      numbers(state, state.shapes),
-      numbers(state, state.boundary),
-      bodies,
-      this.cell,
-      port?.cell ?? this.cell,
-      state.cellSize,
-    );
+    const cell = state.host.cell;
+    const shapes = numbers(state, state.shapes);
+    const boundary = numbers(state, state.boundary);
+    writeBoundaries(state.surfaces, shapes, boundary, bodies, cell, port?.cell ?? cell, state.cellSize);
+    if (!shapes.every(Number.isFinite) || !boundary.every(Number.isFinite))
+      throw new MargoError(
+        'state',
+        'Move the DFSPH boundary closer to its world cell or use finite resolved boundary dimensions.',
+      );
   }
 
   private run(dt: number): void {
@@ -552,29 +597,50 @@ export class DfsphSolver implements Solver<DfsphParams> {
       );
     if (state.impact && !numbers(state, state.impact).every(Number.isFinite))
       throw new MargoError('failed', 'DFSPH impact energy exceeds float64. Reduce particle mass or contact speed.');
+    if (!numbers(state, state.stats).every(Number.isFinite) || !numbers(state, state.impulses).every(Number.isFinite))
+      throw new MargoError(
+        'failed',
+        'DFSPH work or rigid impulse exceeds float64. Reduce particle mass, speed or step duration.',
+      );
   }
 
-  private applyParcels(input: Port | undefined): void {
+  private parcelBatch(input: Port | undefined): ParcelBatch | undefined {
     const state = this.ready();
     if (!state.parcels || !input) return;
     const { region, tick, cell } = input;
     const clock = numbers(state, state.parcels.clock);
+    if (!Number.isSafeInteger(tick) || tick < -1)
+      throw new MargoError('state', 'Publish the DFSPH parcel request at a valid whole producer tick.');
     if (tick <= clock[0]!) return;
-    if (
-      region.layout !== DFSPH_PARCEL_LAYOUT ||
-      region.type !== 'f64' ||
-      region.byteLength !== this.parcelCapacity * DFSPH_PARCEL_WORDS * 8
-    )
-      throw new MargoError(
-        'state',
-        'Incompatible DFSPH parcel requests. Provide the configured number of layout-1 f64 parcel rows.',
-      );
+    const memory = portMemory(
+      state,
+      input,
+      'f64',
+      DFSPH_PARCEL_LAYOUT,
+      this.parcelCapacity * DFSPH_PARCEL_WORDS,
+      'Incompatible DFSPH parcel requests. Provide the configured number of aligned layout-1 f64 parcel rows in a signed world cell.',
+    );
+    const own = state.host.cell;
     const shift: Cell = [
-      (cell[0] - this.cell[0]) * state.cellSize,
-      (cell[1] - this.cell[1]) * state.cellSize,
-      (cell[2] - this.cell[2]) * state.cellSize,
+      (cell[0] - own[0]) * state.cellSize,
+      (cell[1] - own[1]) * state.cellSize,
+      (cell[2] - own[2]) * state.cellSize,
     ];
-    const requests = getParcels(numbers(state, region), state.volume, state.mass, shift, clock[1]!);
+    const requests = getParcels(
+      regionWords(memory, region) as Float64Array,
+      state.volume,
+      state.mass,
+      shift,
+      clock[1]!,
+    );
+    return { tick, requests };
+  }
+
+  private applyParcels(batch: ParcelBatch | undefined): void {
+    const state = this.ready();
+    if (!batch || !state.parcels) return;
+    const { tick, requests } = batch;
+    const clock = numbers(state, state.parcels.clock);
     if (requests.length) {
       const receipts = numbers(state, state.parcels.receipts);
       const stats = numbers(state, state.stats);
@@ -595,11 +661,43 @@ export class DfsphSolver implements Solver<DfsphParams> {
   }
 
   step(context: StepContext, dt: number): void {
-    this.cell = context.cell;
-    if (this.parcelFields) this.applyParcels(context.inputs.get(this.parcelFields.requests.name));
-    this.updateBoundaries(context.inputs.get(BODIES_FIELD.name));
-    this.run(dt);
     const state = this.ready();
+    if (!(dt > 0 && Number.isFinite(dt))) throw new MargoError('state', 'Use a positive finite world step for DFSPH.');
+    const batch = this.parcelFields && this.parcelBatch(context.inputs.get(this.parcelFields.requests.name));
+    // The native passes and parcel stage work in place. Preserve only the rows they can write
+    // until the whole step is accepted, including warm starts and the request watermark.
+    const active = numbers(state, state.stats)[0]!;
+    const arrivals = batch?.requests.filter((request) => request.volume > 0).length ?? 0;
+    const rows = Math.min(active + arrivals, state.capacity);
+    const regions: Array<readonly [Region, number]> = [
+      [state.points, rows * DFSPH_PARTICLE_WORDS],
+      [state.scratch, rows * WORK_WORDS],
+      [state.stats, STATS_WORDS],
+      [state.impulses, state.impulses.byteLength / Float64Array.BYTES_PER_ELEMENT],
+    ];
+    if (state.impact) regions.push([state.impact, DFSPH_IMPACT_WORDS]);
+    if (batch && state.parcels)
+      regions.push([state.parcels.clock, 2], [state.parcels.receipts, this.parcelCapacity * DFSPH_PARCEL_WORDS]);
+    const size = regions.reduce((sum, [, count]) => sum + count, 0);
+    if (size > this.previous.length) this.previous = new Float64Array(size);
+    let offset = 0;
+    for (const [region, count] of regions) {
+      this.previous.set(numbers(state, region).subarray(0, count), offset);
+      offset += count;
+    }
+    try {
+      this.applyParcels(batch);
+      this.updateBoundaries(context.inputs.get(BODIES_FIELD.name));
+      this.run(dt);
+    } catch (error) {
+      offset = 0;
+      for (const [region, count] of regions) {
+        numbers(state, region).set(this.previous.subarray(offset, offset + count));
+        offset += count;
+      }
+      throw error;
+    }
+    // The audio impulse has no rejection path and is published after the native state is accepted.
     if (state.modal) numbers(state, state.modal)[0] = numbers(state, state.stats)[9]!;
   }
 
@@ -607,14 +705,15 @@ export class DfsphSolver implements Solver<DfsphParams> {
 
   exportPorts(tick: number): readonly Port[] {
     const state = this.ready();
-    const ports = [{ field: this.particleField.name, region: state.points, tick, cell: this.cell }];
-    if (this.rigid) ports.push({ field: BODY_IMPULSES_FIELD.name, region: state.impulses, tick, cell: this.cell });
+    const cell = state.host.cell;
+    const ports = [{ field: this.particleField.name, region: state.points, tick, cell }];
+    if (this.rigid) ports.push({ field: BODY_IMPULSES_FIELD.name, region: state.impulses, tick, cell });
     if (state.modal && this.modalContactField)
-      ports.push({ field: this.modalContactField.name, region: state.modal, tick, cell: this.cell });
+      ports.push({ field: this.modalContactField.name, region: state.modal, tick, cell });
     if (this.impactField && state.impact)
-      ports.push({ field: this.impactField.name, region: state.impact, tick, cell: this.cell });
+      ports.push({ field: this.impactField.name, region: state.impact, tick, cell });
     if (this.parcelFields && state.parcels)
-      ports.push({ field: this.parcelFields.receipts.name, region: state.parcels.receipts, tick, cell: this.cell });
+      ports.push({ field: this.parcelFields.receipts.name, region: state.parcels.receipts, tick, cell });
     return ports;
   }
 
@@ -662,7 +761,7 @@ export class DfsphSolver implements Solver<DfsphParams> {
   sample(index: number): DfsphReading {
     const state = this.ready();
     if (!Number.isSafeInteger(index) || index < 0 || index >= numbers(state, state.stats)[0]!)
-      throw new RangeError('DFSPH point is outside the active rows. Choose a valid sample index.');
+      throw new MargoError('state', 'DFSPH point is outside the active rows. Choose a valid sample index.');
     const out = numbers(state, state.points);
     const at = index * DFSPH_PARTICLE_WORDS;
     return { position: xyz(out, at), velocity: xyz(out, at + 3), density: out[at + 6]!, mass: out[at + 7]! };
@@ -674,7 +773,7 @@ export class DfsphSolver implements Solver<DfsphParams> {
     const count = numbers(state, state.stats)[0]!;
     const buffer = out ?? new Float32Array(count * 3);
     if (buffer.length < count * 3)
-      throw new RangeError('DFSPH position buffer is too short. Provide three floats per active point.');
+      throw new MargoError('state', 'DFSPH position buffer is too short. Provide three floats per active point.');
     const rows = numbers(state, state.points);
     for (let i = 0; i < count; i++) {
       const from = i * DFSPH_PARTICLE_WORDS;
