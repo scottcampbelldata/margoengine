@@ -1894,6 +1894,7 @@ The observed wave amplitudes and wake angles, free advancing hull, current gradi
 
 #### SEA-04 full audit evidence in progress
 
+- Eight-point standard, point 4 in part (`c85f20d118`). `coupling/sea04-dfsph-parcels.test.js` checks signed local water reservation, matching particle receipts, both horizontal mean impulses, real Doppler propagation, scalar and native agreement, and signed-cell replay. The closed basin volume and momentum residuals are 1.07e−14 m³ and 1.25e−14 kg·m/s. Varying mean transport and cross-solver failure recovery remain open.
 - Eight-point standard, point 4 in part (`236c60471e`). `coupling/sea04-wave-action.test.js` passes the live SEA-01 ↔ SEA-04 exchange for a normal 1 Hz bin. The finite wall returns 99.903% and the sponge absorbs 98.165% of its accepted action. `coupling/sea04-wave-action-outlet.test.js` checks the opposed-bin credit, lossless outgoing carry and replay. `coupling/sea04-wave-action-aperture.test.js` checks independently derived standing heights and open-face work. General directional and multi-frequency exchange remains open.
 
 - Item 2 in part (`8d08de9d04`). `packages/water/test/first-wake-archive.mjs` validates the original source, authored asset hashes, clocks, accepted height and obstruction data on both renderers, and verifies the existing First Wake captures lack stern resolution. The resolved advancing hull and missing FW-5 ticks remain open.
