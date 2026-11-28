@@ -156,17 +156,16 @@ fn incident(panel: &Panel, direction: (f64, f64), k: f64, depth: f64) -> Complex
         * (1.0 / denominator)
 }
 
-/// Assemble the boundary integral at one frequency. Matrices use body axes and moments about `reference`.
-/// The pressure factors (density, frequency, gravity) are applied once in the caller.
-fn coefficients(
+/// The panels, assembled and solved at one frequency: each panel and its potentials, `AXES` radiation columns for unit
+/// velocity in the body axes about `reference`, then one diffraction column per heading.
+fn solved(
     vertices: &[f64],
     reference: Vector,
     wavenumber: f64,
     depth: f64,
     directions: &[f64],
-    output: &mut [f64],
     work: &mut EliminationWork,
-) -> bool {
+) -> Option<(Vec<Panel>, Vec<Complex>, usize)> {
     let n = vertices.len() / 9;
     let mut panels = Vec::with_capacity(n);
     let mut extent = 0.0_f64;
@@ -176,9 +175,7 @@ fn coefficients(
             coordinates(&row[3..]),
             coordinates(&row[6..]),
         ];
-        let Some(panel) = Panel::new(points, reference) else {
-            return false;
-        };
+        let panel = Panel::new(points, reference)?;
         extent = extent.max((panel.centre - reference).length());
         panels.push(panel);
     }
@@ -215,8 +212,28 @@ fn coefficients(
         }
     }
     if !solve(&mut matrix, &mut right, n, columns, work) {
-        return false;
+        return None;
     }
+    Some((panels, right, columns))
+}
+
+/// Assemble the boundary integral at one frequency. Matrices use body axes and moments about `reference`.
+/// The pressure factors (density, frequency, gravity) are applied once in the caller.
+fn coefficients(
+    vertices: &[f64],
+    reference: Vector,
+    wavenumber: f64,
+    depth: f64,
+    directions: &[f64],
+    output: &mut [f64],
+    work: &mut EliminationWork,
+) -> bool {
+    let Some((panels, right, columns)) =
+        solved(vertices, reference, wavenumber, depth, directions, work)
+    else {
+        return false;
+    };
+    let headings = columns - AXES;
     output.fill(0.0);
     for (i, panel) in panels.iter().enumerate() {
         for row in 0..AXES {
@@ -226,7 +243,7 @@ fn coefficients(
                 output[row * AXES + col] += weight * phi.re;
                 output[MATRIX + row * AXES + col] += weight * phi.im;
             }
-            for h in 0..headings.len() {
+            for h in 0..headings {
                 let phi = right[i * columns + AXES + h];
                 let at = 2 * (MATRIX + h * AXES + row);
                 output[at] += weight * phi.re;
@@ -247,6 +264,76 @@ fn coefficients(
         }
     }
     output.iter().all(|value| value.is_finite())
+}
+
+/// The panel potentials themselves, for far-field (Kochin) and near-field drift loads: per panel its centre, outward
+/// normal and area (7 words), then the radiation potentials for unit velocity in the six axes and the diffraction
+/// potential of each heading, as real/imaginary pairs. The same assembly and factorization as `coefficients`.
+fn potentials(
+    vertices: &[f64],
+    reference: Vector,
+    wavenumber: f64,
+    depth: f64,
+    directions: &[f64],
+    output: &mut [f64],
+    work: &mut EliminationWork,
+) -> bool {
+    let Some((panels, right, columns)) =
+        solved(vertices, reference, wavenumber, depth, directions, work)
+    else {
+        return false;
+    };
+    let stride = 7 + 2 * columns;
+    for (i, panel) in panels.iter().enumerate() {
+        let at = i * stride;
+        output[at] = panel.centre.0;
+        output[at + 1] = panel.centre.1;
+        output[at + 2] = panel.centre.2;
+        output[at + 3] = panel.normal.0;
+        output[at + 4] = panel.normal.1;
+        output[at + 5] = panel.normal.2;
+        output[at + 6] = panel.area;
+        for col in 0..columns {
+            let phi = right[i * columns + col];
+            output[at + 7 + 2 * col] = phi.re;
+            output[at + 8 + 2 * col] = phi.im;
+        }
+    }
+    output.iter().all(|value| value.is_finite())
+}
+
+/// # Safety
+/// `points` holds `panels * 9` words, `directions` holds `headings` words and `output` holds
+/// `panels * (7 + 2 * (6 + headings))` words, disjoint from both inputs.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn hull_panel_potentials(
+    points: *const f64,
+    panels: usize,
+    centre_x: f64,
+    centre_y: f64,
+    centre_z: f64,
+    wavenumber: f64,
+    depth: f64,
+    directions: *const f64,
+    headings: usize,
+    output: *mut f64,
+) -> bool {
+    if panels == 0 || panels > MAX_PANELS || headings > MAX_HEADINGS || !wavenumber.is_finite() {
+        return false;
+    }
+    let vertices = unsafe { std::slice::from_raw_parts(points, panels * 9) };
+    let heading_angles = unsafe { std::slice::from_raw_parts(directions, headings) };
+    let result = unsafe { std::slice::from_raw_parts_mut(output, panels * (7 + 2 * (AXES + headings))) };
+    let mut count = EliminationWork::default();
+    potentials(
+        vertices,
+        Vector(centre_x, centre_y, centre_z),
+        wavenumber,
+        depth,
+        heading_angles,
+        result,
+        &mut count,
+    )
 }
 
 #[unsafe(no_mangle)]
