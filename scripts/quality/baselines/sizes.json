@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22216457,
+  "total": 22217641,
   "history": [
     {
       "date": "2026-10-24",
@@ -16194,6 +16194,12 @@
       "commit": "c4d41ab800",
       "reason": "@margoengine/scenes/fauld-blast 10,579 to 11,439 B gzip budget (measured 11,105): the burst reservoir's mud as physics on the film clock (fauld-mud.ts: the Hanbury breach and its granular mud, keyframe snapshots so the shot scrubs back, and the views Water's shallow-surface renderer reads), in place of the GPU flood's forward-only constant source (PA-60). The physics entries load by import() with the mud, so the entry pulls in none of them.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-27",
+      "commit": "pending",
+      "reason": "physics/ship 36,832 -> 36,908 B: the crew's righting moment (ORC eq. 4.30) and the rated mainsail area; a split would put 76 B of the VPP's heel balance in another entry",
+      "grew": 1
     }
   ],
   "items": {
@@ -17117,7 +17123,7 @@
     "@margoengine/physics/seakeeping": 54745,
     "@margoengine/physics/sediment": 8037,
     "@margoengine/physics/seismic": 8556,
-    "@margoengine/physics/ship": 36832,
+    "@margoengine/physics/ship": 38016,
     "@margoengine/physics/snowpack": 8474,
     "@margoengine/physics/soft": 193804,
     "@margoengine/physics/soft base (without soft body kernel (deflated Wasm blueprint and its column table))": 70429,

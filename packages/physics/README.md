@@ -5403,7 +5403,7 @@ world.advance(60 * 30);
 console.log(shell.position[0] > 100); // true: well under way
 ```
 
-Sailing yachts: `yachtWater(hull, speed, heel, leeway)` is a yacht's water forces by the Delft Systematic Yacht Hull Series (Keuning and Katgert's 2008 upright residuary resistance, Keuning and Sonnenberg's 1998 heel, keel, side force and effective span), `yachtSails(rig, awa, aws, heel, flat, reef)` its mainsail's and jib's forces by the ORC's 2023 tables in the heeled rig's plane (a jib larger than the foretriangle, `rig.headsail` m^2, blanketed past 135 degrees by its overlap; `downwind` for the ORC's jib downwind set), and `velocityPrediction(hull, rig, tws, twa)` balances them into its steady speed, heel and leeway, flattening the sails for speed and depowering past `maxHeel` (default 30 degrees); from 60 degrees of true wind it also sails the jib downwind set and, with `rig.spinnaker` (`{area, kind, height}`, ORC's symmetric, asymmetric or poled asymmetric coefficients), the spinnaker, keeping the fastest (`run.set`), as the ORC's configurations do. The hull is the DSYHS's parameters (`{length, beam, draught, volume, waterplane, lcb, lcf, prismatic, midship, keel, rudder}`, LCB and LCF from the bow) and the rig `{I, J, P, E, boom, freeboard, mass, metacentricHeight}`. Under a `SailingSolver` (`{yachts: [{row, hull, rig}], wind}`, the wind a velocity or a flow field of air) the yacht sails on its rigid body: the keel's side force at its centre of lateral resistance and the sails' force at their centre of effort heel it against g m GM sin(phi) (or a HullSolver's, `roll: 'hull'`), and the helm holds `control(i).heading`. Leave out `rig` and give `metacentricHeight` when the sails are another solver's, such as AERO-02's `SailForce` on a cloth lashed to the mast.
+Sailing yachts: `yachtWater(hull, speed, heel, leeway)` is a yacht's water forces by the Delft Systematic Yacht Hull Series (Keuning and Katgert's 2008 upright residuary resistance, Keuning and Sonnenberg's 1998 heel, keel, side force and effective span), `yachtSails(rig, awa, aws, heel, flat, reef)` its mainsail's and jib's forces by the ORC's 2023 tables in the heeled rig's plane (a jib larger than the foretriangle, `rig.headsail` m^2, blanketed past 135 degrees by its overlap; `downwind` for the ORC's jib downwind set), and `velocityPrediction(hull, rig, tws, twa)` balances them into its steady speed, heel and leeway, flattening the sails for speed and depowering past `maxHeel` (default 30 degrees); from 60 degrees of true wind it also sails the jib downwind set and, with `rig.spinnaker` (`{area, kind, height}`, ORC's symmetric, asymmetric or poled asymmetric coefficients), the spinnaker, keeping the fastest (`run.set`), as the ORC's configurations do. The hull is the DSYHS's parameters (`{length, beam, draught, volume, waterplane, lcb, lcf, prismatic, midship, keel, rudder}`, LCB and LCF from the bow) and the rig `{I, J, P, E, boom, freeboard, mass, metacentricHeight}`, with an ORC certificate's rated `mainsail` m^2 (default P E / 2) and `crew: {mass, arm}` sitting out to windward (ORC's eq. 4.30: the helm and trimmer at 0.7 of the greatest half beam, the rest on the rail), which adds mass g arm cos(phi) to the righting moment and moves inboard in light air. Under a `SailingSolver` (`{yachts: [{row, hull, rig}], wind}`, the wind a velocity or a flow field of air) the yacht sails on its rigid body: the keel's side force at its centre of lateral resistance and the sails' force at their centre of effort heel it against g m GM sin(phi) (or a HullSolver's, `roll: 'hull'`), and the helm holds `control(i).heading`. Leave out `rig` and give `metacentricHeight` when the sails are another solver's, such as AERO-02's `SailForce` on a cloth lashed to the mast.
 
 ```ts
 import {velocityPrediction} from 'margoengine/physics/ship';
@@ -5414,6 +5414,19 @@ const hull = {length: 11.9, beam: 3.18, draught: 0.4, volume: 6.05, waterplane: 
 const rig = {I: 16.2, J: 5.1, P: 16.7, E: 5.6, boom: 1.8, freeboard: 1, mass: 6200, metacentricHeight: 2.5};
 const run = velocityPrediction(hull, rig, 12 * 0.514444, Math.PI / 2);
 console.log((run.speed / 0.514444).toFixed(1)); // 8.8
+```
+
+```ts
+import {velocityPrediction} from 'margoengine/physics/ship';
+
+// MIRIAM, a YD-41, by her 2026 ORC certificate (7,041 kg, GM 2.158 m from 265.2 kg m at 1 degree, two crew of 170 kg),
+// close-hauled at 52 degrees in 12 knots: about 8.2 kn at 19 degrees of heel (the certificate: 7.97 kn).
+const hull = {length: 11.9, beam: 3.18, draught: 0.4, volume: 6.05, waterplane: 26.8, lcb: 6.44, lcf: 6.82, prismatic: 0.56, midship: 0.72,
+  keel: {draught: 2.3, volume: 0.25, root: 1.6, tip: 0.9, thickness: 0.12, centre: 0.9}, rudder: {area: 0.9, chord: 0.6, thickness: 0.12}};
+const miriam = {I: 16.2, J: 5.1, P: 16.7, E: 5.6, boom: 1.8, freeboard: 1, mass: 7041, metacentricHeight: 2.158,
+  mainsail: 50.82, headsail: 43.52, crew: {mass: 170, arm: 1.49}};
+const run = velocityPrediction(hull, miriam, 12 * 0.514444, (52 * Math.PI) / 180);
+console.log((run.speed / 0.514444).toFixed(1)); // 8.2
 ```
 
 ```ts

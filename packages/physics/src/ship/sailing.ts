@@ -189,6 +189,15 @@ export interface YachtRig {
   readonly metacentricHeight: number;
   /** The headsail's area, m^2 (default the foretriangle's, I J / 2): a larger one is blanketed by the main past 135 degrees. */
   readonly headsail?: number;
+  /** The mainsail's area, m^2, roach included (an ORC certificate's rated area; default the triangle's, P E / 2). */
+  readonly mainsail?: number;
+  /**
+   * The crew sitting out: its mass, kg, and righting arm, m, so it adds `mass g arm cos(heel)` to the hull's righting moment
+   * (ORC 2023, section 4.4.3: for a crew of n weighing w each, (n - 2) w on the rail at the side deck's mean half beam and
+   * the helm and trimmer at 0.7 of the hull's greatest half beam, eq. 4.30). It sits to windward, and in light air moves
+   * inboard so it never heels the yacht to windward. Default none.
+   */
+  readonly crew?: { readonly mass: number; readonly arm: number };
   /**
    * A spinnaker, set with the main in place of the jib when it is faster (ORC 2023, section 5.2.3): its area, m^2 (ORC's eq.
    * 5.11, SL (SFL + 4 SHW) / 6), its kind (default `'asymmetric'`, tacked on the centreline; `'symmetric'` or
@@ -405,6 +414,7 @@ export function yachtSails(
   const { I, J, P, E, boom, freeboard } = rig ?? ({} as YachtRig),
     fore = 0.5 * I * J,
     headsail = rig?.headsail ?? fore,
+    mainsail = rig?.mainsail ?? 0.5 * P * E,
     spinnaker = rig?.spinnaker;
   if (set === 'spinnaker' && !(spinnaker && spinnaker.area > 0 && Number.isFinite(spinnaker.area)))
     throw shipError(
@@ -412,9 +422,9 @@ export function yachtSails(
     );
   const downwind = set === 'downwind',
     flying = set === 'spinnaker';
-  if (![I, J, P, E, boom, freeboard, headsail].every((v) => v > 0 && Number.isFinite(v)))
+  if (![I, J, P, E, boom, freeboard, headsail, mainsail].every((v) => v > 0 && Number.isFinite(v)))
     throw shipError(
-      `A yacht's rig is {I, J, P, E, boom, freeboard} in metres and its headsail in m^2, above 0 (got ${[I, J, P, E, boom, freeboard, headsail].join(', ')}); pass them.`,
+      `A yacht's rig is {I, J, P, E, boom, freeboard} in metres and its headsail and mainsail in m^2, above 0 (got ${[I, J, P, E, boom, freeboard, headsail, mainsail].join(', ')}); pass them.`,
     );
   // The wind in the heeled rig's plane.
   const a = Math.abs(awa),
@@ -422,7 +432,7 @@ export function yachtSails(
     speed = aws * Math.sqrt(Math.max(0, 1 - sin(a) * sin(a) * sin(heel) * sin(heel))),
     deg = eff / DEG,
     r = Math.max(0.05, Math.min(1, reef)),
-    main = 0.5 * P * E * r,
+    main = mainsail * r,
     jib = flying ? spinnaker!.area * r : (downwind ? 1.064 : 1) * headsail * r,
     ref = main + jib,
     [clm, cdm] = column(MAIN, deg),
@@ -501,7 +511,8 @@ export interface YachtRun {
 
 /**
  * A velocity prediction: the steady speed of a yacht in a true wind `tws` m/s at `twa` rad off its course, its sails
- * flattened for the most speed (ORC's FLAT, 0.42 to 1), heeled where the righting moment m g GM sin(phi) meets the sails'
+ * flattened for the most speed (ORC's FLAT, 0.42 to 1), heeled where the righting moment m g GM sin(phi), with the rig's crew
+ * sitting out, meets the sails'
  * heeling moment and drifting at the leeway where the keel's side force meets the sails'; heeled past `maxHeel` (default
  * 30 degrees, an assumption for a crew that depowers) it flattens and then reefs.
  */
@@ -519,6 +530,9 @@ export function velocityPrediction(
     throw shipError(
       `A yacht's rig has its mass, kg, and metacentric height, m, above 0 (got ${rig?.mass}, ${rig?.metacentricHeight}); pass them.`,
     );
+  const crew = rig.crew;
+  if (crew !== undefined && !(crew.mass >= 0 && crew.arm >= 0 && Number.isFinite(crew.mass * crew.arm)))
+    throw shipError(`A yacht's crew is {mass, arm}, kg and m, 0 or above (got ${crew.mass}, ${crew.arm}); pass them.`);
   // ORC's configurations: the jib, and from 60 degrees of true wind the jib downwind set and (with one) the spinnaker, the
   // fastest kept.
   const predict = (set: YachtSailSet): YachtRun => {
@@ -526,6 +540,7 @@ export function velocityPrediction(
       lateral = hull.draught + 0.45 * (hull.keel.draught - hull.draught),
       // Under a spinnaker the ORC's VPP holds the heel to about 21.5 degrees (section 5.2.3).
       maxHeel = Math.min(fluids.maxHeel ?? 30 * DEG, set === 'spinnaker' ? 21.5 * DEG : Number.POSITIVE_INFINITY),
+      hiking = crew ? crew.mass * g * crew.arm : 0,
       at = (V: number, flat: number, reef = 1) => {
         // The apparent wind on the course, then the heel where the moments meet (iterated: the heel changes the wind).
         const wx = tws * cos(twa) + V,
@@ -535,8 +550,10 @@ export function velocityPrediction(
         let heel = 0,
           sails = yachtSails(rig, awa, aws, heel, flat, reef, fluids, set);
         for (let i = 0; i < 40; i++) {
+          // The crew to windward takes what it can of the sails' moment (moving inboard when that is all of it).
           const moment = sails.heel * (sails.centre + lateral) * cos(heel),
-            s = moment / (rig.mass * g * rig.metacentricHeight),
+            hiked = Math.max(0, moment - hiking * cos(heel)),
+            s = hiked / (rig.mass * g * rig.metacentricHeight),
             next = s >= 1 ? 1.2 : atan2(s, Math.sqrt(1 - s * s));
           if (Math.abs(next - heel) < 1e-7) break;
           heel = 0.5 * (heel + next);

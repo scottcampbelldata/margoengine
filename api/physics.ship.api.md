@@ -814,6 +814,11 @@ export interface YachtRig {
     readonly mass: number;
     readonly metacentricHeight: number;
     readonly headsail?: number;
+    readonly mainsail?: number;
+    readonly crew?: {
+        readonly mass: number;
+        readonly arm: number;
+    };
     readonly spinnaker?: {
         readonly area: number;
         readonly kind?: 'symmetric' | 'asymmetric' | 'asymmetricPole';

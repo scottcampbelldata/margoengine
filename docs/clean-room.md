@@ -18825,7 +18825,9 @@ https://matheo.uliege.be/bitstream/2268.2/8502/1/BORBA%20LABI%20%20Gaetan%20(Sol
 to 17, read: Keuning and Sonnenberg's 1998 heel, keel, side force and effective span), the ORC VPP Documentation 2023,
 https://orc2.orc.org/rules/ORC%20VPP%20Documentation%202023.pdf (section 5, Tables 5.1, 5.4 and 5.7, eqs. 5.34 to 5.48, the No Spinnaker configuration's jib downwind set on p. 45 and the blanketing of sections 5.6.2 and 5.6.3, the spinnakers' Tables 5.6 to 5.8, area eq. 5.11, centre of effort and heel limit of section 5.2.3, read; Teixeira's Tables X-1 and XIII-3, Forsatio's particulars and certificate, read),
 and P. Teixeira, MSc thesis, IST Lisbon (Tables X-2 and XIII-1, read: the YD-41's particulars and its ORC certificate's
-polar, the measurement the test holds). Keuning and Katgert's, Keuning and Sonnenberg's and Hazen's papers themselves were
+polar), the ORC VPP Documentation 2023, section 4.4.3 and eq. 4.30 (the crew's righting moment, read), and MIRIAM's
+2026 ORC double-handed certificate (ORC ref 04410004NQR, read: displacement, righting moment at 1 degree, rated sail
+areas, declared crew and polar, the code comparison the test holds). Keuning and Katgert's, Keuning and Sonnenberg's and Hazen's papers themselves were
 not obtained. No VPP code was read. The heel's effect on the apparent wind, the linear kheff, the depowering order's
 search, putting the keel's side force at its centre of lateral resistance on a rigid body and the critically damped helm
 are this package's own. Proof: `packages/physics/tests/ship.test.js`, "a sailing yacht", and
