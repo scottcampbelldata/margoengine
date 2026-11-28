@@ -1,5 +1,7 @@
 #![cfg_attr(target_arch = "wasm32", no_std)]
 
+mod settle;
+
 #[cfg(target_arch = "wasm32")]
 use core::arch::wasm32::{
     f64x2, f64x2_add, f64x2_extract_lane, f64x2_mul, f64x2_splat, f64x2_sqrt, f64x2_sub,
@@ -148,7 +150,7 @@ fn scaled_mass_ratio(speed: f64, light: f64, heavy: f64, ratio: f64) -> f64 {
     }
 }
 
-fn contact(a: &mut Sphere, b: &mut Sphere, restitution: f64) -> Result<bool, u32> {
+fn geometry(a: &Sphere, b: &Sphere) -> Result<(Vec3, f64, f64), u32> {
     let offset = subtract(b.position, a.position);
     if !finite(offset) {
         return Err(RANGE);
@@ -164,10 +166,15 @@ fn contact(a: &mut Sphere, b: &mut Sphere, restitution: f64) -> Result<bool, u32
     if !distance.is_finite() || !reach.is_finite() {
         return Err(RANGE);
     }
+    let normal = scaled.map(|x| x / length);
+    Ok((normal, distance, reach))
+}
+
+fn contact(a: &mut Sphere, b: &mut Sphere, restitution: f64) -> Result<bool, u32> {
+    let (normal, distance, reach) = geometry(a, b)?;
     if distance > reach {
         return Ok(false);
     }
-    let normal = scaled.map(|x| x / length);
     let speed = relative_speed(a.velocity, b.velocity, normal);
     if !speed.is_finite() {
         return Err(RANGE);
@@ -176,12 +183,25 @@ fn contact(a: &mut Sphere, b: &mut Sphere, restitution: f64) -> Result<bool, u32
         return Ok(false);
     }
 
+    let (first, second) = transfer(a, b, normal, -speed, 1.0 + restitution)?;
+    a.velocity = first;
+    b.velocity = second;
+    Ok(true)
+}
+
+fn transfer(
+    a: &Sphere,
+    b: &Sphere,
+    normal: Vec3,
+    speed_change: f64,
+    restitution_factor: f64,
+) -> Result<(Vec3, Vec3), u32> {
     // Central Newton impact (Baraff, SIGGRAPH course notes, §8.5). The
     // same normal impulse j separates the two particles: -j on A, +j on B.
     let light = a.mass.min(b.mass);
     let heavy = a.mass.max(b.mass);
     let ratio = light / heavy;
-    let light_shift = -speed * ((1.0 + restitution) / (1.0 + ratio));
+    let light_shift = speed_change * (restitution_factor / (1.0 + ratio));
     let impulse = light_shift * light;
     if !light_shift.is_finite() || !impulse.is_finite() {
         return Err(RANGE);
@@ -203,9 +223,7 @@ fn contact(a: &mut Sphere, b: &mut Sphere, restitution: f64) -> Result<bool, u32
     if !finite(next_a) || !finite(next_b) {
         return Err(RANGE);
     }
-    a.velocity = next_a;
-    b.velocity = next_b;
-    Ok(true)
+    Ok((next_a, next_b))
 }
 
 #[repr(C)]

@@ -1282,6 +1282,39 @@ masses in kg. The result owns its new velocity data. Restitution ranges from 0 t
 (`-1` or `1`) along the chosen axis (`0`, `1` or `2`). `dt` is positive seconds. The result gives
 the end pose and velocity, the time of impact when one occurs and the signed reaction impulse on the plane.
 
+### Settling rigid spheres in a tray (`RigidSphereSettlingSolver`)
+
+```ts
+import { RigidSphereSettlingSolver } from '@margoengine/physics/gpu-rigid';
+import { PhysicsWorld } from '@margoengine/physics/world';
+
+using grains = await RigidSphereSettlingSolver.load();
+const world = new PhysicsWorld({ rate: { num: 60, den: 1 } });
+world.add(grains, {
+  spheres: Float32Array.of(-0.125, 0.25, 0, 0.0625, 0.125, 0.375, 0, 0.0625),
+  lower: [-0.5, 0, -0.5], upper: [0.5, 1, 0.5],
+  maxTravel: 0.02,
+});
+world.advance(30);
+console.log(grains.spheres());
+```
+
+Pass positive radii and masses in local SI units. The tray's lower and upper faces and the travel margin are
+required. Velocities default to zero, masses to 1 kg each, and the contact pass budget to 12 (1–128 supported).
+`load({ id, rate, signal })` defaults to `sphereSettling` and rate level 2 (240 Hz). Its optional signal cancels
+the kernel load. Gravity comes from the world. The layout-1 pose field carries
+`[x,y,z,radius,vx,vy,vz,mass]` f64 rows in the solver's signed cell. `spheres()` returns f32 XYZR draw rows.
+
+For WebGPU candidate generation, await `grains.prepareGpu(device, { signal })` before the tick. The solver
+checks that the current padded positions match the prepared request. Each preparation supplies one tick.
+Subsequent ticks use CPU candidates until the next preparation. Set the world frame rate to the solver rate
+when preparing once per frame. Device ownership stays with the caller. The native contact and gravity step
+run in Wasm on either route.
+
+The accepted travel is bounded by `maxTravel`, which sets the candidate search radius. Increase the margin
+or use a faster solver rate when the trial travels farther. Use distinct sphere centres within the tray.
+`work()` reports accepted pair visits, pair impulses, plane impulses and peak travel.
+
 ### GPU cloth (`@margoengine/physics/gpu-cloth`)
 
 The same cloth description, stepped in compute on WebGPU and drawn straight from the buffer the compute writes: thousands of particles a frame with no readback and no upload. Build it with `SoftBodyDesc.cloth`, `clothAnisotropic` or `trimesh` (its particles, masses, pins, edges, bend edges, damping, gravity scale and radius carry over) and pick where it runs: `soft.create(desc)` on the CPU, `GPUCloth.attach(engine, desc)` on the GPU.

@@ -15866,8 +15866,8 @@
         "gzip": 16406
       },
       "./gpu-rigid": {
-        "raw": 12869,
-        "gzip": 5154
+        "raw": 19859,
+        "gzip": 7736
       },
       "./boundary-layer": {
         "raw": 14370,
@@ -19682,9 +19682,9 @@
       "brotli": 2576
     },
     "packages/physics/dist/gpu-rigid-kernel.wasm": {
-      "raw": 4283,
-      "gzip": 1979,
-      "brotli": 1849
+      "raw": 11057,
+      "gzip": 4426,
+      "brotli": 3891
     },
     "packages/physics/dist/room-sound-kernel.wasm": {
       "raw": 2717,

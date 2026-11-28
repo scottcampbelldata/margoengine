@@ -12,3 +12,4 @@ export {
   type RigidSphereContactResult,
   type RigidSpherePlaneResult,
 } from './contacts.js';
+export { RigidSphereSettlingSolver, type RigidSphereSettlingParams, type RigidSphereSettlingWork } from './settling.js';

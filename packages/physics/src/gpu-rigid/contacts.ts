@@ -3,7 +3,7 @@ import type { Vec3 } from '../math.js';
 import { DYNAMIC_BASE, MAX_MEMORY_PAGES } from '../world/memory.js';
 
 const PAGE = 65_536;
-const BODY_WORDS = 8;
+export const BODY_WORDS = 8;
 const WORD_BYTES = Float64Array.BYTES_PER_ELEMENT;
 
 interface ContactExports {
@@ -25,6 +25,15 @@ interface ContactExports {
     dt: number,
     restitution: number,
     output: number,
+  ): number;
+  gpu_rigid_settle(
+    input: number,
+    bodyCount: number,
+    pairs: number,
+    pairCount: number,
+    settings: number,
+    trial: number,
+    receipt: number,
   ): number;
 }
 
@@ -66,7 +75,7 @@ export interface RigidSphereContactResponse {
   ): RigidSpherePlaneResult;
 }
 
-function contactError(message: string, code: MargoErrorCode = 'state', cause?: unknown): MargoError {
+export function contactError(message: string, code: MargoErrorCode = 'state', cause?: unknown): MargoError {
   return Object.assign(new MargoError(code, message + ' See https://margoengine.com/errors#gpu-rigid'), { cause });
 }
 
@@ -115,7 +124,7 @@ async function loadModule(signal?: AbortSignal): Promise<WebAssembly.Module> {
   return WebAssembly.compile(await response.arrayBuffer());
 }
 
-function ensureCapacity(memory: WebAssembly.Memory, end: number): void {
+export function ensureCapacity(memory: WebAssembly.Memory, end: number): void {
   if (!Number.isSafeInteger(end) || end >= MAX_MEMORY_PAGES * PAGE)
     throw contactError('Reduce the contact batch so its input, candidate pairs and result fit Wasm memory.');
   const pages = Math.ceil((end - memory.buffer.byteLength) / PAGE);
@@ -127,11 +136,10 @@ function ensureCapacity(memory: WebAssembly.Memory, end: number): void {
   }
 }
 
-/** Load the optional native sphere-contact operations. The module owns private scratch memory. */
-export async function loadGpuRigidContactResponse(
-  options: { signal?: AbortSignal } = {},
-): Promise<RigidSphereContactResponse> {
-  const { signal } = options;
+export async function loadGpuRigidKernel(signal?: AbortSignal): Promise<{
+  memory: WebAssembly.Memory;
+  kernel: ContactExports;
+}> {
   signal?.throwIfAborted();
   let memory: WebAssembly.Memory;
   let kernel: ContactExports;
@@ -143,7 +151,8 @@ export async function loadGpuRigidContactResponse(
     if (
       !(kernel.__stack_pointer instanceof WebAssembly.Global) ||
       typeof kernel.gpu_rigid_pairs !== 'function' ||
-      typeof kernel.gpu_rigid_plane !== 'function'
+      typeof kernel.gpu_rigid_plane !== 'function' ||
+      typeof kernel.gpu_rigid_settle !== 'function'
     ) {
       throw contactError('Rebuild and serve the sphere-contact Wasm paired with this package version.', 'failed');
     }
@@ -154,7 +163,14 @@ export async function loadGpuRigidContactResponse(
     if (cause instanceof MargoError) throw cause;
     throw contactError('Use Wasm SIMD and serve the matching sphere-contact kernel asset.', 'failed', cause);
   }
+  return { memory, kernel };
+}
 
+/** Load the optional native sphere-contact operations. The module owns private scratch memory. */
+export async function loadGpuRigidContactResponse(
+  options: { signal?: AbortSignal } = {},
+): Promise<RigidSphereContactResponse> {
+  const { memory, kernel } = await loadGpuRigidKernel(options.signal);
   return {
     resolve(spheres, velocities, masses, candidatePairs, restitution = 0) {
       checkRestitution(restitution);

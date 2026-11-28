@@ -92,6 +92,7 @@
     "test:gpu:terramechanics": "cd ../.. && node packages/physics/tests/terramechanics.browser.mjs",
     "test:gpu:wing-lattice-workers": "cd ../.. && node packages/physics/tests/wing-lattice-workers.browser.mjs",
     "test:gpu:gpu-rigid-broad-phase": "cd ../.. && node scripts/run-with-timeout.mjs --max=3 -- node packages/physics/tests/gpu-rigid-broad-phase.browser.mjs",
+    "test:gpu:gpu-rigid-settling-film": "cd ../.. && node scripts/run-with-timeout.mjs --max=3 -- node packages/physics/tests/gpu-rigid-settling-film.browser.mjs && node scripts/run-with-timeout.mjs --max=3 -- node packages/physics/tests/gpu-rigid-settling-film.browser.mjs --compat",
     "test:gpu:sail-workers": "cd ../.. && node scripts/run-with-timeout.mjs --max=2 -- node packages/physics/tests/sail-workers.browser.mjs",
     "test:gpu:sail-film": "cd ../.. && node scripts/run-with-timeout.mjs --max=3 -- node packages/physics/tests/sail-film.browser.mjs && node scripts/run-with-timeout.mjs --max=3 -- node packages/physics/tests/sail-film.browser.mjs --compat",
     "test:gpu:aero-mobile": "cd ../.. && node packages/physics/tests/aero-mobile.browser.mjs && node packages/physics/tests/aero-mobile.browser.mjs --compat",

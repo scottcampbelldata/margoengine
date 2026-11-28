@@ -276,13 +276,31 @@ An unsteady shed wake, meaningful post-stall lift, measured cambered-sail agreem
   allowance of roughly 0.16–0.18 ms. Predictions are consistently 0.042–0.133 ms early. The one
   scene validates early reflection timing. Independent amplitude, late decay and further rooms remain open.
 
+### DYN-08 four-point pass
+
+- Point 5. `packages/physics/tests/coupling/gpu-rigid-settling.test.js` checks free fall, a supported sphere,
+  a two-sphere stack with the derived iteration residual, reciprocal normal momentum, dissipation and closed
+  enclosure faces. Travel refusal preserves the prior tick, pose and work. The Rust settling tests cover
+  both fixed-plane and normal-projection roundoff before acceptance.
+- Point 6. `packages/physics/tests/gpu-rigid-broad-phase.browser.mjs` accepts a real WebGPU candidate tick for
+  100,000 spheres. It returns 50,000 ordered pairs and the native SIMD step applies 50,000 impulses in
+  100,000 pair visits. A stale GPU preparation is discarded after a restore. The coupling harness checks
+  equal hashes at 24, 30 and 60 fps and byte-exact replay across a signed origin shift.
+- Point 7. `packages/physics/tests/gpu-rigid-settling-film.browser.mjs` releases 648 ceramic spheres on a
+  fixed-camera tray. Both renderers draw live poses and reach the same 124,913 accepted bytes. Each renderer
+  reproduces its full raw frames across hold, rewind and re-advance. All 648 spheres are floor-near at the end
+  of the take. Specific kinetic energy falls from 0.48118 to 0.008949 J/kg, and 49,471 pixels change between
+  the held and settled frames. The WebGPU take also matches an independent CPU-candidate replay exactly.
+- Point 8. [Limits](limits.md#gpu-sphere-candidate-search-dyn-08) give the finite-pass compression residual,
+  contact assumptions, shared candidate order, travel margin and current scope of physical validation.
+
 ### DYN-08 validation research
 
 The GPU broad-phase increment (`6a839e8ef7`) is covered by `packages/physics/tests/gpu-rigid-broad-phase.browser.mjs`.
 The real-device fixture returns 5,769 ordered candidates for 595 spheres, including all 161 true overlaps,
 with identical pairs and receipts on repetition. The dense refusal test covers a 32-bit scan wrap without
-dispatching pair writes. This is geometric and work evidence. The dynamics, world replay and rendered
-settling fixture are needed before points 5–8 can be scored.
+dispatching pair writes. The settling checkpoint combines this geometric evidence with a stateful native
+step, replay and a separate rendered tray.
 
 `packages/physics/tests/gpu-rigid-contacts.test.js` covers the native contact response on shipped Wasm.
 An unequal-mass pair conserves momentum and loses 4.5 J at restitution 0.5. A separate fixed-axis plane case

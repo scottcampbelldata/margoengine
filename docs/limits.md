@@ -9496,9 +9496,22 @@ bound the size of a request.
 Readback requires awaiting the candidates outside the synchronous `PhysicsWorld.step()` contract. The WebGPU
 path needs a real WebGPU device. The optional native contact pass handles one ordered pass of frictionless normal
 impulses at the supplied sphere positions, plus a constant-velocity sweep of a sphere against a fixed axis-aligned
-plane. Coincident centres and initial plane penetration require a corrected pose. The pair pass does not advance
-positions, sweep moving sphere pairs or solve static stacks. Dense-grain measured validation, reciprocal fracture
-coupling and film evidence remain open.
+plane. Coincident centres and initial plane penetration require a corrected pose.
+
+`RigidSphereSettlingSolver` advances sphere centres in a fixed axis-aligned tray under uniform gravity.
+Its frictionless, inelastic velocity projections estimate contact from the start-of-tick normals. A finite
+number of passes leaves a compression residual in stacks. For two equal-mass spheres initially touching
+in a vertical stack, with the lower sphere on the floor, the upper sphere's remaining downward speed after
+`P` passes is `g * dt / 2^(P−1)`. Speculative constraints can brake a grazing pair early. Tray friction,
+rotational contact, bounce, arbitrary shapes and reciprocal fracture coupling are outside this tier.
+In the native two-second control with eight equal 1 m spheres, the smallest centre spacing is 0.72620 m
+at 60 Hz with 12 passes, 0.99628 m at 240 Hz with 64 passes and 0.99971 m at 240 Hz with 128 passes.
+These are numerical controls for the contact budget. The renderer fixture covers a lower, spreading bed.
+
+WebGPU generates ordered candidates and the native SIMD kernel applies gravity and contacts. A GPU request
+can supply one step, after comparing its padded position rows with the world's current rows. The matching CPU
+candidate route uses the same cell and body order. The GPU buffers and the last-route diagnostic are outside
+the snapshot. Dense-grain independent measurements remain open.
 
 ## Physics world parameters and readings (own solver)
 

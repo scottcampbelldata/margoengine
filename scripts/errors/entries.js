@@ -10,10 +10,11 @@ export const entries = [
   {
     kind: 'family',
     id: 'gpu-rigid',
-    title: '@margoengine/physics/gpu-rigid: GPU sphere candidate search',
+    title: '@margoengine/physics/gpu-rigid: Sphere candidates, contacts and settling',
     messages: [],
-    cause: 'The grid, sphere rows, device or result size could not be used for collision candidate search.',
-    fix: 'Use a live WebGPU device and finite local sphere rows whose centres are inside the grid. Set the cell width to at least the largest diameter and reduce the batch if it exceeds device limits.',
+    cause:
+      'The grid, sphere rows, device, enclosure or trial travel could not be used for a candidate or contact step.',
+    fix: 'Use finite local sphere rows with positive radii and masses. Use a live WebGPU device for GPU search, choose a cell width at least the largest search diameter and reduce a batch that exceeds device limits. For settling, place spheres inside the tray with distinct centres, then increase maxTravel or use a faster rate if a step exceeds the search margin.',
   },
   {
     id: 'gpu-cloth',

@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22236937,
+  "total": 22239519,
   "history": [
     {
       "date": "2026-10-24",
@@ -16266,6 +16266,12 @@
       "commit": "p13-staggered",
       "reason": "@margoengine/water/liquid 47,309 to 50,902 B gzip (both measured on this tree), ceiling 48,716 to 52,430 B: the accurate profile of GPULiquid moves to a staggered grid with a ghost-fluid free surface (KB-LIQUID-SURFMOM1), which adds its own scatter, grid, boundary and gather passes in WGSL and their CPU twin beside the fast profile's. The bytes buy a liquid that keeps its momentum at a free surface and a pressure solve that converges. A separate entry for the accurate profile would make profile: 'accurate' an import instead of an option and would duplicate the shared WGSL header and collider code in both entries. Core and Stage are unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "dyn-08-settling-world-step",
+      "reason": "DYN-08 @margoengine/physics/gpu-rigid 5154 to 7736 B gzip, ceiling 5410 to 7992 B. Add accepted world state and snapshot, shared candidate ordering, GPU preparation and validated native settling. The optional contact/settling Wasm is 4426 B gzip lazy Wasm asset. Core and stage receive zero bytes.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17156,7 +17162,7 @@
     "@margoengine/physics/foam": 14188,
     "@margoengine/physics/glacier": 6185,
     "@margoengine/physics/gpu-cloth": 20230,
-    "@margoengine/physics/gpu-rigid": 5410,
+    "@margoengine/physics/gpu-rigid": 7992,
     "@margoengine/physics/granular-flow": 6750,
     "@margoengine/physics/granular-mpm": 6045,
     "@margoengine/physics/groundwater": 9531,

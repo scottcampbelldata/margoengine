@@ -3258,6 +3258,12 @@ request whose count exceeds 32-bit range. A separate lazy Rust SIMD pass applies
 order and resolves linear fixed-plane impacts. `packages/physics/tests/gpu-rigid-contacts.test.js` covers the
 shipped Wasm with closed-form momentum, energy, hit-time and wall-impulse checks.
 
+For settling, the world advances accepted f64 pose and work regions after the native trial succeeds.
+The candidate margin covers each sphere's allowed travel and the rounding of its f32 centre. A prepared
+GPU list is usable for one tick at matching packed poses. Otherwise the solver enumerates the same
+candidate order on the CPU. The world takes its normal snapshots with both routes. The native proof
+contains a 100,000-body tick with 50,000 contact impulses and a signed-cell replay of the same solver.
+
 ## 2. Precise GPU mathematics
 
 WGSL permits large builtin errors and floating-point reassociation. `packages/shared/precise-math.js` provides 19 f32

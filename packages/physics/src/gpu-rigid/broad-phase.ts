@@ -56,7 +56,7 @@ function decompose(value: number, bits: DataView): Dyadic {
   return { numerator: word >> 63n ? -numerator : numerator, exponent: exponent === 0 ? -1074 : exponent - 1075 };
 }
 
-class GridAddress {
+export class GridAddress {
   readonly cells: Triple;
   readonly volume: number;
   private readonly origin: Triple;

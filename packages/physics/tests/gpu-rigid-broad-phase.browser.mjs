@@ -193,6 +193,67 @@ try {
       nativePhases: result.first.workgroups.filter(({ label }) => label.startsWith('gpu-rigid.')),
     }),
   );
+  const scaled = await page.evaluate(async () => {
+    const { RigidSphereSettlingSolver } = await import('/packages/physics/dist/gpu-rigid.js');
+    const { PhysicsWorld } = await import('/packages/physics/dist/world.js');
+    const adapter = await navigator.gpu.requestAdapter();
+    if (!adapter) throw new Error('Use native WebGPU to check the 100,000-body settling step.');
+    const device = await adapter.requestDevice();
+    const groups = 50 * 40 * 25;
+    const count = 2 * groups;
+    const spheres = new Float32Array(4 * count);
+    const velocities = new Float64Array(3 * count);
+    for (let group = 0; group < groups; group++) {
+      const x = (group % 50) + 0.5;
+      const y = (Math.floor(group / 50) % 40) + 0.5;
+      const z = Math.floor(group / (50 * 40)) + 0.5;
+      spheres.set([x, y, z, 0.125, x + 0.25, y, z, 0.125], 8 * group);
+      velocities[6 * group] = 1;
+      velocities[6 * group + 3] = -1;
+    }
+    const solver = await RigidSphereSettlingSolver.load();
+    try {
+      const world = new PhysicsWorld({ rate: { num: 240, den: 1 }, gravity: [0, 0, 0] });
+      world.add(solver, { spheres, velocities, lower: [0, 0, 0], upper: [51, 41, 26], maxTravel: 1 / 128 });
+      const gpu = await solver.prepareGpu(device);
+      world.advance(1);
+      const stopped = solver.velocities().every((value) => value === 0);
+      const fixed = solver.spheres().every((value, index) => value === spheres[index]);
+      using falling = await RigidSphereSettlingSolver.load();
+      const replay = new PhysicsWorld({ rate: { num: 240, den: 1 } });
+      replay.add(falling, {
+        spheres: Float32Array.of(0, 1, 0, 0.125),
+        lower: [-1, 0, -1],
+        upper: [1, 2, 1],
+        maxTravel: 1 / 128,
+      });
+      const start = replay.takeSnapshot();
+      replay.advance(1);
+      const later = replay.takeSnapshot();
+      replay.advance(2);
+      const expected = replay.hash();
+      replay.restoreSnapshot(start.bytes);
+      await falling.prepareGpu(device);
+      replay.restoreSnapshot(later.bytes);
+      replay.advance(2);
+      const staleRoute = falling.candidateBackend();
+      const staleReplay = replay.hash() === expected;
+      return { gpu, work: solver.work(), backend: solver.candidateBackend(), stopped, fixed, staleRoute, staleReplay };
+    } finally {
+      solver[Symbol.dispose]();
+      device.destroy();
+    }
+  });
+  assert.deepEqual(errors, []);
+  assert.equal(scaled.gpu.spheres, 100_000);
+  assert.equal(scaled.gpu.candidatePairs, 50_000);
+  assert.deepEqual(scaled.work, { pairVisits: 100_000, pairImpulses: 50_000, planeImpulses: 0, maxTravelObserved: 0 });
+  assert.equal(scaled.backend, 'webgpu');
+  assert.equal(scaled.stopped, true);
+  assert.equal(scaled.fixed, true);
+  assert.equal(scaled.staleRoute, 'cpu');
+  assert.equal(scaled.staleReplay, true);
+  console.log(JSON.stringify({ scale: scaled }));
 } finally {
   await close();
 }

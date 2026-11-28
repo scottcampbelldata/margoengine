@@ -19563,6 +19563,17 @@ For spheres the impulse is central, so the rotational terms vanish. For a fixed 
 The sphere-plane time of impact uses the linear signed gap at the beginning of the constant-velocity step.
 [Course notes](https://www.cs.cmu.edu/~baraff/sigcourse/notesd2.pdf).
 
+The settling step applies a symplectic Euler gravity kick, then deterministic passes of unilateral normal
+velocity projections. Erin Catto, “Continuous Collision,” GDC 2013, gives the speculative normal speed
+bound `-gap/dt`. The solver uses zero as the bound for overlapping spheres and avoids positional correction
+that would add energy. Tonge, Benevolenski and Voroshilov, “Mass Splitting for Jitter-Free Parallel Rigid Body
+Simulation,” 2012, describes the sensitivity of sequential contact iterations to ordering. CPU and GPU
+candidate paths use the same row and cell order. Macklin et al., “Small Steps in Physics Simulation,” 2019,
+motivates the dyadic substep controls. This solver uses velocity projection with nonnegative per-pass impulses.
+[Catto](https://box2d.org/files/ErinCatto_ContinuousCollision_GDC2013.pdf).
+[Tonge et al.](https://www.richardtonge.com/papers/Tonge-2012-MassSplittingForJitterFreeParallelRigidBodySimulation-preprint.pdf).
+[Macklin et al.](https://mmacklin.com/smallsteps.pdf).
+
 ### GPU cloth (`@margoengine/physics/gpu-cloth`, SOFT-01, 2026-11-27)
 
 Built from papers and texts only; no engine source was read (three.js's `webgpu_compute_cloth` and Ammo's cloth were

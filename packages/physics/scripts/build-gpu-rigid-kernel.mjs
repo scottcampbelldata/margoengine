@@ -49,8 +49,11 @@ if (
   !(native.__stack_pointer instanceof WebAssembly.Global) ||
   typeof native.gpu_rigid_pairs !== 'function' ||
   typeof native.gpu_rigid_plane !== 'function' ||
+  typeof native.gpu_rigid_settle !== 'function' ||
   !sentinel.every((value) => value === 0x4d)
 ) {
-  throw new Error('Export both GPU rigid contact kernels without writing to the borrowed memory at instantiation.');
+  throw new Error(
+    'Export the GPU rigid contact and settling kernels without writing to the borrowed memory at instantiation.',
+  );
 }
 copyFileSync(file, new URL('../src/gpu-rigid/gpu-rigid-kernel.wasm', import.meta.url));
