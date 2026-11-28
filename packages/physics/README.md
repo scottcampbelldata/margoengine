@@ -6162,6 +6162,42 @@ to reduce the spatial phase error of short waves in open, uniform layers. The de
 All orders follow the same wet faces. The wider stencil reads up to four neighbouring cells on each side.
 Use a domain, layer and grid refinement check for wave scattering. See the [finite quay limits](../../docs/limits.md#finite-quay-wake-and-under-apron-flow-sea-12).
 
+#### Feed finite wake crests into foam and spray
+
+Set `breaking: {}` on a finite wake to publish its resolved moving crest candidates. Connect the
+`breakingField` to `FoamSolver` in the same signed cell. The detector uses water motion at the moving
+crest and skips stencils touching a dry cell, a closed or partly open face, applied forcing or damping.
+The optional row capacity defaults to 4096 or the number of cells, whichever is smaller.
+
+```ts
+import { FoamSolver } from 'margoengine/physics/foam';
+import { FiniteQuayWake } from 'margoengine/physics/loads';
+import { PhysicsWorld } from 'margoengine/physics/world';
+
+const wake = new FiniteQuayWake('quay', { breaking: { capacity: 128 } });
+const foam = new FoamSolver('crestFoam', wake.breakingField);
+const depth = 0.4, k = Math.PI / 2;
+const flow = k * Math.tanh(k * depth);
+const omega = Math.sqrt(9.81 * flow);
+const amplitude = 0.99 * flow / (k * k);
+const calm = {
+  frequencies: Float64Array.of(0.25, 0.5), directions: Float64Array.of(0, Math.PI),
+  energy: new Float64Array(4), depth, density: 1025,
+};
+const world = new PhysicsWorld({ rate: { num: 60, den: 1 } })
+  .add(wake, {
+    cells: [64, 16], cellSize: 0.125, origin: [-4, -1],
+    depths: Array.from({ length: 9 }, (_, i) => depth * i / 8),
+    initial: (x) => [amplitude * Math.cos(k * x), amplitude * omega / flow * Math.sin(k * x)],
+  })
+  .add(foam, {
+    cells: [32, 8], cellSize: 0.25, waves: { cell: [0, 0, 0], sample: () => calm },
+    bubbles: false, windrows: false,
+  });
+world.advance(5);
+console.log(foam.meanCoverage());
+```
+
 #### Exchange wave action with a finite wake
 
 Use a shared `waveActionBoundary` for an offshore cell face and a completely wet finite-wake edge.

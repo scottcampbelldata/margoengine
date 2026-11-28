@@ -16446,7 +16446,12 @@ The opt-in crest field publishes a resolved onset estimate. It rejects crests wi
 trackable normal direction or displacement, and reports total rows even if the published
 region fills. The wave solve stays linear and supplies onset in the interior away from
 applied pressure, the absorber and untracked boundaries. Foam and spray use the same
-reported area and crest state.
+reported area and crest state. The finite quay can publish the same diagnostic from its two accepted
+surface states. Every 3×3 stencil must lie in connected wet surface cells with fully open faces. The
+filter excludes pressure, displacement and damping at that tick. Finite geometry, pressure and crest
+rows commit together when the optional read is enabled. The diagnostic does not simulate overturning.
+The finite crest path raises loads from 79,852 to 81,398 B gzip and sea from 21,769 to 21,789 B gzip.
+Both fit their recorded ceilings.
 
 The compact displacement source samples one horizontal water plane per live rigid body and changes the
 wake's volume by the exact sphere cap or the clipped local mesh volume. The body and wake share one world

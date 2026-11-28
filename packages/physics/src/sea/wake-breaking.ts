@@ -26,6 +26,37 @@ interface WakeBreakingGrid {
   readonly origin: readonly [number, number];
 }
 
+/** Centres whose full top-surface 3x3 stencil stays wet and crosses only full faces. */
+export function resolvedWakeBreakingCentres({
+  cells: [nx, nz],
+  wet,
+  openX,
+  openZ,
+}: {
+  readonly cells: readonly [number, number];
+  readonly wet?: ArrayLike<number>;
+  readonly openX?: ArrayLike<number>;
+  readonly openZ?: ArrayLike<number>;
+}): Uint8Array {
+  const resolved = new Uint8Array(nx * nz);
+  for (let z = 1; z + 1 < nz; z++) {
+    for (let x = 1; x + 1 < nx; x++) {
+      let open = true;
+      for (let dz = -1; dz <= 1 && open; dz++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const i = x + dx + nx * (z + dz);
+          if ((wet?.[i] ?? 1) !== 1 || (dx < 1 && (openX?.[i] ?? 1) !== 1) || (dz < 1 && (openZ?.[i] ?? 1) !== 1)) {
+            open = false;
+            break;
+          }
+        }
+      }
+      resolved[x + nx * z] = Number(open);
+    }
+  }
+  return resolved;
+}
+
 function slopeAlong(field: Float64Array, i: number, stride: number, x: number, z: number): number {
   return (x * (field[i + 1]! - field[i - 1]!) + z * (field[i + stride]! - field[i - stride]!)) / 2;
 }
@@ -61,7 +92,7 @@ function touchesExcluded(field: Float64Array | undefined, i: number, stride: num
  *
  * The surface ratio applies to resolved, moving crests with no applied surface pressure (Barthélemy et al. 2018,
  * DOI 10.1017/jfm.2018.93; Derakhti et al. 2020, DOI 10.1029/2019JC015886). Decline stencils touching applied pressure
- * or damping when supplied. Edges, almost isotropic curvature, unresolved inter-tick motion or a missing prior crest
+ * or damping when supplied, and require a resolved wet centre when a geometry mask is supplied. Edges, almost isotropic curvature, unresolved inter-tick motion or a missing prior crest
  * inside the stencil yield no observation. This linear-wake diagnostic does not resolve air entrainment or overturning.
  * Rows describe active candidates at the current tick. Overflow retains the first rows in grid order and records the
  * full count in the header. The output must be separate from the input grids.
@@ -76,14 +107,15 @@ export function writeWakeBreaking(
   current: readonly [number, number] = [0, 0],
   surfacePressure?: Float64Array,
   damping?: Float64Array,
+  resolved?: Uint8Array,
 ): void {
   const count = nx * nz;
   const available = out.length - WAKE_BREAKING_HEADER_WORDS;
   if (
     !Number.isSafeInteger(nx) ||
     !Number.isSafeInteger(nz) ||
-    nx < 3 ||
-    nz < 3 ||
+    nx < (resolved ? 1 : 3) ||
+    nz < (resolved ? 1 : 3) ||
     !(Number.isFinite(cellSize) && cellSize > 0 && Number.isFinite(dt) && dt > 0) ||
     ![x0, z0, current[0], current[1], cellSize / dt].every(Number.isFinite) ||
     previous.length !== count ||
@@ -91,6 +123,7 @@ export function writeWakeBreaking(
     potential.length !== count ||
     (surfacePressure && surfacePressure.length !== count) ||
     (damping && damping.length !== count) ||
+    (resolved && resolved.length !== count) ||
     available < 0 ||
     available % WAKE_BREAKING_WORDS !== 0
   )
@@ -98,7 +131,7 @@ export function writeWakeBreaking(
       'state',
       'You must match the breaking grid, finite wake step and current to the layout-1 crest region.',
     );
-  for (const input of [previous, height, potential, surfacePressure, damping]) {
+  for (const input of [previous, height, potential, surfacePressure, damping, resolved]) {
     if (
       input?.buffer === out.buffer &&
       input.byteOffset < out.byteOffset + out.byteLength &&
@@ -114,6 +147,7 @@ export function writeWakeBreaking(
   for (let row = 1; row < nz - 1; row++) {
     for (let column = 1; column < nx - 1; column++) {
       const i = row * nx + column;
+      if (resolved && resolved[i] !== 1) continue;
       const centre = height[i]!;
       const xx = height[i - 1]! - centre + (height[i + 1]! - centre);
       const zz = height[i - nx]! - centre + (height[i + nx]! - centre);

@@ -7267,6 +7267,8 @@ A live compact rigid body deposits the analytic change in immersed sphere volume
 
 One normal 1 Hz bin now drives the registered finite-wake boundary. After 36 s the wall returns 99.903% of the accepted wave action. A sponge under the same incoming action removes 98.165%. The local Green work and water ledgers close to 7.77e−14 J and 2.44e−19 m³. Scalar and native offshore transports produce identical complete accepted snapshots. [SEA-04 exchange test](../../packages/physics/tests/coupling/sea04-wave-action.test.js)
 
+The finite wake publishes accepted moving crests through the same registry field the periodic wake uses. An all-wet test suppresses four of fourteen detections at a closed and a partial face. The connected foam solver reads the remaining resolved crests, while a rejected late wave step preserves the accepted pressure, water and foam state. [Finite wake crest regression](../../packages/physics/tests/coupling/sea04-finite-quay-foam.test.js)
+
 ### HYDRO-01 accepted shallow-water steps and bench limits
 
 The hydraulic trial stays private through source, boundary, native stage and body-exchange validation. Registry and sample coordinates use signed cells, with water-relative momentum stress. The native predictor and corrector reproduce the preceding scalar fluxes and complete state across 1, 2 and 4 participants. The live signed sluice uses a known 836 L inlet volume and closes its wet-cell and outlet balance on both renderers. Independent MARIN gauges quantify the hydrostatic model’s remaining timing and depth gap. [Measured limits](../limits.md#hydro-01-native-stages-and-marin-dam-break-comparison)

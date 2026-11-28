@@ -58,11 +58,13 @@ export const FLOATING_SIDES = 64;
 export class FiniteQuayWake implements Solver<FiniteQuayWakeParams> {
     readonly id: string;
     readonly heightField: FieldDescriptor;
+    readonly breakingField?: FieldDescriptor;
     constructor(id?: string, sources?: {
         readonly surface?: FieldDescriptor;
         readonly submerged?: SubmergedWakeSource;
         readonly points?: FieldDescriptor;
         readonly waveAction?: WaveActionBoundary;
+        readonly breaking?: WakeBreakingOptions;
     });
     describe(): SolverDescription;
     init(host: SolverHost, params: FiniteQuayWakeParams): void;

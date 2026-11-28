@@ -20945,3 +20945,7 @@ on the normal face. Its midpoint solve uses a rank-one impedance correction and 
 the half-cell energy term at the aperture. The test measures positive outgoing work,
 water volume and the accepted standing wave on two grids.
 [Bretherton and Garrett](https://doi.org/10.1098/rspa.1968.0034) · [Booij et al.](https://doi.org/10.1029/98JC02622) · [Wellens and Borsboom](https://doi.org/10.1016/j.compfluid.2019.104387)
+
+### SEA-04 finite crests and foam
+
+Morteza Derakhti et al., *A Unified Breaking Onset Criterion for Surface Gravity Water Waves in Arbitrary Depth* (2020), apply the crest speed ratio from Barthélemy et al. (2018) across shallow and deep regimes. The finite wake uses the existing 0.85 candidate threshold and excludes any centred stencil that crosses an obstacle, meets a partial aperture, or contains forcing or absorption. The test uses the nonlinear onset diagnostic on a resolved linear wake and checks the resulting registered foam and spray. It does not calculate the energy dissipated in actual overturning. [Derakhti et al.](https://doi.org/10.1029/2019JC015886) · [Barthélemy et al.](https://doi.org/10.1017/jfm.2018.93)
