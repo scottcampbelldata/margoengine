@@ -40,9 +40,16 @@ pub const JOINT_PIN_ALONG: u32 = 1 << 7;
 const PIN_STIFFNESS: f64 = 1e6;
 /// How much stiffer across a pin that gives is than its give along (`pin_spring`).
 const PIN_GIVE: f64 = 1e3;
-/// The share of a pin's tension stiffness across its link taken into a substep's backward Euler solve: all of it, as a pin's
-/// half link is a small part of a rod (it raised an ordinary rod's damping ratio by 6e-4 at 60 steps a second).
-const TENSION_SHARE: f64 = 1.0;
+/// The weight of an elastic stiffness K in a substep's solve of a tree: the trapezoidal rule's 1/4, (M + h^2 K / 4) v' =
+/// M v + h f - h^2 K v / 4, v the speed the substep began with (Crank and Nicolson 1947; Newmark's average acceleration,
+/// 1959). The poses of a link its locks hold move by the midpoint rule, h (v + v') / 2 (`shed_locks`, which counts the
+/// springs' change as a load), and with that move this is the trapezoidal rule whole: a linear spring keeps its energy at
+/// any step (its amplification has determinant 1) and is stable at any step. Backward Euler's h^2 K, with no right-side
+/// term, met that move with a loss of h w / 4 of critical damping, and what of the tension it left explicit with a gain of
+/// as much: a cable at 48 kN lost 2.5 % of critical at 60 steps a second, and a rod whose bending held it at 3 kN gained
+/// 0.7 % and rang up. Used for the bending and twisting springs and the tension's turning stiffness; a joint's damping and
+/// a rod's stretch stay backward Euler's (see the joint springs in `project_tree`).
+const ELASTIC: f64 = 0.25;
 
 type D3 = [f64; 3];
 type M6 = [[f64; 6]; 6];
@@ -435,6 +442,16 @@ impl World {
         (sub(d3(here), d3(there)), d3(speed), sub(d3(here), d3(self.pose_center(body))))
     }
 
+    /// The twist `body` began the substep with (`note_mid_start`): its linear and angular speed then, or now for a body that
+    /// does not move under forces.
+    fn start_twist(&self, body: usize) -> (D3, D3) {
+        if self.flags(body) & KIND == DYNAMIC {
+            (d3(self.v(MID_START_X, body)), d3(self.v(MID_START_SPIN_X, body)))
+        } else {
+            (d3(self.v(LINEAR_X, body)), d3(self.v(ANGULAR_X, body)))
+        }
+    }
+
     /// The pull a pin that gives along its link carries, its spring's k (t . gap) along -t; none for a stiff pin, whose pull
     /// is its gap's correction, not a load.
     fn pin_tension(&self, joint: usize, body: usize, gap: D3) -> D3 {
@@ -449,7 +466,7 @@ impl World {
 
     /// The tension's stiffness across the links of a tree, into each link's own cost: a joint whose spring along the links
     /// (its linY, the rod's stretch) carries a tension T gives each of its two links a stiffness T (l / 2) (I - t t^T) on its
-    /// turn, l / 2 the link's half length to the joint and t its own axis, taken into the substep's backward Euler solve. A taut
+    /// turn, l / 2 the link's half length to the joint and t its own axis, taken into the substep's solve (ELASTIC). A taut
     /// string's energy is (T / 2) sum l theta^2 over its links' turns, so each link carries T l, half from each end (a pin
     /// gives its end half, `add_pins`). Without it the tension's pull across a link was held explicitly, through the pins'
     /// reach along the tree, and a cable whose tension dwarfs its bending stiffness zig-zagged apart at a coarse step: at
@@ -471,23 +488,28 @@ impl World {
                         if self.flags(link) & KIND != DYNAMIC {
                             continue;
                         }
+                        // Its arm: from its centre to its anchor, and on the parent, whose axis the joint's stretch runs along,
+                        // the stretch as well, which turns with it: the parent turned by theta moves the child's end by
+                        // (l / 2 + s) theta. With l / 2 alone a cable stretched 3 % was held 3 % short of the stiffness its
+                        // pull has, and the trapezoidal rule wound its swing up (K-tilde under K: det = 1 + (K - K-tilde) h^2
+                        // (1/2 + ...) / m).
                         let reach = {
                             let v = self.v(anchor, joint);
-                            sqrt(v.x * v.x + v.y * v.y + v.z * v.z) as f64
+                            let own = sqrt(v.x * v.x + v.y * v.y + v.z * v.z) as f64;
+                            if link == parent { own + (measure[1] as f64).max(0.0) } else { own }
                         };
                         let t = d3(self.pose_rotation(link).rotate(UNIT[1]));
-                        // Taken in by the share of the link's turning stiffness the tension is, rho / (1 + rho) with rho its
-                        // pull's T l / 2 over the joint's bending spring: a rod its bending holds keeps the tension explicit and
-                        // undamped (the bending springs are in the solve already); a cable its tension holds takes it in.
-                        let bend = if self.tree_springs(joint) & 8 != 0 { self.s(JOINT_STIFFNESS_3, joint) as f64 } else { 0.0 };
-                        let rho = tension * reach / bend.max(1e-30);
-                        let k = rho / (1.0 + rho) * h * h * tension * reach;
-                        let add = |m: &mut M6, _r: &mut V6| {
+                        // All of it, by the trapezoidal rule (ELASTIC), which damps none of it: what a rod's tension left
+                        // explicit beside its bending springs, the midpoint move of the poses wound up.
+                        let k = ELASTIC * h * h * tension * reach;
+                        let spin = self.start_twist(link).1;
+                        let add = |m: &mut M6, r: &mut V6| {
                             for i in 0..3 {
                                 for j in 0..3 {
                                     let unit = if i == j { 1.0 } else { 0.0 };
                                     let kij = k * (unit - t[i] * t[j]);
                                     m[3 + i][3 + j] += kij;
+                                    r[3 + i] -= kij * spin[j];
                                 }
                             }
                         };
@@ -560,17 +582,22 @@ impl World {
             // The pin's pull turns with the link: a force F at the arm r gives the moment r x F, and a turn d theta of the link
             // changes it by [F]x [r]x d theta. Its symmetric part, a stiffness (F . r) I - (r F^T + F r^T) / 2 on the link's turn,
             // is the tension's stiffness across a taut rod (Tournier, Nesme, Gilles and Faure 2015's geometric stiffness),
-            // taken into the backward Euler solve as h^2 of it where the pin pulls the link outward (F . r > 0; pushed, it
+            // taken into the solve by the trapezoidal rule (ELASTIC) where the pin pulls the link outward (F . r > 0; pushed, it
             // would lower the stiffness, and a chain's links buckle by their own springs). Held explicitly, a cable whose
             // tension dwarfs its bending stiffness rang at T a / I a link, past what a coarse step holds (KB-PHYS-RODSTRING1).
             let force = w.pin_tension(joint, body, gap);
+            // The pull acts where the pin holds, at the far end of its give, gap short of the link's anchor: the give turns with
+            // the link as a parent's stretch does with it (`add_tension_stiffness`).
+            let arm = [arm[0] - gap[0], arm[1] - gap[1], arm[2] - gap[2]];
             let reach = force[0] * arm[0] + force[1] * arm[1] + force[2] * arm[2];
             if reach > 0.0 {
+                let spin = w.start_twist(body).1;
                 for i in 0..3 {
                     for j in 0..3 {
                         let unit = if i == j { reach } else { 0.0 };
-                        let k = TENSION_SHARE * h * h * (unit - 0.5 * (arm[i] * force[j] + force[i] * arm[j]));
+                        let k = ELASTIC * h * h * (unit - 0.5 * (arm[i] * force[j] + force[i] * arm[j]));
                         m[3 + i][3 + j] += k;
+                        r[3 + i] -= k * spin[j];
                     }
                 }
             }
@@ -997,15 +1024,23 @@ impl World {
                     }
                 }
             }
-            // The joint's implicit springs: on axis c, the impulse -h (stiffness (theta + h qd - target) + damping (qd - speed)),
-            // backward Euler, adds h damping + h^2 stiffness to D and takes g = h (stiffness (theta - target) - damping speed)
-            // from the right side, here and in the pass out (Featherstone 2008, section 7.2, with a joint's spring as a term of
-            // its own coordinate; Deul et al. 2018, a rod's bending and twisting as such springs, solved directly on the tree).
+            // The joint's implicit springs (Featherstone 2008, section 7.2, with a joint's spring as a term of its own coordinate;
+            // Deul et al. 2018, a rod's bending and twisting as such springs, solved directly on the tree). A turning spring, a
+            // rod's bending and twisting, by the trapezoidal rule (ELASTIC): on axis c the impulse -h (stiffness (theta + h (qd0 +
+            // qd) / 4 - target) + damping (qd - speed)), the spring's mean over the substep with theta moving h (qd0 + qd) / 2 from
+            // the speed qd0 it began with, adds h damping + h^2 stiffness / 4 to D and takes g = h (stiffness (theta - target) -
+            // damping speed) + h^2 stiffness qd0 / 4 from the right side, here and in the pass out. A sliding spring, a rod's
+            // stretch, by backward Euler, h^2 stiffness and no qd0: stiff along a rod, its modes far past what a step resolves
+            // (h w of 16 a link at 48 kN and 60 steps a second), where the trapezoidal rule leaves them ringing at the step's own
+            // rate; the tension that ringing gave the links' turning stiffness (`add_tension_stiffness`) pumped a taut cable's
+            // swing until it blew up at 30 and 60 steps a second. Backward Euler takes them out in a step or two.
             let springs = if with_springs { self.tree_springs(joint) } else { 0 };
             let mut g = [0.0f64; 6];
             if springs != 0 {
                 let at = self.joint_measure(joint);
                 let hd = h as f64;
+                // The joint's relative turn at the substep's start.
+                let (wb, wp) = (self.start_twist(b).1, self.start_twist(parent).1);
                 for c in 0..k {
                     let dof = axes[c].dof;
                     if springs & (1 << dof) == 0 {
@@ -1013,8 +1048,14 @@ impl World {
                     }
                     let (stiffness, damping) = (self.s(JOINT_STIFFNESS_0 + dof, joint) as f64, self.s(JOINT_DAMPING_0 + dof, joint) as f64);
                     let (target, speed) = (self.s(JOINT_TARGET_0 + dof, joint) as f64, self.s(JOINT_SPEED_0 + dof, joint) as f64);
-                    dm[c][c] += hd * damping + hd * hd * stiffness;
-                    g[c] = hd * (stiffness * (at[dof] as f64 - target) - damping * speed);
+                    let ax = axes[c];
+                    let (spring, began) = if ax.angular {
+                        (ELASTIC * hd * hd * stiffness, (0..3).map(|i| (wb[i] - wp[i]) * ax.axis[i]).sum::<f64>())
+                    } else {
+                        (hd * hd * stiffness, 0.0)
+                    };
+                    dm[c][c] += hd * damping + spring;
+                    g[c] = hd * (stiffness * (at[dof] as f64 - target) - damping * speed) + spring * began;
                     s_r[c] -= g[c];
                 }
             }

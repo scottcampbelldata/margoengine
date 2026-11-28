@@ -3106,8 +3106,10 @@ A multibody reads where one link would be with `forwardKinematics(body, coordina
 
 Two kinds of joint can be solved inside the tree's own direct solve instead of the joint passes:
 - `multibody.setImplicitMotors(link)` puts the motors of a link's joint there as implicit springs and dampers: force
-  model, no `maxForce`, no limit on their axis. Each is stepped by backward Euler with every other link's, so a long, stiff
-  chain of motor springs stays stable. A joint at a time, the joint passes let a 32-link chain of 7.7 N m² run away.
+  model, no `maxForce`, no limit on their axis. Each is stepped with every other link's in the tree's own solve, so a long,
+  stiff chain of motor springs stays stable. A joint at a time, the joint passes let a 32-link chain of 7.7 N m² run away.
+  A spring on a turn is stepped by the trapezoidal rule and keeps its energy (an undamped one rings on; a plucked rod rings
+  down at its own damping), a spring on a slide and every damper by backward Euler.
 - `multibody.pinJoint(joint, true, give?)` holds a joint from a tree body to a body outside the tree as a stiff spring
   between its anchors. The outside body gets the pull back. `give` lets the pin stretch along its link as a spring, the
   half link at a rod's pinned end.

@@ -4615,6 +4615,29 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   the paper's own CFD, which resolves the wake strip by strip, is within 5 % on the linear shear and 11 % on the
   bidirectional cases.
 
+### Fixed 2026-11-28: a rod's springs lost energy each step where they held it, and a taut rod's explicit tension gained it (KB-PHYS-RODENERGY1, physics kernel)
+
+- **Repro:** a `Rod` of 48 links, 7.9 m, 1.77 kg/m, pinned at both ends, damping 0, plucked in its first mode. Bending
+  stiffness 1 N m^2 at 48 kN: the swing lost 2.5 % of critical damping at 60 steps a second, 3.3 % at 30 and 0.08 % at 2,400
+  (gone within a second at 30). Bending stiffness 1,470 N m^2 at 3 kN: it gained 0.7 % of critical at 60 steps a second and
+  rang up 1.8 times in 5 s. A rod with no tension lost 0.29 %.
+- **Cause:** the tree's springs were stepped by backward Euler, (M + h^2 K) v' = M v + h f, while the poses of the links
+  their locks hold move by the midpoint rule, h (v + v') / 2, the springs' change counted as a load (`shed_locks`). Together
+  the springs the solve held lost h w / 4 of critical damping, and the tension's pull across the links that it left
+  explicit beside a rod's bending (the share rho / (1 + rho) of KB-PHYS-RODSTRING1's fix) gained as much. Measured against
+  that: +0.24 % predicted and +0.29 % measured for the rod with no tension, -0.88 % and -0.71 % for the rod at 3 kN.
+- **Fix:** the bending and twisting springs and the tension's turning stiffness by the trapezoidal rule, (M + h^2 K / 4) v' =
+  M v + h f - h^2 K v / 4 with v the speed the substep began with (`ELASTIC`, `start_twist`): with the midpoint move that is
+  Crank and Nicolson's scheme, which keeps a linear spring's energy at any step. The tension's turning stiffness is taken in
+  whole, with the stretch its parent's arm carries (T (l / 2 + s), not T l / 2: 3 % short on a cable stretched 3 %, which
+  wound the swing up). The stretch springs stay backward Euler: their modes are far past what a step resolves (h w of 16 a
+  link at 48 kN and 60 steps a second), and ringing undamped at the step's rate their tension pumped the swing until the cable
+  blew up at 30 and 60 steps a second. Now 1.1e-4 of critical at 30 steps a second down to 8e-6 at 2,400 for the cable,
+  1.2e-5 for the rod at 3 kN, and with a damping of 0.005 s the rod rings down at 3.17e-3 against its material 3.06e-3.
+  Regression `packages/physics/tests/rod.test.js`, "a plucked rod rings down at its material damping only" (3.3e-2 of
+  critical at 30 steps a second before). The quarter ring of "bends and twists as Castigliano gives" was settled by the
+  solve's own damping and now carries a damping time of 0.05 s to settle.
+
 ### Fixed 2026-11-27: a pinned rod blew up at coarse steps under high tension, and at fine steps when stretched (KB-PHYS-RODSTRING1, physics rod)
 
 - **Repro:** a `Rod` of 48 links, 7.9 m, 1.77 kg/m, bending stiffness 1 N m^2, pinned at both ends and brought to 48 kN (its

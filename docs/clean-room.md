@@ -19491,6 +19491,31 @@ No rival engine source and no paper's companion code was read.
   across its axis, half from each end; a force F at the arm r turning with its link changes its moment by [F]x [r]x d theta,
   whose symmetric part (F . r) I - (r F^T + F r^T) / 2 is the pin's; taken in by rho / (1 + rho) of it, rho the tension's
   share of the joint's turning stiffness, so bending-held rods keep their explicit, undamped tension.
+## physics a tree's elastic springs by the trapezoidal rule (2026-11-28, KB-PHYS-RODENERGY1)
+
+Files: `packages/physics/kernel/src/multibody.rs` (`ELASTIC`, `start_twist`, the joint springs in `project_tree`,
+`add_tension_stiffness`, `add_pins`), `packages/physics/tests/rod.test.js`. No rival engine source and no paper's companion
+code was read.
+
+- J. Crank and P. Nicolson, "A practical method for numerical evaluation of solutions of partial differential equations of
+  the heat-conduction type", Proc. Cambridge Philosophical Society 43 (1947) 50-67, https://doi.org/10.1017/S0305004100023197,
+  and N. M. Newmark, "A method of computation for structural dynamics", J. Engineering Mechanics Division ASCE 85 (EM3)
+  (1959) 67-94: the trapezoidal rule (Newmark's average acceleration, beta 1/4, gamma 1/2) as the unconditionally stable
+  scheme that adds no damping to a linear oscillator, as the methods are described in the literature.
+- Weighed and not used: J. C. Simo and N. Tarnow, "The discrete energy-momentum method", ZAMP 43 (1992) 757-792,
+  https://doi.org/10.1007/BF00913408 (energy kept through a mid-step stress, needing a nonlinear solve per step); J. Su,
+  R. Sheth and R. Fedkiw, "Energy conservation for the simulation of deformable bodies", IEEE TVCG 19(2) (2013) 189-200,
+  https://doi.org/10.1109/TVCG.2012.132 (energy restored by rescaling against a budget: the stiff stretch springs' energy in
+  single-precision poses carries about 0.02 J of noise against a plucked mode's 0.007 J); J. Chung and G. M. Hulbert, "A
+  time integration algorithm for structural dynamics with improved numerical dissipation: the generalized-alpha method",
+  J. Applied Mechanics 60 (1993) 371-375, https://doi.org/10.1115/1.2900803 (damps only what the step does not resolve; the
+  open step for the stretch springs, recorded in the playbook, item 91).
+- Own derivations: the amplification of one mode under backward Euler's velocity with the midpoint pose move (determinant
+  1 / (1 + (h w)^2), a loss of h w / 4 of critical) and under an explicit pull with that move (1 + (h w)^2 / 2, a gain of as
+  much); with (M + h^2 K~ / 4) v' = M v + h f - h^2 K~ v / 4 and a true stiffness K the determinant 1 + (K - K~)(h^2 / m)(1/2
+  + ...) / D^2, so the turning stiffness must not fall short of the pull's, whence the parent's arm l / 2 + s, the stretch s
+  turning with the parent along whose axis it runs. The measurements of the rod probes (energy by a mode's amplitude
+  sqrt(q^2 + (q' / w)^2) from the links' own positions and speeds) are recorded with KB-PHYS-RODENERGY1.
 ### GPU cloth (`@margoengine/physics/gpu-cloth`, SOFT-01, 2026-11-27)
 
 Built from papers and texts only; no engine source was read (three.js's `webgpu_compute_cloth` and Ammo's cloth were

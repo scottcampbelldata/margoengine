@@ -9376,6 +9376,12 @@ Elastic rods (`@margoengine/physics/rod`, 2026-11-26):
 - By method, the links:
   - A rod is rigid capsule links. It bends between links, at joints EI / l apart. A link's capsule radius is cut to half its length, so keep links longer than the rod is thick.
   - Links of one rod do not touch each other unless `selfContacts` is set.
+  - Stepping (2026-11-28): the bending and twisting springs and the tension's turning stiffness by the trapezoidal rule, so
+    a plucked rod rings down at its own damping: the solve adds 1.1e-4 of critical at 30 steps a second to 8e-6 at 2,400
+    (a cable at 48 kN), 1.2e-5 at 60 (a rod at 3 kN). The stretch springs and the pins stay backward Euler, so a rod's
+    axial ringing and a pin's gap are damped by the step (about h w / 4 of critical on an axial mode the step resolves). An
+    undamped bending spring stiffer than the step resolves rings at the step's own rate instead of dying out; a damping
+    time (default 0.005 s) takes such modes out.
 - By method, the ends:
   - A clamp to `'fixed'` at the start is the tree's root and solved with its springs; any other clamp turns as a joint spring in the joint passes, which holds a light link only up to about EI / l of a few links.
   - A pin's gap under a load F is F h^2 / (10^6 m), m the end link's mass, and its pull is handed to the other body after the tree's solve.

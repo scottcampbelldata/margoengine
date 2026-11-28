@@ -252,6 +252,97 @@ test('a cable whose tension dwarfs its bending stiffness stays whole at 30, 60, 
   }
 });
 
+/**
+ * A rod pinned at both ends of a 7.9 m span, 1.77 kg/m, brought to tension `T` over half a second and left half a second,
+ * then plucked in its first mode at 0.05 m/s across: its first mode's amplitude sqrt(q^2 + (q' / w)^2), q and q' from the
+ * links' own centres and speeds at the same instant (a difference of q across a step of 1/30 s made the amplitude swing 28 %
+ * within a cycle), averaged over the first second and over the fifth, and the damping ratio that takes one to the other.
+ */
+function plucked({ EI, T, EA, damping, hz }) {
+  const L = 7.9,
+    m = 1.77,
+    n = 48,
+    strain = T / EA,
+    L0 = L / (1 + strain),
+    r = 0.0155,
+    physics = new Physics(null, { gravity: [0, 0, 0], fixedTimestep: 1 / hz }),
+    a = physics.addBody(null, { type: 'fixed', position: [0, 0, -L0 / 2], colliders: [] }),
+    b = physics.addBody(null, { type: 'fixed', position: [0, 0, L0 / 2], colliders: [] });
+  const rod = new Rod(physics, {
+    start: [0, 0, -L0 / 2],
+    end: [0, 0, L0 / 2],
+    segments: n,
+    radius: r,
+    density: (m * (1 + strain)) / (Math.PI * r * r),
+    bendStiffness: EI,
+    twistStiffness: EI,
+    axialStiffness: EA,
+    damping,
+    attachStart: a,
+    attachEnd: b,
+    body: { canSleep: false },
+  });
+  const ramp = Math.round(hz / 2);
+  for (let i = 1; i <= ramp; i++) {
+    const h = (L0 + ((L - L0) * i) / ramp) / 2;
+    a.setPosition([0, 0, -h]);
+    b.setPosition([0, 0, h]);
+    physics.step();
+  }
+  for (let i = 0; i < ramp; i++) physics.step();
+  rod.segments.forEach((s, i) => s.setLinearVelocity([0, 0.05 * Math.sin((Math.PI * (i + 0.5)) / n), 0]));
+  const k = Math.PI / L,
+    omega = Math.sqrt((T * k * k + EI * k ** 4) / m),
+    amplitude = () => {
+      let q = 0,
+        speed = 0;
+      rod.segments.forEach((s, j) => {
+        const shape = (2 / n) * Math.sin((Math.PI * (j + 0.5)) / n);
+        q += s.position[1] * shape;
+        speed += s.linearVelocity[1] * shape;
+      });
+      return Math.hypot(q, speed / omega);
+    },
+    seconds = [];
+  for (let second = 0; second < 5; second++) {
+    let sum = 0;
+    for (let i = 0; i < hz; i++) {
+      physics.step();
+      sum += amplitude();
+    }
+    seconds.push(sum / hz);
+  }
+  physics.dispose();
+  return { omega, zeta: Math.log(seconds[0] / seconds[4]) / (4 * omega), seconds };
+}
+
+test('a plucked rod rings down at its material damping only, taut or held by its bending, at 30 to 2,400 steps a second', (t) => {
+  // The tree's springs were stepped by backward Euler and its links moved by the midpoint rule: the springs it held lost
+  // h w / 4 of critical damping, and the tension it left explicit beside a rod's bending gained as much. A cable at 48 kN,
+  // its swing held by its tension, lost 2.5 % of critical at 60 steps a second, 4 % at 30 and 0.08 % at 2,400; a rod whose
+  // bending held it at 3 kN gained 0.7 % at 60 and rang up. By the trapezoidal rule (and the tension's turning stiffness
+  // with the stretch its arm carries) both keep their energy, 2e-5 to 8e-5 of critical at any step, and a rod's own damping
+  // takes it down at what that damping is: each spring damped by `damping` times its stiffness, the first mode's ratio is
+  // damping EI k^4 / (2 mu w), 3.06e-3 here (KB-PHYS-RODENERGY1).
+  for (const hz of [30, 60, 600, 2400]) {
+    const { zeta } = plucked({ EI: 1, T: 48000, EA: 30 * 48000, damping: 0, hz });
+    t.diagnostic(`cable at 48 kN, ${hz} steps a second: damping ratio ${zeta}`);
+    assert.ok(Math.abs(zeta) < 3e-4, `the undamped cable at ${hz} steps a second rang down at ${zeta} of critical`);
+  }
+  const stiff = plucked({ EI: 1470, T: 3000, EA: 1e5, damping: 0, hz: 60 });
+  t.diagnostic(`rod at 3 kN undamped, 60 steps a second: damping ratio ${stiff.zeta}`);
+  assert.ok(Math.abs(stiff.zeta) < 3e-4, `the undamped rod at 3 kN rang at ${stiff.zeta} of critical`);
+  for (const hz of [30, 600]) {
+    const { omega, zeta } = plucked({ EI: 1470, T: 3000, EA: 1e5, damping: 0.005, hz });
+    const material = (0.005 * 1470 * (Math.PI / 7.9) ** 4) / (2 * 1.77 * omega);
+    t.diagnostic(`rod at 3 kN, damping 0.005 s, ${hz} steps a second: ${zeta} of critical against ${material}`);
+    assert.ok(
+      Math.abs(zeta / material - 1) < 0.1,
+      `at ${hz} steps a second the rod rang down at ${zeta}, its material ${material}`,
+    );
+  }
+});
+
 test("a taut cable rings at the string's frequency with its bending added", (t) => {
   // Pinned at both ends under tension T with no gravity: omega_1^2 = (pi / L)^2 T / mu + (pi / L)^4 EI / mu, mu its mass per
   // metre. Plucked in its first mode, the middle swings at that frequency. The pluck is small: a cable held at both ends
@@ -610,7 +701,11 @@ test('a quarter ring clamped at one end and loaded across its plane bends and tw
       const a = ((k / 256) * Math.PI) / 2;
       points.push([radius * Math.sin(a), radius * (1 - Math.cos(a)), 0]);
     }
-    const rod = new Rod(physics, { points, segments: n, attachStart: 'fixed', clamp: 'start' });
+    // The force comes on at once, so the ring swings about its bent shape, at about 2 Hz in its first mode. A damping time
+    // of 0.05 s (31 % of critical there) settles it to 2e-5 of the deflection in the 15 s; the default 0.005 s (3 %) left
+    // 2.9 % of it still swinging after 10 s, which the solve's own damping took out before its springs kept their energy
+    // (the trapezoidal rule, KB-PHYS-RODENERGY1). The shape is the springs' balance whatever the damping.
+    const rod = new Rod(physics, { points, segments: n, attachStart: 'fixed', clamp: 'start', damping: 0.05 });
     const force = 0.05,
       expected =
         force * radius ** 3 * (Math.PI / 4 / rod.stiffness.bend + ((3 * Math.PI) / 4 - 2) / rod.stiffness.twist);
