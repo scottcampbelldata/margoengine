@@ -60,6 +60,7 @@
     "test:gpu:outdoor-sound-workers": "cd ../.. && node packages/physics/tests/outdoor-sound-workers.browser.mjs",
     "test:gpu:room-wave-workers": "cd ../.. && node packages/physics/tests/room-wave-workers.browser.mjs",
     "test:gpu:aviary-flight": "cd ../.. && node packages/physics/tests/aviary-flight.browser.mjs && node packages/physics/tests/aviary-flight.browser.mjs --compat",
+    "test:gpu:aero04-turbofan": "cd ../.. && node scripts/run-with-timeout.mjs --max=3 -- node packages/physics/tests/aero04-turbofan.browser.mjs && node scripts/run-with-timeout.mjs --max=3 -- node packages/physics/tests/aero04-turbofan.browser.mjs --compat",
     "test:gpu:foam-transport-workers": "cd ../.. && node packages/physics/tests/foam-transport-workers.browser.mjs",
     "test:gpu:entry-profile-workers": "cd ../.. && node packages/physics/tests/entry-profile-workers.browser.mjs",
     "test:gpu:hull-panel-workers": "cd ../.. && node packages/physics/tests/hull-panel-workers.browser.mjs",

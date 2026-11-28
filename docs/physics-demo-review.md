@@ -421,7 +421,13 @@ What it shows: a high-bypass turbofan engine on a stand, cut away to follow bypa
 | INSIDE-A-TURBOFAN-6 | 0:33-0:55 (compressor and turbine) | Compressor and turbine blades do rotate (the patterns change from frame to frame) but the shot is shown at 8 fps frame steps with some strobing; the whole engine body, stand, casing and shaft show no vibration or rotor wobble. The rotor mass and shaft whirl are not reflected. Rotation speeds of the fan, compressor and turbine cannot be compared (uncertain). | Spools run at different speeds (fan slower than the turbine), and the engine hums and shakes on its mount. | DYN-03, LIFE-07 | partial, stand-in | Separate spool speeds and mount vibration. | OPEN |
 | INSIDE-A-TURBOFAN-7 | 0:55-1:10 (pull-apart) | The cowl halves, fan housing and fan assembly slide and lift on straight, even paths with no support, sway, inertia or load. The cowl lifts and hovers with no crane or cable. | Heavy parts lifted by a hoist swing and sway, and stop with a small settle; the stand and wheels would take the shift of weight. | DYN-03, DYN-01 | partial, sound | Lift paths with payload sway (minor for an exploded view). | OPEN |
 Handled acceptably: blades and discs turn without clipping through the casing; the engine stays on its stand without sinking; cutaway parts keep correct fit when pulled apart; no popping or jitter.
-AERO-04 now provides a subsonic axial mean-line entry for prescribing blade turning and computing compression, shaft work and swirl through successive rows. The recorded film findings stay open pending shot evidence, predictive turning, blade forces and jet mixing.
+AERO-04 now drives the original turbofan's fan, inner shaft, compressor and turbine meshes and its
+bypass, core and exhaust guides from the accepted stations and shaft states. Two steady operating
+settings are shown at 160× slow motion. The original cameras at the fan, bypass, compressor and
+turbine show different phases and guide travel under the two settings. The test replays the
+solver state through a seek and checks repeat rendering on both backends. Predictive turning,
+blade and shaft flex, combustion, and nozzle plume mixing remain open.
+[Original-shot test](../packages/physics/tests/aero04-turbofan.browser.mjs).
 
 ### The Kiln Shift (the-kiln-shift)
 What it shows: a ceramic kiln at the end of a firing cycle; the camera opens the insulated door and looks at hot pots, glowing floor, embers in the draught, and the door closing again.

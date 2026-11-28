@@ -8,11 +8,14 @@ import { ColorBackground } from '@margoengine/environment';
 import { finishTexture, shotAt } from './film.js';
 import { compressorTravel, engineAxis as turningAxis, fanTravel, turbofanAssembly } from './turbofan-assembly.js';
 import { turbofanFlow } from './turbofan-flow.js';
+import { turbofanPhysics, turbofanSlowdown } from './turbofan-physics.js';
 import { asset as libraryAsset } from './assets.js';
 const standHeight = 0.77;
 const inlet = 1.535;
 
 export async function buildTurbofan(engine, shop, cluster, shadows) {
+  const operating = new URLSearchParams(globalThis.location?.search).get('operating') ?? 'demonstration';
+  const physical = turbofanPhysics(operating);
   const { group, box, ring, beam, sign } = shop;
   const transport = finishTexture(42312, { r: 156, grain: 23, streak: true, mottling: 12 });
   const poured = finishTexture(14111, { r: 192, grain: 41, mottling: 36 });
@@ -118,6 +121,8 @@ export async function buildTurbofan(engine, shop, cluster, shadows) {
   const fanLift = group('Fan service lift', shell);
   nose.setParent(fanLift);
   const fan = rotor('Fan_20_blades', nose);
+  // The inner shaft reaches the fan hub and the aft low-pressure turbine in this cutaway.
+  const shaft = rotor('Inner_shaft', shell);
   const compression = assembly('Compression stage', ['Compressor_case']);
   const compressor = Array.from({ length: 7 }, (_, i) => rotor('Compressor_rotor_' + (i + 1), compression));
   assembly('Combustor assembly', ['Combustor_case', 'Perforated_combustor_liner']);
@@ -137,7 +142,7 @@ export async function buildTurbofan(engine, shop, cluster, shadows) {
     { node: turbine, offset: [0, 0, -0.67] },
     { node: tail, offset: [0, 0, -1.25] },
   ]);
-  const flow = turbofanFlow(engine, standHeight + turningAxis);
+  const flow = turbofanFlow(engine, standHeight + turningAxis, physical.stations);
   cluster.setLights([
     {
       position: [2.8, 3.95, 2.2],
@@ -191,13 +196,13 @@ export async function buildTurbofan(engine, shop, cluster, shadows) {
   ];
   const cues = [
     [0.15, 4.55, 'One fan. Two paths for the air.'],
-    [6.3, 12.2, 'Inside a civilian turbofan'],
+    [6.3, 12.2, `Inside a civilian turbofan  •  Motion slowed ${turbofanSlowdown}×`],
     [15.23, 21.1, 'The fan splits the air into bypass and core streams.'],
     [22.2, 29.1, 'Blue traces the air that flows around the core.'],
     [31.0, 38.3, 'Teal traces the air through the compressor.'],
     [40.1, 43.9, 'Gold traces the separate fuel feed.'],
     [44.1, 47.3, 'Fuel and compressed air meet in the combustor.'],
-    [49.3, 56.1, 'Hot gas drives the turbines and exits the nozzle.'],
+    [49.3, 56.1, 'Preheated gas expands through the turbines and nozzle.'],
     [58.0, 61.1, 'The fan and its housing slide forward together.'],
     [61.3, 67.7, 'The housing turns and lifts the fan assembly clear.'],
     [69.2, 76.6, 'Compressor • Combustor • Turbines • Nozzle'],
@@ -208,9 +213,11 @@ export async function buildTurbofan(engine, shop, cluster, shadows) {
     exploded.amount = inspection;
     fanLift.setPosition([0, lift, 0]);
     cowl.setPosition([0, turningAxis + lift, fanTravel * inspection]).setRotation([0, 0, turn]);
-    fan.setRotation([0, 0, time * -0.56]);
-    for (const node of compressor) node.setRotation([0, 0, time * -1.33]);
-    for (const [i, node] of wheels.entries()) node.setRotation([0, 0, time * (i < 2 ? -1.33 : -0.56)]);
+    const angle = physical.seek(time);
+    fan.setRotation([0, 0, angle.fan]);
+    shaft.setRotation([0, 0, angle.fan]);
+    for (const node of compressor) node.setRotation([0, 0, angle.compressor]);
+    for (const [i, node] of wheels.entries()) node.setRotation([0, 0, i < 2 ? angle.compressor : angle.fan]);
     flow.apply(time);
     return shotAt(shots, time);
   }
@@ -229,6 +236,19 @@ export async function buildTurbofan(engine, shop, cluster, shadows) {
       transport.dispose();
       poured.dispose();
     },
-    inspection: { flowPaths: flow.count, rotorCount: compressor.length + wheels.length + 1 },
+    inspection: {
+      flowPaths: flow.count,
+      rotorCount: compressor.length + wheels.length + 1,
+      turbofanPhysics: () => ({
+        ...physical.inspect(),
+        rotorAngles: {
+          fan: fan.rotation.z,
+          innerShaft: shaft.rotation.z,
+          compressor: compressor.map((node) => node.rotation.z),
+          turbine: wheels.map((node) => node.rotation.z),
+        },
+        guides: flow.inspect(),
+      }),
+    },
   };
 }

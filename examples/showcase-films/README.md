@@ -42,7 +42,17 @@ The workshop, kiln and ceramic vessels are original models. The [Nabertherm Arts
 
 ## Inside a Turbofan
 
-The camera follows blue bypass air, teal core air, a gold fuel feed and orange exhaust. Margo's `FlowPath` from `@margoengine/lines/flow` drives the pulses and endpoint fades from film time, so a frame looks the same when rendered in sequence or when seeking. The flow routes and speeds illustrate the sequence described in [NASA Glenn's turbofan overview](https://www.grc.nasa.gov/www/k-12/airplane/aturbf.html) and [combustor guide](https://www.grc.nasa.gov/www/BGH/burner.html). The moving streamline treatment draws on [Bruno Jobard and Wilfrid Lefer, *Unsteady Flow Visualization by Animating Evenly-Spaced Streamlines*, 2000](https://doi.org/10.1111/1467-8659.00395).
+The camera follows blue bypass air, teal core air, a gold fuel feed and orange exhaust. The fan, inner shaft,
+compressor and turbine meshes rotate at the accepted spool speeds from `@margoengine/physics/turbomachinery`.
+The blue, teal and orange `FlowPath` guides turn with the accepted swirl and advance at each route's mean travel
+speed. The director can use `?operating=demonstration` (default) or `?operating=idle`. The shot plays the steady
+operating profiles at 160× slow motion. The gold fuel guide remains illustrative. The turbine uses its own
+prescribed preheated feed, and the exhaust guide follows the nozzle without predicting the mixing plume.
+The original cameras at the fan, bypass, compressor and turbine are exercised by
+`npm -w @margoengine/physics run test:gpu:aero04-turbofan`, with the asset library below.
+[NASA Glenn turbofan overview](https://www.grc.nasa.gov/www/k-12/airplane/aturbf.html) ·
+[NASA Glenn combustor guide](https://www.grc.nasa.gov/www/BGH/burner.html) ·
+[Bruno Jobard and Wilfrid Lefer, *Unsteady Flow Visualization by Animating Evenly-Spaced Streamlines*, 2000](https://doi.org/10.1111/1467-8659.00395).
 
 The [Innerscene quarter-cutaway turbofan](https://www.innerscene.com/tools/library/3d-parts/turbofan-quarter-cutaway-e0184203) is CC0. The inspection cover takes its cross section and finish directly from that nacelle, with capped edges and a narrow joint. The fan and housing share a service lift, so the fan stays behind the narrower intake lip throughout the move. The remaining modules separate using Margo's Machinery package. Clearance checks bound the actual mesh triangles against the moving envelopes, following the continuous collision-checking principle in [Stéphane Redon, Abderrahmane Kheddar and Sabine Coquillart, *Fast Continuous Collision Detection between Rigid Bodies*, 2002](https://doi.org/10.1111/1467-8659.t01-1-00587). The sequence illustrates disassembly of the teaching model.
 
