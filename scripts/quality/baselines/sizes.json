@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22218257,
+  "total": 22219682,
   "history": [
     {
       "date": "2026-10-24",
@@ -16206,6 +16206,12 @@
       "commit": "fluid-01-transactional-step",
       "reason": "FLUID-01 @margoengine/physics/dfsph 7880 to 8496 B gzip, ceiling 8136 to 8752 B. Preserve particle and receipt banks on a rejected native step, and validate borrowed input in its owning memory. A split would duplicate field and arena access.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "HEAD",
+      "reason": "FIRE-05 fragment drag by shape and Mach number, swept landing, plate edge radius",
+      "grew": 1
     }
   ],
   "items": {
@@ -17088,7 +17094,7 @@
     "@margoengine/physics/drainage-fog": 8025,
     "@margoengine/physics/earth": 3456,
     "@margoengine/physics/entry": 14608,
-    "@margoengine/physics/explosive": 18480,
+    "@margoengine/physics/explosive": 19905,
     "@margoengine/physics/falling": 8954,
     "@margoengine/physics/flight": 12898,
     "@margoengine/physics/flip": 14295,

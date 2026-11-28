@@ -55,7 +55,24 @@ export {
   type Propellant,
   PROPELLANTS,
 } from './gun.js';
-export { bedHeight, type FlightBed, flyFragments } from './flight.js';
+export { bedHeight, bedTop, type FlightBed, flyFragments, sweepBed } from './flight.js';
+export {
+  bluffness,
+  CUBE_NEWTON_CORRECTION,
+  cubeDrag,
+  DRAG_WORDS,
+  type FragmentShape,
+  fragmentDrag,
+  IMPACT_FRAGMENT_SHAPE,
+  MACH_ENTRIES,
+  MACH_STEPS,
+  machDragRise,
+  machDragTable,
+  NEWTON_SPHERE_DRAG,
+  newtonDragCorrection,
+  SOUND_SPEED,
+  sphereDrag,
+} from './drag.js';
 export {
   type Atmosphere,
   type BlastPoint,

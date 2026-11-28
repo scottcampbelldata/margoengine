@@ -3,7 +3,20 @@
 // Stagg's fully screened dolomite bench blasts (Int. J. Surface Mining 1(4), 1987, Table 2).
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ROCK_THROW, ROCK_UNIFORMITY, rockFragmentSize, rockThrowSpeed } from '../dist/explosive.js';
+import {
+  DRAG_WORDS,
+  fragmentDrag,
+  flyFragments,
+  machDragTable,
+  MACH_STEPS,
+  NEWTON_SPHERE_DRAG,
+  newtonDragCorrection,
+  ROCK_THROW,
+  ROCK_UNIFORMITY,
+  rockFragmentSize,
+  rockThrowSpeed,
+  SOUND_SPEED,
+} from '../dist/explosive.js';
 
 // Roth's Table 2: [reference, observed v^2 (m/s)^2 normalized to sqrt(2E) = D/3 = 2300 m/s, c/m x 1e4]. Rows Roth did not
 // use (his footnote c) are left out. The law's constants were refitted on References 4 and 15; 16 and 5 are held out.
@@ -42,22 +55,25 @@ test("Roth's granite flyrock: fitted on two sources, the held-out sources' veloc
   assert.ok(Math.abs(ROCK_THROW.granite.lambda / ROCK_THROW.granite.kappa - 1.53e-4) < 1e-6);
 });
 
+// Table 4 (p. 26): vertical-face shots with an observed range, not shale and not bench tops. [rock, c/m x 1e4,
+// sqrt(2E) ft/s, observed range ft]. Neither law used these shots.
+const SHOTS = [
+  ['granite', 2.9, 6350, 325],
+  ['granite', 2.18, 6710, 100],
+  ['granite', 2.71, 6710, 100],
+  ['granite', 5.2, 6200, 300],
+  ['granite', 2.42, 6480, 50],
+  ['limestone', 4.52, 6580, 300],
+  ['limestone', 4.2, 6550, 350],
+  ['limestone', 9.4, 6580, 900],
+  ['limestone', 3.78, 4670, 120],
+  ['limestone', 4.24, 6450, 250],
+];
+const FT = 0.3048;
+
 test("Roth's production mine shots: the thrown rock's 45-degree range against the observed flyrock range", () => {
-  // Table 4 (p. 26): vertical-face shots with an observed range, not shale and not bench tops. [rock, c/m x 1e4,
-  // sqrt(2E) ft/s, observed range ft]. Neither law used these shots.
-  const shots = [
-    ['granite', 2.9, 6350, 325],
-    ['granite', 2.18, 6710, 100],
-    ['granite', 2.71, 6710, 100],
-    ['granite', 5.2, 6200, 300],
-    ['granite', 2.42, 6480, 50],
-    ['limestone', 4.52, 6580, 300],
-    ['limestone', 4.2, 6550, 350],
-    ['limestone', 9.4, 6580, 900],
-    ['limestone', 3.78, 4670, 120],
-    ['limestone', 4.24, 6450, 250],
-  ];
-  const ft = 0.3048;
+  const shots = SHOTS,
+    ft = FT;
   const logs = shots.map(([rock, cm, gurney, observed]) => {
     const v = rockThrowSpeed(gurney * ft, cm * 1e-4, rock);
     return Math.log((v * v) / 9.81 / (observed * ft));
@@ -124,4 +140,69 @@ test("Stagg's screened muckpiles: Rosin-Rammler with Stagg's uniformity holds th
   // The sampler: a fraction q of the mass passes rockFragmentSize(q).
   const xc = 0.1;
   for (const q of [0.1, 0.5, 0.9]) assert.ok(Math.abs(rr(rockFragmentSize(q, xc), xc) - q) < 1e-12);
+});
+
+// The rock's best Rosin-Rammler size scale for a shot's passing curve, inches (the same log scan).
+function scaleOf(points) {
+  let best = Infinity,
+    at = 0;
+  for (let lx = -1; lx < 2; lx += 0.001) {
+    const scale = 10 ** lx;
+    const e = points.reduce((a, p, i) => a + (1 - Math.exp(-((SIEVES[i] / scale) ** ROCK_UNIFORMITY)) - p) ** 2, 0);
+    if (e < best) [best, at] = [e, scale];
+  }
+  return at;
+}
+
+test("Roth's mine shots flown through the air: rock of Stagg's measured size, with its shape's drag, lands within the shots' scatter", () => {
+  // Roth (p. 21) took vacuum arcs because "the effects of air friction are quite small for typical flyrock sizes"; here the
+  // rock flies with the drag the engine gives it. Its size is the median of Stagg's nineteen fitted size scales, its
+  // shape the default impact fragment's, its density 2600 kg/m^3.
+  const scales = STAGG.map((w) => scaleOf(passing(w))).sort((a, b) => a - b);
+  const x = scales[9] * 0.0254;
+  assert.ok(x > 0.05 && x < 0.5, `Stagg's median size ${x} m`);
+  const density = 2600,
+    air = 1.225;
+  const cd = NEWTON_SPHERE_DRAG * newtonDragCorrection({}, density / air);
+  const m = (density * Math.PI * x ** 3) / 6;
+  const row = fragmentDrag(air, cd, x, m);
+  const range = (v) => {
+    const f = new Float64Array([0, 0, 0, v * Math.SQRT1_2, v * Math.SQRT1_2, 0, m, 1]);
+    for (let k = 0; k < 100000 && f[7] === 1; k++)
+      flyFragments(
+        f,
+        Float64Array.from(row),
+        new Float64Array(1),
+        1,
+        1 / 240,
+        k / 240,
+        [0, -9.81, 0],
+        0,
+        null,
+        machDragTable(),
+        MACH_STEPS / SOUND_SPEED,
+      );
+    assert.equal(f[7], 2, 'it lands');
+    return f[0];
+  };
+  const vacuum = [],
+    dragged = [];
+  for (const [rock, cm, gurney, observed] of SHOTS) {
+    const v = rockThrowSpeed(gurney * FT, cm * 1e-4, rock);
+    vacuum.push(Math.log((v * v) / 9.81 / (observed * FT)));
+    dragged.push(Math.log(range(v) / (observed * FT)));
+  }
+  const mean = dragged.reduce((a, b) => a + b, 0) / dragged.length;
+  const spread = Math.sqrt(
+    vacuum.reduce((a, b) => a + (b - vacuum.reduce((p, q) => p + q, 0) / vacuum.length) ** 2, 0) / (vacuum.length - 1),
+  );
+  // The same bounds as the vacuum check: the mean within two standard errors, every shot within 2.5 spreads.
+  assert.ok(Math.abs(mean) < (2 * spread) / Math.sqrt(dragged.length), `mean log ratio ${mean}, spread ${spread}`);
+  for (const value of dragged) assert.ok(Math.abs(value - mean) < 2.5 * spread, `shot log ratio ${value}`);
+  // And the drag is small, as Roth found: it shortens every range by less than the shots' own scatter.
+  for (let i = 0; i < SHOTS.length; i++) {
+    assert.ok(dragged[i] < vacuum[i], 'drag shortens the range');
+    assert.ok(vacuum[i] - dragged[i] < spread, `shot ${i}: drag takes ${vacuum[i] - dragged[i]} of ${spread}`);
+  }
+  assert.equal(DRAG_WORDS, row.length);
 });

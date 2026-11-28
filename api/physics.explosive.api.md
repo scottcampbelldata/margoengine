@@ -57,12 +57,15 @@ export class BlastSolver implements Solver<BlastParams> {
     pressureAt(point: Vec3, time: number): number;
 }
 
+export const CUBE_NEWTON_CORRECTION: number;
+
 export interface ChargeCase {
     readonly mass: number;
     readonly geometry?: 'cylinder' | 'sphere';
     readonly fragments?: number;
     readonly axis?: Vec3;
     readonly density?: number;
+    readonly shape?: FragmentShape;
     readonly dragCoefficient?: number;
 }
 
@@ -71,6 +74,7 @@ export interface ChargeEjecta {
     readonly pieces?: number;
     readonly size?: number;
     readonly density?: number;
+    readonly shape?: FragmentShape;
     readonly dragCoefficient?: number;
 }
 
@@ -98,6 +102,8 @@ export interface CraterLaw {
     readonly surfaceRadius: number;
     readonly decay: number;
 }
+
+export const DRAG_WORDS = 3;
 
 export const EXPLOSION_LAYOUT = 2;
 
@@ -292,6 +298,11 @@ export interface FlightBed {
     readonly centre: readonly [number, number];
 }
 
+export interface FragmentShape {
+    readonly elongation?: number;
+    readonly flatness?: number;
+}
+
 export const GUN_SAMPLES = 128;
 
 export const GURNEY_FRACTION = 0.7;
@@ -311,6 +322,7 @@ export interface GunMount extends Omit<GunOptions, 'recoilMass'> {
     readonly breech: Vec3;
     readonly axis: Vec3;
     readonly shotDrag?: number;
+    readonly roundShot?: boolean;
 }
 
 export interface GunOptions {
@@ -346,14 +358,26 @@ export interface HullPlate {
     readonly failureStrain?: number;
 }
 
+export const IMPACT_FRAGMENT_SHAPE: {
+    readonly elongation: number;
+    readonly flatness: number;
+};
+
 export interface ImpactTarget {
     applyImpact(point: Vec3, impulse: Vec3, radius?: number): unknown;
 }
 
+export const MACH_ENTRIES: number;
+
+export const MACH_STEPS = 32;
+
 export const MILD_STEEL_PLATE: {
-    readonly shearStrength: 163000000;
-    readonly failureStrain: 0.232;
+    readonly shearStrength: 149600000;
+    readonly failureStrain: 0.214;
+    readonly edgeRadius: 0.000651;
 };
+
+export const NEWTON_SPHERE_DRAG = 0.46;
 
 export const PROPELLANTS: {
     readonly cordite: {
@@ -412,17 +436,25 @@ export const SEISMIC_COUPLING: {
 
 export const SONDER_CRATER_LAW: CraterLaw;
 
+export const SOUND_SPEED = 340.294;
+
 export const TNT_JOULES_PER_KG = 4184000;
 
 export function airborneFraction(scaled: number): number;
 
 export function bedHeight(bed: FlightBed, x: number, z: number): number;
 
+export function bedTop(bed: FlightBed): number;
+
 export function blastAt(energy: number, distance: number, air?: Atmosphere): BlastPoint;
+
+export function bluffness(kN: number): number;
 
 export function chargeEnergy(mass: number, explosive?: Explosive): number;
 
 export function closedVesselPressure(propellant: Propellant, loading: number): number;
+
+export function cubeDrag(m: number): number;
 
 export function dragImpulseSoFar(point: BlastPoint, t: number): number;
 
@@ -432,7 +464,9 @@ export function energyBudget(energy: number, depth?: number, options?: GroundOpt
 
 export function fireGun(options: GunOptions): Firing;
 
-export function flyFragments(f: Float64Array, drag: Float64Array, launch: Float64Array, count: number, dt: number, end: number, g: readonly [number, number, number], ground: number, bed: FlightBed | null): [number, number];
+export function flyFragments(f: Float64Array, drag: Float64Array, launch: Float64Array, count: number, dt: number, end: number, g: readonly [number, number, number], ground: number, bed: FlightBed | null, mach?: Float64Array, scale?: number): [number, number];
+
+export function fragmentDrag(airDensity: number, cd: number, d: number, m: number): [number, number, number];
 
 export function freeAirEquivalent(budget: Pick<EnergyBudget, 'air' | 'ground'>): number;
 
@@ -442,15 +476,21 @@ export function gurneyVelocity(explosive: Explosive): number;
 
 export function impulseSoFar(point: BlastPoint, t: number, reflected?: boolean): number;
 
+export function machDragRise(t: Float64Array, s: number, scale: number, a: number, b: number): number;
+
+export function machDragTable(): Float64Array;
+
 export function machTransition(p: number, ambient?: number): number;
 
 export function metalSpeed(gurney: number, geometry: GurneyGeometry, metalToCharge: number, tamperToCharge?: number): number;
 
 export function negativeImpulseSoFar(point: BlastPoint, t: number): number;
 
+export function newtonDragCorrection(shape: FragmentShape, densityRatio: number): number;
+
 export function overpressureAt(point: BlastPoint, t: number, reflected?: boolean): number;
 
-export function platePerforation(diameter: number, thickness: number, span: number, shearStrength?: number, failureStrain?: number): PlatePerforation;
+export function platePerforation(diameter: number, thickness: number, span: number, shearStrength?: number, failureStrain?: number, edgeRadius?: number): PlatePerforation;
 
 export function projectedArea(e: Vec3, n: Vec3): number;
 
@@ -473,6 +513,10 @@ export function scaledImpulse(Z: number): number;
 export function scaledOverpressure(Z: number): number;
 
 export function scaledTriplePoint(charge: number, range: number): number;
+
+export function sphereDrag(m: number): number;
+
+export function sweepBed(bed: FlightBed, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): number;
 
 export function tntEquivalent(energy: number): number;
 

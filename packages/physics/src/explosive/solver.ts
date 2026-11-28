@@ -8,7 +8,9 @@
 //
 // Sources (docs/clean-room.md): Kennedy 1970 for Gurney's speed (charge.ts); N. F. Mott, "Fragmentation of shell cases",
 // Proc. R. Soc. Lond. A 189, 1947, for the cumulative distribution N(>m) = N0 exp(-sqrt(m/mu)), sampled here by inverting
-// it; quadratic air drag on a sphere of the fragment's mass and density, integrated exactly over a step for the drag alone.
+// it; quadratic air drag on the volume-equivalent sphere of the fragment's mass and density, its coefficient set by its
+// shape and rising with its Mach number (drag.ts), integrated exactly over a step for the drag alone. A fragment lands
+// where its swept path over the step first meets the ground or the terrain bed (flight.ts).
 //
 // State: the fragments' positions, velocities, masses and flight states, and each charge's detonated flag.
 import { invalidExplosive } from './errors.js';
@@ -45,7 +47,18 @@ import {
   gurneyVelocity,
   metalSpeed,
 } from './charge.js';
-import { type FlightBed, flyFragments } from './flight.js';
+import {
+  DRAG_WORDS,
+  type FragmentShape,
+  fragmentDrag,
+  MACH_ENTRIES,
+  MACH_STEPS,
+  machDragTable,
+  NEWTON_SPHERE_DRAG,
+  newtonDragCorrection,
+  SOUND_SPEED,
+} from './drag.js';
+import { bedTop, type FlightBed, flyFragments } from './flight.js';
 import { MILD_STEEL_PLATE, platePerforation } from './plate.js';
 import { type Firing, fireGun, type GunOptions, HISTORY_WORDS } from './gun.js';
 
@@ -60,6 +73,8 @@ export const EXPLOSION_WORDS = 14;
 export const FRAGMENT_WORDS = 8;
 
 const AIR_DENSITY = 1.225;
+/** Drag-rise table steps per m/s of fragment speed. */
+const MACH_SCALE = MACH_STEPS / SOUND_SPEED;
 /** A cast high explosive's density, kg/m^3 (TNT 1630), for telling a charge on the ground from one in the air. */
 const CHARGE_DENSITY = 1630;
 const WAITING = 0;
@@ -81,7 +96,12 @@ export interface ChargeCase {
   readonly axis?: Vec3;
   /** The fragments' density, kg/m^3 (default 7850, steel). */
   readonly density?: number;
-  /** Their drag coefficient (default 1). */
+  /** Their shape, for their drag (default 2 : sqrt 2 : 1, the mean of impact fragments; see `FragmentShape`). */
+  readonly shape?: FragmentShape;
+  /**
+   * Their drag coefficient at low speed on their volume-equivalent sphere's area, in place of the one their shape gives
+   * (default: 0.46 kN from `shape`, Bagheri and Bonadonna 2016). It rises with Mach number either way.
+   */
   readonly dragCoefficient?: number;
 }
 
@@ -114,7 +134,12 @@ export interface ChargeEjecta {
   readonly size?: number;
   /** The rock's density, kg/m^3 (default 2600). */
   readonly density?: number;
-  /** The pieces' drag coefficient (default 1). */
+  /** The pieces' shape, for their drag (default 2 : sqrt 2 : 1, the mean of impact fragments; see `FragmentShape`). */
+  readonly shape?: FragmentShape;
+  /**
+   * The pieces' drag coefficient at low speed on their volume-equivalent sphere's area, in place of the one their shape
+   * gives (default: 0.46 kN from `shape`). It rises with Mach number either way.
+   */
   readonly dragCoefficient?: number;
 }
 
@@ -152,8 +177,10 @@ export interface GunMount extends Omit<GunOptions, 'recoilMass'> {
   readonly breech: Vec3;
   /** The bore's direction, in the same frame as `breech`. */
   readonly axis: Vec3;
-  /** The shot's drag coefficient on the bore's area (default 0.3). */
+  /** The shot's drag coefficient on the bore's area (default 0.3), held at every speed unless `roundShot`. */
   readonly shotDrag?: number;
+  /** A round shot (a ball): its drag coefficient rises with Mach number as a sphere's does (default false). */
+  readonly roundShot?: boolean;
 }
 
 /** What an {@link ExplosionSolver} is made from. */
@@ -278,12 +305,15 @@ type Native = {
     depth: number,
     cx: number,
     cz: number,
+    top: number,
+    mach: number,
+    scale: number,
     counts: number,
   ): void;
 };
 
 /** f64 words of a thread job (see explosive/thread.ts). */
-const JOB_WORDS = 19;
+const JOB_WORDS = 22;
 const CONTROL_GENERATION = 0,
   CONTROL_DONE = 1,
   CONTROL_READY = 2,
@@ -432,6 +462,7 @@ export class ExplosionSolver implements Solver<ExplosionParams> {
   private explosionRegion: Region | null = null;
   private fragmentRegion: Region | null = null;
   private dragRegion: Region | null = null;
+  private machRegion: Region | null = null;
   private launchRegion: Region | null = null;
   private countsRegion: Region | null = null;
   private fragmentCount = 0;
@@ -621,7 +652,10 @@ export class ExplosionSolver implements Solver<ExplosionParams> {
           throw invalidExplosive(`${at} ejecta pieces must be a whole number from 1 to 1000000; got ${pieces}.`);
         const xc = finite(e.size ?? 0.26 * depth, `${at} ejecta size`, 'Give it in metres.', true);
         const density = finite(e.density ?? 2600, `${at} ejecta density`, 'Give it in kg/m^3.', true);
-        const cd = finite(e.dragCoefficient ?? 1, `${at} ejecta drag coefficient`, 'Pass a number such as 1.');
+        const cd =
+          e.dragCoefficient === undefined
+            ? NEWTON_SPHERE_DRAG * newtonDragCorrection(e.shape ?? {}, density / AIR_DENSITY)
+            : finite(e.dragCoefficient, `${at} ejecta drag coefficient`, 'Pass a number such as 0.7.');
         const speed = rockThrowSpeed(gurneyVelocity(explosive), mass / budget.craterMass, rock);
         const mouth = budget.craterRadius;
         for (let k = 0; k < pieces; k++) {
@@ -644,7 +678,7 @@ export class ExplosionSolver implements Solver<ExplosionParams> {
             m,
             WAITING,
           ]);
-          drags.push((AIR_DENSITY * cd * Math.PI * x * x) / (8 * m));
+          drags.push(...fragmentDrag(AIR_DENSITY, cd, x, m));
           diameters.push(x);
           owners.push(index);
         }
@@ -669,7 +703,10 @@ export class ExplosionSolver implements Solver<ExplosionParams> {
         const across = aim ? basis(aim) : null;
         const lowest = cos(spread);
         const density = finite(c.density ?? 7850, `${at} fragment density`, 'Give it in kg/m^3.', true);
-        const cd = finite(c.dragCoefficient ?? 1, `${at} drag coefficient`, 'Pass a number such as 1.');
+        const cd =
+          c.dragCoefficient === undefined
+            ? NEWTON_SPHERE_DRAG * newtonDragCorrection(c.shape ?? {}, density / AIR_DENSITY)
+            : finite(c.dragCoefficient, `${at} drag coefficient`, 'Pass a number such as 0.7.');
         drag = cd;
         const axis = c.axis ?? [0, 1, 0];
         const an = hypot(axis[0], axis[1], axis[2]);
@@ -717,9 +754,9 @@ export class ExplosionSolver implements Solver<ExplosionParams> {
               cos(phi) * u[2] + sin(phi) * w[2],
             ];
           }
-          // The sphere of the fragment's mass and density sets its drag: k = rho_air Cd A / (2 m).
+          // The volume-equivalent sphere of the fragment's mass and density carries its drag coefficient (drag.ts).
           const radius = pow((3 * m) / (4 * Math.PI * density), 1 / 3);
-          const k2 = (AIR_DENSITY * cd * Math.PI * radius * radius) / (2 * m);
+          const row = fragmentDrag(AIR_DENSITY, cd, 2 * radius, m);
           for (const sign of [1, -1]) {
             let d: Vec3 = [sign * dir[0], sign * dir[1], sign * dir[2]];
             if (aim && across) {
@@ -736,7 +773,7 @@ export class ExplosionSolver implements Solver<ExplosionParams> {
               ];
             }
             fragments.push([p[0], p[1], p[2], speed * d[0], speed * d[1], speed * d[2], m, WAITING]);
-            drags.push(k2);
+            drags.push(...row);
             diameters.push(2 * radius);
             owners.push(index);
           }
@@ -774,13 +811,15 @@ export class ExplosionSolver implements Solver<ExplosionParams> {
           throw invalidExplosive(`${at} body must be a rigid body row from 0 to ${rows - 1}; got ${mount.body}.`);
         body = mount.body;
       }
-      const { time: _t, body: _b, breech, axis, shotDrag, ...options } = mount;
+      const { time: _t, body: _b, breech, axis, shotDrag, roundShot, ...options } = mount;
       // A trial firing on a fixed mount checks the load now, with its fix, rather than at the firing.
       fireGun(options);
       const drag = finite(shotDrag ?? 0.3, `${at} shot drag`, 'Pass a coefficient such as 0.3.');
       const area = (Math.PI * options.bore * options.bore) / 4;
       fragments.push([0, 0, 0, 0, 0, 0, options.shotMass, WAITING]);
-      drags.push((AIR_DENSITY * drag * area) / (2 * options.shotMass));
+      if (roundShot !== undefined && typeof roundShot !== 'boolean')
+        throw invalidExplosive(`${at} roundShot must be true or false; got ${String(roundShot)}.`);
+      drags.push((AIR_DENSITY * drag * area) / (2 * options.shotMass), roundShot ? 1 : 0, 0);
       diameters.push(options.bore);
       owners.push(SHOT_GUN - index);
       return { options, time, body, breech: vec(breech, `${at} breech`), axis: vec(axis, `${at} axis`, true) };
@@ -878,8 +917,10 @@ export class ExplosionSolver implements Solver<ExplosionParams> {
       EXPLOSION_LAYOUT,
     );
     const count = Math.max(1, fragments.length) * 8;
-    this.dragRegion = host.allocate('fragment-drag', count, 'f64', EXPLOSION_LAYOUT);
+    this.dragRegion = host.allocate('fragment-drag', count * DRAG_WORDS, 'f64', EXPLOSION_LAYOUT);
     this.launchRegion = host.allocate('fragment-launch', count, 'f64', EXPLOSION_LAYOUT);
+    this.machRegion = host.allocate('fragment-mach', 2 * MACH_ENTRIES * 8, 'f64', EXPLOSION_LAYOUT);
+    this.words(this.machRegion).set(machDragTable());
     this.threadCount = this.workers.length + 1;
     this.threadSteps = new Array<number>(this.threadCount).fill(0);
     this.countsRegion = host.allocate('flight-counts', 16 * this.threadCount, 'f64', EXPLOSION_LAYOUT);
@@ -1125,6 +1166,9 @@ export class ExplosionSolver implements Solver<ExplosionParams> {
         t?.depth ?? 0,
         t?.centre[0] ?? 0,
         t?.centre[1] ?? 0,
+        bed ? bedTop(bed) : this.ground,
+        this.machRegion!.byteOffset,
+        MACH_SCALE,
       ];
       const counts = this.countsRegion!.byteOffset;
       if (n > 1) this.dispatch(args, counts);
@@ -1132,10 +1176,13 @@ export class ExplosionSolver implements Solver<ExplosionParams> {
       const first = Math.floor(((n - 1) * this.fragmentCount) / n);
       this.native.fly(
         this.fragmentRegion!.byteOffset + first * 64,
-        this.dragRegion!.byteOffset + first * 8,
+        this.dragRegion!.byteOffset + first * 8 * DRAG_WORDS,
         this.launchRegion!.byteOffset + first * 8,
         this.fragmentCount - first,
         ...(args as [
+          number,
+          number,
+          number,
           number,
           number,
           number,
@@ -1171,6 +1218,8 @@ export class ExplosionSolver implements Solver<ExplosionParams> {
         [g[0], g[1], g[2]],
         this.ground,
         bed,
+        this.words(this.machRegion!),
+        MACH_SCALE,
       );
       flying = now;
       this.steps += steps;

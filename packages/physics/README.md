@@ -9130,8 +9130,15 @@ than its own radius is in the air: all of its energy is blast. A cased charge at
 as fragments (`fragmentsField`, `FRAGMENT_WORDS` words: position, velocity, mass, state). They launch at Gurney's speed for
 the case to charge mass ratio, with masses drawn from Mott's distribution (N(>m) = N0 exp(-sqrt(m/mu))) and scaled to the
 case mass. They leave in opposite pairs of equal mass, so the launch adds no momentum. They fly under the world's gravity
-and quadratic air drag (`dragCoefficient`, default 1, on a sphere of the fragment's mass and `density`) until they reach
-`groundHeight`, or on the terrain bed. A charge's `film` is art direction, not physics: `aim` and `spread` (default
+and quadratic air drag on the sphere of the fragment's mass and `density` until they reach `groundHeight`, or the
+terrain bed. The drag coefficient is a tumbling fragment's: 0.46 kN, where kN is Bagheri and Bonadonna's (2016) Newton
+drag correction for a freely falling particle of the case's `shape` (`FragmentShape`: elongation I/L and flatness S/I,
+default 2 : sqrt 2 : 1, the mean shape of impact fragments, Fujiwara et al. 1978) and its density over the air's
+(`newtonDragCorrection`). It rises with the fragment's Mach number as ballistic-range spheres and cubes do (Carter, Jandir
+and Kress 2011: `sphereDrag`, `cubeDrag`): about double by Mach 1.5, then level, a sphere-like fragment along the
+sphere's curve and one as bluff as a cube or flatter along the cube's (`bluffness`). `dragCoefficient` replaces the
+low-speed coefficient and keeps the rise. Landing is swept: a fragment lands where its path over the step first goes
+below the ground or the bed (`sweepBed`), so a fast fragment stops on a ridge thinner than one step's travel. A charge's `film` is art direction, not physics: `aim` and `spread` (default
 pi / 6) send its case fragments into a cone, and `speedScale` (default 1) scales their launch speed. The masses stay
 Mott's, but aimed fragments leave one by one rather than in opposite pairs, so the launch carries momentum. With `dust`
 (made with `new ExplosionSolver(id, { dust: airborne.emissionField })`), each linked charge emits `fraction` of its
@@ -9143,9 +9150,12 @@ the terrain bed when there is one). They leave from the crater's mouth, between 
 speed `rockThrowSpeed(gurney, c/m, rock)` gives for the charge's mass over the crater's. This is Roth's (1979) flyrock law,
 v^2 = 2E (kappa c/m - lambda), with `ROCK_THROW` constants for `granite` and `limestone`. Their sizes follow
 `rockFragmentSize`, a Rosin-Rammler distribution of Stagg's (1987) uniformity 1.022 about `size` (default 0.26 of the
-depth), and `density` (default 2600 kg/m^3) gives their masses. The checks are civil blasting measurements:
+depth), and `density` (default 2600 kg/m^3) gives their masses. They take a tumbling fragment's drag by their `shape`
+as the case fragments do. The checks are civil blasting measurements:
 - Roth's held-out granite velocities, within the fit's scatter;
-- his production-shot flyrock ranges, 1.04 times observed on average;
+- his production-shot flyrock ranges, 1.04 times observed on average in a vacuum, and still within the shots' own scatter
+  when rock of Stagg's median size flies them through the air with its drag (the drag shortens each range by less than
+  that scatter, as Roth found);
 - Stagg's held-out muckpiles, within 4.7 %. `seed` breaks
 the same cases another way; `counts` gives the fragments in flight,
 the fragment steps taken and the guns' integration steps. A buried charge (`depth` above 0) keeps its case in the ground.
@@ -9183,9 +9193,12 @@ as it struck, mass, body row, time, 1 once hit) and of `hitRows()`. `breakables`
 whose `crushPatch` is the plate's index once the plate is holed (SEA-10). A hit's seal loss is its kinetic energy into the
 plate over the work to push through it, `platePerforation(d, h, span)`. The plate dishes as a membrane over its `span`
 (default `radius`) and tears at the striker's edge when the stretch there reaches `failureStrain`. The load rises to the
-punching force pi d h tau (`shearStrength`) on the way. The defaults (`MILD_STEEL_PLATE`: 163 MPa, 0.232) are fitted on
-Sandia's 1-inch punch tests of 1.5 mm mild steel plates; their 0.5-inch tests, held out, come within 11 % on force and
-20 % on energy.
+punching force 2 pi a h tau (`shearStrength`) on the way, where the plate meets the striker at a = d/2 + h/2 + r_e over
+the striker's rounded edge (`edgeRadius`). The defaults (`MILD_STEEL_PLATE`: 149.6 MPa, 0.214, 0.651 mm) are fitted on
+Sandia's punch tests of 1.5 mm mild steel plates: the shear strength on the 1-inch peak, the edge radius on the ratio of
+the 1-inch and 0.5-inch peaks, the failure strain on the 1-inch deflection. Held out, the 0.5-inch deflection at tearing
+(11.60 mm against 12.06 +/- 0.32) and work to push through (64.5 J against 67.1 +/- 1.7) are within the replicates' own
+scatter.
 
 ```ts
 import { ExplosionSolver } from '@margoengine/physics/explosive';
@@ -9205,13 +9218,16 @@ console.log(blast.counts.hits, wall.linearVelocity);
 ```
 
 ```ts
-import { ExplosionSolver } from '@margoengine/physics/explosive';
+import { ExplosionSolver, newtonDragCorrection, sphereDrag } from '@margoengine/physics/explosive';
 import { PhysicsWorld } from '@margoengine/physics/world';
 
+// Flat, plate-like case fragments: their drag correction, and a sphere's drag rise at Mach 2.
+const plates = { elongation: 0.8, flatness: 0.3 };
+console.log(newtonDragCorrection(plates, 7850 / 1.225), sphereDrag(2) / sphereDrag(0));
 const solver = new ExplosionSolver();
 const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity: [0, -9.81, 0] }).add(solver, {
   charges: [
-    { position: [0, 1, 0], time: 0.1, mass: 10, case: { mass: 20, fragments: 64 } },
+    { position: [0, 1, 0], time: 0.1, mass: 10, case: { mass: 20, fragments: 64, shape: plates } },
     { position: [40, -4, 0], time: 0.5, mass: 1000, depth: 4 },
   ],
 });
@@ -9239,7 +9255,8 @@ pressures. `closedVesselPressure(propellant, loading)` gives that pressure. Cord
 In `ExplosionSolver`, `guns` places guns in the world. Each fires at its `time` from its `breech` along its `axis`. On a
 rigid `body`, which needs `new ExplosionSolver(id, { carriers: true })` and a `RigidSolver`, the body's mass is the
 recoiling mass, its pose aims the gun, and the recoil goes into the body through `bodyImpulses` at the breech. The shot
-flies as a fragment with `shotDrag` on the bore's area. `muzzleBlast(i)` is the gun's row in the explosions field: the
+flies as a fragment with `shotDrag` on the bore's area, held at every speed, or rising with Mach number as a sphere's
+does when `roundShot` is true (a ball). `muzzleBlast(i)` is the gun's row in the explosions field: the
 muzzle gas's energy, all of it into the air, at the time the shot leaves.
 
 ```ts
