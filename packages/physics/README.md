@@ -9080,7 +9080,17 @@ pi / 6) send its case fragments into a cone, and `speedScale` (default 1) scales
 Mott's, but aimed fragments leave one by one rather than in opposite pairs, so the launch carries momentum. With `dust`
 (made with `new ExplosionSolver(id, { dust: airborne.emissionField })`), each linked charge emits `fraction` of its
 crater mass into an `AirborneParticles` source (ATMO-06) at a constant rate over `duration`, by default the flight time
-of a throw past the rim at 45 degrees, sqrt(2 R / g). `seed` breaks
+of a throw past the rim at 45 degrees, sqrt(2 R / g).
+
+A buried charge's `ejecta` throws its crater's rock as `pieces` representative pieces flown like fragments (landing on
+the terrain bed when there is one). They leave from the crater's mouth, between 30 and 60 degrees above the ground, at the
+speed `rockThrowSpeed(gurney, c/m, rock)` gives for the charge's mass over the crater's. This is Roth's (1979) flyrock law,
+v^2 = 2E (kappa c/m - lambda), with `ROCK_THROW` constants for `granite` and `limestone`. Their sizes follow
+`rockFragmentSize`, a Rosin-Rammler distribution of Stagg's (1987) uniformity 1.022 about `size` (default 0.26 of the
+depth), and `density` (default 2600 kg/m^3) gives their masses. The checks are civil blasting measurements:
+- Roth's held-out granite velocities, within the fit's scatter;
+- his production-shot flyrock ranges, 1.04 times observed on average;
+- Stagg's held-out muckpiles, within 4.7 %. `seed` breaks
 the same cases another way; `counts` gives the fragments in flight,
 the fragment steps taken and the guns' integration steps. A buried charge (`depth` above 0) keeps its case in the ground.
 
@@ -9115,8 +9125,11 @@ as it struck, mass, body row, time, 1 once hit) and of `hitRows()`. `breakables`
 `plates` (with `new ExplosionSolver(id, { carriers: true, hullPlates: true })`) are hull plates the hits load. Their
 `damageField` is in the crush damage layout, so `new HullSolver(id, undefined, blast.damageField)` opens a hull opening
 whose `crushPatch` is the plate's index once the plate is holed (SEA-10). A hit's seal loss is its kinetic energy into the
-plate over the shear work of punching a plug of the striker's diameter through the plate, pi d h^2 tau / 2
-(`shearStrength` tau, default 145 MPa for mild steel).
+plate over the work to push through it, `platePerforation(d, h, span)`. The plate dishes as a membrane over its `span`
+(default `radius`) and tears at the striker's edge when the stretch there reaches `failureStrain`. The load rises to the
+punching force pi d h tau (`shearStrength`) on the way. The defaults (`MILD_STEEL_PLATE`: 163 MPa, 0.232) are fitted on
+Sandia's 1-inch punch tests of 1.5 mm mild steel plates; their 0.5-inch tests, held out, come within 11 % on force and
+20 % on energy.
 
 ```ts
 import { ExplosionSolver } from '@margoengine/physics/explosive';

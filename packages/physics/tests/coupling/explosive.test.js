@@ -205,3 +205,48 @@ test('film direction: aim and spread put every fragment in the cone, speedScale 
   refused({ aim: [0, 1, 0], spread: 4 });
   refused({ speedScale: 0 });
 });
+
+test("a buried charge throws its crater's rock at Roth's speed, in Stagg's sizes, from the crater's mouth", async () => {
+  const { energyBudget, EXPLOSIVES, rockThrowSpeed, ROCK_UNIFORMITY } = await import('../../dist/explosive.js');
+  const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity: [0, -9.81, 0] });
+  const solver = new ExplosionSolver();
+  const charge = {
+    position: [0, -2, 0],
+    mass: 100,
+    depth: 2,
+    ejecta: { rock: 'limestone', pieces: 400, density: 2600 },
+  };
+  world.add(solver, { charges: [charge], groundHeight: -10 });
+  const f = solver.fragments();
+  assert.equal(f.length, 400 * FRAGMENT_WORDS);
+  const budget = energyBudget(100 * EXPLOSIVES.tnt.heatOfDetonation, 2);
+  const speed = rockThrowSpeed(EXPLOSIVES.tnt.gurney, 100 / budget.craterMass, 'limestone');
+  assert.ok(speed > 0);
+  const sizes = [];
+  for (let i = 0; i < f.length; i += FRAGMENT_WORDS) {
+    const v = Math.hypot(f[i + 3], f[i + 4], f[i + 5]);
+    assert.ok(Math.abs(v - speed) < 1e-9 * speed, `launch ${v} against ${speed}`);
+    const elevation = Math.asin(f[i + 4] / v);
+    assert.ok(elevation >= Math.PI / 6 - 1e-9 && elevation <= Math.PI / 3 + 1e-9);
+    assert.ok(Math.abs(f[i + 1]) < 1e-12, 'from the ground surface');
+    assert.ok(Math.hypot(f[i], f[i + 2]) <= budget.craterRadius + 1e-9, 'inside the crater mouth');
+    sizes.push(Math.cbrt((6 * f[i + 6]) / (Math.PI * 2600)));
+  }
+  // Sizes drawn as Rosin-Rammler of Stagg's uniformity about 0.26 of the depth: Kolmogorov-Smirnov at the 1 % level.
+  sizes.sort((a, b) => a - b);
+  const xc = 0.26 * 2;
+  let ks = 0;
+  sizes.forEach((x, i) => {
+    const cdf = 1 - Math.exp(-((x / xc) ** ROCK_UNIFORMITY));
+    ks = Math.max(ks, Math.abs(cdf - i / sizes.length), Math.abs(cdf - (i + 1) / sizes.length));
+  });
+  assert.ok(ks < 1.63 / Math.sqrt(sizes.length), `KS ${ks}`);
+  world.advance(1200);
+  // After 20 s (a 65 m/s throw at up to 60 degrees flies about 12 s) every piece over 2 cm has come down; only fine pieces
+  // falling near their settling speed are still in the air.
+  const after = solver.fragments();
+  for (let i = 0; i < after.length; i += FRAGMENT_WORDS) {
+    const size = Math.cbrt((6 * after[i + 6]) / (Math.PI * 2600));
+    if (after[i + 7] === 1) assert.ok(size < 0.02, `a ${size} m piece still flying`);
+  }
+});
