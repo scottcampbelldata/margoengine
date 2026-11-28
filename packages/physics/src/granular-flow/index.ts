@@ -33,8 +33,26 @@ export interface GranularFlowLoadOptions {
   readonly marineDisplacement?: boolean;
   /** The layout-1 groundField of a registered SeismicGround, extended across Z. Optional. */
   readonly groundField?: FieldDescriptor;
+  /**
+   * Material pouring in: each a layout-1 f64 field of bulk volume flow in m^3/s (a `DamBreach`'s `mudField`, a chute, a
+   * debris source), the word it reads (default 0), the point [x, z] m on the grid where it enters and the velocity [u, v]
+   * m/s it enters with (default still). Default none.
+   */
+  readonly inflows?: readonly GranularInflow[];
   /** Cancel loading of the optional native kernels. */
   readonly signal?: AbortSignal;
+}
+
+/** A source of material into the granular flow ({@link GranularFlowLoadOptions.inflows}). */
+export interface GranularInflow {
+  /** A layout-1 f64 field of bulk volume flow, m^3/s. */
+  readonly field: FieldDescriptor;
+  /** The word of the field to read. Default 0. */
+  readonly word?: number;
+  /** Where it enters, [x, z] metres in the grid's frame. */
+  readonly position: readonly [number, number];
+  /** The velocity it enters with, [u, v] m/s. Default [0, 0]. */
+  readonly velocity?: readonly [number, number];
 }
 
 /** Scalar or one value per cell in row-major order (X varies fastest). */
@@ -168,6 +186,9 @@ interface State {
   readonly deposit?: DepositState;
   readonly marine?: MarineState;
   readonly shaking?: Region;
+  /** Bulk volume and mass that came in through the inflows, m^3 and kg. */
+  readonly inflowLedger?: Region;
+  readonly inflowCells: readonly number[];
   readonly regions: readonly Region[];
 }
 
@@ -237,7 +258,18 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
     private readonly depositToTerrain: boolean,
     private readonly marineDisplacement: boolean,
     private readonly groundField?: FieldDescriptor,
+    private readonly inflows: readonly GranularInflow[] = [],
   ) {
+    for (const inflow of inflows) {
+      if (!inflow?.field?.name || inflow.field.unit !== 'm^3/s')
+        throw new RangeError('A granular inflow reads a named volume-flow field in m^3/s; pass one.');
+      if (inflow.word !== undefined && !(Number.isSafeInteger(inflow.word) && inflow.word >= 0))
+        throw new RangeError('A granular inflow word is a whole number of 0 or more.');
+      if (!inflow.position || inflow.position.length !== 2 || !inflow.position.every(Number.isFinite))
+        throw new RangeError('Give a granular inflow its point as [x, z], two finite metres.');
+      if (inflow.velocity && (inflow.velocity.length !== 2 || !inflow.velocity.every(Number.isFinite)))
+        throw new RangeError('Give a granular inflow velocity as [u, v], two finite m/s.');
+    }
     if (typeof id !== 'string' || !id.trim() || id !== id.trim())
       throw new RangeError('Invalid granular flow ID. Use a nonempty name without outer whitespace.');
     this.flowField = Object.freeze({
@@ -260,6 +292,10 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
       ...(groundField ? [{ field: groundField, access: 'read' as const }] : []),
       ...(liveTerrain ? [{ field: BED_FIELD, access: 'read' as const }] : []),
       ...(depositToTerrain ? [{ field: BED_CHANGE_FIELD, access: 'accumulate' as const }] : []),
+      ...[...new Set(inflows.map((inflow) => inflow.field.name))].map((name) => ({
+        field: inflows.find((inflow) => inflow.field.name === name)!.field,
+        access: 'read' as const,
+      })),
     ];
   }
 
@@ -270,6 +306,7 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
     depositToTerrain = false,
     marineDisplacement = false,
     groundField,
+    inflows,
     signal,
   }: GranularFlowLoadOptions = {}): Promise<GranularFlowSolver> {
     return new GranularFlowSolver(
@@ -279,6 +316,7 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
       depositToTerrain,
       marineDisplacement,
       groundField,
+      inflows ?? [],
     );
   }
 
@@ -375,7 +413,20 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
     const shaking = this.groundField
       ? host.allocate('granular-shaking', grid.columns * 2 * amount, 'f64', SEISMIC_LAYOUT)
       : undefined;
+    const inflowLedger = this.inflows.length
+      ? host.allocate('granular-inflow-ledger', 2 * amount, 'f64', GRANULAR_FLOW_LAYOUT)
+      : undefined;
+    const x0 = grid.centre[0] - grid.width / 2,
+      z0 = grid.centre[1] - grid.depth / 2;
+    const inflowCells = this.inflows.map(({ position: [x, z] }) => {
+      const i = Math.floor((x - x0) / dx),
+        j = Math.floor((z - z0) / dz);
+      if (i < 0 || j < 0 || i >= grid.columns || j >= grid.rows)
+        throw new RangeError('Put each granular inflow inside the grid.');
+      return i + grid.columns * j;
+    });
     const regions = [state, ledger];
+    if (inflowLedger) regions.push(inflowLedger);
     if (roughness) regions.push(roughness);
     if (deposit) regions.push(deposit.change.state);
     if (marine) regions.push(marine.history, marine.source, marine.budget);
@@ -399,6 +450,8 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
       deposit,
       marine,
       shaking,
+      inflowLedger,
+      inflowCells,
       regions,
     };
     words(s, state).set(initial);
@@ -517,6 +570,7 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
     work.set(words(s, s.state));
     if (this.liveTerrain) this.readBed(context, s, work);
     if (s.shaking && this.groundField) this.readGround(context, s, this.groundField, s.shaking);
+    if (s.inflowLedger) this.pourIn(context, s, work, dt);
     const substeps = s.kernel.granular_step(
       s.working.byteOffset,
       s.trial.byteOffset,
@@ -550,6 +604,44 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
     }
     words(s, s.state).set(words(s, advanced));
     words(s, s.ledger)[0] = substeps;
+  }
+
+  /** Adds what the inflows pour in over the step to their cells: depth and the momentum it brings. */
+  private pourIn(context: StepContext, s: State, work: Float64Array, dt: number): void {
+    const ledger = words(s, s.inflowLedger!),
+      area = s.dx * s.dz;
+    this.inflows.forEach((inflow, k) => {
+      const port = context.inputs.get(inflow.field.name);
+      if (!port?.region) return;
+      const region = port.region,
+        word = inflow.word ?? 0;
+      if (region.type !== 'f64' || region.byteLength < (word + 1) * 8)
+        throw new RangeError(
+          `Granular inflow ${inflow.field.name} has no f64 word ${word}; bind a layout-1 discharge field.`,
+        );
+      const q = new Float64Array((region.memory ?? s.host.memory).buffer, region.byteOffset, word + 1)[word]!;
+      if (!(q >= 0) || !Number.isFinite(q))
+        throw new RangeError(
+          `Granular inflow ${inflow.field.name} gave ${q} m^3/s; publish a finite discharge of 0 or more.`,
+        );
+      const volume = q * dt,
+        depth = volume / area,
+        at = GRANULAR_FLOW_WORDS * s.inflowCells[k]!,
+        [u, v] = inflow.velocity ?? [0, 0];
+      work[at] = work[at]! + depth;
+      work[at + 1] = work[at + 1]! + depth * u;
+      work[at + 2] = work[at + 2]! + depth * v;
+      ledger[0] = ledger[0]! + volume;
+      ledger[1] = ledger[1]! + volume * s.density;
+    });
+  }
+
+  /** Bulk volume and mass that came in through the inflows so far, m^3 and kg. */
+  get inflowBudget(): { readonly volume: number; readonly mass: number } {
+    const s = this.attached();
+    if (!s.inflowLedger) return { volume: 0, mass: 0 };
+    const ledger = words(s, s.inflowLedger);
+    return { volume: ledger[0]!, mass: ledger[1]! };
   }
 
   private prepareDeposit(s: State, deposit: DepositState): void {

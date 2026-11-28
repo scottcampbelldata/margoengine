@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22210975,
+  "total": 22211635,
   "history": [
     {
       "date": "2026-10-24",
@@ -16170,6 +16170,12 @@
       "commit": "fire05c",
       "reason": "FIRE-05 rock ejecta and plate holing (+812 B)",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "dd8b62226b",
+      "reason": "@margoengine/physics/granular-flow 5,830 to 6,490 B gzip budget (measured 6,234 + 3%): inflows, sources of bulk material read from discharge fields each step and added with their momentum at a cell, with their ledger, so a dam breach's mud (HYDRO-05) pours into the flow and scrubs with the world. A few cells a step in TypeScript beside the kernel call; a separate entry would load the same kernel.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17059,7 +17065,7 @@
     "@margoengine/physics/foam": 14188,
     "@margoengine/physics/glacier": 6185,
     "@margoengine/physics/gpu-cloth": 15626,
-    "@margoengine/physics/granular-flow": 5830,
+    "@margoengine/physics/granular-flow": 6490,
     "@margoengine/physics/granular-mpm": 6045,
     "@margoengine/physics/groundwater": 9531,
     "@margoengine/physics/hydraulics": 7937,

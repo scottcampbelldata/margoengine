@@ -85,6 +85,7 @@ export class DamBreach implements Solver<DamBreachParams> {
     readonly id: string;
     readonly outflowField: FieldDescriptor;
     readonly solidsField: FieldDescriptor;
+    readonly mudField: FieldDescriptor;
     constructor(id?: string, options?: {
         readonly tailwater?: boolean;
     });
@@ -119,6 +120,9 @@ export interface DamBreachParams {
     readonly failure?: BreachFailure;
     readonly growth?: BreachGrowth;
     readonly tailwater?: BreachTailwater;
+    readonly mud?: {
+        readonly share?: number;
+    };
     readonly weir?: {
         readonly c1?: number;
         readonly c2?: number;

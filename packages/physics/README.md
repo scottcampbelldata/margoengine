@@ -5064,6 +5064,7 @@ A reservoir behind an embankment that fails, the breach it cuts and the flood hy
 - **Failure** (`failure`): `mode` `'overtopping'` (default, when the water stands `trigger` over the crest), `'piping'` (a pipe at `pipeElevation`, `pipeSize`, from `start`; orifice flow until its roof is no thicker than the pipe and falls in) or `'instant'` (cut at `start` to `bottom` and `width`: a blast). `breach.release()` starts it now.
 - **Growth** (`growth`): `model` `'froehlich'` (default: Froehlich 2008, B = 0.27 K0 Vw^0.32 hb^0.04, tf = 63.2 sqrt(Vw / (g hb^2))), `'froehlich1995'` (B = 0.1803 K0 Vw^0.32 hb^0.19, tf = 0.00254 Vw^0.53 hb^-0.9 h), `'prescribed'` (`width`, `sideSlope`, `time`) or `'erosion'` (Hanson and Cook's excess shear, `erodibility` k_d default 1e-5 m^3/(N s), `criticalShear` default 2 Pa, `roughness`, deepening to the base and widening, Visser's stages). `bottom` (default the base) and `progression` (`'linear'` or `'sine'`) for all.
 - **Outflow**: the broad-crested trapezoidal weir, c1 b y^1.5 + c2 Z y^2.5 (`weir.c1` 1.7, `weir.c2` 1.35, Fread 1988), drowned by the tailwater by Fread's factor, and the weir over the rest of the crest.
+- **Mud**: `mud: { share }` sends that share of the outflow, with the eroded embankment, to `breach.mudField` for a `GranularFlowSolver` inflow, and the rest of the water to `outflowField`, so the two hold the reservoir's water between them.
 - **Coupling**: `breach.outflowField` (m^3/s) into the shallow water with `new ShallowWaterSolver('water', breach.runoff([x, z]))`; `new DamBreach(id, { tailwater: true })` with params `tailwater: { bed, position }` reads the flood's level at the outlet. `breach.solidsField` publishes the embankment eroded (m^3/s of solids) for the mud it makes. `timeScale` runs minutes of flood a second; give the water the same.
 - **Reading**: `breach.read()` (level, volume, phase, bottom, widths, discharge, tailwater, peak and its time, volumes in and out, eroded fill, the final width and formation time the law set) and `breach.work`. `DamBreach.alone(params).advance(seconds)` runs a hydrograph study outside a world.
 
@@ -10091,6 +10092,29 @@ console.log(flow.sample(5, 2).depth, flow.mass);
 The boundary is closed. The grid cells hold vertical depth in metres, X and Z discharge in m²/s and bed elevation in metres. `mass` reports kilograms from the material's constant density. `flowField` publishes the same row-major values through `GRANULAR_FLOW_LAYOUT`. The world stores the state, and its snapshots capture the runout and step count. Pass the same rectangular shape and world cell to the `TerrainBed` and the flow. For a fixed bed, omit `liveTerrain` and give the bed elevations in `bed`. The dry basal friction coefficient defaults to 0.35. `poreSupport` is a prescribed fraction of grain contact load taken by pore pressure, from zero (dry) to one. The Voellmy coefficient defaults to 2,000 m/s². Set `turbulence: Infinity` for pure Coulomb. Bulk density defaults to 1,600 kg/m³. The world provides downward gravity.
 
 For rough dry granular beds, use `roughness: 'glass-beads'` in place of `friction`. The default roughness option is absent, which selects the constant-friction Voellmy tier. The named profile is measured for 0.5 mm glass beads and uses the 2002 rational stopping curve. Pass a `GranularRoughness` with the measured start and stop angles, characteristic thickness and `beta` for a different rough bed. Set `curve: 'exponential'` for the 1999 stopping fit. The low-speed exponent defaults to 0.001, and turbulent drag defaults to disabled for this tier. A static layer uses the starting curve, while faster layers use the stopping curve at a Froude-adjusted thickness.
+
+Material can pour in while it runs: `GranularFlowSolver.load({ inflows: [{ field, word, position, velocity }] })` reads each field (a layout-1 f64 volume flow in m^3/s; word default 0) every step and adds that bulk volume to the cell at `position` [x, z] m, with the momentum of its `velocity` [u, v] m/s (default still). `flow.inflowBudget` gives the volume and mass taken in. A `DamBreach` made with `mud: { share }` publishes its `mudField` (that share of its outflow plus the embankment it erodes) for it, so a breach's mud runs down the valley and scrubs back with the world's snapshots.
+
+```js
+import { DamBreach } from '@margoengine/physics/breach';
+import { GranularFlowSolver } from '@margoengine/physics/granular-flow';
+import { PhysicsWorld } from '@margoengine/physics/world';
+
+const grid = { columns: 20, rows: 4, width: 200, depth: 40, centre: [0, 0] as const };
+const breach = new DamBreach('dam');
+const mud = await GranularFlowSolver.load({ id: 'mud', inflows: [{ field: breach.mudField, position: [-90, 0], velocity: [2, 0] }] });
+const world = new PhysicsWorld({ rate: { num: 60, den: 1 } })
+  .add(breach, {
+    dam: { crest: 12, base: 0, crestLength: 50 },
+    reservoir: { level: 11, storage: { volume: 2e5 } },
+    failure: { mode: 'instant', bottom: 8, width: 4 },
+    growth: { model: 'erosion' },
+    mud: { share: 1 },
+  })
+  .add(mud, { grid, bed: Float64Array.from({ length: 80 }, (_, i) => -0.1 * (i % 20) * 10), density: 1700, friction: 0.12, poreSupport: 0.6 });
+world.advance(120);
+console.log(Math.round(mud.inflowBudget.volume), 'm^3 of mud in the valley');
+```
 
 Use `depositToTerrain: true` at load time to also move arrested layers into the registered `TerrainBed`. The pressure gradient and bed slope must be under the material stopping threshold. Roughness materials also require a Froude number below their steady-flow threshold. The default `deposition.stopSpeed` of 0 transfers fully stopped material. A positive speed allows a small remaining motion to be absorbed by the fixed bed. `deposition.density` defaults to the moving density and can be higher for compaction. Couple `granularFlow` before `bed` to apply the deposit on the same tick. The next flow step reads the new bed. For this accumulating world, take a checkpoint after the first complete frame so the shared sum region is present.
 

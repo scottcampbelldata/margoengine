@@ -26,6 +26,7 @@ export interface GranularFlowLoadOptions {
     readonly depositToTerrain?: boolean;
     readonly marineDisplacement?: boolean;
     readonly groundField?: FieldDescriptor;
+    readonly inflows?: readonly GranularInflow[];
     readonly signal?: AbortSignal;
 }
 
@@ -54,7 +55,7 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
     readonly flowField: FieldDescriptor;
     readonly seaSourceField: FieldDescriptor;
     private constructor();
-    static load({ id, liveTerrain, depositToTerrain, marineDisplacement, groundField, signal }?: GranularFlowLoadOptions): Promise<GranularFlowSolver>;
+    static load({ id, liveTerrain, depositToTerrain, marineDisplacement, groundField, inflows, signal }?: GranularFlowLoadOptions): Promise<GranularFlowSolver>;
     describe(): {
         id: string;
         fields: readonly FieldUse[];
@@ -63,6 +64,10 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
     };
     init(host: SolverHost, options: GranularFlowOptions): void;
     step(context: StepContext, dt: number): void;
+    get inflowBudget(): {
+        readonly volume: number;
+        readonly mass: number;
+    };
     importPorts(_tick: number): void;
     exportPorts(tick: number): readonly Port[];
     stateRegions(): readonly Region[];
@@ -72,6 +77,13 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
     get depositBudget(): GranularDepositBudget;
     get marineBudget(): GranularMarineBudget;
     get lastSubsteps(): number;
+}
+
+export interface GranularInflow {
+    readonly field: FieldDescriptor;
+    readonly word?: number;
+    readonly position: readonly [number, number];
+    readonly velocity?: readonly [number, number];
 }
 
 export interface GranularMarineBudget {

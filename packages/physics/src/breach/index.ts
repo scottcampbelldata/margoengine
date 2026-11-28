@@ -133,6 +133,12 @@ export interface DamBreachParams {
   readonly growth?: BreachGrowth;
   /** Read the river's level below the dam from the shallow water, so a rising flood drowns the breach (default none: free outflow). */
   readonly tailwater?: BreachTailwater;
+  /**
+   * Mud: the share of the outflow that mixes with the eroded embankment (and any spoil the scene adds) into mud, published
+   * with the eroded solids as `mudField` for a granular flow (default none: all the outflow is water for the shallow water).
+   * The rest of the outflow is published as water, so the two hold the reservoir's water between them.
+   */
+  readonly mud?: { readonly share?: number };
   /** The weir's coefficients c1 and c2 (SI, default 1.7 and 1.35) and the orifice's (default 0.6). */
   readonly weir?: { readonly c1?: number; readonly c2?: number; readonly orifice?: number };
   /** Seconds of the water's time per world second (default 1): 60 runs a minute of the flood each second. */
@@ -281,6 +287,9 @@ export class DamBreach implements Solver<DamBreachParams> {
   readonly outflowField: FieldDescriptor;
   /** The eroded embankment's solids, one word: m^3/s (a mud flow's source reads it). */
   readonly solidsField: FieldDescriptor;
+  /** The mud, one word: m^3/s of bulk mud (its share of the outflow plus the eroded solids), for a `GranularFlowSolver` inflow. */
+  readonly mudField: FieldDescriptor;
+  private mudOut?: Region;
   private host?: SolverHost;
   private params?: DamBreachParams;
   private storage?: Storage;
@@ -320,6 +329,13 @@ export class DamBreach implements Solver<DamBreachParams> {
       unit: 'm^3/s',
       centring: 'cell',
     };
+    this.mudField = {
+      name: `${id}:mud`,
+      kind: 'uniformGrid',
+      quantity: 'volumeFlowRate',
+      unit: 'm^3/s',
+      centring: 'cell',
+    };
   }
 
   /** The shallow water's input for this breach's outflow: `new ShallowWaterSolver('water', breach.runoff([x, z]))`. */
@@ -341,6 +357,7 @@ export class DamBreach implements Solver<DamBreachParams> {
       fields: [
         { field: this.outflowField, access: 'write' },
         { field: this.solidsField, access: 'write' },
+        { field: this.mudField, access: 'write' },
         ...(this.readsWater ? [{ field: SURFACE_WATER_FIELD, access: 'read' as const }] : []),
       ],
     };
@@ -354,6 +371,7 @@ export class DamBreach implements Solver<DamBreachParams> {
     this.stateRegion = host.allocate(`${this.id}:state`, WORDS * F64, 'f64', LAYOUT);
     this.outflow = host.allocate(`${this.id}:outflow`, F64, 'f64', LAYOUT);
     this.solidsOut = host.allocate(`${this.id}:solids`, F64, 'f64', LAYOUT);
+    this.mudOut = host.allocate(`${this.id}:mud`, F64, 'f64', LAYOUT);
     this.host = host;
     this.start(this.words());
   }
@@ -439,6 +457,10 @@ export class DamBreach implements Solver<DamBreachParams> {
     positive(weir.c2, 1.35, 'The weir coefficient c2', true);
     positive(weir.orifice, 0.6, 'The orifice coefficient');
     positive(params.timeScale, 1, 'The time scale');
+    if (params.mud !== undefined) {
+      const share = params.mud.share ?? 1;
+      if (!(share >= 0 && share <= 1)) throw invalidBreach('The mud share of the outflow lies from 0 to 1.');
+    }
     positive(params.density, 1000, 'The water density');
     const rate = params.rate ?? 0;
     if (!Number.isInteger(rate) || rate < 0 || rate >= RATE_LEVELS)
@@ -588,11 +610,15 @@ export class DamBreach implements Solver<DamBreachParams> {
       this.grow(w, dt, 0.5 * (q0.breach + q1.breach), this.storage!.level(w[VOLUME]!));
       w[SUBSTEPS]!++;
     }
-    const out = this.outflow && this.host && new Float64Array(this.host.memory.buffer, this.outflow.byteOffset, 1);
-    if (out) out[0] = w[DISCHARGE]!;
-    const solids =
-      this.solidsOut && this.host && new Float64Array(this.host.memory.buffer, this.solidsOut.byteOffset, 1);
-    if (solids) solids[0] = w[SOLIDS]!;
+    if (this.host && this.outflow && this.solidsOut && this.mudOut) {
+      const share = this.params!.mud ? (this.params!.mud.share ?? 1) : 0,
+        memory = this.host.memory.buffer;
+      new Float64Array(memory, this.outflow.byteOffset, 1)[0] = (1 - share) * w[DISCHARGE]!;
+      new Float64Array(memory, this.solidsOut.byteOffset, 1)[0] = w[SOLIDS]!;
+      new Float64Array(memory, this.mudOut.byteOffset, 1)[0] = this.params!.mud
+        ? share * w[DISCHARGE]! + w[SOLIDS]!
+        : 0;
+    }
   }
 
   private inflow(time: number): number {
@@ -807,17 +833,21 @@ export class DamBreach implements Solver<DamBreachParams> {
   }
 
   exportPorts(tick: number): readonly Port[] {
-    if (!this.outflow || !this.solidsOut) throw invalidBreach('Add the breach to a PhysicsWorld before exporting it.');
+    if (!this.outflow || !this.solidsOut || !this.mudOut)
+      throw invalidBreach('Add the breach to a PhysicsWorld before exporting it.');
     return [
       { field: this.outflowField.name, region: this.outflow, tick, cell: [0, 0, 0] },
       { field: this.solidsField.name, region: this.solidsOut, tick, cell: [0, 0, 0] },
+      { field: this.mudField.name, region: this.mudOut, tick, cell: [0, 0, 0] },
     ];
   }
 
   importPorts(): void {}
 
   stateRegions(): readonly Region[] {
-    return this.stateRegion && this.outflow && this.solidsOut ? [this.stateRegion, this.outflow, this.solidsOut] : [];
+    return this.stateRegion && this.outflow && this.solidsOut && this.mudOut
+      ? [this.stateRegion, this.outflow, this.solidsOut, this.mudOut]
+      : [];
   }
 
   extraState(): readonly Region[] {
