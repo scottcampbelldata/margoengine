@@ -7263,6 +7263,8 @@ The dispersive wake prepares a finite candidate before publishing its levels, po
 
 A resolved 2.8 mm rain impact conserves deposited volume and downward impulse. Its pressure footprint bounds the wave energy of one impact into still water. The 960 Hz regression puts 0.162 mJ into waves from a drop with 0.306 mJ available. Early-profile forecasts reproduce the observed fresh- and salt-water trough positions within the published camera allowances. The one-step impact and full-profile amplitude remain outside measured agreement. [Rain measurement and regression](../../packages/physics/scripts/sea04-measured.md#one-step-rain-impulse-energy)
 
+A live compact rigid body deposits the analytic change in immersed sphere volume and receives its buoyancy from the accepted wake elevation. The volume residual is below 1.8e−16 m³ and the return-load residual below 1.2e−13 N. An imported indexed box and the same procedural geometry produce equal accepted states. [SEA-04 regression](../../packages/physics/tests/coupling/sea04-body-displacement.test.js)
+
 ### HYDRO-01 accepted shallow-water steps and bench limits
 
 The hydraulic trial stays private through source, boundary, native stage and body-exchange validation. Registry and sample coordinates use signed cells, with water-relative momentum stress. The native predictor and corrector reproduce the preceding scalar fluxes and complete state across 1, 2 and 4 participants. The live signed sluice uses a known 836 L inlet volume and closes its wet-cell and outlet balance on both renderers. Independent MARIN gauges quantify the hydrostatic model’s remaining timing and depth gap. [Measured limits](../limits.md#hydro-01-native-stages-and-marin-dam-break-comparison)

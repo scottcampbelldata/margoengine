@@ -56,9 +56,38 @@ export const WAKE_SOURCE_LAYOUT = 1;
 
 export const WAKE_SOURCE_WORDS = 5;
 
+export class WakeBodySource implements Solver<WakeBodySourceParams> {
+    readonly id: string;
+    readonly sourceField: FieldDescriptor;
+    constructor(id?: string);
+    describe(): SolverDescription;
+    init(host: SolverHost, params: WakeBodySourceParams): void;
+    step({ tick, level, inputs, cell }: StepContext): void;
+    exportPorts(tick: number): readonly Port[];
+    importPorts(): void;
+    stateRegions(): readonly Region[];
+    extraState(): readonly Region[];
+}
+
+export interface WakeBodySourceParams {
+    readonly bodies: readonly WakeDisplacementBody[];
+    readonly grid: Pick<WakeParams, 'cells' | 'cellSize' | 'centre'>;
+    readonly elevation?: (x: number, z: number, time: number) => number;
+}
+
 export interface WakeBreakingOptions {
     readonly field?: FieldDescriptor;
     readonly capacity?: number;
+}
+
+export interface WakeDisplacementBody {
+    readonly row: number;
+    readonly shape: {
+        readonly sphere: number;
+    } | {
+        readonly mesh: HullMesh;
+    };
+    readonly centre?: Vec3;
 }
 
 export interface WakeHullMaskGrid extends Pick<QuayPotentialGrid, 'cells' | 'cellSize' | 'depths' | 'wet'> {
@@ -293,4 +322,6 @@ interface StepContext {
     readonly inputs: ReadonlyMap<string, Port>;
     readonly cell: Cell;
 }
+
+type Vec3 = readonly [number, number, number];
 ```

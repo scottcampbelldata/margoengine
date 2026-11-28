@@ -3719,6 +3719,39 @@ console.log(Number.isFinite(wake.sample(0.02, 0).height));
 
 Use `await WakeSolver.load({ signal, threads: 1 })` for the optional Rust SIMD transforms and mode advance. Participants include the caller. Use 2 or 4 in a cross-origin-isolated browser to join workers for the independent gravity or gravity–capillary modes. The FFT keeps its own arena. Scalar and native steps publish the same accepted grid and registry layouts. `fftWork()` reports transform copies, and `readNativeWork()` reports the last accepted modal rows and pairs. Dispose the loaded solver after stopping its world. Incoming fields use the wake’s signed cell, and each source region is read in its owning memory.
 
+For a compact rigid body's immersion and emergence, attach a `WakeBodySource` to its live body row.
+Use the same grid and signed world cell for the source and the receiving wake. The source records the
+initial immersed volume and deposits its signed change once per tick. Use `{ sphere: radius }` or a closed,
+outward-wound local indexed mesh. Imported and procedural meshes follow the same clipping path. Keep the
+entire source disc inside the wake and order the staggered group as source, wake, load, rigid body.
+
+```ts
+import { Physics } from 'margoengine/physics';
+import { LoadSolver } from 'margoengine/physics/loads';
+import { WakeBodySource, WakeSolver } from 'margoengine/physics/sea';
+import { PhysicsWorld, RigidSolver } from 'margoengine/physics/world';
+
+await Physics.load();
+const world = new PhysicsWorld({ rate: { num: 60, den: 1 } });
+using physics = new Physics(null, { arena: world.arena, fixedTimestep: 1 / 60, substeps: 1 });
+const radius = 0.25, density = 1025;
+const body = physics.addBody(null, { position: [0, 0.125, 0], colliders: { shape: 'sphere', radius, mass: 33.5 } });
+const grid = { cells: [24, 24] as const, cellSize: 0.25 };
+const source = new WakeBodySource(), wake = new WakeSolver('wake', source.sourceField), load = new LoadSolver();
+const sea = {
+  density, elevation: (x: number, z: number) => wake.sample(x, z).height,
+  water: { medium: 'water' as const, cell: [0, 0, 0] as const,
+    sample: () => ({ velocity: [0, 0, 0] as [number, number, number], density, temperature: 288 }) },
+};
+world.add(new RigidSolver(), { physics })
+  .add(source, { grid, bodies: [{ row: body.row, shape: { sphere: radius } }] })
+  .add(wake, { ...grid, density, depth: 3, sponge: 0 })
+  .add(load, { sea, bodies: [{ row: body.row, shape: { sphere: radius }, drag: 0 }] })
+  .couple([source.id, 'wake', load.id, 'rigid'], 'staggered');
+world.advance(12);
+console.log(Number.isFinite(wake.sample(0, 0).height));
+```
+
 For measured or authored drops, `wakeRainSource` deposits the drop's volume and downward
 impulse in one wake step. It expands the pressure footprint when the drop disk could give
 initially still water more linear wave energy than the drop brings in. When ATMO-04 supplies

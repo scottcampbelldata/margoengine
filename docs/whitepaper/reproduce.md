@@ -5551,6 +5551,8 @@ Burton et al. provide the original lab geometry and an orientation trace. The tr
 
 - Run `node --test packages/physics/tests/sea-wake-rain-energy.test.js packages/physics/tests/sea-wake-rain.test.js` for the rain impact energy and registry checks. The direct held-out impact, measured early-profile propagation, and independent tow-angle comparisons are separate in [SEA-04 measurements](../../packages/physics/scripts/sea04-measured.md#towing-tank-capillary-angle-and-rain-propagation).
 
+- Run `node --test packages/physics/tests/coupling/sea04-body-displacement.test.js` for compact rigid displacement, the returning water load, exact snapshot replay and authored geometry equivalence.
+
 ### HYDRO-01 signed accepted water, native stages and MARIN flume
 
 - Build Physics with `node packages/physics/scripts/build.js`. Run `node --test packages/physics/tests/hydro.test.js packages/physics/tests/coupling/hydro01-accepted.test.js packages/physics/tests/coupling/hydro01-workers.test.js`.

@@ -1892,6 +1892,12 @@ Count: 3 DONE, 4 PARTIAL, 7 NOT DONE.
 
 The observed wave amplitudes and wake angles, free advancing hull, current gradients, delayed drop collapse and original film bindings remain open. The row stays REOPENED at four points.
 
+#### SEA-04 full audit evidence in progress
+
+- Item 2 in part (`8d08de9d04`). `packages/water/test/first-wake-archive.mjs` validates the original source, authored asset hashes, clocks, accepted height and obstruction data on both renderers, and verifies the existing First Wake captures lack stern resolution. The resolved advancing hull and missing FW-5 ticks remain open.
+- Item 4 in part (`8d08de9d04`). `packages/physics/scripts/sea04-tow-capillary-measured.mjs` scores all 31 independently recorded tow-angle cases above the stationary cusp threshold. Eight of 16 thin-rod cases overlap their camera allowance and the 15 larger-rod cases miss. Apparent-angle acceptance remains open.
+- Item 6 in part (`8d08de9d04`). `packages/physics/tests/sea-wake-rain-energy.test.js` checks exact deposited volume and downward impulse below the incident energy at three rates and two grids. `packages/physics/scripts/sea04-rain-propagation-measured.mjs` passes both held-out dominant trough positions from earlier captured profiles. The intact drop impact still misses the scored positions. The two renderer variants of `packages/weather/tests/precipitation-film.browser.mjs` exercise live contact and propagation.
+
 ### SEA-02 Ocean surface synthesis and query (`@margoengine/physics/sea`, commits 52b68ca65, 4514375c8, 713c344ef, 3dbda315d; patches added by 33ab69766 and 4ec0717e8), owner Codex: REOPENED
 
 **Checked.** Read `packages/physics/src/sea/surface.ts` (415 lines), `tests/sea-surface.test.js`, the `sea-wake.test.js` patch tests, the audit row, the catalog row, `docs/limits.md` row "Sea surface" and the demo-review rows. `git log --since=2026-11-25` on the sea source shows no change to the wave synthesis since the audit: only error wording (713c344ef) and the wake `patches` and `waterBelow` hooks. Ran under run-with-timeout: `sea-surface.test.js` + `sea-wake.test.js`: 20 tests, 20 pass, 0 fail. `packages/water/test/sea-agreement.browser.mjs` (WebGPU, Apple Metal): passed (2043 vertices, 408 waves, worst 0.0% of its bound, largest difference 0.0020 mm). Not run: the WebGL2 `--compat` variant, and `coupling/seakeeping.test.js` (it tests the hull, not this surface).

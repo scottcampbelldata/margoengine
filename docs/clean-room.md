@@ -20921,3 +20921,12 @@ source-energy bound uses Parseval's identity, a forward-difference norm and the
 same pressure weights as the surface solver. Recorded camera responses are
 held out. No companion implementation was used.
 [Le Méhauté](https://doi.org/10.1017/S0022112088003301) · [Craeye et al.](https://doi.org/10.1109/48.775294) · [Moisy et al.](https://doi.org/10.1007/s00348-008-0608-z)
+
+### SEA-04 compact rigid displacement
+
+J. M. J. Journée and W. W. Massie give the displaced-volume buoyancy relation in
+*Offshore Hydromechanics* (2001), §2.2.2. The compact source integrates the analytic
+sphere cap or applies the existing signed tetrahedral volume clip to the local
+indexed mesh. The engine test verifies both paths and the returning load from the
+accepted wake field. Mesh and sphere geometry are supplied in SI units.
+[Journée and Massie](https://ocw.tudelft.nl/wp-content/uploads/OffshoreHydromechanics_Journee_Massie.pdf)
