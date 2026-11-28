@@ -5564,3 +5564,11 @@ Burton et al. provide the original lab geometry and an orientation trace. The tr
 - Build Physics with `node packages/physics/scripts/build.js`. Run `node --test packages/physics/tests/hydro.test.js packages/physics/tests/coupling/hydro01-accepted.test.js packages/physics/tests/coupling/hydro01-workers.test.js`.
 - Run `npm run test:gpu:hydro01-workers -w @margoengine/physics` for the native participant check and `npm run test:gpu:hydro01-film -w @margoengine/water` for the fixed-camera sluice and open take on both renderers.
 - Extract `test_case_2_exp_data.xls` from the [SPHERIC Test 02 archive](https://www.spheric-sph.org/tests/test-02). With Python `xlrd` 2.0.2 available, run `node scripts/run-with-timeout.mjs --max=2 -- node packages/physics/scripts/hydro01-shallow-measured.mjs <file.xls>`. The script verifies the workbook and scores withheld H2 and H4 after the two forecasts.
+
+
+### FLUID-01 DFSPH residuals and live sluice
+
+- Build Physics with `node scripts/build-modern.js --precompiled --only=physics`.
+- Run `node --test packages/physics/tests/coupling/dfsph-transaction.test.js packages/physics/tests/coupling/dfsph-workers.test.js`.
+- Run `npm -w @margoengine/physics run test:gpu:dfsph-workers` for the isolated Chromium worker proof and `npm -w @margoengine/physics run test:browser:dfsph` for the original flume on both renderers.
+- Run `node scripts/run-with-timeout.mjs --max=8 -- node packages/physics/tests/dfsph-capillary-lab.mjs --observed=millimetre` for the independent optical comparison. It reports the measured interval and fails its frequency assertion with the current capillary method.

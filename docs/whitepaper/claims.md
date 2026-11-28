@@ -7274,3 +7274,14 @@ The closed finite-depth wake exchanges whole particles with DFSPH and uses the a
 ### HYDRO-01 accepted shallow-water steps and bench limits
 
 The hydraulic trial stays private through source, boundary, native stage and body-exchange validation. Registry and sample coordinates use signed cells, with water-relative momentum stress. The native predictor and corrector reproduce the preceding scalar fluxes and complete state across 1, 2 and 4 participants. The live signed sluice uses a known 836 L inlet volume and closes its wet-cell and outlet balance on both renderers. Independent MARIN gauges quantify the hydrostatic model’s remaining timing and depth gap. [Measured limits](../limits.md#hydro-01-native-stages-and-marin-dam-break-comparison)
+
+
+### FLUID-01 deterministic native density and divergence work
+
+Native SIMD participants evaluate disjoint residual rows within one liquid solve, then
+fold the results in particle order. In the 175-particle browser case four participants
+perform 2,100 row visits and 25,140 neighbor evaluations over 12 residual passes.
+The 1-, 2-, and 4-participant versions agree bit for bit through a signed shift and
+replay. The timed sluice displays the accepted native liquid on both renderers.
+The independent drop comparison still misses its observed frequency.
+[Reproduction](reproduce.md#fluid-01-dfsph-residuals-and-live-sluice).

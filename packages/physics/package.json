@@ -131,6 +131,7 @@
     "test:replay": "npm run build && node scripts/test-replay.js",
     "prepack": "npm run build",
     "test:browser:dfsph": "cd ../.. && node packages/physics/tests/dfsph.browser.mjs && node packages/physics/tests/dfsph.browser.mjs --compat",
+    "test:gpu:dfsph-workers": "cd ../.. && node scripts/run-with-timeout.mjs --max=3 -- node packages/physics/tests/dfsph-workers.browser.mjs",
     "test:browser:pbf": "cd ../.. && node packages/physics/tests/pbf.browser.mjs && node packages/physics/tests/pbf.browser.mjs --compat"
   },
   "sideEffects": false,

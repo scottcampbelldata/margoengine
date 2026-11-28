@@ -1,4 +1,4 @@
-use crate::grid::{Bucket, Grid};
+use crate::grid::{Bucket, Grid, visit_heads};
 use crate::vector::{Vec3, ZERO, add, cross, dot, floor, length, norm2, scale, sqrt, sub};
 use crate::{
     Boundary, Particle, Reaction, Solid, clip_solid, item, item_mut, rebuild, record_impulse,
@@ -115,16 +115,16 @@ fn gradient(r: Vec3, q: f64) -> Vec3 {
     scale(r, factor)
 }
 
-struct Neighborhood<'a, 'grid> {
+struct Neighborhood<'a> {
     points: &'a [Particle],
     boundary: &'a [Boundary],
-    grid: &'a Grid<'grid>,
+    links: &'a [u32],
     inverse_support: f64,
     inverse_rest_volume: f64,
     boundary_volume_scale: f64,
 }
 
-impl Neighborhood<'_, '_> {
+impl Neighborhood<'_> {
     #[inline]
     fn around(
         &self,
@@ -133,7 +133,7 @@ impl Neighborhood<'_, '_> {
         heads: &[u32; 27],
         mut use_neighbor: impl FnMut(usize, f64, Vec3, f64),
     ) {
-        self.grid.visit_heads(heads, |j| {
+        visit_heads(self.links, heads, |j| {
             if i == j {
                 return;
             }
@@ -172,19 +172,19 @@ fn inverse_rest_volume(rest: f64, support: f64, inverse_support: f64) -> f64 {
 }
 
 #[inline]
-fn neighborhood<'a, 'grid>(
+fn neighborhood<'a>(
     points: &'a [Particle],
     boundary: &'a [Boundary],
-    grid: &'a Grid<'grid>,
+    links: &'a [u32],
     settings: &Settings,
     support: f64,
-) -> Neighborhood<'a, 'grid> {
+) -> Neighborhood<'a> {
     let inverse_support = 1.0 / support;
     let scale = settings.support / support;
     Neighborhood {
         points,
         boundary,
-        grid,
+        links,
         inverse_support,
         inverse_rest_volume: inverse_rest_volume(settings.rest, support, inverse_support),
         boundary_volume_scale: scale * scale * scale,
@@ -196,14 +196,14 @@ fn visit(
     i: usize,
     points: &[Particle],
     boundary: &[Boundary],
-    grid: &Grid<'_>,
+    links: &[u32],
     settings: &Settings,
     work: &Work,
     cache: &[PressurePair],
     mut use_neighbor: impl FnMut(usize, f64, Vec3),
 ) {
     if work.pressure_count == UNCACHED {
-        neighborhood(points, boundary, grid, settings, settings.support).around(
+        neighborhood(points, boundary, links, settings, settings.support).around(
             i,
             item(points, i).position,
             &work.heads,
@@ -533,7 +533,7 @@ fn prepare(
         let mut diagonal = 0.0;
         let first = cursor;
         let mut complete = true;
-        let neighbors = neighborhood(points, boundary, grid, settings, settings.support);
+        let neighbors = neighborhood(points, boundary, grid.links(), settings, settings.support);
         neighbors.around(i, particle.position, &heads, |j, distance, grad, weight| {
             *evaluations += 1.0;
             density += weight;
@@ -578,6 +578,228 @@ fn prepare(
     cursor
 }
 
+// A pressure pass reads the same particle and rigid states for every row. Only
+// the row's error is written until all participants join and the caller reduces.
+struct ResidualInputs<'a> {
+    points: &'a [Particle],
+    boundary: &'a [Boundary],
+    shapes: &'a [Solid],
+    cache: &'a [PressurePair],
+    mobility: &'a [BodyMobility],
+    settings: &'a Settings,
+    links: &'a [u32],
+    density: bool,
+    dt: f64,
+}
+
+impl ResidualInputs<'_> {
+    fn write_errors(&self, first: usize, work: &mut [Work]) -> u64 {
+        let mut evaluations = 0;
+        for (index, w) in work.iter_mut().enumerate() {
+            let i = first + index;
+            let p = item(self.points, i);
+            let mut derivative = dot(p.velocity, w.wall_gradient);
+            visit(
+                i,
+                self.points,
+                self.boundary,
+                self.links,
+                self.settings,
+                w,
+                self.cache,
+                |j, _, grad| {
+                    evaluations += 1;
+                    let velocity = if j < self.points.len() {
+                        item(self.points, j).velocity
+                    } else {
+                        let b = item(self.boundary, j - self.points.len());
+                        predicted_body_velocity(
+                            item(self.shapes, b.shape as usize),
+                            b.position,
+                            self.mobility,
+                        )
+                    };
+                    derivative += dot(sub(p.velocity, velocity), grad);
+                },
+            );
+            // Bender and Koschier (2015), Eqs. (7–12). Both residuals are
+            // normalized rates so the same pressure update can serve either.
+            let bias = if self.density {
+                (p.density / self.settings.rest - 1.0) / self.dt
+            } else {
+                0.0
+            };
+            w.error = bias + derivative;
+        }
+        evaluations
+    }
+}
+
+#[repr(C)]
+#[derive(Default)]
+pub struct ResidualWork {
+    calls: f64,
+    rows: f64,
+    neighbors: f64,
+}
+
+// At 2^53 the existing f64 statistics counter already stops changing on +1.
+const EXACT_COUNT_LIMIT: f64 = 9_007_199_254_740_992.0;
+
+impl ResidualWork {
+    fn record(&mut self, rows: usize, neighbors: u64) {
+        self.calls = (self.calls + 1.0).min(EXACT_COUNT_LIMIT);
+        self.rows = (self.rows + rows as f64).min(EXACT_COUNT_LIMIT);
+        self.neighbors = (self.neighbors + neighbors as f64).min(EXACT_COUNT_LIMIT);
+    }
+}
+
+#[repr(C)]
+pub struct PressureResidualJob {
+    points: *const Particle,
+    work: *mut Work,
+    count: usize,
+    boundary: *const Boundary,
+    boundary_count: usize,
+    shapes: *const Solid,
+    shape_count: usize,
+    cache: *const PressurePair,
+    cache_count: usize,
+    mobility: *const BodyMobility,
+    mobility_count: usize,
+    settings: *const Settings,
+    links: *const u32,
+    receipts: *mut ResidualWork,
+    density: u32,
+    participants: u32,
+    dt: f64,
+}
+
+const _: () = assert!(core::mem::size_of::<PressureResidualJob>() == 72);
+const _: () = assert!(core::mem::size_of::<ResidualWork>() == 24);
+
+#[cfg(feature = "dfsph-threads")]
+#[link(wasm_import_module = "env")]
+unsafe extern "C" {
+    fn dfsph_join(job: *mut PressureResidualJob, phase: u32, participants: u32) -> u32;
+}
+
+// During the join the descriptor and its input views stay immutable; each
+// participant owns only its disjoint Work range and its individual receipt.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dfsph_thread_phase(
+    job: &PressureResidualJob,
+    phase: u32,
+    participant: u32,
+    participants: u32,
+) -> u32 {
+    if phase != 0
+        || !matches!(participants, 1 | 2 | 4)
+        || participant >= participants
+        || job.participants != participants
+        || job.receipts.is_null()
+    {
+        return 2;
+    }
+    let start = (job.count as u64 * participant as u64 / participants as u64) as usize;
+    let end = (job.count as u64 * (participant as u64 + 1) / participants as u64) as usize;
+    if start == end {
+        return 0;
+    }
+    unsafe {
+        let inputs = ResidualInputs {
+            points: core::slice::from_raw_parts(job.points, job.count),
+            boundary: core::slice::from_raw_parts(job.boundary, job.boundary_count),
+            shapes: core::slice::from_raw_parts(job.shapes, job.shape_count),
+            cache: core::slice::from_raw_parts(job.cache, job.cache_count),
+            mobility: core::slice::from_raw_parts(job.mobility, job.mobility_count),
+            settings: &*job.settings,
+            links: core::slice::from_raw_parts(job.links, job.count + job.boundary_count),
+            density: job.density != 0,
+            dt: job.dt,
+        };
+        let work = core::slice::from_raw_parts_mut(job.work.add(start), end - start);
+        let evaluated = inputs.write_errors(start, work);
+        (*job.receipts.add(participant as usize)).record(work.len(), evaluated);
+    }
+    0
+}
+
+struct ResidualDispatch {
+    #[cfg(feature = "dfsph-threads")]
+    participants: u32,
+    #[cfg(feature = "dfsph-threads")]
+    job: *mut PressureResidualJob,
+    receipts: *mut ResidualWork,
+}
+
+impl ResidualDispatch {
+    fn write(
+        &self,
+        inputs: &ResidualInputs<'_>,
+        work: &mut [Work],
+        evaluations: &mut f64,
+    ) -> Result<(), u32> {
+        #[cfg(feature = "dfsph-threads")]
+        if self.participants > 1 {
+            return self.join(inputs, work, evaluations);
+        }
+        let evaluated = inputs.write_errors(0, work);
+        *evaluations = (*evaluations + evaluated as f64).min(EXACT_COUNT_LIMIT);
+        if !work.is_empty() {
+            if let Some(receipt) = unsafe { self.receipts.as_mut() } {
+                receipt.record(work.len(), evaluated);
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "dfsph-threads")]
+    fn join(
+        &self,
+        inputs: &ResidualInputs<'_>,
+        work: &mut [Work],
+        evaluations: &mut f64,
+    ) -> Result<(), u32> {
+        let mut previous = [0.0; 4];
+        let parts = self.participants as usize;
+        for (i, value) in previous.iter_mut().take(parts).enumerate() {
+            *value = unsafe { (*self.receipts.add(i)).neighbors };
+        }
+        let job = PressureResidualJob {
+            points: inputs.points.as_ptr(),
+            work: work.as_mut_ptr(),
+            count: inputs.points.len(),
+            boundary: inputs.boundary.as_ptr(),
+            boundary_count: inputs.boundary.len(),
+            shapes: inputs.shapes.as_ptr(),
+            shape_count: inputs.shapes.len(),
+            cache: inputs.cache.as_ptr(),
+            cache_count: inputs.cache.len(),
+            mobility: inputs.mobility.as_ptr(),
+            mobility_count: inputs.mobility.len(),
+            settings: inputs.settings,
+            links: inputs.links.as_ptr(),
+            receipts: self.receipts,
+            density: u32::from(inputs.density),
+            participants: self.participants,
+            dt: inputs.dt,
+        };
+        unsafe {
+            self.job.write(job);
+            if dfsph_join(self.job, 0, self.participants) != 0 {
+                return Err(2);
+            }
+        }
+        let mut total = *evaluations;
+        for (i, before) in previous.iter().take(parts).enumerate() {
+            total += unsafe { (*self.receipts.add(i)).neighbors } - before;
+        }
+        *evaluations = total.min(EXACT_COUNT_LIMIT);
+        Ok(())
+    }
+}
+
 fn pressure_error(
     points: &[Particle],
     work: &mut [Work],
@@ -591,41 +813,26 @@ fn pressure_error(
     evaluations: &mut f64,
     reactions: &[Reaction],
     mobility: &mut [BodyMobility],
-) -> (f64, f64) {
+    residual: &ResidualDispatch,
+) -> Result<(f64, f64), u32> {
     for (body, impulse) in mobility.iter_mut().zip(reactions) {
         (body.linear, body.angular) = body.response(impulse);
     }
+    let inputs = ResidualInputs {
+        points,
+        boundary,
+        shapes,
+        cache,
+        mobility,
+        settings,
+        links: grid.links(),
+        density,
+        dt,
+    };
+    residual.write(&inputs, work, evaluations)?;
     let mut compression = 0.0;
     let mut complementarity = 0.0;
-    for (i, (p, w)) in points.iter().zip(work.iter_mut()).enumerate() {
-        let mut derivative = dot(p.velocity, w.wall_gradient);
-        visit(
-            i,
-            points,
-            boundary,
-            grid,
-            settings,
-            w,
-            cache,
-            |j, _, grad| {
-                *evaluations += 1.0;
-                let velocity = if j < points.len() {
-                    item(points, j).velocity
-                } else {
-                    let b = item(boundary, j - points.len());
-                    predicted_body_velocity(item(shapes, b.shape as usize), b.position, mobility)
-                };
-                derivative += dot(sub(p.velocity, velocity), grad);
-            },
-        );
-        // Eqs. (7–12): solve only compression at a free surface. Store both residuals
-        // as normalized rates, so one symmetric velocity update serves either solve.
-        let bias = if density {
-            (p.density / settings.rest - 1.0) / dt
-        } else {
-            0.0
-        };
-        w.error = bias + derivative;
+    for w in work.iter() {
         compression += w.error.max(0.0);
         // A positive existing multiplier must also relax when it over-corrects.
         complementarity += if w.multiplier > 0.0 {
@@ -635,7 +842,7 @@ fn pressure_error(
         };
     }
     let inverse_count = 1.0 / points.len().max(1) as f64;
-    (compression * inverse_count, complementarity * inverse_count)
+    Ok((compression * inverse_count, complementarity * inverse_count))
 }
 
 fn pressure_velocity(
@@ -659,7 +866,7 @@ fn pressure_velocity(
             i,
             points,
             boundary,
-            grid,
+            grid.links(),
             settings,
             item(work, i),
             cache,
@@ -726,7 +933,8 @@ fn pressure(
     density: bool,
     evaluations: &mut f64,
     mobility: &mut [BodyMobility],
-) -> (f64, f64) {
+    residual: &ResidualDispatch,
+) -> Result<(f64, f64), u32> {
     for w in work.iter_mut() {
         w.multiplier = 0.0;
     }
@@ -743,7 +951,8 @@ fn pressure(
         evaluations,
         reactions,
         mobility,
-    );
+        residual,
+    )?;
     let (iterations, tolerance) = if density {
         (settings.density_iterations, settings.density_tolerance / dt)
     } else {
@@ -801,7 +1010,8 @@ fn pressure(
             evaluations,
             reactions,
             mobility,
-        );
+            residual,
+        )?;
     }
     let mut used = 0.0;
     for _ in 0..iterations as usize {
@@ -844,7 +1054,8 @@ fn pressure(
             evaluations,
             reactions,
             mobility,
-        );
+            residual,
+        )?;
     }
     for w in work.iter_mut() {
         if density {
@@ -853,7 +1064,7 @@ fn pressure(
             w.saved_divergence = w.multiplier;
         }
     }
-    (used, error.0)
+    Ok((used, error.0))
 }
 
 fn remove_inward(p: &mut Particle, normal: Vec3, surface_velocity: Vec3, friction: f64) -> Vec3 {
@@ -1143,7 +1354,7 @@ fn diffuse(
             i,
             points,
             boundary,
-            grid,
+            grid.links(),
             settings,
             w,
             cache,
@@ -1208,7 +1419,7 @@ fn diffuse(
                 i,
                 points,
                 boundary,
-                grid,
+                grid.links(),
                 settings,
                 item(work, i),
                 cache,
@@ -1311,7 +1522,7 @@ fn capillary(
     neighborhoods: &mut f64,
 ) {
     let support = 3.0 * settings.spacing;
-    let neighbors = neighborhood(points, boundary, grid, settings, support);
+    let neighbors = neighborhood(points, boundary, grid.links(), settings, support);
     // The rest lattice has spacing d and volume d³. Normalize the energy
     // integrated through a flat surface with the support of 3d:
     // A0/d² = 1 / (3 ∫₀¹ [√(C(u)² + ε²) − ε] du).
@@ -1434,7 +1645,34 @@ pub unsafe extern "C" fn solve_dfsph(
     body_mobility: *mut BodyMobility,
     viscosity_bodies: *mut ViscousBody,
     impact: *mut Impact,
+    participants: u32,
+    residual_job: *mut PressureResidualJob,
+    work_receipts: *mut ResidualWork,
 ) -> u32 {
+    // An omitted trailing count from the original raw scalar ABI selects one participant.
+    let participants = if participants == 0 { 1 } else { participants };
+    if !matches!(participants, 1 | 2 | 4)
+        || (participants > 1
+            && (!cfg!(feature = "dfsph-threads")
+                || residual_job.is_null()
+                || work_receipts.is_null()))
+    {
+        return 2;
+    }
+    if !work_receipts.is_null() {
+        unsafe {
+            for i in 0..participants as usize {
+                work_receipts.add(i).write(ResidualWork::default());
+            }
+        }
+    }
+    let residual = ResidualDispatch {
+        #[cfg(feature = "dfsph-threads")]
+        participants,
+        #[cfg(feature = "dfsph-threads")]
+        job: residual_job,
+        receipts: work_receipts,
+    };
     let (points, work, boundary, shapes, reactions, trial, settings, stats) = unsafe {
         (
             core::slice::from_raw_parts_mut(particles, count),
@@ -1572,7 +1810,7 @@ pub unsafe extern "C" fn solve_dfsph(
             mobility,
             body_work,
         );
-        let (rounds, error) = pressure(
+        let Ok((rounds, error)) = pressure(
             points,
             work,
             boundary,
@@ -1586,7 +1824,11 @@ pub unsafe extern "C" fn solve_dfsph(
             true,
             &mut evaluations,
             mobility,
-        );
+            &residual,
+        ) else {
+            grid.clear();
+            return 2;
+        };
         density_rounds += rounds;
         density_error = error * step;
         for p in points.iter_mut() {
@@ -1612,7 +1854,7 @@ pub unsafe extern "C" fn solve_dfsph(
             &mut evaluations,
             &mut neighborhoods,
         );
-        let (rounds, error) = pressure(
+        let Ok((rounds, error)) = pressure(
             points,
             work,
             boundary,
@@ -1626,7 +1868,11 @@ pub unsafe extern "C" fn solve_dfsph(
             false,
             &mut evaluations,
             mobility,
-        );
+            &residual,
+        ) else {
+            grid.clear();
+            return 2;
+        };
         divergence_rounds += rounds;
         divergence_error = error;
         substeps += 1.0;

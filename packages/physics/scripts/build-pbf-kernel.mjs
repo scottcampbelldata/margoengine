@@ -22,9 +22,11 @@ const output = new URL('../src/' + solver + '/', import.meta.url);
 mkdirSync(output, { recursive: true });
 
 const variant = process.argv[2];
-if (variant && variant !== 'plain' && variant !== 'shared')
-  throw new Error('Choose the plain or shared liquid kernel build.');
-for (const shared of variant ? [variant === 'shared'] : [false, true]) {
+if (variant && variant !== 'plain' && variant !== 'shared' && !(variant === 'threaded' && solver === 'dfsph'))
+  throw new Error('Choose the plain or shared liquid kernel build, or the threaded DFSPH leader.');
+for (const name of variant ? [variant] : ['plain', 'shared']) {
+  const shared = name !== 'plain';
+  const threaded = name === 'threaded';
   const flags = rustFlags(linker, shared).replace('-C target-feature=', '-C target-feature=+simd128,');
   const manifest = join(crate, 'Cargo.toml');
   const result = await runWithTimeout(
@@ -39,22 +41,42 @@ for (const shared of variant ? [variant === 'shared'] : [false, true]) {
       manifest,
       '--no-default-features',
       '--features',
-      solver,
+      threaded ? 'dfsph-threads' : solver,
     ],
     { env: blueprintRustEnv(crate, flags), timeoutMs: 120_000 },
   );
   if (result.code !== 0) throw new Error('Liquid kernel build failed. Use the pinned Rust toolchain.');
   const file = join(crate, 'target/wasm32-unknown-unknown/release/margoengine_pbf_kernel.wasm');
   const bytes = readFileSync(file);
-  const problems = moduleProblems(linker, bytes, shared);
-  const { active, exports } = inspectModule(bytes);
+  const problems = moduleProblems(linker, bytes, shared).filter(
+    (problem) => !threaded || !problem.startsWith('imports '),
+  );
+  const { active, exports, imports } = inspectModule(bytes);
+  if (threaded) {
+    const memory = imports.find((entry) => entry.kind === 'memory');
+    const join = imports.find((entry) => entry.kind === 'function');
+    if (
+      imports.length !== 2 ||
+      memory?.module !== 'env' ||
+      memory.field !== 'memory' ||
+      !memory.shared ||
+      memory.max !== MAX_MEMORY_PAGES ||
+      join?.module !== 'env' ||
+      join.field !== 'dfsph_join'
+    )
+      problems.push('Use only the shared world memory and synchronous dfsph_join barrier for the threaded leader.');
+  }
   if (active.length || exports.__data_end?.value !== globalBase(linker))
     problems.push('The stateless liquid module must have an empty data section; move its state into world regions');
   if (problems.length) throw new Error('Liquid kernel placement is invalid. ' + problems.join('. '));
   const memory = new WebAssembly.Memory({ initial: DYNAMIC_BASE / PAGE, maximum: MAX_MEMORY_PAGES, shared });
   const sentinel = new Uint8Array(memory.buffer).fill(0xd7);
-  new WebAssembly.Instance(new WebAssembly.Module(bytes), { env: { memory } });
+  const { exports: native } = new WebAssembly.Instance(new WebAssembly.Module(bytes), {
+    env: { memory, dfsph_join: () => 2 },
+  });
+  if (solver === 'dfsph' && typeof native.dfsph_thread_phase !== 'function')
+    throw new Error('Build the DFSPH pressure phase export in each variant.');
   if (!sentinel.every((value) => value === 0xd7))
     throw new Error('Liquid kernel initialization overwrote the world; put all working data in solver-owned regions.');
-  copyFileSync(file, new URL(solver + (shared ? '-kernel-shared.wasm' : '-kernel.wasm'), output));
+  copyFileSync(file, new URL(solver + (shared ? `-kernel-${name}.wasm` : '-kernel.wasm'), output));
 }

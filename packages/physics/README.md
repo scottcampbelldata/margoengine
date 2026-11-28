@@ -9595,6 +9595,31 @@ The implicit viscosity applies at closed planar walls as well as sampled solid s
 By default pressure and viscosity reuse the exact sampled gradient records during a geometry step. Set
 `cacheNeighbors: false` if arena memory is tight. The fallback evaluates the same kernel and pair order.
 
+Use `threads: 2` or `threads: 4` with shared memory in Node or a cross-origin-isolated browser
+worker to divide the density and divergence residual evaluations across native participants.
+The default `threads: 1` also runs in the browser window. Each row visits the same ordered
+neighbors. The caller reduces the rows in particle order and applies the reciprocal impulses.
+`workerWork` reports each participant's accepted residual calls, particle rows and neighbor
+evaluations. The counters are diagnostic and excluded from the physics snapshot.
+
+```ts
+import assert from 'node:assert/strict';
+import { DfsphSolver } from '@margoengine/physics/dfsph';
+import { PhysicsWorld, worldMemory } from '@margoengine/physics/world';
+
+const world = new PhysicsWorld({ memory: worldMemory(true), rate: { num: 60, den: 1 } });
+using liquid = await DfsphSolver.load(world.memory, { threads: 2 });
+world.add(liquid, {
+  particles: [{ position: [0.47, 0.5, 0.5] }, { position: [0.53, 0.5, 0.5] }],
+});
+world.advance(1);
+assert.equal(liquid.workerWork.length, 2);
+```
+
+Dispose the liquid solver after use to stop its helpers. During a parallel step the workers
+see a separate native particle and warm-start bank, so a failed worker cannot overwrite the
+last accepted banks. Reload the solver when a native worker is lost.
+
 A fixed or rigid-body box, sphere or capsule uses sampled pressure at its moving surface. For live rigid
 exchange, load with `rigid: true`, set the boundary's `body` row and use
 `world.couple(['rigid', water.id], 'staggered')`. Pass a one-track `ModalSoundSolver.contactField` as

@@ -122,14 +122,19 @@ impl<'a> Grid<'a> {
     }
 
     #[cfg(feature = "dfsph")]
-    pub fn visit_heads(&self, heads: &[u32; 27], mut visit: impl FnMut(usize)) {
-        for &head in heads {
-            let mut id = head;
-            while id != END {
-                let point = (id - 1) as usize;
-                visit(point);
-                id = *item(self.next, point);
-            }
+    pub fn links(&self) -> &[u32] {
+        self.next
+    }
+}
+
+#[cfg(feature = "dfsph")]
+pub fn visit_heads(links: &[u32], heads: &[u32; 27], mut visit: impl FnMut(usize)) {
+    for &head in heads {
+        let mut id = head;
+        while id != END {
+            let point = (id - 1) as usize;
+            visit(point);
+            id = *item(links, point);
         }
     }
 }

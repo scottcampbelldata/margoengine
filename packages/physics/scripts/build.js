@@ -30,7 +30,7 @@ const exposeOptionalUrls = {
     return {
       code: code
         .replace(
-          /\/\*\s*@vite-ignore\s*\*\/\s*(?=["']\.\/(?:wake-fft(?:-shared)?|thin-film-kernel-threaded|crush-shell-kernel-threaded|(?:school|swim|airborne|falling|pedestrian|shallow-step|landscape|boundary-layer|cloud-projection|vegetation|wind-traction|wing-lattice|foam-transport|entry-profile|ageing|celestial|accretion|room-sound|outdoor-sound|modal-sound|groundwater|glacier|locomotion|aeolian|iceberg|snowpack|ice-thermal|pack-ice|drainage-fog|thin-film|crush-shell|rogue-pair|wave-transport|surf-force|surge-potential|vortex-water|viscoplastic|underwater|thermal|seismic|tsunami|lightning|lava|granular-flow|rail|terramechanics|synoptic|strand|pbf|dfsph|hull-panel|hull-slamming|flood-volume|tracer-random|cloth)-kernel(?:-shared)?)\.wasm\?no-inline["'])/g,
+          /\/\*\s*@vite-ignore\s*\*\/\s*(?=["']\.\/(?:wake-fft(?:-shared)?|thin-film-kernel-threaded|crush-shell-kernel-threaded|dfsph-kernel-threaded|(?:school|swim|airborne|falling|pedestrian|shallow-step|landscape|boundary-layer|cloud-projection|vegetation|wind-traction|wing-lattice|foam-transport|entry-profile|ageing|celestial|accretion|room-sound|outdoor-sound|modal-sound|groundwater|glacier|locomotion|aeolian|iceberg|snowpack|ice-thermal|pack-ice|drainage-fog|thin-film|crush-shell|rogue-pair|wave-transport|surf-force|surge-potential|vortex-water|viscoplastic|underwater|thermal|seismic|tsunami|lightning|lava|granular-flow|rail|terramechanics|synoptic|strand|pbf|dfsph|hull-panel|hull-slamming|flood-volume|tracer-random|cloth)-kernel(?:-shared)?)\.wasm\?no-inline["'])/g,
           '',
         )
         .replace(
@@ -160,7 +160,7 @@ for (const name of ['rail-kernel.wasm', 'rail-kernel-shared.wasm'])
   await copyFile(resolve(root, 'src/rail', name), resolve(dist, name));
 for (const name of ['pbf-kernel.wasm', 'pbf-kernel-shared.wasm'])
   await copyFile(resolve(root, 'src/pbf', name), resolve(dist, name));
-for (const name of ['dfsph-kernel.wasm', 'dfsph-kernel-shared.wasm'])
+for (const name of ['dfsph-kernel.wasm', 'dfsph-kernel-shared.wasm', 'dfsph-kernel-threaded.wasm'])
   await copyFile(resolve(root, 'src/dfsph', name), resolve(dist, name));
 for (const name of ['seismic-kernel.wasm', 'seismic-kernel-shared.wasm'])
   await copyFile(resolve(root, 'src/seismic', name), resolve(dist, name));

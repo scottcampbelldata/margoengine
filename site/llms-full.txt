@@ -15945,8 +15945,9 @@ the actual recurrence partitions. Elapsed-time speed depends on grid size and ho
 
 ### Divergence-free particle liquid (FLUID-01)
 
-The DFSPH entry measures 8,496 B gzip under its 8,752 B ceiling. The plain and shared native assets
-measure 36,955 and 36,949 B raw, and 14,923 and 14,919 B gzip.
+The DFSPH entry measures 11,075 B gzip under its 11,408 B ceiling. The plain, shared and
+threaded leader assets measure 38,615, 38,609 and 39,093 B raw, and 15,715, 15,711 and
+15,951 B gzip. The extra leader asset is selected only for two or four participants.
 
 The solver advances one liquid with a uniform rest density and particle mass. Its two pressure passes
 remove compression and positive divergence. Tolerances describe average residuals and the actual residuals
@@ -15960,8 +15961,13 @@ implicit solve moves the fluid and rigid samples. The conjugate directions prese
 wrench even when the viscosity iteration cap stops the solve.
 The clock switches to smaller advective substeps above
 0.4 spacings of travel. The support radius, contact radius and arena capacity control resolved detail.
-Plain and shared Wasm preserve the same clocked state and snapshot. Shared memory does not parallelize the
-native loops. The grid reuses 27 connected-list head indices per fluid row between position updates.
+Plain and shared Wasm preserve the same clocked state and snapshot. Two or four participants
+split native pressure-residual rows in a blocking shared-memory host. The caller retains
+particle-order corrections and rigid reductions. Viscosity, pressure-cache preparation, capillary
+forces and contact execution run on the caller. The default is one participant. The threaded
+candidate bank takes another 464 B per reserved particle row, plus one stack per helper and
+job and counter storage. On transport failure the last accepted state remains readable. The
+faulted threaded solver needs a new instance. The grid reuses 27 connected-list head indices per fluid row between position updates.
 This takes 112 extra bytes per reserved particle row, including alignment. A rebuild refreshes those
 indices before new density or divergence calculations. Capillary interactions centred on solid samples
 take their own neighborhood query from the same grid.
@@ -15996,7 +16002,7 @@ native step restores these arrays and the ticket clock. A staggered partner's ac
 whole-world restore. The signed origin is taken from the live host on init and export.
 
 The integrated cubic-kernel colour energy equals the prescribed surface tension per flat area.
-The measured quadrupole period of a 20.10 mm free water drop is 0.885 s, compared with the
+The simulated quadrupole period of a 20.10 mm free water drop is 0.885 s, compared with the
 0.742 s Rayleigh limit for the same density, tension and rest volume. The separated surface
 energy and pressure updates need more validation for shape frequencies.
 At 7,208 particles the computed period is 0.7865 s versus 0.7352 s for the analytic limit, a 7.0%
@@ -16009,6 +16015,15 @@ gives 0.60252 and 1.01815, with the second outside its lower bound. The model om
 gate and uses a flush narrow channel where the original receiver was slightly wider.
 [Primary table](https://www.math.ntu.edu.tw/~shyue/orch08/benchmarks/lowmach/broken-dam/91519.pdf) ·
 [Comparison](../packages/physics/tests/dfsph-lab.mjs).
+
+For an independently observed 1.5 mm water drop, 17,256 particles give 49.02 Hz after
+capillary similarity scaling, against the 63.58–65.19 Hz optical crossing brackets. The
+small-amplitude Rayleigh reference gives 66.09 Hz at the tabulated material conditions.
+The simulation preserves the capillary and viscous time scales and omits air stresses.
+It uses the reported optical radius, independently tabulated properties and a 4% initial
+shape perturbation, with no use of the measured frequency to choose parameters.
+[Staat et al., Figure 5](https://link.springer.com/article/10.1007/s00348-016-2284-8/figures/5) ·
+[Optional measured diagnostic](../packages/physics/tests/dfsph-capillary-lab.mjs).
 The optional layout-1 hard-contact impact record is 56 B per solver. It combines hard contacts
 within each tick at one energy-weighted position and substep arrival time. The value in joules is the
 dissipated mechanical energy. Bubble geometry, gas resonance and acoustic radiation are separate models.

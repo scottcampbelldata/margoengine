@@ -12512,3 +12512,15 @@ The wake trial holds surface, potential, depth velocity and crest rows until sou
 ### HYDRO-01 transactional inundation and native time stages
 
 The hydrology solver advances private depth, momentum, bed and ledger before publishing the accepted f32 field. Wind samples use water-relative horizontal motion and explicit signed-cell translation when needed. The optional SIMD advances both predictor and corrector in separate deterministic cell ranges, retaining fixed flux reduction and Manning order. The signed sluice witness checks the metered mass and accepted height through Water and both renderers. The independent MARIN gauge diagnostic records stage and phase errors.
+
+
+### DFSPH native pressure workers
+
+The optional fluid entry dispatches each density or divergence residual pass across 1, 2
+or 4 Wasm SIMD participants. A synchronous join precedes the original particle-order
+reduction. The workers write only the candidate bank, so a transport failure cannot change
+accepted particle or warm-start data. The Node and Chromium worker tests reproduce the
+accepted state after a signed origin shift and a rewind. The original flume still replays
+on both renderers. Pressure-cache preparation, capillarity, viscosity and contact stay
+on the caller, and the drop frequency discrepancy remains open.
+[Native receipt and measured limits](../limits.md#divergence-free-particle-liquid-fluid-01).

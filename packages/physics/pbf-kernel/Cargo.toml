@@ -18,3 +18,4 @@ strip = "symbols"
 default = ["pbf"]
 pbf = []
 dfsph = []
+dfsph-threads = ["dfsph"]

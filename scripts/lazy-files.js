@@ -586,6 +586,14 @@ export const LAZY_FILES = [
   },
   {
     package: '@margoengine/physics',
+    file: 'packages/physics/dist/dfsph-kernel-threaded.wasm',
+    label: 'dfsph-kernel-threaded.wasm',
+    kind: 'Rust SIMD divergence-free liquid pressure barrier',
+    measure: 'file',
+    when: 'DfsphSolver.load(world.memory, { threads: 2 or 4 }) from the optional /dfsph entry',
+  },
+  {
+    package: '@margoengine/physics',
     file: 'packages/physics/dist/explosive-kernel.wasm',
     label: 'explosive-kernel.wasm',
     kind: 'Rust SIMD fragment flight and landing on the terrain bed',

@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22220086,
+  "total": 22222742,
   "history": [
     {
       "date": "2026-10-24",
@@ -16230,6 +16230,12 @@
       "commit": "HEAD",
       "reason": "FIRE-05 case fragment lengths from expanding-ring tests",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "fluid-01-pressure-workers",
+      "reason": "FLUID-01 @margoengine/physics/dfsph 8496 to 11075 B gzip, ceiling 8752 to 11408 B. Add the opt-in DFSPH native pressure residual barrier and its protected candidate banks. Reuse the existing worker launcher and keep the leader Wasm lazy. Core and stage receive zero bytes.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17108,7 +17114,7 @@
     "@margoengine/physics/crush": 25099,
     "@margoengine/physics/debug-view": 1965,
     "@margoengine/physics/decomposition": 11487,
-    "@margoengine/physics/dfsph": 8752,
+    "@margoengine/physics/dfsph": 11408,
     "@margoengine/physics/drainage-fog": 8025,
     "@margoengine/physics/earth": 3456,
     "@margoengine/physics/entry": 14608,

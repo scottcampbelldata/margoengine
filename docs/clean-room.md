@@ -21093,3 +21093,23 @@ radii and leaves the measured frequencies and damping out of the inputs.
 [Leighton and Walton](https://doi.org/10.1088/0143-0807/8/2/005) ·
 [Gourmandie et al.](https://doi.org/10.1103/xshn-mnb8) ·
 [Oku et al.](https://doi.org/10.3390/fluids5020096).
+
+
+### FLUID-01 ordered native pressure residuals
+
+Jan Bender and Dan Koschier, *Divergence-Free SPH for Incompressible and Viscous Fluids*
+(2017), §4, evaluates local density and divergence errors in an iterative pressure solve.
+DFSPH divides those local rows into contiguous ranges and preserves each row's neighbor
+order. The caller folds the residuals in particle order and keeps the original impulse
+updates. The fixture checks the same accepted bytes in plain and shared memory with one,
+two and four participants, with and without a full cache.
+[DFSPH paper](https://doi.org/10.1109/TVCG.2016.2578335).
+
+Staat, van der Bos, van den Berg, Reinten, Wijshoff, Versluis and Lohse, *Ultrafast imaging method to measure surface tension and viscosity of inkjet-printed
+droplets in flight* (2017), Figure 5a, measures a 1.5 mm radius water drop. The diagnostic
+brackets two falling zero crossings using the sign changes of the optical mode samples.
+It uses the observed radius and independently tabulated water properties, not the
+paper's material-property estimates fitted to the oscillation. The optical crossing
+brackets are sample bounds rather than instrument confidence intervals.
+[Experiment](https://doi.org/10.1007/s00348-016-2284-8) ·
+[IAPWS water surface tension](https://iapws.org/technical-guidance/release/Surf-H2O).

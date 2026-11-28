@@ -86,6 +86,7 @@ type NativePhaseSolver =
       readonly phaseExport: 'crush_shell_thread_phase';
       readonly phase: 'membrane evaluation';
     }
+  | { readonly subject: 'DFSPH'; readonly phaseExport: 'dfsph_thread_phase'; readonly phase: 'pressure residuals' }
   | {
       readonly subject: 'Wave pairs';
       readonly phaseExport: 'rogue_pair_thread_phase';

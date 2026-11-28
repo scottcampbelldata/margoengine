@@ -242,6 +242,13 @@ export const BLUEPRINTS = [
     args: ['shared', 'dfsph'],
   },
   {
+    name: 'dfsph-kernel-threaded',
+    crate: 'packages/physics/pbf-kernel',
+    blueprint: 'packages/physics/src/dfsph/dfsph-kernel-threaded.wasm',
+    script: 'packages/physics/scripts/build-pbf-kernel.mjs',
+    args: ['threaded', 'dfsph'],
+  },
+  {
     name: 'cloth-kernel',
     crate: 'packages/physics/cloth-kernel',
     blueprint: 'packages/physics/src/cloth/cloth-kernel.wasm',

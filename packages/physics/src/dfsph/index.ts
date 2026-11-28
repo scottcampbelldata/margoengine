@@ -31,9 +31,10 @@ import {
   getParcels,
   parcelFields,
 } from './exchange.js';
-import { bindDfsphKernel, loadDfsphKernel } from './kernel.js';
+import { bindDfsphKernel, loadDfsphKernel, type DfsphBuild, type DfsphWorkerWork } from './kernel.js';
 
 export { DFSPH_PARCEL_LAYOUT, DFSPH_PARCEL_WORDS, type DfsphParcelFields } from './exchange.js';
+export type { DfsphWorkerWork } from './kernel.js';
 export type { PbfBoundary as DfsphBoundary } from '../pbf/boundary.js';
 
 /** The versioned f64 particle record. */
@@ -107,6 +108,9 @@ export interface DfsphOptions {
   readonly impacts?: boolean;
   /** Whole-particle parcel requests this clock step. Default zero disables the exchange fields. */
   readonly parcelCapacity?: number;
+  /** Native pressure participants, including the caller. Default 1. More participants need shared memory and a blocking host. */
+  readonly threads?: 1 | 2 | 4;
+  /** Cancel native asset loading or helper startup. */
   readonly signal?: AbortSignal;
 }
 
@@ -175,6 +179,8 @@ type State = {
   readonly kernel: ReturnType<typeof bindDfsphKernel>;
   readonly points: Region;
   readonly scratch: Region;
+  /** The native candidate stays isolated from accepted rows if a helper traps or times out. */
+  readonly candidate?: { readonly points: Region; readonly scratch: Region };
   readonly stats: Region;
   readonly settings: Region;
   readonly modal?: Region;
@@ -267,12 +273,12 @@ export class DfsphSolver implements Solver<DfsphParams> {
   /** Present when parcelCapacity is positive. Install the other endpoint at the same dyadic rate. */
   readonly parcelFields?: DfsphParcelFields;
   private state?: State;
+  private disposed = false;
   private previous = new Float64Array(0);
 
   private constructor(
     readonly id: string,
-    private readonly module: WebAssembly.Module,
-    private readonly memory: WebAssembly.Memory,
+    private readonly builds: DfsphBuild,
     private readonly rigid: boolean,
     private readonly preferredRate: RateLevel,
     private readonly parcelCapacity: number,
@@ -314,14 +320,14 @@ export class DfsphSolver implements Solver<DfsphParams> {
         'state',
         'DFSPH modal output requires a compatible field. Pass the ModalSoundSolver contactField.',
       );
-    const module = await loadDfsphKernel(memory, options.signal);
+    const capacity = whole(options.parcelCapacity ?? 0, 0, 'DFSPH parcel capacity');
+    const builds = await loadDfsphKernel(memory, options.threads ?? 1, options.signal);
     return new DfsphSolver(
       options.id ?? 'dfsph',
-      module,
-      memory,
+      builds,
       options.rigid ?? false,
       rate as RateLevel,
-      whole(options.parcelCapacity ?? 0, 0, 'DFSPH parcel capacity'),
+      capacity,
       options.impacts ?? false,
       modal ? Object.freeze({ ...modal }) : undefined,
     );
@@ -342,6 +348,7 @@ export class DfsphSolver implements Solver<DfsphParams> {
   }
 
   init(host: SolverHost, params: DfsphParams = {}): void {
+    if (this.disposed) throw new MargoError('state', 'Load a fresh DFSPH solver before adding it to the world.');
     if (this.state)
       throw new MargoError(
         'state',
@@ -434,6 +441,16 @@ export class DfsphSolver implements Solver<DfsphParams> {
       (params.cacheNeighbors ?? true) && capacity > 0
         ? Math.min(capacity * pairsPerParticle, pairsInArena, pairWorkBudget)
         : 0;
+    const parallel = this.builds.pool;
+    if (parallel) {
+      const candidateBytes = 8 * (DFSPH_PARTICLE_WORDS + WORK_WORDS) * words;
+      const pairBytes = 8 * PRESSURE_PAIR_WORDS * pressurePairCapacity;
+      if (DYNAMIC_BASE + bytes + candidateBytes + pairBytes + parallel.count * STACK_BYTES >= MAX_MEMORY_PAGES * 65536)
+        throw new MargoError(
+          'state',
+          'Reserve fewer DFSPH points or disable the neighbor cache to fit native worker banks.',
+        );
+    }
     const settings = [
       ...host.gravity,
       ...lower,
@@ -468,9 +485,13 @@ export class DfsphSolver implements Solver<DfsphParams> {
       mass,
       volume: positive(mass / density, 'DFSPH particle volume'),
       cellSize: positive(params.cellSize ?? 4096, 'DFSPH cell size'),
-      kernel: bindDfsphKernel(host, this.module, this.memory),
+      kernel: bindDfsphKernel(host, this.builds),
       points: f64('dfsph-particles', words * DFSPH_PARTICLE_WORDS),
       scratch: f64('dfsph-workspace', words * WORK_WORDS),
+      candidate: parallel && {
+        points: f64('dfsph-native-trial-particles', words * DFSPH_PARTICLE_WORDS),
+        scratch: f64('dfsph-native-trial-workspace', words * WORK_WORDS),
+      },
       settings: f64('dfsph-settings', SETTINGS_WORDS),
       stats: f64('dfsph-statistics', STATS_WORDS),
       modal: this.modalContactField && f64('dfsph-modal-impact', MODAL_WORDS),
@@ -565,10 +586,17 @@ export class DfsphSolver implements Solver<DfsphParams> {
   private run(dt: number): void {
     const state = this.ready();
     const count = numbers(state, state.stats)[0]!;
-    const error = state.kernel(
-      state.points.byteOffset,
+    const native = state.candidate ?? state;
+    const pointWords = count * DFSPH_PARTICLE_WORDS;
+    const workWords = count * WORK_WORDS;
+    if (state.candidate) {
+      numbers(state, native.points).set(numbers(state, state.points).subarray(0, pointWords));
+      numbers(state, native.scratch).set(numbers(state, state.scratch).subarray(0, workWords));
+    }
+    const error = state.kernel.solve(
+      native.points.byteOffset,
       count,
-      state.scratch.byteOffset,
+      native.scratch.byteOffset,
       state.buckets.byteOffset,
       state.bucketCount,
       state.next.byteOffset,
@@ -590,6 +618,8 @@ export class DfsphSolver implements Solver<DfsphParams> {
       state.viscosityBodies.byteOffset,
       state.impact?.byteOffset ?? 0,
     );
+    if (error === 2)
+      throw new MargoError('failed', 'Serve matching DFSPH leader and worker assets, or choose threads: 1.');
     if (error)
       throw new MargoError(
         'failed',
@@ -602,6 +632,11 @@ export class DfsphSolver implements Solver<DfsphParams> {
         'failed',
         'DFSPH work or rigid impulse exceeds float64. Reduce particle mass, speed or step duration.',
       );
+    if (state.candidate) {
+      numbers(state, state.points).set(numbers(state, native.points).subarray(0, pointWords));
+      numbers(state, state.scratch).set(numbers(state, native.scratch).subarray(0, workWords));
+    }
+    state.kernel.accept();
   }
 
   private parcelBatch(input: Port | undefined): ParcelBatch | undefined {
@@ -661,7 +696,10 @@ export class DfsphSolver implements Solver<DfsphParams> {
   }
 
   step(context: StepContext, dt: number): void {
+    if (this.disposed)
+      throw new MargoError('state', 'Remove the disposed DFSPH solver or load a fresh one before advancing.');
     const state = this.ready();
+    state.kernel.assertAvailable();
     if (!(dt > 0 && Number.isFinite(dt))) throw new MargoError('state', 'Use a positive finite world step for DFSPH.');
     const batch = this.parcelFields && this.parcelBatch(context.inputs.get(this.parcelFields.requests.name));
     // The native passes and parcel stage work in place. Preserve only the rows they can write
@@ -746,6 +784,23 @@ export class DfsphSolver implements Solver<DfsphParams> {
       divergence: s[7]!,
       viscosityIterations: s[8]!,
     };
+  }
+
+  /** Per-participant work from the last accepted evaluation of the pressure residuals. */
+  get workerWork(): readonly DfsphWorkerWork[] {
+    return this.ready().kernel.workers();
+  }
+
+  /** Release native helpers. Remove the solver from the world before its next step. */
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.builds[Symbol.dispose]();
+    this.previous = new Float64Array(0);
+  }
+
+  [Symbol.dispose](): void {
+    this.dispose();
   }
 
   /** The rest volume of one accepted particle parcel in m³. */

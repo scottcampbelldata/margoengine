@@ -99,8 +99,8 @@ there, add a line below with the solver ID and what is needed, and build against
   momentum the wet/dry update actually accepts. SEA-04's closed finite-depth tier now reserves local volume
   and settles both horizontal components with the DFSPH particle bank. Local shear and full error recovery
   remain open. The staggered group can accept an earlier member before a later member fails.
-  DFSPH currently applies the parcel before its native update. Full failure recovery needs acceptance staged by
-  DFSPH and a recoverable reservation and receipt, or group rollback. DFSPH now publishes current hard-contact
+  DFSPH restores its particles, warm start and parcel receipt if its native update rejects the step. Full group
+  recovery still needs recoverable reservations and receipts, or group rollback. DFSPH publishes current hard-contact
   position, time, normal impulse
   and dissipated energy through its optional impact field. SOUND-05 needs a consumer for that field and an
   entrained-bubble event contract. SOUND-04's modal contact field has a real impact producer.

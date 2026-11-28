@@ -38,6 +38,7 @@ export interface DfsphOptions {
     readonly modalContactField?: FieldDescriptor;
     readonly impacts?: boolean;
     readonly parcelCapacity?: number;
+    readonly threads?: 1 | 2 | 4;
     readonly signal?: AbortSignal;
 }
 
@@ -108,6 +109,9 @@ export class DfsphSolver implements Solver<DfsphParams> {
     stateRegions(): readonly Region[];
     extraState(): readonly Region[];
     get statistics(): DfsphStatistics;
+    get workerWork(): readonly DfsphWorkerWork[];
+    dispose(): void;
+    [Symbol.dispose](): void;
     get particleVolume(): number;
     get mass(): number;
     sample(index: number): DfsphReading;
@@ -126,6 +130,13 @@ export interface DfsphStatistics {
     readonly compression: number;
     readonly divergence: number;
     readonly maximumSpeed: number;
+}
+
+export interface DfsphWorkerWork {
+    readonly participant: number;
+    readonly residualCalls: number;
+    readonly particleRows: number;
+    readonly neighborEvaluations: number;
 }
 
 // Not exported from this entry, but used by the exports above:
