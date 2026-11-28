@@ -3420,3 +3420,12 @@ fitting the model to either. [Model, bounds and reproducer](limits.md#aero-04-ax
 2. Connect shaft inertia and actuators back to the flow and apply the opposing load through LIFE-07.
 3. Couple the outside rotor path to wake fields and the core path to combustion and exhaust mixing.
 4. Prove any added fidelity with exact and measured checks, and measure native or GPU batch work where needed.
+
+#### AERO-04 four-point pass
+
+- Point 2 (`b2988ce67e`). `packages/physics/tests/coupling/aero04-turbomachinery.test.js` independently manufactures analytic exit states for a driven rotor, a lossy extracting rotor and a stator. A separate NASA mass-flow solution gives the Mach 0.97 nozzle state and the sonic throat area. The bounds check the prescribed-turning axial model. The measured metal-angle prediction misses as documented in point 8.
+- Point 5 (`b2988ce67e`). The same test checks 5 cm and 5 m annuli, positive continuity at axial Mach 2.86e-17, 216,000 real steps with bounded ledger error, and byte-exact replay at 24, 30 and 60 fps after signed relocation. A choking late row and invalid shaft speed preserve both accepted records.
+- Point 7 (`5bf9e63df7`). `packages/physics/tests/aero04-turbofan.browser.mjs` checks the original cutaway at 2, 24, 34 and 53 seconds. The fan, shaft and rotors take their motion from the accepted spool speeds. The airflow guides follow the accepted axial and swirl velocities. Both operating settings replay exact world bytes on seek and exact pixels when the shot input sequence is repeated, on WebGPU and WebGL2. The compressor shot changes about 59,600 pixels between the two settings.
+- Point 8 (`b2988ce67e`, `5bf9e63df7`). `packages/physics/scripts/aero04-wellborn-measured.mjs` compares two independently measured rotor exits against their metal-angle input. The errors are 8.3 and 10.3 degrees against a 2.4-degree allowance. Limits name the missing deviation, native scaling, shaft feedback, combustion and mixing. The film discloses its illustrative steady settings and 160× slow motion.
+
+The four remaining points and the numbered full-pass work above stay open.
