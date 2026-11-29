@@ -556,7 +556,7 @@ Film solvers are split so both sides finish them at once (Scott, 2026-11-26: "ge
 | ATMO-10 | Synoptic weather and moisture transport | stand-in | Codex | REOPENED (4/8 at 34145ff6d6, points 5–8, [evidence](physics-solver-audit.md#atmo-10-four-point-pass)), prior landing d19267aa1e |
 | EARTH-01 | MPM continuum | stand-in | Open | OPEN |
 | EARTH-02 | Depth-averaged granular flow | physics/granular-flow accepted material ledgers, large native runout and two-renderer replay | Codex | REOPENED (4/8 at cce2078537, points 5–8, [evidence](physics-solver-audit.md#earth-02-four-point-pass)) |
-| EARTH-04 | Discrete-element rubble and boulders | partial | Codex | BUILDING (codex/physics-earth-04) |
+| EARTH-04 | Discrete-element rubble and boulders | physics/rockfall compliant native contacts, spin and live chute replay | Codex | REOPENED (4/8 at 5093e7d445, points 5–8, [evidence](physics-solver-audit.md#earth-04-four-point-pass)) |
 | FIRE-01 | Wildfire spread | partial | Open | OPEN |
 | FIRE-02 | Flame and fireball | stand-in | Open | OPEN |
 | FIRE-03 | Integral plume and thermal model | partial | Claude | CLAIMED (Fauld film) |

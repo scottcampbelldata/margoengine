@@ -3786,3 +3786,12 @@ Stopped, with the reason:
 - The multigrid's wall time against Jacobi's on small grids: its work count is lower from about 16 cells a side up,
   its dispatch count higher; timing waits for the speed phase.
 
+#### EARTH-04 four-point pass
+
+- Point 5 (`5093e7d445`). `packages/physics/tests/coupling/rockfall.test.js` checks independent reciprocal contact and floor impulses, sliding and rolling dissipation, a 256:1 mass ratio across binary length and mass scales, and 28,800 exact supported ticks. Refused travel and spring steps keep the complete prior grain state, floor reactions and work.
+- Point 6 (`5093e7d445`). The same test runs 1,536 grains and visits 512 candidate pairs and 512 actual contacts out of 1,178,880 possible pairs. Native SIMD runs in the world arena. Both plain and shared memory cases preserve signed-cell replay. The current friction pass is ordered and uses one participant.
+- Point 7 (`5093e7d445`). `packages/physics/tests/rockfall-film.browser.mjs` places and releases 146 rocks. The real native orientations produce 3,842 WebGPU and 3,843 WebGL2 pixel differences against frozen rotation at the same centres. All blocks reach the apron and 145 are supported below 0.25 m/s at frame 720. The backends each reproduce state and pixels through hold, named restore and rewind, with final accepted hash `6a8c2a74cdd15c02`.
+- Point 8 (`5093e7d445`). The [rockfall limits](limits.md#discrete-rockfall-and-rubble-earth-04) record the sphere and plane approximation, ordered serial contacts and lack of independently measured runout validation. The film and analytical tests above exercise the narrower scope.
+
+Non-spherical contacts, dynamic rigid-body and terrain exchange, fracture, measured natural runout and the original meteorite shot remain open. Its suspended voxels may be intentional data. The row stays REOPENED at four points.
+
