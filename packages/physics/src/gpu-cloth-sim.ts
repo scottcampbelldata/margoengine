@@ -53,6 +53,8 @@ export const SHAPE_SPHERE = 0,
   SHAPE_SDF = 4;
 const NO_EDGE = 0xffffffff;
 const THREAD_SHEAR = 3; // soft.ts: the kind of a cell's diagonal in `edgeKinds`
+/** A shear rigidity of 1 gf/(cm deg), Kawabata's unit, in N/m per radian (soft.ts). */
+const GF_PER_CM_DEGREE = ((9.80665e-3 / 0.01) * 180) / Math.PI;
 
 /** A coded error of the GPU cloth entry, linking its help entry. */
 export function clothError(message: string, code: 'unsupported' | 'state' | 'disposed' = 'unsupported'): MargoError {
@@ -111,7 +113,12 @@ export interface GPUClothOptions {
   drag?: number;
   /** Compliance of the structural edges, m/N (default 0: inextensible). */
   stretchCompliance?: number;
-  /** Compliance of the shear edges, a cell's diagonals (default 0). */
+  /**
+   * Compliance of the shear edges, a cell's diagonals, m/N (default: for a fabric, a description of measured bending with a
+   * measured shear (`setFabric`), what its KES-F shear rigidity G gives a diagonal, 1 / (G L^2 / (2 a b)) on a diagonal of
+   * length L across a cell a by b, the mean over the cells; else 0, diagonals that hold their length). A woven fabric shears
+   * a thousand times more easily than it stretches, and drapes by it.
+   */
   shearCompliance?: number;
   /** Compliance of the bend edges (default: the CPU cloth's 10 Hz bend edges on the mean particle mass). */
   bendCompliance?: number;
@@ -276,6 +283,8 @@ export interface ClothTopology {
   damping: number;
   thickness: number;
   bendCompliance: number;
+  /** A fabric's shear edges as its measured shear rigidity gives them, m/N; 0 for diagonals that hold their length. */
+  shearCompliance: number;
   /** The measured bending's elements (gpu-cloth-bend.ts), or null when the cloth bends by its bend edges. */
   bends: ClothBends | null;
   /** The vertex-block solve's lists and particle colours, or null on the `'constraints'` solver. */
@@ -345,7 +354,7 @@ export function resolveClothParams(
     dragK: 0.5 * num(density, 1.2, 'airDensity', 0, 2000) * num(options.drag, 1.17, 'drag', 0, 10),
     compliance: [
       num(options.stretchCompliance, 0, 'stretchCompliance', 0),
-      num(options.shearCompliance, 0, 'shearCompliance', 0),
+      num(options.shearCompliance, topology.shearCompliance, 'shearCompliance', 0),
       num(options.bendCompliance, topology.bendCompliance, 'bendCompliance', 0),
     ],
     damping: num(options.damping, topology.damping, 'damping', 0, 1000),
@@ -375,6 +384,7 @@ export function buildClothTopology(
     positions?: number[];
     edgePairs?: number[];
     edgeKinds?: number[];
+    edgeShear?: number[];
     bendPairs?: number[];
     triangles?: number[];
     grid?: { nu: number; nv: number; wrap: boolean } | null;
@@ -383,7 +393,7 @@ export function buildClothTopology(
     damping?: number;
     pinned?: Set<number>;
     resolvedMasses?: () => number[];
-    material?: { bending?: GPUClothBending | null };
+    material?: { bending?: GPUClothBending | null; shear?: { rigidity: number } | null };
   };
   if (!d || !Array.isArray(d.positions) || typeof d.resolvedMasses !== 'function')
     throw clothError(
@@ -550,6 +560,20 @@ export function buildClothTopology(
     }
     kindOf = (a, b) => kinds.get(Math.min(a, b) * count + Math.max(a, b)) ?? -1;
   }
+  // A fabric's shear: each diagonal a spring of G times its cell's factor (soft.ts `edgeShear`), as the CPU cloth's is.
+  let shearCompliance = 0;
+  const rigidity = measured ? (d.material?.shear?.rigidity ?? 0) * GF_PER_CM_DEGREE : 0;
+  if (rigidity > 0 && Number.isFinite(rigidity) && d.edgeKinds && d.edgeShear) {
+    let sum = 0,
+      diagonals = 0;
+    for (let e = 0; e < d.edgeKinds.length; e++) {
+      const factor = d.edgeShear[e]!;
+      if (d.edgeKinds[e] !== THREAD_SHEAR || !(factor > 0)) continue;
+      sum += 1 / (rigidity * factor);
+      diagonals++;
+    }
+    if (diagonals > 0) shearCompliance = sum / diagonals;
+  }
   const bends = measured ? buildClothBends(rest, tris, measured, kindOf, alignment) : null;
   const blocks = solver === 'vertex-block' ? buildClothBlocks(count, edges, bends) : null;
   return {
@@ -567,6 +591,7 @@ export function buildClothTopology(
     damping: Number.isFinite(d.damping) ? d.damping! : 0,
     thickness: radius !== null && radius >= 0 ? radius : Number.isFinite(shortest) ? shortest / 2 : 0.01,
     bendCompliance,
+    shearCompliance,
     bends,
     blocks,
   };

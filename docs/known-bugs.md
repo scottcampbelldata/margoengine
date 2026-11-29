@@ -4223,6 +4223,23 @@ checks the retained stations of a sheer hull and exact agreement of the native a
 - **Regression:** `packages/netcode/tests/browser/media.mjs` (the untouched listener, strict autoplay policy) and
   `packages/netcode/tests/media.test.js` "KB-NETCODE-VOICEGESTURE1".
 
+### Open 2026-11-28: a draped sheet creeps on the CPU cloth's vertex-block solver (KB-SOFT-VBDCREEP1, physics soft)
+
+- **Repro:** the Cusick specimen of `packages/physics/tests/gpu-cloth-drape.test.js` (fabric P6, 31 by 31, cut round) as a
+  CPU cloth with `setSolver('vertex-block')` on a fixed `cylinder` of radius 0.09 m: after 1.33 s its drape coefficient is
+  94.4 percent and its lowest particle 22 mm under the table top, moving at 0.02 m/s; at 30 substeps it is at 73 percent
+  after 1 s. The exact solve hangs the same overhang 57 mm down in 0.33 s, and the GPU cloth's vertex-block solver settles
+  the same specimen at 24.3 percent within 2 s (measured: 25.56). At 13 by 13 it reaches 35 mm in 1 s
+  (`tests/soft-cloth-cut.test.js`), so it gets worse as the grid gets finer.
+- **Cause:** not found. Known so far: a thread on this solver is a spring of the fabric's tensile stiffness (5,246 N/m on a
+  particle of 1e-5 kg, h^2 k / m about 2,300 at the default 8 pieces against 160 on the GPU cloth's 30 substeps), each
+  sweep moves a particle only as far as those springs let it with its neighbours held, and the start's safeguard
+  (KB-SOFT-VBDBEND1) takes the whole body back toward where it was when the inertial guess stretches the threads, which a
+  hinge at the table's rim always does. More substeps alone do not cure it.
+- **Next:** compare with the GPU cloth's blocks (`cloth-kernel/src/lib.rs` `solve_block`, which settle the same sheet):
+  the start's safeguard per particle or per connected patch in place of per body, and the paper's Chebyshev acceleration
+  (Chen et al. 2024, section 3.7). Until then drape on the exact solve or on the GPU cloth.
+
 ### Open 2026-11-28: a cloth that starts inside a collider is thrown off it (KB-SOFT-STARTPOP1, physics soft)
 
 - **Repro:** `SoftBodyDesc.cloth([-0.15, 0.003, -0.15], [0.025, 0, 0], [0, 0, 0.025], 13, 13)` with its default particle radius

@@ -1178,9 +1178,18 @@ percent, its vertex-block tier is still settling at 50.6 percent, and the CPU cl
 percent, KB-SOFT-DISKDRAPE1: the specimen was a `trimesh`, whose rigid edges lock; fixed 2026-11-28 by cutting the specimen
 from the woven sheet, `SoftBodyDesc.cloth(..., inside)`, which drapes on both CPU solvers. The exact solve takes 0.6 s a
 step for 137 particles on the table and 2 to 6 s for 357, its conjugate gradient on the threads and contacts; the
-vertex-block solver 0.07 s and 0.3 s, still creeping down after 2 s). Where it stands: no pass yet. Next: settle the vertex-block tier (it creeps under its start's
-safeguard), give the specimen its measured shear and in-plane compression (a woven thread buckles, so the circumference must
-shorten for the nodes to form), run all eight and compare the miss with CLO's.
+vertex-block solver 0.07 s and 0.3 s, still creeping down after 2 s). Where it stood then: no pass.
+
+Passed 2026-11-28 (Claude, laptop) at the state of the art, on three of four tiers. Why each tier missed: (1) the specimen
+was a triangle mesh on every tier, which cannot shear; cut from the woven sheet it drapes. (2) The GPU cloth ignored the
+fabric's measured shear and held every diagonal at its length; with the shear (`shearCompliance` now defaults to it for a
+fabric) the eight fabrics' mean miss falls from 3.8 points to 1.2 and the worst from 6.5 to 2.9, with nothing fitted
+(`packages/physics/tests/gpu-cloth-drape.test.js`; CLO's published mean miss is 8.8). (3) Settling: the XPBD tier is within
+a point of its 6 s value at 3 s; the GPU vertex-block tier settles P6 at 24.3 in 2 s; the CPU exact solve reads 29.4 at
+21 by 21 after 3 s. (4) Friction at the table's edge (0.5) was not the cause on any tier. Still open: the CPU vertex-block
+solver creeps on a draped sheet (KB-SOFT-VBDCREEP1), and the XPBD result moves about 5 points between a 31 and a 41 grid
+(docs/limits.md, "Cloth drape against measured fabrics"). Seen and not chased: on the exact solve a particle of the settled
+drape still moves at up to 1 m/s at 21 by 21 while the drape coefficient holds within 0.1.
 
 ### Notes on the open Claude rows (2026-11-26)
 

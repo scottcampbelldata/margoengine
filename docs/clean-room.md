@@ -15055,6 +15055,14 @@ tolerance is 0.1 percent strain for a sheet's threads (R. Goldenthal, D. Harmon,
   English and R. Bridson, "Animating developable surfaces using nonconforming elements", ACM TOG 27(3), 2008,
   https://doi.org/10.1145/1360612.1360665, read for the count of freedoms a conforming triangle mesh keeps). The cut
   itself (cells kept by their centre, a thread at the cut carrying the one cell beside it) is own. No code was opened.
+- **Drape against measured fabrics (`tests/gpu-cloth-drape.test.js`, the GPU cloth's shear default, 2026-11-28).** The test
+  is the Cusick drape test of ISO 9073-9 (G. E. Cusick, "The dependence of fabric drape on bending and shear stiffness",
+  Journal of the Textile Institute 56(11), 1965, https://doi.org/10.1080/19447026508662319, for why the shear belongs in
+  the model). Measured data: A. Gürarda and E. K. Çeven, "Influence of women's dress woven fabric structure on bending and
+  drapability properties", Uludağ University Journal of the Faculty of Engineering 22(1), 2017,
+  https://doi.org/10.17482/uumfd.309475. The bound: H. Kim and J. R. Lee, "Investigating parameters affecting the real and
+  virtual drapability of silk fabrics for traditional Hanbok", Fashion and Textiles 11:21, 2024,
+  https://doi.org/10.1186/s40691-024-00388-6. A diagonal's spring from G is the CPU cloth's (above). No code was opened.
 
 - **Bodies.** Bodies are six-degree-of-freedom unknowns with their world inverse inertia (T. Shinar, C. Schroeder and R.
   Fedkiw, "Two-way coupling of rigid and deformable bodies", SCA 2008).

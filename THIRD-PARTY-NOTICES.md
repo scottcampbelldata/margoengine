@@ -879,7 +879,7 @@ A. I. Gmel, E. H. Haraldsdóttir, F. M. Serra Bragança, A. M. Cruz and M. A. We
 Uludağ University Journal of the Faculty of Engineering 22(1) (the drape coefficient range of its eight fabrics); Hyunjin
 Kim and Jeong Ran Lee (2024), [*Investigating parameters affecting the real and virtual drapability of silk fabrics for
 traditional Hanbok*](https://doi.org/10.1186/s40691-024-00388-6), Fashion and Textiles 11:21,
-[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) (the mean real and virtual drape coefficients). `packages/physics/tests/soft-bending.test.js`
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) (the mean real and virtual drape coefficients). `packages/physics/tests/gpu-cloth-drape.test.js` transcribes from Gürarda and Çeven's tables 1 to 3 the weight, the warp and weft bending length and the drape coefficient of its eight fabrics (32 numbers, with credit; an open-access article whose pages state no licence; nothing else of it is copied), and uses Kim and Lee's mean miss as its bound. `packages/physics/tests/soft-bending.test.js`
 transcribes KES-FB2 B and 2HB and FAST bending rigidity, weight and extensibility of four fabrics from Christiane Luible,
 [*Study of mechanical properties in the simulation of 3D garments*](https://doi.org/10.13097/archive-ouverte/unige:688),
 doctoral thesis, University of Geneva, 2008 (Annex C and section 4.2.2). No figure or code is included.

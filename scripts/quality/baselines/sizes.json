@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22292999,
+  "total": 22294234,
   "history": [
     {
       "date": "2026-10-24",
@@ -16440,6 +16440,12 @@
       "commit": "sea13-wind-sea-coupling",
       "reason": "SEA-13 optional foam entry 15,044 to 16,699 B gzip for the wind-sea coverage tier and hull-shape sources. Optional airborne entry 11,148 to 11,789 B for the three spume bands and live crest gate. The changes share solver state, exchange, spray law and tests. Separate entries would duplicate that integration. Core and stage unchanged.",
       "grew": 2
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "soft01-gpu-drape",
+      "reason": "@margoengine/physics/gpu-cloth 20,719 to 20,839 B gzip (both measured on this tree; the film cues of ba51e6cdc had taken it from 19,641 to 20,719 with the ceiling left at 20,230), ceiling 20,230 to 21,465 B: SOFT-01 point 2, a fabric's measured shear as the default compliance of its diagonals (120 B), which takes the mean miss of eight measured drape coefficients from 3.8 points to 1.2; the cues before it are gusts, pulls and a seed placed in time (point 7). A split would put the cues or a 120 B default behind an async step that GPUCloth's synchronous construction does not have. Core and Stage are unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17331,7 +17337,7 @@
     "@margoengine/physics/fluid-sound": 3702,
     "@margoengine/physics/foam": 17200,
     "@margoengine/physics/glacier": 6185,
-    "@margoengine/physics/gpu-cloth": 20230,
+    "@margoengine/physics/gpu-cloth": 21465,
     "@margoengine/physics/gpu-rigid": 7992,
     "@margoengine/physics/granular-flow": 7219,
     "@margoengine/physics/granular-mpm": 7245,
