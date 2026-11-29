@@ -720,6 +720,41 @@ test('T6 reads each side light over its own albedo within a stratum (KB-LOOK-TV-
   assert.equal(matched.detail.se, 0);
 });
 
+test('T6 over albedo still fails shadowed ground that really gets more light than the lit side (KB-LOOK-TV-POOLFAILS1)', () => {
+  // Guard on the albedo ratio: it removes a difference in surface, never one in light. Shadowed ground that really
+  // gets 105 percent of the lit side's light is a render defect, whether both sides share an albedo or the shade is
+  // lighter in albedo too; either way it must read about 105 percent and fail the pall's 29.5 to 100 percent.
+  const size = 60,
+    lin = (code) => ((code / 255 + 0.055) / 1.055) ** 2.4,
+    encode = (v) => (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055),
+    brighter = 1.05,
+    light = (x) => (litStripe(x) ? 1 : brighter),
+    lit = mask(size, size, litStripe),
+    shadow = mask(size, size, (x) => !litStripe(x));
+  for (const [sunCode, shadeCode] of [
+    [64, 64],
+    [64, 72],
+  ]) {
+    const code = (x) => (litStripe(x) ? sunCode : shadeCode),
+      value = (x) => encode(0.5 * lin(code(x)) * light(x)),
+      frame = image(size, size, (x) => {
+        const c = Math.round(255 * value(x));
+        return [c, c, c];
+      }),
+      precise = { width: size, height: size, data: new Float32Array(size * size * 3) },
+      plane = mask(size, size, () => false);
+    for (let i = 0; i < size * size; i++) {
+      const x = i % size;
+      precise.data.fill(value(x), i * 3, i * 3 + 3);
+      plane.data[i] = code(x);
+    }
+    const albedo = albedoOf(frame, { 'albedo-r': plane, 'albedo-g': plane, 'albedo-b': plane }),
+      read = bounce(frame, { lit, shadow, precise, albedo, bound: [29.5, 100] });
+    assert.ok(Math.abs(read.value - 100 * brighter) < 1e-3, `albedo ${sunCode}/${shadeCode}: ${read.value}`);
+    assert.equal(read.pass, false, `albedo ${sunCode}/${shadeCode}: more light in the shade must fail`);
+  }
+});
+
 test('T6 leaves out ground an effect is drawn over, given the over mask (KB-LOOK-TV-TINTRES1)', () => {
   // The timber-valley blowup's T6 drifted 3.6 b* from frame to frame: its flame volumes, drawn over the ground after
   // the scene, sat on ground the sun's masks still counted as lit or shadowed, and moved and flickered along the shot.
