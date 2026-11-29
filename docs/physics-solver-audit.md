@@ -1924,7 +1924,7 @@ Full measured validation, slosh, righting curves, measured sinking drag, cargo s
 5. Send slam spray to SEA-13 and add a coupling test; couple the slam to the hull's motion with a V-hull response test.
 6. Refuse bad inputs (non-closed mesh, bad density) with a coded error naming the fix; add scaling counts, film controls and the whipping response; fix the catalog row.
 
-### SEA-13 Whitewater, foam, bubbles, spray (`@margoengine/physics/foam`, commits e9007d3bb, 8fb5ed774, 0dddec890), owner Codex: REOPENED
+### SEA-13 Whitewater, foam, bubbles, spray (`@margoengine/physics/foam`, commits e9007d3bb, 8fb5ed774, 0dddec890), owner Codex: LANDED (`bd5ddf5cdb`, awaiting verification)
 
 **Checked.** Read `packages/physics/src/foam/{index,breaking,spray,plume}.ts`, the foam, plume, breaches and FLIP tests, the catalog row, the audit rows and `docs/limits.md`. Commits since the audit: 8fb5ed774 (hull venting), 0dddec890 (FLIP air, foam and spray). Nothing else touched the foam source since e9007d3bb. Tests run under run-with-timeout, all green: `foam.test.js` 12/12, `coupling/foam.test.js` 2/2, `bubble-plume.test.js` 3/3, `coupling/breaches.test.js` 5/5, `flip.test.js` 12/12, `coupling/flip.test.js` 7/7. No GPU or browser test exists for this entry. I did not run `bubbles.test.js` or `coupling/airborne.test.js`; I only read the airborne test names.
 
@@ -1965,7 +1965,7 @@ Count: 3 DONE, 4 PARTIAL, 7 NOT DONE.
 6. Add whitewater particles for the FLIP tier (Ihmsen et al. 2012) and a Rust or Wasm kernel for large grids (about 5 ms a step for a 128 by 128 grid, in TypeScript).
 7. Replace the arbitrary 1.5 and 10 percent bounds with derived ones.
 
-**Evidence landed so far.**
+#### SEA-13 upgrade evidence
 1. `d0fc6b4c91`, `packages/physics/tests/coupling/sea13-bubbles.test.js` exercises both registered air fields, the air ledger, signed cells, frame rates and replay. The entrainment law covers resolved deep-water spectral breakers.
 2. `d0a18e1f7d`, `packages/physics/tests/sea13-hiwings-coverage.test.js` and `coupling/sea13-wind-coverage.test.js` compare independent camera observations with the published model and the solver's opt-in grid estimate on real directional wave input. `d0fc6b4c91` keeps the default MAP comparison diagnostic separate.
 3. `d0fc6b4c91`, `packages/physics/tests/sea-spume.test.js` checks independent bulk flux over 20–30 m/s. `d0a18e1f7d`, `packages/physics/tests/coupling/airborne-spume.test.js` checks the live hand-off with local wind, formation-size bands and mass accounting.
@@ -1975,6 +1975,9 @@ Count: 3 DONE, 4 PARTIAL, 7 NOT DONE.
 7. `d0fc6b4c91`, `packages/physics/tests/foam.test.js` derives bounds for spectral moments and breaker counts and checks the exact swept footprint. The stochastic and exact invariants are separate from measured validation.
 
 **Replay and film access.** `d0a18e1f7d`, `packages/water/test/sea-foam-surface.browser.mjs` shows the measured-coverage tier changes residual foam at fixed active crests. `packages/physics/tests/coupling/sea13-foam-receipt.test.js` checks the three public queries and the original signed snapshot layout across an origin shift (`cf8acb4236`). `packages/water/test/first-wake-foam-proof.mjs` uses the original private First Wake assets and the 1920×1080 stern and bow cameras with the authored two-exposure shutter. Accepted physics matches across WebGPU and WebGL2, and each renderer reproduces its pixels exactly after rewind. The cross-wake profile and geometry-derived stern width reduce the stern's broad saturated patch.
+
+**First Wake bow contact and wet paint.** `bd5ddf5cdb`, `packages/water/test/contact-foam.browser.mjs` rejects a 24,388-pixel false contact on a submerged plane and retains 340 contact pixels on a flared wall on both renderers. `packages/materials/tests/model-features.test.js` checks composition and cleanup of the imported hull's textured material feature. `packages/water/test/first-wake-foam-proof.mjs` keeps both renderer histories, both exposure times, the camera and signed physics fixed during the film comparisons. At 79 s, surface contact lowers mean luma by 2.03 of 255 in the 365×36 region under the port flare, versus 0.18 at the stem and 0.004 in the lower-water control. Wet paint lowers mean luma by 1.11 in the 380×43 hull region. Both renderers replay the original bow and stern shots exactly. The material uses the authored 0.5–1.5 m window and the approximate moving height field described in the limits.
+
 
 ### SEA-04 Local dispersive free surface (`physics/sea`, commits 33ab69766, 10d649b5c, 4ec0717e8), owner Codex: REOPENED
 
