@@ -13004,6 +13004,17 @@ companion code. The leaf atlas is drawn in code; no photograph or outside image 
   leaf's BRDF is a Lambertian part that carries its colour plus a wavelength-independent surface reflection; the
   albedo is the leaf's own, so the atlas draws every row at the species' measured albedo and the light is the
   renderer's. Its beech fit (sigma about 0.35, n about 1.5) is recorded against biomes' foliage roughness, not yet used.
+- L. Bousquet, "Mesure et modelisation des proprietes optiques spectrales et directionnelles des feuilles", PhD
+  thesis, Universite Paris 7, 2007, Table 3.2. Used (KB-SCATTER-LEAFSKYSPEC1, 2026-11-29): the fitted Cook-Torrance
+  surface of the beech leaf's upper side, effective index 1.56 and Beckmann RMS slope 0.29 (the spectral mean over 482
+  to 882 nm), and the measured range of the other species, laurel 0.078 to hazel 0.46. `BroadleafSpeciesData.surface`
+  holds it; biomes draws the canopy at roughness sqrt(0.29), GGX alpha about the Beckmann slope. No fit of the oak's or
+  the black alder's leaf was found; both are glabrous above and take the beech's.
+- S. Lagarde and C. de Rousiers, "Moving Frostbite to Physically Based Rendering 3.0", SIGGRAPH 2014 course notes,
+  section 4.10.2, and J. Jimenez, X. Wu, A. Pesce and A. Jarabo, "Practical Real-Time Strategies for Accurate Indirect
+  Occlusion", SIGGRAPH 2016 course notes. Used (KB-SCATTER-LEAFSKYSPEC1): specular occlusion of the sky's split sum
+  from a visibility estimate along the reflected ray; scatter's `crownLight` takes that visibility from the crown's
+  Beer-Lambert gap probability, read from the papers only.
 - W. Palubicki, K. Horel, S. Longay, A. Runions, B. Lane, R. Mech and P. Prusinkiewicz, "Self-organizing tree models for
   image synthesis", ACM TOG 28(3), 2009, https://algorithmicbotany.org/papers/selforg.sig2009.html. Used: the shadow
   propagation field (each tip shades a pyramid of voxels beneath it, weight b^-q over 5 layers); only the shading and the

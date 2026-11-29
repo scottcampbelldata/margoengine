@@ -80,6 +80,16 @@ export interface BroadleafSpeciesData {
   readonly shoot: readonly [number, number, number];
   /** Leaf albedo, linear RGB. */
   readonly leaves: readonly [number, number, number];
+  /**
+   * The leaf's upper surface, as a Cook-Torrance fit of its measured BRDF: the effective refractive index of the
+   * cuticle and the RMS slope of its facets (Beckmann's m; a GGX alpha of about the same width, so a glTF roughness of
+   * its square root). The surface reflection is white and nearly the same at every wavelength. Measured on beech:
+   * n 1.56, slope 0.29 (L. Bousquet, PhD thesis, Universite Paris 7, 2007, Table 3.2, the spectral mean over 482 to
+   * 882 nm; the smooth laurel 0.078 and the downy hazel 0.46 bound the measured leaves). No fit of the oak's or the
+   * black alder's leaf has been published that we found; both are glabrous and glossy above, as the beech is, and
+   * take its surface.
+   */
+  readonly surface: readonly [number, number];
   /** Bark albedo, linear RGB. */
   readonly bark: readonly [number, number, number];
 }
@@ -104,6 +114,7 @@ export const BROADLEAF_SPECIES: Readonly<Record<BroadleafSpecies, BroadleafSpeci
     spray: 0.8,
     shoot: [11, 0.4, 2.2] as const,
     leaves: [0.05, 0.11, 0.035] as const,
+    surface: [1.56, 0.29] as const,
     bark: [0.09, 0.075, 0.06] as const,
   }),
   'european-beech': Object.freeze({
@@ -124,6 +135,7 @@ export const BROADLEAF_SPECIES: Readonly<Record<BroadleafSpecies, BroadleafSpeci
     spray: 0.6,
     shoot: [8, 0.9, 3] as const,
     leaves: [0.045, 0.12, 0.03] as const,
+    surface: [1.56, 0.29] as const,
     bark: [0.2, 0.19, 0.17] as const,
   }),
   'black-alder': Object.freeze({
@@ -144,6 +156,7 @@ export const BROADLEAF_SPECIES: Readonly<Record<BroadleafSpecies, BroadleafSpeci
     spray: 0.32,
     shoot: [6, 0.8, 2.2] as const,
     leaves: [0.035, 0.09, 0.03] as const,
+    surface: [1.56, 0.29] as const,
     bark: [0.08, 0.06, 0.05] as const,
   }),
 });

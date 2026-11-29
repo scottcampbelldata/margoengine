@@ -107,7 +107,7 @@ test("a crown's own leaves between the sun and a leaf dim its leaf light, from t
   // The clump's number comes from its cell in the crown and its instance's root, so it holds still frame to frame.
   assert.match(
     code,
-    /o\.crownOut=scatterTurn\(n,crownC,crownS,crownUp\);o\.crownAt=p;o\.crownCard=vec4f\(scatterUnturn\(frame\.light\.xyz,crownC,crownS,crownUp\),scatterCrownHash\(bitcast<vec3u>\(vec3i\(floor\(p\/material\[8\]\.z\)\)\),bitcast<vec4u>\(data\.position\)\)\);return o;/,
+    /o\.crownOut=scatterTurn\(n,crownC,crownS,crownUp\);o\.crownAt=p;o\.crownTurn=vec4f\(crownC,crownS,crownUp\.x,crownUp\.z\);o\.crownCard=vec4f\(scatterUnturn\(frame\.light\.xyz,crownC,crownS,crownUp\),scatterCrownHash\(bitcast<vec3u>\(vec3i\(floor\(p\/material\[8\]\.z\)\)\),bitcast<vec4u>\(data\.position\)\)\);return o;/,
   );
   assert.match(code, /material:array<vec4f,9>/);
   assert.match(code, /crownOut:vec3f,@location\(\d+\) @interpolate\(flat\) crownCard:vec4f,@location\(\d+\) crownAt:vec3f/);
@@ -118,6 +118,32 @@ test("a crown's own leaves between the sun and a leaf dim its leaf light, from t
   assert.match(contact, /material:array<vec4f,12>/);
   // A single leaf (no crownLight) keeps the lobe as it was.
   assert.doesNotMatch(lit(leaves), /crown/);
+});
+
+test("a crown leaf's sky reflection is dimmed along its reflected ray through the crown (KB-SCATTER-LEAFSKYSPEC1)", () => {
+  // Under an attached Sky, the ambient is its split sum. A shaded leaf inside a crown mirrored the open sky its own
+  // crown hides (the contact stage's factor is the hemisphere's mean, not the reflected ray's), so shaded oak leaves
+  // read steel blue. The specular part now loses what the crown keeps off the reflected ray.
+  const sky = 'let margoAmbient=skyLighting(n,v,surfColor,surfMetal,surfRough,vec3f(0.04),1.0);';
+  const shader = shadowed.replace('let linear=', sky + 'let linear=');
+  const code = lit({ ...leaves, crownLight: crown }, Scatter, shader);
+  assert.ok(
+    code.includes(
+      'let margoAmbient=skyLighting(n,v,surfColor,surfMetal,surfRough,vec3f(0.04),1.0)' +
+        '-skyLighting(n,v,vec3f(0.0),0.0,surfRough,vec3f(0.04),1.0)' +
+        '*(1.0-scatterCrownSees(i.position,v,i.crownOut,i.crownAt,i.crownTurn,reflect(-v,n)));',
+    ),
+    'the specular sky term is occluded along reflect(-v, n)',
+  );
+  // The ray's chance through the crown is the sun's path: the envelope, then the card's own mass along the ray.
+  assert.match(
+    code,
+    /return scatterCrownSun\(scatterUnturn\(r,turn\.x,turn\.y,up\),at,material\[7\],material\[8\]\.y\)\*exp\(-material\[8\]\.x\*max\(-dot\(out,r\),0\.0\)\);/,
+  );
+  assert.match(code, /@location\(\d+\) @interpolate\(flat\) crownTurn:vec4f/);
+  // A single leaf (no crownLight) keeps the sky's line as it was.
+  const single = lit(leaves, Scatter, shader);
+  assert.ok(single.includes(sky) && !single.includes('scatterCrownSees'));
 });
 
 test('crownLight is checked and needs the leaf light', () => {

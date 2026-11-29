@@ -3813,8 +3813,45 @@ both registry mirrors and the snapshot fingerprint.
   at roughness 0.85 (GGX alpha 0.72), rougher than any measured leaf surface (Bousquet, Jacquemoud and Moya 2005,
   Cook-Torrance fits: beech adaxial sigma about 0.35, n about 1.5, wavelength independent; laurel 0.078 to hazel
   0.5). At the measured roughness the sunlit tenth's green over red fell from 2.28 to 1.88, toward the photographs,
-  but the sky's reflection turned the shaded leaves steel blue on the frames, so it needs its own judging. (4) and
-  step C stay open.
+  but the sky's reflection turned the shaded leaves steel blue on the frames, so it needs its own judging. Both done
+  2026-11-29 (KB-SCATTER-LEAFSKYSPEC1 below): the canopy takes the measured surface and the crown occludes the sky it
+  hides. (4) and step C stay open.
+
+### Fixed 2026-11-29: broadleaf leaves drew at an unmeasured roughness, and shaded leaves mirrored the sky their crown hides (KB-SCATTER-LEAFSKYSPEC1, scatter, biomes, procedural)
+
+- **Repro (before):** a temperate meadow of open-grown English oaks and black alders under the Bruneton sky at 15:30,
+  Shadows, TAA and the neutral tonemap; a 5 degree telephoto on an oak 210 m off (crown region 0,290 to 250,600 of a
+  1280 x 720 frame). Biomes drew every foliage part at roughness 0.85, a value no leaf measurement gives. Near the
+  beech's measured surface (roughness 0.59) the shaded leaves inside the crown turned steel blue: 14 percent of the crown's shaded half
+  bluer than green, blue over green 0.48.
+- **Cause:** under an attached Sky the ambient light is its split sum, and the only occlusion on it was the contact
+  stage's sky factor, the mean over the hemisphere. A leaf deep in a crown therefore mirrored open sky along its
+  reflected ray even where its own crown blocks that ray. At roughness 0.85 the reflection was blurred into a dim
+  grey, so the error hid; at a measured roughness it showed.
+- **Fix:** `@margoengine/scatter`'s `crownLight` stage multiplies the specular part of the sky's split sum (the sum
+  taken at a black albedo, exact for the metal-free leaves) by the crown's gap probability along reflect(-v, n): the
+  same Beer-Lambert path through the envelope and the card's own mass that dims its sun (`scatterCrownSees`). The
+  diffuse part keeps the contact factor. `@margoengine/procedural` gains `BroadleafSpeciesData.surface`, the leaf's
+  fitted Cook-Torrance surface (index 1.56, Beckmann RMS slope 0.29, Bousquet 2007 Table 3.2, beech; the oak and the
+  black alder, glabrous above with no published fit, take the beech's), and biomes draws a broadleaf canopy at
+  roughness sqrt(0.29) = 0.539. Other foliage keeps 0.85 until its leaf has a measurement.
+- **Measured after** (the same views, crownstats and shade scripts; the Commons "Solitary Quercus robur" set of ten
+  summer photographs: sunlit 90th percentile over sky median 0.66, top-tenth green over red 1.13 to 1.36, shaded-half
+  blue over green median 0.33, bluer than green median 5 percent): near rings, p90 over sky 0.262 (0.254 before),
+  green over red 1.84 (2.28 before), shade blue over green 0.128 with 0.7 percent bluer than green; the far ring
+  (object radius 250 m), 0.327, 1.66, 0.133 and 0.5 percent. No steel blue in either ring; the sunlit clumps take a
+  pale sheen. Still short of the photographs: the crowns read darker against the sky and greener than the photos
+  (camera tone curves lift photo midtones, so the sky ratio overstates the gap), left with KB-PROCEDURAL-OAKBLOB1.
+  The broadleaf ring cases (packages/procedural/test/broadleaf-lod.test.js) read only the atlas and the meshes, which
+  this change does not touch; alder seed 1's middle luminance stays 3.72 of 3.74.
+- **Regression:** `packages/scatter/test/leaf-transmission.test.js` ("a crown leaf's sky reflection is dimmed along
+  its reflected ray through the crown"), `packages/biomes/tests/objects.test.js` ("each tree, shrub and rock part
+  gets its LOD mesh chain": the oak canopy's roughness is the square root of its species' slope).
+- **Sources:** L. Bousquet, PhD thesis, Universite Paris 7, 2007, Table 3.2; L. Bousquet, S. Lacherade, S. Jacquemoud
+  and I. Moya, Remote Sensing of Environment 98, 201-211, 2005, https://doi.org/10.1016/j.rse.2005.07.005; S. Lagarde
+  and C. de Rousiers, "Moving Frostbite to Physically Based Rendering 3.0", SIGGRAPH 2014 course notes, section
+  4.10.2; J. Jimenez, X. Wu, A. Pesce and A. Jarabo, "Practical Real-Time Strategies for Accurate Indirect
+  Occlusion", SIGGRAPH 2016 course notes; J. M. Norman and J. M. Welles, Agronomy Journal 75(3), 481-488, 1983.
 
 ### Fixed 2026-11-28: biome oaks grew to 45 m and their crowns ran together (KB-BIOMES-BROADLEAFSIZE1, procedural, biomes)
 

@@ -171,6 +171,13 @@ test('each tree, shrub and rock part gets its LOD mesh chain, per-instance tint 
   assert.ok(luma(greens[0]) > 0.162 && luma(greens[1]) > 0.115, `brighter: ${greens}`);
   // The oak's colour is in its atlas: the canopy material is white.
   assert.deepEqual(color(broadleaf.canopy), [1, 1, 1]);
+  // The oak's leaves take their measured surface (KB-SCATTER-LEAFSKYSPEC1): the square root of the species' fitted
+  // RMS slope (Bousquet 2007, 0.29), not the rough 0.85 every leaf drew before; the bark and the other trees keep it.
+  const { BROADLEAF_SPECIES } = await import('@margoengine/procedural/broadleaf-species'),
+    rough = (part) => +part.options.material.data[4].toFixed(4);
+  assert.equal(rough(broadleaf.canopy), +Math.sqrt(BROADLEAF_SPECIES['english-oak'].surface[1]).toFixed(4));
+  assert.ok(rough(broadleaf.canopy) < 0.6, `glossy cuticle: ${rough(broadleaf.canopy)}`);
+  for (const part of [broadleaf.trunk, birch.canopy, conifer.canopy]) assert.equal(rough(part), 0.85);
   objects.dispose();
 });
 

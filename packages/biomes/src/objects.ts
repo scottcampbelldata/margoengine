@@ -474,6 +474,11 @@ type Part = {
    * seasons tint such a part by the ratio of the tinted mean to the mean, which is exact at the mean.
    */
   mean?: readonly [number, number, number];
+  /**
+   * The part's measured surface roughness (glTF, the square root of GGX alpha), where its leaf has a measured BRDF: a
+   * broadleaf's canopy takes its species' fitted cuticle slope. Unset keeps the rough default 0.85.
+   */
+  roughness?: number;
 };
 type Modules = {
   tiles: typeof import('@margoengine/scatter/tiles');
@@ -610,6 +615,8 @@ function partsOf(
               kind: 'foliage' as const,
               textures: levels.textures,
               mean: broadleaves.BROADLEAF_SPECIES[broadleaf.species].leaves,
+              // The leaf's measured upper surface: GGX alpha about Beckmann's RMS slope, roughness its square root.
+              roughness: Math.sqrt(broadleaves.BROADLEAF_SPECIES[broadleaf.species].surface[1]),
               // The crown's own leaves between the sun and a card: the shadow map's texels are wider than a crown
               // (KB-SCATTER-LEAFBACKLIT1).
               ...(levels.crown ? { crownLight: levels.crown } : {}),
@@ -1057,7 +1064,7 @@ export class BiomeObjects implements Disposable {
               // Foliage with detail levels switches ring by its sprays' projected width as well (KB-BIOMES-SCREENLOD1).
               ...(screen && this.#options.lodPixels ? { lodSize: screen, lodPixels: this.#options.lodPixels } : {}),
               // Lit by the engine's sun and sky and shadowed by an attached Shadows, like the terrain under it.
-              material: this.#material(part.color, seasonal && part.kind === 'foliage', part.mean),
+              material: this.#material(part.color, seasonal && part.kind === 'foliage', part.mean, part.roughness),
               // Each object its own tint; leaves shade as clusters (a few vertex operations, shadows unchanged).
               ...OBJECT_LOOKS[part.kind],
               maxSlope: 90,
@@ -1174,12 +1181,17 @@ export class BiomeObjects implements Disposable {
   }
 
   /**
-   * A rough, double-sided PBR material of a part's colour (linear RGB); a `seasonal` one takes the seasons' tint and is
-   * kept to follow them.
+   * A double-sided PBR material of a part's colour (linear RGB), rough (0.85) unless the part carries a measured
+   * `roughness`; a `seasonal` one takes the seasons' tint and is kept to follow them.
    */
-  #material(color: readonly [number, number, number], seasonal = false, mean?: readonly [number, number, number]) {
-    if (!seasonal) return new this.#modules.core.PbrMaterial({ color, roughness: 0.85 });
-    const material = new this.#modules.core.PbrMaterial({ color: this.#tint(color, mean), roughness: 0.85 });
+  #material(
+    color: readonly [number, number, number],
+    seasonal = false,
+    mean?: readonly [number, number, number],
+    roughness = 0.85,
+  ) {
+    if (!seasonal) return new this.#modules.core.PbrMaterial({ color, roughness });
+    const material = new this.#modules.core.PbrMaterial({ color: this.#tint(color, mean), roughness });
     this.#seasonal.push({ material, base: color, mean });
     return material;
   }

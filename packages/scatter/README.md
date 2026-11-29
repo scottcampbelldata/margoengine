@@ -764,8 +764,17 @@ to 2. The mean holds at every distance: a pixel then averages many clumps, as a 
 The crown's numbers are no fitted strength: `BroadleafLevels.crown` (`@margoengine/procedural/broadleaves`) derives
 them from the drawn tree, `ConiferLevels.crown` (`/conifers`) from the conifer's crown profile and measured shoot
 clumping and needle density, and the biome forests pass them. Leave it unset for single leaves, fronds and shrubs:
-they take no crown term. Needs `leafTransmission`. Fixed for the scatter's life; costs three varyings, a ray test
-against the envelope and two screen derivatives a fragment, and a hash a vertex.
+they take no crown term. Needs `leafTransmission`.
+
+The sky a leaf mirrors is dimmed the same way. Under an attached `Sky` the ambient light is its split sum, and the
+contact stage's sky factor is the mean over the hemisphere, so a shaded leaf deep in a crown mirrored the open sky its
+own crown hides and read steel blue (KB-SCATTER-LEAFSKYSPEC1). With `crownLight` the specular part of that sum keeps
+only the gap probability along the reflected ray (the envelope's path and the card's mass, as for the sun); the
+diffuse part is left to the contact stage. Specular occlusion from a visibility estimate follows Lagarde and de
+Rousiers, "Moving Frostbite to Physically Based Rendering 3.0" (SIGGRAPH 2014 course notes, section 4.10.2) and
+Jimenez, Wu, Pesce and Jarabo, "Practical Real-Time Strategies for Accurate Indirect Occlusion" (SIGGRAPH 2016 course
+notes). Fixed for the scatter's life; costs four varyings, two ray tests against the envelope and two screen
+derivatives a fragment, and a hash a vertex.
 
 ```ts
 import { Engine, Geometry, PbrMaterial } from '@margoengine/core';

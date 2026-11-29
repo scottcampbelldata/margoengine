@@ -193,14 +193,30 @@ fn scatterCrownLit(at:vec3f,card:vec4f,out:vec3f,l:vec3f)->f32 {
  let t=scatterCrownSun(card.xyz,at,material[${slot}],m.y)*exp(-m.x*max(-dot(out,l),0.0));
  return mix(t,select(0.0,1.0,card.w<t),smoothstep(2.0,8.0,px));
 }
+fn scatterCrownSees(p:vec3f,v:vec3f,crown:vec3f,at:vec3f,turn:vec4f,r:vec3f)->f32 {
+ let c=cross(dpdx(p),dpdy(p));let face=c*(select(-1.0,1.0,dot(c,v)>=0.0)*inverseSqrt(max(dot(c,c),1e-37)));
+ let n=normalize(crown);let side=face*select(-1.0,1.0,dot(face,n)>=0.0);let out=2.0*dot(n,side)*n-side;
+ let up=vec3f(turn.z,sqrt(max(1.0-turn.z*turn.z-turn.w*turn.w,0.0)),turn.w);
+ return scatterCrownSun(scatterUnturn(r,turn.x,turn.y,up),at,material[${slot}],material[${slot + 1}].y)*exp(-material[${slot + 1}].x*max(-dot(out,r),0.0));
+}
 `;
 
 /**
- * A lit scatter shader with the crown's sunlight (`ScatterOptions.crownLight`) on its leaf light: three varyings from
+ * A lit scatter shader with the crown's sunlight (`ScatterOptions.crownLight`) on its leaf light: four varyings from
  * `location`, written by the vertex stage, and material vectors `slot` and `slot + 1`, which the shader's material
  * array is grown to hold: the card's own normal turned into the world, the sun in the instance's own frame with the
- * clump's number (one per clump cell of the vertex, the same every frame), and the point in that frame. A shader
- * without the leaf light keeps its text.
+ * clump's number (one per clump cell of the vertex, the same every frame), the point in that frame, and the instance's
+ * turn (its yaw's cosine and sine, its up axis's x and z). A shader without the leaf light keeps its text.
+ *
+ * The sky's reflection (`margoAmbient`, Sky's split sum) is dimmed as the sun is, along the reflected ray: a leaf
+ * mirrors the sky it sees, and inside a crown that ray crosses the crown's own leaves (Beer-Lambert over the envelope's
+ * path, then the card's own mass, `scatterCrownSees`). The contact stage's sky factor is the hemisphere's mean and
+ * stays on both parts; the specular part (`skyLighting` with a black albedo: core's dielectric F0 and Karis's split
+ * sum, exact for the metal-free leaves) loses what the ray's path keeps out (KB-SCATTER-LEAFSKYSPEC1). Specular
+ * occlusion from a visibility estimate: S. Lagarde and C. de Rousiers, "Moving Frostbite to Physically Based
+ * Rendering 3.0", SIGGRAPH 2014 course notes, section 4.10.2; J. Jimenez, X. Wu, A. Pesce and A. Jarabo, "Practical
+ * Real-Time Strategies for Accurate Indirect Occlusion", SIGGRAPH 2016 course notes; the path's optical depth is the
+ * turbid crown of Norman and Welles 1983 cited above.
  */
 export function crownLightStage(code: string, location: number, slot: number): string {
   const start = code.indexOf('@vertex fn vertex'),
@@ -212,7 +228,7 @@ export function crownLightStage(code: string, location: number, slot: number): s
   const line =
     'let crownUp=normalize(mix(vec3f(0,1,0),scatterGround(data.rotation.y),material[3].x));' +
     'let crownC=cos(data.rotation.x);let crownS=sin(data.rotation.x);' +
-    'o.crownOut=scatterTurn(n,crownC,crownS,crownUp);o.crownAt=p;' +
+    'o.crownOut=scatterTurn(n,crownC,crownS,crownUp);o.crownAt=p;o.crownTurn=vec4f(crownC,crownS,crownUp.x,crownUp.z);' +
     // One number a clump, the same every frame (its cell in the crown, its instance's root and scale).
     `o.crownCard=vec4f(scatterUnturn(frame.light.xyz,crownC,crownS,crownUp),scatterCrownHash(bitcast<vec3u>(vec3i(floor(p/material[${slot + 1}].z))),bitcast<vec4u>(data.position)));`;
   return (
@@ -222,10 +238,16 @@ export function crownLightStage(code: string, location: number, slot: number): s
       .slice(0, start)
       .replace(
         '@location(3) material:vec4f',
-        `@location(3) material:vec4f,@location(${location}) crownOut:vec3f,@location(${location + 1}) @interpolate(flat) crownCard:vec4f,@location(${location + 2}) crownAt:vec3f`,
+        `@location(3) material:vec4f,@location(${location}) crownOut:vec3f,@location(${location + 1}) @interpolate(flat) crownCard:vec4f,@location(${location + 2}) crownAt:vec3f,@location(${location + 3}) @interpolate(flat) crownTurn:vec4f`,
       )
       .replace(/material:array<vec4f,(\d+)>/, (_, n: string) => `material:array<vec4f,${Math.max(Number(n), slot + 2)}>`) +
     code.slice(start, at).replace(end, line + 'return o;\n}') +
-    code.slice(at)
+    code
+      .slice(at)
+      .replace(
+        /let margoAmbient=skyLighting\(n,v,[^,]+,[^,]+,([^,]+),([^;]+)\);/,
+        (sky, rough: string, rest: string) =>
+          `${sky.slice(0, -1)}-skyLighting(n,v,vec3f(0.0),0.0,${rough},${rest})*(1.0-scatterCrownSees(i.position,v,i.crownOut,i.crownAt,i.crownTurn,reflect(-v,n)));`,
+      )
   );
 }
