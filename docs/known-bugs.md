@@ -2841,6 +2841,13 @@ both registry mirrors and the snapshot fingerprint.
   velocity and parallax fixes above, the 1.4 km hillside holds 28 to 45 off pixels and the split ring's core at 8 to
   12 m 93 to 477, against the 9,000 or more the 0.5 percent bound allows. Neither is the cause of rail-line mid's
   failure (the near grass band, part 2 above); kept here so they are not traced again.
+- **Rail-line penumbra mid (fixed 2026-11-29, headless look and shot tool):** `penumbra` now pools the shot's
+  `probePool` frames as `bounce` does (`PenumbraOptions.pool`, `penumbraSample`, `LookProbe.penumbraPool`; the shot
+  tool writes each pooled frame's 8-bit `file`), summing every frame's absolute Laplacian responses as one larger frame.
+  Rail-line mid (fire on, conifer fix) reads 0.441 codes over 197,521 pixels of 15 frames (bound 0.7), early 0.440.
+  Caveat: in a 1.1 s `--once` render the mid probe is frame 30 of 33, so its pool is clamped to frames 4 to 32 and most
+  of its ground comes from earlier frames (19,564 pixels at frame 4, 1,407 at the probe); a full-length render centres
+  the pool on the probe. Regression: `packages/headless/tests/look-clean.test.js` ("T1 penumbra pools the frames").
 - **Rail-line penumbra mid (traced, 2026-11-29):** the fresh render finds 1,699 interior pixels of penumbra ground
   (bound needs 2,055). Plants cover 87,848 of the 98,853 penumbra pixels; the 11,005 on the ground are mostly far
   (median nearness 225 of 255 at scale 2,000 m: about 250 m), where a 20 m tree's penumbra is about 0.2 m wide, under a

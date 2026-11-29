@@ -88,9 +88,25 @@ function interior(width: number, height: number, inside: Uint8Array): Uint8Array
  * [1 -2 1; -2 4 -2; 1 -2 1], which is blind to flat areas, ramps and planes, times sqrt(pi / 2) / 6.
  */
 export function grain(frame: LookImage, { mask, bound }: RegionOptions = {}): LookResult {
+  const { sum, count } = grainSums(frame, maskBits(frame, mask, 'grain')),
+    row = result('grain', grainOf({ sum, count }), bound, { pixels: count });
+  return mask && !count ? { ...row, empty: '0 pixels inside the mask' } : row;
+}
+
+/** Immerkaer's grain from its summed absolute Laplacian responses: sqrt(pi / 2) / 6 of their mean (0 with none). */
+const grainOf = ({ sum, count }: GrainSums) => (count ? (Math.sqrt(Math.PI / 2) / 6) * (sum / count) : 0);
+
+/** The absolute Laplacian responses {@link grain} sums over the interior of `inside`, and how many. */
+export interface GrainSums {
+  readonly sum: number;
+  readonly count: number;
+}
+
+/** {@link GrainSums} of `frame` over the interior pixels of `inside` (one byte a pixel, nonzero inside). */
+export function grainSums(frame: LookImage, inside: Uint8Array): GrainSums {
   const { width, height } = frame,
     y = luma(frame),
-    use = interior(width, height, maskBits(frame, mask, 'grain'));
+    use = interior(width, height, inside);
   let sum = 0,
     count = 0;
   for (let row = 1; row < height - 1; row++)
@@ -112,8 +128,7 @@ export function grain(frame: LookImage, { mask, bound }: RegionOptions = {}): Lo
       sum += Math.abs(response);
       count++;
     }
-  const row = result('grain', count ? (Math.sqrt(Math.PI / 2) / 6) * (sum / count) : 0, bound, { pixels: count });
-  return mask && !count ? { ...row, empty: '0 pixels inside the mask' } : row;
+  return { sum, count };
 }
 
 /** Options of {@link speckle}. */
@@ -1291,6 +1306,11 @@ export interface LookProbe {
    * masks, or its {@link groundSample} made with this probe's choice of albedo (with one only if the probe has one).
    */
   pool?: ({ frame?: LookImage; precise?: PreciseFrame; masks: Record<string, LookMask> } | GroundSample)[];
+  /**
+   * The pooled frames' penumbra ground as {@link penumbraSample}s (what `checkShot` reads of the shot's `probePool`);
+   * `penumbra` pools these and every `pool` frame that holds its 8-bit frame and a `penumbra` mask.
+   */
+  penumbraPool?: GrainSums[];
 }
 
 /** Options of {@link checkProbe}. */
@@ -1373,7 +1393,19 @@ export function checkProbe(
         ? null
         : `${name} pixels (the ${name} mask is empty)`;
   run('penumbra', marked('penumbra'), () =>
-    penumbra(frame, { mask: masks.penumbra, plants: masks.plants, bound: b('penumbra') }),
+    penumbra(frame, {
+      mask: masks.penumbra,
+      plants: masks.plants,
+      bound: b('penumbra'),
+      pool: [
+        ...(probe.penumbraPool ?? []),
+        ...(probe.pool ?? []).flatMap((one) =>
+          'strata' in one || !one.frame || !one.masks.penumbra
+            ? []
+            : [{ frame: one.frame, penumbra: one.masks.penumbra, plants: one.masks.plants }],
+        ),
+      ],
+    }),
   );
   run('penumbraPlants', masks.plants ? (marked('penumbra') ?? marked('plants')) : 'the plants mask', () =>
     penumbraPlants(frame, { penumbra: masks.penumbra, plants: masks.plants, bound: b('penumbraPlants') }),
@@ -1721,8 +1753,11 @@ export interface ShotManifestProbe {
   light?: LookLight;
   /** The frame before its 8 bits, raw little-endian RGB float32 rows, sRGB coded 0 to 1 (`.rgb32f`). */
   precise?: string;
-  /** More frames whose ground T6 pools with this one's (the shot's `probePool`): each its precise frame and masks. */
-  pool?: { frame: number; precise: string; aovs?: Record<string, string> }[];
+  /**
+   * More frames whose ground T6 and penumbra pool with this one's (the shot's `probePool`): each its precise frame, its
+   * 8-bit frame (`file`, which `penumbra` reads) and masks.
+   */
+  pool?: { frame: number; precise: string; file?: string; aovs?: Record<string, string> }[];
 }
 
 /** What {@link checkShot} reads. */
@@ -1848,9 +1883,19 @@ export async function checkShot({
     // Each pooled frame is cut to its ground strata as it is read, so a pool of hundreds of frames holds a few numbers
     // each, not its 25 MB frame and masks; with an albedo only when the probe has one, as checkProbe would.
     const pool: GroundSample[] = [],
+      penumbraPool: GrainSums[] = [],
       withAlbedo = !!albedoOf(frame, masks);
     for (const one of entry.pool ?? []) {
       signal?.throwIfAborted();
+      // Its penumbra ground, from its 8-bit frame as the probe's is read (KB-LOOK-TV-POOLFAILS1, rail-line mid).
+      if (one.file && one.aovs?.penumbra)
+        penumbraPool.push(
+          penumbraSample(
+            await png(one.file),
+            await png(one.aovs.penumbra),
+            one.aovs.plants ? await png(one.aovs.plants) : undefined,
+          ),
+        );
       const m: Record<string, LookMask> = {};
       for (const [aov, path] of Object.entries(one.aovs ?? {})) if (GROUND_AOVS.includes(aov)) m[aov] = await png(path);
       if (!m.lit || !m.shadow) continue;
@@ -1872,6 +1917,7 @@ export async function checkShot({
       hdr,
       precise: entry.precise ? await precise(entry.precise) : undefined,
       pool: pool.length ? pool : undefined,
+      penumbraPool: penumbraPool.length ? penumbraPool : undefined,
       reference: entry.reference ? await png(entry.reference) : undefined,
       compat: entry.compat ? await png(entry.compat) : undefined,
       viewProjection: entry.viewProjection,
@@ -2134,6 +2180,17 @@ export interface PenumbraOptions {
   /** Where the plants are (the `plants` page mask): left out, so the grain is read on the ground alone. */
   plants?: LookMask;
   bound?: LookBound;
+  /**
+   * More frames of the shot whose penumbra ground is pooled with this one's (the shot's `probePool`), each its frame and
+   * masks or its {@link penumbraSample}: a far penumbra under a pixel wide leaves too few interior pixels in one frame
+   * (KB-LOOK-TV-POOLFAILS1, rail-line mid), as a shadow interior does for `bounce`.
+   */
+  pool?: ({ frame: LookImage; penumbra: LookMask; plants?: LookMask } | GrainSums)[];
+}
+
+/** A pooled frame's penumbra ground as {@link penumbra} pools it: its summed responses, so the frame and masks can go. */
+export function penumbraSample(frame: LookImage, penumbraMask?: LookMask, plants?: LookMask): GrainSums {
+  return grainSums(frame, without(frame, penumbraMask, plants, 'penumbra'));
 }
 
 /**
@@ -2182,15 +2239,23 @@ function tooFew(row: LookResult, check: string, what: string): LookResult {
  * codes for the family), over at least {@link PENUMBRA_MIN_PIXELS} interior pixels. Plants in the penumbra are held by
  * {@link penumbraPlants}.
  */
-export function penumbra(frame: LookImage, { mask, plants, bound }: PenumbraOptions = {}): LookResult {
-  const row = {
-    ...grain(frame, {
-      mask: { width: frame.width, height: frame.height, data: without(frame, mask, plants, 'penumbra') },
-      bound: bound ?? LOOK_CHECKS.penumbra.bound,
-    }),
-    check: 'penumbra',
-  };
-  return tooFew(row, 'penumbra', plants ? 'penumbra ground' : 'penumbra');
+export function penumbra(frame: LookImage, { mask, plants, bound, pool }: PenumbraOptions = {}): LookResult {
+  // Every pooled frame's responses are summed with the probe's as one larger frame (with no pool, the probe alone).
+  let { sum, count } = penumbraSample(frame, mask, plants);
+  for (const one of pool ?? []) {
+    const add = 'sum' in one ? one : penumbraSample(one.frame, one.penumbra, one.plants);
+    sum += add.sum;
+    count += add.count;
+  }
+  const row = result('penumbra', grainOf({ sum, count }), bound ?? LOOK_CHECKS.penumbra.bound, {
+    pixels: count,
+    ...(pool?.length ? { frames: pool.length + 1 } : {}),
+  });
+  return tooFew(
+    mask && !count ? { ...row, empty: '0 pixels inside the mask' } : row,
+    'penumbra',
+    plants ? 'penumbra ground' : 'penumbra',
+  );
 }
 
 /** Options of {@link penumbraPlants}. */
@@ -2236,13 +2301,7 @@ export function penumbraPlants(frame: LookImage, { penumbra, plants, bound }: Pe
   return result('penumbraPlants', inside.value / outside.value, use, detail);
 }
 
-import {
-  shimmerMoving,
-  motionBlur,
-  type LookDistance,
-  type LookMotion,
-  type MovingFrames,
-} from './look-motion.js';
+import { shimmerMoving, motionBlur, type LookDistance, type LookMotion, type MovingFrames } from './look-motion.js';
 export {
   shimmerMoving,
   reprojectionMotion,
@@ -2562,10 +2621,15 @@ function groundStrata({ frame, precise, lit, shadow, albedo, over }: GroundFrame
       x = i % size.width,
       y = (i - x) / size.width,
       // Like surface in the same block of the frame (GROUND_BLOCK); albedo keys are under 16^3.
-      key = surface + GROUND_ALBEDO_LEVELS ** 3 * (Math.floor(y / block) * Math.ceil(size.width / block) + Math.floor(x / block));
+      key =
+        surface +
+        GROUND_ALBEDO_LEVELS ** 3 * (Math.floor(y / block) * Math.ceil(size.width / block) + Math.floor(x / block));
     let at = strata.get(key);
     if (!at)
-      strata.set(key, (at = { n: [0, 0], Y: [0, 0], b: [0, 0], Y2: [0, 0], b2: [0, 0], A: [0, 0], A2: [0, 0], YA: [0, 0] }));
+      strata.set(
+        key,
+        (at = { n: [0, 0], Y: [0, 0], b: [0, 0], Y2: [0, 0], b2: [0, 0], A: [0, 0], A2: [0, 0], YA: [0, 0] }),
+      );
     // Codes 0 to 255, fractional from the precise frame.
     const [R, G, B] = precise
         ? [precise.data[i * 3] * 255, precise.data[i * 3 + 1] * 255, precise.data[i * 3 + 2] * 255]
@@ -2631,9 +2695,7 @@ function poolStrata(strata: Iterable<GroundStratum>, value: GroundValue, varianc
           v = (s2: number, m: number) => (n > 1 ? Math.max(0, s2 - n * m * m) / (n - 1) / n : 0),
           // The ratio estimator's by the delta method: the residuals Y - r A over the mean albedo, squared.
           varY =
-            n > 1 && a > 0
-              ? Math.max(0, at.Y2[k] - 2 * Y * at.YA[k] + Y * Y * at.A2[k]) / (n - 1) / n / (a * a)
-              : 0;
+            n > 1 && a > 0 ? Math.max(0, at.Y2[k] - 2 * Y * at.YA[k] + Y * Y * at.A2[k]) / (n - 1) / n / (a * a) : 0;
         return { Y, b, varY, varB: v(at.b2[k], b) };
       },
       l = side(0),
@@ -2692,8 +2754,7 @@ function pooled(options: BounceOptions, frame: LookImage, value: GroundValue, va
           A2: [...at.A2],
           YA: [...at.YA],
         });
-      else
-        for (const field of GROUND_FIELDS) for (const k of [0, 1]) to[field][k] += at[field][k];
+      else for (const field of GROUND_FIELDS) for (const k of [0, 1]) to[field][k] += at[field][k];
     }
   }
   const p = poolStrata(all.values(), value, variance);

@@ -675,6 +675,7 @@ export async function shoot(file, { out, output, source, runs = 2, check = 'ever
             .map((frame) => ({
               frame: frame.index,
               precise: frame.precise,
+              file: frame.file,
               aovs: Object.fromEntries(Object.entries(frame.aovs ?? {}).map(([aov, mask]) => [aov, mask.file])),
             })),
           // The probe's own look bounds (shot.probeLookBounds), which replace the shot's for the checks they name.

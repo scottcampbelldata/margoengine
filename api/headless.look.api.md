@@ -120,6 +120,11 @@ export const GROUND_INSET: number;
 
 export const GROUND_MIN_PIXELS = 30;
 
+export interface GrainSums {
+    readonly sum: number;
+    readonly count: number;
+}
+
 export interface GroundFrame {
     frame?: LookImage;
     precise?: PreciseFrame;
@@ -248,6 +253,7 @@ export interface LookProbe {
         precise?: PreciseFrame;
         masks: Record<string, LookMask>;
     } | GroundSample)[];
+    penumbraPool?: GrainSums[];
 }
 
 export interface LookReport {
@@ -311,6 +317,11 @@ export interface PenumbraOptions {
     mask?: LookMask;
     plants?: LookMask;
     bound?: LookBound;
+    pool?: ({
+        frame: LookImage;
+        penumbra: LookMask;
+        plants?: LookMask;
+    } | GrainSums)[];
 }
 
 export interface PenumbraPlantsOptions {
@@ -355,6 +366,7 @@ export interface ShotManifestProbe {
     pool?: {
         frame: number;
         precise: string;
+        file?: string;
         aovs?: Record<string, string>;
     }[];
 }
@@ -434,6 +446,8 @@ export function foamEdges(frame: LookImage, options: FoamEdgesOptions): LookResu
 
 export function grain(frame: LookImage, { mask, bound }?: RegionOptions): LookResult;
 
+export function grainSums(frame: LookImage, inside: Uint8Array): GrainSums;
+
 export function groundSample(frame: GroundFrame): GroundSample;
 
 export function hdrFlip(test: FloatFrame, reference: FloatFrame, { pixelsPerDegree, map, toneMapper, startExposure, stopExposure, exposureMap }?: HdrFlipOptions): HdrFlipResult;
@@ -475,9 +489,11 @@ export function nightLuma(frame: LookImage, { mask, bound }?: RegionOptions): Lo
 
 export function nightPeak(frame: LookImage, { mask, bound }?: RegionOptions): LookResult;
 
-export function penumbra(frame: LookImage, { mask, plants, bound }?: PenumbraOptions): LookResult;
+export function penumbra(frame: LookImage, { mask, plants, bound, pool }?: PenumbraOptions): LookResult;
 
 export function penumbraPlants(frame: LookImage, { penumbra, plants, bound }: PenumbraPlantsOptions): LookResult;
+
+export function penumbraSample(frame: LookImage, penumbraMask?: LookMask, plants?: LookMask): GrainSums;
 
 export function preDither(precise: PreciseFrame): LookImage;
 

@@ -30,6 +30,7 @@ import {
   PENUMBRA_MIN_PIXELS,
   penumbra,
   penumbraPlants,
+  penumbraSample,
   reprojectionMotion,
   CLEAR_SUN_DIFFUSE,
   erbsDiffuseFraction,
@@ -164,6 +165,37 @@ test('T1 penumbra: grain inside the penumbra mask is held to 0.7 codes, and only
   assert.equal(noisy.check, 'penumbra');
   assert.equal(noisy.pass, false, `grain ${noisy.value}`);
   assert.deepEqual(noisy.bound, [0, 0.7]);
+});
+
+// KB-LOOK-TV-POOLFAILS1, rail-line mid: a far tree's penumbra is under a pixel wide, so one frame left 1,699 to 1,718
+// interior pixels of penumbra ground against the 2,055 the estimate needs, and penumbra could not run. It pools the
+// shot's `probePool` frames as bounce does: every frame's absolute Laplacian responses summed as one larger frame.
+test('T1 penumbra pools the frames of probePool when one frame holds too few interior pixels', () => {
+  const rand = noise(11),
+    frames = [0, 1, 2].map(() => image(40, 40, () => Math.round(120 + (rand() - 0.5) * 2))),
+    all = mask(40, 40, () => true),
+    alone = penumbra(frames[0], { mask: all });
+  // 38 x 38 = 1,444 interior pixels a frame: too few alone.
+  assert.ok(1444 < PENUMBRA_MIN_PIXELS && 3 * 1444 >= PENUMBRA_MIN_PIXELS);
+  assert.equal(alone.pass, false);
+  assert.match(alone.missing, /interior pixels of penumbra \(1444 found\)/);
+  const pool = frames.slice(1).map((frame) => ({ frame, penumbra: all })),
+    pooled = penumbra(frames[0], { mask: all, pool });
+  assert.equal(pooled.missing, undefined);
+  assert.equal(pooled.detail.pixels, 3 * 1444);
+  assert.equal(pooled.detail.frames, 3);
+  const sums = frames.map((frame) => penumbraSample(frame, all)),
+    expected =
+      (Math.sqrt(Math.PI / 2) / 6) * (sums.reduce((a, b) => a + b.sum, 0) / sums.reduce((a, b) => a + b.count, 0));
+  assert.ok(Math.abs(pooled.value - expected) < 1e-12, `${pooled.value} vs ${expected}`);
+  assert.ok(pooled.pass, `pooled grain ${pooled.value}`);
+  // The shot loader's samples pool the same; checkProbe pools a probe's penumbraPool.
+  assert.equal(penumbra(frames[0], { mask: all, pool: sums.slice(1) }).value, pooled.value);
+  const row = checkProbe({ name: 'far', frame: frames[0], masks: { penumbra: all }, penumbraPool: sums.slice(1) }).find(
+    (r) => r.check === 'penumbra',
+  );
+  assert.equal(row.value, pooled.value);
+  assert.equal(row.detail.frames, 3);
 });
 
 // KB-LOOK-TV-PENUMBRA2. Foliage texture detail is not shadow noise: Immerkaer's estimator reads a plant's own leaves
@@ -710,7 +742,11 @@ test('T6 reads each side light over its own albedo within a stratum (KB-LOOK-TV-
   const albedo = albedoOf(frame, { 'albedo-r': plane, 'albedo-g': plane, 'albedo-b': plane }),
     plain = bounce(frame, { lit, shadow, precise }),
     matched = bounce(frame, { lit, shadow, precise, albedo });
-  assert.equal(Math.floor(64 / (256 / GROUND_ALBEDO_LEVELS)), Math.floor(72 / (256 / GROUND_ALBEDO_LEVELS)), 'one stratum');
+  assert.equal(
+    Math.floor(64 / (256 / GROUND_ALBEDO_LEVELS)),
+    Math.floor(72 / (256 / GROUND_ALBEDO_LEVELS)),
+    'one stratum',
+  );
   assert.equal(matched.detail.strata, 10 * 10);
   // Without the albedo the lighter shadowed surface reads as more light than the sun's side.
   assert.ok(plain.value > 120, `plain ${plain.value}`);
@@ -1111,7 +1147,7 @@ test('T6 reads the precise frame, pools frames and gives its standard error (KB-
   // Frames that disagree: the batch-means error is the larger and is used.
   const apart = (lift) => {
       const p = precise();
-      for (let i = 2; i < p.data.length; i += 3) if (!litStripe((i - 2) / 3 % size)) p.data[i] += lift / 255;
+      for (let i = 2; i < p.data.length; i += 3) if (!litStripe(((i - 2) / 3) % size)) p.data[i] += lift / 255;
       return p;
     },
     spread = shadowTint(frame, {
@@ -1251,7 +1287,10 @@ test('T4 shimmerMoving leaves out what moves other than the camera moves it, by 
   const vacated = image(size, size, (x) => shade(x - 2)),
     next2 = shimmerMoving(leaving, { next: vacated, motion, nextVelocity: still }),
     both = shimmerMoving(leaving, { next: vacated, motion, velocity: own, nextVelocity: still });
-  assert.ok(next2.value > 5, `the branch's place reads as shimmer with the next frame's velocity alone: ${next2.value}`);
+  assert.ok(
+    next2.value > 5,
+    `the branch's place reads as shimmer with the next frame's velocity alone: ${next2.value}`,
+  );
   assert.equal(both.value, 0);
   assert.equal(both.detail.animated, 4 * size);
 });
@@ -1408,7 +1447,8 @@ test('T4 shimmerMoving leaves out only the pixels a moving surface`s own blur re
     next = image(width, height, (x, y) => (x === 30 && y % 2 === 0 ? 0 : smear(x) ? 150 : base(x))),
     motion = { width, height, data: new Float32Array(width * height * 2) },
     velocity = { width, height, data: new Float32Array(width * height * 2) };
-  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) velocity.data[(y * width + x) * 2] = branch(x) ? 8 : 0;
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) velocity.data[(y * width + x) * 2] = branch(x) ? 8 : 0;
   const row = shimmerMoving(frame, { next, motion, velocity });
   assert.equal(row.detail.animated, 4 * height);
   assert.equal(row.detail.blurred, 4 * height, 'the smear within 2 px of the branch is left out');
@@ -1576,7 +1616,11 @@ test('T4 shimmerMoving leaves out the trail a near trunk smears over a far backg
     motion = { width, height, data: new Float32Array(width * height * 2) },
     nextVelocity = { width, height, data: new Float32Array(width * height * 2) },
     back = { width, height, data: new Float32Array(width * height * 2) },
-    distanceOf = (near, far) => ({ width, height, data: new Float32Array(width * height).map((_, i) => (near(i % width) ? 22 : far)) });
+    distanceOf = (near, far) => ({
+      width,
+      height,
+      data: new Float32Array(width * height).map((_, i) => (near(i % width) ? 22 : far)),
+    });
   for (let i = 0; i < width * height; i++) {
     const x = i % width;
     motion.data[i * 2] = trunk(x) ? 14 : 2;
@@ -1627,7 +1671,10 @@ test('T4 shimmerMoving leaves out the trail a near trunk smears over a far backg
     });
   assert.equal(panned.detail.blurred, 0);
   assert.equal(panned.detail.off, height / 2);
-  for (const bad of [{ distance: { width, height, data: new Float32Array(2) } }, { nextDistance: { width: 2, height, data: new Float32Array(2 * height) } }])
+  for (const bad of [
+    { distance: { width, height, data: new Float32Array(2) } },
+    { nextDistance: { width: 2, height, data: new Float32Array(2 * height) } },
+  ])
     assert.throws(() => shimmerMoving(frame, { ...moving, ...bad }), RangeError, Object.keys(bad)[0]);
 });
 
@@ -1683,7 +1730,10 @@ test('T8 motionBlur passes a correctly smeared mover narrower than its smear, no
     half = motionBlur(exposed(256, travel / 4), motion),
     // Eight sharp copies over the shutter: a staircase of three jumps up the bar's 12 px ramp (KB-LOOK-TV-SUBSTEP1).
     trail = motionBlur(exposed(8, travel / 2), motion);
-  assert.ok(good.detail.edges > 0 && good.value === 0 && good.pass !== false, `smeared: ${good.value} of ${good.detail.edges}`);
+  assert.ok(
+    good.detail.edges > 0 && good.value === 0 && good.pass !== false,
+    `smeared: ${good.value} of ${good.detail.edges}`,
+  );
   assert.ok(sharp.detail.edges > 0 && sharp.value === 100, `sharp: ${sharp.value} of ${sharp.detail.edges}`);
   assert.ok(half.detail.edges > 0 && half.value === 100, `half smear: ${half.value} of ${half.detail.edges}`);
   assert.ok(trail.detail.edges > 0 && trail.value === 100, `8 copies: ${trail.value} of ${trail.detail.edges}`);
@@ -1699,7 +1749,8 @@ const swayScene = (size, extra = () => undefined) => {
     at = (t) => image(size, size, (x, y) => extra(x, y, t) ?? Math.round(shade(x - sway(x, t)))),
     field = (t) => {
       const f = { width: size, height: size, data: new Float32Array(size * size * 2) };
-      for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) f.data[(y * size + x) * 2] = sway(x, t) - sway(x, t - 1);
+      for (let y = 0; y < size; y++)
+        for (let x = 0; x < size; x++) f.data[(y * size + x) * 2] = sway(x, t) - sway(x, t - 1);
       return f;
     },
     motion = { width: size, height: size, data: new Float32Array(size * size * 2) };
@@ -1714,7 +1765,10 @@ test('T4 shimmerMoving lands sub-pixel sway where the engine velocity takes it; 
   assert.ok(velocity.value < 0.5, `along the velocity it is motion: ${velocity.value}`);
   // 8,064 of 9,216: the rest sit at the sway's turns, where it barely moves but turns faster than the steady bound
   // (0.05 px plus a quarter of its own motion), and keep the camera's warp.
-  assert.ok(velocity.detail.reprojected > 0.8 * velocity.detail.pixels, `most pixels take their velocity: ${velocity.detail.reprojected}`);
+  assert.ok(
+    velocity.detail.reprojected > 0.8 * velocity.detail.pixels,
+    `most pixels take their velocity: ${velocity.detail.reprojected}`,
+  );
   assert.equal(camera.detail.reprojected, undefined);
   assert.throws(() => shimmerMoving(s.frame, { ...s, reproject: 'flow' }), RangeError);
 });
@@ -1728,10 +1782,11 @@ test('T4 shimmerMoving with velocity still fails real shimmer: sparkle, and poin
   // centre, swaying with a correct velocity. A blade that slips between pixel centres pops on and off.
   const size = 96,
     sway = (x, t) => 1.43 * Math.sin((2 * Math.PI * t) / 30 + x / 40),
-    blades = (t) => image(size, size, (x) => ((x - sway(x, t)) % 3 + 3) % 3 < 0.4 ? 30 : 200),
+    blades = (t) => image(size, size, (x) => ((((x - sway(x, t)) % 3) + 3) % 3 < 0.4 ? 30 : 200)),
     field = (t) => {
       const f = { width: size, height: size, data: new Float32Array(size * size * 2) };
-      for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) f.data[(y * size + x) * 2] = sway(x, t) - sway(x, t - 1);
+      for (let y = 0; y < size; y++)
+        for (let x = 0; x < size; x++) f.data[(y * size + x) * 2] = sway(x, t) - sway(x, t - 1);
       return f;
     },
     motion = { width: size, height: size, data: new Float32Array(size * size * 2) },

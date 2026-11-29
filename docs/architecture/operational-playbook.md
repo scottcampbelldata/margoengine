@@ -857,6 +857,12 @@ instance's world-cell hash. Evidence: `packages/scatter/test/grass-dolly.browser
 early 1.243 to 0.118 and mid 0.597 to 0.071 percent (bound 0.5). Changed: every follow GrassScatter's blades take
 other random shapes than before (same distributions). Missing: a non-NVIDIA run.
 
+The penumbra check (T1) pools the shot's `probePool` frames as T6 does (KB-LOOK-TV-POOLFAILS1, rail-line mid): a far
+tree's penumbra is under a pixel wide, so one frame held 1,407 to 1,718 interior ground pixels against the 2,055 the
+estimate needs. Every frame's absolute Laplacian responses are summed as one larger frame (`penumbraSample`). Evidence:
+`packages/headless/tests/look-clean.test.js`; rail-line mid 0.441 codes over 197,521 pixels of 15 frames. Missing: a
+full-length render, where the pool is centred on the probe (a 1.1 s window clamps it to earlier frames).
+
 ### Section 5 evidence: DOF's blur cap is a share of the frame (dof, KB-DOF-CAPSCALE1, 2026-11-29)
 
 DOF's circle-of-confusion scale follows the view's height (thin lens, pixels per metre of sensor), but `maxRadius`
