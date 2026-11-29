@@ -19439,14 +19439,14 @@
       "brotli": 2403
     },
     "packages/physics/dist/loads-kernel.wasm": {
-      "raw": 37088,
-      "gzip": 15429,
-      "brotli": 13449
+      "raw": 41693,
+      "gzip": 17422,
+      "brotli": 14982
     },
     "packages/physics/dist/loads-kernel-shared.wasm": {
-      "raw": 37088,
-      "gzip": 15429,
-      "brotli": 13405
+      "raw": 41693,
+      "gzip": 17422,
+      "brotli": 15045
     },
     "packages/physics/dist/thin-film-kernel-shared.wasm": {
       "raw": 32746,

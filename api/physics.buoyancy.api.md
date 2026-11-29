@@ -520,6 +520,9 @@ export class LoadSolver implements Solver<LoadParams> {
         readonly windRounds: number;
         readonly windLeft: number;
         readonly windHeights: number;
+        readonly radiationRows: number;
+        readonly radiationModes: number;
+        readonly radiationShares: readonly number[];
     };
     describe(): SolverDescription;
     init(host: SolverHost, params: LoadParams): void;

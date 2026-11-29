@@ -768,6 +768,10 @@ test('SEA-12 one native wrench batch matches the reference across many rigid bod
     windRounds: 0,
     windLeft: 0,
     windHeights: 0,
+    // The radiation memory of the two boxes in three that carry it, one exponential each.
+    radiationRows: 16,
+    radiationModes: 16,
+    radiationShares: [16],
   });
   assert.equal(reference.loads.workCounts().batchCalls, 0);
   const snapshot = native.simulation.takeSnapshot();

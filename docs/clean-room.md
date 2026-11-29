@@ -20618,6 +20618,15 @@ merge sort (D. E. Knuth, *The Art of Computer Programming*, vol. 3, 2nd ed., 199
 JavaScript wind at each silhouette's centroid, each thread's scratch cut into runs with no allocator, unchecked reads
 so the module keeps no data segment, and a row left to the TypeScript path where the scratch runs out.
 
+## SEA-12 native radiation memory of many bodies (`loads-kernel/src/radiation.rs`, 2026-11-29)
+
+Margo's own port of Margo's own TypeScript (`loads/solver.ts` `loadBody`'s exponential and resonant modes,
+`loads/coupled-radiation.ts` `addCoupledRadiation`), operation for operation, so the two give the same bits; no
+engine's or library's source was read. Its source is theirs: W. E. Cummins, *The impulse response function and ship
+motions*, Schiffstechnik 9 (1962) 101-109 (David Taylor Model Basin Report 1661,
+<https://dome.mit.edu/handle/1721.3/49049>), the radiation kernel the modes realize. Margo's own: one row a body so a
+body's modes stay on one thread, the modes packed once into a table, and the ordered sums left in TypeScript.
+
 ## SEA-12 viscous roll damping of floating bodies (`floating` `rollDamping`, `bodyRollDamping`, 2026-11-28)
 
 Margo's own design from these public sources; no engine's or library's source was read.

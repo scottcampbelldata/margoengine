@@ -71,6 +71,7 @@ import {
   LOADS_DRAG_INPUT_WORDS,
   LOADS_DRAG_OUTPUT_WORDS,
   LOADS_HYDRO_INPUT_WORDS,
+  LOADS_RADIATION_INPUT_WORDS,
   LOADS_WIND_WORDS,
   LOADS_HYDRO_OUTPUT_WORDS,
   LOADS_KERNEL_COUPLED_WORDS,
@@ -260,6 +261,11 @@ interface BodyRuntime {
   dragFlow: Vec3;
   /** The body's row in the native windage batch this step (-1: none). */
   windRow: number;
+  /** The body's row in the native radiation batch this step (-1: none). */
+  radiationRow: number;
+  /** The body's first word in the native radiation's mode table and in its output. */
+  radiationTable: number;
+  radiationOutput: number;
   /** A mesh body's vertices (f64) and indices (u32) in the world's memory, for the native hydrostatics. */
   nativeMesh?: { vertices: Region; indices: Region; vertexCount: number; indexCount: number };
 }
@@ -460,6 +466,13 @@ export class LoadSolver implements Solver<LoadParams> {
   private windHeights = 0;
   /** The native drag refused a row this step: the TypeScript path takes the step's drag and raises the coded error. */
   private dragRefused = false;
+  /**
+   * The native radiation memory: a row a body with memory, the bodies' modes (packed once), and each mode's load
+   * and inertia of the step. The kernel advances the `radiation` state region itself.
+   */
+  private radiationBatch: { input: Region; table: Region; output: Region } | undefined;
+  private radiationRows = 0;
+  private radiationModes = 0;
   private pool: NativePhasePool | undefined;
   private cell: [number, number, number] = [0, 0, 0];
   private sampleCell: FlowCell = [0, 0, 0];
@@ -498,6 +511,14 @@ export class LoadSolver implements Solver<LoadParams> {
     readonly windLeft: number;
     /** The heights the meshes' silhouettes were cut at in the last step: the work of the unions of their triangles. */
     readonly windHeights: number;
+    /**
+     * The native radiation memory of the last step (0 on the TypeScript path): its rows, one a body with memory in
+     * the step; the modes advanced (exponential, resonant and coupled); and the rows each thread took, the caller
+     * first. A body's modes stay on one thread.
+     */
+    readonly radiationRows: number;
+    readonly radiationModes: number;
+    readonly radiationShares: readonly number[];
   } {
     const parts = this.pool?.count ?? 1,
       shares = (rows: number) =>
@@ -518,6 +539,9 @@ export class LoadSolver implements Solver<LoadParams> {
       windRounds: this.windRounds,
       windLeft: this.windLeft,
       windHeights: this.windHeights,
+      radiationRows: this.radiationRows,
+      radiationModes: this.radiationModes,
+      radiationShares: shares(this.radiationRows),
       scratchBytes: this.native?.scratch.byteLength ?? 0,
     };
   }
@@ -767,11 +791,51 @@ export class LoadSolver implements Solver<LoadParams> {
           scratchBytes,
         };
       }
+      if (this.history) {
+        // The modes never change: a coupled body's infinite-frequency mass and modes, then its exponentials and
+        // resonances, 12 words a mode (loads-kernel/src/radiation.rs).
+        let tableWords = 0,
+          outputWords = 0;
+        for (const b of this.bodies) {
+          const coupled = b.coupledRadiation,
+            principal = b.radiation.length + b.resonances.length;
+          b.radiationTable = tableWords;
+          b.radiationOutput = outputWords;
+          tableWords += (coupled ? 36 + 12 * coupled.modes.length : 0) + 12 * principal;
+          outputWords += (coupled ? 21 + 8 * coupled.modes.length : 0) + 2 * principal;
+        }
+        this.radiationBatch = {
+          input: host.allocate('radiation-input', dragRows * LOADS_RADIATION_INPUT_WORDS * 8, 'f64', LOADS_LAYOUT),
+          table: host.allocate('radiation-table', Math.max(1, tableWords) * 8, 'f64', LOADS_LAYOUT),
+          output: host.allocate('radiation-output', Math.max(1, outputWords) * 8, 'f64', LOADS_LAYOUT),
+        };
+        const table = regionWords(host.memory, this.radiationBatch.table) as Float64Array;
+        for (const b of this.bodies) {
+          let at = b.radiationTable;
+          const coupled = b.coupledRadiation;
+          if (coupled) {
+            table.set(coupled.infiniteMass, at);
+            at += 36;
+            for (const mode of coupled.modes) {
+              table.set([0, mode.index, mode.inverse, mode.stiffnessTime, mode.strength, 0, ...mode.direction], at);
+              at += 12;
+            }
+          }
+          for (const mode of b.radiation) {
+            table.set([mode.axis, mode.index, mode.decay, mode.integral, mode.strength], at);
+            at += 12;
+          }
+          for (const mode of b.resonances) {
+            table.set([mode.axis, mode.index, mode.inverse, mode.stiffnessTime, mode.strength], at);
+            at += 12;
+          }
+        }
+      }
       if (this.pool) {
         if (!(host.memory.buffer instanceof SharedArrayBuffer))
           throw invalidLoad('Use worldMemory(true) for loads threads, or threads: 1.');
-        // Three u32 words a stage for the hydrostatics, then the drag; four for the wind.
-        const job = host.allocate('hydrostatics-job', 40, 'u32', LOADS_LAYOUT),
+        // Three u32 words a stage for the hydrostatics, then the drag; four for the wind; eight for the radiation.
+        const job = host.allocate('hydrostatics-job', 72, 'u32', LOADS_LAYOUT),
           control = host.allocate('hydrostatics-control', this.pool.controlWords * 4, 'i32', LOADS_LAYOUT),
           stackTops = Array.from({ length: this.pool.count - 1 }, (_, part) =>
             loadsStackTop(host, `loads-worker-stack-${part + 1}`),
@@ -961,6 +1025,9 @@ export class LoadSolver implements Solver<LoadParams> {
       dragRow: -1,
       dragFlow: [0, 0, 0],
       windRow: -1,
+      radiationRow: -1,
+      radiationTable: 0,
+      radiationOutput: 0,
       last: {
         active: false,
         time: 0,
@@ -1030,11 +1097,13 @@ export class LoadSolver implements Solver<LoadParams> {
     const carried = this.carried ? (regionWords(this.host.memory, this.carried) as Float64Array) : undefined;
     this.hydroRows = this.hydroTriangles = this.dragRows = 0;
     this.windRows = this.windSilhouettes = this.windRounds = this.windLeft = this.windHeights = 0;
+    this.radiationRows = this.radiationModes = 0;
     this.dragRefused = false;
     if (this.native && this.hydro && bodies) {
       this.hydrostaticsNative(bodies, t, dt);
       this.dragNative(t, dt, rho);
       this.windNative(t);
+      this.radiationNative(dt);
     }
     for (const [index, b] of this.bodies.entries()) {
       b.last.active = false;
@@ -1191,8 +1260,9 @@ export class LoadSolver implements Solver<LoadParams> {
     const { q, cm, v, w, mass, centre, axesWorld, surface, depth, hq, hcm, hcentre, haxes, half, hdepth } = pose,
       native = b.nativeRow,
       dragRow = b.dragRow,
-      windRow = b.windRow;
-    b.nativeRow = b.dragRow = b.windRow = -1;
+      windRow = b.windRow,
+      radiationRow = b.radiationRow;
+    b.nativeRow = b.dragRow = b.windRow = b.radiationRow = -1;
     const densityGravity = rho * this.g;
     const surfacePressure = b.spec.pressureModel === 'surface';
     const force: Vec3 = [0, 0, 0];
@@ -1415,7 +1485,8 @@ export class LoadSolver implements Solver<LoadParams> {
       const inertia = b.addedInertia[axis]! * rho * submerged + spinInertia[axis]!;
       if (inertia > 0) addInertiaAxis((acc.rotational ??= new Float64Array(9)), axesWorld[axis]!, inertia);
     }
-    if (history) {
+    if (history && radiationRow >= 0) this.readRadiation(b, acc, axesWorld, wet);
+    else if (history) {
       if (b.coupledRadiation) addCoupledRadiation(acc, b.coupledRadiation, q, v, w, wet, dt, history);
       const exposed = Math.sqrt(wet);
       for (const mode of b.radiation) {
@@ -1535,22 +1606,13 @@ export class LoadSolver implements Solver<LoadParams> {
    */
   private dragNative(t: number, dt: number, rho: number): void {
     const { input, output } = this.drag!,
-      words = regionWords(this.host.memory, input) as Float64Array,
-      hydro = regionWords(this.host.memory, this.hydro!.output) as Float64Array;
+      words = regionWords(this.host.memory, input) as Float64Array;
     let rows = 0;
     for (const b of this.bodies) {
       b.dragRow = -1;
-      const pose = b.pose,
-        native = b.nativeRow;
-      if (!pose || native < 0) continue;
-      let submerged: number;
-      if (b.mesh) {
-        this.readHydro(native, this.hydrostatic);
-        submerged = Math.max(0, Math.min(b.volume, this.hydrostatic.force[1]));
-      } else {
-        const share = hydro[native * LOADS_HYDRO_OUTPUT_WORDS]!;
-        submerged = b.capsule ? share : b.volume * share;
-      }
+      const pose = b.pose;
+      if (!pose || b.nativeRow < 0) continue;
+      const submerged = this.submergedNative(b);
       if (!(submerged / b.volume > 0)) continue;
       const { v, w, cm, centre, axesWorld, surface } = pose,
         geometry = b.dragGeometry,
@@ -1602,6 +1664,123 @@ export class LoadSolver implements Solver<LoadParams> {
       // A row the TypeScript path throws on (a sphere's Reynolds number out of range): it takes the step and throws.
       this.dragRefused = true;
       for (const b of this.bodies) b.dragRow = -1;
+    }
+  }
+
+  /** The volume under water of a body the native hydrostatics took, as `loadBody` reads it. */
+  private submergedNative(b: BodyRuntime): number {
+    if (b.mesh) {
+      this.readHydro(b.nativeRow, this.hydrostatic);
+      return Math.max(0, Math.min(b.volume, this.hydrostatic.force[1]));
+    }
+    const share = (regionWords(this.host.memory, this.hydro!.output) as Float64Array)[
+      b.nativeRow * LOADS_HYDRO_OUTPUT_WORDS
+    ]!;
+    return b.capsule ? share : b.volume * share;
+  }
+
+  /**
+   * The radiation memory of every body the native hydrostatics took, in one native batch
+   * (loads-kernel/src/radiation.rs): a row a body, split over the threads by body, since a body's modes share its
+   * pose and each body owns its words of the history. The kernel advances the history and writes each mode's load
+   * and inertia; `readRadiation` adds them to the shared rigid row in body order. The same operations in the same
+   * order as the TypeScript path, so the same bits. The whole batch advances ahead of the bodies' turns, so a step
+   * that then throws on a body leaves the later bodies' memory advanced too; a thrown step is not resumed.
+   */
+  private radiationNative(dt: number): void {
+    const memory = this.radiationBatch,
+      history = this.history;
+    if (!memory || !history) return;
+    const words = regionWords(this.host.memory, memory.input) as Float64Array;
+    let rows = 0;
+    for (const b of this.bodies) {
+      b.radiationRow = -1;
+      const pose = b.pose,
+        coupled = b.coupledRadiation;
+      if (!pose || b.nativeRow < 0 || !(coupled || b.radiation.length + b.resonances.length > 0)) continue;
+      const row = rows * LOADS_RADIATION_INPUT_WORDS;
+      words.set(pose.q, row);
+      words.set(pose.v, row + 4);
+      words.set(pose.w, row + 7);
+      words[row + 10] = this.submergedNative(b) / b.volume;
+      words[row + 11] = dt;
+      words.set(pose.axesWorld[0], row + 12);
+      words.set(pose.axesWorld[1], row + 15);
+      words.set(pose.axesWorld[2], row + 18);
+      words[row + 21] = b.radiationTable;
+      words[row + 22] = coupled ? coupled.modes.length : -1;
+      words[row + 23] = b.radiation.length;
+      words[row + 24] = b.resonances.length;
+      words[row + 25] = coupled?.index ?? 0;
+      words[row + 26] = coupled?.immersion ?? 1;
+      words[row + 27] = b.radiationOutput;
+      this.radiationModes += (coupled?.modes.length ?? 0) + b.radiation.length + b.resonances.length;
+      b.radiationRow = rows++;
+    }
+    this.radiationRows = rows;
+    if (rows === 0) return;
+    const kernel = this.native!.kernel,
+      job = this.hydro!.job,
+      pool = this.pool,
+      regions = [
+        memory.table.byteOffset,
+        memory.table.byteLength / 8,
+        history.byteOffset,
+        history.byteLength / 8,
+        memory.output.byteOffset,
+        memory.output.byteLength / 8,
+      ] as const;
+    let result: number;
+    if (job && pool) {
+      (regionWords(this.host.memory, job) as Uint32Array).set([memory.input.byteOffset, rows, ...regions], 10);
+      result = pool.phase(3, () => kernel.loads_thread_phase(job.byteOffset, 3, 0, pool.count));
+    } else result = kernel.loads_radiation(memory.input.byteOffset, rows, 0, rows, ...regions);
+    if (result !== 0)
+      throw invalidLoad(
+        `The loads kernel refused the radiation batch (status ${result}); rebuild the optional Wasm assets.`,
+      );
+  }
+
+  /** Adds a body's radiation loads of the native batch to its rigid row, in the TypeScript path's order. */
+  private readRadiation(b: BodyRuntime, acc: BodyLoads, axesWorld: [Vec3, Vec3, Vec3], wet: number): void {
+    const out = regionWords(this.host.memory, this.radiationBatch!.output) as Float64Array,
+      coupled = b.coupledRadiation;
+    let at = b.radiationOutput;
+    if (coupled) {
+      if (wet > 0) {
+        const mass = (acc.coupled ??= new Float64Array(36));
+        for (let i = 0; i < 6; i++)
+          for (let j = i; j < 6; j++) {
+            const value = out[at++]!;
+            mass[6 * i + j]! += value;
+            if (i !== j) mass[6 * j + i]! += value;
+          }
+        for (let mode = 0; mode < coupled.modes.length; mode++, at += 8) {
+          const wrench = out[at]!,
+            inertia = out[at + 1]!;
+          for (let i = 0; i < 3; i++) {
+            acc.force[i]! += wrench * out[at + 2 + i]!;
+            acc.torque[i]! += wrench * out[at + 5 + i]!;
+          }
+          for (let i = 0; i < 6; i++) {
+            const left = inertia * out[at + 2 + i]!;
+            for (let j = i; j < 6; j++) {
+              const value = left * out[at + 2 + j]!;
+              mass[6 * i + j]! += value;
+              if (i !== j) mass[6 * j + i]! += value;
+            }
+          }
+        }
+      }
+      at = b.radiationOutput + 21 + 8 * coupled.modes.length;
+    }
+    for (const mode of b.radiation) {
+      addRadiationWrench(acc, axesWorld[mode.axis % 3]!, mode.axis >= 3, out[at]!, out[at + 1]!);
+      at += 2;
+    }
+    for (const mode of b.resonances) {
+      addRadiationWrench(acc, axesWorld[mode.axis % 3]!, mode.axis >= 3, out[at]!, out[at + 1]!);
+      at += 2;
     }
   }
 

@@ -2800,6 +2800,22 @@ the buoyancy was taken where the step starts, so an undamped floating box gained
 references at that pose. Still open from the list above: radiation damping by default for compact bodies, and decay
 against published floating model tests.
 
+**2026-11-29 radiation memory in the loads kernel; score 7 of 8 (Claude laptop, P12 point 6).** The last part of
+point 6: `loads-kernel/src/radiation.rs` advances every body's radiation memory (the exponential and resonant modes
+of `loadBody` and the rank-one coupled modes of `addCoupledRadiation`) in one batch, stage 3 of
+`loads_thread_phase`. One 28-word row a body; the modes are packed once at init, 12 words each (a coupled body's 36
+words of infinite-frequency mass first); threads split by body, since a body's modes share its pose and each body
+owns its words of the `radiation` state region. The kernel writes a load and an inertia a principal mode, and for a
+coupled body the 21 upper entries of its world mass, then a wrench, an inertia and the world direction a mode;
+TypeScript adds them to the shared rigid row in body order (`readRadiation`). The same bits as the TypeScript path
+in a nine-body scene that starts dry, with waves and a current, over 240 frames, plain and on 1, 2, 4 and 8 threads
+(`tests/loads-hydrostatics-native.test.js`), with `radiationRows`, `radiationModes` and `radiationShares` pinned
+there, in `tests/loads.test.js` and in `tests/loads-coupled-radiation.test.js`. The kernel grew from 37,088 to
+41,693 B raw (15,429 to 17,422 B gzip), `@margoengine/physics/loads` from 89,349 to 89,959 B gzip, under its 90,161
+B ceiling. One difference, in docs/limits.md: the batch advances all bodies' memory before any body's turn, so a
+step that throws on one body leaves the later bodies' memory advanced. Point 6 is met; point 2 (the large sphere
+drops) is the one point open, and the row stays BUILDING.
+
 **2026-11-29 drag and windage in the loads kernel; score 6 of 8 (Claude laptop, P12 point 6).** The drag of every
 wet compact body (`loads-kernel/src/drag.rs`) and the windage of every compact body (`wind.rs`, in rounds, the air
 sampled in JavaScript between them) joined the hydrostatics in the Rust/Wasm kernel: one row a body, split over 1 to

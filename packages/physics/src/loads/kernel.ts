@@ -27,6 +27,9 @@ export const LOADS_DRAG_OUTPUT_WORDS = 16;
 /** f64 words of a windage row, read and written in place (loads-kernel/src/wind.rs). */
 export const LOADS_WIND_WORDS = 64;
 
+/** f64 words of a radiation-memory row, one a body (loads-kernel/src/radiation.rs). */
+export const LOADS_RADIATION_INPUT_WORDS = 28;
+
 export interface LoadsKernel {
   /**
    * The hydrostatics of rows [from, to) of `rows` packed inputs, each written to its own output row: 0 on success,
@@ -40,6 +43,23 @@ export interface LoadsKernel {
    * bad arguments. A row the kernel cannot take is marked as left to the TypeScript path.
    */
   loads_wind(input: number, rows: number, from: number, to: number, scratch: number, scratchBytes: number): number;
+  /**
+   * The radiation memory of rows [from, to) of `rows` bodies: advances each body's words of the history and writes
+   * its modes' loads at its words of the output, reading its modes from the table (lengths in f64 words). 0 on
+   * success, -1 for bad arguments, or the one-based index of a row that points outside a region.
+   */
+  loads_radiation(
+    input: number,
+    rows: number,
+    from: number,
+    to: number,
+    table: number,
+    tableWords: number,
+    history: number,
+    historyWords: number,
+    output: number,
+    outputWords: number,
+  ): number;
   /** One thread's share of a stage's batch (the stage's u32 words in the job): 0 on success. */
   loads_thread_phase(job: number, stage: number, part: number, parts: number): number;
   /** Adds held wrenches into the selected output rows. Success is 0, invalid arguments -1, bad row index + 1. */
@@ -122,6 +142,7 @@ export function bindLoadsKernel(host: SolverHost, builds: LoadsBuilds): LoadsKer
     typeof exports.loads_hydrostatics !== 'function' ||
     typeof exports.loads_drag !== 'function' ||
     typeof exports.loads_wind !== 'function' ||
+    typeof exports.loads_radiation !== 'function' ||
     typeof exports.loads_thread_phase !== 'function' ||
     typeof exports.loads_hold_coupled !== 'function' ||
     typeof exports.loads_hold_coupled_mobility !== 'function'

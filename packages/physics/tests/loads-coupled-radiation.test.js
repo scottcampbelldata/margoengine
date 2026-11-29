@@ -365,6 +365,10 @@ test('SEA-12 mixed 32-word and 41-word holds match TypeScript exactly in plain a
           windRounds: 0,
           windLeft: 0,
           windHeights: 0,
+          // The coupled body's memory: one row, its one resonance.
+          radiationRows: 1,
+          radiationModes: 1,
+          radiationShares: [1],
         });
     }
     if (frame === 25) {

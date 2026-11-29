@@ -6,9 +6,11 @@ use core::arch::wasm32::{f64x2, f64x2_extract_lane, f64x2_mul, memory_size, unre
 
 mod drag;
 mod hydrostatics;
+mod radiation;
 mod wind;
 use drag::{DRAG_INPUT_WORDS, DRAG_OUTPUT_WORDS, drag_row};
 use hydrostatics::{HYDRO_INPUT_WORDS, HYDRO_OUTPUT_WORDS, hydrostatics_row};
+use radiation::{RADIATION_INPUT_WORDS, Regions, radiation_row};
 use wind::{WIND_WORDS, wind_row};
 
 // The pinned-math crate holds optional allocating routines; this module links only its scalar arithmetic.
@@ -410,25 +412,90 @@ pub unsafe extern "C" fn loads_wind(
     0
 }
 
+/// The radiation memory of rows `from` to `to` (exclusive) of `rows` bodies (radiation.rs): each advances its own
+/// words of the `history` and writes its modes' loads at its own words of the `output`, reading its modes from the
+/// `table`; the three lengths are in f64 words. Bodies are independent: threads take disjoint ranges. Returns zero
+/// on success, -1 for the argument envelope, or the one-based index of a row that points outside a region.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn loads_radiation(
+    input: u32,
+    rows: u32,
+    from: u32,
+    to: u32,
+    table: u32,
+    table_words: u32,
+    history: u32,
+    history_words: u32,
+    output: u32,
+    output_words: u32,
+) -> i32 {
+    if from > to || to > rows {
+        return -1;
+    }
+    if from == to {
+        return 0;
+    }
+    let arena_bytes = memory_size::<0>() as u64 * 65_536;
+    let Some(input_end) = region_end(input, rows, RADIATION_INPUT_WORDS, 8, arena_bytes) else {
+        return -1;
+    };
+    let (Some(table_end), Some(history_end), Some(output_end)) = (
+        region_end(table, table_words, 1, 8, arena_bytes),
+        region_end(history, history_words, 1, 8, arena_bytes),
+        region_end(output, output_words, 1, 8, arena_bytes),
+    ) else {
+        return -1;
+    };
+    // The written regions (history, output) overlap nothing else.
+    let apart =
+        |a: u32, a_end: u64, b: u32, b_end: u64| u64::from(a) >= b_end || u64::from(b) >= a_end;
+    if !(apart(history, history_end, output, output_end)
+        && apart(history, history_end, input, input_end)
+        && apart(history, history_end, table, table_end)
+        && apart(output, output_end, input, input_end)
+        && apart(output, output_end, table, table_end))
+    {
+        return -1;
+    }
+    let regions = Regions {
+        table: table as *const f64,
+        table_words: table_words as usize,
+        history: history as *mut f64,
+        history_words: history_words as usize,
+        output: output as *mut f64,
+        output_words: output_words as usize,
+    };
+    let input_ptr = input as *const [f64; RADIATION_INPUT_WORDS];
+    for index in from..to {
+        // The regions were checked above; the row checks its own addresses in them.
+        let row = unsafe { &*input_ptr.add(index as usize) };
+        if !unsafe { radiation_row(row, &regions) } {
+            return index as i32 + 1;
+        }
+    }
+    0
+}
+
 /// One thread's share of a batch: rows part * rows / parts to (part + 1) * rows / parts of the stage's job. The job
 /// is three u32 words a stage (the input address, the output address, the row count): stage 0 the hydrostatics,
 /// stage 1 the drag; then the wind's four (its rows' address, the first part's scratch address, the row count, the
-/// scratch bytes a part), stage 2. Zero on success. Each part writes only its own output rows, so the parts run at once and any
-/// number of them gives the same bits.
+/// scratch bytes a part), stage 2; then the radiation's eight (its rows' address and count, then the address and
+/// f64 words of the table, the history and the output), stage 3. Zero on success. Each part writes only its own
+/// output rows, so the parts run at once and any number of them gives the same bits.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn loads_thread_phase(
-    job: *const [u32; 10],
+    job: *const [u32; 18],
     stage: u32,
     part: u32,
     parts: u32,
 ) -> u32 {
-    if stage > 2 || part >= parts {
+    if stage > 3 || part >= parts {
         return 1;
     }
     let Some(job) = (unsafe { job.as_ref() }) else {
         return 1;
     };
-    let at = 3 * stage as usize;
+    let at = if stage == 3 { 9 } else { 3 * stage as usize };
     let rows = u64::from(job[at + 2]);
     let from = (u64::from(part) * rows / u64::from(parts)) as u32;
     let to = ((u64::from(part) + 1) * rows / u64::from(parts)) as u32;
@@ -440,6 +507,12 @@ pub unsafe extern "C" fn loads_thread_phase(
             return 1;
         };
         unsafe { loads_wind(job[6], job[8], from, to, scratch, job[9]) }
+    } else if stage == 3 {
+        unsafe {
+            loads_radiation(
+                job[10], job[11], from, to, job[12], job[13], job[14], job[15], job[16], job[17],
+            )
+        }
     } else if stage == 0 {
         unsafe { loads_hydrostatics(job[at], job[at + 1], job[at + 2], from, to) }
     } else {

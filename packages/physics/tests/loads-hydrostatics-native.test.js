@@ -68,10 +68,53 @@ const SPECS = [
   { colliders: { shape: 'box', halfExtents: [0.3, 0.3, 0.3], density: 2500 }, turn: [0.4, 0.4, 0.4] },
 ];
 
+/**
+ * Radiation memory for body k of the scene, one kind in three: two exponentials (heave, and roll about the first
+ * axis), an exponential with two resonant terms, or the six-axis coupled realization (which brings its own inertia).
+ */
+function withMemory(spec, k) {
+  if (k % 3 === 0)
+    return {
+      ...spec,
+      radiation: [
+        { axis: 1, strength: 40 + k, decayTime: 0.4 },
+        { axis: 3, strength: 2, decayTime: 0.15 },
+      ],
+    };
+  if (k % 3 === 1)
+    return {
+      ...spec,
+      radiation: [{ axis: 0, strength: 25, decayTime: 0.7 }],
+      radiationResonances: [
+        { axis: 1, frequency: 6, decayRate: 1.2, strength: 30 },
+        { axis: 5, frequency: 9 + k, decayRate: 0.8, strength: 1.5 },
+      ],
+    };
+  const { addedMass: _mass, addedInertia: _inertia, ...rest } = spec,
+    first = [0.2, 0.9, -0.1, 0.05, 0.02, -0.04],
+    second = [-0.6, 0.1, 0.7, 0.03, -0.06, 0.02];
+  return {
+    ...rest,
+    coupledRadiation: {
+      centre: [0, 0, 0],
+      density: RHO,
+      waterline: 0,
+      draft: 0.2,
+      immersion: 0.5,
+      // Positive semidefinite: a diagonal plus a rank-one cross term between the translations and the rotations.
+      infiniteMass: first.flatMap((a, i) => first.map((b, j) => 3 * a * b + (i === j ? (i < 3 ? 2 : 0.05) : 0))),
+      resonances: [
+        { direction: first, frequency: 7, decayRate: 1.1, strength: 50 },
+        { direction: second, frequency: 11, decayRate: 2, strength: 20 + k },
+      ],
+    },
+  };
+}
+
 /** The scene on the TypeScript path or the native one: thrown in from different heights, spinning. */
 async function scene(
   native,
-  { wave = false, current = false, wind = false, shared = false, options = {}, threads = 1 } = {},
+  { wave = false, current = false, wind = false, shared = false, options = {}, threads = 1, memory = false } = {},
 ) {
   const world = new PhysicsWorld({ rate: { num: RATE, den: 1 }, gravity: [0, -G, 0], memory: worldMemory(shared) }),
     physics = new Physics(null, { fixedTimestep: 1 / RATE, gravity: [0, -G, 0] }),
@@ -93,7 +136,9 @@ async function scene(
     .add(loads, {
       sea,
       ...(wind ? { wind: WIND } : {}),
-      bodies: await floating(physics, bodies, { sea, radiation: 'none', ...options }),
+      bodies: (await floating(physics, bodies, { sea, radiation: 'none', ...options })).map((spec, k) =>
+        memory ? withMemory(spec, k) : spec,
+      ),
     })
     .couple(['loads', 'rigid'], 'staggered');
   return {
@@ -225,6 +270,59 @@ test('SEA-12 native hydrostatics on 1, 2, 4 and 8 threads gives the same bits, t
     { code: 'unsupported', message: /for loads threads/ },
   );
   plain[Symbol.dispose]();
+});
+
+test('SEA-12 native radiation memory steps to the same bits as the TypeScript path, on 1, 2, 4 and 8 threads', async () => {
+  // Bodies thrown in from the air, so the memory starts dry, wets and (the light ones) leaves the water again.
+  const config = { memory: true, wave: true, current: true },
+    ts = await scene(false, config),
+    still = await scene(false, { wave: true, current: true }),
+    reference = [];
+  let differs = 0;
+  for (let frame = 1; frame <= 240; frame++) {
+    ts.world.advance(frame);
+    still.world.advance(frame);
+    reference.push(ts.forces());
+    if (frame === 30) differs = ts.forces().filter((value, k) => value !== still.forces()[k]).length;
+  }
+  assert.ok(differs > 6 * SPECS.length * 0.5, `the memory loads the bodies (${differs} words differ at frame 30)`);
+  assert.deepEqual(
+    [ts.loads.workCounts().radiationRows, ts.loads.workCounts().radiationModes],
+    [0, 0],
+    'the TypeScript path counts no native rows',
+  );
+  for (const [shared, threads] of [
+    [false, 1],
+    [true, 1],
+    [true, 2],
+    [true, 4],
+    [true, 8],
+  ]) {
+    const run = await scene(true, { ...config, shared, threads });
+    for (let frame = 1; frame <= 240; frame++) {
+      run.world.advance(frame);
+      assert.deepEqual(run.forces(), reference[frame - 1], `${threads} threads, frame ${frame}`);
+    }
+    for (const [k, body] of ts.bodies.entries()) {
+      assert.deepEqual(run.bodies[k].position, body.position, `body ${k} position`);
+      assert.deepEqual(run.bodies[k].rotation, body.rotation, `body ${k} rotation`);
+      assert.ok(body.position.every(Number.isFinite), `body ${k} is finite`);
+    }
+    // The work: a row a body, in the water or not (the memory decays in the air); 2 + 3 + 2 modes for each three
+    // bodies; part p of n takes rows floor(9 p / n) to floor(9 (p + 1) / n), a body's modes staying together.
+    const { radiationRows, radiationModes, radiationShares } = run.loads.workCounts();
+    assert.equal(radiationRows, SPECS.length);
+    assert.equal(radiationModes, 21);
+    assert.deepEqual(
+      radiationShares,
+      { 1: [9], 2: [4, 5], 4: [2, 2, 2, 3], 8: [1, 1, 1, 1, 1, 1, 1, 2] }[threads],
+      `${threads} threads`,
+    );
+    run.loads[Symbol.dispose]();
+    run.physics[Symbol.dispose]();
+  }
+  ts.physics[Symbol.dispose]();
+  still.physics[Symbol.dispose]();
 });
 
 test('SEA-12 native drag and wind: a row the TypeScript path refuses is refused the same way', async () => {
