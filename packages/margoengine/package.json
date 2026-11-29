@@ -3727,6 +3727,10 @@
       "types": "./dist/physics/acoustic-tube.d.ts",
       "import": "./dist/physics/acoustic-tube.js"
     },
+    "./physics/wildfire-history": {
+      "types": "./dist/physics/wildfire-history.d.ts",
+      "import": "./dist/physics/wildfire-history.js"
+    },
     "./physics/smoke-flow": {
       "types": "./dist/physics/smoke-flow.d.ts",
       "import": "./dist/physics/smoke-flow.js"

@@ -21671,3 +21671,37 @@ plane-wave impedance relation, and pressure reflection at the rigid end keeps
 its sign while the velocity reverses. The fixture is an original cutaway.
 [Brüel & Kjær product data](https://www.bksv.com/media/doc/bp1039.pdf) ·
 [UNSW Physclips on reflection](https://animations.physics.unsw.edu.au/jw/compliance-inertance-impedance.htm#reflection)
+
+## Recorded wildfire progression (FIRE-01)
+
+Tianjia Liu et al. (2024), *Systematically tracking the hourly progression of
+large wildfires using GOES satellite observations*, describes hourly
+perimeters estimated from geostationary satellite observations. Yang Chen
+et al. (2022), *California wildfire spread derived using VIIRS satellite
+observations and an object-based tracking system*, supplies an independent
+satellite tracking method with a different cadence. A perimeter's record time
+identifies an observation, with gaps between records. The engine plays these
+dated observations. The fixture uses six selected GOFER-Combined samples of
+the 2021 KNP Complex, an event documented by the National Park Service.
+[Liu et al.](https://doi.org/10.5194/essd-16-1395-2024) ·
+[Chen et al.](https://doi.org/10.1038/s41597-022-01343-0) ·
+[National Park Service KNP history](https://www.nps.gov/seki/learn/nature/knp-complex-fire.htm)
+
+John P. Snyder (1987), *Map Projections—A Working Manual*, §24, gives the
+spherical Lambert azimuthal equal-area equations. The clean-room import
+projects the selected WGS84 polygons near the centre of the KNP map, and
+uses a centre sample on each 375 m square. Scanline crossings alternate
+inside and outside, retaining holes. The earliest selected date covering
+each cell is recorded. Accumulating the selected footprints records land
+ever observed and preserves earlier visits when a later survey is clipped
+or differs. Tests check exact chronology and raster area separately from
+the source polygon estimates. [Snyder](https://pubs.usgs.gov/publication/pp1395)
+
+At source time `t` an earlier or simultaneous sample `s` yields age `t - s`.
+An absent or later sample produces −1. Coverage uses the same accepted
+comparison. The data is an attributed adaptation of the public archive.
+[GOFER data release](https://doi.org/10.5281/zenodo.10442843)
+
+The National Park Service's *KNP Complex Emergency Stabilization &
+Rehabilitation Plan* (2021) provides landscape reference. The relief and
+drainage drawn underneath the survey layer are schematic. [NPS report](https://home.nps.gov/seki/learn/nature/upload/2021_BAER_KNP_EmergencyStabilizationPlan_508_2-2.pdf)

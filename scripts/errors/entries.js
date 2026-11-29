@@ -67,6 +67,14 @@ export const entries = [
   },
   {
     kind: 'family',
+    id: 'physics-wildfire-history',
+    title: '@margoengine/physics/wildfire-history: Recorded wildfire coverage',
+    messages: [],
+    cause: 'The record grid, timestamp or playback clock lies outside the supported range.',
+    fix: 'Match the dimensions and timestamps, use positive finite spacing, and give the clock finite nonnegative times. Use positive infinity for cells with no observation. Serve the matching plain and shared Wasm assets.',
+  },
+  {
+    kind: 'family',
     id: 'physics-smoke-flow',
     title: '@margoengine/physics/smoke-flow: Buoyant kiln draught and vapour',
     messages: [],

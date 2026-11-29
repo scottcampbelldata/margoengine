@@ -5669,3 +5669,20 @@ npm run test:gpu:acoustic-tube-film --workspace @margoengine/physics
 The technical cutaway draws samples of the same low-amplitude packet before
 and after rigid-end reflection. A zero-wave solve supplies the matched
 optical control.
+
+### Recorded wildfire progression (FIRE-01)
+
+Download the data from the pinned GOFER record and run the import with Python
+3.11 or newer. It checks the archive checksum and writes the six-survey raster.
+[GOFER archive](https://doi.org/10.5281/zenodo.10442843)
+
+```sh
+python packages/physics/scripts/import-knp-history.py GOFER.zip packages/physics/tests/fixtures/knp-observed-history.json
+cargo test --locked --manifest-path packages/physics/wildfire-history-kernel/Cargo.toml
+node --test --test-timeout=60000 packages/physics/tests/coupling/wildfire-history.test.js
+npm run test:gpu:wildfire-history-film --workspace @margoengine/physics
+```
+
+Build physics before the world and renderer checks. The film holds the
+historical field between selected observations and compares it with the
+same camera and base map with the observation layer hidden.

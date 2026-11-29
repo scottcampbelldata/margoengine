@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22279967,
+  "total": 22282619,
   "history": [
     {
       "date": "2026-10-24",
@@ -16368,6 +16368,18 @@
       "commit": "fluid-05-acoustic-tube",
       "reason": "FLUID-05 optional acoustic-tube observer starts at 2670 B gzip with a 2926 B ceiling. Pressure, velocity and their atomic trial share one tube attachment. Splitting them would duplicate native loading and lose their common time step. Plain and shared Wasm stay lazy at 1056 and 1056 B gzip. Core and Stage gain zero bytes.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "fluid-05-wildfire-history",
+      "reason": "FIRE-01 optional wildfire-history observer starts at 2387 B gzip with a 2643 B ceiling. The immutable archive, observed age grid and atomic coverage receipt share one attachment. A split would duplicate the archived clock and bank publication. Plain and shared Wasm stay lazy at 585 and 585 B gzip. Core and Stage gain zero bytes.",
+      "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "fluid-05-wildfire-history",
+      "reason": "FIRE-01 optional wildfire-history observer starts at 2396 B gzip with a 2652 B ceiling. The immutable archive, observed age grid and atomic coverage receipt share one attachment. A split would duplicate the archived clock and bank publication. Plain and shared Wasm stay lazy at 585 and 585 B gzip. Core and Stage gain zero bytes.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18422,6 +18434,7 @@
     "margoengine": 308,
     "margoengine/game": 946,
     "margoengine/viz": 800,
-    "margoengine/web": 577
+    "margoengine/web": 577,
+    "@margoengine/physics/wildfire-history": 2652
   }
 }

@@ -7394,3 +7394,17 @@ rarefaction are driven by the accepted pressure, and the silent control equals
 the bypassed display. Both renderers repeat their own full pixels and accepted
 solver state after hold, restore and rewind.
 [Model and limits](../limits.md#closed-tube-acoustics-fluid-05)
+
+### Recorded wildfire progression (FIRE-01)
+
+The history observer updates cells exactly at their observation times.
+Unknown and later cells remain absent, and declined clock calculations
+preserve the previously accepted coverage and ages. The signed 66,563-cell
+check compares every age and count on both world memory modes.
+
+The KNP Complex cutaway uses six selected GOFER-Combined surveys. Both
+renderers show 33, 375, 1,025, 1,687, 2,238 and 2,768 observed cells at the
+recorded times. The final cell area is 389.25 km². Each renderer changes
+43,022 pixels when the accepted perimeter layer is enabled, and repeats
+both the paused-between-observations image and its own pixels after restore.
+[Model and limits](../limits.md#recorded-wildfire-progression-fire-01)

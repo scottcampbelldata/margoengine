@@ -148,6 +148,20 @@ export const BLUEPRINTS = [
     args: ['shared'],
   },
   {
+    name: 'wildfire-history-kernel',
+    crate: 'packages/physics/wildfire-history-kernel',
+    blueprint: 'packages/physics/src/wildfire-history/wildfire-history-kernel.wasm',
+    script: 'packages/physics/scripts/build-wildfire-history-kernel.mjs',
+    args: ['plain'],
+  },
+  {
+    name: 'wildfire-history-kernel-shared',
+    crate: 'packages/physics/wildfire-history-kernel',
+    blueprint: 'packages/physics/src/wildfire-history/wildfire-history-kernel-shared.wasm',
+    script: 'packages/physics/scripts/build-wildfire-history-kernel.mjs',
+    args: ['shared'],
+  },
+  {
     name: 'smoke-flow-kernel',
     crate: 'packages/physics/smoke-flow-kernel',
     blueprint: 'packages/physics/src/smoke-flow/smoke-flow-kernel.wasm',

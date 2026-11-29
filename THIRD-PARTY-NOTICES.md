@@ -848,3 +848,20 @@ traditional Hanbok*](https://doi.org/10.1186/s40691-024-00388-6), Fashion and Te
 transcribes KES-FB2 B and 2HB and FAST bending rigidity, weight and extensibility of four fabrics from Christiane Luible,
 [*Study of mechanical properties in the simulation of 3D garments*](https://doi.org/10.13097/archive-ouverte/unige:688),
 doctoral thesis, University of Geneva, 2008 (Annex C and section 4.2.2). No figure or code is included.
+
+### FIRE-01 KNP Complex perimeter observations
+
+Tianjia Liu, James T. Randerson, Yang Chen, Douglas C. Morton, Elizabeth B.
+Wiggins, Padhraic Smyth, Efi Foufoula-Georgiou, Roy Nadler and Omer Nevo
+(2023), *GOES-Observed Fire Event Representation (GOFER) product for 28
+California wildfires from 2019–2021*, Zenodo. The data is licensed under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+[Pinned GOFER release](https://doi.org/10.5281/zenodo.10442843)
+
+`packages/physics/tests/fixtures/knp-observed-history.json` adapts six dated
+2021 KNP Complex polygon records from `GOFERC_fireProg`, the Combined
+product in `GOFER.zip` (MD5 `870769c90169d95157b6580bcd9b591a`). The import
+projects the geometry to a local equal-area grid, samples 375 m cell centres
+and stores the earliest selected observation per cell. The fixture includes
+the source dates and reported polygon area. It includes no original shapes,
+satellite images or third-party source code.

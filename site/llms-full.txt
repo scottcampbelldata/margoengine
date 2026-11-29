@@ -1359,7 +1359,7 @@ console.log(meshes.length);
 ## No bundler: an import map from a CDN
 
 Every entry is a plain ES module, so a page can load Margo straight from a CDN with an import map.
-`margoengine/dist/importmap.json` maps every `margoengine` and `@margoengine/*` entry (3,522 of them) to jsDelivr;
+`margoengine/dist/importmap.json` maps every `margoengine` and `@margoengine/*` entry (3,524 of them) to jsDelivr;
 copy it into the page, or only the lines your imports reach:
 
 ```html
@@ -17563,6 +17563,30 @@ independent measured tube calibration or validation is claimed in this pass.
 
 The optional JavaScript entry is 2,670 B gzip under a 2,926 B ceiling. Both
 native assets are 1,975 B raw and 1,056 B gzip. Core and Stage gain zero bytes.
+
+## Recorded wildfire progression (FIRE-01)
+
+The archive admits nonnegative first observation times and a positive-infinity
+sentinel for absent observations. Exact observation time is inclusive.
+The source rate and start must be finite and nonnegative. The observer refuses
+an unrepresentable clock update before changing ages or coverage. A start
+near the limits of binary64 can represent fewer subsecond intervals.
+
+The KNP cutaway uses six selected GOFER-Combined estimated perimeters from
+September 11 through October 7, 2021, with a 375 m centre-sampled grid. The
+coverage is the union of selected footprints. It preserves survey gaps and
+earlier observations. The final accumulated raster is 389.25 km² and the last
+source polygon estimate is 388.615 km². Agreement with the imported source
+only checks the adaptation. No independent real-world validation of fire
+behavior is claimed. Survey time represents reporting or detection. Prediction,
+fire-atmosphere exchange and heat and fuel physics remain outside this tier.
+The rendered terrain is schematic and the native observer uses one SIMD
+participant. [Method and sources](clean-room.md#recorded-wildfire-progression-fire-01)
+
+The 375 m spacing is for the display grid. The GOES product has coarser
+observational resolution. The optional entry is 2,396 B gzip under a 2,652 B
+ceiling. Both native assets are 906 B raw and 585 B gzip. Core and Stage gain
+zero bytes.
 
 === Known bugs and unverified features (docs/known-bugs.md) ===
 

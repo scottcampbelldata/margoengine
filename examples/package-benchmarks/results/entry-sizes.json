@@ -15900,6 +15900,10 @@
       "./acoustic-tube": {
         "raw": 5907,
         "gzip": 2670
+      },
+      "./wildfire-history": {
+        "raw": 5255,
+        "gzip": 2396
       }
     },
     "@margoengine/physics2d": {
@@ -20528,6 +20532,16 @@
       "raw": 1975,
       "gzip": 1056,
       "brotli": 968
+    },
+    "packages/physics/dist/wildfire-history-kernel.wasm": {
+      "raw": 906,
+      "gzip": 585,
+      "brotli": 544
+    },
+    "packages/physics/dist/wildfire-history-kernel-shared.wasm": {
+      "raw": 906,
+      "gzip": 585,
+      "brotli": 544
     }
   },
   "splits": {

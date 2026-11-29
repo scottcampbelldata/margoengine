@@ -12671,3 +12671,15 @@ stay zero. The range and Courant checks cover the full trial before either
 accepted bank changes. Separate registered pressure and velocity regions
 refer to parts of the SI bank. The world snapshots the two accepted banks
 and material scalars. Scratch is disposable and participates in no hash.
+
+### Recorded wildfire progression (FIRE-01)
+
+The optional history entry copies a static observation grid into the signed
+world arena. The current archive time comes from the integer world tick and
+the authored rate. SIMD compares timestamps, stages ages and counts observed
+cells. A bad value leaves the accepted grid and its independent coverage
+receipt intact. The first-observation data, clock settings, age grid and
+coverage are included in snapshots. The clock region's identity records the
+shape so a differently shaped map with the same cell count cannot restore
+its rows under a new stride. The renderer reads the accepted field to draw
+observed perimeter changes in the documentary cutaway.

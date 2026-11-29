@@ -7225,6 +7225,41 @@ the same grid and signed origin cell. Borrowed inputs are read from their owning
 the accepted thermal fields. The world snapshots geometry, material coefficients, and state.
 `HeatConduction.load({ signal })` accepts cancellation, and an optional `id` gives each grid independent field names.
 
+### Recorded wildfire progression (`@margoengine/physics/wildfire-history`)
+
+`WildfireHistory` plays a grid of recorded observations on the world clock.
+Each cell becomes visible at its first observation. Use its age grid to
+show the progression and distinguish recent reports from earlier ones.
+
+```ts
+import { WildfireHistory } from '@margoengine/physics/wildfire-history';
+import { PhysicsWorld } from '@margoengine/physics/world';
+
+const history = await WildfireHistory.load();
+const world = new PhysicsWorld({ rate: { num: 30, den: 1 } });
+world.add(history, {
+  columns: 2,
+  rows: 2,
+  spacing: 375,
+  firstSeen: [86_400, 172_800, Infinity, 259_200],
+  secondsPerSecond: 86_400,
+});
+world.advance(30 * 2);
+const observationAge = history.readAge();
+const observedArea = history.coverage().observedArea;
+```
+
+The grid runs along X and Z with X fastest. Use nonnegative source times in
+seconds and `Infinity` for cells absent from the archive. The source clock
+starts at `startsAt` (default 0) and advances by `secondsPerSecond` each world
+second (default 1). Use zero for a held source time. `load` accepts an `id`
+(default `wildfire-history`), observation `rate` (default level 0, 60 Hz) and
+an optional `AbortSignal`. `ageField` publishes layout 1 f64 in seconds.
+`readAge()` copies the field, where −1 means no observation yet. `coverage()`
+counts the observed cells and their square-metre area. Read `grid()` for
+spacing and signed origin. The time between reports leaves coverage fixed.
+[Method and limits](../../docs/limits.md#recorded-wildfire-progression-fire-01)
+
 ### Acoustic tube (`@margoengine/physics/acoustic-tube`)
 
 `AcousticTube` follows small compression waves in a uniform medium between

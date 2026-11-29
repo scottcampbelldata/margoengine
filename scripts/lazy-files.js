@@ -874,6 +874,22 @@ export const LAZY_FILES = [
   },
   {
     package: '@margoengine/physics',
+    file: 'packages/physics/dist/wildfire-history-kernel.wasm',
+    label: 'wildfire-history-kernel.wasm',
+    kind: 'Rust SIMD historical wildfire grid playback',
+    measure: 'file',
+    when: 'WildfireHistory.load() from the optional /wildfire-history entry',
+  },
+  {
+    package: '@margoengine/physics',
+    file: 'packages/physics/dist/wildfire-history-kernel-shared.wasm',
+    label: 'wildfire-history-kernel-shared.wasm',
+    kind: 'Rust SIMD wildfire playback for shared world memory',
+    measure: 'file',
+    when: 'WildfireHistory.load() when shared Wasm is available',
+  },
+  {
+    package: '@margoengine/physics',
     file: 'packages/physics/dist/smoke-flow-kernel.wasm',
     label: 'smoke-flow-kernel.wasm',
     kind: 'Rust SIMD staged vapour transport and pressure projection',
