@@ -450,6 +450,14 @@ export class GPURenderer implements Renderer {
       entries: [{ binding: 0, resource: { buffer: this.uniform } }],
     });
     device.lost.then(() => (this.deviceLost = true));
+    // Firefox 161 stops every requestAnimationFrame of the page for good once a canvas presents two frames from a
+    // destroyed device, and device.lost resolves frames after destroy() (KB-FF-DESTROYPRESENT1): whoever destroys this
+    // device, the renderer draws no more frames on it from that call on.
+    const destroy = device.destroy.bind(device);
+    device.destroy = () => {
+      this.deviceLost = true;
+      destroy();
+    };
     device.addEventListener('uncapturederror', ({ error }) => {
       // An allocation made outside an error scope failed (KB6434a): the object is unusable and every frame that uses
       // it fails, so the device is rebuilt as after a loss, and the failure is reported once.

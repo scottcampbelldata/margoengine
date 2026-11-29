@@ -20,8 +20,11 @@ const bundled = await build({
   logLevel: 'silent',
   build: { write: false, target: 'es2022', rollupOptions: { input: resolve('examples/vite/quickstart.html') } },
 });
-const chunks = bundled.output.filter((output) => output.type === 'chunk'),
-  entry = chunks.find((chunk) => chunk.isEntry);
+const chunks = bundled.output.filter((output) => output.type === 'chunk');
+assert.ok(
+  chunks.some((chunk) => chunk.isEntry),
+  'The quickstart bundle has no entry chunk',
+);
 // The stage root holds no import() of an optional package (its methods moved to feature entries, 2026-10-27), so the
 // quickstart pays for none of them, in its startup or in a lazy chunk.
 for (const name of ['gltf', 'creative', 'sky'])
@@ -170,7 +173,12 @@ try {
         lost.destroy();
         while (app.engine.gpu === lost || app.engine.recovery) {
           if (performance.now() > deadline) throw new Error('Automatic device recovery timed out');
-          await new Promise((resolve) => requestAnimationFrame(resolve));
+          // Not on animation frames alone: a page whose frames stopped (KB-FF-DESTROYPRESENT1) fails here at its
+          // deadline instead of hanging the suite.
+          await new Promise((resolve) => {
+            requestAnimationFrame(resolve);
+            setTimeout(resolve, 50);
+          });
         }
         recovered = ['vertex', 'index', 'instance'].every((key) => model.raw[0][key] !== rebooted[0][key]);
         readbacks.push(await compute());

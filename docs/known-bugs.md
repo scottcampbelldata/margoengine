@@ -1183,6 +1183,29 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   `facing` (`shared/shadow-source.js` `receiverNormal`); scatter's `lightSide` takes either form.
 - **Regression test:** `packages/shadows/test/back-face-browser.mjs` (both frames match, 0 differing pixels, on WebGPU
   and with `--compat`).
+### Fixed 2026-11-29: a device destroyed through engine.gpu froze the page's animation frames on Firefox (KB-FF-DESTROYPRESENT1, core; found by KB5076)
+
+- **Repro:** native Firefox 161.0, `npm run modern:test:wrapper`: 3 of 4 runs hung to the 600 s limit; the page's
+  `requestAnimationFrame` stopped firing in the device-recovery wait after the check's `lost.destroy()`. Minimal page:
+  configure a WebGPU canvas, draw a frame each animation frame, `device.destroy()`, keep drawing: after two frames no
+  callback fires again, and neither `unconfigure()` nor configuring a new device brings them back. One frame after
+  the destroy, or none, leaves the page running. Window occlusion tracking is not involved (handoff 75's A/B).
+- **Cause:** two parts. Firefox 161 stops the page's refresh for good once a canvas presents two frames from a
+  destroyed device (a browser defect; the spec gives such a canvas an ordinary texture). Core stopped drawing only
+  when `device.lost` resolved, and Firefox resolved it after two frames had presented (31 ms after the destroy in the
+  traced run, against 3 ms in an idle page), so a device destroyed by anyone but core went on presenting.
+- **Fix:** the renderer wraps its device's `destroy()` (an own property of that device, no global): whoever calls it,
+  the renderer marks the device lost at that call and draws no more frames on it; the loss then restores as before.
+  Core went from 22,526 B to 22,544 B gzip and core + stage from 25,149 B to 25,165 B (`npm run measure:size`, raw
+  61,848 to 61,902); the limit in scripts/core-budget.js rose from 25,150 to 25,170 B. Why core: the frame loop and
+  the device are core's; no package sees a destroy before `device.lost`. The check's recovery wait no longer
+  depends on animation frames alone, so a page that stops them fails at its 10 s deadline.
+- **Still open, upstream:** a loss Firefox reports late without a `destroy()` call (a driver reset) can still present
+  two frames before `device.lost`; Margo cannot see it sooner. To file with Mozilla with the minimal page above.
+- **Regression:** `packages/core/tests/destroy-present.test.js` (no present between the destroy and a late
+  `device.lost`, then the restore presents; fails without the fix); `modern:test:wrapper` 4 of 4 on Firefox 161 in
+  about 5 s, and on Chromium.
+
 ### Fixed 2026-11-29: the sky fog check demanded bit-identical haze from two GPU renders (KB-FF-SKYHAZE1, scripts; found by KB5076)
 
 - **Repro:** native Firefox 161.0, `npm run modern:test:sky`: "Per-sample haze changed compared with the reference

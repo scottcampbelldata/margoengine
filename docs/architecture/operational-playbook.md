@@ -4885,7 +4885,7 @@ call's failure and is reported once like any other frame error (B2, 2026-11-15; 
 healthy device stopped drawing and was replaced, and the error was never reported). Setting a renderer's `onLost` hook
 attaches its own `device.lost` reaction, so a device lost before the engine watched it (during `Engine.create`, or
 during a restore before the swap) still restores, and a loss met while a restore is in flight waits for it, then
-restores the watched device if it is still the current one (B3, 2026-11-15; before, both losses were never restored). Recovery is deduplicated by one shared
+restores the watched device if it is still the current one (B3, 2026-11-15; before, both losses were never restored). A `destroy()` of the engine's device by anyone (a package or a check holding `engine.gpu`) also stops the renderer's frames on it at once, before `device.lost` resolves: Firefox 161 resolves it some frames later and stops every `requestAnimationFrame` of the page for good once a canvas presents two frames from a destroyed device (KB-FF-DESTROYPRESENT1, 2026-11-29; evidence `packages/core/tests/destroy-present.test.js`, `modern:test:wrapper` 4 of 4 on Firefox 161, which hung 3 of 4; a loss the browser reports late without a `destroy()` call is still open there). Recovery is deduplicated by one shared
 promise, creates a new adapter/device/renderer with the same features and samples, re-adds every geometry batch from
 CPU copies, configures the canvas for the new device, swaps renderers, rearms the watcher, and calls every plugin's restore hook in its scene. CPU-side Wasm
 transforms and instance arrays survive. Frames skip rendering during recovery, and accessing geometry buffers reports

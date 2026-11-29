@@ -2,7 +2,8 @@
 // whose methods return more stubs, so the real Engine and GPURenderer run on it. `install()` puts it on globalThis and
 // returns the record: `devices` (each with `lose()`, `submits` and `lost`), `adapters` (requestAdapter calls),
 // `pipelines` (createRenderPipelineAsync calls) and `uninstall()`. `loseAtStart(n)` makes the n-th device (0 first)
-// come back from requestDevice already lost.
+// come back from requestDevice already lost. With `gpu.lateLoss` set, destroy() leaves device.lost pending until
+// `lose()`, as Firefox resolves it frames later; `presents` counts getCurrentTexture calls.
 const GLOBALS = ['navigator', 'GPUBufferUsage', 'GPUTextureUsage', 'GPUMapMode'];
 const KEEP = new Set(['destroy', 'unmap', 'unconfigure']);
 
@@ -19,7 +20,7 @@ function stub(extra = {}) {
 
 export function install() {
   const saved = Object.fromEntries(GLOBALS.map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)])),
-    gpu = { devices: [], adapters: 0, pipelines: 0, lostAtStart: new Set() };
+    gpu = { devices: [], adapters: 0, pipelines: 0, presents: 0, lateLoss: false, lostAtStart: new Set() };
   gpu.loseAtStart = (n) => gpu.lostAtStart.add(n);
   function device() {
     let resolve;
@@ -38,7 +39,7 @@ export function install() {
       removeEventListener() {},
       destroy() {
         record.destroyed = true;
-        record.lose('destroyed');
+        if (!gpu.lateLoss) record.lose('destroyed');
       },
       queue: stub({
         submit() {
@@ -73,7 +74,9 @@ export function install() {
       type === 'webgpu'
         ? stub({
             configure() {},
-            getCurrentTexture: () => stub({ width: 32, height: 32, format: 'bgra8unorm', sampleCount: 1 }),
+            getCurrentTexture: () => (
+              gpu.presents++, stub({ width: 32, height: 32, format: 'bgra8unorm', sampleCount: 1 })
+            ),
           })
         : null,
   };
