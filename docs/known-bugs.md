@@ -303,6 +303,25 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Regression:** `packages/physics/tests/kernel-threads.test.js`, "dispose ends the worker threads, so a process with a
   disposed threaded world exits".
 
+### Fixed 2026-11-29: a coverage ring's coarse mips took the cut's alpha rescale where its area met texels no ring draws (KB-SCATTER-MIPSTRADDLE1, scatter)
+
+- **Repro:** `mipChain` (packages/scatter/src/maps.ts) of lane E's conifer imposter atlas (256 square, the spray
+  cut-out in the right half's rows 0 to 208, drawn as coverage by the near and middle rings, the left half the cut
+  far ring) with cut 0.5. The sprays' mesh reaches neither side of their region, so the coverage rings' rectangle ends
+  a few texels inside it. At mip 5 the spray's two side columns read 255 or 0 where their box mean is 0.08 to 0.32,
+  and the mean alpha over the drawn sprays read 0.675 against level 0's 0.529.
+- **Cause:** `plainTexels` marked texels no ring's rectangle reaches as cut texels, so a coarse texel half a coverage
+  ring's and half unreached was not plain and took the cut path's per-block rescale (bisected to meet the cut ring's
+  coverage), and so did the all-unreached texels beside it, which the next level then filtered in.
+- **Fix:** `plainTexels` marks unreached texels 2. A coarse texel is plain when none under it is a cut ring's and one
+  is a coverage ring's; only cut texels count in a block's coverage and take its rescale. Level 0 and cut-only atlases
+  are unchanged. The spray's mip 5 mean over its outline now reads 0.472, the box mean. The broadleaf atlases
+  (`broadleafLevels`, soft far boards) change only in coarse texels that hold unreached texels; the far ring's mean
+  alpha over its outline moves at most from 0.368 to 0.382 (oak seed 1, mip 5) and 0.295 to 0.293 (alder, mip 7).
+- **Regression test:** packages/scatter/test/coverage-far.test.js ("a coarse texel half a coverage ring's and half no
+  ring's keeps its box mean"): every coarse texel holding a coverage ring's texels and no cut ring's equals the plain
+  box chain; it fails on the old classification (as do the two far-share cases, whose side texels are rescaled).
+
 ### Fixed 2026-11-29: alpha mips kept only the whole image's coverage, so an atlas's areas traded coverage and editing one moved the other (KB-SCATTER-MIPCOVER1, scatter)
 
 - **Repro:** build `mipChain` (packages/scatter/src/maps.ts) for a broadleaf atlas (`broadleafLevels('black-alder')`,
@@ -1144,6 +1163,12 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   cut-out gave 167.8 and 66.3: the gaps are resolved there, not a mip effect.
 - **Next:** a cut that closes with distance from the camera (gaps whole near, solid far, shadows alike), which needs
   `@margoengine/scatter` support beside its alpha cut-off; no look check may read worse.
+- **Scatter support (lane C, 2026-11-29):** `textures.coverageFar` (one share or three, near, middle, far) lifts a
+  coverage ring's mips from level 0's share of its drawn triangles to a far share, from mip 3 to mip 5 by default
+  (`coverageFarLevels`), level 0 to mip 2 unchanged byte for byte, shadow casters and both backends reading the same
+  mips. On the branch's spray atlas with [0.85, 0.85, undefined]: 0.529 at levels 0 to 2, 0.636 at mip 3, 0.743 at
+  mip 4, 0.850 at mip 5 and 0.849 below (box mips 0.524 to 0.404). Lane E sets the share and retests speckle, the near
+  frame and the crown gap.
 - **Also found:** the backlit fir guard of `packages/biomes/tests/objects-check.mjs` takes medians of per-region means,
   each of the three frames' median from its own region; with the cut-out sprays the median region was bare ground and
   the guard read the crown as doing nothing. The branch pairs the same pixels (solid sprays 0.807 of the crownless leaf

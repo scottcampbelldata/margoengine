@@ -297,6 +297,8 @@ export interface ScatterTextures {
     readonly alphaCutoff?: number;
     readonly alphaCoverage?: boolean | readonly [boolean, boolean, boolean];
     readonly edgeFade?: boolean;
+    readonly coverageFar?: number | readonly [number | undefined, number | undefined, number | undefined];
+    readonly coverageFarLevels?: readonly [number, number];
 }
 
 export interface ScatterThinningSource {

@@ -931,7 +931,11 @@ export class Scatter implements EnginePlugin {
     }
     d.queue.writeBuffer(this.commands, 0, commands);
     if (this.options.textures) {
-      const chains = (this.chains ??= chainsOf(this.options.textures, this.uvs));
+      const chains = (this.chains ??= chainsOf(
+        this.options.textures,
+        this.uvs,
+        this.geometries.map((g) => g.indices),
+      ));
       this.maps = {
         textures: [
           uploadChain(d, chains.base, 'rgba8unorm-srgb'),

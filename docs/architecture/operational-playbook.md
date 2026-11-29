@@ -549,6 +549,18 @@ exposure EV 3) compile with 0 WGSL errors on WebGPU and the WebGL2 layer; the fa
 on four (`maps.browser.mjs` covers the cut only); the far crowns now hold more partly covered pixels than the near
 (0.232 against 0.143 on tele3), a softer edge.
 
+Far coverage share (2026-11-29, KB-PROCEDURAL-SPRAYBLADES1): `textures.coverageFar` scales a coverage ring's plain
+mips from `coverageFarLevels[0]` (default 3) so the mean alpha over the ring's drawn triangles, each coarse texel
+weighted by the share of its footprint they cover, rises from level 0's mean to the share by `coverageFarLevels[1]`
+(default 5): one alpha scale a level, min(1, a k), bisected; premultiplied colour scaled with it; the next level filters
+the unscaled one. It is texture data only, so the colour pass, the hashed test and the shadow casters agree on both
+backends with no WGSL change. Chosen over a per-mip scale in the shader by measurement on lane E's spray atlas: the
+shader's fixed ratio read 0.752 and 0.697 at mips 5 and 6 for 0.85 asked, the bisection 0.850 and 0.849. The same
+change fixed KB-SCATTER-MIPSTRADDLE1 (coverage texels beside unreached ones took the cut's rescale). Evidence:
+`packages/scatter/test/coverage-far.test.js`. Missing: a browser check of a far coverage ring with a share on both
+backends (the chain is the only input that changes, uploaded by the same `uploadChain`), and lane E's frames with the
+share set.
+
 Edge fade and magnified coverage (2026-11-29): a coverage ring with `textures.edgeFade` keeps a texel where the normal
 map's alpha (a keep threshold, `broadleafLevels` baking one a card) is under min(1, sqrt(3) |n . v|) of the face's own
 normal, read with `textureLoad` once a pixel on the mip level of texels a pixel or more; the normal map's mips pick

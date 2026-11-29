@@ -22967,3 +22967,31 @@ thousand. Read dense, its body's deltas alone are 4.4 GB (6.4 GiB over all 24 mo
   matrix and the weight vector, stored by vertex (CSR) so each GPU thread walks only its own vertex's entries, in
   target order. Not taken: Lorach's per-target passes (one pass per few targets, and the sum order changes with the
   active set). No companion code was opened. No engine source.
+
+## Far coverage share of scatter coverage rings (`@margoengine/scatter` `textures.coverageFar`, 2026-11-29)
+
+Written from papers and articles; no engine source or companion code was read. A conifer spray cut out with the sky
+between its shoots covers about half its outline near the camera; far away it stands for a branch several shoots deep,
+which covers about 0.85, and box mips kept the near half (KB-PROCEDURAL-SPRAYBLADES1).
+
+- Coverage kept through a mip chain by one alpha scale per level, found by search so a level's coverage meets a target:
+  I. Castano, "Computing Alpha Mipmaps", 2010, https://www.ludicon.com/castano/blog/articles/computing-alpha-mipmaps/.
+  Used: the per-level scale found by bisection, here against a far share of the drawn outline instead of level 0's.
+- Why plain box mips of alpha lose or keep coverage, and per-level thresholds as the alternative: C. Wyman and
+  M. McGuire, "Hashed Alpha Testing", I3D 2017 and JCGT 6(2), 2017, https://doi.org/10.1145/3023368.3023370.
+- Compared, not used: alpha scaled in the shader by the mip level (B. Golus, "Anti-aliased Alpha Test: The Esoteric
+  Alpha To Coverage", 2017; read through a summary of its alpha times 1 + mip times a constant). Measured on lane E's
+  spray atlas, a fixed ratio target / level-0 share read 0.752 at mip 5 and 0.697 at mip 6 for 0.85 asked (the clamp at
+  1 and the outline's edge texels), 0.825 and 0.826 with the share taken over the uv rectangle (overshooting at mip 4,
+  0.802 for 0.744); the bisection over the outline reads 0.850 and 0.849.
+- Stochastic level choice the minified read already uses (`scatterSpan`), which reads these mips unchanged: M. Pharr,
+  B. Wronski, M. Salvi and M. Fajardo, "Filtering After Shading With Stochastic Texture Filtering", I3D 2024.
+- Why a far spray covers more of its outline than its near cut-out: shoot-scale clumping,
+  H. Smolander and P. Stenberg, "A method to account for shoot scale clumping in coniferous canopy reflectance models",
+  Remote Sensing of Environment 88(4), 2003, https://doi.org/10.1016/j.rse.2003.06.003 (abstract; lane E measured the
+  0.85 from the crown).
+
+Margo's own: the drawn outline as the texel centres inside a ring's uv triangles (folded by repeat), each coarse
+texel weighted by the box-filtered share of its footprint inside it; the linear rise over `coverageFarLevels`; one
+scale per ring and level, applied to a copy so the next level filters the unscaled one; the premultiplied colour scaled
+with the alpha; and the plain, cut and unreached classes of `plainTexels` (KB-SCATTER-MIPSTRADDLE1).

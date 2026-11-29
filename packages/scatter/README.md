@@ -601,6 +601,38 @@ and its fragment divides the filtered colour by the filtered alpha, so a partly 
 texels' colour rather than a mix with the fill an empty texel holds (Porter and Duff, "Compositing Digital Images",
 SIGGRAPH 1984). Rings drawn with the alpha cut keep their colour as given.
 
+`coverageFar` (default undefined; one share 0 to 1 for every coverage ring, or three, near, middle, far, undefined
+for a ring left as it is) sets the share of its outline a coverage ring covers far away. Box mips keep level 0's mean
+alpha, right for a card whose shapes are the whole plant; a conifer spray cut out with the sky between its shoots near
+the camera stands far away for a branch several shoots deep, whose projected share is higher (shoot clumping:
+Smolander and Stenberg 2003), so with box mips far crowns read as a pale veil. From mip level `coverageFarLevels[0]`
+the mean alpha over the ring's drawn triangles (their texels found by rasterising the ring's uvs, each coarse texel
+weighted by the share of its footprint they cover) rises from level 0's mean over them to the share, a third of the way
+per level with the default `coverageFarLevels` of [3, 5], and holds it from `coverageFarLevels[1]` down. Each level
+takes one alpha scale k, min(1, a k), found by bisection; the premultiplied colour scales with it, so the drawn colour
+is the same. Level 0 and the levels above the rise are unchanged byte for byte, and so are the cut rings' texels.
+Everything that samples the base colour reads the same mips (the 4-sample colour pass, the hashed test and the shadow
+casters, on WebGPU and the WebGL2 layer alike), so they agree with no shader change. Rings with different shares must
+not draw the same texels (a RangeError). Coverage kept by an alpha scale per mip level: Castano, "Computing Alpha
+Mipmaps" (2010). Compared, not used: a scale set per level in the shader (Golus 2017, alpha times 1 + mip times a
+constant), which read 0.75 and 0.70 at mips 5 and 6 of a conifer spray asked for 0.85, the clamp at 1 and the empty
+texels round the outline lowering it, where the bisection over the outline reads 0.850.
+
+```ts
+import {Engine, Geometry, PbrMaterial} from 'margoengine';
+import {Scatter} from 'margoengine/scatter';
+const engine = await Engine.create(document.querySelector('canvas')!);
+// One upright spray card: diagonal shoots 4 texels wide with 4-texel gaps, half its outline near the camera.
+const card = new Geometry([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], [0, 1, 2, 0, 2, 3]);
+const data = new Uint8Array(64 * 64 * 4);
+for (let i = 0; i < 64 * 64; i++) data.set([40, 90, 30, ((i % 64) + Math.floor(i / 64)) & 4 ? 0 : 255], i * 4);
+const sprays = Scatter.attach(engine, card, {
+  count: 2000,
+  material: new PbrMaterial({color: [1, 1, 1], roughness: 0.8}),
+  textures: {uvs: [0, 1, 1, 1, 1, 0, 0, 0], baseColor: {width: 64, height: 64, data}, alphaCoverage: true, coverageFar: 0.85},
+});
+```
+
 `edgeFade` (default false) fades the coverage rings as a face turns edge-on to the eye, for crossed boards whose texels
 would otherwise stretch into light streaks: a texel is kept where its keep threshold, the `normal` map's alpha t, has
 (t + 0.5) / 256 under min(1, sqrt(3) |n . v|), n the face's own normal and v toward the eye. Three orthonormal boards
@@ -645,7 +677,9 @@ WebGL2 compatibility layer a textured plain `Scatter` draws through the layer's 
 does), not scatter's own compatibility route. Sources: Khronos glTF 2.0 (2021) section 3.9; Schueler, "Normal Mapping
 Without Precomputed Tangents" (ShaderX5, 2006; note 2013); Mikkelsen, "Bump Mapping Unparametrized Surfaces on the GPU"
 (JGT 2010); Castano, "Computing Alpha Mipmaps" (2010); Yuksel, "Alpha Distribution for Alpha Testing" (I3D 2018);
-Wyman and McGuire, "Hashed Alpha Testing" (JCGT 6(2), 2017).
+Wyman and McGuire, "Hashed Alpha Testing" (JCGT 6(2), 2017); Golus, "Anti-aliased Alpha Test: The Esoteric Alpha To
+Coverage" (2017); Smolander and Stenberg, "A method to account for shoot scale clumping in coniferous canopy reflectance
+models" (Remote Sensing of Environment 88(4), 2003, https://doi.org/10.1016/j.rse.2003.06.003).
 
 ## Light through leaves: `leafTransmission`
 

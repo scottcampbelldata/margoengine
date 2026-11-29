@@ -87,7 +87,33 @@ export interface ScatterTextures {
    * thresholds. Default false.
    */
   readonly edgeFade?: boolean;
+  /**
+   * The far coverage share of the rings drawn as coverage (`alphaCoverage`), 0 to 1: one for every coverage ring or one
+   * per ring (near, middle, far; undefined leaves a ring as it is). Box mips keep level 0's mean alpha, the right far
+   * share for a card whose shapes are the whole plant; a card that stands for a branch several shoots deep, cut out
+   * with the sky between its shoots near the camera, covers more of its outline far away, once the gaps fall under a
+   * texel (shoot clumping: Smolander and Stenberg 2003). From mip level `coverageFarLevels[0]` the mean alpha over the
+   * ring's drawn triangles rises from level 0's mean over them to this share, reached at `coverageFarLevels[1]` and
+   * held below it. Level 0 and the levels above the rise are unchanged; the colour pass, the hashed test and the
+   * shadow casters all read the same mips, on WebGPU and the WebGL2 layer alike. Rings with different shares must not
+   * share texels. Default undefined (box mips).
+   */
+  readonly coverageFar?: number | readonly [number | undefined, number | undefined, number | undefined];
+  /**
+   * The mip levels of `coverageFar`'s rise: the first level that rises (a third of the way with the default) and the
+   * level that reaches the share, 1 to 16 with the first at most the second. Default [3, 5], for features 6 to 10
+   * texels apart that fall under a texel at mip 3.
+   */
+  readonly coverageFarLevels?: readonly [number, number];
 }
+
+/** Each ring's far coverage share (`textures.coverageFar`): undefined for a ring left as it is. */
+export const coverageFarRings = (t: ScatterTextures): (number | undefined)[] => {
+  const f = t.coverageFar,
+    soft = coverageRings(t);
+  if (f === undefined) return [undefined, undefined, undefined];
+  return soft.map((s, i) => (typeof f === 'number' ? (s ? f : undefined) : f[i]));
+};
 
 /** A map's mip chain: RGBA8 levels, full size first. */
 export interface MipChain {
@@ -136,6 +162,34 @@ export function checkTextures(textures: unknown, vertexCounts: readonly number[]
       "Scatter textures.edgeFade reads each texel's keep threshold from the normal map's alpha",
       'scatter',
     );
+  const far = t.coverageFar,
+    share = (v: unknown) => v === undefined || (typeof v === 'number' && v >= 0 && v <= 1);
+  if (
+    far !== undefined &&
+    !(typeof far === 'number' ? share(far) : Array.isArray(far) && far.length === 3 && far.every(share))
+  )
+    throw rangeError('Scatter textures.coverageFar must be a share 0 to 1 or three (near, middle, far)', 'scatter');
+  if (far !== undefined && !coverageRings(t).some(Boolean))
+    throw typeError(
+      'Scatter textures.coverageFar sets the far share of rings drawn as coverage: set alphaCoverage',
+      'scatter',
+    );
+  if (Array.isArray(far) && far.some((v, i) => v !== undefined && !coverageRings(t)[i]))
+    throw typeError('Scatter textures.coverageFar gives a share for a ring not drawn as coverage', 'scatter');
+  const lv = t.coverageFarLevels;
+  if (
+    lv !== undefined &&
+    !(
+      Array.isArray(lv) &&
+      lv.length === 2 &&
+      lv.every((v) => Number.isInteger(v) && v >= 1 && v <= 16) &&
+      lv[0] <= lv[1]
+    )
+  )
+    throw rangeError(
+      'Scatter textures.coverageFarLevels must be two mip levels 1 to 16, the first at most the second',
+      'scatter',
+    );
   const ring = (t.uvs as ArrayLike<unknown>)?.[0];
   const list =
     typeof ring === 'object' && ring !== null ? (t.uvs as readonly ArrayLike<number>[]) : [t.uvs, t.uvs, t.uvs];
@@ -161,9 +215,9 @@ export const coverageRings = (t: ScatterTextures): [boolean, boolean, boolean] =
 };
 
 /**
- * Level-0 texels of a `width` by `height` map that only coverage rings draw: inside the uv rectangle of a ring in
+ * Level-0 texels of a `width` by `height` map that only coverage rings draw, as 1: inside the uv rectangle of a ring in
  * `soft` and outside every other ring's (a rectangle reaching past 0 to 1 takes the whole axis, as the sampler repeats
- * it). Undefined when no texel is.
+ * it). A cut ring's texels are 0 and texels no ring's rectangle reaches 2. Undefined when no texel is 1.
  */
 export function plainTexels(
   uvs: readonly Float32Array[],
@@ -193,13 +247,100 @@ export function plainTexels(
       tall ? height : Math.min(height, Math.ceil(v1 * height)),
     ];
   };
-  const mask = new Uint8Array(width * height);
+  const mask = new Uint8Array(width * height).fill(2);
   const paint = (r: number[] | undefined, value: number) => {
     if (r) for (let y = r[2]; y < r[3]; y++) mask.fill(value, y * width + r[0], y * width + r[1]);
   };
   uvs.forEach((uv, i) => soft[i] && paint(rect(uv), 1));
   uvs.forEach((uv, i) => !soft[i] && paint(rect(uv), 0));
   return mask.includes(1) ? mask : undefined;
+}
+
+/**
+ * Level-0 texels of a `width` by `height` map whose centres a ring's triangles cover in uv (`indices` three a
+ * triangle, or consecutive vertices without them), the sampler's repeat folding them into the map: its drawn outline.
+ * A triangle spanning more than 16 copies of the map covers all of it.
+ */
+export function outlineTexels(
+  uv: Float32Array,
+  indices: ArrayLike<number> | undefined,
+  width: number,
+  height: number,
+): Uint8Array {
+  const mask = new Uint8Array(width * height),
+    count = indices ? indices.length : uv.length / 2,
+    at = (k: number) => (indices ? indices[k] : k) * 2;
+  for (let k = 0; k + 2 < count; k += 3) {
+    const a = at(k),
+      b = at(k + 1),
+      c = at(k + 2),
+      ax = uv[a] * width,
+      ay = uv[a + 1] * height,
+      bx = uv[b] * width,
+      by = uv[b + 1] * height,
+      cx = uv[c] * width,
+      cy = uv[c + 1] * height,
+      area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+    if (!(Math.abs(area) > 0)) continue;
+    const x0 = Math.ceil(Math.min(ax, bx, cx) - 0.5),
+      x1 = Math.floor(Math.max(ax, bx, cx) - 0.5),
+      y0 = Math.ceil(Math.min(ay, by, cy) - 0.5),
+      y1 = Math.floor(Math.max(ay, by, cy) - 0.5);
+    if ((x1 - x0 + 1) * (y1 - y0 + 1) > 16 * width * height) {
+      mask.fill(1);
+      break;
+    }
+    const e = 1e-9 * Math.abs(area);
+    for (let y = y0; y <= y1; y++)
+      for (let x = x0; x <= x1; x++) {
+        const px = x + 0.5,
+          py = y + 0.5,
+          w0 = ((bx - px) * (cy - py) - (by - py) * (cx - px)) * Math.sign(area),
+          w1 = ((cx - px) * (ay - py) - (cy - py) * (ax - px)) * Math.sign(area),
+          w2 = Math.abs(area) - w0 - w1;
+        if (w0 >= -e && w1 >= -e && w2 >= -e)
+          mask[(((y % height) + height) % height) * width + (((x % width) + width) % width)] = 1;
+      }
+  }
+  return mask;
+}
+
+/** A far coverage share (`textures.coverageFar`) for the mips of the texels under its rings' outlines. */
+export interface FarShare {
+  /** Per share: the level-0 texels it applies to (its rings' outlines, only coverage rings drawing them) and its value. */
+  readonly groups: readonly { readonly mask: Uint8Array; readonly share: number }[];
+  /** The first level that rises and the level that reaches the share. */
+  readonly levels: readonly [number, number];
+}
+
+/**
+ * The far coverage shares of `t` over a `width` by `height` base colour map: each distinct share's texels, the drawn
+ * outlines of its rings among the `plain` texels (those only coverage rings draw). Undefined when no ring has one.
+ * @throws RangeError when rings of different shares draw the same texel.
+ */
+export function farShares(
+  t: ScatterTextures,
+  uvs: readonly Float32Array[],
+  indices: readonly (ArrayLike<number> | undefined)[],
+  plain: Uint8Array | undefined,
+  width: number,
+  height: number,
+): FarShare | undefined {
+  const shares = coverageFarRings(t);
+  if (!plain || shares.every((s) => s === undefined)) return undefined;
+  const groups: { mask: Uint8Array; share: number }[] = [];
+  shares.forEach((share, i) => {
+    if (share === undefined || !uvs[i]) return;
+    const outline = outlineTexels(uvs[i], indices[i], width, height);
+    let group = groups.find((g) => g.share === share);
+    if (!group) groups.push((group = { mask: new Uint8Array(width * height), share }));
+    for (let p = 0; p < outline.length; p++) if (outline[p] && plain[p] === 1) group.mask[p] = 1;
+  });
+  for (let p = 0; p < width * height; p++)
+    if (groups.reduce((n, g) => n + g.mask[p], 0) > 1)
+      throw rangeError('Scatter textures.coverageFar: rings with different shares draw the same texels', 'scatter');
+  const live = groups.filter((g) => g.mask.includes(1));
+  return live.length ? { groups: live, levels: [...(t.coverageFarLevels ?? [3, 5])] as [number, number] } : undefined;
 }
 
 /** The cut-off a textures option draws with. */
@@ -249,8 +390,83 @@ function covered(
 /** Plain texels of rows y0..y1 and columns x0..x1 of a level `w` wide (0 without a mask). */
 function plainOut(mask: Uint8Array | undefined, w: number, x0: number, y0: number, x1: number, y1: number): number {
   let n = 0;
-  if (mask) for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) n += mask[y * w + x];
+  if (mask) for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) n += mask[y * w + x] ? 1 : 0;
   return n;
+}
+
+/**
+ * `out` (mip `level` of a coverage map's chain, its plain texels box-filtered) with each far share's texels scaled
+ * toward the share (`textures.coverageFar`): the mean alpha over a share's texels, each weighted by the part of its
+ * level-0 footprint they cover, rises from their level-0 mean `start` to `share` over `levels`, by one alpha scale k
+ * for the level, min(255, a k), found by bisection on its logarithm. Only texels whose footprint is all plain change; a
+ * texel two shares reach takes the one covering more of it. Colour is premultiplied in these texels, so it scales with
+ * the alpha (in linear light) and the drawn colour, divided by the alpha, stays the same. `out` itself is not changed:
+ * the next level filters the unscaled one. Coverage kept by a scale of alpha per mip level: Castano, "Computing Alpha
+ * Mipmaps", 2010; a share set per level in the shader instead (Golus, "Anti-aliased Alpha Test: The Esoteric Alpha To
+ * Coverage", 2017, alpha times 1 + mip x a constant) read 0.75 and 0.70 at mips 5 and 6 where 0.85 was asked on a
+ * conifer spray, the clamp at 1 and the empty texels outside the outline lowering it, where this bisection over the
+ * drawn outline reads 0.850.
+ */
+function farShare(
+  out: Uint8Array<ArrayBuffer>,
+  plainHere: Uint8Array,
+  groups: readonly { share: number; start: number; weight: Float32Array }[],
+  level: number,
+  levels: readonly [number, number],
+): Uint8Array<ArrayBuffer> {
+  const ramp = Math.min(1, (level - levels[0] + 1) / (levels[1] - levels[0] + 1)); // float division: ramp only
+  if (!(ramp > 0)) return out;
+  const n = plainHere.length,
+    owner = new Int8Array(n).fill(-1);
+  for (let p = 0; p < n; p++) {
+    if (plainHere[p] !== 1) continue;
+    let best = 0;
+    groups.forEach((g, i) => {
+      if (g.weight[p] > best) {
+        best = g.weight[p];
+        owner[p] = i;
+      }
+    });
+  }
+  const shown = Uint8Array.from(out);
+  groups.forEach((g, i) => {
+    const want = g.start + (g.share - g.start) * ramp,
+      alpha: number[] = [],
+      weight: number[] = [],
+      at: number[] = [];
+    let total = 0;
+    for (let p = 0; p < n; p++)
+      if (owner[p] === i) {
+        alpha.push(out[p * 4 + 3] / 255);
+        weight.push(g.weight[p]);
+        at.push(p);
+        total += g.weight[p];
+      }
+    if (!(total > 0)) return;
+    const mean = (k: number) => {
+      let s = 0;
+      for (let j = 0; j < alpha.length; j++) s += weight[j] * Math.min(1, alpha[j] * k);
+      return s / total; // float division: mean only
+    };
+    let lo = -8,
+      hi = 8;
+    for (let it = 0; it < 32; it++) {
+      const mid = (lo + hi) / 2; // float division: search only
+      if (mean(2 ** mid) < want) lo = mid;
+      else hi = mid;
+    }
+    const k = 2 ** ((lo + hi) / 2); // float division: search only
+    for (const p of at) {
+      const o = p * 4,
+        a = out[o + 3],
+        b = Math.min(255, Math.round(a * k));
+      if (a === 0 || b === a) continue;
+      const f = b / a; // float division: scale only
+      for (let c = 0; c < 3; c++) shown[o + c] = toSrgb(toLinear[out[o + c]] * f);
+      shown[o + 3] = b;
+    }
+  });
+  return shown;
 }
 
 // Alpha mips keep coverage per block of this many texels a side of each level, against the same area of level 0.
@@ -278,6 +494,7 @@ export function mipChain(
   cut = 0,
   plain?: Uint8Array,
   keep = false,
+  far?: FarShare,
 ): MipChain {
   if (!(width > 0 && height > 0 && data.length === width * height * 4))
     throw rangeError('Scatter texture data must hold width x height RGBA texels', 'scatter');
@@ -288,7 +505,7 @@ export function mipChain(
   if (flatSum && plain)
     for (let y = 0; y < height; y++)
       for (let x = 0, row = 0; x < width; x++) {
-        row += plain[y * width + x];
+        row += plain[y * width + x] ? 1 : 0;
         flatSum[(y + 1) * (width + 1) + x + 1] = flatSum[y * (width + 1) + x + 1] + row;
       }
   const plainIn = (x0: number, y0: number, x1: number, y1: number) =>
@@ -310,9 +527,26 @@ export function mipChain(
     h = height,
     step = 1,
     // This level's plain texels: every level-0 texel under it plain.
-    flat = flatSum ? plain : undefined;
+    flat = flatSum || (far && kind === 'color') ? plain : undefined,
+    // The level the box filter reads next: the far share scales a copy, so no level is filtered from a scaled one.
+    prev = levels[0];
+  // Each far share's level-0 mean alpha over its texels, and its texels' weight at the current level (the share of a
+  // texel's level-0 footprint they cover, box-filtered as the alpha is).
+  const farGroups =
+    far && kind === 'color' && plain
+      ? far.groups.map((g) => {
+          let n = 0,
+            a = 0;
+          for (let p = 0; p < width * height; p++)
+            if (g.mask[p]) {
+              n++;
+              a += levels[0][p * 4 + 3];
+            }
+          return { share: g.share, start: n ? a / (255 * n) : 0, weight: Float32Array.from(g.mask) }; // float division: share only
+        })
+      : undefined;
   while (w > 1 || h > 1) {
-    const src = levels[levels.length - 1],
+    const src = prev,
       nw = Math.max(1, w >> 1),
       nh = Math.max(1, h >> 1),
       out = new Uint8Array(nw * nh * 4);
@@ -343,10 +577,20 @@ export function mipChain(
       next = new Uint8Array(nw * nh);
       for (let y = 0; y < nh; y++)
         for (let x = 0; x < nw; x++) {
-          let all = 1;
+          // Plain (1) when none under it is a cut ring's and one is a coverage ring's; unreached (2) when none is any
+          // ring's. Only a cut ring's (0) take the cut's rescale: a texel half a coverage ring's and half unreached
+          // took it, and so did the unreached ones beside it that the next level filters, so the side texels of a
+          // spray ending inside its region read 255 or 0 at mip 5 instead of their mean coverage
+          // (KB-SCATTER-MIPSTRADDLE1). Unreached texels count in no block's coverage, as plain ones do not.
+          let cutIn = false,
+            softIn = false;
           for (let dy = 0; dy < 2; dy++)
-            for (let dx = 0; dx < 2; dx++) all &= flat[Math.min(h - 1, y * 2 + dy) * w + Math.min(w - 1, x * 2 + dx)];
-          next[y * nw + x] = all;
+            for (let dx = 0; dx < 2; dx++) {
+              const v = flat[Math.min(h - 1, y * 2 + dy) * w + Math.min(w - 1, x * 2 + dx)];
+              cutIn ||= v === 0;
+              softIn ||= v === 1;
+            }
+          next[y * nw + x] = cutIn ? 0 : softIn ? 1 : 2;
         }
     }
     if (sum) {
@@ -388,7 +632,24 @@ export function mipChain(
               if (!next?.[y * nw + x]) out[i] = Math.min(255, Math.round(out[i] * scale));
         }
     }
-    levels.push(out);
+    let shown = out;
+    if (farGroups && next && far) {
+      for (const g of farGroups) {
+        const wt = new Float32Array(nw * nh);
+        for (let y = 0; y < nh; y++)
+          for (let x = 0; x < nw; x++) {
+            let s = 0;
+            for (let dy = 0; dy < 2; dy++)
+              for (let dx = 0; dx < 2; dx++)
+                s += g.weight[Math.min(h - 1, y * 2 + dy) * w + Math.min(w - 1, x * 2 + dx)];
+            wt[y * nw + x] = s / 4;
+          }
+        g.weight = wt;
+      }
+      shown = farShare(out, next, farGroups, levels.length, far.levels);
+    }
+    levels.push(shown);
+    prev = out;
     w = nw;
     h = nh;
     flat = next;
@@ -446,17 +707,21 @@ export function uploadChain(d: GPUDevice, chain: MipChain, format: GPUTextureFor
 export function premultiplied(data: Uint8Array | Uint8ClampedArray, plain: Uint8Array): Uint8Array {
   const out = Uint8Array.from(data);
   for (let i = 0; i < plain.length; i++)
-    if (plain[i]) {
+    if (plain[i] === 1) {
       const a = out[i * 4 + 3] / 255;
       for (let c = 0; c < 3; c++) out[i * 4 + c] = toSrgb(toLinear[out[i * 4 + c]] * a);
     }
   return out;
 }
 
-/** The three maps' mip chains (a default 1x1 texel for a map not given). */
+/**
+ * The three maps' mip chains (a default 1x1 texel for a map not given); `indices` (three a triangle per ring) give the
+ * rings' drawn outlines for `coverageFar`.
+ */
 export function chainsOf(
   t: ScatterTextures,
   uvs: readonly Float32Array[] = [],
+  indices: readonly (ArrayLike<number> | undefined)[] = [],
 ): { base: MipChain; normal: MipChain; orm: MipChain } {
   const make = (image: ScatterImage | undefined, kind: 'color' | 'normal' | 'data', fallback: number[]) => {
     if (!image) return { width: 1, height: 1, levels: [Uint8Array.from(fallback)] };
@@ -464,7 +729,16 @@ export function chainsOf(
     if (kind !== 'color')
       return mipChain(p.data, p.width, p.height, kind, 0, undefined, kind === 'normal' && (t.edgeFade ?? false));
     const plain = plainTexels(uvs, coverageRings(t), p.width, p.height);
-    return mipChain(plain ? premultiplied(p.data, plain) : p.data, p.width, p.height, kind, cutoffOf(t), plain);
+    return mipChain(
+      plain ? premultiplied(p.data, plain) : p.data,
+      p.width,
+      p.height,
+      kind,
+      cutoffOf(t),
+      plain,
+      false,
+      farShares(t, uvs, indices, plain, p.width, p.height),
+    );
   };
   return {
     base: make(t.baseColor, 'color', [255, 255, 255, 255]),
