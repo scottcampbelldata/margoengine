@@ -7,6 +7,7 @@ import test from 'node:test';
 import {
   BRICK,
   CLAY,
+  CONCRETE,
   ELM,
   FIR,
   GRAVELLY_EARTH,
@@ -19,8 +20,11 @@ import {
   POTTERS_CLAY,
   ROUND_SHOT,
   SETTLED_EARTH,
+  ballisticLimit,
+  concrete,
   flightModel,
   medium,
+  passageTime,
   penetration,
   residualSpeed,
   stepFlight,
@@ -140,6 +144,58 @@ test("Roberts' 24-pounder at 100 yards (held out): oak and old parapet earth ins
     `rubble: ${rock.toFixed(2)} to ${good.toFixed(2)} m`,
   );
   assert.ok(good < 3 * ft && 3 * ft < brick, `brick: ${good.toFixed(2)} to ${brick.toFixed(2)} m`);
+});
+
+// The cavity-expansion alternative (Forrestal and Luk 1992, the spherical cavity in a locking Mohr-Coulomb soil): a
+// round nose meets N B rho V^2 with N = 1/2 and B = 1.2 for soil (Forrestal et al., SAND92-1948C, 1992). Given
+// Didion's own strength (its best case) and a density of 1,100 kg/m^3, the loosest clay soil NRCS lists (its ideal
+// bulk density for clays, under 1.10 g/cm^3), it still reads about half the measured depths: the Metz law stays the
+// best published law for round shot in earth, at both fidelities (docs/limits.md).
+const RHO = 1100;
+const cavityExpansion = (m) => medium(`${m.name} by cavity expansion`, m.strength, 0.5 * 1.2 * RHO);
+const rmsOf = (e) => Math.sqrt(e.reduce((s, x) => s + x * x, 0) / e.length);
+
+test('cavity expansion misses Saint-Julien by 35 to 49% and Roberts by 35%, where the Metz law misses by 3% and 10%', () => {
+  // Didion's beta is what N B rho would need a soil of 450 to 690 kg/m^3 for: under half any soil's density.
+  for (const m of [CLAY, MADE_EARTH, GRAVELLY_EARTH, SETTLED_EARTH]) assert.ok(m.inertia / 0.6 < 700, m.name);
+  const rows = SAINT_JULIEN.filter(([, v]) => v > 150),
+    metz = rows.map(([b, v, p]) => penetration(CLAY, b, v).depth / p - 1),
+    ce = rows.map(([b, v, p]) => penetration(cavityExpansion(CLAY), b, v).depth / p - 1);
+  assert.ok(rmsOf(metz) < 0.04, `Metz law: rms ${(100 * rmsOf(metz)).toFixed(1)}%`);
+  assert.ok(
+    ce.every((e) => e < -0.34 && e > -0.5) && rmsOf(ce) > 10 * rmsOf(metz),
+    `cavity expansion: ${ce.map((e) => (100 * e).toFixed(0)).join(', ')}%`,
+  );
+  // Roberts' old parapet earth (held out of both), the 24-pounder at 100 yards as in the test above.
+  const shot = { mass: 24.25 * 0.45359237, diameter: 5.68 * 0.0254 };
+  const f = flightModel({ ...shot, drag: ROUND_SHOT });
+  const s = new Float64Array([0, 1.5, 0, 1870 * 0.3048, 0, 0, 0]);
+  while (s[0] < 100 * 0.9144) stepFlight(f, s, 1e-3);
+  const v = Math.hypot(s[3], s[4], s[5]),
+    want = 8.5 * 0.3048,
+    a = penetration(SETTLED_EARTH, shot, v).depth / want - 1,
+    b = penetration(cavityExpansion(SETTLED_EARTH), shot, v).depth / want - 1;
+  assert.ok(Math.abs(a) < 2 * SCATTER && Math.abs(a) < 0.11, `Metz law: ${(100 * a).toFixed(1)}%`);
+  assert.ok(b < -2 * SCATTER && b < -0.34, `cavity expansion: ${(100 * b).toFixed(1)}%`);
+});
+
+test("the Metz media and concrete take the same law at 'high' and 'fast', bit for bit", () => {
+  const MEDIA = [OAK, ELM, FIR, POPLAR, MASONRY, MIDDLING_MASONRY, BRICK, LIMESTONE];
+  MEDIA.push(GRAVELLY_EARTH, SETTLED_EARTH, MADE_EARTH, CLAY, POTTERS_CLAY, CONCRETE, concrete(13.5e6, 2000));
+  const round = { mass: 12.01, diameter: 0.1485 },
+    pointed = { mass: 0.5, diameter: 0.0254, crh: 3 };
+  for (const m of MEDIA)
+    for (const shot of [round, pointed])
+      for (const v of [0, 20, 150, 400, 800]) {
+        const [h, f] = ['high', 'fast'].map((t) => [
+          ...Object.values(penetration(m, shot, v, t)),
+          residualSpeed(m, shot, v, 0.05, t),
+          residualSpeed(m, shot, v, 0.5, t),
+          v > 0 ? passageTime(m, shot, v, v / 2, t) : 0,
+          ballisticLimit(m, shot, v / 1000, t),
+        ]);
+        for (const [i, x] of h.entries()) assert.ok(Object.is(x, f[i]), `${m.name} at ${v} m/s, word ${i}`);
+      }
 });
 
 test('depth, time and the speed left agree with the law stepped through the medium', () => {

@@ -129,6 +129,22 @@ test('ballistics kernel strikes: every law keeps the TypeScript bits on 1, 2 and
   }
 });
 
+test("ballistics kernel strikes: the Metz media and concrete give the same bits at 'high' and 'fast'", async () => {
+  using kernel = await loadBallisticsKernel();
+  const same = [
+    { law: 'penetration', target: OAK, shot: ball, speed: 400 },
+    { law: 'penetration', target: CONCRETE, shot: pointed, speed: 600 },
+    { law: 'residualSpeed', target: GRAVELLY_EARTH, shot: ball, speed: 450, thickness: 0.4 },
+    { law: 'passageTime', target: CONCRETE, shot: pointed, speed: 700, left: 650 },
+    { law: 'ballisticLimit', target: OAK, shot: pointed, thickness: 0.2 },
+  ];
+  const [high, fast] = ['high', 'fast'].map((fidelity) => kernel.strikes(same.map((q) => ({ ...q, fidelity }))));
+  for (const [i, r] of high.entries()) {
+    const [a, b, c] = [words(r), words(fast[i]), words(reference(same[i]))];
+    for (const [k, x] of a.entries()) assert.ok(Object.is(x, b[k]) && Object.is(x, c[k]), `${same[i].law} word ${k}`);
+  }
+});
+
 test('ballistics kernel strikes: a strike its law refuses is refused with that law’s coded error', async () => {
   using kernel = await loadBallisticsKernel();
   const refused = [

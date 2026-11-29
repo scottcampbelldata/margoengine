@@ -22818,6 +22818,15 @@ samples, and the drag step for a kernel body, v / (1 + c dt), which is the close
 - D. J. Frew, S. J. Hanchak, M. L. Green and M. J. Forrestal, "Penetration of concrete targets with ogive-nose steel
   rods", Int. J. Impact Eng. 21(6), 489-497, 1998: S = 82.6 fc^-0.544, known through later papers' restatements and
   used only as the published model the held-out firings are compared against.
+- M. J. Forrestal and V. K. Luk, "Penetration into soil targets", Int. J. Impact Eng. 12(3), 427-444, 1992 (BREAK-05,
+  2026-11-29, not read: a paywall), known through Forrestal et al., SAND92-1948C, 1992,
+  https://www.osti.gov/servlets/purl/6721599, which gives its spherical cavity-expansion law's B = 1.2 for soil
+  targets. Used only as the physics alternative that tests/ballistics-penetration.test.js ("cavity expansion misses")
+  compares against the Metz firings: a round nose's N B rho V^2, N = 1/2, with Didion's strength term.
+- USDA NRCS, "Bulk Density", Soil Quality Indicators sheet,
+  https://www.nrcs.usda.gov/sites/default/files/2023-01/Soil%20Quality-Indicators-Bulk%20Density.pdf (public
+  domain), known through its search snippet: the ideal bulk density for clay soils, under 1.10 g/cm^3, taken as the
+  loosest clay soil (the density most favourable to the cavity-expansion alternative). One number; nothing copied.
 - G. Birkhoff, G. D. Birnbaum and others, "Ricochet off water", Applied Mathematics Panel memorandum 42.4M, 1944,
   and W. Johnson and S. R. Reid, "Ricochet of spheres off water", J. Mech. Eng. Sci. 17(2), 71-81, 1975 (BREAK-05,
   2026-11-29): the undisturbed surface, the pressure rho u^2 / 2 on each wetted element moving into the water at

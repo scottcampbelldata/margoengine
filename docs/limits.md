@@ -13619,7 +13619,7 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   of the elastic wave over gamma (480 m/s in 6061) the elastic term is continued analytically, not solved for a
   plastic shock. Only 6061-T6511 is shipped (`AL_6061_T6511`); any metal with measured constants may be passed.
   Strikes 0 to 2,000 m/s in the full law, to 1,000 m/s in the fast one.
-- **Strike tiers: two laws for a plate only so far (2026-11-29).** `fidelity` (`'high'`, the default, or `'fast'`)
+- **Strike tiers (2026-11-29).** `fidelity` (`'high'`, the default, or `'fast'`)
   picks a plate's full cavity law or its fitted closed form in `penetration`, `residualSpeed`, `passageTime`,
   `ballisticLimit`, a `BallisticsSolver` and a kernel strike. At `'fast'` a depth and its time are within e / (1 - e)
   of the full law's, e the closed form's largest miss of the full force below the striking speed (0.121 for the APM2,
@@ -13637,8 +13637,21 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   into the medium, the speed along the surface held): 1 / sqrt(10 sigma) rad off water without gravity, exactly; it
   is within tan(theta_c) + g d / (v sin theta_c)^2 of the glance law's (d at most a diameter), measured 1.4 to 2.8%
   off water and 4.6 to 12% on ground, and 14% off the sea at 30 m/s, where gravity leaves the slow ball rolling on.
-  The Metz media and concrete have one law each, taken at both tiers, until their second tier lands (BREAK-05
-  point 1).
+  The Metz media and concrete take one law at both tiers, bit for bit, because it is the best published law for
+  them (tests/ballistics-penetration.test.js and tests/ballistics-kernel-strikes.test.js, "the same law at 'high' and
+  'fast'"). Round shot in wood, earth and masonry: Didion's Metz law (Poncelet's form, Didion 1860). The physics
+  alternative, spherical cavity expansion in a locking Mohr-Coulomb soil (Forrestal and Luk, Int. J. Impact Eng. 12,
+  427-444, 1992), gives a round nose N B rho V^2 with N = 1/2 and B = 1.2 for soil (Forrestal et al., SAND92-1948C,
+  1992). Even with Didion's own strength term and a density of 1,100 kg/m^3, the loosest clay soil NRCS lists (its
+  ideal bulk density for clays, under 1.10 g/cm^3), it reads 35 to 49% shallow on the eleven Saint-Julien rows above
+  150 m/s and 35% shallow on Roberts' parapet earth (held out). The Metz law misses them by 3.4% rms and 9.8%
+  (tests/ballistics-penetration.test.js, "cavity expansion misses"). Didion's beta would need a soil of 450 to
+  690 kg/m^3, under half any soil's density. Concrete: the law is Forrestal et al.'s (Int. J. Impact Eng. 15,
+  395-405, 1994), sigma = S fc + N B rho V^2 with B = 1 from cavity expansion and an empirical S, since cavity
+  expansion's own strength term reads short of the firings. That is the form Frew, Hanchak, Green and Forrestal
+  (Int. J. Impact Eng. 21, 489-497, 1998) refit over more series, and it meets the four held-out series inside one
+  firing's scatter. Above 800 m/s no held-out data exists for it, because a steel nose erodes there: a strike up to
+  1,000 m/s is still worked by the same law, unvalidated past 800.
 - **A flat or round nose into a metal plate is not modelled (2026-11-29).** A blunt nose punches a plug and bends the
   plate rather than opening a hole: Forrestal and Hanchak's flat-nosed 30 mm rods (1.56 kg and 0.52 kg) through HY-100
   plates 5.3 and 10.5 mm thick perforate at about 100, 125 and 180 m/s (SAND98-0064C, 1998), with global bending
