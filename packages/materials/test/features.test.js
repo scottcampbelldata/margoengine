@@ -690,6 +690,14 @@ test('the eye carries its centre and axis along a follow matrix and reads an iri
   assert.throws(() => eye({ irisMapRadius: 0.6 }), RangeError);
 });
 
+test('an iris picture keeps its own colour: the grey blue tint is only for the drawn fibres', () => {
+  // Scott's CC old man: his grey green hazel iris map times the default grey blue drew a saturated, even blue.
+  const map = { bind: () => undefined };
+  assert.deepEqual(eye({ irisMap: map }).irisColor, [1, 1, 1]);
+  assert.deepEqual(eye().irisColor, [0.16, 0.3, 0.42]);
+  assert.deepEqual(eye({ irisMap: map, irisColor: [0.5, 0.4, 0.3] }).irisColor, [0.5, 0.4, 0.3]);
+});
+
 test('a mesh-axis hair direction turns with a follow matrix, so skinned strands turn with their joint', () => {
   // A fake device that keeps what the hair uploads: the turned direction, four floats.
   const written = [],

@@ -66,7 +66,10 @@ export interface EyeOptions {
    * the map). Character Creator's eye maps hold the iris in the middle eighth: 0.123.
    */
   irisMapRadius?: number;
-  /** Linear colour of the iris, three numbers; it multiplies `irisMap`. Live on the feature. Default a grey blue. */
+  /**
+   * Linear colour of the iris, three numbers; it multiplies `irisMap`. Live on the feature. Default a grey blue, or
+   * white with an `irisMap` (the picture holds its own colour).
+   */
   irisColor?: readonly [number, number, number];
   /**
    * The white of the eye as a picture (sRGB), drawn on the eyeball by the eye's own frame: u runs round the eye's axis
@@ -443,7 +446,8 @@ export function eye(options: EyeOptions = {}): EyeFeature {
       axis: [...look],
       center: [...center],
     }),
-    irisColor: [...(options.irisColor ?? [0.16, 0.3, 0.42])],
+    // A picture holds its own colour: the grey blue tint is for the drawn fibres only.
+    irisColor: [...(options.irisColor ?? (irisMap ? [1, 1, 1] : [0.16, 0.3, 0.42]))],
     get pupil() {
       return pupil;
     },

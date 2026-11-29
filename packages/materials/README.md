@@ -1452,7 +1452,7 @@ const bare = eye({lid: false, lowerLid: false}); // an eyeball on its own
 | `scleraMap` | The white of the eye as a picture, drawn in the eye's own frame (u round the axis from its right toward its up, v from the cornea's pole back, as `scleraTexture` bakes it), so it turns with `follow` (default none) |
 | `scleraNormalMap` | Tangent-space normals in the same layout, turning with the eye too (default none) |
 | `scleraNormalScale` | Strength of `scleraNormalMap`, 0 to 2 (default 1) |
-| `irisColor` | Linear colour of the iris; it multiplies `irisMap`. Live on the feature (default a grey blue) |
+| `irisColor` | Linear colour of the iris; it multiplies `irisMap`. Live on the feature (default a grey blue, or white with an `irisMap`: the picture holds its own colour) |
 | `pupil` | Pupil radius as a share of the iris's radius, above 0, below 1. Live on the feature (default 0.3) |
 | `irisRadius` | Iris radius as a share of the eyeball's radius (default 0.49) |
 | `depth` | How far the iris sits behind the front of the eyeball, as a share of its radius (default 0.3, 3.6 mm of 12; 0.25 before 2026-11-18) |
