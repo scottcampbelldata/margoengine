@@ -5331,6 +5331,45 @@ law within the derived tan(theta_c) + g d / (v sin theta_c)^2 on water and groun
 the kernel keeps the TypeScript bits at both tiers (tests/ballistics-kernel-strikes.test.js). Still open in point 1:
 the high tier for the Metz media and concrete.
 
+2026-11-29, B5l (ead6af0ca5): **point 1, last piece: the Metz media and concrete keep one law at both tiers.**
+Research for a second law found none stronger. Spherical cavity expansion in a locking Mohr-Coulomb soil (Forrestal and
+Luk 1992; B = 1.2 for soil, SAND92-1948C) gives a round nose N B rho V^2 = 0.6 rho, 1.6 to 2.4 times Didion's measured
+beta even at the loosest clay soil's 1,100 kg/m^3 (NRCS): given Didion's own strength it reads 35 to 49% shallow on
+the eleven Saint-Julien rows above 150 m/s and 35% on Roberts' parapet earth (held out), where the Metz law misses by
+3.4% rms and 9.8% (tests/ballistics-penetration.test.js, "cavity expansion misses"). Concrete's law is already the best
+published one (Forrestal et al. 1994, B = 1 from cavity expansion and an empirical S; Frew et al. 1998's refit), held
+out on four series; above 800 m/s no held-out data exists (the nose erodes), recorded in docs/limits.md. Building the
+cavity-expansion tier was weighed with the coordinator and dropped: it would fail point 2. The option takes both values
+for these media and gives the same bits (tests/ballistics-penetration.test.js, "the same law at 'high' and 'fast'";
+tests/ballistics-kernel-strikes.test.js, "the Metz media and concrete give the same bits").
+
+2026-11-29, **BREAK-05 DONE, 8 of 8.** Each point, its commits and its tests (packages/physics/tests):
+1. Tiers behind one option, `StrikeFidelity` ('high' default, 'fast'): the option and a plate's two laws
+   (a9f42fdf74; ballistics-plate.test.js, coupling/ballistics-impacts.test.js), the glance law's two (a04886cbd1;
+   ballistics-ricochet.test.js "fast: ..."), one law at both for the Metz media and concrete, the best published
+   (ead6af0ca5; ballistics-penetration.test.js "cavity expansion misses", "the same law at 'high' and 'fast'").
+2. Validated, held out: Didion's tables and the Metz firings, Roberts' 24-pounder held out (26eb8b13b5;
+   ballistics-penetration.test.js); Forrestal's concrete, four of six series held out (7f7f09d664;
+   ballistics-pointed.test.js); plates, Ryan et al.'s APM2 firings held out (8c29a37a95; ballistics-plate.test.js);
+   ricochet against Birkhoff's critical angle and Roberts' rules (8cf16d859c; ballistics-ricochet.test.js).
+3. Broader than any rival (none has terminal ballistics): wood, earth, masonry, concrete, plates, ricochet, the
+   ground and planks (7f7f09d664, 8c29a37a95, ad18d8ec08).
+4. Coupled both ways: `ballistics:impacts` to BREAK-01 and `fragments` back, momentum through `bodyImpulses`
+   (87c635136d; coupling/ballistics.test.js, coupling/ballistics-impacts.test.js); strikes recorded, plank turns, a
+   lodged shot carried (ad18d8ec08; coupling/ballistics-strikes.test.js).
+5. Robust: every argument out of range refused with a coded error (26eb8b13b5 onward; the "refused" cases of
+   ballistics-penetration, -pointed, -plate and -ricochet.test.js); a grazing ball ends in bounded steps
+   (fc78585871; ballistics-ricochet.test.js).
+6. Scale: strikes in the Rust ballistics kernel, bit for bit on 1, 2 and 4 participants, work counted
+   (83a9098c10; ballistics-kernel-strikes.test.js, coupling/ballistics-kernel.test.js).
+7. Directable: placed strikes, a shot laid to strike a placed target at a placed time (be066e1045;
+   ballistics-placed.test.js).
+8. Honest: docs/limits.md states each law's range and what it does not do (no spall, no blunt-nose plugging, concrete
+   unvalidated past 800 m/s, one law at both tiers for the Metz media and concrete), last ead6af0ca5.
+Extras: the quick start and three.js note in the README, `examples/physics-ballistics.html` showing each strike, and
+the `BallisticsDebug` source drawing the strike records for `physics/debug-view` (8a1f24ea84;
+ballistics-debug.test.js).
+
 ### EARTH-06 note: strikes and secondaries, added by Physics D (2026-11-29), owner Lane C
 
 Added beside the CraterSolver, nothing of it changed (the same replay hash):
