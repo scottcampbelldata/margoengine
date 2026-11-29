@@ -3487,8 +3487,9 @@ No test compares the rod with a measurement: a towed or current-loaded cable, a 
 - Robustness fixed on the way: a taut or stretched pinned rod at 30 to 2,400 steps a second (4e4f299074, de3a5f7593,
   KB-PHYS-RODSTRING1); the tree's springs keep their energy (bd71dcfe8b, KB-PHYS-RODENERGY1); large loads on light links
   (3e63d70916, KB-PHYS-TREELOAD1); each with its regression test in `tests/rod.test.js`.
-- Not in this row: an example page for P7 (`docs/physics-parity-bar.md`), whose Part 2 bar also asks for one; the
-  three.js migration note is in the README.
+- P7's Part 2 extras: the example page `examples/test-pages/rods.html` (a rope with a crate, a strumming cable, a mooring
+  line and a capstan; `node scripts/test-pages-browser.mjs --page=rods` passes all five buttons on WebGPU and WebGL2), the
+  `physics_ammo_rope` migration note and the debug view in the README; speed waits for the quiet speed phase.
 
 ## Pass 5, 2026-11-27 (`main` at 85c25e4af)
 
