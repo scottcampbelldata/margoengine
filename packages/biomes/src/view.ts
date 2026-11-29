@@ -193,7 +193,13 @@ export const VIEW_LAYERS = Object.freeze([
  * say (Grunewald et al. 2013 and Revuelto et al. 2014 find northness, Sx and curvature the strongest terrain
  * predictors of late snow depth, after elevation). Integer only.
  */
-function shelterOf(slope: number, aspect: number, exposure: number, curvature: number, warm: readonly number[]): number {
+function shelterOf(
+  slope: number,
+  aspect: number,
+  exposure: number,
+  curvature: number,
+  warm: readonly number[],
+): number {
   const sc = sincos(aspect * 65536, [0, 0]),
     c = clampInt(Math.floor((sc[0] * warm[0] + sc[1] * warm[1]) / ONE), -ONE, ONE),
     heat = Math.floor((c * Math.min(ONE, divFloor(Math.max(0, slope) * ONE, 148))) / ONE), // tan 30 = 148 / 256
@@ -323,7 +329,12 @@ function weightsInto(world: BiomeWorld, tile: BiomeTile, materials: readonly str
   const data: Record<string, ArrayLike<number>> = {};
   for (const name of RULE_FIELDS) data[name] = tile.layer(name)?.data ?? new Int32Array(n);
   if (rules.some((b) => b.some((g) => g.dims.some((d) => d.layer === 'shelter'))))
-    data.shelter = shelterInto(data, tile.layer('aspect')?.data ?? new Int32Array(n), world.climate.warm, new Int32Array(n));
+    data.shelter = shelterInto(
+      data,
+      tile.layer('aspect')?.data ?? new Int32Array(n),
+      world.climate.warm,
+      new Int32Array(n),
+    );
   const sums = new Int32Array(STRIDE),
     share = new Int32Array(STRIDE);
   for (let k = 0; k < n; k++) {
@@ -449,7 +460,13 @@ export function overviewRows(
       data.coldest[0] = Math.round(s.coldest * 100);
       data.warmest[0] = Math.round(s.warmest * 100);
       data.exposure[0] = Math.round(s.exposure * 255);
-      data.shelter[0] = shelterOf(data.slope[0], Math.round((s.aspect * 65536) / 360) << 16 >> 16, data.exposure[0], 0, warm); // float division: degrees to stored
+      data.shelter[0] = shelterOf(
+        data.slope[0],
+        (Math.round((s.aspect * 65536) / 360) << 16) >> 16,
+        data.exposure[0],
+        0,
+        warm,
+      ); // float division: degrees to stored
       sums.fill(0);
       for (let b = 0; b < s.biomes.length; b++)
         addBiome(rules[ids.indexOf(s.biomes[b])], data, 0, Math.round(s.weights[b] * ONE), sums, share);
@@ -712,7 +729,7 @@ function cellNoise(seed: number, x: number, y: number, cells: number): number {
   return a + (b - a) * sy;
 }
 
-declare const GPUTextureUsage: { TEXTURE_BINDING: number; COPY_DST: number };
+declare const GPUTextureUsage: { TEXTURE_BINDING: number; COPY_DST: number; COPY_SRC: number };
 /** Texels of a view tile copied in per step (rows of it): 16 kB per texture, tens of microseconds. */
 const BAND = 4096;
 /** Views attached so far (each registers a uniquely named per-frame plugin). */
@@ -995,7 +1012,8 @@ export class BiomeView implements Disposable {
       textures(device) {
         const usage = GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
           size = [view.#width, view.#depth],
-          height = device.createTexture({ size, format: 'r32float', usage }),
+          // COPY_SRC too: a GroundChange (crater, flood, slide) reads the ground's base back from this heightmap.
+          height = device.createTexture({ size, format: 'r32float', usage: usage | GPUTextureUsage.COPY_SRC }),
           weights = view.#weights.map(() => device.createTexture({ size, format: 'rgba8unorm', usage })),
           layers = device.createTexture({
             size: [1 << (pixels[0].length - 1), 1 << (pixels[0].length - 1), layerKeys.length],

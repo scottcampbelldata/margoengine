@@ -516,6 +516,8 @@ interface BallisticsKernel {
     readonly threads: number;
     step(models: readonly FlightModel[], states: Float64Array, dt: number, wind?: BallisticsKernelWind): Uint32Array;
     workCounts(): BallisticsWorkCounts | undefined;
+    strikes(requests: readonly StrikeRequest[]): StrikeResult[];
+    strikeWorkCounts(): StrikeWorkCounts | undefined;
     close(): void;
     [Symbol.dispose](): void;
 }
@@ -2423,6 +2425,33 @@ interface StepContext {
     readonly seed: number;
     readonly inputs: ReadonlyMap<string, Port>;
     readonly cell: Cell;
+}
+
+type StrikeLaw = 'penetration' | 'residualSpeed' | 'passageTime' | 'ballisticLimit' | 'plateResidualSpeed' | 'plateBallisticLimit' | 'ricochet' | 'passage';
+
+interface StrikeLawWork {
+    readonly strikes: number;
+    readonly evaluations: number;
+}
+
+interface StrikeRequest {
+    readonly law: StrikeLaw;
+    readonly target: Medium;
+    readonly shot: Shot;
+    readonly speed?: number;
+    readonly left?: number;
+    readonly thickness?: number;
+    readonly angle?: number;
+    readonly gravity?: number;
+    readonly air?: number;
+}
+
+type StrikeResult = number | Penetration | Passage;
+
+interface StrikeWorkCounts {
+    readonly threads: number;
+    readonly laws: Readonly<Record<StrikeLaw, StrikeLawWork>>;
+    readonly workers: readonly Readonly<Record<StrikeLaw, StrikeLawWork>>[];
 }
 
 type Vec3 = readonly [number, number, number];

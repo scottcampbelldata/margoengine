@@ -1044,6 +1044,48 @@ test('a shelter ground rule puts firn on north-facing slopes and none on south-f
   assert.ok(at(0, -120) > 110, `overview: firn on the north slope (${at(0, -120)})`);
   assert.equal(at(0, 120), 0, 'overview: none on the south slope');
   // Exposure is a ground rule too (validated, read from the tile's layer).
-  assert.doesNotThrow(() => defineBiome({ id: 'lee', climate: {}, ground: [{ material: 'firn', exposure: [null, 0.45] }] }));
-  assert.throws(() => defineBiome({ id: 'bad', climate: {}, ground: [{ material: 'firn', shelter: [0.8, 0.2] }] }), RangeError);
+  assert.doesNotThrow(() =>
+    defineBiome({ id: 'lee', climate: {}, ground: [{ material: 'firn', exposure: [null, 0.45] }] }),
+  );
+  assert.throws(
+    () => defineBiome({ id: 'bad', climate: {}, ground: [{ material: 'firn', shelter: [0.8, 0.2] }] }),
+    RangeError,
+  );
+});
+
+test('regression: the view heightmap is r32float with COPY_SRC and COPY_DST, so a GroundChange (the Fauld crater) can attach to it', async () => {
+  const usage = globalThis.GPUTextureUsage;
+  globalThis.GPUTextureUsage = { COPY_SRC: 1, COPY_DST: 2, TEXTURE_BINDING: 4 };
+  const world = await BiomeWorld.create({ size: [512, 512] }),
+    textures = [],
+    device = {
+      limits: { maxTextureDimension2D: 8192 },
+      createTexture(descriptor) {
+        const texture = { descriptor, destroy() {} };
+        textures.push(texture);
+        return texture;
+      },
+      queue: { writeTexture() {} },
+    },
+    engine = {
+      backend: 'webgpu',
+      gpu: device,
+      camera: { position: [0, 0, 0] },
+      use() {},
+      removePlugin() {},
+      sceneOf: () => undefined,
+    };
+  let view;
+  try {
+    view = await BiomeView.attach(engine, world, { objects: false, water: false, radius: 50, textureResolution: 16 });
+    view.terrain.options.textures(device);
+    const heights = textures.filter((t) => t.descriptor.format === 'r32float');
+    assert.equal(heights.length, 1);
+    // The usage GroundChange checks before it reads the ground's base back (terrain/ground-change.ts).
+    assert.equal(heights[0].descriptor.usage & 3, 3);
+  } finally {
+    globalThis.GPUTextureUsage = usage;
+    view?.dispose();
+    world.dispose();
+  }
 });
