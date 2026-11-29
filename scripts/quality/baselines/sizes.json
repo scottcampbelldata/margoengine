@@ -15638,6 +15638,12 @@
     },
     {
       "date": "2026-11-28",
+      "commit": "sea12-native-hydrostatics",
+      "reason": "@margoengine/physics/loads 84,447 to 87,534 B gzip (both measured on this tree), ceiling 86,804 to 90,161 B: SEA-12 native hydrostatics of many bodies. The LoadSolver packs each compact body's pose into the Rust/Wasm loads kernel's batch (meshes, ellipsoids, capsules), reads the rows back, binds the shared native phase pool for 1 to 8 threads and counts the work; the pose every load is taken at became one function both paths call. The packing lives in the solver because it shares the pose and the carried water's gradient with the TypeScript path it must equal bit for bit; a separate entry would duplicate that pose code. The kernel itself is the existing lazily loaded loads-kernel.wasm (7,761 to 17,784 B raw). Core and Stage are unchanged.",
+      "grew": 1
+    },
+    {
+      "date": "2026-11-28",
       "commit": "sound02-native-room-pressure",
       "reason": "SOUND-02: room-sound 5350 to 9125 B gzip (ceiling 5606 to 9399), lava 9794 to 9846 B gzip (ceiling 9824 to 10142), lightning 9037 to 9092 B gzip (ceiling 9072 to 9365). Room sound gains coded input and derived-output handling, accepted-state staging and optional native barrier and work receipt support. A separate room entry would duplicate geometry and world-port bindings. The lava and lightning figures include the extra room pressure label in the existing shared worker pool. Another copy of the worker transport would cost more bytes. Each lazy acoustic variant measures 2,717 B raw and 1,393 B gzip. Core and Stage gain zero bytes.",
       "grew": 3
@@ -17217,7 +17223,7 @@
     "@margoengine/physics/legged": 14330,
     "@margoengine/physics/life": 10346,
     "@margoengine/physics/lightning": 9086,
-    "@margoengine/physics/loads": 86804,
+    "@margoengine/physics/loads": 90161,
     "@margoengine/physics/locomotion": 10015,
     "@margoengine/physics/meshfiles": 2857,
     "@margoengine/physics/modal-sound": 12333,

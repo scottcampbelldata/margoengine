@@ -20317,6 +20317,17 @@ twist that moves from a wrist into its forearm; the shared budget of a spine reg
 a motion as its largest source value rounded up to 5 degrees plus an allowance; a region's range shared among its
 levels by weight; and the roll of a straight limb read from motion as the line its hinge's swing lies along.
 
+## SEA-12 native hydrostatics of many bodies (`loads-kernel/src/hydrostatics.rs`, 2026-11-28)
+
+Margo's own port of Margo's own TypeScript (`seakeeping/wetted.ts`, `loads/buoyancy.ts`, `loads/capsule.ts`), operation
+for operation, so the two give the same bits; no engine's or library's source was read. Its sources are theirs: D. A.
+Dunavant, *High degree efficient symmetrical Gaussian quadrature rules for the triangle*, Int. J. Numer. Methods Eng.
+21 (1985) 1129-1148 (the degree-four rule); NIST Digital Library of Mathematical Functions, section 3.5(v),
+<https://dlmf.nist.gov/3.5#v> (the 16-point Gauss nodes and weights); Archimedes' principle by the divergence theorem
+(J. M. J. Journée and W. W. Massie, *Offshore Hydromechanics*, TU Delft, 2001, section 2.2). Margo's own: one
+independent row a body so that any split over threads gives the same bits, the second row under a lifted sea for the
+carried water's gradient, and the work counted in rows and triangles.
+
 ## SEA-12 viscous roll damping of floating bodies (`floating` `rollDamping`, `bodyRollDamping`, 2026-11-28)
 
 Margo's own design from these public sources; no engine's or library's source was read.

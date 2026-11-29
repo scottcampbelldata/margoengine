@@ -348,7 +348,15 @@ test('SEA-12 mixed 32-word and 41-word holds match TypeScript exactly in plain a
       const words = regionWords(plain.simulation.memory, plain.loads.exportPorts(0)[0].region).length;
       const capacity = words / FORCE_WORDS;
       for (const scene of [plain, shared])
-        assert.deepEqual(scene.loads.workCounts(), { heldBodies: 2, batchCalls: 2, scratchBytes: capacity * 41 * 8 });
+        assert.deepEqual(scene.loads.workCounts(), {
+          heldBodies: 2,
+          batchCalls: 2,
+          scratchBytes: capacity * 41 * 8,
+          // Two bodies, each with its lifted row; one is a mesh of 12 triangles, read once a row.
+          hydrostaticRows: 4,
+          hydrostaticTriangles: 24,
+          hydrostaticShares: [4],
+        });
     }
     if (frame === 25) {
       assert.equal(plain.loads.workCounts().batchCalls, 1, 'the dry coupled row takes the original hold');

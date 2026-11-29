@@ -5896,7 +5896,7 @@ const member = {
 console.log(member.vortexCoupling); // body-acceleration
 ```
 
-Use `await LoadSolver.load({id, signal})` for the optional Rust SIMD wrench batch. It uses the containing
+Use `await LoadSolver.load({id, signal, threads})` for the optional Rust SIMD batches: the held wrenches, and the hydrostatics of every compact body (meshes, ellipsoids and capsules; the same bits as the TypeScript path). `threads` (default 1, at most 8) splits the bodies over worker threads with the same bits at any count; it needs `worldMemory(true)` and Node or a cross-origin-isolated worker, and `loads[Symbol.dispose]()` closes the workers. `loads.workCounts()` reports the rows, triangles and each thread's share of the last step. It uses the containing
 world's plain or shared memory. It batches the ordinary 32-word rows and six-axis 41-word rows
 separately, with one call for each active layout. The synchronous constructor uses the TypeScript
 reference. `workCounts()` reports held bodies, native calls and reserved scratch bytes.

@@ -490,15 +490,20 @@ export type LoadShape = {
 };
 
 export class LoadSolver implements Solver<LoadParams> {
-    static load({ id, signal, readMobility }?: LoadSolverOptions & {
+    static load({ id, signal, readMobility, threads }?: LoadSolverOptions & {
         readonly id?: string;
         readonly signal?: AbortSignal;
+        readonly threads?: number;
     }): Promise<LoadSolver>;
+    [Symbol.dispose](): void;
     constructor(id?: string, { readMobility }?: LoadSolverOptions);
     workCounts(): {
         readonly heldBodies: number;
         readonly batchCalls: number;
         readonly scratchBytes: number;
+        readonly hydrostaticRows: number;
+        readonly hydrostaticTriangles: number;
+        readonly hydrostaticShares: readonly number[];
     };
     describe(): SolverDescription;
     init(host: SolverHost, params: LoadParams): void;

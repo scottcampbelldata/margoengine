@@ -66,6 +66,9 @@ import {
 } from './coupled-radiation.js';
 import {
   bindLoadsKernel,
+  loadsStackTop,
+  LOADS_HYDRO_INPUT_WORDS,
+  LOADS_HYDRO_OUTPUT_WORDS,
   LOADS_KERNEL_COUPLED_WORDS,
   LOADS_KERNEL_WORDS,
   loadLoadsBuilds,
@@ -77,6 +80,7 @@ import { memberOrbit } from './oscillatory.js';
 import { type LocatedWater, localFlow, localSea } from './origin.js';
 import { coupledInertia } from './coupled-radiation.js';
 import type { LoadRollDamping } from './floating-roll.js';
+import type { NativePhasePool } from '../native-phase-pool.js';
 import { prepareCoupledRadiationProfile, type LoadCoupledRadiationProfile } from './radiation-coupled-profile.js';
 import { rigidMobilityWords } from './rigid-mobility.js';
 import {
@@ -233,6 +237,14 @@ interface BodyRuntime {
   readonly last: LastLoad;
   /** A closed surface to draw an analytic shape with, body frame about its centre (made on first draw). */
   outline?: HullMesh;
+  /** The step's pose, when the native hydrostatics took it ahead of the body's turn. */
+  pose?: BodyPose | undefined;
+  /** The body's first row in the native hydrostatics batch this step (-1: none); its lifted row follows it. */
+  nativeRow: number;
+  /** Whether the native batch holds the lifted row the carried water's gradient reads. */
+  nativeLifted: boolean;
+  /** A mesh body's vertices (f64) and indices (u32) in the world's memory, for the native hydrostatics. */
+  nativeMesh?: { vertices: Region; indices: Region; vertexCount: number; indexCount: number };
 }
 
 /** The pose and loads of a compact body at the last step, in the solver's origin cell. */
@@ -301,6 +313,25 @@ interface BodyLoads {
   rates?: CarriedRate[];
 }
 
+/** {@link LoadSolver.poseOf}: the step's start pose and the pose the displaced water is taken at (h-). */
+interface BodyPose {
+  readonly q: [number, number, number, number];
+  readonly cm: Vec3;
+  readonly v: Vec3;
+  readonly w: Vec3;
+  readonly mass: number;
+  readonly centre: Vec3;
+  readonly axesWorld: [Vec3, Vec3, Vec3];
+  readonly surface: number;
+  readonly depth: number;
+  readonly hq: [number, number, number, number];
+  readonly hcm: Vec3;
+  readonly hcentre: Vec3;
+  readonly haxes: [Vec3, Vec3, Vec3];
+  readonly half: number;
+  readonly hdepth: number;
+}
+
 /**
  * One compact body's carried water as its draft changes: its added inertia a cubic metre under water (6 by 6, world
  * axes about the centre of mass), the gradient of its submerged volume over its pose, and the water's velocity.
@@ -336,13 +367,37 @@ export class LoadSolver implements Solver<LoadParams> {
     id = 'loads',
     signal,
     readMobility,
+    threads = 1,
   }: LoadSolverOptions & {
     readonly id?: string;
     readonly signal?: AbortSignal;
+    /**
+     * Threads for the hydrostatics of many bodies, the caller included (default 1, at most 8). More than one needs
+     * shared world memory (`worldMemory(true)`) and an agent that can block (Node, or a cross-origin-isolated
+     * worker). Every count gives the same bits: each body is one row, and the rows are split, never a body.
+     */
+    readonly threads?: number;
   } = {}): Promise<LoadSolver> {
+    if (!Number.isSafeInteger(threads) || threads < 1 || threads > 8)
+      throw invalidLoad('Choose a whole number of loads threads from 1 to 8.');
     const solver = new LoadSolver(id, { readMobility });
     solver.builds = await loadLoadsBuilds(signal);
+    if (threads > 1) {
+      if (!solver.builds.shared) throw invalidLoad('Use a shared-memory runtime for loads threads, or threads: 1.');
+      const { createNativePhasePool } = await import('../native-phase-pool.js');
+      solver.pool = await createNativePhasePool(threads, {
+        subject: 'Loads',
+        phaseExport: 'loads_thread_phase',
+        phase: 'hydrostatics',
+        signal,
+      });
+    }
     return solver;
+  }
+
+  /** Closes the solver's worker threads, after it is taken out of its world. */
+  [Symbol.dispose](): void {
+    this.pool?.close();
   }
 
   private readonly id: string;
@@ -370,6 +425,11 @@ export class LoadSolver implements Solver<LoadParams> {
   private native: { kernel: LoadsKernel; scratch: Region } | undefined;
   private heldBodies = 0;
   private batchCalls = 0;
+  private hydroRows = 0;
+  private hydroTriangles = 0;
+  /** Packed inputs and outputs of the native hydrostatics: two rows a compact body. */
+  private hydro: { input: Region; output: Region; job?: Region } | undefined;
+  private pool: NativePhasePool | undefined;
   private cell: [number, number, number] = [0, 0, 0];
   private sampleCell: FlowCell = [0, 0, 0];
   private cellSize = 4096;
@@ -383,10 +443,24 @@ export class LoadSolver implements Solver<LoadParams> {
   }
 
   /** Counts from the last step. Native workspace size remains fixed for the world's row capacity. */
-  workCounts(): { readonly heldBodies: number; readonly batchCalls: number; readonly scratchBytes: number } {
+  workCounts(): {
+    readonly heldBodies: number;
+    readonly batchCalls: number;
+    readonly scratchBytes: number;
+    /** Rows and mesh triangles the native hydrostatics batch took in the last step (0 on the TypeScript path). */
+    readonly hydrostaticRows: number;
+    readonly hydrostaticTriangles: number;
+    /** The rows each thread took, the caller first: rows split evenly in order (one entry without threads). */
+    readonly hydrostaticShares: readonly number[];
+  } {
+    const parts = this.pool?.count ?? 1,
+      share = (part: number) => Math.floor((part * this.hydroRows) / parts);
     return {
       heldBodies: this.heldBodies,
       batchCalls: this.batchCalls,
+      hydrostaticRows: this.hydroRows,
+      hydrostaticTriangles: this.hydroTriangles,
+      hydrostaticShares: Array.from({ length: parts }, (_, part) => share(part + 1) - share(part)),
       scratchBytes: this.native?.scratch.byteLength ?? 0,
     };
   }
@@ -569,6 +643,52 @@ export class LoadSolver implements Solver<LoadParams> {
       const stride = this.hasCoupledRadiation ? LOADS_KERNEL_COUPLED_WORDS : LOADS_KERNEL_WORDS;
       const scratch = host.allocate('held-wrench-scratch', Math.max(1, capacity) * stride * 8, 'f64', LOADS_LAYOUT);
       this.native = { kernel, scratch };
+      // Each mesh body's surface in the world's memory, and two rows a body: its pose and the pose a sea a little higher.
+      for (const b of this.bodies) {
+        if (!b.mesh || b.spec.pressureModel === 'surface') continue;
+        const vertices = host.allocate(
+            `mesh-vertices-${b.spec.row}-${this.bodies.indexOf(b)}`,
+            b.mesh.vertices.length * 8,
+            'f64',
+            LOADS_LAYOUT,
+          ),
+          indices = host.allocate(
+            `mesh-indices-${b.spec.row}-${this.bodies.indexOf(b)}`,
+            Math.max(1, b.mesh.indices.length) * 4,
+            'u32',
+            LOADS_LAYOUT,
+          );
+        (regionWords(host.memory, vertices) as Float64Array).set(b.mesh.vertices);
+        (regionWords(host.memory, indices) as Uint32Array).set(b.mesh.indices);
+        b.nativeMesh = {
+          vertices,
+          indices,
+          vertexCount: b.mesh.vertices.length / 3,
+          indexCount: b.mesh.indices.length,
+        };
+      }
+      const rows = Math.max(1, 2 * this.bodies.length);
+      this.hydro = {
+        input: host.allocate('hydrostatics-input', rows * LOADS_HYDRO_INPUT_WORDS * 8, 'f64', LOADS_LAYOUT),
+        output: host.allocate('hydrostatics-output', rows * LOADS_HYDRO_OUTPUT_WORDS * 8, 'f64', LOADS_LAYOUT),
+      };
+      if (this.pool) {
+        if (!(host.memory.buffer instanceof SharedArrayBuffer))
+          throw invalidLoad('Use worldMemory(true) for loads threads, or threads: 1.');
+        const job = host.allocate('hydrostatics-job', 12, 'u32', LOADS_LAYOUT),
+          control = host.allocate('hydrostatics-control', this.pool.controlWords * 4, 'i32', LOADS_LAYOUT),
+          stackTops = Array.from({ length: this.pool.count - 1 }, (_, part) =>
+            loadsStackTop(host, `loads-worker-stack-${part + 1}`),
+          );
+        this.hydro.job = job;
+        this.pool.init({
+          module: this.builds.shared!,
+          memory: host.memory,
+          job: job.byteOffset,
+          control: control.byteOffset,
+          stackTops,
+        });
+      }
     }
     // The wake oscillators start at the free van der Pol cycle's amplitude, q = 2.
     const wakes = regionWords(host.memory, this.wakes) as Float64Array;
@@ -739,6 +859,8 @@ export class LoadSolver implements Solver<LoadParams> {
       capsule,
       mesh,
       waterplane: largestWaterplane(axes, box, capsule),
+      nativeRow: -1,
+      nativeLifted: false,
       last: {
         active: false,
         time: 0,
@@ -806,6 +928,8 @@ export class LoadSolver implements Solver<LoadParams> {
           )
         : undefined;
     const carried = this.carried ? (regionWords(this.host.memory, this.carried) as Float64Array) : undefined;
+    this.hydroRows = this.hydroTriangles = 0;
+    if (this.native && this.hydro && bodies) this.hydrostaticsNative(bodies, t, dt);
     for (const [index, b] of this.bodies.entries()) {
       b.last.active = false;
       const at = b.spec.row * BODY_WORDS;
@@ -866,18 +990,11 @@ export class LoadSolver implements Solver<LoadParams> {
     }
   }
 
-  /** A compact body's load, held with its added mass. */
-  private loadBody(
-    b: BodyRuntime,
-    bodies: Float32Array,
-    at: number,
-    t: number,
-    dt: number,
-    rho: number,
-    history: Float64Array | undefined,
-    carried: Float64Array | undefined,
-    carriedAt: number,
-  ): void {
+  /**
+   * A compact body's pose for the step: where it is, and the energy-neutral pose its displaced water is taken at.
+   * `undefined` for a body with no mass.
+   */
+  private poseOf(b: BodyRuntime, bodies: Float32Array, at: number, t: number, dt: number): BodyPose | undefined {
     const q: [number, number, number, number] = [bodies[at + 3]!, bodies[at + 4]!, bodies[at + 5]!, bodies[at + 6]!],
       origin: Vec3 = [bodies[at]!, bodies[at + 1]!, bodies[at + 2]!],
       cm: Vec3 = [bodies[at + 7]!, bodies[at + 8]!, bodies[at + 9]!],
@@ -885,7 +1002,7 @@ export class LoadSolver implements Solver<LoadParams> {
       w: Vec3 = [bodies[at + 13]!, bodies[at + 14]!, bodies[at + 15]!],
       inverseMass = bodies[at + 16]!,
       mass = inverseMass > 0 ? 1 / inverseMass : 0;
-    if (mass === 0) return;
+    if (mass === 0) return undefined;
     if (b.coupledRadiation) validateCoupledCentre(b.coupledRadiation, q, origin, cm);
     const centre = add(origin, rotate(q, b.centre)),
       axesWorld = b.frame.map((d) => rotate(q, d)) as [Vec3, Vec3, Vec3],
@@ -925,6 +1042,43 @@ export class LoadSolver implements Solver<LoadParams> {
     if (!Number.isFinite(hsurface))
       throw invalidLoad('Non-finite hydrodynamic surface height; return a finite elevation in metres.');
     const hdepth = hsurface - hcentre[1];
+    return {
+      q,
+      cm,
+      v,
+      w,
+      mass,
+      centre,
+      axesWorld,
+      surface,
+      depth,
+      hq,
+      hcm,
+      hcentre,
+      haxes,
+      half,
+      hdepth,
+    };
+  }
+
+  /** A compact body's load, held with its added mass. */
+  private loadBody(
+    b: BodyRuntime,
+    bodies: Float32Array,
+    at: number,
+    t: number,
+    dt: number,
+    rho: number,
+    history: Float64Array | undefined,
+    carried: Float64Array | undefined,
+    carriedAt: number,
+  ): void {
+    const pose = b.pose ?? this.poseOf(b, bodies, at, t, dt);
+    b.pose = undefined;
+    if (!pose) return;
+    const { q, cm, v, w, mass, centre, axesWorld, surface, depth, hq, hcm, hcentre, haxes, half, hdepth } = pose,
+      native = b.nativeRow;
+    b.nativeRow = -1;
     const densityGravity = rho * this.g;
     const surfacePressure = b.spec.pressureModel === 'surface';
     const force: Vec3 = [0, 0, 0];
@@ -956,15 +1110,24 @@ export class LoadSolver implements Solver<LoadParams> {
           'Non-finite mesh pressure load; return finite water elevations and gauge pressure in pascals.',
         );
     } else if (b.mesh) {
-      meshHydrostatics(b.mesh, hq, hdepth, sub(hcm, hcentre), this.hydrostatic);
+      if (native >= 0) this.readHydro(native, this.hydrostatic);
+      else meshHydrostatics(b.mesh, hq, hdepth, sub(hcm, hcentre), this.hydrostatic);
       submerged = Math.max(0, Math.min(b.volume, this.hydrostatic.force[1]));
       moment = [this.hydrostatic.torque[0], 0, this.hydrostatic.torque[2]];
       torque = [densityGravity * moment[0], 0, densityGravity * moment[2]];
     } else {
       const offset: Vec3 = [0, 0, 0];
-      submerged = b.capsule
-        ? capsuleHydrostatics(b.capsule, haxes[1], hdepth, b.volume, offset)
-        : b.volume * ellipsoidHydrostatics(b.axes, haxes, half, hdepth, offset);
+      if (native >= 0) {
+        const out = regionWords(this.host.memory, this.hydro!.output) as Float64Array,
+          row = native * LOADS_HYDRO_OUTPUT_WORDS;
+        submerged = b.capsule ? out[row]! : b.volume * out[row]!;
+        offset[0] = out[row + 1]!;
+        offset[1] = out[row + 2]!;
+        offset[2] = out[row + 3]!;
+      } else
+        submerged = b.capsule
+          ? capsuleHydrostatics(b.capsule, haxes[1], hdepth, b.volume, offset)
+          : b.volume * ellipsoidHydrostatics(b.axes, haxes, half, hdepth, offset);
       analyticOffset = offset;
       const buoyancyArm = add(sub(hcentre, hcm), offset);
       torque = cross(buoyancyArm, [0, densityGravity * submerged, 0]);
@@ -1090,7 +1253,7 @@ export class LoadSolver implements Solver<LoadParams> {
       carried[carriedAt] = 1;
       carried[carriedAt + 1] = submerged;
       if (known && submerged !== before && b.carriedScale > 0) {
-        const pose = { q, hq, hcentre, hcm, haxes, half, hdepth, axesWorld };
+        const pose = { q, hq, hcentre, hcm, haxes, half, hdepth, axesWorld, lifted: b.nativeLifted ? native + 1 : -1 };
         this.carry(b, acc, mass, pose, t, dt, rho, v, w, flow, submerged, before, moment);
       }
     }
@@ -1147,6 +1310,89 @@ export class LoadSolver implements Solver<LoadParams> {
         addRadiationWrench(acc, direction, angular, -resonance.strength * exposed * predicted, inertia);
       }
     }
+  }
+
+  /**
+   * The hydrostatics of every compact body in one native batch (loads-kernel/src/hydrostatics.rs): two rows a body,
+   * its displaced-water pose and the same pose under a sea a little higher (the carried water's gradient), each row
+   * independent of the others. The same operations in the same order as the TypeScript path, so the same bits.
+   */
+  private hydrostaticsNative(bodies: Float32Array, t: number, dt: number): void {
+    const { input, output } = this.hydro!,
+      words = regionWords(this.host.memory, input) as Float64Array;
+    let rows = 0;
+    for (const b of this.bodies) {
+      b.nativeRow = -1;
+      b.pose = undefined;
+      const at = b.spec.row * BODY_WORDS;
+      if (b.spec.pressureModel === 'surface' || at + BODY_WORDS > bodies.length || bodies[at + 23] !== 1) continue;
+      if (!(bodies[at + 16]! > 0)) continue;
+      const pose = this.poseOf(b, bodies, at, t, dt);
+      if (!pose) continue;
+      b.pose = pose;
+      b.nativeRow = rows;
+      b.nativeLifted = b.carriedScale > 0;
+      for (let lifted = 0; lifted < (b.nativeLifted ? 2 : 1); lifted++) {
+        const row = rows++ * LOADS_HYDRO_INPUT_WORDS,
+          depth = pose.hdepth + (lifted ? pose.half * HYDRO_LIFT : 0);
+        if (b.mesh) {
+          const mesh = b.nativeMesh!,
+            about = sub(pose.hcm, pose.hcentre);
+          words[row] = 0;
+          words[row + 1] = mesh.vertices.byteOffset;
+          words[row + 2] = mesh.vertexCount;
+          words[row + 3] = mesh.indices.byteOffset;
+          words[row + 4] = mesh.indexCount;
+          words.set(pose.hq, row + 5);
+          words[row + 9] = depth;
+          words.set(about, row + 10);
+          this.hydroTriangles += mesh.indexCount / 3;
+        } else if (b.capsule) {
+          words[row] = 2;
+          words[row + 1] = b.capsule.radius;
+          words[row + 2] = b.capsule.halfHeight;
+          words.set(pose.haxes[1], row + 3);
+          words[row + 6] = depth;
+          words[row + 7] = b.volume;
+        } else {
+          words[row] = 1;
+          words.set(b.axes, row + 1);
+          words.set(pose.haxes[0], row + 4);
+          words.set(pose.haxes[1], row + 7);
+          words.set(pose.haxes[2], row + 10);
+          words[row + 13] = pose.half;
+          words[row + 14] = depth;
+        }
+      }
+    }
+    this.hydroRows = rows;
+    if (rows === 0) return;
+    const kernel = this.native!.kernel,
+      job = this.hydro!.job,
+      pool = this.pool;
+    let result: number;
+    if (job && pool) {
+      (regionWords(this.host.memory, job) as Uint32Array).set([input.byteOffset, output.byteOffset, rows]);
+      // The caller takes part 0; a nonzero status is a bad row in some part.
+      result = pool.phase(0, () => kernel.loads_thread_phase(job.byteOffset, 0, 0, pool.count));
+    } else result = kernel.loads_hydrostatics(input.byteOffset, output.byteOffset, rows, 0, rows);
+    if (result !== 0)
+      throw invalidLoad(
+        `Cannot take the hydrostatics of the batch (status ${result}); supply finite poses and closed meshes with valid indices.`,
+      );
+  }
+
+  /** A native mesh row's unit-weight wrench, as `meshHydrostatics` writes it. */
+  private readHydro(row: number, out: WettedLoads): void {
+    const words = regionWords(this.host.memory, this.hydro!.output) as Float64Array,
+      at = row * LOADS_HYDRO_OUTPUT_WORDS;
+    out.force[0] = words[at]!;
+    out.force[1] = words[at + 1]!;
+    out.force[2] = words[at + 2]!;
+    out.torque[0] = words[at + 3]!;
+    out.torque[1] = words[at + 4]!;
+    out.torque[2] = words[at + 5]!;
+    out.area = words[at + 6]!;
   }
 
   /**
@@ -1210,7 +1456,7 @@ export class LoadSolver implements Solver<LoadParams> {
       else acc.torque[i - 3]! += load;
     }
     if (!resolved || submerged <= 0 || submerged >= b.volume) return;
-    const lift = pose.half / 1048576,
+    const lift = pose.half * HYDRO_LIFT,
       raised = this.displaced(b, pose, lift, t),
       gradient = new Float64Array(6);
     gradient[1] = -(raised[0] - submerged) / lift;
@@ -1222,6 +1468,18 @@ export class LoadSolver implements Solver<LoadParams> {
   private displaced(b: BodyRuntime, pose: CarriedPose, lift: number, t: number): [number, number, number, number] {
     const out = this.gradientLoads,
       { hq, hcentre, hcm, haxes, half, hdepth } = pose;
+    if (pose.lifted >= 0) {
+      // The native batch took this pose with the sea `lift` higher: the same evaluation, already made.
+      if (b.mesh) {
+        this.readHydro(pose.lifted, out);
+        return [Math.max(0, Math.min(b.volume, out.force[1])), out.torque[0], 0, out.torque[2]];
+      }
+      const words = regionWords(this.host.memory, this.hydro!.output) as Float64Array,
+        row = pose.lifted * LOADS_HYDRO_OUTPUT_WORDS,
+        volume = b.capsule ? words[row]! : b.volume * words[row]!,
+        arm = add(sub(hcentre, hcm), [words[row + 1]!, words[row + 2]!, words[row + 3]!]);
+      return [volume, -arm[2] * volume, 0, arm[0] * volume];
+    }
     if (b.spec.pressureModel === 'surface') {
       wettedLoads(
         b.mesh!,
@@ -1764,7 +2022,12 @@ interface CarriedPose {
   readonly half: number;
   readonly hdepth: number;
   readonly axesWorld: [Vec3, Vec3, Vec3];
+  /** The native batch's row holding this pose under a sea `half * HYDRO_LIFT` higher, or -1. */
+  readonly lifted: number;
 }
+
+/** The share of a body's half-height the sea is lifted by to difference its buoyancy wrench: 2^-20. */
+const HYDRO_LIFT = 1 / 1048576;
 
 /** Solves a 6 by 6 system by elimination with partial pivoting; the system is left as given. */
 function solve6(matrix: Float64Array, right: number[]): number[] {

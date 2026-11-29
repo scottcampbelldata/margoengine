@@ -4,6 +4,9 @@
 
 use core::arch::wasm32::{f64x2, f64x2_extract_lane, f64x2_mul, memory_size, unreachable};
 
+mod hydrostatics;
+use hydrostatics::{HYDRO_INPUT_WORDS, HYDRO_OUTPUT_WORDS, hydrostatics_row};
+
 const INPUT_WORDS: usize = 32;
 const COUPLED_WORDS: usize = INPUT_WORDS + 9;
 const OUTPUT_WORDS: usize = 6;
@@ -120,7 +123,11 @@ fn hold(input: &[f64; INPUT_WORDS], gravity: f64) -> [f64; OUTPUT_WORDS] {
 
 /// Forms (I + A M_dry^-1) in wrench space. The last nine input words are
 /// the translation-to-rotation block of the symmetric added inertia A.
-fn hold_coupled(input: &[f64; COUPLED_WORDS], gravity: f64, axes: [bool; 3]) -> [f64; OUTPUT_WORDS] {
+fn hold_coupled(
+    input: &[f64; COUPLED_WORDS],
+    gravity: f64,
+    axes: [bool; 3],
+) -> [f64; OUTPUT_WORDS] {
     let [xx, xy, xz, yy, yz, zz] = [
         input[26], input[27], input[28], input[29], input[30], input[31],
     ];
@@ -190,11 +197,20 @@ fn solve_coupled(mut system: [[f64; 7]; 6]) -> [f64; 6] {
     solution
 }
 
-fn region_end(address: u32, rows: u32, words: usize, word_bytes: u64, arena_bytes: u64) -> Option<u64> {
+fn region_end(
+    address: u32,
+    rows: u32,
+    words: usize,
+    word_bytes: u64,
+    arena_bytes: u64,
+) -> Option<u64> {
     let address = u64::from(address);
     let byte_len = u64::from(rows) * words as u64 * word_bytes;
     let end = address + byte_len;
-    (address > 0 && address % word_bytes == 0 && byte_len <= isize::MAX as u64 && end <= arena_bytes)
+    (address > 0
+        && address % word_bytes == 0
+        && byte_len <= isize::MAX as u64
+        && end <= arena_bytes)
         .then_some(end)
 }
 
@@ -208,7 +224,15 @@ pub unsafe extern "C" fn loads_hold(
     force_rows: u32,
     gravity: f64,
 ) -> i32 {
-    hold_rows(scratch, count, force_region, force_rows, gravity, None, |input, gravity, _| hold(input, gravity))
+    hold_rows(
+        scratch,
+        count,
+        force_region,
+        force_rows,
+        gravity,
+        None,
+        |input, gravity, _| hold(input, gravity),
+    )
 }
 
 /// Adds held wrenches with all six motions coupled. The input has the legacy
@@ -243,7 +267,77 @@ pub unsafe extern "C" fn loads_hold_coupled_mobility(
     gravity: f64,
     mobility: u32,
 ) -> i32 {
-    hold_rows(scratch, count, force_region, force_rows, gravity, Some(mobility), hold_coupled)
+    hold_rows(
+        scratch,
+        count,
+        force_region,
+        force_rows,
+        gravity,
+        Some(mobility),
+        hold_coupled,
+    )
+}
+
+/// The hydrostatics of rows `from` to `to` (exclusive) of `rows` packed inputs, written to the same rows of the
+/// output. Rows are independent: threads take disjoint ranges and write disjoint rows. Returns zero on success, -1
+/// for the argument envelope, or the one-based index of a row with a bad kind, address or index.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn loads_hydrostatics(
+    input: u32,
+    output: u32,
+    rows: u32,
+    from: u32,
+    to: u32,
+) -> i32 {
+    if from > to || to > rows {
+        return -1;
+    }
+    if from == to {
+        return 0;
+    }
+    let arena_bytes = memory_size::<0>() as u64 * 65_536;
+    let Some(input_end) = region_end(input, rows, HYDRO_INPUT_WORDS, 8, arena_bytes) else {
+        return -1;
+    };
+    let Some(output_end) = region_end(output, rows, HYDRO_OUTPUT_WORDS, 8, arena_bytes) else {
+        return -1;
+    };
+    if u64::from(input) < output_end && u64::from(output) < input_end {
+        return -1;
+    }
+    let input_ptr = input as *const [f64; HYDRO_INPUT_WORDS];
+    let output_ptr = output as *mut [f64; HYDRO_OUTPUT_WORDS];
+    for index in from..to {
+        // The rectangular regions were checked above; a mesh row's own addresses are checked by the row.
+        let row = unsafe { &*input_ptr.add(index as usize) };
+        let out = unsafe { &mut *output_ptr.add(index as usize) };
+        if !unsafe { hydrostatics_row(row, out, arena_bytes) } {
+            return index as i32 + 1;
+        }
+    }
+    0
+}
+
+/// One thread's share of a hydrostatics batch: rows part * rows / parts to (part + 1) * rows / parts of the job (three
+/// u32 words: the input address, the output address, the row count). Zero on success. Each part writes only its own
+/// output rows, so the parts run at once and any number of them gives the same bits.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn loads_thread_phase(
+    job: *const [u32; 3],
+    stage: u32,
+    part: u32,
+    parts: u32,
+) -> u32 {
+    if stage != 0 || part >= parts {
+        return 1;
+    }
+    let Some(job) = (unsafe { job.as_ref() }) else {
+        return 1;
+    };
+    let rows = u64::from(job[2]);
+    let from = (u64::from(part) * rows / u64::from(parts)) as u32;
+    let to = ((u64::from(part) + 1) * rows / u64::from(parts)) as u32;
+    (unsafe { loads_hydrostatics(job[0], job[1], job[2], from, to) } != 0) as u32
 }
 
 fn hold_rows<const WORDS: usize>(
@@ -265,7 +359,8 @@ fn hold_rows<const WORDS: usize>(
     let Some(input_end) = region_end(scratch, count, WORDS, 8, arena_bytes) else {
         return -1;
     };
-    let Some(output_end) = region_end(force_region, force_rows, OUTPUT_WORDS, 8, arena_bytes) else {
+    let Some(output_end) = region_end(force_region, force_rows, OUTPUT_WORDS, 8, arena_bytes)
+    else {
         return -1;
     };
     if u64::from(scratch) < output_end && u64::from(force_region) < input_end {
@@ -299,7 +394,10 @@ fn hold_rows<const WORDS: usize>(
         let axes = if let Some(mobility) = mobility {
             let response = unsafe { &*mobility.add(row as usize) };
             let linear = [response[0], response[1], response[2]];
-            if linear.iter().any(|value| !value.is_finite() || *value < 0.0) {
+            if linear
+                .iter()
+                .any(|value| !value.is_finite() || *value < 0.0)
+            {
                 return index as i32 + 1;
             }
             linear.map(|value| value > 0.0)
