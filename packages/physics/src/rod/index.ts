@@ -16,6 +16,7 @@ import type { Physics, PhysicsAttachment } from '../physics.js';
 import type { ColliderSettings } from '../shapes.js';
 import type { SegmentLoad, SegmentLoads, SegmentState } from '../loads/segments.js';
 import { checkVec, type Vec3 } from '../math.js';
+import type { RodPlasticity, RodYield, RodYieldJoint } from './plastic.js';
 
 /** Options of {@link Rod.setTarget}. */
 export interface RodTargetOptions {
@@ -54,6 +55,11 @@ export interface RodOptions {
   axialStiffness?: number;
   /** Damping time in seconds: each spring is damped by this times its stiffness (default 0.005, a little material damping). */
   damping?: number;
+  /**
+   * The rod's yielding (default none: elastic): `rodPlasticity({yieldStress, hardening})` of
+   * `@margoengine/physics/rod-plasticity`. Past its yield the rod bends and twists for good and keeps a set curl.
+   */
+  plasticity?: RodYield;
   /** Hold the start to this body (at the start point) or to a fixed point (`'fixed'`); default free. */
   attachStart?: PhysicsBody | 'fixed';
   /** Hold the end to this body (at the end point) or to a fixed point (`'fixed'`); default free. */
@@ -189,6 +195,9 @@ export class Rod implements PhysicsAttachment {
   private readonly out: SegmentLoad[] = [];
   /** Per link, the force and torque the water put on for the step, taken off after it. */
   private readonly held6: Float64Array;
+  /** The yielding joints: each with the links it joins, its rest turn on the parent and its section's length. */
+  private readonly yielding: RodYieldJoint[] = [];
+  private readonly plasticity: RodPlasticity | null = null;
   /** The target shape's link centres (xyz each), its angular frequency and damping ratio; null for none. */
   private target: Float64Array | null = null;
   private targetOmega = 0;
@@ -227,6 +236,9 @@ export class Rod implements PhysicsAttachment {
           : positive(options.axialStiffness, young * area, 'axialStiffness', 'N'),
       damping = options.damping ?? 0.005;
     if (!(damping >= 0) || !Number.isFinite(damping)) throw invalidRod('Rod damping must be 0 or more seconds.');
+    const plasticity = options.plasticity;
+    if (plasticity !== undefined && typeof plasticity?.attach !== 'function')
+      throw invalidRod('Rod plasticity is rodPlasticity({yieldStress}) of @margoengine/physics/rod-plasticity.');
     const nodes = resample(line, segments),
       l = length(sub(nodes[1], nodes[0]));
     if (!(l > 0)) throw invalidRod('Rod points must not all be the same; pass a centre line with a length.');
@@ -340,6 +352,20 @@ export class Rod implements PhysicsAttachment {
       }
       this.multibody = owner.addMultibody(root, links);
       this.multibody.setImplicitMotors(links.map((entry) => entry.body));
+      if (plasticity) {
+        // A joint's springs stand for the rod over its own length, a link, or half of one at the root's clamp.
+        for (let k = 0; k < links.length; k++) {
+          const i = first + k;
+          this.yielding.push({
+            joint: this.multibody.links[k]!.joint,
+            parent: links[k]!.parent,
+            child: links[k]!.body,
+            frame: i === 0 ? frames[0] : mul(conj(frames[i - 1]), frames[i]),
+            length: i === 0 ? l / 2 : l,
+          });
+        }
+        this.plasticity = plasticity.attach(this.yielding.length, radius, bend / second, twist / (2 * second));
+      }
       this.multibody.selfContacts = options.selfContacts ?? false;
       if (rootFixed) this.ends.start.joint = this.multibody.links[0].joint;
       if (!rootFixed) this.hold('start', options.attachStart, nodes[0], [0, -half, 0], frames[0], clampStart);
@@ -620,13 +646,18 @@ export class Rod implements PhysicsAttachment {
   }
 
   /**
-   * The rod's state beyond the world's: its loads provider's (each link's wake oscillator and last speed for
-   * `segmentLoads`). `physics.takeSnapshot()` holds the links; take this beside it, and give both back, for a restored world
+   * The rod's state beyond the world's: its joints' plastic state when it yields, then its loads provider's (each link's
+   * wake oscillator and last speed for `segmentLoads`). `physics.takeSnapshot()` holds the links; take this beside it, and give both back, for a restored world
    * to step on to the same bits. Empty without a provider or one with no state.
    */
   takeState(): Float64Array {
     this.check();
-    return this.loads?.takeState?.() ?? new Float64Array(0);
+    const loads = this.loads?.takeState?.() ?? new Float64Array(0),
+      plastic = this.plasticity?.state ?? new Float64Array(0),
+      state = new Float64Array(plastic.length + loads.length);
+    state.set(plastic);
+    state.set(loads, plastic.length);
+    return state;
   }
   /**
    * Puts back what {@link Rod.takeState} took.
@@ -634,17 +665,23 @@ export class Rod implements PhysicsAttachment {
    */
   restoreState(state: Float64Array): this {
     this.check();
-    if (!(state instanceof Float64Array))
+    const plastic = this.plasticity?.state.length ?? 0;
+    if (
+      !(state instanceof Float64Array) ||
+      state.length < plastic ||
+      (!this.loads?.restoreState && state.length !== plastic)
+    )
       throw invalidRod("A rod state is the Float64Array this rod's takeState() gave; pass that one.");
-    if (this.loads?.restoreState) this.loads.restoreState(state);
-    else if (state.length !== 0)
-      throw invalidRod("A rod state is the Float64Array this rod's takeState() gave; pass that one.");
+    this.loads?.restoreState?.(state.slice(plastic));
+    // The springs' rest turns the plastic state set are joint columns, and the world's snapshot holds them.
+    if (this.plasticity) this.plasticity.state = state.slice(0, plastic);
     return this;
   }
 
   /** @internal Takes off the water's forces of the step just taken. */
   afterStep(): void {
     if (this.removed) return;
+    this.plasticity?.yieldJoints(this.yielding, this.stiffness.bend, this.stiffness.twist, this.damping);
     const held = this.held6;
     for (let i = 0; i < this.segments.length; i++) {
       const k = i * 6;

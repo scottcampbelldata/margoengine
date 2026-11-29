@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22294234,
+  "total": 22296027,
   "history": [
     {
       "date": "2026-10-24",
@@ -16446,6 +16446,12 @@
       "commit": "soft01-gpu-drape",
       "reason": "@margoengine/physics/gpu-cloth 20,719 to 20,839 B gzip (both measured on this tree; the film cues of ba51e6cdc had taken it from 19,641 to 20,719 with the ceiling left at 20,230), ceiling 20,230 to 21,465 B: SOFT-01 point 2, a fabric's measured shear as the default compliance of its diagonals (120 B), which takes the mean miss of eight measured drape coefficients from 3.8 points to 1.2; the cues before it are gusts, pulls and a seed placed in time (point 7). A split would put the cues or a 120 B default behind an async step that GPUCloth's synchronous construction does not have. Core and Stage are unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "rod-plasticity",
+      "reason": "new entry @margoengine/physics/rod-plasticity (rodPlasticity, the fibre-section yielding of wire and vines, SOFT-02 item 5): measured 1,537 B gzip, ceiling 1,793 (+256). It is its own entry, as segmentLoads is, so an elastic Rod does not carry it; @margoengine/physics/rod keeps only the joint list and the call, 4,752 B against its unchanged 4,755 ceiling (4,499 before the hook).",
+      "grew": 1
     }
   ],
   "items": {
@@ -17367,6 +17373,7 @@
     "@margoengine/physics/robots": 5083,
     "@margoengine/physics/rockfall": 3374,
     "@margoengine/physics/rod": 4755,
+    "@margoengine/physics/rod-plasticity": 1793,
     "@margoengine/physics/rogue": 12622,
     "@margoengine/physics/room-sound": 9139,
     "@margoengine/physics/runoff": 7186,

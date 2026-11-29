@@ -46,6 +46,7 @@ export interface RodOptions {
     twistStiffness?: number;
     axialStiffness?: number;
     damping?: number;
+    plasticity?: RodYield;
     attachStart?: PhysicsBody | 'fixed';
     attachEnd?: PhysicsBody | 'fixed';
     clamp?: 'start' | 'end' | 'both' | 'none';
@@ -1745,6 +1746,29 @@ interface Region {
 }
 
 type RegionWords = Float64Array | Float32Array | Int32Array | Uint32Array | Uint8Array;
+
+class RodPlasticity {
+    readonly fibres: Float64Array;
+    readonly count: number;
+    state: Float64Array;
+    constructor(joints: number, radius: number, young: number, shear: number, yieldStress: number, hardening: number);
+    yieldJoints(joints: readonly RodYieldJoint[], bend: number, twist: number, damping: number): void;
+    update(joint: number, kx: number, kz: number, tw: number, out: Float64Array): void;
+}
+
+interface RodYield {
+    readonly yieldStress: number;
+    readonly hardening: number;
+    attach(joints: number, radius: number, young: number, shear: number): RodPlasticity;
+}
+
+interface RodYieldJoint {
+    readonly joint: PhysicsJoint;
+    readonly parent: PhysicsBody;
+    readonly child: PhysicsBody;
+    readonly frame: readonly number[];
+    readonly length: number;
+}
 
 type RotationMotorOptions = Pick<MotorOptions, 'stiffness' | 'damping' | 'model' | 'maxForce'> & {
     targetVelocity?: Vec3;

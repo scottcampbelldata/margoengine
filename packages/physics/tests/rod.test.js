@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Physics } from '../dist/index.js';
 import { Rod } from '../dist/rod.js';
+import { rodPlasticity } from '../dist/rod-plasticity.js';
 import { SpectralSea } from '../dist/sea.js';
 import { reynoldsDrag, SEA_WATER_VISCOSITY, segmentLoads } from '../dist/loads.js';
 
@@ -635,6 +636,9 @@ test('a rod refuses a centre line it cannot make and options out of range, namin
   assert.throws(() => new Rod(physics, { start: [0, 0, 0], end: [1, 0, 0], loads: {} }), refused('segmentLoads'));
   assert.throws(() => new Rod(null, { start: [0, 0, 0], end: [1, 0, 0] }), refused('live Physics world'));
   assert.throws(() => new Rod(physics, { start: [0, 0, 0], end: [1, 0, 0], time: Number.NaN }), refused('time'));
+  assert.throws(() => new Rod(physics, { start: [0, 0, 0], end: [1, 0, 0], plasticity: {} }), refused('rodPlasticity'));
+  assert.throws(() => rodPlasticity({ yieldStress: 0 }), refused('yieldStress'));
+  assert.throws(() => rodPlasticity({ yieldStress: 2e8, hardening: -1 }), refused('hardening'));
   const probe = new Rod(physics, { start: [0, 0, 0], end: [1, 0, 0], segments: 4 });
   assert.throws(() => probe.points(new Float32Array(3)), refused('points buffer'));
   assert.throws(() => probe.frames(new Float32Array(3)), refused('frames buffer'));
@@ -684,6 +688,131 @@ test('a clamped rod twisted by an end torque turns by T d / GJ at a distance d f
     );
     physics.dispose();
   }
+});
+
+/**
+ * A steel bar (radius 5 mm, 1 m, 20 links, E 200 GPa, yield 250 MPa) clamped at one end, bent by a moment at the other
+ * brought to `ratio` times its first yield over 2 s, held 2 s, taken off over 1 s and left 1 s: its curvature loaded and
+ * the curvature it keeps (each from its tip's turn over the length of its joints, the moment being the same all along).
+ */
+function bentBar(ratio, physics) {
+  const r = 5e-3,
+    E = 200e9,
+    L = 1,
+    n = 20,
+    hz = 2400,
+    rod = new Rod(physics, {
+      start: [0, 0, 0],
+      end: [L, 0, 0],
+      segments: n,
+      radius: r,
+      density: 7850,
+      youngModulus: E,
+      shearModulus: E / 2.6,
+      plasticity: rodPlasticity({ yieldStress: 250e6 }),
+      attachStart: 'fixed',
+      clamp: 'start',
+      damping: 0.05,
+    }),
+    tip = rod.segments[n - 1],
+    moment = ratio * 250e6 * Math.PI * (r ** 3 / 4),
+    curvature = () => {
+      const p = rod.points();
+      return Math.atan2(p[3 * n + 1] - p[3 * n - 2], p[3 * n] - p[3 * n - 3]) / (L - L / n / 2);
+    },
+    torque = (m) => {
+      tip.resetTorques();
+      tip.addTorque([0, 0, m]);
+    };
+  for (let i = 1; i <= 2 * hz; i++) {
+    torque((moment * i) / (2 * hz));
+    physics.step();
+  }
+  for (let i = 0; i < 2 * hz; i++) physics.step();
+  const loaded = curvature();
+  for (let i = 1; i <= hz; i++) {
+    torque(moment * (1 - i / hz));
+    physics.step();
+  }
+  for (let i = 0; i < hz; i++) physics.step();
+  return { loaded, kept: curvature(), rod, moment, EI: (E * Math.PI * r ** 4) / 4 };
+}
+
+/**
+ * The moment of an elastic-perfectly-plastic circle of radius `r` at curvature `k`: an elastic core of half height c = s_y /
+ * (E k) and yielded rims, M = 2 s_y ((r^4 / 4c)(a - sin 4a / 4) + (2/3)(r^2 - c^2)^(3/2)), sin a = c / r (the section's two
+ * integrals); E I k while c >= r. From M_y = s_y pi r^3 / 4 it rises to M_p = 4 s_y r^3 / 3.
+ */
+function plasticMoment(k, r = 5e-3, E = 200e9, sy = 250e6) {
+  const c = sy / (E * k);
+  if (c >= r) return (E * Math.PI * r ** 4 * k) / 4;
+  const a = Math.asin(c / r);
+  return 2 * sy * ((r ** 4 / (4 * c)) * (a - Math.sin(4 * a) / 4) + (2 / 3) * (r * r - c * c) ** 1.5);
+}
+
+test('a steel bar bent past yield keeps the set the elastic-plastic section gives, and springs back by M / EI', (t) => {
+  // Loaded to 1.3 and 1.6 times its first yield (M_p is 1.70 times): the curvature the section's moment-curvature law gives
+  // for that moment, and on release the elastic part M / EI comes back and the rest stays. The joints' sections are 96
+  // fibres (6 Gauss rings of 16), within 0.3 % of the law's moment to five times the yield curvature; held to 2 % loaded,
+  // and the set within 2 % of the curvature it came from (it is their small difference).
+  for (const ratio of [1.3, 1.6]) {
+    const physics = new Physics(null, { gravity: [0, 0, 0], fixedTimestep: 1 / 2400 });
+    const { loaded, kept, moment, EI } = bentBar(ratio, physics);
+    let lo = 0,
+      hi = 100;
+    for (let i = 0; i < 100; i++) {
+      const mid = (lo + hi) / 2;
+      if (plasticMoment(mid) < moment) lo = mid;
+      else hi = mid;
+    }
+    const expected = lo,
+      set = expected - moment / EI;
+    t.diagnostic(`${ratio} M_y: loaded ${loaded} 1/m against ${expected}; kept ${kept} against ${set}`);
+    assert.ok(
+      Math.abs(loaded / expected - 1) < 0.02,
+      `at ${ratio} M_y the bar bent to ${loaded} 1/m, the law ${expected}`,
+    );
+    assert.ok(Math.abs(kept - set) < 0.02 * expected, `at ${ratio} M_y the bar kept ${kept} 1/m, the law ${set}`);
+    physics.dispose();
+  }
+  // Below yield it springs back straight.
+  const physics = new Physics(null, { gravity: [0, 0, 0], fixedTimestep: 1 / 2400 });
+  const { kept } = bentBar(0.8, physics);
+  assert.ok(Math.abs(kept) < 1e-4, `bent below yield the bar kept ${kept} 1/m`);
+  physics.dispose();
+});
+
+test("a yielding rod's plastic state rides with its snapshot: restored, it steps on to the same bits", () => {
+  const physics = new Physics(null, { gravity: [0, -9.81, 0] }),
+    rod = new Rod(physics, {
+      start: [0, 0, 0],
+      end: [0.5, 0, 0],
+      segments: 8,
+      radius: 2e-3,
+      density: 2700,
+      youngModulus: 70e9,
+      plasticity: rodPlasticity({ yieldStress: 1e6 }),
+      attachStart: 'fixed',
+      clamp: 'start',
+    });
+  for (let i = 0; i < 60; i++) physics.step(1 / 60);
+  const snapshot = physics.takeSnapshot(),
+    state = rod.takeState(),
+    first = [];
+  for (let i = 0; i < 60; i++) {
+    physics.step(1 / 60);
+    first.push(physics.kernel.hash);
+  }
+  const kept = rod.points();
+  physics.restoreSnapshot(snapshot);
+  rod.restoreState(state);
+  for (let i = 0; i < 60; i++) {
+    physics.step(1 / 60);
+    assert.equal(physics.kernel.hash, first[i], `step ${i} after the restore`);
+  }
+  // It sagged for good: the droop is a set, not the elastic sag alone.
+  assert.ok(kept[3 * 8 + 1] < -0.01, `the soft rod's tip hung at ${kept[3 * 8 + 1]} m`);
+  physics.dispose();
 });
 
 test('a quarter ring clamped at one end and loaded across its plane bends and twists as Castigliano gives', () => {

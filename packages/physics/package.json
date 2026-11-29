@@ -187,6 +187,10 @@
       "types": "./dist/wrapped-rope/index.d.ts",
       "import": "./dist/wrapped-rope.js"
     },
+    "./rod-plasticity": {
+      "types": "./dist/rod-plasticity/index.d.ts",
+      "import": "./dist/rod-plasticity.js"
+    },
     "./mooring": {
       "types": "./dist/mooring/index.d.ts",
       "import": "./dist/mooring.js"

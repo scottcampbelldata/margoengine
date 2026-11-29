@@ -533,8 +533,9 @@ A `TrackedVehicle` has tracks (a `position` where each is mounted, a `length`, `
 
 `@margoengine/physics/rod` makes cables, mooring lines, hoses, tentacles, hair and grass blades that bend, twist and
 stretch: `new Rod(physics, {points, radius, youngModulus})`. A rod is a chain of capsule links held to reduced coordinates
-as one multibody. Its elasticity is springs on the joints between links, solved inside the tree's direct solve by backward
-Euler, so a stiff rod of hundreds of links is stable at any step:
+as one multibody. Its elasticity is springs on the joints between links, solved inside the tree's direct solve, so a stiff
+rod of hundreds of links is stable at any step; bending and twisting by the trapezoidal rule, which keeps their energy (a
+plucked rod rings down at its own `damping` only), and stretching by backward Euler:
 - bending EI / l about the link's two cross axes and twisting GJ / l about it, each link the Cosserat rod's energy over its
   length (Kugelstadt and Schömer 2016; Deul et al. 2018);
 - stretching EA / l along it.
@@ -632,6 +633,29 @@ tentacle.setTarget([[2, 0, 0], [2.2, 0.3, 0], [2.4, 0.3, 0]], {frequency: 1.5});
 for (let i = 0; i < 120; i++) physics.step();
 tentacle.setTarget(null);
 console.log(line.points().length, tentacle.valid); // 51 true
+```
+
+Wire, woody vines and soft metal yield: `plasticity: rodPlasticity({yieldStress, hardening})` from
+`@margoengine/physics/rod-plasticity` (its own entry, so an elastic rod does not carry it). Each joint's section is a grid
+of 96 fibres, each yielding under von Mises' criterion in its stretch and its shear together, with Prager's kinematic
+hardening of `hardening` pascals (default 0, perfectly plastic). Past yield a rod bends and twists for good: let go, it
+springs back by its elastic part and keeps the rest as a set curl. A steel bar bent to 1.3 and 1.6 times its first yield
+bends within 1 % of the curvature the elastic-plastic section's law gives, and keeps a set within 1.3 % of it. The plastic state rides in `rod.takeState()`.
+
+```ts
+import {Physics} from 'margoengine/physics';
+import {Rod} from 'margoengine/physics/rod';
+import {rodPlasticity} from 'margoengine/physics/rod-plasticity';
+
+await Physics.load();
+const physics = new Physics(null);
+// A lead wire, 50 cm, held level at one end: it flops under its own weight past yield.
+const wire = new Rod(physics, {start: [0, 0, 0], end: [0.5, 0, 0], segments: 10, radius: 0.002, density: 11340,
+  youngModulus: 16e9, plasticity: rodPlasticity({yieldStress: 5e6}), attachStart: 'fixed', clamp: 'start'});
+for (let i = 0; i < 180; i++) physics.step();
+physics.gravity = [0, 0, 0];
+for (let i = 0; i < 120; i++) physics.step();
+console.log(wire.points()[31] < -0.4); // true: with no weight on it, it keeps its droop
 ```
 
 A rope over bollards, pulleys and fairleads is `WrappedRope` (`@margoengine/physics/wrapped-rope`): its mass in nodes, and between two nodes a straight span or

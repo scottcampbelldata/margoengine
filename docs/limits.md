@@ -9541,6 +9541,11 @@ Elastic rods (`@margoengine/physics/rod`, 2026-11-26):
 - By method, the links:
   - A rod is rigid capsule links. It bends between links, at joints EI / l apart. A link's capsule radius is cut to half its length, so keep links longer than the rod is thick.
   - Links of one rod do not touch each other unless `selfContacts` is set.
+  - Plasticity (`rodPlasticity`, 2026-11-29): each joint's section is 96 fibres (6 Gauss rings of 16), within 0.3 % of
+    the elastic-perfectly-plastic circle's moment to five times its yield curvature and 0.8 % at ten; the section is
+    updated once a step after it (an elastic predictor), so a load that drives a hinge through its plateau within a step
+    is followed a step late. Only the joints of the tree yield: a clamp held by a joint of its own (to a body, or at the
+    end) stays elastic. Rate-independent: no creep or strain-rate hardening.
   - Stepping (2026-11-28): the bending and twisting springs and the tension's turning stiffness by the trapezoidal rule, so
     a plucked rod rings down at its own damping: the solve adds 1.1e-4 of critical at 30 steps a second to 8e-6 at 2,400
     (a cable at 48 kN), 1.2e-5 at 60 (a rod at 3 kN). The stretch springs and the pins stay backward Euler, so a rod's
