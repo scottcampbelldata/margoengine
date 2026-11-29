@@ -6,6 +6,25 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-11-29: Above the Treeline boulders read pink-beige in sun; the asset build grades every rock to a fresh granite specimen's colour (KB-TREELINE-ROCKCAST1, asset build, look)
+
+- **Seen:** round-11 frames after KB-TREELINE-ROCKGRADE1 (opening, shallow): the far boulder (granite-e, Boulder 01)
+  reads pink-beige in the low sun; a white streak runs over the near boulder's (granite-a) upper ridge.
+- **Measured:** the five hero maps' covered means (texels each rock's triangles cover, `grade.uv_coverage`) are all
+  linear (0.203 to 0.205, 0.168, 0.139), red over blue 1.46 to 1.48: exactly the build's target, 0.75 of the
+  ECOSTRESS Granite_H2/H3/H5 mean (0.2709, 0.224, 0.1869). The graded over source luminance ratio on granite-a's
+  islands is smooth (median 1.05, p1 to p99 0.73 to 2.55) with no step at island edges, so `flatten` makes no seam.
+- **Cause (cast, ours):** `build_treeline_rocks.py` (asset library, outside git) imposes a fresh hand specimen's
+  chroma (red over green 1.21, a pink granite) on lichen-grown, weathered faces; the 0.75 weathering factor darkens
+  but keeps that chroma. Measured lichen is near neutral-yellow (biomes uses Petzold and Goward 1988,
+  [0.27, 0.26, 0.19], red over green 1.04). Boulder 01 shows the largest sunlit face, so it shows the cast most.
+- **Not ours (streak):** the streak is white crustose lichen or quartz in the Poly Haven photograph (rock_moss_set_01
+  diffuse, same place); the grade scales it with its neighbours, clipping no more than 0.1 percent of texels.
+- **Fix needs a decision:** a weathered target needs a measured lichen-covered granite surface colour (or a measured
+  lichen cover fraction to mix Petzold and Goward lichen with the specimen); none is in the repository yet, and a
+  chosen mix would be invented. Repro: `.lane/rockstat.py` and `.lane/ratio.py` in lane A (numpy, Pillow) over
+  `treeline-rocks/hero/*.glb`.
+
 ### Open 2026-11-29: two physics measurement scripts start a bare python, so the find-python check is red on main (KB-PHYS-BAREPYTHON1, HYDRO-01, SEA-04, physics scripts)
 
 - **Repro:** `node --test --test-name-pattern="hard-coded python" tests/find-python.test.js` on main (e3e7982af9)
