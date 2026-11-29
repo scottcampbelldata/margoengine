@@ -21170,8 +21170,9 @@ checks the retained stations of a sheer hull and exact agreement of the native a
 - **Partial fix `70319b22f8`:** break the optical roller and trail along the local crest and filter them against
   the projected pixel footprint. In the matched 1920×1080 still, the longest connected run of foam at least
   eight sRGB luma codes above the no-foam control drops from 400 to 237 pixels on both renderers. The long
-  remaining stripe is still visible. `packages/water/test/surf-lull.browser.mjs` checks the grazing filter,
-  and `packages/scenes/test/dune-coast-still.mjs` draws the production view.
+  remaining stripe is still visible. The residual foam taper in `73b9cbb537` reduces that run to 235 pixels
+  on both backends. `packages/water/test/surf-lull.browser.mjs` checks the grazing filter and taper, and
+  `packages/scenes/test/dune-coast-still.mjs` draws the production view.
 
 ### Fixed 2026-11-28: the WaterWake README example ran out its 20 s page limit (KB-WATER-WAKEREADME1, physics solver SEA-04)
 

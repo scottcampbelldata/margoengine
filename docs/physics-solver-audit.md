@@ -2189,7 +2189,8 @@ The two renderers agree with each other and replay exactly; the shortfall is the
    repeated views and rewind. The maximum per-step recurrence error is 5.94e-8 on WebGPU and 6.36e-8 on WebGL2.
    `70319b22f8`, `packages/water/test/surf-lull.browser.mjs`, checks resolved gaps and distant filtering.
    The matched 1920×1080 dune-coast frame reduces the longest bright strip in the measured region from
-   400 to 237 pixels on both renderers. The surviving stripe keeps that bug open.
+   400 to 237 pixels on both renderers. `73b9cbb537` adds seven taper cases to the same test and reduces
+   that run to 235 pixels. The surviving stripe keeps the bug open. The camera, clock and lights were fixed.
 6. `bf6af725bd`, `packages/water/test/sea-foam-surface.browser.mjs` shows active and residual foam at the same
    accepted fractions, differentiating 4,916 pixels on each renderer. `sea13-flip-whitewater.browser.mjs` shows
    velocity-streaked spray and smaller translucent bubbles with exact shutter off/on/reset on both. The
@@ -2200,6 +2201,10 @@ The two renderers agree with each other and replay exactly; the shortfall is the
    foam at different positions. `70319b22f8` verifies the phase-coupled take at the same wave profile and
    expected coverage. Both renderers show 8,154 pixels with larger foam contrast at 1.6 s than the clear
    take and exactly restore that frame. This is a winter-sea rendering fixture.
+   `9f7e5386e0`, `packages/physics/tests/coupling/airborne-spume.test.js`, preserves the Andreas
+   areal flux while assigning it to locally eligible active whitecap cells. The held-mass test covers
+   deferred release and restart. `airborne-surface.browser.mjs` checks that newly emitted spray uses
+   those same accepted crest cells. Both renderers follow 381 parcels moving 2.08 m downwind.
 
 ### SEA-04 Local dispersive free surface (`physics/sea`, commits 33ab69766, 10d649b5c, 4ec0717e8), owner Codex: REOPENED
 

@@ -717,6 +717,14 @@ and Bjørnestad et al. (2025), [Ekofisk wave and whitecap data](https://doi.org/
 provide the optical area time series summarized in [limits](docs/limits.md#sea-13-wind-sea-coverage-and-hull-shape).
 The repository records derived scalar comparisons.
 
+## Breaking-wave spray measurement reference (SEA-13)
+
+The [Erinin et al. (2019) spray measurement archive](https://doi.org/10.6084/m9.figshare.8135192), CC BY 4.0,
+contains radius-bin probabilities, repetition scatter, size calibration uncertainty and spray crossing
+counts by position and time. The archive was examined to identify comparable observables. A FLIP
+comparison needs physical diameters and droplet counts per carrier. The archive remains an external
+reference.
+
 ## High-wind spray volume (SEA-13)
 
 Alberto Toffoli, Alexander Babanin, Mark Donelan, Brian Haus and Daniel Jeong (2011), *Estimating Sea Spray Volume
