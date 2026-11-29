@@ -25262,3 +25262,16 @@ The [S3 rigid-sail diagnostic](limits.md#aero-02-measured-cambered-sail-polar) s
 ### HYDRO-01 measured dam-break phase and level errors
 
 The [MARIN comparison](limits.md#hydro-01-native-stages-and-marin-dam-break-comparison) holds back H2 and H4 and preserves the original clock. Refining from about 40 to 20 mm leaves the hydrostatic water-level and timing differences open. The initial gate motion is unreported and the depth-averaged obstacle model omits air entrainment and vertical flow. No fitted correction enters the depth or clock. Original flood film bindings and the broader urban-flood benchmarks remain open.
+
+### KB-BREAK04-ROUNDSHOT round shot flies 2 to 14 percent short of the measured table
+
+- **Repro:** `fly(flightModel({ mass: 5.579, diameter: 0.1148 }), [0, 1.1, 0], [v cos a, v sin a, 0])` with v 438.9 m/s
+  (1,440 ft/s) and a from 1 to 5 degrees gives 567, 860, 1,090, 1,279 and 1,440 yd; the US Ordnance Manual's table of
+  fire for the light 12-pounder gives 620, 875, 1,200, 1,325 and 1,680 yd
+  (`packages/physics/tests/ballistics.test.js`, the 12-pounder test, which holds the miss where it is).
+- **Cause:** `SPHERE_DRAG` is Carter et al.'s fit to ballistic-range firings of small spheres. A 12-pounder's shot
+  flies at a Reynolds number near 3 million, past the drag crisis, where a sphere's subsonic drag is well below 0.42
+  (Miller and Bailey, J. Fluid Mech. 93, 1979; Bashforth's chronograph firings). The law has no Reynolds number in it.
+  The muzzle velocity is also a quoted figure, not one given with the table.
+- **Fix:** a round-shot drag law from Miller and Bailey's curve or Bashforth's tables for spherical shot, held out
+  against this table. Neither source could be read on 2026-11-28 (a paywall, and the archive refused the request).

@@ -21923,3 +21923,28 @@ comparison. The data is an attributed adaptation of the public archive.
 The National Park Service's *KNP Complex Emergency Stabilization &
 Rehabilitation Plan* (2021) provides landscape reference. The relief and
 drainage drawn underneath the survey layer are schematic. [NPS report](https://home.nps.gov/seki/learn/nature/upload/2021_BAER_KNP_EmergencyStabilizationPlan_508_2-2.pdf)
+
+## Ballistics (BREAK-04, `@margoengine/physics/ballistics`, 2026-11-28)
+
+Written from papers and books; no other engine's or ballistics program's code was read.
+
+- R. L. McCoy, *Modern Exterior Ballistics*, Schiffer, 1999, ch. 5 and 8: the point-mass trajectory, drag on the
+  velocity through the air (so wind is the air's own motion), the form factor, and the Coriolis acceleration. Known
+  through its standard restatements; the book's tables were not copied.
+- R. T. Carter, P. S. Jandir and M. E. Kress, "Constraining the drag coefficients of meteors in dark flight", NASA
+  NTRS 20110016614, 2011, https://ntrs.nasa.gov/citations/20110016614, Eq. 2: the sphere's drag against Mach number
+  (already FIRE-05's, `explosive/drag.ts`), tabulated as `SPHERE_DRAG`.
+- ISO 2533:1975, Standard Atmosphere (`@margoengine/math/atmosphere`): the air's density and temperature by height.
+- D. G. Miller and A. B. Bailey, "Sphere drag at Mach numbers from 0.3 to 2.0 at Reynolds numbers approaching 10^7",
+  J. Fluid Mech. 93(3), 449-464, 1979, https://doi.org/10.1017/S0022112079002597, and J. Capecelatro and J. L. Wagner,
+  "Modeling high-speed gas-particle flows relevant to spacecraft landings: a review and perspectives",
+  arXiv:2109.02523, 2021 (read, for what Miller and Bailey found): large spheres past the critical Reynolds number
+  have a lower subsonic drag than small ones, and Bashforth's chronograph firings of round shot are the best data
+  there. Miller and Bailey's paper was not read (it is behind a paywall), so its curve is not built; this is the
+  open item of `docs/known-bugs.md`, KB-BREAK04-ROUNDSHOT.
+- The US Ordnance Manual's table of fire for the light 12-pounder gun, Model 1857, as the US National Park Service
+  reproduces it (https://www.nps.gov/vick/learn/education/mathematics-range-chart.htm): the measured ranges the flight
+  is checked against (`THIRD-PARTY-NOTICES.md`).
+
+The integrator is the classical fourth-order Runge-Kutta step (K18), with a step cut into equal parts where the drag
+would take more than the shot's air speed within it; the landing is found by halving the last step.

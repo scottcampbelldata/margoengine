@@ -180,6 +180,15 @@ export const entries = [
     fix: 'Take the ground from `CRATER_GROUNDS` or fit constants within the ranges the message names, pass a charge energy above 0 J and a depth of 0 m or more, give the world gravity, pass shells from 4 to 256 and size and pace from 0.1 to 10, add the solver with `world.add(solver, {bed: {...}})`, keep the ExplosionSolver and CraterSolver in one origin cell, and read rows from 0 to the capacity minus 1.',
   },
   {
+    id: 'ballistics',
+    title: '@margoengine/physics/ballistics: projectile flight and impact',
+    kind: 'family',
+    messages: [],
+    cause:
+      'The ballistics entry was given something it cannot use: a shot with a mass or diameter that is not above 0, a form factor outside 0.1 to 10 or under 1 kg per square metre of form factor times diameter squared, a drag law whose Mach numbers do not start at 0 and rise or whose coefficients are not above 0 and up to 10, air with an altitude outside -2,000 to 80,000 m or a sea-level temperature outside 200 to 350 K, a gravity, wind, launch position or velocity that is not three finite numbers, a latitude outside -pi/2 to pi/2 or a north that is not a unit [x, z], a step outside 1e-5 to 0.1 s, a longest flight outside 0 to 600 s, a launch point under the ground, or a step whose drag it cannot follow in 1,024 parts, as when a wind function returns a value that is not finite (code state).',
+    fix: 'Pass the value the message names, in SI units (kilograms, metres, seconds, kelvin, radians): a mass and diameter above 0, a drag law from `SPHERE_DRAG` or `dragLaw` with Mach numbers rising from 0, a launch point on or above the ground, and a wind function that writes three finite numbers into its `out` array.',
+  },
+  {
     id: 'hydrodynamic-loads',
     title: '@margoengine/physics/loads inputs',
     kind: 'family',

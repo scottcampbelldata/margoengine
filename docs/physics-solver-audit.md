@@ -4193,3 +4193,31 @@ The P9 checklist of docs/physics-parity-bar.md is met (b63a217ba). Against the e
 
 Extras: quick start, three.js migration note and debug view are in; `examples/physics-breakable.html` has not been run
 in a browser. PA-40, 41 and 44 (voxel) belong to BREAK-02 and PA-50 (vfx ejecta) to FIRE-05, both the Mac's.
+
+### BREAK-04 Exterior ballistics and BREAK-05 Terminal ballistics (`physics/ballistics`), scored against the eight points (2026-11-28, Claude laptop)
+
+On Scott's order of 2026-11-28 both rows are built on the laptop. The first piece is the flight law; nothing of
+BREAK-05 is built yet. The film need is the sea battle's round shot (`vfx/gunfire`: flight, water ricochet, oak
+penetration, splinters, hull holes) and the Fauld fragments.
+
+BREAK-04, 0 of 8 met:
+
+1. **Tiers: open.** One model, the point mass. The modified point mass (spin drift, yaw of repose, Magnus) is not
+   built, so there is no option between two.
+2. **Measured validation: open.** Closed forms hold (parabola, drag alone, steady wind, Coriolis). The one measured
+   check, the light 12-pounder's table of fire, is missed: 122 yd root-mean-square against a scatter of 56 yd, short
+   by 2 to 14 percent (KB-BREAK04-ROUNDSHOT: the sphere law has no Reynolds number). No bullet or shell is checked.
+3. **Breadth: open.** No web rival has a drag law for a projectile at all, but G1 and G7, spin and arrows are not here.
+4. **Coupling: open.** No framework solver, no field. The wind is an option, not ATMO-01's field.
+5. **Robustness: met for what exists.** 825 flights across the documented range with no NaN and no gain of energy,
+   a stiff step cut into parts, every input refused with a coded error.
+6. **Scale: open.** TypeScript only; the work count is `Trajectory.steps`.
+7. **Direction: open.** No firing solution to a placed target, no seeds or dispersion.
+8. **Honest: met.** `docs/limits.md` and `docs/known-bugs.md` state the miss and what is not built.
+
+BREAK-05, 0 of 8 met: nothing built. Its hand-off to BREAK-01 is agreed: it writes `ballistics:impacts` (12-word
+rows), delivers the momentum itself through `bodyImpulses`, and reads `breakable:fragments`.
+
+Tried and stopped: the standard G1 and G7 tables and Miller and Bailey's sphere curve could not be read from a
+document source on 2026-11-28 (pages gone, a paywall, an archive refusing requests); they were not taken from other
+programs' source files.

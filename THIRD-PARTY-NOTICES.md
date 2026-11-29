@@ -976,3 +976,12 @@ quotes the A b′ products of Table 4 and the drop-weight result of Fig. 17 (gra
 - **Taken:** the four measured reflected negative-phase impulses (52.8, 39.9, 31.1 and 27.7 kPa ms at 4, 6, 8 and 10 m from
   0.3 kg TNT-equivalent hemispheres) and the paper's own cubic predictions, as numbers in
   `packages/physics/tests/explosive-blast.test.js`. Data only; no code, no figure.
+
+## US Ordnance Manual table of fire, light 12-pounder gun (Model 1857)
+
+- **Source:** the table of fire for the light 12-pounder gun, Model 1857, of the US Ordnance Manual (1861), as the US
+  National Park Service reproduces it for Vicksburg National Military Park,
+  https://www.nps.gov/vick/learn/education/mathematics-range-chart.htm.
+- **Licence:** a work of the US Government, in the public domain.
+- **Taken:** the five ranges of solid shot with a 2.5 lb charge at 1 to 5 degrees of elevation (620, 875, 1,200,
+  1,325 and 1,680 yd), as numbers in `packages/physics/tests/ballistics.test.js`. Data only; no text, figure or code.

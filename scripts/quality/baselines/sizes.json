@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22350130,
+  "total": 22352790,
   "history": [
     {
       "date": "2026-10-24",
@@ -16518,6 +16518,12 @@
       "commit": "breakable-solver",
       "reason": "BREAK-01 in the physics framework: BreakableSolver (impacts fields in, a fragments field out, the breakable state mirrored into a world region for snapshot and hash, a ring for impacts given by call) and BreakableWorld.deposit, an impact that adds no momentum. Measured before -> after: 23,780 -> 26,089 B gzip. Worth it: explosives and ballistics reach breakables through fields with momentum counted once, and the world snapshots them. A split into an entry of its own would save a non-world user 2.3 kB before tree-shaking and cost every world user a second import for one feature; a bundler drops the class when it is unused.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "pending",
+      "reason": "physics/ballistics (new entry, BREAK-04) 2,660 B gzip: point-mass projectile flight with a Mach drag table, the standard atmosphere, wind and Coriolis. A new optional entry; core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17387,6 +17393,7 @@
     "@margoengine/physics/aeolian": 8969,
     "@margoengine/physics/ageing": 8325,
     "@margoengine/physics/airborne": 12143,
+    "@margoengine/physics/ballistics": 2660,
     "@margoengine/physics/boundary-layer": 5681,
     "@margoengine/physics/breach": 6888,
     "@margoengine/physics/breakable": 26872,

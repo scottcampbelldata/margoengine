@@ -10208,6 +10208,42 @@ const crater = craterSize(453600 * 4.184e6, 38.1, CRATER_GROUNDS.drySoil, 9.81);
 console.log(Math.round(crater.radius)); // 48
 ```
 
+## Ballistics (`@margoengine/physics/ballistics`)
+
+A projectile's flight through the air (BREAK-04): round shot, balls, and any shot with a drag table. `flightModel(shot, air)` checks a shot and its air once, and `fly(model, position, velocity)` flies it to the ground and reports where it came down.
+
+- Drag is `rho v^2 Cd(M) A / 2` on the frontal area, with the drag coefficient read from a drag law at the shot's Mach number. `SPHERE_DRAG` is a ball (Carter, Jandir and Kress's fit to ballistic-range firings of spheres, Mach 0 to 8). `dragLaw(name, mach, cd)` makes a law from your own table, and `formFactor` scales a law for a shot of nearly the same shape.
+- The air is the standard atmosphere at the shot's height: density and the speed of sound fall as it climbs. `altitude` sets the height of the world's y = 0 and `seaLevelTemperature` a warmer or colder day.
+- `wind` is one vector or a function of place and time. The drag acts on the shot's velocity through the air, so a crosswind carries it and a headwind shortens it.
+- `earth: { latitude, north }` adds the Coriolis drift of long shots. Without it the Earth does not turn.
+- The step is the classical Runge-Kutta, 1/240 s by default. A step the drag would overrun is cut into parts, and the landing is found inside its step, on flat ground or on a height function.
+
+| Option | Default | Range |
+| --- | --- | --- |
+| `Shot.drag` | `SPHERE_DRAG` | a `DragLaw`, Mach numbers rising from 0, up to 4,096 rows |
+| `Shot.formFactor` | 1 | 0.1 to 10 |
+| `Air.altitude` | 0 m | -2,000 to 80,000 m |
+| `Air.seaLevelTemperature` | 288.15 K | 200 to 350 K |
+| `Air.wind` | still air | `[x, y, z]` m/s or `(x, y, z, time, out) => void` |
+| `Air.gravity` | `[0, -9.80665, 0]` | three finite numbers |
+| `Air.earth` | none | `latitude` -pi/2 to pi/2 rad, `north` a unit `[x, z]` (default `[0, -1]`) |
+| `FlyOptions.dt` | 1/240 s | 1e-5 to 0.1 s |
+| `FlyOptions.ground` | 0 m | a height, or `(x, z) => height` |
+| `FlyOptions.maxTime` | 300 s | above 0, up to 600 s |
+
+Checked against closed forms (the parabola with no drag, `v0 / (1 + k v0 t)` under drag alone, a steady wind as the still-air flight seen from the moving air, and the eastward fall and rightward turn on a turning Earth). Against the US Ordnance Manual's table of fire for the light 12-pounder it is short by 2 to 14 percent, which is outside the table's scatter: see `docs/limits.md`. The same call twice gives the same bits. `Trajectory.steps` is the work count.
+
+```ts
+import { flightModel, fly } from '@margoengine/physics/ballistics';
+
+// A 32-pounder's round shot: 14.5 kg of iron 0.16 m across, fired level from 5 m above the sea at 480 m/s.
+const shot = flightModel({ mass: 14.5, diameter: 0.16 }, { wind: [0, 0, 6] });
+const fall = fly(shot, [0, 5, 0], [480, 0, 0]);
+console.log(Math.round(fall.range), fall.time.toFixed(2), fall.drift.toFixed(1)); // metres, seconds, metres downwind
+```
+
+Coming from three.js: three.js and its physics add-ons (ammo.js, Rapier, cannon-es) have no drag law, atmosphere or wind for a projectile. A bullet there is a rigid body under gravity alone, or a ray cast. Keep the rigid body for the collision and set its velocity each step from `stepFlight(model, state, dt)`, or call `fly` to know where a shot lands before it is fired.
+
 ## Natural lightning and thunder
 
 `LightningSolver` advances a single cloud-to-ground leader in the electric field above a flat plane or a sampled

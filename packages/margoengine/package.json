@@ -3467,6 +3467,10 @@
       "types": "./dist/physics/crater.d.ts",
       "import": "./dist/physics/crater.js"
     },
+    "./physics/ballistics": {
+      "types": "./dist/physics/ballistics.d.ts",
+      "import": "./dist/physics/ballistics.js"
+    },
     "./physics/granular-mpm": {
       "types": "./dist/physics/granular-mpm.d.ts",
       "import": "./dist/physics/granular-mpm.js"

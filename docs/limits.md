@@ -12976,3 +12976,29 @@ The 375 m spacing is for the display grid. The GOES product has coarser
 observational resolution. The optional entry is 2,396 B gzip under a 2,652 B
 ceiling. Both native assets are 906 B raw and 585 B gzip. Core and Stage gain
 zero bytes.
+
+## Ballistics (BREAK-04, `@margoengine/physics/ballistics`)
+
+What the flight is: a point mass under gravity, drag by a Mach-number table on the frontal area, the standard
+atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-order Runge-Kutta.
+
+- **Round shot falls short of the measured table.** Against the US Ordnance Manual's table of fire for the light
+  12-pounder (1 to 5 degrees, 620 to 1,680 yd) the flight gives 567, 860, 1,090, 1,279 and 1,440 yd: short by 2 to
+  14 percent, a root-mean-square miss of 122 yd where the table's own scatter is 56 yd. `SPHERE_DRAG` is fitted to
+  small spheres; a cannon's shot flies past the critical Reynolds number, where subsonic drag is lower (Miller and
+  Bailey 1979). The shot's weight, size and muzzle velocity (12.3 lb, 4.52 in., 1,440 ft/s) are the usually quoted
+  figures, not given by the table. Until the round shot's own law lands, `formFactor` is the correction.
+- **No spin.** There is no spin drift, Magnus force, yaw of repose or lift: a rifled shell's drift is not there, and
+  a ball's swerve from spin is not there.
+- **No standard bullet tables yet.** G1 and G7 are not shipped; pass your own table to `dragLaw`.
+- **Drag does not depend on the Reynolds number**, only on the Mach number.
+- **Gravity is one vector.** It does not weaken with height or curve with the Earth, so a flight of tens of
+  kilometres is a flat-Earth one. The Coriolis term is the only effect of the Earth's turning.
+- **Dry air.** Humidity does not change the density or the speed of sound.
+- **The ground is a height function**, found to a double's grain inside the last step. A ridge thinner than one
+  step's travel between two steps above the ground is passed over; use a smaller `dt` over broken ground.
+- **Ranges:** a shot of at least 1 kg per square metre of form factor times diameter squared; altitude -2,000 to
+  80,000 m; `dt` 1e-5 to 0.1 s; a flight of 600 s at most; a step is cut into at most 1,024 parts.
+- **Not built yet:** the framework solver and its fields (the wind field of ATMO-01, the hand-off from a gun and to
+  a rigid body), the Rust kernel for batches, the firing solution, the debug view and the example page.
+- **Size:** the entry is 2,660 B gzip. Core and Stage gain zero bytes.
