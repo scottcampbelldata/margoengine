@@ -473,6 +473,11 @@ export function penumbraPlants(frame: LookImage, { penumbra, plants, bound }: Pe
 
 export function preDither(precise: PreciseFrame): LookImage;
 
+export function relativeViewProjections(viewProjection: ArrayLike<number>, eye: ArrayLike<number>, nextViewProjection: ArrayLike<number>, nextEye: ArrayLike<number>): {
+    viewProjection: Float64Array;
+    nextViewProjection: Float64Array;
+};
+
 export function reprojectionMotion(depth: Float32Array, viewProjection: ArrayLike<number>, nextViewProjection: ArrayLike<number>, width: number, height: number): LookMotion;
 
 export function shadowTint(frame: LookImage, { lit, shadow, bound }: BounceOptions): LookResult;

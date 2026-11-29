@@ -203,7 +203,7 @@ One page per package: every exported name with its declaration, generated from t
 - [@margoengine/cache API](https://margoengine.com/llms/api/cache.md): 10 entry points
 - [@margoengine/splats API](https://margoengine.com/llms/api/splats.md): 14 entry points
 - [@margoengine/tiles API](https://margoengine.com/llms/api/tiles.md): 13 entry points
-- [@margoengine/materials API](https://margoengine.com/llms/api/materials.md): 29 entry points
+- [@margoengine/materials API](https://margoengine.com/llms/api/materials.md): 31 entry points
 - [@margoengine/shader API](https://margoengine.com/llms/api/shader.md): 22 entry points
 - [@margoengine/environment API](https://margoengine.com/llms/api/environment.md): 23 entry points
 - [@margoengine/clustered API](https://margoengine.com/llms/api/clustered.md): 21 entry points
@@ -252,7 +252,7 @@ One page per package: every exported name with its declaration, generated from t
 - [@margoengine/kinematics-constraints API](https://margoengine.com/llms/api/kinematics-constraints.md): 6 entry points
 - [@margoengine/robot-planning API](https://margoengine.com/llms/api/robot-planning.md): 5 entry points
 - [@margoengine/rigging API](https://margoengine.com/llms/api/rigging.md): 26 entry points
-- [@margoengine/humans API](https://margoengine.com/llms/api/humans.md): 7 entry points
+- [@margoengine/humans API](https://margoengine.com/llms/api/humans.md): 8 entry points
 - [@margoengine/horses API](https://margoengine.com/llms/api/horses.md): 8 entry points
 - [@margoengine/armies API](https://margoengine.com/llms/api/armies.md): 5 entry points
 - [@margoengine/tween API](https://margoengine.com/llms/api/tween.md): 11 entry points

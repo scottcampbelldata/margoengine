@@ -1359,7 +1359,7 @@ console.log(meshes.length);
 ## No bundler: an import map from a CDN
 
 Every entry is a plain ES module, so a page can load Margo straight from a CDN with an import map.
-`margoengine/dist/importmap.json` maps every `margoengine` and `@margoengine/*` entry (3,569 of them) to jsDelivr;
+`margoengine/dist/importmap.json` maps every `margoengine` and `@margoengine/*` entry (3,579 of them) to jsDelivr;
 copy it into the page, or only the lines your imports reach:
 
 ```html
@@ -7136,17 +7136,6 @@ processed buoy moments gives 2.195 pp RMSE. Dropping one recording date at a tim
 model's difference from that result from −0.043 to +0.190 pp. Open-boundary losses, short simulations and
 packet overlap can reduce the accepted foam grid's area relative to the infinite-sea estimate.
 
-For wind-only Water, Callaghan et al. (2008), equations 1 and 2, replace the old Monahan–O'Muircheartaigh
-target. The two continuous ranges meet at their exact intersection near 10.18 m/s. On 100 independent HiWinGS
-camera hours inside the published 3.7–23.09 m/s domain the new target gives 1.528 percentage points RMSE,
-versus 2.635 for the old target. On the 73-hour shared range it is at the state of the art among the three
-independent wind fits compared here, with 1.454 pp RMSE against 1.475 pp for Brumer's SO-GasEx fit and
-1.518 pp for Schwendeman–Thomson. The relative ordering describes these samples. The model assumes open
-water and does not resolve wave age, local spray or sea-state history. Automatic coverage holds at 7.59% above
-23.09 m/s. HiWinGS reported that hourly optical coverage leveled off at high wind and stayed below 10%.
-The upper hold is a visual extrapolation policy. [Callaghan et al.](https://doi.org/10.1029/2008GL036165) ·
-[Brumer et al.](https://doi.org/10.1175/JPO-D-17-0005.1) · [Schwendeman and Thomson](https://doi.org/10.1002/2015JC011196)
-
 The spectral seawater default estimates each breaker's residual e-folding time as 1.82044 times its formation
 time. The coefficient is the median of 20 filtered-seawater laboratory runs from Callaghan, Deane and Stokes
 (2024, Fig. 2a). Each laboratory lifetime is inferred over its actual post-peak camera window. On 508 independent
@@ -7160,20 +7149,8 @@ area-weighted RMSE. At runtime the spectral breaker model supplies 0.8 of the wa
 proxy. These optical tracks do not identify the period of each breaker. Individual surfactant concentrations
 and view thresholds remain unknown. At Ekofisk, one observed 8 s, nearly 10 m breaker had a 14.75 s integral
 over a 51.05 s post-peak window, versus 3.80 s from the old fixed closure. Storm skill of the new period proxy
-still needs independent evidence. The published 8 s period gives 11.505 s using the runtime duration proxy.
-The observed 3.740 s formation interval gives 6.805 s when supplied directly. Moving the integration cut
-to either neighboring camera sample gives 14.555–14.931 s in the measured data while holding the peak area
-fixed. The record includes crest shadowing and comes from one breaker. [Laboratory mechanism](https://doi.org/10.1175/JPO-D-12-0148.1) ·
+still needs independent evidence. [Laboratory mechanism](https://doi.org/10.1175/JPO-D-12-0148.1) ·
 [SPACE08](https://doi.org/10.1029/2023JC020193) · [Ekofisk](https://doi.org/10.1029/2025GL117684)
-
-Water's optional `SeaBubbleLight` uses geometric extinction and large-angle clean-sphere Fresnel scattering
-from the solver's accepted parcel counts and sizes. Its 1,048,576-voxel ceiling is 4 MiB of texture data, with
-up to 48 midpoint samples on each clipped refracted ray. It assumes clear-interface optics, Water's existing
-absorption coefficients and a representative diffuse-sky direction. Coatings, the near-critical forward and
-backscatter lobes, multiple scattering, dense-plume shadowing and submerged camera views are outside this
-approximation. Zhang et al. measured angular scattering enhanced by organic films. That observable constrains
-the model's angular domain. The measurements were normalized to Mie scattering over the observation interval,
-so they do not establish absolute radiance or pixel-level accuracy here. [Angular scattering measurements](https://doi.org/10.4319/lo.2002.47.5.1273)
 
 The hull-shape path accepts a design draft and half-entrance angle for a wedge bow, plus its stern waterline
 width. It normalizes the estimated crest height by draft for a visual opacity control and shifts the crest
@@ -18241,6 +18218,20 @@ Judged by the shading normal instead, as it first was, it measured 0.0536. With 
 by eye the crowns read lit and parted rather than black. Leaf-scale self-shading inside a card, finer than a shadow map
 holds, is not modelled and would keep more of that contrast (Smolander and Stenberg 2003, shoot scale clumping).
 
+## An eye in close-up (`@margoengine/humans/eye-region`, `scleraTexture`, `skin()` `micro`, 2026-11-29)
+
+- `skin({micro})` lays its relief out in world position, on the plane of the surface's nearest axis: on a mesh that
+  deforms (a lid in a blink) the pores slide by the deformation, under a millimetre, and on a surface at 45 degrees to
+  two axes the relief switches plane along a seam. Rigid or close-up deforming skin can bake its relief into UV space
+  with `skinDetail` or `eyeRegionSkinMaps` instead.
+- `scleraTexture` is baked on the eyeball's UVs, so with `eye({follow})` (the ball's mesh fixed, the iris turning) the
+  vessels stay still while the iris turns. Real vessels sit on the conjunctiva, which mostly stays with the lids, so this
+  is close for small saccades; large turns show it.
+- The finest octave of `scleraTexture`'s relief is resolved only from about 1024 texels round: its normal map's mean
+  slope is 2.2, 3.8, 5.5, 6.9 and 7.6 (8-bit codes) at 128, 256, 512, 1024 and 2048.
+- `eyeRegion` is one eye about a ball at the origin, with the skin of its own socket out to about 30 mm; it is not yet
+  joined to a whole head, so a face shows two regions as separate meshes.
+
 === Known bugs and unverified features (docs/known-bugs.md) ===
 
 # Known bugs and unverified features
@@ -18250,6 +18241,20 @@ until it is fixed. Entries are newest first. A heading starts with the state (Op
 an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the regression test that keeps it fixed.
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
+
+### Fixed 2026-11-29: kernel source changes landed with the replay fixture naming the old sources, and no check before a push saw it (KB-PHYS-REPLAYSTALE1, physics, gates)
+
+- **Repro:** at 9f772c51b8 (after b9c1e6083f, KB-PHYS-ROD-AXIALMASS, and 9f772c51b8, KB-PHYS-RODCLAMP1, both changed
+  `packages/physics/kernel/src`), `packages/physics/tests/fixtures/replay-hash.json` recorded kernel source
+  `6418b9ed...` while the sources hashed to `34e6...`; only the native replay test and `tests/replay.test.js` in local
+  CI would have seen it. 43d5987314 regenerated the fixture.
+- **Cause:** the blueprints (`src/wasm.ts`, `wasm-scalar.ts`, `wasm-threads.ts`) and the replay fixture each record the
+  hash of the kernel sources they came from, but only package tests compared them, and the pre-push rule runs only a
+  change's own tests, so a kernel change that skipped `replay-golden.mjs` passed every check a push runs.
+- **Fix:** `scripts/check-kernel-stamps.mjs` (`npm run check:kernel-stamps`, also run by `npm run check:pinned-math`, one of
+  the three checks every push runs) compares each of the four files' recorded hash with `kernelSourceHash()` and names how
+  to make a stale one again; CPU only, under a second. Test `tests/check-kernel-stamps.test.js`; run on the tree at
+  9f772c51b8 it fails on the fixture, and on main it passes.
 
 ### Fixed 2026-11-29: a CraterSolver reading two or more explosions failed on its first step (KB-CRATER-MANYCHARGES1, EARTH-06, physics)
 
@@ -18302,9 +18307,23 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   66,641 m/s, under RANGE; nearest the energy bound 0.898; no gain); their projection takes 16 % more iterates and reads
   38 % more joints again in all, seed 39 the most (46.7 M joints read against 9.6 M). The hang of over 20 minutes seen with
   the unlanded copy of KB-PHYS-LOCKSTALL1 does not happen on main: seeds 30 to 36 run in 3 to 59 s, as without the fix.
+- **Cost, and what was taken back (2026-11-29):** the projector's solve is on J W J^T at the substep's start rows, and
+  `take_back_locked` solves on that matrix next with nothing read again between, so `newton_right` keeps the first factor
+  (`Factor::Keep`: each Householder reflector below the diagonal, its first part and its multiple in two vectors the
+  slice rebuilds) and the take-back applies it to its own right side (`Factor::Kept`), the operations and order of a
+  whole solve (Golub and Van Loan 2013, Matrix Computations, 4th ed., sections 5.1.6 and 5.2.1, Algorithm 5.4.1). Only a
+  dense path of full rank keeps it; a banded or a dependent path solves whole. Counted with `--features counts`, Newton
+  solves and the factors they built: the 46 joint tests 856,501 on 856,501 before, on 701,159 after (18 % fewer); web
+  seed 1 373,638 on 373,638 to 358,514 (4 %); web seed 39 3,319,402 on 3,319,402 to 3,136,817 (5.5 %). Every hash
+  holds: seeds 1 and 39 end on the same state and arena hashes (2341630619 and 2465214133, 318588448 and 4019307177), the
+  joint tests print the same figures, the native replay lists pass and `replay-hash.json` moves only `kernelSource`. The
+  16 % more iterates and 38 % more joints read again over the web seeds are the motion the fix changed, not its solve
+  (seed 39: 2,590,883 of its 3,319,402 solves are projection steps), so they stand as measured above.
 - **Regression tests:** `packages/physics/kernel/tests/joints.rs` `a_welded_figure_stands_still_on_its_foot`;
   `packages/ragdoll/tests/balance.test.js` "Barbarian settles on its own legs", "Seed-san stands quiet at 10 solver
-  passes" and "RiggedFigure stands quiet at 20 solver passes".
+  passes" and "RiggedFigure stands quiet at 20 solver passes"; for the kept factor `packages/physics/kernel/tests/lock_factor.rs`
+  `a_kept_factor_leaves_the_bits_whole_solves_leave` (state and arena hashes each step, kept against built again, and one
+  factor fewer a substep under `counts`).
 
 ### Fixed 2026-11-29: a following grass scatter blended blades behind others over them, in row order across its grid (KB-SCATTER-BLENDORDER1, scatter)
 
@@ -19434,18 +19453,38 @@ both registry mirrors and the snapshot fingerprint.
 - **Fix:** one helper (`packages/shared/occlude-ambient.js`) multiplies every ambient term. Test:
   `packages/scatter/test/contact.browser.mjs` (1.000 against 0.502 before and after).
 
-### Open 2026-11-29: a probe's velocity drawn over many sub-frames reads still surfaces as moving (KB-SHOT-SUBVEL1, shot tool and velocity)
+### Fixed 2026-11-29: a probe's velocity drawn over many sub-frames read still surfaces as moving (KB-SHOT-SUBVEL1, taa, scatter, headless, shot tool)
 
 - **Repro:** the rail-line fire-off shot (`.lane/rail-nofire.json` in lane B) with `subframes` 64 in place of 8,
   `node tools/shot/cli.mjs <file> --once --seconds 1.1`, then |velocity - motion| per pixel of the early probe by
   distance. With 8 sub-frames and every plant still (wind bend removed), within 10 m the median is 0.20 px and 11 %
   read over half a pixel; with 64 sub-frames, wind on, the median within 10 m is 3.08 px and 98 % read over half a
   pixel (10 to 20 m: 0.96 px, 82 %; beyond 400 m: 0.01 px). The check then leaves those pixels out as moving.
-- **Cause (suspected, not traced):** the probe's velocity is the last sub-frame step scaled to a frame
-  (`tools/shot/render.mjs`, scale 1 / fps / step: 16 at 8 sub-frames, 128 at 64). The error grows with nearness,
-  as a float32 rounding of world positions about 1.6 km from the origin projected twice and differenced over a
-  0.26 ms step would. Next: measure the same still scene's velocity at 8, 16, 32 and 64 sub-frames, then compare a
-  camera-relative projection in the velocity passes, or a velocity over the whole frame interval in the shot tool.
+- **Cause:** float32 view-projections far from the origin. A matrix's translation column is about the eye's distance
+  from the origin in size (1.6 km here) and rounds to about 1e-4 in clip space, differently for each eye as the camera
+  moves. Every velocity pass (TAA's camera, object and instanced passes, `@margoengine/scatter/velocity`) projected
+  world positions with this frame's and last frame's rounded matrices, so a still surface 3 m away read about 0.02 px
+  of false motion a frame; the probe scales the last sub-frame step's velocity to a frame (16 at 8 sub-frames, 128 at
+  64), which made it pixels. The shot tool then took the velocity's own camera step out with `reprojectionMotion`
+  between the same float32 matrices, which added the same rounding again (with the passes fixed alone, 64 sub-frames
+  still read a median 2.06 px within 10 m).
+- **Fix:** camera-relative velocity ("relative to eye": Ohlarik, "Precisions, Precisions", AGI, 2008; Cozzi and Ring,
+  "3D Engine Design for Virtual Globes", CRC Press, 2011, chapter 5). TAA (`packages/taa/src/relative.ts`) builds both
+  frames' matrices in float64 for an origin at this frame's eye from the float32 matrices and the cameras' float64
+  positions, taking the projection's own translation once so its rounding is shared by both frames, and every velocity
+  pass projects `world - eye`; the `@invariant` clip positions keep the world matrices, so the equal depth test still
+  meets the colour pass. A camera whose matrix its position did not make keeps the world matrices. Custom drawers get
+  the matrices as `TAAVelocityFrame.relative`. The shot tool records the eye of a probe's last-but-one draw and makes
+  every reprojection relative to the eye with `relativeViewProjections` (`@margoengine/headless/look`). Still scene,
+  wind bend removed, within 10 m: 8 sub-frames median 0.20 to 0.01 px, over half a pixel 11.0 to 0.3 percent; 64
+  sub-frames median 3.08 to 0.02 px, 98 to 0.3 percent, so 8 and 64 now agree (10 to 60 m: 3 to 4 percent either way,
+  as before at 8). Regression tests: `packages/taa/test/relative.test.js` and
+  `packages/headless/tests/look-relative.test.js` (float32 shader and matrix maths against the float64 camera).
+- **Still open:** `@margoengine/shader/raw`'s `margoVelocity` takes the current position from the rasterized fragment
+  and projects the previous one with the world matrix, so a raw mesh far from the origin keeps the old error; moving it
+  to `frame.relative` needs a varying for the current position in its `MargoVelocity` struct.
+- **Rail-line look after the fix (still scene):** shimmerMoving early 0.934 to 0.842 percent, mid 0.644 to 0.503
+  (bound 0.5): the change in near grass coverage with camera position (KB-LOOK-TV-POOLFAILS1) remains.
 
 ### Open 2026-11-28: four timber-valley shots fail look checks once they pool frames and carry velocity (KB-LOOK-TV-POOLFAILS1, scenes)
 
@@ -22968,7 +23007,7 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   percent with this fix alone; with KB-SKY-HAZEHORIZON1, KB-SKY-HAZEBELOW1 and KB-SKY-FIREDAY1 banding 0 at both and mid
   flat 3.85.
 
-### Open 2026-11-27: the shot tool's 8-bit encode leaves a colour on an exact code without dither (KB-SHOT-DITHERMOD1, tools/shot; held: needs its own plan)
+### Fixed 2026-11-29: the shot tool's 8-bit encode left a colour on an exact code without dither (KB-SHOT-DITHERMOD1, tools/shot, headless)
 
 - **Repro:** `tools/shot/pixels.js` `resolveFrame` adds a blue-noise dither of (rank + 0.5) / 4096 - 0.5, inside
   plus or minus half a level (rectangular), before rounding to 8 bits. timber-valley `ridge-smoke`, `--once --seconds
@@ -22983,9 +23022,23 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   Eng. Soc. 40(5), 1992; R. A. Wannamaker, S. P. Lipshitz, J. Vanderkooy and J. N. Wright, "A Theory of Nonsubtractive
   Dither", IEEE Trans. Signal Process. 48(2), 2000, https://doi.org/10.1109/78.823966). So how many pixels of a flat area
   the look checks count depends on where its colour falls between two codes.
-- **Held:** a triangular dither changes what every look bar sees, and the flat check would need a redesign that keeps it
-  exactly as strict; that needs its own plan (manager, 2026-11-27).
-- **Seen 2026-11-27 (lane B, KB-SKY-HAZEGLOW1):** ridge-smoke early flat 7.29 to 7.60 percent (main 11.27): the whole
+- **Fix:** `resolveFrame` maps each blue-noise rank through the inverse CDF of the triangular law on (-1, 1), a dither
+  two levels wide whose error power is 1/4 of a level squared at every offset (Wronski 2016 and Gjoel and Svendsen 2016
+  for blue noise in that law; values clipped to 0 or 1 stay exact). Flat and banding now run on the delivered frame AND
+  on the probe's precise frame rounded to codes with no dither (`@margoengine/headless/look` `codes`, `preDither`), the
+  worse value counting; a window the old encode left identical lies within 1/8192 of one code, so flat on the codes
+  counts it too (manager ruling 2026-11-29: nothing moves off the final frame). No bound changed.
+- **Evidence (2026-11-29, RTX A6000, WebGPU, ridge-smoke `--once --seconds 1.1`, one render; old frame rebuilt from the
+  same precise frame with the old dither):** early flat 2.716 percent on the old 8-bit frame, 0.000 on the new one, 3.103
+  on the codes (reported 3.103); banding 0.004, 0.000, 0.009 (reported 0.009); mid flat 0.008, 0.000, 0.123. The rebuilt
+  new frame matches the probe PNG in all but 1 of 8,294,400 bytes (a float32 precise value on a rounding edge). Every
+  other 8-bit check unchanged on both probes (speckle, blocks, crush, skyClip, stairs, colourEdges, chromaSmear) except
+  grain: whole frame 0.084 to 0.415 codes early and 0.083 to 0.409 mid, sky mask 0.408 against its 0.5 bound (pass). That
+  rise is the triangular dither itself (synthetic fields read 0.40 to 0.48 codes of dither alone, against 0 to 0.48 with
+  the old one); its worst case is the same as before, but scene noise now has less room under the bound. Regressions:
+  `tests/shot-capture.test.js` (error power 1/4 at five offsets; 0 at an exact code on the parent),
+  `packages/headless/tests/look-predither.test.js`.
+- **Seen before the fix (2026-11-27, lane B, KB-SKY-HAZEGLOW1):** ridge-smoke early flat 7.29 to 7.60 percent (main 11.27): the whole
   rise is in the top-left sky (grid cells 150 to 3753 and 3187 to 5249 pixels), where the haze's fire glow leaves the
   sky within one code over about 250 rows (124, 82, 32 to 33); the smoke column's cells did not change.
 
@@ -48379,9 +48432,9 @@ Core mesh motion and loaded glTF/FBX node motion are automatic, including parent
 
 Other opaque renderers get camera-motion reprojection from scene depth. Shapes a shader moves write their own motion: a NodeMaterial `positionNode` that reads its uniforms needs nothing (last frame's uniforms are kept per view), and a raw WGSL mesh does with `velocityEntry` and `taa.add(raw)` (`@margoengine/shader/raw`); other custom deformation needs registered velocity primitives. Transparent particles, blended glTF and splats use the underlying opaque depth and neighborhood clamping; they do not supply their own velocity or occlusion history. Fast transparent effects can still ghost unless they are drawn into the `reactive` mask (below). Call `reset()` when a scene change cannot be described by motion.
 
-`historyWeight` is in [0,1), default 0.9; zero disables history blending. `depthThreshold` is the relative reversed-depth rejection tolerance in [0,1], default 0.01. Parameters are validated before commands. History resets on resize, projection changes and device restoration; first-frame/newly visible primitives reject history. Rendering receives a retained camera view with the jittered matrix and the public camera's current properties. The public camera matrix stays unchanged, including when another pass throws; presentation restores the original context camera reference. Culling uses the normal camera frustum. With engine views, each view (by `RenderView.id`) keeps its own history, jitter and captures at canvas size; a view not drawn for a frame releases them.
+Velocity is projected relative to the camera. A float32 view-projection rounds its translation, which is about the eye's distance from the origin in size, and the rounding changes as the camera moves: 1.6 km out, a still surface 3 m away read about 0.02 px of false motion a frame, pixels once a sub-frame step's velocity is scaled to a frame (KB-SHOT-SUBVEL1). TAA builds this frame's and last frame's matrices in float64 for an origin at this frame's eye and projects `world - eye` with them in the camera, object and instanced velocity passes. A custom `TAAVelocityPass` gets them as `frame.relative` (36 floats: both matrices, then the origin at 32 to 34 and 1 at 35); keep `frame.camera` for the `@invariant` clip position. A camera whose matrix its `position` did not make keeps the world matrices (origin 0, 0 at 35).
 
-TAA captures the final display color before main and resolves at frame-graph order 40, after SSAO or creative post-processing at 30. For another plugin that replaces scene depth, provide `depth:()=>sourceTexture` in the options: `SSAO.depthTexture` or `PostProcessing.target?.depth`. Attachments must be sampleable, single-sample (TAA throws a `state` MargoError for a multisampled one), match the viewport and use the scene's depth format. Beside a standalone `Tonemap`, or any capture that begins after TAA's own, TAA reads the depth that capture's scene was drawn into, resolved to one sample, so `TAA.attach(engine)` next to `Tonemap.attach(engine)` needs no `depth` option. SSAO and creative PostProcessing continue to own their respective HDR passes; TAA converts their final sRGB output to linear RGB before accumulation.
+`historyWeight` is in [0,1), default 0.9; zero disables history blending. `depthThreshold` is the relative reversed-depth rejection tolerance in [0,1], default 0.01. Parameters are validated before commands. History resets on resize, projection changes and device restoration; first-frame/newly visible primitives reject history. Rendering receives a retained camera view with the jittered matrix and the public camera's current properties. The public camera matrix stays unchanged, including when another pass throws; presentation restores the original context camera reference. Culling uses the normal camera frustum. With engine views, each view (by `RenderView.id`) keeps its own history, jitter and captures at canvas size; a view not drawn for a frame releases them.
 
 [README continues: https://margoengine.com/llms/packages/taa.md]
 
