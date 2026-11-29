@@ -118,6 +118,18 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   lichen cover fraction to mix Petzold and Goward lichen with the specimen); none is in the repository yet, and a
   chosen mix would be invented. Repro: `.lane/rockstat.py` and `.lane/ratio.py` in lane A (numpy, Pillow) over
   `treeline-rocks/hero/*.glb`.
+- **Measured 2026-11-29 (lichen on rock, in place):** the six USGS splib05a saxicolous lichen spectra from the San
+  Juan Mountains, Colorado, each measured on its rock (Clark et al. 2003, USGS OFR 03-395,
+  https://pubs.usgs.gov/of/2003/ofr-03-395/datatable.html), through `albedo()` of
+  `packages/materials/test/support-library.mjs`: the grey and green ones (Licedea-1, Licedea-2 on granite,
+  Xanthoparmelia cumberlandia 1 and 2) have red over green 0.99 to 1.22 and red over blue 1.76 to 1.99, against the
+  target's 1.21 and 1.45. So the cast is the blue channel, not the red: lichen-grown rock measures tan to olive,
+  not neutral (Petzold and Goward's lichens are ground lichens). Luma spans 0.064 to 0.323 over the six. The grey
+  crustose pair's chroma at the current luma gives (0.2023, 0.1712, 0.1115), blue 20 percent below the current
+  target; not applied, since it picks 2 of 6 samples and keeps the unmeasured 0.75 factor (decision for Scott).
+  Satterwhite, Henley and Carney 1985 (https://doi.org/10.1016/0034-4257(85)90041-0) and Rollin, Milton and Roche
+  1994 (https://doi.org/10.1016/0034-4257(94)90045-0) give the effect in figures only. The ECOSTRESS Granite_H2
+  sample is from the Santa Rita Mountains, Arizona; the build script's "Front Range granite" comment is wrong.
 
 ### Open 2026-11-29: two physics measurement scripts start a bare python, so the find-python check is red on main (KB-PHYS-BAREPYTHON1, HYDRO-01, SEA-04, physics scripts)
 
