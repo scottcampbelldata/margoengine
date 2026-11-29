@@ -6049,7 +6049,7 @@ in `packages/cad/test/cad-limits.test.js`).
 | OIT on real files (Khronos samples, 2026-11-06) | Six models through every pass at 4x MSAA from eight sides, no GPU error. Against exact, on GlassVaseFlowers: moments move 0.63% of pixels, weighted 2.30% (RTX A6000). | Real glass is mostly transmission, which `ExactOIT` and `MomentOIT` leave alone: TransmissionTest and CommercialRefrigerator draw nothing in them. | `blending` lets stacked glass add light with no dimming between parts: up to 247 of 255 on 1% of TransmissionTest's side view. A BLEND part inside transmission draws over it without `blending`. | Use `OIT` with `blending` for transmission models and BLEND parts inside transmission; for glass behind glass stay on the sorted path. |
 | Depth of glass (`@margoengine/oit/depth`, 2026-11-06) | One depth per pixel: what lies behind the glass reprojects and blurs with it. Alpha under `threshold` stays out; additive and multiply never enter. | By method: glass writes the depth value of an opaque plane in its place at 1x and 4x MSAA, moving glass gets its vector, and a glass edge blurs under depth of field (RTX A6000). Time not measured. | Depth-tested drawing after it sees glass as solid: lines at order 20 behind it disappear unless `order` moves past them, which hides the glass from TAA and SSAO. Surfaces draw once more. | Move `order` past the lines drawn after the glass, at the cost of hiding the glass from TAA and SSAO. |
 | Stochastic tiling (`@margoengine/materials/stochastic`, 2026-11-06) | Offsets only, no rotation. Maps must repeat. Passes without the colour shader and `displacementMap` read plainly. A texture with no 1 x 1 mip blends without the contrast gain. | On an RTX A6000 a real floor texture tiled four times correlates with itself one repeat over at 1.00 plain and 0.004 with the feature, real wood keeps 0.98 of its contrast, and a chain of solid mips shows no edge. | Three reads per map in place of one; features wider than `cellSize` are cut at patch edges. Normal maps blend as encoded xyz with the same variance gain as colour, where Mikkelsen 2022 blends tangent normals as height derivatives (-x/z, -y/z) without it. Cost not timed. | Raise `cellSize` (default 0.5) for features wider than a patch; list only the maps that should tile this way in `maps`, leaving out `alphaMap` or `displacementMap` ones, which read plainly in some passes. |
-| Hair, eye and skin shading (`@margoengine/materials/hair`, `/eye`, `/skin`, 2026-11-06) | On an RTX A6000 hair's highlights land within a row of the formula on a flat stand-in and reach 0.117 of the 0.121 possible on the real Seed-san hair mesh, skin matches its table within 1% and an 8-bit step on stand-in spheres of 5 mm and 2 m, and the pupil's edges match a Snell trace within 1.5 pixels on a stand-in sphere. Seed-san has no eyeball, so the eye's real-mesh run is on a shallow iris plate about 6% off a 65 mm sphere: the pupil sits on the axis and opens four times in area. | Fibres scatter R, TT and TRT with every longer path summed into TRT (Marschner et al. 2003, normalised after d'Eon et al. 2011 and Chiang et al. 2016, sheet row 15, 2026-11-18): with no absorption the lobes return 0.95 to 1.03 of the light for incidence within 0.8 radians of the plane across the fibre, and past about 1.1 radians up to a fifth is lost where the wide lobes reach past the pole (packages/materials/test/hair-fibre.test.js). TT's azimuth is one Gaussian about the back fitted to a smooth fibre's spread at its middle (within 0.06 of the share Marschner's Eq. 8 gives within 0.2, 0.4 and 0.8 radians), and its absorption is taken across the fibre's middle. The light between fibres is the Kajiya and Kay diffuse in `color`, not a dual-scattering volume (Zinke et al. 2008). The shift directions follow Marschner et al. 2003 (R toward the root, TRT toward the tip), not Scheuermann's 2004 slides, which state them the other way round. The skin table's 64 columns blur the terminator by 0.016 of n.l. Cost not timed. | Sun and `Clustered` point, spot and directional lights only: area lights, ambient and environment reflections keep the plain model. `anisotropy` and a thin film are refused. `eye()` needs a mesh near a sphere. On a loaded glTF, `install(model, {features})` puts them on materials by name and matches a `createMesh` mesh to the 8-bit level on a skinned, morphed sphere (WebGPU and the WebGL2 layer); on a skinned primitive `eye()` and a mesh-axis hair direction follow one joint through `follow` (KB-MODELFEAT-JOINTS1, fixed 2026-11-18), so hair over several joints should run along its UVs, whose skinned tangents turn per vertex. Skin with `subsurface` lets light through a painted depth (`thickness` times `subsurfaceThickness` and its map, Jimenez et al. 2010), from the sun only and outside its shadow; `Clustered` lights do not pass through, and the depth is not measured from a shadow map. Matched to the slab integral within one 8-bit step at 2 and 4 mm on the Apple M6, WebGPU and the WebGL2 layer. | A shadow map cuts skin's bleed past the terminator. Paint the depth with `subsurfaceThicknessMap`. |
+| Hair, eye and skin shading (`@margoengine/materials/hair`, `/eye`, `/skin`, 2026-11-06) | On an RTX A6000 hair's highlights land within a row of the formula on a flat stand-in and reach 0.117 of the 0.121 possible on the real Seed-san hair mesh, skin matches its table within 1% and an 8-bit step on stand-in spheres of 5 mm and 2 m, and the pupil's edges match a Snell trace within 1.5 pixels on a stand-in sphere. Seed-san has no eyeball, so the eye's real-mesh run is on a shallow iris plate about 6% off a 65 mm sphere: the pupil sits on the axis and opens four times in area. | Fibres scatter R, TT and TRT with every longer path summed into TRT (Marschner et al. 2003, normalised after d'Eon et al. 2011 and Chiang et al. 2016, sheet row 15, 2026-11-18): with no absorption the lobes return 0.95 to 1.03 of the light for incidence within 0.8 radians of the plane across the fibre, and past about 1.1 radians up to a fifth is lost where the wide lobes reach past the pole (packages/materials/test/hair-fibre.test.js). TT's azimuth is one Gaussian about the back fitted to a smooth fibre's spread at its middle (within 0.06 of the share Marschner's Eq. 8 gives within 0.2, 0.4 and 0.8 radians), and its absorption is taken across the fibre's middle. The light between fibres is the Kajiya and Kay diffuse in `color`, not a dual-scattering volume (Zinke et al. 2008). The shift directions follow Marschner et al. 2003 (R toward the root, TRT toward the tip), not Scheuermann's 2004 slides, which state them the other way round. The skin table's 64 columns blur the terminator by 0.016 of n.l. Cost not timed. | Sun and `Clustered` point, spot and directional lights only: area lights, ambient and environment reflections keep the plain model (in the colour a given hair `absorption` makes). Skin is the exception for `EnvironmentLighting`'s diffuse light (2026-11-29): its spherical-harmonic irradiance goes through the profile, each band scaled by the profile's coefficient on a sphere of the pixel's curvature (Funk-Hecke; band 0 kept, so a uniform room returns the albedo exactly) and each colour at its own normal as in the sun's path. On a face of 15 to 135 mm radius that damps the bands by at most 2%, by 8 to 20% for red at the 4 mm of a nostril's wing; the visible part is the normal map's detail softened in red. Light probes, `HemisphereLight`, `SHLight`, area lights and environment reflections still reach skin through the plain model. `anisotropy` and a thin film are refused. `eye()` needs a mesh near a sphere. On a loaded glTF, `install(model, {features})` puts them on materials by name and matches a `createMesh` mesh to the 8-bit level on a skinned, morphed sphere (WebGPU and the WebGL2 layer); on a skinned primitive `eye()` and a mesh-axis hair direction follow one joint through `follow` (KB-MODELFEAT-JOINTS1, fixed 2026-11-18), so hair over several joints should run along its UVs, whose skinned tangents turn per vertex. Skin with `subsurface` lets light through a painted depth (`thickness` times `subsurfaceThickness` and its map, Jimenez et al. 2010), from the sun only and outside its shadow; `Clustered` lights do not pass through, and the depth is not measured from a shadow map. Matched to the slab integral within one 8-bit step at 2 and 4 mm on the Apple M6, WebGPU and the WebGL2 layer. | A shadow map cuts skin's bleed past the terminator. Paint the depth with `subsurfaceThicknessMap`. |
 | Output dithering (materials `dithering`, 2026-11-06) | Acts when a material writes straight to the 8-bit target. | Rendering to a float scene target leaves the values alone: the pass that presents them owns the output. | On an RTX A6000 a dark gradient's columns stay within a fifth of an 8-bit step of the true level, against the half step of plain banding, with black and white exact and frames identical. Adds up to one 8-bit step of noise per pixel. Cost not timed. | `Bloom` and `Sky` dither their own output with the same noise; depth of field, environment and other presenting passes do not. |
 | Hardware clip distances (materials `clippingPlanes`, 2026-11-06) | On an RTX A6000 with `features: ['clip-distances']` the compiled shader holds no clip `discard`, the cut matches the plane to the pixel, the wall behind shows with no depth left over, a cascaded shadow matches the discard path away from the cut, and the same scene on a device without the feature takes the discard path. | Needs the feature requested at `Engine.create`, as core does not ask for it. `clipIntersection`, more than 8 planes (WGSL's `clip_distances` holds at most 8; a material holds up to 16 since 2026-11-16), materials with vertex outputs at location 13 or higher, and passes other than the colour pass and cascaded casters stay on discard. | Eight distances take two inter-stage slots. Edge pixels differ from discard, as multisampling smooths the cut. Speed not timed. | Request the feature with `Engine.create(canvas, { features: ['clip-distances'] })`; where it cannot be used the planes fall back to `discard` with the same picture except for pixels on the cut. |
 | Material plugins (`@margoengine/materials/plugins`, 2026-11-25) | Hosted on this package's `PbrMaterial` (and every Material class of it, `WgslMaterial` included), which renders through gltf/pbr; core's own `PbrMaterial` (`@margoengine/core`, `createStage` meshes) cannot be hooked from a package without a core change, so plugins do not reach it. Enforced: names are letters and digits not used by the PBR shader or WGSL; uniforms 1 to 4 finite float32 numbers; at most 4 filterable textures per plugin and 8 plugins per material (bindings 300 + 16 x place of group 2); declarations may not bind (`TypeError`, `RangeError`, `MargoError` `unsupported` when a point is missing). By method ([plugins-browser.mjs](../packages/materials/test/plugins-browser.mjs), WebGPU and the WebGL2 layer): an output colour reaches the canvas to the byte, live uniforms and textures change the next frame, two plugins apply in list order, a surface base colour lights exactly as the same material colour, a vertex move draws a plain and an instanced mesh elsewhere, and a moved caster's shadow moves with it. | The `vertex` point sees mesh position and normal only (no UV, no vertex index); TAA velocity uses this frame's uniforms for last frame too, so an animated move adds no velocity of its own. `surface` edits run before the alpha test but shadows cut by the material's own alpha, not the plugin's. A `FurMaterial`, or another subclass with its own caster, keeps its caster: plugin vertex moves then reach the colour pass only. `light` runs before an `envMap` combine. Errors inside the WGSL are WebGPU validation errors at first draw. | Plugins with bindings re-derive their draw every frame (as every feature with bindings); not timed. Each composed variant is a new shader module. | Use `WgslMaterial` for a whole custom surface, NodeMaterial for graphs; merge plugins past 8; save with `materialPluginCodec`. |
@@ -6079,6 +6079,7 @@ in `packages/cad/test/cad-limits.test.js`).
 | Cannon fire and burning hulls (`@margoengine/vfx/gunfire`, 2026-11-18) | Enforced: 1 to 128 guns per `Battery`; `banks` 1 to 512 (default 48, the oldest reused) of 4 to 128 `puffs` (default 24); charge up to 10,000 kg and muzzle velocity up to 3,000 m/s (both above 0); `flashRadiance` 0 to 3,000, `flashSize` 0 to 10, `flashDuration` 0.001 to 1 s, `flashLight` 0 to 100, `shutter` 0 to 1, `extinction` 0 to 100 m^2/g, `stability` 0 to 1 1/s^2 (the slider 0 to 0.01), `entrainment` 0.05 to 1, `dispersion` 0 to 5, `smokeLife` 1 to 7,200 s; shot density 500 to 25,000 kg/m^3, a flight of at most 600 s. `HullFire`: hull length 1 to 500 m, beam 0.5 to 100 m, deck 0 to 50 m; 24 sections along the hull; `flames` 0 to 64 `Flame` volumes and `columns` 0 to 16 `Smoke` columns; `spread` 0 to 10 m/s, `burnTime` 1 to 1,000,000 s, `deckHeat` 0 to 5 MW/m^2, `soot` and `opacity` 0 to 1; port sizes 0.05 to 20 m. Part two: `sparks` and `splinters` 0 to 10, `sparkRadiance` 0 to 3,000, `sparkSize` 0.01 to 2 m, `grain` 0.5 to 20 mm (at most 2,048 grains and 2,048 splinters a burst); a target's beam 0.5 to 100 m, length 1 to 500 m, height and draft 0 to 50 m, side 0.01 to 10 m, wood 100 to 2,000 kg/m^3 and 0.1 to 1,000 MPa; `charRate` 0 to 5 mm/min, `mastFall` 0 to 1,000,000 s, a mast 1 to 120 m with yards 0.1 to 100 m; a hull mask an even 4 to 4,096 texels wide and 2 to 4,096 high. By method: the flash fireball is the charge's gas at 2,473 K (Noble and Abel 1875), averaged over the shutter; the puff path is an RK4 table of 160 samples of the integral puff model (Richards 1965, Scorer 1957, Morton, Taylor and Turner 1956); dispersion is Richardson's law at the sea's surface-layer dissipation (Large and Pond 1981); the shot flies RK4 in 2 ms steps with Hoerner's sphere drag; port flames are Kawagoe's burning rate and Law's height, deck flames Heskestad's length; the shot's drag acts on its velocity relative to the wind; a grain burns out in d / (2 x 1 cm/s) (Piobert's law, Conkling and Mocella 2019) and slows under the same sphere drag (RK4, 1 ms); a strike on a ship is Poncelet's law with the oak of the Metz firings (Didion 1860: 20.45 MPa at rest and 409 kg/m^3 on v^2, the `OAK` of `@margoengine/physics/ballistics`; until 2026-11-29 it was a handbook's 7.4 MPa and 340 kg/m^3, about twice too deep); with `ballistics` passed in the depth, exit speed and glance are that entry's `penetration`, `residualSpeed` and `ricochet` (strikes capped at its 1000 m/s, no gravity into the side, a groove deeper than the side is a hole), without it a ball that cannot sink a radius in glances off keeping 0.8 along the side and 0.3 of its speed into it (Margo's); a hole's exit speed is the law on the part of the velocity into the side (oblique strikes into timber are not measured); char is EN 1995-1-2's 0.5 mm/min (oak) times the closed-form exposure under the deck flames (to 1.5 m below the deck edge) and the port flames (to Law's height), black past 0.5 mm; a mast topples as a falling chimney (Varieschi and Kamiya 2003, RK4 1 ms) from a 0.02 rad lean, 600 s after the fire reaches it. Measured (packages/vfx/test/gunfire.test.js): the frames' summed flash light is the same at 24, 30, 60 and 120 frames a second within 0.02 percent of a frame; the puff's momentum and thermal stages meet their closed forms; (packages/vfx/test/gunfire-check.mjs, RTX A6000, WebGPU and the WebGL2 layer): the flash changes 228 pixels on its frame and none before or a third of a second after, a bank covers 763 pixels against its projected disc of 606, a burning hull draws 36 flame and 250 dark smoke pixels, two runs draw the same bytes, and 60 frames of every live row make no GPU object; (packages/vfx/test/gunfire-hits.test.js): a 10 m/s crosswind moves a shot within 3 percent of McCoy's lag-time rule, subsonic grains meet the quadratic-drag reach and speed within 2 percent, Poncelet's stopping depth matches its own ODE within 0.2 percent, a broadside hit holes both sides and a 5 m side stops the ball, char is 16.5 mm after 1,980 s of full fire at 0.5 mm/min, and a toppling mast keeps its energy within 1e-6 and lies flat within 0.002 rad of the quadrature time; (gunfire-check.mjs, both backends): the grains light 127 pixels past the flash, a strike's splinters 39, and a charred hull side draws 195 against its CPU twin's 194 (bare wood 503). | Sea battle films: a broadside's flashes, the white bank it leaves and a burning ship, from film time. | A strike reads the target ships where they are at the shot (a ship moving during the ball's second of flight is not followed); a hull is an elliptic cylinder for strikes; masts fall from fire only, as rigid pieces (no ropes, sails or shot through a mast); the hull mask is one profile per side (no inside faces); the share of a charge that leaves the bore alight, the ricochet test and the splinter sizes are Margo's; sinking is a Blender bake. The banks are lit as puff clouds (Harris self-shadowing), so against a dark grey sky they read brighter white than real powder smoke until the scene's light and ambient are set. | Set `clouds` light and ambient to the scene's sky; key `fallAt` for a mast shot away; bake sinking in Blender. Download 11,783 B gzip for the entry; with its 28 slider rows `vfx/settings` is 9,688 B. |
 | GPU flocks of birds and fish (`@margoengine/vfx/flocking`, `GPUFlock`, 2026-11-27) | Enforced: 1 to 262,144 boids (fewer when the device's storage binding holds less than 32 bytes a boid); 16,384 to 65,536 hash buckets by count; up to 16 attractors, 16 predators, a path of 2 to 16 points, 32 sphere obstacles and 4 distance-field obstacles of 2 to 512 samples an axis and 1,048,576 in all; `maxNeighbors` 1 to 128; a mesh of 1 to 16,384 triangles; `step(dt)` 0 to 1 s in equal steps of at most 0.05 s; a frame steps at most 0.25 s. Measured (packages/vfx/test/flocking-check.mjs, Intel Xe2 iGPU, WebGPU): 16,384 boids, 60 steps twice from the seed and again after a restore at step 30 give one state hash; one GPU step matches the CPU twin within 9.5e-7 m (0 boids over 1e-4 m); one instanced draw; on the WebGL2 layer the 1,536-boid flock is its CPU twin bit for bit. Node (packages/vfx/test/flocking.test.js): a lone boid flies x = v t within f32 rounding and flaps at its closed-form rate; a turn gains exactly the capped lateral acceleration; 16,384 boids stay finite, inside the box and under 1.35 maxSpeed for 1 s. | A boid steers by its `maxNeighbors` nearest visible neighbours (default 7, Ballerini et al. 2008), ranked by distance and then index, whatever the grid or boid order ("topological: ..." in flocking.test.js steps a reversed flock to the same bits); it measures every boid of its 27 cells, so a crowd packed denser than its separation allows costs more; the hash grid is one neighbour radius wide. The `'high'` tier is `SchoolSolver`'s rule in f32 with GPUFlock's locomotion (a velocity response, not the school's SI thrust, drag and mass), in still air, and repels from at most its `maxNeighbors` nearest inside the repulsion zone where the school repels from all. The default members are measured animals in metres and seconds (`FLOCK_PRESET_DEFAULTS`: the starling of Ballerini et al. 2008, the rummy-nose tetra of Calovi et al. 2018); the tetra's top speed (twice its typical speed), box, margin, predator radius and steering caps are derived from those, not measured, and the steering weights and caps of both are tuning, not measurements. `wander` (0 to 8) is a stateless seeded field of the boid's index and position, so it replays bit for bit; `path` follows a polyline of 2 to 16 points (open or looped) by Reynolds's stateless tube, so it does not hold a boid to the route inside the tube (the flock rules steer there) and an open path ends with the flock gathered at its last point. The hash grid's cell is the wider of the two radii, with no fixed floor (a 0.25 m floor once made a tetra school search about 15 times the boids it needed). The `'fast'` bird tier against Cavagna et al. 2010 (800 birds from 0.54 per m^3, 40 s, `flock-cohesion.test.js`): the velocity correlation length is held (0.27 L, 5.8 m in a flock of L 21.8 m, against 0.35 L = 7.6 +- 3.2 m); the speed one is missed (0.14 L, 3.0 m against 7.8 +- 4.0 m, LIFE-04 point 2 open): separation's braking holds the mean speed at 7.2 m/s, just above the 6.9 m/s `minSpeed` floor, so the floor clips the speed fluctuations. A 3 m/s floor passes both (0.23 L and 0.21 L) but would be fitted to the check; matching neighbours' velocities instead of their headings, asking `cruiseSpeed` instead of `maxSpeed`, and the 2015 model's 10 s speed control each left the speed length at 0.04 to 0.19 L. | In a crowd denser than the cap a boid steers by the neighbours in its lower cells first, not the nearest (the physics `SchoolSolver` takes the nearest); two cells far apart can share a bucket, which costs time and counts toward that bucket's read cap, never a wrong neighbour. Determinism holds on one GPU and driver, not across GPUs (f32, the driver's arithmetic); the CPU twin agrees within rounding. Obstacles are spheres or distance fields (a `body` moves either live); a field is read trilinearly, so a corner sharper than its cell reads rounded (up to 0.26 of a cell too far at a box corner, flock-fields.test.js) and a wall thinner than a cell can be missed, and its samples upload only when the flock sees a new `data` array; a `flow` carries boids by a 4 x 4 x 4 trilinear lattice over the bounds, sampled once a step call, so detail finer than a third of the bounds is lost and the flow is held outside them; the boids are massless and push neither the flow nor a body (the physics `SchoolSolver` carries that momentum); the boids are lit by the flock's own key light and ambient, or with `lit` by the scene's sun and ambient, `Clustered` point and spot lights and `Shadows` sun shadows, as a matte surface (roughness 1, no metal); they cast no shadows of their own (the rival GPU birds cast none either). Device loss restarts the flock from its seed. On the WebGL2 layer the CPU steps it: keep it to a few thousand boids there. Not timed (speed phase). | Raise `maxNeighbors` or lower `neighborRadius` for a dense flock; `snapshot()` and `restore()` to carry a flock across a device loss; `SchoolSolver` for a physical school. Download 16,660 B gzip for the entry. |
 | StarDisplay, the bird high tier of `GPUFlock` (`fidelity: 'high'`, LIFE-04, 2026-11-29) | Accepted differences from Hildenbrandt, Carere & Hemelrijk (2010) and Hemelrijk & Hildenbrandt (2011), whose equations are images read from their text: the 7 nearest neighbours (`maxNeighbors`, inside `neighborRadius`, default four separation radii) stand for the adaptive radius to n_c 6.5, with no reaction-time lag; a bird turns only through its bank, rolling at 10 per second toward the bank whose lift gives its sideways steering (applying the steering both directly and through a bank rolled at 10 per newton amplified sideways pulls about eightfold and tumbled the flock); the social forces and speed control are the 2015 revision's (Hemelrijk & Hildenbrandt, PLoS ONE e0126913, S1 Equ. S5-S9, Table S1: separation from the single nearest by 1 - smootherstep from the 0.2 m hard sphere to `separationRadius`, heading alignment 2 N, tau 10 s, a 36 degree blind angle), with one 2010 element in place of the 2015 \|dbar\|^2: cohesion is scaled by C^2, C the centrality of Hildenbrandt et al. 2010 Equ. 7 over N_G = {d <= 2 R_i} (R_i the 7th neighbour's distance, capped at `neighborRadius`), because over the 2015 \|dbar\| of the 7 kept neighbours a clump of 8 reads as a rim and leaves the flock (400 birds from 0.2 per m^3: 366/20/14); `separationRadius` (1.05 m) stands for r_sep calibrated to the measured spacing, as the 2015 authors calibrate it (0.77 m nearest neighbour, flock 28-10 0.73 m); the bank is held within 1.4 rad. `maxForce` and `maxTurnAccel` do not limit it; `minSpeed` and `maxSpeed` still clamp the speed. A free flock of 400 from 0.2 per m^3 holds one group for 60 s; in free flight with no roost it is thinnest along its heading, not along gravity (measured starlings above a roost are thinnest along gravity). Held out and met (800 birds, 40 s settled, `flock-cohesion.test.js`): the velocity and speed correlation lengths, xi/L 0.35 to 0.37 and 0.16 to 0.38, against Cavagna et al. 2010's fits 0.35 L and 0.36 L within 2 residual SD. Missed, LIFE-04 point 2 open (seeds 11 and 12, 800 birds, positions every 0.1 s for 10 s in the centre-of-mass frame, delta r^2 = D t^alpha over lags 0.1 to 1.5 s): polarization 0.9995 to 0.9996 against the measured 0.982 of flock 28-10 (Cavagna 2010 Table S1; the 2015 model 0.9895 +- 0.0035, Fig. 4a); alpha 1.47 to 1.65 against 1.73 +- 0.07 (Cavagna et al. 2013, Table 1, six flocks; the 2015 model 1.68 to 1.76); D 0.056 to 0.067 m^2/s^alpha, 1.5 to 1.8 times the measured mean 0.0378 and above the band 0.0149 to 0.0607 that spans the 2015 model's own D (0.0149 to 0.0285, which its authors call much lower than measured) and the measured mean the same distance above. The main before this change missed all three further (xi/L 0.13, alpha 1.91, D 0.68). | `fidelity: 'fast'` for the rivals' look; `preset: 'fish'` for SchoolSolver's zones. |
+| The fish preset against measured schools (`GPUFlock` `preset: 'fish'`, LIFE-04 point 2e, 2026-11-29) | Calibrated on the rummy-nose tetra of Calovi et al. 2018 (zones, turn cap, speeds); held out on 30 to 300 golden shiners of Tunstrom et al. 2013 (a different species, compared in body lengths), their tank 42 x 24 x 1 BL scaled to the tetra, the states timed at 30 Hz after a 1 s smoothing, 300 s after 30 s settled, seeds 7, 8 and 9. Bounds fixed before any run: the replicates' mean +- 2 SD plus the 0.01 reading error of Fig 4A. High tier (SchoolSolver's zonal rule in f32), held out and met (`packages/vfx/test/flock-fish-schools.test.js`): the polar fraction at 30, 70 and 150 fish (0.35 to 0.52, 0.22 to 0.28, 0.09 to 0.25 against 0.57 +- 0.157, 0.26 +- 0.126, 0.18 +- 0.103), the swarm fraction at those sizes, the milling fraction at 70 and 150, and the polar state giving way as the school grows. Missed (KB-FLOCK-FISHMILL1, point 2 open): milling does not grow with the school; 30 fish mill 0.06 to 0.23 of the time against 0.03 +- 0.007 and 300 fish 0.00 to 0.01 against 0.45 +- 0.116, and 300 fish stay polar 0.05 to 0.44 against 0.05 +- 0.012. Tunstrom et al.'s own Couzin et al. (2002) model, rebuilt from the papers with Tunstrom's published values, misses these fractions too (KB-FLOCK-FISHMILL1: as zone widths it is too polar to 150 fish (0.58 at 150) and swarms at 300, as radii it swarms from 150, in this tank it swarms from 70); their paper claims only qualitative agreement, so no published model sets a numerical state of the art here, and Scott decides the bar. Fast tier (Reynolds): too ordered (polar 0.96 to 0.98 at 30 and 0.85 to 0.88 at 70) and never mills (0.03 at most). Not yet checked against data: speed and spacing (the high tier swims 1.6 to 2.4 BL/s at 0.9 to 1.2 BL nearest-neighbour distance, the fast tier 2.6 to 3.1 BL/s at 0.74 to 0.82 BL); a measured set plugs in at `groupMeasures.rows` of `packages/vfx/test/fixtures/fish-schools.json` and is checked row by row. Tried and not the cause: 128 neighbours in place of the 7 nearest (mills at every size, 0.98 of the time at 30 fish); a measured spontaneous heading noise (Calovi's 0.45 rad per 0.5 s kick, as angular diffusion) on top of either. | `fidelity: 'high'` for schools that school and turn together; a mill is placed with a `path` or an attractor, not expected to emerge. |
 | StarDisplay's roost and its shape check (LIFE-04 point 2, 2026-11-29) | Not reproducible from the published equations, so not shipped and not claimed. Hildenbrandt, Carere & Hemelrijk (2010) Equ. 19-21 (Equ. 17-20 in Hemelrijk & Hildenbrandt 2011) roll a bird by tan b_in = w_in \|a_l\| dt and tan b_out = w_out sin(b) dt with w_in 10 and w_out 1, so the steady bank is sin b = 10 \|a_l\| with a_l in m/s^2: it saturates above 0.1 m/s^2, while Table 1's forces (steering about 1 N on a 0.08 kg bird) give lateral accelerations of several m/s^2. Flown as printed (a_l on the rolled wing axis, the steering also applied directly as in Equ. 22, 5 ms steps), 400 birds over the roost bank 0.4 to 1.3 rad on average, fly inverted, climb and sink at 4 to 8 m/s, and the largest group (3 m links) holds 4 to 18% of the flock. The only dimensionally consistent closure, a steady coordinated turn, is the law of the revised StarDisplay (Hemelrijk & Hildenbrandt 2015, PLoS ONE 10, e0126913, S1 Equ. S21: roll until the lift's sideways part equals the steering's, roll control 4 rad/s after the measured steppe eagle of Gillies et al. 2008 and 2011) and is the one Margo flies. With it the 2010 roost (Equ. 11: 0.01 N sideways with no distance factor; Table 1 swaps the units of the two roost weights) cannot turn the flock back, and the flock leaves (its centre 786 m out after 72 s); a sideways pull that grows with the distance outside splits it instead (largest group 27 to 54%) into sheets with I3/I1 12 to 20, against the measured 4.0 to 6.9 (Ballerini et al. 2008). The 2011 paper itself reports that birds that do not roll hard bend along the roost's edge. Any roll gain between the two would be fitted to the shape it is checked against. So the 2010 Table 2 comparison (\|I1.G\|, \|V.I1\|, I3/I1 over a roost) is not claimed; the free-flock checks are (polarization against the 24 flocks of Cavagna et al. 2010, one group). | Hold a flock over a site with `path` or an attractor. |
 | Bounce light (`LightBounce` in `@margoengine/clustered/bounce`, 15,818 B gzip since 2026-11-26 (added models occlude in the visibility maps; 15,427 B when models and materials meshes first reflected through `bounce.add`), 14,480 B gzip on 2026-11-21 (13,998 B before the texel beside was asked for a wall, 13,928 B before the texels kept their surface normals, 13,522 B on 2026-11-17, 13,227 B before the visibility tiles, 11,358 B before the scene-triangle occluders, 11,222 B before KB-BOUNCE-SHADOWSNOW1), 2026-11-16) | Enforced: `maxLights` 1 to 4 (default 4), `vpls` 8 to 128 (32), `resolution` 8 to 128 (32), `visibility` 8 to 64 (32), `near` 0 to 10 m (0.15), `intensity` 0 to 16 (1), `refresh` 0 to 6 (1), up to 4 openings (RangeError past each); WebGPU and the WebGL2 layer from its half-float tier (MargoError `unsupported` on the LDR tier or a replaced core shader). On a GPU (RTX A6000, WebGPU and the WebGL2 layer alike, scripts/clustered-bounce-gpu-check.js): a 2 x 2 m patch lit to 1 by a spot lights a wall at 0.5 and 1 m to -1.19% and +0.53% of the Howell form factor (bound 5%), the shader equal to its JS twin to 1e-7 (bound 2%); the same spot projecting a half red, half blue image bounces 0.02470 red and 0.01239 blue at x 0.5 (the mirror at -0.5), red and blue summing to the plain spot's 0.03709 (bound 2%) and each equal to the twin to 1e-7 (KB-BOUNCE-TERMS1); the dark room behind a 0.3 m wall 0 of the unblocked 0.0231 (bound 2%); half the light gives half the bounce on the next frame (ratio 0.5000, bound 0.005). Node, against references (bounds of packages/clustered/test/bounce.test.js, measured): a 2 x 2 m patch lit to 1 by a spot lights a wall at 0.5 and 1 m to -2.85% and -0.35% of the Howell form factor (bound 5%); under a table -4.1% of a brute-force texel-by-texel trace with exact visibility (bound 20%; -12% with 16 x 16 maps); the maps against exact visibility of the same VPLs 0.0% under the table and -6.3% in the open (bound 10%); the dark room behind a 0.3 m wall 0 of unblocked (bound 2%); an IES lamp, a projector spot, a cube-cookie point light and a layered light bounce within 5% of quadratures of their own direct terms (packages/clustered/test/bounce-terms.test.js); the room's light past a window 0 with the opening rule, 1.4e-3 (clear) and 1.3e-3 (frosted) without (bound 2%); a convex mound lights a wall beside it within 20% of the brute-force trace (0.00069 of 0.0103 before VPLs were lifted to their cluster's top, KB-BOUNCE-VPL-BURIED1). Cabin Hearth (RTX A6000, scripts/cabin-hearth-browser-test.mjs), the log crest at (0.3, 1.35, 2.65): the lantern's bounce through clear glazing 0.1123 R against a quadrature over the snow of 0.1155 R (-2.8%, bound 15%; the plan's 0.096 R was the same quadrature on the unlifted ground, 0.0986 R); through the frosted pane the lantern bounces nothing outside, and the window's bounce 0.0624 R is -3.6% of the quadrature with the reveal, sill and bars shading the snow (0.0647 R, physics; bound 15%), against 0.1196 R with no shading, since the scene passes the opening's `recess` and `sill` (KB-BOUNCE-REVEAL1, closed 2026-11-24; 0.1035 R before); the frame within 2% of the JS twin. The hearth view, bounce off to on, both lights steady: mean luminance 0.0529 to 0.0552 (WebGPU, +4.3%) and 0.0524 to 0.0553 (WebGL2 layer, +5.6%), the moving flames shifting the mean by a few per cent from frame to frame; the fire-lit rug 0.0542 to 0.0621 (+15%) on both. | Diffuse only, one bounce; the VPLs stand for clusters (k-means in position, normal and offset from the cluster's plane: on Cabin Hearth's captures 32 VPLs light the log crest within 8% of the texels' own sum, KB-BOUNCE-CLUSTER1), so a receiver closer to a lit surface than a cluster's size sees the disc approximation. An opening's light is reflected by the texels seen from its mouth (its centre moved out along its normal past its glazing bars, half their depth plus the capture's near plane, or to its `recess`, whichever is further: KB-BOUNCE-CAPEYE1), each with the irradiance of the part of the rectangle it sees past the opening's `recess` and `sill` (the opening light's own clip, KB-BOUNCE-REVEAL1); snow the mouth cannot see but other parts of the pane light does not reflect. Visibility is imperfect: the occluders are the captured surfels (ellipses along the capture ray, so a lantern 0.4 m from a wall leaves no holes in its maps) and, since 2026-11-17, every triangle of the batches core draws at each VPL's detail (`sampleSurfaces`: drawn exactly once a triangle spans a cell 2^floor(log2(2 d / visibility)), smaller ones merged into covering surfels, nearer a VPL than 0.02 m left out), so a wall no source sees blocks too (a table-by-the-wall room: under 2% of unblocked at five receivers outside, 5.9% to 8.2% before); the triangles of models added with `bounce.add` (gltf/pbr, materials meshes) the same way, since 2026-11-26 (KB-BOUNCE-OCCLUDE1); batches a package claims, skinned primitives, terrain, voxel and surfaces a vertex hook moves (Snow) occlude only through the captures. A receiver past a texel's depth is lit only where one flat or convex surface can join it to the texel's surface (each texel keeps its surface normal, since 2026-11-21), so a concave corner no longer lights the ground behind a wall whose foot or lower floor the texel holds (that room outside the wall: 0% to 0.09% of unblocked, 0.9% to 5.5% before); snow 1 to 2 cm above a floor behind the wall, the floor's own plane to one depth, is hidden by the texel beside it toward the ray, which holds the wall standing on that floor (since 2026-11-21: Cabin Hearth's snow 0.25 to 0.35 m from the front wall 0.0000 R twin, 0.0001 R frame, where an exact cast gives 0.00003 R; 0.0007 to 0.0013 R before; KB-BOUNCE-SHADOWSNOW1). Accepted, as any shadow map's depth bias: a receiver behind a surface thinner than 2 cm plus 2% of its distance to the VPL is lit (a zero-thickness wall: 43% of unblocked 5 cm behind it, 2.8% 10 cm behind); on the lit side a receiver within about one texel's footprint of a concave corner loses some of its bounce (the test's model of Cabin Hearth's front wall under VPLs over its back and side walls: the floor 1 to 5 cm from the wall 16% to 7%, the wall 1 to 15 cm above the floor 36% to 14%, within a point of the same with depths alone). The room's light through an opening is counted once (README). The capture draws core's meshes and the models added with `bounce.add` (gltf/pbr, `@margoengine/materials` meshes, terrain, voxel); a model not added receives the bounce but does not reflect it; a lamp's IES profile, projector image, cube cookie and layers weigh its bounce as they weigh its direct light (the built-in terms' CPU twins in the bounce entry; a term of one's own without `ClusteredLightTerm.emission` counts as 1), a light off layer 0 bouncing nothing off core meshes; GPU-culled instances are the main camera's. A source's capture lags its readback by a frame or more; a capture older than 120 frames is redone. | CPU per changed capture: one reduction (k-means, 4 steps) and one map per VPL from at most 4,096 points plus the scene's occluder pieces (at most 16,384; every drawn triangle visited once, the VPLs it faces tested per triangle near them; Cabin Hearth: 15,026 pieces from 1,169,052 triangles), each piece's texels tested once per VPL, a triangle only in the 4 x 4 tiles of the map its edges can reach (Cabin Hearth: 69 million rays, 0.7 s on the A6000 desktop a rebuild, against 235 million and 11.7 s before KB-SHOT-COMPAT-SKYCOV1); nothing on a still frame. Reflectors: core meshes, and models added with `bounce.add` (gltf/pbr, terrain: their capture hook, since 2026-11-26, KB-BOUNCE-CAPTURE1; `@margoengine/materials` meshes and clearcoats, a materials `Material`'s or one drawn by `materials.install`, weighing the base albedo by 1 - F_coat(n.v): 0.955 and 0.959 of the uncoated patch at the GPU check's two wall points, both backends, KB-BOUNCE-CAPTURE2); blended, transmissive and unlit primitives are not captured. Added gltf/pbr models and materials meshes are occluders in the visibility maps like core meshes (`bounceModelMeshes`: their drawn triangles, each instance, shown nodes; the rooms' wall as a glTF box gives the core wall's 36 occluder pieces and keeps the dark room at 0, both backends, KB-BOUNCE-OCCLUDE1); skinned or morphed primitives (current shape on the GPU only), terrain and voxel occlude through their captures only. GPU per bouncing source: one draw of the core meshes, and of each added model, per refreshed view at 32 x 32, about 100 KB of targets and readback buffers and 260 KB of storage buffer (each texel a depth and a normal code), and 32 VPLs per fragment in the light loop (not timed: speed phase). | More VPLs or larger maps; `bounce: false` per light; `refresh: 0` and `invalidate()` for a still scene. |
 | Terrain as a local shadow caster (`@margoengine/clustered/shadows` `drawLocalShadow`, `@margoengine/terrain`, 2026-11-09) | On an Apple silicon GPU (Metal), a terrain ridge 2 high shadows the ground behind it from a spot and a point light at (-3, 1.5, 0): every probed point behind it within 0.05 of 0, every point in front within 0.05 of 1. Measured on that one GPU only; not timed. | A hook source draws into every re-rendered layer (no bounds cull) and, without `shadowVersion`, re-renders every map every frame; terrain keeps one 192-byte uniform per ring and layer (176 until KB-TERRAIN-SKYAMBIENT1 added `lighting.ambient`, 2026-11-26). | Every shadowed light's maps redraw each frame while terrain is added; the integrated maps (`ClusteredOptions.shadows`) take the same hook with forward depth (2026-11-27) but reject sources with only `drawShadow`. | Add terrain only to the `LocalShadows` whose lights should see it; keep `maxLights` low. |
@@ -6349,7 +6350,7 @@ FXAA a depthless line's one-pixel rim is partly covered, colour and alpha alike,
 | Period vehicles (`@margoengine/procedural/vehicles`, 2026-11-18) | Enforced: locomotive drivers 1.1 to 1.9 m, four Whyte arrangements; freight cars 6 to 18 m; vending machines 0.9 to 1.25 m wide, 2 to 4 rows. Built on the CPU: about 3,500 triangles (kei truck) to 15,800 (the 2-8-0 and tender). | Published sizes (gauge, wheels, coupler, clearance, kei class, ADA reach) are what scenes are judged against; the shapes between them are ours. | No moving parts: wheels, rods, doors and gates are fixed in place (no rig or animation); the locomotive has no valve gear beyond the valve rod, no cab interior; the cars have no interiors; the kei truck has one body style (drop side) and the touring car one (five seat tourer). | Turn wheels by rebuilding at a new crank angle in a later version; dress cabs with props. |
 | Harbour pieces (`@margoengine/procedural/harbour`, 2026-11-18) | Enforced: tetrapods 0.5 to 100 t; armour slopes cot 0 to 4 (a level bed needs a crest width), 1 to 3 layers; sea walls 1 to 2,000 m long, crest 1 to 20 m; quays crest 0.5 to 6 m, sea bed -30 to -0.5 m; breakwater slopes cot 1.25 to 4; slipway gradient 4 to 20; fishing boats 5 to 40 m, beam 0.2 to 0.33 of the length. Built on the CPU; armour is instance matrices for one tetrapod mesh (a 120 m breakwater of 16 t units is about 800 units). | Armour is laid at the Shore Protection Manual's placing density; settled armour (the default) lowers each unit until it rests, so the layer's thickness and porosity come out of the units themselves. | Settled armour is thicker and more open than the manual's figures (default 10 t armour: 3.73 m against 3.39 m, porosity 56 % against 50 %; 2 t units on 100 m: 2.37 m against 1.99 m, 60 %), because units are lowered straight down and never rolled into hollows. Settling costs about 4 to 6 ms a unit on the CPU (the default 216 units 0.9 s, a 120 m breakwater of 16 t units about 5 s; 18 golden steps per near leg pair, 321,144 exact pairs for the default). Between units each leg's contact shape stops one tip radius short of its flat tip face, so two tip rims can cross by up to about 0.04 H; against the bed the legs are exact. `placement: 'pattern'` keeps the old layer lines (fast; units may cross and do not rest on each other). Walls and quays are straight runs (no curves or corners, join several); the boat has no interior, engine, nets or rigging beyond a mast and stay. | Cover a curved shore with several straight runs; hide interpenetration with the second layer and a rough concrete material; dress the boat deck with props. |
 | Building and harbour sliders (`@margoengine/procedural/building-settings`, 2026-11-18) | Enforced: each row's range and kind (`checkSettings`); every row is a rebuild row (live false). | One row shape for every panel. | Storeys share one height through the sliders (give `storeys` as an array in code for different heights). | Set per-storey heights in code; use the sliders for the rest. |
-| Northern Rockies conifers (`@margoengine/procedural/conifers`, `/conifer-species`, `/conifer-settings`, 2026-11-18) | Enforced: five species; age 1 to 600 years or height 1.5 m to just under the species' asymptote (34.5 to 50.5 m); basal area 1 to 120 m2/ha; detail 0, 1 or 2; imposter image 32 to 1,024 px, a power of two, 2 to 6 cards. Near level at most about 12,000 triangles (old cedar), middle about 1,000 to 2,000, imposter 72 (both card faces). Built on the CPU, 2 to 15 ms a tree. | Sizes from published equations (Wykoff 1982 height-diameter, Crookston 2003 crown width) give stands the right proportions without hand tuning; the imposter keeps a far forest to 72 triangles a tree. | Growth curve rates, crown ratio by age, bark and needle colours are ours inside published ranges; one imposter view serves every card (the crowns are near round); the old crown's form is a smooth profile, not the irregular broken tops of real old growth; larch needles do not turn gold (tint them through seasons or materials); no cones. | Use the `/<age>` keys or `height` for real age classes; tint larch in autumn through the biome's seasons; scanned trees through the biomes `meshes` registry where a hero tree needs more. |
+| Northern Rockies conifers (`@margoengine/procedural/conifers`, `/conifer-species`, `/conifer-settings`, 2026-11-18) | Enforced: five species; age 1 to 600 years or height 1.5 m to just under the species' asymptote (34.5 to 50.5 m); basal area 1 to 120 m2/ha; detail 0, 1 or 2; imposter image 32 to 1,024 px, a power of two, 2 to 6 cards. Near level at most about 12,000 triangles (old cedar), middle about 1,000 to 2,000, imposter 72 (both card faces). Built on the CPU, 2 to 15 ms a tree. | Sizes from published equations (Wykoff 1982 height-diameter, Crookston 2003 crown width) give stands the right proportions without hand tuning; the imposter keeps a far forest to 72 triangles a tree. | Growth curve rates, crown ratio by age, bark and needle colours are ours inside published ranges; one imposter view serves every card (the crowns are near round); the old crown's form is a smooth profile, not the irregular broken tops of real old growth; one needle-shoot cut-out serves every species (0.49 of each outer spray drawn, the share a mature Douglas-fir's measured needle density asks; the other species' crowns miss their own Beer-Lambert gap, KB-PROCEDURAL-CROWNGAP1) and far sprays draw whole because the middle ring is sparser than its crown; larch needles do not turn gold (tint them through seasons or materials); no cones. | Use the `/<age>` keys or `height` for real age classes; tint larch in autumn through the biome's seasons; scanned trees through the biomes `meshes` registry where a hero tree needs more. |
 | Temperate broadleaves' rings (`@margoengine/procedural/broadleaves` `broadleafLevels`, `generateBroadleafImposter`, 2026-11-29) | Enforced: `clusters` 4 to 32 (default 16); the imposter needs leaf cards and an atlas twice as tall as wide; `imposterSize` is the atlas side. Near ring about 14,800 triangles for a mature oak, middle at most 4,000 with its wood (2,322), far ring 96 board triangles (one winding a board) plus the stem (60 to 170); `normals` (default true) adds a normal map the size of the atlas. Measured (`test/broadleaf-lod.test.js`, 24 views at 0, 10 and 30 degrees up): the middle ring of oak and alder seeds 1 to 3 and the far ring of oak and alder seeds 1 to 3 stay inside the near tree's own 45 degree change, each ring's wood drawn in its species' bark (alder seed 1's far luminance 3.66 against 5.68). Lit in a scene the far crown is darker and greener than the near tree, crown luma 40.3 against 51.3 on tele3 (KB-PROCEDURAL-OAKIMPOSTER1). Built on the CPU: the far ring 0.9 to 1.3 s for a mature oak, 0.3 s for an alder. | A billboard cloud of crossed boards keeps the near coverage and colour from every side in a few hundred triangles, where three fixed cards missed by 7 to 16 percent. | The boards are fixed planes: no parallax and no change with the view as an octahedral imposter has, and a board's back shows its front's baked normals; with the sun overhead the far ring's lit luminance changes by 18 to 28 percent against the near tree's own 11; nothing is measured above 30 degrees up; the baked limbs take the canopy's seasonal tint and sway with it; an atlas of 128 leaves about 2 texels a metre. | Keep the middle ring out to where the boards read as a crown; build each species and age once and share it. |
 | 1903 Wright Flyer and its flights (`@margoengine/procedural/flyer`, 2026-11-16) | Enforced: `span` 4 to 30 m, `chord` and `gap` 0.5 to 5 m, `camber` 0 to 0.15, `droop` 0 to 1 m, `propeller` 0.5 to 5 m, `segments` 8 to 128; `wrightFlightPose` takes flights 1 to 4 and a finite time. | The wing, strut and propeller geometry stays valid inside these ranges, and the pose follows only the four recorded flights. | Not modelled: bracing wires, fabric ribs, chain links and wing warping; the flight path is a smooth fit to the recorded distances (120, 175, 200 and 852 ft) and times (12, 12, 15 and 59 s) with a pitching undulation of about 3 s, not a flight simulation, and the highest heights (3 m, 4 m on the fourth flight) are estimates from the diaries' descriptions. | Stay inside the ranges and ask `wrightFlightPose` for flights 1 to 4 only. |
 | Wind-built dunes (`@margoengine/terrain/dunes`, 2026-11-16) | Enforced: integer `width` and `depth` of 2 or more and at most 67,108,864 heights; `cellSize`, `height` and `spacing` above 0; `stoss` 3 to 20 degrees, `lee` 25 to 36 degrees, `irregularity` 0 to 1; `base` of `width * depth` heights. Built on the CPU, one pass over the grid (a 2,000 by 2,000 field is 4 million height evaluations, not timed, build phase). | A height field from measured dune shapes (Bagnold 1941; Sauermann, Kroy and Herrmann 2001; Hersen, Douady and Andreotti 2002) instead of a sand-transport simulation: the shape is right for a still or a film, and it costs one pass. | The dunes do not move or grow: no saltation flux, no avalanching, no migration over time; star, linear and parabolic dunes are not made; ripples are not in the heights (they are surface detail). | Re-run `duneField` with a new `seed` or `irregularity` for another field; feed real survey heights through `base` and lower dunes with `amount`. |
@@ -6618,6 +6619,7 @@ only: no timings.
 | Limit | Starts at | Why | What you see | Escape hatch |
 | --- | --- | --- | --- | --- |
 | Physics kernel download (`@margoengine/physics`, `Physics.load()`, 2026-11-24) | By size: the kernel is a deflated Wasm blueprint inside the entry's JavaScript, inflated and compiled by the first `Physics.load()`, once per app; no Wasm file, bundler plugin or peer install. Before 2026-11-24 the solver was Rapier, a 3,082,103 byte Wasm (1,176,707 gzip) with a 270,338 byte lazy chunk. | One file less for every app, and a solver that is Margo's own. | `Physics.load()` rejects with a `MargoError` (`failed`) when the blueprint cannot be compiled (a Content Security Policy without `'wasm-unsafe-eval'` among them); the next call tries again. | Allow `'wasm-unsafe-eval'` as `docs/csp.md` says. |
+| Floating origin (`KernelWorld.shiftOrigin`, physics kernel `origin.rs`, KB-PHYS-POSEROUND1, 2026-11-29) | By size: stage 1 (the kernel shift) grew each raw kernel build by about 2.5 kB, simd 1,009,066 to 1,011,538 B (+2,472), scalar 835,467 to 837,939 B (+2,472), threads 856,854 to 859,343 B (+2,489), deflated inside the entry by about 1.2 kB each (simd 367,624 to 368,802 B), against the plan's 0.7 to 1.2 kB raw. The reason: the shift is not one subtraction a column but a two-sum in doubles with its exact error per word, to tell an exact shift from a rounded one and round box ends outward (`shifted`, `step_toward`), plus the walk of rounded box ends through the sweep's lists and the tree (`walk`, `tree_meet` made reachable), the couplings' world points and six header words; none of it runs in a step. Stage 2 (scene coordinates at `KernelWorld`) grew the physics root entry from 1,789,739 to 1,791,277 B raw and 1,178,606 to 1,179,051 B gzip (+445 B, vite minified as `measure-size` bundles it); `./soft` and `./world` did not change. Stage 3 (`Physics.shiftOrigin`, `origin`, `'originshift'`, the `origin` option) added the API over it, the root entry 1,792,265 to 1,793,382 B raw and 1,179,374 to 1,179,731 B gzip (+357 B). By method, the band beyond the zero: the shift keeps only what lies near the zero in the fine binades, so a part of a scene far from it keeps the rounding of its distance. A ball's resting depth in the 2e-4 m contact slop is 2.171e-4 m at the zero, 1.831e-4 m at 100 m and 0 deep at 1 km (the depth rounds to a whole last place of the pose); with the zero under it, 2.171e-4 m again in each case, bit for bit. A scene wider or taller than the distance kept (a ball 100 m up a tower while the zero follows the ground) stays at its distance's figure, inside the slop. Its full fix is the 64-bit build (rapier-parity B-02). | A far scene steps in the binades near zero instead of 6.1e-5 m grains 1 km out. | `shiftOrigin` refuses an offset that is not three finite numbers or an origin past 1e15 m, and a call inside a step. Raw `columns` are frame local: a reader adds `KernelWorld.origin` itself. | Read poses through the methods, or add `origin` to raw column reads. |
 | Boundary-layer wind and Mann turbulence (ATMO-01) | Dyer–Paulson stability is a surface-layer closure for fixed roughness above flat ground. Positive L is stable, negative L is unstable and positive infinity is neutral. The finite Mann box advects with the sampled mean layer, tapers within one vertical cell at the boundaries and tiles horizontally. Shear and taper are algebraic, without projection. | Pinned scalar Weather and native Physics agree on the same grid and continuous queries. Multiple native threads require shared world memory and a Worker outside the browser Window. | Terrain speed-up and shelter, stability-dependent spectral intensity, top-of-boundary-layer entrainment and two-way feedback remain open. | Use the original Mann model entry for periodic turbulence synthesis, and matching finite cells for a registered wind grid. |
 | Mann spectral synthesis and placed gusts (ATMO-02) | Default 512 × 32 × 32 grid over 4,096 × 256 × 256 m. Axis lengths use factors of 2, 3 and 5 up to the FFT's 2²⁴ limit. Retain transverse or vertical modes for along-wind variance. The scalar path uses one 32-bit random index per cell. The spectral grid is periodic and finite-band. | `MannBox.create()` runs the Rust Wasm SIMD transforms in one to three threads, with private FFT plans for concurrent components. It retains the pinned TypeScript noise and spectral factors, with equal tile bytes across routes. The Wasm path also needs a representable wasm32 allocation for each private plan. Its lazy Wasm asset is 25,652 B raw and 10,306 B gzip. The helper script is 1,599 B raw and 832 B gzip. A one-cosine slab advances on the world clock and preserves the base field's cell and thermodynamics. | The gust taper is prescribed. The uniform shear model and finite domain overpredict near-neutral vertical co-coherence in the Vindeby holdout (refined RMSE 0.409). Ground blocking, stability-dependent spectra, terrain response and two-way coupling remain open. | Choose box lengths of several integral scales and a repeat outside the shot. Set gust position, speed and extent in SI units and match the world cell size. |
 | Precipitation (`@margoengine/weather/precipitation`, 2026-11-25, ATMO-04) | By method: raindrop fall speeds from the Loftus and Wordsworth drag balance run up to 7 percent under Gunn and Kinzer's measurements (6.6 percent at 1 mm, 3.5 percent at 2 to 4 mm, 0.3 percent at 5.8 mm); snow aggregates take the Brown and Francis mass law with maximum dimension (its authors used a mean dimension, which makes flakes heavier and up to about a third faster than measured below 2 mm); graupel's speeds follow Heymsfield and Wright's fit within 2 percent from 2 to 5 mm but fall to half of their power law at 0.5 mm; no evaporation below cloud base, no aggregation or breakup on the way down, hail and graupel do not melt, 192 size-resolved midpoint rays carry the shaft sideways, a raindrop takes the air's temperature, and the snow share uses air temperature alone (no humidity). Each active species uses 64 bulk-moment nodes. Enforced: rates 0 or more, sizes, heights, temperatures and gravity finite and above 0, graupel and hail fractions in [0, 1] with a sum of at most 1, hail density at most solid ice's 917 kg/m^3. | Fall speeds from each particle's physics follow the air with height, and one rate sets the sizes, counts and energy of what lands. | No below-cloud evaporation, no melting of hail, no humidity in the snow line. | Take rain cells from the cloud solver (ATMO-03). Sample a grid and use the native falling path for individual particles. |
@@ -6664,7 +6666,7 @@ only: no timings.
 | Field registry of the physics framework (`FieldRegistry` and `Arena` in `@margoengine/physics/world`, 2026-11-25) | Enforced: one writer per field; every solver describes a field alike (kind, quantity, unit, centring); a quantity in `QUANTITY_UNITS` must be in its SI unit; an owner's port keeps the element type, length and layout version of its first publish, and a contribution its length; an owner publishes in time order; every contribution to a field covers the same elements. By method: an owner's port is copied into one of two mirror regions at each publish (one copy of the field per coupling tick); contributions are summed element by element, so an impulse at a point is given as a per-body push (force and torque about the centre of mass) rather than a list of points; regions are never freed, so a solver removed from a world leaves its regions allocated. | Readers see the value at the coupling tick and the previous one stays for interpolation; sums are the same bits in any order; the state hash and a snapshot carry the registry with the solvers. | A field whose element count changes (a particle set that grows) is sized to its capacity. | Size each port to the most elements it will hold and say how many are live in the port's own words. |
 | Rigid mobility and frame-zero seek (SEA-12, 2026-11-26) | `bodyMobility` carries 36 bytes per rigid row, in the producer and in both retained mirrors. The registry reserves each f64 accumulator sum from the first contributor's declared publication. Existing `bodies` consumers retain the 25-word layout. | A live origin shift preserves both mirror payloads and their time tags. Frame-zero seek preserves pending forces and impulses. | A checkpoint taken before an old registry allocated its first sum lacks that region. A checkpoint taken before the rigid mobility field lacks its mirror regions. | Recreate a checkpoint that lacks a sum. Use `new RigidSolver('rigid', {publishMobility: false})` to restore the previous rigid layout in the same scene, or capture a checkpoint with mobility enabled. |
 | Solver modules on one memory (`loadSolverModule` and `worldMemory` in `@margoengine/physics/world`, 2026-11-25) | By design: 16 module slots of 64 KiB of static data each, from 64 KiB, so regions start at 1,114,112 bytes (`DYNAMIC_BASE`) and a world's memory is at least 17 pages; a module with more static data, or a 17th module, needs the layout widened in `scripts/physics-modules.mjs` and `world/memory.ts` together. A module keeps no state in statics and links no allocator. Each instance's stack is a region of 64 KiB by default (`STACK_BYTES`), with no guard below it: a module that recurses deeper than its stack writes the region under it. Enforced: a build whose data lies outside its slot's window, or that imports more than the memory, is refused (`unsupported`) before it writes the world's memory. A shared memory needs a cross-origin-isolated page in a browser (COOP and COEP headers); elsewhere `worldMemory()` makes a plain memory and the plain build runs on one thread, with the same bits (`tests/world-modules.test.js`). The shared build uses the `atomics` target feature, which stable Rust 1.99 accepts with a warning that it is unstable. | The linker places each module's data at its slot's `--global-base`, but rustc links `--stack-first`, which puts every module's stack at address 0, so the stack is linked at size 0 and the loader points each instance's exported `__stack_pointer` at a region of its own. | Two builds of each module, about 0.5 to 1 KB each for the prototype modules. | Serve the page cross-origin isolated for threads; give a deep solver a bigger `stackBytes`. |
-| Sea surface (`SpectralSea` in `@margoengine/physics/sea`, 2026-11-25) | By method: linear (first-order) waves, one per frequency and direction bin of the spectrum, so crests and troughs are alike (no Stokes asymmetry, no breaking); between the still-water level and a crest the water moves as it does at the still level, and the pressure takes its depth factor there; one flat bottom at the spectrum's depth; the spectrum is read at one place (`at`) and taken for the whole sea until `refresh()`. Each sample sums every wave with energy (34 x 24 bins at most on the wave solver's default grid, about 400 with a cos^2 spread), with pinned sin, cos and exp: cost grows with the waves and the samples (not timed, speed phase). The drawn GPU ocean of `@margoengine/water` is not yet driven by this sea, so the drawn and simulated surfaces can differ until it is. | Linear theory is exact to first order in wave steepness and is what the hull's strip theory and the wave solver assume; the sum is pure, so hulls, swimmers and the drawn water can read the same sea at their own rates. | Steep seas look rounder than real ones; a crest's water above the still level moves with the still level's speed. | Breaking crests and spray are SEA-13 and FLUID-03; call `refresh()` each coupling tick for a growing sea. |
+| Sea surface (`SpectralSea` in `@margoengine/physics/sea`, 2026-11-25) | By method: linear (first-order) waves, one per frequency and direction bin of the spectrum, each at its own frequency within its bin (single summation, so a record at one place is ergodic; since 2026-11-29 its zero-crossing heights match two measured CDIP storm records within their 3-hour scatter, `tests/sea-measured.test.js`), so crests and troughs are alike (no Stokes asymmetry, no breaking); when a refresh changes which directions of a bin hold energy, that bin's waves move to new frequencies within it and its part of the surface jumps; between the still-water level and a crest the water moves as it does at the still level, and the pressure takes its depth factor there; one flat bottom at the spectrum's depth; the spectrum is read at one place (`at`) and taken for the whole sea until `refresh()`. Each sample sums every wave with energy (34 x 24 bins at most on the wave solver's default grid, about 400 with a cos^2 spread), with pinned sin, cos and exp: cost grows with the waves and the samples (not timed, speed phase). The drawn GPU ocean of `@margoengine/water` is not yet driven by this sea, so the drawn and simulated surfaces can differ until it is. | Linear theory is exact to first order in wave steepness and is what the hull's strip theory and the wave solver assume; the sum is pure, so hulls, swimmers and the drawn water can read the same sea at their own rates. | Steep seas look rounder than real ones; a crest's water above the still level moves with the still level's speed. | Breaking crests and spray are SEA-13 and FLUID-03; call `refresh()` each coupling tick for a growing sea. |
 | Bubbles (`BubbleSolver` in `@margoengine/physics/bubbles`, 2026-11-26, FW-4) | By method: parcels of one radius from 20 um to 1 mm (the rise formula's range; larger bubbles, which rise faster than a rigid sphere and surface within seconds, are left out), carried by a prescribed flow: they do not push on the water (no buoyant plume driving the flow, no two-way coupling to a liquid), do not break up or coalesce, and take no gas through a propeller's pressure field (rectified diffusion) or from cavitation; a ship's air enters only where its race boils up (10 percent void over 0.1 m, the injection void of Carrica et al. and Paterson et al., a tuned strength in every model cited), not at its bow wave, contact line or transom; dissolution is Castro's model with the far field saturated at the surface's pressure; the surfaced air's foam is a patch the air would cover a millimetre deep. CPU, in TypeScript, one pass over the parcels a step (no Wasm yet). Measured: terminal rise for immobilized 0.41 to 0.82 mm diameter bubbles against independent high-speed observations (see SEA-13 below); Castro's dissolution time scales (about 2 min at 100 um, 2.5 s at 10 um, a metre down) within 25 percent; the air's mass kept to 1e-12 (taken in = held + dissolved + surfaced). | The physics of each bubble from the papers, for any flow the world gives. | Measured ship-wake void fractions and sizes (Trevorrow et al. 1994, Stanic et al. 2009) are known only from abstracts, so the plume's strength is not yet checked against a wake. | Couple the bubbles after the solver whose flow they ride (`couple(['ship', 'rigid', 'bubbles'], 'staggered')`); raise `capacity` for long or strong plumes. |
 | Grid-particle liquids (`FlipSolver`, `DeckWaterSolver` in `@margoengine/physics/flip`, 2026-11-26, FLUID-03) | Enforced: 1 to 1024 cells a side, 1 to 4096 substeps a step (default at most 64; a faster liquid is refused, naming the fix), eight particles a cell where it starts (at the octants' centres, not jittered, so still water holds still), capacity as given. By method: APIC on a MAC grid in a box of uniform cells, a ghost-fluid free surface of first order in its place (a liquid's surface is placed within about half a cell), solids as whole cells (axis-aligned boxes) that the water slips along as along the box's own sides (a dam break on a solid floor gives the box floor's front to round-off), a particle carried into a solid coming out at the face it went in by, no surface tension, no viscosity, no air; after each advection Kugelstadt et al.'s implicit density projection moves particles that cluster apart (a second pressure solve, the density held to 0.5 to 1.5 of rest and to 1 or more beside the air, the walls counted as water at rest), so the liquid keeps its volume, but particles are not added or removed, so a liquid stretched thinner than its particles can leave cells empty; the pressure solve is MIC(0) conjugate gradients to a relative residual of 1e-6 (at most 400 iterations). A box with a `sea` starts as that sea and holds a band of `blend` cells at its x and z sides to the sea's motion and level, its sides taking the sea's velocity (prescribed faces): waves enter and leave there, and water that leaves through those sides is the sea's again (no sink); the band is the sea's linear water, so a wave breaking inside it is damped back to the sea's. The band takes the sea's velocity before gravity and the pressure solve, each of its cells holds eight particles times its share under the sea's surface, and the density projection leaves it alone (a wall to it), so a calm sea's box stays still (under 1 mm/s) and the box keeps its water under a passing wave (0.06 percent in 2.4 s; KB-FLIP-SEABAND1). A wave 3 cm high and 1 m long passes through with its amplitude within 6 percent, its phase within 0.012 rad and its mean level within 1.5 mm (cells of 1.25 cm), the phase and mean converging with the cells (-0.17, -0.012 and 0.036 rad; 2.2, 1.5 and 0.35 mm at 2.5, 1.25 and 0.625 cm). A dispersively focused packet in Erinin et al.'s tank (their frequencies, 0.91 m deep; `packages/physics/scripts/check-breaker.mjs`, not run in a gate, minutes a run) plunges at S = 0.55, measured as they measure it (the crest's speed at jet formation and the jet tip's velocity at impact, from cubic fits). It does not converge with the grid and is not like-for-like: from cells of 1.25 to 0.9 to 0.65 cm the crest at its highest is 150, 168 and 182 mm (theirs 108 to 112), formation to impact 146, 183 and 208 ms (149 to 170), the tip 2.29, 2.10 and 2.76 m/s (1.90 to 2.01) and jet tip over crest 1.34, 1.14 and 1.42 (1.24 to 1.33). Crests of their height (S = 0.46) spill rather than plunge at these grids. The crest's overturning is not resolved even at 0.65 cm, and the crest still grows as the cells shrink (KB-FLIP-CREST1). Made with `seaSource`, the box gives a wake its water, rows of `seaTile` tiles: what leaves over the open sides, what crosses the sides held to the sea and what the band removes or adds to hold the sea's level, so box and wake keep their water between them to round-off; with a wake made with `waterBelow` as its sea, the wake's waves come into the box at its sides. Not yet two-way for waves: the band holds both the sea's level and its velocity, so a wave made inside the box ends there, its water handed to the wake where the band removes it but not as the wave it was, and a level raised inside the box is held there (tried and not shipped: holding the sides at the sea's pressure, the hydrostatic part taken under the box's own surface, lets a mound's water leave for the wake with box and wake keeping their water, and keeps a calm box under 1 mm/s; but without the band's hold on the velocity a 3 cm wave comes in 73 percent too high, and with it 43 percent too high and the box's own water held in again; passing the box's waves out needs the wake to carry them before they reach the band, an overlapping coupling that keeps the water, not yet built). Air and spray for SEA-13: `aeration()` is the air the liquid closes over (cells that are not liquid and that the open air cannot reach), measured by the water missing over those cells and the cells round them, so a pocket reads its own volume (25 cells of air read as 25, where phi's air cells give 16); it is gathered over the world's 60 Hz base step and taken in when the cavities hold more than they have since there were none, so a new cavity that opens while an older, larger one still stands is not counted; air carried down under a cell's size (by drops landing, a jet's rim, turbulence) is not seen; `foam` whitens the surface over each cavity (whiteness 1, as the foam solver's active breakers); `spray()` is the water in cells that are not liquid and in liquid cells with no liquid beside them. Two bodies of water join about a cell before they touch (phi's particle radius), and the pressure solve then treats the closing air as water: a block of water dropped 0.3 m into a pool (cells of 2 cm) meets it at about 1.25 m/s rather than free fall's 2.43 m/s, so impacts at the grid's scale are softened, a plunging jet's included. The deck volume's box rides its body: its water feels the frame's acceleration (from the body's velocity and spin a step apart), and the hull carries the water as rigid added mass in an implicit solve, so water heavier than its hull stays stable (other loads on the hull, contacts and joints, act on the hull's own mass, as the hull solver takes them); the deck's load is the pressure on the box's closed walls and solid boxes, carried half a cell to each wall; water over an open side leaves to the sea (`seaSources()`), and the sea's inflow arrives a tick after the exceedance solver writes it. CPU, in TypeScript: the README's dam break (80 x 32 x 1 cells, 2,304 particles) runs half a simulated second in about 0.3 s on an Apple M6 (not timed in a gate); cost grows with cells and particles, so large volumes are slow until the transfers and the solve move to Wasm. Measured: Martin and Moyce's dam-break front within 2.8 percent at Z = 2.1 to 14 (cells a / 12); in three dimensions, Lobovsky et al.'s tank (1.61 x 0.6 x 0.15 m, 0.3 m of water, the gate gone at once; `packages/physics/scripts/check-dambreak3d.mjs`): the front's mean speed after t* = 1 is 1.55, 1.57, 1.65 and 1.68 sqrt(g H) at cells of 3, 2, 1.5 and 1 cm, against their 1.56 with a gate that lifts in 0.06 to 0.1 s (within the 1.14 to 1.74 their Table 1 gathers from measured dam breaks, but still rising with the cells), and the peak pressure on the far wall at 1 cm cells is 88.4 mbar at 3 mm (their median 91.44, 2.5 to 97.5 percent 75.06 to 130.98), 68.0 at 15 mm (53.26 to 63.31), 35.0 at 30 mm (39.79 to 49.62) and 13.1 at 80 mm (24.18 to 36.32), the wall's pressure read once a 240 Hz frame; slack deck water heeled 8 degrees gives the free-surface-corrected moment within m g h / 2 (the free surface's rho g i tan(theta) taken off), and sloshes at 2.836 s against the tank's 2.902 s (2 m, 0.2 m deep, cells of 2.5 cm); a held hull fed by the sea's inflow carries its deck water's weight within 4 percent, the particles at about 7 a cell; the added mass keeps water three times its hull's mass stable; still water's pressure rho g depth to a cell; APIC's momentum kept to 1e-15. | The particles carry the water's shape and momentum; the grid keeps it incompressible. Every step is a function of the state, so a seek replays it. | A sheet thinner than a cell is held by its particles alone (no pressure). | Use cells a tenth of the smallest water you show; raise the rate for fast water rather than maxSubsteps. |
 | Water entry and exit (`EntrySolver` in `@margoengine/physics/entry`, 2026-11-26, SEA-14) | By method: the slam (Wagner's wetted radius, Korobkin's modified Logvinovich model) is for the body's equivalent body of revolution about the surface normal through its lowest point, and holds while the wetted radius is inside the widest section; the impact pressure, the slam and which faces are wet use the local surface plane under the body's centre (the sea's own pressure uses the whole sea), so a body much longer than the waves is wetted as on a plane; the cavity is Duclaux's and Aristoff's (radial walls, the contact line pinned at the widest section, no air pressure, no surface seal: a fast entry whose splash domes over before the deep seal is not modelled), 64 sections along the path; the jet's speed is 9.85 times the entry's normal speed, calibrated on one sphere (about 25 percent uncertain); no wave radiation, so a body left floating bobs with only the impact pressure's damping (float it with `HullSolver` instead); a streamlined body under water takes Hoerner's drag, a blunt one the impact pressure (C_D about 0.5 for a sphere). Measured: a sphere's slam peaks at C = 1.02 at h / R = 0.13 (about 1 at 0.1 to 0.2 measured); the ricochet's critical angle 12.4 and 5.8 degrees at sigma 2 and 7.86 against 12.7 and 6.4; a steel ball's pinch within 3 percent of the cavity model on its own path; Speirs’s 50 mm sphere produced a normalized impulse of 0.067 ± 0.003 through descending half-peak. The live solver gives 0.04520 (32.5% low); 1 kHz resampling does not close the gap. The observed descending half-peak is approximately 4.3 ± 1 ms versus 1.98 ms modelled, so the pulse is too narrow. Antolik’s 22.23 mm rigid nose at 4 m/s gives 0.01560 over its first (R/U) versus 0.01823 modelled (+16.8%). Both are independent measurements. See `packages/physics/scripts/sea14-entry-measured.mjs`. Each slam builds two profiles of 40 planes over the mesh. The profiled region clips to the local surface; this does not add a resolved liquid sheet. | The scalar entry and optional Rust f64x2 profiler preserve the same triangle sum and solve the same approximation. 1/2/4 participants match accepted state on signed cells. Multiple participants need Node or an isolated browser. Guarded publication leaves force, wake, splash and cavity unchanged if a sample is invalid or the load exceeds the rigid Float32 columns. Foam notifications follow acceptance and a custom sink owns its own errors. | Surface seal, the bubble left behind pinch, an evolving crown sheet, and asymmetric collapse remain open. The fixed-camera tank test renders actual events with Water ShotSplash but does not re-render the original lake and reef shots. | Keep meshes to a few thousand triangles. Small, fast bodies require fine timesteps (960 Hz or more), and smaller steps do not correct the measured impulse bias. Physics entry is 14,182 B gzip; plain and shared assets are 3,365 B raw and 1,697 B gzip each. |
@@ -6807,7 +6809,7 @@ only: no timings.
 | Measured bending (`SoftBodyMaterial.bending`, `@margoengine/physics/soft`, SOFT-01, 2026-11-27) | Measured (`packages/physics/tests/soft-bending.test.js`, `soft-kernel/tests/bend.rs`): a cantilevered strip settles on the exact heavy elastica within (cell / length)^2 of its angle at 4.9 and 46 degrees (0.01 degrees off at 10 cells); a cylinder along either thread and a saddle store B/2 k^2 per area exactly over the triangles that see the bend. Against FAST's cantilever (Luible 2008), strips of KES-FB2 measured B hang where the test measured four woven fabrics, warp and weft, within the band the KES-FB2's face and back spread allows (B to +-44.5 percent) for seven of the eight; linen's warp is outside it (FAST measures it 1.65 times KES-FB2's B: the strip droops 53 degrees where the test held 41.5), at the state of the art: the two instruments disagree on that fabric (the other seven directions read 0.95 to 1.41 times, and not by their bending hysteresis), the strip given FAST's own B hangs on FAST's 41.5 degrees, and any elastic model fed KES-FB2's B (CLO 3D's fabric kit among them) misses it the same way. Luible's silk 07 weft (B 0.007, the lightest fabric she measured) and single jersey (a knit, outside the woven model) are outside it too. By method: a plate with no Poisson coupling, B/2 per area times the curvature tensor squared, the twist at the mean of the warp and weft B; each triangle's curvature from the dihedral angles of its sides, so a triangle with a free side holds the curvature across that side at nothing (a free edge's border triangles); linear in the positions (no plasticity, no bending hysteresis 2HB, no frictional couple: on the eight woven strips the elastic model hangs 1 to 12 degrees below the measured 41.5, satin's weft 1 degree above, and Grosberg's frictional couple at the full HB would hang them 1 to 22 degrees above); a sheet flat at rest only. On the vertex-block solver the bending is a term of each particle's block, met sweep by sweep, not exactly: the blocks take at least 8 sweeps a piece, and the 10-cell flannel cantilever hangs at 46.3 degrees at the defaults where the exact solve and the elastica hold 46.0 (KB-SOFT-VBDBEND1); a strip that bends over more cells than that needs more sweeps (`iterations`) to settle as fast. No Cusick drape coefficient check yet: no published set with a fabric's weight, KES-FB2 B and its drape coefficient together was found. | The fabric bends by its measured rigidity at any resolution and width, solved exactly with its threads. | Cost: nine rows of the exact solve a triangle. | `material.bending = null` for bend edges at a natural frequency. |
 | Soft volumes from a mesh (`SoftBodyDesc.volume` in `@margoengine/physics/soft`, 2026-11-27) | Enforced: a closed mesh wound outward once welded, finite vertices, `weld`, `stiffness`, `damping` and `radius` 0 or more, `density` above 0, `tier` 'surface' or 'cells', `cellSize` above 0, `material` a `CellMaterial` and no `pressure` on the cells tier, else a `MargoError` (`unsupported`, errors#soft-volumes). Measured (`packages/physics/tests/soft-volume.test.js`): a free body (no contact, pin, target, attachment, tether, skin, cloth contact, shared edge or sleep this step) is solved in a frame at its centre of mass moving with it (frame.rs, KB-SOFT-F32MOMENTUM1 fixed 2026-11-29), so its momentum is held in f64 through a step and rounded with every velocity once a step: an impulse's or a force's momentum, read from the centre of mass, within float32 rounding (at most 2^-24 of the summed absolute momentum a step plus a last place of the largest coordinate a step; measured 3e-6 N s of 3 in 1 s), and read from the velocities the same at the origin and at 100 m (measured 1e-6 N s); a body in contact is solved in the world's float32 frame, where positions far from the origin round a piece's move (keep the action near the origin), and a moving free body's positions are rounded to the world's float32 spacing once a step (half a last place, 3.8e-6 m at 100 m); angular momentum has no such frame; a sphere's air drag 0.525 within 2% on 32 x 24 facets, against 0.47 measured (Achenbach 1972). By method: `tier: 'surface'` (default) is a surface of mass-spring edges and bend edges with a held volume or an isothermal sealed gas, or, with `membrane` and a gas fill (2026-11-28, `packages/physics/tests/soft-membrane.test.js`), an incompressible neo-Hookean sheet of a shear modulus and thickness that meets the thin-sphere closed form 2 mu H / R (1 / lambda - 1 / lambda^7) within 1e-4 of the stretch and 0.1% of the pressure at three fills and a held-out sheet near the peak (measured 1e-7 and 2e-5), its stiffness within 1% (the membrane has no bending stiffness, holds no volume without a gas, cannot be cut, is neo-Hookean by default, which does not stiffen at large stretch; `membrane.network` (2026-11-28, `packages/physics/tests/soft-membrane-treloar.test.js`) makes it the Davidson-Goulbourne nonaffine network, which does: fitted to Treloar's 1944 uniaxial test alone (locking stretch 4.93, Gc 0.221 MPa, Ge 0.144 MPa, residual deviation 3.2% of reading plus first load) the kernel's sheet matches the law within 1e-5 plus its step error and gives his held-out equibiaxial and pure-shear stresses within the fit's 95% prediction interval at all 26 points, the tightest (equibiaxial at a stretch of 2.5, where the law reads 11.7% high) using 99.9% of its interval and pure shear at most 43%; a uniaxial fit fixes the entanglement modulus poorly, so equibiaxial predictions between stretches of 2 and 3.5 run 9 to 12% high; the logarithm is continued by its second-order Taylor polynomial past 99% of the lock, so a sheet beyond it is softer than the law; a network balloon holds the closed form's pressure within 0.1% at a stretch of 3; `membrane.relaxation` (2026-11-28, `packages/physics/tests/soft-membrane-relaxation.test.js`) makes it viscoelastic, the standard linear solid at finite strain with one Prony term: a sheet stretched and held follows (1 + strength exp(-t / time)) times its elastic stress within float32 rounding (1e-5 + 3 n^2 2^-23 at step n), the jump placed half a step early by the midpoint rule; a basketball (radius 0.1215 m, 0.608 kg, wall 10 MPa and 2.5 mm from Tadrist and Darbois Texier 2017) with strength 1.75 and time 3 ms, fitted to the 2, 7 and 11.75 psi rows of Allen and Allen's (2022) drops from 2.05 m, gives the ten held-out rows from 2 to 13 psi within twice their stated uncertainty (within 1.3 times it) and chi-squared 10.1 over the fourteen inflated rows against the paper's own model's 13.4 fitted to all fifteen, at the state of the art; what it does not match: the 1 psi row reads 0.552 against 0.582 +- 0.012 and the ball let down to 0 psi is not modelled, since a membrane has no bending stiffness; its contact lasts 15.5 ms where Tadrist and Darbois Texier measured 11 ms (a wall ten times as stiff brings 11.3 ms but then misses the low pressures); its restitution falls from 0.845 at 2 m/s to 0.816 at 8 m/s where they measured no significant change; the constants are fitted at an icosphere of 642 particles and 32,000 pieces a second and take up that step's own loss (the elastic ball returns 0.954 there, 0.958 at twice the rate); one Prony term only, with no temperature dependence, hysteresis beyond it or Mullins effect; the cells have no such arm; it is not checked against a measured balloon's inflation); the mass is shared evenly over the welded particles; a gas shell vents only through `openVent` holes (2026-11-28, `packages/physics/tests/soft-vent.test.js`: isentropic orifice flow times a discharge coefficient, choked at the critical ratio, the gas inside isothermal, so a fast blowdown that would cool the gas is too slow by up to its temperature drop's share; the jet's thrust acts on the whole shell by mass, not at the hole; a shell torn by its springs does not leak), and a membrane bursts at its `burstStretch` (its gas goes at once, no tear running across the sheet). Film controls (2026-11-28, `packages/physics/tests/soft-direct.test.js`): a cue runs at the start of the first fixed step that begins at or after its time, so it lands up to one step late; a target shape pulls with no net force or torque (1e-9 of the pulls) but is held over the step as one kick, so its frequency is at most 1 / (2 pi dt), and it competes with the body's own stiffness rather than overriding it. `tier: 'cells'` (2026-11-28, `packages/physics/tests/soft-volume-cells.test.js`) fills the mesh with isosurface-stuffed tetrahedra (conforming, closed, inscribed in the mesh: volume short by under 3 h^2 / (8 R^2), measured 0.9% at h = R / 5; dihedral angles 21 to 138 degrees measured, inside Labelle and Shewchuk's 10.78 to 164.84, which the tests hold since the quad diagonals follow Dompierre et al. 1999 rather than the paper's parity rule) on the vertex-block solver; a 1 MPa hemisphere pressed by 100 N meets Hertz's approach at 0.949 on the vertex-block solver and 1.091 on `'fem'` at the default 8 pieces x 2 passes, the same as at 80 x 20 (bound 10%, Hertz's own (a / R)^2 at a / R = 0.3), and its 3/2 power at a held-out 25 N; the surface is chordal to one lattice cell; no gas fill (solid). | One surface solve keeps the path from a mesh to a bouncing ball short and its cost to the surface's particles; the cells give a measured modulus at the cost of the passes a converged vertex-block solve needs. | The surface tier's stiffness is a spring frequency, not a modulus, and its rebound is not validated against a rubber ball's restitution; the cells tier's `'constraints'` (XPBD) solver is softer than its material at few passes (a pinned 100 kPa cube pressed to 1% sinks 1.006% at 20 x 20 and 1.44% at the default 8 x 2; KB-SOFT-XPBDSTATIC1 fixed its creep and collapse), so the tier uses the vertex-block solver. | For a measured material use `tier: 'cells'` with a `CellMaterial` (vertex-block or fem); keep bodies near the origin. |
 | Cells as a chain network with a relaxing arm (`CellMaterial.network` and `CellMaterial.relaxation` in `@margoengine/physics/soft`, 2026-11-29) | Enforced: `network.lockingStretch` finite and above 1, `network.entanglement` from 0 to below 1, `relaxation.strength` and `relaxation.time` finite and above 0 (in each term of an array of 1 to 16, a Prony series), the `'vertex-block'` solver with no orthotropy or coplanar toughness, the neo-Hookean base, no `rubber` curve, plastic flow or tearing with `network`, no plastic flow with `relaxation`, and a positive volume modulus, else a `MargoError` (`state`). Measured: the network, fitted to Treloar's (1944) uniaxial test alone, gives his held-out equibiaxial and pure-shear stresses within the fit's 95% prediction interval at all 26 points, and the kernel's cell matches the law's closed form within its step error plus 2e-5 (`packages/physics/tests/soft-cells-network.test.js`). Closed form: a neo-Hookean and a network cell stretched and held follow (1 + strength exp(-t / time)) times the elastic tension (the stress with the kept volume's pressure taken off) within 1e-5 + 3 n^2 2^-23 at step n, over three relaxation times; the arm relaxes the isochoric stress only (Simo 1987, Holzapfel 1996), so a cell squeezed in volume alone carries its elastic pressure within the same bound at strength 300 (KB-SOFT-ARMBULK1, fixed 2026-11-29: the arm had scaled the whole stress, bulk too, up to 300 times stiffer in bulk for a glassy rubber). | The network's entanglement term needs the sum of the principal stretches, the largest root of a quartic in the invariants, solved by Newton's method each visit; a relaxing cell keeps twelve stress words, and eight more for each Prony term past its first (16 terms at most, in rows allocated once any cell has a second term). Gas is refused on a body with cells, so a ball with a wall of cells cannot be dropped as the membrane's basketball is. | A stretch below 1 / (3 `lockingStretch`^2), which no volume-keeping stretch inside the lock reaches, has its 1 / stretch continued by a straight line, and there the vertex block leaves the entanglements' curvature out (the line search still only takes steps that lower the potential). The relaxing arm of cells, a Prony series of up to 16 terms, is at the state of the art against a measured bounce and past the published model: Diani, Gilormini and Agbobada's (2014) 25 mm acrylate ball dropped at 4 m/s, 20 measured restitutions from 20 to 193 C, as a ball of cells 8 across graded to a quarter of a cell at its foot (`refine`), pieces of 1 microsecond of 2 passes, its bulk held at the particles, each temperature's terms reduced from the paper's 40-term DMA series alone (WLF-shifted; non-negative least squares on G' and G'' over [0.01, 100] / tc, tc Hertz's at \|G*\|; no restitution read), gives RMS 0.122 and worst 0.194 (72.9 C) on the 14 temperatures their Abaqus model of the full series covers, where that model gives RMS 0.147 and worst 0.248 (72.9 C); over all 20, RMS 0.104 (`packages/physics/tests/soft-cells-diani.test.js`, five cases under 5 minutes each on threads). Both models miss the same way: the ball keeps too much bounce on the glassy side of the transition (62 to 79 C, 0.15 to 0.19 above the measurements, theirs 0.18 to 0.25) and from 104 to 124 C (0.12 to 0.18, theirs 0.12 to 0.19); the measurements there are not reached by this material model, whose DMA series is the paper's. The bounce is mesh- and step-converged to 0.002 (88.5 C: 0.212 graded, 0.210 at 14 uniform cells across; 78.1 C: 0.399 graded to a quarter, 0.398 to an eighth; 4 passes against 2 within 0.002). Before KB-SOFT-LOCKING1 was fixed the transition bounced 0.05 to 0.07 above their model and rose as the mesh was refined: the cells locked. Cells flowing plastically cannot relax, since the arm's stress is kept in the rest shape. A cell crushed below a tenth of its rest volume, or inverted, has its arm's isochoric frame held at J = 0.1 (J^-2/3 stops following the volume) so the arm stays finite and the cell can come back; there the arm is not isochoric. Float32 stress words: an overstress below 2^-24 of the elastic stress is lost. | For a ball's bounce against measured restitution use `SoftBodyDesc.volume(mesh, {pressure, membrane: {relaxation}})`. For plastic flow use the neo-Hookean or co-rotated cells without `relaxation`. |
-| Cells of a nearly incompressible solid hold their bulk at the particles (`@margoengine/physics/soft`, vertex-block cells, 2026-11-29) | A neo-Hookean vertex-block cell of Poisson's ratio 0.49 or more (lambda >= 49 mu) | A tetrahedron of four corners has one strain, so a mesh that must keep each cell's volume locks (Hughes 1987): with the bulk in each cell a rubber ball of 0.4998 rang about a quarter stiffer than Hertz allows (contact time 0.890 of the 0.45 ball's against Hertz's 0.963) and Diani's viscoelastic ball at 88.5 C bounced 0.297 against 0.223. Its bulk energy lambda V (v / V - 1)^2 / 2 is now held at each particle's share of its cells' volume, the average nodal pressure tetrahedron of Bonet and Burton (1998), exact in the vertex block since a share is linear in one particle's place; the cell keeps the rest of the stable neo-Hookean energy. Measured: 0.980 at 8 cells across and 0.983 at 11, within 3% of Hertz (`packages/physics/tests/soft-cells-locking.test.js`, with 1 and 4 threads and a snapshot to the same bits) | Below 0.49 a cell keeps its own bulk (there the locked contact time was 0.9% short at 0.49, under 0.2% at 0.45); a cell with a `rubber` curve, a `network` or orthotropy keeps its own bulk at any ratio and locks as before, since those laws' energies do not split their bulk out; each pass measures every particle's share once, serially, before the threads sweep | For a nearly incompressible solid use the neo-Hookean cells (with `relaxation` for a viscoelastic one); a `rubber` or `network` body of 0.49 or more reads stiff on a coarse mesh, so refine it |
+| Cells of a nearly incompressible solid hold their bulk at the particles (`@margoengine/physics/soft`, vertex-block cells, 2026-11-29) | A vertex-block cell of Poisson's ratio 0.49 or more (lambda >= 49 mu): neo-Hookean, a `rubber` curve, a `network`, or an orthotropic tensor whose Reuss bulk K and mean shear modulus G give K - 2 G / 3 >= 49 G | A tetrahedron of four corners has one strain, so a mesh that must keep each cell's volume locks (Hughes 1987): with the bulk in each cell a rubber ball of 0.4998 rang about a quarter stiffer than Hertz allows (contact time 0.890 of the 0.45 ball's against Hertz's 0.963) and Diani's viscoelastic ball at 88.5 C bounced 0.297 against 0.223. Its bulk energy lambda V (v / V - 1)^2 / 2 is now held at each particle's share of its cells' volume, the average nodal pressure tetrahedron of Bonet and Burton (1998), exact in the vertex block since a share is linear in one particle's place; the cell keeps the rest of the stable neo-Hookean energy. A `rubber` curve or `network` cell gives the particles the same lambda and keeps the rest of its volume modulus, of the order of mu; an orthotropic cell gives them its tensor's part lambda 1 1^T, lambda = K - 2 G / 3 (KB-SOFT-LOCKING2). Measured: 0.980 at 8 cells across and 0.983 at 11, within 3% of Hertz (`packages/physics/tests/soft-cells-locking.test.js`, with 1 and 4 threads and a snapshot to the same bits); from a ball of 0.492 to one of 0.4998, Hertz's 0.9938, the rubber curve 1.0188, the network 1.0171, the orthotropic tensor 0.9947 and the neo-Hookean 1.0145 (with the bulk in each cell, 0.9360, 0.9357 and 0.9199) | Below 0.49 a cell keeps its own bulk (there the locked contact time was 0.9% short at 0.49, under 0.2% at 0.45); the particles' bulk is the quadratic lambda (J - 1)^2 / 2 of their volume ratio whatever the cell's law, so an orthotropic cell's volume term is no longer the Green-strain tensor's (the same at small strain); an orthotropic cell's lambda follows the tensor its cracks have softened, and a direction they have failed leaves none; each pass measures every particle's share once, serially, before the threads sweep | For a nearly incompressible solid any of the vertex-block laws (with `relaxation` for a viscoelastic one); the Green-strain orthotropic tensor softens in compression past a few percent, as Saint Venant-Kirchhoff does, so use it for small strains |
 | Cells graded toward a point (`SoftVolumeOptions.refine` in `@margoengine/physics/soft`, 2026-11-29) | Enforced: `refine.at` a finite point, `refine.cellSize` above 0 and below the volume's `cellSize`, `growth` above 0 and at most 1, the `'cells'` tier, else a `MargoError` (`unsupported`) | One point a body: the lattice is stuffed in space stretched radially about it (q = (s / g) ln(1 + g rho / h) to where the cells reach s, then rho plus a constant) and mapped back, so cells grow from h at the point by g a metre; measured on a 25 mm ball of 8 cells across refined to a quarter at its foot: 6,872 cells against 3,480, a quarter of the uniform mean edge within 0.5 mm of the point (0.26), the ball's volume filled within 1.2% (uniform 1.6%), every cell right-handed (`packages/physics/tests/soft-volume-refine.test.js`) | Near the point a cell is longer along the line to it than across, at most (1 + x) ln(1 + x) / x times (x = s / h - 1: 1.85 at a quarter, 2.4 at an eighth); far from it the cells are somewhat flatter across than the uniform lattice's (the far side of the 25 mm ball: mean edge 2.53 mm against 2.73); the source mesh's own triangles must be finer than the finest cells, or the surface there is as faceted as the mesh | For two contacts or a band of fine cells, give a finer `cellSize` throughout, or build the cells yourself with `setCells` |
 | Bodies of cells on threads (`SoftBodies.attach(physics, {threads})` in `@margoengine/physics/soft`, 2026-11-29) | Enforced: `threads` a whole number from 1 to 8 (a coded `MargoError`, `unsupported`, otherwise); more than one needs shared memory and a thread that may wait (Node, or a worker of a cross-origin-isolated page), refused elsewhere. Measured (packages/physics/tests/soft-threads.test.js): 14 blocks of 405 particles and 744 cells, three laws, falling on a floor at 4 pieces of 2 passes give the same state hash at each of 40 steps and the same bits in every particle on 1, 2, 4 and 8 threads; a step solves 3,240 vertices and meets 23,808 cells at every count (the closed form: every free vertex once a pass, each cell at its four corners), split 12,288 and 11,520 on 2 threads, 7,680, 4,608, 6,912 and 4,608 on 4, and from 1,536 to 4,608 on 8; a snapshot restores and continues to the same hashes on 4 threads. No wall-clock speed is published (the build phase defers timing). | A scene of many bodies of cells steps on several threads and ends in the same bits as on one. | The split is by body: a body is swept whole by one thread, in its particles' order, so one body, however large, gains nothing, and a scene whose cells are mostly in one body gains little (graph colouring inside a body, Chen et al. 2024, would change the order of its sweep and so the bits of every scene; not built). Only the vertex-block sweep of the passes is split: the step's other parts (first guess, relaxing history, ropes, cloth, shells, shape matching, constraint cells, contacts) run on the caller's thread. The sweep stays on one thread in a piece where a cell joins two bodies. The shared-memory kernel imports a memory of at most 4 GiB (65,536 pages), reserved as address space when the world is attached, and each worker has a 64 KiB stack. A browser's window thread cannot wait, so it cannot own a threaded soft world. | Split a large body into several bodies so the sweep can share them across threads; on a browser's window thread use one thread, or attach the soft world in a worker or in Node. |
 | Gas inside a shell of cells (`setGasPressure` on a vertex-block body of cells in `@margoengine/physics/soft`, 2026-11-29) | Enforced (a coded `MargoError`, `unsupported`, naming the fix): the `'vertex-block'` solver without fibres or orthotropic stiffness; exactly one cavity a body (cells that close around no space, or around two, are refused; each chamber is its own body); a wall that stays whole: no `tearStrain`, `yieldStrain`, crack band, tensile seam or nucleation, coplanar toughness, orthotropic strength, skin or membrane, and `cut`, `tearCell` and solid cuts refused on a filled body. By method: one isothermal ideal gas of uniform pressure (no flow inside the cavity, no heating on compression); the cells' rest shape is their shape in the air, so the gas loads the wall by its gauge pressure and no ambient load is put on the skin; a chamber turned inside out (no positive volume) has no gas until its cells bring it back. Measured (packages/physics/tests/soft-cells-gas.test.js): a hollow sphere, 0.5 m inside and 1 m outside, of 1 MPa cells at Poisson 0.3, filled to 1 kPa over the air, against Lame's thick-walled sphere with the gas's own expansion: the cavity's strain is 17.3% short at 480 cells and 5.3% short at 3,840 (linear tetrahedra are too stiff, and the error at least halves as their size halves); its pressure is Boyle's at the strain held to 0.1%; dropped on the ground it replays bit for bit after a snapshot. | A shell of cells, such as a ball or a bladder, holds gas under pressure: one isothermal ideal gas loads the wall by its gauge pressure. | Not done: the basketball on cells against measured restitution. A 2.5 mm wall of one layer of linear tetrahedra round a 0.12 m ball (960 cells) is too stiff in bending (shear locking): elastic, it bounces 0.785 at the air's pressure, 0.797 at 2 psi and 0.815 at 12 psi over it, against the measured 0.407, 0.674 and 0.865 (Allen and Allen 2022), and a wall thin enough not to lock needs more cells than a test can step. | The measured drop is held by the membrane (`SoftBodyDesc.volume` with `membrane`), whose relaxing arm is the cells' own recurrence. |
@@ -13787,15 +13789,18 @@ height up to 128 px, as its circle of confusion does, so a 2x shot keeps the nea
 1 or 4 scene samples through what core reads (`globalThis.margoLow`), which is also core's pixel-ratio cap; at the
 shot's pixel ratio of 1 the cap changes no size. Sub-frames are drawn on the page's own frame loop: a page whose
 effects keep history across frames (TAA) carries it from sub-frame to sub-frame, and a closed shutter (`shutter` 0)
-averages only what changes between draws. The resolve (mean, Catmull-Rom filter, dither) runs on the CPU in the page,
+averages only what changes between draws. The resolve (mean, cubic filter, dither) runs on the CPU in the page,
 one pass a kept frame.
 
-The colour is taken down by Catmull-Rom (Keys 1981, `cubicWeights`, KB-SHOT-RESOLVE1, 2026-11-29), two output pixels
-either side, so a frame is equally sharp at every `supersample`; the area (box) filter it replaced blurred at a step
-that is not a whole number and folded detail above Nyquist back as lone pixels at a whole one. Masks, motion and
-nearness keep the area filter. The filter's negative lobes overshoot a straight hard edge by about 4 percent of its step,
-clipped at black and white by the encode. A step of 1.5 gives less than its sample count: with Catmull-Rom the three
-stills below read 736 ppm at 1.5x and 533 at 2x, so a shot that wants the speckle down takes 2x. Measured on the
+The colour is taken down by Mitchell and Netravali's cubic at B = 5/24, C = 19/48 (`cubicWeights`, KB-SHOT-RESOLVE2,
+2026-11-29), two output pixels either side, so a frame is equally sharp at every `supersample`; the area (box) filter
+before it blurred at a step that is not a whole number and folded detail above Nyquist back as lone pixels at a whole
+one (KB-SHOT-RESOLVE1). At the same size the canvas is kept as it is. Masks, motion and nearness keep the area filter.
+Catmull-Rom, chosen first, rang below 0 beside bright sub-pixel features, and the encode clipped those pixels to black,
+lone dark pixels by sky and in captions: at 4x and 2x the ten treeline stills read above the 1.5x box's on all but
+alpine. This cubic's negative lobes are smaller; what they still take below 0 is clipped too (749 channel values at 2x
+on the three stills below, Catmull-Rom 3,260; open as KB-SHOT-RESOLVE3). A step of 1.5 gives less than its sample count
+(246 ppm at 2x against 318 at 1.5x below), so a shot that wants the speckle down takes 2x. Measured on the
 shallow, meadow and climb stills of Above the Treeline drawn at one sample a pixel at 1920 x 1080 (RTX A6000) and
 taken down by 1.5, 2 and 3 in Node (speckle the mean of the three, ppm), and on a 5 degree slanted edge drawn at one
 sample a canvas pixel (ISO 12233:2017, Burns 2000; MTF50 in cycles an output pixel, MTF at 0.25 cycles is detail
@@ -13804,7 +13809,15 @@ kept, at 0.75 detail folded back):
 | Filter | 1.5x speckle | 2x speckle | 3x speckle | MTF50 at 2x | MTF at 0.25, 2x | MTF at 0.75, 2x |
 | --- | --- | --- | --- | --- | --- | --- |
 | Box (area), before | 534 | 1,062 | 628 | 0.650 | 0.92 | 0.36 |
-| Catmull-Rom (Keys 1981), chosen | 736 | 533 | 387 | 0.490 | 0.93 | 0.06 |
+| Catmull-Rom (Keys 1981), chosen first | 736 | 533 | 387 | 0.490 | 0.93 | 0.06 |
+| Mitchell-Netravali, B = 1/12, C = 11/24 | 534 | 384 | 276 | | 0.90 | 0.06 |
+| Mitchell-Netravali, B = 1/6, C = 5/12 | 379 | 291 | 200 | | 0.88 | 0.05 |
+| Mitchell-Netravali, B = 5/24, C = 19/48, chosen | 318 | 246 | 155 | 0.460 | 0.87 | 0.05 |
+| B = 5/24, C = 19/48 held at the support's lowest sample (Zalesak 1979) | 270 | 216 | 144 | | 0.843 | 0.09 |
+| Mitchell-Netravali, B = 1/4, C = 3/8 | 274 | 211 | 137 | | 0.858 | 0.05 |
+| Catmull-Rom weighted by 1 / (1 + max channel) (Karis 2014) | 654 | 468 | 340 | | 0.95 | 0.13 |
+| Catmull-Rom in sRGB-encoded values | 531 | 401 | 309 | | 0.94 | 0.16 |
+| Catmull-Rom in log light (plus 1/1024) | 616 | 485 | 368 | | 0.98 | 0.25 |
 | Lanczos, radius 2 | 779 | 577 | 403 | 0.495 | 0.93 | 0.04 |
 | Blackman-Harris, radius 1 (Harris 1978) | 964 | 787 | 598 | 0.615 | 0.90 | 0.32 |
 | Mitchell-Netravali, B = C = 1/3 (1988) | 193 | 145 | 89 | 0.435 | 0.83 | 0.04 |
@@ -13812,9 +13825,18 @@ kept, at 0.75 detail folded back):
 | Gaussian, radius 1.5, sigma 0.5 (pbrt-v4 default) | 48 | 37 | 18 | 0.380 | 0.74 | 0.06 |
 | Tent, radius 1 | 118 | 71 | 104 | 0.410 | 0.78 | 0.05 |
 
-Chosen by in-band sharpness first (MTF at 0.25 cycles not below the 2x box's 0.92) and folded detail second: the box's
-MTF50 above Nyquist is aliasing, not sharpness. `tests/shot-resolve.test.js` holds Catmull-Rom to at least 0.92 and at
-most 0.1 at 1.5x, 2x and 3x (measured 0.93, and 0.05 to 0.10).
+Chosen as the lowest speckle of the filters along B + 2C = 1 (B 0 to 1/3 in steps of 1/24) that keep MTF at 0.25 cycles
+at least 0.86, the box at the 1.5x step the films shipped with, and at 0.75 cycles at most 0.1, at 1.5x, 2x and 3x:
+B = 1/4 reads 0.857. The box's MTF50 above Nyquist is aliasing, not sharpness. Filtering after a tonemap weight (Karis,
+"High Quality Temporal Supersampling", SIGGRAPH 2014 Advances course), in sRGB-encoded values or in log light bends a
+hard edge and folds 0.10 to 0.30 above Nyquist, and the last two darken the mean by 1.5 to 5 percent (all with B = 0
+to 1/3; Karis still clips 119 to 2,463 values at 2x): none passes. `tests/shot-resolve.test.js` holds the chosen filter
+to at least 0.86 and at most 0.1 at 1.5x, 2x and 3x (measured 0.868 to 0.870, and 0.046 to 0.082), speckle falling from
+1.5x to 2x to 3x, a flat field exact, and the values it clips to black on bright specks over a near-black ground at or
+under what it measures (a bound that only comes down, KB-SHOT-RESOLVE3).
+
+Above the Treeline's ten stills at 4x MSAA and 2x, sun penumbra (speckle, ppm; before: 1.5x box, the coverage blend
+and the pixel DOF cap; after: this cubic, alpha to coverage and the frame-share DOF cap): opening 1.5 to 7.7, shallow 362 to 247, meadow 205 to 120, climb 94 to 37, trees 48 to 22, edge 23 to 18, treeline 3.9 to 15.5, alpine 3.9 to 0.5, summit 2.4 to 1.5, credit 2.4 to 7.7 (Catmull-Rom read 14.0, 464, 283, 112, 69, 40, 26.1, 3.9, 4.4 and 2.9); the rises on opening, treeline and credit are near-black pixels inside the caption and end-card text boxes beside white letters (KB-SHOT-RESOLVE3).
 
 ## Look checks (headless/look, shorts P4, 2026-11-14)
 
@@ -14272,6 +14294,11 @@ T4 `shimmerMoving` fits a local brightness gain only under a water surface mask 
 2026-11-29). Accepted: a brightness change on water that is smooth over 17 px (the Fresnel view angle) is not counted;
 a change finer than the window (sparkle, aliased crests) still is. Never applied to fire, smoke or any other surface.
 `Water.surfaceTexture` costs one r8unorm target (and its 4 sample copy with MSAA) the size of the water's view.
+T4 `shimmerMoving` leaves out a pixel where the engine's flame mask (`flame`, `nextFlame`: `watchFlameCoverage` of
+`@margoengine/vfx/flame`) is above zero in this frame or at its landing (KB-LOOK-TV-FLAMEMASK1, 2026-11-29). By method:
+only `Flame` volumes are in the mask (smoke, embers and the glow are not); a surface seen behind a flame's drawn
+coverage is not judged there. `watchFlameCoverage` costs one r8unorm target (and its multisampled twin) and one more
+draw of each lit flame's box a frame while watched; nothing when not.
 ## T6 within blocks (headless/look `GROUND_BLOCK`, KB-LOOK-TV-POOLFAILS1, 2026-11-28)
 
 `bounce` and `shadowTint` compare lit and shadowed ground only inside the same block of the frame, a tenth of its
@@ -14814,6 +14841,50 @@ the current step. A motor's `frequency` (the acceleration model) is per unit of 
 locks holding, so an offset body rings at the stated frequency about the joint
 (`packages/physics/tests/joint-motor-frequency.test.js`); a driven joint's rotation motor and a motor joint keep the
 rate of their own rows.
+
+## Vehicle work counts (DYN-04 point 6, own solver)
+
+`vehicle.counts` gives the last step's work as whole numbers that are the same on every machine. `casts` is one ground
+query a wheel, a ray or a swept cylinder, run by the kernel's bounding-volume tree in Rust and Wasm. `tyreEvaluations`
+counts the calls of the wheels' tyre models, at most 84 a wheel (three sweeps of two 14-step bisections), and none
+without a tyre model or in the air. The rest of a wheel's step is a few dozen arithmetic operations in TypeScript. 64
+cars cost exactly 64 times one, each its own island, which the kernel's worker threads split. A vehicle's work is a few
+casts and at most 336 tyre calls, so it gets no SIMD lanes or GPU path; a traffic scene of 500 cars makes 2,000 casts a
+step. A vehicle works in its chassis's frame and follows the rigid solver's floating-origin cell like any body. A
+parked car falls asleep after its chassis's `sleepTime` and then costs nothing: no casts, no tyre calls, no kernel
+work. It sleeps only on fixed ground: a car on a dynamic deck or a moving platform stays awake, since it pushes that
+body every step and the deck's waking would not reach a raycast wheel. Brake and steering leave a sleeping car asleep
+(its drawn wheels still steer); drive, or its road's collider going, wakes it (KB-PHYS-VEHICLESLEEP1, fixed).
+
+## Vehicle extremes (DYN-04 point 5, own solver)
+
+`packages/physics/tests/vehicle-extremes.test.js` holds a vehicle at the edges of this range at 60 Hz: chassis masses of
+10 g to 1,000 t (the suspension is set per kilogram, so a car rests at the same height to 1e-6 m whatever its mass), cars
+of 2 cm to 200 m long (`Vehicle.car` sets each spring's travel to its rest length, so a big car keeps its springs),
+spring stiffness of 0 to 100,000 per kilogram, dampers of 0 to 1,000, braking from 400 m/s with and without a tyre
+model, slopes to 80 degrees and ten-minute runs. Nothing goes NaN, no motion grows from one window to the next, and
+braking never adds kinetic energy beyond what the springs trade with the bounce in a step.
+
+- **Springs the step cannot carry are softened.** The springs push once a step, so a mode of stiffness K and damping C
+  a kilogram is stable only while K dt^2 + 2 C dt <= 4. The vehicle bounds its fastest mode by Gershgorin's circles of
+  the chassis's stiffness and damping matrices and holds it to 3 (`Vehicle.springLimit`): the springs keep two thirds
+  of that at the most and the dampers the rest. The share depends on the layout, the step and the mass alone, so it does
+  not change while the car drives. Below a car of about 12 cm at 60 Hz, `Vehicle.car`'s springs are softened so far
+  that it rests on its body; step at a smaller timestep for a smaller car. The bound is for level ground: a slope
+  stiffens a spring along its normal by 1 / cos^2, which the margin up to 4 takes to 30 degrees for a car at the limit.
+- **Brakes hold on a slope.** A brake and the side grip cancel the whole of what gravity adds in a step, the lag it left
+  in the last step's end speed and the drift of the next, shared as m g dt over the grounded wheels, so a braked car
+  without a tyre model stands still on a slope its brakes can hold (30 degrees in the test) and falls asleep there. Past
+  its grip (80 degrees in the test) it slides and tumbles, and gravity's work pays for all of its energy.
+- **A tyre model creeps on a slope** (KB-PHYS-TYRECREEP1, open): a slip-based tyre makes no force without slip, so a
+  braked car on tyres holds a 5 degree slope but creeps down 20 degrees at 0.05 m/s. The relaxation-length state of the
+  MF 6.x tier is the fix.
+- **Coded errors.** A negative or non-finite `suspensionStiffness`, `suspensionCompression`, `suspensionRelaxation`,
+  `maxSuspensionTravel`, `frictionSlip` or `sideFrictionStiffness`, a negative or NaN `maxSuspensionForce` (Infinity is
+  no cap), and an `engineForce`, `steering` or `brake` set to a non-finite value (or a negative brake) are refused with a
+  MargoError linking margoengine.com/errors#vehicles.
+- **Locked wheels at speed.** All four wheels locked from 100 m/s spin the car round, as a car without ABS does: a
+  locked tyre has no side grip to keep it straight.
 
 ## Measured double pendulum (DYN-03 point 2, own solver)
 
@@ -16486,8 +16557,19 @@ What the `Vehicle` model holds by choice, not by measurement (stated 2026-11-29,
   `nominalLoad (1 + 0.8 / loadSensitivity)` (36 kN with the defaults), far outside the load the curve was set for. The
   tyre is the 1992 Magic Formula; MF 6.x (combined-slip weighting, camber, aligning moment, relaxation length, rolling
   resistance) is approved as its high-fidelity tier and not yet built (docs/physics-parity-bar.md, P5).
-- Not yet: the vehicle tests check closed forms and bands, not measured braking, skidpad or suspension data; the
-  ground's reaction on what the wheels stand on is off by default (`groundReaction`); there is no suspension kinematics
+- The ground's reaction is on by default (`groundReaction`, since 2026-11-29). A wheel pushes what it stands on with
+  the opposite of every impulse it takes, reads its slip against that body's surface velocity, and reads its damper
+  against the body's mean speed over the step, taken from its poses before and after the step. A car on a free deck
+  of 1/10 to 10 times its mass keeps zero momentum with it and gains no energy, and a braked car rides a moving
+  platform (`packages/physics/tests/vehicle-ground-reaction.test.js`). A light body under a heavy car sinks into what
+  holds it by the soft contact's give, not by anything of the vehicle's: a 1.2 kg plank under a 1.2 t car sinks 2.4 cm
+  into the road at the standard tier, 1.4 times the car's weight over the plank's mass times (2 pi 120 Hz)^2. The car
+  then rests on the plank exactly as on the road. The poses are f32, so far from the origin the damper reads a moving
+  ground's speed to the pose's rounding over the step (6e-5 m / dt at 1 km); keep a large world near its floating origin.
+  A ground body moved by `setPosition` has its two poses made equal, so for that one step its damper reads it as still.
+  `groundReaction: false` gives the behaviour from before.
+- Not yet: the vehicle tests check closed forms and bands, not measured braking, skidpad or suspension data; there is
+  no suspension kinematics
   (a wheel moves along one straight line, with no camber or toe gain) and no horse-drawn cart.
 
 ### Wheel contact and lane tracking (DYN-04)
@@ -18334,13 +18416,39 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   of the elastic wave over gamma (480 m/s in 6061) the elastic term is continued analytically, not solved for a
   plastic shock. Only 6061-T6511 is shipped (`AL_6061_T6511`); any metal with measured constants may be passed.
   Strikes 0 to 2,000 m/s in the full law, to 1,000 m/s in the fast one.
-- **Strike tiers: two laws for a plate only so far (2026-11-29).** `fidelity` (`'high'`, the default, or `'fast'`)
+- **Strike tiers (2026-11-29).** `fidelity` (`'high'`, the default, or `'fast'`)
   picks a plate's full cavity law or its fitted closed form in `penetration`, `residualSpeed`, `passageTime`,
   `ballisticLimit`, a `BallisticsSolver` and a kernel strike. At `'fast'` a depth and its time are within e / (1 - e)
   of the full law's, e the closed form's largest miss of the full force below the striking speed (0.121 for the APM2,
-  at rest; measured misses 2.4% in depth and 3.6% in time at 200 m/s, under 1% from 500 m/s). The Metz media, concrete
-  and the glance law (`ricochet`, `passage`) have one law each, taken at both tiers, until their second tiers land
-  (BREAK-05 point 1).
+  at rest; measured misses 2.4% in depth and 3.6% in time at 200 m/s, under 1% from 500 m/s). The glance law
+  (`ricochet`, `passage`, `ricochetAngle`, a solver's ground and plank strikes, a kernel strike) has its two tiers
+  since 2026-11-29: `'high'` the midpoint rule over 16 rings of 16 elements, `'fast'` each ring integrated round in
+  closed form and 8-point Gauss-Legendre on each half of the wetted band (16 ring evaluations a force against 256
+  element evaluations, the steps the same). They are two quadratures of one integral, so nothing derives a tighter
+  bound than their quadrature errors: on the tests' 2,016 strikes (7 media, 4 shots, 5 to 1,000 m/s, 0.2 to 90
+  degrees, a half space and planks of 5 and 30 cm) every strike ends the same way at both, speeds are within 2% of
+  the striking speed, angles within 0.06 rad and depths within 6%; travel and time part by more than 5% on 7 and 27
+  of them, at the edge of a roll (a ball that stops or rolls on), where the high tier itself moves as much between
+  16 and 32 rings (a 24-pounder at 60 m/s and 45 degrees into settled earth stops after 0.0067 s at 16 rings, 0.61 s at
+  32). `ricochetAngle` at `'fast'` is the closed form of the small-angle limit (vy dropped from each element's speed
+  into the medium, the speed along the surface held): 1 / sqrt(10 sigma) rad off water without gravity, exactly; it
+  is within tan(theta_c) + g d / (v sin theta_c)^2 of the glance law's (d at most a diameter), measured 1.4 to 2.8%
+  off water and 4.6 to 12% on ground, and 14% off the sea at 30 m/s, where gravity leaves the slow ball rolling on.
+  The Metz media and concrete take one law at both tiers, bit for bit, because it is the best published law for
+  them (tests/ballistics-penetration.test.js and tests/ballistics-kernel-strikes.test.js, "the same law at 'high' and
+  'fast'"). Round shot in wood, earth and masonry: Didion's Metz law (Poncelet's form, Didion 1860). The physics
+  alternative, spherical cavity expansion in a locking Mohr-Coulomb soil (Forrestal and Luk, Int. J. Impact Eng. 12,
+  427-444, 1992), gives a round nose N B rho V^2 with N = 1/2 and B = 1.2 for soil (Forrestal et al., SAND92-1948C,
+  1992). Even with Didion's own strength term and a density of 1,100 kg/m^3, the loosest clay soil NRCS lists (its
+  ideal bulk density for clays, under 1.10 g/cm^3), it reads 35 to 49% shallow on the eleven Saint-Julien rows above
+  150 m/s and 35% shallow on Roberts' parapet earth (held out). The Metz law misses them by 3.4% rms and 9.8%
+  (tests/ballistics-penetration.test.js, "cavity expansion misses"). Didion's beta would need a soil of 450 to
+  690 kg/m^3, under half any soil's density. Concrete: the law is Forrestal et al.'s (Int. J. Impact Eng. 15,
+  395-405, 1994), sigma = S fc + N B rho V^2 with B = 1 from cavity expansion and an empirical S, since cavity
+  expansion's own strength term reads short of the firings. That is the form Frew, Hanchak, Green and Forrestal
+  (Int. J. Impact Eng. 21, 489-497, 1998) refit over more series, and it meets the four held-out series inside one
+  firing's scatter. Above 800 m/s no held-out data exists for it, because a steel nose erodes there: a strike up to
+  1,000 m/s is still worked by the same law, unvalidated past 800.
 - **A flat or round nose into a metal plate is not modelled (2026-11-29).** A blunt nose punches a plug and bends the
   plate rather than opening a hole: Forrestal and Hanchak's flat-nosed 30 mm rods (1.56 kg and 0.52 kg) through HY-100
   plates 5.3 and 10.5 mm thick perforate at about 100, 125 and 180 m/s (SAND98-0064C, 1998), with global bending
@@ -18489,8 +18597,9 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   Rust (checked: 90 steps of 42 mixed shots in a gusty grid stepped in the next cell, every shot row the same bits and
   every step the same work count on 1 and 2 participants; the kernel took 1,440 of the solver's 10,530 counted steps,
   the rest the glance steps of shot skipping on water). Stays in TypeScript: a strike's rest of the step (passes 2 to
-  4) and tracked bodies, the kernel's rigid bodies already, except each strike's glance (below). Its download is 8,118 B
-  gzip and two 28,293 B .wasm files (7,929 B and 27,104 B before the strike tiers; 4,092 B and 11,105 B before the strikes; 3,818 B and 8,855 B before the wind
+  4) and tracked bodies, the kernel's rigid bodies already, except each strike's glance (below). Its download is 8,399 B
+  gzip and two 29,689 B .wasm files (8,118 B and 28,293 B before the glance law's fast tier; 7,929 B and 27,104 B
+  before the strike tiers; 4,092 B and 11,105 B before the strikes; 3,818 B and 8,855 B before the wind
   grid). The entry carries the TypeScript strike laws as its refusal path (a strike they refuse is refused with their
   own coded error), which an app importing `physics/ballistics` shares.
 - **Strikes in the kernel (BREAK-05 point 6, B5i).** `kernel.strikes(requests)` works penetration, the residual speed,
@@ -18522,7 +18631,7 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   (tests/ballistics-debug.test.js): square through or into oak, one strike, no glance steps and two casts; a glance
   off oak or a bound off the sea takes the glance law's steps. With a kernel the glance is worked in Rust (B5i).
 - **Not built yet:** craters (above) and splinters.
-- **Size:** the entry is 25,787 B gzip (25,503 B before the strike tiers; 25,418 B before the glance on the kernel; 23,691 B before the metal plates; 23,182 B before the pointed shot and concrete; 22,779 B before the placed strikes; 20,988 B before the debug source and the strike work counts; 19,284 B before McDrag; 18,983 B before the kernel option; 18,724 B before the floating origin; 17,176 B before the station weather, banded coefficients and range cards; 14,240 B before the standard drag tables, seven tables an app that imports one of drops the rest of; 13,648 B before the dispersion; 12,526 B before the firing solution; 11,441 B before the spin drift; 11,008 B before the roll and the bounded steps; 9,259 B before the ground, the record and the turn; 7,243 B before strikes; 4,483 B before the solver). Core and Stage gain zero bytes.
+- **Size:** the entry is 26,228 B gzip (25,787 B before the glance law's fast tier; 25,503 B before the strike tiers; 25,418 B before the glance on the kernel; 23,691 B before the metal plates; 23,182 B before the pointed shot and concrete; 22,779 B before the placed strikes; 20,988 B before the debug source and the strike work counts; 19,284 B before McDrag; 18,983 B before the kernel option; 18,724 B before the floating origin; 17,176 B before the station weather, banded coefficients and range cards; 14,240 B before the standard drag tables, seven tables an app that imports one of drops the rest of; 13,648 B before the dispersion; 12,526 B before the firing solution; 11,441 B before the spin drift; 11,008 B before the roll and the bounded steps; 9,259 B before the ground, the record and the turn; 7,243 B before strikes; 4,483 B before the solver). Core and Stage gain zero bytes.
 
 Light through leaves (2026-11-29). `ScatterOptions.leafTransmission` adds a Lambertian transmission lobe,
 albedo x T x 0.96 x (1 - metalness) x max(-f.l, 0) / pi, to core's direct light where the sun is behind the face seen,
@@ -18573,6 +18682,159 @@ holds, is not modelled and would keep more of that contrast (Smolander and Stenb
   near-flat skin into separate points rather than a soft sheen; a portrait key belongs in the environment's softboxes
   (as `examples/human-eye.ts` does).
 
+## Size ceilings raised 2026-11-29: physics
+
+The sizes gate (local CI on 8a6464b603, and again on the newer base of this change) listed these over their ceilings or without one. Each growth was traced by building the package at older commits and gzipping the entry as the sizes gate does. "Before" is the size at the commit that wrote the old ceiling, "After" the size on this change's base. Each ceiling is After plus 3% or 256 B. Core and stage receive no bytes.
+
+### physics kernels
+
+| Entry | Before (B gzip) | After (B gzip) | New ceiling (B) |
+| --- | ---: | ---: | ---: |
+| `physics` | 1,150,410 | 1,176,540 | 1,211,837 |
+| `physics lazy kernels` | 880,542 | 1,066,684 | 1,098,685 |
+
+The lazy part first passed its ceiling in e5d10dd250, the blueprints regenerated after the contact-coupling and long-chain fixes, and grew on with four-wide contact solving (2cc5dd4e69), strike pieces for jointed islands (0d9a2f3291), later lock and CCD fixes and the floating origin (ff51383b27). The root entry ceiling was raised by hand at f0b0dfc708 while the entry already measured above it. The bytes are Wasm code: between a76606035f and 64a73f3e05 the code section of the SIMD build grew 741,938 to 995,600 B raw, and no name or debug section was added. A split would give each solver feature its own kernel, which one world cannot share state across without copying it every step.
+
+### soft bodies
+
+| Entry | Before (B gzip) | After (B gzip) | New ceiling (B) |
+| --- | ---: | ---: | ---: |
+| `physics/soft` | 199,813 | 343,875 | 354,192 |
+| `physics/soft base` | 68,377 | 73,150 | 75,345 |
+| `physics/soft lazy kernels` | 134,432 | 270,225 | 278,332 |
+
+The shared-memory kernel for 1 to 8 threads (574a3609d9) is a second blueprint of about 125 kB that only a soft world with `threads` above 1 loads. The gate counted it in the base (195,649 B at 64a73f3e05) because the split matched `soft-wasm-` alone; it now counts in the lazy part (KB-SIZES-SOFTSPLIT1). The rest is solver work: the cells network and Prony relaxing arm (fffdc4de02, 43acd065a8), gas inside shells (dbf37dbce8), the volume-locking fixes (f5206b06a9, 6b75b8a15c) and the cloth and thread fixes. The threaded kernel is already split out; splitting the single-thread kernel by material would compile several modules over one memory.
+
+### physics models
+
+| Entry | Before (B gzip) | After (B gzip) | New ceiling (B) |
+| --- | ---: | ---: | ---: |
+| `physics/schooling` | 4,846 | 9,828 | 10,123 |
+| `physics/foam` | 16,699 | 17,394 | 17,916 |
+| `physics/explosive` | 36,578 | 36,784 | 37,888 |
+| `physics/gravity-current` | 9,434 | 9,434 | 9,718 |
+
+Schooling gained seeded noise, placed events and renderer poses (0194835da5), 1 to 8 threads (df35579519), seven visible neighbours (c9c6ad4f95) and two-way coupling with water and bodies (53e0f4009d). Foam gained phase-anchored whitewater births and finite coastal release (c6a82043ff, 3b4f651329). Explosive gained the closed-form oblique shock, the shielded-element load and fragment landings (4311eaa2c5, 2bb7301217, 1a71eeea48). The gravity-current ceiling was written 7 B under the size at its own landing (84fee1d37e). Each is already an optional entry; a further split would put one option of a model behind a second import.
+
+### search-name entries
+
+| Entry | Before (B gzip) | After (B gzip) | New ceiling (B) |
+| --- | ---: | ---: | ---: |
+| `physics/buoyancy` | new | 90,573 | 93,291 |
+| `physics/cloth` | new | 369,265 | 380,343 |
+| `physics/ropes` | new | 12,224 | 12,591 |
+| `physics/fracture` | new | 27,958 | 28,797 |
+| `physics/vehicles` | new | 13,040 | 13,432 |
+| `physics/character` | new | 7,273 | 7,529 |
+| `physics/joints` | new | 1,079,017 | 1,111,388 |
+| `physics/soft-bodies` | new | 343,875 | 354,192 |
+| `physics/hair` | new | 10,065 | 10,367 |
+| `physics/explosions` | new | 36,784 | 37,888 |
+
+New rows for the names developers search for (916b4b59bb). Each re-exports names of existing entries (packages/physics/src/names) from the same chunks, so importing it downloads no code those entries would not; its size is the joined size of what it re-exports. Without a row the gate reports the entry as new.
+
+## Size ceilings raised 2026-11-29: materials, humans and headless
+
+The sizes gate (local CI on 8a6464b603, and again on the newer base of this change) listed these over their ceilings or without one. Each growth was traced by building the package at older commits and gzipping the entry as the sizes gate does. "Before" is the size at the commit that wrote the old ceiling, "After" the size on this change's base. Each ceiling is After plus 3% or 256 B. Core and stage receive no bytes.
+
+### eye and skin close-up
+
+| Entry | Before (B gzip) | After (B gzip) | New ceiling (B) |
+| --- | ---: | ---: | ---: |
+| `materials/eye` | 5,727 | 6,881 | 7,137 |
+| `materials/skin` | 16,144 | 20,384 | 20,996 |
+| `materials/serialization` | 48,426 | 53,692 | 55,303 |
+| `materials/settings` | 22,336 | 27,572 | 28,400 |
+| `materials/skin-detail` | new | 13,458 | 13,862 |
+| `materials/iris` | new | 14,600 | 15,038 |
+| `humans/eye-region` | new | 7,479 | 7,735 |
+
+The eye in close-up, sclera bake and skin relief entries (d872182137), the sclera turning with the eye (ca89ec2d82), relief in millimetres with cavity highlight and vellus fuzz (eae246f6b9), pores by region and measured roughness (ca9cb5c320), hair colour from absorption (539465189e), the tear film and iris picture fixes (fef079ce42, d7163ebecc) and the shade of the upper lashes on the white (7acfe401ce). Serialization and settings grow because they carry every material option. The three new entries are their own split: a page that draws no close-up eye loads none of them. humans/eye-region loads materials, skin and the glTF models because it builds those materials on a loaded head, as the humans root entry already does.
+
+### hair and garments
+
+| Entry | Before (B gzip) | After (B gzip) | New ceiling (B) |
+| --- | ---: | ---: | ---: |
+| `humans` | 7,129 | 7,845 | 8,101 |
+| `humans/body` | 9,439 | 10,138 | 10,443 |
+| `humans/cloth` | 9,515 | 11,758 | 12,111 |
+
+Hair finer than a pixel blends by coverage (77b838a789) and so do brow strands, lashes and BLEND hair cards (c86587d69f, ec05aa1a64, d195dcfd13); blinks work on Character Creator 5 heads (641f287f2f, 35e73bdb84). The upper lashes shade the white under the lid (7acfe401ce). A body under the clothes keeps a coat on the arms (430dbbbb79). humans/cloth is itself the split for simulated garments (a86971f183): it loads physics/soft to simulate them and the glTF model class to draw the sheets, which is what the entry is for.
+
+### film encode and look checks
+
+| Entry | Before (B gzip) | After (B gzip) | New ceiling (B) |
+| --- | ---: | ---: | ---: |
+| `headless/ffmpeg` | 4,828 | 5,774 | 6,030 |
+| `headless/look` | 21,078 | 24,929 | 25,677 |
+| `headless/yuv420` | new | 2,838 | 3,094 |
+| `headless/yuv420-pool` | new | 1,069 | 1,325 |
+
+The encoder makes its own sharp 4:2:0 picture (a5275ddcc3, which added the two yuv420 entries), and the look checks gained triangular dither, camera-relative velocity, sub-pixel motion warping, a water surface mask and the flame mask (2aefec17b0, 70bcc5f055, a3ea0c252f, 26c7bc309d, 98ec3a579d). These are film rendering and checking tools that an app page does not import, so splitting a check from its look report would save such a page no byte.
+
+## Size ceilings raised 2026-11-29: the other packages
+
+The sizes gate (local CI on 8a6464b603, and again on the newer base of this change) listed these over their ceilings or without one. Each growth was traced by building the package at older commits and gzipping the entry as the sizes gate does. "Before" is the size at the commit that wrote the old ceiling (or the last build within it), "After" the size on this change's base. Each ceiling is After plus 3% or 256 B. Core and stage receive no bytes.
+
+### data and files
+
+| Entry | Before (B gzip) | After (B gzip) | New ceiling (B) |
+| --- | ---: | ---: | ---: |
+| `cache/ranges` | 4,987 | 5,933 | 6,189 |
+| `ecs/objects` | 1,324 | 1,609 | 1,865 |
+| `ecs/relation-query` | 1,023 | 1,485 | 1,741 |
+| `exporters/gcode` | 15,745 | 16,231 | 16,718 |
+| `exporters/threemf` | 44,577 | 46,011 | 47,392 |
+| `exporters/collect` | 14,477 | 14,946 | 15,395 |
+| `exporters/gltf` | 21,708 | 22,364 | 23,035 |
+| `gltf/asset` | 5,995 | 6,352 | 6,608 |
+| `gltf/report` | 11,636 | 12,014 | 12,375 |
+| `loaders/nrrd` | 6,938 | 7,073 | 7,329 |
+
+cache/ranges fetches a block shared by several ranges once (a0623267b5). ecs gained weakObjectField (36133ba84f) and negated, optional and wildcard relation terms (0a863c6d78). The exporters share scene collection, which now takes FBX corners welded by value, sparse morph targets and colour layers as data (0708934804, 57d33934d6). gltf gained sparseAccessor (11b6536de2, fddbdd3689). NRRD reads gzip data in Firefox (cb9295c9a3). All are fixes or small API additions inside the entry that owns them; a second entry would cost its own wrapper and an extra request for tens or hundreds of bytes.
+
+### simulation and bindings
+
+| Entry | Before (B gzip) | After (B gzip) | New ceiling (B) |
+| --- | ---: | ---: | ---: |
+| `ragdoll/balance` | 6,036 | 6,764 | 7,020 |
+| `react/physics` | 7,946 | 11,669 | 12,020 |
+| `scenes/fauld-tunnels` | 13,498 | 14,462 | 14,896 |
+| `vfx/flame` | 12,923 | 13,468 | 13,873 |
+| `vfx/gunfire` | 11,783 | 12,288 | 12,657 |
+| `vfx/flocking` | 16,660 | 26,844 | 27,650 |
+| `xr/ar-extra` | 3,100 | 3,664 | 3,920 |
+
+Balance recovery steps beside the stance foot and reckons from each hip (5032930136, f636d3a63d). The React physics bindings keep their world through re-renders and match the react-three-rapier API (4bc89a5a19, d59af0279c, f8b076fc95). No Fauld fire burns inside a solid (9efe164bc0). Flames write a coverage mask for the look checks (98ec3a579d). Gunfire reads the ballistics physics (af80be08d8). GPUFlock gained its high tier: the StarDisplay and school rules, flow fields, obstacles, paths, lighting and a hash grid (67913cd28d to ea455200b5, 32a51977de). Marker tracking joined ar-extra (31ef6b40e4). GPUFlock holds both tiers in one class so a flock changes fidelity without a rebuild; splitting the high tier out is the one saving open there, about the 9 kB the entry grew, at the price of that single API.
+
+### physics root entry
+
+| Entry | Before (B gzip) | After (B gzip) | New ceiling (B) |
+| --- | ---: | ---: | ---: |
+| `physics base` | 109,457 | 110,330 | 113,640 |
+
+The floating origin gives and takes scene points through the world (201e101bd7, ff51383b27) and a parked vehicle falls asleep (7b4fd148a7). Both are fixes in the world every app already loads, so there is nothing to split off.
+
+### rendering
+
+| Entry | Before (B gzip) | After (B gzip) | New ceiling (B) |
+| --- | ---: | ---: | ---: |
+| `shader/glsl-material` | 39,876 | 40,934 | 42,163 |
+| `shader/shadertoy` | 51,766 | 53,477 | 55,082 |
+| `sky/scenes` | 27,411 | 28,239 | 29,087 |
+| `taa` | 19,639 | 20,384 | 20,996 |
+| `voxel-pathtracer` | 83,492 | 87,431 | 90,054 |
+| `water` | 40,129 | 41,530 | 42,776 |
+| `water/fft` | 11,826 | 13,045 | 13,437 |
+| `water/exclusions` | new | 2,734 | 2,990 |
+| `water/foam-surface` | 5,967 | 5,967 | 6,223 |
+| `water/sea-state` | 1,694 | 1,751 | 2,007 |
+| `water/settings` | 6,689 | 6,703 | 6,959 |
+| `webgl2-compat/glsl` | 45,022 | 46,800 | 48,204 |
+| `webgl2-compat base` | 95,614 | 98,223 | 101,170 |
+
+Velocity is taken relative to the eye (45f9ba5e79, 70bcc5f055). Height fog integrates beyond its near distance (bb0f7cac50). The voxel path tracer names why a device was lost, compiles staged stages once and walks cut-out and shaped cells together (fead1ab836, 4a1c46e5e1, 0e732f80c3). Water gained held foam history, replayed FFT foam, measured wind coverage, foam patches, hull exclusions (its own new entry), a surface mask and a Firefox fix (1744e6d8b9, bf6af725bd, 3b4f651329, 06e2fd11fa, cba5e1750f, 26c7bc309d, 2b87e1764f). The WebGL2 layer reads vector components by selects (8e00ea04bb). Each is a fix or part of the drawing path the entry already loads, so a split would add a request without removing a byte from a frame. The WebGL2 base stays far above the 73,000 B limit of 2026-10-30 recorded above; earlier landings had raised the gate to 97,864 B.
+
 === Known bugs and unverified features (docs/known-bugs.md) ===
 
 # Known bugs and unverified features
@@ -18582,6 +18844,85 @@ until it is fixed. Entries are newest first. A heading starts with the state (Op
 an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the regression test that keeps it fixed.
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
+
+### Open 2026-11-29: an EnvironmentLighting attached to the engine lights core meshes but not a glTF model until `lighting.add(model)` (KB-ENV-GLTFJOIN1, environment, gltf)
+
+- **Repro:** `EnvironmentLighting.attach(engine, environment)`, then `loadGLTF` and `addPerson` a Character Creator
+  head: the head's shader holds no `iblShade` (its `lit` text never sees the IBL), and the face is lit by the sun and
+  gltf/pbr's fixed hemisphere gradient only; `lighting.add(model)` brings the studio's light (front frame mean 73 to 99
+  of 255 in the face harness). Core meshes beside it take the IBL from the attach alone, and three.js lights every model
+  from `scene.environment`.
+- **Cause:** KB-GLTF-SCENESKY1 made a glTF model join the scene's `'sky'` plugin before each draw (`joinSceneSky` in
+  packages/gltf/src/model.ts), but nothing joins it to the scene's `environment:lighting` plugin, so a model left out of
+  `add(model)` keeps the flat ambient. The fix belongs in the same join: take the scene's EnvironmentLighting (one
+  ambient per shader, a model's own ambient still owning it) as the sky's is taken, with a test that a loaded model in
+  an attached environment composes `iblShade`. Found by the face lane while wiring skin's environment subsurface.
+
+### Open 2026-11-29: a braked car on a tyre model creeps down a slope (KB-PHYS-TYRECREEP1, physics)
+
+- **Repro:** `Vehicle.car` with `wheel: {tyre: pacejkaTyre()}` on a floor tilted 20 degrees, `setInput({brake: 1})` every
+  step: after 5 s it creeps down at 0.05 m/s (0.075 m/s at 30 degrees) and never sleeps; at 5 degrees it holds and sleeps.
+  The same car without a tyre model holds still at 30 degrees (`vehicle-extremes.test.js`).
+- **Cause:** a slip-based tyre model makes its longitudinal force from the slip ratio, (spin r - v) / max(|v|, 1); a
+  locked wheel at standstill has none, so it holds only by creeping fast enough for the slip to make the force the slope
+  needs. A tyre at rest holds by the deflection of its tread, which the model has no state for. The fix is the
+  relaxation-length (transient slip) state of the MF 6.x tier, DYN-04 point 1. The brake now holds the wheel through the
+  tyre's own solve, which cured the creep at 5 degrees.
+
+### Fixed 2026-11-29: a parked vehicle's chassis never fell asleep, so a parked car costs four casts a step forever (KB-PHYS-VEHICLESLEEP1, physics)
+
+- **Repro:** `Vehicle.car` on a fixed road, no input, 1,200 steps: `chassis.sleeping` stays false, and
+  `chassis.sleep()` is refused at the next step; `vehicle.counts` reads 4 casts every step. The chassis does not move
+  (its height holds to 1e-4 m over 2,400 steps), yet `chassis.linearVelocity` reads 7/16 g dt down at 8 substeps.
+- **Cause:** the vehicle pushes the chassis once at the start of a step (`beforeStep`), while the kernel adds gravity in
+  each substep. The chassis rises and falls back within the step and ends it moving down at g dt (n - 1) / (2 n), the
+  lag KB-PHYS-VEHICLEREST1 corrected for the dampers. Its kinetic energy per kilogram, 0.0026 J/kg at 60 Hz, stays above
+  the default sleep threshold of 0.0002 J/kg, so the island never sleeps. The fix belongs where the support is made: the
+  vehicle knows the chassis's mean speed over the step (zero when parked) and should let an idle, grounded, still
+  chassis sleep, or the kernel should judge a body by its mean speed over the step. Found while adding
+  `vehicle.counts` (DYN-04 point 6, `packages/physics/tests/vehicle-work.test.js`). A second cause kept even
+  `chassis.sleep()` from working: the kernel judged a body asked to sleep by its energy after the step's impulses had
+  landed, so the suspension's push overruled the request at every step.
+- **Fix:** the kernel takes a body asked to sleep as ready whatever its energy (`tick`, kernel/src/island.rs), as
+  `request_sleep` says; and the vehicle asks once when its chassis has stood parked for its `sleepTime`: no drive, every
+  wheel on fixed ground and not turning, and the chassis's mean motion over the last step, read from its two poses,
+  under its `sleepThreshold` (`Vehicle.parked`). Brake and steering leave it asleep; drive wakes it. The still time is
+  in the motion state, so a replay sleeps at the same step. Regression: `vehicle-work.test.js` "a parked car falls
+  asleep where it stands" and "a chassis asked to sleep goes at the next step", and kernel `tests/sleep.rs`
+  `a_sleep_request_holds_against_an_impulse_landed_without_waking`.
+
+### Open 2026-11-29: Seed-san falls more in the middle push band since the hip-joint step fix (KB-RAGDOLL-SEEDSANMID1, ragdoll)
+
+- **Repro:** `node packages/ragdoll/scripts/push-sweep.mjs --bands`, Seed-san, 140 pushes a band at 0.9 to 1.1 m/s, seeds
+  1, 7 and 11: falls low/mid/high 11/15/20 on every seed with `balance.ts` from before f636d3a63d, 11/20/17, 11/19/17,
+  11/19/17 on main since. Pushed forward it falls at every speed of the band: the front foot stays planted with little
+  weight (0.16 to 0.3 of body weight) and slides 0.13 m at the friction limit, and the gather step can lift it, leaving
+  the trailing foot alone.
+- **Cause, open:** one of f636d3a63d's parts (KB2208): the landing reckoned from each leg's hip joint, the hips sunk to
+  sqrt(L^2 - d^2) through a step, or the stance foot bounded by its sole as it lies. Not its step-time reach: reverting
+  only `stepDuration` to the old reach leaves Seed-san at 11/20/20 on every seed and raises the totals from 16/29/51,
+  15/29/49, 16/29/49 to 19/39/58, 19/39/56, 19/40/59, so that revert was not landed. A full revert of f636d3a63d would
+  undo two bug fixes with regression tests and make every total band worse (17/31/52, 18/31/54, 18/31/56), so it
+  does not restore the floor either. Next: bisect the three parts on all three seeds, then fix forward with the two-sole
+  bound (weight and upright moment over one support polygon in split stance).
+- **Bar:** no band worse than main on any figure or seed, and Seed-san's middle band at 15 or better.
+
+### Fixed 2026-11-29: a camera-following GrassScatter gave each clump new blades as the camera moved (KB-SCATTER-FOLLOWSEED1, scatter)
+
+- **Repro:** timber-valley town-street with `fire=none` and weather `calm`: shimmerMoving early 1.243 percent, mid
+  0.597 (bound 0.5), off pixels on near grass blades with no motion of their own; rail-line mid 0.68.
+  `packages/scatter/test/grass-dolly.browser.mjs` before the fix: blade spines moved up to 0.755 m over calm grass.
+- **Cause:** `grassPoseCode` seeded each clump's blades (heading, root, height, tone) from the bits of the clump's f32
+  world position. A follow grid computes that position from its centre, which moves with the camera in whole cells, so
+  one world cell rounded to a neighbouring float from some camera cells (about one cell in ten in a CPU replay of the
+  maths) and its blades took new shapes. lodSize, distance thinning and LOD switching were checked and are not involved:
+  the near layer draws every blade (split ring), and the clump stays in its ring.
+- **Fix:** the blades take their seed from the bits of the clump's yaw (`rotation.x`), which the cull draws from the
+  instance's own hash (of its world cell on a follow grid), so a clump keeps its blades from every camera position.
+- **Measured after:** dolly test 27,830 clump pairs, at most 3.8e-6 m; town-street calm early 0.118, mid 0.071; rail-line
+  fire off early 0.223, mid 0.278 (all pass 0.5).
+- **Regression:** `packages/scatter/test/grass-dolly.browser.mjs` (real GPU) and `packages/scatter/test/grass.test.js`
+  ("grassPoseCode: wraps scatterPose once").
 
 ### Fixed 2026-11-29: a Character Creator person drew a dark brown band across the top of the head over the hair (KB-HUMANS-SCALPBAND1, humans)
 
@@ -18593,6 +18934,42 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Fix:** `addPerson` cuts hair cards a file marks BLEND by sample coverage (`alphaToCoverage`, MASK 0.5), as it does
   MASK cards, so they write depth and the layer beneath fails the depth test in any order; dispose blends them again.
   Regression: `packages/humans/test/humans.test.js` "hair cards a file marks BLEND cut by sample coverage ...".
+
+### Open 2026-11-29: the shot resolve's cubic still rings some pixels below 0, which the encode clips to black (KB-SHOT-RESOLVE3, tools/shot)
+
+- **Repro:** `tests/shot-resolve.test.js` "fewer values ring to black": bright specks over a near-black ground (0.002
+  linear) resolve with 10,452, 9,060 and 9,660 channel values at 0 at 1.5x, 2x and 3x though every canvas sample is
+  above 0; on the treeline's shallow, meadow and climb canvases, 749 values at 2x. On Above the Treeline's ten stills at 4x and 2x it shows
+  most in caption and end-card text: near-black pixels (0, 0, about 12) inside the dark text box beside white letters,
+  which lift opening from 1.5 to 7.7 ppm, treeline 3.9 to 15.5 and credit 2.4 to 7.7.
+- **Cause:** the filter has negative lobes (B = 5/24, C = 19/48), taken in linear light, where a dark pixel beside a
+  bright one sits near 0, and the encode clips what goes below.
+- **Tried, not taken (bench at 1.5x, 2x, 3x; MTF at 0.25 and 0.75 on a 0.1 to 0.9 slanted edge):** holding the output
+  at or above the lowest sample under the filter's support, on the low side only (Zalesak, J. Comput. Phys. 31, 1979):
+  speckle 270, 216 and 144 ppm, no black where the samples are above 0 and the mean unchanged, but MTF at 0.25 0.839,
+  0.843 and 0.846 (the bar is 0.86) and at 0.75 0.109 at 3x (the bar is 0.1), and on a 0.002 to 0.9 edge 0.843 at 2x
+  against plain clipping's 0.847: the edge's own dark side is the support's lowest sample, so the bound takes the
+  undershoot that makes the edge sharp. Filtering in sRGB-encoded values or log light fails MTF at 0.75 (0.12 to 0.30)
+  and darkens the mean; Karis's tonemap weight still clips. A positive floor at a fixed share of the positive lobes is
+  a tuned number and was not taken.
+- **Next:** a bound from the data that leaves a hard edge's undershoot alone: per tap pair, or from a low-order positive
+  filter's result (the low-order solution of flux-corrected transport). The test's bounds only come down.
+
+### Fixed 2026-11-29: the shot resolve's Catmull-Rom rang below 0 beside bright features and clipped those pixels to black (KB-SHOT-RESOLVE2, tools/shot)
+
+- **Repro:** Above the Treeline's ten stills at 4x MSAA and 2x on main 1e18289e06: speckle above the 1.5x box's on
+  every still but alpine (shallow 362 to 464 ppm, meadow 205 to 283, treeline 3.9 to 26.1), the new lone pixels pure
+  black (0, 0, 0) by sky behind fir needles and inside the caption box.
+- **Cause:** the filter is taken in linear light, where a dark pixel beside a bright one sits near 0, and Catmull-Rom's
+  negative lobe takes it below 0; the encode clips it to black. On the bench dark lone pixels outnumbered bright ones
+  two to one.
+- **Fix:** Mitchell and Netravali's cubic at B = 5/24, C = 19/48, the lowest speckle along B + 2C = 1 that keeps MTF at
+  0.25 cycles at least the films' 1.5x box (0.86) and at 0.75 at most 0.1 (bench at 2x: 533 to 246 ppm, black values
+  3,260 to 749; table in docs/limits.md). At the same size the canvas is kept as it is. The rest of the clipping is
+  KB-SHOT-RESOLVE3.
+- **Measured, ten stills:** opening 1.5 to 7.7, shallow 362 to 247, meadow 205 to 120, climb 94 to 37, trees 48 to 22, edge 23 to 18, treeline 3.9 to 15.5, alpine 3.9 to 0.5, summit 2.4 to 1.5, credit 2.4 to 7.7 (Catmull-Rom read 14.0, 464, 283, 112, 69, 40, 26.1, 3.9, 4.4 and 2.9); the rises on opening, treeline and credit are near-black pixels inside the caption and end-card text boxes beside white letters (KB-SHOT-RESOLVE3).
+- **Regression:** `tests/shot-resolve.test.js` (values clipped to black at or under the bound, which Catmull-Rom
+  exceeds: 13,647 against 10,452 at 1.5x; MTF at least 0.86 and at most 0.1; speckle falling; flat field exact).
 
 ### Fixed 2026-11-29: a GrassScatter meadow at 4x MSAA drew other bits from render to render (KB-SCATTER-COVERREPEAT1, KB5700f, scatter)
 
@@ -18678,6 +19055,49 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   crown does not follow.
 - **Not tried yet:** a depth-weighted view blend (each view weighted by how close its surface lies to the others'), and
   storing E[max(0, n_y)] as a third moment for a high sun.
+
+### Open 2026-11-29: a GPUFlock fish school does not take up milling as it grows (KB-FLOCK-FISHMILL1, LIFE-04, vfx/flocking)
+
+- **Repro:** the check in `packages/vfx/test/flock-fish-schools.test.js` run at 300 fish (`school(300, 'high')`, seeds
+  7 to 9): milling 0.00 to 0.01 of the time and polar up to 0.44, against Tunstrom et al. (2013) Fig 4A, milling
+  0.45 +- 0.116 and polar 0.05 +- 0.012; at 30 fish it mills 0.06 to 0.23 against 0.03 +- 0.007. The fast tier never
+  mills.
+- **Cause (partly found):** the interaction structure, not a parameter: with the 7 nearest the school stays polar or
+  swarms at every size; with 128 neighbours (near Couzin's metric zones) it mills at every size, 0.98 of the time at 30
+  fish; a measured spontaneous heading noise (Calovi 2018, 0.45 rad per kick) moves neither toward the measured trend.
+  Tunstrom et al.'s Couzin (2002) model mills more as the group grows. The tetra model of Wang et al. 2022 (the 2 most
+  influential neighbours, Calovi 2018's kicks, wall and comfort length; probed in 2D, seeds 7 to 9, before any engine
+  change) does not reach it either: at its measured parameters (attraction 0.12, alignment 0.09, ranges 0.2 m, noise
+  0.45 rad) it swarms at every size (polar 0.10, 0.00, 0.00, 0.00 at 30, 70, 150, 300 fish; milling 0.00), as its own
+  Fig 7 shows for that noise; at its group-size setting (ranges 0.28 m, noise 0.2 rad) with attraction and alignment
+  0.03, a point picked from its Fig 8 phase diagram and so chosen, not measured, it gives the trend (polar 0.70, 0.23,
+  0.00, 0.00; milling 0.00, 0.08, 0.24, 0.12) and still misses 30 and 300 fish. Tunstrom et al.'s own model,
+  probed as published (2026-11-29, before any engine change: Couzin et al. 2002's rules from the paper's text, Tunstrom's Methods values rr 1, orientation 3, attraction 15, field of perception 270 deg, turn 60 deg/s, error 0.2 rad, tau 0.1, speeds 0.1 to 4.1, 2500 steps, the final step's state pooled over speed, 3D with no boundary), does not reach it either. With the
+  zone sizes read as widths (Couzin's Table 1) and the orientation and attraction sums averaged as written, polar
+  0.995, 0.951, 0.580, 0.000 and milling 0.005, 0.033, 0.317, 0.012 at 30, 70, 150 and 300 (swarm 0.585 at 300);
+  read as radii, polar 0.780, 0.490, 0.000, 0.000, milling 0.215, 0.429, 0.034, 0.000, swarm 0.654 at 150 and 1.0
+  at 300; with each sum normalized first, no size trend (polar 0.8 at 30 and 0.6 to 0.8 at 150). Neither reading
+  shows what Tunstrom report for it (milling dominant at 300). In the test's tank (2D, 1 unit = 1 BL, a wall that
+  repels within rr, since the model has no wall rule) it swarms from 70 fish up: widths, polar 0.203, 0, 0, 0,
+  milling 0.385, 0.010, 0, 0, swarm 0.045, 0.67, 1.0, 1.0. Why: Tunstrom state the model is "not parametrized to
+  fit the schools of fish", publish only density plots (Fig 3, Fig 8, no fractions), and leave out what decides the
+  outcome here: radius or width, normalized or raw sums, the start, a wall rule and a length and time scale for a
+  tank. So no published model with published values reaches Fig 4A's fractions; the bounds stand. Not landed.
+  Left to Scott, with the bird misses: which bar point 2 uses for the fish.
+
+### Fixed 2026-11-29: a GPUFlock fish could not turn inside a tank (KB-FLOCK-FISHTURN1, LIFE-04, vfx/flocking)
+
+- **Repro:** 30 to 300 default fish (`preset: 'fish'`, `fidelity: 'high'`) in Tunstrom et al.'s tank scaled to the
+  tetra (42 x 24 x 1 BL): polar 0.02 of the time at 30 fish and 0 above, swarm 0.57 to 0.81, against 0.57 polar and
+  0.09 swarm measured.
+- **Cause:** the fish's turn cap was the bird's turn radius scaled by spacing, 0.029 m/s^2, a 21 body-length turn at
+  0.14 m/s, which Calovi et al. (2018) contradict: a tetra follows the wall of their 176 mm arena (0.111 m/s^2). Its
+  `neighborRadius` (0.1 m) also cut their attraction, which peaks at 200 mm.
+- **Fix:** the measured caps (twice the 0.45 rad heading change per 0.5 s kick at 0.14 m/s: `maxTurnAccel` 0.252,
+  `maxForce` 0.294 m/s^2), `neighborRadius` 0.2 m and a fish `orientationRadius` of 0.075 m (alignment dominant below),
+  all from Calovi, fixed before the held-out runs. Regression: "GPUFlock defaults: the fish preset ..." in
+  `packages/vfx/test/flock-defaults.test.js` and "GPUFlock fish held out: ..." in
+  `packages/vfx/test/flock-fish-schools.test.js` (polar 0.35 to 0.52 at 30 fish now).
 
 ### Fixed 2026-11-29: the StarDisplay flock's velocities were correlated over a third of the measured length (KB-FLOCK-SD2015, LIFE-04, vfx/flocking)
 
@@ -18869,6 +19289,32 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Fix:** contacts of two edges sort by the pair of edges, each edge low vertex first and the pair in order, so every
   repeat lands next to the first and is dropped. Regression test: `contacts_only_pinned_vertices_share_are_left_out_
   and_the_rest_are_the_same_with_less_work` in `packages/physics/kernel/tests/cloth.rs` (each edge pair once).
+
+### Open 2026-11-29: cloth caught between two moving bodies blows up (KB-SOFT-PINCH1, physics soft)
+
+- **Repro:** in Node, `new Physics(null, { gravity: [0, -9.81, 0], fixedTimestep: 1 / 60 })`, `SoftBodies.attach`, a
+  `SoftBodyDesc.cloth([-0.15, 1.3, 0], [0.025, 0, 0], [0, -0.025, 0], 13, 13)` strip with its top row pinned (particles
+  `13 * i`), and two `kinematicPosition` capsules along x (radius 0.05, halfHeight 0.2, friction 0.5) at y 1.15, z +-0.12,
+  moved each step with `setNextPosition` toward z = +-0.051 (their surfaces 2 mm apart) at 0.1 to 1.4 m/s. Once both touch
+  the strip, its fastest particle passes 10 m/s within two steps and 1e5 m/s within ten (NaN at 1.4 m/s by step 3), and
+  each step takes seconds as the host's contact margins grow with the speed. One capsule alone is fine (about 1 m/s).
+  The textured old man's coat with kinematic arm capsules is the same case (an arm swung against the coat's side).
+- **Cause, as far as measured:** every particle and face contact keeps the sheet's whole thickness (by default the
+  circumradius of its widest triangle, 1.8 cm here) off each body. Two bodies closer than twice that leave no place near
+  the cloth that meets both, and every stage that meets contacts moves the cloth to the nearest place that does: the
+  contact passes throw a particle across the overlap and back each pass (Gauss-Seidel), and the exact solve's Newton steps
+  (`rigid.rs`; contact rows only, the strip's edges are block-solved) keep lowering the summed depth until the line
+  search stops (alpha 0, 5 mm still unmet after 23 steps), walking the particles 1 to 2 cm along the wedge between the
+  round bodies in a piece of 2 ms. The move becomes velocity, `(x - px) / h`, and friction and the next piece feed it.
+- **Tried 2026-11-29, not landed:** (1) the opposed contacts of a particle solved together in the passes (constraint
+  averaging, Macklin et al. 2014 section 4.2): no change, the exact solve does the damage first; (2) a per-piece contact
+  thickness per particle, its radius less the shortfall of two opposed contacts (`facing * (2r - gap_a - gap_b) / 2`,
+  then the whole shortfall), used by the passes, the exact solve, the friction and velocity passes and the block
+  safeguard; (3) the same for face contacts, from the corners and from two contacts of one triangle on opposite sides.
+  (2) alone took the strip without faces from NaN to 11 m/s peaks; with faces and friction it stays at 15 to 240 m/s. What
+  is left: the exact solve needs a bound on how far one piece may move a particle for an unmet set (a proximal term on
+  the move, or a trust region in place of the line search alone), and the thickness of a pinch has to agree between a
+  triangle's face contacts and its corners' contacts. The coat's body stays as particle reach, not colliders, until then.
 
 ### Open 2026-11-29: a hanging cloth of rigid edges steps 27 times slower than a falling one (KB-SOFT-PINSLOW1, physics soft)
 
@@ -19369,6 +19815,23 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   docs/limits.md records it.
 - **Regression:** packages/tonemap/tests/seek-browser.mjs passes on native Firefox 161.0 in 307 s (fails before the
   fix) and on Chromium in 43 s.
+- **Where the 100 ms comes from (2026-11-29):** below Margo. Firefox's WebGPU parent drives completions from a timer,
+  `POLL_TIME_MS = 100` in dom/webgpu/ipc/WebGPUParent.cpp, tracked as Mozilla bug 1870699 ("Don't poll WebGPU from a
+  timer", open); other WebGPU projects report the same 100 ms for onSubmittedWorkDone and mapAsync in Firefox 158 and
+  159. Margo's waits are the spec's own (one onSubmittedWorkDone or mapAsync where the CPU needs the result); the only
+  known speed-up, an empty submit while a wait is held, is a polling loop and is not used. The voxel-pathtracer waits
+  once every 4 submissions to stay inside the 2 s driver watchdog (dispatch.ts, KB4037), so its long checks take
+  hundreds of such waits on Firefox.
+- **The voxel-pathtracer's slow checks on Firefox are not these waits (2026-11-29):** `test:gpu:from-engine` took
+  1,067 s on native Firefox 161 against 34 s on Edge. Its WebGPU leg makes 51 completion waits (about 107 s); the rest
+  is the WebGL2 layer leg, whose first `run(true)` took 216 s. Counted with a GL call profiler on that step: Firefox
+  spent 98.6 s in 2,181 `clientWaitSync` calls, 89.5 s in 11 `getError` calls and 11.4 s in 51
+  `getProgramParameter` calls. Firefox's WebGL runs on ANGLE Direct3D 11 on Windows, and those are the calls that wait
+  for ANGLE's fxc compiles. Edge on the same step: 3.9 s on ANGLE Vulkan, and 118 s on ANGLE Direct3D 11 (494,796
+  `getProgramParameter` and 21,966 `clientWaitSync` calls, all of them short), so the time is the cold Direct3D 11
+  compile of KB-L5a-10 on both browsers. Firefox shows it inside the synchronous GL calls; Chromium shows it between
+  polls. Removing the layer's `getError` or fence checks would only move the same wait to the next call that needs a
+  result. The step stays owned by KB-L5a-10.
 
 ### Fixed 2026-11-29: every pipeline with Water failed on Firefox: a 64-bit sqrt DXC refuses (KB-FF-SELECTF64, water; found by KB5076)
 
@@ -19387,6 +19850,76 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Regression:** tests/wgsl-select-f64.test.js (the measured cases, water's source and the check:wgsl wiring;
   fails before the fix). The native Firefox reruns of terrain wet-ground, the physics ice film and scenes test:gpu are
   owed after the chunk run (KB5076).
+
+### Fixed 2026-11-29: Firefox prefs a suite asked for never reached Firefox on the default route (KB-FF-PREFS1, scripts; found by KB5076)
+
+- **Repro:** `MARGO_BROWSER=firefox-native`, `openBrowser({ firefoxUserPrefs: { 'general.useragent.override': 'probe-ua' } })`:
+  navigator.userAgent was Firefox's own.
+- **Cause:** a suite that leaves `browserName` at its default reaches Firefox through the chromium branch of
+  openBrowser, which called launchBrowser with the name, args and headless only; the prefs went only to the
+  `browserName: 'firefox'` branch.
+- **Fix:** passes the prefs on the default branch too when they are set, and records them in
+  `hardware.firefoxUserPrefs` whenever the browser is Firefox.
+- **Regression:** tests/media.test.js "openBrowser passes the prefs on every route that reaches Firefox" (fails
+  before the fix); the probe above shows the override with it.
+
+### Fixed 2026-11-29: page.emulateMedia did nothing on Firefox over WebDriver BiDi (KB-FF-MEDIA1, scripts; found by KB5076)
+
+- **Repro:** native Firefox 161.0, `viewcube/test:browser` "auto in a dark scheme" and `test:orrery` "time ran
+  under reduced motion": matchMedia stayed light and no-preference after emulateMedia.
+- **Cause:** below Margo, twice over: Playwright 1.64's BiDi page leaves updateEmulateMedia empty, and Firefox 161's
+  own BiDi `emulation.setMediaFeaturesOverride` covers prefers-color-scheme alone (its SUPPORTED_MEDIA_FEATURES);
+  reduced motion has no run-time route. A check that asked for either silently ran without it.
+- **Fix:** scripts/support/media.js: `openBrowser({ media: { colorScheme, reducedMotion } })` gives Firefox its own
+  settings at launch (`layout.css.prefers-color-scheme.content-override`, `ui.prefersReducedMotion`) and emulates them
+  elsewhere; on Firefox page.emulateMedia accepts what the page opened with and throws naming the fix for anything
+  else, so no check passes without the media it asked for; `inMedia` runs a step on Firefox in a browser opened so.
+  viewcube and the orrery use it.
+- **Regression:** tests/media.test.js (fails without the module); viewcube passes on native Firefox 161.0 and Edge,
+  the orrery on Edge. Open: the other checks that call emulateMedia (examples/gameplay-sandbox/test/shared.browser.mjs examples/gameplay-sandbox/verify.mjs scripts/modern-extension-tests.js scripts/modern-grass-tests.js scripts/storm-light-browser-test.mjs scripts/test-afterlight-streaming.js scripts/test-earth-streaming.js scripts/test-views-browser.mjs scripts/trace-afterlight-startup.js) now fail on Firefox with that message
+  until each opens its browser with `media`.
+  physics floating-example, sciviz spec-demos and water buoyancy-example open with `media` (2026-11-29); floating passes
+  on Firefox and Edge, buoyancy on Edge. On Firefox, buoyancy, now really paused, fails "the shared sea and loaded raft
+  move in the rendered scene": the raft's state moves but the screenshot two frames after the seek shows no change
+  (suspected: Firefox presents a WebGPU frame only after its 100 ms completion poll, KB-FF-POLL1; not yet measured).
+
+### Fixed 2026-11-29: the viewcube check read the Home view mid-animation (KB-VIEWCUBE-SETTLE1, viewcube test; found by KB5076)
+
+- **Repro:** native Firefox 161.0, `viewcube/test:browser`: "Home key goes to the home view: 0.076,0.020,0.997 != 0,0,1"
+  (once in three runs).
+- **Cause:** the page's `settle()` waited a fixed 400 ms and never for `cube.animating` to end; a slower frame left
+  the view animation running.
+- **Fix:** packages/viewcube/test/browser-check.html: settle waits for the animation to end (at most 5 s more).
+- **Regression:** the check passes on native Firefox 161.0 and Edge.
+
+### Open 2026-11-29: Firefox converts BT.709 I420 video frames to RGB with BT.601's blue coefficient (KB-FF-VIDEOCONV1, below Margo; found by KB5076)
+
+- **Repro:** no Margo code: a 64 x 64 I420 VideoFrame per solid colour, built by hand with the BT.709-6 limited-range
+  formulas and `colorSpace { matrix: 'bt709', fullRange: false }`, read three ways. Firefox 161.0: drawImage and
+  copyTo({ format: 'RGBA' }) give red 255,1,3, green 0,255,11, blue 1,0,243, yellow 254,255,12, magenta 255,0,244,
+  cyan 0,254,252; a WebGPU external texture gives the colours within 1. Chromium 158 (Edge): drawImage and WebGPU are
+  right, copyTo RGBA has the same error.
+- **Cause:** red and green match the BT.709 matrix; blue matches B = Y + 1.772 Cb, BT.601's coefficient, where BT.709
+  has 1.8556. Neither a plain BT.601/BT.709 swap nor a range mismatch fits (they miss by 22 and 40). Margo's encoder
+  writes BT.709 (packages/headless/src/video.ts) and decoding is the browser's VideoDecoder.
+- **Effect:** `video/test:gpu` codecs-check "decoded" reads frames with a 2D canvas and fails its 3-level bound on
+  Firefox; Margo's video materials import frames as WebGPU external textures and are right. The bound stays.
+
+### Fixed 2026-11-29: about 120 browser checks left their start page before it had started (KB-FF-NAVIMPORT3, scripts; found by KB5076)
+
+- **Repro:** native Firefox 161.0: a check opened on its page by openBrowser and navigated at once (sky compat, vfx
+  seek --compat: KB-FF-NAVIMPORT1 and 2) failed on "error loading dynamically imported module". A scan found about
+  120 checks with `openBrowser({ startPath })` followed by `goto` before any wait.
+- **Cause:** the harness returned once the start page had loaded and its hardware was probed, while the page could
+  still be importing modules (an engine on the WebGL2 layer imports its compute runtime in `requestDevice`). Leaving
+  it cut the import off; Firefox reports that as a page error, Chromium drops it silently.
+- **Fix:** scripts/support/start-settle.js, installed by scripts/browser.js: page.goto and page.reload wait for the
+  start document's scripts to settle (none in flight for 250 ms, at most 60 s, naming what still loads); a navigation
+  around them while a start-page script is in flight fails openBrowser's close (Firefox: the aborted request;
+  Chromium: the main-frame navigation). The dev server's own startup reload is forgiven.
+- **Regression:** tests/start-settle.test.js (the wait, its bound, non-script requests, both detectors, the wiring;
+  fails without the module). Measured with a probe page whose import is held 2 s, on Firefox 161.0 and Edge: goto
+  waited 2.2 s with no page error; location.reload() in page.evaluate failed close.
 
 ### Fixed 2026-11-29: a broken shader brush's error held Firefox's source frame and a prelude line number (KB-FF-BRUSHMSG1, voxel-edit; found by KB5076)
 
@@ -19407,10 +19940,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Cause:** as KB-FF-NAVIMPORT1: the check opened on seek-check.html and loaded it again at once, cutting off the
   start page's WebGL2 layer import, which Firefox reports as a page error of the page being left.
 - **Fix:** packages/vfx/test/seek-check.mjs waits for the start page's `ready` before its first navigation.
-- **Regression:** seek-check.mjs --compat passes on native Firefox 161.0. Open class: about 120 browser checks open
-  their page and navigate before it is ready (a scan of `openBrowser({ startPath })` followed by `goto` before any
-  wait); only those whose start page makes a compat engine can fail, and only on Firefox. Each is fixed as its
-  Firefox run finds it; a harness-wide fix waits on a decision (KB5076).
+- **Regression:** seek-check.mjs --compat passes on native Firefox 161.0. The whole class is fixed in the harness by KB-FF-NAVIMPORT3.
 
 ### Fixed 2026-11-29: the sky compat check left its start page mid-startup, a page error on Firefox (KB-FF-NAVIMPORT1, sky; found by KB5076)
 
@@ -19915,30 +20445,58 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Regression:** `packages/react/tests/physics-props.test.js`, "a collider userData with a cycle mounts, keeps its
   identity and follows the prop in place".
 
-### Open 2026-11-29: a conifer beside the camera draws as huge flat triangles (KB-PROCEDURAL-SPRAYBLADES1, procedural, scatter)
+### Fixed 2026-11-29: a conifer beside the camera drew as huge flat triangles (KB-PROCEDURAL-SPRAYBLADES1, procedural, scatter)
 
 - **Repro:** a dense procedural Douglas-fir stand through `BiomeView`, the camera 14 m above ground with a tree beside it
   (the view of `check.conifers()` in `packages/biomes/tests/objects-look.html`, moved to -300, +14 m, 40, looking at
   -300, +8 m, -40; RTX A6000, WebGPU, 1280 x 800): flat pointed triangles hundreds of pixels long at the left edge.
-- **Cause:** `coniferLevels` points every near and middle spray vertex at the imposter image's solid texel, so each
-  spray, a cupped band of a few triangles several metres long, draws opaque.
-- **Tried, not landed:** a needle-shoot cut-out beside the imposter in the shared image, the sprays mapped flat onto it
-  (local branch `lane-e-spray-cutout-wip`). Near trees then show shoots, but the cut-out holds from 25 to 120 m too:
-  `speckle()` of `@margoengine/headless` on the `--stills` frames of `tools/shot/shots/timber-valley-rail-line.json`
-  (open bug KB-LOOK-TV-SPECKLE) went from 88.5 to 181.9 ppm early and 40.1 to 75.0 mid. Plain box-filtered mips for the
-  cut-out gave 167.8 and 66.3: the gaps are resolved there, not a mip effect.
-- **Next:** a cut that closes with distance from the camera (gaps whole near, solid far, shadows alike), which needs
-  `@margoengine/scatter` support beside its alpha cut-off; no look check may read worse.
-- **Scatter support (lane C, 2026-11-29):** `textures.coverageFar` (one share or three, near, middle, far) lifts a
-  coverage ring's mips from level 0's share of its drawn triangles to a far share, from mip 3 to mip 5 by default
-  (`coverageFarLevels`), level 0 to mip 2 unchanged byte for byte, shadow casters and both backends reading the same
-  mips. On the branch's spray atlas with [0.85, 0.85, undefined]: 0.529 at levels 0 to 2, 0.636 at mip 3, 0.743 at
-  mip 4, 0.850 at mip 5 and 0.849 below (box mips 0.524 to 0.404). Lane E sets the share and retests speckle, the near
-  frame and the crown gap.
-- **Also found:** the backlit fir guard of `packages/biomes/tests/objects-check.mjs` takes medians of per-region means,
+- **Cause:** `coniferLevels` pointed every near and middle spray vertex at the imposter image's solid texel, so each
+  spray, a cupped band of a few triangles several metres long, drew opaque.
+- **Fix:** a needle-shoot cut-out beside the imposter in the shared image (`conifer-cutout.ts`: a twig axis, lateral
+  shoots in two ranks, needle strokes, each shoot ending 0.7 to 0.97 of the way to the spray's edge), the sprays mapped
+  flat onto it and drawn as coverage (scatter `textures.alphaCoverage: [true, true, false]`), the imposter baked through
+  the same cut-out; a whorl's hub stays whole (KB-LOOK-TV-SPECKLE).
+- **Near share, from the crown:** the cut-out draws 0.489 of each outer spray (ring 0, every species: one image). A
+  mature Douglas-fir's cone, seen level from 8 azimuths in 5 cm cells, is then 0.558 open where Beer-Lambert through the
+  cone with its STAR x Massman's needle density gives 0.556 (solid sprays 0.349). The first wip test's lower bound of
+  0.5 was wrong: a share above it would close that crown past what its needles cover. It is replaced by the crown-gap
+  guard, which still fails solid blades (0.349) and a thinned cut-out (texels 15 of 16 samples covered).
+- **Far share, derived:** the "0.444 gap" the earlier notes used is Beer-Lambert's cover (1 - gap; the lane script
+  printed 1 - transmittance as the gap), so the asked 0.85 rested on a misread. Under Poisson stacking a ring whose
+  solid sprays leave a gap g_s draws a gap g_s^c with share c, so c = ln g_B / ln g_s. The far mips are read by the
+  middle ring, which is more open than its crown even solid (mature Douglas-fir 0.832 against 0.556; every species and
+  age, pole and mature), so c clamps to 1: `textures.coverageFar: [1, 1, undefined]` (`SPRAY_FAR_SHARE`). Frames: in
+  the biome stand view the crowns cover 0.848, 0.884 and 0.866 of what solid sprays cover at 40, 40-400 and 150-600 m
+  on WebGPU and 0.847, 0.884, 0.866 on the WebGL2 layer (box mips, no far share: 0.69, 0.70, 0.72, a pale veil from
+  30 m out on the rail line).
+- **Speckle:** `speckle()` on the `--stills` frames of `tools/shot/shots/timber-valley-rail-line.json` (RTX A6000), main
+  32.9 early and 13.1 mid ppm (after KB-SHOT-RESOLVE2), now 30.0 and 12.1; the cut-out with box mips gave 6.8 and 1.5
+  but drew the far crowns as a veil. Near branches show shoots and sky, with ragged sides.
+- **Regression:** `packages/procedural/test/conifer-cutout.test.js`.
+- **Sources:** Weber and Penn 1995, "Creation and rendering of realistic trees", SIGGRAPH,
+  https://doi.org/10.1145/218380.218427; Stenberg 1996, Agricultural and Forest Meteorology 79, 1-8; Smolander and
+  Stenberg 2003, Remote Sensing of Environment 88(4), https://doi.org/10.1016/j.rse.2003.06.003; Massman 1982, Canadian
+  Journal of Forest Research 12(1), https://doi.org/10.1139/x82-002; Nilson 1971, "A theoretical analysis of the
+  frequency of gaps in plant stands", Agricultural Meteorology 8, 25-38 (Poisson
+  gaps, the stacking the far share inverts).
+- **Also found:** the backlit fir guard of `packages/biomes/tests/objects-check.mjs` took medians of per-region means,
   each of the three frames' median from its own region; with the cut-out sprays the median region was bare ground and
-  the guard read the crown as doing nothing. The branch pairs the same pixels (solid sprays 0.807 of the crownless leaf
+  the guard read the crown as doing nothing. It now pairs the same pixels (solid sprays 0.807 of the crownless leaf
   light, cut-out 0.768, bound 0.85).
+
+### Open 2026-11-29: procedural conifer crowns miss their own Beer-Lambert gap (KB-PROCEDURAL-CROWNGAP1, procedural)
+
+- **Repro:** the side gap of each crown's cone (level, 8 azimuths, 5 cm cells, the guard in
+  `packages/procedural/test/conifer-cutout.test.js`) against Beer-Lambert with the crown's `extinction`.
+- **Seen (mature, near ring, Beer gap / solid sprays / cut-out):** white pine 0.661 / 0.633 / 0.762, larch 0.545 /
+  0.631 / 0.767, cedar 0.429 / 0.241 / 0.445, Douglas-fir 0.556 / 0.349 / 0.558, grand fir 0.590 / 0.313 / 0.511. Pole
+  trees alike (white pine 0.802 / 0.791 / 0.855, larch 0.760 / 0.836 / 0.897). The middle ring is far more open still
+  (Douglas-fir 0.832 solid, 0.882 cut): crowns thin as they leave the near ring.
+- **Cause:** one cut-out serves every species, set by the Douglas-fir; white pine and larch sprays are too few or too
+  narrow for their needle density (larch is too open even solid), and the middle ring keeps half the whorls with no
+  cross bands.
+- **Next:** a per-species shoot density from ln g_B / ln g_s per ring, and a middle ring whose solid gap is at most its
+  crown's; then derive `SPRAY_FAR_SHARE` again.
 
 ### Open 2026-11-29: Above the Treeline firs do not read apart from their neighbours (KB-TREELINE-TREESEP1, biomes/scatter look)
 
@@ -20556,6 +21114,7 @@ both registry mirrors and the snapshot fingerprint.
   `docs/limits.md`.
 - **Rail-line look after the fix (still scene):** shimmerMoving early 0.934 to 0.842 percent, mid 0.644 to 0.503
   (bound 0.5): the change in near grass coverage with camera position (KB-LOOK-TV-POOLFAILS1) remains.
+  Fixed 2026-11-29 by KB-SCATTER-FOLLOWSEED1: rail-line mid 0.278, town-street calm early 0.118.
 
 ### Open 2026-11-28: four timber-valley shots fail look checks once they pool frames and carry velocity (KB-LOOK-TV-POOLFAILS1, scenes)
 
@@ -20722,14 +21281,26 @@ both registry mirrors and the snapshot fingerprint.
   shadowTint "80 percent covered" was the bed under the water's reactive mask: the ground nothing is drawn over is
   0.43 percent covered, with 8 to 11 shadowed pixels left (still short of 30, KB-LOOK-TV-POOLFAILS1). Regression:
   `packages/scenes/test/timber-valley-water-check.mjs` (no interior water pixel reads as ground).
-- **Town-street shimmerMoving (traced 2026-11-29, open):** two causes. (1) The flames themselves: on early (1.605
+- **Town-street shimmerMoving (traced 2026-11-29; part 1 fixed in vfx flame, headless look and the shot tool, part 2
+  open):** two causes. (1) The flames themselves: on early (1.605
   percent with velocity reprojection) 25,288 of the 30,177 off pixels lie under the fire's drawn cover (12,022 thin,
   13,266 half or more), mid 33,343 of 35,690; the surfaces with nothing drawn over them read 0.26 / 0.13 percent. A
-  flame's own animation is not surface shimmer; the fix being built is a coverage mask the fire pass writes into the shot
-  page's targets (a pixel is flame only where the flame's drawn contribution is above zero), never an allowance. (2) With
+  flame's own animation is not surface shimmer. Fixed (KB-LOOK-TV-FLAMEMASK1): `watchFlameCoverage` of
+  `@margoengine/vfx/flame` has every flame draw where it is drawn (coverage above zero, its own depth test) into a mask
+  of its own, the shot page gives it as the `flame` AOV, the shot tool copies the next frame's beside the probe, and T4
+  leaves out a pixel whose mask is above zero here or at its landing; no threshold is chosen and smoke, embers and the
+  glow are not in the mask. Town-street on a fresh render: early 1.605 to 0.411, mid 2.032 to 0.128 (camera 0.418,
+  0.129). Regression: `packages/headless/tests/look-clean.test.js` ("leaves out a flame`s own animation"; guards: a
+  surface beside the flame still fails, the zero-coverage edge still counts, all-zero masks give the result without
+  them byte for byte), `tests/shot-motion.test.js`, `packages/vfx/test/flame-check.mjs` (`coverage`: all 6,524 pixels
+  the flame changes are in the mask, 66 more at its faintest; one more draw only while watched). (2) With
   `fire=none` the surfaces still fail early, 0.928 percent (mid 0.437): grass blades at 12 to 20 m (5,549), under 8 m
   (5,216) and 20 to 50 m (4,190), and the lower edge of the near bush. The blades' own motion past the camera is 0.08 to
-  0.13 px median, so not sway; the same near grass band as rail-line mid (part 2 above). Fire-off also fails lights (4
+  0.13 px median, so not sway; with weather `calm` it reads early 1.243, mid 0.597 (own motion 0.00 to 0.07 px
+  median): the near grass changes with the camera, not the wind, the same band as rail-line mid (part 2 above); next:
+  lodSize, distance thinning and LOD switching in scatter and grass. Found and fixed 2026-11-29: blades seeded from the
+  float world position, which the follow grid rounds differently as the camera moves (KB-SCATTER-FOLLOWSEED1; calm
+  early 0.118, mid 0.071). Fire-off also fails lights (4
   discs, early), chromaSmear early 2.57 percent and bounce 8.03 percent (bound 10 to 35, early and mid).
 - **Rail-line mid sky smear top-left (traced 2026-11-29, open in headless look):** 609 sky pixels in the top-left
   corner read darker than the sky in the probe. They are the trailing motion blur of a leaf at 9 m moving -61 px a frame
@@ -24886,6 +25457,32 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   replayer and failing recording stay outside the repository (lane C's `.lane/kbx-rec.js`, `kbx-replay.html`,
   `kbx-trace-fail.json`).
 
+### Open 2026-11-29: blocks of cells at Poisson's ratio 0.4998 blow up a few steps after landing (KB-SOFT-NODALBLOWUP1, physics soft)
+
+- **Repro:** `node --test --test-name-pattern="same bits on 1 and 4" packages/physics/tests/soft-cells-locking.test.js`
+  throws "softContacts needs finite positions": four 0.4 m vertex-block boxes of cells (3 by 3 by 3, Young's modulus
+  2e5 Pa, Poisson's ratio 0.4998, `deformationDamping` 0.01; 4 pieces of 2 passes) dropped on a floor of friction 1
+  squash, rebound and, about 10 steps after landing, a box's centre jumps 0.16 m in a step and its particles go NaN
+  (step 26 to 28 of 30). At 0.45, 0.49 and 0.492 the same scene stays bounded.
+- **Cause:** not traced. Not KB-SOFT-F32MOMENTUM1 or KB-SOFT-LOCKING2: the kernel before both blows up the same way, its
+  NaN arriving at the last of the 30 steps, where the test's hashes of two NaN states compared equal and it passed;
+  4cc36ec8ec's numerics moved the NaN one step earlier, into the step that throws. With every body's frame off the
+  numbers are those of the kernel before it. Suspect the bulk held at the particles (lambda = 2499 mu) under 2 passes a
+  piece with the floor's contacts and friction: each vertex's step minimises an exactly quadratic energy, so a single
+  sweep cannot gain, but an unconverged piece leaves the stiff bulk's residual in the velocity the piece reads.
+
+- **Repro:** `node --test --test-name-pattern="KB-SOFT-LOCKING2" packages/physics/tests/soft-cells-locking.test.js`: a
+  vertex-block ball of cells (8 across, G 2 MPa) dropped at 4 m/s with a `rubber` curve, a `network` or an isotropic
+  orthotropic tensor: its contact time at Poisson's ratio 0.4998 over the one at 0.492 was 0.9360, 0.9357 and 0.9199,
+  where Hertz gives 0.9938.
+- **Cause:** KB-SOFT-LOCKING1's fix held the bulk at the particles only for neo-Hookean cells
+  (`soft-kernel/src/vertex_block.rs`, `mark_nodal_cells`); a cell of these laws kept a volume constraint of its own, more
+  of them than the particles have freedoms, and the mesh locked.
+- **Fix:** the rubber laws give the particles lambda and keep the rest of their volume modulus (`rubber.rs`,
+  `without_bulk`); an orthotropic cell gives them lambda = K - 2 G / 3 from its Reuss bulk and keeps the rest of its
+  tensor (`orthotropic.rs`, `orthotropic_split`), and its sweep adds the particles' bulk (`nodal_terms`). After: 1.0188,
+  1.0171 and 0.9947. Regression: the three KB-SOFT-LOCKING2 cases in `packages/physics/tests/soft-cells-locking.test.js`.
+
 ### Fixed 2026-11-29: a soft body's damped springs lose momentum to float32 rounding (KB-SOFT-F32MOMENTUM1, physics soft)
 
 - **Repro:** with no gravity and no air drag, `SoftBodyDesc.volume(sphereGeometry(0.4, 16, 12), {density: 100})` at
@@ -25379,7 +25976,8 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   read that end-of-step velocity as a compression speed and carried part of the weight with it. Rapier, one step with gravity
   added once, reads 0 there.
 - **Fix:** the damper reads the step's mean speed: the contact point's velocity less `g dt (n - 1) / (2 n)` times each dynamic
-  body's gravity scale (the chassis's, less the ground body's under `groundReaction`), from `physics.substeps` and
+  body's gravity scale (the chassis's; since 2026-11-29 a dynamic or moving ground body's side is its mean speed at the
+  contact read from its poses before and after the step, as `groundReaction` became the default), from `physics.substeps` and
   `physics.gravity`. A still car's dampers read 0 and each spring rests at the static sag to 1e-5 m. Drive, grip and anti-roll
   keep the velocity they read. Two steps after full throttle a front wheel now carries 2,803 N where it carried 2,850 N, as
   an unloading wheel takes the extension damper (0.5 of critical) where the phantom compression kept the compression one
@@ -26974,7 +27572,7 @@ The low camera check isolates the original band mechanism. The original film sti
 - **Regression:** the test above, the plate at the origin and the axis 60 m off, within 1e-3 m over 36 s (0.7 mm measured,
   1.8 cm before).
 
-### Open 2026-11-26: a body far from the origin falls behind its own speed, and slides off a moving deck (KB-PHYS-POSEROUND1, physics kernel)
+### Fixed 2026-11-29: a body far from the origin falls behind its own speed, and slides off a moving deck (KB-PHYS-POSEROUND1, physics kernel)
 
 - **Repro:** a deck driven to its pose each step at 17 m/s from 1 km out, its targets worked out in doubles, and a box
   resting on it at its speed (`World` with a KINEMATIC_POSITION deck at x = 1000, the box at friction 0.5): the box falls
@@ -26988,6 +27586,34 @@ The low camera check isolates the original band mechanism. The original film sti
 - **Plan:** a floating origin, `physics.shiftOrigin(offset)` moving every body, target and cached box by an offset. That
   is the remedy rival engines with f32 poses give, and it keeps a scene's working area near the origin. Until then, keep a
   moving scene within a few hundred metres of the origin.
+- **Stage 1 (kernel, 2026-11-29):** `World::shift_origin` (`kernel/src/origin.rs`, export `world_shift_origin`) subtracts an
+  offset from every world place (poses, centres, targets, fat boxes, the sweep's ends, the tree's boxes, contact points, a
+  pulley's grounds, a begun rack's start) and from nothing else; the origin is three f64 in the hashed header. With the
+  origin following the deck by 8 m grains past 16 m, the repro slips the same bits from 0, 1 km and 100 km, 1.6 mm a
+  minute, in both broad phases (`kernel/tests/origin.rs`, `a_box_rides_a_deck_at_17_m_s_the_same_wherever_the_scene_starts`).
+  The package API (`physics.shiftOrigin`, world coordinates in doubles at the boundary) follows; until it lands the bug
+  stays open.
+- **Stage 2 (`KernelWorld`, 2026-11-29):** `KernelWorld.shiftOrigin(offset)` and `origin` (doubles); every method that
+  takes or gives a scene point converts in doubles (`setPose`, `setTarget`, a pulley's grounds, rays, shape casts,
+  projections, the `intersect*` queries, collider boxes, manifolds, distances, `contacts`, the soft probes), and `restore`
+  reads the snapshot's origin back. Raw `columns` are frame local. Regression `packages/physics/tests/origin-queries.test.js`:
+  a world built under a 1 km origin answers every point query as one built at home, moved by the origin, exactly, and a
+  class guard fails on any `KernelWorld` method not classed as taking scene points or none.
+- **Fix, stage 3 (`Physics`, 2026-11-29):** `physics.shiftOrigin(offset)`, `physics.origin`, the `'originshift'`
+  event (also after a restore that changes the origin) and `PhysicsOptions.origin`. Body poses, targets, interpolated
+  mesh poses, multibody kinematics, debug lines and contact points read the frame local columns plus the origin. A Physics
+  stepped by a physics world refuses a shift (`unsupported`) until `RigidSolver` follows it (stage 5, a Framework
+  request in docs/physics-work-queue.md).
+- **Regression:** `packages/physics/tests/origin.test.js`, "a box rides a deck at 17 m/s from 1 km and 100 km as it does
+  at home once the origin follows it": with the zero following the deck by 8 m grains the box falls back the same bits from
+  0, 1 km and 100 km, under 2.5 mm in the minute, where it falls back over 0.3 m from 1 km without; and
+  `packages/physics/tests/origin-attachments.test.js` (a character controller, a ray-cast car and a pulley across shifts).
+- **Still:** a scene wider than the distance it keeps from its zero keeps its far parts' slop band (docs/limits.md,
+  floating origin), and the zero follows only when told until `recenter` lands.
+- **For B-02 (the 64-bit build):** compensated summation was refused here because removing the rounding deadband let
+  resting bodies' residual speeds move them, and the 210-cube pyramid slept at step 420 where it sleeps by 300. A 64-bit
+  world removes the same deadband, so the same late sleep is likely to come back there: run
+  `a_pyramid_settles_at_one_pass_a_substep` first.
 
 ### Fixed 2026-11-26: a faded occluder turned solid for the length of a level cross-fade (KB-LOD-FADECOMBO1, lod)
 
@@ -36219,6 +36845,9 @@ Release exception: Firefox WGSL to HLSL keeps name dx (browser defect).
   `determinism` replays 1,297 layer passes against 1,497. Regression: `tests/compat-staged.test.js` "the staged state
   is laid out for the fewest passes an iteration (KB-L5a-10)" and the counts in `tests/route-work.test.js`. Seven pages
   hold 190 of 196 words, so about 42 is the floor for this layout; the steps were not rerun on Direct3D 11.
+- **Firefox, 2026-11-29 (KB5076):** Firefox's WebGL also runs on ANGLE Direct3D 11, so the same cold compiles hold
+  native Firefox 161's `test:gpu:from-engine` at 1,067 s (the layer leg's first `run(true)` 216 s, against 118 s on
+  Edge over Direct3D 11 and 3.9 s over Vulkan). The counts are in KB-FF-POLL1.
 - **Next:** make the staged route cheaper per sample on Direct3D 11 (fewer passes an iteration, or more samples a
   pass) and its programs cheaper to compile (`hit` and `sample`, the largest), or share one reference between the WebGPU and compat legs, then rerun the repro. The tests, their samples and their limits stay as they are. A driver reset (nvlddmkm 153) at 06:03 local
   on 2026-11-15 came during the first of these runs.
@@ -39744,13 +40373,26 @@ voxel path tracer is excluded on this hardware (hardware check).
 - **Cause:** `imposterRingCode(imposterShader)` is a shader of its own; it never sees the pass context's patched shader.
 - **Until fixed:** biomes keeps `farRing: 'boards'` as the default.
 
-### Open 2026-11-29: the two ballistics kernels are listed as lazy files with no measurement (KB-SIZES-BALLISTICSROW1, scripts)
+### Fixed 2026-11-29: the sizes gate counted the soft bodies' shared-memory kernel in the base (KB-SIZES-SOFTSPLIT1, scripts)
+
+- **Repro:** `npm run quality -- --gate=sizes` on 64a73f3e05: `@margoengine/physics/soft base (without soft body
+  kernel ...)` 195,649 B against a 70,429 B ceiling.
+- **Cause:** 574a3609d9 added a second blueprint, `soft-threads-wasm`, which only a soft world with `threads` above 1
+  loads, and the split's chunk pattern (`scripts/lazy-files.js`, `LAZY_SPLITS`) matched `soft-wasm-` alone.
+- **Fixed:** the pattern takes both blueprints into the lazy part; the base measures 73,150 B.
+- **Regression:** `tests/lazy-split-blueprints.test.js`.
+
+### Fixed 2026-11-29: the two ballistics kernels were listed as lazy files with no measurement (KB-SIZES-BALLISTICSROW1, scripts)
 
 - **Repro:** `npm run quality -- --gate=sizes` on 7ac1cda645, or `node --test tests/sizes-page.test.js`:
   `packages/physics/dist/ballistics-kernel.wasm` and `ballistics-kernel-shared.wasm` have no row in
   `examples/package-benchmarks/results/entry-sizes.json`.
 - **Cause:** 83a9098c10 added the two kernels to `scripts/lazy-files.js` and committed no measurement. The fix is
   `node examples/package-benchmarks/entry-sizes.mjs` and `node scripts/basic-scene-network.mjs` on a full build.
+- **Fixed:** the two rows are in the record (each 28,293 B raw, 9,724 B gzip; the committed wasm, measured as
+  `entry-sizes.mjs` measures a file) and `site/sizes.html` is built from it. It stopped `npm run rebase:main` for any
+  branch touching a package manifest.
+- **Regression:** `tests/sizes-page.test.js`.
 
 ### Fixed 2026-11-29: an unmeasured lazy file stopped the size gate before it compared any budget (KB-QUALITY-SIZEBLIND1, scripts)
 
@@ -50571,7 +51213,11 @@ ring by coverage (`GrassScatter`) keeps each ring far to near instead, so a blad
 the order is by grid cell from the camera's cell, fixed at setup (4 B more per candidate, 64 ms for 1,000,000 cells).
 On a multisampled target those covered rings take alpha to coverage instead of blending, so a 4x meadow repeats bit for
 bit on NVIDIA too, where blending overlapping blades within one draw did not (KB-SCATTER-COVERREPEAT1, KB5700f);
-`node packages/scatter/test/grass-repeat.browser.mjs` checks four loads at 4x and at one sample.
+`node packages/scatter/test/grass-repeat.browser.mjs` checks four loads at 4x and at one sample. A camera-following
+`GrassScatter` also keeps each clump's blades as the camera moves: the blades take their seed from the clump's own
+world-cell hash, not from its float world position, which the moving grid centre rounds differently from cell to
+cell (KB-SCATTER-FOLLOWSEED1); `node packages/scatter/test/grass-dolly.browser.mjs` dollies a camera over calm grass
+and checks every clump's blade spines.
 
 ```ts
 import {Scatter} from 'margoengine/scatter';
