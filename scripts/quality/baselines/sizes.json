@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22313717,
+  "total": 22316214,
   "history": [
     {
       "date": "2026-10-24",
@@ -16500,6 +16500,12 @@
       "commit": "cosserat-rod",
       "reason": "new entry @margoengine/physics/cosserat-rod (CosseratRod, the strand solver's extensible, shearable Cosserat rod set up from a rod's words, SOFT-02 item 5): measured 9,973 B gzip, of which the strand solver it wraps is 9,457 (a shared chunk in the build); ceiling 10,272 (+3 %).",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "HEAD",
+      "reason": "FIRE-04 face-by-face loading of structures (faces and faceLoads)",
+      "grew": 1
     }
   ],
   "items": {
@@ -17384,7 +17390,7 @@
     "@margoengine/physics/drainage-fog": 8025,
     "@margoengine/physics/earth": 3456,
     "@margoengine/physics/entry": 14608,
-    "@margoengine/physics/explosive": 23897,
+    "@margoengine/physics/explosive": 26394,
     "@margoengine/physics/falling": 8954,
     "@margoengine/physics/flame-emission": 2885,
     "@margoengine/physics/flight": 12898,

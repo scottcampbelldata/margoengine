@@ -3,7 +3,9 @@
 // positive-phase impulse that arrives in it (the closed-form Friedlander integral between the step's start and end, so a
 // step's length does not change the total), times its box's area seen from the charge, along the line from the charge, at
 // its box's centre, through `bodyImpulses`; a breakable target takes the same impulse as an impact. `pressureAt` gives the
-// overpressure anywhere at any time for sound and camera shake (SOUND-01, PA-66).
+// overpressure anywhere at any time for sound and camera shake (SOUND-01, PA-66). A structure (BREAK-02) that publishes its
+// exposed faces in a `'<id>:faces'` field has those bodies loaded face by face instead (face-load.ts), and reads each face's
+// load back from the blast's `'<id>:faceLoads'` field.
 import type { Vec3 } from '@margoengine/math';
 import { MargoError } from '@margoengine/math/errors';
 import { atan2, hypot, pow } from '@margoengine/math/pinned';
@@ -34,6 +36,7 @@ import {
   triplePointHeight,
 } from './blast.js';
 import { freeAirEquivalent } from './charge.js';
+import { type FaceWave, faceImpulse, facePressure, faceWave } from './face-load.js';
 import { invalidExplosive } from './errors.js';
 import { EXPLOSION_WORDS, type ImpactTarget } from './solver.js';
 
@@ -58,6 +61,41 @@ export interface BlastParams {
   readonly groundHeight?: number | null;
 }
 
+/**
+ * Words of a face in a structure's `'<id>:faces'` field (layout {@link FACE_LAYOUT}, f64): the body row it belongs to, its
+ * centre (3), its outward unit normal (3), its area m^2, its envelope's id, the envelope's height H, its width W across the
+ * blast and its depth along it, m. A row whose body row is below 0 or whose area is 0 is empty.
+ */
+export const FACE_WORDS = 12;
+/** The layout version of a faces field. */
+export const FACE_LAYOUT = 1;
+/**
+ * Words of a face's load in the blast's `'<id>:faceLoads'` field (layout {@link FACE_LOAD_LAYOUT}, f64), one row per face
+ * row of the faces fields in the order given: the net pressure at the step's end, Pa (positive inward); the inward impulse
+ * this step, N s (applied to the face's body by the blast); the world time the first wave reached it, s (-1 before); and
+ * the highest pressure so far, Pa.
+ */
+export const FACE_LOAD_WORDS = 4;
+/** The layout version of a face loads field. */
+export const FACE_LOAD_LAYOUT = 1;
+
+/** The descriptor of the `'<id>:faces'` field a structure with id `id` writes its exposed faces to. */
+export function facesField(id: string): FieldDescriptor {
+  return {
+    name: `${id}:faces`,
+    kind: 'surfaceSampleSet',
+    quantity: 'face body row, centre, outward normal, area, envelope id, height, width and depth',
+    unit: '1, m, 1, m^2, 1, m, m, m',
+    centring: 'particle',
+  };
+}
+
+/** What a {@link BlastSolver} is built with, beyond the explosions it reads. */
+export interface BlastOptions {
+  /** The faces fields of the structures it loads face by face (default none; see {@link facesField}). */
+  readonly faces?: FieldDescriptor | readonly FieldDescriptor[];
+}
+
 /** Slots of a charge and body's delivered impulse: a vector for the incident wave, one for the ground-reflected wave. */
 const SLOTS = 6;
 
@@ -72,6 +110,8 @@ interface Wave {
 export interface BlastCounts {
   /** Body loads applied in all (one a body a charge a step that had impulse). */
   readonly loads: number;
+  /** Face loads applied in all (one a face a charge a step that had impulse). */
+  readonly faceLoads: number;
   /** The total impulse given to bodies so far, N s. */
   readonly impulse: number;
 }
@@ -91,15 +131,42 @@ export class BlastSolver implements Solver<BlastParams> {
   private negative = true;
   private groundHeight: number | null = 0;
   private loads = 0;
+  private faceCount = 0;
   private total = 0;
+  /** The faces fields read, and the face loads written (null without faces). */
+  readonly facesFields: readonly FieldDescriptor[];
+  readonly faceLoadsField: FieldDescriptor | null;
+  private faceLoads: Region | null = null;
+  /** The impulse each charge has delivered to each face so far, N s (charges by faces). */
+  private faceDelivered: Region | null = null;
+  private faceRows = 0;
 
-  /** @param explosions - the `explosionsField` of the ExplosionSolver whose charges make the blasts. */
+  /**
+   * @param explosions - the `explosionsField` of the ExplosionSolver whose charges make the blasts.
+   * @param options - the structures' faces fields it loads face by face.
+   */
   constructor(
     readonly explosions: FieldDescriptor,
     readonly id = 'blast',
+    options: BlastOptions = {},
   ) {
     if (!explosions || explosions.kind !== 'particleSet' || !explosions.name.endsWith(':explosions'))
       throw invalidExplosive("A BlastSolver reads an ExplosionSolver's explosionsField; pass it.");
+    const faces = options.faces === undefined ? [] : Array.isArray(options.faces) ? options.faces : [options.faces];
+    for (const f of faces as readonly FieldDescriptor[])
+      if (!f || f.kind !== 'surfaceSampleSet' || !f.name.endsWith(':faces'))
+        throw invalidExplosive("faces must be structures' faces fields ('<id>:faces'); make them with facesField(id).");
+    this.facesFields = faces as readonly FieldDescriptor[];
+    this.faceLoadsField =
+      faces.length > 0
+        ? {
+            name: `${id}:faceLoads`,
+            kind: 'surfaceSampleSet',
+            quantity: 'face net pressure, inward impulse this step, arrival time and peak pressure',
+            unit: 'Pa, N s, s, Pa',
+            centring: 'particle',
+          }
+        : null;
   }
 
   describe(): SolverDescription {
@@ -111,6 +178,8 @@ export class BlastSolver implements Solver<BlastParams> {
         { field: this.explosions, access: 'read' },
         { field: BODIES_FIELD, access: 'read' },
         { field: BODY_IMPULSES_FIELD, access: 'accumulate' },
+        ...this.facesFields.map((field) => ({ field, access: 'read' as const })),
+        ...(this.faceLoadsField ? [{ field: this.faceLoadsField, access: 'write' as const }] : []),
       ],
     };
   }
@@ -149,6 +218,28 @@ export class BlastSolver implements Solver<BlastParams> {
     if (ground !== null && !Number.isFinite(ground))
       throw invalidExplosive(`Ground height must be a finite number of metres, or null for none; got ${ground}.`);
     this.groundHeight = ground;
+    // One face load row a face row of every faces field, in order.
+    let faceRows = 0;
+    for (const field of this.facesFields) {
+      const facePort = host.port(field.name);
+      if (!facePort || facePort.region.type !== 'f64' || facePort.region.layout !== FACE_LAYOUT)
+        throw invalidExplosive(
+          `Add the structure that writes ${field.name} (f64, layout ${FACE_LAYOUT}) to the world before the BlastSolver.`,
+        );
+      faceRows += Math.floor(facePort.region.byteLength / 8 / FACE_WORDS);
+    }
+    this.faceRows = faceRows;
+    if (this.faceLoadsField) {
+      this.faceLoads = host.allocate('blast-face-loads', Math.max(1, faceRows) * FACE_LOAD_WORDS * 8, 'f64', FACE_LOAD_LAYOUT);
+      new Float64Array(host.memory.buffer, this.faceLoads.byteOffset, this.faceLoads.byteLength / 8).fill(-1);
+      const loads = new Float64Array(host.memory.buffer, this.faceLoads.byteOffset, this.faceLoads.byteLength / 8);
+      for (let i = 0; i < loads.length; i += FACE_LOAD_WORDS) {
+        loads[i] = 0;
+        loads[i + 1] = 0;
+        loads[i + 3] = 0;
+      }
+      this.faceDelivered = host.allocate('blast-face-delivered', Math.max(1, charges * faceRows) * 8, 'f64', 1);
+    }
   }
 
   private live(): SolverHost {
@@ -201,6 +292,27 @@ export class BlastSolver implements Solver<BlastParams> {
     const impulses = new Float64Array(host.memory.buffer, this.impulses!.byteOffset, this.impulses!.byteLength / 8);
     impulses.fill(0);
     const delivered = new Float64Array(host.memory.buffer, this.delivered!.byteOffset, this.delivered!.byteLength / 8);
+    // The structures' faces, and the bodies they cover: those load through their faces, not their boxes.
+    const faceArrays: Float64Array[] = [];
+    const faced = new Set<number>();
+    for (const field of this.facesFields) {
+      const region = context.inputs.get(field.name)?.region;
+      if (!region || region.type !== 'f64' || region.layout !== FACE_LAYOUT)
+        throw new MargoError('state', `The blast needs ${field.name} (f64, layout ${FACE_LAYOUT}); add its structure.`);
+      const words = new Float64Array((region.memory ?? host.memory).buffer, region.byteOffset, region.byteLength / 8);
+      faceArrays.push(words);
+      for (let f = 0; f + FACE_WORDS <= words.length; f += FACE_WORDS)
+        if (words[f]! >= 0 && words[f + 7]! > 0) faced.add(words[f]!);
+    }
+    const faceLoads = this.faceLoads
+      ? new Float64Array(host.memory.buffer, this.faceLoads.byteOffset, this.faceLoads.byteLength / 8)
+      : null;
+    if (faceLoads)
+      for (let i = 0; i < faceLoads.length; i += FACE_LOAD_WORDS) {
+        faceLoads[i] = 0;
+        faceLoads[i + 1] = 0;
+      }
+    const tops = faceArrays.length > 0 ? BlastSolver.envelopeTops(faceArrays) : null;
     for (let o = 0; o + EXPLOSION_WORDS <= rows.length; o += EXPLOSION_WORDS) {
       const time = rows[o + 3]!;
       if (!(time < end) || rows[o + 5]! <= 0) continue;
@@ -211,12 +323,13 @@ export class BlastSolver implements Solver<BlastParams> {
       // Past the reach's arrival and both phases, nothing is left to apply.
       if (start - time > far.arrival + far.duration + Math.max(far.negativeDuration, far.reflectedNegativeDuration))
         continue;
+      if (faceLoads) this.loadFaces(o / EXPLOSION_WORDS, src, energy, time, start, end, faceArrays, tops!, faceLoads, bodies, impulses);
       const found = this.physics!.intersectAabb(
         [src[0] - reach, src[1] - reach, src[2] - reach],
         [src[0] + reach, src[1] + reach, src[2] + reach],
       );
       for (const body of found) {
-        if (body.type !== 'dynamic' || body.colliders.length === 0) continue;
+        if (body.type !== 'dynamic' || body.colliders.length === 0 || faced.has(body.row)) continue;
         const row = body.row;
         if (row * BODY_WORDS + 16 >= bodies.length || !(bodies[row * BODY_WORDS + 16]! > 0)) continue;
         const min = [Infinity, Infinity, Infinity],
@@ -298,6 +411,122 @@ export class BlastSolver implements Solver<BlastParams> {
   }
 
   /**
+   * Each envelope's top, m: its highest roof face (a face whose normal is within 60 degrees of up), else its highest face
+   * centre plus half its height.
+   */
+  private static envelopeTops(faceArrays: readonly Float64Array[]): Map<number, number> {
+    const roofs = new Map<number, number>(),
+      walls = new Map<number, number>();
+    for (const words of faceArrays)
+      for (let f = 0; f + FACE_WORDS <= words.length; f += FACE_WORDS) {
+        if (!(words[f]! >= 0 && words[f + 7]! > 0)) continue;
+        const env = words[f + 8]!,
+          y = words[f + 2]!;
+        if (words[f + 5]! > 0.5) roofs.set(env, Math.max(roofs.get(env) ?? -Infinity, y));
+        else walls.set(env, Math.max(walls.get(env) ?? -Infinity, y + words[f + 9]! / 2));
+      }
+    for (const [env, y] of walls) if (!roofs.has(env)) roofs.set(env, y);
+    return roofs;
+  }
+
+  /**
+   * Loads the structures' faces with charge `charge` (at `src`, of `energy` J, gone off at `time`) over the step from `start`
+   * to `end`: each face's wave by face-load.ts, its impulse so far less what was delivered applied to its body inward at its
+   * centre, and its row of the face loads.
+   */
+  private loadFaces(
+    charge: number,
+    src: Vec3,
+    energy: number,
+    time: number,
+    start: number,
+    end: number,
+    faceArrays: readonly Float64Array[],
+    tops: Map<number, number>,
+    faceLoads: Float64Array,
+    bodies: Float32Array,
+    impulses: Float64Array,
+  ): void {
+    const host = this.live();
+    const ambient = this.air.pressure ?? 101325;
+    const c0 = Math.sqrt(1.4 * 287.05 * (this.air.temperature ?? 288.15));
+    const delivered = new Float64Array(
+      host.memory.buffer,
+      this.faceDelivered!.byteOffset,
+      this.faceDelivered!.byteLength / 8,
+    );
+    let index = 0;
+    for (const words of faceArrays)
+      for (let f = 0; f + FACE_WORDS <= words.length; f += FACE_WORDS, index++) {
+        const row = words[f]!,
+          area = words[f + 7]!;
+        if (!(row >= 0 && area > 0)) continue;
+        const slot = charge * this.faceRows + index;
+        if (slot >= delivered.length) continue;
+        const c: Vec3 = [words[f + 1]!, words[f + 2]!, words[f + 3]!];
+        const n: Vec3 = [words[f + 4]!, words[f + 5]!, words[f + 6]!];
+        const H = words[f + 9]!,
+          W = words[f + 10]!,
+          depth = words[f + 11]!;
+        const d: Vec3 = [c[0] - src[0], c[1] - src[1], c[2] - src[2]];
+        const r = hypot(d[0], d[1], d[2]);
+        if (!(r > 0)) continue;
+        const cos = -(n[0] * d[0] + n[1] * d[1] + n[2] * d[2]) / r;
+        // Where the face's wave starts: a face toward the charge at its centre; one along the wave at its near edge, half
+        // its span nearer; one turned away (a rear wall) at the envelope's back top edge, the wave then crossing its height.
+        let distance = r,
+          span = 0;
+        if (cos <= 0) {
+          if (cos < -0.5) {
+            const top = tops.get(words[f + 8]!) ?? c[1];
+            distance = hypot(d[0], top - src[1], d[2]);
+            span = Math.max(0, top - c[1]) * 2;
+          } else {
+            span = depth;
+            distance = Math.max(r - depth / 2, r * 1e-3);
+          }
+        }
+        const point = blastAt(energy, distance, this.air);
+        if (point.overpressure < this.threshold) continue;
+        const wave: FaceWave = faceWave(point, cos, H, W, span, ambient, c0);
+        const since = end - time - point.arrival;
+        const target = area * faceImpulse(wave, since);
+        const dj = target - delivered[slot]!;
+        delivered[slot] = target;
+        const out = index * FACE_LOAD_WORDS;
+        if (since > 0) {
+          const pressure = facePressure(wave, since);
+          faceLoads[out] = faceLoads[out]! + pressure;
+          const arrived = time + point.arrival;
+          if (faceLoads[out + 2]! < 0 || arrived < faceLoads[out + 2]!) faceLoads[out + 2] = arrived;
+          // The step's highest pressure: at its end, at the wave's arrival, and for a face along the wave where its span's
+          // average peaks (once the wave has crossed it, or the positive phase has passed, whichever is first), if inside.
+          let peak = pressure;
+          const from = start - time - point.arrival;
+          for (const at of [0, Math.min(wave.crossing, point.duration)])
+            if (at > from && at <= since) peak = Math.max(peak, facePressure(wave, at));
+          if (peak > faceLoads[out + 3]!) faceLoads[out + 3] = peak;
+        }
+        if (dj === 0) continue;
+        faceLoads[out + 1] = faceLoads[out + 1]! + dj;
+        // Pressure pushes inward, against the outward normal, at the face's centre.
+        const j: Vec3 = [-n[0] * dj, -n[1] * dj, -n[2] * dj];
+        const at = row * BODY_WORDS,
+          w = row * IMPULSE_WORDS;
+        if (at + 9 >= bodies.length || w + 5 >= impulses.length) continue;
+        const arm: Vec3 = [c[0] - bodies[at + 7]!, c[1] - bodies[at + 8]!, c[2] - bodies[at + 9]!];
+        impulses[w] = impulses[w]! + j[0];
+        impulses[w + 1] = impulses[w + 1]! + j[1];
+        impulses[w + 2] = impulses[w + 2]! + j[2];
+        impulses[w + 3] = impulses[w + 3]! + (arm[1] * j[2] - arm[2] * j[1]);
+        impulses[w + 4] = impulses[w + 4]! + (arm[2] * j[0] - arm[0] * j[2]);
+        impulses[w + 5] = impulses[w + 5]! + (arm[0] * j[1] - arm[1] * j[0]);
+        this.faceCount++;
+        this.total += Math.abs(dj);
+      }
+  }
+
+  /**
    * The impulse, N s, a wave has given a box of half extents `half` by `since` seconds after the detonation (diffraction and
    * drag loading). The faces it meets take the side-on pressure (positive phase, then negative), plus the reflected excess
    * over side-on at each face's angle of incidence until that face clears, 4 S / ((1 + S / G) c0) with S and G the smaller
@@ -342,23 +571,45 @@ export class BlastSolver implements Solver<BlastParams> {
 
   exportPorts(tick: number): readonly Port[] {
     this.live();
-    return [{ field: BODY_IMPULSES_FIELD.name, region: this.impulses!, tick, cell: [0, 0, 0] }];
+    const ports: Port[] = [{ field: BODY_IMPULSES_FIELD.name, region: this.impulses!, tick, cell: [0, 0, 0] }];
+    if (this.faceLoadsField && this.faceLoads)
+      ports.push({ field: this.faceLoadsField.name, region: this.faceLoads, tick, cell: [0, 0, 0] });
+    return ports;
   }
 
   importPorts(_tick: number): void {}
 
   stateRegions(): readonly Region[] {
     this.live();
-    return [this.impulses!, this.delivered!];
+    return [
+      this.impulses!,
+      this.delivered!,
+      ...(this.faceLoads ? [this.faceLoads] : []),
+      ...(this.faceDelivered ? [this.faceDelivered] : []),
+    ];
   }
 
   extraState(): readonly Region[] {
     return [];
   }
 
+  /**
+   * Face `index`'s load (its row across the faces fields in order): the net pressure at the last step's end, Pa; the inward
+   * impulse that step, N s; the time the first wave reached it, s (-1 before); and the highest pressure so far, Pa.
+   * @throws MargoError (`unsupported`) for an index outside the faces.
+   */
+  faceLoad(index: number): readonly [pressure: number, impulse: number, arrival: number, peak: number] {
+    const host = this.live();
+    if (!this.faceLoads || !(Number.isInteger(index) && index >= 0 && index < this.faceRows))
+      throw invalidExplosive(`Face index must be a whole number from 0 to ${this.faceRows - 1}; got ${index}.`);
+    const loads = new Float64Array(host.memory.buffer, this.faceLoads.byteOffset, this.faceLoads.byteLength / 8);
+    const o = index * FACE_LOAD_WORDS;
+    return [loads[o]!, loads[o + 1]!, loads[o + 2]!, loads[o + 3]!];
+  }
+
   /** The work so far. */
   get counts(): BlastCounts {
-    return { loads: this.loads, impulse: this.total };
+    return { loads: this.loads, faceLoads: this.faceCount, impulse: this.total };
   }
 
   /**

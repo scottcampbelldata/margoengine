@@ -125,5 +125,24 @@ export {
   SURFACE_BURST_FACTOR,
   triplePointHeight,
 } from './blast.js';
-export { type BlastCounts, type BlastParams, BlastSolver } from './blast-solver.js';
+export {
+  type BlastCounts,
+  type BlastOptions,
+  type BlastParams,
+  BlastSolver,
+  FACE_LAYOUT,
+  FACE_LOAD_LAYOUT,
+  FACE_LOAD_WORDS,
+  FACE_WORDS,
+  facesField,
+} from './blast-solver.js';
+export {
+  type FaceWave,
+  faceImpulse,
+  facePressure,
+  faceWave,
+  reflectedSoundSpeed,
+  shockSpeed,
+  sideDragCoefficient,
+} from './face-load.js';
 export { MILD_STEEL_PLATE, type PlatePerforation, platePerforation } from './plate.js';

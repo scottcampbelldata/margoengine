@@ -30,7 +30,12 @@ export const BOUNCE: {
 
 export interface BlastCounts {
     readonly loads: number;
+    readonly faceLoads: number;
     readonly impulse: number;
+}
+
+export interface BlastOptions {
+    readonly faces?: FieldDescriptor | readonly FieldDescriptor[];
 }
 
 export interface BlastParams {
@@ -62,7 +67,9 @@ export interface BlastPoint {
 export class BlastSolver implements Solver<BlastParams> {
     readonly explosions: FieldDescriptor;
     readonly id: string;
-    constructor(explosions: FieldDescriptor, id?: string);
+    readonly facesFields: readonly FieldDescriptor[];
+    readonly faceLoadsField: FieldDescriptor | null;
+    constructor(explosions: FieldDescriptor, id?: string, options?: BlastOptions);
     describe(): SolverDescription;
     init(host: SolverHost, params: BlastParams): void;
     step(context: StepContext, _dt: number): void;
@@ -70,6 +77,7 @@ export class BlastSolver implements Solver<BlastParams> {
     importPorts(_tick: number): void;
     stateRegions(): readonly Region[];
     extraState(): readonly Region[];
+    faceLoad(index: number): readonly [pressure: number, impulse: number, arrival: number, peak: number];
     get counts(): BlastCounts;
     pressureAt(point: Vec3, time: number): number;
 }
@@ -290,11 +298,29 @@ export interface Explosive {
     readonly gurney?: number;
 }
 
+export const FACE_LAYOUT = 1;
+
+export const FACE_LOAD_LAYOUT = 1;
+
+export const FACE_LOAD_WORDS = 4;
+
+export const FACE_WORDS = 12;
+
 export const FIREBALL_TEMPERATURE = 5000;
 
 export const FRAGMENT_SHAPE = 2.91;
 
 export const FRAGMENT_WORDS = 8;
+
+export interface FaceWave {
+    readonly point: BlastPoint;
+    readonly facing: boolean;
+    readonly cr: number;
+    readonly cd: number;
+    readonly clearing: number;
+    readonly share: number;
+    readonly crossing: number;
+}
 
 export interface Firing {
     readonly muzzleVelocity: number;
@@ -542,6 +568,14 @@ export function dynamicPressure(p: number, ambient?: number): number;
 
 export function energyBudget(energy: number, depth?: number, options?: GroundOptions, aboveGround?: boolean): EnergyBudget;
 
+export function faceImpulse(w: FaceWave, t: number): number;
+
+export function facePressure(w: FaceWave, t: number): number;
+
+export function faceWave(point: BlastPoint, cos: number, height: number, width: number, span: number, ambient: number, c0: number): FaceWave;
+
+export function facesField(id: string): FieldDescriptor;
+
 export function fireGun(options: GunOptions): Firing;
 
 export function fireball(tnt: number, temperature?: number): {
@@ -591,6 +625,8 @@ export function rebound(v: readonly [number, number, number], n: readonly [numbe
 
 export function reflectedOverpressure(p: number, ambient?: number): number;
 
+export function reflectedSoundSpeed(p: number, ambient: number, c0: number): number;
+
 export function reflectionCoefficient(p: number, alpha: number, ambient?: number): number;
 
 export function ringFragmentCount(radius: number, density: number, strainRate: number, fractureEnergy: number): number;
@@ -616,6 +652,10 @@ export function scaledOverpressure(Z: number): number;
 export function scaledTriplePoint(charge: number, range: number): number;
 
 export function seismographShare(blast?: SeismographBlast): number;
+
+export function shockSpeed(p: number, ambient: number, c0: number): number;
+
+export function sideDragCoefficient(q: number): number;
 
 export function sphereDrag(m: number): number;
 

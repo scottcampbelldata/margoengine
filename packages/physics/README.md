@@ -10110,6 +10110,29 @@ phase's cubic underpressure (`reflected` gives a square-on face's). `impulseSoFa
 what has arrived so far. A charge at or under the ground blasts as a free-air charge of `freeAirEquivalent(budget)` (twice
 its air energy), and that matches Ford et al.'s field-measured surface-burst impulse to 12 %.
 
+A structure (BREAK-02) that publishes its exposed faces loads face by face instead of as a box. It writes `facesField(id)`
+(`'<id>:faces'`, f64, `FACE_WORDS` 12 a face: body row, centre, outward normal, area, envelope id, envelope height H,
+width W across the blast, depth along it). Give the field to the blast and add the structure to the world first:
+
+```js
+import { BlastSolver, ExplosionSolver, facesField } from '@margoengine/physics/explosive';
+
+const source = new ExplosionSolver('charge');
+const blast = new BlastSolver(source.explosionsField, 'blast', { faces: facesField('house') });
+console.log(blast.faceLoadsField?.name); // 'blast:faceLoads'
+```
+
+Each face follows UFC 3-340-02's procedure as Karlos and Solomos (JRC 2013) restate it:
+- A face toward the charge takes its oblique reflection, relieved over the clearing time 4 S / ((1 + R) Cr) to Ps + Cd q.
+  Cr is the sound speed behind the reflected shock, from Rankine-Hugoniot (within 1.5 % of UFC's chart).
+- A face along the wave takes Ps + Cd q (UFC's roof and side drag, -0.4 to -0.2), averaged over the span it crosses.
+- A rear face loads from the envelope's back top edge.
+- Every face takes the negative phase.
+
+The blast applies each face's inward impulse to its body at the face's centre. `blast.faceLoad(i)` and the
+`'<id>:faceLoads'` field (`FACE_LOAD_WORDS` 4 a face) give its net pressure, the impulse that step, its arrival and its
+peak. `faceWave`, `faceImpulse` and `facePressure` give one face's load on its own.
+
 Reflection at an angle. `reflectionCoefficient(p, alpha)` is the reflected over side-on overpressure for a shock meeting a
 face at angle of incidence `alpha` (radians from the face's normal). It comes from two-shock theory where the reflection is
 regular, which matches UFC 3-340-02's chart within 5 % with nothing fitted. `machTransition(p)` is where the reflection turns
