@@ -3847,3 +3847,12 @@ The measured repose and snow runout cases, reciprocal water and dynamic body con
 
 The row stays REOPENED at four points.
 
+#### LIFE-06 four-point pass
+
+- Point 5 (`1caf33aa92`). `packages/physics/tests/coupling/rider-seat.test.js` checks load equilibrium, independent implicit impulses, reciprocal momentum, damping and numerical dissipation, and equivalent support phases at widely separated ticks. Late contact refusal preserves the full accepted batch. `packages/physics/rider-seat-kernel/src/tests.rs` also checks the tiny positive rider-mass limit and rejection before publication.
+- Point 6 (`1caf33aa92`). The same coupling tests step and replay 2,048 heterogeneous seated pairs and compare every accepted row after restore. They cover signed field placement, three presentation cadences and exact replay across plain and shared world memory. The ordered native SIMD solve uses one participant.
+- Point 7 (`1caf33aa92`). `packages/physics/tests/rider-seat-film.browser.mjs` renders a procedural horse and a 70 kg canvas test load. The load lowers the saddle by 15.356 mm. The separation of saddle and load changes by 20.709 mm between compression and rebound. WebGPU and WebGL2 each reproduce their pixels and accepted state after hold, restore and rewind, with final state hash `d776ba455c4e71e8`.
+- Point 8 (`1caf33aa92`). The [mounted-seat limits](limits.md#mounted-seat-dynamics-life-06) record the supported vertical model, illustrative parameters and analytic evidence. They specify the single-participant solve, the procedural film fixture and the lack of independently measured validation of rider response.
+
+Measured load response, articulated rider motion, mount integration and production shot evidence stay open. The row stays REOPENED at four points.
+
