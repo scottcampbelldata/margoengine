@@ -205,7 +205,7 @@ export function sceneLink(source: GLSLProgramSource): GLSLSceneLink | undefined 
 ${lines}
 ${sets(false)}${copy}${kept.map((k) => `let margoKept_${k}=${k};\n`).join('')}${main}();
 ${clipOf('margoClip')}${kept.map((k) => `${k}=margoKept_${k};\n`).join('')}${sets(true)}${main}();
-${clipOf('margoPrevious')}return MargoVelocity(margoClip,margoPrevious);
+${clipOf('margoPrevious')}return MargoVelocity(margoClip,margoPrevious,vec4f(0));
 }
 `;
     },

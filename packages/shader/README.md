@@ -1003,7 +1003,10 @@ console.log(picking.rawOf(hit) === mesh);
   frame's value of any uniform your move reads beside it. The velocity pass draws with `depthCompare: 'equal'` against
   your vertex entry's depth, so compute the position there with the same expression `margoVelocity` uses
   (`camera.viewProjection * mesh.world * vec4f(p, 1)`) and declare it `@invariant`, as `MargoVelocity` does: WGSL lets
-  two programs round the same expression differently otherwise (WGSL 12.10), and a pixel then gets no motion. Then `taa.add(raw)`: opaque meshes with the entry draw their
+  two programs round the same expression differently otherwise (WGSL 12.10), and a pixel then gets no motion. The motion itself is taken from both positions relative to this frame's eye (TAA's `relative` matrices, in
+  `margoBefore.relativeCurrent`, `relativePrevious` and `origin`), so a still mesh 1.6 km from the origin reads no motion
+  from float32 rounding; `margoVelocity` fills `MargoVelocity`'s `current` for you. A GLSL material's velocity uses its
+  own matrices and the raster position, so it keeps that rounding far from the origin. Then `taa.add(raw)`: opaque meshes with the entry draw their
   motion into TAA's velocity pass, with last frame kept per TAA view. Without the entry nothing changes.
 
 ```ts

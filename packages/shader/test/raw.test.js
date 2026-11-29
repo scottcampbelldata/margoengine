@@ -1329,7 +1329,7 @@ test('TAA velocity draws only opaque meshes with velocityEntry, with last frame 
   assert.match(module[2].code, /@vertex fn moved/);
   const befores = (log) =>
     named(log, 'writeBuffer')
-      .filter((c) => c[3].length === 144 * 2)
+      .filter((c) => c[3].length === 288 * 2)
       .map((c) => floats(c[3]));
   assert.equal(befores(first).length, 1, 'one opted-in opaque mesh');
   assert.equal(befores(first)[0][33], 0, 'no last frame yet: no motion');
@@ -1351,6 +1351,74 @@ test('TAA velocity draws only opaque meshes with velocityEntry, with last frame 
   const freed = h.gpu.record(() => raw.releaseVelocity(key));
   assert.equal(named(freed, 'destroy').length, 2, 'the camera block and the one mesh block');
   assert.throws(() => material({ velocityEntry: 'missing' }), /has no @vertex fn missing/);
+});
+
+// KB-SHOT-SUBVEL1: a raw mesh's motion came from world-space float32 view-projections, whose translation rounds by about
+// the eye's distance from the origin, so a still surface 1.6 km out read false motion as the camera moved. The motion is
+// now taken relative to this frame's eye with TAA's relative matrices; the clip position keeps the world matrices.
+test('raw TAA velocity is taken relative to the eye, so a still mesh far from the origin reads no rounding motion', () => {
+  const code = `${shader}
+@vertex fn moved(a:Attributes)->MargoVelocity {return margoVelocity(a.position,a.position);}`,
+    h = harness(),
+    raw = RawShaders.attach(h.engine),
+    own = material({ vertexShader: code, velocityEntry: 'moved' });
+  raw.add(new RawMesh({ material: own, attributes: quad() }));
+  const vertex = own.code('vertex');
+  assert.match(vertex, /relativeCurrent\*vec4f\(\(mesh\.world\*vec4f\(position,1\)\)\.xyz-margoBefore\.origin\.xyz,1\)/);
+  assert.match(vertex, /relativePrevious\*vec4f\(\(margoBefore\.world\*vec4f\(before,1\)\)\.xyz-margoBefore\.origin\.xyz,1\)/);
+  assert.match(vertex, /MargoVelocity\(camera\.viewProjection\*mesh\.world\*vec4f\(position,1\)/, 'clip keeps the depth-equal expression');
+  // A camera 1.6 km out, moving 13 mm a frame past a still point 3 m ahead.
+  const f = Math.fround,
+    eye = [1600.37, 2.11, 1600.73],
+    eyeBefore = [eye[0] - 0.013, eye[1], eye[2]],
+    near = 0.1,
+    far = 2000,
+    t = 1 / Math.tan(0.5),
+    aspect = 16 / 9;
+  // Looking down -z: view = translate(-eye); projection (WebGPU depth 0 to 1), column-major.
+  const projection = [t / aspect, 0, 0, 0, 0, t, 0, 0, 0, 0, far / (near - far), -1, 0, 0, (far * near) / (near - far), 0];
+  const viewProjection = (e, o = [0, 0, 0]) => {
+    const m = projection.slice(),
+      d = [o[0] - e[0], o[1] - e[1], o[2] - e[2]];
+    for (let r = 0; r < 4; r++) m[12 + r] = projection[r] * d[0] + projection[4 + r] * d[1] + projection[8 + r] * d[2] + projection[12 + r];
+    return m;
+  };
+  const origin = eye.map(f),
+    rows = new Float32Array(36),
+    relative = new Float32Array(36);
+  rows.set(viewProjection(eye), 0);
+  rows.set(viewProjection(eyeBefore), 16);
+  rows.set([1920, 1080, 1, 0], 32);
+  relative.set(viewProjection(eye, origin), 0);
+  relative.set(viewProjection(eyeBefore, origin), 16);
+  relative.set([...origin, 1], 32);
+  const key = {},
+    velocity = () =>
+      h.gpu.record(() => {
+        h.frame();
+        const pass = h.gpu.encoder.beginRenderPass({ colorAttachments: [] });
+        raw.drawVelocity(pass, { context: h.view.c, camera: rows, relative, key });
+        pass.end();
+      });
+  velocity();
+  const before = floats(named(velocity(), 'writeBuffer').find((c) => c[3].length === 288 * 2)[3]);
+  assert.deepEqual(before.slice(36, 68), [...relative.slice(0, 32)], "TAA's relative matrices");
+  assert.deepEqual(before.slice(68, 71), [...origin], 'the origin');
+  // The fragment's motion in pixels, the shader's float32 arithmetic emulated term by term.
+  const apply = (m, v, g = f) =>
+    [0, 1, 2, 3].map((r) => g(g(g(g(m[r] * v[0]) + g(m[4 + r] * v[1])) + g(m[8 + r] * v[2])) + g(m[12 + r] * v[3])));
+  const uv = (c) => [c[0] / c[3] * 0.5 + 0.5, -c[1] / c[3] * 0.5 + 0.5];
+  const pixels = (a, b) => Math.hypot((a[0] - b[0]) * 1920, (a[1] - b[1]) * 1080);
+  const point = [f(1600.52), f(1.4), f(1597.73), 1],
+    exact = pixels(uv(apply(viewProjection(eye), point, Number)), uv(apply(viewProjection(eyeBefore), point, Number)));
+  const local = [f(point[0] - before[68]), f(point[1] - before[69]), f(point[2] - before[70]), 1];
+  const now = pixels(
+    uv(apply(before.slice(36, 52), local)),
+    uv(apply(before.slice(52, 68), local)),
+  );
+  const world = pixels(uv(apply(rows.slice(0, 16), point)), uv(apply(rows.slice(16, 32), point)));
+  assert.ok(Math.abs(now - exact) < 1e-3, `relative motion ${now} px against exact ${exact} px`);
+  assert.ok(Math.abs(world - exact) > 10 * Math.abs(now - exact), `world-space motion ${world} px was the bug`);
 });
 
 test('depthCompare, depthBias, depthBiasSlopeScale, alphaToCoverage and subtractive blending reach the pipeline; live', () => {

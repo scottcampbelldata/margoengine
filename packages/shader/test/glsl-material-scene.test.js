@@ -256,7 +256,8 @@ test("velocity: a second run of main with last frame's matrices and the named un
     /margoNow_viewMatrix=camera\.view;[\s\S]*margoNow_viewMatrix=camera\.view;/,
     "the view stays this frame's: last frame's projection takes the camera's move",
   );
-  assert.match(entry, /return MargoVelocity\(margoClip,margoPrevious\);/);
+  // The GLSL entry runs the user's own projection, so its current position is the raster one (w 0).
+  assert.match(entry, /return MargoVelocity\(margoClip,margoPrevious,vec4f\(0\)\);/);
   assert.match(
     code,
     /fn margoBeforeProjection\(\)->mat4x4f\{return margoBefore\.viewProjection\*margoViewInverse\(\);\}/,

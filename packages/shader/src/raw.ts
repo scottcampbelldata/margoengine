@@ -279,16 +279,20 @@ const captureId = (code: string): number => {
   return id;
 };
 // A velocity module's additions: last frame's view-projection, world matrix and time, the vertex helper, and the fragment
-// that writes TAA's motion (current minus previous position in uv, and the previous depth) as its own pass does.
-const velocityPrelude = `struct MargoBefore { viewProjection:mat4x4f, world:mat4x4f, time:f32, valid:f32 }
+// that writes TAA's motion (current minus previous position in uv, and the previous depth) as its own pass does. The
+// motion is taken from both positions relative to this frame's eye (TAA's `relative` matrices and origin), so a still
+// mesh far from the world origin reads no motion from the float32 rounding of the matrices' translation
+// (KB-SHOT-SUBVEL1); `clip` keeps the world matrices for the depth test against the vertex entry. A `current` with w 0
+// (the GLSL entry, which runs the user's own projection) falls back to the raster position.
+const velocityPrelude = `struct MargoBefore { viewProjection:mat4x4f, world:mat4x4f, time:f32, valid:f32, relativeCurrent:mat4x4f, relativePrevious:mat4x4f, origin:vec4f }
 @group(0) @binding(2) var<uniform> margoBefore:MargoBefore;
-struct MargoVelocity { @builtin(position) @invariant clip:vec4f, @location(0) previous:vec4f }
-fn margoVelocity(position:vec3f,before:vec3f)->MargoVelocity {return MargoVelocity(camera.viewProjection*mesh.world*vec4f(position,1),margoBefore.viewProjection*margoBefore.world*vec4f(before,1));}
+struct MargoVelocity { @builtin(position) @invariant clip:vec4f, @location(0) previous:vec4f, @location(1) current:vec4f }
+fn margoVelocity(position:vec3f,before:vec3f)->MargoVelocity {return MargoVelocity(camera.viewProjection*mesh.world*vec4f(position,1),margoBefore.relativePrevious*vec4f((margoBefore.world*vec4f(before,1)).xyz-margoBefore.origin.xyz,1),margoBefore.relativeCurrent*vec4f((mesh.world*vec4f(position,1)).xyz-margoBefore.origin.xyz,1));}
 `;
 const velocityFragment = `
 struct MargoMotion { @location(0) velocity:vec4f, @location(1) depth:f32 }
 @fragment fn margoVelocityFragment(i:MargoVelocity)->MargoMotion {var o:MargoMotion;o.velocity=vec4f(0,0,0,1);o.depth=-1;
-  if(i.previous.w>0&&margoBefore.valid>0){let margoDepth=i.previous.z/i.previous.w;o.velocity=vec4f(i.clip.xy/camera.resolution-(i.previous.xy/i.previous.w*vec2f(0.5,-0.5)+0.5),select(0.0,log2(margoDepth),margoDepth>0),1);o.depth=margoDepth;}return o;}
+  if(i.previous.w>0&&margoBefore.valid>0){let margoDepth=i.previous.z/i.previous.w;let margoNow=select(i.clip.xy/camera.resolution,i.current.xy/i.current.w*vec2f(0.5,-0.5)+0.5,i.current.w>0);o.velocity=vec4f(margoNow-(i.previous.xy/i.previous.w*vec2f(0.5,-0.5)+0.5),select(0.0,log2(margoDepth),margoDepth>0),1);o.depth=margoDepth;}return o;}
 `;
 // The pick pass reads no part of the caller's fragment stage: a mesh's ID covers its whole shape.
 const pickFragment = '@fragment fn margoPick()->@location(0) u32 {return mesh.pickId;}\n';
@@ -2028,7 +2032,7 @@ export class RawShaders implements EnginePlugin {
   private readonly inverse = new Float64Array(16);
   /** TAA velocity state per TAA view: its camera block, last frame's time and each mesh's last world matrix. */
   private readonly velocityStates = new Map<object, VelocityState>();
-  private readonly beforeData = new Float32Array(36);
+  private readonly beforeData = new Float32Array(72);
   private capture?: RawCapture;
   /** Camera blocks per capture pass of this frame's encoder, and the encoder they were written for. */
   private readonly captureCameras: GPUBuffer[] = [];
@@ -2393,6 +2397,8 @@ export class RawShaders implements EnginePlugin {
       this.velocityStates.set(frame.key, (state = { camera: this.cameraBuffer(device), frame: 0, meshes: new Map() }));
     state.frame++;
     const rows = frame.camera,
+      // TAA's camera-relative matrices and eye (TAAVelocityFrame.relative, KB-SHOT-SUBVEL1).
+      relative = (frame as { relative?: Float32Array }).relative,
       now = rows.subarray(0, 16),
       token = this.nextPass(),
       draws: { mesh: RawMesh; pipeline: GPURenderPipeline; gpu: MaterialGpu; call: number[]; group: GPUBindGroup }[] =
@@ -2416,7 +2422,7 @@ export class RawShaders implements EnginePlugin {
         m?.before.destroy();
         const before = device.createBuffer({
           label: 'shader:raw:before',
-          size: 144,
+          size: 288,
           usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
         });
         m = {
@@ -2438,6 +2444,16 @@ export class RawShaders implements EnginePlugin {
       d.set(valid ? m.world : world, 16);
       d[32] = valid ? state.time! : time!;
       d[33] = +valid;
+      // Both frames' view-projections relative to this frame's eye, and the eye (TAAVelocityFrame.relative); the world
+      // matrices and origin 0 from a frame without them.
+      if (relative?.length === 36) {
+        d.set(relative.subarray(0, 32), 36);
+        d.set(relative.subarray(32, 35), 68);
+      } else {
+        d.set(rows.subarray(0, 32), 36);
+        d[68] = d[69] = d[70] = 0;
+      }
+      d[71] = 1;
       device.queue.writeBuffer(m.before, 0, d);
       m.world.set(world);
       m.frame = state.frame;

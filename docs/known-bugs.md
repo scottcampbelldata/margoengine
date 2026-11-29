@@ -1383,9 +1383,15 @@ both registry mirrors and the snapshot fingerprint.
   sub-frames median 3.08 to 0.02 px, 98 to 0.3 percent, so 8 and 64 now agree (10 to 60 m: 3 to 4 percent either way,
   as before at 8). Regression tests: `packages/taa/test/relative.test.js` and
   `packages/headless/tests/look-relative.test.js` (float32 shader and matrix maths against the float64 camera).
-- **Still open:** `@margoengine/shader/raw`'s `margoVelocity` takes the current position from the rasterized fragment
-  and projects the previous one with the world matrix, so a raw mesh far from the origin keeps the old error; moving it
-  to `frame.relative` needs a varying for the current position in its `MargoVelocity` struct.
+- **Raw shaders, fixed the same day:** `@margoengine/shader/raw`'s `margoVelocity` took the current position from the
+  rasterized fragment and projected the previous one with the world matrix. `MargoVelocity` now carries a `current`
+  varying, and both positions are projected relative to this frame's eye with `frame.relative` (in `margoBefore`:
+  `relativeCurrent`, `relativePrevious`, `origin`); `clip` keeps the world expression for the depth-equal test. A still
+  point 3 m ahead of a camera 1.6 km out moving 13 mm a frame: 0.0136 px of false motion to 4e-6 px (float32 shader
+  maths emulated). Regression test: `packages/shader/test/raw.test.js` ("relative to the eye"). The GLSL entry
+  (`margoGLSLVelocity`) runs the user's own `projectionMatrix * viewMatrix * modelMatrix`, so it keeps world-space
+  matrices and the raster position (`current.w` 0): a GLSL raw mesh far from the origin keeps the old error, listed in
+  `docs/limits.md`.
 - **Rail-line look after the fix (still scene):** shimmerMoving early 0.934 to 0.842 percent, mid 0.644 to 0.503
   (bound 0.5): the change in near grass coverage with camera position (KB-LOOK-TV-POOLFAILS1) remains.
 
