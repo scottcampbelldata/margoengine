@@ -11,28 +11,28 @@
         {
           "time": 0,
           "position": [
-            -350.23,
+            -452.697,
             1.7,
-            294.916
+            479.939
           ],
           "target": [
-            -448.718,
+            -450.614,
             2,
-            421.023
+            419.972
           ],
           "fov": 9.42
         },
         {
           "time": 4.916666666666667,
           "position": [
-            -352.07,
+            -452.565,
             1.7,
-            297.222
+            476.992
           ],
           "target": [
-            -451.282,
+            -449.386,
             2,
-            418.977
+            420.028
           ],
           "fov": 9.42,
           "ease": "smoothstep"
@@ -47,7 +47,7 @@
     "kind": "long",
     "scene": "fauld-countryside",
     "seconds": 4.916666666666667,
-    "about": "fr103 09 The rescue (@margoengine/scenes/fauld-countryside): Women in headscarves at a WVS van in the damaged street, 60 m | 85 mm, slow push | winter; overcast (fallback until people: a tea urn and blankets on a trestle by the van)",
+    "about": "fr103 09 The rescue (@margoengine/scenes/fauld-countryside): The damaged street at 60 m: a WVS van, a tea urn and folded blankets on a trestle beside it | 85 mm, slow push | winter; overcast",
     "page": {
       "path": "packages/scenes/test/fauld-still.html",
       "query": {
@@ -56,7 +56,7 @@
         "sky": "overcast",
         "focus": "-450,420",
         "stop": "8",
-        "focusDistance": "156.5"
+        "focusDistance": "58.7"
       },
       "engine": "fauldStill.engine",
       "ground": "fauldStill.height",
@@ -80,7 +80,7 @@
         2,
         420
       ],
-      "size": 47
+      "size": 18
     }
   }
 }

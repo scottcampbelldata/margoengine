@@ -11,28 +11,28 @@
         {
           "time": 0,
           "position": [
-            -1116.033,
-            1.7,
-            39.951
+            -1175.078,
+            6.2,
+            174.901
           ],
           "target": [
-            -1121.639,
+            -1123.022,
             2,
-            -119.959
+            -120.564
           ],
           "fov": 9.42
         },
         {
           "time": 5.708333333333333,
           "position": [
-            -1116.033,
-            1.7,
-            39.951
+            -1175.078,
+            6.2,
+            174.901
           ],
           "target": [
-            -1104.367,
+            -1091.177,
             2,
-            -120.388
+            -114.617
           ],
           "fov": 9.42,
           "ease": "smoothstep"
@@ -47,7 +47,7 @@
     "kind": "long",
     "scene": "fauld-countryside",
     "seconds": 5.708333333333333,
-    "about": "fr043 04 Monday morning (@margoengine/scenes/fauld-countryside): Hanbury lane: a village woman wheels a bicycle past the Cock Inn, 80 m | 85 mm, pan with her | day; low sun (fallback until people: Hanbury from the lane at 300 m, cottages and the Cock Inn under trees)",
+    "about": "fr043 04 Monday morning (@margoengine/scenes/fauld-countryside): Hanbury from the lane at 300 m: cottages and the Cock Inn under bare trees, the empty lane crossing frame | 85 mm, pan 5 deg | day; low sun",
     "page": {
       "path": "packages/scenes/test/fauld-still.html",
       "query": {
@@ -56,7 +56,7 @@
         "sky": "lowSun",
         "focus": "-1120,-120",
         "stop": "8",
-        "focusDistance": "159.4"
+        "focusDistance": "299.7"
       },
       "engine": "fauldStill.engine",
       "ground": "fauldStill.height",

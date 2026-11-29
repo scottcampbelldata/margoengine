@@ -10,8 +10,10 @@
 // The blast rows (set margo:scenes/fauld-blast) take their film second, subject and aim from BLAST below, and frame the
 // whole column when the row's visual is the column: the lens is the row's own, or the longest band lens that holds the
 // column (its height and width at the shot's middle from BlastCloud, built packages) when the row's is too long.
-// Every camera is checked for a clear sight of its subject (fauld-sight.mjs) and turned or lifted until it has one;
-// tools/shot/fauld-sight.json records each row's turn, lift and measures (build:packages first; the asset library).
+// Every camera is checked for a clear sight of its subject (fauld-sight.mjs) and turned or lifted until it has one, and
+// when no turn or lift clears it from the row's distance it steps in towards the subject; a row that still cannot see
+// its subject stops the generator. tools/shot/fauld-sight.json records each row's distance, turn, lift and measures
+// (build:packages first; the asset library).
 // It also writes packages/scenes/test/fauld-blast-ground.json: the OS Terrain 50 ground under every blast camera key
 // (--dem=<grid .f32>, default the asset library's dem/os-terrain-50/fauld_sk12_sk23.f32 beside the Projects folder),
 // which the scenes test reads to keep each blast camera clear under the cloud deck (the grid is not in the repository).
@@ -268,6 +270,11 @@ const HEIGHTS = {
 // Lifts in metres and turns in degrees, least first. Turns keep the camera in the south half (the sun behind or beside
 // it); a row that names where it stands turns at most 12 degrees.
 const LIFTS = [0, 0.5, 1.3, 2.5, 4.5, 8, 14, 22, 34];
+// The steps in towards the subject, as shares of the row's distance, farthest first, when no turn or lift clears the
+// camera there: a long lens below a rise sees nothing from any height the lifts reach (KB-SHOT-FAULDSIGHT1). None is
+// nearer than APPROACH_NEAREST metres.
+const APPROACH = [0.85, 0.7, 0.55, 0.45, 0.35, 0.27, 0.2, 0.15, 0.1],
+  APPROACH_NEAREST = 20;
 const TURNS = [0, ...[6, 12, 18, 24, 30, 36, 42, 48, 60, 72, 84, 96, 108, 120, 132, 144].flatMap((k) => [k, -k])];
 // Inside the wooded crater of today the trees are what the shot is about: they may stand between and about the camera,
 // though not against the lens, over the near foreground (a fifth of the way) or filling the middle of the frame.
@@ -412,36 +419,54 @@ for (const r of parse(csv)) {
   // Under an overcast sky there is no sun to keep behind the camera: any side of the subject will do.
   const sunless = ['overcast', 'grey', 'rain', 'snow', 'mist'].includes(b ? 'overcast' : skyOf(r.look)),
     turns = sunless ? [...TURNS, 156, -156, 168, -168, 180] : TURNS;
-  let best;
-  search: for (const lift of LIFTS)
-    for (const [d, turn] of steps.flatMap((d) => turns.map((turn) => [d, turn]))) {
-      const bearing = home + (turn * Math.PI) / 180;
-      if (
-        b?.bearing !== undefined
-          ? Math.abs(turn) > 12
-          : !sunless && (bearing < 0.1 * Math.PI || bearing > 0.9 * Math.PI)
-      )
-        continue;
-      const keys = move(bearing, lift, d),
-        [first, last] = keys.map((k) => world(k, sizeAt(d))),
-        near = [
-          ...(await scene.near(first.position[0], first.position[2], d)),
-          ...(await scene.near(last.position[0], last.position[2], d)),
-        ],
-        { clearance } = clearestShot(
-          [keys],
-          () => [first, middle(first, last), last],
-          {
-            ground: scene.ground,
-            occluders: [...new Set(near)],
-          },
-          b ? {} : eraOf(r) === 'today' && what === 'crater' ? WOODED : OPEN,
-        );
-      // Among views that stay blocked, a lift has to earn its height: a hundredth of a penalty point a metre.
-      const score = clearance.penalty + lift / 100;
-      if (clearance.clear || !best || score < best.score) best = { keys, turn, lift, distance: d, clearance, score };
-      if (clearance.clear) break search;
-    }
+  // The first clear camera over the distances given (each lift, then each turn), else the least blocked.
+  const search = async (distances, nested) => {
+    let best;
+    const order = nested
+      ? distances.flatMap((d) => LIFTS.map((lift) => [lift, d]))
+      : LIFTS.flatMap((lift) => distances.map((d) => [lift, d]));
+    for (const [lift, d] of order)
+      for (const turn of turns) {
+        const bearing = home + (turn * Math.PI) / 180;
+        if (
+          b?.bearing !== undefined
+            ? Math.abs(turn) > 12
+            : !sunless && (bearing < 0.1 * Math.PI || bearing > 0.9 * Math.PI)
+        )
+          continue;
+        const keys = move(bearing, lift, d),
+          [first, last] = keys.map((k) => world(k, sizeAt(d))),
+          near = [
+            ...(await scene.near(first.position[0], first.position[2], d)),
+            ...(await scene.near(last.position[0], last.position[2], d)),
+          ],
+          { clearance } = clearestShot(
+            [keys],
+            () => [first, middle(first, last), last],
+            {
+              ground: scene.ground,
+              occluders: [...new Set(near)],
+            },
+            b ? {} : eraOf(r) === 'today' && what === 'crater' ? WOODED : OPEN,
+          );
+        // Among views that stay blocked, a lift has to earn its height: a hundredth of a penalty point a metre.
+        const score = clearance.penalty + lift / 100;
+        if (clearance.clear || !best || score < best.score) best = { keys, turn, lift, distance: d, clearance, score };
+        if (clearance.clear) return best;
+      }
+    return best;
+  };
+  let best = await search(steps, false);
+  // Blocked from the row's distance at every turn and lift: step in towards the subject, the farthest clear one first.
+  if (!best.clearance.clear) {
+    const nearer = APPROACH.map((f) => Math.round(f * dist)).filter((d) => d >= APPROACH_NEAREST && d < Math.min(...steps));
+    const stepped = nearer.length ? await search(nearer, true) : undefined;
+    if (stepped?.clearance.clear) best = stepped;
+  }
+  if (!best.clearance.clear)
+    throw new Error(
+      `${r.id}: no camera sees its subject (${what}) from ${dist} m in to ${APPROACH_NEAREST} m at any turn or lift: ${JSON.stringify(best.clearance)}`,
+    );
   const [[pos0, tgt0], [pos1, tgt1]] = best.keys,
     measure = (v) => (Number.isFinite(v) ? Math.round(v * 1000) / 1000 : null),
     size = sizeAt(best.distance),

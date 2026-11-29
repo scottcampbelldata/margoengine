@@ -47,7 +47,7 @@
     "kind": "long",
     "scene": "fauld-countryside",
     "seconds": 5.416666666666667,
-    "about": "fr041 04 Monday morning (@margoengine/scenes/fauld-countryside): A farm hand leads cattle across the yard, small at 120 m | 85 mm, pan with him | day; low sun (fallback until people: cattle grazing the frosty field below the farm)",
+    "about": "fr041 04 Monday morning (@margoengine/scenes/fauld-countryside): The farm below the ridge on a frosty morning, small at 120 m: the yard, rimed hedges, smoke from the farmhouse chimney | 85 mm, pan 5 deg | day; low sun",
     "page": {
       "path": "packages/scenes/test/fauld-still.html",
       "query": {

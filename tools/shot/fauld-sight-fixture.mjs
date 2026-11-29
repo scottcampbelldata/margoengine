@@ -1,20 +1,31 @@
 // The evidence behind tests/fauld-shots-sight.test.js, for the three shots whose first cameras saw a trunk, grass and
-// leaves: the ground and the plants round each shot's blocked camera and its camera now.
+// leaves, and the five whose long lenses saw nothing from below the crater rim until the generator stepped in towards
+// the subject (KB-SHOT-FAULDSIGHT1): the ground and the plants round each shot's blocked camera and its camera now.
 //   node tools/shot/fauld-sight-fixture.mjs   after fauld-shots.mjs (build:packages first; the asset library)
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { fauldSight } from './fauld-sight.mjs';
 
-const BLOCKED = '505b2ff1f6'; // the commit that holds the blocked cameras
+// The commit that holds each shot's blocked camera.
+const BLOCKED = {
+  fr011: '505b2ff1f6',
+  fr031: '505b2ff1f6',
+  fr139: '505b2ff1f6',
+  fr073: '1cf99a0425',
+  fr108: '1cf99a0425',
+  fr114: '1cf99a0425',
+  fr136: '1cf99a0425',
+  fr146: '1cf99a0425',
+};
 const asset = (p) => fileURLToPath(new URL(`../../../../Assets/${p}`, import.meta.url));
 const sight = fauldSight({ library: asset('blender-library'), dem: asset('dem/os-terrain-50/fauld_sk12_sk23.f32') });
 const r1 = (v) => Math.round(v * 100) / 100;
 const out = {};
-for (const id of ['fr011', 'fr031', 'fr139']) {
+for (const id of Object.keys(BLOCKED)) {
   const path = `tools/shot/shots/fauld-${id}.json`,
     now = JSON.parse(readFileSync(path, 'utf8')),
-    before = JSON.parse(execFileSync('git', ['show', `${BLOCKED}:${path}`], { encoding: 'utf8' })),
+    before = JSON.parse(execFileSync('git', ['show', `${BLOCKED[id]}:${path}`], { encoding: 'utf8' })),
     scene = await sight(now.shot.page.query.era),
     cameras = {};
   for (const [name, shot] of Object.entries({ blocked: before, now })) {

@@ -25,7 +25,9 @@ const quantile = (values, q) => nearestRank(values, q * 100);
 /**
  * A model's cylinders at scale 1, from its vertices: a tree's trunk (their spread 0.3 to 1.5 m up) and its crown (from
  * the lowest of twenty height bands that spreads past three trunks), or one cylinder for a shrub. Radii are quantiles,
- * so a stray twig does not widen the whole cylinder.
+ * so a stray twig does not widen the whole cylinder. A low-poly trunk may have no vertex in that band (the library's
+ * oak, ash and birch are rings at 0 and about 2 m): the band then reaches out to the nearest vertex below and above it,
+ * the rings that bound the trunk's surface there (KB-SHOT-FAULDSIGHT1; an empty band once gave a trunk of no radius).
  */
 export function plantCylinders(positions, opacity, shrub) {
   let height = 0;
@@ -37,7 +39,14 @@ export function plantCylinders(positions, opacity, shrub) {
     return out;
   };
   if (shrub) return [{ bottom: 0, top: height, radius: quantile(radii(0, height), 0.75), opacity }];
-  const trunk = quantile(radii(0.3, 1.5), 0.9);
+  let below = 0,
+    above = height;
+  for (let i = 1; i < positions.length; i += 3) {
+    const y = positions[i];
+    if (y <= 0.3) below = Math.max(below, y);
+    if (y >= 1.5) above = Math.min(above, y);
+  }
+  const trunk = quantile(radii(below, above), 0.9);
   let base = height * 0.5;
   for (let k = 1; k < 20; k++) {
     const band = radii((k / 20) * height, ((k + 1) / 20) * height);

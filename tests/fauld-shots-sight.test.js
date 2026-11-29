@@ -1,11 +1,14 @@
 // The Fauld shot cameras see their subjects: three first looked at a hedge tree trunk a few metres off a long lens
-// (fr011), at nothing but grass over rising ground (fr031) and into leaves across the lens (fr139). The generator
-// (tools/shot/fauld-shots.mjs) turns or lifts each camera until `sightClearance` passes; this holds the shot files to it
-// over the recorded ground and plants (tools/shot/fauld-sight-fixture.mjs), and records the rows still blocked.
+// (fr011), at nothing but grass over rising ground (fr031) and into leaves across the lens (fr139), and five long
+// lenses 450 m off saw nothing from below the crater rim at any turn or lift (fr073, fr108, fr114, fr136, fr146,
+// KB-SHOT-FAULDSIGHT1). The generator (tools/shot/fauld-shots.mjs) turns or lifts each camera, then steps it in towards
+// the subject, until `sightClearance` passes, and stops on a row that never does; this holds the shot files to it over
+// the recorded ground and plants (tools/shot/fauld-sight-fixture.mjs).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { sightClearance } from '../packages/cameras/dist/clearance.js';
+import { plantCylinders } from '../tools/shot/fauld-sight.mjs';
 
 const json = (p) => JSON.parse(readFileSync(new URL(p, import.meta.url), 'utf8'));
 const fixture = json('./fixtures/fauld-sight.json');
@@ -28,7 +31,7 @@ function measure(shot, keys, { grid, occluders }, limits) {
     return low + (high - low) * (v - j);
   };
   const [tx, , tz] = shot.shot.subject.target,
-    height = { fr011: 25, fr031: 6, fr139: 6 }[shot.shot.id.slice(6)];
+    height = { fr011: 25, fr031: 6, fr139: 6, fr073: 6, fr108: 6, fr114: 6, fr136: 6, fr146: 6 }[shot.shot.id.slice(6)];
   const lift = (p) => [p[0], p[1] + ground(p[0], p[2]), p[2]];
   return keys.map((k) =>
     sightClearance(
@@ -51,6 +54,11 @@ for (const [id, limits] of [
   ['fr011', OPEN],
   ['fr031', OPEN],
   ['fr139', WOODED],
+  ['fr073', OPEN],
+  ['fr108', OPEN],
+  ['fr114', OPEN],
+  ['fr136', WOODED],
+  ['fr146', WOODED],
 ])
   test(`${id}: the blocked camera fails the sight check and the shot file's camera passes it`, () => {
     const shot = json(`../tools/shot/shots/fauld-${id}.json`),
@@ -63,14 +71,37 @@ for (const [id, limits] of [
     for (const c of measure(shot, shot.tracks[0].keys, now, limits)) assert.ok(c.clear, `${id}: ${JSON.stringify(c)}`);
   });
 
-test('every Fauld countryside, crater and blast row is sight checked, and the blocked rows are the known ones', () => {
+test('every Fauld countryside, crater and blast row is sight checked and sees its subject', () => {
   const report = json('../tools/shot/fauld-sight.json'),
     files = readdirSync(new URL('../tools/shot/shots/', import.meta.url)).flatMap(
       (f) => f.match(/^fauld-(fr\d+)\.json$/)?.[1] ?? [],
     ),
     known = readFileSync(new URL('../docs/known-bugs.md', import.meta.url), 'utf8');
   for (const id of Object.keys(report)) assert.ok(files.includes(id), `${id} has no shot file`);
-  const blocked = Object.keys(report).filter((id) => !report[id].clear);
-  assert.deepEqual(blocked, ['fr073', 'fr108', 'fr114', 'fr136', 'fr146']);
-  for (const id of blocked) assert.ok(known.includes(id), `${id} is blocked and not in docs/known-bugs.md`);
+  assert.ok(Object.keys(report).length >= 100, `${Object.keys(report).length} rows`);
+  assert.deepEqual(
+    Object.keys(report).filter((id) => !report[id].clear),
+    [],
+    'every camera has a clear sight of its subject',
+  );
+  // The five that stepped in from 450 m are still long-lens shots from well off, not close-ups.
+  for (const id of ['fr073', 'fr108', 'fr114', 'fr136', 'fr146']) assert.ok(report[id].distance >= 150, id);
+  assert.ok(known.includes('KB-SHOT-FAULDSIGHT1'));
+});
+
+// The library's oak, ash and birch trunks are seven-sided rings at 0 and about 2 m, so no vertex lies in the 0.3 to
+// 1.5 m band the trunk is measured over; the trunk's radius was then undefined and no tree trunk blocked a sight line.
+test('a low-poly trunk with no vertex 0.3 to 1.5 m up still gets its radius, from the rings round that band', () => {
+  const positions = [];
+  for (const [y, r] of [
+    [0, 0.5],
+    [2.1, 0.4],
+  ])
+    for (let k = 0; k < 7; k++) positions.push(r * Math.cos((k * 2 * Math.PI) / 7), y, r * Math.sin((k * 2 * Math.PI) / 7));
+  // A crown, 6 m wide, 3 to 12 m up.
+  for (let y = 3; y <= 12; y++) for (let k = 0; k < 8; k++) positions.push(3 * Math.cos(k), y, 3 * Math.sin(k));
+  const [trunk, crown] = plantCylinders(positions, 0.35, false);
+  assert.ok(trunk.radius >= 0.4 && trunk.radius <= 0.5, `trunk ${trunk.radius}`);
+  assert.ok(crown.radius > 2.5, `crown ${crown.radius}`);
+  assert.ok(Number.isFinite(trunk.top) && trunk.top > 0, `trunk top ${trunk.top}`);
 });

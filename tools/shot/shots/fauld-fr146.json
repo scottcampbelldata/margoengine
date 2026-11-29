@@ -11,28 +11,28 @@
         {
           "time": 0,
           "position": [
-            223.162,
-            1.7,
-            390.767
+            165.074,
+            35.7,
+            185.079
           ],
           "target": [
-            -2.522,
+            -1.194,
             2,
-            1.44
+            1.065
           ],
           "fov": 5.94
         },
         {
           "time": 5,
           "position": [
-            223.162,
-            1.7,
-            390.767
+            165.074,
+            35.7,
+            185.079
           ],
           "target": [
-            36.709,
+            17.387,
             2,
-            -20.964
+            -15.507
           ],
           "fov": 5.94,
           "ease": "smoothstep"
@@ -47,7 +47,7 @@
     "kind": "long",
     "scene": "fauld-crater",
     "seconds": 5,
-    "about": "fr146 13 The crater today (@margoengine/scenes/fauld-crater): A walker in modern clothes small at the wood's edge, far away | 200 mm, slow pan | frost; low sun (fallback until people: the empty path disappearing into the wood)",
+    "about": "fr146 13 The crater today (@margoengine/scenes/fauld-crater): The empty path disappearing into the wood by the crater, frost on the grass | 200 mm, slow pan | frost; low sun",
     "page": {
       "path": "packages/scenes/test/fauld-still.html",
       "query": {
@@ -56,7 +56,7 @@
         "sky": "lowSun",
         "focus": "0,0",
         "stop": "8",
-        "focusDistance": "446.2"
+        "focusDistance": "245.9"
       },
       "engine": "fauldStill.engine",
       "ground": "fauldStill.height",
@@ -80,7 +80,7 @@
         2,
         0
       ],
-      "size": 83
+      "size": 46
     }
   }
 }
