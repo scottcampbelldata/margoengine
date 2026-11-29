@@ -1,0 +1,65 @@
+<!doctype html><html><head><meta charset="utf-8"/><title>Scatter leaf light check</title><style>body{margin:0;background:#000}canvas{display:block;width:512px;height:512px}</style></head><body><canvas width="512" height="512"></canvas>
+<script type="module">
+// Two upright leaf cards under an attached Shadows, seen from +z (leaf-light.browser.mjs reads the canvas). The sun
+// stands 45 degrees up, behind the cards or on the viewer's side. A wall behind the right card shades it from the sun
+// behind; nothing shades the left one.
+import {waitForPipelines} from '/scripts/support/gpu-ready.js';
+import {Engine,Geometry,PbrMaterial,box} from '/packages/core/dist/index.js';
+import {Scatter} from '/packages/scatter/dist/index.js';
+import {Shadows} from '/packages/shadows/dist/index.js';
+import {readScatter} from '/packages/scatter/dist/read.js';
+const canvas=document.querySelector('canvas'),errors=[];
+const engine=await Engine.create(canvas,{backend:'webgpu',camera:{position:[0,1,9],target:[0,1,0],near:0.5,far:60}}),device=engine.gpu;
+engine.stop();
+engine.onError=(e)=>errors.push(String(e));
+device.addEventListener('uncapturederror',e=>errors.push(e.error.message));
+const shadows=Shadows.attach(engine,{distance:30,filter:'hard'});
+// Covers the right card's rays toward a sun behind it: a point (x, y, 0) is lit along (x, y + t, -t).
+const wall=engine.createMesh().setGeometry(box(2.4,2.8,0.1)).setPosition([1.5,4,-3]);
+shadows.add(wall);
+const positions=[],normals=[],indices=[],uvs=[];
+for(const x of [-1.5,1.5]){
+ const a=positions.length/3;
+ positions.push(x-0.8,0.2,0, x+0.8,0.2,0, x+0.8,1.8,0, x-0.8,1.8,0);
+ for(let i=0;i<4;i++)normals.push(0,0,1);
+ uvs.push(0,0,1,0,1,1,0,1);
+ indices.push(a,a+1,a+2,a,a+2,a+3);
+}
+const white=new Uint8Array(16).fill(255);
+// Scatter turns each instance about +Y by its own yaw. `axis` is where that turn puts the local x axis (read back from
+// the first draw, the same for one seed); the cards are turned back by it, so they face +z in the world.
+let axis;
+function cards(){
+ const [a,b]=axis??[1,0],turn=(v)=>v.map((_,i)=>i%3===0?a*v[i]+b*v[i+2]:i%3===2?-b*v[i-2]+a*v[i]:v[i]);
+ return new Geometry(turn(positions),turn(normals),indices);
+}
+let scatter,remove;
+const frame=async()=>{engine.render({delta:0});await device.queue.onSubmittedWorkDone();};
+async function draw(leaf){
+ remove?.();remove=undefined;scatter?.dispose();
+ scatter=Scatter.attach(engine,cards(),{count:1,area:[0.001,0.001],scale:[1,1],seed:3,lod:[40,45,50],lodFade:0,
+  material:new PbrMaterial({color:'#7aa84a',roughness:1}),textures:{uvs:new Float32Array(uvs),baseColor:{width:2,height:2,data:white},alphaCutoff:0.5},
+  ...(leaf?{}:{leafTransmission:false})});
+ remove=shadows.add(scatter,{castShadow:false});
+ await waitForPipelines(frame);
+ for(let i=0;i<3;i++)await frame();
+}
+window.check={
+ // `leaf` false turns leaf light off, true leaves scatter's default for cut-out cards; `sun` is the light's z.
+ async show(leaf,sun){
+  engine.lighting.direction.set([0,1,sun]);
+  device.pushErrorScope('validation');
+  if(!axis){
+   await draw(leaf);
+   const p=(await readScatter(engine,scatter,{pose:true})).rings[0].posed.positions,x=p[3]-p[0],z=p[5]-p[2],l=Math.hypot(x,z);
+   axis=[x/l,z/l];
+  }
+  await draw(leaf);
+  const e=await device.popErrorScope();if(e)errors.push(e.message);
+  return errors.splice(0);
+ },
+ // Where a world point lands on the canvas, 0..1 from the top left.
+ pixel([x,y,z]){const m=engine.camera.matrix,cx=m[0]*x+m[4]*y+m[8]*z+m[12],cy=m[1]*x+m[5]*y+m[9]*z+m[13],w=m[3]*x+m[7]*y+m[11]*z+m[15];return [cx/w*0.5+0.5,0.5-cy/w*0.5];},
+};
+window.ready=true;
+</script></body></html>

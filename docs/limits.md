@@ -13290,6 +13290,9 @@ ANGERS 2003), the transmitted albedo held to 1 less the albedo. On by default fo
 state an `alphaCutoff` above 0, and for the biome shrubs, ferns and palm fronds; off for closed crown lobes, cone skirts,
 bark and stone. Not modelled: sky light through a leaf, thickness or per-species spectra (conifer needles take the
 broadleaf value), a leaf's own scattering lobe. Under `Shadows` a pixel still makes one lookup, offset toward the sun.
+Occlusion inside a crown finer than the shadow map resolves is not modelled, so with the sun behind a forest its crowns
+flatten (KB-SCATTER-LEAFBACKLIT1). On the WebGL2 layer (ANGLE D3D11, RTX A6000) a card reads the same levels as on
+WebGPU (`packages/scatter/test/leaf-light.browser.mjs`); other ANGLE backends are not run.
 A shader whose plugin replaced core's `direct` draws none. Fixed for the scatter's life.
 Measured on the RTX A6000 (the biome look check's oak forest, median tree luma texture, floor 0.062): 0.0703 without
 shadows; under attached `Shadows` 0.0670 without the lobe and 0.0629 with it, so it still costs a little crown contrast.

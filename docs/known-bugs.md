@@ -194,8 +194,11 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Frames** (RTX A6000, WebGPU, the film's own stills, this change over ecd8c518b0): pixels changed by more than 8
   levels are 16.4 percent of the meadow, 8.5 of the climb and 2.4 of the distant trees; their linear luminance, median,
   0.0166 to 0.0387, 0.0193 to 0.0386 and 0.0238 to 0.0423. By eye the near crowns show green undersides and stand
-  apart; far stands change little. Not checked on the WebGL2 layer.
-- **Regression test:** `packages/scatter/test/leaf-transmission.test.js`.
+  apart; far stands change little. The frames are WebGPU's. On the WebGL2 layer (ANGLE D3D11, RTX A6000, 2026-11-29)
+  `packages/scatter/test/leaf-light.browser.mjs --compat` reads the same card levels as WebGPU: lit from behind 63 off
+  and 159 on, in a wall's shadow 63 both ways, seen from the sun's side 145 both ways.
+- **Regression test:** `packages/scatter/test/leaf-transmission.test.js`; on a real GPU, both backends,
+  `packages/scatter/test/leaf-light.browser.mjs`.
 - **Open weak spots:** conifer needles take the broadleaf transmittance, so the film's firs turn a warmer, lighter green
   than a subalpine fir's. The frames above were drawn by the shading normal, before KB-SCATTER-LEAFFACE1.
 
