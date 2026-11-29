@@ -3170,15 +3170,15 @@ both registry mirrors and the snapshot fingerprint.
     Sources as above: Catto, "Solver2D" (2024), for the relaxing pass that takes back the bias; Goldberg (1991) for the
     rounding of float32 sums.
 
-### Open 2026-11-29: hdr-window's atrium-stats.json holds only the peak the page ships (KB-DEMO-HDRSTATS1, demos)
+### Fixed 2026-11-29: hdr-window's atrium-stats.json had no generator (KB-DEMO-HDRSTATS1, demos)
 
-- **Repro:** `demos/hdr-window/source/atrium-stats.json` is `{"peak":9.243481249999999}`. It was restored for
-  KB-DEMO-SOURCEDATA1 from the built page, which carries only the field `scene.js` reads (`bakedStats.peak`); the
-  bundler left out any other field the file had.
-- **Cause:** 3eb5f2dd23 shipped the demo without the file, and no script in its source records how it was made
-  (`author-environment.mjs` does not write it), so the rest of its contents cannot be rebuilt.
-- **Left:** the demo builds and draws as shipped. Closing this needs the file's generator written into the demo's
-  source (the peak of `atrium.exr`, and whatever else the page should report), run, and checked against 9.2435.
+- **Repro (before):** `demos/hdr-window/source/atrium-stats.json` is the one figure the page reads (`bakedStats.peak`),
+  and no script in the demo's source recorded how it was made, so it could not be rebuilt.
+- **Cause:** 3eb5f2dd23 shipped the demo without the file and `author-environment.mjs` did not write it.
+- **Fix:** `author-environment.mjs` reads back the EXR it writes and writes `atrium-stats.json` with the peak scene-linear
+  Rec.709 luminance (the same rule as `scene.js`'s `peakLight`): 9.243481249999999, the shipped value exactly. The page
+  reads no other stat (`scene.js` uses `peak` only), so none was invented. Regression:
+  `tests/demo-source-data.test.js` runs the script in a copy of the folder and compares the file and the EXR's pixels.
 
 ### Fixed 2026-11-29: 46 web demos could not be rebuilt from source/: the data files their code names were missing (KB-DEMO-SOURCEDATA1, demos)
 

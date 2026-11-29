@@ -4,7 +4,8 @@
 // the very bytes the built page ships (Vite copies a ?url asset as is, under a content hash).
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, posix, resolve } from 'node:path';
 import test from 'node:test';
 
@@ -91,4 +92,25 @@ test('every demo with a source/ has one entry module, a Node bake or prepare scr
   // caustic-glass keeps its bake script, build-bakes.mjs, beside open.js; it was taken for a second entry.
   assert.ok(nodeTool(join(demos, 'caustic-glass', 'source', 'build-bakes.mjs')));
   assert.equal(entryOf(join(demos, 'caustic-glass')), 'open.js');
+});
+
+// KB-DEMO-HDRSTATS1: no script recorded how hdr-window's atrium-stats.json was made. author-environment.mjs now writes
+// it from the EXR it authors; run it in a copy of the source folder and hold the tracked file and picture to it.
+test('hdr-window author-environment.mjs writes the peak atrium-stats.json ships, from its own EXR', async (t) => {
+  const root = resolve(import.meta.dirname, '..'),
+    source = join(root, 'demos', 'hdr-window', 'source'),
+    dir = mkdtempSync(join(tmpdir(), 'hdr-stats-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  copyFileSync(join(source, 'author-environment.mjs'), join(dir, 'author-environment.mjs'));
+  execFileSync(process.execPath, [join(dir, 'author-environment.mjs')], {
+    env: { ...process.env, MARGO_ENGINE_CHECKOUT: root },
+    timeout: 60_000,
+  });
+  const made = JSON.parse(readFileSync(join(dir, 'atrium-stats.json'), 'utf8')),
+    shipped = JSON.parse(readFileSync(join(source, 'atrium-stats.json'), 'utf8'));
+  assert.deepEqual(made, shipped);
+  const { parseEXR } = await import('../packages/environment/dist/exr.js'),
+    mine = parseEXR(readFileSync(join(dir, 'atrium.exr'))),
+    theirs = parseEXR(readFileSync(join(source, 'atrium.exr')));
+  assert.deepEqual(mine.data, theirs.data);
 });

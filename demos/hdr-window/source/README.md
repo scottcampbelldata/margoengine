@@ -6,7 +6,7 @@ OpenEXR and Ultra HDR JPEG describe two encodings of the same original 288 × 14
 
 ## Rendering and source
 
-The installation, gallery, materials and environment field were authored for this exhibit. Margo Engine produces all displayed frames. `author-environment.mjs` samples the original procedural illumination field and writes OpenEXR through Margo. `author-gainmap.py` builds the gain map and losslessly repacks the EXR using the OpenEXR writer. OpenEXR, NumPy and Pillow are build-time tools for those assets.
+The installation, gallery, materials and environment field were authored for this exhibit. Margo Engine produces all displayed frames. `author-environment.mjs` samples the original procedural illumination field and writes OpenEXR through Margo. It then reads that file back and writes `atrium-stats.json`, the peak scene-linear Rec.709 luminance the WebGL2 route reports (it loads a prefiltered cube, so it has no image to measure). `author-gainmap.py` builds the gain map and losslessly repacks the EXR using the OpenEXR writer. OpenEXR, NumPy and Pillow are build-time tools for those assets.
 
 Native WebGPU decodes the EXR and builds the Margo environment. The WebGL2 route loads the same processed environment as a lossless Margo KTX2 cube from `atrium-ibl-packed.bin`. Both use the same cube resolution, IBL settings, source content and display grade. The 40,429-byte archive uses reversible byte-lane deltas and gzip. It reconstructs all 135,432 source KTX2 bytes exactly. The page preloads the relevant route's lighting asset when the HTML is parsed. The alternate JPEG is loaded and decoded at selection time on both paths.
 
