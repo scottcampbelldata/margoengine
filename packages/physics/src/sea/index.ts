@@ -1,7 +1,7 @@
 // `@margoengine/physics/sea`: the sea's surface and the water below it (SEA-02 of docs/physics-solvers.md), synthesised from
 // the wave solver's spectrum (`@margoengine/physics/waves`) and read by hulls, swimmers, kelp and spray through the
 // sea-surface contract of `@margoengine/math/fields`.
-export { SpectralSea, type SpectralSeaOptions } from './surface.js';
+export { SpectralSea, type SeaDebugOptions, type SpectralSeaOptions } from './surface.js';
 export { bodyWakes, type BodyWakeSea, type BodyWakes, type BodyWakesOptions } from './body-wakes.js';
 export { wakeSourceDepth, type WakeHeaveResonance } from './wake-source-depth.js';
 export { WakeBodySource, type WakeBodySourceParams, type WakeDisplacementBody } from './wake-body-source.js';

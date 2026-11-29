@@ -4294,6 +4294,13 @@ relation.
 - `refresh()` reads the spectrum again as the wave solver grows it; every wave keeps its phase, so the sea changes smoothly.
 - `current`: any flow field of water (a tide, a river) added to the waves; `density` comes with the spectrum (1000 fresh,
   1025 sea).
+- `debugRender(options?)`: debug lines for `@margoengine/physics/debug-view` (`view.add(sea)`): a square of the surface
+  as a grid at the heights `sample` gives (crests light blue, troughs dark blue) and arrows of the surface velocity at
+  every fourth point. Options and defaults: `time` (the latest time the sea was asked about), `centre` (`[0, 0]`),
+  `size` (four wavelengths of the largest wave), `lines` (33 a side), `exaggeration` (1) and `velocity` (1 s an
+  arrow; 0 for none).
+- Range: places within 1e9 m of the cell and times within 1e10 s (beyond, a coded error: move the cell for a larger
+  world); water under 1 mm deep holds no waves.
 
 ```ts
 import {SpectralSea} from 'margoengine/physics/sea';
@@ -4312,6 +4319,7 @@ const surface = sea.sample(10, 0, 3.5);
 console.log(Number.isFinite(surface.height), surface.normal[1] > 0); // true true
 console.log(sea.water.sample(10, 6, 0, 3.5).density); // 0: no water 6 m above the still level
 console.log(sea.pressure(10, -20, 0, 3.5) > 1025 * 9.81 * 19); // true: about 20 m of water above
+console.log(sea.debugRender({time: 3.5, lines: 9}).vertices.length); // 1026: 144 grid segments and 9 three-segment arrows, 6 numbers each
 ```
 
 ### Wakes: the water a hull pushes (`WakeSolver`, `@margoengine/physics/sea`)

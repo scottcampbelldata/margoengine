@@ -31,6 +31,15 @@ export const SUBMERGED_WAKE_LAYOUT = 1;
 
 export const SUBMERGED_WAKE_WORDS = 5;
 
+export interface SeaDebugOptions {
+    readonly time?: number;
+    readonly centre?: readonly [number, number];
+    readonly size?: number;
+    readonly lines?: number;
+    readonly exaggeration?: number;
+    readonly velocity?: number;
+}
+
 export class SpectralSea implements SeaSurface {
     readonly cell: FlowCell;
     readonly water: SeaWater;
@@ -43,6 +52,7 @@ export class SpectralSea implements SeaSurface {
     waveComponents(t: number, out: Float32Array): number;
     refresh(): this;
     sample(x: number, z: number, t: number, out?: SeaSurfaceSample): SeaSurfaceSample;
+    debugRender(options?: SeaDebugOptions): LoadLines;
 }
 
 export interface SpectralSeaOptions {

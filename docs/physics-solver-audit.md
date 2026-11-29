@@ -2637,6 +2637,11 @@ live in two packages and take different inputs. The rows' evidence files were ch
   a derived bound (6 * 2^-53 of the phase's terms) of a double-double reference out to 1e9 m and 1e10 s in deep and 12 m
   water; 125 seas (Hs 0 to 30 m, Tp 1 to 30 s, depth 1 mm to deep) finite everywhere with their waves holding the
   spectrum's m0 to 1e-12; the dispersion relation to 1e-14 and the group velocity to 1e-14 down to 1e-30 m; refusals.
+- **Extras: the debug view (2026-11-29).** `SpectralSea.debugRender(options?)` draws a square of the surface at a time as a
+  grid at the heights `sample` gives (crests and troughs in the wake's colours) and arrows of the surface velocity, and
+  plugs into `@margoengine/physics/debug-view` with `view.add(sea)` (its default time is the latest one the sea was asked
+  about, so a world's step shows); options are refused with the coded error (`tests/sea-debug.test.js`). With the quick
+  start, the three.js note and `examples/ocean.html` already on main, the extras are met.
 - **Still open for point 2:** crest heights (linear crests are low against measured ones; needs the second-order tier of
   point 1, Forristall 2000 is the published bar), slope statistics (Cox and Munk 1954 need waves shorter than the wave
   solver's 1 Hz grid edge, which the drawn FFTOcean holds but this sea does not), and a spectrum grown by the wave

@@ -44,6 +44,7 @@ import { MargoError } from '@margoengine/math/errors';
 import { DEFAULT_GRAVITY, gravityMagnitude } from '@margoengine/math/gravity';
 import { cos, exp, sin } from '@margoengine/math/pinned';
 import { philox } from '@margoengine/math/random';
+import { LineSink, type LoadLines } from '../loads/debug-lines.js';
 import { bandWidth, oneLessExp, wavenumber } from '../waves/spectral.js';
 
 const TWO_PI = 6.283185307179586;
@@ -60,6 +61,30 @@ const FARTHEST = 1e9,
 const WAVE_DEPTH = 1e-3;
 /** The random-number stream of the waves' phases (an id of its own among the world's streams). */
 const PHASE_STREAM = 0x5ea02;
+
+// The debug view's colours: crests and troughs as the wake's (WakeSolver.debugRender), the surface velocity in orange.
+const CREST = [0.4, 0.9, 1, 1] as const,
+  TROUGH = [0.15, 0.3, 0.9, 1] as const,
+  FLOW = [1, 0.6, 0.15, 1] as const;
+
+/** What {@link SpectralSea.debugRender} draws: a square of the surface and its velocity. Every field has a default. */
+export interface SeaDebugOptions {
+  /** The time drawn, s. Default: the latest time the sea was asked about (0 before any), so a world's step shows. */
+  readonly time?: number;
+  /** The square's centre [x, z], m from the sea's cell. Default [0, 0]. */
+  readonly centre?: readonly [number, number];
+  /** The square's side, m, above 0. Default four wavelengths of the sea's largest wave (100 m for a flat sea). */
+  readonly size?: number;
+  /** Lines a side, a whole number 2 to 256. Default 33. */
+  readonly lines?: number;
+  /** Height exaggeration, 1 to 1000. Default 1 (true heights). */
+  readonly exaggeration?: number;
+  /**
+   * Seconds of the surface's velocity each arrow shows (an arrow at every fourth point, from the surface along the
+   * water's velocity there, current included), 0 to 1000; 0 draws none. Default 1.
+   */
+  readonly velocity?: number;
+}
 
 /** Options of {@link SpectralSea}. */
 export interface SpectralSeaOptions {
@@ -149,6 +174,8 @@ export class SpectralSea implements SeaSurface {
   private waterDensity = 0;
   private readonly flow: FlowSample = { velocity: [0, 0, 0], density: 0, temperature: 0 };
   private readonly patches: readonly SeaPatch[];
+  // The latest time the sea was asked about: the debug view's default time.
+  private latest = 0;
   private readonly local = {
     height: 0,
     slope: [0, 0] as [number, number],
@@ -225,6 +252,7 @@ export class SpectralSea implements SeaSurface {
   /** Height of the surface at (x, z) at time `t`, m: the sum of the waves alone. */
   elevation(x: number, z: number, t: number): number {
     within(x, 0, z, t);
+    this.latest = t;
     let h = 0;
     for (let n = 0; n < this.count; n++)
       h += this.amp[n]! * cos(turn(this.kx[n]! * x + this.kz[n]! * z - this.omega[n]! * t + this.phase[n]!));
@@ -238,6 +266,7 @@ export class SpectralSea implements SeaSurface {
    */
   pressure(x: number, y: number, z: number, t: number): number {
     within(x, y, z, t);
+    this.latest = t;
     if (!(this.waterDensity > 0)) return 0;
     const deep = !(this.depth < Infinity),
       // Below the bottom (a body dug into the sea floor) the waves' factor is the bottom's, so it stays finite.
@@ -384,6 +413,7 @@ export class SpectralSea implements SeaSurface {
     const s = out ?? { height: 0, normal: [0, 1, 0], velocity: [0, 0, 0], current: [0, 0, 0], depth: 0, density: 0 },
       deep = !(this.depth < Infinity);
     within(x, 0, z, t);
+    this.latest = t;
     let h = 0,
       dx = 0,
       dz = 0,
@@ -431,6 +461,72 @@ export class SpectralSea implements SeaSurface {
     s.depth = this.depth;
     s.density = this.waterDensity;
     return s;
+  }
+
+  /**
+   * Debug lines for `@margoengine/physics/debug-view` (`view.add(sea)`): a square of the surface at a time as a grid of
+   * lines at the heights `sample` gives (crests light blue, troughs dark blue), and an arrow of the water's surface
+   * velocity at every fourth point. Draws what the sea answers, so a hull's patch (a wake) shows on it too.
+   * @throws MargoError (code 'state', help link physics-sea) for options out of range, or a square or time beyond the
+   * sea's range.
+   */
+  debugRender(options: SeaDebugOptions = {}): LoadLines {
+    const { time = this.latest, centre = [0, 0], lines = 33, exaggeration = 1, velocity = 1 } = options ?? {};
+    let size = options?.size;
+    if (size === undefined) {
+      let largest = 0,
+        k = 0;
+      for (let n = 0; n < this.count; n++)
+        if (this.amp[n]! > largest) {
+          largest = this.amp[n]!;
+          k = this.k[n]!;
+        }
+      size = k > 0 ? (4 * TWO_PI) / k : 100;
+    }
+    if (!(Number.isInteger(lines) && lines >= 2 && lines <= 256))
+      throw seaError(`A sea debug view draws 2 to 256 lines a side (got ${lines}); pass a whole number or leave it out.`);
+    if (!(exaggeration >= 1 && exaggeration <= 1000))
+      throw seaError(`A sea debug exaggeration is 1 to 1000 (got ${exaggeration}); pass one or leave it out.`);
+    if (!(velocity >= 0 && velocity <= 1000))
+      throw seaError(`A sea debug velocity is 0 to 1000 seconds an arrow (got ${velocity}); pass one, 0 for none.`);
+    if (!(size > 0 && size <= FARTHEST))
+      throw seaError(`A sea debug square's side is above 0 and at most ${FARTHEST} m (got ${size}); pass one or leave it out.`);
+    if (!(Number.isFinite(centre?.[0]) && Number.isFinite(centre?.[1])))
+      throw seaError('A sea debug square has a finite centre [x, z]; pass one or leave it out.');
+    const step = size / (lines - 1),
+      x0 = centre[0] - size / 2,
+      z0 = centre[1] - size / 2;
+    // Check the whole square and the time before sampling, so a refused view draws nothing.
+    within(x0, 0, z0, time);
+    within(x0 + size, 0, z0 + size, time);
+    const height = new Float64Array(lines * lines),
+      flow = new Float64Array(3 * lines * lines),
+      at: SeaSurfaceSample = { height: 0, normal: [0, 1, 0], velocity: [0, 0, 0], current: [0, 0, 0], depth: 0, density: 0 };
+    for (let j = 0; j < lines; j++)
+      for (let i = 0; i < lines; i++) {
+        const s = this.sample(x0 + i * step, z0 + j * step, time, at),
+          p = i + lines * j;
+        height[p] = exaggeration * s.height;
+        flow[3 * p] = s.velocity[0];
+        flow[3 * p + 1] = s.velocity[1];
+        flow[3 * p + 2] = s.velocity[2];
+      }
+    const out = new LineSink(),
+      point = (i: number, j: number): [number, number, number] => [x0 + i * step, height[i + lines * j]!, z0 + j * step],
+      line = (i: number, j: number, k: number, l: number) => {
+        const a = point(i, j),
+          b = point(k, l);
+        out.segment(a, b, a[1] + b[1] >= 0 ? CREST : TROUGH);
+      };
+    for (let j = 0; j < lines; j++) for (let i = 0; i + 1 < lines; i++) line(i, j, i + 1, j);
+    for (let i = 0; i < lines; i++) for (let j = 0; j + 1 < lines; j++) line(i, j, i, j + 1);
+    if (velocity > 0)
+      for (let j = 0; j < lines; j += 4)
+        for (let i = 0; i < lines; i += 4) {
+          const p = i + lines * j;
+          out.arrow(point(i, j), [velocity * flow[3 * p]!, velocity * flow[3 * p + 1]!, velocity * flow[3 * p + 2]!], FLOW);
+        }
+    return out.lines();
   }
 
   /** The water at (x, y, z) at time t: the waves' orbital velocity at that depth plus the current; none above the surface. */
