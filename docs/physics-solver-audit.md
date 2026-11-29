@@ -3874,3 +3874,31 @@ This checkpoint covers the contact-heated solid tier. PA-58 and physical materia
 
 This checkpoint covers the live radiant kiln tier. Independent measured radiance, reacting flow and original shot integration remain open.
 
+
+### BREAK-01 Breakable objects (`physics/breakable`), scored against the eight points (2026-11-28, Claude laptop)
+
+The P9 checklist of docs/physics-parity-bar.md is met (b63a217ba). Against the eight points the row is not done:
+
+1. **Tiers: open.** One model: a bond holds an impulse budget (N s). No strain or fracture-energy tier and no option
+   between two. Approved next (Scott, 2026-11-28): Griffith fracture energy per bond area paid from the impact's lost
+   kinetic energy, with Grady's fragment size, behind one option, the impulse breaker kept as the fast tier.
+2. **Measured validation: open.** The tests are closed forms (volume, mass, inertia, the momentum threshold of a
+   bond); nothing is checked against measured fracture data. It goes with the tier of point 1.
+3. **Breadth: met for the rivals' feature, with one build-time step.** three.js `ConvexObjectBreaker` breaks a convex
+   mesh by planes through the hit; this has bonds, anchors, debris policy, runtime and pre-fracture, blast damage and
+   snapshots. A concave mesh breaks as itself through `parts` (2026-11-28, `tests/breakable-concave.test.js`); the
+   decomposition is the caller's step and the cells fill the parts' hulls.
+4. **Coupling: open.** `BreakableWorld` is an attachment of the rigid world (`Physics`), two-way with DYN-01 (contacts
+   damage bonds, pieces become bodies), but it is not a framework `Solver`, reads and writes no field and has no
+   `tests/coupling` harness test. Explosives (FIRE-04, FIRE-05) reach it by a direct `applyImpact` call. Nothing is
+   published for SOUND-04 or dust. Next: a framework `BreakableSolver` with an impact input field and a fragments
+   output field, which BREAK-05 (terminal ballistics, another lane) will drive once it is on main.
+5. **Robustness: partly.** Inputs are refused with coded errors; there is no sweep across the documented range.
+6. **Scale: open.** The Voronoi clip and mass properties are TypeScript, with no recorded work counts. The counts come
+   first; a Rust port only if they show the clip is hot.
+7. **Direction: mostly met.** Seed, sites, pattern, `prefracture(point)`, `applyImpact`, `applyExplosion`, `onBreak`,
+   pieces as meshes the renderer draws. No break placed at a time on the world's clock.
+8. **Honest: met for what exists** (docs/limits.md, "Breakable objects").
+
+Extras: quick start, three.js migration note and debug view are in; `examples/physics-breakable.html` has not been run
+in a browser. PA-40, 41 and 44 (voxel) belong to BREAK-02 and PA-50 (vfx ejecta) to FIRE-05, both the Mac's.

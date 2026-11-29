@@ -10840,8 +10840,32 @@ at the material's `density`, moving as the object did at that point (`v + w x r`
 `applyImpact(point, impulse, radius?)` and `applyExplosion(center, impulse, radius)` damage and push the same way from
 code.
 
+A concave object (a cup, an arch, a letter L) breaks as itself: pass its convex parts as `parts`, from
+`convexDecomposition`. Each part is cut by the same Voronoi cells, and cells of two parts are bonded where they lie
+face on face, by the area they share, so the object is one body until those bonds break and a ball still passes
+through its hollow. Decompose once and keep the result; it is build-time work.
+
+```ts
+import { Physics } from '@margoengine/physics';
+import { BreakableWorld } from '@margoengine/physics/breakable';
+import { convexDecomposition } from '@margoengine/physics/decomposition';
+
+await Physics.load();
+const physics = new Physics(null);
+// An L: a closed triangle mesh, 12 corners (the outline at z = 0 and z = 1).
+const outline = [0, 0, 2, 0, 2, 1, 1, 1, 1, 2, 0, 2];
+const vertices = new Float32Array([0, 1].flatMap((z) => [0, 1, 2, 3, 4, 5].flatMap((i) => [outline[2 * i]!, outline[2 * i + 1]!, z])));
+const caps = [0, 1, 2, 0, 2, 3, 0, 3, 5, 3, 4, 5];
+const sides = [0, 1, 2, 3, 4, 5].flatMap((i) => [i, (i + 1) % 6, ((i + 1) % 6) + 6, i, ((i + 1) % 6) + 6, i + 6]);
+const indices = new Uint32Array([...caps.map((i) => i + 6), ...caps.toReversed(), ...sides]);
+const parts = convexDecomposition({ vertices, indices });
+const bracket = new BreakableWorld(physics).add(null, { parts, density: 2400, cellCount: 16 });
+console.log(parts.parts.length, bracket.cells.length, bracket.body?.mass);
+```
+
 Body options (`breakable.add(mesh, options)`, `mesh` may be `null`): `size` (box size in m; default the mesh's bounds,
-or 1 m), `geometry` (a convex mesh to break, read as its convex hull; default the mesh's), `position` and `rotation`
+or 1 m), `geometry` (a convex mesh to break, read as its convex hull; default the mesh's), `parts` (a concave mesh's
+`convexDecomposition`, in place of `geometry` and `size`; default none), `position` and `rotation`
 (default the mesh's, or the origin), `type` (`'fixed'` when anchored, else `'dynamic'`), `fractureMode`
 (`'prefractured'`), `cellCount` (12, from 2 to 256), `sites` (your own cell centres, local), `pattern` (`'uniform'`,
 `'brick'` or `'radial'`; default `'uniform'`), `seed` (1), `bondStrength` (25 N s), `bondStrengthFn` (a strength per
@@ -10867,11 +10891,11 @@ and grey asleep.
 Deterministic: the same inputs give the same pieces and the same state. `breakable.takeSnapshot()` with
 `physics.takeSnapshot()`, restored with `restoreSnapshot` on both, steps on to the same bits; a snapshot is for the
 pieces live when it was taken, so take it after the last break. The fracture helpers `voronoiFractureBox`,
-`voronoiFractureGeometry`, `voronoiFracturePolyhedron` and `computePolyhedronMassProperties` give the cells and their
-mass properties without a world.
+`voronoiFractureGeometry`, `voronoiFractureDecomposition` (a concave mesh's parts), `voronoiFracturePolyhedron` and
+`computePolyhedronMassProperties` give the cells and their mass properties without a world.
 
-What it does not do (`docs/limits.md`): a concave mesh breaks as its convex hull (split it with `convexDecomposition`
-first); damage is an impulse budget per bond, not a stress or energy model; cut faces are flat. See
+What it does not do (`docs/limits.md`): a concave mesh passed as `geometry` breaks as its convex hull (pass its
+`convexDecomposition` as `parts`, whose cells fill the parts' hulls); damage is an impulse budget per bond, not a stress or energy model; cut faces are flat. See
 [`examples/physics-breakable.html`](../../examples/physics-breakable.html) for a stone pillar, a brick wall and a framed
 glass pane to shoot at, with the debug view.
 

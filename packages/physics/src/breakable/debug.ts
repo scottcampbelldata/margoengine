@@ -52,6 +52,7 @@ export interface DebugIslandView {
 /** Internal read-only snapshot of a breakable body needed by the debug line builder. */
 export interface DebugBodyView {
   readonly basePolyhedron: BreakablePolyhedron;
+  readonly baseParts: readonly BreakablePolyhedron[];
   readonly cells: readonly BreakableCell[];
   readonly bonds: readonly BreakableBond[];
   readonly anchoredFlags: Uint8Array;
@@ -194,7 +195,8 @@ export function buildBreakableDebugLines(
     if (body.cells.length === 0) {
       // Unfractured impact-mode body: draw its base polyhedron outline when cell overlay is enabled.
       if (cells && body.intactPose) {
-        drawPolyhedronEdges(out, body.basePolyhedron, body.intactPose.position, body.intactPose.rotation, cellColor);
+        for (const part of body.baseParts)
+          drawPolyhedronEdges(out, part, body.intactPose.position, body.intactPose.rotation, cellColor);
       }
       continue;
     }

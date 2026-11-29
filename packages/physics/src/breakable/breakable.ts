@@ -6,6 +6,7 @@ import type { EngineKernel, Geometry, Mesh, PbrMaterial } from '@margoengine/cor
 import { Mesh as CoreMesh, meshRuntime } from '@margoengine/core/extension';
 import type { PhysicsBody } from '../body.js';
 import type { DebugLines } from '../debug.js';
+import type { ConvexDecomposition } from '../decomposition.js';
 import { eulerToQuat, rotateVec, type Quat, type Vec3 } from '../math.js';
 import type { ContactForceEvent, Physics, PhysicsAttachment } from '../physics.js';
 import type { ColliderGeometry, ColliderOptions, CompoundPart, InteractionGroups } from '../shapes.js';
@@ -21,10 +22,11 @@ import {
   buildIslandMeshes,
   combineCellMassProperties,
   createBoxPolyhedron,
+  createPolyhedraFromDecomposition,
   createPolyhedronFromGeometry,
   generateVoronoiSites,
-  polyhedronBounds,
-  voronoiFracturePolyhedron,
+  partsBounds,
+  voronoiFractureParts,
   type BreakableCell,
   type BreakableFracturePattern,
   type BreakableMaterialGroup,
@@ -101,6 +103,11 @@ export interface BreakableBodyOptions {
   size?: Vec3;
   /** Closed convex mesh geometry to fracture instead of a box. */
   geometry?: ColliderGeometry;
+  /**
+   * A concave mesh as its convex parts, from `convexDecomposition(mesh)` of `@margoengine/physics/decomposition`: the body breaks as
+   * itself, not as its hull, with bonds across the parts. Takes the place of `geometry` and `size`. Default none.
+   */
+  parts?: ConvexDecomposition;
   /** World position `[x, y, z]`. Defaults to `mesh.position` or `[0, 0, 0]`. */
   position?: Vec3;
   /** World rotation quaternion `[x, y, z, w]`. Defaults to `mesh.rotation` or `[0, 0, 0, 1]`. */
@@ -409,6 +416,8 @@ export class BreakableBody {
 
   /** @internal */
   readonly basePolyhedron: BreakablePolyhedron;
+  /** @internal The convex parts: one for a convex body, a concave body's decomposition otherwise. */
+  readonly baseParts: readonly BreakablePolyhedron[];
   /** @internal */
   readonly boundsMin: [number, number, number];
   /** @internal */
@@ -487,23 +496,26 @@ export class BreakableBody {
     this.userData = options.userData;
 
     // Resolve base convex polyhedron from explicit geometry, explicit box size, mesh geometry, or unit box.
-    let poly: BreakablePolyhedron;
+    let poly: readonly BreakablePolyhedron[];
     let isBox = false;
-    if (options.geometry) {
-      poly = createPolyhedronFromGeometry(options.geometry);
+    if (options.parts) {
+      poly = createPolyhedraFromDecomposition(options.parts);
+    } else if (options.geometry) {
+      poly = [createPolyhedronFromGeometry(options.geometry)];
     } else if (options.size) {
       checkVec3(options.size, 'Breakable size');
-      poly = createBoxPolyhedron(options.size[0], options.size[1], options.size[2]);
+      poly = [createBoxPolyhedron(options.size[0], options.size[1], options.size[2])];
       isBox = true;
     } else if (mesh?.geometry) {
-      poly = createPolyhedronFromGeometry(mesh.geometry);
+      poly = [createPolyhedronFromGeometry(mesh.geometry)];
     } else {
-      poly = createBoxPolyhedron(1, 1, 1);
+      poly = [createBoxPolyhedron(1, 1, 1)];
       isBox = true;
     }
-    this.basePolyhedron = poly;
+    this.baseParts = poly;
+    this.basePolyhedron = poly[0]!;
     this.isBox = isBox;
-    const b = polyhedronBounds(poly);
+    const b = partsBounds(poly);
     this.boundsMin = b.min;
     this.boundsMax = b.max;
     this.boxHalfExtents = [(b.max[0] - b.min[0]) * 0.5, (b.max[1] - b.min[1]) * 0.5, (b.max[2] - b.min[2]) * 0.5];
@@ -792,6 +804,7 @@ export class BreakableBody {
     }
     return {
       basePolyhedron: this.basePolyhedron,
+      baseParts: this.baseParts,
       cells: this._cells,
       bonds: this._bonds,
       anchoredFlags: this._anchoredFlags,
@@ -858,15 +871,31 @@ export class BreakableBody {
           collisionGroups: this.collisionGroups,
           contactForceEvents: true,
         }
-      : {
-          shape: 'convexHull',
-          points: Float32Array.from(this.basePolyhedron.vertices.flat()),
-          density: this.density,
-          friction: this.friction,
-          restitution: this.restitution,
-          collisionGroups: this.collisionGroups,
-          contactForceEvents: true,
-        };
+      : this.baseParts.length > 1
+        ? {
+            // A concave body is the compound of its convex parts, each in the body's own frame.
+            shape: 'compound',
+            parts: this.baseParts.map(
+              (part): CompoundPart => ({
+                shape: 'convexHull',
+                points: Float32Array.from(part.vertices.flat()),
+              }),
+            ),
+            density: this.density,
+            friction: this.friction,
+            restitution: this.restitution,
+            collisionGroups: this.collisionGroups,
+            contactForceEvents: true,
+          }
+        : {
+            shape: 'convexHull',
+            points: Float32Array.from(this.baseParts[0]!.vertices.flat()),
+            density: this.density,
+            friction: this.friction,
+            restitution: this.restitution,
+            collisionGroups: this.collisionGroups,
+            contactForceEvents: true,
+          };
 
     const body = this.world.physics.addBody(this.mesh, {
       type: this.initialType,
@@ -1012,7 +1041,7 @@ export class BreakableBody {
         localImpact,
         this.defaultImpactRadius,
       );
-    const result = voronoiFracturePolyhedron(this.basePolyhedron, sites, this.density, this.uvScale);
+    const result = voronoiFractureParts(this.baseParts, sites, this.density, this.uvScale);
     const cells = [...result.cells];
 
     // Compute mean cut-face area so areaWeightedStrength keeps average bond strength equal to bondStrength.

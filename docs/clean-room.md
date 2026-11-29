@@ -189,6 +189,12 @@ islands via the parallel-axis theorem and cyclic Jacobi principal-axis diagonali
 Dobkin, and Hannu Huhdanpaa, “The Quickhull Algorithm for Convex Hulls” (ACM TOMS 22(4), 1996, pp. 469–483), supplies
 the convex-hull construction used for arbitrary input meshes and fragment colliders. `@margoengine/physics/breakable`
 is written clean room in pure TypeScript over Margo's own `@margoengine/physics` kernel (`packages/physics/src/breakable/`).
+A concave mesh (2026-11-28) is broken through its convex parts, which Müller, Chentanez and Kim (2013) fracture as
+compounds of convex pieces; the parts come from Margo's own `convexDecomposition` (Wei, Liu, Ling and Su,
+"Approximate Convex Decomposition for 3D Meshes with Collision-Aware Concavity and Tree Search", ACM TOG 41(4), 2022,
+https://doi.org/10.1145/3528223.3530103, recorded with that entry). The area two parts' cells share is found by
+clipping one face to the other's edges, after I. E. Sutherland and G. W. Hodgman, "Reentrant Polygon Clipping",
+Communications of the ACM 17(1), 1974, https://doi.org/10.1145/360767.360802, from its definition.
 [Raghavachary 2002](https://doi.org/10.1145/1242073.1242200),
 [Parker and O'Brien 2009](https://doi.org/10.1145/1599470.1599492),
 [Müller et al. 2013](https://doi.org/10.1145/2461912.2461934),

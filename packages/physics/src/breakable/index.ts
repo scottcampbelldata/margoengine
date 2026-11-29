@@ -23,8 +23,10 @@ export type {
 export {
   computePolyhedronMassProperties,
   createBoxPolyhedron,
+  createPolyhedraFromDecomposition,
   createPolyhedronFromGeometry,
   voronoiFractureBox,
+  voronoiFractureDecomposition,
   voronoiFractureGeometry,
   voronoiFracturePolyhedron,
 } from './polyhedron.js';

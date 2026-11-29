@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22276134,
+  "total": 22277041,
   "history": [
     {
       "date": "2026-10-24",
@@ -16356,6 +16356,12 @@
       "commit": "fire-02-gray-emission",
       "reason": "FIRE-02 optional flame-emission observer starts at 2629 B gzip with a 2885 B ceiling. The two input layouts and atomic gray source use one attachment. Splitting them would duplicate native loading and world state. Plain and shared Wasm stay lazy at 1232 and 1232 B gzip. Core and Stage gain zero bytes.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "breakable-concave",
+      "reason": "Concave meshes break as themselves (BREAK-01, X-41): @margoengine/physics/breakable takes a convex decomposition as parts, cuts every part by the same Voronoi cells and bonds cells across parts by their faces' shared area (a Sutherland-Hodgman face clip). Measured before -> after: 19,414 -> 20,295 B gzip. Worth it: a cup, an arch or a letter no longer fills in as its hull. A split into its own entry would have doubled the clipper and the mass properties both entries need, about 9 kB, for a 0.9 kB saving.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17226,7 +17232,7 @@
     "@margoengine/physics/airborne": 11199,
     "@margoengine/physics/boundary-layer": 5681,
     "@margoengine/physics/breach": 5489,
-    "@margoengine/physics/breakable": 19997,
+    "@margoengine/physics/breakable": 20904,
     "@margoengine/physics/bubbles": 3289,
     "@margoengine/physics/celestial": 13511,
     "@margoengine/physics/clouds": 11687,
@@ -17240,6 +17246,7 @@
     "@margoengine/physics/entry": 14608,
     "@margoengine/physics/explosive": 20700,
     "@margoengine/physics/falling": 8954,
+    "@margoengine/physics/flame-emission": 2885,
     "@margoengine/physics/flight": 12898,
     "@margoengine/physics/flip": 14295,
     "@margoengine/physics/fluid-sound": 3702,
@@ -17271,6 +17278,7 @@
     "@margoengine/physics/pedestrians": 7531,
     "@margoengine/physics/projector": 2676,
     "@margoengine/physics/rail": 12367,
+    "@margoengine/physics/rider-seat": 3035,
     "@margoengine/physics/robots": 5083,
     "@margoengine/physics/rockfall": 3374,
     "@margoengine/physics/rod": 4755,
@@ -17283,10 +17291,12 @@
     "@margoengine/physics/sediment": 8037,
     "@margoengine/physics/seismic": 8556,
     "@margoengine/physics/ship": 38016,
+    "@margoengine/physics/smoke-flow": 4090,
     "@margoengine/physics/snowpack": 8474,
     "@margoengine/physics/soft": 195146,
     "@margoengine/physics/soft base (without soft body kernel (deflated Wasm blueprint and its column table))": 70429,
     "@margoengine/physics/soft lazy soft body kernel (deflated Wasm blueprint and its column table)": 127671,
+    "@margoengine/physics/solid-exposure": 2760,
     "@margoengine/physics/strands": 9457,
     "@margoengine/physics/surf": 12869,
     "@margoengine/physics/surge": 9351,
@@ -18405,10 +18415,6 @@
     "margoengine": 308,
     "margoengine/game": 946,
     "margoengine/viz": 800,
-    "margoengine/web": 577,
-    "@margoengine/physics/smoke-flow": 4090,
-    "@margoengine/physics/rider-seat": 3035,
-    "@margoengine/physics/solid-exposure": 2760,
-    "@margoengine/physics/flame-emission": 2885
+    "margoengine/web": 577
   }
 }

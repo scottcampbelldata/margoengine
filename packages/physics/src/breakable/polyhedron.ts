@@ -1,6 +1,7 @@
 // Clean-room 3D convex-polyhedron Voronoi clipper (Raghavachary 2002; Müller, Chentanez & Kim 2013)
 // and exact polyhedral mass properties (Mirtich 1996) with cyclic Jacobi principal-axis diagonalization.
 import { Geometry } from '@margoengine/core';
+import type { ConvexDecomposition } from '../decomposition.js';
 import { buildHull } from '../hull.js';
 import type { Vec3 } from '../math.js';
 import { geometryPositions, type ColliderGeometry } from '../shapes.js';
@@ -1375,6 +1376,224 @@ export function voronoiFractureBox(
       options.pattern ?? 'uniform',
     );
   return voronoiFracturePolyhedron(poly, sites, options.density ?? 1, options.uvScale ?? 1);
+}
+
+/** A point list's polygon area and centroid, by a fan from its first point. */
+function loopAreaAndCentroid(loop: readonly MutableVec3[]): {
+  area: number;
+  centroid: MutableVec3;
+} {
+  return polygonAreaAndCentroid(
+    { vertices: loop, faces: [] },
+    {
+      indices: loop.map((_, i) => i),
+      normal: [0, 0, 1],
+      offset: 0,
+      interior: false,
+      neighborSite: -1,
+    },
+  );
+}
+
+/**
+ * Where two convex faces of different polyhedra lie on each other: back to back in one plane (within `tolerance`
+ * metres), the overlap's area and centroid, by clipping the first face to the second's edges (Sutherland and Hodgman
+ * 1974). Null when they do not touch.
+ */
+function faceContact(
+  a: BreakablePolyhedron,
+  fa: BreakablePolyhedronFace,
+  b: BreakablePolyhedron,
+  fb: BreakablePolyhedronFace,
+  tolerance: number,
+): { area: number; centroid: MutableVec3 } | null {
+  if (dot3(fa.normal, fb.normal) > -0.9999 || Math.abs(fa.offset + fb.offset) > tolerance) return null;
+  let loop: MutableVec3[] = fa.indices.map((i) => [...a.vertices[i]!] as MutableVec3);
+  const n = fb.indices.length;
+  for (let e = 0; e < n && loop.length >= 3; e++) {
+    const p = b.vertices[fb.indices[e]!]!,
+      q = b.vertices[fb.indices[(e + 1) % n]!]!;
+    // The inside of the edge p to q, in the plane: the second face's normal crossed with the edge.
+    const inward = cross3(fb.normal, [q[0] - p[0], q[1] - p[1], q[2] - p[2]]);
+    const side = (x: Vec3): number => inward[0] * (x[0] - p[0]) + inward[1] * (x[1] - p[1]) + inward[2] * (x[2] - p[2]);
+    const next: MutableVec3[] = [];
+    for (let k = 0; k < loop.length; k++) {
+      const u = loop[k]!,
+        v = loop[(k + 1) % loop.length]!;
+      const su = side(u),
+        sv = side(v);
+      if (su >= 0) next.push(u);
+      if (su >= 0 !== sv >= 0) {
+        const t = su / (su - sv);
+        next.push([u[0] + (v[0] - u[0]) * t, u[1] + (v[1] - u[1]) * t, u[2] + (v[2] - u[2]) * t]);
+      }
+    }
+    loop = next;
+  }
+  if (loop.length < 3) return null;
+  const overlap = loopAreaAndCentroid(loop);
+  return overlap.area > 1e-10 ? overlap : null;
+}
+
+/** The bounds of several polyhedra together. */
+export function partsBounds(parts: readonly BreakablePolyhedron[]): {
+  min: [number, number, number];
+  max: [number, number, number];
+} {
+  const out = polyhedronBounds(parts[0]!);
+  for (let p = 1; p < parts.length; p++) {
+    const b = polyhedronBounds(parts[p]!);
+    for (let k = 0; k < 3; k++) {
+      out.min[k] = Math.min(out.min[k]!, b.min[k]!);
+      out.max[k] = Math.max(out.max[k]!, b.max[k]!);
+    }
+  }
+  return out;
+}
+
+/** The distance under which two parts' faces count as one plane: 1e-4 of the parts' largest side. */
+function contactTolerance(parts: readonly BreakablePolyhedron[]): number {
+  const b = partsBounds(parts);
+  return Math.max(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]) * 1e-4;
+}
+
+/**
+ * The convex parts of a concave mesh as polyhedra, from `convexDecomposition(mesh)` of `@margoengine/physics/decomposition`. A part's
+ * face that lies on other parts' faces over half its area is inside the mesh, so it is marked `interior` and drawn
+ * with the interior material once the parts break apart.
+ *
+ * @throws MargoError (code `unsupported`) for a value that is not a decomposition with at least one part.
+ */
+export function createPolyhedraFromDecomposition(decomposition: ConvexDecomposition): BreakablePolyhedron[] {
+  if (
+    decomposition?.shape !== 'convexDecomposition' ||
+    !Array.isArray(decomposition.parts) ||
+    decomposition.parts.length === 0
+  )
+    throw breakableInput('parts is the result of convexDecomposition(mesh), with at least one part');
+  const parts = decomposition.parts.map((part) => createPolyhedronFromGeometry({ vertices: part.points }));
+  const tolerance = contactTolerance(parts);
+  return parts.map((part, p) => ({
+    vertices: part.vertices,
+    faces: part.faces.map((face) => {
+      let touching = 0;
+      for (let q = 0; q < parts.length; q++) {
+        if (q === p) continue;
+        for (const other of parts[q]!.faces)
+          touching += faceContact(part, face, parts[q]!, other, tolerance)?.area ?? 0;
+      }
+      return touching > 0.5 * polygonAreaAndCentroid(part, face).area ? { ...face, interior: true } : face;
+    }),
+  }));
+}
+
+/**
+ * Splits the convex parts of one body along the Voronoi diagram of `sites`: each part by
+ * {@link voronoiFracturePolyhedron}, the cells numbered on through the parts, and a bond wherever cells of two parts
+ * lie face on face, with the overlap's exact area and centroid. One part gives that function's result.
+ */
+export function voronoiFractureParts(
+  parts: readonly BreakablePolyhedron[],
+  sites: readonly Vec3[],
+  density: number,
+  uvScale = 1,
+): VoronoiFractureResult {
+  if (parts.length === 1) return voronoiFracturePolyhedron(parts[0]!, sites, density, uvScale);
+  const cells: BreakableCell[] = [],
+    adjacencies: CellAdjacency[] = [],
+    owner: number[] = [];
+  for (let p = 0; p < parts.length; p++) {
+    const result = voronoiFracturePolyhedron(parts[p]!, sites, density, uvScale),
+      base = cells.length;
+    for (const cell of result.cells) {
+      cells.push({
+        ...cell,
+        index: base + cell.index,
+        polyhedron: {
+          vertices: cell.polyhedron.vertices,
+          faces: cell.polyhedron.faces.map((f) =>
+            f.neighborSite >= 0 ? { ...f, neighborSite: f.neighborSite + base } : f,
+          ),
+        },
+      });
+      owner.push(p);
+    }
+    for (const adj of result.adjacencies)
+      adjacencies.push({
+        ...adj,
+        cellA: adj.cellA + base,
+        cellB: adj.cellB + base,
+      });
+  }
+  const tolerance = contactTolerance(parts);
+  for (let i = 0; i < cells.length; i++) {
+    const a = cells[i]!;
+    for (let j = i + 1; j < cells.length; j++) {
+      const b = cells[j]!;
+      if (owner[i] === owner[j]) continue;
+      let apart = false;
+      for (let k = 0; k < 3; k++)
+        if (a.boundsMin[k]! > b.boundsMax[k]! + tolerance || b.boundsMin[k]! > a.boundsMax[k]! + tolerance)
+          apart = true;
+      if (apart) continue;
+      // Only a part's own faces can meet another part's: a Voronoi cut (neighborSite >= 0) lies inside its part.
+      let area = 0;
+      const centroid: MutableVec3 = [0, 0, 0],
+        normal: MutableVec3 = [0, 0, 0];
+      for (const fa of a.polyhedron.faces) {
+        if (fa.neighborSite >= 0) continue;
+        for (const fb of b.polyhedron.faces) {
+          if (fb.neighborSite >= 0) continue;
+          const contact = faceContact(a.polyhedron, fa, b.polyhedron, fb, tolerance);
+          if (!contact) continue;
+          area += contact.area;
+          for (let k = 0; k < 3; k++) {
+            centroid[k]! += contact.centroid[k]! * contact.area;
+            normal[k]! += fa.normal[k]! * contact.area;
+          }
+        }
+      }
+      if (!(area > 1e-10)) continue;
+      adjacencies.push({
+        cellA: i,
+        cellB: j,
+        area,
+        centroid: [centroid[0] / area, centroid[1] / area, centroid[2] / area],
+        normal: normalize3(normal),
+      });
+    }
+  }
+  return { cells, adjacencies };
+}
+
+/**
+ * Convenience helper: splits a concave mesh, given as its `convexDecomposition`, into deterministic Voronoi fracture
+ * cells with exact mass properties and bonds, across the parts too. The cells fill the parts' hulls, so their volume is
+ * the parts' volume: above the mesh's by what the hulls add, which the decomposition's `concavity` option bounds.
+ */
+export function voronoiFractureDecomposition(
+  decomposition: ConvexDecomposition,
+  options: {
+    cellCount?: number;
+    seed?: number;
+    pattern?: BreakableFracturePattern;
+    sites?: readonly Vec3[];
+    density?: number;
+    uvScale?: number;
+  } = {},
+): VoronoiFractureResult {
+  const parts = createPolyhedraFromDecomposition(decomposition);
+  const bounds = partsBounds(parts);
+  const sites =
+    options.sites ??
+    generateVoronoiSites(
+      bounds.min,
+      bounds.max,
+      options.cellCount ?? 12,
+      options.seed ?? 1,
+      options.pattern ?? 'uniform',
+    );
+  return voronoiFractureParts(parts, sites, options.density ?? 1, options.uvScale ?? 1);
 }
 
 /**

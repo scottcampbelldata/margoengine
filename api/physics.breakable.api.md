@@ -32,6 +32,7 @@ export class BreakableBody {
     readonly fractureMode: BreakableFractureMode;
     userData: unknown;
     readonly basePolyhedron: BreakablePolyhedron;
+    readonly baseParts: readonly BreakablePolyhedron[];
     readonly boundsMin: [number, number, number];
     readonly boundsMax: [number, number, number];
     readonly initialPosition: [number, number, number];
@@ -93,6 +94,7 @@ export class BreakableBody {
 export interface BreakableBodyOptions {
     size?: Vec3;
     geometry?: ColliderGeometry;
+    parts?: ConvexDecomposition;
     position?: Vec3;
     rotation?: Quat;
     type?: 'dynamic' | 'fixed';
@@ -308,9 +310,20 @@ export function computePolyhedronMassProperties(poly: BreakablePolyhedron, densi
 
 export function createBoxPolyhedron(width: number, height: number, depth: number): BreakablePolyhedron;
 
+export function createPolyhedraFromDecomposition(decomposition: ConvexDecomposition): BreakablePolyhedron[];
+
 export function createPolyhedronFromGeometry(geometry: ColliderGeometry): BreakablePolyhedron;
 
 export function voronoiFractureBox(size: Vec3, options?: {
+    cellCount?: number;
+    seed?: number;
+    pattern?: BreakableFracturePattern;
+    sites?: readonly Vec3[];
+    density?: number;
+    uvScale?: number;
+}): VoronoiFractureResult;
+
+export function voronoiFractureDecomposition(decomposition: ConvexDecomposition, options?: {
     cellCount?: number;
     seed?: number;
     pattern?: BreakableFracturePattern;
@@ -723,8 +736,19 @@ class ContactPointModification {
     set distance(value: number);
 }
 
+interface ConvexDecomposition {
+    shape: 'convexDecomposition';
+    parts: {
+        shape: 'convexHull';
+        points: Float32Array;
+        borderRadius?: number;
+    }[];
+    concavity: number[];
+}
+
 interface DebugBodyView {
     readonly basePolyhedron: BreakablePolyhedron;
+    readonly baseParts: readonly BreakablePolyhedron[];
     readonly cells: readonly BreakableCell[];
     readonly bonds: readonly BreakableBond[];
     readonly anchoredFlags: Uint8Array;
