@@ -2200,14 +2200,24 @@ both registry mirrors and the snapshot fingerprint.
   shadowTint "80 percent covered" was the bed under the water's reactive mask: the ground nothing is drawn over is
   0.43 percent covered, with 8 to 11 shadowed pixels left (still short of 30, KB-LOOK-TV-POOLFAILS1). Regression:
   `packages/scenes/test/timber-valley-water-check.mjs` (no interior water pixel reads as ground).
-- **Town-street shimmerMoving (traced 2026-11-29, open):** two causes. (1) The flames themselves: on early (1.605
+- **Town-street shimmerMoving (traced 2026-11-29; part 1 fixed in vfx flame, headless look and the shot tool, part 2
+  open):** two causes. (1) The flames themselves: on early (1.605
   percent with velocity reprojection) 25,288 of the 30,177 off pixels lie under the fire's drawn cover (12,022 thin,
   13,266 half or more), mid 33,343 of 35,690; the surfaces with nothing drawn over them read 0.26 / 0.13 percent. A
-  flame's own animation is not surface shimmer; the fix being built is a coverage mask the fire pass writes into the shot
-  page's targets (a pixel is flame only where the flame's drawn contribution is above zero), never an allowance. (2) With
+  flame's own animation is not surface shimmer. Fixed (KB-LOOK-TV-FLAMEMASK1): `watchFlameCoverage` of
+  `@margoengine/vfx/flame` has every flame draw where it is drawn (coverage above zero, its own depth test) into a mask
+  of its own, the shot page gives it as the `flame` AOV, the shot tool copies the next frame's beside the probe, and T4
+  leaves out a pixel whose mask is above zero here or at its landing; no threshold is chosen and smoke, embers and the
+  glow are not in the mask. Town-street on a fresh render: early 1.605 to 0.411, mid 2.032 to 0.128 (camera 0.418,
+  0.129). Regression: `packages/headless/tests/look-clean.test.js` ("leaves out a flame`s own animation"; guards: a
+  surface beside the flame still fails, the zero-coverage edge still counts, all-zero masks give the result without
+  them byte for byte), `tests/shot-motion.test.js`, `packages/vfx/test/flame-check.mjs` (`coverage`: all 6,524 pixels
+  the flame changes are in the mask, 66 more at its faintest; one more draw only while watched). (2) With
   `fire=none` the surfaces still fail early, 0.928 percent (mid 0.437): grass blades at 12 to 20 m (5,549), under 8 m
   (5,216) and 20 to 50 m (4,190), and the lower edge of the near bush. The blades' own motion past the camera is 0.08 to
-  0.13 px median, so not sway; the same near grass band as rail-line mid (part 2 above). Fire-off also fails lights (4
+  0.13 px median, so not sway; with weather `calm` it reads early 1.243, mid 0.597 (own motion 0.00 to 0.07 px
+  median): the near grass changes with the camera, not the wind, the same band as rail-line mid (part 2 above); next:
+  lodSize, distance thinning and LOD switching in scatter and grass. Fire-off also fails lights (4
   discs, early), chromaSmear early 2.57 percent and bounce 8.03 percent (bound 10 to 35, early and mid).
 - **Rail-line mid sky smear top-left (traced 2026-11-29, open in headless look):** 609 sky pixels in the top-left
   corner read darker than the sky in the probe. They are the trailing motion blur of a leaf at 9 m moving -61 px a frame

@@ -9510,6 +9510,11 @@ T4 `shimmerMoving` fits a local brightness gain only under a water surface mask 
 2026-11-29). Accepted: a brightness change on water that is smooth over 17 px (the Fresnel view angle) is not counted;
 a change finer than the window (sparkle, aliased crests) still is. Never applied to fire, smoke or any other surface.
 `Water.surfaceTexture` costs one r8unorm target (and its 4 sample copy with MSAA) the size of the water's view.
+T4 `shimmerMoving` leaves out a pixel where the engine's flame mask (`flame`, `nextFlame`: `watchFlameCoverage` of
+`@margoengine/vfx/flame`) is above zero in this frame or at its landing (KB-LOOK-TV-FLAMEMASK1, 2026-11-29). By method:
+only `Flame` volumes are in the mask (smoke, embers and the glow are not); a surface seen behind a flame's drawn
+coverage is not judged there. `watchFlameCoverage` costs one r8unorm target (and its multisampled twin) and one more
+draw of each lit flame's box a frame while watched; nothing when not.
 ## T6 within blocks (headless/look `GROUND_BLOCK`, KB-LOOK-TV-POOLFAILS1, 2026-11-28)
 
 `bounce` and `shadowTint` compare lit and shadowed ground only inside the same block of the frame, a tenth of its

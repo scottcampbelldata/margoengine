@@ -299,6 +299,8 @@ export interface MovingFrames {
     nextDistance?: LookDistance;
     reproject?: 'velocity' | 'camera';
     waterSurface?: LookImage;
+    flame?: LookImage;
+    nextFlame?: LookImage;
 }
 
 export const PARALLAX_STEP = 1.25;
@@ -345,6 +347,7 @@ export interface ShotManifestProbe {
         nextVelocity?: string;
         distance?: string;
         nextDistance?: string;
+        nextFlame?: string;
     };
     lookBounds?: Record<string, LookBound>;
     light?: LookLight;
@@ -491,7 +494,7 @@ export function shimmer(frames: readonly LookImage[], { mask, bound, threshold }
     threshold?: number;
 }): LookResult;
 
-export function shimmerMoving(frame: LookImage, { next, motion, back, velocity, nextVelocity, shutter, maxBlur, subframes, distance, nextDistance, reproject, waterSurface }: MovingFrames, { mask, bound, threshold }?: FlickerOptions & {
+export function shimmerMoving(frame: LookImage, { next, motion, back, velocity, nextVelocity, shutter, maxBlur, subframes, distance, nextDistance, reproject, waterSurface, flame, nextFlame }: MovingFrames, { mask, bound, threshold }?: FlickerOptions & {
     threshold?: number;
 }): LookResult;
 

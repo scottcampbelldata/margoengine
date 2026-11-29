@@ -157,6 +157,43 @@ test('writeMoving takes the distances from probes/<name>.depth.f32 and refuses o
   }
 });
 
+test('writeMoving copies the next frame`s flame mask beside the probe for shimmerMoving (KB-LOOK-TV-FLAMEMASK1)', async () => {
+  const out = mkdtempSync(join(tmpdir(), 'margo-moving-flame-')),
+    width = 9,
+    height = 7;
+  try {
+    mkdirSync(join(out, 'probes'));
+    mkdirSync(join(out, 'frames'));
+    mkdirSync(join(out, 'aovs'));
+    const depth = await encodePNG(grey(width, height, 200)),
+      mask = await encodePNG(grey(width, height, 37));
+    writeFileSync(join(out, 'probes', 'p.depth.png'), depth);
+    writeFileSync(join(out, 'aovs', 'next.depth.png'), depth);
+    writeFileSync(join(out, 'aovs', 'next.flame.png'), mask);
+    writeFileSync(join(out, 'frames', 'frame_0001.png'), await encodePNG(grey(width, height, 90)));
+    const projection = perspective(1, width / height, 0.1, 5000),
+      options = {
+        out,
+        name: 'p',
+        nextFile: 'frames/frame_0001.png',
+        eye: [0, 0, 0],
+        viewProjection: projection,
+        nextViewProjection: projection,
+        shot: { moving: { depthScale: 2000 }, horizon: null, aovs: ['depth', 'flame'] },
+      };
+    const plain = await writeMoving({ ...options, next: { eye: [0, 0, 0], depth: { file: 'aovs/next.depth.png' } } });
+    assert.equal(plain.nextFlame, undefined);
+    const entry = await writeMoving({
+      ...options,
+      next: { eye: [0, 0, 0], depth: { file: 'aovs/next.depth.png' }, flame: { file: 'aovs/next.flame.png' } },
+    });
+    assert.equal(entry.nextFlame, 'probes/p.next-flame.png');
+    assert.deepEqual(readFileSync(join(out, entry.nextFlame)), readFileSync(join(out, 'aovs', 'next.flame.png')));
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+  }
+});
+
 const header = (extra = {}) => ({
   format: 'margo-cutscene',
   version: 1,

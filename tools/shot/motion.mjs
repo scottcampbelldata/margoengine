@@ -80,9 +80,10 @@ const writeDistance = (out, file, distance) =>
  * with `previousViewProjection` (and the next frame's), the camera each one's last draw step began at, the velocity's
  * camera part over that step becomes the camera's motion over the frame interval (velocityInPixels); with each
  * matrix's eye (`eye`, `previousEye`, `next.eye`) every reprojection is made relative to the eye (KB-SHOT-SUBVEL1).
+ * With the next frame's `flame` mask record it copies it to `probes/<name>.next-flame.png`.
  * With `next` it also writes `probes/<name>.distance.f32` and `probes/<name>.next-distance.f32`, each pixel's distance
  * from the eye in metres (float32, SKY_DISTANCE where nothing is drawn), for shimmerMoving's parallax blur reach.
- * @param {{ out: string, name: string, nextFile: string, next?: { eye?: number[], depth?: { file: string, exact?: string }, water?: { file: string }, velocity?: { file: string, jitter: number[], scale: number }, previousViewProjection?: number[], previousEye?: number[] }, velocity?: { file: string, jitter: number[], scale: number }, eye: number[], viewProjection: number[], nextViewProjection: number[], previousViewProjection?: number[], previousEye?: number[], shot: { moving: { depthScale: number }, horizon: { y: number } | null, aovs: string[] } }} options
+ * @param {{ out: string, name: string, nextFile: string, next?: { eye?: number[], depth?: { file: string, exact?: string }, water?: { file: string }, flame?: { file: string }, velocity?: { file: string, jitter: number[], scale: number }, previousViewProjection?: number[], previousEye?: number[] }, velocity?: { file: string, jitter: number[], scale: number }, eye: number[], viewProjection: number[], nextViewProjection: number[], previousViewProjection?: number[], previousEye?: number[], shot: { moving: { depthScale: number }, horizon: { y: number } | null, aovs: string[] } }} options
  */
 export async function writeMoving({
   out,
@@ -133,6 +134,12 @@ export async function writeMoving({
     distance: `probes/${name}.distance.f32`,
     nextDistance: `probes/${name}.next-distance.f32`,
   };
+  // The next frame's flame mask (the page's `flame` AOV), so shimmerMoving leaves out a pixel that lands on a flame
+  // (KB-LOOK-TV-FLAMEMASK1).
+  if (next.flame?.file) {
+    copyFileSync(join(out, next.flame.file), join(out, 'probes', `${name}.next-flame.png`));
+    moved.nextFlame = `probes/${name}.next-flame.png`;
+  }
   // Each velocity's own camera part, over its last draw step, is taken out and the camera's motion over the frame
   // interval put in (`camera`), when the probe's record holds the camera that step began at.
   const cameraOf = (frame, from, fromEye, to, toEye, frameMotion) =>

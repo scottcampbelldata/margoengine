@@ -1302,6 +1302,54 @@ test('T4 shimmerMoving takes a water surface`s smooth view-angle brightness chan
   assert.equal(WATER_GAIN_RADIUS, 8);
 });
 
+test('T4 shimmerMoving leaves out a flame`s own animation where the engine`s flame mask is above zero, here or at the landing, and nothing else (KB-LOOK-TV-FLAMEMASK1)', () => {
+  // The camera pans 2 px over still ground (a shade by column). Columns 6 to 17 of the frame are a flame whose tongues
+  // flicker frame to frame (a new value each pixel), drawn at columns 8 to 19 of the next frame; columns 4 and 5 are its
+  // faint edge, which changes as much but where the flame's drawn coverage is zero (smoke or a thin rim over ground).
+  const size = 48,
+    shade = (x) => 120 + ((x * 7) % 50),
+    flicker = (x, y, t) => 40 + ((x * 37 + y * 101 + t * 53) % 200),
+    lit = (x) => x >= 6 && x <= 17,
+    edge = (x) => x === 4 || x === 5,
+    frame = image(size, size, (x, y) => (lit(x) || edge(x) ? flicker(x, y, 0) : shade(x))),
+    nextAt = (x, y) => (lit(x - 2) || edge(x - 2) ? flicker(x, y, 1) : shade(x - 2)),
+    next = image(size, size, nextAt),
+    flame = image(size, size, (x) => (lit(x) ? (x === 6 || x === 17 ? 1 : 255) : 0)),
+    nextFlame = image(size, size, (x) => (lit(x - 2) ? 255 : 0)),
+    motion = { width: size, height: size, data: new Float32Array(size * size * 2) };
+  for (let i = 0; i < size * size; i++) motion.data[i * 2] = 2;
+  const plain = shimmerMoving(frame, { next, motion }),
+    masked = shimmerMoving(frame, { next, motion, flame, nextFlame });
+  assert.ok(plain.value > 20, `the flickering flame reads as shimmer without its mask: ${plain.value}`);
+  // Every flame pixel (coded 1 at its rim: above zero, no threshold) is left out; the edge's 2 columns still count.
+  assert.equal(masked.detail.flame, 12 * size);
+  assert.ok(masked.detail.off >= 2 * size - 4, `the zero-coverage edge still counts: ${masked.detail.off} off`);
+  // Guard 1: a surface beside the flame that shimmers (columns 24 to 27 flash every row) still fails.
+  const beside = image(size, size, (x, y) => (x >= 24 && x <= 27 && (x + y) % 2 ? 255 : nextAt(x, y)));
+  const besideOnly = (r) => r.detail.off - masked.detail.off;
+  assert.ok(besideOnly(shimmerMoving(frame, { next: beside, motion, flame, nextFlame })) >= 2 * size - 4);
+  // Guard 2: a pixel that lands on the flame only in the next frame is left out too (the flame moved over it), and one
+  // whose landing the next mask leaves at zero is not.
+  const onlyNext = shimmerMoving(frame, { next, motion, nextFlame });
+  assert.equal(onlyNext.detail.flame, 12 * size);
+  // Guard 3: with the fire off (all-zero masks) the result is the check's without the mask, byte for byte.
+  const zero = image(size, size, () => 0),
+    stillFrame = image(size, size, (x) => shade(x)),
+    stillNext = image(size, size, (x, y) => (x >= 24 && x <= 27 && (x + y) % 2 ? 255 : shade(x - 2)));
+  assert.equal(
+    JSON.stringify(shimmerMoving(stillFrame, { next: stillNext, motion, flame: zero, nextFlame: zero })),
+    JSON.stringify(shimmerMoving(stillFrame, { next: stillNext, motion })),
+  );
+  assert.throws(() => shimmerMoving(frame, { next, motion, flame: image(8, 8, () => 0) }), RangeError);
+  // checkProbe hands the probe's flame AOV and the moving entry's next flame mask to shimmerMoving.
+  const row = (masks, moving) =>
+    checkProbe({ name: 'p', frame, masks, moving: { next, motion, ...moving } }, { shimmerMoving: 0.5 }).find(
+      (r) => r.check === 'shimmerMoving',
+    );
+  assert.equal(row({}, {}).detail.flame, undefined);
+  assert.equal(row({ flame }, { nextFlame }).detail.flame, 12 * size);
+});
+
 test('T4 shimmerMoving counts a pixel off only outside its four reprojection taps, so a sharp edge warped between pixels is not shimmer and one-pixel shimmer still fails (KB-LOOK-TV-SHIMMER2)', () => {
   // A hard vertical edge (sky 230 against branch 40) moved 2.5 pixels: each pixel lands between two pixels of the next
   // frame, where a bilinear read blends the edge into a value the frame never had.

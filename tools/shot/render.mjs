@@ -712,6 +712,7 @@ export async function shoot(file, { out, output, source, runs = 2, check = 'ever
             eye: next.eye,
             depth: next.aovs?.depth,
             water: next.aovs?.water,
+            flame: next.aovs?.flame,
             velocity: next.velocity,
             previousViewProjection: next.previousViewProjection,
             previousEye: next.previousEye,

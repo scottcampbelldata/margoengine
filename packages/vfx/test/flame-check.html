@@ -5,7 +5,7 @@
 // applied; the animatedFeature look draws a different, still lit frame. Driven by flame-check.mjs.
 import {Engine} from '/packages/core/dist/index.js';
 import {Fire} from '/packages/vfx/dist/fire.js';
-import {Flame,FLAME_PEAK} from '/packages/vfx/dist/flame.js';
+import {Flame,FLAME_PEAK,watchFlameCoverage} from '/packages/vfx/dist/flame.js';
 import {FireFront} from '/packages/vfx/dist/fire-front.js';
 import {Smoke} from '/packages/vfx/dist/smoke.js';
 import {FLAME_LIVE_SETTINGS,FLAME_LOOKS,applyFlameSettings,flameSettingDefaults} from '/packages/vfx/dist/settings.js';
@@ -367,6 +367,31 @@ window.check.shadow=async function(){
  };
  const open=await run(false),shadowed=await run(true);
  return {open:open.behind,shadowed:shadowed.behind,lights:[open.lights,shadowed.lights],errors:[...open.errors,...shadowed.errors]};
+};
+// - coverage: watchFlameCoverage's mask (KB-LOOK-TV-FLAMEMASK1). Glow off, so every pixel the frame shows changed is the
+//   flame's own: each such pixel is marked, and the marked pixels the frame does not show changed are counted (the
+//   flame's faintest coverage, under a colour step). Unwatched, a frame draws no more than before; watched, one more draw
+//   a flame. Put out (length 0), a frame has no mask; disposed, none either.
+async function readMask(e,t){
+ const row=Math.ceil(t.width/256)*256,buf=e.gpu.createBuffer({size:row*t.height,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ}),enc=e.gpu.createCommandEncoder();
+ enc.copyTextureToBuffer({texture:t},{buffer:buf,bytesPerRow:row},[t.width,t.height]);e.gpu.queue.submit([enc.finish()]);
+ await buf.mapAsync(GPUMapMode.READ);const src=new Uint8Array(buf.getMappedRange()),out=new Uint8Array(t.width*t.height);
+ for(let y=0;y<t.height;y++)out.set(src.subarray(y*row,y*row+t.width),y*t.width);buf.unmap();buf.destroy();return out;
+}
+window.check.coverage=async function(){
+ const s=await bigScene(),flame=Big.attach(s.e,{position:[0,0,0],length:8,footprint:[14,8],glow:0});
+ await frames(s,20);const plain=s.e.stats.drawCalls;
+ const cov=watchFlameCoverage(s.e);await frames(s,1);const watchedCalls=s.e.stats.drawCalls;
+ const d=pixels(s),m=await readMask(s.e,cov.texture),bg=[d[0],d[1],d[2]];
+ let lit=0,missed=0,marked=0,faint=0;
+ for(let i=0;i<m.length;i++){const on=Math.abs(d[4*i]-bg[0])+Math.abs(d[4*i+1]-bg[1])+Math.abs(d[4*i+2]-bg[2])>0;
+  if(on){lit++;if(m[i]===0)missed++;}if(m[i]>0){marked++;if(!on)faint++;}}
+ const values=new Set(m);
+ flame.setLength(0);await frames(s,240);const out_=cov.texture===undefined;
+ flame.setLength(8);await frames(s,240);const back=cov.texture!==undefined;
+ cov.dispose();await frames(s,1);const gone=cov.texture===undefined,after=s.e.stats.drawCalls;
+ let threw=false;try{watchFlameCoverage({});}catch(x){threw=x instanceof TypeError;}
+ const out={lit,missed,marked,faint,values:[...values].sort((a,b)=>a-b),plain,watchedCalls,after,out:out_,back,gone,threw,errors:s.errs};s.e.dispose();return out;
 };
 // Pictures of the large flames for a person to look at (not a check): flame-check.mjs --shot <dir> saves them. A night
 // scene at 1280 by 720: ground, walls and trunks that the flames light (receivers of the Clustered).

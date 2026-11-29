@@ -96,6 +96,16 @@ export interface MovingFrames {
    * smoke over the water are not in the mask. Unset, nothing is gained (KB-LOOK-TV-CREEKWATER1).
    */
   waterSurface?: LookImage;
+  /**
+   * Where a flame is drawn in this frame and in the next (`watchFlameCoverage` of `@margoengine/vfx/flame`, the shot's
+   * `flame` AOV, 0 to 255): a pixel whose flame mask is above zero here, or at its landing in the next frame, is the
+   * flame's own animation, not a surface, and is left out. Above zero is the flame's own drawn coverage, so no threshold
+   * is chosen; smoke, embers and the glow are not in the mask, so a surface seen through them still counts. An all-zero
+   * mask (no fire) changes nothing (KB-LOOK-TV-FLAMEMASK1).
+   */
+  flame?: LookImage;
+  /** The next frame's flame mask, as `flame`. */
+  nextFlame?: LookImage;
 }
 
 /**
@@ -180,6 +190,8 @@ export function shimmerMoving(
     nextDistance,
     reproject = 'velocity',
     waterSurface,
+    flame,
+    nextFlame,
   }: MovingFrames,
   { mask, bound, threshold = 6 }: FlickerOptions & { threshold?: number } = {},
 ): LookResult {
@@ -219,6 +231,9 @@ export function shimmerMoving(
   if (reproject !== 'velocity' && reproject !== 'camera')
     throw rangeError("reproject is 'velocity' or 'camera'", 'headless');
   const wet = waterSurface ? maskBits(frame, waterSurface, 'water surface') : undefined;
+  // Above zero: the least coded value, 1 of 255.
+  const lit = flame ? maskBits(frame, flame, 'flame', 1) : undefined,
+    litNext = nextFlame ? maskBits(frame, nextFlame, 'next flame', 1) : undefined;
   const along = reproject === 'velocity' && velocity && nextVelocity ? { velocity, nextVelocity } : undefined,
     landing = new Float64Array(2);
   const a = luma(frame),
@@ -241,6 +256,7 @@ export function shimmerMoving(
   const gain = wet ? waterGain(a, b, motion, wet, width, height) : undefined;
   let count = 0,
     gained = 0,
+    flamed = 0,
     off = 0,
     occluded = 0,
     animated = 0,
@@ -269,14 +285,20 @@ export function shimmerMoving(
         continue;
       }
       let lx = tx,
-        ly = ty;
+        ly = ty,
+        velocityLanded = false;
       if (along && velocityLanding(landing, x, y, motion, along.velocity, along.nextVelocity, distance, nextDistance)) {
         lx = landing[0];
         ly = landing[1];
         // Like a camera landing, one the velocity takes out of the frame has nothing to compare with.
         if (!(lx >= 0 && ly >= 0 && lx <= width - 1 && ly <= height - 1)) continue;
-        reprojected++;
+        velocityLanded = true;
       }
+      if ((lit && lit[i]) || (litNext && litNext[Math.round(ly) * width + Math.round(lx)])) {
+        flamed++;
+        continue;
+      }
+      if (velocityLanded) reprojected++;
       count++;
       let value = a[i];
       if (gain && wet![i]) {
@@ -293,6 +315,7 @@ export function shimmerMoving(
     ...(velocity ? { blurred } : {}),
     ...(along ? { reprojected } : {}),
     ...(gain ? { water: gained } : {}),
+    ...(flamed ? { flame: flamed } : {}),
   });
 }
 

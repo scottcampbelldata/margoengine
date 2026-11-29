@@ -874,6 +874,21 @@ wave crests and the same dimming off the water still fail at radius 1 to 10), `p
 with the water in the shot page's SceneTargets (its depth, not the bed's, for the warp) 0.042
 (`packages/scenes/test/timber-valley-water-check.mjs`). Missing: none known for the creek.
 
+### Section 5 evidence: the moving shimmer check leaves out a flame's own animation by the engine's flame mask (vfx flame, headless look, shot tool, KB-LOOK-TV-FLAMEMASK1, 2026-11-29)
+
+A look-check change proven on the frame. On town-street early, 25,288 of the 30,177 pixels `shimmerMoving` counted
+(1.605 percent) lay under the fire's drawn cover; the surfaces with nothing over them read 0.26 percent. A flame's own
+animation is not surface shimmer, and no allowance or chosen share may stand in for it (the reactive allowance was
+reverted for hiding the surfaces under flame and smoke). `watchFlameCoverage(engine)` has every `Flame` draw 1 where its
+coverage is above zero, under its own depth test, into an r8unorm mask; the shot page gives it as the `flame` AOV, the
+shot tool copies the next frame's beside the probe, and T4 leaves out a pixel whose mask is above zero in this frame or
+at its landing in the next. Smoke, embers and the glow are not in the mask. Evidence:
+`packages/headless/tests/look-clean.test.js` (a surface beside the flame still fails, a zero-coverage flame edge still
+counts, all-zero masks leave the result byte-identical), `tests/shot-motion.test.js`, `packages/vfx/test/flame-check.mjs`
+`coverage` (every one of 6,524 changed pixels marked, 66 more at the faintest coverage; one more draw only while
+watched). Town-street render: early 1.605 to 0.411, mid 2.032 to 0.128. Missing: the near grass band that fails with the
+fire off (0.928 early, 1.243 calm) is a render defect still open.
+
 ### Section 5 evidence: screen-space LOD rings in scatter (scatter, biomes, KB-BIOMES-SCREENLOD1, 2026-11-28)
 
 Scatter's cull can end each of its first two rings where a mesh's finest feature (`lodSize`) projects under

@@ -42,6 +42,11 @@ export class Flame implements EnginePlugin {
     [Symbol.dispose](): void;
 }
 
+export interface FlameCoverage extends Disposable {
+    readonly texture: GPUTexture | undefined;
+    dispose(): void;
+}
+
 export interface FlameOptions extends FlameRampOptions {
     position: Vec3;
     length?: number;
@@ -119,6 +124,8 @@ export function puffingDiameter(footprint: readonly [number, number]): number;
 export function puffingFrequency(diameter: number): number;
 
 export function scaleHearthEmbers<T extends Record<string, unknown>>(embers: T, length: number, footprint: readonly [number, number]): T;
+
+export function watchFlameCoverage(engine: EngineKernel): FlameCoverage;
 
 // Not exported from this entry, but used by the exports above:
 

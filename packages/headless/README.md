@@ -1009,6 +1009,28 @@ console.log(shimmerMoving(image(120), { next: image(110), motion }).value); // 1
 console.log(shimmerMoving(image(120), moving).value, shimmerMoving(image(120), moving).detail.water); // 0 1024
 ```
 
+**T4 leaves out a flame's own animation** (KB-LOOK-TV-FLAMEMASK1, 2026-11-29). With `MovingFrames.flame` and
+`nextFlame` (the engine's flame mask, `watchFlameCoverage` of `@margoengine/vfx/flame`: the shot's `flame` AOV and the
+next frame's copy the shot tool writes beside the probe), a pixel whose flame mask is above zero in this frame, or at its
+landing in the next, is the flame's own animation and is left out; no threshold is chosen. Smoke, embers and the glow
+are not in the mask, so a surface seen through them still counts, and all-zero masks (no fire) give the result without
+them byte for byte. On town-street early, 25,288 of 30,177 off pixels were the flames. `detail.flame` counts the pixels
+left out; `checkProbe` passes the probe's `flame` mask and the moving entry's `nextFlame` by themselves.
+
+```js
+import { shimmerMoving } from '@margoengine/headless/look';
+
+const width = 32,
+  height = 32,
+  image = (pixel) => ({ width, height, data: Uint8Array.from({ length: width * height * 4 }, (_, i) => pixel(i >> 2)) }),
+  motion = { width, height, data: new Float32Array(width * height * 2) },
+  flicker = (t) => image((i) => (i % width < 16 ? (i * 37 + t * 91) % 256 : 120)), // a flame flickering on the left
+  flame = image((i) => (i % width < 16 ? 255 : 0));
+console.log(shimmerMoving(flicker(0), { next: flicker(1), motion }).value > 40); // true: the flame read as shimmer
+const masked = shimmerMoving(flicker(0), { next: flicker(1), motion, flame, nextFlame: flame });
+console.log(masked.value, masked.detail.flame); // 0 512
+```
+
 **T8 fails a stepped trail** (KB-LOOK-TV-SUBSTEP1, 2026-11-28). A frame drawn as sharp copies, one per sub-frame, spans
 the shutter's smear but climbs in jumps between flat steps. `motionBlur` also calls an edge sharp when its ramp (the run
 between 10 and 90 percent around the edge, at least 8 pixels) climbs one way in three or more separate jumps, each over

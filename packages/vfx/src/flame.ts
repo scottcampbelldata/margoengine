@@ -374,6 +374,125 @@ let nextId = 0;
  * seeds its flames the same way, so a cut draws the flame a continuous run draws (GAP-FILM-TIME).
  */
 const ATTACHED = new WeakMap<object, number>();
+// WebGPU's usage flags (a browser global; the package's types carry no DOM lib).
+declare const GPUTextureUsage: { TEXTURE_BINDING: number; RENDER_ATTACHMENT: number; COPY_SRC: number };
+/** Each engine's flame coverage mask while {@link watchFlameCoverage} watches it. */
+interface CoverageState {
+  watchers: number;
+  /** The engine's frames so far (counted before each update), and the frame and view the mask was last cleared for. */
+  frame: number;
+  drawn: number;
+  view: unknown;
+  device?: GPUDevice;
+  width: number;
+  height: number;
+  samples: number;
+  mask?: GPUTexture;
+  multi?: GPUTexture;
+  maskView?: GPUTextureView;
+  multiView?: GPUTextureView;
+}
+const COVERAGE = new WeakMap<object, CoverageState>();
+// The coverage mask's colour attachment for this frame and view, at the frame's size and sample count (a multisampled
+// frame draws into a twin resolved into the mask): the first flame of a frame and view clears it, later ones load it.
+function coverageTarget(s: CoverageState, c: Context): GPURenderPassColorAttachment {
+  const samples = c.descriptor.multisample?.count ?? 1;
+  if (!s.mask || s.device !== c.device || s.width !== c.width || s.height !== c.height || s.samples !== samples) {
+    s.mask?.destroy();
+    s.multi?.destroy();
+    const size = [c.width, c.height];
+    s.device = c.device;
+    s.width = c.width;
+    s.height = c.height;
+    s.samples = samples;
+    s.mask = c.device.createTexture({
+      label: 'flame coverage mask',
+      size,
+      format: 'r8unorm',
+      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC,
+    });
+    s.multi =
+      samples > 1
+        ? c.device.createTexture({
+            label: 'flame coverage mask (multisampled)',
+            size,
+            format: 'r8unorm',
+            sampleCount: samples,
+            usage: GPUTextureUsage.RENDER_ATTACHMENT,
+          })
+        : undefined;
+    s.maskView = s.mask.createView();
+    s.multiView = s.multi?.createView();
+    s.drawn = -1;
+  }
+  const first = s.drawn !== s.frame || s.view !== c.view;
+  s.drawn = s.frame;
+  s.view = c.view;
+  return {
+    view: s.multiView ?? s.maskView!,
+    resolveTarget: s.multi ? s.maskView : undefined,
+    loadOp: first ? 'clear' : 'load',
+    clearValue: [0, 0, 0, 0],
+    storeOp: 'store',
+  };
+}
+
+/** The flame coverage mask {@link watchFlameCoverage} returns. */
+export interface FlameCoverage extends Disposable {
+  /**
+   * This frame's mask (r8unorm, the frame's size): 1 wherever a `Flame` of the engine is drawn with coverage above zero,
+   * the flames' own depth test applied, 0 elsewhere; the glow is left out. Undefined when no flame drew in the latest
+   * frame. Read after the frame (a shot page's AOVs); borrowed, replaced on resize.
+   */
+  readonly texture: GPUTexture | undefined;
+  /** Stops watching; the mask is freed once no watcher is left. */
+  dispose(): void;
+}
+
+/**
+ * Has every `Flame` of `engine` also draw where it is drawn into a coverage mask, each frame until disposed, for look
+ * checks that must tell a flame's own animation from the surfaces around it (KB-LOOK-TV-FLAMEMASK1). A pixel counts as
+ * flame only where the flame's drawn coverage is above zero, so no threshold is chosen; smoke, embers and the glow are
+ * not flame. Costs one more draw of each lit flame's box a frame while watched.
+ * @throws TypeError when `engine` is not an engine (no `use`).
+ */
+export function watchFlameCoverage(engine: EngineKernel): FlameCoverage {
+  if (!engine || typeof (engine as { use?: unknown }).use !== 'function')
+    throw new TypeError('watchFlameCoverage needs an engine; pass the engine the flames are attached to');
+  let state = COVERAGE.get(engine);
+  if (!state) {
+    const s: CoverageState = { watchers: 0, frame: 0, drawn: -1, view: undefined, width: 0, height: 0, samples: 0 };
+    COVERAGE.set(engine, (state = s));
+  }
+  const s = state;
+  if (s.watchers++ === 0)
+    engine.use({
+      name: 'flame-coverage',
+      setup() {},
+      onPreUpdate() {
+        s.frame++;
+      },
+      dispose() {
+        s.mask?.destroy();
+        s.multi?.destroy();
+        s.mask = s.multi = s.maskView = s.multiView = undefined;
+        s.watchers = 0;
+      },
+    });
+  let open = true;
+  const dispose = (): void => {
+    if (!open) return;
+    open = false;
+    if (--s.watchers === 0) engine.removePlugin('flame-coverage');
+  };
+  return {
+    get texture() {
+      return open && s.mask && s.drawn === s.frame ? s.mask : undefined;
+    },
+    dispose,
+    [Symbol.dispose]: dispose,
+  };
+}
 
 // `depth` picks the face of the box that marches (the far one over a scene depth); `clip` samples that scene depth to end
 // the ray at it. The depth pass takes no clip: it writes the very depth a `depth()` option may hand back, which WebGPU
@@ -578,6 +697,9 @@ fn flame(i:Out)->vec4f {
 @fragment fn fragment(i:Out)->@location(0) vec4f {return flame(i);}
 // The flame's coverage of TAA's reactive mask.
 @fragment fn reactiveFragment(i:Out)->@location(0) vec4f {return vec4f(clamp(flame(i).a,0.0,1.0),0,0,1);}
+// Where the flame is drawn at all ({@link watchFlameCoverage}): 1 wherever its coverage is above zero, so no threshold
+// is chosen; flame() discards where it contributes nothing.
+@fragment fn coverageFragment(i:Out)->@location(0) vec4f {return vec4f(select(0.0,1.0,flame(i).a>0.0),0,0,1);}
 // The glow, drawn before the flame over its larger box: added light, tested at the depth where the ray enters the box
 // (the camera's when it stands inside), so a ridge or a wall in front of the fire hides it.
 struct Glow {@location(0) color:vec4f,@builtin(frag_depth) depth:f32}
@@ -1153,6 +1275,13 @@ export class Flame implements EnginePlugin {
           { format: 'r8unorm', blend: reactiveBlend },
           { depthWriteEnabled: false, depthCompare: depth ? 'always' : 'greater-equal' },
         ),
+        // Where the flame is drawn, into the coverage mask a watcher asked for (tested as the flame is; max blend).
+        make(
+          'vertex',
+          'coverageFragment',
+          { format: 'r8unorm', blend: reactiveBlend },
+          { depthWriteEnabled: false, depthCompare: depth ? 'always' : 'greater-equal' },
+        ),
       ];
       shared.set(key, set);
     }
@@ -1196,15 +1325,21 @@ export class Flame implements EnginePlugin {
       if (this.engine) this.engine.stats.drawCalls++;
     }
     pass.end();
-    if (depthPass || !(o.reactive ?? reactiveMaskWanted(c, this))) return;
-    this.reactiveAttachments[0] = reactiveTarget(c);
+    if (depthPass) return;
+    if (o.reactive ?? reactiveMaskWanted(c, this)) this.drawMask(c, set[3]!, reactiveTarget(c));
+    const watched = this.engine && COVERAGE.get(this.engine);
+    if (watched && watched.watchers > 0) this.drawMask(c, set[4]!, coverageTarget(watched, c));
+  }
+  /** One draw of the flame's box into a single r8unorm mask (the reactive mask or the coverage mask). */
+  private drawMask(c: Context, pipeline: GPURenderPipeline, target: GPURenderPassColorAttachment): void {
+    this.reactiveAttachments[0] = target;
     const mask = c.encoder.beginRenderPass({
       colorAttachments: this.reactiveAttachments,
       depthStencilAttachment: this.depthAttachment,
     });
     applyView(mask, c);
-    mask.setPipeline(set[3]!);
-    mask.setBindGroup(0, this.groups.get(set[3]!)!);
+    mask.setPipeline(pipeline);
+    mask.setBindGroup(0, this.groups.get(pipeline)!);
     mask.draw(36);
     mask.end();
     if (this.engine) this.engine.stats.drawCalls++;

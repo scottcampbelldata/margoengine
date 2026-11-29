@@ -1273,6 +1273,23 @@ console.log(byramFlameLength(10000).toFixed(1), house.puffing.toFixed(2)); // 5.
 console.log(Math.round(flameLuminousFlux(1e6, 1760))); // about 150,000 lm from a 1 MW wood fire
 ```
 
+`watchFlameCoverage(engine)` has every flame of the engine also draw where it is drawn into a mask of its own, each
+frame until disposed: r8unorm at the frame's size, 1 wherever a flame's drawn coverage is above zero (its own depth test
+applied), 0 elsewhere; smoke, embers and the glow are not in it. `texture` is undefined in a frame no flame drew. It is
+for look checks that must tell a flame's own animation from the surfaces around it (`shimmerMoving`'s `flame` in
+`@margoengine/headless/look`, KB-LOOK-TV-FLAMEMASK1); it costs one more draw of each lit flame's box a frame.
+
+```ts
+import {Engine} from 'margoengine/core';
+import {Flame, watchFlameCoverage} from 'margoengine/vfx/flame';
+
+const engine = await Engine.create(document.querySelector('canvas')!, {backend: 'webgpu'});
+Flame.attach(engine, {position: [0, 0, 0], length: 2, footprint: [2, 2]});
+using coverage = watchFlameCoverage(engine);
+for (let frame = 0; frame < 60; frame++) engine.render({delta: 1 / 60}); // the flame lights over its first frames
+console.log(coverage.texture?.format); // 'r8unorm'
+```
+
 - The flame rows of `FLAME_SETTINGS` (`applyFlameSettings`, all live): `flames.core` and `flames.edge` (kelvin),
   `flames.peak`, `flames.flicker` (puffing and light flicker, 0 holds it steady), `flames.tongues` (tongue size),
   `flames.size`, `flames.radiance`, `flames.opacity`, `flames.ramp`, `flames.edgeColor`, `flames.glow` and `flames.haze`

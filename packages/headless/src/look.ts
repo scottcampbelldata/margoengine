@@ -1382,10 +1382,15 @@ export function checkProbe(
   run('colourEdges', null, () => colourEdges(frame, { bound: b('colourEdges') }));
   run('chromaSmear', null, () => chromaSmear(frame, { bound: b('chromaSmear') }));
   run('shimmerMoving', probe.moving ? null : 'the next frame and its motion', () =>
-    // The water-surface AOV (Water.surfaceTexture) lets the water's reflection change with the view (KB-LOOK-TV-CREEKWATER1).
+    // The water-surface AOV (Water.surfaceTexture) lets the water's reflection change with the view (KB-LOOK-TV-CREEKWATER1);
+    // the flame AOV (watchFlameCoverage) leaves out the flames' own animation (KB-LOOK-TV-FLAMEMASK1).
     shimmerMoving(
       frame,
-      masks['water-surface'] ? { waterSurface: masks['water-surface'], ...probe.moving! } : probe.moving!,
+      {
+        ...(masks['water-surface'] ? { waterSurface: masks['water-surface'] } : {}),
+        ...(masks.flame ? { flame: masks.flame } : {}),
+        ...probe.moving!,
+      },
       { bound: b('shimmerMoving') },
     ),
   );
@@ -1704,6 +1709,8 @@ export interface ShotManifestProbe {
     distance?: string;
     /** The same for the next frame (`MovingFrames.nextDistance`). */
     nextDistance?: string;
+    /** The next frame's flame mask, a PNG (`MovingFrames.nextFlame`). */
+    nextFlame?: string;
   };
   /**
    * This probe's own bounds, check name: bound. They replace the shot's `lookBounds` for the checks they name, on this
@@ -1748,6 +1755,7 @@ async function movingFrames(
     nextVelocity?: string;
     distance?: string;
     nextDistance?: string;
+    nextFlame?: string;
   },
   frame: LookImage,
   read: (path: string) => Promise<Uint8Array>,
@@ -1789,6 +1797,7 @@ async function movingFrames(
     ...(nextVelocity ? { nextVelocity } : {}),
     ...(distance ? { distance } : {}),
     ...(nextDistance ? { nextDistance } : {}),
+    ...(entry.nextFlame ? { nextFlame: await png(entry.nextFlame) } : {}),
   };
 }
 

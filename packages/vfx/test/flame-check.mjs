@@ -296,6 +296,20 @@ try {
       );
     console.log(`pictures saved in ${folder}`);
   }
+  await step('coverage', async () => {
+    const r = await page.evaluate(() => window.check.coverage());
+    console.log('coverage', JSON.stringify(r));
+    assert.deepEqual(r.errors, []);
+    assert.ok(r.lit > 500, `the flame shows (${r.lit} pixels)`);
+    assert.equal(r.missed, 0, `${r.missed} pixels the flame changed are not in the mask`);
+    assert.ok(r.marked >= r.lit, 'the mask holds every lit pixel');
+    assert.equal(r.watchedCalls, r.plain + 1, 'watched, one more draw for the flame');
+    assert.equal(r.after, r.plain, 'disposed, the frame draws as before');
+    assert.ok(r.out, 'a frame with the flame put out has no mask');
+    assert.ok(r.back, 'the mask comes back with the flame');
+    assert.ok(r.gone, 'a disposed watcher has no mask');
+    assert.ok(r.threw, 'a non-engine throws TypeError');
+  });
   if (pageErrors.length) {
     failures.push('page errors');
     console.log(`FAIL page errors: ${JSON.stringify(pageErrors)}`);
