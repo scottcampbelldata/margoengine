@@ -21167,13 +21167,17 @@ voxel path tracer is excluded on this hardware (hardware check).
 - **Cause:** `imposterRingCode(imposterShader)` is a shader of its own; it never sees the pass context's patched shader.
 - **Until fixed:** biomes keeps `farRing: 'boards'` as the default.
 
-### Open 2026-11-29: the two ballistics kernels are listed as lazy files with no measurement (KB-SIZES-BALLISTICSROW1, scripts)
+### Fixed 2026-11-29: the two ballistics kernels were listed as lazy files with no measurement (KB-SIZES-BALLISTICSROW1, scripts)
 
 - **Repro:** `npm run quality -- --gate=sizes` on 7ac1cda645, or `node --test tests/sizes-page.test.js`:
   `packages/physics/dist/ballistics-kernel.wasm` and `ballistics-kernel-shared.wasm` have no row in
   `examples/package-benchmarks/results/entry-sizes.json`.
 - **Cause:** 83a9098c10 added the two kernels to `scripts/lazy-files.js` and committed no measurement. The fix is
   `node examples/package-benchmarks/entry-sizes.mjs` and `node scripts/basic-scene-network.mjs` on a full build.
+- **Fixed:** the two rows are in the record (each 28,293 B raw, 9,724 B gzip; the committed wasm, measured as
+  `entry-sizes.mjs` measures a file) and `site/sizes.html` is built from it. It stopped `npm run rebase:main` for any
+  branch touching a package manifest.
+- **Regression:** `tests/sizes-page.test.js`.
 
 ### Fixed 2026-11-29: an unmeasured lazy file stopped the size gate before it compared any budget (KB-QUALITY-SIZEBLIND1, scripts)
 

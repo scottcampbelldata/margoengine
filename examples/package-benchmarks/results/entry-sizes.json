@@ -19732,6 +19732,16 @@
       "gzip": 1635,
       "brotli": 1491
     },
+    "packages/physics/dist/ballistics-kernel.wasm": {
+      "raw": 28293,
+      "gzip": 9724,
+      "brotli": 8456
+    },
+    "packages/physics/dist/ballistics-kernel-shared.wasm": {
+      "raw": 28293,
+      "gzip": 9724,
+      "brotli": 8479
+    },
     "packages/physics/dist/room-sound-kernel.wasm": {
       "raw": 2717,
       "gzip": 1393,
