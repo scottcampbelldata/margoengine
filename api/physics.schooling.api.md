@@ -46,6 +46,7 @@ export interface SchoolOptions {
         readonly kinematics?: string;
         readonly predators?: string;
     };
+    readonly threads?: number;
     readonly signal?: AbortSignal;
 }
 
@@ -76,9 +77,10 @@ export interface SchoolReading {
     intent: MutableVec3;
 }
 
-export class SchoolSolver implements Solver<SchoolParams> {
+export class SchoolSolver implements Solver<SchoolParams>, Disposable {
     private constructor();
     static load(options?: SchoolOptions): Promise<SchoolSolver>;
+    [Symbol.dispose](): void;
     describe(): SolverDescription;
     init(host: SolverHost, params: SchoolParams): void;
     step(context: StepContext, dt: number): void;
@@ -94,6 +96,7 @@ export class SchoolSolver implements Solver<SchoolParams> {
 
 export interface SchoolWork {
     members: number;
+    threads: number;
     candidates: number;
     ranked: number;
 }

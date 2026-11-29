@@ -1,8 +1,8 @@
-// LIFE-04 point 6: schools of 10^4 and 10^5 members, with the kernel's deterministic work counts.
+// LIFE-04 point 6: schools of 10^4 and 10^5 members, with the kernel's deterministic work counts, on 1 to 8 threads.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { SchoolSolver } from '@margoengine/physics/schooling';
-import { PhysicsWorld } from '@margoengine/physics/world';
+import { PhysicsWorld, worldMemory } from '@margoengine/physics/world';
 
 const rate = { num: 60, den: 1 };
 const ATTRACTION = 1;
@@ -82,4 +82,50 @@ test('LIFE-04 scale: 100,000 members cost ten times 10,000, not a hundred, and r
   assert.deepEqual(again.first, large.first);
   assert.deepEqual(again.last, large.last);
   assert.equal(again.sum, large.sum);
+});
+
+test('LIFE-04 threads: 1 to 8 threads give the same bits and the same work counts as one', async () => {
+  // 20,000 members so every part holds rows from many grid bins; three frames so later steps read threaded output.
+  const count = 20_000;
+  const members = shoal(count);
+  const params = { members, repulsionRadius: REPULSION, orientationRadius: 0.5, attractionRadius: ATTRACTION };
+  const runOn = async (threads) => {
+    const school = await SchoolSolver.load({ threads });
+    try {
+      const world = new PhysicsWorld({ rate }).add(school, params);
+      world.advance(3);
+      const rows = new Float64Array(count * 9);
+      const out = { position: [0, 0, 0], velocity: [0, 0, 0], intent: [0, 0, 0] };
+      for (let row = 0; row < count; row++) {
+        const { position, velocity, intent } = school.read(row, out);
+        rows.set([...position, ...velocity, ...intent], row * 9);
+      }
+      return { hash: world.hash(), rows, work: school.work() };
+    } finally {
+      school[Symbol.dispose]();
+    }
+  };
+  const one = await runOn(1);
+  assert.equal(one.work.threads, 1);
+  for (const threads of [2, 3, 4, 8]) {
+    const many = await runOn(threads);
+    assert.equal(many.hash, one.hash, threads + ' threads');
+    assert.deepEqual(new Uint8Array(many.rows.buffer), new Uint8Array(one.rows.buffer), threads + ' threads');
+    assert.deepEqual(many.work, { ...one.work, threads }, threads + ' threads');
+  }
+});
+
+test('LIFE-04 threads: a thread count outside 1 to 8, or threads on plain world memory, is refused', async () => {
+  for (const threads of [0, 9, 1.5, NaN])
+    await assert.rejects(SchoolSolver.load({ threads }), (error) => error.code === 'unsupported' && /errors#physics-schooling/.test(error.message));
+  const school = await SchoolSolver.load({ threads: 2 });
+  try {
+    const world = new PhysicsWorld({ rate, memory: worldMemory(false) });
+    assert.throws(
+      () => world.add(school, { members: shoal(8) }),
+      (error) => error.code === 'unsupported' && /shared world memory/.test(error.message),
+    );
+  } finally {
+    school[Symbol.dispose]();
+  }
 });

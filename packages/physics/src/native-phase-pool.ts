@@ -210,6 +210,11 @@ type NativePhaseSolver =
       readonly phase: 'conservative Runge-Kutta stages';
     }
   | {
+      readonly subject: 'Schools';
+      readonly phaseExport: 'school_thread_phase';
+      readonly phase: 'member neighbour queries';
+    }
+  | {
       readonly subject: 'Seismic';
       readonly phaseExport: 'seismic_thread_phase';
       readonly phase: 'velocity and stress stencil';

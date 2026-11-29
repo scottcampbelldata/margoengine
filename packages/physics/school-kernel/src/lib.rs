@@ -4,6 +4,7 @@
 
 extern crate alloc;
 
+use alloc::boxed::Box;
 use alloc::vec::Vec;
 use margoengine_physics_kernel_common::neighbours::{NeighbourGrid, Storage};
 
@@ -51,6 +52,7 @@ struct Medium {
     density: f64,
 }
 
+#[repr(C)]
 struct Zones {
     repulsion: f64,
     orientation: f64,
@@ -254,6 +256,7 @@ fn direction(
 
 /// The host supplies non-overlapping, aligned regions using the checked TypeScript layout.
 #[unsafe(no_mangle)]
+#[allow(private_interfaces)]
 pub unsafe extern "C" fn school_intent(
     bodies: *const f64,
     count: usize,
@@ -269,6 +272,8 @@ pub unsafe extern "C" fn school_intent(
     threat: f64,
     prediction: f64,
     work: *mut f64,
+    job: *mut Job,
+    parts: usize,
 ) -> u32 {
     let work = unsafe { &mut *work.cast::<[f64; 2]>() };
     *work = [0.0; 2];
@@ -306,7 +311,30 @@ pub unsafe extern "C" fn school_intent(
     if grid.build_with(&points, cell, Storage::Sparse).is_err() {
         return 1;
     }
-    let mut closest = Vec::with_capacity(neighbours.min(count - 1));
+    let capacity = neighbours.min(count - 1);
+    if parts > 1 {
+        // Threads split the rows: each part ranks into its own list, reserved here, so a helper never allocates
+        // (`keep_nearest` holds at most `capacity` entries). The grid, points and lists live in the arena until the
+        // next call, and every row's result reads only shared inputs, so 1 to 8 parts give the same bits.
+        let closest: Vec<Vec<Member>> = (0..parts).map(|_| Vec::with_capacity(capacity)).collect();
+        unsafe {
+            job.write(Job {
+                bodies: bodies.as_ptr(),
+                medium: medium.as_ptr(),
+                predators: predators.as_ptr(),
+                predator_count,
+                output: output.as_mut_ptr(),
+                work: work as *mut [f64; 2],
+                points: points.leak().as_ptr(),
+                grid: Box::leak(Box::new(grid)),
+                closest: closest.leak().as_mut_ptr(),
+                count,
+                zones,
+            });
+        }
+        return 0;
+    }
+    let mut closest = Vec::with_capacity(capacity);
     for (row, intent) in output.iter_mut().enumerate() {
         *intent = direction(
             bodies,
@@ -319,6 +347,47 @@ pub unsafe extern "C" fn school_intent(
             &mut closest,
             work,
         );
+    }
+    0
+}
+
+/// What `school_intent` leaves for `school_thread_phase` when it splits the member rows over parts.
+#[repr(C)]
+struct Job {
+    bodies: *const Body,
+    medium: *const Medium,
+    predators: *const Body,
+    predator_count: usize,
+    output: *mut V3,
+    work: *mut [f64; 2],
+    points: *const [f32; 3],
+    grid: *const NeighbourGrid,
+    closest: *mut Vec<Member>,
+    count: usize,
+    zones: Zones,
+}
+
+/// One part of the member rows, `count * part / parts` up to `count * (part + 1) / parts`, after `school_intent`
+/// prepared `job` with `parts` above 1. Part `p` writes its work counts to the p-th pair of the work region.
+#[unsafe(no_mangle)]
+#[allow(private_interfaces)]
+pub unsafe extern "C" fn school_thread_phase(job: *const Job, _stage: u32, part: u32, parts: u32) -> u32 {
+    let job = unsafe { &*job };
+    let (part, parts) = (part as usize, parts as usize);
+    let bodies = unsafe { core::slice::from_raw_parts(job.bodies, job.count) };
+    let medium = unsafe { core::slice::from_raw_parts(job.medium, job.count) };
+    let predators = unsafe { core::slice::from_raw_parts(job.predators, job.predator_count) };
+    let points = unsafe { core::slice::from_raw_parts(job.points, job.count) };
+    let grid = unsafe { &*job.grid };
+    let closest = unsafe { &mut *job.closest.add(part) };
+    let work = unsafe { &mut *job.work.add(part) };
+    *work = [0.0; 2];
+    for row in job.count * part / parts..job.count * (part + 1) / parts {
+        let intent = direction(
+            bodies, medium, predators, &job.zones, grid, points[row], row, closest, work,
+        );
+        // Rows of different parts never overlap, so each part writes through the raw pointer.
+        unsafe { job.output.add(row).write(intent) };
     }
     0
 }
@@ -362,6 +431,8 @@ mod tests {
                 0.0,
                 0.0,
                 work.as_mut_ptr(),
+                core::ptr::null_mut(),
+                1,
             )
         };
         assert_eq!(status, 0);
@@ -370,5 +441,64 @@ mod tests {
         assert_eq!(out[0], [0.0, 0.0, 1.0]);
         assert_eq!(out[1], [1.0, 0.0, 0.0]);
         assert_eq!(out[2], [0.0, 1.0, 0.0]);
+    }
+
+    #[test]
+    fn parts_give_the_rows_and_work_of_one_pass() {
+        // 40 members on a jittered line, 1.3 m apart, so each sees a few neighbours in several bins.
+        let bodies: Vec<Body> = (0..40)
+            .map(|i| {
+                let x = f64::from(i);
+                Body {
+                    position: [1.3 * x, (x * 0.7).sin(), (x * 1.9).cos()],
+                    velocity: [1.0, (x * 0.3).cos(), (x * 0.5).sin()],
+                }
+            })
+            .collect();
+        let n = bodies.len();
+        let medium = vec![[0.0; 4]; n];
+        let run = |parts: usize| {
+            let mut out = vec![[0.0; 3]; n];
+            let mut work = vec![[0.0; 2]; parts];
+            let mut job = core::mem::MaybeUninit::<Job>::uninit();
+            let status = unsafe {
+                school_intent(
+                    bodies.as_ptr().cast(),
+                    n,
+                    medium.as_ptr().cast(),
+                    bodies.as_ptr().cast(),
+                    0,
+                    out.as_mut_ptr().cast(),
+                    0.5,
+                    1.5,
+                    3.0,
+                    -1.0,
+                    4,
+                    0.0,
+                    0.0,
+                    work.as_mut_ptr().cast(),
+                    job.as_mut_ptr(),
+                    parts,
+                )
+            };
+            assert_eq!(status, 0);
+            if parts > 1 {
+                for part in (0..parts).rev() {
+                    let status = unsafe { school_thread_phase(job.as_ptr(), 0, part as u32, parts as u32) };
+                    assert_eq!(status, 0);
+                }
+            }
+            let total = work.iter().fold([0.0; 2], |a, w| [a[0] + w[0], a[1] + w[1]]);
+            (out, total)
+        };
+        let (one, counts) = run(1);
+        assert!(counts[0] > 0.0 && counts[1] > 0.0);
+        for parts in 2..=8 {
+            let (many, total) = run(parts);
+            assert_eq!(total, counts, "{parts} parts");
+            for (a, b) in one.iter().zip(&many) {
+                assert_eq!(a.map(f64::to_bits), b.map(f64::to_bits), "{parts} parts");
+            }
+        }
     }
 }

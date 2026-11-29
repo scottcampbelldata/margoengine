@@ -81,6 +81,8 @@ const instance = new WebAssembly.Instance(new WebAssembly.Module(bytes), {
 });
 assert.ok(all.subarray(0, base).every((value) => value === 0xa7));
 assert.ok(all.subarray(end).every((value) => value === 0xa7));
+// Helper threads run the rows of a split step through this export.
+assert.equal(typeof instance.exports.school_thread_phase, 'function');
 instance.exports.__stack_pointer.value = DYNAMIC_BASE + PAGE - 512;
 const body = new Float64Array(memory.buffer, DYNAMIC_BASE, 12);
 body.set([0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1]);
@@ -100,6 +102,8 @@ const status = instance.exports.school_intent(
   2,
   1,
   DYNAMIC_BASE + 448,
+  0,
+  1,
 );
 const output = new Float64Array(memory.buffer, DYNAMIC_BASE + 384, 6);
 assert.equal(status, 0);

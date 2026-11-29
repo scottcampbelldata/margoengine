@@ -517,7 +517,8 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
      already.
   6. Met: the Wasm SIMD kernel is checked at 10,000 and 100,000 members with its work counts, 176 and 196 distances a
      member (679623a8c5; "LIFE-04 scale: ..." in `tests/coupling/schooling-scale.test.js`); `GPUFlock` covers 262,144.
-     The kernel is one thread, which docs/limits.md states.
+     Threads: `SchoolSolver.load({ threads })` splits the member queries over 1 to 8 workers with the same bits and
+     work counts ("LIFE-04 threads: ..." in the same file).
   7. Met: `SchoolSolver` takes `noise` (Couzin 2002 wrapped Gaussian), a `seed` and placed `events` (targets and
      startles), all steering the intent only, and writes `poses()` for `engine.writePoses` and `matrix()` for
      `DynamicInstances`; `demos/the-coral-garden` swims its 24 fish this way ("LIFE-04 direct: ..." in

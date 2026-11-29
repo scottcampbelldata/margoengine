@@ -58,6 +58,11 @@ export interface SchoolOptions {
   readonly readPredators?: boolean;
   /** Override registry field names when several groups have their own ports. */
   readonly fields?: { readonly intent?: string; readonly kinematics?: string; readonly predators?: string };
+  /**
+   * Threads that share the members' neighbour queries, 1 to 8 (default 1). Above 1 needs shared world memory (Node,
+   * or a cross-origin isolated page); every count gives the same bits. Dispose the solver to stop its workers.
+   */
+  readonly threads?: number;
   /** Cancellation for loading and compiling the optional Wasm asset. */
   readonly signal?: AbortSignal;
 }
@@ -133,6 +138,8 @@ export interface SchoolParams {
 export interface SchoolWork {
   /** Members stepped. */
   members: number;
+  /** Threads that shared the step. */
+  threads: number;
   /** Distances measured against candidates of the neighbour grid (each member looks in its own and adjoining bins). */
   candidates: number;
   /** Neighbours kept after the sensing radius, the field of view and the rank limit. */
@@ -225,7 +232,7 @@ function readRows(
 }
 
 /** Collective animal motion with local sensing, predictive predator avoidance and optional SI point-mass dynamics. */
-export class SchoolSolver implements Solver<SchoolParams> {
+export class SchoolSolver implements Solver<SchoolParams>, Disposable {
   private host: SolverHost | undefined;
   private stepKernel: ReturnType<typeof schoolKernel> | undefined;
   private readonly fields: { intent: FieldDescriptor; kinematics: FieldDescriptor; predators: FieldDescriptor };
@@ -282,7 +289,12 @@ export class SchoolSolver implements Solver<SchoolParams> {
 
   /** Loads the optional Wasm and creates a solver. Add it to a PhysicsWorld with SchoolParams. */
   static async load(options: SchoolOptions = {}): Promise<SchoolSolver> {
-    return new SchoolSolver(await loadSchoolKernel(options.signal), options);
+    return new SchoolSolver(await loadSchoolKernel(options.signal, options.threads ?? 1), options);
+  }
+
+  /** Stops the helper workers of a threaded school; a one-thread school holds none. */
+  [Symbol.dispose](): void {
+    this.modules.pool?.close();
   }
 
   describe(): SolverDescription {
@@ -389,7 +401,7 @@ export class SchoolSolver implements Solver<SchoolParams> {
     this.nextIntent = host.allocate('school-intent-next', intentBytes, 'f64', SCHOOL_LAYOUT);
     this.nextPredators = host.allocate('school-predators-next', predatorBytes, 'f64', SCHOOL_LAYOUT);
     this.nextMedium = host.allocate('school-medium-next', members.length * MEDIUM_WORDS * 8, 'f64', SCHOOL_LAYOUT);
-    this.counts = host.allocate('school-work', 16, 'f64', SCHOOL_LAYOUT);
+    this.counts = host.allocate('school-work', 16 * this.modules.threads, 'f64', SCHOOL_LAYOUT);
     const initial = words(host, this.motion);
     const predatorWords = words(host, this.predatorState);
     members.forEach((member, i) => writeBody(initial, i * BODY_WORDS, member));
@@ -713,13 +725,19 @@ export class SchoolSolver implements Solver<SchoolParams> {
   }
 
   /** Work counts of the most recent step (all zero before the first). They are scratch, not snapshot state. */
-  work(out: SchoolWork = { members: 0, candidates: 0, ranked: 0 }): SchoolWork {
+  work(out: SchoolWork = { members: 0, threads: 1, candidates: 0, ranked: 0 }): SchoolWork {
     const { host, counts } = this;
     if (!host || !counts) throw new MargoError('state', 'Add the school to a PhysicsWorld before reading its work.');
-    const [candidates, ranked] = words(host, counts);
+    // One pair a thread; each sum is of whole numbers below 2^53, so it is exact in any order.
+    const pairs = words(host, counts);
     out.members = this.schoolSize;
-    out.candidates = candidates ?? 0;
-    out.ranked = ranked ?? 0;
+    out.threads = this.modules.threads;
+    out.candidates = 0;
+    out.ranked = 0;
+    for (let i = 0; i < pairs.length; i += 2) {
+      out.candidates += pairs[i]!;
+      out.ranked += pairs[i + 1]!;
+    }
     return out;
   }
 

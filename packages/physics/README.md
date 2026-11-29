@@ -7757,6 +7757,9 @@ console.log(fish.position, fish.velocity, fish.intent);
   `SCHOOL_PREDATORS_FIELD`. Otherwise configured predators move at their initial velocities. All three use
   `SCHOOL_LAYOUT`. Set `cellSize: world.cellSize` with custom-size cells to bring inputs and flow samples into the
   correct local frame. `school.read(row, out?)` copies scalar state and intent into ordinary vectors.
+- `SchoolSolver.load({ threads })` (1 to 8, default 1) splits the members' neighbour queries over worker threads,
+  with the same bits and work counts at every count; above 1 it needs shared world memory (Node, or a cross-origin
+  isolated page) and `school[Symbol.dispose]()` stops the workers. `school.work()` reports `threads`.
 - `school.work(out?)` returns the deterministic work counts of the last step: `members`, `candidates` (distances
   measured against the neighbour grid) and `ranked` (neighbours kept). The grid bin is twice `attractionRadius`, so
   the cost per member follows the local density, not the size of the school: 100,000 members at one per cubic

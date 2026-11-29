@@ -7,7 +7,15 @@ function run(start: NativePhaseWorkerStart): void {
   const view = () => new Int32Array(start.memory.buffer, start.control, slots.status + start.parts - 1);
   let phase: NativePhase;
   try {
-    const { exports } = new WebAssembly.Instance(start.module, { env: { memory: start.memory } });
+    // A kernel may import an allocator for its leader's prepare step; a helper's phase never allocates, so every
+    // other function import is a stub that faults the phase if it is ever called.
+    const env: WebAssembly.ModuleImports = { memory: start.memory };
+    for (const { module, name, kind } of WebAssembly.Module.imports(start.module))
+      if (module === 'env' && kind === 'function')
+        env[name] = () => {
+          throw new MargoError('state', `A native helper called ${name}; a helper phase must not allocate.`);
+        };
+    const { exports } = new WebAssembly.Instance(start.module, { env });
     const stack = exports.__stack_pointer;
     const kernelPhase = exports[start.phaseExport];
     if (!(stack instanceof WebAssembly.Global) || typeof kernelPhase !== 'function') {
