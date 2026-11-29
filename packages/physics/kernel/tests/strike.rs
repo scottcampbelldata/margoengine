@@ -2,8 +2,8 @@
 // is knocked sideways by the same speed as on a step fine enough to find its points again, and that speed settles as the
 // substeps rise; an island with nothing to strike steps bit for bit as before. The same holds for a plate the contact filter is
 // asked about, for a kinematic plate, sliding or turning, and for a wall of mesh triangles, height field cells or voxels and a
-// compound plate, whose parts are found again, and for a plate the contact modifier is shown, whose island solves on the world
-// (KB-PHYS-CCDKNOCK2).
+// compound plate, whose parts are found again, for a plate the contact modifier is shown, whose island solves on the world,
+// and for a plate hinged to a post or a multibody link, whose joint takes each piece as a substep (KB-PHYS-CCDKNOCK2).
 use core::cell::RefCell;
 use core::sync::atomic::{AtomicU32, Ordering};
 use margoengine_physics_kernel::layout::*;
@@ -60,6 +60,8 @@ enum Plate {
     /// Free, shown to a contact modifier that changes nothing (`unchanged`), or that puts the normal on its nearest axis
     /// (`to_axis`).
     Modified { axis: bool },
+    /// Free, hinged about z through its centre to a fixed post; `tree`, the plate is a multibody link under the post.
+    Hinged { tree: bool },
 }
 
 /// The kinematic plates' slide, m/s.
@@ -132,7 +134,7 @@ fn world(index: usize, substeps: u32, adaptive: bool, kind: Plate) -> (World, u3
     w.header_mut().adaptive_substeps = adaptive as u32;
     let plate = w
         .add_body(match kind {
-            Plate::Free | Plate::Filtered | Plate::Compound | Plate::Modified { .. } => DYNAMIC,
+            Plate::Free | Plate::Filtered | Plate::Compound | Plate::Modified { .. } | Plate::Hinged { .. } => DYNAMIC,
             Plate::Sliding { .. } => KINEMATIC_VELOCITY,
             Plate::Targeted => KINEMATIC_POSITION,
             Plate::Mesh { .. } | Plate::HeightField | Plate::Voxels => FIXED,
@@ -169,6 +171,9 @@ fn world(index: usize, substeps: u32, adaptive: bool, kind: Plate) -> (World, u3
             w.filter = Some(yes);
             w.header_mut().filtering = 1;
         }
+        Plate::Hinged { tree } => {
+            hinge(&mut w, plate, tree);
+        }
         _ => {}
     }
     let (position, spin) = bullet(index);
@@ -180,6 +185,26 @@ fn world(index: usize, substeps: u32, adaptive: bool, kind: Plate) -> (World, u3
     w.set_v(LINEAR_X, body as usize, v3(300.0, 0.0, 0.0));
     w.set_v(ANGULAR_X, body as usize, spin);
     (w, plate, body)
+}
+
+/// Hinges `plate` about z through its centre to a fixed post there; with `tree`, the plate is a multibody link under the post.
+/// Returns the joint.
+fn hinge(w: &mut World, plate: u32, tree: bool) -> u32 {
+    let post = w.add_body(FIXED).unwrap();
+    w.set_pose(post, v3(10.0, 0.0, 0.0), Q::IDENTITY, false);
+    let joint = w.add_joint(post, plate, JOINT_LOCK * 7 | JOINT_LOCK * (6 << 3)).unwrap();
+    w.set_joint_axis(joint, v3(0.0, 0.0, 1.0));
+    if tree {
+        for (column, value) in [(MB_ROLE, 2), (MB_ROOT, post), (MB_NEXT, NONE), (MB_JOINT, joint), (MB_PARENT, post)] {
+            w.set_u(column, plate as usize, value);
+        }
+        w.set_u(MB_NEXT, post as usize, plate);
+        for (column, value) in [(MB_ROLE, 1), (MB_ROOT, post), (MB_JOINT, NONE), (MB_PARENT, NONE), (MB_NO_SELF, 1)] {
+            w.set_u(column, post as usize, value);
+        }
+        w.touch_body(plate);
+    }
+    joint
 }
 
 /// A mesh of `quads` by `quads` squares 12 m across in the plane x = 0, on `body`.
@@ -500,6 +525,52 @@ fn a_bar_striking_a_compound_plate_is_knocked_as_on_a_fine_step() {
 }
 
 #[test]
+fn a_bar_striking_a_hinged_plate_is_knocked_as_on_a_fine_step() {
+    // Before islands with a joint took strike pieces bullet 64 left at 44.25, 24.65, 10.66 and 17.63 m/s against 63.20.
+    holds_the_knock(Plate::Hinged { tree: false }, "hinged", 32_768);
+}
+
+#[test]
+fn a_bar_striking_a_multibody_plate_is_knocked_as_on_a_fine_step() {
+    // Before islands with a multibody took strike pieces bullet 64 left at 44.25, 24.65, 10.66 and 17.63 m/s against 63.20.
+    holds_the_knock(Plate::Hinged { tree: true }, "multibody link", 32_768);
+}
+
+/// The step in which the hinge of a plate pulled along y at `PULL` N breaks, at a break force 20 percent under the pull, with
+/// a bullet that starts at x = `x` and strikes the plate (bullet 64's spin, y and z); None if it holds 3 steps.
+fn breaks_at(x: f32, tree: bool) -> Option<usize> {
+    let (mut w, plate, body) = world(64, 8, true, Plate::Free);
+    let joint = hinge(&mut w, plate, tree);
+    w.set_s(JOINT_BREAK_FORCE, joint as usize, PULL / 1.2);
+    let p = w.v(POSITION_X, body as usize);
+    w.set_pose(body, v3(x, p.y, p.z), Q::IDENTITY, true);
+    for step in 1..=3 {
+        w.set_v(FORCE_X, plate as usize, v3(0.0, PULL, 0.0));
+        w.step(DT);
+        if w.uu(JOINT_FLAGS, joint as usize) & JOINT_BROKEN != 0 {
+            return Some(step);
+        }
+    }
+    None
+}
+
+/// The steady pull on the plate of `breaks_at`, N: far over what the strike adds to the hinge's load.
+const PULL: f32 = 1e9;
+
+#[test]
+fn a_loaded_joint_breaks_in_the_step_a_strike_cuts() {
+    // A hinge loaded 20 percent over its break force breaks in the first step, wherever in it the bullet strikes. Joint
+    // breaking reads the last impulse over the substep, and after a strike piece shorter than the substep it read the piece's
+    // impulse over the whole substep: a step whose strike ran on to its end held, and the hinge broke a step late. The
+    // island now keeps the last piece's length (`keep_piece`).
+    for tree in [false, true] {
+        let late: Vec<(f32, Option<usize>)> =
+            (0..24).map(|i| 4.9 + 0.01 * i as f32).map(|x| (x, breaks_at(x, tree))).filter(|&(_, step)| step != Some(1)).collect();
+        assert!(late.is_empty(), "tree {tree}: bullets starting at x, and the step the hinge broke in: {late:?}");
+    }
+}
+
+#[test]
 fn with_contact_clustering_on_the_mesh_knock_holds() {
     // A piece finds each part's own points, as a world with clustering off would; the next step clusters them again.
     let kind = Plate::Mesh { quads: 24 };
@@ -570,6 +641,8 @@ fn print_the_knocks() {
         ("height field", Plate::HeightField, 32_768),
         ("voxel wall", Plate::Voxels, 32_768),
         ("compound", Plate::Compound, 32_768),
+        ("hinged", Plate::Hinged { tree: false }, 32_768),
+        ("multibody link", Plate::Hinged { tree: true }, 32_768),
     ];
     for (name, kind, parts) in kinds {
         for index in [64, 10, 100, 150] {

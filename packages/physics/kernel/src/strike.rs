@@ -19,8 +19,11 @@
 // carrying what the point it continues held, scaled down to a shorter piece and kept whole going longer. An island that never
 // cuts runs its substeps exactly as before.
 //
-// Only islands whose every pair a piece can find again on its own (`refreshable`) and that hold no joint, coupling or
-// multibody take pieces; any other island runs its substeps whole, as before. A pair the contact modifier is shown is shown
+// Only islands whose every pair a piece can find again on its own (`refreshable`) take pieces; any other island runs its
+// substeps whole, as before. Joints, couplings and multibodies take each piece's length as a substep's (`run_substep` hands it
+// to every one of their calls), the joints' carried impulses scale with the piece as a contact's do, and the island's level
+// is kept as the substep its last piece was, so a break load is read over that piece (KB-PHYS-CCDKNOCK2 stage 2a; a joint
+// on the striking body itself is KB-PHYS-CCDKNOCK3). A pair the contact modifier is shown is shown
 // again after each piece finds its points, and the modifier is not on a worker thread, so an island that takes pieces and
 // holds such a pair is solved on the world after the others (`STRIKE_ON_WORLD`, KB-PHYS-CCDKNOCK2). A mesh, height field, voxel or
 // compound pair's parts are found again one by one by what each names (`collide_part`), on the island's thread: no part is
@@ -51,16 +54,15 @@ pub const STRIKE_ON_WORLD: u32 = 1 << 31;
 
 impl World {
     /// The least room a strike piece allows in the island of `self.window` over a step of `dt` (`STRIKE_ARC` of its thinnest
-    /// striking piece), or None when the island takes no pieces: adaptive substeps or continuous collision off, a joint, coupling
-    /// or multibody in it, a pair it could not find again on its own (`refreshable`), or no pair with a body that strikes
-    /// (`strikes`).
+    /// striking piece), or None when the island takes no pieces: adaptive substeps or continuous collision off, a pair it could
+    /// not find again on its own (`refreshable`), or no pair with a body that strikes (`strikes`).
     pub(crate) fn strike_bound(&self, dt: f32) -> Option<f32> {
         let header = self.header();
         if header.adaptive_substeps == 0 || header.ccd_substeps == 0 {
             return None;
         }
         let window = self.window;
-        if window.pairs.0 == window.pairs.1 || window.joints.0 != window.joints.1 || window.couplings.0 != window.couplings.1 {
+        if window.pairs.0 == window.pairs.1 {
             return None;
         }
         let mut thin = f32::INFINITY;
@@ -71,9 +73,6 @@ impl World {
             }
             let (a, b) = self.pair_bodies(row as u32);
             for body in [a, b] {
-                if self.uu(MB_ROLE, body) != 0 {
-                    return None;
-                }
                 if self.strikes(body, dt) {
                     thin = thin.min(self.thin_and_reach(body).0);
                 }
@@ -180,8 +179,10 @@ impl World {
     }
 
     /// The island's substeps, `count` of `hi` seconds each in a step of `dt`, cut into strike pieces where its CCD pairs need
-    /// them. A substep no pair needs cut, before the first cut, runs exactly as `run_substeps` would run it.
-    pub(crate) fn run_strikes(&mut self, dt: f32, hi: f32, count: u32, bound: f32, inner: &mut f64) {
+    /// them. A substep no pair needs cut, before the first cut, runs exactly as `run_substeps` would run it. Returns the length
+    /// of the last piece, which the island's carried impulses were made over. At most `count + STRIKE_PIECES` substeps and
+    /// pieces are run, each walking the island's trees as a substep does (`plan_islands` claims the stamps of that many).
+    pub(crate) fn run_strikes(&mut self, dt: f32, hi: f32, count: u32, bound: f32, inner: &mut f64) -> f32 {
         let floor = self.header().ccd_min_dt.max(hi / 8192.0);
         let (raw, damping) = (self.header().contact_hertz, self.header().contact_damping);
         let stiff = |h: f32| soft(if raw * h > 0.25 { 0.25 / h } else { raw }, damping, h);
@@ -221,6 +222,17 @@ impl World {
                         self.prepare_rows(row, a, b);
                     }
                     self.window.strike = false;
+                    // The joints' carried impulses and motor impulses scale as the contacts' do (tilt.rs, `rescale_warm`); a
+                    // coupling's carry none across a substep's length, as there.
+                    if ratio != 1.0 {
+                        for i in self.window.joints.0..self.window.joints.1 {
+                            let row = self.uu(SOLVE_JOINTS, i) as usize;
+                            for k in 0..6 {
+                                self.set_s(JOINT_IMPULSE_0 + k, row, self.s(JOINT_IMPULSE_0 + k, row) * ratio);
+                                self.set_s(JOINT_MOTOR_0 + k, row, self.s(JOINT_MOTOR_0 + k, row) * ratio);
+                            }
+                        }
+                    }
                 }
                 let stiffness = if piece == hi { stiff(hi) } else { stiff(piece) };
                 self.run_substep(piece, substep, count, stiffness, inner, true, piece >= left);
@@ -236,5 +248,19 @@ impl World {
         self.window.kin = None;
         self.window.into = 0.0;
         // What the island carries to the next step was made over its last piece, and is kept whole going longer, as above.
+        last
+    }
+
+    /// Records on the island's bodies the substep its carried impulses were made at, after `run_strikes` ended on a piece of
+    /// `last` seconds in a step of `dt`: none of the levels, but the world's substeps plus the extra that make a substep that
+    /// long, rounded (`keep_level` at level 0). Joint breaking reads each joint's last impulse over that substep, and the next
+    /// step's warm start scales from it, as `SUBSTEP_EXTRA` is read for an island that asks extra substeps. Read over the whole
+    /// substep, a load after a short last piece was under-read by the piece over the substep and broke a step late; rounded,
+    /// it is read within half a substep in `dt / last` of the piece's own, at most 0.5 / count of the load at `count`
+    /// substeps a step (6 percent at 8).
+    pub(crate) fn keep_piece(&mut self, dt: f32, last: f32) {
+        let base = self.header().substeps;
+        let count = (dt / last + 0.5) as u32;
+        self.keep_level(0, count.max(base) - base);
     }
 }

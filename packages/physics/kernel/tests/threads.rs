@@ -212,9 +212,10 @@ fn to_axis(w: &mut World, row: usize) {
 
 /// Plates of the kinds that take strike pieces since KB-PHYS-CCDKNOCK2, each struck by bars: a kinematicVelocity plate closing
 /// at 20 m/s and turning, a kinematicPosition plate moving to a target, a fixed mesh wall of 8 by 8 quads, a free compound
-/// plate of two halves and a free plate the contact modifier is shown. Their islands read the plates where each piece has them
-/// (`Window::into`), find the mesh's and the compound's parts again by what each names (`collide_part`), and the modified
-/// plate's island solves on the world (`STRIKE_ON_WORLD`).
+/// plate of two halves, a free plate the contact modifier is shown, a plate hinged to a fixed post and one that is a multibody
+/// link under its post. Their islands read the plates where each piece has them (`Window::into`), find the mesh's and the
+/// compound's parts again by what each names (`collide_part`), solve the modified plate's island on the world
+/// (`STRIKE_ON_WORLD`), and take each piece as a substep in the joints' and the tree's calls.
 fn struck_plates(w: &mut World) {
     let mover = w.add_body(KINEMATIC_VELOCITY).unwrap();
     w.add_collider(mover, SHAPE_BOX, [0.01, 2.0, 2.0], [0.0; 3], IDENTITY, 0.0).unwrap();
@@ -276,6 +277,28 @@ fn struck_plates(w: &mut World) {
     w.update_mass(shown);
     w.set_v(POSITION_X, shown as usize, v3(40.0, 4.0, -68.0));
     bars(w, -68.0, 8);
+    for (k, z) in [-56.0f32, -62.0].into_iter().enumerate() {
+        let post = w.add_body(FIXED).unwrap();
+        w.set_v(POSITION_X, post as usize, v3(40.0, 4.0, z));
+        let plate = w.add_body(DYNAMIC).unwrap();
+        w.add_collider(plate, SHAPE_BOX, [0.01, 2.0, 2.0], [0.0; 3], IDENTITY, 1e5).unwrap();
+        w.update_mass(plate);
+        w.set_v(POSITION_X, plate as usize, v3(40.0, 4.0, z));
+        let joint = w.add_joint(post, plate, JOINT_LOCK * 7 | JOINT_LOCK * (6 << 3)).unwrap();
+        w.set_joint_axis(joint, v3(0.0, 0.0, 1.0));
+        if k == 1 {
+            let none = margoengine_physics_kernel::world::NONE;
+            for (column, value) in [(MB_ROLE, 2), (MB_ROOT, post), (MB_NEXT, none), (MB_JOINT, joint), (MB_PARENT, post)] {
+                w.set_u(column, plate as usize, value);
+            }
+            w.set_u(MB_NEXT, post as usize, plate);
+            for (column, value) in [(MB_ROLE, 1), (MB_ROOT, post), (MB_JOINT, none), (MB_PARENT, none), (MB_NO_SELF, 1)] {
+                w.set_u(column, post as usize, value);
+            }
+            w.touch_body(plate);
+        }
+        bars(w, z, 6 + k);
+    }
 }
 
 #[test]

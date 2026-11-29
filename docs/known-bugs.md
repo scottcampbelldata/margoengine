@@ -1804,7 +1804,7 @@ both registry mirrors and the snapshot fingerprint.
   within 10 percent at 8 to 64 substeps; a CCD cylinder rolling at 30 m/s steps bit for bit as one without CCD, so it takes
   no piece), `kernel/tests/threads.rs` (two plates struck by spinning CCD bars, the same bits on 1, 2, 4 and 8 threads).
 
-### Open 2026-11-28: a tumbling CCD body in an island with a joint, a coupling, a multibody or a modified pair still strikes on the step's points (KB-PHYS-CCDKNOCK2, physics kernel, contacts)
+### Fixed 2026-11-29: a tumbling CCD body in an island with a joint, a coupling, a multibody or a modified pair still strikes on the step's points (KB-PHYS-CCDKNOCK2, physics kernel, contacts)
 
 - **Repro:** the KB-PHYS-CCDKNOCK1 scene (`kernel/tests/strike.rs`, bullet 64 of seed 9) with the plate as a two-triangle mesh,
   a compound of two boxes, hinged to a fixed post, or with a contact modifier that changes nothing: `strike_bound` gives such
@@ -1866,8 +1866,28 @@ both registry mirrors and the snapshot fingerprint.
   substeps, the unmodified bits (before 44.25, 24.65, 10.66, 17.63 against 63.20); the modifier was shown the pair 393 times
   in the 3 steps at 8 substeps, where it was shown it 3 times before. Contract change: a pair with a striking CCD body may be
   shown more than once a step, and is then shown after the step's other islands solved.
-- **Still open:** islands with a joint, coupling or multibody (stage 2a). A joint on the striking bar itself has no settled fine reference yet (planner's probe: a ball 0.1 m off the bar's
-  centre gives 59.8 to 46.5 m/s from 4,096 to 131,072 fine parts) and will move to its own entry.
+- **Fixed (stage 2a, 2026-11-29, lane P):** islands with a joint, coupling or multibody take pieces. `run_substep` already hands
+  the piece's length to every joint, coupling and multibody call, so `strike_bound` drops those exclusions; a piece shorter
+  than the last scales the joints' carried impulses and motor impulses by the ratio, as the contacts' (couplings carry none,
+  as in `rescale_warm`). Joint breaking reads a joint's last impulse over the substep (`break_joints`), and after a last piece
+  shorter than the substep it under-read the load by piece over substep, so a hinge loaded 20 percent over its break force
+  held through the step its strike ran on to the end of, and broke a step late or not in 3 steps; the island now keeps the
+  substep its last piece was (`strike.rs` `keep_piece`: level 0 and the extra substeps that make `dt / last`, rounded), which
+  `break_joints` and the next step's warm start read, with no change to `joints.rs`. `plan_islands` claims the multibody stamps
+  of `STRIKE_PIECES` more substeps for an island that takes pieces. Knock in m/s at 8, 16, 32 and 64 substeps (plates of
+  1e7 kg/m3, hinged about z through their centre to a fixed post; `print_the_knocks`):
+
+  | plate | bullet | fine | before | after |
+  |---|---|---|---|---|
+  | hinged to a post | 64 | 63.20 | 44.25, 24.65, 10.66, 17.63 | 60.87, 62.49, 62.23, 62.21 |
+  | | 10 | 63.07 | | 63.71, 63.29, 63.03, 62.90 |
+  | | 100 | 72.50 | | 69.87, 71.83, 71.30, 71.07 |
+  | | 150 | 61.18 | | 63.05, 62.16, 61.62, 61.22 |
+  | a multibody link under the post | 64 | 63.20 | 44.25, 24.65, 10.66, 17.63 | 60.87, 62.49, 62.23, 62.21 |
+  | | 10, 100, 150 | 63.07, 72.50, 61.18 | | the hinged plate's, to 0.01 |
+
+  A joint on the striking bar itself has no settled fine reference off its centre of mass and is 13 percent under at its
+  centre at 8 substeps: KB-PHYS-CCDKNOCK3.
 - **Regression (stage 1a):** `packages/physics/kernel/tests/strike.rs` (`a_bar_striking_a_sliding_kinematic_plate_is_knocked_as_on_a_fine_step`,
   `a_bar_striking_a_sliding_turning_kinematic_plate_settles`, `a_filtered_pair_takes_pieces_and_never_asks_the_filter_in_them`),
   `kernel/tests/threads.rs` (a sliding, turning kinematicVelocity plate and a kinematicPosition plate struck by bars, the same
@@ -1883,7 +1903,29 @@ both registry mirrors and the snapshot fingerprint.
   `kernel/tests/threads.rs` (a plate shown to a modifier struck by bars, the same bits on 1, 2, 4 and 8 threads),
   `packages/physics/tests/kernel-threads.test.js` (`stepAsync` on 4 workers with four modified striking pairs matches `step`
   and shows the pairs in the same order).
+- **Regression (stage 2a):** `packages/physics/kernel/tests/strike.rs` (`a_bar_striking_a_hinged_plate_is_knocked_as_on_a_fine_step`,
+  `a_bar_striking_a_multibody_plate_is_knocked_as_on_a_fine_step`, each with the box plate's two started events;
+  `a_loaded_joint_breaks_in_the_step_a_strike_cuts`: a hinge, and a multibody hinge, pulled 20 percent over its break force
+  breaks in the first step for 24 bullet starts that strike at its end, where with pieces read over the whole substep 19 of
+  the 24 broke in step 2 or 3 or held), `kernel/tests/threads.rs` (bars striking a hinged plate and a multibody plate, the
+  same bits on 1, 2, 4 and 8 threads).
 
+### Open 2026-11-29: a CCD bar with a joint on it is knocked 13 percent under the fine step at 8 substeps, and with the joint off its centre no fine step settles (KB-PHYS-CCDKNOCK3, physics kernel, contacts and joints)
+
+- **Repro:** the KB-PHYS-CCDKNOCK1 scene (`kernel/tests/strike.rs`, seed 9, 3 steps of 1/60 s, no gravity) with a 2 cm steel
+  ball on a ball joint to the striking bar itself (the KB-PHYS-CCDKNOCK2 planner's probe, `tail` variant). With the joint at the
+  bar's centre of mass the fine step (1 substep at 1/(60 x 32,768) s) settles (48.99, 53.72 and 53.97 m/s at 8,192, 32,768 and
+  131,072 parts) and strike pieces knock bullet 64 at 46.58, 52.26, 52.25 and 52.39 m/s at 8 to 64 substeps against 53.72: 13
+  percent under at 8; bullets 10, 100 and 150 are within 3.2 percent at every count (67.07 against 67.00, 72.08 against 74.41,
+  67.28 against 65.44 at 8). With the ball 0.1 m behind the bar the fine step does not settle (bullet 64 44.56, 42.21, 42.12,
+  42.32, 51.47 and 46.33 m/s from 4,096 to 131,072 parts; bullet 10 59.82 to 46.48; bullet 150 47.64 to 65.67; the ball as a
+  sensor, so only the bar strikes, 42.21, 49.82 and 46.97), so no 10 percent bar can be set there.
+- **Cause:** not found. The unsettled reference likely comes from KB-PHYS-SPINBIAS1 (the bar spins at 400 to 3,900 rad/s on the
+  joint; not proven). At the centre of mass, a joint's push limited per piece is suspected (not proven). Both need `joints.rs`,
+  which holds the KB-PHYS-SARRUSLOOP1, KB-PHYS-SPINBIAS1 and KB-PHYS-LOCKSTALL1 work, so this waits for DYN-03.
+- **First step when that lands:** trace the joint's gap across the pieces of the centre-joint scene at 8 substeps.
+
+### Open 2026-11-28: a light free plate
 ### Open 2026-11-28: a light free plate struck by a spinning CCD bar is knocked 10 percent under the fine step at 64 substeps (KB-PHYS-LIGHTPLATE1, physics kernel, contacts)
 
 - **Repro:** the KB-PHYS-CCDKNOCK1 scene (`kernel/tests/strike.rs`, bullet 64 of seed 9, 3 steps of 1/60 s, no gravity) with

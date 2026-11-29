@@ -6,7 +6,7 @@ use crate::joints::Pass;
 use crate::layout::*;
 use crate::math::*;
 use crate::solver::{Soft, soft};
-use crate::strike::STRIKE_ON_WORLD;
+use crate::strike::{STRIKE_ON_WORLD, STRIKE_PIECES};
 use crate::world::{NONE, Window, World};
 
 #[cfg(target_arch = "wasm32")]
@@ -259,9 +259,11 @@ impl World {
             // `additional_solver_iterations`), and its adaptive level cuts that count finer.
             let base = substeps.saturating_add(self.uu(ISLAND_SUBSTEPS, group));
             let level = if adaptive { self.island_level(dt, base) } else { 0 };
-            let on_world = self.strike_bound(dt).is_some() && self.holds_modified();
+            // An island that takes strike pieces runs up to STRIKE_PIECES more substeps and pieces than its count.
+            let strikes = self.strike_bound(dt).is_some();
+            let on_world = strikes && self.holds_modified();
             self.set_u(ISLAND_LEVEL, group, level | if on_world { STRIKE_ON_WORLD } else { 0 });
-            self.claim_stamps(base << level);
+            self.claim_stamps((base << level).saturating_add(if strikes { STRIKE_PIECES } else { 0 }));
             self.set_u(ISLAND_STAMP, group, self.window.mb_call);
         }
     }
@@ -290,11 +292,15 @@ impl World {
         let (raw, damping) = (self.header().contact_hertz, self.header().contact_damping);
         let stiffness = soft(if raw * hi > 0.25 { 0.25 / hi } else { raw }, damping, hi);
         // An island where a body with continuous collision may strike cuts its substeps at the times of impact (strike.rs).
-        match self.strike_bound(dt) {
+        // An island whose last piece was shorter than its substep keeps that piece's length instead of its level (`keep_piece`).
+        let last = match self.strike_bound(dt) {
             Some(bound) => self.run_strikes(dt, hi, count, bound, &mut inner),
-            None => self.run_substeps(hi, count, stiffness, &mut inner, true),
-        }
-        self.keep_level(level, extra);
+            None => {
+                self.run_substeps(hi, count, stiffness, &mut inner, true);
+                hi
+            }
+        };
+        if last < hi { self.keep_piece(dt, last) } else { self.keep_level(level, extra) }
     }
 
     /// The step after its islands: what no island holds, the kinematic bodies' moves, joint breaking, continuous collision
