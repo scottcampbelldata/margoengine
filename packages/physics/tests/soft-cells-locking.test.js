@@ -60,8 +60,9 @@ function comVy(body) {
 }
 
 /** Elastic balls of each Poisson's ratio dropped together at V0 on a still floor: each one's contact time, as the
- * half sine of its own impulse and peak force, pi dv / (2 max dv/dt). */
-async function contactTimes(ratios) {
+ * half sine of its own impulse and peak force, pi dv / (2 max dv/dt). `law(material, nu)` gives a ratio's material its
+ * law and returns what the body's description then needs. */
+async function contactTimes(ratios, law = () => (desc) => desc) {
   const physics = new Physics(null, { gravity: [0, 0, 0], fixedTimestep: DT * SUBSTEPS });
   physics.addBody(null, {
     type: 'fixed',
@@ -77,8 +78,9 @@ async function contactTimes(ratios) {
       deformationDamping: 0,
       elasticDampingRatio: 0,
     });
+    const finish = law(material, nu);
     const body = soft.create(
-      SoftBodyDesc.volume(sphere(R, 48, 24), { tier: 'cells', cellSize: (2 * R) / 8, material, density: RHO, radius: 1e-6 })
+      finish(SoftBodyDesc.volume(sphere(R, 48, 24), { tier: 'cells', cellSize: (2 * R) / 8, material, density: RHO, radius: 1e-6 }))
         .setGravityScale(0)
         .setCanSleep(false)
         .setLinearDamping(0)
@@ -101,13 +103,53 @@ async function contactTimes(ratios) {
   return ratios.map((_, k) => (Math.PI * (last[k] + V0)) / (2 * peak[k]));
 }
 
-test('a nearly incompressible ball rings as Hertz says, not locked stiff', async () => {
-  const [loose, tight] = await contactTimes([0.45, 0.4998]);
-  const hertz = ((1 - 0.4998) / (1 - 0.45)) ** 0.4;
+/** The ratio of the contact times at 0.4998 and `reference` against Hertz's, under `law`, within the 3% bound. */
+async function ringsAsHertz(law, reference = 0.45) {
+  const [loose, tight] = await contactTimes([reference, 0.4998], law);
+  const hertz = ((1 - 0.4998) / (1 - reference)) ** 0.4;
   assert.ok(
     Math.abs(tight / loose / hertz - 1) < 0.03,
-    `contact time at 0.4998 over 0.45: ${(tight / loose).toFixed(4)}, Hertz ${hertz.toFixed(4)}`,
+    `contact time at 0.4998 over ${reference}: ${(tight / loose).toFixed(4)}, Hertz ${hertz.toFixed(4)}`,
   );
+}
+
+test('a nearly incompressible ball rings as Hertz says, not locked stiff', async () => {
+  await ringsAsHertz();
+});
+
+// The rubber laws and orthotropy hold the same bulk at the particles (KB-SOFT-LOCKING2): the rubber curve and the network
+// give them lambda and keep the rest of their volume modulus, of the order of mu; an orthotropic tensor gives them its
+// part lambda 1 1^T, lambda = K - 2 G / 3 from its Reuss bulk K (soft-kernel orthotropic.rs, `orthotropic_split`). The
+// tensor here is isotropic, as Hertz's ball is. Each law's reference ball is at 0.492 (lambda = 61.5 mu), where its bulk
+// is held at the particles too, so the two balls carry the same bulk energy of the particles' volumes and differ only in
+// how near incompressible they are: at 0.45 a law's own finite-strain bulk is in the comparison, and the Green-strain
+// tensor's softens in compression (0.45 against 0.4998 read 0.900 against Hertz's 0.963 with the fix, its 0.45 ball 12%
+// longer than the neo-Hookean one). Hertz's ratio from 0.492 is ((1 - 0.4998) / (1 - 0.492))^(2/5) = 0.9938. Measured with
+// the fix, 8 cells across: rubber curve 1.0188, network 1.0171, orthotropic 0.9947, against the neo-Hookean ball's
+// 1.0145 (2.5%, 2.3%, 0.1% and 2.1% over Hertz); with the bulk in each cell 0.9360, 0.9357 and 0.9199 (5.8%, 5.8% and
+// 7.4% under). The 3% bound is the neo-Hookean test's.
+test('a nearly incompressible ball of the finite-chain rubber curve rings as Hertz says (KB-SOFT-LOCKING2)', async () => {
+  await ringsAsHertz((material) => {
+    material.rubber = { lockingStretch: 5, transverseFraction: 0.2 };
+    return (desc) => desc.setSolver('vertex-block');
+  }, 0.492);
+});
+
+test('a nearly incompressible ball of the network law rings as Hertz says (KB-SOFT-LOCKING2)', async () => {
+  await ringsAsHertz((material) => {
+    material.network = { lockingStretch: 5, entanglement: 0.3 };
+    return (desc) => desc.setSolver('vertex-block');
+  }, 0.492);
+});
+
+test('a nearly incompressible ball of an orthotropic tensor rings as Hertz says (KB-SOFT-LOCKING2)', async () => {
+  await ringsAsHertz((material, nu) => {
+    const E = 2 * G * (1 + nu);
+    return (desc) =>
+      desc
+        .setSolver('vertex-block')
+        .setOrthotropicStiffness({ youngsModuli: [E, E, E], shearModuli: [G, G, G], poissonRatios: [nu, nu, nu] });
+  }, 0.492);
 });
 
 /** Blocks of nearly incompressible cells landing on a floor, on `threads`: the state hash of every step. */

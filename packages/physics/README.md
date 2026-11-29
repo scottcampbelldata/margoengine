@@ -1775,6 +1775,8 @@ dimensionless network parameter of the five-term Arruda–Boyce series. `transve
 small-strain shear carried by the second invariant and defaults to 0. `invariantSpread` controls the curvature
 of that logarithmic response and defaults to 3. Young's modulus and Poisson's ratio still set the small-strain
 response. Use a reversible isotropic material. `rubber: null`, the default, gives stable Neo-Hookean elasticity.
+At a Poisson's ratio of 0.49 or more the bulk of any vertex-block law (neo-Hookean, `rubber`, `network` or an orthotropic
+tensor) is held at the particles rather than in each cell, so a nearly incompressible body does not lock stiff.
 
 <!-- example:node -->
 ```js

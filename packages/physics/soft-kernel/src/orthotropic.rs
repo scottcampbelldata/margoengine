@@ -3,7 +3,7 @@
 // stiffness at rest. The elastic and damping energies are invariant under rigid rotation.
 use crate::World;
 use crate::fem::{INTERIOR_TET, NONE};
-use crate::vertex_block::{Columns, Vec3, cross, dot, solve, transform};
+use crate::vertex_block::{Columns, Vec3, cross, dot, quadratic, solve, transform};
 
 type Strain = [f64; 6];
 const SHEARS: [(usize, usize); 3] = [(0, 1), (0, 2), (1, 2)];
@@ -58,6 +58,23 @@ impl OrthotropicCell {
     }
 }
 
+/// An orthotropic tensor's (xx, yy, zz, xy, xz, yz, gxy, gxz, gyz) part that is lambda times the identity's outer
+/// product, which a nearly incompressible cell's particles hold for it (vertex_block.rs, `mark_nodal_cells`), and its mean
+/// shear modulus G: lambda = K - 2 G / 3, K = 1 / (1^T N^-1 1) the Reuss bulk modulus of its normal block N (Reuss 1929;
+/// Hill, "The elastic behaviour of a crystalline aggregate", Proc. Phys. Soc. A 65, 1952). By Sherman and Morrison
+/// (1950), N - lambda 1 1^T has the Reuss bulk K - lambda = 2 G / 3, so it stays positive definite; an isotropic tensor
+/// splits into its Lame lambda and mu, as the neo-Hookean cell does. A direction its cracks have failed (N singular)
+/// leaves no bulk to hold.
+pub(crate) fn orthotropic_split(tensor: [f64; 9]) -> (f64, f64) {
+    let [xx, yy, zz, xy, xz, yz, gxy, gxz, gyz] = tensor;
+    let shear = (gxy + gxz + gyz) / 3.0;
+    let cofactor = [yy * zz - yz * yz, xx * zz - xz * xz, xx * yy - xy * xy, xz * yz - xy * zz, xy * yz - xz * yy, xy * xz - xx * yz];
+    let determinant = xx * cofactor[0] + xy * cofactor[3] + xz * cofactor[4];
+    let sum = cofactor[0] + cofactor[1] + cofactor[2] + 2.0 * (cofactor[3] + cofactor[4] + cofactor[5]);
+    let bulk = if sum > 0.0 && determinant > 0.0 { determinant / sum } else { 0.0 };
+    ((bulk - 2.0 * shear / 3.0).max(0.0), shear)
+}
+
 fn dot6(a: Strain, b: Strain) -> f64 {
     a.into_iter().zip(b).map(|(x, y)| x * y).sum()
 }
@@ -75,6 +92,12 @@ impl World {
 
     pub(crate) fn has_orthotropy(&self, t: usize) -> bool {
         self.fem.orthotropy.get(t).is_some_and(|row| row[9] > 0.0)
+    }
+
+    /// A cell's orthotropic tensor as it was set, without its cracks.
+    pub(crate) fn orthotropic_tensor(&self, t: usize) -> Option<[f64; 9]> {
+        let row = self.fem.orthotropy.get(t).filter(|row| row[9] > 0.0)?;
+        Some(core::array::from_fn(|i| row[9 + i] as f64))
     }
 
     pub fn set_orthotropic_failure(&mut self, first: usize, count: usize, strengths: [f32; 9]) {
@@ -157,7 +180,16 @@ impl World {
             gradient,
             axes: [0, 1, 2].map(|i| [0, 1, 2].map(|j| row[3 * i + j] as f64)),
             stiffness: if damaged {
-                self.softened_stiffness(t, base)
+                // The solve's cell (`damaged`) leaves the lambda its particles hold to them (`mark_nodal_cells`); the
+                // failure test reads the whole tensor's stress.
+                let mut stiffness = self.softened_stiffness(t, base);
+                if self.nodal(t) {
+                    let (lambda, _) = orthotropic_split(stiffness);
+                    for entry in &mut stiffness[..6] {
+                        *entry -= lambda;
+                    }
+                }
+                stiffness
             } else {
                 base
             },
@@ -249,6 +281,20 @@ impl World {
             }
             link = self.fem.vertex_block.next[link as usize];
         }
+        // The bulk its particles hold (`mark_nodal_cells`), quadratic in this particle's place.
+        let nodal = self.nodal_terms(i, dt * dt);
+        if let Some((pull, block)) = nodal {
+            for a in 0..3 {
+                gradient[a] += pull[a];
+            }
+            for (row, value) in block.into_iter().enumerate() {
+                stiffness[row] += value;
+            }
+        }
+        let held = |point: [f32; 3]| match nodal {
+            Some((pull, block)) => quadratic(pull, block, [0, 1, 2].map(|a| point[a] as f64 - start[a] as f64)),
+            None => 0.0,
+        };
         let delta = solve(stiffness, gradient);
         let initial = 0.5 * mass * dot(offset, offset) + self.orthotropic_energy(head, dt);
         let mut weight = 1.0;
@@ -262,7 +308,7 @@ impl World {
             if point.iter().all(|x| x.is_finite()) {
                 [self.x[i], self.y[i], self.z[i]] = point;
                 let changed = [0, 1, 2].map(|a| point[a] as f64 - inertial[a]);
-                let value = 0.5 * mass * dot(changed, changed) + self.orthotropic_energy(head, dt);
+                let value = 0.5 * mass * dot(changed, changed) + self.orthotropic_energy(head, dt) + held(point);
                 if value <= initial {
                     return;
                 }

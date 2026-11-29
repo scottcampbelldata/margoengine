@@ -4,6 +4,7 @@
 use crate::World;
 use crate::col::Col;
 use crate::fem::{NONE, TORN_TET, VERTEX_BLOCK_TET};
+use crate::orthotropic::orthotropic_split;
 use crate::rubber::{self, COMPONENTS, RubberLaw};
 use margoengine_physics_kernel_common::pinned::{exp, ln};
 
@@ -112,6 +113,12 @@ fn half_work(f: Columns, h: [f64; 6]) -> f64 {
 }
 
 /// A symmetric LDL^T solve. Block inertia and shear are strictly positive for every moving vertex.
+/// pull . d + d^T B d / 2, B the symmetric block (xx, yy, zz, xy, xz, yz): the change of a quadratic energy over a move d.
+pub(crate) fn quadratic(pull: Vec3, [xx, yy, zz, xy, xz, yz]: [f64; 6], d: Vec3) -> f64 {
+    let along = [xx * d[0] + xy * d[1] + xz * d[2], xy * d[0] + yy * d[1] + yz * d[2], xz * d[0] + yz * d[1] + zz * d[2]];
+    dot(pull, d) + 0.5 * dot(d, along)
+}
+
 pub(crate) fn solve([xx, yy, zz, xy, xz, yz]: [f64; 6], b: Vec3) -> Vec3 {
     let yx = xy / xx;
     let zx = xz / xx;
@@ -169,7 +176,7 @@ impl World {
         let (mu, lambda) = (self.fem.mu[row] as f64, self.fem.lambda[row] as f64);
         let law = RubberLaw::new(mu, lambda, locking as f64, transverse as f64, spread as f64);
         debug_assert!(law.valid());
-        Some(law)
+        Some(if self.nodal(row) { law.without_bulk(lambda) } else { law })
     }
 
     /// A cell's elastic energy and its slopes by I1, I2 and J: its rubber law's, or the stable neo-Hookean's.
@@ -407,19 +414,21 @@ impl World {
     /// the rest of the stable neo-Hookean energy with mu in place of lambda + mu. v_n is linear in any one particle's place,
     /// so a block's bulk gradient and Hessian are exact: the sum over the particles n near it of lambda_n (J_n - 1) / V_n
     /// g_n and lambda_n / V_n^2 g_n g_n^T, g_n = d v_n / d x. Held for cells of lambda >= 49 mu (Poisson's ratio 0.49 or
-    /// more), where a rubber ball's contact time with the bulk in each cell was 0.9% short at 0.49 and 9% at 0.4998; a
-    /// cell of a rubber law or of orthotropy keeps its own bulk.
+    /// more), where a rubber ball's contact time with the bulk in each cell was 0.9% short at 0.49 and 9% at 0.4998.
+    /// A rubber law or network (rubber.rs) gives the particles the same lambda and keeps the rest of its volume modulus,
+    /// of the order of mu (`RubberLaw::without_bulk`); an orthotropic cell gives them the part of its tensor that is
+    /// lambda times the identity's outer product (`nodal_lambda`). Either way the small-strain stiffness is unchanged.
     fn mark_nodal_cells(&mut self) {
         let count = self.fem.count;
         let vb = &mut self.fem.vertex_block;
         vb.nodal_cell.resize(count);
         vb.nodal_any = false;
         for t in 0..count {
-            let held = active_vertex_block(self.fem.flags[t])
-                && self.fem.lambda[t] >= 49.0 * self.fem.mu[t]
-                && self.fem.mu[t] > 0.0
-                && self.fem.rubber.get(t).is_none_or(|row| row[0] == 0.0)
-                && !self.fem.orthotropy.get(t).is_some_and(|row| row[9] > 0.0);
+            let (lambda, mu) = match self.orthotropic_tensor(t) {
+                Some(tensor) => orthotropic_split(tensor),
+                None => (self.fem.lambda[t] as f64, self.fem.mu[t] as f64),
+            };
+            let held = active_vertex_block(self.fem.flags[t]) && lambda >= 49.0 * mu && mu > 0.0;
             self.fem.vertex_block.nodal_cell[t] = held as u8;
             self.fem.vertex_block.nodal_any |= held;
         }
@@ -438,8 +447,87 @@ impl World {
     }
 
     /// A cell whose bulk its particles hold (`mark_nodal_cells`).
-    fn nodal(&self, t: usize) -> bool {
+    pub(crate) fn nodal(&self, t: usize) -> bool {
         self.fem.vertex_block.nodal_any && self.fem.vertex_block.nodal_cell[t] != 0
+    }
+
+    /// The bulk modulus a cell's particles hold for it: its lambda, or its orthotropic tensor's (`orthotropic_split`),
+    /// as softened by its cracks.
+    fn nodal_lambda(&self, t: usize) -> f64 {
+        match self.orthotropic_tensor(t) {
+            Some(base) => orthotropic_split(self.softened_stiffness(t, base)).0,
+            None => self.fem.lambda[t] as f64,
+        }
+    }
+
+    /// The particles' bulk at particle `i`, times h^2: each particle n near it once, its energy's slope and curvature
+    /// along g_n = d v_n / d x_i. None where no cell at `i` gives its particles its bulk.
+    pub(crate) fn nodal_terms(&mut self, i: usize, h2: f64) -> Option<(Vec3, [f64; 6])> {
+        if !self.fem.vertex_block.nodal_any {
+            return None;
+        }
+        // This sweep's marks on the particles near i: being summed, then summed in.
+        let (summing, summed) = (2 * i as u32 + 1, 2 * i as u32 + 2);
+        let mut any = false;
+        let mut linked = self.fem.vertex_block.head[i];
+        while linked != NONE {
+            let t = (linked / 4) as usize;
+            let c = (linked % 4) as usize;
+            linked = self.fem.vertex_block.next[linked as usize];
+            if !self.nodal(t) {
+                continue;
+            }
+            any = true;
+            let corners = [0, 1, 2, 3].map(|j| self.fem.p[j][t] as usize);
+            let b = [0, 1, 2].map(|j| [0, 1, 2].map(|k| self.fem.b[3 * j + k][t] as f64));
+            let g = if c == 0 { [0, 1, 2].map(|j| -b[0][j] - b[1][j] - b[2][j]) } else { b[c - 1] };
+            let f = self.vertex_deformation(corners, b, false);
+            let dj = transform([cross(f[1], f[2]), cross(f[2], f[0]), cross(f[0], f[1])], g);
+            let share = dj.map(|x| 0.25 * self.fem.vol0[t] as f64 * x);
+            let vb = &mut self.fem.vertex_block;
+            for n in corners {
+                if vb.nodal_mark[n] != summing {
+                    vb.nodal_mark[n] = summing;
+                    vb.nodal_slope[3 * n..3 * n + 3].copy_from_slice(&[0.0; 3]);
+                }
+                for axis in 0..3 {
+                    vb.nodal_slope[3 * n + axis] += share[axis];
+                }
+            }
+        }
+        if !any {
+            return None;
+        }
+        let mut pull = [0.0; 3];
+        let mut block = [0.0; 6];
+        let mut linked = self.fem.vertex_block.head[i];
+        while linked != NONE {
+            let t = (linked / 4) as usize;
+            linked = self.fem.vertex_block.next[linked as usize];
+            if !self.nodal(t) {
+                continue;
+            }
+            for k in 0..4 {
+                let n = self.fem.p[k][t] as usize;
+                let vb = &mut self.fem.vertex_block;
+                if vb.nodal_mark[n] != summing {
+                    continue;
+                }
+                vb.nodal_mark[n] = summed;
+                let (rest, now, prior) = (vb.nodal_rest[n], vb.nodal_now[n], vb.nodal_prior[n]);
+                let (bulk, damped) = (vb.nodal_bulk[n], vb.nodal_damped[n]);
+                let g = [vb.nodal_slope[3 * n], vb.nodal_slope[3 * n + 1], vb.nodal_slope[3 * n + 2]];
+                let slope = h2 * (bulk * (now / rest - 1.0) + damped * (now - prior) / rest) / rest;
+                let curve = h2 * (bulk + damped) / (rest * rest);
+                for axis in 0..3 {
+                    pull[axis] += slope * g[axis];
+                }
+                for (a, (p, q)) in COMPONENTS.into_iter().enumerate() {
+                    block[a] += curve * g[p] * g[q];
+                }
+            }
+        }
+        Some((pull, block))
     }
 
     /// Before a sweep: each particle's shares of its bulk-at-the-particles cells where the particles stand now and stood
@@ -466,7 +554,7 @@ impl World {
             let share = 0.25 * self.fem.vol0[t] as f64;
             let now = share * volume(self.vertex_deformation(corners, b, false));
             let prior = share * volume(self.vertex_deformation(corners, b, true));
-            let lambda = self.fem.lambda[t] as f64;
+            let lambda = self.nodal_lambda(t);
             let damping = self.fem.imp.beta[t] as f64 / h as f64;
             for c in corners {
                 let vb = &mut self.fem.vertex_block;
@@ -661,9 +749,6 @@ impl World {
             let mut isotropic = mass;
             let mut determinant = [0.0; 6];
             let mut searched = false;
-            // This sweep's marks on the particles near i: being summed, then summed in.
-            let (summing, summed) = (2 * i as u32 + 1, 2 * i as u32 + 2);
-            let mut nodal_cells = false;
             while linked != NONE {
                 let t = (linked / 4) as usize;
                 let c = (linked % 4) as usize;
@@ -677,8 +762,9 @@ impl World {
                 let j = dot(f[0], cof[0]);
                 let dj = transform(cof, g);
                 let mu = self.fem.mu[t] as f64;
-                // The energy's lambda includes mu to recover the caller's Lamé parameters at rest.
-                let lambda = self.fem.lambda[t] as f64 + mu;
+                // The energy's lambda includes mu to recover the caller's Lamé parameters at rest. A cell whose
+                // particles hold its bulk keeps mu of it (`mark_nodal_cells`).
+                let lambda = if self.nodal(t) { mu } else { self.fem.lambda[t] as f64 + mu };
                 let scale = h2 * self.fem.vol0[t] as f64;
                 let damping = self.fem.imp.beta[t] as f64 / dt;
                 let prior = if damping > 0.0 { self.vertex_deformation(corners, b, true) } else { f };
@@ -709,25 +795,6 @@ impl World {
                         determinant[a] += scale * hessian[a] + viscous_scale * lambda * dj[j] * dj[k];
                     }
                 } else {
-                    // A cell whose particles hold its bulk keeps mu of it (`mark_nodal_cells`), and adds its share of
-                    // volume's gradient to each corner's.
-                    let lambda = if self.nodal(t) {
-                        nodal_cells = true;
-                        let share = dj.map(|x| 0.25 * self.fem.vol0[t] as f64 * x);
-                        let vb = &mut self.fem.vertex_block;
-                        for n in corners {
-                            if vb.nodal_mark[n] != summing {
-                                vb.nodal_mark[n] = summing;
-                                vb.nodal_slope[3 * n..3 * n + 3].copy_from_slice(&[0.0; 3]);
-                            }
-                            for axis in 0..3 {
-                                vb.nodal_slope[3 * n + axis] += share[axis];
-                            }
-                        }
-                        mu
-                    } else {
-                        lambda
-                    };
                     let now = fg;
                     let mut fg = fg;
                     let mut volumetric = lambda * (j - 1.0) - mu;
@@ -763,37 +830,11 @@ impl World {
             for diagonal in determinant.iter_mut().take(3) {
                 *diagonal += isotropic;
             }
-            // The particles' bulk: each particle n near i once, its energy's slope and curvature along g_n.
-            let mut nodal_pull = [0.0; 3];
-            let mut nodal_block = [0.0; 6];
+            // The particles' bulk (`mark_nodal_cells`).
+            let nodal = self.nodal_terms(i, h2);
+            let nodal_cells = nodal.is_some();
+            let (nodal_pull, nodal_block) = nodal.unwrap_or(([0.0; 3], [0.0; 6]));
             if nodal_cells {
-                let mut linked = self.fem.vertex_block.head[i];
-                while linked != NONE {
-                    let t = (linked / 4) as usize;
-                    linked = self.fem.vertex_block.next[linked as usize];
-                    if !self.nodal(t) {
-                        continue;
-                    }
-                    for k in 0..4 {
-                        let n = self.fem.p[k][t] as usize;
-                        let vb = &mut self.fem.vertex_block;
-                        if vb.nodal_mark[n] != summing {
-                            continue;
-                        }
-                        vb.nodal_mark[n] = summed;
-                        let (rest, now, prior) = (vb.nodal_rest[n], vb.nodal_now[n], vb.nodal_prior[n]);
-                        let (bulk, damped) = (vb.nodal_bulk[n], vb.nodal_damped[n]);
-                        let g = [vb.nodal_slope[3 * n], vb.nodal_slope[3 * n + 1], vb.nodal_slope[3 * n + 2]];
-                        let slope = h2 * (bulk * (now / rest - 1.0) + damped * (now - prior) / rest) / rest;
-                        let curve = h2 * (bulk + damped) / (rest * rest);
-                        for axis in 0..3 {
-                            nodal_pull[axis] += slope * g[axis];
-                        }
-                        for (a, (p, q)) in COMPONENTS.into_iter().enumerate() {
-                            nodal_block[a] += curve * g[p] * g[q];
-                        }
-                    }
-                }
                 for axis in 0..3 {
                     grad[axis] += nodal_pull[axis];
                 }
@@ -819,17 +860,8 @@ impl World {
                     continue;
                 }
                 // The particles' bulk is quadratic in the particle's place: its change is exactly its pull and block's.
-                let nodal = |delta: Vec3| {
-                    let [xx, yy, zz, xy, xz, yz] = nodal_block;
-                    let along = [
-                        xx * delta[0] + xy * delta[1] + xz * delta[2],
-                        xy * delta[0] + yy * delta[1] + yz * delta[2],
-                        xz * delta[0] + yz * delta[1] + zz * delta[2],
-                    ];
-                    dot(nodal_pull, delta) + 0.5 * dot(delta, along)
-                };
                 let objective = |delta: Vec3| {
-                    let cells = self.vertex_objective(i, current, target, mass, dt, delta) + nodal(delta);
+                    let cells = self.vertex_objective(i, current, target, mass, dt, delta) + quadratic(nodal_pull, nodal_block, delta);
                     match gas {
                         // The gas's energy from where the particle stands, so the search compares small numbers.
                         Some((nrt, ambient, volume, gv)) => {

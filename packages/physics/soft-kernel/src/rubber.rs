@@ -213,6 +213,14 @@ impl RubberLaw {
         self.bulk.is_finite() && self.bulk > 0.0
     }
 
+    /// The law with `lambda` of its volume modulus taken off, for a cell whose particles hold that part of its bulk
+    /// (vertex_block.rs, `mark_nodal_cells`). What is left, of the order of mu, keeps zero stress at rest and, with the
+    /// particles' lambda, the small-strain Lamé parameters.
+    pub(crate) fn without_bulk(mut self, lambda: f64) -> Self {
+        self.bulk -= lambda;
+        self
+    }
+
     /// Value and first/second derivative with respect to I₁, I₂ and J.
     pub(crate) fn invariants(
         self,

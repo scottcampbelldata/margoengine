@@ -6393,6 +6393,20 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   replayer and failing recording stay outside the repository (lane C's `.lane/kbx-rec.js`, `kbx-replay.html`,
   `kbx-trace-fail.json`).
 
+### Fixed 2026-11-29: rubber, network and orthotropic cells locked near incompressibility (KB-SOFT-LOCKING2, physics soft)
+
+- **Repro:** `node --test --test-name-pattern="KB-SOFT-LOCKING2" packages/physics/tests/soft-cells-locking.test.js`: a
+  vertex-block ball of cells (8 across, G 2 MPa) dropped at 4 m/s with a `rubber` curve, a `network` or an isotropic
+  orthotropic tensor: its contact time at Poisson's ratio 0.4998 over the one at 0.492 was 0.9360, 0.9357 and 0.9199,
+  where Hertz gives 0.9938.
+- **Cause:** KB-SOFT-LOCKING1's fix held the bulk at the particles only for neo-Hookean cells
+  (`soft-kernel/src/vertex_block.rs`, `mark_nodal_cells`); a cell of these laws kept a volume constraint of its own, more
+  of them than the particles have freedoms, and the mesh locked.
+- **Fix:** the rubber laws give the particles lambda and keep the rest of their volume modulus (`rubber.rs`,
+  `without_bulk`); an orthotropic cell gives them lambda = K - 2 G / 3 from its Reuss bulk and keeps the rest of its
+  tensor (`orthotropic.rs`, `orthotropic_split`), and its sweep adds the particles' bulk (`nodal_terms`). After: 1.0188,
+  1.0171 and 0.9947. Regression: the three KB-SOFT-LOCKING2 cases in `packages/physics/tests/soft-cells-locking.test.js`.
+
 ### Fixed 2026-11-29: a soft body's damped springs lose momentum to float32 rounding (KB-SOFT-F32MOMENTUM1, physics soft)
 
 - **Repro:** with no gravity and no air drag, `SoftBodyDesc.volume(sphereGeometry(0.4, 16, 12), {density: 100})` at

@@ -1658,6 +1658,21 @@ Superhelices, calibrated moving clumps and horse bundles, guide interpolation, p
 
 ### SOFT-04 volumetric solids (landed a0de32ed1b): REOPENED
 
+- **2026-11-29, point 2, KB-SOFT-LOCKING2 fixed: the rubber curve, the network and orthotropic cells no longer lock
+  (Claude laptop).**
+  - Before: those cells kept their bulk per cell at any ratio; a ball of 0.4998 against one of 0.492 rang 0.9360
+    (rubber), 0.9357 (network) and 0.9199 (orthotropic) where Hertz gives 0.9938, 5.8% to 7.4% stiff.
+  - Fix (`soft-kernel/src/vertex_block.rs` `mark_nodal_cells`, `nodal_terms`; `rubber.rs` `without_bulk`;
+    `orthotropic.rs` `orthotropic_split`): the rubber laws give the particles lambda and keep the rest of their volume
+    modulus; an orthotropic tensor gives them lambda = K - 2 G / 3 from its Reuss bulk and keeps N - lambda 1 1^T, positive
+    definite by Sherman-Morrison. After: 1.0188, 1.0171, 0.9947 (the neo-Hookean ball on the same comparison 1.0145).
+    `tests/soft-cells-locking.test.js`, one case a law. The neo-Hookean cells' bits are unchanged (the summing moved into
+    `nodal_terms`, same order).
+  - Why 0.492 and not 0.45 for these: at 0.45 a law's own finite-strain bulk is in the comparison. The Green-strain
+    tensor softens in compression (its 0.45 ball rang 12% longer than the neo-Hookean one, so 0.45 against 0.4998 read
+    0.900); the rubber curve's 0.45 ball read 3.1% over, its chain term's I1 not being isochoric. From 0.492 both balls
+    hold their bulk by the particles' J. More passes do not move it (the rubber curve at 8 passes 1.0167 against 1.0188).
+
 - **2026-11-29, point 2 PASSES at the state of the art: the cells' Prony series against Diani's bounce (Claude laptop).**
   - Model: a ball of cells 8 across graded to a quarter of a cell at its foot (`SoftVolumeOptions.refine`, 6,872 cells),
     1 microsecond pieces of 2 passes, the bulk elastic (3.11 GPa) and held at the particles (KB-SOFT-LOCKING1), and per

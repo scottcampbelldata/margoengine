@@ -32,8 +32,10 @@ of lambda >= 49 mu now hold their bulk at the particles (Bonet and Burton 1998's
 exact in each vertex block because a particle's share of volume is linear in one particle's place. Evidence:
 `packages/physics/tests/soft-cells-locking.test.js` (the 0.4998 ball's contact time within 3% of Hertz's ratio to the
 0.45 ball's, 7.6% under before; 1 and 4 threads and a snapshot step to the same bits); the same ball at 88.5 C now
-bounces 0.223 at 8 cells across. Missing: the `rubber` and `network` laws and orthotropic cells keep their bulk in
-each cell (docs/limits.md).
+bounces 0.223 at 8 cells across. Since KB-SOFT-LOCKING2 the `rubber` and `network` laws give the particles lambda and
+keep the rest of their volume modulus, and an orthotropic cell gives them its tensor's lambda 1 1^T (lambda = K - 2 G / 3
+from its Reuss bulk, `orthotropic_split`); the same test holds each law's 0.4998 ball within 3% of Hertz's ratio to its
+0.492 ball (5.8% to 7.4% under before). Missing: nothing for the locking.
 
 ### Section 5 evidence: IK limbs bend as hinges and keep their side (2026-11-27)
 
