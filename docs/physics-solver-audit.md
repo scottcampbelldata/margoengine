@@ -278,16 +278,16 @@ An unsteady shed wake, meaningful post-stall lift, measured cambered-sail agreem
 
 ### LIFE-07 four-point pass
 
-- Point 5. `packages/physics/tests/coupling/projector.test.js` derives the first angular and tension
+- Point 5 (`dd59e45bd8`). `packages/physics/tests/coupling/projector.test.js` derives the first angular and tension
   step independently. With the same drive, a taut span slows the take-up, and static feed drag can
   hold the reel while retaining nonzero tension. The suite checks the stock ledger, the ramp boundary,
   steady command, coded refusal and preservation of accepted state on depletion and overextension.
-- Point 6. `packages/physics/tests/coupling/projector.test.js` checks exact accepted snapshots at 24,
+- Point 6 (`dd59e45bd8`). `packages/physics/tests/coupling/projector.test.js` checks exact accepted snapshots at 24,
   30 and 60 fps and byte-exact rewind across a signed origin shift. The native Rust tests in
   `packages/physics/projector-kernel/src/lib.rs` exercise the same two-span solve. The shipped Wasm
   uses paired f64 SIMD for winding geometry and inertia. `packages/physics/tests/projector-film.browser.mjs`
   completes 8,640 native ticks with the same 797-byte snapshot (`0529c91a1ad9b717`) on both renderers.
-- Point 7. `packages/physics/tests/projector-film.browser.mjs` draws live reel and film geometry in the
+- Point 7 (`dd59e45bd8`). `packages/physics/tests/projector-film.browser.mjs` draws live reel and film geometry in the
   same fixed-camera cutaway on WebGPU and WebGL2. Added load drops take-up spin from 20.36 to 4.44 rad/s
   under the same torque. The feed roll shrinks from 49.48 to 42.16 mm, take-up grows from 25.06 to
   36.03 mm and both renderers replay their raw frames exactly. The spin, load and winding changes
@@ -295,7 +295,7 @@ An unsteady shed wake, meaningful post-stall lift, measured cambered-sail agreem
   take-up reaches 2.19 rad/s at 50.8 s. At 70.2 s each renderer reports 8.618 m advanced with 1.754 N
   feed and 2.584 N take-up tension. That shot uses local production assets. The registered test has
   a self-contained scene.
-- Point 8. [Limits](limits.md#loaded-projector-transport-life-07) record the mean-speed gate, the
+- Point 8 (`dd59e45bd8`). [Limits](limits.md#loaded-projector-transport-life-07) record the mean-speed gate, the
   two-span model, snapshot layout, accepted-state constraints and validation scope.
 
 Point 2 remains open. Dos Reis, Couto and Morandin Junior's independent geared-motor traces record
