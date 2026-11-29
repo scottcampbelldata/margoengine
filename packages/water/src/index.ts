@@ -459,7 +459,7 @@ struct SurfHere {surf:Surf,weight:f32}
 // The surf at a point of the coastal grid and how much of it shows (0 off the field and toward the grid's edge).
 fn surfHere(xz:vec2f,sampleWidth:f32,foam:bool)->SurfHere {
  let size=vec2i(textureDimensions(coast));let field=surfField(xz,size);
- if(STILL||field.weight<=0.0){return SurfHere(Surf(vec3f(0),vec3f(0),vec3f(0),0.0,0.0,vec2f(0),0.0,vec2f(0),0.0,vec4f(0)),0.0);}
+ if(STILL||field.weight<=0.0){return SurfHere(Surf(vec3f(0),vec3f(0),vec3f(0),0.0,0.0,vec2f(0),0.0,vec2f(0),0.0),0.0);}
  let uv=(xz-frame.coast.xy)/frame.coast.zw;let pixel=clamp(uv*vec2f(size)-0.5,vec2f(0),vec2f(size-1));let lo=vec2i(floor(pixel));let hi=min(lo+1,size-1);let t=fract(pixel);
  let ground=mix(mix(textureLoad(coast,lo,0).y,textureLoad(coast,vec2i(hi.x,lo.y),0).y,t.x),mix(textureLoad(coast,vec2i(lo.x,hi.y),0).y,textureLoad(coast,hi,0).y,t.x),t.y);
  return SurfHere(surfSample(xz,sampleWidth,frame.settings.y-ground,field,foam),field.weight*coastBlend(xz).z);
@@ -671,26 +671,6 @@ fn foamLaceCoverage(coverage:f32,lace:f32,contrast:f32)->f32 {
 }
 fn shorelineFilm(near:f32,lace:f32)->f32 {
  return foamLaceCoverage(0.5*smoothstep(0.04,0.3,near),lace,1.0);
-}
-// The analytic surf profile covers a cross-section. Let its luminous roller end and the foam release break into
-// smaller patches along the crest scale that already depends on directional spread. A saturated cross-section alone
-// drew an unbroken strip in the Kitty Hawk grazing shot (KB-WATER-FOAMSTREAK1). Only blur the patch contrast by the
-// pixel extent along its own directions. The long world-space footprint at grazing angles lies mostly across the
-// crest and must not wipe out breakup along it (Heckbert 1986, Survey of Texture Mapping, sec. 2).
-fn surfSpots(xz:vec2f,heading:vec2f,section:vec4f,pixelX:vec2f,pixelY:vec2f)->vec2f {
- let alongRate=3.5*section.xy;let phaseRate=heading*(section.w*0.35);
- let dx=vec2f(dot(pixelX,alongRate),dot(pixelX,phaseRate));
- let dy=vec2f(dot(pixelY,alongRate),dot(pixelY,phaseRate));
- let detail=1.0-smoothstep(0.3,1.0,length(abs(dx)+abs(dy)));
- let mean=vec2f(0.66,0.48);
- if(detail<=0.0){return mean;}
- let patch=vec2f(dot(xz,alongRate),section.z*0.35);
- let front=surfNoise(patch);
- let release=surfNoise(patch*vec2f(0.83,1.0)+vec2f(4.8,2.3));
- // Breaker ends and residual release are different: bake no foam history into these optical shape factors.
- let roller=smoothstep(-0.4,0.1,front);
- let trail=smoothstep(-0.3,0.28,0.35*front+0.65*release);
- return mix(mean,vec2f(roller,trail),detail);
 }
 // One ripple layer's world-space slope. Each layer turns the wind frame by its own angle (cos, sin) and scales it by
 // non-integer ratios, so no two layers share a lattice axis or spacing.
@@ -937,9 +917,8 @@ ${displayShader}
  if(COAST_SURF&&isCoast&&!river){
   let here=surfHere(i.xz,footprint,true);surfing=here.weight*here.surf.breaking;surfZone=here.weight*here.surf.zone;
   if(surfing>0.0){
-   let spots=surfSpots(i.xz,here.surf.heading,here.surf.foamSection,dpdx(i.xz),dpdy(i.xz));
-   let roller=foamLaceCoverage(here.surf.foam.x*spots.x,coastalLace,0.42);
-   let trail=foamLaceCoverage(0.72*here.surf.foam.y*spots.y,coastalLace,1.0);
+   let roller=foamLaceCoverage(here.surf.foam.x,coastalLace,0.42);
+   let trail=foamLaceCoverage(0.72*here.surf.foam.y,coastalLace,1.0);
    surfFoam=(roller+trail*(1.0-roller))*here.weight;
   }
   murk=here.weight*max(here.surf.breaking,here.surf.stir);
