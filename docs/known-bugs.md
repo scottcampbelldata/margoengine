@@ -1025,6 +1025,18 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   only on the BiDi Firefox route). The editor-pass check passed in Firefox with the swap on lane D's build; the other
   fill-using suites are rerun with the KB5076 chunk follow-up.
 
+### Open: the cloth walk's generated overcoat fails to load, "Zero or non-finite glTF normal" (KB-HUMANS-CLOTHWALK1, humans; found 2026-11-29 by lane D)
+
+- **Repro:** `node scripts/run-with-timeout.mjs --max=10 -- node packages/humans/test/cloth-walk.browser.mjs` (Edge,
+  dev PC, main 40eaffdba3, no `--model`): "page.evaluate: RangeError: glTF mesh 2 "Fauld Frieze Wool" primitive 0:
+  Zero or non-finite glTF normal", 4 s in. The garment is built in code (packages/humans/test/cloth-garments.js), so
+  no outside asset is involved.
+- **Cause:** not found yet; the owner of `@margoengine/humans/cloth` (SOFT-01) owns it. The garment's normals are
+  zero or not finite where the glTF loader reads them.
+- **Found by:** check:gpu-packages refused to plan (`--list` threw) because the file was in no package GPU chain
+  (tests/gpu-browser-registration.test.js failed on main). It is now the last step of humans `test:gpu`, so this
+  failure shows there until it is fixed.
+
 ### Fixed 2026-11-29: the ANGLE back-end checks forced Chromium's --use-angle on Firefox, which has one WebGL back end (KB-FF-ANGLEPICK1, webgl2-compat; found by KB5076)
 
 - **Repro:** native Firefox 161.0, `webgl2-compat/test:gpu:bias`: "The input did not match the regular expression
