@@ -1068,6 +1068,7 @@ class PBRModel implements EnginePlugin {
         material: number | undefined;
     }[]): void;
     setAlphaMode(material: PBRMaterial, mode: 'OPAQUE' | 'MASK' | 'BLEND', cutoff?: number): void;
+    setAnisotropy(material: PBRMaterial, maxAnisotropy: number): void;
     get ownedMeshes(): readonly Mesh[];
     get shadowPrimitives(): ShadowCasterRecord[];
     get tintPrimitives(): (ShadowCasterRecord & {

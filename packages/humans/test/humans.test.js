@@ -92,10 +92,16 @@ test('hair finer than a pixel blends by its coverage; hair cards cut by sample c
   assert.deepEqual(layer.settings.slice(0, 2), [1, 0.35], 'dispose cuts it again at its own cutoff');
   const cards = await scene(t, { name: 'Hair_Transparency', alphaMode: 'MASK', alphaCutoff: 0.35 }),
     card = cards.model.primitives[0].material,
-    combed = await addPerson(cards.engine, cards.model);
+    levels = [],
+    setAnisotropy = cards.model.setAnisotropy.bind(cards.model);
+  // Edge-on cards drew as flat white slabs and stray pixels under trilinear filtering (face lane, 2026-11-29).
+  cards.model.setAnisotropy = (m, level) => (levels.push([m, level]), setAnisotropy(m, level));
+  const combed = await addPerson(cards.engine, cards.model);
   assert.deepEqual([card.settings[0], card.renderState?.alphaToCoverage], [1, true], 'cards keep the cut, by coverage');
+  assert.deepEqual(levels, [[card, 16]], 'cards are read with 16x anisotropic filtering');
   combed.dispose();
   assert.equal(card.renderState, undefined);
+  assert.deepEqual(levels.at(-1), [card, 1], 'dispose puts the asset filtering back');
   const own = await scene(t, { name: 'Hair_Clap_Transparency', alphaMode: 'MASK', alphaCutoff: 0.35 }),
     kept = await addPerson(own.engine, own.model, { materials: { layers: [] } });
   assert.deepEqual(own.model.primitives[0].material.renderState, { alphaToCoverage: true }, 'layers: [] keeps cuts');

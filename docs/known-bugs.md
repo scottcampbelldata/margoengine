@@ -6,6 +6,19 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-11-29: Character Creator hair cards seen edge on drew as flat white slabs, and flyaway cards as stray pixels (KB-HUMANS-CARDANISO1, humans, gltf)
+
+- **Repro:** the CC old man through `addPerson` in the face harness (studio IBL added to the model): the side hair of
+  the front frame (x 520 to 650, y 40 to 300) drew as flat white sheets with stair edges, and single bright pixels sat on
+  the background beside it.
+- **Cause:** the cards are cut by sample coverage from their opacity map read with trilinear filtering, which picks the
+  mip for the long side of a grazing footprint (Williams 1983) and so averages a card's strands and gaps across its
+  short side into one even alpha; the coverage cut turns that into a solid slab, and a thin flyaway card into isolated
+  pixels. Fixed with `PBRModel.setAnisotropy(material, level)` (gltf) and `addPerson` setting 16 on hair cards: with
+  anisotropic filtering the slabs break into strands and the stray pixels join into the flyaway strands they belong to
+  (frames face-v13). Regression: packages/gltf/test/materials-ext.test.js ("setAnisotropy raises one material's...")
+  and packages/humans/test/humans.test.js ("hair finer than a pixel ...", the 16x level and its dispose).
+
 ### Open 2026-11-29: an EnvironmentLighting attached to the engine lights core meshes but not a glTF model until `lighting.add(model)` (KB-ENV-GLTFJOIN1, environment, gltf)
 
 - **Repro:** `EnvironmentLighting.attach(engine, environment)`, then `loadGLTF` and `addPerson` a Character Creator

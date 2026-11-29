@@ -799,6 +799,19 @@ const stage = await createStage('#viewport', { backend: 'webgpu' });
 await loadGLTF(stage.engine, '/models/ship.glb', { maxAnisotropy: 8 });
 ```
 
+`model.setAnisotropy(material, level)` raises one material's level above the asset's after load (1 to 16; the
+primitives that use it bind again), for the few surfaces that need it, such as hair and lash cards seen edge on, whose
+strands and gaps trilinear filtering averages into one sheet. `addPerson` from `@margoengine/humans` sets 16 on hair cards.
+
+```ts
+import { createStage } from 'margoengine';
+import { loadGLTF } from 'margoengine/gltf/pbr';
+const stage = await createStage('#viewport', { backend: 'webgpu' });
+const model = await loadGLTF(stage.engine, '/models/person.glb');
+const hair = model.primitives.find((p) => p.material.name === 'Hair_Transparency')?.material;
+if (hair) model.setAnisotropy(hair, 16);
+```
+
 [W3C WebGPU sampler descriptor](https://www.w3.org/TR/webgpu/#dictdef-gpusamplerdescriptor)
 · [Khronos glTF 2.0 texture samplers](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#reference-sampler)
 

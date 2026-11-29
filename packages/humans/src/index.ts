@@ -606,7 +606,7 @@ export async function addPerson(engine: Engine, model: PBRModel, options: Person
   // scalp base or stubble map into all or nothing per pixel, the aliasing that hashed alpha testing (Wyman and McGuire
   // 2017) and alpha to coverage exist to avoid: those layers blend by their coverage (one sheet over the skin, so the
   // order of its triangles changes little), with the alpha-weighted mip chain (`setAlphaMode`). Cards in layers keep
-  // their cut but take it by sample coverage, which needs no sorting. Cards a file marks BLEND take the same cut: blended
+  // their cut but take it by sample coverage, which needs no sorting, read with 16x anisotropic filtering. Cards a file marks BLEND take the same cut: blended
   // cards are drawn in one order for the whole mesh (no sort reaches the cards within it), and they write no depth, so
   // a layer under them that draws later covers them, as Character Creator's scalp base covered the hair across the
   // top of the head. Cut by coverage they write depth, the opaque first pass of two-pass hair (Nguyen and Donnelly
@@ -628,6 +628,10 @@ export async function addPerson(engine: Engine, model: PBRModel, options: Person
       const state = m.renderState;
       m.renderState = { ...state, alphaToCoverage: true };
       cleanups.push(() => (m.renderState = state));
+      // Cards seen edge on: trilinear filtering blurs the strands and gaps across a card into one sheet, which the cut
+      // turns into a flat slab, and a thin flyaway card into stray single pixels. Anisotropic filtering keeps them.
+      model.setAnisotropy(m, 16);
+      cleanups.push(() => model.disposed || model.setAnisotropy(m, 1));
     }
   }
   // Into the model's scene, as Animation.attach and Animator.attach do: the deform pass runs in the scene that draws it.

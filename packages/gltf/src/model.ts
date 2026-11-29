@@ -1792,6 +1792,8 @@ function createDrawScratch(color: GPUTextureView, depth: GPUTextureView): DrawSc
   };
   return scratch;
 }
+// A material's own anisotropy (`setAnisotropy`), above its asset's `maxAnisotropy`.
+const materialAnisotropy = new WeakMap<PBRMaterial, number>();
 function patchDrawLighting(this: DrawScratch, effect: LightingEffect): void {
   if (effect.pbr) {
     const hooks = effect.pbr(2);
@@ -3341,7 +3343,7 @@ export class PBRModel implements EnginePlugin {
     retire(device, r.packedBase);
     r.packedBase = undefined;
     const baseSources: BaseTextureSource[] = [];
-    const maxAnisotropy = assetAnisotropy.get(this.asset) ?? 1;
+    const maxAnisotropy = Math.max(assetAnisotropy.get(this.asset) ?? 1, materialAnisotropy.get(r.primitive.material) ?? 1);
     const m = r.primitive.material,
       floats =
         !(r.primitive.extension ?? m.extension)?.replacesPhysical && (m.extendedFrame || m.physical || m.ext?.[0])
@@ -3985,6 +3987,28 @@ export class PBRModel implements EnginePlugin {
       throw new RangeError('setAlphaMode cutoff must be from 0 to 1; pass 0.5 for the glTF default');
     material.settings[0] = index;
     if (mode === 'MASK') material.settings[1] = cutoff;
+    const device = this.engine.gpu;
+    if (device) for (const r of this.resources) if (r.primitive.material === material) this.bindMaterial(r, device);
+  }
+  /**
+   * Samples one material's textures with up to `maxAnisotropy` taps along a pixel's footprint (an integer from 1 to 16),
+   * above the asset's own `maxAnisotropy`, on its trilinear samplers with more than one mip. A surface seen at a grazing
+   * angle covers a long, thin footprint in its texture; trilinear filtering takes the mip that fits the long side, which
+   * blurs the short side too (Williams, "Pyramidal Parametrics", SIGGRAPH 1983), and anisotropic filtering takes several
+   * samples of a finer mip along the long side instead (Heckbert, "Fundamentals of Texture Mapping and Image Warping",
+   * 1989; McCormack, Perry, Farkas and Jouppi, "Feline", SIGGRAPH 1999). Hair and lash cards are such surfaces: seen
+   * nearly edge on, their alpha's strands and gaps average into one sheet. The primitives that use it bind again.
+   * @example
+   * const hair = model.primitives.find((p) => p.material.name === 'Hair_Transparency')!.material;
+   * model.setAnisotropy(hair, 16); // strands stay strands on cards seen edge on
+   * @throws RangeError for a material this model does not draw; MargoError `unsupported` for a level outside 1 to 16.
+   */
+  setAnisotropy(material: PBRMaterial, maxAnisotropy: number): void {
+    if (this.disposed)
+      throw margoError('disposed', 'The model is disposed; load a new model before changing its materials.');
+    if (!this.primitives.some((p) => p.material === material))
+      throw new RangeError("setAnisotropy needs a material one of this model's primitives draws with; pick it from model.primitives");
+    materialAnisotropy.set(material, checkMaxAnisotropy(maxAnisotropy));
     const device = this.engine.gpu;
     if (device) for (const r of this.resources) if (r.primitive.material === material) this.bindMaterial(r, device);
   }

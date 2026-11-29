@@ -8197,6 +8197,16 @@ Compared Thomas Porter and Tom Duff, Compositing Digital Images (1984), https://
 
 
 
+## Hair cards seen edge on: per-material anisotropic filtering (KB-HUMANS-CARDANISO1, 2026-11-29)
+
+`PBRModel.setAnisotropy` and `addPerson`'s 16x on hair cards. Read: Lance Williams, *Pyramidal Parametrics* (SIGGRAPH
+1983, https://doi.org/10.1145/800059.801126), mip selection by the footprint's longer side; Paul Heckbert,
+*Fundamentals of Texture Mapping and Image Warping* (MS thesis, UC Berkeley, 1989), the elliptical footprint of a
+grazing view; Joel McCormack, Ronald Perry, Keith Farkas and Norman Jouppi, "Feline: Fast Elliptical Lines for
+Anisotropic Texture Mapping" (SIGGRAPH 1999, https://doi.org/10.1145/311535.311568), several finer-mip samples along
+the long axis, which hardware anisotropic filtering does; and the W3C WebGPU `GPUSamplerDescriptor.maxAnisotropy`. No
+engine's code was read.
+
 ## Batch 262 job 4: texture capture and inspection
 
 Research compared Lance Williams, Pyramidal Parametrics (SIGGRAPH 1983),

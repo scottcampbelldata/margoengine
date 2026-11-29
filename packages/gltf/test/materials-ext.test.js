@@ -389,6 +389,37 @@ test('PBR sampler anisotropy is opt-in and requires trilinear filtering with mul
   }
 });
 
+test("setAnisotropy raises one material's sampler anisotropy above its asset's, and checks its input", async () => {
+  const descriptors = [];
+  const { engine, model } = await scene([{ pbrMetallicRoughness: { baseColorTexture: { index: 0 } } }], {
+    doc: {
+      textures: [{ source: 0, sampler: 0 }],
+      images: [{}],
+      samplers: [{ minFilter: 9987, magFilter: 9729, wrapS: 33071, wrapT: 33648 }],
+    },
+    images: [{ width: 4, height: 4, close() {} }],
+    configureGPU(gpu) {
+      const create = gpu.device.createSampler;
+      gpu.device.createSampler = (descriptor) => {
+        descriptors.push({ ...descriptor });
+        return create(descriptor);
+      };
+    },
+  });
+  try {
+    const authored = () => descriptors.findLast((s) => s.addressModeU === 'clamp-to-edge' && s.addressModeV === 'mirror-repeat');
+    assert.equal(authored().maxAnisotropy ?? 1, 1, 'the asset default');
+    const material = model.primitives[0].material;
+    model.setAnisotropy(material, 16);
+    assert.equal(authored().maxAnisotropy, 16, 'the material binds again with 16 taps');
+    assert.throws(() => model.setAnisotropy(material, 17), { name: 'MargoError', code: 'unsupported' });
+    assert.throws(() => model.setAnisotropy({ settings: [0] }, 4), RangeError);
+  } finally {
+    model.dispose();
+    engine.dispose();
+  }
+});
+
 test('PBR sampler anisotropy rejects invalid requests through a coded option error before asset fetch', async () => {
   const engine = await headless(mockGPU().device);
   const expected = { name: 'MargoError', code: 'unsupported', message: /maxAnisotropy.*integer from 1 to 16/ };
