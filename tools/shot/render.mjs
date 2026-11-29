@@ -118,6 +118,8 @@ function pageUrl(origin, file) {
   const { page, tier } = file.shot,
     query = new URLSearchParams(Object.entries(page.query).map(([key, value]) => [key, String(value)]));
   query.set('quality', tier);
+  // A page with an overlay hook draws its overlay only through it (docs/shots.md, shot.page.overlay).
+  if (page.overlay) query.set('overlay', '1');
   return `${origin}/${page.path}?${query}`;
 }
 
@@ -148,6 +150,7 @@ export const shotStep = async ({
   recordSky,
   skyCoverage,
   precise,
+  overlay,
 }) => {
   const shot = globalThis.__margoShot;
   let result = null,
@@ -232,7 +235,7 @@ export const shotStep = async ({
     }
     if (kept !== null && capture) {
       // capture() starts its copy before its first await, so the frame is read before the browser presents it.
-      const { size, via, render, done } = await shot.capture(canvas, { sub, subs: subs.length });
+      const { size, via, render, done } = await shot.capture(canvas, { sub, subs: subs.length, overlay });
       // The masks follow the shutter as the frame does: every sub-frame adds into them (KB-SHOT-SHUTTERMASK1).
       if (masks && !done) await shot.masks({ ...masks, engine, png, sub, subs: subs.length });
       if (done) {
@@ -328,6 +331,7 @@ export const pageHooks = (shot, recordSky = false) => ({
   shutterHook: shot.page.shutter,
   ground: shot.page.ground,
   canvas: shot.page.canvas,
+  overlay: shot.page.overlay,
   recordSky,
 });
 

@@ -801,6 +801,18 @@ one warning over two frames; exactly the need or no limit: traced, no warning; a
 copy per level runs in order; at the full level no copy). Missing: a run on a real OpenGL ES or Direct3D 11 class
 device.
 
+### Section 5 evidence: captions and cards are laid over the shot after its resolve (tools/shot, ui, KB-SHOT-RESOLVE3a, 2026-11-29)
+
+A film's captions and end card were `@margoengine/ui` labels drawn into the supersampled canvas, so the resolve's cubic
+filtered them and its negative lobes clipped the dark box beside each white letter to black. They are now drawn at the
+output size and laid over the resolved frame before the dither (Porter and Duff's over in sRGB-coded values, as the UI
+pass blends over an 8-bit canvas; the upscalers' UI-after-upscale rule): `UiRenderer` `layer` and `renderLayer`, the
+shot file's `page.overlay`, `resolveFrame` `overlay`. Evidence: `tests/shot-overlay.test.js` (the in-canvas control
+clips, the overlay clips nothing and keeps covered pixels exact), `packages/ui/tests/ui-browser.js` (real GPU: layer
+over the bare frame equals the frame with the UI within 1.5 levels). Ten treeline stills at 4x and 2x: opening 7.7 to
+1.0 ppm, edge 18.4 to 5.8, treeline 15.5 to 2.4, credit 7.7 to 0.5, caption-free stills unchanged. Missing: the scene's
+own clipping (KB-SHOT-RESOLVE3) and a WebGL2-backend run of `renderLayer`.
+
 ### Section 5 evidence: the shot resolve takes the colour down by a softer-lobed cubic (tools/shot, KB-SHOT-RESOLVE2, 2026-11-29)
 
 Catmull-Rom, taken in linear light, rang below 0 beside bright sub-pixel features, and the encode clipped those pixels

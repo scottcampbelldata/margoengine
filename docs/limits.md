@@ -9074,7 +9074,7 @@ to at least 0.86 and at most 0.1 at 1.5x, 2x and 3x (measured 0.868 to 0.870, an
 under what it measures (a bound that only comes down, KB-SHOT-RESOLVE3).
 
 Above the Treeline's ten stills at 4x MSAA and 2x, sun penumbra (speckle, ppm; before: 1.5x box, the coverage blend
-and the pixel DOF cap; after: this cubic, alpha to coverage and the frame-share DOF cap): opening 1.5 to 7.7, shallow 362 to 247, meadow 205 to 120, climb 94 to 37, trees 48 to 22, edge 23 to 18, treeline 3.9 to 15.5, alpine 3.9 to 0.5, summit 2.4 to 1.5, credit 2.4 to 7.7 (Catmull-Rom read 14.0, 464, 283, 112, 69, 40, 26.1, 3.9, 4.4 and 2.9); the rises on opening, treeline and credit are near-black pixels inside the caption and end-card text boxes beside white letters (KB-SHOT-RESOLVE3).
+and the pixel DOF cap; after: this cubic, alpha to coverage and the frame-share DOF cap): opening 1.5 to 7.7, shallow 362 to 247, meadow 205 to 120, climb 94 to 37, trees 48 to 22, edge 23 to 18, treeline 3.9 to 15.5, alpine 3.9 to 0.5, summit 2.4 to 1.5, credit 2.4 to 7.7 (Catmull-Rom read 14.0, 464, 283, 112, 69, 40, 26.1, 3.9, 4.4 and 2.9); the rises on opening, treeline and credit are near-black pixels inside the caption and end-card text boxes beside white letters (KB-SHOT-RESOLVE3). With the captions and end card laid over after the resolve (KB-SHOT-RESOLVE3a, `shot.page.overlay`): opening 7.7 to 1.0, trees 22.2 to 15.5, edge 18.4 to 5.8, treeline 15.5 to 2.4, credit 7.7 to 0.5, the rest unchanged.
 
 ## Look checks (headless/look, shorts P4, 2026-11-14)
 

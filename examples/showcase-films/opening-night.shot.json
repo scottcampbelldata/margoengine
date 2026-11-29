@@ -41,6 +41,7 @@
       "css": "#controls,#status{display:none!important}",
       "engine": "showcase.engine",
       "apply": "showcase.apply",
+      "overlay": "showcase.overlay",
       "ready": "#viewport[data-ready=\"true\"]"
     }
   }

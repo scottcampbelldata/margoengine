@@ -222,6 +222,42 @@ async function run() {
     assert(Math.abs(px(play).width - before.width) < 1, 'back to normal');
   });
 
+  await check(
+    'renderLayer gives the UI as its own premultiplied picture: over the frame without it, the frame with it',
+    async () => {
+      const withUi = await frame(),
+        { width, height } = withUi,
+        // In the frame's pixels: px reads the scale of the last layout, which a layer of another size changes.
+        c = px(card);
+      renderer.layer = true;
+      const bare = await frame(),
+        full = await renderer.renderLayer(width, height),
+        half = await renderer.renderLayer(Math.floor(width / 2), Math.floor(height / 2));
+      renderer.layer = false;
+      assert(gpuErrors.length === 0, `GPU errors: ${gpuErrors}`);
+      assert(full.rgba.length === width * height * 4 && half.width === Math.floor(width / 2), 'layer sizes');
+      let worst = 0,
+        covered = 0;
+      for (let y = 0; y < height; y++)
+        for (let x = 0; x < width; x++) {
+          const i = (y * width + x) * 4,
+            a = full.rgba[i + 3],
+            b = bare.at(x, y),
+            f = withUi.at(x, y);
+          if (a) covered++;
+          for (let c = 0; c < 3; c++)
+            worst = Math.max(worst, Math.abs(full.rgba[i + c] + ((255 - a) * b[c]) / 255 - f[c]));
+        }
+      assert(covered > 1000, `the layer holds the UI: ${covered} covered pixels`);
+      assert(worst <= 1.5, `the layer over the bare frame is the frame with the UI: worst ${worst} levels`);
+      // The half-size layer is the same layout at half the pixels: the card's surface sits at half its position.
+      const at = ((Math.round((c.y + c.height - 6) / 2) * half.width + Math.round((c.x + 40) / 2)) * 4) | 0,
+        surface = to255(themes.dark.colors.surface);
+      near([half.rgba[at], half.rgba[at + 1], half.rgba[at + 2]], surface, 4, 'card surface in the half-size layer');
+      assert(half.rgba[at + 3] === 255, 'the card is opaque in the layer');
+    },
+  );
+
   await check('switching to the high contrast theme redraws black, white and yellow', async () => {
     ui.theme = themes.highContrast;
     const f = await frame();

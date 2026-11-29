@@ -558,10 +558,11 @@ export function installShotDriver({ seed, start, epoch, cell, cells, out, msaa, 
     /**
      * Copies `canvas` as the viewer sees it (over black) as sub-frame `sub` of `subs` of the kept frame. Call in the
      * same task as frame(): after it, the browser presents the canvas and the drawing is gone. The copy starts in this
-     * task. The last sub-frame makes the kept frame (hash(), png()). Resolves the frame's size, the canvas's (`render`),
+     * task. The last sub-frame makes the kept frame (hash(), png()); `overlay` (shot.page.overlay) names the page's function
+     * that draws its overlay at the frame's size after it, laid over the resolved frame (pixels.js resolveFrame). Resolves the frame's size, the canvas's (`render`),
      * how it was read (`gpu` for a WebGPU canvas read from its texture, `2d` otherwise) and whether the frame is done.
      */
-    async capture(selector, { sub = 0, subs = 1 } = {}) {
+    async capture(selector, { sub = 0, subs = 1, overlay = null } = {}) {
       const source = document.querySelector(selector);
       if (!source) throw new Error(`no canvas matches ${selector}`);
       const reading = readCanvas(source),
@@ -590,14 +591,29 @@ export function installShotDriver({ seed, start, epoch, cell, cells, out, msaa, 
         pixels = { width, height, rgba: scratchContext.getImageData(0, 0, width, height).data };
       }
       const result = (done) => ({ size: [...out], render: [width, height], via, done });
+      const P = globalThis.__margoShotPixels;
+      // The page's overlay (shot.page.overlay: captions, cards), drawn at the frame's own size after the last sub-frame,
+      // and laid over the frame once it is resolved, so it never passes through the cubic (KB-SHOT-RESOLVE3).
+      const layer = async () => {
+        if (!overlay || sub < subs - 1) return null;
+        const hook = get(overlay);
+        if (typeof hook !== 'function') throw new Error(`${overlay} is not a function in the page`);
+        const drawn = await hook({ width: out[0], height: out[1] });
+        if (drawn?.width !== out[0] || drawn?.height !== out[1] || drawn.rgba?.length !== out[0] * out[1] * 4)
+          throw new Error(
+            `${overlay} gave a layer of ${drawn?.width} x ${drawn?.height}, not the frame's ${out[0]} x ${out[1]} RGBA bytes`,
+          );
+        return drawn.rgba;
+      };
       // One sub-frame of 8-bit pixels at the frame's own size: the bytes as they are.
       if (subs === 1 && pixels.rgba && width === out[0] && height === out[1]) {
+        const over = await layer();
+        if (over) P.overlayBytes(pixels.rgba, over);
         frameContext.putImageData(new ImageData(pixels.rgba, width, height), 0, 0);
         // Nothing was resolved: the precise frame is the 8-bit one, made from these bytes when it is asked for.
         precise = pixels.rgba;
         return result(true);
       }
-      const P = globalThis.__margoShotPixels;
       if (sub === 0) {
         sum = new Float32Array(width * height * 3);
         summed = 0;
@@ -608,6 +624,7 @@ export function installShotDriver({ seed, start, epoch, cell, cells, out, msaa, 
       summed++;
       if (sub < subs - 1) return result(false);
       if (summed !== subs) throw new Error(`the frame summed ${summed} sub-frames, not ${subs}`);
+      const over = await layer();
       const rgba = P.resolveFrame({
         sum,
         width,
@@ -621,6 +638,7 @@ export function installShotDriver({ seed, start, epoch, cell, cells, out, msaa, 
           precise instanceof Float32Array && precise.length === out[0] * out[1] * 3
             ? precise
             : new Float32Array(out[0] * out[1] * 3)),
+        overlay: over,
       });
       frameContext.putImageData(new ImageData(rgba, out[0], out[1]), 0, 0);
       sum = null;

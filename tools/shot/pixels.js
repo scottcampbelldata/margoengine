@@ -11,7 +11,11 @@
 // B + 2C = 1); Keys, "Cubic Convolution Interpolation for Digital Image Processing", IEEE TASSP 29(6), 1981,
 // https://doi.org/10.1109/TASSP.1981.1163711 (B = 0, Catmull-Rom, used first: it rang to black, KB-SHOT-RESOLVE2);
 // a bound measured and not taken, Zalesak, "Fully multidimensional flux-corrected transport algorithms for fluids",
-// J. Comput. Phys. 31(3), 1979; spaces measured and not taken, Karis, "High Quality Temporal
+// J. Comput. Phys. 31(3), 1979. Overlays laid over the resolved frame: Porter and Duff, "Compositing Digital Images",
+// SIGGRAPH 1984, https://doi.org/10.1145/964965.808606 (premultiplied over); Blinn, "Compositing, Part 1: Theory",
+// IEEE CG&A 14(5), 1994; and the upscalers' rule that the UI is drawn at the output size over the upscaled frame, not
+// at the render size under it (AMD FidelityFX Super Resolution 3 manual, UI composition, GPUOpen 2023; NVIDIA DLSS
+// Frame Generation's UI colour and alpha inputs at the back buffer's size, Streamline programming guide). Spaces measured and not taken, Karis, "High Quality Temporal
 // Supersampling", SIGGRAPH 2014 Advances in Real-Time Rendering; Pharr, Jakob and Humphreys, "Physically Based Rendering", 4th ed.,
 // 2023, section 8.8 (filters over a pixel's samples); compared by ISO 12233:2017 slanted-edge MTF (Burns, "Slanted-Edge
 // MTF for Digital Camera and Scanner Analysis", PICS 2000), KB-SHOT-RESOLVE1 in docs/limits.md. The sRGB transfer
@@ -155,11 +159,17 @@ export function addSubframe(sum, { width, height, rgba, half, stride }) {
  * the dither's noise does not depend on where a colour falls between two codes, so the step from float to 8 bits leaves no
  * bands in slow gradients. Returns RGBA bytes, alpha 255, row 0 at the top. `precise` (a Float32Array of
  * `outWidth` x `outHeight` x 3), when given, takes the same frame before the dither and the 8 bits: RGB, sRGB coded 0 to
- * 1, for the look checks that need more than 8 bits (KB-LOOK-TV-TINTRES1).
+ * 1, for the look checks that need more than 8 bits (KB-LOOK-TV-TINTRES1). `overlay` (`outWidth` x `outHeight` RGBA bytes,
+ * premultiplied, sRGB coded: @margoengine/ui's `UiRenderer.renderLayer`) is laid over the resolved frame before the dither
+ * by Porter and Duff's over, `o + (1 - a) * f`, so captions and cards drawn at the output size never pass through the
+ * cubic: in the supersampled canvas its negative lobes took the dark box beside a white letter below 0, which the encode
+ * clipped to black (KB-SHOT-RESOLVE3).
  */
-export function resolveFrame({ sum, width, height, count, outWidth, outHeight, noise, noiseSize, precise }) {
+export function resolveFrame({ sum, width, height, count, outWidth, outHeight, noise, noiseSize, precise, overlay }) {
   if (precise && precise.length !== outWidth * outHeight * 3)
     throw new RangeError(`precise holds ${precise.length} floats, not ${outWidth} x ${outHeight} x 3`);
+  if (overlay && overlay.length !== outWidth * outHeight * 4)
+    throw new RangeError(`the overlay holds ${overlay.length} bytes, not ${outWidth} x ${outHeight} x 4`);
   // The colour takes the cubic of cubicWeights (KB-SHOT-RESOLVE1, KB-SHOT-RESOLVE2); its overshoot past 1 at a hard edge
   // and undershoot below 0 are clipped by the encode below (KB-SHOT-RESOLVE3: a pixel can still clip to black). Masks,
   // motion and nearness keep the area filter: they are shares of the footprint.
@@ -206,14 +216,24 @@ export function resolveFrame({ sum, width, height, count, outWidth, outHeight, n
     for (let x = 0; x < outWidth; x++)
       for (let c = 0; c < 3; c++) {
         const v = line[x * 3 + c],
-          encoded = v <= 0 ? 0 : v >= 1 ? 1 : linearToSrgb(v),
+          scene = v <= 0 ? 0 : v >= 1 ? 1 : linearToSrgb(v),
+          at = (i * outWidth + x) * 4,
+          // The overlay over the resolved scene, both sRGB coded, as the UI pass blends over an 8-bit canvas.
+          cover = overlay ? overlay[at + 3] : 0,
+          encoded = cover ? overlay[at + c] / 255 + (1 - cover / 255) * scene : scene,
           rank = noise[noiseRow[c] + ((x + shift[c][0]) % noiseSize)],
           u = (rank + 0.5) / levels,
           // The rank's uniform u through the inverse CDF of the triangular law on (-1, 1): a dither two levels wide
           // whose error power is the same, 1/4 of a level squared, wherever the value falls between two codes
           // (KB-SHOT-DITHERMOD1). A rectangular one level wide left a value on a code with no noise at all. A value
           // clipped to 0 or 1 stays exact: it holds nothing below the code, and the crush and clip checks own it.
-          t = encoded <= 0 || encoded >= 1 ? 0 : u < 0.5 ? Math.sqrt(2 * u) - 1 : 1 - Math.sqrt(2 - 2 * u),
+          // A pixel the overlay covers whole is its own code, exact, as the UI draws it on an 8-bit canvas.
+          t =
+            encoded <= 0 || encoded >= 1 || cover === 255
+              ? 0
+              : u < 0.5
+                ? Math.sqrt(2 * u) - 1
+                : 1 - Math.sqrt(2 - 2 * u),
           level = Math.round(encoded * 255 + t);
         out[(i * outWidth + x) * 4 + c] = level < 0 ? 0 : level > 255 ? 255 : level;
         // The dither is for the 8-bit frame only: the precise frame keeps the encoded value as it is.
@@ -222,6 +242,22 @@ export function resolveFrame({ sum, width, height, count, outWidth, outHeight, n
     for (let x = 0; x < outWidth; x++) out[(i * outWidth + x) * 4 + 3] = 255;
   }
   return out;
+}
+
+/**
+ * `overlay` (premultiplied RGBA bytes, sRGB coded) over the RGBA bytes `rgba` of the same size, in place, by Porter and
+ * Duff's over in coded values, rounded to the nearest level: the frame a canvas at the output size shows when the UI is
+ * drawn on it. Alpha stays 255.
+ */
+export function overlayBytes(rgba, overlay) {
+  if (overlay.length !== rgba.length)
+    throw new RangeError(`the overlay holds ${overlay.length} bytes, the frame ${rgba.length}`);
+  for (let p = 0; p < rgba.length; p += 4) {
+    const cover = overlay[p + 3];
+    if (!cover) continue;
+    for (let c = 0; c < 3; c++) rgba[p + c] = Math.round(overlay[p + c] + ((255 - cover) * rgba[p + c]) / 255);
+  }
+  return rgba;
 }
 
 /**

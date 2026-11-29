@@ -50,6 +50,7 @@ evaluated state goes to the page's `apply` hook when it has one.
 | `page.shutter` | none | A function in the page, dotted path, called each sub-frame before the frame is drawn with the share of the motion since the frame drawn before that this frame blurs over (`shutterShare` in `shot-file.mjs`: its slice of the open shutter, `shutter / 360 / fps / subframes` seconds, over the time since that frame, at most 1) and `{ time, kept }`. The page sets its velocity motion blur's shutter to it (`@margoengine/post/motion-blur`, `options.shutter`), so each sub-frame blurs over exactly its own slice and the sub-frames of a kept frame join with no stepped copies of what moves more than a pixel a slice (KB-LOOK-TV-SUBSTEP1); a frame drawn alone gets the shutter, `shutter / 360` |
 | `page.aovs` | none | A function in the page, dotted path, that returns `{device, textures: {name: GPUTexture}}` for the masks it draws; needed when `aovs` is set |
 | `page.ground` | none | A function in the page, dotted path, `(x, z) => metres`: the camera track's heights are then above the ground, and each frame the tool adds the ground under the camera to its height and the ground under the target to the target's (`onGround` in `shot-file.mjs`); `stills.json` records each probe's camera as drawn, and `--cameras` prints `heights: 'ground'` (otherwise `'world'`). A Fauld shot uses `fauldStill.height` |
+| `page.overlay` | none | A function in the page, dotted path, `({ width, height }) => { width, height, rgba }`: the page's overlay (captions, title and end cards) at the frame's own size, premultiplied sRGB-coded RGBA bytes, row 0 at the top (`UiRenderer.renderLayer` of `@margoengine/ui` gives exactly this). The page is opened with `overlay=1` in its query and then draws its overlay only through this function (`UiRenderer` `layer: true`); the tool calls it after a kept frame's last sub-frame and lays it over the resolved frame before the dither (see Capture) |
 | `page.ready` | none | A CSS selector that must match after the warm-up, or the shot fails asking for more warm-up |
 | `page.canvas` | `"canvas"` | The canvas to copy |
 
@@ -112,6 +113,13 @@ draws itself; sub-frame accumulation is for the shots that need it (fast sparks,
   for dithering, Ulichney 1988), each colour channel at its own offset in the tile, so slow gradients such as night
   skies keep their mean without bands. An exact 8-bit level never moves. One sub-frame of an 8-bit canvas at the
   shot's own size (`supersample` 1) is kept as its bytes are; `rgba16float` canvases always go through the encode.
+- **Overlays after the resolve.** With `page.overlay` the page's captions and cards are drawn at the shot's own size
+  after the last sub-frame and laid over the resolved frame by Porter and Duff's over (SIGGRAPH 1984) in sRGB-coded
+  values, as the UI pass blends over an 8-bit canvas, before the dither; a pixel the overlay covers whole is its exact
+  level. The upscalers draw their UI the same way, at the output size over the finished frame (AMD FSR 3's UI
+  composition; DLSS Frame Generation's UI inputs at the back buffer's size). Drawn into the supersampled canvas
+  instead, text went through the cubic, whose negative lobes took the dark box beside a white letter below 0 and the
+  encode clipped it to black (KB-SHOT-RESOLVE3). The overlay is drawn once a kept frame, at its last sub-frame's time.
 
 `manifest.render` records the canvas size, the supersampling, the samples core read, the sub-frames, the shutter, the
 filter and the dither. The maths is `tools/shot/pixels.js`, the same functions in Node (`tests/shot-capture.test.js`)

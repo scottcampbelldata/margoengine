@@ -11,7 +11,7 @@ export { uiActions, UI_ACTIONS } from './interaction.js';
 export type { InputSource, PointerInfo, UiActionOptions } from './interaction.js';
 export { moveFocus } from './focus.js';
 export type { Direction } from './focus.js';
-export type { UiRendererOptions } from './renderer.js';
+export type { UiLayer, UiRendererOptions } from './renderer.js';
 export { DrawList } from './draw.js';
 export type {
   DrawCommand,

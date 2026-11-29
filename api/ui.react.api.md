@@ -611,6 +611,7 @@ interface UiRendererOptions {
     maxPages?: number;
     input?: boolean | AttachOptions;
     mirror?: boolean | MirrorOptions;
+    layer?: boolean;
 }
 
 interface UnclipCommand {

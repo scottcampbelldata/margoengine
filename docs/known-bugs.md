@@ -276,13 +276,40 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   MASK cards, so they write depth and the layer beneath fails the depth test in any order; dispose blends them again.
   Regression: `packages/humans/test/humans.test.js` "hair cards a file marks BLEND cut by sample coverage ...".
 
+### Fixed 2026-11-29: captions and end cards went through the shot resolve's cubic and rang to black beside their letters (KB-SHOT-RESOLVE3a, tools/shot, ui)
+
+- **Repro (before):** `node tools/shot/cli.mjs <above-the-treeline.shot.json at msaa 4, supersample 2> --stills` (RTX
+  A6000, WebGPU): near-black pixels (0, 0, about 12) ring the white letters inside the caption and end-card boxes, a
+  dark halo at 6x zoom; speckle (`speckle()`, ppm) opening 7.7, trees 22.2, edge 18.4, treeline 15.5, credit 7.7.
+- **Cause:** the film's captions and end card are `@margoengine/ui` labels drawn by `UiRenderer` over the scene in the
+  supersampled canvas, so the shot tool's cubic resolve filtered them with the scene, and its negative lobes took the
+  dark box beside a white letter below 0, which the encode clipped (the scene's own part is KB-SHOT-RESOLVE3 below).
+- **Fix:** overlays are laid over the frame after the resolve, at the output size, the way upscalers composite their UI
+  (AMD FSR 3 manual, UI composition; DLSS Frame Generation's UI colour and alpha inputs at the back buffer's size) by
+  Porter and Duff's over (SIGGRAPH 1984) in sRGB-coded values, as the UI pass blends over an 8-bit canvas.
+  `UiRenderer` gains `layer` (draw nothing over the frame) and `renderLayer(width, height)` (the UI as premultiplied
+  sRGB-coded RGBA at that size, laid out as the last frame was, WebGPU and WebGL2); the shot file gains `page.overlay`,
+  a page function the driver calls after a kept frame's last sub-frame, and `resolveFrame` takes its `overlay` before
+  the dither (a pixel it covers whole is its exact level). `film.js` attaches its UI with `layer` when the tool opens it
+  with `?overlay` and gives `showcase.overlay`; all 18 showcase-film shot files name it.
+- **Measured, ten stills at 4x and 2x (speckle ppm, before to after):** opening 7.7 to 1.0, shallow 247.1 and meadow
+  119.9 unchanged, climb 36.8 unchanged, trees 22.2 to 15.5, edge 18.4 to 5.8, treeline 15.5 to 2.4, alpine 0.5 and
+  summit 1.5 unchanged, credit 7.7 to 0.5 (the stills with no caption are byte-for-byte the same speckle). By eye the
+  dark halo round the letters is gone; the letters' edges are the SDF's own one-pixel ramp at 1920 x 1080, a touch
+  harder than the filtered 2x text was.
+- **Regression:** `tests/shot-overlay.test.js` (a caption drawn into a 1.5x and 2x canvas rings its box to black, the
+  control; laid over after the resolve it clips nothing and covered pixels are their exact level; the driver step passes
+  `page.overlay`; every film names it), and `packages/ui/tests/ui-browser.js` "renderLayer gives the UI as its own
+  premultiplied picture" (real GPU: the layer over the frame without the UI is the frame with it, within 1.5 levels).
+
 ### Open 2026-11-29: the shot resolve's cubic still rings some pixels below 0, which the encode clips to black (KB-SHOT-RESOLVE3, tools/shot)
 
 - **Repro:** `tests/shot-resolve.test.js` "fewer values ring to black": bright specks over a near-black ground (0.002
   linear) resolve with 10,452, 9,060 and 9,660 channel values at 0 at 1.5x, 2x and 3x though every canvas sample is
   above 0; on the treeline's shallow, meadow and climb canvases, 749 values at 2x. On Above the Treeline's ten stills at 4x and 2x it shows
   most in caption and end-card text: near-black pixels (0, 0, about 12) inside the dark text box beside white letters,
-  which lift opening from 1.5 to 7.7 ppm, treeline 3.9 to 15.5 and credit 2.4 to 7.7.
+  which lift opening from 1.5 to 7.7 ppm, treeline 3.9 to 15.5 and credit 2.4 to 7.7. That part is fixed
+  (KB-SHOT-RESOLVE3a, captions laid over after the resolve); what is open is the scene's own clipping.
 - **Cause:** the filter has negative lobes (B = 5/24, C = 19/48), taken in linear light, where a dark pixel beside a
   bright one sits near 0, and the encode clips what goes below.
 - **Tried, not taken (bench at 1.5x, 2x, 3x; MTF at 0.25 and 0.75 on a 0.1 to 0.9 slanted edge):** holding the output

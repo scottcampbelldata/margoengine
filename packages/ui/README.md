@@ -36,6 +36,27 @@ ui.add(
 );
 ```
 
+### The UI as its own layer
+
+A tool that renders the frame larger and then takes it down to its output size (supersampling, an upscaler) should lay
+the UI over the finished picture at the output size, so text and panels never go through its filter. `layer: true`
+draws nothing over the frame, and `renderLayer(width, height)` gives the UI as premultiplied, sRGB-coded RGBA bytes
+(row 0 at the top), laid out as the last frame was; over a frame `f` the picture is `rgb + (1 - a) * f`. The shot
+tool's `page.overlay` uses it (docs/shots.md).
+
+```ts
+import { Engine } from '@margoengine/core';
+import { Label, Ui, UiRenderer } from '@margoengine/ui';
+
+const engine = await Engine.create(document.querySelector('canvas')!);
+const ui = new Ui();
+ui.add(new Label({ text: 'Caption', anchor: 'bottom-left', margin: 24 }));
+const renderer = UiRenderer.attach(engine, ui, { layer: true });
+engine.render(1 / 60);
+const { width, height, rgba } = await renderer.renderLayer(1920, 1080);
+console.log(width, height, rgba.length); // 1920 1080 8294400
+```
+
 ## Building a screen
 
 Every widget is a class you construct with an options object. Put them in a `Panel` (a column by default) and add the

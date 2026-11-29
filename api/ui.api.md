@@ -690,6 +690,12 @@ export interface UiEvent {
 
 export type UiHandler = (event: UiEvent) => void;
 
+export interface UiLayer {
+    width: number;
+    height: number;
+    rgba: Uint8Array;
+}
+
 export interface UiOptions {
     width?: number;
     height?: number;
@@ -715,6 +721,7 @@ export class UiRenderer implements EnginePlugin {
         drawCalls: number;
         uploads: number;
     };
+    layer: boolean;
     static attach(engine: EngineKernel, ui: Ui, options?: UiRendererOptions): UiRenderer;
     constructor(ui: Ui, options?: UiRendererOptions);
     setup(engine: Engine): void;
@@ -722,6 +729,9 @@ export class UiRenderer implements EnginePlugin {
     get time(): number;
     advanceTime(delta: number): void;
     onPreUpdate(delta: number): void;
+    renderLayer(width: number, height: number, options?: {
+        signal?: AbortSignal;
+    }): Promise<UiLayer>;
     onDeviceRestored(engine: Engine): void;
     dispose(): void;
     [Symbol.dispose]: () => void;
@@ -735,6 +745,7 @@ export interface UiRendererOptions {
     maxPages?: number;
     input?: boolean | AttachOptions;
     mirror?: boolean | MirrorOptions;
+    layer?: boolean;
 }
 
 export interface UnclipCommand {

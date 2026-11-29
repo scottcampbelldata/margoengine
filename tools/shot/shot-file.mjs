@@ -335,6 +335,13 @@ export function validateShot(input) {
       );
     if ('shutter' in page && (typeof page.shutter !== 'string' || !DOTTED.test(page.shutter)))
       add('shot.page.shutter', 'must name a function from globalThis with dots, for example margoShot.shutter');
+    if ('overlay' in page && (typeof page.overlay !== 'string' || !DOTTED.test(page.overlay)))
+      add(
+        'shot.page.overlay',
+        'must name the page function ({ width, height }) => its overlay layer from globalThis, for example showcase.overlay',
+      );
+    if ('overlay' in page && page.query && 'overlay' in page.query)
+      add('shot.page.query.overlay', 'is set by shot.page.overlay; leave it out of the query');
     if ('ground' in page && (typeof page.ground !== 'string' || !DOTTED.test(page.ground)))
       add(
         'shot.page.ground',

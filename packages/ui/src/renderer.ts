@@ -7,6 +7,7 @@ import { UiPainter } from './painter.js';
 import { attachInput, type AttachOptions, type Detach } from './dom.js';
 import { attachMirror, type MirrorOptions } from './mirror.js';
 import type { Ui } from './ui.js';
+import type { DrawList } from './draw.js';
 import type { GlUiPainter } from './gl.js';
 
 type GpuContext = Extract<PassContext, { backend: 'webgpu' }>;
@@ -35,6 +36,25 @@ export interface UiRendererOptions {
    * true: the interface is accessible with no setup.
    */
   mirror?: boolean | MirrorOptions;
+  /**
+   * Draw nothing over the frame and give the UI only through {@link UiRenderer.renderLayer}, for a tool that lays the UI
+   * over the finished picture itself, such as a supersampled render that takes its frame down to the output size first
+   * (text and panels drawn into the big frame would pass through that filter). Settable later as `renderer.layer`.
+   * Default false.
+   */
+  layer?: boolean;
+}
+
+/**
+ * The UI as its own picture ({@link UiRenderer.renderLayer}): `width` x `height` RGBA bytes, row 0 at the top, colour
+ * premultiplied by alpha and sRGB coded as an 8-bit canvas holds it. Over a frame `f` of the same size, also sRGB coded,
+ * the UI's picture is `rgb + (1 - a) * f` (Porter and Duff's over), which is what the renderer's own pass blends over an
+ * 8-bit canvas.
+ */
+export interface UiLayer {
+  width: number;
+  height: number;
+  rgba: Uint8Array;
 }
 
 /**
@@ -57,7 +77,7 @@ export class UiRenderer implements EnginePlugin {
   private device?: GPUDevice;
   private readonly painter: UiPainter;
   private readonly descriptor = overlayPass();
-  private readonly options: Required<Omit<UiRendererOptions, 'name' | 'order' | 'input' | 'mirror'>>;
+  private readonly options: Required<Omit<UiRendererOptions, 'name' | 'order' | 'input' | 'mirror' | 'layer'>>;
   private readonly inputOptions: AttachOptions | false;
   private readonly mirrorOptions: MirrorOptions | false;
   private gl?: GlModule;
@@ -65,6 +85,10 @@ export class UiRenderer implements EnginePlugin {
   private detach?: Detach;
   private detachMirror?: Detach;
   private disposed = false;
+  /** Draw nothing over the frame: the UI is read with {@link UiRenderer.renderLayer} (`UiRendererOptions.layer`). */
+  layer: boolean;
+  /** The size in CSS pixels the last frame laid the UI out at, which {@link UiRenderer.renderLayer} keeps. */
+  private laidOut?: [number, number, number];
 
   /** Same as `engine.use(new UiRenderer(ui, options))`; returns the renderer. */
   static attach(engine: EngineKernel, ui: Ui, options?: UiRendererOptions): UiRenderer {
@@ -99,6 +123,7 @@ export class UiRenderer implements EnginePlugin {
         throw rangeError('Atlas sizes and page limits must be positive integers', 'ui');
     if (this.options.atlasSize < 64 || this.options.colorAtlasSize < 64)
       throw rangeError('Atlas pages must be at least 64 texels', 'ui');
+    this.layer = options.layer === true;
     this.painter = new UiPainter(this.options, this.stats);
   }
 
@@ -152,12 +177,17 @@ export class UiRenderer implements EnginePlugin {
     this.draw(context);
   };
 
+  /** Lays the UI out for a frame of `width` x `height` device pixels: the canvas's CSS size times the pixel ratio. */
+  private layOut(width: number, height: number): void {
+    const ratio = this.pixelRatio(width);
+    this.laidOut = [width / ratio, height / ratio, ratio];
+    this.ui.resize(width / ratio, height / ratio, ratio);
+  }
+
   private draw(context: GpuContext): void {
-    const ui = this.ui,
-      ratio = this.pixelRatio(context.width);
     // The drawing buffer is the canvas in device pixels; the UI works in CSS pixels times the pixel ratio.
-    ui.resize(context.width / ratio, context.height / ratio, ratio);
-    if (!this.painter.prepare(ui.draw())) return;
+    this.layOut(context.width, context.height);
+    if (this.layer || !this.painter.prepare(this.ui.draw())) return;
     this.descriptor.colorAttachments[0].view = context.color;
     this.descriptor.depthStencilAttachment.view = context.depth;
     const pass = context.encoder.beginRenderPass(this.descriptor);
@@ -178,9 +208,125 @@ export class UiRenderer implements EnginePlugin {
       this.glPainter?.dispose();
       this.glPainter = this.gl.glPainter(context.gl, this.options, this.stats);
     }
-    const ratio = this.pixelRatio(context.width);
-    this.ui.resize(context.width / ratio, context.height / ratio, ratio);
-    this.glPainter.draw(this.ui.draw(), context.width, context.height);
+    this.layOut(context.width, context.height);
+    if (!this.layer) this.glPainter.draw(this.ui.draw(), context.width, context.height);
+  }
+
+  /**
+   * The UI as its own picture of `width` x `height` device pixels ({@link UiLayer}), cleared to transparent: laid out at
+   * the CSS size of the last frame (the canvas's CSS size before the first), so a layer at the canvas's size is the
+   * canvas's UI and one at half its size is the same UI at half the pixels, not a UI laid out again for a smaller
+   * screen. Text is drawn from its signed distance fields at the layer's own size. With
+   * {@link UiRendererOptions.layer} the frame holds no UI and a tool lays this over it.
+   *
+   * @example
+   * const renderer = UiRenderer.attach(engine, ui, { layer: true });
+   * engine.render(1 / 60);
+   * const { rgba } = await renderer.renderLayer(1920, 1080);
+   * @throws RangeError for a size that is not a whole number of pixels from 1 to the GPU's texture limit.
+   * @throws Error before the first frame (no GPU device or WebGL2 painter yet) or after dispose.
+   * @throws DOMException `AbortError` when `signal` aborts.
+   */
+  async renderLayer(width: number, height: number, options: { signal?: AbortSignal } = {}): Promise<UiLayer> {
+    const { signal } = options;
+    signal?.throwIfAborted();
+    if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1)
+      throw rangeError(`A UI layer is a whole number of pixels a side, not ${width} x ${height}`, 'ui');
+    if (this.disposed) throw new Error('renderLayer on a disposed UiRenderer');
+    const frame = this.laidOut,
+      [cssWidth, cssHeight] = frame ?? this.cssSize(width, height);
+    this.ui.resize(cssWidth, cssHeight, width / cssWidth);
+    const list = this.ui.draw();
+    let layer: Promise<UiLayer> | UiLayer;
+    try {
+      // Both paths upload the draw list before they return or first wait.
+      if (this.device) layer = this.layerGpu(this.device, list, width, height);
+      else if (this.glPainter && !this.glPainter.gl.isContextLost())
+        layer = this.layerGl(this.glPainter, list, width, height);
+      else
+        throw new Error('renderLayer needs a drawn frame first: the renderer has no GPU device or WebGL2 painter yet');
+    } finally {
+      // The frame's own layout again, so pointer input and the next frame see the canvas's pixels.
+      if (frame) this.ui.resize(frame[0], frame[1], frame[2]);
+    }
+    const result = await layer;
+    signal?.throwIfAborted();
+    return result;
+  }
+
+  private async layerGpu(device: GPUDevice, list: DrawList, width: number, height: number): Promise<UiLayer> {
+    const max = device.limits.maxTextureDimension2D;
+    if (width > max || height > max)
+      throw rangeError(
+        `A UI layer of ${width} x ${height} pixels does not fit this GPU, whose limit is ${max} a side`,
+        'ui',
+      );
+    // rgba8unorm holds what the frame pass writes on an 8-bit canvas: sRGB coded values, blended as they are.
+    const texture = device.createTexture({ size: [width, height], format: 'rgba8unorm', usage: 0x10 | 0x01 }),
+      bytesPerRow = Math.ceil((width * 4) / 256) * 256,
+      buffer = device.createBuffer({ size: bytesPerRow * height, usage: 0x01 | 0x08 }),
+      encoder = device.createCommandEncoder(),
+      pass = encoder.beginRenderPass({
+        colorAttachments: [{ view: texture.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] }],
+      });
+    if (this.painter.prepare(list)) this.painter.encode(pass, { width, height, format: 'rgba8unorm', samples: 1 });
+    pass.end();
+    encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow }, [width, height]);
+    device.queue.submit([encoder.finish()]);
+    try {
+      await buffer.mapAsync(1);
+      const bytes = new Uint8Array(buffer.getMappedRange()),
+        rgba = new Uint8Array(width * height * 4);
+      for (let y = 0; y < height; y++)
+        rgba.set(bytes.subarray(y * bytesPerRow, y * bytesPerRow + width * 4), y * width * 4);
+      buffer.unmap();
+      return { width, height, rgba };
+    } finally {
+      buffer.destroy();
+      texture.destroy();
+    }
+  }
+
+  private layerGl(painter: GlUiPainter, list: DrawList, width: number, height: number): UiLayer {
+    const gl = painter.gl,
+      max = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
+    if (width > max || height > max)
+      throw rangeError(
+        `A UI layer of ${width} x ${height} pixels does not fit this GPU, whose limit is ${max} a side`,
+        'ui',
+      );
+    const texture = gl.createTexture(),
+      framebuffer = gl.createFramebuffer();
+    try {
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, width, height);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+      gl.disable(gl.SCISSOR_TEST);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      painter.draw(list, width, height, framebuffer);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+      const pixels = new Uint8Array(width * height * 4),
+        rgba = new Uint8Array(width * height * 4);
+      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      // readPixels gives rows bottom up.
+      for (let y = 0; y < height; y++)
+        rgba.set(pixels.subarray((height - 1 - y) * width * 4, (height - y) * width * 4), y * width * 4);
+      return { width, height, rgba };
+    } finally {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.deleteFramebuffer(framebuffer);
+      gl.deleteTexture(texture);
+    }
+  }
+
+  /** The canvas's CSS size, or a frame of `width` x `height` at the browser's pixel ratio when it has none. */
+  private cssSize(width: number, height: number): [number, number] {
+    const canvas = (this.engine as unknown as { canvas?: HTMLCanvasElement }).canvas;
+    if (canvas?.clientWidth && canvas.clientHeight) return [canvas.clientWidth, canvas.clientHeight];
+    const ratio = globalThis.devicePixelRatio ?? 1;
+    return [width / ratio, height / ratio];
   }
 
   /** Device pixels per CSS pixel: the drawing buffer's width over the canvas's CSS width. */

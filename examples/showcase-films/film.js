@@ -319,7 +319,10 @@ export async function openFilm({ title, build, night = false, far = 75, camera, 
           children: [new Label({ text: film.credit, size: 22, color: '#f5eddf', wrap: false })],
         }),
       );
-    UiRenderer.attach(engine, ui);
+    // Under the shot tool (shot.page.overlay sets ?overlay) the captions and cards are drawn at the film's own size and
+    // laid over the frame after its supersampled resolve, so text never passes through the resolve's filter
+    // (KB-SHOT-RESOLVE3); in a browser they draw over the frame as usual.
+    const uiRenderer = UiRenderer.attach(engine, ui, { layer: params.has('overlay') });
     const apply = ({ time }, capture) => {
       const view = film.apply(time);
       engine.camera.position = view.position;
@@ -375,7 +378,12 @@ export async function openFilm({ title, build, night = false, far = 75, camera, 
     );
     apply({ time });
     readout();
-    window.showcase = { engine, apply, ...film.inspection };
+    window.showcase = {
+      engine,
+      apply,
+      overlay: ({ width, height }) => uiRenderer.renderLayer(width, height),
+      ...film.inspection,
+    };
     engine.start();
   } catch (error) {
     report(error);
