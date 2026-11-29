@@ -959,6 +959,16 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   known speed-up, an empty submit while a wait is held, is a polling loop and is not used. The voxel-pathtracer waits
   once every 4 submissions to stay inside the 2 s driver watchdog (dispatch.ts, KB4037), so its long checks take
   hundreds of such waits on Firefox.
+- **The voxel-pathtracer's slow checks on Firefox are not these waits (2026-11-29):** `test:gpu:from-engine` took
+  1,067 s on native Firefox 161 against 34 s on Edge. Its WebGPU leg makes 51 completion waits (about 107 s); the rest
+  is the WebGL2 layer leg, whose first `run(true)` took 216 s. Counted with a GL call profiler on that step: Firefox
+  spent 98.6 s in 2,181 `clientWaitSync` calls, 89.5 s in 11 `getError` calls and 11.4 s in 51
+  `getProgramParameter` calls. Firefox's WebGL runs on ANGLE Direct3D 11 on Windows, and those are the calls that wait
+  for ANGLE's fxc compiles. Edge on the same step: 3.9 s on ANGLE Vulkan, and 118 s on ANGLE Direct3D 11 (494,796
+  `getProgramParameter` and 21,966 `clientWaitSync` calls, all of them short), so the time is the cold Direct3D 11
+  compile of KB-L5a-10 on both browsers. Firefox shows it inside the synchronous GL calls; Chromium shows it between
+  polls. Removing the layer's `getError` or fence checks would only move the same wait to the next call that needs a
+  result. The step stays owned by KB-L5a-10.
 
 ### Fixed 2026-11-29: every pipeline with Water failed on Firefox: a 64-bit sqrt DXC refuses (KB-FF-SELECTF64, water; found by KB5076)
 
@@ -17933,6 +17943,9 @@ Release exception: Firefox WGSL to HLSL keeps name dx (browser defect).
   `determinism` replays 1,297 layer passes against 1,497. Regression: `tests/compat-staged.test.js` "the staged state
   is laid out for the fewest passes an iteration (KB-L5a-10)" and the counts in `tests/route-work.test.js`. Seven pages
   hold 190 of 196 words, so about 42 is the floor for this layout; the steps were not rerun on Direct3D 11.
+- **Firefox, 2026-11-29 (KB5076):** Firefox's WebGL also runs on ANGLE Direct3D 11, so the same cold compiles hold
+  native Firefox 161's `test:gpu:from-engine` at 1,067 s (the layer leg's first `run(true)` 216 s, against 118 s on
+  Edge over Direct3D 11 and 3.9 s over Vulkan). The counts are in KB-FF-POLL1.
 - **Next:** make the staged route cheaper per sample on Direct3D 11 (fewer passes an iteration, or more samples a
   pass) and its programs cheaper to compile (`hit` and `sample`, the largest), or share one reference between the WebGPU and compat legs, then rerun the repro. The tests, their samples and their limits stay as they are. A driver reset (nvlddmkm 153) at 06:03 local
   on 2026-11-15 came during the first of these runs.
