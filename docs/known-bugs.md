@@ -21458,6 +21458,15 @@ voxel path tracer is excluded on this hardware (hardware check).
 - **Cause:** `imposterRingCode(imposterShader)` is a shader of its own; it never sees the pass context's patched shader.
 - **Until fixed:** biomes keeps `farRing: 'boards'` as the default.
 
+### Fixed 2026-11-29: the sizes gate counted the soft bodies' shared-memory kernel in the base (KB-SIZES-SOFTSPLIT1, scripts)
+
+- **Repro:** `npm run quality -- --gate=sizes` on 64a73f3e05: `@margoengine/physics/soft base (without soft body
+  kernel ...)` 195,649 B against a 70,429 B ceiling.
+- **Cause:** 574a3609d9 added a second blueprint, `soft-threads-wasm`, which only a soft world with `threads` above 1
+  loads, and the split's chunk pattern (`scripts/lazy-files.js`, `LAZY_SPLITS`) matched `soft-wasm-` alone.
+- **Fixed:** the pattern takes both blueprints into the lazy part; the base measures 73,150 B.
+- **Regression:** `tests/lazy-split-blueprints.test.js`.
+
 ### Fixed 2026-11-29: the two ballistics kernels were listed as lazy files with no measurement (KB-SIZES-BALLISTICSROW1, scripts)
 
 - **Repro:** `npm run quality -- --gate=sizes` on 7ac1cda645, or `node --test tests/sizes-page.test.js`:

@@ -2086,11 +2086,11 @@ export const LAZY_SPLITS = [
     entry: './soft',
     specifier: '@margoengine/physics/soft',
     dist: 'packages/physics/dist/soft.js',
-    chunk: /^soft-wasm-/,
+    chunk: /^soft-(threads-)?wasm-/,
     lazyLabel: 'soft body kernel (deflated Wasm blueprint and its column table)',
     source: 'packages/physics/src/soft-wasm.ts',
     baseLabel: 'everything the entry loads before <code>SoftBodies.attach()</code>',
-    when: '`await SoftBodies.attach(physics)`, once per app (import() in soft.ts); the Wasm is inflated and compiled from it, with no file of its own',
+    when: '`await SoftBodies.attach(physics)`, once per app (import() in soft.ts), plus the build for a shared memory only for a soft world with `threads` above 1; the lazy figure counts both, each Wasm inflated and compiled from its blueprint, with no file of its own',
   },
   {
     package: 'physics2d',
