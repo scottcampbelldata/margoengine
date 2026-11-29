@@ -1,0 +1,51 @@
+<!doctype html><html><head><meta charset="utf-8"/><title>Scatter imposter lighting check</title><style>body{margin:0}canvas{display:block;width:320px;height:320px}</style></head><body><canvas width="320" height="320"></canvas>
+<script type="module">
+// Real-GPU proof that the far ring's imposters take a scene's light as its meshes do (KB-SCATTER-IMPOSTERLIGHT1;
+// imposter-light.browser.mjs drives it). One page load is one frame of a far field of boxes, `?kind=` none, plain (the
+// far ring as meshes) or imposter, under `?light=`: open (the sun alone), roof (Shadows, a roof high over the half x<0),
+// fog (environment Fog), clear (a Sky, Shadows with its cloud shadows, no clouds) or clouds (the same with clouds).
+import {waitForPipelines} from '/scripts/support/gpu-ready.js';
+import {Engine,PbrMaterial,box} from '/packages/core/dist/index.js';
+import {Imposter} from '/packages/lod/dist/index.js';
+import {Scatter} from '/packages/scatter/dist/index.js';
+import {ImposterScatter} from '/packages/scatter/dist/imposter.js';
+const query=new URLSearchParams(location.search),compat=query.has('compat'),kind=query.get('kind'),light=query.get('light');
+if(compat){const {install}=await import('/packages/webgl2-compat/dist/index.js');await install({force:true});}
+const canvas=document.querySelector('canvas'),errors=[];
+const engine=await Engine.create(canvas,{backend:'webgpu',camera:{position:[0,14,22],target:[0,0,0],near:0.1,far:3000}}),device=engine.gpu;
+engine.stop();
+device.addEventListener('uncapturederror',e=>errors.push(e.error.message));
+engine.lighting.direction.set([0.2,1,0.1,1].map((v,i)=>i<3?v/Math.hypot(0.2,1,0.1):v));
+engine.lighting.radiance.set([1,0.95,0.9,0.25]);
+const material=new PbrMaterial({color:[0.35,0.6,0.25],roughness:0.8});
+const shape=box(0.8,1.6,0.8);
+const options={count:2000,area:[40,40],lod:[1,2,200],lodFade:0,material};
+const imposter=Imposter.bake(engine,shape,{material,frames:12,frameSize:64});
+if(light==='roof'){
+ const {Shadows}=await import('/packages/shadows/dist/index.js');
+ const shadows=Shadows.attach(engine,{resolution:1024,bounds:{min:[-30,-2,-30],max:[30,62,30]},filter:'pcf'});
+ // Out of the picture, above the camera: its shadow falls on the far field's half x<0.
+ shadows.add(engine.createMesh().setGeometry(box(30,0.5,80)).setPosition([-15+0.2*60/1,60,0.1*60]).setMaterial(material),{receiveShadow:false});
+}
+if(light==='fog'){
+ const {Fog}=await import('/packages/environment/dist/main.js');
+ Fog.attach(engine,{color:'#b8c4d0',near:8,far:60});
+}
+if(light==='clear'||light==='clouds'){
+ const [{Sky},{Shadows},{cloudShadows}]=await Promise.all([import('/packages/sky/dist/index.js'),import('/packages/shadows/dist/index.js'),import('/packages/shadows/dist/light-function.js')]);
+ const sky=Sky.attach(engine,{model:'preetham',sunDirection:[0.2,1,0.1],clouds:light==='clouds'?{coverage:1,depth:200,speed:0,height:1500}:undefined});
+ // The sun alone lights the field (the sky's own light is its ambient), so its clouds' shadows show.
+ engine.lighting.radiance[3]=0;
+ Shadows.attach(engine,{resolution:256,bounds:{min:[-1,-1,-1],max:[1,1,1]},filter:'hard',effects:[cloudShadows(sky)]});
+}
+if(kind==='plain')Scatter.attach(engine,shape,options);
+else if(kind==='imposter')ImposterScatter.attach(engine,shape,{...options,imposter});
+const frames=async(n)=>{for(let i=0;i<n;i++){engine.render({delta:0});await device.queue.onSubmittedWorkDone();}};
+device.pushErrorScope('validation');
+await waitForPipelines(()=>frames(1));
+await frames(3);
+const e=await device.popErrorScope();if(e)errors.push(e.message);
+window.compat=device.adapterInfo?.vendor==='margo-webgl2';
+window.errors=errors;
+window.ready=true;
+</script></body></html>

@@ -536,6 +536,22 @@ and casting no shadow, opaque half green and shadowing, a (1, 0, 0) normal darke
 `ScatterTiles`; `packages/scatter/test/maps.test.js` (32-byte vertices, mip chains with kept alpha coverage). Missing:
 no measured cost of the three texture reads a pixel on a forest scene (speed phase deferred).
 
+### Section 5 evidence: scatter imposters lit by the frame's shader (KB-SCATTER-IMPOSTERLIGHT1, 2026-11-29)
+
+A lit scatter's far-ring imposters (`ImposterScatter`, `ImposterTiles`) no longer carry lighting of their own:
+`imposterLitCode(c.shader)` runs the frame's patched lit fragment as a function on the surface each imposter pixel
+reconstructs from the atlas (Praun and Hoppe 2003; Cigolle et al. 2014 for the octahedral grid; relief-mapped parallax
+after Policarpo, Oliveira and Comba 2005), so every lighting effect that patches core's shader reaches the far ring
+with the same code the meshes run. Only the direct BRDF stays lod's foliage lobe (Han et al. 2007; Banerjee et al.
+2005). Group 0 is core's frame with the effects' bindings, group 1 the imposter's; the pipeline is rebuilt when the
+frame's shader changes and the group when its bindings do. Evidence: `imposter-light.browser.mjs` on WebGPU and the
+WebGL2 layer, the ratio of each covered pixel to its unlit frame, imposters against meshes: roof shadow 0.869 / 0.865,
+environment Fog 1.295 / 1.286, sky cloud shadows 0.652 / 0.663 (the parent commit: 1.000 under the roof); the composed
+WGSL is checked with core's shader and a Shadows-patched one in `imposter.test.js`. Missing: light through leaves
+(KB-SCATTER-IMPOSTERLEAF1): under Shadows the sunlit half of the biomes oak grove reads mesh 34.5, boards 34.9,
+imposter 28.2 luma, so biomes keeps boards as the far-ring default; depth-based haze (sky fog, `AerialPerspective`)
+reads the imposter's per-pixel depth and has no imposter-specific check.
+
 ### Section 5 evidence: scatter alpha as coverage and soft far boards (KB-PROCEDURAL-OAKIMPOSTER1, 2026-11-29)
 
 `textures.alphaCoverage` gives a ring a second colour pipeline and a second shadow pipeline: alpha to coverage on a

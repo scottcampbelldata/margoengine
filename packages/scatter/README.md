@@ -1371,11 +1371,21 @@ engine.start();
   reading the scatter instance (root, scale, yaw and ground tilt) in place of a matrix. The instance count is the far
   ring's draw count, copied on the GPU, so nothing is read back. The middle-to-far fade band keeps its complementary
   Bayer masks.
+- Light: with a `material` (a lit scatter) the imposters take the light the ring meshes take. Each pixel works out its
+  surface from the atlas (colour, normal, roughness, metalness, the point on the ray) and runs the frame's lit shader
+  on it, every attached effect's patch included: received `Shadows` and their effects (cloud shadows, light patterns),
+  environment `Fog`, sky light and local lights. Depth-based haze (sky fog, `AerialPerspective`) reads the imposters'
+  per-pixel depth. Only the direct BRDF stays the imposter's: a foliage texel's lobe widened by its normals' spread.
+  An unlit scatter's imposters keep lod's own light. `imposterLitCode(litShader)` returns the composed shader.
 - Bake the same mesh the far ring uses, in its own local space, so the imposter has the same bounds: the cull radius
   comes from the ring meshes.
 - Limits: imposters ignore `wind`, `blades`, `variation` and `clusters` (they are baked still and untinted), and the
-  far ring still casts shadows with its mesh. A disposed imposter, or one with no device yet, draws the far mesh again.
-- Real-GPU proof: `npm run test:browser:imposter --workspace @margoengine/scatter` (build the packages first).
+  far ring still casts shadows with its mesh. They take no light through leaves (`leafTransmission`), so under
+  `Shadows` a sunlit far canopy of leaf cards is darker than its meshes (KB-SCATTER-IMPOSTERLEAF1). A disposed
+  imposter, or one with no device yet, draws the far mesh again.
+- Real-GPU proof: `npm run test:browser:imposter --workspace @margoengine/scatter` (build the packages first). It
+  includes the light: under a roof's shadow, fog and a sky's cloud shadows the imposters change as the meshes do, on
+  WebGPU and the WebGL2 layer.
 
 ### Imposter far ring on stored tiles: `ImposterTiles`
 

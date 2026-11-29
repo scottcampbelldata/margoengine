@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25354359,
+  "total": 25355531,
   "history": [
     {
       "date": "2026-10-24",
@@ -17076,6 +17076,12 @@
       "commit": "size-sweep-D",
       "reason": "Size sweep 2026-11-29: physics/sea (SEA-02 fixes) and physics/vehicles (DYN-04 point 5) grew while the sweep landed; measured before and after in docs/limits.md.",
       "grew": 2
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "scatter-imposter-light",
+      "reason": "KB-SCATTER-IMPOSTERLIGHT1: imposters lit by the frame shader",
+      "grew": 1
     }
   ],
   "items": {
@@ -18289,7 +18295,7 @@
     "@margoengine/scatter/clearing-map": 1711,
     "@margoengine/scatter/foliage": 3502,
     "@margoengine/scatter/grass": 3688,
-    "@margoengine/scatter/imposter": 3267,
+    "@margoengine/scatter/imposter": 4439,
     "@margoengine/scatter/interact": 3574,
     "@margoengine/scatter/occlusion": 1433,
     "@margoengine/scatter/paint": 1507,

@@ -33,6 +33,8 @@ export interface ImposterTilesOptions extends ScatterTilesOptions {
     imposter: Imposter;
 }
 
+export function imposterLitCode(lit: string, code?: string): string;
+
 export function imposterRingCode(code: string): string;
 
 // Not exported from this entry, but used by the exports above:

@@ -21687,15 +21687,33 @@ voxel path tracer is excluded on this hardware (hardware check).
 
 ## Open defects
 
-### Open 2026-11-29: a scatter imposter far ring takes none of the scene's lighting effects (KB-SCATTER-IMPOSTERLIGHT1, scatter, lod, missing feature)
+### Open 2026-11-29: a scatter imposter far ring takes no light through leaves (KB-SCATTER-IMPOSTERLEAF1, scatter, lod, missing feature)
 
-- **What:** `ImposterScatter`, `ImposterTiles` and biomes' `farRing: 'imposter'` draw with lod's imposter shader, lit
-  by the engine's sun and sky. A mesh drawn by a lit scatter runs core's patched shader, so attached effects (received
-  shadows, aerial perspective, cloud shadows, wetness) reach it and not the imposter beside it.
-- **Repro:** attach `Shadows` (or a hazing sky) over an `ImposterTiles` forest with a mountain shading it: the mesh
-  rings darken, the imposters stay sunlit.
-- **Cause:** `imposterRingCode(imposterShader)` is a shader of its own; it never sees the pass context's patched shader.
+- **What:** a lit scatter's leaf cards add sunlight through the leaf (`leafTransmission`, with `crownLight`'s crown
+  extinction) wherever an attached `Shadows` wraps the direct light. The imposter of the same tree is a baked picture
+  of its reflected light, so its far crowns take none, and under `Shadows` the sunlit side of a far canopy is darker
+  than its meshes and its boards.
+- **Repro:** the biomes oak grove (`procedural:broadleaf`, 60 trees, camera 240 m out) under `Shadows` with a roof
+  shading the half x<0: tree-pixel mean luma on the sunlit half is mesh 34.5, boards 34.9, imposter 28.2 (without
+  `Shadows` 29.1, 30.7 and 28.6). The shaded half holds: mesh 15.6, boards 17.2, imposter 17.6.
+- **Cause:** `imposterLitCode` puts lod's foliage lobe (`lod_leaf`, the reflected light of the texel's normal
+  distribution) in place of core's direct term; scatter's `leafStage` adds its transmission lobe to the meshes' direct
+  term only, from the card's own face, which an atlas texel does not keep.
 - **Until fixed:** biomes keeps `farRing: 'boards'` as the default.
+
+### Fixed 2026-11-29: a scatter imposter far ring took none of the scene's lighting effects (KB-SCATTER-IMPOSTERLIGHT1, scatter)
+
+- **Repro:** attach `Shadows` (or `Fog`, or a sky's cloud shadows) over a lit `ImposterScatter` or `ImposterTiles`:
+  the mesh rings darkened under a received shadow, the imposters stayed sunlit (mean ratio to the unshadowed frame
+  1.000 against the meshes' 0.865, `imposter-light.browser.mjs` on the parent commit).
+- **Cause:** `imposterRingCode(imposterShader)` was a shader of its own, lit by lod's sun and sky; it never saw the
+  pass context's patched shader.
+- **Fixed:** a lit scatter's imposters run `imposterLitCode(c.shader)`: the atlas surface (colour, normal, roughness,
+  metalness, the point on the ray) handed to the frame's lit fragment as a function, its bindings in group 0 and the
+  imposter's in group 1. Under the roof the ratio is 0.869 against the meshes' 0.865, in fog 1.295 against 1.286 and
+  under clouds 0.652 against 0.663, on WebGPU and the WebGL2 layer alike.
+- **Regression:** `packages/scatter/test/imposter.test.js` ("a lit scatter's imposters are shaded by the frame's lit
+  shader, a Shadows patch included") and `packages/scatter/test/imposter-light.browser.mjs`.
 
 ### Fixed 2026-11-29: the sizes gate counted the soft bodies' shared-memory kernel in the base (KB-SIZES-SOFTSPLIT1, scripts)
 

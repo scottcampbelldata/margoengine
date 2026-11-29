@@ -12,7 +12,9 @@ import { engineRuntime, type PassContext } from '@margoengine/core/extension';
 import { Imposter, imposterShader } from '@margoengine/lod';
 import { Scatter, type ScatterOptions } from '@margoengine/scatter';
 import { ScatterTiles, type ScatterTilesOptions } from '@margoengine/scatter/tiles';
+import { MargoError } from '@margoengine/math/errors';
 import { typeError } from '../../shared/errors.js';
+import { sameBindings, snapshotBindings } from './bindings.js';
 import { overlayDepthPass } from '../../shared/pass.js';
 import { applyView } from '../../shared/view-rect.js';
 import { fadeCode, poseShader } from './pose.js';
@@ -55,6 +57,73 @@ fn scatterInstance(id:u32)->Instance {
     .replace(fragmentHead, fragmentHead + '\n if(!lodVisible(i.clip.xy,ring[i.id].rotation.zw)){discard;}');
 }
 
+// Core's lit fragment as it starts (packages/core/src/shaders.ts) and its BRDF line, which the imposter's own takes the
+// place of: the same terms, with a foliage texel's lobe widened by its normals' spread (lod's imposterShader).
+const litHead = '@fragment fn fragment(i:Output,@builtin(front_facing) front:bool)->@location(0) vec4f {';
+const coreDirect = 'let direct=(0.96*w*(1.0-i.material.y)*i.color/3.14159265+d*g*f/max(4.0*nl*nv,0.0001))*nl;';
+const lodDirect = /var direct=\((.*)\)\*frame\.radiance\.rgb\*frame\.light\.w;\n \/\*lod:direct\*\/[\s\S]*$/;
+// lod's names that a lit shader's own may hold; the imposter's copies take a prefix of their own.
+const lodNames =
+  /\b(Frame|frame|Out|Pixel|Instance|Atlas|atlas|colorMap|normalMap|colorSampler|glowMap|ring|srgb|pbrNeutral)\b/g;
+
+/**
+ * The imposter strip `code` (see {@link imposterRingCode}) shaded by `lit`, a scene's lit mesh shader as the pass context
+ * holds it for this frame (core's, with every lighting effect's patch in it: received shadows, cloud shadows, sky
+ * light, local lights). The imposter's fragment works out its surface from the atlas as before (colour, normal,
+ * roughness, metalness, the point on the ray and its depth) and hands it to `lit`'s fragment, run as a function, so the
+ * far ring takes the light a mesh takes. Group 0 is `lit`'s (its frame and the effects' bindings), group 1 the
+ * imposter's (its frame, ring and atlas). Only the direct BRDF is the imposter's, where `lit` still holds core's: the
+ * same terms, with a foliage lobe's spread. A baked glow joins the linear light.
+ * @throws MargoError `'unsupported'` when `lit` has no core lit fragment, or `code` is not the imposter strip.
+ */
+export function imposterLitCode(lit: string, code = imposterRingCode(imposterShader)): string {
+  if (lit.split(litHead).length !== 2 || !/let linear=[^;]+;/.test(lit) || !lit.includes('@vertex fn vertex('))
+    throw new MargoError(
+      'unsupported',
+      "The imposter ring is lit by core's lit fragment; remove the plugin that replaced it, or draw the far ring as meshes",
+    );
+  const vertexAt = code.indexOf('@vertex fn vertex('),
+    fragmentAt = code.indexOf(fragmentHead);
+  if (vertexAt < 0 || fragmentAt < vertexAt || !lodDirect.test(code) || !code.includes('fn scatterInstance('))
+    throw typeError("imposterLitCode takes imposterRingCode's strip; pass imposterRingCode(imposterShader)", 'scatter');
+  const taa = lit.includes('var<uniform> taaCamera:');
+  const own = (text: string) =>
+    text
+      .replace(lodNames, (name) => (name[0] < 'a' ? 'Imposter' : 'imposter_') + name)
+      .replaceAll('@group(0)', '@group(1)');
+  const prelude = own(
+      code
+        .slice(0, vertexAt)
+        .replace(/^fn pbrNeutral\(.*\n/m, '')
+        .replace(/^fn srgb\(.*\n/m, ''),
+    ),
+    vertex = own(code.slice(vertexAt, fragmentAt)).replace(
+      'o.clip=imposter_frame.camera*',
+      // TAA's jittered camera, as scatter's mesh rings draw with (its binding is in group 0 only through this).
+      taa ? 'o.clip=taaCamera*' : 'o.clip=imposter_frame.camera*',
+    ),
+    fragment = own(
+      code.slice(fragmentAt).replace(
+        lodDirect,
+        (_, direct) =>
+          `margoImposterDirect=${direct};
+ var o:Output;o.clip=i.clip;o.position=world;o.normal=nn;o.color=albedo;o.material=vec4f(rough,metal,1.0,1.0);margoImposterGlow=glow;
+ return Pixel(vec4f(margoImposterLit(o,true).rgb,coverage),clamp(clip.z/clip.w,0.0,1.0));
+}`,
+      ),
+    );
+  const shaded = lit
+    .replace(/struct Input \{[^}]+\}/, '')
+    .replace(/@vertex fn vertex\([\s\S]*?(?=@fragment)/, '')
+    .replace(litHead, 'fn margoImposterLit(i:Output,front:bool)->vec4f {')
+    .replace(coreDirect, 'let direct=margoImposterDirect;')
+    .replace(/let linear=([^;]+);/, (_, terms) => `let linear=${terms}+margoImposterGlow;`);
+  return `${shaded}
+var<private> margoImposterDirect:vec3f;
+var<private> margoImposterGlow:vec3f;
+${prelude}${vertex}${fragment}`;
+}
+
 /**
  * The far ring's imposter draw, shared by {@link ImposterScatter} and {@link ImposterTiles}: after the colour pass, one
  * indirect four-vertex strip a far instance, its count copied on the GPU from the ring's indexed draw command.
@@ -62,12 +131,17 @@ fn scatterInstance(id:u32)->Instance {
 class ImposterRing {
   readonly imposter: Imposter;
   readonly #frame = new Float32Array(32);
+  readonly #lit = new Float32Array(32);
   readonly #pass = overlayDepthPass();
   #uniform?: GPUBuffer;
+  #litUniform?: GPUBuffer;
   #indirect?: GPUBuffer;
   #pipeline?: GPURenderPipeline;
   #key = '';
+  #shader?: string;
   #group?: GPUBindGroup;
+  #lighting?: GPUBindGroup;
+  #bindings: GPUBindGroupEntry[] = [];
   #texture?: GPUTexture;
   #ring?: GPUBuffer;
   #sampler?: GPUSampler;
@@ -78,17 +152,19 @@ class ImposterRing {
 
   /**
    * Draws `ring` (the far ring's instance buffer) as imposters; `commands` holds its count at byte 44 (word 1 of the
-   * third indexed command) and `align` is the scatter's alignToGround.
+   * third indexed command) and `align` is the scatter's alignToGround. A `lit` scatter's imposters are shaded by the
+   * pass context's lit shader, as its mesh rings are ({@link imposterLitCode}); an unlit one's by lod's imposter shader.
    */
-  draw(c: Context, engine: EngineKernel, ring: GPUBuffer, commands: GPUBuffer, align: number): void {
+  draw(c: Context, engine: EngineKernel, ring: GPUBuffer, commands: GPUBuffer, align: number, lit: boolean): void {
     const imp = this.imposter;
     if (!imp.ready()) return;
     const d = c.device,
       samples = c.descriptor.multisample?.count ?? 1,
       depth = c.descriptor.depthStencil!.format,
-      key = `${c.format}:${samples}:${depth}`;
+      key = `${c.format}:${samples}:${depth}:${+lit}`;
     if (!this.#uniform) {
       this.#uniform = d.createBuffer({ size: 128, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+      this.#litUniform = d.createBuffer({ size: 128, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
       this.#indirect = d.createBuffer({ size: 16, usage: GPUBufferUsage.INDIRECT | GPUBufferUsage.COPY_DST });
       d.queue.writeBuffer(this.#indirect, 0, new Uint32Array([4, 0, 0, 0]));
       this.#sampler = d.createSampler({ minFilter: 'linear', magFilter: 'linear', mipmapFilter: 'linear' });
@@ -103,8 +179,19 @@ class ImposterRing {
     f[29] = +(samples > 1);
     f[30] = align;
     d.queue.writeBuffer(this.#uniform, 0, f as Float32Array<ArrayBuffer>);
-    if (this.#key !== key) {
-      const module = d.createShaderModule({ code: imposterRingCode(imposterShader) });
+    if (lit) {
+      // Core's frame, as the scatter's mesh rings read it: camera, eye, light, radiance and ambient (white unless set).
+      const l = this.#lit;
+      l.set(f.subarray(0, 28));
+      l.fill(1, 28, 31);
+      if (lighting.ambient) l.set(lighting.ambient, 28);
+      d.queue.writeBuffer(this.#litUniform!, 0, l as Float32Array<ArrayBuffer>);
+    }
+    // The lit shader changes with the effects attached (and their settings): a new one is a new pipeline.
+    if (this.#key !== key || (lit && this.#shader !== c.shader)) {
+      const module = d.createShaderModule({
+        code: lit ? imposterLitCode(c.shader) : imposterRingCode(imposterShader),
+      });
       this.#pipeline = d.createRenderPipeline({
         layout: 'auto',
         vertex: { module, entryPoint: 'vertex' },
@@ -114,14 +201,16 @@ class ImposterRing {
         multisample: { count: samples, alphaToCoverageEnabled: samples > 1 },
       });
       this.#key = key;
-      this.#group = undefined;
+      this.#shader = lit ? c.shader : undefined;
+      this.#group = this.#lighting = undefined;
     }
+    const pipeline = this.#pipeline!;
     // A regrown ring (tiles size their rings from what is held) is a new buffer: the bind group reads the current one.
     if (!this.#group || this.#texture !== imp.color || this.#ring !== ring) {
       this.#texture = imp.color;
       this.#ring = ring;
       this.#group = d.createBindGroup({
-        layout: this.#pipeline!.getBindGroupLayout(0),
+        layout: pipeline.getBindGroupLayout(lit ? 1 : 0),
         entries: [
           { binding: 0, resource: { buffer: this.#uniform } },
           { binding: 1, resource: { buffer: ring } },
@@ -133,29 +222,44 @@ class ImposterRing {
         ],
       });
     }
+    if (lit && (!this.#lighting || !sameBindings(this.#bindings, c.bindings))) {
+      this.#bindings = snapshotBindings(c.bindings);
+      this.#lighting = d.createBindGroup({
+        layout: pipeline.getBindGroupLayout(0),
+        entries: [{ binding: 0, resource: { buffer: this.#litUniform! } }, ...c.bindings],
+      });
+    }
     // The far ring's instance count (word 1 of its indexed command) into a four-vertex strip's draw.
     c.encoder.copyBufferToBuffer(commands, 44, this.#indirect!, 4, 4);
     this.#pass.colorAttachments[0].view = c.color;
     this.#pass.depthStencilAttachment.view = c.depth;
     const pass = c.encoder.beginRenderPass(this.#pass);
     applyView(pass, c);
-    pass.setPipeline(this.#pipeline!);
-    pass.setBindGroup(0, this.#group);
+    pass.setPipeline(pipeline);
+    if (lit) {
+      pass.setBindGroup(0, this.#lighting!);
+      pass.setBindGroup(1, this.#group);
+    } else pass.setBindGroup(0, this.#group);
     pass.drawIndirect(this.#indirect!, 0);
     pass.end();
   }
 
   release(): void {
     this.#uniform?.destroy();
+    this.#litUniform?.destroy();
     this.#indirect?.destroy();
     this.#uniform =
+      this.#litUniform =
       this.#indirect =
       this.#pipeline =
       this.#group =
+      this.#lighting =
       this.#texture =
       this.#ring =
       this.#sampler =
+      this.#shader =
         undefined;
+    this.#bindings = [];
     this.#key = '';
   }
 }
@@ -206,7 +310,7 @@ export class ImposterScatter extends Scatter {
 
   protected override drawn(c: Context): void {
     super.drawn(c);
-    this.#ring.draw(c, this.engine!, this.instances[2], this.commands!, this.values[72]);
+    this.#ring.draw(c, this.engine!, this.instances[2], this.commands!, this.values[72], !!this.options.material);
   }
 
   protected override release(): void {
@@ -259,7 +363,7 @@ export class ImposterTiles extends ScatterTiles {
 
   protected override drawn(c: Context): void {
     super.drawn(c);
-    this.#ring.draw(c, this.engine!, this.instances[2], this.commands!, this.values[72]);
+    this.#ring.draw(c, this.engine!, this.instances[2], this.commands!, this.values[72], !!this.options.material);
   }
 
   protected override release(): void {

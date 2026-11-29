@@ -4,12 +4,15 @@
 // imposter.browser.mjs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { box } from '@margoengine/core';
+import { box, PbrMaterial } from '@margoengine/core';
 import { Imposter, imposterShader } from '@margoengine/lod';
+import { Shadows } from '@margoengine/shadows';
 import { Scatter } from '../dist/index.js';
 import { ScatterTiles } from '../dist/tiles.js';
-import { ImposterScatter, ImposterTiles, imposterRingCode } from '../dist/imposter.js';
+import { ImposterScatter, ImposterTiles, imposterLitCode, imposterRingCode } from '../dist/imposter.js';
 import { optionalGPU } from '../../../tests/support/optional-gpu.js';
+import { checkWGSL } from '../../webgl2-compat/dist/wgsl.js';
+import { wgsl } from '../../core/src/shaders.ts';
 
 const atlas = (h) => {
   const frames = 4,
@@ -152,4 +155,56 @@ test("ImposterTiles on a sharing mesh turns off the whole group's far ring; it c
   a.dispose();
   assert.throws(() => new ImposterTiles(box(), treeOptions), /Imposter\.bake/);
   assert.throws(() => new ImposterTiles(box(), { ...treeOptions, imposter: {} }), TypeError);
+});
+
+// KB-SCATTER-IMPOSTERLIGHT1: a lit scatter's imposters were shaded by lod's own light alone, so a far ring kept full sun
+// under a received shadow, cloud shadows and shader fog while its meshes took them. They are now shaded by the frame's
+// lit shader, every effect's patch in it; the pixels are proved in imposter-light.browser.mjs.
+const strips = (h) => h.pipelines.filter((p) => p.vertex?.module.code.includes('fn scatterInstance('));
+test("a lit scatter's imposters are shaded by the frame's lit shader, a Shadows patch included", () => {
+  const plain = imposterLitCode(wgsl);
+  assert.doesNotThrow(() => checkWGSL(plain), "core's lit shader");
+  assert.ok(plain.includes('fn margoImposterLit(i:Output,front:bool)->vec4f {'), "core's fragment, run as a function");
+  assert.ok(plain.includes('let direct=margoImposterDirect;'), "the imposter's foliage lobe in place of core's BRDF");
+  assert.match(
+    plain,
+    /@group\(1\) @binding\(5\) var<uniform> imposter_atlas:ImposterAtlas;/,
+    "the imposter's own group",
+  );
+  const h = optionalGPU(),
+    imposter = atlas(h),
+    effect = new ImposterScatter(box(), { count: 64, imposter, material: new PbrMaterial() });
+  h.engine.lighting = { direction: new Float32Array([0, 1, 0, 1]), radiance: new Float32Array([1, 1, 1, 0.2]) };
+  h.engine.use(new Shadows({ resolution: 256 }));
+  h.engine.use(effect);
+  h.context.shader = wgsl;
+  h.context.bindings = [];
+  h.engine.frameGraph.execute(h.context);
+  const [strip] = strips(h),
+    code = strip.vertex.module.code;
+  assert.ok(code.includes('fn margoImposterLit('), 'the lit strip');
+  assert.ok(code.includes('shadowLit(direct,i.position,'), 'the received shadow reaches the imposter');
+  assert.doesNotThrow(() => checkWGSL(code), 'the Shadows-patched strip');
+  // Group 0 is the frame's (core's frame and the effects' bindings), group 1 the imposter's.
+  const lighting = h.groups.filter(
+    (g) => g.entries?.length > 1 && g.entries.some((e) => e.binding === 1) && !g.entries.some((e) => e.binding === 6),
+  );
+  assert.ok(lighting.length, "the frame's group");
+  effect.dispose();
+  imposter.dispose();
+});
+
+test("an unlit scatter's imposters keep lod's shader; imposterLitCode checks its inputs", () => {
+  const h = optionalGPU(),
+    imposter = atlas(h),
+    effect = new ImposterScatter(box(), { count: 64, imposter });
+  h.engine.lighting = { direction: new Float32Array([0, 1, 0, 1]), radiance: new Float32Array([1, 1, 1, 0]) };
+  h.engine.use(effect);
+  h.frame();
+  const [strip] = strips(h);
+  assert.equal(strip.vertex.module.code, imposterRingCode(imposterShader));
+  effect.dispose();
+  imposter.dispose();
+  assert.throws(() => imposterLitCode('@fragment fn fragment(){}'), { code: 'unsupported' });
+  assert.throws(() => imposterLitCode(wgsl, imposterShader), TypeError);
 });
