@@ -455,7 +455,78 @@ enter.onclick=async()=>{
   scene) stops tracking, removes the skinning player and restores every node's local transform and each root's
   visibility as they were before `create`. Disposing the models themselves stays your job.
 
-## Interaction toolkit
+### DOM overlay, image targets, room meshes and saved anchors (`@margoengine/xr/ar-extra`)
+
+```ts
+import {Engine,PbrMaterial} from 'margoengine/core';
+import {XR,HitTest} from 'margoengine/xr';
+import {DOMOverlay,ImageTracking,MeshDetection,PersistentAnchors,domOverlaySessionOptions,imageTrackingSessionOptions,type XRPersistentAnchor} from 'margoengine/xr/ar-extra';
+
+const canvas=document.createElement('canvas');document.body.append(canvas);
+const engine=await Engine.create(canvas,{backend:'webgpu'});
+const xr=await XR.create(engine);
+const hud=document.createElement('div');hud.textContent='Tap to place';document.body.append(hud);
+const enter=document.createElement('button');enter.textContent='Enter AR';document.body.append(enter);
+enter.onclick=async()=>{
+  const poster=await createImageBitmap(await (await fetch('/targets/poster.jpg')).blob()); // printed 30 cm wide
+  let options=domOverlaySessionOptions(hud,{requiredFeatures:['hit-test','anchors','mesh-detection']});
+  options=imageTrackingSessionOptions([{image:poster,widthInMeters:0.3}],{},options);
+  await xr.requestSession('immersive-ar',options); // attach the extras once the session runs
+  const overlay=DOMOverlay.attach(xr,hud); // taps on the HUD do not also select in the world
+  const images=ImageTracking.attach(xr,{onUpdate:(seen)=>{hud.textContent=seen.length?`poster ${seen[0].trackingState}`:'Tap to place';}});
+  console.log(overlay.type,await images.trackability()); // e.g. 'screen' ['trackable']
+  const room=await MeshDetection.create(xr,{show:{engine,material:new PbrMaterial({color:'#88aacc'})},onAdd:(m)=>console.log('mesh',m.label)});
+  const anchors=PersistentAnchors.attach(xr);
+  for(const handle of anchors.handles)await anchors.restore(handle); // last visit's anchors
+  const hits=await HitTest.create(xr,{from:'viewer'});
+  let tapped=false;xr.session!.addEventListener('select',()=>{tapped=true;});
+  xr.onFrame(({frame})=>{
+    const hit=tapped?hits.first(frame):null;tapped=false;
+    if(hit)hits.anchor(hit).then((anchor)=>anchors.save(anchor as XRPersistentAnchor)).then((handle)=>console.log('saved',handle));
+  });
+  // room.dispose(), images.dispose(), overlay.dispose() and anchors.dispose() stop them early.
+};
+```
+
+- **Session request.** Each helper returns a new options object for `xr.requestSession` and keeps what you pass as
+  its last argument, so they chain. `domOverlaySessionOptions(root)` adds the `'dom-overlay'` feature and
+  `init.domOverlay.root`; `imageTrackingSessionOptions(images, {legacy})` adds `init.trackedImages` and the
+  `'marker-tracking'` feature of the WebXR image tracking draft, or with `legacy: true` the `'image-tracking'` feature
+  Chrome ships behind its flag today. A missing or non-element root throws `TypeError`; an empty target list
+  `TypeError`; a target without a bitmap or with a `widthInMeters` that is not a positive finite number `RangeError`.
+  Targets are copied, so changing your array afterwards changes nothing; the bitmaps stay yours.
+- **Attach after the session starts.** Each tracker binds to the session running at the time and ends itself when
+  that session ends or its `signal` aborts. With no session, `attach` and `create` throw MargoError `'state'`; a
+  session without the feature throws `'unsupported'` naming the feature to request.
+- **DOM overlay.** The browser shows your `root` over the camera view. `DOMOverlay` cancels `beforexrselect` on it,
+  so a tap on a button there does not also fire a world `select`; `preventWorldSelect: false` lets both happen.
+  `type` is the browser's `domOverlayState.type` (`'screen'`, `'floating'` or `'head-locked'`), or `null`. The element
+  stays yours: `dispose` only removes the listeners.
+- **Image targets.** Each frame, `images` holds a copy of what the browser reports, keyed by the target's index in
+  the list you passed: `trackingState` (`'tracked'`, or `'emulated'` while the pose is guessed from the last
+  sighting), `measuredWidthInMeters` and a column-major `matrix` in `xr.referenceSpace`, or `null` while no pose is
+  known. Untracked targets are absent. Copies stay valid after the frame. `onUpdate` gets the same list once a frame.
+  `trackability(signal)` resolves `'trackable'` or `'untrackable'` per target, through the draft's
+  `getImageTrackability` or Chrome's `getTrackedImageScores`; `dispose`, the session's end or `signal` rejects it.
+- **Room meshes.** `meshes` maps each browser mesh to a frozen copy of its `vertices`, `indices`, `label` (the
+  semantic label, or `''`), `lastChangedTime` and current `matrix`. Vertices are copied again only when the browser
+  changes the mesh or its label, which is when `onChange` fires; a pose change alone moves the drawn mesh without a
+  callback. `onRemove` fires when the browser drops a mesh and for every mesh still held at `dispose`. With `show`,
+  each mesh is drawn in `show.scene` (default `engine.scene`) with your material (default a grey `PbrMaterial`) and
+  normals from `@margoengine/geometry`, which `create` loads only when `show` is set; the drawn meshes are disposed
+  with the tracker, or with the scene.
+- **Saved anchors.** `save(anchor)` asks the browser for a persistent handle; `restore(handle)` tracks it again in a
+  later session; `handles` lists this origin's saved handles; `delete(handle)` forgets one. Handles belong to the
+  browser and the origin, not to the tracker: `dispose` and the session's end keep them, and only `delete` removes
+  one. Two `save` calls for one anchor, or two `restore` calls for one handle, share one browser request. If every
+  caller aborts before the browser answers, the result is thrown away: a handle made by that save is deleted, and an
+  anchor restored by that restore stops tracking, while the saved handle stays. A tracker from an ended session
+  throws `'state'`; after `dispose`, `'disposed'`.
+
+Tested with stand-in sessions (`tests/ar-extra.test.js`, and `tests/ar-extra.browser.mjs` in a real browser); not
+yet run on an AR phone or headset. The newer WebXR marker tracking draft, which finds markers during the session
+(`getMarkerTrackingResults`, a marker's `payloadString`, pausing and resuming) is not covered yet
+(KB-XR-MARKERS1 in [known bugs](../../docs/known-bugs.md)).
 
 ## Interaction toolkit
 

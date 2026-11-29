@@ -6,6 +6,18 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-11-29: xr ar-extra has no route for the WebXR marker tracking draft's discovered markers (KB-XR-MARKERS1, xr ar-extra)
+
+- **Repro:** a session with the marker tracking draft (https://github.com/immersive-web/marker-tracking, started
+  December 2025) reports markers it finds itself through `frame.getMarkerTrackingResults()`, each with a `marker`
+  (`markerSpace`, `payloadString`, `extent`) and a `trackingState`, and adds `session.markerTrackingActive`,
+  `pauseMarkerTracking()` and `resumeMarkerTracking()`. `ImageTracking` reads only `getImageTrackingResults()`, so
+  such a session gives no observations, and nothing exposes a marker's payload or extent or pauses tracking.
+- **Cause:** `packages/xr/src/ar-extra.ts` was written against the image tracking module (targets given at session
+  start). Both drafts name the feature `'marker-tracking'`, so `imageTrackingSessionOptions` cannot tell which one a
+  browser grants. A match needs a `MarkerTracking` tracker with copied markers (pose, payload, extent, state), pause
+  and resume, the same lifetime rules as `ImageTracking`, and a way to tell the two modules apart.
+
 ### Fixed 2026-11-29: image trackability on Chrome's shipped image tracking threw `unsupported` (KB-XR-IMAGESCORES1, xr ar-extra)
 
 - **Repro (before):** a legacy `'image-tracking'` session in Chrome, `ImageTracking.attach(xr).trackability()`: MargoError
