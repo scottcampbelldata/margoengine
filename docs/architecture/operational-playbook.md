@@ -12818,10 +12818,16 @@ observed perimeter changes in the documentary cutaway.
   (`packages/procedural/test/card-winding.test.js`); foliage draws double sided and core's flipped back-face normal is
   the card's other side. No second back-face lighting model.
 - The biome look check (`packages/biomes/tests/objects-check.mjs`, real GPU) holds its oak forest's crown texture above
-  one floor twice: without shadows and under an attached `Shadows` with its defaults, the setup films draw. Light
+  one floor three times: without shadows, under an attached `Shadows` with its defaults (the setup films draw), and
+  under it with the sun behind the trees. Light
   through leaves takes the leaf's face from screen derivatives, never the shading normal (KB-SCATTER-LEAFFACE1: judged
   by the shading normal the second pass fails).
 - Light through leaves is a term of core's `direct`, so a patch of the sun's light (shadows) covers it; under shadows
   drawn only under shadows; the lookup of a surface lit from behind offsets toward the sun (`packages/scatter/test/leaf-transmission.test.js`,
   shader text under a shadow-patched core shader; frames of Above the Treeline on WebGPU).
-- Missing evidence: a pixel proof on the WebGL2 layer, and KB-SHADOWS-BACKFACE1 for core's own double-sided surfaces.
+- A crown's own leaves between the sun and a card (`ScatterOptions.crownLight`) are a gap probability, Beer-Lambert's
+  law through the crown envelope and the card's mass, sampled once a card (lit or not), never a smooth dimming: the
+  biome look check's backlit view (sun at -3, 5, -4) holds the same floor (KB-SCATTER-LEAFBACKLIT1: a smooth exp()
+  measured 0.0611, the sampled 0.0682). Its numbers come from the tree (`BroadleafLevels.crown`), never a fitted strength.
+- Missing evidence: a pixel proof on the WebGL2 layer (crownLight's shader is not run there), and KB-SHADOWS-BACKFACE1
+  for core's own double-sided surfaces.

@@ -88,6 +88,8 @@ export interface BroadleafMesh {
   readonly masses: number;
   /** Leaf area in square metres: the cards' area times the leaf atlas' alpha cover. */
   readonly leafArea: number;
+  /** The crown's envelope and the sun's extinction in it (see {@link BroadleafCrownLight}); undefined on a bare tree. */
+  readonly crown?: BroadleafCrownLight;
   /** Point to node distance tests the growth made (a work count). */
   readonly distanceTests: number;
   /** The grown skeleton, every node (metres, parent first), with its pipe-model radii and branch orders. */
@@ -838,6 +840,91 @@ function makeCards(tree: Tree, cover: Float64Array, species: BroadleafSpecies): 
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// The sun's beam through a crown's own leaves.
+
+/**
+ * A leafed crown's envelope, an ellipsoid about the tree's axis, and how fast the sun's beam dies in it: the shape
+ * `ScatterOptions.crownLight` of `@margoengine/scatter` takes. Metres at the mesh's own size.
+ */
+export interface BroadleafCrownLight {
+  /** Height of the envelope's centre above the tree's foot. */
+  readonly height: number;
+  /** Horizontal and vertical semi-axes of the envelope. */
+  readonly radius: readonly [number, number];
+  /** Extinction per metre of path inside the envelope: G x clumping x leaf area density. */
+  readonly extinction: number;
+  /**
+   * Optical depth of a foliage mass along its diameter: G x the leaf area density inside the masses x the diameter of
+   * a mass of mean chord (the cards' normals blend their face with the way out of their mass, which Scatter reads).
+   */
+  readonly mass: number;
+}
+
+// The mean projection of a leaf over all directions is one half for leaves of any orientation (J. Ross, The Radiation
+// Regime and Architecture of Plant Stands, Junk, 1981, ch. 2), so the beam's G takes 0.5 at every sun.
+const CROWN_G = 0.5,
+  // Lattice points a side for the volume the foliage masses fill.
+  CROWN_GRID = 32;
+
+/**
+ * The crown's envelope and extinction, from the drawn tree itself: no fitted strength. A beam through a crown dies by
+ * Beer-Lambert's law, exp(-G clumping u s) over the path s inside it, u the leaf area density (the turbid-medium
+ * crowns of J. M. Norman and J. M. Welles, "Radiative transfer in an array of canopies", Agronomy Journal 75(3), 1983,
+ * 481-488, https://doi.org/10.2134/agronj1983.00021962007500030016x, and A. Cescatti, "Modelling the radiative
+ * transfer in discontinuous canopies of asymmetric crowns. I. Model structure and algorithms", Ecological Modelling
+ * 101(2-3), 1997, 263-274, https://doi.org/10.1016/S0304-3800(97)00050-1). u is the cards' leaf area over the
+ * envelope's volume. The leaves sit in foliage masses with gaps between, so the beam meets them in clumps: by T. Nilson,
+ * "A theoretical analysis of the frequency of gaps in plant stands", Agricultural Meteorology 8, 1971, 25-38,
+ * https://doi.org/10.1016/0002-1571(71)90092-6, a path through Poisson-placed clumps of optical depth t along their
+ * mean chord keeps exp(-G u s (1 - exp(-t)) / t), so the clumping is (1 - exp(-t)) / t, t being G times the leaf
+ * density inside the masses (leaf area over the masses' joined volume) times their mean chord (4 V / S by Cauchy's
+ * formula; a mass counts as the sphere of its volume). The envelope's path averages the masses out; a leaf on the far
+ * side of its own mass from the sun also loses the beam inside that mass, over the chord from its shell, which
+ * `mass` gives along a whole diameter (1.5 mean chords of a sphere).
+ */
+function crownLightOf(masses: readonly Mass[], leafArea: number): BroadleafCrownLight | undefined {
+  if (!masses.length || !(leafArea > 0)) return undefined;
+  let R = 0,
+    bottom = Infinity,
+    top = -Infinity,
+    cubes = 0,
+    squares = 0;
+  for (const m of masses) {
+    R = Math.max(R, Math.hypot(m.x, m.z) + m.rh);
+    bottom = Math.min(bottom, m.y - m.rv);
+    top = Math.max(top, m.y + m.rv);
+    const r = Math.cbrt(m.rh * m.rh * m.rv);
+    cubes += r * r * r;
+    squares += r * r;
+  }
+  const V = (top - bottom) / 2,
+    envelope = (4 / 3) * Math.PI * R * R * V;
+  // The masses' joined volume, counted on a lattice over their bounds.
+  let inside = 0;
+  for (let i = 0; i < CROWN_GRID; i++)
+    for (let j = 0; j < CROWN_GRID; j++)
+      for (let k = 0; k < CROWN_GRID; k++) {
+        const x = R * ((2 * i + 1) / CROWN_GRID - 1),
+          y = bottom + (top - bottom) * ((j + 0.5) / CROWN_GRID),
+          z = R * ((2 * k + 1) / CROWN_GRID - 1);
+        for (const m of masses)
+          if (((x - m.x) ** 2 + (z - m.z) ** 2) / (m.rh * m.rh) + (y - m.y) ** 2 / (m.rv * m.rv) <= 1) {
+            inside++;
+            break;
+          }
+      }
+  const filled = (inside / CROWN_GRID ** 3) * 4 * R * R * (top - bottom),
+    clump = CROWN_G * (leafArea / filled) * (4 / 3) * (cubes / squares),
+    clumping = (1 - Math.exp(-clump)) / clump;
+  return {
+    height: (bottom + top) / 2,
+    radius: [R, V],
+    extinction: (CROWN_G * clumping * leafArea) / envelope,
+    mass: 1.5 * clump,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // Meshes.
 
 interface Prepared {
@@ -847,6 +934,7 @@ interface Prepared {
   leafArea: number;
   atlas: BroadleafImage;
   live: boolean;
+  crown?: BroadleafCrownLight;
 }
 
 function prepare(species: BroadleafSpecies, options: BroadleafMeshOptions): Prepared {
@@ -865,7 +953,8 @@ function prepare(species: BroadleafSpecies, options: BroadleafMeshOptions): Prep
     drawn = drawLeaves(BROADLEAF_SPECIES[species], size),
     live = condition === 'live',
     made = live ? makeCards(tree, drawn.cover, species) : { cards: [], leafArea: 0 };
-  return { form, tree, cards: made.cards, leafArea: made.leafArea, atlas: drawn.image, live };
+  const crown = live ? crownLightOf(tree.masses, made.leafArea) : undefined;
+  return { form, tree, cards: made.cards, leafArea: made.leafArea, atlas: drawn.image, live, ...(crown ? { crown } : {}) };
 }
 
 // A sub-skeleton of the nodes `keep` accepts (their parents are kept too: orders never fall toward the leaves).
@@ -1339,6 +1428,7 @@ export function generateBroadleafMesh(species: BroadleafSpecies, options: Broadl
     limbs: p.tree.limbs,
     masses: p.tree.masses.length,
     leafArea: p.leafArea,
+    ...(p.crown ? { crown: p.crown } : {}),
     distanceTests: p.tree.distanceTests,
     skeleton: skeletonOf(p.tree, () => true, false),
     atlas: p.atlas,
@@ -2037,6 +2127,8 @@ export interface BroadleafLevels {
   readonly trunk: readonly [GeometryData, GeometryData, GeometryData];
   /** Cards per ring: near, middle, imposter boards (192 triangles); empty on a bare tree. */
   readonly canopy: readonly [GeometryData, GeometryData, GeometryData];
+  /** Scatter `crownLight` of the canopy rings (see {@link BroadleafCrownLight}); undefined on a bare tree. */
+  readonly crown?: BroadleafCrownLight;
   /** Scatter `textures` of the canopy rings: uvs per ring and the shared atlas (undefined on a bare tree). */
   readonly textures?: {
     readonly uvs: readonly [Float32Array, Float32Array, Float32Array];
@@ -2076,6 +2168,7 @@ export function broadleafLevels(species: BroadleafSpecies, options: BroadleafLev
     form: p.form,
     trunk: [near.trunk, middle.trunk, stem],
     canopy: [nearCanopy, middleCanopy, imp.geometry],
+    ...(p.crown ? { crown: p.crown } : {}),
     textures: {
       uvs: [nearCanopy.uvs, middleCanopy.uvs, imp.geometry.uvs],
       baseColor: imp.image,

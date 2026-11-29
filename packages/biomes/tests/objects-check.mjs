@@ -58,8 +58,18 @@ await runSuite(
       mean = green.reduce((a, t) => a + t.hue, 0) / green.length,
       spread = Math.sqrt(green.reduce((a, t) => a + (t.hue - mean) ** 2, 0) / green.length),
       under = look.shadowed.filter((t) => t.hue > 0.15 && t.hue < 0.5),
-      shaded = middle(under.map((t) => t.texture));
-    console.log('biomes objects look measured: texture', texture.toFixed(4), 'under shadows', shaded?.toFixed(4));
+      shaded = middle(under.map((t) => t.texture)),
+      // The trees are found in the front-lit frame, so the backlit one is read at the same pixels, green or not.
+      behind = look.backlit.filter((_, i) => look.trees[i].hue > 0.15 && look.trees[i].hue < 0.5),
+      backlit = middle(behind.map((t) => t.texture));
+    console.log(
+      'biomes objects look measured: texture',
+      texture.toFixed(4),
+      'under shadows',
+      shaded?.toFixed(4),
+      'backlit',
+      backlit?.toFixed(4),
+    );
     await writeFile('test-results/biomes-objects-look.json', JSON.stringify({ hardware, look }, null, 1));
     assert.equal(look.validation, null);
     assert.deepEqual(look.errors, []);
@@ -70,6 +80,10 @@ await runSuite(
     // under it, unseen by the pass above).
     assert.ok(under.length >= 40, `green trees measured under shadows: ${under.length} of ${look.shadowed.length}`);
     assert.ok(shaded > 0.062, `median tree luma texture under shadows ${shaded.toFixed(4)}: the crowns lose clusters`);
+    // With the sun behind the trees, the leaf light reaches a leaf only through its own crown (KB-SCATTER-LEAFBACKLIT1:
+    // the shadow map's texels are wider than a crown, so every leaf on a crown's near side glowed, 0.0600).
+    assert.ok(behind.length >= 40, `trees measured backlit: ${behind.length}`);
+    assert.ok(backlit > 0.062, `median tree luma texture backlit ${backlit.toFixed(4)}: the leaf light flattens the crowns`);
     assert.ok(spread > 3 * 0.0044, `hue spread over the trees ${spread.toFixed(4)}: the trees share one colour`);
     console.log(
       'ok biomes objects look:',
@@ -81,6 +95,8 @@ await runSuite(
       'under shadows',
       under.length,
       shaded.toFixed(4),
+      'backlit',
+      backlit.toFixed(4),
     );
   },
   () => context.close(),

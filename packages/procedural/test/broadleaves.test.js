@@ -189,6 +189,40 @@ test('the built crown is the Hemery width, and the leaf area is a closed canopy 
   }
 });
 
+// KB-SCATTER-LEAFBACKLIT1: the crown's own numbers for the sun's beam through it, which Scatter's crownLight takes.
+test("a leafed crown's envelope holds its cards, and its extinction is Beer-Lambert's of the cards' own leaf area", () => {
+  for (const id of BROADLEAF_SPECIES_IDS)
+    for (const age of ['sapling', 'pole', 'mature', 'old']) {
+      const m = generateBroadleafMesh(id, { age }),
+        { height, radius, extinction } = m.crown,
+        [R, V] = radius,
+        p = m.canopy.positions;
+      let inside = 0,
+        top = 0,
+        reach = 0;
+      for (let i = 0; i < p.length; i += 3) {
+        if ((p[i] ** 2 + p[i + 2] ** 2) / (R * R) + (p[i + 1] - height) ** 2 / (V * V) <= 1) inside++;
+        top = Math.max(top, p[i + 1]);
+        reach = Math.max(reach, Math.hypot(p[i], p[i + 2]));
+      }
+      // The envelope is the masses' bounds; twigs reach a little past them.
+      assert.ok(inside / (p.length / 3) > 0.85, `${id} ${age}: ${inside} of ${p.length / 3} card corners inside`);
+      assert.ok(height - V > 0, `${id} ${age}: the envelope stands on the ground`);
+      assert.ok(Math.abs(height + V - top) < 0.1 * top, `${id} ${age}: envelope top ${height + V}, cards ${top}`);
+      assert.ok(Math.abs(R - reach) < 0.15 * reach, `${id} ${age}: envelope radius ${R}, cards reach ${reach}`);
+      // extinction = G x clumping x leaf area / envelope volume, G 0.5 (Ross), Nilson's clumping inside 0 and 1.
+      const clumping = (extinction * ((4 / 3) * Math.PI * R * R * V)) / (0.5 * m.leafArea);
+      assert.ok(clumping > 0.3 && clumping < 1, `${id} ${age}: clumping ${clumping}`);
+      // Nilson's clumping is (1 - exp(-t)) / t of a mass's mean chord depth t, two thirds of its diameter's.
+      const t = (2 / 3) * m.crown.mass;
+      assert.ok(Math.abs((1 - Math.exp(-t)) / t - clumping) < 1e-9, `${id} ${age}: mass depth ${m.crown.mass}`);
+    }
+  const levels = broadleafLevels('english-oak', { age: 'pole' });
+  assert.deepEqual(levels.crown, generateBroadleafMesh('english-oak', { age: 'pole' }).crown, 'one tree, one crown');
+  assert.equal(generateBroadleafMesh('english-oak', { condition: 'bare' }).crown, undefined);
+  assert.equal(broadleafLevels('english-oak', { condition: 'bare' }).crown, undefined, 'no leaves, no crown light');
+});
+
 test('levels: triangle budgets fall at least threefold a ring, with a bounded work count', () => {
   const m = generateBroadleafMesh('english-oak'),
     l = broadleafLevels('english-oak'),

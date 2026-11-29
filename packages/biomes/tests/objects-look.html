@@ -7,7 +7,8 @@
 // of sRGB luma less its 7x7 local mean over the tree, the leaf clusters with the large lit-to-shaded gradient taken out)
 // and the hue of its brighter half (the lit leaves), read from the linear scene texture before display. `shadowed`
 // measures the same pixels of the same forest drawn again under an attached Shadows with its defaults, as films draw
-// it: shadows change what a leaf shows, never where a tree is.
+// it: shadows change what a leaf shows, never where a tree is. `backlit` measures them once more with the sun turned
+// behind the trees, [-3, 5, -4] (KB-SCATTER-LEAFBACKLIT1: there the leaf light once flattened every crown).
 import {Engine} from '/packages/core/dist/index.js';
 import {Bloom} from '/packages/post/dist/bloom.js';
 import {Shadows} from '/packages/shadows/dist/index.js';
@@ -40,10 +41,13 @@ window.check={
   p[0]=-300;p[1]=ground(-300,200)+40;p[2]=200;target[0]=-300;target[1]=ground(-300,-100);target[2]=-100;
   const look={canopy:0,far:false};let view=await BiomeView.attach(engine,world,{objects:false,...look});const bare=await shot(view);view.dispose();
   view=await BiomeView.attach(engine,world,look);const full=await shot(view);view.dispose();
-  const shadows=Shadows.attach(engine);view=await BiomeView.attach(engine,world,{...look,shadows});const under=await shot(view);view.dispose();shadows.dispose();world.dispose();
-  const trees=measure(bare,full,full),shadowed=measure(bare,full,under);
+  const shadows=Shadows.attach(engine);view=await BiomeView.attach(engine,world,{...look,shadows});const under=await shot(view);view.dispose();
+  const sun=[...engine.lighting.direction];engine.lighting.direction.set([-3,5,-4,sun[3]]);
+  view=await BiomeView.attach(engine,world,{...look,shadows});const behind=await shot(view);view.dispose();engine.lighting.direction.set(sun);
+  shadows.dispose();world.dispose();
+  const trees=measure(bare,full,full),shadowed=measure(bare,full,under),backlit=measure(bare,full,behind);
   const error=await device.popErrorScope();
-  return {trees,shadowed,validation:error?.message??null,errors:errors.splice(0)};
+  return {trees,shadowed,backlit,validation:error?.message??null,errors:errors.splice(0)};
  }
 };
 // The trees are the regions `full` differs from `bare` in; their texture and hue are read from `frame`.

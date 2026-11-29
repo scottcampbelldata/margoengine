@@ -5,7 +5,7 @@
 ```ts
 import { EngineKernel, PbrMaterial } from "@margoengine/core";
 import { PassContext } from "@margoengine/core/extension";
-import { Scatter, ScatterCapture, ScatterStateSource, ScatterTextures } from "@margoengine/scatter";
+import { Scatter, ScatterCapture, ScatterCrownLight, ScatterStateSource, ScatterTextures } from "@margoengine/scatter";
 import { ClearingMap, ClearingMapLook, ScatterClearingMap } from "@margoengine/scatter/clearing-map";
 import { ScatterTiles } from "@margoengine/scatter/tiles";
 
@@ -21,6 +21,7 @@ export interface BiomeMeshPart {
     readonly kind: 'bark' | 'foliage' | 'stone';
     readonly textures?: ScatterTextures;
     readonly leafTransmission?: boolean | readonly [number, number, number];
+    readonly crownLight?: ScatterCrownLight;
 }
 
 export class BiomeObjects implements Disposable {

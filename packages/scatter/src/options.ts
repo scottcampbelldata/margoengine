@@ -1,6 +1,7 @@
 import type { Geometry, PbrMaterial } from '@margoengine/core';
 import type { GroundBounds, GroundPath } from './placement.js';
 import type { ScatterBase, ScatterSkyOcclusion } from './contact.js';
+import type { ScatterCrownLight } from './translucency.js';
 import type { ScatterSway, ScatterWind } from './wind.js';
 import type { ScatterTextures } from './maps.js';
 /**
@@ -158,6 +159,16 @@ export interface ScatterOptions {
    * `blades.translucency` instead. Fixed for the scatter's life.
    */
   leafTransmission?: boolean | readonly [number, number, number];
+  /**
+   * The sun's beam a leaf loses to its own crown before it shines through the leaf: the leaf light of
+   * `leafTransmission` falls by exp(-extinction x s), s the path toward the sun inside an ellipsoid crown envelope about
+   * the instance's up axis (Beer-Lambert's law through a turbid-medium crown; the README's "Light through leaves").
+   * Without it the shadow map alone says which leaves the sun reaches, and its texels are often wider than a crown, so
+   * with the sun behind a tree every leaf on the near side glows and the crown flattens. `@margoengine/procedural`'s
+   * broadleaves give their crown's numbers (`BroadleafLevels.crown`). Only for foliage whose cards fill a crown: a single
+   * leaf or frond takes none. Needs `leafTransmission`. Default none: the shader as it was. Fixed for the scatter's life.
+   */
+  crownLight?: ScatterCrownLight;
   /** World XZ rectangles `[minX, minZ, maxX, maxZ]` kept free of instances (up to 1,000,000). */
   exclusions?: readonly GroundBounds[];
   /**

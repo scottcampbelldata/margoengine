@@ -170,6 +170,13 @@ export interface ScatterCrown {
     top: number;
 }
 
+export interface ScatterCrownLight {
+    height: number;
+    radius: readonly [number, number];
+    extinction: number;
+    mass?: number;
+}
+
 export type ScatterImage = {
     readonly width: number;
     readonly height: number;
@@ -230,6 +237,7 @@ export interface ScatterOptions {
     material?: PbrMaterial;
     textures?: ScatterTextures;
     leafTransmission?: boolean | readonly [number, number, number];
+    crownLight?: ScatterCrownLight;
     exclusions?: readonly GroundBounds[];
     clearings?: readonly ScatterClearing[];
     thinning?: ScatterThinningSource;

@@ -228,24 +228,30 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Open weak spots:** conifer needles take the broadleaf transmittance, so the film's firs turn a warmer, lighter green
   than a subalpine fir's. The frames above were drawn by the shading normal, before KB-SCATTER-LEAFFACE1.
 
-### Open 2026-11-29: with the sun behind the trees, leaf light flattens a shadowed forest's crowns (KB-SCATTER-LEAFBACKLIT1, scatter)
+### Fixed 2026-11-29: with the sun behind the trees, leaf light flattened a shadowed forest's crowns (KB-SCATTER-LEAFBACKLIT1, scatter)
 
-- **Repro:** the oak forest of `packages/biomes/tests/objects-look.html` under a default `Shadows`, the sun's direction
-  set behind the trees. Median tree luma texture, leaf light off then on (RTX A6000, WebGPU; the check's floor for its
-  own view is 0.062): `[-3,5,-4]` 0.0697, 0.0600; `[0,5,-5]` 0.0697, 0.0604; `[0,3,-5]` 0.0623, 0.0553;
-  `[-3,3,-5]` 0.0592, 0.0531; `[0,1.5,-5]` 0.0532, 0.0507. The default `[3,5,4]`: 0.0670, 0.0629.
-- **Cause:** the lobe takes the shadow map's word for which leaf the sun reaches, and the default map cannot resolve a
-  crown: its distance here is 20 times the camera's 300 m to its target, and the lookup steps over a texel toward the
-  sun. With `distance: 400, resolution: 4096` at `[-3,5,-4]` the figure is 0.0645 on and 0.0668 off.
-- **Ruled out:** one clump self-shading factor, the shoot scattering coefficient of S. Smolander and P. Stenberg, "A
-  method to account for shoot scale clumping in coniferous canopy reflectance models", Remote Sensing of Environment 88,
-  2003, 363-373, https://doi.org/10.1016/j.rse.2003.06.003: at 0.75, 0.57 and 0.4 of the transmittance the figure at
-  `[-3,5,-4]` stays 0.0587 to 0.0593, since any light on the dark side of a crown flattens it.
-- **Tried, not landed:** the lobe times `exp(-t max(-n.l, 0))`, n the shading normal: the sun ray's chord through a
-  round crown. `t = 4` gives 0.0653, 0.0655, 0.0618 and 0.0632 at `[-3,5,-4]`, `[0,5,-5]`, `[0,3,-5]` and the default,
-  but it would also dim a single leaf whose normal is its face, and `t` is not measured.
-- **Next:** occlusion that depends on where the leaf sits in its crown, switched on only for crown-normalled cards, then
-  the `[-3,5,-4]` view added to the oak check.
+- **Repro:** `node packages/biomes/tests/objects-check.mjs`, the oak forest under a default `Shadows` with the sun
+  turned behind the trees, direction `[-3, 5, -4]`: median tree luma texture 0.0606 with leaf light (floor 0.062; 0.0697
+  without it; RTX A6000, WebGPU). The check did not draw that view.
+- **Cause:** the lobe took the shadow map's word for which leaf the sun reaches, and the default map cannot resolve a
+  crown (its distance here is 20 times the camera's 300 m to its target; about a metre a texel over a 9.9 m oak), so
+  every card on a crown's near side glowed. With `distance: 400, resolution: 4096` it measured 0.0645 on, 0.0668 off.
+- **Ruled out:** one clump self-shading factor (Smolander and Stenberg 2003, shoot scattering at 0.75, 0.57 and 0.4 of
+  the transmittance: 0.0587 to 0.0593); a fitted exp(-4 max(-n.l, 0)) of the shading normal (0.0653, but it dims single
+  leaves and 4 is not measured); Beer-Lambert's mean through the crown envelope and the card's own mass as a smooth
+  factor (0.0611: it dims every near-side card evenly and parts no clusters).
+- **Fix:** `ScatterOptions.crownLight` (scatter): the chance a card's line to the sun is open, Beer-Lambert's law over
+  the path through an ellipsoid crown envelope (Norman and Welles 1983; Cescatti 1997) times the path through the
+  card's own foliage mass (its way out read from the face and the blended normal), and each card in a sunfleck or not
+  by one steady number of its own (Nilson 1971's gap probability). `BroadleafLevels.crown` (procedural) derives the
+  envelope, extinction (G 0.5, the cards' leaf area over the envelope, Nilson's clumping of the masses) and mass depth
+  from the drawn tree; biomes passes it for its broadleaves only. 0.0682 backlit, 0.0644 at the default sun (0.0629
+  before).
+- **Regression test:** `packages/biomes/tests/objects-check.mjs` (the backlit view, added),
+  `packages/scatter/test/leaf-transmission.test.js` ("a crown's own leaves ..."), `packages/procedural/test/broadleaves.test.js`
+  ("a leafed crown's envelope holds its cards ...").
+- **Open weak spots:** the far ring's boards carry their plane's normal, so their mass term takes the board for a
+  mass's shell; the conifers pass no crown; a lower sun behind the trees ([0, 3, -5] and lower) is not in the check.
 
 ### Fixed 2026-11-29: leaf light glowed on cards the sun and the viewer saw from the same side (KB-SCATTER-LEAFFACE1, scatter)
 

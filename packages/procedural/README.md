@@ -1681,7 +1681,7 @@ band; of seeds 1 to 10, 7 are, and seeds 5, 6 and 9 show 0.206 to 0.217 of sky i
   tall as a forest one when young and levels off lower), and `broadleafCrownWidth(species, dbh, open)` likewise
   (default 0, Hemery's line).
 - `generateBroadleafMesh(species, {age, height, open, detail, condition, seed, atlasSize})`: `{trunk, canopy, form,
-  limbs, masses, leafArea, distanceTests, skeleton, atlas}`, standing on y = 0. `detail` 2 (near: all the wood to the
+  limbs, masses, leafArea, crown, distanceTests, skeleton, atlas}`, standing on y = 0. `detail` 2 (near: all the wood to the
   twigs that carry leaves and every card, about 14,800 triangles for a mature oak), 1 (middle: trunk and limbs and at
   most half the near cards, at most 800, each budgeted at four triangles within 4,000 with the wood though it draws
   two: 2,322 for a mature oak; a tree of many limbs
@@ -1697,6 +1697,16 @@ band; of seeds 1 to 10, 7 are, and seeds 5, 6 and 9 show 0.206 to 0.217 of sky i
   of 0.5 and the back face's normal flipped, as core and scatter do (KB-PROCEDURAL-WINDING1); `skeleton` is the grown wood as nodes, parents,
   pipe-model radii and branch orders; `distanceTests` is the growth's work count. Growing takes a few hundred
   milliseconds for a mature tree.
+  `crown` (leafed trees) is `{height, radius, extinction, mass}`, what Scatter's `crownLight` takes so the sun reaches
+  a leaf through its own crown: an ellipsoid envelope about the trunk over the foliage masses' bounds (centre height,
+  horizontal and vertical semi-axes), the beam's extinction per metre in it and a mass's optical depth along its
+  diameter, all from the drawn tree. Beer-Lambert's law in a turbid crown (Norman and Welles 1983, Agronomy Journal
+  75(3); Cescatti 1997, Ecological Modelling 101) takes G 0.5 (the mean leaf projection over all directions for any leaf
+  orientation, Ross 1981), the cards' leaf area over the envelope's volume and Nilson's clumping (Agricultural
+  Meteorology 8, 1971): the masses are Poisson-placed clumps, so a path keeps exp(-G u s (1 - exp(-t)) / t), t the
+  optical depth of a mass along its mean chord (4 V / S) at the leaf density inside the masses' joined volume. A pole
+  oak (9.9 m) measures 0.66 m2/m3 over its envelope, clumping 0.59 and an optical depth of 2.1 across the crown and 1.7
+  through one mass; every species and age keeps more than 85 percent of its card corners inside the envelope.
 - `generateBroadleafImposter(mesh, {clusters, normals, softAlpha})`: the far ring, a billboard cloud (Decoret, Durand, Sillion and Dorsey
   2003; Behrendt et al. 2005). The near cards are grouped by centre into `clusters` (4 to 32, default 16; farthest-point
   seeds, then 12 Lloyd passes), and each cluster is drawn on three crossed boards through its centroid, their frame
@@ -1724,7 +1734,7 @@ band; of seeds 1 to 10, 7 are, and seeds 5, 6 and 9 show 0.206 to 0.217 of sky i
   to 5 board views on a 400 by 400 grid, in JavaScript).
 - `broadleafLevels(species, options)`: the three scatter rings, near, middle and imposter, with the shared `textures`
   (draw the canopy white: its colour is in the image; `textures.normal` is the far boards' normal map, `normals`
-  default true). The far ring's wood (`trunk[2]`) is the stem (60 to 170
+  default true) and the tree's `crown` (as above; pass it as Scatter `crownLight`). The far ring's wood (`trunk[2]`) is the stem (60 to 170
   triangles); its limbs are in the boards. Bare trees draw their wood at three coarseness levels. Measured from 24 views
   (8 azimuths, 0, 10 and 30 degrees up), the far ring of english-oak seeds 1 to 3 stays inside the near tree's own
   change when turned 45 degrees (coverage 1.9 to 3.0 percent against 4.5 to 5.3, luminance 2.7 to 4.3 against 4.7 to
@@ -1751,6 +1761,7 @@ const beech = broadleafLevels('european-beech', {age: 'pole'});
 console.log(beech.canopy.length, beech.textures?.baseColor.width, beech.textures?.baseColor.height); // 3 512 1024
 console.log(beech.canopy[2].indices.length / 3, beech.trunk[2].indices.length / 3); // 192 100
 console.log(parseBroadleafKey('procedural:english-oak/old')?.age); // old
+console.log(oak.crown?.radius.length, oak.crown!.extinction > 0); // 2 true
 ```
 
 `BROADLEAF_SETTINGS` (`@margoengine/procedural/broadleaf-settings`) are the slider rows on the shared shape (species,

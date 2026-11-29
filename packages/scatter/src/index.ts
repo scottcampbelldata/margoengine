@@ -32,9 +32,17 @@ import {
   type MipChain,
 } from './maps.js';
 export type { ScatterImage, ScatterTextures } from './maps.js';
-import { leafStage, leafTransmittance, lightSide, translucencyShader } from './translucency.js';
+import {
+  crownLightStage,
+  crownLightValues,
+  leafStage,
+  leafTransmittance,
+  lightSide,
+  translucencyShader,
+} from './translucency.js';
 import { contactStages, contactValues } from './contact.js';
 export type { ScatterBase, ScatterCrown, ScatterSkyOcclusion } from './contact.js';
+export type { ScatterCrownLight } from './translucency.js';
 import { fadeCode, pixelFootprint, poseShader } from './pose.js';
 import { outsideLod } from './lod.js';
 
@@ -486,10 +494,15 @@ export class Scatter implements EnginePlugin {
   readonly count: number;
   /** The meshes' highest vertex in mesh units: the plant top `sway.height` defaults to. */
   protected meshTop = 0;
-  /** The lit material uniform's values: 7 vectors, 9 with `base` or `skyOcclusion` (10 with its `crown`). */
+  /**
+   * The lit material uniform's values: 7 vectors, 9 with `base` or `skyOcclusion` (10 with its `crown`), and one more
+   * after those with `crownLight`.
+   */
   private materialValues = new Float32Array(28);
   /** `base` and `skyOcclusion` as material[7] and [8]; undefined keeps the lit shader as it was. */
   private readonly contact?: Float32Array;
+  /** `crownLight` as the material vector after the contact ones; undefined keeps the lit shader as it was. */
+  private readonly crownLight?: Float32Array;
   private seconds = 0;
   private windClock = 0;
   /** The wind values (68-71) of the frame before the last drawn one, and whether a frame has been drawn since a reset. */
@@ -793,7 +806,9 @@ export class Scatter implements EnginePlugin {
     this.values[73] = sink;
     this.values[74] = Math.min(edgeShrink, lod[2]);
     this.contact = contactValues(options.base, options.skyOcclusion);
-    if (this.contact) this.materialValues = new Float32Array(28 + this.contact.length);
+    this.crownLight = crownLightValues(options.crownLight, this.leaf !== undefined);
+    const tail = (this.contact?.length ?? 0) + (this.crownLight?.length ?? 0);
+    if (tail) this.materialValues = new Float32Array(28 + tail);
     const { blades } = options;
     if (blades !== undefined) {
       if (typeof blades !== 'object' || blades === null)
@@ -1554,7 +1569,7 @@ export class Scatter implements EnginePlugin {
               'let direct=',
               'let direct=foliageTranslucency(normalize(i.normal)*select(-1.0,1.0,facing),v,l,1.0,i.transl)*i.color+',
             );
-        if (this.leaf) code = leafStage(code, this.leaf);
+        if (this.leaf) code = leafStage(code, this.leaf, this.crownLight !== undefined);
       }
       if (declarations !== undefined) {
         const captured = captureStage(code, declarations);
@@ -1576,6 +1591,13 @@ export class Scatter implements EnginePlugin {
           code,
           freeLocation(/struct Output \{[^}]+\}/.exec(code)?.[0] ?? ''),
           this.contact.length > 8,
+        );
+      // After the contact vectors, which their stage sizes the material array for.
+      if (lit && this.crownLight)
+        code = crownLightStage(
+          code,
+          freeLocation(/struct Output \{[^}]+\}/.exec(code)?.[0] ?? ''),
+          7 + (this.contact?.length ?? 0) / 4,
         );
       if (cover) {
         const covered = coverCode(
@@ -1602,6 +1624,7 @@ export class Scatter implements EnginePlugin {
     this.materialValues[21] = this.values[80]; // the pixel footprint, material[5].y
     this.materialValues.set(this.values.subarray(84, 88), 24); // the sway, material[6]
     if (this.contact) this.materialValues.set(this.contact, 28); // base and skyOcclusion, material[7] and [8]
+    if (this.crownLight) this.materialValues.set(this.crownLight, 28 + (this.contact?.length ?? 0));
     device.queue.writeBuffer(this.materialUniform!, 0, this.materialValues as Float32Array<ArrayBuffer>);
   }
   /** Core's frame uniform (camera, eye, unit light, radiance, ambient) for `camera` into `values`. */

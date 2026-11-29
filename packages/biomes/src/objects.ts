@@ -7,7 +7,13 @@
 import type { EngineKernel, Geometry, PbrMaterial } from '@margoengine/core';
 import type { Scatter } from '@margoengine/scatter';
 import type { ScatterTiles } from '@margoengine/scatter/tiles';
-import type { ScatterBase, ScatterSkyOcclusion, ScatterStateSource, ScatterTextures } from '@margoengine/scatter';
+import type {
+  ScatterBase,
+  ScatterCrownLight,
+  ScatterSkyOcclusion,
+  ScatterStateSource,
+  ScatterTextures,
+} from '@margoengine/scatter';
 import { fault, rangeError, typeError } from '../../shared/errors.js';
 import type { BiomePlacement, PlacedSpecies, PlacedTile } from './placement.js';
 import { captureScene } from '../../shared/scene-scope.js';
@@ -143,6 +149,13 @@ export interface BiomeMeshPart {
    * textures cut its leaf cards out.
    */
   readonly leafTransmission?: boolean | readonly [number, number, number];
+  /**
+   * The sun's beam a foliage part's leaves lose to their own crown before it shines through them, as
+   * `ScatterOptions.crownLight` of `@margoengine/scatter`: the crown's envelope about the tree's axis and its
+   * extinction. Only for cards that fill a crown, never single leaves or fronds; needs the leaf light on. Default none
+   * (the procedural broadleaves give their own, from `BroadleafLevels.crown`).
+   */
+  readonly crownLight?: ScatterCrownLight;
 }
 
 /**
@@ -438,6 +451,8 @@ type Part = {
   textures?: ScatterTextures;
   /** Scatter's `leafTransmission`: set for thin leaves without a cut-out texture, else scatter's default. */
   leafTransmission?: BiomeMeshPart['leafTransmission'];
+  /** Scatter's `crownLight`: a crown's own leaves between the sun and a leaf (the procedural broadleaves' cards). */
+  crownLight?: ScatterCrownLight;
   /**
    * The mean linear colour a textured part's image carries under its white `color` (a broadleaf's leaf atlas): the
    * seasons tint such a part by the ratio of the tinted mean to the mean, which is exact at the mean.
@@ -490,6 +505,7 @@ function partsOf(
       kind: part.kind,
       ...(part.textures ? { textures: part.textures } : {}),
       ...(part.leafTransmission !== undefined ? { leafTransmission: part.leafTransmission } : {}),
+      ...(part.crownLight ? { crownLight: part.crownLight } : {}),
     }));
   const name = key.startsWith('procedural:') ? key.slice(11) : key,
     chain = <T>(level: (detail: 0 | 1 | 2) => T) => OBJECT_LOD_DETAIL.map(level) as [T, T, T],
@@ -567,6 +583,9 @@ function partsOf(
               kind: 'foliage' as const,
               textures: levels.textures,
               mean: broadleaves.BROADLEAF_SPECIES[broadleaf.species].leaves,
+              // The crown's own leaves between the sun and a card: the shadow map's texels are wider than a crown
+              // (KB-SCATTER-LEAFBACKLIT1).
+              ...(levels.crown ? { crownLight: levels.crown } : {}),
             },
           ]
         : []),
@@ -968,6 +987,7 @@ export class BiomeObjects implements Disposable {
                 // A scanned part draws its own maps (base colour with a cut-out, normal, occlusion-roughness-metal).
                 ...(part.textures ? { textures: part.textures } : {}),
                 ...(part.leafTransmission !== undefined ? { leafTransmission: part.leafTransmission } : {}),
+                ...(part.crownLight ? { crownLight: part.crownLight } : {}),
                 ...this.#states(key, part.kind),
                 // A tree's canopy draws the trunk's objects: one set of records, culling and rings for both.
                 ...(list.length ? { share: list[0] } : {}),

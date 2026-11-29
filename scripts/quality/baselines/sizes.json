@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22447183,
+  "total": 22446793,
   "history": [
     {
       "date": "2026-10-24",
@@ -16746,6 +16746,12 @@
       "commit": "pending",
       "reason": "BREAK-04 point 3: station weather by CIPM-2007, banded ballistic coefficients and range cards, the rows web ballistic calculators read and print",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "scatter-crown-light",
+      "reason": "KB-SCATTER-LEAFBACKLIT1: Scatter's crownLight option, a crown's own leaves between the sun and a leaf card (ray to an ellipsoid envelope in the vertex stage, the card's own foliage mass and a per-card sunfleck sample in the fragment stage). Measured against this branch's base, gzip: scatter 33,723 to 34,637 B, ceiling 34,215 to 35,676 B (measured + max(3%, 256 B)). The stage edits the lit shader synchronously while Scatter builds its pipeline, as leafTransmission and the contact stages do, so a lazy entry would need a source object the caller imports (as states does) for one option of the biome forests' default trees. procedural/broadleaves (17,829 B) and biomes/objects (7,962 B) stay under their ceilings. Core and Stage are unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17644,6 +17650,7 @@
     "@margoengine/physics/gpu-rigid": 7992,
     "@margoengine/physics/granular-flow": 7219,
     "@margoengine/physics/granular-mpm": 7245,
+    "@margoengine/physics/gravity-current": 6111,
     "@margoengine/physics/groundwater": 9531,
     "@margoengine/physics/hydraulics": 7937,
     "@margoengine/physics/hydro": 27855,
@@ -17933,7 +17940,7 @@
     "@margoengine/save/scene-state": 1267,
     "@margoengine/save/signed": 2837,
     "@margoengine/save/slots": 6151,
-    "@margoengine/scatter": 36066,
+    "@margoengine/scatter": 35676,
     "@margoengine/scatter/attributes": 2319,
     "@margoengine/scatter/clearing-map": 1711,
     "@margoengine/scatter/foliage": 3502,
@@ -18807,7 +18814,6 @@
     "margoengine": 308,
     "margoengine/game": 946,
     "margoengine/viz": 800,
-    "margoengine/web": 577,
-    "@margoengine/physics/gravity-current": 6111
+    "margoengine/web": 577
   }
 }

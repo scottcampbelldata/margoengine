@@ -13381,12 +13381,16 @@ ANGERS 2003), the transmitted albedo held to 1 less the albedo. On by default fo
 state an `alphaCutoff` above 0, and for the biome shrubs, ferns and palm fronds; off for closed crown lobes, cone skirts,
 bark and stone. Not modelled: sky light through a leaf, thickness or per-species spectra (conifer needles take the
 broadleaf value), a leaf's own scattering lobe. Under `Shadows` a pixel still makes one lookup, offset toward the sun.
-Occlusion inside a crown finer than the shadow map resolves is not modelled, so with the sun behind a forest its crowns
-flatten (KB-SCATTER-LEAFBACKLIT1). On the WebGL2 layer (ANGLE D3D11, RTX A6000) a card reads the same levels as on
+Occlusion inside a crown finer than the shadow map resolves comes from `crownLight` where a crown gives its numbers
+(the procedural broadleaves): each card takes the lobe or none by the chance its line to the sun is open, through the
+crown envelope and its own foliage mass (KB-SCATTER-LEAFBACKLIT1); conifers, shrubs and single leaves take none. The
+far ring's boards read their plane's normal as a mass's way out. On the WebGL2 layer (ANGLE D3D11, RTX A6000) a card reads the same levels as on
 WebGPU (`packages/scatter/test/leaf-light.browser.mjs`); other ANGLE backends are not run.
 A shader whose plugin replaced core's `direct` draws none. Fixed for the scatter's life.
 Measured on the RTX A6000 (the biome look check's oak forest, median tree luma texture, floor 0.062): 0.0703 without
-shadows; under attached `Shadows` 0.0670 without the lobe and 0.0629 with it, so it still costs a little crown contrast.
+shadows; under attached `Shadows` 0.0670 without the lobe, 0.0629 with it and 0.0644 with `crownLight`, so it still
+costs a little crown contrast. With the sun behind the trees (-3, 5, -4, part of the check since KB-SCATTER-LEAFBACKLIT1)
+0.0697 without the lobe, 0.0606 with it and 0.0682 with `crownLight`.
 Judged by the shading normal instead, as it first was, it measured 0.0536. With the sun turned to face the camera
 (direction -3, 3, -5, not part of the check) the same forest measures 0.0617 without the lobe and 0.054 with it, while
 by eye the crowns read lit and parted rather than black. Leaf-scale self-shading inside a card, finer than a shadow map

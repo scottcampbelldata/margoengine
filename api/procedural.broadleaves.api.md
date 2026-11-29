@@ -15,6 +15,13 @@ export type BroadleafAge = 'sapling' | 'pole' | 'mature' | 'old';
 
 export type BroadleafCondition = 'live' | 'bare';
 
+export interface BroadleafCrownLight {
+    readonly height: number;
+    readonly radius: readonly [number, number];
+    readonly extinction: number;
+    readonly mass: number;
+}
+
 export interface BroadleafForm {
     readonly species: BroadleafSpecies;
     readonly age: number;
@@ -64,6 +71,7 @@ export interface BroadleafLevels {
     readonly form: BroadleafForm;
     readonly trunk: readonly [GeometryData, GeometryData, GeometryData];
     readonly canopy: readonly [GeometryData, GeometryData, GeometryData];
+    readonly crown?: BroadleafCrownLight;
     readonly textures?: {
         readonly uvs: readonly [Float32Array, Float32Array, Float32Array];
         readonly baseColor: BroadleafImage;
@@ -86,6 +94,7 @@ export interface BroadleafMesh {
     readonly limbs: number;
     readonly masses: number;
     readonly leafArea: number;
+    readonly crown?: BroadleafCrownLight;
     readonly distanceTests: number;
     readonly skeleton: Required<TreeMeshSkeleton>;
     readonly atlas: BroadleafImage;

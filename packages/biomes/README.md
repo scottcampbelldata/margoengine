@@ -326,7 +326,9 @@ On by default in `BiomeView`:
   grounds, turn mossy there; tree and shrub bark takes soil at the foot; canopy and understory trees keep
   `exp(-0.5 x stand cover)` of the sky's light at the ground line (cover 0.5 without a `stands` rule) and all of it
   from half their height up, and their foliage keeps `exp(-1.2)` of it at the crown's axis and all of it at the outer
-  tips. A tree's soil apron spreads with its crown. The terrain draws soil and contact shade around every stored trunk and stone (`view.groundContact`, a
+  tips. The procedural broadleaves (oak, beech, alder) also pass their crown to Scatter's `crownLight`, so with the
+  sun behind them a leaf glows only where its line to the sun through its own crown is open (KB-SCATTER-LEAFBACKLIT1);
+  a mesh part of your own takes one through `BiomeMeshPart.crownLight`. A tree's soil apron spreads with its crown. The terrain draws soil and contact shade around every stored trunk and stone (`view.groundContact`, a
   `TerrainGroundContact` of `@margoengine/terrain/ground-contact`). Your own meshes get an apron only when you add
   their footprints: `view.groundContact?.set('hut', [x, z, radius, 1])`.
 - `groundCover` (default on with `contact`, or `{ thin, shorten, reach }`, or false): grass and ferns thin out and

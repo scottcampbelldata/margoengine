@@ -639,6 +639,56 @@ shadows.add(plants);
 engine.start();
 ```
 
+### A crown's own leaves: `crownLight`
+
+The shadow map says which leaves the sun reaches, but its texels are often wider than a crown's foliage masses (the
+default `Shadows` of a landscape view: about a metre a texel over a 9 m oak). With the sun behind a forest every card
+on a crown's near side then glows and the crowns flatten (KB-SCATTER-LEAFBACKLIT1). `crownLight` gives the crown, so a
+card's leaf light is drawn only where the card's line to the sun is open:
+
+- `height`, `radius: [horizontal, vertical]`: an ellipsoid envelope about the instance's up axis, metres at scale 1.
+- `extinction`: G x clumping x leaf area density, per metre at scale 1 (0 to 100). Beer-Lambert's law over the path
+  from the vertex toward the sun inside the envelope, s, keeps exp(-extinction x s) of the beam (the turbid-medium crowns
+  of Norman and Welles 1983, Agronomy Journal 75(3), 481-488; Cescatti 1997, Ecological Modelling 101, 263-274). The
+  ray is turned into the instance's frame by the inverse of its yaw and tilt.
+- `mass` (default 0): the optical depth of one foliage mass along its diameter (0 to 20). A card's normal must be the
+  even blend of its face and the way out of its mass, as `@margoengine/procedural`'s broadleaf cards are; the way out is
+  then the face (from screen derivatives) mirrored about the normal, and a card on the far side of its mass from the
+  sun keeps exp(-mass x max(-out.l, 0)).
+
+The product is the gap probability, the chance the card's line to the sun is open (Nilson 1971, Agricultural
+Meteorology 8, 25-38). A leaf is in a sunfleck or not, so each card compares it with one number of its own (a hash of
+its normal and its instance's root, steady from frame to frame) and takes the whole lobe or none: the mean light is the
+probability's, and the crown keeps the contrast of lit and shaded leaves that a smooth exp() spreads into an even glow.
+The crown's numbers are no fitted strength: `BroadleafLevels.crown` (`@margoengine/procedural/broadleaves`) derives
+them from the drawn tree, and the biome forests pass them for their broadleaves. Leave it unset for single leaves,
+fronds and shrubs: they take no crown term. Needs `leafTransmission`. Fixed for the scatter's life; costs two varyings,
+a ray-ellipsoid test a vertex and a hash.
+
+```ts
+import { Engine, Geometry, PbrMaterial } from '@margoengine/core';
+import { Scatter } from '@margoengine/scatter';
+import { Shadows } from '@margoengine/shadows';
+import { broadleafLevels } from '@margoengine/procedural/broadleaves';
+const engine = await Engine.create(document.querySelector('canvas')!);
+const shadows = Shadows.attach(engine);
+const oak = broadleafLevels('english-oak', { age: 'pole' });
+const ring = (d: (typeof oak.canopy)[number]) => new Geometry(d.positions, d.normals, d.indices);
+const crowns = Scatter.attach(engine, [ring(oak.canopy[0]), ring(oak.canopy[1]), ring(oak.canopy[2])], {
+  count: 200,
+  material: new PbrMaterial({ color: '#ffffff' }),
+  textures: oak.textures,
+  crownLight: oak.crown,
+});
+shadows.add(crowns);
+engine.start();
+```
+
+Measured on the RTX A6000 (the biome look check's oak forest under a default `Shadows`, median tree luma texture,
+floor 0.062): with the sun behind the trees, direction (-3, 5, -4), 0.0606 with leaf light and 0.0682 with
+`crownLight` (0.0697 without leaf light); the default sun 0.0629 and 0.0644 (0.0670 without). A smooth exp() of the
+same depths measured 0.0611 backlit: Beer-Lambert's mean alone does not part the clusters.
+
 Sources: Habel, Kusternig and Wimmer, "Physically based real-time translucency for leaves" (Eurographics Symposium on
 Rendering 2007, 253-263, https://cg.tuwien.ac.at/research/publications/2007/Habel_2007_RTT); Wang, Wang, Dorsey, Yang,
 Guo and Shum, "Real-time rendering of plant leaves" (ACM Transactions on Graphics 24(3), 2005, 712-719,
