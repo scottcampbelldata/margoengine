@@ -4358,7 +4358,15 @@ its hand-off to BREAK-01 (it writes `ballistics:impacts`, 12-word rows, delivers
 and the debug view. Since 2026-11-29 `BallisticsSolver` flies the shots in a world: point masses by the flight law,
 ATMO-01's wind read from the boundary layer's samples field, FIRE-05's gun handing over its muzzle velocity, and a
 DYN-01 body with continuous collision given the air's drag through `bodyImpulses`, each with a coupling test
-(tests/coupling/ballistics.test.js); BREAK-04's point 4 waits only on the impact hand-off. `vfx/gunfire` reads this entry since 2026-11-29: its default oak is this `OAK`, and with
+(tests/coupling/ballistics.test.js). **Point 4 is met for both rows (2026-11-29, 3 of 8 each):** with `impacts` the
+solver casts each point mass's path through the kernel's colliders, the Metz and glance laws decide the strike, the
+momentum lost goes to the struck body through `bodyImpulses` at the point struck, the strike is a row of
+`ballistics:impacts` that the real BreakableSolver reads and breaks by, and its `fragments` field is read back so
+the pieces are struck as their parent's medium (tests/coupling/ballistics-impacts.test.js: the law's speed left,
+depth and glance reproduced in the world, momentum and angular momentum counted, effect both ways, 24/30/60 fps and
+snapshot, no energy gain over 5 to 900 m/s and 0.02 to 3 m, refusals). Targets carry real densities (white oak 760
+kg/m^3, limestone 2,600). Left for later pieces: tracked kernel bodies write no row, the ground plane takes no
+strike, EARTH-06's crater field. `vfx/gunfire` reads this entry since 2026-11-29: its default oak is this `OAK`, and with
 `ballistics` passed in its strikes take their depth, exit speed and glance from here (without it the glance is
 still gunfire's own 0.8 and 0.3 rule, since vfx does not import physics).
 

@@ -32,6 +32,7 @@ export {
   type Penetration,
   SETTLED_EARTH,
   medium,
+  passageTime,
   penetration,
   residualSpeed,
 } from './penetration.js';
@@ -43,5 +44,6 @@ export {
   type MuzzleSpeed,
   SHOT_LAYOUT,
   SHOT_WORDS,
+  type Target,
   type WindGrid,
 } from './solver.js';

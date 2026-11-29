@@ -13056,9 +13056,8 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   not import physics.
 - **`BallisticsSolver` (2026-11-29).** Enforced: 1 to 256 kinds of shot, 1 to 65,536 rows (default 256; a shot
   fired with every row in flight is refused), a wind grid of whole cells with spacings above 0, body rows inside
-  the world's. By method: a point mass is the flight law at the world's 60 Hz step and meets nothing but the
-  `ground` height (it ends where the chord of its last step crosses it; strikes on bodies are the impact
-  solver's, not built yet). A tracked kernel body takes the drag as one impulse a step at its centre of mass, exact
+  the world's. By method: a point mass is the flight law at the world's 60 Hz step and, without `impacts`, meets nothing but the
+  `ground` height (it ends where the chord of its last step crosses it; strikes on bodies are the next entry's). A tracked kernel body takes the drag as one impulse a step at its centre of mass, exact
   for a drag coefficient held through the step: against the flight law a 12-pounder ball slowed from 400 m/s for a
   second (through the speed of sound) differs by under 1% of the speed it lost. The air gives a tracked body no
   torque, lift or Magnus force, and its spin is the kernel's alone. From ATMO-01's field only the wind's
@@ -13066,6 +13065,25 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   air's density and temperature stay the standard atmosphere's. The solver keeps its shots in the world's
   first origin cell: a world that shifts its floating origin is not followed yet. `fire`, `fireGun`,
   `track` and `remove` are called between world steps.
-- **Not built yet:** the impact solver (`ballistics:impacts`), the Rust kernel for batches, the firing solution,
+- **Strikes in a world (`impacts`, 2026-11-29).** Enforced: `impacts` 1 to 65,536 ring rows and only with
+  `bodies: true`; a `Physics` at `world.add`; each target a body row and a medium (strength 0 to 1e10 Pa, inertia
+  term 1 to 1e5 kg/m^3); more strikes in one step than the ring holds are refused (a longer ring is the fix); a
+  striking speed over 1000 m/s is refused by the laws. By method: the step's path is cast as one straight chord (at
+  60 Hz and 450 m/s, 7.5 m; the path's curve inside a step is not followed), against colliders where the kernel's
+  last step left them; a shot is a point for the cast, so a ball misses what its centre misses by less than its
+  radius. The thickness in its way is summed along its line over the struck body's colliders, each taken as convex
+  (a hollow body is its walls; overlapping colliders count twice; the air between walls takes no speed); each
+  collider adds up to 0.2 mm. The shot is not turned by a perforation (it leaves along the line it came on), and a
+  lodged shot stays where it stopped in the world: it is not carried by the body. A glance is tried first at any
+  angle more than 0.01 degree off square, by the glance law's level deep surface: a plate thinner than the groove
+  the law ploughs still bounds the shot. The speeds are relative to the body's centre-of-mass velocity (its spin at
+  the point struck is not added). One strike is one ring row with the whole impulse, whatever the body's cells;
+  four strikes a step a shot at most, the rest of the step then waits for the next. Momentum is exact (the body
+  gains what the shot lost, f32 in the kernel); the energy word is the shot's loss of kinetic energy in the body's
+  frame. Not struck: the `ground` height (the shot ends there with no bound, crater or row), kernel bodies that
+  are `track`ed shots (the kernel's own contacts move them and no row is written), and sensors. A breakable's
+  pieces are targets only through the `fragments` field or `otherwise`. Oblique perforation of timber, plates and
+  pointed shot have no law here yet (above).
+- **Not built yet:** spall, holes and craters, the Rust kernel for batches, the firing solution,
   spin drift, the debug view and the example page.
-- **Size:** the entry is 7,243 B gzip (4,483 B before the solver). Core and Stage gain zero bytes.
+- **Size:** the entry is 9,259 B gzip (7,243 B before strikes, 4,483 B before the solver). Core and Stage gain zero bytes.

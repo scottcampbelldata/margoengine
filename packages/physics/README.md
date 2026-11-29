@@ -10395,6 +10395,48 @@ const [serial, , x, y] = shots.shotRows();
 console.log(serial, x.toFixed(0), y.toFixed(1)); // 1 369 21.7
 ```
 
+Strikes (terminal ballistics in a world). Make the solver with `bodies: true` and `impacts` (the rows of its
+`'<id>:impacts'` ring, 1 to 65,536) and add it with `{ physics, targets }`: each step a point mass's path is cast
+through the Physics' colliders, and where it meets a target (`{ body, medium }`, with `breakable: id` for a
+breakable; `otherwise` is the medium of every other body, default none: flown through) the laws above decide:
+
+- at a low angle the glance law (`ricochet`) may bound it off, at the speed and angle it gives;
+- otherwise the Metz law takes it through the stuff in its way along its line (summed over the body's colliders,
+  so a hollow hull is two walls): `residualSpeed` leaves it a speed on the far side after `passageTime`, or it
+  lodges at `penetration`'s depth and ends.
+
+The speeds are taken in the struck body's frame. The momentum the shot lost goes to the body through
+`bodyImpulses`, at the point struck (an off-centre hit turns it), and the strike is written to the ring in
+BREAK-01's layout (point, direction, impulse, energy lost, the shot's cross-section, body row, time, serial), which
+a `BreakableSolver` made with `[shots.impactsField]` reads and breaks by. Pass `fragments:
+breakable.fragmentsField` and the pieces of a broken target are struck as the stuff they were broken from.
+`impactRows()` reads the ring and `strikes` counts them. A shot that strikes flies the rest of the step from where
+the strike left it (four strikes a step at most).
+
+```ts
+import { Physics } from '@margoengine/physics';
+import { BallisticsSolver, OAK, ROUND_SHOT } from '@margoengine/physics/ballistics';
+import { BreakableSolver, BreakableWorld } from '@margoengine/physics/breakable';
+import { PhysicsWorld, RigidSolver } from '@margoengine/physics/world';
+
+await Physics.load();
+const physics = new Physics(null, { gravity: [0, 0, 0] });
+const breakables = new BreakableWorld(physics);
+// A 0.3 m oak wall (white oak with its water, 760 kg/m^3) 10 m from the gun.
+const wall = breakables.add(null, { size: [0.3, 2, 2], position: [10, 1.5, 0], density: 760, bondStrength: 40 });
+const ball = { mass: 5.58, diameter: 0.115, drag: ROUND_SHOT }; // a 12-pounder's round shot
+const shots = new BallisticsSolver('ballistics', { shots: [ball], bodies: true, impacts: 16 });
+const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity: [0, 0, 0] })
+  .add(new RigidSolver(), { physics })
+  .add(shots, { physics, targets: [{ body: wall.body!, medium: OAK, breakable: wall.id }] })
+  .add(new BreakableSolver([shots.impactsField]), { breakables })
+  .couple(['ballistics', 'rigid', 'breakable'], 'staggered');
+shots.fire(0, [0, 1.5, 0], [450, 0, 0]);
+world.advance(3);
+const [, , , , , vx] = shots.shotRows();
+console.log(shots.strikes, wall.broken, vx.toFixed(0)); // 1 true 325: through the wall, which broke
+```
+
 ## Natural lightning and thunder
 
 `LightningSolver` advances a single cloud-to-ground leader in the electric field above a flat plane or a sampled

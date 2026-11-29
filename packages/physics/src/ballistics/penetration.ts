@@ -68,6 +68,21 @@ export const CLAY: Medium = /* @__PURE__ */ metz('clay earth', 345000, 8e-5);
 /** Damp potter's clay (alpha 266,000, beta / alpha 0.00008). */
 export const POTTERS_CLAY: Medium = /* @__PURE__ */ metz("potter's clay", 266000, 8e-5);
 
+/**
+ * How long a ball takes to slow from `speed` to `left` (m/s, above 0 and no more than `speed`) in a medium, s: the
+ * law's dv/dt = -(A / m)(a + b v^2), integrated between the two speeds.
+ */
+export function passageTime(target: Medium, shot: Shot, speed: number, left: number): number {
+  const k = reach(shot, speed),
+    a = target.strength,
+    b = target.inertia;
+  if (!(left > 0 && left <= speed))
+    throw ballisticsError(`A speed left is ${left}; pass m/s above 0, no more than the striking speed.`);
+  if (!(a > 0)) return (1 / left - 1 / speed) / (k * b);
+  const s = Math.sqrt(b / a);
+  return (atan(speed * s) - atan(left * s)) / (k * Math.sqrt(a * b));
+}
+
 /** What a ball does in a medium deep enough to stop it. */
 export interface Penetration {
   /** How deep it goes, m, along its path from the face. */
