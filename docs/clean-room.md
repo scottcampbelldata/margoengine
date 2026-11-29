@@ -22910,3 +22910,22 @@ portrait's distance, so a cut drew a hard cap at the hairline and stubble as bri
 - Hair as a volume whose look is coverage times the fibre's scattering: Kajiya and Kay, "Rendering Fur with Three
   Dimensional Textures", SIGGRAPH 1989, https://doi.org/10.1145/74333.74361; the fibre lobes stay those of Marschner et
   al. 2003, d'Eon et al. 2011 and Chiang et al. 2016 cited above for `hair.ts`.
+
+## Sparse morph targets from file to GPU (`@margoengine/gltf` `sparseAccessor`, `@margoengine/animation` morph pass, 2026-11-29)
+
+A Character Creator head carries 395 morph targets over 230,909 welded vertices, of which a target moves a few
+thousand. Read dense, its deltas are 4.4 GB; read as the file stores them, about 200 MB.
+
+- Reading: Khronos Group, "glTF 2.0 Specification", section 3.6.2.3 (sparse accessors: strictly increasing indices,
+  values tightly packed, an accessor without a bufferView starting as zeros), 2021,
+  <https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#sparse-accessors>. `sparseAccessor` returns those rows as
+  stored and drops all-zero rows of any other accessor; Margo's own code.
+- Compared for the morph pass: T. Lorach, "DirectX 10 Blend Shapes: Breaking the Limits", GPU Gems 3, chapter 3,
+  Addison-Wesley 2007 (blend shapes as sparse per-target delta lists, applied a few targets per pass); N. Bell and
+  M. Garland, "Implementing sparse matrix-vector multiplication on throughput-oriented processors", SC '09, 2009,
+  <https://doi.org/10.1145/1654059.1654078> (the CSR scalar kernel: one thread per row walks that row's entries); Y.
+  Saad, "Iterative Methods for Sparse Linear Systems", 2nd edition, SIAM 2003, section 3.4 (compressed sparse row
+  storage), <https://doi.org/10.1137/1.9780898718003>. Taken: the blend is the product of a sparse vertices-by-targets
+  matrix and the weight vector, stored by vertex (CSR) so each GPU thread walks only its own vertex's entries, in
+  target order. Not taken: Lorach's per-target passes (one pass per few targets, and the sum order changes with the
+  active set). No companion code was opened. No engine source.

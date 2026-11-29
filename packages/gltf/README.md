@@ -1051,6 +1051,25 @@ const positions0 = model.asset.accessor(doc.meshes[0].primitives[0].attributes.P
 console.log(positions0.subarray(file * 3, file * 3 + 3), last.vertices.subarray(0, 3));
 ```
 
+#### Sparse accessors without densifying
+
+`asset.accessor(id)` returns every element, so a sparse morph target of a 230,000-vertex, 395-target face would become
+hundreds of megabytes of zeros per target. `asset.sparseAccessor(id, type)` returns only the rows that are not all zero
+(`rows`, ascending) and their values (`width` floats each): a sparse accessor without a bufferView, the layout glTF
+exporters write morph targets in, is read as stored; any other accessor is read whole and its zero rows dropped. It is
+not cached, so a morph pass can keep a face's deltas sparse from file to GPU.
+
+```ts
+import {loadGLTF} from 'margoengine/gltf/pbr';
+import {Engine} from 'margoengine/core';
+
+const engine = await Engine.create(document.querySelector<HTMLCanvasElement>('canvas')!);
+const model = await loadGLTF(engine, '/models/face.glb');
+const target = model.asset.doc.meshes![0].primitives[0].targets![0];
+const {count, rows, values} = model.asset.sparseAccessor(target.POSITION, 'VEC3');
+console.log(`${rows.length} of ${count} vertices move; the first by`, values.subarray(0, 3));
+```
+
 #### More than two UV sets
 
 A texture may read `TEXCOORD_0` to `TEXCOORD_3`, as Blender writes them for a material on its third or fourth UV map. Only a primitive whose material (or a `KHR_materials_variants` mapping) reads set 2 or 3 pays: it gets a second vertex buffer, `primitive.uvs`, four floats a vertex, and its own shader. A file that merely carries those attributes loads as before. The 80-byte vertex stays as it is.

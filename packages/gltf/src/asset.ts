@@ -758,28 +758,6 @@ export class GLTFAsset {
     if (cached) return cached;
     this.reserveDecodedBytes(count * width * 4);
     const output = new Float32Array(count * width);
-    // Element i lands at row i, or at row ids[i] for sparse values.
-    const read = (bytes: Uint8Array, offset: number, stride: number, n: number, ids?: number[]) => {
-      if (offset % size || stride % size || offset + (n - 1) * stride + width * size > bytes.length)
-        throw new RangeError(
-          'Invalid glTF accessor bounds/alignment; the file is not valid glTF 2.0, re-export it and check it with the glTF Validator',
-        );
-      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength),
-        type: number = def.componentType,
-        divisor = def.normalized ? (normalizers[type] ?? 1) : 0;
-      for (let i = 0; i < n; i++) {
-        const row = (ids ? ids[i] : i) * width;
-        for (let c = 0, at = offset + i * stride; c < width; c++, at += size) {
-          let value = readComponent(view, at, type);
-          if (divisor) value = Math.max(-1, value / divisor);
-          if (finite && !Number.isFinite(Math.fround(value)))
-            throw new RangeError(
-              'Non-finite glTF accessor; the file holds invalid numbers, re-export it and check it with the glTF Validator',
-            );
-          output[row + c] = value;
-        }
-      }
-    };
     if (def.bufferView !== undefined) {
       const v = entry(this.doc.bufferViews, def.bufferView, 'bufferView'),
         stride = integer(v.byteStride ?? size * width, 'stride', size * width);
@@ -787,7 +765,17 @@ export class GLTFAsset {
         throw new RangeError(
           'Invalid glTF stride/alignment; the file is not valid glTF 2.0, re-export it and check it with the glTF Validator',
         );
-      read(this.view(def.bufferView), integer(def.byteOffset ?? 0, 'accessor offset'), stride, count);
+      readElements(
+        def,
+        size,
+        width,
+        output,
+        this.view(def.bufferView),
+        integer(def.byteOffset ?? 0, 'accessor offset'),
+        stride,
+        count,
+        finite,
+      );
     } else {
       // glTF 2.0 section 3.6.2.1: an accessor without a bufferView starts as zeros, which sparse values may override.
       // A Draco-owned accessor is filled by the Draco decoder instead, and byteOffset needs a bufferView.
@@ -810,43 +798,144 @@ export class GLTFAsset {
         );
     }
     if (def.sparse) {
-      const sparse = def.sparse,
-        n = integer(sparse.count, 'sparse count', 1),
-        indices = sparse.indices,
-        values = sparse.values,
-        indexSize = COMPONENT_BYTES[indices?.componentType];
-      if (n > count || ![5121, 5123, 5125].includes(indices?.componentType))
-        throw new TypeError(
-          'Invalid glTF sparse indices; the file is not valid glTF 2.0, re-export it and check it with the glTF Validator',
-        );
-      const bytes = this.view(indices.bufferView),
-        at = integer(indices.byteOffset ?? 0, 'sparse offset');
-      if (
-        at % indexSize ||
-        at + n * indexSize > bytes.length ||
-        entry(this.doc.bufferViews, indices.bufferView, 'sparse indices').byteStride !== undefined ||
-        entry(this.doc.bufferViews, values?.bufferView, 'sparse values').byteStride !== undefined
-      )
-        throw new RangeError(
-          'Invalid sparse bounds/stride; the file is not valid glTF 2.0, re-export it and check it with the glTF Validator',
-        );
-      const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength),
-        ids: number[] = [];
-      let previous = -1;
-      for (let i = 0; i < n; i++) {
-        const p = at + i * indexSize,
-          id = indexSize === 1 ? v.getUint8(p) : indexSize === 2 ? v.getUint16(p, true) : v.getUint32(p, true);
-        if (id <= previous || id >= count)
-          throw new RangeError(
-            'Invalid sparse index order/bounds; the file is not valid glTF 2.0, re-export it and check it with the glTF Validator',
-          );
-        ids.push(id);
-        previous = id;
-      }
-      read(this.view(values.bufferView), integer(values.byteOffset ?? 0, 'sparse values offset'), size * width, n, ids);
+      const ids = this.sparseIds(def, count),
+        values = def.sparse.values;
+      readElements(
+        def,
+        size,
+        width,
+        output,
+        this.view(values.bufferView),
+        integer(values.byteOffset ?? 0, 'sparse values offset'),
+        size * width,
+        ids.length,
+        finite,
+        ids,
+      );
     }
     if (finite) this.cache.set(index, output);
     return output;
+  }
+  /**
+   * The accessor's elements that are not all zero, as row numbers (ascending) and their values (`width` floats each,
+   * normalized integers scaled). A sparse accessor without a bufferView (glTF 2.0 section 3.6.2.3, how morph targets
+   * are usually written) is read as stored, so a morph target of a 395-target face never becomes a dense array; its
+   * sparse values are kept even where they are zero. Any other accessor is read with {@link GLTFAsset.accessor} and its
+   * all-zero rows dropped. Not cached; a NaN or infinity throws.
+   */
+  sparseAccessor(id: unknown, type?: string): SparseValues {
+    const { def, size, width, count } = accessorLayout(this.doc, id, type);
+    if (def.bufferView === undefined && def.sparse && !def.byteOffset) {
+      const rows = Uint32Array.from(this.sparseIds(def, count)),
+        values = new Float32Array(rows.length * width),
+        sparse = def.sparse.values;
+      readElements(
+        def,
+        size,
+        width,
+        values,
+        this.view(sparse.bufferView),
+        integer(sparse.byteOffset ?? 0, 'sparse values offset'),
+        size * width,
+        rows.length,
+        true,
+      );
+      return { count, width, rows, values };
+    }
+    const dense = this.accessor(id, type),
+      kept: number[] = [];
+    for (let i = 0; i < count; i++)
+      for (let c = 0; c < width; c++)
+        if (dense[i * width + c] !== 0) {
+          kept.push(i);
+          break;
+        }
+    const rows = Uint32Array.from(kept),
+      values = new Float32Array(rows.length * width);
+    rows.forEach((row, i) => values.set(dense.subarray(row * width, row * width + width), i * width));
+    return { count, width, rows, values };
+  }
+  /** A sparse accessor's indices, checked: strictly increasing, below `count`, tightly packed and in bounds. */
+  private sparseIds(def: GLTFAccessorDef, count: number): number[] {
+    const sparse = def.sparse!,
+      n = integer(sparse.count, 'sparse count', 1),
+      indices = sparse.indices,
+      values = sparse.values,
+      indexSize = COMPONENT_BYTES[indices?.componentType];
+    if (n > count || ![5121, 5123, 5125].includes(indices?.componentType))
+      throw new TypeError(
+        'Invalid glTF sparse indices; the file is not valid glTF 2.0, re-export it and check it with the glTF Validator',
+      );
+    const bytes = this.view(indices.bufferView),
+      at = integer(indices.byteOffset ?? 0, 'sparse offset');
+    if (
+      at % indexSize ||
+      at + n * indexSize > bytes.length ||
+      entry(this.doc.bufferViews, indices.bufferView, 'sparse indices').byteStride !== undefined ||
+      entry(this.doc.bufferViews, values?.bufferView, 'sparse values').byteStride !== undefined
+    )
+      throw new RangeError(
+        'Invalid sparse bounds/stride; the file is not valid glTF 2.0, re-export it and check it with the glTF Validator',
+      );
+    const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength),
+      ids: number[] = [];
+    let previous = -1;
+    for (let i = 0; i < n; i++) {
+      const p = at + i * indexSize,
+        id = indexSize === 1 ? v.getUint8(p) : indexSize === 2 ? v.getUint16(p, true) : v.getUint32(p, true);
+      if (id <= previous || id >= count)
+        throw new RangeError(
+          'Invalid sparse index order/bounds; the file is not valid glTF 2.0, re-export it and check it with the glTF Validator',
+        );
+      ids.push(id);
+      previous = id;
+    }
+    return ids;
+  }
+}
+/** An accessor's non-zero elements, from {@link GLTFAsset.sparseAccessor}. */
+export interface SparseValues {
+  /** Elements of the accessor, zeros included. */
+  count: number;
+  /** Floats per element (3 for VEC3). */
+  width: number;
+  /** Row numbers of the kept elements, ascending. */
+  rows: Uint32Array;
+  /** `width` floats per kept element, in the order of `rows`. */
+  values: Float32Array;
+}
+type GLTFAccessorDef = ReturnType<typeof accessorLayout>['def'];
+/** Reads `n` elements of an accessor into `output`: element i lands at row i, or at row ids[i] for sparse values. */
+function readElements(
+  def: GLTFAccessorDef,
+  size: number,
+  width: number,
+  output: Float32Array,
+  bytes: Uint8Array,
+  offset: number,
+  stride: number,
+  n: number,
+  finite: boolean,
+  ids?: readonly number[],
+): void {
+  if (offset % size || stride % size || offset + (n - 1) * stride + width * size > bytes.length)
+    throw new RangeError(
+      'Invalid glTF accessor bounds/alignment; the file is not valid glTF 2.0, re-export it and check it with the glTF Validator',
+    );
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength),
+    type: number = def.componentType,
+    divisor = def.normalized ? (normalizers[type] ?? 1) : 0;
+  for (let i = 0; i < n; i++) {
+    const row = (ids ? ids[i] : i) * width;
+    for (let c = 0, at = offset + i * stride; c < width; c++, at += size) {
+      let value = readComponent(view, at, type);
+      if (divisor) value = Math.max(-1, value / divisor);
+      if (finite && !Number.isFinite(Math.fround(value)))
+        throw new RangeError(
+          'Non-finite glTF accessor; the file holds invalid numbers, re-export it and check it with the glTF Validator',
+        );
+      output[row + c] = value;
+    }
   }
 }
 function ktxSources(doc: GLTFDocument): Set<number> {

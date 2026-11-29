@@ -167,6 +167,7 @@ class GLTFAsset {
     prepareMeshopt(): Promise<void>;
     decode(signal?: AbortSignal): Promise<void>;
     accessor(id: unknown, type?: string, finite?: boolean): Float32Array;
+    sparseAccessor(id: unknown, type?: string): SparseValues;
 }
 
 interface GLTFBuffer extends GLTFProperty<GLTFBufferExtensions> {
@@ -551,6 +552,13 @@ class PBRInstances {
     get layout(): GPUVertexBufferLayout;
     shader(code: string): string;
     bounds(node: ArrayLike<number>, vertices: Float32Array, out: Float32Array): void;
+}
+
+interface SparseValues {
+    count: number;
+    width: number;
+    rows: Uint32Array;
+    values: Float32Array;
 }
 
 interface TextureTransform {

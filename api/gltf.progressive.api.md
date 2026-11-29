@@ -367,6 +367,7 @@ class GLTFAsset {
     prepareMeshopt(): Promise<void>;
     decode(signal?: AbortSignal): Promise<void>;
     accessor(id: unknown, type?: string, finite?: boolean): Float32Array;
+    sparseAccessor(id: unknown, type?: string): SparseValues;
 }
 
 interface GLTFBuffer extends GLTFProperty<GLTFBufferExtensions> {
@@ -1350,6 +1351,13 @@ interface ShadowCasterRecord {
     clipHardware?: boolean;
     surfaceClip?: GPUBufferBinding;
     dynamic: boolean;
+}
+
+interface SparseValues {
+    count: number;
+    width: number;
+    rows: Uint32Array;
+    values: Float32Array;
 }
 
 interface StaticBatch {

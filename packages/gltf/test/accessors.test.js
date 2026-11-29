@@ -262,3 +262,48 @@ test('an accessor without a bufferView decodes as zeros, plus its sparse values 
     assertSameBytes(model.asset.accessor(1), new Float32Array(9));
     assertSameBytes(model.asset.accessor(2), Float32Array.of(0, 0, 0, 0, -0, -0.5, 0, 0, 0));
   }));
+
+// A 395-target face's morph targets were densified by `accessor()` (several GB for one head); `sparseAccessor` reads a
+// sparse accessor's rows as stored, and drops all-zero rows of any other.
+test('sparseAccessor reads sparse rows as stored and keeps only the non-zero rows of a dense accessor', () =>
+  headlessModels(async () => {
+    const bin = new Uint8Array(52);
+    bin.set(new Uint8Array(Float32Array.of(0, 0, 0, 1, 0, 0, 0, 1, 0).buffer), 0);
+    bin[36] = 1;
+    bin.set(new Uint8Array(Float32Array.of(0, -0, -0.5).buffer), 40);
+    const delta = { componentType: 5126, count: 3, type: 'VEC3' },
+      sparse = { count: 1, indices: { bufferView: 1, componentType: 5121 }, values: { bufferView: 2 } },
+      doc = {
+        asset: { version: '2.0' },
+        scene: 0,
+        scenes: [{ nodes: [0] }],
+        nodes: [{ mesh: 0 }],
+        meshes: [{ primitives: [{ attributes: { POSITION: 0 }, targets: [{ POSITION: 1 }, { POSITION: 2 }] }] }],
+        accessors: [
+          { ...delta, bufferView: 0, min: [0, 0, 0], max: [1, 1, 0] },
+          { ...delta, min: [0, 0, 0], max: [0, 0, 0] },
+          { ...delta, min: [0, 0, -0.5], max: [0, 0, 0], sparse },
+          // A dense base with a sparse override: read whole, then its zero rows dropped.
+          { ...delta, bufferView: 0, min: [0, 0, -0.5], max: [1, 1, 0], sparse },
+        ],
+        bufferViews: [
+          { buffer: 0, byteOffset: 0, byteLength: 36 },
+          { buffer: 0, byteOffset: 36, byteLength: 1 },
+          { buffer: 0, byteOffset: 40, byteLength: 12 },
+        ],
+        buffers: [{ byteLength: 52 }],
+      },
+      model = await parseGLTFAsync(await headless(), doc, { buffers: [bin] }),
+      read = (id) => {
+        const { count, width, rows, values } = model.asset.sparseAccessor(id, 'VEC3');
+        return { count, width, rows: [...rows], values };
+      };
+    assert.deepEqual(read(0), { count: 3, width: 3, rows: [1, 2], values: Float32Array.of(1, 0, 0, 0, 1, 0) });
+    assert.deepEqual(read(1), { count: 3, width: 3, rows: [], values: new Float32Array() });
+    const stored = read(2);
+    assert.deepEqual(stored.rows, [1]);
+    assertSameBytes(stored.values, Float32Array.of(0, -0, -0.5));
+    assert.deepEqual(read(3).rows, [1, 2]);
+    assertSameBytes(read(3).values, Float32Array.of(0, -0, -0.5, 0, 1, 0));
+    assert.throws(() => model.asset.sparseAccessor(2, 'VEC2'), /accessor type/);
+  }));
