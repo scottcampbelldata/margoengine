@@ -1479,15 +1479,72 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   else, so no check passes without the media it asked for; `inMedia` runs a step on Firefox in a browser opened so.
   viewcube and the orrery use it.
 - **Regression:** tests/media.test.js (fails without the module); viewcube passes on native Firefox 161.0 and Edge,
-  the orrery on Edge. Open: the other checks that call emulateMedia (examples/gameplay-sandbox/test/shared.browser.mjs examples/gameplay-sandbox/verify.mjs scripts/modern-extension-tests.js scripts/modern-grass-tests.js scripts/test-afterlight-streaming.js scripts/test-earth-streaming.js scripts/trace-afterlight-startup.js) now fail on Firefox with that message
-  until each opens its browser with `media`. `check:views` shows its demos through `inMedia` (2026-11-29) and passes on
-  native Firefox 161.0 and Edge. Each script still listed also uses phone emulation or a DevTools session.
-  physics floating-example, sciviz spec-demos and water buoyancy-example open with `media` (2026-11-29); floating passes
-  on Firefox and Edge, buoyancy on Edge. storm-light runs its reduced-motion step through `inMedia` (2026-11-29): it passes on Edge
-  and in 2 of 3 runs on Firefox; the third failed on a page error "NetworkError when attempting to fetch resource." (the
-  start page's downloads cut off, fixed below, KB-FF-NAVFETCH1). On Firefox, buoyancy, now really paused, fails "the shared sea and loaded raft
-  move in the rendered scene": the raft's state moves but the screenshot two frames after the seek shows no change
-  (suspected: Firefox presents a WebGPU frame only after its 100 ms completion poll, KB-FF-POLL1; not yet measured).
+  the orrery on Edge. `check:views` shows its demos through `inMedia` (2026-11-29) and passes on native Firefox 161.0
+  and Edge. physics floating-example, sciviz spec-demos and water buoyancy-example open with `media` (2026-11-29).
+  storm-light runs its reduced-motion step through `inMedia` (2026-11-29). The last callers followed on 2026-11-29:
+  modern-extension and modern-grass tests through `inMedia`; the afterlight, earth and gameplay-sandbox checks and the
+  afterlight tracer launch with Firefox's reduced-motion setting. tests/media.test.js now fails any script that calls
+  emulateMedia without one of these routes (gameplay-sandbox verify.mjs and the PDF printer drive Chromium alone).
+  These checks still stop elsewhere, so not every changed step has run end to end: KB-FF-TOUCH1,
+  KB-DEMO-STREAMCHECKS1 and KB-EXTDEMO-FACE1. Context options are a separate hole: KB-FF-MEDIA2.
+
+### Open 2026-11-29: the extension demo check fails before its end on Edge and Firefox (KB-EXTDEMO-FACE1, scripts; found by lane D)
+
+- **Repro:** main 1da619dbec, built, `node scripts/modern-extension-tests.js` (in `modern:test:extensions`): Edge 158
+  fails "Reset view did not restore the camera" (1 !== 0); native Firefox 161.0 fails earlier, "Neutral preset did not
+  reset the face" (1 !== 0). One run each, with other GPU work on the PC. Both are before the reduced-motion step.
+- **Cause:** not traced. Each compares two canvas screenshots byte for byte.
+
+### Open 2026-11-29: the eruption film builds a shader Firefox would refuse (KB-WEATHER-ERUPTIONCONSTLET1, weather or materials; found by KB5076)
+
+- **Repro:** native Firefox 161.0, fresh build of main 1da619dbec, `weather/test:gpu:eruption-film`: the film passes its
+  assertions and the close fails on the WGSL guard: module fb229bba4b44 line 95, `let mr=vec4f(1);` in a module with
+  overrides (KB-FF-CONSTLET1's shape).
+- **Cause:** not traced. materials' bare shader already writes this read as a `const` (KB-FF-CONSTLET2), so another
+  path builds this module.
+
+### Open 2026-11-29: Firefox ignores reducedMotion and colorScheme on a new browser context (KB-FF-MEDIA2, scripts; found by KB5076)
+
+- **Repro:** native Firefox 161.0, `browser.newContext({ reducedMotion: 'reduce' })`: matchMedia still reports no
+  preference, with no error.
+- **Cause:** the same as KB-FF-MEDIA1; the context option has no route over WebDriver BiDi, and only the page
+  openBrowser makes refuses it.
+- **Open:** scripts that pass it to newContext (modern-grass phone context, creative test-browser,
+  msaa-blend-repeat-check, test-boulder-browser, visual-regression, visual-compat-pages, web-demos still-frame and
+  controls) get the setting on Firefox only when the browser was launched with it. The fix is a refusal in
+  launchBrowser's Firefox contexts plus launch settings in each of these.
+
+### Open 2026-11-29: phone emulation and two-finger input have no route on the shipped Firefox (KB-FF-TOUCH1, scripts; found by KB5076)
+
+- **Repro:** native Firefox 161.0, `newContext({ isMobile: true, hasTouch: true })`: `(pointer: coarse)` is false and
+  `maxTouchPoints` 0; viewport, device pixel ratio and user agent are honoured. `node scripts/modern-grass-tests.js`
+  stops at the phone pinch: "CDP session is only available in Chromium".
+- **Cause:** below Margo: Playwright's BiDi route has no phone emulation, and the pinch and the sandbox's touch look
+  stick are driven through the Chrome DevTools protocol.
+- **Open:** those two touch steps need a Firefox input route (WebDriver BiDi input.performActions with touch pointers,
+  which Playwright does not expose). Neither check is in a release chain. modern-grass passes on Edge 158.
+
+### Open 2026-11-29: the afterlight and earth streaming checks no longer match their demos (KB-DEMO-STREAMCHECKS1, scripts; found by KB5076)
+
+- **Repro:** Edge 158 and Firefox 161: `node scripts/test-earth-streaming.js` fails "'mobile' !== 'preview'";
+  `node scripts/test-afterlight-streaming.js` fails "'100000' !== '1000000'". With the desktop modes asking for
+  `?quality=high`, earth then fails "Atomic upgrade changed the final full-map rendering" and afterlight
+  "256 !== 64" on its water segments.
+- **Cause:** partly known: a page that has measured nothing starts on the light quality tier (@margoengine/quality),
+  and neither check asks for the full one. The two later differences are not yet traced.
+- **Also:** native Firefox 161.0, `examples/gameplay-sandbox` `node test/shared.browser.mjs` fails "1 !== 2" on the
+  phone page's effective device pixel ratio (line 177); not yet run on Edge.
+- **Open:** neither streaming script is named by any package.json script, so no gate ran them (the sandbox check is
+  its package's `test:browser`). Trace the differences, then add the checks to a chain.
+
+### Open 2026-11-29: the buoyancy check once saw no picture change after a seek on Firefox (KB-FF-BUOYSEEK1, water test; found by KB5076)
+
+- **Repro:** native Firefox 161.0, `node packages/water/test/buoyancy-example.browser.mjs`, once on 2026-11-29: "the
+  shared sea and loaded raft move in the rendered scene": the raft's state moved, the screenshot two frames after the
+  seek did not.
+- **Measured since:** on a fresh build of main 1da619dbec the check passed 3 of 3 times; a probe saw the picture follow
+  the seek within 2 frames (78 ms, 776,354 pixels changed), while the first 2 frames after ready took 5 s.
+- **Cause:** not known. Not reproduced.
 
 ### Fixed 2026-11-29: the viewcube check read the Home view mid-animation (KB-VIEWCUBE-SETTLE1, viewcube test; found by KB5076)
 

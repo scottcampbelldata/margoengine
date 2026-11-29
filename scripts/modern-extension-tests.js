@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { build } from 'vite';
 import { openBrowser } from './browser.js';
+import { inMedia } from './support/media.js';
 import { animatedTriangle } from '../tests/support/gltf-pbr-fixture.js';
 import { decodePNG } from '../tests/support/png.js';
 import { downloadAllowed, pinnedFiles } from './support/pinned-files.mjs';
@@ -27,6 +28,24 @@ const [robot] = await pinnedFiles(
 );
 assets.robot = robot;
 const demos = { helmet: 'flight-helmet', robot: 'robot-expressive', character: 'character-animation' };
+const errors = [];
+/** A second browser showing `demo` with `media`, for the browser that cannot change it on a running page. */
+async function openDemo(demo, media) {
+  const other = await openBrowser({ startPath: '/tests/modern-extension.html', port: 'free', media });
+  try {
+    other.page.on('pageerror', (e) => errors.push(e.message));
+    other.page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+    for (const [name, url] of Object.entries(urls))
+      await other.page.route(url, (route) => route.fulfill({ body: assets[name], contentType: 'model/gltf-binary' }));
+    const origin = `http://127.0.0.1:${other.server.config.server.port}`;
+    await other.page.goto(`${origin}/examples/${demo}.html?quality=high`);
+    await other.page.waitForFunction(() => document.querySelector('#viewport').dataset.ready === 'true');
+    return other;
+  } catch (error) {
+    await other.close();
+    throw error;
+  }
+}
 async function assertRobotMobileLayout(page) {
   const layout = await page.evaluate(() => {
     const scene = document.querySelector('#viewport').getBoundingClientRect(),
@@ -65,8 +84,7 @@ for (const demo of Object.values(demos)) {
   );
 }
 const browser = await openBrowser({ startPath: '/tests/modern-extension.html' }),
-  { page, hardware } = browser,
-  errors = [];
+  { page, hardware } = browser;
 page.on('pageerror', (e) => errors.push(e.message));
 page.on('console', (m) => {
   if (m.type() === 'error' || /Error while parsing|Invalid .*Pipeline|ValidationError/.test(m.text()))
@@ -404,18 +422,23 @@ try {
       await frame();
       const full = (await clock()) - resumed;
       assert.ok(Math.abs(full - 0.05) < 1e-3, 'Playback speed did not scale animation time: ' + full);
-      await page.emulateMedia({ reducedMotion: 'reduce' });
-      await frame();
-      await page.locator('#clip').selectOption({ label: 'Walking' });
-      assert.equal(
-        await page.locator('#pause').getAttribute('aria-pressed'),
-        'true',
-        'Clip switching ignored reduced motion',
+      // Under reduced motion: this page, emulated, or on Firefox a browser opened with the setting (KB-FF-MEDIA1).
+      await inMedia(
+        browser,
+        { reducedMotion: 'reduce' },
+        (media) => openDemo(demo, media),
+        async (still) => {
+          const playing = still.locator('#pause');
+          if ((await playing.getAttribute('aria-pressed')) === 'true') await playing.click();
+          assert.equal(await playing.getAttribute('aria-pressed'), 'false', 'Playback did not resume');
+          await still.locator('#clip').selectOption({ label: 'Walking' });
+          assert.equal(await playing.getAttribute('aria-pressed'), 'true', 'Clip switching ignored reduced motion');
+          await still.locator('#expression').selectOption({ label: 'Surprised' });
+          await still.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+          await still.screenshot({ path: 'test-results/' + name + '-studio.png' });
+        },
       );
-      await preset.selectOption({ label: 'Surprised' });
-      await frame();
-      await page.screenshot({ path: 'test-results/' + name + '-studio.png' });
-      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      if (hardware.browserName !== 'firefox') await page.emulateMedia({ reducedMotion: 'no-preference' });
     }
     await page.locator('canvas').screenshot({ path: 'test-results/' + name + '-demo.png' });
     const canvas = page.locator('canvas');

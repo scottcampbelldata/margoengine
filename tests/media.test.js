@@ -6,6 +6,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { firefoxMediaPrefs, firefoxEmulateMedia, inMedia, FIREFOX_MEDIA_PREFS } from '../scripts/support/media.js';
 
 test("media maps to Firefox's settings, and anything else is refused with a fix", () => {
@@ -68,4 +70,26 @@ test('the views check shows its demos under reduced motion on every route', () =
   const source = readFileSync(new URL('../scripts/test-views-browser.mjs', import.meta.url), 'utf8');
   assert.doesNotMatch(source, /\.emulateMedia\(/);
   assert.match(source, /await inMedia\(\s*\{ page, hardware \},\s*\{ reducedMotion: 'reduce' \}/);
+});
+
+// KB-FF-MEDIA1: the shipped Firefox cannot change a page's media features once it runs, and a page opened outside
+// openBrowser ignores emulateMedia without a word. A script that emulates them takes one of the routes that work there.
+const CHROMIUM_ONLY = new Set([
+  'examples/gameplay-sandbox/verify.mjs', // drives a Chrome DevTools session
+  'scripts/whitepaper-pdf.mjs', // prints to PDF
+  'scripts/browser.js', // openBrowser itself
+  'scripts/support/media.js',
+]);
+test('every script that emulates media features has a route for the shipped Firefox', () => {
+  const root = fileURLToPath(new URL('..', import.meta.url)),
+    files = execFileSync('git', ['grep', '-l', '\.emulateMedia(', '--', '*.js', '*.mjs', ':!tests/*.test.js'], {
+      cwd: root,
+      encoding: 'utf8',
+    })
+      .split('\n')
+      .filter((file) => file && !CHROMIUM_ONLY.has(file));
+  assert.ok(files.length >= 5, files.join());
+  const route = /\binMedia\(|\bfirefoxMediaPrefs\(|\bmedia: (?:\{ reducedMotion|media\b)|browserName !== 'firefox'/;
+  const without = files.filter((file) => !route.test(readFileSync(new URL(`../${file}`, import.meta.url), 'utf8')));
+  assert.deepEqual(without, [], 'open these with openBrowser({ media }), inMedia or firefoxMediaPrefs');
 });

@@ -8,6 +8,7 @@ import { noFileWatcher } from './support/no-file-watcher.js';
 import { installStartupApiTrace } from './support/afterlight-startup-api-trace.js';
 import { installDemoLoadAudit } from './demo-load-audit.js';
 import { launchBrowser } from './lib/browser.mjs';
+import { firefoxMediaPrefs } from './support/media.js';
 import { closeAll } from './support/shutdown.mjs';
 
 function installResourceAudit() {
@@ -114,7 +115,8 @@ if (!process.argv.includes('--run')) {
       server: { host: '127.0.0.1', port: 5231, strictPort: true, watch: null },
     });
     await server.listen();
-    browser = await launchBrowser({ headless: true });
+    // The shipped Firefox takes reduced motion from its launch settings alone (KB-FF-MEDIA1).
+    browser = await launchBrowser({ headless: true, firefoxUserPrefs: firefoxMediaPrefs({ reducedMotion: 'reduce' }) });
     for (const mode of report.profile.contexts) {
       const context = await browser.newContext({ viewport: { width: 1432, height: 768 }, deviceScaleFactor: 2 });
       let release,

@@ -7,7 +7,12 @@ import { decodePNG } from '../tests/support/png.js';
 import { expect } from '@playwright/test';
 
 const url = 'http://127.0.0.1:5199/packages/creative/examples/earth/';
-const browser = await openBrowser({ startPath: '/packages/creative/examples/earth/', port: 5199 });
+// The shipped Firefox takes reduced motion from its launch settings alone (KB-FF-MEDIA1).
+const browser = await openBrowser({
+  startPath: '/packages/creative/examples/earth/',
+  port: 5199,
+  media: { reducedMotion: 'reduce' },
+});
 const native = browser.page.context().browser(),
   results = [],
   fullImages = [];

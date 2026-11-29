@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { launchBrowser } from '../../../scripts/lib/browser.mjs';
 import { closeAll } from '../../../scripts/support/shutdown.mjs';
+import { firefoxMediaPrefs } from '../../../scripts/support/media.js';
 
 const root = resolve(import.meta.dirname, '..'),
   output = resolve(root, '../../test-results/gameplay-sandbox/shared-modules');
@@ -18,6 +19,8 @@ const server = await preview({
 const origin = new URL(server.resolvedUrls.local[0]).origin;
 const browser = await launchBrowser({
   headless: true,
+  // The shipped Firefox takes reduced motion from its launch settings alone (KB-FF-MEDIA1).
+  firefoxUserPrefs: firefoxMediaPrefs({ reducedMotion: 'reduce' }),
   args: process.env.BROWSER_ARGS ? JSON.parse(process.env.BROWSER_ARGS) : ['--enable-unsafe-webgpu'],
 });
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 } }),

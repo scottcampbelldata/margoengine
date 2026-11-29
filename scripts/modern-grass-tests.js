@@ -3,6 +3,7 @@ import { speedEnabled, deferSpeed } from './support/speed-phase.mjs';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { openBrowser } from './browser.js';
+import { inMedia } from './support/media.js';
 import { percentile } from './lib/percentile.mjs';
 import { build } from 'vite';
 
@@ -517,94 +518,111 @@ try {
     document.getElementById('settings').scrollTop = 0;
   });
   await page.screenshot({ path: 'test-results/modern-windy-meadow.png' });
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.reload();
-  await page.locator('#viewport[data-ready=true]').waitFor();
-  assert.equal(await page.getByRole('button', { name: 'Resume motion' }).getAttribute('aria-pressed'), 'true');
-  assert.equal(await page.evaluate(() => meadowAudit.grass[59]), 0);
-  await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pagehide')));
-  assert.equal(await page.evaluate(() => meadowAudit.live.size), 0, 'Desktop teardown leaked GPU resources');
+  // Under reduced motion: this page, emulated and reloaded, and a phone context beside it; on Firefox both run in a
+  // browser opened with the setting, which a running page cannot change (KB-FF-MEDIA1).
+  const meadow = 'examples/windy-meadow.html';
+  const openStill = async (media) => {
+    const other = await openBrowser({ startPath: '/tests/modern-extension.html', port: 'free', media });
+    try {
+      other.page.on('pageerror', (e) => errors.push(e.message));
+      other.page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+      await other.page.addInitScript(instrumentMeadow);
+      await other.page.goto(`http://127.0.0.1:${other.server.config.server.port}/${meadow}?quality=high`);
+      return other;
+    } catch (error) {
+      await other.close();
+      throw error;
+    }
+  };
+  await inMedia(browser, { reducedMotion: 'reduce' }, openStill, async (still) => {
+    await still.reload();
+    await still.locator('#viewport[data-ready=true]').waitFor();
+    assert.equal(await still.getByRole('button', { name: 'Resume motion' }).getAttribute('aria-pressed'), 'true');
+    assert.equal(await still.evaluate(() => meadowAudit.grass[59]), 0);
+    await still.evaluate(() => dispatchEvent(new PageTransitionEvent('pagehide')));
+    assert.equal(await still.evaluate(() => meadowAudit.live.size), 0, 'Desktop teardown leaked GPU resources');
 
-  const mobileContext = await page
-    .context()
-    .browser()
-    .newContext({
-      viewport: { width: 390, height: 844 },
-      deviceScaleFactor: 3,
-      isMobile: true,
-      hasTouch: true,
-      userAgent:
-        'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1',
-      reducedMotion: 'reduce',
-    });
-  try {
-    await mobileContext.addInitScript(instrumentMeadow);
-    const mobile = await mobileContext.newPage();
-    mobile.on('pageerror', (e) => errors.push(e.message));
-    mobile.on('console', (m) => {
-      if (m.type() === 'error' || /ValidationError|Invalid .*Pipeline/.test(m.text())) errors.push(m.text());
-    });
-    await mobile.goto('http://127.0.0.1:5193/examples/windy-meadow.html');
-    await mobile.locator('#viewport[data-ready=true]').waitFor();
-    const quality = await mobile.evaluate(() => ({
-      textures: meadowAudit.textures,
-      samples: meadowAudit.samples,
-      blades: meadowAudit.grass[61],
-      open: document.getElementById('settings').open,
-      dpr: document.querySelector('canvas').width / innerWidth,
-      overflow: document.documentElement.scrollWidth > innerWidth,
-      panel: document.querySelector('aside').getBoundingClientRect().height,
-      label: document.querySelector('#quality').textContent,
-    }));
-    assert.equal(quality.blades, 35000);
-    assert(!quality.open && !quality.overflow && quality.panel < 844 / 2);
-    assert(!quality.textures.includes(4) && !quality.samples.includes(4));
-    assert.equal(quality.dpr, 1, 'The phone quality tier renders at DPR 1');
-    assert.equal(quality.label, 'Mobile · 1× MSAA · DPR capped at 1', 'Phone label matches the rendered quality');
-    await mobile.getByText('Shape the meadow', { exact: true }).click();
-    await mobile.locator('#density').selectOption('100000');
-    assert.equal(await mobile.evaluate(() => meadowAudit.grass[61]), 100000);
-    await mobile.locator('#density').selectOption('35000');
-    await mobile.getByText('Shape the meadow', { exact: true }).click();
-    await mobile.screenshot({ path: 'test-results/modern-windy-meadow-mobile.png' });
-    const before = await mobile.evaluate(() => document.querySelector('canvas').toDataURL()),
-      cdp = await mobileContext.newCDPSession(mobile);
-    await cdp.send('Input.dispatchTouchEvent', {
-      type: 'touchStart',
-      touchPoints: [
-        { x: 125, y: 600 },
-        { x: 255, y: 600 },
-      ],
-    });
-    await cdp.send('Input.dispatchTouchEvent', {
-      type: 'touchMove',
-      touchPoints: [
-        { x: 95, y: 600 },
-        { x: 285, y: 600 },
-      ],
-    });
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    assert.notEqual(
-      before,
-      await mobile.evaluate(() => document.querySelector('canvas').toDataURL()),
-      'Pinch did not render while paused',
-    );
-    await mobile.evaluate(() => dispatchEvent(new PageTransitionEvent('pagehide')));
-    assert.equal(await mobile.evaluate(() => meadowAudit.live.size), 0);
-    result.demo = {
-      desktopSamples: 4,
-      mobile: quality,
-      checks: [
-        'day/night, clouds, bloom, exposure and seeds change pixels',
-        'wind settings and time survive density changes',
-        'paused keyboard/pinch and reset',
-        'reduced motion stops animation',
-        'zero steady GPU allocations and clean teardown',
-      ],
-    };
-  } finally {
-    await mobileContext.close();
-  }
+    const mobileContext = await still
+      .context()
+      .browser()
+      .newContext({
+        viewport: { width: 390, height: 844 },
+        deviceScaleFactor: 3,
+        isMobile: true,
+        hasTouch: true,
+        userAgent:
+          'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1',
+        reducedMotion: 'reduce',
+      });
+    try {
+      await mobileContext.addInitScript(instrumentMeadow);
+      const mobile = await mobileContext.newPage();
+      mobile.on('pageerror', (e) => errors.push(e.message));
+      mobile.on('console', (m) => {
+        if (m.type() === 'error' || /ValidationError|Invalid .*Pipeline/.test(m.text())) errors.push(m.text());
+      });
+      await mobile.goto(new URL(`/${meadow}`, still.url()).href);
+      await mobile.locator('#viewport[data-ready=true]').waitFor();
+      const quality = await mobile.evaluate(() => ({
+        textures: meadowAudit.textures,
+        samples: meadowAudit.samples,
+        blades: meadowAudit.grass[61],
+        open: document.getElementById('settings').open,
+        dpr: document.querySelector('canvas').width / innerWidth,
+        overflow: document.documentElement.scrollWidth > innerWidth,
+        panel: document.querySelector('aside').getBoundingClientRect().height,
+        label: document.querySelector('#quality').textContent,
+      }));
+      assert.equal(quality.blades, 35000);
+      assert(!quality.open && !quality.overflow && quality.panel < 844 / 2);
+      assert(!quality.textures.includes(4) && !quality.samples.includes(4));
+      assert.equal(quality.dpr, 1, 'The phone quality tier renders at DPR 1');
+      assert.equal(quality.label, 'Mobile · 1× MSAA · DPR capped at 1', 'Phone label matches the rendered quality');
+      await mobile.getByText('Shape the meadow', { exact: true }).click();
+      await mobile.locator('#density').selectOption('100000');
+      assert.equal(await mobile.evaluate(() => meadowAudit.grass[61]), 100000);
+      await mobile.locator('#density').selectOption('35000');
+      await mobile.getByText('Shape the meadow', { exact: true }).click();
+      await mobile.screenshot({ path: 'test-results/modern-windy-meadow-mobile.png' });
+      const before = await mobile.evaluate(() => document.querySelector('canvas').toDataURL()),
+        cdp = await mobileContext.newCDPSession(mobile);
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchStart',
+        touchPoints: [
+          { x: 125, y: 600 },
+          { x: 255, y: 600 },
+        ],
+      });
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [
+          { x: 95, y: 600 },
+          { x: 285, y: 600 },
+        ],
+      });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      assert.notEqual(
+        before,
+        await mobile.evaluate(() => document.querySelector('canvas').toDataURL()),
+        'Pinch did not render while paused',
+      );
+      await mobile.evaluate(() => dispatchEvent(new PageTransitionEvent('pagehide')));
+      assert.equal(await mobile.evaluate(() => meadowAudit.live.size), 0);
+      result.demo = {
+        desktopSamples: 4,
+        mobile: quality,
+        checks: [
+          'day/night, clouds, bloom, exposure and seeds change pixels',
+          'wind settings and time survive density changes',
+          'paused keyboard/pinch and reset',
+          'reduced motion stops animation',
+          'zero steady GPU allocations and clean teardown',
+        ],
+      };
+    } finally {
+      await mobileContext.close();
+    }
+  });
   assert.equal(await page.locator('#error').textContent(), '');
   assert.deepEqual(errors, []);
   const output = { hardware: browser.hardware, ...result };

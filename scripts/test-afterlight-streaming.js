@@ -8,6 +8,7 @@ import { resolve } from 'node:path';
 import { installDemoLoadAudit } from './demo-load-audit.js';
 import { launchBrowser } from './lib/browser.mjs';
 import { closeAll } from './support/shutdown.mjs';
+import { firefoxMediaPrefs } from './support/media.js';
 
 await mkdir('test-results', { recursive: true });
 const root = resolve('examples/gameplay-sandbox');
@@ -22,7 +23,8 @@ await listenWhenFree(() => server.listen(), { port: 5198 });
 let browser, hardware;
 const results = [];
 try {
-  browser = await launchBrowser({ headless: true });
+  // The shipped Firefox takes reduced motion from its launch settings alone (KB-FF-MEDIA1).
+  browser = await launchBrowser({ headless: true, firefoxUserPrefs: firefoxMediaPrefs({ reducedMotion: 'reduce' }) });
   for (const mode of ['desktop-default', 'desktop-controls', 'android-layout', 'failed-detail', 'pagehide']) {
     const mobile = mode === 'android-layout';
     const context = await browser.newContext({
