@@ -6028,7 +6028,7 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   replayer and failing recording stay outside the repository (lane C's `.lane/kbx-rec.js`, `kbx-replay.html`,
   `kbx-trace-fail.json`).
 
-### Open 2026-11-27: a soft body's damped springs lose momentum to float32 rounding (KB-SOFT-F32MOMENTUM1, physics soft)
+### Fixed 2026-11-29: a soft body's damped springs lose momentum to float32 rounding (KB-SOFT-F32MOMENTUM1, physics soft)
 
 - **Repro:** with no gravity and no air drag, `SoftBodyDesc.volume(sphereGeometry(0.4, 16, 12), {density: 100})` at
   the origin, `applyImpulse([0, 3, 0])`, 120 steps of 1/60 s: the centre of mass carries 2.99758 N s, not 3 (8e-4
@@ -6066,8 +6066,20 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   everywhere, but the one-way loss stays unless every damping term reads the piece's motion from the velocity and the
   solves' moves, not from the rounded positions), or positions in float64 in the kernel with float32 views for the
   host (no rounding to speak of; every column the host reads directly changes).
-- **Kept honest by:** `packages/physics/tests/soft-volume.test.js` ("an impulse moves a soft volume at J / M") holds
-  momentum to 1e-3 of the impulse, the measured loss, and `docs/limits.md` states it.
+- **Fix (2026-11-29):** the frame at the body's centre, moving with it (`soft-kernel/src/frame.rs`). A free body (no contact
+  plane, face or cloth contact, pin, target, attachment, tether, skin, shared edge or sleep in the step) is put at the start
+  of each step in a frame whose origin is its centre of mass and whose velocity is that centre's, both in f64; its particles'
+  positions and velocities are relative to it in float32, so a body that only translates has still particles, and the
+  damping terms and the velocity a piece reads from its moves see only the motion about the centre. Gravity and the mean
+  of the accelerations put on the particles go to the frame; the rest stay with the particles. After each piece the frame
+  takes back, in f64, what rounding put in the mean of the particles' moves (its origin) and velocities (its velocity): a
+  free body's own forces move it by equal and opposite momenta, so its momentum leaves the piece as predicted, damped by its
+  linear damping (the projection onto a linear invariant, Hairer, Lubich and Wanner 2006, section IV.4). The world's
+  positions and velocities come back at the step's end, so the host, snapshots and the GPU read what they did. The repro's
+  ball now keeps 3 N s to 2e-6 N s at the origin and, read from its velocities, to 1e-6 N s at 100 m (from 4e-2). A body in
+  contact stays in the world's frame (`docs/limits.md`). Regression: `packages/physics/tests/soft-volume.test.js` ("an
+  impulse moves a soft volume at J / M", now to float32 rounding, and "a free soft volume keeps its momentum to the
+  rounding of its velocities wherever it is"), both failing on the earlier kernel (3.5e-4 against a bound of 1.0e-4).
 
 ### Fixed 2026-11-27: glTF points and lines drew 1 px wide whatever width the file gave (KB-GLTF-STROKEWIDTH1, gltf, exporters)
 

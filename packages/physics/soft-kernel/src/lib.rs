@@ -24,6 +24,7 @@ pub mod bend;
 mod rigid;
 pub mod collide;
 pub mod face;
+mod frame;
 mod volume;
 pub mod fem;
 mod implicit;

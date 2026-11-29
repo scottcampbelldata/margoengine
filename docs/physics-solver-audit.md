@@ -1669,7 +1669,7 @@ Superhelices, calibrated moving clumps and horse bundles, guide interpolation, p
   - Converged: 88.5 C graded 0.212 against 0.210 at 14 uniform cells across (18,432 cells); 78.1 C graded to a quarter
     0.399, to an eighth 0.398; 2 passes against 4 within 0.002. Each case runs under 5 minutes on threads.
   - Where both models miss (62 to 79 C and 104 to 124 C, the ball too lively) is the material model's, from DMA: the
-    state of the art, recorded in docs/limits.md. Point 2 met; the row stays REOPENED for KB-SOFT-F32MOMENTUM1.
+    state of the art, recorded in docs/limits.md. Point 2 met; the row stays REOPENED for the locking of the rubber, network and orthotropic cells (KB-SOFT-F32MOMENTUM1 fixed 2026-11-29).
 
 - **2026-11-29, point 2, why refining moved away: volumetric locking (Claude laptop), KB-SOFT-LOCKING1 fixed.**
   - Checked in the coordinator's order. Contact: the floor is a hard constraint inside the passes, so there is no
@@ -1740,7 +1740,8 @@ Superhelices, calibrated moving clumps and horse bundles, guide interpolation, p
     - Water, as SEA-12 loads a rigid body: buoyancy by hydrostatic pressure on the faces, added mass and drag, which
       follow the body's motion ("floats where Archimedes says").
     - Wind, one way as the coupling matrix sets ATMO to SOFT ("takes the push of the air on its windward side").
-    - KB-SOFT-F32MOMENTUM1, momentum kept within 1e-3, is the open conserved-quantity item (to-do below).
+    - KB-SOFT-F32MOMENTUM1, fixed 2026-11-29: a free body keeps its momentum to float32 rounding wherever it is, in a frame at
+      its centre of mass moving with it (`packages/physics/tests/soft-volume.test.js`).
   - Point 5, met. The ends of the documented ranges are covered by `tests/soft-volume-extremes.test.js`:
     - the surface tier at 0.5 and 2,000 Hz undamped, heavily damped, sealed at the air, and thrown at 20 m/s, dense
       too;
@@ -1750,7 +1751,7 @@ Superhelices, calibrated moving clumps and horse bundles, guide interpolation, p
     `MargoError`s: no bare `RangeError` is left in `soft.ts`.
   - Point 6, met for many-body scenes (threads, above). One large body stays on one thread.
   - Open, as before: point 2 for the cells' relaxing arm (Diani et al. 2013's measured ball, being built) and
-    KB-SOFT-F32MOMENTUM1.
+    KB-SOFT-F32MOMENTUM1 (fixed 2026-11-29: a free body's frame at its centre of mass, frame.rs).
   - KB-SOFT-ARMBULK1, fixed 2026-11-29 (point 2's first piece): the cells' arm scaled the whole elastic stress, the
     bulk too, so a glassy nearly incompressible rubber (strength near 300) was up to 300 times stiffer in bulk. It now
     relaxes the isochoric stress only, as Simo (1987) and Holzapfel (1996) do: the arm holds psi(I1~, I2~, 1) and an

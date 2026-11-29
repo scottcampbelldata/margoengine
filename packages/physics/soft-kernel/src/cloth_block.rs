@@ -58,7 +58,7 @@ impl World {
                 continue;
             }
             let scale = self.gravity_scale[self.pbody[i] as usize];
-            let g = [gravity[0] * scale, gravity[1] * scale, gravity[2] * scale];
+            let g = self.piece_gravity(i, gravity);
             // The velocity before this piece's gravity, and the acceleration since the last piece along gravity.
             let v = [self.vx[i] - h * g[0], self.vy[i] - h * g[1], self.vz[i] - h * g[2]];
             let along = if g2 > 0.0 && scale != 0.0 {

@@ -149,11 +149,30 @@ test('volume welds a mesh split at its seams into one closed surface of the righ
       near(p[particles[v] * 3 + a], geometry.vertices[v * 6 + a] + (a === 0 ? 3 : 0), 1e-6, 'vertex');
 });
 
+/** The spacing of float32 values at `x`: a coordinate there is held to half of it. */
+const ulp = (x) => 2 ** (Math.floor(Math.log2(Math.abs(x))) - 23);
+/** The largest coordinate of any of the body's particles, in metres. */
+const reach = (body) => Math.max(...body.particlePositions().map(Math.abs));
+/** The sum of each particle's mass times its speed along each axis, the momentum a velocity's rounding is relative to. */
+const absoluteMomentum = (body) => {
+  const v = body.particleVelocities(),
+    m = body.mass() / body.numParticles();
+  return Math.max(...[0, 1, 2].map((a) => v.reduce((sum, x, i) => (i % 3 === a ? sum + Math.abs(x) * m : sum), 0)));
+};
+/**
+ * The most rounding can move a free body's momentum read from its centre of mass over `n` steps and `t` seconds
+ * (KB-SOFT-F32MOMENTUM1): the soft kernel solves a free body in a frame of its own (frame.rs), which holds the body's momentum
+ * in f64 to the end of each step, where every coordinate is rounded to float32 twice (into the frame and out of it) and every
+ * velocity once. The centre then moves at most one last place of the largest coordinate a step, and the momentum by 2^-24 of
+ * the particles' summed absolute momentum.
+ */
+const roundingBound = (body, n, t, coordinate, absolute) => (body.mass() * n * ulp(coordinate)) / t + n * 2 ** -24 * absolute;
+
 test('an impulse moves a soft volume at J / M, and its own forces, gas included, move it nowhere', async () => {
-  // The bound: the soft kernel keeps positions in float32, and the damped springs' sub-ulp corrections round away unevenly
-  // between particles in different binades, which loses up to 1e-3 of the momentum over a few seconds (KB-SOFT-F32MOMENTUM1,
-  // docs/limits.md). Momentum is read from the centre of mass, which the velocities' own float32 noise does not touch.
-  const RELATIVE = 1e-3;
+  // Momentum is read from the centre of mass; the bound is float32 rounding of the positions and velocities (roundingBound).
+  // Before the body's frame, the damped springs' corrections below a last place rounded away unevenly between particles in
+  // different binades and the body's travel rounded the same way piece after piece: 3.5e-4 of the 3 N s lost in 1 s here, 1.7e-3
+  // of the F t of a force, and up to 4e-2 at 100 m from the origin.
   for (const pressure of [undefined, 150_000]) {
     const physics = new Physics(null, { gravity: [0, 0, 0], fixedTimestep: 1 / 60 });
     const soft = await SoftBodies.attach(physics);
@@ -166,20 +185,55 @@ test('an impulse moves a soft volume at J / M, and its own forces, gas included,
     near(momentum(ball)[0], 3, 1e-5, 'the impulse is the change of momentum');
     // A second of its own springs, volume and (with a fill above the 101,325 Pa outside) gas pushing out: the pressure on a
     // closed surface sums to no force, so the centre of mass keeps going at J / M.
-    steps(physics, 60);
+    let absolute = 0;
+    for (let i = 0; i < 60; i++) {
+      physics.step();
+      absolute = Math.max(absolute, absoluteMomentum(ball));
+    }
     const centre = ball.centerOfMass(),
-      moved = [0, 1, 2].map((a) => (centre[a] - start[a]) * mass);
-    near(moved[0], 3, 3 * RELATIVE, `momentum along x over a second (pressure ${pressure})`);
-    near(moved[2], -1, 3 * RELATIVE, 'momentum along z');
-    near(moved[1], 0, 3 * RELATIVE, 'and none across');
+      moved = [0, 1, 2].map((a) => (centre[a] - start[a]) * mass),
+      bound = roundingBound(ball, 60, 1, reach(ball), absolute);
+    near(moved[0], 3, bound, `momentum along x over a second (pressure ${pressure})`);
+    near(moved[2], -1, bound, 'momentum along z');
+    near(moved[1], 0, bound, 'and none across');
     if (pressure) assert.ok(ball.gasState().volume > ball.surfaceVolume() * 0.999, 'the gas state is live');
     // A force for half a second gives F t of momentum, and stops when reset.
     ball.addForce([0, 6, 0]);
-    steps(physics, 30);
+    for (let i = 0; i < 30; i++) {
+      physics.step();
+      absolute = Math.max(absolute, absoluteMomentum(ball));
+    }
     ball.resetForces();
     const from = ball.centerOfMass()[1];
     steps(physics, 30);
-    near((ball.centerOfMass()[1] - from) * 2 * mass, 3, 3 * RELATIVE, 'F t of momentum from a force');
+    absolute = Math.max(absolute, absoluteMomentum(ball));
+    // Read over the last half second, of the 120 steps' roundings of the velocities.
+    const forced = roundingBound(ball, 30, 0.5, reach(ball), 0) + 120 * 2 ** -24 * absolute;
+    near((ball.centerOfMass()[1] - from) * 2 * mass, 3, forced, 'F t of momentum from a force');
+  }
+});
+
+test('a free soft volume keeps its momentum to the rounding of its velocities wherever it is (KB-SOFT-F32MOMENTUM1)', async () => {
+  // Far from the origin a last place of a position is a large share of a piece's move (7.6e-6 m at 100 m against 2.3e-4 m
+  // moved): held as absolute float32, the ball moved by whole last places a piece and its momentum, read from its velocities,
+  // was off by up to 1e-2 N s after a second, and by 3e-4 at the origin. In its own frame the momentum is held in f64 through
+  // each step and rounded once a step with every velocity, by at most 2^-24 of the summed absolute momentum.
+  for (const height of [0, 100]) {
+    const physics = new Physics(null, { gravity: [0, 0, 0], fixedTimestep: 1 / 60 });
+    const soft = await SoftBodies.attach(physics);
+    const ball = soft.create(
+      SoftBodyDesc.volume(sphereGeometry(0.4, 16, 12), { density: 100 }).setTranslation([0, height, 0]).setAirDrag(false),
+    );
+    const J = [1.7, -2.2, 0.9];
+    ball.applyImpulse(J);
+    let absolute = 0;
+    for (let i = 0; i < 60; i++) {
+      physics.step();
+      absolute = Math.max(absolute, absoluteMomentum(ball));
+    }
+    const p = momentum(ball),
+      bound = 61 * 2 ** -24 * absolute;
+    for (let a = 0; a < 3; a++) near(p[a], J[a], bound, `momentum along axis ${a} at ${height} m`);
   }
 });
 

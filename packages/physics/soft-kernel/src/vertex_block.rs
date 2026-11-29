@@ -593,8 +593,7 @@ impl World {
             if self.fem.vertex_block.head[i] == NONE || !(self.w[i] > 0.0) || self.bsleep[self.pbody[i] as usize] != 0 {
                 continue;
             }
-            let scale = self.gravity_scale[self.pbody[i] as usize];
-            let a = [gravity[0] * scale + self.ax[i], gravity[1] * scale + self.ay[i], gravity[2] * scale + self.az[i]];
+            let a = self.piece_accel(i, gravity);
             let a2 = a[0] * a[0] + a[1] * a[1] + a[2] * a[2];
             let v = [self.vx[i] - h * a[0], self.vy[i] - h * a[1], self.vz[i] - h * a[2]];
             let along = if a2 > 0.0 {

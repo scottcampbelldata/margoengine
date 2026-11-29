@@ -54,6 +54,12 @@ fn state() -> &'static mut State {
     unsafe { &mut *(&raw mut STATE) }
 }
 
+/// The corners of the triangles the cloth contacts are found among, none while they are off.
+pub(crate) fn colliding() -> &'static [u32] {
+    let s = state();
+    if s.count == 0 || !(s.thickness > 0.0) { &[] } else { &s.triangles[..3 * s.count] }
+}
+
 /// Makes room for this many triangles and contacts. Views over the memory are stale after it.
 pub fn reserve(triangles: usize, contacts: usize) {
     let s = state();

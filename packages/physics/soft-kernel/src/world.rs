@@ -361,6 +361,10 @@ pub struct World {
     pub sweep_cut: [u32; SWEEP_PARTS + 1],
     pub sweep_weight: Col<u32>,
     pub sweep_work: [u32; 2 * SWEEP_PARTS],
+    /// Per body: the frame it is solved in through the step (frame.rs, KB-SOFT-F32MOMENTUM1).
+    pub frame: Col<crate::frame::Frame>,
+    /// Whether any body is in a frame of its own this step.
+    pub framed: bool,
 }
 
 /// The most threads a sweep is split over.
@@ -409,6 +413,7 @@ impl World {
         grow(&mut self.pressed, bodies);
         grow(&mut self.b_first, bodies);
         grow(&mut self.b_count, bodies);
+        grow(&mut self.frame, bodies);
         for v in [
             &mut self.knx, &mut self.kny, &mut self.knz, &mut self.kpx, &mut self.kpy, &mut self.kpz, &mut self.kvx, &mut self.kvy,
             &mut self.kvz, &mut self.kf, &mut self.kr,
@@ -457,15 +462,22 @@ impl World {
     pub fn step(&mut self, dt: f32, substeps: u32, iterations: u32, gravity: [f32; 3]) {
         let substeps = substeps.max(1);
         let h = dt / substeps as f32;
-        self.begin(dt);
+        // The colliders of this step are met particle by particle (`contact`), so every body stays in the world's frame.
+        self.start(dt);
         for _ in 0..substeps {
             self.substep(h, iterations.max(1), gravity);
         }
         self.finish();
     }
 
-    /// Starts a step: clears what the bodies are owed and sends targeted particles toward their targets.
+    /// Starts a step: clears what the bodies are owed, sends targeted particles toward their targets and puts every free body
+    /// in its own frame (frame.rs).
     pub fn begin(&mut self, dt: f32) {
+        self.start(dt);
+        self.enter_frames();
+    }
+
+    fn start(&mut self, dt: f32) {
         self.sweep_work = [0; 2 * SWEEP_PARTS];
         for c in 0..self.colliders {
             self.jx[c] = 0.0;
@@ -627,6 +639,7 @@ impl World {
 
     /// Ends a step: targeted particles land on their targets.
     pub fn finish(&mut self) {
+        self.leave_frames();
         for i in 0..self.particles {
             if self.pflags[i] & TARGETED != 0 {
                 self.x[i] = self.tx[i];
@@ -663,6 +676,7 @@ impl World {
     /// Up to the passes: the particles move under gravity and every solve is prepared.
     pub fn pre_head(&mut self, h: f32, iterations: u32, gravity: [f32; 3]) {
         // A body that can move falls as the host's step will let it, so what hangs from it is held against its weight.
+        self.advance_frames(h, gravity);
         for c in 0..self.colliders {
             if self.wm[c] > 0.0 {
                 self.lvx[c] += h * gravity[0] * self.gs[c];
@@ -680,10 +694,10 @@ impl World {
                 self.vy[i] = 0.0;
                 self.vz[i] = 0.0;
             } else if self.w[i] > 0.0 {
-                let scale = self.gravity_scale[self.pbody[i] as usize];
-                self.vx[i] += h * (gravity[0] * scale + self.ax[i]);
-                self.vy[i] += h * (gravity[1] * scale + self.ay[i]);
-                self.vz[i] += h * (gravity[2] * scale + self.az[i]);
+                let a = self.piece_accel(i, gravity);
+                self.vx[i] += h * a[0];
+                self.vy[i] += h * a[1];
+                self.vz[i] += h * a[2];
                 self.x[i] += h * self.vx[i];
                 self.y[i] += h * self.vy[i];
                 self.z[i] += h * self.vz[i];
@@ -693,6 +707,7 @@ impl World {
                 self.z[i] += h * self.vz[i];
             }
         }
+        self.predict_frames();
         for e in 0..self.edges {
             self.lambda[e] = 0.0;
         }
@@ -834,6 +849,7 @@ impl World {
         }
         self.thread_damping(h);
         self.contact_velocities();
+        self.settle_frames(h);
     }
 
     /// The internal damping of a fabric's threads, at velocity level after the piece: each compliant sheet edge's speed of

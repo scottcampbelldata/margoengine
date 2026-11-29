@@ -33,7 +33,7 @@ static mut WORLD: World = World {
     bd_p: Col::new(), bd_r: Col::new(), bd_alpha: Col::new(), bd_l: Col::new(), bd_flag: Col::new(), bd_len: Col::new(), bends: 0,
     bd_head: Col::new(), bd_next: Col::new(),
     pre_flags: 0, sweep_parts: 1, sweep_bodies: Col::new(), sweep_cut: [crate::SWEEP_SERIAL; crate::SWEEP_PARTS + 1],
-    sweep_weight: Col::new(), sweep_work: [0; 2 * crate::SWEEP_PARTS],
+    sweep_weight: Col::new(), sweep_work: [0; 2 * crate::SWEEP_PARTS], frame: Col::new(), framed: false,
 };
 
 #[allow(static_mut_refs)]

@@ -2599,8 +2599,9 @@ console.log(ball.centerOfMass(), ball.surfaceVolume());
   the same lines.
 - **Errors.** A mesh that is missing, open, wound inward, not triangles or not finite, or an option out of range, throws
   `MargoError` code `unsupported` with the fix and a link to [soft-volumes](https://margoengine.com/errors#soft-volumes).
-- **Limits.** The soft kernel keeps positions in float32: damped springs lose up to about 1e-3 of the body's momentum
-  over a few seconds near the origin, and more far from it (KB-SOFT-F32MOMENTUM1, `docs/known-bugs.md`). A gas shell is
+- **Limits.** The soft kernel keeps positions in float32. A free body (nothing touching or holding it) is solved in a frame
+  at its centre of mass that moves with it, so it keeps its momentum to float32 rounding wherever it is; a body in contact
+  is solved in the world's frame, so keep the action near the origin (`docs/limits.md`). A gas shell is
   isothermal: a vent's flow is isentropic through the hole but the gas left inside keeps its temperature (`docs/limits.md`).
 
 ## How it works

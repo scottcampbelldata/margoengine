@@ -1,3 +1,14 @@
+### Section 5 evidence: a free soft body keeps its momentum to float32 rounding (2026-11-29, KB-SOFT-F32MOMENTUM1)
+
+The soft kernel solves a free body (nothing touching or holding it in the step) in a frame of its own
+(`packages/physics/soft-kernel/src/frame.rs`): origin at its centre of mass, velocity that centre's, both f64, the particles
+float32 relative to it. Held as absolute float32, a moving body's travel was rounded into every particle's position each
+piece and the damped edges reissued sub-ulp corrections that rounded one way: 8e-4 of an impulse lost in 2 s at the origin,
+up to 4e-2 at 100 m. After each piece the frame takes back in f64 what rounding put in the mean of the particles' moves and
+velocities (the projection onto the linear invariant). Evidence: `packages/physics/tests/soft-volume.test.js` (momentum
+from the centre of mass within float32 rounding, measured 3e-6 N s of 3; from the velocities the same at 0 and 100 m,
+1e-6 N s). Missing: a body in contact stays in the world's float32 frame; angular momentum has no frame.
+
 ### Section 5 evidence: nearly incompressible soft cells do not lock (2026-11-29, KB-SOFT-LOCKING1)
 
 The soft kernel's vertex-block cells (`packages/physics/soft-kernel/src/vertex_block.rs`, `mark_nodal_cells`) held a
