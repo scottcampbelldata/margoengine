@@ -29,6 +29,7 @@
     "test:browser:terramechanics": "cd ../.. && node packages/physics/tests/terramechanics.browser.mjs",
     "test:gpu:granular-flow-film": "cd ../.. && node scripts/run-with-timeout.mjs --max=3 -- node packages/physics/tests/granular-flow-film.browser.mjs && node scripts/run-with-timeout.mjs --max=3 -- node packages/physics/tests/granular-flow-film.browser.mjs --compat",
     "test:gpu:rider-seat-film": "cd ../.. && node scripts/run-with-timeout.mjs --max=3 -- node packages/physics/tests/rider-seat-film.browser.mjs && node scripts/run-with-timeout.mjs --max=3 -- node packages/physics/tests/rider-seat-film.browser.mjs --compat",
+    "test:gpu:solid-exposure-film": "cd ../.. && node scripts/run-with-timeout.mjs --max=3 -- node packages/physics/tests/solid-exposure-film.browser.mjs && node scripts/run-with-timeout.mjs --max=3 -- node packages/physics/tests/solid-exposure-film.browser.mjs --compat",
     "test:gpu:smoke-flow-film": "cd ../.. && node scripts/run-with-timeout.mjs --max=3 -- node packages/physics/tests/smoke-flow-film.browser.mjs && node scripts/run-with-timeout.mjs --max=3 -- node packages/physics/tests/smoke-flow-film.browser.mjs --compat",
     "test:gpu:rockfall-film": "cd ../.. && node scripts/run-with-timeout.mjs --max=3 -- node packages/physics/tests/rockfall-film.browser.mjs && node scripts/run-with-timeout.mjs --max=3 -- node packages/physics/tests/rockfall-film.browser.mjs --compat",
     "test:browser:granular-flow": "cd ../.. && node packages/physics/tests/granular-flow.browser.mjs",
@@ -470,6 +471,10 @@
     "./rider-seat": {
       "types": "./dist/rider-seat/index.d.ts",
       "import": "./dist/rider-seat.js"
+    },
+    "./solid-exposure": {
+      "types": "./dist/solid-exposure/index.d.ts",
+      "import": "./dist/solid-exposure.js"
     },
     "./smoke-flow": {
       "types": "./dist/smoke-flow/index.d.ts",

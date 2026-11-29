@@ -15888,6 +15888,10 @@
       "./rider-seat": {
         "raw": 6139,
         "gzip": 2779
+      },
+      "./solid-exposure": {
+        "raw": 5851,
+        "gzip": 2504
       }
     },
     "@margoengine/physics2d": {
@@ -20486,6 +20490,16 @@
       "raw": 7165,
       "gzip": 3123,
       "brotli": 2883
+    },
+    "packages/physics/dist/solid-exposure-kernel.wasm": {
+      "raw": 2923,
+      "gzip": 986,
+      "brotli": 856
+    },
+    "packages/physics/dist/solid-exposure-kernel-shared.wasm": {
+      "raw": 2923,
+      "gzip": 986,
+      "brotli": 855
     }
   },
   "splits": {

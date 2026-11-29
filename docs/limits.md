@@ -12738,3 +12738,23 @@ loaded motion and force across real gaits remains open. See
 The current kernel uses one SIMD participant. The optional JavaScript entry
 is 2,779 B gzip under a 3,035 B ceiling. Both native assets are 7,165 B raw
 and 3,123 B gzip. Core and Stage gain zero bytes.
+
+## Solid thermal exposure (FIRE-07)
+
+The optional solver records cumulative positive temperature excess in K s over
+linear intervals between consecutive available publications. Source and output
+share the same cell count, order and signed origin. At mixed rates a slower
+source holds its last publication until the next one, and a slower observer can
+miss brief source peaks. Supply the producer's initial temperature or use the
+shared 293.15 K default. The 373.15 K reference is an appearance parameter.
+
+The contact-heated coupon depicts an illustrative retained finish. Heat
+conduction uses the existing solver's material model. This observer changes
+neither energy nor geometry. Predictive colour, char depth, decomposition,
+strength change, ignition, flame spread and hull effects remain outside the
+coupon model. No independent measured material-response check is claimed.
+The current exposure update uses one SIMD participant in either memory mode.
+[Method and sources](clean-room.md#solid-thermal-exposure-fire-07)
+
+The optional JavaScript entry is 2,504 B gzip under a 2,760 B ceiling. Each
+native asset is 2,923 B raw and 986 B gzip. Core and Stage gain zero bytes.

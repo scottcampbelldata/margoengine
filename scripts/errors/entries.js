@@ -42,6 +42,14 @@ export const entries = [
   },
   {
     kind: 'family',
+    id: 'physics-solid-exposure',
+    title: '@margoengine/physics/solid-exposure: Solid temperature exposure',
+    messages: [],
+    cause: 'The temperature field, observer setup or accumulated exposure is invalid.',
+    fix: 'Use co-located cell-centred temperature and exposure grids with the same number of cells. Supply finite nonnegative kelvin values and a representable exposure. Serve the matching plain and shared solid exposure Wasm assets.',
+  },
+  {
+    kind: 'family',
     id: 'physics-smoke-flow',
     title: '@margoengine/physics/smoke-flow: Buoyant kiln draught and vapour',
     messages: [],

@@ -826,6 +826,22 @@ export const LAZY_FILES = [
   },
   {
     package: '@margoengine/physics',
+    file: 'packages/physics/dist/solid-exposure-kernel.wasm',
+    label: 'solid-exposure-kernel.wasm',
+    kind: 'Rust SIMD solid thermal exposure',
+    measure: 'file',
+    when: 'SolidExposure.load() from the optional /solid-exposure entry',
+  },
+  {
+    package: '@margoengine/physics',
+    file: 'packages/physics/dist/solid-exposure-kernel-shared.wasm',
+    label: 'solid-exposure-kernel-shared.wasm',
+    kind: 'Rust SIMD solid thermal exposure for shared world memory',
+    measure: 'file',
+    when: 'SolidExposure.load() when shared Wasm is available',
+  },
+  {
+    package: '@margoengine/physics',
     file: 'packages/physics/dist/smoke-flow-kernel.wasm',
     label: 'smoke-flow-kernel.wasm',
     kind: 'Rust SIMD staged vapour transport and pressure projection',

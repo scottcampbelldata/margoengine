@@ -12641,3 +12641,14 @@ leaves all accepted rows available for replay. The signed cell is taken from
 the host at publication. Plain and shared memory use the same SIMD route
 and one participant. The riderless control executes the horse's supported
 single-mass update with exactly zero saddle impulse.
+
+### Solid thermal exposure (FIRE-07)
+
+The optional exposure solver consumes the registered temperature grid in the
+same signed cell. Its native step accumulates the exact positive area of each
+interpolated temperature segment in a trial bank. The entire trial must be
+representable before any cumulative exposure or endpoint temperature changes.
+Previous temperature, reference and cumulative exposure are in world snapshot
+regions. Plain and shared memory use the same ordered arithmetic, with a
+native SIMD path for cells on the same side of the reference. The authored
+finish consumes the exposure field, leaving the conduction source unchanged.

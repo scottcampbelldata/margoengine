@@ -189,6 +189,8 @@
 <tr><th scope="row"><code>gpu-rigid-kernel.wasm</code></th><td>Rust SIMD frictionless sphere contact response</td><td class="num">11,057</td><td class="num">4,426</td><td class="num">3,891</td><td>loadGpuRigidContactResponse() from the optional /gpu-rigid entry</td></tr>
 <tr><th scope="row"><code>rider-seat-kernel.wasm</code></th><td>Rust SIMD reciprocal mounted seat dynamics</td><td class="num">7,165</td><td class="num">3,123</td><td class="num">2,886</td><td>RiderSeatSolver.load() from the optional /rider-seat entry</td></tr>
 <tr><th scope="row"><code>rider-seat-kernel-shared.wasm</code></th><td>Rust SIMD mounted seat dynamics for shared world memory</td><td class="num">7,165</td><td class="num">3,123</td><td class="num">2,883</td><td>RiderSeatSolver.load() when shared Wasm is available</td></tr>
+<tr><th scope="row"><code>solid-exposure-kernel.wasm</code></th><td>Rust SIMD solid thermal exposure</td><td class="num">2,923</td><td class="num">986</td><td class="num">856</td><td>SolidExposure.load() from the optional /solid-exposure entry</td></tr>
+<tr><th scope="row"><code>solid-exposure-kernel-shared.wasm</code></th><td>Rust SIMD solid thermal exposure for shared world memory</td><td class="num">2,923</td><td class="num">986</td><td class="num">855</td><td>SolidExposure.load() when shared Wasm is available</td></tr>
 <tr><th scope="row"><code>smoke-flow-kernel.wasm</code></th><td>Rust SIMD staged vapour transport and pressure projection</td><td class="num">18,303</td><td class="num">8,043</td><td class="num">7,016</td><td>SmokeFlowSolver.load() from the optional /smoke-flow entry</td></tr>
 <tr><th scope="row"><code>smoke-flow-kernel-shared.wasm</code></th><td>Rust SIMD vapour transport for shared world memory</td><td class="num">18,303</td><td class="num">8,043</td><td class="num">7,019</td><td>SmokeFlowSolver.load() when shared Wasm is available</td></tr>
 <tr><th scope="row"><code>rockfall-kernel.wasm</code></th><td>Rust SIMD swept granular contacts and angular motion</td><td class="num">11,752</td><td class="num">5,060</td><td class="num">4,484</td><td>RockfallSolver.load() from the optional /rockfall entry</td></tr>
@@ -5009,7 +5011,7 @@
   <caption class="sr-only">Simulation and games: bytes per package entry</caption>
   <thead><tr><th scope="col">Package</th><th scope="col">Entry</th><th scope="col" class="num">Raw (B)</th><th scope="col" class="num">Min+gzip (B)</th><th scope="col">Peers on</th></tr></thead>
 <tbody data-package="@margoengine/physics">
-<tr><th scope="rowgroup" rowspan="84"><a href="./catalog/#physics">@margoengine/physics</a></th><td><code>root</code></td><td class="num">1,534,634</td><td class="num">993,434</td><td rowspan="84"><code>@margoengine/compute</code> (optional), <code>@margoengine/core</code>, <code>@margoengine/lines</code> (optional)<br>Installs <code>@margoengine/math</code></td></tr>
+<tr><th scope="rowgroup" rowspan="85"><a href="./catalog/#physics">@margoengine/physics</a></th><td><code>root</code></td><td class="num">1,534,634</td><td class="num">993,434</td><td rowspan="85"><code>@margoengine/compute</code> (optional), <code>@margoengine/core</code>, <code>@margoengine/lines</code> (optional)<br>Installs <code>@margoengine/math</code></td></tr>
 <tr><td><code>./decomposition</code></td><td class="num">26,988</td><td class="num">11,152</td></tr>
 <tr><td><code>./soft</code></td><td class="num">373,048</td><td class="num">194,890</td></tr>
 <tr><td><code>./tissue</code></td><td class="num">8,503</td><td class="num">3,556</td></tr>
@@ -5093,6 +5095,7 @@
 <tr><td><code>./rockfall</code></td><td class="num">7,068</td><td class="num">3,118</td></tr>
 <tr><td><code>./smoke-flow</code></td><td class="num">9,107</td><td class="num">3,834</td></tr>
 <tr><td><code>./rider-seat</code></td><td class="num">6,139</td><td class="num">2,779</td></tr>
+<tr><td><code>./solid-exposure</code></td><td class="num">5,851</td><td class="num">2,504</td></tr>
 </tbody>
 <tbody data-package="@margoengine/physics2d">
 <tr><th scope="rowgroup" rowspan="3"><a href="./catalog/#physics2d">@margoengine/physics2d</a></th><td><code>root</code></td><td class="num">70,780</td><td class="num">23,324</td><td rowspan="3"><code>@margoengine/core</code><br>Installs <code>@margoengine/geometry</code>, <code>@margoengine/math</code></td></tr>

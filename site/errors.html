@@ -86,6 +86,11 @@
       <p><strong>Cause.</strong> An authored riding support, mass or spring is invalid, or the attempted motion leaves the supported seated regime.</p>
       <p><strong>Fix.</strong> Use positive horse mass and stiffness, nonnegative rider mass and damping, and downward or zero Y gravity. Keep the horse and pelvis supported by reducing support amplitude or adjusting the seated setup. Serve the matching plain and shared rider seat Wasm assets.</p>
     </section>
+    <section id="physics-solid-exposure">
+      <h2><a href="#physics-solid-exposure">@margoengine/physics/solid-exposure: Solid temperature exposure</a></h2>
+      <p><strong>Cause.</strong> The temperature field, observer setup or accumulated exposure is invalid.</p>
+      <p><strong>Fix.</strong> Use co-located cell-centred temperature and exposure grids with the same number of cells. Supply finite nonnegative kelvin values and a representable exposure. Serve the matching plain and shared solid exposure Wasm assets.</p>
+    </section>
     <section id="physics-smoke-flow">
       <h2><a href="#physics-smoke-flow">@margoengine/physics/smoke-flow: Buoyant kiln draught and vapour</a></h2>
       <p><strong>Cause.</strong> A chamber, cue, scalar field or native transport trial exceeds its supported range.</p>

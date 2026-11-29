@@ -3715,6 +3715,10 @@
       "types": "./dist/physics/rider-seat.d.ts",
       "import": "./dist/physics/rider-seat.js"
     },
+    "./physics/solid-exposure": {
+      "types": "./dist/physics/solid-exposure.d.ts",
+      "import": "./dist/physics/solid-exposure.js"
+    },
     "./physics/smoke-flow": {
       "types": "./dist/physics/smoke-flow.d.ts",
       "import": "./dist/physics/smoke-flow.js"

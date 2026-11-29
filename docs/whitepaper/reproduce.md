@@ -5628,3 +5628,17 @@ npm run test:gpu:rider-seat-film --workspace @margoengine/physics
 The fixed-camera scene uses the horse asset and accepted saddle motion
 for the unloaded and ballasted cases. The cloth load depicts the mass
 and the saddle reaction in the reduced vertical model.
+
+### Solid thermal exposure (FIRE-07)
+
+Build physics and run its focused native, world and renderer checks.
+
+```sh
+cargo test --locked --manifest-path packages/physics/solid-exposure-kernel/Cargo.toml
+node --test --test-timeout=60000 packages/physics/tests/coupling/solid-exposure.test.js
+npm run test:gpu:solid-exposure-film --workspace @margoengine/physics
+```
+
+The world test uses live conduction and compares exposure against independent
+temperature integrals. The film drives the wood finish from the solver and
+compares a heated coupon with its unheated control.

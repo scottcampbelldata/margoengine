@@ -7204,6 +7204,44 @@ the same grid and signed origin cell. Borrowed inputs are read from their owning
 the accepted thermal fields. The world snapshots geometry, material coefficients, and state.
 `HeatConduction.load({ signal })` accepts cancellation, and an optional `id` gives each grid independent field names.
 
+### Solid thermal exposure (`@margoengine/physics/solid-exposure`)
+
+`SolidExposure` records how long and how far each thermal cell stays above a
+chosen reference. Use the cumulative value to depict a finish that retains
+its appearance after a contact-heating cue ends.
+
+```ts
+import { SolidExposure } from '@margoengine/physics/solid-exposure';
+import { HeatConduction } from '@margoengine/physics/thermal';
+import { PhysicsWorld } from '@margoengine/physics/world';
+
+using heat = await HeatConduction.load();
+const exposure = await SolidExposure.load({ temperatureField: heat.temperatureField });
+const initialTemperature = 293.15;
+const world = new PhysicsWorld({ rate: { num: 30, den: 1 } });
+world.add(heat, {
+  dimensions: [8, 1, 1],
+  cellSize: [0.001, 0.02, 0.02],
+  materials: { conductivity: 0.15, heatCapacity: 900_000 },
+  initialTemperature,
+  boundaries: { xMin: { kind: 'temperature', kelvin: 415 } },
+});
+world.add(exposure, { cellCount: 8, initialTemperature, referenceTemperature: 340 });
+world.advance(30 * 8);
+const kelvinSeconds = exposure.readExposure();
+```
+
+Match the producer's cell count, order, signed world cell and starting
+temperature. `initialTemperature` defaults to 293.15 K and accepts a uniform
+number or one value per cell. `referenceTemperature` defaults to 373.15 K and
+is an artistic setting. `load` accepts an `id` (default `solid-exposure`), a
+dyadic `rate` (default level 0, 60 Hz) and an `AbortSignal`. At each observer
+tick the latest temperature publication is the new endpoint. A repeated
+publication contributes the constant excess. `readExposure()` copies the
+accepted values, and `exposureField` publishes a layout 1 f64 cell grid in
+K s. Cooling stops additional exposure once the cell is below the reference.
+See the [model and limits](../../docs/limits.md#solid-thermal-exposure-fire-07).
+
 ### Thermal stress in a solid
 
 `Thermoelasticity` reads a heat grid's temperature port and solves small-strain mechanical equilibrium. Give it

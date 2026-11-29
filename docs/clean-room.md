@@ -21551,3 +21551,38 @@ The authored treadmill fixture uses the existing horse rig with a shaped
 saddle and woven ballast. The British Horse Society's saddle anatomy
 reference informs the tack proportions.
 [Parts of the saddle](https://www.bhs.org.uk/media/2zhkc00i/bronze-handling-4-saddle-label-handout.pdf)
+
+## Solid thermal exposure (FIRE-07)
+
+J. D. MacLean (1946), *Temperatures Obtained in Timbers When the Surface
+Temperature Is Changed After Various Periods of Heating*, describes temperature
+histories during heating and cooling of wood, including the effects of density,
+moisture and grain direction. Dita Machová et al. (2021), *Surface Characteristics
+of One-Sided Charred Beech Wood*, measures the appearance of bench specimens
+after contact heating. Those experiments motivate the coupon and its cooled
+comparison. The model uses illustrative thermal and surface parameters.
+[MacLean](https://www.govinfo.gov/content/pkg/GOVPUB-A13-PURL-gpo44206/pdf/GOVPUB-A13-PURL-gpo44206.pdf) ·
+[Machová et al.](https://doi.org/10.3390/polym13101551)
+
+Matthew Eames (2016), *An update of the UK's design summer years*, discusses
+the degree-hour diagnostic, which accumulates temperature exceedance weighted
+by its duration. The world port uses the same linear-excess definition in
+kelvin seconds. For two accepted temperatures, subtract the authored reference
+from each. The exact positive area for a linear segment is zero below the
+reference, a trapezoid above it, or a triangle with a base cut at the crossing.
+For excess `h > 0` and deficit `c >= 0`, the triangle's fraction of the tick
+is `h / (h + c)`. The existing heat solver provides conduction. The surface
+palette is separate from the temperature field and the exposure record.
+[Eames](https://doi.org/10.1177/0143624416631131)
+
+Frédéric Goualard (2014), *How do you compute the midpoint of an interval?*,
+describes overflow and subnormal risks in floating-point midpoints. The
+native integrator uses half-weighted endpoints at ordinary magnitudes and
+power-of-two scaling before integrating tiny contributions. Ratios compute
+the crossing fraction without requiring a large sum or a square.
+[Goualard](https://doi.org/10.1145/2493882)
+
+Samuel V. Glass and Samuel L. Zelinka (2021), *Moisture relations and physical
+properties of wood*, provides context for the illustrative conductivity and
+volumetric heat capacity in the film. The fixture uses one constant material.
+[Forest Products Laboratory Wood Handbook](https://research.fs.usda.gov/treesearch/62243)

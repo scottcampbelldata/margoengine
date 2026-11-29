@@ -7346,3 +7346,18 @@ gap changes by 20.709 mm between compression and rebound. The comparisons
 keep the same camera, horse rig and drive. Both renderers replay the full
 world state and their own raw RGBA through hold, restore and rewind.
 [Supported-seat model and limits](../limits.md#mounted-seat-dynamics-life-06)
+
+### Solid thermal exposure (FIRE-07)
+
+The exposure integral matches independent analytic checks for heating and
+cooling across its reference. An invalid late cell leaves both accepted native
+history banks intact. A 16,641-cell grid includes the odd SIMD tail and replays
+on plain and shared world memory.
+
+In the fixed-camera contact-press fixture, the warm sample reaches 373.627 K.
+After cooling to 308.789 K, the sample retains a maximum dose of 30.023 K s
+and has 58 marked surface cells. The unheated coupon has zero dose and no
+changed surface pixels. Each renderer produces 3,360 changed finish pixels
+and can reproduce its own full pixel and state snapshots after restore and
+rewind. The finish color is authored from the thermal record.
+[Model and limits](../limits.md#solid-thermal-exposure-fire-07)

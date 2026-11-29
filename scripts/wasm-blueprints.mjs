@@ -106,6 +106,20 @@ export const BLUEPRINTS = [
     args: ['shared'],
   },
   {
+    name: 'solid-exposure-kernel',
+    crate: 'packages/physics/solid-exposure-kernel',
+    blueprint: 'packages/physics/src/solid-exposure/solid-exposure-kernel.wasm',
+    script: 'packages/physics/scripts/build-solid-exposure-kernel.mjs',
+    args: ['plain'],
+  },
+  {
+    name: 'solid-exposure-kernel-shared',
+    crate: 'packages/physics/solid-exposure-kernel',
+    blueprint: 'packages/physics/src/solid-exposure/solid-exposure-kernel-shared.wasm',
+    script: 'packages/physics/scripts/build-solid-exposure-kernel.mjs',
+    args: ['shared'],
+  },
+  {
     name: 'smoke-flow-kernel',
     crate: 'packages/physics/smoke-flow-kernel',
     blueprint: 'packages/physics/src/smoke-flow/smoke-flow-kernel.wasm',

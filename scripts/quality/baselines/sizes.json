@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22270489,
+  "total": 22273249,
   "history": [
     {
       "date": "2026-10-24",
@@ -16344,6 +16344,12 @@
       "commit": "life-06-mounted-seat",
       "reason": "LIFE-06 optional physics/rider-seat starts at 2779 B gzip under a 3035 B ceiling. Inputs, accepted reciprocal seat motion and the world clock share one API. Splitting the two masses into independent entries would duplicate state and lose the step-level momentum balance. Both separate lazy Wasm variants are 3123 B gzip. Core and stage gain zero bytes.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "fire-07-solid-exposure",
+      "reason": "FIRE-07 adds an optional solid thermal exposure observer at 2504 B gzip with a 2760 B ceiling. The temperature port, history and replay belong to a single entry. Splitting them would duplicate the world attachment. Native assets stay lazy at 986 B gzip each. Core and Stage gain zero bytes.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18395,6 +18401,7 @@
     "margoengine/viz": 800,
     "margoengine/web": 577,
     "@margoengine/physics/smoke-flow": 4090,
-    "@margoengine/physics/rider-seat": 3035
+    "@margoengine/physics/rider-seat": 3035,
+    "@margoengine/physics/solid-exposure": 2760
   }
 }
