@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22490867,
+  "total": 22493856,
   "history": [
     {
       "date": "2026-10-24",
@@ -16878,6 +16878,12 @@
       "commit": "pending",
       "reason": "physics/ballistics 23,182 -> 23,691 B gzip: pointed shot and concrete (BREAK-05 point 3): Shot.crh (Forrestal's nose factor), Medium.crater (the entry crater, closed form in depth, time and speed left), concrete(fc, density) and CONCRETE. A split would put the crater law in a second entry every concrete strike loads anyway. Core and stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "HEAD",
+      "reason": "physics/plume (new entry, FIRE-03) 2,989 B gzip: the explosion thermal and the PlumeSolver reading FIRE-05's hot gas. A new optional entry; core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17799,6 +17805,7 @@
     "@margoengine/physics/pack-ice": 7778,
     "@margoengine/physics/pbf": 5833,
     "@margoengine/physics/pedestrians": 7531,
+    "@margoengine/physics/plume": 2989,
     "@margoengine/physics/projector": 2676,
     "@margoengine/physics/rail": 12367,
     "@margoengine/physics/rider-seat": 3035,

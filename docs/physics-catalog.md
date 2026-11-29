@@ -195,7 +195,7 @@ open points are in each item's own section of that file, and for the other rows 
 | --- | --- | --- | --- | --- | --- |
 | FIRE-01 | Wildfire spread | `import * as wildfireHistory from '@margoengine/physics/wildfire-history'`<br>`@margoengine/vfx/fire-front` | [README section](../packages/physics/README.md#recorded-wildfire-progression-margoenginephysicswildfire-history) | REOPENED | DON'T BUILD |
 | FIRE-02 | Flame and fireball | `import * as flameEmission from '@margoengine/physics/flame-emission'` | [README section](../packages/physics/README.md#radiant-kiln-plume-margoenginephysicsflame-emission) | REOPENED | DON'T BUILD |
-| FIRE-03 | Integral plume and thermal model | `import * as eruption from '@margoengine/weather/eruption'` | [package README](../packages/weather/README.md) | CLAIMED | MEETS |
+| FIRE-03 | Integral plume and thermal model | `import * as plume from '@margoengine/physics/plume'` | [README section](../packages/physics/README.md#plumes-margoenginephysicsplume) | LANDED | MEETS |
 | FIRE-04 | Explosive blast loading | `import * as explosions from '@margoengine/physics/explosions'` | [README section](../packages/physics/README.md#explosions-and-wind) | REOPENED | MEETS |
 | FIRE-05 | Explosive source and fragments | `import * as explosions from '@margoengine/physics/explosions'` | [README section](../packages/physics/README.md#explosions-and-wind) | REOPENED | MEETS |
 | FIRE-06 | Heat conduction and phase change | `import * as thermal from '@margoengine/physics/thermal'` | [package README](../packages/physics/README.md) | REOPENED | MEETS |

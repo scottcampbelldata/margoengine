@@ -10624,6 +10624,53 @@ world.advance(30);
 console.log(shed.linearVelocity, blast.counts, blast.pressureAt([0, 1.5, 30], 0.15));
 ```
 
+## Plumes (`@margoengine/physics/plume`)
+
+The thermal an explosion's heat lifts, as Morton, Taylor and Turner (1956) model it: a buoyant cloud that rises, entrains
+the air around it, cools and stops in stable air. The light, hot cloud keeps its own small inertia plus the added mass
+of the air it pushes aside (Escudier and Maxworthy 1973), and it entrains more slowly while light (Ricou and Spalding
+1961; Morton 1965). Its entrainment is Scorer's laboratory 0.25 and its added mass a sphere's 1/2 (`ThermalOptions`).
+
+`thermalRise(heat, radius, seconds, at, air, options)` gives the cloud `seconds` after `heat` joules are released at
+`at` as a cloud of the fireball's `radius`: its centre, radius, top, vertical speed and mean temperature. The `air`
+(`PlumeAir`) is the standard atmosphere by default: give the temperature and pressure at height 0, the `lapseRate` (K/m,
+negative for an inversion), the tropopause, gravity, and a `wind` (a vector or a function of height) that the cloud
+takes up with the air it entrains. `airAt(height, air)` gives the air's temperature, pressure and N^2.
+
+```js
+import { chargeEnergy, energyBudget, fireball, TNT_JOULES_PER_KG } from '@margoengine/physics/explosive';
+import { thermalRise } from '@margoengine/physics/plume';
+
+const heat = energyBudget(chargeEnergy(1000), 0).air; // a tonne of TNT on the ground
+const cloud = thermalRise(heat, fireball(heat / TNT_JOULES_PER_KG).radius, 120);
+console.log(Math.round(cloud.top), Math.round(cloud.radius)); // its top and radius after two minutes, m
+```
+
+Nothing is fitted to measured clouds. Church (Sandia SC-RR-68-903, 1969) fitted H = 76 W^(1/4) (W in pounds) to 22 Nevada
+TNT shots of 118 to 2,800 lb, a geometric standard deviation of 1.23. With FIRE-05's heat and each shot's measured
+stability, the thermal meets the same two-minute tops at 1.21, and at 1.28 on all 23 against his law's 1.39. The 23rd
+shot, P3, stopped low in a strong inversion, as the thermal does.
+
+`PlumeSolver(source.hotGasField)` reads an ExplosionSolver's hot gas (FIRE-05) and lifts a thermal from each charge or
+gun gone off. It steps on the thermal's own clock of `THERMAL_STEP` (1/64 s), so every frame rate and a snapshot give the
+same cloud. It publishes each thermal's centre, radius, top, speed, temperature, age, heat and state in its
+`'<id>:thermals'` field (`THERMAL_WORDS` 10 a row), for renderers, the camera and the dust a cloud carries.
+`plume.thermal(i)` reads one, and `plume.counts.steps` gives the work done.
+
+```js
+import { ExplosionSolver } from '@margoengine/physics/explosive';
+import { PlumeSolver } from '@margoengine/physics/plume';
+import { PhysicsWorld } from '@margoengine/physics/world';
+
+const source = new ExplosionSolver('charge');
+const plume = new PlumeSolver(source.hotGasField);
+const world = new PhysicsWorld({ rate: { num: 30, den: 1 } })
+  .add(source, { charges: [{ position: [0, 0, 0], time: 0, mass: 100 }] })
+  .add(plume, { air: { wind: [4, 0, 0] } });
+world.advance(300);
+console.log(plume.thermal(0).top);
+```
+
 ## Craters (`@margoengine/physics/crater`)
 
 The crater a buried charge digs, its rim and its ejecta blanket, on the terrain bed (EARTH-06). `craterSize(energy, depth, ground, gravity)` is the apparent crater of a charge of `energy` J with its centre `depth` m down:

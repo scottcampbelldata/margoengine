@@ -227,6 +227,10 @@
       "types": "./dist/crater/index.d.ts",
       "import": "./dist/crater.js"
     },
+    "./plume": {
+      "types": "./dist/plume/index.d.ts",
+      "import": "./dist/plume.js"
+    },
     "./gravity-current": {
       "types": "./dist/gravity-current/index.d.ts",
       "import": "./dist/gravity-current.js"

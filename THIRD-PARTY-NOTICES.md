@@ -1235,3 +1235,12 @@ markers cannot be counted as separate observations. No image, author code or fit
 - **Taken:** `packages/vfx/test/fixtures/starling-flocks.json`: Table S1's 24 flocks (birds, polarization, speed,
   size) and Table 1's 10 flocks (birds, volume, density, nearest-neighbour distance, speed, concavity, balance shift,
   thickness, aspect ratios and the three orientation cosines). Data only; no text, figure or code.
+
+## Church (1969) explosion cloud tops (FIRE-03)
+
+- **Source:** H. W. Church, "Cloud Rise from High-Explosives Detonations", Sandia Laboratories SC-RR-68-903 (1969), a US
+  government report, Tables I and II and Figures 1 and 2.
+- **Licence:** a US government work; no licence statement; used as measured data under the project's rule for measured
+  data sets.
+- **Taken:** each of the 23 shots' TNT yield, stability and two-minute cloud top, and the two ground-zero elevations, as
+  numbers in `packages/physics/tests/plume.test.js`. Data only; no code, no figure.
