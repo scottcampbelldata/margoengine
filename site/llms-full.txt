@@ -18939,6 +18939,21 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   `packages/ragdoll/tests/push-sweep-stale.test.js` (a current frozen copy runs, a stale one and an unstamped one are
   refused).
 
+### Fixed 2026-11-29: an opacity-only hair card drew as a fibre that absorbs nothing, near clipping under a studio light (KB-HAIR-WHITECARD1, materials)
+
+- **Repro:** the CC old man through `addPerson` under the face harness's studio `EnvironmentLighting`: the head hair and
+  beard drew flat white (front frame hair p50 214, p90 244 of 255, in the tone curve's shoulder), with no strand depth.
+- **Cause:** Character Creator's strand cards (`Hair_Transparency`, `Beard_Transparency`, `Brows_Hair_Transparency`)
+  carry only an opacity map in the FBX; their colour lives in CC's hair shader settings, so the base colour is white
+  (1, 1, 1). `hair()` took absorption from that colour by Chiang et al. 2016's fit, and white gives zero: every lobe
+  and the environment's diffuse returned all the light they took, an albedo no hair has.
+- **Fix:** `hair()` reads a pure white colour (all channels above 0.995) as `WHITE_HAIR`, the measured colour of white
+  Piedmont hair (CIE L* 72.32, a* 2.0, b* 23.2, THIRD-PARTY-NOTICES.md), for its absorption and for every light that
+  reads the surface's colour; `hairScattering` matches. Front frame hair p50 148, p90 204 (face-v15). It now reads cream
+  to blond: white hair is yellowish by measurement, but the man's intended colour is in CC's hair shader settings,
+  which this export does not carry; `hair.absorption` sets another. Regression: packages/materials/test/hair-fibre.test.js
+  ("a pure white (opacity-only) card ...") and packages/materials/test/features.test.js ("hair given an absorption ...").
+
 ### Fixed 2026-11-29: Character Creator hair cards seen edge on drew as flat white slabs, and flyaway cards as stray pixels (KB-HUMANS-CARDANISO1, humans, gltf)
 
 - **Repro:** the CC old man through `addPerson` in the face harness (studio IBL added to the model): the side hair of
