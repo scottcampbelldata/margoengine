@@ -19319,18 +19319,21 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   near tree's own change, all three alder seeds are cases, and a guard holds that the measure fails the old draw.
   Regression: `packages/procedural/test/broadleaf-octahedral.test.js` (black alder seeds 1 to 3 and the guard),
   `packages/lod/test/lod.test.js` (the resolve's hole fill, `cubicWeights` and the draw's cubic coverage).
-- **Also open:** a binary bake (`samples: 1`, no resolve pass) has the same centre-plane holes under its one parallax
-  step; not measured yet (KB-LOD-BINARYHOLES1 below).
+- **Binary bakes:** a binary bake (`samples: 1`) had the same centre-plane holes; fixed as KB-LOD-BINARYHOLES1 below.
 
-### Open 2026-11-29: a binary imposter bake keeps the centre plane's depth in its holes (KB-LOD-BINARYHOLES1, lod)
+### Fixed 2026-11-29: a binary imposter bake kept the centre plane's depth in its holes (KB-LOD-BINARYHOLES1, lod)
 
-- **Repro:** `Imposter.bake(engine, parts, {samples: 1})`: views render straight into the atlas with no resolve pass, so
-  a texel no surface covers keeps the clear depth, the centre plane, as the soft bake's holes did before
-  KB-LOD-OCTFOLIAGE1. The draw's parallax step that begins on such a texel beside a leaf does not move.
-- **Cause:** the hole depth fill lives in `resolveCode`, which a binary bake does not run. Not measured: binary bakes
-  draw with one parallax step and a hard 0.5 coverage cut, so the effect is likely smaller; a fix is a depth fill pass
-  over the atlas after the views (or a resolve pass at one sample), with a test on a two-card bake whose hole beside a
-  card holds that card's depth.
+- **Repro:** `Imposter.bake(engine, parts, {samples: 1})` of two square cards half a radius apart in depth: every texel
+  no card covered beside a covered one held depth 0, the centre plane, up to 0.78 off its covered neighbours' mean
+  (`packages/lod/test/imposter-binary-holes-check.mjs` on the parent commit). The draw's parallax step that begins on
+  such a texel beside a card does not move.
+- **Cause:** the views rendered straight into the atlas with no resolve pass, and the hole depth fill lived in
+  `resolveCode`, which only soft and foliage bakes ran.
+- **Fixed:** every bake resolves; a binary one through `binaryResolveCode`, which keeps every drawn texel exactly as the
+  view wrote it and gives a texel none drew the mean depth of its covered 8 neighbours (Gortler et al. 1996, one ring
+  of pull-push). Worst hole off its neighbours' mean: 3.3e-4 (a half-float step), WebGPU and the WebGL2 layer alike.
+- **Regression:** `packages/lod/test/imposter-binary-holes-check.mjs` and `packages/lod/test/lod.test.js` ("bake
+  renders every view through gltf/pbr").
 
 ### Open 2026-11-29: a GPUFlock fish school does not take up milling as it grows (KB-FLOCK-FISHMILL1, LIFE-04, vfx/flocking)
 
@@ -20297,7 +20300,8 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   until each opens its browser with `media`.
   physics floating-example, sciviz spec-demos and water buoyancy-example open with `media` (2026-11-29); floating passes
   on Firefox and Edge, buoyancy on Edge. storm-light runs its reduced-motion step through `inMedia` (2026-11-29): it passes on Edge
-  and in 2 of 3 runs on Firefox; the third failed on a page error "NetworkError when attempting to fetch resource.", not yet traced (open). On Firefox, buoyancy, now really paused, fails "the shared sea and loaded raft
+  and in 2 of 3 runs on Firefox; the third failed on a page error "NetworkError when attempting to fetch resource." (the
+  start page's downloads cut off, fixed below, KB-FF-NAVFETCH1). On Firefox, buoyancy, now really paused, fails "the shared sea and loaded raft
   move in the rendered scene": the raft's state moves but the screenshot two frames after the seek shows no change
   (suspected: Firefox presents a WebGPU frame only after its 100 ms completion poll, KB-FF-POLL1; not yet measured).
 
@@ -20323,6 +20327,22 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Effect:** `video/test:gpu` codecs-check "decoded" reads frames with a 2D canvas and fails its 3-level bound on
   Firefox; Margo's video materials import frames as WebGPU external textures and are right. The bound stays.
 
+### Fixed 2026-11-29: leaving a start page cut off its downloads, a page error on Firefox (KB-FF-NAVFETCH1, scripts; found by KB5076)
+
+- **Repro:** native Firefox 161.0, `npm run test:storm-light`: in 1 of 3 runs a page error "NetworkError when
+  attempting to fetch resource.".
+- **Cause:** openBrowser loads the start page, and the suite's first page.goto aborted its `storm-light.glb` and
+  `boat.glb` downloads (NS_BINDING_ABORTED, traced at 667 ms). Firefox delivers the failed fetch to the document being
+  left while it still runs, and the demo rethrows a failed model load (by design, after showing `#error`), so the page
+  error landed at 673 ms, before the next document committed (691 ms). Chromium stays quiet. KB-FF-NAVIMPORT3's wait
+  covered scripts only.
+- **Fix:** scripts/support/start-settle.js also waits for the start document's fetch and XHR requests (none in flight
+  for 250 ms). A page may never stop fetching (a tile stream, a long poll), so after 15 s the navigation proceeds
+  without failing. Every error of the page under test is still reported.
+- **Regression:** tests/start-settle.test.js "page.goto waits for an in-flight start-page download" and "a start page
+  that never stops fetching is left at the fetch cap" (both fail without the fix); `test:storm-light` 3 of 3 on native
+  Firefox 161.0.
+
 ### Fixed 2026-11-29: about 120 browser checks left their start page before it had started (KB-FF-NAVIMPORT3, scripts; found by KB5076)
 
 - **Repro:** native Firefox 161.0: a check opened on its page by openBrowser and navigated at once (sky compat, vfx
@@ -20335,7 +20355,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   start document's scripts to settle (none in flight for 250 ms, at most 60 s, naming what still loads); a navigation
   around them while a start-page script is in flight fails openBrowser's close (Firefox: the aborted request;
   Chromium: the main-frame navigation). The dev server's own startup reload is forgiven.
-- **Regression:** tests/start-settle.test.js (the wait, its bound, non-script requests, both detectors, the wiring;
+- **Regression:** tests/start-settle.test.js (the wait, its bound, the other requests, both detectors, the wiring;
   fails without the module). Measured with a probe page whose import is held 2 s, on Firefox 161.0 and Edge: goto
   waited 2.2 s with no page error; location.reload() in page.evaluate failed close.
 
@@ -21730,6 +21750,13 @@ both registry mirrors and the snapshot fingerprint.
   velocity and parallax fixes above, the 1.4 km hillside holds 28 to 45 off pixels and the split ring's core at 8 to
   12 m 93 to 477, against the 9,000 or more the 0.5 percent bound allows. Neither is the cause of rail-line mid's
   failure (the near grass band, part 2 above); kept here so they are not traced again.
+- **Rail-line penumbra mid (fixed 2026-11-29, headless look and shot tool):** `penumbra` now pools the shot's
+  `probePool` frames as `bounce` does (`PenumbraOptions.pool`, `penumbraSample`, `LookProbe.penumbraPool`; the shot
+  tool writes each pooled frame's 8-bit `file`), summing every frame's absolute Laplacian responses as one larger frame.
+  Rail-line mid (fire on, conifer fix) reads 0.441 codes over 197,521 pixels of 15 frames (bound 0.7), early 0.440.
+  Caveat: in a 1.1 s `--once` render the mid probe is frame 30 of 33, so its pool is clamped to frames 4 to 32 and most
+  of its ground comes from earlier frames (19,564 pixels at frame 4, 1,407 at the probe); a full-length render centres
+  the pool on the probe. Regression: `packages/headless/tests/look-clean.test.js` ("T1 penumbra pools the frames").
 - **Rail-line penumbra mid (traced, 2026-11-29):** the fresh render finds 1,699 interior pixels of penumbra ground
   (bound needs 2,055). Plants cover 87,848 of the 98,853 penumbra pixels; the 11,005 on the ground are mostly far
   (median nearness 225 of 255 at scale 2,000 m: about 250 m), where a 20 m tree's penumbra is about 0.2 m wide, under a
@@ -40789,6 +40816,20 @@ voxel path tracer is excluded on this hardware (hardware check).
   docs/limits.md, "Web template bundle".
 
 ## Open defects
+
+### Fixed 2026-11-29: a cut-out scatter map's colour mips took the colour under its transparent texels (KB-SCATTER-MIPCOLOUR1, scatter)
+
+- **Repro:** the biomes oak grove under a roof's shadow (`packages/biomes/tests/far-ring-light-check.mjs`): the near
+  meshes drawn 240 m out read 15.6 luma on the shaded half against 18.4 at 40 m, darker than their own imposters (17.7),
+  outside the meshes' seed spread (0.8).
+- **Cause:** `mipChain` box-filtered the base colour of a cut (alpha MASK) map over all four texels, so the dark RGB of
+  the cut texels between leaves blended into every coarser leaf texel. Core's glTF MASK mips (`shared/alpha-mips.js`)
+  already weight colour by alpha.
+- **Fixed:** a cut ring's colour mips weight each texel by its alpha in linear light (a coverage ring's plain texels,
+  premultiplied already, count whole); a block with no alpha keeps the plain mean. The grove's meshes read 17.1 / 35.0
+  shaded / sunlit (means of six placements), imposters 17.7 / 33.0, within the bound on both backends.
+- **Regression:** `packages/scatter/test/mip-coverage.test.js` ("a cut-out map's colour mips take the colour of its
+  covered texels, not the colour under its alpha") and `packages/biomes/tests/far-ring-light-check.mjs`.
 
 ### Fixed 2026-11-29: a scatter imposter far ring took no light through leaves (KB-SCATTER-IMPOSTERLEAF1, scatter, lod)
 
