@@ -521,6 +521,29 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   `facing` (`shared/shadow-source.js` `receiverNormal`); scatter's `lightSide` takes either form.
 - **Regression test:** `packages/shadows/test/back-face-browser.mjs` (both frames match, 0 differing pixels, on WebGPU
   and with `--compat`).
+### Fixed 2026-11-29: gzip NRRD volumes failed to read in Firefox, and every FBX load raised a page error there (KB-FF-GZIP1, loaders and shared; found by KB5076)
+
+- **Seen:** the native Firefox 161.0 package run (KB5076): `sciviz test:browser`, `:2`, `:export-vector`, `:fallback`
+  and `:limits` failed with "NRRD: the data has corrupt gzip data (a member has no matching CRC-32 and size trailer)";
+  `react test:browser` failed on the uncaught page error "TypeError: Unexpected input after the end of stream".
+- **Cause (NRRD):** `gunzip` in `packages/loaders/src/nrrd.ts` fed each member's DEFLATE data to the runtime's
+  'deflate-raw' decoder in 64 KiB chunks and relied on it giving a chunk's output before failing on the bytes after
+  the stream's end (the gzip trailer). Chromium and Node do; Firefox fails that chunk and gives none of its output, so
+  the member came up short of its trailer. A probe page in Firefox 161 read a 300,000-byte one-member volume as
+  corrupt before the fix.
+- **Cause (FBX):** `packages/shared/trailing-data.js` probes whether the runtime accepts data after a stream's end by
+  decoding a stream with a trailing byte, through `new Response(...).arrayBuffer()`. Firefox reports a page error when
+  a Response's body stream fails, even though the rejection is caught; a stream reader's failure is only its rejection
+  (probe: reader path no page error, Response path one).
+- **Fix:** `gunzip` feeds a first member without the file's last 8 bytes (one-member files, the usual case, then give
+  the decoder nothing past the stream on any runtime), and when a member still comes up short and the decoder failed,
+  inflates it again with the failing chunk fed in halves, quarters and so on until its trailer matches (at most 16
+  more passes, only for files with more after a member). The trailing-data probe reads with a reader. Firefox 161 then
+  reads the one-member and two-member-plus-junk volumes.
+- **Regression tests:** `packages/loaders/tests/nrrd.test.js` ("gzip data reads where the runtime drops the output of
+  the chunk that ends the stream", a DecompressionStream modelled on Firefox's, failed before with the same message)
+  and `tests/trailing-data.test.js` ("reads with a stream reader, never through a Response", failed before).
+
 ### Fixed 2026-11-29: a change baseline from an older build failed clustered test:gpu:shadow (KB-BASELINE-STALE1, scripts)
 
 - **Seen:** the native Firefox 161.0 package run (KB5076) in the lane-D worktree: `clustered test:gpu:shadow` 92 of 98,
