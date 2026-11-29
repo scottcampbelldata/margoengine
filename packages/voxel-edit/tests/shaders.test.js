@@ -29,3 +29,31 @@ test('bad code and devices are refused with a fix', async () => {
   );
   await assert.rejects(ShaderBrush.create({}, brushes.grow), TypeError);
 });
+
+// Regression (KB-FF-BRUSHMSG1, 2026-11-29): Firefox's compile message carries naga's source frame, numbered in the
+// whole module's lines, so the brush error held several lines and a line number of the prelude beside the brush line.
+test('a compile error names one line: the message, then the brush line', async () => {
+  const frame = [
+      "Shader 'broken' parsing error: no definition in scope for identifier: `valu`",
+      '   ┌─ wgsl:68:10',
+      '   │',
+      '68 │   return valu;',
+      '   │          ^^^^ unknown identifier',
+      '',
+    ].join('\n'),
+    code = 'fn brush(p: vec3<i32>, value: u32) -> u32 {\n  return valu;\n}',
+    source = brushSource(code),
+    prelude = source.slice(0, source.indexOf(code)).split('\n').length - 1,
+    device = {
+      pushErrorScope() {},
+      popErrorScope: async () => null,
+      createComputePipeline() {},
+      createShaderModule: () => ({
+        getCompilationInfo: async () => ({ messages: [{ type: 'error', lineNum: prelude + 2, message: frame }] }),
+      }),
+    };
+  await assert.rejects(ShaderBrush.create(device, code), {
+    message:
+      "Shader brush code does not compile: Shader 'broken' parsing error: no definition in scope for identifier: `valu` (line 2 of the brush code); fix the WGSL",
+  });
+});

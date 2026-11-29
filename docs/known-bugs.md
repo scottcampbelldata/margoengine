@@ -811,6 +811,30 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   fails before the fix). The native Firefox reruns of terrain wet-ground, the physics ice film and scenes test:gpu are
   owed after the chunk run (KB5076).
 
+### Fixed 2026-11-29: a broken shader brush's error held Firefox's source frame and a prelude line number (KB-FF-BRUSHMSG1, voxel-edit; found by KB5076)
+
+- **Repro:** native Firefox 161.0, `voxel-edit/test:gpu` (shaders-browser-check.mjs): the broken brush rejected with
+  "Shader brush code does not compile: Shader '...' parsing error: no definition in scope for identifier: `valu`",
+  then naga's source frame over five more lines ("wgsl:68:10", the line of the whole module, prelude included), then
+  "(line 2 of the brush code); fix the WGSL". The check's one-line pattern failed.
+- **Cause:** `compileBrush` put the compile message in whole. Chromium's message is one line; Firefox's appends a
+  source frame numbered in the module's lines, which names a line the brush author never wrote.
+- **Fix:** packages/voxel-edit/src/brush-gpu.ts keeps the message's first line and names the brush line after it.
+- **Regression:** packages/voxel-edit/tests/shaders.test.js "a compile error names one line" (a Firefox-shaped
+  message; fails before the fix).
+
+### Fixed 2026-11-29: the vfx seek compat check left its start page mid-startup, a page error on Firefox (KB-FF-NAVIMPORT2, vfx test; found by KB5076)
+
+- **Repro:** native Firefox 161.0, `vfx/test:gpu`, `seek-check.mjs --compat`: both runs passed, then the page errors
+  held "error loading dynamically imported module: .../webgl2-compat/dist/runtime-*.js".
+- **Cause:** as KB-FF-NAVIMPORT1: the check opened on seek-check.html and loaded it again at once, cutting off the
+  start page's WebGL2 layer import, which Firefox reports as a page error of the page being left.
+- **Fix:** packages/vfx/test/seek-check.mjs waits for the start page's `ready` before its first navigation.
+- **Regression:** seek-check.mjs --compat passes on native Firefox 161.0. Open class: about 120 browser checks open
+  their page and navigate before it is ready (a scan of `openBrowser({ startPath })` followed by `goto` before any
+  wait); only those whose start page makes a compat engine can fail, and only on Firefox. Each is fixed as its
+  Firefox run finds it; a harness-wide fix waits on a decision (KB5076).
+
 ### Fixed 2026-11-29: the sky compat check left its start page mid-startup, a page error on Firefox (KB-FF-NAVIMPORT1, sky; found by KB5076)
 
 - **Repro:** native Firefox 161.0, `sky/test:gpu:night`: compat-gpu.mjs "error loading dynamically imported

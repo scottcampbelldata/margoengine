@@ -133,11 +133,14 @@ export async function compileBrush(device: GPUDevice, code: string, label: strin
   if (scoped && !errors.length)
     throw new MargoError('failed', `Shader brush module is invalid: ${scoped.message}; fix the WGSL`);
   if (errors.length) {
+    // Firefox's compiler (naga) appends a source frame to the message, numbered in the whole module's lines (the
+    // prelude's included), so only its first line is the error; the brush line is named after it (KB-FF-BRUSHMSG1).
     const m = errors[0],
-      line = m.lineNum - PRELUDE_LINES;
+      line = m.lineNum - PRELUDE_LINES,
+      text = m.message.trim().split('\n')[0].trim();
     throw new MargoError(
       'failed',
-      `Shader brush code does not compile: ${m.message} (${line > 0 ? `line ${line} of the brush code` : 'in the prelude'}); fix the WGSL`,
+      `Shader brush code does not compile: ${text} (${line > 0 ? `line ${line} of the brush code` : 'in the prelude'}); fix the WGSL`,
     );
   }
   // An explicit layout: 'auto' would drop the bindings a brush leaves unused (tool, lookup, selection).
