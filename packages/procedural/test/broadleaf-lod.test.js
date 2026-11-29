@@ -25,7 +25,7 @@ import {
   generateBroadleafImposter,
   generateBroadleafMesh,
 } from '../dist/broadleaves.js';
-import { AZIMUTHS, ELEVATIONS, view } from './fixtures/crown-view.js';
+import { AZIMUTHS, ELEVATIONS, pixelCover, view } from './fixtures/crown-view.js';
 import { litView } from './fixtures/lit-view.js';
 import { NO_STEM, threeCardImposter } from './fixtures/three-card-imposter.js';
 
@@ -420,4 +420,97 @@ test('the far normal map is the atlas size, flat over the leaf half, and off wit
   const off = broadleafLevels('english-oak', { seed: 1, normals: false });
   assert.equal(off.textures.normal, undefined);
   assert.deepEqual(off.canopy[2].positions, l.canopy[2].positions);
+});
+
+// Partly covered pixels (1 to 15 of 16 samples) and fully covered ones inside the near outline, each a share of the
+// outline's pixels, near ring and far ring, from a view of 4 by 4 samples a pixel; the mean over the 24 views.
+function partialShares(species, seed, softAlpha) {
+  const near = broadleafLevels(species, { seed }),
+    far = broadleafLevels(species, { seed, softAlpha }),
+    f = near.form,
+    radius = (f.crownWidth / 2) * 1.1,
+    extent = Math.max(f.height / 2, radius) * 1.05,
+    albedo = BROADLEAF_SPECIES[species].bark,
+    out = { near: [0, 0], far: [0, 0] };
+  for (const el of ELEVATIONS)
+    for (const az of AZIMUTHS) {
+      const [a, b] = [
+          [near, 0, false],
+          [far, 2, softAlpha],
+        ].map(([l, r, soft]) =>
+          pixelCover(
+            view(
+              [
+                { geometry: l.trunk[r], albedo },
+                { geometry: l.canopy[r], atlas: l.textures.baseColor, soft },
+              ],
+              az,
+              el,
+              extent,
+              f.height / 2,
+              radius,
+              4,
+            ),
+          ),
+        ),
+        s = { near: [0, 0], far: [0, 0] };
+      let inside = 0;
+      for (let y = 0; y < 400; y++) {
+        let lo = -1,
+          hi = -1;
+        for (let x = 0; x < 400; x++)
+          if (a[y * 400 + x]) {
+            if (lo < 0) lo = x;
+            hi = x;
+          }
+        for (let x = lo; lo >= 0 && x <= hi; x++) {
+          inside++;
+          for (const [key, c] of [
+            ['near', a],
+            ['far', b],
+          ]) {
+            const k = c[y * 400 + x];
+            if (k > 0 && k < 16) s[key][0]++;
+            if (k === 16) s[key][1]++;
+          }
+        }
+      }
+      for (const key of ['near', 'far'])
+        for (const j of [0, 1]) out[key][j] += s[key][j] / inside / (ELEVATIONS.length * AZIMUTHS.length);
+    }
+  return out;
+}
+
+const SOFT_CASES = [
+  ['english-oak', 1],
+  ['black-alder', 1],
+  ['black-alder', 2],
+];
+
+test('soft far boards keep the partly covered pixels of the near crown, seen 4 by 4 samples a pixel (KB-PROCEDURAL-OAKIMPOSTER1)', () => {
+  // A gap smaller than a board texel (11 cm on the oak, 4.7 cm on the alder) lights its share of a pixel. Measured
+  // 2026-11-29, mean over 24 views (partial share far of near; full share far, near): english-oak seed 1 0.178 of 0.126
+  // (1.41), full 0.735 of 0.769; black-alder seed 1 0.324 of 0.329 (0.98), full 0.504 of 0.499; seed 2 0.304 of 0.305
+  // (1.00), full 0.570 of 0.567.
+  for (const [species, seed] of SOFT_CASES) {
+    const s = partialShares(species, seed, true),
+      ratio = s.far[0] / s.near[0],
+      at = `${species} seed ${seed}: partial ${s.far[0].toFixed(3)} of ${s.near[0].toFixed(3)}, full ${s.far[1].toFixed(3)} of ${s.near[1].toFixed(3)}`;
+    assert.ok(ratio >= 0.85 && ratio <= 1.5, at);
+    assert.ok(s.far[1] <= s.near[1] + 0.02, at);
+  }
+});
+
+test('guard: binary far boards (softAlpha false) fail it: their sub-texel gaps close into solid cores', () => {
+  // The coverage-matched cut of 2 by 2 samples, the bake until soft alpha: partial 0.066 of 0.126 (0.52), full 0.817 of
+  // 0.769 on the oak; 0.255 of 0.329 (0.77), full 0.556 of 0.499 and 0.238 of 0.305 (0.78), full 0.620 of 0.567 on the
+  // alder (2026-11-29), the dark cores the far ring showed in the meadow frames.
+  for (const [species, seed] of SOFT_CASES) {
+    const s = partialShares(species, seed, false),
+      ratio = s.far[0] / s.near[0];
+    assert.ok(
+      ratio < 0.85 && s.far[1] > s.near[1] + 0.02,
+      `${species} seed ${seed}: partial ${s.far[0].toFixed(3)} of ${s.near[0].toFixed(3)}, full ${s.far[1].toFixed(3)} of ${s.near[1].toFixed(3)}`,
+    );
+  }
 });

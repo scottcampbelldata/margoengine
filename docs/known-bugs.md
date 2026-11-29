@@ -1656,6 +1656,19 @@ both registry mirrors and the snapshot fingerprint.
   turning crown sky occlusion off moves the far crown 40.3 to 40.8 and shadows off 40.3 to 42.9 with the near moving
   alike, so neither is the cause. What is left is the far ring's coverage: denser cut-outs with fewer sub-pixel sky gaps.
   The near crown's 52.2 to 51.3 move was KB-SCATTER-MIPCOVER1.
+- **Far boards' coverage structure (2026-11-29, lane C, step 1 of 3):** across trees the far ring is not denser on the
+  mean (GPU zero-mode boxes -1.5 to +7.7 percent, mean about +3; CPU crown views +0.16 to +0.60 percent); what is
+  systematic is fewer partly covered pixels. The boards' alpha was binary (a coverage-matched cut of 2 by 2 samples),
+  so a gap smaller than a texel (11 cm on the oak, 4.7 cm on the alder) closed into a solid clump: dark cores at equal
+  exposure. Step 1 (landed): `generateBroadleafImposter` and `broadleafLevels` take `softAlpha`, alpha the share of
+  4 by 4 samples a texel covers, the board size solved on expected coverage (every layer's 1 - alpha multiplied), and
+  `textures.alphaCoverage` [false, false, true]. Seen 4 by 4 samples a pixel (alpha as an ordered threshold), partly
+  covered pixels inside the near outline far of near: oak seed 1 0.52 binary, 1.41 soft; alder seeds 1 and 2 0.77 and
+  0.78 binary, 0.98 and 1.00 soft; fully covered 0.817, 0.556, 0.620 binary and 0.735, 0.504, 0.570 soft against the
+  near 0.769, 0.499, 0.567 (test/broadleaf-lod.test.js, the soft far boards test and its binary guard). Step 2: Scatter
+  draws a ring's alpha as coverage (alpha to coverage on MSAA, a hashed alpha test on one sample and in the shadow and
+  depth passes, Wyman and McGuire 2017), its mips by plain alpha averaging. Step 3: the default flips to soft and the
+  meadow frames are judged at fixed exposure on both backends.
 - **Still missing against the best web foliage imposters:** an octahedral imposter (a baked grid of views over the
   hemisphere blended by view direction, with depth and normal maps for parallax and per-texel relighting) changes with
   the view where these boards are fixed and relights per texel where these light by one normal a corner; nothing is

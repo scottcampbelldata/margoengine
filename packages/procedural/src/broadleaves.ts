@@ -1355,6 +1355,13 @@ export interface BroadleafImposterOptions {
    * crown centre. Default true.
    */
   readonly normals?: boolean;
+  /**
+   * Bake each board texel's alpha as the share of its 4 by 4 samples the cluster covers (soft alpha), so a gap smaller
+   * than a texel keeps its share of light: draw the boards with alpha to coverage or a hashed alpha test (Scatter
+   * `textures.alphaCoverage`). Off, each texel is on or off, the most covered kept until they sum to the soft
+   * coverage (a coverage-matched cut of 2 by 2 samples, for an alpha cut at 0.5). Default false.
+   */
+  readonly softAlpha?: boolean;
 }
 
 /** The far level of a broadleaf: a billboard cloud of crossed boards, their uvs and the image they sample. */
@@ -1363,7 +1370,7 @@ export interface BroadleafImposter {
   readonly geometry: GeometryData;
   /** The leaf atlas (top half) with each board's baked view packed into the bottom half: sRGB albedo, alpha coverage. */
   readonly image: BroadleafImage;
-  /** Share of the baked tiles' texels the tree covers. */
+  /** Share of the baked tiles' texels the tree covers (the mean alpha with `softAlpha`). */
   readonly coverage: number;
   /** The one size every board was scaled by about its own centre, so boards and stem cover what the near tree covers. */
   readonly scale: number;
@@ -1378,6 +1385,7 @@ export interface BroadleafImposter {
 }
 
 const IMPOSTER_SAMPLES = 2,
+  IMPOSTER_SOFT_SAMPLES = 4,
   IMPOSTER_PAD = 1,
   IMPOSTER_LLOYD = 12,
   IMPOSTER_REACH = 0.8,
@@ -1394,6 +1402,9 @@ interface Ortho {
   color?: Float32Array;
   normal?: Float32Array;
   toward?: readonly number[];
+  // With soft alpha: each pixel's chance of showing sky, every leaf texel's (1 - alpha) multiplied in whatever its
+  // depth (independent layers, as a hashed alpha test draws them); wood makes it 0.
+  clear?: Float32Array;
 }
 const ortho = (W: number, H: number, color: boolean): Ortho => ({
   W,
@@ -1467,7 +1478,14 @@ function drawTriangle(
           tx = Math.min(atlas.width - 1, Math.floor(tu * atlas.width)),
           ty = Math.min(atlas.height - 1, Math.floor(tv * atlas.height));
         k = (ty * atlas.width + tx) * 4;
+        if (o.clear) {
+          o.clear[i] *= 1 - atlas.data[k + 3] / 255;
+          continue;
+        }
         if (atlas.data[k + 3] < 128) continue;
+      } else if (o.clear) {
+        o.clear[i] = 0;
+        continue;
       }
       depth[i] = z;
       kind[i] = atlas ? 1 : 2;
@@ -1484,13 +1502,14 @@ function drawTriangle(
 
 // The tree seen orthographically from azimuth `az` and elevation `el` on a 400 by 400 grid about (0, cy, 0), `extent`
 // metres from the centre to the edge (the crown view of test/fixtures/crown-view.js): wood, then leaves cut by the
-// atlas.
+// atlas, or with `soft` each pixel's expected cover in `clear` (see `Ortho`).
 function crownView(
   parts: readonly (readonly [GeometryData, BroadleafImage | null])[],
   az: number,
   el: number,
   extent: number,
   cy: number,
+  soft = false,
 ): Ortho {
   const d = [Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)],
     l = Math.hypot(Math.cos(az), 0, -Math.sin(az)) || 1,
@@ -1499,6 +1518,7 @@ function crownView(
     cell = extent / (IMPOSTER_GRID / 2),
     W = IMPOSTER_GRID,
     o = ortho(W, W, false);
+  if (soft) o.clear = new Float32Array(W * W).fill(1);
   for (const [g, atlas] of parts) {
     const P = g.positions,
       n = P.length / 3,
@@ -1611,6 +1631,7 @@ export function generateBroadleafImposter(
 ): BroadleafImposter {
   const K0 = options.clusters ?? 16,
     normals = options.normals ?? true,
+    soft = options.softAlpha ?? false,
     atlas = mesh.atlas,
     S = atlas.width,
     can = mesh.canopy,
@@ -1735,7 +1756,7 @@ export function generateBroadleafImposter(
   }
   if (!tiles) throw new RangeError('The atlas is too small for the imposter tiles.');
   const data = new Uint8Array(atlas.data),
-    ss = IMPOSTER_SAMPLES,
+    ss = soft ? IMPOSTER_SOFT_SAMPLES : IMPOSTER_SAMPLES,
     pos: number[] = [],
     uvs: number[] = [],
     idx: number[] = [],
@@ -1800,13 +1821,14 @@ export function generateBroadleafImposter(
             (mn += h);
       }
     // Coverage-matched cut (Castano 2010): alpha on as many texels as the soft coverage sums to, the most covered first.
+    // With soft alpha every texel keeps its own share instead (below).
     const keep = Math.min(n, Math.round(sumA)),
       on = new Uint8Array(n);
     let kept = 0;
     for (let h = ss * ss; h > 0 && kept < keep; h--)
       for (let k = 0; k < n && kept < keep; k++) if (hits[k] === h) (on[k] = 1), kept++;
     texels += n;
-    covered += kept;
+    covered += soft ? sumA : kept;
     const fill = mn
       ? [(mr / mn) * 0.7, (mg / mn) * 0.7, (mb / mn) * 0.7]
       : [leaves[0] * 0.7, leaves[1] * 0.7, leaves[2] * 0.7];
@@ -1818,7 +1840,7 @@ export function generateBroadleafImposter(
         data[q] = toSrgb(has ? cl[k * 3] : fill[0]);
         data[q + 1] = toSrgb(has ? cl[k * 3 + 1] : fill[1]);
         data[q + 2] = toSrgb(has ? cl[k * 3 + 2] : fill[2]);
-        data[q + 3] = on[k] ? 255 : 0;
+        data[q + 3] = soft ? Math.round((255 * hits[k]) / (ss * ss)) : on[k] ? 255 : 0;
       }
     // Each texel's normal: the mean shading normal of its samples as the near tree shows them from the board's side
     // (Max and Ohsaki 1995; Cignoni et al. 1998), in the frame Scatter's cotangent frame decodes on the board: x along
@@ -1934,9 +1956,12 @@ export function generateBroadleafImposter(
       apply(s);
       let all = 0;
       dirs.forEach(([az, el], d) => {
-        const v = crownView([...(stem ? [[stem, null] as const] : []), [geometry, image]], az, el, extent, cy),
-          { lo, hi } = spans[d];
-        for (let y = 0; y < v.H; y++) for (let x = lo[y]; lo[y] >= 0 && x <= hi[y]; x++) if (v.kind[y * v.W + x]) all++;
+        const v = crownView([...(stem ? [[stem, null] as const] : []), [geometry, image]], az, el, extent, cy, soft),
+          { lo, hi } = spans[d],
+          clear = v.clear;
+        for (let y = 0; y < v.H; y++)
+          for (let x = lo[y]; lo[y] >= 0 && x <= hi[y]; x++)
+            all += clear ? 1 - clear[y * v.W + x] : v.kind[y * v.W + x] ? 1 : 0;
       });
       return all / total - 1;
     };
@@ -1998,6 +2023,11 @@ export interface BroadleafLevelsOptions extends Omit<BroadleafMeshOptions, 'deta
   readonly imposterSize?: number;
   /** Bake the far boards' normal map (see {@link BroadleafImposterOptions.normals}). Default true. */
   readonly normals?: boolean;
+  /**
+   * Bake the far boards' alpha soft (see {@link BroadleafImposterOptions.softAlpha}); `textures.alphaCoverage` then
+   * asks Scatter to draw the far ring's alpha as coverage. Default false.
+   */
+  readonly softAlpha?: boolean;
 }
 
 /** The three LOD rings of a broadleaf for scatter: near and middle meshes and the imposter (leafed trees). */
@@ -2014,6 +2044,8 @@ export interface BroadleafLevels {
     /** The far boards' normal map (`normals`, default on): flat over the leaf atlas half. */
     readonly normal?: BroadleafImage;
     readonly alphaCutoff: number;
+    /** With `softAlpha`: [false, false, true], the far ring's soft board alpha drawn as coverage (Scatter). */
+    readonly alphaCoverage?: readonly [boolean, boolean, boolean];
   };
 }
 
@@ -2023,7 +2055,7 @@ export interface BroadleafLevels {
  * its wood at three coarseness levels. The tree is grown once for all rings.
  */
 export function broadleafLevels(species: BroadleafSpecies, options: BroadleafLevelsOptions = {}): BroadleafLevels {
-  const { imposterSize, normals, ...rest } = options,
+  const { imposterSize, normals, softAlpha, ...rest } = options,
     p = prepare(species, { ...rest, ...(imposterSize === undefined ? {} : { atlasSize: imposterSize }) }),
     seed = (options.seed ?? 1) >>> 0,
     near = wood(p, 2, seed),
@@ -2038,7 +2070,7 @@ export function broadleafLevels(species: BroadleafSpecies, options: BroadleafLev
     stem = wood(p, 0, seed).trunk,
     imp = generateBroadleafImposter(
       { trunk: near.trunk, canopy: nearCanopy, form: p.form, atlas: p.atlas, stem },
-      normals === undefined ? {} : { normals },
+      { ...(normals === undefined ? {} : { normals }), ...(softAlpha ? { softAlpha } : {}) },
     );
   return {
     form: p.form,
@@ -2049,6 +2081,7 @@ export function broadleafLevels(species: BroadleafSpecies, options: BroadleafLev
       baseColor: imp.image,
       ...(imp.normal ? { normal: imp.normal } : {}),
       alphaCutoff: 0.5,
+      ...(softAlpha ? { alphaCoverage: [false, false, true] as const } : {}),
     },
   };
 }

@@ -51,6 +51,7 @@ export interface BroadleafImposter {
 export interface BroadleafImposterOptions {
     readonly clusters?: number;
     readonly normals?: boolean;
+    readonly softAlpha?: boolean;
 }
 
 export interface BroadleafKey {
@@ -68,12 +69,14 @@ export interface BroadleafLevels {
         readonly baseColor: BroadleafImage;
         readonly normal?: BroadleafImage;
         readonly alphaCutoff: number;
+        readonly alphaCoverage?: readonly [boolean, boolean, boolean];
     };
 }
 
 export interface BroadleafLevelsOptions extends Omit<BroadleafMeshOptions, 'detail' | 'atlasSize'> {
     readonly imposterSize?: number;
     readonly normals?: boolean;
+    readonly softAlpha?: boolean;
 }
 
 export interface BroadleafMesh {

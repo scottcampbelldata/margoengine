@@ -1697,7 +1697,7 @@ band; of seeds 1 to 10, 7 are, and seeds 5, 6 and 9 show 0.206 to 0.217 of sky i
   of 0.5 and the back face's normal flipped, as core and scatter do (KB-PROCEDURAL-WINDING1); `skeleton` is the grown wood as nodes, parents,
   pipe-model radii and branch orders; `distanceTests` is the growth's work count. Growing takes a few hundred
   milliseconds for a mature tree.
-- `generateBroadleafImposter(mesh, {clusters, normals})`: the far ring, a billboard cloud (Decoret, Durand, Sillion and Dorsey
+- `generateBroadleafImposter(mesh, {clusters, normals, softAlpha})`: the far ring, a billboard cloud (Decoret, Durand, Sillion and Dorsey
   2003; Behrendt et al. 2005). The near cards are grouped by centre into `clusters` (4 to 32, default 16; farthest-point
   seeds, then 12 Lloyd passes), and each cluster is drawn on three crossed boards through its centroid, their frame
   turned by a fixed spread (golden angle and the R2 sequence, no random draw): 96 triangles, one winding on four vertices
@@ -1711,6 +1711,11 @@ band; of seeds 1 to 10, 7 are, and seeds 5, 6 and 9 show 0.206 to 0.217 of sky i
   of `image` (x along the texture's u, y along its v, z along the board, the frame Scatter's textured pass decodes),
   flat over the leaf half; every board then carries its plane's normal (Max and Ohsaki 1995; Cignoni et al. 1998).
   With `normals: false` the boards take one normal a corner, out from the crown centre.
+  With `softAlpha: true` (default false) each texel's alpha is the share of its 4 by 4 samples the cluster covers, so a
+  gap smaller than a texel keeps its share of light where the boards are drawn with alpha as coverage (Scatter
+  `textures.alphaCoverage`); the size is then solved on expected coverage, every layer's 1 - alpha multiplied, and
+  `coverage` is the mean alpha. `broadleafLevels(species, {softAlpha: true})` bakes so and sets
+  `textures.alphaCoverage` to `[false, false, true]`.
   Returns `{geometry, image, coverage, scale, density, normal}`. It needs leaf cards (a bare tree has no imposter) and an atlas
   twice as tall as wide. It takes about 0.3 s for a mature alder and 0.9 to 1.3 s for a mature oak (12 near views and up
   to 5 board views on a 400 by 400 grid, in JavaScript).

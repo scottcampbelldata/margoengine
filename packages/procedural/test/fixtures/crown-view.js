@@ -12,13 +12,16 @@ const unit = (v) => {
 // `parts` are { geometry, atlas?, leaf? }: a geometry drawn as bark (kind 2), or as leaves (kind 1) when it comes with an
 // atlas image {width, height, data} (a texel counting where its alpha is 128 or more) or `leaf: true` (opaque). The grid has 400 cells across
 // the tree's own radius, so one tolerance fits a sapling and an old oak. The picture is centred on the point (0, cy, 0) and `extent` metres reach half way across it.
-export function view(parts, az, el, extent, cy, radius = extent) {
+// With `samples` n above 1 every cell is n by n samples (the grid 400 n across; `pixelCover` counts them a pixel), and a
+// part marked `soft` covers a sample where its texel's alpha passes that sample's ordered threshold, (k + 0.5) / n^2 for
+// sample k of its pixel: soft alpha drawn as alpha to coverage draws it.
+export function view(parts, az, el, extent, cy, radius = extent, samples = 1) {
   const d = [Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)],
     u = unit([Math.cos(az), 0, -Math.sin(az)]),
     v = [d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - d[1] * u[0]],
-    cell = extent / 200,
-    W = 400,
-    H = 400,
+    cell = extent / (200 * samples),
+    W = 400 * samples,
+    H = 400 * samples,
     kind = new Uint8Array(W * H),
     depth = new Float32Array(W * H).fill(-Infinity),
     lum = new Float32Array(W * H);
@@ -27,7 +30,7 @@ export function view(parts, az, el, extent, cy, radius = extent) {
     H / 2 - (x * v[0] + (y - cy) * v[1] + z * v[2]) / cell,
     x * d[0] + y * d[1] + z * d[2],
   ];
-  for (const { geometry: g, atlas, leaf, albedo = [0.09, 0.075, 0.06], occlude = false } of parts) {
+  for (const { geometry: g, atlas, leaf, albedo = [0.09, 0.075, 0.06], occlude = false, soft = false } of parts) {
     const P = g.positions,
       I = g.indices,
       UV = g.uvs,
@@ -69,7 +72,11 @@ export function view(parts, az, el, extent, cy, radius = extent) {
               tv = w0 * UV[a * 2 + 1] + w1 * UV[b * 2 + 1] + w2 * UV[c * 2 + 1],
               tx = Math.min(atlas.width - 1, Math.floor(tu * atlas.width)),
               ty = Math.min(atlas.height - 1, Math.floor(tv * atlas.height));
-            if (atlas.data[(ty * atlas.width + tx) * 4 + 3] < 128) continue;
+            const alpha = atlas.data[(ty * atlas.width + tx) * 4 + 3];
+            if (
+              soft ? alpha / 255 <= ((y % samples) * samples + (x % samples) + 0.5) / (samples * samples) : alpha < 128
+            )
+              continue;
             const o = (ty * atlas.width + tx) * 4;
             lum[i] = 0.2126 * lin(atlas.data[o]) + 0.7152 * lin(atlas.data[o + 1]) + 0.0722 * lin(atlas.data[o + 2]);
           } else lum[i] = 0.2126 * albedo[0] + 0.7152 * albedo[1] + 0.0722 * albedo[2];
@@ -81,7 +88,17 @@ export function view(parts, az, el, extent, cy, radius = extent) {
     }
   }
   // Image row of the point (0, y, 0): where the crown base cuts the picture.
-  return { W, H, kind, depth, lum, rowOf: (y) => H / 2 - ((y - cy) * v[1]) / cell };
+  return { W, H, kind, depth, lum, samples, rowOf: (y) => H / 2 - ((y - cy) * v[1]) / cell };
+}
+
+// Covered samples of each 400 by 400 pixel of a `view` drawn with `samples` above 1.
+export function pixelCover(image) {
+  const n = image.samples,
+    w = image.W / n,
+    out = new Uint8Array(w * w);
+  for (let y = 0; y < image.H; y++)
+    for (let x = 0; x < image.W; x++) if (image.kind[y * image.W + x]) out[Math.floor(y / n) * w + Math.floor(x / n)]++;
+  return out;
 }
 
 const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
