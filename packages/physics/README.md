@@ -10634,8 +10634,10 @@ of the air it pushes aside (Escudier and Maxworthy 1973), and it entrains more s
 `thermalRise(heat, radius, seconds, at, air, options)` gives the cloud `seconds` after `heat` joules are released at
 `at` as a cloud of the fireball's `radius`: its centre, radius, top, vertical speed and mean temperature. The `air`
 (`PlumeAir`) is the standard atmosphere by default: give the temperature and pressure at height 0, the `lapseRate` (K/m,
-negative for an inversion), the tropopause, gravity, and a `wind` (a vector or a function of height) that the cloud
-takes up with the air it entrains. `airAt(height, air)` gives the air's temperature, pressure and N^2.
+negative for an inversion), the tropopause, gravity, a `wind` (a vector or a function of height) that the cloud takes up
+with the air it entrains, and the air's `turbulence` (its dissipation rate, default 1e-3 m^2/s^3). Once the cloud stops
+rising, that turbulence keeps spreading it as a passive puff, at Richardson's rate (epsilon b)^(1/3), so its top keeps
+climbing as Church saw. `airAt(height, air)` gives the air's temperature, pressure and N^2.
 
 ```js
 import { chargeEnergy, energyBudget, fireball, TNT_JOULES_PER_KG } from '@margoengine/physics/explosive';
@@ -10648,8 +10650,9 @@ console.log(Math.round(cloud.top), Math.round(cloud.radius)); // its top and rad
 
 Nothing is fitted to measured clouds. Church (Sandia SC-RR-68-903, 1969) fitted H = 76 W^(1/4) (W in pounds) to 22 Nevada
 TNT shots of 118 to 2,800 lb, a geometric standard deviation of 1.23. With FIRE-05's heat and each shot's measured
-stability, the thermal meets the same two-minute tops at 1.21, and at 1.28 on all 23 against his law's 1.39. The 23rd
-shot, P3, stopped low in a strong inversion, as the thermal does.
+stability, the thermal meets the same two-minute tops at 1.21, and at 1.31 on all 23 against his law's 1.39. Its
+spreading's dissipation rate is calibrated on his 13 June shots. Held out on the others, the tops at 3 and 5 minutes
+come out 4 % low on average.
 
 `PlumeSolver(source.hotGasField)` reads an ExplosionSolver's hot gas (FIRE-05) and lifts a thermal from each charge or
 gun gone off. It steps on the thermal's own clock of `THERMAL_STEP` (1/64 s), so every frame rate and a snapshot give the

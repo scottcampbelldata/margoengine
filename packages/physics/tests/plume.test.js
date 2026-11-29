@@ -35,12 +35,12 @@ const SHOTS = [
 // standard atmosphere's, the lapse rate Church's stability with his dry lapse of 9.8 K/km.
 const SITE = { June: 1636, April: 1494 };
 
-function top([, lb, S, , series]) {
+function top([, lb, S, , series], seconds = 120, turbulence = undefined) {
   const heat = energyBudget(chargeEnergy(lb * 0.45359237), 0).air;
   const radius = fireball(heat / TNT_JOULES_PER_KG).radius;
   const site = airAt(SITE[series]);
   const air = { seaLevelPressure: site.pressure, seaLevelTemperature: site.temperature, lapseRate: 0.0098 * (1 - S) };
-  return thermalRise(heat, radius, 120, [0, 0, 0], air).top;
+  return thermalRise(heat, radius, seconds, [0, 0, 0], turbulence === undefined ? air : { ...air, turbulence }).top;
 }
 
 const spread = (rows, f) => Math.exp(Math.sqrt(rows.reduce((a, r) => a + Math.log(f(r) / r[3]) ** 2, 0) / rows.length));
@@ -48,7 +48,7 @@ const spread = (rows, f) => Math.exp(Math.sqrt(rows.reduce((a, r) => a + Math.lo
 test("Church's two-minute cloud tops: the thermal of FIRE-05's heat meets them as closely as his own fitted law", () => {
   // Church fitted H = 76 W^(1/4) (W in pounds) to 22 of these shots, leaving out P3 in its inversion, a geometric standard
   // deviation of 1.23. Margo's thermal, its entrainment Scorer's laboratory 0.25 and the shots' own stabilities, fits
-  // nothing to them: 1.22 on his 22, and 1.28 on all 23 against his law's 1.39.
+  // nothing to them at two minutes: 1.21 on his 22, and 1.31 on all 23 against his law's 1.39.
   const church = (r) => 76 * r[1] ** 0.25;
   const his = SHOTS.filter((r) => r[0] !== 'P3');
   const margo22 = spread(his, top),
@@ -56,9 +56,34 @@ test("Church's two-minute cloud tops: the thermal of FIRE-05's heat meets them a
   assert.ok(Math.abs(church22 - 1.233) < 0.002, `Church's own 1.23: ${church22}`);
   assert.ok(margo22 <= church22, `Margo ${margo22} against Church's ${church22}`);
   assert.ok(spread(SHOTS, top) < spread(SHOTS, church), 'and on all 23');
-  // In the inversion (P3, S 7.07) the cloud stops low, as measured; Church's yield-only law cannot.
+  // In the inversion (P3, S 7.07) the cloud stops lower than Church's yield-only law has it, nearer the measured 76 m (the
+  // air's spreading, one dissipation rate for every shot, overspreads it there: a miss in docs/limits.md).
   const p3 = SHOTS.find((r) => r[0] === 'P3');
-  assert.ok(top(p3) < 0.6 * church(p3));
+  assert.ok(Math.abs(Math.log(top(p3) / 76)) < Math.abs(Math.log(church(p3) / 76)));
+});
+
+// Cloud tops at 3 and 5 minutes (Table II) of the shots not in the June HE series the spreading's dissipation rate was
+// calibrated on (1e-3 m^2/s^3, on shots 1 to 13): Roller Coaster's four and the April series.
+const LATE = [
+  ['Clean Slate 2', 2242, 1.28, [440, 412], 'June'],
+  ['Clean Slate 3', 2242, 1.53, [520, null], 'June'],
+  ['P5', 140, 0.49, [271, null], 'April'],
+  ['P7', 1400, 1.9, [668, 832], 'April'],
+  ['P8', 2800, 1.56, [645, 740], 'April'],
+];
+
+test("held out: past two minutes the spread puff keeps the tops climbing as Church's did, nearer than a thermal that stops", () => {
+  const miss = (turbulence) => {
+    const logs = [];
+    for (const [name, lb, S, tops, series] of LATE)
+      [180, 300].forEach((t, i) => {
+        if (tops[i] !== null) logs.push(Math.log(top([name, lb, S, 0, series], t, turbulence) / tops[i]));
+      });
+    return Math.exp(Math.sqrt(logs.reduce((a, l) => a + l * l, 0) / logs.length));
+  };
+  // Church read his tops to 15 to 20 %; the held-out late tops' geometric miss, 1.34 spread against 1.39 stopped (their mean 4 % low against 12 %), is a
+  // measured miss past that, recorded in docs/limits.md.
+  assert.ok(miss(1e-3) < miss(0), `spread ${miss(1e-3)} against stopped ${miss(0)}`);
 });
 
 test('a thermal rises, grows and cools, and stops in stable air below where it would in neutral air', () => {

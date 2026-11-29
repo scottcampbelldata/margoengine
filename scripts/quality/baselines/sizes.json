@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22494770,
+  "total": 22494922,
   "history": [
     {
       "date": "2026-10-24",
@@ -16896,6 +16896,12 @@
       "commit": "pending",
       "reason": "physics/granular-flow 7,219 -> 7,311 B gzip: the additive suspension sink (suspension option, suspendedField, suspended).",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "HEAD",
+      "reason": "FIRE-03 the seen cloud spreads with the air's turbulence past its rise",
+      "grew": 1
     }
   ],
   "items": {
@@ -17817,7 +17823,7 @@
     "@margoengine/physics/pack-ice": 7778,
     "@margoengine/physics/pbf": 5833,
     "@margoengine/physics/pedestrians": 7531,
-    "@margoengine/physics/plume": 2989,
+    "@margoengine/physics/plume": 3141,
     "@margoengine/physics/projector": 2676,
     "@margoengine/physics/rail": 12367,
     "@margoengine/physics/rider-seat": 3035,

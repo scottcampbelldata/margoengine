@@ -145,10 +145,10 @@ export class PlumeSolver implements Solver<PlumeParams> {
       thermalStep(scratch, age - target * THERMAL_STEP, this.air, this.options);
       const shape = thermalShape(scratch, this.air, this.options);
       out[o] = scratch[4]!;
-      out[o + 1] = scratch[0]!;
+      out[o + 1] = scratch[8]!;
       out[o + 2] = scratch[5]!;
-      out[o + 3] = shape.radius;
-      out[o + 4] = scratch[0]! + shape.radius;
+      out[o + 3] = scratch[9]!;
+      out[o + 4] = scratch[8]! + scratch[9]!;
       out[o + 5] = shape.speed;
       out[o + 6] = shape.temperature;
       out[o + 7] = age;

@@ -13,6 +13,7 @@ export interface PlumeAir {
     readonly tropopause?: number;
     readonly wind?: Vec3 | ((height: number) => Vec3);
     readonly gravity?: number;
+    readonly turbulence?: number;
 }
 
 export interface PlumeParams {
@@ -49,7 +50,7 @@ export class PlumeSolver implements Solver<PlumeParams> {
 
 export const THERMAL_LAYOUT = 1;
 
-export const THERMAL_STATE = 8;
+export const THERMAL_STATE = 10;
 
 export const THERMAL_STEP: number;
 
