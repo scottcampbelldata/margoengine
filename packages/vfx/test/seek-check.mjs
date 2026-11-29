@@ -23,6 +23,9 @@ page.on('console', (m) => {
 });
 try {
   console.log('adapter', JSON.stringify(hardware.webgpu), hardware.compat ? '(WebGL2 compatibility)' : '');
+  // The start page makes its engine first: leaving it mid-startup cut off the WebGL2 layer's runtime import, a page
+  // error on Firefox (KB-FF-NAVIMPORT1).
+  await page.waitForFunction(() => window.ready, null, { timeout: 120000 });
   for (const n of [600, 1800]) {
     await page.goto(new URL('/packages/vfx/test/seek-check.html', page.url()).href, { timeout: 120000 });
     await page.waitForFunction(() => window.ready, null, { timeout: 120000 });
