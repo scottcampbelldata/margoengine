@@ -1629,8 +1629,12 @@ Superhelices, calibrated moving clumps and horse bundles, guide interpolation, p
   runs without loads are bit-identical (`test:browser:strands` replay 9245de2188de6730 and the hanging-rod and level-rod
   digits unchanged); `ENVIRONMENT_WORDS` is 11 and the prediction banks were resized with it. `CosseratRod`
   (`@margoengine/physics/cosserat-rod`, SOFT-02) wires a rod's `segmentLoads` through it; `tests/cosserat-rod.test.js`
-  checks a cable in a steady wind against the closed-form angle (3e-4 rad) and buoyancy halving a cantilever's droop
-  (0.03 %). Added mass is not carried (the points keep their own masses); an added-mass input would be the next hook.
+  checks a cable in a steady wind against the closed-form angle (6e-4 rad) and buoyancy halving a cantilever's droop
+  (0.006 %). The loads' drag is taken by the hook itself, backward Euler on each point's own speed before the substep's
+  loads (`dragLoaded`), not through the kernel's drag, which damps the predicted speed with that substep's gravity in it
+  and so takes a share of a resting rod's load (0.65 % of a dense rod's droop in still water). `addedMass` (kg) on a point load sets its inverse mass to 1 / (m + m_a) for the substep, in its motion
+  and the constraints, with gravity taken back to its own mass; a rod in still water rings at sqrt(m / (m + m_a)) of its
+  frequency in air within 0.05 %. The points' own masses are kept apart (`masses`), so a restored snapshot recomputes it.
 - Measured: bending converges first order in the links, a slender cantilever under its weight 9.8 % stiff at 20 links
   and 5.0 % at 40, exactly the (1 - 1/n)^2 the row's own test derives for lumped point loads. The capsule-chain `Rod`
   is second order (0.0002 % at 8 to 64 links in `kernel/tests/multibody_chain.rs`). Loading each point with its link's

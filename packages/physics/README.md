@@ -672,7 +672,7 @@ A rod that stretches and shears as it bends, a soft cable, a rubber hose or a vi
 in a `PhysicsWorld`, which steps it; `wind`, `bed` and `colliders` are the strand solver's. A rubber rod hanging from its
 root stretches by rho g L^2 / 2E within 0.03 %, and a short thick one droops by Timoshenko's bending and shear; bending
 converges as 1 / links (5 % stiff at 40 on a slender cantilever), so give a stiff one more links than a `Rod`. `loads` takes the same providers as a `Rod`: `segmentLoads(sea)` puts it
-in water (buoyancy, Morison drag, the water's acceleration and vortex lift; its added mass is not carried) and
+in water (buoyancy, Morison drag and added mass, the water's acceleration and vortex lift) and
 `segmentAirLoads(wind)` in air.
 
 ```ts
@@ -11493,7 +11493,8 @@ dense guide sets when elastic frames and point self contact are unnecessary.
   passes, 2/s damping, 0.9 follower correction
   and a Coulomb contact coefficient of 0.25. The rod tier defaults to point self contact.
 - `loads` takes a host's loads on the points in place of the wind's drag: a provider whose `apply(strand, points, time,
-  dt, out)` gives each point a flow, a damping toward it in N s/m and a force in N (`CosseratRod` gives a rod's
+  dt, out)` gives each point a flow, a damping toward it in N s/m, a force in N and an added mass in kg, which the
+  point carries in its motion and its constraints while gravity pulls on its own mass (`CosseratRod` gives a rod's
   `segmentLoads` this way).
 - `wind` takes the common air field; the default is still air at 1.225 kg/m³. `bed` takes
   the common terrain surface; omitting it leaves ground contact disabled. Each `colliders`

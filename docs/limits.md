@@ -9620,7 +9620,8 @@ Elastic rods (`@margoengine/physics/rod`, 2026-11-26):
     cantilever under its weight), shear with the section's GA (no shear coefficient), a root held fixed or posed and the
     other end free. `loads` (2026-11-29) gives it a rod's `segmentLoads`: each link's force half to each end and its
     moment as a couple, its drag a damping toward the flow shared by its ends (isotropic at each point, which holds the
-    drag across a straight cable exactly); its added mass is not carried.
+    drag across a straight cable exactly); its added mass rides half on each end, on all three axes as `Rod` carries it
+    (along a link it is overstated by C_a rho V).
   - Plasticity (`rodPlasticity`, 2026-11-29): each joint's section is 96 fibres (6 Gauss rings of 16), within 0.3 % of
     the elastic-perfectly-plastic circle's moment to five times its yield curvature and 0.8 % at ten; the section is
     updated once a step after it, its moment and tangent stiffness set on the joint's springs (Newton's step on the

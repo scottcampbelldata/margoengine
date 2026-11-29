@@ -93,7 +93,7 @@ test('a cable on segment loads hangs in a steady wind at the angle where its wei
   // The strand solver's points take a rod's segment loads (`loads: segmentAirLoads(wind)`): each link's drag a damping
   // toward the flow shared by its ends. Hanging free in a uniform wind, a cable's straight part stands at theta where its
   // weight across it, w sin(theta), meets the drag on the wind across it, 1/2 rho C_D D (U cos(theta))^2. Its lower half
-  // (clear of the clamp's bending at the root) holds that line: 3e-4 rad measured, held to 2e-3.
+  // (clear of the clamp's bending at the root) holds that line: 6e-4 rad measured, held to 2e-3.
   const { reynoldsDrag, STANDARD_AIR, segmentAirLoads } = await import('../dist/loads.js');
   const U = 8,
     D = 0.006,
@@ -146,8 +146,7 @@ test('a cable on segment loads hangs in a steady wind at the angle where its wei
 
 test("a cantilever twice as dense as water droops in still water half as far as in air: the water's buoyancy", async () => {
   // segmentLoads on the points: the buoyancy rho_w V g lifts each link, half to each end. A rod of 2,000 kg/m^3 then carries
-  // half its weight in water, and its small droop halves: 0.50016 measured once settled (the water's drag slows it), held
-  // to 0.5 %.
+  // half its weight in water, and its small droop halves, measured as the tip's mean, held to 0.5 %.
   const { segmentLoads } = await import('../dist/loads.js');
   const water = {
     density: 1000,
@@ -175,8 +174,14 @@ test("a cantilever twice as dense as water droops in still water half as far as 
       selfContacts: false,
       ...(loads ? { loads } : {}),
     });
-    world.advance(2400);
-    return -rod.points()[3 * 20 + 1];
+    // Its rest shape: the tip's mean over the last 5 s, as it still rings about it slowly (the water's added mass makes
+    // it heavier and its drag at so small a swing is small).
+    let sum = 0;
+    for (let frame = 1; frame <= 2400; frame++) {
+      world.advance(frame);
+      if (frame > 2100) sum += rod.points()[3 * 20 + 1];
+    }
+    return -sum / 300;
   };
   const ratio = (await droop(segmentLoads(water, { period: Infinity, vortex: false }))) / (await droop(null));
   assert.ok(Math.abs(ratio / 0.5 - 1) < 0.005, `in water the rod drooped ${ratio} times as far as in air`);
@@ -185,4 +190,57 @@ test("a cantilever twice as dense as water droops in still water half as far as 
     name: 'MargoError',
     message: /segmentLoads/,
   });
+});
+
+test('a rod in still water rings slower by its added mass: f_water / f_air = sqrt(m / (m + rho_w A))', async () => {
+  // segmentLoads' added mass (C_a 1 in a steady flow) carried on the points, half a link to each end: the points move as
+  // if that much heavier, in their own motion and in the rod's constraints, while gravity pulls on their own mass. A
+  // cantilever of 2,000 kg/m^3 let go straight rings about its droop; in water its first mode is slower by sqrt(2/3),
+  // whatever the links make of its stiffness. Small swings (gravity 1 m/s^2) keep it linear: 0.05 % measured, held to
+  // 0.5 %.
+  const { segmentLoads } = await import('../dist/loads.js');
+  const water = {
+    density: 1000,
+    elevation: () => 10,
+    water: {
+      medium: 'water',
+      cell: [0, 0, 0],
+      sample(_x, _y, _z, _t, out = { velocity: [0, 0, 0], density: 0, temperature: 0 }) {
+        out.velocity[0] = out.velocity[1] = out.velocity[2] = 0;
+        out.density = 1000;
+        out.temperature = 293;
+        return out;
+      },
+    },
+  };
+  const ring = async (loads) => {
+    const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity: [0, -1, 0] });
+    using rod = await CosseratRod.load(world, {
+      start: [0, 0, 0],
+      end: [1, 0, 0],
+      segments: 20,
+      radius: 0.01,
+      density: 2000,
+      youngModulus: 1e9,
+      selfContacts: false,
+      damping: 0,
+      ...(loads ? { loads } : {}),
+    });
+    const tip = [];
+    for (let frame = 1; frame <= 480; frame++) {
+      world.advance(frame);
+      tip.push(rod.points()[3 * 20 + 1]);
+    }
+    const mean = tip.reduce((a, b) => a + b, 0) / tip.length,
+      ups = [];
+    for (let i = 1; i < tip.length; i++)
+      if (tip[i - 1] < mean && tip[i] >= mean) ups.push(i - 1 + (mean - tip[i - 1]) / (tip[i] - tip[i - 1]));
+    return ((ups.length - 1) * 60) / (ups[ups.length - 1] - ups[0]);
+  };
+  const ratio = (await ring(segmentLoads(water, { period: Infinity, vortex: false }))) / (await ring(null)),
+    expected = Math.sqrt(2000 / 3000);
+  assert.ok(
+    Math.abs(ratio / expected - 1) < 0.005,
+    `in water it rang ${ratio} times as fast as in air, ${expected} due`,
+  );
 });

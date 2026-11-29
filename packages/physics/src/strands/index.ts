@@ -116,6 +116,11 @@ export interface StrandPointLoad {
   damping: number;
   /** An external force on the point, N (buoyancy, pressure, vortex lift). */
   force: [number, number, number];
+  /**
+   * The fluid's added mass the point carries, kg (default 0): it moves the point as if that much heavier, in its own
+   * motion and in the rod's constraints, while gravity still pulls on its own mass only.
+   */
+  addedMass?: number;
 }
 
 /**
@@ -297,6 +302,10 @@ export class StrandSolver implements Solver<StrandParams> {
   private bed: Bed | undefined;
   private colliders: NonNullable<StrandParams['colliders']> = [];
   private readonly guides: Guide[] = [];
+  /** Each point's own mass, kg, as the guide gave it (a loads provider's added mass goes on top each substep). */
+  private readonly masses: number[] = [];
+  /** A loads provider's flow (xyz) and drag rate (1/s) at each point, for `dragLoaded`. */
+  private loadDrag = new Float64Array(0);
   private nodes!: Region;
   private trialNodes!: Region;
   private material!: Region;
@@ -573,6 +582,7 @@ export class StrandSolver implements Solver<StrandParams> {
         ],
         node * STRAND_WORDS,
       );
+      this.masses[node] = mass;
       material.set(
         [
           i === 0 ? 0 : 1 / mass,
@@ -678,7 +688,25 @@ export class StrandSolver implements Solver<StrandParams> {
 
   /** The loads provider's flow, damping and force on each point, over the wind's: the kernel's drag is a rate per unit
    * relative speed, so the damping c becomes c / (m |u - v|), and the force F an acceleration F / m. */
+  /**
+   * The loads provider's drag over the substep, backward Euler on each point's own speed toward its flow: v' = u + (v -
+   * u) / (1 + h c / m), so a point at rest in still water is left at rest and a strong drag on a light point stays stable.
+   * The kernel then takes the speed times its `retention` (the solver's own damping) before adding gravity, so the drag's
+   * change is divided by it here and comes through whole, as gravity's does.
+   */
+  private dragLoaded(nodes: Float64Array, dt: number, retention: number): void {
+    const drag = this.loadDrag;
+    for (let i = 0; i < this.count; i++) {
+      const rate = drag[4 * i + 3]!;
+      if (!(rate > 0)) continue;
+      const at = STRAND_WORDS * i + 3,
+        share = (dt * rate) / (1 + dt * rate) / retention;
+      for (let k = 0; k < 3; k++) nodes[at + k] = nodes[at + k]! + (drag[4 * i + k]! - nodes[at + k]!) * share;
+    }
+  }
+
   private applyLoads(loads: StrandLoads, t: number, dt: number): void {
+    if (this.loadDrag.length !== 4 * this.count) this.loadDrag = new Float64Array(4 * this.count);
     const env = this.words(this.environment),
       state = this.words(this.nodes),
       material = this.words(this.material);
@@ -696,27 +724,37 @@ export class StrandSolver implements Solver<StrandParams> {
         out.push({ flow: [0, 0, 0], damping: 0, force: [0, 0, 0] });
       }
       loads.apply(strand, points, t, dt, out);
+      const gravity = this.words(this.config);
       for (let k = 0; k < guide.count; k++) {
         const i = guide.first + k,
           at = ENVIRONMENT_WORDS * i,
-          inverse = material[MATERIAL_WORDS * i]!,
           { flow, damping, force } = out[k]!,
-          v = points[k]!.velocity,
-          speed = hypot(flow[0] - v[0], flow[1] - v[1], flow[2] - v[2]);
-        env.set(
+          added = finite(out[k]!.addedMass ?? 0, 'load added mass', 0),
+          own = this.masses[i]!,
+          held = material[MATERIAL_WORDS * i] === 0,
+          // The point moves as if own + added heavy: its inverse mass in the solve, and its loads over it; gravity, which
+          // the kernel adds as an acceleration, pulls on its own mass only, so the rest of it is taken back here.
+          inverse = held ? 0 : 1 / (own + added),
+          lighter = added * inverse;
+        if (!held) material[MATERIAL_WORDS * i] = inverse;
+        // The drag is taken on the point's own speed before the substep's loads move it (`dragLoaded`), not by the
+        // kernel's, which damps the predicted speed with the substep's gravity in it: at rest that took a share of the
+        // load away (a dense rod in still water drooped 0.65 % short).
+        this.loadDrag.set(
           [
             finite(flow[0], 'load flow'),
             finite(flow[1], 'load flow'),
             finite(flow[2], 'load flow'),
-            finite((finite(damping, 'load damping', 0) * inverse) / Math.max(speed, 1e-6), 'load drag rate', 0),
+            finite(finite(damping, 'load damping', 0) * inverse, 'load drag rate', 0),
           ],
-          at,
+          4 * i,
         );
+        env.set([0, 0, 0, 0], at);
         env.set(
           [
-            finite(force[0] * inverse, 'load force'),
-            finite(force[1] * inverse, 'load force'),
-            finite(force[2] * inverse, 'load force'),
+            finite(force[0] * inverse - gravity[0]! * lighter, 'load force'),
+            finite(force[1] * inverse - gravity[1]! * lighter, 'load force'),
+            finite(force[2] * inverse - gravity[2]! * lighter, 'load force'),
           ],
           at + 8,
         );
@@ -788,6 +826,7 @@ export class StrandSolver implements Solver<StrandParams> {
     config[4] = exp(-this.damping * dt);
     const nodes = this.words(this.trialNodes);
     nodes.set(this.words(this.nodes));
+    if (this.loads) this.dragLoaded(nodes, dt, config[4]!);
     this.prediction.run();
     const checks = this.native.solve_strands(
       this.trialNodes.byteOffset,

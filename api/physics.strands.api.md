@@ -55,6 +55,7 @@ export interface StrandPointLoad {
     flow: [number, number, number];
     damping: number;
     force: [number, number, number];
+    addedMass?: number;
 }
 
 export interface StrandReading {

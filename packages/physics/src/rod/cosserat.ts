@@ -55,7 +55,7 @@ export interface CosseratRodOptions {
    * The loads on its links, as `Rod` takes them: `segmentLoads(sea)` of `@margoengine/physics/loads` for water (buoyancy,
    * Morison drag and the water's acceleration, vortex lift) or `segmentAirLoads(wind)`, in place of `wind`'s drag (default
    * none). Each link's force goes half to each end and its moment as a couple across it, its drag as a damping toward
-   * the flow shared by its ends; its added mass is not carried (the strand solver keeps its points' own masses).
+   * the flow shared by its ends, its added mass half on each end.
    */
   readonly loads?: SegmentLoads;
 }
@@ -123,9 +123,10 @@ class SegmentsOnPoints implements StrandLoads {
       point.flow = [0, 0, 0];
       point.damping = 0;
       point.force = [0, 0, 0];
+      point.addedMass = 0;
     }
     for (let j = 0; j < n; j++) {
-      const { force, moment, drag } = loads[j]!,
+      const { force, moment, drag, addedMass } = loads[j]!,
         t = states[j]!.tangent,
         l = states[j]!.length,
         // A moment M across the segment is the couple f = (M x t) / l at its ends, +f at its far end.
@@ -150,6 +151,7 @@ class SegmentsOnPoints implements StrandLoads {
           p.flow[i] = total > 0 ? (p.flow[i]! * p.damping + drag.flow[i]! * c) / total : drag.flow[i]!;
         }
         p.damping = total;
+        p.addedMass = (p.addedMass ?? 0) + addedMass / 2;
       }
     }
   }

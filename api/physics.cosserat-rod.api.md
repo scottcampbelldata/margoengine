@@ -319,6 +319,7 @@ interface StrandPointLoad {
     flow: [number, number, number];
     damping: number;
     force: [number, number, number];
+    addedMass?: number;
 }
 
 interface StrandReading {
