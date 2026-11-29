@@ -124,7 +124,10 @@ test("a structure's body loads through its faces: the impulses it took are the f
   assert.ok(Math.abs(body.linearVelocity[2]) < 1e-9 * Math.abs(body.linearVelocity[0]));
   // The rear is reached later than the front, by the envelope's depth and the climb over its roof edge.
   assert.ok(blast.faceLoad(1)[2] > arrival + L / (2 * c0));
-  assert.ok(Math.abs(frontTaken - frontTotal) < 1e-9 * Math.abs(frontTotal), `front ${frontTaken} against ${frontTotal}`);
+  assert.ok(
+    Math.abs(frontTaken - frontTotal) < 1e-9 * Math.abs(frontTotal),
+    `front ${frontTaken} against ${frontTotal}`,
+  );
 });
 
 test('the faces carry on at any frame rate and through a snapshot', () => {
@@ -149,8 +152,14 @@ test('faces must be faces fields, and their structure goes into the world first'
 test('a building behind another is shielded, and its front reflects a second wave onto the first one across the gap', () => {
   // Two buildings in a row along x: the second's front is in the first's shadow.
   const physics = new Physics(null, { gravity: zero, fixedTimestep: 1 / 60 });
-  const front = physics.addBody(null, { position: [24, 0, 0], colliders: { shape: 'box', halfExtents: [4, 3, 5], mass: 1e7 } });
-  const back = physics.addBody(null, { position: [44, 0, 0], colliders: { shape: 'box', halfExtents: [4, 3, 5], mass: 1e7 } });
+  const front = physics.addBody(null, {
+    position: [24, 0, 0],
+    colliders: { shape: 'box', halfExtents: [4, 3, 5], mass: 1e7 },
+  });
+  const back = physics.addBody(null, {
+    position: [44, 0, 0],
+    colliders: { shape: 'box', halfExtents: [4, 3, 5], mass: 1e7 },
+  });
   const shifted = (row, dx, env) =>
     boxFaces(row).map((f) => {
       const g = [...f];
@@ -179,8 +188,14 @@ test('a building behind another is shielded, and its front reflects a second wav
 
 function twoBuildings() {
   const physics = new Physics(null, { gravity: zero, fixedTimestep: 1 / 60 });
-  const first = physics.addBody(null, { position: [24, 0, 0], colliders: { shape: 'box', halfExtents: [4, 3, 5], mass: 1e7 } });
-  const second = physics.addBody(null, { position: [64, 0, 0], colliders: { shape: 'box', halfExtents: [4, 3, 5], mass: 1e7 } });
+  const first = physics.addBody(null, {
+    position: [24, 0, 0],
+    colliders: { shape: 'box', halfExtents: [4, 3, 5], mass: 1e7 },
+  });
+  const second = physics.addBody(null, {
+    position: [64, 0, 0],
+    colliders: { shape: 'box', halfExtents: [4, 3, 5], mass: 1e7 },
+  });
   const shifted = (row, dx, env) =>
     boxFaces(row).map((f) => {
       const g = [...f];
@@ -233,7 +248,10 @@ test("sound and camera: the pressure behind a building is the bent wave's, and a
   const series = blast.pressureSeries(open, 0.05, 0.01, 1000);
   assert.equal(series.length, 10);
   assert.equal(series[3], Math.fround(blast.pressureAt(open, 0.05 + 3 / 1000)));
-  assert.throws(() => blast.pressureSeries(open, 0, 0), (error) => error?.code === 'unsupported');
+  assert.throws(
+    () => blast.pressureSeries(open, 0, 0),
+    (error) => error?.code === 'unsupported',
+  );
 });
 
 function oneBody(colliders, rotation = [0, 0, 0, 1], extra = []) {
@@ -255,7 +273,12 @@ test('a rigid body loads on its own faces: a plate turned to the blast is pushed
   // A plate 4 m by 4 m and 0.2 m thick, turned 30 degrees about the vertical: its world-aligned box is symmetric, its
   // faces are not, so the blast pushes it across as well as away.
   const turn = Math.PI / 12;
-  const plate = oneBody({ shape: 'box', halfExtents: [0.1, 2, 2], mass: 1e6 }, [0, Math.sin(turn), 0, Math.cos(turn)]).body;
+  const plate = oneBody({ shape: 'box', halfExtents: [0.1, 2, 2], mass: 1e6 }, [
+    0,
+    Math.sin(turn),
+    0,
+    Math.cos(turn),
+  ]).body;
   const [px, , pz] = plate.linearVelocity;
   assert.ok(px > 0 && Math.abs(pz) > 0.05 * px, `the turned plate: ${px}, ${pz}`);
   // A sphere 2 m across takes less than a cube 2 m across: its faces turn from the wave.

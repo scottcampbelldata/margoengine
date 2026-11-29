@@ -150,7 +150,13 @@ export function colliderFaces(collider: PhysicsCollider): BodyFace[] {
         const m: Vec3 = [(a[0] + b[0] + d[0]) / 3, (a[1] + b[1] + d[1]) / 3, (a[2] + b[2] + d[2]) / 3];
         const l = hypot(m[0], m[1], m[2]);
         const n: Vec3 = [m[0] / l, m[1] / l, m[2] / l];
-        return { centre: [c[0] + n[0] * r, c[1] + n[1] * r, c[2] + n[2] * r], normal: n, area: share, a: side, b: side };
+        return {
+          centre: [c[0] + n[0] * r, c[1] + n[1] * r, c[2] + n[2] * r],
+          normal: n,
+          area: share,
+          a: side,
+          b: side,
+        };
       });
     }
     case 'convexHull': {
@@ -190,11 +196,7 @@ export function colliderFaces(collider: PhysicsCollider): BodyFace[] {
         (box.min[1] + box.max[1]) / 2,
         (box.min[2] + box.max[2]) / 2,
       ];
-      const half: Vec3 = [
-        (box.max[0] - box.min[0]) / 2,
-        (box.max[1] - box.min[1]) / 2,
-        (box.max[2] - box.min[2]) / 2,
-      ];
+      const half: Vec3 = [(box.max[0] - box.min[0]) / 2, (box.max[1] - box.min[1]) / 2, (box.max[2] - box.min[2]) / 2];
       return boxFaces(centre, half, { x: 0, y: 0, z: 0, w: 1 });
     }
   }

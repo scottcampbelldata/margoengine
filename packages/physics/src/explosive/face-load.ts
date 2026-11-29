@@ -34,8 +34,7 @@ export function reflectedSoundSpeed(p: number, ambient: number, c0: number): num
   const ms2 = 1 + ((GAMMA + 1) / (2 * GAMMA)) * (p / ambient);
   const Ms = sqrt(ms2);
   const k =
-    (Ms / (ms2 - 1)) *
-    sqrt(1 + ((2 * (GAMMA - 1)) / ((GAMMA + 1) * (GAMMA + 1))) * (ms2 - 1) * (GAMMA + 1 / ms2));
+    (Ms / (ms2 - 1)) * sqrt(1 + ((2 * (GAMMA - 1)) / ((GAMMA + 1) * (GAMMA + 1))) * (ms2 - 1) * (GAMMA + 1 / ms2));
   // Mr / (Mr^2 - 1) = k: Mr^2 - Mr / k - 1 = 0.
   const Mr = (1 / k + sqrt(1 / (k * k) + 4)) / 2;
   return c0 * sqrt(temperatureRatio(Ms) * temperatureRatio(Mr));
@@ -147,12 +146,12 @@ export function faceWave(
 
 /** 8-point Gauss-Legendre nodes and weights on [-1, 1]. */
 const GL_X = [
-  -0.9602898564975363, -0.7966664774136267, -0.5255324099163290, -0.1834346424956498, 0.1834346424956498,
-  0.5255324099163290, 0.7966664774136267, 0.9602898564975363,
+  -0.9602898564975363, -0.7966664774136267, -0.525532409916329, -0.1834346424956498, 0.1834346424956498,
+  0.525532409916329, 0.7966664774136267, 0.9602898564975363,
 ] as const;
 const GL_W = [
-  0.1012285362903763, 0.2223810344533745, 0.3137066458778873, 0.3626837833783620, 0.3626837833783620,
-  0.3137066458778873, 0.2223810344533745, 0.1012285362903763,
+  0.1012285362903763, 0.2223810344533745, 0.3137066458778873, 0.362683783378362, 0.362683783378362, 0.3137066458778873,
+  0.2223810344533745, 0.1012285362903763,
 ] as const;
 
 /** The integral of `f` from `a` to `b` by 8-point Gauss-Legendre on `pieces` equal parts. */
@@ -220,9 +219,11 @@ export function faceImpulse(w: FaceWave, t: number): number {
     const end = Math.min(t, point.duration);
     const tc = Math.min(w.clearing, end);
     // The relief's kink at the clearing time splits the integral; each piece is smooth.
-    const positive = integrate((x) => facingPositive(w, x), 0, tc, 2) + integrate((x) => facingPositive(w, x), tc, end, 4);
+    const positive =
+      integrate((x) => facingPositive(w, x), 0, tc, 2) + integrate((x) => facingPositive(w, x), tc, end, 4);
     const negative =
-      negativeImpulseSoFar(point, t) + (negativeImpulseSoFar(point, t, true) - negativeImpulseSoFar(point, t)) * w.share;
+      negativeImpulseSoFar(point, t) +
+      (negativeImpulseSoFar(point, t, true) - negativeImpulseSoFar(point, t)) * w.share;
     return positive - negative;
   }
   if (!(w.crossing > 0)) return alongImpulse(w, t);

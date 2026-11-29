@@ -61,7 +61,10 @@ test("a charge in the air is on Kingery and Bulmash's free-air curves; their ref
   ]) {
     const b = blastAt(4.184e6, Z);
     close(b.overpressure / 1e3, side, `side-on at Z ${Z}`, 1e-3);
-    assert.ok(Math.abs(b.reflected / 1e3 / reflected - 1) < 0.02, `reflected at Z ${Z}: ${b.reflected / 1e3} against ${reflected}`);
+    assert.ok(
+      Math.abs(b.reflected / 1e3 / reflected - 1) < 0.02,
+      `reflected at Z ${Z}: ${b.reflected / 1e3} against ${reflected}`,
+    );
   }
   // A surface burst of the same free-air energy is on the surface curves at 1/1.8 of it: within 15 % of the free-air
   // curves near the charge, within 8 % far out, so the two differ where the ground's share of the blast does.
@@ -81,7 +84,10 @@ test("held out: a free-air charge's first peak meets Gajewski and Sielicki's fie
     ['lab 100 %', 219, 303],
     ['lab 75 %', 223, 323],
   ])
-    assert.ok(b.overpressure / 1e3 >= lo && b.overpressure / 1e3 <= hi, `${set}: ${b.overpressure / 1e3} kPa against ${lo} to ${hi}`);
+    assert.ok(
+      b.overpressure / 1e3 >= lo && b.overpressure / 1e3 <= hi,
+      `${set}: ${b.overpressure / 1e3} kPa against ${lo} to ${hi}`,
+    );
   // Its arrival, 1.23 ms, is 7 % past the field's 1.15 [1.12 to 1.17] ms, a measured miss recorded in docs/limits.md.
 });
 
@@ -308,11 +314,73 @@ test("Mach reflection: closer to UFC's chart at every point than the closed form
 // UFC 3-340-02's strong-shock reflection chart (Karlos and Solomos 2013, Figure 6a), the curves left out of the model's
 // table, read by curve colour: side-on overpressure (MPa) -> [angle of incidence (degrees), reflection coefficient].
 const STRONG_HELD_OUT = {
-  0.48: [[5, 4.39], [10, 4.34], [15, 4.25], [20, 4.15], [25, 4.10], [30, 4.00], [35, 3.85], [40, 4.29], [45, 3.35], [50, 2.69], [55, 2.22], [60, 1.90], [65, 1.66], [70, 1.45], [75, 1.26], [80, 1.19], [85, 1.11]],
-  1.03: [[25, 5.05], [30, 4.80], [35, 4.60], [40, 4.91], [45, 4.75], [70, 1.70], [75, 1.32]],
-  2.07: [[10, 6.50], [15, 6.34], [20, 6.19], [25, 5.89], [30, 5.64], [35, 5.35], [40, 5.40], [45, 5.94], [60, 2.87], [65, 1.90], [75, 1.12], [80, 1.00], [85, 0.97]],
-  3.45: [[5, 7.65], [15, 7.24], [25, 6.70], [30, 6.34], [35, 5.94], [40, 5.70], [45, 7.07], [50, 5.98], [55, 4.40], [60, 2.99]],
-  13.79: [[10, 9.80], [15, 9.54], [25, 8.74], [30, 8.19], [35, 7.63], [40, 7.05], [45, 7.23], [50, 7.36], [55, 5.10], [60, 3.17]],
+  0.48: [
+    [5, 4.39],
+    [10, 4.34],
+    [15, 4.25],
+    [20, 4.15],
+    [25, 4.1],
+    [30, 4.0],
+    [35, 3.85],
+    [40, 4.29],
+    [45, 3.35],
+    [50, 2.69],
+    [55, 2.22],
+    [60, 1.9],
+    [65, 1.66],
+    [70, 1.45],
+    [75, 1.26],
+    [80, 1.19],
+    [85, 1.11],
+  ],
+  1.03: [
+    [25, 5.05],
+    [30, 4.8],
+    [35, 4.6],
+    [40, 4.91],
+    [45, 4.75],
+    [70, 1.7],
+    [75, 1.32],
+  ],
+  2.07: [
+    [10, 6.5],
+    [15, 6.34],
+    [20, 6.19],
+    [25, 5.89],
+    [30, 5.64],
+    [35, 5.35],
+    [40, 5.4],
+    [45, 5.94],
+    [60, 2.87],
+    [65, 1.9],
+    [75, 1.12],
+    [80, 1.0],
+    [85, 0.97],
+  ],
+  3.45: [
+    [5, 7.65],
+    [15, 7.24],
+    [25, 6.7],
+    [30, 6.34],
+    [35, 5.94],
+    [40, 5.7],
+    [45, 7.07],
+    [50, 5.98],
+    [55, 4.4],
+    [60, 2.99],
+  ],
+  13.79: [
+    [10, 9.8],
+    [15, 9.54],
+    [25, 8.74],
+    [30, 8.19],
+    [35, 7.63],
+    [40, 7.05],
+    [45, 7.23],
+    [50, 7.36],
+    [55, 5.1],
+    [60, 3.17],
+  ],
 };
 
 test("strong shocks reflect on UFC's chart: the curves left out of its table sit within 7 % to 60 degrees, within the chart's reading past it", () => {
@@ -336,7 +404,8 @@ test("strong shocks reflect on UFC's chart: the curves left out of its table sit
       assert.ok(error < bound, `${mpa} MPa at ${deg}: off by ${error}, bound ${bound}`);
       const c = Math.cos(a);
       const closedForm = Math.abs((cr0 * c * c + 1 + c * c - 2 * c) / chart - 1);
-      if (deg >= 40 && deg <= 60) assert.ok(error < closedForm, `${mpa} MPa at ${deg}: ${error} against the closed form's ${closedForm}`);
+      if (deg >= 40 && deg <= 60)
+        assert.ok(error < closedForm, `${mpa} MPa at ${deg}: ${error} against the closed form's ${closedForm}`);
     });
   }
 });
@@ -366,10 +435,18 @@ test("the negative phase: a cubic of UFC's charted depth and impulse meets Rigby
   ]) {
     const b = blastAt(4.184e6, Z);
     assert.ok(Math.abs(b.underpressure / side - 1) < 0.03, `Z ${Z}: ${b.underpressure} against ${side}`);
-    assert.ok(Math.abs(b.reflectedUnderpressure / refl - 1) < 0.03, `Z ${Z}: ${b.reflectedUnderpressure} against ${refl}`);
+    assert.ok(
+      Math.abs(b.reflectedUnderpressure / refl - 1) < 0.03,
+      `Z ${Z}: ${b.reflectedUnderpressure} against ${refl}`,
+    );
     // The length is the cubic's that carries the impulse at that depth (Rigby et al. 2014, eq 12): 16 i / (9 p).
     close(b.negativeDuration, (16 * b.negativeImpulse) / (9 * b.underpressure), 'side-on length', 1e-12);
-    close(b.reflectedNegativeDuration, (16 * b.reflectedNegativeImpulse) / (9 * b.reflectedUnderpressure), 'reflected length', 1e-12);
+    close(
+      b.reflectedNegativeDuration,
+      (16 * b.reflectedNegativeImpulse) / (9 * b.reflectedUnderpressure),
+      'reflected length',
+      1e-12,
+    );
   }
   // Held out: Rigby et al. (2014, Table 1) measured the reflected negative impulse of 0.3 kg TNT-equivalent hemispheres
   // on the ground at a rigid wall 4, 6, 8 and 10 m away: 52.8, 39.9, 31.1 and 27.7 kPa ms. Their cubic on UFC's
@@ -389,11 +466,21 @@ test("the negative phase: a cubic of UFC's charted depth and impulse meets Rigby
   }
   const b = blastAt(4.184e6, 10);
   close(negativeImpulseSoFar(b, b.duration + b.negativeDuration), b.negativeImpulse, 'all of it', 1e-12);
-  close(negativeImpulseSoFar(b, b.duration + b.reflectedNegativeDuration, true), b.reflectedNegativeImpulse, 'reflected', 1e-12);
+  close(
+    negativeImpulseSoFar(b, b.duration + b.reflectedNegativeDuration, true),
+    b.reflectedNegativeImpulse,
+    'reflected',
+    1e-12,
+  );
   assert.equal(negativeImpulseSoFar(b, b.duration), 0);
   assert.ok(overpressureAt(b, b.duration + b.negativeDuration / 3) < 0, 'an underpressure');
   close(-overpressureAt(b, b.duration + b.negativeDuration / 3), b.underpressure, 'its depth at a third', 1e-9);
-  close(-overpressureAt(b, b.duration + b.reflectedNegativeDuration / 3, true), b.reflectedUnderpressure, 'reflected depth', 1e-9);
+  close(
+    -overpressureAt(b, b.duration + b.reflectedNegativeDuration / 3, true),
+    b.reflectedUnderpressure,
+    'reflected depth',
+    1e-9,
+  );
   // Near the charge the chart's underpressure passes a vacuum: the depth stops at the ambient pressure and the phase
   // lengthens to keep the impulse.
   const near = blastAt(4.184e6, 0.06);

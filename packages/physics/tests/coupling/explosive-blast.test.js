@@ -13,7 +13,6 @@ import {
   energyBudget,
   freeAirEquivalent,
   overpressureAt,
-  reflectionCoefficient,
 } from '../../dist/explosive.js';
 import { Physics } from '../../dist/index.js';
 import { PhysicsWorld, RigidSolver } from '../../dist/world.js';

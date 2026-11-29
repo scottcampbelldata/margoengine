@@ -27,7 +27,10 @@ test("the clearing wave's sound speed behind the reflected shock: Rankine-Hugoni
     [400e3, 561],
     [515e3, 602],
   ])
-    assert.ok(Math.abs(reflectedSoundSpeed(p, ambient, c0) / chart - 1) < 0.015, `${p} Pa: ${reflectedSoundSpeed(p, ambient, c0)}`);
+    assert.ok(
+      Math.abs(reflectedSoundSpeed(p, ambient, c0) / chart - 1) < 0.015,
+      `${p} Pa: ${reflectedSoundSpeed(p, ambient, c0)}`,
+    );
 });
 
 test("UFC's roof and side drag by peak dynamic pressure (JRC Table 4)", () => {
@@ -56,7 +59,9 @@ test('a face square on: the whole reflected pulse where it is too big to clear, 
   const t = (small.clearing + point.duration) / 2;
   const s = t / point.duration,
     f = (1 - s) * Math.exp(-point.decay * s);
-  assert.ok(Math.abs(facePressure(small, t) - (point.overpressure * f + point.dynamic * f * f)) < 1e-9 * point.overpressure);
+  assert.ok(
+    Math.abs(facePressure(small, t) - (point.overpressure * f + point.dynamic * f * f)) < 1e-9 * point.overpressure,
+  );
 });
 
 test("a face along the wave: the span's average keeps the impulse and lowers the peak, as UFC's equivalent load factor does", () => {
@@ -65,7 +70,10 @@ test("a face along the wave: the span's average keeps the impulse and lowers the
   const along = faceWave(point, 0, 6, 10, 8, ambient, c0);
   assert.equal(along.cd, cd);
   const total = point.impulse + cd * dragImpulseSoFar(point, Infinity) - negativeImpulseSoFar(point, Infinity);
-  assert.ok(Math.abs(faceImpulse(along, 10) - total) < 1e-6 * point.impulse, `${faceImpulse(along, 10)} against ${total}`);
+  assert.ok(
+    Math.abs(faceImpulse(along, 10) - total) < 1e-6 * point.impulse,
+    `${faceImpulse(along, 10)} against ${total}`,
+  );
   // The average rises while the wave crosses the span and the pressure behind it is positive: it peaks at the shorter of
   // the crossing and the positive phase, below the side-on peak.
   const top = Math.min(along.crossing, point.duration);

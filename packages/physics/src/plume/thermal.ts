@@ -91,7 +91,9 @@ function check(air: PlumeAir, options: ThermalOptions): void {
   if (!(g > 0 && g < 100)) throw plumeError(`Gravity must be above 0 and under 100 m/s^2; got ${g}.`);
   const eps = air.turbulence ?? 1e-3;
   if (!(eps >= 0 && eps <= 1))
-    throw plumeError(`Give a turbulent dissipation rate from 0 to 1 m^2/s^3 (still night air about 1e-4, a windy day 1e-2); got ${eps}.`);
+    throw plumeError(
+      `Give a turbulent dissipation rate from 0 to 1 m^2/s^3 (still night air about 1e-4, a windy day 1e-2); got ${eps}.`,
+    );
   if (!(a > 0 && a < 1 && k >= 0 && k <= 2))
     throw plumeError(`Pass an entrainment from 0 to 1 and an added mass from 0 to 2; got ${a} and ${k}.`);
 }

@@ -47,8 +47,14 @@ test('behind a building corner: the bent wave against three sets of measurements
       const ep = Math.abs((k * free.overpressure) / 1e3 / p - 1),
         ei = Math.abs((k * free.impulse) / i - 1),
         et = Math.abs((free.arrival * 1e3) / ta - 1);
-      assert.ok(ep < (set === 'field' ? 0.22 : 0.17), `${set} ${name}: peak ${(k * free.overpressure) / 1e3} kPa against ${p}`);
-      assert.ok(ei < (set === 'field' ? 0.24 : 0.17), `${set} ${name}: impulse ${k * free.impulse} kPa ms against ${i}`);
+      assert.ok(
+        ep < (set === 'field' ? 0.22 : 0.17),
+        `${set} ${name}: peak ${(k * free.overpressure) / 1e3} kPa against ${p}`,
+      );
+      assert.ok(
+        ei < (set === 'field' ? 0.24 : 0.17),
+        `${set} ${name}: impulse ${k * free.impulse} kPa ms against ${i}`,
+      );
       assert.ok(et < 0.12, `${set} ${name}: arrival ${free.arrival * 1e3} ms against ${ta}`);
     }
   // The bent path round the upright edge at (-1, 0.5): 1.118 m to it and 0.610 m on to B1.
@@ -57,7 +63,7 @@ test('behind a building corner: the bent wave against three sets of measurements
   assert.ok(Math.abs(b1.via[0] + 1) < 1e-9 && Math.abs(b1.via[2] - 0.5) < 1e-9);
 });
 
-test("shock dynamics: no turn keeps the shock; a turn weakens it, strong shocks less; weak ones keep half", () => {
+test('shock dynamics: no turn keeps the shock; a turn weakens it, strong shocks less; weak ones keep half', () => {
   assert.equal(shadowFactor(1e5, 0), 1);
   let last = 1;
   for (let deg = 5; deg <= 90; deg += 5) {
@@ -81,7 +87,10 @@ test('segments, boxes and crests', () => {
   const ridge = (x) => (Math.abs(x - 50) < 1 ? 10 : 0);
   const over = pathOverGround([0, 1, 0], [100, 1, 0], ridge, 100);
   assert.ok(over && Math.abs(over.via[1] - 10) < 1e-9 && over.length > 100);
-  assert.equal(pathOverGround([0, 1, 0], [100, 1, 0], () => 0), null);
+  assert.equal(
+    pathOverGround([0, 1, 0], [100, 1, 0], () => 0),
+    null,
+  );
 });
 
 test("channelling: the corner block's face reflects a second wave to gauge A, its peak and delay within each measured range", () => {

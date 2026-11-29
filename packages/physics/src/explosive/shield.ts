@@ -246,11 +246,7 @@ export interface Wall {
  * image's distance, the point it reflects at, and the cosine of the angle of incidence there; null where the reflection
  * point falls off the wall or either is behind it.
  */
-export function wallImage(
-  src: Vec3,
-  target: Vec3,
-  wall: Wall,
-): { distance: number; at: Vec3; cos: number } | null {
+export function wallImage(src: Vec3, target: Vec3, wall: Wall): { distance: number; at: Vec3; cos: number } | null {
   const n = wall.normal,
     c = wall.centre;
   const ds = (src[0] - c[0]) * n[0] + (src[1] - c[1]) * n[1] + (src[2] - c[2]) * n[2];
@@ -301,7 +297,8 @@ export function echoArrival(
   const m2 = 1 + ((GAMMA + 1) / (2 * GAMMA)) * (Math.max(p, 0) / ambient);
   const Ms = Math.sqrt(m2);
   const u1 = ((2 * c0) / (GAMMA + 1)) * (Ms - 1 / Ms);
-  const c1 = c0 * Math.sqrt(((2 * GAMMA * m2 - (GAMMA - 1)) * ((GAMMA - 1) * m2 + 2)) / ((GAMMA + 1) * (GAMMA + 1) * m2));
+  const c1 =
+    c0 * Math.sqrt(((2 * GAMMA * m2 - (GAMMA - 1)) * ((GAMMA - 1) * m2 + 2)) / ((GAMMA + 1) * (GAMMA + 1) * m2));
   const along = (d[0] * incident[0] + d[1] * incident[1] + d[2] * incident[2]) / L;
   return toWall + L / Math.max(c1 + u1 * along, c0 * 0.1);
 }

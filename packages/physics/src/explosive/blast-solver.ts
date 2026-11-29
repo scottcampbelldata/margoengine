@@ -277,7 +277,12 @@ export class BlastSolver implements Solver<BlastParams> {
     }
     this.faceRows = faceRows;
     if (this.faceLoadsField) {
-      this.faceLoads = host.allocate('blast-face-loads', Math.max(1, faceRows) * FACE_LOAD_WORDS * 8, 'f64', FACE_LOAD_LAYOUT);
+      this.faceLoads = host.allocate(
+        'blast-face-loads',
+        Math.max(1, faceRows) * FACE_LOAD_WORDS * 8,
+        'f64',
+        FACE_LOAD_LAYOUT,
+      );
       new Float64Array(host.memory.buffer, this.faceLoads.byteOffset, this.faceLoads.byteLength / 8).fill(-1);
       const loads = new Float64Array(host.memory.buffer, this.faceLoads.byteOffset, this.faceLoads.byteLength / 8);
       for (let i = 0; i < loads.length; i += FACE_LOAD_WORDS) {
@@ -610,11 +615,13 @@ export class BlastSolver implements Solver<BlastParams> {
       const groundCr = reflectionCoefficient(onGround.overpressure, alphaGround, ambient);
       const transition = machTransition(onGround.overpressure, ambient);
       const tripleHeight = alphaGround > transition ? triplePointHeight(energy, height, across) : 0;
-      if (tripleHeight > 0 && c[1] - this.groundHeight < tripleHeight && across > 0) stem = scaleBlast(onGround, groundCr, ambient);
+      if (tripleHeight > 0 && c[1] - this.groundHeight < tripleHeight && across > 0)
+        stem = scaleBlast(onGround, groundCr, ambient);
       else if (groundCr > 1) {
         const image: Vec3 = [src[0], 2 * this.groundHeight - src[1], src[2]];
         const ri = hypot(c[0] - image[0], c[1] - image[1], c[2] - image[2]);
-        if (ri > 0) groundEcho = { point: scaleBlast(blastAt(energy, ri, this.air), groundCr - 1, ambient), from: image };
+        if (ri > 0)
+          groundEcho = { point: scaleBlast(blastAt(energy, ri, this.air), groundCr - 1, ambient), from: image };
       }
     }
     // The direct wave: seen from the charge, or round what stands between.
@@ -647,7 +654,11 @@ export class BlastSolver implements Solver<BlastParams> {
       point = bent ? scaleBlast(free, shadowFactor(free.overpressure, bent.turn, ambient), ambient) : free;
     }
     if (point.overpressure < this.threshold) return null;
-    waves.push({ wave: faceWave(this.phases(point), cos, H, W, span, ambient, c0), arrival: point.arrival, primary: true });
+    waves.push({
+      wave: faceWave(this.phases(point), cos, H, W, span, ambient, c0),
+      arrival: point.arrival,
+      primary: true,
+    });
     if (groundEcho && groundEcho.point.overpressure >= this.threshold) {
       const gcos = incidence(groundEcho.from);
       waves.push({
@@ -896,7 +907,9 @@ export class BlastSolver implements Solver<BlastParams> {
    */
   pressureSeries(point: Vec3, start: number, seconds: number, rate = 48000): Float32Array {
     if (!(Number.isFinite(rate) && rate > 0 && Number.isFinite(seconds) && seconds > 0 && Number.isFinite(start)))
-      throw invalidExplosive(`Give a finite start, a length above 0 s and a rate above 0 Hz; got ${start}, ${seconds}, ${rate}.`);
+      throw invalidExplosive(
+        `Give a finite start, a length above 0 s and a rate above 0 Hz; got ${start}, ${seconds}, ${rate}.`,
+      );
     const n = Math.ceil(seconds * rate);
     const out = new Float32Array(n);
     for (let i = 0; i < n; i++) out[i] = this.pressureAt(point, start + i / rate);

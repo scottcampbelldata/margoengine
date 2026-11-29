@@ -230,7 +230,8 @@ export function freeAirImpulse(Z: number): number {
 /** Shock arrival, s kg^-1/3, of a free-air burst (Kingery-Bulmash; past Z 40 at the sound speed). */
 export function freeAirArrival(Z: number): number {
   const last = FREE_AIR[FREE_AIR.length - 1]!;
-  if (Z <= last[0]!) return freeAir(5, Math.max(Z, FREE_AIR[0]![0]!)) * (Z < FREE_AIR[0]![0]! ? Z / FREE_AIR[0]![0]! : 1) / 1000;
+  if (Z <= last[0]!)
+    return (freeAir(5, Math.max(Z, FREE_AIR[0]![0]!)) * (Z < FREE_AIR[0]![0]! ? Z / FREE_AIR[0]![0]! : 1)) / 1000;
   return (last[5]! + ((Z - last[0]!) / Math.sqrt(GAMMA * R_AIR * T0)) * 1000) / 1000;
 }
 
@@ -630,15 +631,59 @@ export function machTransition(p: number, ambient = P0): number {
  * table and checks it (0.48, 1.03, 2.07, 3.45 and 13.79 MPa). Real air dips toward the Mach transition near 40 degrees and
  * peaks past it, at 45 to 48 degrees for the strongest shocks, which two-shock theory for a perfect gas does not do.
  */
-const STRONG_ANGLES = [0, 5, 10, 15, 20, 25, 30, 35, 37.5, 40, 42.5, 45, 47.5, 50, 55, 60, 65, 70, 75, 80, 85, 90] as const;
+const STRONG_ANGLES = [
+  0, 5, 10, 15, 20, 25, 30, 35, 37.5, 40, 42.5, 45, 47.5, 50, 55, 60, 65, 70, 75, 80, 85, 90,
+] as const;
 const STRONG: readonly (readonly [number, readonly number[]])[] = [
-  [0.34, [3.99, 3.9, 3.85, 3.8, 3.7, 3.64, 3.55, 3.49, 3.57, 4.04, 3.5, 2.95, 2.6, 2.26, 1.97, 1.69, 1.42, 1.29, 1.2, 1.12, 1.05, 1]],
-  [0.69, [4.99, 4.94, 4.85, 4.8, 4.65, 4.55, 4.39, 4.27, 4.28, 4.65, 4.39, 3.89, 3.57, 3.23, 2.64, 2.15, 1.81, 1.61, 1.4, 1.27, 1.14, 1]],
-  [1.38, [5.99, 5.9, 5.85, 5.74, 5.66, 5.44, 5.19, 4.92, 4.94, 5.19, 5.45, 5.2, 4.97, 4.54, 3.69, 2.74, 2.25, 1.81, 1.5, 1.35, 1.16, 1]],
-  [2.76, [6.99, 6.94, 6.85, 6.74, 6.54, 6.3, 5.99, 5.67, 5.52, 5.53, 6.09, 6.55, 6.19, 5.58, 4.17, 2.93, 1.86, 1.34, 1.07, 1.05, 0.99, 1]],
-  [6.89, [8.57, 8.43, 8.23, 7.95, 7.68, 7.3, 6.9, 6.5, 6.3, 6.14, 6.02, 6.75, 7.25, 6.7, 4.73, 2.9, 2.43, 2.15, 1.86, 1.57, 1.29, 1]],
-  [20.68, [10.79, 10.67, 10.56, 10.3, 9.94, 9.4, 8.79, 8.12, 7.81, 7.5, 7.3, 7.46, 8.53, 7.69, 5.13, 3.15, 2.36, 2.08, 1.81, 1.54, 1.27, 1]],
-  [34.47, [12.22, 12, 11.65, 11.19, 10.65, 10.04, 9.39, 8.7, 8.32, 7.96, 7.61, 7.36, 8.93, 8.31, 5.8, 3.35, 2.51, 2.21, 1.91, 1.6, 1.3, 1]],
+  [
+    0.34,
+    [
+      3.99, 3.9, 3.85, 3.8, 3.7, 3.64, 3.55, 3.49, 3.57, 4.04, 3.5, 2.95, 2.6, 2.26, 1.97, 1.69, 1.42, 1.29, 1.2, 1.12,
+      1.05, 1,
+    ],
+  ],
+  [
+    0.69,
+    [
+      4.99, 4.94, 4.85, 4.8, 4.65, 4.55, 4.39, 4.27, 4.28, 4.65, 4.39, 3.89, 3.57, 3.23, 2.64, 2.15, 1.81, 1.61, 1.4,
+      1.27, 1.14, 1,
+    ],
+  ],
+  [
+    1.38,
+    [
+      5.99, 5.9, 5.85, 5.74, 5.66, 5.44, 5.19, 4.92, 4.94, 5.19, 5.45, 5.2, 4.97, 4.54, 3.69, 2.74, 2.25, 1.81, 1.5,
+      1.35, 1.16, 1,
+    ],
+  ],
+  [
+    2.76,
+    [
+      6.99, 6.94, 6.85, 6.74, 6.54, 6.3, 5.99, 5.67, 5.52, 5.53, 6.09, 6.55, 6.19, 5.58, 4.17, 2.93, 1.86, 1.34, 1.07,
+      1.05, 0.99, 1,
+    ],
+  ],
+  [
+    6.89,
+    [
+      8.57, 8.43, 8.23, 7.95, 7.68, 7.3, 6.9, 6.5, 6.3, 6.14, 6.02, 6.75, 7.25, 6.7, 4.73, 2.9, 2.43, 2.15, 1.86, 1.57,
+      1.29, 1,
+    ],
+  ],
+  [
+    20.68,
+    [
+      10.79, 10.67, 10.56, 10.3, 9.94, 9.4, 8.79, 8.12, 7.81, 7.5, 7.3, 7.46, 8.53, 7.69, 5.13, 3.15, 2.36, 2.08, 1.81,
+      1.54, 1.27, 1,
+    ],
+  ],
+  [
+    34.47,
+    [
+      12.22, 12, 11.65, 11.19, 10.65, 10.04, 9.39, 8.7, 8.32, 7.96, 7.61, 7.36, 8.93, 8.31, 5.8, 3.35, 2.51, 2.21, 1.91,
+      1.6, 1.3, 1,
+    ],
+  ],
 ];
 /** Below this side-on overpressure, MPa, two-shock theory and the weak-shock Mach model; above `STRONG_FROM` the chart. */
 const STRONG_BLEND = 0.2,
@@ -811,7 +856,8 @@ export function negativeImpulseSoFar(point: BlastPoint, t: number, reflected = f
   const u = Math.min(Math.max((t - point.duration) / length, 0), 1);
   // 12 times the integral of u (1 - u)^2 from 0 to u, of a total of 1.
   return (
-    (reflected ? point.reflectedNegativeImpulse : point.negativeImpulse) * (6 * u * u - 8 * u * u * u + 3 * u * u * u * u)
+    (reflected ? point.reflectedNegativeImpulse : point.negativeImpulse) *
+    (6 * u * u - 8 * u * u * u + 3 * u * u * u * u)
   );
 }
 
