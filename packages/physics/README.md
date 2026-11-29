@@ -560,8 +560,9 @@ closed form at 20 links.
 `loads` puts the rod in water: `segmentLoads(sea)` from `@margoengine/physics/loads`, where `sea` is a `SpectralSea` or
 anything with `water.sample`, `elevation` and `density`. Below the surface each link then feels:
 - its buoyancy, on the wetted part of its length;
-- Morison's drag across it (DNV's coefficients by roughness and Keulegan-Carpenter number, and below the drag crisis the
-  drag of its Reynolds number) and Eames's drag along it, on the water's velocity relative to the link. Both are taken
+- Morison's drag across it (DNV's coefficients by roughness and Keulegan-Carpenter number, and the drag of its Reynolds
+  number: White's fit below the drag crisis, and through the crisis and past it the measured drag of its roughness, from
+  a smooth cylinder's dip to 0.14 at Re 5e5 to a rough one's shallower, earlier dip) and Eames's drag along it, on the water's velocity relative to the link. Both are taken
   into the tree's solve as a damping toward the flow, so a light link in a hard flow stays stable;
 - the water's own acceleration with DNV's added mass, carried across the link (along it a slender link slips through the
   water and moves none, so a line's axial waves and snap loads keep their speed in water);

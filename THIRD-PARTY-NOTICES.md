@@ -1086,6 +1086,22 @@ quotes the A b′ products of Table 4 and the drop-weight result of Fig. 17 (gra
   numbers, printed page 23), in `packages/physics/tests/fixtures/kajitani-wigley-1983.js`. Data only; no text, figure
   or code.
 
+## A circular cylinder's measured drag through the drag crisis (SOFT-02, 2026-11-29)
+
+- **Source:** A. Pasam, D. Tudball Smith, J. D. Holmes, D. Burton and M. C. Thompson, "The influence of surface roughness
+  on postcritical flow over circular cylinders revisited", *J. Fluid Mech.* 975, A36 (2023),
+  https://doi.org/10.1017/jfm.2023.846, Fig. 3(a), read from the figure's vector paths: their own cylinders of k_s/D
+  1.1e-3 and 3e-3, and their re-plots of E. Achenbach (1971, k_s/D 1.1e-3), R. van Hinsberg (2015, 1.2e-3) and N.
+  Güven, C. Farell and V. C. Patel (1980, 3.11e-3).
+- **Licence:** Creative Commons Attribution 4.0 (open access).
+- **Taken:** 98 (Re, C_D) points, in `packages/physics/tests/loads-segments.test.js`, and the crisis rows of
+  `packages/physics/src/loads/morison.ts` (each row's minimum and recovered drag at their Reynolds numbers). Data only;
+  no text, figure or code.
+- **Source:** G. W. Jones, J. J. Cincotta and R. W. Walker, *Aerodynamic Forces on a Stationary and Oscillating Circular
+  Cylinder at High Reynolds Numbers*, NASA TR R-300 (1969), NTRS 19690007972, Table II.
+- **Licence:** a US Government (NASA) technical report, public domain in the United States.
+- **Taken:** the 29 drag coefficients at Mach 0.1 to 0.2 (gaps sealed), in the same two files. Data only.
+
 ## Eye and skin measurements (materials, 2026-11-29)
 
 Single published figures, typed in from the papers, used as defaults in `packages/materials/src/eye.ts` and

@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22460737,
+  "total": 22463861,
   "history": [
     {
       "date": "2026-10-24",
@@ -16794,6 +16794,12 @@
       "commit": "pending",
       "reason": "SOFT-02 reopening: a rod's added mass across its links only (the strand load hook's anisotropic drag, forces and stretch scaling; Rod's axial relief), clamps held in the tree's solve, and CosseratRod's default links from a stated accuracy. Measured against origin/main's source on the Mac build, gzip: rod 4,752 to 4,833 B, cosserat-rod 11,101 to 11,630 B (it bundles strands), strands 9,684 to 10,059 B. Ceilings measured + max(3%, 256 B). The bytes are the physics the verifier asked for in the entries that run it; nothing splits off, as every rod in water uses it. The physics root's kernel grew 1,159,414 to 1,164,208 B on the same build (its ceiling is the workstation's and is not changed from a Mac).",
       "grew": 3
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "pending",
+      "reason": "SOFT-02: a circular cylinder's drag through the drag crisis from measured curves by roughness (Jones et al. 1969, Pasam et al. 2023), in the loads entry's reynoldsDrag. Measured against origin/main's source on the Mac build, gzip: loads 90,119 to 90,567 B. Ceiling measured + max(3%, 256 B). The bytes are three rows of measured anchors and their interpolation, used by every member and rod in water; nothing splits off.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17703,7 +17709,7 @@
     "@margoengine/physics/legged": 14330,
     "@margoengine/physics/life": 10346,
     "@margoengine/physics/lightning": 9086,
-    "@margoengine/physics/loads": 90161,
+    "@margoengine/physics/loads": 93285,
     "@margoengine/physics/locomotion": 10015,
     "@margoengine/physics/meshfiles": 2857,
     "@margoengine/physics/modal-sound": 12333,

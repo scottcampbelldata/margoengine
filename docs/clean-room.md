@@ -20174,6 +20174,32 @@ was read.
   n)^2 of w L^4 / 8EI at n links (Margo's measurement, 20 to 200 links, up to 1e-4 short of it); the default is the fewest
   n within the stated accuracy with that margin. The second-order fix of the strand solver's stencil is recorded under SOFT-03 for its owner.
 
+## physics loads: a circular cylinder's drag through the drag crisis (SOFT-02, 2026-11-29)
+
+Files: `packages/physics/src/loads/morison.ts` (`reynoldsDrag`, `cylinderCoefficients`),
+`packages/physics/tests/loads-segments.test.js`. Data, not code: no rival engine source and no paper's companion code was
+read; Achenbach (1971) and Achenbach and Heinecke (1981) are behind a paywall and were not read, so Achenbach's points
+come only through Pasam et al.'s re-plot.
+
+- A. Pasam, D. Tudball Smith, J. D. Holmes, D. Burton and M. C. Thompson, "The influence of surface roughness on
+  postcritical flow over circular cylinders revisited", J. Fluid Mech. 975 A36 (2023), https://doi.org/10.1017/jfm.2023.846
+  (open, read): Fig. 3(a)'s points read from its vector paths, its own k_s/D 1.1e-3 and 3e-3 cylinders fitted and its
+  re-plots of Achenbach (1971), van Hinsberg (2015) and Güven, Farell and Patel (1980) held out.
+- G. W. Jones, J. J. Cincotta and R. W. Walker, "Aerodynamic Forces on a Stationary and Oscillating Circular Cylinder at
+  High Reynolds Numbers", NASA TR R-300 (1969), https://ntrs.nasa.gov/citations/19690007972 (read): Table II's drag at
+  M <= 0.2, its roughness (a sixth of Roshko's 1.1e-5) and its repeat runs' scatter.
+- H. J. Allen and W. G. Vincenti, "Wall interference in a two-dimensional-flow wind tunnel, with consideration of the
+  effect of compressibility", NACA Report 782 (1944), and C. Farell, S. Carrasquel, O. Güven and V. C. Patel, "Effect of
+  wind-tunnel walls on the flow past circular cylinders and cooling tower models", J. Fluids Eng. 99 (1977) 470-479: not
+  read; cited through Pasam et al.'s account that the earlier high-blockage drag data are corrected by them, so the
+  held-out points are not corrected again.
+- DNV-RP-C205 (2010) 6.7.1.5, C_DS(k/D), as recorded for SEA-12: the recovered drag's trend past the roughest measured row,
+  and the wake amplification's C_DS.
+- Own: the curve's form (White's fit to the crisis's start, a fall 1 - (1 - t)^c and a recovery 1 - (1 - t^a)^q on t in log
+  Re, each row's anchors measured points of the fit set, a, q by least squares and c from the one point inside a fall),
+  its interpolation in log k_s/D, and the held-out bound: the largest RMS difference between two labs at a roughness, each
+  read linearly in log Re at the other's points.
+
 ## physics rod plasticity (`@margoengine/physics/rod-plasticity`, SOFT-02, 2026-11-29)
 
 Files: `packages/physics/src/rod/plastic.ts`, `packages/physics/src/rod-plasticity/index.ts`, the joint hook in
