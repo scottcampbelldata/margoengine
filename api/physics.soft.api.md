@@ -439,6 +439,11 @@ export class SoftBody {
     membraneRest: Float32Array;
     membraneEntangle: number;
     membraneLock: number;
+    membraneRelax: [
+        number,
+        number
+    ];
+    membraneRow: number;
     burstStretch: number | null;
     vents: SoftVent[];
     cues: SoftCue[];
@@ -581,6 +586,10 @@ export class SoftBodyDesc {
     burstStretch: number | null;
     membraneEntangle: number;
     membraneLock: number;
+    membraneRelax: [
+        number,
+        number
+    ];
     groups: number | undefined;
     selfContacts: boolean;
     selfFriction: number;
@@ -804,11 +813,17 @@ export interface SoftMembrane {
     readonly thickness: number;
     readonly burstStretch?: number;
     readonly network?: SoftMembraneNetwork;
+    readonly relaxation?: SoftMembraneRelaxation;
 }
 
 export interface SoftMembraneNetwork {
     readonly lockingStretch: number;
     readonly entanglement?: number;
+}
+
+export interface SoftMembraneRelaxation {
+    readonly strength: number;
+    readonly time: number;
 }
 
 export class SoftMeshBinding {

@@ -824,3 +824,15 @@ A. I. Gmel, E. H. Haraldsdóttir, F. M. Serra Bragança, A. M. Cruz and M. A. We
   Treloar's.
 - **Taken:** the three measured series of stretch against nominal stress (uniaxial, equibiaxial, pure shear; 14 points
   each), as `packages/physics/tests/data/treloar-1944.json`. Data only; no code.
+
+## Allen and Allen (2022) basketball restitution measurements
+
+- **Source:** Andrew Allen and Jonathan Allen, "Modeling the bounce of a gas-filled ball", arXiv:2202.03034v2 (2022),
+  https://arxiv.org/abs/2202.03034, the basketball table (restitution against inflation pressure, drops from 2.05 m).
+- **Licence:** Creative Commons Attribution 4.0 International (CC BY 4.0), the arXiv record's.
+- **Taken:** the table's fifteen rows (pressure, restitution, stated uncertainty), as
+  `packages/physics/tests/data/allen-2022-basketball-restitution.json`. Data only; no code, no figure.
+- **Also cited there:** a basketball's radius, mass, wall modulus, wall thickness and measured contact time, from tables
+  2 and 3 of Loic Tadrist and Baptiste Darbois Texier, "Open questions on the impact of an inflated ball",
+  arXiv:1708.01282 (2017), https://arxiv.org/abs/1708.01282 (arXiv non-exclusive distribution licence, no Creative
+  Commons licence): five numbers, with credit; nothing else of the paper is copied.

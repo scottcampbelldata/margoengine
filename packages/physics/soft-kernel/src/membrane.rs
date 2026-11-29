@@ -19,7 +19,7 @@
 // (vertex_block.rs), so every step lowers the potential.
 use crate::math::sqrt64;
 use crate::world::World;
-use margoengine_physics_kernel_common::pinned::ln;
+use margoengine_physics_kernel_common::pinned::{exp, ln};
 
 const NONE: u32 = u32::MAX;
 
@@ -101,7 +101,7 @@ impl Law {
 /// A triangle's stretch at one of its corners: T = tr C, J, half the gradient of T, the gradient q of J, and w, with
 /// which the Hessian of J at the corner is (|w|^2 I - w w^T - q q^T) / J (J = |n| and n moves by d x w when the corner
 /// moves by d); None for a triangle flattened to no area.
-fn corner_terms(e1: V3, e2: V3, m: [f64; 4], s: [f64; 2]) -> Option<(f64, f64, V3, V3, V3)> {
+fn corner_terms(e1: V3, e2: V3, m: [f64; 4], s: [f64; 2]) -> Option<(f64, f64, V3, V3, V3, [V3; 2])> {
     // F = [e1 e2] Dm^-1, the inverse stored row major: f0 = m00 e1 + m10 e2, f1 = m01 e1 + m11 e2.
     let f0 = [0, 1, 2].map(|k| m[0] * e1[k] + m[2] * e2[k]);
     let f1 = [0, 1, 2].map(|k| m[1] * e1[k] + m[3] * e2[k]);
@@ -115,7 +115,7 @@ fn corner_terms(e1: V3, e2: V3, m: [f64; 4], s: [f64; 2]) -> Option<(f64, f64, V
     // dJ/dx = w x u.
     let q = cross(w, u);
     let half = [0, 1, 2].map(|k| s[0] * f0[k] + s[1] * f1[k]);
-    Some((dot(f0, f0) + dot(f1, f1), j, half, q, w))
+    Some((dot(f0, f0) + dot(f1, f1), j, half, q, w, [f0, f1]))
 }
 
 /// The part of a symmetric 2 x 2 matrix (xx, xy, yy) with no negative eigenvalue, as its eigenvalues and unit vectors.
@@ -130,12 +130,94 @@ fn positive_part(m: [f64; 3]) -> [(f64, [f64; 2]); 2] {
     [((mean + r).max(0.0), v), ((mean - r).max(0.0), [-v[1], v[0]])]
 }
 
+/// The sheet's elastic second Piola-Kirchhoff stress in the triangle's rest frame (xx, xy, yy), per rest area:
+/// S = 2 dpsi/dC = 2 psi_T I + psi_J J C^-1, since dT/dC = I and dJ/dC = J C^-1 / 2.
+fn elastic_stress(law: Law, [f0, f1]: [V3; 2], j: f64) -> [f64; 3] {
+    let (c00, c01, c11) = (dot(f0, f0), dot(f0, f1), dot(f1, f1));
+    let (_, first, _) = law.terms(c00 + c11, j);
+    let k = first[1] / j;
+    [2.0 * first[0] + k * c11, -k * c01, 2.0 * first[0] + k * c00]
+}
+
+/// A viscoelastic sheet's step: the standard linear solid at finite strain of Simo ("On a fully three-dimensional
+/// finite-strain viscoelastic damage model", Comput. Methods Appl. Mech. Eng. 60, 1987) and Holzapfel ("On large strain
+/// viscoelasticity", Int. J. Numer. Methods Eng. 39, 1996). Beside the elastic law, whose stress S_e is the long-time
+/// one, a Maxwell arm of `strength` times the law's stiffness carries an overstress Q that relaxes over `time`:
+///   Q' + Q / time = strength S_e',   S = S_e + Q,
+/// stepped by their recurrence Q_n+1 = b Q_n + strength a (S_e,n+1 - S_e,n), a = exp(-h / 2 time), b = a^2. The stress
+/// at the step's end is then (1 + strength a) S_e,n+1 + H with H = b Q_n - strength a S_e,n known when the step starts,
+/// which is the stress of the potential (1 + strength a) psi(C) + H : C / 2, so the passes still descend a potential.
+#[derive(Clone, Copy)]
+struct Relaxing {
+    /// 1 + strength a.
+    gain: f64,
+    /// strength a and b.
+    arm: f64,
+    keep: f64,
+}
+
 impl World {
+    /// A body's relaxing arm for a step of h, or None when it has none.
+    fn membrane_relaxing(&self, b: usize, h: f64) -> Option<Relaxing> {
+        let (strength, time) = (self.vb_vs[b] as f64, self.vb_vt[b] as f64);
+        if !(strength > 0.0 && time > 0.0) {
+            return None;
+        }
+        let a = exp(-0.5 * h / time);
+        Some(Relaxing { gain: 1.0 + strength * a, arm: strength * a, keep: a * a })
+    }
+
+    /// H of triangle `t` (xx, xy, yy): b Q_n - strength a S_e,n, from the overstress and elastic stress stored for it.
+    fn membrane_history(&self, t: usize, r: Relaxing) -> [f64; 3] {
+        [
+            r.keep * self.mt_q0[t] as f64 - r.arm * self.mt_s0[t] as f64,
+            r.keep * self.mt_q1[t] as f64 - r.arm * self.mt_s1[t] as f64,
+            r.keep * self.mt_q2[t] as f64 - r.arm * self.mt_s2[t] as f64,
+        ]
+    }
+
+    /// Brings each relaxing triangle's overstress up to the start of this step: the elastic stress where the last step
+    /// left the sheet (the previous positions) is S_e,n, and Q_n = b Q_n-1 + strength a (S_e,n - S_e,n-1).
+    fn advance_membrane_history(&mut self, h: f64) {
+        for b in 0..self.bodies {
+            let Some(r) = self.membrane_relaxing(b, h) else { continue };
+            if self.vb_count[b] == 0 || self.bsleep[b] != 0 {
+                continue;
+            }
+            let law = self.membrane_law(b);
+            let first = self.vb_first[b] as usize;
+            for t in first..first + self.vb_count[b] as usize {
+                if !(self.mt_area[t] > 0.0) {
+                    continue;
+                }
+                let p = [0, 1, 2].map(|k| {
+                    let i = self.vtri[3 * t + k] as usize;
+                    [self.px[i] as f64, self.py[i] as f64, self.pz[i] as f64]
+                });
+                let m = [self.mt_a[t] as f64, self.mt_b[t] as f64, self.mt_c[t] as f64, self.mt_d[t] as f64];
+                let Some((_, j, _, _, _, f)) = corner_terms(sub(p[1], p[0]), sub(p[2], p[0]), m, [0.0, 0.0]) else {
+                    continue;
+                };
+                let stress = elastic_stress(law, f, j);
+                let was = [self.mt_s0[t] as f64, self.mt_s1[t] as f64, self.mt_s2[t] as f64];
+                let q = [self.mt_q0[t] as f64, self.mt_q1[t] as f64, self.mt_q2[t] as f64];
+                let next = [0, 1, 2].map(|k| r.keep * q[k] + r.arm * (stress[k] - was[k]));
+                self.mt_q0[t] = next[0] as f32;
+                self.mt_q1[t] = next[1] as f32;
+                self.mt_q2[t] = next[2] as f32;
+                self.mt_s0[t] = stress[0] as f32;
+                self.mt_s1[t] = stress[1] as f32;
+                self.mt_s2[t] = stress[2] as f32;
+            }
+        }
+    }
+
     /// The particles' lists of membrane triangle corners, rebuilt for the piece; false when no body has a membrane.
-    pub(crate) fn prepare_membranes(&mut self) -> bool {
+    pub(crate) fn prepare_membranes(&mut self, h: f32) -> bool {
         if !(0..self.bodies).any(|b| self.vb_mu[b] > 0.0 && self.vb_count[b] > 0) {
             return false;
         }
+        self.advance_membrane_history(h as f64);
         let corners = self.vtri.len();
         self.mh_head.resize(self.particles);
         self.mh_next.resize(corners);
@@ -198,7 +280,17 @@ impl World {
     }
 
     /// The potential at particle `i` moved by `delta` from `x` (membrane and gas parts, times h^2), with what the gas sees.
-    fn membrane_potential(&self, i: usize, x: V3, delta: V3, volume: f64, gas: Option<(f64, f64)>, gv: V3) -> f64 {
+    #[allow(clippy::too_many_arguments)]
+    fn membrane_potential(
+        &self,
+        i: usize,
+        x: V3,
+        delta: V3,
+        volume: f64,
+        gas: Option<(f64, f64)>,
+        gv: V3,
+        relaxing: Option<Relaxing>,
+    ) -> f64 {
         let moved = [x[0] + delta[0], x[1] + delta[1], x[2] + delta[2]];
         let mut energy = 0.0;
         let mut slot = self.mh_head[i];
@@ -214,7 +306,18 @@ impl World {
                 continue;
             }
             match corner_terms(sub(p[1], p[0]), sub(p[2], p[0]), m, [0.0, 0.0]) {
-                Some((tr, j, _, _, _)) => energy += area * self.membrane_law(self.pbody[i] as usize).terms(tr, j).0,
+                Some((tr, j, _, _, _, [f0, f1])) => {
+                    let stored = self.membrane_law(self.pbody[i] as usize).terms(tr, j).0;
+                    energy += area
+                        * match relaxing {
+                            Some(r) => {
+                                let hist = self.membrane_history(t, r);
+                                r.gain * stored
+                                    + 0.5 * (hist[0] * dot(f0, f0) + 2.0 * hist[1] * dot(f0, f1) + hist[2] * dot(f1, f1))
+                            }
+                            None => stored,
+                        };
+                }
                 None => return f64::INFINITY,
             }
         }
@@ -249,6 +352,7 @@ impl World {
             let mut volume = self.membrane_volume(b);
             let gas = if self.vb_on[b] == 2 { Some((self.vb_target[b] as f64, self.vb_ambient[b] as f64)) } else { None };
             let law = self.membrane_law(b);
+            let relaxing = self.membrane_relaxing(b, dt);
             let p0 = self.b_first[b] as usize;
             for i in p0..p0 + self.b_count[b] as usize {
                 if self.mh_head[i] == NONE || !(self.w[i] > 0.0) {
@@ -294,11 +398,28 @@ impl World {
                     if !(self.mt_area[t] > 0.0) {
                         continue;
                     }
-                    let Some((tr, j, half, q, w)) = corner_terms(e1, e2, m, coefficients) else {
+                    let Some((tr, j, half, q, w, [f0, f1])) = corner_terms(e1, e2, m, coefficients) else {
                         flat = true;
                         continue;
                     };
-                    let scale = h2 * self.mt_area[t] as f64;
+                    let mut scale = h2 * self.mt_area[t] as f64;
+                    if let Some(r) = relaxing {
+                        // H : C / 2 at this corner: its gradient is f0 (H s)_0 + f1 (H s)_1 and its Hessian (s^T H s) I,
+                        // kept where it is positive.
+                        let hist = self.membrane_history(t, r);
+                        let hs = [
+                            hist[0] * coefficients[0] + hist[1] * coefficients[1],
+                            hist[1] * coefficients[0] + hist[2] * coefficients[1],
+                        ];
+                        for a in 0..3 {
+                            grad[a] += scale * (hs[0] * f0[a] + hs[1] * f1[a]);
+                        }
+                        let curve = scale * (hs[0] * coefficients[0] + hs[1] * coefficients[1]).max(0.0);
+                        hess[0] += curve;
+                        hess[1] += curve;
+                        hess[2] += curve;
+                        scale *= r.gain;
+                    }
                     let (_, first, second) = law.terms(tr, j);
                     for a in 0..3 {
                         grad[a] += scale * (2.0 * first[0] * half[a] + first[1] * q[a]);
@@ -362,10 +483,10 @@ impl World {
                     let r = [x[0] + d[0] - target[0], x[1] + d[1] - target[1], x[2] + d[2] - target[2]];
                     0.5 * mass * dot(r, r)
                 };
-                let initial = inertia([0.0; 3]) + h2 * self.membrane_potential(i, x, [0.0; 3], volume, gas, gv);
+                let initial = inertia([0.0; 3]) + h2 * self.membrane_potential(i, x, [0.0; 3], volume, gas, gv, relaxing);
                 let mut accepted = false;
                 for _ in 0..24 {
-                    let next = inertia(step) + h2 * self.membrane_potential(i, x, step, volume, gas, gv);
+                    let next = inertia(step) + h2 * self.membrane_potential(i, x, step, volume, gas, gv, relaxing);
                     if next.is_finite() && next < initial {
                         accepted = true;
                         break;

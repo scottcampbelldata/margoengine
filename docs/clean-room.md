@@ -59,6 +59,21 @@ Faraday Soc. 40 (1944) 59-70 (<https://doi.org/10.1039/TF9444000059>), as transc
 Holthusen, Flaschel, Martonova and Kuhl (Zenodo 2026, <https://doi.org/10.5281/zenodo.21915635>, CC BY 4.0;
 `THIRD-PARTY-NOTICES.md`): the numbers only, none of its code.
 
+`SoftMembrane.relaxation` (the `Relaxing` of the same file) is the finite-strain standard linear solid of J. C. Simo, "On
+a fully three-dimensional finite-strain viscoelastic damage model: formulation and computational aspects", Computer
+Methods in Applied Mechanics and Engineering 60 (1987) 153-173 (<https://doi.org/10.1016/0045-7825(87)90107-1>), with
+the recurrence as G. A. Holzapfel writes it, "On large strain viscoelasticity: continuum formulation and finite element
+applications to elastomeric structures", International Journal for Numerical Methods in Engineering 39 (1996)
+3903-3926: an overstress Q with Q' + Q / tau = beta S_e', stepped as Q_n+1 = exp(-h / tau) Q_n + beta exp(-h / 2 tau)
+(S_e,n+1 - S_e,n). The stress at the step's end is then that of the potential (1 + beta a) psi(C) + H : C / 2 with H
+known at the step's start, so the vertex block passes still descend a potential; the sheet's elastic stress is
+S_e = 2 psi_T I + psi_J J C^-1 in the triangle's rest frame. The basketball's drops are Andrew Allen and Jonathan Allen,
+"Modeling the bounce of a gas-filled ball", arXiv:2202.03034 (2022, CC BY 4.0), whose model
+sqrt((p + mu1) / (p + mu2)) and its chi-squared of 13.4 are the published accuracy it is held to; the ball's size, mass,
+wall and measured contact time, and the finding that restitution does not change with impact speed, are Loic Tadrist
+and Baptiste Darbois Texier, "Open questions on the impact of an inflated ball", arXiv:1708.01282 (2017), who also give
+the contact time of a gas spring, sqrt(pi m / (2 R p)). Numbers only from both; `THIRD-PARTY-NOTICES.md`.
+
 `SoftVolumeOptions.membrane` (`packages/physics/soft-kernel/src/membrane.rs`, the rest shapes in `membraneRest` of
 `soft-volume.ts`) makes the surface tier's shell an incompressible neo-Hookean membrane: per triangle the 3 x 2
 deformation gradient F of its rest shape in its own plane, C = F^T F, area stretch J = sqrt(det C), the thickness H / J

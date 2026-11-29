@@ -1210,6 +1210,26 @@ export interface SoftMembrane {
    * the neo-Hookean sheet cannot (default none: neo-Hookean, the fast law, good to a stretch of about 1.5).
    */
   readonly network?: SoftMembraneNetwork;
+  /**
+   * Makes the sheet viscoelastic ({@link SoftMembraneRelaxation}): it is stiffer when stretched fast and gives back less
+   * than it took, so a ball loses energy at each bounce (default none: elastic, the sheet returns all it stores).
+   */
+  readonly relaxation?: SoftMembraneRelaxation;
+}
+
+/**
+ * Viscoelasticity for a membrane ({@link SoftMembrane.relaxation}): the standard linear solid at finite strain (Simo
+ * 1987), one Prony term. Beside the sheet's elastic law, whose stress is the one it settles to, a Maxwell arm `strength`
+ * times as stiff carries an overstress that relaxes over `time`: stretched and held, the sheet's stress starts at
+ * (1 + `strength`) times the elastic one and falls to it as exp(-t / `time`). A bounce much shorter than `time` is
+ * elastic at the stiffer modulus, one much longer is elastic at the sheet's own, and one that lasts about `time` loses
+ * the most.
+ */
+export interface SoftMembraneRelaxation {
+  /** The Maxwell arm's stiffness as a multiple of the elastic law's (the Prony term's modulus over the long-time modulus). Above 0. */
+  readonly strength: number;
+  /** The arm's relaxation time in seconds. Above 0. */
+  readonly time: number;
 }
 
 /**
@@ -1249,6 +1269,9 @@ export interface SoftDebugOptions {
   /** A tick along the normal of each particle's contact with a collider (default false; true for one body's lines). */
   readonly contacts?: boolean;
 }
+
+/** The kernel's per-triangle columns of a relaxing membrane: its overstress and the elastic stress it was last stepped from. */
+const RELAXING_COLUMNS = ['mt_q0', 'mt_q1', 'mt_q2', 'mt_s0', 'mt_s1', 'mt_s2'] as const;
 
 const VOLUME_HELP = ' See https://margoengine.com/errors#soft-volumes';
 const volumeError = (message: string): MargoError => new MargoError('unsupported', message + VOLUME_HELP);
@@ -1309,6 +1332,10 @@ export class SoftBodyDesc {
   /** @internal The membrane's burst stretch, or null. */ burstStretch: number | null = null;
   /** @internal A network membrane's Ge H (N/m) and 3 lambda_max^2 (0: neo-Hookean); `membrane` is then Gc H. */ membraneEntangle = 0;
   /** @internal */ membraneLock = 0;
+  /** @internal A relaxing membrane's arm: its strength and relaxation time in seconds (0, 0 for none). */ membraneRelax: [
+    number,
+    number,
+  ] = [0, 0];
   /** @internal */ groups: number | undefined = undefined;
   /** @internal */ selfContacts = false;
   /** @internal */ selfFriction = 0;
@@ -1846,6 +1873,15 @@ export class SoftBodyDesc {
       positive(membrane.thickness, 'membrane.thickness (metres)');
       if (membrane.burstStretch !== undefined && !(membrane.burstStretch > 1 && Number.isFinite(membrane.burstStretch)))
         throw volumeError(`membrane.burstStretch must be a finite stretch above 1 (got ${membrane.burstStretch}).`);
+      const relaxation = membrane.relaxation;
+      if (relaxation !== undefined) {
+        if (relaxation === null || typeof relaxation !== 'object')
+          throw volumeError(
+            "membrane.relaxation is {strength, time}, a multiple of the sheet's stiffness and seconds.",
+          );
+        positive(relaxation.strength, "membrane.relaxation.strength (a multiple of the sheet's stiffness)");
+        positive(relaxation.time, 'membrane.relaxation.time (seconds)');
+      }
       const network = membrane.network;
       if (network !== undefined) {
         if (network === null || typeof network !== 'object')
@@ -1890,6 +1926,8 @@ export class SoftBodyDesc {
         desc.membraneLock = Math.fround(3 * lm2);
       }
       desc.burstStretch = membrane.burstStretch ?? null;
+      if (membrane.relaxation)
+        desc.membraneRelax = [Math.fround(membrane.relaxation.strength), Math.fround(membrane.relaxation.time)];
       if (!(desc.membrane > 0 && Number.isFinite(desc.membrane)))
         throw volumeError('membrane.shearModulus times membrane.thickness must be a finite positive float32 (N/m).');
     }
@@ -2839,6 +2877,11 @@ export class SoftBody {
   /** @internal */ membraneRest: Float32Array = new Float32Array(0);
   /** @internal A network membrane's Ge H and 3 lambda_max^2 (SoftBodyDesc.membraneLock). */ membraneEntangle = 0;
   /** @internal */ membraneLock = 0;
+  /** @internal A relaxing membrane's arm (SoftBodyDesc.membraneRelax), and the kernel row its first triangle was last laid at (-1: not yet). */ membraneRelax: [
+    number,
+    number,
+  ] = [0, 0];
+  /** @internal */ membraneRow = -1;
   /** @internal */ burstStretch: number | null = null;
   /** @internal Its open vents (openVent). */ vents: SoftVent[] = [];
   /** @internal Its cues still to come, by time (cue). */ cues: SoftCue[] = [];
@@ -4355,6 +4398,7 @@ export class SoftBodies implements PhysicsAttachment {
       body.burstStretch = desc.burstStretch;
       body.membraneEntangle = desc.membraneEntangle;
       body.membraneLock = desc.membraneLock;
+      body.membraneRelax = [...desc.membraneRelax];
     }
     body.selfThickness = Math.min(radius, half);
     body.dominance = desc.dominance;
@@ -4515,6 +4559,16 @@ export class SoftBodies implements PhysicsAttachment {
     const on = this.bodies.filter((b) => b.volumeOn);
     let triangles = 0;
     for (const b of on) triangles += b.triangleList.length / 3;
+    // A relaxing membrane's stresses live in the kernel's triangle rows, which are laid anew here: they are carried over.
+    const carried = new Map<SoftBody, Float32Array[]>();
+    for (const b of on)
+      if (b.membraneRelax[0] > 0 && b.membraneRow >= 0) {
+        const was = this.columns();
+        carried.set(
+          b,
+          RELAXING_COLUMNS.map((name) => was[name]!.slice(b.membraneRow, b.membraneRow + b.triangleList.length / 3)),
+        );
+      }
     this.exports.soft_volume_reserve(triangles);
     this.capacity[5] = Math.max(this.capacity[5]!, triangles);
     this.view = null;
@@ -4531,6 +4585,16 @@ export class SoftBodies implements PhysicsAttachment {
       c.vb_mu[b.handle] = b.membrane;
       c.vb_me[b.handle] = b.membraneEntangle;
       c.vb_lock[b.handle] = b.membraneLock;
+      c.vb_vs[b.handle] = b.membraneRelax[0];
+      c.vb_vt[b.handle] = b.membraneRelax[1];
+      if (b.membraneRelax[0] > 0) {
+        const kept = carried.get(b);
+        RELAXING_COLUMNS.forEach((name, k) => {
+          if (kept) c[name]!.set(kept[k]!, at / 3);
+          else c[name]!.fill(0, at / 3, at / 3 + b.triangleList.length / 3);
+        });
+        b.membraneRow = at / 3;
+      }
       for (let t = 0, first = at / 3; t < b.triangleList.length / 3 && b.membrane > 0; t++) {
         c.mt_a[first + t] = b.membraneRest[t * 5]!;
         c.mt_b[first + t] = b.membraneRest[t * 5 + 1]!;
@@ -5269,6 +5333,8 @@ export class SoftBodies implements PhysicsAttachment {
         'vb_mu',
         'vb_me',
         'vb_lock',
+        'vb_vs',
+        'vb_vt',
       ] as const,
       ecols = ['rest', 'omega', 'zeta', 'lambda', 'tear', 'eflags'] as const,
       saved = keep.map((b) => ({

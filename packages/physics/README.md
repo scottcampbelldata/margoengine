@@ -2110,6 +2110,31 @@ console.log(ball.centerOfMass(), ball.surfaceVolume());
   for (let i = 0; i < 120; i++) physics.step();
   console.log(balloon.gasState());
   ```
+- **Rubber that loses energy.** `membrane.relaxation: {strength, time}` makes the sheet viscoelastic, the standard
+  linear solid at finite strain (Simo 1987), one Prony term: stretched at once and held, its stress starts at
+  (1 + `strength`) times the elastic one and falls to it as exp(-t / `time`), which the kernel follows to float
+  rounding. A ball with such a wall gives back less than it took. A basketball (wall 10 MPa, 2.5 mm) with `strength`
+  1.75 and `time` 3 ms, fitted to three of Allen and Allen's (2022) measured drops, follows the other ten from 2 to
+  13 psi within 1.3 times their stated uncertainty, and over all fourteen inflated rows leaves chi-squared 10.1 where
+  the paper's own model, fitted to every row, leaves 13.4.
+
+  <!-- example:node -->
+  ```js
+  import { Physics } from '@margoengine/physics';
+  import { SoftBodies, SoftBodyDesc } from '@margoengine/physics/soft';
+  import { sphereGeometry } from '@margoengine/geometry/primitives';
+
+  await Physics.load();
+  const physics = new Physics();
+  physics.addBody(null, { type: 'fixed', position: [0, -0.5, 0], colliders: { shape: 'box', halfExtents: [5, 0.5, 5] } });
+  const soft = await SoftBodies.attach(physics);
+  const wall = { shearModulus: 3.3e6, thickness: 2.5e-3, relaxation: { strength: 1.75, time: 0.003 } };
+  const ball = soft.create(
+    SoftBodyDesc.volume(sphereGeometry(0.11, 16, 12), { pressure: 200_000, density: 100, membrane: wall }).setTranslation([0, 1, 0]),
+  );
+  for (let i = 0; i < 120; i++) physics.step();
+  console.log(ball.centerOfMass());
+  ```
 - **Venting and bursting.** `body.openVent({particle, area})` opens a hole in a gas shell: the gas leaves as an ideal gas
   through an orifice (choked above a pressure ratio of 1.89 for air, `dischargeCoefficient` default 0.61, a sharp-edged hole
   in a thin wall), the fill's pressure falls as it goes, and the jet pushes the shell the other way, so a loose balloon flies

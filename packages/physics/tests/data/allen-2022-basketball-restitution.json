@@ -1,0 +1,20 @@
+{
+  "source": "Andrew Allen and Jonathan Allen, 'Modeling the bounce of a gas-filled ball', arXiv:2202.03034v2 (2022), https://arxiv.org/abs/2202.03034, the basketball table: coefficient of restitution against inflation pressure, three drops a pressure from 2.05 m, filmed and measured by the authors",
+  "licence": "CC BY 4.0 (the arXiv record)",
+  "taken": "the fifteen rows of the basketball table only: absolute inflation pressure, restitution and its stated uncertainty; no code, no figure",
+  "units": { "pressure": "psi, absolute; the air outside is 14.7 psi", "restitution": "1", "dropHeight": "m" },
+  "dropHeight": 2.05,
+  "ambientPressure": 14.7,
+  "pressure": [14.7, 15.7, 16.7, 17.7, 18.45, 18.7, 19.7, 20.7, 21.7, 22.7, 23.7, 24.45, 25.7, 26.45, 27.7],
+  "restitution": [0.407, 0.582, 0.674, 0.718, 0.727, 0.755, 0.768, 0.783, 0.806, 0.824, 0.836, 0.834, 0.856, 0.865, 0.869],
+  "uncertainty": [0.009, 0.012, 0.014, 0.015, 0.015, 0.016, 0.016, 0.016, 0.016, 0.017, 0.017, 0.019, 0.017, 0.017, 0.018],
+  "ball": {
+    "source": "Loic Tadrist and Baptiste Darbois Texier, 'Open questions on the impact of an inflated ball', arXiv:1708.01282 (2017), https://arxiv.org/abs/1708.01282, tables 2 and 3: a basketball's size and mass from the FIBA rules, its wall as the authors give it, and the contact time they measured at 4000 frames a second",
+    "licence": "arXiv non-exclusive distribution licence; the numbers are cited, nothing else is copied",
+    "radius": 0.1215,
+    "mass": 0.608,
+    "wallYoungsModulus": 1.0e7,
+    "wallThickness": 0.0025,
+    "contactTime": 0.011
+  }
+}

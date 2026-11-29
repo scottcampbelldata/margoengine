@@ -178,6 +178,16 @@ pub struct World {
     /// The membrane's network law (membrane.rs `Law`): per body, Ge H in N/m and 3 lambda_max^2 (0 for neo-Hookean).
     pub vb_me: Col<f32>,
     pub vb_lock: Col<f32>,
+    /// A relaxing membrane (membrane.rs `Relaxing`): per body, the Maxwell arm's strength and its relaxation time in
+    /// seconds (0 for none); per triangle, its overstress Q and the elastic stress it was last stepped from (xx, xy, yy).
+    pub vb_vs: Col<f32>,
+    pub vb_vt: Col<f32>,
+    pub mt_q0: Col<f32>,
+    pub mt_q1: Col<f32>,
+    pub mt_q2: Col<f32>,
+    pub mt_s0: Col<f32>,
+    pub mt_s1: Col<f32>,
+    pub mt_s2: Col<f32>,
     pub mt_a: Col<f32>,
     pub mt_b: Col<f32>,
     pub mt_c: Col<f32>,
@@ -381,7 +391,7 @@ impl World {
         for v in [&mut self.vgx, &mut self.vgy, &mut self.vgz] {
             grow(v, particles);
         }
-        for v in [&mut self.vb_target, &mut self.vb_ambient, &mut self.vb_omega, &mut self.vb_zeta, &mut self.vb_lambda, &mut self.vb_mu, &mut self.vb_me, &mut self.vb_lock] {
+        for v in [&mut self.vb_target, &mut self.vb_ambient, &mut self.vb_omega, &mut self.vb_zeta, &mut self.vb_lambda, &mut self.vb_mu, &mut self.vb_me, &mut self.vb_lock, &mut self.vb_vs, &mut self.vb_vt] {
             grow(v, bodies);
         }
         grow(&mut self.vb_on, bodies);
@@ -523,7 +533,7 @@ impl World {
         if cloth_block {
             self.prepare_bend_blocks();
         }
-        let membrane = self.prepare_membranes();
+        let membrane = self.prepare_membranes(h);
         self.shape_begin();
         self.fem_begin();
         self.volume_begin();

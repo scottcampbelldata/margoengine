@@ -344,7 +344,7 @@ test('a network balloon thrown past its lock comes back finite, and replays afte
           .setLinearDamping(5),
       );
     // Ten times the radius: I1 = 200, far past 3 lm^2 = 73.
-    for (let p = 0; p < body.particleCount; p++)
+    for (let p = 0; p < body.numParticles(); p++)
       body.setParticlePosition(
         p,
         corner(mesh.positions, p).map((v) => 10 * v),

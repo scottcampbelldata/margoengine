@@ -1397,6 +1397,10 @@ class SoftBodyDesc {
     burstStretch: number | null;
     membraneEntangle: number;
     membraneLock: number;
+    membraneRelax: [
+        number,
+        number
+    ];
     groups: number | undefined;
     selfContacts: boolean;
     selfFriction: number;
@@ -1544,11 +1548,17 @@ interface SoftMembrane {
     readonly thickness: number;
     readonly burstStretch?: number;
     readonly network?: SoftMembraneNetwork;
+    readonly relaxation?: SoftMembraneRelaxation;
 }
 
 interface SoftMembraneNetwork {
     readonly lockingStretch: number;
     readonly entanglement?: number;
+}
+
+interface SoftMembraneRelaxation {
+    readonly strength: number;
+    readonly time: number;
 }
 
 interface SoftOrthotropicFractureEnergy {
