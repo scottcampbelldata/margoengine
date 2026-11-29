@@ -242,7 +242,9 @@ targets, on every mesh that has them (face, lashes, brows), and the eyes' lid sh
 lid down to the lower margin. It runs after the frame's animation, so what a clip puts on the face stays and the blink
 closes the rest of the way (a weight w becomes w + (1 - w) b). The targets are ARKit's (`eyeBlinkLeft`, `browDownLeft`,
 `cheekSquintLeft`, `eyeSquintLeft` and their right sides) and Character Creator's (`Eye_Blink_L`, `Brow_Drop_L`,
-`Cheek_Raise_L`, `Eye_Squint_L` ...); a model with none of the blink names is left alone, and `blink.lids` reads 0.
+`Cheek_Raise_L`, `Eye_Squint_L` ...), and Character Creator 5 HD heads' expression controls
+(`CTRL_expressions_eyeBlinkL`, `CTRL_expressions_browDownL`, `CTRL_expressions_eyeCheekRaiseL`,
+`CTRL_expressions_eyeSquintInnerL` and their right sides); a model with none of the blink names is left alone, and `blink.lids` reads 0.
 A file that kept its targets but not their names (no `extras.targetNames`) names them `Target 0`, `Target 1` ... in
 order, so pass those: `targets: {blink: ['Target 12', 'Target 13']}` (the names match on every mesh, so check which
 mesh holds them). A file whose face has no morph targets at all cannot blink this way: export it again with the face's

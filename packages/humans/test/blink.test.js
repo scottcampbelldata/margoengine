@@ -155,3 +155,23 @@ test('lids counts the lid targets found: 0 on a face without them, and nameless 
   near(coat.primitives[0].weights[1], 1, 'Target 1 closes');
   assert.equal(coat.primitives[0].weights[0], 0);
 });
+
+// A Character Creator 5 HD head (the CC old man) names its body's expressions `CTRL_expressions_*` and has no
+// `Eye_Blink_L` on the body: with the old defaults only his hair blinked and his eyes stayed open.
+test('a Character Creator 5 HD head blinks through its CTRL_expressions_ controls', () => {
+  const body = {
+      targetNames: [
+        'CTRL_expressions_eyeBlinkL',
+        'CTRL_expressions_eyeBlinkR',
+        'CTRL_expressions_browDownL',
+        'CTRL_expressions_eyeCheekRaiseR',
+        'CTRL_expressions_eyeSquintInnerL',
+        'CTRL_expressions_jawOpen',
+      ],
+      weights: new Float32Array(6),
+    },
+    blink = blinker({ primitives: [body] });
+  assert.equal(blink.lids, 2);
+  shut(blink);
+  near([...body.weights], [1, 1, 0.15, 0.1, 0.15, 0], 'body');
+});

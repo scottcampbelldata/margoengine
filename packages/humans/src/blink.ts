@@ -18,13 +18,17 @@ import type { PBRModel } from '@margoengine/gltf/pbr-model';
 
 /** Morph target names the blink drives; each is a list, every name the model has is moved. */
 export interface BlinkTargets {
-  /** The lids closing. Default ARKit's `eyeBlinkLeft`, `eyeBlinkRight` and Character Creator's `Eye_Blink_L`, `Eye_Blink_R`. */
+  /**
+   * The lids closing. Default ARKit's `eyeBlinkLeft`, `eyeBlinkRight`, Character Creator's `Eye_Blink_L`,
+   * `Eye_Blink_R`, and the expression controls of Character Creator 5's HD heads, `CTRL_expressions_eyeBlinkL`,
+   * `CTRL_expressions_eyeBlinkR`.
+   */
   blink?: readonly string[];
-  /** The brows lowering. Default `browDownLeft`, `browDownRight`, `Brow_Drop_L`, `Brow_Drop_R`. */
+  /** The brows lowering. Default `browDownLeft`, `browDownRight`, `Brow_Drop_L`, `Brow_Drop_R`, `CTRL_expressions_browDownL`, `CTRL_expressions_browDownR`. */
   brows?: readonly string[];
-  /** The cheeks rising. Default `cheekSquintLeft`, `cheekSquintRight`, `Cheek_Raise_L`, `Cheek_Raise_R`. */
+  /** The cheeks rising. Default `cheekSquintLeft`, `cheekSquintRight`, `Cheek_Raise_L`, `Cheek_Raise_R`, `CTRL_expressions_eyeCheekRaiseL`, `CTRL_expressions_eyeCheekRaiseR`. */
   cheeks?: readonly string[];
-  /** The lower lids rising. Default `eyeSquintLeft`, `eyeSquintRight`, `Eye_Squint_L`, `Eye_Squint_R`. */
+  /** The lower lids rising. Default `eyeSquintLeft`, `eyeSquintRight`, `Eye_Squint_L`, `Eye_Squint_R`, `CTRL_expressions_eyeSquintInnerL`, `CTRL_expressions_eyeSquintInnerR`. */
   squint?: readonly string[];
 }
 /** Options of {@link blinker}. */
@@ -80,11 +84,41 @@ export interface Blinker {
   blink(): void;
 }
 
+// ARKit's names, Character Creator's, and the expression controls of Character Creator 5's HD heads (`CTRL_expressions_`,
+// on the body, lashes, brows and stubble alike; that head has no `Eye_Blink_L` on its body, so without them it stared).
 const DEFAULTS: Required<BlinkTargets> = {
-  blink: ['eyeBlinkLeft', 'eyeBlinkRight', 'Eye_Blink_L', 'Eye_Blink_R'],
-  brows: ['browDownLeft', 'browDownRight', 'Brow_Drop_L', 'Brow_Drop_R'],
-  cheeks: ['cheekSquintLeft', 'cheekSquintRight', 'Cheek_Raise_L', 'Cheek_Raise_R'],
-  squint: ['eyeSquintLeft', 'eyeSquintRight', 'Eye_Squint_L', 'Eye_Squint_R'],
+  blink: [
+    'eyeBlinkLeft',
+    'eyeBlinkRight',
+    'Eye_Blink_L',
+    'Eye_Blink_R',
+    'CTRL_expressions_eyeBlinkL',
+    'CTRL_expressions_eyeBlinkR',
+  ],
+  brows: [
+    'browDownLeft',
+    'browDownRight',
+    'Brow_Drop_L',
+    'Brow_Drop_R',
+    'CTRL_expressions_browDownL',
+    'CTRL_expressions_browDownR',
+  ],
+  cheeks: [
+    'cheekSquintLeft',
+    'cheekSquintRight',
+    'Cheek_Raise_L',
+    'Cheek_Raise_R',
+    'CTRL_expressions_eyeCheekRaiseL',
+    'CTRL_expressions_eyeCheekRaiseR',
+  ],
+  squint: [
+    'eyeSquintLeft',
+    'eyeSquintRight',
+    'Eye_Squint_L',
+    'Eye_Squint_R',
+    'CTRL_expressions_eyeSquintInnerL',
+    'CTRL_expressions_eyeSquintInnerR',
+  ],
 };
 const within = (v: unknown, low: number, high: number, label: string, open = true) => {
   if (typeof v !== 'number' || !(open ? v > low : v >= low) || !(v <= high))
