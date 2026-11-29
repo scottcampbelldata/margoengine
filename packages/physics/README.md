@@ -2427,6 +2427,26 @@ console.log(ball.centerOfMass(), ball.surfaceVolume());
   for (let i = 0; i < 30; i++) physics.step();
   console.log(ball.numCells(), ball.centerOfMass());
   ```
+- **Finer cells where it lands.** `refine: {at, cellSize, growth}` grades the `'cells'` tier toward one point: cells
+  `refine.cellSize` metres at `at` (in the mesh's own coordinates, so a ball's lowest point for its landing), growing by
+  `growth` (default 0.4) metres a metre until they reach `cellSize`. The lattice is stuffed in space stretched radially
+  about the point and mapped back, so the cells still fit the surface and conform. A contact patch a cell or two wide
+  then has several across it for a few more cells: a 25 mm ball of 8 cells across refined to a quarter at its foot has
+  6,872 cells against 3,480, and its bounce off a floor settles there (Diani's ball at 88.5 C: 0.223 uniform, 0.214 at
+  a half, 0.212 at a quarter; 14 uniform cells across, 18,432 cells, 0.210). Near the point a cell is longer along the
+  line to it than across, at most (1 + x) ln(1 + x) / x times (x = `cellSize` / `refine.cellSize` - 1: 1.85 at a quarter).
+
+  <!-- example:node -->
+  ```js
+  import { CellMaterial, SoftBodyDesc } from '@margoengine/physics/soft';
+  import { sphereGeometry } from '@margoengine/geometry/primitives';
+
+  const rubber = Object.assign(new CellMaterial(), { youngsModulus: 2e6, poissonRatio: 0.45 });
+  const desc = SoftBodyDesc.volume(sphereGeometry(0.1, 32, 24), {
+    tier: 'cells', cellSize: 0.025, material: rubber, refine: { at: [0, -0.1, 0], cellSize: 0.00625 },
+  });
+  console.log(desc.particleCount);
+  ```
 - **A rubber sheet for the shell.** `membrane: {shearModulus, thickness}` (Pa and metres) with a `pressure` makes the
   surface tier's shell an incompressible neo-Hookean membrane (Adkins and Rivlin 1952, Treloar 1975) in place of its
   springs, solved with its gas by vertex block descent: a balloon or a pressurised ball inflates to the stretch its fill

@@ -32,7 +32,7 @@ import {
   weldMesh,
 } from './soft-volume.js';
 import { adaptiveTear } from './soft-adaptive-tear.js';
-import { stuffMesh } from './soft-stuffing.js';
+import { radialGrading, stuffMesh } from './soft-stuffing.js';
 import { crossesBlade, type SoftDestination, type SoftSplit, splitBody } from './soft-split.js';
 import {
   bindTensileSeam,
@@ -1273,6 +1273,23 @@ export interface SoftSourceMesh {
 }
 
 /** Options of {@link SoftBodyDesc.volume}; every one has a default. */
+/**
+ * Finer cells toward a point of a `'cells'` volume ({@link SoftVolumeOptions.refine}): `cellSize` metres at `at` (the mesh's
+ * own coordinates, before the body is placed), growing by `growth` metres for each metre away until they reach the
+ * volume's `cellSize`. The lattice is stuffed in space stretched radially about the point and mapped back, so the cells
+ * still fit the surface and conform, with a few more of them: a contact patch a cell or two wide gets several across it.
+ * Near the point a cell is longer along the line to it than across, at most (1 + x) ln(1 + x) / x times, x = the
+ * volume's `cellSize` / `refine.cellSize` - 1 (1.85 at a quarter).
+ */
+export interface SoftVolumeRefine {
+  /** The point the cells are finest at, in metres in the mesh's coordinates (a ball's lowest point for its landing). */
+  readonly at: Vec3;
+  /** The cells' size at `at`, in metres: above 0 and below the volume's `cellSize`. */
+  readonly cellSize: number;
+  /** Metres of cell gained for each metre away from `at` (default 0.4), above 0 and at most 1. */
+  readonly growth?: number;
+}
+
 export interface SoftVolumeOptions {
   /** Vertices this close, in metres, become one particle (default 1e-5); 0 welds only exact copies. */
   readonly weld?: number;
@@ -1298,6 +1315,11 @@ export interface SoftVolumeOptions {
   readonly tier?: 'surface' | 'cells';
   /** `'cells'` tier: the lattice spacing in metres (default an eighth of the mesh's smallest extent); smaller is finer. */
   readonly cellSize?: number;
+  /**
+   * `'cells'` tier: finer cells toward one point, such as where the body lands (default none: `cellSize` throughout). See
+   * {@link SoftVolumeRefine}.
+   */
+  readonly refine?: SoftVolumeRefine;
   /** `'cells'` tier: what the cells are made of (default `new CellMaterial()`, 100 kPa rubber); its density is `density`. */
   readonly material?: CellMaterial;
   /**
@@ -2012,6 +2034,7 @@ export class SoftBodyDesc {
       ambientPressure,
       tier = 'surface',
       cellSize,
+      refine,
       material,
       membrane,
     } = options;
@@ -2065,6 +2088,8 @@ export class SoftBodyDesc {
           : !flat && 'definition' in mesh && stride === 20
             ? Float32Array.from({ length: count * 2 }, (_, i) => vertices[((i / 2) | 0) * 20 + 12 + (i % 2)]!)
             : null;
+    if (refine !== undefined && tier !== 'cells')
+      throw volumeError("refine grades the cells of the 'cells' tier; the 'surface' tier's particles are the mesh's vertices.");
     if (tier === 'cells') {
       if (pressure !== undefined)
         throw volumeError("A gas fill needs the 'surface' tier, a hollow shell; the 'cells' tier is solid.");
@@ -2073,9 +2098,20 @@ export class SoftBodyDesc {
       positive(size, 'cellSize (metres)');
       if (material !== undefined && !(material instanceof CellMaterial))
         throw volumeError('material must be a CellMaterial.');
-      const stuffed = stuffMesh(welded.positions, welded.triangles, size),
+      if (refine !== undefined) {
+        const { at, cellSize: fine, growth = 0.4 } = refine ?? ({} as SoftVolumeRefine);
+        if (!Array.isArray(at) || at.length !== 3 || !at.every(Number.isFinite))
+          throw volumeError("refine.at is a point [x, y, z] in metres, in the mesh's own coordinates.");
+        if (!(fine > 0 && fine < size))
+          throw volumeError(`refine.cellSize is above 0 and below the cells' size, ${size} m (got ${String(fine)}).`);
+        if (!(growth > 0 && growth <= 1))
+          throw volumeError(`refine.growth is above 0 and at most 1 metre of cell a metre (got ${String(growth)}).`);
+      }
+      const grade = refine && radialGrading(refine.at, refine.cellSize, size, refine.growth ?? 0.4),
+        stuffed = stuffMesh(grade ? grade.stretch(welded.positions) : welded.positions, welded.triangles, size),
         cellMaterial = (material ?? new CellMaterial()).clone();
       cellMaterial.density = density;
+      grade?.relax(stuffed.positions);
       const desc = new SoftBodyDesc(stuffed.positions)
         .setCells(stuffed.cells, cellMaterial)
         .setSurface()

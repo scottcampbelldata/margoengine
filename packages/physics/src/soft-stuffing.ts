@@ -9,6 +9,7 @@
 // cells conform. The boundary passes through the cut points, which lie on the mesh, so the cells follow the surface to within
 // the chordal error of a lattice cell.
 import { insideMesh, rowCrossings, tetDeterminant } from './soft-volume.js';
+import { exp, hypot, ln } from '@margoengine/math/pinned';
 
 /** Tetrahedra for a closed mesh: flat positions (three a particle) and four particle indices a cell. */
 export interface StuffedCells {
@@ -297,4 +298,36 @@ function bisect(
     else hi = mid;
   }
   return (lo + hi) / 2;
+}
+
+/**
+ * A radial stretch of space about `at` that makes a uniform lattice of cube side `coarse` into cells `fine` across at `at`,
+ * growing by `growth` metres of cell a metre away until they are `coarse` (a graded mesh by mapping). Distance rho from `at`
+ * maps to q = (coarse / growth) ln(1 + growth rho / fine) out to rho1 = (coarse - fine) / growth, where the cells reach
+ * `coarse`, and to q1 + rho - rho1 beyond: a lattice of side `coarse` in q is then cells fine + growth rho across, along the
+ * line to `at`, and fine x / ln(1 + x) across it (x = growth rho / fine), so a cell is at most (1 + x) ln(1 + x) / x
+ * times longer along that line than across it. The map is monotone in rho and keeps directions, so it is one to one, keeps
+ * every cell's handedness, and a mesh stuffed where `stretch` sends it and brought back by `relax` still fits its surface.
+ */
+export function radialGrading(
+  at: readonly [number, number, number],
+  fine: number,
+  coarse: number,
+  growth: number,
+): { stretch(points: ArrayLike<number>): number[]; relax(points: number[]): void } {
+  const rho1 = (coarse - fine) / growth,
+    q1 = (coarse / growth) * ln(1 + (growth * rho1) / fine),
+    out = (rho: number): number => (rho <= rho1 ? (coarse / growth) * ln(1 + (growth * rho) / fine) : q1 + rho - rho1),
+    back = (q: number): number => (q <= q1 ? (fine / growth) * (exp((growth * q) / coarse) - 1) : rho1 + q - q1),
+    move = (points: number[], radial: (r: number) => number): number[] => {
+      for (let i = 0; i < points.length; i += 3) {
+        const d = [points[i]! - at[0], points[i + 1]! - at[1], points[i + 2]! - at[2]],
+          r = hypot(d[0]!, d[1]!, d[2]!);
+        if (r === 0) continue;
+        const k = radial(r) / r;
+        for (let a = 0; a < 3; a++) points[i + a] = at[a]! + d[a]! * k;
+      }
+      return points;
+    };
+  return { stretch: (points) => move(Array.from(points), out), relax: (points) => void move(points, back) };
 }

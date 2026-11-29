@@ -992,8 +992,15 @@ export interface SoftVolumeOptions {
     readonly ambientPressure?: number;
     readonly tier?: 'surface' | 'cells';
     readonly cellSize?: number;
+    readonly refine?: SoftVolumeRefine;
     readonly material?: CellMaterial;
     readonly membrane?: SoftMembrane;
+}
+
+export interface SoftVolumeRefine {
+    readonly at: Vec3;
+    readonly cellSize: number;
+    readonly growth?: number;
 }
 
 export function extractRotation(a: M3, guess?: readonly number[], passes?: number): number[];

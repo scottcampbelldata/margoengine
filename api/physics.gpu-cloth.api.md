@@ -1679,8 +1679,15 @@ interface SoftVolumeOptions {
     readonly ambientPressure?: number;
     readonly tier?: 'surface' | 'cells';
     readonly cellSize?: number;
+    readonly refine?: SoftVolumeRefine;
     readonly material?: CellMaterial;
     readonly membrane?: SoftMembrane;
+}
+
+interface SoftVolumeRefine {
+    readonly at: Vec3;
+    readonly cellSize: number;
+    readonly growth?: number;
 }
 
 type Triangle = readonly [Vec3, Vec3, Vec3];
