@@ -1395,6 +1395,17 @@ both registry mirrors and the snapshot fingerprint.
   `grassPoseCode` (the filter's widening along `perp`, `face`, `wide`) and the near layer's `edgeThin` and ring
   pops, each tested on the still scene's albedo AOV (`.lane/aovshim.mjs`). The 64 sub-frame run also found
   KB-SHOT-SUBVEL1.
+  Round 3 (2026-11-29, lane B, renders `.lane/st/r72-*`): none of those owns it. Scored on the still scene's
+  albedo-g AOV (shimmerMoving without velocity, off pixels by 2 m bin from 8 to 16 m: 2,137 / 2,880 / 1,324 / 2,924
+  / 1,807; whole frame 1.303 %): every eye term of `grassPoseCode` frozen at the probe's eye (distance, look
+  direction, so `pix`, `wide`, `face`, `seen`, the `perp` widening, `h`, `far` and `fr`) gives 1.303 %, the same bins
+  (the patch took: frame 30 differs on 104,785 pixels, a rerun is bit-identical); `edgeThin` off gives 1.380 % (more
+  grass, same bins); every instance in the near ring with no ring crossfade (all three ring distances at the last and
+  `lodFade` 0) gives 1.352 %, the same bins. KB-SHOT-SUBVEL1's fix moved the still scene's frame shimmerMoving from
+  0.934 / 0.644 to 0.842 / 0.503 percent and the rail-line shot with fire to 0.352 (pass) / 0.689. Left to test: the
+  rasterised coverage of sub-pixel blades itself (the AOV pass's own sampling and whether it is resolved like the
+  frame), `GrassScatter`'s own per-frame paths (screen-size rings `lodSize`, the follow grid's window), and the
+  covered stage's blend.
 - **Rail-line penumbra mid (traced, 2026-11-29):** the fresh render finds 1,699 interior pixels of penumbra ground
   (bound needs 2,055). Plants cover 87,848 of the 98,853 penumbra pixels; the 11,005 on the ground are mostly far
   (median nearness 225 of 255 at scale 2,000 m: about 250 m), where a 20 m tree's penumbra is about 0.2 m wide, under a
