@@ -4219,8 +4219,10 @@ The P9 checklist of docs/physics-parity-bar.md is met (b63a217ba). Against the e
    snapshot taken before the first lands; out-of-range input is refused.
 8. **Honest: met for what exists** (docs/limits.md, "Breakable objects").
 
-Extras: quick start, three.js migration note and debug view are in; `examples/physics-breakable.html` has not been run
-in a browser. PA-40, 41 and 44 (voxel) belong to BREAK-02 and PA-50 (vfx ejecta) to FIRE-05, both the Mac's.
+Extras: quick start, three.js migration note and debug view are in; `examples/physics-breakable.html` runs in a browser on
+WebGPU and on the WebGL2 compatibility layer (`npm run test:physics-breakable-page`, with `-- --compat` for the layer,
+2026-11-29): it loads without a console error, a cannonball and the blast break a structure, Reset restores all three and
+impact mode breaks at the hit; the run found nothing to fix. PA-40, 41 and 44 (voxel) belong to BREAK-02 and PA-50 (vfx ejecta) to FIRE-05, both the Mac's.
 
 ### BREAK-04 Exterior ballistics and BREAK-05 Terminal ballistics (`physics/ballistics`), scored against the eight points (2026-11-28, Claude laptop)
 
