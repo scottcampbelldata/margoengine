@@ -343,6 +343,19 @@ Bullet, Havok or Babylon source was read.
 [Müller et al. 2020](https://doi.org/10.1111/cgf.14105),
 [Featherstone 2008](https://doi.org/10.1007/978-1-4899-7560-7).
 
+### Joint cues and target tracks, and the paced motor's rate (DYN-03 point 7)
+
+`directJoints` (packages/physics/src/joint-cues.ts) keys a joint axis's target as a cubic Hermite curve with Catmull-Rom
+slopes (Edwin Catmull and Raphael Rom, "A Class of Local Interpolating Splines", Computer Aided Geometric Design, 1974),
+zero at the end keys, and drives it through the joint's own soft motor row (Catto 2011 above) with the curve's slope as
+the target speed: a spring with speed feed-forward, whose error obeys e'' + 2 zeta w e' + w^2 e = x'', so it lags by
+about |x''| / w^2. The acceleration model's rates are now per unit of what the axis moves with the joint's locks holding,
+the Schur complement of the lock block in the joint's effective-mass matrix (the same quantity the limit rows already
+used; Fuzhen Zhang (ed.), "The Schur Complement and Its Applications", Springer 2005, ch. 1), so a door's 1 Hz motor rings
+at 1 Hz about its hinge. Own code; no rival's source was read.
+[Catmull and Rom 1974](https://doi.org/10.1016/B978-0-12-079050-0.50020-5),
+[Zhang 2005](https://doi.org/10.1007/b105056).
+
 ### Volumetric solids and vertex block descent (SOFT-04)
 
 Anka He Chen, Ziheng Liu, Yin Yang and Cem Yuksel, “Vertex Block Descent” (2024), §3.1–3.3, describes implicit

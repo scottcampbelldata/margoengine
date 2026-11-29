@@ -12654,6 +12654,29 @@ from min to max for each limited turn, a bar for each limited slide, a cone's sw
 those axes and their limit back.
 Draw the lines with `@margoengine/lines`, as the other debug lines.
 
+Placed events and target tracks, for film: `directJoints(physics)` (from `@margoengine/physics/joints`) keys a joint
+axis's target over time with `track(joint, {times, values})` and changes a joint at a time with
+`cue(joint, {at, ...})`: a `motor`, `clearMotor`, `limits`, `clearLimits`, `enabled`, `contacts`, `break` or `repair`
+(one action a cue). A track drives the axis through the joint's own motor, a spring toward the curve with the curve's slope as
+its speed (`frequency`, default 5 Hz, `dampingRatio` 1, `maxForce` no cap), so the body follows within about the curve's
+acceleration over (2 pi f)^2 and never pushes past its cap; `interpolation: 'linear'` runs straight between keys, the
+default `'smooth'` a cubic at rest on its first and last key. Both read the world's clock (`stepCount` times the step) and
+hold no state, so a restored snapshot replays the shot bit for bit. `joint.break()` breaks a joint now.
+
+```ts
+import { Physics } from '@margoengine/physics';
+import { directJoints } from '@margoengine/physics/joints';
+
+await Physics.load();
+const physics = new Physics(null, { gravity: [0, 0, 0] });
+const frame = physics.addBody(null, { type: 'fixed', colliders: [] });
+const door = physics.addBody(null, { position: [0.5, 0, 0], colliders: { shape: 'box', halfExtents: [0.5, 1, 0.03] } });
+const hinge = physics.addJoint(frame, door, { type: 'revolute', axis: [0, 1, 0], anchorB: [-0.5, 0, 0] });
+directJoints(physics).track(hinge, { times: [0, 1, 2], values: [0, 1.2, 0.4] }).cue(hinge, { at: 2.5, break: true });
+for (let i = 0; i < 120; i++) physics.step();
+console.log((2 * Math.atan2(door.rotation[1], door.rotation[3])).toFixed(1), hinge.broken); // '0.4' false
+```
+
 What it does not do (`docs/limits.md`): limits on a ball joint's three turns are on the parts of its rotation vector, which
 match angles about each axis only while one turn is large at a time (a cone holds a swing as one angle); a spring's
 distance has no motor besides the spring. See [`examples/physics-joints.html`](../../examples/physics-joints.html) for a

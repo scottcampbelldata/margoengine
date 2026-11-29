@@ -9992,6 +9992,22 @@ coded `unsupported` error (`#physics-joints`): a non-finite anchor, a zero axis,
 NaN `maxForce`, a non-finite motor target speed or position, a negative or non-finite motor stiffness or damping, a break
 limit of 0 or less and a rope length of 0 or less.
 
+## Joint cues and target tracks (DYN-03 point 7, own solver)
+
+`directJoints(physics)` places cues (`motor`, `clearMotor`, `limits`, `clearLimits`, `enabled`, `contacts`, `break`,
+`repair`) at times on the world's clock and drives target tracks through each joint's own motor; both are read from
+`stepCount` and replay bit for bit after a snapshot restore (`packages/physics/tests/joint-cues.test.js`). What it does
+not do: a cue runs at the start of the first step at or after its time, so its time is rounded up to a step; a track is
+sampled once a step, at the step's end, so within a step's substeps the spring aims at the step's end and leads by up to
+the curve's speed times the step; it follows with a lag of about the curve's acceleration over (2 pi f)^2 (a track that
+must be met exactly takes a higher `frequency`, as stiff as the step allows); a track drives one axis's position and
+speed, not a ball joint's rotation (`setRotationMotor`) or a motor joint's pose, and keys no limits or break loads.
+Joints have no randomness, so no seed. Changing `fixedTimestep` mid-shot moves the clock, which is the step count times
+the current step. A motor's `frequency` (the acceleration model) is per unit of what its axis moves with the joint's
+locks holding, so an offset body rings at the stated frequency about the joint
+(`packages/physics/tests/joint-motor-frequency.test.js`); a driven joint's rotation motor and a motor joint keep the
+rate of their own rows.
+
 ## Ragdoll balance on the kernel: motors alone hold a standing pose (accepted difference)
 
 On Rapier a powered ragdoll with no balance controller sank to 0.74 of its standing height in three seconds, its ankles rolling over (foot cone 0.66 rad), and `balance.test.js` asserted that. On the kernel the same motors hold the pose (hips at 98.4 percent of their height, still after ten seconds, feet deflected 0.24 rad). A straight standing pose needs about no ankle torque, and the motors are the same spring on both solvers: a rod on a spherical or a cone joint under a force-model motor sags by the closed form m g L / (2 k) (0.049 rad at k = 200 against the kernel's 0.049, spherical and cone alike, and Rapier's 0.056, within 15 percent, with a `maxForce` cap acting the same on both; `packages/physics/tests/next-cone-motor-oracle.test.js`). So the old expectation encoded Rapier's softer joints and contacts, and the test now asks that the motors hold the pose. Push recovery is not part of this difference: it is a ragdoll controller fault (KB-PHYS-SWITCH-BAL1).

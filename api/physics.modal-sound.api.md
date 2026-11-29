@@ -1714,6 +1714,7 @@ class PhysicsJoint {
     setAxisLimits(dof: JointDof, min: number, max: number): this;
     clearAxisLimits(dof: JointDof): this;
     setAxisMotor(dof: JointDof, motor: MotorOptions): this;
+    checkAxis(dof: JointDof | undefined, motor?: MotorOptions, limits?: readonly [number, number]): void;
     clearMotor(): this;
     set contactsEnabled(value: boolean);
     get contactsEnabled(): boolean;
@@ -1728,6 +1729,7 @@ class PhysicsJoint {
     setBreakLimits(force: number, torque?: number): this;
     get breakLimits(): [number, number];
     get broken(): boolean;
+    break(): this;
     repair(): this;
     watched: boolean;
     reported: boolean;

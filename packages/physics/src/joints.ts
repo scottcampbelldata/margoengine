@@ -903,6 +903,27 @@ export class PhysicsJoint {
       throw jointInput("A spring's rest length is a distance; pass a targetPosition of 0 or more metres.");
     return this.drive(axis, motor);
   }
+  /**
+   * @internal Refuses what `setAxisMotor` / `setMotor` (with `dof` left out) and `setAxisLimits` / `setLimits` would refuse,
+   * without driving or limiting anything: so a cue placed for later fails when it is placed, not mid-shot.
+   */
+  checkAxis(dof: JointDof | undefined, motor?: MotorOptions, limits?: readonly [number, number]): void {
+    if (dof !== undefined) this.free(dof);
+    else if (this.type === 'rope' && !limits) this.live();
+    else this.unit();
+    if (limits) checkLimits(limits[0], limits[1]);
+    if (!motor) return;
+    springForm(motor);
+    if (!((motor.maxForce ?? Infinity) >= 0))
+      throw jointInput('Motor maxForce must be 0 or more; pass newtons or newton metres.');
+    if (
+      dof !== undefined &&
+      this.type === 'spring' &&
+      motor.targetPosition !== undefined &&
+      !(motor.targetPosition >= 0)
+    )
+      throw jointInput("A spring's rest length is a distance; pass a targetPosition of 0 or more metres.");
+  }
   /** Turns the motor off: every axis's, on a spherical or generic joint. */
   clearMotor(): this {
     const many =
@@ -1046,6 +1067,27 @@ export class PhysicsJoint {
   /** True once the joint has broken, until {@link PhysicsJoint.repair}. */
   get broken(): boolean {
     return !this.removed && (this.owner.kernel.columns.jointFlags[this.row] & JOINT_BROKEN) !== 0;
+  }
+  /**
+   * Breaks the joint now, as its break limits would: it solves nothing from the next step on, its bodies may collide and
+   * wake, its warm start is cleared, and the world raises `jointbreak` after that step. {@link PhysicsJoint.repair} puts it
+   * back. A film places this at a time with `directJoints(physics).cue(joint, {at, break: true})`.
+   */
+  break(): this {
+    this.live();
+    const { row } = this,
+      columns = this.owner.kernel.columns;
+    if (columns.jointFlags[row] & JOINT_BROKEN) return this;
+    columns.jointFlags[row] |= JOINT_BROKEN;
+    for (let k = 0; k < 6; k++) {
+      columns[`jointImpulse${k}`][row] = 0;
+      columns[`jointLockP${k}`][row] = 0;
+      columns[`jointMotor${k}`][row] = 0;
+    }
+    this.watched = true;
+    this.reported = false;
+    this.wake();
+    return this;
   }
   /** Puts a broken joint back to work, with its limits as they were; the bodies wake. */
   repair(): this {

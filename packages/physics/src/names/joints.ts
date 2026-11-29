@@ -3,3 +3,4 @@
 export * from '../joints.js';
 export * from '../joint-presets.js';
 export * from '../mechanisms.js';
+export * from '../joint-cues.js';

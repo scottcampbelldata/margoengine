@@ -60,6 +60,48 @@ export interface GearOptions extends MechanismOptions {
     ratio?: number;
 }
 
+export type JointCue = {
+    at: number;
+} & ({
+    motor: MotorOptions & {
+        dof?: JointDof;
+    };
+} | {
+    clearMotor: true;
+} | {
+    limits: readonly [number, number];
+    dof?: JointDof;
+} | {
+    clearLimits: true;
+    dof?: JointDof;
+} | {
+    enabled: boolean;
+} | {
+    contacts: boolean;
+} | {
+    break: true;
+} | {
+    repair: true;
+});
+
+export class JointDirector implements PhysicsAttachment {
+    constructor(physics: Physics);
+    get time(): number;
+    cue(joint: PhysicsJoint, cue: JointCue): this;
+    track(joint: PhysicsJoint, track: JointTrack): this;
+    pendingCues(): readonly {
+        joint: PhysicsJoint;
+        cue: JointCue;
+    }[];
+    tracks(): readonly {
+        joint: PhysicsJoint;
+        track: JointTrack;
+    }[];
+    clear(joint?: PhysicsJoint): this;
+    beforeStep(dt: number): void;
+    dispose(): void;
+}
+
 export type JointDof = 'linX' | 'linY' | 'linZ' | 'angX' | 'angY' | 'angZ';
 
 export type JointOptions = (JointBase & {
@@ -135,6 +177,16 @@ export interface JointOwner {
     readonly substepLength: number;
     removeJoint(joint: PhysicsJoint): void;
     holdsMultibody(joint: PhysicsJoint): boolean;
+}
+
+export interface JointTrack {
+    times: readonly number[];
+    values: readonly number[];
+    dof?: JointDof;
+    interpolation?: 'smooth' | 'linear';
+    frequency?: number;
+    dampingRatio?: number;
+    maxForce?: number;
 }
 
 export type JointType = JointOptions['type'];
@@ -221,6 +273,7 @@ export class PhysicsJoint {
     setAxisLimits(dof: JointDof, min: number, max: number): this;
     clearAxisLimits(dof: JointDof): this;
     setAxisMotor(dof: JointDof, motor: MotorOptions): this;
+    checkAxis(dof: JointDof | undefined, motor?: MotorOptions, limits?: readonly [number, number]): void;
     clearMotor(): this;
     set contactsEnabled(value: boolean);
     get contactsEnabled(): boolean;
@@ -235,6 +288,7 @@ export class PhysicsJoint {
     setBreakLimits(force: number, torque?: number): this;
     get breakLimits(): [number, number];
     get broken(): boolean;
+    break(): this;
     repair(): this;
     watched: boolean;
     reported: boolean;
@@ -304,6 +358,8 @@ export function addWheelJoint(physics: Physics, chassis: PhysicsBody, wheel: Phy
 export function coupleDofs(physics: Physics, multibody: Multibody, linkA: PhysicsBody, linkB: PhysicsBody, options?: DofCouplingOptions): DofCoupling;
 
 export function createJoint(owner: JointOwner, bodyA: PhysicsBody, bodyB: PhysicsBody, options: NextJointOptions): PhysicsJoint;
+
+export function directJoints(physics: Physics): JointDirector;
 
 // Not exported from this entry, but used by the exports above:
 
