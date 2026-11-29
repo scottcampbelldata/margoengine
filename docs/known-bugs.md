@@ -6,20 +6,40 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
-### Open 2026-11-29: a contact filter that accepts every pair changes the simulation (KB-PHYS-FILTERPATH1, DYN-01, physics kernel; owner lane P)
+### Open 2026-11-29: the end-pose lock projection runs to its iterate cap on exact paths that cannot close, about 36 times the work (KB-PHYS-LOCKSTALL1, DYN-03, physics kernel)
 
-- **Repro:** two `new Physics` worlds of 100 boxes resting on a floor, stepped 120 times, one with no `contactFilter`
-  and one with `contactFilter: () => true`. The kernel hash is 1666190878 without the filter and 3777800039 with it,
-  though the filter answers true for every pair (18,304 calls, about 153 a step). A filter that accepts every pair must
-  give the same result to the bit as no filter.
-- **Cause:** with a filter set, `packages/physics/kernel/src/narrow.rs` (line 651) takes the asked pairs off the batched
-  narrow-phase path, and the two paths round differently. `kernel/src/events.rs` (line 114) skips the ask while no
-  filter is set.
-- **Owner:** DYN-01, physics lane P (`docs/physics-work-queue.md`); found by lane C while building the react pair-filter
-  hooks, kernel not touched.
-- **Workaround:** `@margoengine/react/physics` installs its filter only while a filter exists, and `keepPairFilter`
-  keeps one path for a whole recorded shot.
+- **Repro:** `packages/physics/kernel/tests/stability.rs` `a_web_of_joints_stays_in_the_numbers`: seed 1 took 0.72 to 0.80 s
+  at 2a9a956ebd and 24 to 28 s at 59be68b769; seeds 1 to 4 took 2.3 s and now take about 299 s, so the test runs about an
+  hour against 67 s. Work counts on seed 1 (deterministic, counters in a copy of the kernel): `refresh_joints` 69,544 to
+  2,487,907 calls, Newton solves 0 to 1,609,544, projection iterates 0 to 593,883, backtrack passes 0 to 2,198,293, with the
+  substep count about the same (32,772 against 30,759). `project_locks` takes 22.9 s of the 24.1 s.
+- **Cause:** `project_to` (`kernel/src/joints.rs`, KB2161's end-pose lock projection, 59be68b769) runs up to
+  `LOCK_ITERATIONS` (24) Gauss-Newton iterates for each of its two stages and stops early only when every path's widest gap
+  is at or under `LOCK_CLOSED` (1e-6). Each iterate refreshes every joint of the window, and each of up to 8 backtrack
+  passes refreshes it again. The web holds gaps of metres by design (kinematic drivers, sliders), so its exact paths never
+  close and each substep pays about 81 to 84 window refreshes against about 2 before. KB-PHYS-LOCKGRIDSLOW1 (3412063fb5)
+  fixed the same for loose loop paths only. Not a cause: KB-PHYS-CCDKNOCK2 stages 1a and 1b (52836a750b, 7881f56bee) give
+  the same work counts and output as their parent.
+- **Needed to close:** a path stops when an iterate fails to shrink its gap (a stall test, or a backtrack that runs out),
+  and only the paths that moved are refreshed, with a work-count test under the kernel's `counts` feature and the KB2161
+  chain tests held. It touches `joints.rs`, where KB-PHYS-SARRUSLOOP1 and KB-PHYS-SPINBIAS1 work is held (DYN-03 note).
 
+### Corrected 2026-11-29: a contact filter that accepts every pair does not change the simulation; only the world's hash moves (KB-PHYS-FILTERPATH1, DYN-01, physics kernel)
+
+- **Repro as filed:** two `new Physics` worlds of 100 boxes resting on a floor, stepped 120 times, one with no
+  `contactFilter` and one with `contactFilter: () => true`: kernel hash 1666190878 against 3777800039.
+- **What is true:** every box's position, rotation, linear and angular velocity and sleep state is the same to the bit in
+  both worlds (measured on boxes resting and falling, 120 and 600 steps, in Node through `Physics`, and natively). The two
+  `world.hash` values differ only by the header's `filtering` word: set that word on the unfiltered world and its hash
+  equals the filtered world's. The state hash covers the world's settings, as it covers gravity, so a world with a filter
+  set hashes apart from one without, whatever the filter answers.
+- **Cause of the report:** the filed cause (asked pairs leave the threadable narrow-phase run, `narrow.rs` `threadable`,
+  and round differently) does not hold: the asked pairs are found after that run, on the world, through the same
+  `narrow_pair`, and nothing they write is read by another pair's narrow phase, so the result is the same.
+- **Regression:** `packages/physics/kernel/tests/filter_path.rs` (100 boxes, 120 steps: every body bit for bit with and
+  without a yes filter, the hashes apart, and equal once the unfiltered world's `filtering` word is set). A recording that
+  compares hashes across a filter being set or not should compare body state, or keep one setting for the whole shot
+  (`keepPairFilter` in `@margoengine/react/physics` does).
 ### Fixed 2026-11-29: hiding a WFC template's root hid every tile assembled from it (KB-WFC-HIDDENTEMPLATE1, wfc assemble)
 
 - **Repro (before):** load a tile model, set `model.root.visible = false` to keep the template out of view, then
