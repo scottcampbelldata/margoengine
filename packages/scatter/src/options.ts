@@ -203,8 +203,8 @@ export interface ScatterOptions {
   /**
    * How the plants sway in the wind: `stiffness` 0.1 to 10 (default 1) divides the reach, the most a tall plant's top
    * moves at full wind strength (1.2 m at stiffness 1), and `height` is the plant's top in mesh units (default the
-   * meshes' highest vertex). A plant's sway is bounded by min(0.354 H, reach) x strength, H its top times the instance's
-   * scale, and a trunk sways at its own frequency (2.55 H^-0.59 Hz, `swayFrequency`) however hard the wind blows.
+   * meshes' highest vertex). A plant's rooted sway is bounded by `swayTip(H, stiffness)` times wind strength. H is
+   * its top times the instance's scale. A trunk keeps its own sway frequency (2.55 H^-0.59 Hz, `swayFrequency`).
    */
   sway?: ScatterSway;
   /**

@@ -350,8 +350,9 @@ console.log(windClockRate(17.2), grass.wind);
 engine.start();
 ```
 
-How far a plant sways depends on its own height H (its mesh top times the instance's scale): its top moves at most
-strength x `swayTip(H)` = H^2 / (1 + H + H^2 / reach), never more than 0.354 H, with reach = 1.2 m / `sway.stiffness`.
+How far a plant sways depends on its own height H (its mesh top times the instance's scale). The rooted tip moves at
+most strength × `swayTip(H)`, which takes the smaller of H² / (1 + H + H² / reach) and H / 2.52, with reach equal to
+1.2 m / `sway.stiffness`. The bound is below 0.354 H at default stiffness.
 A 0.3 m blade bends 0.066 m as before; a 5 m sapling's top moves up to 0.93 m and a 25 m conifer's up to 1.14 m (it moved
 24 m before KB-LOOK-TV-SHIMMER1). The stem bows as a tapered beam (0.74 x^2 + 0.26 x^4 of the tip offset at a fraction
 x of its height) and sinks a little so it keeps its length. Each plant is a damped oscillator at its own frequency
@@ -376,11 +377,14 @@ engine.start();
 `ScatterBatch` winds (`ScatterInstances`) take the three-number form; their batches share one clock.
 Use upright vegetation whose local origin is its ground root. This is a lightweight
 whole-plant bend. Fixed `ScatterBatch` can additionally set `windDetail: 1` (0-1)
-for faster branch/foliage ripple. Radial stiffness anchors the trunk and plant
-center, while two detail frequencies vary across each plant. Normals use the
-deformation's analytic inverse Jacobian, and all shadow cascades share the same
-deformation. Omit detail for the original sway. This approximation has no branch
-skeletons, individual leaf simulation or collision deformation.
+for faster branch and foliage ripple. Radial stiffness anchors the plant's centre, while two detail frequencies vary
+across it. The rooted tip limit keeps the deformed height derivative at least one half. The detail amplitude is capped
+at about 0.785 m before radial falloff so the along-wind derivative stays at least one quarter. This keeps both
+directions ordered even on flexible meshes at full wind. Normals use the analytic inverse Jacobian of that same
+bounded displacement, and every shadow cascade uses the same deformation. Omit detail for rooted sway alone.
+This is a whole-mesh approximation for visual motion.
+
+Sources for the tapered beam and separate detail motion. [Habel, Kusternig and Wimmer, *Physically Guided Animation of Trees* (2009)](https://www.cg.tuwien.ac.at/research/publications/2009/Habel_09_PGT/), [Sousa, *Vegetation Procedural Animation and Shading in Crysis* (2007)](https://developer.nvidia.com/gpugems/gpugems3/part-iii-rendering/chapter-16-vegetation-procedural-animation-and-shading-crysis)
 
 For fixed placement with the engine's PBR lighting and PCSS shadows, use the
 separate `ScatterInstances` export:

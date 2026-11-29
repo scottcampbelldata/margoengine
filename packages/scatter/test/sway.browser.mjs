@@ -9,6 +9,7 @@
 // - the 0.3 m plant still thrashes with the wind clock: a gale's 1 s puts its top within 1 percent of its reach of where
 //   17.2 / 5.4 s of a wind with no speed does;
 // - the stem keeps its length within 1 percent, and the offset is 0 at the root and grows with height.
+// - two formerly folded poses keep their coordinate order at stiffness 0.1, in the rooted stem and branch flutter.
 // Before the fix the 25 m top swung 24 m at about 120 m/s and swayed at 2 Hz in a 40 m/s wind.
 // Run from the repository root after building packages, through scripts/run-with-timeout.mjs.
 import assert from 'node:assert/strict';
@@ -54,6 +55,23 @@ fn tipAt(h:f32,t:f32)->vec3f {
  let sway=vec4f(u.plant.x,u.plant.y,t,u.wind.w);let wind=vec4f(u.wind.xy,u.wind.z,t*u.wind.w);
  return scatterPose(vec3f(0,h,0),vec3f(1,0,0),vec4f(0,0,0,1),vec4f(0),vec4f(0),vec4f(0),vec3f(0,0,1e4),wind,0.0,sway).world;
 }
+fn flexibleAt(point: vec3f, top: f32, time: f32, detail: f32) -> vec3f {
+ let wind = vec4f(1.0, 0.0, u.wind.z, time);
+ let sway = vec4f(top, u.plant.y * 10.0, time, 1.0);
+ let bend = windDeformation(point, vec3f(0.0), wind, detail, sway);
+ return point + vec3f(bend.offset.x, -bend.drop.x, bend.offset.y);
+}
+@compute @workgroup_size(1) fn folds() {
+ let stem = vec3f(0.0, u.plant.x * 0.99, 0.0);
+ let dy = vec3f(0.0, 0.001, 0.0);
+ let lower = flexibleAt(stem - dy, u.plant.x, 6.47, 0.0).y;
+ let upper = flexibleAt(stem + dy, u.plant.x, 6.47, 0.0).y;
+ let branch = vec3f(4.1, 9.0, 0.0);
+ let dx = vec3f(0.001, 0.0, 0.0);
+ let near = flexibleAt(branch - dx, 10.0, 0.0, 1.0).x;
+ let far = flexibleAt(branch + dx, 10.0, 0.0, 1.0).x;
+ out[0] = vec4f((upper - lower) / 0.002, (far - near) / 0.002, 0.0, 0.0);
+}
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id:vec3u){
  if(id.x>=${samples}u){return;}let t=f32(id.x)*${step};let top=u.plant.x;
  var length=0.0;var last=tipAt(0.0,t);
@@ -62,31 +80,32 @@ fn tipAt(h:f32,t:f32)->vec3f {
 }`;
       const module = d.createShaderModule({ code });
       const pipeline = d.createComputePipeline({ layout: 'auto', compute: { module, entryPoint: 'main' } });
-      const run = async (top, speed, strength = 1) => {
+      const foldPipeline = d.createComputePipeline({ layout: 'auto', compute: { module, entryPoint: 'folds' } });
+      const run = async (top, speed, kernel = pipeline, count = samples) => {
         const uniform = d.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }),
-          out = d.createBuffer({ size: samples * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC }),
-          read = d.createBuffer({ size: samples * 16, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+          out = d.createBuffer({ size: count * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC }),
+          read = d.createBuffer({ size: count * 16, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
         d.queue.writeBuffer(
           uniform,
           0,
-          new Float32Array([top, 1.2, 0, 0, Math.SQRT1_2, Math.SQRT1_2, strength, windClockRate(speed)]),
+          new Float32Array([top, 1.2, 0, 0, Math.SQRT1_2, Math.SQRT1_2, 1, windClockRate(speed)]),
         );
         const encoder = d.createCommandEncoder(),
           pass = encoder.beginComputePass();
-        pass.setPipeline(pipeline);
+        pass.setPipeline(kernel);
         pass.setBindGroup(
           0,
           d.createBindGroup({
-            layout: pipeline.getBindGroupLayout(0),
+            layout: kernel.getBindGroupLayout(0),
             entries: [
               { binding: 0, resource: { buffer: uniform } },
               { binding: 1, resource: { buffer: out } },
             ],
           }),
         );
-        pass.dispatchWorkgroups(Math.ceil(samples / 64));
+        pass.dispatchWorkgroups(Math.ceil(count / 64));
         pass.end();
-        encoder.copyBufferToBuffer(out, 0, read, 0, samples * 16);
+        encoder.copyBufferToBuffer(out, 0, read, 0, count * 16);
         d.queue.submit([encoder.finish()]);
         await read.mapAsync(GPUMapMode.READ);
         const values = Array.from(new Float32Array(read.getMappedRange().slice(0)));
@@ -97,9 +116,10 @@ fn tipAt(h:f32,t:f32)->vec3f {
       const runs = {};
       for (const top of [25, 0.3])
         for (const speed of [0, 5.4, 20, 40]) runs[`${top}:${speed}`] = await run(top, speed);
+      const derivatives = await run(Math.sqrt(12), 0, foldPipeline, 1);
       field.dispose();
       engine.dispose();
-      return { frame, rate20: windClockRate(20), runs, tips: [swayTip(25), swayTip(0.3)] };
+      return { frame, rate20: windClockRate(20), runs, derivatives, tips: [swayTip(25), swayTip(0.3)] };
     },
     [SAMPLES, STEP],
   );
@@ -159,6 +179,10 @@ fn tipAt(h:f32,t:f32)->vec3f {
     Math.abs(gale[20 * 4] - calmX) <= 0.01 * result.tips[1],
     `the blade's top after 1 s of 20 m/s (${gale[20 * 4]}) is where 3.7 s of no speed has it (${calmX})`,
   );
+  const [vertical, alongWind] = result.derivatives;
+  assert.ok(vertical >= 0.49, `flexible stem remains ordered vertically (${vertical})`);
+  assert.ok(alongWind >= 0.24, `branch flutter remains ordered horizontally (${alongWind})`);
+  console.log(`sway derivatives: vertical ${vertical.toFixed(4)}, along wind ${alongWind.toFixed(4)}`);
   assert.deepEqual(errors, []);
 } finally {
   await closeAll({ browser });

@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PbrMaterial } from '@margoengine/core';
-import { ScatterInstances } from '../dist/index.js';
+import { ScatterInstances, swayTip } from '../dist/index.js';
+import { runComputeOnCPU } from '../../webgl2-compat/dist/compute.js';
 import { optionalGPU } from '../../../tests/support/optional-gpu.js';
 import { wgsl } from '../../core/src/shaders.ts';
 
@@ -255,6 +256,90 @@ test('emission fades each render without replacing batch data and survives resto
     }
   scatter.dispose();
   assert.ok(h.resources.every((r) => r.destroyed));
+});
+
+// Evaluate the fixed-instance render shader on the compatibility layer's CPU tier, without a browser or graphics device.
+function windSamples({ top, stiffness, time, detail, position, axis }) {
+  const harness = optionalGPU();
+  harness.engine.lighting = {
+    direction: new Float32Array([0, 1, 0, 1]),
+    radiance: new Float32Array([1, 1, 1, 0.1]),
+  };
+  const instance = batch();
+  instance.wind = [1, 0, 1];
+  instance.windDetail = detail;
+  instance.sway = { height: top, stiffness };
+  const scatter = new ScatterInstances(() => [instance]);
+  harness.context.shader = wgsl;
+  harness.engine.use(scatter);
+  harness.frame();
+  const shader = harness.pipelines
+    .filter((pipeline) => pipeline.fragment)
+    .map((pipeline) => pipeline.vertex.module.code)
+    .find((code) => code.includes('fn windDetailNormal('));
+  scatter.dispose();
+  const functions = /fn windSway\([\s\S]+?fn windDetailNormal\([\s\S]+?\n}/.exec(shader)?.[0];
+  assert.ok(functions, 'the lit vertex shader supplies its actual wind functions');
+  const delta = 0.001;
+  const step = [0, 0, 0];
+  step[axis] = delta;
+  const out = new Float32Array(24);
+  runComputeOnCPU({
+    source: functions + `
+      @group(0) @binding(0) var<storage, read_write> out: array<vec4f, 6>;
+      fn probe(i: u32, point: vec3f) {
+        let wind = vec4f(1, 0, 1, ${time});
+        let sway = vec4f(${top}, ${1.2 / stiffness}, ${time}, 1);
+        let deformation = windDeformation(point, vec3f(0), wind, ${detail}, sway);
+        let moved = point + vec3f(deformation.offset.x, -deformation.drop.x, deformation.offset.y);
+        let normal = windDetailNormal(vec3f(1, 0, 0), deformation, wind);
+        out[2u * i] = vec4f(moved, windTip(sway.x, sway.y));
+        out[2u * i + 1u] = vec4f(normal, 0);
+      }
+      @compute @workgroup_size(1) fn main() {
+        let point = vec3f(${position.join(', ')});
+        let step = vec3f(${step.join(', ')});
+        probe(0u, point);
+        probe(1u, point - step);
+        probe(2u, point + step);
+      }`,
+    workgroups: [1],
+    buffers: new Map([['0:0', out]]),
+    workBudget: 32,
+  });
+  return {
+    position: out.slice(0, 3),
+    maximumTip: out[3],
+    normal: out.slice(4, 7),
+    tangent: out.slice(16, 19).map((higher, i) => (higher - out[8 + i]) / (2 * delta)),
+  };
+}
+
+test('rooted wind keeps a flexible plant upright in its own deformed coordinate order', () => {
+  const top = Math.sqrt(12);
+  const result = windSamples({ top, stiffness: 0.1, time: 6.47, detail: 0, position: [0, 0.99 * top, 0], axis: 1 });
+  assert.ok(result.tangent[1] >= 0.49, `height derivative ${result.tangent[1]}`);
+  assert.ok(result.tangent[0] < -0.9, 'the upper plant still bends with the gust');
+  assert.ok(Math.abs(result.normal[0] * result.tangent[0] + result.normal[1] * result.tangent[1]) < 0.002);
+  assert.ok(Math.abs(result.maximumTip - swayTip(top, 0.1)) < 1e-6, 'CPU and shader use the same tip envelope');
+  assert.equal(swayTip(Number.MAX_VALUE), 1.2, 'the height formula remains finite at large inputs');
+});
+
+test('branch flutter keeps its horizontal coordinate order and legacy default motion', () => {
+  const options = { top: 10, time: 0, detail: 1, position: [4.1, 9, 0], axis: 0 };
+  const flexible = windSamples({ ...options, stiffness: 0.1 });
+  assert.ok(flexible.tangent[0] >= 0.24, `along-wind derivative ${flexible.tangent[0]}`);
+  assert.ok(flexible.normal[0] > 0, 'the inverse-transpose normal stays on the visible side');
+  assert.ok(Math.abs(flexible.normal[0] * flexible.tangent[0] - 1) < 0.002);
+  assert.ok(Math.abs(flexible.position[0] - options.position[0]) > 0.01, 'the branch still flutters');
+
+  const standard = windSamples({ ...options, stiffness: 1 });
+  const radius = options.position[0];
+  const phase = 0.7 * radius;
+  const wave = 0.7 * Math.sin(phase) + 0.3 * Math.sin(1.37 * phase);
+  const originalTip = 100 / (11 + 100 / 1.2);
+  const originalOffset = originalTip * 0.5 * 0.9 * ((radius * radius) / (1 + radius * radius)) * wave;
+  assert.ok(Math.abs(standard.position[0] - (radius + originalOffset)) < 1e-6, 'default stiffness has the same pose');
 });
 
 test('wind uploads a single clock to the color pass and every shadow cascade, with bounded validation', () => {

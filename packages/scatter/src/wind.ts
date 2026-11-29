@@ -45,6 +45,13 @@ export interface ScatterSway {
 }
 /** The reach at stiffness 1: how far a tall plant's top moves at full wind strength, in metres (see docs/limits.md). */
 export const SWAY_REACH = 1.2;
+// At the tip the root's normalized horizontal bend has derivative 1.48 + 1.04. Keep the slope at most one, so
+// the vertical map's derivative 1 - slope²/2 stays at least one half at every height.
+const MAX_TIP_FRACTION = 1 / 2.52;
+// Let w = r²/(1+r²). Then |∇w|² ≤ (1 - w²)/2: clearing the denominator leaves (1 - 2r²)² + r⁴ + 2r⁶ ≥ 0.
+// Both spatial wave numbers exceed 1/√2. The gradient of each w*sin(phase) thus has norm at most its wave
+// number by Cauchy–Schwarz. Cap the displacement so its horizontal directional derivative has modulus at most 3/4.
+const MAX_FLUTTER_AMPLITUDE = 0.75 / ((0.7 + 0.3 * 1.37) * Math.hypot(0.7, 0.5));
 const BAD_SWAY =
   'Invalid scatter sway; pass { stiffness, height } with stiffness from 0.1 to 10 and height a positive finite number of mesh units.';
 /** Checks a `sway` option and returns its reach in metres, 1.2 m / stiffness. */
@@ -65,15 +72,16 @@ export function validateSway(sway: ScatterSway | undefined): number {
   return SWAY_REACH / stiffness;
 }
 /**
- * The most a plant `height` metres tall moves its top sideways at full wind strength: H^2 / (1 + H + H^2 / reach), with
- * reach = 1.2 m / `stiffness`. Short plants keep the blade bend H^2 / (1 + H) (a 0.3 m blade: 0.066 m) and tall ones
- * level off at the reach (a 25 m tree: 1.14 m at stiffness 1); never more than 0.354 H at stiffness 1.
+ * The upper bound on a plant's rooted tip offset at full wind strength, in metres. For height H and reach
+ * 1.2 m / `stiffness`, take the smaller of H^2 / (1 + H + H^2 / reach) and H / 2.52 to keep the stem upright
+ * in deformed coordinates. At stiffness 1 the bound is below 0.354 H (0.066 m at 0.3 m, 1.14 m at 25 m).
  */
 export function swayTip(height: number, stiffness = 1): number {
   if (!(height >= 0 && Number.isFinite(height)))
     throw new RangeError('swayTip needs a finite height of 0 or more metres');
   const reach = validateSway({ stiffness });
-  return (height * height) / (1 + height + (height * height) / reach);
+  const rawTip = reach / (1 + (reach / height) * (1 + 1 / height));
+  return Math.min(rawTip, height * MAX_TIP_FRACTION);
 }
 /**
  * A plant's own sway frequency in Hz for its `height` in metres: 2.55 H^-0.59 (Habel, Kusternig and Wimmer 2009, eq. 17,
@@ -94,16 +102,16 @@ export function swayFrequency(height: number): number {
 // calm clock at half that share: a tree keeps its own slow sway in a gale, grass still thrashes with the wind clock.
 // Returns (offset x, offset z, slope d offset / d h, drop). windNormal: the bowed stem's normal, the shear by the slope
 // along the wind and the length correction's vertical scale 1 - slope^2 / 2. windDeformation's drop is (how far the
-// vertex sinks, its derivative along the height); its branch and leaf ripple rides on the rooted bend with amplitude
-// detail x strength / 2 x swayTip(H) x h / H, its Jacobian bounded away from folds, so it stays within 1.5 times the
-// rooted bound. The WGSL holds no comments: its text ships in the declarations as well (KB-WGSL1).
+// vertex sinks, its derivative along the height); its branch and leaf ripple rides on the rooted bend. Its amplitude is
+// at most detail x strength / 2 x swayTip(H) x h / H, with a gradient limit so the horizontal map stays ordered.
+// The WGSL holds no comments: its text ships in the declarations as well (KB-WGSL1).
 export const windShader = /* wgsl */ `
 fn windSway(root:vec2f,wind:vec4f,sway:vec4f)->f32 {
  let phase=dot(root,vec2f(0.17,0.11));let w0=16.022122*pow(max(sway.x,0.01),-0.59);
  let r=vec2f(1.7,0.73)*(sway.w/w0);let r2=r*r;let g=vec2f(0.65,0.35)*inverseSqrt(1.0+r2*r2);
  return g.x*sin(wind.w*1.7+phase)+g.y*sin(wind.w*0.73+phase*1.9)+(1.0-g.x-g.y)*0.5*sin(w0*sway.z+phase*2.3);
 }
-fn windTip(top:f32,reach:f32)->f32 {return top*top/(1.0+top+top*top/max(reach,1e-6));}
+fn windTip(top:f32,reach:f32)->f32 {return min(reach/(1.0+(reach/top)*(1.0+1.0/top)),top*${MAX_TIP_FRACTION});}
 fn windBend(height:f32,root:vec2f,wind:vec4f,sway:vec4f)->vec4f {
  let top=max(sway.x,1e-4);let x=clamp(height/top,0.0,1.0);let x2=x*x;
  let a=windSway(root,wind,sway)*wind.z*windTip(top,sway.y);let direction=wind.xy/max(length(wind.xy),0.0001);
@@ -123,9 +131,10 @@ fn windDeformation(position:vec3f,root:vec3f,wind:vec4f,detail:f32,sway:vec4f)->
  let phase=dot(root.xz,vec2f(0.17,0.11))+dot(radial,vec2f(0.7,0.5));
  let branch=wind.w*3.1+phase;let leaf=wind.w*7.7+phase*1.37;
  let wave=0.7*sin(branch)+0.3*sin(leaf);let derivative=0.7*cos(branch)+0.411*cos(leaf);
- let tip=windTip(top,sway.y);let amplitude=wind.z*detail*0.5;let height=tip*min(h/top,1.0);let direction=wind.xy/max(length(wind.xy),0.0001);
+ let tip=windTip(top,sway.y);let amplitude=min(wind.z*detail*0.5*tip,${MAX_FLUTTER_AMPLITUDE});
+ let height=min(h/top,1.0);let direction=wind.xy/max(length(wind.xy),0.0001);
  let slope=amplitude*height*(2.0*radial/((1.0+r2)*(1.0+r2))*wave+weight*derivative*vec2f(0.7,0.5));
- let vertical=bend.z+select(0.0,amplitude*weight*wave*tip/top,h>0.0&&h<top);
+ let vertical=bend.z+select(0.0,amplitude*weight*wave/top,h>0.0&&h<top);
  return WindDeformation(bend.xy+direction*amplitude*height*weight*wave,vec3f(slope.x,vertical,slope.y),sink);
 }
 fn windDetailNormal(normal:vec3f,deformation:WindDeformation,wind:vec4f)->vec3f {

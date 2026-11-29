@@ -863,6 +863,15 @@ tests stay red on KB-PHYS-LOCKCLOSED1 above).
 - **Fix:** ac8c52c4a6: the generated files.
 - **Regression:** `tests/umbrella.test.js` (already catches it; local CI runs it).
 
+### Fixed 2026-11-29: flexible foliage inverted in a gust (KB-SCATTER-WINDFOLD1)
+
+At the allowed stiffness of 0.1, a flexible stem could turn back on itself near the tip. Branch
+flutter could also reverse the horizontal vertex order. The old shader's local derivatives were
+negative in both cases. The deformation now bounds each displacement amplitude to keep the map
+positively oriented. The fixture checks the shipped positions and normals.
+
+[Wind deformation regression](../packages/scatter/test/instances.test.js)
+
 ### Fixed 2026-11-29: sky height fog included density before its start (KB-SKY-FOGSTART1)
 
 A camera descending from 600 m to an 80 m ground point over an 800 m ray, with a 400 m fog start
