@@ -5652,6 +5652,8 @@ midpoint samples. `bedJets` supplies the grain and pickup settings. `TracerSolve
 the released mass with a live `TerrainBed` using `bedJets.mobileLayer`. Set `thrusterOutlet` on a ship to include
 its live bow jet in `ShipSolver.water`. Put the ship,
 rigid bodies, tracer and mutable bed in the same staggered group, in that order.
+The exchange covers the closed bounds of the bed grid. Sediment carried beyond that grid stays in the transport
+field and can settle into the simulated bed on re-entry.
 
 ```ts
 import { TracerSolver } from 'margoengine/physics/tracers';

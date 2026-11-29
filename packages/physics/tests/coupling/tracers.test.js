@@ -1597,6 +1597,90 @@ test('SEA-15 a bare corner leaves adjacent mobile bed sediment available to a wa
   assert.equal(world.hash(), hash);
 });
 
+test('SEA-15 mobile bed exchange stays inside the finite terrain and conserves returning sediment', () => {
+  const dt = 1 / 60;
+  const floor = -0.5;
+  const thickness = 0.025;
+  const porosity = 0.4;
+  const bulkDensity = 2650 * (1 - porosity);
+  const close = (actual, expected) =>
+    assert.ok(Math.abs(actual - expected) <= 128 * Number.EPSILON * Math.max(1, Math.abs(expected)));
+  const setup = (x) => {
+    const terrain = new TerrainBed();
+    const tracer = TracerSolver.withBedWash();
+    const world = new PhysicsWorld({ rate: { num: 60, den: 1 } })
+      .add(terrain, {
+        columns: 2,
+        rows: 2,
+        width: 1,
+        depth: 1,
+        elevations: () => floor,
+        bedrock: () => floor - thickness,
+      })
+      .add(tracer, {
+        bed: terrain.bed,
+        capacity: 4,
+        water: {
+          ...water,
+          sample: (_x, _y, _z, time) => ({
+            velocity: [time <= 2 * dt ? 3 : -3, -4, 0],
+            density: 1025,
+            temperature: 285,
+          }),
+        },
+        bedWash: {
+          water: {
+            ...water,
+            sample: (_x, _y, _z, time) => ({
+              velocity: [time <= dt ? 1 : 0, 0, 0],
+              density: 1025,
+              temperature: 285,
+            }),
+          },
+          bounds: [x - 0.005, -0.01, x + 0.005, 0.01],
+          cells: [1, 1],
+          referenceHeight: 0.04,
+          roughnessLength: 0.001,
+        },
+        bedJets: { mobileLayer: { thickness, porosity } },
+        horizontalDiffusivity: 0,
+        verticalDiffusivity: 0,
+      })
+      .couple([tracer.id, terrain.id], 'staggered');
+    return { world, terrain, tracer };
+  };
+
+  const outside = setup(0.525);
+  outside.world.advance(1);
+  assert.equal(outside.tracer.jetErosion, 0, 'An exterior wash may not debit the border vertex.');
+  assert.equal(outside.terrain.volume(floor), 0);
+
+  const { world, terrain, tracer } = setup(0.475);
+  world.advance(1);
+  const mass = tracer.budget.water;
+  assert.ok(mass > 0);
+  close(-terrain.volume(floor) * bulkDensity, mass);
+  const lifted = world.takeSnapshot();
+  world.advance(2);
+  const [travelling] = tracer.particlesOf();
+  close(travelling.position[0], 0.525);
+  assert.equal(travelling.state, 'water');
+  assert.equal(tracer.budget.bed, 0);
+  assert.equal(tracer.budget.water, mass);
+  close(-terrain.volume(floor) * bulkDensity, mass);
+  world.advance(3);
+  const [settled] = tracer.particlesOf();
+  close(settled.position[0], 0.475);
+  assert.equal(settled.state, 'bed');
+  assert.equal(tracer.budget.bed, mass);
+  assert.equal(tracer.budget.water, 0);
+  close(terrain.volume(floor), 0);
+  const finalHash = world.hash();
+  world.restoreSnapshot(lifted.bytes);
+  world.advance(3);
+  assert.equal(world.hash(), finalHash);
+});
+
 test('SEA-15 bed wash uses the true sloping bed area and the tangential flow in another origin cell', () => {
   const terrain = new TerrainBed();
   const tracer = new TracerSolver();

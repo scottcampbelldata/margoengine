@@ -1512,7 +1512,11 @@ export class TracerSolver implements Solver<TracerParams> {
       const nz = z + uz * dt + sh * n2;
       // The surface reflects what is in the water; the bed keeps what reaches it.
       const surface = this.surfaceAt(nx, nz, time);
-      const floor = this.bedAt(nx, nz);
+      const exchange = materialIndex === this.jetBed?.material ? this.bedExchange : undefined;
+      const bedX = nx + this.bedOffset[0];
+      const bedZ = nz + this.bedOffset[2];
+      // TerrainBed extends edge heights for sampling. Mobile sediment is exchanged only over represented bed.
+      const floor = exchange && !exchange.contains(bedX, bedZ) ? Number.NEGATIVE_INFINITY : this.bedAt(nx, nz);
       const parentSlick = this.dropletOwners?.get(i);
       if (parentSlick !== undefined) {
         if (ny < floor) ny = 2 * floor - ny;
@@ -1527,8 +1531,7 @@ export class TracerSolver implements Solver<TracerParams> {
         words[p + 5] = BED;
         book[1]! -= words[p + 3]!;
         book[3]! += words[p + 3]!;
-        if (words[p + 4] === this.jetBed?.material)
-          this.bedExchange?.deposit(nx + this.bedOffset[0], nz + this.bedOffset[2], words[p + 3]!);
+        exchange?.deposit(bedX, bedZ, words[p + 3]!);
       }
       words[p] = nx;
       words[p + 1] = ny;

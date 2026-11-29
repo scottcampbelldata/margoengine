@@ -29,8 +29,12 @@ export class TracerBedExchange {
     this.change.clear();
   }
 
+  contains(x: number, z: number): boolean {
+    return x >= this.x0 && x <= this.x0 + this.bed.width && z >= this.z0 && z <= this.z0 + this.bed.depth;
+  }
+
   erode(x: number, z: number, amount: number): number {
-    return this.move(x, z, amount, -1);
+    return this.contains(x, z) ? this.move(x, z, amount, -1) : 0;
   }
 
   deposit(x: number, z: number, amount: number): void {
