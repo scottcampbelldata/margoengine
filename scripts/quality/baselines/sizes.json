@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22524320,
+  "total": 22526047,
   "history": [
     {
       "date": "2026-10-24",
@@ -17010,6 +17010,12 @@
       "commit": "HEAD",
       "reason": "scenes/fauld-blast 14,773 to 15,086 B gzip (main was 14,773 against a 12,574 budget not raised for earlier FIRE-05 landings): fauldDig throws the blocks and binds their secondaries and rays. Core and stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "pending",
+      "reason": "structure-elastic: a released face's elements rest on its four corners, contact points in the implicit solve (no tension, Coulomb friction, their stiffness held to what the substep resolves), the Newton rounds' active set and backtracking line search, and the preconditioner refactored where the structure stands: 6,747 to 8,474 B gzip on the Mac build. Ceiling measured + max(3%, 256 B). A cracked or shattering structure needs every part; a split would load a second entry for every structure that can fail.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17957,7 +17963,7 @@
     "@margoengine/physics/solid-exposure": 2760,
     "@margoengine/physics/strands": 10361,
     "@margoengine/physics/structure": 8534,
-    "@margoengine/physics/structure-elastic": 7003,
+    "@margoengine/physics/structure-elastic": 8730,
     "@margoengine/physics/surf": 12869,
     "@margoengine/physics/surge": 9351,
     "@margoengine/physics/synoptic": 9740,

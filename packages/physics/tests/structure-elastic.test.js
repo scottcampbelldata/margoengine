@@ -345,7 +345,8 @@ test('pushed at its top, the wall settles where a cantilever under a tip load do
 
 test("a world restored from its snapshot and the springs' state seeks to the same bits, a released face released for good", () => {
   const { physics, bodies, structure } = bodyWall(12);
-  bodies[11].addForce([500, 0, 0]);
+  // 1 kN sideways on the top element: past friction (0.6 of its 91 kg's weight, 536 N) once its face has failed.
+  bodies[11].addForce([1000, 0, 0]);
   for (let f = 0; f < 40; f++) frame(physics, structure);
   structure.release(11);
   assert.equal(structure.holds(11), false);
@@ -362,7 +363,7 @@ test("a world restored from its snapshot and the springs' state seeks to the sam
     bodies.map((b) => [...b.position, ...b.rotation, ...b.linearVelocity]),
     ahead,
   );
-  // The released top element is the rigid world's: it fell, pushed, off the wall.
+  // The released top element slides on its corners, pushed past friction, and falls off the wall.
   assert.ok(bodies[11].position[1] < bodies[10].position[1] + L / 12 - 1e-3, 'the top element left the wall');
   assert.ok(structure.work.springs > 0 && structure.work.factorizations >= 1);
   physics.dispose();
@@ -415,5 +416,236 @@ test('a ductile face holds its plastic moment as it turns: a plastic hinge', () 
   assert.ok(most >= Mp * (1 - 1e-6), `the base reached ${most} N m of its ${Mp}`);
   const turn = structure.plasticTurn(0);
   assert.ok(Math.hypot(...turn) > 1e-4, `it turned ${turn} rad for good`);
+  physics.dispose();
+});
+
+/**
+ * A brick wall of `cols` by `rows` box bodies (0.45 by 0.3 by 0.225 m) on a ground box, joined by the applied element
+ * method's springs across every head and bed joint, as StructureSolver builds one.
+ */
+function brickWall(cols, rows) {
+  const ux = 0.45,
+    uy = 0.3,
+    t = 0.225,
+    physics = new Physics(null, { gravity: [0, -9.81, 0], fixedTimestep: 1 / 60 }),
+    ground = physics.addBody(null, {
+      type: 'fixed',
+      position: [0, -0.5, 0],
+      colliders: [{ shape: 'box', halfExtents: [20, 0.5, 20] }],
+    }),
+    bodies = [],
+    faces = [],
+    beds = [],
+    id = (i, j) => j * cols + i;
+  for (let j = 0; j < rows; j++)
+    for (let i = 0; i < cols; i++)
+      bodies.push(
+        physics.addBody(null, {
+          type: 'dynamic',
+          position: [(i + 0.5) * ux, (j + 0.5) * uy, 0],
+          canSleep: false,
+          colliders: [{ shape: 'box', halfExtents: [ux / 2, uy / 2, t / 2], density: rho, friction: 0.6 }],
+        }),
+      );
+  for (let j = 0; j < rows; j++)
+    for (let i = 0; i < cols; i++) {
+      if (i + 1 < cols)
+        faces.push({
+          a: id(i, j),
+          b: id(i + 1, j),
+          point: [(i + 1) * ux, (j + 0.5) * uy, 0],
+          normal: [1, 0, 0],
+          u: [0, 1, 0],
+          v: [0, 0, 1],
+          sizeU: uy,
+          sizeV: t,
+          length: ux,
+          youngs: E,
+        });
+      (beds[j] ??= []).push(faces.length);
+      faces.push({
+        a: j === 0 ? -1 : id(i, j - 1),
+        b: id(i, j),
+        point: [(i + 0.5) * ux, j * uy, 0],
+        normal: [0, 1, 0],
+        u: [1, 0, 0],
+        v: [0, 0, 1],
+        sizeU: ux,
+        sizeV: t,
+        length: j === 0 ? uy / 2 : uy,
+        youngs: E,
+      });
+    }
+  return { physics, bodies, faces, beds, id, uy, structure: new ElasticBodies(physics, bodies, faces, {}, ground) };
+}
+
+test("a cracked wall's upper part rests on the course below it, still: the released joint's corners hold it", () => {
+  // A 6 by 8 wall standing under its weight has its fifth bed joint released all along: the four courses above rest on
+  // the course below through the joint's corners, in the solve with the springs. Measured: it settles 0.14 mm (the
+  // corners' give under the courses above) within the first second and then holds, its fastest element at 1.5e-13 m/s;
+  // its course and the one below stay a brick apart. Rigid contacts there, blind to the springs, let it sink through the
+  // wall and the ground.
+  const cols = 6,
+    rows = 8,
+    crack = 4,
+    { physics, bodies, beds, id, uy, structure } = brickWall(cols, rows),
+    upper = () => {
+      let y = 0;
+      for (let j = crack; j < rows; j++) for (let i = 0; i < cols; i++) y += bodies[id(i, j)].position[1];
+      return y / ((rows - crack) * cols);
+    };
+  for (let f = 0; f < 60; f++) frame(physics, structure);
+  const standing = upper();
+  for (const k of beds[crack]) structure.release(k);
+  for (let f = 0; f < 60; f++) frame(physics, structure);
+  const settled = upper();
+  assert.ok(standing - settled < 5e-4, `it settled ${standing - settled} m onto its corners`);
+  for (let f = 0; f < 180; f++) frame(physics, structure);
+  assert.ok(Math.abs(upper() - settled) < 1e-6, `then it moved ${upper() - settled} m in 3 s`);
+  for (let i = 0; i < cols; i++) {
+    const gap = bodies[id(i, crack)].position[1] - bodies[id(i, crack - 1)].position[1] - uy;
+    assert.ok(Math.abs(gap) < 5e-4, `the courses each side of the crack are ${gap} m off a brick apart`);
+  }
+  let fastest = 0;
+  for (const b of bodies) fastest = Math.max(fastest, Math.hypot(...b.linearVelocity));
+  assert.ok(fastest < 1e-6, `at rest: the fastest element moves at ${fastest} m/s`);
+  physics.dispose();
+});
+
+test("a block rocking on its released base keeps Housner's quarter period and loses his share at each impact", () => {
+  // A 0.2 by 1 m concrete block on a released base face, tipped to half its slenderness alpha and let go, at 60 frames and
+  // 8 substeps. Housner (1963): it first lands on its other edge after acosh(1 / (1 - theta0 / alpha)) / p, p^2 = 3g / 4R
+  // (0.3467 s; measured 0.3470 s), and each impact keeps r = 1 - 1.5 sin^2 alpha of its angular speed (0.9423; measured
+  // 0.9370, 0.9340, 0.9366 from the swings' energies). Held to 0.5 % and 1 %.
+  const g = 9.81,
+    bh = 0.1,
+    hh = 0.5,
+    physics = new Physics(null, { gravity: [0, -g, 0], fixedTimestep: 1 / 60 }),
+    ground = physics.addBody(null, {
+      type: 'fixed',
+      position: [0, -0.5, 0],
+      colliders: [{ shape: 'box', halfExtents: [5, 0.5, 5] }],
+    }),
+    block = physics.addBody(null, {
+      type: 'dynamic',
+      position: [0, hh, 0],
+      canSleep: false,
+      colliders: [{ shape: 'box', halfExtents: [bh, hh, 0.1], density: 2400 }],
+    }),
+    face = {
+      a: -1,
+      b: 0,
+      point: [0, 0, 0],
+      normal: [0, 1, 0],
+      u: [1, 0, 0],
+      v: [0, 0, 1],
+      sizeU: 2 * bh,
+      sizeV: 0.2,
+      length: hh,
+      youngs: 3e10,
+      friction: 0.8,
+    },
+    structure = new ElasticBodies(physics, [block], [face], {}, ground);
+  structure.release(0);
+  const alpha = Math.atan(bh / hh),
+    R = Math.hypot(bh, hh),
+    theta0 = alpha / 2,
+    centre = [bh - R * Math.sin(alpha - theta0), R * Math.cos(alpha - theta0), 0],
+    rotation = [0, 0, -Math.sin(theta0 / 2), Math.cos(theta0 / 2)];
+  block.setPosition(centre, false);
+  block.setRotation(rotation, false);
+  structure.structure.setElement(0, centre, rotation, [0, 0, 0], [0, 0, 0]);
+  const angle = () => -2 * Math.atan2(block.rotation[2], block.rotation[3]),
+    height = (theta) => g * R * (Math.cos(alpha - Math.abs(theta)) - Math.cos(alpha)),
+    swings = [],
+    crossings = [];
+  let previous = angle(),
+    widest = 0,
+    t = 0;
+  for (let f = 0; f < 240; f++) {
+    frame(physics, structure);
+    t += 1 / 60;
+    const now = angle();
+    if (Math.sign(now) !== Math.sign(previous)) {
+      crossings.push(t - now / (now - previous) / 60);
+      swings.push(widest);
+      widest = 0;
+    }
+    widest = Math.max(widest, Math.abs(now));
+    previous = now;
+  }
+  const p = Math.sqrt((3 * g) / (4 * R)),
+    quarter = Math.acosh(1 / (1 - theta0 / alpha)) / p,
+    r = 1 - 1.5 * Math.sin(alpha) ** 2;
+  assert.ok(Math.abs(crossings[0] / quarter - 1) < 0.005, `first impact at ${crossings[0]} s, Housner's ${quarter} s`);
+  assert.ok(swings.length >= 4, `it rocked ${swings.length} times`);
+  for (let i = 1; i < 4; i++) {
+    const kept = Math.sqrt(height(swings[i]) / height(swings[i - 1]));
+    assert.ok(Math.abs(kept / r - 1) < 0.01, `impact ${i} kept ${kept} of its speed, Housner's ${r}`);
+  }
+  physics.dispose();
+});
+
+test('a wall shattered by a big impulse never gains energy: its faces fail, its pieces fly and fall, and none runs away', () => {
+  // A 10 by 8 wall struck out of its plane with 2,000 N s on each of 16 middle bricks (55 kg each: 37 m/s alone), faces
+  // failing in tension and Mohr-Coulomb shear: f_t 0.2 MPa, c 0.3 MPa, mu 0.6. Its energy (the springs', the elements'
+  // motion and height) is never above what it had after the blow's frame, and no element moves faster than the blow alone
+  // would move it. Measured: 133 of 152 faces fail and it only ever loses energy. With the springs' forces put on the
+  // bodies for the rigid step, a ringing wall's spring forces came back through the rigid contacts as load (6 % more
+  // energy a frame after the blow), and with corners as stiff as the bonds the Newton rounds ran away (NaN).
+  const cols = 10,
+    rows = 8,
+    g = 9.81,
+    impulse = 2000,
+    { physics, bodies, faces, id, structure } = brickWall(cols, rows),
+    total = () => {
+      let e = structure.structure.energy().elastic;
+      for (const b of bodies) {
+        const v = b.linearVelocity,
+          s = b.angularVelocity,
+          I = b.principalInertia;
+        e +=
+          0.5 * b.mass * (v[0] ** 2 + v[1] ** 2 + v[2] ** 2) +
+          0.5 * (I[0] * s[0] ** 2 + I[1] * s[1] ** 2 + I[2] * s[2] ** 2) +
+          b.mass * g * b.worldCenterOfMass[1];
+      }
+      return e;
+    },
+    judge = () =>
+      faces.forEach((face, k) => {
+        if (!structure.holds(k)) return;
+        const { force } = structure.load(k),
+          n = face.normal,
+          area = face.sizeU * face.sizeV,
+          normal = (force[0] * n[0] + force[1] * n[1] + force[2] * n[2]) / area,
+          shear =
+            Math.hypot(
+              force[0] - normal * area * n[0],
+              force[1] - normal * area * n[1],
+              force[2] - normal * area * n[2],
+            ) / area;
+        if (-normal > 0.2e6 || shear > 0.3e6 + 0.6 * Math.max(0, normal)) structure.release(k);
+      }),
+    step = () => {
+      frame(physics, structure);
+      judge();
+    };
+  for (let f = 0; f < 30; f++) step();
+  for (let j = 2; j < 6; j++) for (let i = 3; i < 7; i++) bodies[id(i, j)].applyImpulse([0, 0, impulse]);
+  step();
+  const after = total(),
+    most = impulse / bodies[0].mass;
+  for (let f = 0; f < 120; f++) {
+    step();
+    const e = total();
+    assert.ok(e <= after * (1 + 1e-9), `frame ${f}: ${e} J, ${after} J after the blow`);
+    for (const b of bodies) {
+      const speed = Math.hypot(...b.linearVelocity);
+      assert.ok(speed <= most, `frame ${f}: an element at ${speed} m/s, past the blow's ${most} m/s`);
+    }
+  }
+  let failed = 0;
+  for (let k = 0; k < faces.length; k++) if (!structure.holds(k)) failed++;
+  assert.ok(failed > faces.length / 2, `${failed} of ${faces.length} faces failed`);
   physics.dispose();
 });

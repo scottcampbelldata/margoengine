@@ -61,6 +61,14 @@ export interface ElasticSpring {
    * found when the structure is made), in place of `damping`: a material's damping as its structure rings with it.
    */
   readonly dampingRatio?: number;
+  /**
+   * A contact point (with its friction coefficient), not a bond: it starts out of the solve, `touch` puts it in, and then
+   * it pushes only in compression along its normal and holds across it no more than friction times that push (Coulomb).
+   * Its rotational stiffness is unused. A released face's corners, so its two elements rest and rock on each other.
+   * With `mass` (the reduced mass of its two elements, kg), each axis's stiffness is held to what the substep resolves: a
+   * quarter of `mass` times (pi / 2h)^2, so a face's four corners ring at no more than a quarter of the substep rate.
+   */
+  readonly contact?: { readonly friction: number; readonly mass?: number };
 }
 
 /** Options of {@link ElasticStructure}. */
@@ -118,6 +126,13 @@ const normalize = (q: Q): Q => {
   return [q[0] * n, q[1] * n, q[2] * n, q[3] * n];
 };
 
+/**
+ * The most Newton rounds a substep takes while its contact points' set changes: a block rocking on its edge at 8 substeps a
+ * frame kept Housner's restitution within 0.7 % with 8, where 3 left one impact unresolved (0.40 of its energy kept where
+ * 0.89 was due).
+ */
+const ROUNDS = 8;
+
 // State words per element: centre (3), rotation (4), velocity (3), spin (3).
 const EWORDS = 13;
 
@@ -139,6 +154,18 @@ export class ElasticStructure {
   readonly scales: Float64Array;
   /** Each spring's plastic turn about u and v, rad (2 words). */
   readonly plastic: Float64Array;
+  /** 1 for each contact point in the solve. */
+  readonly touching: Uint8Array;
+  /** Each contact point's slip along u and v, m (2 words): where its shear spring now rests. */
+  readonly slip: Float64Array;
+  /** 1 for each spring that acts: a bond that holds or a contact point in the solve. */
+  private readonly acting: Uint8Array;
+  /** 1 for each contact point the solve's matrix holds this substep (pressing where the step has it end). */
+  private readonly pressed: Uint8Array;
+  /** Each pressed contact point's share of its shear stiffness in the matrix: 1 sticking, friction / trial sliding. */
+  private readonly grip: Float64Array;
+  /** Each contact point's grip when the preconditioner was factored, 0 where it did not press. */
+  private readonly held: Float64Array;
   /** Conjugate gradient steps the last substep took, and in all. */
   iterations = 0;
   totalIterations = 0;
@@ -216,7 +243,14 @@ export class ElasticStructure {
       this.restRotation.set(q, i * 4);
     });
     const m = springs.length;
-    this.live = new Uint8Array(m).fill(1);
+    this.live = new Uint8Array(m);
+    for (let k = 0; k < m; k++) this.live[k] = springs[k]!.contact ? 0 : 1;
+    this.touching = new Uint8Array(m);
+    this.slip = new Float64Array(2 * m);
+    this.acting = this.live.slice();
+    this.pressed = new Uint8Array(m);
+    this.grip = new Float64Array(m).fill(1);
+    this.held = new Float64Array(m);
     this.scales = new Float64Array(2 * m).fill(1);
     this.holding = new Int32Array(n);
     this.plastic = new Float64Array(2 * m);
@@ -305,7 +339,7 @@ export class ElasticStructure {
    */
   takeState(): Float64Array {
     const m = this.springCount,
-      out = new Float64Array(this.state.length + 6 * m + 1);
+      out = new Float64Array(this.state.length + 10 * m + 1 + 7 * this.count);
     out.set(this.state);
     for (let k = 0; k < m; k++) {
       out[this.state.length + k] = this.live[k]!;
@@ -314,13 +348,18 @@ export class ElasticStructure {
     out[this.state.length + 2 * m] = this.iterations;
     out.set(this.scales, this.state.length + 2 * m + 1);
     out.set(this.plastic, this.state.length + 4 * m + 1);
+    for (let k = 0; k < m; k++) out[this.state.length + 6 * m + 1 + k] = this.touching[k]!;
+    out.set(this.slip, this.state.length + 7 * m + 1);
+    out.set(this.restCentre, this.state.length + 9 * m + 1);
+    out.set(this.restRotation, this.state.length + 9 * m + 1 + 3 * this.count);
+    out.set(this.held, this.state.length + 9 * m + 1 + 7 * this.count);
     return out;
   }
 
   /** Puts back what {@link ElasticStructure.takeState} took. */
   restoreState(saved: Float64Array): void {
     const m = this.springCount;
-    if (!(saved instanceof Float64Array) || saved.length !== this.state.length + 6 * m + 1)
+    if (!(saved instanceof Float64Array) || saved.length !== this.state.length + 10 * m + 1 + 7 * this.count)
       throw invalidStructure("An elastic structure's state is the Float64Array its takeState() gave; pass that one.");
     this.state.set(saved.subarray(0, this.state.length));
     for (let k = 0; k < m; k++) {
@@ -329,7 +368,14 @@ export class ElasticStructure {
     }
     this.iterations = saved[this.state.length + 2 * m]!;
     this.scales.set(saved.subarray(this.state.length + 2 * m + 1, this.state.length + 4 * m + 1));
-    this.plastic.set(saved.subarray(this.state.length + 4 * m + 1));
+    this.plastic.set(saved.subarray(this.state.length + 4 * m + 1, this.state.length + 6 * m + 1));
+    for (let k = 0; k < m; k++) this.touching[k] = saved[this.state.length + 6 * m + 1 + k]!;
+    this.slip.set(saved.subarray(this.state.length + 7 * m + 1, this.state.length + 9 * m + 1));
+    this.restCentre.set(saved.subarray(this.state.length + 9 * m + 1, this.state.length + 9 * m + 1 + 3 * this.count));
+    this.restRotation.set(
+      saved.subarray(this.state.length + 9 * m + 1 + 3 * this.count, this.state.length + 9 * m + 1 + 7 * this.count),
+    );
+    this.held.set(saved.subarray(this.state.length + 9 * m + 1 + 7 * this.count));
     this.countHolding();
     // The factor is rebuilt at the next substep, for the springs it was factored for.
     this.factoredFor = -1;
@@ -365,9 +411,43 @@ export class ElasticStructure {
   }
 
   /** Spring k's damping per axis: as given, or its ratio at the first mode times its stiffness. */
-  private dampingOf(k: number): readonly number[] {
+  private dampingOf(k: number, rest = false): readonly number[] {
+    // A contact point damps only while it presses: open, its elements part freely. At rest (the factor's), while it
+    // pressed when it was factored.
+    const spring = this.springs[k]!;
+    if (spring.contact && !(this.touching[k] && (rest ? this.held[k]! > 0 : this.pressed[k])))
+      return [0, 0, 0, 0, 0, 0];
+    const mass = spring.contact?.mass;
+    if (mass !== undefined) {
+      // Twice critical for its own stiffness on its reduced mass along the normal (a landing corner stays down), the
+      // face's ratio of that across it.
+      const st = this.contactStiffness(k),
+        ratio = spring.dampingRatio ?? 0.05;
+      return [0, 1, 2].map((a) => 2 * (a === 2 ? 1 : ratio) * Math.sqrt(st[a]! * mass)).concat([0, 0, 0]);
+    }
     return this.damping[k]!;
   }
+
+  /**
+   * Contact point k's stiffness along u, v and its normal, N/m: as built, or, with a `mass`, no more than a quarter of that
+   * mass times (pi / 2h)^2 (h the substep), so a face's four corners ring at no more than a quarter of the substep rate.
+   * A contact as stiff as the face's bond (h^2 k some 25 times the mass at 8 substeps of 60 Hz) made the Newton rounds of
+   * a step where many corners land and lift at once overshoot and run away (a shattering wall); held to what the substep
+   * resolves (the soft contact of Catto 2011 and 2024, there at a quarter of the substep rate or 30 Hz), they converge.
+   * It is a contact's own give: a 55 kg brick's face at 8 substeps of 60 Hz yields 0.13 mm under 4 kN (four courses).
+   */
+  private contactStiffness(k: number): readonly number[] {
+    const spring = this.springs[k]!,
+      st = spring.stiffness,
+      mass = spring.contact?.mass,
+      h = this.substepLength;
+    if (mass === undefined || !(h > 0)) return st;
+    const most = (mass / 4) * (Math.PI / (2 * h)) ** 2;
+    return [Math.min(st[0]!, most), Math.min(st[1]!, most), Math.min(st[2]!, most), 0, 0, 0];
+  }
+
+  /** The substep a step runs in, s (0 before the first). */
+  private substepLength = 0;
 
   private damping: number[][] = [];
   /** The structure's first angular frequency, rad/s, as found when it was made (0 when nothing holds it in place). */
@@ -375,7 +455,18 @@ export class ElasticStructure {
 
   /** Spring k's stiffness per axis: at rest as built (the factor's), or now, with its scales. */
   private stiffnessOf(k: number, rest: boolean): readonly number[] {
-    const st = this.springs[k]!.stiffness;
+    const spring = this.springs[k]!,
+      st = spring.stiffness;
+    if (spring.contact) {
+      // In the solve's matrix only while it presses: open, it holds nothing either way.
+      // In the matrix (and its factor) only while it presses: open, it holds nothing either way, and a stiffness in the
+      // preconditioner the system does not have stalled the conjugate gradients (a wall cracking 89 faces at once).
+      // The factor's: as it pressed and gripped when factored (kept in the state, so a restored world factors alike).
+      const grip = rest ? this.held[k]! : this.pressed[k] ? this.grip[k]! : 0;
+      if (!this.touching[k] || !(grip > 0)) return [0, 0, 0, 0, 0, 0];
+      const held = this.contactStiffness(k);
+      return [held[0] * grip, held[1] * grip, held[2], 0, 0, 0];
+    }
     if (rest) return st;
     const axial = this.scales[2 * k]!,
       bending = this.scales[2 * k + 1]!;
@@ -386,12 +477,98 @@ export class ElasticStructure {
   breakSpring(k: number): void {
     if (!this.live[k]) return;
     this.live[k] = 0;
+    this.acting[k] = 0;
     const s = this.springs[k]!;
     this.holding[s.b]!--;
     if (s.a >= 0) this.holding[s.a]!--;
   }
 
-  /** True when element `i` has no spring left: it moves as a free body from here on. */
+  /** Puts contact point `k` in the solve, its shear spring at rest where its elements stand. */
+  touch(k: number): void {
+    if (!this.springs[k]!.contact || this.touching[k]) return;
+    this.touching[k] = 1;
+    this.acting[k] = 1;
+    this.slip[2 * k] = 0;
+    this.slip[2 * k + 1] = 0;
+    const s = this.springs[k]!;
+    this.holding[s.b]!++;
+    if (s.a >= 0) this.holding[s.a]!++;
+  }
+
+  /** Takes contact point `k` out of the solve (its elements have parted). */
+  untouch(k: number): void {
+    if (!this.touching[k]) return;
+    this.touching[k] = 0;
+    this.acting[k] = 0;
+    const s = this.springs[k]!;
+    this.holding[s.b]!--;
+    if (s.a >= 0) this.holding[s.a]!--;
+  }
+
+  /** Contact point k's displacement in its frame (u, v, normal: negative is pressed in), m. */
+  contactGap(k: number): V3 {
+    const { translation, frame } = this.displacement(k, false);
+    return [dot(translation, frame[0]!), dot(translation, frame[1]!), dot(translation, frame[2]!)];
+  }
+
+  /**
+   * Factors the preconditioner again, where the structure stands, for the springs that act and the contact points that
+   * press (with their grips) now; what it was factored for goes in the state.
+   */
+  private refactor(h: number): void {
+    this.factored.set(this.acting);
+    for (let k = 0; k < this.springCount; k++) this.held[k] = this.pressed[k] ? this.grip[k]! : 0;
+    this.rebase();
+    this.factor(h);
+  }
+
+  /**
+   * The poses the preconditioner is factored at become the poses now: a structure that has moved far (a blast, a collapse)
+   * is factored where it stands, not where it was built, whose springs' arms and frames no longer precondition it (the
+   * conjugate gradients stalled on a shattering wall). They are the structure's state, so a restored world factors alike.
+   */
+  private rebase(): void {
+    for (let i = 0; i < this.count; i++) {
+      this.restCentre.set(this.position(i), i * 3);
+      this.restRotation.set(this.rotation(i), i * 4);
+    }
+  }
+
+  /**
+   * Sets which contact points press at the poses now, and each one's grip: the share of its shear stiffness the matrix
+   * takes, 1 while it sticks and, sliding, the friction cap over the shear its spring would pull (the secant of the
+   * Coulomb return), so the Newton step's matrix is the force's own slope and not the stiffness of a spring friction no
+   * longer lets pull (with it, a sliding corner's step shrank to a seventh each round and the rounds never converged).
+   * True when which points press changed; `grips` reports a grip that moved.
+   */
+  private press(): { changed: boolean; grips: boolean } {
+    let changed = false,
+      grips = false;
+    for (let k = 0; k < this.springCount; k++) {
+      const spring = this.springs[k]!;
+      if (!spring.contact) continue;
+      const g = this.touching[k] ? this.contactGap(k) : ([0, 0, 0] as V3),
+        now = this.touching[k] && g[2] < 0 ? 1 : 0;
+      if (now !== this.pressed[k]) {
+        this.pressed[k] = now;
+        changed = true;
+      }
+      let grip = 1;
+      if (now) {
+        const st = this.contactStiffness(k),
+          trial = hypot(st[0]! * (g[0] - this.slip[2 * k]!), st[1]! * (g[1] - this.slip[2 * k + 1]!), 0),
+          most = -spring.contact.friction * st[2]! * g[2];
+        if (trial > most) grip = most / trial;
+      }
+      if (grip !== this.grip[k]) {
+        this.grip[k] = grip;
+        grips = true;
+      }
+    }
+    return { changed, grips };
+  }
+
+  /** True when element `i` has no spring left (no bond and no contact point): it moves as a free body from here on. */
   free(i: number): boolean {
     return this.holding[i] === 0;
   }
@@ -400,7 +577,8 @@ export class ElasticStructure {
   private countHolding(): void {
     this.holding.fill(0);
     for (let k = 0; k < this.springCount; k++) {
-      if (!this.live[k]) continue;
+      this.acting[k] = this.live[k]! | this.touching[k]!;
+      if (!this.acting[k]) continue;
       const s = this.springs[k]!;
       this.holding[s.b]!++;
       if (s.a >= 0) this.holding[s.a]!++;
@@ -432,6 +610,31 @@ export class ElasticStructure {
    */
   springLoad(k: number): { force: V3; torque: V3; frameTorque: V3 } {
     const { translation, turn, frame } = this.displacement(k, false);
+    const spring = this.springs[k]!;
+    if (spring.contact) {
+      // A contact point: its push along the normal in compression only, its shear spring from its slip held to friction
+      // times that push, no torque about the point.
+      const st = this.contactStiffness(k),
+        local = [dot(translation, frame[0]!), dot(translation, frame[1]!), dot(translation, frame[2]!)],
+        push = this.touching[k] && local[2]! < 0 ? -st[2]! * local[2]! : 0;
+      let fu = -st[0]! * (local[0]! - this.slip[2 * k]!),
+        fv = -st[1]! * (local[1]! - this.slip[2 * k + 1]!);
+      const shear = hypot(fu, fv, 0),
+        most = spring.contact.friction * push;
+      if (shear > most) {
+        const cut = shear > 0 ? most / shear : 0;
+        fu *= cut;
+        fv *= cut;
+      }
+      const components = [fu, fv, push];
+      let force: V3 = [0, 0, 0],
+        frameTorque: V3 = [0, 0, 0];
+      for (let a = 0; a < 3; a++) {
+        force = add(force, scale(frame[a]!, components[a]!));
+        frameTorque = add(frameTorque, scale(cross(frame[a]!, translation), components[a]!));
+      }
+      return { force, torque: [0, 0, 0], frameTorque };
+    }
     const st = this.stiffnessOf(k, false);
     const local = [dot(translation, frame[0]), dot(translation, frame[1]), dot(translation, frame[2])],
       angle = [
@@ -458,7 +661,19 @@ export class ElasticStructure {
     let elastic = 0,
       kinetic = 0;
     for (let k = 0; k < this.springCount; k++) {
-      if (!this.live[k]) continue;
+      if (!this.acting[k]) continue;
+      const spring = this.springs[k]!;
+      if (spring.contact) {
+        const g = this.contactGap(k),
+          st = this.contactStiffness(k);
+        if (g[2] < 0)
+          elastic +=
+            0.5 *
+            (st[2]! * g[2] ** 2 +
+              st[0]! * (g[0] - this.slip[2 * k]!) ** 2 +
+              st[1]! * (g[1] - this.slip[2 * k + 1]!) ** 2);
+        continue;
+      }
       const { translation, turn, frame } = this.displacement(k, false),
         st = this.stiffnessOf(k, false);
       for (let a = 0; a < 3; a++) {
@@ -521,9 +736,13 @@ export class ElasticStructure {
     for (let k = 0; k < this.springCount; k++) {
       const { frame, armA, armB } = this.displacement(k, rest),
         st = this.stiffnessOf(k, rest),
-        c = this.dampingOf(k);
+        c = this.dampingOf(k, rest);
       this.armA.set(armA, k * 3);
       this.armB.set(armB, k * 3);
+      // A bond's stiffness by the trapezoidal rule (h^2 K / 4); a contact point's force at the substep's end (h^2 K / 2 with
+      // the poses' mean move), which loses energy on each impact as a landing must, where the trapezoidal rule's mean of a
+      // force switching on and off gave it back with more (a block bounced off its edge faster than it landed).
+      const weight = this.springs[k]!.contact ? 0.5 : 0.25;
       for (let i = 0; i < 3; i++)
         for (let j = 0; j < 3; j++) {
           let kt = 0,
@@ -534,8 +753,8 @@ export class ElasticStructure {
             const f = frame[a]![i]! * frame[a]![j]!;
             kt += st[a]! * f;
             kr += st[3 + a]! * f;
-            wt += (h * c[a]! + (h * h * st[a]!) / 4) * f;
-            wr += (h * c[3 + a]! + (h * h * st[3 + a]!) / 4) * f;
+            wt += (h * c[a]! + h * h * st[a]! * weight) * f;
+            wr += (h * c[3 + a]! + h * h * st[3 + a]! * weight) * f;
           }
           this.kt[k * 9 + 3 * i + j] = kt;
           this.kr[k * 9 + 3 * i + j] = kr;
@@ -545,7 +764,14 @@ export class ElasticStructure {
     }
     for (let i = 0; i < this.count; i++) {
       const e = this.elements[i]!,
-        q = rest ? (e.rotation ?? [0, 0, 0, 1]) : mul(this.rotation(i), conj(e.rotation ?? [0, 0, 0, 1])),
+        q = rest
+          ? ([
+              this.restRotation[i * 4]!,
+              this.restRotation[i * 4 + 1]!,
+              this.restRotation[i * 4 + 2]!,
+              this.restRotation[i * 4 + 3]!,
+            ] as Q)
+          : mul(this.rotation(i), conj(e.rotation ?? [0, 0, 0, 1])),
         principal = rest ? q : mul(q, e.rotation ?? [0, 0, 0, 1]),
         axes = [rotate(principal, [1, 0, 0]), rotate(principal, [0, 1, 0]), rotate(principal, [0, 0, 1])];
       for (let r = 0; r < 3; r++)
@@ -646,7 +872,9 @@ export class ElasticStructure {
       neighbours[s.a]!.push(s.b);
       neighbours[s.b]!.push(s.a);
     }
-    for (const list of neighbours) list.sort((x, y) => x - y);
+    // Each neighbour once: two elements are joined by a face's bond and its four corners, and a neighbour listed twice
+    // was ordered twice, leaving another element out of the order and its diagonal unwritten (a zero pivot, then NaN).
+    for (let i = 0; i < n; i++) neighbours[i] = [...new Set(neighbours[i]!)].sort((x, y) => x - y);
     // Reverse Cuthill-McKee from a least-connected element of each part, its neighbours in order of degree.
     const seen = new Uint8Array(n),
       sequence: number[] = [];
@@ -782,10 +1010,11 @@ export class ElasticStructure {
   }
 
   /** out = the springs' generalized force at the poses now: each live spring's force and torque on b, and back on a. */
-  private springForces(out: Float64Array): void {
+  private springForces(out: Float64Array, kind: 'all' | 'bond' | 'contact' = 'all'): void {
     out.fill(0);
     for (let k = 0; k < this.springCount; k++) {
-      if (!this.live[k]) continue;
+      if (!this.acting[k]) continue;
+      if (kind !== 'all' && (kind === 'contact') !== !!this.springs[k]!.contact) continue;
       const s = this.springs[k]!,
         { armA, armB } = this.displacement(k, false),
         load = this.springLoad(k),
@@ -806,13 +1035,21 @@ export class ElasticStructure {
   }
 
   /** out = M x + (each live spring's J^T W J x, W its blocks weighted c h for the damping and k w for the stiffness). */
-  private applyWeighted(x: Float64Array, out: Float64Array, h: number, damping: number, stiffness: number): void {
+  private applyWeighted(
+    x: Float64Array,
+    out: Float64Array,
+    h: number,
+    damping: number,
+    stiffness: number,
+    kind: 'all' | 'bond' | 'contact' = 'all',
+  ): void {
     const none = new Uint8Array(this.springCount);
     this.apply(x, out, none);
     const wt = new Float64Array(9),
       wr = new Float64Array(9);
     for (let k = 0; k < this.springCount; k++) {
-      if (!this.live[k]) continue;
+      if (!this.acting[k]) continue;
+      if (kind !== 'all' && (kind === 'contact') !== !!this.springs[k]!.contact) continue;
       const s = this.springs[k]!,
         c = this.dampingOf(k),
         st = this.stiffnessOf(k, false),
@@ -837,7 +1074,7 @@ export class ElasticStructure {
       z = new Float64Array(N),
       pdir = new Float64Array(N),
       Ap = new Float64Array(N);
-    this.apply(x, Ap, this.live);
+    this.apply(x, Ap, this.acting);
     let norm = 0;
     for (let i = 0; i < N; i++) {
       r[i] = rhs[i]! - Ap[i]!;
@@ -853,7 +1090,7 @@ export class ElasticStructure {
       let rr = 0;
       for (let i = 0; i < N; i++) rr += r[i]! * r[i]!;
       if (rr <= goal) break;
-      this.apply(pdir, Ap, this.live);
+      this.apply(pdir, Ap, this.acting);
       let pAp = 0;
       for (let i = 0; i < N; i++) pAp += pdir[i]! * Ap[i]!;
       const alpha = rz / pAp;
@@ -869,6 +1106,38 @@ export class ElasticStructure {
       for (let i = 0; i < N; i++) pdir[i] = z[i]! + beta * pdir[i]!;
     }
     return steps;
+  }
+
+  /**
+   * Solves A x = rhs from x as it is; where the factor has gone so stale that the conjugate gradients do not converge in
+   * their most steps (many faces failed at once), it is factored again for the springs that hold and the solve runs again
+   * from the same start, so a step never goes on with an unconverged answer.
+   */
+  private solveFresh(rhs: Float64Array, x: Float64Array, h: number): number {
+    const start = x.slice();
+    let steps = this.solve(rhs, x);
+    // Unconverged, whatever went stale (springs failed, contact points landed or lifted, the structure moved): factored
+    // again where it stands, for what acts and presses now.
+    if (steps < this.maxIterations) return steps;
+    this.refactor(h);
+    this.prepare(h, false);
+    x.set(start);
+    steps += this.solve(rhs, x);
+    return steps;
+  }
+
+  /**
+   * Puts element `i` where its own body is (centre of mass, rotation of its principal axes, velocity and spin): for an
+   * element with no spring left, so its copy here follows the body it has become.
+   */
+  setElement(
+    i: number,
+    centre: readonly [number, number, number],
+    rotation: readonly [number, number, number, number],
+    velocity: readonly [number, number, number],
+    spin: readonly [number, number, number],
+  ): void {
+    this.state.set([...centre, ...rotation, ...velocity, ...spin], i * EWORDS);
   }
 
   /** Moves every element's pose by h (v + v') / 2 (v the substep's start velocity) and, with `keep`, sets its velocity to v'. */
@@ -901,17 +1170,18 @@ export class ElasticStructure {
       N = 6 * n,
       g = this.gravity,
       x = this.state;
+    // Which contact points press, from the state as it stands, before anything is factored or solved: the factor holds
+    // them, so a restored world, which keeps no such flags, factors alike.
+    this.substepLength = h;
+    this.press();
     if (this.restored) {
       this.restored = false;
       this.factor(h);
     }
-    if (this.factoredFor !== h || this.factored.some((f, k) => f !== this.live[k])) {
+    if (this.factoredFor !== h || this.factored.some((f, k) => f !== this.acting[k])) {
       // A spring that broke since leaves the factor a preconditioner of a stiffer structure: refactor only when it has
       // gone stale (more than a quarter of the steps allowed), so a collapse does not refactor every substep.
-      if (this.factoredFor !== h || this.iterations > this.maxIterations / 4) {
-        this.factored.set(this.live);
-        this.factor(h);
-      }
+      if (this.factoredFor !== h || this.iterations > this.maxIterations / 4) this.refactor(h);
     }
     this.prepare(h, false);
     const vp = this.work[0]!,
@@ -948,34 +1218,102 @@ export class ElasticStructure {
       ];
       for (let a = 0; a < 3; a++) vp[i * 6 + 3 + a] = w[a]! + h * dw[a]!;
     }
-    // First solve: A v' = M v_p + h f(x) - h^2 K v / 4, M v_p = M v + h g_ext.
+    this.prepare(h, false);
+    // First solve: A v' = M v_p + h f(x) - h^2 K_bond v / 4 - h^2 K_contact v / 2, M v_p = M v + h g_ext.
     this.springForces(f0);
-    const Mvp = new Float64Array(N);
+    const Mvp = new Float64Array(N),
+      Kc = new Float64Array(N);
     this.applyWeighted(vp, Mvp, h, 0, 0);
-    this.applyWeighted(v0, rhs, h, 0, (-h * h) / 4);
+    this.applyWeighted(v0, rhs, h, 0, (-h * h) / 4, 'bond');
+    this.applyWeighted(v0, Kc, h, 0, (-h * h) / 2, 'contact');
     const Mv0 = new Float64Array(N);
     this.applyWeighted(v0, Mv0, h, 0, 0);
-    for (let i = 0; i < N; i++) rhs[i] = rhs[i]! - Mv0[i]! + Mvp[i]! + h * f0[i]!;
+    for (let i = 0; i < N; i++) rhs[i] = rhs[i]! - 2 * Mv0[i]! + Kc[i]! + Mvp[i]! + h * f0[i]!;
     v.set(vp);
-    let steps = this.solve(rhs, v);
-    // Newton on the trapezoidal rule: R = M (v' - v_p) + h C v' - h (f(x) + f(x')) / 2, with f(x') at the poses v' gives.
+    let steps = this.solveFresh(rhs, v, h);
+    // Newton on the trapezoidal rule: R = M (v' - v_p) + h C v' - h (f(x) + f(x')) / 2 for the bonds and - h f(x') for the
+    // contact points, f(x') at the poses v' gives. The contact points pressing at those poses are the matrix's; where that
+    // set changes, the Newton step runs again on it (at most ROUNDS times), so a corner landing in the substep is held by
+    // its stiffness in the solve, not kicked by its whole push (which threw a block off its edge). A step that leaves the
+    // residual larger than it found it is halved back toward the last point that lowered it (a backtracking line search,
+    // Nocedal and Wright 2006, ch. 3 and 11): the contacts' forces are not smooth (a corner lands or lifts, friction caps
+    // the shear), and a full step through many landing corners at once overshot and grew without bound (a shattering wall).
     const kept = x.slice(),
-      f1 = this.work[5]!.length === N ? new Float64Array(N) : new Float64Array(N);
-    this.move(h, v0, v, false);
-    this.springForces(f1);
-    x.set(kept);
-    const residual = new Float64Array(N),
+      f1 = new Float64Array(N),
+      f1Contact = new Float64Array(N),
+      f0Bond = new Float64Array(N),
+      residual = new Float64Array(N),
       Mv = new Float64Array(N),
-      delta = new Float64Array(N);
-    this.applyWeighted(v, residual, h, 1, 0);
+      delta = new Float64Array(N),
+      accepted = v.slice();
+    this.springForces(f0Bond, 'bond');
     this.applyWeighted(vp, Mv, h, 0, 0);
-    for (let i = 0; i < N; i++) rhs[i] = -(residual[i]! - Mv[i]! - (h * (f0[i]! + f1[i]!)) / 2);
-    steps += this.solve(rhs, delta);
-    for (let i = 0; i < N; i++) v[i] = v[i]! + delta[i]!;
+    let best = Number.POSITIVE_INFINITY,
+      reach = 1,
+      trial = false;
+    for (let round = 0; round < ROUNDS; round++) {
+      this.move(h, v0, v, false);
+      const { changed, grips } = this.press();
+      this.springForces(f1, 'bond');
+      this.springForces(f1Contact, 'contact');
+      x.set(kept);
+      if (changed || grips) this.prepare(h, false);
+      this.applyWeighted(v, residual, h, 1, 0);
+      let size = 0;
+      for (let i = 0; i < N; i++) {
+        rhs[i] = -(residual[i]! - Mv[i]! - (h * (f0Bond[i]! + f1[i]!)) / 2 - h * f1Contact[i]!);
+        size += rhs[i]! * rhs[i]!;
+      }
+      trial = false;
+      if (!(size <= best)) {
+        // Worse than the last accepted point: back along the same step, by half.
+        reach /= 2;
+        for (let i = 0; i < N; i++) v[i] = accepted[i]! + reach * delta[i]!;
+        trial = true;
+        continue;
+      }
+      best = size;
+      accepted.set(v);
+      reach = 1;
+      delta.fill(0);
+      steps += this.solveFresh(rhs, delta, h);
+      for (let i = 0; i < N; i++) v[i] = v[i]! + delta[i]!;
+      if (round > 0 && !changed) break;
+      if (!this.touching.some((t) => t === 1)) break;
+    }
+    // Out of rounds on a halved step not yet weighed: the last point that lowered the residual.
+    if (trial) v.set(accepted);
     this.iterations = steps;
     this.totalIterations += steps;
     this.move(h, v0, v, true);
     this.yieldHinges();
+    this.slide();
+  }
+
+  /**
+   * Each contact point's Coulomb return: pressed, where its shear spring pulls past friction times its push, it slips the
+   * excess (the closest point on the friction circle); open, its shear spring rests where it stands.
+   */
+  private slide(): void {
+    for (let k = 0; k < this.springCount; k++) {
+      const spring = this.springs[k]!;
+      if (!spring.contact || !this.touching[k]) continue;
+      const g = this.contactGap(k),
+        st = this.contactStiffness(k);
+      if (!(g[2] < 0)) {
+        this.slip[2 * k] = g[0];
+        this.slip[2 * k + 1] = g[1];
+        continue;
+      }
+      const eu = g[0] - this.slip[2 * k]!,
+        ev = g[1] - this.slip[2 * k + 1]!,
+        shear = hypot(st[0]! * eu, st[1]! * ev, 0),
+        most = -spring.contact.friction * st[2]! * g[2];
+      if (!(shear > most)) continue;
+      const excess = 1 - most / shear;
+      this.slip[2 * k] = this.slip[2 * k]! + excess * eu;
+      this.slip[2 * k + 1] = this.slip[2 * k + 1]! + excess * ev;
+    }
   }
 
   /**
@@ -1046,7 +1384,17 @@ export interface ElasticFace {
   readonly damping?: number;
   /** A ductile face's plastic moment, N m (default none: elastic). */
   readonly plasticMoment?: number;
+  /** The friction coefficient of the face once it has failed and its elements rest on each other (default 0.6). */
+  readonly friction?: number;
 }
+
+/** A face's corners, as signs along its u and v. */
+const CORNERS = [
+  [-1, -1],
+  [1, -1],
+  [1, 1],
+  [-1, 1],
+] as const;
 
 /**
  * The applied element method's springs of a face (K. Meguro and H. Tagel-Din, 2000), per axis over the spring length L:
@@ -1106,6 +1454,7 @@ export class ElasticBodies {
   private readonly place: Int32Array;
   private readonly filters: (PhysicsJoint | undefined)[] = [];
   private readonly faceCount: number;
+  private faceList: readonly ElasticFace[] = [];
   private steps = 0;
 
   /**
@@ -1167,7 +1516,39 @@ export class ElasticBodies {
         dampingRatio: face.damping ?? 0.05,
         ...(face.plasticMoment !== undefined ? { plasticMoment: face.plasticMoment } : {}),
       });
+      // Its four corners, contact points from when it fails: a quarter of its stiffness along and across each, so the
+      // elements rest on each other and rock about an edge, the support going to the corners still pressed.
+      const corner: [number, number, number, number, number, number] = [
+        stiffness[0] / 4,
+        stiffness[1] / 4,
+        stiffness[2] / 4,
+        0,
+        0,
+        0,
+      ];
+      for (const [su, sv] of CORNERS)
+        springs.push({
+          a,
+          b,
+          point: add(add([...face.point] as V3, scale(u, (su * face.sizeU) / 2)), scale(v, (sv * face.sizeV) / 2)),
+          u,
+          v,
+          normal: n,
+          stiffness: corner,
+          // Damped (by the structure) at twice critical along the normal for its reduced mass: a landing corner stays
+          // down, as a block rocking on its edge lands on the next without a bounce (Housner 1963), and across it at the
+          // face's ratio.
+          dampingRatio: face.damping ?? 0.05,
+          contact: {
+            friction: face.friction ?? 0.6,
+            mass:
+              a >= 0
+                ? (elements[b]!.mass * elements[a]!.mass) / (elements[b]!.mass + elements[a]!.mass)
+                : elements[b]!.mass,
+          },
+        });
     });
+    this.faceList = faces;
     this.structure = new ElasticStructure(elements, springs, { ...options, gravity: [0, 0, 0] });
   }
 
@@ -1177,7 +1558,20 @@ export class ElasticBodies {
     this.steps++;
     for (let i = 0; i < this.moving.length; i++) {
       const body = this.moving[i]!;
-      if (s.free(i)) continue;
+      if (s.free(i)) {
+        // An element with no face left is the rigid world's: its copy here follows its body and carries no load, so it
+        // neither runs away inside the solve (a load left on it accelerated it without end, 7.65 km/s in 4 s, and its size
+        // loosened the solve's tolerance for every element still held) nor weighs on the rest.
+        s.setLoad(i, [0, 0, 0], [0, 0, 0]);
+        s.setElement(
+          i,
+          body.worldCenterOfMass,
+          mul(body.rotation, body.inertiaFrame),
+          body.linearVelocity,
+          body.angularVelocity,
+        );
+        continue;
+      }
       // The rigid world's change of the element's motion over the step, as its load: its mass times the change of velocity,
       // its inertia (at the step's start) times the change of spin, over dt.
       const v0 = s.velocity(i),
@@ -1188,8 +1582,8 @@ export class ElasticBodies {
         e = sub(w, w0),
         local = rotate(conj(q), e),
         inertia = body.principalInertia,
-        torque = rotate(q, [inertia[0] * local[0], inertia[1] * local[1], inertia[2] * local[2]]);
-      s.setLoad(i, scale(sub(v, v0), body.mass / dt), scale(torque, 1 / dt));
+        spun = rotate(q, [inertia[0] * local[0], inertia[1] * local[1], inertia[2] * local[2]]);
+      s.setLoad(i, scale(sub(v, v0), body.mass / dt), scale(spun, 1 / dt));
     }
     s.step(dt);
     for (let i = 0; i < this.moving.length; i++) {
@@ -1203,6 +1597,38 @@ export class ElasticBodies {
       body.setRotation(rotation, false);
       body.setLinearVelocity(s.velocity(i), false);
       body.setAngularVelocity(s.spin(i), false);
+    }
+    this.part();
+  }
+
+  /**
+   * Each failed face's corners whose elements have parted (opened by a quarter of the face's shorter side, or slid half its
+   * longer side along it) leave the solve; once all four have, the rigid world's contact between the two elements is
+   * switched on, and an element left with no bond and no corner is the rigid world's alone.
+   */
+  private part(): void {
+    const s = this.structure;
+    for (let k = 0; k < this.faceList.length; k++) {
+      const spring = this.spring[k]!;
+      if (spring < 0 || s.live[spring]) continue;
+      const face = this.faceList[k]!,
+        open = Math.min(face.sizeU, face.sizeV) / 4;
+      let any = false;
+      for (let c = 1; c <= 4; c++) {
+        if (!s.touching[spring + c]) continue;
+        // The corner's place on the face (its offset and how far it has slid): past the edge of the element under it by as
+        // much as it may open, it rests on nothing (the ground runs on past the face's footprint).
+        const g = s.contactGap(spring + c),
+          [su, sv] = CORNERS[c - 1]!,
+          u = (su * face.sizeU) / 2 + g[0],
+          v = (sv * face.sizeV) / 2 + g[1],
+          beyond = face.a < 0 ? Number.POSITIVE_INFINITY : open;
+        if (g[2] > open || Math.abs(u) > face.sizeU / 2 + beyond || Math.abs(v) > face.sizeV / 2 + beyond)
+          s.untouch(spring + c);
+        else any = true;
+      }
+      const filter = this.filters[k];
+      if (!any && filter?.valid && !filter.contactsEnabled) filter.contactsEnabled = true;
     }
   }
 
@@ -1218,7 +1644,21 @@ export class ElasticBodies {
   /** Lets face k go for good: its spring leaves the solve and its elements meet by contact. */
   release(k: number): void {
     const spring = this.spring[k]!;
-    if (spring >= 0) this.structure.breakSpring(spring);
+    if (spring >= 0 && this.structure.live[spring]) {
+      // The bond gives way to its four corners as contact points: the two elements go on resting on each other in the
+      // solve, pressing and rocking and sliding under friction, but no longer pulling. The rigid world's contact between
+      // them, a step at a time and blind to the springs, held up one element's weight under a cracked joint while the
+      // spring-held wall above sank through the course below at g (1 - 1/8) and through the ground; and the springs' own
+      // force put on the bodies for the rigid step, so its contacts saw the whole load, fed a ringing wall's spring forces
+      // (far past any contact's) through those contacts back in as load, and a shattering wall gained energy.
+      const s = this.structure;
+      s.breakSpring(spring);
+      for (let c = 1; c <= 4; c++) s.touch(spring + c);
+      return;
+    }
+    // A face already released rests on its corners until they part (`part`); only a face with no spring (between two
+    // elements that do not move) hands its contact to the rigid world here.
+    if (spring >= 0) return;
     const filter = this.filters[k];
     if (filter?.valid) filter.contactsEnabled = true;
   }
@@ -1258,7 +1698,9 @@ export class ElasticBodies {
     return live * this.steps;
   }
 
-  /** The springs' state, beside the world's snapshot: give it back with {@link ElasticBodies.restoreState}. */
+  /**
+   * The springs' state, beside the world's snapshot: give it back with {@link ElasticBodies.restoreState}.
+   */
   takeState(): Float64Array {
     return this.structure.takeState();
   }

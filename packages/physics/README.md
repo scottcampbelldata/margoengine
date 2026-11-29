@@ -5888,7 +5888,11 @@ joint at a time cannot follow it. A brick wall 2.7 m high and 225 mm thick rings
 40 elements and sags under its weight within 0.1 %. A ringing wall keeps its energy, and what it loses it never gains.
 `breakSpring(k)` takes a failed face out; `free(i)` says when an element has no spring left, to be handed to the rigid
 world as a free body. `springLoad(k)` gives a face's force and torque for its stresses, and `takeState()` and
-`restoreState()` keep it for a snapshot.
+`restoreState()` keep it for a snapshot. A spring given `contact: { friction, mass }` is a contact point instead of a
+bond: out of the solve until `touch(k)` puts it in, it pushes only in compression along its normal and holds across it no
+more than friction times that push, its stiffness held to what the substep resolves for the reduced `mass`; `untouch(k)`
+takes it out, `contactGap(k)` reads how far it is pressed in (negative) or open, and `setElement(i, ...)` puts an element
+where a free body has carried it.
 
 ```ts
 import { ElasticStructure } from '@margoengine/physics/structure-elastic';
@@ -5913,8 +5917,13 @@ same time with what that changed of each element's motion as its load, and puts 
 springs come from the face itself (`faceStiffness`: the applied element method's per-axis springs over its sides and its
 spring length, centre to centre, or centre to face at the ground), its damping a ratio of critical at the structure's
 first mode (default 5 %), and a ductile face's `plasticMoment` makes it a plastic hinge. `load(k)` reads a face's force and
-torque, `release(k)` lets it go for good (its elements then meet by contact), `setScale(k, axial, bending)` softens it (a
-crack band), and `work` counts what it did.
+torque, `release(k)` lets it go for good, `setScale(k, axial, bending)` softens it (a crack band), and `work` counts what
+it did. A released face's elements go on resting on its four corners, contact points in the same solve: they press but do
+not pull, hold across by friction (`friction`, default 0.6) and let the elements rock about an edge, so a cracked wall's
+upper part stands on the course below it; once they have parted (opened a quarter of the face's shorter side, or slid off
+the element under them) the rigid world's contact takes over. A corner gives a little under load: its stiffness is held to
+what the substep resolves, its face ringing at no more than a quarter of the substep rate (0.14 mm under four courses of
+brick at 8 substeps of 60 Hz).
 
 ```ts
 import { Physics } from '@margoengine/physics';
@@ -5938,6 +5947,15 @@ for (let i = 0; i < 60; i++) {
   pier.step(1 / 60);
 }
 console.log(pier.load(0).force[1] > 0, pier.holds(0)); // true true: the base carries the pier's weight
+
+// The middle joint cracks: the top block rests on its corners, still, and does not sink.
+pier.release(1);
+const before = blocks[2].position[1];
+for (let i = 0; i < 120; i++) {
+  physics.step();
+  pier.step(1 / 60);
+}
+console.log(pier.holds(1), Math.abs(blocks[2].position[1] - before) < 1e-3); // false true
 ```
 
 ### Tides, storm surge and currents (`@margoengine/physics/surge`)

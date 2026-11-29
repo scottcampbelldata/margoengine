@@ -20357,6 +20357,19 @@ Files: `packages/physics/src/structure/elastic.ts`, `packages/physics/src/struct
   the current system and the state that makes a restored run refactor alike; the coupling to the rigid world (its step
   first, each element's change of motion over it the springs' load, the springs' poses set back), the hinge's radial return
   to |M| = M_p.
+- A released face's corners as contact points (2026-11-29): G. W. Housner, "The behavior of inverted pendulum structures
+  during earthquakes", Bull. Seismol. Soc. Am. 53 (2), 1963, 403-417: the rocking block's quarter period
+  acosh(1 / (1 - theta0 / alpha)) / p, p^2 = 3g / 4R, and its impact's kept angular speed r = 1 - 1.5 sin^2 alpha, the
+  test's closed forms; Coulomb friction's closest-point return on the friction circle, as P. Wriggers, Computational
+  Contact Mechanics, 2nd ed., Springer 2006 (ch. 5) and J. C. Simo and T. J. R. Hughes, Computational Inelasticity (1998)
+  describe the return mapping; J. Nocedal and S. J. Wright, Numerical Optimization, 2nd ed., Springer 2006 (ch. 3 and 11):
+  a backtracking line search on the residual of a Newton iteration; E. Catto, "Soft Constraints", Game Developers
+  Conference 2011, and "Solver2D" (box2d.org, 2024), as described: a contact's stiffness held to a frequency the substep
+  resolves (there 30 Hz or a quarter of the substep rate). Own: the four corner springs of a face (a quarter of its bond's
+  stiffness along and across, held to a quarter of the reduced mass times (pi / 2h)^2), stepped by their end-of-substep
+  force inside the trapezoidal step; the secant of the friction cap as a sliding corner's shear stiffness in the Newton
+  matrix; the corners' parting test; the factor's grips kept in the state so a restored world factors alike; and dropping
+  the springs' forces from the rigid step once the corners hold a cracked joint.
 
 ## physics rod plasticity (`@margoengine/physics/rod-plasticity`, SOFT-02, 2026-11-29)
 

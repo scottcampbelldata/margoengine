@@ -46,6 +46,7 @@ export interface ElasticFace {
     readonly poisson?: number;
     readonly damping?: number;
     readonly plasticMoment?: number;
+    readonly friction?: number;
 }
 
 export interface ElasticOptions {
@@ -66,6 +67,10 @@ export interface ElasticSpring {
     readonly damping?: readonly [number, number, number, number, number, number];
     readonly plasticMoment?: number;
     readonly dampingRatio?: number;
+    readonly contact?: {
+        readonly friction: number;
+        readonly mass?: number;
+    };
 }
 
 export class ElasticStructure {
@@ -76,6 +81,8 @@ export class ElasticStructure {
     readonly factored: Uint8Array;
     readonly scales: Float64Array;
     readonly plastic: Float64Array;
+    readonly touching: Uint8Array;
+    readonly slip: Float64Array;
     iterations: number;
     totalIterations: number;
     factorizations: number;
@@ -87,6 +94,9 @@ export class ElasticStructure {
     plasticTurn(k: number): [number, number];
     firstMode: number;
     breakSpring(k: number): void;
+    touch(k: number): void;
+    untouch(k: number): void;
+    contactGap(k: number): V3;
     free(i: number): boolean;
     position(i: number): V3;
     rotation(i: number): Q;
@@ -102,6 +112,7 @@ export class ElasticStructure {
         kinetic: number;
     };
     step(dt: number): void;
+    setElement(i: number, centre: readonly [number, number, number], rotation: readonly [number, number, number, number], velocity: readonly [number, number, number], spin: readonly [number, number, number]): void;
 }
 
 export interface ElasticWork {
