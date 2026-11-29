@@ -3606,8 +3606,11 @@ swarm fractions of 30 to 300 golden shiners, mean +- 2 SD; speed and spacing fro
 (polar 0.02 at 30 fish): the turn cap scaled from the bird gave a 21 BL turn; it and the attraction range (200 mm) were
 re-read from Calovi 2018 before rerunning, KB-FLOCK-FISHTURN1. The high tier now holds polar and swarm at 30 to 150 and
 milling at 70 and 150; it misses milling growing with size (KB-FLOCK-FISHMILL1, below Tunstrom's Couzin model). Tried and
-not the cause: 128 neighbours (mills at every size), Calovi's measured heading noise. Next: Wang et al. 2022's tetra model
-(1 or 2 most influential neighbours). Speed and spacing plug in at `groupMeasures.rows` (Kuruvilla et al. 2023 Dryad CSVs).
+not the cause: 128 neighbours (mills at every size), Calovi's measured heading noise. Wang et al. 2022's tetra model (2
+most influential neighbours, Calovi's kicks and wall), probed in 2D before any engine change: at its measured parameters
+it swarms at every size (milling 0.00); at a point of its Fig 8 group-size diagram (chosen, not measured) it shows the
+trend (milling 0.00, 0.08, 0.24, 0.12 at 30 to 300) and still misses 30 and 300 fish (KB-FLOCK-FISHMILL1). Not landed;
+which published model sets the bar here is Scott's call. Speed and spacing plug in at `groupMeasures.rows` (Kuruvilla et al. 2023 Dryad CSVs).
 
 ### BIO-01 Plant mechanics under wind and water (`@margoengine/physics/vegetation`, `@margoengine/scatter/plant-motion`, commits a4d123a96, f4eef9b63), owner Codex: REOPENED
 

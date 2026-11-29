@@ -140,8 +140,14 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Cause (partly found):** the interaction structure, not a parameter: with the 7 nearest the school stays polar or
   swarms at every size; with 128 neighbours (near Couzin's metric zones) it mills at every size, 0.98 of the time at 30
   fish; a measured spontaneous heading noise (Calovi 2018, 0.45 rad per kick) moves neither toward the measured trend.
-  Tunstrom et al.'s Couzin (2002) model mills more as the group grows. Next: the tetra model of Wang et al. 2022 (the 1
-  or 2 most influential neighbours, burst-and-coast kicks) as the fish high tier, checked on this data.
+  Tunstrom et al.'s Couzin (2002) model mills more as the group grows. The tetra model of Wang et al. 2022 (the 2 most
+  influential neighbours, Calovi 2018's kicks, wall and comfort length; probed in 2D, seeds 7 to 9, before any engine
+  change) does not reach it either: at its measured parameters (attraction 0.12, alignment 0.09, ranges 0.2 m, noise
+  0.45 rad) it swarms at every size (polar 0.10, 0.00, 0.00, 0.00 at 30, 70, 150, 300 fish; milling 0.00), as its own
+  Fig 7 shows for that noise; at its group-size setting (ranges 0.28 m, noise 0.2 rad) with attraction and alignment
+  0.03, a point picked from its Fig 8 phase diagram and so chosen, not measured, it gives the trend (polar 0.70, 0.23,
+  0.00, 0.00; milling 0.00, 0.08, 0.24, 0.12) and still misses 30 and 300 fish. Not landed. Left to Scott: which
+  published model and parameter set counts as the state of the art for this check.
 
 ### Fixed 2026-11-29: a GPUFlock fish could not turn inside a tank (KB-FLOCK-FISHTURN1, LIFE-04, vfx/flocking)
 
