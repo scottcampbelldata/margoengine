@@ -4073,6 +4073,38 @@ This is a complete sweep: pass 7's six items, the whole `docs/limits.md` entry c
 6. **The ground-reflected wave above the triple point carries only its positive phase.** Give it its negative phase, as the incident and normally reflected waves have.
 7. **The drag blend between front and side faces is the solver's own** ("goes as cos², an own blend"). Take the drag coefficient against the angle from a published source, or check the blend against one.
 
+## Pass 20, 2026-11-29 (`main` at d59193fb5)
+
+### SOFT-02 rods, ropes, cables, chains, second check (`@margoengine/physics/rod`, `cosserat-rod`, `wrapped-rope`, `mooring`, `rod-plasticity`; 21 commits from 3c893193c to d59193fb5), owner Claude: REOPENED on six items
+
+This is a complete sweep: pass 4's eight items, the whole `docs/limits.md` entry, every bound and its data's independence, the sources, the neighbours on `main` a film uses, and the parity bar's P7 extras. The list is complete. The lane manager's rulings apply: VIV in strong and bidirectional shear is recorded against the paper's best prediction rather than built, and discrete elastic rods are not built.
+
+**Checked.** `tests/rod.test.js`, `rod-film`, `rod-viv`, `cosserat-rod`, `loads-segments`, `mooring` and `wrapped-rope`, and `tests/coupling/rod.test.js`, `wrapped-rope`, `loads-mooring`, `strands` and `strand-workers`: 82 tests, 82 pass (2.5 minutes, on the physics package built from d59193fb5).
+
+**Pass 4 items, done.**
+1. **Framework:** a rod in a `PhysicsWorld` is stepped by `RigidSolver`, its wake state is in the snapshot, and it seeks.
+2. **Twist:** Saint-Venant torsion and a coupled bend-twist ring.
+3. **Wrapping and friction:** `WrappedRope` and `WrappedRopeSolver`, held to the capstan Atwood machine's closed form to 1e-9 and coupled both ways.
+4. **Chains and mooring:** `MooringLine`, with seabed Coulomb friction, tension only, clumps, snap and break, each against its closed form. It also matches Bergdahl et al.'s (2016) measured 33 m chain over all 30 cases with a mean error of 2.7%.
+5. **Breadth:**
+   - `rodPlasticity`, within 0.3% of the elastic-perfectly-plastic section to five times yield;
+   - `CosseratRod`, extensible and shearable, with water and air loads through the strand load hook and its added mass.
+6. **Measured VIV:** Fu et al.'s (2025) towed and sheared pipes, each held-out quantity held to the paper's own validated CFD's miss on that case.
+7. **Coded errors.**
+8. **Film:** work counts, a target shape, wind in air and a seeded sway.
+
+**P7 extras, done.** `packages/physics/README.md` has the quick start, the three.js `physics_ammo_rope` migration note and the debug view (`PhysicsDebugView`, a rod's links and joints). The example page is `examples/test-pages/rods.html`. Speed against the rival's demo waits for the quiet speed phase, as the build-phase rule defers it.
+
+**Fails points** 1 and 2, and the rule against stand-ins.
+
+**To do before it can be VERIFIED:**
+1. **One held-out VIV quantity is less accurate than the paper's CFD.** At 0.4 m/s in uniform flow, the bow is +8.7% against the CFD's −5.6%, and `rod-viv.test.js` holds it to a hand-set 10% ("the bow held to 10 %"). The other held-out quantities are held to the CFD's miss. Hold this one the same way and close it.
+2. **The mooring bounds are a ratchet.** The 33 m chain is "held to a mean of 3.5 % and 8 % each", just above the 2.7% and 7.4% reached. Bergdahl et al. (2016) compare numerical mooring codes on the same chain. Hold the line to at least the best of them per case, or to the measurement's stated ±5% reading error.
+3. **Axial added mass is overstated.** `docs/limits.md` says added mass is put on a link's mass all three ways, so along the link it is overstated by C_a ρV, in `Rod` and `CosseratRod`. This changes a chain's axial dynamics, and so its snap loads. Carry added mass across the link only, and test a line's axial ringing in water against its closed form.
+4. **`CosseratRod` converges only first order.** Bending converges as 1/links: 9.8% stiff at 20 links and 5.0% at 40 on a slender cantilever, and 8.7% short on a thick one. `Rod` converges as 1/n². Make the Cosserat tier's bending second order (for example, its bending and twisting stencil at the edge midpoints and the gravity load lumped consistently), or derive the link count each default needs for a stated accuracy and set it.
+5. **Clamps other than the root are weak.** Any clamp other than the start's `'fixed'` "turns as a joint spring in the joint passes, which holds a light link only up to about EI / l of a few links". A rod clamped at both ends, or clamped to a body, cannot reach its stiffness. Solve such clamps in the tree's solve, as the root is, and test a clamped-clamped beam against its closed form.
+6. **The drag crisis is left out.** The drag across Re 2e5 to 5e5 is "a straight line in log Re, without the crisis's dip". Large hoses, risers and piles in strong currents sit in that range. Use a measured circular-cylinder drag curve through the crisis, with its roughness dependence (Achenbach 1971; Achenbach and Heinecke 1981), with a test against it.
+
 ## Catalog gaps found
 
 - **Soft bodies cut or torn into separate bodies.** SOFT-06 (landed in `a82ff99eb`) does not cover this. What exists:
