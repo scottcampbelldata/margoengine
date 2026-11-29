@@ -6663,7 +6663,7 @@ only: no timings.
 | Any field interpolation (`@margoengine/netcode/interpolation-fields`, 2026-11-07) | Enforced: 1 to 64 numbers a field, colour 3 or 4, 2 to 65,536 snapshots, `maxPrediction` 0 to 10 s. By method: a looping `time` takes the shorter way round, so a clip must advance by under half its period between snapshots to read as forward; a clip restarted without a change of its `clip` field reads as a scrub back; across a change of clip the time holds until the new snapshot's moment; `linear`, `angle`, `color` and `step` hold past the newest snapshot, and only `hermite` and `time` run on. Not measured: no timed number. | A snapshot holds no more than two samples of a clock, so the blend cannot tell a fast clip from a backward one. | A clip can seem to hold for one snapshot interval at a change. | Send a new `clip` number on every restart; LIM-377 |
 | Adaptive render delay (`@margoengine/netcode/interpolation-delay`, 2026-11-07) | Enforced: `quantile` 0.5 to 1, `window` 16 to 65,536 arrivals, delay from `min` to `max` (default 0 to 1 s). By method: the delay covers a share of recent arrivals, so at the default 99% about one snapshot in a hundred lands late and the view holds or extrapolates; the first 8 arrivals keep `initial` as a floor; the smallest transit in the window stands for the link's fixed delay, so a clock drifting against the sender lifts the delay by the drift across the window; a change of delay shows as motion up to 25% slow or 5% fast, as a game has no silence to hide it in; a spike longer than a quarter of the window counts as a new route, and the link is measured afresh. Stand-in: proved on seeded simulated links, not a captured network trace. Not measured: no timed number. | Those are the published methods, with Moon's percentile over a far shorter window than its 10,000 packets, as a game link can change within seconds. | A late snapshot shows as a hold or a short extrapolation. A view that trails by more than `max` jumps forward. | `quantile`, `window`, `margin`, `min`, `max` and the two rates; LIM-373 |
 | WebGPU compatibility level (`@margoengine/webgl2-compat/adapter`, 2026-11-05, packages 2026-11-06) | Checked on a forced device (Chromium, RTX A6000, D3D12), not yet on a real OpenGL ES or Direct3D 11 class GPU. Runs: core (same pixels as the full level), pick, device restore, materials `createMesh` and `createInstancedMesh`, `Shadows` (same pixels as the full level, soft shadow on a floor), `VirtualShadows` with `'soft'`, `CulledInstances`, `PostStack` with `Bloom` and `Tonemap`, points with eye-dome lighting (same pixels as the full level), and over a 4x `PostStack` capture sky fog, `VolumetricFog`, water spray (2026-11-11, KB2272) and `SurfelPlugin` (2026-11-11, within 4 of 255 of the full level). | The level forbids `textureLoad` of depth texture types, `sample_index` and a plain sampler on a depth texture, two views of one texture in a dispatch, and multisampled `rgba16float` and `r32float`. The adapter rewrites depth textures that are only loaded to float types; `Shadows` and `VirtualShadows` bind their map twice, `SceneTarget` copies depth with a masked draw per sample, eye-dome lighting shades the same way and packs its depth into `rgba8unorm` in a second pass of the same draws, sky fog, the `VolumetricFog` composite and water spray draw once per sample with that sample's index as a constant and the pipeline mask writing that sample alone (`perSample` in `packages/shared/msaa.js`; four draws where the full level takes one), `Bloom` keeps each level in its own texture, surfels pack their front depth into `rgba8unorm` and add their sums in two `rg16float` targets with a resolve draw per sample, and `PostStack` captures 4x in `rg11b10ufloat`. | Accepted difference: that capture has less precision and no alpha, measured at most 2 of 255 from the full level on the Bloom and Tonemap frame, 4,066 of 16,384 bytes differing. An adapter without `rg11b10ufloat-renderable` gets a validation error at a 4x capture. Surfels at 4x, a lone `Bloom` at 4x and the sky over the `rg11b10ufloat` capture were fixed on 2026-11-11 ([known-bugs.md](known-bugs.md)). A real older GPU also has its own lower limits, which a forced run cannot show. | Install `@margoengine/webgl2-compat` instead on such a device: all of these run there. |
-| Rendering in a worker (`@margoengine/worker`, 2026-11-05) | Proved on Chromium with a real GPU: core, a control package, the stage class and the WebGL2 fallback run on a transferred canvas with no core change, and neither thread stops the other ([browser-check.mjs](../packages/worker/tests/browser-check.mjs)). Firefox and Safari have not been run. | A worker has no DOM: it cannot stop a browser default in time, and pointer lock stays on the page. | The page stops `wheel` and `contextmenu` defaults once the worker listens for them, and no other; input arrives one message later; `mount` needs a page. | `new Stage(engine)` in the worker; a page path behind `workerCanvasSupported()`. |
+| Rendering in a worker (`@margoengine/worker`, 2026-11-05) | Proved on Chromium with a real GPU: core, a control package, the stage class and the WebGL2 fallback run on a transferred canvas with no core change, and neither thread stops the other ([browser-check.mjs](../packages/worker/tests/browser-check.mjs)). Playwright Firefox 157 (2026-11-29): worker WebGL2 drawn and disposed, no WebGPU adapter in its default profile; Playwright WebKit 27.2 for Windows takes the page fallback ([browser-matrix.mjs](../packages/worker/tests/browser-matrix.mjs)). Native Safari has not been run. | A worker has no DOM: it cannot stop a browser default in time, and pointer lock stays on the page. | The page stops `wheel` and `contextmenu` defaults once the worker listens for them, and no other; input arrives one message later; `mount` needs a page. | `new Stage(engine)` in the worker; a page path behind `workerCanvasSupported()`. |
 | Picking on the WebGL2 preview (`@margoengine/webgl2-compat/pick`, 2026-11-06) | Proved in Chromium on real WebGL2: CSS pixels, depth, single and double-sided faces, hidden meshes, views, layers, a canvas left unchanged, `Picking` and `HoverHighlight` from `selection`, which answer with the mesh only and take one pick a point in `pickMany`, and React pointer handlers ([browser-check.mjs](../packages/webgl2-compat/test/preview-browser-check.mjs)). Firefox and Safari have not been run. Mesh ids up to 16,777,216, the largest whole number a 32-bit float holds. | Core's pick refuses every renderer but WebGPU's before any plugin hook, so the plugin covers `pick` and `render` on that one engine; core stays frozen. | Each pick blocks on one `readPixels` and refreshes the scene as a frame does. A plugin's `onPick` is not called, and `Picking` from `@margoengine/selection` still needs WebGPU. | `engine.pick` on WebGPU or the compatibility layer. |
 | Context restore on the WebGL2 preview (`@margoengine/webgl2-compat/restore`, 2026-11-06) | Proved in Chromium with `WEBGL_lose_context`: identical pixels after a loss, picks, geometry added during the loss, `onDeviceRestored` in each scene, and a reboot on a live context ([browser-check.mjs](../packages/webgl2-compat/test/preview-browser-check.mjs)). Firefox and Safari have not been run. `rebootDevice` waits 30,000 ms by default (`timeout`) for a lost context. | The browser decides whether a lost context returns, and the plugin must be attached before the loss, or the browser never gives it back. | Frames draw nothing during a loss. A timed-out wait reports `timeout`, and a later restore still recovers. An app that draws on demand draws again itself, from `onDeviceRestored`. | A new engine on a new canvas. |
 | XR on the WebGL2 compatibility layer (`@margoengine/webgl2-compat/xr`, 2026-11-06) | Run on real devices with stand-ins for `navigator.xr`, `XRGPUBinding` and `XRWebGLLayer`: no pixel differs from native WebGPU in either eye (Chromium, RTX A6000, [xr-browser.mjs](../packages/webgl2-compat/test/xr-browser.mjs)). No headset or phone has run it, and Firefox and Safari have not been run. | WebGL2 sessions show an `XRWebGLLayer`, whose framebuffer takes draws only, and its depth buffer cannot be filled from another texture. | One extra full-eye copy a frame, and no depth for the compositor to reproject by. The first frame that makes a compute pipeline shows nothing while the compute runtime loads. | `installXR({ framebufferScale })` to trade sharpness for speed; WebGPU where the browser has it. |
@@ -12643,11 +12643,15 @@ Review 2 water composition: Caustics tracks live Water vertex deformation, inclu
 
 - Review 3 SV2: sciviz/stream parseServerEvents rejects pending byte reads with the exact AbortSignal reason even when an input AsyncIterable next or return remains pending. Early closure requests input return once; cancellation cannot force arbitrary caller-owned work to finish. Normal input exhaustion and SSE framing remain unchanged. Regression: packages/sciviz/tests/stream.test.js.
 
+## Brotli decoding (`@margoengine/decoders/brotli`, 2026-11-29)
+
+Whole-stream (`decodeBrotli`, RFC 7932) and streaming (`decodeBrotliStream`, an async iterator with `signal`) decode, large-window streams (`largeWindow`, RFC 9841 section 6, off by default), raw prefix and RFC 9841 shared dictionaries (`dictionary`, `parseSharedDictionary`) and RFC 9842 dictionary-compressed Brotli (`decodeDCB`, `decodeDCBStream`, SHA-256 checked). By method: distances above 2^53 are not exact in JavaScript numbers and no allocatable window reaches them, so a WBITS above 53 decodes only streams whose distances stay below 2^53. The entry is 70,848 B gzip with the static dictionary (67,508 B before the streaming and dictionary features).
+
 ## AVIF still images (batch 203 job 4)
 
 `@margoengine/decoders/avif` provides AVIFDecoder/decodeAVIF; /image dispatches lazily. The Margo-authored Rust SIMD decoder supports independent intra AV1 images, 8/10/12-bit 420/422/444 and monochrome, palettes, intra copy, grain, filters/restoration/superres, grids/identity, alpha/premultiplication and ordered clap/irot/imir. A 'prem' reference must name exactly the primary item's one alpha auxiliary item; any other 'prem' reference rejects as invalid. Output is straight RGBA8 by default or normalized RGBA16, retaining source bitDepth, CICP and ICC. ICC is metadata; output remains in the source encoded color space and has no automatic display profile or HDR tone map. RGB CICP matrices 0/1/2/4-14 are interpreted by H.273, with 2 defaulting to BT.601; derived systems require declared primaries/transfer. Reserved codes reject.
 
-Defaults: maxPixels 2^26 per item, maxMemory 512 MiB (configurable through 1 GiB), workerLimit hardware concurrency capped at four (1-16), timeout 10 s plus 4 s/MiB. A conservative 128 bytes per padded luma sample bounds codec workspace before allocation; item/grid output also consumes the budget. The Wasm memory ceiling is 1 GiB. Input transfer defaults false. Aborting or disposing terminates the worker's active decode; later use creates a new worker. No core or stage code changes. Inter-frame/animated/progressive/layered streams, large-scale tile lists, protected/external items and derived tone-map/sample-transform items reject explicitly. These are outside the coordinator's independent intra still-image scope.
+Defaults: maxPixels 2^26 per item, maxMemory 512 MiB (configurable through 1 GiB), workerLimit hardware concurrency capped at four (1-16), timeout 10 s plus 4 s/MiB. A conservative 128 bytes per padded luma sample bounds codec workspace before allocation; item/grid output also consumes the budget. The Wasm memory ceiling is 1 GiB. Input transfer defaults false. Aborting or disposing terminates the worker's active decode; later use creates a new worker. No core or stage code changes. Inter-frame/animated/progressive/layered streams, large-scale tile lists, protected/external items and derived tone-map/sample-transform items reject explicitly. These are outside the coordinator's independent intra still-image scope. Short of the best web AVIF decoders (browsers, libavif and dav1d builds), 2026-11-29: image sequences (avis), operating points (a1op), layer selection (lsel, a1lx), gain maps and sample transforms; still images only.
 
 Evidence: 16 independently decoded files, 14,828,077 exact native/Wasm YUV samples; 912 inverse-transform contracts; real container/alpha/ICC/transform references; 4,762,292 exact GPU bytes per backend. RGB interpolation/rounding allows the declared per-file one/two 8-bit levels (zero for alpha), without changing normative YUV pixels. No universal conformance or speed claim.
 
@@ -16741,13 +16745,18 @@ The optional seakeeping entry is 24,518 B gzip with a 25,254 B ceiling. Core and
   the velocities the rows were made from, the reaction takes from the hull what the rows give the wake, to rounding
   (5e-12 J of 1,689 J in `coupling/seakeeping.test.js`). The rigid step then differs from that work by
   F² dt² / (2 m) a step, 0.45% of the work in the test, because the force is taken at the start of the step. The
-  matched couplings below solve the midpoint and close it exactly. The reaction covers forward motion through the
-  water and heave; roll and pitch are being added (KB-LOADS-WAKEWORK). It is off by default: the default sea patch
-  also carries sway and yaw pressure and the waves of other sources, which the reaction does not. With the reaction
-  on, leave the wake out of the sea's `patches`. It reads the default `wakeHeight` field of one periodic
-  `WakeSolver` on the same grid, cell and 60 Hz clock, and uses the world's gravity as the wake does. It does not
-  pair with `pointAdvance` or a `FiniteQuayWake`. Each step costs one stamping of the rows per hull velocity, plus
-  one inverse transform each when `submergedAdvance` is set.
+  matched couplings below solve the midpoint and close it exactly. The reaction covers every velocity the rows are made
+  from: forward motion through the water, heave, roll and pitch (torques about world x and z at the centre of mass;
+  with all four free the test closes 1,304.847 J to 2e-12 J). Sway and yaw make no rows, so they give the wake
+  nothing and take no reaction. It is off by default, for three reasons. The default sea patch also pushes the hull
+  in sway and yaw with the wake's surface slope and with the waves of other sources (another hull, rain), which the
+  reaction does not return. The reaction needs the receiving wake's grid, which the hull cannot know by default. It
+  does not pair with `pointAdvance` or a `FiniteQuayWake`. With the reaction on, leave the wake out of the sea's `patches`. It reads the default `wakeHeight` field of one periodic
+  `WakeSolver` on the same grid, cell and 60 Hz clock, and uses the world's gravity as the wake does. Each step costs one stamping of the rows per hull velocity, plus
+  one inverse transform each when `submergedAdvance` is set. The hull's own gravity (default 9.81 m/s², the rigid
+  kernel's) is not the world's default 9.80665 m/s² that the wake uses
+  ([known bug PA-08](known-bugs.md#open-2026-11-29-a-worlds-gravity-does-not-reach-its-rigid-bodies-and-its-default-differs-from-the-kernels-pa-08-physics-world)).
+  The optional seakeeping entry measures 153,294 B minified and 55,694 B gzip with the reaction (2026-11-29), under a 57,365 B ceiling.
 
 ### Matched hull wake work (SEA-12)
 
@@ -17962,6 +17971,102 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-11-29: printing a live body walked the whole world memory; a failed assert on one grew to 189 GB (KB-PHYS-INSPECT1, physics kernel binding)
+
+- **Repro:** `util.inspect(body, {depth: 1000, maxArrayLength: Infinity, customInspect: false})`, the options a failed
+  `assert.equal` prints with, of any body of a `Physics` world: 86,863,864 characters for one box. On 2026-11-29 a run of
+  `packages/react/tests/physics-rival.test.js` against a stale react build (the binding before RigidBody forwarded its
+  `ref`, 4bc89a5a19) failed `assert.equal(ref.current, ready)`; node:assert then printed the body and diffed it line by
+  line, which reached about 189 GB of commit at about 2.5 GB a second and closed another lane's render browser.
+- **Cause:** two causes together. The test ran against a react build older than its source. And `KernelWorld` kept its
+  view of the world memory (`bound`, the Wasm memory's ArrayBuffer, and `views`, the column arrays over it) in
+  TypeScript `private` fields, which are plain enumerable properties at run time, so every inspect, `console.log` and
+  assert diff reached them through `body.owner.world` and printed every byte.
+- **Fix:** `packages/physics/src/kernel.ts` keeps both in true `#` private fields, which no inspect walks; no other
+  code read them, and nothing else changes.
+- **Regression:** `packages/physics/tests/kernel-inspect.test.js`, "a live body, with its world, prints under 100 KB
+  with the options a failed assert uses" (86,863,864 characters before the fix).
+
+### Fixed 2026-11-29: AV1 uvlc stopped at 32 zeros and left the rest of the code unread (KB-DECODERS-UVLC1, decoders)
+
+- **Repro:** an AV1 header with a `uvlc` field of 32 or 40 leading zeros, then more fields.
+- **Cause:** the loop returned 2^32 - 1 at the 32nd zero without reading the remaining zeros and the 1 bit, so every later field was read from the wrong bit; the AV1 specification reads every zero up to the 1 bit.
+- **Fix:** `packages/decoders/native/avif/src/bits.rs` counts to the 1 bit and returns 2^32 - 1 from 32 zeros on.
+- **Regression:** `bits::tests::uvlc_reads_every_leading_zero_up_to_the_one`.
+
+### Fixed 2026-11-29: AV1 golomb accepted a code of length 21 (KB-DECODERS-GOLOMB1, decoders)
+
+- **Repro:** coefficient golomb bits with 20 leading zeros, then a 1.
+- **Cause:** the loop refused only the 21st zero; the specification requires `golomb_length_bit` to be 1 when the length reaches 20.
+- **Fix:** `native/avif/src/entropy.rs` refuses the 20th zero as invalid.
+- **Regression:** `entropy::golomb_tests::golomb_length_stops_at_20`.
+
+### Fixed 2026-11-29: AVIF accepted sRGB/identity 4:4:4 in profiles that forbid it (KB-DECODERS-SRGB444, decoders)
+
+- **Repro:** an AV1 sequence header of profile 0 (or 8- or 10-bit profile 2) with BT.709 primaries, sRGB transfer and the identity matrix.
+- **Cause:** that colour triple forces 4:4:4, which `seq_profile` allows only in profile 1 and 12-bit profile 2.
+- **Fix:** `native/avif/src/sequence.rs` returns invalid there.
+- **Regression:** `sequence::tests::srgb_identity_needs_a_profile_that_allows_444`.
+
+### Fixed 2026-11-29: an empty AVIF input gave a misleading error (KB-DECODERS-AVIFEMPTY1, decoders)
+
+- **Repro:** decode a zero-length `Uint8Array` as AVIF.
+- **Cause:** `avif_alloc` refuses 0 bytes, and the error said the allocation failed and to reduce the image size.
+- **Fix:** `src/avif-codec.ts` throws "AVIF input is empty; pass the bytes of an .avif file" first.
+- **Regression:** `packages/decoders/tests/avif.test.js`, "an empty AVIF input says it is empty (KB-DECODERS-AVIFEMPTY1)".
+
+### Fixed 2026-11-29: a Brotli metadata meta-block allocated its declared size before checking the input (KB-DECODERS-BROTLIMETA1, decoders)
+
+- **Repro:** a 10-byte Brotli stream declaring 16 MiB of metadata allocated 16 MiB.
+- **Cause:** the skip copied into `new Uint8Array(skip)`.
+- **Fix:** `Bits.copy(null, ...)` checks the length against the input and skips without allocating.
+- **Regression:** `packages/decoders/tests/brotli.test.js`, "a metadata meta-block is skipped in place, never allocated (KB-DECODERS-BROTLIMETA1)".
+
+### Open 2026-11-29: the end-pose lock projection runs to its iterate cap on exact paths that cannot close, about 36 times the work (KB-PHYS-LOCKSTALL1, DYN-03, physics kernel)
+
+- **Repro:** `packages/physics/kernel/tests/stability.rs` `a_web_of_joints_stays_in_the_numbers`: seed 1 took 0.72 to 0.80 s
+  at 2a9a956ebd and 24 to 28 s at 59be68b769; seeds 1 to 4 took 2.3 s and now take about 299 s, so the test runs about an
+  hour against 67 s. Work counts on seed 1 (deterministic, counters in a copy of the kernel): `refresh_joints` 69,544 to
+  2,487,907 calls, Newton solves 0 to 1,609,544, projection iterates 0 to 593,883, backtrack passes 0 to 2,198,293, with the
+  substep count about the same (32,772 against 30,759). `project_locks` takes 22.9 s of the 24.1 s.
+- **Cause:** `project_to` (`kernel/src/joints.rs`, KB2161's end-pose lock projection, 59be68b769) runs up to
+  `LOCK_ITERATIONS` (24) Gauss-Newton iterates for each of its two stages and stops early only when every path's widest gap
+  is at or under `LOCK_CLOSED` (1e-6). Each iterate refreshes every joint of the window, and each of up to 8 backtrack
+  passes refreshes it again. The web holds gaps of metres by design (kinematic drivers, sliders), so its exact paths never
+  close and each substep pays about 81 to 84 window refreshes against about 2 before. KB-PHYS-LOCKGRIDSLOW1 (3412063fb5)
+  fixed the same for loose loop paths only. Not a cause: KB-PHYS-CCDKNOCK2 stages 1a and 1b (52836a750b, 7881f56bee) give
+  the same work counts and output as their parent.
+- **Needed to close:** a path stops when an iterate fails to shrink its gap (a stall test, or a backtrack that runs out),
+  and only the paths that moved are refreshed, with a work-count test under the kernel's `counts` feature and the KB2161
+  chain tests held. It touches `joints.rs`, where KB-PHYS-SARRUSLOOP1 and KB-PHYS-SPINBIAS1 work is held (DYN-03 note).
+
+### Corrected 2026-11-29: a contact filter that accepts every pair does not change the simulation; only the world's hash moves (KB-PHYS-FILTERPATH1, DYN-01, physics kernel)
+
+- **Repro as filed:** two `new Physics` worlds of 100 boxes resting on a floor, stepped 120 times, one with no
+  `contactFilter` and one with `contactFilter: () => true`: kernel hash 1666190878 against 3777800039.
+- **What is true:** every box's position, rotation, linear and angular velocity and sleep state is the same to the bit in
+  both worlds (measured on boxes resting and falling, 120 and 600 steps, in Node through `Physics`, and natively). The two
+  `world.hash` values differ only by the header's `filtering` word: set that word on the unfiltered world and its hash
+  equals the filtered world's. The state hash covers the world's settings, as it covers gravity, so a world with a filter
+  set hashes apart from one without, whatever the filter answers.
+- **Cause of the report:** the filed cause (asked pairs leave the threadable narrow-phase run, `narrow.rs` `threadable`,
+  and round differently) does not hold: the asked pairs are found after that run, on the world, through the same
+  `narrow_pair`, and nothing they write is read by another pair's narrow phase, so the result is the same.
+- **Regression:** `packages/physics/kernel/tests/filter_path.rs` (100 boxes, 120 steps: every body bit for bit with and
+  without a yes filter, the hashes apart, and equal once the unfiltered world's `filtering` word is set). A recording that
+  compares hashes across a filter being set or not should compare body state, or keep one setting for the whole shot
+  (`keepPairFilter` in `@margoengine/react/physics` does).
+### Fixed 2026-11-29: hiding a WFC template's root hid every tile assembled from it (KB-WFC-HIDDENTEMPLATE1, wfc assemble)
+
+- **Repro (before):** load a tile model, set `model.root.visible = false` to keep the template out of view, then
+  `assembleWFC(engine, dims, grid, variants, [model])`: no tile draws (`engine.store.visible` 0 for every placed mesh).
+- **Cause:** `assembleWFC` copied each template node's `visible`, the root's included, so every tile's copy of the
+  root was hidden and core hides a hidden node's whole subtree (`packages/wfc/src/assemble.ts`).
+- **Fix:** the copy of a template root is always shown; inner nodes keep their own visibility, and `assembly.root`
+  hides the whole assembly.
+- **Regression:** `packages/wfc/test/assemble.test.js`, "a hidden template root leaves its tiles shown and a hidden
+  inner node stays hidden", and the hierarchy test's drawn-row checks.
+
 ### Fixed 2026-11-29: RigidBody dropped castShadow, receiveShadow and layers instead of passing them to its mesh (KB-REACT-RBMESHPROPS1, react)
 
 - **Repro:** `<RigidBody castShadow receiveShadow layers={2}><Mesh .../></RigidBody>`: the mesh neither casts nor
@@ -17971,27 +18076,30 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Regression:** `packages/react/tests/physics-rival.test.js`, "RigidBody passes castShadow, receiveShadow and layers
   to its mesh".
 
-### Open 2026-11-29: ecs relation queries have no negated or optional pair terms and no wildcard over relations (KB-ECS-RELQUERY1, ecs relation-query)
+### Fixed 2026-11-29: ecs relation queries had no negated or optional pair terms and no wildcard over relations (KB-ECS-RELQUERY1, ecs relation-query)
 
 - **Repro:** "ships with a position that are docked nowhere" or "entities with any pair targeting `station`, whatever
-  the relation" cannot be written as one `RelationQuery`: every `relations` term is required and names one `Relation`.
-- **Cause:** `RelationQueryTerms` (`packages/ecs/src/relation-query.ts`) has `with`, `without` and `optional` for
-  source components only. bitECS 0.4, the most used specialised web ECS with relations, queries `Not(Pair(R, *))`,
-  optional terms and `Pair(Wildcard, target)`. A match needs `withoutRelations` and `optionalRelations` terms (an
-  optional term giving target 0xffffffff and rows of -1 when absent) and a relation wildcard over the world's
-  relations, keeping the same product, recheck and nesting rules.
+  the relation" could not be written as one `RelationQuery`: every `relations` term was required and named one
+  `Relation`.
+- **Cause:** `RelationQueryTerms` (`packages/ecs/src/relation-query.ts`) had `with`, `without` and `optional` for
+  source components only; bitECS 0.4 and Flecs query `Not(Pair(R, *))`, optional terms and `Pair(Wildcard, target)`.
+- **Fix:** `withoutRelations` and `optionalRelations` terms (an absent optional pair gives `NO_TARGET` and rows -1), a
+  `relation: '*'` wildcard over `worldRelations(world)`, sources from `with` when no pair term is required, and a
+  `relations` argument to `forEach`. Regression: `packages/ecs/test/relation-query.test.js` "negated and optional
+  pair terms and the relation wildcard".
 
-### Open 2026-11-29: xr ar-extra has no route for the WebXR marker tracking draft's discovered markers (KB-XR-MARKERS1, xr ar-extra)
+### Fixed 2026-11-29: xr ar-extra had no route for the WebXR marker tracking draft's discovered markers (KB-XR-MARKERS1, xr ar-extra)
 
-- **Repro:** a session with the marker tracking draft (https://github.com/immersive-web/marker-tracking, started
-  December 2025) reports markers it finds itself through `frame.getMarkerTrackingResults()`, each with a `marker`
-  (`markerSpace`, `payloadString`, `extent`) and a `trackingState`, and adds `session.markerTrackingActive`,
-  `pauseMarkerTracking()` and `resumeMarkerTracking()`. `ImageTracking` reads only `getImageTrackingResults()`, so
-  such a session gives no observations, and nothing exposes a marker's payload or extent or pauses tracking.
-- **Cause:** `packages/xr/src/ar-extra.ts` was written against the image tracking module (targets given at session
-  start). Both drafts name the feature `'marker-tracking'`, so `imageTrackingSessionOptions` cannot tell which one a
-  browser grants. A match needs a `MarkerTracking` tracker with copied markers (pose, payload, extent, state), pause
-  and resume, the same lifetime rules as `ImageTracking`, and a way to tell the two modules apart.
+- **Repro:** a session with the marker tracking module (https://github.com/immersive-web/marker-tracking) reports
+  markers it finds itself through `frame.getMarkerTrackingResults()` and adds `markerTrackingActive`,
+  `pauseMarkerTracking()` and `resumeMarkerTracking()`; `ImageTracking` read only `getImageTrackingResults()`, so such
+  a session gave no observations, and nothing exposed a marker's payload or extent or paused tracking.
+- **Cause:** `packages/xr/src/ar-extra.ts` was written against the image tracking module only, and both modules use
+  the feature name `'marker-tracking'`.
+- **Fix:** `MarkerTracking` (copied pose, payload, extent and state; `pause`, `resume`, `active`; the `ImageTracking`
+  lifetime rules), `markerTrackingSessionOptions()` and `trackingModule(session)`, which tells the modules apart by
+  their session members; each tracker refuses the other module's session. Regression:
+  `packages/xr/tests/ar-extra.test.js` "marker tracking module".
 
 ### Fixed 2026-11-29: image trackability on Chrome's shipped image tracking threw `unsupported` (KB-XR-IMAGESCORES1, xr ar-extra)
 
@@ -18004,13 +18112,14 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Regression:** `packages/xr/tests/ar-extra.test.js`, "image observations and scores use the legacy native module",
   which gives the stand-in session `getTrackedImageScores`.
 
-### Open 2026-11-29: ecs object fields hold only strong references, with no weak-reference field (KB-ECS-WEAKFIELD1, ecs objects)
+### Fixed 2026-11-29: ecs object fields held only strong references, with no weak-reference field (KB-ECS-WEAKFIELD1, ecs objects)
 
-- **Repro:** `new ObjectComponent(world, {cache: objectField()})` keeps every stored object alive for as long as its row
-  lives; there is no field kind that lets the garbage collector take the value and read back `undefined` after.
-- **Cause:** `objectField` is the one value field kind (`packages/ecs/src/objects.ts`). Becsy, the most complete
-  specialised web ECS, also offers `Type.weakObject`, a field holding a `WeakRef`; a match needs a `weakObjectField()`
-  that stores a `WeakRef` per row, reads through `deref()`, and keeps the same atomic add, row move and touch rules.
+- **Repro:** `new ObjectComponent(world, {cache: objectField()})` kept every stored object alive for as long as its row
+  lived; no field kind let the garbage collector take the value and read back `undefined` after.
+- **Cause:** `objectField` was the one value field kind (`packages/ecs/src/objects.ts`); Becsy offers `Type.weakObject`.
+- **Fix:** `weakObjectField()` stores a `WeakRef` per row in a column that reads through `deref()`, checks values
+  (objects, functions, unregistered symbols, `undefined`) on add, factory and direct write, and keeps the atomic add,
+  row move and touch rules. Regression: `packages/ecs/test/objects.test.js` "weak object fields hold a WeakRef per row".
 
 ### Fixed 2026-11-29: AVIF iloc extents with zero-width fields allocated 24 bytes per extent (KB-DECODERS-ILOCMEM1, decoders)
 
@@ -18077,6 +18186,18 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Fix:** `valueKey` leaves `userData` out at any depth; it is set on the live collider.
 - **Regression:** `packages/react/tests/physics-props.test.js`, "a collider userData with a cycle mounts, keeps its
   identity and follows the prop in place".
+
+### Open 2026-11-29: Above the Treeline firs do not read apart from their neighbours (KB-TREELINE-TREESEP1, biomes/scatter look)
+
+- **Repro:** `node tools/shot/cli.mjs examples/showcase-films/above-the-treeline.shot.json --stills --out <dir>` (RTX
+  A6000, WebGPU) with `MARGO_ASSET_LIBRARY` set; the `meadow`, `shallow` and `climb` stills. Crowns are dark (meadow
+  dark-foliage luma 40.1 of 255) with little difference between the near and far trees of a stand, where photographs of
+  subalpine fir show a bright side, a deep shaded side and each spire apart.
+- **Cause:** not found. Ruled out as the fix: the shading normals alone (`crownNormals` at 0.5 and 1 brightens the
+  crowns and flattens them, spread 21.9 to 20.0 and 18.3, and leaves distant firs almost unchanged). Not yet tested:
+  how much of the foliage the sun's shadows cover, scatter's `clusters` normal (0.6 on `BiomeView` foliage) over the
+  mesh normal, sky reflection on normals that face sideways, and aerial perspective between stands (the film sets its
+  fog fields).
 
 ### Fixed 2026-11-29: the biomes shadows check counted sky pixels as ground (KB-BIOMES-SHADOWSLIT1, biomes test)
 
@@ -18587,6 +18708,30 @@ both registry mirrors and the snapshot fingerprint.
   but not what the surface under it does, so the allowance hid real shimmer and is reverted with its guards and the
   shot tool's `nextReactive` (0134142e0f, 469a78778f). Rail-line reads 0.62 / 1.71 again. Open: find why the rail-line
   surfaces shimmer with the fire off (whole frame, not only under the effects), in the owning package.
+- **Rail-line shimmerMoving, fire off, part 1 (fixed 2026-11-29, headless look and shot tool): the camera's parallax
+  trails.** On the fire-off mid probe 9,359 of the 11,088 off pixels lie within 4 px of a motion step over 0.5 px (off
+  rate 0.31 percent away from steps, 1.2 to 8.1 percent beside them, rising with the step), in 2 to 5 px bands on the
+  inner side of each trunk: the trailing side, as the camera runs down the line. A profile across the trunk at x 1680 to
+  1725, y 380 to 390: the trunk (22 m) moves 14.6 px a frame, the forest behind it (200 m) 2 px, and both sides of the
+  trunk ramp over 7 px, the 6 px of relative travel a 180 degree shutter smears; a TAA ghost would leave a tail on one
+  side only, and there is none. So the render is right: the trail is motion blur, the leading side's is left out as
+  covered by the forward-backward test, and the trailing side's was counted because `blurReach` took only surfaces the
+  engine moves other than the camera as movers. Letting every surface be a mover without depth was tried and refused:
+  of the 27,412 pixels it newly left out, 8,313 lay on the near side of a step and 3,183 on no step (a far surface's
+  trail over a near edge, a slope along itself). The fix is the reconstruction filter's depth test: with
+  `MovingFrames.distance` and `nextDistance` (the shot tool's `probes/<name>.distance.f32` and `next-distance.f32`), a
+  surface the camera alone moves smears only over a surface at least `PARALLAX_STEP` (1.25) times as far. Without the
+  distance nothing changes. Fire-off rail-line: early 0.921 to 0.794 percent, mid 1.359 to 0.645 (blurred 56,751 to
+  71,559, all far-side trail). Regression: `packages/headless/tests/look-clean.test.js` ("T4 shimmerMoving leaves out the
+  trail a near trunk smears over a far background by the camera`s parallax alone, given the distance", with guards: a
+  flash 6 px past the trail, the trunk's front where the forest would reach it, a 1.14 times slope, a flat pan).
+- **Rail-line shimmerMoving, fire off, part 2 (open):** what is left still fails (0.794 / 0.645, bound 0.5). Early: 3,133
+  of 7,284 off pixels at 10 to 30 m, mostly the roadside grass at x 470 to 610, y 600 to 655, whose engine velocity
+  differs from the camera's warp by 0.25 to 0.5 px (under the half pixel `animatedAt` takes as swaying) on thin blades
+  over dark ground; the grass's own velocity pass exists (`ScatterVelocity`). Mid: 1,654 of 4,426 beyond 300 m (far
+  canopy against the sky) and the near crown at the top left. Next: whether a blade's sub-pixel sway or its coverage
+  changes beyond that sway. Also to weigh: the sway reach (`moving` 1) has no depth test either, so with the distance
+  it could refuse a far swaying surface's trail over a nearer one (a stricter check, not done here).
 - **Rail-line penumbra mid (traced, 2026-11-29):** the fresh render finds 1,699 interior pixels of penumbra ground
   (bound needs 2,055). Plants cover 87,848 of the 98,853 penumbra pixels; the 11,005 on the ground are mostly far
   (median nearness 225 of 255 at scale 2,000 m: about 250 m), where a 20 m tree's penumbra is about 0.2 m wide, under a
@@ -22511,6 +22656,20 @@ checks the retained stations of a sheer hull and exact agreement of the native a
 - **Margo, 2026-11-29:** the tracer's error now names the loss ("lost its GPU device during the render (unknown: The
   WebGL2 context was lost)"), as the device's lost info gives it, so a matrix row says why without page logging.
   Regression: `packages/voxel-pathtracer/tests/tracer.test.js` ("a render whose device is lost names why").
+- **Regression fixed, 2026-11-29 (lane A):** the waits were timed in the WebKit page by wrapping every WebGL2 call.
+  Reading the status on every framebuffer again, with the cached answer still returned, passes: the read itself, not
+  its value, matters. With one read per signature only two calls waited long: a 476 ms status read, then a
+  `getQueryParameter` (the census query poll) that returned after 15,000 ms with the context lost, about 25 s of
+  draw-time compiles queued behind it in 0.5 s. A `gl.flush()` in place of the read still lost it: only a wait splits
+  the queue. The layer now paces itself (`CompatDevice.waited` and `pacePass`): every waiting call it makes (a status
+  read, a query poll, its own pacing read) is timed, one over 250 ms sets a budget of one render pass, so the layer
+  waits once as each pass begins and no wait holds more than one pass's compile (4.3, 3.0, 5.7, 3.8, 2.1 s measured),
+  and 64 short waits in a row double the budget back to no pacing. A fast device never waits 250 ms, so it never
+  paces and keeps FBSTATUS1's reads. The WebKit row passes 2 of 2 (from 10 of 10 lost). Pass counts measured on cheap
+  passes did not work (a budget of 9 passes, from 7 passes in 746 ms, waited 15 s), nor did doubling after every short
+  wait. Still open, below Margo: one compile alone past 15 s (12.7 s seen with 40 busy threads).
+  Regression: `packages/webgl2-compat/test/framebuffer-status.test.js` ("a slow wait makes the layer wait after every
+  pass, short waits stop it, a fast device never paces").
 
 ### Open (below Margo) 2026-11-27: on WebKit's Windows build the WebGL2 layer copies unpremultiplied ImageBitmaps wrong (KB-WEBKIT-BITMAPALPHA1, browser; webgl2-compat)
 
@@ -22887,7 +23046,26 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   overflow. `packages/physics/tests/coupling/loads-swim-actuators.test.js` checks paired water and body impulses
   against the unshifted swimmer and verifies exact replay.
 
-### Open 2026-11-27: the ordinary hull wake pressure and projected volume do different work (KB-LOADS-WAKEWORK, physics loads)
+### Open 2026-11-29: a world's gravity does not reach its rigid bodies, and its default differs from the kernel's (PA-08, physics world)
+
+- **Repro:** `new PhysicsWorld({gravity: [0, -1, 0]})` with a `RigidSolver` over a `Physics` and one free 1 kg
+  sphere: after 60 ticks at 60 Hz the body falls at 9.81 m/s, not 1 m/s. With no option at all, the world's
+  gravity is 9.80665 m/s² while the body falls at 9.81 m/s².
+- **Cause:** Two faults. The worse one: `RigidSolver` (`packages/physics/src/world/solvers/rigid.ts`) never
+  passes the world's gravity to the kernel, so a gravity the user sets on the world moves the solvers that read
+  `host.gravity` (the wake, the sprays and 60-odd others) and leaves every rigid body at the gravity of its
+  `Physics`. The other: `PhysicsWorld` defaults to 9.80665 (`world.ts`), while `DEFAULT_GRAVITY` in
+  `@margoengine/math/gravity` (the engine's one default), the rigid kernel, `SpectralSea` and the hydrostatics
+  in `seakeeping/wetted.ts` use 9.81. Coupled parts then disagree by 0.03 percent: a hull weighs and floats at
+  9.81 while its wake weighs its water at 9.80665. The hull's wake `reaction` is unaffected, because it uses the
+  wake's gravity (`coupling/seakeeping.test.js`, the 3.72 m/s² case).
+- **Route to the fix:** `PhysicsWorld` defaults to `DEFAULT_GRAVITY`, and `RigidSolver` sets the kernel's gravity
+  from the world when it is added (refusing a `Physics` given a different one). `HullSolver` and `SpectralSea`
+  then default to the world's. This moves replay hashes and expected values in most world tests, so it lands as
+  one cross-package piece.
+- **Workaround:** give the `Physics`, the world, the sea and the hull the same `gravity`.
+
+### Fixed 2026-11-29: the ordinary hull wake pressure and projected volume do different work (KB-LOADS-WAKEWORK, physics loads)
 
 - **Repro:** In a periodic 48 × 32 finite-depth wake, drive a 2 × 1 × 1 m box (draft 0.5 m) at 1.25 m/s.
   Over 60 ticks the free rigid hull lost 451.938 J while the wake gained 226.089 J with feedback enabled.
@@ -22900,9 +23078,12 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   source operators, the exact reverse of the rows, for forward motion and heave. In
   `packages/physics/tests/coupling/seakeeping.test.js` ("HullSolver wake reaction takes from the hull what its
   rows give the wake") the wake gains 1,688.970 J and the reaction takes 1,688.970 J (5e-12 J apart) with the
-  surface source, and 1,252.291 J both ways with the depth-banded source. Still open: the roll and pitch torques,
-  and the default path (a sea patch), which keeps the old pressure because it also carries sway, yaw and other
-  sources' waves ([limits](limits.md#hull-wake-reaction-sea-12-sea-04)).
+  surface source, and 1,252.291 J both ways with the depth-banded source.
+- **Fixed 2026-11-29 (P11):** the reaction also returns the roll and pitch torques, so it covers every velocity
+  the rows are made from. With surge, heave, roll and pitch free and the depth-banded source, the wake gains
+  1,304.847 J and the reaction takes 1,304.847 J (2e-12 J apart); the same test closes under a world gravity of
+  3.72 m/s². The option stays off by default, and the sea-patch path keeps its pressure, an accepted difference
+  with its reasons in [limits](limits.md#hull-wake-reaction-sea-12-sea-04).
 
 ### Fixed 2026-11-27: reindexing hull triangles reversed wet section segments (KB-LOADS-STRIPWINDING)
 
@@ -36513,10 +36694,18 @@ Fixed 2026-11-11 (bug sweep L3b, KB1843): the gathers are now scatter as gather 
 
 ## README examples
 
-### README examples still need matching inputs and repairs
+### Fixed 2026-11-29: README examples still need matching inputs and repairs (KB1867b, README runner)
 
-**Status:** open. The one listed example, the ragdoll's get-up, is owned by people (it needs get-up clips on a
-humanoid rig); the runner has nothing of its own left on the list.
+**Status:** fixed 2026-11-29. The last listed example, the ragdoll's get-up, runs: the runner's original test
+figure (`scripts/support/readme-humanoid.mjs`) is also served as `hero.glb`, Godot-named, with hand-keyed
+`GetUpFromBack` and `GetUpFromFront` clips (sit up and draw the feet in; push up to the knees; crouch; stand).
+`scripts/support/readme-run-known.json` is empty. The runner only loads the page, so the get-up the example
+starts after 2 s is checked by `packages/ragdoll/tests/getup-readme-hero.test.js`: thrown backward the figure
+lies face up and fits `GetUpFromBack` within 0.42 rad (2.72 rad for the other clip), thrown forward it fits
+`GetUpFromFront` within 0.15 rad, and either way it ends in Idle with the hips 0.95 m up. Before the fix the
+example failed with "Unknown animator clip GetUpFromBack". The two XR examples stay skipped for hardware
+(`scripts/support/readme-run-skip.json`: an AR headset or phone with hit testing, a body-tracking headset).
+The history below is kept as it was.
 
 - **What:** `npm run check:readme-run`, a step of `check:merge` since 2026-11-07, ran 641 of 767 examples that day (RTX A6000,
   Chromium). The other 126 went into `scripts/support/readme-run-known.json`; 101 are left there, each with its error. The voxel-pathtracer introduction now builds a complete generated model instead of fetching an absent raw array; its package regression executes the actual scene setup and the browser runner checks capture. A new failure fails the step, and
