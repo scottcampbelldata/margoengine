@@ -79,6 +79,66 @@ Input events arrive on `received.canvas`, as plain events with the values of the
 - `mount` from `@margoengine/stage` builds its canvas in a page. In a worker create the engine and pass it to `new Stage(engine)`.
 - Input reaches the worker one message later, and a worker stuck in a long task reads it when the task ends.
 
+## One scene, worker or page (`@margoengine/worker/auto`)
+
+`runScene(canvas, moduleURL, options)` runs a scene module in a worker when the browser can draw there, and on the
+page when it cannot, with the same code either way. The module exports `createScene(context)`; there is no page
+script and worker script to keep in step.
+
+```ts
+// spin-scene.ts
+import { Engine } from 'margoengine/core';
+import type { SceneContext } from 'margoengine/worker/auto';
+
+export async function createScene({ canvas, data, signal, mode, attach }: SceneContext) {
+  const engine = await Engine.create(canvas, { backend: 'webgpu' });
+  attach(engine); // sizes, visibility and disposal follow the page's canvas
+  console.log(`running on the ${mode}`, (data as { level: string }).level);
+  engine.start();
+  return { dispose: () => engine.dispose() }; // called once; signal is aborted first
+}
+```
+
+```ts
+// page.ts
+import { runScene } from 'margoengine/worker/auto';
+
+const canvas = document.createElement('canvas');
+document.body.append(canvas);
+await using scene = await runScene(canvas, new URL('./spin-scene.js', import.meta.url), {
+  data: { level: 'plaza' },
+  signal: AbortSignal.timeout(60_000), // stops startup, and the scene, when it aborts
+});
+console.log(scene.mode, scene.fallbackReason); // 'worker' undefined, or 'page' and the reason the worker was refused
+```
+
+- **`SceneContext`** is the same on both threads: `canvas` (the page's canvas, or in a worker the forwarded
+  `OffscreenCanvas` with the size, events and visibility of the page's), `data`, `signal` (aborted when the scene
+  stops), `mode` (`'worker'` or `'page'`) and `attach(engine)`, which ties an engine to the canvas's lifetime so it
+  is disposed with the scene. `createScene` returns a `SceneInstance`, `{ dispose() }`, synchronous or async.
+- **`mode`.** `'auto'` (default) probes a worker first and uses the page if it cannot draw; `'worker'` refuses
+  instead of falling back; `'page'` never starts a worker. `backend` (`'auto'`, `'webgpu'` or `'webgl2'`) is what the
+  worker probe asks for: it needs `OffscreenCanvas`, that renderer and `requestAnimationFrame` in the worker. The
+  probe runs before the canvas is transferred, so a refused worker leaves the page's canvas usable for the page
+  path, and `fallbackReason` keeps the refusal.
+- **Module URL.** Pass a `URL` the browser can import from both the page and the worker, normally
+  `new URL('./scene.js', import.meta.url)`, which bundlers emit as its own chunk.
+- **The generic worker.** The worker script ships inside this package (`dist/workers/scene.js`, started with
+  `new Worker(new URL(..., import.meta.url), { type: 'module' })`, so bundlers copy it) and loads only when a worker
+  is tried. A page whose Content-Security-Policy does not allow that URL as a worker can host a copy itself and pass
+  `worker: () => new Worker('/static/scene-worker.js', { type: 'module' })`; the scene owns that worker and
+  terminates it.
+- **Data.** `data` is structured-cloned into a worker and passed as is on the page. `transfer` moves its buffers
+  into the worker instead of copying them (on the page path they stay yours, untouched).
+- **Deadlines and cancellation.** `timeout` (milliseconds, default 30,000) bounds the startup, and each worker call
+  during cleanup; past it the start rejects with code `timeout`. `signal` cancels a startup that is still running
+  (everything made so far is cleaned up, even a scene that finishes starting after you left) and, once running,
+  disposes the scene; a cleanup failure then is sent to the canvas as an `error` event.
+- **Disposal.** `await using`, or `await scene.dispose()`, aborts the scene's `signal`, runs its `dispose` once,
+  disposes attached engines and ends the worker even when cleanup throws. `disposed` tells whether that started.
+- **Errors.** A module without `createScene` is refused with code `state`; an error thrown while the scene runs is
+  reported, never retried.
+
 ## Typed calls to a worker (`@margoengine/worker/rpc`)
 
 For work that is not a scene (decoding, a navmesh build, a solver), `/rpc` turns a worker's functions into typed
