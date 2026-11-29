@@ -10,9 +10,13 @@
 //
 // KB-PROCEDURAL-OAKIMPOSTER1 (docs/known-bugs.md): the imposter does not meet that bound; its measured error is the
 // ceiling asserted below, kept as a regression guard until it is fixed.
+//
+// Every ring's wood is drawn in its species' own bark, from BROADLEAF_SPECIES, the table biomes draws the trunks with
+// (Scott, 2026-11-29). Until then the wood was drawn in the view's default bark, the oak's, so the alder's near tree was
+// lighter than the alder biomes draws.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { broadleafLevels } from '../dist/broadleaves.js';
+import { BROADLEAF_SPECIES, broadleafLevels } from '../dist/broadleaves.js';
 import { AZIMUTHS, ELEVATIONS, view } from './fixtures/crown-view.js';
 
 // Coverage and mean luminance inside the reference view's row span (its outline, row by row).
@@ -46,14 +50,15 @@ function measures(species, seed) {
     radius = (f.crownWidth / 2) * 1.1,
     extent = Math.max(f.height / 2, radius) * 1.05,
     image = l.textures.baseColor,
-    // Near and middle rings take the occlusion term the imposter has baked in.
+    // Near and middle rings take the occlusion term the imposter has baked in, their wood in the species' own bark.
+    albedo = BROADLEAF_SPECIES[species].bark,
     rings = [
       [
-        { geometry: l.trunk[0], occlude: true },
+        { geometry: l.trunk[0], albedo, occlude: true },
         { geometry: l.canopy[0], atlas: image, occlude: true },
       ],
       [
-        { geometry: l.trunk[1], occlude: true },
+        { geometry: l.trunk[1], albedo, occlude: true },
         { geometry: l.canopy[1], atlas: image, occlude: true },
       ],
       [{ geometry: l.canopy[2], atlas: image }],
@@ -67,11 +72,12 @@ function measures(species, seed) {
 }
 
 test('the middle ring keeps the near coverage and colour from every side, within a 45 degree turn of the near tree', () => {
-  // Measured 2026-11-28 (worst of 24 views, then the near tree's own 45 degree change): seed 1 coverage 2.19 of 5.28
+  // Measured 2026-11-29 (worst of 24 views, then the near tree's own 45 degree change): seed 1 coverage 2.19 of 5.28
   // percent, luminance 2.54 of 4.71; seed 2 2.41 of 4.48 and 1.76 of 4.81; seed 3 1.88 of 4.50 and 2.98 of 7.70.
   // Black alder (its middle ring at most half its 1,540 near cards, its middle wood at most 1,500 triangles): seed 1
-  // 2.94 of 5.00 and 2.27 of 5.42; seed 2 2.81 of 3.87 and 3.03 of 5.05; seed 3 2.50 of 7.31 and 4.01 of 5.16. With a
-  // quarter of the near cards and all its first-order wood the alder failed on all three seeds (KB-PROCEDURAL-OAKIMPOSTER1).
+  // 2.94 of 5.00 and 3.50 of 5.68; seed 2 2.81 of 3.87 and 2.94 of 5.33; seed 3 2.50 of 7.31 and 2.69 of 5.21 (with the
+  // wood in the oak's bark, 2.27 of 5.42, 3.03 of 5.05 and 4.01 of 5.16; the oak's own figures are the same either way).
+  // With a quarter of the near cards and all its first-order wood the alder failed on all three seeds (KB-PROCEDURAL-OAKIMPOSTER1).
   for (const [species, seed] of [
     ['english-oak', 1],
     ['english-oak', 2],
