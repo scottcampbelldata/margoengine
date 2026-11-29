@@ -1244,3 +1244,13 @@ markers cannot be counted as separate observations. No image, author code or fit
   data sets.
 - **Taken:** each of the 23 shots' TNT yield, stability and two-minute cloud top, and the two ground-zero elevations, as
   numbers in `packages/physics/tests/plume.test.js`. Data only; no code, no figure.
+
+## Mercia Mudstone properties for the Fauld store's rock
+
+- **Source:** A. Hobbs et al., *Engineering geology of British rocks and soils: Mudstones of the Mercia Mudstone Group*,
+  British Geological Survey Research Report RR/01/02 (2002), https://nora.nerc.ac.uk/id/eprint/3664/, Table 4.3 (after
+  Chandler and Davis 1973) and section 3.
+- **Licence:** NERC Open Research Archive copy; no data licence stated; used as measured data under the project's rule
+  for measured data sets.
+- **Taken:** unweathered Mercia Mudstone's bulk density (2.48 Mg/m^3) and Young's modulus (250 MPa), and its mudstones
+  described as blocky, as `FAULD_ROCK` in `packages/scenes/src/fauld-explosion.ts`. Data only; no code, no figure.

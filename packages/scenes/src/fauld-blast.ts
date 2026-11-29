@@ -3,8 +3,10 @@
 // OS Terrain 50 hills, the hedged farm quilt, an overcast late morning) with the blast drawn into it by the engine's
 // packages. Two releases a breath apart rise as one merging mushroom cloud (`BlastCloud` of @margoengine/weather/eruption,
 // drawn into `Clouds` of @margoengine/vfx/clouds, lit by the scene's own sun, the fire inside it in a second, unlit
-// `Clouds`); earth clods and white gypsum blocks fly on ballistic paths and land with dust (`Debris` of
-// @margoengine/vfx/debris, drawn as instances of a library rock); the incendiary dump burns on the surface (`Fire` of
+// `Clouds`, its heat, fireball and entrainment FIRE-05's and FIRE-03's); the store's rock flies and lands as physics
+// (./fauld-explosion.ts: FIRE-05's ejecta on the terrain bed, drawn as instances of a library rock), the air blast it sends
+// out shakes the cameras and is the film's sound (FIRE-04's pressure), and the column's physics is FIRE-03's plume; the
+// incendiary dump burns on the surface (`Fire` of
 // @margoengine/vfx/fire); the ground heaves and the crater opens, its size, formation time, ejecta and launch speed by
 // the crater physics (./fauld-dig.ts: EARTH-06's scaling for soft rock, drawn by the terrain's GroundChange); and with
 // `mud` the burst reservoir's mud pours down the slope to Ford's works (./fauld-mud.ts:
@@ -18,14 +20,14 @@ import type { EngineKernel, Vec3 } from '@margoengine/core';
 import { engineRuntime } from '@margoengine/core/extension';
 import { BlastCloud, type BlastSource } from '@margoengine/weather/eruption';
 import { Clouds } from '@margoengine/vfx/clouds';
-import { Debris } from '@margoengine/vfx/debris';
 import { Fire } from '@margoengine/vfx/fire';
 import { loadGLTF } from '@margoengine/gltf/pbr';
 import { PBRInstances } from '@margoengine/gltf/pbr-instancing';
 import type { GroundChange } from '@margoengine/terrain/ground-change';
 import { Water } from '@margoengine/water';
 import { ShallowWaterSurface } from '@margoengine/water/shallow-surface';
-import { type FauldDig, fauldDig } from './fauld-dig.js';
+import { FAULD_STORE, type FauldDig, fauldDig } from './fauld-dig.js';
+import { type FauldExplosionFlow, fauldExplosion } from './fauld-explosion.js';
 import { type FauldMudFlow, fauldMud } from './fauld-mud.js';
 import { type FauldSurgeFlow, fauldSurge } from './fauld-surge.js';
 
@@ -39,6 +41,15 @@ export {
 import { attachFauldWorld, FAULD_PLACES, type FauldWorld, type FauldWorldSettings } from './fauld-world.js';
 
 export { FAULD_STORE, type FauldDig, fauldDig } from './fauld-dig.js';
+
+export {
+  FAULD_CAMERA,
+  FAULD_ROCK,
+  type FauldExplosionBlast,
+  type FauldExplosionFlow,
+  type FauldRock,
+  fauldExplosion,
+} from './fauld-explosion.js';
 
 export {
   FAULD_MUD,
@@ -78,6 +89,10 @@ export interface FauldBlastSettings extends FauldWorldSettings {
   readonly clock?: boolean;
   /** Puffs of each cap and each stem (`BlastCloud.draw`). Default 2,040 and 1,020. */
   readonly puffs?: { readonly cap?: number; readonly stem?: number };
+  /** Pieces of thrown rock flown and drawn (FIRE-05's ejecta). Default 600. */
+  readonly rocks?: number;
+  /** Whether the blast shakes the camera (a film camera on its tripod, `FAULD_CAMERA`). Default true. */
+  readonly shake?: boolean;
 }
 
 /** The scene handle: the world plus the blast's parts and its film clock. */
@@ -85,7 +100,8 @@ export interface FauldBlast extends FauldWorld {
   readonly blast: BlastCloud;
   readonly smoke: Clouds;
   readonly fire: Clouds;
-  readonly debris: readonly Debris[];
+  /** The explosion's physics: its charges and thrown rock, the air blast (sound and shake) and the column's thermal. */
+  readonly explosion: FauldExplosionFlow;
   /** The crater the releases dig (EARTH-06's size, formation time, ejecta and launch speed) and the terrain drawing it. */
   readonly dig: FauldDig;
   readonly crater: GroundChange;
@@ -105,9 +121,12 @@ export interface FauldBlast extends FauldWorld {
  * 95 m east of the first along the crater's long axis.
  */
 export const FAULD_BLASTS = Object.freeze([
-  { at: 0, at_: [-40, 10] as const, tnt: 2.2e6, speed: 120 },
-  { at: 1.6, at_: [55, -15] as const, tnt: 1.8e6, speed: 110 },
+  { at: 0, at_: [-40, 10] as const, tnt: 2.2e6 },
+  { at: 1.6, at_: [55, -15] as const, tnt: 1.8e6 },
 ]);
+
+/** The scene's wind: 3 m/s at 10 m toward 70 degrees (0 is +Z, 90 is +X). */
+const WIND = { speed: 3, toward: 70 };
 /** Film second a mud without the blast has its bank cut (`fauldMud`'s `at`); the scene's own bank is broken by the blast. */
 export const FAULD_MUD_AT = 20;
 /** Film second the incendiary dump on the surface catches. */
@@ -150,13 +169,42 @@ export async function attach(engine: EngineKernel, settings: FauldBlastSettings 
       density: 0.35,
     });
     disposers.push(() => smoke.dispose());
-    const sources: BlastSource[] = FAULD_BLASTS.map((b) => ({
+    // The explosion's physics: the store's charges, their thrown rock, the air blast and the column (./fauld-explosion.ts).
+    const toward = (WIND.toward * Math.PI) / 180,
+      explosion = await fauldExplosion({
+        height: ground,
+        blasts: FAULD_BLASTS,
+        pieces: settings.rocks ?? 600,
+        wind: [WIND.speed * Math.sin(toward), 0, WIND.speed * Math.cos(toward)],
+      });
+    // The drawn column takes FIRE-05's heat and fireball and FIRE-03's entrainment: the store's air share (Ford et al.'s
+    // for a charge 35 m down), the fireball's radius at its 5,000 K, and the thermal's spread and added mass.
+    const [{ chargeEnergy, energyBudget, fireball, tntEquivalent, FIREBALL_TEMPERATURE }] = await Promise.all([
+      import('@margoengine/physics/explosive'),
+    ]);
+    const shares = FAULD_BLASTS.map((b) => {
+      const energy = chargeEnergy(b.tnt),
+        budget = energyBudget(energy, FAULD_STORE.depth);
+      return { air: budget.air / energy, radius: fireball(tntEquivalent(budget.air)).radius };
+    });
+    const sources: BlastSource[] = FAULD_BLASTS.map((b, i) => ({
       at: b.at,
       tnt: b.tnt,
-      speed: b.speed,
+      radius: shares[i]!.radius,
       position: [b.at_[0], ground(b.at_[0], b.at_[1]), b.at_[1]],
     }));
-    const blast = new BlastCloud({ sources, altitude: base, wind: 3, windDirection: 70, fireDuration: 6, seed: 1944 });
+    const blast = new BlastCloud({
+      sources,
+      altitude: base,
+      heatShare: shares[0]!.air,
+      fireTemperature: FIREBALL_TEMPERATURE,
+      entrainment: 0.25,
+      addedMass: 0.5,
+      wind: WIND.speed,
+      windDirection: WIND.toward,
+      fireDuration: 6,
+      seed: 1944,
+    });
     disposers.push(() => blast.clear());
     // The crater the releases dig, opening on the film clock in the terrain's own heightmap.
     let film = -1;
@@ -170,66 +218,45 @@ export async function attach(engine: EngineKernel, settings: FauldBlastSettings 
         shadows: world.shadows,
       });
     disposers.push(() => crater.dispose());
-    // Earth clods and gypsum blocks out of the crater: the clods from its inner 70 percent, the gypsum from its deeper
-    // half, both thrown at the crater law's launch speed at the rim.
-    const debris = [
-      new Debris({
-        origin: [0, base, 0],
-        radius: 0.7 * dig.radius,
-        count: 1400,
-        speed: dig.launch,
-        size: [0.3, 2.4],
-        density: 1800,
-        ground,
-        color: [0.2, 0.15, 0.1],
-        puffColor: [0.34, 0.3, 0.26],
-        seed: 27,
-      }),
-      new Debris({
-        origin: [0, base, 0],
-        radius: 0.52 * dig.radius,
-        count: 260,
-        start: 1.6,
-        speed: dig.launch,
-        size: [0.4, 2.8],
-        density: 2300,
-        ground,
-        color: [0.78, 0.76, 0.7],
-        puffColor: [0.6, 0.58, 0.54],
-        seed: 44,
-      }),
-    ];
-    // Each piece an instance of a library rock (Poly Haven rock_07, CC0, about 0.25 m across, scaled to a unit size).
-    const rocks = await Promise.all(
-      debris.map(async (d) => {
-        const model = await loadGLTF(
-            engine,
-            `${settings.library ?? '/asset-library/'}big-burn-1910/rocks/rock_07/rock_07_2k.gltf`,
-            settings.signal ? { signal: settings.signal } : {},
-          ),
-          inst = new PBRInstances(d.options.count ?? 300);
-        for (const p of (model as unknown as { primitives: { instances?: PBRInstances }[] }).primitives)
-          p.instances = inst;
-        disposers.push(() => (model as unknown as { dispose(): void }).dispose());
-        const unit = new Float32Array(16);
-        return {
-          capacity: inst.capacity,
-          get count() {
-            return inst.count;
-          },
-          set count(n: number) {
-            inst.count = n;
-          },
-          setMatrixAt(i: number, m: ArrayLike<number>) {
-            for (let k = 0; k < 16; k++) unit[k] = k < 12 && k % 4 !== 3 ? m[k]! * 4 : m[k]!;
-            inst.setMatrixAt(i, unit);
-          },
-          setColorAt(i: number, c: ArrayLike<number>) {
-            inst.setColorAt(i, [c[0]!, c[1]!, c[2]!, 1]);
-          },
-        };
-      }),
-    );
+    // The thrown rock, each piece an instance of a library rock (Poly Haven rock_07, CC0, about 0.25 m across, scaled to a
+    // unit size and then to the piece's own), coloured as the mudstone and its gypsum beds.
+    const model = await loadGLTF(
+        engine,
+        `${settings.library ?? '/asset-library/'}big-burn-1910/rocks/rock_07/rock_07_2k.gltf`,
+        settings.signal ? { signal: settings.signal } : {},
+      ),
+      pieces = settings.rocks ?? 600,
+      rocks = new PBRInstances(pieces);
+    for (const p of (model as unknown as { primitives: { instances?: PBRInstances }[] }).primitives)
+      p.instances = rocks;
+    disposers.push(() => (model as unknown as { dispose(): void }).dispose());
+    const matrix = new Float32Array(16);
+    const drawRocks = () => {
+      const list = explosion.rocks();
+      rocks.count = list.length;
+      for (const [i, r] of list.entries()) {
+        // A turn about a tilted axis, as the piece's index and the film time have it (the rock tumbles as it flies).
+        const spin = r.landed ? i : i + 4 * film,
+          c = Math.cos(spin),
+          sn = Math.sin(spin),
+          k = 4 * r.size;
+        matrix.fill(0);
+        matrix[0] = k * c;
+        matrix[2] = -k * sn;
+        matrix[5] = k;
+        matrix[8] = k * sn;
+        matrix[10] = k * c;
+        matrix[12] = r.position[0];
+        matrix[13] = r.position[1];
+        matrix[14] = r.position[2];
+        matrix[15] = 1;
+        rocks.setMatrixAt(i, matrix);
+        const gypsum = i % 5 === 0;
+        rocks.setColorAt(i, gypsum ? [0.78, 0.76, 0.7, 1] : [0.36, 0.2, 0.14, 1]);
+      }
+    };
+    // The camera as the shot puts it, and the blast's shake on it.
+    let pose: { position: Vec3; target: Vec3; fov: number } | null = null;
     // The incendiary dump burning on the surface, from FAULD_FIRE_AT on.
     let dump: Fire | undefined;
     // The mud: the reservoir's breach and the mud it lets down the slope to the works, as physics on the film clock.
@@ -298,10 +325,13 @@ export async function attach(engine: EngineKernel, settings: FauldBlastSettings 
     const show = (t: number) => {
       blast.seek(t);
       blast.draw(smoke, fire, settings.puffs ?? {});
-      for (const [k, d] of debris.entries()) {
-        d.seek(t);
-        d.draw(rocks[k]!);
-        d.drawPuffs(smoke);
+      explosion.seek(t);
+      film = t;
+      drawRocks();
+      if (pose && (settings.shake ?? true)) {
+        const [dx, dy, dz] = explosion.shake(pose.position, t);
+        engine.camera.position = [pose.position[0] + dx, pose.position[1] + dy, pose.position[2] + dz] as Vec3;
+        engine.camera.target = [pose.target[0] + dx, pose.target[1] + dy, pose.target[2] + dz] as Vec3;
       }
       if (!dump && t >= FAULD_FIRE_AT) {
         const [x, z] = FAULD_DUMP;
@@ -328,7 +358,7 @@ export async function attach(engine: EngineKernel, settings: FauldBlastSettings 
       blast,
       smoke,
       fire,
-      debris,
+      explosion,
       dig,
       crater,
       get mud() {
@@ -337,6 +367,10 @@ export async function attach(engine: EngineKernel, settings: FauldBlastSettings 
       surge,
       get time() {
         return film;
+      },
+      look(position: Vec3, target: Vec3, fov = 45) {
+        pose = { position: [...position] as Vec3, target: [...target] as Vec3, fov };
+        world.look(position, target, fov);
       },
       seek(t: number) {
         if (!(t >= 0)) throw new RangeError(`fauld-blast seek ${t}: pass film seconds of 0 or more.`);

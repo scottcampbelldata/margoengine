@@ -1,0 +1,253 @@
+// The Fauld explosion as physics on film time: the bomb store's releases (./fauld-blast.ts, FAULD_BLASTS) as buried charges
+// of FIRE-05's `ExplosionSolver`, `FAULD_STORE.depth` down in the waterlogged Mercia Mudstone, each throwing its crater's rock
+// at the point-source law's speeds in the rock's Kuz-Ram sizes, landing on a `TerrainBed` of the scene's ground; FIRE-04's
+// `BlastSolver` for the air blast they send out (its `pressureAt` the film's sound and its cameras' shake); and FIRE-03's
+// `PlumeSolver` for the thermal their heat lifts (the column). One PhysicsWorld at 30 Hz with snapshots every ten film
+// seconds, so `seek` goes back as well as on and shows the same moment from any order.
+// The rock: unweathered Mercia Mudstone, bulk density 2,480 kg/m^3 and Young's modulus 250 MPa (Chandler and Davis 1973,
+// as Hobbs et al., BGS RR/01/02, 2002, Table 4.3, give them), its mudstones "blocky" (section 3), bedded flat; its joint
+// spacing is not recorded, so the middle rating (a model choice).
+import type { Vec3 } from '@margoengine/core';
+import type { TerrainBed } from '@margoengine/physics/earth';
+import type { BlastSolver, ExplosionSolver, RockMass } from '@margoengine/physics/explosive';
+import type { PlumeSolver } from '@margoengine/physics/plume';
+import type { PhysicsWorld } from '@margoengine/physics/world';
+import { FAULD_STORE } from './fauld-dig.js';
+
+/** The store's rock for its ejecta's sizes: unweathered Mercia Mudstone (BGS RR/01/02, Table 4.3 and section 3). */
+export const FAULD_ROCK: RockMass = Object.freeze({
+  mass: 'blocky',
+  jointSpacing: 'intermediate',
+  jointOrientation: 'horizontal',
+  density: 2480,
+  modulus: 250e6,
+});
+
+/**
+ * A film camera on its tripod, for the blast's shake: its mass, kg, the area of its face, m^2, its mount's natural
+ * frequency, Hz, and damping ratio (a 10 kg cine camera on a fluid head, model choices).
+ */
+export const FAULD_CAMERA = Object.freeze({ mass: 10, area: 0.05, frequency: 8, damping: 0.05 });
+
+/** Frames a film second, and between snapshots (ten film seconds). */
+const RATE = 30;
+const KEY = 300;
+/** The ground the rock lands on: cells across and its size, m, centred on the store. */
+const GROUND = { cells: 128, size: 3200 };
+
+/** A release of the store: its film second, its place [x, z] m from the crater and its TNT equivalent, kg. */
+export interface FauldExplosionBlast {
+  readonly at: number;
+  readonly at_: readonly [number, number];
+  readonly tnt: number;
+}
+
+/** A piece of thrown rock: where it is, m, its velocity, m/s, its mass, kg, its size, m, and whether it has landed. */
+export interface FauldRock {
+  position: [number, number, number];
+  velocity: [number, number, number];
+  mass: number;
+  size: number;
+  landed: boolean;
+}
+
+/** The explosion in the scene: its world and solvers, its film time and what the film reads from it. */
+export interface FauldExplosionFlow {
+  readonly world: PhysicsWorld;
+  readonly charges: ExplosionSolver;
+  readonly bed: TerrainBed;
+  readonly blast: BlastSolver;
+  readonly plume: PlumeSolver;
+  /** Film seconds the explosion stands at. */
+  readonly time: number;
+  /** Moves the explosion to film second `t`, back to the snapshot before it and on, or on from where it is. */
+  seek(t: number): void;
+  /** The thrown rock now: one row a piece, the pieces that have left. */
+  rocks(): FauldRock[];
+  /** The column now: each release's thermal (its centre, radius and top, m). */
+  column(): { centre: Vec3; radius: number; top: number; rising: boolean }[];
+  /** The blast's overpressure at `point` now, Pa, every release summed (FIRE-04's `pressureAt`). */
+  pressure(point: Vec3): number;
+  /** The blast's overpressure at `point`, Pa, `rate` samples a second for `seconds` from film second `start`: sound. */
+  sound(point: Vec3, start: number, seconds: number, rate?: number): Float32Array;
+  /**
+   * A camera at `point`'s shake at film second `t`, m: the displacement of `camera` (default {@link FAULD_CAMERA}) on its
+   * mount under the blast's pressure on its face, along the way the blast travels, as a damped oscillator.
+   */
+  shake(point: Vec3, t: number, camera?: typeof FAULD_CAMERA): [number, number, number];
+}
+
+/**
+ * Builds the store's explosion over the ground `height(x, z)` from its releases `blasts`, flying `pieces` pieces of rock
+ * in all (default 600, shared by TNT), in a wind `wind` (m/s, default still) for the column.
+ * @example
+ * const boom = await fauldExplosion({ height: (x) => 90 - 0.02 * x, blasts: FAULD_BLASTS });
+ * boom.seek(60);
+ * boom.column()[0].top; // the column's top a minute after the first release, m
+ */
+export async function fauldExplosion({
+  height,
+  blasts,
+  pieces = 600,
+  wind = [0, 0, 0],
+}: {
+  readonly height: (x: number, z: number) => number;
+  readonly blasts: readonly FauldExplosionBlast[];
+  readonly pieces?: number;
+  readonly wind?: Vec3;
+}): Promise<FauldExplosionFlow> {
+  if (!(blasts.length > 0 && blasts.every((b) => b.tnt > 0 && b.at >= 0)))
+    throw new RangeError('fauld explosion: pass the blasts, each with TNT above 0 kg and a film second of 0 or more.');
+  if (!(Number.isInteger(pieces) && pieces >= blasts.length && pieces <= 100000))
+    throw new RangeError(`fauld explosion: pieces is a whole number from one a blast to 100,000; got ${pieces}.`);
+  // The physics loads with the explosion, so a scene without it pays nothing for it.
+  const [explosive, { CRATER_GROUNDS }, { TerrainBed: Bed }, { PlumeSolver: Plume }, worldEntry, physicsEntry] =
+    await Promise.all([
+      import('@margoengine/physics/explosive'),
+      import('@margoengine/physics/crater'),
+      import('@margoengine/physics/earth'),
+      import('@margoengine/physics/plume'),
+      import('@margoengine/physics/world'),
+      import('@margoengine/physics'),
+    ]);
+  await physicsEntry.Physics.load();
+  const tnt = blasts.reduce((s, b) => s + b.tnt, 0),
+    cx = blasts.reduce((s, b) => s + b.at_[0] * b.tnt, 0) / tnt,
+    cz = blasts.reduce((s, b) => s + b.at_[1] * b.tnt, 0) / tnt,
+    n = GROUND.cells,
+    shape = { columns: n, rows: n, width: GROUND.size, depth: GROUND.size, centre: [cx, cz] as [number, number] },
+    gravity: [number, number, number] = [0, -9.81, 0];
+  const world = new worldEntry.PhysicsWorld({ rate: { num: RATE, den: 1 }, gravity }),
+    physics = new physicsEntry.Physics(null, { gravity }),
+    bed = new Bed(),
+    charges = await explosive.ExplosionSolver.load({ id: 'fauldStore', terrain: shape }),
+    blast = new explosive.BlastSolver(charges.explosionsField, 'fauldBlast'),
+    plume = new Plume(charges.hotGasField, 'fauldColumn');
+  world.add(bed, { ...shape, elevations: (x: number, z: number) => height(x, z) });
+  world.add(new worldEntry.RigidSolver(), { physics });
+  let given = 0;
+  world.add(charges, {
+    charges: blasts.map((b, i) => {
+      const share = i === blasts.length - 1 ? pieces - given : Math.max(1, Math.round((pieces * b.tnt) / tnt));
+      given += share;
+      return {
+        position: [b.at_[0], height(b.at_[0], b.at_[1]) - FAULD_STORE.depth, b.at_[1]] as Vec3,
+        time: b.at,
+        mass: b.tnt,
+        depth: FAULD_STORE.depth,
+        ejecta: { rock: 'limestone' as const, pieces: share, rockMass: FAULD_ROCK, density: FAULD_ROCK.density },
+      };
+    }),
+    crater: CRATER_GROUNDS[FAULD_STORE.ground],
+    landing: 'soil',
+  });
+  world.add(blast, { physics, groundHeight: null });
+  world.add(plume, { air: { wind } });
+  const keys = new Map<number, Uint8Array>([[0, world.takeSnapshot().bytes]]);
+  let frame = 0;
+  const goTo = (target: number) => {
+    if (target < frame) {
+      let key = 0;
+      for (const k of keys.keys()) if (k <= target && k > key) key = k;
+      world.restoreSnapshot(keys.get(key)!);
+      frame = key;
+    }
+    while (frame < target) {
+      const next = Math.min(target, (Math.floor(frame / KEY) + 1) * KEY);
+      world.advance(next);
+      frame = next;
+      if (frame % KEY === 0 && !keys.has(frame)) keys.set(frame, world.takeSnapshot().bytes);
+    }
+  };
+  const count = blasts.length;
+  const shake = (point: Vec3, t: number, camera = FAULD_CAMERA): [number, number, number] => {
+    // The first wave's arrival and the way it travels at the camera, from the nearest release gone off.
+    let first = Infinity,
+      way: Vec3 = [1, 0, 0];
+    for (const b of blasts) {
+      const src: Vec3 = [b.at_[0], height(b.at_[0], b.at_[1]), b.at_[1]];
+      const d: Vec3 = [point[0] - src[0], 0, point[2] - src[2]];
+      const r = Math.hypot(d[0], point[1] - src[1], d[2]);
+      const free = explosive.freeAirEquivalent(
+        explosive.energyBudget(explosive.chargeEnergy(b.tnt), FAULD_STORE.depth),
+      );
+      const arrival = b.at + explosive.blastAt(free, Math.max(r, 1), {}, true).arrival;
+      if (arrival < first) {
+        first = arrival;
+        const l = Math.hypot(d[0], d[2]) || 1;
+        way = [d[0] / l, 0, d[2] / l];
+      }
+    }
+    if (!(t > first)) return [0, 0, 0];
+    // A damped oscillator x'' + 2 z w x' + w^2 x = p A / m, stepped at 0.5 ms through the waves (4 s after the first)
+    // and then ringing down as it does freely.
+    const w = 2 * Math.PI * camera.frequency,
+      z = camera.damping,
+      h = 5e-4,
+      until = Math.min(t, first + 4);
+    let x = 0,
+      v = 0,
+      s = first;
+    while (s < until) {
+      const step = Math.min(h, until - s);
+      const f = (blast.pressureAt(point, s + step / 2) * camera.area) / camera.mass;
+      v += step * (f - 2 * z * w * v - w * w * x);
+      x += step * v;
+      s += step;
+    }
+    if (t > until) {
+      const tau = t - until,
+        wd = w * Math.sqrt(1 - z * z),
+        e = Math.exp(-z * w * tau);
+      x = e * (x * Math.cos(wd * tau) + ((v + z * w * x) / wd) * Math.sin(wd * tau));
+    }
+    return [way[0] * x, 0, way[2] * x];
+  };
+  return {
+    world,
+    charges,
+    bed,
+    blast,
+    plume,
+    get time() {
+      return frame / RATE;
+    },
+    seek(t: number) {
+      if (!(t >= 0) || !Number.isFinite(t))
+        throw new RangeError(`fauld explosion seek ${t}: pass a film time of 0 s or more.`);
+      goTo(Math.round(t * RATE));
+    },
+    rocks() {
+      const rows = charges.fragments(),
+        out: FauldRock[] = [];
+      for (let o = 0; o + 8 <= rows.length; o += 8) {
+        const state = rows[o + 7]!;
+        if (state === 0) continue;
+        const mass = rows[o + 6]!;
+        out.push({
+          position: [rows[o]!, rows[o + 1]!, rows[o + 2]!],
+          velocity: [rows[o + 3]!, rows[o + 4]!, rows[o + 5]!],
+          mass,
+          size: Math.cbrt((6 * mass) / (Math.PI * FAULD_ROCK.density)),
+          landed: state === 2,
+        });
+      }
+      return out;
+    },
+    column() {
+      const out = [];
+      for (let i = 0; i < count; i++) {
+        const c = plume.thermal(i);
+        out.push({ centre: c.centre, radius: c.radius, top: c.top, rising: c.rising });
+      }
+      return out;
+    },
+    pressure(point: Vec3) {
+      return blast.pressureAt(point, frame / RATE);
+    },
+    sound(point: Vec3, start: number, seconds: number, rate = 48000) {
+      return blast.pressureSeries(point, start, seconds, rate);
+    },
+    shake,
+  };
+}

@@ -362,8 +362,9 @@ console.log(typeof trees); // function
 The countryside above at 11:11 on 27 November 1944, with the explosion drawn into it on film time. Two releases 1.6 s
 apart (`FAULD_BLASTS`, 4,000 t of TNT equivalent split 55 / 45) rise as one merging mushroom cloud (`BlastCloud` of
 `@margoengine/weather/eruption` in `Clouds` of `@margoengine/vfx/clouds`, the fire inside it in a second, unlit
-`Clouds`); earth clods and gypsum blocks fly and land with dust (`Debris` of `@margoengine/vfx/debris`); the incendiary
-dump catches at `FAULD_FIRE_AT` (`Fire` of `@margoengine/vfx/fire`); the ground heaves and the crater opens in the
+`Clouds`), its heat FIRE-05's air share for the store's depth, its fireball FIRE-05's and its spread FIRE-03's. The
+store's rock flies and lands as physics, and the blast shakes the camera (`shake`, default true) and is the film's sound
+(`scene.explosion`, below). The incendiary dump catches at `FAULD_FIRE_AT` (`Fire` of `@margoengine/vfx/fire`); the ground heaves and the crater opens in the
 terrain's own heightmap (`GroundChange` of `@margoengine/terrain/ground-change`, `scene.crater`), sized by the crater
 physics (`fauldDig`, below); and with `mud: true` the store's blast cracks the reservoir's bank and its mud
 pours down to the works. The mud is physics on the film clock (`fauldMud`, below). Every part is a
@@ -377,6 +378,8 @@ the film on by its delta unless `clock: false`. It takes the countryside's setti
 | `surge` | `false` | the blast's base surge runs out over the fields as physics (`scene.surge`); not drawn yet |
 | `clock` | `true` | each engine frame moves the film on; `false` leaves it where `seek` puts it (a shot tool's own clock) |
 | `puffs` | `{cap: 2040, stem: 1020}` | puffs of each cap and each stem drawn by `BlastCloud.draw` |
+| `rocks` | 600 | pieces of the store's thrown rock flown (FIRE-05) and drawn |
+| `shake` | `true` | the blast shakes the camera `look` puts, as a film camera on its tripod (`FAULD_CAMERA`) |
 
 ```ts
 import { Engine } from 'margoengine';
@@ -392,6 +395,36 @@ async function show(canvas: HTMLCanvasElement) {
   return scene;
 }
 console.log(typeof show, FAULD_BLASTS.length, FAULD_CLOUD_DECK.bottom); // function 2 1000
+```
+
+The explosion (`scene.explosion`, or `fauldExplosion({height, blasts})` alone) is one `PhysicsWorld` at 30 Hz:
+
+- **The charges:** each release is a buried charge of FIRE-05's `ExplosionSolver`, `FAULD_STORE.depth` (35 m) down in
+  the waterlogged mudstone, its crater the one EARTH-06 digs there. Its rock flies as `pieces` pieces (default 600,
+  shared by TNT) at the crater ejecta's point-source speeds and Roth's flyrock speed. The pieces' sizes follow Kuz-Ram for
+  the store's rock (`FAULD_ROCK`: unweathered Mercia Mudstone, 2,480 kg/m^3, Young's modulus 250 MPa and blocky, from
+  the BGS's 2002 report RR/01/02), and they land on a `TerrainBed` of the scene's ground. `explosion.rocks()` gives them.
+- **The blast:** FIRE-04's `BlastSolver`. `explosion.pressure(point)` is its overpressure now, and
+  `explosion.sound(point, start, seconds, rate)` samples it for the film's sound track.
+  `explosion.shake(point, t)` is a camera's shake: a film camera (`FAULD_CAMERA`: 10 kg, a 0.05 m^2 face, an 8 Hz
+  tripod mount with 5 % damping, model choices) driven by the blast's pressure on its face, along the way the blast
+  travels.
+- **The column:** FIRE-03's `PlumeSolver`, the thermal each release's heat lifts in the scene's wind.
+  `explosion.column()` gives each one's centre, radius and top. The drawn cloud, given the same heat, fireball and
+  spread, stays within 10 % of these thermals from half a minute to four.
+- **Scrubbing:** snapshots every ten film seconds let `seek` go back as well as on.
+
+Measured on a test slope (`test/fauld-explosion.test.js`): nothing before the store goes off; the rock flies and is all
+down on the ground within a minute, out past 300 m; a camera 2 km off hears silence and then the shock, over 1 kPa, and
+shakes by under 5 cm; each release's column passes 1.5 km in two minutes, toward the history's column of about 3 km. Any
+film second is the same reached in any order.
+
+```ts
+import { FAULD_BLASTS, fauldExplosion } from 'margoengine/scenes/fauld-blast';
+
+const boom = await fauldExplosion({ height: (x) => 90 - 0.02 * x, blasts: FAULD_BLASTS, pieces: 100 });
+boom.seek(30);
+console.log(boom.rocks().length, Math.round(boom.column()[0].top)); // 100 and the first column's top, m
 ```
 
 The mud (`scene.mud`, or `fauldMud({height, grid, outlet, toward, at})` alone) is one `PhysicsWorld` at 60 Hz:

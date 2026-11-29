@@ -12,16 +12,16 @@ import { Model } from "@margoengine/gltf";
 import { DamBreach } from "@margoengine/physics/breach";
 import { CraterSolver } from "@margoengine/physics/crater";
 import { TerrainBed } from "@margoengine/physics/earth";
-import { ExplosionSolver } from "@margoengine/physics/explosive";
+import { BlastSolver, ExplosionSolver, RockMass } from "@margoengine/physics/explosive";
 import { GranularFlowSolver } from "@margoengine/physics/granular-flow";
 import { GravityCurrentSolver } from "@margoengine/physics/gravity-current";
+import { PlumeSolver } from "@margoengine/physics/plume";
 import { PhysicsWorld } from "@margoengine/physics/world";
 import { Shadows } from "@margoengine/shadows";
 import { PresetScene } from "@margoengine/sky/scenes";
 import { VolumetricClouds } from "@margoengine/sky/volumetric-clouds";
 import { CraterEvent, GroundChange } from "@margoengine/terrain/ground-change";
 import { Clouds } from "@margoengine/vfx/clouds";
-import { Debris } from "@margoengine/vfx/debris";
 import { WeatherMachine } from "@margoengine/weather";
 import { BlastCloud } from "@margoengine/weather/eruption";
 
@@ -29,13 +29,18 @@ export const FAULD_BLASTS: readonly ({
     at: number;
     at_: readonly [-40, 10];
     tnt: number;
-    speed: number;
 } | {
     at: number;
     at_: readonly [55, -15];
     tnt: number;
-    speed: number;
 })[];
+
+export const FAULD_CAMERA: Readonly<{
+    mass: 10;
+    area: 0.05;
+    frequency: 8;
+    damping: 0.05;
+}>;
 
 export const FAULD_CENTRE: Readonly<{
     easting: 418225;
@@ -92,6 +97,8 @@ export const FAULD_RESERVOIR: Readonly<{
         time: number;
     };
 }>;
+
+export const FAULD_ROCK: RockMass;
 
 export const FAULD_SIZE = 6400;
 
@@ -170,7 +177,7 @@ export interface FauldBlast extends FauldWorld {
     readonly blast: BlastCloud;
     readonly smoke: Clouds;
     readonly fire: Clouds;
-    readonly debris: readonly Debris[];
+    readonly explosion: FauldExplosionFlow;
     readonly dig: FauldDig;
     readonly crater: GroundChange;
     readonly mud: FauldMudFlow | undefined;
@@ -188,6 +195,8 @@ export interface FauldBlastSettings extends FauldWorldSettings {
         readonly cap?: number;
         readonly stem?: number;
     };
+    readonly rocks?: number;
+    readonly shake?: boolean;
 }
 
 export interface FauldDig {
@@ -200,6 +209,32 @@ export interface FauldDig {
 }
 
 export type FauldEra = 'before' | '1944' | 'today';
+
+export interface FauldExplosionBlast {
+    readonly at: number;
+    readonly at_: readonly [number, number];
+    readonly tnt: number;
+}
+
+export interface FauldExplosionFlow {
+    readonly world: PhysicsWorld;
+    readonly charges: ExplosionSolver;
+    readonly bed: TerrainBed;
+    readonly blast: BlastSolver;
+    readonly plume: PlumeSolver;
+    readonly time: number;
+    seek(t: number): void;
+    rocks(): FauldRock[];
+    column(): {
+        centre: Vec3;
+        radius: number;
+        top: number;
+        rising: boolean;
+    }[];
+    pressure(point: Vec3): number;
+    sound(point: Vec3, start: number, seconds: number, rate?: number): Float32Array;
+    shake(point: Vec3, t: number, camera?: typeof FAULD_CAMERA): [number, number, number];
+}
 
 export interface FauldMudFlow {
     readonly world: PhysicsWorld;
@@ -238,6 +273,14 @@ export interface FauldMudSurface {
         surface: number;
         velocity: [number, number];
     };
+}
+
+export interface FauldRock {
+    position: [number, number, number];
+    velocity: [number, number, number];
+    mass: number;
+    size: number;
+    landed: boolean;
 }
 
 export type FauldSky = 'dawn' | 'lowSun' | 'overcast' | 'grey' | 'dusk' | 'night' | 'snow' | 'rain' | 'mist';
@@ -280,6 +323,13 @@ export function fauldDig(releases: readonly {
     readonly at_: readonly [number, number];
     readonly tnt: number;
 }[], gravity?: number): Promise<FauldDig>;
+
+export function fauldExplosion({ height, blasts, pieces, wind }: {
+    readonly height: (x: number, z: number) => number;
+    readonly blasts: readonly FauldExplosionBlast[];
+    readonly pieces?: number;
+    readonly wind?: Vec3;
+}): Promise<FauldExplosionFlow>;
 
 export function fauldMud({ height, grid, outlet, toward, at, blasts, pond }: {
     readonly height: (x: number, z: number) => number;
