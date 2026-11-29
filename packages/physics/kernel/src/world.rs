@@ -1029,6 +1029,15 @@ mod tests {
         assert!(world.grow_joints());
         assert!(world.grow_couplings());
         assert!(world.reserve_paths(64));
+        // NEWTON is sized by the step's lock rows (joints.rs `place_newton`) and starts empty, so give it rows as the
+        // step would.
+        let mut capacity = world.header().capacity;
+        capacity[Rows::Newton as usize] = 64;
+        assert!(world.grow(capacity));
+        // Every column must hold the five rows written below, or a write lands in the next column.
+        for column in 0..COLUMNS {
+            assert!(world.header().capacity[COLUMN_ROWS[column] as usize] >= 5, "column {column} has under five rows");
+        }
         for row in 0..5 {
             for column in 0..COLUMNS {
                 unsafe { *world.u(column).add(row) = (column * 100 + row) as u32 };
@@ -1040,6 +1049,9 @@ mod tests {
         assert!(world.grow_joints());
         assert!(world.grow_couplings());
         assert!(world.reserve_paths(4096));
+        let mut capacity = world.header().capacity;
+        capacity[Rows::Newton as usize] = 4096;
+        assert!(world.grow(capacity));
         assert_eq!(world.header().capacity[0], 1000);
         for row in 0..5 {
             for column in 0..COLUMNS {
