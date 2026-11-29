@@ -1187,7 +1187,9 @@ fabric) the eight fabrics' mean miss falls from 3.8 points to 1.2 and the worst 
 (`packages/physics/tests/gpu-cloth-drape.test.js`; CLO's published mean miss is 8.8). (3) Settling: the XPBD tier is within
 a point of its 6 s value at 3 s; the GPU vertex-block tier settles P6 at 24.3 in 2 s; the CPU exact solve reads 29.4 at
 21 by 21 after 3 s. (4) Friction at the table's edge (0.5) was not the cause on any tier. Still open: the CPU vertex-block
-solver creeps on a draped sheet (KB-SOFT-VBDCREEP1), and the XPBD result moves about 5 points between a 31 and a 41 grid
+solver creeps on a draped sheet (KB-SOFT-VBDCREEP1; 2026-11-29: its ground dashpot is fixed, so a sheet sent along its threads keeps
+its momentum; a sheet at rest still starts its passes at rest, and the inertial start that cures that lifts a resting sheet
+off its table, so it is not landed), and the XPBD result moves about 5 points between a 31 and a 41 grid
 (docs/limits.md, "Cloth drape against measured fabrics"). Seen and not chased: on the exact solve a particle of the settled
 drape still moves at up to 1 m/s at 21 by 21 while the drape coefficient holds within 0.1.
 

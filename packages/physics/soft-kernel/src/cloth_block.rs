@@ -4,9 +4,14 @@
 // with nothing holding it) plus the energy of the springs at it, with the others held where they are (Gauss-Seidel over the
 // blocks). A spring of stiffness k and rest length L at the particle gives the gradient k (l - L) n and the Hessian
 // k [n n^T + max(0, 1 - L/l) (I - n n^T)], the part of the true Hessian that stays positive when the spring is squeezed (the
-// paper's projection), so every block is symmetric positive definite and each step lowers the potential. Damping is the
-// paper's: (k_d / h) times the spring's Hessian on the particle's move over the piece, with k_d = 2 zeta / omega for the edge's
-// damping ratio zeta at its own frequency omega. An edge's stiffness is its measured one (a fabric thread, `STIFFNESS`), or
+// paper's projection), so every block is symmetric positive definite and each step lowers the potential. Damping is Rayleigh's,
+// in proportion to stiffness: (k_d / h) times the spring's Hessian on what the particle moved over the piece against the
+// spring's other end, with k_d = 2 zeta / omega for the edge's damping ratio zeta at its own frequency omega. Taken on the
+// particle's own move alone (the diagonal block of that product, as this file first had it), it is a dashpot to the
+// ground: a sheet that falls or swings as a whole is then braked by every thread along it, and a draped overhang came
+// down at millimetres a second (KB-SOFT-VBDCREEP1). Against the other end's move it is the whole product (the off-diagonal
+// block with the neighbour's move as the pass has it), acts on the rate of stretch only, and leaves a rigid motion alone.
+// An edge's stiffness is its measured one (a fabric thread, `STIFFNESS`), or
 // omega^2 over its effective inverse mass for a softness, or, for a rigid edge, that of a spring at ten times the piece's
 // rate, which no pass can stretch by more than a sliver. A thread held rigid past its strain (`elimit`) is put back within it
 // after the passes (strain limiting, Provot 1995).
@@ -213,8 +218,13 @@ impl World {
                 let side = if length > rest { 1.0 - rest / length } else { 0.0 };
                 let along = k * (1.0 - side);
                 let around = k * side;
-                // Damping on the particle's move over the piece: (k_d / h) H_e moved.
+                // Damping on the particle's move over the piece against the other end's: (k_d / h) H_e (moved - moved_j).
                 let rate = damping / dt;
+                let moved = [
+                    moved[0] - (self.x[j] - self.px[j]) as f64,
+                    moved[1] - (self.y[j] - self.py[j]) as f64,
+                    moved[2] - (self.z[j] - self.pz[j]) as f64,
+                ];
                 let n_moved = n[0] * moved[0] + n[1] * moved[1] + n[2] * moved[2];
                 for a in 0..3 {
                     let he_moved = along * n[a] * n_moved + around * moved[a];
@@ -262,8 +272,9 @@ impl World {
     }
 
     /// The block's potential at `trial`, up to a constant, for the backtracking of `solve_cloth_blocks`: the inertia, the
-    /// springs' elastic energy and the bending exactly, and the damping by its Rayleigh potential on the move over the piece with
-    /// each spring's Hessian taken where the particle is now (`x`), so its gradient is the one the step was solved with.
+    /// springs' elastic energy and the bending exactly, and the damping by its Rayleigh potential on the move over the piece
+    /// against each spring's other end, with the spring's Hessian taken where the particle is now (`x`), so its gradient is the
+    /// one the step was solved with.
     fn cloth_block_potential(&self, i: usize, x: [f64; 3], trial: [f64; 3], target: [f64; 3], m: f64, dt: f64) -> f64 {
         let r = [trial[0] - target[0], trial[1] - target[1], trial[2] - target[2]];
         let mut e = 0.5 * m * (r[0] * r[0] + r[1] * r[1] + r[2] * r[2]);
@@ -292,6 +303,11 @@ impl World {
             }
             let n = [d0[0] / l0, d0[1] / l0, d0[2] / l0];
             let side = if l0 > rest { 1.0 - rest / l0 } else { 0.0 };
+            let moved = [
+                moved[0] - (self.x[j] - self.px[j]) as f64,
+                moved[1] - (self.y[j] - self.py[j]) as f64,
+                moved[2] - (self.z[j] - self.pz[j]) as f64,
+            ];
             let n_moved = n[0] * moved[0] + n[1] * moved[1] + n[2] * moved[2];
             let moved2 = moved[0] * moved[0] + moved[1] * moved[1] + moved[2] * moved[2];
             e += 0.5 * damping / dt * k * ((1.0 - side) * n_moved * n_moved + side * moved2);

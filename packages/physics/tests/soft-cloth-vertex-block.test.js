@@ -81,3 +81,35 @@ test('a cloth on vertex blocks replays bit for bit, and moves between solvers', 
   assert.ok(p.every(Number.isFinite));
   assert.equal(a.cloth.solver, 'vertex-block');
 });
+
+// KB-SOFT-VBDCREEP1, its first cause: the threads' damping acts on a thread's rate of stretch, not on its particles' own
+// motion. Taken on each particle's own move over the piece it was a dashpot to the ground of 2 zeta sqrt(k m) a thread, which
+// braked any motion along a thread: a draped overhang came down at 2 cm/s. Internal forces cannot change a body's momentum,
+// so a sheet sent along its own warp in no gravity and no air goes on at the speed it was given: 1 m/s, 0.5 m in half a
+// second, to rounding. With the dashpot it went 37 mm.
+test('a sheet on vertex blocks sent along its threads keeps its momentum: the threads do not brake a rigid motion', async () => {
+  const physics = new Physics(null, { gravity: [0, 0, 0], fixedTimestep: 1 / 60 }),
+    soft = await SoftBodies.attach(physics),
+    cloth = soft.create(
+      SoftBodyDesc.cloth([0, 2, 0], [0.02, 0, 0], [0, -0.02, 0], 9, 9).setAirDrag(false).setSolver('vertex-block'),
+    ),
+    mass = cloth.masses.reduce((a, b) => a + b, 0),
+    height = () => {
+      const p = cloth.particlePositions(),
+        m = cloth.masses;
+      let sum = 0;
+      for (let i = 0; i < m.length; i++) sum += m[i] * p[3 * i + 1];
+      return sum / mass;
+    },
+    from = height();
+  cloth.applyImpulse([0, -mass, 0]);
+  for (let i = 0; i < 30; i++) physics.step();
+  near(from - height(), 0.5, 5e-5, 'the way the centre of mass went in half a second at 1 m/s');
+  // And it is still a sheet: no thread is stretched or squeezed.
+  const p = cloth.particlePositions();
+  for (let i = 0; i + 1 < 9; i++) {
+    const a = 3 * (i * 9),
+      b = 3 * ((i + 1) * 9);
+    near(Math.hypot(p[a] - p[b], p[a + 1] - p[b + 1], p[a + 2] - p[b + 2]), 0.02, 2e-6, `thread ${i}`);
+  }
+});
