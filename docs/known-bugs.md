@@ -199,8 +199,19 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   0.45 rad) it swarms at every size (polar 0.10, 0.00, 0.00, 0.00 at 30, 70, 150, 300 fish; milling 0.00), as its own
   Fig 7 shows for that noise; at its group-size setting (ranges 0.28 m, noise 0.2 rad) with attraction and alignment
   0.03, a point picked from its Fig 8 phase diagram and so chosen, not measured, it gives the trend (polar 0.70, 0.23,
-  0.00, 0.00; milling 0.00, 0.08, 0.24, 0.12) and still misses 30 and 300 fish. Not landed. Left to Scott: which
-  published model and parameter set counts as the state of the art for this check.
+  0.00, 0.00; milling 0.00, 0.08, 0.24, 0.12) and still misses 30 and 300 fish. Tunstrom et al.'s own model,
+  probed as published (2026-11-29, before any engine change: Couzin et al. 2002's rules from the paper's text, Tunstrom's Methods values rr 1, orientation 3, attraction 15, field of perception 270 deg, turn 60 deg/s, error 0.2 rad, tau 0.1, speeds 0.1 to 4.1, 2500 steps, the final step's state pooled over speed, 3D with no boundary), does not reach it either. With the
+  zone sizes read as widths (Couzin's Table 1) and the orientation and attraction sums averaged as written, polar
+  0.995, 0.951, 0.580, 0.000 and milling 0.005, 0.033, 0.317, 0.012 at 30, 70, 150 and 300 (swarm 0.585 at 300);
+  read as radii, polar 0.780, 0.490, 0.000, 0.000, milling 0.215, 0.429, 0.034, 0.000, swarm 0.654 at 150 and 1.0
+  at 300; with each sum normalized first, no size trend (polar 0.8 at 30 and 0.6 to 0.8 at 150). Neither reading
+  shows what Tunstrom report for it (milling dominant at 300). In the test's tank (2D, 1 unit = 1 BL, a wall that
+  repels within rr, since the model has no wall rule) it swarms from 70 fish up: widths, polar 0.203, 0, 0, 0,
+  milling 0.385, 0.010, 0, 0, swarm 0.045, 0.67, 1.0, 1.0. Why: Tunstrom state the model is "not parametrized to
+  fit the schools of fish", publish only density plots (Fig 3, Fig 8, no fractions), and leave out what decides the
+  outcome here: radius or width, normalized or raw sums, the start, a wall rule and a length and time scale for a
+  tank. So no published model with published values reaches Fig 4A's fractions; the bounds stand. Not landed.
+  Left to Scott, with the bird misses: which bar point 2 uses for the fish.
 
 ### Fixed 2026-11-29: a GPUFlock fish could not turn inside a tank (KB-FLOCK-FISHTURN1, LIFE-04, vfx/flocking)
 

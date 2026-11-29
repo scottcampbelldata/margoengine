@@ -3624,8 +3624,12 @@ milling at 70 and 150; it misses milling growing with size (KB-FLOCK-FISHMILL1, 
 not the cause: 128 neighbours (mills at every size), Calovi's measured heading noise. Wang et al. 2022's tetra model (2
 most influential neighbours, Calovi's kicks and wall), probed in 2D before any engine change: at its measured parameters
 it swarms at every size (milling 0.00); at a point of its Fig 8 group-size diagram (chosen, not measured) it shows the
-trend (milling 0.00, 0.08, 0.24, 0.12 at 30 to 300) and still misses 30 and 300 fish (KB-FLOCK-FISHMILL1). Not landed;
-which published model sets the bar here is Scott's call. Speed and spacing plug in at `groupMeasures.rows` (Kuruvilla et al. 2023 Dryad CSVs).
+trend (milling 0.00, 0.08, 0.24, 0.12 at 30 to 300) and still misses 30 and 300 fish (KB-FLOCK-FISHMILL1). The
+coordinator then set the bar at Tunstrom et al.'s own model; probed as published (2026-11-29, before any engine change: Couzin et al. 2002's rules from the paper's text, Tunstrom's Methods values rr 1, orientation 3, attraction 15, field of perception 270 deg, turn 60 deg/s, error 0.2 rad, tau 0.1, speeds 0.1 to 4.1, 2500 steps, the final step's state pooled over speed, 3D with no boundary), it misses the data at every reading:
+as widths polar 0.995 and 0.951 at 30 and 70 fish (bands to 0.894 and 0.522) and a swarm at 300 (milling 0.012); as
+radii milling 0.215 at 30 (band to 0.054) and a swarm from 150; in the test's tank a swarm from 70 fish. Their paper
+claims only qualitative agreement and leaves out the zone reading, the sums' normalization, the start, a wall rule
+and a tank scale. Not landed; point 2 stays open, and Scott decides the fish bar with the bird misses. Speed and spacing plug in at `groupMeasures.rows` (Kuruvilla et al. 2023 Dryad CSVs).
 
 ### BIO-01 Plant mechanics under wind and water (`@margoengine/physics/vegetation`, `@margoengine/scatter/plant-motion`, commits a4d123a96, f4eef9b63), owner Codex: REOPENED
 

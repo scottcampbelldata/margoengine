@@ -16320,7 +16320,10 @@ Gemini draft on Scott's order; every shader and step was rewritten or checked li
     2.1 x 1.2 m tank 5 cm deep; the school's states from polarization and rotation (polar Op > 0.65 and Or < 0.35,
     milling the reverse, swarm both below 0.35), their fractions of time from the text and the replicates' SD from
     Fig 4A (`packages/vfx/test/fixtures/fish-schools.json`); their Couzin et al. (2002) zonal model reproduces, in
-    their words qualitatively, the polar state dominant at 30 and milling growing with group size.
+    their words qualitatively, the polar state dominant at 30 and milling growing with group size. Their Methods
+    give that model's values (rr 1, orientation 3, attraction 15, perception 270 deg, turn 60 deg/s, error
+    0.2 rad, tau 0.1, speeds 0.1 to 4.1, 2500 steps); rebuilt from those two papers' text in a probe (2026-11-29),
+    it does not reach Fig 4A's fractions (KB-FLOCK-FISHMILL1); nothing of it is in code.
 - Wander (2026-11-29): Reynolds's wander (GDC 1999, above) steers toward a target jittered on a sphere ahead of the
   agent, so the heading drifts smoothly at random. Here the jitter is a stateless field, so it needs no stored target and
   replays bit for bit: per axis the mean of two C1 waves `2 s(t) - 1`, `s` the smoothstep of the triangle wave `t`,

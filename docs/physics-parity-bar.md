@@ -613,8 +613,8 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
      decay of g(n) (Ballerini PNAS 2008) in it; the fast tier's rework. Fish (2026-11-29, held out on Tunstrom et al. 2013's
      30 to 300 golden shiners; the preset's turn cap and zones re-read from Calovi 2018, KB-FLOCK-FISHTURN1): the high tier
      holds the polar and swarm fractions at 30 to 150 fish and milling at 70 and 150 (`packages/vfx/test/flock-fish-schools.test.js`);
-     it misses milling growing with group size and the polar fraction of 300, below Tunstrom's own Couzin model
-     (KB-FLOCK-FISHMILL1); the fast tier is too ordered and never mills; speed and spacing wait for a measured set
+     it misses milling growing with group size and the polar fraction of 300; Tunstrom's own Couzin model, rebuilt
+     as published, misses them too (KB-FLOCK-FISHMILL1, Scott decides the bar); the fast tier is too ordered and never mills; speed and spacing wait for a measured set
      (`groupMeasures.rows` in `packages/vfx/test/fixtures/fish-schools.json`). All in docs/limits.md, fish preset row.
   3. Met: obstacles of any shape are in (`fields`, distance fields of meshes baked by `bakeSDF`, placed or carried
      by a body; "GPUFlock fields: ..." in `packages/vfx/test/flock-fields.test.js`) and the scene's lights (`lit`: the engine's sun and
