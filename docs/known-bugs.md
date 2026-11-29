@@ -6,6 +6,22 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-11-29: Seed-san falls more in the middle push band since the hip-joint step fix (KB-RAGDOLL-SEEDSANMID1, ragdoll)
+
+- **Repro:** `node packages/ragdoll/scripts/push-sweep.mjs --bands`, Seed-san, 140 pushes a band at 0.9 to 1.1 m/s, seeds
+  1, 7 and 11: falls low/mid/high 11/15/20 on every seed with `balance.ts` from before f636d3a63d, 11/20/17, 11/19/17,
+  11/19/17 on main since. Pushed forward it falls at every speed of the band: the front foot stays planted with little
+  weight (0.16 to 0.3 of body weight) and slides 0.13 m at the friction limit, and the gather step can lift it, leaving
+  the trailing foot alone.
+- **Cause, open:** one of f636d3a63d's parts (KB2208): the landing reckoned from each leg's hip joint, the hips sunk to
+  sqrt(L^2 - d^2) through a step, or the stance foot bounded by its sole as it lies. Not its step-time reach: reverting
+  only `stepDuration` to the old reach leaves Seed-san at 11/20/20 on every seed and raises the totals from 16/29/51,
+  15/29/49, 16/29/49 to 19/39/58, 19/39/56, 19/40/59, so that revert was not landed. A full revert of f636d3a63d would
+  undo two bug fixes with regression tests and make every total band worse (17/31/52, 18/31/54, 18/31/56), so it
+  does not restore the floor either. Next: bisect the three parts on all three seeds, then fix forward with the two-sole
+  bound (weight and upright moment over one support polygon in split stance).
+- **Bar:** no band worse than main on any figure or seed, and Seed-san's middle band at 15 or better.
+
 ### Fixed 2026-11-29: a Character Creator person drew a dark brown band across the top of the head over the hair (KB-HUMANS-SCALPBAND1, humans)
 
 - **Repro:** `addPerson` on the CC old man (`civ_old_man.fbx` converted with `@margoengine/fbx`), front view: a brown
@@ -21157,27 +21173,13 @@ voxel path tracer is excluded on this hardware (hardware check).
 
 ## Open defects
 
-### Open 2026-11-29: a scatter imposter far ring takes none of the scene's lighting effects (KB-SCATTER-IMPOSTERLIGHT1, scatter, lod, missing feature)
-
-- **What:** `ImposterScatter`, `ImposterTiles` and biomes' `farRing: 'imposter'` draw with lod's imposter shader, lit
-  by the engine's sun and sky. A mesh drawn by a lit scatter runs core's patched shader, so attached effects (received
-  shadows, aerial perspective, cloud shadows, wetness) reach it and not the imposter beside it.
-- **Repro:** attach `Shadows` (or a hazing sky) over an `ImposterTiles` forest with a mountain shading it: the mesh
-  rings darken, the imposters stay sunlit.
-- **Cause:** `imposterRingCode(imposterShader)` is a shader of its own; it never sees the pass context's patched shader.
-- **Until fixed:** biomes keeps `farRing: 'boards'` as the default.
-
-### Fixed 2026-11-29: the two ballistics kernels were listed as lazy files with no measurement (KB-SIZES-BALLISTICSROW1, scripts)
+### Open 2026-11-29: the two ballistics kernels are listed as lazy files with no measurement (KB-SIZES-BALLISTICSROW1, scripts)
 
 - **Repro:** `npm run quality -- --gate=sizes` on 7ac1cda645, or `node --test tests/sizes-page.test.js`:
   `packages/physics/dist/ballistics-kernel.wasm` and `ballistics-kernel-shared.wasm` have no row in
   `examples/package-benchmarks/results/entry-sizes.json`.
 - **Cause:** 83a9098c10 added the two kernels to `scripts/lazy-files.js` and committed no measurement. The fix is
   `node examples/package-benchmarks/entry-sizes.mjs` and `node scripts/basic-scene-network.mjs` on a full build.
-- **Fixed:** the two rows are in the record (each 28,293 B raw, 9,724 B gzip; the committed wasm, measured as
-  `entry-sizes.mjs` measures a file) and `site/sizes.html` is built from it. It stopped `npm run rebase:main` for any
-  branch touching a package manifest.
-- **Regression:** `tests/sizes-page.test.js`.
 
 ### Fixed 2026-11-29: an unmeasured lazy file stopped the size gate before it compared any budget (KB-QUALITY-SIZEBLIND1, scripts)
 
