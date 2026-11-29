@@ -558,7 +558,7 @@ Film solvers are split so both sides finish them at once (Scott, 2026-11-26: "ge
 | EARTH-02 | Depth-averaged granular flow | physics/granular-flow accepted material ledgers, large native runout and two-renderer replay | Codex | REOPENED (4/8 at cce2078537, points 5–8, [evidence](physics-solver-audit.md#earth-02-four-point-pass)) |
 | EARTH-04 | Discrete-element rubble and boulders | physics/rockfall compliant native contacts, spin and live chute replay | Codex | REOPENED (4/8 at 5093e7d445, points 5–8, [evidence](physics-solver-audit.md#earth-04-four-point-pass)) |
 | FIRE-01 | Wildfire spread | partial | Open | OPEN |
-| FIRE-02 | Flame and fireball | stand-in | Open | OPEN |
+| FIRE-02 | Flame and fireball | stand-in | Codex | BUILDING (codex/physics-fire-02) |
 | FIRE-03 | Integral plume and thermal model | partial | Claude | CLAIMED (Fauld film) |
 | BIO-01 | Plant mechanics under wind and water | physics/vegetation and scatter/plant-motion | Codex | REOPENED (4/8 at a638e82e14, points 5–8, [evidence](physics-solver-audit.md#bio-01-four-point-pass)), prior landing a4d123a968 |
 | DYN-07 | Dynamic character, balance, push response | partial: shared debug view and character-ragdoll bridge landed | Claude (laptop), taken over from Gemini on Scott's order, 2026-11-27 | BUILDING |
