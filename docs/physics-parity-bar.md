@@ -598,7 +598,16 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
 - **Flocks (three.js `webgl_gpgpu_birds`, `webgpu_compute_birds`):** GPU boids with separation, alignment and cohesion;
   thousands of agents; a predator or pointer avoidance; drives instanced or animated glTF birds or fish.
 - **Today:** sound on CPU (`@margoengine/physics/schooling`). The GPU path landed 2026-11-27: `GPUFlock` in `@margoengine/vfx/flocking` flies 16,384 boids on WebGPU (the check; up to 262,144) with the three rules, a vision cone, predators or the pointer, attractors and obstacles, as one instanced draw of built-in or glTF birds or fish, with a quick start, a three.js note, `examples/gpu-flocking.html` and a debug view; on the WebGL2 layer its CPU twin steps it. Open: speed against the rival demo, measured in the speed phase.
-- **Eight points, 2026-11-29: 7 met, 1 open; not DONE.**
+- **DONE 2026-11-29 on Scott's call ("ok close flocking and note the limits"): 7 of 8 met. Point 2's misses are
+  accepted and stated in docs/limits.md:**
+  - **Birds:** polarization 0.9995 against 0.982 measured; alpha 1.47 to 1.65 against 1.73 +- 0.07; D 1.5 to 1.8
+    times measured; the fast tier's speed correlation length; and StarDisplay's roost, which is not reproducible from
+    its published equations.
+  - **Fish:** milling does not grow with group size, and no published model reproduces it in numbers.
+
+  No published element closed these without fitting to the held-out data. The visible cases (a milling school, a
+  murmuration's turns) are directable through `path`, `cue` and `wander`.
+- **Eight points, 2026-11-29: 7 met, 1 open (point 2, accepted above).**
   1. Met: one flock API, two tiers behind `fidelity` (default `'fast'`, Reynolds, the rivals' model; `'high'` for
      birds StarDisplay, Hildenbrandt et al. 2010, with fixed-wing flight and banked turns, since 2026-11-29; `'high'`
      for fish the zonal rule of `SchoolSolver` in f32: one step heads where the school's kernel steers the same 400 members within
@@ -717,7 +726,7 @@ forces (both), spatial audio (Babylon), N-body gravity (three.js protoplanet).
 | LIFE-01 | Legged animal locomotion | none | Base | REOPENED | MEETS |
 | LIFE-02 | Limbless and small-animal locomotion | none | Base | REOPENED | MEETS |
 | LIFE-03 | Aquatic locomotion | none | Base | REOPENED | MEETS |
-| LIFE-04 | Flocks, schools, herds | T GPU birds | P14 | GPU path landed 2026-11-27 (vfx/flocking); speed phase open | PERFECT |
+| LIFE-04 | Flocks, schools, herds | T GPU birds | P14 | DONE 2026-11-29 on Scott's call, 7 of 8 met, point 2's polarization, diffusion and fish-milling misses accepted (see P14) | PERFECT |
 | LIFE-05 | Pedestrians and crowds | B navmesh crowd agents | Crowd agents on a navmesh: target, speed, separation, avoidance of obstacles and each other, add and remove agents at runtime | REOPENED | GAP until a crowd-on-navmesh test exists |
 | LIFE-06 | Formations, cavalry charge | none | Base | OPEN | DON'T BUILD |
 | LIFE-07 | Machines with actuators | none beyond P3 motors | Base | OPEN | DON'T BUILD |
