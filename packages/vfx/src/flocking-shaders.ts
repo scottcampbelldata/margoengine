@@ -6,8 +6,11 @@
 // - sorted: the boids in bucket order, ascending index within a bucket.
 // The build strips the comments inside the WGSL strings (docs/conventions.md, "Shader comments").
 
-/** Floats of the simulation uniform: ten vec4 of parameters, then 32 attractor, 32 predator and 64 obstacle vec4. */
-export const FLOCK_SIM_FLOATS = (10 + 32 + 32 + 64) * 4;
+/**
+ * Floats of the simulation uniform: ten vec4 of parameters, then 32 attractor, 32 predator and 64 obstacle vec4, then
+ * the high tier's vec4.
+ */
+export const FLOCK_SIM_FLOATS = (10 + 32 + 32 + 64 + 1) * 4;
 
 const SIM_HEADER = /* wgsl */ `
 struct Boid {
@@ -31,16 +34,18 @@ struct Sim {
   limits: vec4f,
   // bank strength, flap frequency, bank factor, unused
   anim: vec4f,
-  // attractors, predators, obstacles, unused
+  // attractors, predators, obstacles, tier (0 fast, 1 high)
   entities: vec4u,
   // debug on, inspected boid, unused, unused
   debug: vec4u,
   // per attractor: (position, strength), (radius, 0, 0, 0)
   attractors: array<vec4f, 32>,
-  // per predator: (position, radius), (strength, 0, 0, 0)
+  // per predator: (position, radius), (strength, velocity)
   predators: array<vec4f, 32>,
   // per obstacle: (position, radius), (strength, 0, 0, 0)
   obstacles: array<vec4f, 64>,
+  // high tier: orientation radius, cruise speed, 1 / response time, prediction time
+  zonal: vec4f,
 }
 @group(0) @binding(0) var<uniform> sim: Sim;
 // Teschner et al. (2003): three large primes, XOR, then the table mask.
@@ -260,6 +265,10 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let sepR = sim.radii.y;
   let cosHalfVision = sim.radii.z;
   let maxN = sim.counts.w;
+  let zonal = sim.entities.w == 1u;
+  // The fast tier sees any neighbour closer than half the separation radius; the high tier, as the physics school,
+  // feels every neighbour inside its repulsion zone.
+  let seeAll = select(sepR * 0.5, sepR, zonal);
   let g = sim.counts.y;
   let c = cellOf(myPos);
 
@@ -299,7 +308,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
           let d2 = dot(diff, diff);
           if (d2 <= 1e-8 || d2 > neighR2) { continue; }
           let d = sqrt(d2);
-          if (dot(diff / d, fwd) < cosHalfVision && d >= sepR * 0.5) { continue; }
+          if (dot(diff / d, fwd) < cosHalfVision && d >= seeAll) { continue; }
           if (kept == maxN && !closer(d2, j, rankD2[maxN - 1u], rankId[maxN - 1u])) { continue; }
           var at = kept;
           if (kept == maxN) { at = maxN - 1u; } else { kept = kept + 1u; }
@@ -339,13 +348,87 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 
   // Reynolds steering: desired velocity at max speed along each rule, minus the velocity, times the rule's weight.
   var sf = vec3f(0.0);
-  if (sepCount > 0u && sim.weights.x > 0.0) {
+  var fleeing = false;
+  if (zonal) {
+    // The high tier: SchoolSolver's rule, the zones of Couzin et al. (2002) over the kept neighbours. A neighbour in
+    // the repulsion zone repels first; else a predator whose predicted closest approach falls inside its radius is
+    // fled; else unit(alignment) + unit(attraction). The boid steers to the cruise speed along it over the response.
+    var rep = vec3f(0.0);
+    var ori = vec3f(0.0);
+    var att = vec3f(0.0);
+    var repelling = false;
+    for (var r = 0u; r < kept; r = r + 1u) {
+      let other = boidsIn[rankId[r]];
+      let d = sqrt(rankD2[r]);
+      let u = (other.pos.xyz - myPos) / d;
+      if (d < sepR) {
+        repelling = true;
+        rep = rep - u;
+      } else if (dot(u, fwd) >= cosHalfVision) {
+        if (d <= sim.zonal.x) {
+          let w = length(other.vel.xyz);
+          if (w > 0.0) { ori = ori + other.vel.xyz / w; }
+        } else {
+          att = att + u;
+        }
+      }
+    }
+    var goal = fwd;
+    if (repelling) {
+      let l = length(rep);
+      if (l > 0.0) { goal = rep / l; }
+    } else {
+      var nearest = 3.4e38;
+      var escape = vec3f(0.0);
+      for (var q = 0u; q < sim.entities.y; q = q + 1u) {
+        let pp = sim.predators[2u * q];
+        let pq = sim.predators[2u * q + 1u];
+        if (pq.x <= 0.0) { continue; }
+        let delta = myPos - pp.xyz;
+        let rel = myVel - pq.yzw;
+        let q2 = dot(rel, rel);
+        var t = 0.0;
+        if (q2 > 0.0) { t = clamp(-dot(delta, rel) / q2, 0.0, sim.zonal.w); }
+        let closest = delta + rel * t;
+        let dist = length(closest);
+        if (dist < pp.w && dist < nearest) {
+          nearest = dist;
+          if (dist > 0.0) {
+            escape = closest / dist;
+          } else {
+            // A head-on course has no outward normal: a fixed perpendicular, or a row axis when both are still.
+            var side = vec3f(0.0, rel.z, -rel.y);
+            if (abs(rel.x) > abs(rel.y)) { side = vec3f(-rel.z, 0.0, rel.x); }
+            let sl = length(side);
+            if (sl > 0.0) {
+              escape = side / sl;
+            } else {
+              escape = vec3f(f32(i % 3u == 0u), f32(i % 3u == 1u), f32(i % 3u == 2u));
+            }
+          }
+        }
+      }
+      if (nearest < 3.4e38) {
+        fleeing = true;
+        goal = escape;
+      } else {
+        let ol = length(ori);
+        let tl = length(att);
+        var social = vec3f(0.0);
+        if (ol > 0.0) { social = social + ori / ol; }
+        if (tl > 0.0) { social = social + att / tl; }
+        let sl = length(social);
+        if (sl > 0.0) { goal = social / sl; }
+      }
+    }
+    sf = (goal * sim.zonal.y - myVel) * sim.zonal.z;
+  } else if (sepCount > 0u && sim.weights.x > 0.0) {
     let sl = length(sepSum);
     if (sl > 1e-5) { sf = (sepSum * (maxSpeed / sl) - myVel) * sim.weights.x; }
   }
   var af = vec3f(0.0);
   var cf = vec3f(0.0);
-  if (neighCount > 0u) {
+  if (!zonal && neighCount > 0u) {
     if (sim.weights.y > 0.0) {
       let al = length(aliSum);
       if (al > 1e-5) { af = (aliSum * (maxSpeed / al) - myVel) * sim.weights.y; }
@@ -372,8 +455,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 
   // Predators push straight away, harder the closer they are: strength (1 + 2 u^2), u = 1 - d / radius.
   var predF = vec3f(0.0);
-  var fleeing = false;
-  for (var q = 0u; q < sim.entities.y; q = q + 1u) {
+  for (var q = 0u; q < select(sim.entities.y, 0u, zonal); q = q + 1u) {
     let pp = sim.predators[2u * q];
     let ps = sim.predators[2u * q + 1u].x;
     if (ps <= 0.0) { continue; }

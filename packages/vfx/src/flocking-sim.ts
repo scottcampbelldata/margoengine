@@ -61,9 +61,18 @@ export interface FlockPredator {
   position: FlockVec3;
   /** Detection and flee radius in world units, `> 0`. Default `6`. */
   radius?: number;
-  /** Flee acceleration weight, `>= 0`. Default `12`. */
+  /** Flee acceleration weight, `>= 0`; `0` turns the predator off. Default `12`. */
   strength?: number;
+  /** World-space velocity, for the `'high'` tier's prediction of its course. Default `[0, 0, 0]`. */
+  velocity?: FlockVec3;
 }
+
+/**
+ * Model tier of a flock: `'fast'` steers by Reynolds' (1987) weighted rules, the rival GPU birds' model; `'high'` by
+ * the zones of Couzin et al. (2002) with priority repulsion, a predicted predator escape and a cruise-speed response,
+ * the rule of the physics `SchoolSolver` (`@margoengine/physics/schooling`) in f32.
+ */
+export type FlockFidelity = 'fast' | 'high';
 
 /** Sphere obstacle that boids steer around and bounce off. */
 export interface FlockObstacle {
@@ -148,6 +157,23 @@ export interface GPUFlockOptions {
    * seven neighbours starlings interact with (Ballerini et al. 2008).
    */
   maxNeighbors?: number;
+  /**
+   * Model tier, `'fast'` or `'high'` (see {@link FlockFidelity}). Both steer by the same topological neighbours and
+   * share the speed, force and turn limits, attractors, obstacles and bounds; `'high'` ignores the three rule weights
+   * and steers to `cruiseSpeed`. Default `'fast'`, the look of the rival GPU birds.
+   */
+  fidelity?: FlockFidelity;
+  /**
+   * `'high'` tier: neighbours from `separationRadius` to this radius align, those beyond it out to `neighborRadius`
+   * attract; from `separationRadius` to `neighborRadius`. Default midway between them.
+   */
+  orientationRadius?: number;
+  /** `'high'` tier: the speed a boid steers to, from `minSpeed` to `maxSpeed`. Default midway between them. */
+  cruiseSpeed?: number;
+  /** `'high'` tier: the time a boid takes to reach its desired velocity, seconds, `>= 0.001`. Default `0.5`. */
+  responseSeconds?: number;
+  /** `'high'` tier: how far ahead a predator's course is predicted, seconds, `>= 0`. Default `1`. */
+  predictionSeconds?: number;
   /** Minimum cruising speed in world units per second, `> 0`. Default `4`. */
   minSpeed?: number;
   /** Maximum cruising speed in world units per second, `>= minSpeed`. Default `10`. */
@@ -221,6 +247,11 @@ export interface ResolvedFlockParams {
   visionAngle: number;
   cosHalfVision: number;
   maxNeighbors: number;
+  fidelity: FlockFidelity;
+  orientationRadius: number;
+  cruiseSpeed: number;
+  responseSeconds: number;
+  predictionSeconds: number;
   minSpeed: number;
   maxSpeed: number;
   maxForce: number;
@@ -417,7 +448,20 @@ export function resolveFlockParams(options: GPUFlockOptions = {}, fixedCount?: n
     vec3(p.position, `predators[${i}].position`);
     finiteNum(p.radius, 6, `predators[${i}].radius`, 0.01);
     finiteNum(p.strength, 12, `predators[${i}].strength`, 0);
+    if (p.velocity !== undefined) vec3(p.velocity, `predators[${i}].velocity`);
   });
+  const fidelity = options.fidelity ?? 'fast';
+  if (fidelity !== 'fast' && fidelity !== 'high')
+    throw flockError(`Flock fidelity is ${String(fidelity)}; pass 'fast' or 'high'.`);
+  if (separationRadius > neighborRadius && fidelity === 'high')
+    throw flockError('Flock separationRadius is above neighborRadius; the high tier needs it at or below.');
+  const orientationRadius = finiteNum(
+    options.orientationRadius,
+    (separationRadius + neighborRadius) * 0.5,
+    'orientationRadius',
+    Math.min(separationRadius, neighborRadius),
+    neighborRadius,
+  );
   const obstacles = list(options.obstacles, MAX_FLOCK_OBSTACLES, 'obstacles');
   obstacles.forEach((o, i) => {
     vec3(o.position, `obstacles[${i}].position`);
@@ -452,6 +496,11 @@ export function resolveFlockParams(options: GPUFlockOptions = {}, fixedCount?: n
     visionAngle,
     cosHalfVision: Math.cos(visionAngle * 0.5),
     maxNeighbors,
+    fidelity,
+    orientationRadius,
+    cruiseSpeed: finiteNum(options.cruiseSpeed, (minSpeed + maxSpeed) * 0.5, 'cruiseSpeed', minSpeed, maxSpeed),
+    responseSeconds: finiteNum(options.responseSeconds, 0.5, 'responseSeconds', 0.001),
+    predictionSeconds: finiteNum(options.predictionSeconds, 1, 'predictionSeconds', 0),
     minSpeed,
     maxSpeed,
     maxForce,
@@ -748,6 +797,10 @@ function substep(state: FlockSimulationState, p: ResolvedFlockParams, h: number)
   const neighR2 = p.neighborRadius * p.neighborRadius;
   const sepR = p.separationRadius;
   const K = p.maxNeighbors;
+  const zonal = p.fidelity === 'high';
+  // The fast tier sees any neighbour closer than half the separation radius; the high tier, as the physics school,
+  // feels every neighbour inside its repulsion zone.
+  const seeAll = zonal ? sepR : sepR * 0.5;
   // The kept neighbours' squared distances and indices, nearest first; 128 is the most `maxNeighbors` takes.
   const rankD2 = (rankScratch ??= new Float64Array(128));
   const rankId = (rankIdScratch ??= new Uint32Array(128));
@@ -817,7 +870,7 @@ function substep(state: FlockSimulationState, p: ResolvedFlockParams, h: number)
             if (d2 <= 1e-8 || d2 > neighR2) continue;
             const d = Math.sqrt(d2);
             const dotFwd = (ddx / d) * fx + (ddy / d) * fy + (ddz / d) * fz;
-            if (dotFwd < p.cosHalfVision && d >= sepR * 0.5) continue;
+            if (dotFwd < p.cosHalfVision && d >= seeAll) continue;
             if (kept === K && !(d2 < rankD2[K - 1] || (d2 === rankD2[K - 1] && j < rankId[K - 1]))) continue;
             let at = kept === K ? K - 1 : kept++;
             while (at > 0 && (d2 < rankD2[at - 1] || (d2 === rankD2[at - 1] && j < rankId[at - 1]))) {
@@ -856,7 +909,104 @@ function substep(state: FlockSimulationState, p: ResolvedFlockParams, h: number)
 
     // Reynolds steering: desired velocity at max speed along each rule, minus the current velocity, times its weight.
     let sfX = 0, sfY = 0, sfZ = 0;
-    if (sepCount > 0 && p.separation > 0) {
+    let fleeing = false;
+    if (zonal) {
+      // The high tier: SchoolSolver's rule (@margoengine/physics/schooling), the zones of Couzin et al. (2002) over the
+      // kept neighbours. A neighbour inside the repulsion zone (separationRadius) repels first; else a predator whose
+      // predicted closest approach within predictionSeconds falls inside its radius is fled; else the direction is
+      // unit(alignment) + unit(attraction), alignment from the neighbours inside orientationRadius. The boid then
+      // steers to cruiseSpeed along that direction over responseSeconds.
+      let rX = 0, rY = 0, rZ = 0, oX = 0, oY = 0, oZ = 0, tX = 0, tY = 0, tZ = 0;
+      let repelling = false;
+      for (let r = 0; r < kept; r++) {
+        const jo = rankId[r] * F;
+        const d = Math.sqrt(rankD2[r]);
+        const ux = (boids[jo] - px) / d, uy = (boids[jo + 1] - py) / d, uz = (boids[jo + 2] - pz) / d;
+        if (d < sepR) {
+          repelling = true;
+          rX -= ux;
+          rY -= uy;
+          rZ -= uz;
+        } else if (ux * fx + uy * fy + uz * fz >= p.cosHalfVision) {
+          if (d <= p.orientationRadius) {
+            const wx = boids[jo + 4], wy = boids[jo + 5], wz = boids[jo + 6];
+            const w = Math.hypot(wx, wy, wz);
+            if (w > 0) {
+              oX += wx / w;
+              oY += wy / w;
+              oZ += wz / w;
+            }
+          } else {
+            tX += ux;
+            tY += uy;
+            tZ += uz;
+          }
+        }
+      }
+      let gX = fx, gY = fy, gZ = fz;
+      if (repelling) {
+        const l = Math.hypot(rX, rY, rZ);
+        if (l > 0) {
+          gX = rX / l;
+          gY = rY / l;
+          gZ = rZ / l;
+        }
+      } else {
+        let nearest = Infinity, eX = 0, eY = 0, eZ = 0;
+        for (const pred of p.predators) {
+          if ((pred.strength ?? 12) <= 0) continue;
+          const pv = pred.velocity ?? [0, 0, 0];
+          const dx = px - pred.position[0], dy = py - pred.position[1], dz = pz - pred.position[2];
+          const qx = vx - pv[0], qy = vy - pv[1], qz = vz - pv[2];
+          const q2 = qx * qx + qy * qy + qz * qz;
+          const t = q2 > 0 ? Math.min(Math.max(-(dx * qx + dy * qy + dz * qz) / q2, 0), p.predictionSeconds) : 0;
+          const cX = dx + qx * t, cY = dy + qy * t, cZ = dz + qz * t;
+          const dist = Math.hypot(cX, cY, cZ);
+          if (dist < (pred.radius ?? 6) && dist < nearest) {
+            nearest = dist;
+            if (dist > 0) {
+              eX = cX / dist;
+              eY = cY / dist;
+              eZ = cZ / dist;
+            } else {
+              // A head-on course has no outward normal: a fixed perpendicular, or a row axis when both are still.
+              const [sx, sy, sz] = Math.abs(qx) > Math.abs(qy) ? [-qz, 0, qx] : [0, qz, -qy];
+              const sl = Math.hypot(sx, sy, sz);
+              if (sl > 0) {
+                eX = sx / sl;
+                eY = sy / sl;
+                eZ = sz / sl;
+              } else {
+                eX = i % 3 === 0 ? 1 : 0;
+                eY = i % 3 === 1 ? 1 : 0;
+                eZ = i % 3 === 2 ? 1 : 0;
+              }
+            }
+          }
+        }
+        if (nearest < Infinity) {
+          fleeing = true;
+          gX = eX;
+          gY = eY;
+          gZ = eZ;
+        } else {
+          const ol = Math.hypot(oX, oY, oZ), tl = Math.hypot(tX, tY, tZ);
+          const sX = (ol > 0 ? oX / ol : 0) + (tl > 0 ? tX / tl : 0);
+          const sY = (ol > 0 ? oY / ol : 0) + (tl > 0 ? tY / tl : 0);
+          const sZ = (ol > 0 ? oZ / ol : 0) + (tl > 0 ? tZ / tl : 0);
+          const sl = Math.hypot(sX, sY, sZ);
+          if (sl > 0) {
+            gX = sX / sl;
+            gY = sY / sl;
+            gZ = sZ / sl;
+          }
+        }
+      }
+      const s = 1 / p.responseSeconds;
+      sfX = (gX * p.cruiseSpeed - vx) * s;
+      sfY = (gY * p.cruiseSpeed - vy) * s;
+      sfZ = (gZ * p.cruiseSpeed - vz) * s;
+    } else if (sepCount > 0 && p.separation > 0) {
       const sl = Math.hypot(sepX, sepY, sepZ);
       if (sl > 1e-5) {
         const s = p.maxSpeed / sl;
@@ -866,7 +1016,7 @@ function substep(state: FlockSimulationState, p: ResolvedFlockParams, h: number)
       }
     }
     let afX = 0, afY = 0, afZ = 0, cfX = 0, cfY = 0, cfZ = 0;
-    if (neighCount > 0) {
+    if (!zonal && neighCount > 0) {
       if (p.alignment > 0) {
         const al = Math.hypot(aliX, aliY, aliZ);
         if (al > 1e-5) {
@@ -906,8 +1056,7 @@ function substep(state: FlockSimulationState, p: ResolvedFlockParams, h: number)
 
     // Predators push straight away, harder the closer they are: strength (1 + 2 u^2), u = 1 - d / radius.
     let pfX = 0, pfY = 0, pfZ = 0;
-    let fleeing = false;
-    for (const pred of p.predators) {
+    if (!zonal) for (const pred of p.predators) {
       const str = pred.strength ?? 12;
       const rad = pred.radius ?? 6;
       if (str <= 0) continue;

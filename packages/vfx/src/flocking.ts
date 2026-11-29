@@ -81,6 +81,7 @@ export type {
   FlockAttractor,
   FlockBounds,
   FlockDebugOptions,
+  FlockFidelity,
   FlockGeometry,
   FlockInterleavedGeometry,
   FlockObstacle,
@@ -524,11 +525,14 @@ export class GPUFlock implements EnginePlugin {
     f.set([p.minSpeed, p.maxSpeed, p.maxForce, p.maxTurnAccel], 20);
     f.set([h, p.boundsMargin, p.scale, cellSize], 24);
     f.set([p.bankStrength, p.flapFrequency, p.preset === 'fish' ? 0.25 : 1.0, 0], 28);
-    u.set([p.attractors.length, p.predators.length, p.obstacles.length, 0], 32);
+    u.set([p.attractors.length, p.predators.length, p.obstacles.length, p.fidelity === 'high' ? 1 : 0], 32);
     u.set([p.debug.enabled ? 1 : 0, p.debug.selectedIndex, 0, 0], 36);
     p.attractors.forEach((a, i) => f.set([...a.position, a.strength ?? 2.5, a.radius ?? 0], 40 + i * 8));
-    p.predators.forEach((q, i) => f.set([...q.position, q.radius ?? 6, q.strength ?? 12], 168 + i * 8));
+    p.predators.forEach((q, i) =>
+      f.set([...q.position, q.radius ?? 6, q.strength ?? 12, ...(q.velocity ?? [0, 0, 0])], 168 + i * 8),
+    );
     p.obstacles.forEach((o, i) => f.set([...o.position, o.radius, o.strength ?? 8], 296 + i * 8));
+    f.set([p.orientationRadius, p.cruiseSpeed, 1 / p.responseSeconds, p.predictionSeconds], 552);
     device.queue.writeBuffer(this.simUniform!, 0, this.simData);
   }
 

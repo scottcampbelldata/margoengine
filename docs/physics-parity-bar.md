@@ -518,9 +518,11 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
 - **Flocks (three.js `webgl_gpgpu_birds`, `webgpu_compute_birds`):** GPU boids with separation, alignment and cohesion;
   thousands of agents; a predator or pointer avoidance; drives instanced or animated glTF birds or fish.
 - **Today:** sound on CPU (`@margoengine/physics/schooling`). The GPU path landed 2026-11-27: `GPUFlock` in `@margoengine/vfx/flocking` flies 16,384 boids on WebGPU (the check; up to 262,144) with the three rules, a vision cone, predators or the pointer, attractors and obstacles, as one instanced draw of built-in or glTF birds or fish, with a quick start, a three.js note, `examples/gpu-flocking.html` and a debug view; on the WebGL2 layer its CPU twin steps it. Open: speed against the rival demo, measured in the speed phase.
-- **Eight points, 2026-11-29: 4 met, 4 open; not DONE.**
-  1. Open: the GPU flock and the CPU school are two APIs, not two tiers behind one option. Both now default to
-     topological neighbours, the 7 nearest visible (Ballerini et al. 2008), ranked by distance and then index:
+- **Eight points, 2026-11-29: 5 met, 3 open; not DONE.**
+  1. Met: one flock API, two tiers behind `fidelity` (default `'fast'`, Reynolds, the rivals' model; `'high'`, the
+     zonal rule of `SchoolSolver` in f32: one step heads where the school's kernel steers the same 400 members within
+     f32 rounding, through its repulsion, predator and social branches, `tests/flock-tiers.test.js`); `SchoolSolver`
+     stays the f64 world solver with SI locomotion and ports. Both default to topological neighbours, the 7 nearest visible (Ballerini et al. 2008), ranked by distance and then index:
      `GPUFlock` gives the same bits whatever the boid order ("topological: ..." in `packages/vfx/test/flocking.test.js`)
      and `SchoolSolver` ranks exactly the 7 nearest of each member's zone ("LIFE-04 scale: ..." in
      `tests/coupling/schooling-scale.test.js`).

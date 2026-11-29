@@ -61,6 +61,8 @@ export interface FlockDebugOptions {
     selectedIndex?: number;
 }
 
+export type FlockFidelity = 'fast' | 'high';
+
 export interface FlockGeometry {
     positions: ArrayLike<number>;
     normals?: ArrayLike<number>;
@@ -83,6 +85,7 @@ export interface FlockPredator {
     position: FlockVec3;
     radius?: number;
     strength?: number;
+    velocity?: FlockVec3;
 }
 
 export type FlockPreset = 'bird' | 'fish';
@@ -161,6 +164,11 @@ export interface GPUFlockOptions {
     separationRadius?: number;
     visionAngle?: number;
     maxNeighbors?: number;
+    fidelity?: FlockFidelity;
+    orientationRadius?: number;
+    cruiseSpeed?: number;
+    responseSeconds?: number;
+    predictionSeconds?: number;
     minSpeed?: number;
     maxSpeed?: number;
     maxForce?: number;
@@ -209,6 +217,11 @@ export interface ResolvedFlockParams {
     visionAngle: number;
     cosHalfVision: number;
     maxNeighbors: number;
+    fidelity: FlockFidelity;
+    orientationRadius: number;
+    cruiseSpeed: number;
+    responseSeconds: number;
+    predictionSeconds: number;
     minSpeed: number;
     maxSpeed: number;
     maxForce: number;

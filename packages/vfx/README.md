@@ -1789,6 +1789,30 @@ twin `stepFlockCPU` runs the same steps in the same order (one 16,384-boid step 
 On the WebGL2 compatibility layer the flock steps that CPU twin (`flock.stats.backend` is `'webgl2-compat'`) and the
 same draw shows it; keep counts there to a few thousand.
 
+**Two tiers, one option.** `fidelity: 'fast'` (the default) steers by Reynolds' weighted separation, alignment and
+cohesion, the model and look of the rival GPU birds. `fidelity: 'high'` steers by the rule of the physics
+`SchoolSolver` (`@margoengine/physics/schooling`), in f32: the zones of Couzin et al. (2002) over the same topological
+neighbours. Any neighbour inside `separationRadius` repels first; else a predator whose predicted closest approach
+within `predictionSeconds` (from its `velocity`) falls inside its radius is fled; else the boid heads along
+unit(alignment) + unit(attraction), aligning with neighbours inside `orientationRadius` and drawn to those beyond it,
+and steers to `cruiseSpeed` over `responseSeconds`. Both tiers do the same neighbour work and share the speed, force and
+turn limits, attractors, obstacles and bounds. One high-tier step heads where the school's Wasm kernel steers the same
+members, within f32 rounding (`tests/flock-tiers.test.js`).
+
+```ts
+import { Engine } from 'margoengine/core';
+import { GPUFlock } from 'margoengine/vfx/flocking';
+
+const engine = await Engine.create(document.querySelector<HTMLCanvasElement>('#viewport')!, { backend: 'webgpu' });
+GPUFlock.attach(engine, {
+  preset: 'fish',
+  fidelity: 'high',
+  cruiseSpeed: 6,
+  predators: [{ position: [0, 0, -20], velocity: [0, 0, 8], radius: 5 }],
+});
+engine.start();
+```
+
 **Film time.** `flock.advanceTime(delta)` is the CPU part of the flock's frame update (its `onPreUpdate` runs it): it
 owes one frame step of `delta` seconds (at most 0.25; none while `paused`), and the next simulate pass runs every owed
 step in order, once however many views draw. So `seek` from `margoengine/cutscene/seek` moves a flock to a cut: its
@@ -1874,10 +1898,14 @@ Options (every one but `count` can change between frames, through `flock.options
 | `separationRadius`, `neighborRadius` | 1.1, 2.6 | Separation range and the alignment and cohesion range, world units. |
 | `visionAngle` | 1.5 pi (270 degrees) | Full vision cone, 0.05 to 2 pi; separation also sees any boid within half its radius. |
 | `maxNeighbors` | 7 | Topological neighbours a boid steers by, 1 to 128: the nearest it sees, by distance then index. |
+| `fidelity` | `'fast'` | `'fast'` (Reynolds weights) or `'high'` (the physics school's zonal rule). |
+| `orientationRadius` | midway from `separationRadius` to `neighborRadius` | `'high'`: alignment inside it, attraction beyond. |
+| `cruiseSpeed` | midway from `minSpeed` to `maxSpeed` | `'high'`: the speed a boid steers to. |
+| `responseSeconds`, `predictionSeconds` | 0.5, 1 | `'high'`: time to reach the desired velocity; predator look-ahead. |
 | `minSpeed`, `maxSpeed` | 4, 10 | Cruise speed limits (1.35 times max while fleeing). |
 | `maxForce`, `maxTurnAccel` | 14, 12 | Steering and turning acceleration caps (2.5 and 2 times while fleeing or dodging). |
 | `attractors` | `[]` | Up to 16 `{ position, strength = 2.5, radius = 0 (everywhere) }`; `setAttractors`. |
-| `predators` | `[]` | Up to 16 `{ position, radius = 6, strength = 12 }`; `setPredators`. |
+| `predators` | `[]` | Up to 16 `{ position, radius = 6, strength = 12, velocity = [0, 0, 0] }`; `setPredators`. |
 | `obstacles` | `[]` | Up to 32 spheres `{ position, radius, strength = 8 }`; `setObstacles`. |
 | `scale`, `bankStrength` | 0.42, 0.55 | Mesh size and roll into turns. |
 | `flapFrequency`, `flapAmplitude` | 5.5 Hz (bird), 7 Hz (fish); 0.45 | Flap or swim rate (faster at speed) and size. |

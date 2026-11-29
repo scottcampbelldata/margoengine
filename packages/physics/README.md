@@ -7764,7 +7764,8 @@ Close neighbours trigger priority repulsion. The middle zone aligns with nearby 
 stragglers toward their peers. The `neighbours` option limits alignment and attraction to that many nearest
 visible members, with ties by input row. The default is 7 topological neighbours, the six to seven a starling
 interacts with whatever their distance (Ballerini et al. 2008), inside the sensing radius; pass the member count for
-the metric zones of Couzin et al. (2002), or a count measured for the species. The predator rule checks the closest point along the relative
+the metric zones of Couzin et al. (2002), or a count measured for the species. For a flock of thousands stepped and
+drawn on the GPU, `GPUFlock` from `@margoengine/vfx/flocking` with `fidelity: 'high'` runs this rule in f32. The predator rule checks the closest point along the relative
 trajectory over `predictionSeconds`.
 
 ```js

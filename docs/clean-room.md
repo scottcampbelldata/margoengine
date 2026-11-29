@@ -16137,7 +16137,8 @@ Gemini draft on Scott's order; every shader and step was rewritten or checked li
 - Iain D. Couzin, Jens Krause, Richard James, Graeme D. Ruxton and Nigel R. Franks,
   [Collective Memory and Spatial Sorting in Animal Groups](https://doi.org/10.1006/jtbi.2002.3065) (Journal of
   Theoretical Biology 218, 2002): a blind volume behind the animal (`visionAngle`) and a bounded turning rate (here a
-  cap on the acceleration across the heading, `maxTurnAccel`).
+  cap on the acceleration across the heading, `maxTurnAccel`); the `'high'` tier's zones of repulsion (priority),
+  orientation and attraction, the rule `SchoolSolver` uses, with its predicted closest approach to a predator.
 - Michele Ballerini et al., [Interaction ruling animal collective behavior depends on topological rather than metric distance](https://doi.org/10.1073/pnas.0711437105)
   (PNAS 105, 2008): a starling interacts with a fixed number of nearest neighbours, six to seven, whatever their
   distance. `maxNeighbors` (default 7) keeps the nearest a boid sees, ranked by distance and then index, so the choice
