@@ -5,6 +5,7 @@ import { parseColor, type ColorInput } from '@margoengine/math/color';
 import { MargoError } from '@margoengine/math/errors';
 import type { FlowField, FlowSample } from '@margoengine/math/fields';
 import { createRandom } from '@margoengine/math/mathutils';
+import type { VFXLightSource } from './base.js';
 
 /** Maximum boid count accepted by `GPUFlock`. */
 export const MAX_FLOCK_BOIDS = 262_144;
@@ -158,6 +159,14 @@ export interface ResolvedFlockField {
   strength: number;
 }
 
+/** The scene's lights a flock is shaded by (`GPUFlockOptions.lit`); both are read each time the flock draws. */
+export interface FlockLit {
+  /** Point and spot lights: `Clustered` from `@margoengine/clustered`. */
+  lights?: VFXLightSource;
+  /** Sun shadows on the boids: `Shadows` from `@margoengine/shadows`. */
+  shadows?: VFXLightSource;
+}
+
 /** Custom triangle mesh for instanced boid rendering (`+Z` forward, `+Y` up, `+X` right). */
 export interface FlockGeometry {
   /** Flat xyz vertex positions. */
@@ -292,6 +301,13 @@ export interface GPUFlockOptions {
   lightColor?: ColorInput;
   /** Hemisphere ambient floor in `0..1`. Default `0.38`. */
   ambient?: number;
+  /**
+   * The scene's lights in place of the flock's own: with `lit` set (`{}` for the sun alone) each boid is shaded by the
+   * engine's sun and ambient (`engine.lighting`, read every frame), plus `lights` (`Clustered` of
+   * `@margoengine/clustered`: point and spot lights) and `shadows` (`Shadows` of `@margoengine/shadows`: the sun's
+   * shadows on the boids); `lightDirection`, `lightColor` and `ambient` are then unused. Default `null`.
+   */
+  lit?: FlockLit | null;
   /** Pause frame-driven integration while keeping rendering active (`step(dt)` still runs). Default `false`. */
   paused?: boolean;
   /** Initial debug overlay settings. */
@@ -351,6 +367,7 @@ export interface ResolvedFlockParams {
   lightDirection: [number, number, number];
   lightColor: [number, number, number];
   ambient: number;
+  lit: FlockLit | null;
   paused: boolean;
   attractors: readonly FlockAttractor[];
   predators: readonly FlockPredator[];
@@ -601,6 +618,17 @@ const fieldOut = [0, 0, 0];
 const fieldBase = [0, 0, 0];
 const fieldT = [0, 0, 0];
 
+function resolveLit(lit: FlockLit | null | undefined): FlockLit | null {
+  if (lit === undefined || lit === null) return null;
+  if (typeof lit !== 'object') throw flockError('Flock lit must be an object; pass {} for the sun, or { lights, shadows }.');
+  for (const name of ['lights', 'shadows'] as const) {
+    const s = lit[name];
+    if (s !== undefined && (!s || typeof s.pbr !== 'function' || typeof s.bindings !== 'function'))
+      throw flockError(`Flock lit.${name} must be ${name === 'lights' ? 'Clustered' : 'Shadows'} or have pbr and bindings.`);
+  }
+  return lit;
+}
+
 /** Validates and resolves `GPUFlockOptions`; throws a coded `MargoError` naming the bad option. */
 export function resolveFlockParams(options: GPUFlockOptions = {}, fixedCount?: number): ResolvedFlockParams {
   if (options === null || typeof options !== 'object')
@@ -734,6 +762,7 @@ export function resolveFlockParams(options: GPUFlockOptions = {}, fixedCount?: n
     lightDirection: [lightDir[0] / lightLen, lightDir[1] / lightLen, lightDir[2] / lightLen],
     lightColor: color(options.lightColor ?? [1, 1, 1], 'lightColor'),
     ambient: finiteNum(options.ambient, DEFAULT_FLOCK_OPTIONS.ambient, 'ambient', 0, 1),
+    lit: resolveLit(options.lit),
     paused: Boolean(options.paused ?? false),
     attractors,
     predators,

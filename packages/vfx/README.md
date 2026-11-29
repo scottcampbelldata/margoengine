@@ -1878,6 +1878,22 @@ GPUFlock.attach(engine, { count: 8192, fields: [{ field: bakeSDF(rock, { resolut
 engine.start();
 ```
 
+**Lit by the scene.** `lit` shades the boids by the scene's own lights in place of the flock's key light: the engine's sun and ambient, and with `lights` and `shadows` the point and spot lights of `Clustered` and the sun's shadows of `Shadows`, so a flock flying under a cliff goes dark and one passing a lamp catches it:
+
+```ts
+import { Engine } from 'margoengine/core';
+import { Clustered } from 'margoengine/clustered';
+import { Shadows } from 'margoengine/shadows';
+import { GPUFlock } from 'margoengine/vfx/flocking';
+
+const engine = await Engine.create(document.querySelector<HTMLCanvasElement>('#viewport')!, { backend: 'webgpu' });
+const lights = Clustered.attach(engine);
+lights.setLights([{ position: [0, 4, 0], range: 20, color: [1, 0.7, 0.4], intensity: 40 }]);
+const shadows = Shadows.attach(engine);
+GPUFlock.attach(engine, { count: 8192, lit: { lights, shadows } });
+engine.start();
+```
+
 **Debug view.** `setDebug({ enabled: true })` draws a velocity line on every boid (blue slow to red at `maxSpeed`), and
 for the inspected boid (`selectedIndex`, default 0) the bounds, its grid cell and 3 x 3 x 3 neighbourhood, its
 separation sphere, its neighbour radius as a vision cone, and arrows of its velocity (white), separation (red),
@@ -1935,6 +1951,7 @@ Options (every one but `count` can change between frames, through `flock.options
 | `flapFrequency`, `flapAmplitude` | 5.5 Hz (bird), 7 Hz (fish); 0.45 | Flap or swim rate (faster at speed) and size. |
 | `color`, `accentColor` | `'#e8eef8'`, `'#4c7cc2'` (bird); `'#38c6e8'`, `'#f0a83c'` (fish) | Body and tip colours. |
 | `lightDirection`, `lightColor`, `ambient` | `[0.45, 1, 0.35]`, white, 0.38 | The flock's own key light and ambient. |
+| `lit` | `null` | The scene's lights instead: `{}` for the engine's sun and ambient (read every frame), `{ lights, shadows }` adding `Clustered` point and spot lights and `Shadows` sun shadows on the boids. |
 | `paused` | false | Frames stop stepping; `step(dt)` still runs. |
 | `debug` | off | See the debug view above; `setDebug`, `getDebug`. |
 

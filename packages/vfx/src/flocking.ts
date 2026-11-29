@@ -24,6 +24,7 @@ import {
   FLOCK_DEBUG_WGSL,
   FLOCK_RANK_WGSL,
   FLOCK_RENDER_WGSL,
+  flockRenderWGSL,
   FLOCK_SCAN_BLOCKS_WGSL,
   FLOCK_SCAN_SUMS_WGSL,
   FLOCK_SCATTER_WGSL,
@@ -96,6 +97,7 @@ export type {
   FlockFieldObstacle,
   FlockGeometry,
   FlockInterleavedGeometry,
+  FlockLit,
   FlockObstacle,
   FlockPredator,
   FlockPreset,
@@ -188,7 +190,12 @@ export class GPUFlock implements EnginePlugin {
   /** The sample arrays of the fields now in fieldBuf, in order. */
   private fieldData: ArrayLike<number>[] = [];
   private bindStep?: () => void;
-  private renderModule?: GPUShaderModule;
+  /** Draw shader modules by their code: the own-light one and one per set of scene light sources. */
+  private renderModules = new Map<string, GPUShaderModule>();
+  /** The last lit draw shader: the sources' flags and declarations it was made from, and its code. */
+  private litCode?: [string, string];
+  /** The scene light sources' bind group (group 1) of each lit pipeline, with the binding arrays it was made from. */
+  private litGroups = new WeakMap<GPURenderPipeline, { lights?: unknown; shadows?: unknown; group: GPUBindGroup }>();
   private debugModule?: GPUShaderModule;
   private velocityModule?: GPUShaderModule;
   private renderPipelines = new Map<string, [GPURenderPipeline, GPUBindGroup, GPUBindGroup]>();
@@ -202,7 +209,7 @@ export class GPUFlock implements EnginePlugin {
   private time = 0;
   private readonly simU32 = new Uint32Array(this.simData);
   private readonly simF32 = new Float32Array(this.simData);
-  private readonly renderData = new Float32Array(36);
+  private readonly renderData = new Float32Array(40);
   private readonly debugUniformData = new Float32Array(40);
 
   private readonly attachments = loadAttachments();
@@ -697,21 +704,51 @@ export class GPUFlock implements EnginePlugin {
     const u = this.renderData;
     u.set(c.camera.matrix, 0);
     u.set([...c.camera.position, params.scale], 16);
-    u.set([...params.lightDirection, params.ambient], 20);
     u.set([...params.color, params.flapAmplitude], 24);
     u.set([...params.accentColor, params.preset === 'fish' ? 1 : 0], 28);
-    u.set([...params.lightColor, encode ? 1 : 0], 32);
+    const lit = params.lit;
+    if (lit && this.engine) {
+      // The scene's sun (direction to it, intensity in w) and ambient, read every frame as core's own lighting is.
+      const { direction, radiance, ambient } = this.engine.lighting;
+      const length = Math.hypot(direction[0]!, direction[1]!, direction[2]!);
+      const intensity = length > 0 ? Math.max(0, direction[3]!) : 0;
+      for (let i = 0; i < 3; i++) {
+        u[20 + i] = intensity ? direction[i]! / length : 0;
+        u[32 + i] = radiance[i]! * intensity;
+        u[36 + i] = radiance[3]! * ambient[i]!;
+      }
+      u[39] = 0.2;
+    } else {
+      u.set([...params.lightDirection, params.ambient], 20);
+      u.set(params.lightColor, 32);
+    }
+    u[35] = encode ? 1 : 0;
     c.device.queue.writeBuffer(this.renderUniform!, 0, u as Float32Array<ArrayBuffer>);
 
     const depthFormat = c.descriptor.depthStencil!.format;
-    const key = `${c.format}:${depthFormat}:${c.descriptor.multisample?.count ?? 1}`;
+    // A lit flock's shader carries its sources' declarations at group 1, so its pipelines are keyed by them.
+    let code = FLOCK_RENDER_WGSL;
+    if (lit) {
+      const declared = `${lit.lights ? 1 : 0}${lit.shadows ? 1 : 0}${lit.lights?.pbr(1).declarations ?? ''}${lit.shadows?.pbr(1).declarations ?? ''}`;
+      if (this.litCode?.[0] !== declared)
+        this.litCode = [
+          declared,
+          flockRenderWGSL(declared.slice(2), !!lit.lights, !!lit.shadows),
+        ];
+      code = this.litCode[1];
+    }
+    let module = this.renderModules.get(code);
+    if (!module) {
+      module = c.device.createShaderModule({ code });
+      this.renderModules.set(code, module);
+    }
+    const key = `${c.format}:${depthFormat}:${c.descriptor.multisample?.count ?? 1}:${lit ? code : ''}`;
     let entry = this.renderPipelines.get(key);
     if (!entry) {
-      this.renderModule ??= c.device.createShaderModule({ code: FLOCK_RENDER_WGSL });
       const pipeline = c.device.createRenderPipeline({
         layout: 'auto',
-        vertex: { module: this.renderModule, entryPoint: 'vertex' },
-        fragment: { module: this.renderModule, entryPoint: 'fragment', targets: [{ format: c.format }] },
+        vertex: { module, entryPoint: 'vertex' },
+        fragment: { module, entryPoint: 'fragment', targets: [{ format: c.format }] },
         primitive: { topology: 'triangle-list', cullMode: 'none' },
         multisample: c.descriptor.multisample,
         depthStencil: { format: depthFormat, depthWriteEnabled: true, depthCompare: 'greater' },
@@ -739,6 +776,23 @@ export class GPUFlock implements EnginePlugin {
     applyView(pass, c);
     pass.setPipeline(entry[0]);
     pass.setBindGroup(0, this.ping === 0 ? entry[1] : entry[2]);
+    if (lit && (lit.lights || lit.shadows)) {
+      const lights = lit.lights?.bindings();
+      const shadows = lit.shadows?.bindings();
+      let held = this.litGroups.get(entry[0]);
+      if (!held || held.lights !== lights || held.shadows !== shadows) {
+        held = {
+          lights,
+          shadows,
+          group: c.device.createBindGroup({
+            layout: entry[0].getBindGroupLayout(1),
+            entries: [...(lights ?? []), ...(shadows ?? [])],
+          }),
+        };
+        this.litGroups.set(entry[0], held);
+      }
+      pass.setBindGroup(1, held.group);
+    }
     pass.draw(this.meshVertexCount, this.count);
     pass.end();
     this.stats.drawCalls = 1;
@@ -819,7 +873,8 @@ export class GPUFlock implements EnginePlugin {
     this.states = [];
     this.meshBuf = this.simUniform = this.debugBuf = this.renderUniform = this.debugUniform = undefined;
     this.compute = undefined;
-    this.renderModule = this.debugModule = this.velocityModule = undefined;
+    this.renderModules.clear();
+    this.debugModule = this.velocityModule = undefined;
     this.renderPipelines.clear();
     this.debugPipelines.clear();
     this.meshDirty = true;

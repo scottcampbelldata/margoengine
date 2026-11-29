@@ -100,6 +100,11 @@ export interface FlockInterleavedGeometry {
     readonly indices: ArrayLike<number>;
 }
 
+export interface FlockLit {
+    lights?: VFXLightSource;
+    shadows?: VFXLightSource;
+}
+
 export interface FlockObstacle {
     position: FlockVec3;
     radius: number;
@@ -217,6 +222,7 @@ export interface GPUFlockOptions {
     lightDirection?: FlockVec3;
     lightColor?: ColorInput;
     ambient?: number;
+    lit?: FlockLit | null;
     paused?: boolean;
     debug?: FlockDebugOptions;
 }
@@ -282,6 +288,7 @@ export interface ResolvedFlockParams {
     lightDirection: [number, number, number];
     lightColor: [number, number, number];
     ambient: number;
+    lit: FlockLit | null;
     paused: boolean;
     attractors: readonly FlockAttractor[];
     predators: readonly FlockPredator[];
@@ -315,4 +322,13 @@ export function sampleFlockField(f: ResolvedFlockField, x: number, y: number, z:
 export function sampleFlockFlow(p: ResolvedFlockParams, t: number, out: Float32Array): Float32Array;
 
 export function stepFlockCPU(state: FlockSimulationState, options: GPUFlockOptions, dt: number): number;
+
+// Not exported from this entry, but used by the exports above:
+
+interface VFXLightSource {
+    pbr(group: number): {
+        readonly declarations: string;
+    };
+    bindings(): GPUBindGroupEntry[];
+}
 ```

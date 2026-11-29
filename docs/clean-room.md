@@ -16223,6 +16223,10 @@ Gemini draft on Scott's order; every shader and step was rewritten or checked li
   step of the distance along the gradient (exact on a plane or sphere). The field's grid is `MeshSDF`'s
   (`@margoengine/bvh/sdf`); the gradient is the trilinear function's own slope, with the way out of the grid on the
   axes a point lies outside.
+- B. Y. H. Liu and R. C. Jordan, A Rational Procedure for Predicting the Long-Term Average Performance of Flat-Plate
+  Solar-Energy Collectors (Solar Energy 7(2):53-74, 1963), as `lit` of `@margoengine/vfx` uses them: the lit boids' ambient
+  split by the view factors (1 + n_y) / 2 and (1 - n_y) / 2 with a ground albedo of 0.2; the sun is core's Lambert
+  term and the clustered lights and shadows are those packages' own `clusterLighting` and `shadowLit` (`lit`, 2026-11-29).
 - Inigo Quilez, [distance functions](https://iquilezles.org/articles/distfunctions/) (2008 onward): the exact box
   distance the field test bakes.
 

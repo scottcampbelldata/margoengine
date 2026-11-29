@@ -732,6 +732,8 @@ struct RenderUniform {
   accentMode: vec4f,
   // light colour, encode to sRGB (1) or not (0)
   lightColorEncode: vec4f,
+  // scene ambient (lit only), ground albedo
+  ambientLit: vec4f,
 }
 @group(0) @binding(0) var<uniform> r: RenderUniform;
 @group(0) @binding(1) var<storage, read> boids: array<Boid>;
@@ -809,6 +811,36 @@ fn fragment(i: Out) -> @location(0) vec4f {
   return vec4f(select(rgb, encodeSrgb(rgb), r.lightColorEncode.w > 0.5), 1.0);
 }
 `;
+
+const OWN_FRAGMENT = FLOCK_RENDER_WGSL.slice(FLOCK_RENDER_WGSL.indexOf('@fragment'));
+
+/**
+ * The boid draw lit by the scene (`GPUFlockOptions.lit`): the engine's sun as core's Lambert term (colour times
+ * intensity, n.l / pi), through `shadowLit` of `Shadows` when given; the ambient split into the light from above and
+ * from below by the view factors (1 + n_y) / 2 and (1 - n_y) / 2 with the ground sending back its albedo g, 2A / (1 + g)
+ * from above and g times that from below, which keeps the ambient's mean over every normal (as `lit` of
+ * `@margoengine/vfx`); and `clusterLighting` of `Clustered` at roughness 1, no metal. `declarations` are the light and
+ * shadow sources' WGSL at bind group 1.
+ */
+export function flockRenderWGSL(declarations: string, lights: boolean, shadows: boolean): string {
+  const sun = 'i.color * r.lightColorEncode.rgb * (max(dot(n, r.lightDirAmb.xyz), 0.0) * 0.31830989)';
+  return (
+    declarations +
+    FLOCK_RENDER_WGSL.replace(
+      OWN_FRAGMENT,
+      /* wgsl */ `@fragment
+fn fragment(i: Out) -> @location(0) vec4f {
+  let n = normalize(i.normal);
+  let g = r.ambientLit.w;
+  let sky = r.ambientLit.rgb * ((1.0 + n.y) + g * (1.0 - n.y)) / (1.0 + g);
+  var rgb = i.color * sky + ${shadows ? `shadowLit(${sun}, i.world, n)` : sun};
+  ${lights ? 'rgb = rgb + clusterLighting(i.clip.xy, i.world, n, r.eyeScale.xyz, i.color, 1.0, 0.0, vec3f(0.04), 1.0);' : ''}
+  return vec4f(select(rgb, encodeSrgb(rgb), r.lightColorEncode.w > 0.5), 1.0);
+}
+`,
+    )
+  );
+}
 
 /** Vertices of the inspected boid's overlay in {@link FLOCK_DEBUG_WGSL} (274 line segments). */
 export const FLOCK_DEBUG_VERTEX_COUNT = 548;
