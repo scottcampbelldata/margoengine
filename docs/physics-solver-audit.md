@@ -4552,6 +4552,32 @@ Pass 21's six items and what their fixes changed were checked, together with the
 1. **A row of charges does not merge into one surge, and Fauld has two.** Five single columns do not carry a row's merged surge: Dugout reaches about 240 m in neutral air, against the report's neutral-air 403 m (320 m measured) and its own pre-shot W^0.3 prediction of 395 m. `gravity-current.test.js:295` pins that shortfall (`> 0.55 * 403 && < 403`) rather than holding it to the measurement. The Fauld scene sets off two charges, 2.2 and 1.8 kt TNT equivalent, 95 m apart and 1.6 s apart, whose craters overlap. So the film's surge is a merged one, and the solver would run it short by the same cause. Make neighbouring vents whose craters or columns overlap pour one merged column. Hold Dugout to its measured reach, at least as close as the report's W^0.3 prediction.
 2. **The held-out single shots have a hand-set bound.** Alfa and Charlie are held within 20% (`gravity-current.test.js:273`). Derive the bound from the measurement's reading of the dust's visible edge. Or compare each against the published base-surge scaling the report predicted them with, and hold the solver at least as close.
 
+## Pass 28, 2026-11-29 (`main` at 135ed7dda)
+
+VERIFIED 1. FIRE-03 is the fifth row to be VERIFIED.
+
+### FIRE-03 integral plume and thermal (`@margoengine/physics/plume`, commit 135ed7dda), owner Claude: VERIFIED (135ed7dda, 2026-11-29)
+
+Only pass 26's open item and what its fix changed were checked. Item 1, the late tops, is closed by the lane manager's ruling: no published predictive model of a late puff exists (Kansa's coefficients are fits to each experiment), the held-out mean is 4% low, and the Fauld column meets the historical "about 3 km" at 4 minutes.
+
+**Checked.** `tests/plume.test.js`, and `tests/coupling/plume.test.js`, `plume-dust`, `explosive-hot-gas` and `airborne`: 16 tests, 16 pass (on the physics package built from 135ed7dda).
+
+**Item 2, the dust rising with the cloud, done.**
+- `plumeWind(releases, air)` is a pure `Wind` on the framework's flow-field contract: the ambient wind, plus inside each thermal (5/2)(1 − r²/b²) times the thermal's velocity relative to the wind, whose mean over the cloud is the cloud's own velocity.
+- Each thermal's history is integrated once on its own 1/64 s clock and read back by interpolation, so a sample depends only on its point and time.
+- ATMO-06's `AirborneParticles` takes it as its `wind`, with FIRE-05's crater dust through its existing emissions; ATMO-06 itself is unchanged.
+- `coupling/plume-dust.test.js` checks four things:
+  - the dust's mass is kept to 1e−9 (supplied = airborne + deposited + outflow + waiting);
+  - the wind's thermal matches the `PlumeSolver`'s to 1e−6;
+  - the dust rises past half the thermal's centre height, while in still air the same dust stays below half that height;
+  - 30 and 60 frames a second give the same supply exactly and the same dust height within 0.1%.
+
+**Against the standard.** Every item of pass 26 is closed, by the build or by the ruling:
+- Church's two-minute tops with nothing fitted, at least as close as his own law;
+- the hot gas from FIRE-05 and the dust into ATMO-06;
+- its own clock, so frame-rate independence and seek hold;
+- coded errors, work counts, and Church's data in `THIRD-PARTY-NOTICES.md`.
+
 ## Catalog gaps found
 
 - **Soft bodies cut or torn into separate bodies.** SOFT-06 (landed in `a82ff99eb`) does not cover this. What exists:
