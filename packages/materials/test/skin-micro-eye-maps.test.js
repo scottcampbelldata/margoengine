@@ -206,8 +206,14 @@ test('micro-relief is pores as dimples and furrows in real millimetres, each sca
   assert.ok(code.includes('margoPores(mm,1.7,29.0,0.85*density,0.06,0.06,0.5*fine)'));
   assert.ok(code.includes('margoPores(mm,0.29,53.0,0.45*density,0.018,0.014,0.3*fine)'));
   assert.ok(code.includes('g+=dd*(2.0*depth*e/r);'), 'the exact slope of a Gaussian dimple');
-  // Secondary lines 7 micrometres deep and primary lines 9, the ones the eye sees, in three directions.
-  assert.ok(code.includes('return vec2f(-line*0.007-primary*0.009,max(line,primary*0.6));'));
+  // Secondary lines 7 micrometres deep and primary lines 13, the ones the eye sees, in three directions. A primary line
+  // is a V floor inside plateaus domed toward it: flat plateaus cut by a narrow groove read as crackle glaze, each line
+  // a thin crack with a lit rim, and only the floor, not the dome, darkens the colour.
+  assert.ok(code.includes('return vec2f(-line*0.007-primary.x*0.013,max(line,primary.y*0.35));'));
+  assert.ok(code.includes('fall=1.0-t; return vec2f(0.3*core+0.7*fall*fall*fall,core);'), 'domed plateaus');
+  assert.ok(code.includes('let qa=margoGroove(pa,0.8)*'));
+  // Grooves read redder and darker, not grey.
+  assert.ok(code.includes('s.base.rgb*(vec3f(1.0)-crevice*vec3f(0.04,0.09,0.08))'));
   assert.ok(code.includes('let pc=dot(mm,vec2f(-0.174,-0.985))/1.1'));
   // The grain of noise bumps that read as plaster is gone.
   assert.ok(!code.includes('mm*18.5') && !code.includes('let grain='), 'no grain');
@@ -243,13 +249,13 @@ test('poreMap sets the pore density on the UVs: no binding without it, 140 and 1
     skin({ micro: 1, poreMap: texture })
       .bindings(device)
       .map((e) => e.binding),
-    [130, 131, 140, 141],
+    [130, 131, 132, 140, 141],
   );
   assert.deepEqual(
     skin({ micro: 1 })
       .bindings(device)
       .map((e) => e.binding),
-    [130, 131],
+    [130, 131, 132],
   );
   assert.throws(() => skin({ micro: 1, poreMap: {} }), TypeError);
   assert.throws(() => skin({ poreMap: texture }), TypeError, 'pores need micro');
@@ -258,12 +264,35 @@ test('poreMap sets the pore density on the UVs: no binding without it, 140 and 1
 test("the sebum's narrow lobe widens by the relief a pixel cannot draw, so pore rims do not flash single pixels", () => {
   const code = skin({ micro: 1 }).shader(source, 2);
   assert.ok(
-    code.includes('margoSebumRough=sqrt(sqrt(sebumAlpha*sebumAlpha*sebumAlpha*sebumAlpha+(1.0-fade)*0.035*1.0));') ||
-      /margoSebumRough=sqrt\(sqrt\(sebumAlpha\*sebumAlpha\*sebumAlpha\*sebumAlpha\+\(1\.0-fade\)\*0\.035\*1[.e+0]*\)\);/.test(
-        code,
-      ),
+    /margoSebumRough=sqrt\(sqrt\(sebumAlpha\*sebumAlpha\*sebumAlpha\*sebumAlpha\+\(1\.0-fade\)\*0\.035\*1[.e+0]*\+margoSkinSpread\)\);/.test(
+      code,
+    ),
     'Toksvig widening on the sebum lobe',
   );
+});
+
+test('the relief a pixel still draws widens both lobes by its normal spread, so a point light does not speckle', () => {
+  // Beside the nose a point light lit single pixels white: the drawn relief turned the normal within a pixel and the
+  // narrow lobes caught it. Kaplanyan et al. 2016 and Tokuyoshi and Kaplanyan 2019: the normal's screen derivatives give
+  // a variance (pixel filter 0.25) added to alpha squared, capped at 0.18.
+  const code = skin({ micro: 1 }).shader(source, 2),
+    at = (t) => code.indexOf(t);
+  assert.ok(code.includes('margoSkinSpread=min(0.5*(dot(dn1,dn1)+dot(dn2,dn2)),0.18);'), 'spread from the normal');
+  assert.ok(code.includes('s.roughness=min(sqrt(sqrt(rough2*rough2+margoSkinSpread)),0.92);'), 'the skin lobe widens');
+  // Both layouts share margoSkinMicro's body: a name declared twice there does not compile (r2 clashed with uv1's frame).
+  for (const microSpace of ['world', 'uv1']) {
+    const all = skin({ micro: 1, microSpace }).shader(source, 2),
+      body = all.slice(all.indexOf('fn margoSkinMicro('), all.indexOf('fn margoSkinSebum(')),
+      names = [...body.matchAll(/let (\w+)=/g)].map((m) => m[1]);
+    assert.deepEqual(
+      names.filter((n, k) => names.indexOf(n) !== k),
+      [],
+      microSpace,
+    );
+  }
+  assert.ok(at('let dn1=dpdx(s.n)') > at('s.n=normalize(s.n-slope'), 'measured on the relief normal');
+  assert.ok(at('margoSkinSpread+') < 0 && at('+margoSkinSpread)') > at('margoSkinSpread=min'), 'sebum reads it after');
+  assert.ok(!skin({}).shader(source, 2).includes('margoSkinSpread'), 'plain skin is unchanged');
 });
 
 test('pores and furrows take their share of the highlight (cavity), and plain skin keeps all of it', () => {

@@ -23074,6 +23074,11 @@ packages); no engine source or companion code was read.
   Matts, V. Orvalho, D. Gutierrez and T. Weyrich, "A Practical Appearance Model for Dynamic Facial Color", SIGGRAPH Asia
   2010.
 - Lower lashes 6 to 8 mm in three to four irregular rows: Thibaut et al. 2010, above.
+- Skin's geometric specular antialiasing (`skin({micro})`, the normal's screen derivatives widen both lobes): Kaplanyan,
+  Hill, Patney and Lefohn, "Filtering Distributions of Normals for Shading Antialiasing", High Performance Graphics
+  2016; Tokuyoshi and Kaplanyan, "Improved Geometric Specular Antialiasing", I3D 2019. Papers only.
+- Domed plateaus between primary lines: the skin surface replica reviews PMC9838641 and PMC11202021, above, and the CC0
+  photograph "Human skin close-up.jpg" (Wikimedia Commons, from Pixabay) used only to judge frames.
 
 Margo's own: the sclera drawn by `eye()` in the eye's turned frame with its seam derivatives taken from u or u + 0.5,
 the radial lid sheet (u round the fissure, v outward) with its margin strip, the lid margin as a function

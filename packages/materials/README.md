@@ -1272,11 +1272,14 @@ few centimetres, in real millimetres: follicle openings as round dimples 0.6 mm 
 enlarged pores 0.12 to 0.24 mm across about 30 to a square centimetre (Flament et al. 2015), finer follicle pits between
 them, and the epidermis' furrows at two sizes: primary lines in three directions about a millimetre apart, the ones the
 eye sees, and shallow secondary lines about 0.4 mm apart between them (primary 20 to 100 micrometres deep and secondary
-5 to 40 in the literature; the face's are the shallowest, 9 and 7 here). They bend the normal, darken and roughen the
-crevices a little and take their share of the highlight away (cavity), and a thin sebum film (`sebum`) adds a sharp
+5 to 40 in the literature; the face's are the shallowest, 13 and 7 here). A primary line is a V floor between plateaus
+that dome toward it, as on skin replicas; a narrow groove cut into flat plateaus reads as crackle glaze. They bend the
+normal, darken the crevices toward red and roughen them a little and take their share of the highlight away (cavity), and a thin sebum film (`sebum`) adds a sharp
 second highlight on the plateaus only, broken into patches. Each scale fades as a pixel grows past it, pores and
 secondary lines from 0.02 to 0.1 mm a pixel and primary lines from 0.08 to 0.3 mm, and what faded widens both the skin's
-and the sebum's highlight instead of shimmering or flashing single pixels (Toksvig 2005; Olano and Baker 2010). There is
+and the sebum's highlight instead of shimmering or flashing single pixels (Toksvig 2005; Olano and Baker 2010). What is
+still drawn widens them too, by how far the normal turns within a pixel, so a point light does not break the highlight
+into white specks (Kaplanyan et al. 2016; Tokuyoshi and Kaplanyan 2019). There is
 no noise grain: broad bumps between the pores are what make CG skin read as plaster. `poreMap` says how many pores each
 part of the skin has: the lids' thin skin shows almost none and the cheek, nose and forehead most (Kim et al. 2018);
 without it, pores at the same density everywhere read as pinholes punched in vinyl. The relief is laid out in

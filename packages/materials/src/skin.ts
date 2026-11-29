@@ -432,6 +432,7 @@ ${
     : ''
 }
 var<private> margoSebumRough:f32;
+var<private> margoSkinSpread:f32;
 fn margoMicroHash(p:vec2f)->f32 {let q=fract(p*vec2f(0.1031,0.1030)); let r=q+dot(q,q.yx+33.33); return fract((r.x+r.y)*r.x);}
 fn margoMicroNoise(p:vec2f)->f32 {
   let i=floor(p); let f=fract(p); let u=f*f*(3.0-2.0*f);
@@ -454,7 +455,7 @@ fn margoPores(mm:vec2f,cell:f32,seed:f32,presence:f32,rMin:f32,rSpan:f32,depth:f
   return vec3f(g,share);
 }
 // The epidermis' furrows, two sizes of line crossing into a mesh of small plateaus. Primary lines, the only ones the eye
-// sees, 0.8 to 1.1 mm apart in three directions, 9 micrometres deep and about 0.14 mm wide; secondary lines between
+// sees, 0.8 to 1.1 mm apart in three directions, 13 micrometres deep, their plateaus domed toward them; secondary lines between
 // them, 0.38 and 0.46 mm apart, 7 micrometres deep and 28 wide at their floor. The literature puts primary lines 20 to
 // 100 micrometres deep and secondary ones 5 to 40 (reviewed in PMC9838641 and PMC11202021); facial lines are the
 // shallowest, and at 30 the face read as cracked leather on frames, so its primaries sit below that range. Each family
@@ -470,11 +471,20 @@ fn margoFurrows(mm:vec2f)->vec2f {
   let bend=(margoMicroNoise(mm*0.5+vec2f(9.2,-1.7))-0.5)*1.6+(margoMicroNoise(mm*1.9+vec2f(-2.4,5.5))-0.5)*0.2;
   let pa=dot(mm,vec2f(0.94,0.342))/0.8+bend; let pb=dot(mm,vec2f(-0.643,0.766))/0.95-bend*0.8;
   let pc=dot(mm,vec2f(-0.174,-0.985))/1.1+bend*0.6;
-  let qa=exp(-pow((abs(fract(pa+0.5)-0.5)*0.8)/0.07,2.0))*smoothstep(0.3,0.7,margoMicroNoise(mm*0.9+vec2f(6.0,-3.0)));
-  let qb=exp(-pow((abs(fract(pb+0.5)-0.5)*0.95)/0.07,2.0))*smoothstep(0.3,0.7,margoMicroNoise(mm*0.9+vec2f(-7.5,1.3)));
-  let qc=exp(-pow((abs(fract(pc+0.5)-0.5)*1.1)/0.07,2.0))*smoothstep(0.35,0.75,margoMicroNoise(mm*0.9+vec2f(2.2,8.8)));
+  let qa=margoGroove(pa,0.8)*smoothstep(0.3,0.7,margoMicroNoise(mm*0.9+vec2f(6.0,-3.0)));
+  let qb=margoGroove(pb,0.95)*smoothstep(0.3,0.7,margoMicroNoise(mm*0.9+vec2f(-7.5,1.3)));
+  let qc=margoGroove(pc,1.1)*smoothstep(0.35,0.75,margoMicroNoise(mm*0.9+vec2f(2.2,8.8)));
   let primary=max(max(qa,qb),qc)*margoFadeCoarse;
-  return vec2f(-line*0.007-primary*0.009,max(line,primary*0.6));
+  return vec2f(-line*0.007-primary.x*0.013,max(line,primary.y*0.35));
+}
+// One primary line's cross-section at x (in line spacings), spacing mm apart: a V floor about 0.09 mm wide inside a
+// plateau that falls toward it from the middle of the cell, so the plateaus between lines are low domes and the floors
+// meet as grooves (the raised polygonal plateaus of skin surface replicas reviewed in PMC9838641 and PMC11202021, and
+// of CC0 macro photographs). A flat plateau cut by a narrow groove drew the face as crackle glaze, every line a thin
+// crack with a lit rim. Returns the depth share (0 to 1) and the floor's share.
+fn margoGroove(x:f32,spacing:f32)->vec2f {
+  let d=abs(fract(x+0.5)-0.5)*spacing; let t=clamp(d/(spacing*0.5),0.0,1.0); let core=exp(-(d*d)/(0.045*0.045));
+  let fall=1.0-t; return vec2f(0.3*core+0.7*fall*fall*fall,core);
 }
 // The skin's relief at a point, in millimetres: slope (x, y) and the pore and furrow shares (z, w), scaled by the
 // region's pore density (0 to 1). Follicle openings about 200 to 300 a square centimetre on the face, most 0.04 to 0.1
@@ -505,8 +515,17 @@ ${microLayout(space, toMm)}
   let fade=margoFadeFine;
   s.n=normalize(s.n-slope*${amplitude});
   let crevice=clamp(c.y*0.8+c.z*0.5,0.0,1.0)+0.06*(1.0-fade);
-  s.base=vec4f(s.base.rgb*(1.0-crevice*0.06),s.base.a);
+  // Grooves and pores scatter more of their light back through the dermis than they reflect, so they read redder and
+  // darker rather than grey (the lines of the reference macro photographs).
+  s.base=vec4f(s.base.rgb*(vec3f(1.0)-crevice*vec3f(0.04,0.09,0.08)),s.base.a);
   s.roughness=clamp(s.roughness+crevice*0.12+(1.0-fade)*0.04*${amplitude},0.1,0.92);
+  // The relief a pixel still draws turns the normal across that pixel, and a narrow lobe then lights single pixels white
+  // beside dark ones (the specks a point light showed beside the nose). The normal's screen derivatives give that spread
+  // as a variance, added to alpha squared and capped (geometric specular antialiasing: Kaplanyan, Hill, Patney and
+  // Lefohn, "Filtering Distributions of Normals for Shading Antialiasing", HPG 2016; Tokuyoshi and Kaplanyan, "Improved
+  // Geometric Specular Antialiasing", I3D 2019: pixel filter variance 0.25, cap 0.18).
+  let dn1=dpdx(s.n); let dn2=dpdy(s.n); margoSkinSpread=min(0.5*(dot(dn1,dn1)+dot(dn2,dn2)),0.18);
+  let rough2=s.roughness*s.roughness; s.roughness=min(sqrt(sqrt(rough2*rough2+margoSkinSpread)),0.92);
   // Pores and furrows see less of the light and the room: their share of the highlight goes (cavity specular occlusion,
   // Jimenez, Wu, Pesce and Jarabo, "Practical Realtime Strategies for Accurate Indirect Occlusion", SIGGRAPH 2016).
   margoSkinCavity=1.0-crevice*0.55;
@@ -514,7 +533,7 @@ ${microLayout(space, toMm)}
   margoSebumWeight=(0.45+0.55*oilPatch)*clamp(1.0-c.y*1.55-c.z*0.72,0.0,1.0)*${sebum};
   // The relief a pixel cannot draw widens the oil's narrow lobe as it widens the skin's (Toksvig 2005): the slopes'
   // variance adds to the lobe's alpha squared. Without it the sub-pixel pore rims flash single pixels white.
-  let sebumAlpha=0.22-oilPatch*0.065; margoSebumRough=sqrt(sqrt(sebumAlpha*sebumAlpha*sebumAlpha*sebumAlpha+(1.0-fade)*0.035*${amplitude}));
+  let sebumAlpha=0.22-oilPatch*0.065; margoSebumRough=sqrt(sqrt(sebumAlpha*sebumAlpha*sebumAlpha*sebumAlpha+(1.0-fade)*0.035*${amplitude}+margoSkinSpread));
   margoSkinRoughness=s.roughness;
   return s;
 }
