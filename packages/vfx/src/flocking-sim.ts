@@ -3,6 +3,7 @@
 // Sources: docs/clean-room.md, "GPU flocking".
 import { parseColor, type ColorInput } from '@margoengine/math/color';
 import { MargoError } from '@margoengine/math/errors';
+import type { FlowField, FlowSample } from '@margoengine/math/fields';
 import { createRandom } from '@margoengine/math/mathutils';
 
 /** Maximum boid count accepted by `GPUFlock`. */
@@ -55,6 +56,20 @@ export interface FlockAttractor {
   radius?: number;
 }
 
+/**
+ * A body a flock reads live, such as a `Physics` body (`@margoengine/physics`): its `position` (and, for a predator,
+ * `linearVelocity`) is read every time the flock resolves its options, each frame and each `step`.
+ */
+export interface FlockBody {
+  /** World-space position, metres (read as its first three numbers). */
+  readonly position: ArrayLike<number>;
+  /** World-space velocity, metres per second (read as its first three numbers). */
+  readonly linearVelocity?: ArrayLike<number>;
+}
+
+/** Floats of a sampled flow lattice: origin (vec4), spacing and an on flag (vec4), then 64 velocities (vec4). */
+export const FLOCK_FLOW_FLOATS = 8 + 64 * 4;
+
 /** Moving or static predator (or the pointer) that boids flee from within its radius. */
 export interface FlockPredator {
   /** World-space position of the predator. */
@@ -65,6 +80,8 @@ export interface FlockPredator {
   strength?: number;
   /** World-space velocity, for the `'high'` tier's prediction of its course. Default `[0, 0, 0]`. */
   velocity?: FlockVec3;
+  /** A live body whose position and velocity replace `position` and `velocity` each frame (a hunting hawk). */
+  body?: FlockBody;
 }
 
 /**
@@ -82,6 +99,8 @@ export interface FlockObstacle {
   radius: number;
   /** Avoidance steering weight, `>= 0`. Default `8`. */
   strength?: number;
+  /** A live body whose position replaces `position` each frame (a boat, a diver, a falling rock). */
+  body?: FlockBody;
 }
 
 /** Custom triangle mesh for instanced boid rendering (`+Z` forward, `+Y` up, `+X` right). */
@@ -188,6 +207,13 @@ export interface GPUFlockOptions {
   predators?: readonly FlockPredator[];
   /** Up to 32 live sphere obstacles read each frame. Default `[]`. */
   obstacles?: readonly FlockObstacle[];
+  /**
+   * The air or water the flock flies or swims in, such as a `Wind` or a sea current (`FlowField`,
+   * `@margoengine/math/fields`; its cell's origin is the flock's). Boids steer by their velocity through the medium
+   * and are carried by it: each step moves a boid by its velocity plus the flow, trilinear on a 4 x 4 x 4 lattice
+   * sampled over the bounds once each step call (held outside them). Default `null`, still air.
+   */
+  flow?: FlowField | null;
   /** Uniform mesh scale per boid, `> 0` (the mesh is scaled so its farthest vertex is 1 first). Default `0.42`. */
   scale?: number;
   /** Banking roll sensitivity to lateral turn acceleration, `>= 0`. Default `0.55`. */
@@ -269,6 +295,7 @@ export interface ResolvedFlockParams {
   attractors: readonly FlockAttractor[];
   predators: readonly FlockPredator[];
   obstacles: readonly FlockObstacle[];
+  flow: FlowField | null;
   debug: Required<FlockDebugOptions>;
 }
 
@@ -280,6 +307,8 @@ export interface FlockSimulationState {
   readonly boids: Float32Array;
   /** Eight `vec4f` records for the inspected boid, the debug overlay's input (length `32`). */
   readonly debugData: Float32Array;
+  /** Seconds stepped, the time the flow is sampled at. Default `0`. */
+  time?: number;
   /** Scratch buffers reused by every step. */
   readonly scratch: {
     next: Float32Array;
@@ -301,6 +330,8 @@ export interface FlockSnapshot {
   readonly steps: number;
   /** Eight floats a boid: x, y, z, animation phase, vx, vy, vz, bank angle. */
   readonly boids: Float32Array;
+  /** Seconds stepped when it was taken, the flow's clock. Default `0`. */
+  readonly time?: number;
 }
 
 /** Default flock configuration values. */
@@ -443,7 +474,17 @@ export function resolveFlockParams(options: GPUFlockOptions = {}, fixedCount?: n
     finiteNum(a.strength, 2.5, `attractors[${i}].strength`, 0);
     finiteNum(a.radius, 0, `attractors[${i}].radius`, 0);
   });
-  const predators = list(options.predators, MAX_FLOCK_PREDATORS, 'predators');
+  const predators = list(options.predators, MAX_FLOCK_PREDATORS, 'predators').map((p, i) =>
+    p.body
+      ? {
+          ...p,
+          position: bodyVec(p.body.position, `predators[${i}].body.position`),
+          velocity: p.body.linearVelocity
+            ? bodyVec(p.body.linearVelocity, `predators[${i}].body.linearVelocity`)
+            : p.velocity,
+        }
+      : p,
+  );
   predators.forEach((p, i) => {
     vec3(p.position, `predators[${i}].position`);
     finiteNum(p.radius, 6, `predators[${i}].radius`, 0.01);
@@ -462,7 +503,12 @@ export function resolveFlockParams(options: GPUFlockOptions = {}, fixedCount?: n
     Math.min(separationRadius, neighborRadius),
     neighborRadius,
   );
-  const obstacles = list(options.obstacles, MAX_FLOCK_OBSTACLES, 'obstacles');
+  const obstacles = list(options.obstacles, MAX_FLOCK_OBSTACLES, 'obstacles').map((o, i) =>
+    o.body ? { ...o, position: bodyVec(o.body.position, `obstacles[${i}].body.position`) } : o,
+  );
+  const flow = options.flow ?? null;
+  if (flow !== null && (typeof flow !== 'object' || typeof flow.sample !== 'function'))
+    throw flockError('Flock flow must be a FlowField with a sample(x, y, z, t, out) method, or null for still air.');
   obstacles.forEach((o, i) => {
     vec3(o.position, `obstacles[${i}].position`);
     finiteNum(o.radius, Number.NaN, `obstacles[${i}].radius`, 0.01);
@@ -518,6 +564,7 @@ export function resolveFlockParams(options: GPUFlockOptions = {}, fixedCount?: n
     attractors,
     predators,
     obstacles,
+    flow,
     debug: {
       enabled: Boolean(dbg.enabled ?? false),
       velocities: Boolean(dbg.velocities ?? true),
@@ -779,14 +826,70 @@ export function stepFlockCPU(state: FlockSimulationState, options: GPUFlockOptio
   const n = flockSubsteps(dt);
   if (!n) return 0;
   const p = resolveFlockParams(options, state.count);
-  for (let s = 0; s < n; s++) substep(state, p, dt / n);
+  const time = state.time ?? 0;
+  const flow = p.flow ? sampleFlockFlow(p, time, (flowScratch ??= new Float32Array(FLOCK_FLOW_FLOATS))) : undefined;
+  for (let s = 0; s < n; s++) substep(state, p, dt / n, flow);
+  state.time = time + dt;
   return n;
+}
+
+let flowScratch: Float32Array | undefined;
+const flowSample: FlowSample = { velocity: [0, 0, 0], density: 0, temperature: 0 };
+
+/** A live body's vector as a finite triple. */
+function bodyVec(v: ArrayLike<number> | undefined, name: string): FlockVec3 {
+  if (!v || !(v.length >= 3)) throw flockError(`Flock ${name} must hold three numbers; pass a body with a position.`);
+  return vec3([v[0]!, v[1]!, v[2]!], name);
+}
+
+/**
+ * Samples `p.flow` at time `t` on the 4 x 4 x 4 lattice over the flock's bounds box (a sphere's enclosing box), into
+ * `out` (`FLOCK_FLOW_FLOATS` floats, the uniform's layout): origin, spacing with an on flag, then the velocities with
+ * x fastest. Without a flow it writes zeros (flag off). Returns `out`.
+ */
+export function sampleFlockFlow(p: ResolvedFlockParams, t: number, out: Float32Array): Float32Array {
+  out.fill(0, 0, FLOCK_FLOW_FLOATS);
+  if (!p.flow) return out;
+  const half = p.boundsShape === 1 ? [p.boundsRadius, p.boundsRadius, p.boundsRadius] : p.boundsHalf;
+  const lo = [0, 1, 2].map((a) => p.boundsCenter[a]! - half[a]!);
+  const step = [0, 1, 2].map((a) => Math.max((2 * half[a]!) / 3, 1e-6));
+  out.set([lo[0]!, lo[1]!, lo[2]!, 0, step[0]!, step[1]!, step[2]!, 1], 0);
+  for (let k = 0; k < 64; k++) {
+    const { velocity } = p.flow.sample(
+      lo[0]! + (k & 3) * step[0]!,
+      lo[1]! + ((k >> 2) & 3) * step[1]!,
+      lo[2]! + (k >> 4) * step[2]!,
+      t,
+      flowSample,
+    );
+    for (let a = 0; a < 3; a++) {
+      if (!Number.isFinite(velocity[a]))
+        throw flockError('Flock flow sampled a non-finite velocity; return a finite velocity triple from sample.');
+      out[8 + k * 4 + a] = velocity[a]!;
+    }
+  }
+  return out;
+}
+
+/** The flow at (x, y, z), trilinear on a sampled lattice and held at its edge, as the WGSL `flowAt`. */
+function flowAt(flow: Float32Array, x: number, y: number, z: number, out: number[]): void {
+  const g = [x, y, z].map((v, a) => Math.min(3, Math.max(0, (v - flow[a]!) / flow[4 + a]!)));
+  const c = g.map((v) => Math.min(2, Math.floor(v)));
+  const t = g.map((v, a) => v - c[a]!);
+  out[0] = out[1] = out[2] = 0;
+  for (let k = 0; k < 8; k++) {
+    const o = [k & 1, (k >> 1) & 1, k >> 2];
+    const w = o.reduce((m, on, a) => m * (on ? t[a]! : 1 - t[a]!), 1);
+    const at = 8 + 4 * (c[0]! + o[0]! + 4 * (c[1]! + o[1]!) + 16 * (c[2]! + o[2]!));
+    for (let a = 0; a < 3; a++) out[a]! += flow[at + a]! * w;
+  }
 }
 
 let rankScratch: Float64Array | undefined;
 let rankIdScratch: Uint32Array | undefined;
 
-function substep(state: FlockSimulationState, p: ResolvedFlockParams, h: number): void {
+function substep(state: FlockSimulationState, p: ResolvedFlockParams, h: number, flow?: Float32Array): void {
+  const drift = [0, 0, 0];
   const { count, boids, debugData, scratch } = state;
   const { next, cellCounts, cellOffsets, cellCursor, boidCell, sortedIdx, seen, gridCells } = scratch;
   const mask = gridCells - 1;
@@ -1171,7 +1274,9 @@ function substep(state: FlockSimulationState, p: ResolvedFlockParams, h: number)
       nvz *= s;
       nSpd = target;
     }
-    let npx = px + nvx * h, npy = py + nvy * h, npz = pz + nvz * h;
+    // The boid moves by its velocity through the medium plus the medium's own.
+    if (flow) flowAt(flow, px, py, pz, drift);
+    let npx = px + (nvx + drift[0]!) * h, npy = py + (nvy + drift[1]!) * h, npz = pz + (nvz + drift[2]!) * h;
 
     // A boid inside an obstacle is put back on its surface and bounces off it.
     for (const obs of p.obstacles) {

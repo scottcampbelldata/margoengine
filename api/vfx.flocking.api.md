@@ -6,6 +6,7 @@
 import { EngineKernel } from "@margoengine/core";
 import { Engine, EnginePlugin, FrameGraph } from "@margoengine/core/extension";
 import { ColorInput } from "@margoengine/math";
+import { FlowField } from "@margoengine/math/fields";
 
 export const DEFAULT_FLOCK_OPTIONS: Readonly<{
     count: 4096;
@@ -32,6 +33,8 @@ export const DEFAULT_FLOCK_OPTIONS: Readonly<{
 
 export const FLOCK_BOID_FLOATS = 8;
 
+export const FLOCK_FLOW_FLOATS: number;
+
 export const FLOCK_MAX_STEP = 1;
 
 export const FLOCK_MAX_SUBSTEP = 0.05;
@@ -40,6 +43,11 @@ export interface FlockAttractor {
     position: FlockVec3;
     strength?: number;
     radius?: number;
+}
+
+export interface FlockBody {
+    readonly position: ArrayLike<number>;
+    readonly linearVelocity?: ArrayLike<number>;
 }
 
 export type FlockBounds = {
@@ -79,6 +87,7 @@ export interface FlockObstacle {
     position: FlockVec3;
     radius: number;
     strength?: number;
+    body?: FlockBody;
 }
 
 export interface FlockPredator {
@@ -86,6 +95,7 @@ export interface FlockPredator {
     radius?: number;
     strength?: number;
     velocity?: FlockVec3;
+    body?: FlockBody;
 }
 
 export type FlockPreset = 'bird' | 'fish';
@@ -94,6 +104,7 @@ export interface FlockSimulationState {
     readonly count: number;
     readonly boids: Float32Array;
     readonly debugData: Float32Array;
+    time?: number;
     readonly scratch: {
         next: Float32Array;
         cellCounts: Uint32Array;
@@ -110,6 +121,7 @@ export interface FlockSnapshot {
     readonly count: number;
     readonly steps: number;
     readonly boids: Float32Array;
+    readonly time?: number;
 }
 
 export interface FlockStats {
@@ -176,6 +188,7 @@ export interface GPUFlockOptions {
     attractors?: readonly FlockAttractor[];
     predators?: readonly FlockPredator[];
     obstacles?: readonly FlockObstacle[];
+    flow?: FlowField | null;
     scale?: number;
     bankStrength?: number;
     flapFrequency?: number;
@@ -239,6 +252,7 @@ export interface ResolvedFlockParams {
     attractors: readonly FlockAttractor[];
     predators: readonly FlockPredator[];
     obstacles: readonly FlockObstacle[];
+    flow: FlowField | null;
     debug: Required<FlockDebugOptions>;
 }
 
@@ -260,6 +274,8 @@ export function packFlockGeometry(geometry: FlockGeometry | FlockInterleavedGeom
 };
 
 export function resolveFlockParams(options?: GPUFlockOptions, fixedCount?: number): ResolvedFlockParams;
+
+export function sampleFlockFlow(p: ResolvedFlockParams, t: number, out: Float32Array): Float32Array;
 
 export function stepFlockCPU(state: FlockSimulationState, options: GPUFlockOptions, dt: number): number;
 ```

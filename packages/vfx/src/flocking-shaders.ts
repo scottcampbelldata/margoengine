@@ -8,9 +8,9 @@
 
 /**
  * Floats of the simulation uniform: ten vec4 of parameters, then 32 attractor, 32 predator and 64 obstacle vec4, then
- * the high tier's vec4.
+ * the high tier's vec4, then the flow lattice: origin, spacing with an on flag and 64 velocities.
  */
-export const FLOCK_SIM_FLOATS = (10 + 32 + 32 + 64 + 1) * 4;
+export const FLOCK_SIM_FLOATS = (10 + 32 + 32 + 64 + 1 + 2 + 64) * 4;
 
 const SIM_HEADER = /* wgsl */ `
 struct Boid {
@@ -46,8 +46,28 @@ struct Sim {
   obstacles: array<vec4f, 64>,
   // high tier: orientation radius, cruise speed, 1 / response time, prediction time
   zonal: vec4f,
+  // flow lattice origin; spacing and an on flag (w 1); 4 x 4 x 4 velocities, x fastest
+  flowBox: vec4f,
+  flowStep: vec4f,
+  flow: array<vec4f, 64>,
 }
 @group(0) @binding(0) var<uniform> sim: Sim;
+// The medium's velocity at p, trilinear on the lattice the CPU samples over the bounds each step call and held at
+// its edge outside it (the CPU twin's flowAt); zero when the flock has no flow.
+fn flowAt(p: vec3f) -> vec3f {
+  if (sim.flowStep.w < 0.5) { return vec3f(0.0); }
+  let g = clamp((p - sim.flowBox.xyz) / sim.flowStep.xyz, vec3f(0.0), vec3f(3.0));
+  let c = min(vec3u(floor(g)), vec3u(2u));
+  let t = g - vec3f(c);
+  var u = vec3f(0.0);
+  for (var k = 0u; k < 8u; k = k + 1u) {
+    let o = vec3u(k & 1u, (k >> 1u) & 1u, k >> 2u);
+    let w = select(1.0 - t.x, t.x, o.x == 1u) * select(1.0 - t.y, t.y, o.y == 1u) * select(1.0 - t.z, t.z, o.z == 1u);
+    let q = c + o;
+    u = u + sim.flow[q.x + 4u * q.y + 16u * q.z].xyz * w;
+  }
+  return u;
+}
 // Teschner et al. (2003): three large primes, XOR, then the table mask.
 fn hashCell(c: vec3i) -> u32 {
   return ((bitcast<u32>(c.x) * 73856093u) ^ (bitcast<u32>(c.y) * 19349663u) ^ (bitcast<u32>(c.z) * 83492791u)) & sim.counts.z;
@@ -541,7 +561,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     nv = nv * (goal / nSpd);
     nSpd = goal;
   }
-  var np = myPos + nv * h;
+  // The boid moves by its velocity through the medium plus the medium's own.
+  var np = myPos + (nv + flowAt(myPos)) * h;
 
   // A boid inside an obstacle is put back on its surface and bounces off it.
   let boidRad = sim.limits.z * 0.35;

@@ -524,7 +524,7 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
 - **Flocks (three.js `webgl_gpgpu_birds`, `webgpu_compute_birds`):** GPU boids with separation, alignment and cohesion;
   thousands of agents; a predator or pointer avoidance; drives instanced or animated glTF birds or fish.
 - **Today:** sound on CPU (`@margoengine/physics/schooling`). The GPU path landed 2026-11-27: `GPUFlock` in `@margoengine/vfx/flocking` flies 16,384 boids on WebGPU (the check; up to 262,144) with the three rules, a vision cone, predators or the pointer, attractors and obstacles, as one instanced draw of built-in or glTF birds or fish, with a quick start, a three.js note, `examples/gpu-flocking.html` and a debug view; on the WebGL2 layer its CPU twin steps it. Open: speed against the rival demo, measured in the speed phase.
-- **Eight points, 2026-11-29: 5 met, 3 open; not DONE.**
+- **Eight points, 2026-11-29: 6 met, 2 open; not DONE.**
   1. Met: one flock API, two tiers behind `fidelity` (default `'fast'`, Reynolds, the rivals' model; `'high'`, the
      zonal rule of `SchoolSolver` in f32: one step heads where the school's kernel steers the same 400 members within
      f32 rounding, through its repulsion, predator and social branches, `tests/flock-tiers.test.js`); `SchoolSolver`
@@ -535,11 +535,14 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
   2. Open: no check against measured flocks or schools (starling or fish nearest-neighbour distance, polarization,
      density).
   3. Open: `GPUFlock` obstacles are spheres and it draws with its own key light; member defaults have no source.
-  4. Open, in part: `SchoolSolver` is coupled both ways with the medium (`writeWake`: the medium takes minus the
+  4. Met: `SchoolSolver` is coupled both ways with the medium (`writeWake`: the medium takes minus the
      members' momentum change), with rigid bodies (`readBodies`: avoidance, plastic contacts whose opposite impulse
      goes through `bodyImpulses`, members + body + water momentum kept to f32 rounding) and with real LIFE-03
      `SwimSolver` fish (each steers the other; the intent carries no momentum), "LIFE-04 couple: ..." in
-     `tests/coupling/schooling-couple.test.js`. Still open: `GPUFlock` reads no flow field or physics body.
+     `tests/coupling/schooling-couple.test.js`. `GPUFlock` reads a `flow` (carried by a trilinear lattice) and live
+     `body` obstacles and predators ("GPUFlock flow: ..." and "GPUFlock bodies: ..." in
+     `packages/vfx/test/flock-couple.test.js`); its boids are massless by design, so the momentum both ways is the
+     `SchoolSolver`'s (docs/limits.md, the `GPUFlock` row).
   5. Met: every `SchoolSolver` setting has an enforced range and a coded refusal, and each end of the range is stepped
      (f00042ab08; "LIFE-04 extremes: ..." in `tests/coupling/schooling-extremes.test.js`); `GPUFlock` errors were coded
      already.

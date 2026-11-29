@@ -1905,14 +1905,28 @@ Options (every one but `count` can change between frames, through `flock.options
 | `minSpeed`, `maxSpeed` | 4, 10 | Cruise speed limits (1.35 times max while fleeing). |
 | `maxForce`, `maxTurnAccel` | 14, 12 | Steering and turning acceleration caps (2.5 and 2 times while fleeing or dodging). |
 | `attractors` | `[]` | Up to 16 `{ position, strength = 2.5, radius = 0 (everywhere) }`; `setAttractors`. |
-| `predators` | `[]` | Up to 16 `{ position, radius = 6, strength = 12, velocity = [0, 0, 0] }`; `setPredators`. |
-| `obstacles` | `[]` | Up to 32 spheres `{ position, radius, strength = 8 }`; `setObstacles`. |
+| `predators` | `[]` | Up to 16 `{ position, radius = 6, strength = 12, velocity = [0, 0, 0], body? }`; `setPredators`. A `body` (a `Physics` body, or any `{ position, linearVelocity? }`) is read live each frame. |
+| `obstacles` | `[]` | Up to 32 spheres `{ position, radius, strength = 8, body? }`; `setObstacles`. A `body` moves the sphere with it each frame. |
+| `flow` | `null` | A `FlowField` (`@margoengine/math/fields`, a `Wind` or a current) that carries the boids: each step moves a boid by its velocity through the medium plus the flow, trilinear on a 4 x 4 x 4 lattice sampled over the bounds once each step call. |
 | `scale`, `bankStrength` | 0.42, 0.55 | Mesh size and roll into turns. |
 | `flapFrequency`, `flapAmplitude` | 5.5 Hz (bird), 7 Hz (fish); 0.45 | Flap or swim rate (faster at speed) and size. |
 | `color`, `accentColor` | `'#e8eef8'`, `'#4c7cc2'` (bird); `'#38c6e8'`, `'#f0a83c'` (fish) | Body and tip colours. |
 | `lightDirection`, `lightColor`, `ambient` | `[0.45, 1, 0.35]`, white, 0.38 | The flock's own key light and ambient. |
 | `paused` | false | Frames stop stepping; `step(dt)` still runs. |
 | `debug` | off | See the debug view above; `setDebug`, `getDebug`. |
+
+Flying in the wind past a moving body (the boids are massless, so they push nothing back; for a school whose
+thrust and drag reach the water and whose contacts push bodies, use `SchoolSolver` with `writeWake` and
+`readBodies`, `@margoengine/physics/schooling`):
+
+```js
+import { GPUFlock } from '@margoengine/vfx/flocking';
+
+const balloon = { position: [0, 4, 0] }; // a Physics body works as it is
+const wind = { medium: 'air', cell: [0, 0, 0], sample: (x, y, z, t, out = { velocity: [0, 0, 0], density: 1.2, temperature: 288 }) => ((out.velocity[0] = 2 + 0.1 * y), out) };
+const flock = new GPUFlock({ count: 2048, flow: wind, obstacles: [{ position: balloon.position, radius: 2, body: balloon }] });
+// engine.addPlugin(flock); then move balloon.position each frame
+```
 
 A bad option throws `MargoError` `unsupported` naming it, with a link to
 [margoengine.com/errors#flocking](https://margoengine.com/errors#flocking); `step` or `snapshot` before attach throws

@@ -36,12 +36,14 @@ import {
   createBirdGeometry,
   createFlockState,
   FLOCK_BOID_FLOATS,
+  FLOCK_FLOW_FLOATS,
   flockError,
   flockSubsteps,
   gridCellsForCount,
   MAX_FLOCK_BOIDS,
   packFlockGeometry,
   resolveFlockParams,
+  sampleFlockFlow,
   stepFlockCPU,
   type FlockAttractor,
   type FlockDebugOptions,
@@ -63,6 +65,7 @@ export {
   createFlockState,
   DEFAULT_FLOCK_OPTIONS,
   FLOCK_BOID_FLOATS,
+  FLOCK_FLOW_FLOATS,
   FLOCK_MAX_STEP,
   FLOCK_MAX_SUBSTEP,
   flockStateHash,
@@ -75,10 +78,12 @@ export {
   MAX_FLOCK_PREDATORS,
   packFlockGeometry,
   resolveFlockParams,
+  sampleFlockFlow,
   stepFlockCPU,
 } from './flocking-sim.js';
 export type {
   FlockAttractor,
+  FlockBody,
   FlockBounds,
   FlockDebugOptions,
   FlockFidelity,
@@ -181,6 +186,8 @@ export class GPUFlock implements EnginePlugin {
   >();
 
   private readonly simData = new ArrayBuffer(FLOCK_SIM_FLOATS * 4);
+  /** Seconds stepped since attach, reset or restore: the clock the flow is sampled at. */
+  private time = 0;
   private readonly simU32 = new Uint32Array(this.simData);
   private readonly simF32 = new Float32Array(this.simData);
   private readonly renderData = new Float32Array(36);
@@ -297,6 +304,7 @@ export class GPUFlock implements EnginePlugin {
     this.needsInit = true;
     this.owed.length = 0;
     this.stats.steps = 0;
+    this.time = 0;
   }
 
   /**
@@ -313,8 +321,7 @@ export class GPUFlock implements EnginePlugin {
     const params = resolveFlockParams(this.options, this.count);
     this.ensureResources(device, params);
     if (this.compat) {
-      this.stats.steps += stepFlockCPU(this.cpuState!, this.options, dt);
-      this.cpuDirty = true;
+      this.stepTwin(dt);
       return;
     }
     const encoder = device.createCommandEncoder();
@@ -334,7 +341,8 @@ export class GPUFlock implements EnginePlugin {
     const params = resolveFlockParams(this.options, this.count);
     this.ensureResources(device, params);
     const steps = this.stats.steps;
-    if (this.compat) return { count: this.count, steps, boids: this.cpuState!.boids.slice() };
+    const time = this.time;
+    if (this.compat) return { count: this.count, steps, time, boids: this.cpuState!.boids.slice() };
     const bytes = this.count * FLOCK_BOID_FLOATS * 4;
     const staging = device.createBuffer({ size: bytes, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
     try {
@@ -342,7 +350,7 @@ export class GPUFlock implements EnginePlugin {
       encoder.copyBufferToBuffer(this.states[this.ping], 0, staging, 0, bytes);
       device.queue.submit([encoder.finish()]);
       await staging.mapAsync(GPUMapMode.READ);
-      return { count: this.count, steps, boids: new Float32Array(staging.getMappedRange().slice(0)) };
+      return { count: this.count, steps, time, boids: new Float32Array(staging.getMappedRange().slice(0)) };
     } finally {
       staging.destroy();
     }
@@ -357,7 +365,8 @@ export class GPUFlock implements EnginePlugin {
       !(snapshot.boids instanceof Float32Array) ||
       snapshot.boids.length !== this.count * FLOCK_BOID_FLOATS ||
       !Number.isSafeInteger(snapshot.steps) ||
-      snapshot.steps < 0
+      snapshot.steps < 0 ||
+      !((snapshot.time ?? 0) >= 0 && Number.isFinite(snapshot.time ?? 0))
     )
       throw flockError(`GPUFlock.restore takes a snapshot of a flock of ${this.count} boids, from flock.snapshot().`);
     for (let i = 0; i < snapshot.boids.length; i++)
@@ -365,6 +374,16 @@ export class GPUFlock implements EnginePlugin {
     this.pending = snapshot.boids.slice();
     this.needsInit = true;
     this.stats.steps = snapshot.steps;
+    this.time = snapshot.time ?? 0;
+  }
+
+  /** Steps the CPU twin on the flock's clock. */
+  private stepTwin(dt: number): void {
+    const state = this.cpuState!;
+    state.time = this.time;
+    this.stats.steps += stepFlockCPU(state, this.options, dt);
+    this.time = state.time;
+    this.cpuDirty = true;
   }
 
   /** Checks WebGPU and the device's buffer limits for this count. */
@@ -533,6 +552,7 @@ export class GPUFlock implements EnginePlugin {
     );
     p.obstacles.forEach((o, i) => f.set([...o.position, o.radius, o.strength ?? 8], 296 + i * 8));
     f.set([p.orientationRadius, p.cruiseSpeed, 1 / p.responseSeconds, p.predictionSeconds], 552);
+    sampleFlockFlow(p, this.time, f.subarray(556, 556 + FLOCK_FLOW_FLOATS));
     device.queue.writeBuffer(this.simUniform!, 0, this.simData);
   }
 
@@ -546,6 +566,7 @@ export class GPUFlock implements EnginePlugin {
   ): void {
     const rt = this.compute!;
     this.writeSimUniforms(device, p, h);
+    this.time += h * n;
     const boidGroups = Math.ceil(this.count / 256);
     const gridGroups = this.gridCells >> 8;
     const pass = encoder.beginComputePass();
@@ -582,11 +603,7 @@ export class GPUFlock implements EnginePlugin {
       steps = !params.paused && dt > 0 && Number.isFinite(dt) ? [dt] : [];
     } else this.owed = [];
     if (this.compat) {
-      for (const dt of steps)
-        if (flockSubsteps(dt)) {
-          this.stats.steps += stepFlockCPU(this.cpuState!, this.options, dt);
-          this.cpuDirty = true;
-        }
+      for (const dt of steps) if (flockSubsteps(dt)) this.stepTwin(dt);
       if (this.cpuDirty) {
         c.device.queue.writeBuffer(this.states[0], 0, this.cpuState!.boids as Float32Array<ArrayBuffer>);
         c.device.queue.writeBuffer(this.debugBuf!, 0, this.cpuState!.debugData as Float32Array<ArrayBuffer>);
@@ -756,6 +773,7 @@ export class GPUFlock implements EnginePlugin {
   onDeviceRestored(engine: Engine): void {
     this.release();
     this.stats.steps = 0;
+    this.time = 0;
     this.setup(engine);
   }
 
