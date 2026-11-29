@@ -21898,6 +21898,20 @@ voxel path tracer is excluded on this hardware (hardware check).
 
 ## Open defects
 
+### Fixed 2026-11-29: a cut-out scatter map's colour mips took the colour under its transparent texels (KB-SCATTER-MIPCOLOUR1, scatter)
+
+- **Repro:** the biomes oak grove under a roof's shadow (`packages/biomes/tests/far-ring-light-check.mjs`): the near
+  meshes drawn 240 m out read 15.6 luma on the shaded half against 18.4 at 40 m, darker than their own imposters (17.7),
+  outside the meshes' seed spread (0.8).
+- **Cause:** `mipChain` box-filtered the base colour of a cut (alpha MASK) map over all four texels, so the dark RGB of
+  the cut texels between leaves blended into every coarser leaf texel. Core's glTF MASK mips (`shared/alpha-mips.js`)
+  already weight colour by alpha.
+- **Fixed:** a cut ring's colour mips weight each texel by its alpha in linear light (a coverage ring's plain texels,
+  premultiplied already, count whole); a block with no alpha keeps the plain mean. The grove's meshes read 17.1 / 35.0
+  shaded / sunlit (means of six placements), imposters 17.7 / 33.0, within the bound on both backends.
+- **Regression:** `packages/scatter/test/mip-coverage.test.js` ("a cut-out map's colour mips take the colour of its
+  covered texels, not the colour under its alpha") and `packages/biomes/tests/far-ring-light-check.mjs`.
+
 ### Fixed 2026-11-29: a scatter imposter far ring took no light through leaves (KB-SCATTER-IMPOSTERLEAF1, scatter, lod)
 
 - **Repro:** the biomes oak grove (`procedural:broadleaf`, 60 trees, camera 240 m out) under `Shadows` with a roof

@@ -554,8 +554,11 @@ scatter's leaf term from those two moments (Banerjee et al. 2005), with the crow
 and Welles 1983; Habel, Kusternig and Wimmer 2007), only where the sun's shadows wrap the direct light. Evidence: the
 faces point toward the bake view on both backends (`packages/lod/test/imposter-leaf-check.mjs`, least cosine 1.000 over
 42 views), the composed shader and its binding in `imposter.test.js`, and a probe of the biomes oak grove under a
-roof's shadow (shaded / sunlit luma: mesh 15.6 / 34.5, boards 17.2 / 34.9, imposter 17.7 / 33.6, 17.7 / 28.5 without
-the term). Missing: a committed pixel check of the leaf light against the meshes; sunflecks (the far ring takes their
+roof's shadow, now the committed check `packages/biomes/tests/far-ring-light-check.mjs` (`test:gpu:far-ring-light`):
+six placements of the 60 trees, the imposters' mean luma within the meshes' seed spread on each half, on both backends,
+and failing with the leaf term zeroed (`--noleaf`). Shaded / sunlit, means over the placements: mesh 17.1 / 35.0,
+imposter 17.7 / 33.0, bound 0.8 / 2.1; 17.7 / 28.2 with `--noleaf`. The meshes rose from 15.6 on the shaded half when
+scatter's colour mips began weighting cut texels by alpha (KB-SCATTER-MIPCOLOUR1). Missing: sunflecks (the far ring takes their
 mean); depth-based haze (sky fog, `AerialPerspective`) reads the imposter's per-pixel depth and has no imposter-specific
 check. Biomes keeps boards as the far-ring default (cost and the sunlit half).
 

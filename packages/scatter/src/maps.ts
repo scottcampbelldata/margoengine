@@ -552,15 +552,27 @@ export function mipChain(
       out = new Uint8Array(nw * nh * 4);
     for (let y = 0; y < nh; y++)
       for (let x = 0; x < nw; x++) {
-        const s = [0, 0, 0, 0];
+        const s = [0, 0, 0, 0],
+          lit = [0, 0, 0];
+        let weight = 0;
         for (let dy = 0; dy < 2; dy++)
           for (let dx = 0; dx < 2; dx++) {
-            const at = (Math.min(h - 1, y * 2 + dy) * w + Math.min(w - 1, x * 2 + dx)) * 4;
+            const texel = Math.min(h - 1, y * 2 + dy) * w + Math.min(w - 1, x * 2 + dx),
+              at = texel * 4;
             for (let c = 0; c < 4; c++) s[c] += kind === 'color' && c < 3 ? toLinear[src[at + c]] : src[at + c];
+            if (kind === 'color') {
+              // A cut texel's colour counts by its alpha, so the colour a cut-out leaf's texels hold under their
+              // alpha (often dark) does not darken the leaf at a coarser level. A plain texel (a coverage ring's) holds
+              // its colour premultiplied already, so it counts whole, as the box filter takes it.
+              const k = flat?.[texel] === 1 ? 255 : src[at + 3];
+              for (let c = 0; c < 3; c++) lit[c] += toLinear[src[at + c]] * k;
+              weight += k;
+            }
           }
         const o = (y * nw + x) * 4;
         if (kind === 'color') {
-          for (let c = 0; c < 3; c++) out[o + c] = toSrgb(s[c] / 4);
+          // A block with no alpha at all keeps the plain mean, so a bilinear read beside a leaf blends toward it.
+          for (let c = 0; c < 3; c++) out[o + c] = toSrgb(weight > 0 ? lit[c] / weight : s[c] / 4); // float division: texel only
           out[o + 3] = Math.round(s[3] / 4);
         } else if (kind === 'normal') {
           const v = [s[0] / 4 / 127.5 - 1, s[1] / 4 / 127.5 - 1, s[2] / 4 / 127.5 - 1], // float division: texel only

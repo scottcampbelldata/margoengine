@@ -573,7 +573,9 @@ roughness and metalness multiply the maps as glTF factors. `alphaCutoff` (defaul
 drops texels in the colour pass and in the shadow casters, so needle and leaf cards cast their own shapes. Images are
 `{width, height, data}` RGBA8 texels or anything a 2D canvas draws (ImageBitmap, canvas, image). Mip levels are built on
 the CPU, and the base colour's alpha is rescaled per level, per block of 8 x 8 texels against the same area of the
-full-size image, so the cut-out keeps its coverage with distance everywhere on an atlas, not only in total. Works on
+full-size image, so the cut-out keeps its coverage with distance everywhere on an atlas, not only in total. A cut
+ring's colour mips weight each texel by its alpha (in linear light), so the colour under a cut-out's transparent texels
+never darkens a far leaf; a block with no alpha at all keeps the plain mean. Works on
 `Scatter`, `ScatterTiles` and the biome forests (`BiomeMeshPart.textures` of `@margoengine/biomes/objects`).
 
 `alphaCoverage` (default false; one flag or three, near, middle, far) draws a ring's base alpha as coverage instead of

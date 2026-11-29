@@ -88,3 +88,35 @@ test('an image with even coverage keeps the whole-image result, and colour and n
   const plain = mipChain(d, W, W, 'normal');
   assert.equal(plain.levels[1][3], 255);
 });
+
+// KB-SCATTER-MIPCOLOUR1: a cut-out leaf atlas holds a colour under its alpha (the procedural broadleaves' cut texels are
+// about 60 percent of their leaves' colour), and a box filter of the colour mixed it into the leaves, so a far ring's
+// leaf cards darkened with distance: a grove of oaks under sky light alone read 16.0 luma at 240 m against 18.4 at
+// 40 m, while its imposters, baked up close, held 17.7 at both. A cut texel's colour now counts by its alpha.
+test("a cut-out map's colour mips take the colour of its covered texels, not the colour under its alpha", () => {
+  const size = 16,
+    data = new Uint8Array(size * size * 4);
+  for (let p = 0; p < size * size; p++) {
+    const leaf = (p % size) % 2 === 0;
+    data.set(leaf ? [60, 140, 50, 255] : [10, 20, 10, 0], p * 4);
+  }
+  for (const cut of [0, 0.5]) {
+    const chain = mipChain(data, size, size, 'color', cut);
+    for (let l = 1; l < chain.levels.length; l++) {
+      const level = chain.levels[l];
+      for (let p = 0; p < level.length / 4; p++)
+        assert.deepEqual([...level.subarray(p * 4, p * 4 + 3)], [60, 140, 50], `cut ${cut}, mip ${l}, texel ${p}`);
+    }
+  }
+  // A block with no alpha keeps the mean of what it holds.
+  const clear = new Uint8Array(4 * 4 * 4).fill(0);
+  for (let p = 0; p < 16; p++) clear.set([40, 80, 120, 0], p * 4);
+  assert.deepEqual([...mipChain(clear, 4, 4, 'color').levels[1].subarray(0, 4)], [40, 80, 120, 0]);
+  // A plain texel (a coverage ring's, premultiplied) still counts whole.
+  const soft = new Uint8Array(2 * 2 * 4);
+  soft.set([200, 200, 200, 64, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  const plain = mipChain(soft, 2, 2, 'color', 0.5, new Uint8Array([1, 1, 1, 1])).levels[1];
+  const box = mipChain(soft, 2, 2, 'color').levels[1];
+  assert.ok(plain[0] < 200 && plain[0] > 0, `the plain mean, not the covered colour: ${plain[0]}`);
+  assert.equal(box[0], 200, 'without plain texels the covered colour');
+});

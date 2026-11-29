@@ -1,0 +1,54 @@
+<!doctype html><html><head><meta charset="utf-8"/><title>Biomes: far ring light</title><style>body{margin:0}canvas{display:block;width:640px;height:360px}</style></head><body><canvas width="640" height="360"></canvas>
+<script type="module">
+// 60 grown English oaks 240 m out under a Shadows whose roof shades the half x<0, drawn by each far ring: the near
+// meshes (lod pushed out past the camera), the crossed boards, and the octahedral imposters. `?noleaf` zeroes the
+// imposters' light through their leaves in the shader, so the check can show its measure fails without it.
+const q=new URLSearchParams(location.search);
+if(q.has('compat')){const {install}=await import('/packages/webgl2-compat/dist/index.js');await install({force:true});}
+const {Engine,box}=await import('/packages/core/dist/index.js');
+const {BiomeObjects}=await import('/packages/biomes/dist/objects.js');
+const {Shadows}=await import('/packages/shadows/dist/index.js');
+const {waitForPipelines}=await import('/scripts/support/gpu-ready.js');
+const canvas=document.querySelector('canvas'),errors=[],W=640,H=360;
+const engine=await Engine.create(canvas,{backend:'webgpu',background:'#9db7d5',camera:{position:[0,70,240],target:[0,8,0],near:0.5,far:2000,fov:35}}),device=engine.gpu;
+engine.stop();
+engine.lighting.direction.set([0.5,1,0].map(v=>v/Math.hypot(0.5,1)));
+let killed=0;
+if(q.has('noleaf')){const make=device.createShaderModule.bind(device);device.createShaderModule=(d)=>{const code=d.code.replace(/margoImposterDirect\+=min\(albedo\*imposter_leaf/g,()=>{killed++;return 'margoImposterDirect+=0.0*min(albedo*imposter_leaf';});return make({...d,code});};}
+const shadows=Shadows.attach(engine,{resolution:2048,bounds:{min:[-160,-5,-160],max:[160,305,160]},filter:'pcf'});
+// The roof: its edge over x=0 along the sun.
+shadows.add(engine.createMesh().setGeometry(box(150,2,400)).setPosition([-75+0.6*300/1.2,300,0]),{receiveShadow:false});
+device.addEventListener('uncapturederror',e=>errors.push(e.error.message));
+const heights=device.createTexture({size:[4,4],format:'r32float',usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST});
+const placement={tile(){},tileSize:256,details:[],species:[{key:'t/oak',mesh:'procedural:broadleaf',layer:1,lod:[1,2,990]}]};
+const records=(seed)=>{const out=[];const r=()=>(seed=(seed*48271)%2147483647)/2147483647;
+ for(let i=0;i<60;i++){const x=Math.floor((0.25+0.5*r())*65536),z=Math.floor((0.3+0.4*r())*65536);out.push(x&255,x>>8,z&255,z>>8,0,128,Math.floor(r()*256),0);}
+ return new Uint8Array(out);};
+const copy=new OffscreenCanvas(W,H),g=copy.getContext('2d',{willReadFrequently:true});
+let objects;
+// Mean luma (sRGB 0-255, Rec. 709 weights) of tree pixels on each half of the frame.
+const halves=()=>{g.clearRect(0,0,W,H);g.drawImage(canvas,0,0);const d=g.getImageData(0,0,W,H).data,s=[0,0,0,0];
+ for(let p=0;p<W*H;p++){if(d[p*4+1]<=12)continue;const k=p%W<W/2?0:2;s[k]+=0.2126*d[p*4]+0.7152*d[p*4+1]+0.0722*d[p*4+2];s[k+1]++;}
+ return {shaded:s[0]/s[1],sunlit:s[2]/s[3],pixels:s[1]+s[3]};};
+window.check={
+ errors,
+ killed:()=>killed,
+ async shot(ring,seed){
+  placement.species[0].lod=ring==='mesh'?[900,950,990]:[1,2,990];
+  objects?.dispose();
+  objects=await BiomeObjects.attach(engine,placement,{heightmap:()=>heights,bounds:[-512,-512,512,512],farRing:ring==='imposter'?'imposter':'boards',contact:false});
+  objects.add({x:0,z:0,origin:[-128,-128],size:256,count:60,instances:records(seed),density:[],species:['t/oak']},0);
+  device.pushErrorScope('validation');
+  await waitForPipelines(async()=>{engine.render({delta:0});await device.queue.onSubmittedWorkDone();});
+  // Frames until the picture holds: streamed tiles and the first bake land a few frames after attach.
+  let last,now;
+  for(let i=0;i<40;i++){engine.render({delta:0});await device.queue.onSubmittedWorkDone();
+   // The canvas holds its picture only within the task that rendered it: render again, then read at once.
+   engine.render({delta:0});now=halves();await device.queue.onSubmittedWorkDone();
+   if(i>=3&&last&&now.pixels>0&&now.pixels===last.pixels&&now.sunlit===last.sunlit&&now.shaded===last.shaded)break;last=now;}
+  const e=await device.popErrorScope();if(e)errors.push(e.message);
+  return now;
+ },
+};
+window.ready=true;
+</script></body></html>
