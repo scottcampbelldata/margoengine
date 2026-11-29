@@ -20,6 +20,14 @@ export interface SchoolBody {
     readonly velocity: Vec3;
 }
 
+export interface SchoolEvent {
+    readonly time: number;
+    readonly duration?: number;
+    readonly position: Vec3;
+    readonly radius: number;
+    readonly weight?: number;
+}
+
 export interface SchoolMember extends SchoolBody {
     readonly mass?: number;
     readonly dragArea?: number;
@@ -57,6 +65,9 @@ export interface SchoolParams {
     readonly flow?: FlowField;
     readonly density?: number;
     readonly cellSize?: number;
+    readonly noise?: number;
+    readonly seed?: number;
+    readonly events?: readonly SchoolEvent[];
 }
 
 export interface SchoolReading {
@@ -72,6 +83,8 @@ export class SchoolSolver implements Solver<SchoolParams> {
     init(host: SolverHost, params: SchoolParams): void;
     step(context: StepContext, dt: number): void;
     read(row: number, out?: SchoolReading): SchoolReading;
+    matrix(row: number, out?: Float32Array | number[]): Float32Array | number[];
+    poses(out?: Float32Array | number[], model?: readonly number[]): Float32Array | number[];
     work(out?: SchoolWork): SchoolWork;
     exportPorts(tick: number): readonly Port[];
     importPorts(_tick: number): void;

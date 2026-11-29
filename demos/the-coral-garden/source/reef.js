@@ -1,4 +1,6 @@
 import {Geometry,PbrMaterial} from '@margoengine/core';
+import {SchoolSolver} from '@margoengine/physics/schooling';
+import {PhysicsWorld} from '@margoengine/physics/world';
 
 const color=(name,roughness=.8,metalness=0)=>new PbrMaterial({color:name,roughness,metalness});
 const reefSand=color('#b9ad91'),basalt=color('#494754'),silt=color('#6f6d62'),crust=color('#867871');
@@ -117,21 +119,19 @@ export function createReef(engine,starter,shadows){
       grasses.push({blade,phase});
     }
   }
-  const fishShape=sergeant(),school=[];
-  for(let i=0;i<10;i++){
-    const angle=hash(i,91)*tau,offset=hash(i,41)*3.7,alt=1.8+hash(i,69)*1.9,scale=.39+hash(i,25)*.25;
-    const fish=add(fishShape,i%4===0?pear:silver).setScale([scale,scale,scale]);
-    school.push({fish,angle,offset,alt,scale});
-  }
+  // A seeded school (@margoengine/physics/schooling) drawn round the reef by a placed target; poses go straight to the meshes.
+  const fishShape=sergeant(),fish=[],nose=[0,Math.SQRT1_2,0,Math.SQRT1_2];
+  const members=Array.from({length:24},(_,i)=>{
+    const angle=hash(i,91)*tau,r=4.6+hash(i,41)*1.6,scale=.39+hash(i,25)*.25,position=[Math.cos(angle)*r,1.8+hash(i,69)*1.9,-2.2+Math.sin(angle)*r];
+    fish.push(add(fishShape,i%4===0?pear:silver,position).setScale([scale,scale,scale]));
+    return {position,velocity:[-Math.sin(angle)*.6,0,Math.cos(angle)*.6]};
+  });
+  const ids=fish.map((item)=>item.id),poses=new Float32Array(ids.length*7),events=[{time:0,position:[0,2.7,-2.2],radius:14,weight:.25}];
+  let school,world;
+  SchoolSolver.load().then((solver)=>{school=solver;world=new PhysicsWorld({rate:{num:60,den:1}}).add(solver,{members,cruiseSpeed:.6,repulsionRadius:.7,noise:.05,seed:7,events});});
   function frame(time,flow){
     for(const {blade,phase} of grasses)blade.setRotation([.065*Math.sin(time*1.8+phase),phase,.11*Math.sin(time*1.7+phase)+flow*.12]);
-    for(const {fish,angle,offset,alt,scale} of school){
-      const t=time*.34+angle,r=5.4+offset*.42,x=Math.cos(t)*r,z=-2.2+Math.sin(t)*r;
-      fish.setPosition([x,alt+.16*Math.sin(t*1.5+offset),z]);
-      const heading=Math.atan2(Math.cos(t),Math.sin(t));
-      fish.setRotation([0,heading+.095*Math.sin(time*9+angle),.06*Math.sin(time*2+angle)]);
-      fish.setScale([scale,scale,scale]);
-    }
+    if(world){world.advance(Math.floor(time*60));engine.writePoses(ids,school.poses(poses,nose));}
   }
   return {replace,frame,dispose(){for(const object of meshes)object.dispose();}};
 }

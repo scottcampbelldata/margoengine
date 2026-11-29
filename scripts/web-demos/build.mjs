@@ -35,7 +35,8 @@ function entryOf(dir) {
   const imported = new Set();
   for (const f of files) {
     const text = fs.readFileSync(path.join(source, f), 'utf8');
-    for (const m of text.matchAll(/(?:from|import)\s*\(?\s*['"]\.\/([^'"]+)['"]/g))
+    // A worker or asset started by `new URL('./x.js', import.meta.url)` is reached from its page too, so it is no entry.
+    for (const m of text.matchAll(/(?:from|import|new URL)\s*\(?\s*['"]\.\/([^'"]+)['"]/g))
       imported.add(m[1].replace(/\?.*$/, ''));
   }
   const roots = files.filter((f) => !imported.has(f) && !imported.has(f.replace(/\.(?:m?js|ts)$/, '')));

@@ -6,6 +6,7 @@ export {
 } from './ports.js';
 export {
   type SchoolBody,
+  type SchoolEvent,
   type SchoolMember,
   type SchoolOptions,
   type SchoolParams,

@@ -10112,6 +10112,14 @@ a response time below the tick is treated as one tick, so the shortest response 
 holds in a medium at rest; a current adds its own speed. `tests/coupling/schooling-extremes.test.js` steps each end
 of the range, 256 members for 100 s, and each refusal.
 
+Directing (2026-11-29): `noise`, `seed` and placed `events` steer the unit social direction after the kernel and
+before the locomotion step, so they never add thrust or bypass a turn limit. Noise is drawn per member and tick from
+the counter-based world stream (no state), so it replays on seek, restore and any rate; it is applied in TypeScript,
+not in the Wasm kernel, at about 60 operations a member. An event's pull falls linearly to 0 at its radius and acts
+on members inside it only; it has no look-ahead and no path around obstacles. `poses()` and `matrix()` take world
++Y as up and roll the body level (no bank): a bank comes from the body solver in `intent` mode. The coral garden's
+school runs on the CPU kernel at 60 Hz; its look has not yet been judged on frames from the demo.
+
 Scale (2026-11-29): the kernel is one thread of Wasm; the cost of a step is the distances it measures, which
 `school.work()` reports with the neighbours it ranks. A member measures only its own and the 26 adjoining bins of a
 grid whose bin is twice the sensing radius, so at one member per cubic metre and a 1 m radius the mean is below

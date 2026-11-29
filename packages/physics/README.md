@@ -7731,6 +7731,31 @@ console.log(fish.position, fish.velocity, fish.intent);
   measured against the neighbour grid) and `ranked` (neighbours kept). The grid bin is twice `attractionRadius`, so
   the cost per member follows the local density, not the size of the school: 100,000 members at one per cubic
   metre and a 1 m radius measure 196 distances each.
+- Directing a school for film. `noise` (radians, default 0) deflects every member's direction each tick by the
+  spherically wrapped Gaussian of Couzin et al. (2002), who use 0.05; `seed` (a 32-bit word, default the world's
+  seed) picks the numbers, which are a pure function of the seed, the tick and the row, so a seek, a restore or
+  another frame rate replays them. `events` places targets and startles: from `time` for `duration` seconds
+  (default forever), members within `radius` of `position` add a pull of `weight` (default 1, negative pushes
+  away, falling to 0 at the radius) to their social direction. Both steer the intent only, so thrust, drag and the
+  turn limits still bound the motion. `school.poses(out?, model?)` writes x y z qx qy qz qw per member for
+  `engine.writePoses(ids, poses)`, with `model` the quaternion that turns the model's nose onto +Z (a fish whose nose
+  is -X takes `[0, Math.SQRT1_2, 0, Math.SQRT1_2]`); `school.matrix(row, out?)` gives the 16-number instance matrix
+  for `DynamicInstances.setMatrixAt` (`@margoengine/culling/dynamic`). `demos/the-coral-garden` swims its 24 fish
+  this way.
+
+  ```js
+  import { SchoolSolver } from '@margoengine/physics/schooling';
+  import { PhysicsWorld } from '@margoengine/physics/world';
+
+  const school = await SchoolSolver.load();
+  const members = Array.from({ length: 24 }, (_, i) => ({ position: [i % 6, 2, i / 6], velocity: [0, 0, 0.6] }));
+  const world = new PhysicsWorld({ rate: { num: 60, den: 1 } }).add(school, {
+    members, cruiseSpeed: 0.6, noise: 0.05, seed: 7,
+    events: [{ time: 0, position: [0, 2.7, 0], radius: 14, weight: 0.25 }, { time: 4, duration: 1, position: [2, 2, 2], radius: 3, weight: -3 }],
+  });
+  world.advance(240);
+  const poses = school.poses(); // engine.writePoses(meshIds, poses)
+  ```
 - Ranges and errors. Every magnitude is in SI units and at most 1e12: radii, `predictionSeconds`, `cruiseSpeed`,
   `density`, `maxThrust`, `dragArea`, `minimumTurnRadius` and `maxLateralAcceleration` (or `Infinity` for no
   lateral limit) run from 0, and `mass`, `responseSeconds`, `attractionRadius` and `cellSize` from 1e-9. Positions

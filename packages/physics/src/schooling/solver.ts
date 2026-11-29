@@ -1,7 +1,7 @@
 import type { MutableVec3, Vec3 } from '@margoengine/math';
 import { MargoError } from '@margoengine/math/errors';
 import type { FlowField, FlowSample } from '@margoengine/math/fields';
-import { hypot } from '@margoengine/math/pinned';
+import { cos, hypot, ln, sin } from '@margoengine/math/pinned';
 import { pointMotion, pointVelocity } from '../../../shared/point-motion.js';
 import {
   type Cell,
@@ -16,6 +16,7 @@ import {
   type SolverHost,
   type StepContext,
 } from '../world/solver.js';
+import { RandomStream, solverNumber } from '../world/random.js';
 import { loadSchoolKernel, schoolKernel, type SchoolKernelBuilds } from './kernel.js';
 
 import { SCHOOL_INTENT_FIELD, SCHOOL_KINEMATICS_FIELD, SCHOOL_LAYOUT, SCHOOL_PREDATORS_FIELD } from './ports.js';
@@ -61,6 +62,27 @@ export interface SchoolOptions {
   readonly signal?: AbortSignal;
 }
 
+/**
+ * A placed event: from `time` for `duration` seconds, members within `radius` of `position` add a pull toward it
+ * (a target, positive `weight`) or a push away from it (a startle, negative `weight`) to their social direction. It
+ * steers the intent only, so thrust, drag and the turn limits still bound the motion.
+ */
+export interface SchoolEvent {
+  /** Simulation time at which it starts, seconds. */
+  readonly time: number;
+  /** How long it lasts, seconds (default Infinity). */
+  readonly duration?: number;
+  /** Centre, in the school's origin cell, m. */
+  readonly position: Vec3;
+  /** Members inside this distance respond, m. */
+  readonly radius: number;
+  /**
+   * Strength against a social direction of length 1 (default 1): positive toward the centre, negative away. It falls
+   * linearly to 0 at `radius`.
+   */
+  readonly weight?: number;
+}
+
 /** Initial rows and rules. Distances are in metres, speeds in m/s. */
 export interface SchoolParams {
   readonly members: readonly SchoolMember[];
@@ -92,6 +114,19 @@ export interface SchoolParams {
   readonly density?: number;
   /** Must match the world when a flow/port has another origin cell. Defaults to 4096 m. */
   readonly cellSize?: number;
+  /**
+   * Standard deviation, in radians from 0 to pi, of each tangent component of a random deflection of every member's
+   * direction each tick (default 0, none): the spherically wrapped Gaussian of Couzin et al. (2002), who use 0.05.
+   */
+  readonly noise?: number;
+  /**
+   * Seed of the noise, a whole number from 0 to 4294967295 (default: the world's seed). The numbers are a pure
+   * function of the seed, the solver id, the tick and the member row, so a seek, a restore or another frame rate
+   * replays them.
+   */
+  readonly seed?: number;
+  /** Placed events that steer members toward or away from a point for a time (default none). */
+  readonly events?: readonly SchoolEvent[];
 }
 
 /** Deterministic work counts of a school's most recent step: the same inputs give the same counts on every host. */
@@ -216,6 +251,13 @@ export class SchoolSolver implements Solver<SchoolParams> {
   private readonly force: MutableVec3 = [0, 0, 0];
   private readonly velocity: MutableVec3 = [0, 0, 0];
   private readonly ambient: MutableVec3 = [0, 0, 0];
+  private noise = 0;
+  private seed: number | undefined;
+  private random: RandomStream | undefined;
+  private readonly draw: [number, number] = [0, 0];
+  private events: Required<SchoolEvent>[] = [];
+  private readonly reading: SchoolReading = { position: [0, 0, 0], velocity: [0, 0, 0], intent: [0, 0, 0] };
+  private readonly basis: number[] = new Array<number>(16).fill(0);
 
   private constructor(
     private readonly modules: SchoolKernelBuilds,
@@ -297,6 +339,28 @@ export class SchoolSolver implements Solver<SchoolParams> {
     this.density = nonnegative(params.density ?? 1.225, 'density');
     this.cellSize = cellSize;
     this.flow = flow;
+    const { noise = 0, seed, events = [] } = params;
+    if (!(noise >= 0 && noise <= Math.PI))
+      throw refuse('noise must be from 0 to pi radians (got ' + noise + '); pass a deflection in that range.');
+    if (seed !== undefined && !(Number.isInteger(seed) && seed >= 0 && seed <= 0xffff_ffff))
+      throw refuse('seed must be a whole number from 0 to 4294967295 (got ' + seed + '); pass one 32-bit word.');
+    if (!Array.isArray(events)) throw refuse('events must be an array of placed events; pass [] for none.');
+    this.noise = noise;
+    this.seed = seed;
+    this.events = events.map((event: SchoolEvent) => {
+      const { position, weight = 1, duration = Infinity } = event;
+      if (!position || position.length !== 3 || ![...position].every((x) => Number.isFinite(Math.fround(x))))
+        throw refuse('A school event needs a finite position triple in simulation units.');
+      if (!(Math.abs(weight) <= LARGEST))
+        throw refuse('event weight must be from -1e12 to 1e12 (got ' + weight + '); pass a value in that range.');
+      return {
+        time: nonnegative(event.time, 'event time'),
+        duration: duration === Infinity ? duration : positive(duration, 'event duration'),
+        position: [position[0], position[1], position[2]],
+        radius: positive(event.radius, 'event radius'),
+        weight,
+      };
+    });
     this.schoolSize = count(members.length, 'members', 1);
     this.predatorSize = this.options.readPredators
       ? count(params.predatorCount ?? 0, 'predatorCount', 0)
@@ -388,6 +452,7 @@ export class SchoolSolver implements Solver<SchoolParams> {
     if (status !== 0)
       throw refuse('School members do not fit the neighbour grid. Use a consistent simulation scale.');
     const desired = words(host, nextIntent);
+    this.direct(context, rows, desired);
     for (let i = 0; i < desired.length; i++) desired[i]! *= this.cruiseSpeed;
     if (this.options.mode === 'point-mass') this.move(dt, rows, desired, medium);
     if (!this.options.readPredators) {
@@ -397,6 +462,71 @@ export class SchoolSolver implements Solver<SchoolParams> {
     words(host, motion).set(rows);
     words(host, intent).set(desired);
     words(host, predatorState).set(predatorRows);
+  }
+
+  /** Steers the kernel's unit directions by the placed events active this tick, then deflects each by the noise. */
+  private direct(context: StepContext, rows: Float64Array, desired: Float64Array): void {
+    const { noise, draw } = this;
+    const t = context.tick / rateOf(context.level);
+    for (const { time, duration, position, radius, weight } of this.events) {
+      if (t < time || t - time >= duration) continue;
+      for (let i = 0; i < this.schoolSize; i++) {
+        const j = i * BODY_WORDS;
+        const k = i * INTENT_WORDS;
+        const x = position[0] - rows[j]!;
+        const y = position[1] - rows[j + 1]!;
+        const z = position[2] - rows[j + 2]!;
+        const distance = hypot(x, y, z);
+        if (distance >= radius || distance === 0) continue;
+        const pull = (weight * (1 - distance / radius)) / distance;
+        const dx = desired[k]! + pull * x;
+        const dy = desired[k + 1]! + pull * y;
+        const dz = desired[k + 2]! + pull * z;
+        const length = hypot(dx, dy, dz);
+        // A pull that cancels the social direction exactly leaves it as it was.
+        if (!(length > 0)) continue;
+        desired[k] = dx / length;
+        desired[k + 1] = dy / length;
+        desired[k + 2] = dz / length;
+      }
+    }
+    if (noise === 0) return;
+    const random = (this.random ??= new RandomStream(this.seed ?? context.seed, solverNumber(this.options.id)));
+    for (let i = 0; i < this.schoolSize; i++) {
+      const k = i * INTENT_WORDS;
+      const x = desired[k]!;
+      const y = desired[k + 1]!;
+      const z = desired[k + 2]!;
+      const length = hypot(x, y, z);
+      if (length === 0) continue;
+      // Box-Muller: a Rayleigh angle about a uniformly random tangent, which is a Gaussian of s.d. `noise` on each
+      // tangent axis (Couzin et al. 2002, the spherically wrapped Gaussian). 1 - u is in (0, 1], so its log is finite.
+      random.unitF64(context.tick, i, 0, draw);
+      const angle = noise * Math.sqrt(-2 * ln(1 - draw[0]));
+      const turn = 2 * Math.PI * draw[1];
+      // A tangent basis: e1 is the direction crossed with the world axis it leans on least, e2 completes it.
+      const ax = Math.abs(x);
+      const ay = Math.abs(y);
+      const az = Math.abs(z);
+      let e1x: number, e1y: number, e1z: number;
+      if (ax <= ay && ax <= az) [e1x, e1y, e1z] = [0, z, -y];
+      else if (ay <= az) [e1x, e1y, e1z] = [-z, 0, x];
+      else [e1x, e1y, e1z] = [y, -x, 0];
+      const n = hypot(e1x, e1y, e1z);
+      e1x /= n;
+      e1y /= n;
+      e1z /= n;
+      const e2x = (y * e1z - z * e1y) / length;
+      const e2y = (z * e1x - x * e1z) / length;
+      const e2z = (x * e1y - y * e1x) / length;
+      const along = cos(angle);
+      const across = sin(angle) * length;
+      const c = cos(turn) * across;
+      const s = sin(turn) * across;
+      desired[k] = x * along + e1x * c + e2x * s;
+      desired[k + 1] = y * along + e1y * c + e2y * s;
+      desired[k + 2] = z * along + e1z * c + e2z * s;
+    }
   }
 
   private sampleMedium(context: StepContext, rows: Float64Array, medium: Float64Array): void {
@@ -478,6 +608,106 @@ export class SchoolSolver implements Solver<SchoolParams> {
       out.position[axis] = bodies[row * BODY_WORDS + axis]!;
       out.velocity[axis] = bodies[row * BODY_WORDS + axis + 3]!;
       out.intent[axis] = targets[row * INTENT_WORDS + axis]!;
+    }
+    return out;
+  }
+
+  /**
+   * One member's instance matrix, 16 numbers in column order (right, up, forward, position), for
+   * `instances.setMatrixAt(row, school.matrix(row))` on a `DynamicInstances` (`@margoengine/culling/dynamic`): +Z of
+   * the model points along the member's velocity (its intent while it is at rest), with world +Y up.
+   */
+  matrix(row: number, out: Float32Array | number[] = new Float32Array(16)): Float32Array | number[] {
+    const { position, velocity, intent } = this.read(row, this.reading);
+    let [fx, fy, fz] = velocity;
+    let n = hypot(fx, fy, fz);
+    if (n === 0) {
+      [fx, fy, fz] = intent;
+      n = hypot(fx, fy, fz);
+    }
+    if (n === 0) {
+      fz = 1;
+      n = 1;
+    }
+    fx /= n;
+    fy /= n;
+    fz /= n;
+    // right = up x forward with world +Y as up; a heading within a millionth of vertical takes world +Z instead.
+    let rx = fz;
+    let ry = 0;
+    let rz = 0 - fx; // 0 - x, not -x, so a zero stays +0 in the matrix
+    let r = hypot(rx, ry, rz);
+    if (r < 1e-6) {
+      rx = 0 - fy;
+      ry = fx;
+      rz = 0;
+      r = hypot(rx, ry, rz);
+    }
+    rx /= r;
+    ry /= r;
+    rz /= r;
+    out[0] = rx;
+    out[1] = ry;
+    out[2] = rz;
+    out[3] = 0;
+    out[4] = fy * rz - fz * ry;
+    out[5] = fz * rx - fx * rz;
+    out[6] = fx * ry - fy * rx;
+    out[7] = 0;
+    out[8] = fx;
+    out[9] = fy;
+    out[10] = fz;
+    out[11] = 0;
+    out[12] = position[0];
+    out[13] = position[1];
+    out[14] = position[2];
+    out[15] = 1;
+    return out;
+  }
+
+  /**
+   * Every member's pose, 7 numbers a row (x y z qx qy qz qw), for `engine.writePoses(ids, school.poses(out, model))`:
+   * the rotation of {@link SchoolSolver.matrix} times `model`, the unit quaternion that turns the model's nose onto +Z
+   * and its back onto +Y (default identity; a model whose nose is -X takes `[0, Math.SQRT1_2, 0, Math.SQRT1_2]`).
+   */
+  poses(
+    out: Float32Array | number[] = new Float32Array(this.schoolSize * 7),
+    model: readonly number[] = [0, 0, 0, 1],
+  ): Float32Array | number[] {
+    const [mx = NaN, my = NaN, mz = NaN, mw = NaN] = model;
+    if (!(model.length === 4 && Math.abs(Math.sqrt(mx * mx + my * my + mz * mz + mw * mw) - 1) <= 1e-6))
+      throw refuse('model must be a unit quaternion [x, y, z, w]; pass [0, 0, 0, 1] for a model facing +Z.');
+    if (!(out.length >= this.schoolSize * 7)) throw refuse('poses needs 7 numbers a member; pass a longer array.');
+    const m = this.basis;
+    for (let row = 0, at = 0; row < this.schoolSize; row++, at += 7) {
+      this.matrix(row, m);
+      // Rij is row i, column j of the rotation; the matrix is column order, so Rij = m[4 j + i].
+      const [r00, r10, r20, , r01, r11, r21, , r02, r12, r22] = m as [number, number, number, number, number, number,
+        number, number, number, number, number];
+      // Its quaternion, from the largest of the trace and the diagonal terms, so no square root takes a value near 0.
+      let qx: number, qy: number, qz: number, qw: number;
+      const trace = r00 + r11 + r22;
+      if (trace > 0) {
+        const s = 2 * Math.sqrt(trace + 1);
+        [qx, qy, qz, qw] = [(r21 - r12) / s, (r02 - r20) / s, (r10 - r01) / s, s / 4];
+      } else if (r00 >= r11 && r00 >= r22) {
+        const s = 2 * Math.sqrt(1 + r00 - r11 - r22);
+        [qx, qy, qz, qw] = [s / 4, (r01 + r10) / s, (r02 + r20) / s, (r21 - r12) / s];
+      } else if (r11 >= r22) {
+        const s = 2 * Math.sqrt(1 + r11 - r00 - r22);
+        [qx, qy, qz, qw] = [(r01 + r10) / s, s / 4, (r12 + r21) / s, (r02 - r20) / s];
+      } else {
+        const s = 2 * Math.sqrt(1 + r22 - r00 - r11);
+        [qx, qy, qz, qw] = [(r02 + r20) / s, (r12 + r21) / s, s / 4, (r10 - r01) / s];
+      }
+      out[at] = m[12]!;
+      out[at + 1] = m[13]!;
+      out[at + 2] = m[14]!;
+      // Hamilton product q * model: the model turns first, then the heading.
+      out[at + 3] = qw * mx + qx * mw + qy * mz - qz * my;
+      out[at + 4] = qw * my - qx * mz + qy * mw + qz * mx;
+      out[at + 5] = qw * mz + qx * my - qy * mx + qz * mw;
+      out[at + 6] = qw * mw - qx * mx - qy * my - qz * mz;
     }
     return out;
   }
