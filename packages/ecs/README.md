@@ -306,6 +306,81 @@ console.log(world.alive(barrel), owns.size); // false 0
 
 `has`, `target`, `targets`, `sources`, `descendants` and `forEach` read pairs directly. Results go into your `Uint32Array`, oldest pair first, and `descendants` is breadth first, so parents come before children. Pairs of a destroyed entity always end. An `acyclic` add walks up from the target, so it costs the depth of the hierarchy. `stop()`, or `using`, ends all pairs and detaches from the world. Pairs live in Maps and Sets, not typed arrays: keep per-frame data in components.
 
+## Relation queries
+
+`RelationQuery` (from `margoengine/ecs/relation-query`) joins entities through `Relation` pairs: it finds sources by their components and their pairs, and gives back each pair's target and the target's component rows.
+
+```ts
+import {Relation, World} from 'margoengine/ecs';
+import {RelationQuery} from 'margoengine/ecs/relation-query';
+const world = new World(1024);
+const position = world.component({x: Float32Array});
+const fuel = world.component({litres: Float32Array});
+const docked = world.tag();
+const dockedAt = new Relation(world, {exclusive: true});
+const likes = new Relation(world);
+const station = world.create();
+fuel.add(station, {litres: 500});
+const moon = world.create();
+const a = world.create();
+const b = world.create();
+position.add(a, {x: 1});
+position.add(b, {x: 2});
+dockedAt.add(a, station);
+dockedAt.add(b, moon); // moon has no fuel
+likes.add(a, station);
+likes.add(a, moon);
+// Ships with a position docked at something with fuel, and every target they like.
+const refuel = new RelationQuery(world, {
+  with: [position],
+  without: [docked],
+  relations: [{relation: dockedAt, with: [fuel]}, {relation: likes}],
+});
+const sources = new Uint32Array(world.capacity);
+const at = new Uint32Array(world.capacity);
+const liked = new Uint32Array(world.capacity);
+console.log(refuel.run(sources, [at, liked])); // 2: a at station likes station, a at station likes moon
+console.log(sources[0] === a, at[0] === station, liked[1] === moon); // true true true
+refuel.forEach((ship, rows, targets, targetRows) => {
+  fuel.fields.litres[targetRows[0]] -= 10; // targetRows: the with rows of each term, in order
+  position.fields.x[rows[0]] += 1;
+});
+console.log(fuel.fields.litres[fuel.index(station)]); // 480
+const atStation = new RelationQuery(world, {relations: [{relation: dockedAt, target: station}]});
+console.log(atStation.run(sources), sources[0] === a); // 1 true
+```
+
+| Term | Default | Meaning |
+| --- | --- | --- |
+| `relations` | required | Pair terms, at least one; a source must hold a pair of every term |
+| `relations[i].relation` | required | A `Relation` of this world |
+| `relations[i].target` | `'*'` | One target id, or `'*'` for any target |
+| `relations[i].with` | none | Components the target must have; their rows come back |
+| `with` | none | Components the source must have |
+| `without` | none | Components the source must not have |
+| `optional` | none | Never changes the match; `forEach` gives its row, or -1 |
+
+- **Products.** A source matches once for every combination of its pairs, one target per term, so a source with two
+  matching `likes` pairs and one `dockedAt` pair appears twice. Sources come in the order of their first pair under
+  the first term, and each term's targets oldest pair first. Two terms may name the same relation; each picks a target
+  on its own, so the same target can fill both. The product is built in memory, so a source with many pairs under
+  several wildcard terms costs their product.
+- **`run(output, targets?)`** writes one source id per combination into `output`, and with `targets`, one
+  `Uint32Array` per term, the target that term picked. It returns the count and throws `RangeError`, writing
+  nothing, when an array is too short or `targets` does not hold one array per term.
+- **`forEach(visit)`** calls `visit(source, rows, targets, targetRows)` per combination: `rows` holds the source's
+  `with` rows then its `optional` rows (-1 when absent), `targets` the picked targets in term order, and `targetRows`
+  each term's `with` rows, the terms one after another. The arrays are reused between calls, so copy what you keep.
+  It takes the matches first and checks each one again just before its call, so `visit` may add or remove pairs,
+  components and entities: a combination that stopped matching (a pair gone, an entity destroyed, a component lost)
+  is passed over, and new matches wait for the next call. It returns the number of calls made.
+- **Nesting.** A query cannot run, or visit, inside its own `forEach` (MargoError `'state'`); use a second query.
+- **Errors.** No pair terms, a relation or component of another world, or a target that is neither `'*'` nor a
+  32-bit entity id throws `TypeError` at construction. An exact target that is destroyed simply matches nothing.
+
+Pair terms are all required and each names one relation: there are no negated or optional pair terms and no
+wildcard over relations (KB-ECS-RELQUERY1 in [known bugs](../../docs/known-bugs.md)).
+
 ## Engine bridge
 
 `MeshBridge` (from `margoengine/ecs/engine`) copies a transform component to core meshes in one bulk step a frame, so systems work on packed arrays and never touch a mesh. It writes through `TransformWriter` from `@margoengine/scene/bulk`, an optional peer of this entry: `margoengine` includes it, and with the `@margoengine/*` packages install `@margoengine/scene` beside `@margoengine/ecs`.
