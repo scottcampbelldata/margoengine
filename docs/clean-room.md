@@ -19832,6 +19832,24 @@ for the force solve in each small tick. The two winding speeds and signed extens
 same transfer increments in the stock and tension calculations. Margo wrote the solver and its
 determinant, stock and replay tests independently from these physical descriptions.
 
+## physics rod plasticity (`@margoengine/physics/rod-plasticity`, SOFT-02, 2026-11-29)
+
+Files: `packages/physics/src/rod/plastic.ts`, `packages/physics/src/rod-plasticity/index.ts`, the joint hook in
+`src/rod/index.ts`, `packages/physics/tests/rod.test.js`. No rival engine source and no paper's companion code was read.
+
+- E. Spacone, F. C. Filippou and F. F. Taucer, "Fibre beam-column model for non-linear analysis of R/C frames: Part I.
+  Formulation", Earthquake Engineering and Structural Dynamics 25 (1996) 711-725,
+  https://doi.org/10.1002/(SICI)1096-9845(199607)25:7<711::AID-EQE576>3.0.CO;2-9: a section's forces as the sum of its fibres'
+  stresses, each fibre with its own uniaxial law, as the method is described.
+- J. C. Simo and T. J. R. Hughes, Computational Inelasticity, Springer 1998, https://doi.org/10.1007/b98904 (chapters 2
+  and 3, as widely taught): the closest-point return for von Mises' yield with linear kinematic (Prager) hardening.
+- Own derivations: the return in the fibre's (s, t) stress space with its two elastic moduli (E for s, G for t), xs and xt
+  shrinking as 1 / (1 + (E + H) mu) and 1 / (1 + (3G + H) mu), mu found by Newton on a convex falling function; the
+  elastic-perfectly-plastic circle's moment M = 2 s_y ((r^4 / 4c)(a - sin 4a / 4) + (2/3)(r^2 - c^2)^(3/2)), sin a = c /
+  r, the test's law (from M_y = s_y pi r^3 / 4 to M_p = 4 s_y r^3 / 3); the 6-point Gauss-Legendre rings and 16 sectors,
+  exact for the elastic section's integrals; the elastic predictor (springs at the elastic stiffness, rest turns at theta
+  - M l / EI), chosen after the section's own tangent, falling toward 0, let a light loaded link run away.
+
 ### GPU cloth (`@margoengine/physics/gpu-cloth`, SOFT-01, 2026-11-27)
 
 Built from papers and texts only; no engine source was read (three.js's `webgpu_compute_cloth` and Ammo's cloth were

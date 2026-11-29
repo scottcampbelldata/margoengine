@@ -3427,6 +3427,10 @@
       "types": "./dist/physics/wrapped-rope.d.ts",
       "import": "./dist/physics/wrapped-rope.js"
     },
+    "./physics/rod-plasticity": {
+      "types": "./dist/physics/rod-plasticity.d.ts",
+      "import": "./dist/physics/rod-plasticity.js"
+    },
     "./physics/mooring": {
       "types": "./dist/physics/mooring.d.ts",
       "import": "./dist/physics/mooring.js"

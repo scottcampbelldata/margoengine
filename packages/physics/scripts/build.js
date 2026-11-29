@@ -139,6 +139,7 @@ await build({
         orbit: resolve(root, 'src/orbit/index.ts'),
         rod: resolve(root, 'src/rod/index.ts'),
         'wrapped-rope': resolve(root, 'src/wrapped-rope/index.ts'),
+        'rod-plasticity': resolve(root, 'src/rod-plasticity/index.ts'),
         mooring: resolve(root, 'src/mooring/index.ts'),
         breakable: resolve(root, 'src/breakable/index.ts'),
         'debug-view': resolve(root, 'src/debug-view.ts'),

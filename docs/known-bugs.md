@@ -4795,6 +4795,21 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   hydrodynamic damping outside the zone (Venugopal 1996, as used in SHEAR7) is what the rod lacks, and the effective
   added mass above, which moves the frequency the right way, needs it to hold the other cases.
 
+### Open 2026-11-29: a large load on a light link of a tree goes wrong at the default substep (KB-PHYS-TREELOAD1, physics kernel)
+
+- **Repro:** a `Rod` of steel (radius 5 mm, 1 m, 20 links of 31 g, E 200 GPa) clamped to a fixed root, a moment about
+  its bending axis on its last link brought up over 4 s at 600 steps a second (8 substeps): its curvature follows M / EI
+  exactly to about 59 N m (2.4 times its yield moment), then jumps to wild values (3.0, -1.1, 3.0 1/m within a second,
+  where 0.61 to 0.75 is due). At 2,400 steps a second, or 600 with 32 substeps, it is exact to 3 times (0.7505 against
+  0.75). A steel wire of radius 1 mm (0.25 g links of 1 cm) under half its yield moment blows up at 600 steps a second and
+  gives wrong turns at 2,400; the same on the kernel before KB-PHYS-RODENERGY1 (which kept it from blowing up but gave 2.6
+  rad where 0.24 is due). With plasticity the hinge at the loaded end runs away at 600 steps a second.
+- **Cause, so far:** at the failure one substep's kick of the load on the end link, h tau / I, would turn it about 0.4 rad
+  before the tree's solve answers it with the springs, past the small turns the solve's frozen axes stand for. Not a speed
+  cap (none is set), not the trapezoidal rule (it fails on backward Euler too), not the plasticity (elastic rods fail).
+- **Open:** taking a link's applied loads into the tree's implicit solve with its springs, rather than into the speeds
+  before it. `rodPlasticity`'s measured test runs at 2,400 steps a second meanwhile.
+
 ### Fixed 2026-11-28: a rod's springs lost energy each step where they held it, and a taut rod's explicit tension gained it (KB-PHYS-RODENERGY1, physics kernel)
 
 - **Repro:** a `Rod` of 48 links, 7.9 m, 1.77 kg/m, pinned at both ends, damping 0, plucked in its first mode. Bending
