@@ -822,6 +822,22 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   check but fails KB-SKIN-SKIRT1's seated test (back hem at z -0.009 m, wants below -0.05): the worn band then turns
   forward with the 90 degree thighs and takes the skirt's top with it. Not landed; the weights of the worn band (not only
   its centres) are the next thing to look at.
+- **Tried 2026-11-29, not landed: a one-layer cloth.** The cloth already is a coarse proxy (3.5 cm geodesic Voronoi dual,
+  2,388 particles for the 169,509 welded vertices) that the full mesh rides as a wrinkle mesh; it does not simulate the
+  render mesh. But it is sampled on both shells, so it folds round every hem and cuff. Sampling it on the outer shell
+  only (each vertex's facing from its nearest weighted bone segment, smoothed over 1.5 cm: 132,773 outer and 36,736
+  facing-in vertices, the outer one piece of 130,634) with the lining and bands riding the closest triangle behind them
+  (after Capell et al. 2002 and Kavan et al. 2011) passes a synthetic test: a lined test coat (outer, lining 11 mm in,
+  bands) through a 30 degree stride grows no drawn edge more than 11 mm, keeps the lining behind its shell and within
+  11.3 mm of it, where the two-sheet cloth grows an edge 16.7 times, puts 202 lining vertices through the shell and
+  parts them 18 cm. On the old man's coat it is worse: a 30 degree stride grows 6,809 drawn edges more than 2 cm (worst
+  42 cm) against 2,012 (worst 9.5 cm) with both shells sampled, and the side frame at 1.2 s shows the front skirt torn
+  into shards. Cause, measured: at the front overlap and the collar the coat has sheets between the two shells (vertex
+  93,203 and its neighbour 92,328 at the front hem lie 2.5 cm from the over panel and 2.4 cm from the under panel); a
+  local test (facing, the shell behind, a 3 cm band along the mesh) binds neighbours of one sheet to different panels,
+  and the stride pulls them apart. Next: bind each vertex off the layer only to cloth triangles connected to the piece
+  of the layer it is joined to along the mesh (a geodesic consistency on the cloth, about 3 to 4 h), and count the growing edges
+  on the real coat before rendering.
 
 ### Open 2026-11-29, sleeves fixed: a Character Creator coat holds the air it was modelled with at the waist (KB-CLOTH-PUFF1, humans cloth)
 
