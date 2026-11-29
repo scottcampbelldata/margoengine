@@ -627,6 +627,16 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   vertex facing the other way within 2 cm) and its hem and cuffs are modelled frayed. Where the skirt goes free below
   the hips, the two shells' cloth part from each other and the lining's dark side shows at the ledge; the spikes are
   vertices embedded in a cloth triangle of the other shell or far across a fold. Not yet split out which.
+- **Measured 2026-11-29 (the targets, 30 degree stride, no stepping):** above the hip joints, where the coat is worn
+  (reach 0) but Character Creator gives it thigh weights, its targets take the linear blend (cloth.ts sets the centre of
+  every skirt particle with a leg weight to its own place, for KB-SKIN-SKIRT1) and stand 5 to 6 mm inside the coat's
+  skin about centres of rotation, which the trousers under it are drawn with (9 mm on the test coat): a likely cause of
+  the trouser flecks at the front waist. Below the hip line the targets are within 6 mm of that skin and the reach grows
+  from 0 to 5.5 cm in 3 cm, so the targets have no step; the ledge comes from the free cloth itself. Keeping the worn rows
+  on the centres-of-rotation skin (the centre moved to the linear blend only as the skirt goes free) passes a new target
+  check but fails KB-SKIN-SKIRT1's seated test (back hem at z -0.009 m, wants below -0.05): the worn band then turns
+  forward with the 90 degree thighs and takes the skirt's top with it. Not landed; the weights of the worn band (not only
+  its centres) are the next thing to look at.
 
 ### Open 2026-11-29, sleeves fixed: a Character Creator coat holds the air it was modelled with at the waist (KB-CLOTH-PUFF1, humans cloth)
 
