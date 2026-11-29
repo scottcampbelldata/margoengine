@@ -408,6 +408,33 @@ test('frustum cull per chunk sets instance counts; the bundle draws each chunk l
   }
 });
 
+// KB-FF-BUNDLEFLAGS1: Firefox 161 ignores a render bundle encoder's stencilReadOnly, so a pass that holds a stencil
+// aspect read-only rejects the bundle and with it every frame (the voxel sandbox on depth32float-stencil8 never loaded).
+test("the pass that runs the bundle holds no stencil aspect read-only (Firefox refuses the bundle's frame)", async () => {
+  for (const format of ['depth32float-stencil8', 'depth32float']) {
+    const { world, renderer, frame, passes, context, STONE } = setup();
+    context.descriptor.depthStencil.format = format;
+    try {
+      world.addChunk(0, 0, 0, cubes(STONE, 3));
+      await settle(frame, () => renderer.stats.chunks === 1);
+      frame();
+      const pass = passes.find((p) => p.commands.some(([name]) => name === 'executeBundles'));
+      assert.deepEqual(
+        pass.descriptor.depthStencilAttachment,
+        {
+          view: context.depth,
+          depthLoadOp: 'load',
+          depthStoreOp: 'store',
+          ...(format.includes('stencil') ? { stencilLoadOp: 'load', stencilStoreOp: 'store' } : {}),
+        },
+        format,
+      );
+    } finally {
+      renderer.dispose();
+    }
+  }
+});
+
 // Regression: chunks were drawn in the order the workers' meshes arrived, so the equal-depth samples where two chunks'
 // quads overlap (the crack fix) went to whichever came last and one world drew different pixels run to run (the GPU
 // check's greedy vs naive and device restore comparisons failed at random).

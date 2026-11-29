@@ -2299,10 +2299,19 @@ export class VoxelRenderer implements EnginePlugin {
     p.bundleKey = key;
   }
 
+  // A stencil aspect is loaded and stored, not read-only: Firefox 161 records every bundle as writing both aspects
+  // (it ignores the encoder's stencilReadOnly), so a read-only stencil pass rejects the bundle and the whole frame. No
+  // voxel pipeline writes stencil, so the stored values are the loaded ones.
   #pass(c: Context): GPURenderPassEncoder {
+    const stencil = c.descriptor.depthStencil!.format.includes('stencil');
     const pass = c.encoder.beginRenderPass({
       colorAttachments: [{ view: c.color, loadOp: 'load', storeOp: 'store' }],
-      depthStencilAttachment: { view: c.depth, depthLoadOp: 'load', depthStoreOp: 'store', stencilReadOnly: true },
+      depthStencilAttachment: {
+        view: c.depth,
+        depthLoadOp: 'load',
+        depthStoreOp: 'store',
+        ...(stencil ? { stencilLoadOp: 'load', stencilStoreOp: 'store' } : {}),
+      },
     });
     applyView(pass, c);
     return pass;

@@ -1421,6 +1421,22 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Effect:** `video/test:gpu` codecs-check "decoded" reads frames with a 2D canvas and fails its 3-level bound on
   Firefox; Margo's video materials import frames as WebGPU external textures and are right. The bound stays.
 
+### Fixed 2026-11-29: voxel worlds never loaded on Firefox on a depth-stencil canvas (KB-FF-BUNDLEFLAGS1, voxel; found by KB5076)
+
+- **Repro:** native Firefox 161.0, the voxel sandbox (`depth32float-stencil8`): every frame is rejected, "Render bundle
+  has incompatible read-only flags: bundle has flags depth = false and stencil = false, while the pass has flags depth =
+  false and stencil = true", the page stays at 2 FPS with 1,363 chunks to load, and `test:gallery:browser` times out
+  waiting 60 s for the sandbox.
+- **Cause:** two parts. Firefox 161 ignores `depthReadOnly` and `stencilReadOnly` on
+  `createRenderBundleEncoder` (plain WebGPU probe: on `depth24plus-stencil8` the bundle reports both false whatever is
+  asked, while Chromium 158 honours them). `VoxelRenderer`'s pass held the stencil aspect read-only around its bundle.
+- **Fix:** packages/voxel/src/render.ts: on a format with stencil the pass loads and stores it; no voxel pipeline writes
+  stencil, so the values are unchanged. A format without stencil names no stencil operation.
+- **Still open, upstream:** any bundle run in a pass with a read-only aspect fails on Firefox 161; to file with Mozilla.
+  Margo's other bundle (core's snapshot) runs in writable passes.
+- **Regression:** packages/voxel/tests/render.test.js "the pass that runs the bundle holds no stencil aspect
+  read-only".
+
 ### Fixed 2026-11-29: leaving a start page cut off its downloads, a page error on Firefox (KB-FF-NAVFETCH1, scripts; found by KB5076)
 
 - **Repro:** native Firefox 161.0, `npm run test:storm-light`: in 1 of 3 runs a page error "NetworkError when
