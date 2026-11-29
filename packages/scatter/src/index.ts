@@ -20,12 +20,15 @@ import { windShader, validateWind, validateSway, windClockRate, type ScatterSway
 import {
   checkTextures,
   chainsOf,
+  coverageRings,
   cutoffOf,
   interleave,
   texturedFragment,
   texturedShadow,
   texturedVertex,
   uploadChain,
+  sampleAlpha,
+  writesOneColour,
   type MipChain,
 } from './maps.js';
 export type { ScatterImage, ScatterTextures } from './maps.js';
@@ -504,6 +507,8 @@ export class Scatter implements EnginePlugin {
   /** `textures`: each ring's uvs, the cut-off, the mip chains (kept for a device restore) and the uploaded maps. */
   private readonly uvs?: Float32Array[];
   private readonly cut: number = 0;
+  /** Per ring: whether it draws its base colour's alpha as coverage (`textures.alphaCoverage`). */
+  private readonly soft: readonly boolean[] = [false, false, false];
   private chains?: { base: MipChain; normal: MipChain; orm: MipChain };
   private maps?: { textures: GPUTexture[]; groups: Map<GPURenderPipeline, GPUBindGroup>; sampler: GPUSampler };
   private readonly pbrValues = new Float32Array(32);
@@ -553,9 +558,12 @@ export class Scatter implements EnginePlugin {
   /** The options it was built with, after its preset: read by `applyScatterSettings` (which rows apply). */
   readonly options: ScatterOptions;
   private shadowPipeline?: GPURenderPipeline;
+  /** The shadow pipeline of the rings drawing alpha as coverage (a hashed alpha test), and its groups per cascade. */
+  private shadowSoft?: GPURenderPipeline;
   /** Per cascade: its uniform (light matrix and pose values) and one bind group per LOD ring. */
   private shadowUniforms: GPUBuffer[] = [];
   private readonly shadowGroups: GPUBindGroup[][] = [];
+  private readonly shadowSoftGroups: GPUBindGroup[][] = [];
   private readonly shadowValues = new Float32Array(36);
   /**
    * Per-cascade culling (`prepareShadow`): the ring buffers and cascade count its lists were made for, the lists and
@@ -568,11 +576,13 @@ export class Scatter implements EnginePlugin {
     commands?: GPUBuffer;
     group?: GPUBindGroup;
     draws: GPUBindGroup[][];
+    softDraws: GPUBindGroup[][];
     threads: number;
     encoder?: GPUCommandEncoder;
   };
   private cullPipeline?: GPUComputePipeline;
   private listPipeline?: GPURenderPipeline;
+  private listSoft?: GPURenderPipeline;
   private cullUniform?: GPUBuffer;
   /** Four light matrices, then each ring's list offset and the cascade stride (u32), then cascades and radius. */
   private readonly cullValues = new Float32Array(72);
@@ -669,6 +679,7 @@ export class Scatter implements EnginePlugin {
         this.geometries.map((g) => g.vertices.length / 6),
       );
       this.cut = cutoffOf(options.textures);
+      this.soft = coverageRings(options.textures);
     }
     const leaf = options.leafTransmission;
     if (
@@ -902,7 +913,7 @@ export class Scatter implements EnginePlugin {
     }
     d.queue.writeBuffer(this.commands, 0, commands);
     if (this.options.textures) {
-      const chains = (this.chains ??= chainsOf(this.options.textures));
+      const chains = (this.chains ??= chainsOf(this.options.textures, this.uvs));
       this.maps = {
         textures: [
           uploadChain(d, chains.base, 'rgba8unorm-srgb'),
@@ -1303,7 +1314,7 @@ export class Scatter implements EnginePlugin {
   protected instancesChanged(): void {
     this.renderGroups.clear();
     this.captureRings.clear();
-    this.shadowGroups.length = 0;
+    this.shadowGroups.length = this.shadowSoftGroups.length = 0;
     this.computeGroup = undefined;
   }
 
@@ -1393,13 +1404,20 @@ export class Scatter implements EnginePlugin {
     part: 'opaque' | 'cover' | 'body' | 'tip',
     depth = false,
     veil?: GPUTextureFormat,
+    soft = false,
   ): { pipeline: GPURenderPipeline; groups: GPUBindGroup[]; lighting?: GPUBindGroup } | undefined {
     const cover = part === 'cover' || part === 'tip',
       blend = cover && !depth,
-      id = key + (part === 'opaque' ? '' : ':' + part) + (depth ? ':depth' : '') + (veil ? ':veil:' + veil : '');
+      samples = soft && (c.descriptor.multisample?.count ?? 1) > 1,
+      id =
+        key +
+        (part === 'opaque' ? '' : ':' + part) +
+        (depth ? ':depth' : '') +
+        (veil ? ':veil:' + veil : '') +
+        (soft ? ':soft' : '');
     let pipeline = this.pipelines.get(id);
     if (!pipeline) {
-      const code = this.stageCode(c, lit, part, depth);
+      const code = this.stageCode(c, lit, part, depth, undefined, soft);
       if (code === undefined) return undefined;
       const module = c.device.createShaderModule({ code: this.route ? this.route.vertex(code, lit) : code });
       pipeline = c.device.createRenderPipeline({
@@ -1418,7 +1436,7 @@ export class Scatter implements EnginePlugin {
           ...(own ? { constants: { C: 1 } } : {}),
         },
         ...(culled ? { primitive: { cullMode: 'back' as const } } : {}),
-        multisample: c.descriptor.multisample,
+        multisample: samples ? { ...c.descriptor.multisample, alphaToCoverageEnabled: true } : c.descriptor.multisample,
         depthStencil: {
           format: c.descriptor.depthStencil!.format,
           depthWriteEnabled: !blend,
@@ -1481,6 +1499,7 @@ export class Scatter implements EnginePlugin {
     part: 'opaque' | 'cover' | 'body' | 'tip',
     depth: boolean,
     declarations?: string,
+    soft = false,
   ): string | undefined {
     const cover = part === 'cover' || part === 'tip';
     {
@@ -1546,7 +1565,12 @@ export class Scatter implements EnginePlugin {
           );
         code = captured;
       }
-      if (lit && this.uvs) code = texturedFragment(code, this.cut, coreNormal);
+      // A ring drawing alpha as coverage: alpha to coverage on a multisampled colour pass writing one colour (its
+      // output wrapped last, below), else a hashed alpha test.
+      const samples =
+        soft && declarations === undefined && (c.descriptor.multisample?.count ?? 1) > 1 && writesOneColour(code);
+      if (lit && this.uvs)
+        code = texturedFragment(code, this.cut, coreNormal, soft ? (samples ? 'samples' : 'hashed') : undefined);
       if (lit && this.contact)
         code = contactStages(
           code,
@@ -1564,7 +1588,8 @@ export class Scatter implements EnginePlugin {
         code = covered;
       }
       if (part === 'body' || part === 'tip') code = splitDeclaration + code;
-      return this.poseCode(code, lit ? 1 : 0, 2);
+      code = this.poseCode(code, lit ? 1 : 0, 2);
+      return samples && lit && this.uvs ? sampleAlpha(code) : code;
     }
   }
   /** Writes the lit material uniform: the material, `variation`, wind, ground fit, blades, clusters, footprint. */
@@ -1630,6 +1655,10 @@ export class Scatter implements EnginePlugin {
       this.stageKey();
     const parts = [0, 1, 2].map((i) => (this.drawsRing(i) ? this.coverRing(i) : undefined)),
       opaque = this.colourPipeline(c, key, lit, culled, own, 'opaque')!,
+      softOpaque =
+        lit && this.uvs && this.soft.some(Boolean)
+          ? this.colourPipeline(c, key, lit, culled, own, 'opaque', false, undefined, true)!
+          : undefined,
       cover = parts.includes('cover') ? this.colourPipeline(c, key, lit, culled, own, 'cover') : undefined,
       tip = parts.includes('split') ? this.colourPipeline(c, key, lit, culled, own, 'tip') : undefined,
       body = tip && this.colourPipeline(c, key, lit, culled, own, 'body')!,
@@ -1647,7 +1676,7 @@ export class Scatter implements EnginePlugin {
       const part = parts[i];
       if (part === undefined) continue;
       if (part === 'split' && body) draws.push([i, body]);
-      else if (!(part === 'cover' && cover)) draws.push([i, opaque]);
+      else if (!(part === 'cover' && cover)) draws.push([i, softOpaque && this.soft[i] ? softOpaque : opaque]);
     }
     for (let i = 2; i >= 0; i--) {
       if (parts[i] === 'cover' && cover) draws.push([i, cover]);
@@ -1800,6 +1829,10 @@ export class Scatter implements EnginePlugin {
         c.shader;
     const parts = [0, 1, 2].map((i) => this.coverRing(i)),
       opaque = this.capturePipeline(c, hook, key, 'opaque', declarations)!,
+      softOpaque =
+        this.uvs && this.soft.some(Boolean)
+          ? this.capturePipeline(c, hook, key, 'opaque', declarations, true)!
+          : undefined,
       covered = parts.some((p) => p !== 'opaque')
         ? this.capturePipeline(c, hook, key, 'cover', declarations)
         : undefined;
@@ -1820,7 +1853,7 @@ export class Scatter implements EnginePlugin {
     const pass = hook.begin();
     let current: GPURenderPipeline | undefined, rings: GPUBindGroup[] | undefined;
     for (let i = 0; i < 3; i++) {
-      const use = parts[i] !== 'opaque' && covered ? covered : opaque;
+      const use = parts[i] !== 'opaque' && covered ? covered : softOpaque && this.soft[i] ? softOpaque : opaque;
       if (use !== current) {
         current = use;
         pass.setPipeline(use);
@@ -1849,11 +1882,12 @@ export class Scatter implements EnginePlugin {
     key: string,
     part: 'opaque' | 'cover',
     declarations: string,
+    soft = false,
   ): GPURenderPipeline | undefined {
-    const id = key + ':' + part;
+    const id = key + ':' + part + (soft ? ':soft' : '');
     let pipeline = this.capturePipelines.get(id);
     if (pipeline) return pipeline;
-    const code = this.stageCode(c, true, part, part === 'cover', declarations);
+    const code = this.stageCode(c, true, part, part === 'cover', declarations, soft);
     if (code === undefined) return undefined;
     const module = c.device.createShaderModule({ code: this.route ? this.route.vertex(code, true) : code });
     pipeline = c.device.createRenderPipeline({
@@ -1936,7 +1970,7 @@ export class Scatter implements EnginePlugin {
         stride = sizes[0] + sizes[1] + sizes[2],
         bytes = cascades * stride * 4,
         commands = new Uint32Array(cascades * 15);
-      cull = this.cascadeCull = { rings: [...rings], cascades, draws: [], threads: Math.max(...sizes) };
+      cull = this.cascadeCull = { rings: [...rings], cascades, draws: [], softDraws: [], threads: Math.max(...sizes) };
       // Lists the GPU cannot bind leave every cascade drawing every camera-culled instance.
       if (bytes > Math.min(d.limits.maxStorageBufferBindingSize, d.limits.maxBufferSize)) return;
       cull.lists = d.createBuffer({ size: bytes, usage: GPUBufferUsage.STORAGE });
@@ -1995,25 +2029,40 @@ export class Scatter implements EnginePlugin {
       culled = !!cull && context.encoder === cull.encoder && cascade < cull.cascades,
       pipeline = culled
         ? (this.listPipeline ??= shadowDepth(d, this.poseCode(this.shadowText(shadowListCode), 0, 3), !!this.uvs))
-        : (this.shadowPipeline ??= shadowDepth(d, this.poseCode(this.shadowText(shadowCode), 0, 2), !!this.uvs));
+        : (this.shadowPipeline ??= shadowDepth(d, this.poseCode(this.shadowText(shadowCode), 0, 2), !!this.uvs)),
+      soft =
+        this.maps && this.soft.some(Boolean)
+          ? culled
+            ? (this.listSoft ??= shadowDepth(d, this.poseCode(this.shadowText(shadowListCode, true), 0, 3), true))
+            : (this.shadowSoft ??= shadowDepth(d, this.poseCode(this.shadowText(shadowCode, true), 0, 2), true))
+          : undefined;
     // One uniform per cascade: every cascade's pass is recorded before the queue writes reach the GPU.
     const uniform = (this.shadowUniforms[cascade] ??= d.createBuffer({
       size: 144,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     }));
     const o = this.listOffsets,
+      groupsOf = (p: GPURenderPipeline) =>
+        this.instances.map((buffer, ring) =>
+          group(
+            d,
+            p,
+            culled
+              ? [
+                  { buffer: uniform },
+                  { buffer },
+                  { buffer: cull!.lists!, offset: (cascade * o[3] + o[ring]) * 4, size: (o[ring + 1] - o[ring]) * 4 },
+                  ...this.poseEntries(),
+                ]
+              : [{ buffer: uniform }, { buffer }, ...this.poseEntries()],
+          ),
+        ),
       groups = culled
-        ? (cull!.draws[cascade] ??= this.instances.map((buffer, ring) =>
-            group(d, pipeline, [
-              { buffer: uniform },
-              { buffer },
-              { buffer: cull!.lists!, offset: (cascade * o[3] + o[ring]) * 4, size: (o[ring + 1] - o[ring]) * 4 },
-              ...this.poseEntries(),
-            ]),
-          ))
-        : (this.shadowGroups[cascade] ??= this.instances.map((buffer) =>
-            group(d, pipeline, [{ buffer: uniform }, { buffer }, ...this.poseEntries()]),
-          ));
+        ? (cull!.draws[cascade] ??= groupsOf(pipeline))
+        : (this.shadowGroups[cascade] ??= groupsOf(pipeline)),
+      softGroups =
+        soft &&
+        (culled ? (cull!.softDraws[cascade] ??= groupsOf(soft)) : (this.shadowSoftGroups[cascade] ??= groupsOf(soft)));
     const values = this.shadowValues;
     values.set(matrix);
     values.set(this.values.subarray(16, 20), 16); // the eye: blades widen with camera distance, as drawn
@@ -2021,21 +2070,29 @@ export class Scatter implements EnginePlugin {
     values.set(this.values.subarray(68, 80), 20); // wind and time, ground fit, blades
     values.set(this.values.subarray(84, 88), 32); // sway
     d.queue.writeBuffer(uniform, 0, values as Float32Array<ArrayBuffer>);
-    pass.setPipeline(pipeline);
-    if (this.maps && this.cut > 0) pass.setBindGroup(1, this.mapGroup(d, pipeline, 1, 1));
+    let current: GPURenderPipeline | undefined;
     for (let i = 0; i < 3; i++) {
-      pass.setBindGroup(0, groups[i]);
+      const use = soft && this.soft[i] ? soft : pipeline;
+      if (use !== current) {
+        current = use;
+        pass.setPipeline(use);
+        if (this.maps && (this.cut > 0 || use === soft)) pass.setBindGroup(1, this.mapGroup(d, use, 1, 1));
+      }
+      pass.setBindGroup(0, use === soft ? softGroups![i] : groups[i]);
       pass.setVertexBuffer(0, this.vertices[i]);
       pass.setIndexBuffer(this.indices[i], 'uint32');
       if (culled) pass.drawIndexedIndirect(cull!.commands!, (cascade * 3 + i) * 20);
       else pass.drawIndexedIndirect(this.commands, i * 20);
     }
   }
-  /** A shadow vertex stage for `textures`: uvs in and, with a cut-out, a fragment stage dropping cut texels. */
-  private shadowText(code: string): string {
+  /**
+   * A shadow vertex stage for `textures`: uvs in and, with a cut-out, a fragment stage dropping cut texels (`soft`: a
+   * hashed alpha test, for the rings drawing alpha as coverage).
+   */
+  private shadowText(code: string, soft = false): string {
     if (!this.uvs) return code;
-    return this.cut > 0
-      ? texturedShadow(code, this.cut)
+    return this.cut > 0 || soft
+      ? texturedShadow(code, this.cut, soft)
       : code.replace('@location(1) n:vec3f,', '@location(1) n:vec3f,@location(2) uv:vec2f,');
   }
   /** The bind group `at` of the maps for `pipeline`: the sampler and the first `maps` maps (3 in colour, 1 in shadow). */
@@ -2109,12 +2166,12 @@ export class Scatter implements EnginePlugin {
     this.renderGroups.clear();
     for (const b of this.shadowUniforms) b.destroy();
     this.shadowUniforms = [];
-    this.shadowGroups.length = 0;
-    this.shadowPipeline = undefined;
+    this.shadowGroups.length = this.shadowSoftGroups.length = 0;
+    this.shadowPipeline = this.shadowSoft = undefined;
     this.cascadeCull?.lists?.destroy();
     this.cascadeCull?.commands?.destroy();
     this.cullUniform?.destroy();
-    this.cascadeCull = this.cullUniform = this.cullPipeline = this.listPipeline = undefined;
+    this.cascadeCull = this.cullUniform = this.cullPipeline = this.listPipeline = this.listSoft = undefined;
   }
   onDeviceRestored(engine: Engine): void {
     this.release();

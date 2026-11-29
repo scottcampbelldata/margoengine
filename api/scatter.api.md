@@ -284,6 +284,7 @@ export interface ScatterTextures {
     readonly normal?: ScatterImage;
     readonly occlusionRoughnessMetal?: ScatterImage;
     readonly alphaCutoff?: number;
+    readonly alphaCoverage?: boolean | readonly [boolean, boolean, boolean];
 }
 
 export interface ScatterThinningSource {

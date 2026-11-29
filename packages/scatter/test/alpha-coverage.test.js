@@ -1,0 +1,170 @@
+// Scatter rings that draw their alpha as coverage (`textures.alphaCoverage`, KB-PROCEDURAL-OAKIMPOSTER1): a broadleaf's
+// far boards bake soft alpha, the share of a texel the leaves cover, and a cut at 0.5 turned it binary again, so gaps
+// smaller than a texel closed into dark cores. Such a ring draws alpha to coverage on a multisampled target and a hashed
+// alpha test (Wyman and McGuire 2017) on one sample and in the shadow casters, and its texels take plain box-filtered
+// alpha in the mips, the mean coverage, while the cut rings' texels keep the per-block rescale of KB-SCATTER-MIPCOVER1.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+const {
+  mipChain,
+  plainTexels,
+  checkTextures,
+  coverageRings,
+  texturedFragment,
+  texturedShadow,
+  hashedAlphaShader,
+  sampleAlpha,
+  writesOneColour,
+} = await import('../src/maps.ts');
+
+const hash = (x, y) => {
+  let h = Math.imul(x, 0x8da6b343) ^ Math.imul(y, 0xd8163841);
+  h = Math.imul(h ^ (h >>> 16), 0x7feb352d);
+  h = Math.imul(h ^ (h >>> 15), 0x846ca68b);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+};
+// 128 x 128: top half small cut-out blobs (alpha 0 or 255), bottom half soft alpha (any value, a texel's coverage).
+function atlas() {
+  const W = 128,
+    H = 128,
+    d = new Uint8Array(W * H * 4).fill(255);
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++)
+      d[(y * W + x) * 4 + 3] =
+        y < H / 2 ? (hash(x >> 1, y >> 1) < 0.35 ? 255 : 0) : Math.round(255 * hash(x >> 2, y >> 2) ** 2);
+  return { W, H, d };
+}
+// The 2 x 2 box filter of alpha alone, level by level, as rounded in mipChain.
+function boxAlpha(d, W, H) {
+  const levels = [Uint8Array.from({ length: W * H }, (_, i) => d[i * 4 + 3])];
+  for (let w = W, h = H; w > 1 || h > 1; w >>= 1, h >>= 1) {
+    const src = levels[levels.length - 1],
+      nw = w >> 1,
+      nh = h >> 1,
+      out = new Uint8Array(nw * nh);
+    for (let y = 0; y < nh; y++)
+      for (let x = 0; x < nw; x++)
+        out[y * nw + x] = Math.round(
+          (src[y * 2 * w + x * 2] +
+            src[y * 2 * w + x * 2 + 1] +
+            src[(y * 2 + 1) * w + x * 2] +
+            src[(y * 2 + 1) * w + x * 2 + 1]) /
+            4,
+        );
+    levels.push(out);
+  }
+  return levels;
+}
+
+test("a coverage ring's texels take box-filtered alpha in every mip, and the cut ring's texels keep their rescale", () => {
+  const { W, H, d } = atlas(),
+    // Ring 0 (cut) draws the top half, ring 2 (coverage) the bottom half.
+    uvs = [Float32Array.of(0, 0, 1, 0.5), Float32Array.of(0, 0, 1, 0.5), Float32Array.of(0, 0.5, 1, 1)],
+    plain = plainTexels(uvs, [false, false, true], W, H),
+    chain = mipChain(d, W, H, 'color', 0.5, plain),
+    old = mipChain(d, W, H, 'color', 0.5),
+    box = boxAlpha(d, W, H);
+  assert.equal(
+    plain.reduce((s, v) => s + v, 0),
+    (W * H) / 2,
+  );
+  assert.equal(plain[0], 0);
+  assert.equal(plain[(H - 1) * W], 1);
+  let differs = 0;
+  for (let k = 1; H >> k >= 2; k++) {
+    const w = W >> k,
+      h = H >> k;
+    for (let y = h / 2; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        assert.equal(chain.levels[k][(y * w + x) * 4 + 3], box[k][y * w + x], `mip ${k} texel ${x} ${y}`);
+        if (old.levels[k][(y * w + x) * 4 + 3] !== box[k][y * w + x]) differs++;
+      }
+    // The top half, one block or more tall, is what the old chain made of it: its blocks never reach the bottom half.
+    if (h / 2 >= 8)
+      for (let i = 0; i < (w * h) / 2; i++)
+        assert.equal(chain.levels[k][i * 4 + 3], old.levels[k][i * 4 + 3], `mip ${k} top texel ${i}`);
+  }
+  // Guard: the cut's rescale moves the soft half's alpha, so without the mask it is not the mean coverage.
+  assert.ok(differs > 100, `${differs} soft texels rescaled`);
+});
+
+test('plainTexels leaves out a texel any cut ring reaches, and is undefined without a coverage ring', () => {
+  const all = [Float32Array.of(0, 0, 1, 1)];
+  assert.equal(plainTexels([all[0], all[0], all[0]], [false, false, false], 4, 4), undefined);
+  assert.equal(plainTexels([all[0], all[0], all[0]], [false, false, true], 4, 4), undefined);
+  const m = plainTexels(
+    [Float32Array.of(0, 0, 0.5, 1), all[0], Float32Array.of(0, 0, 1, 1)],
+    [false, true, true],
+    4,
+    4,
+  );
+  assert.deepEqual([...m], [0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1]);
+});
+
+test('textures.alphaCoverage is a boolean or three, and needs a baseColor', () => {
+  const image = { width: 1, height: 1, data: new Uint8Array(4) },
+    t = (alphaCoverage, baseColor = image) => ({ uvs: [0, 0], baseColor, alphaCoverage });
+  assert.deepEqual(coverageRings(t([false, false, true])), [false, false, true]);
+  assert.deepEqual(coverageRings(t(true)), [true, true, true]);
+  assert.deepEqual(coverageRings({ uvs: [0, 0] }), [false, false, false]);
+  checkTextures(t([false, false, true]), [1, 1, 1]);
+  assert.throws(() => checkTextures(t([true, false]), [1, 1, 1]), TypeError);
+  assert.throws(() => checkTextures(t('yes'), [1, 1, 1]), TypeError);
+  assert.throws(() => checkTextures({ uvs: [0, 0], alphaCoverage: true }, [1, 1, 1]), TypeError);
+});
+
+const lit = `struct Output {@builtin(position) clip:vec4f,@location(0) uv:vec2f,@location(1) position:vec3f,@location(2) color:vec3f,@location(3) material:vec4f}
+@fragment fn fragment(i:Output,@builtin(front_facing) front:bool)->@location(0) vec4f {
+let facing=front;let n=normalize(i.normal)*select(-1.0,1.0,facing);return vec4f(i.color,1);
+}`;
+const normal = 'let n=normalize(i.normal)*select(-1.0,1.0,facing);';
+
+test('a coverage ring writes its base alpha as the output alpha with alpha to coverage, and tests it hashed on one sample', () => {
+  // The wrap comes last, after every other edit of the stage (the contact stages look for core's fragment by name).
+  const samples = sampleAlpha(texturedFragment(lit, 0.5, normal, 'samples'));
+  assert.ok(writesOneColour(lit));
+  assert.match(samples, /^var<private> scatterAlpha:f32=1\.0;/);
+  assert.doesNotMatch(samples, /discard/);
+  assert.match(samples, /scatterAlpha=surfBase\.a;/);
+  assert.match(samples, /fn scatterSampled\(i:Output,front:bool\)->vec4f \{/);
+  assert.match(
+    samples,
+    /->@location\(0\) vec4f \{let c=scatterSampled\(i,front\);return vec4f\(c\.rgb,scatterAlpha\);\}/,
+  );
+  assert.equal(samples.split('@fragment').length, 2);
+  const hashed = texturedFragment(lit, 0.5, normal, 'hashed');
+  assert.match(hashed, /if\(surfBase\.a<scatterHashed\(i\.uv\)\)\{discard;\}/);
+  assert.match(hashed, /fn scatterHashed\(uv:vec2f\)->f32/);
+  // A stage of another output (a capture's) cannot carry alpha to coverage: Scatter tests it hashed.
+  const captured = lit.replace('->@location(0) vec4f', '->MargoSSR');
+  assert.ok(!writesOneColour(captured));
+  assert.throws(() => sampleAlpha(captured), TypeError);
+  // The cut ring is unchanged.
+  assert.match(texturedFragment(lit, 0.5, normal), /if\(surfBase\.a<0\.500000\)\{discard;\}/);
+});
+
+test('a coverage ring casts hashed shadows', () => {
+  const code = `@vertex fn vertex(@location(0) p:vec3f,@location(1) n:vec3f,)->@builtin(position) @invariant vec4f {
+ return frame.light*vec4f(p,1);
+}`;
+  assert.match(texturedShadow(code, 0.5, true), /\.a<scatterHashed\(i\.uv\)\)\{discard;\}/);
+  assert.match(texturedShadow(code, 0.5), /\.a<0\.500000\)\{discard;\}/);
+});
+
+test('the hashed threshold blended between two scales is uniform again (Wyman and McGuire 2017, section 4)', () => {
+  // The WGSL lines that flatten the blend, run as they are written.
+  const body = /let a=max[\s\S]*?return/.exec(hashedAlphaShader)[0].replace(/return$/, 'return c;'),
+    correct = new Function('x', 'f', 'select', 'max', 'min', body),
+    select = (no, yes, c) => (c ? yes : no);
+  for (const f of [0.1, 0.3, 0.5, 0.8]) {
+    const bins = new Array(10).fill(0),
+      n = 100000;
+    for (let k = 0; k < n; k++) {
+      const x = hash(k, 1) * (1 - f) + hash(k, 2) * f,
+        c = correct(x, f, select, Math.max, Math.min);
+      bins[Math.min(9, Math.floor(c * 10))]++;
+    }
+    for (const b of bins) assert.ok(Math.abs(b / n - 0.1) < 0.006, `f ${f}: ${bins.map((v) => v / n).join(' ')}`);
+  }
+});

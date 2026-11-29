@@ -569,6 +569,16 @@ the CPU, and the base colour's alpha is rescaled per level, per block of 8 x 8 t
 full-size image, so the cut-out keeps its coverage with distance everywhere on an atlas, not only in total. Works on
 `Scatter`, `ScatterTiles` and the biome forests (`BiomeMeshPart.textures` of `@margoengine/biomes/objects`).
 
+`alphaCoverage` (default false; one flag or three, near, middle, far) draws a ring's base alpha as coverage instead of
+cutting it: alpha to coverage on a multisampled target, and on one sample, in a capture and in the shadow casters a
+hashed alpha test (Wyman and McGuire, "Hashed Alpha Testing", I3D 2017: a threshold hashed from the texture coordinate
+at the pixel's footprint, blended between two scales and flattened back to uniform), so a texel of alpha 0.3 covers
+about 0.3 of what it touches and the pattern holds still as the camera moves. The texels only those rings reach (their
+uv rectangles minus every cut ring's) take plain box-filtered alpha in their mips, the mean coverage. Use it for soft
+alpha baked as coverage: `broadleafLevels(species, {softAlpha: true})` from `@margoengine/procedural/broadleaves` sets
+`textures.alphaCoverage` to `[false, false, true]` for its far boards. It costs two pipelines more (colour and shadow)
+when one ring differs from the others.
+
 ```ts
 import {Engine, Geometry, PbrMaterial} from 'margoengine';
 import {Scatter} from 'margoengine/scatter';

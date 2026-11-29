@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22433020,
+  "total": 22434871,
   "history": [
     {
       "date": "2026-10-24",
@@ -16722,6 +16722,12 @@
       "commit": "pending",
       "reason": "BREAK-04 standard drag tables G1 G2 G5 G7 GI GS RA4 and ballisticCoefficient: 14,240 to 17,176 B; 1,146 measured numbers, each table /* @__PURE__ */ so an app that imports one drops the rest; a separate entry would add a package export for data that every bullet flight needs",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "scatter-alpha-coverage",
+      "reason": "scatter textures.alphaCoverage (KB-PROCEDURAL-OAKIMPOSTER1): a ring draws its base alpha as coverage, alpha to coverage on MSAA and a hashed alpha test (Wyman and McGuire 2017) on one sample, in captures and shadow casters, with box-filtered mips for the texels only those rings reach; 33,617 to 35,032 B gzip measured against origin/main's source, ceiling 36066 (measured + 3%). The hashed test is WGSL text and the extra pipelines are built synchronously with the colour and shadow passes, so a lazy entry could not hold them without an await in pipeline creation.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17909,7 +17915,7 @@
     "@margoengine/save/scene-state": 1267,
     "@margoengine/save/signed": 2837,
     "@margoengine/save/slots": 6151,
-    "@margoengine/scatter": 34215,
+    "@margoengine/scatter": 36066,
     "@margoengine/scatter/attributes": 2319,
     "@margoengine/scatter/clearing-map": 1711,
     "@margoengine/scatter/foliage": 3502,
