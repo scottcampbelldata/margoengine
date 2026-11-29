@@ -39,7 +39,8 @@ class OrderedCull {
     readonly n: number;
     readonly candidates: GPUBuffer;
     readonly flags: GPUBuffer;
-    constructor(device: GPUDevice, n: number);
+    readonly rank?: GPUBuffer;
+    constructor(device: GPUDevice, n: number, rank?: Uint32Array);
     encode(pass: GPUComputePassEncoder, rings: GPUBuffer[], commands: GPUBuffer): void;
     get bytes(): number;
     destroy(): void;
