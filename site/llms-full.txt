@@ -14384,7 +14384,8 @@ Elastic rods (`@margoengine/physics/rod`, 2026-11-26):
     cantilever under its weight), shear with the section's GA (no shear coefficient), a root held fixed or posed and the
     other end free. `loads` (2026-11-29) gives it a rod's `segmentLoads`: each link's force half to each end and its
     moment as a couple, its drag a damping toward the flow shared by its ends (isotropic at each point, which holds the
-    drag across a straight cable exactly); its added mass is not carried.
+    drag across a straight cable exactly); its added mass rides half on each end, on all three axes as `Rod` carries it
+    (along a link it is overstated by C_a rho V).
   - Plasticity (`rodPlasticity`, 2026-11-29): each joint's section is 96 fibres (6 Gauss rings of 16), within 0.3 % of
     the elastic-perfectly-plastic circle's moment to five times its yield curvature and 0.8 % at ten; the section is
     updated once a step after it, its moment and tangent stiffness set on the joint's springs (Newton's step on the
@@ -16776,7 +16777,11 @@ fixed Wigley (1983, held out) it gives the stem within 0.031 of the measured g z
 measured crest at 2x/L = -0.95 (0.17 against 0.358 at Froude 0.267, 0.14 against 0.312 at 0.316), nine-station
 RMS 0.12 and 0.11. An independent linear check, Michell's thin ship by a two-dimensional Fourier transform, gives the
 same crest (0.16): the miss is the linear model's, as Raven (1996, section 9.1) reports for linear Neumann-Kelvin and
-Dawson methods. The nonlinear tier (point 1b) is the fix. Also: deep water only; calm water and a straight course;
+Dawson methods. Its wave resistance, the pressure integrated over the still wetted hull, rises with speed as measured but lies above
+Kajitani et al.'s measured pressure resistance (fixed model, which also holds the viscous pressure drag): 1.40, 1.62,
+1.50 and 1.16 times it at Froude 0.25, 0.267, 0.289 and 0.316 (Neumann-Kelvin, `baseFlow: 'uniform'`, gives 0.70
+times at 0.316). The nonlinear tier (point 1b) is the fix; a first attempt did not converge (2026-11-29,
+`docs/physics-solver-audit.md`). Also: deep water only; calm water and a straight course;
 hulls symmetric about the centreplane that close at the stem and stern (no transom, no bulb: a blunt end is
 refused); no sinkage or trim; no viscosity or breaking; constant-strength flat panels, first order in the panel size
 (a sphere's potential flow is 1.5% off at 368 panels); the streamwise difference damps and shortens waves under about
@@ -17913,6 +17918,15 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   missed. Every trial is a whole flight: a long artillery shot at 1/240 s costs tens of thousands of steps, reported
   in `steps` (a 12-pounder's 900 m lay is about 54,000); pass a larger `dt` for long shots. The target is a point at its height, crossed along the bearing; the
   ground between is not checked (a ridge in the way is the caller's to test with `fly`).
+- **Dispersion is the total jump and the muzzle-speed spread, both normal** (2026-11-29). `disperse` turns the
+  aimed velocity by a horizontal and a vertical angle and scales it to a muzzle speed, each an independent normal
+  draw: the measured jump components' correlations (Celmins 2011 found the CG jump and the aerodynamic jump cancel in
+  part) are taken in by using the total jump's spread, not modelled. There is no mean jump (a gun's bias, which a
+  zeroed sight removes), no shot-to-shot change of drag or spin, no barrel heating and no shooter: pass larger
+  spreads for a man holding the rifle. `M855_M4` and `M855_TEST_BARREL` are 10-round groups, so each jump spread is
+  known to about a quarter (a standard deviation of 10 normals is off by 0.24 of itself at one standard error); the
+  5.7 m/s speed spread is from all 40 rounds. No measured spread for round shot or muskets is shipped (no group
+  measured to a jump test was found); pass your own.
 - **No spin for round shot.** A ball's swerve from its own spin (a smoothbore's Magnus) is not there: it needs a
   sphere's lift against spin, which is not yet sourced.
 - **No standard bullet tables yet.** G1 and G7 are not shipped; pass your own table to `dragLaw`.
@@ -18041,7 +18055,7 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   gravity is taken to be the kernel's. The mouth of a bound's furrow is the ball's chord at the depth it dug.
 - **Not built yet:** craters (above), splinters, the Rust kernel for batches, the firing solution, spin drift, the
   debug view and the example page.
-- **Size:** the entry is 13,648 B gzip (12,526 B before the firing solution; 11,441 B before the spin drift; 11,008 B before the roll and the bounded steps; 9,259 B before the ground, the record and the turn; 7,243 B before strikes; 4,483 B before the solver). Core and Stage gain zero bytes.
+- **Size:** the entry is 14,240 B gzip (13,648 B before the dispersion; 12,526 B before the firing solution; 11,441 B before the spin drift; 11,008 B before the roll and the bounded steps; 9,259 B before the ground, the record and the turn; 7,243 B before strikes; 4,483 B before the solver). Core and Stage gain zero bytes.
 
 Light through leaves (2026-11-29). `ScatterOptions.leafTransmission` adds a Lambertian transmission lobe,
 albedo x T x 0.96 x (1 - metalness) x max(-f.l, 0) / pi, to core's direct light where the sun is behind the face seen,
@@ -18052,6 +18066,9 @@ ANGERS 2003), the transmitted albedo held to 1 less the albedo. On by default fo
 state an `alphaCutoff` above 0, and for the biome shrubs, ferns and palm fronds; off for closed crown lobes, cone skirts,
 bark and stone. Not modelled: sky light through a leaf, thickness or per-species spectra (conifer needles take the
 broadleaf value), a leaf's own scattering lobe. Under `Shadows` a pixel still makes one lookup, offset toward the sun.
+Occlusion inside a crown finer than the shadow map resolves is not modelled, so with the sun behind a forest its crowns
+flatten (KB-SCATTER-LEAFBACKLIT1). On the WebGL2 layer (ANGLE D3D11, RTX A6000) a card reads the same levels as on
+WebGPU (`packages/scatter/test/leaf-light.browser.mjs`); other ANGLE backends are not run.
 A shader whose plugin replaced core's `direct` draws none. Fixed for the scatter's life.
 Measured on the RTX A6000 (the biome look check's oak forest, median tree luma texture, floor 0.062): 0.0703 without
 shadows; under attached `Shadows` 0.0670 without the lobe and 0.0629 with it, so it still costs a little crown contrast.
@@ -18182,6 +18199,18 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   lichen cover fraction to mix Petzold and Goward lichen with the specimen); none is in the repository yet, and a
   chosen mix would be invented. Repro: `.lane/rockstat.py` and `.lane/ratio.py` in lane A (numpy, Pillow) over
   `treeline-rocks/hero/*.glb`.
+- **Measured 2026-11-29 (lichen on rock, in place):** the six USGS splib05a saxicolous lichen spectra from the San
+  Juan Mountains, Colorado, each measured on its rock (Clark et al. 2003, USGS OFR 03-395,
+  https://pubs.usgs.gov/of/2003/ofr-03-395/datatable.html), through `albedo()` of
+  `packages/materials/test/support-library.mjs`: the grey and green ones (Licedea-1, Licedea-2 on granite,
+  Xanthoparmelia cumberlandia 1 and 2) have red over green 0.99 to 1.22 and red over blue 1.76 to 1.99, against the
+  target's 1.21 and 1.45. So the cast is the blue channel, not the red: lichen-grown rock measures tan to olive,
+  not neutral (Petzold and Goward's lichens are ground lichens). Luma spans 0.064 to 0.323 over the six. The grey
+  crustose pair's chroma at the current luma gives (0.2023, 0.1712, 0.1115), blue 20 percent below the current
+  target; not applied, since it picks 2 of 6 samples and keeps the unmeasured 0.75 factor (decision for Scott).
+  Satterwhite, Henley and Carney 1985 (https://doi.org/10.1016/0034-4257(85)90041-0) and Rollin, Milton and Roche
+  1994 (https://doi.org/10.1016/0034-4257(94)90045-0) give the effect in figures only. The ECOSTRESS Granite_H2
+  sample is from the Santa Rita Mountains, Arizona; the build script's "Front Range granite" comment is wrong.
 
 ### Open 2026-11-29: two physics measurement scripts start a bare python, so the find-python check is red on main (KB-PHYS-BAREPYTHON1, HYDRO-01, SEA-04, physics scripts)
 
@@ -18258,8 +18287,11 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Frames** (RTX A6000, WebGPU, the film's own stills, this change over ecd8c518b0): pixels changed by more than 8
   levels are 16.4 percent of the meadow, 8.5 of the climb and 2.4 of the distant trees; their linear luminance, median,
   0.0166 to 0.0387, 0.0193 to 0.0386 and 0.0238 to 0.0423. By eye the near crowns show green undersides and stand
-  apart; far stands change little. Not checked on the WebGL2 layer.
-- **Regression test:** `packages/scatter/test/leaf-transmission.test.js`.
+  apart; far stands change little. The frames are WebGPU's. On the WebGL2 layer (ANGLE D3D11, RTX A6000, 2026-11-29)
+  `packages/scatter/test/leaf-light.browser.mjs --compat` reads the same card levels as WebGPU: lit from behind 63 off
+  and 159 on, in a wall's shadow 63 both ways, seen from the sun's side 145 both ways.
+- **Regression test:** `packages/scatter/test/leaf-transmission.test.js`; on a real GPU, both backends,
+  `packages/scatter/test/leaf-light.browser.mjs`.
 - **Open weak spots:** conifer needles take the broadleaf transmittance, so the film's firs turn a warmer, lighter green
   than a subalpine fir's. The frames above were drawn by the shading normal, before KB-SCATTER-LEAFFACE1.
 
@@ -19161,6 +19193,21 @@ both registry mirrors and the snapshot fingerprint.
   canopy against the sky) and the near crown at the top left. Next: whether a blade's sub-pixel sway or its coverage
   changes beyond that sway. Also to weigh: the sway reach (`moving` 1) has no depth test either, so with the distance
   it could refuse a far swaying surface's trail over a nearer one (a stricter check, not done here).
+  Narrowed (2026-11-29, lane B, renders `.lane/st/r70-*` untracked, base early 0.711 / mid 0.640): the shimmer is the
+  biomes near grass layer (`NEAR_GRASS` in `packages/biomes/src/objects.ts`, 40 m, lod 12 / 24 / 40). With that layer
+  off the shot passes, early 0.387 / mid 0.492; with the main field off nothing changes (0.715 / 0.656); at half the
+  near layer's density early reads 0.620, its 14 to 17 m pixels 3,057 to 1,228, so it grows with the layer's blades.
+  Ruled out, each on a fresh render: SceneTargets drawing the grass in another pose (it uses the colour pass's
+  `poseCode`, eye and footprint); the grass pose's eye terms (eye frozen at the probe's: 0.710, gone 0.83 % either
+  way); the near layer's ring edges (all split to 39 m: 0.731; all covered: 0.565, which lowers 10 m, the split core,
+  but leaves 14 to 17 m); `edgeThin` measured from a frozen point (0.710); the coverage-depth threshold at 0.05 in
+  place of the blade's hash (0.697); the blend order (fixed as KB-SCATTER-BLENDORDER1, 0.725). With every blade one
+  colour (tone, hue, dry and tip off) early reads 0.481 on the same geometry, so the off pixels are colour changes of
+  thin, high-contrast blades over a dark bush at 14 to 17 m. Next: whether a pixel that mixes a sub-pixel blade with
+  what lies metres behind it changes by parallax alone (right in the render, a limit of a one-depth warp) or by
+  something the engine does wrong. Mid's sky smear at the top left: in the probe frame the branch (9 m, moving -61,
+  -33 px a frame by the camera alone) is still on screen; the off pixels are sky pixels along its leaves' leading
+  edges, darker than the sky, further ahead than `blurReach` allows (a sub-frame's blur, about 2 px at 8 sub-frames).
 - **Rail-line penumbra mid (traced, 2026-11-29):** the fresh render finds 1,699 interior pixels of penumbra ground
   (bound needs 2,055). Plants cover 87,848 of the 98,853 penumbra pixels; the 11,005 on the ground are mostly far
   (median nearness 225 of 255 at scale 2,000 m: about 250 m), where a 20 m tree's penumbra is about 0.2 m wide, under a
