@@ -174,7 +174,86 @@ impl World {
         }
         self.advance_cell_history(h as f64);
         self.first_guess(h, gravity);
+        self.schedule_sweeps();
         true
+    }
+
+    /// The fixed schedule of a sweep split over `sweep_parts` threads: the bodies with cells, in the order of their
+    /// particles, cut into that many runs of about as many cells each (a body goes to the run its first cell's place in
+    /// the count falls in). A sweep visits one particle at a time and reads only the cells at it, so bodies that share no
+    /// cell are swept in any order, or at once, to the same bits. The sweep stays whole (`SWEEP_SERIAL`) for one thread,
+    /// and where a cell joins two bodies or a body's particles are not one run of rows.
+    fn schedule_sweeps(&mut self) {
+        use crate::world::{SWEEP_PARTS, SWEEP_SERIAL};
+        self.sweep_cut[0] = SWEEP_SERIAL;
+        let parts = (self.sweep_parts as usize).min(SWEEP_PARTS);
+        if parts <= 1 {
+            return;
+        }
+        self.sweep_weight.resize(self.bodies);
+        self.sweep_bodies.resize(self.bodies);
+        for b in 0..self.bodies {
+            self.sweep_weight[b] = 0;
+        }
+        let mut total = 0u64;
+        for t in 0..self.fem.count {
+            if active_vertex_block(self.fem.flags[t]) {
+                let b = self.fem.body[t];
+                if (b as usize) >= self.bodies || (0..4).any(|k| self.pbody[self.fem.p[k][t] as usize] != b) {
+                    return;
+                }
+                self.sweep_weight[b as usize] += 1;
+                total += 1;
+            }
+        }
+        let mut listed = 0;
+        let mut seen = 0u64;
+        let mut part = 0;
+        let mut cut = [0u32; SWEEP_PARTS + 1];
+        let mut i = 0;
+        while i < self.particles {
+            let b = self.pbody[i] as usize;
+            if b >= self.bodies || self.b_first[b] as usize != i || self.b_count[b] == 0 {
+                return;
+            }
+            i += self.b_count[b] as usize;
+            let weight = self.sweep_weight[b] as u64;
+            if weight == 0 {
+                continue;
+            }
+            let run = ((seen * parts as u64) / total) as usize;
+            while part < run {
+                part += 1;
+                cut[part] = listed as u32;
+            }
+            self.sweep_bodies[listed] = b as u32;
+            listed += 1;
+            seen += weight;
+        }
+        if seen != total {
+            return;
+        }
+        while part < parts {
+            part += 1;
+            cut[part] = listed as u32;
+        }
+        self.sweep_cut = cut;
+    }
+
+    /// Thread `part`'s share of a sweep: the bodies the schedule gave it, or the whole sweep on the first thread when it
+    /// is not split.
+    pub fn sweep_part(&mut self, h: f32, part: usize) {
+        if self.sweep_cut[0] == crate::world::SWEEP_SERIAL {
+            if part == 0 {
+                self.sweep_range(h, 0, self.particles, 0);
+            }
+            return;
+        }
+        for k in self.sweep_cut[part] as usize..self.sweep_cut[part + 1] as usize {
+            let b = self.sweep_bodies[k] as usize;
+            let first = self.b_first[b] as usize;
+            self.sweep_range(h, first, first + self.b_count[b] as usize, part);
+        }
     }
 
     /// The passes' first guess (Chen et al. 2024, section 3.6, adaptive initialization): the predicted move takes the piece's
@@ -226,13 +305,22 @@ impl World {
     }
 
     pub(crate) fn solve_vertex_blocks(&mut self, h: f32) {
+        self.sweep_range(h, 0, self.particles, 0);
+    }
+
+    /// Sweeps particles `first` to `last`, on thread `part`. It writes those particles' positions, their contacts' impulses
+    /// and their bodies' `pressed`, and that thread's work counts, and nothing else.
+    fn sweep_range(&mut self, h: f32, first: usize, last: usize, part: usize) {
         let dt = h as f64;
         let h2 = dt * dt;
-        for i in 0..self.particles {
+        let mut vertices = 0u32;
+        let mut cells = 0u32;
+        for i in first..last {
             let mut linked = self.fem.vertex_block.head[i];
             if linked == NONE || self.w[i] == 0.0 || self.bsleep[self.pbody[i] as usize] != 0 {
                 continue;
             }
+            vertices += 1;
             if self.has_orthotropy((linked / 4) as usize) {
                 self.solve_orthotropic_vertex(i, linked, h);
                 self.hold_still_contacts(i, h);
@@ -250,6 +338,7 @@ impl World {
                 let t = (linked / 4) as usize;
                 let c = (linked % 4) as usize;
                 linked = self.fem.vertex_block.next[linked as usize];
+                cells += 1;
                 let corners = [0, 1, 2, 3].map(|j| self.fem.p[j][t] as usize);
                 let b = [0, 1, 2].map(|j| [0, 1, 2].map(|k| self.fem.b[3 * j + k][t] as f64));
                 let g = if c == 0 { [0, 1, 2].map(|j| -b[0][j] - b[1][j] - b[2][j]) } else { b[c - 1] };
@@ -351,6 +440,8 @@ impl World {
             self.z[i] = (current[2] + direction[2]) as f32;
             self.hold_still_contacts(i, h);
         }
+        self.sweep_work[2 * part] = self.sweep_work[2 * part].wrapping_add(vertices);
+        self.sweep_work[2 * part + 1] = self.sweep_work[2 * part + 1].wrapping_add(cells);
     }
 
     fn vertex_objective(&self, particle: usize, current: Vec3, target: Vec3, mass: f64, dt: f64, delta: Vec3) -> f64 {

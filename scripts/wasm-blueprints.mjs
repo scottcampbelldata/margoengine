@@ -61,6 +61,15 @@ export const BLUEPRINTS = [
     crate: 'packages/physics/soft-kernel',
     blueprint: 'packages/physics/src/soft-wasm.ts',
     script: 'packages/physics/scripts/build-soft-kernel.mjs',
+    args: ['plain'],
+    deflated: true,
+  },
+  {
+    name: 'soft-kernel-shared',
+    crate: 'packages/physics/soft-kernel',
+    blueprint: 'packages/physics/src/soft-threads-wasm.ts',
+    script: 'packages/physics/scripts/build-soft-kernel.mjs',
+    args: ['shared'],
     deflated: true,
   },
   {

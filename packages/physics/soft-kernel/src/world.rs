@@ -351,7 +351,26 @@ pub struct World {
     pub bends: usize,
     pub bd_head: Col<u32>,
     pub bd_next: Col<u32>,
+    // The vertex-block sweep split over threads (vertex_block.rs, `schedule_sweeps`): what a piece's first half found to
+    // solve (`PRE_*`), the threads asked for, the bodies of cells in particle order, each thread's first place in that list
+    // (SWEEP_SERIAL in the first: one thread sweeps every particle), a scratch of each body's cells, and what each thread
+    // swept this step: its vertices, then the cells it met at them.
+    pub pre_flags: u32,
+    pub sweep_parts: u32,
+    pub sweep_bodies: Col<u32>,
+    pub sweep_cut: [u32; SWEEP_PARTS + 1],
+    pub sweep_weight: Col<u32>,
+    pub sweep_work: [u32; 2 * SWEEP_PARTS],
 }
+
+/// The most threads a sweep is split over.
+pub const SWEEP_PARTS: usize = 8;
+/// `sweep_cut[0]` when the sweep is not split.
+pub const SWEEP_SERIAL: u32 = u32::MAX;
+/// What `pre_head` found to solve: cells held by the vertex-block solve, cloth blocks, membranes.
+pub const PRE_VERTEX_BLOCK: u32 = 1;
+pub const PRE_CLOTH_BLOCK: u32 = 2;
+pub const PRE_MEMBRANE: u32 = 4;
 
 fn grow<T: Copy>(v: &mut Col<T>, n: usize) {
     v.resize(n);
@@ -447,6 +466,7 @@ impl World {
 
     /// Starts a step: clears what the bodies are owed and sends targeted particles toward their targets.
     pub fn begin(&mut self, dt: f32) {
+        self.sweep_work = [0; 2 * SWEEP_PARTS];
         for c in 0..self.colliders {
             self.jx[c] = 0.0;
             self.jy[c] = 0.0;
@@ -625,8 +645,23 @@ impl World {
         self.substep_post(h);
     }
 
-    /// The first half of a piece of a step: move every particle under gravity, then solve the constraints.
+    /// The first half of a piece of a step: move every particle under gravity, then solve the constraints. A host that
+    /// splits the vertex-block sweep over threads calls its four parts itself, with `sweep_part` on each thread in place of
+    /// `solve_vertex_blocks`.
     pub fn substep_pre(&mut self, h: f32, iterations: u32, gravity: [f32; 3]) {
+        self.pre_head(h, iterations, gravity);
+        for pass in 0..iterations {
+            self.pass_head(h, pass, iterations);
+            if self.pre_flags & PRE_VERTEX_BLOCK != 0 {
+                self.solve_vertex_blocks(h);
+            }
+            self.pass_tail(h);
+        }
+        self.pre_tail(h);
+    }
+
+    /// Up to the passes: the particles move under gravity and every solve is prepared.
+    pub fn pre_head(&mut self, h: f32, iterations: u32, gravity: [f32; 3]) {
         // A body that can move falls as the host's step will let it, so what hangs from it is held against its weight.
         for c in 0..self.colliders {
             if self.wm[c] > 0.0 {
@@ -671,42 +706,52 @@ impl World {
             self.prepare_bend_blocks();
         }
         let membrane = self.prepare_membranes(h);
+        self.pre_flags = if vertex_block { PRE_VERTEX_BLOCK } else { 0 }
+            | if cloth_block { PRE_CLOTH_BLOCK } else { 0 }
+            | if membrane { PRE_MEMBRANE } else { 0 };
         self.shape_begin();
         self.fem_begin();
         self.volume_begin();
         self.rigid_begin(h);
-        for pass in 0..iterations {
-            for e in 0..self.edges {
-                self.solve_edge(e, h);
-            }
-            if cloth_block {
-                // Each pass sweeps the blocks enough times that a piece sweeps them at least BLOCK_SWEEPS times
-                // (cloth_block.rs), alternating the direction of the sweeps.
-                let sweeps = crate::cloth_block::BLOCK_SWEEPS.div_ceil(iterations);
-                for sweep in 0..sweeps {
-                    self.solve_cloth_blocks(h, (pass * sweeps + sweep) % 2 == 1);
-                }
-            }
-            if membrane {
-                self.solve_membranes(h);
-            }
-            self.solve_tethers();
-            self.solve_skin();
-            self.solve_shape(h);
-            self.solve_fem(h);
-            self.hold_constraint_cells(h);
-            if vertex_block {
-                self.solve_vertex_blocks(h);
-            }
-            self.solve_volume(h);
+    }
+
+    /// A pass, up to the vertex-block sweep.
+    pub fn pass_head(&mut self, h: f32, pass: u32, iterations: u32) {
+        for e in 0..self.edges {
+            self.solve_edge(e, h);
         }
-        if vertex_block {
+        if self.pre_flags & PRE_CLOTH_BLOCK != 0 {
+            // Each pass sweeps the blocks enough times that a piece sweeps them at least BLOCK_SWEEPS times
+            // (cloth_block.rs), alternating the direction of the sweeps.
+            let sweeps = crate::cloth_block::BLOCK_SWEEPS.div_ceil(iterations);
+            for sweep in 0..sweeps {
+                self.solve_cloth_blocks(h, (pass * sweeps + sweep) % 2 == 1);
+            }
+        }
+        if self.pre_flags & PRE_MEMBRANE != 0 {
+            self.solve_membranes(h);
+        }
+        self.solve_tethers();
+        self.solve_skin();
+        self.solve_shape(h);
+        self.solve_fem(h);
+        self.hold_constraint_cells(h);
+    }
+
+    /// A pass, after the vertex-block sweep.
+    pub fn pass_tail(&mut self, h: f32) {
+        self.solve_volume(h);
+    }
+
+    /// After the passes, up to the contacts.
+    pub fn pre_tail(&mut self, h: f32) {
+        if self.pre_flags & PRE_VERTEX_BLOCK != 0 {
             self.solve_vertex_block_translation(h);
         }
-        if membrane {
+        if self.pre_flags & PRE_MEMBRANE != 0 {
             self.solve_membrane_translation(h);
         }
-        if cloth_block {
+        if self.pre_flags & PRE_CLOTH_BLOCK != 0 {
             self.limit_cloth_blocks();
         }
         self.solve_rigid(h);

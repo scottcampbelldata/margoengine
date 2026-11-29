@@ -1612,6 +1612,19 @@ Superhelices, calibrated moving clumps and horse bundles, guide interpolation, p
 
 ### SOFT-04 volumetric solids (landed a0de32ed1b): REOPENED
 
+- **2026-11-29, point 6, threads for the cells tier:** `SoftBodies.attach(physics, {threads})` (1 to 8) sweeps the
+  bodies of cells of each pass on that many threads: a shared-memory build of the soft kernel
+  (`packages/physics/src/soft-threads-wasm.ts`, 323,533 B raw, 111,712 B deflated, a lazy chunk loaded only with
+  `threads` above 1) on the package's phase workers, the bodies dealt out on a fixed schedule
+  (`soft-kernel/src/vertex_block.rs`, `schedule_sweeps`: bodies in particle order, cut into runs of about as many cells).
+  Bodies share no cell, so the threads write to different bodies. `tests/soft-threads.test.js`: 14 blocks (405
+  particles, 744 cells; neo-Hookean, network and relaxing cells) falling on a floor give the same state hash at each of
+  40 steps and the same bits in every particle on 1, 2, 4 and 8 threads, and a snapshot restores and continues the same
+  on 4. Work counts (`soft.threadWork`), a step at 4 pieces of 2 passes: 3,240 vertices solved and 23,808 cells met at
+  every count of threads (the closed form), split 12,288 and 11,520 on 2 threads; 7,680, 4,608, 6,912 and 4,608 on 4;
+  3,072, 4,608, 1,536, 3,072, 4,608, 2,304, 2,304 and 2,304 on 8. Not done: a split inside one body (graph
+  colouring changes the sweep's order and so every scene's bits), the step's other parts on threads, and any timing
+  (deferred by the build phase). To-do 5 below stands for one large body.
 - **2026-11-29, point 2 for the cells tier:** `CellMaterial.network` (Davidson-Goulbourne in a volume) and
   `CellMaterial.relaxation` (the standard linear solid) landed for vertex-block cells. Measured: Treloar's held-out
   equibiaxial and pure-shear series within the uniaxial fit's 95% prediction interval at all 26 points. Closed form: the

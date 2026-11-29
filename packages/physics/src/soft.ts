@@ -9,6 +9,7 @@ import { atan2 } from '@margoengine/math/pinned';
 import { LoadOnce } from '../../shared/load-once.js';
 import type { PhysicsBody } from './body.js';
 import type { PhysicsCollider } from './collider.js';
+import type { NativePhasePool } from './native-phase-pool.js';
 import type { ColliderSettings } from './shapes.js';
 import { checkVec, type Quat, type Vec3 } from './math.js';
 import type { Physics, PhysicsAttachment } from './physics.js';
@@ -65,6 +66,13 @@ interface SoftExports extends WebAssembly.Exports {
   soft_step(dt: number, substeps: number, iterations: number, gx: number, gy: number, gz: number): void;
   soft_begin(dt: number): void;
   soft_pre(h: number, iterations: number, gx: number, gy: number, gz: number): void;
+  soft_pre_head(h: number, iterations: number, gx: number, gy: number, gz: number): number;
+  soft_pass_head(h: number, pass: number, iterations: number): void;
+  soft_pass_tail(h: number): void;
+  soft_pre_tail(h: number): void;
+  soft_threads(parts: number): number;
+  soft_thread_phase(job: number, stage: number, part: number, parts: number): number;
+  soft_sweep_work(): number;
   soft_apply(h: number, tau: number): void;
   soft_post(h: number): void;
   soft_finish(): void;
@@ -274,6 +282,24 @@ const compiled = new LoadOnce<WebAssembly.Module>(async () => {
     await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer(),
   );
 });
+
+/** The kernel built for a shared memory, loaded only by a soft world with `threads` above 1: a chunk of its own. */
+const compiledShared = new LoadOnce<{ module: WebAssembly.Module; initial: number; maximum: number }>(async () => {
+  const blueprint = await import('./soft-threads-wasm.js');
+  columnNames = blueprint.softColumns;
+  cellColumnNames = blueprint.femColumns;
+  const bytes = Uint8Array.from(atob(blueprint.wasmBase64), (c) => c.charCodeAt(0));
+  const module = await WebAssembly.compile(
+    await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer(),
+  );
+  return { module, initial: blueprint.initialPages, maximum: blueprint.maximumPages };
+});
+
+/** The kernel's `soft_threads` region: bytes of control words, then of job words, then a stack a worker. */
+const THREAD_WORDS = 64;
+const THREAD_STACK = 65536;
+/** The most threads a soft world's sweep is split over (`SWEEP_PARTS` in soft-kernel/src/world.rs). */
+const MAX_SOFT_THREADS = 8;
 
 /** A spring's stiffness as a frequency and a damping ratio; a natural frequency of 0 makes the constraint rigid. */
 export interface SoftSoftness {
@@ -2758,6 +2784,16 @@ export interface SoftBodiesOptions {
   substeps?: number;
   /** Constraint passes per piece (default 2). */
   iterations?: number;
+  /**
+   * Threads that solve the bodies of cells (`tier: 'cells'`), the caller's among them (default 1, at most 8). Each pass
+   * sweeps the bodies' cells: with more than one thread the bodies are dealt out in a fixed order, a body whole to one
+   * thread and about as many cells to each, and swept at once. Bodies share no cell, so every count steps to the same
+   * bits as one thread, and a snapshot taken at one count of threads continues the same at it. One body, however large,
+   * is one thread's: threads help a scene of many bodies. Everything else in the step (ropes, cloth, shells, contacts)
+   * runs on the caller's thread. More than one needs shared memory and a thread that may wait: Node, or a worker of a
+   * cross-origin-isolated page. {@link SoftBodies.threadWork} counts what each thread swept.
+   */
+  threads?: number;
 }
 
 /** Reported once a step tears edges: which edges of which body. */
@@ -4114,14 +4150,41 @@ export class SoftBodies implements PhysicsAttachment {
   private waterAccel = new Float64Array(0);
   private readonly airSample: FlowSample = { velocity: [0, 0, 0], density: 0, temperature: 0 };
 
+  /** The threads the bodies of cells are solved on ({@link SoftBodiesOptions.threads}). */
+  readonly threads: number;
+  /** The workers of a world with more than one thread, and where the kernel keeps their control and job words. */
+  private readonly pool: NativePhasePool | null;
+  private readonly threadRegion: number;
+
   private constructor(
     private readonly physics: Physics,
     private readonly exports: SoftExports,
     options: SoftBodiesOptions,
+    pool: NativePhasePool | null = null,
+    threadRegion = 0,
   ) {
     this.substeps = count(options.substeps ?? 8, 'substeps', 1);
     this.iterations = count(options.iterations ?? 2, 'iterations', 1);
+    this.pool = pool;
+    this.threadRegion = threadRegion;
+    this.threads = pool ? pool.count : 1;
     physics.attach(this);
+  }
+
+  /**
+   * What each thread swept in the last step, the caller's first: the vertices it solved over the step's pieces and
+   * passes, and the cells it met at them (each cell once for each of its vertices). The sums are the same at every
+   * count of threads; one entry without threads.
+   */
+  get threadWork(): { readonly vertices: number[]; readonly cells: number[] } {
+    const words = new Uint32Array(this.exports.memory.buffer, this.exports.soft_sweep_work(), 2 * MAX_SOFT_THREADS),
+      vertices: number[] = [],
+      cells: number[] = [];
+    for (let part = 0; part < this.threads; part++) {
+      vertices.push(words[2 * part]!);
+      cells.push(words[2 * part + 1]!);
+    }
+    return { vertices, cells };
   }
 
   /** @internal Identity guard for skeletal proxies bound to this soft world. */
@@ -4131,9 +4194,59 @@ export class SoftBodies implements PhysicsAttachment {
 
   /** Loads the kernel (once per app) and joins `physics`. @throws AbortError when `signal` aborts first. */
   static async attach(physics: Physics, options: SoftBodiesOptions = {}): Promise<SoftBodies> {
-    const module = await compiled.load(options.signal);
-    const instance = await WebAssembly.instantiate(module, {});
-    return new SoftBodies(physics, instance.exports as SoftExports, options);
+    const threads = options.threads ?? 1;
+    if (!Number.isSafeInteger(threads) || threads < 1 || threads > MAX_SOFT_THREADS)
+      throw softError(`Choose a whole number of soft body threads from 1 to ${MAX_SOFT_THREADS}.`);
+    if (threads === 1) {
+      const module = await compiled.load(options.signal);
+      const instance = await WebAssembly.instantiate(module, {});
+      return new SoftBodies(physics, instance.exports as SoftExports, options);
+    }
+    if (typeof SharedArrayBuffer !== 'function')
+      throw softError('Soft body threads need shared memory. Use Node, a cross-origin-isolated page, or threads: 1.');
+    const { createNativePhasePool } = await import('./native-phase-pool.js');
+    const pool = await createNativePhasePool(threads, {
+      subject: 'Soft body',
+      phaseExport: 'soft_thread_phase',
+      phase: 'cell sweep',
+      signal: options.signal,
+    });
+    try {
+      const { module, initial, maximum } = await compiledShared.load(options.signal);
+      const memory = new WebAssembly.Memory({ initial, maximum, shared: true });
+      const instance = await WebAssembly.instantiate(module, { env: { memory } });
+      const exports = { ...instance.exports, memory } as SoftExports;
+      const region = exports.soft_threads(threads);
+      pool.init({
+        module,
+        memory,
+        control: region,
+        job: region + THREAD_WORDS,
+        stackTops: Array.from({ length: threads - 1 }, (_, k) => region + 2 * THREAD_WORDS + (k + 1) * THREAD_STACK),
+      });
+      return new SoftBodies(physics, exports, options, pool, region);
+    } catch (cause) {
+      pool.close();
+      throw cause;
+    }
+  }
+
+  /** A piece's first half with the bodies of cells swept on the pool's threads (`soft_pre` in the kernel's four parts). */
+  private preThreaded(pool: NativePhasePool, h: number, iterations: number, g: readonly number[]): void {
+    const e = this.exports,
+      job = this.threadRegion + THREAD_WORDS;
+    const cells = (e.soft_pre_head(h, iterations, g[0]!, g[1]!, g[2]!) & 1) !== 0;
+    new Float32Array(e.memory.buffer, job, 1)[0] = h;
+    for (let pass = 0; pass < iterations; pass++) {
+      e.soft_pass_head(h, pass, iterations);
+      if (cells && pool.phase(0, () => e.soft_thread_phase(job, 0, 0, pool.count)) !== 0)
+        throw new MargoError(
+          'failed',
+          'A soft body thread refused its sweep. Attach a new SoftBodies, or use threads: 1.',
+        );
+      e.soft_pass_tail(h);
+    }
+    e.soft_pre_tail(h);
   }
 
   /**
@@ -5424,8 +5537,13 @@ export class SoftBodies implements PhysicsAttachment {
     const memory = this.exports.memory,
       pages = snapshot.bytes.byteLength / 65536 - memory.buffer.byteLength / 65536;
     if (pages > 0) memory.grow(pages);
-    new Uint8Array(memory.buffer).set(snapshot.bytes);
-    new Uint8Array(memory.buffer, snapshot.bytes.byteLength).fill(0);
+    // The workers' control words are the pool's, not the world's: a worker may be reading them, so they are not written.
+    const bytes = new Uint8Array(memory.buffer),
+      skip = this.pool ? this.threadRegion : 0,
+      resume = this.pool ? skip + THREAD_WORDS : 0;
+    bytes.set(snapshot.bytes.subarray(0, skip));
+    bytes.set(snapshot.bytes.subarray(resume), resume);
+    bytes.fill(0, snapshot.bytes.byteLength);
     for (const [key, value] of Object.entries(snapshot.state.world))
       (this as Record<string, unknown>)[key] = copyState(value);
     snapshot.bodies.forEach((body, k) => {
@@ -5874,7 +5992,8 @@ export class SoftBodies implements PhysicsAttachment {
           w.vz[row] = w.vz[row]! + a[3 * row + 2]! * h;
         }
       }
-      this.exports.soft_pre(h, this.iterations + extra, g[0], g[1], g[2]);
+      if (this.pool) this.preThreaded(this.pool, h, this.iterations + extra, g);
+      else this.exports.soft_pre(h, this.iterations + extra, g[0], g[1], g[2]);
       // A body touched by many particles settles over a few passes, each meeting the body where the last left it.
       for (let pass = 0; pass < 4; pass++) this.exports.soft_apply(h, h * (piece + 1));
       this.exports.soft_post(h);
@@ -7719,6 +7838,7 @@ export class SoftBodies implements PhysicsAttachment {
     this.bodies.length = 0;
     this.tensileFractures.clear();
     this.listeners.clear();
+    this.pool?.close();
   }
   [Symbol.dispose](): void {
     this.dispose();
@@ -8033,6 +8153,9 @@ export interface SoftSnapshot {
 /** What a soft world's snapshot leaves out: the kernel, its views, and the settings and listeners that are the user's. */
 const SNAPSHOT_SKIP = new Set([
   'exports',
+  'pool',
+  'threads',
+  'threadRegion',
   'physics',
   'listeners',
   'view',

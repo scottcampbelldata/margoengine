@@ -114,6 +114,27 @@ second Piola-Kirchhoff stress, S = 2 W1 I + 2 W2 (I1 I - C) + WJ J C^-1; its pot
 corner is (g . H g) I, kept where positive. Treloar's data is the membrane's file (`tests/data/treloar-1944.json`,
 already in `THIRD-PARTY-NOTICES.md`). No other engine's source was read.
 
+### Bodies of cells on threads (P8, SOFT-04 and SOFT-06, point 6, 2026-11-29)
+
+`SoftBodies.attach(physics, {threads})` splits the vertex-block sweep of each pass over threads
+(`schedule_sweeps` and `sweep_part` in `packages/physics/soft-kernel/src/vertex_block.rs`). Three ways to run a
+Gauss-Seidel sweep in parallel were compared. Graph colouring, which Vertex Block Descent itself uses (Anka He Chen,
+Ziheng Liu, Yin Yang and Cem Yuksel, "Vertex Block Descent", ACM Transactions on Graphics 43(4), 2024,
+<https://doi.org/10.1145/3658179>) and Vivace made practical for soft bodies (Marco Fratarcangeli, Valentina
+Tibaldo and Fabio Pellacini, "Vivace: a practical Gauss-Seidel method for stable soft body dynamics", ACM Transactions on
+Graphics 35(6), 2016, <https://doi.org/10.1145/2980179.2982437>), sweeps the vertices of one colour at once: it splits one
+body, but the sweep's order becomes the colouring's, so the result differs from the serial sweep's. A Jacobi sweep with
+relaxation (Miles Macklin, Matthias Mueller, Nuttapong Chentanez and Tae-Yong Kim, "Unified Particle Physics for Real-Time
+Applications", ACM Transactions on Graphics 33(4), 2014, <https://doi.org/10.1145/2601097.2601152>) splits
+anything but converges more slowly and also changes the result. Sweeping independent sets of unknowns at once (Yousef
+Saad, "Iterative Methods for Sparse Linear Systems", second edition, SIAM 2003, <https://doi.org/10.1137/1.9780898718003>,
+chapter 12, multicolouring) changes nothing when the sets share no equation: a vertex's block reads only the cells at it, so two bodies
+with no cell in common are swept in any order, or at once, to the same values. Margo takes the third at the level of
+bodies, which keeps every count of threads on the bits of one and every measured check of the cells as it was; the
+schedule (bodies in particle order, cut into runs of about as many cells) is Margo's own. The threads are instances of
+one module over a shared memory, each with its own stack, as the WebAssembly threads proposal defines them
+(<https://webassembly.github.io/threads/core/>). No code was read.
+
 ### Directing soft volumes: cues and target shapes (P8, point 7, 2026-11-28)
 
 `SoftBody.cue` and `setTargetShape` (`packages/physics/src/soft-direct.ts`) are Margo's own scheduling over the existing

@@ -1795,6 +1795,35 @@ console.log(block.particlePosition(3));
 physics.dispose();
 ```
 
+#### Bodies of cells on threads
+
+`SoftBodies.attach(physics, { threads })` (default 1, at most 8, the caller's thread among them) sweeps the bodies of
+cells of each pass on that many threads. The bodies are dealt out in a fixed order, a body whole to one thread and
+about as many cells to each. A sweep visits one vertex at a time and reads only the cells at it, and bodies share no
+cell, so every count of threads steps to the same bits as one: 14 blocks falling on a floor give the same state hash
+at every step, and the same particle bits, on 1, 2, 4 and 8 threads, and a snapshot restores and continues the same.
+`soft.threadWork` counts what each thread swept in the last step (vertices solved, and cells met at them); the sums are
+the same at every count. One body, however large, is one thread's, so threads help a scene of many bodies; ropes, cloth,
+shells and contacts stay on the caller's thread. More than one thread loads the kernel's shared-memory build (a chunk
+of its own) and needs shared memory and a thread that may wait: Node, or a worker of a cross-origin-isolated page.
+`soft.dispose()` closes the workers.
+
+<!-- example:node -->
+```js
+import { Physics } from '@margoengine/physics';
+import { CellMaterial, SoftBodies, SoftBodyDesc } from '@margoengine/physics/soft';
+
+await Physics.load();
+const physics = new Physics(null);
+const soft = await SoftBodies.attach(physics, { threads: 4 });
+for (let k = 0; k < 8; k++)
+  soft.create(SoftBodyDesc.box([k - 3.5, 1, 0], [0.4, 0.4, 0.4], [2, 2, 2], new CellMaterial()).setSolver('vertex-block'));
+physics.step();
+console.log(soft.threads, soft.threadWork.cells); // 4 threads, two blocks' cells each
+soft.dispose();
+physics.dispose();
+```
+
 #### Projective Dynamics
 
 `setSolver('projective')` projects each tetrahedron onto a proper rotation and its original volume.

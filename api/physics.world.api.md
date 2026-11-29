@@ -2328,7 +2328,12 @@ class SoftBodies implements PhysicsAttachment {
         readonly flow?: FlowField;
         readonly density?: number;
     } | null;
+    readonly threads: number;
     private constructor();
+    get threadWork(): {
+        readonly vertices: number[];
+        readonly cells: number[];
+    };
     ownsTissueBone(bone: PhysicsBody): boolean;
     static attach(physics: Physics, options?: SoftBodiesOptions): Promise<SoftBodies>;
     debugRender(options?: {
@@ -2420,6 +2425,7 @@ interface SoftBodiesOptions {
     signal?: AbortSignal;
     substeps?: number;
     iterations?: number;
+    threads?: number;
 }
 
 class SoftBody {

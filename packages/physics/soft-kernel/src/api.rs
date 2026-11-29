@@ -32,6 +32,8 @@ static mut WORLD: World = World {
     ax: Col::new(), ay: Col::new(), az: Col::new(), pressed: Col::new(), vbx: Col::new(), vby: Col::new(), vbz: Col::new(),
     bd_p: Col::new(), bd_r: Col::new(), bd_alpha: Col::new(), bd_l: Col::new(), bd_flag: Col::new(), bd_len: Col::new(), bends: 0,
     bd_head: Col::new(), bd_next: Col::new(),
+    pre_flags: 0, sweep_parts: 1, sweep_bodies: Col::new(), sweep_cut: [crate::SWEEP_SERIAL; crate::SWEEP_PARTS + 1],
+    sweep_weight: Col::new(), sweep_work: [0; 2 * crate::SWEEP_PARTS],
 };
 
 #[allow(static_mut_refs)]
@@ -187,6 +189,72 @@ pub extern "C" fn soft_begin(dt: f32) {
 #[unsafe(no_mangle)]
 pub extern "C" fn soft_pre(h: f32, iterations: u32, gx: f32, gy: f32, gz: f32) {
     world().substep_pre(h, iterations.max(1), [gx, gy, gz]);
+}
+
+/// `soft_pre` in four parts, for a host that runs the vertex-block sweep on threads: `soft_pre_head` (which says what the
+/// piece solves, `PRE_*`), then for each pass `soft_pass_head`, the sweep (`soft_thread_phase` on every thread, when the
+/// piece has cells for it) and `soft_pass_tail`, then `soft_pre_tail`.
+#[unsafe(no_mangle)]
+pub extern "C" fn soft_pre_head(h: f32, iterations: u32, gx: f32, gy: f32, gz: f32) -> u32 {
+    world().pre_head(h, iterations.max(1), [gx, gy, gz]);
+    world().pre_flags
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn soft_pass_head(h: f32, pass: u32, iterations: u32) {
+    world().pass_head(h, pass, iterations.max(1));
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn soft_pass_tail(h: f32) {
+    world().pass_tail(h);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn soft_pre_tail(h: f32) {
+    world().pre_tail(h);
+}
+
+/// The bytes of a thread's stack, and of the control words and of the job before the stacks.
+const THREAD_STACK: usize = 65536;
+const THREAD_WORDS: usize = 64;
+
+/// Splits the vertex-block sweep over `parts` threads (1 to `SWEEP_PARTS`), the caller's among them, and makes room for
+/// what the host's workers need: `THREAD_WORDS` bytes of control words, `THREAD_WORDS` of job (its first word the piece's
+/// h), then a stack of `THREAD_STACK` bytes for each worker. Returns where that starts, or 0 for a count out of range. Call
+/// it once, before the first step.
+#[unsafe(no_mangle)]
+pub extern "C" fn soft_threads(parts: u32) -> u32 {
+    if parts < 1 || parts as usize > crate::SWEEP_PARTS {
+        return 0;
+    }
+    let bytes = 2 * THREAD_WORDS + (parts as usize - 1) * THREAD_STACK;
+    let region = unsafe { alloc::alloc::alloc_zeroed(alloc::alloc::Layout::from_size_align_unchecked(bytes, 16)) };
+    world().sweep_parts = parts;
+    region as usize as u32
+}
+
+/// One thread's share of the vertex-block sweep of a pass (stage 0), with the piece's h in the job's first word: the
+/// bodies `schedule_sweeps` gave part `part` of `parts`. The threads write to different bodies' particles and read what no
+/// thread writes, so every count of threads gives the bits of one. 0 on success, 1 for a stage or a count the world does
+/// not have.
+///
+/// # Safety
+/// `job` points at the job words `soft_threads` made room for, and each `part` runs on one thread at a time.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn soft_thread_phase(job: *const f32, stage: u32, part: u32, parts: u32) -> u32 {
+    let world = world();
+    if stage != 0 || parts != world.sweep_parts || part >= parts {
+        return 1;
+    }
+    world.sweep_part(unsafe { *job }, part as usize);
+    0
+}
+
+/// What each thread swept since the step began: for each of `SWEEP_PARTS` threads, its vertices then the cells it met.
+#[unsafe(no_mangle)]
+pub extern "C" fn soft_sweep_work() -> u32 {
+    world().sweep_work.as_ptr() as usize as u32
 }
 
 #[unsafe(no_mangle)]

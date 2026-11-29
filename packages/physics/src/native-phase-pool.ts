@@ -14,6 +14,7 @@ type NativePhaseSolver =
   | { readonly subject: 'Underwater'; readonly phaseExport: 'underwater_thread_phase'; readonly phase: 'ray trace' }
   | { readonly subject: 'Orbit'; readonly phaseExport: 'orbit_thread_phase'; readonly phase: 'gravity' }
   | { readonly subject: 'Loads'; readonly phaseExport: 'loads_thread_phase'; readonly phase: 'hydrostatics' }
+  | { readonly subject: 'Soft body'; readonly phaseExport: 'soft_thread_phase'; readonly phase: 'cell sweep' }
   | { readonly subject: 'Runoff'; readonly phaseExport: 'runoff_thread_phase'; readonly phase: 'soil' }
   | { readonly subject: 'Landscape'; readonly phaseExport: 'landscape_thread_phase'; readonly phase: 'terrain' }
   | { readonly subject: 'Sediment'; readonly phaseExport: 'sediment_thread_phase'; readonly phase: 'transport' }
