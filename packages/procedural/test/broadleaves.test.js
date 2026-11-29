@@ -250,6 +250,38 @@ test('leaves are drawn their measured size: from pole age a card spans its speci
     }
 });
 
+test('every light row of the atlas draws the leaves at their species albedo (KB-PROCEDURAL-OAKBLOB1)', () => {
+  // The rows scaled one spray by 1, 0.7 and 0.45 by the card's light in the crown, and the leaves' own shade ran 0.75
+  // to 1.05: the english oak's leaves drew 0.074 green against their measured 0.11, then the renderer lit them again,
+  // so a crown's sunlit side read dark. Albedo is the leaf's; the light is the renderer's.
+  const lin = (c) => (c / 255 <= 0.04045 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4);
+  for (const sp of BROADLEAF_SPECIES_IDS) {
+    const { width, height, data } = generateBroadleafMesh(sp).atlas,
+      { leaves } = species.BROADLEAF_SPECIES[sp],
+      rows = [];
+    for (let row = 0; row < 3; row++) {
+      const sum = [0, 0, 0];
+      let n = 0;
+      for (let y = (row * height) / 8; y < ((row + 1) * height) / 8; y++)
+        for (let x = 0; x < width; x++) {
+          const o = (y * width + x) * 4,
+            c = [lin(data[o]), lin(data[o + 1]), lin(data[o + 2])];
+          // A drawn texel (the cut-out keeps alpha 0.5 and up) of leaf, not twig.
+          if (data[o + 3] < 128 || !(c[1] > 1.3 * c[0])) continue;
+          for (let k = 0; k < 3; k++) sum[k] += c[k];
+          n++;
+        }
+      rows.push(sum.map((s) => s / n));
+    }
+    for (const [row, mean] of rows.entries())
+      for (let k = 0; k < 3; k++)
+        assert.ok(
+          Math.abs(mean[k] / leaves[k] - 1) <= 0.03,
+          `${sp} row ${row}: leaf mean ${mean.map((v) => v.toFixed(4))} against the species ${leaves}`,
+        );
+  }
+});
+
 test('levels: triangle budgets fall at least threefold a ring, with a bounded work count', () => {
   const m = generateBroadleafMesh('english-oak'),
     l = broadleafLevels('english-oak'),

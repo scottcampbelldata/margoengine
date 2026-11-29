@@ -3703,6 +3703,29 @@ both registry mirrors and the snapshot fingerprint.
   percent dark on average, past the bias bound), boards on each cluster's principal normal axes (4.26), each cell's row
   set to its mean light (0.8 to 1.25 percent dark). Regression: `packages/procedural/test/broadleaf-lod.test.js`
   ("every middle ring spends exactly its card budget", and the six ring cases).
+- **Progress (leaf light, (2), 2026-11-29):** measured on ten summer photographs of solitary Quercus robur in sun
+  (Wikimedia Commons, "Solitary Quercus robur", read in the browser, linear luminance of the crown's green pixels): the
+  sunlit tenth of the crown is 0.23 to 1.5 times the sky beside it (median 0.66), the crown's median 0.05 to 0.36 (0.155),
+  the brightest tenth's green over red 1.13 to 1.36. The FG-16 tele3 oak read 0.21, 0.076 and 2.28. Cause: the leaf
+  atlas baked light into the albedo. Its three rows scaled one spray by 1, 0.7 and 0.45 by a growth-time overhead light
+  estimate, and each leaf's own shade ran 0.75 to 1.05, so the oak's atlas leaves averaged 0.038, 0.074, 0.026 against
+  the species' 0.05, 0.11, 0.035 (beech and alder 27 and 32 percent under too). The renderer then lit those leaves
+  again (the sun's shadows, the crown's sky occlusion, its sunlight through the leaves), and a crown's sunlit side,
+  whose sprays sit under its top and so drew from the dark rows, read at half its leaves' reflectance. Every row now
+  holds the same spray at the species albedo (each leaf's shade 0.85 to 1.15 and its veins scaled so the leaves'
+  coverage-weighted mean is the species', within 1 percent); the rows stay the cards' light classes for the middle
+  ring. On the same frames the crown's median rose 34 to 45 percent and its sunlit tenth 17 to 22 percent (tele3 p90
+  over sky 0.21 to 0.25, tele 0.21 to 0.27). The ring cases all pass, coverage unchanged: alder seed 3 middle
+  luminance 3.53 of 4.12 (was 3.06 of 3.28), far 2.40 of 4.12 (was 2.93 of 3.28); seed 1 far coverage 3.44 of 3.86 as
+  before; the closest is now alder seed 1's middle luminance, 3.72 of 3.74 (was 3.65 of 4.42). Regression:
+  `packages/procedural/test/broadleaves.test.js` ("every light row of the atlas draws the leaves at their species
+  albedo"). Still short of the photographs (they pass through camera tone curves, which lift midtones against the sky,
+  so the sky ratio overstates the gap). One cause found and left for its own change: biomes draws every foliage part
+  at roughness 0.85 (GGX alpha 0.72), rougher than any measured leaf surface (Bousquet, Jacquemoud and Moya 2005,
+  Cook-Torrance fits: beech adaxial sigma about 0.35, n about 1.5, wavelength independent; laurel 0.078 to hazel
+  0.5). At the measured roughness the sunlit tenth's green over red fell from 2.28 to 1.88, toward the photographs,
+  but the sky's reflection turned the shaded leaves steel blue on the frames, so it needs its own judging. (4) and
+  step C stay open.
 
 ### Fixed 2026-11-28: biome oaks grew to 45 m and their crowns ran together (KB-BIOMES-BROADLEAFSIZE1, procedural, biomes)
 

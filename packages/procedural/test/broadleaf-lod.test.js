@@ -198,7 +198,9 @@ test('the middle ring keeps the near coverage and colour from every side, within
   // the other and a mass's light swung view to view. The cells now draw as a Latin hypercube over their cards in light
   // order, the kept card is the one of the drawn light whose face follows the cell's, standing at that light's seen
   // centre; the per-view luminance spread fell from 1.95 to 1.1 to 1.3 percent. With a quarter of the near cards and
-  // all its first-order wood the alder failed on all three seeds (KB-PROCEDURAL-OAKIMPOSTER1).
+  // all its first-order wood the alder failed on all three seeds (KB-PROCEDURAL-OAKIMPOSTER1). With every atlas row
+  // at the leaves' albedo (KB-PROCEDURAL-OAKBLOB1 (2), coverage unchanged) the luminance reads: oak 3.29 of 6.11, 3.36
+  // of 5.93, 2.65 of 4.17; alder 3.72 of 3.74, 2.80 of 5.18, 3.53 of 4.12 (seed 1 the closest).
   for (const [species, seed] of CASES) {
     const { results } = measures(species, seed);
     for (const key of ['coverage', 'luminance']) {
@@ -279,7 +281,8 @@ test('the far ring keeps the near coverage and colour from every side, within a 
   // oak 2.42, 2.36, 2.09 coverage and 2.99, 3.24, 2.31 luminance; alder 3.40, 3.26, 2.47 and 3.96, 3.18, 2.48. The binary boards before them:
   // oak 3.04, 1.91, 2.20 coverage and 3.70, 4.30, 2.69 luminance; alder 4.51, 3.30, 3.30 and 3.66, 3.74, 3.38. With every ring's wood in the oak's bark the alder's luminance read 5.80 of
   // 5.42 (a fail), 4.62 of 5.05 and 3.73 of 5.16. The three-card imposter it replaced: oak 7.1 to 8.5 coverage, alder
-  // 10.5 to 16.2.
+  // 10.5 to 16.2. With every atlas row at the leaves' albedo (KB-PROCEDURAL-OAKBLOB1 (2), coverage unchanged) the
+  // luminance reads: oak 1.75 of 6.11, 2.87 of 5.93, 2.10 of 4.17; alder 2.88 of 3.74, 4.17 of 5.18, 2.40 of 4.12.
   for (const [species, seed] of CASES) {
     const { results } = measures(species, seed);
     for (const key of ['coverage', 'luminance']) {

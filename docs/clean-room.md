@@ -12997,6 +12997,13 @@ companion code. The leaf atlas is drawn in code; no photograph or outside image 
 - A. Runions, B. Lane and P. Prusinkiewicz, "Modeling trees with a space colonization algorithm", Eurographics Workshop on
   Natural Phenomena, 2007, https://algorithmicbotany.org/papers/colonization.egwnp2007.html. Used: attraction points, the
   influence and kill distances, the upward tropism term, one new node a step toward the mean direction of the points.
+- L. Bousquet, S. Jacquemoud and I. Moya, "Leaf BRDF and BTDF measurements and model", ISPMSRS 2005 (after Bousquet,
+  Lacherade, Jacquemoud and Moya, "Leaf BRDF measurements and model for specular and diffuse components
+  differentiation", Remote Sensing of Environment 98, 201-211, 2005, https://doi.org/10.1016/j.rse.2005.07.005),
+  https://www.ipgp.fr/~jacquemoud/publications/bousquet2005b.pdf. Used (KB-PROCEDURAL-OAKBLOB1 (2), 2026-11-29): a
+  leaf's BRDF is a Lambertian part that carries its colour plus a wavelength-independent surface reflection; the
+  albedo is the leaf's own, so the atlas draws every row at the species' measured albedo and the light is the
+  renderer's. Its beech fit (sigma about 0.35, n about 1.5) is recorded against biomes' foliage roughness, not yet used.
 - W. Palubicki, K. Horel, S. Longay, A. Runions, B. Lane, R. Mech and P. Prusinkiewicz, "Self-organizing tree models for
   image synthesis", ACM TOG 28(3), 2009, https://algorithmicbotany.org/papers/selforg.sig2009.html. Used: the shadow
   propagation field (each tip shades a pyramid of voxels beneath it, weight b^-q over 5 layers); only the shading and the

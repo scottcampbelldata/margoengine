@@ -1727,7 +1727,9 @@ band; of seeds 1 to 10, 7 are, and seeds 5, 6 and 9 show 0.206 to 0.217 of sky i
   keeps its middle wood to 1,500 triangles by dropping the thinnest first-order limb ends, so the black alder keeps
   621 to 739 cards; the cards are shared among the masses by largest remainder, so the ring spends its budget exactly) or 0 (the stem). A near card is its species' spray (`BROADLEAF_SPECIES[species].spray`: oak 0.8 m,
   beech 0.6, alder 0.32; a sapling's a tenth of its crown) and the atlas draws each leaf its measured size on it, on
-  shoots of `shoot[0]` leaves (KB-PROCEDURAL-OAKBLOB1). The middle
+  shoots of `shoot[0]` leaves (KB-PROCEDURAL-OAKBLOB1). Its leaves average the species' measured albedo
+  (`BROADLEAF_SPECIES[species].leaves`, within 1 percent) in every row: draw the canopy white and let the renderer
+  light it, since no shade is baked in. The middle
   cards are chosen by visibility: 12 low views of the near tree count the pixels each card wins, each foliage mass keeps
   cards in proportion to what it shows, its cards are split into cells of equal visibility and each cell keeps one card
   drawn with odds equal to its visibility; a kept card takes its cell's area, and each mass is then scaled until it shows

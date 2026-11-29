@@ -94,7 +94,10 @@ export interface BroadleafMesh {
   readonly distanceTests: number;
   /** The grown skeleton, every node (metres, parent first), with its pipe-model radii and branch orders. */
   readonly skeleton: Required<TreeMeshSkeleton>;
-  /** The leaf atlas: leaf tiles in the top half (4 variants by 3 light levels); the bottom half is empty. */
+  /**
+   * The leaf atlas: leaf tiles in the top half (4 variants by 3 light rows, which the cards pick by their light in the
+   * crown and which hold the same colours: the leaves' measured albedo); the bottom half is empty.
+   */
   readonly atlas: BroadleafImage;
 }
 
@@ -102,8 +105,6 @@ const BREAST = 1.37,
   PIPE = 2.4,
   TILE_COLS = 4,
   TILE_ROWS = 3,
-  // The atlas rows' light: the sunlit outer sprays, the half-shaded and the inner ones, one spray drawn and scaled.
-  LIGHT_FACTOR = [1, 0.7, 0.45],
   // A spray tile is drawn to cover this share of itself with leaves, with at most this many shoots.
   SPRAY_COVER = 0.5,
   SPRAY_MAX_SHOOTS = 40,
@@ -245,7 +246,7 @@ function drawLeaves(sp: BroadleafSpeciesData, size: number): { image: BroadleafI
             len = ll * (0.85 + 0.3 * next());
           // A leaf that would cross the tile's edge is left off: its cut-out would end in a straight line.
           if (inside(x + Math.cos(a) * len, y + Math.sin(a) * len))
-            leaves.push({ x, y, a, k: 0.75 + 0.3 * next(), len });
+            leaves.push({ x, y, a, k: 0.85 + 0.3 * next(), len });
         }
       return { twigs, leaves };
     };
@@ -260,93 +261,116 @@ function drawLeaves(sp: BroadleafSpeciesData, size: number): { image: BroadleafI
       built = spray(shoots);
     }
     const { twigs, leaves } = built;
-    // The three light levels are the first one's colours scaled: the shapes are drawn once.
-    const baseCov = new Float32Array(t * t),
-      baseCol = new Float32Array(t * t * 3);
+    // The spray is drawn once and written to every light row with the same colours: a leaf's albedo is its species'
+    // measured one whatever light it stands in, and the renderer gives it that light (the sun's shadows, the crown's
+    // sky occlusion and its sunlight through the leaves). The rows used to scale it by 1, 0.7 and 0.45 for the
+    // sunlit, half-shaded and inner sprays (KB-PROCEDURAL-OAKBLOB1 (2)): an overhead light baked into the albedo and
+    // lit again, so a crown's sunlit side, whose sprays sit under its top, drew at half its leaves' reflectance.
+    const cov = new Float32Array(t * t),
+      col = new Float32Array(t * t * 3),
+      // How much of a texel's colour is twig, so the leaves alone can be held to the species' albedo.
+      wood = new Float32Array(t * t),
+      twig = [sp.bark[0] * 1.6, sp.bark[1] * 1.6, sp.bark[2] * 1.6] as const;
+    const paint = (px: number, py: number, a: number, r: number, g: number, b: number, bark: boolean) => {
+      const o = py * t + px;
+      col[o * 3] = col[o * 3] * (1 - a) + r * a;
+      col[o * 3 + 1] = col[o * 3 + 1] * (1 - a) + g * a;
+      col[o * 3 + 2] = col[o * 3 + 2] * (1 - a) + b * a;
+      cov[o] = cov[o] + a * (1 - cov[o]);
+      wood[o] = wood[o] * (1 - a) + (bark ? a : 0);
+    };
+    // Twigs.
+    for (const tw of twigs) {
+      const tx1 = tw.x + Math.sin(tw.a) * tw.len,
+        ty1 = tw.y - Math.cos(tw.a) * tw.len,
+        dx = tx1 - tw.x,
+        dy = ty1 - tw.y;
+      for (let py = 0; py < t; py++)
+        for (let px = 0; px < t; px++) {
+          const u = clamp(((px + 0.5 - tw.x) * dx + (py + 0.5 - tw.y) * dy) / (dx * dx + dy * dy), 0, 1),
+            d = Math.hypot(px + 0.5 - (tw.x + dx * u), py + 0.5 - (tw.y + dy * u));
+          if (d < Math.max(0.8, t / 90)) paint(px, py, 1, twig[0], twig[1], twig[2], true);
+        }
+    }
+    for (const lf of leaves) {
+      const ca = Math.cos(lf.a),
+        sa = Math.sin(lf.a),
+        reach = lf.len + lw,
+        x0 = Math.max(0, Math.floor(lf.x - reach)),
+        x1 = Math.min(t - 1, Math.ceil(lf.x + reach)),
+        y0 = Math.max(0, Math.floor(lf.y - reach)),
+        y1 = Math.min(t - 1, Math.ceil(lf.y + reach)),
+        shade = lf.k;
+      for (let py = y0; py <= y1; py++)
+        for (let px = x0; px <= x1; px++) {
+          let inside = 0,
+            vein = 0;
+          for (let sy = 0; sy < 2; sy++)
+            for (let sx = 0; sx < 2; sx++) {
+              const dx = px + 0.25 + sx * 0.5 - lf.x,
+                dy = py + 0.25 + sy * 0.5 - lf.y,
+                along = (dx * ca + dy * sa) / lf.len,
+                across = (-dx * sa + dy * ca) / (lw / 2);
+              if (along < 0 || along > 1) continue;
+              const body = Math.sin(Math.PI * along ** 0.85) ** 0.8,
+                wave =
+                  lobes > 0 ? 1 + 0.3 * Math.cos(2 * Math.PI * lobes * along - 0.5) : 1 + 0.06 * Math.cos(along * 25),
+                edge = Math.min(1, body * wave);
+              if (Math.abs(across) <= edge) {
+                inside++;
+                if (
+                  Math.abs(across) < 0.07 ||
+                  Math.abs(Math.abs(across) - 0.55 * Math.abs(Math.sin(along * 14))) < 0.04
+                )
+                  vein++;
+              }
+            }
+          if (!inside) continue;
+          const a = inside / 4,
+            lift = vein > inside / 2 ? 1.35 : 1;
+          paint(
+            px,
+            py,
+            a,
+            sp.leaves[0] * shade * lift,
+            sp.leaves[1] * shade * lift,
+            sp.leaves[2] * shade * lift,
+            false,
+          );
+        }
+    }
+    // The leaves' own share of the tile, scaled so their coverage-weighted mean is the species' albedo: each leaf's
+    // own shade and its paler veins vary about it, and no more.
+    let want = 0,
+      got = 0;
+    for (let i = 0; i < t * t; i++) {
+      const leaf = cov[i] - wood[i];
+      if (leaf <= 0) continue;
+      want += leaf * (sp.leaves[0] + sp.leaves[1] + sp.leaves[2]);
+      got += col[i * 3] + col[i * 3 + 1] + col[i * 3 + 2] - wood[i] * (twig[0] + twig[1] + twig[2]);
+    }
+    const scale = got > 0 ? want / got : 1; // float division: got > 0
+    for (let i = 0; i < t * t; i++)
+      for (let c = 0; c < 3; c++) col[i * 3 + c] = wood[i] * twig[c] + (col[i * 3 + c] - wood[i] * twig[c]) * scale;
+    let n = 0,
+      cr = 0,
+      cg = 0,
+      cb = 0,
+      total = 0;
+    for (let i = 0; i < t * t; i++)
+      if (cov[i] > 0) {
+        n++;
+        total += cov[i];
+        cr += col[i * 3];
+        cg += col[i * 3 + 1];
+        cb += col[i * 3 + 2];
+      }
+    const mr = n ? cr / n : sp.leaves[0],
+      mg = n ? cg / n : sp.leaves[1],
+      mb = n ? cb / n : sp.leaves[2];
     for (let l = 0; l < TILE_ROWS; l++) {
       const ox = v * t,
-        oy = l * t,
-        cov = baseCov,
-        col = l === 0 ? baseCol : baseCol.map((x) => x * LIGHT_FACTOR[l]);
-      const paint = (px: number, py: number, a: number, r: number, g: number, b: number) => {
-        const o = py * t + px;
-        col[o * 3] = col[o * 3] * (1 - a) + r * a;
-        col[o * 3 + 1] = col[o * 3 + 1] * (1 - a) + g * a;
-        col[o * 3 + 2] = col[o * 3 + 2] * (1 - a) + b * a;
-        cov[o] = cov[o] + a * (1 - cov[o]);
-      };
-      if (l === 0) {
-        // Twigs.
-        for (const tw of twigs) {
-          const tx1 = tw.x + Math.sin(tw.a) * tw.len,
-            ty1 = tw.y - Math.cos(tw.a) * tw.len,
-            dx = tx1 - tw.x,
-            dy = ty1 - tw.y;
-          for (let py = 0; py < t; py++)
-            for (let px = 0; px < t; px++) {
-              const u = clamp(((px + 0.5 - tw.x) * dx + (py + 0.5 - tw.y) * dy) / (dx * dx + dy * dy), 0, 1),
-                d = Math.hypot(px + 0.5 - (tw.x + dx * u), py + 0.5 - (tw.y + dy * u));
-              if (d < Math.max(0.8, t / 90)) paint(px, py, 1, sp.bark[0] * 1.6, sp.bark[1] * 1.6, sp.bark[2] * 1.6);
-            }
-        }
-        for (const lf of leaves) {
-          const ca = Math.cos(lf.a),
-            sa = Math.sin(lf.a),
-            reach = lf.len + lw,
-            x0 = Math.max(0, Math.floor(lf.x - reach)),
-            x1 = Math.min(t - 1, Math.ceil(lf.x + reach)),
-            y0 = Math.max(0, Math.floor(lf.y - reach)),
-            y1 = Math.min(t - 1, Math.ceil(lf.y + reach)),
-            shade = lf.k;
-          for (let py = y0; py <= y1; py++)
-            for (let px = x0; px <= x1; px++) {
-              let inside = 0,
-                vein = 0;
-              for (let sy = 0; sy < 2; sy++)
-                for (let sx = 0; sx < 2; sx++) {
-                  const dx = px + 0.25 + sx * 0.5 - lf.x,
-                    dy = py + 0.25 + sy * 0.5 - lf.y,
-                    along = (dx * ca + dy * sa) / lf.len,
-                    across = (-dx * sa + dy * ca) / (lw / 2);
-                  if (along < 0 || along > 1) continue;
-                  const body = Math.sin(Math.PI * along ** 0.85) ** 0.8,
-                    wave =
-                      lobes > 0
-                        ? 1 + 0.3 * Math.cos(2 * Math.PI * lobes * along - 0.5)
-                        : 1 + 0.06 * Math.cos(along * 25),
-                    edge = Math.min(1, body * wave);
-                  if (Math.abs(across) <= edge) {
-                    inside++;
-                    if (
-                      Math.abs(across) < 0.07 ||
-                      Math.abs(Math.abs(across) - 0.55 * Math.abs(Math.sin(along * 14))) < 0.04
-                    )
-                      vein++;
-                  }
-                }
-              if (!inside) continue;
-              const a = inside / 4,
-                lift = vein > inside / 2 ? 1.35 : 1;
-              paint(px, py, a, sp.leaves[0] * shade * lift, sp.leaves[1] * shade * lift, sp.leaves[2] * shade * lift);
-            }
-        }
-      }
-      let n = 0,
-        cr = 0,
-        cg = 0,
-        cb = 0,
-        total = 0;
-      for (let i = 0; i < t * t; i++)
-        if (cov[i] > 0) {
-          n++;
-          total += cov[i];
-          cr += col[i * 3];
-          cg += col[i * 3 + 1];
-          cb += col[i * 3 + 2];
-        }
-      const mr = n ? cr / n : sp.leaves[0],
-        mg = n ? cg / n : sp.leaves[1],
-        mb = n ? cb / n : sp.leaves[2];
+        oy = l * t;
       cover[l * TILE_COLS + v] = total / (t * t);
       for (let py = 0; py < t; py++)
         for (let px = 0; px < t; px++) {
