@@ -15598,8 +15598,8 @@
         "gzip": 3488
       },
       "./earth": {
-        "raw": 8752,
-        "gzip": 3296
+        "raw": 8800,
+        "gzip": 3313
       },
       "./terramechanics": {
         "raw": 57807,
@@ -15622,8 +15622,8 @@
         "gzip": 18480
       },
       "./granular-mpm": {
-        "raw": 14644,
-        "gzip": 5824
+        "raw": 18389,
+        "gzip": 6989
       },
       "./strands": {
         "raw": 24059,
@@ -19620,14 +19620,14 @@
       "brotli": 924
     },
     "packages/physics/dist/granular-mpm-kernel.wasm": {
-      "raw": 16409,
-      "gzip": 6501,
-      "brotli": 5659
+      "raw": 16988,
+      "gzip": 6742,
+      "brotli": 5914
     },
     "packages/physics/dist/granular-mpm-kernel-shared.wasm": {
-      "raw": 16409,
-      "gzip": 6502,
-      "brotli": 5644
+      "raw": 16988,
+      "gzip": 6742,
+      "brotli": 5932
     },
     "packages/physics/dist/strand-kernel.wasm": {
       "raw": 48706,

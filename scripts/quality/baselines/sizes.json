@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22262164,
+  "total": 22263364,
   "history": [
     {
       "date": "2026-10-24",
@@ -16326,6 +16326,12 @@
       "commit": "earth-04-rockfall",
       "reason": "EARTH-04 optional physics/rockfall starts at 3118 B gzip with a 3374 B ceiling. Field binding and step acceptance share one entry. The compliant contact and swept search each use the same lazy Wasm kernel, 5060 B gzip in either memory kind. Core and stage gain zero bytes.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "earth-01-mpm-trials",
+      "reason": "EARTH-01 physics/granular-mpm grows from 5830 to 6989 B gzip, moving the 6045 B ceiling to 7245 B. Accepted bed relief, wake receipts, memory-safe contact and retry validation belong with the native world adapter. Splitting the validations would duplicate or uncouple the accepted-state commit. The plain and shared SIMD assets grow from 6501 and 6502 to 6742 B gzip. Physics/earth grows from 3296 to 3313 B gzip under the existing ceiling. Core and stage gain zero bytes.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17218,7 +17224,7 @@
     "@margoengine/physics/gpu-cloth": 20230,
     "@margoengine/physics/gpu-rigid": 7992,
     "@margoengine/physics/granular-flow": 7219,
-    "@margoengine/physics/granular-mpm": 6045,
+    "@margoengine/physics/granular-mpm": 7245,
     "@margoengine/physics/groundwater": 9531,
     "@margoengine/physics/hydraulics": 7937,
     "@margoengine/physics/hydro": 27855,

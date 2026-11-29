@@ -18140,7 +18140,7 @@ varying for fragment points, and cullers that leave row-indexed materials in pla
 
 - Yuanming Hu, Yu Fang, Ziheng Ge, Ziyin Qu, Yixin Zhu, Andre Pradhana and Chenfanfu Jiang,
   [*A Moving Least Squares Material Point Method with Displacement Discontinuity and
-  Two-Way Rigid Body Coupling*](https://doi.org/10.1145/3197517.3197523) (2018),
+  Two-Way Rigid Body Coupling*](https://doi.org/10.1145/3197517.3201293) (2018),
   equations 15–19 and section 6. The quadratic spline has 27 neighbours and its
   moment tensor is `h² I / 4`. The nodal impulse includes the affine velocity and
   `−Δt V₀ τ (4/h²)` applied to the particle-to-node offset, where `τ` is the Kirchhoff
@@ -18176,8 +18176,20 @@ varying for fragment points, and cullers that leave row-indexed materials in pla
 The one-point manufactured tests evaluate the exact spline stress update followed by
 the independent sand and snow returns. Free-fall uses the semi-implicit Euler
 sum, including the half-step displacement. The incline test exercises a real terrain
-bed and replays exactly in plain and shared memory. The fixed-camera collapse draws
-the simulated material-point positions on both renderers.
+bed and replays exactly in plain and shared memory. The authored snow slab release draws
+material-point positions and plastic-volume changes on both renderers. Appearance
+references are the American Avalanche Association's wind-slab and debris photographs.
+The fixture uses authored material, triangles and boundary conditions.
+[Wind slab](https://avalanche.org/avalanche-encyclopedia/avalanche/avalanche-problems/avalanche-problem-type/wind-slab/) ·
+[Avalanche debris](https://avalanche.org/avalanche-encyclopedia/avalanche/anatomy-of-an-avalanche/debris/)
+
+The sparse grid retains the coordinate multipliers from Matthias Teschner, Bruno
+Heidelberger, Matthias Müller, Danat Pomeranets and Markus Gross (2003),
+*Optimized Spatial Hashing for Collision Detection of Deformable Objects*, section 4.1.
+An engine-local full-width integer mix now incorporates high coordinate bits before
+masking to the power-of-two table. The solver preserves authored particle order and
+the order within each quadratic stencil. Only lookup placement changes.
+[Teschner et al.](https://cgl.ethz.ch/Downloads/Publications/Papers/2003/Tes03/Tes03.pdf)
 
 Klár et al. (2016), section 6.2, equation 20, attributes a reference volume to
 each particle for the discrete energy quadrature. For a full voxel cube of side

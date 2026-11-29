@@ -7300,3 +7300,16 @@ changes 3,842 WebGPU and 3,843 WebGL2 pixels at identical positions. Both reprod
 accepted snapshot and their own exact pixels through hold, restore and rewind. See
 [the model and controls](../clean-room.md#discrete-rockfall-and-rubble-earth-04) and
 [its limits](../limits.md#discrete-rockfall-and-rubble-earth-04).
+
+### Sparse granular material points (EARTH-01)
+
+A 1,024-point disjoint fixture exercises all 27,648 occupied nodes for 240
+steps and checks free fall, reference mass and volume. A 513-point patterned
+fixture uses 24,432 hash probes, down from 18,891,225. The counts describe the
+test arrangement. Sequential transfer order preserves the solver's bit pattern.
+
+Both renderers draw accepted MPM snow samples on the same triangulated support
+used by the solve. At the 210-frame deposit, 62.2% of the conserved 16.38 kg is
+on the apron and 595 grid nodes are occupied. The same scene's plain and shared
+world snapshots agree. A hold, named restore and rewind each reproduce raw RGBA
+within the renderer. See the [model and measured limits](../limits.md#granular-material-points-earth-01).

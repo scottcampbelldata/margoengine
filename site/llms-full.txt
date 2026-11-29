@@ -16332,20 +16332,30 @@ friction on occupied grid nodes. Grid spacing and the clock govern resolution an
 stability; a step that inverts an elastic deformation is rejected before committing
 its trial state.
 
-At 252 material points, the collapse occupied 337 grid nodes on its last step,
-changed 3,771 pixels and dropped the tracked point 0.2205 m on both WebGPU and
-WebGL2. Plain, shared and restored state hash to `032e9f9a1ed80ade`. The sparse
-grid visits only the occupied nodes, with storage sized for the maximum support
-of the input points. The kernel uses one deterministic scatter and gather order.
-The optional JavaScript entry is 6,162 B gzip against a 6,217 B budget. Both
-native assets are 16,409 B raw, at 6,501 B gzip for plain memory and 6,502 B for shared memory.
-Core and Stage gain zero bytes.
+The authored slab release uses 495 snow points. After 210 film frames, 62.2% of the
+16.38 kg reaches the apron and 595 grid nodes remain occupied. Rendering uses
+the accepted sample positions and plastic-volume changes over the same triangles
+as the physical support. WebGPU and WebGL2 each replay accepted state and their
+own pixels exactly. Plain and shared histories agree at final hash `e01c2624906b15e5`.
+The display shows separated material samples. Continuous surface reconstruction
+and validation against a surveyed snow release remain open.
+
+In the disjoint 1,024-point control, 27,648 occupied nodes preserve every point's
+reference mass and volume for 240 steps. A separate 513-point patterned grid uses
+24,432 hash probes after mixing high coordinate bits, down from 18,891,225.
+The algorithm retains the same serial scatter and gather order in both memory modes.
+Its probe work still depends on the arrangement of occupied coordinates. The
+JavaScript entry is 6,989 B gzip under a 7,245 B ceiling. Both native variants
+are 16,988 B raw and 6,742 B gzip. Core and Stage gain zero bytes.
 
 The optional layer projection deposits each material point's current volume on
 the receiving terrain triangle using its barycentric weights. The sum of vertex
 area times height is the total layer volume change. The associated reference mass
 stays with the points. Choose a receiving terrain surface and separate supporting
-bedrock. The projection represents the volume in each ground column, including
+bedrock. The retained TerrainBed handle follows the world's signed cell through
+origin shifts and restore. Native particles, the volume baseline and delta, wake
+ledger and work publish together after a finite trial. A rejected support sample
+keeps each accepted region unchanged. The projection represents the volume in each ground column, including
 particles above its surface. Use it for a shallow layer. Separating suspended
 material and reconstructing overhangs need a different output.
 

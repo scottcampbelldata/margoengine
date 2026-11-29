@@ -12583,3 +12583,21 @@ accepted region. Temporary sort and contact data are scratch. The world snapshot
 work and the signed cell. Shifting the origin changes the cell associated with the grain port while
 leaving authored local planes and grain values intact. The native pass remains serial in shared
 memory. See the [method record](../clean-room.md#discrete-rockfall-and-rubble-earth-04).
+
+### Sparse granular material points (EARTH-01)
+
+The Rust SIMD MPM entry scatters in authored order, updates occupied grid nodes
+and gathers all 28 binary64 words per point into a trial region. The native
+kernel refuses nonfinite nodal mass, momentum and deformation. The TypeScript
+adapter evaluates the separate bed-volume trial and wake receipt before
+publishing the particles, bed deltas and work. Scratch grid slots clear on both
+acceptance and rejection. Snapshot region names and layouts stay compatible.
+
+An arena grow inside the bed callback can replace the underlying buffer. The
+support sampler reads a node's coordinates before the callback and rebinds its
+views before writing if the arena changed. Terrain publications and retained
+TerrainBed samplers obtain the signed cell from the host, including before the
+first step and immediately after a restore. A coupled regression compares relief,
+bedrock refusals and particle rows with an unshifted control. Sparse coordinate
+mixing changes slot addresses without reordering transfer sums. The kernel still
+uses one participant in either memory mode.

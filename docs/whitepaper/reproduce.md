@@ -5586,3 +5586,17 @@ npm run test:gpu:rockfall-film --workspace @margoengine/physics
 Set `MARGO_KEEP_ROCKFALL_FRAMES=1` to keep the four phases for each backend under
 `packages/physics/test-results/rockfall-film/`. The test holds camera and rocks' accepted
 centres fixed while substituting the authored initial quaternion to isolate rotation pixels.
+
+### Sparse granular material points (EARTH-01)
+
+Build physics and voxel, then run the native, world and renderer checks.
+
+```sh
+cargo test --locked --manifest-path packages/physics/granular-mpm-kernel/Cargo.toml -- --nocapture
+node --test --test-timeout=60000 packages/physics/tests/coupling/granular-mpm.test.js packages/physics/tests/earth-bed.test.js packages/voxel/tests/granular-mpm.test.js
+npm run test:gpu:granular-mpm-film --workspace @margoengine/physics
+```
+
+The last command runs WebGPU and WebGL2 against the same authored slate and
+snow release. Inspect the accepted mass, occupied nodes and final hash in its
+output.

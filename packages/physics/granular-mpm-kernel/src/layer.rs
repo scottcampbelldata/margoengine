@@ -1,6 +1,4 @@
-use margoengine_physics_kernel_common::pinned::exp;
-
-use super::tensor::{determinant, floor};
+use super::tensor::floor;
 use super::{Point, at_mut};
 
 #[repr(C)]
@@ -43,7 +41,7 @@ unsafe extern "C" fn mpm_layer(
             rows,
         );
         let origin = column * stride + row;
-        let volume = point.rest_volume * determinant(point.elastic) * exp(point.plastic);
+        let volume = point.volume();
         if u + v <= 1.0 {
             *at_mut(volumes, origin) += (1.0 - u - v) * volume;
             *at_mut(volumes, origin + stride) += u * volume;

@@ -1,3 +1,4 @@
+#[cfg(target_arch = "wasm32")]
 use core::arch::wasm32::{
     f64x2, f64x2_extract_lane, f64x2_floor, f64x2_mul, f64x2_splat, f64x2_sqrt,
 };
@@ -5,7 +6,15 @@ use core::arch::wasm32::{
 pub(crate) type V = [f64; 3];
 pub(crate) type M = [V; 3];
 pub(crate) const ZERO: V = [0.0; 3];
-use super::{at, at_mut};
+use super::{NONFINITE, at, at_mut};
+
+pub(crate) fn finite_vector(v: V) -> bool {
+    v.iter().all(|value| value.is_finite())
+}
+
+pub(crate) fn finite_tensor(m: M) -> bool {
+    m.into_iter().all(finite_vector)
+}
 
 fn identity() -> M {
     let mut result = [ZERO; 3];
@@ -28,9 +37,15 @@ pub(crate) fn sub(a: V, b: V) -> V {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 
+#[cfg(target_arch = "wasm32")]
 pub(crate) fn dot(a: V, b: V) -> f64 {
     let xy = f64x2_mul(f64x2(a[0], a[1]), f64x2(b[0], b[1]));
     f64x2_extract_lane::<0>(xy) + f64x2_extract_lane::<1>(xy) + a[2] * b[2]
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn dot(a: V, b: V) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
 pub(crate) fn apply(m: M, v: V) -> V {
@@ -49,12 +64,24 @@ pub(crate) fn determinant(m: M) -> f64 {
     )
 }
 
+#[cfg(target_arch = "wasm32")]
 pub(crate) fn sqrt(value: f64) -> f64 {
     f64x2_extract_lane::<0>(f64x2_sqrt(f64x2_splat(value)))
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn sqrt(value: f64) -> f64 {
+    value.sqrt()
+}
+
+#[cfg(target_arch = "wasm32")]
 pub(crate) fn floor(value: f64) -> f64 {
     f64x2_extract_lane::<0>(f64x2_floor(f64x2_splat(value)))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn floor(value: f64) -> f64 {
+    value.floor()
 }
 
 fn rotate(m: &mut M, p: usize, q: usize, cosine: f64, sine: f64) {
@@ -71,10 +98,13 @@ pub(crate) struct Spectrum {
 }
 
 impl Spectrum {
-    pub(crate) fn of(f: M) -> Option<Self> {
+    pub(crate) fn of(f: M) -> Result<Self, i32> {
         let determinant = determinant(f);
-        if !determinant.is_finite() || determinant <= 0.0 {
-            return None;
+        if !determinant.is_finite() {
+            return Err(NONFINITE);
+        }
+        if determinant <= 0.0 {
+            return Err(-3);
         }
         let mut left = f;
         let mut right = identity();
@@ -86,11 +116,19 @@ impl Spectrum {
                 let a = dot(u, u);
                 let b = dot(v, v);
                 let ab = dot(u, v);
-                if ab.abs() <= 8.0 * f64::EPSILON * sqrt(a * b) {
+                let squared_scale = a * b;
+                if !squared_scale.is_finite() || !ab.is_finite() {
+                    return Err(NONFINITE);
+                }
+                if ab.abs() <= 8.0 * f64::EPSILON * sqrt(squared_scale) {
                     continue;
                 }
                 let slope = (b - a) / (2.0 * ab);
-                let tangent = 1.0_f64.copysign(slope) / (slope.abs() + sqrt(1.0 + slope * slope));
+                let denominator = slope.abs() + sqrt(1.0 + slope * slope);
+                if !denominator.is_finite() {
+                    return Err(NONFINITE);
+                }
+                let tangent = 1.0_f64.copysign(slope) / denominator;
                 let cosine = 1.0 / sqrt(1.0 + tangent * tangent);
                 let sine = cosine * tangent;
                 rotate(&mut left, p, q, cosine, sine);
@@ -102,13 +140,16 @@ impl Spectrum {
             }
         }
         let stretch = left.map(|axis| sqrt(dot(axis, axis)));
-        if !stretch.iter().all(|&s| s.is_finite() && s > 0.0) {
-            return None;
+        if !finite_vector(stretch) {
+            return Err(NONFINITE);
+        }
+        if stretch.iter().any(|&s| s <= 0.0) {
+            return Err(-3);
         }
         for i in 0..3 {
             left[i] = scale(left[i], 1.0 / stretch[i]);
         }
-        Some(Self {
+        Ok(Self {
             left,
             stretch,
             right,

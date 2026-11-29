@@ -18,6 +18,7 @@ import type {
   StepContext,
 } from '../world/solver.js';
 
+import { granularMpmError } from './errors.js';
 import { GranularLayer, type LayerRaster } from './layer.js';
 import { GranularWake, type WakeKernel } from './wake.js';
 
@@ -183,7 +184,7 @@ type Native = {
 };
 
 function invalid(message: string): never {
-  throw new MargoError('state', message);
+  throw granularMpmError(message);
 }
 
 function inRange(value: number, name: string, min: number, max = Infinity): number {
@@ -197,7 +198,8 @@ function positive(value: number, name: string): number {
 }
 
 function vec(value: Vec3): Vec3 {
-  if (value.length !== 3 || !value.every(Number.isFinite)) invalid('Pass three finite vector coordinates.');
+  if (value?.length !== 3 || !Number.isFinite(value[0]) || !Number.isFinite(value[1]) || !Number.isFinite(value[2]))
+    invalid('Pass three finite vector coordinates.');
   return value;
 }
 
@@ -206,6 +208,7 @@ function xyz(values: Float64Array, at: number): Vec3 {
 }
 
 function material(data: GranularMaterial) {
+  if (!data || typeof data !== 'object') invalid('Supply a settings object for every granular material.');
   const kind = data.kind ?? 'sand';
   if (kind !== 'sand' && kind !== 'snow') invalid('Choose sand or snow for the constitutive model.');
   const snow = kind === 'snow';
@@ -265,10 +268,7 @@ async function compile(url: URL, signal?: AbortSignal): Promise<WebAssembly.Modu
     return await WebAssembly.compile(await response.arrayBuffer());
   } catch (cause) {
     signal?.throwIfAborted();
-    throw Object.assign(
-      new MargoError('failed', 'Use a Wasm SIMD runtime and serve the optional granular MPM module.'),
-      { cause },
-    );
+    throw granularMpmError('Use a Wasm SIMD runtime and serve the optional granular MPM module.', 'failed', cause);
   }
 }
 
@@ -290,7 +290,7 @@ export class GranularMpmSolver implements Solver<GranularMpmParams> {
   private slots = 1;
   private rate: RateLevel = 0;
   private spacing = 0.08;
-  private cell: Cell = [0, 0, 0];
+  private stepping = false;
   private cellSize = 4096;
   private floor: number | undefined;
   private bed: Bed | undefined;
@@ -315,6 +315,9 @@ export class GranularMpmSolver implements Solver<GranularMpmParams> {
   }
 
   static async load(options: GranularMpmLoadOptions = {}): Promise<GranularMpmSolver> {
+    if (!options || typeof options !== 'object') invalid('Supply a granular MPM options object.');
+    const id = options.id ?? 'granular-mpm';
+    if (typeof id !== 'string' || !id.trim()) invalid('Give the granular solver a nonempty world ID.');
     const signal = options.signal;
     const [plain, shared] = await Promise.all([
       compile(new URL(/* @vite-ignore */ './granular-mpm-kernel.wasm?no-inline', import.meta.url), signal),
@@ -323,13 +326,7 @@ export class GranularMpmSolver implements Solver<GranularMpmParams> {
         : undefined,
     ]);
     signal?.throwIfAborted();
-    return new GranularMpmSolver(
-      options.id ?? 'granular-mpm',
-      plain,
-      shared,
-      options.projectBed ?? false,
-      options.bedWakes ?? false,
-    );
+    return new GranularMpmSolver(id, plain, shared, options.projectBed ?? false, options.bedWakes ?? false);
   }
 
   describe() {
@@ -341,8 +338,41 @@ export class GranularMpmSolver implements Solver<GranularMpmParams> {
 
   init(host: SolverHost, params: GranularMpmParams): void {
     if (this.host) invalid('Load a fresh granular solver for another world.');
-    if (!params?.points?.length) invalid('Supply at least one granular material point.');
-    const data = (params.materials ?? [{}]).map(material);
+    const allocations: Region[] = [];
+    const stagingHost: SolverHost = {
+      ...host,
+      get cell() {
+        return host.cell;
+      },
+      allocate(...args) {
+        const region = host.allocate(...args);
+        allocations.push(region);
+        return region;
+      },
+    };
+    try {
+      this.install(stagingHost, params);
+      allocations.length = 0;
+      this.host = host;
+    } catch (cause) {
+      for (const region of allocations.reverse()) host.free(region);
+      this.layer = undefined;
+      this.wake = undefined;
+      if (cause instanceof MargoError) throw cause;
+      throw granularMpmError(
+        'Use worldMemory() and finite material and bed settings within the granular arena size.',
+        'state',
+        cause,
+      );
+    }
+  }
+
+  private install(host: SolverHost, params: GranularMpmParams): void {
+    if (!Array.isArray(params?.points) || !params.points.length)
+      invalid('Supply at least one granular material point.');
+    const materials = params.materials ?? [{}];
+    if (!Array.isArray(materials)) invalid('Supply the granular materials as an array.');
+    const data = materials.map(material);
     if (!data.length) invalid('Supply at least one granular material.');
     const transfer = params.transfer ?? 'apic';
     if (transfer !== 'apic' && transfer !== 'pic') invalid('Select APIC or PIC particle transfer.');
@@ -359,12 +389,16 @@ export class GranularMpmSolver implements Solver<GranularMpmParams> {
     this.pointCount = params.points.length;
     this.modelCount = data.length;
     const support = this.pointCount * 27;
+    this.slots = 1;
     while (this.slots < 2 * support) this.slots *= 2;
     const bytes = this.slots * GRID_WORDS * 8 + support * 36 + this.pointCount * POINT_BYTES * 2;
     if (!Number.isSafeInteger(bytes) || bytes + STACK_BYTES >= MAX_MEMORY_PAGES * 65536)
       invalid('Reduce the number of points or partition the granular domain into cells.');
     const wave = data.reduce((max, value) => Math.max(max, value.speed), 0);
-    const speed = params.points.reduce((max, value) => Math.max(max, hypot(...vec(value.velocity ?? ZERO))), 0);
+    const speed = params.points.reduce((max, value) => {
+      if (!value || typeof value !== 'object') invalid('Supply a position and volume for each granular point.');
+      return Math.max(max, hypot(...vec(value.velocity ?? ZERO)));
+    }, 0);
     const margin = inRange(params.speedMargin ?? 3, 'speed margin', 0);
     let level = 0;
     while (level <= 7 && wave + speed + margin > 0.4 * this.spacing * (60 * (1 << level))) level++;
@@ -377,9 +411,8 @@ export class GranularMpmSolver implements Solver<GranularMpmParams> {
     const shared = typeof SharedArrayBuffer !== 'undefined' && host.memory.buffer instanceof SharedArrayBuffer;
     const wasm = shared ? this.shared : this.plain;
     if (!wasm) invalid('Load the shared granular MPM module or use a plain-memory world.');
-    this.host = host;
     const area = (name: string, count: number) => host.allocate(name, count * 8, 'f64', GRANULAR_MPM_LAYOUT);
-    const stack = host.allocate('granular-mpm-stack', STACK_BYTES, 'u8', GRANULAR_MPM_LAYOUT);
+    const stack = host.allocate('granular-mpm-stack', STACK_BYTES + 8, 'u8', GRANULAR_MPM_LAYOUT);
     this.points = area('granular-mpm-points', this.pointCount * GRANULAR_MPM_WORDS);
     this.next = area('granular-mpm-trial-points', this.pointCount * GRANULAR_MPM_WORDS);
     this.models = area('granular-mpm-materials', this.modelCount * MODEL_WORDS);
@@ -389,7 +422,16 @@ export class GranularMpmSolver implements Solver<GranularMpmParams> {
     this.control = area('granular-mpm-control', 6);
     this.work = area('granular-mpm-last-work', 1);
     this.native = new WebAssembly.Instance(wasm, { env: { memory: host.memory } }).exports as Native;
-    if (!(this.native.__stack_pointer instanceof WebAssembly.Global))
+    if (
+      !(this.native.__stack_pointer instanceof WebAssembly.Global) ||
+      [
+        this.native.mpm_scatter,
+        this.native.mpm_move,
+        this.native.mpm_layer,
+        this.native.mpm_wake,
+        this.native.mpm_clear,
+      ].some((entry) => typeof entry !== 'function')
+    )
       invalid('Rebuild both granular MPM module variants with the world stack export.');
     if (params.bedSurface)
       this.layer = new GranularLayer(host, params.bedSurface, this.cellSize, this.native.mpm_layer);
@@ -404,16 +446,18 @@ export class GranularMpmSolver implements Solver<GranularMpmParams> {
         this.native.mpm_wake,
       );
     this.native.__stack_pointer.value = (stack.byteOffset + stack.byteLength) & ~15;
-    this.words(this.control).set([
+    const words = (region: Region) => regionWords(host.memory, region) as Float64Array;
+    words(this.control).set([
       ...host.gravity,
       this.spacing,
       inRange(params.groundFriction ?? 0.55, 'ground friction', 0),
       Number(transfer === 'apic'),
     ]);
-    const rows = this.words(this.points);
-    const models = this.words(this.models);
+    const rows = words(this.points);
+    const models = words(this.models);
     for (const [index, model] of data.entries()) models.set(model.values, index * MODEL_WORDS);
     for (const [index, point] of params.points.entries()) {
+      if (!point || typeof point !== 'object') invalid('Supply a position and volume for each granular point.');
       const materialId = point.material ?? 0;
       const selected = data[materialId];
       if (!Number.isInteger(materialId) || !selected)
@@ -439,33 +483,57 @@ export class GranularMpmSolver implements Solver<GranularMpmParams> {
     return regionWords(this.host.memory, region) as Float64Array;
   }
 
-  private terrain(used: number): void {
-    const planes = this.words(this.planes);
+  private terrain(used: number, cell: Cell): void {
     const bed = this.bed;
+    let planes = this.words(this.planes);
     if (!bed) {
       const floor = this.floor;
       for (let i = 0; i < used; i++) planes.set([0, floor === undefined ? 0 : 1, 0, floor ?? 0], i * 4);
       return;
     }
-    const memory = this.host.memory.buffer;
-    const nodes = new Int32Array(memory, this.nodes.byteOffset, this.nodes.byteLength / 4);
-    const active = new Uint32Array(memory, this.active.byteOffset, used);
-    const offset = this.cell.map((coord, i) => (coord - bed.cell[i]!) * this.cellSize);
+    const memory = this.host.memory;
+    let buffer = memory.buffer;
+    let nodes = new Int32Array(buffer, this.nodes.byteOffset, this.nodes.byteLength / 4);
+    let active = new Uint32Array(buffer, this.active.byteOffset, used);
+    const offset = cell.map((coord, i) => (coord - bed.cell[i]!) * this.cellSize);
+    if (!offset.every(Number.isFinite)) invalid('Use compatible bed and granular cell origins.');
     const reuse: BedSample = { elevation: 0, normal: [0, 1, 0] };
     for (let i = 0; i < used; i++) {
       const at = active[i]! * GRID_WORDS * 2;
       const x = nodes[at]! * this.spacing;
       const z = nodes[at + 2]! * this.spacing;
-      const ground = bed.sample(x + offset[0]!, z + offset[2]!, reuse);
+      const bedX = x + offset[0]!;
+      const bedZ = z + offset[2]!;
+      if (!Number.isFinite(bedX) || !Number.isFinite(bedZ)) invalid('Sample finite coordinates in the support bed.');
+      const ground = bed.sample(bedX, bedZ, reuse);
+      if (!ground) invalid('Return the elevation and normal from the granular bed sampler.');
       const [nx, ny, nz] = vec(ground.normal);
       const length = positive(hypot(nx, ny, nz), 'ground normal length');
       const elevation = inRange(ground.elevation, 'ground elevation', -Infinity) - offset[1]!;
-      planes.set([nx / length, ny / length, nz / length, (nx * x + ny * elevation + nz * z) / length], 4 * i);
+      const distance = (nx * x + ny * elevation + nz * z) / length;
+      if (!Number.isFinite(distance)) invalid('Use a finite bed contact plane near the granular cell origin.');
+      if (memory.buffer !== buffer) {
+        buffer = memory.buffer;
+        nodes = new Int32Array(buffer, this.nodes.byteOffset, this.nodes.byteLength / 4);
+        active = new Uint32Array(buffer, this.active.byteOffset, used);
+        planes = this.words(this.planes);
+      }
+      planes.set([nx / length, ny / length, nz / length, distance], 4 * i);
     }
   }
 
   step(context: StepContext, dt: number): void {
-    this.cell = context.cell;
+    if (!this.host) invalid('Add the granular MPM solver to a PhysicsWorld before the first step.');
+    if (this.stepping) invalid('Finish the current granular step before advancing the world from a bed sampler.');
+    this.stepping = true;
+    try {
+      this.advance(context, dt);
+    } finally {
+      this.stepping = false;
+    }
+  }
+
+  private advance(context: StepContext, dt: number): void {
     const point = this.points.byteOffset,
       model = this.models.byteOffset,
       node = this.nodes.byteOffset,
@@ -486,8 +554,7 @@ export class GranularMpmSolver implements Solver<GranularMpmParams> {
     );
     this.check(used);
     try {
-      this.layer?.seed(this.points, this.pointCount, this.cell);
-      this.terrain(used);
+      this.terrain(used, context.cell);
       this.check(
         this.native.mpm_move(
           point,
@@ -504,7 +571,9 @@ export class GranularMpmSolver implements Solver<GranularMpmParams> {
           dt,
         ),
       );
-      this.layer?.update(this.points, this.pointCount, this.cell);
+      const baseline = this.layer?.prepare(this.points, this.next, this.pointCount, context.cell);
+      this.words(this.points).set(this.words(this.next));
+      if (baseline) this.layer!.commit(baseline);
       if (delivered) this.wake?.commit(delivered);
       this.words(this.work)[0] = used;
     } finally {
@@ -521,10 +590,11 @@ export class GranularMpmSolver implements Solver<GranularMpmParams> {
       invalid('Recenter the granular world cell or increase its grid spacing to keep integer nodes in range.');
     if (result === -3)
       invalid('Use a higher clock level or lower the applied strain rate to keep deformation orientation positive.');
+    if (result < 0) invalid('Use representable finite material, particle and contact values near the world cell.');
   }
 
   exportPorts(tick: number): readonly Port[] {
-    const ports = [{ field: this.field.name, region: this.points, tick, cell: this.cell }];
+    const ports = [{ field: this.field.name, region: this.points, tick, cell: this.host.cell }];
     if (this.layer) ports.push(this.layer.port(tick));
     return ports;
   }
@@ -561,6 +631,7 @@ export class GranularMpmSolver implements Solver<GranularMpmParams> {
 
   /** Number of occupied grid nodes in the last completed step. */
   get activeNodes(): number {
+    if (!this.host) invalid('Add the granular MPM solver to a PhysicsWorld before reading native work.');
     return this.words(this.work)[0]!;
   }
 }

@@ -116,7 +116,6 @@ export function bedVolume(shape: BedShape, elevations: ArrayLike<number>, datum 
 
 /** A bed sampled on the kernel's triangles. */
 class BedSurface implements Bed {
-  readonly cell: Cell;
   readonly columns: number;
   readonly rows: number;
   readonly width: number;
@@ -124,15 +123,22 @@ class BedSurface implements Bed {
   readonly centre: readonly [number, number];
   private readonly source: () => ArrayLike<number>;
 
-  constructor(shape: BedShape, cell: Cell, source: () => ArrayLike<number>) {
+  constructor(
+    shape: BedShape,
+    private readonly origin: Cell | (() => Cell),
+    source: () => ArrayLike<number>,
+  ) {
     bedVertexCount(shape);
-    this.cell = cell;
     this.columns = shape.columns;
     this.rows = shape.rows;
     this.width = shape.width;
     this.depth = shape.depth;
     this.centre = [shape.centre[0], shape.centre[1]];
     this.source = source;
+  }
+
+  get cell(): Cell {
+    return typeof this.origin === 'function' ? this.origin() : this.origin;
   }
 
   get elevations(): ArrayLike<number> {
@@ -208,15 +214,19 @@ export function bedFromPort(memory: WebAssembly.Memory, port: Port, shape: BedSh
     throw new RangeError(
       `The bed port holds ${port.region.byteLength} bytes of ${port.region.type}; a ${shape.columns} by ${shape.rows} bed is ${count} f32 elevations, so pass the shape the bed was made with.`,
     );
-  let buffer: ArrayBufferLike | undefined, view: ArrayLike<number> | undefined;
-  const region = port.region;
-  return new BedSurface(shape, port.cell, () => {
+  return new BedSurface(shape, port.cell, bedRows(memory, port.region));
+}
+
+function bedRows(memory: WebAssembly.Memory, region: Region): () => ArrayLike<number> {
+  let buffer: ArrayBufferLike | undefined;
+  let view: ArrayLike<number>;
+  return () => {
     if (memory.buffer !== buffer) {
       buffer = memory.buffer;
       view = regionWords(memory, region);
     }
-    return view!;
-  });
+    return view;
+  };
 }
 
 /** What {@link TerrainBed} is made from. */
@@ -248,7 +258,6 @@ export class TerrainBed implements Solver<TerrainBedParams> {
   private host!: SolverHost;
   private area!: Float64Array;
   private count = 0;
-  private cell: Cell = ORIGIN;
   private elevation!: Region;
   private bedrock!: Region;
   private pending!: Region;
@@ -325,14 +334,12 @@ export class TerrainBed implements Solver<TerrainBedParams> {
   }
 
   step(context: StepContext, _dt: number): void {
-    this.cell = context.cell;
     this.words(this.start).set(this.words(this.elevation));
     this.words(this.startLedger).set(this.words(this.ledger));
     this.apply();
   }
 
   iterate(context: StepContext, _dt: number): void {
-    this.cell = context.cell;
     this.rollback();
     this.apply();
   }
@@ -366,7 +373,7 @@ export class TerrainBed implements Solver<TerrainBedParams> {
   }
 
   exportPorts(tick: number): readonly Port[] {
-    return [{ field: BED_FIELD.name, region: this.heights, tick, cell: this.cell }];
+    return [{ field: BED_FIELD.name, region: this.heights, tick, cell: this.host.cell }];
   }
 
   stateRegions(): readonly Region[] {
@@ -379,16 +386,12 @@ export class TerrainBed implements Solver<TerrainBedParams> {
 
   /** The grid this bed lies on, in the cell the world steps it in. */
   get grid(): BedGrid {
-    return { ...this.shape, cell: this.cell };
+    return { ...this.shape, cell: this.host.cell };
   }
 
-  /** The bed as readers see it: the published elevations, read in place. */
+  /** The published elevations and current origin cell, read in place. */
   get bed(): Bed {
-    return bedFromPort(
-      this.host.memory,
-      { field: BED_FIELD.name, region: this.heights, tick: 0, cell: this.cell },
-      this.shape,
-    );
+    return new BedSurface(this.shape, () => this.host.cell, bedRows(this.host.memory, this.heights));
   }
 
   /** The elevations in f64, m, a copy. */

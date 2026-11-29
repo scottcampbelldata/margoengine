@@ -9,6 +9,14 @@
 export const entries = [
   {
     kind: 'family',
+    id: 'granular-mpm',
+    title: '@margoengine/physics/granular-mpm: Granular material points',
+    messages: [],
+    cause: 'An authored material point, bed sample, wake field or native trial exceeds the supported range.',
+    fix: 'Place finite particles near their world cell, use positive grid spacing and a matching bed, and increase the dyadic rate or reduce stiffness or speed if the elastic CFL check fails. Serve the matching plain and shared MPM Wasm assets.',
+  },
+  {
+    kind: 'family',
     id: 'granular-flow',
     title: '@margoengine/physics/granular-flow: Granular runout',
     messages: [],

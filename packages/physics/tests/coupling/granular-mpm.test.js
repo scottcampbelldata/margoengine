@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { TerrainBed, bedVertexAreas, bedVolume } from '../../dist/earth.js';
+import { BED_CHANGE_FIELD, BED_FIELD, TerrainBed, bedSurface, bedVertexAreas, bedVolume } from '../../dist/earth.js';
 import { SWIM_WAKE_FIELD, SwimSolver } from '../../dist/life.js';
 import { GRANULAR_MPM_LAYOUT, GRANULAR_MPM_WORDS, GranularMpmSolver } from '../../dist/granular-mpm.js';
 import { PhysicsWorld, regionWords, worldMemory } from '../../dist/world.js';
@@ -61,6 +61,45 @@ test('isolated sparse material points follow the exact free-fall clock and conse
   assert.equal(regionWords(world.memory, port.region).length, initial.length * GRANULAR_MPM_WORDS);
 });
 
+test('a thousand disjoint stencils conserve their masses over two seconds and replay exactly', async () => {
+  const gravity = [0, -0.21875, 0];
+  const points = Array.from({ length: 1024 }, (_, index) => ({
+    position: [
+      32 * ((index % 8) - 4) + 0.03125,
+      24 * ((Math.floor(index / 8) % 8) - 4) + 0.09375,
+      48 * (Math.floor(index / 64) - 8) + 0.15625,
+    ],
+    volume: (16 + (index % 7)) / 65536,
+    velocity: [0.125, 0.0625, -0.09375],
+  }));
+  const level = 1;
+  const dt = 1 / (rate.num * 2 ** level);
+  const frame = 120;
+  const duration = frame / rate.num;
+  const tolerance = 16 * Number.EPSILON * (duration / dt);
+  const { solver, world } = await attach(points, { spacing: 0.5, rate: level, materials: [{ young: 1000 }] }, gravity);
+  world.advance(37);
+  const checkpoint = world.takeSnapshot();
+  assert.equal(solver.activeNodes, 27 * points.length);
+  world.advance(frame);
+  assert.equal(solver.activeNodes, 27 * points.length);
+  for (const [index, initial] of points.entries()) {
+    const point = solver.sample(index);
+    assert.equal(point.mass, 1600 * initial.volume);
+    assert.equal(point.referenceVolume, initial.volume);
+    for (let axis = 0; axis < 3; axis++) {
+      const position =
+        initial.position[axis] + initial.velocity[axis] * duration + 0.5 * gravity[axis] * duration * (duration + dt);
+      near(point.position[axis], position, tolerance * Math.max(1, Math.abs(initial.position[axis])));
+      near(point.velocity[axis], initial.velocity[axis] + gravity[axis] * duration, tolerance);
+    }
+  }
+  const accepted = world.takeSnapshot();
+  world.restoreSnapshot(checkpoint.bytes);
+  world.advance(frame);
+  assertSnapshot(world, accepted);
+});
+
 test('material points contact the live inclined terrain without losing mass and replay on both memories', async () => {
   const points = block([-0.1, 0.3, -0.08], 0.04, [6, 4, 5]);
   const ground = 0.09;
@@ -98,10 +137,31 @@ test('material points contact the live inclined terrain without losing mass and 
 
 test('material setup refuses unstable clock and out-of-range point indices with direct fixes', async () => {
   const point = { position: zero, volume: 0.001 };
-  await assert.rejects(attach([point], { spacing: 0.01, rate: 0 }), /satisfy the elastic CFL bound/);
-  await assert.rejects(attach([{ ...point, material: 1 }]), /Choose an existing material table index/);
-  const { solver } = await attach([point]);
-  assert.throws(() => solver.sample(1), /Choose an existing granular point index/);
+  const stateError = { name: 'MargoError', code: 'state' };
+  await assert.rejects(attach([point], { spacing: 0.01, rate: 0 }), {
+    ...stateError,
+    message: /satisfy the elastic CFL bound.*#granular-mpm/,
+  });
+  await assert.rejects(attach([{ ...point, material: 1 }]), {
+    ...stateError,
+    message: /Choose an existing material table index.*#granular-mpm/,
+  });
+  const missingCoordinate = Array(3);
+  missingCoordinate[0] = 0;
+  missingCoordinate[2] = 0;
+  const solver = await GranularMpmSolver.load();
+  const world = new PhysicsWorld({ rate, gravity: zero, memory: worldMemory(false) });
+  assert.throws(() => world.add(solver, { points: [{ ...point, position: missingCoordinate }] }), {
+    ...stateError,
+    message: /Pass three finite vector coordinates.*#granular-mpm/,
+  });
+  world.add(solver, { points: [point] });
+  world.advance(1);
+  assert.deepEqual(solver.sample(0).position, zero);
+  assert.throws(() => solver.sample(1), {
+    ...stateError,
+    message: /Choose an existing granular point index.*#granular-mpm/,
+  });
 });
 
 test('Drucker–Prager removes conditioned shear while preserving compressed volume', async () => {
@@ -286,6 +346,159 @@ test('the material layer produces an exact, conserved translation of persistent 
   world.restoreSnapshot(snapshot.bytes);
   world.advance(frame);
   assert.equal(world.hash(), hash);
+});
+
+const freeDrift = { position: [0.31, 1.16, -0.19], velocity: [0.5, 0, 0], volume: 0.03 };
+
+async function terrainTrial(shared, beforeSample, cell = zero) {
+  const world = new PhysicsWorld({ rate, gravity: zero, memory: worldMemory(shared) });
+  const shape = { columns: 2, rows: 2, width: 2, depth: 2, centre: [0, 0] };
+  const support = bedSurface(shape, new Float64Array(9).fill(0.125));
+  const sample = support.sample.bind(support);
+  let samples = 0;
+  support.sample = (x, z, out) => {
+    const value = sample(x, z, out);
+    beforeSample?.(++samples, world.memory, value);
+    return value;
+  };
+  const receiver = new TerrainBed();
+  const sand = await GranularMpmSolver.load({ projectBed: true });
+  world.add(receiver, { ...shape, elevations: () => 0.2, bedrock: () => 0.2 }, cell);
+  const bed = receiver.bed;
+  Object.defineProperty(support, 'cell', { get: () => world.cellOf(receiver.id) });
+  world.add(
+    sand,
+    {
+      points: [{ position: [-0.31, 0.21, 0.19], velocity: [0.5, -0.4, 0], volume: 0.012 }, freeDrift],
+      bed: support,
+      bedSurface: bed,
+      spacing: 0.25,
+      rate: 0,
+      materials: [{ young: 1000 }],
+    },
+    cell,
+  );
+  world.couple([sand.id, receiver.id], 'staggered');
+  return { sand, receiver, bed, world };
+}
+
+function assertSnapshot(world, expected, message) {
+  const actual = world.takeSnapshot();
+  assert.equal(actual.hash, expected.hash, message);
+  assert.deepEqual(actual.bytes, expected.bytes);
+}
+
+test('a late bed sample refusal preserves unseeded and previously accepted layer state for retry', async () => {
+  const fault = new Error('injected bed sample refusal');
+  for (const shared of [false, true]) {
+    let failAt = 2;
+    let samples = 0;
+    const subject = await terrainTrial(shared, (count) => {
+      samples = count;
+      if (count === failAt) throw fault;
+    });
+    const control = await terrainTrial(shared);
+    const step = ({ sand }, tick) =>
+      sand.step({ tick, level: 0, seed: 1, inputs: new Map(), cell: zero }, 1 / rate.num);
+    const checkRefusal = (tick) => {
+      const accepted = subject.world.takeSnapshot();
+      const work = subject.sand.activeNodes;
+      const refused = subject.receiver.refusedVolume();
+      const volume = subject.receiver.volume();
+      assert.throws(
+        () => step(subject, tick),
+        (error) => error === fault,
+      );
+      assert.equal(samples, failAt);
+      assertSnapshot(subject.world, accepted, 'a rejected step changed accepted bytes');
+      assert.equal(subject.sand.activeNodes, work);
+      assert.equal(subject.receiver.refusedVolume(), refused);
+      assert.equal(subject.receiver.volume(), volume);
+      step(subject, tick);
+      step(control, tick);
+      assertSnapshot(subject.world, control.world.takeSnapshot(), 'the retry differs from a clean step');
+    };
+    checkRefusal(0);
+    for (const { world } of [subject, control]) world.advance(1);
+    assert.equal(subject.sand.activeNodes, 54);
+    assert.ok(subject.receiver.refusedVolume() > 0);
+    // The free point translates a triangular weight by its x drift in the unit-width cell.
+    const uplift = subject.receiver.elevations()[7] - 0.2;
+    const delivered = (freeDrift.volume * freeDrift.velocity[0]) / rate.num;
+    near(uplift * bedVertexAreas(subject.bed)[7], delivered, 4 * Number.EPSILON);
+    assertSnapshot(subject.world, control.world.takeSnapshot());
+    failAt = samples + 2;
+    checkRefusal(1);
+  }
+});
+
+test('growing plain memory inside bed sampling preserves coordinates and terrain contact', async () => {
+  let grew = false;
+  const subject = await terrainTrial(false, (count, memory) => {
+    if (count !== 2) return;
+    memory.grow(1);
+    grew = true;
+  });
+  const control = await terrainTrial(false);
+  control.world.advance(1);
+  subject.world.advance(1);
+  assert.ok(grew);
+  assert.equal(subject.sand.activeNodes, 54);
+  assert.ok(control.sand.sample(0).velocity[1] > -0.4, 'the control must contact the raised support');
+  assert.deepEqual(subject.sand.sample(0), control.sand.sample(0));
+  assertSnapshot(subject.world, control.world.takeSnapshot());
+});
+
+test('a nonfinite live-bed elevation refuses the step with a coded repair', async () => {
+  const { sand, world } = await terrainTrial(false, (count, _memory, sample) => {
+    if (count === 2) sample.elevation = Number.NaN;
+  });
+  const checkpoint = world.takeSnapshot();
+  assert.throws(() => sand.step({ tick: 0, level: 0, seed: 1, inputs: new Map(), cell: zero }, 1 / rate.num), {
+    name: 'MargoError',
+    code: 'state',
+    message: /ground elevation.*#granular-mpm/,
+  });
+  assertSnapshot(world, checkpoint);
+});
+
+test('material points and the retained receiving bed stay aligned through signed shifts and restore', async () => {
+  const first = [-211, 19, -48];
+  const delta = [37, -11, 52];
+  const shifted = [-248, 30, -100];
+  const { sand, receiver, bed, world } = await terrainTrial(false, undefined, first);
+  const control = await terrainTrial(false, undefined, first);
+  const cellIs = (cell) => {
+    assert.deepEqual(world.fields.port(sand.field.name).cell, cell);
+    assert.deepEqual(world.fields.port(BED_FIELD.name).cell, cell);
+    assert.deepEqual(bed.cell, cell);
+    assert.deepEqual(receiver.grid.cell, cell);
+    for (const field of [sand.field, BED_CHANGE_FIELD])
+      assert.deepEqual(sand.exportPorts(world.tick).find((port) => port.field === field.name).cell, cell);
+    assert.deepEqual(receiver.exportPorts(world.tick).find((port) => port.field === BED_FIELD.name).cell, cell);
+  };
+  cellIs(first);
+  world.advance(1);
+  assert.ok(sand.sample(0).velocity[1] > -0.4);
+  const checkpoint = world.takeSnapshot();
+  const sample = sand.sample(0);
+  world.shiftOrigin(delta);
+  cellIs(shifted);
+  assert.deepEqual(sand.sample(0), sample);
+  world.advance(13);
+  const accepted = world.takeSnapshot();
+  control.world.advance(13);
+  assert.deepEqual(sand.sample(0), control.sand.sample(0));
+  assert.deepEqual(sand.sample(1), control.sand.sample(1));
+  assert.deepEqual(receiver.elevations(), control.receiver.elevations());
+  assert.equal(receiver.refusedVolume(), control.receiver.refusedVolume());
+  assert.ok(receiver.refusedVolume() > 0);
+  world.restoreSnapshot(checkpoint.bytes);
+  cellIs(first);
+  assert.deepEqual(sand.sample(0), sample);
+  world.shiftOrigin(delta);
+  world.advance(13);
+  assertSnapshot(world, accepted);
 });
 
 test('BB-7 the ray wake moves the granular layer and leaves a replayable bed imprint', async () => {
