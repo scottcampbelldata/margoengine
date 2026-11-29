@@ -916,6 +916,18 @@ A. I. Gmel, E. H. Haraldsdóttir, F. M. Serra Bragança, A. M. Cruz and M. A. We
 - **Taken:** the three measured series of stretch against nominal stress (uniaxial, equibiaxial, pure shear; 14 points
   each), as `packages/physics/tests/data/treloar-1944.json`. Data only; no code.
 
+## Diani, Gilormini and Agbobada (2014) polymer ball bounce measurements
+
+- **Source:** J. Diani, P. Gilormini and G. Agbobada, "Experimental study and numerical simulation of the vertical
+  bounce of a polymer ball over a wide temperature range", Journal of Materials Science 49(5) (2014) 2154-2163,
+  https://doi.org/10.1007/s10853-013-7908-2, author version https://hal.science/hal-00929914.
+- **Licence:** the author version carries no licence; the measurements are facts reported in the paper, taken as data
+  under the project's measured-data rule and credited here.
+- **Taken:** Table 1 (the 40 relaxation times and shear moduli of the DMA Prony series at 64 C), the WLF constants,
+  the relaxed shear and bulk moduli, density, ball diameter and impact speed (sections 2 and 3), and Fig. 8's 20
+  measured restitutions (centres and half error bars) and 15 finite element restitutions, read from the figure's
+  vector paths, as `packages/physics/tests/data/diani-2014-bounce.json`. Data only; no code.
+
 ## Allen and Allen (2022) basketball restitution measurements
 
 - **Source:** Andrew Allen and Jonathan Allen, "Modeling the bounce of a gas-filled ball", arXiv:2202.03034v2 (2022),
