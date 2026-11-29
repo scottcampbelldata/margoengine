@@ -619,7 +619,8 @@ Under shadows it is on by default for leaf cards: a double-sided material whose 
 true` for leaves that are modelled rather than cut out (the biome forests do so for their shrubs, ferns and palm
 fronds), `false` to turn it off, or three numbers 0 to 4 for another leaf. The default T, [1.0909, 1.1726, 0] in linear
 RGB, is the measured one of green sycamore maple leaves (ANGERS Leaf Optical Properties Database, 2003; the values grass
-blades use), so conifer needles take a broadleaf's value too; pass your own for a species you have measured. Sky light
+blades use); pass your own for another leaf. `@margoengine/procedural`'s `CONIFER_SPECIES[species].transmittance` holds
+measured needle values by genus (Hovi and Rautiainen 2022), which the biome forests pass for their conifers. Sky light
 through a leaf is not modelled.
 
 ```ts

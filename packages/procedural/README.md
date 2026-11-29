@@ -1524,6 +1524,15 @@ and close at the top of an old tree (cedar spirals, its branches sweep down and 
 deep as the species' bark (thick plated larch and furrowed Douglas-fir, thin white pine) and the butt flares (cedar's
 buttress most).
 
+`CONIFER_SPECIES[species].transmittance` is the sunlight through a needle, its transmittance over its reflectance in
+linear RGB, as `@margoengine/scatter`'s `leafTransmission` takes it (the biome forests pass it): the measured mean of
+the species' genus from Hovi and Rautiainen, "Leaf and needle spectra for 25 boreal tree species" (Mendeley Data, 2022,
+CC BY 4.0; Silva Fennica 51(4), 2017), integrated under D65 from the A-side needle spectra of July to mid September.
+Pines 0.454, 0.497, 0.258; larches 1.133, 1.030, 0.795; Douglas-fir 0.882, 0.866, 0.290; firs 0.559, 0.613, 0.262
+(a sycamore maple leaf: 1.091, 1.173, 0). The cedar has none: the data set holds no Thuja, so it keeps Scatter's
+broad-leaf default. The genus means stand in for the western species (Scots, jack and lodgepole pine for western white
+pine; Siberian, Dahurian and tamarack larch for western larch; balsam and Siberian fir for grand fir).
+
 - `coniferForm(species, {age, height, basalArea})` (also in `/conifer-species`, a small data entry): `{height, dbh,
   crownRatio, crownLength, crownBase, crownWidth, whorlSpacing, barkThickness}` in metres. `age` is years or
   `'sapling'` (15), `'pole'` (40), `'mature'` (100, the default) or `'old'` (250).

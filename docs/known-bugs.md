@@ -249,8 +249,10 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   and 159 on, in a wall's shadow 63 both ways, seen from the sun's side 145 both ways.
 - **Regression test:** `packages/scatter/test/leaf-transmission.test.js`; on a real GPU, both backends,
   `packages/scatter/test/leaf-light.browser.mjs`.
-- **Open weak spots:** conifer needles take the broadleaf transmittance, so the film's firs turn a warmer, lighter green
-  than a subalpine fir's. The frames above were drawn by the shading normal, before KB-SCATTER-LEAFFACE1.
+- **Open weak spots:** fixed 2026-11-29 for four of the five biome conifers: they pass their genus's measured needle
+  transmittance (Hovi and Rautiainen 2022; firs 0.56, 0.61, 0.26 against the maple's 1.09, 1.17, 0); the cedar keeps
+  the broad-leaf value (no Thuja in the data). Conifers take no `crownLight` yet: with the sun behind a Douglas-fir
+  stand the leaf light still lowers crown texture from 0.0484 (off) to 0.0438 (lane look harness). The frames above were drawn by the shading normal, before KB-SCATTER-LEAFFACE1.
 
 ### Fixed 2026-11-29: with the sun behind the trees, leaf light flattened a shadowed forest's crowns (KB-SCATTER-LEAFBACKLIT1, scatter)
 

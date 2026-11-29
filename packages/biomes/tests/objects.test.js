@@ -516,6 +516,10 @@ test('conifer species keys draw their species meshes, imposters in the far ring,
   );
   assert.ok(firNeedles.options.wind && firBark.options.wind, 'needles and stems take the wind');
   assert.ok(larchNeedles.options.textures && larchBark.options.wind);
+  // Needles pass their genus's measured sunlight (Hovi and Rautiainen 2022), not a broad leaf's.
+  assert.deepEqual(firNeedles.options.leafTransmission, conifers.CONIFER_SPECIES['douglas-fir'].transmittance);
+  assert.deepEqual(larchNeedles.options.leafTransmission, conifers.CONIFER_SPECIES['western-larch'].transmittance);
+  assert.equal(firBark.options.leafTransmission, undefined, 'bark passes none');
   assert.equal(deadBark.options.textures, undefined, 'a burnt tree is a bare stem');
   assert.ok(
     Array.from(deadBark.options.material.data.slice(0, 3)).every((v) => v < 0.05),

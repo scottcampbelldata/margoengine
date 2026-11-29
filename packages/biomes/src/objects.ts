@@ -549,6 +549,8 @@ function partsOf(
     // draws white: its needle colour is in its image (solid for the nearer rings, the baked cut-out for the cards).
     const levels = conifers.coniferLevels(conifer.species, { age: conifer.age, condition: conifer.condition }),
       bark = conifer.condition === 'burnt' ? CHAR : conifers.CONIFER_SPECIES[conifer.species].bark,
+      // Sunlight through its needles: its genus's measured value, else scatter's broad-leaf default (the cedar).
+      through = conifers.CONIFER_SPECIES[conifer.species].transmittance,
       all = (list: readonly [Data, Data, Data]) => list.map(make) as unknown as [Geometry, Geometry, Geometry];
     return [
       { geometry: all(levels.trunk), color: bark, kind: 'bark' },
@@ -559,6 +561,7 @@ function partsOf(
               color: [1, 1, 1] as const,
               kind: 'foliage' as const,
               textures: levels.textures,
+              ...(through ? { leafTransmission: through } : {}),
             },
           ]
         : []),

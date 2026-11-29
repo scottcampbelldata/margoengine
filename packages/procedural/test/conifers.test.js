@@ -231,3 +231,38 @@ test('keys, forms and errors', () => {
     b = generateConiferMesh('western-red-cedar', { seed: 5 });
   assert.deepEqual(a.canopy.positions, b.canopy.positions);
 });
+
+// Light through needles (2026-11-29): every conifer took a sycamore maple leaf's transmittance, though a needle is
+// several times thicker than a broad leaf. Each species now holds its genus's measured value, transmittance over
+// reflectance in linear RGB, integrated here again from the Hovi and Rautiainen 2022 genus means.
+test('a conifer passes the sunlight its genus measured through needles, the cedar none of its own', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const { SpectralIntegrator } = await import('@margoengine/optics/spectrum');
+  const { groups } = JSON.parse(await readFile(new URL('./fixtures/needle-spectra.json', import.meta.url), 'utf8'));
+  const integrator = new SpectralIntegrator();
+  const colour = (spectrum) =>
+    integrator.color((nm) => {
+      const x = (Math.min(780, Math.max(380, nm)) - 380) / 10,
+        i = Math.min(39, Math.floor(x));
+      return spectrum[i] + (spectrum[i + 1] - spectrum[i]) * (x - i);
+    });
+  const genus = { 'western-white-pine': 'pine', 'western-larch': 'larch', 'douglas-fir': 'douglasFir', 'grand-fir': 'fir' };
+  for (const id of CONIFER_SPECIES_IDS) {
+    const held = species.CONIFER_SPECIES[id].transmittance;
+    if (!genus[id]) {
+      assert.equal(held, undefined, `${id}: no measured needle of its own`);
+      continue;
+    }
+    const { reflectance, transmittance } = groups[genus[id]],
+      r = colour(reflectance),
+      t = colour(transmittance).map((v) => Math.max(v, 0)),
+      measured = t.map((v, i) => v / r[i]);
+    assert.ok(Object.isFrozen(species.CONIFER_SPECIES[id]));
+    assert.ok(
+      held.every((v, i) => Math.abs(v - measured[i]) <= 1e-3),
+      `${id}: ${held} against ${measured.map((v) => v.toFixed(4))}`,
+    );
+    // A needle passes less than a broad leaf's 1.09, 1.17 in red and green, except the soft deciduous larch.
+    if (id !== 'western-larch') assert.ok(held[0] < 1 && held[1] < 1, `${id}: ${held}`);
+  }
+});

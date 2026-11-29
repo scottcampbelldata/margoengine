@@ -22,6 +22,10 @@
 //   whorled or irregular branching). Height with age follows the Chapman-Richards form (Richards 1959, "A flexible
 //   growth function for empirical use", Journal of Experimental Botany 10(2)), its asymptote under the Wykoff
 //   asymptote; rates are ours, set so dominant heights at 50 and 100 years sit inside the site index ranges of Silvics.
+// - Light through needles: measured needle reflectance and transmittance of the same genera, A. Hovi and M. Rautiainen,
+//   "Leaf and needle spectra for 25 boreal tree species", Mendeley Data V1 (2022), https://doi.org/10.17632/nvgjcn5nsx.1,
+//   CC BY 4.0, described in Hovi, Raitio and Rautiainen, "A spectral analysis of 25 boreal tree species", Silva Fennica
+//   51(4), 7753 (2017); the genus means are in test/fixtures/needle-spectra.json, which the tests integrate again.
 
 /** The five northern Rockies timber conifers. */
 export type ConiferSpecies = 'western-white-pine' | 'western-larch' | 'western-red-cedar' | 'douglas-fir' | 'grand-fir';
@@ -66,6 +70,12 @@ export interface ConiferSpeciesData {
   readonly twist: number;
   /** Needle albedo, linear RGB. */
   readonly needles: readonly [number, number, number];
+  /**
+   * Sunlight through a needle: its transmittance over its reflectance, linear RGB (D65 white, CIE 1931 2 degree), as
+   * `@margoengine/scatter`'s `leafTransmission` takes it. The measured mean of the species' genus (Hovi and Rautiainen
+   * 2022); none for the cedar, whose scale leaves the data set does not hold.
+   */
+  readonly transmittance?: readonly [number, number, number];
   /** Bark albedo, linear RGB. */
   readonly bark: readonly [number, number, number];
   /** Leader droops (cedar's nodding leader). */
@@ -97,6 +107,8 @@ export const CONIFER_SPECIES: Readonly<Record<ConiferSpecies, ConiferSpeciesData
     ridges: 16,
     twist: 0,
     needles: [0.045, 0.12, 0.1] as const,
+    // Measured pines (Pinus sylvestris, banksiana, contorta).
+    transmittance: [0.4538, 0.4972, 0.2584] as const,
     bark: [0.2, 0.19, 0.18] as const,
     noddingLeader: false,
   }),
@@ -119,6 +131,8 @@ export const CONIFER_SPECIES: Readonly<Record<ConiferSpecies, ConiferSpeciesData
     ridges: 11,
     twist: 0,
     needles: [0.09, 0.2, 0.05] as const,
+    // Measured larches (Larix sibirica, gmelinii, laricina).
+    transmittance: [1.1331, 1.0301, 0.7953] as const,
     bark: [0.27, 0.12, 0.065] as const,
     noddingLeader: false,
   }),
@@ -163,6 +177,8 @@ export const CONIFER_SPECIES: Readonly<Record<ConiferSpecies, ConiferSpeciesData
     ridges: 9,
     twist: 0,
     needles: [0.035, 0.12, 0.055] as const,
+    // Measured Douglas-fir (Pseudotsuga menziesii).
+    transmittance: [0.8822, 0.866, 0.2899] as const,
     bark: [0.16, 0.1, 0.07] as const,
     noddingLeader: false,
   }),
@@ -185,6 +201,8 @@ export const CONIFER_SPECIES: Readonly<Record<ConiferSpecies, ConiferSpeciesData
     ridges: 8,
     twist: 0,
     needles: [0.03, 0.115, 0.045] as const,
+    // Measured firs (Abies balsamea, sibirica).
+    transmittance: [0.5589, 0.6134, 0.2624] as const,
     bark: [0.24, 0.23, 0.21] as const,
     noddingLeader: false,
   }),

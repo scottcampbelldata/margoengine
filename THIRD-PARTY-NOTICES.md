@@ -397,7 +397,7 @@ the height from R. Larham, "Validation of a Model of the Domino Effect?", arXiv:
 https://arxiv.org/abs/0803.2898 (arXiv's non-exclusive distribution licence). Measured physical data, used with
 attribution; the paper's text is not copied. Never shipped (test data). No program code is included.
 
-## Measured leaf and flower spectra (scatter grass and procedural forbs, 2026-11-28)
+## Measured leaf, needle and flower spectra (scatter grass, procedural forbs and conifers, 2026-11-28 and 2026-11-29)
 
 Measured data copied with credit (Scott, 2026-11-28). No program code is included; only values derived from these files
 ship (the default colours of `@margoengine/scatter/grass` and `@margoengine/procedural/forbs`), and the tests integrate
@@ -414,6 +414,14 @@ the files again.
   Chittka, PLoS ONE 5(12), e14287, 2010, http://www.reflectance.co.uk), open access with this citation; the records
   are from Chittka et al., Vision Research 34, 1489 (1994) and Chittka, J. Theor. Biol. 181, 179 (1996). Retrieved
   2026-11-28.
+- `packages/procedural/test/fixtures/needle-spectra.json`: conifer needle reflectance and transmittance (A side,
+  Savitzky-Golay filtered as published), 380 to 780 nm every 10 nm, means by genus (spruce, pine, fir, Douglas-fir,
+  larch) of the samples measured 1 July to 15 September 2016, from A. Hovi and M. Rautiainen, "Leaf and needle spectra
+  for 25 boreal tree species", Mendeley Data V1 (2022), https://doi.org/10.17632/nvgjcn5nsx.1, CC BY 4.0, described in
+  A. Hovi, P. Raitio and M. Rautiainen, "A spectral analysis of 25 boreal tree species", Silva Fennica 51(4), 7753
+  (2017), https://doi.org/10.14214/sf.7753. Only the means are copied (the source files' SHA-256 are in the fixture);
+  the values derived from them ship as `@margoengine/procedural` `CONIFER_SPECIES[...].transmittance`. Retrieved
+  2026-11-29.
 
 ## Measured material data sets (materials library, 2026-11-28)
 

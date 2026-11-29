@@ -13382,8 +13382,9 @@ leaf's transmitted light is faceted; far from the origin or very close, float32 
 transmittance over reflectance per linear RGB channel (0 to 4; default [1.0909, 1.1726, 0], green sycamore maple leaves,
 ANGERS 2003), the transmitted albedo held to 1 less the albedo. On by default for a double-sided material whose textures
 state an `alphaCutoff` above 0, and for the biome shrubs, ferns and palm fronds; off for closed crown lobes, cone skirts,
-bark and stone. Not modelled: sky light through a leaf, thickness or per-species spectra (conifer needles take the
-broadleaf value), a leaf's own scattering lobe. Under `Shadows` a pixel still makes one lookup, offset toward the sun.
+bark and stone. Conifer needles take their genus's measured value (procedural `CONIFER_SPECIES[...].transmittance`,
+Hovi and Rautiainen 2022; the cedar, not in the data set, keeps the broad-leaf default). Not modelled: sky light through
+a leaf, its thickness, a leaf's own scattering lobe. Under `Shadows` a pixel still makes one lookup, offset toward the sun.
 Occlusion inside a crown finer than the shadow map resolves comes from `crownLight` where a crown gives its numbers
 (the procedural broadleaves): each card takes the lobe or none by the chance its line to the sun is open, through the
 crown envelope and its own foliage mass (KB-SCATTER-LEAFBACKLIT1); conifers, shrubs and single leaves take none. The
