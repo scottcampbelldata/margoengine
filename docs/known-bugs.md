@@ -6,6 +6,18 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-11-29: two physics measurement scripts start a bare python, so the find-python check is red on main (KB-PHYS-BAREPYTHON1, HYDRO-01, SEA-04, physics scripts)
+
+- **Repro:** `node --test --test-name-pattern="hard-coded python" tests/find-python.test.js` on main (e3e7982af9)
+  fails: the check lists `packages/physics/scripts/hydro01-shallow-measured.mjs` (line 73) and
+  `packages/physics/scripts/sea04-rain-propagation-measured.mjs` (line 74).
+- **Cause:** both scripts, from 8d08de9d04, start Python as `process.env.PYTHON ?? 'python'`. macOS has only
+  `python3` and Windows may answer with the Store alias, so the scripts fail there; the check exists for that
+  (2026-11-09, cornell-box.test.js).
+- **Fix (owner: Codex, HYDRO-01 and SEA-04):** start Python through `findPython()` from
+  `scripts/support/find-python.mjs` (with `modules` if the panel reader needs one), keeping `PYTHON` as an
+  override. The scripts are left to their owner; the existing test is the regression test.
+
 ### Fixed 2026-11-29: a broadleaf card carried both windings on one set of vertices, and most cards showed their normal turned away (KB-PROCEDURAL-WINDING1, procedural)
 
 - **Seen:** whole-scene frames of the temperate meadow (KB-PROCEDURAL-OAKIMPOSTER1, lighting gap): near crowns full of
