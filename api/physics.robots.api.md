@@ -1588,6 +1588,10 @@ class PhysicsJoint {
     } | null;
     setMotor(motor: MotorOptions): this;
     axisLimits(dof: JointDof): [number, number] | null;
+    get coupled(): {
+        axes: JointDof[];
+        range: [number, number];
+    } | null;
     setRotationMotor(rotation: Quat, motor?: RotationMotorOptions): this;
     setDamping(coefficient: number): this;
     setFriction(maxForce: number): this;

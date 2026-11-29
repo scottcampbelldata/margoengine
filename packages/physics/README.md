@@ -12356,7 +12356,7 @@ its frame on body B:
 | `prismatic` (slider) | `linX` | `limits` | `motor` |
 | `pinSlot` | `linX`, `angX` | `slideLimits`, `turnLimits` | `slideMotor`, `turnMotor` |
 | `rope` | `linX`, the distance | `length` (the greatest); a least one with `setAxisLimits('linX', min, max)` | `motor`, a winch |
-| `spring` | `linX`, the distance | `minLength`, `maxLength`, hard stops | the spring itself (`restLength`, `stiffness`, `damping`) |
+| `spring` | `linX`, the distance | `minLength`, `maxLength`, hard stops | the spring itself (`restLength`, `stiffness`, `damping`), set anew or made a winch by `setAxisMotor('linX', ...)` |
 | `generic` (six axes) | what `locked` leaves | `limits`, per axis; `coupled` axes share one | `motors`, per axis |
 | `motor` | all six, as springs to a pose | caps `maxForce`, `maxTorque` | `linearOffset`, `angularOffset` |
 
@@ -12369,8 +12369,9 @@ not lock (`linX`, `linY`, `linZ`, `angX`, `angY`, `angZ`; a rope's and a spring'
 `joint.axisLimits(dof)` reads a limit back (`null` for none), and `joint.clearAxisLimits(dof)` takes it away again
 (`joint.clearLimits()` on a hinge or a slider; a rope's length is its limit and stays). A motor drives toward `targetVelocity`, or as a spring
 toward `targetPosition` (`stiffness` and `damping`, or `frequency` and `dampingRatio`), capped at `maxForce` (N or N m).
-`setLimits` and `setMotor` are the same calls for a joint with one free axis (a hinge, a slider, a rope's winch). A spring
-takes no motor on its distance, which the spring drives, and a ball joint with axis limits takes no rotation motor, which
+`setLimits` and `setMotor` are the same calls for a joint with one free axis (a hinge, a slider, a rope's winch). On a spring,
+`setAxisMotor('linX', motor)` sets the spring anew: `targetPosition` is its rest length, `maxForce` caps its pull and a
+`targetVelocity` makes it a winch. A ball joint with axis limits takes no rotation motor, which
 would move the frame its limits measure from: a cone holds both. `breakForce` and `breakTorque` break a joint (see
 "Breaking joints"), and `contactsEnabled` (default false) lets the two bodies it holds collide; set it later with
 `joint.contactsEnabled = true`. Bad input throws a `MargoError` (code `unsupported`, or `state` for a removed joint) whose
@@ -12378,7 +12379,9 @@ message names the fix and links to [margoengine.com/errors#physics-joints](https
 
 Debug view: `physics.debugRender({ jointFrames: true })` adds, for each joint, frame A's axes at anchor A (red x, green y,
 blue z, `style.jointFrameLength` metres, default 0.25) and frame B's at anchor B, and in gold (`style.jointLimit`) an arc
-from min to max for each limited turn, a bar for each limited slide, a cone's swing rim, and a cross at each distance stop.
+from min to max for each limited turn, a bar for each limited slide, a cone's swing rim, a cross at each distance stop, and a generic joint's shared
+(`coupled`) limit as the circle of each stop across its sliding axes or the swing's round rim; `joint.coupled` reads
+those axes and their limit back.
 Draw the lines with `@margoengine/lines`, as the other debug lines.
 
 What it does not do (`docs/limits.md`): limits on a ball joint's three turns are on the parts of its rotation vector, which

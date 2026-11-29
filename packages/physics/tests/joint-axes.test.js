@@ -85,10 +85,6 @@ test('a spring stops at its least and greatest length, and between them it is a 
   physics.addJoint(up, strut, { type: 'spring', restLength: 0, stiffness: 1000, minLength: 0.4 });
   for (let i = 0; i < 120; i++) physics.step();
   near(distance(strut.position, up.position), 0.4, 5e-3, 'held at its least length against a spring that pulls it in');
-  assert.throws(() => spring.setAxisMotor('linX', { targetVelocity: 1 }), {
-    code: 'unsupported',
-    message: /spring itself/,
-  });
   assert.throws(() => spring.setAxisLimits('linY', 0, 1), { code: 'unsupported', message: /linX/ });
   assert.throws(() => spring.setAxisLimits('linX', -1, 1), { code: 'unsupported', message: /from 0 up/ });
   assert.throws(
@@ -317,5 +313,82 @@ test('a limit taken away frees its axis again: a hinge, a ball joint turn, a spr
   near(rope.axisLimits('linX')[1], 1, 1e-7, 'the rope keeps its length');
   socket.remove();
   assert.throws(() => socket.clearAxisLimits('angX'), { code: 'state' });
+  physics.dispose();
+});
+
+test("a motor on a spring's distance sets the spring anew: a new rest length and rate, or a winch", () => {
+  // 10 kg on 100 N/m hangs at 1 + 0.981 m. Set anew to rest 0.5 m and 200 N/m it hangs at 0.5 + 98.1 / 200 = 0.9905 m.
+  const physics = new Physics(null, { gravity: [0, -9.81, 0] }),
+    hook = physics.addBody(null, { type: 'fixed', colliders: [] }),
+    weight = physics.addBody(null, { position: [0, -1, 0], colliders: { shape: 'sphere', radius: 0.1, mass: 10 } }),
+    spring = physics.addJoint(hook, weight, { type: 'spring', restLength: 1, stiffness: 100, damping: 20 });
+  for (let i = 0; i < 600; i++) physics.step();
+  near(-weight.position[1], 1.981, 0.01, 'the spring as made');
+  assert.equal(
+    spring.setAxisMotor('linX', { targetPosition: 0.5, stiffness: 200, damping: 60, model: 'force' }),
+    spring,
+  );
+  for (let i = 0; i < 600; i++) physics.step();
+  near(-weight.position[1], 0.9905, 0.01, 'it hangs at the new rest length plus m g / k');
+  // A winch: the distance grows at 0.5 m/s, so 60 steps of 1/60 s pay out 0.5 m.
+  const before = -weight.position[1];
+  spring.setAxisMotor('linX', { targetVelocity: 0.5, damping: 1e5, model: 'force' });
+  for (let i = 0; i < 60; i++) physics.step();
+  near(-weight.position[1] - before, 0.5, 0.01, 'the winch pays out at its speed');
+  assert.throws(() => spring.setAxisMotor('linX', { targetPosition: -1 }), {
+    code: 'unsupported',
+    message: /rest length is a distance/,
+  });
+  assert.throws(() => spring.setAxisMotor('linY', { targetVelocity: 1 }), { code: 'unsupported', message: /linX/ });
+  physics.dispose();
+});
+
+test('the joint debug view draws axes that share one limit as their circle or the swing rim', () => {
+  const physics = new Physics(null, { gravity: [0, 0, 0] }),
+    post = physics.addBody(null, { type: 'fixed', position: [0, 2, 0], colliders: [] }),
+    rod = physics.addBody(null, { position: [0, 2, 0], colliders: { shape: 'sphere', radius: 0.1 } }),
+    slot = physics.addJoint(post, rod, {
+      type: 'generic',
+      locked: ['linX', 'angX', 'angY', 'angZ'],
+      coupled: ['linY', 'linZ'],
+      limits: { linY: [0, 0.5] },
+    });
+  assert.deepEqual(slot.coupled, { axes: ['linY', 'linZ'], range: [0, 0.5] });
+  const gold = () => {
+    const lines = physics.debugRender({ colliders: false, contacts: false, jointFrames: true }),
+      out = [];
+    for (let i = 0; i < lines.vertices.length; i += 6) {
+      const c = (i / 3) * 4;
+      if (Math.abs(lines.colors[c] - 1) < 1e-6 && Math.abs(lines.colors[c + 1] - 0.8) < 1e-6)
+        out.push([[...lines.vertices.subarray(i, i + 3)], [...lines.vertices.subarray(i + 3, i + 6)]]);
+    }
+    return out;
+  };
+  const anchor = [0, 2, 0],
+    circle = gold();
+  assert.equal(circle.length, 24, 'one circle of 24 segments, no bar along linY alone');
+  for (const end of circle.flat()) {
+    near(distance(end, anchor), 0.5, 1e-5, 'on the circle of the shared limit');
+    near(end[0], 0, 1e-6, 'across frame A x, in the plane of linY and linZ');
+  }
+  slot.clearAxisLimits('linY');
+  assert.equal(slot.coupled, null);
+  assert.equal(gold().length, 0, 'nothing drawn once the limit is gone');
+  slot.remove();
+
+  // A swing of 0.4 rad shared by angY and angZ: a rim at 0.8 of the frame length (0.2 m), 0.4 rad from frame A's x.
+  const swing = physics.addJoint(post, rod, {
+    type: 'generic',
+    locked: ['linX', 'linY', 'linZ'],
+    coupled: ['angY', 'angZ'],
+    limits: { angY: [0, 0.4] },
+  });
+  near(swing.coupled.range[1], 0.4, 1e-7, 'the swing reads back');
+  const rim = gold().filter(([a, b]) => distance(a, anchor) > 1e-6 && distance(b, anchor) > 1e-6);
+  assert.equal(rim.length, 24, 'a rim of 24 segments');
+  for (const end of rim.flat()) {
+    near(distance(end, anchor), 0.2, 1e-5, 'rim radius');
+    near(Math.acos((end[0] - anchor[0]) / 0.2), 0.4, 1e-4, 'at the swing angle from frame A x');
+  }
   physics.dispose();
 });

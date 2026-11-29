@@ -629,6 +629,28 @@ export class PhysicsJoint {
     return [min === -Infinity && flags & JOINT_DISTANCE ? 0 : min, columns[`jointMax${axis}`][row]];
   }
   /**
+   * A generic joint's axes that share one limit (its `coupled` option) and that limit: the distance `[min, max]` in metres
+   * across the sliding axes, or `[0, max]` radians of swing for angY and angZ. Null on any other joint, and once
+   * {@link PhysicsJoint.clearAxisLimits} has taken the limit away.
+   */
+  get coupled(): { axes: JointDof[]; range: [number, number] } | null {
+    if (this.removed || this.type !== 'generic') return null;
+    const { row } = this,
+      columns = this.owner.kernel.columns,
+      flags = columns.jointFlags[row],
+      mask = columns.jointCouple[row];
+    if (mask) {
+      const axes = DOFS.filter((_, k) => mask & (1 << k)),
+        first = DOFS.indexOf(axes[0]!);
+      if (!(flags & (JOINT_LIMIT << first))) return null;
+      const min = columns[`jointMin${first}`][row];
+      return { axes, range: [min === -Infinity ? 0 : min, columns[`jointMax${first}`][row]] };
+    }
+    return flags & JOINT_CONE && flags & (JOINT_LIMIT << SWING)
+      ? { axes: ['angY', 'angZ'], range: [0, columns[`jointMin${ELLIPSE}`][row]] }
+      : null;
+  }
+  /**
    * A spherical joint's spring toward `rotation`, a unit quaternion [x, y, z, w] of `bodyB` in the frame of `bodyA`. The
    * joint's frame on `bodyA` moves onto the target and three motors drive the turn left to 0, so it reads true near half a
    * turn, where the vector part of a rotation no longer tells rotations apart. `targetVelocity` is the target's own spin,
@@ -849,16 +871,17 @@ export class PhysicsJoint {
   }
   /**
    * A motor on one axis the joint does not lock, toward `targetVelocity` or as a spring toward `targetPosition`, capped at
-   * `maxForce`; its target is in the same measure as {@link PhysicsJoint.setAxisLimits}. Works on every joint with a free axis
-   * but a spring, whose distance the spring itself drives.
-   * @throws MargoError (`unsupported`) for an unknown or locked axis, a spring, or a motor that is not finite.
+   * `maxForce`; its target is in the same measure as {@link PhysicsJoint.setAxisLimits}. Works on every joint with a free axis.
+   * A spring's distance (linX) is the spring's own motor, so on a spring this sets it anew: `targetPosition` is its rest
+   * length, `stiffness` and `damping` its rates in `model`'s units, `maxForce` caps its pull, and a `targetVelocity` makes it
+   * a winch that changes the distance at that speed. Its stops stay as they are.
+   * @throws MargoError (`unsupported`) for an unknown or locked axis, a motor that is not finite, and a spring's rest length
+   * below 0.
    */
   setAxisMotor(dof: JointDof, motor: MotorOptions): this {
     const axis = this.free(dof);
-    if (this.type === 'spring')
-      throw jointInput(
-        "A spring's distance is driven by the spring itself; set its restLength and stiffness, or use a rope with a motor.",
-      );
+    if (this.type === 'spring' && motor.targetPosition !== undefined && !(motor.targetPosition >= 0))
+      throw jointInput("A spring's rest length is a distance; pass a targetPosition of 0 or more metres.");
     return this.drive(axis, motor);
   }
   /** Turns the motor off: every axis's, on a spherical or generic joint. */

@@ -216,26 +216,43 @@ function frameLines(out: DebugLineWriter, joint: PhysicsJoint, a: V, b: V, qa: Q
       out.segment(a, point(lo), limit);
       out.segment(a, point(lo + span), limit);
     };
-  const cone = joint.cone;
-  if (cone) {
-    // The swing's edge: frame A's x turned by the rotation vector (0, y cos phi, z sin phi) of the ellipse.
-    const [y, z] = cone.swing,
-      edge = (phi: number): V => {
-        const ry = y * Math.cos(phi),
-          rz = z * Math.sin(phi),
-          angle = Math.hypot(ry, rz),
-          s = Math.sin(angle / 2) / angle,
-          turned = rotate([0, ry * s, rz * s, Math.cos(angle / 2)], UNIT[0]!);
-        return at(a, rotate(fa, turned), radius);
-      };
+  // The swing's edge: frame A's x turned by the rotation vector (0, y cos phi, z sin phi) of the ellipse.
+  const rim = (y: number, z: number): void => {
+    const edge = (phi: number): V => {
+      const ry = y * Math.cos(phi),
+        rz = z * Math.sin(phi),
+        angle = Math.hypot(ry, rz),
+        s = Math.sin(angle / 2) / angle,
+        turned = rotate([0, ry * s, rz * s, Math.cos(angle / 2)], UNIT[0]!);
+      return at(a, rotate(fa, turned), radius);
+    };
     for (let j = 0; j < 24; j++) {
       out.segment(edge(j * 2 * STEP), edge((j + 1) * 2 * STEP), limit);
       if (j % 6 === 0) out.segment(a, edge(j * 2 * STEP), limit);
     }
+  };
+  const cone = joint.cone;
+  if (cone) {
+    rim(cone.swing[0], cone.swing[1]);
     if (cone.twist) arc(0, cone.twist[0], cone.twist[1]);
     return;
   }
+  // Axes that share one limit: the swing's round rim, or a circle of each stop in the plane of each pair of sliding axes.
+  const coupled = joint.coupled;
+  if (coupled?.axes[0] === 'angY') rim(coupled.range[1], coupled.range[1]);
+  else if (coupled) {
+    const slides = coupled.axes.map((dof) => axes[DOF_NAMES.indexOf(dof)]!);
+    for (let i = 0; i < slides.length; i++)
+      for (let j = i + 1; j < slides.length; j++)
+        for (const r of coupled.range)
+          if (r > 0 && Number.isFinite(r))
+            for (let n = 0; n < 24; n++) {
+              const point = (t: number): V => at(at(a, slides[i]!, r * Math.cos(t)), slides[j]!, r * Math.sin(t));
+              out.segment(point(n * 2 * STEP), point((n + 1) * 2 * STEP), limit);
+            }
+  }
   for (let k = 0; k < 6; k++) {
+    if (coupled?.axes.includes(DOF_NAMES[k]!)) continue;
     const range = joint.axisLimits(DOF_NAMES[k]!);
     if (!range) continue;
     if (k >= 3) {
