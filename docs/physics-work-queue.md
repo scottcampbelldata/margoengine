@@ -367,6 +367,9 @@ of the sea against Monahan's 1.84%). `whitecap()` in `packages/water/src/index.t
 train, so the longest trains decide where foam forms, and its edge is a metre wide. Recorded as
 KB-WATER-WHITECAPBANDS1 in `docs/known-bugs.md`; not changed outside SEA-13.
 
+SEA-13 restored the pixel-resolved 11 m and 5 m crest input and conditioned streaks on onset. The
+mixed-sea proof covers both Water backends with the s18 wavelength ensemble and clear-water controls.
+
 ### SEA-02 far sea rows in the Kitty Hawk s18 frame (logged by the rendering lane, 2026-11-26)
 
 From a few tens of metres to the horizon the s18 sea is evenly spaced parallel crest rows. The scene passes four

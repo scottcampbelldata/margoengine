@@ -30,8 +30,21 @@ function differentPixels(spray, sea) {
   return { changed, energy };
 }
 
-try {
-  const setup = await page.evaluate(async () => {
+function movedContribution(before, beforeSea, after, afterSea) {
+  let changed = 0;
+  for (let i = 0; i < before.data.length; i += 4) {
+    for (let channel = i; channel < i + 3; channel++) {
+      if (before.data[channel] - beforeSea.data[channel] !== after.data[channel] - afterSea.data[channel]) {
+        changed++;
+        break;
+      }
+    }
+  }
+  return changed;
+}
+
+const setupShot = (options = {}) =>
+  page.evaluate(async ({ spume = false, legacyDiameter = 0 }) => {
     const [
       { EngineKernel },
       { PhysicsWorld, regionWords },
@@ -97,14 +110,29 @@ try {
     world.add(airborne, {
       capacity: 2048,
       wind,
-      spray: { columns: 12, rows: 12, spacing: 3, centre: [0, 0], releaseHeight, liftVelocity: 1 },
+      spray: { columns: 12, rows: 12, spacing: 3, centre: [0, 0], releaseHeight, liftVelocity: 1, spume },
       bounds: [
         [-40, 0, -40],
         [45, 10, 40],
       ],
     });
     const initial = world.takeSnapshot();
-    const volume = new SeaSprayDensityVolume(airborne, { voxelSize: 0.09, cellSize: world.cellSize });
+    let trackedIds;
+    const source = spume
+      ? {
+          get cell() {
+            return airborne.cell;
+          },
+          readParticles() {
+            // Isolate the large-size bands and, for the moving proof, a single cohort.
+            // The volume receives each parcel's accepted positions, diameters and mass without scaling.
+            return airborne
+              .readParticles()
+              .filter((p) => p.diameter > legacyDiameter && (!trackedIds || trackedIds.has(p.id)));
+          },
+        }
+      : airborne;
+    const volume = new SeaSprayDensityVolume(source, { voxelSize: 0.09, cellSize: world.cellSize });
     const sea = new SpectralSea({ waves: waves.field, seed: 42 });
     const width = 500;
     const height = 282;
@@ -148,7 +176,7 @@ try {
       const foamRows = regionWords(world.memory, port.region);
       let whitecaps = 0;
       for (let i = 1; i < foamRows.length; i += 2) whitecaps += foamRows[i];
-      const parcels = airborne.readParticles();
+      const parcels = source.readParticles();
       const widths = new Set();
       let area = 0;
       let centroid = 0;
@@ -166,6 +194,7 @@ try {
         area,
         x: area ? centroid / area : 0,
         diameters: widths.size,
+        largestDiameter: widths.size ? Math.max(...widths) : 0,
         whitecaps,
         budget: airborne.budget,
       };
@@ -181,7 +210,7 @@ try {
     let saved;
     let frame = 0;
     window.sprayShot = {
-      async at(shotFrame, action) {
+      async at(shotFrame, action, ids) {
         film.frame = shotFrame;
         const goal = Math.max(0, Math.min(stop - start, film.frame - start));
         if (action === 'restore') {
@@ -195,7 +224,9 @@ try {
         frame = goal;
         sea.refresh();
         water.setTime(world.time);
+        trackedIds = ids && new Set(ids);
         volume.update(airborne.cell);
+        fog.options.volumes = action === 'sea' ? undefined : volume;
         fog.options.enabled = true;
         fog.resetTime();
         const report = receipt();
@@ -247,9 +278,12 @@ try {
       },
     };
     return { start, checkpoint, stop, releaseHeight, profile };
-  });
+  }, options);
 
-  const render = (frame, action) => page.evaluate(([f, a]) => window.sprayShot.at(f, a), [frame, action]);
+try {
+  const setup = await setupShot();
+  const render = (frame, action, ids) =>
+    page.evaluate(([f, a, i]) => window.sprayShot.at(f, a, i), [frame, action, ids]);
   const optical = () => page.evaluate(() => window.sprayShot.readOpticalDepth());
   const clear = await render(0);
   const clearPixels = await capture('clear');
@@ -311,6 +345,45 @@ try {
   );
   console.log(
     `  ${backend} coastal spray: ${end.parcels.length} accepted parcels, ${tracked.length} tracked ${meanTrack.toFixed(2)} m downwind, ${end.area.toExponential(4)} m² optical area, ${present.active} optical columns (peak ${present.peak.toExponential(3)}), ${pixels.changed} affected pixels, replay ${end.hash}`,
+  );
+
+  const spume = await setupShot({ spume: true, legacyDiameter: end.largestDiameter });
+  const earlyFrame = spume.start + 35;
+  const lateFrame = earlyFrame + 8;
+  const early = await render(earlyFrame);
+  const late = await render(lateFrame);
+  assert(early.whitecaps > 0 && early.budget.supplied > 0);
+  assert.equal(early.diameters, 3);
+  assert(early.largestDiameter > 200e-6);
+  const earlyPositions = new Map(early.parcels.map((p) => [p[0], p[1]]));
+  const cohort = late.parcels.filter(([id]) => earlyPositions.has(id));
+  assert(cohort.length > 0);
+  const displacement = cohort.reduce((sum, [id, x]) => sum + x - earlyPositions.get(id), 0) / cohort.length;
+  assert(displacement > 0 && cohort.every(([id, x]) => x > earlyPositions.get(id)));
+  const ids = cohort.map(([id]) => id);
+
+  const renderCohort = async (frame, name) => {
+    const rendered = await render(frame, undefined, ids);
+    assert.equal(rendered.parcels.length, ids.length);
+    const pixels = await capture(name);
+    const depth = await optical();
+    await render(frame, 'sea', ids);
+    const sea = await capture(name + '-sea-only');
+    assert.deepEqual(await optical(), { active: 0, peak: 0 });
+    const effect = differentPixels(pixels, sea);
+    assert(depth.active >= 16 && depth.peak > 2 ** -14, `No measurable spume optical depth: ${JSON.stringify(depth)}`);
+    assert(effect.changed >= 32 && effect.energy >= 32, `No visible spume: ${JSON.stringify(effect)}`);
+    return { pixels, sea, depth, effect };
+  };
+  const a = await renderCohort(earlyFrame, 'spume-release');
+  const b = await renderCohort(lateFrame, 'spume-advected');
+  const moved = movedContribution(a.pixels, a.sea, b.pixels, b.sea);
+  assert(moved >= 32, `The spume cohort's screen contribution changed on only ${moved} pixels.`);
+  await page.evaluate(() => window.sprayShot.detach());
+  assert.deepEqual(await page.evaluate(() => window.sprayShot.dispose()), { validation: null, gpuErrors: [] });
+  assert.deepEqual(errors, []);
+  console.log(
+    `  ${backend} physical spume: ${cohort.length} tracked ${displacement.toFixed(2)} m downwind; ${a.effect.changed} and ${b.effect.changed} affected pixels, ${moved} changed in motion; ${a.depth.active} and ${b.depth.active} optical columns`,
   );
 } finally {
   await close();

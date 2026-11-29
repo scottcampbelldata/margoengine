@@ -526,6 +526,10 @@ console.log(sea.sample(0, 0, 12).height.toFixed(2)); // the height the camera se
 
 ### Accepted sea foam
 
+The built-in optical whitecaps sample the wave crests at the pixel footprint and use streak texture inside
+breaking patches. The vertex mesh resolution controls geometric displacement. For a simulation-driven foam
+grid, set `whitecaps: 0` and attach `SeaFoamSurface` as below.
+
 `SeaFoamSurface` lights an existing Water surface with the latest cell-centred coverage from a solver such as
 `FoamSolver`. It bilinearly reconstructs fractions from X-fast rows, with zero-valued neighbours beyond the grid, then
 uses Water's bubble-layer optics. Pass the lower X/Z corner and spacing in metres in the same coordinate frame as the

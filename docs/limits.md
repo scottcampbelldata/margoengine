@@ -2360,6 +2360,16 @@ processed buoy moments gives 2.195 pp RMSE. Dropping one recording date at a tim
 model's difference from that result from −0.043 to +0.190 pp. Open-boundary losses, short simulations and
 packet overlap can reduce the accepted foam grid's area relative to the infinite-sea estimate.
 
+The independent SPACE08 camera tracks give a 2.50 s median normalized post-peak area integral over 508
+patches, with a 1.62–3.46 s interquartile range. Across their observed windows, the default 3.8 s exponential
+has 1.05 s unweighted and 1.37 s area-weighted integral RMSE. The historical 3.53 s exponential has 1.02 s
+unweighted and 1.46 s area-weighted error. The tracks supply bulk wave periods. Individual breaker periods,
+surfactants and view thresholds remain unknown. At Ekofisk, one independently observed 8 s, nearly 10 m
+breaker had a 14.75 s integral over its 51.05 s post-peak observation. The current closure gives 3.80 s
+there. A single partially shadowed storm observation constrains the documented limit. These records leave
+the individual-breaker decay law open. [SPACE08](https://doi.org/10.1029/2023JC020193) ·
+[Ekofisk](https://doi.org/10.1029/2025GL117684)
+
 The hull-shape path accepts a design draft and half-entrance angle for a wedge bow, plus its stern waterline
 width. It normalizes the estimated crest height by draft for a visual opacity control and shifts the crest
 source aft by the estimated distance. The analytically predicted transition is between the independent 20°
@@ -2370,6 +2380,12 @@ signed foam field. See KB-SEA-FOAMRECEIPT1 for the direct public grid queries af
 e-fold setting. Peltzer's visible trail extents and Trevorrow's acoustic bubble observations cannot determine
 the optical e-fold of that trail. The default length-only bow path retains its 0.15–0.4 visual ramp. Supply
 actual hull data for the geometry path and tune the wake's brightness in the renderer.
+
+Water's fallback optics use a local quarter-phase envelope for residual streaks. This is a stateless
+appearance approximation. The accepted simulation field provides time history when attached through
+`SeaFoamSurface`. The scoped mixed-sea view at the s18 eye height shows that the longest +25 luma run
+falls from 231 to 147 pixels at 512 subdivisions and from 267 to 139 pixels at 256 in the matched
+fixture. The post-change weak-swell-only view matches the clear-water control on both renderers.
 
 ## SEA-13 breaker air, spray and foam limits
 

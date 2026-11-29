@@ -1967,12 +1967,14 @@ Count: 3 DONE, 4 PARTIAL, 7 NOT DONE.
 
 **Evidence landed so far.**
 1. `d0fc6b4c91`, `packages/physics/tests/coupling/sea13-bubbles.test.js` exercises both registered air fields, the air ledger, signed cells, frame rates and replay. The entrainment law covers resolved deep-water spectral breakers.
-2. `d0fc6b4c91`, `packages/physics/scripts/sea13-whitecaps-measured.mjs` compares the old spectral closure to the held-out MAP observations and two published comparators. It exposes the measured shortfall.
-3. `d0fc6b4c91`, `packages/physics/tests/sea-spume.test.js` checks the Andreas branch on independent bulk flux and the published scatter over 20–30 m/s.
+2. `d0a18e1f7d`, `packages/physics/tests/sea13-hiwings-coverage.test.js` and `coupling/sea13-wind-coverage.test.js` compare independent camera observations with the published model and the solver's opt-in grid estimate on real directional wave input. `d0fc6b4c91` keeps the default MAP comparison diagnostic separate.
+3. `d0fc6b4c91`, `packages/physics/tests/sea-spume.test.js` checks independent bulk flux over 20–30 m/s. `d0a18e1f7d`, `packages/physics/tests/coupling/airborne-spume.test.js` checks the live hand-off with local wind, formation-size bands and mass accounting.
 4. `d0fc6b4c91`, `packages/physics/tests/foam.test.js` checks configured windrow convergence. The limits record prescribed windrows as an accepted difference, with field measurements and the missing mixed-layer inputs.
-5. `9d36eb9d75`, `packages/physics/tests/coupling/sea04-foam.test.js` and `sea04-finite-quay-foam.test.js` cover the real wave breaking port.
+5. `9d36eb9d75`, `packages/physics/tests/coupling/sea04-foam.test.js` and `sea04-finite-quay-foam.test.js` cover the real wave breaking port. `d0a18e1f7d`, `packages/physics/tests/foam-ship-bow.test.js` covers the measured bow-wave regime, resolved hull parameters and the resulting foam footprint. Optical persistence stays an authored control because the available measurements are visible extent or acoustic backscatter.
 6. `96d21889b9`, `packages/physics/tests/coupling/foam-transport-workers.test.js` and `foam-transport-workers.browser.mjs` cover the native grid. `d0fc6b4c91`, `packages/water/test/sea13-flip-whitewater.browser.mjs` draws all three Ihmsen phases from accepted FLIP flow on WebGPU and WebGL2, with exact same-renderer hold and replay.
 7. `d0fc6b4c91`, `packages/physics/tests/foam.test.js` derives bounds for spectral moments and breaker counts and checks the exact swept footprint. The stochastic and exact invariants are separate from measured validation.
+
+**Replay and film access.** `d0a18e1f7d`, `packages/water/test/sea-foam-surface.browser.mjs` proves the measured-coverage tier changes residual foam on both renderers while holding active crests fixed. Accepted fields and pixels replay exactly across restore. The direct public foam queries still read the later scratch buffer immediately after restore (KB-SEA-FOAMRECEIPT1, framework request in the queue). The First Wake scene's public source references private hull, screw, sky and harbour assets, which are absent from this checkout. The fixed-camera proof exercises the engine route and does not certify that original shot.
 
 ### SEA-04 Local dispersive free surface (`physics/sea`, commits 33ab69766, 10d649b5c, 4ec0717e8), owner Codex: REOPENED
 

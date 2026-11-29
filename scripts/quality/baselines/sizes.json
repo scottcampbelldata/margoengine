@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22297238,
+  "total": 22298556,
   "history": [
     {
       "date": "2026-10-24",
@@ -16470,6 +16470,12 @@
       "commit": "HEAD",
       "reason": "@margoengine/physics/breach 6,618 to 6,888 B gzip budget (measured 6,362 to 6,632): the erosion law in WinDAM's stages (the face wearing into a headcut, the headcut cutting back through the crest and into the upstream face, then vertical walls widening), the headcut's share of the eroded embankment, and the breach kept within the crest. Its own entry; nothing else pays for it.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "sea13-optical-crest",
+      "reason": "@margoengine/water root recorded 39,924 to 40,128 B gzip for separating geometric and optical crest sampling, evaluating the matching optical variance, and gating residual streaks on active waves. Water already owns the fallback shader and its uniform layout. Splitting would add a second shared shader variant for 204 B. Core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18187,7 +18193,7 @@
     "@margoengine/voxel/ticks": 2801,
     "@margoengine/voxel/vox": 13460,
     "@margoengine/voxel/wind": 3422,
-    "@margoengine/water": 40014,
+    "@margoengine/water": 41332,
     "@margoengine/water/banks": 2725,
     "@margoengine/water/bodies": 4379,
     "@margoengine/water/breaking": 3538,

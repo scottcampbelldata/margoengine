@@ -5272,24 +5272,19 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   trains are the film lane's to change (to `wind` or a `sea`) once the package default holds; not changed by the
   rendering lane.
 
-### Open 2026-11-26: whitecaps on a swell sea break along the long swell crests in soft-edged bands (KB-WATER-WHITECAPBANDS1, water, SEA-13)
+### Fixed 2026-11-28 · False whitecap bands in a mixed sea (KB-WATER-WHITECAPBANDS1, SEA-13)
 
-- **Repro:** the Kitty Hawk film's shot s18 (`examples/kitty-hawk`, 3.6 m up over the dune coast's sea, wind 12 m/s,
-  `whitecaps` 0.67): the foam lies in pale bands that run the width of the frame along the 72 m and 41 m swell crests,
-  their edges soft over a metre or more, where a 12 m/s sea breaks in short bright patches on the steep wind-sea crests
-  with sharp toes and streaks down-wind.
-- **Not coverage:** in a top-down 200 m view (as `whitecap-coverage.browser.mjs`) the s18 trains with `whitecaps` 0.67
-  cover 0.42% of the sea with foam, against Monahan and O'Muircheartaigh's 1.84% at 12 m/s; the wind sea of 12 m/s
-  covers 1.81%.
-- **Cause:** `whitecap()` in `packages/water/src/index.ts` (SEA-13's drawing) thresholds the crest term summed over every
-  swell train, so the longest trains, with the largest amplitudes, decide where foam forms; the crest term is smooth at
-  a metre's scale, so the threshold's `smoothstep(-0.02,0.07,...)` edge is a metre or more wide.
-- **Before KB-WATER-WHITEWATERLIGHT1:** the bands are in its parent's frame. Over the s18 mid frame's water below a
-  quarter of the way down (stills checked with `scripts/review-png.mjs`, same pixels), the mean run of bright pixels
-  (luma 170 or more) along a row and the rows of the 120 to 170 ramp into them were 84 px and 6.8 rows on the parent,
-  71 px and 6.5 rows with WHITEWATERLIGHT1, and 30 px and 3.3 rows with KB-WATER-NEARDETAIL1 and KB-WATER-TAASMEAR1;
-  the bands themselves remain.
-- **Owner:** SEA-13 (Codex, `docs/physics-work-queue.md`); left for it, not changed by the rendering lane.
+The optical crest sampled Water's vertex-mesh fade. In the Kitty Hawk s18 wave mixture, a 1,200 m grid
+at 256 subdivisions erased the 11 and 5 m trains from the foam sample even when the camera resolved
+them. An independent streak layer also added lines at weak swell crests below breaking onset.
+
+Optical crest sampling now uses the local pixel footprint and variance. The streak contribution has
+support only where the near-crest phase could pass onset. The focused regression uses the original
+72, 41, 11 and 5 m inputs and the clear-water controls at both mesh densities. On WebGPU and WebGL2
+the equal-area foam mask follows the short-wave phase and the weak-swell-only case produces no foam.
+The low camera check isolates the original band mechanism. The original film still requires its assets.
+
+[Mixed-sea renderer test](../packages/water/test/whitecaps.browser.mjs)
 
 ### Open 2026-11-26: `npm run quality` is red on main at 9013114839 in physics entries (SEA-12, K2-09; solver-owned, not touched here)
 

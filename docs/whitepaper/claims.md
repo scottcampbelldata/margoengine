@@ -6298,6 +6298,29 @@ The homogeneous turbulence fixture compares the sample mean and variance with th
 whitecaps into three airborne bands and reproduces a wind-advected ground dust pulse. It checks mass closure,
 frame-rate invariance and exact replay. These are solver and source-link checks.
 
+### Deep-water foam coverage, entrainment and spume (SEA-13)
+
+The opt-in wind-sea closure matches Hwang and Sletten on 101 unfitted HiWinGS buoy and camera hours.
+Fourteen matched, full-directional spectra near 16 m/s bring camera-observed coverage RMSE from 2.753
+to 2.289 percentage points and agree with the published same-input comparator. The independent bulk
+spray comparison covers Andreas's large-droplet tier at 20–30 m/s. A live breaker transfers air to bubbles
+and then returns surfaced air to the accepted foam grid. The two solvers close that ledger through replay.
+[Coverage validation](../../packages/physics/tests/sea13-hiwings-coverage.test.js) ·
+[Spume validation](../../packages/physics/tests/sea-spume.test.js) ·
+[Bubble coupling](../../packages/physics/tests/coupling/sea13-bubbles.test.js)
+
+Both renderers show the change in residual foam at the same active crests and reproduce the fixed-camera
+render-target data across hold, restore and replay. They also read spray, foam and bubble particles from the
+FLIP-based flume. The evidence is scoped to those integration scenes.
+[Accepted foam](../../packages/water/test/sea-foam-surface.browser.mjs) ·
+[FLIP whitewater](../../packages/water/test/sea13-flip-whitewater.browser.mjs)
+
+The accepted airborne spume also changes fixed-camera scattering on both renderers. Over eight frames
+2,033 retained droplets move 2.25 m downwind. The test uses the solver's physical mass and diameter in
+its extinction calculation, and compares each optical-depth and pixel readback with the same-time
+clear-water render.
+[Airborne spume render](../../packages/physics/tests/airborne-surface.browser.mjs)
+
 ### Developmental wood growth
 
 Plants sharing the Biomes growth field give different branch extension when their measured local soil water differs. The reported angle, branch area and depth attenuation agree with analytical cases in `packages/biomes/tests/coupling/growth.test.js`. The resulting three-internode fixture meshes to 36 triangles in Chromium and replays bit for bit after restore.

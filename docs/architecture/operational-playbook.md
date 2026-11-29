@@ -991,6 +991,17 @@ against Cox and Munk's 5.2 and 10.2), `night-sea` (the night sea 1.5e-3 against 
 fixed-ambient body gave 4.6e-3 and failed). Missing: foam over a coast and under a different view distance follows the
 same threshold but its `detail` thinning is not part of the bound (docs/limits.md).
 
+### Section 5 evidence: optical foam on a mixed sea (SEA-13, 2026-11-28)
+
+Whitecap onset samples the analytic waves at the pixel footprint. Vertex displacement uses the mesh sampling
+filter. On a 1,200 m grid, that mesh filter culls the 5 m train even when it is visible at the camera's pixels.
+The foam shader evaluates a local copy of the wave metadata, so it can retain those resolvable crests.
+The streak texture is conditioned on the breaking crest. The direct readback test uses the 72, 41, 11 and 5 m
+ensemble, matching bright mask areas and whitecap-off frames. It covers both 256 and 512 subdivisions on
+WebGPU and WebGL2. The independent physics-generated map is drawn by the same Water optics through a separate
+accepted field. [Mixed-sea fixture](../../packages/water/test/whitecaps.browser.mjs) ·
+[Accepted-field fixture](../../packages/water/test/sea-foam-surface.browser.mjs)
+
 ### Section 5 evidence: directional hard shadows on the receiver plane (KB-SUNSHADOW-OFFSET1, 2026-11-16)
 
 Shadow maths, `@margoengine/clustered/shadows`. `clusterDirectionalShadow` now calls the same `localShadowPCF` as point

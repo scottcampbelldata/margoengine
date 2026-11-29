@@ -702,6 +702,13 @@ provide 14 of the 15 hourly spectra in the 15.5–16.5 m/s wind bin. The paired 
 (`wdir_best`). The lossless fixture stores the selected observed spectra. Its extraction script records each
 source and checksum and reproduces the fixture. Only measured values and source metadata are included in the fixtures.
 
+## Whitecap duration diagnostics (SEA-13)
+
+Callaghan et al. (2024), [SPACE08 figure data](https://doi.org/10.6084/m9.figshare.24534922.v2) (CC BY 4.0),
+and Bjørnestad et al. (2025), [Ekofisk wave and whitecap data](https://doi.org/10.5281/zenodo.15690116),
+provide the optical area time series summarized in [limits](docs/limits.md#sea-13-wind-sea-coverage-and-hull-shape).
+The repository records derived scalar comparisons.
+
 ## High-wind spray volume (SEA-13)
 
 Alberto Toffoli, Alexander Babanin, Mark Donelan, Brian Haus and Daniel Jeong (2011), *Estimating Sea Spray Volume

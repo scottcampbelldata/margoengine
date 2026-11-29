@@ -12,35 +12,39 @@ process.chdir(fileURLToPath(new URL('../../../', import.meta.url)));
 await mkdir('test-results', { recursive: true });
 const WIDTH = 640,
   HEIGHT = 360;
-const browser = await openBrowser({ startPath: '/tests/modern-game.html' }),
+const browser = await openBrowser({ startPath: '/tests/modern-game.html', port: 'free' }),
   { page, hardware } = browser,
   errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 page.on('console', (m) => {
   if (m.type() === 'error') errors.push(m.text());
 });
-const shoot = async (name, extra) => {
-  await page.evaluate(async (extra) => {
-    const { engine } = window.capsTest;
-    window.capsTest.water?.dispose();
-    const { Water } = await import('/packages/water/dist/index.js');
-    window.capsTest.water = Water.attach(engine, {
-      size: [200, 200],
-      segments: 256,
-      color: [0.004, 0.012, 0.016],
-      lights: [{ direction: [0.1, 0.3, -1, 1], radiance: [0.6, 0.7, 0.9] }],
-      waves: [
-        { direction: [-0.8, -0.6], amplitude: 1, wavelength: 60, steepness: 0.5, phase: 0.4 },
-        { direction: [-0.95, -0.2], amplitude: 0.85, wavelength: 12, steepness: 0.3, phase: 4.3 },
-      ],
-      ...extra,
-    });
-    const { waitForPipelines } = await import('/scripts/support/gpu-ready.js');
-    await waitForPipelines(async () => {
-      engine.render({ delta: 0 });
-      await engine.gpu.queue.onSubmittedWorkDone();
-    });
-  }, extra);
+const shoot = async (name, extra, time = 0) => {
+  await page.evaluate(
+    async ([extra, time]) => {
+      const { engine } = window.capsTest;
+      window.capsTest.water?.dispose();
+      const { Water } = await import('/packages/water/dist/index.js');
+      window.capsTest.water = Water.attach(engine, {
+        size: [200, 200],
+        segments: 256,
+        color: [0.004, 0.012, 0.016],
+        lights: [{ direction: [0.1, 0.3, -1, 1], radiance: [0.6, 0.7, 0.9] }],
+        waves: [
+          { direction: [-0.8, -0.6], amplitude: 1, wavelength: 60, steepness: 0.5, phase: 0.4 },
+          { direction: [-0.95, -0.2], amplitude: 0.85, wavelength: 12, steepness: 0.3, phase: 4.3 },
+        ],
+        ...extra,
+      });
+      window.capsTest.water.setTime(time);
+      const { waitForPipelines } = await import('/scripts/support/gpu-ready.js');
+      await waitForPipelines(async () => {
+        engine.render({ delta: 0 });
+        await engine.gpu.queue.onSubmittedWorkDone();
+      });
+    },
+    [extra, time],
+  );
   const png = await decodePNG(
     await page
       .locator('canvas')
@@ -100,6 +104,49 @@ const texture = (l) => {
     }
   return Math.sqrt(sum / count);
 };
+
+// Equal-sized masks make this a shape measurement independent of the amount of foam.
+function strongestFoam(base, white, area) {
+  const lifts = Array.from(white, (l, i) => ({ i, lift: l - base[i] }));
+  lifts.sort((a, b) => b.lift - a.lift);
+  const mask = new Uint8Array(white.length);
+  for (const { i } of lifts.slice(0, area)) mask[i] = 1;
+  return { mask, minLift: lifts[area - 1].lift };
+}
+
+function alongCrest(mask) {
+  let total = 0;
+  let pixels = 0;
+  for (let y = 0; y < HEIGHT; y++) {
+    let run = 0;
+    for (let x = 0; x <= WIDTH; x++) {
+      if (x < WIDTH && mask[y * WIDTH + x]) run++;
+      else {
+        total += run * run;
+        pixels += run;
+        run = 0;
+      }
+    }
+  }
+  return total / pixels;
+}
+
+function maskChange(a, b) {
+  let different = 0;
+  let active = 0;
+  for (let i = 0; i < a.length; i++) {
+    different += Number(a[i] !== b[i]);
+    active += a[i] + b[i];
+  }
+  return different / active;
+}
+
+const coast = [
+  { direction: [-0.97, 0.24], amplitude: 0.45, wavelength: 72, steepness: 0.45, phase: 0.4 },
+  { direction: [-0.88, -0.47], amplitude: 0.24, wavelength: 41, steepness: 0.45, phase: 2.2 },
+  { direction: [0, 1], amplitude: 0.3, wavelength: 11, steepness: 0.3, phase: 4.1 },
+  { direction: [-0.2, 1], amplitude: 0.12, wavelength: 5, steepness: 0.35, phase: 1.3 },
+];
 try {
   await page.evaluate(
     async ({ WIDTH, HEIGHT }) => {
@@ -174,6 +221,76 @@ try {
     return l;
   })();
   assert.ok(whiter(calm, set) > f * 0.8, 'setWhitecaps(1) did not reach the next frame');
+
+  // Look straight down at the mixed sea with the 72 m swell crest horizontal, so a visible band has a long row run.
+  // The four trains and 1,200 m mesh are those of the s18 sea. Whitecap-off controls keep each wave surface identical.
+  await page.evaluate(() => {
+    const { camera } = window.capsTest.engine;
+    camera.position = [0, 65, 0];
+    camera.target = [0, 0, 0];
+    camera.up = [-0.97, 0, 0.24];
+  });
+  const time = 31.7;
+  const masks = [];
+  for (const segments of [512, 256]) {
+    const options = { size: [1200, 1200], waves: coast, chop: 0.75, segments };
+    const base = await shoot(`coast-${segments}-clear`, { ...options, whitecaps: 0 }, time);
+    const white = await shoot(`coast-${segments}`, { ...options, whitecaps: 2 / 3 }, time);
+    // Only move the two wind-sea crests. Spectral power and swell phases are identical.
+    const shifted = {
+      ...options,
+      waves: coast.map((wave, j) => (j < 2 ? wave : { ...wave, phase: wave.phase + Math.PI })),
+    };
+    const shiftedBase = await shoot(`coast-${segments}-shifted-clear`, { ...shifted, whitecaps: 0 }, time);
+    const shiftedWhite = await shoot(`coast-${segments}-shifted`, { ...shifted, whitecaps: 2 / 3 }, time);
+    const area = Math.floor(WIDTH * HEIGHT * 0.004);
+    const foam = strongestFoam(base, white, area);
+    const along = alongCrest(foam.mask);
+    const shiftedFoam = strongestFoam(shiftedBase, shiftedWhite, area);
+    const shiftedAlong = alongCrest(shiftedFoam.mask);
+    const strong = whiter(base, white);
+    if (segments === 256) assert.deepEqual(shiftedBase, base, 'The subgrid waves leave displacement at 256 unchanged.');
+    masks.push({
+      along,
+      shiftedAlong,
+      moved: maskChange(foam.mask, shiftedFoam.mask),
+      strong,
+      minLift: Math.min(foam.minLift, shiftedFoam.minLift),
+    });
+  }
+  console.log('mixed swell whitecap shape', JSON.stringify(masks));
+  assert(
+    masks.every(({ minLift }) => minLift > 25),
+    'Both grids must draw visible whitecaps.',
+  );
+  assert(
+    masks.every(({ moved }) => moved > 0.25),
+    'Whitecaps must follow the wind-sea crests even where the shallow wind waves are below mesh resolution.',
+  );
+  assert(masks[1].along < 1.5 * masks[0].along, 'Coarsening the mesh must not join whitecaps into long swell bands.');
+
+  // Isolate the grazing-camera streaks with the s18 eye and the two nonbreaking swell trains.
+  // The steep wind-sea crests still render foam at that eye height and the same whitecaps setting.
+  await page.evaluate(() => {
+    const { camera } = window.capsTest.engine;
+    camera.position = [0, 3.6, 0];
+    camera.target = [0, 0, -13.4];
+    camera.up = [0, 1, 0];
+    camera.fov = 40;
+  });
+  for (const segments of [512, 256]) {
+    const options = { size: [1200, 1200], chop: 0.75, segments };
+    const stillSwell = { ...options, waves: coast.slice(0, 2) };
+    const waves = { ...options, waves: coast };
+    const swellClear = await shoot(`s18-${segments}-swell-clear`, { ...stillSwell, whitecaps: 0 }, time);
+    const swellFoam = await shoot(`s18-${segments}-swell`, { ...stillSwell, whitecaps: 2 / 3 }, time);
+    assert.deepEqual(swellFoam, swellClear, 'A weak nonbreaking swell must not get foam streaks.');
+    const mixedClear = await shoot(`s18-${segments}-mixed-clear`, { ...waves, whitecaps: 0 }, time);
+    const mixedFoam = await shoot(`s18-${segments}-mixed`, { ...waves, whitecaps: 2 / 3 }, time);
+    const visible = whiter(mixedClear, mixedFoam);
+    assert(visible > 0.001, 'Steep short crests still make foam at the grazing camera.');
+    console.log('grazing whitecaps', JSON.stringify({ segments, visible }));
+  }
   assert.deepEqual(errors, []);
   console.log(`water whitecaps browser check passed (${hardware.webgpu.vendor})`);
 } finally {

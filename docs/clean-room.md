@@ -14351,6 +14351,17 @@ bursting. These motivate the remaining air entrainment and spray work. This surf
 the existing spectral foam and plume models. [Deane and Stokes](https://doi.org/10.1038/nature00967),
 [Andreas](https://doi.org/10.1175/1520-0485%281998%29028%3C2175%3AANSSGF%3E2.0.CO%3B2).
 
+### Optical mixed-sea whitecaps (SEA-13)
+
+Water's fallback crest samples the wave at the fragment's footprint and evaluates the same resolution-
+filtered variance for the automatic optical threshold. The crest curve applies the 5/4 power to a
+smoothstep, whose leading quadratic makes the small-excess exponent 5/2. That exponent is motivated by
+Romero, Melville and Kleiss (2012), [JPO](https://doi.org/10.1175/JPO-D-11-072.1). This is an optical
+transfer, with active patch coverage evaluated separately from the published breaking strength.
+A quarter-phase quadrature envelope gates streaks behind the crest. The envelope and the independent-
+overlap opacity approximate attached foam appearance, with accepted time history available through
+`SeaFoamSurface`.
+
 ### Wind-sea coverage and shape-aware ship foam (SEA-13)
 
 - Paul A. Hwang and Margaret A. Sletten, *Energy dissipation of wind-generated waves and whitecap coverage* (2008),

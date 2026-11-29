@@ -335,6 +335,7 @@ const seaOf = (wind: number | WaterWind) => {
 // See docs/clean-room.md (above-water refraction) for the depth intersection and the optical fallback.
 // Whitecaps (frame.grid.z, 0 draws none; whitecap()): a crest breaks where its components' summed slope a*k*sin, read a
 // little ahead of the crest where spilling foam runs down the face, passes a threshold that falls as the amount rises;
+// the optical crest keeps short waves the mesh cannot displace and filters them by the pixel footprint instead.
 // gradient noise breaks it into patches, densest and whitest where the crest stands furthest past the threshold and
 // thinning softly into the water away from it, broken by down-wind streaks (long along the wind, thin across) and holed
 // into bubbly foam by two finer octaves (until 2026-11-13 a 0.04 edge and white through, so near the camera caps drew
@@ -736,8 +737,17 @@ fn landNearby(xz:vec2f)->f32 {
 fn whitecap(xz:vec2f,footprint:f32)->f32 {
  let amount=frame.grid.z;if(amount<=0.0){return 0.0;}
  var crest=0.0;
+ var trail=0.0;
+ var variance=${FOAM_NOISE * FOAM_NOISE};
  for(var j=0u;j<u32(frame.settings.w);j++){
-  for(var c=0u;c<3u;c++){let s=swell(frame.waves[j],xz,c,max(footprint*2.0,0.05));crest+=s.amplitude*length(s.gradient)*sin(s.phase-0.4);}
+  // Optical breakers sample the analytic wave at the pixel. The mesh's fade only protects vertex displacement.
+  var wave=frame.waves[j];wave.shape.w=1.0;
+  for(var c=0u;c<3u;c++){
+   let s=swell(wave,xz,c,max(footprint*2.0,0.05));let steep=s.amplitude*length(s.gradient);
+   crest+=steep*sin(s.phase-0.4);trail+=steep*cos(s.phase-0.4);
+   let slope=s.amplitude*wave.wave.w*swellComponent(c).y;
+   variance+=0.56*slope*slope;
+  }
  }
  let w=frame.waves[0].wave.xy;let q=vec2f(dot(xz,w),dot(xz,vec2f(-w.y,w.x)));let t=frame.settings.x;
  let detail=1.0-smoothstep(0.3,1.5,footprint);
@@ -746,14 +756,20 @@ fn whitecap(xz:vec2f,footprint:f32)->f32 {
  var layers:array<f32,6>;
  for(var k=0u;k<waterLoops(6u);k++){layers[k]=noise(at[k]).x;}
  let patches=layers[0]+layers[1]*0.5*detail;
- let threshold=select(mix(0.42,0.16,amount),frame.foam.x,frame.foam.x>0.0);
- let over=crest+patches*0.08-threshold;let core=smoothstep(-0.02,0.07,over);
+ let threshold=select(mix(0.42,0.16,amount),sqrt(variance)*frame.foam.x,frame.foam.x>0.0);
+ // Smoothstep grows quadratically from onset. Its 5/4 power gives a 5/2-power onset for foam production,
+ // using Romero et al. (2012) breaking-strength scaling as an optical approximation.
+ let over=crest+patches*0.08-threshold;let core=pow(smoothstep(-0.02,0.07,over),1.25);
  let bubbles=layers[2]+layers[3]*0.5;
  let streak=layers[4];
  let broken=smoothstep(-0.55,0.3,bubbles*0.8+streak*0.7+core*0.8-0.3);
  let caps=core*mix(0.85+0.15*core,broken*(0.55+0.45*core),detail);
- let streaks=amount*amount*smoothstep(0.25,0.55,layers[5])*0.25*detail;
- return clamp(caps+streaks,0.0,1.0);
+ // Retain a streak only where a crest in the trailing quarter wave could have broken. The maximum of
+ // crest*cos(a) + trail*sin(a) for a in [0, pi/2] is at an endpoint unless both coefficients are positive.
+ let earlier=select(max(crest,trail),length(vec2f(crest,trail)),min(crest,trail)>0.0);
+ let wake=smoothstep(-0.02,0.07,earlier+patches*0.08-threshold);
+ let streaks=sqrt(wake)*amount*amount*smoothstep(0.25,0.55,layers[5])*0.25*detail;
+ return caps+(1.0-caps)*streaks;
 }
 // The sea's glint lobe for light arriving from unit direction l: GGX D with alpha = rough^2 widened by the waves' unresolved
 // slope variance (frame.foam.y), Schlick-Smith G and Fresnel, as radiance per unit irradiance normal to l. The sun, the
@@ -1748,8 +1764,9 @@ export class Water implements EnginePlugin {
   /**
    * Sets the foam from the wind (see `WaterOptions.whitecaps`): the fraction of the sea under foam is Monahan and
    * O'Muircheartaigh's W = 3.84e-6 U^3.41, none below 3 m/s. A crest breaks where the swell's slope term of `whitecap()`
-   * (a sum of sines of known amplitudes) passes a threshold; with a Gaussian crest of standard deviation sigma, the
-   * threshold that a share p of the sea passes is sigma x z(p) (z from Abramowitz and Stegun 26.2.23). The foam that
+   * (a sum of sines of known amplitudes) passes a threshold. With a Gaussian crest of standard deviation sigma, the
+   * threshold that a share p of the sea passes is sigma x z(p) (z from Abramowitz and Stegun 26.2.23). The fragment
+   * obtains sigma from the waves resolved at its pixel. The foam that
    * reaches half white is thinner than the crest that passes (FOAM_Y, FOAM_Z, measured). Nothing but the waves' own numbers is
    * read, so the threshold follows the wind, the fetch and `setWaveHeight`, and the chop does not change it.
    */
@@ -1858,7 +1875,6 @@ export class Water implements EnginePlugin {
       this.values[130] = this.values[132] = 0;
       return;
     }
-    const variance = FOAM_NOISE * FOAM_NOISE + slopes;
     // The standard score y of the covered share, then the threshold score z whose foam reaches it (FOAM_Y, FOAM_Z).
     const y = upperScore(Math.min(0.9, cover));
     let z = y - (FOAM_Y[0] - FOAM_Z[0]);
@@ -1871,7 +1887,7 @@ export class Water implements EnginePlugin {
           break;
         }
     this.values[130] = Math.min(1, cover / 0.25);
-    this.values[132] = Math.max(1e-4, Math.sqrt(variance) * z);
+    this.values[132] = Math.max(1e-4, z);
   }
   /**
    * Scales the wave spectrum so its largest configured train has this amplitude in meters; `null` gives the trains back
