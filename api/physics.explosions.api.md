@@ -213,6 +213,7 @@ export interface ExplosionParams {
     readonly landing?: LandingSurface;
     readonly seed?: number;
     readonly soil?: GroundOptions;
+    readonly crater?: CraterGround;
     readonly physics?: Physics;
     readonly breakables?: ImpactTarget;
     readonly plates?: readonly HullPlate[];
@@ -1024,6 +1025,19 @@ class ContactPointModification {
     set anchorB(value: Vec3);
     get distance(): number;
     set distance(value: number);
+}
+
+interface CraterGround {
+    readonly density: number;
+    readonly k1: number;
+    readonly mu: number;
+    readonly strength: number;
+    readonly ejected?: number;
+    readonly compaction?: number;
+    readonly bulking?: number;
+    readonly blanket?: number;
+    readonly launch?: number;
+    readonly slump?: number;
 }
 
 type DebugColor = readonly [number, number, number, number];

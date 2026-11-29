@@ -151,7 +151,7 @@ export const FAULD_SLOTS: Readonly<{
 
 export const FAULD_STORE: Readonly<{
     depth: 35;
-    ground: 'softRock';
+    ground: 'wetSoftRock';
 }>;
 
 export interface FauldBlast extends FauldWorld {
@@ -182,6 +182,7 @@ export interface FauldDig {
     readonly radius: number;
     readonly depth: number;
     readonly volume: number;
+    readonly lip: number;
 }
 
 export type FauldEra = 'before' | '1944' | 'today';

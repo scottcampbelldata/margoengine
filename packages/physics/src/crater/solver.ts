@@ -36,7 +36,7 @@ export const CRATER_LAYOUT = 1;
  * Words of a `craters` row: x, y, z (m), time it formed from (s), radius, depth (m), formation time (s), formed share (0 to
  * 1), the ejecta curtain's inner and outer radius and top height (m), and in cubic metres in place: in flight, landed, left
  * the bed, dug from the bowl; then the shells landed, its state (0 waiting, 1 forming, 2 done), the bowl's volume on the
- * bed, the rim's scale, the rim launch speed (m/s) and the ejecta's kinetic energy (J).
+ * bed, the rim's scale, the rim launch speed (m/s), the ejecta's kinetic energy (J) and the lip's crest radius (m).
  */
 export const CRATER_WORDS = 22;
 const W = {
@@ -61,7 +61,7 @@ const W = {
   rim: 18,
   launch: 19,
   kinetic: 20,
-  spare: 21,
+  lip: 21,
 } as const;
 const WAITING = 0;
 const FORMING = 1;
@@ -100,7 +100,7 @@ export class CraterSolver implements Solver<CraterParams> {
   private readonly explosionsField: FieldDescriptor;
   private host!: SolverHost;
   private shape!: BedShape;
-  private ground!: Required<CraterGround>;
+  private ground!: Required<Omit<CraterGround, 'slump'>> & Pick<CraterGround, 'slump'>;
   private count = 0;
   private shellCount = 32;
   private size = 1;
@@ -276,6 +276,7 @@ export class CraterSolver implements Solver<CraterParams> {
           if (r >= R) lift += ((R * R * R) / (r * r * r)) * area[v]!;
         });
         rows[o + W.radius] = R;
+        rows[o + W.lip] = size.lip * this.size;
         rows[o + W.depth] = D;
         rows[o + W.formation] = size.formation * this.pace * Math.sqrt(this.size);
         rows[o + W.bowl] = bowl;
@@ -422,6 +423,8 @@ export class CraterSolver implements Solver<CraterParams> {
     time: number;
     radius: number;
     depth: number;
+    /** The lip's crest radius, m (1.25 of the fresh crater's radius). */
+    lip: number;
     formation: number;
     formed: number;
     curtain: { inner: number; outer: number; top: number };
@@ -437,6 +440,7 @@ export class CraterSolver implements Solver<CraterParams> {
       time: r[W.t0]!,
       radius: r[W.radius]!,
       depth: r[W.depth]!,
+      lip: r[W.lip]!,
       formation: r[W.formation]!,
       formed: r[W.formed]!,
       curtain: { inner: r[W.inner]!, outer: r[W.outer]!, top: r[W.top]! },

@@ -21125,6 +21125,14 @@ phase wandering by a 7 cycle noise, 2.1 radians per layer); and the fir spray ri
   Geologist 15(2), 2001, and G. Fielder and J. E. Guest, Comm. Lunar Planet. Lab. 115, 1968 (Fauld, read).
 - T. R. McGetchin, M. Settle and J. W. Head, EPSL 20, 1973: the blanket's r^-3, as Minton et al. (arXiv:1902.07746) quote
   it (not obtained).
+- US Defense Nuclear Agency, "Effects Manual 1" (DNA-EM-1), 1978, ch. 2 (read): the lip's crest at 1.25 apparent radii and
+  0.20 to 0.25 apparent depths high, deep-buried bursts in every geology; slumping to a wide, shallow crater in very wet
+  clay; and the wet soft rock crater volumes of its Fig. 2-82 (read from the figure), from which a Fauld depth of 43 m
+  (30 to 61) was worked out to compare with.
+- R. W. Fleming et al., "Engineering properties of the Pre-Gondola craters", 1970 (Fig. 2, read): Pre-Gondola I Bravo,
+  20 t of nitromethane 13.7 m down in Bearpaw clay shale, its apparent radius 22 m and depth 8.5 m, depth over radius
+  0.38, the wet soft rock's `slump`; and Table I's final slopes of the nuclear craters (31 to 38 degrees), which no dry
+  crater exceeds.
 No cratering or hydrocode code was read. Fitting the burial curves, the rim's (R / r)^3 profile, the shells' exact volume
 on the bed's vertex areas, and the launch speed's calibration to Sedan are this package's own. A research agent gathered
 the documents; every value used was checked on its page before it was used.

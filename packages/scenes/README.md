@@ -419,17 +419,18 @@ console.log(mud.breach.read().phase, FAULD_RESERVOIR.volume); // open 27300
 ```
 
 The crater (`scene.dig`, or `fauldDig(releases)` alone) is the releases as one charge of their summed TNT at their
-energy-weighted centre, `FAULD_STORE.depth` (35 m) down in soft rock, by `craterSize` of `@margoengine/physics/crater`
-(EARTH-06, Holsapple and Housen's scaling). It sets the terrain's crater event (its radius and depth, its formation time
-0.8 sqrt(V^(1/3) / g), the bulked share thrown beyond the rim) and the clods' and gypsum's launch speed at the rim,
-0.78 sqrt(g R). For the scene's 4,000 t it is 231 m across, as the RAF survey's crater was, but 64 m deep where the
-survey found about 30 m (docs/known-bugs.md).
+energy-weighted centre, `FAULD_STORE.depth` (35 m) down in waterlogged mudstone, wet soft rock whose walls slump, by
+`craterSize` of `@margoengine/physics/crater` (EARTH-06, Holsapple and Housen's scaling). It sets the terrain's crater
+event (its radius and depth, its formation time 0.8 sqrt(V^(1/3) / g), the bulked share thrown beyond the rim) and the
+clods' and gypsum's launch speed at the rim, 0.78 sqrt(g R). For the scene's 4,000 t its rim (`dig.lip`) is 288 m
+across where the survey's is 220 by 270 m, and it is 50 m deep where the survey found about 30 m. The scene's 4,000 t is
+its own choice for the cloud; Fielder and Guest's 2,422 t TNT equivalent digs a 260 m rim, 44 m deep.
 
 ```ts
 import { fauldDig, FAULD_BLASTS } from 'margoengine/scenes/fauld-blast';
 
 const dig = await fauldDig(FAULD_BLASTS);
-console.log(Math.round(2 * dig.radius), dig.event.kind, Math.round(dig.launch)); // 231 crater 26
+console.log(Math.round(2 * dig.lip), dig.event.kind, Math.round(dig.launch)); // 288 crater 28
 ```
 
 The blast rows of the shot list (`margo:scenes/fauld-blast`) come from the same `node tools/shot/fauld-shots.mjs`. Every

@@ -672,17 +672,17 @@ Regression: `packages/physics/tests/rigid-validation.test.js`, "standard: a hung
 out for 60 s and keeps its energy (KB-PHYS-HUNGCRADLE1)" (red on main since 59be68b76, green again; the high tier's cradle
 tests stay red on KB-PHYS-LOCKCLOSED1 above).
 
-### Open 2026-11-28: Fauld's crater comes out about twice as deep as the survey's (KB-CRATER-FAULDDEPTH1, physics crater)
+### Fixed 2026-11-29: Fauld's crater came out too narrow at its rim and about twice as deep as the survey's (KB-CRATER-FAULDDEPTH1, physics crater)
 
-- **Repro:** `craterSize(2.42e6 * 4.184e6, 35, CRATER_GROUNDS.softRock, 9.81)` from `@margoengine/physics/crater`
-  gives a radius of 104 m (Fielder and Guest's survey: 122 m, inside the 26 percent scatter) but a depth of 55 m,
-  where the survey found about 30 m. `fauldDig(FAULD_BLASTS)` of `@margoengine/scenes/fauld-blast` (4,000 t) digs
-  64 m. The same law's depths are within 20 percent at Sedan (96.7 against 98 m), Danny Boy (17.9 against 19 m) and
-  Schooner (75 against 63 m).
-- **Cause:** the depth curve against scaled burial is fitted to the Nevada alluvium shots and keeps the apparent
-  crater's steep, freshly formed walls. It has no slumping or fallback of a weak, waterlogged ground, which Fauld's
-  gypsum-bearing mudstone is. Its fix is a wall-stability law for weak rock, checked on craters in wet clay shale that
-  it is not fitted to.
+- **Repro:** `craterSize(5.34e6 lb of TNT, 35, CRATER_GROUNDS.softRock)` gave a radius of 104 m and a depth of 55 m. The survey has a rim of 220 by 270 m and a depth of about 30 m.
+- **Cause:** two things.
+  - The law's radius is the apparent crater's, at the original ground, while Fauld is measured across its rim.
+  - The law had no slumping. In saturated weak ground the fresh crater's walls fail at once into a wider, shallower bowl (Fielder and Guest 1968; DNA-EM-1, 1978).
+- **Fix:**
+  - `CraterSize.lip` is the lip's crest, 1.25 apparent radii out (DNA-EM-1). Fauld's comes to 260 m across.
+  - A ground's `slump` holds its final crater's depth over radius at the same volume. `CRATER_GROUNDS.wetSoftRock` takes 0.38, from Pre-Gondola I Bravo in wet clay shale. Fauld comes to 44 m deep, where DNA-EM-1's wet soft rock curve gives 43 m.
+  - An `ExplosionSolver` given the ground reports the same crater (`crater`).
+- **Regression:** `packages/physics/tests/crater.test.js` and `tests/coupling/crater.test.js`.
 
 ### Open: person-still's Lantern prop changes 992 to 993 pixels between roughness 0.3 and 0.8, under its 1,000 bar (KB-HUMANS-PROPSKY1, humans test)
 

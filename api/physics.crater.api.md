@@ -6,7 +6,7 @@
 import { MargoError } from "@margoengine/math";
 import { BedGrid } from "@margoengine/math/fields";
 
-export const CRATER_GROUNDS: Readonly<Record<'drySand' | 'drySoil' | 'wetSoil' | 'softRock' | 'hardRock' | 'ice', CraterGround>>;
+export const CRATER_GROUNDS: Readonly<Record<'drySand' | 'drySoil' | 'wetSoil' | 'softRock' | 'wetSoftRock' | 'hardRock' | 'ice', CraterGround>>;
 
 export const CRATER_LAYOUT = 1;
 
@@ -22,6 +22,7 @@ export interface CraterGround {
     readonly bulking?: number;
     readonly blanket?: number;
     readonly launch?: number;
+    readonly slump?: number;
 }
 
 export interface CraterParams {
@@ -35,6 +36,7 @@ export interface CraterParams {
 export interface CraterSize {
     readonly radius: number;
     readonly depth: number;
+    readonly lip: number;
     readonly volume: number;
     readonly scale: number;
     readonly scaledDepth: number;
@@ -57,6 +59,7 @@ export class CraterSolver implements Solver<CraterParams> {
         time: number;
         radius: number;
         depth: number;
+        lip: number;
         formation: number;
         formed: number;
         curtain: {

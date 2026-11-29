@@ -7,8 +7,8 @@
 // thrown earth's and gypsum's launch (`Debris` of @margoengine/vfx/debris).
 import type { CraterEvent } from '@margoengine/terrain/ground-change';
 
-/** The bomb store's depth below the ground, m, and the ground it lay in (Holsapple and Housen's soft rock). */
-export const FAULD_STORE = Object.freeze({ depth: 35, ground: 'softRock' as const });
+/** The bomb store's depth below the ground, m, and the ground it lay in (waterlogged Mercia Mudstone: wet soft rock, whose walls slump). */
+export const FAULD_STORE = Object.freeze({ depth: 35, ground: 'wetSoftRock' as const });
 
 /** The crater a set of releases digs, as the terrain's event and the ejecta's launch. */
 export interface FauldDig {
@@ -20,6 +20,8 @@ export interface FauldDig {
   readonly radius: number;
   readonly depth: number;
   readonly volume: number;
+  /** The lip's crest radius, m: where the crater is measured across its rim. */
+  readonly lip: number;
 }
 
 /**
@@ -62,5 +64,6 @@ export async function fauldDig(
     radius: size.radius,
     depth: size.depth,
     volume: size.volume,
+    lip: size.lip,
   });
 }

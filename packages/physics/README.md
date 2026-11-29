@@ -10429,19 +10429,23 @@ The crater a buried charge digs, its rim and its ejecta blanket, on the terrain 
 - Its scale is Holsapple and Housen's point-source scaling for explosions. It runs from cube-root scaling for small charges, held by the ground's strength, to gravity scaling for large ones.
 - How burial changes the radius and depth is fitted to the Nevada desert-alluvium HE shots.
 - Too deep, past 1.6 m per cube root of a TNT kilogram, a charge leaves a mound and no crater.
-- `CRATER_GROUNDS` holds Holsapple and Housen's explosion constants for dry sand, dry soil (the default, desert alluvium), wet soil, soft rock, hard rock and ice, with measured bulking.
+- `CRATER_GROUNDS` holds Holsapple and Housen's explosion constants for dry sand, dry soil (the default, desert alluvium), wet soil, soft rock, wet soft rock, hard rock and ice, with measured bulking.
+- `lip` is the radius of the lip's crest, 1.25 apparent radii out (DNA-EM-1, 1978): the size a crater is measured across its rim.
+- A ground's `slump` is the largest depth over radius its final crater keeps. In saturated weak ground the fresh crater's walls fail at once, and the bowl widens at the same volume, out to the lip's crest at most. Wet soft rock's 0.38 is from Pre-Gondola I Bravo, a crater in wet clay shale. Dry ground and rock have none, since they stand steeper than any crater.
 
 Checked against craters it was not fitted to, the radius is within 26 percent, the scatter of identical shots:
 
 - the nuclear shots in alluvium, among them Sedan;
 - basalt and tuff, among them Danny Boy and Schooner;
-- Fauld's bomb store in mudstone.
+- Fauld's bomb store in waterlogged mudstone. Its rim, 220 by 270 m, is the lip's crest. Its slumped depth, 44 m where the survey found 30, is as close as DNA-EM-1's wet soft rock curve gives (43 m).
 
 `CraterSolver` digs them in a `TerrainBed`. It reads the `ExplosionSolver`'s explosions (each one's energy and depth, from its `explosions` field), and a charge that goes off in the ground digs:
 
 - a paraboloid bowl over the crater's formation time;
 - a rim lifted from the share of the crater neither thrown nor compacted;
 - an ejecta curtain of equal-mass shells, launched at 45 degrees and landing as a blanket that thins as r^-3. Half of it lands within two crater radii, as at Sedan.
+
+Give an `ExplosionSolver` the same ground (`crater: CRATER_GROUNDS.wetSoftRock`) and each buried charge reports this crater's radius. The explosion, the crater the bed takes and a `DamBreach` that reads either one then agree on one crater.
 
 The bed's volume balances to rounding. `ledgerTotals()` gives the volume dug, lifted, compacted, thrown, landed and carried past the bed's edge. `crater(i)` gives each crater's size, how far it has formed and its ejecta curtain's extent. The `crater:craters` field publishes the same for renderers and the base surge. `size` and `pace` scale a crater and its formation time for film.
 
@@ -10451,6 +10455,14 @@ import { CRATER_GROUNDS, craterSize } from '@margoengine/physics/crater';
 // Scooter (1960): a million pounds of TNT 38 m down in Nevada alluvium dug a crater 47 m in radius.
 const crater = craterSize(453600 * 4.184e6, 38.1, CRATER_GROUNDS.drySoil, 9.81);
 console.log(Math.round(crater.radius)); // 48
+```
+
+```ts
+import { CRATER_GROUNDS, craterSize } from '@margoengine/physics/crater';
+
+// Fauld (1944): 5.34 million lb of TNT equivalent 35 m down in waterlogged mudstone. Its walls slumped at once.
+const fauld = craterSize(5.34e6 * 0.45359237 * 4.184e6, 35, CRATER_GROUNDS.wetSoftRock, 9.81);
+console.log(Math.round(2 * fauld.lip), Math.round(fauld.depth)); // 260 44 (the survey: a rim 220 by 270 m, about 30 m deep)
 ```
 
 ## Ballistics (`@margoengine/physics/ballistics`)

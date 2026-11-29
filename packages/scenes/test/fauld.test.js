@@ -163,11 +163,11 @@ test('every fauld-blast camera stays 150 m under the cloud deck in world height'
   assert.ok(checked > 0);
 });
 
-test("fauld-blast's crater is sized by the crater physics: the releases as one charge in the store, its rim 230 m across", async () => {
+test("fauld-blast's crater is sized by the crater physics: the releases as one charge in the store, its rim 245 m across", async () => {
   const dig = await blast.fauldDig(blast.FAULD_BLASTS);
-  // The RAF survey's crater, about 230 m across (220 by 270 m, Fielder and Guest), within the scaling's 26 percent
+  // The survey's rim, 220 by 270 m (Fielder and Guest), against the lip's crest, within the scaling's 26 percent
   // scatter in a length (H. F. Cooper 1976: identical shots differ by a factor of 2 in volume).
-  assert.ok(Math.abs((2 * dig.radius) / 230 - 1) < 0.26, `${2 * dig.radius} m across`);
+  assert.ok(Math.abs((2 * dig.lip) / 245 - 1) < 0.26, `${2 * dig.lip} m across its rim`);
   const e = dig.event;
   assert.equal(e.kind, 'crater');
   assert.equal(e.start, 0);

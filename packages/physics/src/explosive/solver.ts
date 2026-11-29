@@ -13,6 +13,7 @@
 // where its swept path over the step first meets the ground or the terrain bed (flight.ts).
 //
 // State: the fragments' positions, velocities, masses and flight states, and each charge's detonated flag.
+import { type CraterGround, craterSize } from '../crater/law.js';
 import { invalidExplosive } from './errors.js';
 import type { Vec3 } from '@margoengine/math';
 import { MargoError } from '@margoengine/math/errors';
@@ -227,6 +228,12 @@ export interface ExplosionParams {
   readonly seed?: number;
   /** The ground the charges sit in, for their energy budgets (density, seismic coupling, crater; see `energyBudget`). */
   readonly soil?: GroundOptions;
+  /**
+   * The ground the craters are dug in, one of EARTH-06's `CRATER_GROUNDS` (`@margoengine/physics/crater`): given, each
+   * buried charge's crater radius is `craterSize`'s, the one crater a CraterSolver digs and a DamBreach reads, in place of
+   * the budget's own law (default none: the budget's law, Sonder et al.'s, for charges in dry fill).
+   */
+  readonly crater?: CraterGround;
   /**
    * The rigid world the fragments and shots can hit (the Physics the RigidSolver steps): each one's path is cast against
    * it every step, and the first body met stops it. With `carriers` the hit pushes the body.
@@ -690,7 +697,21 @@ export class ExplosionSolver implements Solver<ExplosionParams> {
       );
       // A charge at depth 0 whose centre is higher than its own radius over the ground is in the air: no crater, no shock.
       const radius = pow((3 * mass) / (4 * Math.PI * CHARGE_DENSITY), 1 / 3);
-      const budget = energyBudget(energy, depth, soil, depth === 0 && p[1] - ground > radius);
+      const airborne = depth === 0 && p[1] - ground > radius,
+        // EARTH-06's crater when the ground is named: the radius the crater solver digs and the breach reads.
+        shared =
+          params.crater && !airborne
+            ? {
+                ...soil,
+                craterRadius: craterSize(
+                  energy,
+                  depth,
+                  params.crater,
+                  hypot(host.gravity[0], host.gravity[1], host.gravity[2]) || 9.80665,
+                ).radius,
+              }
+            : soil,
+        budget = energyBudget(energy, depth, shared, airborne);
       let count = 0;
       let drag = 0;
       if (charge.ejecta && depth > 0 && budget.craterMass > 0) {

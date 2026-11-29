@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22416647,
+  "total": 22416918,
   "history": [
     {
       "date": "2026-10-24",
@@ -16656,6 +16656,24 @@
       "commit": "shadows-back-face",
       "grew": 1,
       "reason": "@margoengine/shadows/virtual measures 18485 B gzip (ceiling 18421 -> 19040, measured + max(3%, 256 B)); 18420 B before this change on the same build. The 65 B pick the receiver's lookup normal by whether the shader declares core's facing, so a lit back face no longer shadows itself (KB-SHADOWS-BACKFACE1). The root entry takes the same helper (22069 -> 22140 B, under its ceiling). A split would load it for every receiver anyway."
+    },
+    {
+      "date": "2026-11-27",
+      "commit": "pending",
+      "reason": "physics/explosive 23,897 -> 24,841 B: it carries EARTH-06's crater law, the one crater source",
+      "grew": 1
+    },
+    {
+      "date": "2026-11-27",
+      "commit": "pending",
+      "reason": "physics/crater 4,862 -> 5,133 B: the lip's crest and slumping",
+      "grew": 1
+    },
+    {
+      "date": "2026-11-27",
+      "commit": "pending",
+      "reason": "scenes/fauld-blast 11,515 -> 11,524 B: the crater's lip",
+      "grew": 1
     }
   ],
   "items": {
@@ -17533,7 +17551,7 @@
     "@margoengine/physics/celestial": 13511,
     "@margoengine/physics/clouds": 11687,
     "@margoengine/physics/cosserat-rod": 10272,
-    "@margoengine/physics/crater": 4862,
+    "@margoengine/physics/crater": 5133,
     "@margoengine/physics/crush": 25099,
     "@margoengine/physics/debug-view": 1965,
     "@margoengine/physics/decomposition": 11487,
