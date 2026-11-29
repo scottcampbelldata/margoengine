@@ -20189,6 +20189,31 @@ twist that moves from a wrist into its forearm; the shared budget of a spine reg
 a motion as its largest source value rounded up to 5 degrees plus an allowance; a region's range shared among its
 levels by weight; and the roll of a straight limb read from motion as the line its hinge's swing lies along.
 
+## SEA-12 viscous roll damping of floating bodies (`floating` `rollDamping`, `bodyRollDamping`, 2026-11-28)
+
+Margo's own design from these public sources; no engine's or library's source was read.
+
+- ITTC Recommended Procedure 7.5-02-07-04.5, *Estimation of Roll Damping*, revision 01 (2021),
+  <https://www.ittc.info/media/9759/75-02-07-045.pdf>: the component method; eq. 43 (eddy making of a ship section, as
+  SEA-08's `seakeeping/viscous.ts` has it), eq. 46 (the barge formula) and eqs. 37-39 (Kato's skin friction), and the
+  note that Standing (1991) found eq. 43 low on a barge.
+- Y. Ikeda, T. Fujiwara and T. Katayama, *Roll damping of a sharp-cornered barge and roll control by a new-type
+  stabilizer*, Proc. 3rd ISOPE (1993) vol. 3, 634-639: B_E = (2 / pi) rho L d^4 (H0^2 + 1 - OG / d)
+  (H0^2 + (1 - OG / d)^2) phi_a w, from their flat barge model.
+- Y. Ikeda, Y. Himeno and N. Tanaka, *A prediction method for ship roll damping*, Report 00405, Dept. of Naval
+  Architecture, University of Osaka Prefecture (1978); Y. Himeno, *Prediction of ship roll damping: state of the art*,
+  University of Michigan report 239 (1981): the components and the equivalent linear damping of a quadratic moment,
+  B = (8 / (3 pi)) E phi_a w.
+- K.-H. Jung, K.-A. Chang and H.-J. Jo, *Viscous effect on the roll motion of a rectangular structure*, J. Eng. Mech.
+  132(2) (2006) 190-200, as reported by Y. Gu, S. Day and E. Boulougouris, *A study on the effects of bilge keels on
+  roll damping coefficient*, Proc. 12th STAB (2015), <https://strathprints.strath.ac.uk/53608/>: the measured box (its
+  period, added inertia and equivalent damping; figures quoted in the test, no data file taken).
+- R. Bhattacharyya, *Dynamics of Marine Vehicles* (Wiley, 1978): the decay's trendline, the loss a swing over its mean.
+
+Margo's own: the sections cut across each of the two horizontal principal axes of the body's shape; the larger of eq.
+43 and eq. 46 for a section with no bilge radius; the moment held at the end-of-step rate with its coefficient frozen;
+the scaling by the wet share; the flume's two-dimensional wave share given back in the test as a computed linear moment.
+
 ## SEA-12 the carried water's rate terms (`LoadSolver`, KB-LOADS-ADDEDRATE1, 2026-11-28)
 
 Margo's own design from these public sources; no engine's or library's source was read.

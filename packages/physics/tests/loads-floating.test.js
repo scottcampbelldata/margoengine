@@ -301,7 +301,7 @@ test('SEA-12 an undamped floating box neither gains nor loses heave or roll ampl
         .add(new RigidSolver(), { physics })
         .add(new LoadSolver(), {
           sea: water(),
-          bodies: await floating(physics, body, { drag: 0, spinDrag: 0, radiation: 'none' }),
+          bodies: await floating(physics, body, { drag: 0, spinDrag: 0, radiation: 'none', rollDamping: false }),
         })
         .couple(['loads', 'rigid'], 'staggered');
     const swing = () => (heel ? 2 * Math.atan2(body.rotation[0], body.rotation[3]) : body.position[1] - (hy - 0.16));

@@ -38,6 +38,9 @@ export interface FloatingBody {
   readonly centerOfMass: readonly [number, number, number];
   /** Rotation [x, y, z, w]: the attitude the body floats at. */
   readonly rotation: readonly [number, number, number, number];
+  /** Principal moments of inertia, kg m², and their frame in the body's: the roll frequency the skin friction takes. */
+  readonly principalInertia?: readonly [number, number, number];
+  readonly inertiaFrame?: readonly [number, number, number, number];
 }
 
 /** What {@link floating} reads of the world the bodies are in: a `Physics`. */
@@ -68,6 +71,12 @@ export interface FloatingOptions {
    * the call, and stepped as the LoadSolver's `coupledRadiation`.
    */
   readonly radiation?: FloatingRadiation;
+  /**
+   * Viscous roll and pitch damping (default true): the eddies the body sheds at its bilges and its skin's friction,
+   * Ikeda's components from its sections at its still-water draft, so a sharp-cornered box or barge rolls down as a
+   * model test's does. A body too heavy to float gets none.
+   */
+  readonly rollDamping?: boolean;
   /** The water the bodies float in, for its density (default 1025 kg/m³): pass the LoadSolver's `sea`. */
   readonly sea?: { readonly density?: number };
   /** Gravity for the radiation bake, m/s² (default 9.81); match the world's. */
@@ -136,9 +145,25 @@ export async function floating(
     }
     if (out.length === before)
       throw invalidLoad('This body has no solid collider to float; add one, or leave the body out.');
-    if (radiation === 'none') continue;
     // Read the body now: one moved while another bakes keeps the pose it had at the call.
     const { mass, centerOfMass, rotation } = body;
+    if (options.rollDamping ?? true) {
+      // Loaded when first asked for: the sections and Ikeda's formulas stay out of the entry.
+      const { bodyRollDamping } = await import('./floating-roll.js'),
+        rollDamping = bodyRollDamping(
+          parts.map((p) => p.mesh(Infinity)),
+          mass,
+          centerOfMass,
+          rotation,
+          density,
+          options.gravity ?? 9.81,
+          body.principalInertia,
+          body.inertiaFrame,
+        );
+      // The whole body's damping rides on its first part.
+      if (rollDamping.length) out[before] = { ...out[before]!, rollDamping };
+    }
+    if (radiation === 'none') continue;
     baked.push(
       bodyRadiation(
         parts,

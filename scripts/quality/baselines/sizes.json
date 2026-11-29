@@ -15632,6 +15632,12 @@
     },
     {
       "date": "2026-11-28",
+      "commit": "sea12-roll-damping",
+      "reason": "@margoengine/physics/loads 79,852 (the recorded figure) to 84,275 B gzip (measured on this tree), ceiling 82,248 to 86,804 B: SEA-12 viscous roll damping of floating bodies (Ikeda's eddy making, his barge formula and Kato's skin friction from the body's own sections), on by default in floating(). The growth is the solver's roll moment and SEA-08's section cutter, Lewis forms and Ikeda coefficients, reused and not rewritten, in a chunk floating() loads with import() on its first call, so a scene that only uses LoadSolver does not fetch it. A separate entry would make the one-call floating() import two entries for its default behaviour. Core and Stage are unchanged.",
+      "grew": 1
+    },
+    {
+      "date": "2026-11-28",
       "commit": "sound02-native-room-pressure",
       "reason": "SOUND-02: room-sound 5350 to 9125 B gzip (ceiling 5606 to 9399), lava 9794 to 9846 B gzip (ceiling 9824 to 10142), lightning 9037 to 9092 B gzip (ceiling 9072 to 9365). Room sound gains coded input and derived-output handling, accepted-state staging and optional native barrier and work receipt support. A separate room entry would duplicate geometry and world-port bindings. The lava and lightning figures include the extra room pressure label in the existing shared worker pool. Another copy of the worker transport would cost more bytes. Each lazy acoustic variant measures 2,717 B raw and 1,393 B gzip. Core and Stage gain zero bytes.",
       "grew": 3
@@ -17175,7 +17181,7 @@
     "@margoengine/physics/legged": 14330,
     "@margoengine/physics/life": 10346,
     "@margoengine/physics/lightning": 9086,
-    "@margoengine/physics/loads": 82248,
+    "@margoengine/physics/loads": 86804,
     "@margoengine/physics/locomotion": 10015,
     "@margoengine/physics/meshfiles": 2857,
     "@margoengine/physics/modal-sound": 12333,

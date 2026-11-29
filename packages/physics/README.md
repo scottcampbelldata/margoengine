@@ -5688,6 +5688,31 @@ new PhysicsWorld({ rate: { num: 60, den: 1 } }).add(new RigidSolver(), { physics
 console.log(loads.bodyLoad(0).wet, loads.debugRender().vertices.length > 0); physics[Symbol.dispose](); // 0.5 true
 ```
 
+#### Roll damping (`rollDamping`)
+
+A floating box or barge sheds eddies at its corners as it rolls, which the waves it makes do not account for: on waves
+alone a sharp-cornered box rolls on three times longer than a model test's. `floating` adds the missing part by
+default, from the body's own sections at its draft: Ikeda's eddy making (his barge formula for sharp-cornered sections)
+and Kato's skin friction, about the body's long axis (roll) and short axis (pitch). Jung, Chang and Jo's measured box
+rolls at its measured period and decay (`tests/loads-floating-roll.test.js`). Float the body upright when you call
+`floating`; pass `rollDamping: false` to leave it out.
+
+```ts
+import { Physics } from '@margoengine/physics';
+import { floating, LoadSolver } from '@margoengine/physics/loads';
+import { SpectralSea } from '@margoengine/physics/sea';
+import { PhysicsWorld, RigidSolver } from '@margoengine/physics/world';
+
+await Physics.load();
+const physics = new Physics(null, { fixedTimestep: 1 / 60 });
+const barge = physics.addBody(null, { position: [0, 0.2, 0], colliders: { shape: 'box', halfExtents: [2, 0.4, 0.8], density: 500 } });
+const sea = new SpectralSea({ waves: { frequencies: Float64Array.of(1), directions: Float64Array.of(0), energy: new Float64Array(1), depth: 20, density: 1000 } });
+const bodies = await floating(physics, barge, { sea: { density: 1000 }, radiation: 'none' }); // rollDamping is on by default
+console.log(bodies[0].rollDamping); // [{axis, eddy, friction, frequency, immersion}] for roll and pitch
+new PhysicsWorld({ rate: { num: 60, den: 1 } }).add(new RigidSolver(), { physics }).add(new LoadSolver(), { sea, bodies }).advance(1);
+physics[Symbol.dispose]();
+```
+
 #### Direct a floating scene (`waveHit`, `ballast`, `impulses`)
 
 Three tools steer floating bodies for a shot through the physics, not around it:

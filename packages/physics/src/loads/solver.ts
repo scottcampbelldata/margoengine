@@ -76,6 +76,7 @@ import { cylinderCoefficients, tangentialDrag, wakeStep } from './morison.js';
 import { memberOrbit } from './oscillatory.js';
 import { type LocatedWater, localFlow, localSea } from './origin.js';
 import { coupledInertia } from './coupled-radiation.js';
+import type { LoadRollDamping } from './floating-roll.js';
 import { prepareCoupledRadiationProfile, type LoadCoupledRadiationProfile } from './radiation-coupled-profile.js';
 import { rigidMobilityWords } from './rigid-mobility.js';
 import {
@@ -121,6 +122,11 @@ export interface LoadBody {
   readonly drag?: number | readonly [number, number, number];
   /** Scale the independent rotational viscous torque, default 1. */
   readonly spinDrag?: number;
+  /**
+   * Viscous roll damping about axes through the centre of mass (default none): the eddies shed at the bilges and the
+   * skin's friction, Ikeda's components. `floating` fills it from the body's sections ({@link bodyRollDamping}).
+   */
+  readonly rollDamping?: readonly LoadRollDamping[];
   /** Added mass coefficients along its three axes (default Lamb's for the ellipsoid; 0.25 of the body's mass across for a diver, `0.68` for a cube). */
   readonly addedMass?: readonly [number, number, number];
   /** Rotational added inertia in m² per displaced kilogram, or 'ellipsoid' for Lamb's value. Default zero. */
@@ -212,6 +218,8 @@ interface BodyRuntime {
   readonly coupledRadiation: PreparedCoupledRadiation | undefined;
   /** The largest translational added mass a cubic metre under water, kg/m³; 0 for a body that carries no water. */
   readonly carriedScale: number;
+  /** Viscous roll damping: the axis, the eddy coefficient, the linear friction coefficient and the reference wet share. */
+  readonly roll: readonly { axis: Vec3; eddy: number; linear: number; immersion: number }[];
   readonly dragGeometry: CompactDragGeometry;
   readonly sphere: boolean;
   /** A box's exact half extents, also used for its vertical support. */
@@ -688,6 +696,27 @@ export class LoadSolver implements Solver<LoadParams> {
     )
       throw invalidLoad('Invalid rotational added inertia; give three finite nonnegative m² values or use ellipsoid.');
     const dragGeometry = compactDragGeometry(volume, axes, frame, mesh, box, capsule);
+    if (spec.rollDamping !== undefined && !Array.isArray(spec.rollDamping))
+      throw invalidLoad('Invalid roll damping; supply an array of axis, eddy, friction and frequency records.');
+    const roll = (spec.rollDamping ?? []).map((r) => {
+      const size = Array.isArray(r?.axis) && r.axis.length === 3 ? Math.sqrt(dot(r.axis as Vec3, r.axis as Vec3)) : NaN,
+        immersion = r?.immersion ?? 1;
+      if (
+        !(Math.abs(size - 1) < 1e-6) ||
+        ![r.eddy, r.friction, r.frequency].every((value) => value >= 0 && Number.isFinite(value)) ||
+        !(immersion > 0 && immersion <= 1)
+      )
+        throw invalidLoad(
+          'Invalid roll damping; give a unit axis, finite nonnegative eddy, friction and frequency, and immersion in (0, 1].',
+        );
+      return {
+        axis: [r.axis[0], r.axis[1], r.axis[2]] as Vec3,
+        eddy: r.eddy,
+        // Kato's laminar skin friction at the body's natural frequency (seakeeping/viscous.ts).
+        linear: r.friction * Math.sqrt(2 * Math.PI * this.nu * r.frequency),
+        immersion,
+      };
+    });
     return {
       spec,
       axes,
@@ -699,6 +728,7 @@ export class LoadSolver implements Solver<LoadParams> {
       radiation,
       resonances,
       coupledRadiation,
+      roll,
       carriedScale: coupledRadiation
         ? (coupledRadiation.infiniteMass[0]! + coupledRadiation.infiniteMass[7]! + coupledRadiation.infiniteMass[14]!) /
           (coupledRadiation.immersion * volume)
@@ -1063,6 +1093,16 @@ export class LoadSolver implements Solver<LoadParams> {
         const pose = { q, hq, hcentre, hcm, haxes, half, hdepth, axesWorld };
         this.carry(b, acc, mass, pose, t, dt, rho, v, w, flow, submerged, before, moment);
       }
+    }
+    // Eddy making and skin friction in roll: -(eddy |p| + linear) p about each axis, the coefficient frozen at the
+    // step's start and held at the end-of-step rate, as the drag is.
+    for (const roll of b.roll) {
+      const axis = rotate(q, roll.axis),
+        p = dot(w, axis),
+        c = Math.min(1, wet / roll.immersion) * (roll.eddy * Math.abs(p) + roll.linear);
+      if (!(c > 0)) continue;
+      for (let k = 0; k < 3; k++) acc.torque[k]! -= c * p * axis[k]!;
+      addInertiaAxis((acc.rotational ??= new Float64Array(9)), axis, dt * c);
     }
     for (let axis = 0; axis < 3; axis++) {
       addInertiaAxis(acc.added, axesWorld[axis]!, added[axis]!);
