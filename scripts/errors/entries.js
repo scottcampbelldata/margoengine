@@ -616,8 +616,8 @@ export const entries = [
     kind: 'family',
     messages: [],
     cause:
-      'A SpectralSea was given waves that are not a spectrum or spectrum field, a spectrum that is not a finite grid of energies, or a gravity, seed, place, temperature, current, patch, time or output array out of range.',
-    fix: 'Pass the wave solver field or a spectrum with finite increasing frequencies above 0, finite directions, one finite energy of at least 0 for each frequency and direction, a depth of at least 0 (Infinity for deep water) and a positive water density. Use positive finite gravity, a whole seed from 0 to 2^32 - 1, a finite place and kelvin temperature, a water flow field as current and surfaces with `sample(x, z)` as patches. Give `waveComponents` a finite time and a Float32Array of four numbers a wave.',
+      'A SpectralSea was given waves that are not a spectrum or spectrum field, a spectrum that is not a finite grid of energies (or an energy whose wave has no finite height), a gravity, seed, place, temperature, current, patch, time or output array out of range, or a query place more than 1e9 m from the cell or a time beyond 1e10 s (NaN included).',
+    fix: 'Pass the wave solver field or a spectrum with finite increasing frequencies above 0, finite directions, one finite energy of at least 0 for each frequency and direction, a depth of at least 0 (Infinity for deep water) and a positive water density. Use positive finite gravity, a whole seed from 0 to 2^32 - 1, a finite place and kelvin temperature, a water flow field as current and surfaces with `sample(x, z)` as patches. Give `waveComponents` a time within 1e10 s and a Float32Array of four numbers a wave. Ask at places within 1e9 m of the cell and times within 1e10 s; for a larger world move the cell (a floating origin) or the clock origin.',
   },
   {
     id: 'physics-sail',

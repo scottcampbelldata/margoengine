@@ -357,6 +357,20 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   charges (Fauld's store was in several bays) dig three craters, step the same at 24, 30 and 60 frames a second, restore
   from a snapshot taken before any charge, and a CraterSolver added first digs as many as it is given and refuses more.
 
+### Fixed 2026-11-29: the sea went NaN 47 hours into a run or 300 km from its cell, and lost digits in very shallow water (KB-SEA-EXTREMES1, SEA-02, physics/sea)
+
+- **Repro:** `new SpectralSea({waves: jonswap({height: 3, period: 9, direction: 0.4}, grid)}).sample(0, 0, 1.7e5)` gave a
+  NaN height, as did `sample(3e5, 0, 0)`; a spectrum 1e-15 m deep gave NaN everywhere.
+- **Cause:** the pinned sin and cos answer only below 2^20 rad (NaN beyond, by contract), and the sea handed them each
+  wave's raw phase k . x - omega t + phi, which passes 2^20 rad for a 1 Hz wave after 46 hours or 260 km. Separately,
+  1 - e^(-2 k D) cancelled as k D fell, in the sea's coth and depth profile and the wave solver's tanh and sinh, so the
+  wavenumber lost digits (5e-10 of k at 1 um) and reached 0 / 0 near k D = 1e-17.
+- **Fix:** each phase is brought into [0, 2 pi) in doubles before the pinned functions; 1 - e^(-u) is a Taylor series
+  below 1/16 (`oneLessExp` in waves/spectral.ts); water under 1 mm holds no waves (McCowan's 0.78 D limit); below the
+  bottom the pressure's wave factor is the bottom's; places beyond 1e9 m, times beyond 1e10 s, NaN queries and energies
+  with no finite wave are refused with the coded physics-sea error. Regression test:
+  `packages/physics/tests/sea-extremes.test.js` (its five tests fail before the fix).
+
 ### Fixed 2026-11-29: the nonlinear ship-wave surface ran away with 35 mm cells on the Wigley at Froude 0.316, where it is now refused at the spacing its difference holds (KB-SEA04-FINE1, SEA-04, physics/ship-waves)
 
 - **Repro:** `steadyShipWaves(wigley, { speed: 0.316 * Math.sqrt(9.80665 * 2.5), surface: 'nonlinear', spacing:

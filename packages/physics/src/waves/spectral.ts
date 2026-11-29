@@ -136,13 +136,34 @@ export function groupVelocity(f: number, depth: number, g = gravityMagnitude(DEF
   return (0.5 * factor * sigma) / k;
 }
 
+/**
+ * 1 - e^(-u), without the cancellation of `1 - exp(-u)` for small u: below |u| = 1/16 a Taylor series in Horner form,
+ * u (1 - u/2 (1 - u/3 (... (1 - u/10)))), whose first dropped term is u^11 / 11!, under 3e-21 of the sum there. Not a
+ * package export: the sea's surface (SEA-02) shares it.
+ */
+export function oneLessExp(u: number): number {
+  if (u < 0.0625 && u > -0.0625) {
+    let s = 1;
+    for (let n = 10; n >= 2; n--) s = 1 - (u / n) * s;
+    return u * s;
+  }
+  return 1 - exp(-u);
+}
+
+// tanh and sinh: below |x| = 1/32 through oneLessExp, so a wave in very shallow water (k d near 0) keeps its digits
+// (1 - e^(-2x) cancels to 0 near k d = 1e-16 and the wavenumber's Newton step divided by it: KB-SEA-EXTREMES1).
 function tanhOf(x: number): number {
   if (x > 20) return 1;
+  if (x < 0.03125 && x > -0.03125) {
+    const m = oneLessExp(2 * x);
+    return m / (2 - m);
+  }
   const e = exp(-2 * x);
   return (1 - e) / (1 + e);
 }
 
 function sinhOf(x: number): number {
+  if (x < 0.03125 && x > -0.03125) return 0.5 * exp(x) * oneLessExp(2 * x);
   return 0.5 * (exp(x) - exp(-x));
 }
 

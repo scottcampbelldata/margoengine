@@ -2624,8 +2624,19 @@ live in two packages and take different inputs. The rows' evidence files were ch
   TypeError and RangeError (audit to-do 7); a spectrum with a NaN, infinite or negative energy, frequencies that are not
   finite, above 0 and increasing, a non-finite direction, a NaN or negative depth or a bad density is now refused instead
   of silently dropping waves, and a refused refresh leaves the sea's waves bit for bit
-  (`tests/sea-surface.test.js` "a spectrum out of range is refused"). Open for point 5: a sweep of the documented range
-  (heights, periods, depths, far times and places) for NaN and precision.
+  (`tests/sea-surface.test.js` "a spectrum out of range is refused").
+- **Point 5 met (2026-11-29): the sweep of the documented range.** Bug found and fixed (KB-SEA-EXTREMES1): the pinned
+  sin and cos answer only below 2^20 rad and NaN beyond, and the sea handed them each wave's raw phase, so a JONSWAP sea
+  (Hs 3 m, Tp 9 s) went NaN 47 hours into a run, or 300 km from its cell; now each phase is brought into [0, 2 pi) first.
+  Second, 1 - e^(-2 k D) cancelled in very shallow water (the sea's coth and orbital profile, and the wave solver's tanh
+  and sinh): the wavenumber lost digits as k D fell (5e-10 of k at 1 um) and the group velocity divided 0 by 0 near
+  k D = 1e-17; a series below 1/16 (`oneLessExp`) keeps them, and water under 1 mm holds no waves (McCowan's 0.78 D
+  limit puts any wave there under 0.8 mm). Below the bottom the pressure's wave factor is the bottom's, so it stays
+  finite. Refused with the coded error: places beyond 1e9 m of the cell, times beyond 1e10 s, NaN or infinite queries, and
+  an energy whose wave has no finite height. `tests/sea-extremes.test.js` (all five fail before the fix): heights within
+  a derived bound (6 * 2^-53 of the phase's terms) of a double-double reference out to 1e9 m and 1e10 s in deep and 12 m
+  water; 125 seas (Hs 0 to 30 m, Tp 1 to 30 s, depth 1 mm to deep) finite everywhere with their waves holding the
+  spectrum's m0 to 1e-12; the dispersion relation to 1e-14 and the group velocity to 1e-14 down to 1e-30 m; refusals.
 - **Still open for point 2:** crest heights (linear crests are low against measured ones; needs the second-order tier of
   point 1, Forristall 2000 is the published bar), slope statistics (Cox and Munk 1954 need waves shorter than the wave
   solver's 1 Hz grid edge, which the drawn FFTOcean holds but this sea does not), and a spectrum grown by the wave

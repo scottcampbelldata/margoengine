@@ -28,7 +28,8 @@
 // Accepted differences, by method: linear (first-order) waves, so crests and troughs are alike (no Stokes asymmetry and no
 // breaking: SEA-13 and FLUID-03); the orbital velocity between the still-water level and a crest takes its value at the
 // still-water level (linear theory has none above it); a flat bottom under each place, at the spectrum's depth; the spectrum
-// is read at one place (`at`) and taken for the whole sea until `refresh()`.
+// is read at one place (`at`) and taken for the whole sea until `refresh()`. Water under 1 mm holds no waves; places
+// beyond 1e9 m of the cell and times beyond 1e10 s are refused (KB-SEA-EXTREMES1, tests/sea-extremes.test.js).
 import type {
   FlowCell,
   FlowField,
@@ -43,9 +44,20 @@ import { MargoError } from '@margoengine/math/errors';
 import { DEFAULT_GRAVITY, gravityMagnitude } from '@margoengine/math/gravity';
 import { cos, exp, sin } from '@margoengine/math/pinned';
 import { philox } from '@margoengine/math/random';
-import { bandWidth, wavenumber } from '../waves/spectral.js';
+import { bandWidth, oneLessExp, wavenumber } from '../waves/spectral.js';
 
 const TWO_PI = 6.283185307179586;
+/**
+ * A wave's phase brought into [0, 2 pi) before the pinned sin and cos, which answer only below 2^20 rad (a 1 Hz wave
+ * passes that after 46 hours, or 260 km from the cell: KB-SEA-EXTREMES1). The phase itself is summed in doubles, so it
+ * carries an error of a few ulp of |k . x| + |omega t|: 1e-6 rad at 1e10 rad.
+ */
+const turn = (theta: number): number => theta - TWO_PI * Math.floor(theta / TWO_PI);
+/** The farthest place from the cell, m, and the latest time, s, a sea answers (a floating origin covers more). */
+const FARTHEST = 1e9,
+  LATEST = 1e10;
+/** The shallowest water that holds waves, m (a sea over shallower water is flat). */
+const WAVE_DEPTH = 1e-3;
 /** The random-number stream of the waves' phases (an id of its own among the world's streams). */
 const PHASE_STREAM = 0x5ea02;
 
@@ -91,6 +103,14 @@ const seaError = (fix: string): MargoError =>
 
 const isField = (waves: WaveSpectrumField | WaveSpectrumSample): waves is WaveSpectrumField =>
   typeof (waves as WaveSpectrumField).sample === 'function';
+
+/** Refuses a place or time out of the sea's range (NaN included), naming the fix. */
+function within(x: number, y: number, z: number, t: number): void {
+  if (!(Math.abs(x) <= FARTHEST && Math.abs(y) <= FARTHEST && Math.abs(z) <= FARTHEST && Math.abs(t) <= LATEST))
+    throw seaError(
+      `A sea answers at finite places within ${FARTHEST} m of its cell and times within ${LATEST} s (got x ${x}, y ${y}, z ${z}, t ${t}); move the cell (a floating origin) or the clock's origin for more.`,
+    );
+}
 
 /**
  * A sea of linear waves synthesised from a wave spectrum: `sample(x, z, t)` gives the surface's height, normal and velocity,
@@ -204,9 +224,10 @@ export class SpectralSea implements SeaSurface {
 
   /** Height of the surface at (x, z) at time `t`, m: the sum of the waves alone. */
   elevation(x: number, z: number, t: number): number {
+    within(x, 0, z, t);
     let h = 0;
     for (let n = 0; n < this.count; n++)
-      h += this.amp[n]! * cos(this.kx[n]! * x + this.kz[n]! * z - this.omega[n]! * t + this.phase[n]!);
+      h += this.amp[n]! * cos(turn(this.kx[n]! * x + this.kz[n]! * z - this.omega[n]! * t + this.phase[n]!));
     for (const patch of this.patches) h += patch.sample(x, z, this.local).height;
     return h;
   }
@@ -216,14 +237,16 @@ export class SpectralSea implements SeaSurface {
    * cosh(k (y + D)) / cosh(k D) (e^(k y) in deep water) taken at the still-water level above it; 0 at the surface and above.
    */
   pressure(x: number, y: number, z: number, t: number): number {
+    within(x, y, z, t);
     if (!(this.waterDensity > 0)) return 0;
     const deep = !(this.depth < Infinity),
-      level = y < 0 ? y : 0;
+      // Below the bottom (a body dug into the sea floor) the waves' factor is the bottom's, so it stays finite.
+      level = y < 0 ? (deep || y > -this.depth ? y : -this.depth) : 0;
     let dynamic = 0,
       h = 0;
     for (let n = 0; n < this.count; n++) {
       const k = this.k[n]!,
-        c = cos(this.kx[n]! * x + this.kz[n]! * z - this.omega[n]! * t + this.phase[n]!);
+        c = cos(turn(this.kx[n]! * x + this.kz[n]! * z - this.omega[n]! * t + this.phase[n]!));
       h += this.amp[n]! * c;
       const factor = deep
         ? exp(k * level)
@@ -250,7 +273,8 @@ export class SpectralSea implements SeaSurface {
     const n = this.count;
     if (!(out instanceof Float32Array && out.length >= 4 * n))
       throw seaError(`waveComponents writes ${4 * n} numbers (${n} waves); pass a Float32Array that long.`);
-    if (!Number.isFinite(t)) throw seaError(`waveComponents takes a finite time (got ${t}); pass seconds.`);
+    if (!(Math.abs(t) <= LATEST))
+      throw seaError(`waveComponents takes a finite time within ${LATEST} s (got ${t}); pass seconds.`);
     for (let i = 0; i < n; i++) {
       const phase = this.phase[i]! - this.omega[i]! * t;
       out[4 * i] = this.kx[i]!;
@@ -290,6 +314,16 @@ export class SpectralSea implements SeaSurface {
         throw seaError(
           `A spectrum's energies are finite and at least 0 (energy ${i} is ${energy[i]} m^2/Hz/rad); pass the wave solver's sample.`,
         );
+    // Each wave's amplitude, sqrt(2 E df dtheta), must be a finite number too (an energy near the largest double times
+    // a wide band is not).
+    for (let i = 0; i < nf; i++) {
+      const df = nf > 1 ? bandWidth(fs, i) : fs[i]!;
+      for (let j = 0; j < nd; j++)
+        if (!Number.isFinite(2 * energy[i * nd + j]! * df * (TWO_PI / nd)))
+          throw seaError(
+            `A spectrum's energy ${i * nd + j} (${energy[i * nd + j]} m^2/Hz/rad) gives a wave of no finite height; pass the wave solver's sample.`,
+          );
+    }
     if (!(s.depth >= 0))
       throw seaError(`A spectrum's depth is at least 0 m, Infinity for deep water (got ${s.depth}).`);
     if (s.depth > 0 && !(Number.isFinite(s.density) && s.density > 0))
@@ -308,7 +342,10 @@ export class SpectralSea implements SeaSurface {
     for (let i = 0; i < nf; i++) {
       const fi = fs[i]!,
         df = nf > 1 ? bandWidth(fs, i) : fi;
-      if (!(s.depth > 0 && fi > 0)) continue;
+      // Water shallower than WAVE_DEPTH holds no gravity waves: McCowan's limit (H at most 0.78 of the depth) keeps any
+      // wave there under 0.8 mm, where surface tension and viscosity rule, and their wavenumbers would grow without
+      // bound as the depth goes to 0 (KB-SEA-EXTREMES1). The water is still there: its density and hydrostatic pressure.
+      if (!(s.depth >= WAVE_DEPTH && fi > 0)) continue;
       // Single summation (Jefferys 1987): the M waves of a bin that hold energy share its band, each at the centre of
       // its own M-th of it, in an order the seed sets, so no two waves of the sea run at one frequency and a record at
       // one place is ergodic (its variance over a long record is m0, whatever the seed). One wave keeps the bin's
@@ -346,6 +383,7 @@ export class SpectralSea implements SeaSurface {
   sample(x: number, z: number, t: number, out?: SeaSurfaceSample): SeaSurfaceSample {
     const s = out ?? { height: 0, normal: [0, 1, 0], velocity: [0, 0, 0], current: [0, 0, 0], depth: 0, density: 0 },
       deep = !(this.depth < Infinity);
+    within(x, 0, z, t);
     let h = 0,
       dx = 0,
       dz = 0,
@@ -358,11 +396,12 @@ export class SpectralSea implements SeaSurface {
         kz = this.kz[n]!,
         k = this.k[n]!,
         om = this.omega[n]!,
-        theta = kx * x + kz * z - om * t + this.phase[n]!,
+        theta = turn(kx * x + kz * z - om * t + this.phase[n]!),
         c = cos(theta),
         sn = sin(theta),
-        // coth(k D) at the surface: (1 + e^(-2 k D)) / (1 - e^(-2 k D)); 1 in deep water.
-        q = deep ? 1 : (1 + exp(-2 * k * this.depth)) / (1 - exp(-2 * k * this.depth)),
+        // coth(k D) at the surface: (1 + e^(-2 k D)) / (1 - e^(-2 k D)); 1 in deep water. The denominator keeps its
+        // digits in very shallow water (oneLessExp).
+        q = deep ? 1 : (1 + exp(-2 * k * this.depth)) / oneLessExp(2 * k * this.depth),
         horizontal = (a * om * q * c) / k;
       h += a * c;
       dx -= a * kx * sn;
@@ -398,6 +437,7 @@ export class SpectralSea implements SeaSurface {
   private below(x: number, y: number, z: number, t: number, out?: FlowSample): FlowSample {
     const s = out ?? { velocity: [0, 0, 0], density: 0, temperature: 0 },
       deep = !(this.depth < Infinity);
+    within(x, y, z, t);
     const h = this.elevation(x, z, t);
     if (!(this.waterDensity > 0) || y > h || (!deep && y < -this.depth)) {
       s.velocity[0] = s.velocity[1] = s.velocity[2] = 0;
@@ -416,16 +456,17 @@ export class SpectralSea implements SeaSurface {
         kz = this.kz[n]!,
         k = this.k[n]!,
         om = this.omega[n]!,
-        theta = kx * x + kz * z - om * t + this.phase[n]!,
+        theta = turn(kx * x + kz * z - om * t + this.phase[n]!),
         rise = exp(k * level);
       let ch = rise,
         sh = rise;
       if (!deep) {
-        // cosh(k (y + D)) / sinh(k D) and sinh(k (y + D)) / sinh(k D), written with decaying exponentials only.
+        // cosh(k (y + D)) / sinh(k D) and sinh(k (y + D)) / sinh(k D), written with decaying exponentials only; the
+        // differences 1 - e^(-u) through oneLessExp, so shallow water and the water at the bottom keep their digits.
         const fall = exp(-k * (level + 2 * this.depth)),
-          denominator = 1 - exp(-2 * k * this.depth);
+          denominator = oneLessExp(2 * k * this.depth);
         ch = (rise + fall) / denominator;
-        sh = (rise - fall) / denominator;
+        sh = (rise * oneLessExp(2 * k * (level + this.depth))) / denominator;
       }
       const horizontal = (a * om * ch * cos(theta)) / k;
       ux += horizontal * kx;

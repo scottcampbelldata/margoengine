@@ -13720,6 +13720,14 @@ exercise the same public bake as imported and procedural hulls.
   first minimum sets the height scale). The buoy's directional spread is a cos^2s about each band's mean direction from
   its first moments: A. J. Kuik, G. P. van Vledder and L. H. Holthuijsen, "A method for the routine analysis of
   pitch-and-roll buoy wave data", J. Phys. Oceanogr. 18(7), 1020-1034, 1988 (a point's elevation does not depend on it).
+- Extremes (2026-11-29, KB-SEA-EXTREMES1, `tests/sea-extremes.test.js`): the precision bound of a phase summed in doubles
+  and the double-double reference of the test follow T. J. Dekker, "A floating-point technique for extending the
+  available precision", Numerische Mathematik 18, 224-242, 1971, https://doi.org/10.1007/BF01397083 (exact products by
+  splitting, two-sum), and D. Goldberg, "What every computer scientist should know about floating-point arithmetic", ACM
+  Computing Surveys 23(1), 5-48, 1991, https://doi.org/10.1145/103162.103163 (rounding of sums and products, cancellation
+  in 1 - e^(-x)). The 1 mm floor of water that holds waves: J. McCowan, "On the highest wave of permanent type",
+  Philosophical Magazine 38(233), 351-358, 1894, https://doi.org/10.1080/14786449408620643 (a wave is at most 0.78 of the
+  depth high). `oneLessExp` is the Taylor series of 1 - e^(-u) in Horner form, own construction.
 
 ### The world's region allocator (`Arena` in `@margoengine/physics/world`, 2026-11-26)
 
