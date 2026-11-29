@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22518575,
+  "total": 22518923,
   "history": [
     {
       "date": "2026-10-24",
@@ -16968,6 +16968,12 @@
       "commit": "lod-imposter-parts",
       "reason": "lod Imposter.bake takes parts (geometry, transform, uvs, a base colour map cut by its alpha as glTF MASK), so a biome's leaf cards bake their cut shapes into the far tree images (handoff 87 gap A); 15,716 to 16,331 B gzip measured against origin/main's source built the same way (main was already above its 14,236 B ceiling), ceiling 16821 (measured + 3%). The part checks and the glTF document run in the bake, which the root entry holds; a lazy entry would need the bake to await.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "HEAD",
+      "reason": "physics/plume 3,846 to 4,194 B gzip: plumeAlbedo and plumeScattering, a cloud colour from its soot and dust load. A split would load a second entry for three constants and two short functions. Core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17889,7 +17895,7 @@
     "@margoengine/physics/pack-ice": 7778,
     "@margoengine/physics/pbf": 5833,
     "@margoengine/physics/pedestrians": 7531,
-    "@margoengine/physics/plume": 3846,
+    "@margoengine/physics/plume": 4194,
     "@margoengine/physics/projector": 2676,
     "@margoengine/physics/rail": 12367,
     "@margoengine/physics/rider-seat": 3035,

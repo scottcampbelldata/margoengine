@@ -7,6 +7,8 @@ import { Vec3 } from "@margoengine/core";
 import { MargoError } from "@margoengine/math";
 import { Wind } from "@margoengine/math/fields";
 
+export const PLUME_WAVELENGTHS: readonly [number, number, number];
+
 export interface PlumeAir {
     readonly seaLevelTemperature?: number;
     readonly seaLevelPressure?: number;
@@ -15,6 +17,12 @@ export interface PlumeAir {
     readonly wind?: Vec3 | ((height: number) => Vec3);
     readonly gravity?: number;
     readonly turbulence?: number;
+}
+
+export interface PlumeLoad {
+    readonly soot: number;
+    readonly dust: number;
+    readonly ironOxide?: number;
 }
 
 export interface PlumeParams {
@@ -64,6 +72,8 @@ export const THERMAL_STEP: number;
 
 export const THERMAL_WORDS = 10;
 
+export const TNT_SOOT_YIELD = 0.193;
+
 export interface ThermalOptions {
     readonly entrainment?: number;
     readonly addedMass?: number;
@@ -79,7 +89,11 @@ export function checkPlume(air: PlumeAir, options: ThermalOptions): void;
 
 export function hotGasReleases(rows: ArrayLike<number>): PlumeRelease[];
 
+export function plumeAlbedo(load: PlumeLoad): [number, number, number];
+
 export function plumeError(message: string, code?: 'unsupported' | 'state'): MargoError;
+
+export function plumeScattering(load: PlumeLoad): [number, number, number];
 
 export function plumeWind(releases: readonly PlumeRelease[], air?: PlumeAir, options?: ThermalOptions, cell?: Vec3): Wind;
 

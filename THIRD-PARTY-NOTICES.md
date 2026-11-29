@@ -1261,6 +1261,19 @@ markers cannot be counted as separate observations. No image, author code or fit
 - **Taken:** each of the 23 shots' TNT yield, stability and two-minute cloud top, and the two ground-zero elevations, as
   numbers in `packages/physics/tests/plume.test.js`. Data only; no code, no figure.
 
+## Soot and mineral dust optical constants (FIRE-03 plume colour)
+
+- **Sources:** T. C. Bond and R. W. Bergstrom, Aerosol Sci. Technol. 40, 27-67 (2006), doi:10.1080/02786820500421521,
+  sections 7.3, 7.4 and 9.1; C. Di Biagio et al., Atmos. Chem. Phys. 19, 15503-15531 (2019),
+  doi:10.5194/acp-19-15503-2019, Tables 5 and 6 (CC BY 4.0); A. A. Adebiyi et al., Atmos. Chem. Phys. 20, 829-863 (2020),
+  doi:10.5194/acp-20-829-2020, section 3.2 (CC BY 4.0); D. L. Ornellas, LLNL UCRL-52821 (1982), as restated in A. L. Kuhl
+  et al., UCRL-K-131748 (1998), https://www.osti.gov/servlets/purl/3648, pp. 2-3 (US government work).
+- **Licence:** as given for each; used as measured data under the project's rule for measured data sets.
+- **Taken:** soot's mass absorption at 550 nm and its single-scattering albedo; dust's mass extinction efficiency, the
+  iron-oxide slopes of its single-scattering albedo at 470, 520 and 660 nm and two samples' measured albedos; TNT's solid
+  carbon yield, as numbers in `packages/physics/src/plume/optics.ts` and `packages/physics/tests/plume-optics.test.js`. Data
+  only; no code, no figure.
+
 ## Mercia Mudstone properties for the Fauld store's rock
 
 - **Source:** A. Hobbs et al., *Engineering geology of British rocks and soils: Mudstones of the Mercia Mudstone Group*,

@@ -10781,6 +10781,23 @@ world.advance(300);
 console.log(plume.thermal(0).top);
 ```
 
+The cloud's colour comes from what it carries. `plumeAlbedo({ soot, dust, ironOxide })` gives the linear RGB reflectance of a plume too thick to see through (Hapke's diffusive reflectance) of its soot and mineral dust, in kilograms, mixed by how much light each takes out:
+
+- Fresh soot takes out 7.5 m^2/g at 550 nm (falling as 1 / wavelength) and scatters a quarter of it (Bond and Bergstrom 2006).
+- Dust takes out 0.68 m^2/g (Adebiyi et al. 2020). Its albedo falls with its free iron oxide (`ironOxide`, mass percent, default 0), most in the blue (Di Biagio et al. 2019), so red earth gives a warm grey-brown.
+- TNT leaves `TNT_SOOT_YIELD` (0.193) of its mass as soot before any burns (Ornellas 1982).
+- Soot alone reflects about 0.07 (black smoke) and white dust alone 1.
+
+`plumeScattering(load)` gives the single-scattering albedo behind it. Red, green and blue are taken at 660, 520 and 470 nm (`PLUME_WAVELENGTHS`).
+
+```js
+import { plumeAlbedo, TNT_SOOT_YIELD } from '@margoengine/physics/plume';
+
+// A tonne of TNT and 20 t of red-brown earth in the cloud: ['0.49', '0.41', '0.38'], a grey-brown.
+const color = plumeAlbedo({ soot: TNT_SOOT_YIELD * 1000, dust: 20000, ironOxide: 3 });
+console.log(color.map((c) => c.toFixed(2)));
+```
+
 ## Craters (`@margoengine/physics/crater`)
 
 The crater a buried charge digs, its rim and its ejecta blanket, on the terrain bed (EARTH-06). `craterSize(energy, depth, ground, gravity)` is the apparent crater of a charge of `energy` J with its centre `depth` m down:
