@@ -2431,8 +2431,6 @@ interface TyreSample {
     load: number;
 }
 
-type V = [number, number, number];
-
 type Vec3 = readonly [number, number, number];
 
 class Vehicle implements PhysicsAttachment {
@@ -2445,7 +2443,6 @@ class Vehicle implements PhysicsAttachment {
     maxBrakeForce: number;
     maxSteeringAngle: number;
     readonly drivetrain: Drivetrain | null;
-    directed: ((dt: number) => void) | null;
     constructor(
     physics: Physics, chassis: PhysicsBody, options: VehicleOptions);
     static car(physics: Physics, chassis: PhysicsBody, options?: CarOptions): Vehicle;
@@ -2456,10 +2453,6 @@ class Vehicle implements PhysicsAttachment {
         casts: number;
         tyreEvaluations: number;
     };
-    axles(): {
-        front: V;
-        rear: V;
-    } | null;
     get speed(): number;
     setWheelGroundTraction(index: number, traction: WheelGroundTraction): void;
     wheel(index: number): WheelState;

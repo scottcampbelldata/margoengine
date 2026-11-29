@@ -4712,6 +4712,19 @@ Checked: pass 25's one item, now closed by the lane manager's ruling, the arriva
   load-sensitive peak and a friction-ellipse rescale for combined slip, and a brush model. The catalog row now names
   Pacejka's 2012 Magic Formula (MF 6.x) with combined-slip weighting functions, load and inflation-pressure
   sensitivity, camber, aligning moment and relaxation length.
+- **DYN-04 point 2, measured data (tried 2026-11-29, Claude laptop; open).** Chrstos and Grygier, "Experimental Testing
+  of a 1994 Ford Taurus for NADSdyna Validation" (SAE 970563, NHTSA-hosted) gives the test matrix, the tyre (205/65R15,
+  35 psi) and a few readable results: the 33.2 m/s J-turn at 0.775 rad handwheel holds 6.11 m/s2 (sd 0.195), the 11 m/s
+  2 m/s2 J-turn 1.69 m/s2 (sd 0.067, 95 % interval of the mean 0.05) with its steer not given, the 22.8 m/s pulse-steer
+  gains near 0.4 Hz (4.9 m/s2 and 0.22 1/s per handwheel radian), a limit near 8 m/s2, and a braked stop held on 12 and
+  15 % slopes. It has none of the car's parameters; it defers them to SAE 970564, and NADSdyna's accuracy to 970565,
+  both paywalled. Searched and not found in public: the Taurus's steering ratio, track, measured mass, centre of mass and
+  inertia (NHTSA's inertial database is printed only in SAE 930897 and 1999-01-1336), and the test batch's tyre data
+  (Lee 1994, an OSU dissertation; NHTSA project 1053 tyre files not archived). Salaani and Heydinger, SAE 2000-01-0700
+  (NHTSA's jeep_valid.pdf), compares NADSdyna with a 1997 Cherokee in plots without a parameter table. With the steering
+  ratio and the effective understeer (compliance and roll steer included) both unknown, the two usable steady points
+  would only fit them, which fails point 2. Next: the parameters from SAE 970564 (asked of Scott through the
+  coordinator), then hold out the J-turns, pulse gains and slope holds against NADSdyna's errors in 970565.
 
 ## Four-point checkpoints for audit table rows
 

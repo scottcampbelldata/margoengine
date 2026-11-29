@@ -519,8 +519,11 @@ export class Vehicle implements PhysicsAttachment {
   /** Seconds the chassis has stood parked (`parked`), kept in the motion state so a replay sleeps at the same step. */
   private still = 0;
   private limitKey: number[] = [];
-  /** @internal Set by `directVehicle`: runs first in each step, before the vehicle reads its input. */
-  directed: ((dt: number) => void) | null = null;
+  /**
+   * Set by `directVehicle` (read there as `vehicle['directed']`): runs first in each step, before the vehicle reads its
+   * input. Private, so it stays out of the public types.
+   */
+  private directed: ((dt: number) => void) | null = null;
   private readonly work = { casts: 0, tyreEvaluations: 0 };
   private readonly position = [0, 0, 0];
   private readonly quaternion = [0, 0, 0, 1];
@@ -818,10 +821,10 @@ export class Vehicle implements PhysicsAttachment {
   }
 
   /**
-   * @internal The world mean mounts of the steered (`front`) and the unsteered (`rear`) wheels at the chassis's current pose,
-   * for `directVehicle`'s path follower; null without both.
+   * The world mean mounts of the steered (`front`) and the unsteered (`rear`) wheels at the chassis's current pose, for
+   * `directVehicle`'s path follower (read there as `vehicle['axles']()`); null without both.
    */
-  axles(): { front: V; rear: V } | null {
+  private axles(): { front: V; rear: V } | null {
     const p = this.chassis.position,
       q = this.chassis.rotation,
       front: V = [0, 0, 0],

@@ -84,8 +84,8 @@ export class VehicleDirector {
   private disposed = false;
   /** @internal */
   constructor(private readonly vehicle: Vehicle) {
-    if (vehicle.directed) throw invalidVehicle('This vehicle already has a director; use it, or dispose it first.', 'state');
-    vehicle.directed = (dt) => this.step(dt);
+    if (vehicle['directed']) throw invalidVehicle('This vehicle already has a director; use it, or dispose it first.', 'state');
+    vehicle['directed'] = (dt) => this.step(dt);
   }
   /** The world's clock in seconds: the start of the next step. */
   get time(): number {
@@ -179,7 +179,7 @@ export class VehicleDirector {
       throw invalidVehicle(`A vehicle path's speed is a finite number of m/s, 0 or more (got ${options?.speed}).`);
     if (options.lookahead !== undefined && !(Number.isFinite(options.lookahead) && options.lookahead > 0))
       throw invalidVehicle(`A vehicle path's lookahead is a finite length above 0 m (got ${options.lookahead}).`);
-    if (!this.vehicle.axles())
+    if (!this.vehicle['axles']())
       throw invalidVehicle('Following a path needs steered wheels (steer: true) and unsteered ones to steer about.');
     const start = this.startOf(options.at ?? this.time, 'A vehicle path');
     this.sources.push({ start, kind: 'follow', path: points, lengths, options: { ...options, loop: ring } });
@@ -201,7 +201,7 @@ export class VehicleDirector {
     if (this.disposed) return;
     this.disposed = true;
     this.clear();
-    if (this.vehicle.directed) this.vehicle.directed = null;
+    if (this.vehicle['directed']) this.vehicle['directed'] = null;
   }
   declare [Symbol.dispose]: () => void;
   [(Symbol.dispose ?? Symbol()) as symbol](): void {
@@ -258,7 +258,7 @@ export class VehicleDirector {
   /** Pure pursuit (Coulter 1992) and a proportional speed hold for one step of a path. */
   private pursue(source: Extract<Source, { kind: 'follow' }>): Partial<Record<VehicleAxis, number>> {
     const vehicle = this.vehicle,
-      { front, rear } = vehicle.axles()!,
+      { front, rear } = vehicle['axles']()!,
       { path, lengths, options } = source,
       q = vehicle.chassis.rotation,
       // The chassis's up axis; the pursuit works in the plane across it.
