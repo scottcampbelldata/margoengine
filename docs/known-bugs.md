@@ -535,6 +535,17 @@ both registry mirrors and the snapshot fingerprint.
   (headless/look): 99.2 / 98.6 percent; rail-line 99.5 / 99.5. shadowTint read 0.0827 / 0.102 b* (bound 0.077 / 0.075)
   on current main before and after, so the 0.072 lane B saw is not reproduced. Regression:
   `packages/headless/tests/look-clean.test.js` ("T6 reads each side light over its own albedo"; 124 percent before).
+- **Rail-line chromaSmear (traced, 2026-11-29, a decision, not a defect):** early 2.49 percent (51,577 of 2,073,600
+  pixels; the manager's run 2.62), mid 1.86 (A6000, WebGPU, on a6512fce20). The smeared pixels are the edges of the
+  conifers against the fire wall and the glow: 74 percent under 150 m (15,228 under 50 m), 2,048 sky; half at L* under
+  20, where the orange's chroma averaged into a dark needle's 2 x 2 block turns it red-brown (15,577 clip on the way
+  back to RGB, as a decoder clamps). Not the edges' rendering: `colourEdges` reads 0 percent (no strong colour edge is
+  one pixel wide; supersample 2 and TAA resolve them). Not the foliage's light: luminance over albedo per channel on
+  near plants and near ground is the same colour (r/g 2.04 and 2.04, b/g 0.18 and 0.16), so the trees are lit by the
+  pall as the ground is. The check models what the shot's own encode does (`tools/shot/encode.mjs`, yuv420p at
+  1920 x 1080), so the loss is real: many resolved silhouettes against saturated orange, 2.5 percent of the frame. Open
+  for the manager or Scott: deliver this shot at 2160p (YouTube's 4K stream keeps a chroma sample per 1080p pixel), or
+  frame it with fewer near trunks against the fire; bound unchanged.
 
 ### Open 2026-11-28: the timber-valley blowup shows single bright pixels through conifer foliage, 15 and 46 ppm (KB-LOOK-TV-SPECKLE, procedural, biomes)
 
