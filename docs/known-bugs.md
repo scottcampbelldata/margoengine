@@ -983,8 +983,12 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   else, so no check passes without the media it asked for; `inMedia` runs a step on Firefox in a browser opened so.
   viewcube and the orrery use it.
 - **Regression:** tests/media.test.js (fails without the module); viewcube passes on native Firefox 161.0 and Edge,
-  the orrery on Edge. Open: the other checks that call emulateMedia (examples/gameplay-sandbox/test/shared.browser.mjs examples/gameplay-sandbox/verify.mjs packages/physics/tests/floating-example.browser.mjs packages/sciviz/tests/spec-demos-browser.mjs packages/water/test/buoyancy-example.browser.mjs scripts/modern-extension-tests.js scripts/modern-grass-tests.js scripts/storm-light-browser-test.mjs scripts/test-afterlight-streaming.js scripts/test-earth-streaming.js scripts/test-views-browser.mjs scripts/trace-afterlight-startup.js ) now fail on Firefox with that message
+  the orrery on Edge. Open: the other checks that call emulateMedia (examples/gameplay-sandbox/test/shared.browser.mjs examples/gameplay-sandbox/verify.mjs scripts/modern-extension-tests.js scripts/modern-grass-tests.js scripts/storm-light-browser-test.mjs scripts/test-afterlight-streaming.js scripts/test-earth-streaming.js scripts/test-views-browser.mjs scripts/trace-afterlight-startup.js) now fail on Firefox with that message
   until each opens its browser with `media`.
+  physics floating-example, sciviz spec-demos and water buoyancy-example open with `media` (2026-11-29); floating passes
+  on Firefox and Edge, buoyancy on Edge. On Firefox, buoyancy, now really paused, fails "the shared sea and loaded raft
+  move in the rendered scene": the raft's state moves but the screenshot two frames after the seek shows no change
+  (suspected: Firefox presents a WebGPU frame only after its 100 ms completion poll, KB-FF-POLL1; not yet measured).
 
 ### Fixed 2026-11-29: the viewcube check read the Home view mid-animation (KB-VIEWCUBE-SETTLE1, viewcube test; found by KB5076)
 

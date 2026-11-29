@@ -15,6 +15,8 @@ const browser = await openBrowser({
   port: 'free',
   startPath: '/examples/floating.html',
   openPath: '/tests/modern-game.html',
+  // Reduced motion starts paused, so the test steps the scene itself, frame by frame (on every browser, KB-FF-MEDIA1).
+  media: { reducedMotion: 'reduce' },
 });
 const { page, hardware } = browser;
 const backend = hardware.compat ? 'webgl2' : 'webgpu';
@@ -43,8 +45,6 @@ const changed = (a, b) => {
 };
 
 try {
-  // Reduced motion starts paused, so the test steps the scene itself, frame by frame.
-  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto(new URL('/examples/floating.html', page.url()).href);
   await page
     .waitForSelector('#viewport[data-ready], #viewport[data-error], [data-no-webgpu]', { timeout: 90000 })

@@ -18,9 +18,9 @@ for (const compat of backends) {
     port: 'free',
     compat,
     plugins: [specCapturePlugin()],
+    media: { reducedMotion: 'reduce' }, // on every browser (KB-FF-MEDIA1)
   });
   browser.page.setDefaultTimeout(120000);
-  await browser.page.emulateMedia({ reducedMotion: 'reduce' });
   // Exact byte comparisons use the engine's documented pixel-exact mode. MSAA blending can differ
   // by one output byte even between two captures of the same unchanged transparent source scene.
   try {

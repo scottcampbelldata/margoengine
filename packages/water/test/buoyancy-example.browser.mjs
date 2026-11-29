@@ -12,6 +12,7 @@ const browser = await openBrowser({
   port: 'free',
   startPath: '/examples/buoyancy.html',
   openPath: '/tests/modern-game.html',
+  media: { reducedMotion: 'reduce' }, // on every browser (KB-FF-MEDIA1)
 });
 const { page, hardware } = browser;
 const backend = hardware.compat ? 'webgl2' : 'webgpu';
@@ -29,7 +30,6 @@ const capture = async (id) => {
 };
 
 try {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto(new URL('/examples/buoyancy.html', page.url()).href);
   await page.waitForSelector('#viewport[data-ready], #viewport[data-error], [data-no-webgpu]', { timeout: 25000 });
   assert.equal(
