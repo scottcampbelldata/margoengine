@@ -47,8 +47,18 @@ export function Physics({
     { engine } = scene,
     [world, setWorld] = useState<PhysicsWorld | null>(null),
     sync = useMemo(() => new Set<() => void>(), [engine]);
-  const latest = useRef({ onReady, onError, gravity, paused, timeScale });
-  latest.current = { onReady, onError, gravity, paused, timeScale };
+  const { contactFilter, intersectionFilter, contactModifier } = options;
+  const latest = useRef({
+    onReady,
+    onError,
+    gravity,
+    paused,
+    timeScale,
+    contactFilter,
+    intersectionFilter,
+    contactModifier,
+  });
+  latest.current = { onReady, onError, gravity, paused, timeScale, contactFilter, intersectionFilter, contactModifier };
   useResourceEffect(
     (lease) => {
       let current: PhysicsWorld | undefined, plugin: EnginePlugin | undefined;
@@ -57,7 +67,18 @@ export function Physics({
         .then(async (api) => {
           await api.Physics.load();
           if (!lease.active || engine.disposed) return;
-          current = new api.Physics(null, { ...options, ...latest.current });
+          // The hooks read the latest props at call time, so a new function each render keeps the world (KB-REACT-PHYSWORLD1).
+          const hooks = latest.current;
+          current = new api.Physics(null, {
+            ...options,
+            gravity: hooks.gravity,
+            paused: hooks.paused,
+            timeScale: hooks.timeScale,
+            contactFilter: hooks.contactFilter && ((a, b) => latest.current.contactFilter?.(a, b) ?? true),
+            intersectionFilter:
+              hooks.intersectionFilter && ((a, b) => latest.current.intersectionFilter?.(a, b) ?? true),
+            contactModifier: hooks.contactModifier && ((contact) => latest.current.contactModifier?.(contact)),
+          });
           const instance = current;
           // The wrapper's update runs after the solver's step, before the engine ticks transforms.
           // The engine owns the wrapper, not the world, so unmount removes the wrapper from its scene.
@@ -101,7 +122,17 @@ export function Physics({
       options.maxSubsteps,
       options.interpolate,
       options.solverIterations,
-      options.contactFilter,
+      options.substeps,
+      options.iterations,
+      options.film,
+      options.fidelity,
+      options.lengthUnit,
+      options.predictionDistance,
+      options.arena,
+      // Only whether a hook is given changes the world; the functions themselves are read at call time.
+      !contactFilter,
+      !intersectionFilter,
+      !contactModifier,
     ],
   );
   useCommit(() => {
@@ -153,6 +184,24 @@ interface BodyState {
   refresh: () => void;
 }
 const BodyContext = /* @__PURE__ */ createContext<BodyState | null>(null);
+/**
+ * A dependency key that compares option values, not identities: an inline `[0, 0, 0]` or `{ shape: 'ball' }` is a new object
+ * every render, and keying on it remade the body or joint each time. Typed arrays key by their numbers and Infinity and NaN
+ * stay apart from null, which plain JSON merges (KB-REACT-PHYSPROPS1, KB-REACT-JOINTJSON1). Functions are not part of the key,
+ * and neither is `userData` at any depth: it is the caller's (often holding a mesh or itself) and follows the prop in place.
+ */
+function valueKey(value: unknown): unknown {
+  if (value === null || typeof value !== 'object') return value;
+  return JSON.stringify(value, (name, item: unknown) =>
+    name === 'userData'
+      ? undefined
+      : typeof item === 'number' && !Number.isFinite(item)
+        ? `#${item}`
+        : ArrayBuffer.isView(item) && !(item instanceof DataView)
+          ? Array.from(item as unknown as ArrayLike<number>)
+          : item,
+  );
+}
 
 /** One body drives a transform group; children retain their local transforms. */
 export function RigidBody({ children, position, rotation, scale, ...props }: RigidBodyProps) {
@@ -451,11 +500,12 @@ function ColliderBinding({
   const binding = useContext(BodyContext);
   if (!binding) throw fault('state', 'Collider components require <RigidBody>; render them inside one', 'react-usage');
   const { engine, registry } = useScene(),
+    live = useRef<ColliderRequest | undefined>(undefined),
     latest = useRef({ options, onError });
   latest.current = { options, onError };
   useCommit(() => {
     if (!registry) return;
-    const request: ColliderRequest = {
+    const request: ColliderRequest = (live.current = {
       registry,
       options: () => latest.current.options,
       onError: (error) => {
@@ -465,7 +515,7 @@ function ColliderBinding({
           engine.onError(error);
         }
       },
-    };
+    });
     // Decide whether automatic fitting is needed after the whole layout commit:
     // replacing an explicit collider briefly leaves the request set empty.
     const refresh = () =>
@@ -476,6 +526,7 @@ function ColliderBinding({
     binding.requests.add(request);
     refresh();
     return () => {
+      if (live.current === request) live.current = undefined;
       registry.attachments.delete(refresh);
       binding.requests.delete(request);
       releaseCollider(request);
@@ -485,7 +536,7 @@ function ColliderBinding({
     engine,
     registry,
     binding,
-    JSON.stringify(options),
+    valueKey(options),
     transform.position?.[0],
     transform.position?.[1],
     transform.position?.[2],
@@ -496,6 +547,9 @@ function ColliderBinding({
     transform.scale?.[1],
     transform.scale?.[2],
   ]);
+  useCommit(() => {
+    if (live.current?.collider) live.current.collider.userData = options.userData;
+  }, [options.userData]);
   return null;
 }
 
@@ -514,8 +568,18 @@ function BodyBinding({
   const binding = useContext(BodyContext)!,
     scene = useScene(),
     { engine, registry } = scene,
-    latest = useRef({ onReady, onError, onContactStart, onContactEnd, onIntersectionStart, onIntersectionEnd });
-  latest.current = { onReady, onError, onContactStart, onContactEnd, onIntersectionStart, onIntersectionEnd };
+    { userData } = options,
+    made = useRef<PhysicsBody | undefined>(undefined),
+    latest = useRef({
+      onReady,
+      onError,
+      onContactStart,
+      onContactEnd,
+      onIntersectionStart,
+      onIntersectionEnd,
+      userData,
+    });
+  latest.current = { onReady, onError, onContactStart, onContactEnd, onIntersectionStart, onIntersectionEnd, userData };
   useResourceEffect(
     (lease) => {
       const world = state.world;
@@ -618,11 +682,13 @@ function BodyBinding({
                 : options.colliders;
           body = world.addBody(null, {
             ...options,
+            userData: latest.current.userData,
             position: pose.position,
             rotation: pose.rotation,
             colliders: native,
           });
           const own = body;
+          made.current = own;
           // Handlers are read at event time, so changing a callback never recreates the body.
           for (const [type, key] of [
             ['contactstart', 'onContactStart'],
@@ -671,6 +737,7 @@ function BodyBinding({
         if (binding.refresh === refresh) binding.refresh = () => {};
         for (const request of binding.requests) if (request.body === body) releaseCollider(request);
         for (const off of unsubscribe) off();
+        if (made.current === body) made.current = undefined;
         if (!world.isDisposed) body?.remove();
       };
     },
@@ -680,22 +747,26 @@ function BodyBinding({
       state.world,
       state.sync,
       options.type,
-      options.colliders,
-      options.linearVelocity,
-      options.angularVelocity,
+      // Array and object options key by value, so an equal inline literal keeps the body (KB-REACT-PHYSPROPS1).
+      valueKey(options.colliders),
+      valueKey(options.linearVelocity),
+      valueKey(options.angularVelocity),
       options.linearDamping,
       options.angularDamping,
       options.gravityScale,
       options.ccd,
+      options.softCcdPrediction,
+      options.maxLinearSpeed,
+      options.maxAngularSpeed,
       options.canSleep,
       options.sleeping,
       options.lockRotations,
       options.lockTranslations,
-      options.enabledRotations,
-      options.enabledTranslations,
+      valueKey(options.enabledRotations),
+      valueKey(options.enabledTranslations),
       options.additionalMass,
+      options.follow,
       options.dominance,
-      options.userData,
       transform.position?.[0],
       transform.position?.[1],
       transform.position?.[2],
@@ -707,6 +778,10 @@ function BodyBinding({
       transform.scale?.[2],
     ],
   );
+  // userData is the caller's to change: it follows the prop on the live body instead of rebuilding it.
+  useCommit(() => {
+    if (made.current?.valid) made.current.userData = userData;
+  }, [userData]);
   return null;
 }
 /**
@@ -721,16 +796,22 @@ export function useJoint(
 ): PhysicsJoint | null {
   const world = usePhysics(),
     [joint, setJoint] = useState<PhysicsJoint | null>(null),
-    key = JSON.stringify(options);
+    latest = useRef(options),
+    key = valueKey(options);
+  latest.current = options;
   useEffect(() => {
     if (!world || world.isDisposed || !bodyA?.valid || !bodyB?.valid) return;
-    const created = world.addJoint(bodyA, bodyB, JSON.parse(key) as JointOptions);
+    // The options themselves, not a JSON copy: Infinity, typed arrays and userData pass unchanged (KB-REACT-JOINTJSON1).
+    const created = world.addJoint(bodyA, bodyB, latest.current);
     setJoint(created);
     return () => {
       setJoint(null);
       if (created.valid && !world.isDisposed) created.remove();
     };
   }, [world, bodyA, bodyB, key]);
+  useEffect(() => {
+    if (joint?.valid) joint.userData = options.userData;
+  }, [joint, options.userData]);
   return joint;
 }
 function useStepEvent(type: 'beforestep' | 'afterstep', callback: (delta: number) => void): void {

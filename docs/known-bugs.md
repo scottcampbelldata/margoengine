@@ -6,6 +6,48 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-11-29: RigidBody remade its body on every render with inline array props (KB-REACT-PHYSPROPS1, react)
+
+- **Repro:** `<RigidBody linearVelocity={[0, 0, 0]}>` under a parent that re-renders: the body snaps back to its start
+  pose each render, and changing `maxLinearSpeed`, `maxAngularSpeed`, `softCcdPrediction` or `follow` does nothing.
+- **Cause:** `BodyBinding` keyed its effect on option identities and left those four options out.
+- **Fix:** options are keyed by value (`valueKey`: typed arrays by their numbers, Infinity and NaN kept apart from null),
+  the four are keys, and `userData` follows the prop on the live body.
+- **Regression:** `packages/react/tests/physics-props.test.js`, "RigidBody keeps its body through a parent re-render with
+  equal inline array and object props" and "RigidBody rebuilds its body when maxLinearSpeed, maxAngularSpeed or
+  softCcdPrediction change".
+
+### Fixed 2026-11-29: Physics remade its world on every render with an inline contactFilter (KB-REACT-PHYSWORLD1, react)
+
+- **Repro:** `<Physics contactFilter={(a, b) => ...}>` re-rendered disposes the world and every body;
+  `intersectionFilter` and `contactModifier` keep their first closure; changing `substeps`, `iterations`, `film`,
+  `fidelity`, `lengthUnit`, `predictionDistance` or `arena` is ignored.
+- **Cause:** hook identities were effect keys, or missing, and the construction options were not keys.
+- **Fix:** the hooks reach the world as wrappers that read the latest prop at call time, the world is keyed on whether
+  each hook is given, and the construction options are keys.
+- **Regression:** `packages/react/tests/physics-props.test.js`, "Physics keeps its world through re-renders with inline
+  hooks and calls the latest filter" and "Physics rebuilds its world when substeps, iterations, lengthUnit or
+  predictionDistance change".
+
+### Fixed 2026-11-29: useJoint sent its options through JSON (KB-REACT-JOINTJSON1, react)
+
+- **Repro:** `useJoint(a, b, { type: 'fixed', breakForce: Infinity })` (the documented "never breaks") throws "Break
+  limits must be above 0"; `userData` loses its identity, and a cyclic one throws.
+- **Cause:** `JSON.parse(JSON.stringify(options))`.
+- **Fix:** `addJoint` gets the real options from a ref, the key is `valueKey` without `userData`, and `userData` is set
+  on the live joint.
+- **Regression:** `packages/react/tests/physics-props.test.js`, "useJoint passes Infinity break limits and userData
+  through unchanged".
+
+### Fixed 2026-11-29: a collider's cyclic userData threw during render (KB-REACT-USERDATA1, react)
+
+- **Repro:** `<CuboidCollider args={[0.5, 0.5, 0.5]} userData={objectThatHoldsItself}>` throws "Converting circular
+  structure to JSON", and a new `userData` replaced the collider.
+- **Cause:** `ColliderBinding` keyed on `JSON.stringify(options)`.
+- **Fix:** `valueKey` leaves `userData` out at any depth; it is set on the live collider.
+- **Regression:** `packages/react/tests/physics-props.test.js`, "a collider userData with a cycle mounts, keeps its
+  identity and follows the prop in place".
+
 ### Fixed 2026-11-29: the biomes shadows check counted sky pixels as ground (KB-BIOMES-SHADOWSLIT1, biomes test)
 
 - **Repro (before):** `node packages/biomes/tests/shadows-check.mjs` (RTX A6000, WebGPU): `lit` 0.821 against 0.9.
