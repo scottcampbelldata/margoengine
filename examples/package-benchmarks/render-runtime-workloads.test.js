@@ -84,13 +84,15 @@ test('Animator demo parses real skinned robots, blends clips/transitions and use
     h = await fixture(t, w, 2);
   w.mount(h.context);
   h.render(0);
-  assert.equal(w.capacity, 152);
+  assert.equal(w.capacity, 158);
   assert.equal(w.renderedObjects, 38);
   assert.equal(w.models.length, 2);
   assert.equal(w.models[0].nodes.length, 74);
   assert.equal(w.models[0].primitives.length, 19);
   assert.equal(w.animators.length, 2);
-  assert.equal(h.engine.meshes.size, 152);
+  // 2 stage meshes, 2 roots, 2 x 74 nodes and gltf/pbr's two static batch nodes per robot, inside the store's capacity.
+  assert.equal(h.engine.meshes.size, 156);
+  assert.ok(h.engine.store.capacity === w.capacity, 'the declared capacity holds every mesh without growing the store');
   assert.ok(h.meshes.every((mesh) => mesh.geometry === null));
   assert.ok(w.animations.every((animation) => !animation.playing));
   const parentIds = w.models.map((model) => h.engine.store.parents[model.root.id]);
@@ -115,6 +117,8 @@ test('Animator demo parses real skinned robots, blends clips/transitions and use
   assert.ok(names.every((name) => !h.engine.hasPlugin(name)));
   assert.equal(h.engine.meshes.size, 2);
   assert.equal(h.parent.children.length, 0);
+  // The second robot grew the shared deformation page; the buffers it replaced are destroyed once submitted work is done.
+  await h.engine.gpu.queue.onSubmittedWorkDone();
   assert.ok(h.resources.every((resource) => resource.destroyed));
 });
 
@@ -290,7 +294,8 @@ test('Splats demo draws one real combined anisotropic Gaussian cloud, SH toggles
 
 test('Robot construction failure and bounded factory validation release owned partial scene state', async (t) => {
   const w = await animator(1, local),
-    h = await fixture(t, w, 1, -1);
+    // One mesh short of the mount: the bound keeps one spare material slot, so the last static batch node fails.
+    h = await fixture(t, w, 1, -2);
   h.engine.store.grow = () => {
     throw new Error('Transform allocation');
   };

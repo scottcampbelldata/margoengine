@@ -80,7 +80,8 @@ export async function createRobotWorkload(count = 1, options = {}, blend = true)
   const workload = {
     points,
     yaw,
-    capacity: count * (metadata.nodes.length + 2),
+    // Per robot: its nodes, its root, the stage mesh it hangs from and at most one static batch node per material.
+    capacity: count * (metadata.nodes.length + 2 + (metadata.materials?.length ?? 0)),
     renderedObjects: count * primitiveCount,
     bounds: { min: [-extent, 0, -extent], max: [extent, 2.7, extent] },
     get models() {

@@ -24,6 +24,9 @@ async function mount(t, factory) {
   h.engine.gpu.createPipelineLayout = (descriptor) => descriptor;
   const camera = new Camera({ position: [0, 5, 8], target: [0, 1, 0], near: 0.1, far: 100, fov: 45 });
   camera.update(800 / 600, true);
+  // The frame draws at the canvas size: packages record their view (Points' pick rectangle) from the context.
+  h.context.width = 800;
+  h.context.height = 600;
   h.context.camera = h.engine.camera = camera;
   const w = await factory(2, options);
   w.step(0);
