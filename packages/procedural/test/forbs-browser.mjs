@@ -10,10 +10,14 @@
 //    (Above the Treeline look round 5 asked for the proof).
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { openBrowser } from '../../../scripts/browser.js';
 import { runSuite, watchExit } from '../../../scripts/support/shutdown.mjs';
 import { decodePNG } from '../../../tests/support/png.js';
 
+// The dev server serves the working directory: run from the repository root whichever folder started the test (the
+// package's test:gpu runs it from packages/procedural, where /packages/procedural/test/forbs.html does not exist).
+process.chdir(fileURLToPath(new URL('../../../', import.meta.url)));
 const context = await openBrowser({ startPath: '/packages/procedural/test/forbs.html', port: 'free' }),
   { page, hardware } = context,
   pageErrors = [];
