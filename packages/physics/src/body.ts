@@ -170,7 +170,7 @@ export class PhysicsBody {
   get position(): [number, number, number] {
     const { positionX, positionY, positionZ } = this.columns,
       { row } = this;
-    return [positionX[row], positionY[row], positionZ[row]];
+    return this.world().scene(positionX[row]!, positionY[row]!, positionZ[row]!);
   }
   /** Current physics rotation quaternion [x, y, z, w]. */
   get rotation(): [number, number, number, number] {
@@ -201,6 +201,15 @@ export class PhysicsBody {
     p[11] = c.rotationY[row]!;
     p[12] = c.rotationZ[row]!;
     p[13] = c.rotationW[row]!;
+    const [ox, oy, oz] = this.world().origin;
+    if (ox !== 0 || oy !== 0 || oz !== 0) {
+      p[0] += ox;
+      p[1] += oy;
+      p[2] += oz;
+      p[7] += ox;
+      p[8] += oy;
+      p[9] += oz;
+    }
     return p;
   }
   private place(position: Vec3, rotation: Quat, wakeUp: boolean): this {
@@ -237,7 +246,7 @@ export class PhysicsBody {
     checkRotation(rotation);
     const { targetX, targetY, targetZ } = this.columns,
       { row } = this;
-    this.world().setTarget(row, [targetX[row], targetY[row], targetZ[row]], rotation);
+    this.world().setTarget(row, this.world().scene(targetX[row]!, targetY[row]!, targetZ[row]!), rotation);
     return this;
   }
   /**
@@ -619,7 +628,7 @@ export class PhysicsBody {
   get nextPosition(): [number, number, number] {
     const { targetX, targetY, targetZ } = this.columns,
       { row } = this;
-    return [targetX[row], targetY[row], targetZ[row]];
+    return this.world().scene(targetX[row]!, targetY[row]!, targetZ[row]!);
   }
   get nextRotation(): [number, number, number, number] {
     const { targetRotationX, targetRotationY, targetRotationZ, targetRotationW } = this.columns,

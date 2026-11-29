@@ -23170,3 +23170,37 @@ the whole character cyan. The question is what an FBX colour layer means to the 
 - Margo's own code: the FBX converter passes `vertexColors: 'data'` by default, so the glTF writer names the layers
   `_COLOR_0`, `_COLOR_1`; `'tint'` keeps `COLOR_0`, `COLOR_1` for a model painted in vertex colours.
 
+## A floating origin for the rigid kernel (`@margoengine/physics` `shiftOrigin`, physics kernel `origin.rs`, KB-PHYS-POSEROUND1, 2026-11-29)
+
+A body 1 km out falls behind its speed as its f32 pose moves in whole 6.1e-5 m grains. The question is how a rigid world in
+f32 keeps a far scene precise. Docs and papers only; no engine's source was read.
+
+- C. Thorne, "Using a Floating Origin to Improve Fidelity and Performance of Large, Distributed Virtual Worlds",
+  Cyberworlds 2005, pp. 263-270; C. Thorne, "Origin-centric techniques for optimising scalability and the fidelity of motion,
+  interaction and rendering", PhD thesis, University of Western Australia, 2007,
+  <https://research-repository.uwa.edu.au/en/publications/origin-centric-techniques-for-optimising-scalability-and-the-fide/>
+  (abstract read, and <https://floatingorigin.com>; the thesis PDF returned 403): keep the region of interest at the origin.
+- NVIDIA, PhysX 5.6.1 `PxScene::shiftOrigin`,
+  <https://nvidia-omniverse.github.io/PhysX/physx/5.6.1/_api_build/classPxScene.html>, and the PhysX 3.3.4 guide, "Origin
+  Shift", <https://archive.docs.nvidia.com/gameworks/content/gameworkslibrary/physx/guide/3.3.4/Manual/OriginShift.html>: the
+  caller shifts the scene and converts its own data; Margo converts at its boundary instead, so attachments need nothing.
+- E. Catto, Box2D 2.4 `b2World::ShiftOrigin`, <https://box2d.org/doc_version_2_4/classb2_world.html>; Box3D, "Large
+  worlds", <https://box2d.org/documentation3d/large-worlds.html>.
+- J. Rouwe, Jolt Physics documentation, "Big Worlds", <https://jrouwe.github.io/JoltPhysics/>: single precision good to
+  about 5 km, doubles at 5 to 10 percent cost (the 64-bit route is rapier-parity B-02 here).
+- Rapier user guides, <https://rapier.rs/docs/user_guides/rust/getting_started/> and
+  <https://rapier.rs/docs/user_guides/javascript/getting_started_js>: f64 crates in Rust only, no origin shift.
+- D. Kaufmann, F. Franzin, R. Menegais, C. Pozzer, "Accurate Real-time Physics Simulation for Large Worlds", GRAPP 2021,
+  <https://www.scitepress.org/Papers/2021/101945/pdf/index.html>: sector frames, ruled out here for their seams.
+- Godot, "Large world coordinates", <https://docs.godotengine.org/en/stable/tutorials/physics/large_world_coordinates.html>;
+  Epic Games, "Large World Coordinates in Unreal Engine 5",
+  <https://dev.epicgames.com/documentation/unreal-engine/large-world-coordinates-in-unreal-engine-5>; Babylon.js, "Floating
+  origin", <https://doc.babylonjs.com/features/featuresDeepDive/scene/floating_origin/> (rendering only).
+- W. Kahan, "Further remarks on reducing truncation errors", CACM 8(1), 1965, doi 10.1145/363707.363723; N. J. Higham,
+  "The accuracy of floating point summation", SIAM J. Sci. Comput. 14(4), 1993, doi 10.1137/0914050: compensated pose sums,
+  tried and refused on measurement (resting residue moved bodies).
+- D. Goldberg, "What Every Computer Scientist Should Know About Floating-Point Arithmetic", ACM Computing Surveys 23(1),
+  1991, <https://docs.oracle.com/cd/E19957-01/806-3568/ncg_goldberg.html>: exact subtraction (Sterbenz) decides which shifts
+  are exact; D. E. Knuth, The Art of Computer Programming vol. 2, the two-sum, for the exact error of each shifted word.
+- Margo's own code: `kernel/src/origin.rs` shifts every stored world place and nothing else, the origin three f64 in the
+  hashed header; `KernelWorld` converts scene points in doubles at every point method; `Physics.shiftOrigin` wraps it.

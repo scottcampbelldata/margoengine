@@ -77,7 +77,7 @@ export class MeshSync {
 
   /** @param removeBody Called for a body whose mesh is gone. */
   constructor(
-    private readonly kernel: Pick<KernelWorld, 'columns' | 'awakeCount'>,
+    private readonly kernel: Pick<KernelWorld, 'columns' | 'awakeCount' | 'origin'>,
     private readonly removeBody: (body: PhysicsBody) => void,
   ) {}
 
@@ -121,6 +121,7 @@ export class MeshSync {
       { awake } = kernel.columns,
       list = this.pending,
       sync = ++this.syncs;
+    [this.originX, this.originY, this.originZ] = kernel.origin;
     this.pending = this.spare;
     nested.length = 0;
     for (let i = 0, count = kernel.awakeCount; i < count; i++) {
@@ -154,6 +155,11 @@ export class MeshSync {
     for (let i = 0; i < gone.length; i++) this.removeBody(gone[i]);
     gone.length = 0;
   }
+
+  /** The world's origin, read once a sync. */
+  private originX = 0;
+  private originY = 0;
+  private originZ = 0;
 
   /** True when the last step left the body where it was. */
   private still(row: number): boolean {
@@ -198,6 +204,13 @@ export class MeshSync {
     position[0] = c.previousX[row] + (c.positionX[row] - c.previousX[row]) * alpha;
     position[1] = c.previousY[row] + (c.positionY[row] - c.previousY[row]) * alpha;
     position[2] = c.previousZ[row] + (c.positionZ[row] - c.previousZ[row]) * alpha;
+    // The columns are frame local; the mesh takes the scene pose (KB-PHYS-POSEROUND1).
+    const { originX, originY, originZ } = this;
+    if (originX !== 0 || originY !== 0 || originZ !== 0) {
+      position[0] += originX;
+      position[1] += originY;
+      position[2] += originZ;
+    }
     // Shortest-arc slerp of the two step rotations, inline: V8 boxes a fractional number passed to a call it does not
     // inline, and Math.hypot allocates an array for its arguments.
     const ax = c.previousRotationX[row],

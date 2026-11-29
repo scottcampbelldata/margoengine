@@ -1233,8 +1233,8 @@ export class KernelWorld {
   private local(p: readonly number[]): [number, number, number] {
     return this.#far ? [p[0]! - this.#ox, p[1]! - this.#oy, p[2]! - this.#oz] : [p[0]!, p[1]!, p[2]!];
   }
-  /** A stored point as a scene point (stored plus origin, in doubles). */
-  private scene(x: number, y: number, z: number): [number, number, number] {
+  /** A stored point (a column's x, y, z) as a scene point: plus {@link KernelWorld.origin}, in doubles. */
+  scene(x: number, y: number, z: number): [number, number, number] {
     return this.#far ? [x + this.#ox, y + this.#oy, z + this.#oz] : [x, y, z];
   }
 

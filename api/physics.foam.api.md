@@ -671,6 +671,7 @@ class KernelWorld {
     get columns(): Record<string, KernelColumn>;
     get origin(): Vec3;
     shiftOrigin(offset: readonly number[]): number;
+    scene(x: number, y: number, z: number): [number, number, number];
     setContactModifier(modifier: ((row: number) => void) | null): void;
     get capacity(): number;
     get colliderCapacity(): number;

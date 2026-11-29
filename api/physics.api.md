@@ -888,6 +888,7 @@ export class KernelWorld {
     get columns(): Record<string, KernelColumn>;
     get origin(): Vec3;
     shiftOrigin(offset: readonly number[]): number;
+    scene(x: number, y: number, z: number): [number, number, number];
     setContactModifier(modifier: ((row: number) => void) | null): void;
     get capacity(): number;
     get colliderCapacity(): number;
@@ -1230,6 +1231,12 @@ export interface MultibodyLinkOptions {
 
 export type NextJointOptions = JointOptions | ConeJointOptions;
 
+export interface OriginShiftEvent {
+    type: 'originshift';
+    shift: Vec3;
+    origin: Vec3;
+}
+
 export interface PacejkaOptions {
     longitudinal?: Partial<MagicCurve>;
     lateral?: Partial<MagicCurve>;
@@ -1287,6 +1294,8 @@ export class Physics implements EnginePlugin, BodyOwner {
     static attach(engine: EngineKernel, options?: PhysicsOptions): Physics;
     constructor(engine: EngineKernel | null, options?: PhysicsOptions);
     get kernel(): KernelWorld;
+    get origin(): Vec3;
+    shiftOrigin(offset: Vec3): this;
     get isDisposed(): boolean;
     get lengthUnit(): number;
     set lengthUnit(unit: number);
@@ -1708,6 +1717,7 @@ export interface PhysicsEventMap {
     afterstep: number;
     jointbreak: JointBreakEvent;
     quarantine: QuarantineEvent;
+    originshift: OriginShiftEvent;
 }
 
 export class PhysicsJoint {
@@ -1799,6 +1809,7 @@ export interface PhysicsOptions {
     predictionDistance?: number;
     lengthUnit?: number;
     fidelity?: 'standard' | 'high';
+    origin?: Vec3;
 }
 
 export interface PhysicsRaycastOptions extends QueryFilter {

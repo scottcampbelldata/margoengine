@@ -549,7 +549,7 @@ export function debugLines(
     }
   };
   const bodyPose = (body: PhysicsBody): { p: V; q: Q } => ({
-    p: [c.positionX[body.row]!, c.positionY[body.row]!, c.positionZ[body.row]!],
+    p: world.scene(c.positionX[body.row]!, c.positionY[body.row]!, c.positionZ[body.row]!),
     q: [c.rotationX[body.row]!, c.rotationY[body.row]!, c.rotationZ[body.row]!, c.rotationW[body.row]!],
   });
   const worldAnchor = (body: PhysicsBody, local: V): V => {
@@ -675,8 +675,10 @@ function solverLines(
       const at = row * 4 + k,
         ra = rotate(qa, [c.contactAnchorAX[at]!, c.contactAnchorAY[at]!, c.contactAnchorAZ[at]!]),
         rb = rotate(qb, [c.contactAnchorBX[at]!, c.contactAnchorBY[at]!, c.contactAnchorBZ[at]!]),
-        pa: V = [c.centerX[bodyA]! + ra[0], c.centerY[bodyA]! + ra[1], c.centerZ[bodyA]! + ra[2]],
-        pb: V = [c.centerX[bodyB]! + rb[0], c.centerY[bodyB]! + rb[1], c.centerZ[bodyB]! + rb[2]];
+        ca = world.scene(c.centerX[bodyA]!, c.centerY[bodyA]!, c.centerZ[bodyA]!),
+        cb = world.scene(c.centerX[bodyB]!, c.centerY[bodyB]!, c.centerZ[bodyB]!),
+        pa: V = [ca[0] + ra[0], ca[1] + ra[1], ca[2] + ra[2]],
+        pb: V = [cb[0] + rb[0], cb[1] + rb[1], cb[2] + rb[2]];
       out.segment(pa, pb, color);
       out.segment(pb, [pb[0] + n[0] * length, pb[1] + n[1] * length, pb[2] + n[2] * length], color);
     }

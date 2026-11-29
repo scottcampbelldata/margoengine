@@ -8705,7 +8705,7 @@ The low camera check isolates the original band mechanism. The original film sti
 - **Regression:** the test above, the plate at the origin and the axis 60 m off, within 1e-3 m over 36 s (0.7 mm measured,
   1.8 cm before).
 
-### Open 2026-11-26: a body far from the origin falls behind its own speed, and slides off a moving deck (KB-PHYS-POSEROUND1, physics kernel)
+### Fixed 2026-11-29: a body far from the origin falls behind its own speed, and slides off a moving deck (KB-PHYS-POSEROUND1, physics kernel)
 
 - **Repro:** a deck driven to its pose each step at 17 m/s from 1 km out, its targets worked out in doubles, and a box
   resting on it at its speed (`World` with a KINEMATIC_POSITION deck at x = 1000, the box at friction 0.5): the box falls
@@ -8732,6 +8732,17 @@ The low camera check isolates the original band mechanism. The original film sti
   reads the snapshot's origin back. Raw `columns` are frame local. Regression `packages/physics/tests/origin-queries.test.js`:
   a world built under a 1 km origin answers every point query as one built at home, moved by the origin, exactly, and a
   class guard fails on any `KernelWorld` method not classed as taking scene points or none.
+- **Fix, stage 3 (`Physics`, 2026-11-29):** `physics.shiftOrigin(offset)`, `physics.origin`, the `'originshift'`
+  event (also after a restore that changes the origin) and `PhysicsOptions.origin`. Body poses, targets, interpolated
+  mesh poses, multibody kinematics, debug lines and contact points read the frame local columns plus the origin. A Physics
+  stepped by a physics world refuses a shift (`unsupported`) until `RigidSolver` follows it (stage 5, a Framework
+  request in docs/physics-work-queue.md).
+- **Regression:** `packages/physics/tests/origin.test.js`, "a box rides a deck at 17 m/s from 1 km and 100 km as it does
+  at home once the origin follows it": with the zero following the deck by 8 m grains the box falls back the same bits from
+  0, 1 km and 100 km, under 2.5 mm in the minute, where it falls back over 0.3 m from 1 km without; and
+  `packages/physics/tests/origin-attachments.test.js` (a character controller, a ray-cast car and a pulley across shifts).
+- **Still:** a scene wider than the distance it keeps from its zero keeps its far parts' slop band (docs/limits.md,
+  floating origin), and the zero follows only when told until `recenter` lands.
 - **For B-02 (the 64-bit build):** compensated summation was refused here because removing the rounding deadband let
   resting bodies' residual speeds move them, and the 210-cube pyramid slept at step 420 where it sleeps by 300. A 64-bit
   world removes the same deadband, so the same late sleep is likely to come back there: run

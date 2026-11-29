@@ -182,7 +182,7 @@ export function describe(kernel: KernelWorld, multibody: Multibody): { links: Li
 export const poseOf = (kernel: KernelWorld, row: number): { p: V; q: Q } => {
   const c = kernel.columns;
   return {
-    p: [c.positionX[row]!, c.positionY[row]!, c.positionZ[row]!],
+    p: kernel.scene(c.positionX[row]!, c.positionY[row]!, c.positionZ[row]!),
     q: [c.rotationX[row]!, c.rotationY[row]!, c.rotationZ[row]!, c.rotationW[row]!],
   };
 };
@@ -302,7 +302,7 @@ export function jointVelocities(kernel: KernelWorld, multibody: Multibody): numb
       body = poseOf(kernel, link.body),
       frame = qmul(parent.q, link.frameA),
       [p, b] = [speed(link.parentBody), speed(link.body)],
-      center = (row: number): V => [c.centerX[row]!, c.centerY[row]!, c.centerZ[row]!],
+      center = (row: number): V => kernel.scene(c.centerX[row]!, c.centerY[row]!, c.centerZ[row]!),
       armA = sub(add(parent.p, qrot(parent.q, link.anchorA)), center(link.parentBody)),
       armB = sub(add(body.p, qrot(body.q, link.anchorB)), center(link.body)),
       va = add(p.v, cross(p.w, armA)),

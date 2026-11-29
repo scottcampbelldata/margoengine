@@ -781,8 +781,9 @@ nothing more.
   `setNextVelocity`, as the motion's own derivative. It then moves on a smooth path through the step. Driven at one speed
   a step, its whole change of speed lands in a step's first substep, where a prop's friction holds only mu N h, and props
   slip.
-- Keep the deck within a few hundred metres of the origin: f32 poses far out round each move the same way, and a deck 1 km
-  out at 17 m/s loses its props 0.4 m a minute (`docs/known-bugs.md`, KB-PHYS-POSEROUND1).
+- Far from the origin, keep the world's zero under the deck with `physics.shiftOrigin` (next section): f32 poses 1 km out
+  round each move the same way, and a deck there at 17 m/s loses its props 0.47 m a minute without it, 1.6 mm with it
+  (KB-PHYS-POSEROUND1).
 - Up to 16 substeps a prop holds where friction holds it; from 32 it still slips slowly (`docs/known-bugs.md`,
   KB-PHYS-FINECONE1).
 - A prop may touch through several colliders (a chair on four legs): the pairs between two bodies whose normals agree
@@ -805,6 +806,45 @@ for (let i = 1; i <= 600; i++) {
 }
 console.log(cup.position[1] > 0); // true: still on the deck after ten seconds of rolling
 ```
+
+## Far from the origin
+
+Poses are f32, as in Rapier's JavaScript packages, so a body 1 km out moves in 6.1e-5 m grains and a box riding a deck there
+at 17 m/s falls back along it 0.47 m a minute. `physics.shiftOrigin(offset)` moves the world's zero (the floating origin of
+Thorne 2005, PhysX's `shiftOrigin`): the kernel stores every place as scene place minus `physics.origin`, so a scene kept
+near its zero steps as it would at home. Everything you touch stays in scene coordinates in doubles: body poses, targets,
+joints and pulley grounds, rays, casts and other queries, contact points, events and meshes. Nothing wakes, moves or fires
+but `'originshift'` (`{shift, origin}`, as `FloatingOrigin.onRebase` of `@margoengine/cameras` reports a render
+origin). A shift by a whole multiple of a power of two at least as coarse as the poses' last place (8 m is, from 1 km to 64 km
+out) is exact and returns 0 words rounded. `new Physics(engine, {origin})` starts a world there, so a far scene never steps
+far from its zero, and a snapshot carries the origin.
+
+```js
+import {Physics} from 'margoengine/physics';
+
+await Physics.load();
+const start = 100_000; // 100 km out
+const physics = new Physics(null, {origin: [start, 0, 0]});
+const deck = physics.addBody(null, {type: 'kinematicPosition', position: [start, 0, 0], colliders: {shape: 'box', halfExtents: [6, 0.25, 4], friction: 0.5}});
+const box = physics.addBody(null, {position: [start, 0.5, 0], linearVelocity: [17, 0, 0], colliders: {shape: 'box', halfExtents: [0.25, 0.25, 0.25], friction: 0.5}});
+physics.on('originshift', ({origin}) => console.log('zero now at', origin[0]));
+for (let i = 1; i <= 600; i++) {
+  const away = deck.position[0] - physics.origin[0];
+  if (Math.abs(away) > 16) physics.shiftOrigin([Math.round(away / 8) * 8, 0, 0]); // whole 8 m grains: exact
+  deck.setNextPosition([start + (17 * i) / 60, 0, 0]);
+  deck.setNextVelocity([17, 0, 0], [0, 0, 0]);
+  physics.step();
+}
+console.log(Math.abs(box.position[0] - deck.position[0]) < 0.001); // true: it rides as it would at home
+```
+
+- Raw kernel columns (`physics.kernel.columns.positionX`) are frame local: add `physics.origin` (or read through
+  `physics.kernel.scene(x, y, z)`). A shift inside a step (a contact filter or modifier) or while `stepAsync` runs throws
+  `state`.
+- A Physics stepped by a physics world (`RigidSolver`) refuses a shift until the world's cells follow it.
+- A scene wider or taller than the distance it keeps from its zero still has its far parts' slop band: a ball resting 100 m
+  up a tower while the zero follows the ground rests 1.83e-4 m deep where it rests 2.17e-4 m at the zero (`docs/limits.md`,
+  floating origin).
 
 ## Drag joint
 

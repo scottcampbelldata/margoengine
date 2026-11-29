@@ -11,6 +11,7 @@ export type {
   CollisionEventType,
   ColliderDistance,
   JointBreakEvent,
+  OriginShiftEvent,
   ContactForceEvent,
   ContactManifold,
   ShapeContactManifold,

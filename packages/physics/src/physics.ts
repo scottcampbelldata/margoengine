@@ -153,6 +153,12 @@ export interface PhysicsOptions {
    * presses it 18 mm. `substeps` and `setSolver` given after it replace what it set.
    */
   fidelity?: 'standard' | 'high';
+  /**
+   * Where the world's zero lies in the scene, in metres (default [0, 0, 0]): a scene built far out (a ship 100 km off the
+   * coast) starts there, so it never steps far from its zero. Bodies, queries and events stay in scene coordinates; see
+   * {@link Physics.shiftOrigin}.
+   */
+  origin?: Vec3;
 }
 
 /** One contact point of a pair shown to the modifier: where it presses on each body, and how far apart the surfaces are. */
@@ -422,6 +428,19 @@ export interface PhysicsEventMap {
   jointbreak: JointBreakEvent;
   /** After a step in which a body left the numbers and was taken out of the world (the `quarantine` solver option): once for it. */
   quarantine: QuarantineEvent;
+  /** After {@link Physics.shiftOrigin} moved the world's zero, and after a snapshot restore that changed it. */
+  originshift: OriginShiftEvent;
+}
+
+/**
+ * The world's zero moved: `shift` is the move in metres and `origin` where the zero now lies, both in the scene, as
+ * `FloatingOrigin.onRebase` of `@margoengine/cameras` reports a render origin. Bodies and meshes keep their scene poses;
+ * only code that reads raw kernel columns (`physics.kernel.columns`) needs it.
+ */
+export interface OriginShiftEvent {
+  type: 'originshift';
+  shift: Vec3;
+  origin: Vec3;
 }
 
 /** A body taken out of the world for leaving the numbers: at rest, disabled, where its last good step ended. */
@@ -682,6 +701,8 @@ export class Physics implements EnginePlugin, BodyOwner {
   // Gathered into a reused array; a step run from inside a listener gathers into its own.
   private readonly eventBuffer: (CollisionEvent | ContactForceEvent)[] = [];
   private dispatching = false;
+  /** Set once a world's `RigidSolver` steps this Physics (it reads {@link Physics.statefulAttachments}). */
+  private worldStepped = false;
 
   /**
    * The build of the solver this package carries: the hash of the kernel's source its Wasm was made from, 64 hex digits, the same in
@@ -735,6 +756,10 @@ export class Physics implements EnginePlugin, BodyOwner {
     checkVec(gravity, 'Gravity');
     this.world = new KernelWorld(1024, 1024, options.arena ? { arena: options.arena } : {});
     this.world.setGravity(...gravity);
+    if (options.origin !== undefined) {
+      checkVec(options.origin, 'Origin');
+      this.world.shiftOrigin(options.origin);
+    }
     const filter = options.contactFilter,
       sensorFilter = options.intersectionFilter;
     if (filter || sensorFilter)
@@ -793,6 +818,37 @@ export class Physics implements EnginePlugin, BodyOwner {
   get kernel(): KernelWorld {
     if (this.disposed) throw new MargoError('disposed', 'Physics is disposed; create a new Physics.');
     return this.world!;
+  }
+  /** Where the world's zero lies in the scene, in metres (doubles); [0, 0, 0] until {@link Physics.shiftOrigin} moves it. */
+  get origin(): Vec3 {
+    return this.kernel.origin;
+  }
+  /**
+   * Moves the world's zero by `offset` metres, so a scene far out steps as it would at home: an f32 pose 1 km out moves
+   * only in 6.1e-5 m grains, and a box riding a deck there at 17 m/s slips 0.47 m a minute, against 1.6 mm with the zero
+   * kept under it (KB-PHYS-POSEROUND1). Bodies, colliders, joints, queries, contact points and events stay in scene
+   * coordinates, and meshes do not move; nothing wakes, sleeps or fires but `originshift`. A whole multiple of a power of two
+   * at least as coarse as the poses' last place (8 m from 1 km to 64 km out) shifts every pose exactly; the shift returns
+   * how many stored words rounded instead. Call it between steps (a `beforestep` or `afterstep` listener is fine).
+   * @example physics.shiftOrigin([1024, 0, 0]); // the zero now lies 1024 m along x
+   * @throws MargoError (code `unsupported`) for an offset that is not three finite numbers, or on a Physics stepped by a
+   * physics world (`RigidSolver`), whose bodies' cells do not follow a shift yet.
+   * @throws MargoError (`state`) inside a step (a contact filter or modifier) or while {@link Physics.stepAsync} runs.
+   */
+  shiftOrigin(offset: Vec3): this {
+    this.live();
+    checkVec(offset, 'Origin shift');
+    if (this.worldStepped)
+      throw bodyInput(
+        'A Physics stepped by a physics world cannot shift its origin yet (KB-PHYS-POSEROUND1 stage 5); keep that scene near zero, or step the Physics on its own.',
+      );
+    this.kernel.shiftOrigin(offset);
+    this.emit('originshift', {
+      type: 'originshift',
+      shift: [offset[0], offset[1], offset[2]],
+      origin: this.kernel.origin,
+    });
+    return this;
   }
   get isDisposed(): boolean {
     return this.disposed;
@@ -1560,6 +1616,7 @@ export class Physics implements EnginePlugin, BodyOwner {
    * `RigidSolver` keeps their words with the kernel's in a world's snapshots.
    */
   statefulAttachments(): readonly PhysicsAttachment[] {
+    this.worldStepped = true;
     const out: PhysicsAttachment[] = [];
     for (const attachment of this.attachments)
       if (typeof attachment.takeState === 'function' && typeof attachment.restoreState === 'function')
@@ -1729,14 +1786,17 @@ export class Physics implements EnginePlugin, BodyOwner {
    * coordinates, so they cannot drift open (see {@link JointTier}). Limits and motors read the same either way.
    * @throws MargoError (`unsupported`) for a tier that is neither, and as `addMultibody` for the tree.
    */
-  addJointTree(root: PhysicsBody, links: readonly MultibodyLinkOptions[], options: { tier?: JointTier } = {}): JointTree {
+  addJointTree(
+    root: PhysicsBody,
+    links: readonly MultibodyLinkOptions[],
+    options: { tier?: JointTier } = {},
+  ): JointTree {
     const tier = options.tier ?? 'impulse';
     if (tier === 'multibody') {
       const multibody = this.addMultibody(root, links);
       return { tier, links: multibody.links, multibody };
     }
-    if (tier !== 'impulse')
-      throw jointInput(`A joint tree's tier is 'impulse' or 'multibody' (got ${String(tier)}).`);
+    if (tier !== 'impulse') throw jointInput(`A joint tree's tier is 'impulse' or 'multibody' (got ${String(tier)}).`);
     if (links.length < 1)
       throw jointInput('A joint tree needs at least one link besides its root; pass the bodies that hang from it.');
     const made: MultibodyLink[] = [];
@@ -2550,7 +2610,7 @@ export class Physics implements EnginePlugin, BodyOwner {
       const row = rows[i];
       for (let at = row * 4; at < row * 4 + c.pairContacts[row]; at++)
         if (c.contactSeparation[at] <= 0 || c.contactNormalImpulse[at] > 0)
-          points.push([c.contactX[at], c.contactY[at], c.contactZ[at]]);
+          points.push(kernel.scene(c.contactX[at]!, c.contactY[at]!, c.contactZ[at]!));
     }
     rows.length = 0;
     return points;
@@ -2603,7 +2663,15 @@ export class Physics implements EnginePlugin, BodyOwner {
         'state',
         'The world has other bodies, colliders or joints than the snapshot: restore it before adding or removing any, or take a new snapshot.',
       );
+    const [ox, oy, oz] = this.kernel.origin;
     this.kernel.restore(snapshot.bytes);
+    const origin = this.kernel.origin;
+    if (origin[0] !== ox || origin[1] !== oy || origin[2] !== oz)
+      this.emit('originshift', {
+        type: 'originshift',
+        shift: [origin[0] - ox, origin[1] - oy, origin[2] - oz],
+        origin,
+      });
     // The clock goes back too, so a wind or a tide that reads the world's time blows as it did.
     if (snapshot.stepCount !== undefined) this.stepCount = snapshot.stepCount;
     if (snapshot.accumulator !== undefined) this.accumulator = snapshot.accumulator;

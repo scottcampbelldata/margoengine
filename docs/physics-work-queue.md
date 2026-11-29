@@ -86,7 +86,14 @@ there, add a line below with the solver ID and what is needed, and build against
   `KernelWorld` (world coordinates in doubles) or add `kernel.origin` to the raw columns, which are frame local from stage 3;
   `extraState` and restore keep working as the origin is in the kernel's hashed header. Test wanted: a body 1 km out in a
   PhysicsWorld whose cell follows it slips as at home (`kernel/tests/origin.rs` deck repro), and the SEA-12 shift tests
-  still pass.
+  still pass. The rigid solver's own shift must go through an internal route, as `Physics.shiftOrigin` refuses once a
+  `RigidSolver` has read `statefulAttachments`.
+
+- **SOUND-04 (Codex), from DYN-01 lane P, KB-PHYS-POSEROUND1 stage 3, 2026-11-29.** `src/modal-sound/rigid.ts` reads the
+  raw `centerX` and `contactX` columns (lines about 104, 130 and 178). From stage 3 they are frame local: the scene point
+  is the column plus `physics.kernel.origin` (`kernel.scene(x, y, z)` adds it). Nothing changes while the origin is zero;
+  after `physics.shiftOrigin` the impact points come out shifted. Wanted: read them through `kernel.scene`, with a test
+  that a strike under a far origin sounds as at home.
 
 - **SEA-13**, KB-SEA-FOAMRECEIPT1. Resolved through the authorized `SolverHost.publishedPort` accessor. Foam reads its restored FieldRegistry mirror. The focused regression keeps existing accumulation semantics and snapshot layout.
 
