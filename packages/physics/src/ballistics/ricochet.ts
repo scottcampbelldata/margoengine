@@ -261,7 +261,10 @@ function glance(
     t += dt;
     if (h < low) low = h;
     // Settled where the medium holds its weight: its motion would not move it a thousandth of its depth.
-    if (cuts && held && h < 0 && Math.sqrt((my / swing) ** 2 + (ey / (swing * swing)) ** 2) < -1e-3 * low) {
+    // (Squares as products: an engine's ** is its own pow, and need not round as x * x does; the kernel's twin squares.)
+    const p = my / swing,
+      q = ey / (swing * swing);
+    if (cuts && held && h < 0 && Math.sqrt(p * p + q * q) < -1e-3 * low) {
       rolling = true;
       vy = 0;
     }

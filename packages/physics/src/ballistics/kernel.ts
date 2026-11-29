@@ -1,13 +1,25 @@
 // @margoengine/physics/ballistics/kernel: the flight step of `stepFlight` for a whole list of shots in Rust and Wasm
-// (BREAK-04 point 6), two shots to a SIMD pair and the list split across 1, 2 or 4 participants. Every shot keeps the
-// bits `stepFlight` gives it (tests/coupling/ballistics-kernel.test.js); the kernel is
-// packages/physics/ballistics-kernel, loaded only when this entry is.
+// (BREAK-04 point 6), two shots to a SIMD pair and the list split across 1, 2 or 4 participants, and the strike laws
+// (penetration, the concrete, plate and glance laws) for a whole list of strikes the same way (BREAK-05 point 6). Every
+// shot and strike keeps the bits TypeScript gives it (tests/coupling/ballistics-kernel.test.js,
+// tests/ballistics-kernel-strikes.test.js); the kernel is packages/physics/ballistics-kernel, loaded only when this
+// entry is.
 import { MargoError } from '@margoengine/math/errors';
 import { createNativePhasePool, type NativePhasePool } from '../native-phase-pool.js';
 import { MAX_MEMORY_PAGES } from '../world/memory.js';
 import type { DragLaw } from './drag.js';
 import { ballisticsError } from './errors.js';
-import { FLIGHT_WORDS, type FlightModel } from './flight.js';
+import { FLIGHT_WORDS, type FlightModel, type Shot } from './flight.js';
+import {
+  type Medium,
+  type Penetration,
+  ballisticLimit,
+  passageTime,
+  penetration,
+  residualSpeed,
+} from './penetration.js';
+import { type Plate, plateBallisticLimit, plateResidualSpeed } from './plate.js';
+import { type Passage, passage, ricochet } from './ricochet.js';
 
 type Vec3 = readonly [number, number, number];
 
@@ -19,6 +31,124 @@ const MODEL_WORDS = 36;
 const WORK_WORDS = 4;
 const GRID_WORDS = 13;
 const INVALID_JOB = 0xffff_ffff;
+const STRIKE_IN = 24;
+const STRIKE_OUT = 8;
+const KINDS: readonly Passage['kind'][] = ['ricochet', 'buried', 'through'];
+
+/** The strike laws the kernel works, each the function of that name in `@margoengine/physics/ballistics`. */
+export type StrikeLaw =
+  | 'penetration'
+  | 'residualSpeed'
+  | 'passageTime'
+  | 'ballisticLimit'
+  | 'plateResidualSpeed'
+  | 'plateBallisticLimit'
+  | 'ricochet'
+  | 'passage';
+
+/** Every {@link StrikeLaw}, in the kernel's order. */
+export const STRIKE_LAWS: readonly StrikeLaw[] = [
+  'penetration',
+  'residualSpeed',
+  'passageTime',
+  'ballisticLimit',
+  'plateResidualSpeed',
+  'plateBallisticLimit',
+  'ricochet',
+  'passage',
+];
+
+/**
+ * One strike for `BallisticsKernel.strikes`: the law and the arguments its function takes. `penetration(target, shot,
+ * speed)`, `residualSpeed(..., speed, thickness)`, `passageTime(..., speed, left)`, `ballisticLimit(..., thickness)`,
+ * `plateResidualSpeed(..., speed, thickness)`, `plateBallisticLimit(..., thickness)`, `ricochet(..., speed, angle,
+ * gravity, air)` and `passage(..., speed, angle, thickness, gravity)`, with those functions' defaults.
+ */
+export interface StrikeRequest {
+  readonly law: StrikeLaw;
+  /** The medium, plate or surface struck. */
+  readonly target: Medium;
+  readonly shot: Shot;
+  /** The striking speed, m/s (every law but the two ballistic limits). */
+  readonly speed?: number;
+  /** The speed left, m/s (`passageTime`). */
+  readonly left?: number;
+  /** The thickness, m (the residual speeds, the limits and `passage`). */
+  readonly thickness?: number;
+  /** The angle below the surface, rad (`ricochet`, `passage`). */
+  readonly angle?: number;
+  /** The pull into the surface, m/s^2 (`ricochet`, default 9.80665; `passage`, default 0). */
+  readonly gravity?: number;
+  /** The air's drag while it touches, 1/m (`ricochet`, default 0). */
+  readonly air?: number;
+}
+
+/** What a strike gives: its law's function's result, a speed or time (number), a `Penetration` or a `Passage`. */
+export type StrikeResult = number | Penetration | Passage;
+
+/** A strike law's work: its strikes and their law evaluations (glance steps, plate cavity stresses; closed forms 0). */
+export interface StrikeLawWork {
+  readonly strikes: number;
+  readonly evaluations: number;
+}
+
+/** Work counts of the last `strikes`: each law's totals, with each participant's share in `workers`, caller first. */
+export interface StrikeWorkCounts {
+  /** Participants that shared the strikes, the caller included. */
+  readonly threads: number;
+  readonly laws: Readonly<Record<StrikeLaw, StrikeLawWork>>;
+  readonly workers: readonly Readonly<Record<StrikeLaw, StrikeLawWork>>[];
+}
+
+// The TypeScript law a strike names: it refuses a strike the kernel refused with that law's own coded error.
+function reference(q: StrikeRequest): StrikeResult {
+  const { target: t, shot, speed, left, thickness, angle, gravity, air } = q;
+  switch (q.law) {
+    case 'penetration':
+      return penetration(t, shot, speed!);
+    case 'residualSpeed':
+      return residualSpeed(t, shot, speed!, thickness!);
+    case 'passageTime':
+      return passageTime(t, shot, speed!, left!);
+    case 'ballisticLimit':
+      return ballisticLimit(t, shot, thickness!);
+    case 'plateResidualSpeed':
+      return plateResidualSpeed(t as Plate, shot, speed!, thickness!);
+    case 'plateBallisticLimit':
+      return plateBallisticLimit(t as Plate, shot, thickness!);
+    case 'ricochet':
+      return ricochet(t, shot, speed!, angle!, gravity, air);
+    case 'passage':
+      return passage(t, shot, speed!, angle!, thickness!, gravity);
+  }
+}
+
+// A strike's row: law, the medium (strength, inertia, crater), the shot (mass, diameter, crh), the law's four
+// arguments, whether the shot has a crh, then a plate's cavity law and metal (strike.rs `ask`).
+function strikeRow(q: StrikeRequest, law: number): number[] {
+  const { target: t, shot } = q,
+    c = (t as Plate | undefined)?.cavity,
+    metal = (t as Plate | undefined)?.metal,
+    rate = metal?.rate,
+    args =
+      law === 0
+        ? [q.speed]
+        : law === 2
+          ? [q.speed, q.left]
+          : law === 3 || law === 5
+            ? [q.thickness]
+            : law === 6
+              ? [q.speed, q.angle, q.gravity ?? 9.80665, q.air ?? 0]
+              : law === 7
+                ? [q.speed, q.angle, q.thickness, q.gravity ?? 0]
+                : [q.speed, q.thickness];
+  const row: unknown[] = [law, t?.strength, t?.inertia, t?.crater ?? 0, shot?.mass, shot?.diameter, shot?.crh ?? 0];
+  for (let i = 0; i < 4; i++) row.push(args[i]);
+  row.push(shot?.crh === undefined ? 0 : 1, c ? 1 : 0);
+  row.push(c?.statical, c?.front, c?.wave, c?.plastic, c?.elastic, metal?.density, rate ? 1 : 0);
+  row.push(rate?.stress, rate?.exponent, rate?.reference, 0);
+  return row.map((x) => (typeof x === 'number' ? x : Number.NaN));
+}
 
 /** Work one participant (the caller or a helper worker) did in the ballistics kernel. */
 export interface BallisticsWorkerWork {
@@ -69,6 +199,13 @@ export interface BallisticsKernel {
   step(models: readonly FlightModel[], states: Float64Array, dt: number, wind?: BallisticsKernelWind): Uint32Array;
   /** What the last `step` did, or undefined before the first. */
   workCounts(): BallisticsWorkCounts | undefined;
+  /**
+   * Works every strike's law, as the function it names does, bit for bit, the list split across the kernel's
+   * participants in contiguous ranges. A strike its function refuses is refused with that function's own coded error.
+   */
+  strikes(requests: readonly StrikeRequest[]): StrikeResult[];
+  /** What the last `strikes` did, or undefined before the first. */
+  strikeWorkCounts(): StrikeWorkCounts | undefined;
   /** Stops the helper workers; the kernel refuses further steps. */
   close(): void;
   [Symbol.dispose](): void;
@@ -146,6 +283,7 @@ export async function loadBallisticsKernel({
   const dataAt = (threads + 1) * PAGE;
   let closed = false;
   let work: BallisticsWorkCounts | undefined;
+  let strikeWork: StrikeWorkCounts | undefined;
   const close = (): void => {
     closed = true;
     pool?.close();
@@ -316,6 +454,73 @@ export async function loadBallisticsKernel({
       return new Uint32Array(buffer, stepsAt, count).slice();
     },
     workCounts: () => work,
+    strikes(requests) {
+      if (closed) throw ballisticsError('This ballistics kernel is closed; load a new one.', 'state');
+      const count = requests.length,
+        inputAt = dataAt,
+        outputAt = inputAt + 8 * STRIKE_IN * count,
+        pages = Math.ceil((outputAt + 8 * STRIKE_OUT * count) / PAGE);
+      if (pages > MAX_MEMORY_PAGES)
+        throw ballisticsError('These strikes do not fit the kernel memory; work fewer at a time.', 'state');
+      if (pages > memory.buffer.byteLength / PAGE) memory.grow(pages - memory.buffer.byteLength / PAGE);
+      const buffer = memory.buffer,
+        input = new Float64Array(buffer, inputAt, STRIKE_IN * count),
+        laws = new Uint8Array(count);
+      for (let i = 0; i < count; i++) {
+        const q = requests[i]!,
+          law = STRIKE_LAWS.indexOf(q?.law);
+        if (law < 0) throw ballisticsError(`Strike ${i}'s law is ${q?.law}; pass one of ${STRIKE_LAWS.join(', ')}.`);
+        laws[i] = law;
+        input.set(strikeRow(q, law), i * STRIKE_IN);
+      }
+      new Uint32Array(buffer, JOB, 4).set([inputAt, outputAt, WORK, count]);
+      const status = pool ? pool.phase(1, () => apply(JOB, 1, 0, threads)) : apply(JOB, 1, 0, 1);
+      if (status === INVALID_JOB)
+        throw ballisticsError('The ballistics kernel refused its job; rebuild it with its build script.', 'state');
+      if (status !== 0) {
+        reference(requests[status - 1]!);
+        throw ballisticsError(
+          `Strike ${status - 1} did not end in the kernel though TypeScript works it; this is a bug, please report it.`,
+          'state',
+        );
+      }
+      const output = new Float64Array(buffer, outputAt, STRIKE_OUT * count),
+        receipt = new Float64Array(buffer, WORK, 2 * STRIKE_LAWS.length * threads),
+        share = (part: number) =>
+          Object.fromEntries(
+            STRIKE_LAWS.map((name, l) => {
+              const at = (part * STRIKE_LAWS.length + l) * 2;
+              return [name, { strikes: receipt[at]!, evaluations: receipt[at + 1]! }];
+            }),
+          ) as Record<StrikeLaw, StrikeLawWork>,
+        workers = Array.from({ length: threads }, (_, part) => share(part)),
+        total = (name: StrikeLaw, key: keyof StrikeLawWork) => workers.reduce((n, w) => n + w[name][key], 0);
+      strikeWork = {
+        threads,
+        laws: Object.fromEntries(
+          STRIKE_LAWS.map((name) => [
+            name,
+            { strikes: total(name, 'strikes'), evaluations: total(name, 'evaluations') },
+          ]),
+        ) as Record<StrikeLaw, StrikeLawWork>,
+        workers,
+      };
+      return Array.from(laws, (law, i): StrikeResult => {
+        const o = i * STRIKE_OUT;
+        if (law === 0) return { depth: output[o]!, time: output[o + 1]! };
+        if (law < 6) return output[o]!;
+        return {
+          kind: KINDS[output[o]!]!,
+          speed: output[o + 1]!,
+          angle: output[o + 2]!,
+          depth: output[o + 3]!,
+          travel: output[o + 4]!,
+          time: output[o + 5]!,
+          steps: output[o + 6]!,
+        };
+      });
+    },
+    strikeWorkCounts: () => strikeWork,
     close,
     [Symbol.dispose]: close,
   };

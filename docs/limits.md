@@ -13660,8 +13660,23 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   Rust (checked: 90 steps of 42 mixed shots in a gusty grid stepped in the next cell, every shot row the same bits and
   every step the same work count on 1 and 2 participants; the kernel took 1,440 of the solver's 10,530 counted steps,
   the rest the glance steps of shot skipping on water). Stays in TypeScript: a strike's rest of the step (passes 2 to
-  4) and tracked bodies, the kernel's rigid bodies already. Its download is 4,092 B gzip and two 11,105 B .wasm files
-  (3,818 B and 8,855 B before the wind grid).
+  4) and tracked bodies, the kernel's rigid bodies already, except each strike's glance (below). Its download is 7,929 B
+  gzip and two 27,104 B .wasm files (4,092 B and 11,105 B before the strikes; 3,818 B and 8,855 B before the wind
+  grid). The entry carries the TypeScript strike laws as its refusal path (a strike they refuse is refused with their
+  own coded error), which an app importing `physics/ballistics` shares.
+- **Strikes in the kernel (BREAK-05 point 6, B5i).** `kernel.strikes(requests)` works penetration, the residual speed,
+  the passage time, the ballistic limit (Metz media, concrete with its crater, a plate's fast law), the plate cavity
+  law (`plateResidualSpeed`, `plateBallisticLimit`) and the glance law (`ricochet`, `passage`) for a list of strikes,
+  cut in order across 1, 2 or 4 participants, every result the TypeScript function's bits
+  (tests/ballistics-kernel-strikes.test.js: 16 strikes over the eight laws on 1, 2 and 4 participants). Work counted
+  per law: strikes and evaluations (glance steps, as TypeScript counts them; plate cavity stresses, 16 a nose stress
+  and 65 nose stresses a crossing, so a plate limit is 50,960; closed forms none). The rows are independent, so a
+  strike is not split further: one long glance runs on one participant. `BallisticsSolver` with `kernel` works each
+  strike's glance there, one strike a call in its step's order (its casts are TypeScript's, and its strikes write the
+  rings in order); the closed forms stay in TypeScript, where a call costs more than the law. The glance law's settle
+  test now squares by product, not `**` (an engine's own pow, which need not round as x * x does). Strikes are scalar
+  in Rust (one row a call, no f64x2 pairs): the glance and plate laws sum in TypeScript's order, so lanes could only
+  pair their products, and their steps differ strike to strike, so two strikes do not share a step as two shots do.
 - **Placed strikes (B5f).** `strikeAt` lands a strike at its target and time to `aim`'s tolerance (0.01 m by default)
   plus the Runge-Kutta error of starting the flight at a fraction of a step (tests/ballistics-placed.test.js: a
   12-pounder at 100 m within 0.01 m and 0.01 m over its speed of the placed second). The aim flies the solver's `air`;
@@ -13676,9 +13691,9 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   the cone's. `strikeWork` counts the last step's strikes of each kind, the glance law's steps and the casts through
   the struck body (one along the line, one a collider met); the cast that finds a strike is the flight's. Measured
   (tests/ballistics-debug.test.js): square through or into oak, one strike, no glance steps and two casts; a glance
-  off oak or a bound off the sea takes the glance law's steps. Strikes stay in TypeScript (point 6 of BREAK-05 open).
+  off oak or a bound off the sea takes the glance law's steps. With a kernel the glance is worked in Rust (B5i).
 - **Not built yet:** craters (above) and splinters.
-- **Size:** the entry is 25,418 B gzip (23,691 B before the metal plates; 23,182 B before the pointed shot and concrete; 22,779 B before the placed strikes; 20,988 B before the debug source and the strike work counts; 19,284 B before McDrag; 18,983 B before the kernel option; 18,724 B before the floating origin; 17,176 B before the station weather, banded coefficients and range cards; 14,240 B before the standard drag tables, seven tables an app that imports one of drops the rest of; 13,648 B before the dispersion; 12,526 B before the firing solution; 11,441 B before the spin drift; 11,008 B before the roll and the bounded steps; 9,259 B before the ground, the record and the turn; 7,243 B before strikes; 4,483 B before the solver). Core and Stage gain zero bytes.
+- **Size:** the entry is 25,503 B gzip (25,418 B before the glance on the kernel; 23,691 B before the metal plates; 23,182 B before the pointed shot and concrete; 22,779 B before the placed strikes; 20,988 B before the debug source and the strike work counts; 19,284 B before McDrag; 18,983 B before the kernel option; 18,724 B before the floating origin; 17,176 B before the station weather, banded coefficients and range cards; 14,240 B before the standard drag tables, seven tables an app that imports one of drops the rest of; 13,648 B before the dispersion; 12,526 B before the firing solution; 11,441 B before the spin drift; 11,008 B before the roll and the bounded steps; 9,259 B before the ground, the record and the turn; 7,243 B before strikes; 4,483 B before the solver). Core and Stage gain zero bytes.
 
 Light through leaves (2026-11-29). `ScatterOptions.leafTransmission` adds a Lambertian transmission lobe,
 albedo x T x 0.96 x (1 - metalness) x max(-f.l, 0) / pi, to core's direct light where the sun is behind the face seen,

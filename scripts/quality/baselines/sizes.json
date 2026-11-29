@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22512068,
+  "total": 22515990,
   "history": [
     {
       "date": "2026-10-24",
@@ -16950,6 +16950,18 @@
       "commit": "scatter-coverage-far",
       "reason": "scatter textures.coverageFar (KB-PROCEDURAL-SPRAYBLADES1): a coverage ring's far mips rise from level 0's share of its drawn triangles to a far share (outline raster, a bisected alpha scale per level, premultiplied colour scaled with it), and plainTexels' unreached class (KB-SCATTER-MIPSTRADDLE1); 37,939 to 39,352 B gzip measured against origin/main's source, ceiling 40533 (measured + 3%). The mips are built synchronously in attach where the maps upload, so a lazy entry would need an await there; the code is CPU only and adds no WGSL.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "pending",
+      "reason": "physics/ballistics/kernel 4,092 -> 7,929 B gzip (each .wasm 11,105 -> 27,104 B): strikes in the kernel (BREAK-05 point 6), BallisticsKernel.strikes works penetration, the concrete and crater law, the plate cavity law and the glance law for a list of strikes on 1, 2 or 4 participants, bit for bit the TypeScript functions, with strikeWorkCounts per law. The entry now carries those TypeScript laws as its refusal path (a strike they refuse is refused with their own coded error); an app that imports physics/ballistics shares them. Core and stage unchanged.",
+      "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "pending",
+      "reason": "physics/ballistics 25,418 -> 25,503 B gzip: BallisticsSolver works a strike's glance on its kernel when it has one (BREAK-05 point 6). Core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17821,8 +17833,8 @@
     "@margoengine/physics/aeolian": 8969,
     "@margoengine/physics/ageing": 8325,
     "@margoengine/physics/airborne": 12143,
-    "@margoengine/physics/ballistics": 25418,
-    "@margoengine/physics/ballistics/kernel": 4092,
+    "@margoengine/physics/ballistics": 25503,
+    "@margoengine/physics/ballistics/kernel": 7929,
     "@margoengine/physics/boundary-layer": 5681,
     "@margoengine/physics/breach": 6888,
     "@margoengine/physics/breakable": 28797,

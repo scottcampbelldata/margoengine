@@ -213,6 +213,7 @@ test('ballistics kernel: a BallisticsSolver flies its shots on the kernel, wind 
     assert.equal(bits(flown.rows), bits(plain.rows), `every shot row, ${threads} participants`);
     assert.deepEqual(flown.work, plain.work, 'the same work every step');
     assert.ok(flown.counted > 0 && flown.counted <= plain.work.reduce((a, b) => a + b, 0), 'the kernel took the steps');
+    assert.equal(kernel.strikeWorkCounts()?.laws.ricochet.strikes, 1, 'a shot that came down glanced in the kernel');
   }
   // The kernel is the solver's caller's: an air wind function with no grid cannot be read in Rust.
   using kernel = await loadBallisticsKernel();

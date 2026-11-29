@@ -4,8 +4,10 @@
 //! 8 and 9), the standard atmosphere and its station weather (ISO 2533; CIPM-2007) and the drag laws are flight.ts's,
 //! air.ts's and drag.ts's; see their comments for the sources. Shots go two to a f64x2 pair: each lane is one shot, so
 //! the Runge-Kutta stages and their sums are the scalar operations lane by lane. Stateless: every byte it reads or
-//! writes is in the caller's regions.
+//! writes is in the caller's regions. Stage 1 works a list of strikes instead (strike.rs, BREAK-05 point 6).
 #![no_std]
+
+mod strike;
 
 use core::arch::wasm32::*;
 use core::f64::consts::PI;
@@ -105,7 +107,7 @@ const _: [(); 40] = [(); core::mem::size_of::<Job>()];
 const _: [(); 104] = [(); core::mem::size_of::<Grid>()];
 
 #[inline]
-fn sqrt(x: f64) -> f64 {
+pub(crate) fn sqrt(x: f64) -> f64 {
     f64x2_extract_lane::<0>(f64x2_sqrt(f64x2_splat(x)))
 }
 
@@ -446,8 +448,11 @@ impl Job {
     }
 }
 
-/// Steps this participant's share of the shots, the list cut in `parts` contiguous ranges in order: 0 after a complete
-/// share, a shot that cannot be stepped plus one, or `INVALID_JOB`.
+const _: [(); 16] = [(); core::mem::size_of::<strike::StrikeJob>()];
+
+/// Stage 0 steps this participant's share of the shots, stage 1 works its share of the strikes (job a `StrikeJob`), the
+/// list cut in `parts` contiguous ranges in order: 0 after a complete share, a shot or strike that cannot be worked
+/// plus one, or `INVALID_JOB`.
 ///
 /// # Safety
 /// `job` and every region it names are the caller's, laid out as kernel.ts writes them; the parts write disjoint rows.
@@ -456,6 +461,9 @@ pub unsafe extern "C" fn ballistics_thread_phase(job: &Job, stage: u32, part: u3
     let Some(divisor) = NonZeroU64::new(u64::from(parts)) else {
         return INVALID_JOB;
     };
+    if stage == 1 && part < parts {
+        return unsafe { strike::run(&*(job as *const Job as *const strike::StrikeJob), part, parts) };
+    }
     if stage != 0 || part >= parts || !(job.dt > 0.0 && job.dt.is_finite()) {
         return INVALID_JOB;
     }

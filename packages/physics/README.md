@@ -11125,7 +11125,7 @@ for (let n = 0; n < 10; n++) console.log(fly(shot, [0, 1.5, 0], disperse(lay.vel
 
 `loadBallisticsKernel({ threads })` loads the flight step in Rust and Wasm with SIMD: `kernel.step(models, states, dt)` advances every shot's flight state (`FLIGHT_WORDS` words each, shot i at word 8i) as `stepFlight(models[i], state, dt)` does, to the same bits and the same Runge-Kutta steps, and returns each shot's steps. Shots go two to a f64x2 pair, and with `threads` 2 or 4 the list is split in order across helper workers (shared memory: Node, or a cross-origin isolated page). `kernel.workCounts()` reports the shots, steps, rates and paired steps of the last step, each participant's share in `workers`. A model with a wind function reads the grid passed as `step`'s fourth argument (`{ samples, cells, origin, spacing, shift }`, five words a sample, trilinear as `BallisticsSolver` reads ATMO-01's wind), and without one it is refused.
 
-A `BallisticsSolver` made with `kernel` flies every point mass's step on it, the wind grid read in Rust, to the same bits as without it; a strike's rest of the step and tracked bodies stay in TypeScript. The caller keeps and closes the kernel:
+A `BallisticsSolver` made with `kernel` flies every point mass's step on it, the wind grid read in Rust, and works each strike's glance (`ricochet`, `passage`) on it, to the same bits as without it; the closed-form strike laws, the casts, a strike's rest of the step and tracked bodies stay in TypeScript. The caller keeps and closes the kernel:
 
 ```ts
 import { BallisticsSolver, G7 } from '@margoengine/physics/ballistics';
@@ -11158,6 +11158,25 @@ for (let i = 0; i < models.length; i++) states.set([0, 1.5, 0, 880, 0.5 + i / 10
 using kernel = await loadBallisticsKernel();
 for (let n = 0; n < 240; n++) kernel.step(models, states, 1 / 240);
 console.log(states.subarray(0, 3), kernel.workCounts());
+```
+
+`kernel.strikes(requests)` works a list of strikes the same way (BREAK-05): each request names a law (`'penetration'`, `'residualSpeed'`, `'passageTime'`, `'ballisticLimit'`, `'plateResidualSpeed'`, `'plateBallisticLimit'`, `'ricochet'` or `'passage'`, all `STRIKE_LAWS`) with its target, shot and that function's arguments (`speed`, `left`, `thickness`, `angle`, `gravity`, `air`, the functions' defaults), and gets what that function returns, to the same bits, the list split in order across the participants. A strike the function refuses is refused with its own coded error. `kernel.strikeWorkCounts()` gives each law's strikes and evaluations (glance steps, plate cavity stresses; the closed forms take none), each participant's share in `workers`:
+
+```ts
+import { AL_6061_T6511, CONCRETE, WATER, plate } from '@margoengine/physics/ballistics';
+import { loadBallisticsKernel } from '@margoengine/physics/ballistics/kernel';
+
+const bullet = { mass: 0.0207, diameter: 0.0071, crh: 3 };
+const ball = { mass: 5.87, diameter: 0.1475 };
+const armour = plate(AL_6061_T6511);
+using kernel = await loadBallisticsKernel({ threads: 1 });
+const [left, limit, deep, skip] = kernel.strikes([
+  { law: 'plateResidualSpeed', target: armour, shot: bullet, speed: 900, thickness: 0.0254 },
+  { law: 'plateBallisticLimit', target: armour, shot: bullet, thickness: 0.0254 },
+  { law: 'penetration', target: CONCRETE, shot: bullet, speed: 600 },
+  { law: 'ricochet', target: WATER, shot: ball, speed: 300, angle: 0.08 },
+]);
+console.log(left, limit, deep, skip, kernel.strikeWorkCounts()?.laws.plateBallisticLimit); // evaluations 50960
 ```
 
 ### Penetration: how deep a round shot goes

@@ -7,6 +7,8 @@ export interface BallisticsKernel {
     readonly threads: number;
     step(models: readonly FlightModel[], states: Float64Array, dt: number, wind?: BallisticsKernelWind): Uint32Array;
     workCounts(): BallisticsWorkCounts | undefined;
+    strikes(requests: readonly StrikeRequest[]): StrikeResult[];
+    strikeWorkCounts(): StrikeWorkCounts | undefined;
     close(): void;
     [Symbol.dispose](): void;
 }
@@ -36,9 +38,43 @@ export interface BallisticsWorkerWork {
     readonly pairedSteps: number;
 }
 
+export const STRIKE_LAWS: readonly StrikeLaw[];
+
+export type StrikeLaw = 'penetration' | 'residualSpeed' | 'passageTime' | 'ballisticLimit' | 'plateResidualSpeed' | 'plateBallisticLimit' | 'ricochet' | 'passage';
+
+export interface StrikeLawWork {
+    readonly strikes: number;
+    readonly evaluations: number;
+}
+
+export interface StrikeRequest {
+    readonly law: StrikeLaw;
+    readonly target: Medium;
+    readonly shot: Shot;
+    readonly speed?: number;
+    readonly left?: number;
+    readonly thickness?: number;
+    readonly angle?: number;
+    readonly gravity?: number;
+    readonly air?: number;
+}
+
+export type StrikeResult = number | Penetration | Passage;
+
+export interface StrikeWorkCounts {
+    readonly threads: number;
+    readonly laws: Readonly<Record<StrikeLaw, StrikeLawWork>>;
+    readonly workers: readonly Readonly<Record<StrikeLaw, StrikeLawWork>>[];
+}
+
 export function loadBallisticsKernel({ threads, signal }?: BallisticsKernelOptions): Promise<BallisticsKernel>;
 
 // Not exported from this entry, but used by the exports above:
+
+interface BallisticBand {
+    readonly coefficient: number;
+    readonly above: number;
+}
 
 interface DragLaw {
     readonly name: string;
@@ -58,6 +94,53 @@ interface FlightModel {
     readonly spin: SpinModel | null;
     readonly bands: Float64Array | null;
     readonly station: Station | null;
+}
+
+interface Medium {
+    readonly name: string;
+    readonly strength: number;
+    readonly inertia: number;
+    readonly crater?: number;
+}
+
+interface Passage extends Omit<Ricochet, 'kind'> {
+    readonly kind: Ricochet['kind'] | 'through';
+}
+
+interface Penetration {
+    readonly depth: number;
+    readonly time: number;
+}
+
+interface Ricochet {
+    readonly kind: 'ricochet' | 'buried';
+    readonly speed: number;
+    readonly angle: number;
+    readonly depth: number;
+    readonly travel: number;
+    readonly time: number;
+    readonly steps: number;
+}
+
+interface Shot {
+    readonly mass: number;
+    readonly diameter: number;
+    readonly drag?: DragLaw;
+    readonly formFactor?: number;
+    readonly ballisticCoefficient?: number | readonly BallisticBand[];
+    readonly spin?: Spin;
+    readonly model?: 'point' | 'modified';
+    readonly crh?: number;
+}
+
+interface Spin {
+    readonly twist: number;
+    readonly axialInertia: number;
+    readonly lift: DragLaw;
+    readonly overturning: DragLaw;
+    readonly spinDamping?: DragLaw;
+    readonly magnus?: DragLaw;
+    readonly yawDrag?: DragLaw;
 }
 
 interface SpinModel {

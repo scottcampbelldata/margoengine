@@ -5260,3 +5260,16 @@ ecosystem, Babylon, PlayCanvas, Rapier) have no terminal ballistics at all; with
 concrete (Forrestal), metal plates (CCE), ricochet off water and ground and the strikes into breakables, point 3 is met
 with spall a stated limit. Points 2 and 3 met. Still open: 1 (tiers per strike kind), 6 (strikes in Rust). BREAK-05 is
 6 of 8.
+
+2026-11-29, B5i: **BREAK-05 point 6 (scale) met, 7 of 8** (met: 2 to 8). The strike laws are in the Rust ballistics
+kernel (packages/physics/ballistics-kernel/src/strike.rs, stage 1 of its one export, no data segment): penetration,
+residual speed, passage time and ballistic limit (Metz media, concrete and its crater, a plate's fast law), the plate
+cavity law (`plateResidualSpeed`, `plateBallisticLimit`) and the glance law (`ricochet`, `passage`), operation for
+operation, with a pinned atan and atan2 twin of @margoengine/math/pinned. `kernel.strikes(requests)` splits a list in
+order across 1, 2 or 4 participants; every result is the TypeScript function's bits and every refusal its coded error
+(tests/ballistics-kernel-strikes.test.js, 16 strikes over the eight laws). Work counted per law (strikes; glance steps
+and plate cavity stresses, a plate limit 50,960). `BallisticsSolver` with `kernel` works each glance there, bit for bit
+(tests/coupling/ballistics-kernel.test.js, the water strikes of the 42-shot volley). Found and fixed: the glance's
+settle test squared by `**`, an engine's own pow; it squares by product now in both. Stated in docs/limits.md: strikes
+are scalar (their sums keep TypeScript's order) and one strike is not split. Still open: 1 (a second tier for each
+strike kind behind one option).

@@ -47,7 +47,7 @@ import { rateOf } from '../world/solver.js';
 import { BODIES_FIELD, BODY_IMPULSES_FIELD, BODY_WORDS, IMPULSE_WORDS } from '../world/solvers/rigid.js';
 import { ballisticsError } from './errors.js';
 import { type Medium, passageTime, penetration, residualSpeed } from './penetration.js';
-import { passage, ricochet } from './ricochet.js';
+import { type Passage, passage, ricochet } from './ricochet.js';
 import { type Air, FLIGHT_WORDS, type FlightModel, type Shot, airDrag, flightModel, stepFlight } from './flight.js';
 import type { BallisticsKernel } from './kernel.js';
 import { type Aim, type AimOptions, aim } from './aim.js';
@@ -161,7 +161,8 @@ export interface BallisticsOptions {
    * A loaded ballistics kernel (`loadBallisticsKernel()` from `@margoengine/physics/ballistics/kernel`): every point
    * mass in flight takes its step's flight in one Rust and Wasm call, two shots to a SIMD pair and on the kernel's
    * threads, the wind grid read in Rust, every bit as without it (`kernel.workCounts()` counts its work). A strike's
-   * rest of the step and a tracked body stay here. The caller keeps and closes it. Default none: every step in
+   * glance (`ricochet`, `passage`) is worked in the kernel too (`kernel.strikeWorkCounts()`); the closed-form laws, the
+   * casts, the rest of the step and a tracked body stay here. The caller keeps and closes it. Default none: every step in
    * TypeScript. An `air` wind function needs a `wind` grid with it, or it is refused.
    */
   readonly kernel?: BallisticsKernel;
@@ -734,6 +735,27 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
     rows.set([p[0]! + v[0]! * dt, p[1]! + v[1]! * dt, p[2]! + v[2]! * dt, v[0]!, v[1]!, v[2]!], o + 2);
   }
 
+  // The glance law at a surface (`thickness` Infinity) or through a plank: in the kernel when the solver has one (its
+  // steps are the strike's hot loop), bit for bit the TypeScript `ricochet` and `passage`.
+  private glance(
+    target: Medium,
+    shot: Shot,
+    speed: number,
+    angle: number,
+    gravity: number,
+    thickness: number,
+    air = 0,
+  ): Passage {
+    const plank = thickness !== Number.POSITIVE_INFINITY;
+    if (this.kernel)
+      return this.kernel.strikes([
+        { law: plank ? 'passage' : 'ricochet', target, shot, speed, angle, gravity, thickness, air },
+      ])[0] as Passage;
+    return plank
+      ? passage(target, shot, speed, angle, thickness, gravity)
+      : ricochet(target, shot, speed, angle, gravity, air);
+  }
+
   // A point mass has come down on the ground at `part` of the chord it flew in `left` seconds (`state` its far end):
   // the glance law bounds it off the surface or leaves it there. Returns the seconds of the step still to fly.
   private land(rows: Float64Array, o: number, part: number, chord: number, left: number, clock: number): number {
@@ -758,7 +780,15 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
     const rate = airDrag(this.models[rows[o + 1]!]!, [p[0]!, p[1]!, p[2]!, v[0]!, v[1]!, v[2]!, clock + used, 0], air),
       through = Math.sqrt(air[0]! * air[0]! + air[1]! * air[1]! + air[2]! * air[2]!),
       pull = Math.min(Math.max(-this.gravity[1], 0), 100),
-      r = ricochet(surface, shot, speed, atan2(-v[1]!, flat), pull, through > 0 ? Math.min(rate / through, 100) : 0),
+      r = this.glance(
+        surface,
+        shot,
+        speed,
+        atan2(-v[1]!, flat),
+        pull,
+        Number.POSITIVE_INFINITY,
+        through > 0 ? Math.min(rate / through, 100) : 0,
+      ),
       radius = 0.5 * shot.diameter,
       tx = flat > 0 ? v[0]! / flat : 0,
       tz = flat > 0 ? v[2]! / flat : 0,
@@ -897,10 +927,14 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
       const g = -(this.gravity[0] * n[0] + this.gravity[1] * n[1] + this.gravity[2] * n[2]),
         pull = Math.min(Math.max(g, 0), 100),
         angle = atan2(sine, Math.sqrt(1 - sine * sine)),
-        r =
-          thickness < most
-            ? passage(target, shot, speed, angle, thickness * sine, pull)
-            : ricochet(target, shot, speed, angle, pull);
+        r = this.glance(
+          target,
+          shot,
+          speed,
+          angle,
+          pull,
+          thickness < most ? thickness * sine : Number.POSITIVE_INFINITY,
+        );
       this.stepsTaken += r.steps;
       steps = r.steps;
       // Along the face, then up off it (a bound) or down through it (the faces' turn of a shot that goes through).
