@@ -3,7 +3,7 @@
 // absorption). hairScattering is the CPU twin of the shader; the GPU check draws the same numbers.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { colorAbsorption, hairScattering, melaninAbsorption } from '../dist/hair.js';
+import { colorAbsorption, hairScattering, melaninAbsorption, WHITE_HAIR } from '../dist/hair.js';
 
 const T = [0, 1, 0];
 /** A direction at longitudinal angle `theta` (from the plane across the fibre) and azimuth `phi` about it. */
@@ -44,6 +44,29 @@ test("with no absorption the fibre loses no light: the white furnace of d'Eon et
   const blond = furnace(0.3, { absorption: melaninAbsorption(0.3) })[0],
     black = furnace(0.3, { absorption: melaninAbsorption(8) })[0];
   assert.ok(blond < 0.95 && black < blond && black > 0.04, `blond ${blond}, black ${black}`);
+});
+
+test('a pure white (opacity-only) card absorbs as white Piedmont hair, not as a fibre that loses no light (KB-HAIR-WHITECARD1)', () => {
+  // WHITE_HAIR is the published tress reading L* 72.32, a* 2.0, b* 23.2 (D65, 10 degree) in linear sRGB; to 4 places.
+  const L = 72.32,
+    fy = (L + 16) / 116,
+    f = [fy + 2.0 / 500, fy, fy - 23.2 / 200].map((t) => t ** 3),
+    [X, Y, Z] = [0.95047 * f[0], f[1], 1.08883 * f[2]],
+    rgb = [
+      3.2404542 * X - 1.5371385 * Y - 0.4985314 * Z,
+      -0.969266 * X + 1.8760108 * Y + 0.041556 * Z,
+      0.0556434 * X - 0.2040259 * Y + 1.0572252 * Z,
+    ];
+  rgb.forEach((c, k) => assert.ok(Math.abs(c - WHITE_HAIR[k]) < 5e-5, `channel ${k}: ${c} against ${WHITE_HAIR[k]}`));
+  // Before the fix a white card took zero absorption and returned the whole furnace (about 1 per channel).
+  const card = furnace(0.3, {}),
+    piedmont = furnace(0.3, { absorption: colorAbsorption(WHITE_HAIR) });
+  card.forEach((e, c) => assert.ok(Math.abs(e - piedmont[c]) < 1e-12, `channel ${c}: ${e} against ${piedmont[c]}`));
+  // One light fibre absorbs little (blue most); the tress colour is what many such bounces leave.
+  assert.ok(card[2] < 0.9 && card[2] < card[1] && card[1] < card[0] && card[0] < 0.99, `white card furnace ${card}`);
+  // An off-white colour keeps its own absorption.
+  assert.notDeepEqual(furnace(0.3, {}, [0.98, 0.98, 0.98]), card);
+  // The shader's twin of this is checked in features.test.js ("hair given an absorption ...").
 });
 
 test("lobes sit where Marschner's cuticle tilt puts them: R at alpha, TT at -alpha / 2", () => {

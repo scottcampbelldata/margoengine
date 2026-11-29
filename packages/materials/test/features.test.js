@@ -358,11 +358,14 @@ test("hair given an absorption takes that absorption's colour, for the diffuse a
   assert.ok(tint, 'the surface takes a constant colour');
   const rgb = tint[1].split(',').map(Number);
   sigma.forEach((a, c) => assert.ok(Math.abs(rgb[c] - Math.exp(-Math.sqrt(a) * s)) < 1e-5, `channel ${c}`));
-  // Without one the hair keeps the material's colour.
+  // Without one the hair keeps the material's colour, but a pure white one (an opacity-only card) is white Piedmont hair
+  // for every light that reads it, the environment's included (KB-HAIR-WHITECARD1).
   material.features = [hair()];
-  assert.doesNotMatch(
-    modules(frame()).find((c) => c.includes('fn margoHairLight(')),
-    /s\.base=vec4f\(vec3f\(/,
+  const own = modules(frame()).find((c) => c.includes('fn margoHairLight('));
+  assert.doesNotMatch(own, /s\.base=vec4f\(vec3f\(/);
+  assert.match(
+    own,
+    /s\.base=vec4f\(select\(s\.base\.rgb,vec3f\(5\.566e-1,4\.271e-1,2\.431e-1\),min\(s\.base\.r,min\(s\.base\.g,s\.base\.b\)\)>0\.995\),s\.base\.a\);/,
   );
 });
 

@@ -38,9 +38,11 @@ export interface HairOptions {
   roughness?: number;
   /**
    * Absorption inside the fibre per fibre radius, red, green and blue, as `melaninAbsorption()` gives. Default none: it
-   * comes from the material's colour (Chiang et al. 2016), so a map's blond and dark strands each glow their own colour.
-   * Given, it also sets the hair's colour, the colour that absorption makes, for the light scattered between fibres and
-   * the environment's light, so an opacity-only card (white) draws in it too.
+   * comes from the material's colour (Chiang et al. 2016), so a map's blond and dark strands each glow their own colour;
+   * where that colour is pure white (an opacity-only card) it is the lightest natural hair measured, white Piedmont hair
+   * ({@link WHITE_HAIR}), since a fibre that absorbs nothing returns all the light it gets. Given, it also sets the hair's
+   * colour, the colour that absorption makes, for the light scattered between fibres and the environment's light, so an
+   * opacity-only card draws in it too.
    */
   absorption?: readonly [number, number, number];
   /** Strength of the light scattered by the fibre (R, TT, TRT and the rest). Default 1. */
@@ -59,6 +61,14 @@ export interface HairOptions {
    */
   follow?: () => ArrayLike<number>;
 }
+/**
+ * Linear sRGB colour of white (unpigmented) human hair, the lightest natural hair: untreated Piedmont hair tresses,
+ * CIE L* 72.32, a* 2.0, b* 23.2 (D65, 10 degree observer, Minolta CM-3700d spectrophotometer; US patents 6,461,391 and
+ * 6,562,080, "Primary intermediates for oxidative coloration of hair", baseline of their dyeing examples), converted to
+ * linear sRGB. A tress reading is the many-bounce colour of a volume of fibres, the colour Chiang et al. 2016's fit takes.
+ * `hair()` gives it to a pure white card, which carries opacity only.
+ */
+export const WHITE_HAIR: readonly [number, number, number] = Object.freeze([0.5566, 0.4271, 0.2431]);
 /** Cuticle index 1.55: Schlick's F0, ((1.55 - 1) / (1.55 + 1))^2. */
 const eta = 1.55,
   f0 = ((eta - 1) / (eta + 1)) ** 2,
@@ -109,8 +119,8 @@ export function hairScattering(
   options: Pick<HairOptions, 'shift' | 'width' | 'roughness' | 'absorption'> = {},
 ): [number, number, number] {
   const { shift = 0.09, width = 0.12, roughness = 0.3 } = options,
-    sigma = options.absorption ?? colorAbsorption(color, roughness),
-    dot = (a: readonly number[], b: readonly number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
+    sigma = options.absorption ?? colorAbsorption(Math.min(...color) > 0.995 ? WHITE_HAIR : color, roughness),
+    dot =(a: readonly number[], b: readonly number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
     si = Math.min(1, Math.max(-1, dot(l, tangent))),
     sr = Math.min(1, Math.max(-1, dot(v, tangent))),
     x = Math.asin(si) + Math.asin(sr),
@@ -242,7 +252,10 @@ export function hair(options: HairOptions = {}): MaterialFeature {
     // environment: an opacity-only card (white) would otherwise draw white around dark highlights.
     tint = absorption
       ? ` s.base=vec4f(${vec3(absorption.map((a) => Math.exp(-Math.sqrt(a) * colorScale(roughness))))},s.base.a);`
-      : '',
+      : // KB-HAIR-WHITECARD1: a pure white colour is no hair (it absorbs nothing, so every lobe and the environment's
+        // light come back whole); it is a card that carries only opacity, as Character Creator's strand cards do
+        // without its hair shader's settings. It takes the lightest natural hair measured instead, white Piedmont hair.
+        ` s.base=vec4f(select(s.base.rgb,${vec3(WHITE_HAIR)},min(s.base.r,min(s.base.g,s.base.b))>0.995),s.base.a);`,
     statements = `  margoHairStrand=normalize(${strand}-s.n*dot(${strand},s.n)); margoHairNoise=margoHairHash(${along === 'v' || axis ? 'i.uv.x' : 'i.uv.y'}*${float(strands)});${tint}`,
     cached = new Map<string, string>(),
     follow = axis && options.follow,

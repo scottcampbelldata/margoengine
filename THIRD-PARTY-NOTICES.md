@@ -1324,3 +1324,12 @@ markers cannot be counted as separate observations. No image, author code or fit
 - **Taken:** `packages/physics/tests/data/ibm-double-pendulum-heldout.json` holds the two arm angles, computed from the
   pivot, elbow and tip marker pixels, for 40 held-out windows of runs 11 to 20. It also holds the model ratios fitted
   on runs 0 to 10. Data only; no video, text or code.
+
+## White Piedmont hair colour (KB-HAIR-WHITECARD1, materials/hair)
+
+- **Sources:** US patents 6,461,391 and 6,562,080, "Primary intermediates for oxidative coloration of hair", the
+  baseline of their dyeing examples: untreated Piedmont hair measured with a Minolta CM-3700d spectrophotometer, D65,
+  10 degree observer. US patents are public records.
+- **Licence:** public record; used as measured data under the project's rule for measured data sets.
+- **Taken:** the tress colour CIE L* 72.32, a* 2.0, b* 23.2, as linear sRGB `WHITE_HAIR` in
+  `packages/materials/src/hair.ts` and its check in `packages/materials/test/hair-fibre.test.js`. Data only; no code.

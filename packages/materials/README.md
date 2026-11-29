@@ -1183,7 +1183,7 @@ side (TT), so hair lit from behind glows in its own colour; and a tinted second 
 every longer path summed into it. With no absorption the lobes return all the light they take (the white furnace test in
 `test/hair-fibre.test.js`). The colour inside the fibre comes from `color` and `map` by Chiang et al.'s fit, or from
 melanin through `absorption: melaninAbsorption(eumelanin, pheomelanin)` (d'Eon et al.'s coefficients: about 0.3 is blond,
-1.3 brown, 8 black). Light bounced between many fibres stays a Kajiya and Kay diffuse in `color`. A hash per strand breaks
+1.3 brown, 8 black). A pure white `color` (a card that carries only opacity, as Character Creator's strand cards do without its hair shader's settings) would absorb nothing, so every light would come back whole; it reads as `WHITE_HAIR` instead, the measured colour of white Piedmont hair (CIE L* 72.32, a* 2.0, b* 23.2), a cream white. Give `absorption` for another colour. Light bounced between many fibres stays a Kajiya and Kay diffuse in `color`. A hash per strand breaks
 the highlights up. They run across the strands, so they follow the way the hair runs, not the surface. `color` and `map`
 stay; the fibre replaces `roughness` and `metalness`. Pair it with `alphaHash()` for soft card edges.
 

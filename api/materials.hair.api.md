@@ -23,6 +23,8 @@ export interface HairOptions {
     follow?: () => ArrayLike<number>;
 }
 
+export const WHITE_HAIR: readonly [number, number, number];
+
 export function colorAbsorption(color: readonly number[], roughness?: number): [number, number, number];
 
 export function hair(options?: HairOptions): MaterialFeature;
