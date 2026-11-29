@@ -17,7 +17,7 @@ import { eye, type EyeLid, type EyeOptions } from '@margoengine/materials/eye';
 import { eyeLidMargin } from './eye-lid.js';
 
 export { eyeLidMargin, type EyeBall, type EyeLidMargin } from './eye-lid.js';
-import { hair, hairCards, type HairCardOptions, type HairOptions } from '@margoengine/materials/hair';
+import { colorAbsorption, hair, hairCards, type HairCardOptions, type HairOptions } from '@margoengine/materials/hair';
 import type { Hands, HandsOptions } from '@margoengine/rigging/hands';
 import type { BlinkOptions, Blinker } from './blink.js';
 import type { AnatomicalRig, ClampIssue, Tier } from '@margoengine/rigging/anatomy';
@@ -42,10 +42,12 @@ export interface PersonMaterialNames {
   /** Default `['EyeL', 'EyeR', 'Eye', 'Eyes', 'Std_Eye_L', 'Std_Eye_R']`. */
   eyes?: readonly string[];
   /**
-   * Default `['Hair', 'Brows', 'Eyebrows', 'Lashes', 'Eyelashes', 'Moustache', 'Beard']`. Each name also covers
-   * Character Creator's hair materials made from it, `<name>_Transparency` and `<name>_<part>_Transparency`
-   * (`Hair_Transparency`, `Hair_Clap_Transparency`, `Brows_Base_Transparency` ...), as CC names every hair mesh's
-   * material after the mesh with `_Transparency` on the end.
+   * Default `['Hair', 'Brows', 'Eyebrows', 'Lash', 'Lashes', 'Eyelashes', 'Moustache', 'Beard']`. Each name also
+   * covers Character Creator's hair materials made from it, `<name>_Transparency` and `<name>_<part>_Transparency`
+   * (`Hair_Transparency`, `Hair_Clap_Transparency`, `Brows_Base_Transparency`, `Lash_Fine_Transparency` ...), as CC
+   * names every hair mesh's material after the mesh with `_Transparency` on the end. CC's lash strands
+   * (`Lash_<part>_Transparency`) carry only their opacity in the file, so they take a dark brown lash colour (the
+   * colour CC paints its base lash card, sRGB 58 29 21) unless `hair.absorption` is given.
    */
   hair?: readonly string[];
   /**
@@ -69,8 +71,8 @@ export interface PersonMaterialNames {
    * specks. Each name also covers Character Creator's `<name>_Transparency`. A MASK or BLEND material of the strand
    * look not listed here (hair cards in layers) cuts by sample coverage on a multisampled target
    * (`renderState.alphaToCoverage`) and writes depth, which smooths its edges in any draw order and keeps a layer under
-   * it from covering it. Default `['Hair_Clap', 'Stubble', 'Beard', 'Brows', 'Eyebrows']`
-   * (Character Creator's scalp base, stubble and brow strands: a hair is 0.05 to 0.1 mm across, under a pixel in any
+   * it from covering it. Default `['Hair_Clap', 'Stubble', 'Beard', 'Brows', 'Eyebrows', 'Lash']`
+   * (Character Creator's scalp base, stubble, brow and lash strands: a hair is 0.05 to 0.1 mm across, under a pixel in any
    * shot wider than the eye, and four samples of coverage alias it into white sparkle). Only materials with the hair
    * look change.
    */
@@ -230,10 +232,10 @@ export interface Person {
 const NAMES: Required<PersonMaterialNames> = {
   skin: ['Skin', 'Body', 'Face', 'Std_Skin_Head', 'Std_Skin_Body', 'Std_Skin_Arm', 'Std_Skin_Leg'],
   eyes: ['EyeL', 'EyeR', 'Eye', 'Eyes', 'Std_Eye_L', 'Std_Eye_R'],
-  hair: ['Hair', 'Brows', 'Eyebrows', 'Lashes', 'Eyelashes', 'Moustache', 'Beard'],
+  hair: ['Hair', 'Brows', 'Eyebrows', 'Lash', 'Lashes', 'Eyelashes', 'Moustache', 'Beard'],
   shells: ['Std_Cornea_L', 'Std_Cornea_R', 'Std_Tearline_L', 'Std_Tearline_R'],
   cards: ['Std_Eyelash', 'Lashes', 'Eyelashes'],
-  layers: ['Hair_Clap', 'Stubble', 'Beard', 'Brows', 'Eyebrows'],
+  layers: ['Hair_Clap', 'Stubble', 'Beard', 'Brows', 'Eyebrows', 'Lash'],
 };
 
 /** A look {@link addPerson} puts on a material. */
@@ -269,6 +271,10 @@ export function personMaterials(
 // `Hair_Clap_Transparency`, `Brows_Base_Transparency`. Such a name belongs to the listed hair name it starts with.
 const ccHairOf = (name: string, listed: string) =>
   name.endsWith('_Transparency') && (name === `${listed}_Transparency` || name.startsWith(`${listed}_`));
+
+// The dark brown Character Creator paints its base lash card (Std_Eyelash_Diffuse, sRGB 58 29 21), linear. Lashes keep
+// their pigment after scalp hair greys (Paus et al. 2016 list later greying among the eyelash follicle's differences).
+const CC_LASH = [0.0423, 0.0123, 0.0075];
 
 // Character Creator's eye maps (Std_Eye_* and Std_Cornea_* of CC4 and CC5) hold the iris within 0.123 of the map's
 // middle and the pupil within 0.042 (measured across a row of Wilbur's 1024-pixel maps), on a UV sphere whose middle is
@@ -513,7 +519,9 @@ export async function addPerson(engine: Engine, model: PBRModel, options: Person
         const own = options.hair || {},
           p = model.primitives.find((q) => nameOf(q) === name),
           follow = Array.isArray(own.direction) && !own.follow && p ? jointFollow(model, p) : undefined;
-        return [hair({ strands: 1024, ...own, ...(follow ? { follow } : {}) })];
+        // A CC lash strand has no colour in the file (white over its opacity): it takes the dark lash colour.
+        const lash = ccHairOf(name, 'Lash') ? { absorption: colorAbsorption(CC_LASH, own.roughness ?? 0.3) } : {};
+        return [hair({ strands: 1024, ...lash, ...own, ...(follow ? { follow } : {}) })];
       },
     },
     features: Record<string, ModelFeatures[string]> = {},

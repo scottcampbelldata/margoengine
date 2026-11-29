@@ -23020,6 +23020,15 @@ portrait's distance, so a cut drew a hard cap at the hairline and stubble as bri
   and Rendering in the Nalu Demo", GPU Gems 2, chapter 23, Addison-Wesley 2005 (cards drawn first opaque with an alpha
   test, writing depth, then blended at the edges), and Wyman and McGuire 2017 above: blended cards in one mesh cannot
   be sorted against each other or against the scalp layer under them, and depth from the coverage cut orders them.
+- Lash strands (2026-11-29): Character Creator's HD lashes (`Lash_<part>_Transparency`) get the hair look and join the
+  layers, as brows did. The file gives them only their opacity (white), so they take the dark brown CC paints its base
+  lash card (sRGB 58 29 21) as an absorption by Chiang et al. 2016's colour fit. Lashes keep that pigment as scalp
+  hair greys: R. Paus, I. Burgoa, C. I. Platto, G. Graham-Smith and M. Bertolini, "Biology of the eyelash hair follicle:
+  an enigma in plain sight", British Journal of Dermatology 174(4), 741-752, 2016, https://doi.org/10.1111/bjd.14217
+  (later greying among the eyelash follicle's differences from the scalp's). `hair()` given an absorption now sets the
+  surface colour that absorption makes (Chiang's fit run backwards, c = exp(-sqrt(sigma_a) s)): the environment light,
+  which keeps the plain model, and the Kajiya and Kay diffuse read the surface colour, and on a white opacity card they
+  drew the lashes white around dark fibre highlights.
 
 ## Sparse morph targets from file to GPU (`@margoengine/gltf` `sparseAccessor`, `@margoengine/animation` morph pass, 2026-11-29)
 

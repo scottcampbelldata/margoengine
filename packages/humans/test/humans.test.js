@@ -115,6 +115,31 @@ test('brow strands blend by their coverage by default, not cut', async (t) => {
   assert.deepEqual(strands.settings.slice(0, 2), [1, 0.5], 'dispose cuts them again at their own cutoff');
 });
 
+test("Character Creator's lash strands get the hair look, dark, blended by their coverage", async (t) => {
+  // Scott's CC old man: Lash_Fine_Transparency and Lash_Thick_Transparency (white over their opacity, MASK 0.5) got no
+  // look and drew as sparse white strands.
+  const lashes = await scene(t, { name: 'Lash_Fine_Transparency', alphaMode: 'MASK', alphaCutoff: 0.5 }),
+    strands = lashes.model.primitives[0].material,
+    person = await addPerson(lashes.engine, lashes.model),
+    look = strands.shading.features.find((f) => f.name === 'hair').serialization();
+  assert.equal(strands.settings[0], 2, 'the lash strands blend');
+  // The dark brown of CC's lash card, sRGB 58 29 21: Chiang et al.'s absorption, red least, blue most.
+  const s = 5.969 - 0.215 * 0.3 + 2.532 * 0.09 - 10.73 * 0.027 + 5.574 * 0.0081 + 0.245 * 0.00243;
+  [0.0423, 0.0123, 0.0075].forEach((c, k) => assert.ok(Math.abs(look.absorption[k] - (Math.log(c) / s) ** 2) < 1e-9));
+  person.dispose();
+  assert.deepEqual(strands.settings.slice(0, 2), [1, 0.5]);
+  // An absorption of your own wins.
+  const own = await scene(t, { name: 'Lash_Thick_Transparency', alphaMode: 'MASK', alphaCutoff: 0.5 }),
+    fair = await addPerson(own.engine, own.model, { hair: { absorption: [0.1, 0.2, 0.3] } });
+  const mine = own.model.primitives[0].material.shading.features.find((f) => f.name === 'hair').serialization();
+  assert.deepEqual(mine.absorption, [0.1, 0.2, 0.3]);
+  fair.dispose();
+  assert.deepEqual(personMaterials(['Lash_Fine_Transparency', 'Lashes_Transparency']), {
+    Lash_Fine_Transparency: 'hair',
+    Lashes_Transparency: 'hair',
+  });
+});
+
 test('hair cards a file marks BLEND cut by sample coverage, so a scalp layer under them cannot cover them', async (t) => {
   // Scott's CC old man: Hair_Transparency (the cards) is BLEND and wrote no depth; the scalp base Hair_Clap, drawn after
   // it, laid its brown over the hair across the top of the head.
