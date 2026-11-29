@@ -12,7 +12,9 @@
 //   the cotangent frame from screen derivatives of position and texture coordinate, so a mesh needs no tangents.
 //   http://www.thetenthplanet.de/archives/1180
 //   The frame is divided by the sign of its determinant, so it holds with WebGPU's y-down screen derivatives
-//   (the note assumes y up) and on mirrored meshes.
+//   (the note assumes y up) and on mirrored meshes. Green follows grad(-v), up the image, as glTF 2.0 section 3.9.3
+//   puts it (UV (0, 0) at the upper left, normal-map +Y up), the same frame as shared/tangent-frame.js
+//   (KB-SCATTER-NORMALGREEN1: it followed grad(v) and tilted every normal map's green the wrong way).
 // - M. Mikkelsen, "Bump Mapping Unparametrized Surfaces on the GPU", JGT 2010: the surface-gradient form the frame
 //   above is a case of. https://doi.org/10.1080/2151237X.2010.10390356
 // - I. Castano, "Computing Alpha Mipmaps" (2010): each mip level's alpha is scaled so the share of texels passing the
@@ -260,7 +262,7 @@ export const mapsShader = (group: number) => `
 @group(${group}) @binding(3) var scatterOrm:texture_2d<f32>;
 fn scatterPerturb(n:vec3f,dp1:vec3f,dp2:vec3f,duv1:vec2f,duv2:vec2f,t:vec3f)->vec3f {
  let a=cross(dp2,n);let b=cross(n,dp1);let e=select(-1.0,1.0,dot(dp1,a)>=0.0);
- let tu=(a*duv1.x+b*duv2.x)*e;let tv=(a*duv1.y+b*duv2.y)*e;
+ let tu=(a*duv1.x+b*duv2.x)*e;let tv=(a*duv1.y+b*duv2.y)*(-e);
  let m=max(dot(tu,tu),dot(tv,tv));if(!(m>1e-30)){return n;}
  let s=inverseSqrt(m);return normalize(tu*s*t.x+tv*s*t.y+n*t.z);
 }

@@ -21,7 +21,7 @@ export function perturb(n, dp1, dp2, duv1, duv2, t) {
     b = cross(n, dp1),
     e = dot(dp1, a) >= 0 ? 1 : -1,
     tu = mul(add(mul(a, duv1[0]), mul(b, duv2[0])), e),
-    tv = mul(add(mul(a, duv1[1]), mul(b, duv2[1])), e),
+    tv = mul(add(mul(a, duv1[1]), mul(b, duv2[1])), -e),
     m = Math.max(dot(tu, tu), dot(tv, tv));
   if (!(m > 1e-30)) return n;
   const s = 1 / Math.sqrt(m);

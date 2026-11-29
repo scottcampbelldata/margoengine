@@ -1370,8 +1370,9 @@ export interface BroadleafImposter {
   /** Texels a metre of the baked tiles. */
   readonly density: number;
   /**
-   * With `normals` (the default): a tangent-space normal map the size of `image` (glTF normalTexture as Scatter reads
-   * it: x along the texture's u, y along its v, z along the board's normal), flat over the leaf atlas half.
+   * With `normals` (the default): a tangent-space normal map the size of `image` (glTF normalTexture, as Scatter reads
+   * it: x along the texture's u, y up the image (against its v), z along the board's normal), flat over the leaf atlas
+   * half.
    */
   readonly normal?: BroadleafImage;
 }
@@ -1840,7 +1841,7 @@ export function generateBroadleafImposter(
       for (let k = 0; k < n; k++) {
         const w = hits[k] ? [tn[k * 3], tn[k * 3 + 1], tn[k * 3 + 2]] : mean;
         let nx = dot3(w, p.u),
-          ny = -dot3(w, p.v),
+          ny = dot3(w, p.v),
           nz = Math.max(0, dot3(w, p.n));
         const l = Math.hypot(nx, ny, nz);
         if (l > 0) (nx /= l), (ny /= l), (nz /= l);

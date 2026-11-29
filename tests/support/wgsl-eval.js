@@ -64,12 +64,16 @@ const builtins = {
   array: (...v) => v,
   floor: (v) => map(v, Math.floor),
   log: (v) => map(v, Math.log),
-  mat3x3f: (...v) => ({ columns: [v.slice(0, 3), v.slice(3, 6), v.slice(6, 9)] }),
+  mat3x3f: (...v) => {
+    const f = v.flat();
+    return { columns: [f.slice(0, 3), f.slice(3, 6), f.slice(6, 9)] };
+  },
   cos: (v) => map(v, Math.cos),
   sin: (v) => map(v, Math.sin),
   exp: (v) => map(v, Math.exp),
   exp2: (v) => map(v, (x) => 2 ** x),
   sqrt: (v) => map(v, Math.sqrt),
+  inverseSqrt: (v) => map(v, (x) => 1 / Math.sqrt(x)),
   abs: (v) => map(v, Math.abs),
   pow: (a, b) => zip(a, b, (x, y) => x ** y),
   min: (a, b) => zip(a, b, Math.min),

@@ -6,6 +6,26 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-11-29: Scatter's normal map read green down the image, so every scatter normal map leant the wrong way (KB-SCATTER-NORMALGREEN1, scatter)
+
+- **Repro:** run `scatterPerturb` (the WGSL of `mapsShader` in packages/scatter/src/maps.ts) for a board facing +z,
+  texture u along +x and v down the board (UV (0, 0) at the upper left, as glTF puts it), with a texel of
+  (0, 0.71, 0.71), green saying "up". It returned a normal leaning toward world down (y -0.71), on WebGPU's y-down
+  screen derivatives and on WebGL2's y-up ones alike. `margoCotangentFrame` (packages/shared/tangent-frame.js, used
+  by gltf, materials and the rest) leans the same texel up.
+- **Cause:** the cotangent frame's second axis was grad(v), the direction texture v grows. glTF 2.0, section 3.9.3
+  (normalTexture): "+X is right and +Y is up", with v growing down the image, so green follows grad(-v). Scatter's
+  own docs said "green up"; the code did the opposite. Any glTF or OpenGL-convention map (Poly Haven `nor_gl`, as
+  the subalpine fir showcase passes) had its green inverted, and the broadleaf far ring's baked map
+  (KB-PROCEDURAL-OAKIMPOSTER1) had been written to match the wrong axis (y = -(w . v)).
+- **Fix:** `scatterPerturb` takes grad(-v) for green (the one sign, `*(-e)`), the frame shared/tangent-frame.js uses.
+  The far-ring bake in packages/procedural/src/broadleaves.ts writes y = w . v (up the board) to match, and the CPU
+  port in packages/procedural/test/fixtures/lit-view.js follows the decoder. No other scatter normal map in the
+  tree depended on the old axis (the conifer imposter carries none; biomes passes users' maps through).
+- **Regression test:** packages/scatter/test/normal-green.test.js: the shipped WGSL through tests/support/wgsl-eval.js
+  (which gained `inverseSqrt` and `mat3x3f` from three columns) on the board above, both screen directions and the
+  back face, and against `margoCotangentFrame` on 200 random surfaces and views. All three cases fail on the old line.
+
 ### Open 2026-11-29: Above the Treeline boulders read pink-beige in sun; the asset build grades every rock to a fresh granite specimen's colour (KB-TREELINE-ROCKCAST1, asset build, look)
 
 - **Seen:** round-11 frames after KB-TREELINE-ROCKGRADE1 (opening, shallow): the far boulder (granite-e, Boulder 01)
