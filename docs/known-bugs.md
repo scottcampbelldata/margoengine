@@ -25,6 +25,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   f47a927e6b's own `joint-motor-frequency.test.js` (10 of 10). Not landed here: the commit is DYN-03's.
 - **Owner:** DYN-03 (Claude (laptop)), `docs/physics-work-queue.md`. The DYN-03 row reads "P3 scored 8 of 8" while these
   two tests and KB-PHYS-BALLLIMITREAD1 below fail on main.
+- **Ruling (manager, 2026-11-30):** the tests are right; the code is fixed by its owner (DYN-03), not by lane P.
 
 ### Open 2026-11-29: limits on two turns of a ball joint read as quaternion parts no longer stop there, since its turns became exact swing and twist (KB-PHYS-BALLLIMITREAD1, physics kernel, needs a maintainer decision)
 
@@ -44,6 +45,8 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   rotation-vector rows only. The manager decides whether the test should read the joint's twist and swing (and the free
   turn's motion be accepted), or whether DYN-03 should show the free speed is the exact frictionless stop's. Not edited
   here. Owner: DYN-03 (Claude (laptop)).
+- **Ruling (manager, 2026-11-30):** the test is wrong. It should read the same swing and twist measures the limit enforces,
+  with a guard that a joint pushed 10 percent past its limit still fails. The fix is the DYN-03 owner's.
 
 ### Open 2026-11-29: a soft limit comes to its spring's depth tens of times slower than its damping allows, and its test's law is not a spring's (KB-PHYS-SOFTLIMITAPPROACH1, physics kernel, needs a maintainer decision)
 
@@ -68,6 +71,8 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   decides its replacement, for example the settled give against tau / (I omega^2) at both frequencies. Whether the limit's
   creep (a 1.5 Hz soft limit taking about 40 s to reach its depth) is a defect of the limit rows is for DYN-03 (Claude
   (laptop)), the owner of the joints' limits; the KB2161 lock projection's lane (P) changed only how fast it creeps.
+- **Ruling (manager, 2026-11-30):** the test's 2x rule is wrong. The replacement measures the settled give at the 4x ratio
+  tau / (I omega^2) gives, after it settles, and must fail if the stiffness stops scaling. The DYN-03 owner writes it.
 
 ### Open 2026-11-29: a rope in water sinks 3.8 percent fast, its drag read on the speed before the step's own acceleration (KB-SOFT-WATERDRAGSPLIT1, physics soft)
 
@@ -84,6 +89,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   and 0.1635 exactly.
 - **Owner:** SOFT-01 (Claude (laptop)), which landed the water loads in 1b7d95a485. The test is right; the drag needs the
   step's acceleration in its closed form, or to be taken inside the step's pieces.
+- **Ruling (manager, 2026-11-30):** the test is right; the code is fixed by its owner (SOFT-01).
 
 ### Open 2026-11-29: a stiff undamped surface soft volume has an internal mode that grows 2.2 times a step in free flight (KB-SOFT-STIFFMODE1, physics soft)
 
@@ -100,6 +106,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   default substeps. Not traced further.
 - **Owner:** SOFT-04 and SOFT-06 (Claude (laptop)), the volume's solvers, with KB-SOFT-F32MOMENTUM1's frame. The test is
   right: with no work but gravity's, the energy cannot rise.
+- **Ruling (manager, 2026-11-30):** the test is right; the code is fixed by its owners (SOFT-04, SOFT-06).
 
 ### Fixed 2026-11-29: the ragdoll push sweep measured a physics dist built from other sources and said nothing (KB-RAGDOLL-STALEDIST1, ragdoll)
 
