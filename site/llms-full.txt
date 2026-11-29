@@ -7147,6 +7147,15 @@ e-fold setting. Peltzer's visible trail extents and Trevorrow's acoustic bubble 
 the optical e-fold of that trail. The default length-only bow path retains its 0.15–0.4 visual ramp. Supply
 actual hull data for the geometry path and tune the wake's brightness in the renderer.
 
+Open-water contact foam can measure distance along the local water tangent to the opaque surface.
+It requires a resolved depth neighbourhood and a reliable intersection angle. A submerged shelf,
+a depth discontinuity or a silhouette without nearby opaque samples does not establish contact.
+Grazing contacts below the pixel footprint can disappear. The depth mode remains the default and
+resolved coastal bathymetry still supplies its own shoreline. Absorption and reflection use their
+separate optical paths. In First Wake the signed SEA-13 field supplies the wake foam and the hull
+paint uses a 1 m moving height grid. Its smoother and darker band spans 0.5–1.5 m above the sampled
+surface, using a local approximation to the rendered wake height and an authored thin-film response.
+
 Water's fallback optics use a local quarter-phase envelope for residual streaks. This is a stateless
 appearance approximation. The accepted simulation field provides time history when attached through
 `SeaFoamSurface`. The scoped mixed-sea view at the s18 eye height shows that the longest +25 luma run
@@ -18070,6 +18079,23 @@ tests stay red on KB-PHYS-LOCKCLOSED1 above).
 - **Fix:** the step uses `imod` and `idiv` (the same values for a cell index), and `test:gpu` chains its two checks
   again; the meadow check keeps running as `test:gpu:meadow-grass`.
 - **Regression:** `packages/biomes/tests/no-raw-division.test.js` and `packages/biomes/tests/gpu-chain-bound.test.js`.
+
+### Fixed 2026-11-28 · False contact foam under the First Wake bow flare (KB-WATER-HULLCONTACT1)
+
+At 79 s the low camera's depth ray hits the distant, submerged hull and projects its distance to water
+height. That small vertical gap created a continuous white seam. The shot uses surface contact to
+estimate distance to a nearby intersection between the water and opaque surface. The regression
+rejects the horizontal submerged shelf and retains contact with a flared wall on both renderers.
+
+[Contact-foam regression](../packages/water/test/contact-foam.browser.mjs)
+
+### Fixed 2026-11-28 · Imported glTF material plugins could not compose (KB-MATERIAL-MODELPLUGIN1)
+
+Installing a textured surface plugin on First Wake's loaded hull raised a `flatMap` error when drawing.
+The imported material adapter now gives every hook the ordered feature list. The regression checks the
+draw shader, texture and uniform bindings, then detaches the plugins and restores the material.
+
+[Imported material regression](../packages/materials/tests/model-features.test.js)
 
 ### Fixed 2026-11-28 · Direct foam coverage after a world restore (KB-SEA-FOAMRECEIPT1)
 
