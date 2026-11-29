@@ -16850,6 +16850,25 @@ at its patch, so waves past its sides and end are not modelled; a dense direct s
 134 MB), in TypeScript, a few seconds for 1,000 unknowns. Between collocation points the flat panels let through a
 few percent of U (0.03 U RMS on the Wigley) where the volume source lets through 0.116 to 0.399 m/s.
 
+### The panel tier in a hull's wake (`HullSolver` wake `panels`, SEA-04 piece 1c)
+
+The `panels` option hands the linear panel solve (above, with its misses) to `WakeSolver` as a moving surface
+pressure; the default volume source is unchanged and still lets 0.116 to 0.399 m/s through the hull. What the hand-off
+does not do: features shorter than the panel solve's own spacing are tapered off (wavenumbers from half its Nyquist to
+its Nyquist), so the stem's stagnation peak, narrower than that, is rounded: 0.09 to 0.16 U^2 / g in the 25 mm grid
+against the solve's 0.244 (Wigley, Froude 0.267); the bow from 2x/L = -0.95 to -0.6 is carried to 0.009 U^2 / g RMS
+and the waves out to a third of a length to 0.26 of their RMS (the volume source: 0.09 and 1.9) (`tests/coupling/sea04-panels.test.js`). The pressure is
+kept within a quarter length of the waterplane (past that it is about 6 % of its waterplane RMS and is dropped). The
+solve is for the hull upright, straight ahead, at its still waterline: heel, trim, sinkage, drift and turning do not
+change it, and going astern solves the hull turned round. It runs once per through-water speed on a ladder of 2 %
+steps from Froude 0.1 (a few seconds each in TypeScript, held for the run), the pressure scaled by the speed squared
+between steps and below Froude 0.1. Deep water only, as the solve; hulls that close at stem and stern (a transom is
+refused by the solve). It does not pair with `reaction`: the reaction is the exact reverse of volume rows, and the
+pressure's work over a step depends on the wake's own state, so the hull takes no push back from the panel tier's
+waves (its wave resistance is the solve's `resistanceCoefficient`, not applied). The wake grid's own flow under the
+waterplane is still a surface model with no hull in it; the hull's boundary lives in the panel solve. The rows are
+raised cosines of one lattice cell, whose sum ripples by up to 20 % between lattice points.
+
 ### Hull wake reaction (SEA-12, SEA-04)
 
 `HullSolver`'s wake option `reaction` returns the wake's push as the exact reverse of the hull's own source rows. At
@@ -23272,7 +23291,7 @@ checks the retained stations of a sheer hull and exact agreement of the native a
 - **Regression test:** `tests/umbrella.test.js` ("a kit costs only what the app uses, and its full size is what
   docs/guides/kits.md states").
 
-### Open 2026-11-27: advancing wake transmits flow through the Wigley hull (KB-SEA04-STEM1)
+### Fixed 2026-11-29: advancing wake transmits flow through the Wigley hull (KB-SEA04-STEM1)
 
 - **Repro.** The [Wigley comparison](../packages/physics/scripts/sea04-stem.md) drives the actual `HullSolver` and
   `WakeSolver` with the published hull shape, draft and tow speeds. At Froude 0.267 and 0.316 the fine surface
@@ -23285,6 +23304,18 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   hull with panels that let no water through (`tests/ship-waves.test.js`). It is linear, so its bow crest is still
   low (limits.md, "Steady ship waves by panels"); the nonlinear surface (1b) and the hand-off of its near field to
   `WakeSolver` behind one `HullSolver` option (1c) remain, and this bug stays open until 1c lands.
+- **Fix (2026-11-29, piece 1c).** `HullSolver`'s wake option `panels` (pass `shipPressure` from
+  `@margoengine/physics/ship-waves`) takes the advancing source from the panel solve, whose hull lets no water
+  through, and hands it to `WakeSolver` as the moving surface pressure that holds the same steady pattern
+  (p = rho h (U^2 kx^2 / k - g) mode by mode, `src/ship-waves/pressure.ts`). The volume source stays the fast default
+  and keeps this flaw (limits.md, "The panel tier in a hull's wake"). Found on the way: the fixture above reads the
+  wake at the body's end-of-step position, one step ahead of where the hull wrote its sources; read where they were
+  written, the volume source's 25 mm stem is 0.166 U^2 / g (29.6 mm), not 16.4 mm. Its bow is still 0.09 U^2 / g RMS
+  off the impermeable solve.
+- **Regression test:** `tests/coupling/sea04-panels.test.js` ("the towed Wigley wake carries the impermeable hull
+  pattern with the panels tier, not with the volume source"): through the real `HullSolver`, `WakeSolver` and rigid
+  world, the bow waterline is 0.009 U^2 / g RMS off the panel solve with `panels` (bound 0.03) and 0.09 without (bound
+  over 0.06).
 
 ### Fixed 2026-11-27: gltf's dist carried its own copy of physics/decomposition (KB-BUILD-INLINE2, package build; gltf/physics)
 
