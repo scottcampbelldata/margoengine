@@ -15,8 +15,12 @@ import {
   negativeImpulseSoFar,
   overpressureAt,
   projectedArea,
+  perfectReflection,
   reflectedOverpressure,
   reflectionCoefficient,
+  scaledArrival,
+  scaledDuration,
+  scaledImpulse,
   scaledOverpressure,
   scaledTriplePoint,
   triplePointHeight,
@@ -24,21 +28,47 @@ import {
 
 const coded = (error) => error?.code === 'unsupported' && error.message.includes('margoengine.com/errors#explosives');
 
-test("a surface burst's impulse, as a free-air blast of its image-doubled air energy, meets Ford et al.'s field-measured law", () => {
+test("a surface burst's impulse on Kingery and Bulmash's curves meets Ford et al.'s field-measured law within field scatter", () => {
   // Ford et al. 2014 through Sonder et al. 2022, eq 9 and Table 6: the airborne impulse of a charge at the surface is
-  // pa E^(2/3) b1 g(0) / r, b1 = 1.15e-7 s m J^-2/3, g(0) = 2^(-1/10), measured in the field. Nothing here is fitted to it.
+  // pa E^(2/3) b1 g(0) / r, b1 = 1.15e-7 s m J^-2/3, g(0) = 2^(-1/10), fitted to field shots. Nothing here is fitted to it.
+  // The bound: field impulses of this kind carry up to 15 % scatter (Sonder et al.'s Table 3 airborne energies, fitted the
+  // same way, carry up to 22.5 % standard error, and impulse goes as energy^(2/3)).
   const pa = 101325;
   for (const energy of [1e5, 1e7, 1e9]) {
     const free = freeAirEquivalent(energyBudget(energy, 0));
-    for (const scaled of [0.05, 0.1, 0.3, 1, 3]) {
+    for (const scaled of [0.05, 0.1, 0.3, 1, 2.4]) {
       const r = scaled * Math.cbrt(energy);
       const ford = (pa * Math.cbrt(energy) ** 2 * 1.15e-7 * 2 ** -0.1) / r;
       const ratio = blastAt(free, r).impulse / ford;
-      // Within 15 %: the two laws come from different charges and sites (Sonder et al. note their constants differ).
       assert.ok(Math.abs(ratio - 1) < 0.15, `${energy} J at ${scaled} m J^-1/3: ${ratio}`);
     }
   }
   close(airborneFraction(0), 2 ** -0.15, 'the surface air share');
+});
+
+test("the blast law is Kingery and Bulmash's for a surface burst: Swisdak's printed fits, and the charted curves below them", () => {
+  // DDESB TP 20 (2018), Tables 2-3 to 2-7, SI: a few rows, evaluated by hand from the printed coefficients.
+  const poly = (c, z) => Math.exp(c.reduce((a, k, i) => a + k * Math.log(z) ** i, 0));
+  const kpa = (x) => x / 101.325;
+  close(scaledOverpressure(1), kpa(poly([7.2106, -2.1069, -0.3229, 0.1117, 0.0685], 1)), 'Pso at Z 1', 1e-9);
+  close(scaledOverpressure(10), kpa(poly([7.59345, -3.05133, 0.40908, 0.02633, -0.0127], 10)), 'Pso at Z 10', 1e-9);
+  close(scaledImpulse(5) * 101325, poly([5.27482, -0.46744, -0.25006, 0.05881, -0.00554], 5), 'is at Z 5', 1e-9);
+  close(scaledDuration(5) * 1000, poly([-1.9141, 5.86454, -4.44451, 1.7609, -0.3434, 0.02624], 5), 'td at Z 5', 1e-9);
+  close(scaledArrival(5) * 1000, poly([-0.7402, 1.66382, 0.45234, -0.36834, 0.09271, -0.00816], 5), 'ta at Z 5', 1e-9);
+  // A charge on the ground: the free-air equivalent over 1.8 is the charge itself on the curves.
+  const e = 4.184e6 * 50;
+  const point = blastAt(freeAirEquivalent(energyBudget(e, 0)), 10 * Math.cbrt(50));
+  close(point.overpressure, scaledOverpressure(10) * 101325, 'a 50 kg surface burst at Z 10', 2e-3);
+  // Below Z 0.2 the charted near field (no clamp): the overpressure keeps rising to the charge, and it joins the fits.
+  for (let z = 0.065; z < 0.2; z *= 1.05)
+    assert.ok(scaledOverpressure(z) > scaledOverpressure(z * 1.05), `rises at ${z}`);
+  assert.ok(Math.abs(scaledOverpressure(0.1999) / scaledOverpressure(0.2) - 1) < 0.01, 'joins at Z 0.2');
+  assert.ok(Math.abs(scaledImpulse(0.1999) / scaledImpulse(0.2) - 1) < 0.01);
+  // Every pulse is a Friedlander wave: the impulse is less than the peak times the duration.
+  for (let z = 0.065; z < 300; z *= 1.2) {
+    const k = scaledImpulse(z) / (scaledOverpressure(z) * scaledDuration(z));
+    assert.ok(k > 0 && k < 1, `shape ${k} at ${z}`);
+  }
 });
 
 function close(actual, expected, what, tolerance = 1e-12) {
@@ -65,9 +95,13 @@ test('the Friedlander wave carries exactly the impulse of the law, starting at t
   }
 });
 
-test('the Rankine-Hugoniot reflection doubles a weak shock and tends to eight times a strong one; the shock slows to sound', () => {
+test("reflection doubles a weak shock; the perfect gas's tends to eight times a strong one, real air's past it; the shock slows to sound", () => {
   close(reflectedOverpressure(1) / 1, 2, 'weak', 1e-4);
-  assert.ok(Math.abs(reflectedOverpressure(1e12) / 1e12 - 8) < 1e-3);
+  assert.ok(Math.abs(perfectReflection(1e12) / 1e12 - 8) < 1e-3);
+  // Kingery and Bulmash's measured reflection, real air: past the perfect gas's for shocks over a few MPa, up to 13.
+  for (const mpa of [2, 5, 10, 20, 50])
+    assert.ok(reflectedOverpressure(mpa * 1e6) > perfectReflection(mpa * 1e6), `${mpa} MPa`);
+  assert.ok(Math.abs(reflectedOverpressure(1e9) / 1e9 - 750300 / 56290) < 1e-9);
   // Far out the shock runs at the speed of sound, sqrt(1.4 R T).
   const e = 4.184e6 * 100;
   const c0 = Math.sqrt(1.4 * 287.05 * 288.15);

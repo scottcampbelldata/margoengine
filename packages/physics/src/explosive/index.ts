@@ -111,15 +111,18 @@ export {
   friedlanderDecay,
   impulseSoFar,
   overpressureAt,
+  perfectReflection,
   projectedArea,
   machTransition,
   negativeImpulseSoFar,
   reflectedOverpressure,
   reflectionCoefficient,
+  scaledArrival,
   scaledDuration,
   scaledImpulse,
   scaledOverpressure,
   scaledTriplePoint,
+  SURFACE_BURST_FACTOR,
   triplePointHeight,
 } from './blast.js';
 export { type BlastCounts, type BlastParams, BlastSolver } from './blast-solver.js';

@@ -501,6 +501,8 @@ export const SONDER_CRATER_LAW: CraterLaw;
 
 export const SOUND_SPEED = 340.294;
 
+export const SURFACE_BURST_FACTOR = 1.8;
+
 export interface SeismographBlast {
     readonly coupling?: number;
     readonly kinetic?: number;
@@ -576,6 +578,8 @@ export function newtonDragCorrection(shape: FragmentShape, densityRatio: number)
 
 export function overpressureAt(point: BlastPoint, t: number, reflected?: boolean): number;
 
+export function perfectReflection(p: number, ambient?: number): number;
+
 export function platePerforation(diameter: number, thickness: number, span: number, shearStrength?: number, failureStrain?: number, edgeRadius?: number): PlatePerforation;
 
 export function projectedArea(e: Vec3, n: Vec3): number;
@@ -593,6 +597,8 @@ export function rockFactor(rock: RockMass): number;
 export function rockFragmentSize(q: number, xc: number, uniformity?: number): number;
 
 export function rockThrowSpeed(gurney: number, chargeToRock: number, rock?: RockType): number;
+
+export function scaledArrival(Z: number): number;
 
 export function scaledCraterRadius(scaled: number, law?: CraterLaw): number;
 

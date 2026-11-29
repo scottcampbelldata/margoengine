@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22296048,
+  "total": 22296968,
   "history": [
     {
       "date": "2026-10-24",
@@ -16458,6 +16458,12 @@
       "commit": "HEAD",
       "reason": "FIRE-05 soil and debris rebound from field data",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "HEAD",
+      "reason": "FIRE-04 Kingery-Bulmash blast law, near field and real-air reflection",
+      "grew": 1
     }
   ],
   "items": {
@@ -17341,7 +17347,7 @@
     "@margoengine/physics/drainage-fog": 8025,
     "@margoengine/physics/earth": 3456,
     "@margoengine/physics/entry": 14608,
-    "@margoengine/physics/explosive": 22528,
+    "@margoengine/physics/explosive": 23448,
     "@margoengine/physics/falling": 8954,
     "@margoengine/physics/flame-emission": 2885,
     "@margoengine/physics/flight": 12898,

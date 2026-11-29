@@ -1,17 +1,17 @@
-// Blast loading (FIRE-04): the air blast of an explosion and what it does to the bodies it reaches. The free-air blast of
-// Kinney and Graham (1985): peak overpressure, positive impulse and positive duration against scaled distance Z = r / W^(1/3)
-// (W kg of TNT), scaled to the air's pressure and temperature by Sachs's factors; a modified Friedlander waveform whose decay
-// gives that impulse; the shock's arrival from its Rankine-Hugoniot speed; and the normally reflected overpressure where it
-// meets a face. A charge at or under the ground makes a hemispherical blast, as a free-air one of twice its air energy (its
-// image in the ground).
+// Blast loading (FIRE-04): the air blast of an explosion and what it does to the bodies it reaches. Kingery and Bulmash's
+// (1984) surface-burst curves (the standard of UFC 3-340-02 and the JRC): peak overpressure, positive impulse, positive
+// duration, arrival and normal reflection against scaled distance Z = r / W^(1/3) (W kg of TNT), in Swisdak's fits from
+// Z 0.2 and the charted curves below it to the charge, scaled to the air's pressure and temperature by Sachs's factors; a
+// modified Friedlander waveform whose decay gives that impulse. A charge at or under the ground blasts as a free-air one of
+// twice its air energy (its image in the ground), which the surface-burst curves take at 1/1.8 of that (a surface burst
+// blasting as a free-air one of 1.8 times its mass).
 //
-// Sources (docs/clean-room.md): G. F. Kinney and K. J. Graham, "Explosive Shocks in Air", 1985, through I. Sonder et al.,
-// "Experimental multiblast craters and ejecta", J. Geophys. Res. Solid Earth, 2022, Appendix B (eqs 28 to 30, Table 5, with
-// their corrected impulse constant 5.68e-5 s kg^-1/3, and the kg-unit constants where their SI column misprints two), and
-// their eq 4 for the transmission factors; S. R. Ford et al., Bull. Seismol. Soc. Am. 104(2), 2014, through Sonder et al.'s
-// eq 9 and Table 6, for the field-measured surface-burst impulse that validates the hemisphere; the Rankine-Hugoniot shock
-// relations of a perfect gas (shock speed and normal reflection), as in Glasstone and Dolan, "The Effects of Nuclear
-// Weapons" (1977), chapter 3, restated from compressible-flow textbooks.
+// Sources (docs/clean-room.md): Swisdak's simplified Kingery airblast fits as the DDESB Blast Effects Computer manual (TP 20,
+// 2018) prints them in SI; the JRC's renderings of Kingery and Bulmash's curves and its ground-burst factor (Karlos and
+// Solomos 2013, section 2.4 and Figure 14); S. R. Ford et al., Bull. Seismol. Soc. Am. 104(2), 2014, through Sonder et al.'s
+// eq 9 and Table 6, for the field-measured surface-burst impulse that checks the curves; the Rankine-Hugoniot relations of
+// a perfect gas (oblique two-shock theory, scaled by the curves' real-air normal reflection), as in Glasstone and Dolan,
+// "The Effects of Nuclear Weapons" (1977), chapter 3, restated from compressible-flow textbooks.
 import type { Vec3 } from '@margoengine/math';
 import { atan, atan2, cos, exp, ln, pow, sin } from '@margoengine/math/pinned';
 import { invalidExplosive } from './errors.js';
@@ -24,36 +24,147 @@ const P0 = 101325,
 /** Air's ratio of specific heats and gas constant. */
 const GAMMA = 1.4,
   R_AIR = 287.05;
-/** The scaled distance below which the duration fit fails (the fireball): the impulse ratio is held at its value there. */
-const NEAR = 0.5;
+/**
+ * Kingery and Bulmash's (1984) air blast of a hemispherical TNT surface burst, in M. M. Swisdak's simplified fits ("Simplified
+ * Kingery airblast calculations", 1994) as the DDESB Blast Effects Computer manual gives them in SI (DDESB TP 20, 2018,
+ * eq 2-22 and Tables 2-3 to 2-7, read from the page images): for each range of scaled distance Z (m kg^-1/3, of the
+ * charge's TNT), y = exp(A + B ln Z + C ln^2 Z + ...). Arrival and duration in ms kg^-1/3, overpressures in kPa, impulse in
+ * kPa ms kg^-1/3.
+ */
+type Fit = readonly (readonly [number, number, readonly number[]])[];
+const KB_ARRIVAL: Fit = [
+  [0.06, 1.5, [-0.76102, 1.80448, 0.13258, -0.04187, -0.03617, -0.00862]],
+  [1.5, 40, [-0.7402, 1.66382, 0.45234, -0.36834, 0.09271, -0.00816]],
+];
+const KB_PRESSURE: Fit = [
+  [0.2, 2.9, [7.2106, -2.1069, -0.3229, 0.1117, 0.0685]],
+  [2.9, 23.8, [7.59345, -3.05133, 0.40908, 0.02633, -0.0127]],
+  [23.8, 198.5, [6.0536, -1.4066]],
+];
+const KB_REFLECTED: Fit = [
+  [0.06, 2, [9.00178, -2.68104, -0.54254, 0.14121, 0.15765, 0.00414, -0.0118]],
+  [2, 40, [8.94402, -2.14524, -2.05822, 1.89885, -0.68439, 0.11795, -0.00818]],
+];
+const KB_DURATION: Fit = [
+  [0.2, 1.02, [0.55208, 3.4368, -0.62621, -4.28609, -2.86846, -0.608]],
+  [1.02, 2.8, [0.5525, 2.3238, -7.34364, 8.77005, -4.24959, 0.8817]],
+  [2.8, 40, [-1.9141, 5.86454, -4.44451, 1.7609, -0.3434, 0.02624]],
+  [40, 198.5, [0.6676, 0.4586, -0.02895]],
+];
+const KB_IMPULSE: Fit = [
+  [0.2, 0.96, [5.52181, 1.11663, 0.59998, -0.29175, -0.087]],
+  [0.96, 2.38, [5.46527, -0.3076, -1.46449, 1.36232, -0.432]],
+  [2.38, 33.7, [5.27482, -0.46744, -0.25006, 0.05881, -0.00554]],
+  [33.7, 396.7, [5.9826, -1.062]],
+];
 
-/** Peak overpressure over the ambient pressure at scaled distance Z, m kg^-1/3 (Kinney and Graham eq 28). */
+/** The fit at Z, its first range below and its last above. */
+function fit(table: Fit, z: number): number {
+  let row = table[table.length - 1]!;
+  for (const r of table)
+    if (z < r[1]) {
+      row = r;
+      break;
+    }
+  const l = ln(z);
+  let sum = 0,
+    power = 1;
+  for (const c of row[2]) {
+    sum += c * power;
+    power *= l;
+  }
+  return exp(sum);
+}
+
+/**
+ * Below Z = 0.2, where the fits start, the same Kingery-Bulmash curves as the JRC renders them (Karlos and Solomos 2013,
+ * Figure 14, read from its pixels at 300 dpi): [Z, side-on overpressure kPa, normally reflected kPa, side-on impulse kPa ms
+ * kg^-1/3], log-log between the points, held at the first (the charge's own surface, about Z 0.067).
+ */
+const KB_NEAR: readonly (readonly [number, number, number, number])[] = [
+  [0.065, 56290, 750300, 3062],
+  [0.07, 53700, 700500, 2787],
+  [0.08, 47630, 595200, 2173],
+  [0.09, 42780, 523400, 1903],
+  [0.1, 38440, 464200, 1403],
+  [0.11, 34380, 415200, 1128],
+  [0.12, 31830, 376200, 966.3],
+  [0.14, 26810, 310200, 709.6],
+  [0.16, 22880, 259100, 546.3],
+  [0.18, 18780, 218200, 408.1],
+];
+/** The start of Swisdak's fits, where the near table hands over. */
+const NEAR = 0.2;
+
+/** The near table's column `k` at Z, log-log, joined to the fits at Z = 0.2. */
+function near(z: number, k: 1 | 2 | 3, at: number): number {
+  const first = KB_NEAR[0]!;
+  if (z <= first[0]) return first[k];
+  for (let i = 0; i < KB_NEAR.length; i++) {
+    const a = KB_NEAR[i]!;
+    const b = i + 1 < KB_NEAR.length ? KB_NEAR[i + 1]! : ([NEAR, 0, 0, 0] as const);
+    const y1 = i + 1 < KB_NEAR.length ? b[k] : at;
+    if (z <= b[0]) return a[k] * pow(y1 / a[k], ln(z / a[0]) / ln(b[0] / a[0]));
+  }
+  return at;
+}
+
+/** Kingery-Bulmash side-on overpressure, kPa, at Z (past 198.5 the last fit's power law runs on). */
+function kbPressure(z: number): number {
+  return z < NEAR ? near(z, 1, fit(KB_PRESSURE, NEAR)) : fit(KB_PRESSURE, z);
+}
+/** Normally reflected overpressure, kPa: the fits to Z 40, twice the side-on past it (TP 20 eq 2-32). */
+function kbReflected(z: number): number {
+  if (z < NEAR) return near(z, 2, fit(KB_REFLECTED, NEAR));
+  return z <= 40 ? fit(KB_REFLECTED, z) : 2 * fit(KB_PRESSURE, z);
+}
+/** Side-on impulse, kPa ms kg^-1/3. */
+function kbImpulse(z: number): number {
+  return z < NEAR ? near(z, 3, fit(KB_IMPULSE, NEAR)) : fit(KB_IMPULSE, z);
+}
+/**
+ * Positive duration, ms kg^-1/3: the fits from Z 0.2 (held past 198.5); below 0.2, where no duration is charted, the
+ * impulse over the overpressure with the pulse's shape at Z 0.2 (I / (P td) = 0.087).
+ */
+function kbDuration(z: number): number {
+  if (z >= NEAR) return fit(KB_DURATION, Math.min(z, 198.5));
+  const k = fit(KB_IMPULSE, NEAR) / (fit(KB_PRESSURE, NEAR) * fit(KB_DURATION, NEAR));
+  return kbImpulse(z) / (k * kbPressure(z));
+}
+/** Arrival, ms kg^-1/3: the fits to Z 40, 2.2495832 Z^1.0478 to 198.5 (TP 20 eq 2-25), then at the speed of sound. */
+function kbArrival(z: number): number {
+  if (z <= 40) return fit(KB_ARRIVAL, Math.max(z, 0.06)) * (z < 0.06 ? z / 0.06 : 1);
+  const far = (x: number) => 2.2495832 * pow(x, 1.0478);
+  if (z <= 198.5) return far(z);
+  return far(198.5) + ((z - 198.5) / Math.sqrt(GAMMA * R_AIR * T0)) * 1000;
+}
+
+/** Side-on peak overpressure over the ambient pressure at scaled distance Z, m kg^-1/3, of a surface burst (Kingery-Bulmash). */
 export function scaledOverpressure(Z: number): number {
-  const a = Z / 4.5,
-    b = Z / 0.048,
-    c = Z / 0.32,
-    d = Z / 1.35;
-  return (808 * (1 + a * a)) / Math.sqrt((1 + b * b) * (1 + c * c) * (1 + d * d));
+  return (kbPressure(Z) * 1000) / P0;
 }
 
-/** Positive-phase impulse over the ambient pressure, s kg^-1/3, at scaled distance Z (eq 29, corrected constant). */
+/** Positive-phase side-on impulse over the ambient pressure, s kg^-1/3, at scaled distance Z (Kingery-Bulmash). */
 export function scaledImpulse(Z: number): number {
-  const a = Z / 0.23,
-    b = Z / 1.55;
-  return (5.68e-5 * Math.sqrt(1 + a * a * a * a)) / (Z * Z * pow(1 + b * b * b, 1 / 3));
+  return kbImpulse(Z) / P0;
 }
 
-/** Positive-phase duration, s kg^-1/3, at scaled distance Z (eq 30). */
+/** Positive-phase duration, s kg^-1/3, at scaled distance Z (Kingery-Bulmash). */
 export function scaledDuration(Z: number): number {
-  const a = Z / 0.54,
-    b = Z / 0.02,
-    c = Z / 0.74,
-    d = Z / 6.9;
-  const a2 = a * a,
-    a5 = a2 * a2 * a,
-    c3 = c * c * c;
-  return (0.98 * (1 + a5 * a5)) / ((1 + b * b * b) * (1 + c3 * c3) * Math.sqrt(1 + d * d));
+  return kbDuration(Z) / 1000;
 }
+
+/** Shock arrival, s kg^-1/3, at scaled distance Z (Kingery-Bulmash). */
+export function scaledArrival(Z: number): number {
+  return kbArrival(Z) / 1000;
+}
+
+/**
+ * The charge a free-air equivalent energy stands for on Kingery and Bulmash's surface-burst curves: a charge on the ground
+ * blasts as a free-air one of 1.7 to 1.8 times its mass (Karlos and Solomos 2013, section 2.4; 1.8 here), so the
+ * free-air energy over 1.8.
+ */
+export const SURFACE_BURST_FACTOR = 1.8;
 
 /** The decay alpha of a modified Friedlander wave p (1 - s) e^(-alpha s) whose integral over 0 <= s <= 1 is k (0 < k < 1). */
 export function friedlanderDecay(k: number): number {
@@ -207,39 +318,45 @@ export function triplePointHeight(energy: number, height: number, range: number)
   return scaledTriplePoint(height / w, range / w) * w;
 }
 
-/** The shock arrival table of a unit charge: scaled arrival (s kg^-1/3) at log-spaced scaled distances. */
-const ARRIVAL_POINTS = 512,
-  ZMIN = 1e-3,
-  ZMAX = 1e4;
-let arrivalTable: Float64Array | null = null;
-
-/** Scaled arrival time, s kg^-1/3, at the reference sound speed: the integral of dZ / U(Z), U = c0 sqrt(1 + 6/7 p/pa). */
-function scaledArrival(Z: number): number {
-  const c0 = Math.sqrt(GAMMA * R_AIR * T0);
-  if (!arrivalTable) {
-    const table = new Float64Array(ARRIVAL_POINTS);
-    const ratio = ln(ZMAX / ZMIN) / (ARRIVAL_POINTS - 1);
-    // From Z = 0 to ZMIN the shock speed is its near value; then Simpson's rule on each log-spaced interval.
-    const speed = (z: number) => c0 * Math.sqrt(1 + ((GAMMA + 1) / (2 * GAMMA)) * scaledOverpressure(z));
-    table[0] = ZMIN / speed(ZMIN / 2);
-    for (let i = 1; i < ARRIVAL_POINTS; i++) {
-      const a = ZMIN * exp(ratio * (i - 1)),
-        b = ZMIN * exp(ratio * i),
-        m = (a + b) / 2;
-      table[i] = table[i - 1]! + ((b - a) / 6) * (1 / speed(a) + 4 / speed(m) + 1 / speed(b));
-    }
-    arrivalTable = table;
-  }
-  if (Z <= ZMIN) return (arrivalTable[0]! * Z) / ZMIN;
-  if (Z >= ZMAX) return arrivalTable[ARRIVAL_POINTS - 1]! + (Z - ZMAX) / c0;
-  const x = ln(Z / ZMIN) / (ln(ZMAX / ZMIN) / (ARRIVAL_POINTS - 1));
-  const i = Math.min(Math.floor(x), ARRIVAL_POINTS - 2);
-  return arrivalTable[i]! + (arrivalTable[i + 1]! - arrivalTable[i]!) * (x - i);
+/** Normally reflected overpressure of a side-on overpressure `p` in a perfect gas at `ambient` Pa (Rankine-Hugoniot, 1.4). */
+export function perfectReflection(p: number, ambient = P0): number {
+  return (2 * p * (7 * ambient + 4 * p)) / (7 * ambient + p);
 }
 
-/** Normally reflected overpressure of a side-on overpressure `p` in air at `ambient` Pa (Rankine-Hugoniot, gamma 1.4). */
+/** Kingery and Bulmash's normal reflection, real air: [side-on kPa, reflected over side-on] from Z 0.065 to 40. */
+let realReflection: Float64Array | null = null;
+const REFLECTION_POINTS = 160;
+function reflectionTable(): Float64Array {
+  if (realReflection) return realReflection;
+  const t = new Float64Array(2 * REFLECTION_POINTS);
+  const lo = ln(0.065),
+    hi = ln(40);
+  for (let i = 0; i < REFLECTION_POINTS; i++) {
+    const z = exp(lo + ((hi - lo) * i) / (REFLECTION_POINTS - 1));
+    const p = kbPressure(z);
+    t[2 * i] = p;
+    t[2 * i + 1] = kbReflected(z) / p;
+  }
+  realReflection = t;
+  return t;
+}
+
+/**
+ * Normally reflected overpressure of a side-on overpressure `p` in air at `ambient` Pa: Kingery and Bulmash's measured
+ * reflection, real air (up to 13 times the side-on overpressure near the charge, past the perfect gas's 8), for the
+ * shock of that strength (`p` taken to sea level by ambient / 101,325); weaker than Z 40's, the perfect gas's.
+ */
 export function reflectedOverpressure(p: number, ambient = P0): number {
-  return (2 * p * (7 * ambient + 4 * p)) / (7 * ambient + p);
+  const t = reflectionTable();
+  const x = (p * P0) / ambient / 1000;
+  if (x <= t[2 * (REFLECTION_POINTS - 1)]!) return perfectReflection(p, ambient);
+  if (x >= t[0]!) return p * t[1]!;
+  let i = 0;
+  while (t[2 * (i + 1)]! > x) i++;
+  const a = t[2 * i]!,
+    b = t[2 * i + 2]!;
+  const s = ln(x / a) / ln(b / a);
+  return p * (t[2 * i + 1]! + (t[2 * i + 3]! - t[2 * i + 1]!) * s);
 }
 
 /** tan(beta) by the pinned sine and cosine. */
@@ -286,7 +403,7 @@ function maxTurning(M: number): [number, number] {
  * reflected overpressure over `p`, or null where no reflected shock can (the reflection is Mach).
  */
 function regularReflection(p: number, ambient: number, alpha: number): number | null {
-  if (alpha < 1e-6) return reflectedOverpressure(p, ambient) / p;
+  if (alpha < 1e-6) return perfectReflection(p, ambient) / p;
   const Ms = Math.sqrt(1 + (2.4 / 2.8) * (p / ambient));
   const M0 = Ms / sin(alpha);
   const theta = turning(M0, alpha);
@@ -341,8 +458,11 @@ export function reflectionCoefficient(p: number, alpha: number, ambient = P0): n
   if (!(Number.isFinite(alpha) && alpha >= 0 && alpha <= Math.PI / 2 + 1e-9))
     throw invalidExplosive(`Angle of incidence must be from 0 to pi/2 radians; got ${alpha}.`);
   const transition = machTransition(p, ambient);
-  if (alpha <= transition) return regularReflection(p, ambient, alpha) ?? 1;
-  const atTransition = regularReflection(p, ambient, transition) ?? 1;
+  // Real air reflects harder than the perfect gas of two-shock theory: its regular coefficients scaled by Kingery and
+  // Bulmash's normal reflection over the perfect gas's for the shock's strength.
+  const real = reflectedOverpressure(p, ambient) / perfectReflection(p, ambient);
+  if (alpha <= transition) return (regularReflection(p, ambient, alpha) ?? 1) * real;
+  const atTransition = (regularReflection(p, ambient, transition) ?? 1) * real;
   const peak = Math.max(atTransition, WEAK_MACH_PEAK);
   // Weak to strong, by the overpressure's decade from 0.03 to 0.3 MPa.
   const mpa = p / 1e6;
@@ -372,20 +492,23 @@ export function blastAt(energy: number, distance: number, air: Atmosphere = {}):
     throw invalidExplosive(`The air's pressure and temperature must be above 0; got ${pa} Pa and ${T} K.`);
   const fd = pow((pa / P0) * (T0 / T), 1 / 3),
     ft = fd * Math.sqrt(T / T0);
+  // The positive phase on Kingery and Bulmash's surface-burst curves for the free-air energy over 1.8; the negative
+  // phase on UFC's free-air curves for the free-air energy itself.
   const w = pow(energy / TNT, 1 / 3);
+  const wh = pow(energy / (TNT * SURFACE_BURST_FACTOR), 1 / 3);
+  const Zh = (fd * distance) / wh;
   const Z = (fd * distance) / w;
-  const ps = scaledOverpressure(Z) * pa;
-  const impulse = (scaledImpulse(Z) * pa * w) / ft;
-  const near = Math.max(Z, NEAR);
-  const k = scaledImpulse(near) / (scaledOverpressure(near) * scaledDuration(near));
-  const duration = impulse / (k * ps);
+  const ps = scaledOverpressure(Zh) * pa;
+  const impulse = (scaledImpulse(Zh) * pa * wh) / ft;
+  const duration = (scaledDuration(Zh) * wh) / ft;
+  const k = impulse / (ps * duration);
   const negativeDuration = (loglog(NEGATIVE_DURATION, Z, 0) * 1e-3 * w) / ft;
   const negativeImpulse = (loglog(NEGATIVE_IMPULSE, Z, -1) * 1e3 * (pa / P0) * w) / ft;
   // The negative phase's shape is the cubic (27/4) s (1 - s)^2, whose integral is 9/16 of its depth times its length; it
   // cannot fall below a vacuum.
   const underpressure = Math.min(negativeImpulse / ((9 / 16) * negativeDuration), pa);
   return {
-    arrival: (scaledArrival(Z) * w) / ft,
+    arrival: (scaledArrival(Zh) * wh) / ft,
     overpressure: ps,
     impulse,
     duration,

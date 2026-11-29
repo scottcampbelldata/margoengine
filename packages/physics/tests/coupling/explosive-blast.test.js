@@ -26,7 +26,7 @@ function make({ rate = { num: 60, den: 1 }, breakables, mass = 100 } = {}) {
   const physics = new Physics(null, { gravity: zero, fixedTimestep: 1 / 60 });
   const box = physics.addBody(null, {
     position: [20, 0, 0],
-    colliders: { shape: 'box', halfExtents: [0.5, 1, 1], mass },
+    colliders: { shape: 'box', halfExtents: [0.5, 2, 2], mass },
   });
   const source = new ExplosionSolver('charge');
   const blast = new BlastSolver(source.explosionsField);
@@ -46,12 +46,12 @@ test('the box takes the reflected excess on its front face and the drag; the sid
   world.advance(10);
   const energy = freeAirEquivalent(energyBudget(chargeEnergy(1), 0));
   const point = blastAt(energy, 20);
-  // The box's face toward the charge is 2 m by 2 m and clears in 4 S / ((1 + S/G) c0) = 5.9 ms, after the positive phase:
+  // The box's face toward the charge is 4 m by 4 m and clears in 4 S / ((1 + S/G) c0) = 11.8 ms, after the positive phase:
   // it keeps the whole reflected excess. The side-on pressure (positive and negative) reaches the back face a transit time
   // later and cancels the front's by the end; the drag stays.
   const cr = reflectionCoefficient(point.overpressure, 0);
-  const expected = 4 * ((cr - 1) * point.impulse + dragImpulseSoFar(point, Infinity));
-  assert.ok(point.duration < 4 / (2 * Math.sqrt(1.4 * 287.05 * 288.15)));
+  const expected = 16 * ((cr - 1) * point.impulse + dragImpulseSoFar(point, Infinity));
+  assert.ok(point.duration < 8 / (2 * Math.sqrt(1.4 * 287.05 * 288.15)));
   const v = box.linearVelocity;
   assert.ok(Math.abs(v[0] * 1e4 - expected) < 1e-4 * expected, `box ${v[0] * 1e4} N s against ${expected}`);
   assert.ok(Math.abs(v[1]) < 1e-9 && Math.abs(v[2]) < 1e-9);
@@ -72,15 +72,17 @@ test('the box takes the reflected excess on its front face and the drag; the sid
 });
 
 test('a light box that moves away during the pulse gets the whole impulse once: its front is never counted twice', () => {
-  const { box, world } = make({ mass: 100 });
+  // 400 kg behind the 16 m^2 face: it moves off at about 0.7 m/s.
+  const { box, world } = make({ mass: 400 });
   world.advance(60);
   const energy = freeAirEquivalent(energyBudget(chargeEnergy(1), 0));
   const point = blastAt(energy, 20);
   const full =
-    4 * ((reflectionCoefficient(point.overpressure, 0) - 1) * point.impulse + dragImpulseSoFar(point, Infinity));
-  const got = box.linearVelocity[0] * 100;
-  // Within 3 % of the 20 m impulse (it moves off several centimetres over the negative phase), its front counted once.
-  assert.ok(Math.abs(got / full - 1) < 0.03, `${got} against ${full}`);
+    16 * ((reflectionCoefficient(point.overpressure, 0) - 1) * point.impulse + dragImpulseSoFar(point, Infinity));
+  const got = box.linearVelocity[0] * 400;
+  // Counted once: a front counted twice would take nearly twice the impulse. Receding during the pulse it takes a little
+  // less than a fixed box would (the drag falls with the relative wind, and it meets the wave later), never more.
+  assert.ok(got < full && got > 0.9 * full, `${got} against ${full}`);
 });
 
 test("an air burst's Mach stem pushes a low box along the ground; above the triple point the box meets the waves from above and below", () => {
