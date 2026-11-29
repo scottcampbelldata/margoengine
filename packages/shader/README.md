@@ -1820,6 +1820,52 @@ vector in a division (docs/known-bugs.md). GPU checks: `node packages/shader/tes
 round stars, the jet side on, disk detail over time) and `node packages/shader/test/negated-division-check.mjs`
 (Margo's formulations, and whether the fault is present).
 
+## Saving shader materials (`@margoengine/shader/serialization`)
+
+`shaderMaterialCodecs` lets `captureMaterialLibrary` and `restoreMaterialLibrary` from
+`@margoengine/materials/serialization` save `NodeMaterial`, `LightingMaterial` and `RawShaderMaterial` with the rest of
+a scene's materials, as plain JSON. A node material is saved compiled: its WGSL, its program's uniform block,
+declarations and bindings, and every base material option. Restoring rebuilds the material from that, without the
+node graph and without compiling anything again.
+
+```ts
+import { captureMaterialLibrary, restoreMaterialLibrary } from 'margoengine/materials/serialization';
+import { NodeMaterial, uniform, color, mix, uv } from 'margoengine/shader';
+import { shaderMaterialCodecs } from 'margoengine/shader/serialization';
+
+const tint = uniform('#ff8800', { name: 'tint' }); // one live uniform, read by both materials
+const wall = new NodeMaterial({ colorNode: mix(color('#2040ff'), tint, uv().y) });
+const glow = new NodeMaterial({ emissiveNode: tint.mul(0.5), roughness: 0.3 });
+
+const text = JSON.stringify(await captureMaterialLibrary({ wall, glow }, { codecs: shaderMaterialCodecs }));
+const copy = await restoreMaterialLibrary(JSON.parse(text), { codecs: shaderMaterialCodecs });
+const restored = copy.wall as NodeMaterial, other = copy.glow as NodeMaterial;
+console.log(restored.fragmentCode === wall.fragmentCode, other.roughness); // true 0.3
+const shared = restored.program.members[0].node!;
+console.log(shared === other.program.members[0].node, shared !== tint); // true true: one new uniform for both
+shared.value = [0, 1, 0]; // live, as before the save: both restored materials turn green
+```
+
+- **What each codec keeps.** Node and lighting materials: the compiled WGSL of every stage and pass, the uniform block
+  and its members, storage and texture bindings, and the base `Material` parameters (`materialParameters`). Uniform
+  nodes: type, name and current value. Storage inputs (`storage(array, type)`): a copy of the data, its element type
+  and whether it is atomic. Sampled textures (`texture`, `textureCube`, `texture3D`, `textureArray`): the texture,
+  stored by the materials library like any other. Raw materials: the WGSL, entry point names, extra bind groups,
+  uniforms, textures, storage and the full render state (blending, depth, bias, cull, colour writes, wireframe,
+  alpha to coverage).
+- **Shared values stay shared.** A uniform, buffer or texture used by several materials is stored once and restored
+  as one new object used by all of them, so a value written after the restore drives every copy, as it did before.
+  The originals are never touched.
+- **Fixed graphs.** A restored node material draws what was saved; to change its nodes, build a new material (nodes
+  are fixed at construction anyway, see Limits). A library from a different shader format throws a `TypeError` that
+  says so.
+- **GLSL materials** need `glslMaterialCodec(ShaderMaterial)` as well (see [saving GLSL
+  materials](#points-flat-varyings-wireframes-and-saving)), which keeps the GLSL and translates it again.
+- **Functions.** An `onError` callback on a raw material is code, not data: capture throws a MargoError `state`
+  unless `externalKey` names it and `resolveExternal` hands it back on restore, as for any other app value.
+- **Lazy loading.** Pass `loadCodecs: async () => (await import('margoengine/shader/serialization')).shaderMaterialCodecs`
+  instead of `codecs`, and a library with no shader materials in it never downloads this entry.
+
 ## Limits
 
 - Nodes are fixed when a NodeMaterial, NodePass or ComputePass is constructed; build a new one to change the graph. Only uniform values, textures' pixels and storage contents change live.
