@@ -33,6 +33,15 @@ export const entries = [
   },
   {
     kind: 'family',
+    id: 'physics-rider-seat',
+    title: '@margoengine/physics/rider-seat: Mounted seat dynamics',
+    messages: [],
+    cause:
+      'An authored riding support, mass or spring is invalid, or the attempted motion leaves the supported seated regime.',
+    fix: 'Use positive horse mass and stiffness, nonnegative rider mass and damping, and downward or zero Y gravity. Keep the horse and pelvis supported by reducing support amplitude or adjusting the seated setup. Serve the matching plain and shared rider seat Wasm assets.',
+  },
+  {
+    kind: 'family',
     id: 'physics-smoke-flow',
     title: '@margoengine/physics/smoke-flow: Buoyant kiln draught and vapour',
     messages: [],

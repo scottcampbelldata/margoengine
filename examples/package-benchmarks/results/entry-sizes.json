@@ -15884,6 +15884,10 @@
       "./smoke-flow": {
         "raw": 9107,
         "gzip": 3834
+      },
+      "./rider-seat": {
+        "raw": 6139,
+        "gzip": 2779
       }
     },
     "@margoengine/physics2d": {
@@ -20472,6 +20476,16 @@
       "raw": 18303,
       "gzip": 8043,
       "brotli": 7019
+    },
+    "packages/physics/dist/rider-seat-kernel.wasm": {
+      "raw": 7165,
+      "gzip": 3123,
+      "brotli": 2886
+    },
+    "packages/physics/dist/rider-seat-kernel-shared.wasm": {
+      "raw": 7165,
+      "gzip": 3123,
+      "brotli": 2883
     }
   },
   "splits": {

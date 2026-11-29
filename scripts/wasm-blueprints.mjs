@@ -92,6 +92,20 @@ export const BLUEPRINTS = [
     args: ['shared'],
   },
   {
+    name: 'rider-seat-kernel',
+    crate: 'packages/physics/rider-seat-kernel',
+    blueprint: 'packages/physics/src/rider-seat/rider-seat-kernel.wasm',
+    script: 'packages/physics/scripts/build-rider-seat-kernel.mjs',
+    args: ['plain'],
+  },
+  {
+    name: 'rider-seat-kernel-shared',
+    crate: 'packages/physics/rider-seat-kernel',
+    blueprint: 'packages/physics/src/rider-seat/rider-seat-kernel-shared.wasm',
+    script: 'packages/physics/scripts/build-rider-seat-kernel.mjs',
+    args: ['shared'],
+  },
+  {
     name: 'smoke-flow-kernel',
     crate: 'packages/physics/smoke-flow-kernel',
     blueprint: 'packages/physics/src/smoke-flow/smoke-flow-kernel.wasm',

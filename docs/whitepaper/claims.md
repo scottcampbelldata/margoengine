@@ -7329,3 +7329,20 @@ reach 0.24162 m³/s in the same frame. The renderer uses the accepted density
 through the volume pipeline. Both WebGPU and WebGL2 repeat exact accepted
 world bytes and their own pixels through hold, restore and rewind.
 [Model and limits](../limits.md#buoyant-vapour-and-kiln-draught-fluid-04)
+
+### Mounted seat dynamics (LIFE-06)
+
+The supported vertical horse and rider keep the exact static weight split.
+Dynamically, each mass obeys the impulse balance independently. With a fixed
+support, the discrete energy loss separates physical damping from the
+backward Euler update. Accepted heights and impulses replay across plain and
+shared memory. A signed 2,048-pair world preserves all rows, and equivalent
+drive phases execute identically at ordinary and distant representable clock
+times.
+
+A canvas ballast depicts 70 kg in the treadmill proof. At frame 96, its
+horse's saddle sits 15.356 mm below the matched unladen case. The pelvis
+gap changes by 20.709 mm between compression and rebound. The comparisons
+keep the same camera, horse rig and drive. Both renderers replay the full
+world state and their own raw RGBA through hold, restore and rewind.
+[Supported-seat model and limits](../limits.md#mounted-seat-dynamics-life-06)

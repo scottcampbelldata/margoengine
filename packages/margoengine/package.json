@@ -3711,6 +3711,10 @@
       "types": "./dist/physics/gpu-rigid.d.ts",
       "import": "./dist/physics/gpu-rigid.js"
     },
+    "./physics/rider-seat": {
+      "types": "./dist/physics/rider-seat.d.ts",
+      "import": "./dist/physics/rider-seat.js"
+    },
     "./physics/smoke-flow": {
       "types": "./dist/physics/smoke-flow.d.ts",
       "import": "./dist/physics/smoke-flow.js"

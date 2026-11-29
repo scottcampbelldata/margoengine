@@ -1315,6 +1315,46 @@ The accepted travel is bounded by `maxTravel`, which sets the candidate search r
 or use a faster solver rate when the trial travels farther. Use distinct sphere centres within the tray.
 `work()` reports accepted pair visits, pair impulses, plane impulses and peak travel.
 
+### Rider and saddle dynamics (`@margoengine/physics/rider-seat`)
+
+Step a horse's vertical saddle motion and a seated rider's pelvis together.
+The saddle reaction changes the horse's motion and sends the opposite
+impulse to the pelvis. Place the rendered saddle and rider from the same
+accepted tick.
+
+```ts
+import { RiderSeatSolver } from '@margoengine/physics/rider-seat';
+import { PhysicsWorld } from '@margoengine/physics/world';
+
+const seats = await RiderSeatSolver.load();
+const world = new PhysicsWorld({ rate: { num: 60, den: 1 } });
+world.add(seats, {
+  seats: [
+    { horseMass: 500, riderMass: 70, support: { height: 1.65, amplitude: 0.02 } },
+    { horseMass: 500, riderMass: 0, support: { height: 1.65, amplitude: 0.02 } },
+  ],
+});
+world.advance(60);
+console.log(seats.sample(0).horseHeight, seats.sample(1).horseHeight);
+```
+
+Masses are in kilograms. Use zero rider mass for an unladen horse. Its saddle
+impulse is zero and the pelvis-height readout follows the unloaded marker.
+The effective horse support defaults to 52,000 N/m and 5,000 N s/m. The seat
+defaults to 35,000 N/m, 1,100 N s/m and a 0.25 m uncompressed pelvis gap.
+The illustrative support cue has mean height 1.65 m, amplitude zero, frequency
+2.5 Hz and zero phase. The drive evaluates its position and velocity at each
+tick end. Initial positions default to the static balance at the cue's first
+height, and initial velocities are zero. Override them with `initial`.
+
+`load({ id, rate, signal })` defaults to ID `rider-seat` and level 2 (240 Hz).
+Use a distinct instance per world. The solver uses the world's downward or zero
+Y gravity. `sample(index)` reads one accepted pair, and `seats()` copies the
+entire published row bank. Heights are metres relative to the solver cell,
+velocities are m/s and impulses are N s. A trial that requires a tensile
+support or saddle reaction is refused. See the
+[seated model and limits](../../docs/limits.md#mounted-seat-dynamics-life-06).
+
 ### Buoyant vapour and kiln draught (`@margoengine/physics/smoke-flow`)
 
 Place heat and a visible vapour marker in one chamber. A rectangular doorway connects it

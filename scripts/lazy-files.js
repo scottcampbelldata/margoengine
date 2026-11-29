@@ -810,6 +810,22 @@ export const LAZY_FILES = [
   },
   {
     package: '@margoengine/physics',
+    file: 'packages/physics/dist/rider-seat-kernel.wasm',
+    label: 'rider-seat-kernel.wasm',
+    kind: 'Rust SIMD reciprocal mounted seat dynamics',
+    measure: 'file',
+    when: 'RiderSeatSolver.load() from the optional /rider-seat entry',
+  },
+  {
+    package: '@margoengine/physics',
+    file: 'packages/physics/dist/rider-seat-kernel-shared.wasm',
+    label: 'rider-seat-kernel-shared.wasm',
+    kind: 'Rust SIMD mounted seat dynamics for shared world memory',
+    measure: 'file',
+    when: 'RiderSeatSolver.load() when shared Wasm is available',
+  },
+  {
+    package: '@margoengine/physics',
     file: 'packages/physics/dist/smoke-flow-kernel.wasm',
     label: 'smoke-flow-kernel.wasm',
     kind: 'Rust SIMD staged vapour transport and pressure projection',

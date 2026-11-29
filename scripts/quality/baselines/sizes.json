@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22267454,
+  "total": 22270489,
   "history": [
     {
       "date": "2026-10-24",
@@ -16338,6 +16338,12 @@
       "commit": "fluid-04-kiln-draught",
       "reason": "FLUID-04 optional physics/smoke-flow starts at 3834 B gzip under a 4090 B ceiling. Chamber input, conserved transport fields and the native acceptance path share one optional entry. Splitting these would repeat placement and state validation. Each lazy plain and shared SIMD asset is 8043 B gzip. Core and stage gain zero bytes.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "life-06-mounted-seat",
+      "reason": "LIFE-06 optional physics/rider-seat starts at 2779 B gzip under a 3035 B ceiling. Inputs, accepted reciprocal seat motion and the world clock share one API. Splitting the two masses into independent entries would duplicate state and lose the step-level momentum balance. Both separate lazy Wasm variants are 3123 B gzip. Core and stage gain zero bytes.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18388,6 +18394,7 @@
     "margoengine/game": 946,
     "margoengine/viz": 800,
     "margoengine/web": 577,
-    "@margoengine/physics/smoke-flow": 4090
+    "@margoengine/physics/smoke-flow": 4090,
+    "@margoengine/physics/rider-seat": 3035
   }
 }

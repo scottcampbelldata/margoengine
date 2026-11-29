@@ -5614,3 +5614,17 @@ npm run test:gpu:smoke-flow-film --workspace @margoengine/physics
 The fixed-camera scene compares an open simulated gate with a sealed
 simulation at the same camera and visible geometry. A dry render provides
 the baseline for identifying real marker pixels in the receiving bay.
+
+### Mounted seat dynamics (LIFE-06)
+
+Build physics and horses, then run these checks from the repository root.
+
+```sh
+cargo test --locked --manifest-path packages/physics/rider-seat-kernel/Cargo.toml
+node --test --test-timeout=60000 packages/physics/tests/coupling/rider-seat.test.js
+npm run test:gpu:rider-seat-film --workspace @margoengine/physics
+```
+
+The fixed-camera scene uses the horse asset and accepted saddle motion
+for the unloaded and ballasted cases. The cloth load depicts the mass
+and the saddle reaction in the reduced vertical model.

@@ -21509,3 +21509,45 @@ The authored cutaway uses kiln brick and ceramic references for appearance.
 The physical rooms and doorway are its own geometry.
 [NPS historic kiln photograph](https://www.nps.gov/articles/000/historic-area-then-and-now.htm) ·
 [University of Kansas wood-fired kiln](https://admissions.ku.edu/blog/Inside-KU-Ceramics-Wood-Fired-Kiln-Tradition)
+
+## Mounted seat dynamics (LIFE-06)
+
+Patricia de Cocq, Mees Muller, Hilary M. Clayton and Johan L. van Leeuwen (2013),
+*Modelling biomechanical requirements of a rider for different horse-riding
+techniques at trot*, equations 5–6 and 9–14, compares coupled vertical spring and mass systems. The
+basic model represents horse and rider separately. Its extended models add
+viscous damping, a separated phase and active leg control. This tier uses
+two masses and two damped springs in continuous seated support. It prescribes
+a moving reference for the horse's effective leg support in place of the
+paper's prescribed driving force. The existing art gait remains an input to
+the witness. [de Cocq et al.](https://doi.org/10.1242/jeb.070938)
+
+For end-of-tick positions and speeds `(yH, vH, yR, vR)` and support reference
+`(b, bDot)`, the ground support is `kH*(b-yH)+cH*(bDot-vH)`. The saddle force
+on the rider is `kS*(gap+yH-yR)+cS*(vH-vR)`. It applies with opposite sign to
+the horse. The backward Euler update includes each new velocity in its position
+advance. Eliminating the positions gives a two-by-two solve for the impulses,
+and summing the two momentum equations cancels the saddle impulse exactly in
+real arithmetic. A negative ground or seat reaction is outside the continuous-contact model.
+Cue frequency and stiffness values are illustrative and were not fitted to the
+measurement studies.
+
+Anna Byström, Marie Rhodin, Kathrin von Peinen, Michael A. Weishaupt and Lars
+Roepstorff (2009), *Basic kinematics of the saddle and rider in high-level
+dressage horses trotting on a treadmill*, measures coupled saddle and pelvis
+motion and rotations. Andreas Münz, Falko Eckardt and Kerstin Witte (2014),
+*Horse-rider interaction in dressage riding*, records pelvis and trunk inertial
+motions under several gaits. Patricia de Cocq, Anne Mariken Duncker, Hilary
+M. Clayton, Maarten F. Bobbert, Mees Muller and Johan L. van Leeuwen (2010),
+*Vertical forces on the horse's back in sitting and rising trot*, reports a
+separate force comparison. These studies identify observable targets for
+later holdout work. The current tests use independent Newton and energy
+balances and exact replay.
+[Byström et al.](https://doi.org/10.2746/042516409X394454) ·
+[Münz et al.](https://doi.org/10.1016/j.humov.2013.09.003) ·
+[de Cocq et al.](https://doi.org/10.1016/j.jbiomech.2009.10.036)
+
+The authored treadmill fixture uses the existing horse rig with a shaped
+saddle and woven ballast. The British Horse Society's saddle anatomy
+reference informs the tack proportions.
+[Parts of the saddle](https://www.bhs.org.uk/media/2zhkc00i/bronze-handling-4-saddle-label-handout.pdf)

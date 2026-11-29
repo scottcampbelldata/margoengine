@@ -1359,7 +1359,7 @@ console.log(meshes.length);
 ## No bundler: an import map from a CDN
 
 Every entry is a plain ES module, so a page can load Margo straight from a CDN with an import map.
-`margoengine/dist/importmap.json` maps every `margoengine` and `@margoengine/*` entry (3,514 of them) to jsDelivr;
+`margoengine/dist/importmap.json` maps every `margoengine` and `@margoengine/*` entry (3,516 of them) to jsDelivr;
 copy it into the page, or only the lines your imports reach:
 
 ```html
@@ -17479,6 +17479,28 @@ steady doorway profiles reported by Steckler et al., remains open.
 The optional entry is 3,834 B gzip with a 4,090 B ceiling. The matching
 native assets are each 18,303 B raw and 8,043 B gzip. Core and Stage gain
 zero bytes.
+
+## Mounted seat dynamics (LIFE-06)
+
+The reduced model treats the horse's supported saddle and the rider's pelvis
+as two vertical masses. It drives the horse with an authored periodic support
+height, and advances the relative seat compression and momentum on the
+PhysicsWorld clock. An unladen control retains the horse's own weight
+and removes the seat impulse. The vertical model has continuous contact.
+When an authored step would need a tensile reaction, it preserves the
+previous accepted rows and reports a remedy. Articulated hoof dynamics,
+lateral balance, hand and stirrup load, nonseated gaits and measured rider
+response are outside this tier.
+
+The demonstrations use the accepted horse and pelvis rows for the visible
+load. The work and energy checks apply to the reduced oscillator. The static
+force check uses the specified masses and gravity. Holdout measurement of
+loaded motion and force across real gaits remains open. See
+[the method and sources](clean-room.md#mounted-seat-dynamics-life-06).
+
+The current kernel uses one SIMD participant. The optional JavaScript entry
+is 2,779 B gzip under a 3,035 B ceiling. Both native assets are 7,165 B raw
+and 3,123 B gzip. Core and Stage gain zero bytes.
 
 === Known bugs and unverified features (docs/known-bugs.md) ===
 

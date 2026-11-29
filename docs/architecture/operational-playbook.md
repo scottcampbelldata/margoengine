@@ -12631,3 +12631,13 @@ recurrence. The pressure maximum and directed volume flow can be verified
 from the accepted velocities. Both memory kinds use one deterministic
 participant. The film converts accepted marker density to the existing
 sparse render volume on both backends.
+
+### Mounted seat dynamics (LIFE-06)
+
+The optional rider-seat module places authored mass, stiffness and support
+cue rows in the world arena. Rust evaluates the pinned drive and solves each
+pair's coupled vertical impulses into trial rows. A late failure in a batch
+leaves all accepted rows available for replay. The signed cell is taken from
+the host at publication. Plain and shared memory use the same SIMD route
+and one participant. The riderless control executes the horse's supported
+single-mass update with exactly zero saddle impulse.
