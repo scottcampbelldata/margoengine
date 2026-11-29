@@ -4438,6 +4438,34 @@ Field: Jarrett's (1968) house-damage categories under FIRE-04, with damage falli
 4. **No quantitative measured blast test.** Beyond the coarse field classes, check a masonry wall's measured blast response, its failure pressure or its displacement over time, from protective-structures tests. It must be at least as accurate as the best published model on the same test, for example UFC 3-340-02's single-degree-of-freedom method or published applied-element results.
 5. **The mud does not load walls (point 4).** The catalog's EARTH-02 → BREAK-02 coupling ("dynamic pressure fells trees and walls; obstacles take momentum from the flow") is missing. Both solvers are on `main`, and the Fauld mud scene (`scenes/src/fauld-mud.ts`) uses EARTH-02. Couple them both ways, with a coupling test that accounts for momentum.
 
+## Pass 24, 2026-11-29 (`main` at 8cde2ddc8)
+
+VERIFIED 1. SOFT-02 is the fourth row to be VERIFIED.
+
+### SOFT-02 rods, ropes, cables, chains (`@margoengine/physics/rod`, `cosserat-rod`, `mooring` and `loads`; commits b9c1e6083, 9f772c51b, ca17e6c34, fbd086faf and 99664634d), owner Claude: VERIFIED (99664634d, 2026-11-29)
+
+Only pass 20's six items and what their fixes changed were checked, under the lane manager's rulings on items 1 and 2.
+
+**Checked.** `tests/rod.test.js`, `rod-film`, `rod-viv`, `cosserat-rod`, `loads-segments`, `mooring` and `wrapped-rope`, and `tests/coupling/rod.test.js`, `wrapped-rope` and `loads-mooring`: 60 tests, 60 pass (on the physics package built from 8cde2ddc8).
+
+**The native stability test.** It was reported overrunning a 20-minute cap on a loaded machine. The kernel's `tests/stability.rs` (`cargo test --release --test stability -- --test-threads=1`) passes all 12 tests in 758 s on this machine while other work ran. It is slow, not hanging.
+
+**Pass 20 items.**
+1. **The 0.4 m/s bow: closed by the lane manager's ruling.** `docs/limits.md` records it with its cause: the model's nearly flat mean in-line C_D, where the measured bows ask for one rising with speed.
+2. **Mooring: done by the ruling's criterion.** `mooring.test.js` computes each case's validation uncertainty by ASME V&V 20, from the ±5% reading error and the model's spread over Bergdahl et al.'s stated EA and mass. Each tolerance is taken as rectangular (GUM 4.3.7) and run at both ends. The 30 cases pass χ² at 95% (39.3 against 43.77), every case lies within 3 uncertainties (the largest 2.33), and the two MooDy cases are within 5%. The four cases past 2 uncertainties and the +0.50 mean bias are in `docs/limits.md`, with the measurement's own evidence. The line's inputs are the paper's stated values; nothing is fitted to the chain.
+3. **Axial added mass: done.** The tree's solve takes the added mass off along a link's axis (kernel `ADDED_ALONG`), and the strand hook puts it across the strand. A 2 m rod rings along itself in water within 0.006% of air (`Rod`) and 0.26% (`CosseratRod`), and its snap reaches twice the submerged stretch at 2L/c.
+4. **`CosseratRod` accuracy: done by the second route offered.** The deflection follows (1 − 1/n)² of Euler–Bernoulli's to 1e−4 from 20 to 200 links. The default link count is now the fewest that meet a stated accuracy (default 1%), giving 202 links. The second-order stencil stays with the strand solver's owner (SOFT-03).
+5. **Clamps: done.** A clamp at a rod's end or to a body is held in the tree's solve beside the pin (`JOINT_PIN_CLAMP`). A clamped-clamped beam rings within 1.03% of its closed form at 20 links and 0.41% at 40, where before it diverged.
+6. **Drag crisis: done.** The drag follows measured curves by roughness: smooth from Jones, Cincotta and Walker (NASA TR R-300), rough from Pasam et al. (2023). The held-out labs (Achenbach 1971, van Hinsberg 2015, Guven et al. 1980) lie inside the 0.147 RMS spread the labs show among themselves.
+
+**A docs correction made in this pass.** `docs/limits.md` held two VIV lists for Fu et al.'s pipes, the older (2026-11-27) with stale numbers and "not yet run against the bidirectional cases". The newer list now carries the test's current output for the uniform cases (0.4 m/s: across +2.4%, in line +0.8%, bow +8.8% under the ruling; 1.6 m/s: across +3.8%, in line −0.5%, bow −7.5%). The older list points to it and keeps its method notes.
+
+**Against the standard.** Every item of passes 4 and 20 is closed, by the build or by the lane manager's rulings:
+- strong and bidirectional shear are recorded against the paper's best prediction;
+- discrete elastic rods are not built;
+- the 0.4 m/s bow is closed;
+- mooring is judged by V&V 20.
+
 ## Catalog gaps found
 
 - **Soft bodies cut or torn into separate bodies.** SOFT-06 (landed in `a82ff99eb`) does not cover this. What exists:
