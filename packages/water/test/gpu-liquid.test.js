@@ -937,6 +937,43 @@ test("accurate profile: the multigrid preconditioner reaches Jacobi's residual i
   assert.throws(() => resolveLiquidParams({ pressureSolver: 'sor' }), { code: 'unsupported' });
 });
 
+test("accurate profile: the walls' push and gravity account for the liquid's change of momentum every substep", () => {
+  // A dam break between free-slip walls with no collider: the only forces on the liquid are gravity and the walls, so
+  // each substep its momentum changes by the weight's impulse plus the sum of LiquidState.wall (the reflected
+  // B-spline's share, the wall faces' and the pressure solve's). What is left is the fixed-point rounding of the
+  // scatter and the particles held at a wall; it stays under a thousandth of the weight's impulse.
+  const p = resolveLiquidParams({
+    count: 4096,
+    profile: 'accurate',
+    walls: 'slip',
+    box: { min: [0, 0, 0], max: [0.4, 0.4, 0.2] },
+    fill: { min: [0, 0, 0], max: [0.15, 0.3, 0.2] },
+  });
+  const s = createLiquidState(p);
+  const momentum = () => {
+    const m = [0, 0, 0];
+    for (let i = 0; i < s.live; i++) for (let a = 0; a < 3; a++) m[a] += s.particles[i * F + 4 + a] * p.particleMass;
+    return m;
+  };
+  const weight = 9.81 * p.count * p.particleMass * p.maxSubstep;
+  let worst = 0,
+    largest = 0;
+  for (let k = 0; k < 100; k++) {
+    const before = momentum();
+    assert.equal(stepLiquidCPU(s, p, p.maxSubstep), 1);
+    const after = momentum();
+    const wall = [0, 0, 0];
+    for (let n = 0; n < p.nodes; n++) for (let a = 0; a < 3; a++) wall[a] += s.wall[n * 3 + a];
+    for (let a = 0; a < 3; a++) {
+      worst = Math.max(worst, Math.abs(after[a] - before[a] - wall[a] - (a === 1 ? -weight : 0)));
+      largest = Math.max(largest, Math.abs(wall[a]));
+    }
+  }
+  assert.ok(largest > weight, `the walls push: ${largest} N s a substep at most, the weight's impulse ${weight}`);
+  assert.ok(worst <= 1e-3 * weight, `momentum unaccounted for: ${worst} N s a substep at most, of ${weight}`);
+  assert.equal(createLiquidState(resolveLiquidParams({ count: 8 })).wall.length, 0);
+});
+
 test('accurate profile against fast: the same dam break keeps its volume where the Tait liquid compresses', () => {
   // A column falls in a 0.4 m tank; after 0.6 s the mean density over rest of the particles more than a cell under the
   // surface stays within the projection's tolerance of 1 in the accurate profile, while the fast one compresses by its

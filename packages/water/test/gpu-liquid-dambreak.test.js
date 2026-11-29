@@ -156,6 +156,22 @@ for (const profile of ['accurate', 'fast'])
 // it from the measured dam breaks: 1.56 and 1.34 at their own H = 300 and 600 mm, 1.14 to 1.74 across all of them
 // (Martin and Moyce, Dressler, Hu, Koshizuka), whose spread with gate, bed and scale is the bound. H = 600 mm is held
 // out (its coarser cells, 4 cm, keep the run short). Both profiles, the tank's walls smooth (the default).
+//
+// The accurate profile also gives the far wall's load (`LiquidState.wall`, the wall's push on the liquid a face a
+// step). Lobovsky et al. integrate the pressure at sensor 1 (3 mm above the bed, 4.2 mm across) over each test's
+// impact time, its rise plus decay time about the peak (section 5.1.2, Fig. 21), and give the 100 tests' distribution
+// (Figs. 24 and 37): medians 5.15 mbar s at 300 mm and 12.74 at 600 mm, and, read off the figures as images, 2.5% and
+// 97.5% at 0.035 and 0.37 (300 mm) and 0.015 and 0.775 (600 mm) of rho g^(1/2) H^(1/3) in SI units (the axis's own
+// scale: the medians sit at 0.246 and 0.482), each read within 0.005, which the bound adds. Their median impact times
+// are 88 ms (3 + 85) and 111 ms (7 + 104). Here the wall's pressure is the mean over the lowest row of faces (the bed
+// to one cell above it, across the tank), a cell where their sensor is 4 mm, so its peak is lower and slower than the
+// sensor's (58 against a median 91 mbar at 300 mm) and its own half-peak times are not theirs; the impulse is taken
+// over their median impact time from the moment the pressure passes half its peak, the anchor of their rise time.
+// 600 mm is held out.
+const IMPULSE = {
+  0.3: { time: 0.088, low: 0.035, high: 0.37 },
+  0.6: { time: 0.111, low: 0.015, high: 0.775 },
+};
 for (const profile of ['accurate', 'fast'])
   for (const [H, cell] of [
     [0.3, 0.03],
@@ -178,8 +194,16 @@ for (const profile of ['accurate', 'fast'])
       });
       const s = createLiquidState(p);
       const run = [];
-      for (let t = 1 / 240; t < 3 * Math.sqrt(H / G); t += 1 / 240) {
+      // The far wall's lowest row of faces, and its mean pressure each step (accurate profile).
+      const [nx, ny] = p.dims;
+      const pressures = [];
+      for (let t = 1 / 240; t < (profile === 'accurate' ? 3.7 : 3) * Math.sqrt(H / G); t += 1 / 240) {
         stepLiquidCPU(s, p, 1 / 240);
+        if (profile === 'accurate') {
+          let push = 0;
+          for (let k = 2; k < 2 + p.cells[2]; k++) push -= s.wall[(2 + p.cells[0] + nx * (2 + ny * k)) * 3];
+          pressures.push(push / (p.cells[2] * p.cell[1] * p.cell[2] * (1 / 240)));
+        }
         let x = 0;
         for (let i = 0; i < s.live; i++) if (s.particles[i * F + 1] < 0.05) x = Math.max(x, s.particles[i * F]);
         if (t * Math.sqrt(G / H) >= 1 && x < length - 0.05) run.push([t, x]);
@@ -194,4 +218,19 @@ for (const profile of ['accurate', 'fast'])
       assert.ok(n > 10, 'the front crosses the bed');
       assert.ok(speed >= 1.14 && speed <= 1.74, `front ${speed.toFixed(3)} sqrt(g H) against 1.14 to 1.74`);
       assert.equal(s.live, p.count, 'the water is all kept');
+      if (profile !== 'accurate') return;
+      const peak = Math.max(...pressures);
+      const from = pressures.findIndex((v) => v >= peak / 2);
+      const steps = Math.round(IMPULSE[H].time * 240);
+      assert.ok(from + steps < pressures.length, 'the run covers the impact');
+      let impulse = 0;
+      for (let i = from; i < from + steps; i++) impulse += pressures[i] / 240;
+      // In mbar s; the figures' unit rho g^(1/2) H^(1/3) is in Pa s.
+      const unit = (1000 * Math.sqrt(G) * Math.cbrt(H)) / 100;
+      const low = (IMPULSE[H].low - 0.005) * unit,
+        high = (IMPULSE[H].high + 0.005) * unit;
+      assert.ok(
+        impulse / 100 >= low && impulse / 100 <= high,
+        `wall pressure impulse ${(impulse / 100).toFixed(2)} mbar s against ${low.toFixed(2)} to ${high.toFixed(2)}`,
+      );
     });

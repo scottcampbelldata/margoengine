@@ -434,6 +434,15 @@ export interface LiquidState {
    * (i + 1, j + 1, k + 1), x fastest over the nodes' dims less one), in Pa; 0 in cells that are not liquid.
    */
   pressure: Float64Array;
+  /**
+   * The accurate profile's walls: the push of the container's walls on the liquid over the last step (every substep of
+   * the last `stepLiquidCPU` call, as the colliders' `impulses`), in N s, three
+   * values a grid index as the faces of `grid` (only the faces on a wall hold one: component a at a node on a wall
+   * across a). It is the liquid's momentum the wall took, with its sign: what the reflection of the particles' B-spline
+   * in the wall turns back, what the wall face itself is denied, and the pressure solve's push on the wall face. Over
+   * the face's area and the step it is the mean pressure on that face. Empty in the fast profile.
+   */
+  wall: Float64Array;
   /** Conjugate gradient iterations of the last substep's pressure solve (accurate profile). */
   iterations: number;
   /** Its residual at the end over its first, in the diagonal's norm; 0 when there was nothing to solve. */
@@ -914,6 +923,7 @@ export function createLiquidState(params: ResolvedLiquidParams): LiquidState {
     impulses: new Float64Array(MAX_LIQUID_COLLIDERS * 6),
     grid: new Float64Array(params.nodes * LIQUID_GRID_STRIDE),
     pressure: new Float64Array(params.profile === 'accurate' ? liquidCells(params) : 0),
+    wall: new Float64Array(params.profile === 'accurate' ? params.nodes * 3 : 0),
     iterations: 0,
     residual: 0,
   };
@@ -1577,6 +1587,7 @@ export function stepLiquidCPU(state: LiquidState, params: ResolvedLiquidParams, 
     throw liquidError(`GPULiquid step dt is ${String(dt)}; pass seconds from 0 to 1`);
   const { n, h } = liquidSubsteps(params, dt, cap);
   state.impulses.fill(0);
+  state.wall.fill(0);
   if (!n) return 0;
   emit(state, params, n * h);
   for (let s = 0; s < n; s++) substep(state, params, h);
@@ -1656,6 +1667,7 @@ function substep(state: LiquidState, p: ResolvedLiquidParams, dt: number): void 
   // axis a, at a node along a and a cell centre along the other two, so its pressure solve has no null modes.
   const mac = p.profile === 'accurate' ? macScratch(state, p) : undefined;
   mac?.mass.fill(0);
+  mac?.wall.fill(0);
   // The 27 faces of component a round the particle at record b: their index, sign, weight and offset x_f - x_p. A face
   // past a wall is its mirror image inside (the B-spline reflected in the wall, so the weights still sum to one inside
   // the container): the same velocity for a component along the wall, the opposite one for the component across it.
@@ -1663,10 +1675,13 @@ function substep(state: LiquidState, p: ResolvedLiquidParams, dt: number): void 
     tapS = new Float64Array(27),
     tapW = new Float64Array(27),
     tapD = new Float64Array(81),
+    tapWall = new Int32Array(27),
     fi = new Int32Array(9);
   const taps = (b: number, a: number): void => {
+    let firstA = 0;
     for (let e = 0; e < 3; e++) {
       const first = stencil(p, particles[b + e]!, e, w, e * 4, e === a ? 0 : 0.5);
+      if (e === a) firstA = first;
       for (let o = 0; o < 3; o++) fi[e * 3 + o] = foldFace(p, a, e, first + o);
     }
     for (let c = 0, t = 0; c < 3; c++)
@@ -1677,6 +1692,15 @@ function substep(state: LiquidState, p: ResolvedLiquidParams, dt: number): void 
             i2 = fi[6 + c]!;
           tapS[t] = i0 < 0 || i1 < 0 || i2 < 0 ? -1 : 1;
           tapN[t] = Math.abs(i0) + nx * (Math.abs(i1) + ny * Math.abs(i2));
+          // A mirror image's wall: the face on the wall it was reflected in, beside it along the wall.
+          tapWall[t] = -1;
+          if (tapS[t]! < 0) {
+            const wallAt =
+              firstA + (a === 0 ? aa : a === 1 ? bb : c) < LIQUID_PAD ? LIQUID_PAD : LIQUID_PAD + p.cells[a]!;
+            tapWall[t] =
+              (a === 0 ? wallAt : Math.abs(i0)) +
+              nx * ((a === 1 ? wallAt : Math.abs(i1)) + ny * (a === 2 ? wallAt : Math.abs(i2)));
+          }
           tapW[t] = w[aa]! * w[4 + bb]! * w[8 + c]!;
           tapD[t * 3] = (aa - w[3]!) * cell[0];
           tapD[t * 3 + 1] = (bb - w[7]!) * cell[1];
@@ -1718,6 +1742,10 @@ function substep(state: LiquidState, p: ResolvedLiquidParams, dt: number): void 
             particles[row + 2]! * tapD[t * 3 + 2]!;
           mac.mass[tapN[t]! * 3 + a] += fixed(tapW[t]! * mr, S);
           grid[tapN[t]! * G + 2 + a] += fixed(tapS[t]! * tapW[t]! * mr * (particles[b + 4 + a]! + cd), S);
+          // The wall turns the mirror image's momentum back: the liquid loses it twice over.
+          if (tapWall[t]! >= 0)
+            mac.wall[tapWall[t]! * 3 + a] =
+              mac.wall[tapWall[t]! * 3 + a]! - 2 * tapW[t]! * mr * (particles[b + 4 + a]! + cd);
         }
       }
   }
@@ -1774,6 +1802,8 @@ function substep(state: LiquidState, p: ResolvedLiquidParams, dt: number): void 
           const cd = particles[row]! * k0 + particles[row + 1]! * k1 + particles[row + 2]! * k2;
           const ctd = particles[b + 8 + a]! * k0 + particles[b + 11 + a]! * k1 + particles[b + 14 + a]! * k2;
           grid[tapN[t]! * G + 2 + a] += fixed(tapS[t]! * tapW[t]! * -kv * (cd + ctd), S);
+          if (tapWall[t]! >= 0)
+            mac.wall[tapWall[t]! * 3 + a] = mac.wall[tapWall[t]! * 3 + a]! + 2 * tapW[t]! * kv * (cd + ctd);
         }
       }
       continue;
@@ -1998,6 +2028,10 @@ function substep(state: LiquidState, p: ResolvedLiquidParams, dt: number): void 
         for (let t = 0; t < 27; t++) {
           const u = tapW[t]! * tapS[t]! * grid[tapN[t]! * G + a]!;
           v[a] = v[a]! + u;
+          // Reading a mirror image hands the wall twice what the face would have given the particle.
+          if (tapWall[t]! >= 0)
+            mac.wall[tapWall[t]! * 3 + a] =
+              mac.wall[tapWall[t]! * 3 + a]! + 2 * u * p.kinds[particles[b + 7]!]!.massRatio;
           for (let r = 0; r < 3; r++) B[a * 3 + r] = B[a * 3 + r]! + u * k4[r]! * tapD[t * 3 + r]!;
         }
       }
@@ -2054,6 +2088,7 @@ function substep(state: LiquidState, p: ResolvedLiquidParams, dt: number): void 
     // A particle that entered a drain is gone: its density ratio below zero marks it until the frame's compaction.
     for (const d of p.drains) if (d.enabled && inDrain(d, x)) particles[b + 3] = -1;
   }
+  if (mac) for (let k = 0; k < state.wall.length; k++) state.wall[k] = state.wall[k]! + mac.wall[k]! * p.particleMass;
 }
 
 /** Grid cells of the accurate profile's pressure solve: one fewer than the nodes on each axis. */
@@ -2099,7 +2134,7 @@ interface MacScratch {
   /** Per node: its weight with the wall mirrors over rest density plus the colliders' cover, and that cover alone. */
   color: Float64Array;
   cover: Float64Array;
-  /** The wall's push on the liquid per face of the last substep, in particle masses times m/s. */
+  /** The walls' push on the liquid per wall face of this substep, in particle masses times m/s (see LiquidState.wall). */
   wall: Float64Array;
 }
 const scratch = new WeakMap<LiquidState, MacScratch>();
@@ -2367,6 +2402,8 @@ function macBoundary(state: LiquidState, p: ResolvedLiquidParams, dt: number, ma
           // The open share of the face.
           let alpha = 1 - Math.min(covered, 1);
           if (alpha < LIQUID_FACE_OPEN) alpha = 0;
+          // A wall face keeps none of the momentum it was given: the wall took it.
+          if (wallFace && !out && mf > 0) mac.wall[f] = mac.wall[f]! - mf * v;
           if (wallFace || out) v = 0;
           else if (mf > 0)
             for (let q = 0; q < 2; q++) {
@@ -2561,7 +2598,6 @@ function macProject(state: LiquidState, p: ResolvedLiquidParams, dt: number, mac
   // the walls' as theirs.
   const r3 = [0, 0, 0],
     i3 = [0, 0, 0];
-  mac.wall.fill(0);
   const vel = mac.vel;
   // Minus the pressure gradient across face (n, a), by the cells either side that are solved; NaN when neither is.
   const push = (n: number, a: number): number => {
@@ -2604,7 +2640,7 @@ function macProject(state: LiquidState, p: ResolvedLiquidParams, dt: number, mac
             }
             // A wall face holds the whole push back: rest density times g, in particle masses times m/s.
             const ia = a === 0 ? ix : a === 1 ? iy : iz;
-            if (ia === lo || ia === lo + p.cells[a]!) mac.wall[f] = -rest * g;
+            if (ia === lo || ia === lo + p.cells[a]!) mac.wall[f] = mac.wall[f]! - rest * g;
           }
           mac.vel[f] = v;
           grid[n * G + a] = Math.fround(v);

@@ -8576,9 +8576,20 @@ each) on a grid of at most 4,194,304 nodes (32 B each, 16 B more with surface te
   profile's front in table 1 reaches Z = 13 at T = 6.01 against 9.21 to 9.72, and in table 2 Z = 12 at 7.41 against
   8.02 to 8.12, so the wall function supplies all of table 1's slowing and about half as much again as table 2's
   needs. The friction is the equilibrium wall function's, which does not know how far the boundary layer has grown
-  behind the front; table 2's front past Z = 12 is not checked. The impact pressures Lobovsky et al. measured on the
-  far wall (sensors 3 to 80 mm above the bed, 4.2 mm across) are not checked: a sensor is a tenth of an interactive
-  grid's cell.
+  behind the front; table 2's front past Z = 12 is not checked. The far wall's load is checked as a pressure impulse (2026-11-28,
+  accurate profile, CPU twin): `LiquidState.wall` sums the walls' push on the liquid a wall face a step (what the
+  reflected B-spline turns back, what the wall face is denied and the pressure solve's push; with gravity it accounts
+  for the liquid's momentum to under 0.1% of its weight's impulse a substep, `gpu-liquid.test.js`). Over the lowest
+  row of faces of the far wall, and over Lobovsky et al.'s median impact time (88 ms at 300 mm, 111 ms at 600 mm) from
+  the moment the pressure passes half its peak, it gives 3.74 mbar s at 300 mm and, held out, 10.05 at 600 mm, inside
+  the 2.5% to 97.5% spread of their 100 tests at sensor 1 read off their Figs. 24 and 37 (0.63 to 7.86 and 0.26 to
+  20.61 mbar s with the reading's error) and 27% and 21% under their medians (5.15 and 12.74). The cell is not the
+  sensor: the sensor is 4.2 mm across and 3 mm above the bed, the face is a whole cell high (3 and 4 cm) and the
+  tank's width across, so its peak is lower and slower (58 mbar with a 50 ms rise against their median 91 mbar and
+  3 ms at 300 mm; 173 against 186 mbar at 600 mm), which is why the impulse is taken over their impact time and not
+  over the simulated signal's own half-peak times (those give 8.5 mbar s at 300 mm, above their spread). The peak
+  pressures at the single sensors are not checked: a sensor is a tenth of an interactive grid's cell. On the GPU the
+  walls' push is not summed (the twin reads it).
 - The fast profile is weakly compressible: the Tait equation lets the liquid compress by about g d / c^2 at depth d. With
   the default speed of sound 2 sqrt(g H) a 0.6 m column in a 1 m tank reads 1.04 to 1.13 times rest density from its
   surface layer to its floor (CPU twin, 6,000 particles, 2.5 s), within 0.02 of the closed form (1 + 6 g d / c^2)^(1/6)

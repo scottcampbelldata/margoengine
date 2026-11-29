@@ -359,8 +359,10 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
   now; the accurate one reads 1.558 against their 1.56 since the staggered grid, its Martin and Moyce runs at a / 12
   cells, docs/limits.md; and its pressure solve is preconditioned by a multigrid V-cycle on the GPU, 7 iterations and
   29.9 applications of the operator on the falling column against Jacobi's 65, `stats.pressureWork`, KB-LIQUID-MGPCG1
-  fixed). Open on point 2: the far-wall impact pressures (a sensor is a tenth of a cell) and table 2's front past
-  Z = 12.
+  fixed; and the far wall's pressure impulse in Lobovsky's tank, from the walls' push on the liquid
+  (`LiquidState.wall`), is inside the spread of their 100 tests at 300 mm and, held out, 600 mm, 27% and 21% under
+  their medians as the mean over a cell where their sensor is 4 mm). Open on point 2: the peak pressures at the single
+  sensors (a sensor is a tenth of a cell) and table 2's front past Z = 12.
 
 ### P14. LIFE-04 Flocking
 

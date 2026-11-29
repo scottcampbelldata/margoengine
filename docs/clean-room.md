@@ -15988,7 +15988,13 @@ compute shaders), and no companion code of any paper was opened.
   J. Mas-Soler and A. Souto-Iglesias, [Experimental investigation of dynamic pressure loads during dam
   break](https://arxiv.org/abs/1308.0115) (J. Fluids Struct. 48, 2014): the tank, the gate 0.6 m from its end, the front's
   mean speed after t* = 1 at 300 and 600 mm (Table 1, with the other measured dam breaks it gathers) and the sensors'
-  size and heights (Fig. 3, Table 2).
+  size and heights (Fig. 3, Table 2). For the wall's pressure impulse (2026-11-28): the rise, decay and impact time
+  definitions (section 5.1.2, Fig. 21), the impulse as the pressure's integral over the impact time (section 5.1.3),
+  its medians at sensor 1 (5.15 and 12.74 mbar s) with the median rise and decay times (3 + 85 ms and 7 + 104 ms), and
+  the 2.5% and 97.5% points of the 100 tests' distributions read off Figs. 24 and 37 as images (the PDF's pages 28 and
+  37 rendered at three times their size): 0.035 and 0.37 at 300 mm, 0.015 and 0.775 at 600 mm on the figures' axis,
+  whose unit rho g^(1/2) H^(1/3) in SI units puts the stated medians at 0.246 and 0.482, where the curves cross one
+  half.
 - W. Daniel Hillis and Guy L. Steele, [Data Parallel Algorithms](https://doi.org/10.1145/7902.7903) (CACM 29(12),
   1986), and Guy E. Blelloch, [Prefix Sums and Their Applications](https://www.cs.cmu.edu/~guyb/papers/Ble93.pdf) (CMU
   technical report, 1990): the inclusive scan inside a workgroup and the per-block counts scanned once more, so the drains'

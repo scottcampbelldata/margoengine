@@ -201,6 +201,7 @@ export interface LiquidState {
     impulses: Float64Array;
     grid: Float64Array;
     pressure: Float64Array;
+    wall: Float64Array;
     iterations: number;
     residual: number;
 }
