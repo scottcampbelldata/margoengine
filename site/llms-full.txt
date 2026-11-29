@@ -14432,12 +14432,21 @@ Elastic rods (`@margoengine/physics/rod`, 2026-11-26):
     joint's springs. Bergou et al.'s discrete elastic rods (2008) are not built, by decision: no web rival has them, no
     film needs a plectoneme, and the Cosserat model covers bend and twist for Margo's uses.
   - `CosseratRod` (`@margoengine/physics/cosserat-rod`, 2026-11-29): the strand solver's rod with a rod's words, so its
-    limits are the strand solver's: bending converges as 1 / links (9.8 % stiff at 20 links, 5.0 % at 40, on a slender
-    cantilever under its weight), shear with the section's GA (no shear coefficient), a root held fixed or posed and the
-    other end free. `loads` (2026-11-29) gives it a rod's `segmentLoads`: each link's force half to each end and its
+    limits are the strand solver's: bending converges first order, a cantilever under its weight deflecting (1 - 1 / n)^2
+    of Euler-Bernoulli's at n links (measured to 1e-4 from 20 to 200 links, slender or thick, always short of it), so the
+    default link count is the fewest within `accuracy` with that 1e-4 (2026-11-29, default 1 %: 202 links; 2 % 101, 5 % 40) and costs links where `Rod`'s
+    second-order bending needs few; shear with the section's GA (no shear coefficient), a root held fixed or posed and the
+    other end free. Its axial waves are damped by the strand solver's stepping: let go unstretched, a hanging rod's first
+    stretch reaches 0.92 of the closed form's twice static and it rings down within a few seconds at zero damping, in air
+    as in water. `loads` (2026-11-29) gives it a rod's `segmentLoads`: each link's force half to each end and its
     moment as a couple, its drag a damping toward the flow shared by its ends (isotropic at each point, which holds the
-    drag across a straight cable exactly); its added mass rides half on each end, on all three axes as `Rod` carries it
-    (along a link it is overstated by C_a rho V).
+    drag across a straight cable exactly; along a point's strand it is taken on the point's own mass); its added mass
+    rides half on each end across the strand only (2026-11-29): the point's inverse mass in the solve is its mass with
+    the water's, and each segment's stretch compliance is scaled by its ends' inverse masses over their own, so the
+    stretch answers on their own masses. That is exact where both ends of a segment carry the same share of added mass
+    (a strand wet all through) and splits a segment's stretch between its ends by the wet share at the waterline. Its
+    buoyancy is on the stretched length, so a stretched rod floats by its strain more (0.27 % less stretch for a 2 m
+    rod at 0.6 % strain in water).
   - Plasticity (`rodPlasticity`, 2026-11-29): each joint's section is 96 fibres (6 Gauss rings of 16), within 0.3 % of
     the elastic-perfectly-plastic circle's moment to five times its yield curvature and 0.8 % at ten; the section is
     updated once a step after it, its moment and tangent stiffness set on the joint's springs (Newton's step on the
@@ -14451,15 +14460,15 @@ Elastic rods (`@margoengine/physics/rod`, 2026-11-26):
     undamped bending spring stiffer than the step resolves rings at the step's own rate instead of dying out; a damping
     time (default 0.005 s) takes such modes out.
 - By method, the ends:
-  - A clamp to `'fixed'` at the start is the tree's root and solved with its springs; any other clamp turns as a joint spring in the joint passes, which holds a light link only up to about EI / l of a few links.
+  - A clamp to `'fixed'` at the start is the tree's root and solved with its springs. Any other clamp (2026-11-29) is a pin whose turn, twice a link's bending and twisting springs, the tree solves with the rod's springs beside the pin (`pinJoint`'s clamp), so it holds as the root does at any stiffness: a clamped-clamped beam rings within 1.03 % of its closed form at 20 links and 0.41 % at 40, at 240 steps a second. A clamp to a moving body is answered by that body's inverse inertia within the step (its turn and its pin's push taken apart, without the cross terms of the arm between them).
   - A pin's gap under a load F is F h^2 / (10^6 m), m the end link's mass, and its pull is handed to the other body after the tree's solve.
   - A line pulled taut by a kinematic body stretches without end, as a kinematic body cannot be held.
 - By method, the water:
   - The surface is read at a link's two ends and taken straight across it.
-  - Added mass is put on a link's mass all three ways, so along the link it is overstated by C_a rho V, which the chain mostly carries.
+  - Added mass (2026-11-29) is carried across a link only: the link's body carries it every way for its contacts and the joint passes, and the tree's solve takes it off along the link's axis (kernel `ADDED_ALONG`), so a rod's axial ringing in water is its ringing in air (within 0.006 %). A contact's push along a wet link is taken through the tree at the link's own mass along it, so it reaches m / (m + m_a) of it there.
   - One wake oscillator per link and the same phase start for all, so the shedding is in step along a rod.
   - Drag, flow and pins act only on links of a multibody tree (kernel FLOW_X, DRAG_ACROSS, JOINT_PIN). The water's loads come from the `loads` provider (`segmentLoads` of `@margoengine/physics/loads`).
-  - The drag across the drag crisis (Re 2e5 to 5e5) is a straight line in log Re, without the crisis's dip; below Re 1 it is held at the fit's Re 1 value. KC comes from the waves' `period`; a steady current is `period: Infinity`.
+  - The drag through the drag crisis (2026-11-29) is the measured curves', by roughness: smooth from Jones et al. (NASA TR R-300, 1969: a minimum of 0.143 at Re 4.9e5, 0.54 past 3e6, within their repeat runs' scatter), k_s/D 1.1e-3 and 3e-3 from Pasam et al. (2023: minima 0.556 at 2.3e5 and 0.772 at 1.1e5, recovering to 0.874 and 1.008), interpolated in log k_s/D between them; rougher than 3e-3 the crisis moves on down in Re and the recovered drag follows DNV's C_DS(k/D), unmeasured here. Held out, the earlier labs Pasam et al. re-plot: Achenbach (1971) at 0.123 RMS in C_D and van Hinsberg (2015) at 0.076, inside the 0.147 the labs differ by among themselves at that roughness; Güven et al. (1980, 3.11e-3) at 0.112, outside the 0.101 they differ from Pasam by, their sharp dip to 0.54 at Re 1.1e5 to 1.3e5 falling where Pasam measured no point. Their 17.8 % blockage is already corrected in the points (Allen and Vincenti's 1944 method, which Farell et al. 1977 substantiated for cylinders, as Pasam et al. record for the earlier works), so no further correction applies; the known difference left is their aspect ratio of 3.08 against Pasam's 9.8, which lowers the drag and has no published correction. So one roughness level (1.1e-3) is validated by held-out labs and the other (3e-3) is not. Between smooth and k_s/D 1.1e-3 no measurement here checks the interpolation. Below the crisis the drag is White's fit, which reads 7 to 15 % under these labs' subcritical drag (1.07 to 1.17 at Re 1.5e4 to 1.1e5, rough cylinders whose subcritical drag roughness does not change); below Re 1 it is held at the fit's Re 1 value. DNV's wake amplification in waves is taken on C_DS where the crisis has the drag below it. KC comes from the waves' `period`; a steady current is `period: Infinity`.
 - Vortex-induced vibration against Fu et al. (2025)'s measured pipes (2026-11-29; `segmentLoads` with its defaults; the
   paper's best published prediction per case in brackets, its CFD or VIVANA, whichever is closer):
   - Towed pipe, uniform 1.6 m/s (calibrated): across +3.7 %, in line -0.4 %, third and fifth modes as measured.
@@ -14519,10 +14528,22 @@ Elastic rods (`@margoengine/physics/rod`, 2026-11-26):
   - the elastic catenary with its grounded length within 0.3 % at 100 segments (held to 1 %);
   - the 33 m chain of Bergdahl et al. (2016), its top driven clockwise round circles of 0.075 to 0.2 m at 1.25 to 3.5 s: the
     measured top tension maxima (30 cases, read to +-5 %) within a mean of 2.7 % (bias +1.6 %), 23 within the reading
-    error, the worst 7.4 % (at the two smallest radii and longest periods); held to 3.5 % and 8 %.
+    error; held (2026-11-29) to each case's validation uncertainty by ASME V&V 20 (the reading error and the model's spread
+    over the stated EA 10 +- 0.5 kN and mass 0.0818 +- 0.0005 kg/m, each a rectangular distribution, u_val 3.0 to 3.5 %):
+    chi-square 39.3 over the 30 cases against 43.8 at 95 %, every case within 2.33 u_val, and the two cases the paper's
+    own code (MooDy) was run on, r 0.2 m at 1.25 and 3.5 s, at -0.4 % and +4.1 %, inside the reading error. Six cases lie
+    past 5 %, and a seventh at +4.95 % (T 3.0 s, r 0.075 m), all at the small radii and long periods where the peak is
+    least: T 2.0 s r 0.1 m (+5.6 %), T 2.5 s r 0.075 and 0.1 m (+5.8 %, +7.4 %), T 3.0 s r 0.1 m (+7.1 %) and T 3.5 s r
+    0.075 and 0.1 m (+7.1 %, +6.7 %); four of them past 2 u_val. Over all 30 the errors lean high, a mean of +0.50 u_val,
+    which hints at a small systematic error in the inputs (the drag coefficient or the length) rather than scatter. Two
+    things in the measurement bear on them: at T 3.5 s and r 0.075 m the measured
+    peak, 27.8 N, sits 1.8 % below the static elastic catenary's tension at the circle's farthest point (28.3 N, which the
+    line holds within 0.3 % at rest), a floor the paper's own drag (C_Dn 2.5) can only add to on the upstroke; and every
+    long-period row rises unevenly between r 0.1 and 0.125 m (by 6 to 8 N against 3.5 to 4.3 N the step before), where the
+    line rises evenly. The paper states no tolerance on the 33 m length, though 1 cm of it moves these cases by about 5 %.
 - Vortex-induced vibration against measurements (`packages/physics/tests/rod-viv.test.js`, 2026-11-27): the pipes of Fu et al. (2025, arXiv 2502.05748), measured values read from their Figs. 5, 7, 9 and 12. The wake's two amplitudes (`lift` 0.56, `drag` 0.53 at Re 5e4) were calibrated on the uniform 1.6 m/s case's cross-flow and in-line RMS (+2.5 % and -1.8 % after calibration; a change of 0.01 in either moves them about 1.5 % and 3 %); everything else is held out and held to the miss of the paper's own validated CFD on that case:
   - uniform 1.6 m/s: modes as measured (third across, fifth in line); the bow -8.3 % (CFD +9.8 %, held to it);
-  - uniform 0.4 m/s: modes as measured (first and first, where the paper's CFD gives the second in line); across +2.4 % (CFD -23 %), in line +0.4 % (CFD -11 %), bow +8.4 % (held to 10 %);
+  - uniform 0.4 m/s: modes as measured (first and first, where the paper's CFD gives the second in line); across +2.4 % (CFD -23 %), in line +0.4 % (CFD -11 %); the bow +8.7 %, behind the CFD's -5.6 % (held to 10 %, by the lane's call, 2026-11-29: not worth building now, as a bow 3 % further off does not show on film). The cause: the measured bows ask for a mean in-line C_D of about 1.17 at 0.4 m/s and 1.41 at 1.6 m/s (the pipe as a tensioned beam), rising with speed, where the model gives 1.27 and 1.30, nearly flat, its excess over the steady drag being the lift turned by the relative flow (about +0.29) less the fluctuating drag's share (-0.09 at 0.4 m/s, -0.18 at 1.6). The measured subcritical drag rules the steady drag out as the cause: rough cylinders at Re 1.5e4 to 1.1e5 read 1.12 to 1.17 (van Hinsberg 2015, Pasam et al. 2023), above White's 1.02 used here, which would raise the bow at 0.4 m/s further. The published fix is Y. Qu's (TU Delft dissertation, 2019, doi 10.4233/uuid:28d1cbd6-d2e0-4ac1-bcad-47f598d9b183, read): a fluctuating in-line force alpha C_L^2 1/2 rho D U_x |U_x| with its mean kept, the steady part C_DM set so a fixed cylinder gives its stationary drag, so the mean drag grows with each speed's lock-in; this model keeps its fluctuating drag at zero mean. Building it means recalibrating the wake on the 1.6 m/s case and checking all four cases again;
   - linear shear to 0.6 m/s: modes as measured (first across, second in line); across +8.7 % (CFD +18 %), in line +52 % (CFD +93 %), bow -25 % (CFD +28 %);
   - linear shear to 1.0 m/s: second mode across as measured, bow -22 % (CFD +24 %); its RMS across -42 % and in line -18 % fall short (KB-PHYS-RODVIVSHEAR1);
   - not yet run against the paper's bidirectionally sheared cases;
@@ -24395,6 +24416,33 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   as the lift grows with U^2 and nothing penalises a higher mode over the rest of the span: frequency-dependent
   hydrodynamic damping outside the zone (Venugopal 1996, as used in SHEAR7) is what the rod lacks, and the effective
   added mass above, which moves the frequency the right way, needs it to hold the other cases.
+
+### Fixed 2026-11-29: a rod's added mass slowed its axial waves (KB-PHYS-ROD-AXIALMASS, physics kernel and strands)
+
+- **Repro:** a 2 m rod of 2,000 kg/m^3 (EA 1 kN) hanging from a clamp in still water on `segmentLoads`: along itself it
+  rang at sqrt(2/3) of its frequency in air, `Rod` and `CosseratRod` alike, and let go unstretched its snap came that
+  much later. A chain's snap loads in water came late and soft.
+- **Cause:** `Rod` put a link's added mass on its body as a scalar mass, and `CosseratRod`'s load hook on each point's
+  inverse mass, so it acted along the link too, where a slender link slips through the water edge-on and moves none.
+- **Fix:** the kernel's tree solve takes a link's added mass off along its axis (`ADDED_ALONG`, `mass6`'s linear block
+  (m + m_a) I - m_a t t^T), and `Rod` takes the added mass's weight back across the link only; the strand hook gives
+  each point its added mass across the strand, its forces and drag along the strand on its own mass, and scales each
+  segment's stretch compliance by its ends' inverse masses over their own. Regression: `packages/physics/tests/rod.test.js`
+  ("a rod in water rings along itself...") and `packages/physics/tests/cosserat-rod.test.js` ("in water a rod rings and
+  snaps along itself as in air...").
+
+### Fixed 2026-11-29: a clamp other than a rod's root held only as a joint spring (KB-PHYS-RODCLAMP1, physics kernel)
+
+- **Repro:** a 1 m rod of radius 2 mm (EI 3.2 N m^2) clamped to fixed points at both ends, 20 links at 240 steps a
+  second: its far clamp's turning spring, solved one joint at a time in the joint passes against so light a link (h^2 k
+  / I of about 300), threw the rod out past 1e15 m within half a second.
+- **Cause:** only the root's clamp was a joint of the tree; a clamp at the end or to a body was a rotation motor on the
+  pin joint, which the tree's solve did not hold.
+- **Fix:** a pin may also clamp (`JOINT_PIN_CLAMP`, `Multibody.pinJoint`'s `clamp`): its turning motors are springs in
+  the tree's solve beside the pin, the trapezoidal rule on their stiffness as the tree's own turning springs, a moving
+  other body answering through its inverse inertia, and the joint passes leave them to the tree. `Rod` clamps its ends so,
+  bending and twisting each with twice a link's spring and the rod's damping. Regression:
+  `packages/physics/tests/rod.test.js` ("a rod clamped at both ends rings at the clamped-clamped beam's frequency...").
 
 ### Fixed 2026-11-29: a large load on a light link of a tree went wrong at the default substep (KB-PHYS-TREELOAD1, physics kernel)
 
