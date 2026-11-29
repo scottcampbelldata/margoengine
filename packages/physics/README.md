@@ -7204,6 +7204,38 @@ the same grid and signed origin cell. Borrowed inputs are read from their owning
 the accepted thermal fields. The world snapshots geometry, material coefficients, and state.
 `HeatConduction.load({ signal })` accepts cancellation, and an optional `id` gives each grid independent field names.
 
+### Acoustic tube (`@margoengine/physics/acoustic-tube`)
+
+`AcousticTube` follows small compression waves in a uniform medium between
+two stationary rigid ends. Pressure is sampled at cell centres and the
+particle velocity at their faces. Use the accepted fields for a tube display
+or a virtual pickup.
+
+```ts
+import { AcousticTube } from '@margoengine/physics/acoustic-tube';
+import { PhysicsWorld } from '@margoengine/physics/world';
+
+const tube = await AcousticTube.load();
+const world = new PhysicsWorld({ rate: { num: 960, den: 1 } });
+const initialPressure = new Float64Array(64);
+initialPressure.set([2, 6, 12, 18, 12, 6, 2], 13);
+world.add(tube, { cells: initialPressure.length, spacing: 0.075, initialPressure });
+world.advance(8);
+const pressurePa = tube.readPressure();
+const particleVelocity = tube.readVelocity();
+```
+
+`soundSpeed` defaults to 343 m/s and `referenceDensity` to 1.2 kg/m³. Initial
+pressure and velocity default to zero. Supply a uniform pressure or one value
+per cell, and one velocity per face with both end velocities zero. `load`
+accepts `id` (default `acoustic-tube`), a preferred dyadic `rate` (default 0)
+and an optional `AbortSignal`. The world picks a finer rate when needed for
+stability. `pressureField` and `velocityField` publish layout 1 f64 from the
+same signed origin. `grid()` reports placement and `readPressure()` and
+`readVelocity()` return copies. The example's fast sampling clock makes
+sub-frame acoustic motion available for a slow-motion display.
+[Method and limits](../../docs/limits.md#closed-tube-acoustics-fluid-05)
+
 ### Radiant kiln plume (`@margoengine/physics/flame-emission`)
 
 `FlameEmission` converts a live smoke density and temperature anomaly into a

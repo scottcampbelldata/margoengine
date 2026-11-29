@@ -21620,3 +21620,47 @@ Society's Gladstone Pottery Museum survey inform the brick arches, refractory
 hearth and pots in the original cutaway fixture.
 [Farnham Pottery](https://historicengland.org.uk/listing/the-list/list-entry/1387288?section=overview) ·
 [Gladstone Pottery Museum](https://potteries.org.uk/sites/default/files/23A-Gladstone.pdf)
+
+## Closed-tube acoustics (FLUID-05)
+
+Randall J. LeVeque (2002), *Finite Volume Methods for Hyperbolic Problems*,
+§3.9.1, derives the linear pressure and particle velocity equations for a
+tube and the acoustic speed `c = sqrt(K/ρ)`. Pressure perturbation and
+velocity here use `K = ρ*c*c` and `c` respectively as scales. Jean Virieux
+(1986), *P-SV wave propagation in heterogeneous media*, describes staggered
+velocity and stress placement and its Courant stability condition. Stefan
+Bilbao and Brian Hamilton (2018), *Passive Volumetric Time Domain Simulation
+for Room Acoustics Applications*, explains the discrete energy method and
+the lossless and boundary contributions of volumetric wave solves.
+[LeVeque §3.9.1](https://faculty.washington.edu/rjl/slides/fvmhp/fvmhp04_linsys.pdf) ·
+[Virieux](https://doi.org/10.1190/1.1442147) ·
+[Bilbao and Hamilton](https://www.pure.ed.ac.uk/ws/portalfiles/portal/76110664/bilbaojasa18_aam.pdf)
+
+The selected one-dimensional update uses pressure `p` at centres and
+velocity `v` at faces. With `r = c*dt/dx`, two half velocity updates surround
+one full pressure update. Write `D p` for the differences across interior
+faces. The closed ends fix both outer velocities to zero. This makes flux
+differences telescope and pairs the gradient with the negative adjoint of
+the velocity divergence. The symmetric update preserves
+`(sum(p*p) + sum(v*v) - r*r*sum((D p)*(D p))/4)/2` in exact arithmetic.
+Since `||D|| <= 2`, `r <= 1/sqrt(2)` keeps at least half the unmodified
+pressure norm in that invariant. For mode angle `k*dx`, the per-step
+phase is `2*asin(r*sin(k*dx/2))`. The published pressure and velocity use
+SI units, while the native integration uses the dimensionless fields.
+
+Ernst Hairer, Christian Lubich and Gerhard Wanner (2003), *Geometric
+numerical integration illustrated by the Störmer–Verlet method*, §1, gives
+the symmetric split update. Robert Harrison and Stefan Bilbao (2016),
+*Coupling of a one-dimensional acoustic tube to a three-dimensional acoustic
+space using finite-difference time-domain methods*, §2–3, gives the tube
+flux and staggered operators. In a rigid-ended tube the boundary flux is zero.
+The analytical energy and phase checks above are derived for this closed grid.
+[Hairer et al.](https://doi.org/10.1017/S0962492902000144) ·
+[Harrison and Bilbao](https://www.pure.ed.ac.uk/ws/portalfiles/portal/76051829/ISMRA2016_27.pdf)
+
+The teaching fixture takes visual cues from the Brüel & Kjær Type 4206 tube's
+end caps and microphone ports. The right-moving prepared packet uses the
+plane-wave impedance relation, and pressure reflection at the rigid end keeps
+its sign while the velocity reverses. The fixture is an original cutaway.
+[Brüel & Kjær product data](https://www.bksv.com/media/doc/bp1039.pdf) ·
+[UNSW Physclips on reflection](https://animations.physics.unsw.edu.au/jw/compliance-inertance-impedance.htm#reflection)

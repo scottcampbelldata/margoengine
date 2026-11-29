@@ -7377,3 +7377,20 @@ relative to the sealed case. Independently switched volume and floor
 passes isolate the visible contributions. Both renderers reproduce their
 own pixels and the full solver state after a hold, restore and rewind.
 [Model and limits](../limits.md#radiant-kiln-plume-fire-02)
+
+### Closed-tube acoustics (FLUID-05)
+
+The closed tube preserves mean pressure and the independently derived
+discrete energy. Refining from 16 to 32 cells at fixed Courant number
+reduces the error in the complex phase factor from 0.04590 to 0.01138.
+The signed 16,385-cell case repeats every pressure and velocity sample
+with plain and shared world memory. Refused trials keep both banks intact.
+
+On the 4.8 m teaching tube, integrated instantaneous axial intensity
+changes from +1.265 to −1.263 mW/m after reflection. End velocity remains
+zero while the last pressure cell reaches 1.929 Pa. The reflected compression
+centroid returns at 335.8 m/s on the authored grid. Warm compression and cool
+rarefaction are driven by the accepted pressure, and the silent control equals
+the bypassed display. Both renderers repeat their own full pixels and accepted
+solver state after hold, restore and rewind.
+[Model and limits](../limits.md#closed-tube-acoustics-fluid-05)

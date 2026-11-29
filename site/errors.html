@@ -96,6 +96,11 @@
       <p><strong>Cause.</strong> An optical parameter, smoke field or trial radiant source is outside its supported range.</p>
       <p><strong>Fix.</strong> Use co-located layout 1 scalar density and temperature anomaly fields from the same smoke grid. Supply finite physical values and a nonnegative mass absorption coefficient. Serve the matching plain and shared Wasm assets.</p>
     </section>
+    <section id="physics-acoustic-tube">
+      <h2><a href="#physics-acoustic-tube">@margoengine/physics/acoustic-tube: Small-amplitude acoustic waves</a></h2>
+      <p><strong>Cause.</strong> The tube material, cell spacing, wall velocities, small-signal state or native clock lies outside its supported range.</p>
+      <p><strong>Fix.</strong> Set both wall velocities to zero and keep normalized pressure and velocity within 5%. Coarsen the cells or reduce sound speed when the world clock cannot resolve them. Serve the matching plain and shared Wasm assets.</p>
+    </section>
     <section id="physics-smoke-flow">
       <h2><a href="#physics-smoke-flow">@margoengine/physics/smoke-flow: Buoyant kiln draught and vapour</a></h2>
       <p><strong>Cause.</strong> A chamber, cue, scalar field or native transport trial exceeds its supported range.</p>

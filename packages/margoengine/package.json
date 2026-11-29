@@ -3723,6 +3723,10 @@
       "types": "./dist/physics/flame-emission.d.ts",
       "import": "./dist/physics/flame-emission.js"
     },
+    "./physics/acoustic-tube": {
+      "types": "./dist/physics/acoustic-tube.d.ts",
+      "import": "./dist/physics/acoustic-tube.js"
+    },
     "./physics/smoke-flow": {
       "types": "./dist/physics/smoke-flow.d.ts",
       "import": "./dist/physics/smoke-flow.js"

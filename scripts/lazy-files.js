@@ -858,6 +858,22 @@ export const LAZY_FILES = [
   },
   {
     package: '@margoengine/physics',
+    file: 'packages/physics/dist/acoustic-tube-kernel.wasm',
+    label: 'acoustic-tube-kernel.wasm',
+    kind: 'Rust SIMD closed-tube acoustic waves',
+    measure: 'file',
+    when: 'AcousticTube.load() from the optional /acoustic-tube entry',
+  },
+  {
+    package: '@margoengine/physics',
+    file: 'packages/physics/dist/acoustic-tube-kernel-shared.wasm',
+    label: 'acoustic-tube-kernel-shared.wasm',
+    kind: 'Rust SIMD closed-tube acoustic waves for shared world memory',
+    measure: 'file',
+    when: 'AcousticTube.load() when shared Wasm is available',
+  },
+  {
+    package: '@margoengine/physics',
     file: 'packages/physics/dist/smoke-flow-kernel.wasm',
     label: 'smoke-flow-kernel.wasm',
     kind: 'Rust SIMD staged vapour transport and pressure projection',

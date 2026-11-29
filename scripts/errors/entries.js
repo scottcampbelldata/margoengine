@@ -58,6 +58,15 @@ export const entries = [
   },
   {
     kind: 'family',
+    id: 'physics-acoustic-tube',
+    title: '@margoengine/physics/acoustic-tube: Small-amplitude acoustic waves',
+    messages: [],
+    cause:
+      'The tube material, cell spacing, wall velocities, small-signal state or native clock lies outside its supported range.',
+    fix: 'Set both wall velocities to zero and keep normalized pressure and velocity within 5%. Coarsen the cells or reduce sound speed when the world clock cannot resolve them. Serve the matching plain and shared Wasm assets.',
+  },
+  {
+    kind: 'family',
     id: 'physics-smoke-flow',
     title: '@margoengine/physics/smoke-flow: Buoyant kiln draught and vapour',
     messages: [],

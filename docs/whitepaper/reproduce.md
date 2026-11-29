@@ -5655,3 +5655,17 @@ npm run test:gpu:flame-emission-film --workspace @margoengine/physics
 
 The technical cutaway compares a placed thermal and marker cue through an
 open and a sealed numerical doorway at the same camera.
+
+### Closed-tube acoustics (FLUID-05)
+
+Build physics, then run its focused native, world and renderer checks.
+
+```sh
+cargo test --locked --manifest-path packages/physics/acoustic-tube-kernel/Cargo.toml
+node --test --test-timeout=60000 packages/physics/tests/coupling/acoustic-tube.test.js
+npm run test:gpu:acoustic-tube-film --workspace @margoengine/physics
+```
+
+The technical cutaway draws samples of the same low-amplitude packet before
+and after rigid-end reflection. A zero-wave solve supplies the matched
+optical control.

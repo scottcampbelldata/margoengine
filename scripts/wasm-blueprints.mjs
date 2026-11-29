@@ -134,6 +134,20 @@ export const BLUEPRINTS = [
     args: ['shared'],
   },
   {
+    name: 'acoustic-tube-kernel',
+    crate: 'packages/physics/acoustic-tube-kernel',
+    blueprint: 'packages/physics/src/acoustic-tube/acoustic-tube-kernel.wasm',
+    script: 'packages/physics/scripts/build-acoustic-tube-kernel.mjs',
+    args: ['plain'],
+  },
+  {
+    name: 'acoustic-tube-kernel-shared',
+    crate: 'packages/physics/acoustic-tube-kernel',
+    blueprint: 'packages/physics/src/acoustic-tube/acoustic-tube-kernel-shared.wasm',
+    script: 'packages/physics/scripts/build-acoustic-tube-kernel.mjs',
+    args: ['shared'],
+  },
+  {
     name: 'smoke-flow-kernel',
     crate: 'packages/physics/smoke-flow-kernel',
     blueprint: 'packages/physics/src/smoke-flow/smoke-flow-kernel.wasm',

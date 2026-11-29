@@ -31,6 +31,7 @@
     "test:gpu:rider-seat-film": "cd ../.. && node scripts/run-with-timeout.mjs --max=3 -- node packages/physics/tests/rider-seat-film.browser.mjs && node scripts/run-with-timeout.mjs --max=3 -- node packages/physics/tests/rider-seat-film.browser.mjs --compat",
     "test:gpu:solid-exposure-film": "cd ../.. && node scripts/run-with-timeout.mjs --max=3 -- node packages/physics/tests/solid-exposure-film.browser.mjs && node scripts/run-with-timeout.mjs --max=3 -- node packages/physics/tests/solid-exposure-film.browser.mjs --compat",
     "test:gpu:flame-emission-film": "cd ../.. && node scripts/run-with-timeout.mjs --max=3 -- node packages/physics/tests/flame-emission-film.browser.mjs && node scripts/run-with-timeout.mjs --max=3 -- node packages/physics/tests/flame-emission-film.browser.mjs --compat",
+    "test:gpu:acoustic-tube-film": "cd ../.. && node scripts/run-with-timeout.mjs --max=3 -- node packages/physics/tests/acoustic-tube-film.browser.mjs && node scripts/run-with-timeout.mjs --max=3 -- node packages/physics/tests/acoustic-tube-film.browser.mjs --compat",
     "test:gpu:smoke-flow-film": "cd ../.. && node scripts/run-with-timeout.mjs --max=3 -- node packages/physics/tests/smoke-flow-film.browser.mjs && node scripts/run-with-timeout.mjs --max=3 -- node packages/physics/tests/smoke-flow-film.browser.mjs --compat",
     "test:gpu:rockfall-film": "cd ../.. && node scripts/run-with-timeout.mjs --max=3 -- node packages/physics/tests/rockfall-film.browser.mjs && node scripts/run-with-timeout.mjs --max=3 -- node packages/physics/tests/rockfall-film.browser.mjs --compat",
     "test:browser:granular-flow": "cd ../.. && node packages/physics/tests/granular-flow.browser.mjs",
@@ -480,6 +481,10 @@
     "./flame-emission": {
       "types": "./dist/flame-emission/index.d.ts",
       "import": "./dist/flame-emission.js"
+    },
+    "./acoustic-tube": {
+      "types": "./dist/acoustic-tube/index.d.ts",
+      "import": "./dist/acoustic-tube.js"
     },
     "./smoke-flow": {
       "types": "./dist/smoke-flow/index.d.ts",

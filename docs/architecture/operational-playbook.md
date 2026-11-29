@@ -12661,3 +12661,13 @@ emits a gray radiant source after its native trial passes for every cell.
 Accepted source coefficients and the output field belong to the world
 snapshot. The draught retains its own heat and mass state. The visual
 fixture shows the new field through the existing volume on WebGPU and WebGL2.
+
+### Closed-tube acoustics (FLUID-05)
+
+The optional native acoustic-tube entry owns one normalized accepted bank,
+one accepted SI bank and one trial bank in world memory. Native symmetric
+velocity and pressure passes fill the trial. Both faces at the rigid ends
+stay zero. The range and Courant checks cover the full trial before either
+accepted bank changes. Separate registered pressure and velocity regions
+refer to parts of the SI bank. The world snapshots the two accepted banks
+and material scalars. Scratch is disposable and participates in no hash.

@@ -12778,3 +12778,25 @@ integration remain open. [Method and sources](clean-room.md#radiant-kiln-plume-f
 
 The optional JavaScript entry is 2,629 B gzip with a 2,885 B ceiling. Each
 native asset is 2,931 B raw and 1,232 B gzip. Core and Stage gain zero bytes.
+
+## Closed-tube acoustics (FLUID-05)
+
+The optional solver models one spatial dimension in a straight rigid-ended
+tube of constant width and material. It advances pressure perturbation
+and particle velocity in a linearized compressible medium. The default
+sound speed is 343 m/s and reference density is 1.2 kg/m³. The small-signal
+range bounds both `|pressure| / (ρ c²)` and `|velocity| / c` by 0.05. A trial
+outside that range leaves the accepted output and normalized state intact.
+
+The dyadic world rate must resolve `c*dt/dx <= 1/sqrt(2)`. A grid requiring
+more than 7,680 Hz is refused with a spacing or speed remedy. The tight
+loop uses one SIMD participant, and both memory variants replay the same
+state. The lossless grid has numerical dispersion that increases as a
+wavelength approaches the cell spacing. Cross-sectional modes, real wall
+and viscothermal losses, thermodynamic changes and nonlinear flow remain
+outside the linear model. The displayed pressure colors are authored. No
+independent measured tube calibration or validation is claimed in this pass.
+[Method and sources](clean-room.md#closed-tube-acoustics-fluid-05)
+
+The optional JavaScript entry is 2,670 B gzip under a 2,926 B ceiling. Both
+native assets are 1,975 B raw and 1,056 B gzip. Core and Stage gain zero bytes.
