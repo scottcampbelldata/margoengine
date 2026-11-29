@@ -1648,6 +1648,7 @@ timbers and masts that fall when their stays burn.
 import {Engine} from 'margoengine/core';
 import {VFX} from 'margoengine/vfx';
 import {Battery, HullFire, hullMaskImage} from 'margoengine/vfx/gunfire';
+import * as ballistics from 'margoengine/physics/ballistics';
 import {Texture} from 'margoengine/materials';
 import {GUNFIRE_LOOKS, applyGunfireSettings} from 'margoengine/vfx/settings';
 import {SPLASH_EMITTERS, ShotSplash} from 'margoengine/water/splash';
@@ -1664,6 +1665,7 @@ applyGunfireSettings(battery, GUNFIRE_LOOKS.trafalgar);
 const enemy = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 300, 0, 0, 1];
 const mask = new Texture(hullMaskImage(), {colorSpace: 'linear'});
 battery.options.targets = [{ship: enemy, mask}];
+battery.options.ballistics = ballistics; // strikes read the physics: depth, exit speed, glance
 const fire = HullFire.attach(engine, {
   ship: enemy,
   ignition: {at: [0, 6, 0], time: 0},
@@ -1709,11 +1711,16 @@ console.log(battery.fired.length, battery.impacts().length, battery.hits().lengt
   and the speed curve each shot's `sparks` emitter flies them with. They are drawn as the streaks the shutter records
   (`sparks` multiple, `sparkRadiance` 30, `sparkSize` 0.3 m for the flame and halation round each grain).
 - Hits on ships. `targets` lists ships the shots can strike (each a `ship` matrix or `Floater`, `length`, `beam`,
-  `height`, `draft`, side `thickness` 0.5 m and `wood`, white oak by default: 680 kg/m^3 and 7.4 MPa across the
-  grain, Wood Handbook 2010). At a side the ball meets Poncelet's resistance A (R + rho v^2 / 2) (`woodPenetration`,
-  `woodExitSpeed`): a ball that cannot sink a radius in glances off and flies on (a ricochet, which may still reach
-  the water); one whose reach is more than the side holes it and goes on at the exit speed, and out of the far side
-  the same way; any other lodges. `hits()` lists the strikes whose time has come; each throws `splinters`
+  `height`, `draft`, side `thickness` 0.5 m and `wood`: `strength` and `inertia`, oak by default, 20.45 MPa and
+  409 kg/m^3, the Metz firings of Didion 1860 and the `OAK` of `@margoengine/physics/ballistics`; a `density`
+  alone sets `inertia` to half of it). At a side the ball meets Poncelet's resistance A (R + B v^2)
+  (`woodPenetration`, `woodExitSpeed`): one whose reach is more than the side holes it and goes on at the exit
+  speed, and out of the far side the same way; any other lodges, or glances off and flies on (a ricochet, which may
+  still reach the water). Pass `ballistics` (`import * as ballistics from '@margoengine/physics/ballistics'`) to
+  `shotPath` or the `Battery` and the depth, the exit speed and the glance are read from that entry: a ball
+  glances when the timber's own pressure turns it back out, at the speed and angle `ricochet` gives. Without it
+  the depth and exit speed are the same law in closed form, and a ball that cannot sink a radius in glances off
+  keeping 0.8 of its run along the side and 0.3 of its speed into it (Margo's rule). `hits()` lists the strikes whose time has come; each throws `splinters`
   (hand-sized pieces of the hole's timber) and draws its hole into the target's `mask`.
 - The hull mask. `hullMaskImage()` makes a blank RGBA8 image for a materials `Texture`; `HullFire` paints its char
   (red) and the glow of the fire over it now (green) into it, and the battery its holes (blue). `hullMaskUVs(positions,

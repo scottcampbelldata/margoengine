@@ -12456,9 +12456,13 @@ Written from the papers and books below, read as text; no other engine's or proj
   34(31), 4127-4146, 1997, https://doi.org/10.1016/S0020-7683(97)00017-6, write it: a strength term and an inertial
   term rho v^2 / 2 on the projectile's section, and the stopping depth and exit speed that follow
   (`woodPenetration`, `woodExitSpeed`). Forest Products Laboratory, Wood Handbook, FPL-GTR-190, 2010, table 5-3a:
-  white oak's specific gravity 0.68 and compressive strength across the grain 7.4 MPa (`OAK`). The inertial
-  coefficient 1, the ricochet test (a ball that cannot sink a radius in glances off), the 0.8 and 0.3 kept along and
-  off the side, the hand-sized splinters and their speed are ours.
+  white oak's specific gravity 0.68 (`OAK.density`). Since 2026-11-29 the oak's two constants are Didion's (I.
+  Didion, Traite de balistique, 2nd ed., 1860, arts. 180-182, the Metz firings: 2,085,000 kgf/m^2 and a v^2 term of
+  2e-5 of it), as in `@margoengine/physics/ballistics`; the handbook's 7.4 MPa crushing strength and an inertial
+  coefficient of 1 let a ball about twice too deep (Roberts 1863: a 24-pounder goes 4 ft 6 in into oak at 100
+  yards). With that entry passed in as `ballistics`, a glance is its `ricochet`. The fallback ricochet test (a
+  ball that cannot sink a radius in glances off), the 0.8 and 0.3 kept along and off the side, the hand-sized
+  splinters and their speed are ours.
 - EN 1995-1-2:2004, Eurocode 5: Design of timber structures, Part 1-2: Structural fire design, 3.4.2 and table 3.1.
   Used: one-dimensional char rates beta_0 of 0.65 mm/min for softwood and 0.50 mm/min for hardwood (`charRate`,
   `charDepth`). The flame zones on the hull (1.5 m down from the deck edge, the port plume widening 0.12 per metre after

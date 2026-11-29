@@ -76,6 +76,7 @@ export interface BatteryOptions {
     sparkSize?: number;
     grain?: number;
     targets?: readonly ShotTarget[];
+    ballistics?: StrikeLaw;
     splinters?: number;
 }
 
@@ -226,7 +227,8 @@ export interface MuzzleFlash {
 
 export const OAK: Readonly<{
     density: 680;
-    strength: 7400000;
+    strength: number;
+    inertia: number;
 }>;
 
 export const POWDER_BURN_RATE = 0.01;
@@ -309,6 +311,7 @@ export interface ShotPathOptions {
     targets?: readonly ShotTarget[];
     maxTime?: number;
     drag?: boolean;
+    ballistics?: StrikeLaw;
 }
 
 export interface ShotTarget {
@@ -322,6 +325,34 @@ export interface ShotTarget {
     mask?: HullMask;
 }
 
+export interface StrikeLaw {
+    penetration(target: StrikeMedium, shot: {
+        mass: number;
+        diameter: number;
+    }, speed: number): {
+        depth: number;
+    };
+    residualSpeed(target: StrikeMedium, shot: {
+        mass: number;
+        diameter: number;
+    }, speed: number, thickness: number): number;
+    ricochet(surface: StrikeMedium, shot: {
+        mass: number;
+        diameter: number;
+    }, speed: number, angle: number, gravity?: number): {
+        kind: 'ricochet' | 'buried';
+        speed: number;
+        angle: number;
+        depth: number;
+    };
+}
+
+export interface StrikeMedium {
+    name: string;
+    strength: number;
+    inertia: number;
+}
+
 export const UNBURNT_FRACTION = 0.02;
 
 export interface WaterLevel {
@@ -333,6 +364,7 @@ export interface WaterLevel {
 export interface Wood {
     density?: number;
     strength?: number;
+    inertia?: number;
 }
 
 export function flashExposure(age: number, shutter: number, duration?: number): number;

@@ -1,6 +1,7 @@
 // Gunfire, sheet row 26 part two (@margoengine/vfx/gunfire): the shot's flight in the wind (McCoy 1999's lag-time
 // rule), burning powder grains (Piobert burn-out at about 1 cm/s, Conkling and Mocella 2019, and their quadratic-drag
-// stopping), strikes on ships by Poncelet's law with the oak of the Wood Handbook (ricochet, through, lodged) and the
+// stopping), strikes on ships by Poncelet's law with the oak of the Metz firings (Didion 1860; ricochet, through,
+// lodged), the same strikes read from @margoengine/physics/ballistics, and the
 // holes they leave in a hull mask, the hull's char at the EN 1995-1-2 rate from the fire's spread, and masts that
 // topple as falling chimneys (Varieschi and Kamiya 2003). The GPU half is gunfire-check.mjs.
 import test from 'node:test';
@@ -25,6 +26,7 @@ import {
   applyHullFireSettings,
   hullFireSettingValues,
 } from '../dist/settings.js';
+import * as ballistics from '../../physics/dist/ballistics.js';
 import { optionalGPU as harness } from '../../../tests/support/optional-gpu.js';
 
 const optionalGPU = () => {
@@ -110,19 +112,20 @@ test('burning powder grains: Piobert burn-out and the drag that stops them', () 
 test('Poncelet penetration into oak and the three outcomes of a strike', () => {
   const r = Math.cbrt((3 * 14.5) / (4 * Math.PI * 7200)),
     A = Math.PI * r * r;
-  // The closed form against the law's own ODE m v dv/dx = -A (R + rho v^2 / 2), stepped finely.
+  // The closed form against the law's own ODE m v dv/dx = -A (R + B v^2), stepped finely. R and B are Didion's oak
+  // (20.45 MPa, 409 kg/m^3), not the 7.4 MPa and 340 kg/m^3 this test held before: those let a ball twice too deep.
   let v = 400,
     x = 0;
   const dx = 1e-5;
   while (v > 1) {
-    v -= (dx * A * (OAK.strength + 0.5 * OAK.density * v * v)) / (14.5 * v);
+    v -= (dx * A * (OAK.strength + OAK.inertia * v * v)) / (14.5 * v);
     x += dx;
   }
   near(woodPenetration(400, r, 14.5), x, 2e-3 * x, 'stopping depth');
-  const q = OAK.strength / (0.5 * OAK.density);
+  const q = OAK.strength / OAK.inertia;
   near(
     woodExitSpeed(400, r, 14.5, 0.3) ** 2,
-    (q + 400 ** 2) * Math.exp((-OAK.density * A * 0.3) / 14.5) - q,
+    (q + 400 ** 2) * Math.exp((-2 * OAK.inertia * A * 0.3) / 14.5) - q,
     1e-6,
     'exit speed',
   );
@@ -159,6 +162,71 @@ test('Poncelet penetration into oak and the three outcomes of a strike', () => {
   assert.ok(glance.hits[0].depth < r);
   assert.ok(Math.hypot(...glance.hits[0].after) < Math.hypot(...glance.hits[0].velocity), 'slower after');
   assert.ok(glance.impact, 'it reaches the water');
+});
+
+test("a strike reads the physics: Didion's oak, Roberts' 24-pounder and the timber's own glance", () => {
+  // The default oak is the physics entry's, so the closed forms here are its penetration and residualSpeed.
+  assert.equal(OAK.strength, ballistics.OAK.strength);
+  assert.equal(OAK.inertia, ballistics.OAK.inertia);
+  const shot = { mass: 24.25 * 0.45359237, diameter: 5.68 * 0.0254 },
+    r24 = shot.diameter / 2;
+  for (const v of [60, 250, 548]) {
+    const depth = ballistics.penetration(ballistics.OAK, shot, v).depth,
+      left = ballistics.residualSpeed(ballistics.OAK, shot, v, 0.3);
+    near(woodPenetration(v, r24, shot.mass), depth, 1e-12 * depth, `depth at ${v} m/s`);
+    near(woodExitSpeed(v, r24, shot.mass, 0.3), left, 1e-9, `speed left at ${v} m/s`);
+  }
+  // W. Roberts, Hand-book of Artillery, 1863, part 6, question 16: a 24-pounder at 100 yards (548 m/s on striking, by
+  // the physics entry's own test) goes 4 ft 6 in into oak. The law gives 1.60 m, 17% over, inside twice the Metz
+  // shot-to-shot scatter that entry's test derives; the old oak gave 2.67 m, 94% over.
+  const roberts = 4.5 * 0.3048;
+  assert.ok(Math.abs(woodPenetration(548, r24, shot.mass) / roberts - 1) < 0.2, 'oak, 24-pounder, 100 yards');
+  assert.ok(woodPenetration(548, r24, shot.mass, { density: 680, strength: 7.4e6 }) / roberts > 1.9, 'the old oak');
+  // A density alone still sets the v^2 term to half of it, as before.
+  near(
+    woodPenetration(400, r24, shot.mass, { density: 2 * OAK.inertia }),
+    woodPenetration(400, r24, shot.mass),
+    1e-12,
+    'density / 2',
+  );
+  // With the entry passed in, holes and lodged balls are the same strikes, and a glance is the timber's pressure on
+  // the ball: the speed and angle `ricochet` leaves it with, not the 0.8 and 0.3 kept without it.
+  const ship = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 60, 0, 0, 1];
+  const plain = shotPath([0, 3, 0], [1, 0, 0], 490, {}, { targets: [{ ship }] }),
+    read = shotPath([0, 3, 0], [1, 0, 0], 490, {}, { targets: [{ ship }], ballistics });
+  assert.deepEqual(
+    read.hits.map((h) => h.kind),
+    ['through', 'exit'],
+  );
+  read.hits.forEach((h, i) => {
+    near(h.depth, plain.hits[i].depth, 1e-9, 'depth');
+    near(Math.hypot(...h.after), Math.hypot(...plain.hits[i].after), 1e-6, 'speed after');
+  });
+  const glance = shotPath([-40, 3, 24.6], [1, 0, 0], 60, {}, { targets: [{ ship: identity() }], ballistics }),
+    g = glance.hits[0];
+  assert.equal(g?.kind, 'ricochet', JSON.stringify(glance.hits));
+  const u = Math.hypot(...g.velocity),
+    vn = -g.velocity.reduce((s, x, i) => s + x * g.normal[i], 0),
+    ball = { mass: 14.5, diameter: 2 * Math.cbrt((3 * 14.5) / (4 * Math.PI * 7200)) },
+    law = ballistics.ricochet(ballistics.OAK, ball, u, Math.asin(vn / u), 0),
+    off = g.after.reduce((s, x, i) => s + x * g.normal[i], 0);
+  assert.equal(law.kind, 'ricochet');
+  near(Math.hypot(...g.after), law.speed, 1e-9 * law.speed, 'leaves at the speed of ricochet()');
+  near(off, law.speed * Math.sin(law.angle), 1e-9 * law.speed, 'and at its angle off the side');
+  near(g.depth, law.depth, 1e-12, 'the groove is its depth');
+  assert.ok(law.speed < u && off > 0, 'slower, and away from the side');
+  assert.ok(glance.impact, 'it reaches the water');
+  // The battery hands the same entry to its shots.
+  const { engine } = optionalGPU();
+  const b = Battery.attach(engine, {
+    guns: [{ ...gun, position: [-40, 3, 24.6], direction: [1, 0, 0], muzzleVelocity: 60 }],
+    shots: [{ gun: 0, time: 0 }],
+    targets: [{ ship: identity() }],
+    ballistics,
+  });
+  while (b.time < 2) b.advanceTime(1 / 30);
+  near(Math.hypot(...b.hits()[0].after), law.speed, 1e-6 * law.speed, 'the battery reads it too');
+  b.dispose();
 });
 
 test('the battery strikes its targets on the clock: splinters and holes in the target mask', () => {

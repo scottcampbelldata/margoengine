@@ -51,7 +51,11 @@
 //   cross-section A in a solid meets A (R + B v^2), a strength term and an inertial term rho_t v^2 / 2, so it stops in
 //   (m / (2 B A)) ln(1 + B v^2 / R) and leaves a plate of thickness t at v^2 = (R / B + v0^2) e^(-2 B A t / m) - R / B.
 //   Forest Products Laboratory, Wood Handbook, FPL-GTR-190, 2010, table 5-3a: white oak (12% moisture) has a specific
-//   gravity of 0.68 and a compressive strength across the grain of 7.4 MPa (the side of a hull is struck across it).
+//   gravity of 0.68.
+// - I. Didion, Traite de balistique, 2nd ed., Paris 1860, arts. 180-182: the Metz firings of 1834-35 (12 and
+//   24-pounder balls into oak at 120 to 540 m/s) give oak a resistance at rest of 2,085,000 kgf/m^2 (20.45 MPa) and a
+//   v^2 term of 2e-5 of it (409 kg/m^3). They are the constants of `OAK` in `@margoengine/physics/ballistics`; a
+//   handbook's static crushing strength (7.4 MPa across the grain) lets a ball about twice too deep.
 // - EN 1995-1-2:2004 (Eurocode 5, Design of timber structures, Structural fire design), 3.4.2 and table 3.1: wood under
 //   a standard fire chars at a one-dimensional rate beta_0 of 0.65 mm/min (softwood) and 0.50 mm/min (hardwood such as
 //   oak); the char line is the 300 C isotherm. A hull's planks char at that rate while the fire over them burns.
@@ -412,28 +416,69 @@ export interface WaterLevel {
 
 const shotRadius = (mass: number, density: number): number => Math.cbrt((3 * mass) / (4 * Math.PI * density));
 
-/** White oak across the grain (Wood Handbook 2010, table 5-3a): density kg/m^3 and compressive strength Pa. */
-export const OAK = Object.freeze({ density: 680, strength: 7.4e6 });
-/** The wood a shot meets: density, kg/m^3, and strength, Pa. Default {@link OAK}. */
+/**
+ * Oak as a ball meets it (Didion 1860, the Metz firings; the `OAK` of `@margoengine/physics/ballistics`): its
+ * resistance at rest `strength`, Pa, and the v^2 term `inertia`, kg/m^3. `density` is the timber's own, kg/m^3 (Wood
+ * Handbook 2010, table 5-3a).
+ */
+export const OAK = Object.freeze({ density: 680, strength: 2085000 * 9.809, inertia: 2085000 * 9.809 * 2e-5 });
+/** The wood a shot meets. Default {@link OAK}. */
 export interface Wood {
+  /** The timber's density, kg/m^3, 100 to 2000. Read only when `inertia` is not given: the v^2 term is then half of it. */
   density?: number;
+  /** Resistance at rest, Pa, 1e5 to 1e9. Default oak's 20.45 MPa. */
   strength?: number;
+  /** The resistance's v^2 term, kg/m^3, 50 to 1000. Default oak's 409, or half of a `density` you pass. */
+  inertia?: number;
 }
-const woodOf = (wood: Wood = {}): { density: number; strength: number } => ({
-  density: check(wood.density ?? OAK.density, 'wood density', 100, 2000),
+/** A medium as `@margoengine/physics/ballistics` takes it. */
+export interface StrikeMedium {
+  name: string;
+  strength: number;
+  inertia: number;
+}
+/**
+ * The terminal ballistics a strike reads: `import * as ballistics from '@margoengine/physics/ballistics'` is one.
+ * With it a strike's depth, exit speed and glance come from that entry (the glance from the timber's own pressure on
+ * the ball); without it the depth and exit speed are the same law in closed form and the glance is Margo's rule.
+ */
+export interface StrikeLaw {
+  penetration(target: StrikeMedium, shot: { mass: number; diameter: number }, speed: number): { depth: number };
+  residualSpeed(
+    target: StrikeMedium,
+    shot: { mass: number; diameter: number },
+    speed: number,
+    thickness: number,
+  ): number;
+  ricochet(
+    surface: StrikeMedium,
+    shot: { mass: number; diameter: number },
+    speed: number,
+    angle: number,
+    gravity?: number,
+  ): { kind: 'ricochet' | 'buried'; speed: number; angle: number; depth: number };
+}
+const woodOf = (wood: Wood = {}): StrikeMedium => ({
+  name: 'timber',
   strength: check(wood.strength ?? OAK.strength, 'wood strength', 1e5, 1e9),
+  inertia: check(
+    wood.inertia ?? (wood.density === undefined ? OAK.inertia : 0.5 * check(wood.density, 'wood density', 100, 2000)),
+    'wood inertia',
+    50,
+    1000,
+  ),
 });
 /**
  * How deep a ball of `radius` m and `mass` kg striking wood at `speed` m/s (the part of its velocity into the
- * surface) goes, metres, by Poncelet's law: (m / (2 B A)) ln(1 + B v^2 / R), B = rho_wood / 2 (an inertial coefficient
- * of 1, Margo's) and R the wood's strength.
+ * surface) goes, metres, by Poncelet's law: (m / (2 B A)) ln(1 + B v^2 / R), R the wood's `strength` and B its
+ * `inertia`. It is `penetration` of `@margoengine/physics/ballistics` in closed form.
  */
 export function woodPenetration(speed: number, radius: number, mass: number, wood?: Wood): number {
   const w = woodOf(wood),
     v = check(speed, 'strike speed', 0, 3000),
     A = Math.PI * check(radius, 'shot radius', 1e-4, 10) ** 2,
     m = check(mass, 'shot mass', 0, 2000, true),
-    B = 0.5 * w.density;
+    B = w.inertia;
   return (m / (2 * B * A)) * Math.log(1 + (B * v * v) / w.strength);
 }
 /** The speed a ball keeps after going through `thickness` m of wood it struck at `speed` (Poncelet's law), 0 if it stops in it. */
@@ -443,8 +488,8 @@ export function woodExitSpeed(speed: number, radius: number, mass: number, thick
     A = Math.PI * check(radius, 'shot radius', 1e-4, 10) ** 2,
     m = check(mass, 'shot mass', 0, 2000, true),
     t = check(thickness, 'thickness', 0, 100),
-    q = w.strength / (0.5 * w.density),
-    v2 = (q + v * v) * Math.exp((-2 * 0.5 * w.density * A * t) / m) - q;
+    q = w.strength / w.inertia,
+    v2 = (q + v * v) * Math.exp((-2 * w.inertia * A * t) / m) - q;
   return v2 > 0 ? Math.sqrt(v2) : 0;
 }
 
@@ -493,7 +538,7 @@ export interface ShotPath {
   hits: HullHit[];
   impact?: ShotImpact;
 }
-/** A ball's speed kept along the side and its rebound off it when it glances (Margo's: 0.8 and 0.3). */
+/** With no `ballistics`: a ball's speed kept along the side and its rebound off it when it glances (Margo's: 0.8 and 0.3). */
 const RICOCHET_TANGENT = 0.8,
   RICOCHET_REBOUND = 0.3;
 /** Volume of one splinter, m^3: a hand-sized piece 15 by 2 by 2 cm (Margo's). */
@@ -520,7 +565,7 @@ interface Hull {
   top: number;
   keel: number;
   thickness: number;
-  wood: { density: number; strength: number };
+  wood: StrikeMedium;
 }
 const hullOf = (t: ShotTarget): Hull => {
   if (!t || typeof t !== 'object' || !t.ship)
@@ -564,11 +609,14 @@ export interface ShotPathOptions {
   maxTime?: number;
   /** Air drag on (Hoerner's sphere). Default true. */
   drag?: boolean;
+  /** The terminal ballistics strikes read, `@margoengine/physics/ballistics` (see {@link StrikeLaw}). Default the closed form and Margo's glance. */
+  ballistics?: StrikeLaw;
 }
 /**
  * Flies a round shot from `from` along `direction` at `speed` m/s under gravity and the sphere drag of
  * {@link sphereDrag} on its velocity relative to the `wind` (fourth-order Runge-Kutta, 2 ms steps), through any
- * `targets`: at a ship's side it glances off when Poncelet's law cannot sink it a radius into the timber, holes it and
+ * `targets`: at a ship's side it glances off (with `ballistics`, when the timber's pressure on the ball turns it back
+ * out, at the speed and angle that leaves it; without, when Poncelet's law cannot sink it a radius in), holes it and
  * goes on at Poncelet's exit speed when the side is thinner than its reach, and else lodges; inside, it meets the far
  * side the same way. It ends at the water (`water`, or the plane `seaLevel`), lodged, or after `maxTime` seconds.
  * The ships are where their `matrix()` puts them at the shot.
@@ -597,6 +645,8 @@ export function shotPath(
     hulls = (options.targets ?? []).map(hullOf),
     inside = hulls.map((h) => insideHull(h, inverseRigid(h.m, from))),
     hits: HullHit[] = [],
+    law = options.ballistics,
+    ball = { mass, diameter: 2 * radius },
     height = (x: number, z: number): number => options.water?.sample(x, z)?.height ?? sea;
   const s = [
     from[0],
@@ -634,7 +684,9 @@ export function shotPath(
       local = inverseRigid(hull.m, p),
       n = hullNormal(hull, local),
       vn = Math.abs(v[0] * n[0] + v[1] * n[1] + v[2] * n[2]),
-      depth = woodPenetration(Math.min(3000, vn), radius, mass, hull.wood),
+      // The physics entry takes strikes up to 1000 m/s (an iron ball breaks up faster).
+      vs = Math.min(law ? 1000 : 3000, vn),
+      depth = law ? law.penetration(hull.wood, ball, vs).depth : woodPenetration(vs, radius, mass, hull.wood),
       time = fireTime + t + hi * dt,
       hit: HullHit = {
         target: h,
@@ -650,33 +702,46 @@ export function shotPath(
         splinters: 0,
       };
     hits.push(hit);
-    if (!leaving && depth < radius) {
-      // A glance: the ball keeps most of its run along the side and rebounds off it.
-      const tangent: V3 = [v[0] + vn * n[0], v[1] + vn * n[1], v[2] + vn * n[2]];
+    // A glance keeps `along` of its run along the side and leaves it at `off` m/s.
+    const tangent: V3 = [v[0] + vn * n[0], v[1] + vn * n[1], v[2] + vn * n[2]],
+      run = Math.hypot(tangent[0], tangent[1], tangent[2]),
+      u = Math.hypot(run, vn);
+    let glance = !leaving && depth < radius,
+      along = RICOCHET_TANGENT,
+      off = RICOCHET_REBOUND * vn;
+    if (law && !leaving && vn > 0) {
+      // The timber's own pressure on the ball decides it (no gravity into a ship's side); a groove deeper than the
+      // side is a hole.
+      const r = law.ricochet(hull.wood, ball, Math.min(1000, u), Math.asin(Math.min(1, vn / u)), 0);
+      glance = r.kind === 'ricochet' && r.depth < hull.thickness;
+      if (glance) {
+        along = run > 0 ? (r.speed * Math.cos(r.angle)) / run : 0;
+        off = r.speed * Math.sin(r.angle);
+        hit.depth = r.depth;
+      }
+    }
+    if (glance) {
       hit.kind = 'ricochet';
       hit.hole = 0;
-      hit.after = [
-        RICOCHET_TANGENT * tangent[0] + RICOCHET_REBOUND * vn * n[0],
-        RICOCHET_TANGENT * tangent[1] + RICOCHET_REBOUND * vn * n[1],
-        RICOCHET_TANGENT * tangent[2] + RICOCHET_REBOUND * vn * n[2],
-      ];
-      hit.splinters = Math.round((area * depth) / SPLINTER_VOLUME);
+      hit.after = [along * tangent[0] + off * n[0], along * tangent[1] + off * n[1], along * tangent[2] + off * n[2]];
+      hit.splinters = Math.round((area * hit.depth) / SPLINTER_VOLUME);
       for (let i = 0; i < 3; i++) {
         s[i] = p[i]! + n[i]! * radius * 0.01;
         s[i + 3] = hit.after[i]!;
       }
       return 'on';
     }
-    const exit = woodExitSpeed(Math.min(3000, vn), radius, mass, hull.thickness, hull.wood);
+    const exit = law
+      ? law.residualSpeed(hull.wood, ball, vs, hull.thickness)
+      : woodExitSpeed(vs, radius, mass, hull.thickness, hull.wood);
     hit.splinters = Math.round((area * Math.min(depth, hull.thickness)) / SPLINTER_VOLUME);
     if (exit <= 0) return 'lodged';
     hit.kind = leaving ? 'exit' : 'through';
     const k = exit / vn;
     hit.after = [v[0] * k, v[1] * k, v[2] * k];
-    const u = Math.hypot(v[0], v[1], v[2]) || 1;
     for (let i = 0; i < 3; i++) {
       // Through the timber along its path: just inside the side (or just out of it).
-      s[i] = p[i]! + (v[i]! / u) * (leaving ? radius * 0.01 : hull.thickness + radius * 0.01);
+      s[i] = p[i]! + (v[i]! / (u || 1)) * (leaving ? radius * 0.01 : hull.thickness + radius * 0.01);
       s[i + 3] = hit.after[i]!;
     }
     inside[h] = !leaving;
@@ -907,6 +972,8 @@ export interface BatteryOptions {
   grain?: number;
   /** Ships the shots can strike (their poses read at each shot; not the battery's own ship). Read at a shot. Default none. */
   targets?: readonly ShotTarget[];
+  /** The terminal ballistics strikes read, `@margoengine/physics/ballistics` (see {@link StrikeLaw}). Read at a shot. Default the closed form and Margo's glance. */
+  ballistics?: StrikeLaw;
   /** Splinters a strike throws, a multiple of the hole's timber in hand-sized pieces, 0..10. Default 1. */
   splinters?: number;
 }
@@ -1299,6 +1366,7 @@ export class Battery implements EnginePlugin {
           ...(o.water ? { water: o.water } : {}),
           ...(air ? { wind: air } : {}),
           ...(o.targets?.length ? { targets: o.targets } : {}),
+          ...(o.ballistics ? { ballistics: o.ballistics } : {}),
         });
       if (path.impact) shot.impact = path.impact;
       shot.hits = path.hits;

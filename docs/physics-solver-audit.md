@@ -4290,8 +4290,9 @@ and Roberts' rules hold (iron shot bounds on water at 4 and 5 degrees, on settle
 after the bound have no measurement behind them. Open: oblique strikes into timber, plates and armour, pointed shot, the impact solver and
 its hand-off to BREAK-01 (it writes `ballistics:impacts`, 12-word rows, delivers the momentum itself through
 `bodyImpulses`, and reads `breakable:fragments`), spall, holes and craters, the Rust kernel, direction, the example
-and the debug view. `vfx/gunfire`'s own oak is about 2.8 times too soft against these constants and does not read
-this entry yet.
+and the debug view. `vfx/gunfire` reads this entry since 2026-11-29: its default oak is this `OAK`, and with
+`ballistics` passed in its strikes take their depth, exit speed and glance from here (without it the glance is
+still gunfire's own 0.8 and 0.3 rule, since vfx does not import physics).
 
 Tried and stopped: the standard G1 and G7 tables and Miller and Bailey's sphere curve could not be read from a
 document source on 2026-11-28 (pages gone, a paywall, an archive refusing requests); they were not taken from other
