@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { build } from 'vite';
 import { openBrowser } from './browser.js';
+import { inMedia } from './support/media.js';
 import { decodePNG } from '../tests/support/png.js';
 
 const output = await build({
@@ -26,7 +27,7 @@ for (const asset of ['storm-light.glb', 'boat.glb', 'headland-height.bin'])
 
 const port = 5195;
 const url = `http://127.0.0.1:${port}/examples/storm-light/index.html`;
-const { page, close } = await openBrowser({ startPath: '/examples/storm-light/index.html', port });
+const { page, close, hardware } = await openBrowser({ startPath: '/examples/storm-light/index.html', port });
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 page.on('console', (m) => {
@@ -34,8 +35,8 @@ page.on('console', (m) => {
 });
 const ready = () => page.waitForSelector('#viewport[data-ready="true"]', { timeout: 180000 });
 // Counted animation frames, not milliseconds: the temporal passes settle per frame, and a slow GPU draws fewer per second.
-const frames = (count) =>
-  page.evaluate(
+const frames = (count, on = page) =>
+  on.evaluate(
     (count) =>
       new Promise((done) => {
         let n = 0;
@@ -106,21 +107,28 @@ try {
   assert.equal(await name('1'), 'Storm');
 
   // Reduced motion: no tour, no turning beam and no lightning.
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.goto(url);
-  await ready();
-  const pose = () =>
-    page.evaluate(() => {
-      const { engine, beam, weather } = window.stormLight;
-      return { camera: [...engine.camera.position], beam: beam(), rate: weather.options.lightning.rate };
-    });
-  const first = await pose();
-  // 90 frames: each would have moved the camera, the beams or the lightning if reduced motion did not hold them.
-  await frames(90);
-  const later = await pose();
-  assert.deepEqual(later, first, 'the camera or the beams moved under reduced motion');
-  assert.equal(first.rate, 0, 'lightning under reduced motion');
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  // On Firefox the page cannot change it, so the step runs in a browser opened with it (KB-FF-MEDIA1).
+  await inMedia(
+    { page, hardware },
+    { reducedMotion: 'reduce' },
+    (media) => openBrowser({ startPath: '/examples/storm-light/index.html', port: 'free', media }),
+    async (p) => {
+      await p.goto(new URL('/examples/storm-light/index.html', p.url()).href);
+      await p.waitForSelector('#viewport[data-ready="true"]', { timeout: 180000 });
+      const pose = () =>
+        p.evaluate(() => {
+          const { engine, beam, weather } = window.stormLight;
+          return { camera: [...engine.camera.position], beam: beam(), rate: weather.options.lightning.rate };
+        });
+      const first = await pose();
+      // 90 frames: each would have moved the camera, the beams or the lightning if reduced motion did not hold them.
+      await frames(90, p);
+      const later = await pose();
+      assert.deepEqual(later, first, 'the camera or the beams moved under reduced motion');
+      assert.equal(first.rate, 0, 'lightning under reduced motion');
+    },
+  );
+  await page.emulateMedia({ reducedMotion: 'no-preference' }); // Chromium: back to the default; Firefox: what it opened with
 
   // Phone: the scene stays visible and nothing scrolls sideways.
   await page.setViewportSize({ width: 390, height: 844 });
