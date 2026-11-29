@@ -146,6 +146,10 @@
       "types": "./dist/fir-sprays.d.ts",
       "import": "./dist/fir-sprays.js"
     },
+    "./foliage-normals": {
+      "types": "./dist/foliage-normals.d.ts",
+      "import": "./dist/foliage-normals.js"
+    },
     "./conifer-settings": {
       "types": "./dist/conifer-settings.d.ts",
       "import": "./dist/conifer-settings.js"

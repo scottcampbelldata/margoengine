@@ -9932,6 +9932,25 @@ open (a device restore uploads it again). One of each effect per stack. Entry
 Material sort modes (`setMaterialSortModes`, `@margoengine/materials`, 2026-11-25): one setting per engine for opaque and for transparent material meshes, not one per layer mask; distance is measured to the mesh's first primitive origin, not its bounds; raw-shader, gltf/pbr model and sprite draws keep their own order. Accepted difference from PlayCanvas layers, which sort per layer. No core change; the materials root entry grows by the function's few bytes.
 Texture download caps (`loadTexture`, `@margoengine/materials`, 2026-11-25): defaults stay 64 MiB and 16,777,216 decoded pixels; `maxBytes` and `maxPixels` raise or lower them per call (`maxBytes` on `loadKTX2Texture` too). `loadCubeTexture` takes both: `maxPixels` caps every face, `maxBytes` is one budget for all six faces (downloaded one after another; without it each face keeps 64 MiB and they download side by side). A device with a smaller `maxTextureDimension2D` still rejects the upload. `restoreMaterialLibrary` takes the caps only from its own `limits` option; a material file's texture options cannot set `maxBytes` or `maxPixels`.
 
+## Foliage shading normals (`@margoengine/procedural/foliage-normals`, 2026-11-29)
+
+Normals are fixed in the mesh and computed on the CPU once; a mesh that bends or grows needs them made again. The
+`'surface'` crown and `interior` use at most 4,000 leaf cards (every n-th) as their density. Leaf cards are found as
+connected pieces, so a canopy welded into one piece counts as one card unless `branches.groups` says otherwise.
+
+Compared with SpeedTree Modeler 10's leaf lighting controls (global and local smoothing, puffiness, card smoothing,
+unify, up/right/out adjustments, world up, vertical range, dimming), read from its documentation on 2026-11-29, these
+are still short:
+
+- anchors that follow the generator's own branch frames ("deep", "intermediate" and the parent's local surface axes);
+  here a branch anchor is the stem or a point the caller gives;
+- an editor with live preview;
+- dimming of the inside of a crown on instanced scatter foliage from the baked vertex colours (scatter does not read
+  them; its `skyOcclusion.crown` darkens by position instead);
+- normals that change with wind or growth at run time.
+
+The entry measures 2,673 B gzip (ceiling 2,750); core and stage import none of it.
+
 ## Sky depth and fir spray geometry
 
 Automatic sky depth requires an active sampleable scene capture. An explicit callback selects another pass. Clouds
@@ -9941,7 +9960,14 @@ through its main-pass depth writes, including during a camera turn.
 The optional `@margoengine/procedural/fir-sprays` entry accepts a height from 0.1 to 250 m, a crown base up to 95%
 of the height, a radius from 0.01 to 100 m, and one to 64 normalized atlas regions. It returns three CPU geometry
 levels with consistent main branch directions. Texture pixels and tree placement are supplied by the caller.
-The optional entry measures 1,468 B gzip. Core and stage remain at 24,797 B gzip.
+`crownNormals` (0 to 1, default 0, 2026-11-29) turns the foliage normals toward the outward normal of one straight
+cone: the crown's real taper, its gaps and its own boughs do not enter, and the normals are fixed in the mesh, so they
+carry no darkening of the crown's inside (a vertex keeps its normal under any sun).
+The default stays 0 because the frames did not improve: the ten Above the Treeline stills at 0, 0.5 and 1
+(RTX A6000, sun 21 degrees up behind the camera) read dark-foliage luma 40.1, 42.8 and 46.7 in the meadow still with
+its spread falling from 21.9 to 20.0 and 18.3, so crowns turned flatter and greyer and neighbours separated less than
+in photographs of subalpine fir; distant firs barely changed (48.9, 48.7, 47.8).
+The optional entry measures 1,694 B gzip (ceiling 1,724).
 
 ## Fixed terrain clipmap anchors
 

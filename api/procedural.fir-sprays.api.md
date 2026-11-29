@@ -11,6 +11,7 @@ export interface FirSprayOptions {
     readonly radius?: number;
     readonly seed?: number;
     readonly regions?: readonly FirSprayRegion[];
+    readonly crownNormals?: number;
 }
 
 export type FirSprayRegion = readonly [number, number, number, number];

@@ -16,6 +16,15 @@ export interface FirSprayOptions {
   readonly seed?: number;
   /** One to 64 rectangles. Default [[0, 0, 1, 1]], for a single full-texture spray. */
   readonly regions?: readonly FirSprayRegion[];
+  /**
+   * How far each foliage normal turns from its own spray's, mostly upward, to the crown's: the outward normal of a cone
+   * of base `radius` standing from `crownBase` to `height`, on the vertex's side of the stem. 0 keeps the spray normals,
+   * 1 shades the crown as that cone, so it has a lit side and a shaded side under any sun. 0..1. Default 0.
+   * Peterson and Lee 2006, "Simplified tree lighting using aggregate normals", SIGGRAPH Sketches
+   * (doi.org/10.1145/1179849.1179908); Luft, Balzer and Deussen 2007, "Expressive illumination of foliage based on
+   * implicit surfaces", Eurographics Workshop on Natural Phenomena (doi.org/10.2312/NPH/NPH07/071-078).
+   */
+  readonly crownNormals?: number;
 }
 
 interface Bough {
@@ -77,7 +86,19 @@ function buildSprays(
   return layers;
 }
 
-function canopy(layers: readonly Bough[][], ring: number, atlas: readonly FirSprayRegion[]): GeometryData {
+/** The share of the crown normal in each foliage normal, and that normal's horizontal and upward parts. */
+interface Crown {
+  blend: number;
+  out: number;
+  up: number;
+}
+
+function canopy(
+  layers: readonly Bough[][],
+  ring: number,
+  atlas: readonly FirSprayRegion[],
+  crown: Crown,
+): GeometryData {
   const positions: number[] = [];
   const normals: number[] = [];
   const uvs: number[] = [];
@@ -116,7 +137,26 @@ function canopy(layers: readonly Bough[][], ring: number, atlas: readonly FirSpr
           py + (wing * sideY * width) / 2,
           z + length * t * forwardZ + (wing * sideZ * width) / 2,
         );
-        normals.push(nx / normalLength, 0.87 / normalLength, nz / normalLength);
+        let ox = nx / normalLength,
+          oy = 0.87 / normalLength,
+          oz = nz / normalLength;
+        if (crown.blend > 0) {
+          // The cone's normal on this vertex's side of the stem; a vertex on the axis takes the bough's side. Both
+          // normals point above the horizon, so their mix never vanishes.
+          const px = positions[positions.length - 3],
+            pz = positions[positions.length - 1],
+            reach = Math.hypot(px, pz),
+            cx = (reach > 1e-6 ? px / reach : forwardX) * crown.out,
+            cz = (reach > 1e-6 ? pz / reach : forwardZ) * crown.out;
+          ox = mix(ox, cx, crown.blend);
+          oy = mix(oy, crown.up, crown.blend);
+          oz = mix(oz, cz, crown.blend);
+          const scale = 1 / Math.hypot(ox, oy, oz);
+          ox *= scale;
+          oy *= scale;
+          oz *= scale;
+        }
+        normals.push(ox, oy, oz);
         uvs.push(wing < 0 ? u0 : u1, mix(v1, v0, t));
       }
     }
@@ -189,7 +229,8 @@ export function generateFirSprayLevels(
     crownBase = options.crownBase ?? (5.5 * height) / 18.64,
     radius = options.radius ?? (3.29 * height) / 18.64,
     seed = options.seed ?? 730956,
-    regions = options.regions ?? defaultRegions;
+    regions = options.regions ?? defaultRegions,
+    blend = options.crownNormals ?? 0;
   if (
     !Number.isFinite(height) ||
     height < 0.1 ||
@@ -207,6 +248,8 @@ export function generateFirSprayLevels(
     );
   if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff)
     throw rangeError('Fir spray seed must be a uint32', 'procedural');
+  if (!Number.isFinite(blend) || blend < 0 || blend > 1)
+    throw rangeError('Fir spray crown normals must be 0..1', 'procedural');
   if (!Array.isArray(regions) || regions.length < 1 || regions.length > 64)
     throw rangeError('Provide one to 64 fir spray rectangles', 'procedural');
   for (const region of regions) {
@@ -224,5 +267,9 @@ export function generateFirSprayLevels(
       throw rangeError('Each fir spray region is an ordered [u0, v0, u1, v1] rectangle inside 0..1', 'procedural');
   }
   const layers = buildSprays(height, crownBase, radius, seed, regions);
-  return [canopy(layers, 0, regions), canopy(layers, 1, regions), canopy(layers, 2, regions)];
+  // A cone of height h and base r: its surface normal leans out by h and up by r.
+  const side = Math.hypot(height - crownBase, radius),
+    crown = { blend, out: (height - crownBase) / side, up: radius / side },
+    ring = (i: number) => canopy(layers, i, regions, crown);
+  return [ring(0), ring(1), ring(2)];
 }

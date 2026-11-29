@@ -22114,3 +22114,31 @@ samples, and the drag step for a kernel body, v / (1 + c dt), which is the close
 
 The integrator is the classical fourth-order Runge-Kutta step (K18), with a step cut into equal parts where the drag
 would take more than the shot's air speed within it; the landing is found by halving the last step.
+
+## Fir crown normals: procedural fir-sprays `crownNormals` (2026-11-29)
+
+Above the Treeline: spray normals point mostly upward, so a fir crown lights alike on every side. Sources read for it
+(papers only, no companion code):
+
+- T. Luft, M. Balzer and O. Deussen, "Expressive illumination of foliage based on implicit surfaces", Eurographics
+  Workshop on Natural Phenomena 2007, pp. 71-78, https://doi.org/10.2312/NPH/NPH07/071-078 (read in full: each foliage
+  normal replaced by, or mixed linearly with, the normal of a surface wrapped round the foliage; a bounding ellipsoid
+  named as the simpler form, which loses the shape the main branches give).
+- S. Peterson and L. Lee, "Simplified tree lighting using aggregate normals", SIGGRAPH 2006 Sketches,
+  https://doi.org/10.1145/1179849.1179908 (abstract and search excerpts only, the full text was not reachable: a normal
+  for the canopy's overall shape combined with each leaf's own normal before shading).
+- W. T. Reeves and R. Blau, "Approximate and probabilistic algorithms for shading and rendering structured particle
+  systems", Computer Graphics 19(3) (SIGGRAPH 1985), pp. 313-322 (not read; known through Luft et al.'s account: tree
+  particles shaded by where they sit inside the tree's bounds).
+
+Margo's own: the wrapping surface is the generator's own crown, a cone of base `radius` from `crownBase` to `height`, so
+no density field or surface extraction is needed; each vertex takes the cone's normal on its own side of the stem (the
+bough's side on the axis), mixed linearly with the spray normal by `crownNormals` and normalised.
+
+The general tool, `@margoengine/procedural/foliage-normals`, was written from the same papers. Its list of controls was
+checked against the public documentation of SpeedTree Modeler 10 (leaf mesh and leaf generator properties,
+https://docs.unity.com/en-us/speedtree-modeler/10/leaf-mesh-generator-properties and
+https://docs.unity.com/en-us/speedtree-modeler/10/leaf-generator-properties; documentation only). Margo's own: the
+`'surface'` shape's normal is the density field's gradient at the vertex itself, so no surface is extracted; leaf cards
+found as connected pieces of the mesh; the cone and ellipsoid in closed form; at most 4,000 cards as density
+generators.

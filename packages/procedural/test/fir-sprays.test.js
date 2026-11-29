@@ -69,3 +69,43 @@ test('fir spray rings keep the foliage area of the near ring', () => {
     assert.ok(Math.abs(far / near - 1) < 0.15, `far ring area ${(far / near).toFixed(3)} of the near ring`);
   }
 });
+
+// Treeline look: spray normals point about 60 degrees up or more all round, so under a high sun every side of a crown
+// lights alike. `crownNormals` turns them to the outward normal of the crown's cone.
+test('crownNormals turns foliage normals to the crown cone and moves nothing else', () => {
+  const options = { height: 12, crownBase: 2, radius: 3 },
+    plain = generateFirSprayLevels(options);
+  assert.deepEqual(generateFirSprayLevels({ ...options, crownNormals: 0 }), plain);
+  const side = Math.hypot(10, 3),
+    out = 10 / side,
+    up = 3 / side;
+  const cone = generateFirSprayLevels({ ...options, crownNormals: 1 }),
+    half = generateFirSprayLevels({ ...options, crownNormals: 0.5 });
+  for (const [ring, mesh] of plain.entries()) {
+    for (const other of [cone[ring], half[ring]]) {
+      assert.deepEqual(other.positions, mesh.positions);
+      assert.deepEqual(other.uvs, mesh.uvs);
+      assert.deepEqual(other.indices, mesh.indices);
+    }
+    // Mean cosine between each normal and the way out from the stem: the side a sun lights is the side it is on.
+    let before = 0,
+      after = 0;
+    const count = mesh.positions.length / 3;
+    for (let i = 0; i < mesh.positions.length; i += 3) {
+      const reach = Math.hypot(mesh.positions[i], mesh.positions[i + 2]);
+      assert.ok(reach > 1e-6);
+      const want = [(mesh.positions[i] / reach) * out, up, (mesh.positions[i + 2] / reach) * out],
+        n = [0, 1, 2].map((k) => cone[ring].normals[i + k]);
+      n.forEach((v, k) => assert.ok(Math.abs(v - want[k]) < 1e-6, `cone normal ${n} wants ${want}`));
+      const mixed = [0, 1, 2].map((k) => (mesh.normals[i + k] + want[k]) / 2),
+        length = Math.hypot(...mixed);
+      mixed.forEach((v, k) => assert.ok(Math.abs(half[ring].normals[i + k] - v / length) < 1e-6));
+      before += (mesh.normals[i] * mesh.positions[i] + mesh.normals[i + 2] * mesh.positions[i + 2]) / reach / count;
+      after += (n[0] * mesh.positions[i] + n[2] * mesh.positions[i + 2]) / reach / count;
+    }
+    assert.ok(before < after / 2, `spray normals lean outward far less than the cone: ${before} against ${after}`);
+    assert.ok(Math.abs(after - out) < 1e-6, `cone normals lean outward by the cone's ${out}: ${after}`);
+  }
+  for (const crownNormals of [-0.1, 1.1, Number.NaN, Number.POSITIVE_INFINITY, '1'])
+    assert.throws(() => generateFirSprayLevels({ crownNormals }), RangeError);
+});

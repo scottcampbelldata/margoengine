@@ -1558,9 +1558,68 @@ const [near, middle, far] = generateFirSprayLevels({
   crownBase: 3.5,
   radius: 2.1,
   regions: [[0, 0, 0.5, 1], [0.5, 0, 1, 1]],
+  crownNormals: 0.5,
 });
 console.log(near.uvs.length, middle.indices.length, far.indices.length);
 ```
+
+A spray's own normals point mostly upward, so every side of a crown takes a high sun alike. `crownNormals` (0 to 1,
+default 0) turns each foliage normal toward the outward normal of the crown's cone (base `radius`, from `crownBase` to
+`height`) on that vertex's side of the stem, which gives the crown a lit side and a shaded side. Positions, UVs and
+triangles do not change. The method follows Scott Peterson and Lawrence Lee,
+[Simplified tree lighting using aggregate normals](https://doi.org/10.1145/1179849.1179908) (SIGGRAPH 2006 Sketches),
+and Thomas Luft, Michael Balzer and Oliver Deussen,
+[Expressive illumination of foliage based on implicit surfaces](https://doi.org/10.2312/NPH/NPH07/071-078) (2007).
+
+### Foliage shading normals
+
+`@margoengine/procedural/foliage-normals` reshapes the normals of any leaf mesh: the sprays above, the tree and conifer
+generators, or an imported glTF canopy. It returns a new mesh with the same positions, UVs and triangles.
+
+```ts
+import { generateFirSprayLevels } from '@margoengine/procedural/fir-sprays';
+import { shapeFoliageNormals } from '@margoengine/procedural/foliage-normals';
+
+const [leaves] = generateFirSprayLevels({ height: 12, crownBase: 3.5, radius: 2.1 });
+const shaped = shapeFoliageNormals(leaves, {
+  crown: { amount: 0.6, shape: 'surface' },
+  branches: { amount: 0.2 },
+  interior: { minimum: 0.5 },
+});
+console.log(shaped.normals.length, shaped.colors?.length);
+```
+
+Steps run in this order, and each is off until set (amounts are 0 to 1):
+
+| Option | What it does | Default |
+| --- | --- | --- |
+| `stem` | x and z of the vertical stem the shapes stand on | `[0, 0]` |
+| `smooth` | averages the faces that meet at a position | 0 |
+| `crown.amount` | share of the crown's outward normal | required with `crown` |
+| `crown.shape` | `'surface'` (wraps the leaves, follows lobes), `'cone'`, `'ellipsoid'` or `'point'` | `'surface'` |
+| `crown.base`, `crown.top` | bottom and top of the crown | the mesh's lowest and highest vertex |
+| `crown.radius` | widest reach from the stem | the farthest vertex |
+| `crown.anchor` | height of `'point'` between base and top | 0.35 |
+| `crown.reach` | how far a leaf adds to the density, for `'surface'` | radius / 3 |
+| `branches.amount` | outward from each branch's anchor, so branches shade as clumps | required with `branches` |
+| `branches.groups` | one branch number per vertex | one branch per leaf card |
+| `branches.anchors` | xyz per branch | the stem level with the branch |
+| `puff` | outward from each card's middle | 0 |
+| `unify` | toward each card's average | 0 |
+| `lean.up`, `lean.out`, `lean.around` | pushes up, away from the stem or round it, -1 to 1 | 0 |
+| `elevation` | `[low, high]` degrees every normal stays within | no limit |
+| `up` | toward straight up, for grass and ground cover | 0 |
+| `interior.minimum` | vertex colour factor deep inside the crown | required with `interior` |
+| `interior.full` | share of the densest density at which `minimum` is reached | 1 |
+| `interior.exponent` | above 1 darkens sooner on the way in | 1 |
+| `interior.reach` | how far a leaf adds to that density | radius / 3 |
+
+`interior` writes `colors`, which core and glTF materials with vertex colours multiply in. Scatter's instanced foliage
+does not read mesh colours; there, darken crown middles with scatter's `skyOcclusion.crown`, which `BiomeView` sets for
+tree foliage.
+
+The method follows Peterson and Lee 2006 and Luft, Balzer and Deussen 2007 (linked above); the surface shape takes the
+density field's gradient at each vertex, so no surface is built.
 
 Dimensions are in metres. The defaults are 18.64 m tall with a 5.5 m crown base and 3.29 m radius.
 Base and radius scale with height when omitted. The seed (default 730956) sets the branch directions and atlas
