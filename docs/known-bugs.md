@@ -705,6 +705,38 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   only on the BiDi Firefox route). The editor-pass check passed in Firefox with the swap on lane D's build; the other
   fill-using suites are rerun with the KB5076 chunk follow-up.
 
+### Fixed 2026-11-29: the tonemap seek check ran past its 120 s limit on Firefox, whose GPU waits take 100 ms (KB-FF-POLL1, tonemap; found by KB5076)
+
+- **Repro:** native Firefox 161.0, `tonemap/test:gpu:seek`: "tonemap-seek: timed out after 120 s" after the
+  n = 600 case passed.
+- **Cause:** the check waits for each frame's GPU work (2,644 frames in all). Firefox 161 settles `onSubmittedWorkDone`
+  and `mapAsync` only on its 100 ms queue poll: measured 100.3 ms a wait against 0.2 ms in Chromium, and 0.15 ms when
+  an empty `queue.submit` runs every millisecond while waiting (a submit makes it poll). So the check needs about
+  264 to 307 s there; nothing hangs.
+- **Fix:** packages/tonemap/tests/seek-browser.mjs gives the shipped Firefox route 420 s (every other route keeps
+  120 s). Every Margo wait for GPU work (readbacks, picks, `computeReadback`) costs at least 100 ms on Firefox 161;
+  docs/limits.md records it.
+- **Regression:** packages/tonemap/tests/seek-browser.mjs passes on native Firefox 161.0 in 307 s (fails before the
+  fix) and on Chromium in 43 s.
+
+### Fixed 2026-11-29: every pipeline with Water failed on Firefox: a 64-bit sqrt DXC refuses (KB-FF-SELECTF64, water; found by KB5076)
+
+- **Repro:** native Firefox 161.0, `terrain/test:gpu` wet-ground.browser.mjs, `physics` ice-thermodynamics-film and
+  `scenes/test:gpu`: "DXC compile error ... hlsl.hlsl:1944:26: error: DXIL intrinsic overload must be valid ...
+  call double @dx.op.unary.f64(i32 24, ...)" (opcode 24 is Sqrt) at the water surface pipeline's creation.
+- **Cause:** water's `hdrDiffuse` wrote `sqrt(select(0.25,0.75,(k&1u)==1u))`. Firefox's front end (naga) writes a
+  float builtin whose whole argument is constants and a `select` with a runtime condition as a 64-bit float, and
+  DXIL has no 64-bit sqrt. Measured on minimal shaders: the same holds for inverseSqrt, the trigonometric and
+  hyperbolic functions, exp, exp2, log, log2, floor, ceil, round, trunc, fract, length and normalize, with typed
+  literals too, and for `sqrt(2.0*select(...))`; the select bound to a `let`, or combined with a runtime value, builds,
+  and plain arithmetic on such a select stays 32-bit. Chromium builds them all.
+- **Fix:** packages/water/src/index.ts binds the squared radius to a `let` first (the same value). The WGSL guard
+  every browser check installs and check:wgsl flag the form (scripts/support/wgsl-guard.js `wgslConstSelectMath`);
+  no other source in the tree holds it.
+- **Regression:** tests/wgsl-select-f64.test.js (the measured cases, water's source and the check:wgsl wiring;
+  fails before the fix). The native Firefox reruns of terrain wet-ground, the physics ice film and scenes test:gpu are
+  owed after the chunk run (KB5076).
+
 ### Fixed 2026-11-29: the sky compat check left its start page mid-startup, a page error on Firefox (KB-FF-NAVIMPORT1, sky; found by KB5076)
 
 - **Repro:** native Firefox 161.0, `sky/test:gpu:night`: compat-gpu.mjs "error loading dynamically imported

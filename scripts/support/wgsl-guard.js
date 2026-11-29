@@ -189,9 +189,79 @@ export function wgslGuard(probe) {
     const text = code.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' ')).replace(/\/\/[^\n]*/g, '');
     return [...text.matchAll(/--(?!\s*[;)])/g)].map((m) => ({ line: text.slice(0, m.index).split('\n').length }));
   };
+  // A one-argument float builtin, or length or normalize, whose whole argument is built from constants and a `select`
+  // with a runtime condition (KB-FF-SELECTF64): `sqrt(select(0.25,0.75,c))`, `sqrt(2.0*select(...))`, `cos(select(
+  // 0.25f,0.75f,c))`. Firefox 161's front end (naga) writes that value as a 64-bit float in its HLSL, and DXC refuses
+  // the 64-bit intrinsic ("DXIL intrinsic overload must be valid", `dx.op.unary.f64`), so the pipeline fails at
+  // creation. Measured in native Firefox 161.0 (2026-11-29): sqrt, inverseSqrt, sin, cos, tan, asin, acos, atan,
+  // sinh, cosh, tanh, exp, exp2, log, log2, floor, ceil, round, trunc, fract, length and normalize fail, typed literals
+  // too; the same select bound to a `let` first, a select with a runtime value among its choices, one combined with a
+  // runtime value (`sqrt(u+select(...))`, `cross(n,select(...))`) and abs, sign, pow, min, mix, dot, distance, step,
+  // smoothstep and constructors all build. water's surface shader wrote `sqrt(select(0.25,0.75,(k&1u)==1u))` and every
+  // pipeline with Water failed in Firefox. Returns [{ name, line }].
+  const constSelectMath = (code) => {
+    const text = code.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' ')).replace(/\/\/[^\n]*/g, '');
+    if (!text.includes('select(')) return [];
+    const close = (s, i) => {
+      for (let depth = 1; i < s.length; i++) {
+        if (s[i] === '(') depth++;
+        else if (s[i] === ')' && --depth === 0) return i;
+      }
+      return s.length;
+    };
+    const split = (s) => {
+      const parts = [];
+      let depth = 0,
+        from = 0;
+      for (let i = 0; i < s.length; i++) {
+        if (s[i] === '(' || s[i] === '[') depth++;
+        else if (s[i] === ')' || s[i] === ']') depth--;
+        else if (s[i] === ',' && depth === 0) parts.push(s.slice(from, i)), (from = i + 1);
+      }
+      return [...parts, s.slice(from)];
+    };
+    // Each select's condition becomes 0, inner selects first: what is left is the value the builtin is given.
+    const values = (s) => {
+      let out = '',
+        at = 0;
+      for (const m of s.matchAll(/\bselect\s*\(/g)) {
+        if (m.index < at) continue;
+        const end = close(s, m.index + m[0].length),
+          [a = '', b = ''] = split(s.slice(m.index + m[0].length, end));
+        out += `${s.slice(at, m.index)}select(${values(a)},${values(b)},0)`;
+        at = end + 1;
+      }
+      return out + s.slice(at);
+    };
+    const constants = new Set([
+        'select',
+        ...[...text.matchAll(/\bconst\s+([A-Za-z_]\w*)/g)].map((m) => m[1]),
+        ...'f32 f16 abs ceil clamp cos exp exp2 floor fract inverseSqrt log log2 max min mix pow round sign sin sqrt tan trunc'.split(
+          ' ',
+        ),
+      ]),
+      typed = /^(vec[234][fh]?)$/,
+      number = /(?<![\w.])(?:0[xX][\da-fA-F]+[iuh]?|(?:\d+\.\d*|\.\d+|\d+)(?:[eE][-+]?\d+)?[fhiu]?)/g,
+      found = [];
+    const math =
+      /\b(sqrt|inverseSqrt|sin|cos|tan|asin|acos|atan|sinh|cosh|tanh|exp|exp2|log|log2|floor|ceil|round|trunc|fract|length|normalize)\s*\(/g;
+    for (const m of text.matchAll(math)) {
+      const from = m.index + m[0].length,
+        arg = text.slice(from, close(text, from));
+      if (!/\bselect\s*\(/.test(arg)) continue;
+      const names =
+        values(arg)
+          .replace(number, ' 0 ')
+          .match(/[A-Za-z_]\w*/g) ?? [];
+      if (names.every((n) => constants.has(n) || typed.test(n)))
+        found.push({ name: m[1], line: text.slice(0, m.index).split('\n').length });
+    }
+    return found;
+  };
   if (probe === 'returnGaps') return returnGaps;
   if (probe === 'constLetReads') return constLetReads;
   if (probe === 'minusMinus') return minusMinus;
+  if (probe === 'constSelectMath') return constSelectMath;
   if (typeof GPUDevice === 'undefined' || GPUDevice.prototype.createShaderModule.margoWgslGuard) return;
   const create = GPUDevice.prototype.createShaderModule,
     seen = new Set(),
@@ -240,6 +310,10 @@ export function wgslGuard(probe) {
           console.error(
             `[wgsl] error ${descriptor.label ?? key} ${read.line}:1 let '${read.name}' holds a constant composite read by component in a module with overrides; Firefox fails the pipeline, write it as const (KB-FF-CONSTLET1) | ${(lines[read.line - 1] ?? '').trim().slice(0, 160)}`,
           );
+        for (const call of constSelectMath(code))
+          console.error(
+            `[wgsl] error ${descriptor.label ?? key} ${call.line}:1 '${call.name}' of a select of constants with a runtime condition; Firefox writes it as a 64-bit '${call.name}' that DXC refuses, bind the select to a let first (KB-FF-SELECTF64) | ${(lines[call.line - 1] ?? '').trim().slice(0, 160)}`,
+          );
         for (const gap of returnGaps(code))
           console.error(
             `[wgsl] error ${descriptor.label ?? key} ${gap.line}:1 function '${gap.name}' returns a value but does not end in a return on every path; Firefox rejects it (KB-FF1b) | ${(lines[gap.line - 1] ?? '').trim().slice(0, 160)}`,
@@ -273,6 +347,14 @@ export const wgslConstLetReads = wgslGuard('constLetReads');
  * @type {(code: string) => { line: number }[]}
  */
 export const wgslMinusMinus = wgslGuard('minusMinus');
+
+/**
+ * The calls in `code` of a float builtin whose whole argument is constants and a `select` with a runtime condition,
+ * which Firefox writes as a 64-bit intrinsic that DXC refuses (KB-FF-SELECTF64): [{ name, line }]. The guard runs it
+ * on every module.
+ * @type {(code: string) => { name: string, line: number }[]}
+ */
+export const wgslConstSelectMath = wgslGuard('constSelectMath');
 
 /** How long `settleWgslReports` waits for a page's compilation reports before it throws. */
 export const WGSL_SETTLE_MS = 30_000;

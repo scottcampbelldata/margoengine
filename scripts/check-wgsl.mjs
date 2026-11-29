@@ -18,7 +18,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import { parseAst } from 'rolldown/parseAst';
 import { openBrowser } from './browser.js';
-import { wgslConstLetReads, wgslMinusMinus, wgslReturnGaps } from './support/wgsl-guard.js';
+import { wgslConstLetReads, wgslConstSelectMath, wgslMinusMinus, wgslReturnGaps } from './support/wgsl-guard.js';
 
 const root = resolve(import.meta.dirname, '..'),
   ENTRY = /@(vertex|fragment|compute)\b/,
@@ -197,6 +197,10 @@ async function compileAll() {
       for (const read of wgslConstLetReads(code))
         report.errors.push(
           `${where} ${read.line}:1 let '${read.name}' holds a constant composite read by component in a module with overrides (Firefox fails the pipeline, KB-FF-CONSTLET1) | ${(lines[read.line - 1] ?? '').trim().slice(0, 160)}`,
+        );
+      for (const call of wgslConstSelectMath(code))
+        report.errors.push(
+          `${where} ${call.line}:1 '${call.name}' of a select of constants with a runtime condition (Firefox writes a 64-bit intrinsic DXC refuses, KB-FF-SELECTF64) | ${(lines[call.line - 1] ?? '').trim().slice(0, 160)}`,
         );
       for (const gap of wgslReturnGaps(code))
         report.errors.push(

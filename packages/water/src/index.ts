@@ -912,7 +912,9 @@ fn foamLight(deep:vec3f,n:vec3f,xz:vec2f,amount:f32,footprint:f32,fine:f32,sky:v
 fn hdrDiffuse()->vec3f {
  var sum=vec3f(0);
  for(var k=0u;k<8u;k++){
-  let up=sqrt(select(0.25,0.75,(k&1u)==1u));let side=sqrt(1.0-up*up);let a=f32(k)*0.78539816;
+  // The squared radius goes through a let: Firefox writes sqrt of a select of constants as a 64-bit sqrt that DXC
+  // refuses (KB-FF-SELECTF64).
+  let upSquared=select(0.25,0.75,(k&1u)==1u);let up=sqrt(upSquared);let side=sqrt(1.0-up*up);let a=f32(k)*0.78539816;
   sum+=skyTap(vec3f(cos(a)*side,up,sin(a)*side),0.0,hdrSkyTurn());
  }
  return sum*(0.125*hdrSkyScale());
