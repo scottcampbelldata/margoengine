@@ -5964,8 +5964,8 @@ console.log(loads.bodyLoad(0).wet, loads.debugRender().vertices.length > 0); phy
 `displacing(bodies)` turns the bodies `floating` made into the water they displace, for SEA-04's `WakeBodySource`: the
 `WakeSolver` gains exactly each body's change of submerged volume, drawn by `WaterWake` and felt by other bodies whose
 sea holds the wake. Keep the wake out of the sea of the body that feeds it (its own waves are already in its radiation
-memory; reading them back counts them twice, `docs/known-bugs.md` KB-LOADS-OWNWAKE1): put the bodies that ride the
-wake in a second `LoadSolver`.
+memory; reading them back counts them twice): put the bodies that ride the wake in a second `LoadSolver`, or, when
+the bodies should rock each other, use `bodyWakes` (next section).
 
 ```ts
 import { Physics } from '@margoengine/physics';
@@ -5987,6 +5987,57 @@ for (let frame = 1; frame <= 60; frame++) world.advance(frame);
 console.log(wake.sample(0.5, 0).height !== 0); // true: the buoy's waves have spread
 physics[Symbol.dispose]();
 ```
+
+#### Floating bodies that rock each other (`bodyWakes`)
+
+`bodyWakes(world, displacing(bodies), { sea, wake })` (`@margoengine/physics/sea`) gives every floating body its own
+wake and hands each the sea with the other bodies' waves on it and without its own (`wakes.sea(i)`, taken by that
+body's `LoadBody.sea`). A boat dropped in rocks the buoy beside it, the buoy's waves come back to the boat, and neither
+rides its own wake: a body's radiation (`floating`'s default) already holds the push of the waves it makes.
+
+```ts
+import { Physics } from '@margoengine/physics';
+import { displacing, floating, LoadSolver } from '@margoengine/physics/loads';
+import { bodyWakes } from '@margoengine/physics/sea';
+import { BODIES_FIELD, PhysicsWorld, RigidSolver } from '@margoengine/physics/world';
+
+await Physics.load();
+const world = new PhysicsWorld({ rate: { num: 60, den: 1 } });
+const physics = new Physics(null, { arena: world.arena, fixedTimestep: 1 / 60 });
+const buoys = [0.03, 0].map((y, i) => physics.addBody(null, { position: [0.025 + i, y, 0.025], colliders: { shape: 'sphere', radius: 0.15, density: 500 } }));
+const water = { medium: 'water' as const, get cell() { return world.fields.port(BODIES_FIELD.name).cell; }, sample: () => ({ velocity: [0, 0, 0] as [number, number, number], density: 1000, temperature: 288 }) };
+const sea = { density: 1000, elevation: () => 0, water };
+const bodies = await floating(physics, buoys, { sea });
+world.add(new RigidSolver(), { physics });
+const wakes = bodyWakes(world, displacing(bodies), { sea, wake: { cells: [96, 96], cellSize: 0.05, density: 1000, depth: 2 } });
+world.add(new LoadSolver(), { sea, bodies: bodies.map((body, i) => ({ ...body, sea: wakes.sea(i) })) }).couple([...wakes.ids, 'loads', 'rigid'], 'staggered');
+for (let frame = 1; frame <= 180; frame++) world.advance(frame);
+console.log(Math.abs(buoys[1]!.linearVelocity[1]) > 1e-5); // true: the buoy let go 3 cm high has set the other heaving
+physics[Symbol.dispose]();
+```
+
+- **One wake a body, summed for the picture:** the wake is linear, so the wakes summed are the wake all the bodies make
+  together. `wakes.heights()` and `wakes.grid` are what `WaterWake` draws, `wakes.sample(x, z)` is a `SpectralSea` patch,
+  and `wakes.wakes` are the `WakeSolver`s (ids `bodyWake0`, `bodyWake1` ..., each publishing its height as
+  `bodyWake0.height`; a `WakeSolver`'s sixth constructor argument names the field, since a field has one writer).
+- **Where the water goes in:** a body's displaced water enters its wake from under the surface, at the depth its own
+  radiation sets (`wakeSourceDepth`: Haskind's relation between the wave a heave makes and the push a wave gives it;
+  1.33 radii for a half-sunk sphere at 60 steps a second), and the body reads the other wakes through the same footprint
+  (`WakeSolver.kernelHeight`). So the wake carries off no more energy at any wavelength than the body's radiation gives
+  up, and a wave pushes a body exactly as hard as the body's motion makes that wave. Put in at the surface, the wave of
+  a body as wide as the wave is long is about three times too high.
+- **What is kept:** every wake holds exactly the volume its body has displaced under the sea (to the float32 pose, 2e-9
+  m³ on a 0.15 m sphere). In a basin with no absorbing border (`sponge: 0`), two of Kramer's spheres a metre apart
+  never hold more energy than they were let go with: the one let go 3 cm high heaves the other 2.5 mm in 8 s, and is moved 0.35 mm
+  by the waves that come back (`tests/coupling/loads-floating-wake.test.js`). A body alone moves bit for bit as it does
+  with no wake.
+- **Needs and cost:** every body needs radiation (`floating`'s `'fast'` or `'fine'`); a body with `radiation: 'none'`
+  is a MargoError `state` ([errors#physics-wake](https://margoengine.com/errors#physics-wake)). Each body costs a wake
+  (six transforms a step) and each reading a pass over every other wake's grid. For a field of small debris, feed one
+  shared `WakeSolver` through `WakeBodySource` (above) that the debris does not read.
+- **Not modelled:** the wake is fed by heave (the change of displaced volume); the waves a body makes by surging,
+  swaying, rolling and pitching damp it through its radiation but are not drawn or felt by its neighbours, and a body
+  does not scatter a neighbour's wave. Bodies read the local water plane (`pressureModel: 'compact'`).
 
 #### Roll damping (`rollDamping`)
 

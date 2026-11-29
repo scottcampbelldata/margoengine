@@ -187,6 +187,8 @@ export class WakeSolver implements Solver<WakeParams> {
   private fftModule?: WebAssembly.Module;
   /** Optional descriptor consumed by a FoamSolver or another local crest reader. */
   readonly breakingField?: FieldDescriptor;
+  /** The field this wake publishes its height as. */
+  readonly heightField: FieldDescriptor;
   private readonly breakingCapacity?: number;
   private breaking?: Region;
   private current: readonly [number, number] = [0, 0];
@@ -221,6 +223,8 @@ export class WakeSolver implements Solver<WakeParams> {
    * @param submergedSource Optional projected advancing-volume source with shared depth bands.
    * @param breaking Pass an options object to publish diagnostic breaking crests.
    * @param parcels Optional whole-particle exchange on a closed finite-depth grid.
+   * @param heightField The field its height is published as, default WAKE_HEIGHT_FIELD: a second wake in one world
+   *   takes its own name (a field has one writer).
    */
   constructor(
     id = 'wake',
@@ -228,7 +232,19 @@ export class WakeSolver implements Solver<WakeParams> {
     submergedSource?: SubmergedWakeSource,
     breaking?: WakeBreakingOptions,
     parcels?: WakeParcelExchange,
+    heightField: FieldDescriptor = WAKE_HEIGHT_FIELD,
   ) {
+    if (
+      heightField?.quantity !== WAKE_HEIGHT_FIELD.quantity ||
+      heightField.kind !== WAKE_HEIGHT_FIELD.kind ||
+      heightField.unit !== 'm' ||
+      heightField.centring !== 'cell'
+    )
+      throw new MargoError(
+        'state',
+        'Use a cell-centred wake height field in metres, as WAKE_HEIGHT_FIELD with its own name.',
+      );
+    this.heightField = Object.freeze({ ...heightField });
     if (sourceField && (sourceField.quantity !== 'seaSource' || sourceField.unit !== 'SI'))
       throw new MargoError('state', 'Invalid wake source descriptor. Use a seaSource field in SI units.');
     this.id = id;
@@ -295,7 +311,7 @@ export class WakeSolver implements Solver<WakeParams> {
     return {
       id: this.id,
       fields: [
-        { field: WAKE_HEIGHT_FIELD, access: 'write' },
+        { field: this.heightField, access: 'write' },
         ...(this.breakingField ? [{ field: this.breakingField, access: 'write' as const }] : []),
         ...(this.sourceField ? [{ field: this.sourceField, access: 'read' as const }] : []),
         ...(this.submergedSource ? [{ field: this.submergedSource.field, access: 'read' as const }] : []),
@@ -871,6 +887,55 @@ export class WakeSolver implements Solver<WakeParams> {
     return s;
   }
 
+  /**
+   * How a unit of volume from the submerged source's depth band `band` lands on this wake's surface: weights over the
+   * grid summing to 1, centred on cell (0, 0) and wrapping, x fastest. Read another wake through it with
+   * {@link WakeSolver.kernelHeight}.
+   */
+  submergedKernel(band: number): Float64Array {
+    if (!this.projected) throw wakeFailure('Give the wake a submerged source and add it to a world for its kernel.');
+    return this.projected.kernel(band, this.fft);
+  }
+
+  /**
+   * The surface's height at (x, z) as a source under it feels it, m: the height weighted by `kernel` (a
+   * {@link WakeSolver.submergedKernel} of a wake on the same grid) about the point, the way that source's volume lands
+   * on a surface. A body that feeds its wake through a submerged source and reads the other wakes this way takes from
+   * a wave exactly the push its own motion gives one (Haskind's relation), so the trade keeps energy. 0 off the grid.
+   */
+  kernelHeight(x: number, z: number, kernel: Float64Array): number {
+    if (!this.host) throw wakeFailure('Add the wake to a world before sampling its surface.');
+    const { nx, nz, dx } = this,
+      h = regionWords(this.host.memory, this.height) as Float64Array,
+      u = (x - this.x0) / dx - 0.5,
+      v = (z - this.z0) / dx - 0.5,
+      i0 = Math.floor(u),
+      j0 = Math.floor(v),
+      fx = u - i0,
+      fz = v - j0;
+    if (kernel.length !== h.length) throw wakeFailure('Read the wake through a kernel made on its own grid.');
+    if (!(i0 >= 0 && j0 >= 0 && i0 + 1 < nx && j0 + 1 < nz)) return 0;
+    let total = 0;
+    for (let j = 0; j < nz; j++) {
+      // The kernel's rows under this row of the surface, from the near and the far pair of cells the point lies between.
+      const near = nx * ((j - j0 + nz) % nz),
+        far = nx * ((j - j0 - 1 + nz) % nz);
+      let a = (nx - i0) % nx,
+        b = (nx - i0 - 1) % nx,
+        row = 0;
+      for (let i = 0, at = nx * j; i < nx; i++, at++) {
+        row +=
+          h[at]! *
+          ((1 - fz) * ((1 - fx) * kernel[near + a]! + fx * kernel[near + b]!) +
+            fz * ((1 - fx) * kernel[far + a]! + fx * kernel[far + b]!));
+        if (++a === nx) a = 0;
+        if (++b === nx) b = 0;
+      }
+      total += row;
+    }
+    return total;
+  }
+
   /** A grid field read bilinearly at (x, z), 0 within a cell and a half of the edge, as `sample` reads it. */
   private heightAt(h: Float64Array, x: number, z: number): number {
     const { nx, nz, dx } = this,
@@ -906,7 +971,7 @@ export class WakeSolver implements Solver<WakeParams> {
   exportPorts(tick: number): readonly Port[] {
     const cell = this.host.cell;
     return [
-      { field: WAKE_HEIGHT_FIELD.name, region: this.height, tick, cell },
+      { field: this.heightField.name, region: this.height, tick, cell },
       ...(this.breaking ? [{ field: this.breakingField!.name, region: this.breaking, tick, cell }] : []),
       ...(this.parcelBank
         ? [{ field: this.parcelExchange!.transport.name, region: this.parcelBank.region, tick, cell }]

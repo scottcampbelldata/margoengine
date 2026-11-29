@@ -47,6 +47,14 @@ export interface DisplacingBody {
         };
     };
     readonly centre: [number, number, number];
+    readonly radiation?: {
+        readonly immersion: number;
+        readonly heave: {
+            frequency: number;
+            decayRate: number;
+            strength: number;
+        }[];
+    };
 }
 
 export interface EquivalentEllipsoid {
@@ -335,6 +343,7 @@ export interface LoadBody {
     readonly coupledRadiation?: LoadCoupledRadiationProfile;
     readonly pressureModel?: 'compact' | 'surface';
     readonly windage?: number;
+    readonly sea?: LoadWater;
 }
 
 export interface LoadCoupledRadiationFit {
@@ -2423,7 +2432,8 @@ interface WakeSample {
 
 class WakeSolver implements Solver<WakeParams> {
     readonly breakingField?: FieldDescriptor;
-    constructor(id?: string, sourceField?: FieldDescriptor, submergedSource?: SubmergedWakeSource, breaking?: WakeBreakingOptions, parcels?: WakeParcelExchange);
+    readonly heightField: FieldDescriptor;
+    constructor(id?: string, sourceField?: FieldDescriptor, submergedSource?: SubmergedWakeSource, breaking?: WakeBreakingOptions, parcels?: WakeParcelExchange, heightField?: FieldDescriptor);
     static load(options?: {
         readonly id?: string;
         readonly sourceField?: FieldDescriptor;
@@ -2450,6 +2460,8 @@ class WakeSolver implements Solver<WakeParams> {
         readonly transforms: number;
     };
     sample(x: number, z: number, out?: WakeSample): WakeSample;
+    submergedKernel(band: number): Float64Array;
+    kernelHeight(x: number, z: number, kernel: Float64Array): number;
     get grid(): {
         cells: [number, number];
         cellSize: number;

@@ -17,7 +17,9 @@ import type {
   StepContext,
 } from '../world/solver.js';
 import { BODIES_FIELD, BODY_WORDS } from '../world/solvers/rigid.js';
+import { SUBMERGED_WAKE_LAYOUT, SUBMERGED_WAKE_QUANTITY, type SubmergedWakeSource } from './submerged-wake.js';
 import { WAKE_SOURCE_LAYOUT, WAKE_SOURCE_WORDS, type WakeParams } from './wake.js';
+import { WAKE_SOURCE_BAND, type WakeHeaveResonance, wakeSourceDepth } from './wake-source-depth.js';
 
 /** A compact displacement shape attached to a persistent dynamic rigid row. */
 export interface WakeDisplacementBody {
@@ -26,6 +28,12 @@ export interface WakeDisplacementBody {
   readonly shape: { readonly sphere: number } | { readonly mesh: HullMesh };
   /** Shape origin relative to the rigid pose in body-local metres. Default [0, 0, 0]. */
   readonly centre?: Vec3;
+  /**
+   * The body's own heave radiation, as `displacing` (`@margoengine/physics/loads`) gives it for a body `floating`
+   * gave radiation: the fraction of the shape under still water and its radiation kernel's resonances along the
+   * vertical. A submerged source places the displaced water by it ({@link wakeSourceDepth}).
+   */
+  readonly radiation?: { readonly immersion: number; readonly heave: readonly WakeHeaveResonance[] };
 }
 
 /** Grid and compact bodies for a {@link WakeBodySource}. */
@@ -34,6 +42,10 @@ export interface WakeBodySourceParams {
   readonly bodies: readonly WakeDisplacementBody[];
   /** Use the receiving wake's cells, cellSize and centre. Keep nonzero source discs wholly inside this rectangle. */
   readonly grid: Pick<WakeParams, 'cells' | 'cellSize' | 'centre'>;
+  /** The receiving wake's still-water depth, m (default Infinity): a submerged source places its water by it. */
+  readonly depth?: number;
+  /** The receiving wake's water density, kg/m³ (default 1025), for a submerged source. */
+  readonly density?: number;
   /** Local water elevation in metres from the source's cell, default still water at y = 0. */
   readonly elevation?: (x: number, z: number, time: number) => number;
 }
@@ -43,6 +55,7 @@ interface Displacement {
   readonly centre: Vec3;
   readonly extent: number;
   readonly volume: number;
+  readonly radiation?: WakeDisplacementBody['radiation'];
   readonly mesh?: HullMesh;
 }
 
@@ -57,7 +70,19 @@ const failure = (fix: string): MargoError =>
 
 function bindBody(body: WakeDisplacementBody): Displacement {
   if (!body || typeof body !== 'object') throw failure('Provide a compact displacement shape for each rigid row.');
-  const { row, centre = [0, 0, 0], shape } = body;
+  const { row, centre = [0, 0, 0], shape, radiation } = body;
+  if (
+    radiation !== undefined &&
+    !(
+      radiation.immersion > 0 &&
+      radiation.immersion < 1 &&
+      Array.isArray(radiation.heave) &&
+      radiation.heave.every(
+        (mode) => mode?.frequency > 0 && mode.decayRate > 0 && mode.strength >= 0 && Number.isFinite(mode.strength),
+      )
+    )
+  )
+    throw failure('Pass the body radiation as displacing() gives it: immersion between 0 and 1 and heave resonances.');
   if (
     !Number.isSafeInteger(row) ||
     row < 0 ||
@@ -71,7 +96,7 @@ function bindBody(body: WakeDisplacementBody): Displacement {
     const volume = ((4 * PI) / 3) * r * r * r;
     if (!(Number.isFinite(r) && r > 0 && volume > 0 && Number.isFinite(volume)))
       throw failure('Choose a positive sphere radius in metres with finite nonzero displaced volume.');
-    return { row, centre: offset, extent: r, volume };
+    return { row, centre: offset, extent: r, volume, radiation };
   }
   if (!shape || typeof shape !== 'object' || !('mesh' in shape) || 'sphere' in shape)
     throw failure('Provide one compact displacement shape, either sphere radius or closed indexed mesh.');
@@ -89,7 +114,7 @@ function bindBody(body: WakeDisplacementBody): Displacement {
   }
   if (!(volume > 0 && Number.isFinite(volume) && extent > 0 && Number.isFinite(extent * extent * extent)))
     throw failure('Wind the closed compact displacement mesh outward and keep its size and volume finite.');
-  return { row, centre: offset, extent, volume, mesh: { vertices: positions, indices: triangles } };
+  return { row, centre: offset, extent, volume, radiation, mesh: { vertices: positions, indices: triangles } };
 }
 
 /**
@@ -99,6 +124,10 @@ function bindBody(body: WakeDisplacementBody): Displacement {
  * The volume enters the existing dispersive wake stencil. It represents immersion and emergence, and a moving hull
  * boundary is required for a fully submerged body or a body advancing with steady immersion. Connect the wake back
  * through a sea view read by LoadSolver if the displaced water should affect the body.
+ *
+ * Made `submerged`, it holds one floating body and puts its displaced water into the wake from under the surface, at
+ * the depth the body's own radiation sets ({@link wakeSourceDepth}): the source of a body that also reads other
+ * bodies' wakes (`bodyWakes`). Its rows go to `submergedSource`, which the receiving `WakeSolver` is made with.
  */
 export class WakeBodySource implements Solver<WakeBodySourceParams> {
   readonly id: string;
@@ -113,15 +142,29 @@ export class WakeBodySource implements Solver<WakeBodySourceParams> {
   private trialSources!: Float64Array;
   private sampling = false;
   private elevation?: WakeBodySourceParams['elevation'];
+  private readonly submergedField?: FieldDescriptor;
+  private depth = 0;
   private dx = 0;
   private x0 = 0;
   private z0 = 0;
   private x1 = 0;
   private z1 = 0;
 
-  constructor(id = 'wakeBodies') {
+  /**
+   * @param id The solver's id, default 'wakeBodies'.
+   * @param submerged Feed the wake from under the surface, for one body that carries its `radiation` (default false).
+   */
+  constructor(id = 'wakeBodies', submerged = false) {
     if (typeof id !== 'string' || id.length === 0) throw failure('Choose a nonempty compact wake source id.');
     this.id = id;
+    if (submerged)
+      this.submergedField = Object.freeze({
+        name: `${id}.submerged`,
+        kind: 'surfaceSampleSet',
+        quantity: SUBMERGED_WAKE_QUANTITY,
+        unit: 'SI',
+        centring: 'particle',
+      });
     this.sourceField = Object.freeze({
       name: `${id}.sources`,
       kind: 'surfaceSampleSet',
@@ -138,15 +181,26 @@ export class WakeBodySource implements Solver<WakeBodySourceParams> {
       stableRate: () => 0,
       fields: [
         { field: BODIES_FIELD, access: 'read' },
-        { field: this.sourceField, access: 'write' },
+        { field: this.submergedField ?? this.sourceField, access: 'write' },
       ],
     };
+  }
+
+  /**
+   * A submerged source's field and depth bands, once added to a world: make its `WakeSolver` with it. Its body's
+   * water enters through band 1.
+   * @throws MargoError `state` (errors#physics-wake) before the source is added, or when it is not submerged.
+   */
+  get submergedSource(): SubmergedWakeSource {
+    if (!this.submergedField || !this.host)
+      throw failure('Make the wake source submerged and add it to a world before reading its submerged source.');
+    return { field: this.submergedField, depths: [0, this.depth, this.depth * (1 + WAKE_SOURCE_BAND)] };
   }
 
   init(host: SolverHost, params: WakeBodySourceParams): void {
     if (this.sampling) throw failure('Keep the compact wake elevation query free of recursive solver calls.');
     if (!params) throw failure('Provide compact bodies and the receiving wake grid.');
-    const { bodies, grid, elevation } = params;
+    const { bodies, grid, elevation, depth = Infinity, density = 1025 } = params;
     if (
       !Array.isArray(bodies) ||
       !bodies.length ||
@@ -183,6 +237,41 @@ export class WakeBodySource implements Solver<WakeBodySourceParams> {
     this.bodies = bodies.map(bindBody).sort((a, b) => a.row - b.row);
     if (this.bodies.some((b, i, table) => i > 0 && table[i - 1]!.row === b.row))
       throw failure('List each dynamic rigid row at most once in the compact wake source.');
+    if (this.submergedField) {
+      const body = this.bodies[0]!,
+        [gx, gy, gz] = host.gravity,
+        gravity = Math.sqrt(gx * gx + gy * gy + gz * gz);
+      if (this.bodies.length !== 1 || !body.radiation || !(depth > 0) || !(density > 0) || !(gravity > 0))
+        throw failure(
+          'A submerged wake source takes one body with its radiation (displacing() of a body floating() gave radiation), and the wake’s positive depth and density.',
+        );
+      // The waterplane at the still draft: where the shape displaces its floating share, and how fast that grows.
+      const upright: [number, number, number, number] = [0, 0, 0, 1],
+        share = body.radiation.immersion * body.volume,
+        step = 1e-4 * body.extent;
+      let low = -body.extent,
+        high = body.extent;
+      for (let n = 0; n < 50; n++) {
+        const mid = (low + high) / 2;
+        if (this.displaced(body, mid, upright) < share) low = mid;
+        else high = mid;
+      }
+      const area =
+          (this.displaced(body, high + step, upright) - this.displaced(body, high - step, upright)) / (2 * step),
+        found = wakeSourceDepth(area, body.radiation.heave, {
+          density,
+          gravity,
+          depth,
+          cellSize,
+          length: Math.max(cells[0], cells[1]) * cellSize,
+          step: 1 / rateOf(0),
+        });
+      if (!(found !== undefined && found > 0 && Number.isFinite(found)))
+        throw failure(
+          'The body’s radiation has no heave damping to place its wake source by; give floating() radiation.',
+        );
+      this.depth = found;
+    }
     this.host = host;
     this.elevation = elevation;
     const count = this.bodies.length;
@@ -192,7 +281,9 @@ export class WakeBodySource implements Solver<WakeBodySourceParams> {
     this.trialSources = new Float64Array(count * WAKE_SOURCE_WORDS);
     this.measure(host.port(BODIES_FIELD.name), host.cell);
     this.history = host.allocate(`${this.id}.displacement`, count * F64, 'f64', 1);
-    this.sources = host.allocate(this.sourceField.name, count * WAKE_SOURCE_WORDS * F64, 'f64', WAKE_SOURCE_LAYOUT);
+    this.sources = this.submergedField
+      ? host.allocate(this.submergedField.name, count * WAKE_SOURCE_WORDS * F64, 'f64', SUBMERGED_WAKE_LAYOUT)
+      : host.allocate(this.sourceField.name, count * WAKE_SOURCE_WORDS * F64, 'f64', WAKE_SOURCE_LAYOUT);
     this.words(this.history).set(this.trialVolume);
   }
 
@@ -205,7 +296,9 @@ export class WakeBodySource implements Solver<WakeBodySourceParams> {
   }
 
   exportPorts(tick: number): readonly Port[] {
-    return [{ field: this.sourceField.name, region: this.sources, tick, cell: this.host.cell }];
+    return [
+      { field: (this.submergedField ?? this.sourceField).name, region: this.sources, tick, cell: this.host.cell },
+    ];
   }
 
   importPorts(): void {}
@@ -290,10 +383,11 @@ export class WakeBodySource implements Solver<WakeBodySourceParams> {
       if (!Number.isFinite(change))
         throw failure('Keep accepted compact body displacement and its signed change finite.');
       if (change === 0) continue;
-      const radius = Math.max(this.dx, body.extent);
+      // A submerged row is x, z, radius, depth band and volume: one cell wide, its spread is the band's.
+      const radius = this.submergedField ? this.dx : Math.max(this.dx, body.extent);
       if (x - radius < this.x0 || x + radius > this.x1 || z - radius < this.z0 || z + radius > this.z1)
         throw failure('Include the full changing body source disc in the receiving wake grid.');
-      this.trialSources.set([x, z, radius, 0, change], index * WAKE_SOURCE_WORDS);
+      this.trialSources.set([x, z, radius, this.submergedField ? 1 : 0, change], index * WAKE_SOURCE_WORDS);
     }
   }
 

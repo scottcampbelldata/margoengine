@@ -20419,6 +20419,36 @@ Margo's own: the sections cut across each of the two horizontal principal axes o
 43 and eq. 46 for a section with no bilge radius; the moment held at the end-of-step rate with its coefficient frozen;
 the scaling by the wet share; the flume's two-dimensional wave share given back in the test as a computed linear moment.
 
+## SEA-12 two floating bodies through the wake (`bodyWakes`, `wakeSourceDepth`, KB-LOADS-OWNWAKE1, 2026-11-28)
+
+Margo's own design from these public sources; no engine's or library's source was read. Taken from the literature
+as known; no new search of rival methods for wave interaction between several bodies was made for this piece.
+
+- M. D. Haskind, *The exciting forces and wetting of ships in waves* (in Russian), Izvestiya Akademii Nauk SSSR,
+  Otdelenie Tekhnicheskikh Nauk 7 (1957) 65-79; English: David Taylor Model Basin Translation 307 (1962): the force a
+  wave puts on a fixed body follows from the wave the body makes when it moves.
+- J. N. Newman, *The exciting forces on fixed bodies in waves*, Journal of Ship Research 6 (3) (1962) 10-17: the same
+  relation in three dimensions, and the damping of a body from its exciting force.
+- J. Falnes, *Ocean Waves and Oscillating Systems* (Cambridge University Press, 2002), ch. 5,
+  <https://doi.org/10.1017/CBO9780511754630>: for a body symmetric about a vertical axis the heave radiation
+  resistance is k |X|^2 / (4 rho g c_g) for exciting force X a metre of wave, c_g the group speed at the water's
+  depth; used with the long-wave force rho g A G for the wake's wave damping.
+- A. Hulme, *The wave forces acting on a floating hemisphere undergoing forced periodic oscillations*, Journal of
+  Fluid Mechanics 121 (1982) 443-463, <https://doi.org/10.1017/S0022112082001980>: a floating hemisphere's heave
+  damping against k r, the size of what a surface source overstates at k r near 1.
+- E. O. Tuck, D. C. Scullen and L. Lazauskas, *Ship-wave patterns in the spirit of Michell* (2000), eq. 4: a source
+  under the surface reaches it smaller by e^(k y); already the wake's submerged-source transfer, used here for the
+  body's displaced water.
+- W. E. Cummins, *The impulse response function and ship motions*, Schiffstechnik 9 (1962) 101-109: the radiation
+  kernel whose resonances give the body's damping B(omega).
+- M. B. Kramer et al., *Highly accurate experimental heave decay tests with a floating sphere*, Energies 14 (2)
+  (2021) 269, <https://doi.org/10.3390/en14020269>: the sphere the two-body test uses (already credited for the
+  heave validation).
+
+Decisions: one wake a body rather than one field, because a field cannot tell a body's waves from its neighbours';
+the source's depth from the body's own damping rather than a fixed draft, so the bound holds for any shape
+`floating` panels; the reading through the source's own kernel so the trade is reciprocal on the grid.
+
 ## SEA-12 the carried water's rate terms (`LoadSolver`, KB-LOADS-ADDEDRATE1, 2026-11-28)
 
 Margo's own design from these public sources; no engine's or library's source was read.

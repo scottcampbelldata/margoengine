@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Physics } from '../../dist/index.js';
 import { displacing, floating, LoadSolver } from '../../dist/loads.js';
-import { WakeBodySource, WakeSolver } from '../../dist/sea.js';
+import { bodyWakes, WakeBodySource, WakeSolver } from '../../dist/sea.js';
 import { BODIES_FIELD, PhysicsWorld, RigidSolver, worldMemory } from '../../dist/world.js';
 
 await Physics.load();
@@ -132,4 +132,140 @@ test("SEA-12 a second floating body rides the first one's wake", async () => {
     `heave rate ${swing} m/s on the wake, ${still} without`,
   );
   for (const s of [fed, quiet]) s.physics[Symbol.dispose]();
+});
+
+// Two bodies that both make waves and both ride them (KB-LOADS-OWNWAKE1): `bodyWakes` gives each its own wake, and each
+// reads the sea with the other's wake and without its own.
+const pot = (y) => {
+    // The work buoyancy does on a sphere from far above the water down to height y, J: rho g times the integral of the cap.
+    const h = Math.max(0, Math.min(2 * R, R - y));
+    return (RHO * G * Math.PI * (R * h ** 3 - h ** 4 / 4)) / 3;
+  },
+  /** Spheres a metre apart at the heights given; `wakes` gives each its own wake and the sea without it. */
+  fleet = async (heights, { wakes: fed = true, sponge = 0, radiation = 'fast' } = {}) => {
+    const world = new PhysicsWorld({ rate: { num: RATE, den: 1 }, memory: worldMemory(false), gravity: [0, -G, 0] }),
+      physics = new Physics(null, { arena: world.arena, fixedTimestep: 1 / RATE, gravity: [0, -G, 0] }),
+      spheres = heights.map((y, i) =>
+        physics.addBody(null, {
+          position: [at + i, y, at],
+          colliders: { shape: 'sphere', radius: R, density: RHO / 2 },
+          linearDamping: 0,
+          angularDamping: 0,
+        }),
+      ),
+      water = {
+        medium: 'water',
+        get cell() {
+          return world.fields.port(BODIES_FIELD.name).cell;
+        },
+        sample: () => ({ velocity: [0, 0, 0], density: RHO, temperature: 288 }),
+      },
+      sea = { density: RHO, elevation: () => 0, water },
+      bodies = await floating(physics, spheres, { sea, gravity: G, radiation }),
+      loads = new LoadSolver();
+    world.add(new RigidSolver(), { physics });
+    const made = fed
+      ? bodyWakes(world, displacing(bodies), { sea, wake: { ...grid, density: RHO, depth: 2, sponge } })
+      : undefined;
+    world.add(loads, { sea, bodies: made ? bodies.map((b, i) => ({ ...b, sea: made.sea(i) })) : bodies });
+    world.couple([...(made?.ids ?? []), loads.id, 'rigid'], 'staggered');
+    return { world, physics, spheres, wakes: made };
+  },
+  energy = (spheres) =>
+    spheres.reduce(
+      (sum, s) =>
+        sum +
+        0.5 * s.mass * s.linearVelocity.reduce((q, v) => q + v * v, 0) +
+        s.mass * G * s.position[1] +
+        pot(s.position[1]),
+      0,
+    );
+
+test('SEA-12 a body with its own wake does not ride it: its motion is the motion it has with no wake (KB-LOADS-OWNWAKE1)', async () => {
+  const fed = await fleet([0.03]),
+    alone = await fleet([0.03], { wakes: false }),
+    depth = fed.wakes.sources[0].submergedSource.depths[1],
+    start = cap(0.03),
+    volumes = [start];
+  // Its displaced water enters the wake from under the surface, at the depth its own radiation sets: the panel damping
+  // of a half-sunk sphere follows e^(-2 k d) with d near 1.2 radii over the waves it makes, and the step flattens its peak (measured here 1.33).
+  assert.ok(depth > 1.15 * R && depth < 1.5 * R, `the source sits ${depth / R} radii down`);
+  for (let frame = 1; frame <= 90; frame++) {
+    fed.world.advance(frame);
+    alone.world.advance(frame);
+    assert.deepEqual(fed.spheres[0].position, alone.spheres[0].position, `frame ${frame}`);
+    volumes.push(cap(fed.spheres[0].position[1]));
+    // The wake holds the volume the sphere has displaced since its first pose, as of the pose one step back (staggered).
+    const held = fed.wakes.wakes[0].heights().reduce((sum, h) => sum + h, 0) * area;
+    assert.ok(
+      Math.abs(held - (volumes[frame - 1] - start)) <= 2e-9,
+      `frame ${frame}: the wake holds ${held} m^3, the sphere displaced ${volumes[frame - 1] - start}`,
+    );
+  }
+  // The wave is drawn and leaves: the summed surface a metre off has moved.
+  assert.ok(Math.abs(fed.wakes.sample(at + 1, at).height) > 1e-6, 'the wave has reached 1 m');
+  for (const s of [fed, alone]) s.physics[Symbol.dispose]();
+});
+
+test('SEA-12 two floating bodies rock each other through their wakes: volume kept, no energy gained', async () => {
+  // A basin with no absorbing border, so no wave leaves: whatever energy the trade made would stay and show.
+  const both = await fleet([0.03, 0]),
+    alone = await fleet([0.03, 0], { wakes: false }),
+    still = await fleet([0, 0], { wakes: false }),
+    [first, second] = both.spheres,
+    start = energy(both.spheres),
+    rest = energy(still.spheres),
+    immersed = (i) => cap(both.spheres[i].position[1]),
+    first0 = [immersed(0), immersed(1)],
+    before = [...first0];
+  let rocked = 0,
+    answered = 0,
+    highest = -Infinity;
+  for (let frame = 1; frame <= 480; frame++) {
+    both.world.advance(frame);
+    alone.world.advance(frame);
+    for (let i = 0; i < 2; i++) {
+      // Each wake holds what its own body has displaced under the still sea, as of the pose one step back (the
+      // source reads the pose the rigid port publishes, float32: 1e-7 of the radius over a 0.07 m^2 waterplane).
+      const held = both.wakes.wakes[i].heights().reduce((sum, h) => sum + h, 0) * area;
+      assert.ok(
+        Math.abs(held - (before[i] - first0[i])) <= 2e-9,
+        `frame ${frame}, body ${i}: its wake holds ${held} m^3, it displaced ${before[i] - first0[i]}`,
+      );
+      before[i] = immersed(i);
+    }
+    rocked = Math.max(rocked, Math.abs(second.position[1]));
+    answered = Math.max(answered, Math.abs(first.position[1] - alone.spheres[0].position[1]));
+    highest = Math.max(highest, energy(both.spheres));
+  }
+  // The sphere let go 3 cm high rocks the one at rest a metre off by millimetres (2.5 mm measured), and that one's
+  // waves come back to the first (0.35 mm off its motion alone): both ways.
+  assert.ok(rocked > 1e-3 && rocked < 0.03, `the second sphere heaves ${rocked} m`);
+  assert.ok(answered > 1e-4 && answered < rocked, `the first sphere is moved ${answered} m by the second's waves`);
+  assert.ok(Math.abs(alone.spheres[1].position[1]) < 1e-6, 'with no wake the second sphere stays at rest');
+  // The two bodies never hold more energy than they were let go with, and most of it has gone to their radiation.
+  assert.ok(highest <= start, `the pair's energy reached ${highest - rest} J of the ${start - rest} J it began with`);
+  assert.ok(energy(both.spheres) - rest < 0.05 * (start - rest), 'the motion has decayed');
+  // The same run again, and from a snapshot, gives the same state.
+  const again = await fleet([0.03, 0]);
+  for (let frame = 1; frame <= 240; frame++) again.world.advance(frame);
+  const saved = again.world.takeSnapshot();
+  for (let frame = 241; frame <= 480; frame++) again.world.advance(frame);
+  assert.equal(again.world.hash(), both.world.hash());
+  again.world.restoreSnapshot(saved.bytes);
+  for (let frame = 241; frame <= 480; frame++) again.world.advance(frame);
+  assert.equal(again.world.hash(), both.world.hash());
+  for (const s of [both, alone, still, again]) s.physics[Symbol.dispose]();
+});
+
+test('SEA-12 body wakes refuse a body with no radiation, and a body takes only water of the density of its solver sea', async () => {
+  await assert.rejects(fleet([0.03], { radiation: 'none' }), { code: 'state', message: /radiation/ });
+  const { world, physics, spheres } = await fleet([0], { wakes: false }),
+    sea = { density: RHO, elevation: () => 0, water: { medium: 'water', cell: [0, 0, 0], sample: () => ({}) } },
+    bodies = await floating(physics, spheres, { sea, radiation: 'none' });
+  assert.throws(
+    () => world.add(new LoadSolver('other'), { sea, bodies: [{ ...bodies[0], sea: { ...sea, density: 1025 } }] }),
+    { message: /density/ },
+  );
+  physics[Symbol.dispose]();
 });

@@ -7,6 +7,26 @@ import { Vec3 } from "@margoengine/core";
 import { Quat } from "@margoengine/math";
 import { FlowCell, FlowField, HydrometeorSample, Precipitation, SeaSource, SeaSurface, SeaSurfaceSample, SeaWater, WaveSpectrumField, WaveSpectrumSample } from "@margoengine/math/fields";
 
+export interface BodyWakeSea {
+    elevation(x: number, z: number, t: number): number;
+}
+
+export interface BodyWakes<Sea extends BodyWakeSea> {
+    readonly sources: readonly WakeBodySource[];
+    readonly wakes: readonly WakeSolver[];
+    readonly ids: readonly string[];
+    readonly grid: WakeSolver['grid'];
+    sea(index: number): Sea;
+    sample(x: number, z: number, out?: WakeSample): WakeSample;
+    heights(): Float64Array;
+}
+
+export interface BodyWakesOptions<Sea extends BodyWakeSea> {
+    readonly sea: Sea;
+    readonly wake?: Omit<WakeParams, 'sources' | 'initial'>;
+    readonly id?: string;
+}
+
 export const SUBMERGED_WAKE_LAYOUT = 1;
 
 export const SUBMERGED_WAKE_WORDS = 5;
@@ -63,8 +83,9 @@ export const WAKE_SOURCE_WORDS = 5;
 export class WakeBodySource implements Solver<WakeBodySourceParams> {
     readonly id: string;
     readonly sourceField: FieldDescriptor;
-    constructor(id?: string);
+    constructor(id?: string, submerged?: boolean);
     describe(): SolverDescription;
+    get submergedSource(): SubmergedWakeSource;
     init(host: SolverHost, params: WakeBodySourceParams): void;
     step({ tick, level, inputs, cell }: StepContext): void;
     exportPorts(tick: number): readonly Port[];
@@ -76,6 +97,8 @@ export class WakeBodySource implements Solver<WakeBodySourceParams> {
 export interface WakeBodySourceParams {
     readonly bodies: readonly WakeDisplacementBody[];
     readonly grid: Pick<WakeParams, 'cells' | 'cellSize' | 'centre'>;
+    readonly depth?: number;
+    readonly density?: number;
     readonly elevation?: (x: number, z: number, time: number) => number;
 }
 
@@ -92,6 +115,16 @@ export interface WakeDisplacementBody {
         readonly mesh: HullMesh;
     };
     readonly centre?: Vec3;
+    readonly radiation?: {
+        readonly immersion: number;
+        readonly heave: readonly WakeHeaveResonance[];
+    };
+}
+
+export interface WakeHeaveResonance {
+    readonly frequency: number;
+    readonly decayRate: number;
+    readonly strength: number;
 }
 
 export interface WakeHullMaskGrid extends Pick<QuayPotentialGrid, 'cells' | 'cellSize' | 'depths' | 'wet'> {
@@ -211,7 +244,8 @@ export interface WakeSample {
 
 export class WakeSolver implements Solver<WakeParams> {
     readonly breakingField?: FieldDescriptor;
-    constructor(id?: string, sourceField?: FieldDescriptor, submergedSource?: SubmergedWakeSource, breaking?: WakeBreakingOptions, parcels?: WakeParcelExchange);
+    readonly heightField: FieldDescriptor;
+    constructor(id?: string, sourceField?: FieldDescriptor, submergedSource?: SubmergedWakeSource, breaking?: WakeBreakingOptions, parcels?: WakeParcelExchange, heightField?: FieldDescriptor);
     static load(options?: {
         readonly id?: string;
         readonly sourceField?: FieldDescriptor;
@@ -238,6 +272,8 @@ export class WakeSolver implements Solver<WakeParams> {
         readonly transforms: number;
     };
     sample(x: number, z: number, out?: WakeSample): WakeSample;
+    submergedKernel(band: number): Float64Array;
+    kernelHeight(x: number, z: number, kernel: Float64Array): number;
     get grid(): {
         cells: [number, number];
         cellSize: number;
@@ -253,11 +289,24 @@ export class WakeSolver implements Solver<WakeParams> {
 
 export function bakeWakeHullMask(mesh: HullMesh, grid: WakeHullMaskGrid, transform?: ArrayLike<number>): Uint8Array;
 
+export function bodyWakes<Sea extends BodyWakeSea>(world: {
+    add(solver: Solver<never>, params: never): unknown;
+}, bodies: readonly WakeDisplacementBody[], options: BodyWakesOptions<Sea>): BodyWakes<Sea>;
+
 export function wakeRainEquivalentDrop(x: number, z: number, { rate, impactRate, energyFlux }: Pick<HydrometeorSample, 'rate' | 'impactRate' | 'energyFlux'>): WakeRainDrop | undefined;
 
 export function wakeRainSource(drop: WakeRainDrop, grid: WakeRainGrid, dt: number, water?: WakeRainWater): SeaSource;
 
 export function wakeRainSources({ precipitation, impacts, grid, dt, water, cell, metresPerCell }: WakeRainSourcesOptions): (midpoint: number) => readonly SeaSource[];
+
+export function wakeSourceDepth(area: number, heave: readonly WakeHeaveResonance[], water: {
+    density: number;
+    gravity: number;
+    depth: number;
+    cellSize: number;
+    length: number;
+    step: number;
+}): number | undefined;
 
 // Not exported from this entry, but used by the exports above:
 

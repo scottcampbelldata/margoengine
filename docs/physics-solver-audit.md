@@ -2781,6 +2781,25 @@ oscillating-flow coefficients cover cylinders, not spheres at these numbers) and
 bobs; the gain is a few percent of the drop height on a 15 cm drop, which no shot shows. `docs/limits.md` (the floating
 row) carries the numbers.
 
+**2026-11-28 two floating bodies through the wake (Claude laptop, P12 point 4; KB-LOADS-OWNWAKE1 fixed).** `bodyWakes`
+gives each floating body its own `WakeBodySource` and `WakeSolver`, and `LoadBody.sea` lets a body read the sea with
+the others' wakes and without its own. Keeping the wakes apart was not enough: with the displaced water heaped on the
+surface, two of Kramer's spheres a metre apart in a basin with no absorbing border reached 16 times their starting
+energy in 10 s, because a surface source makes about three times the wave of a body as wide as the wave is long
+(k r = 1.05 at the sphere's heave period) and a wave read at a point pushes it as much too hard. What holds: the
+water enters each wake from under the surface, at the least depth where the wake's wave damping
+rho g k A^2 G^2 / (4 c_g) stays under the body's own panel damping at every wave number of the grid (the sphere's
+limit follows e^(-k d) with d between 0.17 and 0.19 m from k = 1.2 to 6 1/m, so one depth fits the whole band), and
+the body reads the other wakes through the same kernel, the exact adjoint of its source on the grid. Two more causes
+found by measuring the closed basin's energy over 60 s: a source measured against the water the body reads (so a
+body riding a neighbour's wave makes none) makes scattered waves nothing pays for, so the source is measured against
+the sea without the wakes; and the loads step each radiation resonance by backward Euler, which flattens its peak (a
+fifth for the sphere's main one at 60 steps a second), so the bound uses the lesser of the kernel's damping and its
+damping as stepped (depth 0.187 to 0.199 m). Then the summed surface's potential energy stays between 0.25 and 0.52 of
+the start energy over 60 s, as it does when no body reads a wake (0.27 to 0.49); it reached 0.9 before. Not done:
+sway, surge, roll and pitch do not feed the wake, a body does not scatter, and the shared surface source is as it was
+(`docs/limits.md`). Sources in `docs/clean-room.md`.
+
 ### SEA-03 Nonlinear and rogue waves (`@margoengine/physics/rogue`, commits 47be5f699, 116edc307), owner Codex: REOPENED
 
 **Checked.** Read `packages/physics/src/rogue/index.ts` (1068 lines) and `groups.ts` (278 lines), plus the row in `docs/physics-solvers.md`, `docs/limits.md`, and the audit rows. Commits since the audit (2026-11-25) are only 47be5f699 and 116edc307 (three sisters); nothing touches a dynamic or high-order spectral tier. Tests run under run-with-timeout: `packages/physics/tests/rogue.test.js` 9 pass / 0 fail; `packages/physics/tests/sisters.test.js` 3 pass / 0 fail. There is no `tests/coupling` file for it, and no GPU or browser test.

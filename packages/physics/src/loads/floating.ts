@@ -191,6 +191,14 @@ export interface DisplacingBody {
   readonly row: number;
   readonly shape: { readonly sphere: number } | { readonly mesh: { vertices: Float64Array; indices: Uint32Array } };
   readonly centre: [number, number, number];
+  /**
+   * The body's heave radiation at its still draft (a body `floating` gave radiation): the fraction of the shape under
+   * water and the radiation kernel's resonances along the vertical, from which the wake source sizes its disc.
+   */
+  readonly radiation?: {
+    readonly immersion: number;
+    readonly heave: { frequency: number; decayRate: number; strength: number }[];
+  };
 }
 
 /**
@@ -201,6 +209,26 @@ export interface DisplacingBody {
  */
 export function displacing(bodies: readonly LoadBody[]): DisplacingBody[] {
   return bodies.map((body) => {
+    const profile = body.coupledRadiation;
+    return {
+      ...displacement(body),
+      ...(profile && {
+        radiation: {
+          immersion: profile.immersion,
+          // Heave is the second motion: each rank-one mode's share along it.
+          heave: profile.resonances.map(({ frequency, decayRate, strength, direction }) => ({
+            frequency,
+            decayRate,
+            strength: strength * direction[1] * direction[1],
+          })),
+        },
+      }),
+    };
+  });
+}
+
+function displacement(body: LoadBody): DisplacingBody {
+  {
     const shape = body.shape,
       centre: Vec3 = body.centre ? [body.centre[0], body.centre[1], body.centre[2]] : [0, 0, 0],
       q: Quat = body.rotation ? unit([...body.rotation] as Quat) : [0, 0, 0, 1];
@@ -227,7 +255,7 @@ export function displacing(bodies: readonly LoadBody[]): DisplacingBody[] {
       };
     }
     throw invalidLoad('An ellipsoid has no displacement mesh here; pass the body a closed mesh shape.');
-  });
+  }
 }
 
 /** One collider row (or compound child) as a load body, its pose in the body's frame. */

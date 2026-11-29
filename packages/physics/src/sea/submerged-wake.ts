@@ -186,6 +186,26 @@ export class ProjectedWakeSource {
     this.spectrum = new Float64Array(2 * modes.length);
   }
 
+  /**
+   * How a unit of volume from depth band `band` lands on the surface: weights over the grid summing to 1, centred on
+   * cell (0, 0) and wrapping, x fastest. The band's transfer as the surface sees it.
+   */
+  kernel(band: number, fft: WakeFft): Float64Array {
+    const transfer = this.transfers[band];
+    if (!transfer)
+      throw new MargoError('state', `There is no submerged wake band ${band}; pass 0 to ${this.transfers.length - 1}.`);
+    const out = new Float64Array(this.flux.length);
+    this.flux.fill(0);
+    this.flux[0] = 1;
+    fft.forward(this.flux, this.spectrum);
+    for (let i = 0; i < transfer.length; i++) {
+      this.spectrum[2 * i]! *= transfer[i]!;
+      this.spectrum[2 * i + 1]! *= transfer[i]!;
+    }
+    fft.inverse(this.spectrum, out);
+    return out;
+  }
+
   add(rows: Float64Array, fft: WakeFft, heightSpectrum: Float64Array): void {
     this.active.fill(0);
     this.rows = this.bands = 0;

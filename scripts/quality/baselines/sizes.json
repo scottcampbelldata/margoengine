@@ -15644,6 +15644,12 @@
     },
     {
       "date": "2026-11-28",
+      "commit": "sea12-body-wakes",
+      "reason": "@margoengine/physics/sea 24,911 to 26,919 B gzip (before from its recorded ceiling, after measured on this tree), ceiling 25,659 to 27,727 B: bodyWakes (one submerged WakeBodySource and WakeSolver a floating body, each body reading the sum less its own), wakeSourceDepth (the Haskind bound that places each source), the submerged mode of WakeBodySource and WakeSolver.submergedKernel / kernelHeight (the reciprocal read), the fix of KB-LOADS-OWNWAKE1. A split would put bodyWakes in an entry of its own that still loads WakeSolver and WakeBodySource, saving its users nothing. physics/loads 87,534 to 87,786 B, inside its ceiling.",
+      "grew": 1
+    },
+    {
+      "date": "2026-11-28",
       "commit": "sound02-native-room-pressure",
       "reason": "SOUND-02: room-sound 5350 to 9125 B gzip (ceiling 5606 to 9399), lava 9794 to 9846 B gzip (ceiling 9824 to 10142), lightning 9037 to 9092 B gzip (ceiling 9072 to 9365). Room sound gains coded input and derived-output handling, accepted-state staging and optional native barrier and work receipt support. A separate room entry would duplicate geometry and world-port bindings. The lava and lightning figures include the extra room pressure label in the existing shared worker pool. Another copy of the worker transport would cost more bytes. Each lazy acoustic variant measures 2,717 B raw and 1,393 B gzip. Core and Stage gain zero bytes.",
       "grew": 3
@@ -17323,7 +17329,7 @@
     "@margoengine/physics/room-sound": 9139,
     "@margoengine/physics/runoff": 7186,
     "@margoengine/physics/schooling": 5102,
-    "@margoengine/physics/sea": 25659,
+    "@margoengine/physics/sea": 27727,
     "@margoengine/physics/seakeeping": 54745,
     "@margoengine/physics/sediment": 8037,
     "@margoengine/physics/seismic": 8556,

@@ -1125,22 +1125,40 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   `tests/demo-source-data.test.js`); the rest need the same restore where the built page ships the file under a
   content hash, and the original data where Vite inlined it.
 
-### Open 2026-11-28: a floating body that reads the wake it feeds counts its own waves twice (KB-LOADS-OWNWAKE1, physics)
+### Fixed 2026-11-28: a floating body that reads the wake it feeds counts its own waves twice (KB-LOADS-OWNWAKE1, physics)
 
 - **Repro:** Kramer et al.'s sphere (0.15 m radius, 7.056 kg) let go 0.03 m high at 60 steps a second, `floating` with
   its default radiation, feeding a `WakeSolver` (96 by 96 cells of 0.05 m) through `WakeBodySource`, with the
   `LoadSolver`'s sea reading that wake back (`elevation: (x, z) => wake.sample(x, z).height`): its heave decays at
   1.20 1/s against 0.75 1/s without the wake, and its swings stop alternating (-0.027, 0.019, 0.017, 0.026 m). With
   `radiation: 'none'` the wake alone gives 0.58 1/s on that grid and 1.21 1/s on cells half the size.
-- **Cause:** the source heaps the displaced water on a disc under the body, and the body reads the surface at its
-  centre, so it floats on its own heap before the heap has spread: the radiation reaction a second time (the panel
-  method's memory already holds it), at a strength set by the grid. A spectral wake has no wall where the body is, and
-  one field cannot tell a body's own waves from its neighbours'.
-- **Until fixed:** give a body that feeds the wake a sea without it (a second `LoadSolver` for the bodies that ride
-  the wake, as `tests/coupling/loads-floating-wake.test.js` does); the wake is then drawn and felt by the others, and
-  the feeding body's energy goes to its radiation memory.
-- **To close:** each feeding body's own contribution kept apart (one wake a body, summed for the picture, each body
-  reading the sum less its own), about 5 agent hours with its test.
+- **Cause:** one field cannot tell a body's own waves from its neighbours', and the body's radiation memory (the panel
+  method's) already holds the push of its own. A second cause showed once each body had its own wake: the source heaped
+  the displaced water on the surface, which is right only for a body small against the wave. For a body as wide as the
+  wave is long (Kramer's sphere at its heave period, k r = 1.05) that wave is about three times too high, and so is the
+  push a body takes from a wave read at a point: two such spheres a metre apart in a basin with no absorbing border
+  reached 16 times the energy they were let go with in 10 s.
+- **Fix:** `bodyWakes` (`packages/physics/src/sea/body-wakes.ts`) gives each body its own `WakeBodySource` and
+  `WakeSolver`; the wakes summed are the picture, and each body's `LoadBody.sea` (new, `loads/solver.ts`) is the sea
+  with every other body's wake and without its own. Each body's water enters its wake from under the surface
+  (`WakeBodySource` made `submerged`, the wake's submerged-source transfer cosh(k (D - d)) / cosh(k D)) at the least
+  depth d for which the wake's wave damping rho g k A^2 G^2 / (4 c_g) (Haskind's relation with the long-wave push
+  rho g A) stays under the body's own radiation damping at every wave number of the grid; the source is measured
+  against the sea without the wakes (measured against the water the body reads, its scattered waves were paid for by
+  nothing)
+  (`sea/wake-source-depth.ts`; 1.33 radii for the sphere, whose panel damping follows e^(-2 k d) over the waves it
+  makes; the damping taken is the lesser of the kernel's and the kernel's as the loads step it, since backward Euler
+  flattens each resonance's peak, by a fifth for the sphere's main one at 60 steps a second, and a wake fed by the
+  unstepped peak tripled its energy in a closed basin in a minute), and the body reads the other wakes through the
+  same footprint (`WakeSolver.submergedKernel`, `kernelHeight`), so the wave a motion makes and the push a wave gives that motion are one strength. A `WakeSolver`
+  takes the name of its height field (sixth constructor argument), so several stand in one world.
+- **Regression:** `packages/physics/tests/coupling/loads-floating-wake.test.js`: a sphere with its own wake moves bit
+  for bit as with no wake; two spheres a metre apart rock each other both ways, each wake holds its body's displaced
+  volume to 2e-9 m³, and in a basin with no absorbing border the pair never holds more energy than it began with; the
+  run repeats and restores to the same hash.
+- **Left as limits (`docs/limits.md`, the floating row):** heave feeds the wake; sway, surge, roll and pitch radiation
+  and a body's scattering of a neighbour's wave do not. One shared wake fed through the surface `WakeBodySource` is
+  still for bodies that do not read it.
 
 ### Fixed 2026-11-28: a floating body's carried water swapped energy with it as its draft changed (KB-LOADS-ADDEDRATE1, physics)
 

@@ -145,6 +145,12 @@ export interface LoadBody {
   readonly pressureModel?: 'compact' | 'surface';
   /** The wind's drag coefficient on its emerged area. The default follows Reynolds number and shape. */
   readonly windage?: number;
+  /**
+   * The water this body floats in, when it is not the solver's `sea` (default the solver's): a body that feeds a wake
+   * reads the sea without its own waves (`bodyWakes(...).sea(row, sea)`, `@margoengine/physics/sea`), since its
+   * radiation already holds their push on it. Of the solver sea's density.
+   */
+  readonly sea?: LoadWater;
 }
 
 /** A member: a slender cylinder from `from` to `to` (in its body's frame, or the world's when it is on no body). */
@@ -210,6 +216,8 @@ export interface LoadParams {
 
 interface BodyRuntime {
   readonly spec: LoadBody;
+  /** The water the body reads: its own `sea`, or the solver's. */
+  readonly sea: LocatedWater;
   readonly axes: Vec3;
   /** The shape's axes in the body's frame (rows). */
   readonly frame: [Vec3, Vec3, Vec3];
@@ -406,7 +414,9 @@ export class LoadSolver implements Solver<LoadParams> {
   private level: RateLevel = 0;
   private g = 9.81;
   private nu = SEA_WATER_VISCOSITY;
+  /** The water of the body being loaded; the solver's own (`shared`) between bodies and for members. */
   private sea!: LocatedWater;
+  private shared!: LocatedWater;
   private flows: readonly FlowField[] = [];
   private wind: Wind | undefined;
   private bodies: BodyRuntime[] = [];
@@ -505,7 +515,7 @@ export class LoadSolver implements Solver<LoadParams> {
     this.g = gravityMagnitude(host.gravity ?? DEFAULT_GRAVITY);
     this.cellSize = cellSize;
     const offsetOf = (cell: FlowCell) => this.offsetOf(cell);
-    this.sea = localSea(sea, offsetOf);
+    this.sea = this.shared = localSea(sea, offsetOf);
     this.flows = flows.map((flow) => localFlow(flow, offsetOf));
     this.wind = wind && localFlow(wind, offsetOf);
     this.nu = viscosity;
@@ -576,7 +586,21 @@ export class LoadSolver implements Solver<LoadParams> {
         radiationWords += 3;
         return prepared;
       });
-      return this.prepare(spec, modes, resonances, coupled);
+      const own = spec.sea;
+      if (own !== undefined) {
+        if (
+          typeof own?.elevation !== 'function' ||
+          typeof own.water?.sample !== 'function' ||
+          own.density !== sea.density
+        )
+          throw invalidLoad(
+            "Invalid water for a body; pass its sea as {elevation, water, density} of the solver sea's density, or leave it out.",
+          );
+        this.sea = localSea(own, offsetOf);
+      }
+      const prepared = this.prepare(spec, modes, resonances, coupled);
+      this.sea = this.shared;
+      return prepared;
     });
     this.hasCoupledRadiation = this.bodies.some((body) => body.coupledRadiation !== undefined);
     for (const m of members) {
@@ -839,6 +863,7 @@ export class LoadSolver implements Solver<LoadParams> {
     });
     return {
       spec,
+      sea: this.sea,
       axes,
       frame,
       centre,
@@ -938,8 +963,10 @@ export class LoadSolver implements Solver<LoadParams> {
         if (carried) carried[2 * index] = 0;
         continue;
       }
+      this.sea = b.sea;
       this.loadBody(b, bodies, at, t, dt, rho, history, carried, 2 * index);
     }
+    this.sea = this.shared;
     this.members.forEach((m, index) => this.loadMember(m, index, bodies, t, dt, rho, wakes, wakeMotion));
     const late: LoadImpulse[] = [];
     if (bodies && this.impulses.length) this.push(context.tick * dt, dt, bodies, late);
@@ -1327,6 +1354,7 @@ export class LoadSolver implements Solver<LoadParams> {
       const at = b.spec.row * BODY_WORDS;
       if (b.spec.pressureModel === 'surface' || at + BODY_WORDS > bodies.length || bodies[at + 23] !== 1) continue;
       if (!(bodies[at + 16]! > 0)) continue;
+      this.sea = b.sea;
       const pose = this.poseOf(b, bodies, at, t, dt);
       if (!pose) continue;
       b.pose = pose;
@@ -1365,6 +1393,7 @@ export class LoadSolver implements Solver<LoadParams> {
         }
       }
     }
+    this.sea = this.shared;
     this.hydroRows = rows;
     if (rows === 0) return;
     const kernel = this.native!.kernel,
@@ -1934,15 +1963,7 @@ export class LoadSolver implements Solver<LoadParams> {
       if (!l.active) return;
       if (submerged || waterline) {
         b.outline ??= b.mesh ?? analyticOutline(b.axes, b.frame, b.capsule);
-        drawWetted(
-          out,
-          b.outline,
-          l.centre,
-          l.rotation,
-          (x, z) => this.sea.elevation(x, z, l.time),
-          submerged,
-          waterline,
-        );
+        drawWetted(out, b.outline, l.centre, l.rotation, (x, z) => b.sea.elevation(x, z, l.time), submerged, waterline);
       }
       if (!(l.submerged > 0)) return;
       const load = this.bodyLoad(index),
