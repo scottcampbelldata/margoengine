@@ -1439,8 +1439,9 @@ function LoadingBar() {
 
 Physics is a separate entry, so an app without it never loads a solver. Import it from `@margoengine/react/physics`:
 `Physics`, `RigidBody`, the colliders (`CuboidCollider`, `BallCollider`, `CapsuleCollider`, `CylinderCollider`,
-`ConeCollider`, `ConvexHullCollider`, `TrimeshCollider`, `HeightfieldCollider`), `useJoint`, `usePhysics`,
-`useBeforePhysicsStep` and `useAfterPhysicsStep`. `Physics` creates the world; each `RigidBody` owns the meshes inside
+`ConeCollider`, `ConvexHullCollider`, `TrimeshCollider`, `HeightfieldCollider`, the round ones and `MeshCollider`),
+`RigidBodyInstances`, `useJoint` and the typed joint hooks, `usePhysics`, `useBeforePhysicsStep`,
+`useAfterPhysicsStep` and `quaternionToEuler`. `Physics` creates the world; each `RigidBody` owns the meshes inside
 it. A complete example is in the [cookbook](../../docs/react-cookbook.md#physics). `usePhysics` works only inside
 `<Physics>`.
 
@@ -1470,6 +1471,122 @@ export function Crates() {
       <RigidBodyInstances instances={crates} onReady={(body, index) => index === 0 && body.applyImpulse([0, 5, 0])}>
         <BoxGeometry />
       </RigidBodyInstances>
+    </Physics>
+  </Canvas>;
+}
+```
+
+`colliderNodes` gives every body of `RigidBodyInstances` its own collider components in place of the fitted one, and its
+ref is the array of bodies by index.
+
+### Collision events
+
+`RigidBody` and every collider component take `onContactStart`, `onContactEnd`, `onIntersectionStart`,
+`onIntersectionEnd` and `onContactForce`. On a body they hear every collider of it; on a collider, only that collider.
+The payload is the world's event plus `target` (this side: `body`, `collider`, `mesh`), `other`, `flipped` (this side
+is the event's B side) and, on contact start and continue, `manifold` (the pair's contact manifold, read when asked).
+`onContactForce` gets the force in newtons, `totalForce`, `maxForceMagnitude` and `maxForceDirection`; a collider's
+`contactForceThreshold` holds weak pushes back. `onSleep` and `onWake` on a `RigidBody` fire after the step its sleep
+flag changes.
+
+```tsx
+import { Canvas, Mesh, BoxGeometry } from '@margoengine/react';
+import { Physics, RigidBody, CuboidCollider, BallCollider } from '@margoengine/react/physics';
+
+export function Thud() {
+  return <Canvas style={{ height: 300 }}>
+    <Physics>
+      <RigidBody type="fixed" colliders={false}>
+        <CuboidCollider args={[10, 0.5, 10]} position={[0, -0.5, 0]} />
+      </RigidBody>
+      <RigidBody position={[0, 3, 0]} onContactForce={(event) => console.log('pressed with', event.force, 'N')}
+        onSleep={() => console.log('at rest')}>
+        <Mesh><BoxGeometry /></Mesh>
+        <BallCollider args={[0.2]} position={[0, 0.6, 0]} sensor
+          onIntersectionStart={(event) => console.log('the top sensor met', event.other.body)} />
+      </RigidBody>
+    </Physics>
+  </Canvas>;
+}
+```
+
+### Colliders, MeshCollider and refs
+
+Besides the shapes above there are `RoundCuboidCollider` (`[halfX, halfY, halfZ, borderRadius]`),
+`RoundCylinderCollider` and `RoundConeCollider` (`[halfHeight, radius, borderRadius]`). `MeshCollider` fits the meshes of
+its own subtree as one collider, `type` 'cuboid' (default), 'ball', 'hull' or 'trimesh', inside a `RigidBody`; a model
+that loads later is fitted when it arrives. Every collider takes the collider settings (`friction`, `restitution`,
+`density`, `mass`, `sensor`, `collisionGroups`, `contactSkin` and the rest), `quaternion` in place of the Euler
+`rotation`, `name` (its mesh's name) and a ref that is the collider. A `RigidBody` takes the same settings for its
+automatic collider, `quaternion`, `name`, `includeInvisible` (fit hidden meshes too; default false) and a ref that is
+the body. `<Physics colliders>` sets the automatic collider of every body that leaves its own out (default 'cuboid').
+
+```tsx
+import { useRef } from 'react';
+import { Canvas, Mesh, BoxGeometry } from '@margoengine/react';
+import { Physics, RigidBody, MeshCollider, type PhysicsBody } from '@margoengine/react/physics';
+
+export function Kick() {
+  const crate = useRef<PhysicsBody>(null);
+  return <Canvas style={{ height: 300 }}>
+    <Physics colliders="hull">
+      <RigidBody ref={crate} colliders={false} friction={0.4} name="crate">
+        <MeshCollider type="ball" restitution={0.6}>
+          <Mesh onClick={() => crate.current?.applyImpulse([0, 4, 0])}><BoxGeometry /></Mesh>
+        </MeshCollider>
+      </RigidBody>
+    </Physics>
+  </Canvas>;
+}
+```
+
+### Joints
+
+`useJoint(bodyA, bodyB, options, { onBreak })` takes any joint of the world; `useFixedJoint`, `useSphericalJoint`,
+`useRevoluteJoint`, `usePrismaticJoint`, `useRopeJoint` and `useSpringJoint` take that joint's options without `type`.
+The bodies are the bodies themselves (from `onReady` kept in state) or the refs given to `<RigidBody ref>`; a body that
+is rebuilt is followed. `onBreak` hears the joint break under its `breakForce` or `breakTorque`.
+
+```tsx
+import { useRef } from 'react';
+import { Canvas } from '@margoengine/react';
+import { Physics, RigidBody, CuboidCollider, BallCollider, useRevoluteJoint, type PhysicsBody } from '@margoengine/react/physics';
+
+function Door() {
+  const frame = useRef<PhysicsBody>(null),
+    door = useRef<PhysicsBody>(null);
+  useRevoluteJoint(frame, door, { axis: [0, 1, 0], anchorB: [-0.5, 0, 0], breakTorque: 500 }, {
+    onBreak: () => console.log('the hinge gave way'),
+  });
+  return <>
+    <RigidBody ref={frame} type="fixed" colliders={false}><BallCollider args={[0.05]} /></RigidBody>
+    <RigidBody ref={door} position={[0.5, 0, 0]} colliders={false}><CuboidCollider args={[0.5, 1, 0.05]} /></RigidBody>
+  </>;
+}
+
+export function Hinge() {
+  return <Canvas style={{ height: 300 }}><Physics><Door /></Physics></Canvas>;
+}
+```
+
+### Stepping and debug lines
+
+`fixedTimestep` is seconds per step (default 1/60) or `'vary'`: one step per frame, as long as the frame, at most
+`maxSubsteps / 60` s, without interpolation. `updateLoop="independent"` lets a `frameloop="demand"` Canvas keep
+simulating while any body moves, asking for each next frame itself, and stop drawing when everything sleeps; the
+default `'follow'` steps only on the frames the Canvas draws. `solver` passes solver settings to `world.setSolver` (for
+example `allowedPenetration`, `contactHertz`), and `maxCcdSubsteps` the world's CCD passes. `debug` draws the world's
+colliders, joints and contacts as lines through `@margoengine/physics/debug-view` and `@margoengine/lines`; an object
+passes the view's options (`centerOfMass`, `width`, `onTop`, `world`, or a `sink` that takes the lines instead).
+
+```tsx
+import { Canvas, Mesh, BoxGeometry } from '@margoengine/react';
+import { Physics, RigidBody } from '@margoengine/react/physics';
+
+export function Inspect() {
+  return <Canvas frameloop="demand" style={{ height: 300 }}>
+    <Physics debug={{ centerOfMass: true }} updateLoop="independent" fixedTimestep="vary" solver={{ contactHertz: 45 }}>
+      <RigidBody position={[0, 2, 0]}><Mesh><BoxGeometry /></Mesh></RigidBody>
     </Physics>
   </Canvas>;
 }

@@ -6,6 +6,15 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-11-29: RigidBody dropped castShadow, receiveShadow and layers instead of passing them to its mesh (KB-REACT-RBMESHPROPS1, react)
+
+- **Repro:** `<RigidBody castShadow receiveShadow layers={2}><Mesh .../></RigidBody>`: the mesh neither casts nor
+  receives shadows and stays on the default layer.
+- **Cause:** `RigidBody` took the props for its own options and never passed them to the group and meshes it drives.
+- **Fix:** the three props reach the body's mesh as they do on a plain `Mesh`.
+- **Regression:** `packages/react/tests/physics-rival.test.js`, "RigidBody passes castShadow, receiveShadow and layers
+  to its mesh".
+
 ### Open 2026-11-29: ecs relation queries have no negated or optional pair terms and no wildcard over relations (KB-ECS-RELQUERY1, ecs relation-query)
 
 - **Repro:** "ships with a position that are docked nowhere" or "entities with any pair targeting `station`, whatever

@@ -4,12 +4,15 @@
 
 ```ts
 import { Geometry, Mesh, PbrMaterial, Vec3 } from "@margoengine/core";
-import { Physics } from "@margoengine/physics";
-import { ReactNode } from "react";
+import { ColliderSettings, KernelSolverOptions, Physics } from "@margoengine/physics";
+import { PhysicsDebugViewOptions } from "@margoengine/physics/debug-view";
+import { ReactNode, RefObject } from "react";
 
-export type AutomaticColliderMode = 'cuboid' | 'hull' | 'trimesh';
+export type AutomaticColliderMode = 'cuboid' | 'ball' | 'hull' | 'trimesh';
 
-export function BallCollider(_arg3: BallColliderProps): import("react").JSX.Element;
+export type AutomaticColliderSettings = Pick<ColliderSettings, (typeof automaticSettings)[number]>;
+
+export const BallCollider: import("react").ForwardRefExoticComponent<BallColliderProps & import("react").RefAttributes<PhysicsCollider>>;
 
 export interface BallColliderProps extends ColliderBaseProps {
     args: readonly [radius: number];
@@ -17,7 +20,7 @@ export interface BallColliderProps extends ColliderBaseProps {
 
 export { BodyOptions } from "@margoengine/physics";
 
-export function CapsuleCollider(_arg4: CapsuleColliderProps): import("react").JSX.Element;
+export const CapsuleCollider: import("react").ForwardRefExoticComponent<CapsuleColliderProps & import("react").RefAttributes<PhysicsCollider>>;
 
 export interface CapsuleColliderProps extends ColliderBaseProps {
     args: readonly [halfHeight: number, radius: number];
@@ -27,53 +30,108 @@ export { ColliderOptions } from "@margoengine/physics";
 
 export { CollisionEvent } from "@margoengine/physics";
 
-export function ConeCollider(_arg6: ConeColliderProps): import("react").JSX.Element;
+export const ConeCollider: import("react").ForwardRefExoticComponent<ConeColliderProps & import("react").RefAttributes<PhysicsCollider>>;
 
 export interface ConeColliderProps extends ColliderBaseProps {
     args: readonly [halfHeight: number, radius: number];
 }
 
-export function ConvexHullCollider(_arg7: ConvexHullColliderProps): import("react").JSX.Element;
+export { ContactForceEvent } from "@margoengine/physics";
+
+export { ContactManifold } from "@margoengine/physics";
+
+export const ConvexHullCollider: import("react").ForwardRefExoticComponent<ConvexHullColliderProps & import("react").RefAttributes<PhysicsCollider>>;
 
 export interface ConvexHullColliderProps extends ColliderBaseProps {
     args: readonly [points: ArrayLike<number>];
 }
 
-export function CuboidCollider(_arg2: CuboidColliderProps): import("react").JSX.Element;
+export const CuboidCollider: import("react").ForwardRefExoticComponent<CuboidColliderProps & import("react").RefAttributes<PhysicsCollider>>;
 
 export interface CuboidColliderProps extends ColliderBaseProps {
     args: Triple;
 }
 
-export function CylinderCollider(_arg5: CylinderColliderProps): import("react").JSX.Element;
+export const CylinderCollider: import("react").ForwardRefExoticComponent<CylinderColliderProps & import("react").RefAttributes<PhysicsCollider>>;
 
 export interface CylinderColliderProps extends ColliderBaseProps {
     args: readonly [halfHeight: number, radius: number];
 }
 
-export function HeightfieldCollider(_arg9: HeightfieldColliderProps): import("react").JSX.Element;
+export const HeightfieldCollider: import("react").ForwardRefExoticComponent<HeightfieldColliderProps & import("react").RefAttributes<PhysicsCollider>>;
 
 export interface HeightfieldColliderProps extends ColliderBaseProps {
     args: readonly [rows: number, columns: number, heights: ArrayLike<number>, scale: Triple];
 }
 
+export type JointBody = PhysicsBody | null | undefined | RefObject<PhysicsBody | null>;
+
+export { JointBreakEvent } from "@margoengine/physics";
+
+export interface JointEvents {
+    onBreak?: (event: JointBreakEvent) => void;
+}
+
 export { JointOptions } from "@margoengine/physics";
+
+export const MeshCollider: import("react").ForwardRefExoticComponent<MeshColliderProps & import("react").RefAttributes<PhysicsCollider>>;
+
+export interface MeshColliderProps extends ColliderBaseProps {
+    type?: AutomaticColliderMode;
+    includeInvisible?: boolean;
+    children?: ReactNode;
+}
 
 export function Physics(_arg0: PhysicsProps): import("react").JSX.Element;
 
 export { PhysicsBody } from "@margoengine/physics";
 
+export { PhysicsCollider } from "@margoengine/physics";
+
+export interface PhysicsCollisionHandlers {
+    onContactStart?: (event: PhysicsCollisionPayload) => void;
+    onContactEnd?: (event: PhysicsCollisionPayload) => void;
+    onIntersectionStart?: (event: PhysicsCollisionPayload) => void;
+    onIntersectionEnd?: (event: PhysicsCollisionPayload) => void;
+    onContactForce?: (event: PhysicsContactForcePayload) => void;
+}
+
+export interface PhysicsCollisionPayload extends CollisionEvent {
+    target: PhysicsCollisionTarget;
+    other: PhysicsCollisionTarget;
+    flipped: boolean;
+    readonly manifold: ContactManifold | undefined;
+}
+
+export interface PhysicsCollisionTarget {
+    body: PhysicsBody;
+    collider: PhysicsCollider;
+    mesh: CollisionEvent['meshA'];
+}
+
+export interface PhysicsContactForcePayload extends ContactForceEvent {
+    target: PhysicsCollisionTarget;
+    other: PhysicsCollisionTarget;
+    flipped: boolean;
+}
+
 export { PhysicsJoint } from "@margoengine/physics";
 
 export { PhysicsOptions } from "@margoengine/physics";
 
-export interface PhysicsProps extends PhysicsOptions {
+export interface PhysicsProps extends Omit<PhysicsOptions, 'fixedTimestep'> {
     children?: ReactNode;
     onReady?: (physics: PhysicsWorld) => void;
     onError?: (error: unknown) => void;
+    fixedTimestep?: number | 'vary';
+    updateLoop?: 'follow' | 'independent';
+    debug?: boolean | PhysicsDebugViewOptions;
+    colliders?: AutomaticColliderMode | false;
+    solver?: KernelSolverOptions;
+    maxCcdSubsteps?: number;
 }
 
-export function RigidBody(_arg1: RigidBodyProps): import("react").JSX.Element;
+export const RigidBody: import("react").ForwardRefExoticComponent<RigidBodyProps & import("react").RefAttributes<PhysicsBody>>;
 
 export type RigidBodyColliders = ColliderOptions | readonly ColliderOptions[] | AutomaticColliderMode | false;
 
@@ -82,45 +140,83 @@ export interface RigidBodyInstance extends Omit<RigidBodyProps, 'children' | 'on
     color?: InstanceProps['color'];
 }
 
-export function RigidBodyInstances(_arg10: RigidBodyInstancesProps): import("react").JSX.Element;
+export const RigidBodyInstances: import("react").ForwardRefExoticComponent<RigidBodyInstancesProps & import("react").RefAttributes<(PhysicsBody | null)[]>>;
 
-export interface RigidBodyInstancesProps extends Omit<RigidBodyProps, 'children' | 'onReady' | 'position' | 'rotation' | 'scale'>, Pick<InstancesProps, 'limit' | 'geometry' | 'material'> {
+export interface RigidBodyInstancesProps extends Omit<RigidBodyProps, 'children' | 'onReady' | 'position' | 'rotation' | 'quaternion' | 'scale'>, Pick<InstancesProps, 'limit' | 'geometry' | 'material'> {
     instances: readonly RigidBodyInstance[];
     children?: ReactNode;
+    colliderNodes?: ReactNode;
     onReady?: (body: PhysicsBody, index: number) => void;
 }
 
-export interface RigidBodyProps extends Omit<BodyOptions, 'position' | 'rotation' | 'colliders'>, MeshProps {
+export interface RigidBodyProps extends Omit<BodyOptions, 'position' | 'rotation' | 'colliders'>, MeshProps, AutomaticColliderSettings, PhysicsCollisionHandlers {
     colliders?: RigidBodyColliders;
-    onContactStart?: (event: CollisionEvent) => void;
-    onContactEnd?: (event: CollisionEvent) => void;
-    onIntersectionStart?: (event: CollisionEvent) => void;
-    onIntersectionEnd?: (event: CollisionEvent) => void;
+    quaternion?: Quaternion;
+    includeInvisible?: boolean;
+    name?: string;
+    onSleep?: () => void;
+    onWake?: () => void;
     onReady?: (body: PhysicsBody) => void;
     onError?: (error: unknown) => void;
 }
 
-export function TrimeshCollider(_arg8: TrimeshColliderProps): import("react").JSX.Element;
+export const RoundConeCollider: import("react").ForwardRefExoticComponent<RoundConeColliderProps & import("react").RefAttributes<PhysicsCollider>>;
+
+export interface RoundConeColliderProps extends ColliderBaseProps {
+    args: readonly [halfHeight: number, radius: number, borderRadius: number];
+}
+
+export const RoundCuboidCollider: import("react").ForwardRefExoticComponent<RoundCuboidColliderProps & import("react").RefAttributes<PhysicsCollider>>;
+
+export interface RoundCuboidColliderProps extends ColliderBaseProps {
+    args: readonly [halfX: number, halfY: number, halfZ: number, borderRadius: number];
+}
+
+export const RoundCylinderCollider: import("react").ForwardRefExoticComponent<RoundCylinderColliderProps & import("react").RefAttributes<PhysicsCollider>>;
+
+export interface RoundCylinderColliderProps extends ColliderBaseProps {
+    args: readonly [halfHeight: number, radius: number, borderRadius: number];
+}
+
+export const TrimeshCollider: import("react").ForwardRefExoticComponent<TrimeshColliderProps & import("react").RefAttributes<PhysicsCollider>>;
 
 export interface TrimeshColliderProps extends ColliderBaseProps {
     args: readonly [vertices: ArrayLike<number>, indices: ArrayLike<number>];
 }
 
+export function quaternionToEuler(q: Quaternion): Triple;
+
 export function useAfterPhysicsStep(callback: (delta: number) => void): void;
 
 export function useBeforePhysicsStep(callback: (delta: number) => void): void;
 
-export function useJoint(bodyA: PhysicsBody | null | undefined, bodyB: PhysicsBody | null | undefined, options: JointOptions): PhysicsJoint | null;
+export const useFixedJoint: (a: JointBody, b: JointBody, options?: JointOf<'fixed'>, events?: JointEvents) => PhysicsJoint | null;
+
+export function useJoint(bodyA: JointBody, bodyB: JointBody, options: JointOptions, events?: JointEvents): PhysicsJoint | null;
 
 export function usePhysics(): PhysicsWorld | null;
+
+export const usePrismaticJoint: (a: JointBody, b: JointBody, options: JointOf<'prismatic'>, events?: JointEvents) => PhysicsJoint | null;
+
+export const useRevoluteJoint: (a: JointBody, b: JointBody, options: JointOf<'revolute'>, events?: JointEvents) => PhysicsJoint | null;
+
+export const useRopeJoint: (a: JointBody, b: JointBody, options: JointOf<'rope'>, events?: JointEvents) => PhysicsJoint | null;
+
+export const useSphericalJoint: (a: JointBody, b: JointBody, options?: JointOf<'spherical'>, events?: JointEvents) => PhysicsJoint | null;
+
+export const useSpringJoint: (a: JointBody, b: JointBody, options: JointOf<'spring'>, events?: JointEvents) => PhysicsJoint | null;
 
 // Not exported from this entry, but used by the exports above:
 
 type ColliderBaseProps = Omit<Extract<ColliderOptions, {
     shape: 'box';
-}>, 'shape' | 'halfExtents' | 'offset' | 'rotation'> & Pick<MeshProps, 'position' | 'rotation' | 'scale'> & {
+}>, 'shape' | 'halfExtents' | 'offset' | 'rotation'> & Pick<MeshProps, 'position' | 'rotation' | 'scale'> & PhysicsCollisionHandlers & {
     onError?: (error: unknown) => void;
+    quaternion?: Quaternion;
+    name?: string;
 };
+
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
 interface InstanceProps extends MeshProps {
     color?: string | readonly number[];
@@ -133,6 +229,10 @@ interface InstancesProps extends MeshProps {
     geometry?: Geometry;
     material?: Material;
 }
+
+type JointOf<T extends JointOptions['type']> = JointOptions extends infer J ? J extends {
+    type: infer K;
+} ? T extends K ? DistributiveOmit<J, 'type'> : never : never : never;
 
 interface MargoPointerEvent<E extends MouseEvent = PointerEvent> {
     type: string;
@@ -179,5 +279,9 @@ interface PointerHandlers {
     onPointerMissed?: (event: MouseEvent) => void;
 }
 
+type Quaternion = readonly [number, number, number, number];
+
 type Triple = readonly [number, number, number];
+
+const automaticSettings: readonly ['friction', 'restitution', 'frictionCombine', 'restitutionCombine', 'density', 'mass', 'massless', 'sensor', 'collisionGroups', 'solverGroups', 'contactSkin', 'events', 'activeCollisionTypes', 'modifyContacts', 'activeHooks', 'massProperties', 'contactForceEvents', 'contactForceThreshold'];
 ```
