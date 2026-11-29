@@ -21962,6 +21962,14 @@ current surface, transfer terms left out (his 7.3 to 7.6); the base velocities r
 wave-height change under-relaxed; convergence judged on both residuals (7.7 to 7.10). Its numbers and why it stopped
 are in `docs/physics-solver-audit.md` (SEA-04).
 
+Piece (c), 2026-11-29: the hand-off. The wake grid (Tessendorf's linearized surface, eqs. 14 and 19) holds a pressure
+moving at U as the steady pattern whose transform obeys -U^2 kx^2 h / K = -g h - p / rho; read the other way round,
+p = rho h (U^2 kx^2 / K - g), a finite factor per mode, so the panel elevation gives the pressure directly (the moving
+pressure model of the Kelvin wake, Darmon, Benzaquen and Raphael 2014, used in reverse). Checked on the towed Wigley
+before the build: the grid then carries the panel pattern; the pressure falls to about 6 % of its waterplane RMS a
+quarter length out and is kept inside that band; past half the panel solve's Nyquist the factor (growing as k) turned
+the solve's sub-spacing bumps into 2-cell divergent waves, so p is tapered to 0 at its Nyquist.
+
 Plan: (a) a steady linear tier from Dawson's linearization with desingularized sources and the upstream shift,
 checked against a sphere's exact double-body potential, the Kelvin transverse wavelength 2πU²/g and the Kajitani
 Wigley profiles held out; (b) Raven's nonlinear iteration with wet and dry re-marking as in SIREN; (c) the near field
@@ -21973,6 +21981,7 @@ handed to `WakeSolver` as its source behind one option, the volume source stayin
 [Raven 1996](https://www.vliz.be/imisdocs/publications/72/385172.pdf#page=158) ·
 [Peri 2026](https://arxiv.org/abs/2610.14027) ·
 [Mola, Heltai and DeSimone 2013](https://arxiv.org/pdf/1203.3384) ·
+[Darmon, Benzaquen and Raphael 2014](https://doi.org/10.1017/jfm.2013.607) ·
 [Kajitani et al. 1983](https://archive.org/details/DTIC_ADP003037)
 
 

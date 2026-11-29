@@ -185,7 +185,7 @@ export const entries = [
     kind: 'family',
     messages: [],
     cause:
-      "The ship-waves entry was given something it cannot use: a speed or length that is not above 0, a gravity outside 0.1 to 100 m/s^2, a draft that is not above 0 (0 only at the ends) or not below the length, a half-breadth that is negative or not finite, a hull that does not close to 0 half-breadth at its stem and stern (a transom or blunt bow, whose flow separates), stations outside 4 to 256 or levels outside 2 to 64 (whole numbers), a spacing outside 1e-4 to 1 hull length, a nearSpacing above the spacing, an upstream outside 0.05 to 3, downstream outside 0 to 5 or side outside 0.1 to 3 hull lengths, a baseFlow other than 'double-body' or 'uniform', a setup needing more than 4,096 unknowns, or hull offsets whose panel system is singular.",
+      "The ship-waves entry was given something it cannot use: a speed or length that is not above 0, a gravity outside 0.1 to 100 m/s^2, a draft that is not above 0 (0 only at the ends) or not below the length, a half-breadth that is negative or not finite, a hull that does not close to 0 half-breadth at its stem and stern (a transom or blunt bow, whose flow separates), stations outside 4 to 256 or levels outside 2 to 64 (whole numbers), a spacing outside 1e-4 to 1 hull length, a nearSpacing above the spacing, an upstream outside 0.05 to 3, downstream outside 0 to 5 or side outside 0.1 to 3 hull lengths, a baseFlow other than 'double-body' or 'uniform', a setup needing more than 4,096 unknowns, hull offsets whose panel system is singular, or for `shipPressure` a density outside 1 to 20,000 kg/m^3, a cellSize outside length / 1000 to length / 8, a band outside 0 to `side`, or a pressure grid over 4,096 cells a side.",
     fix: 'Pass the value the message names, in metres and seconds: a hull whose halfBreadth(x, depth) is 0 or more and closes to 0 at x = plus and minus length / 2, a draft above 0, and a spacing, nearSpacing, stations, levels and domain small enough that the unknowns stay at 4,096 or fewer.',
   },
   {
@@ -547,8 +547,8 @@ export const entries = [
     title: '@margoengine/physics/seakeeping hulls, sea queries and loads',
     kind: 'family',
     messages: [],
-    cause: 'A hull mesh, rigid body row, sea sample, coupled field, panel setting or computed load is invalid.',
-    fix: 'Use a closed outward-wound mesh, finite metre coordinates, one hull per rigid row, and the rigid rate and origin cell size. Keep the sea in the hull’s cell and supply finite sea heights, pressures and velocities. Reduce the scale, density or relative speed when a force exceeds the rigid columns.',
+    cause: 'A hull mesh, rigid body row, sea sample, coupled field, panel setting or computed load is invalid, or the wake `panels` tier was set without `advance: true`, with `reaction`, or to something other than `shipPressure`.',
+    fix: 'Use a closed outward-wound mesh, finite metre coordinates, one hull per rigid row, and the rigid rate and origin cell size. Keep the sea in the hull’s cell and supply finite sea heights, pressures and velocities. Reduce the scale, density or relative speed when a force exceeds the rigid columns. For the wake panels tier pass `shipPressure` from @margoengine/physics/ship-waves with `advance: true` and no `reaction`.',
   },
   {
     id: 'sea-entry',

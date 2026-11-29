@@ -4488,6 +4488,24 @@ console.log(waves.waterline(1.2).toFixed(4), waves.elevation(-2, 0).toFixed(4), 
 console.log(waves.resistanceCoefficient * 0.5 * 1000 * 0.3 ** 2 * 9.80665 * L * waves.wettedArea); // newtons in fresh water
 ```
 
+### The panel tier in a hull's wake (`shipPressure`, SEA-04)
+
+`shipPressure(hull, { speed, density })` solves the same steady waves and turns them into the moving surface pressure that makes a `WakeSolver` carry that pattern: in the hull's frame the grid's linearized surface holds a pressure p as the steady pattern h with p = rho h (U^2 kx^2 / k - g), mode by mode, so the panel elevation (the waterplane filled with its waterline height) gives p. `pressure(x, z)` reads it in Pa, 0 farther than `band` from the waterplane; wavenumbers past half the solve's own Nyquist taper off (the solve resolves nothing shorter than its spacing). Options beyond `steadyShipWaves`'s: `density` (default 1025 kg/m^3), `cellSize` (default length / 60, from length / 1000 to length / 8) and `band` (default length / 4, up to `side`).
+
+Pass it to `HullSolver` as the wake's `panels` option to take the advancing source from the panel solve, whose hull lets no water through, instead of the default fast volume source. It needs `advance: true` and does not pair with `reaction`; set `minimumRadius` to the wake's cell size (it sets the pressure lattice's spacing, length / 480 to length / 60). The hull mesh is read as offsets at its still waterline; the solve runs once per through-water speed on a ladder of 2 % steps from Froude 0.1 (a few seconds each), its pressure scaled by the speed squared between steps. On the towed Wigley the grid carries the panel solve's bow waterline to 0.009 U^2 / g RMS where the volume source is 0.09 off (`tests/coupling/sea04-panels.test.js`).
+
+```ts
+import { HullSolver } from '@margoengine/physics/seakeeping';
+import { WakeSolver } from '@margoengine/physics/sea';
+import { shipPressure } from '@margoengine/physics/ship-waves';
+
+const hull = new HullSolver('hull', { advance: true, minimumRadius: 0.025, panels: shipPressure });
+const wake = new WakeSolver('wake', hull.wakeSourceField); // add both to a world, wake cellSize 0.025, hull before wake
+const L = 2.5, B = 0.25, T = 0.156;
+const wigley = { length: L, draft: T, halfBreadth: (x: number, d: number) => (B / 2) * (1 - (2 * x / L) ** 2) * (1 - (d / T) ** 2) };
+console.log(shipPressure(wigley, { speed: 1.32, density: 1000 }).pressure(1.2, 0).toFixed(1), wake instanceof WakeSolver); // Pa
+```
+
 ### A hull on the sea (`@margoengine/physics/seakeeping`)
 
 `HullSolver` is the water's load on rigid hulls (SEA-08), for the physics framework's rigid solver.

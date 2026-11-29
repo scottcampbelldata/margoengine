@@ -321,6 +321,7 @@ export interface HullWake {
     readonly submergedAdvance?: readonly number[];
     readonly pointAdvance?: FieldDescriptor;
     readonly reaction?: HullWakeReaction;
+    readonly panels?: (hull: HullForm, options: ShipPressureOptions) => ShipPressure;
 }
 
 export interface HullWakeReaction {
@@ -582,6 +583,12 @@ interface FieldUse {
     readonly optional?: boolean;
 }
 
+interface HullForm {
+    readonly length: number;
+    readonly draft: number | ((x: number) => number);
+    halfBreadth(x: number, depth: number): number;
+}
+
 interface Port {
     readonly field: string;
     readonly region: Region;
@@ -611,6 +618,19 @@ interface ShellAperture {
     readonly normal: CrushVector;
     readonly spans: Float64Array;
     readonly stripAreas: Float64Array;
+}
+
+interface ShipPressure {
+    readonly waves: SteadyWaves;
+    pressure(x: number, z: number): number;
+    readonly cellSize: number;
+    readonly band: number;
+}
+
+interface ShipPressureOptions extends SteadyWaveOptions {
+    readonly density?: number;
+    readonly cellSize?: number;
+    readonly band?: number;
 }
 
 interface Solver<Params = unknown> {
@@ -643,6 +663,35 @@ interface SolverHost {
     bodyRows(atLeast?: number): number;
     port(field: string): Port | undefined;
     publishedPort?(field: string): Port | undefined;
+}
+
+interface SteadyWaveOptions {
+    readonly speed: number;
+    readonly gravity?: number;
+    readonly baseFlow?: 'double-body' | 'uniform';
+    readonly stations?: number;
+    readonly levels?: number;
+    readonly spacing?: number;
+    readonly nearSpacing?: number;
+    readonly upstream?: number;
+    readonly downstream?: number;
+    readonly side?: number;
+}
+
+interface SteadyWaves {
+    elevation(x: number, z: number): number;
+    waterline(x: number): number;
+    velocity(x: number, y: number, z: number, out?: Float64Array | number[]): Float64Array | number[];
+    readonly wavelength: number;
+    readonly hullResidual: number;
+    readonly resistanceCoefficient: number;
+    readonly wettedArea: number;
+    readonly work: {
+        readonly hullPanels: number;
+        readonly surfaceSources: number;
+        readonly unknowns: number;
+        readonly influences: number;
+    };
 }
 
 interface StepContext {

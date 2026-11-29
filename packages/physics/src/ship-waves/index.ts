@@ -8,3 +8,4 @@ export {
   shipWavesError,
   steadyShipWaves,
 } from './steady.js';
+export { type ShipPressure, type ShipPressureOptions, shipPressure } from './pressure.js';

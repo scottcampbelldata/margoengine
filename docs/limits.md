@@ -12087,6 +12087,25 @@ at its patch, so waves past its sides and end are not modelled; a dense direct s
 134 MB), in TypeScript, a few seconds for 1,000 unknowns. Between collocation points the flat panels let through a
 few percent of U (0.03 U RMS on the Wigley) where the volume source lets through 0.116 to 0.399 m/s.
 
+### The panel tier in a hull's wake (`HullSolver` wake `panels`, SEA-04 piece 1c)
+
+The `panels` option hands the linear panel solve (above, with its misses) to `WakeSolver` as a moving surface
+pressure; the default volume source is unchanged and still lets 0.116 to 0.399 m/s through the hull. What the hand-off
+does not do: features shorter than the panel solve's own spacing are tapered off (wavenumbers from half its Nyquist to
+its Nyquist), so the stem's stagnation peak, narrower than that, is rounded: 0.09 to 0.16 U^2 / g in the 25 mm grid
+against the solve's 0.244 (Wigley, Froude 0.267); the bow from 2x/L = -0.95 to -0.6 is carried to 0.009 U^2 / g RMS
+and the waves out to a third of a length to 0.26 of their RMS (the volume source: 0.09 and 1.9) (`tests/coupling/sea04-panels.test.js`). The pressure is
+kept within a quarter length of the waterplane (past that it is about 6 % of its waterplane RMS and is dropped). The
+solve is for the hull upright, straight ahead, at its still waterline: heel, trim, sinkage, drift and turning do not
+change it, and going astern solves the hull turned round. It runs once per through-water speed on a ladder of 2 %
+steps from Froude 0.1 (a few seconds each in TypeScript, held for the run), the pressure scaled by the speed squared
+between steps and below Froude 0.1. Deep water only, as the solve; hulls that close at stem and stern (a transom is
+refused by the solve). It does not pair with `reaction`: the reaction is the exact reverse of volume rows, and the
+pressure's work over a step depends on the wake's own state, so the hull takes no push back from the panel tier's
+waves (its wave resistance is the solve's `resistanceCoefficient`, not applied). The wake grid's own flow under the
+waterplane is still a surface model with no hull in it; the hull's boundary lives in the panel solve. The rows are
+raised cosines of one lattice cell, whose sum ripples by up to 20 % between lattice points.
+
 ### Hull wake reaction (SEA-12, SEA-04)
 
 `HullSolver`'s wake option `reaction` returns the wake's push as the exact reverse of the hull's own source rows. At

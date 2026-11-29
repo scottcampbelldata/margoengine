@@ -10,6 +10,8 @@ import type { Compartment, Opening } from './flooding.js';
 import type { HullPanelResponse } from './panels.js';
 import type { HullSlammingTable } from './slamming-table.js';
 import type { WakeAdvancePoints } from './wake-advance-points.js';
+import type { ShipPressure, ShipPressureOptions } from '../ship-waves/pressure.js';
+import type { HullForm } from '../ship-waves/steady.js';
 import type { HullWakeReaction } from './wake-reaction.js';
 import type { WakeWaterplane } from './wake-waterplane.js';
 import type { HullMesh, SeaQuery, Vec3 } from './wetted.js';
@@ -69,6 +71,16 @@ export interface HullWake {
    * wake pushes only through the sea's surface height.
    */
   readonly reaction?: HullWakeReaction;
+  /**
+   * The advancing source's tier. Unset (the default) keeps the fast volume source of `advance`. Pass `shipPressure`
+   * from `@margoengine/physics/ship-waves` for the high-fidelity tier: the hull's steady Rankine panel solve (no water
+   * through the hull), handed to the WakeSolver as the moving surface pressure that carries the same near-field
+   * pattern. Needs `advance: true`; not with `reaction`. It solves once per through-water speed (reusing a solve
+   * within 2 %, its pressure scaled by the speed squared; below Froude 0.1 the Froude 0.1 solve, scaled). Deep water,
+   * hulls that close at stem and stern. With it, `minimumRadius` also sets the pressure lattice's spacing (length / 480
+   * to length / 60, default length / 60): set it to the WakeSolver's cell size.
+   */
+  readonly panels?: (hull: HullForm, options: ShipPressureOptions) => ShipPressure;
 }
 
 /** A hull's most recently accepted green-water surface in the body frame, x fastest. */

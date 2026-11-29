@@ -16,7 +16,7 @@
 // State: the hulls' motion histories (the radiation's memory). Each step's load and added mass otherwise come from where
 // the bodies are and the sea at that time.
 import type { FlowSample, SeaSurface, SeaSurfaceSample, SeaWater } from '@margoengine/math/fields';
-import { cos, exp, hypot, sin } from '@margoengine/math/pinned';
+import { cos, exp, hypot, ln, pow, sin } from '@margoengine/math/pinned';
 import {
   type CrushInertiaChannel,
   WET_IMPULSE_WORDS,
@@ -82,6 +82,8 @@ import { submergedWakeNodes, type SubmergedWakeNode } from './submerged-wake.js'
 import { type ForwardRoll, forwardRollOf } from './viscous.js';
 import type { WakeAdvancePoints } from './wake-advance-points.js';
 import { WakeReactionGrid } from './wake-reaction.js';
+import { meshHullForm, type MeshHullForm } from './hull-form.js';
+import type { ShipPressure } from '../ship-waves/pressure.js';
 import {
   interceptedBreadth,
   type ReflectingWaterline,
@@ -275,6 +277,11 @@ export class HullSolver implements Solver<HullParams> {
   private wakeReactions = new Float64Array(0);
   private wakeOffsets: number[] = [];
   private wakeWaterplanes: Hull['wakeWaterplane'][] = [];
+  private readonly wakePanels?: HullWake['panels'];
+  // Per hull with the panel tier: its body-frame pressure lattice (x, z pairs), spacing and patch normalization.
+  private wakeLattices: { points: Float64Array; spacing: number; radius: number; norm: number }[] = [];
+  private readonly wakePanelForms = new Map<Hull, MeshHullForm>();
+  private readonly wakePanelSolves = new Map<Hull, Map<number, ShipPressure>>();
 
   /** Pass the crush damage or girder seam field to enable structural compartment openings. */
   constructor(
@@ -324,6 +331,18 @@ export class HullSolver implements Solver<HullParams> {
           'The wake reaction pairs with a WakeSolver. You must use advance or submergedAdvance with it, not pointAdvance.',
         );
       this.wakeReactionGrid = new WakeReactionGrid(wake.reaction, this.submergedWakeSource?.depths);
+    }
+    if (wake?.panels !== undefined) {
+      if (typeof wake.panels !== 'function')
+        throw hullError('state', 'Pass shipPressure from @margoengine/physics/ship-waves as the wake panels option.');
+      if (!this.wakeAdvance)
+        throw hullError('state', 'The wake panels tier replaces the advancing source. You must set advance: true with it.');
+      if (wake.reaction !== undefined)
+        throw hullError(
+          'state',
+          'The wake reaction is the reverse of volume rows; the panels tier writes pressure. Leave out reaction or panels.',
+        );
+      this.wakePanels = wake.panels;
     }
     if (crushDamage && (crushDamage.kind !== 'surfaceSampleSet' || crushDamage.quantity !== CRUSH_DAMAGE_QUANTITY))
       throw hullError('state', 'Pass CrushSolver.damageField to link structural seal damage to a hull.');
@@ -624,9 +643,17 @@ export class HullSolver implements Solver<HullParams> {
       if (level !== 0)
         throw hullError('state', 'Hull wake sources use the world base rate. Set the hull and wake to level 0.');
       let rows = 0;
-      this.wakeOffsets = this.wakeWaterplanes.map((baked) => {
+      this.wakeLattices = this.wakePanels ? hulls.map(({ mesh }) => panelLattice(mesh, this.wakeRadius!)) : [];
+      this.wakePanelForms.clear();
+      this.wakePanelSolves.clear();
+      this.wakeOffsets = this.wakeWaterplanes.map((baked, index) => {
         const start = rows;
-        rows += (baked ? baked.plane.nodes.length / 3 : 2 * this.stations) + (this.wakeAdvance ? this.stations + 1 : 0);
+        const advancing = this.wakePanels
+          ? this.wakeLattices[index]!.points.length / 2
+          : this.wakeAdvance
+            ? this.stations + 1
+            : 0;
+        rows += (baked ? baked.plane.nodes.length / 3 : 2 * this.stations) + advancing;
         return start;
       });
       const bytes = rows * WAKE_SOURCE_WORDS * Float64Array.BYTES_PER_ELEMENT;
@@ -1457,7 +1484,27 @@ export class HullSolver implements Solver<HullParams> {
         row += SUBMERGED_WAKE_WORDS;
       }
     }
-    if (this.wakeAdvance && throughWater !== 0) {
+    if (this.wakePanels && throughWater !== 0) {
+      const lattice = this.wakeLattices[index]!;
+      const { points, radius, norm } = lattice;
+      const patch = this.panelPressure(hull, plane, lattice.spacing, throughWater);
+      const { centre: middle } = this.wakePanelForms.get(hull)!;
+      const origin = rotate(pose.rotation, [0, plane.waterline, 0]);
+      const forward = rotate(pose.rotation, [1, 0, 0]);
+      const right = rotate(pose.rotation, [0, 0, 1]);
+      const x0 = pose.position[0] + origin[0];
+      const z0 = pose.position[2] + origin[2];
+      // The patch is solved for the stem leading; going astern, the hull's frame turns round.
+      const ahead = throughWater > 0 ? 1 : -1;
+      for (let i = 0; i < points.length; i += 2, at += WAKE_SOURCE_WORDS) {
+        const x = points[i]!;
+        const z = points[i + 1]!;
+        rows[at] = x0 + x * forward[0] + z * right[0];
+        rows[at + 1] = z0 + x * forward[2] + z * right[2];
+        rows[at + 2] = radius;
+        rows[at + 3] = (patch.scale * patch.solve.pressure(ahead * (x - middle), z)) / norm;
+      }
+    } else if (this.wakeAdvance && throughWater !== 0) {
       const { sections, waterline } = plane;
       const first = sections[0]!;
       const start = first.x - first.width / 2;
@@ -1478,6 +1525,50 @@ export class HullSolver implements Solver<HullParams> {
         rows[at + 4] = volume;
       }
     }
+  }
+
+  /**
+   * The panel tier's pressure for this through-water speed: solved at the nearest speed of a fixed ladder (2 % steps up
+   * from Froude 0.1, so a replay after a restore reads the same solves) and scaled by the speed squared.
+   */
+  private panelPressure(
+    hull: Hull,
+    plane: { readonly waterline: number },
+    spacing: number,
+    throughWater: number,
+  ): { readonly solve: ShipPressure; readonly scale: number } {
+    let shape = this.wakePanelForms.get(hull);
+    if (!shape) this.wakePanelForms.set(hull, (shape = meshHullForm(hull.mesh, plane.waterline)));
+    const { form } = shape;
+    const g = hypot(...this.host!.gravity);
+    const slowest = 0.1 * Math.sqrt(g * form.length);
+    const speed = Math.abs(throughWater);
+    const step = Math.max(0, Math.round(ln(speed / slowest) / ln(1.02)));
+    const ladder = slowest * pow(1.02, step);
+    let solves = this.wakePanelSolves.get(hull);
+    if (!solves) this.wakePanelSolves.set(hull, (solves = new Map()));
+    const key = throughWater > 0 ? step : -1 - step;
+    let solve = solves.get(key);
+    if (!solve) {
+      const draft = form.draft as (x: number) => number;
+      const turned =
+        throughWater > 0
+          ? form
+          : {
+              length: form.length,
+              draft: (x: number) => draft(-x),
+              halfBreadth: (x: number, depth: number) => form.halfBreadth(-x, depth),
+            };
+      solve = this.wakePanels!(turned, {
+        speed: ladder,
+        gravity: g,
+        density: this.sea!.density ?? SEA_WATER,
+        cellSize: spacing,
+        band: form.length / 4,
+      });
+      solves.set(key, solve);
+    }
+    return { solve, scale: (speed / ladder) * (speed / ladder) };
   }
 
   /** The hull's radiation memory at its still-water draft, made at its first step (from its mesh and mass alone). */
@@ -2738,4 +2829,52 @@ export class HullSolver implements Solver<HullParams> {
   extraState(): readonly Region[] {
     return [];
   }
+}
+
+/**
+ * The body-frame lattice a hull's panel-tier pressure is written on: spacing the minimum radius (a sixtieth of the
+ * mesh's length at most), out a
+ * quarter length past its box (the band the pressure is kept in), rows of raised cosines that sum to `norm`.
+ */
+function panelLattice(
+  mesh: { readonly vertices: ArrayLike<number> },
+  minimumRadius: number,
+): { points: Float64Array; spacing: number; radius: number; norm: number } {
+  const v = mesh.vertices;
+  let x0 = Infinity,
+    x1 = -Infinity,
+    z0 = Infinity,
+    z1 = -Infinity;
+  for (let i = 0; i < v.length; i += 3) {
+    x0 = Math.min(x0, v[i]!);
+    x1 = Math.max(x1, v[i]!);
+    z0 = Math.min(z0, v[i + 2]!);
+    z1 = Math.max(z1, v[i + 2]!);
+  }
+  const length = x1 - x0;
+  if (!(length > 0 && Number.isFinite(length)))
+    throw hullError('state', 'The wake panels tier needs a hull mesh with a finite length along x.');
+  // Match the receiving wake's cells through minimumRadius (between length / 480 and length / 60; default length / 60).
+  const spacing = minimumRadius > 0 ? Math.min(length / 60, Math.max(length / 480, minimumRadius)) : length / 60;
+  const band = length / 4;
+  const nx = Math.ceil((length + 2 * band) / spacing) + 1;
+  const nz = Math.ceil((z1 - z0 + 2 * band) / spacing) + 1;
+  const cx = (x0 + x1) / 2;
+  const cz = (z0 + z1) / 2;
+  const points = new Float64Array(2 * nx * nz);
+  for (let j = 0, k = 0; j < nz; j++)
+    for (let i = 0; i < nx; i++, k += 2) {
+      points[k] = cx + (i - (nx - 1) / 2) * spacing;
+      points[k + 1] = cz + (j - (nz - 1) / 2) * spacing;
+    }
+  const radius = Math.max(spacing, minimumRadius);
+  // A lattice point's sum of its neighbours' raised cosines (the wake stamps each row's peak pressure).
+  let norm = 0;
+  const reach = Math.ceil(radius / spacing);
+  for (let a = -reach; a <= reach; a++)
+    for (let b = -reach; b <= reach; b++) {
+      const r = hypot(a, b) * spacing;
+      if (r < radius) norm += 0.5 * (1 + cos((Math.PI * r) / radius));
+    }
+  return { points, spacing, radius, norm };
 }

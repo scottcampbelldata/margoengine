@@ -12,6 +12,7 @@
 // Frame inside this file: x forward (stem at +L/2), y to starboard, z up; the water flows at -U past the hull.
 // The public functions speak the engine's frame: x forward, y up, z to the side.
 import { MargoError } from '@margoengine/math/errors';
+import { atan2, cos, hypot, ln, sin } from '@margoengine/math/pinned';
 
 /** A refusal of the ship-waves entry, coded `unsupported`, with its entry on margoengine.com/errors. */
 export function shipWavesError(message: string): MargoError {
@@ -108,7 +109,7 @@ function triGrad(p: Panel, px: number, py: number, pz: number, self: boolean, ou
     const d = Math.sqrt(ex * ex + ey * ey + ez * ez);
     const ax = v[a] - px, ay = v[a + 1] - py, az = v[a + 2] - pz, bx = v[b] - px, by = v[b + 1] - py, bz = v[b + 2] - pz;
     const s = Math.sqrt(ax * ax + ay * ay + az * az) + Math.sqrt(bx * bx + by * by + bz * bz);
-    const l = Math.log((s + d) / (s - d)) / d;
+    const l = ln((s + d) / (s - d)) / d;
     // nu = e x n (outward in-plane edge normal, times d)
     gx -= (ey * n[2] - ez * n[1]) * l;
     gy -= (ez * n[0] - ex * n[2]) * l;
@@ -122,7 +123,7 @@ function triGrad(p: Panel, px: number, py: number, pz: number, self: boolean, ou
     const ra = Math.sqrt(ax * ax + ay * ay + az * az), rb = Math.sqrt(bx * bx + by * by + bz * bz), rc = Math.sqrt(cx * cx + cy * cy + cz * cz);
     const num = ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx);
     const den = ra * rb * rc + (ax * bx + ay * by + az * bz) * rc + (ax * cx + ay * cy + az * cz) * rb + (bx * cx + by * cy + bz * cz) * ra;
-    om = -2 * Math.atan2(num, den);
+    om = -2 * atan2(num, den);
   }
   out[0] = gx - om * n[0];
   out[1] = gy - om * n[1];
@@ -188,7 +189,8 @@ function solveDense(A: Float64Array, b: Float64Array, n: number): Float64Array {
 }
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
-function range(name: string, v: number | undefined, lo: number, hi: number, fallback: number, integer = false): number {
+/** @internal A bounded option, refused with a coded error out of range. */
+export function range(name: string, v: number | undefined, lo: number, hi: number, fallback: number, integer = false): number {
   if (v === undefined) return fallback;
   if (!finite(v) || v < lo || v > hi || (integer && !Number.isInteger(v)))
     throw shipWavesError(`ship-waves: ${name} must be ${integer ? 'a whole number ' : ''}from ${lo} to ${hi}; got ${String(v)}.`);
@@ -203,13 +205,13 @@ function hullPanels(hull: HullForm, stations: number, levels: number): Panel[] {
   const keel = typeof hull.draft === 'function' ? hull.draft : () => hull.draft as number;
   const grid: number[][] = [];
   for (let i = 0; i <= stations; i++) {
-    const x = -0.5 * L * Math.cos((Math.PI * i) / stations);
+    const x = -0.5 * L * cos((Math.PI * i) / stations);
     const k = keel(x);
     if (!finite(k) || k < 0 || k >= L || (k === 0 && i > 0 && i < stations))
       throw shipWavesError(`ship-waves: the draft at x = ${x.toFixed(3)} m must be above 0 (0 only at the ends) and below the length; got ${String(k)}.`);
     const col: number[] = [];
     for (let j = 0; j <= levels; j++) {
-      const depth = k * Math.sin((0.5 * Math.PI * j) / levels);
+      const depth = k * sin((0.5 * Math.PI * j) / levels);
       const b = hull.halfBreadth(x, depth);
       if (!finite(b) || b < 0) throw shipWavesError(`ship-waves: halfBreadth(${x.toFixed(3)}, ${depth.toFixed(3)}) must be 0 or more metres; got ${String(b)}.`);
       if ((i === 0 || i === stations) && b > 1e-3 * L)
@@ -225,7 +227,7 @@ function hullPanels(hull: HullForm, stations: number, levels: number): Panel[] {
     if (v[1] <= 1e-9 * L && v[4] <= 1e-9 * L && v[7] <= 1e-9 * L) return; // in the centreplane: inside the hull
     const ux = v[3] - v[0], uy = v[4] - v[1], uz = v[5] - v[2], wx = v[6] - v[0], wy = v[7] - v[1], wz = v[8] - v[2];
     let nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
-    const a2 = Math.hypot(nx, ny, nz);
+    const a2 = hypot(nx, ny, nz);
     if (0.5 * a2 < minArea) return;
     nx /= a2; ny /= a2; nz /= a2;
     if (ny < 0 || (Math.abs(ny) < 1e-12 && nz > 0)) {

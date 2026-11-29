@@ -16617,6 +16617,12 @@
     },
     {
       "date": "2026-11-29",
+      "commit": "pending",
+      "reason": "physics/ship-waves 4,110 to 5,091 B gzip (scripts/measure-size.js bundleBytes, both on this tree), ceiling 4,366 to 5,347 B: SEA-04 piece 1c, shipPressure (the panel solve turned into the moving surface pressure a WakeSolver carries: a 2-D real FFT from @margoengine/math/fft, the per-mode factor, the taper and the band) and the solve moved onto @margoengine/math/pinned (ln, atan2, sin, cos, hypot) so a world with the panel tier gives the same bits on every engine. A split would put the pressure in its own entry that imports the whole solve anyway. Core, stage and physics/seakeeping (types only) unchanged.",
+      "grew": 1
+    },
+    {
+      "date": "2026-11-29",
       "commit": "oakimposter1-far-ring-normals",
       "reason": "@margoengine/procedural/broadleaves 14,470 to 17,328 B gzip (both measured on this tree), ceiling 14,683 to 17,848 B (measured + 3%): the far LOD ring becomes a billboard cloud (KB-PROCEDURAL-OAKIMPOSTER1): k-means clusters of the near cards, three crossed boards a cluster with an orthographic albedo bake and a coverage-matched alpha cut, tiles shelf-packed at one bisected texel density, one board size solved over 12 views of the near tree, the stem as the far wood, and a per-texel normal map baked into the boards (default on) so the far crown relights as the near cards do. It replaces the three-card imposter, which missed the near tree by 7 to 16 percent. broadleafLevels always builds the far ring for a leafed tree, so a lazy split would load the same bytes on every leafed tree through an async step the synchronous call does not have. Core and Stage are unchanged.",
       "grew": 3165
@@ -17687,7 +17693,7 @@
     "@margoengine/physics/sediment": 8037,
     "@margoengine/physics/seismic": 8556,
     "@margoengine/physics/ship": 38016,
-    "@margoengine/physics/ship-waves": 4366,
+    "@margoengine/physics/ship-waves": 5347,
     "@margoengine/physics/smoke-flow": 4090,
     "@margoengine/physics/snowpack": 8474,
     "@margoengine/physics/soft": 205808,

@@ -5132,7 +5132,7 @@ checks the retained stations of a sheer hull and exact agreement of the native a
 - **Regression test:** `tests/umbrella.test.js` ("a kit costs only what the app uses, and its full size is what
   docs/guides/kits.md states").
 
-### Open 2026-11-27: advancing wake transmits flow through the Wigley hull (KB-SEA04-STEM1)
+### Fixed 2026-11-29: advancing wake transmits flow through the Wigley hull (KB-SEA04-STEM1)
 
 - **Repro.** The [Wigley comparison](../packages/physics/scripts/sea04-stem.md) drives the actual `HullSolver` and
   `WakeSolver` with the published hull shape, draft and tow speeds. At Froude 0.267 and 0.316 the fine surface
@@ -5145,6 +5145,18 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   hull with panels that let no water through (`tests/ship-waves.test.js`). It is linear, so its bow crest is still
   low (limits.md, "Steady ship waves by panels"); the nonlinear surface (1b) and the hand-off of its near field to
   `WakeSolver` behind one `HullSolver` option (1c) remain, and this bug stays open until 1c lands.
+- **Fix (2026-11-29, piece 1c).** `HullSolver`'s wake option `panels` (pass `shipPressure` from
+  `@margoengine/physics/ship-waves`) takes the advancing source from the panel solve, whose hull lets no water
+  through, and hands it to `WakeSolver` as the moving surface pressure that holds the same steady pattern
+  (p = rho h (U^2 kx^2 / k - g) mode by mode, `src/ship-waves/pressure.ts`). The volume source stays the fast default
+  and keeps this flaw (limits.md, "The panel tier in a hull's wake"). Found on the way: the fixture above reads the
+  wake at the body's end-of-step position, one step ahead of where the hull wrote its sources; read where they were
+  written, the volume source's 25 mm stem is 0.166 U^2 / g (29.6 mm), not 16.4 mm. Its bow is still 0.09 U^2 / g RMS
+  off the impermeable solve.
+- **Regression test:** `tests/coupling/sea04-panels.test.js` ("the towed Wigley wake carries the impermeable hull
+  pattern with the panels tier, not with the volume source"): through the real `HullSolver`, `WakeSolver` and rigid
+  world, the bow waterline is 0.009 U^2 / g RMS off the panel solve with `panels` (bound 0.03) and 0.09 without (bound
+  over 0.06).
 
 ### Fixed 2026-11-27: gltf's dist carried its own copy of physics/decomposition (KB-BUILD-INLINE2, package build; gltf/physics)
 

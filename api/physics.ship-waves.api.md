@@ -17,6 +17,19 @@ export interface HullForm {
     halfBreadth(x: number, depth: number): number;
 }
 
+export interface ShipPressure {
+    readonly waves: SteadyWaves;
+    pressure(x: number, z: number): number;
+    readonly cellSize: number;
+    readonly band: number;
+}
+
+export interface ShipPressureOptions extends SteadyWaveOptions {
+    readonly density?: number;
+    readonly cellSize?: number;
+    readonly band?: number;
+}
+
 export interface SteadyWaveOptions {
     readonly speed: number;
     readonly gravity?: number;
@@ -47,6 +60,8 @@ export interface SteadyWaves {
 }
 
 export function doubleBodyFlow(hull: HullForm, speed: number, options?: Pick<SteadyWaveOptions, 'stations' | 'levels'>): DoubleBodyFlow;
+
+export function shipPressure(hull: HullForm, options: ShipPressureOptions): ShipPressure;
 
 export function shipWavesError(message: string): MargoError;
 
