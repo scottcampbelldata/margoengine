@@ -4699,9 +4699,26 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   | 0.99 m/s | 0.445 (0.461) | 0.086 (0.159) | 0.389 (0.371), first mode | 0.314, 0.076, 0.261 in the third mode |
 
   Across, the rod is 19 to 40 % short in a higher mode where the CFD is within 11 %; diffusion at nu = 100 leaves it there.
-- **Open:** the wake's in-phase force on a rod locked over a sheared span (the effective added mass and the mode it picks);
-  the paper's own CFD, which resolves the wake strip by strip, is within 5 % on the linear shear and 11 % on the
-  bidirectional cases.
+- **Measured frequencies (2026-11-29):** from Fu et al.'s published strain records (VIVdatashare, data files only; the
+  sampling rate, 250 Hz, fixed by matching the 0.48 m/s record's cross-flow peak to their Fig. 16), the bidirectional pipe
+  swings across at 1.55 Hz at 0.48 m/s, 3.45 Hz at 0.82 and 3.1 Hz at 1.00: its first mode and its second, near their
+  still-water frequencies (1.50 and 3.05 Hz at an added mass of 1). The rod swings at 3.0, 4.5 and 4.5 Hz (second and
+  third modes). The linear shear at 1.0 m/s swings at 4.5 Hz (Fig. 13), an effective added mass of 1.7 on its second mode
+  (5.0 Hz at 1); the paper's CFD has 4.7 Hz, the rod 5.0.
+- **Tried (2026-11-29), not landed:** the cross-flow added mass held to Gopalkrishnan (1993)'s measured curve against f D
+  / U (VIVANA theory manual's model: -0.6 below 0.15, 2.2 at 0.2, 1 past 0.4), the wake's own in-phase mass measured as
+  -<f a> / <a^2> and the difference put on as a force across the water's flow, the frequency of each segment's swing
+  measured as sqrt(<a^2> / <v^2>). The strong shear moves to 4.8 Hz and 0.26 D (-36 %); with the lift recalibrated on the
+  towed pipe at 1.6 m/s alone (0.76, +2 % there) to 0.341 D (-16 %), its in line -5 % and bow -14 % within the paper's
+  best (VIVANA -10 %, CFD +24 %). But the gentle shear goes +43 % across (CFD +18 %), the towed pipe at 0.4 m/s +14 % in
+  line and +17 % on the bow (bounds 11 % and 10 %), and the bidirectional cases still pick the second and third modes
+  (0.77 m/s +13 % across against the CFD's -11 %). The paper's best prediction across at 1.0 m/s is its CFD's -4.6 %
+  (VIVANA +22.5 %, Fig. 12's blue curve).
+- **Open:** which mode a rod picks in shear. The measured pipes pick the mode whose lock-in zone (f D / U from about
+  0.125 to 0.2) is longest, as VIVANA's zone rule does, where the rod's wakes pick the mode the fastest water sheds at,
+  as the lift grows with U^2 and nothing penalises a higher mode over the rest of the span: frequency-dependent
+  hydrodynamic damping outside the zone (Venugopal 1996, as used in SHEAR7) is what the rod lacks, and the effective
+  added mass above, which moves the frequency the right way, needs it to hold the other cases.
 
 ### Fixed 2026-11-28: a rod's springs lost energy each step where they held it, and a taut rod's explicit tension gained it (KB-PHYS-RODENERGY1, physics kernel)
 

@@ -19576,6 +19576,12 @@ values are numbers read from the paper's figures, no data file.
   21 (the bidirectionally sheared pipe, its measured red curves and CFD black curves read from the SVG paths with their
   gridlines; the measured cross-flow frequency of the linear shear at 1.0 m/s from Fig. 13). Mathelin and de Langre (2005)
   and Violette, de Langre and Szydlowski (2007) were not reachable without a bot check and were not read.
+- Also read for KB-PHYS-RODVIVSHEAR1 (2026-11-29, tried and not landed): SINTEF, VIVANA theory manual 5.0, "Calculation
+  of Response Frequencies", https://sima.sintef.no/docs/5.0/vivana/theory/calculation_of_response_frequencies.html (fig. 2,
+  the cross-flow added mass against f D / U from Gopalkrishnan's 1993 forced tests at A / D 0.5, read from the figure's
+  vertices; the zone rule for response frequencies), documentation only. Fu et al.'s VIVdatashare strain records, data
+  only (THIRD-PARTY-NOTICES.md). Vikestad, Vandiver and Larsen, J. Fluids Struct. 14 (2000) 1071-1088,
+  https://doi.org/10.1006/jfls.2000.0308, known from its abstract only (added mass falling with reduced velocity).
 
 ## physics mooring line and anchor chain (2026-11-27)
 

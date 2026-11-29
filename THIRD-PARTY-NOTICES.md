@@ -360,6 +360,15 @@ and from Table II each bounce's incidence angle, incoming speed, vx2 / vx1, rebo
 Measured physical data, used with attribution; the paper's text and figures are not copied. Never shipped (test data). No
 program code is included.
 
+## Measured riser strain records (physics rod validation, 2026-11-29)
+
+docs/known-bugs.md (KB-PHYS-RODVIVSHEAR1) states cross-flow response frequencies taken from the strain records of X. Fu,
+S. Fu, Z. Niu, B. Zhao, J. Shen and P. Deng, "A validated fluid-structure interaction simulation model for vortex-induced
+vibration of a flexible pipe in steady flow", Marine Structures (2025), https://doi.org/10.1016/j.marstruc.2025.103895,
+published as VIVdatashare, https://github.com/xuepengfu/VIVdatashare (Bidirectionally_sheared_flow/DSF_S0T1_V048_1.csv,
+V082 and V100). The repository has no licence; its data files were read as data only (spectra of the CF and IL strain
+channels), and none of its code (main1.m, the numerical cases) was opened. No file of it is in the tree.
+
 ## Measured ship and yacht data (physics ship validation, 2026-11-27 and 2026-11-28)
 
 - **The Delft Systematic Yacht Hull Series:** J. den Ouden, "Delft Systematic Yacht Hull Series measurement data" and
