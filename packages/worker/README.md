@@ -75,7 +75,61 @@ Input events arrive on `received.canvas`, as plain events with the values of the
 
 - `event.preventDefault()` in a worker comes too late to change anything. The page stops the default of `wheel` and `contextmenu` for you once the worker listens for them, and of nothing else, so keys keep their browser meaning.
 - The page captures the pointer on every `pointerdown` the worker listens for, so a drag goes on outside the canvas. `setPointerCapture` in the worker only records it.
-- Pointer lock, `document` and anything else from the DOM stay on the page. `PointerLockControls` needs the page.
+- `document` and the rest of the DOM stay on the page. Pointer lock works from the worker; see below.
+
+## Pointer lock from the worker
+
+The received canvas has `requestPointerLock(options)`, `exitPointerLock()` and `pointerLockElement`, and fires
+`pointerlockchange` and `pointerlockerror`, so `PointerLockControls` from `@margoengine/controls` works on it as it
+does on a page canvas: the worker asks, and the page takes the lock on the real canvas.
+
+```ts
+// lock-page.ts
+import { transferCanvas } from '@margoengine/worker';
+
+const canvas = document.createElement('canvas');
+document.body.append(canvas);
+const worker = new Worker(new URL('./lock-worker.js', import.meta.url), { type: 'module' });
+using view = await transferCanvas(canvas, worker); // nothing else to do on the page for pointer lock
+```
+
+```ts
+// lock-worker.ts
+import { receiveCanvas } from '@margoengine/worker/canvas';
+import { Engine } from 'margoengine/core';
+import { PointerLockControls } from 'margoengine/controls';
+
+const view = await receiveCanvas();
+const engine = await Engine.create(view.canvas, { backend: 'webgpu' });
+view.attach(engine);
+const controls = new PointerLockControls(engine.camera, view.canvas);
+view.canvas.addEventListener('click', () => controls.lock()); // a forwarded click asks the page for the lock
+view.canvas.addEventListener('pointerlockchange', () => console.log('locked:', view.pointerLocked));
+view.canvas.addEventListener('keydown', async (event) => {
+  if ((event as KeyboardEvent).code !== 'KeyL') return;
+  try {
+    await view.requestPointerLock({ unadjustedMovement: true, timeout: 5000 }); // raw mouse, where offered
+  } catch (error) {
+    console.log('no lock:', (error as { code?: string }).code); // failed, timeout or unsupported
+  }
+});
+engine.start();
+```
+
+- **Activation.** Browsers lock only shortly after a real user gesture on the page (transient activation). Ask from
+  a forwarded `click`, `pointerdown` or `keydown` listener, so the request reaches the page while that gesture still
+  counts; a request without one is refused with `pointerlockerror`, and the promise rejects with code `failed`. A
+  browser without pointer lock rejects with `unsupported`.
+- **State.** `view.pointerLocked` (and `pointerLockElement`) follows the page's native lock events, so it turns false
+  when the user presses Escape. `exitPointerLock()` releases this canvas's lock only.
+- **Raw input.** `unadjustedMovement: true` asks for mouse movement without OS acceleration where the browser offers
+  it; a browser that refuses it rejects, and nothing retries without it.
+- **Deadlines and cancellation.** `timeout` (default 10,000 ms) and `signal` bound the wait for an answer from the
+  page (code `timeout`, or the signal's reason); they do not withdraw a permission prompt the browser is showing.
+  The same request on the page side is `workerCanvas.requestPointerLock(options)`, from `transferCanvas`.
+- **Disposal.** When either end is disposed, waiting requests reject and the worker sends no more lock messages.
+
+Tested in `tests/pointer-lock.test.js` and the worker browser check (`npm run test:gpu`).
 - `mount` from `@margoengine/stage` builds its canvas in a page. In a worker create the engine and pass it to `new Stage(engine)`.
 - Input reaches the worker one message later, and a worker stuck in a long task reads it when the task ends.
 
