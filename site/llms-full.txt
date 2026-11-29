@@ -14326,7 +14326,8 @@ Breakable objects (`@margoengine/physics/breakable`, BREAK-01, 2026-11-27):
   - Grady's fragment size (1982) only refines a runtime (`'impact'`) split, up to 256 cells, with the piece's own energy per crack area. It is the high-rate limit as published (at low rates pieces are smaller than it gives: Zhou, Molinari and Ramesh 2006); no measured high-rate fragment count is in the tests.
   - `density` defaults to 1 kg/m³ as on the fast tier: set the real one, since the test is per kilogram.
 - By method, the colliders (2026-11-28): a cell's collider welds corners closer than 1/1000 of the cell's span, since the kernel refuses a hull with a face that small (KB-HULL-MICROFACE1); the drawn piece and its mass keep every corner.
-- Size: the entry is 23,780 B gzip (the clipper, the energy tier and its measured stones, the face clip that bonds a concave body's parts, mass properties, bond graph, debris policy and debug view in one entry).
+- In a physics world (`BreakableSolver`, 2026-11-28): impacts come in as rows of each writer's impacts field and the fragments go out as a field (docs/physics-framework.md, section 4). The solver adds no momentum: the writer delivers the impulse through `bodyImpulses`, and pieces broken off a fixed structure take 0.35 of it, a set share, not a computed one. The contact area only widens the damage zone past the body's `impactRadius`; it sets no stress. The `'impulse'` criterion ignores the energy word and the `'energy'` criterion uses J² / 2m when the energy is below 0. An impact is taken at the solver's next step (60 a second), not at its time word. Positions are in the rigid world's frame: the solver does not convert between large-world cells. The fragments field is as of the solver's last step. The world's snapshot carries the breakable state, but a restore across a break is refused, as the rigid world's is. Explosives given the `BreakableWorld` itself as `breakables` add their impulse twice (KB-BREAK-BLASTTWICE1): give them the solver.
+- Size: the entry is 26,089 B gzip (the framework solver, the clipper, the energy tier and its measured stones, the face clip that bonds a concave body's parts, mass properties, bond graph, debris policy and debug view in one entry).
 
 Elastic rods (`@margoengine/physics/rod`, 2026-11-26):
 - Enforced: 2 to 4,096 links; radius, density and moduli positive and finite; damping 0 or more; `loads` a provider with `apply`. `segmentLoads`: roughness, drag, added mass and viscosity finite and 0 or more, period above 0 (Infinity a steady current), a Strouhal number above 0.
@@ -17749,6 +17750,20 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **The same class in an irregular sea:** the irregular sea's drift-load table is remade when the speed moves by 5 percent. The speed it was made at was likewise kept outside the world, so it is now world state too.
 - **Regression:** `packages/physics/tests/coupling/ship.test.js`, "ShipSolver on a track while gathering way beside a quay: a seek equals a continuous run".
 - **The class check:** `packages/physics/tests/coupling/ship-snapshot-class.test.js` runs every ship option while it changes and holds each to seek-equals-continuous: the speed order in level ice, in pack ice, in an irregular sea and beside a quay, the autopilot on a track, a heading held on the bow thruster, and planing, sailing and rowing. With 5ba4b993a reverted it fails on level ice, the sea and the quay.
+
+### Open 2026-11-28: a blast or a fragment hit on a breakable body given as a `BreakableWorld` adds its impulse twice (KB-BREAK-BLASTTWICE1, physics explosive)
+
+- **Repro:** a world with a `RigidSolver`, an `ExplosionSolver` with a 1 kg charge and a `BlastSolver` made with
+  `breakables: breakableWorld`, and a free 1 by 4 by 4 m breakable panel of 100 kg/m³ 20 m away: after 20 frames the
+  pieces carry 625.6 N s where the blast put 504.3 N s into `bodyImpulses`
+  (`packages/physics/tests/coupling/breakable.test.js`, the last test, with `run('world')`).
+- **Cause:** `BlastSolver.step` and `ExplosionSolver`'s hits add each impulse to the body's `bodyImpulses` row and
+  then call `breakables.applyImpact(point, impulse)`. `BreakableWorld.applyImpact` is the call for code that has no
+  other way to push the body: it applies the impulse to the body (or 0.75 of it to the pieces) as well as the damage.
+  The fix on the breakable side is in: `BreakableSolver.applyImpact` takes the same call, decides the fracture after
+  the rigid step that landed the impulse and adds no momentum (the regression test, with `run('solver')`). What is
+  left is the explosives' (the Mac's rows, FIRE-04 and FIRE-05): publish an impacts field, or document and check that
+  `breakables` is a `BreakableSolver` (physics-handoff-for-mac.md).
 
 ### Open 2026-11-28: a convex hull with a face a few millionths of its size across is refused as not convex (KB-HULL-MICROFACE1, physics hull)
 
