@@ -1176,6 +1176,25 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   `facing` (`shared/shadow-source.js` `receiverNormal`); scatter's `lightSide` takes either form.
 - **Regression test:** `packages/shadows/test/back-face-browser.mjs` (both frames match, 0 differing pixels, on WebGPU
   and with `--compat`).
+### Fixed 2026-11-29: the sky fog check demanded bit-identical haze from two GPU renders (KB-FF-SKYHAZE1, scripts; found by KB5076)
+
+- **Repro:** native Firefox 161.0, `npm run modern:test:sky`: "Per-sample haze changed compared with the reference
+  fog shader", e.g. bruneton/12 pixel 1: 0.24853515625 against 0.2486572265625, one rgba16float step (max 0.00098).
+  Chromium matched exactly.
+- **Cause:** the check compared the engine fog pass with a second render of the same shader (with a hand-packed
+  uniform that also left out the rayleigh tint) and asserted equality. WGSL allows each operation an error (15.7.4.1)
+  and reassociation (15.7.5), and blending into rgba16float rounds again, so equality held only by luck of one
+  driver's rounding. No fog maths was wrong.
+- **Fix:** the check compares every sample of the 4x, 1x and 1x-depth-on-4x renders with a float64 reference of the
+  fog maths, `tests/support/sky-fog-reference.js`, whose bound is derived (the WGSL accuracy of each operation carried
+  through the expression, then f16 blending; the derivation is written in the file). The sky's radiance and the
+  interpolated uv come from GPU probes in the same shader module. A fourth case climbs through a 30 m scale height.
+  Guards in the check: density +1 %, exp for exp2, the height falloff's mean dropped and a scale height 10 % off must
+  each leave samples outside the bound (26 to 45 channels each). Worst engine sample: 0.48 of its bound on Chromium
+  and Firefox.
+- **Regression:** `tests/sky-fog-reference.test.js` (the bounds contain an f32 evaluation and f16 blending in both
+  rounding modes) and `scripts/modern-sky-fog-tests.js` (passes on Firefox 161.0 and Chromium 158).
+
 ### Fixed 2026-11-29: the stats browser check could not read the beacon on the shipped Firefox route (KB-FF-BEACON1, scripts; found by KB5076)
 
 - **Repro:** native Firefox 161.0 (WebDriver BiDi route), `stats/test:browser`: "Cannot read properties of null
