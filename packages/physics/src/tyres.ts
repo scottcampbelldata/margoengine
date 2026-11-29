@@ -82,11 +82,26 @@ export interface PacejkaOptions {
    * lower each force as the other slip grows), only the limit those functions keep to.
    */
   combined?: boolean;
+  /**
+   * How far the tyre rolls before its force follows a change of slip, metres (default longitudinal 0.25, lateral 0.45, what
+   * `magicFormulaTyre()`'s defaults give at 4,000 N; inside the 0.4 to 0.6 m Besselink et al. 2010 measured for a passenger tyre's
+   * lateral length near that load, figure 5). A vehicle keeps the tread's deflection as state, so a braked car stands on a slope. 0
+   * gives the steady slip of the model alone.
+   */
+  relaxationLength?: Partial<TyreRelaxation>;
 }
 
 /** A tyre model input that cannot be used: a MargoError of code `unsupported` naming the input and its fix, with the help link. */
 const invalidTyre = (message: string): MargoError =>
   new MargoError('unsupported', `${message} See https://margoengine.com/errors#vehicles`);
+/** The relaxation lengths of a `relaxationLength` option, checked: finite, 0 or more, with the defaults. */
+const relaxation = (given: Partial<TyreRelaxation> | undefined): TyreRelaxation => {
+  const lengths = { longitudinal: 0.25, lateral: 0.45, ...given };
+  for (const key of ['longitudinal', 'lateral'] as const)
+    if (!(lengths[key] >= 0 && Number.isFinite(lengths[key])))
+      throw invalidTyre(`relaxationLength.${key} must be a finite number of 0 or more (metres); got ${lengths[key]}.`);
+  return lengths;
+};
 const magic = ({ B, C, D, E }: MagicCurve, x: number): number => {
   const bx = B * x;
   return D * sin(C * atan(bx - E * (bx - atan(bx))));
@@ -102,7 +117,8 @@ export function pacejkaTyre(options: PacejkaOptions = {}): TyreModel {
     y: MagicCurve = { B: 9, C: 1.3, D: 1.0, E: -0.8, ...options.lateral },
     nominal = options.nominalLoad ?? 4000,
     sensitivity = options.loadSensitivity ?? 0.1,
-    combined = options.combined ?? true;
+    combined = options.combined ?? true,
+    lengths = relaxation(options.relaxationLength);
   for (const [curve, name] of [
     [x, 'longitudinal'],
     [y, 'lateral'],
@@ -117,6 +133,7 @@ export function pacejkaTyre(options: PacejkaOptions = {}): TyreModel {
   if (!(sensitivity >= 0 && Number.isFinite(sensitivity)))
     throw invalidTyre('Pacejka loadSensitivity must be a finite number of 0 or more.');
   return {
+    relaxationLength: () => lengths,
     forces({ slipRatio, slipAngle, load }) {
       if (!(load > 0)) return { longitudinal: 0, lateral: 0 };
       const shift = Math.max(0.2, 1 - sensitivity * (load / nominal - 1)),
@@ -147,6 +164,13 @@ export interface BrushOptions {
   stiffness?: number;
   /** Half the length of the contact patch, metres (default 0.1). */
   halfLength?: number;
+  /**
+   * How far the tyre rolls before its force follows a change of slip, metres (default longitudinal 0.25, lateral 0.45, what
+   * `magicFormulaTyre()`'s defaults give at 4,000 N; inside the 0.4 to 0.6 m Besselink et al. 2010 measured for a passenger tyre's
+   * lateral length near that load, figure 5). A vehicle keeps the tread's deflection as state, so a braked car stands on a slope. 0
+   * gives the steady slip of the model alone.
+   */
+  relaxationLength?: Partial<TyreRelaxation>;
 }
 
 /**
@@ -160,7 +184,8 @@ export interface BrushOptions {
 export function brushTyre(options: BrushOptions = {}): TyreModel {
   const mu = options.friction ?? 1,
     c = options.stiffness ?? 2.34e6,
-    a = options.halfLength ?? 0.1;
+    a = options.halfLength ?? 0.1,
+    lengths = relaxation(options.relaxationLength);
   for (const [value, name] of [
     [mu, 'friction'],
     [c, 'stiffness'],
@@ -169,6 +194,7 @@ export function brushTyre(options: BrushOptions = {}): TyreModel {
     if (!(value > 0 && Number.isFinite(value)))
       throw invalidTyre(`Brush ${name} must be a finite number above 0; got ${value}.`);
   return {
+    relaxationLength: () => lengths,
     forces({ slipRatio, slipAngle, load }) {
       if (!(load > 0)) return { longitudinal: 0, lateral: 0 };
       const sx = slipRatio,

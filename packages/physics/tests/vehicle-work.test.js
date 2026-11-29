@@ -1,7 +1,7 @@
 // DYN-04 point 6 (docs/physics-parity-bar.md P5): what a vehicle costs, as counts that are the same on every machine
 // (`vehicle.counts`). Each wheel makes one ground query a step, a ray or a swept cylinder, run by the kernel's
-// bounding-volume tree, and a tyre model is called at most 84 times a wheel (three sweeps of two 14-step bisections), so
-// the work grows with the wheels and nothing else: 64 cars cost 64 times one, each its own island for the kernel's
+// bounding-volume tree, and a tyre model is called at most 92 times a wheel (three sweeps of two 14-step bisections, each
+// with its bracket, plus the rolling resistance and the aligning moment), so the work grows with the wheels and nothing else: 64 cars cost 64 times one, each its own island for the kernel's
 // threads (docs/limits.md, "Vehicle work counts"). A parked car falls asleep and then costs nothing (KB-PHYS-VEHICLESLEEP1).
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -36,7 +36,7 @@ test('a car makes one ground query a wheel a step, ray or swept cylinder, and ca
   }
 });
 
-test('a tyre model is called at most 84 times a wheel a step, the same on every run, and not at all in the air', () => {
+test('a tyre model is called at most 92 times a wheel a step, the same on every run, and not at all in the air', () => {
   const run = () => {
     const { physics, cars } = road(1, { tyre: pacejkaTyre() }),
       seen = [];
@@ -47,7 +47,7 @@ test('a tyre model is called at most 84 times a wheel a step, the same on every 
   };
   const a = run();
   assert.deepEqual(run(), a);
-  assert.ok(a.every((n) => n <= 4 * 84) && a.slice(30).every((n) => n > 0), `${Math.min(...a)} to ${Math.max(...a)}`);
+  assert.ok(a.every((n) => n <= 4 * 92) && a.slice(30).every((n) => n > 0), `${Math.min(...a)} to ${Math.max(...a)}`);
   const physics = new Physics(null, { gravity: [0, 0, 0] }),
     chassis = physics.addBody(null, { position: [0, 50, 0], colliders: { shape: 'box', halfExtents: [0.9, 0.3, 2], mass: 1200 } }),
     flying = Vehicle.car(physics, chassis, { wheel: { tyre: pacejkaTyre() } });

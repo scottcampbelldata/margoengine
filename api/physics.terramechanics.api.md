@@ -2597,6 +2597,7 @@ interface WheelState {
     slipRatio: number;
     slipAngle: number;
     load: number;
+    aligningMoment: number;
 }
 
 const densities: Readonly<{

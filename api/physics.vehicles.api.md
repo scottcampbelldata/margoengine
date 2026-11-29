@@ -16,6 +16,7 @@ export interface BrushOptions {
     friction?: number;
     stiffness?: number;
     halfLength?: number;
+    relaxationLength?: Partial<TyreRelaxation>;
 }
 
 export interface CarOptions extends Omit<VehicleOptions, 'wheels'> {
@@ -261,6 +262,7 @@ export interface PacejkaOptions {
     nominalLoad?: number;
     loadSensitivity?: number;
     combined?: boolean;
+    relaxationLength?: Partial<TyreRelaxation>;
 }
 
 export interface TrackOptions {
@@ -532,6 +534,7 @@ export interface WheelState {
     slipRatio: number;
     slipAngle: number;
     load: number;
+    aligningMoment: number;
 }
 
 export function brushTyre(options?: BrushOptions): TyreModel;

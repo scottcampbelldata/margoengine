@@ -223,7 +223,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   was joined first with no ambient for one draw when an environment was attached. No core bytes. Regression:
   packages/gltf/test/scene-environment.test.js.
 
-### Open 2026-11-29: a braked car on a tyre model creeps down a slope (KB-PHYS-TYRECREEP1, physics)
+### Fixed 2026-11-29: a braked car on a tyre model crept down a slope (KB-PHYS-TYRECREEP1, physics)
 
 - **Repro:** `Vehicle.car` with `wheel: {tyre: pacejkaTyre()}` on a floor tilted 20 degrees, `setInput({brake: 1})` every
   step: after 5 s it creeps down at 0.05 m/s (0.075 m/s at 30 degrees) and never sleeps; at 5 degrees it holds and sleeps.
@@ -233,6 +233,15 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   needs. A tyre at rest holds by the deflection of its tread, which the model has no state for. The fix is the
   relaxation-length (transient slip) state of the MF 6.x tier, DYN-04 point 1. The brake now holds the wheel through the
   tyre's own solve, which cured the creep at 5 degrees.
+- **Fix:** a vehicle keeps each tyre's tread deflections as state through the model's relaxation lengths (Pacejka 2012,
+  section 7.2; Besselink et al. 2010, equations 19 to 22): the slip the model is given is deflection over length, the
+  backward Euler of du/dt = slip speed - |V| u / sigma, so at a standstill the deflection holds the force. The slip speed
+  that builds the deflection is read from the chassis's real mean motion over the last step (less gravity's substep lag);
+  the step's own prediction alone left the deflection blind to the motion and the car still crept. `pacejkaTyre`,
+  `brushTyre` and `magicFormulaTyre` all have relaxation lengths by default. A braked car on each holds still on 20 and
+  30 degrees and falls asleep, and the Magic Formula car holds on 12 % and 15 % grades
+  (`packages/physics/tests/vehicle-tyre-relaxation.test.js`). A model given relaxation lengths of 0 keeps the steady slip
+  and still creeps (docs/limits.md "Magic Formula 6.1 tyre").
 
 ### Fixed 2026-11-29: a parked vehicle's chassis never fell asleep, so a parked car costs four casts a step forever (KB-PHYS-VEHICLESLEEP1, physics)
 

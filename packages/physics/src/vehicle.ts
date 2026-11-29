@@ -1,6 +1,6 @@
 /// <reference lib="esnext.disposable" preserve="true" />
 import { MargoError, type MargoErrorCode } from '@margoengine/math/errors';
-import { atan2, cos, hypot, pow, sin } from '@margoengine/math/pinned';
+import { atan2, cos, exp, hypot, ln, pow, sin } from '@margoengine/math/pinned';
 import { STANDARD_GRAVITY } from '@margoengine/math/gravity';
 import type { Mesh } from '@margoengine/core';
 import type { PhysicsCollider } from './collider.js';
@@ -8,7 +8,7 @@ import type { PhysicsBody } from './body.js';
 import type { Physics, PhysicsAttachment } from './physics.js';
 import type { Vec3 } from './math.js';
 import type { Drivetrain } from './drivetrain.js';
-import type { TyreModel } from './tyres.js';
+import type { TyreModel, TyreSample } from './tyres.js';
 import type { DebugLines } from './debug.js';
 
 /** One wheel of a {@link Vehicle}. Positions and directions are in the chassis body's local frame. */
@@ -265,6 +265,8 @@ export interface WheelState {
   slipAngle: number;
   /** The load the tyre carried, newtons. */
   load: number;
+  /** The tyre's self-aligning moment in the last step, newton metres, positive turning the wheel toward its travel (0 without one). */
+  aligningMoment: number;
 }
 
 interface WheelSetup {
@@ -306,11 +308,48 @@ interface WheelSetup {
   omega: number;
   kappa: number;
   alpha: number;
+  /**
+   * The tread's deflections, metres, with a tyre model that has relaxation lengths, as the part the last step settled and the
+   * weight of the slip speed it ended with: the deflection at the start of a step is `deflection + weight * slip speed`, read from
+   * the chassis's real motion, so a push that moved the chassis less than its step foresaw still deflects the tread.
+   */
+  deflection: number;
+  weight: number;
+  sideDeflection: number;
+  sideWeight: number;
+  /** The self-aligning moment of the last step, newton metres. */
+  aligning: number;
   torque: number;
   groundGrip: number | null;
   sinkage: number;
   camberSine: number;
   traction?: WheelGroundTraction;
+}
+
+/**
+ * The slip ratio and slip angle at which a tyre model's pure forces peak (a 20 % ladder of slips), upright and at the middle of
+ * the sample's load band of 10 %, cached per model and band: a tread deflection held past them would store force the sliding
+ * tread never had. The band's own load, not the sample's, keeps the answer the same whatever sample filled the cache first.
+ */
+const peaks = new WeakMap<TyreModel, Map<number, [number, number]>>();
+function tyrePeak(tyre: TyreModel, load: number): [number, number] {
+  let byLoad = peaks.get(tyre);
+  if (!byLoad) peaks.set(tyre, (byLoad = new Map()));
+  const key = Math.round(10 * ln(load)),
+    known = byLoad.get(key);
+  if (known) return known;
+  const best: [number, number] = [0.005, 0.005],
+    band = exp(key / 10);
+  let fx = 0,
+    fy = 0;
+  for (let s = 0.005; s < 1.5; s *= 1.2) {
+    const x = Math.abs(tyre.forces({ slipRatio: s, slipAngle: 0, load: band }).longitudinal),
+      y = Math.abs(tyre.forces({ slipRatio: 0, slipAngle: s, load: band }).lateral);
+    if (x > fx) [fx, best[0]] = [x, s];
+    if (y > fy) [fy, best[1]] = [y, s];
+  }
+  byLoad.set(key, best);
+  return best;
 }
 
 type V = [number, number, number];
@@ -598,6 +637,11 @@ export class Vehicle implements PhysicsAttachment {
         omega: 0,
         kappa: 0,
         alpha: 0,
+        deflection: 0,
+        weight: 0,
+        sideDeflection: 0,
+        sideWeight: 0,
+        aligning: 0,
         torque: 0,
         groundGrip: null,
         sinkage: 0,
@@ -814,7 +858,8 @@ export class Vehicle implements PhysicsAttachment {
   /**
    * What the last step cost the vehicle, as counts that are the same on every machine: `casts`, the ground queries (one ray or
    * one swept cylinder a wheel, run by the kernel's bounding-volume tree), and `tyreEvaluations`, the calls of the wheels' tyre
-   * models (at most 84 a wheel: three sweeps of two 14-step bisections). Both are 0 for a step the chassis slept through.
+   * models (at most 92 a wheel: three sweeps of two 14-step bisections, each with its bracket, plus the rolling resistance
+   * and the aligning moment). Both are 0 for a step the chassis slept through.
    */
   get counts(): { casts: number; tyreEvaluations: number } {
     return { ...this.work };
@@ -894,6 +939,7 @@ export class Vehicle implements PhysicsAttachment {
       slipRatio: w.kappa,
       slipAngle: w.alpha,
       load: w.force,
+      aligningMoment: w.aligning,
     };
   }
 
@@ -905,7 +951,7 @@ export class Vehicle implements PhysicsAttachment {
 
   /** Number of f64 words needed to retain the attachment's controls, wheel spin and drivetrain. */
   get motionStateWords(): number {
-    return 4 + 2 * this.wheels.length + (this.drivetrain ? 7 : 0);
+    return 4 + 6 * this.wheels.length + (this.drivetrain ? 7 : 0);
   }
 
   /** Copies the physical running state into a caller-owned buffer for a world snapshot. */
@@ -919,6 +965,10 @@ export class Vehicle implements PhysicsAttachment {
     for (const wheel of this.wheels) {
       output[at++] = wheel.omega;
       output[at++] = wheel.rotation;
+      output[at++] = wheel.deflection;
+      output[at++] = wheel.weight;
+      output[at++] = wheel.sideDeflection;
+      output[at++] = wheel.sideWeight;
     }
     this.drivetrain?.writeMotionState(output.subarray(at, output.length - 1));
     output[output.length - 1] = this.still;
@@ -935,6 +985,10 @@ export class Vehicle implements PhysicsAttachment {
     for (const wheel of this.wheels) {
       wheel.omega = source[at++]!;
       wheel.rotation = source[at++]!;
+      wheel.deflection = source[at++]!;
+      wheel.weight = source[at++]!;
+      wheel.sideDeflection = source[at++]!;
+      wheel.sideWeight = source[at++]!;
     }
     this.drivetrain?.readMotionState(source.subarray(at, source.length - 1));
     this.still = source[source.length - 1]!;
@@ -1385,6 +1439,7 @@ export class Vehicle implements PhysicsAttachment {
           this.driveBrake(wheel, dt);
           wheel.rotation += wheel.omega * dt;
           wheel.kappa = wheel.alpha = 0;
+          wheel.deflection = wheel.weight = wheel.sideDeflection = wheel.sideWeight = wheel.aligning = 0;
         }
         continue;
       }
@@ -1478,13 +1533,42 @@ export class Vehicle implements PhysicsAttachment {
         const radius = wheel.radius,
           forwardSpeed = dot(forward, contactSpeed) + dot(forward, drift),
           sideSpeed = dot(side, contactSpeed) + dot(side, drift),
-          surface = wheel.omega * radius - forwardSpeed,
           reference = Math.max(Math.abs(forwardSpeed), 1),
           floorSpeed = Math.max(Math.abs(forwardSpeed), 0.5),
           gainSide = dt * sideInverse * grounded,
-          rolling = Math.sign(surface) || 1,
-          sliding = Math.sign(sideSpeed) || 1,
-          tyre = wheel.tyre;
+          tyre = wheel.tyre,
+          // The lean of the wheel from the road's normal, signed as the slip angle whose force its camber thrust adds to (a top
+          // leaning against `side`): the axle tipped toward the normal.
+          lean = Math.max(-1, Math.min(1, dot(axleWorld, normal))),
+          base: TyreSample = {
+            slipRatio: 0,
+            slipAngle: 0,
+            load: wheel.force,
+            camber: atan2(lean, Math.sqrt(1 - lean * lean)),
+            speed: forwardSpeed,
+          },
+          lengths = tyre.relaxationLength?.(base),
+          sigmaX = lengths && lengths.longitudinal > 0 ? lengths.longitudinal : 0,
+          sigmaY = lengths && lengths.lateral > 0 ? lengths.lateral : 0,
+          travel = dt * Math.abs(forwardSpeed),
+          peak = sigmaX > 0 || sigmaY > 0 ? tyrePeak(tyre, wheel.force) : null,
+          // The deflections the step starts with: what the last step settled plus its weight of the slip speeds the chassis and
+          // wheel really ended it with (the chassis's mean speed over it, less gravity's substep lag, KB-PHYS-VEHICLESLEEP1), held
+          // to those of the tyre's peak force (past it the tread slides and stores no more).
+          moving = mean(pv),
+          startAlong = peak
+            ? Math.max(
+                -sigmaX * peak[0],
+                Math.min(sigmaX * peak[0], wheel.deflection + wheel.weight * (wheel.omega * radius - dot(forward, moving))),
+              )
+            : 0,
+          sideLimit = peak ? (sigmaY * sin(peak[1])) / cos(peak[1]) : 0,
+          startAcross = peak
+            ? Math.max(-sideLimit, Math.min(sideLimit, wheel.sideDeflection + wheel.sideWeight * dot(side, moving)))
+            : 0;
+        this.work.tyreEvaluations++;
+        // Rolling resistance: a moment against the wheel's turning, held through the step as the brake is.
+        const resist = Math.max(0, tyre.forces(base).rollingResistance ?? 0);
         const soilForce = Math.abs(soilImpulse ?? 0) / dt;
         let fx = 0,
           fy = 0;
@@ -1494,50 +1578,70 @@ export class Vehicle implements PhysicsAttachment {
         const free = wheel.omega + unheld,
           turn = (radius * dt) / wheel.inertia,
           chassisGain = dt * forwardInverse * grounded,
+          hold = cut + (resist * dt) / wheel.inertia,
           spin = (f: number): number => {
-            const x = free - rolling * f * turn;
-            return Math.abs(x) <= cut ? 0 : x - Math.sign(x) * cut;
+            const x = free - f * turn;
+            return Math.abs(x) <= hold ? 0 : x - Math.sign(x) * hold;
           },
+          // The slip speeds the step ends with after a push f along `forward` and g against `side`: the wheel's surface speed
+          // over the ground's, and the contact's speed along `side`.
+          along = (f: number): number => spin(f) * radius - forwardSpeed - f * chassisGain,
+          across = (g: number): number => sideSpeed - g * gainSide,
+          // With relaxation lengths the tread's deflections (metres) carry over from step to step (Pacejka 2012, section 7.2,
+          // backward Euler of du/dt = slip speed - |V| u / sigma), and the model is given deflection over length: the slip lags the
+          // ground's by the distance rolled, and at a standstill the deflection holds the force. Without them, the steady slip.
           slips = (f: number, g: number): [number, number] => [
-            (spin(f) * radius - forwardSpeed - rolling * f * chassisGain) / reference,
-            sliding * atan2(Math.abs(sideSpeed) - g * gainSide, floorSpeed),
-          ];
-        // The force that leaves no slip, the top of the search: with the wheel held, or else turning less the brake's grip.
-        let still = (-rolling * forwardSpeed) / chassisGain;
-        const at = free - rolling * still * turn;
-        if (Math.abs(at) > cut)
-          still = (rolling * ((free - Math.sign(at) * cut) * radius - forwardSpeed)) / (turn * radius + chassisGain);
+            sigmaX > 0 ? (startAlong + dt * along(f)) / (sigmaX + travel) : along(f) / reference,
+            sigmaY > 0 ? atan2(startAcross + dt * across(g), sigmaY + travel) : atan2(across(g), floorSpeed),
+          ],
+          // What the tyre gives at the slips a push leaves, held to the ground's grip: the force the step must agree with.
+          wanted = (which: 0 | 1, f: number, g: number): number => {
+            this.work.tyreEvaluations++;
+            const [kappa, alpha] = slips(f, g),
+              model = tyre.forces({ ...base, slipRatio: kappa, slipAngle: alpha }),
+              total =
+                wheel.groundGrip === null
+                  ? 0
+                  : hypot(soilImpulse === undefined ? model.longitudinal : soilForce, model.lateral),
+              limit =
+                wheel.groundGrip === null ? 1 : total > 0 ? Math.min(1, (wheel.groundGrip * wheel.force) / total) : 1;
+            return limit * (which === 0 ? model.longitudinal : model.lateral);
+          };
+        // The forces are those the step ends with, found implicitly: a force changes the wheel's surface speed and the chassis's
+        // speed at the contact, which changes the slip the force came from, so the step takes the force that agrees with the slip
+        // it leaves. It lies between none and what the tyre gives with none (the push only lowers the slip it answers), found by
+        // bisection over a few sweeps for the two that act together. A stiff tyre at low speed then brings the slip to rest, where
+        // a force found at the slip the step began with would ring.
         for (let sweep = 0; sweep < 3; sweep++) {
           for (const which of [0, 1] as const) {
             if (which === 0 && soilImpulse !== undefined) continue;
             if (which === 1 && soilSide !== undefined) continue;
+            const top = which === 0 ? wanted(0, 0, fy) : wanted(1, fx, 0),
+              direction = Math.sign(top);
             let low = 0,
-              high = which === 0 ? still : Math.abs(sideSpeed) / gainSide;
-            if (!(high > 0)) continue;
+              high = Math.abs(top);
+            if (!(high > 0)) {
+              if (which === 0) fx = 0;
+              else fy = 0;
+              continue;
+            }
             for (let i = 0; i < 14; i++) {
-              this.work.tyreEvaluations++;
               const mid = (low + high) / 2,
-                [kappa, alpha] = which === 0 ? slips(mid, fy) : slips(fx, mid),
-                model = tyre.forces({ slipRatio: kappa, slipAngle: alpha, load: wheel.force }),
-                total =
-                  wheel.groundGrip === null
-                    ? 0
-                    : hypot(soilImpulse === undefined ? model.longitudinal : soilForce, model.lateral),
-                limit =
-                  wheel.groundGrip === null ? 1 : total > 0 ? Math.min(1, (wheel.groundGrip * wheel.force) / total) : 1,
-                wanted = limit * (which === 0 ? rolling * model.longitudinal : sliding * model.lateral);
-              if (mid < wanted) low = mid;
+                value = direction * (which === 0 ? wanted(0, direction * mid, fy) : wanted(1, fx, direction * mid));
+              if (mid < value) low = mid;
               else high = mid;
             }
-            if (which === 0) fx = (low + high) / 2;
-            else fy = (low + high) / 2;
+            if (which === 0) fx = (direction * (low + high)) / 2;
+            else fy = (direction * (low + high)) / 2;
           }
         }
         if (wheel.groundGrip !== null) {
           const force = hypot(fx, fy);
           const available = wheel.groundGrip * wheel.force;
           if (soilImpulse !== undefined) {
-            fy = Math.min(fy, Math.sqrt(Math.max(0, (available - soilForce) * (available + soilForce))));
+            fy =
+              Math.sign(fy) *
+              Math.min(Math.abs(fy), Math.sqrt(Math.max(0, (available - soilForce) * (available + soilForce))));
           } else if (force > available) {
             const scale = available / force; // float division: exact combined contact limit
             fx *= scale;
@@ -1545,12 +1649,16 @@ export class Vehicle implements PhysicsAttachment {
           }
         }
         [wheel.kappa, wheel.alpha] = slips(fx, fy);
-        const longitudinal = rolling * fx,
-          lateral = sliding * fy;
+        // What the step settles of the deflections (backward Euler: u' = sigma (u + dt slip speed) / (sigma + dt |V|)), the slip
+        // speed's share left to be read from the motion the step really ends with.
+        wheel.deflection = sigmaX > 0 ? (sigmaX * startAlong) / (sigmaX + travel) : 0;
+        wheel.weight = sigmaX > 0 ? (sigmaX * dt) / (sigmaX + travel) : 0;
+        wheel.sideDeflection = sigmaY > 0 ? (sigmaY * startAcross) / (sigmaY + travel) : 0;
+        wheel.sideWeight = sigmaY > 0 ? (sigmaY * dt) / (sigmaY + travel) : 0;
         wheel.omega = spin(fx);
         wheel.rotation += wheel.omega * dt;
-        wheel.forwardImpulse = soilImpulse ?? longitudinal * dt;
-        wheel.sideImpulse = soilSide ?? -lateral * dt;
+        wheel.forwardImpulse = soilImpulse ?? fx * dt;
+        wheel.sideImpulse = soilSide ?? -fy * dt;
         if (soilImpulse === undefined)
           pushWheel(
             wheel,
@@ -1563,6 +1671,24 @@ export class Vehicle implements PhysicsAttachment {
             [side[0] * wheel.sideImpulse, side[1] * wheel.sideImpulse, side[2] * wheel.sideImpulse],
             elevated,
           );
+        // The self-aligning moment at the slips the step leaves, a couple about the normal on the chassis: positive turns the
+        // rolling direction toward the travel, about -normal. Two pushes along `side`, 0.5 m ahead and behind the contact.
+        this.work.tyreEvaluations++;
+        const aligning = tyre.forces({ ...base, slipRatio: wheel.kappa, slipAngle: wheel.alpha }).aligningMoment ?? 0;
+        wheel.aligning = aligning;
+        if (aligning !== 0) {
+          const p = aligning * dt;
+          pushWheel(
+            wheel,
+            [side[0] * p, side[1] * p, side[2] * p],
+            [wheel.point[0] + forward[0] * 0.5, wheel.point[1] + forward[1] * 0.5, wheel.point[2] + forward[2] * 0.5],
+          );
+          pushWheel(
+            wheel,
+            [-side[0] * p, -side[1] * p, -side[2] * p],
+            [wheel.point[0] - forward[0] * 0.5, wheel.point[1] - forward[1] * 0.5, wheel.point[2] - forward[2] * 0.5],
+          );
+        }
         continue;
       }
       // The friction circle: drive and grip together stay inside what the load can hold.

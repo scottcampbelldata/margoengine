@@ -10085,8 +10085,9 @@ rate of their own rows.
 
 `vehicle.counts` gives the last step's work as whole numbers that are the same on every machine. `casts` is one ground
 query a wheel, a ray or a swept cylinder, run by the kernel's bounding-volume tree in Rust and Wasm. `tyreEvaluations`
-counts the calls of the wheels' tyre models, at most 84 a wheel (three sweeps of two 14-step bisections), and none
-without a tyre model or in the air. The rest of a wheel's step is a few dozen arithmetic operations in TypeScript. 64
+counts the calls of the wheels' tyre models, at most 92 a wheel (three sweeps of two 14-step bisections, each with its bracket,
+plus the rolling resistance and the aligning moment), and none without a tyre model or in the air; a model with relaxation
+lengths is also scanned once for its peak slips per 10 % load band (64 calls, cached, not counted). The rest of a wheel's step is a few dozen arithmetic operations in TypeScript. 64
 cars cost exactly 64 times one, each its own island, which the kernel's worker threads split. A vehicle's work is a few
 casts and at most 336 tyre calls, so it gets no SIMD lanes or GPU path; a traffic scene of 500 cars makes 2,000 casts a
 step. A vehicle works in its chassis's frame and follows the rigid solver's floating-origin cell like any body. A
@@ -10121,9 +10122,9 @@ braking never adds kinetic energy beyond what the springs trade with the bounce 
   in the last step's end speed and the drift of the next, shared as m g dt over the grounded wheels, so a braked car
   without a tyre model stands still on a slope its brakes can hold (30 degrees in the test) and falls asleep there. Past
   its grip (80 degrees in the test) it slides and tumbles, and gravity's work pays for all of its energy.
-- **A tyre model creeps on a slope** (KB-PHYS-TYRECREEP1, open): a slip-based tyre makes no force without slip, so a
-  braked car on tyres holds a 5 degree slope but creeps down 20 degrees at 0.05 m/s. The relaxation-length state of the
-  MF 6.x tier is the fix.
+- **A tyre model held on a slope** (KB-PHYS-TYRECREEP1, fixed 2026-11-29): the tread's deflection, kept through the
+  model's relaxation lengths, holds a braked car on tyres at 20 and 30 degrees, where it falls asleep. A model given
+  relaxation lengths of 0 makes no force without slip and still creeps (0.08 m/s at 8.5 degrees, 0.1 m/s at 20).
 - **Coded errors.** A negative or non-finite `suspensionStiffness`, `suspensionCompression`, `suspensionRelaxation`,
   `maxSuspensionTravel`, `frictionSlip` or `sideFrictionStiffness`, a negative or NaN `maxSuspensionForce` (Infinity is
   no cap), and an `engineForce`, `steering` or `brake` set to a non-finite value (or a negative brake) are refused with a
@@ -11855,6 +11856,14 @@ relaxation lengths. What it does not do:
   is the same to 1e-12), with uncited camber, combined-slip, trail and relaxation values of a passenger tyre's order; only
   the rolling resistance exponents (0.85 on load, -0.4 on pressure, Michelin, quoted by the paper) are cited. Every
   coefficient takes a published set: they are named and signed as in a TNO tyre property file.
+- **In a vehicle** every tyre model with `relaxationLength` (all three built in, by default) has its tread deflections kept
+  as state (six motion-state words a wheel): the slip it is given lags the ground's by the distance rolled (the first-order
+  linear transient, approach 1 of the paper; not the nonlinear carcass or rigid-ring dynamics), and the deflection is held to
+  that of the model's peak slips, found once per model and 10 % load band, since a sliding tread stores no more. The slip
+  speed that builds it is read from the chassis's real motion over the last step, so a speed set between steps counts as the
+  last step's motion. The rolling resistance moment is held through the step like the brake; the aligning moment is put on
+  the chassis as a couple about the contact normal (the steering is kinematic, so no steering torque is felt); camber is
+  the axle's tilt toward the contact normal.
 - Left out: turn slip (zeta = 1), the lambda scaling factors (1), the overturning moment Mx, the vertical force and loaded
   and effective rolling radius equations (the vehicle's suspension gives the load and the wheel radius is fixed), the
   low-speed damping and the input bounds of equations 27 to 30 (out-of-range slips are evaluated as given).
