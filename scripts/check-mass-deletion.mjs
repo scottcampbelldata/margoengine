@@ -28,6 +28,10 @@ export const APPROVED_COMMITS = new Map([
     'caf466b4ccb8f186713544d5c6b4b59b91386354',
     'Scott Campbell, 2026-11-25: the restore of the work sync ff88a70e7 undid; its 28,157 removed lines are the stale copies from the sync replaced by the restored ones',
   ],
+  [
+    '09d047fd4b65d5aa35575d12e691477b09f9f728',
+    'Scott Campbell, 2026-11-29: the revert of the TAA reactive allowance undoes only 9f07d2577c, 0134142e0f and 469a78778f, named in prose instead of Reverts: lines',
+  ],
 ]);
 const ABSENT = /^0+$/;
 const GENERATED = [
