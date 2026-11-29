@@ -131,25 +131,32 @@ test("a round shot goes through an oak wall by the Metz law, breaks it, and its 
   assert.ok(solver.work >= 1);
 });
 
-test('a shot lodges in oak thicker than the law lets it go: it ends at the depth, and gives the block all it had', () => {
+test('a shot lodges in oak thicker than the law lets it go: it stays at the depth, and block and shot hold all it had', () => {
   const { body, solver, world } = make({ size: [1.5, 2, 2], position: [10.75, 0, 0], crate: { bondStrength: 1e9 } });
   world.advance(30);
   const shot = solver.shotRows().slice(0, SHOT_WORDS),
     impact = solver.impactRows().slice(0, IMPACT_WORDS);
-  assert.equal(shot[9], 2, 'ended');
-  const struck = impact[6] / BALL.mass,
+  assert.equal(shot[9], 3, 'lodged: the block carries it from here');
+  // The block and the shot it carries go on as one body, so the block takes M / (M + m) of the shot's momentum.
+  const share = body.body.mass / (body.body.mass + BALL.mass),
+    struck = impact[6] / BALL.mass / share,
     deep = penetration(OAK, BALL, struck);
   assert.ok(deep.depth > 0.9 && deep.depth < 1.2, `Didion's oak stops a 12-pounder at 450 m/s in about a metre`);
   // Where it stopped: the face at x = 10 plus the depth. Cells along the way add at most a hair of gap each.
-  assert.ok(Math.abs(shot[2] - (10 + deep.depth)) < 2.4e-3, `it lies at ${shot[2]}, the law says ${10 + deep.depth}`);
-  assert.deepEqual([shot[5], shot[6], shot[7]], [0, 0, 0]);
-  assert.ok(Math.abs(impact[7] - 0.5 * BALL.mass * struck ** 2) < 1e-9 * impact[7], 'all its energy');
+  // The block has moved on since, and the shot with it.
+  const lies = shot[2] - (body.body.position[0] - 10.75);
+  assert.ok(Math.abs(lies - (10 + deep.depth)) < 2.4e-3, `it lies at ${lies}, the law says ${10 + deep.depth}`);
+  assert.ok(Math.abs(struck - 450) < 0.01, `it struck at ${struck} m/s`);
+  assert.ok(Math.abs(impact[7] - 0.5 * BALL.mass * struck ** 2 * share) < 1e-9 * impact[7], 'the energy of one body');
   assert.ok(!body.broken);
-  const p = momentum(body);
+  // Block and shot together hold all the shot had.
+  const p = momentum(body),
+    all = p[0] / share;
   assert.ok(
-    Math.abs(p[0] - BALL.mass * struck) <= BALL.mass * struck * 2 ** -20,
-    `${p[0]} against ${BALL.mass * struck}`,
+    Math.abs(all - BALL.mass * struck) <= BALL.mass * struck * 2 ** -20,
+    `${all} against ${BALL.mass * struck}`,
   );
+  assert.ok(Math.abs(shot[5] - p[0] / body.body.mass) < 1e-6, 'the shot moves with the block');
 });
 
 test('a shot striking limestone at a low angle bounds off as the glance law says, and the slab takes the difference', () => {

@@ -19,7 +19,16 @@
 // off-centre hit turns the body), and the strike is written to the `'<id>:impacts'` ring a BreakableSolver reads
 // (BREAK-01's contract: point, direction, impulse, energy, area, body row, time, serial). The speeds are taken in the
 // struck body's frame. The breakable's `fragments` field is read back, so the pieces of a broken target are struck as
-// the stuff they were broken from.
+// the stuff they were broken from. A strike that is not square on is stepped through the plank by the glance law's own
+// integral, which says whether it bounds off and how the two faces turn a shot that goes through; the speed a shot is
+// left with is always the Metz law's along the line. A shot that lodges stays in its row (state 3) and is carried by
+// the body it lodged in, which takes its momentum as one body of both masses would.
+//
+// The `ground` is struck too, with `surface`: where a shot comes down the glance law bounds it off the ground or the
+// water (and it flies on, to bound again) or buries it. Every strike, on a body or the ground, is also written to the
+// `'<id>:strikes'` ring (`strikes`), the record a renderer or a crater reads: where it went in and came out, the hole
+// (Didion's void, penetration.ts), the depth, the energy and the volume thrown aside. A tracked body's collisions are
+// the kernel's; the ring lists them from the change of velocity nothing else explains.
 //
 // Sources: flight.ts and drag.ts (docs/clean-room.md, "Ballistics"). The drag step is the exact solution of
 // dv/dt = -k v^2 over the step for a constant k = c / v: it is exact while the drag coefficient holds through the step.
@@ -38,20 +47,38 @@ import { rateOf } from '../world/solver.js';
 import { BODIES_FIELD, BODY_IMPULSES_FIELD, BODY_WORDS, IMPULSE_WORDS } from '../world/solvers/rigid.js';
 import { ballisticsError } from './errors.js';
 import { type Medium, passageTime, penetration, residualSpeed } from './penetration.js';
-import { ricochet } from './ricochet.js';
+import { passage, ricochet } from './ricochet.js';
 import { type Air, FLIGHT_WORDS, type FlightModel, type Shot, airDrag, flightModel, stepFlight } from './flight.js';
 
 type Vec3 = readonly [number, number, number];
 
 /** f64 words of a row of the `'<id>:shots'` field. */
-export const SHOT_WORDS = 12;
+export const SHOT_WORDS = 16;
 /**
  * The layout version of the shots field. A row is: 0 the shot's serial (1 and up, rising by one a shot; 0 an empty
  * row), 1 its type (the index into the solver's `shots`), 2-4 its position (m), 5-7 its velocity (m/s), 8 its time of
- * flight (s), 9 its state (1 flying, 2 ended), 10 the kernel body row that carries it (-1 for a point mass), 11 the
- * length of the path flown (m).
+ * flight (s), 9 its state (1 flying, 2 ended, 3 lodged in a body and carried by it), 10 the kernel body row that
+ * carries it (a tracked body, or the body it lodged in; -1 for a point mass in flight), 11 the length of the path
+ * flown (m), 12-14 a lodged shot's place in its body's frame (m), or the change of velocity the solver's push gave a
+ * tracked body last step (m/s), 15 unused (0).
  */
-export const SHOT_LAYOUT = 1;
+export const SHOT_LAYOUT = 2;
+
+/** f64 words of a row of the `'<id>:strikes'` ring. */
+export const STRIKE_WORDS = 24;
+/**
+ * The layout version of the strikes ring. A row is: 0 the strike's serial (1 and up; 0 an empty row; strike n is at
+ * row `(n - 1) % rows`), 1 the shot's serial, 2 the kind (1 through a body, 2 lodged in it, 3 bounded off it, 4 bounded
+ * off the ground, 5 stayed in the ground or went under its water, 6 a tracked body the kernel collided), 3-5 where it
+ * struck (m), 6-8 where it left or stopped (m), 9-11 its direction on striking (a unit vector), 12 its striking speed
+ * in the struck body's frame (m/s), 13 the speed it was left (m/s), 14 the diameter of the hole's mouth (m: Didion's
+ * void at the face; the furrow's width for a bound; 0 in a liquid), 15 the hole's diameter where it left (m, 0 unless
+ * it went through), 16 how deep it went along its path (m: the thickness passed, the depth it lodged at, a bound's
+ * furrow), 17 the energy it lost (J), 18 the kernel body row struck (-1 for the ground, or not known), 19 the time
+ * (s, the world's clock), 20 the volume thrown aside (m^3: the energy over the medium's strength; 0 in a liquid),
+ * 21-23 its velocity on leaving (m/s; zeros when it stayed).
+ */
+export const STRIKE_LAYOUT = 1;
 
 /** f64 words of a row of the `'<id>:impacts'` ring, as BREAK-01's `IMPACT_WORDS`. */
 const IMPACT_WORDS = 12;
@@ -95,6 +122,16 @@ export interface BallisticsOptions {
   /** A point mass ends when it falls below this height, m, at the place it crossed. Default none: it flies on. */
   readonly ground?: number;
   /**
+   * What the `ground` is: `WATER`, `SEA_WATER`, `SETTLED_EARTH`, any medium. With it a shot that comes down bounds off
+   * by the glance law and flies on, or buries (it ends there). Default none: a shot ends where it crosses the ground.
+   */
+  readonly surface?: Medium;
+  /**
+   * Rows of the `'<id>:strikes'` ring, 1 to 65,536: every strike on a body, the ground, or of a tracked body, as a
+   * record (see {@link STRIKE_LAYOUT}). The ring must hold the strikes of one step. Default 0: no record is kept.
+   */
+  readonly strikes?: number;
+  /**
    * True in a world with a RigidSolver (added before this solver) whose bodies it may `track`: it then reads `bodies`
    * and adds to `bodyImpulses`. Default false: point masses only.
    */
@@ -128,6 +165,9 @@ export interface MuzzleSpeed {
   readonly shotVelocity: number;
 }
 
+const sound = (m: Medium | undefined): m is Medium =>
+  !!m && m.strength >= 0 && m.strength <= 1e10 && m.inertia >= 1 && m.inertia <= 1e5;
+
 const finite3 = (v: ArrayLike<number> | undefined): v is Vec3 =>
   !!v && v.length === 3 && Number.isFinite(v[0]) && Number.isFinite(v[1]) && Number.isFinite(v[2]);
 
@@ -150,6 +190,12 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
   private physics: Physics | null = null;
   private ring: Region | null = null;
   private struck = 0;
+  private recorded = 0;
+  private record: Region | null = null;
+  private readonly strikeRows: number;
+  private readonly surface: Medium | null;
+  /** The field every strike is recorded in, for a renderer or a crater: `STRIKE_WORDS` f64 a row ({@link STRIKE_LAYOUT}). */
+  readonly strikesField: FieldDescriptor;
   /** The field its strikes are written to, for a BreakableSolver: `new BreakableSolver([solver.impactsField])`. */
   readonly impactsField: FieldDescriptor;
   private readonly capacity: number;
@@ -181,6 +227,8 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
       bodies = false,
       impacts = 0,
       fragments,
+      surface,
+      strikes = 0,
     } = options ?? { shots: [] };
     if (typeof id !== 'string' || !id) throw ballisticsError('A BallisticsSolver needs an id: pass a name.');
     if (!Array.isArray(shots) || shots.length < 1 || shots.length > 256)
@@ -193,6 +241,14 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
       throw ballisticsError(
         `The impacts ring has ${impacts} rows; pass a whole number from 1 to 65,536, or leave it out.`,
       );
+    if (!Number.isSafeInteger(strikes) || strikes < 0 || strikes > 65536)
+      throw ballisticsError(
+        `The strikes ring has ${strikes} rows; pass a whole number from 1 to 65,536, or leave it out.`,
+      );
+    if (surface !== undefined && !sound(surface))
+      throw ballisticsError('surface is a medium such as WATER or SETTLED_EARTH; pass one, or leave it out.');
+    if (surface !== undefined && ground === undefined)
+      throw ballisticsError('A surface is what the ground is made of: pass ground (its height, m) with it.');
     if (impacts > 0 && bodies !== true)
       throw ballisticsError('Impacts push the bodies they strike: make the solver with bodies: true as well.');
     if (
@@ -227,6 +283,16 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
     this.shots = [...shots];
     this.gravity = air.gravity ?? [0, -9.80665, 0];
     this.ringRows = impacts;
+    this.strikeRows = strikes;
+    this.surface = surface ?? null;
+    this.strikesField = {
+      name: `${id}:strikes`,
+      kind: 'particleSet',
+      quantity:
+        'strike serial, shot serial, kind, entry, exit, direction, speeds, hole diameters, depth, energy, body row, time, volume and leaving velocity',
+      unit: '1, 1, 1, m, m, 1, m/s, m, m, J, 1, s, m^3, m/s',
+      centring: 'particle',
+    };
     this.fragments = fragments ?? null;
     // BREAK-01's `impactsField(id)`.
     this.impactsField = {
@@ -263,6 +329,7 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
           : []),
         ...(this.wind ? [{ field: this.wind.field, access: 'read' as const }] : []),
         ...(this.ringRows ? [{ field: this.impactsField, access: 'write' as const }] : []),
+        ...(this.strikeRows ? [{ field: this.strikesField, access: 'write' as const }] : []),
         ...(this.fragments ? [{ field: this.fragments, access: 'read' as const, optional: true }] : []),
       ],
     };
@@ -275,8 +342,6 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
         throw ballisticsError(
           'A BallisticsSolver with impacts needs the Physics whose colliders its shots strike: world.add(solver, { physics, targets }).',
         );
-      const sound = (m: Medium | undefined): m is Medium =>
-        !!m && m.strength >= 0 && m.strength <= 1e10 && m.inertia >= 1 && m.inertia <= 1e5;
       for (const target of params.targets ?? []) {
         if (!target || !Number.isSafeInteger(target.body?.row) || target.body.row < 0 || !sound(target.medium))
           throw ballisticsError('A target is { body, medium }: a kernel body and a medium such as OAK or medium(...).');
@@ -291,8 +356,10 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
     }
     this.host = host;
     this.rows = host.allocate('ballistics-shots', this.capacity * SHOT_WORDS * 8, 'f64', SHOT_LAYOUT);
-    // The serial of the last shot fired and, after it, of the last strike written.
-    this.counter = host.allocate('ballistics-serial', 16, 'f64', 1);
+    if (this.strikeRows)
+      this.record = host.allocate('ballistics-strikes', this.strikeRows * STRIKE_WORDS * 8, 'f64', STRIKE_LAYOUT);
+    // The serial of the last shot fired, of the last impact written and of the last strike recorded.
+    this.counter = host.allocate('ballistics-serial', 24, 'f64', 2);
     // The rigid solver before this one fixed the body rows.
     if (this.bodies)
       this.impulses = host.allocate('ballistics-impulses', host.bodyRows() * IMPULSE_WORDS * 8, 'f64', 1);
@@ -348,11 +415,19 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
       throw ballisticsError('A shot needs a finite position (m) and velocity (m/s), three numbers each.');
     const rows = this.words(this.rows!),
       counter = this.words(this.counter!);
-    for (let o = 0; o < rows.length; o += SHOT_WORDS) {
-      if (rows[o]! > 0 && rows[o + 9] === 1) continue;
+    // An empty or ended row first; with none, the row of the shot that has lain lodged the longest.
+    let free = -1,
+      oldest = -1;
+    for (let o = 0; o < rows.length && free < 0; o += SHOT_WORDS) {
+      const state = rows[o]! > 0 ? rows[o + 9] : 0;
+      if (state === 3 && (oldest < 0 || rows[o]! < rows[oldest]!)) oldest = o;
+      if (state !== 1 && state !== 3) free = o;
+    }
+    if (free < 0) free = oldest;
+    if (free >= 0) {
       const serial = counter[0]! + 1;
       counter[0] = serial;
-      rows.set([serial, type, ...position, ...velocity, 0, 1, body, 0], o);
+      rows.set([serial, type, ...position, ...velocity, 0, 1, body, 0, 0, 0, 0, 0], free);
       return serial;
     }
     throw ballisticsError(
@@ -410,11 +485,14 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
     return this.put(type, [0, 0, 0], [0, 0, 0], body);
   }
 
-  /** Ends shot `serial` (it struck something, say): its row reads state 2 and may be reused. True if it was flying. */
+  /**
+   * Ends shot `serial` (it struck something, say, or lies lodged and is no longer wanted): its row reads state 2 and
+   * may be reused. True if it was flying or lodged.
+   */
   remove(serial: number): boolean {
     const rows = this.words(this.rows!);
     for (let o = 0; o < rows.length; o += SHOT_WORDS)
-      if (rows[o] === serial && rows[o + 9] === 1) {
+      if (rows[o] === serial && (rows[o + 9] === 1 || rows[o + 9] === 3)) {
         rows[o + 9] = 2;
         return true;
       }
@@ -436,9 +514,139 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
     return this.words(this.ring);
   }
 
-  /** Strikes written since the solver was added to its world. */
+  /** Strikes written to the impacts ring since the solver was added to its world. */
   get strikes(): number {
     return this.counter ? this.words(this.counter)[1]! : 0;
+  }
+
+  /** The strikes ring's rows now, a fresh view (`STRIKE_WORDS` f64 a row, see {@link STRIKE_LAYOUT}). */
+  strikeRecords(): Float64Array {
+    if (!this.record)
+      throw ballisticsError("This BallisticsSolver keeps no strikes; make it with strikes (the ring's rows).", 'state');
+    return this.words(this.record);
+  }
+
+  /** Strikes recorded in the strikes ring since the solver was added to its world. */
+  get strikesRecorded(): number {
+    return this.counter ? this.words(this.counter)[2]! : 0;
+  }
+
+  // One row of the strikes ring (its words after the serial), when the solver keeps one.
+  private note(row: readonly number[]): void {
+    if (!this.record) return;
+    if (++this.recorded > this.strikeRows)
+      throw ballisticsError(
+        `More than ${this.strikeRows} strikes in one step lap the strikes ring; make the solver with more strikes rows.`,
+        'state',
+      );
+    const counter = this.words(this.counter!),
+      serial = counter[2]! + 1,
+      at = ((serial - 1) % this.strikeRows) * STRIKE_WORDS,
+      ring = this.words(this.record);
+    counter[2] = serial;
+    ring[at] = serial;
+    ring.set(row, at + 1);
+  }
+
+  // A lodged shot goes where its body goes: its place in the body's frame, turned and moved with the body, and on by
+  // the body's velocity there over the step (the bodies field is the step's start).
+  private carry(rows: Float64Array, o: number, bodies: Float32Array | null, dt: number): void {
+    const at = rows[o + 10]! * BODY_WORDS;
+    if (!bodies || at + BODY_WORDS > bodies.length) {
+      rows[o + 9] = 2;
+      return;
+    }
+    const x = bodies[at + 3]!,
+      y = bodies[at + 4]!,
+      z = bodies[at + 5]!,
+      w = bodies[at + 6]!;
+    // A row no body ever had has no rotation: the body is gone.
+    if (x === 0 && y === 0 && z === 0 && w === 0) {
+      rows[o + 9] = 2;
+      return;
+    }
+    turn(x, y, z, w, rows[o + 12]!, rows[o + 13]!, rows[o + 14]!);
+    const p = [bodies[at]! + spun[0]!, bodies[at + 1]! + spun[1]!, bodies[at + 2]! + spun[2]!],
+      a = [p[0]! - bodies[at + 7]!, p[1]! - bodies[at + 8]!, p[2]! - bodies[at + 9]!],
+      wx = bodies[at + 13]!,
+      wy = bodies[at + 14]!,
+      wz = bodies[at + 15]!,
+      v = [
+        bodies[at + 10]! + wy * a[2]! - wz * a[1]!,
+        bodies[at + 11]! + wz * a[0]! - wx * a[2]!,
+        bodies[at + 12]! + wx * a[1]! - wy * a[0]!,
+      ];
+    rows.set([p[0]! + v[0]! * dt, p[1]! + v[1]! * dt, p[2]! + v[2]! * dt, v[0]!, v[1]!, v[2]!], o + 2);
+  }
+
+  // A point mass has come down on the ground at `part` of the chord it flew in `left` seconds (`state` its far end):
+  // the glance law bounds it off the surface or leaves it there. Returns the seconds of the step still to fly.
+  private land(rows: Float64Array, o: number, part: number, chord: number, left: number, clock: number): number {
+    const shot = this.shots[rows[o + 1]!]!,
+      ground = this.ground!,
+      surface = this.surface!,
+      p = [rows[o + 2]! + part * (state[0]! - rows[o + 2]!), ground, rows[o + 4]! + part * (state[2]! - rows[o + 4]!)],
+      v = [0, 0, 0];
+    for (let k = 0; k < 3; k++) v[k] = rows[o + 5 + k]! + part * (state[3 + k]! - rows[o + 5 + k]!);
+    const speed = Math.sqrt(v[0]! * v[0]! + v[1]! * v[1]! + v[2]! * v[2]!),
+      flat = Math.sqrt(v[0]! * v[0]! + v[2]! * v[2]!),
+      used = part * left;
+    rows[o + 8] = rows[o + 8]! + used;
+    rows[o + 11] = rows[o + 11]! + part * chord;
+    if (!(v[1]! < 0)) {
+      // Not coming down where the chord crossed (the step bent that far): it ends there, as with no surface.
+      rows.set([p[0]!, p[1]!, p[2]!, v[0]!, v[1]!, v[2]!], o + 2);
+      rows[o + 9] = 2;
+      return 0;
+    }
+    const pull = Math.min(Math.max(-this.gravity[1], 0), 100),
+      r = ricochet(surface, shot, speed, atan2(-v[1]!, flat), pull),
+      radius = 0.5 * shot.diameter,
+      tx = flat > 0 ? v[0]! / flat : 0,
+      tz = flat > 0 ? v[2]! / flat : 0,
+      along = r.speed * cos(r.angle),
+      up = r.speed * sin(r.angle);
+    this.stepsTaken += r.steps;
+    // A bound that would not lift the ball its own radius is the end of its bounding: it rolls, which is not flown.
+    const bounds = r.kind === 'ricochet' && up * up > 2 * pull * radius,
+      out = bounds || r.kind === 'buried' ? [along * tx, up, along * tz] : [0, 0, 0],
+      place = [
+        p[0]! + r.travel * tx,
+        bounds ? ground + HAIR : r.kind === 'ricochet' ? ground : ground - Math.max(0, r.depth - radius),
+        p[2]! + r.travel * tz,
+      ],
+      lost = 0.5 * shot.mass * (speed * speed - (bounds || r.kind === 'buried' ? r.speed * r.speed : 0)),
+      dug = Math.min(r.depth, radius);
+    this.note([
+      rows[o]!,
+      bounds ? 4 : 5,
+      p[0]!,
+      p[1]!,
+      p[2]!,
+      place[0]!,
+      place[1]!,
+      place[2]!,
+      v[0]! / speed,
+      v[1]! / speed,
+      v[2]! / speed,
+      speed,
+      bounds || r.kind === 'buried' ? r.speed : 0,
+      2 * Math.sqrt(dug * (shot.diameter - dug)),
+      0,
+      r.depth,
+      lost,
+      -1,
+      clock + used,
+      surface.strength > 0 ? lost / surface.strength : 0,
+      out[0]!,
+      out[1]!,
+      out[2]!,
+    ]);
+    rows.set([place[0]!, place[1]!, place[2]!, out[0]!, out[1]!, out[2]!], o + 2);
+    rows[o + 8] = rows[o + 8]! + r.time;
+    rows[o + 11] = rows[o + 11]! + r.travel;
+    if (!bounds) rows[o + 9] = 2;
+    return bounds ? Math.max(0, left - used - r.time) : 0;
   }
 
   // A point mass has struck `hit` at `part` of the chord it flew in `left` seconds (`state` its far end): what the
@@ -461,8 +669,16 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
       at = b * BODY_WORDS,
       p = hit.point,
       n = hit.normal;
-    // Its velocity where it struck, in the body's frame.
-    const vb = [bodies[at + 10]!, bodies[at + 11]!, bodies[at + 12]!],
+    // Its velocity where it struck, in the frame of the body there (the body's own velocity and its spin's).
+    const arm = [p[0] - bodies[at + 7]!, p[1] - bodies[at + 8]!, p[2] - bodies[at + 9]!],
+      wx = bodies[at + 13]!,
+      wy = bodies[at + 14]!,
+      wz = bodies[at + 15]!,
+      vb = [
+        bodies[at + 10]! + wy * arm[2]! - wz * arm[1]!,
+        bodies[at + 11]! + wz * arm[0]! - wx * arm[2]!,
+        bodies[at + 12]! + wx * arm[1]! - wy * arm[0]!,
+      ],
       rel = [0, 0, 0];
     for (let k = 0; k < 3; k++) rel[k] = rows[o + 5 + k]! + part * (state[3 + k]! - rows[o + 5 + k]!) - vb[k]!;
     const speed = Math.sqrt(rel[0]! * rel[0]! + rel[1]! * rel[1]! + rel[2]! * rel[2]!);
@@ -482,56 +698,63 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
     let out = 0,
       took = 0,
       went = 0,
+      dug = 0,
       ended = false,
       bounded = false;
     const dir = [u[0]!, u[1]!, u[2]!],
       place = [p[0], p[1], p[2]];
-    // Within a hundredth of a degree of square nothing bounds off: there is no speed along the face to carry it.
-    if (sine < 0.99999998) {
+    // The stuff in its way along its line: every collider of the body, from where the ray enters each to where it
+    // leaves it, as far as the shot could go in a medium with no end.
+    const deep = target.strength > 0 ? penetration(target, shot, speed) : null,
+      most = deep ? deep.depth + HAIR : 1e4,
+      from: [number, number, number] = [p[0] - HAIR * u[0]!, p[1] - HAIR * u[1]!, p[2] - HAIR * u[2]!],
+      line = u as unknown as [number, number, number];
+    let thickness = 0,
+      far = 0;
+    for (const entry of physics.raycastAll(from, line, {
+      maxDistance: most,
+      excludeSensors: true,
+      predicate: (body) => body === hit.body,
+    })) {
+      const begin = entry.distance + HAIR,
+        leave = physics.raycastCollider(
+          entry.collider,
+          [from[0] + begin * u[0]!, from[1] + begin * u[1]!, from[2] + begin * u[2]!],
+          line,
+          { solid: false },
+        ),
+        length = leave ? leave.distance + HAIR : 0;
+      thickness += length;
+      far = Math.max(far, entry.distance + length);
+    }
+    // Within a hundredth of a degree of square nothing bounds off or turns: there is no speed along the face.
+    if (sine < 0.99999998 && thickness > 0) {
+      // The plank it meets: as thick, square to the face, as the stuff along its line.
+      // Stuff as far along its line as it could ever go has no far face for it.
       const g = -(this.gravity[0] * n[0] + this.gravity[1] * n[1] + this.gravity[2] * n[2]),
-        r = ricochet(target, shot, speed, atan2(sine, Math.sqrt(1 - sine * sine)), Math.min(Math.max(g, 0), 100));
+        pull = Math.min(Math.max(g, 0), 100),
+        angle = atan2(sine, Math.sqrt(1 - sine * sine)),
+        r =
+          thickness < most
+            ? passage(target, shot, speed, angle, thickness * sine, pull)
+            : ricochet(target, shot, speed, angle, pull);
       this.stepsTaken += r.steps;
+      // Along the face, then up off it (a bound) or down through it (the faces' turn of a shot that goes through).
+      const t = [u[0]! + sine * n[0], u[1]! + sine * n[1], u[2]! + sine * n[2]],
+        length = Math.sqrt(t[0]! * t[0]! + t[1]! * t[1]! + t[2]! * t[2]!),
+        c = cos(r.angle) / length,
+        s = sin(r.angle);
+      if (r.kind !== 'buried') for (let k = 0; k < 3; k++) dir[k] = c * t[k]! + s * n[k]!;
       if (r.kind === 'ricochet') {
         bounded = true;
-        // Along the face, then up off it.
-        const t = [u[0]! + sine * n[0], u[1]! + sine * n[1], u[2]! + sine * n[2]],
-          length = Math.sqrt(t[0]! * t[0]! + t[1]! * t[1]! + t[2]! * t[2]!),
-          c = cos(r.angle) / length,
-          s = sin(r.angle);
-        for (let k = 0; k < 3; k++) {
-          dir[k] = c * t[k]! + s * n[k]!;
-          place[k] = p[k]! + (r.travel / length) * t[k]! + HAIR * n[k]!;
-        }
+        for (let k = 0; k < 3; k++) place[k] = p[k]! + (r.travel / length) * t[k]! + HAIR * n[k]!;
         out = r.speed;
         took = r.time;
         went = r.travel;
+        dug = r.depth;
       }
     }
     if (!bounded) {
-      // The stuff in its way along its line: every collider of the body, from where the ray enters each to where it
-      // leaves it, as far as the shot could go in a medium with no end.
-      const deep = target.strength > 0 ? penetration(target, shot, speed) : null,
-        most = deep ? deep.depth + HAIR : 1e4,
-        from: [number, number, number] = [p[0] - HAIR * u[0]!, p[1] - HAIR * u[1]!, p[2] - HAIR * u[2]!],
-        line = u as unknown as [number, number, number];
-      let thickness = 0,
-        far = 0;
-      for (const entry of physics.raycastAll(from, line, {
-        maxDistance: most,
-        excludeSensors: true,
-        predicate: (body) => body === hit.body,
-      })) {
-        const begin = entry.distance + HAIR,
-          leave = physics.raycastCollider(
-            entry.collider,
-            [from[0] + begin * u[0]!, from[1] + begin * u[1]!, from[2] + begin * u[2]!],
-            line,
-            { solid: false },
-          ),
-          length = leave ? leave.distance + HAIR : 0;
-        thickness += length;
-        far = Math.max(far, entry.distance + length);
-      }
       out = residualSpeed(target, shot, speed, thickness);
       if (out > 0) {
         took = thickness > 0 ? passageTime(target, shot, speed, out) : 0;
@@ -540,17 +763,22 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
         ended = true;
         took = deep!.time;
         went = Math.min(deep!.depth, far);
+        // It stays: the line it came in on is where it lies.
+        for (let k = 0; k < 3; k++) dir[k] = u[k]!;
       }
+      dug = out > 0 ? thickness : went;
       for (let k = 0; k < 3; k++) place[k] = p[k]! + (went + (ended ? 0 : HAIR)) * u[k]!;
     }
     // What the shot lost the body gains, at the point struck: an impulse and its moment about the centre of mass.
+    // A shot that lodges goes on with the body, so the two share its momentum as one body of both masses.
     const m = shot.mass,
+      share = ended ? 1 / (1 + m * bodies[at + 16]!) : 1,
+      lost = 0.5 * m * share * (speed * speed - out * out),
       j = [0, 0, 0];
-    for (let k = 0; k < 3; k++) j[k] = m * (rel[k]! - out * dir[k]!);
+    for (let k = 0; k < 3; k++) j[k] = m * share * (rel[k]! - out * dir[k]!);
     const size = Math.sqrt(j[0]! * j[0]! + j[1]! * j[1]! + j[2]! * j[2]!);
     if (size > 0) {
-      const arm = [p[0] - bodies[at + 7]!, p[1] - bodies[at + 8]!, p[2] - bodies[at + 9]!],
-        i = b * IMPULSE_WORDS;
+      const i = b * IMPULSE_WORDS;
       impulses[i] = impulses[i]! + j[0]!;
       impulses[i + 1] = impulses[i + 1]! + j[1]!;
       impulses[i + 2] = impulses[i + 2]! + j[2]!;
@@ -574,7 +802,7 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
           u[1]!,
           u[2]!,
           size,
-          0.5 * m * (speed * speed - out * out),
+          lost,
           (Math.PI * shot.diameter * shot.diameter) / 4,
           b,
           clock + used,
@@ -582,6 +810,39 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
         ],
         ((serial - 1) % this.ringRows) * IMPACT_WORDS,
       );
+      // The hole: Didion's void at the speed the shot has at each face; a bound leaves a furrow as wide as the ball
+      // is at the depth it dug to.
+      const q = target.strength > 0 ? target.inertia / target.strength : -1,
+        cut = Math.min(dug, 0.5 * shot.diameter);
+      this.note([
+        rows[o]!,
+        bounded ? 3 : ended ? 2 : 1,
+        p[0],
+        p[1],
+        p[2],
+        place[0]!,
+        place[1]!,
+        place[2]!,
+        u[0]!,
+        u[1]!,
+        u[2]!,
+        speed,
+        out,
+        bounded
+          ? 2 * Math.sqrt(cut * (shot.diameter - cut))
+          : q < 0
+            ? 0
+            : shot.diameter * Math.sqrt(1 + q * speed * speed),
+        bounded || ended || q < 0 ? 0 : shot.diameter * Math.sqrt(1 + q * out * out),
+        dug,
+        lost,
+        b,
+        clock + used,
+        q < 0 ? 0 : lost / target.strength,
+        ended ? 0 : vb[0]! + out * dir[0]!,
+        ended ? 0 : vb[1]! + out * dir[1]!,
+        ended ? 0 : vb[2]! + out * dir[2]!,
+      ]);
     }
     rows.set(
       [place[0]!, place[1]!, place[2]!, vb[0]! + out * dir[0]!, vb[1]! + out * dir[1]!, vb[2]! + out * dir[2]!],
@@ -589,7 +850,21 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
     );
     rows[o + 8] = rows[o + 8]! + took;
     rows[o + 11] = rows[o + 11]! + went;
-    if (ended) rows[o + 9] = 2;
+    if (ended) {
+      // Lodged: carried by the body from now on, at its place in the body's frame.
+      turn(
+        -bodies[at + 3]!,
+        -bodies[at + 4]!,
+        -bodies[at + 5]!,
+        bodies[at + 6]!,
+        place[0]! - bodies[at]!,
+        place[1]! - bodies[at + 1]!,
+        place[2]! - bodies[at + 2]!,
+      );
+      rows[o + 9] = 3;
+      rows[o + 10] = b;
+      rows.set(spun, o + 12);
+    }
     return ended ? 0 : Math.max(0, left - used - took);
   }
 
@@ -644,9 +919,11 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
       otherwise = this.otherwise,
       seen = otherwise ? undefined : (body: { readonly row: number }): boolean => media.has(body.row);
     this.struck = 0;
+    this.recorded = 0;
     this.stepsTaken = 0;
     let work = 0;
     for (let o = 0; o < rows.length; o += SHOT_WORDS) {
+      if (rows[o]! > 0 && rows[o + 9] === 3) this.carry(rows, o, bodies, dt);
       if (!(rows[o]! > 0) || rows[o + 9] !== 1) continue;
       const f = this.models[rows[o + 1]!]!,
         body = rows[o + 10]!;
@@ -689,6 +966,17 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
               continue;
             }
           }
+          if (grounded && this.surface) {
+            left = this.land(
+              rows,
+              o,
+              (rows[o + 3]! - this.ground!) / (rows[o + 3]! - state[1]!),
+              chord,
+              left,
+              time + dt - left,
+            );
+            continue;
+          }
           left = 0;
           if (grounded) {
             // Ended where the chord of the step crosses the ground.
@@ -714,6 +1002,44 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
       const vx = bodies[at + 10]!,
         vy = bodies[at + 11]!,
         vz = bodies[at + 12]!;
+      if (this.record && rows[o + 8]! > 0) {
+        // What gravity and the solver's own push do not explain of its change of velocity since the last step is a
+        // collision the kernel resolved: recorded when it is more than a hundredth of the speed it had.
+        const g = this.gravity,
+          ox = rows[o + 5]!,
+          oy = rows[o + 6]!,
+          oz = rows[o + 7]!,
+          ex = vx - ox - g[0] * dt - rows[o + 12]!,
+          ey = vy - oy - g[1] * dt - rows[o + 13]!,
+          ez = vz - oz - g[2] * dt - rows[o + 14]!,
+          was = Math.sqrt(ox * ox + oy * oy + oz * oz);
+        if (was > 0 && ex * ex + ey * ey + ez * ez > 1e-4 * was * was)
+          this.note([
+            rows[o]!,
+            6,
+            bodies[at + 7]!,
+            bodies[at + 8]!,
+            bodies[at + 9]!,
+            bodies[at + 7]!,
+            bodies[at + 8]!,
+            bodies[at + 9]!,
+            ox / was,
+            oy / was,
+            oz / was,
+            was,
+            Math.sqrt(vx * vx + vy * vy + vz * vz),
+            0,
+            0,
+            0,
+            (0.5 * (was * was - vx * vx - vy * vy - vz * vz)) / bodies[at + 16]!,
+            -1,
+            time,
+            0,
+            vx,
+            vy,
+            vz,
+          ]);
+      }
       rows[o + 11] = rows[o + 11]! + Math.sqrt(vx * vx + vy * vy + vz * vz) * dt;
       rows.set([bodies[at + 7]!, bodies[at + 8]!, bodies[at + 9]!, vx, vy, vz, rows[o + 8]! + dt], o + 2);
       state.set(rows.subarray(o + 2, o + 9));
@@ -726,6 +1052,7 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
       impulses[j] = impulses[j]! + mass * air[3]! * dt - lost * air[0]!;
       impulses[j + 1] = impulses[j + 1]! + mass * air[4]! * dt - lost * air[1]!;
       impulses[j + 2] = impulses[j + 2]! + mass * air[5]! * dt - lost * air[2]!;
+      for (let k = 0; k < 3; k++) rows[o + 12 + k] = air[3 + k]! * dt - (lost / mass) * air[k]!;
       work++;
     }
     this.samples = null;
@@ -737,6 +1064,7 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
     const ports: Port[] = [{ field: this.shotsField.name, region: this.rows!, tick, cell: [0, 0, 0] }];
     if (this.impulses) ports.push({ field: BODY_IMPULSES_FIELD.name, region: this.impulses, tick, cell: [0, 0, 0] });
     if (this.ring) ports.push({ field: this.impactsField.name, region: this.ring, tick, cell: [0, 0, 0] });
+    if (this.record) ports.push({ field: this.strikesField.name, region: this.record, tick, cell: [0, 0, 0] });
     return ports;
   }
 
@@ -744,7 +1072,13 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
 
   stateRegions(): readonly Region[] {
     this.live();
-    return [this.rows!, this.counter!, ...(this.impulses ? [this.impulses] : []), ...(this.ring ? [this.ring] : [])];
+    return [
+      this.rows!,
+      this.counter!,
+      ...(this.impulses ? [this.impulses] : []),
+      ...(this.ring ? [this.ring] : []),
+      ...(this.record ? [this.record] : []),
+    ];
   }
 
   extraState(): readonly Region[] {
@@ -752,6 +1086,17 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
   }
 }
 
-// Scratch: one flight state, and the air's push on it.
+// Scratch: one flight state, the air's push on it, and a turned vector.
 const state = /* @__PURE__ */ new Float64Array(FLIGHT_WORDS),
-  air = /* @__PURE__ */ new Float64Array(6);
+  air = /* @__PURE__ */ new Float64Array(6),
+  spun = /* @__PURE__ */ new Float64Array(3);
+
+// The vector (vx, vy, vz) turned by the unit quaternion (x, y, z, w), into `spun`.
+function turn(x: number, y: number, z: number, w: number, vx: number, vy: number, vz: number): void {
+  const tx = 2 * (y * vz - z * vy),
+    ty = 2 * (z * vx - x * vz),
+    tz = 2 * (x * vy - y * vx);
+  spun[0] = vx + w * tx + y * tz - z * ty;
+  spun[1] = vy + w * ty + z * tx - x * tz;
+  spun[2] = vz + w * tz + x * ty - y * tx;
+}

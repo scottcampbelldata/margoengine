@@ -13040,9 +13040,9 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   80,000 m; `dt` 1e-5 to 0.1 s; a flight of 600 s at most; a step is cut into at most 1,024 parts.
 - **Penetration is a round ball striking square (BREAK-05, first piece).** `penetration` and `residualSpeed` are
   the Metz law of 1834 and 1835 (Didion, *Traite de balistique*, 1860, arts. 174 to 184): a resistance of
-  `strength + inertia v^2` on the ball's great circle. No oblique strike into a plank, no pointed or long shot, no
-  shot that breaks (iron balls broke on masonry at Metz even at a quarter charge), no plate or armour law, no
-  spall, hole or crater, and the far face of a plank is not weaker than its middle. Speeds 0 to 1,000 m/s are
+  `strength + inertia v^2` on the ball's great circle. No pointed or long shot, no
+  shot that breaks (iron balls broke on masonry at Metz even at a quarter charge), no plate or armour law, and
+  the far face of a plank is not weaker than its middle (an oblique strike and the hole are entries below). Speeds 0 to 1,000 m/s are
   taken; the firings run from 120 to 540 m/s.
 - **Penetration is at the state of the art for round shot.** The law gives the K and u Didion prints for each
   medium (K to 1.5%, his own rounding) and his calculated depths for the 13 rows of the Metz firings into
@@ -13071,6 +13071,22 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   degrees up to 400 m/s (Roberts: ground of ordinary firmness, 10 degrees) and the limit falls from 23 degrees at
   100 m/s to 9.9 at 525 m/s (his curvated ricochet at 10 to 12 degrees is for small speeds, his flattened one at
   6 and under for great ones). No measured bound length or speed after the bound is checked.
+- **The hole is Didion's void, as the ball makes it.** `holeRadius` is his article 183: a radius of
+  R sqrt(1 + inertia v^2 / strength) at the speed the ball has at each depth, and a volume of the energy lost over
+  the strength, which he reports as a general law for earths, masonry, lead and wrought iron, checked by him
+  against Saint-Julien clay. He gives no table of measured diameters, so nothing is checked here beyond the law's
+  own integral (the volume, to 1e-9). What stays is less: the medium closes in after the ball. In oak "the fibres
+  ... close up again, so as to leave an opening scarcely sufficient for measuring the depth" (Ordnance Manual,
+  1861), and nothing here says how far a medium closes. Not modelled: the outer funnel masonry breaks out round
+  the mouth (about 5 calibres across at short range, with fragments thrown back, by the same manual), oak's
+  splitting along the grain (about 2 m by the manual) and its splinters (thrown 13 to 15 m by the manual; under
+  10 g at over 300 m/s through 0.45 m and over 10 kg at 200 m/s through 0.9 m in the Vasa Museum's firings of a
+  24-pounder at 300 to 360 m/s, F. Hocker). No splinter law is shipped: no source read gives their number, sizes
+  and speeds as a function of the strike. A BreakableSolver makes the pieces from the strike's impact row.
+- **A plank turns a shot only through its two faces.** `passage` is the glance law's integral over the part of the
+  ball between the faces. Its speed left agrees with the Metz law along the straight line to 0.1% at 80 degrees
+  1% at 45 and 5.4% at 30 for a 12-pounder through 0.3 m of oak at 450 m/s; the turn has no measurement behind it.
+  No grain, no splitting, no ball that tumbles or breaks.
 - **Media left out.** Didion's table of earths has rows whose alpha and K disagree in the scan (sand with gravel,
   earth with sand and gravel, wet potter's clay, light old parapet earth); they and the freshly dug earth beside
   them are not shipped. Poplar's alpha is taken from its K, which the Ordnance Manual's multiple of oak confirms.
@@ -13082,7 +13098,7 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
 - **`BallisticsSolver` (2026-11-29).** Enforced: 1 to 256 kinds of shot, 1 to 65,536 rows (default 256; a shot
   fired with every row in flight is refused), a wind grid of whole cells with spacings above 0, body rows inside
   the world's. By method: a point mass is the flight law at the world's 60 Hz step and, without `impacts`, meets nothing but the
-  `ground` height (it ends where the chord of its last step crosses it; strikes on bodies are the next entry's). A tracked kernel body takes the drag as one impulse a step at its centre of mass, exact
+  `ground` height (it ends where the chord of its last step crosses it, or with `surface` strikes it; strikes are the next entries). A tracked kernel body takes the drag as one impulse a step at its centre of mass, exact
   for a drag coefficient held through the step: against the flight law a 12-pounder ball slowed from 400 m/s for a
   second (through the speed of sound) differs by under 1% of the speed it lost. The air gives a tracked body no
   torque, lift or Magnus force, and its spin is the kernel's alone. From ATMO-01's field only the wind's
@@ -13098,17 +13114,37 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   last step left them; a shot is a point for the cast, so a ball misses what its centre misses by less than its
   radius. The thickness in its way is summed along its line over the struck body's colliders, each taken as convex
   (a hollow body is its walls; overlapping colliders count twice; the air between walls takes no speed); each
-  collider adds up to 0.2 mm. The shot is not turned by a perforation (it leaves along the line it came on), and a
-  lodged shot stays where it stopped in the world: it is not carried by the body. A glance is tried first at any
-  angle more than 0.01 degree off square, by the glance law's level deep surface: a plate thinner than the groove
-  the law ploughs still bounds the shot. The speeds are relative to the body's centre-of-mass velocity (its spin at
-  the point struck is not added). One strike is one ring row with the whole impulse, whatever the body's cells;
+  collider adds up to 0.2 mm. A shot more than 0.01 degree off square is stepped through the plank it meets (as
+  thick, square to the face, as the stuff along its line; with no far face when the stuff runs on past the depth
+  the shot could reach): it bounds off, or goes through turned by the faces, leaving from the point on its
+  straight line (the turn moves its direction, not its exit point) at the Metz law's speed. A lodged shot is
+  carried by the body's row it struck: its place in that body's frame is kept, and each step it is put where the
+  body's velocity carries that place over the step (first order in the step for a turning body). If that body
+  breaks it stays with the piece that keeps the row, whether or not it lies in it; a body removed from the kernel
+  leaves it where the row's last pose puts it, until `remove(serial)`. The body takes a lodged shot's momentum as
+  one body of both masses moving along the line (M / (M + m) of it); the shot's mass is not added to the body's
+  mass or inertia after. The speeds are relative to the body's velocity at the point struck, spin included. One
+  strike is one ring row with the whole impulse, whatever the body's cells;
   four strikes a step a shot at most, the rest of the step then waits for the next. Momentum is exact (the body
   gains what the shot lost, f32 in the kernel); the energy word is the shot's loss of kinetic energy in the body's
-  frame. Not struck: the `ground` height (the shot ends there with no bound, crater or row), kernel bodies that
-  are `track`ed shots (the kernel's own contacts move them and no row is written), and sensors. A breakable's
+  frame. Not struck: kernel bodies that are `track`ed shots (the kernel's own contacts move them), and sensors. A breakable's
   pieces are targets only through the `fragments` field or `otherwise`. Oblique perforation of timber, plates and
   pointed shot have no law here yet (above).
-- **Not built yet:** spall, holes and craters, the Rust kernel for batches, the firing solution,
-  spin drift, the debug view and the example page.
-- **Size:** the entry is 9,259 B gzip (7,243 B before strikes, 4,483 B before the solver). Core and Stage gain zero bytes.
+- **The ground and the strikes record (`surface`, `strikes`, 2026-11-29).** Enforced: `surface` only with
+  `ground`, a medium of strength 0 to 1e10 Pa and inertia term 1 to 1e5 kg/m^3; `strikes` 0 to 65,536 rows; more
+  strikes in a step than the ring holds are refused. By method: the ground is a level plane at one height (no
+  slope, terrain or waves; a TerrainBed or the sea's surface is not read), struck where the step's chord crosses
+  it at the velocity interpolated there, by the glance law (its limits above: no spin, splash or crater lip). A
+  bound whose rise would be under the ball's radius ends the shot there with all its energy lost (rolling is not
+  flown); so does a shot the step's bend brings to the ground while still rising. A shot that goes under water
+  ends at the surface with the velocity it went under at: its path under water is not flown, and nothing is
+  handed to a water solver. A buried shot ends below the ground by the depth the glance law gives. No crater is
+  dug: EARTH-06's CraterSolver reads only an explosions field, so a strike's row (kinds 4 and 5) is there for it
+  to read once it takes one. A glancing ball that skims past 200,000 steps of the glance law is refused from the
+  step (state). A tracked body's row (kind 6) is written when its velocity changed by more than a hundredth of its
+  speed beyond gravity and the solver's own push in one step: its place is the body's centre at the step after,
+  its body row and holes are not known (-1 and 0), another solver's push on it reads as a strike, and the air's
+  gravity is taken to be the kernel's. The mouth of a bound's furrow is the ball's chord at the depth it dug.
+- **Not built yet:** craters (above), splinters, the Rust kernel for batches, the firing solution, spin drift, the
+  debug view and the example page.
+- **Size:** the entry is 11,008 B gzip (9,259 B before the ground, the record and the turn; 7,243 B before strikes; 4,483 B before the solver). Core and Stage gain zero bytes.

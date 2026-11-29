@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22382770,
+  "total": 22384519,
   "history": [
     {
       "date": "2026-10-24",
@@ -16578,6 +16578,12 @@
       "commit": "pending",
       "reason": "strikes in a world: the impacts ring, the chord cast, thickness along the line and the momentum hand-off (BREAK-05 B5d)",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "pending",
+      "reason": "BREAK-05: the ground struck by the glance law, the strikes record with Didion's hole, the plank's turn, lodged shots carried (9,259 to 11,008 B; one entry, a split would cost a second import for one solver)",
+      "grew": 1
     }
   ],
   "items": {
@@ -17447,7 +17453,7 @@
     "@margoengine/physics/aeolian": 8969,
     "@margoengine/physics/ageing": 8325,
     "@margoengine/physics/airborne": 12143,
-    "@margoengine/physics/ballistics": 9259,
+    "@margoengine/physics/ballistics": 11008,
     "@margoengine/physics/boundary-layer": 5681,
     "@margoengine/physics/breach": 6888,
     "@margoengine/physics/breakable": 28797,

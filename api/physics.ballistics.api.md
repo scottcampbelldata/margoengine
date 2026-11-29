@@ -26,6 +26,8 @@ export interface BallisticsOptions {
     readonly air?: Air;
     readonly wind?: WindGrid;
     readonly ground?: number;
+    readonly surface?: Medium;
+    readonly strikes?: number;
     readonly bodies?: boolean;
     readonly impacts?: number;
     readonly fragments?: FieldDescriptor;
@@ -40,6 +42,7 @@ export interface BallisticsParams {
 export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
     readonly id: string;
     readonly shotsField: FieldDescriptor;
+    readonly strikesField: FieldDescriptor;
     readonly impactsField: FieldDescriptor;
     constructor(id?: string, options?: BallisticsOptions);
     describe(): SolverDescription;
@@ -51,6 +54,8 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
     shotRows(): Float64Array;
     impactRows(): Float64Array;
     get strikes(): number;
+    strikeRecords(): Float64Array;
+    get strikesRecorded(): number;
     get work(): number;
     step(context: StepContext, dt: number): void;
     exportPorts(tick: number): readonly Port[];
@@ -118,6 +123,10 @@ export const POPLAR: Medium;
 
 export const POTTERS_CLAY: Medium;
 
+export interface Passage extends Omit<Ricochet, 'kind'> {
+    readonly kind: Ricochet['kind'] | 'through';
+}
+
 export interface Penetration {
     readonly depth: number;
     readonly time: number;
@@ -139,11 +148,15 @@ export const SEA_WATER: Medium;
 
 export const SETTLED_EARTH: Medium;
 
-export const SHOT_LAYOUT = 1;
+export const SHOT_LAYOUT = 2;
 
-export const SHOT_WORDS = 12;
+export const SHOT_WORDS = 16;
 
 export const SPHERE_DRAG: DragLaw;
+
+export const STRIKE_LAYOUT = 1;
+
+export const STRIKE_WORDS = 24;
 
 export interface Shot {
     readonly mass: number;
@@ -194,7 +207,11 @@ export function flightModel(shot: Shot, air?: Air): FlightModel;
 
 export function fly(f: FlightModel, position: Vec3, velocity: Vec3, options?: FlyOptions): Trajectory;
 
+export function holeRadius(target: Medium, shot: Shot, speed: number, depth?: number): number;
+
 export function medium(name: string, strength: number, inertia: number): Medium;
+
+export function passage(target: Medium, shot: Shot, speed: number, angle: number, thickness: number, gravity?: number): Passage;
 
 export function passageTime(target: Medium, shot: Shot, speed: number, left: number): number;
 

@@ -4373,3 +4373,21 @@ still gunfire's own 0.8 and 0.3 rule, since vfx does not import physics).
 Tried and stopped: the standard G1 and G7 tables and Miller and Bailey's sphere curve could not be read from a
 document source on 2026-11-28 (pages gone, a paywall, an archive refusing requests); they were not taken from other
 programs' source files.
+
+2026-11-29, the ground, the record and the four gaps (B5c; both rows still 3 of 8). The `ground` takes a strike with
+`surface`: the glance law bounds a shot off the sea or the earth and it flies on to bound again, or it stays. Every
+strike is a row of `ballistics:strikes` (24 words: entry, exit, direction, speeds, hole diameters, depth, energy,
+body row, time, volume, leaving velocity), with the hole from Didion's article 183 (`holeRadius`: the void's radius
+at each depth, its volume the energy over the strength). A shot through a plank off the square is turned by its
+faces (`passage`, the glance integral between two faces; its speed agrees with the Metz law to 1% at 45 degrees).
+A lodged shot is carried by its body (state 3, its place in the body's frame) and shares its momentum as one body.
+The body's spin at the point struck is in the relative speed. A tracked body's collision is a row (kind 6), from
+the change of velocity that gravity and the solver's push do not explain; no impact row, since the BreakableWorld
+already breaks by the kernel's own contact. Tests: tests/coupling/ballistics-strikes.test.js (9 cases). Craters:
+EARTH-06's CraterSolver reads only explosions; the request for a strikes input is in docs/physics-work-queue.md
+("Framework requests") and the Mac's handoff. Splinters: no law shipped. Searched: Didion sect. VII, the 1861
+Ordnance Manual ch. XIII (oak splits about 2 m and throws splinters 13 to 15 m; masonry's funnel is about 5
+calibres), Hocker's Vasa firings (splinter sizes and speeds behind 0.45 and 0.9 m of oak, two data points with no
+counts). None gives number, size and speed against the strike, so the pieces stay the BreakableSolver's. What
+would close it: the Vasa trials' full report (witness-panel counts) or the Haifa and Rafael scaled firings of
+2009, neither found as a readable document.

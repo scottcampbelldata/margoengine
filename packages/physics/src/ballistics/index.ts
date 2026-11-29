@@ -31,12 +31,13 @@ export {
   POTTERS_CLAY,
   type Penetration,
   SETTLED_EARTH,
+  holeRadius,
   medium,
   passageTime,
   penetration,
   residualSpeed,
 } from './penetration.js';
-export { type Ricochet, SEA_WATER, WATER, ricochet, ricochetAngle } from './ricochet.js';
+export { type Passage, type Ricochet, SEA_WATER, WATER, passage, ricochet, ricochetAngle } from './ricochet.js';
 export {
   type BallisticsOptions,
   type BallisticsParams,
@@ -44,6 +45,8 @@ export {
   type MuzzleSpeed,
   SHOT_LAYOUT,
   SHOT_WORDS,
+  STRIKE_LAYOUT,
+  STRIKE_WORDS,
   type Target,
   type WindGrid,
 } from './solver.js';

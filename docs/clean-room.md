@@ -22063,6 +22063,17 @@ samples, and the drag step for a kernel body, v / (1 + c dt), which is the close
   element pressure of a + 2 b u^2, which is Margo's own step: it returns Didion's resistance on a buried ball.
 - J. Roberts, *The Hand-book of Artillery*, part on ricochet, questions 1, 12 and 14: the angles at which shot
   bounds on water (4 or 5 degrees) and on ground of ordinary firmness (10), used to check.
+- Didion (as above), art. 183, "Forme du vide produit par les projectiles", eq. 5 (BREAK-05, 2026-11-29): the
+  void's radius r^2 = R^2 (1 + beta v^2 / alpha) and its volume, the energy lost over alpha (after Piobert's
+  *Traite d'artillerie*, known through Didion). `holeRadius` and the strikes record's hole and volume words are
+  these. The 1861 Ordnance Manual, ch. XIII: oak's fibres closing behind the ball, its splitting and the throw of
+  its splinters, pine's broken fibres, and masonry's outer funnel of about 5 calibres; read, and quoted in
+  docs/limits.md as what is not modelled. F. Hocker (Vasa Museum), "Experimental firing trials with a
+  reconstructed 17th-century cannon", essay for the exhibition "I rog og brand", Vikingeskibsmuseet, Roskilde,
+  https://www.vikingeskibsmuseet.dk/besoeg/udstillinger/i-roeg-og-brand/essays/essay-af-fred-hocker (firings of
+  2012 to 2014): splinter sizes and speeds behind 0.45 and 0.9 m of oak; read, used only in docs/limits.md.
+  Own: the plank (`passage`: the glance law's element pressure taken over the part of the ball between the two
+  faces), the lodged shot's shared momentum, the ground strike in the world and the strikes record.
 
 The integrator is the classical fourth-order Runge-Kutta step (K18), with a step cut into equal parts where the drag
 would take more than the shot's air speed within it; the landing is found by halving the last step.

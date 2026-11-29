@@ -12,6 +12,8 @@
 //   off by the same integral with the medium's two constants; water is a medium of no strength and b = rho / 4.
 // The element pressure is integrated over the wetted cap by the midpoint rule and the ball is stepped through the
 // surface by the midpoint method, in steps of a fiftieth of its radius at most.
+// A plank is the same integral over the part of the ball between its two faces (`thickness`): past the far face
+// nothing presses, so a ball leaving by it is turned toward that face's normal, as one entering is turned from it.
 import { atan2, cos, sin } from '@margoengine/math/pinned';
 import { ballisticsError } from './errors.js';
 import type { Shot } from './flight.js';
@@ -28,7 +30,7 @@ export interface Ricochet {
   readonly kind: 'ricochet' | 'buried';
   /** Its speed on leaving, m/s; under water, its speed as it went wholly under and down; 0 if it stopped in ground. */
   readonly speed: number;
-  /** The angle of its path above the surface on leaving, rad (below 0 when it went under water; 0 if it stopped). */
+  /** The angle of its path above the surface on leaving, rad (below 0 under water or through a plank; 0 if it stopped). */
   readonly angle: number;
   /** How far below the surface the ball's lowest point went, m. */
   readonly depth: number;
@@ -40,6 +42,12 @@ export interface Ricochet {
   readonly steps: number;
 }
 
+/** What a ball did at a plank: as a {@link Ricochet}, or `through` when it left by the far face. */
+export interface Passage extends Omit<Ricochet, 'kind'> {
+  /** `ricochet`: back out of the near face; `buried`: it stayed in the plank; `through`: out of the far face. */
+  readonly kind: Ricochet['kind'] | 'through';
+}
+
 // Midpoint-rule rings over the wetted cap and points round half of each ring (the other half mirrors it).
 const RINGS = 16,
   SPOKES = 16,
@@ -48,13 +56,15 @@ const COS = /* @__PURE__ */ Float64Array.from({ length: SPOKES }, (_, i) => cos(
 const force = new Float64Array(2);
 
 // The medium's force on a ball of radius r whose centre is y above the surface and moves at (vx, vy), over its mass.
-function push(a: number, b2: number, r: number, y: number, vx: number, vy: number, perMass: number): void {
-  // Wetted: the cap whose points y - r u lie below the surface, u the cosine of the angle from the lowest point.
-  const lo = Math.max(y / r, -1);
+function push(a: number, b2: number, r: number, y: number, vx: number, vy: number, perMass: number, t: number): void {
+  // Wetted: the band whose points y - r u lie below the surface and above the far face (t below it), u the cosine
+  // of the angle from the lowest point.
+  const lo = Math.max(y / r, -1),
+    hi = Math.min((y + t) / r, 1);
   let fx = 0,
     fy = 0;
-  if (lo < 1) {
-    const du = (1 - lo) / RINGS;
+  if (lo < hi) {
+    const du = (hi - lo) / RINGS;
     for (let i = 0; i < RINGS; i++) {
       const u = lo + (i + 0.5) * du,
         s = Math.sqrt(1 - u * u);
@@ -83,6 +93,36 @@ function push(a: number, b2: number, r: number, y: number, vx: number, vy: numbe
  * surface stays level under the ball.
  */
 export function ricochet(surface: Medium, shot: Shot, speed: number, angle: number, gravity = 9.80665): Ricochet {
+  return glance(surface, shot, speed, angle, gravity, Number.POSITIVE_INFINITY) as Ricochet;
+}
+
+/**
+ * A ball striking a plank `thickness` metres thick (above 0) at `speed` and `angle` below its face, as
+ * {@link ricochet}: it bounds off the near face, stays in the plank, or goes `through`, turned by the two faces (from
+ * the near face's normal going in, toward the far face's coming out). `gravity` is the pull into the face (default 0:
+ * a wall). The speed it gives a ball that goes through is within a few parts in a hundred of `residualSpeed` along
+ * the straight line, which is the law the Metz firings measured: take the speed from that and the turn from this.
+ */
+export function passage(
+  target: Medium,
+  shot: Shot,
+  speed: number,
+  angle: number,
+  thickness: number,
+  gravity = 0,
+): Passage {
+  if (!(thickness > 0)) throw ballisticsError(`A plank's thickness is ${thickness}; pass metres above 0.`);
+  return glance(target, shot, speed, angle, gravity, thickness);
+}
+
+function glance(
+  surface: Medium,
+  shot: Shot,
+  speed: number,
+  angle: number,
+  gravity: number,
+  thickness: number,
+): Passage {
   const { mass, diameter } = shot;
   if (!(mass > 0 && mass <= 1e6)) throw ballisticsError(`A shot's mass is ${mass}; pass kilograms above 0, up to 1e6.`);
   if (!(diameter > 0 && diameter <= 10))
@@ -103,7 +143,7 @@ export function ricochet(surface: Medium, shot: Shot, speed: number, angle: numb
     t = 0,
     low = r,
     steps = 0,
-    kind: Ricochet['kind'] = 'buried';
+    kind: Passage['kind'] = 'buried';
   for (; steps < MOST_STEPS; steps++) {
     const v = Math.sqrt(vx * vx + vy * vy);
     // Out again and rising: a ricochet. Stopped, or wholly under a liquid and not rising (nothing lifts it then):
@@ -112,15 +152,20 @@ export function ricochet(surface: Medium, shot: Shot, speed: number, angle: numb
       kind = 'ricochet';
       break;
     }
-    if (v < 1e-3 * speed || (a === 0 && y <= -r && vy <= 0)) break;
-    push(a, b2, r, y, vx, vy, perMass);
+    if (y <= -thickness - r) {
+      kind = 'through';
+      break;
+    }
+    // Under a liquid with no far face nothing lifts it; in a plank of liquid it is followed to the far face.
+    if (v < 1e-3 * speed || (a === 0 && y <= -r && vy <= 0 && thickness === Number.POSITIVE_INFINITY)) break;
+    push(a, b2, r, y, vx, vy, perMass, thickness);
     // A fiftieth of the radius, or less where the medium would take more than a tenth of the speed in the step
     // (a light ball in strong ground): a resistance must never turn a ball round.
     const f = Math.sqrt(force[0]! * force[0]! + force[1]! * force[1]!);
     const dt = Math.min((0.02 * r) / v, f > 0 ? (0.1 * v) / f : Number.POSITIVE_INFINITY);
     const mx = vx + 0.5 * dt * force[0]!,
       my = vy + 0.5 * dt * (force[1]! - gravity);
-    push(a, b2, r, y + 0.5 * dt * vy, mx, my, perMass);
+    push(a, b2, r, y + 0.5 * dt * vy, mx, my, perMass, thickness);
     x += dt * mx;
     y += dt * my;
     vx += dt * force[0]!;

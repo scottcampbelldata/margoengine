@@ -64,7 +64,7 @@ test('a point mass in the world is the flight law, step for step, and ends at th
   assert.equal(solver.fire(0, [0, 1, 0], [1, 0, 0]), 2);
   assert.equal(solver.shotRows()[0], 2);
   assert.equal(solver.shotsField.name, 'ballistics:shots');
-  assert.equal(SHOT_LAYOUT, 1);
+  assert.equal(SHOT_LAYOUT, 2);
 });
 
 test("ATMO-01's wind reaches the shot through the samples field, and the shot is the flight law in that wind", async () => {

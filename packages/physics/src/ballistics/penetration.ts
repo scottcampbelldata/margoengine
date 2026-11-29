@@ -9,6 +9,9 @@
 //   constants alpha (kgf/m^2) and beta / alpha (s^2/m^2) of each medium are his tables' (arts. 180 to 182), read
 //   from the scan and checked against the K and u he prints beside them; they are turned to SI with his g, 9.809.
 //   A row whose alpha does not agree with its own K in the scan is left out, never guessed.
+//   Article 183 ("Forme du vide produit par les projectiles", eq. 5) gives the hole: the ball throws the medium
+//   aside to a radius r with r^2 = R^2 (1 + beta v^2 / alpha) at the speed v it has there, so the void's volume is
+//   the energy the ball lost over alpha, "a general law" he reports for earths, masonry, lead and wrought iron.
 // - "The Ordnance Manual for the Use of the Officers of the United States Army", 3rd ed., 1861, ch. 13,
 //   "Penetration": the same Metz results in inches, with the other woods as multiples of oak (elm 1.3, white pine
 //   and birch 1.8, poplar 2), which are Didion's K column over oak's.
@@ -133,4 +136,19 @@ export function residualSpeed(target: Medium, shot: Shot, speed: number, thickne
   const q = target.strength / target.inertia;
   const v2 = (speed * speed + q) * exp(-2 * target.inertia * k * thickness) - q;
   return v2 > 0 ? Math.sqrt(v2) : 0;
+}
+
+/**
+ * The radius of the void a ball opens in a medium, m, at `depth` metres along its path from the face (default 0, the
+ * mouth): R sqrt(1 + b v^2 / a) at the speed v it has there (Didion art. 183), so the ball's own radius where it
+ * stops, and wider the faster it is going. The void's volume is the energy the ball lost over the medium's strength.
+ * It is the void as the ball makes it: earth and masonry keep most of it, oak closes behind the ball to an opening
+ * "scarcely sufficient for measuring the depth" (Ordnance Manual, 1861), and pine keeps about the ball's own.
+ * @throws MargoError (`unsupported`) for a liquid (no strength keeps no hole) or a depth below 0.
+ */
+export function holeRadius(target: Medium, shot: Shot, speed: number, depth = 0): number {
+  if (!(target.strength > 0))
+    throw ballisticsError(`${target.name} has no strength and keeps no hole; pass a solid medium.`);
+  const left = residualSpeed(target, shot, speed, depth);
+  return 0.5 * shot.diameter * Math.sqrt(1 + (target.inertia * left * left) / target.strength);
 }

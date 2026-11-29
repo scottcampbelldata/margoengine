@@ -10386,10 +10386,11 @@ console.log(((ricochetAngle(SEA_WATER, shot, 300) * 180) / Math.PI).toFixed(1));
   A step takes the share c dt / (1 + c dt) of the body's speed through the air (c the drag's rate), the exact
   answer while the drag coefficient holds through the step, so no step turns a body round.
 
-Every shot is a row of the `'<id>:shots'` field (`shotsField`, `SHOT_WORDS` = 12 f64: serial, type, position,
-velocity, time of flight, state 1 flying or 2 ended, the kernel body row or -1, the path flown), which
-`shotRows()` reads; `remove(serial)` ends one. `capacity` rows (default 256, up to 65,536) are reused as shots
-end. `work` counts the Runge-Kutta steps and drag impulses of the last step.
+Every shot is a row of the `'<id>:shots'` field (`shotsField`, `SHOT_WORDS` = 16 f64: serial, type, position,
+velocity, time of flight, state 1 flying, 2 ended or 3 lodged in a body, the kernel body row that carries it or -1,
+the path flown, a lodged shot's place in its body's frame), which `shotRows()` reads; `remove(serial)` ends one.
+`capacity` rows (default 256, up to 65,536) are reused as shots end; a lodged shot keeps its row until every other
+is in flight. `work` counts the Runge-Kutta steps and drag impulses of the last step.
 
 The wind is the boundary layer's: pass `wind: { field: boundaryLayer.sampleField, cells, origin, spacing }` (the grid
 the `BoundaryLayerSolver` of `@margoengine/physics/boundary-layer` was added with) and each shot meets the wind
@@ -10417,9 +10418,15 @@ breakable; `otherwise` is the medium of every other body, default none: flown th
 - at a low angle the glance law (`ricochet`) may bound it off, at the speed and angle it gives;
 - otherwise the Metz law takes it through the stuff in its way along its line (summed over the body's colliders,
   so a hollow hull is two walls): `residualSpeed` leaves it a speed on the far side after `passageTime`, or it
-  lodges at `penetration`'s depth and ends.
+  lodges at `penetration`'s depth;
+- a shot that goes through off the square is turned by the plank's two faces as `passage` gives (the glance law's
+  integral over the part of the ball inside the plank: a 12-pounder through 0.3 m of oak at 45 degrees leaves 0.6
+  of a degree nearer the far face's normal, at 30 degrees 2);
+- a shot that lodges stays in its row with state 3 and is carried by the body it lodged in (its place in the
+  body's frame is kept, so it moves and turns with it), and the body takes its momentum as one body of both
+  masses would.
 
-The speeds are taken in the struck body's frame. The momentum the shot lost goes to the body through
+The speeds are taken in the struck body's frame where it was struck (its spin included). The momentum the shot lost goes to the body through
 `bodyImpulses`, at the point struck (an off-centre hit turns it), and the strike is written to the ring in
 BREAK-01's layout (point, direction, impulse, energy lost, the shot's cross-section, body row, time, serial), which
 a `BreakableSolver` made with `[shots.impactsField]` reads and breaks by. Pass `fragments:
@@ -10449,6 +10456,38 @@ shots.fire(0, [0, 1.5, 0], [450, 0, 0]);
 world.advance(3);
 const [, , , , , vx] = shots.shotRows();
 console.log(shots.strikes, wall.broken, vx.toFixed(0)); // 1 true 325: through the wall, which broke
+```
+
+The ground and the record of strikes. With `surface` (what the `ground` is: `SEA_WATER`, `WATER`, `SETTLED_EARTH`,
+any medium) a shot that comes down is not ended: the glance law bounds it off, and it flies on to bound again
+(ducks and drakes on the sea), or leaves it there (under the water, or buried at the depth the law gives). A bound
+that would not lift the ball its own radius ends it: rolling is not flown. With `strikes` (the rows of the
+`'<id>:strikes'` ring, `strikesField`) every strike is recorded for a renderer or a crater, `STRIKE_WORDS` = 24 f64
+a row: the strike's serial, the shot's serial, the kind (1 through a body, 2 lodged, 3 bounded off it, 4 bounded
+off the ground, 5 stayed in the ground or under its water, 6 a `track`ed body the kernel collided), where it
+struck, where it left or stopped, its direction, its striking speed and the speed left, the diameter of the hole's
+mouth and of its exit, the depth, the energy lost, the body row (-1 for the ground), the time, the volume thrown
+aside and its velocity on leaving. `strikeRecords()` reads the ring and `strikesRecorded` counts them.
+
+The hole is Didion's void (`holeRadius(medium, shot, speed, depth)`): the ball throws the medium aside to a radius
+R sqrt(1 + inertia v^2 / strength) at the speed v it has at each depth, so the mouth is the widest and the void's
+volume is the energy lost over the medium's strength. It is the void as the ball makes it: earth and masonry keep
+most of it, oak closes behind the ball, pine keeps about the ball's own bore.
+
+```ts
+import { BallisticsSolver, ROUND_SHOT, SEA_WATER, STRIKE_WORDS } from '@margoengine/physics/ballistics';
+import { PhysicsWorld } from '@margoengine/physics/world';
+
+const ball = { mass: 5.58, diameter: 0.115, drag: ROUND_SHOT }; // a 12-pounder's round shot
+const shots = new BallisticsSolver('ballistics', { shots: [ball], ground: 0, surface: SEA_WATER, strikes: 64 });
+const world = new PhysicsWorld({ rate: { num: 60, den: 1 } }).add(shots);
+shots.fire(0, [0, 2, 0], [400, 0, 0]); // level, 2 m above the sea
+world.advance(600); // ten seconds
+const rows = shots.strikeRecords();
+for (let n = 0; n < shots.strikesRecorded; n++) {
+  const [, , kind, x, , , , , , , , , speed, left] = rows.subarray(n * STRIKE_WORDS);
+  console.log(kind, x.toFixed(0), speed.toFixed(0), left.toFixed(0)); // 4 235 318 312, 4 533 253 247 ... 19 strikes, the last a 5
+}
 ```
 
 ## Natural lightning and thunder
