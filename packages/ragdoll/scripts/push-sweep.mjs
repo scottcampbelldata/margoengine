@@ -1,0 +1,67 @@
+// Push recovery across figures: each of the seven balance-test figures (tests/figures.js) stands for 120 frames, its upper
+// body is set moving at each speed in four directions, and after `--frames` more it has stood or fallen. Each seed rounds
+// the hull points differently (tests/figures.js roundDifferently, 4 rounding steps), so a count is not one lucky rounding.
+// It prints the falls per figure and speed, with which pushes fell (F forward, B backward, L to its left, R to its right,
+// then the seed), and the totals. The KB2208 matrix in docs/known-bugs.md is this script's output.
+//
+//   node packages/ragdoll/scripts/push-sweep.mjs [options]
+//
+//   --speeds=0.5,1,1.5        push speeds, m/s
+//   --seeds=1,2               rounding seeds
+//   --figures=Knight,Mage     which figures (default all seven)
+//   --dirs=f,b,l,r            push directions
+//   --frames=240              frames after the push
+//   --json=file.json          also write every case as JSON
+//
+// Needs the ragdoll package built (node scripts/build-modern.js --precompiled --only=ragdoll). A full run of the matrix,
+// 7 figures x 4 directions x 2 seeds x 3 speeds, takes some minutes; run figures in parallel with --figures.
+import { writeFileSync } from 'node:fs';
+import { figure, figures, kin } from '../tests/figures.js';
+
+const args = Object.fromEntries(
+  process.argv.slice(2).map((arg) => {
+    const [key, value = '1'] = arg.replace(/^--/, '').split('=');
+    return [key, value];
+  }),
+);
+const all = { Knight: kin('Knight'), ...figures },
+  speeds = (args.speeds ?? '0.5,1,1.5').split(',').map(Number),
+  seeds = (args.seeds ?? '1,2').split(',').map(Number),
+  names = (args.figures ?? Object.keys(all).join(',')).split(','),
+  frames = Number(args.frames ?? 240),
+  directions = { f: [0, 1], b: [0, -1], l: [1, 0], r: [-1, 0] },
+  dirs = (args.dirs ?? 'f,b,l,r').split(',');
+for (const name of names) if (!all[name]) throw new RangeError(`No figure ${name}; one of ${Object.keys(all).join(', ')}.`);
+for (const dir of dirs) if (!directions[dir]) throw new RangeError(`No direction ${dir}; one of f, b, l, r.`);
+
+const cases = [],
+  totals = speeds.map(() => 0);
+for (const name of names) {
+  const row = [];
+  for (const [i, speed] of speeds.entries()) {
+    const fell = [];
+    for (const seed of seeds)
+      for (const dir of dirs) {
+        const [x, z] = directions[dir],
+          { rig, ragdoll, keeper } = await figure(all[name], { ulps: 4, seed }),
+          upper = ragdoll.bones.filter((part) => !/leg|foot|toes|thigh|shin/i.test(part.node.name));
+        rig.frames(120);
+        const quiet = keeper.steps;
+        for (const { body } of upper) {
+          const v = body.linearVelocity;
+          body.setLinearVelocity([v[0] + x * speed, v[1], v[2] + z * speed]);
+        }
+        rig.frames(frames);
+        const fallen = keeper.state === 'fallen';
+        if (fallen) fell.push(`${dir.toUpperCase()}${seed}`);
+        cases.push({ figure: name, speed, seed, direction: dir, fallen, steps: keeper.steps - quiet });
+        rig.dispose();
+      }
+    totals[i] += fell.length;
+    row.push(`${speed}: ${fell.length}/${seeds.length * dirs.length} ${fell.join(' ')}`.trimEnd());
+  }
+  console.log(name.padEnd(13), row.join(' | '));
+}
+const each = names.length * seeds.length * dirs.length;
+console.log('TOTAL'.padEnd(13), speeds.map((speed, i) => `${speed}: ${totals[i]}/${each}`).join(' | '));
+if (args.json) writeFileSync(args.json, JSON.stringify(cases, null, 2));

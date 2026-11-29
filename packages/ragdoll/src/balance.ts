@@ -126,6 +126,12 @@ const LIFTED = 0.25;
  * At 0.5 a hard push backward still outran 4 of 30 solver settings of the acceptance sweep; at 0.4 none.
  */
 const SHORTEST_STEP = 0.4;
+/**
+ * The least share of the sole's length a stance foot keeps behind the body: a short heel is stood on this far in from its
+ * end. Seed-san's centre of mass stood 0.001 m from its ankles over 0.030 m of heel, 0.10 m/s of backward margin as the capture
+ * point reckons it (Pratt et al. 2006), and a 0.2 m/s push backward felled it. Every other figure has heel enough and moves 0.
+ */
+const STANCE_HEEL = 0.25;
 const ease = (t: number): number => t * t * (3 - 2 * t);
 const within = (value: number | undefined, fallback: number, low: number, high: number, name: string): number => {
   const v = value ?? fallback;
@@ -368,7 +374,7 @@ export class RagdollBalance {
       }
     this.capture = this.capturePoint();
     const [a, b] = this.legs,
-      centre = times(add(a.plant, b.plant), 0.5),
+      centre = times(add(this.aim(a, a.plant), this.aim(b, b.plant)), 0.5),
       swinging = a.swing ? a : b.swing ? b : null;
     if (!swinging && this.outside(a.plant, b.plant, STANCE_INSET) > this.trigger) this.startStep();
     const moving = a.swing ? a : b.swing ? b : null;
@@ -376,7 +382,7 @@ export class RagdollBalance {
     if (moving) {
       const other = moving === a ? b : a,
         t = ease(Math.min(1, moving.swing!.t)),
-        landing = times(add(moving.swing!.to, other.plant), 0.5);
+        landing = times(add(this.aim(moving, moving.swing!.to), this.aim(other, other.plant)), 0.5);
       support = add(times(centre, 1 - t), times(landing, t));
     }
     this.settled = Math.min(1, this.settled + dt / SETTLE_TIME);
@@ -396,6 +402,12 @@ export class RagdollBalance {
       );
     this.primed = true;
     this.assist(dt, centre);
+  }
+
+  /** Where over a planted foot the body is held: the ankle, or forward of it until {@link STANCE_HEEL} of the sole is behind. */
+  private aim(leg: Leg, at: Vec3): Vec3 {
+    const { front, back } = leg.sole;
+    return add(at, times(this.forward, Math.max(0, STANCE_HEEL * (front + back) - back)));
   }
 
   /** The centre of mass of the whole body, and its velocity. */

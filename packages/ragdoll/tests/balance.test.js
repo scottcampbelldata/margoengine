@@ -9,44 +9,9 @@ import { addRagdollMotors } from '../dist/powered.js';
 import { humanoidProfile, ragdollOptions } from '../dist/profile.js';
 import { conjugateQuaternion, multiplyQuaternions, rotateByQuaternion as rotate } from '@margoengine/math/quat';
 import { realRig } from './rig.js';
+import { bones, figure, figures, kin, roundDifferently, seedSan } from './figures.js';
 
 const rtest = (name, fn) => test(name, { timeout: 60_000 }, fn);
-const bones = (rig) => ({
-  hips: rig.node('hips'),
-  spine: rig.node('spine'),
-  chest: rig.node('chest'),
-  head: rig.node('head'),
-  ...Object.fromEntries(
-    [
-      ['left', 'l'],
-      ['right', 'r'],
-    ].flatMap(([side, s]) => [
-      [`${side}UpperArm`, rig.node(`upperarm.${s}`)],
-      [`${side}LowerArm`, rig.node(`lowerarm.${s}`)],
-      [`${side}Hand`, rig.node(`hand.${s}`)],
-      [`${side}UpperLeg`, rig.node(`upperleg.${s}`)],
-      [`${side}LowerLeg`, rig.node(`lowerleg.${s}`)],
-      [`${side}Foot`, rig.node(`foot.${s}`)],
-    ]),
-  ),
-});
-
-/** Moves every hull point of the ragdoll by up to `ulps` 32-bit rounding steps, the same way for one seed. */
-function roundDifferently(ragdoll, ulps, seed) {
-  let state = seed;
-  const random = () => {
-    state = (state + 0x6d2b79f5) | 0;
-    let t = Math.imul(state ^ (state >>> 15), 1 | state);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return (((t ^ (t >>> 14)) >>> 0) / 4294967296) * 2 - 1;
-  };
-  for (const part of ragdoll.bones) {
-    if (part.shape.type !== 'hull') continue;
-    const points = Array.from(part.shape.points, (p) => Math.fround(p * (1 + random() * ulps * 2.4e-7)));
-    ragdoll.setShape(part, { type: 'hull', points });
-  }
-}
-
 async function standing({ balance = true, rounding, ...options } = {}) {
   const rig = await realRig('kaykit/adventurers/characters/Knight.glb');
   rig.frames(1);
@@ -168,86 +133,6 @@ for (const ulps of [1, 4, 16])
     }
     assert.deepEqual(failures, []);
   });
-
-// Figures beyond Knight: its kin have other bodies on one skeleton, and RiggedFigure and Seed-san are other skeletons, 70 kg
-// on bent knees and 60 kg with long feet.
-const kin = (name) => [`kaykit/adventurers/characters/${name}.glb`, bones, 30];
-const seedSan = [
-  'vrm/Seed-san.vrm',
-  (rig) => ({
-    hips: rig.node('hips'),
-    spine: rig.node('spine'),
-    chest: rig.node('chest'),
-    head: rig.node('head 1'),
-    ...Object.fromEntries(
-      [
-        ['left', 'L'],
-        ['right', 'R'],
-      ].flatMap(([side, s]) => [
-        [`${side}UpperArm`, rig.node(`upper_arm.${s}`)],
-        [`${side}LowerArm`, rig.node(`forearm.${s}`)],
-        [`${side}Hand`, rig.node(`hand.${s}`)],
-        [`${side}UpperLeg`, rig.node(`thigh.${s}`)],
-        [`${side}LowerLeg`, rig.node(`shin.${s}`)],
-        [`${side}Foot`, rig.node(`foot.${s}`)],
-      ]),
-    ),
-  }),
-  60,
-];
-const figures = {
-  Barbarian: kin('Barbarian'),
-  Ranger: kin('Ranger'),
-  Rogue: kin('Rogue'),
-  Mage: kin('Mage'),
-  'Seed-san': seedSan,
-  RiggedFigure: [
-    'khronos/RiggedFigure/RiggedFigure.glb',
-    (rig) => ({
-      hips: rig.node('torso_joint_1'),
-      spine: rig.node('torso_joint_2'),
-      chest: rig.node('torso_joint_3'),
-      head: rig.node('neck_joint_2'),
-      ...Object.fromEntries(
-        [
-          ['left', 'L'],
-          ['right', 'R'],
-        ].flatMap(([side, s]) => [
-          [`${side}UpperArm`, rig.node(`arm_joint_${s}_1`)],
-          [`${side}LowerArm`, rig.node(`arm_joint_${s}_2`)],
-          [`${side}Hand`, rig.node(`arm_joint_${s}_3`)],
-          [`${side}UpperLeg`, rig.node(`leg_joint_${s}_1`)],
-          [`${side}LowerLeg`, rig.node(`leg_joint_${s}_2`)],
-          [`${side}Foot`, rig.node(`leg_joint_${s}_3`)],
-        ]),
-      ),
-    }),
-    70,
-  ],
-};
-
-async function figure([path, boneMap, mass], rounding, passes) {
-  const rig = await realRig(path);
-  if (passes) rig.physics.solverIterations = passes;
-  rig.frames(1);
-  const map = boneMap(rig),
-    ragdoll = Ragdoll.attach(
-      rig.physics,
-      ragdollOptions(humanoidProfile(rig.model.nodes, { bones: map, mass }), rig.model.nodes),
-    );
-  fitRagdollShapes(ragdoll, rig.model);
-  roundDifferently(ragdoll, rounding.ulps, rounding.seed);
-  const motors = addRagdollMotors(ragdoll, { frequency: 8 }),
-    keeper = addRagdollBalance(ragdoll, motors, { feet: [map.leftFoot, map.rightFoot] });
-  ragdoll.activate();
-  return {
-    rig,
-    ragdoll,
-    keeper,
-    hips: ragdoll.bones[0].body,
-    feet: [ragdoll.part(map.leftFoot).body, ragdoll.part(map.rightFoot).body],
-  };
-}
 
 // Knight's bounds as shares of the hip height, so a bigger figure is held to the same standing: 0.05 m and 0.02 m on 0.406 m.
 // Feet that stand stay where they stand: a solver motor on a knee slid them 0.045 m in five seconds on RiggedFigure and 0.007 m
@@ -584,4 +469,47 @@ rtest('options and rigs are checked, and dispose hands the legs back', async () 
   rig.frames(120);
   assert.equal(keeper.steps, 0, 'nothing runs after dispose');
   rig.dispose();
+});
+
+// KB2208: push recovery. Each figure stands 120 frames, then its upper body is set moving.
+const pushes = { forward: [0, 1], backward: [0, -1], left: [1, 0], right: [-1, 0] };
+async function pushed(entry, direction, speed, seed) {
+  const standing = await figure(entry, { ulps: 4, seed }),
+    { rig, ragdoll } = standing,
+    [x, z] = pushes[direction],
+    upper = ragdoll.bones.filter((part) => !/leg|foot|toes|thigh|shin/i.test(part.node.name));
+  rig.frames(120);
+  return {
+    ...standing,
+    push() {
+      for (const { body } of upper) {
+        const v = body.linearVelocity;
+        body.setLinearVelocity([v[0] + x * speed, v[1], v[2] + z * speed]);
+      }
+    },
+  };
+}
+/** Radians a body has turned from `rest` about any horizontal axis: how far off level a foot is. */
+const offLevel = (rotation, rest) => {
+  const up = rotate([0, 1, 0], multiplyQuaternions(rotation, conjugateQuaternion(rest)));
+  return Math.acos(Math.min(1, up[1]));
+};
+
+// Seed-san stood with its centre of mass 0.001 m in front of its ankles over a heel of 0.030 m: 0.10 m/s of backward
+// margin. Pushed back at 0.2 m/s it stood 52 frames with the capture point behind its heels, stepped late and fell. It now
+// stands a quarter of its sole in from the heel.
+rtest('Seed-san takes a 0.2 m/s push backward on flat feet', async () => {
+  for (const seed of [1, 2]) {
+    const { rig, keeper, feet, push } = await pushed(seedSan, 'backward', 0.2, seed),
+      rest = feet.map((foot) => [...foot.rotation]);
+    push();
+    rig.frames(60);
+    const tilts = feet.map((foot, i) => offLevel(foot.rotation, rest[i]));
+    assert.notEqual(keeper.state, 'fallen', `seed ${seed} stands`);
+    assert.ok(keeper.tilt < 0.3, `seed ${seed} upright (${keeper.tilt} rad)`);
+    for (const tilt of tilts) assert.ok(tilt < 0.05, `seed ${seed}: a foot is ${tilt} rad off level`);
+    rig.frames(180);
+    assert.notEqual(keeper.state, 'fallen', `seed ${seed} still stands`);
+    rig.dispose();
+  }
 });

@@ -20057,6 +20057,13 @@ Regression: packages/gltf/test/node-images.test.js, six PNG/JPEG source cases fa
     (and the stance ankle in `powered.ts`), judged over all seven figures, four directions, both seeds and all three speeds
     at once, not a tuning lever. It needs a planner before code. Probes: `.lane/kb2208-*.mjs` and `.lane/patch2208.py` in the
     lane P worktree (env switches PICK, HIPH, EXT, TRIG, HULL, SHORT, CLAMP1, ANKS over the built dist).
+- **2026-11-29, push A landed, push B refused:** push A is `STANCE_HEEL` and `aim()` in `packages/ragdoll/src/balance.ts`. A stance foot is
+  aimed at a quarter of its sole in from the heel when the ankle sits closer, so Seed-san (centre of mass 0.001 m from its ankles over 0.030 m
+  of heel, 0.10 m/s of backward margin) no longer falls at a 0.2 m/s push backward; every other figure has heel enough and moves 0. The fall
+  count of every figure on seeds 1 to 6 equals the baseline. Test: "Seed-san takes a 0.2 m/s push backward on flat feet" in
+  `packages/ragdoll/tests/balance.test.js`; the figures moved to `tests/figures.js`, which `scripts/push-sweep.mjs` shares. Push B (`STEP_SINK`
+  0.85 to 0.768) is refused: a tuned constant, and worse at 1.0 m/s on seeds 1 to 4 (36 falls against 33). The stage-2 bar should be judged on
+  the speed bands (more pushes, so a stricter sample, not a looser one), and the band numbers need a ruling from Scott before any new bar is used.
 
 ### Fixed 2026-11-11: npm run verify hung once in its unit test step
 
