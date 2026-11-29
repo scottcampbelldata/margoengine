@@ -16,8 +16,13 @@ export function luma(rgba) {
  * percent darker with shadows; `brighter` counts pixels past 1 percent brighter (the shadowed shader is compiled apart,
  * so unshadowed pixels may round differently), `bright` lists up to 12 of them as [x, y, without, with]; `lit` is the
  * share of pixels brighter than 0.002 without shadows.
+ *
+ * `depth` holds the scene depth of `first`, one value per pixel: core clears it to 0 (reversed depth), so a pixel is
+ * ground (terrain or an object) where it is above 0 and sky where it is not. `lit` and `darker` are shares of the ground
+ * pixels only, so sky in the frame moves neither; both are 0 for a frame with no ground. `ground` is the ground's share
+ * of the frame. `control` and `brighter` still read every pixel, sky included.
  */
-export function compareShadows(first, again, shadowed, width) {
+export function compareShadows(first, again, shadowed, width, depth) {
   if (
     first.length !== again.length ||
     first.length !== shadowed.length ||
@@ -25,6 +30,8 @@ export function compareShadows(first, again, shadowed, width) {
     (first.length / 4) % width
   )
     throw new RangeError('compareShadows needs three RGBA frames of the same size, whole rows of `width` pixels');
+  if (depth?.length !== first.length / 4)
+    throw new RangeError('compareShadows needs the scene depth, one value per pixel');
   let control = 0;
   for (let k = 0; k < first.length; k++) if (!Object.is(first[k], again[k])) control++;
   const a = luma(first),
@@ -32,14 +39,26 @@ export function compareShadows(first, again, shadowed, width) {
     bright = [];
   let darker = 0,
     brighter = 0,
-    lit = 0;
+    lit = 0,
+    ground = 0;
   for (let k = 0; k < a.length; k++) {
-    if (a[k] > 0.002) lit++;
-    if (b[k] < a[k] * 0.8) darker++;
+    if (depth[k] > 0) {
+      ground++;
+      if (a[k] > 0.002) lit++;
+      if (b[k] < a[k] * 0.8) darker++;
+    }
     if (b[k] > a[k] * 1.01 + 1e-4) {
       brighter++;
       if (bright.length < 12) bright.push([k % width, Math.floor(k / width), a[k], b[k]]);
     }
   }
-  return { pixels: a.length, control, darker: darker / a.length, brighter, bright, lit: lit / a.length };
+  return {
+    pixels: a.length,
+    ground: ground / a.length,
+    control,
+    darker: darker / (ground || 1),
+    brighter,
+    bright,
+    lit: lit / (ground || 1),
+  };
 }

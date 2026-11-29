@@ -6,16 +6,16 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
-### Open 2026-11-29: the biomes shadows check's "ground and trees, not sky" reads 0.82 against 0.9 (KB-BIOMES-SHADOWSLIT1, biomes test)
+### Fixed 2026-11-29: the biomes shadows check counted sky pixels as ground (KB-BIOMES-SHADOWSLIT1, biomes test)
 
-- **Repro:** `node packages/biomes/tests/shadows-check.mjs` (RTX A6000, WebGPU): `lit` 0.821.
-- **Cause:** the camera aims 21 degrees down with a 60 degree field of view, so the top 18 percent of the frame is sky.
-  The bar passed only while core's clear colour reached a linear capture undecoded (luminance about 0.023, over the
-  check's 0.002), which counted every sky pixel as lit. 583beedbe (KB-CLEAR-DEFAULT1) decodes it (0.0018), as it
-  should: with `packages/shared/clear-color.js` from that commit's parent the same build reads 0.99997.
-- **Not a package fault:** nothing may draw over the sky to raise the figure, and the core fix is right. The check's
-  view has to hold less sky; with its camera aimed at y 22 in place of 38 (tried 2026-11-29, not landed) every bar
-  holds unchanged: lit 0.962, darker 0.188, brighter 0, control 0.
+- **Repro (before):** `node packages/biomes/tests/shadows-check.mjs` (RTX A6000, WebGPU): `lit` 0.821 against 0.9.
+- **Cause:** `compareShadows` took its lit and dark shares over the whole frame, and the check's view holds 18 percent
+  of sky. The lit bar had passed only while core's clear colour reached a linear capture undecoded (luminance about
+  0.023, over the check's 0.002), which counted every sky pixel as lit; 583beedbe (KB-CLEAR-DEFAULT1) decodes it
+  (0.0018), as it should.
+- **Fix:** both shares are over the ground pixels only, told from sky by the first view's scene depth (core clears it to
+  0). The view and the bars are unchanged; `control` and `brighter` still read every pixel. Test:
+  packages/biomes/tests/shadows-compare.test.js.
 
 ### Fixed 2026-11-29: ranges that share a block fetched it twice, so a cold glTF stream fetched up to 54 percent more than the file (KB-CACHE-RANGESHARE1, cache)
 
