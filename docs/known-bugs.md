@@ -122,6 +122,20 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   right: with no work but gravity's, the energy cannot rise.
 - **Ruling (manager, 2026-11-30):** the test is right; the code is fixed by its owners (SOFT-04, SOFT-06).
 
+### Open 2026-11-29: a dynamic character under about 0.1 m tall stays down after a knock at the default upright frequency (KB-PHYS-DYNCHARSMALL1, physics)
+
+- **Repro:** the `world` of `packages/physics/tests/dynamic-character-extremes.test.js` at scale 0.05 (capsule radius
+  1.5 cm, half height 2 cm, density 1000), knocked with an impulse of 6 sqrt(scale) m/s times its mass at 0.5 scale
+  above its centre: it lies at 1.227 rad for 1,200 steps with `uprightFrequency` 4 (the default); at 6 or 8 it is up
+  within 150 steps; at scale 0.1 the default rights it, and 3 does not.
+- **Cause:** the upright controller (`packages/physics/src/dynamic-character.ts`, the implicit spring in spin space) asks
+  a turn of I w^2 theta about the centre of mass, which shrinks as length^5, while the ground's reaction on a fallen
+  body tilts it with m g l, which shrinks as length^4; below a size the spring at a fixed frequency loses. The
+  controller does not count the support's moment.
+- **Fix, next:** when grounded, add the moment of the support force about the centre of mass (m g times the level arm
+  from the ground point to the centre) as feedforward inside the same `maxUprightTorque` cap, so the default rights a
+  character at any scale; then add scale 0.05 to the knock test above.
+
 ### Fixed 2026-11-29: bad ragdoll input threw a plain TypeError or RangeError with no help link (KB-RAGDOLL-PLAINERR1, ragdoll)
 
 - **Repro:** `addRagdollMotors({})`, `saveRagdollProfile({})`, `fitRagdollShapes(ragdoll, model, { minWeight: 2 })`:
