@@ -1102,6 +1102,39 @@ const {clocks, unseekable} = await seek(stage.engine, 95, {fps: 60});
 console.log(walk.time, clocks, unseekable);
 ```
 
+## Saving and restoring playback
+
+`animation.captureState()` returns where an `Animation` is as plain JSON: `{version: 1, clip, time, playing, loop,
+speed}`. `restoreState(state)` puts a player back there, for a save game, an undo step, a hot reload or a second
+`Animation` of the same model. A snapshot is a copy: later playback does not change it.
+
+```ts
+import {createStage} from 'margoengine';
+import {loadGLTF} from 'margoengine/gltf/pbr';
+import {Animation} from 'margoengine/animation';
+const stage = await createStage('#viewport', {backend: 'webgpu'});
+const hero = await loadGLTF(stage.engine, '/hero.glb');
+const walk = Animation.attach(hero, {loop: false, speed: 1.5});
+walk.seek(0.4).playing = false; // paused at 0.4 s
+const saved = JSON.stringify(walk.captureState()); // {"version":1,"clip":0,"time":0.4,"playing":false,"loop":false,"speed":1.5}
+walk.play(0); // later: start the clip over from 0 s
+walk.restoreState(JSON.parse(saved)); // the pose at 0.4 s, paused, no loop, speed 1.5
+console.log(walk.time, walk.captureState().playing); // 0.4 false
+```
+
+- `clip` is the clip's index in `animation.clips`, the order of the glTF file's `animations`, so a snapshot belongs
+  to that model, or one loaded from the same file. Keep the clip's name beside it (`animation.clips[state.clip].name`)
+  if the file can change between saves.
+- `time` is the clip clock in seconds, as `seek` takes it; restoring poses the model at that time at once, then
+  `playing` decides whether the clock runs on. `loop` and `speed` are the player's options and are restored with it,
+  so they replace what the player was made with.
+- `restoreState` checks the whole snapshot before it changes anything: a version other than 1, a clip index the
+  model does not have, a negative or non-finite time or speed, or a missing field throws a MargoError with code
+  `state`, and the player stays as it was. Either call on a disposed player throws (`disposed` for `captureState`).
+- Node transforms are not part of the snapshot: the pose comes from the clip at `time`. Bones moved by other code
+  (IK, an `Animator`, spring bones) keep their own state; `@margoengine/animator` captures its graphs with its own
+  `captureState`.
+
 ## Preview tier contract
 
 The small `@margoengine/webgl2-compat/preview` renderer reports `backend: 'webgl2'` and has no GPU device. GPU-only attachments throw a linked `MargoError` with code `unsupported` before allocating resources. Native WebGPU and the full WebGL2 compatibility layer both report `backend: 'webgpu'`. Use [`autoEngine` with `loadCompat`](../webgl2-compat/README.md#automatic-escalation) during scene setup to select a complete tier automatically.
