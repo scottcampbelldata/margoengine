@@ -161,6 +161,8 @@ const TOOLS = {
     'stills of the Fauld film shots; it reads the OS Terrain 50 grid and the crater and tree models from the asset library outside git (MARGO_ASSETS), so it runs by hand per shot (--shots=fr008,...), not as a gate',
   'packages/scenes/test/fauld-smoke-fog.mjs':
     'smoke in the dusty air of the Fauld tunnels (KB-FAULD-SMOKEBLACK1); it reads the Fauld models from the asset library outside git (MARGO_ASSET_LIBRARY), so it runs by hand, not as a gate',
+  'packages/webgl2-compat/scripts/d3d11-compile-seconds.mjs':
+    'saves the WebGL2 programs a page draws in Edge over ANGLE Direct3D 11, with their first-draw waits, for d3d11-compile-seconds.py to time offline (KB-COMPAT-LOSTWHY1); a measurement run by hand, not a gate',
   'packages/webgl2-compat/scripts/browser-matrix.mjs':
     'the browser matrix of docs/limits.md (Safari, the iOS Simulator, Firefox, Android Chrome), not a gate: run with --browser (npm run matrix)',
   'scripts/reference-rendering/mip-blend-control.mjs':
