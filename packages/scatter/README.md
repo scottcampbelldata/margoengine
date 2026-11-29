@@ -559,7 +559,8 @@ vertex, one array per LOD ring geometry or one for all), `baseColor` (sRGB, its 
 roughness and metalness multiply the maps as glTF factors. `alphaCutoff` (default 0.5 with a base colour map, else 0)
 drops texels in the colour pass and in the shadow casters, so needle and leaf cards cast their own shapes. Images are
 `{width, height, data}` RGBA8 texels or anything a 2D canvas draws (ImageBitmap, canvas, image). Mip levels are built on
-the CPU, and the base colour's alpha is rescaled per level so the cut-out keeps its coverage with distance. Works on
+the CPU, and the base colour's alpha is rescaled per level, per block of 8 x 8 texels against the same area of the
+full-size image, so the cut-out keeps its coverage with distance everywhere on an atlas, not only in total. Works on
 `Scatter`, `ScatterTiles` and the biome forests (`BiomeMeshPart.textures` of `@margoengine/biomes/objects`).
 
 ```ts
@@ -580,7 +581,8 @@ Cost: 8 more bytes a vertex, three texture reads a pixel and, with a cut-out, a 
 WebGL2 compatibility layer a textured plain `Scatter` draws through the layer's generic tiers (as `ScatterTiles` always
 does), not scatter's own compatibility route. Sources: Khronos glTF 2.0 (2021) section 3.9; Schueler, "Normal Mapping
 Without Precomputed Tangents" (ShaderX5, 2006; note 2013); Mikkelsen, "Bump Mapping Unparametrized Surfaces on the GPU"
-(JGT 2010); Castano, "Computing Alpha Mipmaps" (2010); Wyman and McGuire, "Hashed Alpha Testing" (JCGT 6(2), 2017).
+(JGT 2010); Castano, "Computing Alpha Mipmaps" (2010); Yuksel, "Alpha Distribution for Alpha Testing" (I3D 2018);
+Wyman and McGuire, "Hashed Alpha Testing" (JCGT 6(2), 2017).
 
 ## Light through leaves: `leafTransmission`
 

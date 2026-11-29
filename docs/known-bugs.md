@@ -15,6 +15,30 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Fix:** `dispose` ends the threads before it drops the world (`packages/physics/src/physics.ts`).
 - **Regression:** `packages/physics/tests/kernel-threads.test.js`, "dispose ends the worker threads, so a process with a
   disposed threaded world exits".
+
+### Fixed 2026-11-29: alpha mips kept only the whole image's coverage, so an atlas's areas traded coverage and editing one moved the other (KB-SCATTER-MIPCOVER1, scatter)
+
+- **Repro:** build `mipChain` (packages/scatter/src/maps.ts) for a broadleaf atlas (`broadleafLevels('black-alder')`,
+  leaf tiles in the top half, the far ring's baked boards in the bottom half) with cut 0.5. The boards' coverage fell
+  from 0.283 at level 0 to 0.238 at mip 5, 0.094 at mip 6 and 0 at mip 7, while the leaf tiles rose from 0.410 to
+  0.457 at mip 5 and 0.609 at mip 6; built from the top half alone the leaf tiles kept 0.410 to mip 5. In the meadow
+  frames the near crown moved from 52.2 to 51.3 when the far ring's boards were baked into the atlas (46a00d887d to
+  3be9183db9), with no near byte changed (KB-PROCEDURAL-OAKIMPOSTER1).
+- **Cause:** each level's alpha took one scale, bisected so the whole level's coverage at the cut matched level 0
+  (Castano 2010). That matches only the total: areas whose small features drop under the cut in the box filter (the
+  boards' scattered leaves) thin out while areas that keep their coverage are thickened to make up the sum.
+- **Fix:** the scale is found per block of 8 x 8 texels of each level against the same area of level 0 (a summed-area
+  table of level 0's covered texels), in both directions (bisection on its logarithm from 1/256 to 256), aiming at a
+  whole number of texels; a block already at its share is left as it is. Both halves of the alder atlas now hold their
+  own level-0 share at every mip with a block per half (boards 0.289 to 0.313 from mip 2 to mip 7 against 0.283 at
+  level 0, leaf tiles identical with or without the boards). Yuksel's alpha distribution (I3D 2018, https://doi.org/10.1145/3203185) keeps coverage local by spreading
+  alpha; the block scale is our own, cheaper form. Meadow frames (tele3, crown pixels): near crown 52.8 on WebGPU and
+  53.1 on the WebGL2 layer (51.3 and 51.6 before), far crown 40.3 and 40.4 (unchanged).
+- **Regression test:** packages/scatter/test/mip-coverage.test.js: an atlas of anti-aliased blobs, small above and
+  large below, keeps each half's level-0 coverage within 0.015 at every mip down to a block per half, and one half's
+  mips do not change with the other half. Both fail on the old single scale (top 0.273 and bottom 0.438 at mip 3
+  against 0.311 and 0.394).
+
 ### Fixed 2026-11-29: Scatter's normal map read green down the image, so every scatter normal map leant the wrong way (KB-SCATTER-NORMALGREEN1, scatter)
 
 - **Repro:** run `scatterPerturb` (the WGSL of `mapsShader` in packages/scatter/src/maps.ts) for a board facing +z,
@@ -1561,6 +1585,18 @@ both registry mirrors and the snapshot fingerprint.
   Still to see on the frames after both: thin diagonal dark streaks across some boards (still on the 40.3 frames; likely shadow-map acne on the
   large planes, not measured yet) and the boards' hard 0 or 255 alpha, which shows fewer sub-pixel sky gaps than the near
   leaves.
+- **Far crown re-measured (2026-11-29, lane C):** the crown-pixel luma above (40.3 far against 51.3 near) compares two
+  frames whose auto exposure differs: the radius 250 view draws no tree past 250 m, the radius 3,000 view does, so the
+  same sky reads 91 127 145 against 98 135 154. It also counts pixels mixed with the sky between leaves as crown, and
+  the near tree has more of those. At one fixed exposure (EV 3, neutral curve), with the sky taken out by the coverage
+  measured on a frame where every shader writes black (`(box mean - (1 - coverage) x sky) / coverage`, linear, box 460
+  115 to 645 330 of tele3, with KB-SCATTER-MIPCOVER1 fixed), the far crown reads luma 0.0543 against the near 0.0578 on
+  WebGPU (0.0543 and 0.0579 on the WebGL2 layer): 6 percent darker, 20 percent less blue (rgb 0.0281 0.0653 0.0225
+  against 0.0321 0.0685 0.0280), and 7 percent more coverage (0.413 against 0.385). On fully covered pixels alone the shading terms match within 3
+  percent (albedo, sun, sky irradiance, n.l, n.v, up share of the normal), so the boards are lit as the near cards are;
+  turning crown sky occlusion off moves the far crown 40.3 to 40.8 and shadows off 40.3 to 42.9 with the near moving
+  alike, so neither is the cause. What is left is the far ring's coverage: denser cut-outs with fewer sub-pixel sky gaps.
+  The near crown's 52.2 to 51.3 move was KB-SCATTER-MIPCOVER1.
 - **Still missing against the best web foliage imposters:** an octahedral imposter (a baked grid of views over the
   hemisphere blended by view direction, with depth and normal maps for parallax and per-texel relighting) changes with
   the view where these boards are fixed and relights per texel where these light by one normal a corner; nothing is

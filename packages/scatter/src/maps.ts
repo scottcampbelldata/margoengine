@@ -131,18 +131,38 @@ const toSrgb = (l: number): number => {
   return Math.round(Math.min(1, Math.max(0, c)) * 255);
 };
 
-/** Share of texels whose alpha scaled by `scale` reaches `cut`. */
-function coverage(level: Uint8Array, cut: number, scale: number): number {
+/** Texels of rows y0..y1 and columns x0..x1 of a level `w` wide whose alpha scaled by `scale` reaches `cut`. */
+function covered(
+  level: Uint8Array,
+  w: number,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  cut: number,
+  scale: number,
+): number {
   let n = 0;
   const limit = (cut * 255) / scale; // float division: share only
-  for (let i = 3; i < level.length; i += 4) if (level[i] >= limit) n++;
-  return n / (level.length / 4); // float division: share only
+  for (let y = y0; y < y1; y++)
+    for (let i = (y * w + x0) * 4 + 3, e = (y * w + x1) * 4; i < e; i += 4) if (level[i] >= limit) n++;
+  return n;
 }
+
+// Alpha mips keep coverage per block of this many texels a side of each level, against the same area of level 0.
+const COVERAGE_BLOCK = 8;
 
 /**
  * The mip chain of an RGBA8 image, each level a 2x2 box of the one above (odd sizes clamp at the edge). `kind` picks the
  * filter: `'color'` averages sRGB colour in linear light and, with `cut` > 0, rescales each level's alpha so its
  * coverage at `cut` matches level 0 (Castano 2010); `'normal'` averages and renormalises the vectors; `'data'` averages.
+ * The alpha scale is found per block of 8 x 8 texels of the level against the same area of level 0, not once for the
+ * whole level (KB-SCATTER-MIPCOVER1): one scale matches only the total, so on an atlas whose areas lose coverage at
+ * different rates (a broadleaf's leaf tiles beside its far ring's baked boards) one area thinned while another
+ * thickened to make up for it, and editing one area moved the other. Yuksel's alpha distribution ("Alpha Distribution
+ * for Alpha Testing", PACMCGIT 1(1), I3D 2018, https://doi.org/10.1145/3203185) keeps coverage local by spreading
+ * alpha between neighbouring texels; the block scale is our own, a cheaper form of the same aim, found in both
+ * directions so a block that gained coverage in the box filter is thinned as one that lost it is thickened.
  */
 export function mipChain(
   data: Uint8Array | Uint8ClampedArray,
@@ -154,9 +174,18 @@ export function mipChain(
   if (!(width > 0 && height > 0 && data.length === width * height * 4))
     throw rangeError('Scatter texture data must hold width x height RGBA texels', 'scatter');
   const levels = [Uint8Array.from(data)],
-    target = kind === 'color' && cut > 0 ? coverage(levels[0], cut, 1) : 0;
+    scaled = kind === 'color' && cut > 0;
+  // Covered texels of level 0 as a summed-area table, so any block's level-0 share is four reads.
+  const sum = scaled ? new Float64Array((width + 1) * (height + 1)) : undefined;
+  if (sum)
+    for (let y = 0; y < height; y++)
+      for (let x = 0, row = 0; x < width; x++) {
+        row += levels[0][(y * width + x) * 4 + 3] >= cut * 255 ? 1 : 0;
+        sum[(y + 1) * (width + 1) + x + 1] = sum[y * (width + 1) + x + 1] + row;
+      }
   let w = width,
-    h = height;
+    h = height,
+    step = 1;
   while (w > 1 || h > 1) {
     const src = levels[levels.length - 1],
       nw = Math.max(1, w >> 1),
@@ -181,18 +210,45 @@ export function mipChain(
           out[o + 3] = Math.round(s[3] / 4);
         } else for (let c = 0; c < 4; c++) out[o + c] = Math.round(s[c] / 4);
       }
-    if (target > 0 && coverage(out, cut, 1) < target) {
-      // Bisect the smallest alpha scale whose coverage at the cut reaches level 0's, then apply it. A level that kept
-      // its coverage is left as it is (scaling it down would put its texels on the cut-off itself).
-      let lo = 1,
-        hi = 255;
-      for (let k = 0; k < 16; k++) {
-        const mid = (lo + hi) / 2; // float division: search only
-        if (coverage(out, cut, mid) < target) lo = mid;
-        else hi = mid;
-      }
-      const scale = hi;
-      for (let i = 3; i < out.length; i += 4) out[i] = Math.min(255, Math.round(out[i] * scale));
+    step *= 2;
+    if (sum) {
+      // Each block's alpha scale: the smallest whose coverage at the cut reaches the same area's share of level 0 (in
+      // whole texels, rounded up), found by bisection on its logarithm from 1/256 to 256, so a block that gained
+      // coverage in the box filter is thinned as one that lost it is thickened. A block already at its share is left
+      // as it is.
+      for (let by = 0; by < nh; by += COVERAGE_BLOCK)
+        for (let bx = 0; bx < nw; bx += COVERAGE_BLOCK) {
+          const ex = Math.min(nw, bx + COVERAGE_BLOCK),
+            ey = Math.min(nh, by + COVERAGE_BLOCK),
+            // The block's area in level 0; the last row and column reach the edge of an odd-sized image.
+            x0 = bx * step,
+            y0 = by * step,
+            x1 = ex === nw ? width : Math.min(width, ex * step),
+            y1 = ey === nh ? height : Math.min(height, ey * step),
+            area = (x1 - x0) * (y1 - y0),
+            share =
+              area > 0
+                ? (sum[y1 * (width + 1) + x1] -
+                    sum[y0 * (width + 1) + x1] -
+                    sum[y1 * (width + 1) + x0] +
+                    sum[y0 * (width + 1) + x0]) /
+                  area // float division: share only
+                : 0,
+            // At least the share, so a feature never drops out of a block smaller than one texel of it.
+            want = Math.ceil(share * (ex - bx) * (ey - by) - 1e-9);
+          if (covered(out, nw, bx, by, ex, ey, cut, 1) === want) continue;
+          let lo = -8,
+            hi = 8;
+          for (let k = 0; k < 24; k++) {
+            const mid = (lo + hi) / 2; // float division: search only
+            if (covered(out, nw, bx, by, ex, ey, cut, 2 ** mid) < want) lo = mid;
+            else hi = mid;
+          }
+          const scale = 2 ** hi;
+          for (let y = by; y < ey; y++)
+            for (let i = (y * nw + bx) * 4 + 3, e = (y * nw + ex) * 4; i < e; i += 4)
+              out[i] = Math.min(255, Math.round(out[i] * scale));
+        }
     }
     levels.push(out);
     w = nw;
