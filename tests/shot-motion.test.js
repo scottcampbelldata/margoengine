@@ -212,6 +212,35 @@ test('TAA velocity becomes pixels over a frame: jitter out, the frame size, the 
   }
 });
 
+test('an eased camera: the velocity keeps the surface own motion, its camera part over the step becomes the frame interval (KB-LOOK-TV-POOLFAILS1)', () => {
+  const out = mkdtempSync(join(tmpdir(), 'margo-velocity-cam-')),
+    width = 2,
+    height = 1;
+  try {
+    // Pixel 0 a still surface, pixel 1 a leaf that sways 0.3 px a frame on its own. The camera moves 0.5 px over the
+    // last step (scaled 16: 8 px a frame) but 8.35 px over the frame interval, still speeding up.
+    const scale = 16,
+      step = 0.5,
+      sway = 0.3 / scale,
+      uv = Float32Array.from([step / width, 0, (step + sway) / width, 0]);
+    writeFileSync(join(out, 'v.f32'), Buffer.from(uv.buffer));
+    const camera = {
+        step: { data: Float32Array.from([-step, 0, -step, 0]) },
+        frame: { data: Float32Array.from([8.35, 0, 8.35, 0]) },
+      },
+      plain = velocityInPixels(out, { file: 'v.f32', jitter: [0, 0], scale }, width, height).data,
+      fixed = velocityInPixels(out, { file: 'v.f32', jitter: [0, 0], scale }, width, height, camera).data;
+    // Without the camera the still surface reads 0.35 px off its motion, the leaf 0.05: the wrong way round.
+    assert.ok(Math.abs(plain[0] - 8) < 1e-4 && Math.abs(plain[2] - 8.3) < 1e-4, `plain ${plain[0]} ${plain[2]}`);
+    // With it the still surface moves as the camera does and the leaf by its own 0.3 px beside that.
+    assert.ok(Math.abs(fixed[0] - 8.35) < 1e-4, `still ${fixed[0]}`);
+    assert.ok(Math.abs(fixed[2] - 8.65) < 1e-4, `leaf ${fixed[2]}`);
+    assert.equal(fixed[1], 0);
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+  }
+});
+
 test('resampleVector takes each pixel the area mean of both channels, signs kept', () => {
   // 4 x 2 to 2 x 1: each output pixel the mean of a 2 x 2 block.
   const vector = Float32Array.from([1, -1, 3, -3, 5, 5, 7, 7, 1, -1, 3, -3, 5, 5, 7, 7]),

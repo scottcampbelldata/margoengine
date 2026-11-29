@@ -791,7 +791,15 @@ both registry mirrors and the snapshot fingerprint.
   71,559, all far-side trail). Regression: `packages/headless/tests/look-clean.test.js` ("T4 shimmerMoving leaves out the
   trail a near trunk smears over a far background by the camera`s parallax alone, given the distance", with guards: a
   flash 6 px past the trail, the trunk's front where the forest would reach it, a 1.14 times slope, a flat pan).
-- **Rail-line shimmerMoving, fire off, part 2 (open):** what is left still fails (0.794 / 0.645, bound 0.5). Early: 3,133
+- **Rail-line shimmerMoving, fire off, part 2 (open):** what is left still fails (0.794 / 0.645, bound 0.5). The velocity
+  the check compares was the last sub-frame step scaled to a frame, which an eased camera (smoothstep) makes differ from
+  the frame interval's motion: plain, 45.4 % (early) and 48.5 % (mid) of pixels read |v - f| of half a pixel or more,
+  still trunks 0.35 px. Fixed 2026-11-29 in the shot tool: the probe records the camera one draw before its last and the
+  velocity's camera part over that step is swapped for the frame interval's (`tools/shot/motion.mjs`
+  `velocityInPixels`, test `tests/shot-motion.test.js` "an eased camera"); the sky now reads |v - f| under 0.1 px on 77
+  to 81 % of pixels and still trunks under 0.2 px. The engine's velocity was right. On the fresh render
+  (`.lane/st/rail-cam`, untracked) the check reads early 0.756, mid 0.694: early 9,749 of 11,080 off pixels are plants,
+  most in y 540 to 720, x 0 to 720 (roadside grass at about 16 m, 4 px a frame). Older notes: early 3,133
   of 7,284 off pixels at 10 to 30 m, mostly the roadside grass at x 470 to 610, y 600 to 655, whose engine velocity
   differs from the camera's warp by 0.25 to 0.5 px (under the half pixel `animatedAt` takes as swaying) on thin blades
   over dark ground; the grass's own velocity pass exists (`ScatterVelocity`). Mid: 1,654 of 4,426 beyond 300 m (far

@@ -144,7 +144,12 @@ area-means them to the frame's size (`aovs/velocity/frame_NNNN.f32`) and writes 
 probe's) and `probes/<name>.next-velocity.f32` (the next frame's): (velocity - jitter) x the frame's size x 1 / fps over
 the last sub-frame step, pixels over one frame (manifest `moving.velocity`, `moving.nextVelocity`). `shimmerMoving` then
 leaves out a pixel whose surface, or the one it lands on, the engine moved more than half a pixel other than the camera
-did (a swaying branch and the sky it leaves), counted as `animated`. The scale assumes the motion steady across one frame; a shot with sub-frames needs a shutter above 0.
+did (a swaying branch and the sky it leaves), counted as `animated`. A shot with sub-frames needs a shutter above 0.
+Scaling the last step to a frame holds only for a camera at an even speed, so the tool also records each probe's camera
+one draw before its last (`previousViewProjection` in the frame record, the camera the velocity's step began at) and
+swaps the velocity's own camera part over that step for the camera's motion over the frame interval: what is left beside
+the motion is the surface's own sway alone. Without it an eased camera put still surfaces 0.35 px or more off their
+motion (KB-LOOK-TV-POOLFAILS1); a render made before the record has none and keeps the plain scale.
 
 With the next frame's depth the tool also writes `probes/<name>.distance.f32` and `probes/<name>.next-distance.f32`
 (manifest `moving.distance`, `moving.nextDistance`): each pixel's distance from the eye in metres, little-endian

@@ -65,10 +65,12 @@ const writeDistance = (out, file, distance) =>
  * its `depth` and `water` mask records, {file, exact}) it also writes `probes/<name>.back.f32`, each pixel of the next
  * frame's motion back to the probe, for shimmerMoving's forward-backward occlusion test. With `velocity` and
  * `next.velocity` (TAA's, as the shot tool records it) it writes `probes/<name>.velocity.f32` and
- * `probes/<name>.next-velocity.f32`, the engine's own motion of each pixel of the probe and of the next frame, in pixels.
+ * `probes/<name>.next-velocity.f32`, the engine's own motion of each pixel of the probe and of the next frame, in pixels;
+ * with `previousViewProjection` (and the next frame's), the camera each one's last draw step began at, the velocity's
+ * camera part over that step becomes the camera's motion over the frame interval (velocityInPixels).
  * With `next` it also writes `probes/<name>.distance.f32` and `probes/<name>.next-distance.f32`, each pixel's distance
  * from the eye in metres (float32, SKY_DISTANCE where nothing is drawn), for shimmerMoving's parallax blur reach.
- * @param {{ out: string, name: string, nextFile: string, next?: { eye?: number[], depth?: { file: string, exact?: string }, water?: { file: string }, velocity?: { file: string, jitter: number[], scale: number } }, velocity?: { file: string, jitter: number[], scale: number }, eye: number[], viewProjection: number[], nextViewProjection: number[], shot: { moving: { depthScale: number }, horizon: { y: number } | null, aovs: string[] } }} options
+ * @param {{ out: string, name: string, nextFile: string, next?: { eye?: number[], depth?: { file: string, exact?: string }, water?: { file: string }, velocity?: { file: string, jitter: number[], scale: number }, previousViewProjection?: number[] }, velocity?: { file: string, jitter: number[], scale: number }, eye: number[], viewProjection: number[], nextViewProjection: number[], previousViewProjection?: number[], shot: { moving: { depthScale: number }, horizon: { y: number } | null, aovs: string[] } }} options
  */
 export async function writeMoving({
   out,
@@ -79,6 +81,7 @@ export async function writeMoving({
   eye,
   viewProjection,
   nextViewProjection,
+  previousViewProjection,
   shot,
 }) {
   const water = shot.aovs.includes('water'),
@@ -105,11 +108,8 @@ export async function writeMoving({
     viewProjection: nextViewProjection,
     shot,
   });
-  writeMotion(
-    out,
-    `probes/${name}.back.f32`,
-    reprojectionMotion(after.ndc, nextViewProjection, viewProjection, width, height),
-  );
+  const back = reprojectionMotion(after.ndc, nextViewProjection, viewProjection, width, height);
+  writeMotion(out, `probes/${name}.back.f32`, back);
   // Both frames' distances, so the blur reach takes a surface the camera alone moves as smearing only over what lies a
   // depth step behind it (KB-LOOK-TV-POOLFAILS1).
   writeDistance(out, `probes/${name}.distance.f32`, distance);
@@ -120,12 +120,31 @@ export async function writeMoving({
     distance: `probes/${name}.distance.f32`,
     nextDistance: `probes/${name}.next-distance.f32`,
   };
+  // Each velocity's own camera part, over its last draw step, is taken out and the camera's motion over the frame
+  // interval put in (`camera`), when the probe's record holds the camera that step began at.
+  const cameraOf = (frame, from, to, frameMotion) =>
+    from ? { step: reprojectionMotion(frame, to, from, width, height), frame: frameMotion } : undefined;
   if (velocity?.file) {
-    writeMotion(out, `probes/${name}.velocity.f32`, velocityInPixels(out, velocity, width, height));
+    writeMotion(
+      out,
+      `probes/${name}.velocity.f32`,
+      velocityInPixels(out, velocity, width, height, cameraOf(ndc, previousViewProjection, viewProjection, motion)),
+    );
     moved.velocity = `probes/${name}.velocity.f32`;
   }
   if (next.velocity?.file) {
-    writeMotion(out, `probes/${name}.next-velocity.f32`, velocityInPixels(out, next.velocity, width, height));
+    const turned = { width, height, data: back.data.map((d) => -d) };
+    writeMotion(
+      out,
+      `probes/${name}.next-velocity.f32`,
+      velocityInPixels(
+        out,
+        next.velocity,
+        width,
+        height,
+        cameraOf(after.ndc, next.previousViewProjection, nextViewProjection, turned),
+      ),
+    );
     moved.nextVelocity = `probes/${name}.next-velocity.f32`;
   }
   return moved;
@@ -135,17 +154,29 @@ export async function writeMoving({
  * The engine's own motion of each pixel of a frame, from the shot tool's record of TAA's velocity ({file, jitter,
  * scale}: uv over the last sub-frame step, x then y a pixel, the jitter difference in it): (velocity - jitter) times
  * the frame's size and `scale`, pixels over one frame interval, as `motion` is.
+ *
+ * Scaling the last step to a frame holds only for a camera at an even speed: an eased camera moves at another speed
+ * over that step than over the frame interval `motion` spans, so a still surface showed a velocity 0.35 px off its
+ * motion on the rail line (14.2 against 14.55 px, the camera still speeding up), most of `animatedAt`'s half pixel
+ * (KB-LOOK-TV-POOLFAILS1). With `camera` ({step, frame}: the camera's own motion of each pixel back over that step,
+ * from the frame's depth and the camera the step began at, and its motion over the frame interval) the velocity's
+ * camera part is replaced: (velocity - jitter + step) times the size and `scale`, plus `frame`. What is left beside
+ * `frame` is then the surface's own motion alone, the engine's velocity minus the engine's camera over the same step.
  * @param {string} out
  * @param {{ file: string, jitter: number[], scale: number }} velocity
  * @param {number} width
  * @param {number} height
+ * @param {{ step: { data: Float32Array }, frame: { data: Float32Array } }} [camera]
  */
-export function velocityInPixels(out, { file, jitter, scale }, width, height) {
+export function velocityInPixels(out, { file, jitter, scale }, width, height, camera) {
   const uv = readFloats(join(out, file), width * height * 2),
     data = new Float32Array(uv.length);
   for (let i = 0; i < width * height; i++) {
     data[i * 2] = (uv[i * 2] - jitter[0]) * width * scale;
     data[i * 2 + 1] = (uv[i * 2 + 1] - jitter[1]) * height * scale;
+    if (!camera) continue;
+    data[i * 2] += camera.step.data[i * 2] * scale + camera.frame.data[i * 2];
+    data[i * 2 + 1] += camera.step.data[i * 2 + 1] * scale + camera.frame.data[i * 2 + 1];
   }
   return { width, height, data };
 }

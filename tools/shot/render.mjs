@@ -214,6 +214,11 @@ export const shotStep = async ({
     }
     // The sky's own coverage record, for skyClip of a shot with no page sky mask: on before the frame is drawn.
     if (recordSky) shot.recordSky(engine);
+    // A probe's camera one draw before its last, the camera TAA's velocity of the last draw moved from: the velocity's
+    // own camera part, which the moving evidence takes out (motion.mjs, velocityInPixels).
+    const before =
+      viewProjection && kept !== null && sub === subs.length - 1 ? shot.get(engine)?.camera?.matrix : undefined;
+    const previous = before?.length === 16 ? Array.from(before) : undefined;
     const ran = shot.frame(time.ms);
     if (!ran) {
       if (warmup) return { idle: true };
@@ -241,6 +246,7 @@ export const shotStep = async ({
           const matrix = shot.get(engine)?.camera?.matrix;
           if (matrix?.length !== 16) throw new Error(`no engine camera at ${engine} for the probe's view-projection`);
           result.viewProjection = Array.from(matrix);
+          if (previous) result.previousViewProjection = previous;
         }
         // The light the frame was shaded with, for the T6 limits that follow it (KB-LOOK-TV-PALL1).
         if (light) result.light = await shot.light(engine);
@@ -485,6 +491,7 @@ export async function renderOnce(browser, file, { out, label, write, expect, onl
         throw new Error(`frame ${kept} is ${result.size.join(' x ')}, not ${shot.size.join(' x ')}`);
       const record = { index: kept, time: frame.time - shot.from, sha256: result.sha256 };
       if (result.viewProjection) record.viewProjection = result.viewProjection;
+      if (result.previousViewProjection) record.previousViewProjection = result.previousViewProjection;
       if (result.light) record.light = result.light;
       // The eye of the last sub-frame, the one the view-projection above is of.
       if (result.viewProjection && result.camera) record.eye = [...result.camera.position];
@@ -693,9 +700,16 @@ export async function shoot(file, { out, output, source, runs = 2, check = 'ever
           name,
           velocity: record.velocity,
           nextFile: next.file,
-          next: { eye: next.eye, depth: next.aovs?.depth, water: next.aovs?.water, velocity: next.velocity },
+          next: {
+            eye: next.eye,
+            depth: next.aovs?.depth,
+            water: next.aovs?.water,
+            velocity: next.velocity,
+            previousViewProjection: next.previousViewProjection,
+          },
           eye: record.eye,
           viewProjection: record.viewProjection,
+          previousViewProjection: record.previousViewProjection,
           nextViewProjection: next.viewProjection,
           shot: file.shot,
         });
