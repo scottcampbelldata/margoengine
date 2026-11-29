@@ -11012,6 +11012,21 @@ const { depth, time } = penetration(OAK, shot, strike);
 console.log(depth.toFixed(2), (time * 1000).toFixed(1), residualSpeed(OAK, shot, strike, 0.6).toFixed(0)); // m, ms, m/s
 ```
 
+#### Pointed shot and concrete
+
+A shot with `crh` (its nose's calibre-radius-head, 0.5 for a round nose up to 20) is a pointed shot: it meets a medium's speed term times N = (8 psi - 1) / (24 psi^2) over a round nose's 1/2, the cavity-expansion law of a rigid ogive (Forrestal, Altman, Cargile and Hanchak, SAND92-1948C, 1992). `concrete(fc, density = 2300)` is plain concrete or grout of unconfined compressive strength `fc` (Pa, 10 to 100 MPa): a resistance S fc + rho V^2 / 2 beyond an entry crater two calibres deep, over which the force rises with the depth (`Medium.crater`, in calibres; `medium(name, strength, inertia, crater)` makes any medium with one). S = 82.96 (fc / 1 MPa)^-0.5363 is fitted through two of the report's six firing series; held out, a second nose and shots of 5.9 kg, 0.9 kg and 5.9 g into 35 MPa concrete fall inside the firings' own scatter (8.7% one firing), each no worse than the published S = 82.6 fc^-0.544 (`tests/ballistics-pointed.test.js`). `CONCRETE` is 35 MPa. Measured from 250 to 800 m/s with noses that stay whole.
+
+```ts
+import { CONCRETE, concrete, penetration, residualSpeed } from '@margoengine/physics/ballistics';
+
+// A 0.9 kg, 26.9 mm steel shot with a 2-calibre ogive, striking a 35 MPa wall square at 600 m/s.
+const shot = { mass: 0.9, diameter: 0.0269, crh: 2 };
+const { depth, time } = penetration(CONCRETE, shot, 600);
+console.log(depth.toFixed(2), (time * 1000).toFixed(2)); // 0.60 m, 2.06 ms
+console.log(residualSpeed(CONCRETE, shot, 600, 0.3).toFixed(0)); // 422 m/s left after a 0.3 m wall
+console.log(penetration(concrete(97e6), shot, 600).depth.toFixed(2)); // 0.40 m into 97 MPa concrete
+```
+
 ### Ricochet: a ball glancing off water or ground
 
 `ricochet(surface, shot, speed, angle)` says whether a ball striking a level surface at `angle` radians below it bounds off, and gives the speed and angle it leaves with, how deep it dipped, how far it ran along the surface and for how long. `ricochetAngle(surface, shot, speed)` is the steepest angle it still bounds at. The surface is `WATER`, `SEA_WATER` or any medium of the table above: each part of the ball moving into the surface meets the medium's pressure (Birkhoff's for water, Didion's constants for ground), and the ball is stepped through it. `gravity` (the fifth argument) is 9.80665 m/s^2 by default, 0 to 100, and `air` (the sixth) is the air's drag while it touches, its deceleration over its speed squared in 1/m (default 0; `BallisticsSolver` passes the flight's own). A ball that cannot leave rolls in its furrow or planes on water at the depth that holds its weight, so `travel` and `time` run to where it stopped or went under.

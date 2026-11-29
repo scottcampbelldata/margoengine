@@ -65,6 +65,7 @@ export {
 export {
   BRICK,
   CLAY,
+  CONCRETE,
   ELM,
   FIR,
   GRAVELLY_EARTH,
@@ -78,6 +79,7 @@ export {
   POTTERS_CLAY,
   type Penetration,
   SETTLED_EARTH,
+  concrete,
   holeRadius,
   medium,
   passageTime,

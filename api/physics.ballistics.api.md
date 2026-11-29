@@ -141,6 +141,8 @@ export interface BulletShape {
 
 export const CLAY: Medium;
 
+export const CONCRETE: Medium;
+
 export interface Dispersion {
     readonly speed?: number;
     readonly horizontal?: number;
@@ -241,6 +243,7 @@ export interface Medium {
     readonly name: string;
     readonly strength: number;
     readonly inertia: number;
+    readonly crater?: number;
 }
 
 export interface MuzzleSpeed {
@@ -329,6 +332,7 @@ export interface Shot {
     readonly ballisticCoefficient?: number | readonly BallisticBand[];
     readonly spin?: Spin;
     readonly model?: 'point' | 'modified';
+    readonly crh?: number;
 }
 
 export interface Spin {
@@ -412,6 +416,8 @@ export function airDrag(f: FlightModel, s: ArrayLike<number>, out: Float64Array)
 
 export function ballisticsError(message: string, code?: 'unsupported' | 'state'): MargoError;
 
+export function concrete(fc: number, density?: number): Medium;
+
 export function disperse(velocity: Vec3, dispersion: Dispersion, seed: number, round: number, out?: [number, number, number]): [number, number, number];
 
 export function dragCoefficient(law: DragLaw, mach: number): number;
@@ -428,7 +434,7 @@ export function machTable(name: string, mach: ArrayLike<number>, values: ArrayLi
 
 export function mcDrag(shape: BulletShape, name?: string): McDrag;
 
-export function medium(name: string, strength: number, inertia: number): Medium;
+export function medium(name: string, strength: number, inertia: number, crater?: number): Medium;
 
 export function moistAirDensity(pressure: number, temperature: number, vapour: number): number;
 

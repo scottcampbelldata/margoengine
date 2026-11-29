@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22490358,
+  "total": 22490867,
   "history": [
     {
       "date": "2026-10-24",
@@ -16872,6 +16872,12 @@
       "commit": "pending",
       "reason": "physics/ballistics 22,779 -> 23,182 B gzip: placed strikes (BREAK-05 point 7): BallisticsSolver.fireAt fires a shot at a placed world time to the step's fraction, strikeAt lays it by aim (and a seeded dispersion) to strike a placed target at a placed time, the clock kept in the solver's state. Core and stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "pending",
+      "reason": "physics/ballistics 23,182 -> 23,691 B gzip: pointed shot and concrete (BREAK-05 point 3): Shot.crh (Forrestal's nose factor), Medium.crater (the entry crater, closed form in depth, time and speed left), concrete(fc, density) and CONCRETE. A split would put the crater law in a second entry every concrete strike loads anyway. Core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17743,7 +17749,7 @@
     "@margoengine/physics/aeolian": 8969,
     "@margoengine/physics/ageing": 8325,
     "@margoengine/physics/airborne": 12143,
-    "@margoengine/physics/ballistics": 23182,
+    "@margoengine/physics/ballistics": 23691,
     "@margoengine/physics/ballistics/kernel": 4092,
     "@margoengine/physics/boundary-layer": 5681,
     "@margoengine/physics/breach": 6888,

@@ -1066,6 +1066,17 @@ quotes the A b′ products of Table 4 and the drop-weight result of Fig. 17 (gra
   poplar; from Roberts' *Hand-book of Artillery*, the 24-pounder's penetration at 100 yards into oak, old parapet
   earth, rubble masonry and brick. Public domain; data only.
 
+## Forrestal et al.'s firings of ogive-nosed steel shot into grout and concrete (1992)
+
+- **Source:** M. J. Forrestal, B. S. Altman, J. D. Cargile and S. J. Hanchak, "An empirical equation for penetration
+  depth of ogive-nose projectiles into concrete targets", SAND92-1948C, Sandia National Laboratories, 1992,
+  https://www.osti.gov/servlets/purl/6721599 (the firings are Hanchak and Forrestal's, Canfield and Clator's, NWL
+  Report 2057, 1966, and Ehrgott and Cargile's).
+- **Licence:** a work of the United States Government, distribution unlimited; public domain in the United States.
+- **Taken:** Table 1's shot masses, diameters, calibre-radius-heads, densities and compressive strengths, and the 58
+  firings (striking speed and depth) read off figures 1 to 4 at 300 dpi, as numbers in
+  `packages/physics/tests/ballistics-pointed.test.js`. Data only; no text, figure or code.
+
 ## McCoy's aerodynamic coefficients of 7.62 mm match bullets (1988)
 
 - **Source:** R. L. McCoy, "The aerodynamic characteristics of 7.62mm match bullets", Memorandum Report BRL-MR-3733,

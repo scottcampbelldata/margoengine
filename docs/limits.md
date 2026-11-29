@@ -13435,10 +13435,28 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   80,000 m; `dt` 1e-5 to 0.1 s; a flight of 600 s at most; a step is cut into at most 1,024 parts.
 - **Penetration is a round ball striking square (BREAK-05, first piece).** `penetration` and `residualSpeed` are
   the Metz law of 1834 and 1835 (Didion, *Traite de balistique*, 1860, arts. 174 to 184): a resistance of
-  `strength + inertia v^2` on the ball's great circle. No pointed or long shot, no
+  `strength + inertia v^2` on the ball's great circle. No
   shot that breaks (iron balls broke on masonry at Metz even at a quarter charge), no plate or armour law, and
-  the far face of a plank is not weaker than its middle (an oblique strike and the hole are entries below). Speeds 0 to 1,000 m/s are
+  the far face of a plank or a wall is not weaker than its middle (no scabbing or plugging; an oblique strike and the hole are entries below). Speeds 0 to 1,000 m/s are
   taken; the firings run from 120 to 540 m/s.
+- **Pointed shot is a rigid ogive striking square (2026-11-29).** `Shot.crh` scales a medium's speed term by
+  Forrestal's nose factor N = (8 psi - 1) / (24 psi^2) over a round nose's 1/2; the strength term is the same for
+  every nose. Measured only in concrete and grout (below); in the Metz media the factor is the cavity-expansion law's,
+  not measured with pointed shot. The nose does not erode or bend (Forrestal's firings keep it whole to 800 m/s;
+  faster, the law reads deep), the glance law (`ricochet`, `passage`) and the hole (`holeRadius`, the strikes ring's
+  hole diameters) are still a ball's, and there is no yaw on striking: a shot that strikes turned goes on as if square.
+- **Concrete is at the state of the art (2026-11-29).** `concrete(fc, density)` is Forrestal, Altman, Cargile and
+  Hanchak's eq. 9 (SAND92-1948C, 1992): S fc + rho V^2 / 2 beyond an entry crater of two calibres, with S =
+  82.96 fc^-0.5363 (fc in MPa) fitted through their 13.5 MPa grout (psi 3) and 96.7 MPa concrete series only, the
+  firings read from the report's figures. Held out: the grout with psi 4.25 (root mean square miss 6.3%, bias -0.7%),
+  Canfield and Clator's 5.9 kg, 76.2 mm shot into 35.1 MPa concrete (8.4%, +4.4%), Ehrgott and Cargile's 0.904 kg,
+  26.9 mm shot into 36.2 MPa concrete (10.1%, -1.6%), and Canfield and Clator's one-tenth scale, 5.9 g and 7.62 mm into
+  34.6 MPa (14.7%, +10.8%): each within twice one firing's scatter (8.7%, from 30 shots within 15 m/s of another),
+  each no worse than the published S = 82.6 fc^-0.544 (Frew, Hanchak, Green and Forrestal 1998), whose one-tenth scale
+  bias is +13.3%. The one-tenth scale shots go shallower than any S by fc gives (the report fits S = 14 to them alone,
+  12 to the full scale): a scale effect the law does not hold, so a small shot reads up to a tenth deep. fc 10 to
+  100 MPa (the firings span 13.5 to 96.7), density 1,500 to 3,000 kg/m^3, no reinforcement, no aggregate size, no
+  slab that scabs or is perforated (`residualSpeed` through a wall is the law along its whole thickness).
 - **Penetration is at the state of the art for round shot.** The law gives the K and u Didion prints for each
   medium (K to 1.5%, his own rounding) and his calculated depths for the 13 rows of the Metz firings into
   Saint-Julien clay to 3 cm. Against those rows' measured means it is inside one shot's scatter (12% root mean
@@ -13581,7 +13599,7 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   (tests/ballistics-debug.test.js): square through or into oak, one strike, no glance steps and two casts; a glance
   off oak or a bound off the sea takes the glance law's steps. Strikes stay in TypeScript (point 6 of BREAK-05 open).
 - **Not built yet:** craters (above) and splinters.
-- **Size:** the entry is 23,182 B gzip (22,779 B before the placed strikes; 20,988 B before the debug source and the strike work counts; 19,284 B before McDrag; 18,983 B before the kernel option; 18,724 B before the floating origin; 17,176 B before the station weather, banded coefficients and range cards; 14,240 B before the standard drag tables, seven tables an app that imports one of drops the rest of; 13,648 B before the dispersion; 12,526 B before the firing solution; 11,441 B before the spin drift; 11,008 B before the roll and the bounded steps; 9,259 B before the ground, the record and the turn; 7,243 B before strikes; 4,483 B before the solver). Core and Stage gain zero bytes.
+- **Size:** the entry is 23,691 B gzip (23,182 B before the pointed shot and concrete; 22,779 B before the placed strikes; 20,988 B before the debug source and the strike work counts; 19,284 B before McDrag; 18,983 B before the kernel option; 18,724 B before the floating origin; 17,176 B before the station weather, banded coefficients and range cards; 14,240 B before the standard drag tables, seven tables an app that imports one of drops the rest of; 13,648 B before the dispersion; 12,526 B before the firing solution; 11,441 B before the spin drift; 11,008 B before the roll and the bounded steps; 9,259 B before the ground, the record and the turn; 7,243 B before strikes; 4,483 B before the solver). Core and Stage gain zero bytes.
 
 Light through leaves (2026-11-29). `ScatterOptions.leafTransmission` adds a Lambertian transmission lobe,
 albedo x T x 0.96 x (1 - metalness) x max(-f.l, 0) / pi, to core's direct light where the sun is behind the face seen,

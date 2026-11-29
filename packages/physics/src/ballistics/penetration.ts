@@ -1,4 +1,5 @@
-// How deep a round shot goes into wood, earth and masonry (BREAK-05): the Metz law of 1834 to 1835.
+// How deep a shot goes into wood, earth, masonry and concrete (BREAK-05): the Metz law of 1834 to 1835 for a round
+// shot, and the cavity-expansion law of an ogive-nosed shot with its entry crater for concrete.
 //
 // Sources (docs/clean-room.md, "Ballistics"):
 // - I. Didion, "Traite de balistique", 2nd ed., Paris, 1860 (archive.org traitdebalistiq00didigoog), section VII,
@@ -15,28 +16,68 @@
 // - "The Ordnance Manual for the Use of the Officers of the United States Army", 3rd ed., 1861, ch. 13,
 //   "Penetration": the same Metz results in inches, with the other woods as multiples of oak (elm 1.3, white pine
 //   and birch 1.8, poplar 2), which are Didion's K column over oak's.
-import { atan, exp, ln } from '@margoengine/math/pinned';
+// - M. J. Forrestal, B. S. Altman, J. D. Cargile and S. J. Hanchak, "An empirical equation for penetration depth of
+//   ogive-nose projectiles into concrete targets", SAND92-1948C, 1992 (Int. J. Impact Eng. 15(4), 395-405, 1994;
+//   https://www.osti.gov/servlets/purl/6721599): a rigid ogive-nosed shot of calibre-radius-head psi meets
+//   pi a^2 (S fc + N rho V^2) with N = (8 psi - 1) / (24 psi^2), beyond an entry crater two calibres deep over which
+//   the force rises in proportion to the depth (their eqs. 3 to 9). N is 1/2 for a round nose, so a pointed shot meets
+//   a medium's speed term times N over 1/2, and a round shot the medium's own. Their S of each concrete is fitted here
+//   (tests/ballistics-pointed.test.js) as a power of fc through two of their six firing series only, the 13.5 MPa
+//   grout with psi 3 and the 96.7 MPa concrete; the other four, two noses and three scales, are held out.
+import { atan, atan2, exp, ln } from '@margoengine/math/pinned';
 import { ballisticsError } from './errors.js';
 import type { Shot } from './flight.js';
 
-/** A solid medium as a ball meets it: a resistance of `strength + inertia v^2` on the ball's great circle. */
+/**
+ * A solid medium as a shot meets it: a resistance of `strength + inertia v^2` on the shot's cross-section, the
+ * inertia term a round nose's (a pointed shot, `Shot.crh`, meets less of it).
+ */
 export interface Medium {
   /** The medium's name, for messages. */
   readonly name: string;
   /** The resistance at rest, Pa (Didion's alpha), 1e4 to 1e10; 0 for a liquid (`WATER`). */
   readonly strength: number;
-  /** The resistance that grows with the square of the speed, kg/m^3 (Didion's beta), 1 to 1e5. */
+  /** The resistance that grows with the square of the speed on a round nose, kg/m^3 (Didion's beta), 1 to 1e5. */
   readonly inertia: number;
+  /**
+   * The entry crater's depth, calibres (shot diameters), 0 to 10 (default 0, none): over it the resistance rises in
+   * proportion to the depth, from nothing at the face to the full law at its bottom (2 for `concrete`).
+   */
+  readonly crater?: number;
 }
 
-/** A medium from its two constants in SI: the resistance at rest, Pa, and the v^2 term, kg/m^3. */
-export function medium(name: string, strength: number, inertia: number): Medium {
+/**
+ * A medium from its constants in SI: the resistance at rest, Pa, the v^2 term on a round nose, kg/m^3, and the entry
+ * crater's depth in calibres (default 0).
+ */
+export function medium(name: string, strength: number, inertia: number, crater = 0): Medium {
   if (!(strength >= 1e4 && strength <= 1e10))
     throw ballisticsError(`Medium ${name} has a strength of ${strength}; pass pascals from 1e4 to 1e10.`);
   if (!(inertia >= 1 && inertia <= 1e5))
     throw ballisticsError(`Medium ${name} has an inertia term of ${inertia}; pass kg/m^3 from 1 to 1e5.`);
-  return { name, strength, inertia };
+  if (!(crater >= 0 && crater <= 10))
+    throw ballisticsError(`Medium ${name} has a crater of ${crater} calibres; pass 0 to 10.`);
+  return crater > 0 ? { name, strength, inertia, crater } : { name, strength, inertia };
 }
+
+/**
+ * Plain concrete or grout of unconfined compressive strength `fc` (Pa, 1e7 to 1e8, as the cylinder test gives it)
+ * and `density` (kg/m^3, 1,500 to 3,000; default 2,300), as a rigid steel shot meets it (Forrestal et al. 1994): a
+ * resistance S fc + rho V^2 / 2 on a round nose beyond an entry crater of two calibres, S = 82.96 (fc / 1 MPa)^-0.5363
+ * fitted through their 13.5 MPa grout and 96.7 MPa concrete firings. Measured from 250 to 800 m/s with noses that
+ * stay whole; faster, a steel nose erodes and the law reads deep.
+ * @throws MargoError (`unsupported`) for an fc or a density out of range.
+ */
+export function concrete(fc: number, density = 2300): Medium {
+  if (!(fc >= 1e7 && fc <= 1e8))
+    throw ballisticsError(`A concrete's fc is ${fc}; pass pascals from 1e7 to 1e8 (10 to 100 MPa, the fitted range).`);
+  if (!(density >= 1500 && density <= 3000))
+    throw ballisticsError(`A concrete's density is ${density}; pass kg/m^3 from 1,500 to 3,000.`);
+  return medium(`concrete of ${fc / 1e6} MPa`, 82.96 * exp(-0.5363 * ln(fc / 1e6)) * fc, density / 2, 2);
+}
+
+/** Structural concrete of 35 MPa and 2,300 kg/m^3 (`concrete(35e6)`). */
+export const CONCRETE: Medium = /* @__PURE__ */ concrete(35e6);
 
 // Didion's rows: alpha in kgf/m^2 and beta / alpha in s^2/m^2, with his g.
 const metz = (name: string, alpha: number, ratio: number): Medium => medium(name, alpha * 9.809, alpha * 9.809 * ratio);
@@ -76,14 +117,21 @@ export const POTTERS_CLAY: Medium = /* @__PURE__ */ metz("potter's clay", 266000
  * law's dv/dt = -(A / m)(a + b v^2), integrated between the two speeds.
  */
 export function passageTime(target: Medium, shot: Shot, speed: number, left: number): number {
-  const k = reach(shot, speed),
-    a = target.strength,
-    b = target.inertia;
+  const { k, a, b, z, w2, v1 } = law(target, shot, speed);
   if (!(left > 0 && left <= speed))
     throw ballisticsError(`A speed left is ${left}; pass m/s above 0, no more than the striking speed.`);
-  if (!(a > 0)) return (1 / left - 1 / speed) / (k * b);
+  let t = 0,
+    v = speed;
+  if (z > 0) {
+    // In the crater the shot slows as v cos(w t), w^2 the crater's stiffness per unit mass.
+    const w = Math.sqrt(w2);
+    if (left >= v1) return atan2(Math.sqrt(speed * speed - left * left), left) / w;
+    t = atan2(z * w, v1) / w;
+    v = v1;
+  }
+  if (!(a > 0)) return t + (1 / left - 1 / v) / (k * b);
   const s = Math.sqrt(b / a);
-  return (atan(speed * s) - atan(left * s)) / (k * Math.sqrt(a * b));
+  return t + (atan(v * s) - atan(left * s)) / (k * Math.sqrt(a * b));
 }
 
 /** What a ball does in a medium deep enough to stop it. */
@@ -94,7 +142,32 @@ export interface Penetration {
   readonly time: number;
 }
 
-// The ball's great circle over its mass, m^2/kg, and its striking speed, checked.
+// A shot in a medium: its cross-section over its mass k (m^2/kg), the medium's strength a and speed term b on this
+// nose, the crater's depth z (m), the crater's stiffness per unit mass w2 (1/s^2) and the speed v1 at the crater's
+// bottom (0 if it stops in it; the striking speed with no crater). The crater's force is linear in depth and meets
+// the full law at its bottom (Forrestal et al. eqs. 3 to 7): v1^2 (1 + z k b) = v^2 - z k a, and its stiffness is
+// k (a + b v1^2) / z, held at k a / z for a shot that stops in it.
+function law(target: Medium, shot: Shot, speed: number) {
+  const k = reach(shot, speed),
+    a = target.strength,
+    b = target.inertia * nose(shot),
+    z = (target.crater ?? 0) * shot.diameter;
+  if (!(z > 0)) return { k, a, b, z: 0, w2: 0, v1: speed };
+  const v12 = (speed * speed - z * k * a) / (1 + z * k * b),
+    v1 = v12 > 0 ? Math.sqrt(v12) : 0;
+  return { k, a, b, z, w2: (k * (a + b * v1 * v1)) / z, v1 };
+}
+
+// A nose's speed term over a round nose's: N(psi) / N(1/2), with N = (8 psi - 1) / (24 psi^2) (Forrestal et al.).
+function nose(shot: Shot): number {
+  const psi = shot.crh;
+  if (psi === undefined) return 1;
+  if (!(psi >= 0.5 && psi <= 20))
+    throw ballisticsError(`A shot's crh is ${psi}; pass calibres from 0.5 (a round nose) to 20.`);
+  return (8 * psi - 1) / (12 * psi * psi);
+}
+
+// The shot's cross-section over its mass, m^2/kg, and its striking speed, checked.
 function reach(shot: Shot, speed: number): number {
   const { mass, diameter } = shot;
   if (!(mass > 0 && mass <= 1e6)) throw ballisticsError(`A shot's mass is ${mass}; pass kilograms above 0, up to 1e6.`);
@@ -108,33 +181,40 @@ function reach(shot: Shot, speed: number): number {
 }
 
 /**
- * How deep a ball striking square at `speed` (m/s, 0 to 1000) goes into a medium thick enough to stop it, and how
+ * How deep a shot striking square at `speed` (m/s, 0 to 1000) goes into a medium thick enough to stop it, and how
  * long it takes: depth m / (2 b A) ln(1 + b v^2 / a) and time m / (A sqrt(a b)) atan(v sqrt(b / a)), with a the
- * medium's strength, b its inertia term and A the ball's great circle. Measured from 120 to 540 m/s with 12 and
- * 24-pounder balls; below about 150 m/s it reads up to a tenth shallow in earth (Didion art. 179).
+ * medium's strength, b its speed term on the shot's nose and A the shot's cross-section, after the medium's entry
+ * crater (Forrestal et al.'s eq. 9). The Metz media were measured from 120 to 540 m/s with 12 and 24-pounder balls;
+ * below about 150 m/s they read up to a tenth shallow in earth (Didion art. 179). Concrete: 250 to 800 m/s.
  */
 export function penetration(target: Medium, shot: Shot, speed: number): Penetration {
-  const k = reach(shot, speed),
-    a = target.strength,
-    b = target.inertia;
-  // A liquid (no strength) never stops a ball by this law.
+  const { k, a, b, z, w2, v1 } = law(target, shot, speed);
+  // A liquid (no strength) never stops a shot by this law.
   if (!(a > 0))
     return speed > 0 ? { depth: Number.POSITIVE_INFINITY, time: Number.POSITIVE_INFINITY } : { depth: 0, time: 0 };
+  if (!(speed > 0)) return { depth: 0, time: 0 };
+  const w = Math.sqrt(w2);
+  // Stopped in the crater: a quarter of the oscillation its stiffness gives.
+  if (z > 0 && !(v1 > 0)) return { depth: speed / w, time: Math.PI / (2 * w) };
   return {
-    depth: ln(1 + (b * speed * speed) / a) / (2 * b * k),
-    time: atan(speed * Math.sqrt(b / a)) / (k * Math.sqrt(a * b)),
+    depth: z + ln(1 + (b * v1 * v1) / a) / (2 * b * k),
+    time: (z > 0 ? atan2(z * w, v1) / w : 0) + atan(v1 * Math.sqrt(b / a)) / (k * Math.sqrt(a * b)),
   };
 }
 
 /**
- * The speed a ball has left after `thickness` metres (0 or more) of a medium, m/s: 0 when it lodges. From the same
- * law, v^2 + a / b falls as exp(-2 b A z / m) along the path.
+ * The speed a shot has left after `thickness` metres (0 or more) of a medium, m/s: 0 when it lodges. From the same
+ * law, v^2 + a / b falls as exp(-2 b A z / m) along the path past the crater; in the crater v^2 falls as w^2 z^2.
  */
 export function residualSpeed(target: Medium, shot: Shot, speed: number, thickness: number): number {
-  const k = reach(shot, speed);
+  const { k, a, b, z, w2, v1 } = law(target, shot, speed);
   if (!(thickness >= 0)) throw ballisticsError(`A thickness is ${thickness}; pass metres, 0 or more.`);
-  const q = target.strength / target.inertia;
-  const v2 = (speed * speed + q) * exp(-2 * target.inertia * k * thickness) - q;
+  if (z > 0 && thickness <= z) {
+    const v2 = speed * speed - w2 * thickness * thickness;
+    return v2 > 0 ? Math.sqrt(v2) : 0;
+  }
+  const q = a / b;
+  const v2 = (v1 * v1 + q) * exp(-2 * b * k * (thickness - z)) - q;
   return v2 > 0 ? Math.sqrt(v2) : 0;
 }
 

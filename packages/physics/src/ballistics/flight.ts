@@ -61,6 +61,12 @@ export interface Shot {
    * yaw of repose (needs `spin`). Default `'modified'` when `spin` is given, else `'point'`.
    */
   readonly model?: 'point' | 'modified';
+  /**
+   * Its nose's calibre-radius-head where it strikes, the ogive's radius over the calibre: 0.5 (a round nose, the
+   * default) to 20. A pointed shot meets a medium's speed term times N = (8 psi - 1) / (24 psi^2) over a round nose's
+   * 1/2 (Forrestal et al. 1994): 0.41 of it at 1.5, 0.21 at 3.
+   */
+  readonly crh?: number;
 }
 
 /** One speed band of a banded ballistic coefficient. */

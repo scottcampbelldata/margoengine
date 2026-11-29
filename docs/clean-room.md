@@ -22666,6 +22666,16 @@ samples, and the drag step for a kernel body, v / (1 + c dt), which is the close
   Read as the scan's text; a constant was used only where its row's alpha, K and u agree.
 - The 1861 Ordnance Manual, ch. XIII, "Penetration", and J. Roberts, *The Hand-book of Artillery*, part VI,
   question 16: the multiples of oak for other woods and the 24-pounder's depths at 100 yards, used to check.
+- M. J. Forrestal, B. S. Altman, J. D. Cargile and S. J. Hanchak, "An empirical equation for penetration depth of
+  ogive-nose projectiles into concrete targets", SAND92-1948C, Sandia National Laboratories, 1992 (Int. J. Impact
+  Eng. 15(4), 395-405, 1994), https://www.osti.gov/servlets/purl/6721599 (BREAK-05, 2026-11-29): the force
+  pi a^2 (S fc + N rho V^2) on a rigid ogive of calibre-radius-head psi, N = (8 psi - 1) / (24 psi^2), the entry
+  crater of 4a with a force linear in depth and its continuity conditions (eqs. 3 to 9), and the six firing series of
+  their figures 1 to 4 and Table 1, read off the figures as data. The crater's time and the speed left inside it are
+  own (the harmonic motion of their eq. 5 solved for them); S as a power of fc is own, through two series.
+- D. J. Frew, S. J. Hanchak, M. L. Green and M. J. Forrestal, "Penetration of concrete targets with ogive-nose steel
+  rods", Int. J. Impact Eng. 21(6), 489-497, 1998: S = 82.6 fc^-0.544, known through later papers' restatements and
+  used only as the published model the held-out firings are compared against.
 - G. Birkhoff, G. D. Birnbaum and others, "Ricochet off water", Applied Mathematics Panel memorandum 42.4M, 1944,
   and W. Johnson and S. R. Reid, "Ricochet of spheres off water", J. Mech. Eng. Sci. 17(2), 71-81, 1975 (BREAK-05,
   2026-11-29): the undisturbed surface, the pressure rho u^2 / 2 on each wetted element moving into the water at

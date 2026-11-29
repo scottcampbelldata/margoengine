@@ -5018,3 +5018,15 @@ world time, flown from its muzzle for the part of the step after it (a shot row 
 (tests/ballistics-placed.test.js): a 12-pounder strikes oak at 100 m within the aim's 0.01 m and at the placed
 second; a placed shot is the shot fired between steps bit for bit at a step's start and the flight law over the
 rest of its step inside one; the same bits through a snapshot and a seek and on the Rust kernel. Open: 1, 2, 3, 6.
+
+2026-11-29, B5g: **pointed shot and concrete** (points 2 and 3, first of two pieces; plates and armour next). `Shot.crh`
+scales a medium's speed term by Forrestal's nose factor N = (8 psi - 1) / (24 psi^2) over a round nose's 1/2;
+`Medium.crater` adds an entry crater (force linear in depth, closed form in depth, time and speed left);
+`concrete(fc, density)` is Forrestal, Altman, Cargile and Hanchak's eq. 9 (SAND92-1948C) with S = 82.96
+fc^-0.5363 fitted through two of their six firing series (13.5 MPa grout with psi 3, 96.7 MPa concrete), read off
+the report's figures. Held out (tests/ballistics-pointed.test.js): the grout with psi 4.25, Canfield and Clator's
+full and one-tenth scale shots into 35 MPa concrete, Ehrgott and Cargile's 0.904 kg shot into 36.2 MPa: root mean
+square misses 6.3 to 14.7%, each within twice one firing's scatter (8.7%, 30 repeat shots) and no worse than the
+published S = 82.6 fc^-0.544; biases inside twice the standard error except the one-tenth scale (+10.8%, the
+published law +13.3%), recorded at the state of the art in docs/limits.md. Spall: no measured behind-armour debris
+set found open yet. Still open: 1, 2 and 3 (plates and armour), 6. BREAK-05 stays at 4 of 8.
