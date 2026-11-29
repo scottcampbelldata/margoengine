@@ -29,7 +29,7 @@ window.check={
     for(const e of cube.element.querySelectorAll(`[data-view="${view}"]`)){const r=e.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;if(r.width>4&&document.elementFromPoint(x,y)===e)return {x,y};}
     return null;
   },
-  async settle(){await new Promise(r=>setTimeout(r,400));await engine.gpu.queue.onSubmittedWorkDone();return {direction:direction(),animating:cube.animating,errors:errors.splice(0),mode:projection.mode,turns:cube.turns,up:[...engine.camera.up],ortho:!engine.camera.matrix[11]};},
+  async settle(){await new Promise(r=>setTimeout(r,400));const end=performance.now()+5000;while(cube.animating&&performance.now()<end)await new Promise(r=>requestAnimationFrame(r));await engine.gpu.queue.onSubmittedWorkDone();return {direction:direction(),animating:cube.animating,errors:errors.splice(0),mode:projection.mode,turns:cube.turns,up:[...engine.camera.up],ortho:!engine.camera.matrix[11]};},
   focus(){const tabbable=[...cube.element.querySelectorAll('button[tabindex="0"]:not([data-projection])')].map(b=>b.getAttribute('aria-label'));cube.element.querySelector('[aria-label="Top view"]').focus();return {tabbable,active:document.activeElement.getAttribute('aria-label')};},
   // Publish the camera's new matrix to the CSS hit targets before the next mouse coordinate is read.
   front(){cube.view('front',0);engine.render();},
