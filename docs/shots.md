@@ -146,6 +146,11 @@ the last sub-frame step, pixels over one frame (manifest `moving.velocity`, `mov
 leaves out a pixel whose surface, or the one it lands on, the engine moved more than half a pixel other than the camera
 did (a swaying branch and the sky it leaves), counted as `animated`. The scale assumes the motion steady across one frame; a shot with sub-frames needs a shutter above 0.
 
+A shot that lists the `over` AOV also gets `probes/<name>.next-over.png`, the frame after the probe's `over` mask, as
+the manifest's `moving.nextReactive`: TAA's reactive mask of the next frame, which `checkShot` passes to `shimmerMoving`
+so a pixel landing on flames or smoke is allowed their share there (the probe's own `over` mask already serves as
+`reactive`).
+
 The page draws the mask as `r32float` (a `SceneTargets` output `{wgsl, format: 'r32float'}`). On each probe the tool
 also keeps the floats, `aovs/depth/frame_NNNN.f32` and `probes/<name>.depth.f32` (little-endian float32, one per
 pixel), and the motion reads those. At the frame's size each pixel takes the nearest surface its footprint covers (the

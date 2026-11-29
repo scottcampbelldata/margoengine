@@ -693,7 +693,14 @@ export async function shoot(file, { out, output, source, runs = 2, check = 'ever
           name,
           velocity: record.velocity,
           nextFile: next.file,
-          next: { eye: next.eye, depth: next.aovs?.depth, water: next.aovs?.water, velocity: next.velocity },
+          next: {
+            eye: next.eye,
+            depth: next.aovs?.depth,
+            water: next.aovs?.water,
+            // The next frame's over AOV, TAA's reactive mask there (moving.nextReactive).
+            over: next.aovs?.over,
+            velocity: next.velocity,
+          },
           eye: record.eye,
           viewProjection: record.viewProjection,
           nextViewProjection: next.viewProjection,
