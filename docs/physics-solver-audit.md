@@ -278,22 +278,22 @@ An unsteady shed wake, meaningful post-stall lift, measured cambered-sail agreem
 
 ### EARTH-09 four-point pass
 
-- Point 5. `packages/weather/tests/eruption.test.js` checks the coded repairs, a mixture already
+- Point 5 (`208b7d8e4f`). `packages/weather/tests/eruption.test.js` checks the coded repairs, a mixture already
   lighter than air at the vent, the continuously advancing front and exact solid-mass partition.
   Its radial integral resolves the calm Gaussian deposit after the finest class can land. The
   native tests distinguish a valid apex from nonfinite thermodynamics and an exhausted domain.
-- Point 6. `packages/weather/tests/eruption.test.js` gives exact native and TypeScript columns,
+- Point 6 (`208b7d8e4f`). `packages/weather/tests/eruption.test.js` gives exact native and TypeScript columns,
   umbrella and ash for six regimes, including strong, wind-bent, collapse and light-at-vent cases.
   `packages/weather/eruption-kernel/src/lib.rs` checks SIMD RK4 rows, allocation-free profile work
   and deterministic repeats. The implementation reuses the accepted mixture and takes four fresh
   atmosphere evaluations per accepted arc step. `tests/coupling/eruption-world.test.js` checks
   the native 24/30/60 fps and capped replay, a real field reader, and a 637-byte active-umbrella
   snapshot across a signed cell shift. The shifted snapshot hashes to `fd98e20c35b9a5bb`.
-- Point 7. `packages/weather/tests/eruption-film.browser.mjs` drives the native world and the same
+- Point 7 (`208b7d8e4f`). `packages/weather/tests/eruption-film.browser.mjs` drives the native world and the same
   fixed camera on WebGPU and WebGL2. The column rises to 2,329.6 m at film second 120 and reaches
   6,344.6 m above the vent at 600 s, with a 2,800.8 m umbrella radius. With the world held and
   taken back through onset, each renderer reproduces its 896 × 504 frames and snapshot bytes exactly.
-- Point 8. [Limits](limits.md#volcanic-column-world-solver-earth-09) record the dry column domain,
+- Point 8 (`208b7d8e4f`). [Limits](limits.md#volcanic-column-world-solver-earth-09) record the dry column domain,
   steady profile and deposit approximations, the fixed world forcing and current validation scope.
 
 Existing height comparisons check published empirical and model cases. The authored rising-column
