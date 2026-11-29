@@ -164,6 +164,7 @@ interface MorphData {
     positions: ArrayLike<number>;
     normals?: ArrayLike<number>;
     tangents?: ArrayLike<number>;
+    indices?: ArrayLike<number>;
 }
 
 type PrimitiveMode = 'POINTS' | 'LINES' | 'LINE_LOOP' | 'LINE_STRIP' | 'TRIANGLES' | 'TRIANGLE_STRIP' | 'TRIANGLE_FAN' | 0 | 1 | 2 | 3 | 4 | 5 | 6;

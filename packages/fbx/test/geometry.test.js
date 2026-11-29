@@ -110,8 +110,9 @@ test('UV seams duplicate vertices without losing their original control point', 
       [layer('LayerElementUV', 'ByPolygonVertex', 'Direct', 'UV', [0, 0, 1, 0, 1, 1, 0.5, 0.5, 1, 1, 0, 1])],
     ),
   );
-  assert.equal(result.vertexCount, 6);
-  assert.deepEqual([...result.controlPoints[0]], [0, 1, 2, 0, 2, 3]);
+  // Point 0 carries two UVs (a seam) and splits; point 2 carries (1, 1) at both its corners and stays one vertex.
+  assert.equal(result.vertexCount, 5);
+  assert.deepEqual([...result.controlPoints[0]], [0, 1, 2, 0, 3]);
   close(result.primitives[0].geometry.uvs.slice(0, 2), [0, 1]);
   close(result.primitives[0].geometry.uvs.slice(6, 8), [0.5, 0.5]);
 });
@@ -169,6 +170,39 @@ test('unassigned polygon materials and missing mapping preserve the default mate
       buildGeometry(mesh(positions, polygons, [layer('LayerElementMaterial', 'AllSame', 'Direct', 'Materials', [-2])])),
     /material index/,
   );
+});
+
+test('corners written Direct ByPolygonVertex with equal values weld: a smooth quad grid keeps one vertex a point', () => {
+  // Unreal and Character Creator write normals, tangents and binormals Direct by polygon vertex. Welding by index
+  // kept every corner its own vertex (six times the points of a Character Creator body, and its morphs with it).
+  const n = 4,
+    positions = [],
+    polygons = [];
+  for (let y = 0; y <= n; y++) for (let x = 0; x <= n; x++) positions.push(x, y, 0);
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++) {
+      const v = y * (n + 1) + x;
+      polygons.push(v, v + 1, v + n + 2, -(v + n + 1) - 1);
+    }
+  const corners = polygons.length,
+    normals = Array.from({ length: corners * 3 }, (_, i) => (i % 3 === 2 ? 1 : 0)),
+    uv = polygons.flatMap((p) => {
+      const v = p < 0 ? -p - 1 : p;
+      return [(v % (n + 1)) / n, Math.floor(v / (n + 1)) / n];
+    });
+  const result = buildGeometry(
+    mesh(positions, polygons, [
+      layer('LayerElementNormal', 'ByPolygonVertex', 'Direct', 'Normals', normals),
+      layer('LayerElementUV', 'ByPolygonVertex', 'Direct', 'UV', uv),
+    ]),
+  );
+  assert.equal(result.vertexCount, (n + 1) * (n + 1));
+  // -0 and +0 differ in their bits, so a corner with a -0 normal component is its own vertex.
+  normals[2 * 3] = -0;
+  const signed = buildGeometry(
+    mesh(positions, polygons, [layer('LayerElementNormal', 'ByPolygonVertex', 'Direct', 'Normals', normals)]),
+  );
+  assert.equal(signed.vertexCount, (n + 1) * (n + 1) + 1);
 });
 
 test('per-polygon normals split shared control points on hard edges', () => {

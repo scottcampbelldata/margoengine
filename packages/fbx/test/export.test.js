@@ -202,6 +202,22 @@ for (const [form, ascii] of forms) {
     }
   });
 
+  test(`${form}: a sparse morph target (moved rows and indices) writes and imports back sparse`, async () => {
+    // exportFBX expands it; the importer keeps the moved vertices only (a sparse accessor where that is smaller).
+    const geometry = {
+        ...quad(),
+        morphs: [{ name: 'Up', positions: new Float32Array([0, 0, 1, 0, 0, 1]), indices: [0, 1] }],
+      },
+      { json, accessor } = await convert({ nodes: [{ name: 'Face', geometry, morphWeights: [0] }] }, ascii),
+      out = json.nodes.find((n) => n.name === 'Face'),
+      primitive = json.meshes[out.mesh].primitives[0],
+      deltas = accessor(primitive.targets[0].POSITION),
+      positions = accessor(primitive.attributes.POSITION);
+    for (let v = 0; v < positions.length / 3; v++)
+      assert.equal(deltas[v * 3 + 2], positions[v * 3 + 1] === 0 ? 1 : 0, `delta of vertex ${v}`);
+    assert.deepEqual(json.meshes[out.mesh].extras.targetNames, ['Up']);
+  });
+
   test(`${form}: morph targets and animated weights come back`, async () => {
     const geometry = {
         ...quad(),

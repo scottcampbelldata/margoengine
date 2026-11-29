@@ -365,10 +365,21 @@ export function buildGeometry(
   if (!kept)
     throw new RangeError('FBX geometry contains no triangles; remove the empty mesh or add faces in your 3D tool');
 
-  // A corner's vertex key: its control point and the value each kept layer gives it (-1 for none).
+  // A corner's vertex key: its control point and the value each kept layer gives it (-1 for none). Corners weld
+  // where the values are equal bit for bit, whatever index names them (keyLayers holds the layer of each slot).
   const keyWidth = 4 + uvs.length + colors.length,
     key = new Int32Array(keyWidth),
-    other = new Int32Array(keyWidth);
+    other = new Int32Array(keyWidth),
+    keyLayers: (Layer | undefined)[] = [
+      undefined,
+      normal,
+      ...uvs.map((u) => u.layer),
+      ...colors.map((c) => c.layer),
+      tangent,
+      binormal,
+    ],
+    bits64 = new Float64Array(1),
+    bits32 = new Uint32Array(bits64.buffer);
   const keyOf = (at: number, out: Int32Array): void => {
     const corner = triangles[at],
       control = cp[corner],
@@ -522,9 +533,21 @@ export function buildGeometry(
     const chunk = chunks[current];
     keyOf(at, key);
     let hash = Math.imul(current + 1, 0x9e3779b1);
-    for (let k = 0; k < keyWidth; k++) {
-      hash = Math.imul(hash ^ key[k], 0x85ebca6b);
+    const mix = (word: number) => {
+      hash = Math.imul(hash ^ word, 0x85ebca6b);
       hash ^= hash >>> 13;
+    };
+    // A layer slot hashes the value it names, not its index: corners of one point that carry equal values (every
+    // corner of a smooth mesh written Direct ByPolygonVertex) are one vertex.
+    for (let k = 0; k < keyWidth; k++) {
+      const layer = keyLayers[k];
+      if (!layer || key[k] < 0) mix(key[k]);
+      else
+        for (let c = 0; c < layer.size; c++) {
+          bits64[0] = layer.values[key[k] * layer.size + c];
+          mix(bits32[0]);
+          mix(bits32[1]);
+        }
     }
     hash >>>= 0;
     let slot = hash & (slots - 1),
@@ -533,7 +556,13 @@ export function buildGeometry(
       if (hashes[g] !== hash || primitiveOf[(firstCorner[g] / 3) | 0] !== current) continue;
       keyOf(firstCorner[g], other);
       let same = true;
-      for (let k = 0; k < keyWidth && same; k++) same = other[k] === key[k];
+      for (let k = 0; k < keyWidth && same; k++) {
+        const layer = keyLayers[k];
+        if (!layer || other[k] < 0 || key[k] < 0) same = other[k] === key[k];
+        else
+          for (let c = 0; c < layer.size && same; c++)
+            same = Object.is(layer.values[other[k] * layer.size + c], layer.values[key[k] * layer.size + c]);
+      }
       if (same) {
         found = g;
         break;

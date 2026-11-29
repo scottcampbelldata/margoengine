@@ -55,17 +55,24 @@ export interface GeometryData {
    */
   joints1?: ArrayLike<number>;
   weights1?: ArrayLike<number>;
-  /** Dense xyz deltas in base-vertex order. */
+  /** xyz deltas in base-vertex order, dense or (with `indices`) for the moved vertices only. */
   morphs?: readonly MorphData[];
 }
 
-/** One morph target to write: position deltas and optional normal and tangent deltas. */
+/**
+ * One morph target to write: position deltas and optional normal and tangent deltas, one xyz row per vertex, or with
+ * `indices` one row per listed vertex (the vertices the target moves), every other vertex unmoved. A face rig's target
+ * moves a few thousand vertices of a whole-body mesh, so the sparse form holds it in that much memory; the glTF
+ * writers write it as a sparse accessor (glTF 2.0 section 3.6.2.3) without a dense copy, and the other writers expand it.
+ */
 export interface MorphData {
   name?: string;
   positions: ArrayLike<number>;
   normals?: ArrayLike<number>;
   /** xyz deltas; the base tangent keeps its handedness component. */
   tangents?: ArrayLike<number>;
+  /** The vertices the rows belong to, strictly increasing. Default: every vertex, in order. */
+  indices?: ArrayLike<number>;
 }
 
 /**
@@ -499,7 +506,14 @@ export interface Geo {
    * `sizes`): glTF `_WIDTH`, USD vertex `widths`.
    */
   widths?: Float32Array;
-  morphs?: { name?: string; positions: Float32Array; normals?: Float32Array; tangents?: Float32Array }[];
+  /** Deltas, one row per vertex, or with `indices` (strictly increasing) one row per listed vertex. */
+  morphs?: {
+    name?: string;
+    positions: Float32Array;
+    normals?: Float32Array;
+    tangents?: Float32Array;
+    indices?: Uint32Array;
+  }[];
   /** The geometry whose vertex attributes this primitive shares, with its own `indices`. */
   base?: Geo;
   /**
@@ -617,6 +631,47 @@ const isCoreGeometry = (value: unknown): value is Geometry =>
   value.bounds instanceof Float32Array;
 const isCoreMaterial = (value: unknown): value is PbrMaterial =>
   isObject(value) && value.data instanceof Float32Array && value.data.length === 8;
+
+/** A sparse morph target's vertex list: whole numbers below `count`, strictly increasing. */
+function morphRows(values: ArrayLike<number>, count: number): Uint32Array {
+  if (!isObject(values) || typeof values.length !== 'number' || values.length > count)
+    fail(`Morph indices need at most ${count} vertex indices`);
+  const out = new Uint32Array(values.length);
+  for (let i = 0; i < out.length; i++) {
+    const v = values[i];
+    if (!Number.isInteger(v) || v < 0 || v >= count || (i && v <= out[i - 1]))
+      throw new RangeError('Morph indices must be strictly increasing vertex indices below the vertex count');
+    out[i] = v;
+  }
+  return out;
+}
+
+/**
+ * @internal `geo` with every sparse morph target expanded to one row per vertex, for writers that store dense deltas.
+ * Returns `geo` itself when no target is sparse.
+ */
+export function denseMorphs(geo: Geo): Geo {
+  if (!geo.morphs?.some((m) => m.indices)) return geo;
+  const expand = (values: Float32Array | undefined, indices: Uint32Array) => {
+    if (!values) return undefined;
+    const out = new Float32Array(geo.count * 3);
+    for (let i = 0; i < indices.length; i++) out.set(values.subarray(i * 3, i * 3 + 3), indices[i] * 3);
+    return out;
+  };
+  return {
+    ...geo,
+    morphs: geo.morphs.map(({ indices, ...m }) =>
+      indices
+        ? {
+            name: m.name,
+            positions: expand(m.positions, indices)!,
+            ...(m.normals ? { normals: expand(m.normals, indices) } : {}),
+            ...(m.tangents ? { tangents: expand(m.tangents, indices) } : {}),
+          }
+        : m,
+    ),
+  };
+}
 
 function floats(values: ArrayLike<number> | undefined, size: number, label: string): Float32Array {
   if (!isObject(values) || typeof values.length !== 'number' || values.length !== size)
@@ -1255,14 +1310,17 @@ export function normalizeGeometry(
     geo.morphs = data.morphs.map((morph: MorphData) => {
       if (!isObject(morph)) fail('Morph targets must be objects');
       if (morph.name !== undefined && typeof morph.name !== 'string') fail('Morph name must be a string');
-      const out: NonNullable<Geo['morphs']>[number] = {
-        name: morph.name,
-        positions: floats(morph.positions, count * 3, 'Morph positions'),
-      };
-      if (morph.normals !== undefined) out.normals = floats(morph.normals, count * 3, 'Morph normals');
+      const indices = morph.indices === undefined ? undefined : morphRows(morph.indices, count),
+        rows = indices ? indices.length : count,
+        out: NonNullable<Geo['morphs']>[number] = {
+          name: morph.name,
+          positions: floats(morph.positions, rows * 3, 'Morph positions'),
+        };
+      if (indices) out.indices = indices;
+      if (morph.normals !== undefined) out.normals = floats(morph.normals, rows * 3, 'Morph normals');
       if (morph.tangents !== undefined) {
         if (!geo.tangents) fail('Morph tangents need base tangents');
-        out.tangents = floats(morph.tangents, count * 3, 'Morph tangents');
+        out.tangents = floats(morph.tangents, rows * 3, 'Morph tangents');
       }
       return out;
     });
@@ -1476,9 +1534,14 @@ function attributeBytes(data: Geometry | GeometryData): number {
   if (data.colors1 !== undefined) perVertex += data.colors1?.length === count * 3 ? 12 : 16;
   if (data.joints !== undefined) perVertex += 24;
   if (data.joints1 !== undefined) perVertex += 24;
-  for (const morph of Array.isArray(data.morphs) ? data.morphs : [])
-    perVertex += 12 + (morph?.normals !== undefined ? 12 : 0) + (morph?.tangents !== undefined ? 12 : 0);
-  return count * perVertex;
+  let morphBytes = 0;
+  for (const morph of Array.isArray(data.morphs) ? data.morphs : []) {
+    const row = 12 + (morph?.normals !== undefined ? 12 : 0) + (morph?.tangents !== undefined ? 12 : 0),
+      rows = isObject(morph?.indices) && typeof morph.indices.length === 'number' ? morph.indices.length : undefined;
+    if (rows === undefined) perVertex += row;
+    else morphBytes += rows * (row + 4);
+  }
+  return count * perVertex + morphBytes;
 }
 
 // --- column-major 4x4 math in double precision ---
@@ -1626,7 +1689,8 @@ export function collect(
   options: SceneOptions = {},
   plan?: (bytes: number) => void,
   loaded: LoadedModels = 'refuse',
-  writes: readonly ('points' | 'lines')[] = [],
+  /** What the writer writes beyond triangles; `sparseMorphs` keeps sparse morph targets sparse (else expanded). */
+  writes: readonly ('points' | 'lines' | 'sparseMorphs')[] = [],
   /** Takes meshes with an empty `indices` list. */
   empty = false,
 ): Node[] {
@@ -1654,6 +1718,7 @@ export function collect(
       const data = (isCoreGeometry(value) && options.geometryData?.get(value)) || value;
       plan?.(attributeBytes(data));
       geo = normalizeGeometry(data, undefined, empty);
+      if (!writes.includes('sparseMorphs')) geo = denseMorphs(geo);
       geometries.set(value, geo);
     }
     return geo;
@@ -1960,7 +2025,7 @@ export function collect(
             node: null,
             item: plugin as object,
           });
-    const formOf = `this format writes ${[...writes, 'triangles'].join(' and ')} only`,
+    const formOf = `this format writes ${[...writes.filter((w) => w !== 'sparseMorphs'), 'triangles'].join(' and ')} only`,
       pluginPart = (item: PluginItem): Part | null => {
         plan?.(item.bytes);
         return item.part();

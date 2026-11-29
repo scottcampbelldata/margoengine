@@ -218,6 +218,7 @@ interface MorphData {
     positions: ArrayLike<number>;
     normals?: ArrayLike<number>;
     tangents?: ArrayLike<number>;
+    indices?: ArrayLike<number>;
 }
 
 interface PixelArtSampling {

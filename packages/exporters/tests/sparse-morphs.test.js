@@ -128,3 +128,36 @@ test('exportSparseGLB with sparse: false keeps every morph target dense', async 
       assert.notEqual(out.json.accessors[index].bufferView, undefined);
     }
 });
+
+/** `morph` with only the rows that move in any of its arrays (plus `extra`, an unmoved row), as sparse MorphData. */
+function sparseOf(morph, extra) {
+  const rows = [],
+    moved = (a, v) => a && new Uint32Array(a.buffer)[v * 3] | new Uint32Array(a.buffer)[v * 3 + 1] | new Uint32Array(a.buffer)[v * 3 + 2];
+  for (let v = 0; v < count; v++)
+    if (v === extra || moved(morph.positions, v) || moved(morph.normals, v) || moved(morph.tangents, v)) rows.push(v);
+  const pick = (a) => a && Float32Array.from(rows.flatMap((v) => [a[v * 3], a[v * 3 + 1], a[v * 3 + 2]]));
+  const out = { name: morph.name, positions: pick(morph.positions), indices: Uint32Array.from(rows) };
+  if (morph.normals) out.normals = pick(morph.normals);
+  if (morph.tangents) out.tangents = pick(morph.tangents);
+  return out;
+}
+
+test('sparse MorphData (moved rows and their indices) writes the same GLB bytes as the dense targets', () => {
+  // A 395-channel face head stores each shape as the few thousand vertices it moves; the writer takes that form
+  // without a dense copy and writes exactly what the dense targets write, sparse or not.
+  const given = face();
+  given.morphs = given.morphs.map((m, t) => (m.name === 'everything' ? m : sparseOf(m, t === 3 ? 4000 : -1)));
+  const sparseSource = { nodes: [{ geometry: given, morphWeights: new Array(targets + 1).fill(0) }] };
+  for (const sparseMorphs of [true, false])
+    assert.deepEqual(exportGLB(sparseSource, { sparseMorphs }), exportGLB(source(), { sparseMorphs }), `sparseMorphs ${sparseMorphs}`);
+  const bad = (indices) => ({
+    nodes: [{ geometry: { ...face(), morphs: [{ positions: new Float32Array(indices.length * 3), indices }] } }],
+  });
+  assert.throws(() => exportGLB(bad([2, 1])), /strictly increasing/);
+  assert.throws(() => exportGLB(bad([count])), /strictly increasing/);
+  assert.throws(() => exportGLB(bad([0.5])), /strictly increasing/);
+  assert.throws(
+    () => exportGLB({ nodes: [{ geometry: { ...face(), morphs: [{ positions: new Float32Array(3), indices: [0, 1] }] } }] }),
+    /needs 6 values/,
+  );
+});

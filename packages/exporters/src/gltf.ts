@@ -260,23 +260,33 @@ class Writer {
    * view take fewer bytes than the dense array; a target that moves nothing has no buffer view (section 3.6.2.1).
    * A row moves when any component's bits are not +0, so a -0 delta is kept and every implicit zero reads as +0:
    * the decoded floats equal the dense ones bit for bit. Sparse index and value views have no target (5.11.4).
+   * `data` with `rows` holds one row per listed vertex of `vertices` (a sparse MorphData), written the same way with
+   * no dense copy unless the dense form is the one written.
    */
-  private deltaAccessor(data: Float32Array, bounds: boolean): number {
-    if (!this.sparseMorphs) return this.floatAccessor(data, 3, 'VEC3', bounds);
-    const count = data.length / 3,
-      bits = new Uint32Array(data.buffer, data.byteOffset, data.length);
+  private deltaAccessor(data: Float32Array, bounds: boolean, rows?: Uint32Array, vertices?: number): number {
+    const count = rows ? vertices! : data.length / 3,
+      dense = () => {
+        if (!rows) return data;
+        const out = new Float32Array(count * 3);
+        for (let i = 0; i < rows.length; i++) out.set(data.subarray(i * 3, i * 3 + 3), rows[i] * 3);
+        return out;
+      };
+    if (!this.sparseMorphs) return this.floatAccessor(dense(), 3, 'VEC3', bounds);
+    const bits = new Uint32Array(data.buffer, data.byteOffset, data.length),
+      stored = data.length / 3,
+      vertex = (i: number) => (rows ? rows[i] : i);
     let moved = 0,
       last = 0;
-    for (let row = 0; row < count; row++)
+    for (let row = 0; row < stored; row++)
       if (bits[row * 3] | bits[row * 3 + 1] | bits[row * 3 + 2]) {
         moved++;
-        last = row;
+        last = vertex(row);
       }
     const indexType = last <= 255 ? UNSIGNED_BYTE : last <= 65535 ? UNSIGNED_SHORT : UNSIGNED_INT,
       indexSize = indexType === UNSIGNED_BYTE ? 1 : indexType === UNSIGNED_SHORT ? 2 : 4;
     // The sparse block and its second buffer view add about this many JSON bytes over a dense accessor.
     if (moved && align4(moved * indexSize) + moved * 12 + SPARSE_JSON_BYTES >= count * 12)
-      return this.floatAccessor(data, 3, 'VEC3', bounds);
+      return this.floatAccessor(dense(), 3, 'VEC3', bounds);
     const accessor: Record<string, unknown> = { componentType: FLOAT, count, type: 'VEC3' };
     if (moved) {
       const indices =
@@ -288,7 +298,7 @@ class Writer {
         values = new Uint32Array(moved * 3);
       for (let row = 0, i = 0; i < moved; row++)
         if (bits[row * 3] | bits[row * 3 + 1] | bits[row * 3 + 2]) {
-          indices[i] = row;
+          indices[i] = vertex(row);
           values[i * 3] = bits[row * 3];
           values[i * 3 + 1] = bits[row * 3 + 1];
           values[i * 3 + 2] = bits[row * 3 + 2];
@@ -311,6 +321,12 @@ class Writer {
         if (data[i] < min[c]) min[c] = data[i];
         if (data[i] > max[c]) max[c] = data[i];
       }
+      // Vertices a sparse target leaves out hold zero deltas.
+      if (stored < count)
+        for (let c = 0; c < 3; c++) {
+          if (min[c] > 0) min[c] = 0;
+          if (max[c] < 0) max[c] = 0;
+        }
       accessor.min = min.map((v) => (v === 0 ? 0 : v));
       accessor.max = max.map((v) => (v === 0 ? 0 : v));
     }
@@ -376,9 +392,10 @@ class Writer {
     });
     if (fresh && owner.morphs)
       shared.targets = owner.morphs.map((morph) => {
-        const target: Record<string, number> = { POSITION: this.deltaAccessor(morph.positions, true) };
-        if (morph.normals) target.NORMAL = this.deltaAccessor(morph.normals, false);
-        if (morph.tangents) target.TANGENT = this.deltaAccessor(morph.tangents, false);
+        const rows = morph.indices,
+          target: Record<string, number> = { POSITION: this.deltaAccessor(morph.positions, true, rows, owner.count) };
+        if (morph.normals) target.NORMAL = this.deltaAccessor(morph.normals, false, rows, owner.count);
+        if (morph.tangents) target.TANGENT = this.deltaAccessor(morph.tangents, false, rows, owner.count);
         return target;
       });
     cached = { attributes: shared.attributes, indices };
@@ -853,7 +870,7 @@ function document(
     throw new TypeError('styleExtensions must be boolean');
   writer.styleExtensions = options.styleExtensions ?? false;
   writer.pixelArt = pixelArtOf(options.pixelArt);
-  const roots = collect(source, options, (bytes) => writer.plan(bytes), 'refuse', writes);
+  const roots = collect(source, options, (bytes) => writer.plan(bytes), 'refuse', [...writes, 'sparseMorphs']);
   prepare?.(roots);
   const json = writer.json,
     sceneNodes: number[] = [];

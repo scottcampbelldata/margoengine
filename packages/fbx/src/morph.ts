@@ -174,18 +174,32 @@ export function attachMorphs(ctx: SceneContext, mesh: MeshBinding): MorphBinding
         if (data.cpCount !== cpCount)
           throw new RangeError('Invalid FBX morph control-point count; re-export the file, it looks damaged');
         const { lookup, positions, normals } = data;
-        ctx.budget.morph(mesh.controlPoints.length * 12 * (normals ? 2 : 1));
-        ctx.budget.work(mesh.controlPoints.length * (normals ? 24 : 8));
-        const out = new Float32Array(mesh.controlPoints.length * 3),
+        // Sparse: one row per vertex whose control point the shape moves (a face shape moves a few thousand
+        // vertices of a whole-body mesh), written as a glTF sparse accessor with no dense copy. A listed point with
+        // zero position and normal deltas does not move (exporters list them), so it takes no row.
+        const moves = (source: number) => {
+          if (source === -1) return false;
+          for (let k = 0; k < 3; k++) if (positions[source * 3 + k] || (normals && normals[source * 3 + k])) return true;
+          return false;
+        };
+        ctx.budget.work(mesh.controlPoints.length);
+        let moved = 0;
+        for (let i = 0; i < mesh.controlPoints.length; i++) if (moves(lookup[mesh.controlPoints[i]])) moved++;
+        ctx.budget.morph(moved * (4 + 12 * (normals ? 2 : 1)));
+        ctx.budget.work(moved * (normals ? 24 : 8));
+        const rows = new Uint32Array(moved),
+          out = new Float32Array(moved * 3),
           normalOut = normals ? new Float32Array(out.length) : undefined;
-        for (let i = 0; i < mesh.controlPoints.length; i++) {
+        for (let i = 0, row = 0; i < mesh.controlPoints.length; i++) {
           const source = lookup[mesh.controlPoints[i]];
-          if (source === -1) continue;
+          if (!moves(source)) continue;
+          rows[row] = i;
           const at = source * 3,
             x = positions[at],
             y = positions[at + 1],
             z = positions[at + 2];
-          const dst = i * 3;
+          const dst = row++ * 3,
+            vertex = i * 3;
           out[dst] = m[0] * x + m[4] * y + m[8] * z;
           out[dst + 1] = m[1] * x + m[5] * y + m[9] * z;
           out[dst + 2] = m[2] * x + m[6] * y + m[10] * z;
@@ -193,9 +207,9 @@ export function attachMorphs(ctx: SceneContext, mesh: MeshBinding): MorphBinding
             throw new RangeError('FBX morph position overflow; scale the model down or move it nearer the origin');
           if (normals && normalOut) {
             const base = mesh.geometry.normals,
-              nx = base[dst],
-              ny = base[dst + 1],
-              nz = base[dst + 2];
+              nx = base[vertex],
+              ny = base[vertex + 1],
+              nz = base[vertex + 2];
             const bx = m[0] * nx + m[1] * ny + m[2] * nz,
               by = m[4] * nx + m[5] * ny + m[6] * nz,
               bz = m[8] * nx + m[9] * ny + m[10] * nz,
@@ -231,6 +245,7 @@ export function attachMorphs(ctx: SceneContext, mesh: MeshBinding): MorphBinding
             plain || stop === stops[stops.length - 1] ? objectName(channel) : `${objectName(channel)} ${stop.percent}`,
           positions: out,
           normals: normalOut,
+          indices: rows,
         });
         weights.push(shaped(percent));
         shaping.push(shaped);

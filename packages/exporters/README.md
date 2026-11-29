@@ -270,7 +270,7 @@ const glb = exportGLB({nodes: [{name: 'Helper-colonly', geometry, retainedVisibi
 - A geometry's `joints` and `weights` supply four values per vertex and must appear together. Joint indices are unsigned 16-bit integers within the attached skin's joint list. Weights must be finite and nonnegative with a positive sum per vertex; the writer normalizes them into Float32 `WEIGHTS_0` alongside unsigned-short `JOINTS_0`.
 - `joints1` and `weights1` (default none) add four more influences per vertex, written as `JOINTS_1` and `WEIGHTS_1`; they need `joints` and `weights`, and all eight are normalized together. glTF lets a joint take one nonzero weight per vertex across both sets (glTF 2.0, section 3.7.3.3). glTF/GLB, animated USDZ, FBX and the formats that write the posed shape take them.
 - A mesh node's `skin` is `{name?, joints, inverseBindMatrices}`. `joints` references the actual `ExportNode` objects in the scene, with no duplicates and a common hierarchy root. `inverseBindMatrices` supplies sixteen finite, column-major affine values per joint. A joint skipped by `onlyVisible` or missing from the scene throws.
-- Geometry `morphs` contain `{name?, positions, normals?, tangents?}`. Each array holds dense xyz deltas per base vertex; these deltas are not normalized. Morph tangents require base tangents, whose handedness remains unchanged. Names become `extras.targetNames`. Node `morphWeights` sets finite default weights and must match the target count; omitted weights default to zero.
+- Geometry `morphs` contain `{name?, positions, normals?, tangents?, indices?}`. Each array holds xyz deltas per base vertex, or with `indices` (strictly increasing vertex indices) one xyz row per listed vertex, every other vertex unmoved (see [sparse morph targets](#sparse-morph-targets)); these deltas are not normalized. Morph tangents require base tangents, whose handedness remains unchanged. Names become `extras.targetNames`. Node `morphWeights` sets finite default weights and must match the target count; omitted weights default to zero.
 - Scene `animations` contain `{name?, channels}`. Each channel is `{node, path, times, values, interpolation?}`, where `node` references an exported node and `path` is `translation`, `rotation`, `scale` or `weights`. Times are nonnegative seconds, strictly increasing after Float32 conversion. Values have three components for translation/scale, four for unit quaternion rotation, or one component per morph target for weights. Interpolation defaults to `LINEAR`; `STEP` and `CUBICSPLINE` are supported. Cubic channels need at least two keys and use in-tangent, value, out-tangent per key; only quaternion values must have unit length, not their tangents. Two channels in a clip cannot target the same node/path.
 - Scene `materialAnimations` contain `{name?, channels}` and animate base-color UVs (a tile atlas cel, a scrolling texture) through `KHR_animation_pointer`. Each channel is `{material, texture: 'baseColorTexture', property: 'offset' | 'scale', times, values, interpolation: 'STEP'}`: `material` is the `MaterialData` object of an exported textured material that sets `baseColorTextureTransform: {offset, scale}` (written as a required `KHR_texture_transform`), and `values` hold two Float32 values per key. Material clips follow the node clips; a clip cannot target one material property twice, and `flatten: true` rejects them. `createMaterialAnimation(model)` in `@margoengine/animation` plays them back.
 
@@ -353,6 +353,23 @@ const scene = {nodes: [{geometry: {positions, normals, indices, morphs: [{name: 
 const sparse = exportGLB(scene); // the target holds one 8-bit index and one xyz value
 const dense = exportGLB(scene, {sparseMorphs: false}); // the target holds 1,000 xyz values
 console.log(sparse.byteLength, dense.byteLength, sparse.byteLength < dense.byteLength); // true
+```
+
+A target can also be given sparse: `indices` lists the vertices it moves and `positions`, `normals` and `tangents` hold
+one xyz row each for those. A face rig of a few hundred shapes on a whole-body mesh then takes the memory of the
+vertices it moves, not of the mesh times the shapes. The glTF writers write it straight to the sparse accessor (or
+dense, by the same size rule), the same bytes as the dense targets; the other writers expand it.
+
+```ts
+import {exportGLB} from 'margoengine/exporters';
+
+const positions = new Float32Array([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0]);
+const normals = new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]);
+const indices = new Uint32Array([0, 1, 2, 0, 2, 3]);
+// The shape lifts vertices 2 and 3 only.
+const lift = {name: 'lift', indices: [2, 3], positions: new Float32Array([0, 0, 0.1, 0, 0, 0.1])};
+const glb = exportGLB({nodes: [{geometry: {positions, normals, indices, morphs: [lift]}, morphWeights: [0]}]});
+console.log(glb.byteLength > 0); // true
 ```
 
 ## Loaded models as OBJ, STL and PLY

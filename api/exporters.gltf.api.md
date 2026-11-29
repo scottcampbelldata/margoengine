@@ -424,6 +424,7 @@ interface Geo {
         positions: Float32Array;
         normals?: Float32Array;
         tangents?: Float32Array;
+        indices?: Uint32Array;
     }[];
     base?: Geo;
     topology?: 'points' | 'lines';
@@ -567,6 +568,7 @@ interface MorphData {
     positions: ArrayLike<number>;
     normals?: ArrayLike<number>;
     tangents?: ArrayLike<number>;
+    indices?: ArrayLike<number>;
 }
 
 interface Node {

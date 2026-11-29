@@ -96,6 +96,7 @@ export interface Geo {
         positions: Float32Array;
         normals?: Float32Array;
         tangents?: Float32Array;
+        indices?: Uint32Array;
     }[];
     base?: Geo;
     topology?: 'points' | 'lines';
@@ -212,7 +213,8 @@ export interface TextureData {
 
 export function cameraDefinition(camera: CameraData): GLTFCameraDefinition;
 
-export function collect(source: ExportSource, options?: SceneOptions, plan?: (bytes: number) => void, loaded?: LoadedModels, writes?: readonly ('points' | 'lines')[],
+export function collect(source: ExportSource, options?: SceneOptions, plan?: (bytes: number) => void, loaded?: LoadedModels,
+writes?: readonly ('points' | 'lines' | 'sparseMorphs')[],
 empty?: boolean): Node[];
 
 export function drawables(nodes: Node[], lines?: boolean): Drawable[];
@@ -493,6 +495,7 @@ interface MorphData {
     positions: ArrayLike<number>;
     normals?: ArrayLike<number>;
     tangents?: ArrayLike<number>;
+    indices?: ArrayLike<number>;
 }
 
 interface PixelArtSampling {
