@@ -30,7 +30,7 @@ const exposeOptionalUrls = {
     return {
       code: code
         .replace(
-          /\/\*\s*@vite-ignore\s*\*\/\s*(?=["']\.\/(?:wake-fft(?:-shared)?|thin-film-kernel-threaded|crush-shell-kernel-threaded|dfsph-kernel-threaded|(?:school|swim|airborne|falling|pedestrian|shallow-step|landscape|boundary-layer|cloud-projection|vegetation|wind-traction|wing-lattice|gpu-rigid|projector|rockfall|smoke-flow|rider-seat|solid-exposure|foam-transport|entry-profile|ageing|celestial|accretion|room-sound|outdoor-sound|modal-sound|groundwater|glacier|locomotion|aeolian|iceberg|snowpack|ice-thermal|pack-ice|drainage-fog|thin-film|crush-shell|rogue-pair|wave-transport|surf-force|surge-potential|vortex-water|viscoplastic|underwater|thermal|seismic|tsunami|lightning|lava|granular-flow|rail|terramechanics|synoptic|strand|pbf|dfsph|hull-panel|hull-slamming|flood-volume|tracer-random|cloth)-kernel(?:-shared)?)\.wasm\?no-inline["'])/g,
+          /\/\*\s*@vite-ignore\s*\*\/\s*(?=["']\.\/(?:wake-fft(?:-shared)?|thin-film-kernel-threaded|crush-shell-kernel-threaded|dfsph-kernel-threaded|(?:school|swim|airborne|falling|pedestrian|shallow-step|landscape|boundary-layer|cloud-projection|vegetation|wind-traction|wing-lattice|gpu-rigid|projector|rockfall|smoke-flow|rider-seat|solid-exposure|flame-emission|foam-transport|entry-profile|ageing|celestial|accretion|room-sound|outdoor-sound|modal-sound|groundwater|glacier|locomotion|aeolian|iceberg|snowpack|ice-thermal|pack-ice|drainage-fog|thin-film|crush-shell|rogue-pair|wave-transport|surf-force|surge-potential|vortex-water|viscoplastic|underwater|thermal|seismic|tsunami|lightning|lava|granular-flow|rail|terramechanics|synoptic|strand|pbf|dfsph|hull-panel|hull-slamming|flood-volume|tracer-random|cloth)-kernel(?:-shared)?)\.wasm\?no-inline["'])/g,
           '',
         )
         .replace(
@@ -149,6 +149,7 @@ await build({
         'smoke-flow': resolve(root, 'src/smoke-flow/index.ts'),
         'rider-seat': resolve(root, 'src/rider-seat/index.ts'),
         'solid-exposure': resolve(root, 'src/solid-exposure/index.ts'),
+        'flame-emission': resolve(root, 'src/flame-emission/index.ts'),
       },
       formats: ['es'],
       fileName: (_, entry) => `${entry}.js`,
@@ -248,6 +249,8 @@ for (const name of ['rider-seat-kernel.wasm', 'rider-seat-kernel-shared.wasm'])
   await copyFile(resolve(root, 'src/rider-seat', name), resolve(dist, name));
 for (const name of ['solid-exposure-kernel.wasm', 'solid-exposure-kernel-shared.wasm'])
   await copyFile(resolve(root, 'src/solid-exposure', name), resolve(dist, name));
+for (const name of ['flame-emission-kernel.wasm', 'flame-emission-kernel-shared.wasm'])
+  await copyFile(resolve(root, 'src/flame-emission', name), resolve(dist, name));
 
 for (const name of ['falling-kernel.wasm', 'falling-kernel-shared.wasm'])
   await copyFile(resolve(root, 'src/falling', name), resolve(dist, name));

@@ -2639,6 +2639,10 @@
       "types": "./dist/physics/solid-exposure.d.ts",
       "import": "./dist/physics/solid-exposure.js"
     },
+    "./physics/flame-emission": {
+      "types": "./dist/physics/flame-emission.d.ts",
+      "import": "./dist/physics/flame-emission.js"
+    },
     "./physics/smoke-flow": {
       "types": "./dist/physics/smoke-flow.d.ts",
       "import": "./dist/physics/smoke-flow.js"

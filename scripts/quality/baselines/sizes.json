@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22273249,
+  "total": 22276134,
   "history": [
     {
       "date": "2026-10-24",
@@ -16350,6 +16350,12 @@
       "commit": "fire-07-solid-exposure",
       "reason": "FIRE-07 adds an optional solid thermal exposure observer at 2504 B gzip with a 2760 B ceiling. The temperature port, history and replay belong to a single entry. Splitting them would duplicate the world attachment. Native assets stay lazy at 986 B gzip each. Core and Stage gain zero bytes.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "fire-02-gray-emission",
+      "reason": "FIRE-02 optional flame-emission observer starts at 2629 B gzip with a 2885 B ceiling. The two input layouts and atomic gray source use one attachment. Splitting them would duplicate native loading and world state. Plain and shared Wasm stay lazy at 1232 and 1232 B gzip. Core and Stage gain zero bytes.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18402,6 +18408,7 @@
     "margoengine/web": 577,
     "@margoengine/physics/smoke-flow": 4090,
     "@margoengine/physics/rider-seat": 3035,
-    "@margoengine/physics/solid-exposure": 2760
+    "@margoengine/physics/solid-exposure": 2760,
+    "@margoengine/physics/flame-emission": 2885
   }
 }

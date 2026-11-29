@@ -12652,3 +12652,12 @@ Previous temperature, reference and cumulative exposure are in world snapshot
 regions. Plain and shared memory use the same ordered arithmetic, with a
 native SIMD path for cells on the same side of the reference. The authored
 finish consumes the exposure field, leaving the conduction source unchanged.
+
+### Radiant kiln plume (FIRE-02)
+
+The optional flame-emission module reads the cell-centred temperature anomaly
+and density from the same signed registry cell. It checks both layouts and
+emits a gray radiant source after its native trial passes for every cell.
+Accepted source coefficients and the output field belong to the world
+snapshot. The draught retains its own heat and mass state. The visual
+fixture shows the new field through the existing volume on WebGPU and WebGL2.

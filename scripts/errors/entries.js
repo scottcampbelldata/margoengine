@@ -50,6 +50,14 @@ export const entries = [
   },
   {
     kind: 'family',
+    id: 'physics-flame-emission',
+    title: '@margoengine/physics/flame-emission: Gray radiant source',
+    messages: [],
+    cause: 'An optical parameter, smoke field or trial radiant source is outside its supported range.',
+    fix: 'Use co-located layout 1 scalar density and temperature anomaly fields from the same smoke grid. Supply finite physical values and a nonnegative mass absorption coefficient. Serve the matching plain and shared Wasm assets.',
+  },
+  {
+    kind: 'family',
     id: 'physics-smoke-flow',
     title: '@margoengine/physics/smoke-flow: Buoyant kiln draught and vapour',
     messages: [],

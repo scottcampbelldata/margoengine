@@ -5642,3 +5642,16 @@ npm run test:gpu:solid-exposure-film --workspace @margoengine/physics
 The world test uses live conduction and compares exposure against independent
 temperature integrals. The film drives the wood finish from the solver and
 compares a heated coupon with its unheated control.
+
+### Radiant kiln plume (FIRE-02)
+
+Build physics and run its focused native, world and renderer checks.
+
+```sh
+cargo test --locked --manifest-path packages/physics/flame-emission-kernel/Cargo.toml
+node --test --test-timeout=60000 packages/physics/tests/coupling/flame-emission.test.js
+npm run test:gpu:flame-emission-film --workspace @margoengine/physics
+```
+
+The technical cutaway compares a placed thermal and marker cue through an
+open and a sealed numerical doorway at the same camera.

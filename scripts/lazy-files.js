@@ -842,6 +842,22 @@ export const LAZY_FILES = [
   },
   {
     package: '@margoengine/physics',
+    file: 'packages/physics/dist/flame-emission-kernel.wasm',
+    label: 'flame-emission-kernel.wasm',
+    kind: 'Rust SIMD gray thermal emission',
+    measure: 'file',
+    when: 'FlameEmission.load() from the optional /flame-emission entry',
+  },
+  {
+    package: '@margoengine/physics',
+    file: 'packages/physics/dist/flame-emission-kernel-shared.wasm',
+    label: 'flame-emission-kernel-shared.wasm',
+    kind: 'Rust SIMD gray thermal emission for shared world memory',
+    measure: 'file',
+    when: 'FlameEmission.load() when shared Wasm is available',
+  },
+  {
+    package: '@margoengine/physics',
     file: 'packages/physics/dist/smoke-flow-kernel.wasm',
     label: 'smoke-flow-kernel.wasm',
     kind: 'Rust SIMD staged vapour transport and pressure projection',

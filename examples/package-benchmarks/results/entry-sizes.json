@@ -15892,6 +15892,10 @@
       "./solid-exposure": {
         "raw": 5851,
         "gzip": 2504
+      },
+      "./flame-emission": {
+        "raw": 5947,
+        "gzip": 2629
       }
     },
     "@margoengine/physics2d": {
@@ -20500,6 +20504,16 @@
       "raw": 2923,
       "gzip": 986,
       "brotli": 855
+    },
+    "packages/physics/dist/flame-emission-kernel.wasm": {
+      "raw": 2931,
+      "gzip": 1232,
+      "brotli": 1119
+    },
+    "packages/physics/dist/flame-emission-kernel-shared.wasm": {
+      "raw": 2931,
+      "gzip": 1232,
+      "brotli": 1119
     }
   },
   "splits": {

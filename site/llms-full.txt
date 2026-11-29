@@ -1359,7 +1359,7 @@ console.log(meshes.length);
 ## No bundler: an import map from a CDN
 
 Every entry is a plain ES module, so a page can load Margo straight from a CDN with an import map.
-`margoengine/dist/importmap.json` maps every `margoengine` and `@margoengine/*` entry (3,518 of them) to jsDelivr;
+`margoengine/dist/importmap.json` maps every `margoengine` and `@margoengine/*` entry (3,520 of them) to jsDelivr;
 copy it into the page, or only the lines your imports reach:
 
 ```html
@@ -17521,6 +17521,26 @@ The current exposure update uses one SIMD participant in either memory mode.
 
 The optional JavaScript entry is 2,504 B gzip under a 2,760 B ceiling. Each
 native asset is 2,923 B raw and 986 B gzip. Core and Stage gain zero bytes.
+
+## Radiant kiln plume (FIRE-02)
+
+The local gray radiant source uses an advected nonnegative smoke marker and
+a temperature anomaly from the same co-located grid. The source is positive
+excess radiance density in W/(m³ sr) with a clear-medium zero. The coefficient
+in m²/kg is authored, with default 1. The ambient absolute temperature in K
+defaults to 293.15 and must match the flow. Cells colder than ambient contribute
+zero excess. The signed world-cell contract does not resample grids. Each tick
+uses the latest available sources. The observer uses one SIMD participant.
+
+This tier uses the existing Boussinesq draught for modest thermal anomalies.
+Its technical kiln cutaway tone maps a broadband quantity for visibility.
+Chemical reaction, species transport, a flame front, spectral colour,
+self-absorption and radiation feedback to the gas or pottery are outside
+this model. Independent measured radiance and original production-shot
+integration remain open. [Method and sources](clean-room.md#radiant-kiln-plume-fire-02)
+
+The optional JavaScript entry is 2,629 B gzip with a 2,885 B ceiling. Each
+native asset is 2,931 B raw and 1,232 B gzip. Core and Stage gain zero bytes.
 
 === Known bugs and unverified features (docs/known-bugs.md) ===
 

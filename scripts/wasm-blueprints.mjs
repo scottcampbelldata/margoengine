@@ -120,6 +120,20 @@ export const BLUEPRINTS = [
     args: ['shared'],
   },
   {
+    name: 'flame-emission-kernel',
+    crate: 'packages/physics/flame-emission-kernel',
+    blueprint: 'packages/physics/src/flame-emission/flame-emission-kernel.wasm',
+    script: 'packages/physics/scripts/build-flame-emission-kernel.mjs',
+    args: ['plain'],
+  },
+  {
+    name: 'flame-emission-kernel-shared',
+    crate: 'packages/physics/flame-emission-kernel',
+    blueprint: 'packages/physics/src/flame-emission/flame-emission-kernel-shared.wasm',
+    script: 'packages/physics/scripts/build-flame-emission-kernel.mjs',
+    args: ['shared'],
+  },
+  {
     name: 'smoke-flow-kernel',
     crate: 'packages/physics/smoke-flow-kernel',
     blueprint: 'packages/physics/src/smoke-flow/smoke-flow-kernel.wasm',

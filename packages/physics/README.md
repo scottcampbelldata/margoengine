@@ -7204,6 +7204,42 @@ the same grid and signed origin cell. Borrowed inputs are read from their owning
 the accepted thermal fields. The world snapshots geometry, material coefficients, and state.
 `HeatConduction.load({ signal })` accepts cancellation, and an optional `id` gives each grid independent field names.
 
+### Radiant kiln plume (`@margoengine/physics/flame-emission`)
+
+`FlameEmission` converts a live smoke density and temperature anomaly into a
+gray radiant source. Use it to drive the brightness and shape of a visible
+plume from the accepted draught. The source is broadband and uses an authored
+palette for display.
+
+```ts
+import { FlameEmission } from '@margoengine/physics/flame-emission';
+import { SmokeFlowSolver } from '@margoengine/physics/smoke-flow';
+import { PhysicsWorld } from '@margoengine/physics/world';
+
+const flow = await SmokeFlowSolver.load();
+const emission = await FlameEmission.load({
+  densityField: flow.densityField,
+  temperatureField: flow.temperatureField,
+});
+const world = new PhysicsWorld({ rate: { num: 30, den: 1 } });
+const density = new Float64Array(6 * 5 * 3);
+const temperature = new Float64Array(density.length);
+density[32] = 0.04;
+temperature[32] = 6;
+world.add(flow, { cells: [6, 5, 3], spacing: 0.15, initial: { density, temperature } });
+world.add(emission, { cellCount: density.length });
+world.advance(30);
+const radiantSource = emission.readEmission();
+```
+
+Match source cell order, count, signed origin and ambient temperature. The
+ambient default is 293.15 K, the default mass absorption is 1 m²/kg, and zero
+absorption gives a clear medium. `load` accepts `id` (default `flame-emission`),
+`rate` (default level 0, 60 Hz) and an optional `AbortSignal`. `emissionField`
+publishes one f64 value per cell in W/(m³ sr) with layout 1. `readEmission()`
+returns a copy. The observer contributes no heat or mass to its input fields.
+See the [model and limits](../../docs/limits.md#radiant-kiln-plume-fire-02).
+
 ### Solid thermal exposure (`@margoengine/physics/solid-exposure`)
 
 `SolidExposure` records how long and how far each thermal cell stays above a

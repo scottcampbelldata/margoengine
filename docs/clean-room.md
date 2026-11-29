@@ -21586,3 +21586,31 @@ Samuel V. Glass and Samuel L. Zelinka (2021), *Moisture relations and physical
 properties of wood*, provides context for the illustrative conductivity and
 volumetric heat capacity in the film. The fixture uses one constant material.
 [Forest Products Laboratory Wood Handbook](https://research.fs.usda.gov/treesearch/62243)
+
+## Radiant kiln plume (FIRE-02)
+
+Duc Quang Nguyen, Ronald Fedkiw and Henrik Wann Jensen (2002), *Physically
+Based Modeling and Animation of Fire*, visualizes hot products advected by a
+buoyant flow as a participating medium. Kevin McGrattan et al. (2013), *Fire
+Dynamics Simulator Technical Reference Guide, Volume 1*, Eq. 2.16 and Eq. 6.4–6.5,
+gives the gray radiation source `κ σ T⁴ / π` for a uniform temperature outside
+a reaction zone. This entry takes that local source term in excess of ambient.
+It supplies no reaction-zone correction and solves no ray transfer or heat
+transfer back to the flow. A live cell density `ρ` gives `κ = kMass*ρ`, where
+the mass coefficient is an authored optical parameter. The existing smoke-flow
+solver transports the marker and temperature before the optical calculation.
+[Nguyen et al.](https://www-graphics.stanford.edu/~henrik/papers/fire/) ·
+[McGrattan et al.](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.1018e6.pdf)
+
+With positive anomaly `d` above ambient `a`, the fourth-power difference is
+`d*(a+d+a)*((a+d)*(a+d)+a*a)`. Computing with the anomaly directly preserves
+signals smaller than the temperature's rounded spacing. Native scaling keeps
+the factors representable through their product. A cold or clear cell has
+zero excess source. The bronze and amber display palette is authored from the
+gray source. It does not represent computed visible color or material spectra.
+
+Historic England's entry for the Farnham Pottery and the Potteries Heritage
+Society's Gladstone Pottery Museum survey inform the brick arches, refractory
+hearth and pots in the original cutaway fixture.
+[Farnham Pottery](https://historicengland.org.uk/listing/the-list/list-entry/1387288?section=overview) ·
+[Gladstone Pottery Museum](https://potteries.org.uk/sites/default/files/23A-Gladstone.pdf)

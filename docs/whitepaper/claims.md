@@ -7361,3 +7361,19 @@ changed surface pixels. Each renderer produces 3,360 changed finish pixels
 and can reproduce its own full pixel and state snapshots after restore and
 rewind. The finish color is authored from the thermal record.
 [Model and limits](../limits.md#solid-thermal-exposure-fire-07)
+
+### Radiant kiln plume (FIRE-02)
+
+An analytically checked gray radiant source follows accepted smoke density
+and temperature. The observer preserves the live producer's fields and work
+receipts exactly. The signed 12,317-cell check replays the field, including
+its scalar tail, on plain and shared world memory.
+
+In the fixed-camera technical cutaway, opening the internal kiln gate lets
+1.1856 W/sr of excess radiant source reach the receiving bay at eight
+seconds. The matched sealed case remains at zero. The emission centroid
+rises 1.100 m from its early position and lies 0.486 m toward the gate
+relative to the sealed case. Independently switched volume and floor
+passes isolate the visible contributions. Both renderers reproduce their
+own pixels and the full solver state after a hold, restore and rewind.
+[Model and limits](../limits.md#radiant-kiln-plume-fire-02)
