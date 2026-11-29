@@ -757,6 +757,68 @@ test('the eye carries its centre and axis along a follow matrix and reads an iri
   assert.throws(() => eye({ irisMapRadius: 0.6 }), RangeError);
 });
 
+// A turned eye used to carry the lid shading with it: looking down drew a dark band over the upper sclera and looking
+// up a grey band and the meniscus seam across the lower one, because the lid heights already follow the gaze.
+test('lidFollow keeps the lid shading in the head frame while follow turns the ball', () => {
+  const written = [],
+    device = {
+      createBuffer: () => ({ destroy() {} }),
+      queue: { writeBuffer: (_b, _o, data) => written.push(Float32Array.from(data)) },
+    };
+  const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+    a = 0.5,
+    b = -0.35,
+    // Yaw about y, then pitch about x, column-major, as an eye joint turns.
+    turned = [
+      Math.cos(a),
+      0,
+      -Math.sin(a),
+      0,
+      Math.sin(a) * Math.sin(b),
+      Math.cos(b),
+      Math.cos(a) * Math.sin(b),
+      0,
+      Math.sin(a) * Math.cos(b),
+      -Math.sin(b),
+      Math.cos(a) * Math.cos(b),
+      0,
+      0,
+      0,
+      0,
+      1,
+    ];
+  // Without lidFollow the lids keep the eye's own frame: axis (1,0,0) and right (0,1,0) in it.
+  eye({ follow: () => turned }).bindings(device);
+  assert.deepEqual([...written.at(-1).slice(40, 48)], [1, 0, 0, 0, 0, 1, 0, 0]);
+  eye({ follow: () => turned, lidFollow: () => identity }).bindings(device);
+  const d = written.at(-1),
+    look = [...d.slice(12, 15)],
+    right = [...d.slice(16, 19)],
+    cross = (u, v) => [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]],
+    norm = (v) => v.map((x) => x / Math.hypot(...v)),
+    axis = norm(look),
+    side = norm(right.map((x, k) => x - axis[k] * (right[0] * axis[0] + right[1] * axis[1] + right[2] * axis[2]))),
+    up = cross(axis, side),
+    // The shader rebuilds the lids' frame from the eye's: axis * x + right * y + up * z.
+    back = (o) => [0, 1, 2].map((k) => axis[k] * d[o] + side[k] * d[o + 1] + up[k] * d[o + 2]);
+  // The eye did turn, and the lids' frame comes back as the head's: the gaze and side at rest.
+  assert.ok(Math.abs(axis[2] - 1) > 0.1);
+  const rest = eye({}).bindings(device) && written.at(-1),
+    restLook = norm([...rest.slice(12, 15)]),
+    restSide = norm([...rest.slice(16, 19)]);
+  back(40).forEach((v, k) => assert.ok(Math.abs(v - restLook[k]) < 1e-5, `look ${k}`));
+  back(44).forEach((v, k) => assert.ok(Math.abs(v - restSide[k]) < 1e-5, `side ${k}`));
+  // The lid, lower lid and meniscus read the lids' frame, not the turned eye's.
+  const code = eye({ lid: { height: 0.4 }, lowerLid: { height: -0.4 } }).shader(
+    'fn direct_light(s:Surface,v:vec3f,l:vec3f)->vec3f {x}\nstruct Out {\n a:f32\n}\nlet p=f.model*vec4f(i.p,1);\nif(!facing&&f.settings.z<0.5){discard;}',
+    3,
+  );
+  assert.match(code, /lidUp=cross\(lidLook,lidRight\)/);
+  assert.match(code, /dot\([^)]*lidUp\)/);
+  assert.throws(() => eye({ lidFollow: identity }), TypeError);
+  assert.throws(() => eye({ follow: () => turned, lidFollow: () => [1, 2] }).bindings(device), TypeError);
+});
+
 test('an iris picture keeps its own colour: the grey blue tint is only for the drawn fibres', () => {
   // Scott's CC old man: his grey green hazel iris map times the default grey blue drew a saturated, even blue.
   const map = { bind: () => undefined };

@@ -158,6 +158,7 @@ interface EyeOptions {
     crypts?: number;
     center?: readonly [number, number, number];
     follow?: () => ArrayLike<number>;
+    lidFollow?: () => ArrayLike<number>;
 }
 
 type Filter = 'linear' | 'nearest';

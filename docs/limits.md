@@ -13970,6 +13970,16 @@ holds, is not modelled and would keep more of that contrast (Smolander and Stenb
   antialiasing, Tokuyoshi and Kaplanyan 2019, capped at 0.18 of alpha squared), so a point key no longer breaks the
   highlight on near-flat skin into white single pixels; the cap leaves relief steeper than that still able to sparkle,
   and the spread is measured over a 2 x 2 pixel quad, so it is blocky at quad scale.
+- `eye()` shades its lids in the frame `lidFollow` gives (the head's when the lid heights follow the gaze, as
+  `eyeRegion`'s do). Without it the lid frame turns with `follow`, which stands in for the upper lid following the eye
+  up and down but also turns both lids sideways with the eye and lifts the lower lid as far as the upper; `addPerson`
+  keeps that default, since a Character Creator head's lid heights are not set from the gaze.
+- `eyeRegion`'s `turn` is a rotation about the ball's centre only: a ball mesh whose centre is not its origin needs the
+  offset added by the caller.
+- The eye's maps bake on the CPU on one thread: at 1024 texels the iris takes about 0.8 s and the region's skin maps
+  about 0.8 s on the development PC in Node (from 1.9 and 1.5 s, the same pictures to the bit, 2026-11-29), the sclera
+  0.15 s; examples/human-eye.html draws its first frame about 2.3 s after load in Chrome there, starting the GPU device
+  while it bakes.
 
 ## Size ceilings raised 2026-11-29: physics
 

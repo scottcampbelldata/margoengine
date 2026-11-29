@@ -17,6 +17,7 @@ export interface EyeRegion {
     lowerLid: EyeRegionLid;
     lidHeight: number;
     lowerLidHeight: number;
+    turn: Float32Array;
     pose(pose?: EyeRegionPose): EyeRegion;
 }
 

@@ -58,6 +58,7 @@ export interface EyeOptions {
     crypts?: number;
     center?: readonly [number, number, number];
     follow?: () => ArrayLike<number>;
+    lidFollow?: () => ArrayLike<number>;
 }
 
 export function eye(options?: EyeOptions): EyeFeature;

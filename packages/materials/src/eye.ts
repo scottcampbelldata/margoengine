@@ -181,6 +181,14 @@ export interface EyeOptions {
    * vertices; `@margoengine/humans` `addPerson` does it for you. Default none: the eye stays where `center` puts it.
    */
   follow?: () => ArrayLike<number>;
+  /**
+   * The frame the lids sit in, read on every draw: 16 numbers, a column-major 4x4 matrix in the mesh's axes, as
+   * `follow` takes. Lids belong to the head, so pass the head's matrix (the identity for an eyeball mesh that does not
+   * move) when the lid heights are set live from the gaze, as `@margoengine/humans` `eyeRegion` gives them. Default:
+   * the lids turn with `follow`, which stands in for the upper lid following the eye up and down when the heights are
+   * not live (it also turns them sideways with the eye, and the lower lid as far as the upper).
+   */
+  lidFollow?: () => ArrayLike<number>;
 }
 /** The upper lid of `eye()`: its margin, as heights on the ball in eyeball radii, and how far it stands out. */
 export interface EyeLid {
@@ -249,7 +257,7 @@ const code = (
   sclera = false,
   scleraNormal = false,
   scleraScale = '1.0',
-) => `struct MargoEyeRows {iris:vec4f, shape:vec4f, centre:vec4f, axis:vec4f, right:vec4f, lid:vec4f, low:vec4f, look:vec4f, layer:vec4f, lash:vec4f}
+) => `struct MargoEyeRows {iris:vec4f, shape:vec4f, centre:vec4f, axis:vec4f, right:vec4f, lid:vec4f, low:vec4f, look:vec4f, layer:vec4f, lash:vec4f, lidAxis:vec4f, lidRight:vec4f}
 @group(${group}) @binding(132) var<uniform> margoEyeRows:MargoEyeRows;
 ${mapped ? `@group(${group}) @binding(133) var margoEyeMap:texture_2d<f32>;\n@group(${group}) @binding(134) var margoEyeSampler:sampler;\n` : ''}${
   sclera
@@ -265,6 +273,7 @@ ${mapped ? `@group(${group}) @binding(133) var margoEyeMap:texture_2d<f32>;\n@gr
     : ''
 }var<private> margoEyeCornea:f32;
 var<private> margoEyeLook:vec3f;
+var<private> margoEyeLidLook:vec3f;
 var<private> margoEyeRoughness:f32;
 var<private> margoEyeWet:f32;
 var<private> margoEyeUp:vec3f;
@@ -348,9 +357,13 @@ fn margoEyeSurface(i:Out,n:vec3f,under:Surface)->Surface {
   var s=under; s.base=vec4f(mix(white,inside,cornea)*ring,under.base.a); s.n=normalize(mix(scleraN,cn,cornea));
   s.roughness=mix(under.roughness,0.05,cornea); s.metal=0.0;
   margoEyeCornea=cornea; margoEyeLook=axis; margoEyeRoughness=s.roughness; margoEyeWet=margoEyeRows.iris.a;
-  let lid=margoEyeRows.lid; let sx=dot(d,right)/radius; let below=lid.x+(lid.y+lid.z*sx)*sx-dot(d,up)/radius;
+  // The lids' frame, given as coordinates in the eye's (lidFollow): the head's, so a turned eye does not carry the lid
+  // shading with it; the eye's own when the lids turn with follow.
+  let la=margoEyeRows.lidAxis.xyz; let lr=margoEyeRows.lidRight.xyz; let lidLook=normalize(axis*la.x+right*la.y+up*la.z);
+  let lr3=axis*lr.x+right*lr.y+up*lr.z; let lidRight=normalize(lr3-lidLook*dot(lr3,lidLook)); let lidUp=cross(lidLook,lidRight);
+  let lid=margoEyeRows.lid; let sx=dot(d,lidRight)/radius; let below=lid.x+(lid.y+lid.z*sx)*sx-dot(d,lidUp)/radius;
   let lq=max(below,0.0)/max(lid.w,0.0001);
-  let low=margoEyeRows.low; let above=dot(d,up)/radius-(low.x+(low.y+low.z*sx)*sx);
+  let low=margoEyeRows.low; let above=dot(d,lidUp)/radius-(low.x+(low.y+low.z*sx)*sx);
   let uq=max(above,0.0)/max(low.w,0.0001);
   // The lash fringe: rays steeper than lq2 pass under the tips; between it and lq they cross the fringe and keep lash.z.
   // Lashes run from 2/3 of the longest to the longest (8 to 12 mm): the ambient term takes the mean, 5/6.
@@ -360,10 +373,10 @@ fn margoEyeSurface(i:Out,n:vec3f,under:Surface)->Surface {
   // The tear meniscus: a concave strip look.w radii high on the lower margin, its normal turning from the ball's to up.
   let mt=above/max(look.w,0.0001); let edge=max(fwidth(mt),0.0001);
   let strip=select(0.0,smoothstep(0.0,edge,mt)*(1.0-smoothstep(1.0-edge,1.0,mt)),low.w>0.0&&look.w>0.0&&height>0.0);
-  let ball=normalize(d); let lift=normalize(up-ball*dot(up,ball)); let turn=(1.0-clamp(mt,0.0,1.0))*1.5707963;
+  let ball=normalize(d); let lift=normalize(lidUp-ball*dot(lidUp,ball)); let turn=(1.0-clamp(mt,0.0,1.0))*1.5707963;
   s.n=normalize(mix(s.n,cos(turn)*ball+sin(turn)*lift,strip)); s.roughness=mix(s.roughness,0.02,strip);
   margoEyeRoughness=s.roughness;
-  margoEyeUp=up; margoEyeBelow=below; margoEyeDepth=lid.w; margoEyeAbove=above; margoEyeLowDepth=low.w;
+  margoEyeUp=lidUp; margoEyeLidLook=lidLook; margoEyeBelow=below; margoEyeDepth=lid.w; margoEyeAbove=above; margoEyeLowDepth=low.w;
   margoEyeLash=vec3f(tips,lash.y,lash.z);
   return s;
 }
@@ -375,12 +388,20 @@ fn margoEyeLight(n:vec3f,v:vec3f,l:vec3f,base:vec3f)->vec3f {
   let coat=margoEyeWet*(1.0-margoEyeCornea)*(${float(tearF0)}+${float(1 - tearF0)}*pow(1-vh,5.0)); let w2=0.0025*0.0025;
   let film=coat*${ggxD.replaceAll('a2', 'w2')}*${smithGCorrelated.replaceAll('a2', 'w2')}/max(4*nv,0.0001);
   let through=select(0.0,max(dot(-refract(-l,n,1.0/${chamber}),margoEyeLook),0.0),nl>0.0);
-  let lit=select(1.0,1.0-smoothstep(0.0,0.02,margoEyeDepth*dot(l,margoEyeUp)-margoEyeBelow*dot(l,margoEyeLook)),margoEyeDepth>0.0)*
-    select(1.0,1.0-smoothstep(0.0,0.02,-margoEyeLowDepth*dot(l,margoEyeUp)-margoEyeAbove*dot(l,margoEyeLook)),margoEyeLowDepth>0.0)*
-    select(1.0,mix(1.0,margoEyeLash.z,clamp(3.0*(margoEyeLash.x*dot(l,margoEyeUp)-(margoEyeBelow+margoEyeLash.y)*dot(l,margoEyeLook))/max(margoEyeLash.x*dot(l,margoEyeUp),0.0001),0.0,1.0)),margoEyeDepth>0.0&&dot(l,margoEyeUp)>0.0);
+  let lit=select(1.0,1.0-smoothstep(0.0,0.02,margoEyeDepth*dot(l,margoEyeUp)-margoEyeBelow*dot(l,margoEyeLidLook)),margoEyeDepth>0.0)*
+    select(1.0,1.0-smoothstep(0.0,0.02,-margoEyeLowDepth*dot(l,margoEyeUp)-margoEyeAbove*dot(l,margoEyeLidLook)),margoEyeLowDepth>0.0)*
+    select(1.0,mix(1.0,margoEyeLash.z,clamp(3.0*(margoEyeLash.x*dot(l,margoEyeUp)-(margoEyeBelow+margoEyeLash.y)*dot(l,margoEyeLidLook))/max(margoEyeLash.x*dot(l,margoEyeUp),0.0001),0.0,1.0)),margoEyeDepth>0.0&&dot(l,margoEyeUp)>0.0);
   return lit*(1-coat)*((1-fresnel)*base/3.14159265*mix(nl,through,margoEyeCornea)+d*g*fresnel/max(4*nv,0.0001))+lit*film;
 }
 `;
+// An axis and a right direction made orthonormal as the shader makes them, with up = axis x right.
+const orthonormal = (axis: number[], right: number[]): number[][] => {
+  const a = axis.map((v) => v / Math.hypot(...axis)),
+    d = right[0] * a[0] + right[1] * a[1] + right[2] * a[2],
+    r0 = right.map((v, i) => v - a[i] * d),
+    r = r0.map((v) => v / Math.hypot(...r0));
+  return [a, r, [a[1] * r[2] - a[2] * r[1], a[2] * r[0] - a[0] * r[2], a[0] * r[1] - a[1] * r[0]]];
+};
 /**
  * An eye for a sphere mesh: a refracting cornea over an iris set back inside it, with a pupil that opens and closes.
  * Assign it through `Material.features` on a `PbrMaterial`, whose `color`, `map` and `roughness` are the white of the eye.
@@ -451,6 +472,10 @@ export function eye(options: EyeOptions = {}): EyeFeature {
   within(irisMapRadius, 0, 0.5, 'eye irisMapRadius');
   if (options.follow !== undefined && typeof options.follow !== 'function')
     throw new TypeError('eye follow must be a function returning a 4x4 matrix of 16 numbers; pass one or leave it out');
+  if (options.lidFollow !== undefined && typeof options.lidFollow !== 'function')
+    throw new TypeError(
+      'eye lidFollow must be a function returning a 4x4 matrix of 16 numbers; pass one or leave it out',
+    );
   within(irisRadius, 0, 1, 'eye irisRadius');
   within(depth, 0, 1, 'eye depth');
   within(corneaRadius, 0, 1, 'eye corneaRadius');
@@ -480,7 +505,7 @@ export function eye(options: EyeOptions = {}): EyeFeature {
     ],
     f0 = ((ior - 1) / (ior + 1)) ** 2,
     cached = new Map<string, string>(),
-    data = new Float32Array(40),
+    data = new Float32Array(48),
     moved = new Float64Array(9),
     buffers = new Map<GPUDevice, { buffer: GPUBuffer; last: Float32Array }>();
   let users = 0,
@@ -501,6 +526,7 @@ export function eye(options: EyeOptions = {}): EyeFeature {
     serialization: () => ({
       ...options,
       follow: undefined,
+      lidFollow: undefined,
       irisColor: [...feature.irisColor],
       pupil: feature.pupil,
       wetness: feature.wetness,
@@ -611,6 +637,20 @@ export function eye(options: EyeOptions = {}): EyeFeature {
       data.set(lowRow, 24);
       data.set(lashRow, 36);
       data.set([limbus, limbusWidth, veins, lower ? meniscus : 0, stroma, crypts, 0, 0], 28);
+      // The lids' frame as coordinates in the eye's (axis, right, up), so the shader rebuilds it from the eye's frame
+      // in any space the mesh is drawn in (exact for a rotation and uniform scale): the eye's own without lidFollow.
+      const l = options.lidFollow?.();
+      if (l !== undefined && (l.length !== 16 || !Array.from(l).every(Number.isFinite)))
+        throw new TypeError('eye lidFollow must return 16 finite numbers, a column-major 4x4 matrix');
+      if (l === undefined) data.set([1, 0, 0, 0, 0, 1, 0, 0], 40);
+      else {
+        const turn = (mat: ArrayLike<number> | undefined, v: readonly number[]) =>
+            [0, 1, 2].map((r) => (mat ? mat[r] * v[0] + mat[4 + r] * v[1] + mat[8 + r] * v[2] : v[r])),
+          eyeFrame = orthonormal(turn(m, look), turn(m, side)),
+          lidFrame = orthonormal(turn(l, look), turn(l, side)),
+          coords = (v: number[]) => eyeFrame.map((b) => b[0] * v[0] + b[1] * v[1] + b[2] * v[2]);
+        data.set([...coords(lidFrame[0]), 0, ...coords(lidFrame[1]), 0], 40);
+      }
       // Steady frames upload nothing.
       if (data.some((v, k) => v !== held.last[k])) {
         device.queue.writeBuffer(held.buffer, 0, data);

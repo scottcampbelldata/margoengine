@@ -293,7 +293,8 @@ margin, upper and lower lashes in clumps (tapered 3-sided tubes that curl away f
 mm in the middle and each bent and aimed its own way) and brow hairs bound to the brow skin. `pose({blink, gaze, yaw, lag, flex})` moves them all: the upper lid follows the eye's elevation and drops in
 a blink, the lower lid rises a little, the lashes ride the margin and bend by `flex`, and the brow hairs stay on the
 skin. `lid`, `lowerLid`, `lidHeight` and `lowerLidHeight` are what `eye()` takes for its lid shadow, so the eye's
-shading follows the same lids. `eyeRegionSkinMaps()` bakes the sheet's colour, normal, roughness, thickness and pore maps
+shading follows the same lids; `turn` is the ball's rotation for the same pose (yaw, then the gaze, up positive), to pass
+as `eye({follow: () => region.turn, lidFollow: () => IDENTITY})` so the ball looks where the lids were posed for. `eyeRegionSkinMaps()` bakes the sheet's colour, normal, roughness, thickness and pore maps
 (lid and lower-lid lines, crow's feet, crease, blotches of blood and pigment 2 to 5 mm across, freckles and small
 melanin specks, the wet margin and the lash line; roughness at the measured 0.25 round the eyes rising to 0.3 on the
 brow and 0.325 on the cheek after Ghosh et al. 2008; pore density almost none on the lids and full toward the cheek and
@@ -310,6 +311,7 @@ region.pose({blink: 0.4, gaze: 0.1}); // positions change in place: call mesh.se
 const maps = eyeRegionSkinMaps({resolution: 256});
 const ball = eyeballGeometry(0.012);
 console.log(region.lidHeight > region.lowerLidHeight, maps.poreMap.source.width, ball.positions.length > 0); // true 256 true
+console.log(region.turn[9] > 0); // true: the ball's gaze (the turn's third column) looks up with the lids
 ```
 
 | Option | Meaning |

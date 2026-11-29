@@ -11480,6 +11480,14 @@ margin sits at v 0.03 to 0.09 across the eye, at the corners 0.16 to 0.5; after 
 by its Arc); the rest of the photograph's darkening (the ball's own shading, the lashes) is left to the eye material
 and the lash cards, judged on the film's frames.
 
+The lid shading has its own frame (`eye()` `lidFollow`, 2026-11-29). It was drawn in the turned eye's frame while
+`eyeRegion` already sets the lid heights from the gaze, so the gaze counted twice: looking down drew a dark band over
+the upper sclera, looking up a grey band and the meniscus seam across the lower one. The lids' axis and right
+direction reach the shader as coordinates in the eye's own frame in two uniform rows (the eye's frame already uses
+varyings 13 to 15 of the 16), so the shader rebuilds them in any space the mesh is drawn in, exact for a rotation and
+uniform scale. Evidence: `packages/materials/test/features.test.js` (the coordinates rebuild the head frame under a
+turned `follow`; identity rows without `lidFollow`) and the four gaze frames of examples/human-eye.html, judged by eye.
+
 ## Water planar capture edges
 
 The optional `@margoengine/water/reflector` adapter blends finite planar captures

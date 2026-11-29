@@ -209,3 +209,35 @@ test('lower lashes are finer than the upper and each is aimed its own way, not a
   const ratio = mean(142, 206) / mean(0, 142);
   assert.ok(ratio < 0.6, `lower roots ${ratio} of the upper`);
 });
+
+// The page built its own follow matrix with the gaze turned the wrong way, so the ball looked down while the lids were
+// posed for up (a startled stare) and the other way round: the region now gives the turn that matches its pose.
+test('region.turn points the ball where the lids were posed for', () => {
+  const region = eyeRegion({ side: 'left' }),
+    look = (m) => [m[8], m[9], m[10]];
+  assert.deepEqual(
+    [...region.turn].map((v) => v + 0),
+    [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+  );
+  const rest = region.lidHeight;
+  region.pose({ gaze: 0.3 });
+  assert.ok(region.lidHeight > rest, 'the upper lid rises for gaze up');
+  assert.ok(look(region.turn)[1] > 0.29 && look(region.turn)[1] < 0.3, `gaze up looks up: ${look(region.turn)}`);
+  region.pose({ yaw: 0.3 });
+  assert.ok(look(region.turn)[0] > 0.29, 'yaw looks toward +x');
+  region.pose({ yaw: 0.4, gaze: -0.25 });
+  const m = region.turn,
+    col = (c) => [m[c * 4], m[c * 4 + 1], m[c * 4 + 2]],
+    dot = (u, v) => u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+  // A rotation: orthonormal columns, right handed.
+  for (const [i, j] of [
+    [0, 1],
+    [1, 2],
+    [0, 2],
+  ])
+    assert.ok(Math.abs(dot(col(i), col(j))) < 1e-6);
+  for (const c of [0, 1, 2]) assert.ok(Math.abs(dot(col(c), col(c)) - 1) < 1e-6);
+  const [x, y, z] = [col(0), col(1), col(2)];
+  assert.ok(Math.abs(x[1] * y[2] - x[2] * y[1] - z[0]) < 1e-6);
+  assert.ok(look(m)[1] < 0 && look(m)[0] > 0);
+});

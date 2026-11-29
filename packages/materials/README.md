@@ -1320,7 +1320,7 @@ Baked on the CPU, once, into textures for close-ups of a face.
   from the cornea's pole back (v), as `@margoengine/humans/eye-region`'s `eyeballGeometry` makes them: a warm, uneven
   white, a greyer ring at the limbus, pinker corners (the nasal one more) and conjunctival vessels that branch and fade
   short of the cornea (daughter vessels about 0.7 of the parent's width, near Murray's law; bulbar redness grade 1 of
-  Efron et al. 2001). It returns `map` (sRGB) and `normalMap`, and its relief keeps its slope at any resolution.
+  Efron et al. 2001), all round the globe, since a turning eye shows the parts the open lids hide at rest. It returns `map` (sRGB) and `normalMap`, and its relief keeps its slope at any resolution.
   Pass them to `eye({scleraMap, scleraNormalMap, scleraNormalScale})`, which draws them in the eye's own frame, so
   the vessels turn with `follow` as a real globe's do; as the material's `map` they would stay on the mesh's UVs.
 - `skinDetail({size, pores, lines, relief, ...})`: a tiling skin tile: furrows, pores, mesostructure cobbles, blood and
@@ -1341,7 +1341,7 @@ sclera.dispose();
 | --- | --- |
 | `resolution` | Texels round the eye, half as many front to back, a power of two from 128 to 4096 (default 1024) |
 | `side` | `'left'` or `'right'`: the nasal corner, a little pinker, is toward -x for the left eye (default `'left'`) |
-| `vessels` | Conjunctival vessel trunks from the corners, an integer 0 to 80 (default 26) |
+| `vessels` | Conjunctival vessel trunks, an integer 0 to 160 (default 36), spread all round the globe and densest toward the corners, so a turning eye shows them above, below and behind as well |
 | `seed` | Seed of the vessels, an integer (default 1) |
 
 Per-colour scatter radii: with `radius`, the profile is Burley's normalized diffusion,
@@ -1428,7 +1428,11 @@ ground of albedo 0.2) is the ambient occlusion it gets (Zhukov et al. 1998; the 
 integral. A light the ledge blocks casts the lid's shadow. In a CC0 frontal eye photograph the sclera reads 0.15, 0.25,
 0.42, 0.55, 0.69, 0.80 of its middle in the twentieths under the margin; the term alone gives 0.28, 0.41, 0.54, 0.66,
 0.75, 0.83 for an 8 mm opening, above the photograph in every band, the rest being lashes and the ball's own curve. The
-margin turns with `follow`, as the upper lid follows the eye up and down (Becker and Fuchs 1988). `@margoengine/humans`
+margin turns with `follow`, as the upper lid follows the eye up and down (Becker and Fuchs 1988). When the lid heights
+are set live from the gaze (`@margoengine/humans` `eyeRegion`'s `lidHeight`), pass the head's frame as `lidFollow` (the
+identity for a ball mesh that does not move) so the shading stays with the lids instead of counting the gaze twice: a
+turned eye drew a dark band over the upper sclera looking down, and a grey band across the lower one looking up.
+`@margoengine/humans`
 `personEye` measures the margin on a Character Creator head; the default is an adult's, 4.5 mm above the axis
 (Putterman 2012).
 
@@ -1475,6 +1479,7 @@ modelled.
 | `up` | The eye's up, in the mesh's axes: where the upper lid is, and the iris picture's up (default `[0, 1, 0]`) |
 | `lid` | The upper lid, or `false` for a bare eyeball: `height` of its margin above the axis in radii, -1 to 1 (default 0.375, 4.5 mm of 12); `tilt`, its rise per radius toward the eye's right (`up` cross `axis`), -2 to 2 (default 0); `curve`, its fall toward the corners, the margin being height + tilt s + curve s^2 at s radii across, -2 to 2 (default -0.4); `depth`, how far it stands out from the ball in radii, above 0, at most 1 (default 1/6, 2 mm of 12) |
 | `lowerLid` | The lower lid: `{height, tilt, curve, depth}` in radii (height negative, under the axis), or `false` (default height -0.45, tilt 0, curve 0.3, depth 1/6) |
+| `lidFollow` | A function returning the lids' frame on every draw, a column-major 4x4 matrix in the mesh's axes as `follow` takes: the head's (the identity for a ball mesh that stays put) when the lid heights follow the gaze live (default none: the lids turn with `follow`) |
 | `lashes` | The upper lash fringe, or `false` (default false; `addPerson` measures it): `reach`, how far the tips stand out along the axis from the margin's point on the ball, above 0, at most 2 radii; `lift`, the tips' height above the margin, -1 to 1 radii; `transmittance`, the share of light a ray crossing the fringe keeps, 0 to 1 (default 0.66). Needs a lid |
 | `limbus` | How dark the limbal ring is where the cornea meets the white, 0 to 1. Live on the feature (default 0.6: in a close-up photograph of a living eye, Wikimedia Commons Human_eye_close_up.jpg, CC BY-SA 4.0, the ring keeps 0.44 of the white's light beside it, linear) |
 | `limbusWidth` | Width of the ring at half its darkness, as a share of the iris's radius, above 0, at most 1 (default 0.12, 0.7 mm of a 5.85 mm iris radius, the same photograph's dark band) |

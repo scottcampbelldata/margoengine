@@ -31,11 +31,25 @@ const canvas = document.querySelector<HTMLCanvasElement>('#viewport')!,
   page = demoStatus(canvas, status);
 const R = 0.012;
 try {
-  const engine = await Engine.create(canvas, {
+  const starting = Engine.create(canvas, {
     antialias: true,
     powerPreference: 'high-performance',
     camera: { position: [0.001, 0.0018, 0.084], target: [0, 0.0018, 0.008], fov: 25, near: 0.01, far: 2 },
   });
+  // A failed start is reported where it is awaited, below, not as unhandled while the bakes run.
+  starting.catch(() => undefined);
+  // The skin, sclera and iris bake on the CPU while the GPU device starts: a turn between bakes lets it move on.
+  const turn = () => new Promise((done) => setTimeout(done, 0)),
+    physiology = { melanin: 0.016, melaninBlend: 0.66, hemoglobin: 0.0082, oxygenation: 0.78 },
+    region = eyeRegion({ side: 'left' });
+  await turn();
+  const maps = eyeRegionSkinMaps({ physiology });
+  await turn();
+  // The sclera turns with the eye: eye() draws it in its own frame, which follow() moves.
+  const sclera = scleraTexture({ side: 'left' });
+  await turn();
+  const firstIris = irisTexture({ preset: 'blue', seed: 5 });
+  const engine = await starting;
   engine.scene.background = '#0d0c0e';
   // A portrait studio: a large key softbox high to the left, a cool fill above, a small rim on the right, a warm floor
   // bounce and a back light.
@@ -61,10 +75,7 @@ try {
   const shadows = Shadows.attach(engine, { resolution: 2048 });
   Bloom.attach(engine, { threshold: 1.35, strength: 0.14, radius: 0.38 });
 
-  const physiology = { melanin: 0.016, melaninBlend: 0.66, hemoglobin: 0.0082, oxygenation: 0.78 },
-    region = eyeRegion({ side: 'left' }),
-    maps = eyeRegionSkinMaps({ physiology }),
-    face = new PbrMaterial({
+  const face = new PbrMaterial({
       color: [1, 1, 1, 1],
       map: maps.map,
       normalMap: maps.normalMap,
@@ -108,19 +119,11 @@ try {
     browMaterial = new PbrMaterial({ color: [0.085, 0.056, 0.036, 1], roughness: 0.36, features: [strands] });
   let yaw = 0,
     pitch = 0;
-  // The ball turns inside the head: yaw about y, then pitch about x, column-major.
-  const follow = () => {
-    const cy = Math.cos(yaw),
-      sy = Math.sin(yaw),
-      cp = Math.cos(pitch),
-      sp = Math.sin(pitch);
-    return [cy, 0, -sy, 0, sy * sp, cp, cy * sp, 0, sy * cp, -sp, cy * cp, 0, 0, 0, 0, 1];
-  };
-  // The sclera turns with the eye: eye() draws it in its own frame, which follow() moves.
-  const sclera = scleraTexture({ side: 'left' });
-  const makeEye = (preset: IrisPreset) =>
+  // The ball turns inside the head as the region was posed: region.turn, yaw then the gaze, up positive.
+  const follow = () => region.turn;
+  const makeEye = (preset: IrisPreset, picture = irisTexture({ preset, seed: 5 })) =>
     eye({
-      ...irisTexture({ preset, seed: 5 }),
+      ...picture,
       scleraMap: sclera.map,
       scleraNormalMap: sclera.normalMap,
       scleraNormalScale: 0.24,
@@ -128,8 +131,10 @@ try {
       lid: { ...region.lid },
       lowerLid: { ...region.lowerLid },
       follow,
+      // The lids stay in the head while the ball turns, so their shading reads the head frame.
+      lidFollow: () => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
     });
-  let iris = makeEye('blue');
+  let iris = makeEye('blue', firstIris);
   const ballMaterial = new PbrMaterial({
     color: [1, 1, 1, 1],
     roughness: 0.11,

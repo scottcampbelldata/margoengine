@@ -107,6 +107,12 @@ export interface EyeRegion {
   /** The upper and lower margins' middle heights in radii at the last pose, for `eye()`'s live `lidHeight`. */
   lidHeight: number;
   lowerLidHeight: number;
+  /**
+   * The eyeball's turn at the last pose, a column-major 4x4 rotation about the ball's centre: yaw about y toward +x,
+   * then the gaze about x, up positive, so the ball looks where the lids were posed for. Pass it as `eye()`'s `follow`
+   * (`follow: () => region.turn`) for a ball whose centre is the origin of its mesh.
+   */
+  turn: Float32Array;
   /** Moves the lids, the lashes, the meniscus and the brow hairs to a pose. Returns this. */
   pose(pose?: EyeRegionPose): EyeRegion;
 }
@@ -717,6 +723,7 @@ export function eyeRegion(options: EyeRegionOptions = {}): EyeRegion {
     lowerLid: fit(false),
     lidHeight: 0,
     lowerLidHeight: 0,
+    turn: new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
     pose({ blink = 0, gaze = 0, yaw = 0, lag = 0, flex = 0 }: EyeRegionPose = {}) {
       check(blink, 0, 1, 'blink');
       check(gaze, -0.8, 0.8, 'gaze');
@@ -744,6 +751,12 @@ export function eyeRegion(options: EyeRegionOptions = {}): EyeRegion {
       first = false;
       region.lidHeight = margin(0, true, blink, y, gaze).y / BALL;
       region.lowerLidHeight = margin(0, false, blink, y, gaze).y / BALL;
+      // Ry(yaw) Rx(-gaze): a turn about x by +gaze would tip the gaze down, against the lids.
+      const cy = Math.cos(yaw),
+        sy = Math.sin(yaw),
+        cg = Math.cos(gaze),
+        sg = Math.sin(gaze);
+      region.turn.set([cy, 0, -sy, 0, -sy * sg, cg, -cy * sg, 0, sy * cg, sg, cy * cg, 0, 0, 0, 0, 1]);
       return region;
     },
   };
@@ -815,16 +828,51 @@ export function eyeRegionSkinMaps(options: EyeRegionSkinMapOptions = {}): EyeReg
         strength: 0.08 + hash(i, 4, 733 + seed) * 0.14,
       });
   }
+  // What depends only on the column (the angle round the fissure) or only on the row (v) is worked out once for it;
+  // each texel then combines them in the same order as before, so the maps are the same to the bit.
+  const cosU = new Float64Array(n),
+    sinU = new Float64Array(n),
+    upperZone = new Float64Array(n),
+    browSide = new Float64Array(n),
+    outerSide = new Float64Array(n);
+  for (let column = 0; column < n; column++) {
+    const angle = ((column + 0.5) / n) * Math.PI * 2;
+    cosU[column] = Math.cos(angle);
+    sinU[column] = Math.sin(angle);
+    upperZone[column] = 0.68 * ease(unit(sinU[column] / 0.82));
+    browSide[column] = ease(unit((sinU[column] + 0.2) / 0.6));
+    outerSide[column] = Math.max(0, cosU[column]) ** 2.2;
+  }
   for (let row = 0; row < n; row++) {
-    const v = (row + 0.5) / n;
+    const v = (row + 0.5) / n,
+      // The resting face's position of this row, metres, before the angle.
+      out = Math.max(0, (v - 0.19) / 0.81) ** 1.48,
+      reachX = 0.0125 + out * 0.032,
+      reachY = 0.0052 + out * 0.026,
+      lid = smooth(0.19, 0.24, v) * (1 - smooth(0.42, 0.58, v)),
+      speckFade = smooth(0.24, 0.32, v),
+      browRise = ease(unit((v - 0.38) / 0.14)),
+      conj = 1 - ease(unit((v - 0.065) / 0.065)),
+      wet = gauss(v - 0.135, 0.056),
+      lashLine = gauss(v - 0.195, 0.026),
+      creaseRow = gauss(v - 0.415, 0.038),
+      belowRow = gauss(v - 0.47, 0.16),
+      skinEdge = ease(unit((v - 0.19) / 0.045)),
+      zoneUp = ease(unit((v - 0.42) / 0.36)),
+      zoneOut = 1 - 0.52 * ease(unit((v - 0.54) / 0.36)),
+      lidRow = gauss(v - 0.31, 0.16),
+      lowerRow = gauss(v - 0.35, 0.12),
+      outerRow = ease(unit((v - 0.21) / 0.16)),
+      outerEnd = 1 - ease(unit((v - 0.72) / 0.2)),
+      outward = ease(unit((v - 0.4) / 0.5)),
+      thickRow = 0.18 + 0.78 * ease(unit((v - 0.14) / 0.42)),
+      density = skinEdge * (0.12 + 0.88 * ease(unit((v - 0.36) / 0.3)));
     for (let column = 0; column < n; column++) {
-      const angle = ((column + 0.5) / n) * Math.PI * 2,
-        cu = Math.cos(angle),
-        su = Math.sin(angle),
+      const cu = cosU[column],
+        su = sinU[column],
         // The resting face's position of this texel, metres, and noise coordinates (58 per metre-ish millimetre scale).
-        out = Math.max(0, (v - 0.19) / 0.81) ** 1.48,
-        mx = cu * (0.0125 + out * 0.032),
-        my = su * (0.0052 + out * 0.026),
+        mx = cu * reachX,
+        my = su * reachY,
         gx = mx * 58,
         gy = my * 58,
         broad = fractal(gx * 1.8 + 5.2, gy * 1.8 - 3.1, 3, 17),
@@ -849,7 +897,6 @@ export function eyeRegionSkinMaps(options: EyeRegionSkinMapOptions = {}): EyeReg
       g *= 1 + vary * 0.92 - flush * 0.44;
       b *= 1 + vary * 1.06 - flush * 0.36;
       // The lids' thin skin, redder over the vessels.
-      const lid = smooth(0.19, 0.24, v) * (1 - smooth(0.42, 0.58, v));
       r = mix(r, r * 0.96 + 0.028, lid * 0.6);
       g = mix(g, g * 0.8, lid * 0.6);
       b = mix(b, b * 0.83 + 0.01, lid * 0.6);
@@ -878,7 +925,7 @@ export function eyeRegionSkinMaps(options: EyeRegionSkinMapOptions = {}): EyeReg
               rr = 0.08 + 0.12 * hash(hx, hy, 980 + seed),
               q = ((sx - px) ** 2 + (sy - py) ** 2) / (rr * rr);
             if (q < 6) {
-              const e = Math.exp(-q * 1.3) * (0.1 + 0.16 * hash(hx, hy, 981 + seed)) * smooth(0.24, 0.32, v);
+              const e = Math.exp(-q * 1.3) * (0.1 + 0.16 * hash(hx, hy, 981 + seed)) * speckFade;
               r *= 1 - e * 0.3;
               g *= 1 - e * 0.46;
               b *= 1 - e * 0.58;
@@ -904,16 +951,13 @@ export function eyeRegionSkinMaps(options: EyeRegionSkinMapOptions = {}): EyeReg
         browCentre = 0.0096 + 0.0024 * Math.sin(Math.PI * along ** 0.82) - 0.0016 * ease(unit((along - 0.7) / 0.3)),
         browHalf = mix(0.0033, 0.0012, ease(unit((along - 0.38) / 0.62))),
         browEnds = ease(unit((mx + 0.0205) / 0.006)) * (1 - ease(unit((mx - 0.0185) / 0.007))),
-        brow = gauss((my - browCentre) / browHalf, 1) * browEnds * ease(unit((v - 0.38) / 0.14));
+        brow = gauss((my - browCentre) / browHalf, 1) * browEnds * browRise;
       r *= 1 - brow * 0.28;
       g *= 1 - brow * 0.36;
       b *= 1 - brow * 0.4;
       // The conjunctiva (deep red), the wet margin, the lash line, the upper crease and the shade under the eye.
-      const conj = 1 - ease(unit((v - 0.065) / 0.065)),
-        wet = gauss(v - 0.135, 0.056),
-        lashLine = gauss(v - 0.195, 0.026),
-        crease = Math.max(0, su) * gauss(v - 0.415, 0.038),
-        below = Math.max(0, -su) * gauss(v - 0.47, 0.16);
+      const crease = Math.max(0, su) * creaseRow,
+        below = Math.max(0, -su) * belowRow;
       r = mix(r, 0.44, conj * 0.8);
       g = mix(g, 0.17, conj * 0.8);
       b = mix(b, 0.16, conj * 0.8);
@@ -927,10 +971,7 @@ export function eyeRegionSkinMaps(options: EyeRegionSkinMapOptions = {}): EyeReg
       b *= (1 - lashLine * 0.44) * (1 - crease * 0.49) * (1 - below * 0.09);
       // Relief: a faint unevenness (softer on the mobile lid and the brow), the lids' fine concentric lines, the lower lid's
       // lines and crow's feet fanning from the outer corner.
-      const skinEdge = ease(unit((v - 0.19) / 0.045)),
-        zone =
-          (1 - 0.68 * ease(unit(su / 0.82)) * ease(unit((v - 0.42) / 0.36))) *
-          (1 - 0.52 * ease(unit((v - 0.54) / 0.36))),
+      const zone = (1 - upperZone[column] * zoneUp) * zoneOut,
         // Soft unevenness between the pores: kept low, or the skin reads as plaster.
         grain = ((finer - 0.5) * 0.12 + (fine - 0.5) * 0.08) * (0.35 + 0.65 * zone),
         // The colour keeps only a trace of the furrows: pores baked here at map texels came out as identical dark
@@ -944,10 +985,7 @@ export function eyeRegionSkinMaps(options: EyeRegionSkinMapOptions = {}): EyeReg
       const trough = (phase: number, sharp: number) => -((0.5 + 0.5 * Math.sin(phase)) ** sharp),
         phase = v * 205 + (broad - 0.5) * 8.2 + (blotch - 0.5) * 3.6,
         lidLines =
-          (trough(phase, 10) * 0.7 + trough(phase * 2.15 + 1.3, 14) * 0.3) *
-          0.2 *
-          gauss(v - 0.31, 0.16) *
-          (0.4 + 0.6 * blotch),
+          (trough(phase, 10) * 0.7 + trough(phase * 2.15 + 1.3, 14) * 0.3) * 0.2 * lidRow * (0.4 + 0.6 * blotch),
         // The lower lid's lines: a few fine creases following the lid, their spacing uneven and each line broken into
         // runs, not a comb of evenly spaced rings.
         lowerWarp = (broad - 0.5) * 9 + (blotch - 0.5) * 4.5 + cu * 3.1,
@@ -957,8 +995,8 @@ export function eyeRegionSkinMaps(options: EyeRegionSkinMapOptions = {}): EyeReg
           (trough(v * 74 + lowerWarp, 12) * 0.7 + trough(v * 131 + lowerWarp * 1.6 + 2.1, 16) * 0.3) *
           lowerRuns *
           0.15 *
-          gauss(v - 0.35, 0.12),
-        outer = Math.max(0, cu) ** 2.2 * ease(unit((v - 0.21) / 0.16)) * (1 - ease(unit((v - 0.72) / 0.2))),
+          lowerRow,
+        outer = outerSide[column] * outerRow * outerEnd,
         crows = trough(su * 36 + (blotch - 0.5) * 3.6, 8) * 0.24 * outer * (0.5 + 0.5 * broad),
         at = row * n + column;
       // Pores, furrows and grain are left to skin({micro})'s relief in real millimetres: at this map's texels they came
@@ -966,11 +1004,10 @@ export function eyeRegionSkinMaps(options: EyeRegionSkinMapOptions = {}): EyeReg
       height[at] = skinEdge * (0.28 + grain * 0.25 + lidLines + lowerLines + crows);
       // Measured roughness by region (Ghosh et al. 2008, Weyrich et al. 2006): about 0.25 round the eyes, 0.3 on the
       // brow and 0.325 on the cheek; the micro-relief adds its own where pores and furrows cut the skin.
-      const outward = ease(unit((v - 0.4) / 0.5)),
-        regional = mix(0.25, mix(0.325, 0.3, ease(unit((su + 0.2) / 0.6))), outward);
+      const regional = mix(0.25, mix(0.325, 0.3, browSide[column]), outward);
       let roughness = regional + (broad - 0.5) * 0.06 + (blotch - 0.5) * 0.04;
       roughness = unit(mix(mix(mix(roughness, 0.09, conj), 0.14, wet * 0.9), 0.26, lid * 0.42));
-      const thickness = unit(0.18 + 0.78 * ease(unit((v - 0.14) / 0.42)) + (broad - 0.5) * 0.08),
+      const thickness = unit(thickRow + (broad - 0.5) * 0.08),
         o = at * 4;
       color[o] = srgb(r);
       color[o + 1] = srgb(g);
@@ -982,7 +1019,6 @@ export function eyeRegionSkinMaps(options: EyeRegionSkinMapOptions = {}): EyeReg
       thick[o + 3] = 255;
       // Pores: few on the lids (their skin is the body's thinnest), none on the margin, full toward the cheek and the
       // brow (the forehead has as many as the cheek or more: Kim et al. 2018).
-      const density = skinEdge * (0.12 + 0.88 * ease(unit((v - 0.36) / 0.3)));
       poreDensity[o] = poreDensity[o + 1] = poreDensity[o + 2] = Math.round(unit(density) * 255);
       poreDensity[o + 3] = 255;
     }

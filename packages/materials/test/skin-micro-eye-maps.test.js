@@ -92,7 +92,7 @@ test('scleraTexture is a warm white, pinker at the nasal corner, with vessels th
     k = (Math.floor(h * 0.25) * w + Math.floor(w * 0.25)) * 4;
   assert.ok(d[k] > 200 && d[k] >= d[k + 1] && d[k + 1] >= d[k + 2], `white ${d.slice(k, k + 3)}`);
   assert.ok(meanRed(veined, w, h, 0.4, 0.6, rows) > nasalLeft + 0.5, 'vessels redden the corner');
-  for (const bad of [{ resolution: 100 }, { side: 'up' }, { vessels: 81 }, { seed: 0.5 }])
+  for (const bad of [{ resolution: 100 }, { side: 'up' }, { vessels: 161 }, { seed: 0.5 }])
     assert.throws(() => scleraTexture(bad), bad.side ? TypeError : bad.seed !== undefined ? TypeError : RangeError);
   // The relief keeps its slope whatever the resolution (differences over two texels, scaled). The finest noise
   // octave is only resolved from about 1024 round, so the check compares 1024 with 2048; unscaled, the ratio was 0.55.
@@ -106,6 +106,28 @@ test('scleraTexture is a warm white, pinker at the nasal corner, with vessels th
   const coarse = slope(scleraTexture({ resolution: 1024, vessels: 0 }).normalMap, 1024, 512),
     fine = slope(scleraTexture({ resolution: 2048, vessels: 0 }).normalMap, 2048, 1024);
   assert.ok(fine / coarse > 0.85 && fine / coarse < 1.2, `slope ratio ${fine / coarse}`);
+});
+
+// The vessels used to start only near the nasal and temporal corners, so a turning eye showed a bare white ball above,
+// below and behind them: every way round the ball now carries vessels from the limbus back.
+test('scleraTexture runs vessels all round the ball, not only in the corners the open lids show', () => {
+  const w = 512,
+    h = 256,
+    bare = pixels(scleraTexture({ resolution: w, vessels: 0 })),
+    veined = pixels(scleraTexture({ resolution: w })),
+    red = (d, k) => d[k] - (d[k + 1] + d[k + 2]) / 2,
+    sectors = 8;
+  for (let s = 0; s < sectors; s++) {
+    let hit = 0,
+      n = 0;
+    for (let y = Math.floor(h * 0.3); y < Math.floor(h * 0.56); y++)
+      for (let x = Math.floor((s / sectors) * w); x < Math.floor(((s + 1) / sectors) * w); x++) {
+        const k = (y * w + x) * 4;
+        if (red(veined, k) > red(bare, k) + 6) hit++;
+        n++;
+      }
+    assert.ok(hit / n > 0.05, `sector ${s}: ${((100 * hit) / n).toFixed(1)}% carries vessels`);
+  }
 });
 
 test('irisTexture: darker presets carry more melanin, the map is square, and options are checked', () => {
