@@ -526,3 +526,28 @@ test('Chromium: headless, Edge, Chrome, an explicit executable and a missing ins
     assert.equal('executablePath' in launched[0], false, JSON.stringify(env));
   }
 });
+
+test('firefox-native drives a shipped Firefox over the moz-firefox channel, and a named Firefox starts by its real path (KB5076)', () => {
+  const { launcher } = fakeFirefox('/pw/firefox');
+  const real = (path) => path.replace('/Local/', '/Packages/App/LocalCache/Local/');
+  const native = pick({ MARGO_BROWSER: 'firefox-native' });
+  assert.equal(native.engine, 'firefox');
+  assert.equal(native.channel, 'moz-firefox');
+  assert.equal(browserLabel({ env: { MARGO_BROWSER: 'firefox-native' }, platform: 'win32', argv: [] }), 'moz-firefox');
+  // No binary named: Playwright's moz-firefox channel finds the install; never Playwright's own patched build.
+  const found = firefoxLaunchOptions(native, {}, { launcher, realpath: real });
+  assert.equal(found.channel, 'moz-firefox');
+  assert.equal(found.executablePath, undefined);
+  assert.equal(found.headless, false, 'WebGPU steps run headed');
+  assert.equal(found.firefoxUserPrefs['dom.webgpu.enabled'], true);
+  // A packaged app sees %LOCALAPPDATA% redirected: the named binary starts by its real path (spawn UNKNOWN otherwise).
+  const named = pick({ MARGO_BROWSER: 'firefox-native', BROWSER_EXECUTABLE: '/Users/u/Local/ff/firefox.exe' });
+  assert.equal(
+    firefoxLaunchOptions(named, {}, { launcher, realpath: real }).executablePath,
+    '/Users/u/Packages/App/LocalCache/Local/ff/firefox.exe',
+  );
+  const own = pick({ MARGO_BROWSER: 'firefox', BROWSER_EXECUTABLE: '/Users/u/Local/ff/firefox.exe' });
+  const ownOptions = firefoxLaunchOptions(own, {}, { launcher, realpath: real });
+  assert.equal(ownOptions.executablePath, '/Users/u/Packages/App/LocalCache/Local/ff/firefox.exe');
+  assert.equal(ownOptions.channel, undefined, 'plain firefox keeps Playwright\'s own protocol');
+});

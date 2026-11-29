@@ -560,7 +560,13 @@ export async function openBrowser({
     } else if (browserName === 'firefox')
       // Through launchBrowser for the real executable path and the WebGPU prefs (scripts/lib/browser.mjs); the caller's
       // headless choice and prefs are kept.
-      browser = await launchBrowser({ name: 'firefox', needs: 'none', headless, firefoxUserPrefs });
+      // MARGO_BROWSER=firefox-native picks the Firefox Mozilla ships for a suite that asks for Firefox (KB5076).
+      browser = await launchBrowser({
+        name: resolveBrowser({ argv: [] }).name === 'firefox-native' ? 'firefox-native' : 'firefox',
+        needs: 'none',
+        headless,
+        firefoxUserPrefs,
+      });
     else browser = await webkit.launch({ headless });
     const page = await browser.newPage({ viewport: { width: 1440, height: 1100 }, deviceScaleFactor });
     page.setDefaultTimeout(30000);

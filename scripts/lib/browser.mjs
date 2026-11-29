@@ -14,7 +14,7 @@ const ownedHosts = new WeakMap();
 /**
  * Which browser the repository's browser checks drive, and how it is launched, in one place.
  *
- *   MARGO_BROWSER=edge|chrome|chromium|firefox|webkit   default: edge on Windows (the long-standing behaviour), chromium
+ *   MARGO_BROWSER=edge|chrome|chromium|firefox|firefox-native|webkit   default: edge on Windows (the long-standing behaviour), chromium
  *                                                elsewhere (Playwright's own build, so a Linux server needs no Edge)
  *   --browser=<name> on a suite's command line   same values; the legacy names msedge and bundled still work
  *   BROWSER_CHANNEL=msedge|chrome|bundled        older spelling, used when MARGO_BROWSER is not set
@@ -26,6 +26,9 @@ const ownedHosts = new WeakMap();
  *   MARGO_SOFTWARE_GPU=1                         use SwiftShader (a software WebGPU adapter) on a machine without a
  *                                                real GPU; slow, and its pixels differ from a real GPU's
  *
+ * firefox-native is the Firefox Mozilla ships (an install, or BROWSER_EXECUTABLE), driven over WebDriver BiDi through
+ * Playwright's 'moz-firefox' channel: Playwright's own build carries a patched protocol a shipped Firefox lacks, so a
+ * shipped Firefox cannot start on the plain firefox route. It gets the same prefs and headed rule as below.
  * Firefox is Playwright's own Firefox build. Its WebGPU is off by default and blocklisted on many GPUs, so it is launched
  * with FIREFOX_WEBGPU_PREFS, and headed for a step that needs WebGPU: headless, it answers requestAdapter() with null
  * ("WebGPU is disabled by blocklist") whatever the prefs say. A forced-compatibility run (MARGO_COMPAT=1) runs too.
@@ -39,6 +42,7 @@ const ALIASES = {
   chromium: 'chromium',
   bundled: 'chromium',
   firefox: 'firefox',
+  'firefox-native': 'firefox-native',
   webkit: 'webkit',
 };
 
@@ -76,11 +80,12 @@ export function resolveBrowser({ name, env = process.env, platform = process.pla
       `Unknown browser "${requested}"; set MARGO_BROWSER to one of ${[...new Set(Object.values(ALIASES))].join(', ')}`,
     );
   const picked = ALIASES[key],
-    engine = picked === 'firefox' || picked === 'webkit' ? picked : 'chromium';
+    engine = picked === 'firefox' || picked === 'firefox-native' ? 'firefox' : picked === 'webkit' ? picked : 'chromium';
   return {
     name: picked,
     engine,
-    channel: picked === 'edge' ? 'msedge' : picked === 'chrome' ? 'chrome' : undefined,
+    channel:
+      picked === 'edge' ? 'msedge' : picked === 'chrome' ? 'chrome' : picked === 'firefox-native' ? 'moz-firefox' : undefined,
     executablePath: env.BROWSER_EXECUTABLE || undefined,
     webgpu: true,
     chooseGpu: engine === 'chromium' && platform === 'win32',
@@ -544,13 +549,22 @@ export function firefoxHome({ make = mkdirSync } = {}) {
  * macOS the browser also gets `home` (see firefoxHome) as its home unless its environment already names one.
  */
 export function firefoxLaunchOptions(browser, options = {}, { needs = 'webgpu', launcher, realpath, home } = {}) {
-  const executablePath = options.executablePath ?? browser.executablePath ?? firefoxExecutable(launcher, { realpath });
+  // A named binary is started by its real path too: under a packaged app's redirected %LOCALAPPDATA% a shipped Firefox
+  // installed there fails with spawn UNKNOWN by its apparent path, exactly as Playwright's own does (firefoxExecutable).
+  const named = options.executablePath ?? browser.executablePath,
+    native = browser.channel === 'moz-firefox';
+  const executablePath = named
+    ? firefoxExecutable({ executablePath: () => named }, { realpath })
+    : native
+      ? undefined // Playwright's moz-firefox channel finds the installed Firefox itself
+      : firefoxExecutable(launcher, { realpath });
   const childEnv = options.env ?? process.env;
   return {
     ...options,
     ...(needs === 'webgpu' ? { headless: false } : {}),
     firefoxUserPrefs: { ...FIREFOX_WEBGPU_PREFS, ...FIREFOX_WARNING_PREFS, ...options.firefoxUserPrefs },
     ...(executablePath ? { executablePath } : {}),
+    ...(native ? { channel: 'moz-firefox' } : {}),
     ...(browser.platform === 'darwin' && home && !childEnv.CFFIXED_USER_HOME
       ? { env: { ...childEnv, CFFIXED_USER_HOME: home } }
       : {}),
@@ -687,6 +701,8 @@ function installHint(browser) {
   if (browser.executablePath)
     return `check that BROWSER_EXECUTABLE=${browser.executablePath} points at a working browser`;
   if (browser.name === 'firefox') return 'run: npx playwright install firefox';
+  if (browser.name === 'firefox-native')
+    return 'install Firefox from https://www.mozilla.org/firefox/, or set BROWSER_EXECUTABLE to its firefox binary';
   if (browser.name === 'webkit') return 'run: npx playwright install webkit';
   if (browser.name === 'chromium') return 'run: npx playwright install chromium';
   if (browser.name === 'chrome')
