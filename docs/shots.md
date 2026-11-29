@@ -155,7 +155,10 @@ With the next frame's depth the tool also writes `probes/<name>.distance.f32` an
 (manifest `moving.distance`, `moving.nextDistance`): each pixel's distance from the eye in metres, little-endian
 float32 one a pixel, 5,000 m where nothing is drawn. With them `shimmerMoving` leaves out the motion blur trail of a
 surface the camera alone moves over a surface at least 1.25 times as far (`PARALLAX_STEP`), a near trunk's trail over
-the forest behind it as the camera runs past (KB-LOOK-TV-POOLFAILS1).
+the forest behind it as the camera runs past (KB-LOOK-TV-POOLFAILS1). With both velocities, a pixel the engine moves under half a pixel of its own (grass
+swaying a quarter of a pixel a frame) is warped to where its velocity takes it, when that velocity is steady from the
+frame before, like its neighbours' and on the same surface; elsewhere by the camera's motion (`checkShot` `reproject:
+'camera'` keeps the camera's warp everywhere; KB-LOOK-TV-POOLFAILS1 round 5).
 
 The page draws the mask as `r32float` (a `SceneTargets` output `{wgsl, format: 'r32float'}`). On each probe the tool
 also keeps the floats, `aovs/depth/frame_NNNN.f32` and `probes/<name>.depth.f32` (little-endian float32, one per

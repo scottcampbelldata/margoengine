@@ -1603,6 +1603,25 @@ both registry mirrors and the snapshot fingerprint.
   under about a pixel a frame, mostly 20 to 30 m away, is counted as shimmer though it is real motion. Next: whether
   T4 should warp by the engine's velocity where it has one (a check decision for the manager), and what moves at 24 to
   30 m.
+  Round 5 (2026-11-29, lane B, the manager's ruling: T4 may reproject along the engine's velocity, bound unchanged):
+  the 20 to 30 m pixels the still windy shot flags are coherent sway, measured on its frames (`.lane/sway-proof.mjs`,
+  early / mid): own motion median 0.24 px (90th percentile 0.43), along the wind's screen direction |cos| 0.922 /
+  0.912 against 0.637 for random directions, the same pixel's motion in the next frame cosine 0.842 / 0.873, and pixels
+  3 px apart 0.762 / 0.787 against 0.137 / 0.084 for random pairs (only the probe frames and the frame after carry
+  velocity, so phase over a whole period is not traced). `shimmerMoving` now lands a pixel it counts where the engine's
+  velocity takes it when that velocity is steady, like its neighbours' and on the same surface (`MovingFrames.reproject`,
+  default `'velocity'`; `checkShot` `reproject`), else by the camera. Still windy shot: 0.822 / 0.583 FAIL to 0.469 /
+  0.350 pass. Every shot file with moving probes re-rendered on this commit and scored both ways (camera to velocity):
+  aftermath 0.007 / 0.010 both; blowup 0.195 / 0.309 to 0.186 / 0.300; creek 0.008 / 4.358 to 0.007 / 4.357; fire-line
+  0.009 / 0.028 both; rail-line 0.348 / 0.684 to 0.338 / 0.680; ridge-smoke 0 / 0; town-street 1.622 / 2.035 to 1.605 /
+  2.033; valley-aerial 0.024 / 0.025 to 0.024 / 0.024. No shipped shot changes pass or fail, so the shimmer they fail
+  (rail-line mid, town-street, creek mid) is not sub-pixel sway and stays open here. Regression and guards:
+  `packages/headless/tests/look-clean.test.js` (sway passes along the velocity and fails camera only; sparkle and
+  point-sampled 0.4 px blades with a correct velocity fail; vectors aimed at a jumping spark, random vectors and a
+  steady field landing on another surface's distance hide nothing, and without the neighbour and distance tests the
+  aimed vectors hide the sparks, 1.389 to 0.347 percent). Left: a field that is wrong by under half a pixel yet steady,
+  smooth and on one surface moves a landing by under a pixel, which the four-tap range tolerates as it does a camera
+  landing's rounding.
 - **Rail-line penumbra mid (traced, 2026-11-29):** the fresh render finds 1,699 interior pixels of penumbra ground
   (bound needs 2,055). Plants cover 87,848 of the 98,853 penumbra pixels; the 11,005 on the ground are mostly far
   (median nearness 225 of 255 at scale 2,000 m: about 250 m), where a 20 m tree's penumbra is about 0.2 m wide, under a

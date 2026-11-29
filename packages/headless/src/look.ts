@@ -1727,6 +1727,11 @@ export interface CheckShotOptions extends CheckProbeOptions, LookReportOptions {
   read: (path: string) => Promise<Uint8Array>;
   /** Stops between probes; the promise rejects with the signal's reason. */
   signal?: AbortSignal;
+  /**
+   * How `shimmerMoving` warps a moving probe's pixels (`MovingFrames.reproject`): default `'velocity'` where the probe
+   * has both velocities, `'camera'` for the camera's motion alone, as before 2026-11-29.
+   */
+  reproject?: 'velocity' | 'camera';
 }
 
 async function movingFrames(
@@ -1792,6 +1797,7 @@ export async function checkShot({
   signal,
   pitch,
   pixelsPerDegree,
+  reproject,
   ...report
 }: CheckShotOptions): Promise<LookReport> {
   if (typeof read !== 'function') throw typeError('checkShot needs read(path) => Promise<Uint8Array>', 'headless');
@@ -1861,6 +1867,7 @@ export async function checkShot({
             ...(await movingFrames(entry.moving, frame, read, png)),
             shutter: exposed,
             subframes: exposed ? subframes : undefined,
+            ...(reproject ? { reproject } : {}),
           }
         : undefined,
       light: entry.light,

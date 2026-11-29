@@ -725,7 +725,7 @@ console.log(lookReport([{ name: 'hearth', frame, results: rows }]).markdown.spli
 | `stairs` | T3: % of strong edges (a step over 24 codes) that are one pixel stair steps: a step with no value between its two plateaus in the 3 x 4 window of its two pixels (nothing further than a tenth of the range from both ends), on an edge that is not straight along a pixel row or column | 1 | the frame |
 | `colourEdges` | T7: the same on the a* and b* planes: colour edges 4:2:0 smears | 10 | the frame |
 | `chromaSmear` | T7: percent of pixels whose colour moves by CIE76 over 6 through the 4:2:0 conversion the film encode ships (`toYuv420` then `fromYuv420`: sharp chroma, left siting, BT.709 limited range, 8 bits); `chroma: 'average'` judges the plain filter instead | 2 | the frame |
-| `shimmerMoving` | T4: % of pixels more than 6 codes outside the range of the four next-frame pixels their camera motion lands between (a blend of those four is resampling, the TAA neighbourhood clamp of Karis 2014); with `velocity`, what moves other than the camera and its motion blur's reach (McGuire et al. 2012 tile-max, at most `maxBlur`), and with `distance` the camera's parallax trails over what lies a depth step behind, are left out | 0.5 | `moving`: the next frame and each pixel's motion (`reprojectionMotion` makes it from depth and the two view-projections) |
+| `shimmerMoving` | T4: % of pixels more than 6 codes outside the range of the four next-frame pixels their camera motion lands between (a blend of those four is resampling, the TAA neighbourhood clamp of Karis 2014); with `velocity`, what moves other than the camera and its motion blur's reach (McGuire et al. 2012 tile-max, at most `maxBlur`), and with `distance` the camera's parallax trails over what lies a depth step behind, are left out, and a pixel the engine moves under half a pixel of its own lands where its velocity takes it when that velocity is steady, like its neighbours' and on the same surface (`reproject`, default `'velocity'`) | 0.5 | `moving`: the next frame and each pixel's motion (`reprojectionMotion` makes it from depth and the two view-projections) |
 | `motionBlur` | T8: % of edge centres of pixels moving over 8 pixels a frame whose edge is narrower than half the shutter's smear (`shutter` degrees, default 180, smear `shutter / 360` of the travel; `checkShot` reads the angle from `manifest.render` when the shot drew sub-frames) | 5 | `moving` |
 | `silhouette` | T5: % of the subject's outline with 15 L* or more against what is behind | [80, 100] | the `subject` mask |
 | `silhouetteShape` | T5: % of the subject (at 320 x 180, three L* values) in one value | [70, 100] | the `subject` mask |
@@ -880,6 +880,37 @@ const size = 8,
   velocity = { width: size, height: size, data: new Float32Array(size * size * 2).fill(1) };
 const row = shimmerMoving(image(), { next: image(), motion, velocity });
 console.log(row.detail.animated); // 64: every pixel moved 1 px more than the still camera
+```
+
+**T4 warps sub-pixel motion along the engine's velocity** (KB-LOOK-TV-POOLFAILS1, 2026-11-29). Grass swaying a quarter
+of a pixel a frame moves less than `animated` leaves out, and a camera-only warp read it as shimmer: on the still
+timber-valley shot in wind, 0.82 percent of the frame, coherent sway at 20 to 30 m (along the wind's screen direction,
+|cos| 0.92 against 0.64 for random directions; frame to frame cosine 0.84). With `velocity` and `nextVelocity`, a
+pixel it still counts lands where the engine's motion takes it, q = p + nextVelocity(q) (reprojection along motion
+vectors: Nehab et al., "Accelerating Real-Time Shading with Reverse Reprojection Caching", Graphics Hardware 2007,
+https://doi.org/10.2312/EGGH/EGGH07/025-036; the warping error of Lai et al., "Learning Blind Video Temporal
+Consistency", ECCV 2018, https://doi.org/10.1007/978-3-030-01267-0_11), only when that motion matches the pixel: steady
+(within 0.05 px plus a quarter of its own motion of the pixel's velocity from the frame before), like its 3 x 3
+neighbours' (the same bound from their median) and, with both distances, on the same surface (within 5 percent).
+Elsewhere it keeps the camera's warp. `detail.reprojected` counts the pixels that took the velocity, and
+`MovingFrames.reproject: 'camera'` (or `checkShot` `reproject`) keeps the camera's warp everywhere. Sparkle, aliased
+alpha-tested blades and vectors aimed at a fault still fail.
+
+```js
+import { shimmerMoving } from '@margoengine/headless/look';
+
+const size = 64,
+  shade = (u) => 128 + 60 * Math.sin((2 * Math.PI * u) / 8),
+  frame = (shift) => {
+    const data = new Uint8Array(size * size * 4);
+    for (let i = 0; i < size * size; i++) data.fill(Math.round(shade((i % size) - shift)), i * 4, i * 4 + 3), (data[i * 4 + 3] = 255);
+    return { width: size, height: size, data };
+  },
+  field = (v) => ({ width: size, height: size, data: new Float32Array(size * size * 2).map((_, k) => (k % 2 ? 0 : v)) }),
+  motion = field(0); // a still camera; the surface sways 0.3 px a frame
+const moving = { next: frame(0.3), motion, velocity: field(0.3), nextVelocity: field(0.3) };
+console.log(shimmerMoving(frame(0), { ...moving, reproject: 'camera' }).value); // 75: the sway reads as shimmer
+console.log(shimmerMoving(frame(0), moving).value); // 0: along the velocity it is motion
 ```
 
 **T4 leaves out what a moving surface's blur reaches** (KB-LOOK-TV-SHIMMER2, 2026-11-28). Motion blur smears a swaying

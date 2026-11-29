@@ -1593,3 +1593,91 @@ test('T8 motionBlur passes a correctly smeared mover narrower than its smear, no
   assert.ok(half.detail.edges > 0 && half.value === 100, `half smear: ${half.value} of ${half.detail.edges}`);
   assert.ok(trail.detail.edges > 0 && trail.value === 100, `8 copies: ${trail.value} of ${trail.detail.edges}`);
 });
+
+// KB-LOOK-TV-POOLFAILS1 round 5: grass swaying a quarter of a pixel a frame read as shimmer, since T4 warped every pixel
+// by the camera's motion alone. It now lands a pixel where the engine's velocity takes it, when that velocity is steady,
+// like its neighbours' and on the same surface; these hold that real shimmer still fails and a wrong velocity hides none.
+const swayScene = (size, extra = () => undefined) => {
+  // A smooth grass-like shade (period 8 px) displaced along x by a slow sway (1 Hz at 30 fps, about 0.3 px a frame).
+  const shade = (u) => 128 + 60 * Math.sin((2 * Math.PI * u) / 8),
+    sway = (x, t) => 1.43 * Math.sin((2 * Math.PI * t) / 30 + x / 40),
+    at = (t) => image(size, size, (x, y) => extra(x, y, t) ?? Math.round(shade(x - sway(x, t)))),
+    field = (t) => {
+      const f = { width: size, height: size, data: new Float32Array(size * size * 2) };
+      for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) f.data[(y * size + x) * 2] = sway(x, t) - sway(x, t - 1);
+      return f;
+    },
+    motion = { width: size, height: size, data: new Float32Array(size * size * 2) };
+  return { frame: at(5), next: at(6), motion, velocity: field(5), nextVelocity: field(6), at };
+};
+
+test('T4 shimmerMoving lands sub-pixel sway where the engine velocity takes it; camera-only reads it as shimmer', () => {
+  const s = swayScene(96),
+    camera = shimmerMoving(s.frame, { ...s, reproject: 'camera' }),
+    velocity = shimmerMoving(s.frame, s);
+  assert.ok(camera.value > 5, `camera-only warps read the sway as shimmer: ${camera.value}`);
+  assert.ok(velocity.value < 0.5, `along the velocity it is motion: ${velocity.value}`);
+  // 8,064 of 9,216: the rest sit at the sway's turns, where it barely moves but turns faster than the steady bound
+  // (0.05 px plus a quarter of its own motion), and keep the camera's warp.
+  assert.ok(velocity.detail.reprojected > 0.8 * velocity.detail.pixels, `most pixels take their velocity: ${velocity.detail.reprojected}`);
+  assert.equal(camera.detail.reprojected, undefined);
+  assert.throws(() => shimmerMoving(s.frame, { ...s, reproject: 'flow' }), RangeError);
+});
+
+test('T4 shimmerMoving with velocity still fails real shimmer: sparkle, and point-sampled sub-pixel blades', () => {
+  // Sparkle: 3 percent of pixels flash to 250 in the next frame only, over the same correctly moving sway.
+  const hash = (x, y) => ((x * 73856093) ^ (y * 19349663)) >>> 0,
+    sparkle = swayScene(96, (x, y, t) => (t === 6 && hash(x, y) % 100 < 3 ? 250 : undefined));
+  assert.ok(shimmerMoving(sparkle.frame, sparkle).value > 2, 'sparkle fails along the velocity');
+  // Alpha-tested blades with no anti-aliasing (TAA off): blades 0.4 px wide every 3 px, kept or not at each pixel
+  // centre, swaying with a correct velocity. A blade that slips between pixel centres pops on and off.
+  const size = 96,
+    sway = (x, t) => 1.43 * Math.sin((2 * Math.PI * t) / 30 + x / 40),
+    blades = (t) => image(size, size, (x) => ((x - sway(x, t)) % 3 + 3) % 3 < 0.4 ? 30 : 200),
+    field = (t) => {
+      const f = { width: size, height: size, data: new Float32Array(size * size * 2) };
+      for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) f.data[(y * size + x) * 2] = sway(x, t) - sway(x, t - 1);
+      return f;
+    },
+    motion = { width: size, height: size, data: new Float32Array(size * size * 2) },
+    popping = shimmerMoving(blades(5), { next: blades(6), motion, velocity: field(5), nextVelocity: field(6) });
+  assert.ok(popping.value > 1, `aliased blades fail along the velocity: ${popping.value}`);
+});
+
+test('T4 shimmerMoving takes no velocity that does not match the pixel: aimed, random or wrong vectors hide nothing', () => {
+  const size = 96,
+    shade = (x) => Math.round(128 + 60 * Math.sin((2 * Math.PI * x) / 8)),
+    dots = (x, y) => x % 12 === 4 && y % 12 === 4,
+    // A still world whose sparks jump one pixel right in the next frame: a fault, not motion.
+    frame = image(size, size, (x, y) => (dots(x, y) ? 250 : shade(x))),
+    next = image(size, size, (x, y) => (dots(x - 1, y) ? 250 : shade(x))),
+    motion = { width: size, height: size, data: new Float32Array(size * size * 2) },
+    field = (f) => {
+      const v = { width: size, height: size, data: new Float32Array(size * size * 2) };
+      for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) f(v.data, (y * size + x) * 2, x, y);
+      return v;
+    },
+    camera = shimmerMoving(frame, { next, motion, reproject: 'camera' }).value;
+  assert.ok(camera > 0.5, `the jumping sparks fail camera-only: ${camera}`);
+  // Vectors set on the sparks alone, aimed at where each went (0.45 px, steady in both frames): unlike the
+  // neighbours, so not taken.
+  const aimed = field((d, i, x, y) => (d[i] = dots(x, y) || dots(x - 1, y) ? 0.45 : 0));
+  assert.equal(shimmerMoving(frame, { next, motion, velocity: aimed, nextVelocity: aimed }).value, camera);
+  // Random vectors under half a pixel, different in each frame: not steady, so not taken.
+  let seed = 3;
+  const rand = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 2 ** 32 - 0.5) * 0.9,
+    a = field((d, i) => ((d[i] = rand()), (d[i + 1] = rand()))),
+    b = field((d, i) => ((d[i] = rand()), (d[i + 1] = rand())));
+  assert.ok(shimmerMoving(frame, { next, motion, velocity: a, nextVelocity: b }).value >= camera * 0.9);
+  // A field that disagrees with the pixel's surface: the landing's distance is another surface's.
+  const steady = field((d, i) => (d[i] = 0.45)),
+    distance = { width: size, height: size, data: new Float32Array(size * size).fill(20) },
+    nextDistance = { width: size, height: size, data: new Float32Array(size * size).fill(30) };
+  assert.equal(
+    shimmerMoving(frame, { next, motion, velocity: steady, nextVelocity: steady, distance, nextDistance }).value,
+    camera,
+  );
+  // Sparks that flash on and off fail along any vector under half a pixel, steady and smooth included.
+  const flash = image(size, size, (x) => shade(x));
+  assert.ok(shimmerMoving(frame, { next: flash, motion, velocity: steady, nextVelocity: steady }).value > 0.5);
+});

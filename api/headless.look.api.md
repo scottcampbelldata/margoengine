@@ -49,6 +49,7 @@ export interface CheckShotOptions extends CheckProbeOptions, LookReportOptions {
     };
     read: (path: string) => Promise<Uint8Array>;
     signal?: AbortSignal;
+    reproject?: 'velocity' | 'camera';
 }
 
 export interface CheckedProbe {
@@ -296,6 +297,7 @@ export interface MovingFrames {
     subframes?: number;
     distance?: LookDistance;
     nextDistance?: LookDistance;
+    reproject?: 'velocity' | 'camera';
 }
 
 export const PARALLAX_STEP = 1.25;
@@ -390,7 +392,7 @@ export function checkProbe(probe: LookProbe, bounds?: Readonly<Record<string, Lo
     map?: Float32Array;
 })[];
 
-export function checkShot({ manifest, read, signal, pitch, pixelsPerDegree, ...report }: CheckShotOptions): Promise<LookReport>;
+export function checkShot({ manifest, read, signal, pitch, pixelsPerDegree, reproject, ...report }: CheckShotOptions): Promise<LookReport>;
 
 export function chromaSmear(frame: LookImage, { mask, threshold, bound, chroma }?: ChromaSmearOptions): LookResult;
 
@@ -486,7 +488,7 @@ export function shimmer(frames: readonly LookImage[], { mask, bound, threshold }
     threshold?: number;
 }): LookResult;
 
-export function shimmerMoving(frame: LookImage, { next, motion, back, velocity, nextVelocity, shutter, maxBlur, subframes, distance, nextDistance }: MovingFrames, { mask, bound, threshold }?: FlickerOptions & {
+export function shimmerMoving(frame: LookImage, { next, motion, back, velocity, nextVelocity, shutter, maxBlur, subframes, distance, nextDistance, reproject }: MovingFrames, { mask, bound, threshold }?: FlickerOptions & {
     threshold?: number;
 }): LookResult;
 

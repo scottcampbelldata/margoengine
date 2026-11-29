@@ -77,6 +77,14 @@ export interface MovingFrames {
   distance?: LookDistance;
   /** The same for `next`, with `nextVelocity` and `back`. */
   nextDistance?: LookDistance;
+  /**
+   * How `shimmerMoving` warps a pixel the engine moves by under half a pixel of its own (the ones it still counts):
+   * `'velocity'` (the default where `velocity` and `nextVelocity` are given) lands it where the engine's motion takes it,
+   * when that motion passes {@link velocityLanding}'s per-pixel tests, and where the camera takes it otherwise;
+   * `'camera'` always lands it where the camera takes it, as before 2026-11-29. Grass swaying a quarter of a pixel a
+   * frame is motion, not shimmer, and a temporal-stability measure reprojects along the motion vectors (KB-LOOK-TV-POOLFAILS1).
+   */
+  reproject?: 'velocity' | 'camera';
 }
 
 function sampleLuma(y: Float32Array, width: number, height: number, x: number, v: number): number {
@@ -148,6 +156,7 @@ export function shimmerMoving(
     subframes = 1,
     distance,
     nextDistance,
+    reproject = 'velocity',
   }: MovingFrames,
   { mask, bound, threshold = 6 }: FlickerOptions & { threshold?: number } = {},
 ): LookResult {
@@ -184,6 +193,10 @@ export function shimmerMoving(
   if (!(maxBlur >= 1 && maxBlur <= 128)) throw rangeError('maxBlur is 1 to 128 pixels', 'headless');
   if (!(Number.isInteger(subframes) && subframes >= 1 && subframes <= 4096))
     throw rangeError('subframes is a whole number from 1 to 4096', 'headless');
+  if (reproject !== 'velocity' && reproject !== 'camera')
+    throw rangeError("reproject is 'velocity' or 'camera'", 'headless');
+  const along = reproject === 'velocity' && velocity && nextVelocity ? { velocity, nextVelocity } : undefined,
+    landing = new Float64Array(2);
   const a = luma(frame),
     b = luma(next),
     inside = maskBits(frame, mask, 'shimmerMoving'),
@@ -205,7 +218,8 @@ export function shimmerMoving(
     off = 0,
     occluded = 0,
     animated = 0,
-    blurred = 0;
+    blurred = 0,
+    reprojected = 0;
   for (let y = 0; y < height; y++)
     for (let x = 0; x < width; x++) {
       const i = y * width + x;
@@ -228,8 +242,17 @@ export function shimmerMoving(
         blurred++;
         continue;
       }
+      let lx = tx,
+        ly = ty;
+      if (along && velocityLanding(landing, x, y, motion, along.velocity, along.nextVelocity, distance, nextDistance)) {
+        lx = landing[0];
+        ly = landing[1];
+        // Like a camera landing, one the velocity takes out of the frame has nothing to compare with.
+        if (!(lx >= 0 && ly >= 0 && lx <= width - 1 && ly <= height - 1)) continue;
+        reprojected++;
+      }
       count++;
-      if (outsideTaps(b, width, height, tx, ty, a[i], threshold)) off++;
+      if (outsideTaps(b, width, height, lx, ly, a[i], threshold)) off++;
     }
   return result('shimmerMoving', percent(off, count), bound, {
     pixels: count,
@@ -237,7 +260,94 @@ export function shimmerMoving(
     ...(back ? { occluded } : {}),
     ...(velocity || nextVelocity ? { animated } : {}),
     ...(velocity ? { blurred } : {}),
+    ...(along ? { reprojected } : {}),
   });
+}
+
+/** How far a pixel's engine motion may change from one frame to the next for `velocityLanding`: a + r |own| pixels. */
+const STEADY_ABSOLUTE = 0.05,
+  STEADY_RELATIVE = 0.25,
+  /** How much the distance where a pixel lands may differ from its own, a share of it (`velocityLanding`). */
+  SAME_SURFACE = 0.05;
+
+/**
+ * Where the engine's motion takes pixel (x, y) in the next frame, into `out`, or false when that motion fails a test.
+ * The landing q solves q = p + nextVelocity(q) (the next frame's motion from this frame, read at the nearest pixel, four
+ * fixed-point steps from the camera's landing), as a reprojection along motion vectors does (the temporal-stability
+ * error of D. Nehab, P. V. Sander, J. Lawrence, N. Tatarchuk and J. R. Isidoro, "Accelerating Real-Time Shading with
+ * Reverse Reprojection Caching", Graphics Hardware 2007, https://doi.org/10.2312/EGGH/EGGH07/025-036; the warping error
+ * of W.-S. Lai, J.-B. Huang, O. Wang, E. Shechtman, E. Yumer and M.-H. Yang, "Learning Blind Video Temporal
+ * Consistency", ECCV 2018, https://doi.org/10.1007/978-3-030-01267-0_11). A motion that does not match the pixel's
+ * own is not taken, so a wrong velocity cannot move a changed pixel onto a match:
+ * - steady: the step there differs from this pixel's own velocity (from the frame before) by at most 0.05 px plus a
+ *   quarter of its own part, the change of a sway at about 1.2 Hz over a 30 fps frame (2 pi f / fps), since a surface
+ *   swaying at such a rate turns smoothly (the forward-backward rule of Sundaram, Brox and Keutzer 2010, `occludedAt`);
+ * - like its neighbours: its own part is within the same bound of the median of its 3 x 3 neighbours' own parts (a
+ *   swaying field is smooth; a vector set on one pixel alone is not the surface's);
+ * - the same surface: with both distances, the distance where it lands is within 5 percent of its own.
+ * The four-step iteration must settle within 0.05 px.
+ */
+function velocityLanding(
+  out: Float64Array,
+  x: number,
+  y: number,
+  motion: LookMotion,
+  velocity: LookMotion,
+  nextVelocity: LookMotion,
+  distance: LookDistance | undefined,
+  nextDistance: LookDistance | undefined,
+): boolean {
+  const { width, height } = motion,
+    i = y * width + x,
+    m = motion.data,
+    v = velocity.data,
+    nv = nextVelocity.data;
+  let fx = m[i * 2],
+    fy = m[i * 2 + 1],
+    moved = Infinity;
+  for (let step = 0; step < 4; step++) {
+    const qx = Math.min(width - 1, Math.max(0, Math.round(x + fx))),
+      qy = Math.min(height - 1, Math.max(0, Math.round(y + fy)));
+    const q = qy * width + qx,
+      nx = nv[q * 2],
+      ny = nv[q * 2 + 1];
+    moved = Math.hypot(nx - fx, ny - fy);
+    fx = nx;
+    fy = ny;
+  }
+  if (!(moved <= 0.05)) return false;
+  const ox = v[i * 2] - m[i * 2],
+    oy = v[i * 2 + 1] - m[i * 2 + 1],
+    bound = STEADY_ABSOLUTE + STEADY_RELATIVE * Math.hypot(ox, oy);
+  if (!(Math.hypot(fx - v[i * 2], fy - v[i * 2 + 1]) <= bound)) return false;
+  const xs: number[] = [],
+    ys: number[] = [];
+  for (let dy = -1; dy <= 1; dy++)
+    for (let dx = -1; dx <= 1; dx++) {
+      const nx = x + dx,
+        ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= width || ny >= height || (dx === 0 && dy === 0)) continue;
+      const j = ny * width + nx;
+      xs.push(v[j * 2] - m[j * 2]);
+      ys.push(v[j * 2 + 1] - m[j * 2 + 1]);
+    }
+  const median = (list: number[]) => {
+    list.sort((p, q) => p - q);
+    const h = list.length >> 1;
+    return list.length % 2 ? list[h] : (list[h - 1] + list[h]) / 2;
+  };
+  if (!(Math.hypot(ox - median(xs), oy - median(ys)) <= bound)) return false;
+  const lx = x + fx,
+    ly = y + fy;
+  if (distance && nextDistance) {
+    const q =
+        Math.min(height - 1, Math.max(0, Math.round(ly))) * width + Math.min(width - 1, Math.max(0, Math.round(lx))),
+      d = distance.data[i];
+    if (!(Math.abs(nextDistance.data[q] - d) <= SAME_SURFACE * d)) return false;
+  }
+  out[0] = lx;
+  out[1] = ly;
+  return true;
 }
 
 /**
