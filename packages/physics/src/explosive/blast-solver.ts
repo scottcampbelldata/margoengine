@@ -78,7 +78,8 @@ export interface BlastParams {
 /**
  * Words of a face in a structure's `'<id>:faces'` field (layout {@link FACE_LAYOUT}, f64): the body row it belongs to, its
  * centre (3), its outward unit normal (3), its area m^2, its envelope's id, the envelope's height H, its width W across the
- * blast and its depth along it, m. A row whose body row is below 0 or whose area is 0 is empty.
+ * blast and its depth along it, m. A row whose body row is below 0 is empty; one of area 0 loads nothing but marks its body
+ * as the structure's (an element shielded inside it), which then takes no free-air box load either.
  */
 export const FACE_WORDS = 12;
 /** The layout version of a faces field. */
@@ -354,7 +355,8 @@ export class BlastSolver implements Solver<BlastParams> {
       const words = new Float64Array((region.memory ?? host.memory).buffer, region.byteOffset, region.byteLength / 8);
       faceArrays.push(words);
       for (let f = 0; f + FACE_WORDS <= words.length; f += FACE_WORDS)
-        if (words[f]! >= 0 && words[f + 7]! > 0) faced.add(words[f]!);
+        // A row of no area still names a body of the structure (one shielded inside it): it takes no free-air box load.
+        if (words[f]! >= 0) faced.add(words[f]!);
     }
     const faceLoads = this.faceLoads
       ? new Float64Array(host.memory.buffer, this.faceLoads.byteOffset, this.faceLoads.byteLength / 8)

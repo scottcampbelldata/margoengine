@@ -303,3 +303,26 @@ test('a rigid body shields the one behind it and reflects onto the one in front'
   assert.ok(reflected.blast.counts.reflections > 0);
   assert.ok(reflected.body.linearVelocity[0] < alone, 'the echo pushes back on its rear');
 });
+
+test("an element shielded inside a structure, named by a row of no area, takes no free-air box load", () => {
+  // Two small bodies far behind the charge's line of sight of nothing: one named by the structure in a row of no area (an
+  // inner joist of a house), one not. The blast loads the second as a box in the free air, and leaves the first alone.
+  const run = (named) => {
+    const physics = new Physics(null, { gravity: zero, fixedTimestep: 1 / 60 }),
+      inner = physics.addBody(null, { position: [20, 0, 0], colliders: { shape: 'box', halfExtents: [0.5, 0.1, 2], mass: 50 } }),
+      rows = named ? [[inner.row, 20, 0, 0, 0, 1, 0, 0, 0, 6, 10, 8]] : [[-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0]],
+      writer = new FacesWriter('house', rows),
+      source = new ExplosionSolver('charge'),
+      blast = new BlastSolver(source.explosionsField, 'blast', { faces: writer.field }),
+      world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity: zero })
+        .add(new RigidSolver(), { physics })
+        .add(source, { charges: [charge] })
+        .add(writer, {})
+        .add(blast, { physics, groundHeight: null })
+        .couple(['blast', 'rigid'], 'staggered');
+    world.advance(30);
+    return Math.hypot(...inner.linearVelocity);
+  };
+  assert.ok(run(false) > 0.01, 'unnamed, it is pushed as a box in the free air');
+  assert.equal(run(true), 0, "named by the structure's row of no area, it takes nothing");
+});
