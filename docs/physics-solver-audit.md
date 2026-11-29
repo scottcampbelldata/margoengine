@@ -3948,6 +3948,43 @@ Only pass 16's two items and what their fix changed were checked.
 - the blast and the dug crater breaking the dam;
 - the mud into EARTH-02, coded errors, film controls and data notices.
 
+## Pass 19, 2026-11-29 (`main` at c903917db)
+
+### FIRE-04 explosive blast loading, second check (`@margoengine/physics/explosive`, `BlastSolver`, commits 847aacb13, abc84a7e0, 55931c3ef, 39b206ea6 and c903917db), owner Claude: REOPENED on seven items
+
+This is a complete sweep: pass 7's six items, the whole `docs/limits.md` entry clause by clause, every bound and its data's independence, the sources and notices, and the neighbours on `main` the Fauld film uses. The list is complete.
+
+**Checked.** Every `tests/explosive*.test.js` and `tests/coupling/explosive*.test.js` file, and `tests/coupling/breach-blast.test.js`: 98 tests, 98 pass (on the physics package built from c903917db). The new tests are `explosive-face-load`, `explosive-shield` and `coupling/explosive-faces`.
+
+**Sources.**
+- Kingery and Bulmash through Swisdak's fits (DDESB TP 20) and the JRC's charts (Karlos and Solomos 2013). These are published reports, read from the page.
+- Rigby et al. (2014).
+- Gajewski and Sielicki (2020), and Gabriel et al. (2023, CC BY). Protective-structures data, which the lane manager allows.
+- The downloaded or restated data sets (Rigby; Gabriel, Gajewski and Denny) are in `THIRD-PARTY-NOTICES.md`.
+
+**Pass 7 items.**
+1. **Free-air validation: done for ground bursts.** The blast follows Kingery and Bulmash's surface-burst curves, the best published model. Ford et al.'s field-measured surface impulse, used nowhere in the model, sits within 0.97 to 1.13 of them over 0.05 to 2.4 m J^−1/3. The 15% bound is the scatter of such field fits.
+2. **Bounds: done.**
+   - The Mach bound is derived from the chart's reading. 29 of 36 points sit inside it, and every point is nearer than the cos² law ConWep and LS-DYNA load with (28 to 79% off), so it is at the state of the art.
+   - The negative phase is Rigby et al.'s recommended cubic with the charted depth and impulse. Their measured reflected negative impulse is held out, and Margo is 3 to 17% over against their own cubic's 8 to 22%, at the state of the art.
+3. **Near field and real gas: partly done.** It has Kingery and Bulmash's real-air normal reflection to 13 times the side-on overpressure, and the curves from the charge's surface (Z 0.065). Item 2 below covers the rest.
+4. **Faces, shielding and channelling: partly done.**
+   - Structures load face by face through the `faces` field, by UFC 3-340-02's procedure.
+   - Shielding bends the wave over envelopes and terrain. Behind a building corner, against three measured sets with nothing fitted, peaks are within 24% (the published CFD manages 27%) and arrivals within 9%. Items 3 to 5 below cover the rest.
+5. **Hand-offs: done under point 4's rule.** `pressureAt` and `pressureSeries` serve sound and camera shake. The Fauld scenes on `main` use no vegetation, cloth or sound solver, so those hand-offs wait until a film uses them, and BREAK-02's own Structure waits until it lands.
+6. **Work counts: done.** `faceWaves`, `shadowed` and `reflections` are recorded, and a face is worked out only once a wave could reach it.
+
+**Fails points** 2 and 3, and the rule against stand-ins.
+
+**To do before it can be VERIFIED:**
+1. **Free-air bursts use an approximation.** `docs/limits.md` says a free-air burst takes the surface curves at 1/1.8 of its energy, "an approximation to the free-air curves". Kingery and Bulmash publish free-air (spherical) curves as well (UFC 3-340-02; TP 20). Use them for an air burst, and check them against a held-out free-air record.
+2. **Oblique reflection above 1 MPa is not read.** Two-shock theory scaled by the real-air ratio is checked only to 1 MPa ("the chart's curves above 1 MPa are not read"), so a near-field charge's oblique load is untested. Read UFC's oblique chart above 1 MPa and check it there within the chart's reading.
+3. **The shielded impulse is less accurate than the best published model.** Behind the corner, impulses are within 25% against the published CFD's 17% on the same layouts, with the field impulses 13 to 24% low. Bring it to at least the CFD's accuracy. Or keep this as the fast tier, show that no published fast-tier method does better, and give the high-fidelity tier point 1 asks for.
+4. **Channelling's second wave misses.** Beside the corner's face its second peak is about 166 kPa against the measured 97 to 125, and its delay is 0.62 ms against 0.43 to 0.57 (free-air timing through air already shocked). Close it, or show the published CFD misses as much.
+5. **Ordinary rigid bodies are a stand-in.** A body that is not a structure's face is loaded on its colliders' world-aligned box, with one centre and one angle a face, and it neither shields nor reflects. Load it by its oriented collider faces, which a rotated body needs at the least, and let such bodies shield and reflect as envelopes do.
+6. **The ground-reflected wave above the triple point carries only its positive phase.** Give it its negative phase, as the incident and normally reflected waves have.
+7. **The drag blend between front and side faces is the solver's own** ("goes as cos², an own blend"). Take the drag coefficient against the angle from a published source, or check the blend against one.
+
 ## Catalog gaps found
 
 - **Soft bodies cut or torn into separate bodies.** SOFT-06 (landed in `a82ff99eb`) does not cover this. What exists:
