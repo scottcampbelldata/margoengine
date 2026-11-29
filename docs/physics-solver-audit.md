@@ -1642,6 +1642,25 @@ Superhelices, calibrated moving clumps and horse bundles, guide interpolation, p
 
 ### SOFT-04 volumetric solids (landed a0de32ed1b): REOPENED
 
+- **2026-11-29, point 2, the cells' Prony series against the same bounce (Claude laptop): built, not yet passing.**
+  - Built (43acd065a8): `CellMaterial.relaxation` takes 1 to 16 {strength, time}, every term relaxing the same
+    isochoric stress (Simo 1987, eq. 3.11; Holzapfel 1996); one term steps bit for bit as before
+    (`packages/physics/tests/soft-cells-prony.test.js`).
+  - Terms from the DMA alone: the paper's 40-term series, WLF-shifted, refitted per temperature to at most 16 terms
+    (non-negative least squares on G' and G'' over 0.01 to 100 / tc, or merging neighbours; both within 2 to 5% of
+    the 40 terms' G* over that band). In the lumped viscoelastic Hertz impact (Lee and Radok 1960) the refitted terms
+    give the 40 terms' restitution to 1e-3 (88.5 C: 0.199 against 0.199), so the reduction is not the gap.
+  - The kernel's ball (8 across, steps of 1 microsecond, 4 iterations): 62.3 C 0.836 (their FE 0.833), 113.9 C 0.783
+    (FE 0.772) — the rubbery side the one term missed is closed — but 78.1 C 0.513 (FE 0.461, measured 0.232) and
+    88.5 C 0.297 (FE 0.229, measured 0.204): above their model by 0.05 to 0.07 near the glass transition, so the
+    worst point (78.1 C, 0.281 off) is past their worst (0.248). Not the solve: 12 iterations give 0.296 and steps of
+    0.5 microsecond 0.287 at 88.5 C.
+  - The cause found so far is the mesh: at 88.5 C the bounce rises with refinement, 0.259 (6 across), 0.297 (8), 0.310
+    (11), away from their model, while the contact radius at peak force (about 2.8 mm) is about one cell even at 11
+    across. The one-term result at 8 across was level with their model partly because that mesh is unconverged in the
+    same direction. A ball costs 2.5 to 9 minutes on one thread at 8 to 11 across, so a converged uniform mesh is out
+    of reach of a 5-minute test; a mesh graded toward the contact (fine cells under the ball, coarse above) is the next
+    step, then all 20 balls on threads in named cases of under 5 minutes. Point 2 stays open.
 - **2026-11-29, point 2, the cells' one-term arm against a measured bounce (Claude laptop): level, not past.**
   - Data: Diani, Gilormini and Agbobada (2014), a 25 mm acrylate ball dropped at 4 m/s on granite, 20 measured
     restitutions from 20 to 193 C, the material's 40-term Prony series (Tref 64 C) and WLF shift from DMA alone, and

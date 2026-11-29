@@ -115,6 +115,8 @@ psi(J^-2/3 I1, J^-4/3 I2, 1), and its overstress follows S_iso = J^-2/3 DEV[S~],
 second Piola-Kirchhoff stress, so the bulk stays elastic; its potential adds H : C / 2, whose block at a corner is
 (g . H g) I, kept where positive, and the step is line-searched. Treloar's data is the membrane's file (`tests/data/treloar-1944.json`,
 already in `THIRD-PARTY-NOTICES.md`). No other engine's source was read.
+The arm on cells is checked against a measured bounce from J. Diani, P. Gilormini and G. Agbobada (2014), "Experimental study and numerical simulation of the vertical bounce of a polymer ball over a wide temperature range", Journal of Materials Science 49(5), 2154-2163, https://doi.org/10.1007/s10853-013-7908-2 (author version https://hal.science/hal-00929914): its DMA Prony series, WLF shift and measured restitutions. The one-term match at the impact's frequency, and the half-sine pulse that sets it, are Margo's own. The lumped check of one term against the series is the viscoelastic Hertz contact of E. H. Lee and J. R. M. Radok (1960), "The contact problem for viscoelastic bodies", Journal of Applied Mechanics 27(3), 438-444, https://doi.org/10.1115/1.3644020. Only the papers were read.
+A Prony series on cells (an array of terms) follows Simo (1987, eq. 3.11) in Holzapfel's (1996) form: every term relaxes the same S_iso, so the step's potential needs only sum a_i and H = sum (b_i Q_i - a_i S_iso), and each Q_i advances on its own; the terms for Diani's ball are their DMA series reduced by non-negative least squares on G' and G'' (Lawson and Hanson, Solving Least Squares Problems, 1974), checked in the lumped impact of Lee and Radok (1960).
 
 ### Bodies of cells on threads (P8, SOFT-04 and SOFT-06, point 6, 2026-11-29)
 
