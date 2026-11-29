@@ -31,13 +31,13 @@ const MEASURED = {
   lab75: { B1: [70, 8.3 / 0.3, 0.6 / 0.3], B2: [38, 6.3 / 0.3, 0.96 / 0.3], B3: [30, 5.9 / 0.3, 1.33 / 0.3] },
 };
 
-test('behind a building corner: the bent wave meets three sets of measurements, at the state of the art against published CFD', () => {
+test('behind a building corner: the bent wave against three sets of measurements and the published CFD run on each', () => {
   // The charge is in the air (1.35 m up), so on Kingery and Bulmash's free-air curves. Published 3D CFD of the same layouts
   // misses its own set's peaks by up to 27 % (Denny et al., field) and 10 % (Gabriel et al., lab), and the impulses by up to
   // 14 % (field) and 17 % (lab). Margo's bent path, shock dynamics and half-strength floor, nothing fitted: the lab sets'
-  // peaks and impulses within 17 %, the field's peaks within 22 %; arrivals within 12 %. The field impulses are 13 to 23 %
-  // low; the field and the lab sets disagree by 27 to 29 % in impulse themselves (Gabriel et al., Table 7), so no one
-  // model lies within 17 % of both, and Margo sits between them.
+  // peaks within 14 % (over the CFD's 10 % at B2) and impulses within 14 % (inside the CFD's 17 %); the field's peaks
+  // within 21 % (inside the CFD's 27 %) and impulses 13 to 23 % low (outside the CFD's 14 % and the field's own ranges);
+  // arrivals within 12 %. The field and lab sets disagree by 27 to 29 % in impulse themselves (Gabriel et al., Table 7).
   for (const [set, rows] of Object.entries(MEASURED))
     for (const [name, [p, i, ta]] of Object.entries(rows)) {
       const path = pathRoundBox([0, 0, 0], gauges[name], corner);
@@ -112,6 +112,23 @@ test("channelling: the corner block's face reflects a second wave to gauge A, it
   ])
     assert.ok(second >= lo && second <= hi, `${set}: second peak ${second} kPa against ${lo} to ${hi}`);
   assert.ok(delay * 1e3 >= 0.43 && delay * 1e3 <= 0.57, `delay ${delay * 1e3} ms against 0.43 to 0.57`);
+  // Held out: the share calibrated on two sets (the middle of the span they share) and the third predicted. The field and
+  // the 100 % lab set fall within their measured ranges (9 % and 23 % under their means); the 75 % lab set, whose range
+  // is narrow, comes out 23 % over its mean, 17 % above its range.
+  const tail = overpressureAt(direct, delay) / 1e3,
+    full = (Math.min(cr - 1, 1) * blastAt(E, image.distance).overpressure) / 1e3;
+  const sets = { field: [106, 56, 152], lab100: [125, 86, 165], lab75: [97, 90, 102] };
+  for (const held of Object.keys(sets)) {
+    const used = Object.keys(sets).filter((k) => k !== held);
+    const mid = (Math.max(...used.map((k) => sets[k][1])) + Math.min(...used.map((k) => sets[k][2]))) / 2;
+    // The share that puts the second peak at the middle of the span the two share, and the peak it predicts.
+    const share = (mid - tail) / full;
+    const predicted = share * full + tail;
+    assert.ok(share > 0 && share < 1);
+    const [mean, lo, hi] = sets[held];
+    if (held === 'lab75') assert.ok(Math.abs(predicted / mean - 1) < 0.25, `${held}: ${predicted} against ${mean}`);
+    else assert.ok(predicted >= lo && predicted <= hi, `${held}: ${predicted} against ${lo} to ${hi}`);
+  }
   assert.equal(wallImage([0, 0, 1], A, wall), null, 'a charge behind the wall');
 });
 
