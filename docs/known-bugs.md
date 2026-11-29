@@ -660,6 +660,19 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   only on the BiDi Firefox route). The editor-pass check passed in Firefox with the swap on lane D's build; the other
   fill-using suites are rerun with the KB5076 chunk follow-up.
 
+### Fixed 2026-11-29: the ui browser check's site demo got no Enter on Firefox after the check tabbed out of the page (KB-FF-TABOUT1, ui; found by KB5076)
+
+- **Repro:** native Firefox 161.0, `ui/test:browser`: "page.waitForFunction: Timeout 120000ms exceeded" waiting for
+  the demo's `play` screen after Enter on the focused Play button.
+- **Cause:** the input test checks that Tab past the last widget leaves the page. In a headful Firefox that puts focus
+  in the browser's toolbar, and nothing over WebDriver BiDi brings it back (measured: `bringToFront`,
+  `window.focus()`, a locator focus, a real click and Shift+Tab all leave `document.hasFocus()` false). The demo was
+  then opened in the same page: its button took the DOM focus and got Enter's keydown and keypress, but a page
+  without focus gets no click from Enter. The ui package was right: the demo passes in a fresh browser.
+- **Fix:** packages/ui/tests/ui-browser.mjs opens the site demo in a browser of its own, keeping the page errors.
+- **Regression:** packages/ui/tests/ui-browser.mjs passes on native Firefox 161.0 (fails before the fix) and on
+  Chromium, 16 checks each.
+
 ### Fixed 2026-11-29: the splats GPU check ran Firefox out of device memory after 64 engines (KB-FF-DEVICES1, splats; found by KB5076)
 
 - **Repro:** native Firefox 161.0, `splats/test:gpu`: "OperationError: Not enough memory left" at the first capture

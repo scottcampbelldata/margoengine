@@ -12,14 +12,19 @@ import { openBrowser } from '../../../scripts/browser.js';
 // The dev server serves the repository root, whichever folder `npm run test:browser` starts in.
 process.chdir(fileURLToPath(new URL('../../..', import.meta.url)));
 
-const context = await openBrowser({ startPath: '/packages/ui/tests/ui.html', port: 5251 });
-const { page, hardware } = context;
 const errors = [];
-page.on('pageerror', (e) => errors.push(e.message));
-page.on('console', (m) => {
-  if (m.type() === 'error') errors.push(m.text());
-});
-page.setDefaultTimeout(120_000);
+let context, page;
+const open = async (startPath) => {
+  context = await openBrowser({ startPath, port: 5251 });
+  page = context.page;
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
+  page.setDefaultTimeout(120_000);
+};
+await open('/packages/ui/tests/ui.html');
+const { hardware } = context;
 try {
   await page.waitForFunction(() => typeof window.runUiTests === 'function');
   const report = await page.evaluate(() => window.runUiTests());
@@ -66,8 +71,12 @@ try {
   assert.equal(after.clicks, 2);
   report.checks.push('Tab past the last widget leaves the UI so the keyboard is never trapped');
   assert.deepEqual(errors, []);
-  // The site demo: the title menu with the keyboard, then play, take damage with a game key, and pause.
-  await page.goto(new URL('/examples/ui-game.html', page.url()).href);
+  // The site demo: the title menu with the keyboard, then play, take damage with a game key, and pause. It opens in a
+  // browser of its own: the Tab past the last widget above leaves the page, and in a headful Firefox
+  // (MARGO_BROWSER=firefox-native) that puts focus in the browser's toolbar for the rest of the session, where no
+  // WebDriver input brings it back, so the page had no focus and Enter pressed no button (KB-FF-TABOUT1).
+  await context.close();
+  await open('/examples/ui-game.html');
   await page.waitForFunction(() => document.querySelector('#viewport')?.dataset.ready === 'true', null, {
     timeout: 120_000,
   });
