@@ -3874,6 +3874,38 @@ Only pass 15's one item and what its fix changed were checked.
 - **Point 4:** coupled to the wake, hull, pack ice, AERO-02 sail, planing and rowing neighbours, each with a coupling test.
 - **The rest:** coded errors, work counts, film controls (speed, heading and track orders) and an up-to-date catalog row.
 
+## Pass 18, 2026-11-29 (`main` at bb5e6d592)
+
+VERIFIED 1. HYDRO-05 is the third row to be VERIFIED.
+
+### HYDRO-05 dam and levee breach (`@margoengine/physics/breach`, commit 8aafec7c9, marked in bb5e6d592), owner Claude: VERIFIED (8aafec7c9, 2026-11-29)
+
+Only pass 16's two items and what their fix changed were checked.
+
+**Checked.** `tests/breach.test.js`, `tests/coupling/breach*.test.js`, `tests/granular-entrainment.test.js`, `tests/runoff.test.js`, and the coupling runoff and crater tests: 52 tests, 52 pass (on the physics package built from bb5e6d592).
+
+**The two items, done.**
+1. **IMPACT field test 1-02 is now tested** (Rossvatn, 2002; Hassan and Morris 2008, FLOODsite T04-08-04).
+   - **Inputs:** its jet-tested erodibility, 1.42 cm³/(N s) (USBR DSO-2017-02; the 17.68 some sources give was fitted to the test), and the observed inflow.
+   - **Breakthrough:** at 15,190 s against about 15,000 s measured, within the 40 minutes by which SIMBA's first run missed.
+   - **Final width:** 21.6 m against the measured 21.2 m. That is nearer than the published predictions from the same kind of input: HR BREACH from the same erodibility, about 10 m, and SIMBA's first run, about 29 m. Runs with k_d fitted to the test are rightly excluded.
+   - **Peak:** it is mostly the released inflow, so it is reported, not judged.
+2. **The held-out set is shown to be held out.**
+   - Froehlich's 2008 table is not openly published. HR Wallingford's HRPP770 (West, Morris and Hassan 2018, section 4.4) names Big Bay and Lake Delhi as used by none of the relations it compares, Froehlich 2008 among them, and Lake Delhi failed in 2010.
+   - Taum Sauk, Banqiao and Shimantan are dropped, as nothing open shows them absent.
+   - On the two, routed through their measured breaches: rms 0.14 log cycles, with a mean of +0.13 within Wahl's standard error over √2. That beats Froehlich's 2016b (0.34) and 1995b (0.23) relations.
+   - With Froehlich's 2008 breach predicted: 0.16 against 0.23.
+
+**Notices.** `THIRD-PARTY-NOTICES.md` and `docs/limits.md` are updated to match.
+
+**Against the standard.** Every item of passes 8 and 16 is closed:
+- held-out validation at least as accurate as the best published models, with derived bounds;
+- the in-sample bias at the state of the art;
+- erosion by WinDAM's stages, with USDA-ARS test 1 by the lane manager's ruling and test 2 holding;
+- the outflow's momentum across the breach;
+- the blast and the dug crater breaking the dam;
+- the mud into EARTH-02, coded errors, film controls and data notices.
+
 ## Catalog gaps found
 
 - **Soft bodies cut or torn into separate bodies.** SOFT-06 (landed in `a82ff99eb`) does not cover this. What exists:
