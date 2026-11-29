@@ -22952,7 +22952,7 @@ portrait's distance, so a cut drew a hard cap at the hairline and stubble as bri
 ## Sparse morph targets from file to GPU (`@margoengine/gltf` `sparseAccessor`, `@margoengine/animation` morph pass, 2026-11-29)
 
 A Character Creator head carries 395 morph targets over 230,909 welded vertices, of which a target moves a few
-thousand. Read dense, its deltas are 4.4 GB; read as the file stores them, about 200 MB.
+thousand. Read dense, its body's deltas alone are 4.4 GB (6.4 GiB over all 24 morphed primitives); kept sparse, 226 MiB.
 
 - Reading: Khronos Group, "glTF 2.0 Specification", section 3.6.2.3 (sparse accessors: strictly increasing indices,
   values tightly packed, an accessor without a bufferView starting as zeros), 2021,

@@ -1,3 +1,15 @@
+### Section 5 evidence: sparse morph tables in the batched deformation pass (2026-11-29)
+
+`@margoengine/animation` GPU maths: each slot's morph data is a by-vertex sparse table (`morph-table.ts`), and the
+batched shader walks a vertex's entries in target order in place of every target (`shader.ts`, binding 2 now
+`array<vec4u>`, slot word 9 the entry size in vec4s). Dense and sparse add the same products in the same order (an
+absent target adds zero), so the output bits are unchanged. Evidence: `scripts/animation-batched-deformation-tests.js`
+(bit for bit against the dense per-primitive shader, MorphStressTest and its copies, skinned and morphed triangles, 8
+rounds) on an Intel Arc 140V, Chrome WebGPU over Direct3D 12; `packages/animation/tests/sparse-morph.test.js` (the
+table's float32 walk equals the dense walk bit for bit, with and without tangent targets, and the CPU pose). Memory on
+the CC old man: 6,574 MiB dense, 226 MiB sparse, largest table 115 MiB. Missing: other GPU vendors; the WebGL2 layer
+does not run this pass.
+
 ### Section 5 evidence: a free soft body keeps its momentum to float32 rounding (2026-11-29, KB-SOFT-F32MOMENTUM1)
 
 The soft kernel solves a free body (nothing touching or holding it in the step) in a frame of its own
@@ -8,6 +20,7 @@ up to 4e-2 at 100 m. After each piece the frame takes back in f64 what rounding 
 velocities (the projection onto the linear invariant). Evidence: `packages/physics/tests/soft-volume.test.js` (momentum
 from the centre of mass within float32 rounding, measured 3e-6 N s of 3; from the velocities the same at 0 and 100 m,
 1e-6 N s). Missing: a body in contact stays in the world's float32 frame; angular momentum has no frame.
+
 
 ### Section 5 evidence: nearly incompressible soft cells do not lock (2026-11-29, KB-SOFT-LOCKING1)
 

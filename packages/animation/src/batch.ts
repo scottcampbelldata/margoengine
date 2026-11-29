@@ -6,9 +6,9 @@ import { batchedDeformationShader, type SkinningMode } from './shader.js';
 
 declare const GPUBufferUsage: { STORAGE: number; VERTEX: number; COPY_DST: number; COPY_SRC: number };
 
-/** Element sizes in bytes: an 80-byte vertex, a 48-byte morph delta, a vec4u influence word, a weight, a matrix. */
+/** Element sizes in bytes: an 80-byte vertex, a vec4 of a morph table, a vec4u influence word, a weight, a matrix. */
 const VERTEX = 80,
-  MORPH = 48,
+  MORPH = 16,
   WORD = 16,
   WEIGHT = 4,
   MATRIX = 64,
@@ -58,6 +58,10 @@ export interface SlotSpec {
   count: number;
   /** Morph targets. */
   targets: number;
+  /** 32-bit words of the morph table (morph-table.ts), a multiple of 4; 0 without targets. */
+  morphWords: number;
+  /** Words per morph table entry: 8, or 12 with tangents. */
+  morphStride: number;
   /** Skin joints; 0 for a morph-only primitive. */
   joints: number;
   /** Eight influences per vertex (JOINTS_1/WEIGHTS_1) rather than four. */
@@ -68,7 +72,8 @@ export interface SlotSpec {
   asset: object;
   definition: object;
   skin: number | undefined;
-  deltas(): Float32Array;
+  /** The morph table's words; read once, when the first copy of the primitive is placed on a page. */
+  deltas(): Uint32Array;
   influences(): Uint32Array;
 }
 /** A placed primitive: where its inputs and its deformed output live. */
@@ -77,6 +82,8 @@ export interface Slot {
   readonly primitive: PBRPrimitive;
   readonly count: number;
   readonly targets: number;
+  /** Words per morph table entry. */
+  readonly morphStride: number;
   readonly joints: number;
   readonly extra: boolean;
   readonly mode?: SkinningMode;
@@ -200,7 +207,7 @@ export class DeformArena {
       const need = this.needs(spec);
       if (need.some((n, i) => n * [VERTEX, VERTEX, MORPH, WORD, WEIGHT, MATRIX][i] > this.limit))
         throw new RangeError(
-          'Animation buffer exceeds device limit; split the mesh or reduce vertices, joints and morph targets',
+          'Animation buffer exceeds device limit; load the model with a smaller maxPartVertices so the mesh splits, or reduce vertices, joints and morph targets',
         );
       const node = spec.joints ? spec.primitive.node : undefined,
         first = node && palettes.get(node)?.get(spec.skin);
@@ -356,14 +363,7 @@ export class DeformArena {
     return page.blocks.get(spec.asset)?.get(blockOwner(spec, kind))?.get(blockKey(spec, kind));
   }
   private needs(spec: SlotSpec): number[] {
-    return [
-      spec.count,
-      spec.count,
-      spec.count * spec.targets,
-      influenceSize(spec),
-      weightRegion(spec.targets),
-      spec.joints,
-    ];
+    return [spec.count, spec.count, spec.morphWords / 4, influenceSize(spec), weightRegion(spec.targets), spec.joints];
   }
   private fits(page: Page, pending: number[] | undefined, need: number[]): boolean {
     return page.pools.every((pool, i) => {
@@ -449,6 +449,7 @@ export class DeformArena {
       primitive: spec.primitive,
       count: spec.count,
       targets: spec.targets,
+      morphStride: spec.morphStride,
       joints: spec.joints,
       extra: spec.extra,
       mode: spec.mode,
@@ -456,7 +457,7 @@ export class DeformArena {
       output: allocate(page.output, spec.count),
       weights: allocate(page.weights, weightRegion(spec.targets)),
       bones: bones ? (bones.refs!++, bones) : Object.assign(allocate(page.bones, spec.joints), { refs: 1 }),
-      morphs: shared(page.morphs, 'm', spec.count * spec.targets, spec.deltas),
+      morphs: shared(page.morphs, 'm', spec.morphWords / 4, spec.deltas),
       influences: shared(page.influences, 'i', influenceSize(spec), spec.influences),
       index: -1,
     };
@@ -495,6 +496,7 @@ export class DeformArena {
           slot.bones.offset,
           slot.joints,
           slot.influences?.range.offset ?? 0,
+          slot.morphStride / 4,
         ],
         index++ * (SLOT / 4),
       );

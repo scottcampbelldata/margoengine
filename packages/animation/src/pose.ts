@@ -2,10 +2,11 @@
 // and normals only, so a synchronous CPU query tests the pose the GPU pass draws: a GPU buffer cannot be read back
 // synchronously.
 import type { SkinningMode } from './shader.js';
+import type { MorphTable } from './morph-table.js';
 
 /**
- * Writes the pose of `bind` (20 floats per vertex) into `out`. Morph targets are added first: `deltas` holds 12 floats
- * per vertex and target (position at 0, normal at 4) and `weights` one value per target. Then comes the weighted blend
+ * Writes the pose of `bind` (20 floats per vertex) into `out`. Morph targets are added first: `deltas` is the primitive's sparse
+ * table (morph-table.ts), walked in target order as the shader walks it, and `weights` holds one value per target. Then comes the weighted blend
  * of `palette` (16 floats per bone) by `influences`: `words` per vertex, four joint indices then four float weights,
  * twice for eight influences. Everything but position and normal is copied from `bind`. With a skinning `mode`, its
  * `blend` moves each vertex instead, with `palette` encoded for it; a mode with `share` reads each vertex's share from
@@ -15,7 +16,7 @@ import type { SkinningMode } from './shader.js';
 export function poseVertices(
   bind: Float32Array,
   out: Float32Array,
-  deltas: Float32Array,
+  deltas: MorphTable,
   weights: ArrayLike<number>,
   influences: Uint32Array,
   words: number,
@@ -27,7 +28,8 @@ export function poseVertices(
     ids: number[] = [],
     amounts: number[] = [],
     count = bind.length / 20,
-    targets = count ? deltas.length / (count * 12) : 0,
+    { words: rowWords, floats, header, stride } = deltas,
+    tabled = deltas.count === count,
     shares = new Float32Array(influences.buffer, influences.byteOffset, influences.length),
     dataWords = mode?.vertexData ? 4 : 0,
     joined = words - dataWords,
@@ -40,15 +42,15 @@ export function poseVertices(
       nx = bind[o + 4],
       ny = bind[o + 5],
       nz = bind[o + 6];
-    for (let t = 0; t < targets; t++) {
-      const w = weights[t],
-        d = (t * count + i) * 12;
-      x += deltas[d] * w;
-      y += deltas[d + 1] * w;
-      z += deltas[d + 2] * w;
-      nx += deltas[d + 4] * w;
-      ny += deltas[d + 5] * w;
-      nz += deltas[d + 6] * w;
+    for (let e = tabled ? rowWords[i] : 0, end = tabled ? rowWords[i + 1] : 0; e < end; e++) {
+      const d = header + e * stride,
+        w = weights[rowWords[d + 3]];
+      x += floats[d] * w;
+      y += floats[d + 1] * w;
+      z += floats[d + 2] * w;
+      nx += floats[d + 4] * w;
+      ny += floats[d + 5] * w;
+      nz += floats[d + 6] * w;
     }
     if (influences.length && blend) {
       ids.length = amounts.length = 0;

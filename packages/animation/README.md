@@ -509,6 +509,37 @@ drives are overwritten every frame, so `setMorph` has no effect on them, and `pr
 follow them. `scripts/animation-morph-gpu-tests.js` reads the weights back on real WebGPU and matches `sampleTrack`
 within 1e-5 on 70 copies, looping and held.
 
+## Large faces: sparse morph targets
+
+Morph deltas stay sparse from the file to the GPU. Each deformed primitive keeps a table by vertex (compressed sparse
+row): one row pointer per vertex, then only the (vertex, target) pairs a target moves, in target order, each 32 bytes
+(48 with tangent targets). The deformation pass walks a vertex's own entries, so a Character Creator head with 395
+expression targets costs what its targets move, not vertices times targets. The sum is the dense one term for term (a
+target that does not move a vertex adds zero), so the output is the same bits: `scripts/animation-batched-deformation-tests.js`
+checks it against the dense per-primitive shader on real WebGPU, and the synchronous CPU pose reads the same table.
+
+| Measured on the CC old man (230,909 welded body vertices, 395 targets; 24 morphed primitives) | GPU morph data |
+| --- | --- |
+| Dense, 48 bytes per vertex and target (before) | 6,574 MiB, refused at setup |
+| Sparse table (now) | 226 MiB; the largest primitive's table 115 MiB, under the default 128 MiB storage binding |
+
+Nothing to set. The deltas are read with `asset.sparseAccessor` (`@margoengine/gltf`) and nothing dense is kept on the
+CPU. A primitive whose own table passes the device's storage-binding limit is refused with "Animation buffer exceeds
+device limit"; load it with a smaller `maxPartVertices` so it splits into parts, each with its own table.
+
+```ts
+import {Engine} from 'margoengine/core';
+import {loadGLTF} from 'margoengine/gltf/pbr';
+import {Animation} from 'margoengine/animation';
+
+const engine = await Engine.create(document.querySelector<HTMLCanvasElement>('canvas')!);
+const head = await loadGLTF(engine, '/models/head.glb', {maxPartVertices: 65536}); // parts only if a table is too big
+const animation = Animation.attach(head);
+const face = head.primitives.find((p) => p.targetNames.includes('Eye_Blink_L'))!;
+animation.setMorph(face.nodeIndex, face.targetNames.indexOf('Eye_Blink_L'), 1);
+engine.start();
+```
+
 ## Animation LOD (`@margoengine/animation/lod`)
 
 `AnimationLOD` updates each character as often as its distance and visibility call for, so a big crowd spends its CPU

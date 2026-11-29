@@ -5,6 +5,7 @@ import { hiddenInTree } from '../../shared/visibility.js';
 import { vertexValues } from '../../shared/vertex-map.js';
 import { clearPoseSource, setPoseSource, type PoseSource, type PrimitivePose } from '../../shared/pose-source.js';
 import { poseVertices } from './pose.js';
+import { morphTable, morphHeader, type MorphTable } from './morph-table.js';
 import type { PBRModel, PBRPrimitive, PBRDeformationContext } from '@margoengine/gltf/pbr';
 import type { Engine, EnginePlugin, FrameGraph, PassContext } from '@margoengine/core/extension';
 import { invertMatrixStable } from '@margoengine/math/mat4';
@@ -131,7 +132,7 @@ interface Deformation {
    * setup live on the GPU only, so a model that is never picked synchronously keeps none.
    */
   influences: () => Uint32Array;
-  deltas: () => Float32Array;
+  deltas: () => MorphTable;
   /** The CPU pose registered for synchronous queries (shared/pose-source.js), and what it last evaluated. */
   pose?: PoseSource;
   posed?: {
@@ -139,7 +140,7 @@ interface Deformation {
     revision: number;
     bind: Float32Array;
     influences: Uint32Array;
-    deltas: Float32Array;
+    deltas: MorphTable;
     palette: Float32Array;
     /** `palette` encoded by the skinning mode, when there is one. */
     encoded: Float32Array;
@@ -284,7 +285,15 @@ function modeVertexData(
   return data[Math.max(at, 0)];
 }
 const noInfluences = () => new Uint32Array(0);
-const noDeltas = () => noBinds;
+const noTable: MorphTable = {
+    count: 0,
+    targets: 0,
+    stride: 8,
+    header: morphHeader(0),
+    words: new Uint32Array(morphHeader(0)),
+    floats: new Float32Array(morphHeader(0)),
+  },
+  noDeltas = () => noTable;
 /** `a` times the 4x4 matrix at `b[at..at + 16]` into `out`: multiplyMatrices' arithmetic, in its order, with an offset. */
 function multiplyAt(a: ArrayLike<number>, b: Float32Array, at: number, out: Float32Array): void {
   for (let c = 0; c < 4; c++)
@@ -370,23 +379,32 @@ const emptyCache = (): DispatchCache => ({ owners: [], version: -1, dispatches: 
 const slotsOf = (owner: object): readonly Slot[] => (owner as Animation)['slots'];
 const deformGroups = new WeakMap<FrameGraph, DeformGroup>();
 const morphAttributes = ['POSITION', 'NORMAL', 'TANGENT'] as const;
-/** A primitive's morph deltas, 12 floats per vertex and target (position, normal, tangent at 0, 4, 8). */
+/**
+ * A primitive's morph deltas as a sparse table (morph-table.ts), read through `sparseAccessor` so no target is ever
+ * dense: a 395-target head's body is 4.4 GB dense and 0.2 GB sparse.
+ */
 function morphDeltas(
   asset: PBRModel['asset'],
   targets: ReturnType<typeof morphDefinition>['targets'],
   count: number,
+  sourceCount: number,
+  stride: 8 | 12,
   vertexMap?: Uint32Array,
-): Float32Array {
-  const deltas = new Float32Array(count * targets.length * 12);
-  targets.forEach((target, t) =>
-    morphAttributes.forEach((name, k) => {
-      if (target[name] === undefined) return;
-      const data = vertexValues(asset.accessor(target[name], 'VEC3'), 3, vertexMap);
-      for (let i = 0; i < count; i++) deltas.set(data.subarray(i * 3, i * 3 + 3), (t * count + i) * 12 + k * 4);
-    }),
+): MorphTable {
+  return morphTable(
+    targets.map((target) =>
+      morphAttributes.map((name) =>
+        target[name] === undefined ? undefined : asset.sparseAccessor(target[name], 'VEC3'),
+      ),
+    ),
+    count,
+    sourceCount,
+    stride,
+    vertexMap,
   );
-  return deltas;
 }
+/** Words of each primitive's morph table, by the definition or part it is made from, so copies build it once. */
+const morphWords = new WeakMap<object, number>();
 /** A deformation record; made outside setup's loop so it holds none of that loop's large temporaries. */
 function deformationRecord(p: PBRPrimitive): Deformation {
   return {
@@ -923,13 +941,21 @@ export class Animation implements EnginePlugin {
         vertexMap = p.part?.vertexMap,
         // Vertices of the file's primitive, which every per-vertex accessor of the definition has one element for.
         sourceCount = vertexMap ? asset.accessor(definition.attributes.POSITION, 'VEC3').length / 3 : count;
-      if (count * targets.length * 48 > this.device.limits.maxStorageBufferBindingSize)
-        throw new RangeError('Morph deltas exceed device limit; reduce the vertex or morph target count');
-      // Checked now; packed only for the first copy of the primitive placed on the device (the others share it).
+      // Checked now from the document (reading the deltas here would make them all); packed only for the first copy of
+      // the primitive placed on the device (the others share it).
       for (const target of targets)
-        for (const name of morphAttributes)
-          if (target[name] !== undefined && asset.accessor(target[name], 'VEC3').length !== sourceCount * 3)
+        for (const name of morphAttributes) {
+          const id = target[name],
+            def =
+              id === undefined
+                ? undefined
+                : (asset.doc.accessors?.[id as number] as {
+                    count?: unknown;
+                    type?: unknown;
+                  });
+          if (id !== undefined && (def?.type !== 'VEC3' || def.count !== sourceCount))
             throw new RangeError('Morph target count mismatch; every morph attribute needs one VEC3 per vertex');
+        }
       let inverseBind: Float32Array = noBinds,
         joints: number[] = [];
       const attributes = definition.attributes,
@@ -1004,7 +1030,18 @@ export class Animation implements EnginePlugin {
       }
       record.joints = joints;
       record.inverseBind = inverseBind;
-      if (targets.length) record.deltas = () => morphDeltas(asset, targets, count, vertexMap);
+      const entryWords = targets.some((target) => target.TANGENT !== undefined) ? 12 : 8,
+        morphOwner = vertexMap ?? p.definition;
+      let built: MorphTable | undefined;
+      if (targets.length) {
+        record.deltas = () => morphDeltas(asset, targets, count, sourceCount, entryWords, vertexMap);
+        // The table's size places the primitive; the first copy builds it once and hands it to the arena.
+        if (!morphWords.has(morphOwner)) {
+          built = record.deltas();
+          morphWords.set(morphOwner, built.words.length);
+        }
+      }
+      const tableWords = targets.length ? morphWords.get(morphOwner)! : 0;
       if (!joints.length) {
         record.palette = Float32Array.from(identity);
         record.paletteBits = new Uint32Array(record.palette.buffer);
@@ -1020,7 +1057,13 @@ export class Animation implements EnginePlugin {
         asset: this.model.asset,
         definition: p.definition,
         skin: skinId,
-        deltas: record.deltas,
+        morphWords: tableWords,
+        morphStride: entryWords,
+        deltas: () => {
+          const table = built ?? record.deltas();
+          built = undefined;
+          return table.words;
+        },
         influences: () => jointIds.subarray(0, joints.length ? count * stride : 0),
       });
     }

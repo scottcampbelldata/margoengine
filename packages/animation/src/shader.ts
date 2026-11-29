@@ -151,11 +151,12 @@ export function batchedDeformationShader(
 ): string {
   return /* wgsl */ `
 struct Vertex {position:vec4f,normal:vec4f,tangent:vec4f,uv:vec4f,color:vec4f}
-struct Morph {position:vec4f,normal:vec4f,tangent:vec4f}
-struct Slot {source:u32,output:u32,count:u32,targets:u32,morphs:u32,weights:u32,bones:u32,joints:u32,influences:u32,pad0:u32,pad1:u32,pad2:u32}
+struct Slot {source:u32,output:u32,count:u32,targets:u32,morphs:u32,weights:u32,bones:u32,joints:u32,influences:u32,entry:u32,pad1:u32,pad2:u32}
 @group(0) @binding(0) var<storage,read> source:array<Vertex>;
 @group(0) @binding(1) var<storage,read_write> output:array<Vertex>;
-@group(0) @binding(2) var<storage,read> morphs:array<Morph>;
+// Each slot's sparse morph table (morph-table.ts) from vec4 s.morphs: one u32 row pointer per vertex and the end, then
+// entries of s.entry vec4s (position delta and target bits, normal delta, tangent delta when s.entry is 3).
+@group(0) @binding(2) var<storage,read> morphs:array<vec4u>;
 @group(0) @binding(3) var<storage,read> weights:array<f32>;
 @group(0) @binding(4) var<storage,read> boneMatrices:array<mat4x4f>;
 @group(0) @binding(5) var<storage,read> influences:array<vec4u>;
@@ -168,9 +169,15 @@ ${skin.functions}
   let entry=work[item+1u];let s=slots[entry.x];let i=entry.y+lane;
   if(i>=s.count){return;}
   var v=source[s.source+i];
-  for(var morphIndex=0u;morphIndex<s.targets;morphIndex++) {
-    let m=morphs[s.morphs+morphIndex*s.count+i];let w=weights[s.weights+morphIndex];
-    v.position+=vec4f(m.position.xyz*w,0);v.normal+=vec4f(m.normal.xyz*w,0);v.tangent+=vec4f(m.tangent.xyz*w,0);
+  if(s.targets>0u) {
+    // The vertex's entries in target order: the same sum as every target's delta (a target that does not move the
+    // vertex adds a zero), so the same bits as a dense walk.
+    let entries=s.morphs+(s.count+4u)/4u;let first=morphs[s.morphs+i/4u][i%4u];let end=morphs[s.morphs+(i+1u)/4u][(i+1u)%4u];
+    for(var e=first;e<end;e++) {
+      let at=entries+e*s.entry;let p=morphs[at];let w=weights[s.weights+p.w];
+      v.position+=vec4f(bitcast<vec3f>(p.xyz)*w,0);v.normal+=vec4f(bitcast<vec3f>(morphs[at+1u].xyz)*w,0);
+      if(s.entry>2u){v.tangent+=vec4f(bitcast<vec3f>(morphs[at+2u].xyz)*w,0);}
+    }
   }
   if(s.joints>0u) {
     let at=s.influences+i*${(extra ? 4 : 2) + (data ? 1 : 0)}u;let joints=influences[at];let jointWeights=bitcast<vec4f>(influences[at+1u]);${
