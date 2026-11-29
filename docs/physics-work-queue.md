@@ -551,7 +551,7 @@ Film solvers are split so both sides finish them at once (Scott, 2026-11-26: "ge
 | LIFE-06 | Mass formations and cavalry charge | stand-in | Open | OPEN |
 | FLUID-01 | SPH, divergence-free (accurate mode) | physics/dfsph pressure workers, recoverable parcels and live flume | Codex | REOPENED (4/8 at f3a4bfebed, points 5–8, [evidence](physics-solver-audit.md#fluid-01-four-point-pass)) |
 | FLUID-02 | Position based fluids (fast mode) | none | Claude (laptop), on Scott's order, 2026-11-27 | REOPENED (see [physics-solver-audit.md](physics-solver-audit.md)), landed 14a5956173; P13 GPU path (`GPULiquid`, `@margoengine/water/liquid`) landed 2026-11-27 |
-| FLUID-04 | Eulerian smoke and gas | stand-in | Open | OPEN |
+| FLUID-04 | Eulerian smoke and gas | stand-in | Codex | BUILDING (codex/physics-fluid-04) |
 | HYDRO-03 | Sediment transport and channel morphodynamics | physics/sediment and water/shallow-surface | Codex | REOPENED (4/8 at 0991351637, points 5–8, [evidence](physics-solver-audit.md#hydro-03-four-point-pass)), prior landing db1950c88f |
 | ATMO-10 | Synoptic weather and moisture transport | stand-in | Codex | REOPENED (4/8 at 34145ff6d6, points 5–8, [evidence](physics-solver-audit.md#atmo-10-four-point-pass)), prior landing d19267aa1e |
 | EARTH-01 | MPM continuum | sparse MLS sand and snow, atomic bed and wake trials, voxel transfer and live snow release | Codex | REOPENED (4/8 at 34f4bb1ff7, points 5–8, [evidence](physics-solver-audit.md#earth-01-four-point-pass)) |
