@@ -18,6 +18,36 @@ export interface Air {
 
 export const BRICK: Medium;
 
+export interface BallisticsOptions {
+    readonly shots: readonly Shot[];
+    readonly capacity?: number;
+    readonly air?: Air;
+    readonly wind?: WindGrid;
+    readonly ground?: number;
+    readonly bodies?: boolean;
+}
+
+export type BallisticsParams = undefined | Record<string, never>;
+
+export class BallisticsSolver implements Solver<BallisticsParams> {
+    readonly id: string;
+    readonly shotsField: FieldDescriptor;
+    constructor(id?: string, options?: BallisticsOptions);
+    describe(): SolverDescription;
+    init(host: SolverHost, _params?: BallisticsParams): void;
+    fire(type: number, position: Vec3, velocity: Vec3): number;
+    fireGun(type: number, firing: MuzzleSpeed, muzzle: Vec3, direction: Vec3, gunVelocity?: Vec3): number;
+    track(type: number, body: number): number;
+    remove(serial: number): boolean;
+    shotRows(): Float64Array;
+    get work(): number;
+    step(context: StepContext, dt: number): void;
+    exportPorts(tick: number): readonly Port[];
+    importPorts(_tick: number): void;
+    stateRegions(): readonly Region[];
+    extraState(): readonly Region[];
+}
+
 export const CLAY: Medium;
 
 export interface DragLaw {
@@ -67,6 +97,10 @@ export interface Medium {
     readonly inertia: number;
 }
 
+export interface MuzzleSpeed {
+    readonly shotVelocity: number;
+}
+
 export const OAK: Medium;
 
 export const POPLAR: Medium;
@@ -94,6 +128,10 @@ export const SEA_WATER: Medium;
 
 export const SETTLED_EARTH: Medium;
 
+export const SHOT_LAYOUT = 1;
+
+export const SHOT_WORDS = 12;
+
 export const SPHERE_DRAG: DragLaw;
 
 export interface Shot {
@@ -118,6 +156,15 @@ export const WATER: Medium;
 
 export type Wind = (x: number, y: number, z: number, time: number, out: Float64Array) => void;
 
+export interface WindGrid {
+    readonly field: FieldDescriptor;
+    readonly cells: Vec3;
+    readonly origin: Vec3;
+    readonly spacing: Vec3;
+}
+
+export function airDrag(f: FlightModel, s: ArrayLike<number>, out: Float64Array): number;
+
 export function ballisticsError(message: string, code?: 'unsupported' | 'state'): MargoError;
 
 export function dragCoefficient(law: DragLaw, mach: number): number;
@@ -141,6 +188,90 @@ export function ricochetAngle(surface: Medium, shot: Shot, speed: number, gravit
 export function stepFlight(f: FlightModel, s: Float64Array, dt: number): number;
 
 // Not exported from this entry, but used by the exports above:
+
+type Cell = readonly [number, number, number];
+
+type Centring = 'cell' | 'face' | 'vertex' | 'particle';
+
+type ElementType = 'f32' | 'f64' | 'i32' | 'u32' | 'u8';
+
+type FieldAccess = 'read' | 'write' | 'accumulate';
+
+interface FieldDescriptor {
+    readonly name: string;
+    readonly kind: FieldKind;
+    readonly quantity: string;
+    readonly unit: string;
+    readonly centring: Centring;
+}
+
+type FieldKind = 'uniformGrid' | 'sparseGrid' | 'heightfield' | 'particleSet' | 'meshVertexSet' | 'surfaceSampleSet' | 'bodySet' | 'scalarSeries';
+
+interface FieldUse {
+    readonly field: FieldDescriptor;
+    readonly access: FieldAccess;
+    readonly optional?: boolean;
+}
+
+interface Port {
+    readonly field: string;
+    readonly region: Region;
+    readonly tick: number;
+    readonly cell: Cell;
+}
+
+type RateLevel = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
+
+interface Region {
+    readonly name: string;
+    readonly byteOffset: number;
+    readonly byteLength: number;
+    readonly type: ElementType;
+    readonly layout: number;
+    readonly memory?: WebAssembly.Memory;
+}
+
+interface Solver<Params = unknown> {
+    describe(): SolverDescription;
+    init(host: SolverHost, params: Params): void;
+    step(context: StepContext, dt: number): void;
+    exportPorts(tick: number): readonly Port[];
+    importPorts(tick: number): void;
+    stateRegions(): readonly Region[];
+    extraState(): readonly Region[];
+    iterate?(context: StepContext, dt: number): void;
+    rollback?(): void;
+}
+
+interface SolverDescription {
+    readonly id: string;
+    readonly fields: readonly FieldUse[];
+    readonly rate: RateLevel;
+    stableRate(): RateLevel;
+    timeScale?(): number;
+}
+
+interface SolverHost {
+    readonly memory: WebAssembly.Memory;
+    readonly cell: Cell;
+    readonly gravity: readonly [number, number, number];
+    allocate(name: string, byteLength: number, type: ElementType, layout: number): Region;
+    resize(region: Region, byteLength: number): Region;
+    free(region: Region): void;
+    bodyRows(atLeast?: number): number;
+    port(field: string): Port | undefined;
+    publishedPort?(field: string): Port | undefined;
+}
+
+interface StepContext {
+    readonly tick: number;
+    readonly level: RateLevel;
+    readonly seed: number;
+    readonly inputs: ReadonlyMap<string, Port>;
+    readonly cell: Cell;
+}
+
+type Vec3 = readonly [number, number, number];
 
 type Vec3 = readonly [number, number, number];
 ```

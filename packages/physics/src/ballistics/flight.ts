@@ -219,6 +219,20 @@ export function stepFlight(f: FlightModel, s: Float64Array, dt: number): number 
   return parts;
 }
 
+/**
+ * What the air and the turning Earth do to a shot at a flight state (`FLIGHT_WORDS` words), without gravity, into
+ * `out` (6 words): its velocity through the air, m/s (its own less the wind's there), then the Coriolis acceleration,
+ * m/s^2. Returns the drag's rate c, 1/s: the drag's acceleration is -c times the velocity through the air.
+ */
+export function airDrag(f: FlightModel, s: ArrayLike<number>, out: Float64Array): number {
+  const drag = rate(f, s[0]!, s[1]!, s[2]!, s[3]!, s[4]!, s[5]!, s[6]!, k1);
+  for (let i = 0; i < 3; i++) {
+    out[i] = s[3 + i]! - w[i]!;
+    out[3 + i] = k1[3 + i]! - f.gravity[i]! + drag * out[i]!;
+  }
+  return drag;
+}
+
 /** How `fly` runs a shot to the ground. */
 export interface FlyOptions {
   /** The step, s, 1e-5 to 0.1 (default 1/240). */

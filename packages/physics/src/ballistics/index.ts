@@ -10,6 +10,7 @@ export {
   type Shot,
   type Trajectory,
   type Wind,
+  airDrag,
   flightModel,
   fly,
   stepFlight,
@@ -35,3 +36,12 @@ export {
   residualSpeed,
 } from './penetration.js';
 export { type Ricochet, SEA_WATER, WATER, ricochet, ricochetAngle } from './ricochet.js';
+export {
+  type BallisticsOptions,
+  type BallisticsParams,
+  BallisticsSolver,
+  type MuzzleSpeed,
+  SHOT_LAYOUT,
+  SHOT_WORDS,
+  type WindGrid,
+} from './solver.js';

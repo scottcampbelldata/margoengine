@@ -10329,6 +10329,43 @@ console.log(skip.kind, skip.speed.toFixed(0), ((skip.angle * 180) / Math.PI).toF
 console.log(((ricochetAngle(SEA_WATER, shot, 300) * 180) / Math.PI).toFixed(1)); // 7.1 degrees: steeper, it goes under
 ```
 
+### Shots in a world: `BallisticsSolver`
+
+`BallisticsSolver` is the flight as a solver of a `PhysicsWorld`. It is made with the kinds of shot it flies
+(`shots`, each a `Shot`), and flies a shot one of two ways:
+
+- **A point mass**: `fire(type, position, velocity)`, or `fireGun(type, firing, muzzle, direction, gunVelocity?)`
+  with the `Firing` that `fireGun()` of `@margoengine/physics/explosive` returns (its `shotVelocity`). The
+  solver steps it by the flight law above and ends it where it falls below `ground` (default none).
+- **A kernel body**: `track(type, body.row)` for a rigid body made with `ccd: true`, in a world with a
+  `RigidSolver` (make the solver with `bodies: true` and add it after the rigid solver). The kernel goes on moving,
+  turning and colliding the body; the solver adds the air's drag and the Earth's turning through `bodyImpulses`.
+  A step takes the share c dt / (1 + c dt) of the body's speed through the air (c the drag's rate), the exact
+  answer while the drag coefficient holds through the step, so no step turns a body round.
+
+Every shot is a row of the `'<id>:shots'` field (`shotsField`, `SHOT_WORDS` = 12 f64: serial, type, position,
+velocity, time of flight, state 1 flying or 2 ended, the kernel body row or -1, the path flown), which
+`shotRows()` reads; `remove(serial)` ends one. `capacity` rows (default 256, up to 65,536) are reused as shots
+end. `work` counts the Runge-Kutta steps and drag impulses of the last step.
+
+The wind is the boundary layer's: pass `wind: { field: boundaryLayer.sampleField, cells, origin, spacing }` (the grid
+the `BoundaryLayerSolver` of `@margoengine/physics/boundary-layer` was added with) and each shot meets the wind
+where it is, interpolated between the samples. Without it the `air`'s own `wind` is used. `air` is the flight
+law's `Air` (altitude, sea-level temperature, gravity, the Earth's turning).
+
+```ts
+import { BallisticsSolver, ROUND_SHOT } from '@margoengine/physics/ballistics';
+import { PhysicsWorld } from '@margoengine/physics/world';
+
+const ball = { mass: 5.58, diameter: 0.115, drag: ROUND_SHOT }; // a 12-pounder's round shot
+const shots = new BallisticsSolver('ballistics', { shots: [ball], ground: 0 });
+const world = new PhysicsWorld({ rate: { num: 60, den: 1 } }).add(shots);
+shots.fire(0, [0, 1.5, 0], [450, 30, 0]);
+world.advance(60); // frame 60: one second of flight
+const [serial, , x, y] = shots.shotRows();
+console.log(serial, x.toFixed(0), y.toFixed(1)); // 1 369 21.7
+```
+
 ## Natural lightning and thunder
 
 `LightningSolver` advances a single cloud-to-ground leader in the electric field above a flat plane or a sampled

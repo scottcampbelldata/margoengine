@@ -13052,6 +13052,18 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   `shotPath` or a `Battery` a strike's depth, exit speed and glance are `penetration`, `residualSpeed` and
   `ricochet`. Without it the glance is still gunfire's own rule (0.8 kept along the side, 0.3 off it): vfx does
   not import physics.
-- **Not built yet:** the framework solver and its fields (the wind field of ATMO-01, the hand-off from a gun and to
-  a rigid body), the Rust kernel for batches, the firing solution, the debug view and the example page.
-- **Size:** the entry is 4,483 B gzip. Core and Stage gain zero bytes.
+- **`BallisticsSolver` (2026-11-29).** Enforced: 1 to 256 kinds of shot, 1 to 65,536 rows (default 256; a shot
+  fired with every row in flight is refused), a wind grid of whole cells with spacings above 0, body rows inside
+  the world's. By method: a point mass is the flight law at the world's 60 Hz step and meets nothing but the
+  `ground` height (it ends where the chord of its last step crosses it; strikes on bodies are the impact
+  solver's, not built yet). A tracked kernel body takes the drag as one impulse a step at its centre of mass, exact
+  for a drag coefficient held through the step: against the flight law a 12-pounder ball slowed from 400 m/s for a
+  second (through the speed of sound) differs by under 1% of the speed it lost. The air gives a tracked body no
+  torque, lift or Magnus force, and its spin is the kernel's alone. From ATMO-01's field only the wind's
+  velocity is read (trilinear between samples, the nearest face's outside the grid, at the coupling tick); the
+  air's density and temperature stay the standard atmosphere's. The solver keeps its shots in the world's
+  first origin cell: a world that shifts its floating origin is not followed yet. `fire`, `fireGun`,
+  `track` and `remove` are called between world steps.
+- **Not built yet:** the impact solver (`ballistics:impacts`), the Rust kernel for batches, the firing solution,
+  spin drift, the debug view and the example page.
+- **Size:** the entry is 7,243 B gzip (4,483 B before the solver). Core and Stage gain zero bytes.

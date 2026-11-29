@@ -21989,6 +21989,11 @@ drainage drawn underneath the survey layer are schematic. [NPS report](https://h
 
 Written from papers and books; no other engine's or ballistics program's code was read.
 
+`BallisticsSolver` (solver.ts, 2026-11-29) adds no source: it is the flight law below in Margo's own physics
+framework (docs/physics-framework.md). Ours: the shots field's rows, the trilinear reading of the boundary layer's
+samples, and the drag step for a kernel body, v / (1 + c dt), which is the closed-form solution of dv/dt = -k v^2
+(quadratic drag, McCoy 1999, ch. 5) over one step with k held.
+
 - R. L. McCoy, *Modern Exterior Ballistics*, Schiffer, 1999, ch. 5 and 8: the point-mass trajectory, drag on the
   velocity through the air (so wind is the air's own motion), the form factor, and the Coriolis acceleration. Known
   through its standard restatements; the book's tables were not copied.
