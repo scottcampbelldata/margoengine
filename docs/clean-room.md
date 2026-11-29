@@ -22961,6 +22961,10 @@ portrait's distance, so a cut drew a hard cap at the hairline and stubble as bri
 - Hair as a volume whose look is coverage times the fibre's scattering: Kajiya and Kay, "Rendering Fur with Three
   Dimensional Textures", SIGGRAPH 1989, https://doi.org/10.1145/74333.74361; the fibre lobes stay those of Marschner et
   al. 2003, d'Eon et al. 2011 and Chiang et al. 2016 cited above for `hair.ts`.
+- Brow strands (2026-11-29) join the default layers: a hair is 0.05 to 0.1 mm across (C. R. Robbins, "Chemical and
+  Physical Behavior of Human Hair", 5th ed., Springer 2012, chapter 1), and in a 760-pixel head-and-shoulders frame a
+  pixel spans about 0.3 mm of face, so a brow strand covers part of a pixel and four samples of coverage turn it into
+  white sparkle. Blended by its coverage it reads as the grey and white mix of a greying brow.
 
 ## Sparse morph targets from file to GPU (`@margoengine/gltf` `sparseAccessor`, `@margoengine/animation` morph pass, 2026-11-29)
 

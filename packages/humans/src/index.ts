@@ -68,8 +68,10 @@ export interface PersonMaterialNames {
    * coverage instead of cut at its alpha cutoff: a cut makes a hard cap at the hairline and stubble into bright
    * specks. Each name also covers Character Creator's `<name>_Transparency`. A MASK material of the strand look not
    * listed here (hair cards in layers) cuts by sample coverage on a multisampled target (`renderState.alphaToCoverage`),
-   * which smooths its edges in any draw order. Default `['Hair_Clap', 'Stubble', 'Beard']` (Character Creator's scalp
-   * base and stubble). Only materials with the hair look change.
+   * which smooths its edges in any draw order. Default `['Hair_Clap', 'Stubble', 'Beard', 'Brows', 'Eyebrows']`
+   * (Character Creator's scalp base, stubble and brow strands: a hair is 0.05 to 0.1 mm across, under a pixel in any
+   * shot wider than the eye, and four samples of coverage alias it into white sparkle). Only materials with the hair
+   * look change.
    */
   layers?: readonly string[];
 }
@@ -230,7 +232,7 @@ const NAMES: Required<PersonMaterialNames> = {
   hair: ['Hair', 'Brows', 'Eyebrows', 'Lashes', 'Eyelashes', 'Moustache', 'Beard'],
   shells: ['Std_Cornea_L', 'Std_Cornea_R', 'Std_Tearline_L', 'Std_Tearline_R'],
   cards: ['Std_Eyelash', 'Lashes', 'Eyelashes'],
-  layers: ['Hair_Clap', 'Stubble', 'Beard'],
+  layers: ['Hair_Clap', 'Stubble', 'Beard', 'Brows', 'Eyebrows'],
 };
 
 /** A look {@link addPerson} puts on a material. */

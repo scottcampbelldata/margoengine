@@ -103,6 +103,18 @@ test('hair finer than a pixel blends by its coverage; hair cards cut by sample c
   await assert.rejects(addPerson(own.engine, own.model, { materials: { layers: 'Beard' } }), TypeError);
 });
 
+test('brow strands blend by their coverage by default, not cut', async (t) => {
+  // Scott's CC old man: Brows_Hair_Transparency is MASK at 0.5; cut by four samples of coverage its strands, finer than
+  // a pixel, drew as white sparkle over the brow.
+  const brows = await scene(t, { name: 'Brows_Hair_Transparency', alphaMode: 'MASK', alphaCutoff: 0.5 }),
+    strands = brows.model.primitives[0].material,
+    person = await addPerson(brows.engine, brows.model);
+  assert.equal(strands.settings[0], 2, 'the brow strands blend');
+  assert.equal(strands.renderState?.alphaToCoverage, undefined);
+  person.dispose();
+  assert.deepEqual(strands.settings.slice(0, 2), [1, 0.5], 'dispose cuts them again at their own cutoff');
+});
+
 test("Character Creator's hair materials (<name>_Transparency) get the hair look", () => {
   // The material names of a CC5 GLB export (Fauld civ_gypsum_b): every hair mesh's material ends in _Transparency.
   const cc = [
