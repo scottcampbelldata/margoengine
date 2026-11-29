@@ -1388,7 +1388,8 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   until each opens its browser with `media`.
   physics floating-example, sciviz spec-demos and water buoyancy-example open with `media` (2026-11-29); floating passes
   on Firefox and Edge, buoyancy on Edge. storm-light runs its reduced-motion step through `inMedia` (2026-11-29): it passes on Edge
-  and in 2 of 3 runs on Firefox; the third failed on a page error "NetworkError when attempting to fetch resource.", not yet traced (open). On Firefox, buoyancy, now really paused, fails "the shared sea and loaded raft
+  and in 2 of 3 runs on Firefox; the third failed on a page error "NetworkError when attempting to fetch resource." (the
+  start page's downloads cut off, fixed below, KB-FF-NAVFETCH1). On Firefox, buoyancy, now really paused, fails "the shared sea and loaded raft
   move in the rendered scene": the raft's state moves but the screenshot two frames after the seek shows no change
   (suspected: Firefox presents a WebGPU frame only after its 100 ms completion poll, KB-FF-POLL1; not yet measured).
 
@@ -1414,6 +1415,22 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Effect:** `video/test:gpu` codecs-check "decoded" reads frames with a 2D canvas and fails its 3-level bound on
   Firefox; Margo's video materials import frames as WebGPU external textures and are right. The bound stays.
 
+### Fixed 2026-11-29: leaving a start page cut off its downloads, a page error on Firefox (KB-FF-NAVFETCH1, scripts; found by KB5076)
+
+- **Repro:** native Firefox 161.0, `npm run test:storm-light`: in 1 of 3 runs a page error "NetworkError when
+  attempting to fetch resource.".
+- **Cause:** openBrowser loads the start page, and the suite's first page.goto aborted its `storm-light.glb` and
+  `boat.glb` downloads (NS_BINDING_ABORTED, traced at 667 ms). Firefox delivers the failed fetch to the document being
+  left while it still runs, and the demo rethrows a failed model load (by design, after showing `#error`), so the page
+  error landed at 673 ms, before the next document committed (691 ms). Chromium stays quiet. KB-FF-NAVIMPORT3's wait
+  covered scripts only.
+- **Fix:** scripts/support/start-settle.js also waits for the start document's fetch and XHR requests (none in flight
+  for 250 ms). A page may never stop fetching (a tile stream, a long poll), so after 15 s the navigation proceeds
+  without failing. Every error of the page under test is still reported.
+- **Regression:** tests/start-settle.test.js "page.goto waits for an in-flight start-page download" and "a start page
+  that never stops fetching is left at the fetch cap" (both fail without the fix); `test:storm-light` 3 of 3 on native
+  Firefox 161.0.
+
 ### Fixed 2026-11-29: about 120 browser checks left their start page before it had started (KB-FF-NAVIMPORT3, scripts; found by KB5076)
 
 - **Repro:** native Firefox 161.0: a check opened on its page by openBrowser and navigated at once (sky compat, vfx
@@ -1426,7 +1443,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   start document's scripts to settle (none in flight for 250 ms, at most 60 s, naming what still loads); a navigation
   around them while a start-page script is in flight fails openBrowser's close (Firefox: the aborted request;
   Chromium: the main-frame navigation). The dev server's own startup reload is forgiven.
-- **Regression:** tests/start-settle.test.js (the wait, its bound, non-script requests, both detectors, the wiring;
+- **Regression:** tests/start-settle.test.js (the wait, its bound, the other requests, both detectors, the wiring;
   fails without the module). Measured with a probe page whose import is held 2 s, on Firefox 161.0 and Edge: goto
   waited 2.2 s with no page error; location.reload() in page.evaluate failed close.
 

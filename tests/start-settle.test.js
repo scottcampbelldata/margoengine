@@ -1,12 +1,13 @@
 // Regression (KB-FF-NAVIMPORT3, 2026-11-29): about 120 browser checks open their start page and navigate before it
 // has started; on Firefox a cut-off import of the page being left is a page error (sky KB-FF-NAVIMPORT1, vfx
 // KB-FF-NAVIMPORT2 were fixed one check at a time). openBrowser's page.goto and page.reload now wait for the start
-// page's scripts to settle, and a navigation around them that aborts a start-page script fails the suite's close.
+// page's scripts to settle, and a navigation around them that aborts a start-page script fails the suite's close. Its
+// downloads are waited for too, up to FETCH_MS (storm-light's models on Firefox).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
-import { settleStartPage, QUIET_MS } from '../scripts/support/start-settle.js';
+import { settleStartPage, QUIET_MS, FETCH_MS } from '../scripts/support/start-settle.js';
 
 function fakePage() {
   const page = new EventEmitter(),
@@ -59,14 +60,55 @@ test('the wait ends after the quiet time and names the scripts still loading whe
   assert.deepEqual(calls, [['goto', '/start.html']]);
 });
 
-test('other requests (tiles, polls) do not hold the start page', async () => {
+test('page.goto waits for an in-flight start-page download, so the page being left never sees it cut off', async () => {
+  // storm-light on Firefox: leaving the start page aborted its model downloads, whose rejection the old page rethrew.
+  for (const type of ['fetch', 'xhr']) {
+    const { page, calls, request } = fakePage(),
+      model = request('/examples/storm-light/storm-light.glb', type);
+    let t = 0,
+      finishedAt = null;
+    const sleep = async (ms) => {
+      t += ms;
+      if (t >= 2000 && finishedAt === null) {
+        finishedAt = t;
+        page.emit('requestfinished', model);
+      }
+    };
+    const start = settleStartPage(page, { now: () => t, sleep });
+    await page.goto('/start.html');
+    start.opened();
+    page.emit('request', model);
+    await page.goto('/start.html?tour=0');
+    assert.equal(calls.length, 2);
+    assert.ok(finishedAt >= 2000 && t >= finishedAt + QUIET_MS, `left at ${t} ms, the download finished at ${finishedAt}`);
+    assert.ok(t < FETCH_MS);
+  }
+});
+
+test('a start page that never stops fetching is left at the fetch cap, without failing', async () => {
+  const { page, calls, request } = fakePage(),
+    c = clock(),
+    start = settleStartPage(page, { now: c.now, sleep: c.sleep, settleMs: 60_000, fetchMs: 5000 });
+  await page.goto('/start.html');
+  start.opened();
+  const poll = request('/poll', 'fetch');
+  poll.failure = () => ({ errorText: 'NS_BINDING_ABORTED' });
+  page.emit('request', poll);
+  await page.reload();
+  assert.deepEqual(calls, [['goto', '/start.html'], ['reload']]);
+  assert.ok(c.now() >= 5000 && c.now() < 5000 + 2 * QUIET_MS, `waited ${c.now()} ms`);
+  page.emit('requestfailed', poll); // the navigation cut it off
+  assert.deepEqual(start.violations, []);
+});
+
+test('images and media do not hold the start page', async () => {
   const { page, calls, request } = fakePage(),
     c = clock(),
     start = settleStartPage(page, { now: c.now, sleep: c.sleep, settleMs: 5000 });
   await page.goto('/start.html');
   start.opened();
   page.emit('request', request('/tiles/0/0/0.png', 'image'));
-  page.emit('request', request('/poll', 'fetch'));
+  page.emit('request', request('/clip.mp4', 'media'));
   await page.reload();
   assert.deepEqual(calls, [['goto', '/start.html'], ['reload']]);
   assert.ok(c.now() >= QUIET_MS && c.now() < 2 * QUIET_MS, `waited ${c.now()} ms`);
