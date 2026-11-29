@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22515990,
+  "total": 22518575,
   "history": [
     {
       "date": "2026-10-24",
@@ -16962,6 +16962,12 @@
       "commit": "pending",
       "reason": "physics/ballistics 25,418 -> 25,503 B gzip: BallisticsSolver works a strike's glance on its kernel when it has one (BREAK-05 point 6). Core and stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "lod-imposter-parts",
+      "reason": "lod Imposter.bake takes parts (geometry, transform, uvs, a base colour map cut by its alpha as glTF MASK), so a biome's leaf cards bake their cut shapes into the far tree images (handoff 87 gap A); 15,716 to 16,331 B gzip measured against origin/main's source built the same way (main was already above its 14,236 B ceiling), ceiling 16821 (measured + 3%). The part checks and the glTF document run in the bake, which the root entry holds; a lazy entry would need the bake to await.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17634,7 +17640,7 @@
     "@margoengine/loaders/worker": 9943,
     "@margoengine/loaders/xfile": 5444,
     "@margoengine/loaders/xml": 5755,
-    "@margoengine/lod": 14236,
+    "@margoengine/lod": 16821,
     "@margoengine/lod/auto": 9863,
     "@margoengine/lod/clusters": 3680,
     "@margoengine/lod/fade": 2597,

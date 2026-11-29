@@ -18,6 +18,14 @@ import { MargoError } from "@margoengine/math/errors";
 import { fadeTest } from "./fade-pattern.js";
 import { ggxDOf, smithGCorrelatedFloat } from "../../shared/light-terms.js";
 import { normalMatrix } from "./attributes.js";
+import {
+  coreDoc,
+  imposterParts,
+  setUvs,
+  type ImposterPart,
+  type Part,
+} from "./parts.js";
+export type { ImposterPart } from "./parts.js";
 declare const GPUBufferUsage: {
   UNIFORM: number;
   COPY_DST: number;
@@ -35,7 +43,11 @@ declare const GPUMapMode: { READ: number };
  * root's local space. A Mesh with child meshes bakes its whole visible subtree as it is at bake time (a CAD subassembly), each
  * part with its own material.
  */
-export type ImposterSource = Geometry | Mesh | PBRModel;
+export type ImposterSource =
+  | Geometry
+  | Mesh
+  | PBRModel
+  | readonly ImposterPart[];
 /** How an `Imposter` bakes its atlas: `frames²` views of `frameSize²` pixels each. Invalid values throw RangeError. */
 export interface ImposterOptions {
   /** Views per side of the octahedral grid, 4-32. Default 12 (144 views). */ frames?: number;
@@ -299,72 +311,16 @@ function mipmaps(device: GPUDevice, texture: GPUTexture): void {
   }
   device.queue.submit([encoder.finish()]);
 }
-/** One core part of a bake: geometry, material and its transform relative to the baked root (identity when absent). */
-interface Part {
-  geometry: Geometry;
-  material: PbrMaterial;
-  matrix?: Float32Array;
-}
 /** A static gltf/pbr copy of core parts (80-byte vertices, one primitive per part, transforms applied), set up without registering a draw pass. */
 function coreModel(engine: Engine, parts: readonly Part[]): PBRModel {
-  const prepared = parts.map(({ geometry: g, matrix: m = identity }) => {
-    // Normals transform by the cofactor matrix; a mirroring transform also flips the winding so front faces stay front.
-    const v = g.vertices,
-      count = v.length / 6,
-      out = new Float32Array(count * 20),
-      { c, mirrored } = normalMatrix(m);
-    for (let i = 0; i < count; i++) {
-      const s = i * 6,
-        o = i * 20,
-        x = v[s],
-        y = v[s + 1],
-        z = v[s + 2],
-        a = v[s + 3],
-        b = v[s + 4],
-        e = v[s + 5],
-        nx = c[0] * a + c[3] * b + c[6] * e,
-        ny = c[1] * a + c[4] * b + c[7] * e,
-        nz = c[2] * a + c[5] * b + c[8] * e,
-        l = Math.hypot(nx, ny, nz);
-      out[o] = m[0] * x + m[4] * y + m[8] * z + m[12];
-      out[o + 1] = m[1] * x + m[5] * y + m[9] * z + m[13];
-      out[o + 2] = m[2] * x + m[6] * y + m[10] * z + m[14];
-      out[o + 3] = 1;
-      if (l) {
-        out[o + 4] = nx / l;
-        out[o + 5] = ny / l;
-        out[o + 6] = nz / l;
-      } else out[o + 5] = 1;
-      out.fill(1, o + 16, o + 20);
-    }
-    let indices = g.indices;
-    if (mirrored) {
-      indices = indices.slice();
-      for (let i = 0; i < indices.length; i += 3) {
-        const t = indices[i + 1];
-        indices[i + 1] = indices[i + 2];
-        indices[i + 2] = t;
-      }
-    }
-    return { vertices: out, indices };
-  });
-  const doc = {
-    asset: { version: "2.0" },
-    nodes: [{ mesh: 0 }],
-    meshes: [{ primitives: parts.map((_, material) => ({ material })) }],
-    materials: parts.map(({ material }) => {
-      const d = material.data;
-      return {
-        pbrMetallicRoughness: {
-          baseColorFactor: [d[0], d[1], d[2], 1],
-          roughnessFactor: d[4],
-          metallicFactor: d[5],
-        },
-        doubleSided: d[6] === 1,
-      };
-    }),
-  };
-  const model = new PBRModel(engine, new GLTFAsset(doc, []), [], [prepared]);
+  const prepared = parts.map(coreVertices),
+    { doc, images } = coreDoc(parts),
+    model = new PBRModel(
+      engine,
+      new GLTFAsset(doc as ConstructorParameters<typeof GLTFAsset>[0], []),
+      images,
+      [prepared],
+    );
   try {
     model.setup(engine);
   } catch (error) {
@@ -372,6 +328,60 @@ function coreModel(engine: Engine, parts: readonly Part[]): PBRModel {
     throw error;
   }
   return model;
+}
+/**
+ * A part's gltf/pbr vertices (80 bytes: position, normal, tangent, uv 0 at floats 12 and 13, uv 1, colour) with its
+ * transform applied, and its indices.
+ */
+export function coreVertices({
+  geometry: g,
+  matrix: m = identity,
+  uvs,
+}: Part): { vertices: Float32Array; indices: Uint32Array } {
+  // Normals transform by the cofactor matrix; a mirroring transform also flips the winding so front faces stay front.
+  const v = g.vertices,
+    count = v.length / 6,
+    out = new Float32Array(count * 20),
+    { c, mirrored } = normalMatrix(m);
+  for (let i = 0; i < count; i++) {
+    const s = i * 6,
+      o = i * 20,
+      x = v[s],
+      y = v[s + 1],
+      z = v[s + 2],
+      a = v[s + 3],
+      b = v[s + 4],
+      e = v[s + 5],
+      nx = c[0] * a + c[3] * b + c[6] * e,
+      ny = c[1] * a + c[4] * b + c[7] * e,
+      nz = c[2] * a + c[5] * b + c[8] * e,
+      l = Math.hypot(nx, ny, nz);
+    out[o] = m[0] * x + m[4] * y + m[8] * z + m[12];
+    out[o + 1] = m[1] * x + m[5] * y + m[9] * z + m[13];
+    out[o + 2] = m[2] * x + m[6] * y + m[10] * z + m[14];
+    out[o + 3] = 1;
+    if (l) {
+      out[o + 4] = nx / l;
+      out[o + 5] = ny / l;
+      out[o + 6] = nz / l;
+    } else out[o + 5] = 1;
+    if (uvs) {
+      out[o + 12] = uvs[i * 2];
+      out[o + 13] = uvs[i * 2 + 1];
+    }
+    out.fill(1, o + 16, o + 20);
+  }
+  let indices = g.indices;
+  if (mirrored) {
+    indices = indices.slice();
+    for (let i = 0; i < indices.length; i += 3) {
+      const t = indices[i + 1];
+      indices[i + 1] = indices[i + 2];
+      indices[i + 2] = t;
+    }
+  }
+  if (uvs) setUvs(out, uvs);
+  return { vertices: out, indices };
 }
 const keys = ["x", "y", "z", "qx", "qy", "qz", "qw", "sx", "sy", "sz"] as const,
   identity = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
@@ -524,8 +534,10 @@ export class Imposter {
         { geometry: source, material: material ?? new PbrMaterial() },
       ];
     else if (source instanceof PBRModel) this.source = source;
+    else if (Array.isArray(source))
+      this.source = imposterParts(source as readonly ImposterPart[]);
     else if (source) {
-      this.source = subtree(engine, source, material);
+      this.source = subtree(engine, source as Mesh, material);
       if (!this.source.length)
         throw new TypeError("Imposter mesh needs a geometry");
     } else if (!data) throw new TypeError("Expected an imposter source");

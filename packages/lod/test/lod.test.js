@@ -91,6 +91,16 @@ async function gpu(capacity = 64) {
       counts.passes++;
       return pass;
     },
+    // A cut-out base colour map builds its coverage-kept mips in a compute pass (gltf/pbr).
+    beginComputePass() {
+      return {
+        setPipeline() {},
+        setBindGroup() {},
+        dispatchWorkgroups() {},
+        end() {},
+      };
+    },
+    copyBufferToTexture() {},
     copyTextureToTexture() {
       counts.copies++;
     },
@@ -408,6 +418,50 @@ test("bakeShader adds an early return to the gltf/pbr beauty fragment only", () 
   assert.match(out, /@group\(2\) @binding\(96\) var<uniform> lod_bake/);
   assert.equal(out.match(/return lod_bake_out/g).length, 1);
   assert.throws(() => bakeShader("fn x(){}", 2), /gltf\/pbr shader/);
+});
+
+test("mock GPU: parts with a base colour map bake through a MASK material that samples the map (handoff 87 gap A)", async () => {
+  const s = await gpu(),
+    { engine, counts, uploads } = s;
+  try {
+    const before = engine.meshes.size,
+      card = box(2, 2, 2),
+      count = card.vertices.length / 6,
+      uvs = Array.from({ length: count * 2 }, (_, i) => (i % 3) / 2),
+      // A 2 x 1 map: the left texel cut, the right kept.
+      baseColor = {
+        width: 2,
+        height: 1,
+        data: new Uint8Array([60, 140, 50, 0, 60, 140, 50, 255]),
+      },
+      imposter = Imposter.bake(
+        engine,
+        [
+          { geometry: box(1, 1, 1), material: new PbrMaterial({ color: "#804020" }) },
+          { geometry: card, uvs, baseColor, alphaCutoff: 0.5 },
+        ],
+        { frames: 4, frameSize: 32 },
+      );
+    // 16 views, the atlas mipmaps and the cut map's coverage-kept mips (gltf/pbr MASK).
+    assert.equal(counts.submits, 16 + 1 + 1, "one submit per view, the atlas mips and the map's coverage mips");
+    assert.equal(engine.meshes.size, before, "temporary core model disposed");
+    assert.equal(imposter.shading, "core");
+    const map = uploads.filter(
+      (u) =>
+        u.destination.texture.width === 2 &&
+        u.destination.texture.height === 1 &&
+        u.destination.texture.format === "rgba8unorm-srgb",
+    );
+    assert.ok(map.length >= 1, "the base colour map uploads as an sRGB texture");
+    assert.equal(new Uint8Array(map[0].data.buffer ?? map[0].data)[3], 0, "its cut texel keeps alpha 0");
+    assert.throws(
+      () => Imposter.bake(engine, [{ geometry: card, baseColor }], { frames: 4, frameSize: 32 }),
+      /needs uvs/,
+    );
+    imposter.dispose();
+  } finally {
+    s.close();
+  }
 });
 
 test("mock GPU: bake renders every view through gltf/pbr, restores the source, draws imposters in one instanced call per atlas", async () => {

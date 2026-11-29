@@ -4153,6 +4153,11 @@ view and lights a two-moment lobe (`leafShade`), on hemi-octahedral views. Evide
 (`packages/procedural/test/fixtures/octahedral-view.js`) against the near broadleaves in
 `packages/procedural/test/broadleaf-octahedral.test.js`, and the mock-GPU bake test in `packages/lod/test/lod.test.js`.
 Missing: a GPU run comparing the real draw with the CPU model, and the WebGL2 route.
+A bake can take parts (`ImposterPart[]`, 2026-11-29): core geometry with a transform and, for a leaf card, uvs and a
+base colour map cut at `alphaCutoff`; the bake's in-memory glTF document gives such a part alphaMode MASK, so gltf/pbr
+samples the map on TEXCOORD_0 and builds its mips with each level's cut coverage kept (one compute submit a map). Evidence:
+the document test `packages/lod/test/imposter-parts.test.js` and the mock-GPU bake in `packages/lod/test/lod.test.js`.
+Missing: a GPU bake of a cut card measured against its atlas's coverage.
 `@margoengine/selection` asks each engine plugin with `drawSelectionMask` to mark its own pixels; a `LODSystem` redraws the
 selected imposters with the same fragment shader at the same depth. A pixel of alpha 0 is discarded whatever `fwidth` says:
 it holds no depth, and once landed on the eye, in front of any wall. Evidence: `packages/lod/test/imposter-outline-check.mjs`

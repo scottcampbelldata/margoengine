@@ -126,7 +126,20 @@ interface ImposterOptions {
     parallaxSteps?: number;
 }
 
-type ImposterSource = Geometry | Mesh | PBRModel;
+interface ImposterPart {
+    readonly geometry: Geometry;
+    readonly material?: PbrMaterial;
+    readonly matrix?: ArrayLike<number>;
+    readonly uvs?: ArrayLike<number>;
+    readonly baseColor?: {
+        readonly width: number;
+        readonly height: number;
+        readonly data: ArrayLike<number>;
+    };
+    readonly alphaCutoff?: number;
+}
+
+type ImposterSource = Geometry | Mesh | PBRModel | readonly ImposterPart[];
 
 class LOD {
     index: number;

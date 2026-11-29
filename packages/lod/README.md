@@ -196,6 +196,29 @@ same.dispose();
 
 Measured on the procedural broadleaves where biomes draws its far ring, one atlas texel a pixel (`packages/procedural/test/broadleaf-octahedral.test.js`), against the near tree turned 45 degrees: the English oak's worst coverage of 24 views is 0.90 percent (its own change 5.58), its colour 0.54 (5.03), and under an overhead, side and low sun 10.7, 20.7 and 16.6 (11.4, 178.7, 180.7). The crossed boards it replaces read 32.2, 73.9 and 90.0. The black alder misses by a hair (coverage 4.83 against 4.80, an overhead sun 13.7 against 13.2; KB-LOD-OCTFOLIAGE1 in docs/known-bugs.md). A foliage atlas at the defaults is 1408² texels: 4 bytes of colour, 8 of normal and 4 of n_y², about 37 MB with mipmaps; bake one per distinct tree, not per copy.
 
+### Parts with cut-out maps
+
+A tree's leaves are usually cards cut out of an atlas by its alpha. `Imposter.bake` also takes a list of parts: each a core `Geometry` with an optional `material`, a column-major `matrix` relative to the baked root, and for a cut card its `uvs` (two a vertex, glTF TEXCOORD_0) with a `baseColor` map of RGBA8 sRGB texels (straight alpha, top row first) and an `alphaCutoff` (default 0.5). A part with a map bakes through glTF alphaMode MASK, so the far images hold the cut leaf shapes rather than whole quads; the material's colour multiplies the map, as glTF's baseColorFactor does.
+
+```ts
+import {createStage} from 'margoengine';
+import {box, PbrMaterial} from 'margoengine/core';
+import {Imposter, type ImposterPart} from 'margoengine/lod';
+const stage = await createStage('#viewport', {backend: 'webgpu'});
+const engine = stage.engine;
+const card = box(2, 2, 0.01); // stands in for a leaf card
+const uvs = Array.from({length: (card.vertices.length / 6) * 2}, (_, i) => (i % 4 < 2 ? 0 : 1));
+const leaves = {width: 2, height: 1, data: new Uint8Array([60, 140, 50, 0, 60, 140, 50, 255])}; // left texel cut
+const parts: ImposterPart[] = [
+  {geometry: box(0.3, 4, 0.3), material: new PbrMaterial({color: '#5a4030'})},
+  {geometry: card, matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 3, 0, 1], uvs, baseColor: leaves, alphaCutoff: 0.5},
+];
+const far = Imposter.bake(engine, parts, {foliage: true});
+far.dispose();
+```
+
+The map is sampled trilinear and repeating; its mips keep the texels' cut coverage level by level (gltf/pbr's MASK chain), so a far view of a thin card does not thin out. A part list needs at least one part; a map needs uvs, width x height x 4 bytes and a cut from 0 to 1, and a bad part throws (TypeError or RangeError, naming the part).
+
 ## Selection outlines on imposters
 
 `@margoengine/selection` outlines an object shown as an imposter like any other, x-ray included. Select its anchor or any of its levels: the outline stays through a level switch.

@@ -30,6 +30,7 @@ export {
   type ImposterData,
   type ImposterFramesOptions,
   type ImposterOptions,
+  type ImposterPart,
   type ImposterSource,
 } from "./imposter.js";
 export { normalMatrix } from "./attributes.js";

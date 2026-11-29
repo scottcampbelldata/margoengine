@@ -3847,6 +3847,7 @@ CIE match. Faces that are not parallelograms are snapped with `p2 = p1 + p3 - p0
 | LD1 | imposter relight: GGX/Schlick sun + gltf/pbr hemisphere ambient or flat; Neutral | lod/src/imposter.ts | as VX5/VX6/VX7 |
 | LD2 | octahedral view grid, 3-view blend with one parallax step | lod/src/imposter.ts | octahedral map: Praun & Hoppe 2003; Cigolle et al. 2014. Imposter idea: Brucks 2018 "Octahedral Impostors" (blog; technique only, no numbers used) |
 | LD3 | coverage cross-fade 0.25-0.75 and IGN dither | lod/src/imposter.ts | Jimenez 2014 |
+| LD4 | bake parts with a base colour map as alphaMode MASK (alpha < cutoff discarded), map mips keeping each level's cut coverage | lod/src/parts.ts (document), gltf/pbr (mask chain) | glTF 2.0 specification, materials: alphaMode MASK and alphaCutoff (Khronos 2017, https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html); coverage-preserving mips: Castaño 2010, "Computing Alpha Mipmaps" (blog; technique only) |
 
 ### materials
 
