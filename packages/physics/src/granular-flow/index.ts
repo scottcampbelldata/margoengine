@@ -197,14 +197,23 @@ interface State {
   readonly inflowLedger?: Region;
   /** Per cell: the erodible depth left, the depth entrained so far and in the last step, m. */
   readonly erosion?: Region;
+  readonly erosionTrial?: Region;
   readonly growth: number;
   readonly inflowCells: readonly number[];
   readonly regions: readonly Region[];
 }
 
+function granularError(message: string): MargoError {
+  return new MargoError('state', message + ' See https://margoengine.com/errors#granular-flow');
+}
+
+function finitePair(value: readonly [number, number] | undefined): boolean {
+  return value?.length === 2 && Number.isFinite(value[0]) && Number.isFinite(value[1]);
+}
+
 function finite(value: number, label: string, lower = -Infinity): number {
   if (!Number.isFinite(value) || value < lower)
-    throw new RangeError(`Invalid granular ${label}. Use finite values in the documented SI range.`);
+    throw granularError(`Invalid granular ${label}. Use finite values in the documented SI range.`);
   return value;
 }
 
@@ -217,18 +226,19 @@ const GLASS_BEADS: GranularRoughness = {
 };
 
 function roughnessWords(profile: GranularRoughness): readonly number[] {
+  if (!profile || typeof profile !== 'object' || Array.isArray(profile))
+    throw granularError('Invalid granular roughness. Choose glass-beads or provide the start and stop profile object.');
   const low = finite(profile.thickStopAngle, 'thick-layer stopping angle', 0);
   const high = finite(profile.thinStopAngle, 'thin-layer stopping angle', low);
   const start = finite(profile.thickStartAngle, 'thick-layer starting angle', low);
-  if (high >= 90 || start >= 90)
-    throw new RangeError('Invalid granular roughness angles. Use values below 90 degrees.');
+  if (high >= 90 || start >= 90) throw granularError('Invalid granular roughness angles. Use values below 90 degrees.');
   const tangent = (degrees: number) => {
     const radians = degrees * (Math.PI / 180);
     return sin(radians) / cos(radians);
   };
   const curve = profile.curve ?? 'rational';
   if (curve !== 'rational' && curve !== 'exponential')
-    throw new RangeError('Invalid granular stopping curve. Choose rational or exponential.');
+    throw granularError('Invalid granular stopping curve. Choose rational or exponential.');
   return [
     tangent(low),
     tangent(high),
@@ -270,18 +280,19 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
     private readonly groundField?: FieldDescriptor,
     private readonly inflows: readonly GranularInflow[] = [],
   ) {
+    if (!Array.isArray(inflows)) throw granularError('List the granular inflows as an array of source fields.');
     for (const inflow of inflows) {
       if (!inflow?.field?.name || inflow.field.unit !== 'm^3/s')
-        throw new RangeError('A granular inflow reads a named volume-flow field in m^3/s; pass one.');
+        throw granularError('A granular inflow reads a named volume-flow field in m^3/s; pass one.');
       if (inflow.word !== undefined && !(Number.isSafeInteger(inflow.word) && inflow.word >= 0))
-        throw new RangeError('A granular inflow word is a whole number of 0 or more.');
-      if (!inflow.position || inflow.position.length !== 2 || !inflow.position.every(Number.isFinite))
-        throw new RangeError('Give a granular inflow its point as [x, z], two finite metres.');
-      if (inflow.velocity && (inflow.velocity.length !== 2 || !inflow.velocity.every(Number.isFinite)))
-        throw new RangeError('Give a granular inflow velocity as [u, v], two finite m/s.');
+        throw granularError('A granular inflow word is a whole number of 0 or more. Give an in-range field index.');
+      if (!finitePair(inflow.position))
+        throw granularError('Give a granular inflow its point as [x, z], two finite metres.');
+      if (inflow.velocity !== undefined && !finitePair(inflow.velocity))
+        throw granularError('Give a granular inflow velocity as [u, v], two finite m/s.');
     }
     if (typeof id !== 'string' || !id.trim() || id !== id.trim())
-      throw new RangeError('Invalid granular flow ID. Use a nonempty name without outer whitespace.');
+      throw granularError('Invalid granular flow ID. Use a nonempty name without outer whitespace.');
     this.flowField = Object.freeze({
       name: `${id}.flow`,
       kind: 'uniformGrid',
@@ -310,15 +321,18 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
   }
 
   /** Loads the optional SIMD kernels. */
-  static async load({
-    id = 'granularFlow',
-    liveTerrain = false,
-    depositToTerrain = false,
-    marineDisplacement = false,
-    groundField,
-    inflows,
-    signal,
-  }: GranularFlowLoadOptions = {}): Promise<GranularFlowSolver> {
+  static async load(options: GranularFlowLoadOptions = {}): Promise<GranularFlowSolver> {
+    if (!options || typeof options !== 'object' || Array.isArray(options))
+      throw granularError('Supply a granular flow loading options object or omit it.');
+    const {
+      id = 'granularFlow',
+      liveTerrain = false,
+      depositToTerrain = false,
+      marineDisplacement = false,
+      groundField,
+      inflows,
+      signal,
+    } = options;
     return new GranularFlowSolver(
       await loadGranularFlowBuilds(signal),
       id,
@@ -335,9 +349,16 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
   }
 
   init(host: SolverHost, options: GranularFlowOptions): void {
-    if (this.runtime)
-      throw new MargoError('state', 'Granular flow is already attached. Load a new solver for another world.');
-    bedVertexCount(options.grid);
+    if (this.runtime) throw granularError('Granular flow is already attached. Load a new solver for another world.');
+    if (!options?.grid) throw granularError('Supply the granular flow grid with cell counts and dimensions in metres.');
+    if (!finitePair(options.grid.centre))
+      throw granularError('A granular flow grid centre is [x, z], two finite metres from its cell origin.');
+    try {
+      bedVertexCount(options.grid);
+    } catch (cause) {
+      if (cause instanceof RangeError) throw Object.assign(granularError(cause.message), { cause });
+      throw cause;
+    }
     const grid: BedShape = { ...options.grid, centre: [options.grid.centre[0], options.grid.centre[1]] };
     const count = grid.columns * grid.rows;
     const dx = grid.width / grid.columns;
@@ -346,7 +367,7 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
     finite(dx + dz, 'cell size', Number.MIN_VALUE);
     const gravity = finite(-host.gravity[1], 'downward gravity', this.groundField ? Number.MIN_VALUE : 0);
     if (options.seaLevel !== undefined && !this.marineDisplacement)
-      throw new RangeError('Granular seaLevel requires a marine field. Enable marineDisplacement when loading.');
+      throw granularError('Granular seaLevel requires a marine field. Enable marineDisplacement when loading.');
     const seaLevel = finite(options.seaLevel ?? 0, 'sea datum');
     const marineRadius = this.marineDisplacement
       ? finite(Math.sqrt((dx * dz) / Math.PI), 'marine footprint radius', Number.MIN_VALUE)
@@ -361,9 +382,9 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
       }
     }
     const poreSupport = finite(options.poreSupport ?? 0, 'pore pressure fraction', 0);
-    if (poreSupport > 1) throw new RangeError('Invalid granular pore support. Set the fraction between zero and one.');
+    if (poreSupport > 1) throw granularError('Invalid granular pore support. Set the fraction between zero and one.');
     if (options.roughness && options.friction !== undefined)
-      throw new RangeError('Granular basal resistance has two models. Choose roughness or constant friction.');
+      throw granularError('Granular basal resistance has two models. Choose roughness or constant friction.');
     const profile =
       options.roughness === undefined
         ? undefined
@@ -374,19 +395,22 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
       requestedTurbulence === Infinity ? Infinity : finite(requestedTurbulence, 'turbulence', Number.MIN_VALUE);
     const density = finite(options.density ?? 1600, 'bulk density', Number.MIN_VALUE);
     if (options.deposition && !this.depositToTerrain)
-      throw new RangeError('Granular deposition options require a bed connection. Load with depositToTerrain enabled.');
+      throw granularError('Granular deposition options require a bed connection. Load with depositToTerrain enabled.');
     const depositDensity = finite(options.deposition?.density ?? density, 'deposit density', Number.MIN_VALUE);
     const stopSpeed = finite(options.deposition?.stopSpeed ?? 0, 'deposit arrest speed', 0);
     const entrainment = options.entrainment;
     const growth = entrainment ? finite(entrainment.growth, 'entrainment growth rate', 0) : 0;
-    if (entrainment && typeof entrainment.depth !== 'number' && entrainment.depth.length !== count)
-      throw new RangeError('Invalid granular erodible depth. Provide one value per cell or a scalar.');
+    if (entrainment && typeof entrainment.depth !== 'number' && entrainment.depth?.length !== count)
+      throw granularError('Invalid granular erodible depth. Provide one value per cell or a scalar.');
     const depth = options.depth ?? 0;
     const bed = options.bed ?? 0;
-    const [velocityX, velocityZ] = options.velocity ?? [0, 0];
+    const velocity = options.velocity ?? [0, 0];
+    if (velocity.length !== 2) throw granularError('Supply granular velocity as X and Z grid values, in m/s.');
+    const velocityX = velocity[0];
+    const velocityZ = velocity[1];
     for (const input of [depth, bed, velocityX, velocityZ])
-      if (typeof input !== 'number' && input.length !== count)
-        throw new RangeError('Invalid granular grid values. Provide one value per cell or a scalar.');
+      if (typeof input !== 'number' && input?.length !== count)
+        throw granularError('Invalid granular grid values. Provide one value per cell or a scalar.');
     const bytes = count * GRANULAR_FLOW_WORDS * Float64Array.BYTES_PER_ELEMENT;
     const initial = new Float64Array(count * GRANULAR_FLOW_WORDS);
     for (let i = 0; i < count; i++) {
@@ -402,6 +426,15 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
       initial[at + 3] = b;
     }
 
+    const x0 = grid.centre[0] - grid.width / 2,
+      z0 = grid.centre[1] - grid.depth / 2;
+    const inflowCells = this.inflows.map(({ position }) => {
+      const i = Math.floor((position[0] - x0) / dx),
+        j = Math.floor((position[1] - z0) / dz);
+      if (!(i >= 0 && j >= 0 && i < grid.columns && j < grid.rows))
+        throw granularError('Put each granular inflow inside the grid.');
+      return i + grid.columns * j;
+    });
     const kernel = bindGranularFlowKernel(host, this.builds);
     const allocate = (name: string) => host.allocate(name, bytes, 'f64', GRANULAR_FLOW_LAYOUT);
     const state = allocate('granular-flow-state');
@@ -430,17 +463,11 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
     const inflowLedger = this.inflows.length
       ? host.allocate('granular-inflow-ledger', 2 * amount, 'f64', GRANULAR_FLOW_LAYOUT)
       : undefined;
-    const x0 = grid.centre[0] - grid.width / 2,
-      z0 = grid.centre[1] - grid.depth / 2;
-    const inflowCells = this.inflows.map(({ position: [x, z] }) => {
-      const i = Math.floor((x - x0) / dx),
-        j = Math.floor((z - z0) / dz);
-      if (i < 0 || j < 0 || i >= grid.columns || j >= grid.rows)
-        throw new RangeError('Put each granular inflow inside the grid.');
-      return i + grid.columns * j;
-    });
     const erosion = entrainment
       ? host.allocate('granular-erodible', 3 * count * amount, 'f64', GRANULAR_FLOW_LAYOUT)
+      : undefined;
+    const erosionTrial = erosion
+      ? host.allocate('granular-erodible-trial', erosion.byteLength, 'f64', GRANULAR_FLOW_LAYOUT)
       : undefined;
     const regions = [state, ledger];
     if (inflowLedger) regions.push(inflowLedger);
@@ -471,6 +498,7 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
       inflowLedger,
       inflowCells,
       erosion,
+      erosionTrial,
       growth,
       regions,
     };
@@ -528,7 +556,7 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
   }
 
   private attached(): State {
-    if (!this.runtime) throw new MargoError('state', 'Granular flow is unattached. Add it to a PhysicsWorld first.');
+    if (!this.runtime) throw granularError('Granular flow is unattached. Add it to a PhysicsWorld first.');
     return this.runtime;
   }
 
@@ -542,7 +570,7 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
       port.region.byteLength !== bedVertexCount(s.grid) * Float32Array.BYTES_PER_ELEMENT ||
       !port.cell.every((value, i) => value === context.cell[i])
     )
-      throw new RangeError(
+      throw granularError(
         'Invalid granular flow terrain. Use a registered TerrainBed with the same shape and world cell.',
       );
     const bed = regionWords(s.host.memory, port.region);
@@ -570,14 +598,14 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
       port.region.byteLength % rowBytes !== 0 ||
       !port.cell.every((value, i) => value === context.cell[i])
     )
-      throw new RangeError('Invalid granular ground motion. Use the SeismicGround field in the same world cell.');
+      throw granularError('Invalid granular ground motion. Use the SeismicGround field in the same world cell.');
     const ground = regionWords(s.host.memory, port.region);
     for (let at = 0; at < ground.length; at += stride) {
       const x = finite(ground[at]!, 'ground sample X');
       finite(ground[at + 5]!, 'ground X acceleration');
       finite(ground[at + 6]!, 'ground Y acceleration');
       if (at > 0 && x <= ground[at - stride]!)
-        throw new RangeError('Granular ground samples are unordered. Use strictly increasing X positions.');
+        throw granularError('Granular ground samples are unordered. Use strictly increasing X positions.');
     }
     const out = words(s, target);
     const west = s.grid.centre[0] - s.grid.width / 2;
@@ -595,11 +623,13 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
 
   step(context: StepContext, dt: number): void {
     const s = this.attached();
+    if (!Number.isFinite(dt) || dt <= 0) throw granularError('Give the granular flow a positive finite world step.');
     const work = words(s, s.working);
     work.set(words(s, s.state));
     if (this.liveTerrain) this.readBed(context, s, work);
     if (s.shaking && this.groundField) this.readGround(context, s, this.groundField, s.shaking);
-    if (s.inflowLedger) this.pourIn(context, s, work, dt);
+    const inflow = s.inflowLedger && this.pourIn(context, s, work, dt, s.inflowLedger);
+    if (s.erosion && s.erosionTrial) words(s, s.erosionTrial).set(words(s, s.erosion));
     // A live bed this flow does not write is read fresh each step: lower it by what the flow has taken from it.
     if (s.erosion && this.liveTerrain && !this.depositToTerrain)
       s.kernel.granular_eroded_bed(s.working.byteOffset, s.erosion.byteOffset, s.count);
@@ -617,19 +647,17 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
       s.roughness?.byteOffset ?? 0,
       s.grainLoad,
       s.shaking?.byteOffset ?? 0,
-      s.erosion?.byteOffset ?? 0,
+      s.erosionTrial?.byteOffset ?? 0,
       s.growth,
     );
     if (substeps < 0)
-      throw new RangeError(
-        'Granular flow exceeded its finite-volume step range. Check layer depth, speed and spacing.',
-      );
+      throw granularError('Granular flow exceeded its finite-volume step range. Check layer depth, speed and spacing.');
     if (s.deposit) {
       this.prepareDeposit(s, s.deposit);
       if (
-        s.erosion &&
+        s.erosionTrial &&
         s.kernel.granular_erosion_changes(
-          s.erosion.byteOffset,
+          s.erosionTrial.byteOffset,
           s.deposit.deltas.byteOffset,
           s.deposit.areas.byteOffset,
           s.grid.columns,
@@ -638,7 +666,7 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
           s.dz,
         ) !== 0
       )
-        throw new RangeError('Granular entrainment exceeded the bed change range. Use finite erodible depths.');
+        throw granularError('Granular entrainment exceeded the bed change range. Use finite erodible depths.');
     }
     const advanced = s.deposit ? s.trial : s.working;
     if (s.marine) this.prepareMarine(s, s.marine, advanced);
@@ -651,38 +679,58 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
       words(s, s.marine.history).set(words(s, s.marine.next));
       words(s, s.marine.budget).set(words(s, s.marine.trialBudget));
     }
+    // Commit these ledgers with the layer after every finite-volume and coupling check.
+    if (s.erosion && s.erosionTrial) words(s, s.erosion).set(words(s, s.erosionTrial));
+    if (s.inflowLedger && inflow) words(s, s.inflowLedger).set(inflow);
     words(s, s.state).set(words(s, advanced));
     words(s, s.ledger)[0] = substeps;
   }
 
-  /** Adds what the inflows pour in over the step to their cells: depth and the momentum it brings. */
-  private pourIn(context: StepContext, s: State, work: Float64Array, dt: number): void {
-    const ledger = words(s, s.inflowLedger!),
-      area = s.dx * s.dz;
-    this.inflows.forEach((inflow, k) => {
+  /** Stage the incoming depth, momentum and accounting for this step. */
+  private pourIn(
+    context: StepContext,
+    s: State,
+    work: Float64Array,
+    dt: number,
+    ledger: Region,
+  ): readonly [number, number] {
+    const accounted = words(s, ledger);
+    let addedVolume = accounted[0]!;
+    let addedMass = accounted[1]!;
+    const area = s.dx * s.dz;
+    for (const [k, inflow] of this.inflows.entries()) {
       const port = context.inputs.get(inflow.field.name);
-      if (!port?.region) return;
+      if (!port?.region) continue;
       const region = port.region,
         word = inflow.word ?? 0;
-      if (region.type !== 'f64' || region.byteLength < (word + 1) * 8)
-        throw new RangeError(
-          `Granular inflow ${inflow.field.name} has no f64 word ${word}; bind a layout-1 discharge field.`,
+      if (region.type !== 'f64' || region.layout !== 1 || region.byteLength < (word + 1) * 8)
+        throw granularError(
+          `Granular inflow ${inflow.field.name} has no f64 word ${word} in layout 1; bind a layout-1 discharge field.`,
         );
       const q = new Float64Array((region.memory ?? s.host.memory).buffer, region.byteOffset, word + 1)[word]!;
       if (!(q >= 0) || !Number.isFinite(q))
-        throw new RangeError(
+        throw granularError(
           `Granular inflow ${inflow.field.name} gave ${q} m^3/s; publish a finite discharge of 0 or more.`,
         );
       const volume = q * dt,
         depth = volume / area,
         at = GRANULAR_FLOW_WORDS * s.inflowCells[k]!,
-        [u, v] = inflow.velocity ?? [0, 0];
-      work[at] = work[at]! + depth;
-      work[at + 1] = work[at + 1]! + depth * u;
-      work[at + 2] = work[at + 2]! + depth * v;
-      ledger[0] = ledger[0]! + volume;
-      ledger[1] = ledger[1]! + volume * s.density;
-    });
+        u = inflow.velocity?.[0] ?? 0,
+        v = inflow.velocity?.[1] ?? 0;
+      const nextDepth = work[at]! + depth;
+      const nextX = work[at + 1]! + depth * u;
+      const nextZ = work[at + 2]! + depth * v;
+      addedVolume += volume;
+      addedMass += volume * s.density;
+      if (![nextDepth, nextX, nextZ, addedVolume, addedMass].every(Number.isFinite))
+        throw granularError(
+          `Granular inflow ${inflow.field.name} exceeded the finite depth, discharge or mass range. Use a smaller supply or inlet speed.`,
+        );
+      work[at] = nextDepth;
+      work[at + 1] = nextX;
+      work[at + 2] = nextZ;
+    }
+    return [addedVolume, addedMass];
   }
 
   /** The bed volume the flow has entrained so far, m^3 (0 without entrainment). */
@@ -724,7 +772,7 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
       s.shaking?.byteOffset ?? 0,
     );
     if (result !== 0)
-      throw new RangeError(
+      throw granularError(
         'Granular deposition exceeded its mass or field range. Use finite physical depths and densities.',
       );
   }
@@ -744,7 +792,7 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
       s.grid.rows,
     );
     if (result !== 0)
-      throw new RangeError(
+      throw granularError(
         'Granular marine displacement exceeded its finite volume range. Check the sea datum, bed and grid spacing.',
       );
   }
@@ -771,7 +819,7 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
   sample(x: number, z: number): GranularFlowSample {
     const s = this.attached();
     if (!Number.isInteger(x) || !Number.isInteger(z) || x < 0 || x >= s.grid.columns || z < 0 || z >= s.grid.rows)
-      throw new RangeError('Granular sample is outside the grid. Use in-range integer X and Z indices.');
+      throw granularError('Granular sample is outside the grid. Use in-range integer X and Z indices.');
     const at = GRANULAR_FLOW_WORDS * (x + z * s.grid.columns);
     const w = words(s, s.state);
     return {

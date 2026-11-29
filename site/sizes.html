@@ -141,8 +141,8 @@
 <tr><th scope="row"><code>solver-phase-thread.js</code></th><td>Worker for shared-memory SIMD solver phases</td><td class="num">1,587</td><td class="num">766</td><td class="num">661</td><td>A supported solver such as AeolianTransport loads with more than one native participant</td></tr>
 <tr><th scope="row"><code>terramechanics-kernel.wasm</code></th><td>Rust SIMD soil footprint and conservative redistribution</td><td class="num">42,097</td><td class="num">17,337</td><td class="num">15,090</td><td>Terramechanics.load() from the optional /terramechanics entry</td></tr>
 <tr><th scope="row"><code>terramechanics-kernel-shared.wasm</code></th><td>Rust SIMD soil footprint and conservative redistribution, shared world memory</td><td class="num">42,097</td><td class="num">17,337</td><td class="num">15,090</td><td>Terramechanics.load() with shared world memory support</td></tr>
-<tr><th scope="row"><code>granular-flow-kernel.wasm</code></th><td>Rust SIMD depth-averaged conservative granular flow</td><td class="num">9,620</td><td class="num">4,255</td><td class="num">3,875</td><td>GranularFlowSolver.load() from the optional /granular-flow entry</td></tr>
-<tr><th scope="row"><code>granular-flow-kernel-shared.wasm</code></th><td>Rust SIMD depth-averaged conservative granular flow, shared world memory</td><td class="num">9,620</td><td class="num">4,255</td><td class="num">3,875</td><td>GranularFlowSolver.load() with shared world memory support</td></tr>
+<tr><th scope="row"><code>granular-flow-kernel.wasm</code></th><td>Rust SIMD depth-averaged conservative granular flow</td><td class="num">11,012</td><td class="num">4,831</td><td class="num">4,373</td><td>GranularFlowSolver.load() from the optional /granular-flow entry</td></tr>
+<tr><th scope="row"><code>granular-flow-kernel-shared.wasm</code></th><td>Rust SIMD depth-averaged conservative granular flow, shared world memory</td><td class="num">11,012</td><td class="num">4,831</td><td class="num">4,373</td><td>GranularFlowSolver.load() with shared world memory support</td></tr>
 <tr><th scope="row"><code>lava-kernel.wasm</code></th><td>Rust SIMD thermo-viscoplastic lava advance and cooling</td><td class="num">19,038</td><td class="num">8,497</td><td class="num">7,568</td><td>LavaSolver.load() from the optional /lava entry</td></tr>
 <tr><th scope="row"><code>lava-kernel-shared.wasm</code></th><td>Rust SIMD thermo-viscoplastic lava advance and cooling, shared world memory</td><td class="num">19,038</td><td class="num">8,497</td><td class="num">7,569</td><td>LavaSolver.load() with shared world memory support</td></tr>
 <tr><th scope="row"><code>snowpack-kernel.wasm</code></th><td>Rust SIMD layered snowpack</td><td class="num">11,383</td><td class="num">4,552</td><td class="num">4,107</td><td>Snowpack.load() from the optional /snowpack entry</td></tr>
@@ -5074,7 +5074,7 @@
 <tr><td><code>./sediment</code></td><td class="num">21,563</td><td class="num">8,057</td></tr>
 <tr><td><code>./underwater</code></td><td class="num">20,719</td><td class="num">8,257</td></tr>
 <tr><td><code>./orbit</code></td><td class="num">17,479</td><td class="num">6,925</td></tr>
-<tr><td><code>./granular-flow</code></td><td class="num">14,611</td><td class="num">5,574</td></tr>
+<tr><td><code>./granular-flow</code></td><td class="num">18,876</td><td class="num">6,963</td></tr>
 <tr><td><code>./lava</code></td><td class="num">25,677</td><td class="num">9,862</td></tr>
 <tr><td><code>./dfsph</code></td><td class="num">29,754</td><td class="num">11,075</td></tr>
 <tr><td><code>./pbf</code></td><td class="num">13,032</td><td class="num">5,577</td></tr>

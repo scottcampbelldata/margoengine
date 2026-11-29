@@ -66,6 +66,11 @@
       <p><strong>Fix.</strong> Release the first owner (call its <code>dispose()</code> or the function it returned) before attaching another, or create a separate target for the second. The message names what is already attached.</p>
     </section>
     <h2>Messages</h2>
+    <section id="granular-flow">
+      <h2><a href="#granular-flow">@margoengine/physics/granular-flow: Granular runout</a></h2>
+      <p><strong>Cause.</strong> The flow received incompatible grid, coupling or material inputs, or a native trial could not be accepted.</p>
+      <p><strong>Fix.</strong> Use the same rectangular grid and origin cell for the flow and its live bed. Supply finite SI grid values and the matching field layouts. Serve the plain and shared granular flow Wasm assets with the package. Reduce the step or correct the input identified in the error.</p>
+    </section>
     <section id="weather-eruption">
       <h2><a href="#weather-eruption">@margoengine/weather/eruption: Volcanic columns</a></h2>
       <p><strong>Cause.</strong> The plume received an invalid setting, clock reading, atmospheric input or native profile.</p>

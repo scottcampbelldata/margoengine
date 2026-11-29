@@ -27,6 +27,7 @@
     "test:gpu:tsunami-threads": "cd ../.. && node packages/physics/tests/tsunami-threads.browser.mjs",
     "test:gpu:terramechanics-film": "cd ../.. && node packages/physics/tests/terramechanics-film.browser.mjs && node packages/physics/tests/terramechanics-film.browser.mjs --compat",
     "test:browser:terramechanics": "cd ../.. && node packages/physics/tests/terramechanics.browser.mjs",
+    "test:gpu:granular-flow-film": "cd ../.. && node scripts/run-with-timeout.mjs --max=3 -- node packages/physics/tests/granular-flow-film.browser.mjs && node scripts/run-with-timeout.mjs --max=3 -- node packages/physics/tests/granular-flow-film.browser.mjs --compat",
     "test:browser:granular-flow": "cd ../.. && node packages/physics/tests/granular-flow.browser.mjs",
     "test:browser:lava": "cd ../.. && node packages/physics/tests/lava.browser.mjs",
     "test:gpu:lava-threads": "cd ../.. && node packages/physics/tests/lava-threads.browser.mjs",

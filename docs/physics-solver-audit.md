@@ -276,6 +276,28 @@ An unsteady shed wake, meaningful post-stall lift, measured cambered-sail agreem
   allowance of roughly 0.16–0.18 ms. Predictions are consistently 0.042–0.133 ms early. The one
   scene validates early reflection timing. Independent amplitude, late decay and further rooms remain open.
 
+### EARTH-02 four-point pass
+
+- Point 5. `packages/physics/tests/granular-flow.test.js` checks dry-front positivity, hydrostatic balance
+  and basal resistance. A refused second inflow leaves the first unbooked and the accepted layer unchanged.
+  The repaired retry accounts for 2 m³ and 3,200 kg once. Repeated native marine displacement failures leave
+  the original entrainment, layer and marine accounting intact. The same tests check coded input repairs.
+- Point 6. `packages/physics/tests/coupling/granular-flow.test.js` exercises 49,601 live terrain cells for 62
+  Courant subdivisions with 6,122,624 interior interface visits. The 6,965,146-byte world snapshot hashes to
+  `71f67d4635cd9f98` and restores exactly across a signed origin shift and both plain and shared SIMD Wasm
+  arenas. The accepted closed-basin mass agrees to a derived binary64 bound. Ordered scatter uses one
+  participant in either arena. The same suite covers the real bed, marine and seismic receivers.
+- Point 7. `packages/physics/tests/granular-flow-film.browser.mjs` draws the same authored 112 × 72
+  natural valley simulation on WebGPU and WebGL2. At 7 s the downhill flow reaches 21.99 m/s before travelling around the dry
+  spur. At 36 s, 52,209.8 m³ have consolidated, including 6,960.4 m³ in the receiving valley. Each
+  renderer reproduces the accepted snapshot (`3e59e8808519fed6`) and every pixel after restore and
+  re-advance. The proof also checks deposit transfer against the native terrain change.
+- Point 8. [Limits](limits.md#natural-granular-runout-earth-02) record the shallow single-layer model,
+  the serial ordered work, the optional field exchanges and the scope of the film and calibration checks.
+
+The valley is an authored proof. The 1999 bead speed comparisons retain calibrated initial conditions.
+Independent measured field validation and legacy eased terrain bindings remain open.
+
 ### EARTH-09 four-point pass
 
 - Point 5 (`208b7d8e4f`). `packages/weather/tests/eruption.test.js` checks the coded repairs, a mixture already

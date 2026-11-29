@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { TerrainBed } from '../../dist/earth.js';
-import { GranularFlowSolver } from '../../dist/granular-flow.js';
+import { GRANULAR_FLOW_LAYOUT, GRANULAR_FLOW_WORDS, GranularFlowSolver } from '../../dist/granular-flow.js';
 import { SEISMIC_LAYOUT, SeismicGround } from '../../dist/seismic.js';
 import { TsunamiSolver } from '../../dist/tsunami.js';
-import { PhysicsWorld, worldMemory } from '../../dist/world.js';
+import { PhysicsWorld, regionWords, worldMemory } from '../../dist/world.js';
 import { frameRateIndependent, seekEqualsContinuous } from './harness.js';
 
 const shape = { columns: 21, rows: 7, width: 21, depth: 14, centre: [10.5, 7] };
@@ -359,4 +359,113 @@ test('EARTH-02 uses real EARTH-08 pulses and conserves mass through checkpoint r
   assert.ok(Math.abs(slide.mass - mass) <= 128 * Number.EPSILON * mass);
   const runs = await Promise.all([shaking({ num: 24, den: 1 }), shaking({ num: 24, den: 1 }, true)]);
   seekEqualsContinuous(() => runs.shift().world, { frames: 24, at: 6, cap: 333 });
+});
+
+test('EARTH-02 large native granular grids preserve mixed wet and dry work in plain and shared memory', async () => {
+  const columns = 257;
+  const rows = 193;
+  const spacing = 0.25;
+  const width = columns * spacing;
+  const length = rows * spacing;
+  const grid = { columns, rows, width, depth: length, centre: [width / 2, length / 2] };
+  const count = columns * rows;
+  const origin = [1_000_000, -23, -777_777];
+  const depth = Float64Array.from({ length: count }, (_, i) => {
+    const x = i % columns;
+    const z = Math.floor(i / columns);
+    if (x < 43 || x > 70 || z < 68 || z > 128) return 0;
+    if (x === 43) return 2 ** -24;
+    return x < 55 ? 0.75 : z % 2 === 0 ? 2.5 : 3;
+  });
+  const terrain = (x, z) => -0.125 * x + 0.0625 * z + (x >= 18 && x <= 19 ? 8 : 0);
+  const setup = async (shared) => {
+    const bed = new TerrainBed();
+    const flow = await GranularFlowSolver.load({ liveTerrain: true });
+    const world = new PhysicsWorld({ rate, memory: worldMemory(shared) })
+      .add(bed, { ...grid, elevations: terrain }, origin)
+      .add(flow, { grid, depth, friction: 0.08, velocity: [4, 0.75] }, origin);
+    return { flow, world };
+  };
+
+  const initial = (run) => {
+    const start = run.world.takeSnapshot();
+    run.world.advance(1);
+    assert.ok(run.flow.lastSubsteps > 1);
+    assert.deepEqual(run.world.fields.port(run.flow.flowField.name).cell, origin);
+    return { start, accepted: run.world.takeSnapshot(), firstSubsteps: run.flow.lastSubsteps };
+  };
+  const advancing = (run) => {
+    const { flow, world } = run;
+    world.shiftOrigin(origin);
+    let substeps = 0;
+    for (let frame = 2; frame <= 12; frame++) {
+      world.advance(frame);
+      substeps += flow.lastSubsteps;
+    }
+    const field = world.fields.port(flow.flowField.name);
+    assert.deepEqual(field.cell, [0, 0, 0]);
+    assert.deepEqual(world.fields.port('bed').cell, field.cell);
+    assert.equal(field.region.layout, GRANULAR_FLOW_LAYOUT);
+    const accepted = regionWords(world.memory, field.region);
+    assert.equal(accepted.length, count * GRANULAR_FLOW_WORDS);
+    assert.ok(accepted.every(Number.isFinite));
+    let wet = 0;
+    for (let i = 0; i < count; i++) {
+      const h = accepted[i * GRANULAR_FLOW_WORDS];
+      assert.ok(h >= 0);
+      if (h > 0) wet++;
+    }
+    assert.ok(wet > 61 * 28 && wet < count);
+    const exposed = flow.sample(70, 92);
+    const crest = flow.sample(74, 92);
+    assert.ok(exposed.depth > 0 && crest.bedElevation > exposed.bedElevation + 7);
+    assert.equal(crest.depth, 0);
+    return { final: world.takeSnapshot(), substeps, wet };
+  };
+
+  const plain = await setup(false);
+  const shared = await setup(true);
+  const releaseMass = plain.flow.mass;
+  const a = initial(plain);
+  const b = initial(shared);
+  assert.deepEqual(a.start, b.start);
+  assert.deepEqual(a.accepted, b.accepted);
+  assert.equal(a.firstSubsteps, b.firstSubsteps);
+  const record = advancing(plain);
+  assert.deepEqual(advancing(shared), record);
+  assert.notEqual(record.final.hash, a.accepted.hash);
+  for (const [run, state] of [
+    [plain, a],
+    [shared, b],
+  ]) {
+    run.world.restoreSnapshot(state.accepted.bytes);
+    assert.deepEqual(run.world.fields.port(run.flow.flowField.name).cell, origin);
+    assert.deepEqual(advancing(run), record);
+  }
+  const sweeps = a.firstSubsteps + record.substeps;
+  // A substep tests each cell for CFL, visits every interior interface and
+  // reflected wall, then visits cells again for depth and drag acceptance.
+  const interiorFaces = rows * (columns - 1) + columns * (rows - 1);
+  const wallFaces = 2 * (rows + columns);
+  const visits = {
+    courant: sweeps * count,
+    interior: sweeps * interiorFaces,
+    walls: sweeps * wallFaces,
+    acceptance: sweeps * count,
+  };
+  assert.ok(sweeps > 12);
+  // Each shared face transfers equal mass with opposite signs. The bound
+  // includes up to four face additions, per-cell rounding and the final
+  // linear sum of the nonnegative depths in the public mass receipt.
+  const additions = count + 8 * sweeps;
+  const rounding = additions * Number.EPSILON;
+  assert.ok(Math.abs(plain.flow.mass - releaseMass) <= (rounding / (1 - rounding)) * releaseMass);
+  console.log('EARTH-02 native visits', {
+    cells: count,
+    sweeps,
+    ...visits,
+    wet: record.wet,
+    snapshotBytes: record.final.bytes.byteLength,
+    hash: record.final.hash,
+  });
 });

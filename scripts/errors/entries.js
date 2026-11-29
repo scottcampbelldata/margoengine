@@ -9,6 +9,14 @@
 export const entries = [
   {
     kind: 'family',
+    id: 'granular-flow',
+    title: '@margoengine/physics/granular-flow: Granular runout',
+    messages: [],
+    cause: 'The flow received incompatible grid, coupling or material inputs, or a native trial could not be accepted.',
+    fix: 'Use the same rectangular grid and origin cell for the flow and its live bed. Supply finite SI grid values and the matching field layouts. Serve the plain and shared granular flow Wasm assets with the package. Reduce the step or correct the input identified in the error.',
+  },
+  {
+    kind: 'family',
     id: 'weather-eruption',
     title: '@margoengine/weather/eruption: Volcanic columns',
     messages: [],

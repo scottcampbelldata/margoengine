@@ -59,7 +59,7 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
     readonly flowField: FieldDescriptor;
     readonly seaSourceField: FieldDescriptor;
     private constructor();
-    static load({ id, liveTerrain, depositToTerrain, marineDisplacement, groundField, inflows, signal }?: GranularFlowLoadOptions): Promise<GranularFlowSolver>;
+    static load(options?: GranularFlowLoadOptions): Promise<GranularFlowSolver>;
     describe(): {
         id: string;
         fields: readonly FieldUse[];

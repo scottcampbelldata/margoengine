@@ -67,6 +67,9 @@ export interface GranularFlowKernel {
   granular_eroded_bed(work: number, erosion: number, count: number): void;
 }
 
+const kernelError = (code: 'failed' | 'unsupported', message: string) =>
+  new MargoError(code, message + ' See https://margoengine.com/errors#granular-flow');
+
 export async function loadGranularFlowBuilds(signal?: AbortSignal): Promise<GranularFlowBuilds> {
   signal?.throwIfAborted();
   const [plain, shared] = await Promise.all([
@@ -90,7 +93,7 @@ async function compile(url: URL, signal?: AbortSignal): Promise<WebAssembly.Modu
     }
     const response = await fetch(url, { signal });
     if (!response.ok)
-      throw new MargoError(
+      throw kernelError(
         'failed',
         `Granular flow Wasm request returned HTTP ${response.status}. Use an HTTP route that serves the granular flow kernel asset.`,
       );
@@ -104,7 +107,7 @@ async function compile(url: URL, signal?: AbortSignal): Promise<WebAssembly.Modu
     signal?.throwIfAborted();
     if (cause instanceof MargoError) throw cause;
     throw Object.assign(
-      new MargoError(
+      kernelError(
         'failed',
         'Granular flow Wasm failed to load. Use a SIMD runtime and serve the optional granular flow kernel.',
       ),
@@ -117,12 +120,12 @@ export function bindGranularFlowKernel(host: SolverHost, builds: GranularFlowBui
   const shared = typeof SharedArrayBuffer !== 'undefined' && host.memory.buffer instanceof SharedArrayBuffer;
   const wasm = shared ? builds.shared : builds.plain;
   if (!wasm)
-    throw new MargoError('unsupported', 'The shared granular flow kernel is unavailable. Create a plain-memory world.');
+    throw kernelError('unsupported', 'The shared granular flow kernel is unavailable. Create a plain-memory world.');
   const stack = host.allocate('granular-flow-kernel-stack', STACK_BYTES, 'u8', 1);
   const { exports } = new WebAssembly.Instance(wasm, { env: { memory: host.memory } });
   const pointer = exports.__stack_pointer;
   if (!(pointer instanceof WebAssembly.Global))
-    throw new MargoError('failed', 'The granular flow kernel has no stack pointer. Run the optional Wasm build.');
+    throw kernelError('failed', 'The granular flow kernel has no stack pointer. Run the optional Wasm build.');
   pointer.value = stack.byteOffset + stack.byteLength;
   return exports as unknown as GranularFlowKernel;
 }

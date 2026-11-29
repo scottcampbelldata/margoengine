@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22254964,
+  "total": 22255433,
   "history": [
     {
       "date": "2026-10-24",
@@ -16308,6 +16308,12 @@
       "commit": "earth-09-native-eruption",
       "reason": "EARTH-09 weather/eruption 10138 to 13050 B gzip, ceiling 10430 to 13442 B. The existing direct-time API, a bit-identical native loader and the world adapter share the axis and fallout outputs. A separate public entry would repeat the model boundary for callers and receivers. The numerical integrator is already a separate 3173 B gzip lazy Wasm asset. Core and stage gain zero bytes.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "earth-02-transactional-granular-step",
+      "reason": "EARTH-02 physics/granular-flow 6494 to 6963 B gzip, ceiling 6750 to 7219 B. The accepted inlet and erosion ledgers now use staged work until the finite-volume, terrain and marine checks succeed. Error classes link to their repairs. Moving the commit checks to a separate entry would repeat the field and native bank binding. No change to either native asset. Core and stage gain zero bytes.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17199,7 +17205,7 @@
     "@margoengine/physics/glacier": 6185,
     "@margoengine/physics/gpu-cloth": 20230,
     "@margoengine/physics/gpu-rigid": 7992,
-    "@margoengine/physics/granular-flow": 6750,
+    "@margoengine/physics/granular-flow": 7219,
     "@margoengine/physics/granular-mpm": 6045,
     "@margoengine/physics/groundwater": 9531,
     "@margoengine/physics/hydraulics": 7937,

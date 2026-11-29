@@ -15838,8 +15838,8 @@
         "gzip": 6925
       },
       "./granular-flow": {
-        "raw": 14611,
-        "gzip": 5574
+        "raw": 18876,
+        "gzip": 6963
       },
       "./lava": {
         "raw": 25677,
@@ -19481,14 +19481,14 @@
       "brotli": 15090
     },
     "packages/physics/dist/granular-flow-kernel.wasm": {
-      "raw": 9620,
-      "gzip": 4255,
-      "brotli": 3875
+      "raw": 11012,
+      "gzip": 4831,
+      "brotli": 4373
     },
     "packages/physics/dist/granular-flow-kernel-shared.wasm": {
-      "raw": 9620,
-      "gzip": 4255,
-      "brotli": 3875
+      "raw": 11012,
+      "gzip": 4831,
+      "brotli": 4373
     },
     "packages/physics/dist/lava-kernel.wasm": {
       "raw": 19038,

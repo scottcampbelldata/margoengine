@@ -20,6 +20,114 @@ async function simulate(options, shared = false) {
   return { flow, world };
 }
 
+function inflow(name, discharge) {
+  const field = { name, kind: 'scalarSeries', quantity: 'discharge', unit: 'm^3/s', centring: 'cell' };
+  let host;
+  let region;
+  return {
+    field,
+    publish(next) {
+      discharge = next;
+    },
+    describe: () => ({ id: name, fields: [{ field, access: 'write' }], rate: 0, stableRate: () => 0 }),
+    init(owner) {
+      host = owner;
+      region = host.allocate('discharge', Float64Array.BYTES_PER_ELEMENT, 'f64', 1);
+      this.step();
+    },
+    step() {
+      new Float64Array(host.memory.buffer, region.byteOffset, 1)[0] = discharge;
+    },
+    importPorts() {},
+    exportPorts: (tick) => [{ field: name, region, tick, cell: host.cell }],
+    stateRegions: () => [region],
+    extraState: () => [],
+  };
+}
+
+test('EARTH-02 rejected inflow does not book earlier inflows and a repaired retry books them once', async () => {
+  const first = inflow('first-supply', 60);
+  const second = inflow('second-supply', -1);
+  const flow = await GranularFlowSolver.load({
+    inflows: [first, second].map(({ field }) => ({ field, position: [0, 0] })),
+  });
+  const world = new PhysicsWorld({ rate, gravity })
+    .add(first, {})
+    .add(second, {})
+    .add(flow, { grid: grid(1, 1) });
+  const before = flow.sample(0, 0);
+  let failure;
+  assert.throws(
+    () => world.advance(1),
+    (error) => {
+      failure = error;
+      return /second-supply.*publish a finite discharge/.test(error.message);
+    },
+  );
+  assert.deepEqual(flow.sample(0, 0), before);
+  assert.deepEqual(flow.inflowBudget, { volume: 0, mass: 0 });
+  assert.equal(failure.name, 'MargoError');
+  assert.equal(failure.code, 'state');
+  assert.match(failure.message, /#granular-flow/);
+
+  second.publish(60);
+  world.advance(1);
+  assert.equal(flow.sample(0, 0).depth, 2);
+  assert.deepEqual(flow.inflowBudget, { volume: 2, mass: 3200 });
+  assert.equal(flow.mass, flow.inflowBudget.mass);
+});
+
+test('EARTH-02 rejected marine displacement leaves the bed entrainment and accepted layer unchanged', async () => {
+  const flow = await GranularFlowSolver.load({ marineDisplacement: true });
+  const world = new PhysicsWorld({ rate, gravity }).add(flow, {
+    // The initial occupancy fits in f64. The eroded metre doubles it beyond the marine budget's range.
+    grid: grid(1, 1, 1e154),
+    depth: 1,
+    density: 1,
+    seaLevel: 10,
+    velocity: [2, 0],
+    friction: 0,
+    turbulence: Infinity,
+    entrainment: { growth: 100, depth: 1 },
+  });
+  const before = flow.sample(0, 0);
+  const marine = flow.marineBudget;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let failure;
+    assert.throws(
+      () => world.advance(1),
+      (error) => {
+        failure = error;
+        return /marine displacement.*Check the sea datum/.test(error.message);
+      },
+    );
+    assert.deepEqual(flow.sample(0, 0), before);
+    assert.equal(flow.entrained, 0);
+    assert.deepEqual(flow.marineBudget, marine);
+    assert.equal(flow.lastSubsteps, 0);
+    assert.equal(failure.name, 'MargoError');
+    assert.equal(failure.code, 'state');
+    assert.match(failure.message, /#granular-flow/);
+  }
+});
+
+test('EARTH-02 malformed solver inputs report a coded repair', async () => {
+  const repair = (message) => ({ name: 'MargoError', code: 'state', message });
+  await assert.rejects(GranularFlowSolver.load(null), repair(/loading options object.*#granular-flow/));
+  const flow = await GranularFlowSolver.load();
+  const world = new PhysicsWorld({ rate, gravity });
+  assert.throws(
+    () => world.add(flow, { grid: { ...grid(1, 1), columns: 0 } }),
+    repair(/whole numbers of cells.*pass both.*#granular-flow/),
+  );
+  assert.throws(
+    () => world.add(flow, { grid: grid(1, 1), velocity: {} }),
+    repair(/Supply granular velocity.*#granular-flow/),
+  );
+  world.add(flow, { grid: grid(1, 1) });
+  assert.throws(() => flow.sample(-1, 0), repair(/in-range integer X and Z indices.*#granular-flow/));
+});
+
 test('EARTH-02 preserves a resting stepped bank and sub-repose inclined layer', async () => {
   const bed = [0, 0.25, 0.5, 0.75, 1.5, 1.75, 2.5];
   const depth = [1, 1, 1, 1, 0.5, 0.5, 0];
@@ -177,9 +285,10 @@ test('EARTH-02 rational roughness keeps the measured-flow-law equilibrium on rot
   }
 });
 
-test('EARTH-02 exponential roughness predicts held-out front speed on two measured bead beds', async () => {
+test('EARTH-02 exponential roughness retains uniform flow from the published bead-bed calibration', async () => {
   // Pouliquen (1999), Table I sets the stopping curves. Section III.B reports the separate
-  // 24 degree, h/d = 7 speed measurements, scaled by sqrt(g*d) for systems 1 and 3.
+  // 24 degree, h/d = 7 speed measurements, scaled by sqrt(g*d) for systems 1 and 3. Figure 5 fits beta
+  // to the same velocity series. The initial speed comes from that fit, so this is a consistency check.
   for (const { diameter, low, high, length, measured } of [
     { diameter: 0.0005, low: 20.7, high: 32.8, length: 1.96, measured: 1 },
     { diameter: 0.00115, low: 22.9, high: 30.4, length: 1.5, measured: 0.9 },
