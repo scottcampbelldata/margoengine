@@ -6,6 +6,30 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-11-29: AVIF iloc extents with zero-width fields allocated 24 bytes per extent (KB-DECODERS-ILOCMEM1, decoders)
+
+- **Repro:** an AVIF whose `iloc` (version 0) has offset, length and base sizes 0 and 64 items each with extent_count
+  65,535 is 1,873 bytes; parsing it peaked at 101,461,888 bytes, and about 700 such items (about 19 KB of input) trapped
+  the 1 GiB Wasm module instead of returning the `maxMemory` error.
+- **Cause:** `locations()` in `packages/decoders/native/avif/src/container.rs` stored one (index, offset, length) tuple
+  per extent even when every extent field is 0 bytes wide, so a 6-byte entry held 1.5 MiB.
+- **Fix:** such extents all name the whole source (extent_length 0, ISO/IEC 14496-12), so one tuple is kept with a
+  repeat count that `materialize` walks under the existing byte budget; output is unchanged for every file.
+  `src/avif.wasm` rebuilt (746,942 to 747,469 bytes).
+- **Regression:** `packages/decoders/native/avif/tests/container_memory.rs`,
+  `zero_width_iloc_extents_do_not_allocate_per_extent` (101 MB peak before, under 1 MiB after).
+
+### Fixed 2026-11-29: decodeBrotli with maxBytes NaN returned an empty result (KB-DECODERS-BROTLIMAX1, decoders)
+
+- **Repro:** `decodeBrotli(packed, { maxBytes: NaN })` on a 560-byte quality-0 stream returned 0 bytes with no error; a
+  quality-11 stream threw an uncoded `RangeError: offset is out of bounds`, and `maxBytes: -1` threw `Invalid typed
+  array length`.
+- **Cause:** the option was never validated; NaN passes every `pos + bytes > limit` test and sizes the output at 0.
+- **Fix:** `decodeBrotli` throws a RangeError naming `maxBytes` unless it is a whole number 0 or more, or Infinity. The
+  README's Brotli table no longer lists `stopAt`, which only bzip2 has.
+- **Regression:** `packages/decoders/tests/brotli.test.js`, "a maxBytes that is not a whole byte count is refused up
+  front (KB-DECODERS-BROTLIMAX1)".
+
 ### Fixed 2026-11-29: RigidBody remade its body on every render with inline array props (KB-REACT-PHYSPROPS1, react)
 
 - **Repro:** `<RigidBody linearVelocity={[0, 0, 0]}>` under a parent that re-renders: the body snaps back to its start
@@ -25528,4 +25552,3 @@ The [S3 rigid-sail diagnostic](limits.md#aero-02-measured-cambered-sail-polar) s
 ### HYDRO-01 measured dam-break phase and level errors
 
 The [MARIN comparison](limits.md#hydro-01-native-stages-and-marin-dam-break-comparison) holds back H2 and H4 and preserves the original clock. Refining from about 40 to 20 mm leaves the hydrostatic water-level and timing differences open. The initial gate motion is unreported and the depth-averaged obstacle model omits air entrainment and vertical flow. No fitted correction enters the depth or clock. Original flood film bindings and the broader urban-flood benchmarks remain open.
-

@@ -254,6 +254,9 @@ struct Location {
     reference: u16,
     base: u64,
     extents: Vec<(u64, u64, u64)>,
+    /// How many times `extents` repeats. Above 1 only when every extent field is zero bytes wide: each such extent is
+    /// the same (0, 0, 0), so one tuple is kept and counted instead of up to 65,535 identical ones the input never paid for.
+    repeat: usize,
 }
 pub struct File<'a> {
     data: &'a [u8],
@@ -412,13 +415,19 @@ impl<'a> File<'a> {
             let base = c.uint(base_size)?;
             let count = c.u16()?;
             let mut extents = Vec::new();
-            for _ in 0..count {
-                extents.push((
-                    c.uint(index_size)?,
-                    c.uint(offset_size)?,
-                    c.uint(length_size)?,
-                ));
-            }
+            let repeat = if index_size + offset_size + length_size == 0 {
+                extents.extend((count > 0).then_some((0, 0, 0)));
+                count as usize
+            } else {
+                for _ in 0..count {
+                    extents.push((
+                        c.uint(index_size)?,
+                        c.uint(offset_size)?,
+                        c.uint(length_size)?,
+                    ));
+                }
+                1
+            };
             if !self.items.contains_key(&id)
                 || self
                     .locations
@@ -429,6 +438,7 @@ impl<'a> File<'a> {
                             reference,
                             base,
                             extents,
+                            repeat,
                         },
                     )
                     .is_some()
@@ -536,7 +546,8 @@ impl<'a> File<'a> {
         }
         path.push(id);
         let mut out = Vec::new();
-        for (index, offset, length) in &location.extents {
+        let extents = (0..location.repeat).flat_map(|_| &location.extents);
+        for (index, offset, length) in extents {
             let relative;
             let source = match location.method {
                 0 => self.data,

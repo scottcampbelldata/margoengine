@@ -319,8 +319,7 @@ const bytes = decodeBrotli(new Uint8Array(await (await fetch('/node.br')).arrayB
 
 | Option | Default | What it does |
 | --- | --- | --- |
-| `maxBytes` | 2^30 (1 GiB) | Largest output; a stream that would pass it throws, so a small file cannot fill memory. |
-| `stopAt` | none (decode to the end) | Return exactly the first `stopAt` bytes and decode nothing past them. |
+| `maxBytes` | 2^30 (1 GiB) | Largest output; a stream that would pass it throws, so a small file cannot fill memory. A whole number 0 or more, or `Infinity`; anything else throws a `RangeError`. |
 
 A stream that breaks the format, ends early or passes `maxBytes` throws a `MargoError` with code `failed`. The RFC's 122,784-byte
 dictionary ships in this entry (about 60 KB compressed in the bundle) and unpacks the first time a stream refers to it. The

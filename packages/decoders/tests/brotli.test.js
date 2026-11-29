@@ -88,6 +88,23 @@ test('maxBytes stops a stream that expands past it', () => {
   assert.equal(decodeBrotli(packed, { maxBytes: 1 << 22 }).length, 1 << 22);
 });
 
+test('a maxBytes that is not a whole byte count is refused up front (KB-DECODERS-BROTLIMAX1)', () => {
+  // A stored (uncompressed) meta-block and a compressed one: NaN once sized the output at 0 bytes, so the first threw
+  // an uncoded "offset is out of bounds" and the second could drop its writes and return nothing.
+  const data = Buffer.from('q8Zk hello hello hello world'.repeat(20));
+  for (const packed of [pack(data, 0), pack(data)])
+    for (const maxBytes of [NaN, -1, 1.5, '4096', -Infinity])
+      assert.throws(
+        () => decodeBrotli(packed, { maxBytes }),
+        (e) => e instanceof RangeError && /maxBytes must be a whole number/.test(e.message),
+        String(maxBytes),
+      );
+  same(data, pack(data), 'default');
+  assert.equal(decodeBrotli(pack(data), { maxBytes: Infinity }).length, data.length);
+  assert.equal(decodeBrotli(pack(data), { maxBytes: data.length }).length, data.length);
+  assert.equal(decodeBrotli(Uint8Array.of(0x06), { maxBytes: 0 }).length, 0);
+});
+
 test('fill bits after the last meta-block must be zero (RFC 7932 sections 9.2 and 9.3)', () => {
   // An empty stream with WBITS 16: bits 0 (window), 1 (ISLAST), 1 (ISLASTEMPTY), then five fill bits.
   assert.equal(decodeBrotli(Uint8Array.of(0x06)).length, 0);

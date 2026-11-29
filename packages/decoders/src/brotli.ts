@@ -7,7 +7,8 @@ import { decodeFailed } from './errors.js';
 
 /** Options of {@link decodeBrotli}. */
 export interface BrotliOptions {
-  /** Largest output accepted, in bytes, so a small stream cannot fill memory. Default 2^30 (1 GiB). */
+  /** Largest output accepted, in bytes, so a small stream cannot fill memory: a whole number 0 or more, or Infinity.
+   * Default 2^30 (1 GiB). */
   maxBytes?: number;
 }
 
@@ -388,10 +389,15 @@ function dictionaryWord(out: Uint8Array, length: number, index: number, transfor
  * const bytes = decodeBrotli(new Uint8Array(await (await fetch('/node.br')).arrayBuffer()));
  * ```
  * @throws MargoError `'failed'` when the stream breaks the format, ends early or would pass `maxBytes`.
+ * @throws RangeError when `maxBytes` is not a whole number 0 or more, or Infinity.
  */
 export function decodeBrotli(input: Uint8Array, options: BrotliOptions = {}): Uint8Array {
-  const limit = options.maxBytes ?? 2 ** 30,
-    bits = new Bits(input),
+  const limit = options.maxBytes ?? 2 ** 30;
+  // NaN slipped past every `pos + bytes > limit` test and sized the output at 0, so writes were dropped or threw an
+  // uncoded RangeError from deep inside the decode.
+  if (limit !== Infinity && !(Number.isSafeInteger(limit) && limit >= 0))
+    throw new RangeError(`Brotli maxBytes must be a whole number of bytes, 0 or more, or Infinity (got ${limit})`);
+  const bits = new Bits(input),
     windowSize = (1 << readWindowBits(bits)) - 16,
     last = [16, 15, 11, 4],
     word = new Uint8Array(40);
