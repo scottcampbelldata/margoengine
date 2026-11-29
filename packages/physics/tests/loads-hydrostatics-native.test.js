@@ -4,6 +4,10 @@
 // in the same order as the TypeScript path. The proof is the bits: a mixed scene of boxes, a hull, a cylinder, spheres
 // and capsules, thrown about and spinning, steps to the same forces, the same poses and the same world hash on both
 // paths, and the work is counted (rows and triangles), not timed.
+//
+// The drag is in the same kernel (loads-kernel/src/drag.rs): the water's push on the displaced and added mass, the
+// quadratic drag an axis by the Reynolds number and the spin's damping, one row a wet body, on the same threads. The
+// same scenes prove it, one of them in a current that changes in time and place.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Physics } from '../dist/index.js';
@@ -15,7 +19,7 @@ const RHO = 1000,
   G = 9.81,
   RATE = 60;
 
-const water = (wave) => ({
+const water = (wave, current, speed = 1) => ({
   cell: [0, 0, 0],
   density: RHO,
   elevation: (x, z, t) => (wave ? 0.05 * Math.fround(Math.round(8 * (x + z + t)) / 8) : 0),
@@ -23,7 +27,9 @@ const water = (wave) => ({
     medium: 'water',
     cell: [0, 0, 0],
     sample: (_x, _y, _z, _t, out = { velocity: [0, 0, 0], density: 0, temperature: 288 }) => {
-      out.velocity[0] = out.velocity[1] = out.velocity[2] = 0;
+      out.velocity[0] = current ? speed * (0.4 + 0.25 * _t + 0.1 * _z) : 0;
+      out.velocity[1] = current ? 0.05 * _x : 0;
+      out.velocity[2] = current ? -0.3 + 0.1 * _t : 0;
       out.density = RHO;
       return out;
     },
@@ -48,7 +54,7 @@ const SPECS = [
 ];
 
 /** The scene on the TypeScript path or the native one: thrown in from different heights, spinning. */
-async function scene(native, { wave = false, shared = false, options = {}, threads = 1 } = {}) {
+async function scene(native, { wave = false, current = false, shared = false, options = {}, threads = 1 } = {}) {
   const world = new PhysicsWorld({ rate: { num: RATE, den: 1 }, gravity: [0, -G, 0], memory: worldMemory(shared) }),
     physics = new Physics(null, { fixedTimestep: 1 / RATE, gravity: [0, -G, 0] }),
     bodies = SPECS.map(({ colliders, turn }, k) => {
@@ -62,7 +68,7 @@ async function scene(native, { wave = false, shared = false, options = {}, threa
         colliders,
       });
     }),
-    sea = water(wave),
+    sea = water(wave, current),
     loads = native ? await LoadSolver.load({ threads }) : new LoadSolver();
   world
     .add(new RigidSolver(), { physics })
@@ -78,7 +84,15 @@ async function scene(native, { wave = false, shared = false, options = {}, threa
 }
 
 test('SEA-12 native hydrostatics: a mixed floating scene steps to the same bits as the TypeScript path', async () => {
-  for (const config of [{}, { wave: true }, { shared: true }, { options: { rollDamping: false, drag: 0 } }]) {
+  for (const config of [
+    {},
+    { wave: true },
+    { shared: true },
+    { options: { rollDamping: false, drag: 0 } },
+    { current: true },
+    { wave: true, current: true, options: { drag: [0.9, 1.1, 0.7] } },
+  ]) {
+    let wet = 0;
     const ts = await scene(false, config),
       native = await scene(true, config);
     for (let frame = 1; frame <= 240; frame++) {
@@ -86,6 +100,11 @@ test('SEA-12 native hydrostatics: a mixed floating scene steps to the same bits 
       native.world.advance(frame);
       // The held wrenches, f64, before the rigid step rounds anything.
       assert.deepEqual(native.forces(), ts.forces(), `forces at frame ${frame} (${JSON.stringify(config)})`);
+      // One drag row for each body in the water at the step, and none on the TypeScript path.
+      const rows = native.loads.workCounts().dragRows;
+      assert.equal(rows, ts.bodies.filter((_, k) => ts.loads.bodyLoad(k).submerged > 0).length, `frame ${frame}`);
+      assert.equal(ts.loads.workCounts().dragRows, 0);
+      wet += rows;
     }
     for (const [k, body] of ts.bodies.entries()) {
       assert.deepEqual(native.bodies[k].position, body.position, `body ${k} position`);
@@ -101,28 +120,36 @@ test('SEA-12 native hydrostatics: a mixed floating scene steps to the same bits 
     assert.equal(ts.loads.workCounts().hydrostaticRows, 0);
     assert.equal(made.hydrostaticRows, 2 * SPECS.length);
     assert.equal(made.hydrostaticTriangles, 2 * meshes.reduce((sum, n) => sum + n, 0));
+    assert.ok(wet > 120 * SPECS.length, `the bodies spend the run in the water (${wet} drag rows)`);
     ts.physics[Symbol.dispose]();
     native.physics[Symbol.dispose]();
   }
 });
 
 test('SEA-12 native hydrostatics on 1, 2, 4 and 8 threads gives the same bits, the rows split evenly in order', async () => {
-  const ts = await scene(false),
+  const ts = await scene(false, { current: true }),
     reference = [];
   for (let frame = 1; frame <= 120; frame++) {
     ts.world.advance(frame);
     reference.push(ts.forces());
   }
   for (const threads of [1, 2, 4, 8]) {
-    const run = await scene(true, { shared: true, threads });
+    const run = await scene(true, { shared: true, threads, current: true });
     for (let frame = 1; frame <= 120; frame++) {
       run.world.advance(frame);
       assert.deepEqual(run.forces(), reference[frame - 1], `${threads} threads, frame ${frame}`);
     }
     for (const [k, body] of ts.bodies.entries()) assert.deepEqual(run.bodies[k].position, body.position);
     // 18 rows: part p of n takes rows floor(18 p / n) to floor(18 (p + 1) / n).
-    const { hydrostaticRows, hydrostaticShares } = run.loads.workCounts();
+    const { hydrostaticRows, hydrostaticShares, dragRows, dragShares } = run.loads.workCounts();
     assert.equal(hydrostaticRows, 18);
+    // The drag's rows, one a wet body (one of the nine is in the air at this step), split the same way.
+    assert.equal(dragRows, 8);
+    assert.deepEqual(
+      dragShares,
+      { 1: [8], 2: [4, 4], 4: [2, 2, 2, 2], 8: [1, 1, 1, 1, 1, 1, 1, 1] }[threads],
+      `${threads} threads`,
+    );
     assert.deepEqual(
       hydrostaticShares,
       { 1: [18], 2: [9, 9], 4: [4, 5, 4, 5], 8: [2, 2, 2, 3, 2, 2, 2, 3] }[threads],
@@ -144,6 +171,26 @@ test('SEA-12 native hydrostatics on 1, 2, 4 and 8 threads gives the same bits, t
     { code: 'unsupported', message: /for loads threads/ },
   );
   plain[Symbol.dispose]();
+});
+
+test('SEA-12 native drag: a sphere in water too fast for a Reynolds number is refused as on the TypeScript path', async () => {
+  for (const native of [false, true]) {
+    const world = new PhysicsWorld({ rate: { num: RATE, den: 1 }, gravity: [0, -G, 0] }),
+      physics = new Physics(null, { fixedTimestep: 1 / RATE, gravity: [0, -G, 0] }),
+      ball = physics.addBody(null, { position: [0, 0, 0], colliders: { shape: 'sphere', radius: 0.25, density: 450 } }),
+      sea = water(false, true, 1e200),
+      loads = native ? await LoadSolver.load() : new LoadSolver();
+    world
+      .add(new RigidSolver(), { physics })
+      .add(loads, { sea, bodies: await floating(physics, [ball], { sea, radiation: 'none' }) })
+      .couple(['loads', 'rigid'], 'staggered');
+    assert.throws(
+      () => world.advance(1),
+      { code: 'unsupported', message: /Reynolds number is finite/ },
+      `native ${native}`,
+    );
+    physics[Symbol.dispose]();
+  }
 });
 
 test('SEA-12 native hydrostatics replays after a snapshot, on the path it was taken on and on the other', async () => {

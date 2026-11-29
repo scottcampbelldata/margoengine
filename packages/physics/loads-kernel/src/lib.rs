@@ -4,8 +4,24 @@
 
 use core::arch::wasm32::{f64x2, f64x2_extract_lane, f64x2_mul, memory_size, unreachable};
 
+mod drag;
 mod hydrostatics;
+use drag::{DRAG_INPUT_WORDS, DRAG_OUTPUT_WORDS, drag_row};
 use hydrostatics::{HYDRO_INPUT_WORDS, HYDRO_OUTPUT_WORDS, hydrostatics_row};
+
+// The pinned-math crate holds optional allocating routines; this module links only its scalar arithmetic.
+struct NoAllocation;
+
+unsafe impl core::alloc::GlobalAlloc for NoAllocation {
+    unsafe fn alloc(&self, _: core::alloc::Layout) -> *mut u8 {
+        core::ptr::null_mut()
+    }
+
+    unsafe fn dealloc(&self, _: *mut u8, _: core::alloc::Layout) {}
+}
+
+#[global_allocator]
+static ALLOCATOR: NoAllocation = NoAllocation;
 
 const INPUT_WORDS: usize = 32;
 const COUPLED_WORDS: usize = INPUT_WORDS + 9;
@@ -318,26 +334,67 @@ pub unsafe extern "C" fn loads_hydrostatics(
     0
 }
 
-/// One thread's share of a hydrostatics batch: rows part * rows / parts to (part + 1) * rows / parts of the job (three
-/// u32 words: the input address, the output address, the row count). Zero on success. Each part writes only its own
-/// output rows, so the parts run at once and any number of them gives the same bits.
+/// The drag of rows `from` to `to` (exclusive) of `rows` packed inputs (drag.rs), written to the same rows of the
+/// output. Rows are independent: threads take disjoint ranges and write disjoint rows. Returns zero on success, -1
+/// for the argument envelope, or the one-based index of the first row in the range the TypeScript path refuses.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn loads_drag(input: u32, output: u32, rows: u32, from: u32, to: u32) -> i32 {
+    if from > to || to > rows {
+        return -1;
+    }
+    if from == to {
+        return 0;
+    }
+    let arena_bytes = memory_size::<0>() as u64 * 65_536;
+    let Some(input_end) = region_end(input, rows, DRAG_INPUT_WORDS, 8, arena_bytes) else {
+        return -1;
+    };
+    let Some(output_end) = region_end(output, rows, DRAG_OUTPUT_WORDS, 8, arena_bytes) else {
+        return -1;
+    };
+    if u64::from(input) < output_end && u64::from(output) < input_end {
+        return -1;
+    }
+    let input_ptr = input as *const [f64; DRAG_INPUT_WORDS];
+    let output_ptr = output as *mut [f64; DRAG_OUTPUT_WORDS];
+    for index in from..to {
+        // The rectangular regions were checked above.
+        let row = unsafe { &*input_ptr.add(index as usize) };
+        let out = unsafe { &mut *output_ptr.add(index as usize) };
+        if !drag_row(row, out) {
+            return index as i32 + 1;
+        }
+    }
+    0
+}
+
+/// One thread's share of a batch: rows part * rows / parts to (part + 1) * rows / parts of the stage's job. The job
+/// is three u32 words a stage (the input address, the output address, the row count): stage 0 the hydrostatics,
+/// stage 1 the drag. Zero on success. Each part writes only its own output rows, so the parts run at once and any
+/// number of them gives the same bits.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn loads_thread_phase(
-    job: *const [u32; 3],
+    job: *const [u32; 6],
     stage: u32,
     part: u32,
     parts: u32,
 ) -> u32 {
-    if stage != 0 || part >= parts {
+    if stage > 1 || part >= parts {
         return 1;
     }
     let Some(job) = (unsafe { job.as_ref() }) else {
         return 1;
     };
-    let rows = u64::from(job[2]);
+    let at = 3 * stage as usize;
+    let rows = u64::from(job[at + 2]);
     let from = (u64::from(part) * rows / u64::from(parts)) as u32;
     let to = ((u64::from(part) + 1) * rows / u64::from(parts)) as u32;
-    (unsafe { loads_hydrostatics(job[0], job[1], job[2], from, to) } != 0) as u32
+    let status = if stage == 0 {
+        unsafe { loads_hydrostatics(job[at], job[at + 1], job[at + 2], from, to) }
+    } else {
+        unsafe { loads_drag(job[at], job[at + 1], job[at + 2], from, to) }
+    };
+    (status != 0) as u32
 }
 
 fn hold_rows<const WORDS: usize>(

@@ -356,6 +356,9 @@ test('SEA-12 mixed 32-word and 41-word holds match TypeScript exactly in plain a
           hydrostaticRows: 4,
           hydrostaticTriangles: 24,
           hydrostaticShares: [4],
+          // Both are in the water at the first step: a drag row each.
+          dragRows: 2,
+          dragShares: [2],
         });
     }
     if (frame === 25) {

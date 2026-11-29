@@ -759,6 +759,9 @@ test('SEA-12 one native wrench batch matches the reference across many rigid bod
     hydrostaticRows: 2 * count,
     hydrostaticTriangles: 24 * count,
     hydrostaticShares: [2 * count],
+    // The drag of the same boxes, one row each: all are in the water at the last step.
+    dragRows: count,
+    dragShares: [count],
   });
   assert.equal(reference.loads.workCounts().batchCalls, 0);
   const snapshot = native.simulation.takeSnapshot();

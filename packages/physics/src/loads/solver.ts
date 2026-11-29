@@ -67,6 +67,8 @@ import {
 import {
   bindLoadsKernel,
   loadsStackTop,
+  LOADS_DRAG_INPUT_WORDS,
+  LOADS_DRAG_OUTPUT_WORDS,
   LOADS_HYDRO_INPUT_WORDS,
   LOADS_HYDRO_OUTPUT_WORDS,
   LOADS_KERNEL_COUPLED_WORDS,
@@ -251,6 +253,9 @@ interface BodyRuntime {
   nativeRow: number;
   /** Whether the native batch holds the lifted row the carried water's gradient reads. */
   nativeLifted: boolean;
+  /** The body's row in the native drag batch this step (-1: none), and the water's velocity it was taken with. */
+  dragRow: number;
+  dragFlow: Vec3;
   /** A mesh body's vertices (f64) and indices (u32) in the world's memory, for the native hydrostatics. */
   nativeMesh?: { vertices: Region; indices: Region; vertexCount: number; indexCount: number };
 }
@@ -439,6 +444,11 @@ export class LoadSolver implements Solver<LoadParams> {
   private hydroTriangles = 0;
   /** Packed inputs and outputs of the native hydrostatics: two rows a compact body. */
   private hydro: { input: Region; output: Region; job?: Region } | undefined;
+  /** Packed inputs and outputs of the native drag: one row a wet compact body. */
+  private drag: { input: Region; output: Region } | undefined;
+  private dragRows = 0;
+  /** The native drag refused a row this step: the TypeScript path takes the step's drag and raises the coded error. */
+  private dragRefused = false;
   private pool: NativePhasePool | undefined;
   private cell: [number, number, number] = [0, 0, 0];
   private sampleCell: FlowCell = [0, 0, 0];
@@ -462,15 +472,25 @@ export class LoadSolver implements Solver<LoadParams> {
     readonly hydrostaticTriangles: number;
     /** The rows each thread took, the caller first: rows split evenly in order (one entry without threads). */
     readonly hydrostaticShares: readonly number[];
+    /** Rows the native drag batch took in the last step, one a wet compact body (0 on the TypeScript path). */
+    readonly dragRows: number;
+    /** The drag rows each thread took, the caller first, split as the hydrostatic rows are. */
+    readonly dragShares: readonly number[];
   } {
     const parts = this.pool?.count ?? 1,
-      share = (part: number) => Math.floor((part * this.hydroRows) / parts);
+      shares = (rows: number) =>
+        Array.from(
+          { length: parts },
+          (_, part) => Math.floor(((part + 1) * rows) / parts) - Math.floor((part * rows) / parts),
+        );
     return {
       heldBodies: this.heldBodies,
       batchCalls: this.batchCalls,
       hydrostaticRows: this.hydroRows,
       hydrostaticTriangles: this.hydroTriangles,
-      hydrostaticShares: Array.from({ length: parts }, (_, part) => share(part + 1) - share(part)),
+      hydrostaticShares: shares(this.hydroRows),
+      dragRows: this.dragRows,
+      dragShares: shares(this.dragRows),
       scratchBytes: this.native?.scratch.byteLength ?? 0,
     };
   }
@@ -696,10 +716,16 @@ export class LoadSolver implements Solver<LoadParams> {
         input: host.allocate('hydrostatics-input', rows * LOADS_HYDRO_INPUT_WORDS * 8, 'f64', LOADS_LAYOUT),
         output: host.allocate('hydrostatics-output', rows * LOADS_HYDRO_OUTPUT_WORDS * 8, 'f64', LOADS_LAYOUT),
       };
+      const dragRows = Math.max(1, this.bodies.length);
+      this.drag = {
+        input: host.allocate('drag-input', dragRows * LOADS_DRAG_INPUT_WORDS * 8, 'f64', LOADS_LAYOUT),
+        output: host.allocate('drag-output', dragRows * LOADS_DRAG_OUTPUT_WORDS * 8, 'f64', LOADS_LAYOUT),
+      };
       if (this.pool) {
         if (!(host.memory.buffer instanceof SharedArrayBuffer))
           throw invalidLoad('Use worldMemory(true) for loads threads, or threads: 1.');
-        const job = host.allocate('hydrostatics-job', 12, 'u32', LOADS_LAYOUT),
+        // Three u32 words a stage: the hydrostatics, then the drag.
+        const job = host.allocate('hydrostatics-job', 24, 'u32', LOADS_LAYOUT),
           control = host.allocate('hydrostatics-control', this.pool.controlWords * 4, 'i32', LOADS_LAYOUT),
           stackTops = Array.from({ length: this.pool.count - 1 }, (_, part) =>
             loadsStackTop(host, `loads-worker-stack-${part + 1}`),
@@ -886,6 +912,8 @@ export class LoadSolver implements Solver<LoadParams> {
       waterplane: largestWaterplane(axes, box, capsule),
       nativeRow: -1,
       nativeLifted: false,
+      dragRow: -1,
+      dragFlow: [0, 0, 0],
       last: {
         active: false,
         time: 0,
@@ -953,8 +981,12 @@ export class LoadSolver implements Solver<LoadParams> {
           )
         : undefined;
     const carried = this.carried ? (regionWords(this.host.memory, this.carried) as Float64Array) : undefined;
-    this.hydroRows = this.hydroTriangles = 0;
-    if (this.native && this.hydro && bodies) this.hydrostaticsNative(bodies, t, dt);
+    this.hydroRows = this.hydroTriangles = this.dragRows = 0;
+    this.dragRefused = false;
+    if (this.native && this.hydro && bodies) {
+      this.hydrostaticsNative(bodies, t, dt);
+      this.dragNative(t, dt, rho);
+    }
     for (const [index, b] of this.bodies.entries()) {
       b.last.active = false;
       const at = b.spec.row * BODY_WORDS;
@@ -967,6 +999,10 @@ export class LoadSolver implements Solver<LoadParams> {
       this.loadBody(b, bodies, at, t, dt, rho, history, carried, 2 * index);
     }
     this.sea = this.shared;
+    if (this.dragRefused)
+      throw invalidLoad(
+        'The loads kernel refused a drag row the TypeScript path takes; rebuild the optional Wasm assets.',
+      );
     this.members.forEach((m, index) => this.loadMember(m, index, bodies, t, dt, rho, wakes, wakeMotion));
     const late: LoadImpulse[] = [];
     if (bodies && this.impulses.length) this.push(context.tick * dt, dt, bodies, late);
@@ -1104,8 +1140,9 @@ export class LoadSolver implements Solver<LoadParams> {
     b.pose = undefined;
     if (!pose) return;
     const { q, cm, v, w, mass, centre, axesWorld, surface, depth, hq, hcm, hcentre, haxes, half, hdepth } = pose,
-      native = b.nativeRow;
-    b.nativeRow = -1;
+      native = b.nativeRow,
+      dragRow = b.dragRow;
+    b.nativeRow = b.dragRow = -1;
     const densityGravity = rho * this.g;
     const surfacePressure = b.spec.pressureModel === 'surface';
     const force: Vec3 = [0, 0, 0];
@@ -1183,8 +1220,23 @@ export class LoadSolver implements Solver<LoadParams> {
     last.offset = analyticOffset;
     let added: Vec3 = [0, 0, 0];
     const spinInertia: Vec3 = [0, 0, 0];
-    const flow: Vec3 = [0, 0, 0];
-    if (wet > 0) {
+    let flow: Vec3 = [0, 0, 0];
+    if (wet > 0 && dragRow >= 0) {
+      // The native batch took this body's drag (dragNative): the same operations, the spin torques added here in order.
+      const out = regionWords(this.host.memory, this.drag!.output) as Float64Array,
+        row = dragRow * LOADS_DRAG_OUTPUT_WORDS;
+      flow = b.dragFlow;
+      for (let k = 0; k < 3; k++) {
+        force[k] = out[row + k]!;
+        added[k] = out[row + 6 + k]!;
+        spinInertia[k] = out[row + 9 + k]!;
+      }
+      for (let i = 0; i < 3; i++) {
+        const m = out[row + 3 + i]!,
+          axis = axesWorld[i]!;
+        for (let k = 0; k < 3; k++) torque[k]! += m * axis[k]!;
+      }
+    } else if (wet > 0) {
       const u = this.water(centre[0], Math.min(centre[1], surface), centre[2], t, flow),
         a = this.acceleration(centre[0], Math.min(centre[1], surface), centre[2], t, [0, 0, 0]),
         vc = add(v, cross(w, sub(centre, cm))),
@@ -1409,6 +1461,84 @@ export class LoadSolver implements Solver<LoadParams> {
       throw invalidLoad(
         `Cannot take the hydrostatics of the batch (status ${result}); supply finite poses and closed meshes with valid indices.`,
       );
+  }
+
+  /**
+   * The drag of every wet compact body the native hydrostatics took, in one native batch (loads-kernel/src/drag.rs):
+   * the water's push on the displaced and added mass, the quadratic drag an axis and the spin's damping, one row a
+   * body. The water is sampled here, in body order; the rows are independent and split over the threads. The same
+   * operations in the same order as the TypeScript path, so the same bits.
+   */
+  private dragNative(t: number, dt: number, rho: number): void {
+    const { input, output } = this.drag!,
+      words = regionWords(this.host.memory, input) as Float64Array,
+      hydro = regionWords(this.host.memory, this.hydro!.output) as Float64Array;
+    let rows = 0;
+    for (const b of this.bodies) {
+      b.dragRow = -1;
+      const pose = b.pose,
+        native = b.nativeRow;
+      if (!pose || native < 0) continue;
+      let submerged: number;
+      if (b.mesh) {
+        this.readHydro(native, this.hydrostatic);
+        submerged = Math.max(0, Math.min(b.volume, this.hydrostatic.force[1]));
+      } else {
+        const share = hydro[native * LOADS_HYDRO_OUTPUT_WORDS]!;
+        submerged = b.capsule ? share : b.volume * share;
+      }
+      if (!(submerged / b.volume > 0)) continue;
+      const { v, w, cm, centre, axesWorld, surface } = pose,
+        geometry = b.dragGeometry,
+        given = b.spec.drag,
+        row = rows * LOADS_DRAG_INPUT_WORDS;
+      this.sea = b.sea;
+      const u = this.water(centre[0], Math.min(centre[1], surface), centre[2], t, b.dragFlow),
+        a = this.acceleration(centre[0], Math.min(centre[1], surface), centre[2], t, [0, 0, 0]);
+      words[row] = b.sphere ? 1 : 0;
+      words[row + 1] = geometry.box ? 1 : 0;
+      for (let i = 0; i < 3; i++) words[row + 2 + i] = (typeof given === 'number' ? given : given?.[i]) ?? NaN;
+      words[row + 5] = b.spec.spinDrag ?? 1;
+      words[row + 6] = geometry.diameter;
+      words.set(geometry.areas, row + 7);
+      words[row + 10] = geometry.surfaceArea;
+      words[row + 11] = geometry.equivalentArea;
+      words[row + 12] = geometry.sphericity;
+      words[row + 13] = geometry.pressureCoefficient;
+      words.set(geometry.spinResistance, row + 14);
+      words.set(geometry.spinRadiusSquared, row + 17);
+      words.set(b.addedMass, row + 20);
+      words[row + 23] = b.volume;
+      words[row + 24] = submerged;
+      words.set(v, row + 25);
+      words.set(w, row + 28);
+      words.set(sub(centre, cm), row + 31);
+      words.set(u, row + 34);
+      words.set(a, row + 37);
+      words.set(axesWorld[0], row + 40);
+      words.set(axesWorld[1], row + 43);
+      words.set(axesWorld[2], row + 46);
+      words[row + 52] = dt;
+      words[row + 53] = rho;
+      words[row + 54] = this.nu;
+      b.dragRow = rows++;
+    }
+    this.sea = this.shared;
+    this.dragRows = rows;
+    if (rows === 0) return;
+    const kernel = this.native!.kernel,
+      job = this.hydro!.job,
+      pool = this.pool;
+    let result: number;
+    if (job && pool) {
+      (regionWords(this.host.memory, job) as Uint32Array).set([input.byteOffset, output.byteOffset, rows], 3);
+      result = pool.phase(1, () => kernel.loads_thread_phase(job.byteOffset, 1, 0, pool.count));
+    } else result = kernel.loads_drag(input.byteOffset, output.byteOffset, rows, 0, rows);
+    if (result !== 0) {
+      // A row the TypeScript path throws on (a sphere's Reynolds number out of range): it takes the step and throws.
+      this.dragRefused = true;
+      for (const b of this.bodies) b.dragRow = -1;
+    }
   }
 
   /** A native mesh row's unit-weight wrench, as `meshHydrostatics` writes it. */

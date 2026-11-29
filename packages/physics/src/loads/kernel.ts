@@ -20,13 +20,19 @@ export interface LoadsBuilds {
 export const LOADS_HYDRO_INPUT_WORDS = 16;
 export const LOADS_HYDRO_OUTPUT_WORDS = 8;
 
+/** f64 words of a drag input row and of its output row (loads-kernel/src/drag.rs). */
+export const LOADS_DRAG_INPUT_WORDS = 56;
+export const LOADS_DRAG_OUTPUT_WORDS = 16;
+
 export interface LoadsKernel {
   /**
    * The hydrostatics of rows [from, to) of `rows` packed inputs, each written to its own output row: 0 on success,
    * -1 for bad arguments, or the one-based index of a bad row.
    */
   loads_hydrostatics(input: number, output: number, rows: number, from: number, to: number): number;
-  /** One thread's share of the batch a job names (input, output, rows as u32 words): 0 on success. */
+  /** The drag of rows [from, to) of `rows` packed inputs: 0 on success, -1 for bad arguments, or a refused row + 1. */
+  loads_drag(input: number, output: number, rows: number, from: number, to: number): number;
+  /** One thread's share of a stage's batch (input, output, rows as u32 words a stage in the job): 0 on success. */
   loads_thread_phase(job: number, stage: number, part: number, parts: number): number;
   /** Adds held wrenches into the selected output rows. Success is 0, invalid arguments -1, bad row index + 1. */
   loads_hold(scratch: number, count: number, forceRegion: number, forceRows: number, gravity: number): number;
@@ -106,6 +112,7 @@ export function bindLoadsKernel(host: SolverHost, builds: LoadsBuilds): LoadsKer
     !(exports.__stack_pointer instanceof WebAssembly.Global) ||
     typeof exports.loads_hold !== 'function' ||
     typeof exports.loads_hydrostatics !== 'function' ||
+    typeof exports.loads_drag !== 'function' ||
     typeof exports.loads_thread_phase !== 'function' ||
     typeof exports.loads_hold_coupled !== 'function' ||
     typeof exports.loads_hold_coupled_mobility !== 'function'

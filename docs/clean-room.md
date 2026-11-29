@@ -20556,6 +20556,20 @@ Dunavant, *High degree efficient symmetrical Gaussian quadrature rules for the t
 independent row a body so that any split over threads gives the same bits, the second row under a lifted sea for the
 carried water's gradient, and the work counted in rows and triangles.
 
+## SEA-12 native drag of many bodies (`loads-kernel/src/drag.rs`, 2026-11-28)
+
+Margo's own port of Margo's own TypeScript (`loads/solver.ts` `loadBody`, `loads/compact-drag.ts`,
+`loads/morison.ts` `sphereDrag`), operation for operation, so the two give the same bits; no engine's or library's
+source was read. Its sources are theirs: A. Hölzer and M. Sommerfeld, *New simple correlation formula for the drag
+coefficient of non-spherical particles*, Powder Technology 184 (2008) 361-365,
+<https://doi.org/10.1016/j.powtec.2007.08.021>; S. C. R. Dennis, S. N. Singh and D. B. Ingham, *The steady flow due
+to a rotating sphere at low and moderate Reynolds numbers*, J. Fluid Mech. 101 (1980) 257-279,
+<https://doi.org/10.1017/S0022112080001656>; G. B. Jeffery, *The motion of ellipsoidal particles immersed in a
+viscous fluid*, Proc. R. Soc. A 102 (1922) 161-179, <https://doi.org/10.1098/rspa.1922.0078>. `pow` and `ln` are
+kernel-common's pinned functions, the twin of `@margoengine/math/pinned`. Margo's own: one independent row a wet
+body so that any split over threads gives the same bits, the table of spin corrections passed as arguments so the
+module keeps no data segment, and each body's wrench added to its rigid row in body order by the caller.
+
 ## SEA-12 viscous roll damping of floating bodies (`floating` `rollDamping`, `bodyRollDamping`, 2026-11-28)
 
 Margo's own design from these public sources; no engine's or library's source was read.
