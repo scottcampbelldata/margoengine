@@ -2410,8 +2410,11 @@ const LOCK_ITERATIONS: usize = 24;
 #[cfg(feature = "counts")]
 pub static LOCK_STEPS: [core::sync::atomic::AtomicU64; 3] = [const { core::sync::atomic::AtomicU64::new(0) }; 3];
 const LOCK_CLOSED: f32 = 1e-6;
-/// LockStep `stepped` of a path at the projection's fixed point for the rest of its stage (`project_to`).
+/// LockStep `stepped` of a path at the projection's fixed point, or whose line search is spent, for the rest of its stage
+/// (`project_to`).
 const LOCK_STALLED: u32 = 2;
+/// The line search's halvings of an iterate's step (`project_to`).
+const LOCK_CUTS: usize = 8;
 /// What the projection's shift over h adds to the speeds: 1 for SHAKE, 2 for the midpoint rule.
 const LOCK_SPEED_SHARE: f32 = 2.0;
 /// A joint's rows and its bodies' poses at the start of a substep, and the discrete gradient
@@ -3054,14 +3057,15 @@ impl World {
             LOCK_STEPS[0].fetch_add(1, core::sync::atomic::Ordering::Relaxed);
             // A path whose step widened its gap takes half the step back, up to eight times (Armijo backtracking
             // on the gap, Nocedal and Wright 2006, ch. 3 and 10).
-            for _ in 0..8 {
+            for pass in 0..LOCK_CUTS {
                 let mut cut = false;
                 let mut first = from;
                 while first < solving {
                     let last = self.group_last(first, solving);
                     let (path, next) = ((first, last), last + 1);
                     first = next;
-                    let lead = unsafe { *self.lock_step(self.uu(SOLVE_JOINTS, path.0) as usize) };
+                    let lead_row = self.uu(SOLVE_JOINTS, path.0) as usize;
+                    let lead = unsafe { *self.lock_step(lead_row) };
                     if lead.stepped != 1 || !(self.widest_lock(path.0, path.1, to) > lead.before + LOCK_CLOSED) {
                         continue;
                     }
@@ -3087,13 +3091,20 @@ impl World {
                     // The halved moves, taken back: each body by the half of its own sum.
                     self.move_path(path.0, path.1, -1.0, counted);
                     self.refresh_paths(path.0, path.1 + 1, h, false);
+                    if pass + 1 == LOCK_CUTS && self.widest_lock(path.0, path.1, to) > lead.before + LOCK_CLOSED {
+                        // The search is spent: its smallest step, 1/256 of the iterate's, still widens the gap, so the
+                        // step is no descent direction for it, and the iteration ends there (Dennis and Schnabel 1983,
+                        // sections 6.3.2 and 7.2). Iterated on, the path kept that 1/256 each time and ended each iterate
+                        // wider, to the cap of every stage (KB-PHYS-LOCKSTALL1). The test and the count are the search's own.
+                        unsafe { (*self.lock_step(lead_row)).stepped = LOCK_STALLED };
+                    }
                 }
                 if !cut {
                     break;
                 }
             }
         }
-        // A path at its fixed point keeps the step it took, as a path that stepped does.
+        // A path at its fixed point or with its search spent keeps the step it took, as a path that stepped does.
         let mut first = from;
         while first < solving {
             let last = self.group_last(first, solving);

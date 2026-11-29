@@ -340,7 +340,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Fix:** `Bits.copy(null, ...)` checks the length against the input and skips without allocating.
 - **Regression:** `packages/decoders/tests/brotli.test.js`, "a metadata meta-block is skipped in place, never allocated (KB-DECODERS-BROTLIMETA1)".
 
-### Open 2026-11-29: the end-pose lock projection runs to its iterate cap on exact paths that cannot close, about 36 times the work (KB-PHYS-LOCKSTALL1, DYN-03, physics kernel)
+### Fixed 2026-11-29: the end-pose lock projection ran to its iterate cap on exact paths that cannot close, about 36 times the work (KB-PHYS-LOCKSTALL1, DYN-03, physics kernel)
 
 - **Repro:** `packages/physics/kernel/tests/stability.rs` `a_web_of_joints_stays_in_the_numbers`: seed 1 took 0.72 to 0.80 s
   at 2a9a956ebd and 24 to 28 s at 59be68b769; seeds 1 to 4 took 2.3 s and now take about 299 s, so the test runs about an
@@ -370,8 +370,35 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   Regression: `packages/physics/kernel/tests/lock_stall.rs` (`--features counts`): a weld from a wall to a kinematic hub
   driven away, 23,040 path steps in 960 stages before, 960 now, and a ball welded out of reach, 23,040 to 1,440;
   `a_quiet_chain_is_not_read_again_at_another_path_s_iterates`, 4,740,360 joints read again before against 624,405 now
-  (592,545 for the open path alone, 30,420 for the chain alone). Left: part three, a path whose eight-halving line search
-  is spent.
+  (592,545 for the open path alone, 30,420 for the chain alone).
+- **Fix, part three (2026-11-29, lane P):** a path cut in the line search's eighth halving whose widest gap is still wider
+  than `before + LOCK_CLOSED` has a spent search: its smallest step, 1/256 of the iterate's, still widens the gap, so the
+  step is no descent direction, and the path takes no more iterates that stage. The test and the count of 8 are the
+  search's own; no bound, tolerance or constant changed. Sources: Dennis and Schnabel, Numerical Methods for Unconstrained
+  Optimization and Nonlinear Equations, SIAM 1996 reprint of 1983, sections 6.3.2 and 7.2 (backtracking ends when its
+  smallest step fails, and the iteration stops there), https://doi.org/10.1137/1.9781611971200; Nocedal and Wright,
+  Numerical Optimization, 2nd ed. 2006, sections 3.1 and 10.3 (a line search needs a descent direction; Gauss-Newton on
+  rows that cannot all hold ends at a point that is no root), https://doi.org/10.1007/978-0-387-40065-5; Armijo 1966,
+  https://doi.org/10.2140/pjm.1966.16.1.
+- **Why the replay moves (proof):** part three cannot keep the old bits. Each spent iterate before left 1/256 of a
+  gap-widening step in the pose and tried again (331,729 such iterates on web seed 1), so dropping the repeats changes the
+  poses wherever a search is spent. The replay scene has such paths: with parts one and two alone all four replay tests
+  pass on the old fixture; with part three the state and arena lists of `kernel` and `kernelSweeps` differ from the first
+  sample (step 100), and island by island still equals phase by phase and two runs are equal. The fixture is regenerated
+  by `packages/physics/scripts/replay-golden.mjs`.
+- **Work counts, base to all three parts** (deterministic; web seed 1, 2000 steps, planner's counting copy): joints
+  refreshed 21,083,964 to 1,505,365; Newton solves 1,561,225 to 285,002; iterates 805,426 to 195,761; path steps
+  1,498,005 to 253,805; path cuts 3,130,557 to 233,570; the seed's fastest body 68,016 to 12,662 m/s and widest joint
+  23.30 to 20.58 m. Replay world: Newton solves 523,418 to 167,781, joints refreshed 4,909,275 to 402,083. Secondary note,
+  wall time on a loaded machine: web seed 1 39.8 s to 4.7 s. The whole `stability` binary passes 13 of 13 with the 60 web
+  seeds (fastest 12,662 m/s, widest joint 38.80 m, nearest the energy bound 0.898, 0 J gained) in the planner's run.
+- **Regression:** `packages/physics/kernel/tests/lock_stall.rs` (`--features counts`) `a_path_its_ends_hold_open_stops_its_projection`:
+  two balls welded between a wall and a turning hub out of reach, 23,040 path steps and 173,515 cuts in 960 stages
+  before, 2,042 path steps now (bar 4 a stage); with its two part-one tests above. All 45 tests of
+  `kernel/tests/joints.rs` pass, the KB2161 chains among them (`a_chain_of_fifty_holds_a_thousand_to_one_end_mass`,
+  `a_chain_laid_out_level_holds_its_first_swing_under_a_heavy_end`, `a_chain_laid_out_level_stays_a_chain_as_it_snaps_taut`,
+  `a_level_chain_holds_a_heavy_end_through_every_snap`), and `lock_counts` (chain: 248 iterates). KB-RAGDOLL-STANDCREEP1's
+  `shed_locks` change is not in this fix.
 
 ### Corrected 2026-11-29: a contact filter that accepts every pair does not change the simulation; only the world's hash moves (KB-PHYS-FILTERPATH1, DYN-01, physics kernel)
 

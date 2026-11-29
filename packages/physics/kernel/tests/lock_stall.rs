@@ -130,3 +130,16 @@ fn a_quiet_chain_is_not_read_again_at_another_path_s_iterates() {
         quiet[2]
     );
 }
+
+#[test]
+fn a_path_its_ends_hold_open_stops_its_projection() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    // The path held open: each iterate's line search ran out with the gap still wider than the iterate found it, kept 1/256
+    // of the step and tried again, to the cap of every stage: 23,040 path steps and 173,515 cuts in 960 stages before.
+    let mut w = World::new(16, 16).unwrap();
+    let wall = w.add_body(FIXED).unwrap();
+    held_open(&mut w, wall);
+    let ([iterates, paths, refreshed], stages) = counted(&mut w);
+    println!("held open: {iterates} iterates, {paths} path steps, {refreshed} joints refreshed in {stages} stages");
+    assert!(paths <= 4 * stages, "a path that cannot close took {paths} steps in {stages} stages");
+}
