@@ -2328,7 +2328,7 @@ The two renderers agree with each other and replay exactly; the shortfall is the
    foam changes 23,508 WebGPU and 36,743 WebGL2 bow pixels. The locked shot comparisons cover surface
    foam, contact and hull wetness. Dense submerged bubble transport remains outside this shot proof.
 
-### SEA-04 Local dispersive free surface (`physics/sea`, commits 33ab69766, 10d649b5c, 4ec0717e8), owner Codex: REOPENED
+### SEA-04 Local dispersive free surface (`physics/sea`, commits 33ab69766, 10d649b5c, 4ec0717e8), owner Codex: DONE 2026-11-29 (8 of 8, Claude laptop; see "SEA-04 KB-SEA04-FINE1" below)
 
 **Checked.** Commits for the row: 33ab69766 (WakeSolver), 10d649b5c (Water draws the wake), 4ec0717e8 (liquid box takes the wake's waves). No SEA-04 commit since the audit touches `packages/physics/src/sea/wake.ts` or `tests/sea-wake.test.js` (the last change to either is 4ec0717e8, before the audit). Read `src/sea/wake.ts` (563 lines) and `tests/sea-wake.test.js` (277 lines). Ran under run-with-timeout: `node --test packages/physics/tests/sea-wake.test.js packages/physics/tests/coupling/wake.test.js`, 14 tests, 14 pass, 0 fail. Ran `packages/water/test/wake-agreement.browser.mjs` (WebGPU on Metal): passed, drawn wake within 0.042% of the solver; the `--compat` run was not done. `wake.ts` contains no wall, quay, obstacle, reflection, current or capillary code.
 
@@ -2442,7 +2442,9 @@ Cause found and refused at a derived limit (docs/known-bugs.md, docs/clean-room.
 the last pass acts on the raised sources' cell-size modes with the gain 0.5 |u_x u_z| / (g dx); at 1 the passes run
 away and the solved alternative is singular, so cells finer than 0.5 |u_x u_z| / g at the steepest node are refused
 with a coded error naming that spacing. On the 2.5 m Wigley at Froude 0.316 that is 36 to 39 mm (40 mm converge,
-gain 0.68). Point 5 for the nonlinear tier waits on the coordinator's call on whether a derived refusal passes.
+gain 0.68). The coordinator judged point 5 met (a derived limit, enforced each pass, refused naming the spacing, with its
+regression test). With `WakeSolver.debugRender` for the debug view (`tests/sea-wake-debug.test.js`) the row is DONE,
+8 of 8 (docs/physics-parity-bar.md, P11, each point's commit and test). `panels` with `reaction` stays a stated limit.
 
 #### SEA-04 point 3: rival check, row by row (2026-11-29, Claude laptop)
 

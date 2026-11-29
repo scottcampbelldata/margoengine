@@ -401,11 +401,25 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
   3e-6 m. A body's splash and wake are rated from its speed, not its displaced volume; PA-13, 17 and 23 (hull wakes,
   shot entry, rain) are other rows' parts.
 
-- **Score (2026-11-29, Claude laptop, under the rules of 2026-11-28): 5 of 8 met.** Points 5 to 8 stand on Codex's
-  four-point record. Point 3 met 2026-11-29: the rival check row by row and the two tiers' documented choice
-  (`docs/physics-solver-audit.md`, "SEA-04 point 3"). Open: point 1 (an advancing hull's wetted boundary,
-  KB-SEA04-STEM1; current gradients), point 2 (Wigley stem, the fast Rabaud-Moisy angle, Craeye rain rings, Briggs)
-  and point 4 (directional SEA-01 exchange, KB-LOADS-WAKEWORK, group rollback with DFSPH).
+- **DONE 2026-11-29 (Claude laptop; point 5 judged by the coordinator): 8 of 8 met.**
+  1. Tiers: met. Fast `Ripples` / `RippleField` (the default) and fine `WakeSolver`; the advancing hull's own
+     boundary by `steadyShipWaves` (6697d379a9, `tests/ship-waves.test.js`), behind `HullSolver`'s wake option
+     `panels` (165aad29d6, `tests/coupling/sea04-panels.test.js`), with `surface: 'nonlinear'` (48b2e34048, dfce747dfd).
+  2. Validation: met at the state of the art (`docs/limits.md`): Kajitani's held-out Wigley crest 9.8 % and 8.4 % low
+     at Froude 0.316 and 0.267 against Raven's 11 % (`tests/ship-waves.test.js`, "the nonlinear tier against
+     Kajitani"); seven tank wavelengths at 1.30 % RMS (`sea-wake-modes.test.js`).
+  3. Rivals: met (b2084bbc39, audit "SEA-04 point 3", `packages/water/test/ripple-field.test.js`).
+  4. Coupling: met; the hull wake reaction with roll and pitch (f947346b5e, KB-LOADS-WAKEWORK,
+     `tests/coupling/seakeeping.test.js`) and the four-point record (166bf67f94).
+  5. Extremes: met (166bf67f94, `tests/coupling/sea04-accepted.test.js`; 9bc340fd29, KB-SEA04-FINE1, nonlinear
+     cells finer than the difference holds refused at the derived limit, `tests/ship-waves.test.js`).
+  6. Scale: met (166bf67f94, `tests/coupling/sea04-workers.test.js`, `tests/sea04-workers.browser.mjs`).
+  7. Film: met (166bf67f94, `packages/water/test/quay-diffraction-film.browser.mjs`).
+  8. Honest: met (`docs/limits.md` "Steady ship waves by panels" and the wake rows; `docs/known-bugs.md`).
+  Extras: quick start in 7 lines (`packages/water/README.md`, "Interactive ripples"); three.js note
+  (`docs/from-threejs.md`, "Ripples"); example page `examples/water-ripples.html`; debug view `Ripples.setDebug`
+  and `WakeSolver.debugRender` for `@margoengine/physics/debug-view` (`tests/sea-wake-debug.test.js`). Still a
+  stated limit, not needed for DONE: `panels` with `reaction`.
 
 ### P12. SEA-12 Buoyancy
 
@@ -654,7 +668,7 @@ forces (both), spatial audio (Babylon), N-body gravity (three.js protoplanet).
 | SEA-01 | Wave spectrum | B and T wave controls (wind, height, length) | Wind speed and direction drive the spectrum (with SEA-02) | REOPENED | MEETS when PA-16 closes |
 | SEA-02 | Ocean surface and query | T ocean, Water; B WaterMaterial | P10 | REOPENED | PERFECT |
 | SEA-03 | Nonlinear and rogue waves | none | Base | REOPENED | MEETS |
-| SEA-04 | Local dispersive surface | T GPGPU water | P11 | REOPENED (stand-in) | PERFECT, GAP |
+| SEA-04 | Local dispersive surface | T GPGPU water | P11 | DONE (8/8, 2026-11-29) | PERFECT |
 | SEA-05 | Surf zone | none | Base | REOPENED | MEETS |
 | SEA-06 | Tsunami | none | Base | REOPENED | MEETS |
 | SEA-07 | Tides and surge | none | Base | REOPENED | MEETS |

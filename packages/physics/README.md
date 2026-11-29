@@ -4263,6 +4263,21 @@ const sea = new SpectralSea({waves: spectrum, patches: [wake]});
 console.log(sea.elevation(-10, 0, 10) === wake.sample(-10, 0).height); // true: a calm sea carries the wake
 ```
 
+`debugRender({ stride, exaggeration })` gives the wake's debug lines for `@margoengine/physics/debug-view`: the accepted
+surface as a wireframe through every `stride`-th cell centre (default about 64 lines a side; crests cyan, troughs
+blue), lifted `exaggeration` times (1 to 1000, default 1), the grid's edge at the still level in white and the inner
+edge of the `sponge` in yellow, where waves are being absorbed rather than solved.
+
+```ts
+import {WakeSolver} from 'margoengine/physics/sea';
+import {PhysicsWorld} from 'margoengine/physics/world';
+
+const wake = new WakeSolver();
+new PhysicsWorld({rate: {num: 60, den: 1}}).add(wake, {cells: [32, 32], cellSize: 0.5, sponge: 4, initial: (x, z) => [0.1 * Math.exp(-(x * x + z * z) / 2), 0]});
+const lines = wake.debugRender({exaggeration: 10}); // or: new PhysicsDebugView(physics).add(wake)
+console.log(lines.vertices.length / 6); // 1992 segments: 2 x 32 x 31 for the surface, 4 for the edge, 4 for the sponge
+```
+
 Made with `waterBelow: true`, the wake also keeps the water's velocity below its surface: at each step, the gradient of
 its potential at a few depths, each mode decaying as cosh(k (D - d)) / cosh(k D). `velocityAt(x, y, z)` reads it, and a
 `SpectralSea` with the wake among its `patches` adds it to `water.sample`, so the water under a wake moves with it. A

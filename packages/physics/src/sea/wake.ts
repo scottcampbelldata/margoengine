@@ -55,6 +55,7 @@ import {
 } from './wake-breaking.js';
 import { bindWakeFft, loadWakeFft, type WakeFft } from './wake-fft.js';
 import { WakeModeStep } from './wake-modes.js';
+import { LineSink, type LoadLines } from '../loads/debug-lines.js';
 import { WakeParcelBank, WakeParcelExchange, type WakeParcelTransport } from './wake-parcels.js';
 import {
   bindWakeModes,
@@ -148,6 +149,14 @@ export interface WakeBreakingOptions {
   readonly capacity?: number;
 }
 
+/** What {@link WakeSolver.debugRender} draws; every field has a default. */
+export interface WakeDebugOptions {
+  /** Draw every this many cells of the surface, a whole number 1 to 64. Default: about 64 lines a side. */
+  readonly stride?: number;
+  /** Height exaggeration, 1 to 1000. Default 1 (true heights). */
+  readonly exaggeration?: number;
+}
+
 /** What {@link WakeSolver.sample} gives at a point. */
 export interface WakeSample {
   /** Height of the wake's surface over the still level, m. */
@@ -157,6 +166,11 @@ export interface WakeSample {
   /** Velocity of the water at the surface, m/s: horizontal from the potential's gradient, vertical the surface's rise. */
   velocity: [number, number, number];
 }
+
+const CREST = [0.4, 0.9, 1, 1] as const,
+  TROUGH = [0.15, 0.3, 0.9, 1] as const,
+  EDGE = [1, 1, 1, 1] as const,
+  SPONGE = [1, 0.85, 0.2, 1] as const;
 
 /**
  * The local free surface a hull disturbs, as a framework solver: `world.add(new WakeSolver(), {cells, cellSize, sources})`.
@@ -174,6 +188,7 @@ export class WakeSolver implements Solver<WakeParams> {
   private dx = 1;
   private x0 = 0;
   private z0 = 0;
+  private spongeCells = 0;
   private g = 9.81;
   private rho = 1025;
   private level: RateLevel = 0;
@@ -401,6 +416,7 @@ export class WakeSolver implements Solver<WakeParams> {
     this.dx = cellSize;
     this.x0 = centre[0] - (this.nx * cellSize) / 2;
     this.z0 = centre[1] - (this.nz * cellSize) / 2;
+    this.spongeCells = sponge;
     if (
       !Number.isFinite(this.x0 + this.nx * cellSize) ||
       !Number.isFinite(this.z0 + this.nz * cellSize) ||
@@ -839,6 +855,41 @@ export class WakeSolver implements Solver<WakeParams> {
   /** Nonzero projected rows and additional forward FFTs in the last executed step. */
   submergedSourceWork(): { readonly rows: number; readonly transforms: number } {
     return { rows: this.projectedRows, transforms: this.projectedBands };
+  }
+
+  /**
+   * The wake as line segments for `@margoengine/physics/debug-view` (`view.add(wake)`): the accepted surface as a
+   * wireframe through every `stride`-th cell centre, crests cyan and troughs blue; the grid's edge at the still level,
+   * white; and the inner edge of the absorbing border, yellow (waves inside it are being damped, not answers).
+   */
+  debugRender(options: WakeDebugOptions = {}): LoadLines {
+    if (!this.host) throw wakeFailure('Add the wake to a world before drawing it.');
+    const { nx, nz, dx, x0, z0 } = this,
+      stride = options.stride ?? Math.max(1, Math.round(Math.max(nx, nz) / 64)),
+      lift = options.exaggeration ?? 1;
+    if (!(Number.isInteger(stride) && stride >= 1 && stride <= 64))
+      throw wakeFailure(`A wake debug stride is a whole number of cells, 1 to 64 (got ${stride}); pass one or leave it out.`);
+    if (!(lift >= 1 && lift <= 1000))
+      throw wakeFailure(`A wake debug exaggeration is 1 to 1000 (got ${lift}); pass one or leave it out.`);
+    const h = regionWords(this.host.memory, this.height) as Float64Array,
+      out = new LineSink(),
+      point = (i: number, j: number) => [x0 + (i + 0.5) * dx, lift * h[i + nx * j]!, z0 + (j + 0.5) * dx],
+      line = (i: number, j: number, k: number, l: number) => {
+        const a = point(i, j), b = point(k, l);
+        out.segment(a, b, a[1]! + b[1]! >= 0 ? CREST : TROUGH);
+      };
+    for (let j = 0; j < nz; j += stride) for (let i = 0; i + stride < nx; i += stride) line(i, j, i + stride, j);
+    for (let i = 0; i < nx; i += stride) for (let j = 0; j + stride < nz; j += stride) line(i, j, i, j + stride);
+    const box = (inset: number, colour: readonly [number, number, number, number]) => {
+      const a = x0 + inset, b = x0 + nx * dx - inset, c = z0 + inset, d = z0 + nz * dx - inset;
+      out.segment([a, 0, c], [b, 0, c], colour);
+      out.segment([b, 0, c], [b, 0, d], colour);
+      out.segment([b, 0, d], [a, 0, d], colour);
+      out.segment([a, 0, d], [a, 0, c], colour);
+    };
+    box(0, EDGE);
+    if (this.spongeCells > 0) box(this.spongeCells * dx, SPONGE);
+    return out.lines();
   }
 
   /**

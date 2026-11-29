@@ -21,6 +21,7 @@ export {
   WAKE_SOURCE_WORDS,
   WakeSolver,
   type WakeBreakingOptions,
+  type WakeDebugOptions,
   type WakeNativeWorkCounts,
   type WakeNativeWorkerWork,
   type WakeParams,

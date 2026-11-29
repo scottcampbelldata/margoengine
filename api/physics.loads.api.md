@@ -2368,6 +2368,11 @@ interface WakeBreakingOptions {
     readonly capacity?: number;
 }
 
+interface WakeDebugOptions {
+    readonly stride?: number;
+    readonly exaggeration?: number;
+}
+
 type WakeGrid = Readonly<Required<Pick<WakeParams, 'cells' | 'cellSize' | 'centre' | 'depth' | 'density'>>>;
 
 interface WakeNativeWorkCounts extends WakeNativeWorkerWork {
@@ -2472,6 +2477,7 @@ class WakeSolver implements Solver<WakeParams> {
         readonly rows: number;
         readonly transforms: number;
     };
+    debugRender(options?: WakeDebugOptions): LoadLines;
     sample(x: number, z: number, out?: WakeSample): WakeSample;
     submergedKernel(band: number): Float64Array;
     kernelHeight(x: number, z: number, kernel: Float64Array): number;

@@ -107,6 +107,11 @@ export interface WakeBreakingOptions {
     readonly capacity?: number;
 }
 
+export interface WakeDebugOptions {
+    readonly stride?: number;
+    readonly exaggeration?: number;
+}
+
 export interface WakeDisplacementBody {
     readonly row: number;
     readonly shape: {
@@ -271,6 +276,7 @@ export class WakeSolver implements Solver<WakeParams> {
         readonly rows: number;
         readonly transforms: number;
     };
+    debugRender(options?: WakeDebugOptions): LoadLines;
     sample(x: number, z: number, out?: WakeSample): WakeSample;
     submergedKernel(band: number): Float64Array;
     kernelHeight(x: number, z: number, kernel: Float64Array): number;
@@ -452,6 +458,11 @@ interface FieldUse {
 interface HullMesh {
     readonly vertices: ArrayLike<number>;
     readonly indices: ArrayLike<number>;
+}
+
+interface LoadLines {
+    vertices: Float32Array;
+    colors: Float32Array;
 }
 
 // used as ParticleBoundary
