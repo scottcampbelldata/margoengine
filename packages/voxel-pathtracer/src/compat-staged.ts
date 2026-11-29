@@ -315,18 +315,108 @@ const TEXEL = {
 // direct call had (fill and axis from the call site) and returns it, so march makes one call and every value is the
 // same; its loop's bound comes from the mask, so the compiler keeps one copy of the walk (the rule of
 // KB-COMPAT-FXCTIME1: a loop no compiler can count is not unrolled).
+// A cut-out cell that is not shaped goes through the same call (its `ct` mode), where march called cutThrough, whose two
+// texel reads were two more texelAt copies in the program: the loop runs i from 1 (the ray starts inside) or 0 to 2,
+// reading at i 0 the texel where the ray enters (at t0, across planeAxis of that point, the face faceOf gives) and at
+// i 1 the one where it leaves (at t1, across the exit axis `pa`), the same reads in the same order, and returns i + 1
+// in y for the read that was solid (march's cutThrough results 0 and 2), -1 in x when both are cut away (1).
 const SHAPE_WALK = {
-  call: 'if(v!=want&&cutMat(v)){r=shapeCut(v,sm,o,d,c,vt,tc,va==3u);}else{r=octWalk(sm,o,d,c,vt,tc,va,v!=want);}',
-  to: 'r=zShapeWalk(v,sm,o,d,c,vt,tc,va==3u,!(v!=want&&cutMat(v)),v!=want,va);',
+  from:
+    'if(sm!=0u){' +
+    'let tc=min(min(vn.x,vn.y),vn.z);' +
+    'var r=vec2f(-1.0,0.0);' +
+    'if(v!=want&&cutMat(v)){r=shapeCut(v,sm,o,d,c,vt,tc,va==3u);}else{r=octWalk(sm,o,d,c,vt,tc,va,v!=want);}' +
+    'if(v==want){if(r.x>=0.0){ft=r.x;fv=0u;fa=u32(r.y);fc=c;break;}}' +
+    'else{' +
+    'if(want!=0u&&(r.x<0.0||r.x>vt)){ft=vt;fv=0u;fa=va;fc=c;break;}' +
+    'if(r.x>=0.0){ft=r.x;fv=v;fa=u32(r.y);fc=c;break;}' +
+    '}' +
+    '}' +
+    'else if(step){if(!skip){ft=vt;fv=v;fa=va;fc=c;break;}skip=false;}' +
+    'else if(v!=want){' +
+    'if(!cutMat(v)){ft=vt;fv=v;fa=va;fc=c;break;}' +
+    'let r=cutThrough(v,o,d,vt,va==3u,c,vn);' +
+    'if(r==0u){ft=vt;fv=v;fa=va;fc=c;break;}' +
+    'if(r==2u){' +
+    'let ax=select(select(2u,1u,vn.y<=vn.z),0u,vn.x<=vn.y&&vn.x<=vn.z);' +
+    'ft=min(min(vn.x,vn.y),vn.z);fv=v;fa=ax;fc=c;break;' +
+    '}' +
+    '}',
+  // ctm: the cell cutThrough was called for (the last branch reached with cutMat(v) true).
+  to:
+    'let ctm=sm==0u&&!step&&v!=want&&cutMat(v);' +
+    'let ax=select(select(2u,1u,vn.y<=vn.z),0u,vn.x<=vn.y&&vn.x<=vn.z);' +
+    'if(sm!=0u||ctm){' +
+    'let tc=min(min(vn.x,vn.y),vn.z);' +
+    'var r=vec2f(-1.0,0.0);' +
+    'r=zShapeWalk(v,sm,o,d,c,vt,tc,va==3u,!(v!=want&&cutMat(v)),v!=want,select(va,ax,ctm),ctm);' +
+    'if(ctm){' +
+    'if(r.y==1.0){ft=vt;fv=v;fa=va;fc=c;break;}' +
+    'if(r.y==2.0){ft=min(min(vn.x,vn.y),vn.z);fv=v;fa=ax;fc=c;break;}' +
+    '}' +
+    'else if(v==want){if(r.x>=0.0){ft=r.x;fv=0u;fa=u32(r.y);fc=c;break;}}' +
+    'else{' +
+    'if(want!=0u&&(r.x<0.0||r.x>vt)){ft=vt;fv=0u;fa=va;fc=c;break;}' +
+    'if(r.x>=0.0){ft=r.x;fv=v;fa=u32(r.y);fc=c;break;}' +
+    '}' +
+    '}' +
+    'else if(step){if(!skip){ft=vt;fv=v;fa=va;fc=c;break;}skip=false;}' +
+    // Not cut out here (ctm took those).
+    'else if(v!=want){ft=vt;fv=v;fa=va;fc=c;break;}',
   edits: [
     [
       'fn shapeCut(v:u32,sm:u32,o:vec3f,d:vec3f,c:vec3i,t0:f32,t1:f32,inside:bool)->vec2f {',
-      'fn zShapeWalk(v:u32,sm:u32,o:vec3f,d:vec3f,c:vec3i,t0:f32,t1:f32,inside:bool,plain:bool,pfill:bool,pa:u32)->vec2f {',
+      'fn zShapeWalk(v:u32,sm:u32,o:vec3f,d:vec3f,c:vec3i,t0:f32,t1:f32,inside:bool,plain:bool,pfill:bool,pa:u32,ct:bool)->vec2f {',
     ],
     ['let cut=mat(v*MV+7u).z;', 'var cut=0.0;if(!plain){cut=mat(v*MV+7u).z;}'],
     ['var a=select(planeAxis(o+d*t0,c),3u,inside);', 'var a=pa;if(!plain){a=select(planeAxis(o+d*t0,c),3u,inside);}'],
+    [
+      'for(var i=0u;i<select(6u,0u,sm==0u);i++){',
+      'for(var i=select(0u,select(0u,1u,inside),ct);i<select(select(6u,0u,sm==0u),2u,ct);i++){',
+    ],
     ['let fill=(i&1u)==0u;', 'let fill=select((i&1u)==0u,pfill,plain);'],
-    ['let r=octWalk(sm,o,d,c,t,t1,a,fill);', 'let r=octWalk(sm,o,d,c,t,t1,a,fill);if(plain){return r;}'],
+    [
+      'let r=octWalk(sm,o,d,c,t,t1,a,fill);',
+      'var r=vec2f(-1.0,0.0);if(!ct){r=octWalk(sm,o,d,c,t,t1,a,fill);if(plain){return r;}',
+    ],
+    ['if(fill&&r.x<0.0){break;}', 'if(fill&&r.x<0.0){break;}}'],
+    ['let tq=', 'var tq='],
+    ['let aq=', 'var aq='],
+    [
+      'if((!fill||aq<3u)&&texelAt(v,aq*2u+select(0u,1u,up[aq]==fill),o+d*tq).a>=cut){return vec2f(tq,f32(aq));}',
+      'var face=aq*2u+select(0u,1u,up[aq]==fill);' +
+        'if(ct){tq=select(t0,t1,i==1u);aq=select(a,pa,i==1u);face=faceOf(aq,o+d*tq,c);}' +
+        'if((!fill||aq<3u)&&texelAt(v,face,o+d*tq).a>=cut){return vec2f(tq,select(f32(aq),f32(i+1u),ct));}',
+    ],
+  ],
+} as const;
+// The shadow walk's cut-out cells through the same call (KB-COMPAT-LOSTWHY1): marchShadow tested a shaped cut-out cell
+// with shapeCut (one texel read) and a cut-out cell with cutThrough (two), three texelAt copies in the shadow program;
+// zShapeWalk's shape mode is shapeCut and its `ct` mode cutThrough, blocked when it returns i + 1 (cutThrough's 0 and 2).
+// NEG and XLT are the scalar kernel's text or the media kernel's (media.ts makes marchShadow's depth a vec3f).
+const SHADOW_WALK = {
+  from:
+    'if(sm!=0u){' +
+    'if(cutMat(v)){if(shapeCut(v,sm,o,d,c,vt,next,start&&vt==0.0).x>=0.0){NEG}}' +
+    'else{let span=octSpan(sm,o,d,c,vt,next);if(span>0.0){let x=extinction(v,false);if(XLT){NEG}depth+=x*span;}}' +
+    'own=false;' +
+    '}' +
+    'else if(cutMat(v)){if(cutThrough(v,o,d,vt,start&&vt==0.0,c,vn)!=1u){NEG}own=false;}',
+  to:
+    'let ctm=sm==0u&&cutMat(v);' +
+    'if((sm!=0u&&cutMat(v))||ctm){' +
+    'let ax=select(select(2u,1u,vn.y<=vn.z),0u,vn.x<=vn.y&&vn.x<=vn.z);' +
+    'let r=zShapeWalk(v,sm,o,d,c,vt,select(next,min(min(vn.x,vn.y),vn.z),ctm),start&&vt==0.0,false,false,ax,ctm);' +
+    'if(select(r.x>=0.0,r.y>0.0,ctm)){NEG}' +
+    'own=false;' +
+    '}' +
+    'else if(sm!=0u){' +
+    'let span=octSpan(sm,o,d,c,vt,next);if(span>0.0){let x=extinction(v,false);if(XLT){NEG}depth+=x*span;}' +
+    'own=false;' +
+    '}',
+  forms: [
+    { NEG: 'return -1.0;', XLT: 'x<0.0' },
+    { NEG: 'return vec3f(-1.0);', XLT: 'x.x<0.0' },
   ],
 } as const;
 const SHADOW_IF = 'if(any(e.f>vec3f(0.0))&&(air||!far)){';
@@ -757,8 +847,11 @@ export function stagedTrace(source: string): StagedTrace {
   }
   // The voxel walk's half-block walks at one call site (SHAPE_WALK).
   if (code.includes('fn march(')) {
-    unique(code, SHAPE_WALK.call);
-    code = code.replace(SHAPE_WALK.call, SHAPE_WALK.to);
+    const wi = unique(code, 'fn march('),
+      bi = code.indexOf('if(sm!=0u){', wi),
+      be = code.indexOf('if(vn.x<vn.y&&vn.x<vn.z){va=0u;', bi);
+    if (bi < 0 || be < 0 || code.slice(bi, be).replace(/\s+/g, '') !== SHAPE_WALK.from.replace(/\s+/g, '')) throw stale('march');
+    code = code.slice(0, bi) + SHAPE_WALK.to + '\n' + code.slice(be);
     const si = unique(code, SHAPE_WALK.edits[0][0]);
     let fn = code.slice(si, matching(code, si + SHAPE_WALK.edits[0][0].length - 1) + 1);
     for (const [from, to] of SHAPE_WALK.edits) {
@@ -766,6 +859,22 @@ export function stagedTrace(source: string): StagedTrace {
       fn = fn.replace(from, to);
     }
     code = code.slice(0, si) + `${fn}\n` + code.slice(si);
+    // The shadow walk's cut-out cells through zShapeWalk too (SHADOW_WALK), in its scalar or media form.
+    if (code.includes('fn marchShadow(')) {
+      const mi = unique(code, 'fn marchShadow('),
+        ci = code.indexOf('if(sm!=0u){', mi),
+        ce = code.indexOf('else if(v!=0u){', ci),
+        got = ci < 0 || ce < 0 ? '' : code.slice(ci, ce).replace(/\s+/g, ''),
+        form = SHADOW_WALK.forms.find(
+          (f) => got === SHADOW_WALK.from.replaceAll('NEG', f.NEG).replaceAll('XLT', f.XLT).replace(/\s+/g, ''),
+        );
+      if (!form) throw stale('marchShadow');
+      code =
+        code.slice(0, ci) +
+        SHADOW_WALK.to.replaceAll('NEG', form.NEG).replaceAll('XLT', form.XLT) +
+        '\n' +
+        code.slice(ce);
+    }
   }
   // Mesh emitters: their radiance in the `emit` program (EMITTER).
   const emitter = code.includes(EMITTER.fn);

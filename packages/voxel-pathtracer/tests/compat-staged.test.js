@@ -806,6 +806,19 @@ test('a stage of PAGE_PROGRAMS is compiled once for each page it writes (KB-COMP
       assert.equal(hit.get('octWalk'), 1, `${name}: octWalk copies in hit`);
       assert.equal(hit.get('zShapeWalk'), 1, name);
       assert.equal(hit.get('shapeCut') ?? 0, 0, name);
+      // A cut-out cell goes through that call too (its ct mode), in hit and in shadow (SHAPE_WALK, SHADOW_WALK): each
+      // held three texelAt copies, cutThrough's two and the shape walk's one.
+      const shadowCode = of('shadow')[0].fragment.module.code,
+        shadow = inlinedCopies(shadowCode, 'stage').copies;
+      for (const [stage, copies] of [
+        ['hit', hit],
+        ['shadow', shadow],
+      ]) {
+        assert.equal(copies.get('texelAt'), 1, `${name}: texelAt copies in ${stage}`);
+        assert.equal(copies.get('cutThrough') ?? 0, 0, `${name}: cutThrough in ${stage}`);
+        assert.equal(copies.get('zShapeWalk'), 1, `${name}: zShapeWalk in ${stage}`);
+      }
+      assert.equal(shadow.get('shapeCut') ?? 0, 0, name);
     } finally {
       tracer.dispose();
     }

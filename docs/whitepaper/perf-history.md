@@ -11,6 +11,8 @@
   half-block walk call site. Paired offline compiles, old and new interleaved, minimum of three rounds: longest
   program 5.07 to 3.79 s, surface 5.07 to 2.63 s, hit 4.17 to 3.79 s; the cost is a longer cold start, all programs
   19.84 to 24.92 s (base) and 81.07 to 105.59 s (mesh PBR, one round), mesh PBR's cold first image 98.7 to 104.8 s.
+  Second cut: plain cut-out cells and shaped cells share one texel walk in hit and shadow, hit 3.79 to 3.03 s and
+  shadow 2.47 to 2.24 s (same method), mesh PBR hit 40.07 to 36.35 s and shadow 7.80 to 6.57 s (medians).
   Same read-backs and images before and after. Known bug KB-COMPAT-LOSTWHY1; method in
   [reproduce.md](reproduce.md#staged-path-programs-direct3d-11-compile-2026-11-29).
 

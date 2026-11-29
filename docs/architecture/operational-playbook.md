@@ -1444,8 +1444,12 @@ new interleaved, minimum of three rounds, loaded workstation), base tracer: long
 3.79 s (hit), all programs 19.84 to 24.92 s; mesh PBR (one round) 81.07 to 105.59 s, its cold first image in Edge
 over Direct3D 11 98.7 to 104.8 s. The same 1,630 read-backs of eight scripts and 29 browser-check images before and
 after. Tools: `packages/webgl2-compat/scripts/d3d11-compile-seconds.mjs` and `.py` (docs/whitepaper/reproduce.md).
-Missing: hit and shadow under 3.0 s, quiet-machine seconds, mesh PBR's hit and shadow (17 to 23 s each). The WebKit row
-passed 10 of 10 runs (waits not timed one by one).
+The WebKit row passed 10 of 10 runs (waits not timed one by one). Second cut (2026-11-29): a cut-out material's plain
+cell and a shaped cell share one inlined texel walk, `zShapeWalk` (`SHAPE_WALK`, `SHADOW_WALK`), in place of
+`cutThrough` plus `shapeCut`: hit 3.79 to 3.03 s, shadow 2.47 to 2.24 s, mesh PBR hit and shadow ratios 0.91 and 0.84,
+the same 1,630 read-backs and 30 browser-check digests. Missing: hit under 3.0 s (the layer's runtime vector index
+reads, which ANGLE turns into `dyn_index` switch functions, measured 0.83 as selects: the next cut), quiet-machine
+seconds, mesh PBR's cold first image on a quiet machine.
 
 Pacing on a slow device (2026-11-29): one status read per attachment signature (KB-COMPAT-FBSTATUS1) took away the
 reads that had split those compiles into separate waits, and the WebKit row lost the context 10 of 10 times (a census
