@@ -208,6 +208,30 @@ test('scleraTexture draws its vessels as continuous lines, not rows of dots', ()
   assert.ok(pieces <= 40, `four trunks drew ${pieces} separate pieces`);
 });
 
+// The default drew 36 trunks whose vessels ran to the limbus: they covered a fifth to a quarter of the white the open lids
+// show and a tenth of the ring round the cornea, a bloodshot eye where a healthy one (Efron grade 0 to 1) has a few
+// fine corner vessels and a clear white by the cornea.
+test('scleraTexture defaults to a healthy eye: a clear ring round the cornea and sparse vessels on the white', () => {
+  const w = 1024,
+    h = 512,
+    bare = pixels(scleraTexture({ resolution: w, vessels: 0 })),
+    veined = pixels(scleraTexture({ resolution: w })),
+    cover = (from, to) => {
+      let n = 0,
+        hit = 0;
+      for (let y = Math.floor(from * h); y < to * h; y++)
+        for (let x = 0; x < w; x++, n++) if (bare[(y * w + x) * 4 + 1] - veined[(y * w + x) * 4 + 1] > 12) hit++;
+      return hit / n;
+    };
+  assert.ok(cover(0.17, 0.25) < 0.01, `vessels cover ${cover(0.17, 0.25)} of the ring round the cornea`);
+  for (const [from, to] of [
+    [0.25, 0.35],
+    [0.35, 0.45],
+  ])
+    assert.ok(cover(from, to) < 0.12, `vessels cover ${cover(from, to)} of the white from v ${from} to ${to}`);
+  assert.ok(cover(0.45, 0.6) > 0.02, 'the white toward the corners still has its vessels');
+});
+
 test('irisTexture: darker presets carry more melanin, the map is square, and options are checked', () => {
   const blue = irisTexture({ preset: 'blue', resolution: 128 }),
     brown = irisTexture({ preset: 'darkBrown', resolution: 128 });

@@ -17,6 +17,7 @@ import { Environment, EnvironmentLighting } from '@margoengine/environment';
 import { studio } from '@margoengine/environment/studio';
 import { Shadows } from '@margoengine/shadows';
 import { Bloom } from '@margoengine/post/bloom';
+import { warmUp } from '@margoengine/quality/warm';
 import { demoStatus } from './demo-status.ts';
 
 declare global {
@@ -64,7 +65,9 @@ try {
         { direction: [-0.56, 0.56, 0.78], width: 0.42, height: 0.44, intensity: 11.5, color: [1, 0.98, 0.95], softness: 0.52 },
         { direction: [-0.18, 0.68, 0.72], width: 0.92, height: 0.58, intensity: 2.8, color: [0.92, 0.96, 1], softness: 0.62 },
         { direction: [0.62, 0.34, 0.78], width: 0.16, height: 0.18, intensity: 5.5, color: [0.9, 0.95, 1], softness: 0.48 },
-        { direction: [0.06, -0.68, 0.74], width: 1.15, height: 0.52, intensity: 2.9, color: [1, 0.86, 0.75], softness: 0.5 },
+        // The bounce is a broad, dim glow fading in from its edges: a bright card with a hard top edge stood in the
+        // cornea as a grey slab across the pupil whenever the eye looked down.
+        { direction: [0.06, -0.8, 0.6], width: 1.4, height: 0.8, intensity: 1.7, color: [1, 0.86, 0.75], softness: 1 },
         { direction: [0.88, 0.35, -0.35], width: 0.42, height: 0.85, intensity: 2.2, color: [1, 0.92, 0.84], softness: 0.48 },
       ],
     }),
@@ -286,6 +289,8 @@ try {
     },
   };
   pose(0, 0);
+  // Every pipeline compiles off the main thread before the first frame shows, so a cold shader cache does not freeze it.
+  await warmUp(engine);
   engine.start();
   requestAnimationFrame(tick);
   document.querySelector<HTMLElement>('#hud')!.hidden = false;

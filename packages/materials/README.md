@@ -1321,8 +1321,8 @@ Baked on the CPU, once, into textures for close-ups of a face.
   stops the page for about a second in one go); `signal` stops it. Swap the result in with `feature.irisMap`.
 - `scleraTexture({side, vessels, resolution})`: the white of the eye for an eyeball whose UVs run round the eye (u) and
   from the cornea's pole back (v), as `@margoengine/humans/eye-region`'s `eyeballGeometry` makes them: a warm, uneven
-  white, a greyer ring at the limbus, pinker corners (the nasal one more) and conjunctival vessels that branch and fade
-  short of the cornea (daughter vessels about 0.7 of the parent's width, near Murray's law; bulbar redness grade 1 of
+  white, a greyer ring at the limbus, pinker corners (the nasal one more) and conjunctival vessels that branch, end where they grow too faint to see, and fade out
+  well short of the cornea, leaving a clear white ring round it (daughter vessels about 0.7 of the parent's width, near Murray's law; bulbar redness grade 1 of
   Efron et al. 2001), all round the globe, since a turning eye shows the parts the open lids hide at rest. It returns `map` (sRGB) and `normalMap`, and its relief keeps its slope at any resolution.
   Pass them to `eye({scleraMap, scleraNormalMap, scleraNormalScale})`, which draws them in the eye's own frame, so
   the vessels turn with `follow` as a real globe's do; as the material's `map` they would stay on the mesh's UVs.
@@ -1346,7 +1346,7 @@ sclera.dispose();
 | --- | --- |
 | `resolution` | Texels round the eye, half as many front to back, a power of two from 128 to 4096 (default 1024) |
 | `side` | `'left'` or `'right'`: the nasal corner, a little pinker, is toward -x for the left eye (default `'left'`) |
-| `vessels` | Conjunctival vessel trunks, an integer 0 to 160 (default 36), spread all round the globe and densest toward the corners, so a turning eye shows them above, below and behind as well |
+| `vessels` | Conjunctival vessel trunks, an integer 0 to 160 (default 32), spread all round the globe and densest toward the corners, so a turning eye shows them above, below and behind as well |
 | `seed` | Seed of the vessels, an integer (default 1) |
 
 Per-colour scatter radii: with `radius`, the profile is Burley's normalized diffusion,

@@ -405,7 +405,7 @@ export interface ScleraOptions {
   resolution?: number;
   /** Which eye: the nasal corner, a little pinker, is toward -x for 'left' and +x for 'right'. Default 'left'. */
   side?: 'left' | 'right';
-  /** Conjunctival vessels, how many trunks from all round the eye (densest at the corners), 0 to 160. Default 36. */
+  /** Conjunctival vessels, how many trunks from all round the eye (densest at the corners), 0 to 160. Default 32. */
   vessels?: number;
   /** Seed of the vessels, an integer. Default 1. */
   seed?: number;
@@ -466,7 +466,7 @@ const fractalNoise = (x: number, y: number, octaves: number, seed: number) => {
  * const ball = new PbrMaterial({ map: sclera.map, normalMap: sclera.normalMap, normalScale: 0.24, roughness: 0.11, features: [eye()] });
  */
 export function scleraTexture(options: ScleraOptions = {}): ScleraTexture {
-  const { resolution = 1024, side = 'left', vessels = 36, seed = 1 } = options;
+  const { resolution = 1024, side = 'left', vessels = 32, seed = 1 } = options;
   if (!Number.isInteger(resolution) || resolution < 128 || resolution > 4096 || resolution & (resolution - 1))
     throw new RangeError('scleraTexture resolution must be a power of two from 128 to 4096');
   if (side !== 'left' && side !== 'right') throw new TypeError("scleraTexture side must be 'left' or 'right'");
@@ -539,7 +539,12 @@ export function scleraTexture(options: ScleraOptions = {}): ScleraTexture {
     for (let n = 0; n < steps; n++) {
       const f = n / steps;
       if (v < 0.178) break;
-      const radius = width * (1 - 0.68 * f),
+      // A vessel thinner than a texel is drawn a texel wide at its share of the strength (the same blood over the
+      // texel): drawn at its own width, its peak rose and fell as the walk crossed texel centres, so a faint tip broke
+      // into specks.
+      const thin = width * (1 - 0.68 * f),
+        radius = Math.max(thin, texel),
+        share = thin / radius,
         reach = Math.ceil(radius) + 1,
         // Discs a step apart left a thin vessel as a row of dots (a step is about 2.5 texels, a thin vessel's disc
         // under one): the step is stamped at spacings of at most half the radius, a third of a texel at the least.
@@ -548,11 +553,17 @@ export function scleraTexture(options: ScleraOptions = {}): ScleraTexture {
         const su = u + (du * m) / stamps,
           sv = v + (dv * m) / stamps;
         if (sv < 0.178) break;
-        const strength = (1 - 0.62 * f) * cubic(clamp01((sv - 0.175) / 0.05)),
+        // A healthy eye's vessels fade out well short of the cornea, leaving a clear white ring round it (grade 0 to 1 of
+        // the Efron scale): faded only over the last 0.05 they ran to the limbus and the white read as bloodshot.
+        const strength = share * (1 - 0.62 * f) * cubic(clamp01((sv - 0.19) / 0.13)),
           fx = (((su % 1) + 1) % 1) * w,
           fy = sv * h,
           cx = Math.floor(fx),
           cy = Math.min(h - 1, Math.max(0, Math.floor(fy)));
+        // The vessel ends where it grows too faint to see, as a real one dives under the conjunctiva: drawn on below
+        // that, its peak (which dips about a fifth between texel centres) wavered across visibility and a faint
+        // branch showed as a trail of specks.
+        if (strength < 0.3) return;
         for (let j = -reach; j <= reach; j++) {
           const yy = cy + j;
           if (yy < 0 || yy >= h) continue;
@@ -580,7 +591,7 @@ export function scleraTexture(options: ScleraOptions = {}): ScleraTexture {
           v,
           Math.cos(a) * speed,
           Math.sin(a) * speed,
-          radius * 0.72,
+          thin * 0.72,
           Math.floor(steps * 0.55),
           key + n * 13,
           depth + 1,
@@ -611,7 +622,7 @@ export function scleraTexture(options: ScleraOptions = {}): ScleraTexture {
     normals = new Uint8Array(w * h * 4),
     srgb = (v: number) => Math.round(toSrgb(clamp01(v)) * 255);
   for (let k = 0; k < w * h; k++) {
-    const t = clamp01(blood[k] * 0.38);
+    const t = clamp01(blood[k] * 0.32);
     rgba[k * 4] = srgb(mix(linear[k * 3], 0.62, t));
     rgba[k * 4 + 1] = srgb(mix(linear[k * 3 + 1], 0.22, t));
     rgba[k * 4 + 2] = srgb(mix(linear[k * 3 + 2], 0.2, t));
