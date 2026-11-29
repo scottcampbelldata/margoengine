@@ -35,6 +35,10 @@ pub(crate) struct VertexBlock {
     pub nodal_cell: Col<u8>,
     /// Some cell holds its bulk at its particles.
     pub nodal_any: bool,
+    /// Each cell's relaxing arm for the piece, `cell_history`'s sum of strengths and H, worked out once when the arm
+    /// advances: the sweep and its line search read it at every visit of a corner, where each term's exponential cost more
+    /// than the rest of the visit (one a term a piece now, against one a term a visit). NaN first for a cell with no arm.
+    pub arm: Col<[f64; 7]>,
 }
 
 impl VertexBlock {
@@ -52,6 +56,7 @@ impl VertexBlock {
             nodal_mark: Col::new(),
             nodal_cell: Col::new(),
             nodal_any: false,
+            arm: Col::new(),
         }
     }
 }
@@ -195,7 +200,13 @@ impl World {
     /// (Simo 1987, eq. 3.11; Holzapfel 1996) has a term i of strength_i and time_i beside the first, each with its own
     /// overstress Q_i: as every term relaxes the same S_iso, the step's energy is psi(C) + (sum a_i) psi~ + H : C / 2 with
     /// H = sum (b_i Q_i,n - a_i S_iso,n), so the solve sees the sums alone. With one term the sums are its own terms.
-    fn cell_history(&self, t: usize, h: f64) -> Option<(f64, [f64; 6])> {
+    fn cell_history(&self, t: usize) -> Option<(f64, [f64; 6])> {
+        let [total, xx, yy, zz, xy, xz, yz] = self.fem.vertex_block.arm[t];
+        if total.is_nan() { None } else { Some((total, [xx, yy, zz, xy, xz, yz])) }
+    }
+
+    /// `cell_history` worked out from the cell's terms for a step of h.
+    fn work_cell_history(&self, t: usize, h: f64) -> Option<(f64, [f64; 6])> {
         let [arm, keep] = self.cell_relaxing(t, h)?;
         let r = &self.fem.relax;
         let mut history: [f64; 6] = core::array::from_fn(|k| keep * r[2 + k][t] as f64 - arm * r[8 + k][t] as f64);
@@ -241,6 +252,13 @@ impl World {
                 r[2 + k][t] = (keep * r[2 + k][t] as f64 + arm * (stress - r[8 + k][t] as f64)) as f32;
                 r[8 + k][t] = stress as f32;
             }
+        }
+        self.fem.vertex_block.arm.resize(self.fem.count);
+        for t in 0..self.fem.count {
+            self.fem.vertex_block.arm[t] = match self.work_cell_history(t, h) {
+                Some((total, [xx, yy, zz, xy, xz, yz])) => [total, xx, yy, zz, xy, xz, yz],
+                None => [f64::NAN; 7],
+            };
         }
     }
 
@@ -666,7 +684,7 @@ impl World {
                 let damping = self.fem.imp.beta[t] as f64 / dt;
                 let prior = if damping > 0.0 { self.vertex_deformation(corners, b, true) } else { f };
                 let fg = transform(f, g);
-                if let Some((arm, history)) = self.cell_history(t, dt) {
+                if let Some((arm, history)) = self.cell_history(t) {
                     // The arm's block is not its exact Hessian: the step is searched.
                     searched = true;
                     let (pull, block) = self.arm_terms(t, f, cof, g, arm, history);
@@ -885,7 +903,7 @@ impl World {
                 let gap = j - 1.0;
                 0.5 * mu * (i1 - 3.0) + (0.5 * lambda * gap - mu) * gap
             };
-            let elastic = match self.cell_history(cell, dt) {
+            let elastic = match self.cell_history(cell) {
                 Some((arm, h)) => elastic + self.arm_energy(cell, f, cof, arm, h),
                 None => elastic,
             };
