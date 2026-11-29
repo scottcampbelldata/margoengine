@@ -114,10 +114,36 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   walk in from the bind pose over the first half of the settle. Tests: `the cloth skin targets are where the engine
   draws the garment ...` and `settled straight into a stride, the coat starts outside the thighs ...` in
   `packages/humans/test/cloth.test.js`.
-- **Cause of what is left, as far as measured:** the patches sit where coat particles stand beyond their max distance
+- **Cause of what is left, as far as measured:** the patches sat where coat particles stood beyond their max distance
   from the skin (the walk log: particle 473 at 265 mm against a 177 mm limit through 0.5 to 0.8 s, particle 353 at
-  248 mm against 40 mm with a 121 m/s spike at 0.13 s), so a hard limit of the soft kernel's skin constraint is lost
-  in a fight with contacts near the hip joint; under study with the particle spikes.
+  248 mm against 40 mm with a 121 m/s spike at 0.13 s). Found and fixed 2026-11-29 as KB-CLOTH-SPIKE1 (below): a cloth
+  contact by a pinned side threw the free corner of its triangle. Whether any fleck is left is judged on the next
+  frames of the walk.
+
+### Fixed 2026-11-29: cloth contacts by a pinned side threw coat particles 30 to 40 cm past their reach (KB-CLOTH-SPIKE1, physics soft)
+
+- **Repro:** the textured old man's coat as `GarmentCloth` over his trousers, held still in the bind pose (laptop): after
+  3 steps particle 656 of the coat stood 403 mm beyond its 22 mm reach about its skin, and 9 particles more than 1 cm
+  beyond theirs; on the walk, the spikes of KB-CLOTH-TROUSERSHOW1.
+- **Cause:** a cloth contact (soft kernel `collide.rs`, `push_apart`) opens the thickness in one move, each particle
+  moving by its inverse mass times its share of the touching point over the contact's weight. Where the touching point
+  lies by particles that cannot move (a coat's pinned shoulders, the `skin` layers it lies on), a free corner carries a
+  hundredth of it, so a contact 3 mm deep moved that corner 30 cm; the corner's skin reach pulled it back each pass, and
+  the next contact threw it again.
+- **Fix:** a contact moves no particle further than it is inside the thickness: its weight is at least the largest
+  inverse mass times share among its particles (`collide.rs`). A contact where every particle that moves is at the
+  touching point, or every particle moves, is as before. Regression test: `a_contact_by_a_pinned_side_does_not_throw_
+  the_free_corner_of_its_triangle` in `packages/physics/soft-kernel/tests/collide.rs` (0.30 m before, at most 3 mm now).
+  The bind-pose repro now stands 0 mm past every reach.
+
+### Fixed 2026-11-29: an edge met by an edge was pushed apart up to four times a substep (KB-SOFT-EEREPEAT1, physics soft)
+
+- **Cause:** the cloth search (`kernel-common/src/cloth.rs`) finds each meeting of two edges once from every pair of
+  triangles that holds them, each edge either way round; it sorted contacts by their vertices as found and dropped a
+  repeat only next to its first, so the four orders fell apart and survived as repeats.
+- **Fix:** contacts of two edges sort by the pair of edges, each edge low vertex first and the pair in order, so every
+  repeat lands next to the first and is dropped. Regression test: `contacts_only_pinned_vertices_share_are_left_out_
+  and_the_rest_are_the_same_with_less_work` in `packages/physics/kernel/tests/cloth.rs` (each edge pair once).
 
 ### Open 2026-11-29: a hanging cloth of rigid edges steps 27 times slower than a falling one (KB-SOFT-PINSLOW1, physics soft)
 
@@ -131,6 +157,14 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   part (the Newton steps, the CG passes or the line search) is not split out yet.
 - **Worked around:** `@margoengine/humans/cloth` gives its garments 240 Hz springs (under 1 percent stretch hanging 0.85 m)
   instead. The exact solve itself still needs its work count measured and cut.
+- **A second slowdown with pins, fixed 2026-11-29:** a garment pinned to a body steps through the cloth contact search,
+  and most of its pairs are of particles that cannot move (pinned shoulders, `skin` layers): the textured old man's coat
+  over his trousers ran 65,239 overlapping triangle pairs a substep, 37,191 of them pinned only, at 12 to 19 s a step on
+  the loaded laptop. The search now leaves out a point and a triangle, or two edges, whose particles all have no inverse
+  mass (`find_moving_contacts`, `kernel-common/src/cloth.rs`): the contacts left are the same bit for bit, and a hit's
+  starting side is measured only for a hit. The coat now steps in 1.0 to 1.2 s on the same machine; the work count is
+  in `contacts_only_pinned_vertices_share_are_left_out_and_the_rest_are_the_same_with_less_work`
+  (`packages/physics/kernel/tests/cloth.rs`).
 
 ### Open 2026-11-29: standing ragdoll figures creep with no push; Barbarian's feet slide 0.040 m in 5 s (KB-RAGDOLL-STANDCREEP1, ragdoll, physics)
 

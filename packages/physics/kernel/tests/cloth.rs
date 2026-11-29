@@ -402,3 +402,66 @@ fn a_dense_sampling_of_the_step_never_finds_a_close_pair_the_search_missed() {
     assert!(close > 20, "the cases include close pairs: {close}");
     assert!(reported >= close, "{reported} of {close}");
 }
+
+/// Two sheets of 8 by 8 vertices 0.1 m apart, the second 4 mm over the first and settling to 1 mm: the first rides a body
+/// (inverse mass 0), and of the second only the far half moves.
+fn pinned_sheets() -> (Cloth, Vec<f32>) {
+    let mut c = Cloth::new();
+    let mut w = vec![];
+    for (sheet, from, to) in [(0, 0.0f32, 0.0f32), (1, 0.004, 0.001)] {
+        let first = c.x0.len() as u32 / 3;
+        for i in 0..8 {
+            for k in 0..8 {
+                let (x, z) = (0.1 * i as f32 + 0.013 * sheet as f32, 0.1 * k as f32);
+                c.vertex([x, from, z], [x, to, z]);
+                w.push(if sheet == 1 && i >= 4 { 1.0 } else { 0.0 });
+            }
+        }
+        for i in 0..7u32 {
+            for k in 0..7u32 {
+                let a = first + 8 * i + k;
+                c.triangle(a, a + 8, a + 1);
+                c.triangle(a + 1, a + 8, a + 9);
+            }
+        }
+    }
+    (c, w)
+}
+
+#[test]
+fn contacts_only_pinned_vertices_share_are_left_out_and_the_rest_are_the_same_with_less_work() {
+    let (c, w) = pinned_sheets();
+    let search = |moving: bool| {
+        let n = c.triangles.len() / 3;
+        let (mut boxes, mut order, mut parent) = (vec![0.0f32; 6 * n], vec![0u32; n], vec![0u32; c.x0.len() / 3]);
+        let mut out = vec![ClothContact::EMPTY; 8192];
+        let mut scratch = Scratch { boxes: &mut boxes, order: &mut order, parent: &mut parent };
+        let found = if moving {
+            find_moving_contacts(&c.x0, &c.x1, &c.triangles, 0.005, &w, &mut scratch, &mut out)
+        } else {
+            find_contacts(&c.x0, &c.x1, &c.triangles, 0.005, &mut scratch, &mut out)
+        };
+        assert!(!found.overflow);
+        out.truncate(found.count);
+        (out, found.tests)
+    };
+    let ((all, every), (moving, fewer)) = (search(false), search(true));
+    let moves = |c: &ClothContact| c.v.iter().any(|&v| w[v as usize] > 0.0);
+    let kept: Vec<_> = all.iter().filter(|c| moves(c)).collect();
+    assert!(kept.len() < all.len() && !kept.is_empty(), "the pinned half meets the first sheet too: {} of {}", kept.len(), all.len());
+        assert_eq!(moving.len(), kept.len(), "every contact a particle moves in is found");
+    // Each meeting of two edges once, whichever way round each edge and the pair were found.
+    let edge = |x: u32, y: u32| if x < y { (x, y) } else { (y, x) };
+    let mut named: Vec<_> = all.iter().filter(|c| c.kind == EDGE_EDGE).map(|c| { let (p, q) = (edge(c.v[0], c.v[1]), edge(c.v[2], c.v[3])); if p <= q { (p, q) } else { (q, p) } }).collect();
+    let edges = named.len();
+    named.sort();
+    named.dedup();
+    assert_eq!(named.len(), edges, "an edge pair met once, not once for each way round it was found");
+    for (a, b) in moving.iter().zip(kept) {
+        // The same contact, bit for bit, but for the zone, which names a group the pinned contacts no longer join.
+        assert_eq!((a.kind, a.v, a.w, a.normal, a.time.to_bits(), a.depth.to_bits()), (b.kind, b.v, b.w, b.normal, b.time.to_bits(), b.depth.to_bits()));
+    }
+    // A quarter of the second sheet's pairs with the first are between pinned vertices only, and the first sheet's own pairs
+    // all are: well under two thirds of the tests are left.
+    assert!(3 * fewer < 2 * every, "{fewer} continuous tests of {every}");
+}

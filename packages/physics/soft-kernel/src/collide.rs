@@ -12,7 +12,7 @@
 use crate::World;
 use crate::col::Col;
 use crate::math::sqrt;
-use margoengine_physics_kernel_common::cloth::{ClothContact, EDGE_EDGE, Found, POINT_TRIANGLE, Scratch, find_contacts};
+use margoengine_physics_kernel_common::cloth::{ClothContact, EDGE_EDGE, Found, POINT_TRIANGLE, Scratch, find_moving_contacts};
 
 pub use margoengine_physics_kernel_common::cloth::ClothContact as Contact;
 
@@ -45,7 +45,7 @@ static mut STATE: State = State {
     x1: Col::new(),
     out: Col::new(),
     capacity: 0,
-    found: Found { count: 0, overflow: false },
+    found: Found { count: 0, overflow: false, tests: 0 },
     pushed: 0,
 };
 
@@ -131,7 +131,8 @@ impl World {
         let tri = &s.triangles[..3 * s.count];
         let mut scratch = Scratch { boxes: &mut s.boxes[..6 * s.count], order: &mut s.order[..s.count], parent: &mut s.parent[..n] };
         let capacity = s.capacity;
-        s.found = find_contacts(&s.x0[..3 * n], &s.x1[..3 * n], tri, s.thickness, &mut scratch, &mut s.out[..capacity]);
+        // Only contacts a particle can move in: one of pins and of layers that only ride their skin does nothing.
+        s.found = find_moving_contacts(&s.x0[..3 * n], &s.x1[..3 * n], tri, s.thickness, &self.w[..n], &mut scratch, &mut s.out[..capacity]);
         let mut pushed = 0;
         for k in 0..s.found.count {
             let c = s.out[k];
@@ -172,6 +173,14 @@ impl World {
         if !(weight > 0.0) {
             return false;
         }
+        // A contact moves no particle further than it is inside the thickness. Where the touching point lies a little way from
+        // particles that cannot move (a corner of a sheet held to a skin, a pinned end of an edge) it carries only a little
+        // of a free particle's move, so opening the thickness in one move swung that particle by the depth over its weight:
+        // a hundredth of the way from a pinned side, a 3 mm contact threw a coat's free corner 30 cm (KB-CLOTH-SPIKE1). Moves
+        // that already stay within the depth (every vertex free, or the free particle the touching point itself) are as before.
+        // A particle moves by w c lambda: the largest w c bounds lambda by the depth over it.
+        let largest = (0..4).fold(0.0f32, |m, k| m.max((self.w[ids[k]] * coefficients[k]).abs()));
+        let weight = weight.max(largest);
         let lambda = violation / weight;
         for k in 0..4 {
             let i = ids[k];

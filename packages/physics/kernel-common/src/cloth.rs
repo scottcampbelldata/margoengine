@@ -57,6 +57,8 @@ impl ClothContact {
 pub struct Found {
     pub count: usize,
     pub overflow: bool,
+    /// How many continuous tests of a point and a triangle or of two edges the search ran: its work.
+    pub tests: usize,
 }
 
 /// Memory a search works in, from the caller: six numbers a triangle for its swept box, a word a triangle for the sweep order,
@@ -239,21 +241,24 @@ fn point_triangle(s: [P; 4], e: [P; 4], h: f64, scale: f64) -> Option<Hit> {
     };
     let distance = |t: f64| measure(t).0;
     let speed = travel(s[0], e[0]) + [1, 2, 3].iter().fold(0.0f64, |m, &i| m.max(travel(s[i], e[i])));
-    // The side the point starts on, from the triangle's normal at the start: it is pushed back to that side.
-    let (_, _, _, n0) = measure(0.0);
-    let side = if dot(sub(s[0], s[1]), n0) >= 0.0 { 1.0 } else { -1.0 };
-    let floor = 1e-7 * (scale + 1.0);
-    let unit = |d: f64, v: P, n: P| -> P {
-        if d > floor {
-            mul(v, 1.0 / d)
-        } else {
-            let l = root(dot(n, n));
-            if l > 0.0 { mul(n, side / l) } else { [0.0, side, 0.0] }
-        }
-    };
     let t = first_within(&distance, speed, reach)?;
     let (d, w, v, n) = measure(t);
-    Some(Hit { time: t, weights: w, normal: unit(d, v, n), distance: d })
+    // The side the point starts on, from the triangle's normal at the start: it is pushed back to that side. Only a hit needs
+    // it, so a pair that never comes near pays for no more than its search.
+    let (_, _, _, n0) = measure(0.0);
+    let side = if dot(sub(s[0], s[1]), n0) >= 0.0 { 1.0 } else { -1.0 };
+    Some(Hit { time: t, weights: w, normal: unit(d, v, n, side, scale), distance: d })
+}
+
+/// The unit push direction of a hit: along the gap `v` (its length `d`), or, where the two touch, along the normal `n` to the
+/// `side` the first started on.
+fn unit(d: f64, v: P, n: P, side: f64, scale: f64) -> P {
+    if d > 1e-7 * (scale + 1.0) {
+        mul(v, 1.0 / d)
+    } else {
+        let l = root(dot(n, n));
+        if l > 0.0 { mul(n, side / l) } else { [0.0, side, 0.0] }
+    }
 }
 
 /// As `point_triangle`, for two edges: `s` and `e` are the four ends, the first edge's then the second's.
@@ -267,21 +272,12 @@ fn edge_edge(s: [P; 4], e: [P; 4], h: f64, scale: f64) -> Option<Hit> {
     };
     let distance = |t: f64| measure(t).0;
     let speed = travel(s[0], e[0]).max(travel(s[1], e[1])) + travel(s[2], e[2]).max(travel(s[3], e[3]));
+    let t = first_within(&distance, speed, reach)?;
+    let (d, w, v, n) = measure(t);
     // Which way the first edge lies from the second at the start: along the edges' common perpendicular.
     let (_, _, _, n0) = measure(0.0);
     let side = if dot(sub(at(s[0], s[1], 0.5), at(s[2], s[3], 0.5)), n0) >= 0.0 { 1.0 } else { -1.0 };
-    let floor = 1e-7 * (scale + 1.0);
-    let unit = |d: f64, v: P, n: P| -> P {
-        if d > floor {
-            mul(v, 1.0 / d)
-        } else {
-            let l = root(dot(n, n));
-            if l > 0.0 { mul(n, side / l) } else { [0.0, side, 0.0] }
-        }
-    };
-    let t = first_within(&distance, speed, reach)?;
-    let (d, w, v, n) = measure(t);
-    Some(Hit { time: t, weights: w, normal: unit(d, v, n), distance: d })
+    Some(Hit { time: t, weights: w, normal: unit(d, v, n, side, scale), distance: d })
 }
 
 fn point(x: &[f32], i: u32) -> P {
@@ -304,8 +300,19 @@ fn extent(x0: &[f32], x1: &[f32], i: u32, lo: &mut [f32; 3], hi: &mut [f32; 3]) 
 
 /// Orders contacts by kind, vertices, then time, so that equal ones are neighbours and a result never depends on the order the
 /// search found them in (heap sort in place: no allocation, no recursion).
+/// Two edges are sorted by their pair of edges, each edge either way round and the pair in either order, so every repeat of
+/// one meeting (found from each pair of triangles that holds its edges, in any order) lands next to the others and is dropped:
+/// sorted by their vertices as found, the four orders of an edge pair fell apart and all but one survived as repeats.
 fn key(a: &ClothContact, b: &ClothContact) -> bool {
-    (a.kind, a.v, a.time.to_bits()) < (b.kind, b.v, b.time.to_bits())
+    (a.kind, named(a), a.time.to_bits(), a.v) < (b.kind, named(b), b.time.to_bits(), b.v)
+}
+fn named(c: &ClothContact) -> [u32; 4] {
+    if c.kind != EDGE_EDGE {
+        return c.v;
+    }
+    let edge = |x: u32, y: u32| if x < y { [x, y] } else { [y, x] };
+    let (p, q) = (edge(c.v[0], c.v[1]), edge(c.v[2], c.v[3]));
+    if p <= q { [p[0], p[1], q[0], q[1]] } else { [q[0], q[1], p[0], p[1]] }
 }
 fn sift(c: &mut [ClothContact], mut root: usize, end: usize) {
     loop {
@@ -352,9 +359,35 @@ fn find(parent: &mut [u32], mut i: u32) -> u32 {
 /// When a vertex index is out of range, or the scratch is too small: six numbers a triangle in `boxes`, a word a triangle in
 /// `order`, a word a vertex in `parent`.
 pub fn find_contacts(x0: &[f32], x1: &[f32], triangles: &[u32], thickness: f32, scratch: &mut Scratch, out: &mut [ClothContact]) -> Found {
+    search(x0, x1, triangles, thickness, None, scratch, out)
+}
+
+/// As `find_contacts`, leaving out each point and triangle, and each two edges, whose vertices all have an inverse mass of 0
+/// in `inverse_mass` (one a vertex): pushed apart, none of them could move, so their contact does nothing. The rest are the
+/// same contacts `find_contacts` finds. A garment held to a body by pins, over layers that only ride the body, is mostly such
+/// pairs, and each costs a continuous test (KB-SOFT-PINSLOW1).
+///
+/// # Panics
+/// As `find_contacts`, and when `inverse_mass` has fewer numbers than there are vertices.
+pub fn find_moving_contacts(
+    x0: &[f32],
+    x1: &[f32],
+    triangles: &[u32],
+    thickness: f32,
+    inverse_mass: &[f32],
+    scratch: &mut Scratch,
+    out: &mut [ClothContact],
+) -> Found {
+    assert!(inverse_mass.len() >= x0.len() / 3, "an inverse mass a vertex");
+    search(x0, x1, triangles, thickness, Some(inverse_mass), scratch, out)
+}
+
+fn search(x0: &[f32], x1: &[f32], triangles: &[u32], thickness: f32, inverse_mass: Option<&[f32]>, scratch: &mut Scratch, out: &mut [ClothContact]) -> Found {
     let n = triangles.len() / 3;
     let vertices = x0.len() / 3;
-    let mut found = Found { count: 0, overflow: false };
+    let mut found = Found { count: 0, overflow: false, tests: 0 };
+    // Whether any of these vertices can move.
+    let moves = |vs: &[u32]| inverse_mass.is_none_or(|w| vs.iter().any(|&v| w[v as usize] > 0.0));
     if n == 0 {
         return found;
     }
@@ -405,6 +438,7 @@ pub fn find_contacts(x0: &[f32], x1: &[f32], triangles: &[u32], thickness: f32, 
     }
     let h64 = h as f64;
     let mut count = 0usize;
+    let mut tests = 0usize;
     for i in 0..n {
         let a = order[i] as usize;
         let reach = boxes[6 * a + 3];
@@ -417,6 +451,9 @@ pub fn find_contacts(x0: &[f32], x1: &[f32], triangles: &[u32], thickness: f32, 
                 continue;
             }
             let (ta, tb) = ([triangles[3 * a], triangles[3 * a + 1], triangles[3 * a + 2]], [triangles[3 * b], triangles[3 * b + 1], triangles[3 * b + 2]]);
+            if !moves(&ta) && !moves(&tb) {
+                continue;
+            }
             let mut record = |c: ClothContact| {
                 if count < out.len() {
                     out[count] = c;
@@ -428,9 +465,10 @@ pub fn find_contacts(x0: &[f32], x1: &[f32], triangles: &[u32], thickness: f32, 
             // Points of each against the other.
             for (pv, tri) in [(ta, tb), (tb, ta)] {
                 for &v in pv.iter() {
-                    if tri.contains(&v) {
+                    if tri.contains(&v) || !moves(&[v, tri[0], tri[1], tri[2]]) {
                         continue;
                     }
+                    tests += 1;
                     let s = [point(x0, v), point(x0, tri[0]), point(x0, tri[1]), point(x0, tri[2])];
                     let e = [point(x1, v), point(x1, tri[0]), point(x1, tri[1]), point(x1, tri[2])];
                     if let Some(hit) = point_triangle(s, e, h64, scale) {
@@ -451,9 +489,10 @@ pub fn find_contacts(x0: &[f32], x1: &[f32], triangles: &[u32], thickness: f32, 
                 let (a0, a1) = (ta[i0], ta[(i0 + 1) % 3]);
                 for i1 in 0..3 {
                     let (b0, b1) = (tb[i1], tb[(i1 + 1) % 3]);
-                    if a0 == b0 || a0 == b1 || a1 == b0 || a1 == b1 {
+                    if a0 == b0 || a0 == b1 || a1 == b0 || a1 == b1 || !moves(&[a0, a1, b0, b1]) {
                         continue;
                     }
+                    tests += 1;
                     let s = [point(x0, a0), point(x0, a1), point(x0, b0), point(x0, b1)];
                     let e = [point(x1, a0), point(x1, a1), point(x1, b0), point(x1, b1)];
                     if let Some(hit) = edge_edge(s, e, h64, scale) {
@@ -489,6 +528,7 @@ pub fn find_contacts(x0: &[f32], x1: &[f32], triangles: &[u32], thickness: f32, 
         }
     }
     found.count = kept;
+    found.tests = tests;
     // Zones: contacts joined by a shared vertex.
     let parent = &mut scratch.parent[..vertices];
     for (i, p) in parent.iter_mut().enumerate() {

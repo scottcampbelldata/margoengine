@@ -260,3 +260,29 @@ fn a_cloth_on_a_tilted_cloth_holds_below_the_friction_angle_and_slides_above_it(
     let rough = slide_on_a_slope(35f32.to_radians(), 0.9, 1.0);
     assert!(rough.abs() < 0.02, "at 35 degrees with friction 0.9 it stays: moved {rough}");
 }
+
+
+#[test]
+fn a_contact_by_a_pinned_side_does_not_throw_the_free_corner_of_its_triangle() {
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    // A triangle pinned along its side on the x axis, free at its corner (0, 0, 1), and a pinned corner of another triangle
+    // 2 mm over it a hundredth of the way from the side to the free corner: 3 mm inside the 5 mm thickness. The touching
+    // point carries a hundredth of the free corner's move, so opening the thickness in one move swung the corner 30 cm, ten
+    // times the coat's reach about its skin, in one substep (KB-CLOTH-SPIKE1). It moves no further than the depth.
+    let mut w = World::new();
+    w.reserve(6, 0, 1, 0);
+    w.particles = 6;
+    w.bodies = 1;
+    let at = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.5, 0.002, 0.01], [0.5, 0.5, 3.0], [0.6, 0.5, 3.0]];
+    for (i, p) in at.iter().enumerate() {
+        w.x[i] = p[0];
+        w.y[i] = p[1];
+        w.z[i] = p[2];
+        w.w[i] = if i == 2 { 1.0 / 0.02 } else { 0.0 };
+    }
+    collide::configure(&[0, 1, 2, 3, 4, 5], 0.005);
+    w.step(1.0 / 60.0, 1, 1, [0.0; 3]);
+    collide::configure(&[], 0.0);
+    let moved = (w.x[2] * w.x[2] + w.y[2] * w.y[2] + (w.z[2] - 1.0) * (w.z[2] - 1.0)).sqrt();
+    assert!(moved > 0.0005 && moved <= 0.003 + 1e-5, "the free corner moved {moved} m for a contact 3 mm deep");
+}
