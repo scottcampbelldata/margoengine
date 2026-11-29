@@ -2591,6 +2591,39 @@ live in two packages and take different inputs. The rows' evidence files were ch
 8. Add a coupling test with a floating-body return (SEA-04 or SEA-12) that accounts for energy or momentum exchange with the sea.
 9. Film controls: placed swell events, storm targets and a look parameter set (steepness, choppiness, whitecap seed) for EF-5, RITS-2, OO-2.
 
+#### SEA-02 point 2, measured wave heights (2026-11-29, Claude laptop, on Scott's order of 2026-11-27)
+
+- **Bug found and fixed (KB-SEA-ERGODIC1).** Every direction of a frequency bin ran at the bin's frequency (a double
+  summation), so at one place a bin's waves added to one sinusoid of random size and the sea was not ergodic (Jefferys
+  1987): a 3 hour record at one place had a variance of 0.78, 1.12 and 0.95 m0 for seeds 1, 2 and 3 of the same JONSWAP
+  spectrum, and its zero-crossing period scattered 0.43 s from record to record. Now each bin's M waves with energy share
+  its band in a seeded order (one wave keeps the bin's frequency, so every regular-wave test is unchanged); a 10 hour
+  variance is m0 to 0.15 % against a derived cross-term bound of 7 %
+  (`tests/sea-measured.test.js` "a record at one place is ergodic").
+- **Measured, held out.** Two 3 hour CDIP Waverider storm records at station 100 (Torrey Pines Outer), Hs 4.7 m and 3.2 m,
+  against seas made from the buoy's own mean spectrum on the wave solver's default grid (nothing fitted; the heights are
+  not an input). Zero-down-crossing statistics over each record's own 4 sigma, measured against the sea's mean of 16
+  records (bound 3 sd of a 3 hour record's scatter, derived from the 16):
+
+  | Record | Statistic | Measured | Sea | Naess (1985) | Rayleigh (1952) |
+  | --- | --- | --- | --- | --- | --- |
+  | 2021-01-26 | Hrms / Hm0 | 0.667 | 0.670 | 0.646 | 0.707 |
+  | 2021-01-26 | H1/3 / Hm0 | 0.935 | 0.944 | 0.915 | 1.001 |
+  | 2021-01-26 | H1/10 / Hm0 | 1.165 | 1.179 | 1.163 | 1.273 |
+  | 2021-01-26 | Tz, s | 7.50 | 7.57 | | |
+  | 2020-11-09 | Hrms / Hm0 | 0.665 | 0.662 | 0.636 | 0.707 |
+  | 2020-11-09 | H1/3 / Hm0 | 0.931 | 0.928 | 0.901 | 1.001 |
+  | 2020-11-09 | H1/10 / Hm0 | 1.177 | 1.156 | 1.145 | 1.273 |
+  | 2020-11-09 | Tz, s | 6.31 | 6.25 | | |
+
+  The sea is within 2 sd on every statistic, closer than Naess's bandwidth model on 5 of the 6 height rows (Naess is
+  closer on H1/10 of 2021-01-26) and closer than Rayleigh on all. Before the fix the same comparison missed H1/10 of
+  2020-11-09 by 4.2 sd.
+- **Still open for point 2:** crest heights (linear crests are low against measured ones; needs the second-order tier of
+  point 1, Forristall 2000 is the published bar), slope statistics (Cox and Munk 1954 need waves shorter than the wave
+  solver's 1 Hz grid edge, which the drawn FFTOcean holds but this sea does not), and a spectrum grown by the wave
+  solver from measured wind against a buoy's measured spectrum (SEA-01's part).
+
 ### SEA-15 Tracers and slicks in water (`@margoengine/physics/tracers`, commits ccbc86285 to 03332d94c, 28 SEA-15 commits since 2026-11-25), owner Codex: REOPENED
 
 **Checked.** Read docs/physics-solvers.md row, the audit rows and "film upgrade progress" notes, docs/limits.md tracer sections, packages/physics/src/tracers.ts plus tracer-bed, tracer-bed-wash, tracer-wall-jet, tracer-fay, tracer-wax, tracer-evaporation, tracer-oil-dispersion, tracer-stokes, tracer-floc, tracer-diffusion, and the test files. Under run-with-timeout: `node --test` on tests/tracers.test.js, tests/coupling/tracers.test.js, coupling/breaches.test.js and coupling/swim.test.js: 66 tests, 66 pass, 0 fail. `packages/environment/tests/swim-sediment.browser.mjs` on WebGPU (1994 sand pixels at lift, 17.1 px downstream, clears after settling, 674.8 um bed relief) and on `--compat` (2023 px, same 17.1 px): both ran and passed.

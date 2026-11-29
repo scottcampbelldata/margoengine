@@ -1,8 +1,9 @@
 // The sea's surface and the water below it (SEA-02 of docs/physics-solvers.md; PA-11): a pure, synchronous query of the
 // waves the wave solver's spectrum holds (`WaveSpectrumField`, SEA-01), so a hull, a fish, kelp and the drawn water all read
 // one sea. The spectrum is synthesised as a sum of linear waves, one per frequency and direction bin of the spectrum, each
-// with the amplitude its energy gives, a phase from the world's counter-based random numbers, and the wavenumber of the
-// finite-depth dispersion relation; the sum gives the height, its slope (the normal), and the water's orbital velocity at
+// with the amplitude its energy gives, a phase from the world's counter-based random numbers, its own frequency within its
+// bin (single summation: E. R. Jefferys, "Directional seas should be ergodic", Applied Ocean Research 9(4), 1987, so a
+// record at one place has the statistics of a real sea's), and the wavenumber of the finite-depth dispersion relation; the sum gives the height, its slope (the normal), and the water's orbital velocity at
 // the surface and at any depth below it.
 //
 // Written from J. Tessendorf, "Simulating Ocean Water" (course notes, 1999-2004; read pages 3-4 to 3-12), the linearised
@@ -116,6 +117,9 @@ export class SpectralSea implements SeaSurface {
   private omega = new Float64Array(0);
   private phase = new Float64Array(0);
   private count = 0;
+  // Scratch of refresh: each direction's draw and the bin's waves in their seeded order.
+  private lots = new Float64Array(0);
+  private order = new Int32Array(0);
   private depth = Infinity;
   private waterDensity = 0;
   private readonly flow: FlowSample = { velocity: [0, 0, 0], density: 0, temperature: 0 };
@@ -270,19 +274,35 @@ export class SpectralSea implements SeaSurface {
       for (const name of ['amp', 'kx', 'kz', 'k', 'omega', 'phase'] as const) this[name] = new Float64Array(nf * nd);
     }
     const dtheta = TWO_PI / nd,
-      random = new Uint32Array(4);
+      random = new Uint32Array(4),
+      lots = this.lots.length >= nd ? this.lots : (this.lots = new Float64Array(nd)),
+      order = this.order.length >= nd ? this.order : (this.order = new Int32Array(nd));
     let n = 0;
     for (let i = 0; i < nf; i++) {
-      const f = fs[i]!,
-        df = nf > 1 ? bandWidth(fs, i) : f,
-        k = s.depth > 0 ? wavenumber(f, s.depth, this.g) : 0;
-      if (!(k > 0)) continue;
+      const fi = fs[i]!,
+        df = nf > 1 ? bandWidth(fs, i) : fi;
+      if (!(s.depth > 0 && fi > 0)) continue;
+      // Single summation (Jefferys 1987): the M waves of a bin that hold energy share its band, each at the centre of
+      // its own M-th of it, in an order the seed sets, so no two waves of the sea run at one frequency and a record at
+      // one place is ergodic (its variance over a long record is m0, whatever the seed). One wave keeps the bin's
+      // frequency. The order is a pure function of the seed and the bin, and so are the frequencies for a given set of
+      // waves with energy.
+      let m = 0;
       for (let j = 0; j < nd; j++) {
-        const e = energy[i * nd + j]!;
-        if (!(e > 0)) continue;
+        if (!(energy[i * nd + j]! > 0)) continue;
+        philox(i, j, 0, 0, this.seed, PHASE_STREAM, random);
+        lots[j] = random[1]! + j / nd;
+        order[m++] = j;
+      }
+      order.subarray(0, m).sort((a, b) => lots[a]! - lots[b]!);
+      for (let r = 0; r < m; r++) {
+        const j = order[r]!,
+          f = fi + df * ((r + 0.5) / m - 0.5),
+          k = wavenumber(f, s.depth, this.g);
+        if (!(k > 0)) continue;
         const theta = ds[j]!;
         philox(i, j, 0, 0, this.seed, PHASE_STREAM, random);
-        this.amp[n] = Math.sqrt(2 * e * df * dtheta);
+        this.amp[n] = Math.sqrt(2 * energy[i * nd + j]! * df * dtheta);
         this.k[n] = k;
         this.kx[n] = k * cos(theta);
         this.kz[n] = k * sin(theta);

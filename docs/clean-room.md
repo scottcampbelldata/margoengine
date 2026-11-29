@@ -13685,6 +13685,22 @@ exercise the same public bake as imported and procedural hulls.
   each against these closed forms, the surface moving with the water (w = dh/dt) and the water not compressing.
 - The wavenumbers and band widths are the wave solver's own (`wavenumber`, `bandWidth` of `@margoengine/physics/waves`), so
   the sea and its spectrum agree on every wave.
+- Single summation (2026-11-29, KB-SEA-ERGODIC1): E. R. Jefferys, "Directional seas should be ergodic", Applied Ocean
+  Research 9(4), 186-191, 1987, https://doi.org/10.1016/0141-1187(87)90001-0 (abstract read): a double summation, every
+  direction of a frequency at that one frequency, is not ergodic, so a record at one place does not have the sea's
+  statistics. M. J. Tucker, P. G. Challenor and D. J. T. Carter, "Numerical simulation of a random sea: a common error and
+  its effect upon wave group statistics", Applied Ocean Research 6(2), 118-122, 1984,
+  https://doi.org/10.1016/0141-1187(84)90050-6 (cited for the same class of synthesis error in group statistics). Own
+  construction: the M waves of a bin that hold energy share its band, each at the centre of its own M-th, in a seeded
+  order; one wave keeps the bin's frequency, so a regular wave set in one bin is unchanged.
+- Validation against measured heights (2026-11-29, `tests/sea-measured.test.js`): zero-down-crossing heights of two 3 h
+  CDIP Waverider storm records (station 100) against seas made from the buoy's own spectrum. The published models compared
+  in docs/physics-solver-audit.md: M. S. Longuet-Higgins, "On the statistical distribution of the heights of sea waves",
+  J. Marine Research 11(3), 245-266, 1952 (Rayleigh), and A. Naess, "On the distribution of crest to trough wave
+  heights", Ocean Engineering 12(3), 221-234, 1985, https://doi.org/10.1016/0029-8018(85)90014-9 (the autocorrelation's
+  first minimum sets the height scale). The buoy's directional spread is a cos^2s about each band's mean direction from
+  its first moments: A. J. Kuik, G. P. van Vledder and L. H. Holthuijsen, "A method for the routine analysis of
+  pitch-and-roll buoy wave data", J. Phys. Oceanogr. 18(7), 1020-1034, 1988 (a point's elevation does not depend on it).
 
 ### The world's region allocator (`Arena` in `@margoengine/physics/world`, 2026-11-26)
 
