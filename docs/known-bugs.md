@@ -852,7 +852,14 @@ both registry mirrors and the snapshot fingerprint.
   `velocityInPixels`, test `tests/shot-motion.test.js` "an eased camera"); the sky now reads |v - f| under 0.1 px on 77
   to 81 % of pixels and still trunks under 0.2 px. The engine's velocity was right. On the fresh render
   (`.lane/st/rail-cam`, untracked) the check reads early 0.756, mid 0.694: early 9,749 of 11,080 off pixels are plants,
-  most in y 540 to 720, x 0 to 720 (roadside grass at about 16 m, 4 px a frame). Older notes: early 3,133
+  most in y 540 to 720, x 0 to 720 (roadside grass at about 16 m, 4 px a frame). The off pixels there sit at 14 to 17 m
+  (4,638 of them), whole blade-shaped runs where blades differ between the probe and the next frame beyond a 3 x 3
+  neighbourhood. Ruled out on fresh renders (2026-11-29, untracked `.lane/st/rail-calm`, `rail-fade`, `rail-split`):
+  sway (weather `calm` makes it worse, early 1.00, since fewer pixels count as animated); the near grass layer's
+  `edgeThin` popping whole clumps (a shrink over a quarter of the band: early 0.726, region 4,504, mid flat, not
+  landed); the covered ring's order-dependent over blending of atomically appended instances (ring 1 drawn split: early
+  0.735, mid 0.680, not landed); LOD ring edges (12 and 24 m hold few off pixels); `follow` (its cells are world-fixed).
+  Still to test: TAA history on thin blades in this shot, and the blades' shading from frame to frame. Older notes: early 3,133
   of 7,284 off pixels at 10 to 30 m, mostly the roadside grass at x 470 to 610, y 600 to 655, whose engine velocity
   differs from the camera's warp by 0.25 to 0.5 px (under the half pixel `animatedAt` takes as swaying) on thin blades
   over dark ground; the grass's own velocity pass exists (`ScatterVelocity`). Mid: 1,654 of 4,426 beyond 300 m (far
