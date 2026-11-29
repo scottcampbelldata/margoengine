@@ -3710,6 +3710,31 @@ This is a complete sweep of the row: pass 8's items, the whole `docs/limits.md` 
 1. **IMPACT field test 1-02 is claimed but not tested.** `docs/limits.md` gives its final width (23.5 m against 21.2), but no test in `tests/breach.test.js` asserts it, and it is not compared with any published model. Add the test, with the width compared against the published predictions of the same field test (HR BREACH and the others in HR Wallingford's HRPP770 and the IMPACT reports). Take the peak from the IMPACT project's own measured hydrograph, the primary source, rather than the three conflicting restatements (390, 340 and 113 m³/s), and compare it the same way.
 2. **Show the predicted-breach check is held out from Froehlich 2008.** The second held-out check predicts the breach with Froehlich's 2008 relation on Big Bay, Taum Sauk, Lake Delhi, Banqiao and Shimantan. The test only states that these cases are absent from Wahl's 1998 table and Froehlich's 1995 sets. State, from Froehlich's 2008 data table, that each is absent from it, and drop any that is present from that check.
 
+## Pass 17, 2026-11-29 (`main` at 3e3a777a1)
+
+VERIFIED 1. SEA-09 is the second row to be VERIFIED.
+
+### SEA-09 manoeuvring, propulsion, resistance, sailing hull (`@margoengine/physics/ship`, commit 3e3a777a1), owner Claude: VERIFIED (3e3a777a1, 2026-11-29)
+
+Only pass 15's one item and what its fix changed were checked.
+
+**Checked.** `tests/coupling/ship-snapshot-class.test.js`, `tests/ship.test.js`, `tests/coupling/ship.test.js`, `coupling/planing.test.js`, `coupling/rowing.test.js` and `coupling/sailing.test.js`: 61 tests, 61 pass (on the physics package built from 3e3a777a1).
+
+**The item, done as a class check.**
+- `ship-snapshot-class.test.js` runs every ship option while it changes and holds each to seek-equals-continuous. Its nine cases:
+  - the speed order in level ice, in pack ice, in an irregular sea and beside a quay;
+  - the autopilot on a track;
+  - a heading held on the bow thruster;
+  - planing, sailing and rowing.
+- It found a third case of the class: the irregular sea's drift table was remade at a 5% speed change, from a speed kept outside the world. That speed is now world state (`Manoeuvring.driftTableSpeed`).
+- **The check fails without the fix.** With `mmg.ts` and `solver.ts` taken back to the commit's parent and the package rebuilt, the check fails 1 of 9 (the irregular sea). With the fix it passes 9 of 9. The worktree was restored afterwards.
+
+**Against the standard.** Every item of passes 5, 9, 11 and 15 is closed:
+- **Point 2:** measured checks are held out or labelled as fitted, with bounds derived from published scatter. KVLCC2's added resistance at λ/L 1.6 and its bow bank force are at the state of the art. Sysser 85 is the held-out yacht. The held-out bank comparison is taken over the hull set, by the lane manager's ruling.
+- **Data:** downloaded data is cited in `THIRD-PARTY-NOTICES.md`.
+- **Point 4:** coupled to the wake, hull, pack ice, AERO-02 sail, planing and rowing neighbours, each with a coupling test.
+- **The rest:** coded errors, work counts, film controls (speed, heading and track orders) and an up-to-date catalog row.
+
 ## Catalog gaps found
 
 - **Soft bodies cut or torn into separate bodies.** SOFT-06 (landed in `a82ff99eb`) does not cover this. What exists:
