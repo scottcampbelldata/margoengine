@@ -6,7 +6,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   EARTH_ROTATION,
+  M855_M4,
+  M855_TEST_BARREL,
   aim,
+  disperse,
   FLIGHT_WORDS,
   ROUND_SHOT,
   SPHERE_DRAG,
@@ -461,4 +464,105 @@ test('aim: what it cannot use is refused with a coded error that names the fix',
   refused(() => aim(f, [0, 0, 0], [100, 0, 0], 300, { dt: 1 }), '1e-5 to 0.1');
   refused(() => aim(f, [0, 0, 0], [100, 0, 0], 300, { maxTime: 0 }), 'up to 600');
   refused(() => aim(f, [0, 0, 0], [100, 400, 0], 30), 'out of reach');
+});
+
+// Dispersion. A sample standard deviation of N normals is off by sigma / sqrt(2N) at one standard error, a mean by
+// sigma / sqrt(N); every bound below is 4.5 standard errors.
+const N = 4000;
+const sd = (xs) => {
+  const m = xs.reduce((a, b) => a + b, 0) / xs.length;
+  return [m, Math.sqrt(xs.reduce((a, b) => a + (b - m) * (b - m), 0) / (xs.length - 1))];
+};
+// A round's jump read back in the aimed shot's frame (forward d, right d x +y, up right x d).
+const frame = (v) => {
+  const s = Math.hypot(...v),
+    d = v.map((x) => x / s),
+    rl = Math.hypot(d[2], d[0]),
+    r = [-d[2] / rl, 0, d[0] / rl],
+    u = [-r[2] * d[1], r[2] * d[0] - r[0] * d[2], r[0] * d[1]];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  return (w) => {
+    const ws = Math.hypot(...w);
+    return { h: Math.atan2(dot(w, r), dot(w, d)), v: Math.asin(dot(w, u) / ws), s: ws };
+  };
+};
+
+test('dispersion: each round leaves normal about the aim with the spreads given, round n of a seed always the same', () => {
+  const aimed = [600, 50, -500],
+    speed = Math.hypot(...aimed),
+    read = frame(aimed);
+  const spread = { speed: 6, horizontal: 2e-3, vertical: 1e-3 };
+  const rounds = Array.from({ length: N }, (_, n) => read(disperse(aimed, spread, 7, n)));
+  for (const [key, want, centre] of [
+    ['h', spread.horizontal, 0],
+    ['v', spread.vertical, 0],
+    ['s', spread.speed, speed],
+  ]) {
+    const [m, s] = sd(rounds.map((x) => x[key]));
+    assert.ok(Math.abs(s - want) < (4.5 * want) / Math.sqrt(2 * N), `${key} spread ${s} against ${want}`);
+    assert.ok(Math.abs(m - centre) < (4.5 * want) / Math.sqrt(N), `${key} mean ${m} against ${centre}`);
+  }
+  // A round circle (the two jumps alike) has a Rayleigh radius: mean sigma sqrt(pi / 2), its own spread
+  // sigma sqrt(2 - pi / 2) (Grubbs 1964).
+  const round = { horizontal: 1e-3, vertical: 1e-3 };
+  const radii = Array.from({ length: N }, (_, n) => {
+    const x = read(disperse(aimed, round, 3, n));
+    return Math.hypot(x.h, x.v);
+  });
+  const [mr] = sd(radii);
+  assert.ok(Math.abs(mr - 1e-3 * Math.sqrt(Math.PI / 2)) < (4.5 * 1e-3 * Math.sqrt(2 - Math.PI / 2)) / Math.sqrt(N));
+  // The same round of the same seed, in any order, is the same velocity, bit for bit; another seed is another round.
+  const forward = Array.from({ length: 64 }, (_, n) => disperse(aimed, spread, 7, n));
+  for (let n = 63; n >= 0; n--) assert.deepEqual(disperse(aimed, spread, 7, n), forward[n]);
+  assert.notDeepEqual(disperse(aimed, spread, 8, 5), forward[5]);
+  // No spread is the aim itself; a shot straight up takes +x as its right.
+  const still = disperse(aimed, {}, 7, 9);
+  for (let i = 0; i < 3; i++) assert.ok(Math.abs(still[i] - aimed[i]) < 1e-12 * speed);
+  const up = disperse([0, 300, 0], { horizontal: 1e-2 }, 1, 2);
+  assert.ok(Math.abs(Math.hypot(...up) - 300) < 1e-9 && up[2] === 0 && up[0] !== 0);
+});
+
+test("dispersion: M855 from a test barrel, flown 88.2 m, makes Celmins's measured group; its speed spread opens it down range", () => {
+  // Celmins 2011 (ARL-TR-5540): 859.4 m/s, 5.7 m/s spread; the Mann barrel's total jump 0.269 and 0.188 mrad (Table
+  // 3), read at the 88.2 m target corrected for its drop. Drag barely matters at 88 m: M855 near Cd 0.3 at Mach 2.4.
+  const m855 = flightModel({ mass: 4.036e-3, diameter: 5.68e-3, drag: dragLaw('M855', [0], [0.3]) });
+  const at = (v, range, dt = 2e-4) => {
+    const s = new Float64Array(FLIGHT_WORDS),
+      last = new Float64Array(FLIGHT_WORDS);
+    s.set([0, 0, 0, v[0], v[1], v[2], 0]);
+    while (s[0] < range) {
+      last.set(s);
+      stepFlight(m855, s, dt);
+    }
+    const w = (range - last[0]) / (s[0] - last[0]);
+    return [last[1] + w * (s[1] - last[1]), last[2] + w * (s[2] - last[2])];
+  };
+  const aimed = [859.4, 0, 0],
+    centre = at(aimed, 88.2);
+  const holes = Array.from({ length: N }, (_, n) => at(disperse(aimed, M855_TEST_BARREL, 11, n), 88.2));
+  // Right is +x cross +y = +z; up is +y. The drop's spread from the speed spread here is 2 drop 5.7 / 859.4 = 0.7 mm,
+  // under 1e-5 rad, inside the bound.
+  const [, sh] = sd(holes.map((p) => (p[1] - centre[1]) / 88.2));
+  const [, sv] = sd(holes.map((p) => (p[0] - centre[0]) / 88.2));
+  assert.ok(Math.abs(sh - 0.269e-3) < (4.5 * 0.269e-3) / Math.sqrt(2 * N), `horizontal ${sh} rad`);
+  assert.ok(Math.abs(sv - 0.188e-3) < (4.5 * 0.188e-3) / Math.sqrt(2 * N) + 1e-5, `vertical ${sv} rad`);
+  // Speed alone, at 550 m: the group's height spread is the drop's slope against speed times the speed spread.
+  const slope = (at([865.1, 0, 0], 550, 1e-3)[0] - at([853.7, 0, 0], 550, 1e-3)[0]) / 11.4;
+  const heights = Array.from({ length: N }, (_, n) => at(disperse(aimed, { speed: 5.7 }, 11, n), 550, 1e-3)[0]);
+  const [, sy] = sd(heights);
+  assert.ok(Math.abs(sy - Math.abs(slope) * 5.7) < (4.5 * Math.abs(slope) * 5.7) / Math.sqrt(2 * N) + 1e-4, `${sy} m`);
+  assert.equal(M855_M4.speed, 5.7);
+});
+
+test('dispersion: what it cannot use is refused with a coded error that names the fix', () => {
+  const refused = (run, text) =>
+    assert.throws(
+      run,
+      (e) => e.code === 'unsupported' && e.message.includes(text) && e.message.includes('#ballistics'),
+    );
+  refused(() => disperse([0, 0, 0], {}, 1, 0), 'finite velocity');
+  refused(() => disperse([100, 0, 0], { speed: 11 }, 1, 0), 'a tenth of the speed');
+  refused(() => disperse([100, 0, 0], { horizontal: 0.2 }, 1, 0), '0 to 0.1 each');
+  refused(() => disperse([100, 0, 0], {}, -1, 0), '4294967295');
+  refused(() => disperse([100, 0, 0], {}, 1, 1.5), '2^53');
 });

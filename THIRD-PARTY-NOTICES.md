@@ -1018,6 +1018,19 @@ quotes the A b′ products of Table 4 and the drop-weight result of Fig. 17 (gra
   coefficient, lift slope and overturning moment slope at the Mach numbers fired. They are test data in
   `packages/physics/tests/ballistics.test.js` and the README example of `@margoengine/physics/ballistics`.
 
+## Celmins's jump test of the 5.56 mm M855 cartridge (2011)
+
+- **Source:** I. Celmins, "Accuracy and Jump Measurements of the 5.56-mm M855 Cartridge", ARL-TR-5540, US Army
+  Research Laboratory, 2011, DTIC ADA542434 (taken from the Internet Archive's copy of
+  https://apps.dtic.mil/sti/pdfs/ADA542434.pdf).
+- **Licence:** a work of the US Government, approved for public release, distribution unlimited; not subject to
+  copyright in the United States.
+- **What was taken:** measured numbers only: the launch velocity spread of 40 rounds (5.7 m/s about 859.4 m/s,
+  section 4.1), the horizontal and vertical total jump spreads of the M4 barrel no. 1 and Mann barrel groups
+  (Table 3: 0.305 and 0.240, 0.269 and 0.188 mrad), the mass and diameter of the M855 (Table 1, 4.036 g, 5.68 mm)
+  and the 88.2 m to the target. They are `M855_M4` and `M855_TEST_BARREL` in
+  `packages/physics/src/ballistics/dispersion.ts` and test data in `packages/physics/tests/ballistics.test.js`.
+
 ## Bashforth's resistance of the air to spherical shot (1890)
 
 - **Source:** F. Bashforth, *A Revised Account of the Experiments Made with the Bashforth Chronograph*, Cambridge

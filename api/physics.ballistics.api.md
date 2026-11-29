@@ -82,6 +82,12 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
 
 export const CLAY: Medium;
 
+export interface Dispersion {
+    readonly speed?: number;
+    readonly horizontal?: number;
+    readonly vertical?: number;
+}
+
 export interface DragLaw {
     readonly name: string;
     readonly mach: Float64Array;
@@ -117,6 +123,10 @@ export interface FlyOptions {
 export const GRAVELLY_EARTH: Medium;
 
 export const LIMESTONE: Medium;
+
+export const M855_M4: Dispersion;
+
+export const M855_TEST_BARREL: Dispersion;
 
 export const MADE_EARTH: Medium;
 
@@ -243,6 +253,8 @@ export function aim(f: FlightModel, from: Vec3, target: Vec3, speed: number, opt
 export function airDrag(f: FlightModel, s: ArrayLike<number>, out: Float64Array): number;
 
 export function ballisticsError(message: string, code?: 'unsupported' | 'state'): MargoError;
+
+export function disperse(velocity: Vec3, dispersion: Dispersion, seed: number, round: number, out?: [number, number, number]): [number, number, number];
 
 export function dragCoefficient(law: DragLaw, mach: number): number;
 
@@ -2162,6 +2174,8 @@ interface StepContext {
     readonly inputs: ReadonlyMap<string, Port>;
     readonly cell: Cell;
 }
+
+type Vec3 = readonly [number, number, number];
 
 type Vec3 = readonly [number, number, number];
 

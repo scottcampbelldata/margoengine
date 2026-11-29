@@ -13155,6 +13155,15 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   missed. Every trial is a whole flight: a long artillery shot at 1/240 s costs tens of thousands of steps, reported
   in `steps` (a 12-pounder's 900 m lay is about 54,000); pass a larger `dt` for long shots. The target is a point at its height, crossed along the bearing; the
   ground between is not checked (a ridge in the way is the caller's to test with `fly`).
+- **Dispersion is the total jump and the muzzle-speed spread, both normal** (2026-11-29). `disperse` turns the
+  aimed velocity by a horizontal and a vertical angle and scales it to a muzzle speed, each an independent normal
+  draw: the measured jump components' correlations (Celmins 2011 found the CG jump and the aerodynamic jump cancel in
+  part) are taken in by using the total jump's spread, not modelled. There is no mean jump (a gun's bias, which a
+  zeroed sight removes), no shot-to-shot change of drag or spin, no barrel heating and no shooter: pass larger
+  spreads for a man holding the rifle. `M855_M4` and `M855_TEST_BARREL` are 10-round groups, so each jump spread is
+  known to about a quarter (a standard deviation of 10 normals is off by 0.24 of itself at one standard error); the
+  5.7 m/s speed spread is from all 40 rounds. No measured spread for round shot or muskets is shipped (no group
+  measured to a jump test was found); pass your own.
 - **No spin for round shot.** A ball's swerve from its own spin (a smoothbore's Magnus) is not there: it needs a
   sphere's lift against spin, which is not yet sourced.
 - **No standard bullet tables yet.** G1 and G7 are not shipped; pass your own table to `dragLaw`.
@@ -13283,7 +13292,7 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   gravity is taken to be the kernel's. The mouth of a bound's furrow is the ball's chord at the depth it dug.
 - **Not built yet:** craters (above), splinters, the Rust kernel for batches, the firing solution, spin drift, the
   debug view and the example page.
-- **Size:** the entry is 13,648 B gzip (12,526 B before the firing solution; 11,441 B before the spin drift; 11,008 B before the roll and the bounded steps; 9,259 B before the ground, the record and the turn; 7,243 B before strikes; 4,483 B before the solver). Core and Stage gain zero bytes.
+- **Size:** the entry is 14,240 B gzip (13,648 B before the dispersion; 12,526 B before the firing solution; 11,441 B before the spin drift; 11,008 B before the roll and the bounded steps; 9,259 B before the ground, the record and the turn; 7,243 B before strikes; 4,483 B before the solver). Core and Stage gain zero bytes.
 
 Light through leaves (2026-11-29). `ScatterOptions.leafTransmission` adds a Lambertian transmission lobe,
 albedo x T x 0.96 x (1 - metalness) x max(-f.l, 0) / pi, to core's direct light where the sun is behind the face seen,

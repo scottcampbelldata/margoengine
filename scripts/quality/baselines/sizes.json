@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22427381,
+  "total": 22427973,
   "history": [
     {
       "date": "2026-10-24",
@@ -16704,6 +16704,12 @@
       "commit": "humans-blink",
       "reason": "humans gains natural blinking, on by default in addPerson (Casse et al. 2007 lid timing, Bentivoglio et al. 1997 rates): the lids, brows, cheeks, lower lids and lashes move together on their morph targets and the eyes' lid shading follows. Measured against origin/main's source, gzip: humans 5,582 to 7,129 B and humans/body 7,906 to 9,439 B (both count the blink chunk addPerson loads with import(), which every default person loads), new entry humans/blink 1,750 B. Ceilings measured + max(3%, 256 B). The blinker is its own entry for use without addPerson; a person without blinking passes blink: false and loads none of it. Core and Stage are unchanged.",
       "grew": 3
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "pending",
+      "reason": "BREAK-04 seeded shot-to-shot dispersion (disperse, M855 spreads): 13,648 to 14,240 B",
+      "grew": 1
     }
   ],
   "items": {
@@ -17574,7 +17580,7 @@
     "@margoengine/physics/aeolian": 8969,
     "@margoengine/physics/ageing": 8325,
     "@margoengine/physics/airborne": 12143,
-    "@margoengine/physics/ballistics": 13648,
+    "@margoengine/physics/ballistics": 14240,
     "@margoengine/physics/boundary-layer": 5681,
     "@margoengine/physics/breach": 6888,
     "@margoengine/physics/breakable": 28797,

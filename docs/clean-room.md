@@ -22306,6 +22306,13 @@ samples, and the drag step for a kernel body, v / (1 + c dt), which is the close
   "Sequential minimax search for a maximum", Proc. Amer. Math. Soc. 4(3), 502-506, 1953 (golden section), and
   M. Dowell and P. Jarratt, "A modified regula falsi method for computing the root of an equation", BIT 11,
   168-174, 1971 (the Illinois method), both known through their standard restatements.
+- Dispersion (dispersion.ts, 2026-11-29): I. Celmins, "Accuracy and Jump Measurements of the 5.56-mm M855
+  Cartridge", ARL-TR-5540, US Army Research Laboratory, 2011, DTIC ADA542434 (read): the jump components and the
+  total jump as an angle that does not change with distance (section 2), the launch velocity spread (section 4.1) and
+  the total jump spreads (Table 3), used as data. G. E. P. Box and M. E. Muller, "A note on the generation of random
+  normal deviates", Ann. Math. Statist. 29(2), 610-611, 1958, and F. E. Grubbs, "Statistical measures of accuracy for
+  riflemen and missile engineers", 1964 (the Rayleigh mean radius sigma sqrt(pi/2), used in the test), both known
+  through their standard restatements. The draws are the engine's Philox stream (math/random).
 - J. A. Pope, high-elevation limit of the yaw of repose, BRL, 1985, DTIC ADA156606 (known through Aldoegre 2020):
   the 8.5 degree bound in docs/limits.md.
 - B. Litz, *Applied Ballistics for Long Range Shooting*, 2009: the empirical drift rule 1.25 (Sg + 1.2) t^1.83 in.,

@@ -10586,6 +10586,30 @@ const lay = aim(ball, [0, 3, 0], [900, 2, 40], 458);
 console.log(lay.elevation.toFixed(4), lay.windage.toFixed(4), fly(ball, [0, 3, 0], lay.velocity, { ground: 2 }).position);
 ```
 
+### Dispersion: no two rounds alike
+
+`disperse(velocity, spread, seed, round)` turns an aimed velocity (an `aim` result's, say) into round `round` of a
+gun: off the line of fire by its jump, right and up, each normal with the `horizontal` and `vertical` spreads (rad,
+standard deviations), and at a muzzle speed normal about the aimed one with the `speed` spread (m/s). Fly each and
+the group opens with range, and downward further out as the muzzle-speed spread changes the drop. Round `n` of a
+seed is always the same velocity, whatever else is fired and in any order, so a film places a hit by its round
+number. `M855_M4` and `M855_TEST_BARREL` are measured spreads (Celmins 2011, a jump test of 40 rounds).
+
+| Field | Default | Range |
+| --- | --- | --- |
+| `speed` | 0 m/s | 0 to a tenth of the aimed speed |
+| `horizontal` | 0 rad | 0 to 0.1 |
+| `vertical` | 0 rad | 0 to 0.1 |
+
+```ts
+import { M855_M4, aim, disperse, flightModel, fly } from '@margoengine/physics/ballistics';
+
+// Ten rounds from a carbine laid on a point 300 m off: on flat ground a few cm of jump is metres long or short.
+const shot = flightModel({ mass: 4.036e-3, diameter: 5.68e-3, formFactor: 0.32 });
+const lay = aim(shot, [0, 1.5, 0], [300, 1, 0], 859);
+for (let n = 0; n < 10; n++) console.log(fly(shot, [0, 1.5, 0], disperse(lay.velocity, M855_M4, 4, n), { ground: 1 }).position);
+```
+
 ### Penetration: how deep a round shot goes
 
 What a ball does where it strikes (BREAK-05, first piece). `penetration(medium, shot, speed)` gives the depth a ball reaches in wood, earth or masonry thick enough to stop it, and the time it takes; `residualSpeed(medium, shot, speed, thickness)` gives the speed it has left after a plank, a wall or a bank (0 when it lodges). The law is the Metz commission's of 1834 and 1835 (Poncelet's form, Didion's constants): the medium resists the ball's great circle with `strength + inertia v^2`.
