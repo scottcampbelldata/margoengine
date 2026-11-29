@@ -302,6 +302,76 @@ console.log(answer);
 server.dispose();
 ```
 
+### A running page as tools (`/live` and `/live-host`, development only)
+
+The documentation tools know the engine; the live tools see your app. `LivePageBridge` from
+`@margoengine/mcp/live` is an engine plugin for a development build: it lists the scene's objects and their package
+properties, edits them through the inspector's own setters, captures the canvas and keeps recent errors.
+`createLiveHost` from `@margoengine/mcp/live-host` (Node) is a relay on 127.0.0.1 that carries those requests from
+the MCP server to the page, and `createLiveTools(host)` turns it into five tools: `live_scene`, `live_properties`,
+`live_set`, `live_capture` (an MCP image) and `live_errors`. There is no JavaScript evaluation: only those
+operations exist.
+
+```ts
+// Node, beside the MCP server
+import { createMcpServer, createTools, loadCorpus } from '@margoengine/mcp';
+import { createLiveTools } from '@margoengine/mcp/live';
+import { createLiveHost } from '@margoengine/mcp/live-host';
+
+await using host = await createLiveHost({ origins: ['http://localhost:5173'] }); // your dev server's exact origin
+const server = createMcpServer({
+  tools: [...createTools({ corpus: await loadCorpus() }), ...createLiveTools(host)],
+});
+console.log(host.endpoint.startsWith('http://127.0.0.1:'), host.token.length); // true 43: hand both to the page
+server.dispose();
+```
+
+```ts
+// The page, in development builds only
+import { Engine } from 'margoengine/core';
+import { LivePageBridge } from '@margoengine/mcp/live';
+
+const canvas = document.createElement('canvas');
+document.body.append(canvas);
+const engine = await Engine.create(canvas, { backend: 'webgpu' });
+// With the relay: add { endpoint, token } from the host, delivered by your dev server, never committed.
+using bridge = LivePageBridge.attach(engine, { enabled: true }); // in your app: your bundler's dev flag
+const scene = await bridge.handle('scene'); // what live_scene returns: objects, their properties and the backend
+console.log((scene as { backend: string }).backend);
+bridge.reportError('level failed to load'); // your own errors join window and GPU errors in live_errors
+console.log(await bridge.handle('errors', { clear: true })); // [{ message: 'level failed to load', kind: 'app' }]
+```
+
+- **Opt in twice.** The page bridge throws (code `state`) unless `enabled: true`, so a production build that keeps
+  the import still does nothing; tie it to your bundler's development flag. Without `endpoint` it opens no
+  connection and you call `handle(operation, args, signal)` yourself.
+- **Relay security.** The host listens on 127.0.0.1 only, on `port` (default 0, any free port). Every request needs
+  `Authorization: Bearer <token>`, a 32-byte random token made per host and never put in a URL (compared in constant
+  time); a browser request must come from one of `origins`, exactly, and the `Host` header must be the relay's own,
+  which stops DNS rebinding. The page's `endpoint` must be `http:` and comes with its `token`, or the bridge throws.
+  Get both to the page through your dev server (an environment variable, a dev-only JSON route), not source code.
+- **Lifetime.** A tool call waits at most `timeoutMs` (default 30,000, 100 to 300,000), and at most 64 calls wait at
+  once (code `state` past that). The page long-polls `/poll` (one poll at a time; a poll answers empty after 20 s
+  and the page asks again) and posts each result to `/result` (at most 17 MB). A failed relay request ends the
+  page's loop: `bridge.closed` rejects and the failure is in `live_errors` as kind `relay`; there is no hidden
+  retry, so attach a new bridge. `host.close()`, `await using` or the host's `signal` rejects waiting calls with code
+  `disposed`; `bridge.dispose()` or `using` stops polling and removes its listeners.
+- **What the page sees.** `live_scene` lists the inspector's package objects (`PackageObjectsOptions` such as
+  `packages` pass through) and every mesh, with each property's key, kind, range and value. `live_set` takes an
+  object `id`, a property `key` and a `value` (number, boolean or number array) and applies it with the
+  inspector's `editProperty`, so a value out of range or of the wrong kind is refused there with its own error;
+  it returns the object as it is after the edit.
+- **Captures.** `live_capture` renders a frame and returns the canvas as PNG; above 12 MB it is refused, so lower the
+  canvas size. A canvas tainted by a cross-origin texture cannot be encoded (code `failed`).
+- **Errors.** The bridge records `error` and `unhandledrejection` events (of `window`, or `events`) and the GPU's
+  `uncapturederror`, without wrapping `console`; it keeps the last `errorLimit` (default 100, 1 to 1,000), each cut
+  to 4,000 characters. `live_errors` with `clear: true` empties the list after reading it.
+- **Assets.** `addAsset(asset, signal)` lets the relay's `asset` operation call your own loader; without it that
+  operation is refused (code `unsupported`).
+
+Tests: `tests/live.test.js` (inspector setters and bounds, the relay with its token, failures, timeouts, shutdown and
+disposal) and `tests/live-browser.mjs` (a real page through a real relay).
+
 Options and defaults:
 
 | Option | Default | |
