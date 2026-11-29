@@ -23,6 +23,8 @@ fn abort(_: &core::panic::PanicInfo<'_>) -> ! {
 }
 
 const WORDS: usize = 8;
+/// Words of a fragment's first ground contact: time, x, y, z, kinetic energy (a negative time before it lands).
+const LANDING_WORDS: usize = 5;
 const WAITING: f64 = 0.0;
 const FLYING: f64 = 1.0;
 const LANDED: f64 = 2.0;
@@ -244,6 +246,7 @@ pub unsafe extern "C" fn fly(
     scale: f64,
     soil: f64,
     counts: *mut f64,
+    landings: *mut f64,
 ) {
     let mut flying = 0.0;
     let mut steps = 0.0;
@@ -297,6 +300,17 @@ pub unsafe extern "C" fn fly(
                 *f.add(2) = lz;
                 let nx = f64x2_extract_lane::<0>(n);
                 let ny = f64x2_extract_lane::<1>(n);
+                // The first ground contact: when within the step, where, and the kinetic energy it came down with.
+                if !landings.is_null() {
+                    let l = landings.add(i * LANDING_WORDS);
+                    if *l < 0.0 {
+                        *l = end - dt + at * dt;
+                        *l.add(1) = lx;
+                        *l.add(2) = *f.add(1);
+                        *l.add(3) = lz;
+                        *l.add(4) = 0.5 * *f.add(6) * (nx * nx + ny * ny + nz * nz);
+                    }
+                }
                 let (ax, ay, az) = if bed.is_null() {
                     (0.0, 1.0, 0.0)
                 } else {

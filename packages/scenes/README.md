@@ -420,13 +420,19 @@ The explosion (`scene.explosion`, or `fauldExplosion({height, blasts})` alone) i
   tripod mount with 5 % damping, model choices) driven by the blast's pressure on its face, along the way the blast
   travels.
 - **The column:** FIRE-03's `PlumeSolver`, the thermal each release's heat lifts in the scene's wind.
-  `explosion.column()` gives each one's centre, radius and top. The drawn cloud, given the same heat, fireball and
+  `explosion.column()` gives each one's centre, radius and top.
+- **The landings:** `explosion.landings()` gives each piece's first ground contact (FIRE-05's `landings()`): its film
+  second, place and energy, and its dust puff's radius, the ejecta blanket (4 crater radii) of the crater that energy digs
+  in wet soil (`craterSize`, EARTH-06). The scene draws each puff in the smoke for 12 s, growing and fading.
+- **The sound:** `explosion.recording(point, start, seconds)` and the scene's `soundtrack(start, seconds)` (at the camera
+  `look` put) are the blast as a microphone records it (`FAULD_MICROPHONE`: full scale 632 Pa, 150 dB SPL, a high-SPL
+  studio microphone's limit, a model choice; louder clips). It is a mono `MixSound` for a cutscene's `sounds`. The drawn cloud, given the same heat, fireball and
   spread, stays within 10 % of these thermals from half a minute to four.
 - **Scrubbing:** snapshots every ten film seconds let `seek` go back as well as on.
 
 Measured on a test slope (`test/fauld-explosion.test.js`): nothing before the store goes off; the rock flies and is all
 down on the ground within a minute, out past 300 m; a camera 2 km off hears silence and then the shock, over 1 kPa, and
-shakes by under 5 cm; each release's column passes 1.5 km in two minutes, toward the history's column of about 3 km. Any
+shakes by under 5 cm; each landing's puff is the crater law's and the recording mixes in a cutscene's audio track; each release's column passes 1.5 km in two minutes, toward the history's column of about 3 km. Any
 film second is the same reached in any order.
 
 ```ts

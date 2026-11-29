@@ -3,6 +3,9 @@
 // gives and shakes it, and its column rises as the drawn one does; any film second is the same reached in any order.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { Cutscene } from '@margoengine/cutscene';
+import { mixCutsceneAudio } from '@margoengine/cutscene/render';
+import { craterSize, CRATER_GROUNDS } from '@margoengine/physics/crater';
 import { BlastCloud } from '@margoengine/weather/eruption';
 import {
   chargeEnergy,
@@ -11,7 +14,7 @@ import {
   fireball,
   tntEquivalent,
 } from '@margoengine/physics/explosive';
-import { FAULD_BLASTS, FAULD_STORE, fauldExplosion } from '../dist/fauld-blast.js';
+import { FAULD_BLASTS, FAULD_MICROPHONE, FAULD_STORE, fauldExplosion } from '../dist/fauld-blast.js';
 
 /** Fields falling gently to the east, 2 m in 100. */
 const height = (x) => 90 - 0.02 * x;
@@ -98,4 +101,37 @@ test('the explosion at a film second is the same reached in any order', async ()
   assert.ok(Math.abs(a.time - 12) < 1e-12);
   assert.throws(() => a.seek(-1), RangeError);
   await assert.rejects(fauldExplosion({ height, blasts: [] }), RangeError);
+});
+
+test("each landing throws up a puff the crater law sizes, and the blast records as the film's sound", async () => {
+  const boom = await fauldExplosion({ height, blasts: late, pieces: 120 });
+  boom.seek(1.5);
+  assert.equal(boom.landings().length, 0);
+  boom.seek(60);
+  const landings = boom.landings();
+  // Every piece that has come down has its first contact, after its charge went off, on the ground; its puff is the
+  // ejecta blanket, 4 crater radii, of the crater its energy digs in wet soil.
+  assert.equal(landings.length, boom.rocks().filter((r) => r.landed).length);
+  for (const l of landings) {
+    assert.ok(l.time >= 2 && l.time <= 60 && Math.abs(l.position[1] - height(l.position[0])) < 3);
+    if (l.energy > 0)
+      assert.ok(Math.abs(l.puff - 4 * craterSize(l.energy, 0, CRATER_GROUNDS.wetSoil).radius) < 1e-9 * l.puff);
+  }
+  // The sound: a microphone 2 km off records silence and then the shock, clipped at its full scale, and a cutscene's
+  // audio track mixes it.
+  const sound = boom.recording(camera, 2, 10, { sampleRate: 8000 });
+  const data = sound.getChannelData(0);
+  assert.equal(sound.length, 80000);
+  assert.ok(data.every((v) => v >= -1 && v <= 1));
+  const peak = Math.max(...data);
+  assert.ok(peak > 0, 'it hears the blast');
+  assert.equal(peak, Math.min(1, Math.max(...boom.sound(camera, 2, 10, 8000)) / FAULD_MICROPHONE.fullScale));
+  const cutscene = new Cutscene({
+    format: 'margo-cutscene',
+    version: 1,
+    duration: 10,
+    tracks: [{ type: 'audio', id: 'blast', clips: [{ start: 0, duration: 10, sound: 'boom' }] }],
+  });
+  const mixed = mixCutsceneAudio(cutscene, { boom: sound }, { sampleRate: 8000, channels: 1 });
+  assert.ok(Math.abs(mixed.peak - peak) < 1e-6, `mixed ${mixed.peak} against ${peak}`);
 });

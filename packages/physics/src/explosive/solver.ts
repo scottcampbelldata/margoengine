@@ -68,7 +68,7 @@ import {
   newtonDragCorrection,
   SOUND_SPEED,
 } from './drag.js';
-import { bedTop, type FlightBed, flyFragments, type LandingSurface, rebound } from './flight.js';
+import { bedTop, type FlightBed, flyFragments, LANDING_WORDS, type LandingSurface, rebound } from './flight.js';
 import { MILD_STEEL_PLATE, platePerforation } from './plate.js';
 import { type Firing, fireGun, type GunOptions, HISTORY_WORDS } from './gun.js';
 
@@ -349,11 +349,12 @@ type Native = {
     scale: number,
     soil: number,
     counts: number,
+    landings: number,
   ): void;
 };
 
 /** f64 words of a thread job (see explosive/thread.ts). */
-const JOB_WORDS = 23;
+const JOB_WORDS = 24;
 const CONTROL_GENERATION = 0,
   CONTROL_DONE = 1,
   CONTROL_READY = 2,
@@ -504,6 +505,8 @@ export class ExplosionSolver implements Solver<ExplosionParams> {
   private explosionRegion: Region | null = null;
   private hotGasRegion: Region | null = null;
   private fragmentRegion: Region | null = null;
+  /** Each fragment's first ground contact, `LANDING_WORDS` a fragment. */
+  private landingRegion: Region | null = null;
   private dragRegion: Region | null = null;
   private machRegion: Region | null = null;
   private surface: LandingSurface = 'soil';
@@ -1019,6 +1022,8 @@ export class ExplosionSolver implements Solver<ExplosionParams> {
     const count = Math.max(1, fragments.length) * 8;
     this.dragRegion = host.allocate('fragment-drag', count * DRAG_WORDS, 'f64', EXPLOSION_LAYOUT);
     this.launchRegion = host.allocate('fragment-launch', count, 'f64', EXPLOSION_LAYOUT);
+    this.landingRegion = host.allocate('fragment-landing', count * LANDING_WORDS, 'f64', EXPLOSION_LAYOUT);
+    this.words(this.landingRegion).fill(-1);
     this.machRegion = host.allocate('fragment-mach', 2 * MACH_ENTRIES * 8, 'f64', EXPLOSION_LAYOUT);
     this.words(this.machRegion).set(machDragTable());
     this.threadCount = this.workers.length + 1;
@@ -1331,6 +1336,7 @@ export class ExplosionSolver implements Solver<ExplosionParams> {
           number,
         ]),
         counts + (n - 1) * 16,
+        this.landingRegion!.byteOffset + first * 8 * LANDING_WORDS,
       );
       if (n > 1) this.join();
       const words = this.words(this.countsRegion!);
@@ -1354,6 +1360,7 @@ export class ExplosionSolver implements Solver<ExplosionParams> {
         this.words(this.machRegion!),
         MACH_SCALE,
         this.surface,
+        this.words(this.landingRegion!),
       );
       flying = now;
       this.steps += steps;
@@ -1520,6 +1527,7 @@ export class ExplosionSolver implements Solver<ExplosionParams> {
       this.fragmentCount,
       this.threadCount,
       counts,
+      this.landingRegion!.byteOffset,
     ]);
     const control = new Int32Array(memory.buffer, this.control!.byteOffset, 4);
     // Every worker must have started before the first job (they start while the world is built).
@@ -1612,6 +1620,7 @@ export class ExplosionSolver implements Solver<ExplosionParams> {
       this.fragmentRegion!,
       this.gunRegion!,
       this.launchRegion!,
+      this.landingRegion!,
       this.hitRegion!,
       ...(this.damageRegion ? [this.damageRegion] : []),
       ...(this.dustRegion ? [this.dustRegion] : []),
@@ -1715,6 +1724,14 @@ export class ExplosionSolver implements Solver<ExplosionParams> {
   /** A copy of the fragments: rows of {@link FRAGMENT_WORDS} words (x, y, z, vx, vy, vz, mass, state). */
   fragments(): Float64Array {
     return Float64Array.from(this.fragmentWords());
+  }
+
+  /**
+   * A copy of each fragment's first ground contact, `LANDING_WORDS` a fragment in the fragments' order: the time it touched,
+   * s (negative before it lands), where, m, and the kinetic energy it came down with, J.
+   */
+  landings(): Float64Array {
+    return Float64Array.from(this.words(this.landingRegion!));
   }
 
   /** A copy of the hot gas rows, `HOT_GAS_WORDS` each: the charges', then the guns'. */

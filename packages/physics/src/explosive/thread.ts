@@ -61,6 +61,7 @@ function run(start: Start): void {
         j[15]!,
         j[16]!,
         j[22]! + start.index * 16,
+        j[23]! + first * 40,
       );
     } catch {
       Atomics.store(control(), ERROR, 1);
@@ -71,8 +72,8 @@ function run(start: Start): void {
 }
 
 /** f64 words of a job: dt, end, gx, gy, gz, ground, bed, columns, rows, width, depth, cx, cz, top, mach, scale, soil,
- * fragments, drag, launch, count, threads, counts. */
-const JOB_WORDS = 23;
+ * fragments, drag, launch, count, threads, counts, landings. */
+const JOB_WORDS = 24;
 
 const node = (globalThis as { process?: { versions?: { node?: string } } }).process?.versions?.node;
 if (typeof node === 'string') {

@@ -10390,7 +10390,7 @@ console.log(metalSpeed(gurneyVelocity(EXPLOSIVES.tnt), 'cylinder', 2).toFixed(0)
 detonated, then ground shock, crater work, heat and crater radius) is what the blast, crater, seismic and plume solvers
 read. `soil` gives the charges' ground (`GroundOptions`). A charge at depth 0 whose centre is higher above `groundHeight`
 than its own radius is in the air: all of its energy is blast. A cased charge at or above the surface throws its `case`
-as fragments (`fragmentsField`, `FRAGMENT_WORDS` words: position, velocity, mass, state). They launch at Gurney's speed for
+as fragments (`fragmentsField`, `FRAGMENT_WORDS` words: position, velocity, mass, state). `landings()` gives each fragment's first ground contact (`LANDING_WORDS` words: the time it touched, from within its step, where, and the kinetic energy it came down with), for the dust a landing throws up; a time below 0 means it has not landed. They launch at Gurney's speed for
 the case to charge mass ratio. Each fragment's mass goes as its length around the case, Weibull of shape
 `FRAGMENT_SHAPE` (2.91, `fragmentLength`), times its length along it, lognormal of spread `AXIAL_FRAGMENT_SPREAD` (0.40,
 `axialFragmentLength`), and the masses are scaled to the case mass. The shape is fitted on lab expanding-ring tests

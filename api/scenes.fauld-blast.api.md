@@ -56,6 +56,10 @@ export const FAULD_DUMP: readonly [-150, 95];
 
 export const FAULD_FIRE_AT = 3;
 
+export const FAULD_MICROPHONE: Readonly<{
+    fullScale: 632;
+}>;
+
 export const FAULD_MUD: Readonly<{
     density: 1800;
     friction: 0.1;
@@ -184,6 +188,7 @@ export interface FauldBlast extends FauldWorld {
     readonly surge: FauldSurgeFlow | undefined;
     readonly time: number;
     seek(t: number): void;
+    soundtrack(start: number, seconds: number, at?: Vec3): FauldSound;
 }
 
 export interface FauldBlastSettings extends FauldWorldSettings {
@@ -225,6 +230,12 @@ export interface FauldExplosionFlow {
     readonly time: number;
     seek(t: number): void;
     rocks(): FauldRock[];
+    landings(): {
+        time: number;
+        position: Vec3;
+        energy: number;
+        puff: number;
+    }[];
     column(): {
         centre: Vec3;
         radius: number;
@@ -233,6 +244,10 @@ export interface FauldExplosionFlow {
     }[];
     pressure(point: Vec3): number;
     sound(point: Vec3, start: number, seconds: number, rate?: number): Float32Array;
+    recording(point: Vec3, start: number, seconds: number, options?: {
+        sampleRate?: number;
+        fullScale?: number;
+    }): FauldSound;
     shake(point: Vec3, t: number, camera?: typeof FAULD_CAMERA): [number, number, number];
 }
 
@@ -284,6 +299,13 @@ export interface FauldRock {
 }
 
 export type FauldSky = 'dawn' | 'lowSun' | 'overcast' | 'grey' | 'dusk' | 'night' | 'snow' | 'rain' | 'mist';
+
+export interface FauldSound {
+    readonly sampleRate: number;
+    readonly numberOfChannels: number;
+    readonly length: number;
+    getChannelData(channel: number): Float32Array;
+}
 
 export interface FauldSurgeBlast {
     readonly at: number;

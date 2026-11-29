@@ -294,6 +294,7 @@ export class ExplosionSolver implements Solver<ExplosionParams> {
         hits: number;
     };
     fragments(): Float64Array;
+    landings(): Float64Array;
     hotGas(): Float64Array;
 }
 
@@ -434,6 +435,8 @@ export const IMPACT_FRAGMENT_SHAPE: {
 export interface ImpactTarget {
     applyImpact(point: Vec3, impulse: Vec3, radius?: number): unknown;
 }
+
+export const LANDING_WORDS = 5;
 
 export type LandingSurface = 'rock' | 'soil';
 
@@ -613,7 +616,7 @@ export function fireball(tnt: number, temperature?: number): {
     duration: number;
 };
 
-export function flyFragments(f: Float64Array, drag: Float64Array, launch: Float64Array, count: number, dt: number, end: number, g: readonly [number, number, number], ground: number, bed: FlightBed | null, mach?: Float64Array, scale?: number, surface?: LandingSurface): [number, number];
+export function flyFragments(f: Float64Array, drag: Float64Array, launch: Float64Array, count: number, dt: number, end: number, g: readonly [number, number, number], ground: number, bed: FlightBed | null, mach?: Float64Array, scale?: number, surface?: LandingSurface, landings?: Float64Array | null): [number, number];
 
 export function fragmentDrag(airDensity: number, cd: number, d: number, m: number): [number, number, number];
 

@@ -81,6 +81,7 @@ export {
   bedTop,
   type FlightBed,
   flyFragments,
+  LANDING_WORDS,
   type LandingSurface,
   rebound,
   sweepBed,

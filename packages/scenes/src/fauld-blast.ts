@@ -27,7 +27,7 @@ import type { GroundChange } from '@margoengine/terrain/ground-change';
 import { Water } from '@margoengine/water';
 import { ShallowWaterSurface } from '@margoengine/water/shallow-surface';
 import { FAULD_STORE, type FauldDig, fauldDig } from './fauld-dig.js';
-import { type FauldExplosionFlow, fauldExplosion } from './fauld-explosion.js';
+import { type FauldExplosionFlow, type FauldSound, fauldExplosion } from './fauld-explosion.js';
 import { type FauldMudFlow, fauldMud } from './fauld-mud.js';
 import { type FauldSurgeFlow, fauldSurge } from './fauld-surge.js';
 
@@ -44,7 +44,9 @@ export { FAULD_STORE, type FauldDig, fauldDig } from './fauld-dig.js';
 
 export {
   FAULD_CAMERA,
+  FAULD_MICROPHONE,
   FAULD_ROCK,
+  type FauldSound,
   type FauldExplosionBlast,
   type FauldExplosionFlow,
   type FauldRock,
@@ -113,6 +115,11 @@ export interface FauldBlast extends FauldWorld {
   readonly time: number;
   /** Sets the film time; every part shows that moment. */
   seek(t: number): void;
+  /**
+   * The blast's sound where the camera stands (as `look` put it, or `at`), from film second `start` for `seconds`: a mono
+   * recording for the film's audio track, ready for a cutscene's `sounds`.
+   */
+  soundtrack(start: number, seconds: number, at?: Vec3): FauldSound;
 }
 
 /**
@@ -124,6 +131,10 @@ export const FAULD_BLASTS = Object.freeze([
   { at: 0, at_: [-40, 10] as const, tnt: 2.2e6 },
   { at: 1.6, at_: [55, -15] as const, tnt: 1.8e6 },
 ]);
+
+/** Seconds a landing's dust puff shows, and the most puffs drawn at once (the latest). */
+const PUFF_LIFE = 12,
+  PUFF_LIMIT = 400;
 
 /** The scene's wind: 3 m/s at 10 m toward 70 degrees (0 is +Z, 90 is +X). */
 const WIND = { speed: 3, toward: 70 };
@@ -255,6 +266,59 @@ export async function attach(engine: EngineKernel, settings: FauldBlastSettings 
         rocks.setColorAt(i, gypsum ? [0.78, 0.76, 0.7, 1] : [0.36, 0.2, 0.14, 1]);
       }
     };
+    // The dust each landing throws up: a puff of the ejecta blanket's radius for its energy, at the spot, fading over
+    // PUFF_LIFE seconds as it spreads, all in one cloud of the smoke.
+    let puffCloud: { readonly options: object; readonly matrix: Float32Array } | null = null;
+    const drawPuffs = (t: number) => {
+      const list = explosion
+        .landings()
+        .filter((l) => l.puff > 0 && t - l.time <= PUFF_LIFE)
+        .slice(-PUFF_LIMIT);
+      if (!list.length) {
+        if (puffCloud) smoke.remove(puffCloud as never);
+        puffCloud = null;
+        return;
+      }
+      const lo = [Infinity, Infinity, Infinity],
+        hi = [-Infinity, -Infinity, -Infinity];
+      let big = 0;
+      const puffs = list.map((l) => {
+        const age = Math.max(0, t - l.time),
+          size = l.puff * (0.5 + 0.5 * Math.min(1, age / 2)),
+          centre = [l.position[0], l.position[1] + size / 2, l.position[2]];
+        for (let k = 0; k < 3; k++) {
+          lo[k] = Math.min(lo[k]!, centre[k]!);
+          hi[k] = Math.max(hi[k]!, centre[k]!);
+        }
+        big = Math.max(big, size);
+        return { centre, size, fade: 1 - age / PUFF_LIFE };
+      });
+      const mid = [0, 1, 2].map((k) => (lo[k]! + hi[k]!) / 2),
+        bounds = [0, 1, 2].map((k) => Math.max(hi[k]! - lo[k]!, 1e-3));
+      const options = {
+        seed: 27,
+        segments: puffs.length,
+        bounds,
+        volume: big,
+        color: [0.34, 0.3, 0.26],
+        opacity: puffs.reduce((a, p) => a + p.fade, 0) / puffs.length,
+        distribute: (i: number) => {
+          const p = puffs[i]!;
+          return {
+            point: [0, 1, 2].map((k) => ((p.centre[k]! - mid[k]!) * 2) / bounds[k]!),
+            volume: (p.size / big) * (0.4 + 0.6 * p.fade),
+          };
+        },
+      };
+      if (!puffCloud) puffCloud = smoke.add(options as never) as never;
+      else Object.assign(puffCloud.options, options);
+      const m = puffCloud!.matrix;
+      m.fill(0);
+      m[0] = m[5] = m[10] = m[15] = 1;
+      m[12] = mid[0]!;
+      m[13] = mid[1]!;
+      m[14] = mid[2]!;
+    };
     // The camera as the shot puts it, and the blast's shake on it.
     let pose: { position: Vec3; target: Vec3; fov: number } | null = null;
     // The incendiary dump burning on the surface, from FAULD_FIRE_AT on.
@@ -328,6 +392,7 @@ export async function attach(engine: EngineKernel, settings: FauldBlastSettings 
       explosion.seek(t);
       film = t;
       drawRocks();
+      drawPuffs(t);
       if (pose && (settings.shake ?? true)) {
         const [dx, dy, dz] = explosion.shake(pose.position, t);
         engine.camera.position = [pose.position[0] + dx, pose.position[1] + dy, pose.position[2] + dz] as Vec3;
@@ -375,6 +440,12 @@ export async function attach(engine: EngineKernel, settings: FauldBlastSettings 
       seek(t: number) {
         if (!(t >= 0)) throw new RangeError(`fauld-blast seek ${t}: pass film seconds of 0 or more.`);
         show(t);
+      },
+      soundtrack(start: number, seconds: number, at?: Vec3) {
+        const where = at ?? pose?.position;
+        if (!where)
+          throw new RangeError('fauld-blast soundtrack: put the camera with look first, or pass where to listen.');
+        return explosion.recording(where, start, seconds);
       },
       dispose() {
         (runtime as unknown as { sceneOf(p: object): { removePlugin(n: string): void } | undefined })

@@ -204,6 +204,9 @@ export function sweepBed(
   }
 }
 
+/** Words of a fragment's first ground contact: time (s, negative before it lands), x, y, z (m) and kinetic energy (J). */
+export const LANDING_WORDS = 5;
+
 /**
  * Steps the fragments; returns [flying after the step, fragment steps taken]. `drag` holds `DRAG_WORDS` a fragment (k0, a,
  * b; drag.ts), `mach` the drag-rise table (default `machDragTable()`) and `scale` its steps per m/s (default sea-level air).
@@ -221,6 +224,7 @@ export function flyFragments(
   mach: Float64Array = machDragTable(),
   scale: number = MACH_STEPS / SOUND_SPEED,
   surface: LandingSurface = 'soil',
+  landings: Float64Array | null = null,
 ): [number, number] {
   const soil = surface === 'soil' ? 1 : 0;
   let flying = 0,
@@ -267,6 +271,17 @@ export function flyFragments(
       f[o] = lx;
       f[o + 1] = bed ? bedHeight(bed, lx, lz) : ground;
       f[o + 2] = lz;
+      // The first ground contact: when within the step, where, and the kinetic energy it came down with.
+      if (landings) {
+        const l = i * LANDING_WORDS;
+        if (landings[l]! < 0) {
+          landings[l] = end - dt + at * dt;
+          landings[l + 1] = lx;
+          landings[l + 2] = f[o + 1]!;
+          landings[l + 3] = lz;
+          landings[l + 4] = 0.5 * f[o + 6]! * (nx * nx + ny * ny + nz * nz);
+        }
+      }
       // The rebound: the normal part of the velocity turned back to Rn of itself, the tangential part kept at Rt, no faster
       // than it came; a rebound too slow to rise BOUNCE.rest ends the flight there.
       const normal = bed ? bedNormal(bed, lx, lz) : FLAT;

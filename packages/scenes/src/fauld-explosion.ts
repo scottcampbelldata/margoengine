@@ -29,6 +29,20 @@ export const FAULD_ROCK: RockMass = Object.freeze({
  */
 export const FAULD_CAMERA = Object.freeze({ mass: 10, area: 0.05, frequency: 8, damping: 0.05 });
 
+/**
+ * The microphone the film's sound is recorded with: the overpressure at its full scale, Pa (632 Pa, 150 dB SPL, a
+ * high-SPL studio microphone's limit: a model choice); louder clips, as a real one does.
+ */
+export const FAULD_MICROPHONE = Object.freeze({ fullScale: 632 });
+
+/** A recording for the film's audio (`@margoengine/cutscene`'s `MixSound`): mono samples from -1 to 1. */
+export interface FauldSound {
+  readonly sampleRate: number;
+  readonly numberOfChannels: number;
+  readonly length: number;
+  getChannelData(channel: number): Float32Array;
+}
+
 /** Frames a film second, and between snapshots (ten film seconds). */
 const RATE = 30;
 const KEY = 300;
@@ -64,12 +78,29 @@ export interface FauldExplosionFlow {
   seek(t: number): void;
   /** The thrown rock now: one row a piece, the pieces that have left. */
   rocks(): FauldRock[];
+  /**
+   * The rock's landings so far: each piece's first ground contact, its film second, where, m, and the kinetic energy it
+   * came down with, J, and the dust puff's radius it throws up, m: the ejecta blanket (4 crater radii) of the crater
+   * EARTH-06 digs for that energy in the fields' wet soil.
+   */
+  landings(): { time: number; position: Vec3; energy: number; puff: number }[];
   /** The column now: each release's thermal (its centre, radius and top, m). */
   column(): { centre: Vec3; radius: number; top: number; rising: boolean }[];
   /** The blast's overpressure at `point` now, Pa, every release summed (FIRE-04's `pressureAt`). */
   pressure(point: Vec3): number;
   /** The blast's overpressure at `point`, Pa, `rate` samples a second for `seconds` from film second `start`: sound. */
   sound(point: Vec3, start: number, seconds: number, rate?: number): Float32Array;
+  /**
+   * The blast as a microphone at `point` records it from film second `start` for `seconds`: a mono recording for the
+   * film's audio track (a cutscene's `sounds`), the overpressure over the microphone's full scale (default
+   * {@link FAULD_MICROPHONE}), clipped there.
+   */
+  recording(
+    point: Vec3,
+    start: number,
+    seconds: number,
+    options?: { sampleRate?: number; fullScale?: number },
+  ): FauldSound;
   /**
    * A camera at `point`'s shake at film second `t`, m: the displacement of `camera` (default {@link FAULD_CAMERA}) on its
    * mount under the blast's pressure on its face, along the way the blast travels, as a damped oscillator.
@@ -101,15 +132,21 @@ export async function fauldExplosion({
   if (!(Number.isInteger(pieces) && pieces >= blasts.length && pieces <= 100000))
     throw new RangeError(`fauld explosion: pieces is a whole number from one a blast to 100,000; got ${pieces}.`);
   // The physics loads with the explosion, so a scene without it pays nothing for it.
-  const [explosive, { CRATER_GROUNDS }, { TerrainBed: Bed }, { PlumeSolver: Plume }, worldEntry, physicsEntry] =
-    await Promise.all([
-      import('@margoengine/physics/explosive'),
-      import('@margoengine/physics/crater'),
-      import('@margoengine/physics/earth'),
-      import('@margoengine/physics/plume'),
-      import('@margoengine/physics/world'),
-      import('@margoengine/physics'),
-    ]);
+  const [
+    explosive,
+    { CRATER_GROUNDS, craterSize },
+    { TerrainBed: Bed },
+    { PlumeSolver: Plume },
+    worldEntry,
+    physicsEntry,
+  ] = await Promise.all([
+    import('@margoengine/physics/explosive'),
+    import('@margoengine/physics/crater'),
+    import('@margoengine/physics/earth'),
+    import('@margoengine/physics/plume'),
+    import('@margoengine/physics/world'),
+    import('@margoengine/physics'),
+  ]);
   await physicsEntry.Physics.load();
   const tnt = blasts.reduce((s, b) => s + b.tnt, 0),
     cx = blasts.reduce((s, b) => s + b.at_[0] * b.tnt, 0) / tnt,
@@ -160,6 +197,8 @@ export async function fauldExplosion({
     }
   };
   const count = blasts.length;
+  /** Each landing's puff radius, by its row (its energy is fixed once it lands). */
+  const puffs = new Map<number, number>();
   const shake = (point: Vec3, t: number, camera = FAULD_CAMERA): [number, number, number] => {
     // The first wave's arrival and the way it travels at the camera, from the nearest release gone off.
     let first = Infinity,
@@ -234,6 +273,23 @@ export async function fauldExplosion({
       }
       return out;
     },
+    landings() {
+      const rows = charges.landings(),
+        now = frame / RATE,
+        out = [];
+      for (let o = 0; o + 5 <= rows.length; o += 5) {
+        const time = rows[o]!,
+          energy = rows[o + 4]!;
+        if (!(time >= 0 && time <= now)) continue;
+        let puff = puffs.get(o);
+        if (puff === undefined) {
+          puff = energy > 0 ? 4 * craterSize(energy, 0, CRATER_GROUNDS.wetSoil).radius : 0;
+          puffs.set(o, puff);
+        }
+        out.push({ time, position: [rows[o + 1]!, rows[o + 2]!, rows[o + 3]!] as Vec3, energy, puff });
+      }
+      return out;
+    },
     column() {
       const out = [];
       for (let i = 0; i < count; i++) {
@@ -247,6 +303,22 @@ export async function fauldExplosion({
     },
     sound(point: Vec3, start: number, seconds: number, rate = 48000) {
       return blast.pressureSeries(point, start, seconds, rate);
+    },
+    recording(point: Vec3, start: number, seconds: number, options = {}) {
+      const sampleRate = options.sampleRate ?? 48000,
+        full = options.fullScale ?? FAULD_MICROPHONE.fullScale;
+      if (!(full > 0)) throw new RangeError(`fauld recording: the full scale must be above 0 Pa; got ${full}.`);
+      const data = blast.pressureSeries(point, start, seconds, sampleRate);
+      for (let i = 0; i < data.length; i++) data[i] = Math.max(-1, Math.min(1, data[i]! / full));
+      return {
+        sampleRate,
+        numberOfChannels: 1,
+        length: data.length,
+        getChannelData: (channel: number) => {
+          if (channel !== 0) throw new RangeError(`fauld recording: it is mono; ask for channel 0, not ${channel}.`);
+          return data;
+        },
+      };
     },
     shake,
   };
