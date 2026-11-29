@@ -67,6 +67,9 @@ interface Leg {
   plant: Vec3;
   /** A step under way: from and to where, how far through it (0 to 1), and how long it takes, in seconds. */
   swing: { from: Vec3; to: Vec3; t: number; time: number } | null;
+  /** How hard the ground pressed on the foot, N, summed from `contactforce` through this step, and the sum of the last step. */
+  pressed: number;
+  load: number;
 }
 
 const add = (a: ArrayLike<number>, b: ArrayLike<number>): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
@@ -176,6 +179,7 @@ export class RagdollBalance {
   private readonly gravity: number;
   private readonly hipsOverFeet: Vec3;
   private readonly off: () => void;
+  private readonly offForces: () => void;
   private disposed = false;
   /** How far through {@link SETTLE_TIME}, 0 to 1. */
   private settled = 0;
@@ -238,6 +242,8 @@ export class RagdollBalance {
         sole: { front: 0, back: 0, left: 0, right: 0 },
         plant: [ankle[0], ankle[1], ankle[2]],
         swing: null,
+        pressed: 0,
+        load: 0,
       };
     };
     this.legs = [leg(options.feet[0]), leg(options.feet[1])];
@@ -283,6 +289,12 @@ export class RagdollBalance {
     this.wanted = new Float64Array(bones.length * 6);
     this.given = new Float64Array(bones.length * 6);
     this.off = ragdoll.physics.on('beforestep', (dt) => this.step(dt));
+    // How hard the ground presses on each foot, for {@link gather}. A world with no such event reads both feet as 0.
+    this.offForces = ragdoll.physics.on('contactforce', (event) => {
+      for (const one of this.legs)
+        if (event.bodyA === one.foot.body || event.bodyB === one.foot.body)
+          one.pressed += Math.abs(dot(event.totalForce, this.up));
+    });
   }
 
   /** Radians the hips lean from how they stood. */
@@ -297,6 +309,10 @@ export class RagdollBalance {
   private step(dt: number): void {
     if (this.disposed || !this.ragdoll.bones[0].body.valid) return;
     this.wanted.fill(0);
+    for (const leg of this.legs) {
+      leg.load = leg.pressed;
+      leg.pressed = 0;
+    }
     this.readHips(dt);
     this.control(dt);
     this.settle();
@@ -377,6 +393,7 @@ export class RagdollBalance {
       centre = times(add(this.aim(a, a.plant), this.aim(b, b.plant)), 0.5),
       swinging = a.swing ? a : b.swing ? b : null;
     if (!swinging && this.outside(a.plant, b.plant, STANCE_INSET) > this.trigger) this.startStep();
+    else if (!swinging) this.gather();
     const moving = a.swing ? a : b.swing ? b : null;
     let support = centre;
     if (moving) {
@@ -720,6 +737,40 @@ export class RagdollBalance {
     return size(minus(gap, times(this.up, dot(gap, this.up))));
   }
 
+  /** True when the capture point lies inside the sole of one planted foot, across the ground. */
+  private over(leg: Leg): boolean {
+    const side = cross(this.up, this.forward),
+      rel = minus(this.capture, leg.plant),
+      f = dot(rel, this.forward),
+      l = dot(rel, side);
+    return f <= leg.sole.front && f >= -leg.sole.back && l <= leg.sole.left && l >= -leg.sole.right;
+  }
+
+  /**
+   * Brings the feet back beside each other once a step has caught the body. With no step called for and the capture point
+   * inside one planted sole, that foot alone stops the fall (zero-step capturable: T. Koolen et al., "Capturability-based
+   * analysis and control of legged locomotion, Part 1", IJRR 2012), so the other foot is free: if it stands farther than
+   * `stepTrigger` from its rest place beside that one, it steps there, and the stance is two feet wide again for the next push.
+   * A foot the capture point is also over, carrying more of the weight, is the one that stays. With the step-time bound of
+   * {@link stepDuration}, the KB2208 speed bands fall fewer and no band falls more (docs/known-bugs.md).
+   */
+  private gather(): void {
+    const [a, b] = this.legs;
+    for (const [stance, leg, sign] of [
+      [a, b, -1],
+      [b, a, 1],
+    ] as [Leg, Leg, number][]) {
+      if (!this.over(stance) || (this.over(leg) && leg.load > stance.load)) continue;
+      let to = add(stance.plant, times(this.stanceLine, sign));
+      to = add(to, times(this.up, this.floor - dot(to, this.up)));
+      const off = minus(to, leg.plant);
+      if (size(minus(off, times(this.up, dot(off, this.up)))) <= this.trigger) continue;
+      leg.swing = { from: leg.plant, to, t: 0, time: this.stepDuration(stance) };
+      this.steps++;
+      return;
+    }
+  }
+
   private startStep(): void {
     const [a, b] = this.legs,
       toA = this.landing(a),
@@ -749,6 +800,9 @@ export class RagdollBalance {
    * under it. The step takes no longer than the capture point needs to run from d, its distance from the stance foot now, to the
    * edge of the step's reach, ln(reach / d) / omega, as step timing adaptation chooses it (M. Khadiv, A. Herzog, S. A. A. Moosavian,
    * L. Righetti, "Walking Control Based on Step Timing Adaptation", IEEE T-RO 2020), and no less than half a natural period.
+   * Nor longer than the capture point takes to run past the sole put down for it: the step aims where the point is now, and
+   * once the point lies e outside the stance sole it runs away from that sole's edge as e e^(omega t), so it has crossed the
+   * m the new sole reaches beyond its ankle that way after ln(1 + m / e) / omega.
    */
   private stepDuration(stance: Leg): number {
     const flat = minus(this.capture, stance.plant),
@@ -758,7 +812,21 @@ export class RagdollBalance {
       reach = Math.sqrt(Math.max(0, leg * leg * 0.9 - height * height)) + size(this.stanceLine) / 2,
       shortest = SHORTEST_STEP / this.natural;
     if (!(d > 1e-6)) return this.stepTime;
-    return Math.max(shortest, Math.min(this.stepTime, Math.log(Math.max(1, reach / d)) / this.natural));
+    let longest = Math.min(this.stepTime, Math.log(Math.max(1, reach / d)) / this.natural);
+    const side = cross(this.up, this.forward),
+      swing = stance === this.legs[0] ? this.legs[1] : this.legs[0],
+      f = dot(flat, this.forward),
+      l = dot(flat, side),
+      ef = f - Math.max(-stance.sole.back, Math.min(stance.sole.front, f)),
+      el = l - Math.max(-stance.sole.right, Math.min(stance.sole.left, l)),
+      e = Math.hypot(ef, el);
+    if (e > 1e-6) {
+      const m =
+        (ef > 0 ? swing.sole.front : swing.sole.back) * Math.abs(ef / e) +
+        (el > 0 ? swing.sole.left : swing.sole.right) * Math.abs(el / e);
+      longest = Math.min(longest, Math.log(1 + m / e) / this.natural);
+    }
+    return Math.max(shortest, longest);
   }
 
   /** True when a planted foot's ankle stands well above the ground: a push lifted it, and it carries nothing. */
@@ -870,6 +938,7 @@ export class RagdollBalance {
     if (this.disposed) return;
     this.disposed = true;
     this.off();
+    this.offForces();
     this.fall();
     if (!this.ragdoll.bones[0].body.valid) return;
     this.wanted.fill(0);

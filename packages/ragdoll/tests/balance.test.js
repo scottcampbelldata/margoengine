@@ -349,14 +349,20 @@ rtest('what it adds to the solver stays on the character and goes with dispose',
   const alone = inertia(foot(plain.ragdoll));
   plain.rig.dispose();
   const { rig, ragdoll, keeper } = await standing(),
-    passes = rig.physics.solverIterations;
+    passes = rig.physics.solverIterations,
+    // The world gathers contact forces only while someone listens (KB2208: the controller reads each foot's load).
+    listening = (type) => rig.physics.listeners.get(type)?.size ?? 0;
   rig.frames(1);
   assert.ok(inertia(foot(ragdoll)) > alone * 2, 'the foot is harder to spin while it balances');
   assert.ok(foot(ragdoll).additionalPgsIterations > 0, 'and its island gets more solver passes');
+  assert.equal(listening('contactforce'), 1, 'it listens for how hard the ground presses on its feet');
+  const steppers = listening('beforestep');
   keeper.dispose();
   rig.frames(1);
   assert.ok(Math.abs(inertia(foot(ragdoll)) - alone) < 1e-6 * alone, 'dispose puts the inertia back');
   assert.equal(foot(ragdoll).additionalPgsIterations, 0, 'and the passes');
+  assert.equal(listening('contactforce'), 0, 'and stops listening');
+  assert.equal(listening('beforestep'), steppers - 1, 'and its step');
   assert.equal(rig.physics.solverIterations, passes, 'the world is never touched');
   rig.dispose();
 });
@@ -510,6 +516,30 @@ rtest('Seed-san takes a 0.2 m/s push backward on flat feet', async () => {
     for (const tilt of tilts) assert.ok(tilt < 0.05, `seed ${seed}: a foot is ${tilt} rad off level`);
     rig.frames(180);
     assert.notEqual(keeper.state, 'fallen', `seed ${seed} still stands`);
+    rig.dispose();
+  }
+});
+
+// KB2208 stage 2: once a step has caught a push and the capture point lies inside one sole, the other foot steps back to its
+// rest place beside it. Knight caught a 1 m/s push backward and one to its right and stood split, its feet 0.108 m and
+// 0.082 m from where they stood beside each other, past `stepTrigger` (0.075 m); gathered, 0.032 m and 0.029 m.
+rtest('Knight gathers its feet after a step catches a 1 m/s push', async () => {
+  for (const direction of ['backward', 'right']) {
+    const { rig, ragdoll, keeper, feet, push } = await pushed(kin('Knight'), direction, 1, 1),
+      apart = () => [feet[0].position[0] - feet[1].position[0], feet[0].position[2] - feet[1].position[2]],
+      rest = apart(),
+      bone = (part) => ragdoll.bones[part.parent],
+      length = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]),
+      [foot] = ragdoll.bones.filter((part) => part.body === feet[0]),
+      shin = bone(foot),
+      thigh = bone(shin),
+      trigger = 0.2 * (length(thigh.body.position, shin.body.position) + length(shin.body.position, foot.body.position));
+    push();
+    rig.frames(240);
+    const now = apart(),
+      off = Math.hypot(now[0] - rest[0], now[1] - rest[1]);
+    assert.notEqual(keeper.state, 'fallen', `${direction}: stands`);
+    assert.ok(off <= trigger, `${direction}: the feet stand ${off} m from their rest stance, past stepTrigger ${trigger} m`);
     rig.dispose();
   }
 });

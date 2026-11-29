@@ -2,11 +2,13 @@
 // body is set moving at each speed in four directions, and after `--frames` more it has stood or fallen. Each seed rounds
 // the hull points differently (tests/figures.js roundDifferently, 4 rounding steps), so a count is not one lucky rounding.
 // It prints the falls per figure and speed, with which pushes fell (F forward, B backward, L to its left, R to its right,
-// then the seed), and the totals. The KB2208 matrix in docs/known-bugs.md is this script's output.
+// then the seed), and the totals. The KB2208 band table in docs/known-bugs.md is this script's output with --bands.
 //
 //   node packages/ragdoll/scripts/push-sweep.mjs [options]
 //
 //   --speeds=0.5,1,1.5        push speeds, m/s
+//   --bands                   the KB2208 speed bands in place of --speeds: 0.4 to 0.6, 0.9 to 1.1 and 1.4 to 1.6 m/s in
+//                             steps of 0.05, 140 pushes a band a seed over the seven figures; prints each band's falls too
 //   --seeds=1,2               rounding seeds
 //   --figures=Knight,Mage     which figures (default all seven)
 //   --dirs=f,b,l,r            push directions
@@ -24,8 +26,10 @@ const args = Object.fromEntries(
     return [key, value];
   }),
 );
+if (args.bands && args.speeds) throw new RangeError('Give --bands or --speeds, not both.');
+const bands = [0.4, 0.9, 1.4].map((low) => [0, 1, 2, 3, 4].map((i) => Math.round((low + i * 0.05) * 100) / 100));
 const all = { Knight: kin('Knight'), ...figures },
-  speeds = (args.speeds ?? '0.5,1,1.5').split(',').map(Number),
+  speeds = args.bands ? bands.flat() : (args.speeds ?? '0.5,1,1.5').split(',').map(Number),
   seeds = (args.seeds ?? '1,2').split(',').map(Number),
   names = (args.figures ?? Object.keys(all).join(',')).split(','),
   frames = Number(args.frames ?? 240),
@@ -64,4 +68,14 @@ for (const name of names) {
 }
 const each = names.length * seeds.length * dirs.length;
 console.log('TOTAL'.padEnd(13), speeds.map((speed, i) => `${speed}: ${totals[i]}/${each}`).join(' | '));
+if (args.bands)
+  console.log(
+    'BANDS'.padEnd(13),
+    bands
+      .map((band, b) => {
+        const fell = band.reduce((sum, _, i) => sum + totals[b * band.length + i], 0);
+        return `${band[0]} to ${band[band.length - 1]}: ${fell}/${each * band.length}`;
+      })
+      .join(' | '),
+  );
 if (args.json) writeFileSync(args.json, JSON.stringify(cases, null, 2));

@@ -20846,6 +20846,54 @@ Regression: packages/gltf/test/node-images.test.js, six PNG/JPEG source cases fa
   `packages/ragdoll/tests/balance.test.js`; the figures moved to `tests/figures.js`, which `scripts/push-sweep.mjs` shares. Push B (`STEP_SINK`
   0.85 to 0.768) is refused: a tuned constant, and worse at 1.0 m/s on seeds 1 to 4 (36 falls against 33). The stage-2 bar should be judged on
   the speed bands (more pushes, so a stricter sample, not a looser one), and the band numbers need a ruling from Scott before any new bar is used.
+- **2026-11-29, stage 2 on the speed bands (manager's ruling):** the bands replace the nominal matrix: 0.4 to 0.6, 0.9 to 1.1 and
+  1.4 to 1.6 m/s in steps of 0.05, seven figures, four directions, 140 pushes a band a seed (`node packages/ragdoll/scripts/push-sweep.mjs
+  --bands --seeds=1`). Seed 1 is the main set, seed 7 held out. The floor: no band falls more than main's own controller on either seed.
+  No middle-band target: no source gives a fall rate for a 1 m/s trunk push (below), and a scaled 12 of 56 would be a picked number.
+  Falls low / mid / high, measured on 7c3fb730e1 + d18cb8fa97 (after KB-RAGDOLL-STANDCREEP1, d89728743d):
+
+  | variant (on main's reach and `aim`) | seed 1 | seed 7 | holds the floor |
+  |---|---|---|---|
+  | main (d3bb7336d3, push A) | 18 / 46 / 55 | 18 / 41 / 55 | baseline |
+  | capture point leaves the soles (hull trigger) | 18 / 46 / 55 | 18 / 41 / 55 | equal, no effect |
+  | a foot under 3 percent of the weight for 3 steps steps | 22 / 40 / 49 | 20 / 39 / 50 | no, low band |
+  | both of those | 22 / 40 / 49 | 20 / 39 / 50 | no, low band |
+  | those with the support polygon of loaded soles only | 20 / 41 / 50 | 19 / 43 / 47 | no |
+  | the same, landing reckoned from the hip at touchdown | 20 / 39 / 61 | 19 / 42 / 63 | no |
+  | the light foot's plant held where it was pressed | 21 / 40 / 50 | 21 / 39 / 48 | no |
+  | sole bound on one foot too | 20 / 58 / 70 | 20 / 57 / 73 | no |
+  | shortest step always | 19 / 60 / 74 | 19 / 61 / 76 | no |
+  | landing from the hip at touchdown (hips' speed / centre of mass) | 19 / 46 / 62, 19 / 46 / 63 | 18 / 42 / 63, 19 / 43 / 62 | no |
+  | trigger measured from the aims | 18 / 48 / 55 | 18 / 43 / 55 | no |
+  | step no longer than the capture point takes to cross the new sole | 18 / 45 / 54 | 19 / 42 / 54 | no, seed 7 |
+  | gather step after a catch | 18 / 31 / 56 | 18 / 32 / 55 | no, seed 1 high |
+  | gather step with the hull trigger | 18 / 31 / 56 | 18 / 32 / 55 | no |
+  | gather step with the foot-weight rule | 21 / 45 / 55 | 21 / 43 / 53 | no |
+  | gather step and the step-time bound, light-foot check kept | 18 / 32 / 54 | 18 / 32 / 54 | yes |
+  | **landed: gather step and the step-time bound** | **17 / 31 / 52** | **18 / 31 / 54** | **yes** |
+  | for reference, f07610d325 as built (`STEP_SINK` 0.85, refused) | 16 / 40 / 51 | 16 / 38 / 55 | yes, a tuned constant |
+  | f07610d325's reach with no sink (`STEP_SINK` 1) | 17 / 48 / 96 | 17 / 46 / 91 | no |
+  | the same with the hull trigger and the foot-weight rule | 12 / 29 / 95 | 11 / 29 / 97 | no |
+
+  On seed 11, which no choice was made on, main reads 19 / 43 / 57 and the landed pair 18 / 31 / 56. What landed
+  (`packages/ragdoll/src/balance.ts`, no new constant): a step takes no longer than the capture point, e outside the stance sole,
+  needs to run past the m the new sole reaches beyond its ankle, ln(1 + m / e) / omega (Pratt et al. 2006; Khadiv et al. 2020);
+  and once the capture point lies inside one sole with no step called for (zero-step capturable, Koolen et al. 2012) the other foot,
+  if farther than `stepTrigger` from its place beside it, steps back there. Neither holds the floor alone (above). The middle band
+  gains 15 and 10 falls; the high band 3 and 1, the low band 1 and 0. Test: "Knight gathers its feet after a step catches a 1 m/s
+  push" (Knight pushed backward stood 0.108 m from its rest stance, to its right 0.082 m, past `stepTrigger` 0.075 m; now 0.032 and
+  0.029 m), and the dispose test checks the `contactforce` listener goes. Per-figure, seed 1, main then landed: RiggedFigure
+  7 / 18 / 19 and 6 / 16 / 19, Seed-san 11 / 15 / 20 both, the five KayKit figures 0 / 13 / 16 and 0 / 0 / 13. RiggedFigure and
+  Seed-san still fall most: under main's reach their step has no room (fault 1 above), and every reach that gives them room
+  measured here rests on a chosen sink.
+  Source search for a middle-band target, none found: Pai and Patton (1997, J Biomech 30:347) give a feet-in-place boundary, an
+  initial centre-of-mass speed per position over the foot (0.232 to 0 of sqrt(g x height) from 1.25 foot lengths behind to the
+  ankle, as tabulated in Yang, Passariello and Pai 2008, J Biomech 41:1818, https://pmc.ncbi.nlm.nih.gov/articles/PMC2459338),
+  with no stepping and no fall rate; Mille et al. (2003) fit the onset of stepping under waist pulls (a Boltzmann curve over 124
+  pulls, described in https://pmc.ncbi.nlm.nih.gov/articles/PMC4983630), which says when a step starts, not how often a stepped
+  recovery fails; the paper itself was not found. Weerdesteyn et al. 2008 (1 of 120 stepped lean releases failed) and Thelen et al.
+  1997 (a one-step lean threshold) are lean releases, not trunk pushes. Probes: `.lane/kb2208c/run5.sh` and `bsum.mjs` in the lane P
+  worktree.
 
 ### Fixed 2026-11-11: npm run verify hung once in its unit test step
 
