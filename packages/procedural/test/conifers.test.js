@@ -335,3 +335,29 @@ test("a live conifer's cone holds its sprays and dims the sun by its genus's sho
     assert.equal(coniferLevels('douglas-fir', { condition }).crown, undefined);
   }
 });
+
+test("a near conifer's sprays face a side camera as often on the crown's left as on its right", () => {
+  // KB-PROCEDURAL-SPRAYFACING1: the upright cross band stands along its branch, so either side may be its front; one
+  // fixed side made the fronts face the branch's clockwise side, and seen from +z the left of the crown showed fronts
+  // on 0.54 to 0.69 of its triangles and the right on 0.25 to 0.44 (a 0.22 to 0.29 gap in every species). Alternated
+  // from spray to spray the two halves measure within 0.03.
+  for (const id of CONIFER_SPECIES_IDS)
+    for (const seed of [1, 2, 3]) {
+      const { positions: p, indices: ix } = generateConiferMesh(id, { age: 'mature', detail: 2, seed }).canopy,
+        front = [0, 0],
+        all = [0, 0];
+      for (let t = 0; t < ix.length; t += 3) {
+        const a = ix[t] * 3,
+          b = ix[t + 1] * 3,
+          c = ix[t + 2] * 3,
+          x = p[a] + p[b] + p[c];
+        if (p[a + 2] + p[b + 2] + p[c + 2] <= 0) continue;
+        const side = x < 0 ? 0 : 1,
+          nz = (p[b] - p[a]) * (p[c + 1] - p[a + 1]) - (p[b + 1] - p[a + 1]) * (p[c] - p[a]);
+        all[side]++;
+        if (nz > 0) front[side]++;
+      }
+      const gap = Math.abs(front[0] / all[0] - front[1] / all[1]);
+      assert.ok(gap < 0.06, `${id} seed ${seed}: front share left ${front[0] / all[0]}, right ${front[1] / all[1]}`);
+    }
+});

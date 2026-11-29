@@ -345,6 +345,11 @@ function spray(
   cy: number,
   cz: number,
   around = 0,
+  // Which side of the upright band is its front: the band stands along the branch, so its normal is tangential to the
+  // crown and neither side faces out. One fixed side made every band's front face the branch's clockwise side, so seen
+  // from one direction the left of the crown showed fronts and the right backs, whose flipped normals turn inward
+  // (KB-PROCEDURAL-SPRAYFACING1); callers alternate it from spray to spray.
+  flip = false,
 ): void {
   const rows = detail === 2 ? 4 : 3,
     band = (upright: boolean, width: number) => {
@@ -378,7 +383,8 @@ function spray(
           const a = first + i * (cols + 1) + j,
             c = a + cols + 1;
           // One winding, its front up: a double-sided draw shows the underside with the normal flipped.
-          m.i.push(a, a + 1, c, c, a + 1, c + 1);
+          if (upright && flip) m.i.push(a, c, a + 1, c, c + 1, a + 1);
+          else m.i.push(a, a + 1, c, c, a + 1, c + 1);
         }
     };
   band(false, half);
@@ -476,7 +482,20 @@ export function generateConiferMesh(species: ConiferSpecies, options: ConiferMes
           };
         if (live) {
           const half = length * 0.34 * s.fill * Math.min(2.2, Math.sqrt(merged));
-          spray(canopy, at, dx, dz, length, half, detail, 0, h - halfWidth * 0.35, 0, s.whorled ? count : 0);
+          spray(
+            canopy,
+            at,
+            dx,
+            dz,
+            length,
+            half,
+            detail,
+            0,
+            h - halfWidth * 0.35,
+            0,
+            s.whorled ? count : 0,
+            ((k + b) & 1) === 1,
+          );
         }
         if (detail === 2 || condition === 'burnt') {
           // Limbs: full and thinning outward (live, burnt with its fine twigs gone), or stubs on a snag.
@@ -508,6 +527,8 @@ export function generateConiferMesh(species: ConiferSpecies, options: ConiferMes
           0,
           h0,
           0,
+          0,
+          yaw > 0,
         );
       }
     }

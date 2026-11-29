@@ -278,15 +278,22 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Owners (manager, 2026-11-29):** the conifer imposter's winding stays with KB-PROCEDURAL-OAKIMPOSTER1's lane (lane
   C); fir sprays and shrubs, and back-face leaf transmission in scatter, are lane E's.
 
-### Open: near conifer sprays face away from +z more on one side of the crown (KB-PROCEDURAL-SPRAYFACING1, procedural)
+### Fixed 2026-11-29: near conifer sprays faced away from +z more on one side of the crown (KB-PROCEDURAL-SPRAYFACING1, procedural)
 
 - **Repro:** `generateConiferMesh('douglas-fir', { age: 'mature', detail: 2 })`, canopy triangles in the half nearer +z
-  bucketed by x: the share whose front faces +z is about 0.55 to 0.65 on the left of the crown and about 0.33 on the
-  right. Baked side on (the conifer imposter's normal map), the right side of the crown shades with normals turned
-  inward.
-- **Cause:** not found yet; the spray winding (`windToNormals`, face up, skirts outward) or the spray yaw is the first
-  place to look. The imposter bake is faithful to the mesh.
-- **Owner:** lane E (fir sprays and conifer canopies, manager 2026-11-29).
+  split at x = 0: the share whose front faces +z was 0.55 on the left and 0.33 on the right (every species: a gap of
+  0.22 to 0.29). Baked side on (the conifer imposter's normal map), the right side of the crown shaded with normals
+  turned inward.
+- **Cause:** the near ring's upright cross band stands along its branch, so its normal is tangential to the crown and
+  neither side faces out, but every band took one winding, its front toward the branch's clockwise side. Seen from one
+  direction the left of the crown showed fronts and the right backs, whose flipped normals (core's double-sided draw)
+  turn inward. The cupped bands and `windToNormals` were not the cause.
+- **Fix:** the upright band's front alternates from spray to spray (whorl plus branch index), and the leader's two
+  crossed blades take one side each; the halves now measure within 0.03 (0.408 and 0.429 for the Douglas-fir).
+- **Regression test:** `packages/procedural/test/conifers.test.js` ("a near conifer's sprays face a side camera as
+  often on the crown's left as on its right", every species, three seeds).
+- **Open weak spot:** a tangential card has no outward side, so about half the cross bands still show a flipped normal
+  from any one camera, now on both sides alike.
 
 ### Fixed 2026-11-29: tree foliage seen from the side away from the sun drew near black (KB-SCATTER-LEAFLIGHT1, scatter)
 
