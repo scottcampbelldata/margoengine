@@ -13,6 +13,7 @@ export class ClothCollider {
     readonly desc: GPUClothShape;
     friction: number | undefined;
     readonly body: PhysicsBody | null;
+    readonly twoWay: boolean;
     from: number[] | null;
     removed: boolean;
     onRemove: (() => void) | null;
@@ -80,6 +81,7 @@ export type GPUClothColliderDesc = GPUClothShape & {
     rotation?: Quat;
     normal?: Vec3;
     body?: PhysicsBody | null;
+    twoWay?: boolean;
     friction?: number;
 };
 

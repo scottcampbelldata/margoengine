@@ -2415,6 +2415,7 @@ class SoftBodies implements PhysicsAttachment {
     cut(body: SoftBody, blade: readonly [Vec3, Vec3, Vec3]): SoftTearEvent;
     cutPlane(body: SoftBody, origin: Vec3, normal: Vec3): SoftTearEvent;
     cutTriangle(body: SoftBody, blade: readonly [Vec3, Vec3, Vec3]): SoftTearEvent;
+    checkWhole(body: SoftBody): void;
     afterSync(): void;
     bodyRemoved(_body: PhysicsBody): void;
     dispose(): void;
@@ -2471,6 +2472,7 @@ class SoftBody {
     tornSeen: Set<number>;
     crackSides: Set<string>;
     triangleList: Uint32Array<ArrayBuffer>;
+    chamber: Uint32Array | null;
     surface: PhysicsBody | null;
     surfaceSettings: Omit<ColliderSettings, 'offset' | 'rotation'> | null;
     matched: boolean;

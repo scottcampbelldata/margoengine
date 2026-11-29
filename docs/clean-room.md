@@ -20987,6 +20987,12 @@ the particle alone pumped energy into a heavy body (1 J in 4 s, measured), so pa
 the body taking j = -C / w along the tether. The momentum, energy and first-order angular momentum bounds of
 `tests/gpu-cloth-ties.test.js` are derived in the test.
 
+GPU cloth colliders on dynamic bodies both ways (SOFT-01 point 4, 2026-11-29): the same body solve (Mueller et al. 2020,
+above, its contact as a positional constraint, equations 2 to 9 and section 3.5's friction held in position), each contact
+the one-way push-out and Coulomb hold-back of Macklin, Mueller, Chentanez and Kim, "Unified Particle Physics for Real-Time
+Applications", ACM TOG 33(4), 2014, <https://doi.org/10.1145/2601097.2601152>, shared by the inverse masses along the
+push. The momentum and energy bounds of `tests/gpu-cloth-contact-ties.test.js` are derived in the test.
+
 ### GPU cloth target shape (`GPUCloth.setTargetShape`, `@margoengine/physics/gpu-cloth`, SOFT-01, 2026-11-29)
 
 `CLOTH_TARGET_FIT_WGSL` and the integrate pass of `packages/physics/src/gpu-cloth-shaders.ts`, `fit_target` of

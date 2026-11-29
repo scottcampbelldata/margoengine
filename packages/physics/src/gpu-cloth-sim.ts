@@ -91,6 +91,13 @@ export type GPUClothColliderDesc = GPUClothShape & {
   normal?: Vec3;
   /** A rigid body it rides on: read every frame, after the physics step (default none: it stays where it is put). */
   body?: PhysicsBody | null;
+  /**
+   * Whether `body` feels the cloth (default true): on a dynamic body the body is solved inside the cloth's substeps, as a
+   * tie both ways is (`GPUCloth.attach`), so a cloth draped on it weighs on it and a cloth thrown at it pushes it,
+   * momentum passing whole. Such a body counts toward the {@link MAX_GPU_CLOTH_TIE_BODIES} a cloth solves. A kinematic
+   * or fixed body, or `twoWay: false`, moves the cloth without feeling it.
+   */
+  twoWay?: boolean;
   /** Coulomb friction with the cloth (default the cloth's `friction`). */
   friction?: number;
 };
@@ -738,6 +745,8 @@ export class ClothCollider {
   friction: number | undefined;
   /** The body it rides on, or null. */
   readonly body: PhysicsBody | null;
+  /** Whether its body feels the cloth (`twoWay`; true on a dynamic body unless set false). */
+  readonly twoWay: boolean;
   /** @internal Pose at the end of the last step: position then rotation. */
   from: number[] | null = null;
   /** @internal Set by the cloth that holds it. */
@@ -801,6 +810,9 @@ export class ClothCollider {
     this.body = desc.body ?? null;
     if (this.body && typeof (this.body as { position?: unknown }).position !== 'object')
       throw clothError('A GPUCloth collider body is a PhysicsBody of @margoengine/physics.');
+    if (desc.twoWay !== undefined && typeof desc.twoWay !== 'boolean')
+      throw clothError(`A GPUCloth collider's twoWay is true or false (got ${String(desc.twoWay)}).`);
+    this.twoWay = desc.twoWay ?? true;
   }
   /** Position in the world, or on its body. Setting it moves the collider over the next step. */
   get position(): Vec3 {
@@ -991,6 +1003,15 @@ export function packClothFrame(
     data.set(now.slice(0, 3), o + 12);
     data.set(now.slice(3, 7), o + 16);
     if (d.shape === 'box') data.set(d.halfExtents, o + 20);
+    // A collider on a body solved both ways carries the body's record number plus one in its last word, and its arm from
+    // the body's centre of mass and its turn, in the body's frame, where a one-way collider holds its start.
+    const tag = col.twoWay && col.body ? tieBodies.indexOf(col.body) + 1 : 0;
+    if (tag > 0) {
+      const cm = col.body!.centerOfMass;
+      for (let a = 0; a < 3; a++) data[o + 4 + a] = col.position[a]! - cm[a]!;
+      data.set(col.rotation, o + 8);
+      data[o + 31] = tag;
+    }
     if (d.shape === 'sdf') {
       const f = d.sdf;
       dataU[o + 1] = sdfAt;

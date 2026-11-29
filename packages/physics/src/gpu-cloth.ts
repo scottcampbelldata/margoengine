@@ -32,6 +32,7 @@ import {
   CLOTH_SURFACE_WGSL,
   CLOTH_TARGET_FIT_WGSL,
   CLOTH_TETHER_WGSL,
+  CLOTH_TIES_END_WGSL,
   CLOTH_TIES_WGSL,
 } from './gpu-cloth-shaders.js';
 import {
@@ -162,6 +163,9 @@ interface Runtime {
   /** The tied bodies' records, then their corrections (cloth-kernel TIE_*). */
   ties: GPUBuffer;
   tiesPass: [GPUComputePipeline, GPUBindGroup];
+  /** The colliders on bodies tied both ways, then the tied bodies' velocities. */
+  tiesEnd: [GPUComputePipeline, GPUBindGroup];
+  tiesEndLayout: GPUBindGroupLayout;
   /** A read back of the ties' corrections under way. */
   tieRead: boolean;
   target: GPUBuffer;
@@ -369,7 +373,7 @@ export class GPUCloth implements EnginePlugin {
     this.tethers = null;
   }
   /** Whether a pin is a tie both ways now: to a dynamic body with mass, its particle free and the body solved with it. */
-  private both(pin: ClothPin): boolean {
+  private both(pin: { twoWay: boolean; body: PhysicsBody | null }): boolean {
     const b = pin.body;
     return pin.twoWay && !!b && b.valid && b.type === 'dynamic' && b.inverseMass > 0;
   }
@@ -707,6 +711,7 @@ export class GPUCloth implements EnginePlugin {
       }
       if (both) live.add(pin.body!);
     }
+    for (const c of this.shapes) if (this.both(c)) live.add(c.body!);
     for (const body of [...this.tieSlots.keys()])
       if (!live.has(body)) {
         this.tieSlots.delete(body);
@@ -1174,6 +1179,7 @@ export class GPUCloth implements EnginePlugin {
     const [collideP, collideL] = pipeline(CLOTH_COLLIDE_WGSL, [RW, RO, RO]);
     const [tetherP, tetherL] = pipeline(CLOTH_TETHER_WGSL, [RW, RO]);
     const [tiesP, tiesL] = pipeline(CLOTH_TIES_WGSL, [RW, RO, RW, RO]);
+    const [tiesEndP, tiesEndL] = pipeline(CLOTH_TIES_END_WGSL, [RW, RO, RO, RW]);
     const [surfaceP, surfaceL] = pipeline(CLOTH_SURFACE_WGSL, [RO, RW, RO, RO, RO, RW]);
     this.runtime = {
       device,
@@ -1186,6 +1192,8 @@ export class GPUCloth implements EnginePlugin {
       ties,
       tiesPass: [tiesP, group(tiesL, [{ buffer: state }, { buffer: pins }, { buffer: ties }, { buffer: tethers }])],
       tieRead: false,
+      tiesEndLayout: tiesEndL,
+      tiesEnd: [tiesEndP, group(tiesEndL, [{ buffer: state }, { buffer: shapes }, { buffer: sdf }, { buffer: ties }])],
       target,
       fit: [fitP, group(fitL, [{ buffer: state }, { buffer: target }, { buffer: fit }])],
       shapes,
@@ -1270,6 +1278,10 @@ export class GPUCloth implements EnginePlugin {
         rt.collide[1] = rt.device.createBindGroup({
           layout: rt.collideLayout,
           entries: [rt.state, rt.shapes, rt.sdf].map((buffer, binding) => ({ binding, resource: { buffer } })),
+        });
+        rt.tiesEnd[1] = rt.device.createBindGroup({
+          layout: rt.tiesEndLayout,
+          entries: [rt.state, rt.shapes, rt.sdf, rt.ties].map((buffer, binding) => ({ binding, resource: { buffer } })),
         });
       }
       q.writeBuffer(rt.sdf, 0, frame.sdf as Float32Array<ArrayBuffer>);
@@ -1380,6 +1392,12 @@ export class GPUCloth implements EnginePlugin {
           pass.setPipeline(rt.collide[0]);
           pass.setBindGroup(1, rt.collide[1]);
           pass.dispatchWorkgroups(groups);
+        }
+        if (frame.tieBodies.length) {
+          // The colliders on tied bodies and the bodies' velocities, one invocation (cloth-kernel contact_ties, end_ties).
+          pass.setPipeline(rt.tiesEnd[0]);
+          pass.setBindGroup(1, rt.tiesEnd[1]);
+          pass.dispatchWorkgroups(1);
         }
         if ((s + 1) % frame.substeps === 0) {
           // The surface at the end of each step: the next step's drag reads its normals.

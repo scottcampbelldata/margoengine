@@ -357,6 +357,142 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
 }
 `;
 
+/** The rotation of v by q, and the normalised blend of two rotations along the shorter way. */
+const QUAT = /* wgsl */ `
+fn rot(q: vec4f, v: vec3f) -> vec3f {
+  let t = 2.0 * cross(q.xyz, v);
+  return v + q.w * t + cross(q.xyz, t);
+}
+fn qmix(a: vec4f, b: vec4f, t: f32) -> vec4f {
+  var bb = b;
+  if (dot(a, b) < 0.0) { bb = -b; }
+  return normalize(mix(a, bb, t));
+}
+`;
+
+/**
+ * The tied bodies' records (TIE_IN4 vec4 each) and corrections (TIE_OUT4 each, from OUT_BASE): quaternion product,
+ * conjugate, normalise and small turn; a body's world inverse inertia times v at turn q (locked axes give nothing);
+ * eff is I^-1 (r x n) and the body's inverse mass along n at its point r (Mueller et al. 2020).
+ */
+const TIE_FNS = /* wgsl */ `
+const TIE_IN4 = 12u;
+const TIE_OUT4 = 6u;
+const OUT_BASE = 384u;
+fn qmul(a: vec4f, b: vec4f) -> vec4f {
+  return vec4f(a.w * b.xyz + b.w * a.xyz + cross(a.xyz, b.xyz), a.w * b.w - dot(a.xyz, b.xyz));
+}
+fn conj(q: vec4f) -> vec4f { return vec4f(-q.xyz, q.w); }
+fn qnorm(q: vec4f) -> vec4f {
+  let l = length(q);
+  if (l > 0.0) { return q / l; }
+  return vec4f(0.0, 0.0, 0.0, 1.0);
+}
+fn turned(q: vec4f, t: vec3f) -> vec4f { return qnorm(q + 0.5 * qmul(vec4f(t, 0.0), q)); }
+fn inertia(rb: u32, q: vec4f, v: vec3f) -> vec3f {
+  let lock = ties[rb + 7u].xyz;
+  let l = rot(conj(q), v * lock) * ties[rb + 6u].xyz;
+  return rot(q, l) * lock;
+}
+fn arm_turn(rb: u32, cor: u32) -> vec4f {
+  return qmul(ties[cor + 2u], qmix(ties[rb + 3u], ties[rb + 4u], sim.alpha1));
+}
+fn eff(rb: u32, r: vec3f, n: vec3f, q: vec4f) -> vec4f {
+  let rn = cross(r, n);
+  let irn = inertia(rb, qmul(q, ties[rb + 5u]), rn);
+  return vec4f(irn, dot(ties[rb + 2u].xyz * n, n) + dot(rn, irn));
+}
+`;
+
+/**
+ * A particle at x (begun at `start`) against collider o, posed at (x0, q0) a substep ago and (x1, q1) now: xyz where it
+ * is pushed out to the thickness and its slide held back, w 1; or x, w 0 when it is clear.
+ */
+const PUSH = /* wgsl */ `
+fn voxel(off: u32, i: u32, j: u32, k: u32, sx: u32, sxy: u32) -> f32 {
+  return sdf[off + i + j * sx + k * sxy];
+}
+fn field(o: u32, local: vec3f) -> vec4f {
+  let size = bitcast<vec3u>(shapes[o + 7u].xyz);
+  let spacing = shapes[o + 6u].xyz;
+  let g = (local - shapes[o + 5u].xyz) / spacing;
+  let top = vec3f(size - vec3u(1u));
+  if (any(g < vec3f(0.0)) || any(g > top)) { return vec4f(0.0, 0.0, 0.0, -1e38); }
+  let c = min(vec3u(floor(g)), size - vec3u(2u));
+  let f = g - vec3f(c);
+  let sx = size.x;
+  let sxy = size.x * size.y;
+  let b = bitcast<u32>(shapes[o].y) + c.x + c.y * sx + c.z * sxy;
+  let v000 = voxel(b, 0u, 0u, 0u, sx, sxy);
+  let v100 = voxel(b, 1u, 0u, 0u, sx, sxy);
+  let v010 = voxel(b, 0u, 1u, 0u, sx, sxy);
+  let v110 = voxel(b, 1u, 1u, 0u, sx, sxy);
+  let v001 = voxel(b, 0u, 0u, 1u, sx, sxy);
+  let v101 = voxel(b, 1u, 0u, 1u, sx, sxy);
+  let v011 = voxel(b, 0u, 1u, 1u, sx, sxy);
+  let v111 = voxel(b, 1u, 1u, 1u, sx, sxy);
+  let c00 = v000 + (v100 - v000) * f.x;
+  let c10 = v010 + (v110 - v010) * f.x;
+  let c01 = v001 + (v101 - v001) * f.x;
+  let c11 = v011 + (v111 - v011) * f.x;
+  let c0 = c00 + (c10 - c00) * f.y;
+  let c1 = c01 + (c11 - c01) * f.y;
+  let dx0 = (v100 - v000) * (1.0 - f.y) + (v110 - v010) * f.y;
+  let dx1 = (v101 - v001) * (1.0 - f.y) + (v111 - v011) * f.y;
+  let grad = vec3f((dx0 * (1.0 - f.z) + dx1 * f.z), ((c10 - c00) * (1.0 - f.z) + (c11 - c01) * f.z), (c1 - c0)) / spacing;
+  return vec4f(grad, c0 + (c1 - c0) * f.z);
+}
+fn push(o: u32, x: vec3f, start: vec3f, x0: vec3f, q0: vec4f, x1: vec3f, q1: vec4f) -> vec4f {
+    let head = shapes[o];
+    let kind = bitcast<u32>(head.x);
+    let local = rot(vec4f(-q1.xyz, q1.w), x - x1);
+    var dist = 1e30;
+    var n = vec3f(0.0, 1.0, 0.0);
+    if (kind <= 1u) {
+      var h = 0.0;
+      if (kind == 1u) { h = head.w; }
+      let v = local - vec3f(0.0, clamp(local.y, -h, h), 0.0);
+      let l = length(v);
+      if (l > 1e-9) { n = v / l; }
+      dist = l - head.z - sim.thickness;
+    } else if (kind == 2u) {
+      let e = shapes[o + 5u].xyz;
+      let g = abs(local) - e;
+      let out = length(max(g, vec3f(0.0)));
+      if (out > 0.0) {
+        n = sign(local) * max(g, vec3f(0.0)) / out;
+        dist = out - sim.thickness;
+      } else {
+        var a = 2u;
+        if (g.x >= g.y && g.x >= g.z) { a = 0u; } else if (g.y >= g.z) { a = 1u; }
+        n = vec3f(0.0);
+        n[a] = select(1.0, -1.0, local[a] < 0.0);
+        dist = g[a] - sim.thickness;
+      }
+    } else if (kind == 3u) {
+      dist = local.y - sim.thickness;
+    } else {
+      let f = field(o, local);
+      let l = length(f.xyz);
+      if (f.w > -1e30 && l > 1e-12) {
+        n = f.xyz / l;
+        dist = f.w - sim.thickness;
+      }
+    }
+    if (!(dist < 0.0)) { return vec4f(x, 0.0); }
+    let lc = local - n * dist;
+    let w0 = x0 + rot(q0, lc);
+    let nw = rot(q1, n);
+    let pw = x1 + rot(q1, lc);
+    let r = w0 - start;
+    let t = r - nw * dot(r, nw);
+    let lt = length(t);
+    var k = 0.0;
+    if (lt > 0.0) { k = min(1.0, shapes[o + 1u].w * -dist / lt); }
+    return vec4f(pw - t * k, 1.0);
+}
+`;
+
 /**
  * Ties both ways (cloth-kernel/src/lib.rs `solve_ties`, the same steps in the same order): one invocation, every body a
  * tie holds solved inside the substep as a rigid body of its own mass and inertia (Mueller, Macklin, Chentanez, Jeschke
@@ -376,44 +512,7 @@ export const CLOTH_TIES_WGSL = /* wgsl */ `${SIM}
 @group(1) @binding(1) var<storage, read> pins: array<vec4f>;
 @group(1) @binding(2) var<storage, read_write> ties: array<vec4f>;
 @group(1) @binding(3) var<storage, read> tethers: array<vec2u>;
-
-const TIE_IN4 = 12u;
-const TIE_OUT4 = 6u;
-const OUT_BASE = 384u;
-
-fn qmul(a: vec4f, b: vec4f) -> vec4f {
-  return vec4f(a.w * b.xyz + b.w * a.xyz + cross(a.xyz, b.xyz), a.w * b.w - dot(a.xyz, b.xyz));
-}
-fn conj(q: vec4f) -> vec4f { return vec4f(-q.xyz, q.w); }
-fn qnorm(q: vec4f) -> vec4f {
-  let l = length(q);
-  if (l > 0.0) { return q / l; }
-  return vec4f(0.0, 0.0, 0.0, 1.0);
-}
-fn turned(q: vec4f, t: vec3f) -> vec4f { return qnorm(q + 0.5 * qmul(vec4f(t, 0.0), q)); }
-fn rot(q: vec4f, v: vec3f) -> vec3f {
-  let t = 2.0 * cross(q.xyz, v);
-  return v + q.w * t + cross(q.xyz, t);
-}
-fn qmix(a: vec4f, b: vec4f, t: f32) -> vec4f {
-  var s = 1.0;
-  if (dot(a, b) < 0.0) { s = -1.0; }
-  return normalize(a + (s * b - a) * t);
-}
-fn inertia(rb: u32, q: vec4f, v: vec3f) -> vec3f {
-  let lock = ties[rb + 7u].xyz;
-  let l = rot(conj(q), v * lock) * ties[rb + 6u].xyz;
-  return rot(q, l) * lock;
-}
-fn arm_turn(rb: u32, cor: u32) -> vec4f {
-  return qmul(ties[cor + 2u], qmix(ties[rb + 3u], ties[rb + 4u], sim.alpha1));
-}
-fn eff(rb: u32, r: vec3f, n: vec3f, q: vec4f) -> vec4f {
-  let rn = cross(r, n);
-  let irn = inertia(rb, qmul(q, ties[rb + 5u]), rn);
-  return vec4f(irn, dot(ties[rb + 2u].xyz * n, n) + dot(rn, irn));
-}
-
+${QUAT}${TIE_FNS}
 @compute @workgroup_size(1)
 fn main() {
   let start0 = sim.alpha0 == 0.0;
@@ -491,14 +590,6 @@ fn main() {
     ties[cor] = vec4f(dx, 0.0);
     ties[cor + 2u] = dq;
   }
-  for (var b = 0u; b < sim.tieBodies; b++) {
-    let cor = OUT_BASE + b * TIE_OUT4;
-    ties[cor + 1u] = vec4f((ties[cor].xyz - ties[cor + 4u].xyz) / sim.dt, 0.0);
-    let d = qmul(ties[cor + 2u], conj(ties[cor + 5u]));
-    var s = 2.0 / sim.dt;
-    if (d.w < 0.0) { s = -s; }
-    ties[cor + 3u] = vec4f(d.xyz * s, 0.0);
-  }
 }
 `;
 
@@ -517,50 +608,7 @@ export const CLOTH_COLLIDE_WGSL = /* wgsl */ `${SIM}
 @group(1) @binding(0) var<storage, read_write> state: array<vec4f>;
 @group(1) @binding(1) var<storage, read> shapes: array<vec4f>;
 @group(1) @binding(2) var<storage, read> sdf: array<f32>;
-
-fn rot(q: vec4f, v: vec3f) -> vec3f {
-  let t = 2.0 * cross(q.xyz, v);
-  return v + q.w * t + cross(q.xyz, t);
-}
-fn qmix(a: vec4f, b: vec4f, t: f32) -> vec4f {
-  var bb = b;
-  if (dot(a, b) < 0.0) { bb = -b; }
-  return normalize(mix(a, bb, t));
-}
-fn voxel(off: u32, i: u32, j: u32, k: u32, sx: u32, sxy: u32) -> f32 {
-  return sdf[off + i + j * sx + k * sxy];
-}
-fn field(o: u32, local: vec3f) -> vec4f {
-  let size = bitcast<vec3u>(shapes[o + 7u].xyz);
-  let spacing = shapes[o + 6u].xyz;
-  let g = (local - shapes[o + 5u].xyz) / spacing;
-  let top = vec3f(size - vec3u(1u));
-  if (any(g < vec3f(0.0)) || any(g > top)) { return vec4f(0.0, 0.0, 0.0, -1e38); }
-  let c = min(vec3u(floor(g)), size - vec3u(2u));
-  let f = g - vec3f(c);
-  let sx = size.x;
-  let sxy = size.x * size.y;
-  let b = bitcast<u32>(shapes[o].y) + c.x + c.y * sx + c.z * sxy;
-  let v000 = voxel(b, 0u, 0u, 0u, sx, sxy);
-  let v100 = voxel(b, 1u, 0u, 0u, sx, sxy);
-  let v010 = voxel(b, 0u, 1u, 0u, sx, sxy);
-  let v110 = voxel(b, 1u, 1u, 0u, sx, sxy);
-  let v001 = voxel(b, 0u, 0u, 1u, sx, sxy);
-  let v101 = voxel(b, 1u, 0u, 1u, sx, sxy);
-  let v011 = voxel(b, 0u, 1u, 1u, sx, sxy);
-  let v111 = voxel(b, 1u, 1u, 1u, sx, sxy);
-  let c00 = v000 + (v100 - v000) * f.x;
-  let c10 = v010 + (v110 - v010) * f.x;
-  let c01 = v001 + (v101 - v001) * f.x;
-  let c11 = v011 + (v111 - v011) * f.x;
-  let c0 = c00 + (c10 - c00) * f.y;
-  let c1 = c01 + (c11 - c01) * f.y;
-  let dx0 = (v100 - v000) * (1.0 - f.y) + (v110 - v010) * f.y;
-  let dx1 = (v101 - v001) * (1.0 - f.y) + (v111 - v011) * f.y;
-  let grad = vec3f((dx0 * (1.0 - f.z) + dx1 * f.z), ((c10 - c00) * (1.0 - f.z) + (c11 - c01) * f.z), (c1 - c0)) / spacing;
-  return vec4f(grad, c0 + (c1 - c0) * f.z);
-}
-
+${QUAT}${PUSH}
 @compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) gid: vec3u) {
   let i = gid.x;
@@ -570,60 +618,81 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   let start = state[2u * sim.count + i].xyz - state[sim.count + i].xyz * sim.dt;
   for (var c = 0u; c < sim.colliderCount; c++) {
     let o = c * 8u;
-    let head = shapes[o];
-    let kind = bitcast<u32>(head.x);
-    let x1 = mix(shapes[o + 1u].xyz, shapes[o + 3u].xyz, sim.alpha1);
-    let x0 = mix(shapes[o + 1u].xyz, shapes[o + 3u].xyz, sim.alpha0);
-    let q1 = qmix(shapes[o + 2u], shapes[o + 4u], sim.alpha1);
-    let q0 = qmix(shapes[o + 2u], shapes[o + 4u], sim.alpha0);
-    let local = rot(vec4f(-q1.xyz, q1.w), p.xyz - x1);
-    var dist = 1e30;
-    var n = vec3f(0.0, 1.0, 0.0);
-    if (kind <= 1u) {
-      var h = 0.0;
-      if (kind == 1u) { h = head.w; }
-      let v = local - vec3f(0.0, clamp(local.y, -h, h), 0.0);
-      let l = length(v);
-      if (l > 1e-9) { n = v / l; }
-      dist = l - head.z - sim.thickness;
-    } else if (kind == 2u) {
-      let e = shapes[o + 5u].xyz;
-      let g = abs(local) - e;
-      let out = length(max(g, vec3f(0.0)));
-      if (out > 0.0) {
-        n = sign(local) * max(g, vec3f(0.0)) / out;
-        dist = out - sim.thickness;
-      } else {
-        var a = 2u;
-        if (g.x >= g.y && g.x >= g.z) { a = 0u; } else if (g.y >= g.z) { a = 1u; }
-        n = vec3f(0.0);
-        n[a] = select(1.0, -1.0, local[a] < 0.0);
-        dist = g[a] - sim.thickness;
-      }
-    } else if (kind == 3u) {
-      dist = local.y - sim.thickness;
-    } else {
-      let f = field(o, local);
-      let l = length(f.xyz);
-      if (f.w > -1e30 && l > 1e-12) {
-        n = f.xyz / l;
-        dist = f.w - sim.thickness;
-      }
-    }
-    if (dist < 0.0) {
-      let lc = local - n * dist;
-      let w0 = x0 + rot(q0, lc);
-      let nw = rot(q1, n);
-      let pw = x1 + rot(q1, lc);
-      let r = w0 - start;
-      let t = r - nw * dot(r, nw);
-      let lt = length(t);
-      var k = 0.0;
-      if (lt > 0.0) { k = min(1.0, shapes[o + 1u].w * -dist / lt); }
-      p = vec4f(pw - t * k, p.w);
-    }
+    // A collider on a body solved both ways is met by the ties' contact pass.
+    if (shapes[o + 7u].w > 0.0) { continue; }
+    let to = push(
+      o,
+      p.xyz,
+      start,
+      mix(shapes[o + 1u].xyz, shapes[o + 3u].xyz, sim.alpha0),
+      qmix(shapes[o + 2u], shapes[o + 4u], sim.alpha0),
+      mix(shapes[o + 1u].xyz, shapes[o + 3u].xyz, sim.alpha1),
+      qmix(shapes[o + 2u], shapes[o + 4u], sim.alpha1),
+    );
+    if (to.w > 0.0) { p = vec4f(to.xyz, p.w); }
   }
   state[i] = p;
+}
+`;
+
+/**
+ * The colliders on bodies tied both ways, then the tied bodies' velocities, in one invocation (cloth-kernel
+ * contact_ties and end_ties): each collider's word 31 holds its body's record number plus one and its from position and
+ * rotation hold its arm from the body's centre of mass and its turn in the body's frame. Each contact is the one-way
+ * push, against the body where its correction has it now, shared by the inverse masses along the push (the body taking
+ * -dl u at the contact point), so momentum passes whole. UNCOMPILED until the final pass's check:wgsl.
+ */
+export const CLOTH_TIES_END_WGSL = /* wgsl */ `${SIM}
+@group(1) @binding(0) var<storage, read_write> state: array<vec4f>;
+@group(1) @binding(1) var<storage, read> shapes: array<vec4f>;
+@group(1) @binding(2) var<storage, read> sdf: array<f32>;
+@group(1) @binding(3) var<storage, read_write> ties: array<vec4f>;
+${QUAT}${TIE_FNS}${PUSH}
+@compute @workgroup_size(1)
+fn main() {
+  for (var c = 0u; c < sim.colliderCount; c++) {
+    let o = c * 8u;
+    let tag = shapes[o + 7u].w;
+    if (!(tag > 0.0)) { continue; }
+    let rb = (u32(tag) - 1u) * TIE_IN4;
+    let cor = OUT_BASE + (u32(tag) - 1u) * TIE_OUT4;
+    let arm = shapes[o + 1u].xyz;
+    let lq = shapes[o + 2u];
+    let c0 = ties[rb].xyz;
+    let c1 = ties[rb + 1u].xyz;
+    let path1 = qmix(ties[rb + 3u], ties[rb + 4u], sim.alpha1);
+    let turn0 = qmul(ties[cor + 5u], qmix(ties[rb + 3u], ties[rb + 4u], sim.alpha0));
+    let x0 = mix(c0, c1, sim.alpha0) + ties[cor + 4u].xyz + rot(turn0, arm);
+    let q0 = qmul(turn0, lq);
+    for (var i = 0u; i < sim.count; i++) {
+      let p = state[i];
+      if (p.w == 0.0) { continue; }
+      let start = state[2u * sim.count + i].xyz - state[sim.count + i].xyz * sim.dt;
+      let dx = ties[cor].xyz;
+      let dq = ties[cor + 2u];
+      let turn = qmul(dq, path1);
+      let centre = mix(c0, c1, sim.alpha1) + dx;
+      let to = push(o, p.xyz, start, x0, q0, centre + rot(turn, arm), qmul(turn, lq));
+      if (!(to.w > 0.0)) { continue; }
+      let d = to.xyz - p.xyz;
+      let len = length(d);
+      if (!(len > 1e-12)) { continue; }
+      let u = d / len;
+      let e = eff(rb, to.xyz - centre, u, turn);
+      let dl = len / (p.w + e.w);
+      state[i] = vec4f(p.xyz + p.w * dl * u, p.w);
+      ties[cor] = vec4f(dx - ties[rb + 2u].xyz * dl * u, 0.0);
+      ties[cor + 2u] = turned(dq, -dl * e.xyz);
+    }
+  }
+  for (var b = 0u; b < sim.tieBodies; b++) {
+    let cor = OUT_BASE + b * TIE_OUT4;
+    ties[cor + 1u] = vec4f((ties[cor].xyz - ties[cor + 4u].xyz) / sim.dt, 0.0);
+    let d = qmul(ties[cor + 2u], conj(ties[cor + 5u]));
+    var s = 2.0 / sim.dt;
+    if (d.w < 0.0) { s = -s; }
+    ties[cor + 3u] = vec4f(d.xyz * s, 0.0);
+  }
 }
 `;
 

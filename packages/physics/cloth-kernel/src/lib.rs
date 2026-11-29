@@ -1242,6 +1242,9 @@ pub unsafe extern "C" fn cloth_step_part(header: *const u32, thread: u32, thread
                     continue;
                 }
                 for c in 0..collider_count {
+                    if colliders[c * COLLIDER + 31] > 0.0 {
+                        continue;
+                    }
                     work[3] += 1;
                     if let Some(r) = collide(
                         state,
@@ -1264,6 +1267,26 @@ pub unsafe extern "C" fn cloth_step_part(header: *const u32, thread: u32, thread
             }
         }
         barrier.meet();
+        // Colliders on bodies tied both ways, then the tied bodies' velocities, by one thread.
+        if tie_bodies > 0 {
+            if thread == 0 {
+                work[3] += contact_ties(
+                    state,
+                    n,
+                    colliders,
+                    colliders_u,
+                    sdf,
+                    collider_count,
+                    ties,
+                    dt,
+                    a0,
+                    a1,
+                    thickness,
+                );
+                end_ties(ties, tie_bodies, dt);
+            }
+            barrier.meet();
+        }
         if (s + 1) % substeps == 0 {
             write_surface(
                 state, normals, vertices, adjacency, triangles, uvs, n, lo, hi,
@@ -1487,6 +1510,117 @@ fn solve_ties(
         write3(ties, c, dx);
         write4(ties, c + 8, dq);
     }
+}
+
+/// The colliders riding on bodies tied both ways (a collider's word 31 holds its body's record number plus one, words 4
+/// to 11 its arm from the body's centre of mass and its turn, in the body's frame), by one thread in collider then
+/// particle order, after the one-way colliders: each contact is the one-way push-out and Coulomb hold-back (`collide`),
+/// against the body where its correction has it now, shared between particle and body by their inverse masses along the
+/// push: dl = |d| / (w_p + u M^-1 u + (r x u) I^-1 (r x u)) along the push's direction u, the particle moving w_p dl u and
+/// the body taking the impulse -dl u at the contact point, so momentum passes whole (Mueller et al. 2020, as the ties).
+/// Returns the particle-collider tests made.
+#[allow(clippy::too_many_arguments)]
+fn contact_ties(
+    mut state: F,
+    n: usize,
+    d: F,
+    du: U,
+    sdf: F,
+    collider_count: usize,
+    ties: F,
+    dt: f64,
+    a0: f64,
+    a1: f64,
+    thickness: f64,
+) -> u32 {
+    let base = TIE_MAX_BODIES * TIE_IN;
+    let mut tests = 0;
+    for c in 0..collider_count {
+        let o = c * COLLIDER;
+        let tag = d[o + 31] as f64;
+        if !(tag > 0.0) {
+            continue;
+        }
+        let b = tag as usize - 1;
+        let i = b * TIE_IN;
+        let k = base + b * TIE_OUT;
+        let arm = read3(d, o + 4);
+        let lq = read4(d, o + 8);
+        let (c0, c1) = (read3(ties, i), read3(ties, i + 4));
+        let path1 = nlerp(ties, i + 12, i + 16, a1);
+        // The collider a substep ago: the path's start with the correction as the substep began.
+        let turn0 = qmul(read4(ties, k + 20), nlerp(ties, i + 12, i + 16, a0));
+        let before = read3(ties, k + 16);
+        let r0 = rotate(turn0, arm);
+        let mut x0 = [0.0; 3];
+        for a in 0..3 {
+            x0[a] = c0[a] + (c1[a] - c0[a]) * a0 + before[a] + r0[a];
+        }
+        let q0 = qmul(turn0, lq);
+        for p in 0..n {
+            let at = p * 4;
+            let wp = state[at + 3] as f64;
+            if wp == 0.0 {
+                continue;
+            }
+            tests += 1;
+            let mut dx = read3(ties, k);
+            let mut dq = read4(ties, k + 8);
+            let turn = qmul(dq, path1);
+            let r1 = rotate(turn, arm);
+            let mut centre = [0.0; 3];
+            let mut x1 = [0.0; 3];
+            for a in 0..3 {
+                centre[a] = c0[a] + (c1[a] - c0[a]) * a1 + dx[a];
+                x1[a] = centre[a] + r1[a];
+            }
+            let q1 = qmul(turn, lq);
+            let pose = Pose {
+                x0,
+                x1,
+                q0,
+                q1,
+                back: [-q1[0], -q1[1], -q1[2], q1[3]],
+            };
+            let Some(to) = collide(state, at, n, p, dt, d, du, sdf, c, &pose, thickness) else {
+                continue;
+            };
+            let mut u = [0.0; 3];
+            for a in 0..3 {
+                u[a] = to[a] - state[at + a] as f64;
+            }
+            let len = len3(u[0], u[1], u[2]);
+            if !(len > 1e-12) {
+                continue;
+            }
+            let mut r = [0.0; 3];
+            for a in 0..3 {
+                u[a] /= len;
+                r[a] = to[a] - centre[a];
+            }
+            let ru = cross3(r, u);
+            let iru = inertia_times(ties, i + 24, qmul(turn, read4(ties, i + 20)), ru);
+            let w = wp
+                + ties[i + 8] as f64 * u[0] * u[0]
+                + ties[i + 9] as f64 * u[1] * u[1]
+                + ties[i + 10] as f64 * u[2] * u[2]
+                + dot3(ru, iru);
+            let dl = len / w;
+            for a in 0..3 {
+                state[at + a] = (state[at + a] as f64 + wp * dl * u[a]) as f32;
+                dx[a] -= ties[i + 8 + a] as f64 * dl * u[a];
+            }
+            dq = qturn(dq, [-dl * iru[0], -dl * iru[1], -dl * iru[2]]);
+            write3(ties, k, dx);
+            write4(ties, k + 8, dq);
+        }
+    }
+    tests
+}
+
+/// The tied bodies' velocity and spin from their corrections over the substep (the ties and contacts both done).
+fn end_ties(ties: F, bodies: usize, dt: f64) {
+    let base = TIE_MAX_BODIES * TIE_IN;
     for b in 0..bodies {
         let c = base + b * TIE_OUT;
         let (dx, before) = (read3(ties, c), read3(ties, c + 16));

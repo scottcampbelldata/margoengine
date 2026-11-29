@@ -306,7 +306,11 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
   ties to dynamic bodies are two way since 2026-11-29 (each tied body solved in the cloth's substeps with its mass and
   inertia, Mueller et al. 2020: momentum whole, angular momentum to first order in the substep, the energy of a hung or
   swung box never rising, `tests/gpu-cloth-ties.test.js`; the WGSL pass not yet compiled on a GPU); its colliders on
-  dynamic bodies are still one way (a cloth draped on a free body does not weigh on it); (6) the CPU route's threads landed (`threads`, a static schedule, the same bits at 1 to 8 threads, each thread's work counted); and speed against the rival's demo (quiet speed phase).
+  dynamic bodies are two way too since 2026-11-29 (`twoWay`, default true: the body solved as a tied one, a cloth falling on a
+  free box giving it exactly gravity's impulse on the cloth, momentum whole, the energy never rising, the same bits on 1 and
+  4 threads and after a restore, `tests/gpu-cloth-contact-ties.test.js`; its WGSL pass not yet compiled on a GPU), so
+  SOFT-01 <-> DYN-01 is met both ways and ATMO -> SOFT-01 by the `FlowField` wind; still open: FIRE-04 -> SOFT-01, a
+  `BlastSolver`'s overpressure loading the cloth (neither cloth reads it; the CPU cloth's `blast` cue is a placed impulse); (6) the CPU route's threads landed (`threads`, a static schedule, the same bits at 1 to 8 threads, each thread's work counted); and speed against the rival's demo (quiet speed phase).
 
 ### P7. SOFT-02 Ropes and chains
 
