@@ -558,3 +558,81 @@ export function fireball(
     hot = temperature / 3600;
   return { radius: (1.93 * scale) / pow(hot, 1 / 3), duration: (0.299 * scale) / pow(hot, 10 / 3) };
 }
+
+/**
+ * Lilly's (1986) blastability ratings as Cunningham (1987) adopted them for the Kuz-Ram rock factor, as L. Lijojo restates
+ * them ("Simulating the influence of blast geometry and rock geology on rock fragmentation", University of the
+ * Witwatersrand, Table 2.1 and eq 1): rock mass description, joint plane spacing (MS the oversize, DP the drilling
+ * pattern) and joint plane orientation.
+ */
+export const ROCK_RATINGS = {
+  mass: { friable: 10, blocky: 20, massive: 50 },
+  jointSpacing: { close: 10, intermediate: 20, wide: 50 },
+  jointOrientation: { horizontal: 10, dipOut: 20, strikeNormal: 30, dipIn: 40 },
+} as const;
+
+/** A rock mass rated for the Kuz-Ram rock factor. */
+export interface RockMass {
+  /** Its description (`ROCK_RATINGS.mass`). */
+  readonly mass: keyof typeof ROCK_RATINGS.mass;
+  /** Joint plane spacing: under 0.1 m, 0.1 m to the oversize, or the oversize to the drilling pattern. */
+  readonly jointSpacing: keyof typeof ROCK_RATINGS.jointSpacing;
+  /** Joint plane orientation against the free face. */
+  readonly jointOrientation: keyof typeof ROCK_RATINGS.jointOrientation;
+  /** Density, kg/m^3. */
+  readonly density: number;
+  /** Young's modulus, Pa. */
+  readonly modulus: number;
+  /** Uniaxial compressive strength, Pa (used where the modulus is 50 GPa or more). */
+  readonly strength?: number;
+}
+
+/**
+ * Cunningham's (1987) Kuz-Ram rock factor A = 0.06 (RMD + JF + RDI + HF): JF the joint spacing and orientation ratings,
+ * RDI = 25 rho - 50 (rho in t/m^3), HF = E / 3 (E in GPa) under 50 GPa, else UCS / 5 (MPa).
+ */
+export function rockFactor(rock: RockMass): number {
+  const mass = ROCK_RATINGS.mass[rock.mass],
+    spacing = ROCK_RATINGS.jointSpacing[rock.jointSpacing],
+    orientation = ROCK_RATINGS.jointOrientation[rock.jointOrientation];
+  if (mass === undefined || spacing === undefined || orientation === undefined)
+    throw invalidExplosive(
+      `Rock mass ratings are ${Object.keys(ROCK_RATINGS.mass).join(', ')}; ${Object.keys(ROCK_RATINGS.jointSpacing).join(', ')}; ${Object.keys(ROCK_RATINGS.jointOrientation).join(', ')}. You must pick one of each.`,
+    );
+  finitePositive(rock.density, 'Rock density', 'Give it in kg/m^3.');
+  const e = finitePositive(rock.modulus, "Young's modulus", 'Give it in Pa.') / 1e9;
+  let hardness: number;
+  if (e < 50) hardness = e / 3;
+  else {
+    if (rock.strength === undefined)
+      throw invalidExplosive(`A rock of modulus ${e} GPa is rated by its strength; you must give strength in Pa.`);
+    hardness = finitePositive(rock.strength, 'Compressive strength', 'Give it in Pa.') / 1e6 / 5;
+  }
+  return 0.06 * (mass + spacing + orientation + (25 * rock.density) / 1000 - 50 + hardness);
+}
+
+/**
+ * Massive dolomite with horizontal bedding wider than the pattern (M. S. Stagg's Jefferson City dolomite, 1987: specific
+ * gravity 2.65, wave speeds 14,800 and 8,100 ft/s, so E = 41.6 GPa): the default rock of ejecta sizes, A = 8.41.
+ */
+export const MASSIVE_DOLOMITE: RockMass = {
+  mass: 'massive',
+  jointSpacing: 'wide',
+  jointOrientation: 'horizontal',
+  density: 2650,
+  modulus: 41.6e9,
+};
+
+/**
+ * The Kuz-Ram median fragment size, m: Kuznetsov's x50 = A K^-0.8 Q^(1/6) (115 / S)^(19/30) cm (Cunningham 1983, as
+ * Lijojo restates it, eq 10), with A the rock factor, K the powder factor (kg of explosive a cubic metre of rock), Q the
+ * charge (kg) and S its weight strength against ANFO's 100 (default 115, TNT). Held on Stagg's 18 screened muckpiles
+ * with nothing fitted.
+ */
+export function kuzRamMedian(factor: number, powderFactor: number, charge: number, strength = 115): number {
+  finitePositive(factor, 'Rock factor', 'Pass rockFactor(rock).');
+  finitePositive(powderFactor, 'Powder factor', 'Give kg of explosive per m^3 of rock.');
+  finitePositive(charge, 'Charge', 'Give kg of explosive.');
+  finitePositive(strength, 'Weight strength', 'Pass it against ANFO 100, such as 115 for TNT.');
+  return 0.01 * factor * pow(powderFactor, -0.8) * pow(charge, 1 / 6) * pow(115 / strength, 19 / 30);
+}

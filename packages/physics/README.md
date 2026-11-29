@@ -9756,7 +9756,15 @@ reads) and `ground`, and splits the ground's share three ways:
 - `heat`: the rest, which is the cavity's hot gas, crushing and friction.
 
 ```ts
-import { energyBudget, MECHANICAL_SHARE, SEISMIC_COUPLING, seismographShare } from '@margoengine/physics/explosive';
+import {
+  energyBudget,
+  kuzRamMedian,
+  MASSIVE_DOLOMITE,
+  MECHANICAL_SHARE,
+  rockFactor,
+  SEISMIC_COUPLING,
+  seismographShare,
+} from '@margoengine/physics/explosive';
 
 // Fauld: the bomb store about 35 m down in gypsum and mudstone (Waltham 2001).
 const split = energyBudget(1.013e13, 35, { density: 2300 });
@@ -9766,6 +9774,8 @@ const deep = energyBudget(1e9, 40, { seismicCoupling: SEISMIC_COUPLING.competent
 console.log(deep.groundShock / deep.energy, deep.groundWork / deep.energy, MECHANICAL_SHARE);
 // What surface seismographs would report for it, and for a quarry bench hole whose rock took 5 % in throw.
 console.log(seismographShare(), seismographShare({ bench: true, kinetic: 0.05 }));
+// Kuz-Ram's median rock size, m, for 144 g holes at 0.62 kg/m^3 in massive dolomite (about 9 cm).
+console.log(kuzRamMedian(rockFactor(MASSIVE_DOLOMITE), 0.62, 0.144));
 ```
 
 ```ts
@@ -9836,8 +9846,11 @@ as Holsapple 2022 restates it): the mass faster than v goes as (v / v*)^(-3 mu),
 flyrock law, v^2 = 2E (kappa c/m - lambda), with `ROCK_THROW` constants for `granite` and `limestone`. Each piece leaves
 from x = R (v / v*)^(-mu) from the crater's centre, at 45 degrees, in every direction. Flown through the air, a charge of
 Sonder et al.'s blasts lays a blanket falling as r^-3.1 from 2.5 to 13.5 m, against their measured r^-3.4 +/- 0.35. Their sizes follow
-`rockFragmentSize`, a Rosin-Rammler distribution of Stagg's (1987) uniformity 1.022 about `size` (default 0.26 of the
-depth), and `density` (default 2600 kg/m^3) gives their masses. They take a tumbling fragment's drag by their `shape`
+`rockFragmentSize`, a Rosin-Rammler distribution of Stagg's (1987) uniformity 1.022 about `size`. Its default is the
+Kuz-Ram median (`kuzRamMedian(A, K, Q)`, Kuznetsov and Cunningham) for the charge's TNT over the crater's rock, with the
+rock factor `rockFactor(rockMass)` from Lilly's ratings (`ROCK_RATINGS`; default `MASSIVE_DOLOMITE`, A = 8.41); rated
+from Stagg's dolomite with nothing fitted, it predicts his 18 screened muckpiles' median sizes (mean log ratio 0.02 to
+0.06), and `density` (default 2600 kg/m^3) gives their masses. They take a tumbling fragment's drag by their `shape`
 as the case fragments do. The checks are civil blasting measurements:
 - Roth's held-out granite velocities, within the fit's scatter;
 - his production-shot flyrock ranges, 1.04 times observed on average in a vacuum, and still within the shots' own scatter

@@ -77,6 +77,7 @@ export interface ChargeEjecta {
     readonly rock?: RockType;
     readonly pieces?: number;
     readonly size?: number;
+    readonly rockMass?: RockMass;
     readonly density?: number;
     readonly mu?: number;
     readonly shape?: FragmentShape;
@@ -386,6 +387,8 @@ export const MACH_ENTRIES: number;
 
 export const MACH_STEPS = 32;
 
+export const MASSIVE_DOLOMITE: RockMass;
+
 export const MECHANICAL_SHARE = 0.17;
 
 export const MILD_STEEL_PLATE: {
@@ -431,6 +434,25 @@ export interface Propellant {
     readonly pressureIndex?: number;
 }
 
+export const ROCK_RATINGS: {
+    readonly mass: {
+        readonly friable: 10;
+        readonly blocky: 20;
+        readonly massive: 50;
+    };
+    readonly jointSpacing: {
+        readonly close: 10;
+        readonly intermediate: 20;
+        readonly wide: 50;
+    };
+    readonly jointOrientation: {
+        readonly horizontal: 10;
+        readonly dipOut: 20;
+        readonly strikeNormal: 30;
+        readonly dipIn: 40;
+    };
+};
+
 export const ROCK_THROW: {
     readonly granite: {
         readonly kappa: 0.6589;
@@ -443,6 +465,15 @@ export const ROCK_THROW: {
 };
 
 export const ROCK_UNIFORMITY = 1.022;
+
+export interface RockMass {
+    readonly mass: keyof typeof ROCK_RATINGS.mass;
+    readonly jointSpacing: keyof typeof ROCK_RATINGS.jointSpacing;
+    readonly jointOrientation: keyof typeof ROCK_RATINGS.jointOrientation;
+    readonly density: number;
+    readonly modulus: number;
+    readonly strength?: number;
+}
 
 export type RockType = keyof typeof ROCK_THROW;
 
@@ -512,6 +543,8 @@ export function gurneyVelocity(explosive: Explosive): number;
 
 export function impulseSoFar(point: BlastPoint, t: number, reflected?: boolean): number;
 
+export function kuzRamMedian(factor: number, powderFactor: number, charge: number, strength?: number): number;
+
 export function machDragRise(t: Float64Array, s: number, scale: number, a: number, b: number): number;
 
 export function machDragTable(): Float64Array;
@@ -537,6 +570,8 @@ export function reflectedOverpressure(p: number, ambient?: number): number;
 export function reflectionCoefficient(p: number, alpha: number, ambient?: number): number;
 
 export function ringFragmentCount(radius: number, density: number, strainRate: number, fractureEnergy: number): number;
+
+export function rockFactor(rock: RockMass): number;
 
 export function rockFragmentSize(q: number, xc: number, uniformity?: number): number;
 

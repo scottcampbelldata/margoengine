@@ -5,6 +5,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   DRAG_WORDS,
+  kuzRamMedian,
+  MASSIVE_DOLOMITE,
+  rockFactor,
   fragmentDrag,
   flyFragments,
   machDragTable,
@@ -205,4 +208,68 @@ test("Roth's mine shots flown through the air: rock of Stagg's measured size, wi
     assert.ok(vacuum[i] - dragged[i] < spread, `shot ${i}: drag takes ${vacuum[i] - dragged[i]} of ${spread}`);
   }
   assert.equal(DRAG_WORDS, row.length);
+});
+
+test("Kuz-Ram's median size, rock factor rated from Stagg's dolomite, against his 18 screened muckpiles with nothing fitted", () => {
+  // Stagg (1987): 144 g of 60 % extra-high-density dynamite a hole, 15 in burden, 45 in bench, 21 or 30 in spacing (Table
+  // 1; RS-23 was a single hole and is left out). The dolomite: specific gravity 2.65, P and S waves 14,800 and 8,100 ft/s,
+  // massive, three horizontal bedding planes in the bench and no joints.
+  const spacing = {
+    3: 30,
+    4: 30,
+    5: 30,
+    6: 30,
+    9: 21,
+    10: 21,
+    11: 21,
+    12: 21,
+    13: 30,
+    14: 30,
+    15: 30,
+    16: 30,
+    17: 30,
+    18: 21,
+    19: 21,
+    21: 21,
+    22: 21,
+    24: 21,
+  };
+  // STAGG's rows, in Table 2's order; RS-23, the single hole, is skipped.
+  const shots = [3, 4, 5, 6, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22, 23, 24];
+  const ft = 0.3048,
+    inch = 0.0254;
+  const vp = 14800 * ft,
+    vs = 8100 * ft;
+  const modulus = (2650 * vs * vs * (3 * vp * vp - 4 * vs * vs)) / (vp * vp - vs * vs);
+  assert.ok(Math.abs(modulus - MASSIVE_DOLOMITE.modulus) < 0.05e9, `E ${modulus}`);
+  const A = rockFactor(MASSIVE_DOLOMITE);
+  assert.ok(Math.abs(A - 0.06 * (50 + 50 + 10 + (25 * 2.65 - 50) + 41.6 / 3)) < 1e-12, `A ${A}`);
+  // Each shot's measured median: the 50 % point of its passing curve, log-linear between screens (24 in the largest).
+  const sieves = [...SIEVES, 24];
+  const median = (weights) => {
+    const total = weights.reduce((a, b) => a + b, 0);
+    let sum = 0;
+    const passing = weights.map((w) => (sum += w) / total);
+    const i = passing.findIndex((p) => p >= 0.5);
+    const lo = passing[i - 1],
+      x0 = sieves[i - 1];
+    return Math.exp(Math.log(x0) + ((Math.log(sieves[i]) - Math.log(x0)) * (0.5 - lo)) / (passing[i] - lo));
+  };
+  // The 60 % extra dynamite's weight strength against ANFO: 112 (a 60 % extra gelatin's bulk strength 195 at 1.43 g/cc,
+  // ANFO 0.82) to 120 (a commercial extra gelatin's data sheet); both ends are checked.
+  for (const strength of [112, 120]) {
+    const logs = STAGG.filter((_, k) => shots[k] !== 23).map((weights, k) => {
+      const shot = shots.filter((n) => n !== 23)[k];
+      const powder = 0.144 / (15 * inch * spacing[shot] * inch * 45 * inch);
+      return Math.log((median(weights) * inch) / kuzRamMedian(A, powder, 0.144, strength));
+    });
+    const mean = logs.reduce((a, b) => a + b, 0) / logs.length;
+    const spread = Math.sqrt(logs.reduce((a, x) => a + (x - mean) ** 2, 0) / (logs.length - 1));
+    // The mean within two standard errors of the shots' own spread (their delays scatter them; Kuz-Ram has no delay).
+    assert.ok(
+      Math.abs(mean) < (2 * spread) / Math.sqrt(logs.length),
+      `strength ${strength}: mean ${mean}, spread ${spread}`,
+    );
+  }
+  assert.throws(() => rockFactor({ ...MASSIVE_DOLOMITE, modulus: 60e9 }), /strength/);
 });

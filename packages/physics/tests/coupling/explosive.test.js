@@ -188,8 +188,9 @@ test('film direction: aim and spread put every fragment in the cone, speedScale 
   refused({ speedScale: 0 });
 });
 
-test("a buried charge throws its crater's rock by the point-source law, between the rim's speed and Roth's, in Stagg's sizes", async () => {
-  const { energyBudget, EXPLOSIVES, rockThrowSpeed, ROCK_UNIFORMITY } = await import('../../dist/explosive.js');
+test("a buried charge throws its crater's rock by the point-source law, between the rim's speed and Roth's, in Kuz-Ram's sizes", async () => {
+  const { energyBudget, EXPLOSIVES, kuzRamMedian, MASSIVE_DOLOMITE, rockFactor, rockThrowSpeed, ROCK_UNIFORMITY } =
+    await import('../../dist/explosive.js');
   const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity: [0, -9.81, 0] });
   const solver = new ExplosionSolver();
   const charge = {
@@ -229,9 +230,11 @@ test("a buried charge throws its crater's rock by the point-source law, between 
     ksShare = Math.max(ksShare, Math.abs(cdf - i / shares.length), Math.abs(cdf - (i + 1) / shares.length));
   });
   assert.ok(ksShare < 1.63 / Math.sqrt(shares.length), `speed law KS ${ksShare}`);
-  // Sizes drawn as Rosin-Rammler of Stagg's uniformity about 0.26 of the depth: Kolmogorov-Smirnov at the 1 % level.
+  // Sizes drawn as Rosin-Rammler of Stagg's uniformity about the Kuz-Ram size for the charge over the crater's rock
+  // (massive dolomite by default): Kolmogorov-Smirnov at the 1 % level.
   sizes.sort((a, b) => a - b);
-  const xc = 0.26 * 2;
+  const median = kuzRamMedian(rockFactor(MASSIVE_DOLOMITE), 100 / (budget.craterMass / 1800), 100);
+  const xc = median / Math.log(2) ** (1 / ROCK_UNIFORMITY);
   let ks = 0;
   sizes.forEach((x, i) => {
     const cdf = 1 - Math.exp(-((x / xc) ** ROCK_UNIFORMITY));

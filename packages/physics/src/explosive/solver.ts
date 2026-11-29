@@ -16,7 +16,7 @@
 import { invalidExplosive } from './errors.js';
 import type { Vec3 } from '@margoengine/math';
 import { MargoError } from '@margoengine/math/errors';
-import { cos, hypot, pow, sin } from '@margoengine/math/pinned';
+import { cos, hypot, ln, pow, sin } from '@margoengine/math/pinned';
 import { RandomStream, solverNumber } from '@margoengine/math/random';
 import type {
   FieldDescriptor,
@@ -39,8 +39,13 @@ import {
   type Explosive,
   EXPLOSIVES,
   type GroundOptions,
+  kuzRamMedian,
+  MASSIVE_DOLOMITE,
   ROCK_THROW,
+  ROCK_UNIFORMITY,
+  type RockMass,
   type RockType,
+  rockFactor,
   rockFragmentSize,
   rockThrowSpeed,
   type GurneyGeometry,
@@ -142,8 +147,13 @@ export interface ChargeEjecta {
   readonly rock?: RockType;
   /** How many pieces to fly (default 200). */
   readonly pieces?: number;
-  /** The characteristic size xc of the rock's fragments, m (default 0.26 of the charge's depth, Stagg's tests scaled). */
+  /**
+   * The characteristic size xc of the rock's fragments, m (default: from the Kuz-Ram median, `kuzRamMedian`, for the
+   * charge's TNT equivalent over the crater's volume and `rock`'s rock factor, with Stagg's uniformity).
+   */
   readonly size?: number;
+  /** The rock mass, rated for the Kuz-Ram rock factor (default `MASSIVE_DOLOMITE`; see `rockFactor`). */
+  readonly rockMass?: RockMass;
   /** The rock's density, kg/m^3 (default 2600). */
   readonly density?: number;
   /**
@@ -678,7 +688,17 @@ export class ExplosionSolver implements Solver<ExplosionParams> {
         const pieces = e.pieces ?? 200;
         if (!(Number.isInteger(pieces) && pieces >= 1 && pieces <= 1_000_000))
           throw invalidExplosive(`${at} ejecta pieces must be a whole number from 1 to 1000000; got ${pieces}.`);
-        const xc = finite(e.size ?? 0.26 * depth, `${at} ejecta size`, 'Give it in metres.', true);
+        // Kuz-Ram's median for the charge's TNT over the crater's rock, taken to the characteristic size by Stagg's
+        // uniformity: x50 = xc (ln 2)^(1/n).
+        const crater = budget.craterMass / (soil.density ?? 1800);
+        const tnt = tntEquivalent(energy);
+        const median = kuzRamMedian(rockFactor(e.rockMass ?? MASSIVE_DOLOMITE), tnt / crater, tnt);
+        const xc = finite(
+          e.size ?? median / pow(ln(2), 1 / ROCK_UNIFORMITY),
+          `${at} ejecta size`,
+          'Give it in metres.',
+          true,
+        );
         const density = finite(e.density ?? 2600, `${at} ejecta density`, 'Give it in kg/m^3.', true);
         const cd =
           e.dragCoefficient === undefined

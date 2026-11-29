@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22288990,
+  "total": 22289458,
   "history": [
     {
       "date": "2026-10-24",
@@ -16422,6 +16422,12 @@
       "commit": "sea13-breaker-air-spume",
       "reason": "SEA-13 optional entries measure 13,774 to 15,044 B gzip for foam and 3,033 to 4,453 B for bubbles. The two-way breaker air transport, staged bubble acceptance and spume are in the corresponding solver entries so each entry shares its existing fields, error handling and physics. Splitting would require duplicate wrappers or field registration. Core and stage are unchanged.",
       "grew": 2
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "HEAD",
+      "reason": "FIRE-05 Kuz-Ram ejecta size",
+      "grew": 1
     }
   ],
   "items": {
@@ -17305,7 +17311,7 @@
     "@margoengine/physics/drainage-fog": 8025,
     "@margoengine/physics/earth": 3456,
     "@margoengine/physics/entry": 14608,
-    "@margoengine/physics/explosive": 21142,
+    "@margoengine/physics/explosive": 21610,
     "@margoengine/physics/falling": 8954,
     "@margoengine/physics/flame-emission": 2885,
     "@margoengine/physics/flight": 12898,
