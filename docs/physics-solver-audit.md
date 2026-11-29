@@ -3795,3 +3795,12 @@ Stopped, with the reason:
 
 Non-spherical contacts, dynamic rigid-body and terrain exchange, fracture, measured natural runout and the original meteorite shot remain open. Its suspended voxels may be intentional data. The row stays REOPENED at four points.
 
+#### EARTH-01 four-point pass
+
+- Point 5 (`34f4bb1ff7`). `packages/physics/tests/coupling/granular-mpm.test.js` covers sparse input repair and same-solver retry, a rejected unseeded or running layer, finite terrain samples and memory growth during sampling, signed-cell restore and conserved local relief. Rust tests reject nonfinite nodal mass, momentum and trial physical volume before accepting any point. `packages/voxel/tests/granular-mpm.test.js` checks complete-cube transfer and preserved source cells on failure.
+- Point 6 (`34f4bb1ff7`). The native `sparse_lattice_stride_keeps_probe_work_bounded` test checks 13,851 occupied nodes from 513 disjoint points. Mixing full coordinates reduces probe visits from 18,891,225 to 24,432 in that pattern. The coupling test advances 1,024 disjoint points through 27,648 nodes for 240 steps and repeats the full state on replay. The current SIMD transfer retains its serial order.
+- Point 7 (`34f4bb1ff7`). `packages/physics/tests/granular-mpm.browser.mjs` drives a 495-point snow release from accepted positions and plastic volume. At frame 210, 62.2% of its unchanged 16.38 kg reaches the apron. WebGPU and WebGL2 each replay exact state and pixels through a hold, named restore and rewind. The plain and shared final world hash is `e01c2624906b15e5`.
+- Point 8 (`34f4bb1ff7`). The [granular limits](limits.md#granular-material-points-earth-01) record the 0.464 versus 0.56 normalized central height gap in the independent Lajeunesse comparison, the separate treatment of sediment and water, and the current sampled render and single-participant scope.
+
+The measured repose and snow runout cases, reciprocal water and dynamic body contact, original shot placement and remaining audit points stay open. The row stays REOPENED at four points.
+
