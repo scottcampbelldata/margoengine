@@ -277,7 +277,7 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
   `examples/test-pages/vehicle.html` (WebGPU and the WebGL2 compatibility layer), the debug view
   `vehicle.debugRender()`, and coded errors linking margoengine.com/errors#vehicles. Open: speed against the rival's
   demo (quiet speed phase) and KB-PHYS-TRACKEDERR1 (KB-PHYS-VEHICLEREST1 fixed 2026-11-28).
-- **Score (2026-11-29, Claude laptop, under the rules of 2026-11-28): not DONE, 3 of 8** (points 3, 4 and 8). Point 4
+- **Score (2026-11-29, Claude laptop, under the rules of 2026-11-28): not DONE, 4 of 8** (points 3, 4, 6 and 8). Point 4
   met 2026-11-29: the ground's reaction is the default (`groundReaction`). It is energy-correct and stable across ground
   masses of 1/1,000 to 10 times the car's: a car driving off a free deck keeps zero momentum with it, a parked one gains
   no energy, and a car on a plank rests as on the road. The damper reads the ground's mean speed from its two poses, so
@@ -286,8 +286,8 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
   approved as the high-fidelity tier behind `tyre`, the 1992 formula staying the fast tier (main's ruling of
   2026-11-29, replacing "beyond parity" above). Point 8 met 2026-11-29: docs/limits.md "Arcade car and vehicle debug
   lines" states the per-kilogram suspension, Rapier's defaults, the steep-normal cap, the uncited tyre defaults and the
-  load-sensitivity floor. Point 6 in part 2026-11-29: `vehicle.counts` records a step's casts and tyre calls, 64 cars costing exactly 64 times one in their own islands (`vehicle-work.test.js`, docs/limits.md "Vehicle work counts"); open while a parked car never sleeps (KB-PHYS-VEHICLESLEEP1). Open: 1 (MF 6.x), 2 (no measured data), 5 (no extremes
-  sweep), 6 (no work counts), 7 (no placed events or targets on `Vehicle`).
+  load-sensitivity floor. Point 6 met 2026-11-29: `vehicle.counts` records a step's casts and tyre calls, 64 cars costing exactly 64 times one in their own islands, and a parked car falls asleep and costs nothing (KB-PHYS-VEHICLESLEEP1 fixed; `vehicle-work.test.js`, docs/limits.md "Vehicle work counts"). Open: 1 (MF 6.x), 2 (no measured data), 5 (no extremes
+  sweep), 7 (no placed events or targets on `Vehicle`).
 
 ### P6. SOFT-01 Cloth
 

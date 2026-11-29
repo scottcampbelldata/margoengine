@@ -1615,6 +1615,8 @@ class PhysicsBody {
     get softCcdPrediction(): number;
     set softCcdPrediction(distance: number);
     get ccdActive(): boolean;
+    get canSleep(): boolean;
+    set canSleep(value: boolean);
     get enabled(): boolean;
     set enabled(value: boolean);
     get maxLinearSpeed(): number;

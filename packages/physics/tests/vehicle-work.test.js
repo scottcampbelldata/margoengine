@@ -2,7 +2,7 @@
 // (`vehicle.counts`). Each wheel makes one ground query a step, a ray or a swept cylinder, run by the kernel's
 // bounding-volume tree, and a tyre model is called at most 84 times a wheel (three sweeps of two 14-step bisections), so
 // the work grows with the wheels and nothing else: 64 cars cost 64 times one, each its own island for the kernel's
-// threads (docs/limits.md, "Vehicle work counts"). A parked car does not yet fall asleep (KB-PHYS-VEHICLESLEEP1).
+// threads (docs/limits.md, "Vehicle work counts"). A parked car falls asleep and then costs nothing (KB-PHYS-VEHICLESLEEP1).
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Physics, Vehicle, pacejkaTyre } from '../dist/index.js';
@@ -70,4 +70,60 @@ test('64 cars cost 64 times one car, each in its own island', () => {
   const one = cost(1),
     many = cost(64);
   assert.deepEqual(many, { casts: 64 * one.casts, tyre: 64 * one.tyre, islands: 64 * one.islands }, JSON.stringify({ one, many }));
+});
+
+test('a parked car falls asleep where it stands, brake on or off, costs nothing, and wakes to drive (KB-PHYS-VEHICLESLEEP1)', () => {
+  for (const brake of [0, 1]) {
+    const { physics, cars } = road(1),
+      awake = road(1, {}, { canSleep: false }),
+      car = cars[0];
+    let slept = -1;
+    for (let i = 0; i < 240; i++) {
+      car.setInput({ brake });
+      awake.cars[0].setInput({ brake });
+      physics.step();
+      awake.physics.step();
+      if (slept < 0 && car.chassis.sleeping) slept = i;
+    }
+    assert.ok(slept > 0 && car.chassis.sleeping, `brake ${brake}: asleep from step ${slept}`);
+    assert.deepEqual(car.counts, { casts: 0, tyreEvaluations: 0 });
+    assert.equal(physics.counts.awake, 0);
+    // It sleeps where it stood: within the sag of one step's gravity, g dt^2 / 2 = 1.4 mm, of the twin that may not sleep.
+    const g = 9.81 / 3600 / 2,
+      gap = Math.abs(car.chassis.position[1] - awake.cars[0].chassis.position[1]);
+    assert.ok(gap < g, `brake ${brake}: ${gap} m from the awake twin`);
+    const z = car.chassis.position[2];
+    for (let i = 0; i < 30; i++) car.setInput({ throttle: 1 }), physics.step();
+    assert.ok(!car.chassis.sleeping && Math.abs(car.chassis.position[2] - z) > 0.05, 'throttle wakes it and it drives');
+    physics.dispose();
+    awake.physics.dispose();
+  }
+});
+
+test('a chassis asked to sleep goes at the next step, and a replay sleeps at the same step', () => {
+  const { physics, cars } = road(1);
+  for (let i = 0; i < 20; i++) physics.step();
+  cars[0].chassis.sleep();
+  physics.step();
+  assert.ok(cars[0].chassis.sleeping, 'the request is not overruled by the suspension');
+  const run = () => {
+      const { physics, cars } = road(1);
+      for (let i = 0; i < 10; i++) physics.step();
+      return { physics, car: cars[0] };
+    },
+    sleepsAt = (physics, car) => {
+      for (let i = 0; i < 240; i++) if ((physics.step(), car.chassis.sleeping)) return [i, physics.kernel.hash];
+      return [-1, 0];
+    };
+  const a = run(),
+    snapshot = a.physics.takeSnapshot(),
+    motion = new Float64Array(a.car.motionStateWords);
+  a.car.writeMotionState(motion);
+  const first = sleepsAt(a.physics, a.car);
+  assert.ok(first[0] > 0, 'it sleeps');
+  a.physics.restoreSnapshot(snapshot);
+  a.car.readMotionState(motion);
+  assert.deepEqual(sleepsAt(a.physics, a.car), first);
+  a.physics.dispose();
+  physics.dispose();
 });

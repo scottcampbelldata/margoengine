@@ -10087,8 +10087,11 @@ counts the calls of the wheels' tyre models, at most 84 a wheel (three sweeps of
 without a tyre model or in the air. The rest of a wheel's step is a few dozen arithmetic operations in TypeScript. 64
 cars cost exactly 64 times one, each its own island, which the kernel's worker threads split. A vehicle's work is a few
 casts and at most 336 tyre calls, so it gets no SIMD lanes or GPU path; a traffic scene of 500 cars makes 2,000 casts a
-step. A vehicle works in its chassis's frame and follows the rigid solver's floating-origin cell like any body. Not
-yet: a parked car never falls asleep, so it keeps costing its casts (docs/known-bugs.md, KB-PHYS-VEHICLESLEEP1).
+step. A vehicle works in its chassis's frame and follows the rigid solver's floating-origin cell like any body. A
+parked car falls asleep after its chassis's `sleepTime` and then costs nothing: no casts, no tyre calls, no kernel
+work. It sleeps only on fixed ground: a car on a dynamic deck or a moving platform stays awake, since it pushes that
+body every step and the deck's waking would not reach a raycast wheel. Brake and steering leave a sleeping car asleep
+(its drawn wheels still steer); drive, or its road's collider going, wakes it (KB-PHYS-VEHICLESLEEP1, fixed).
 
 ## Measured double pendulum (DYN-03 point 2, own solver)
 

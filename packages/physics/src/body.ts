@@ -9,6 +9,9 @@ import type { PhysicsCollider } from './collider.js';
 import type { PhysicsJoint } from './joints.js';
 import { bodyInput } from './rigid-errors.js';
 
+/** The flags column's bit for a body that may sleep (kernel/src/layout.rs). */
+const CAN_SLEEP = 1 << 10;
+
 /** How a body moves: `dynamic` (simulated), `fixed`, or kinematic (driven by position or by velocity). */
 export type BodyType = 'dynamic' | 'fixed' | 'kinematicPosition' | 'kinematicVelocity';
 
@@ -753,6 +756,13 @@ export class PhysicsBody {
   /** True when the last step's CCD pass checked this body: CCD is on and it moved further than it is thick. */
   get ccdActive(): boolean {
     return this.world().isCcdActive(this.row);
+  }
+  /** Whether the body may fall asleep (default true, the `canSleep` option). A body that may not keeps what it touches awake. */
+  get canSleep(): boolean {
+    return (this.columns.flags[this.row]! & CAN_SLEEP) !== 0;
+  }
+  set canSleep(value: boolean) {
+    this.world().setCanSleep(this.row, value);
   }
   /** False takes the body out of the world: it keeps its pose and speed, touches nothing and its joints rest. */
   get enabled(): boolean {

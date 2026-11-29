@@ -278,9 +278,11 @@ impl World {
         0.5 * (linear.dot(linear) + local.dot(self.v(INERTIA_X, at).mul(local)) * inverse_mass)
     }
 
-    /// Runs a body's sleep timer over `dt`, and says whether the body is ready.
+    /// Runs a body's sleep timer over `dt`, and says whether the body is ready. A body asked to sleep (`request_sleep`) is ready
+    /// whatever its energy, as the request says: what a step lands on it before its island is judged (an impulse given without
+    /// waking it, such as a vehicle's suspension) would otherwise overrule the request at every step (KB-PHYS-VEHICLESLEEP1).
     fn tick(&mut self, at: usize, dt: f32) -> bool {
-        let energy = self.energy(at);
+        let energy = if self.flags(at) & ASKED_TO_SLEEP != 0 { 0.0 } else { self.energy(at) };
         let (limit, after) = (self.s(SLEEP_LIMIT, at), self.s(SLEEP_AFTER, at));
         let threshold = if limit > 0.0 { limit } else { self.header().sleep_energy };
         let window = if after > 0.0 { after } else { self.header().sleep_time };

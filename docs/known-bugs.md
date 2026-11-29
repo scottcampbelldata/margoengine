@@ -6,7 +6,7 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
-### Open 2026-11-29: a parked vehicle's chassis never falls asleep, so a parked car costs four casts a step forever (KB-PHYS-VEHICLESLEEP1, physics)
+### Fixed 2026-11-29: a parked vehicle's chassis never fell asleep, so a parked car costs four casts a step forever (KB-PHYS-VEHICLESLEEP1, physics)
 
 - **Repro:** `Vehicle.car` on a fixed road, no input, 1,200 steps: `chassis.sleeping` stays false, and
   `chassis.sleep()` is refused at the next step; `vehicle.counts` reads 4 casts every step. The chassis does not move
@@ -17,7 +17,16 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   the default sleep threshold of 0.0002 J/kg, so the island never sleeps. The fix belongs where the support is made: the
   vehicle knows the chassis's mean speed over the step (zero when parked) and should let an idle, grounded, still
   chassis sleep, or the kernel should judge a body by its mean speed over the step. Found while adding
-  `vehicle.counts` (DYN-04 point 6, `packages/physics/tests/vehicle-work.test.js`).
+  `vehicle.counts` (DYN-04 point 6, `packages/physics/tests/vehicle-work.test.js`). A second cause kept even
+  `chassis.sleep()` from working: the kernel judged a body asked to sleep by its energy after the step's impulses had
+  landed, so the suspension's push overruled the request at every step.
+- **Fix:** the kernel takes a body asked to sleep as ready whatever its energy (`tick`, kernel/src/island.rs), as
+  `request_sleep` says; and the vehicle asks once when its chassis has stood parked for its `sleepTime`: no drive, every
+  wheel on fixed ground and not turning, and the chassis's mean motion over the last step, read from its two poses,
+  under its `sleepThreshold` (`Vehicle.parked`). Brake and steering leave it asleep; drive wakes it. The still time is
+  in the motion state, so a replay sleeps at the same step. Regression: `vehicle-work.test.js` "a parked car falls
+  asleep where it stands" and "a chassis asked to sleep goes at the next step", and kernel `tests/sleep.rs`
+  `a_sleep_request_holds_against_an_impulse_landed_without_waking`.
 
 ### Open 2026-11-29: Seed-san falls more in the middle push band since the hip-joint step fix (KB-RAGDOLL-SEEDSANMID1, ragdoll)
 

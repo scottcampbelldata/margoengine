@@ -510,6 +510,8 @@ export class Vehicle implements PhysicsAttachment {
   private readonly groundReaction: boolean;
   private disposed = false;
   private lastStep = 0;
+  /** Seconds the chassis has stood parked (`parked`), kept in the motion state so a replay sleeps at the same step. */
+  private still = 0;
   private readonly work = { casts: 0, tyreEvaluations: 0 };
   private readonly position = [0, 0, 0];
   private readonly quaternion = [0, 0, 0, 1];
@@ -853,7 +855,7 @@ export class Vehicle implements PhysicsAttachment {
 
   /** Number of f64 words needed to retain the attachment's controls, wheel spin and drivetrain. */
   get motionStateWords(): number {
-    return 3 + 2 * this.wheels.length + (this.drivetrain ? 7 : 0);
+    return 4 + 2 * this.wheels.length + (this.drivetrain ? 7 : 0);
   }
 
   /** Copies the physical running state into a caller-owned buffer for a world snapshot. */
@@ -868,7 +870,8 @@ export class Vehicle implements PhysicsAttachment {
       output[at++] = wheel.omega;
       output[at++] = wheel.rotation;
     }
-    this.drivetrain?.writeMotionState(output.subarray(at));
+    this.drivetrain?.writeMotionState(output.subarray(at, output.length - 1));
+    output[output.length - 1] = this.still;
   }
 
   /** Restores an attachment buffer written by writeMotionState for this vehicle configuration. */
@@ -883,7 +886,8 @@ export class Vehicle implements PhysicsAttachment {
       wheel.omega = source[at++]!;
       wheel.rotation = source[at++]!;
     }
-    this.drivetrain?.readMotionState(source.subarray(at));
+    this.drivetrain?.readMotionState(source.subarray(at, source.length - 1));
+    this.still = source[source.length - 1]!;
   }
 
   /** Current traction bound and sinkage from the last contact of the specified wheel. */
@@ -925,16 +929,58 @@ export class Vehicle implements PhysicsAttachment {
     return { position, quaternion };
   }
 
+  /**
+   * True once, when the chassis has stood parked for its `sleepTime`: no drive, every wheel on fixed ground, the wheels not
+   * turning and the chassis's mean motion over the last step (`previous` seconds, from its two poses) under its
+   * `sleepThreshold`. The kernel cannot see this itself: the suspension pushes once a step and gravity acts in every substep, so
+   * a chassis held still ends each step moving at 7/16 g dt (KB-PHYS-VEHICLESLEEP1). Asked once, the chassis sleeps with its
+   * island, and the request holds until it does or something wakes it.
+   */
+  private parked(previous: number, dt: number): boolean {
+    const chassis = this.chassis,
+      threshold = chassis.sleepThreshold;
+    let still =
+      previous > 0 &&
+      chassis.canSleep &&
+      this.engineForce === 0 &&
+      this.wheels.every(
+        (w) =>
+          w.contact &&
+          w.torque === 0 &&
+          w.ground?.body.type === 'fixed' &&
+          0.5 * (w.omega * w.radius) * (w.omega * w.radius) <= threshold,
+      );
+    if (still) {
+      const p = chassis.pose,
+        v = poseVelocity(chassis, chassis.worldCenterOfMass, previous),
+        turn = multiply([p[10]!, p[11]!, p[12]!, p[13]!], conjugate([p[3]!, p[4]!, p[5]!, p[6]!])),
+        k = (turn[3] < 0 ? -2 : 2) / previous,
+        local = rotate(conjugate(multiply(chassis.rotation, chassis.inertiaFrame)), [turn[0] * k, turn[1] * k, turn[2] * k]),
+        inertia = chassis.principalInertia,
+        energy =
+          0.5 * dot(v, v) +
+          (0.5 * (inertia[0] * local[0] * local[0] + inertia[1] * local[1] * local[1] + inertia[2] * local[2] * local[2])) / chassis.mass;
+      still = energy <= threshold;
+    }
+    const was = this.still;
+    this.still = still ? was + dt : 0;
+    return was < chassis.sleepTime && this.still >= chassis.sleepTime;
+  }
+
   /** @internal casts the wheels and applies suspension, drive, brake and grip; called by the world before each step. */
   beforeStep(dt: number): void {
     this.work.casts = this.work.tyreEvaluations = 0;
     if (this.disposed || !this.chassis.valid) return;
+    const chassis = this.chassis,
+      previous = this.lastStep;
     this.lastStep = dt;
-    const chassis = this.chassis;
     if (chassis.sleeping) {
-      if (this.engineForce === 0 && this.brake === 0) return;
+      // A parked car sleeps through brake and steering; drive, or the road it stood on going, wakes it.
+      for (const wheel of this.wheels) wheel.steering = wheel.steer ? this.steering : 0;
+      if (this.engineForce === 0 && this.wheels.every((wheel) => !wheel.ground || wheel.ground.valid)) return;
       chassis.wakeUp();
-    }
+      this.still = 0;
+    } else if (this.parked(previous, dt)) chassis.sleep();
     const position = chassis.position,
       rotation = chassis.rotation,
       velocity = chassis.linearVelocity,

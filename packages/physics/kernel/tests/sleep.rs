@@ -464,6 +464,18 @@ fn a_sleep_request_takes_a_body_down_with_its_island() {
 }
 
 #[test]
+fn a_sleep_request_holds_against_an_impulse_landed_without_waking() {
+    // A vehicle pushes its chassis with impulses that do not wake it; the request must still put it down (KB-PHYS-VEHICLESLEEP1).
+    let mut w = free_world(2);
+    let body = ball(&mut w, DYNAMIC, 0.0);
+    w.request_sleep(body);
+    w.set_v(IMPULSE_X, body as usize, v3(0.0, 3.0, 0.0));
+    w.step(DT);
+    assert!(asleep(&w, body));
+    assert_eq!(w.v(LINEAR_X, body as usize), v3(0.0, 0.0, 0.0));
+}
+
+#[test]
 fn sleepers_in_a_random_churn_keep_every_list_true() {
     let run = |bodies: u32, colliders: u32| {
         let mut w = World::new(bodies, colliders).unwrap();
