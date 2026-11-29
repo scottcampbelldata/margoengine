@@ -838,6 +838,26 @@ for (let i = 1; i <= 600; i++) {
 console.log(Math.abs(box.position[0] - deck.position[0]) < 0.001); // true: it rides as it would at home
 ```
 
+`recenter` does the following for you: at the start of each step, when the middle of the box round the awake moving bodies
+is more than `radius` metres (16) from the zero along an axis, the zero moves along it by whole `grain`s (8 m, a power of
+two, so the shift is exact), firing `'originshift'`. Off by default, so a world steps exactly as before. Follow one body
+with `physics.recenter = {follow: ship}`, or set `radius` and `grain`:
+
+```js
+import {Physics} from 'margoengine/physics';
+
+await Physics.load();
+const physics = new Physics(null, {origin: [100_000, 0, 0], recenter: true});
+const deck = physics.addBody(null, {type: 'kinematicPosition', position: [100_000, 0, 0], colliders: {shape: 'box', halfExtents: [6, 0.25, 4], friction: 0.5}});
+const box = physics.addBody(null, {position: [100_000, 0.5, 0], linearVelocity: [17, 0, 0], colliders: {shape: 'box', halfExtents: [0.25, 0.25, 0.25], friction: 0.5}});
+for (let i = 1; i <= 600; i++) {
+  deck.setNextPosition([100_000 + (17 * i) / 60, 0, 0]);
+  deck.setNextVelocity([17, 0, 0], [0, 0, 0]);
+  physics.step();
+}
+console.log(physics.origin[0] % 8 === 0, Math.abs(box.position[0] - deck.position[0]) < 0.001); // true true
+```
+
 - Raw kernel columns (`physics.kernel.columns.positionX`) are frame local: add `physics.origin` (or read through
   `physics.kernel.scene(x, y, z)`). A shift inside a step (a contact filter or modifier) or while `stepAsync` runs throws
   `state`.

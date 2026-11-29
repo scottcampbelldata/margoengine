@@ -159,6 +159,39 @@ export interface PhysicsOptions {
    * {@link Physics.shiftOrigin}.
    */
   origin?: Vec3;
+  /**
+   * Keeps the world's zero under the scene (default false): at the start of each step, when the point followed is more than
+   * `radius` metres from the zero along an axis, the zero moves along it by whole `grain`s toward the point, an exact shift
+   * (KB-PHYS-POSEROUND1). `true` follows the middle of the box round the awake moving bodies with a radius of 16 m and a
+   * grain of 8 m. Each move fires `'originshift'`. Off by default, so a world steps exactly as it did before the floating
+   * origin. {@link Physics.recenter} reads and changes it later, for example to follow one body (`{follow: ship}`).
+   */
+  recenter?: boolean | RecenterOptions;
+}
+
+/** {@link PhysicsOptions.recenter}: what the world's zero follows, and how. */
+export interface RecenterOptions {
+  /** The body the zero follows (default: the middle of the box round the awake moving bodies). */
+  follow?: PhysicsBody;
+  /** How far the point may stray from the zero along an axis before it moves, in metres (default 16; at least `grain`). */
+  radius?: number;
+  /** The step the zero moves by, in metres: a power of two (default 8), so every shift is exact. */
+  grain?: number;
+}
+
+/** {@link PhysicsOptions.recenter} checked and filled in; null when off. */
+function recenterOf(
+  option: PhysicsOptions['recenter'],
+): { follow: PhysicsBody | null; radius: number; grain: number } | null {
+  if (option === undefined || option === false) return null;
+  const { follow = null, radius = 16, grain = 8 } = option === true ? {} : option;
+  if (!(grain > 0 && Number.isFinite(grain) && 2 ** Math.round(Math.log2(grain)) === grain))
+    throw bodyInput(`A recenter grain is a power of two of metres, such as 8 (got ${grain}); pass one.`);
+  if (!(radius >= grain && Number.isFinite(radius)))
+    throw bodyInput(`A recenter radius is at least its grain of ${grain} m (got ${radius}); pass a larger one.`);
+  if (follow !== null && !(follow instanceof PhysicsBody))
+    throw bodyInput('recenter.follow is a body of this world; pass one physics.addBody returned, or leave it out.');
+  return { follow, radius, grain };
 }
 
 /** One contact point of a pair shown to the modifier: where it presses on each body, and how far apart the surfaces are. */
@@ -703,6 +736,8 @@ export class Physics implements EnginePlugin, BodyOwner {
   private dispatching = false;
   /** Set once a world's `RigidSolver` steps this Physics (it reads {@link Physics.statefulAttachments}). */
   private worldStepped = false;
+  /** {@link PhysicsOptions.recenter}, resolved: null when off. */
+  private recentering: { follow: PhysicsBody | null; radius: number; grain: number } | null = null;
 
   /**
    * The build of the solver this package carries: the hash of the kernel's source its Wasm was made from, 64 hex digits, the same in
@@ -760,6 +795,7 @@ export class Physics implements EnginePlugin, BodyOwner {
       checkVec(options.origin, 'Origin');
       this.world.shiftOrigin(options.origin);
     }
+    this.recentering = recenterOf(options.recenter);
     const filter = options.contactFilter,
       sensorFilter = options.intersectionFilter;
     if (filter || sensorFilter)
@@ -1046,6 +1082,7 @@ export class Physics implements EnginePlugin, BodyOwner {
   step(): void {
     const kernel = this.kernel,
       dt = this.fixedTimestep;
+    if (this.recentering) this.recenterStep(this.recentering);
     this.emit('beforestep', dt);
     if (this.disposed) return;
     this.followers.forEach(this.followMesh);
@@ -1085,6 +1122,7 @@ export class Physics implements EnginePlugin, BodyOwner {
     this.live();
     const kernel = this.kernel,
       dt = this.fixedTimestep;
+    if (this.recentering) this.recenterStep(this.recentering);
     this.emit('beforestep', dt);
     if (this.disposed) return;
     this.followers.forEach(this.followMesh);
@@ -1097,6 +1135,68 @@ export class Physics implements EnginePlugin, BodyOwner {
     this.reportQuarantine();
     this.emit('afterstep', dt);
     this.attachments.forEach(this.attachmentAfter);
+  }
+  /**
+   * {@link PhysicsOptions.recenter} as it stands (false when off). Set it to turn it on or off, or to follow a body:
+   * `physics.recenter = {follow: ship}`.
+   * @throws MargoError (code `unsupported`) for a grain that is not a power of two, a radius under the grain, a `follow` that
+   * is not a body, or on a Physics stepped by a physics world.
+   */
+  get recenter(): false | { follow: PhysicsBody | null; radius: number; grain: number } {
+    return this.recentering ? { ...this.recentering } : false;
+  }
+  set recenter(option: boolean | RecenterOptions) {
+    const resolved = recenterOf(option);
+    if (resolved && this.worldStepped)
+      throw bodyInput(
+        'A Physics stepped by a physics world cannot recenter yet (KB-PHYS-POSEROUND1 stage 5); leave recenter off.',
+      );
+    this.recentering = resolved;
+  }
+  /** Moves the zero by whole grains toward the point followed, along each axis it strayed more than the radius on. */
+  private recenterStep({ follow, radius, grain }: { follow: PhysicsBody | null; radius: number; grain: number }): void {
+    const kernel = this.kernel,
+      c = kernel.columns,
+      // Frame local: the point's offset from the zero.
+      away: [number, number, number] = [0, 0, 0];
+    if (follow) {
+      if (!follow.valid) return;
+      away[0] = c.positionX[follow.row]!;
+      away[1] = c.positionY[follow.row]!;
+      away[2] = c.positionZ[follow.row]!;
+    } else {
+      const count = kernel.awakeCount,
+        { awake, positionX, positionY, positionZ } = c;
+      if (count === 0) return;
+      let lx = Infinity,
+        ly = Infinity,
+        lz = Infinity,
+        hx = -Infinity,
+        hy = -Infinity,
+        hz = -Infinity;
+      for (let i = 0; i < count; i++) {
+        const row = awake[i]!,
+          x = positionX[row]!,
+          y = positionY[row]!,
+          z = positionZ[row]!;
+        if (x < lx) lx = x;
+        if (x > hx) hx = x;
+        if (y < ly) ly = y;
+        if (y > hy) hy = y;
+        if (z < lz) lz = z;
+        if (z > hz) hz = z;
+      }
+      away[0] = (lx + hx) / 2;
+      away[1] = (ly + hy) / 2;
+      away[2] = (lz + hz) / 2;
+    }
+    let moved = false;
+    for (let k = 0; k < 3; k++) {
+      const d = away[k]!;
+      away[k] = Math.abs(d) > radius && Number.isFinite(d) ? Math.round(d / grain) * grain : 0;
+      if (away[k] !== 0) moved = true;
+    }
+    if (moved) this.shiftOrigin(away);
   }
   private readonly attachmentAfter = (attachment: PhysicsAttachment): void =>
     attachment.afterStep?.(this.fixedTimestep);
@@ -1616,6 +1716,10 @@ export class Physics implements EnginePlugin, BodyOwner {
    * `RigidSolver` keeps their words with the kernel's in a world's snapshots.
    */
   statefulAttachments(): readonly PhysicsAttachment[] {
+    if (this.recentering)
+      throw bodyInput(
+        'A Physics with recenter cannot be stepped by a physics world yet (KB-PHYS-POSEROUND1 stage 5); turn recenter off first.',
+      );
     this.worldStepped = true;
     const out: PhysicsAttachment[] = [];
     for (const attachment of this.attachments)

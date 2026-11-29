@@ -1505,6 +1505,12 @@ class Physics implements EnginePlugin, BodyOwner {
     }): Promise<this>;
     endThreads(): this;
     stepAsync(): Promise<void>;
+    get recenter(): false | {
+        follow: PhysicsBody | null;
+        radius: number;
+        grain: number;
+    };
+    set recenter(option: boolean | RecenterOptions);
     detectCollisions(): void;
     get quarantined(): readonly PhysicsBody[];
     sync(alpha?: number): void;
@@ -1989,6 +1995,7 @@ interface PhysicsOptions {
     lengthUnit?: number;
     fidelity?: 'standard' | 'high';
     origin?: Vec3;
+    recenter?: boolean | RecenterOptions;
 }
 
 interface PhysicsRaycastOptions extends QueryFilter {
@@ -2054,6 +2061,12 @@ interface RaycastHit {
     normal: [number, number, number];
     readonly featureType?: FeatureType;
     readonly featureId?: number | undefined;
+}
+
+interface RecenterOptions {
+    follow?: PhysicsBody;
+    radius?: number;
+    grain?: number;
 }
 
 interface Region {

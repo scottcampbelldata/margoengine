@@ -8814,8 +8814,13 @@ The low camera check isolates the original band mechanism. The original film sti
   at home once the origin follows it": with the zero following the deck by 8 m grains the box falls back the same bits from
   0, 1 km and 100 km, under 2.5 mm in the minute, where it falls back over 0.3 m from 1 km without; and
   `packages/physics/tests/origin-attachments.test.js` (a character controller, a ray-cast car and a pulley across shifts).
+- **Stage 4 (`recenter`, 2026-11-29):** `PhysicsOptions.recenter` (and `physics.recenter`) moves the zero at the start
+  of each step by whole 8 m grains when the middle of the awake moving bodies, or one body followed, strays past 16 m; off
+  by default. `packages/physics/tests/origin-recenter.test.js`: with it on, the deck repro slips the same bits from 0, 1 km
+  and 100 km with no shift written by hand.
 - **Still:** a scene wider than the distance it keeps from its zero keeps its far parts' slop band (docs/limits.md,
-  floating origin), and the zero follows only when told until `recenter` lands.
+  floating origin). `recenter` stays off by default: turning it on moves the replay goldens of every scene it shifts, which
+  is Scott's call.
 - **For B-02 (the 64-bit build):** compensated summation was refused here because removing the rounding deadband let
   resting bodies' residual speeds move them, and the 210-cube pyramid slept at step 420 where it sleeps by 300. A 64-bit
   world removes the same deadband, so the same late sleep is likely to come back there: run
