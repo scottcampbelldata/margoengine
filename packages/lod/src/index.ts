@@ -26,6 +26,7 @@ export {
   frameMatrix,
   bakeShader,
   leafShade,
+  cubicWeights,
   imposterShader,
   type ImposterData,
   type ImposterFramesOptions,

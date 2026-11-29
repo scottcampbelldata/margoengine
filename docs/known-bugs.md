@@ -277,23 +277,49 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   Regression: `packages/fbx/test/layers-option.test.js` "colour layers are data unless vertexColors asks them to tint
   the base colour", `packages/exporters/tests/gltf-entry.test.js` "vertexColors 'data' ...".
 
-### Open 2026-11-29: the black alder's octahedral far ring misses the near tree's own 45 degree change by a hair (KB-LOD-OCTFOLIAGE1, lod, procedural)
+### Open 2026-11-29: the black alder's octahedral far ring reads dark under an overhead sun (KB-LOD-OCTFOLIAGE1, lod, procedural)
 
-- **Repro:** `node --test packages/procedural/test/broadleaf-octahedral.test.js`, the black alder seed 1 case: the foliage
-  atlas at lod's defaults (22 hemi-octahedral frames of 64 texels, 4 samples, 4 parallax steps) drawn one texel a pixel
-  (100 cells over 100 R / 64) against the near tree. Worst coverage of 24 views 4.83 percent against the near tree's own
-  4.80 (seeds 2 and 3: 5.08 against 4.13, 4.75 against 4.25); under an overhead sun 13.7 against 13.2 (seed 3: 12.3
-  against 9.6; seed 2 passes, 9.7 against 16.7). The colour unlit and the side and low suns pass on all three with wide
-  margins (20 to 34 against 137 to 204), and the English oak passes everything on all three seeds. The test holds the
-  measured worst (4.84, 13.8) as its ceiling until this is fixed; the crossed boards it replaced read 20 to 34 overhead.
-- **Cause, as far as measured:** not the atlas density: 28 frames give 4.39, 4.45 and 4.24 coverage, 32 give 4.75, 5.56
-  and 4.68, so the error does not fall with more views; 80 texel frames move it with the measure's own scale. The alder's
-  crown is thinner and more see-through than the oak's, so the coverage between the three blended views differs more
-  where the parallax steps land on different leaves. Overhead, the two-moment lobe reads about 4 percent dark on every
-  tree (mean 0.95 to 0.96 of the near tree), the share of a Gaussian n . l that the bounded n_y distribution of a sparse
-  crown does not follow.
-- **Not tried yet:** a depth-weighted view blend (each view weighted by how close its surface lies to the others'), and
-  storing E[max(0, n_y)] as a third moment for a high sun.
+- **Repro:** `node --test packages/procedural/test/broadleaf-octahedral.test.js` with the measure run on black alder seed 3:
+  the foliage atlas at lod's defaults (22 hemi-octahedral frames of 64 texels, 4 samples, 4 parallax steps) drawn one
+  texel a pixel (100 cells over 100 R / 64) against the near tree. Under an overhead sun the worst luminance of 24 views
+  is 11.40 percent against the near tree's own 9.62 (seed 1: 12.31 against 13.16, seed 2: 9.24 against 16.69, both
+  pass). The colour unlit and the side and low suns pass on all three with wide margins, and the English oak passes
+  everything. The seed 1 case keeps 13.8 as its overhead ceiling until this is fixed; the crossed boards it replaced
+  read 20 to 34 overhead.
+- **Cause, as far as measured:** the two-moment lobe reads about 3 to 4 percent dark overhead on every tree (mean 0.96
+  to 0.97 of the near tree), the share of a Gaussian n . l that the bounded n_y distribution of a sparse crown does
+  not follow.
+- **Not tried yet:** storing E[max(0, n_y)] as a third moment for a high sun.
+- **Fixed 2026-11-29, the coverage half:** seed 1 read 4.83 against its own 4.80 (seeds 2 and 3: 5.08 against 4.13,
+  4.75 against 4.25; with leaves at their measured size, KB-PROCEDURAL-OAKBLOB1, 5.43 against 5.10), every view under
+  the near. Two defects in lod's foliage bake and draw. A texel with no covered subsample held the centre plane's depth
+  (0), so a parallax step that began on a hole never moved and one that began on a lone leaf jumped to a hole and
+  back: the three views disagreed on every loose leaf of a see-through crown (the oak's closed crown barely shows it).
+  And coverage was read bilinear over texels that are already box means of their 4 by 4 subsamples, which spread the
+  crown a texel past its outline (inside the outline the views lost 0.7 to 2.9 while the total held). Now
+  `resolveCode` gives an empty texel the mean depth of its 8 neighbours' covered subsamples (one ring of pull-push
+  filling; Gortler et al., "The Lumigraph", SIGGRAPH 1996) and `imposterShader` reads a soft bake's coverage
+  Catmull-Rom (`lod_cover`, `cubicWeights`; Keys, "Cubic Convolution Interpolation for Digital Image Processing", IEEE
+  TASSP 29(6), 1981), taps inside the view's tile. Black alder 2.38, 1.71 and 1.89 (own 4.80, 4.13, 4.25; 2.23 with
+  the measured leaves); English oak 0.79 (own 5.58, was 0.90). Ruled out on the way (measured leaves): view-weight
+  sharpening (w^2, w^4: 5.39, 5.65), parallax step counts (0, 1, 4, 8: 5.59, 6.07, 5.43, 5.52), frame counts (26, 28,
+  32: 5.33, 4.60, 5.16), renormalising the blend, nearest alpha (5.24), and a depth-weighted view blend (Buehler et al.
+  2001: 4.05, by adding area the near tree does not have). The coverage ceiling (4.84) is gone; the test's bar is the
+  near tree's own change, all three alder seeds are cases, and a guard holds that the measure fails the old draw.
+  Regression: `packages/procedural/test/broadleaf-octahedral.test.js` (black alder seeds 1 to 3 and the guard),
+  `packages/lod/test/lod.test.js` (the resolve's hole fill, `cubicWeights` and the draw's cubic coverage).
+- **Also open:** a binary bake (`samples: 1`, no resolve pass) has the same centre-plane holes under its one parallax
+  step; not measured yet (KB-LOD-BINARYHOLES1 below).
+
+### Open 2026-11-29: a binary imposter bake keeps the centre plane's depth in its holes (KB-LOD-BINARYHOLES1, lod)
+
+- **Repro:** `Imposter.bake(engine, parts, {samples: 1})`: views render straight into the atlas with no resolve pass, so
+  a texel no surface covers keeps the clear depth, the centre plane, as the soft bake's holes did before
+  KB-LOD-OCTFOLIAGE1. The draw's parallax step that begins on such a texel beside a leaf does not move.
+- **Cause:** the hole depth fill lives in `resolveCode`, which a binary bake does not run. Not measured: binary bakes
+  draw with one parallax step and a hard 0.5 coverage cut, so the effect is likely smaller; a fix is a depth fill pass
+  over the atlas after the views (or a resolve pass at one sample), with a test on a two-card bake whose hole beside a
+  card holds that card's depth.
 
 ### Open 2026-11-29: a GPUFlock fish school does not take up milling as it grows (KB-FLOCK-FISHMILL1, LIFE-04, vfx/flocking)
 

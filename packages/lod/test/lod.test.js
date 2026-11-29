@@ -19,6 +19,8 @@ import {
   frameMatrix,
   bakeShader,
   leafShade,
+  cubicWeights,
+  imposterShader,
 } from "../dist/index.js";
 import { optionalGPU } from "../../../tests/support/optional-gpu.js";
 
@@ -873,6 +875,13 @@ test("mock GPU: a foliage bake renders each view 4 times larger, resolves it wit
       /z\/k/,
       "the resolve keeps the mean depth",
     );
+    // KB-LOD-OCTFOLIAGE1: an empty texel's depth was the centre plane's (0), so a parallax step beside a lone leaf
+    // jumped back to the centre; it now takes its 8 neighbours' covered subsamples' mean depth.
+    assert.match(
+      resolver.vertex.module.code,
+      /if\(k<0\.5\)\{[\s\S]*?zs\+=textureLoad\(normal,t,0\)\.z;ks\+=1\.0;[\s\S]*?out\.normal=vec4f\(0\.0,0\.0,zs\/max\(ks,1\.0\),0\.0\)/,
+      "an empty texel takes its neighbours' mean depth",
+    );
     const look = new Float32Array(imposter.uniform.data, 32, 4);
     assert.deepEqual(
       [...look],
@@ -961,4 +970,29 @@ test("leafShade: the clamped cosine for one normal, the two moments for a spread
   // where a Lambert of the mean direction reads 0.71.
   const half = leafShade([0.5, 0.5, 0], 0.5, [0, 1, 0]);
   assert.ok(Math.abs(half - 0.5) < 0.05, `two-direction lobe ${half}`);
+});
+
+test("cubicWeights: Catmull-Rom interpolates and adds no blur; a soft imposter's coverage reads it", () => {
+  for (const t of [0, 0.1, 0.25, 0.5, 0.75, 0.9]) {
+    const w = cubicWeights(t),
+      sum = w.reduce((a, b) => a + b, 0),
+      first = w.reduce((a, b, i) => a + b * (i - 1 - t), 0),
+      second = w.reduce((a, b, i) => a + b * (i - 1 - t) ** 2, 0);
+    assert.ok(Math.abs(sum - 1) < 1e-12, `weights sum to 1 at ${t}`);
+    assert.ok(Math.abs(first) < 1e-12, `a line is reproduced at ${t}`);
+    assert.ok(Math.abs(second) < 1e-12, `no second moment (no blur) at ${t}`);
+  }
+  assert.deepEqual(cubicWeights(0).map((w) => w + 0), [0, 1, 0, 0], "interpolating");
+  // KB-LOD-OCTFOLIAGE1: the bilinear tent over texels that are box means already spread a soft bake's crown a texel
+  // past its outline; its coverage is the Catmull-Rom alpha, colour and depth keep the bilinear sample.
+  assert.match(
+    imposterShader,
+    /let coverage=select\([^;]*,cover,soft\);/,
+    "a soft bake's coverage is the cubic one",
+  );
+  assert.match(
+    imposterShader,
+    /cover\+=weights\[k\]\*cv;/,
+    "each view adds its weighted cubic coverage",
+  );
 });

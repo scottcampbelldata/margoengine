@@ -8,14 +8,16 @@
 // turned to the view that sees it, the normal map applied), resolved as lod's `resolveCode` does with `foliage`: alpha
 // the covered share (8 bits), the albedo premultiplied by it, the covered subsamples' mean depth (radius units), their
 // mean normal kept as its direction and its length r (the spread, 31 steps) and their mean n_y^2 (8 bits). An empty
-// texel holds a zero normal. A view is baked the first time a draw reads it.
+// texel holds a zero normal and, with `dilate` (default, as lod resolves), the mean depth of the covered subsamples of
+// the 8 texels around it (0 when none is). A view is baked the first time a draw reads it.
 //
 // `octahedralView` draws the atlas as lod's `imposterShader` does, seen from far away (an orthographic eye): the three
 // views around the eye's direction with the vertex stage's barycentric weights; each pixel's ray reprojected onto each
 // view's plane through the centre with `steps` parallax steps on that view's depth; alpha and albedo bilinear on level
 // 0; depth, normal and n_y^2 at the nearest texel, the normal and n_y^2 weighted by that texel's own alpha (so an empty
-// texel adds nothing), the depth by the bilinear alpha. The summed alpha is the coverage for a soft bake (2 alpha - 0.5
-// for a binary one), drawn as alpha to coverage on n by n samples a pixel with crown-view's ordered thresholds. With a
+// texel adds nothing), the depth by the bilinear alpha. A soft bake's coverage is the views' alpha read Catmull-Rom
+// (lod's `lod_cover`, `cubicWeights`; `coverage: 'bilinear'` reads the summed bilinear alpha as before), a binary
+// bake's 2 alpha - 0.5, drawn as alpha to coverage on n by n samples a pixel with crown-view's ordered thresholds. With a
 // sun the albedo takes lod's `lod_leaf` (`leafShade`), or with `lambert` max(0, n . l) of the blended direction; with
 // `occlude` crown-view's occlusion term at the reconstructed depth.
 import { surfaceView } from "./lit-view.js";
@@ -79,6 +81,7 @@ export function octahedralAtlas(
     hemisphere = true,
     center,
     radius,
+    dilate = true,
   },
 ) {
   const decode = hemisphere ? hemiDecode : octDecode;
@@ -97,6 +100,7 @@ export function octahedralAtlas(
       lum = new Float32Array(fs * fs),
       normal = new Float32Array(fs * fs * 3),
       depth = new Float32Array(fs * fs),
+      count = new Uint16Array(fs * fs),
       second = new Float32Array(fs * fs);
     for (let y = 0; y < fs; y++)
       for (let x = 0; x < fs; x++) {
@@ -121,6 +125,7 @@ export function octahedralAtlas(
           }
         const t = y * fs + x;
         if (!covered) continue;
+        count[t] = covered;
         alpha[t] = Math.round((covered / (s * s)) * 255) / 255;
         lum[t] = (l / (s * s)) * (alpha[t] / (covered / (s * s)));
         depth[t] = z / covered / radius;
@@ -130,6 +135,25 @@ export function octahedralAtlas(
           t * 3,
         );
       }
+    // lod's resolve: an empty texel takes its 8 neighbours' covered subsamples' mean depth.
+    if (dilate) {
+      const own = Float32Array.from(depth);
+      for (let y = 0; y < fs; y++)
+        for (let x = 0; x < fs; x++) {
+          if (count[y * fs + x]) continue;
+          let z = 0,
+            k = 0;
+          for (let dy = -1; dy <= 1; dy++)
+            for (let dx = -1; dx <= 1; dx++) {
+              const X = x + dx,
+                Y = y + dy;
+              if (X < 0 || Y < 0 || X >= fs || Y >= fs) continue;
+              z += own[Y * fs + X] * count[Y * fs + X];
+              k += count[Y * fs + X];
+            }
+          if (k) depth[y * fs + x] = z / k;
+        }
+    }
     const out = { alpha, lum, normal, depth, second };
     tiles.set(key, out);
     return out;
@@ -175,6 +199,7 @@ export function octahedralView(atlas, az, el, extent, cy, options = {}) {
       radius: crownRadius = extent,
       steps = 4,
       lambert = false,
+      coverage: read = "cubic",
     } = options,
     soft = options.soft ?? atlas.samples > 1,
     d = [
@@ -245,7 +270,34 @@ export function octahedralView(atlas, az, el, extent, cy, options = {}) {
         (1 - ay) * ((1 - ax) * at(x0, y0) + ax * at(x0 + 1, y0)) +
         ay * ((1 - ax) * at(x0, y0 + 1) + ax * at(x0 + 1, y0 + 1))
       );
+    },
+    // lod's cubicWeights and lod_cover: Catmull-Rom over the 4 by 4 texels around, taps inside the tile, clamped 0..1.
+    cubic = (t) => [
+      (((-t + 2) * t - 1) * t) / 2,
+      ((3 * t - 5) * t * t + 2) / 2,
+      (((-3 * t + 4) * t + 1) * t) / 2,
+      ((t - 1) * t * t) / 2,
+    ],
+    catmullRom = (arr, cc) => {
+      const fx = cc[0] * fs - 0.5,
+        fy = cc[1] * fs - 0.5,
+        x0 = Math.floor(fx),
+        y0 = Math.floor(fy),
+        wx = cubic(fx - x0),
+        wy = cubic(fy - y0);
+      let sum = 0;
+      for (let j = 0; j < 4; j++)
+        for (let i = 0; i < 4; i++)
+          sum +=
+            wy[j] *
+            wx[i] *
+            arr[
+              clamp(y0 - 1 + j, 0, fs - 1) * fs + clamp(x0 - 1 + i, 0, fs - 1)
+            ];
+      return clamp(sum, 0, 1);
     };
+  if (read !== "cubic" && read !== "bilinear")
+    throw new RangeError("octahedralView coverage is 'cubic' or 'bilinear'");
   for (let y = 0; y < cells; y++)
     for (let x = 0; x < cells; x++) {
       const p0 = add(
@@ -257,6 +309,7 @@ export function octahedralView(atlas, az, el, extent, cy, options = {}) {
         along = 0,
         own = 0,
         yy = 0,
+        cover = 0,
         m = [0, 0, 0];
       for (const k of prepared) {
         if (!k.data) continue;
@@ -280,6 +333,7 @@ export function octahedralView(atlas, az, el, extent, cy, options = {}) {
           weight = k.w * bilinear(k.data.alpha, at),
           texel = k.w * k.data.alpha[t];
         a += weight;
+        if (soft && read === "cubic") cover += k.w * catmullRom(k.data.alpha, at);
         l += k.w * bilinear(k.data.lum, at);
         along += (start + (k.data.depth[t] * R) / k.denom) * weight;
         own += texel;
@@ -297,7 +351,11 @@ export function octahedralView(atlas, az, el, extent, cy, options = {}) {
         yy += k.data.second[t] * texel;
       }
       if (a <= 1e-6) continue;
-      const coverage = soft ? a : clamp(2 * a - 0.5, 0, 1);
+      const coverage = soft
+        ? read === "cubic"
+          ? cover
+          : a
+        : clamp(2 * a - 0.5, 0, 1);
       let value = l / a;
       if (L)
         value *=

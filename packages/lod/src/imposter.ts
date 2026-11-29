@@ -245,8 +245,12 @@ const mipCode = `struct Out {@builtin(position) clip:vec4f,@location(0) uv:vec2f
  * subsamples the normalised mean normal, the mean depth and the mean roughness and metalness steps. With `foliage` the
  * metalness slot holds the mean resultant length of the normals in 31 steps instead (Toksvig 2005), and a third
  * target (the emissive atlas, black without `emissive`) their mean n_y^2 in its alpha. A texel with no covered
- * subsample stays clear.
+ * subsample stays clear, but for its depth: the mean depth of the covered subsamples of the 8 texels around it (0
+ * when none is covered), so a parallax step that lands beside a leaf stays on that leaf's surface.
  */
+// An empty texel keeps a zero normal and spread but takes the mean depth of its neighbours' covered subsamples (one
+// ring, a pull-push fill as the Lumigraph's; Gortler et al. 1996): the draw's parallax steps read depth wherever the
+// bilinear alpha reaches, and the centre plane there sent a ray beside a lone leaf back to the centre.
 export function resolveCode(
   samples: number,
   foliage: boolean,
@@ -264,7 +268,12 @@ struct Out {@location(0) albedo:vec4f,@location(1) normal:vec4f${glow ? ",@locat
   if(a.a>0.5){let n=textureLoad(normal,t,0);let d=lod_decode(n.xy);m+=d;yy+=d.y*d.y;z+=n.z;let packed=floor(n.w/32.0);rm+=vec2f(packed,n.w-packed*32.0);k+=1.0;}
  }}
  let count=${samples * samples}.0;var out:Out;out.albedo=c/count;${glow ? `out.glow=vec4f(e/count,${foliage ? "yy/max(k,1.0)" : "c.a/count"});` : ""}
- if(k<0.5){out.normal=vec4f(0.0);return out;}
+ if(k<0.5){let side=vec2i(textureDimensions(albedo));var zs=0.0;var ks=0.0;
+  for(var dy=-1;dy<=1;dy++){for(var dx=-1;dx<=1;dx++){for(var y=0;y<${samples};y++){for(var x=0;x<${samples};x++){
+   let t=vec2i(o)+vec2i(dx*${samples}+x,dy*${samples}+y);
+   if(all(t>=vec2i(0))&&all(t<side)){if(textureLoad(albedo,t,0).a>0.5){zs+=textureLoad(normal,t,0).z;ks+=1.0;}}
+  }}}}
+  out.normal=vec4f(0.0,0.0,zs/max(ks,1.0),0.0);return out;}
  let l=length(m);let second=${foliage ? "round(clamp(l/k,0.0,1.0)*31.0)" : "round(rm.y/k)"};
  out.normal=vec4f(lod_encode(select(vec3f(0.0,1.0,0.0),m/max(l,1e-20),l>1e-6)),z/k,round(rm.x/k)*32.0+second);return out;
 }`;
@@ -1101,6 +1110,33 @@ export function leafShade(mean: Vec3, yy: number, l: Vec3): number {
 }
 const leafWGSL = `fn lod_leaf(mean:vec3f,yy:f32,l:vec3f)->f32 {let r=min(length(mean),1.0);let vy=max(yy-mean.y*mean.y,0.0);let h=max((1.0-r*r-vy)*0.5,0.0);let mu=dot(mean,l);let s=sqrt(max(vy*l.y*l.y+h*(l.x*l.x+l.z*l.z),1e-8));let z=clamp(mu/s,-8.0,8.0);return mu*0.5*(1.0+tanh(0.7978845608*(z+0.044715*z*z*z)))+s*exp(-0.5*z*z)*0.3989422804;}`;
 
+/**
+ * The four Catmull-Rom weights (Keys 1981 cubic convolution, a = -1/2) of the texels at -1, 0, 1 and 2 around a sample
+ * a fraction `t` (0 to 1) past texel 0: they sum to 1, read [0, 1, 0, 0] at t = 0 and reproduce a straight line, so
+ * the reconstruction adds no blur of its own. The JS twin of the imposter draw's soft coverage read.
+ */
+export function cubicWeights(t: number): [number, number, number, number] {
+  return [
+    (((-t + 2) * t - 1) * t) / 2,
+    ((3 * t - 5) * t * t + 2) / 2,
+    (((-3 * t + 4) * t + 1) * t) / 2,
+    ((t - 1) * t * t) / 2,
+  ];
+}
+// Keys, "Cubic Convolution Interpolation for Digital Image Processing", IEEE TASSP 29(6), 1981; Mitchell and Netravali,
+// "Reconstruction Filters in Computer Graphics", SIGGRAPH 1988 (B = 0, C = 1/2). Taps stay inside the tile's own rect
+// on that level, so no neighbouring view bleeds in.
+const coverWGSL = `fn lod_cubic(t:f32)->vec4f {return vec4f(((-t+2.0)*t-1.0)*t,(3.0*t-5.0)*t*t+2.0,((-3.0*t+4.0)*t+1.0)*t,(t-1.0)*t*t)*0.5;}
+fn lod_cover_row(y:f32,x:f32,lo:f32,hi:f32,w:vec4f,level:i32)->f32 {
+ return dot(w,vec4f(textureLoad(colorMap,vec2i(vec2f(clamp(x-1.0,lo,hi),y)),level).a,textureLoad(colorMap,vec2i(vec2f(clamp(x,lo,hi),y)),level).a,textureLoad(colorMap,vec2i(vec2f(clamp(x+1.0,lo,hi),y)),level).a,textureLoad(colorMap,vec2i(vec2f(clamp(x+2.0,lo,hi),y)),level).a));
+}
+fn lod_cover(tile:vec2f,at:vec2f,level:i32)->f32 {
+ let scale=exp2(-f32(level));let fs=atlas.grid.w*scale;let lo=tile*fs;let hi=lo+fs-1.0;
+ let f=at*vec2f(textureDimensions(colorMap,0))*scale-0.5;let b=floor(f);let wx=lod_cubic(f.x-b.x);let wy=lod_cubic(f.y-b.y);
+ let s=wy.x*lod_cover_row(clamp(b.y-1.0,lo.y,hi.y),b.x,lo.x,hi.x,wx,level)+wy.y*lod_cover_row(clamp(b.y,lo.y,hi.y),b.x,lo.x,hi.x,wx,level)
+  +wy.z*lod_cover_row(clamp(b.y+1.0,lo.y,hi.y),b.x,lo.x,hi.x,wx,level)+wy.w*lod_cover_row(clamp(b.y+2.0,lo.y,hi.y),b.x,lo.x,hi.x,wx,level);
+ return clamp(s,0.0,1.0);
+}`;
 // Octahedral view grid: Praun & Hoppe 2003, Cigolle et al. 2014 (JCGT 3(2)). Dither: interleaved gradient noise
 // (Jimenez 2014). Relight: GGX (Walter et al. 2007) + Schlick, F0 0.04 (glTF 2.0 App. B); roughness floor 0.045 is
 // the minimum perceptual roughness of the Filament design document (published engine standard).
@@ -1123,6 +1159,7 @@ struct Pixel {@location(0) color:vec4f,@builtin(frag_depth) depth:f32}
 fn lod_cell(p:vec3f,c:vec3f,r:f32,b:mat3x3f)->vec2f {let l=(p-c)/r;return vec2f(dot(l,b[0]),-dot(l,b[1]))*0.5+0.5;}
 fn srgb(c:vec3f)->vec3f {let x=clamp(c,vec3f(0.0),vec3f(1.0));return select(x*12.92,1.055*pow(x,vec3f(1.0/2.4))-0.055,x>=vec3f(0.0031308));}
 ${leafWGSL}
+${coverWGSL}
 @vertex fn vertex(@builtin(vertex_index) v:u32,@builtin(instance_index) id:u32)->Out {
  let m=instances[id].m;let c=atlas.center.xyz;let r=atlas.center.w;let n=atlas.grid.x;
  let c0=cross(m[1].xyz,m[2].xyz);let eye=transpose(mat3x3f(c0,cross(m[2].xyz,m[0].xyz),cross(m[0].xyz,m[1].xyz)))*(frame.eye.xyz-m[3].xyz)/dot(m[0].xyz,c0);
@@ -1138,7 +1175,8 @@ ${leafWGSL}
  let c=atlas.center.xyz;let r=atlas.center.w;let n=atlas.grid.x;let size=vec2f(textureDimensions(normalMap));let ray=i.p-i.eye;
  let tiles=array<vec2f,3>(i.a.xy,i.a.zw,i.b);let weights=array<f32,3>(i.w.x,i.w.y,i.w.z);let levels=f32(textureNumLevels(colorMap))-1.0;
  // Everything is blended by the view weights (no single "best" view), so nothing switches abruptly while the camera turns.
- let foliage=atlas.look.y>0.5;var acc=vec4f(0.0);var emit=vec3f(0.0);var normal=select(vec3f(0.0,1e-5,0.0),vec3f(0.0),foliage);var along=0.0;var surface=vec2f(0.0);var own=0.0;var yy=0.0;
+ let foliage=atlas.look.y>0.5;var acc=vec4f(0.0);var emit=vec3f(0.0);var normal=select(vec3f(0.0,1e-5,0.0),vec3f(0.0),foliage);var along=0.0;var surface=vec2f(0.0);var own=0.0;var yy=0.0;var cover=0.0;
+ let soft=atlas.look.x>0.5;let top=min(levels,log2(atlas.grid.w));
  for(var k=0;k<3;k++){
   // Reproject the pixel's ray onto view k's plane through the centre.
   let d=lod_tile_dir(tiles[k]/(n-1.0)*2.0-1.0,atlas.look.z>0.5);let basis=lod_basis(d);let denom=select(dot(ray,d),-0.000001,abs(dot(ray,d))<0.000001);
@@ -1158,6 +1196,9 @@ ${leafWGSL}
   // normal, and its mean n_y^2 (the emissive atlas's alpha) with it; both weighted by that texel's own alpha, so an
   // empty texel at a leaf's edge adds nothing.
   let packed=floor(nd.w/32.0);let second=nd.w-packed*32.0;let inside=f32(all(abs(cell-0.5)<vec2f(0.5)));
+  // A soft bake's coverage is read Catmull-Rom: its texels are box means already, so a bilinear tent spreads the crown.
+  if(soft&&inside>0.5){let l0=min(floor(lod),top);var cv=lod_cover(tiles[k],at,i32(l0));let t=select(0.0,fract(lod),lod<top);
+   if(t>0.0){cv=mix(cv,lod_cover(tiles[k],at,i32(l0)+1),t);}cover+=weights[k]*cv;}
   let weight=weights[k]*sample.a;acc+=weights[k]*sample;emit+=weights[k]*textureSampleLevel(glowMap,colorSampler,at,lod).rgb*inside;
   if(foliage){let t=vec2i(clamp(at*size,vec2f(0.0),size-1.0));let texel=weights[k]*textureLoad(colorMap,t,0).a*inside;normal+=lod_decode(nd.xy)*second/31.0*texel;yy+=textureLoad(glowMap,t,0).a*texel;own+=texel;}
   else{normal+=lod_decode(nd.xy)*weight;}
@@ -1166,8 +1207,8 @@ ${leafWGSL}
  }
  // Views that still disagree (silhouettes) cross-fade over alpha 0.25-0.75 instead of a hard cut at 0.5, where whole regions
  // would switch at once as the weights pass it: alpha-to-coverage under MSAA, a per-pixel dither threshold at 1x.
- // A soft bake's alpha is its coverage already.
- let alpha=acc.a;let coverage=select(clamp((alpha-0.5)/max(fwidth(alpha),0.5)+0.5,0.0,1.0),alpha,atlas.look.x>0.5);
+ // A soft bake's coverage is its own (the Catmull-Rom alpha).
+ let alpha=acc.a;let coverage=select(clamp((alpha-0.5)/max(fwidth(alpha),0.5)+0.5,0.0,1.0),cover,soft);
  if(!lod_fade_keep(i.clip.xy,instances[i.id].color.w)){discard;}
  // Alpha 0 is no surface at all, whatever a steep neighbour does to fwidth: \`along\` holds no depth there, and the pixel would land on the eye, in front of everything.
  if(alpha<=0.000001||coverage<=select(fract(52.9829189*fract(dot(i.clip.xy,vec2f(0.06711056,0.00583715)))),0.0,frame.options.y>0.5)){discard;}

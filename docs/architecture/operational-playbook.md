@@ -4253,7 +4253,11 @@ one parallax step, and stands the depth back by `r*(2/(frames-1)+4/frameSize)` s
 A `foliage` bake (2026-11-29) renders each view 4 times larger and resolves it in a full-screen pass to soft coverage, the
 mean depth, the mean normal with its length as the spread (metalness slot) and the mean n_y^2 (the emissive atlas's
 alpha, allocated full size); the draw blends the moments by each texel's own alpha, takes `parallaxSteps` depth reads per
-view and lights a two-moment lobe (`leafShade`), on hemi-octahedral views. Evidence: the CPU model of bake and draw
+view and lights a two-moment lobe (`leafShade`), on hemi-octahedral views. Since KB-LOD-OCTFOLIAGE1 (2026-11-29) the
+resolve gives an empty texel its 8 neighbours' covered mean depth (so parallax beside a lone leaf stays on it) and the
+draw reads a soft bake's coverage Catmull-Rom (`lod_cover`, `cubicWeights`, Keys 1981; 16 texel loads a view, 32
+between mip levels), one WGSL source for WebGPU and the WebGL2 layer (both texel fetches with weights in the shader).
+Evidence: the CPU model of bake and draw
 (`packages/procedural/test/fixtures/octahedral-view.js`) against the near broadleaves in
 `packages/procedural/test/broadleaf-octahedral.test.js`, and the mock-GPU bake test in `packages/lod/test/lod.test.js`.
 Missing: a GPU run comparing the real draw with the CPU model, and the WebGL2 route.

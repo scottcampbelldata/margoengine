@@ -200,6 +200,8 @@ export const MAX_LEVELS = 8;
 
 export function bakeShader(code: string, group: number): string;
 
+export function cubicWeights(t: number): [number, number, number, number];
+
 export function frameBasis(d: Vec3): [MutableVec3, MutableVec3];
 
 export const frameDirection: (i: number, j: number, n: number, hemisphere?: boolean) => MutableVec3;

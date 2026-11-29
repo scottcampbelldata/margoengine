@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25355531,
+  "total": 25356184,
   "history": [
     {
       "date": "2026-10-24",
@@ -17082,6 +17082,12 @@
       "commit": "scatter-imposter-light",
       "reason": "KB-SCATTER-IMPOSTERLIGHT1: imposters lit by the frame shader",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "lod-octfoliage1",
+      "reason": "lod 16,331 to 16,965 B gzip (KB-LOD-OCTFOLIAGE1): a foliage bake fills an empty texel's depth from its 8 neighbours and the draw reads a soft bake's coverage Catmull-Rom (lod_cover, cubicWeights), so a see-through crown's far ring keeps the near tree's coverage (black alder 4.83 to 2.38 percent against its own 4.80). Both are lines of the resolve and the draw shader the root entry holds; a split would need the synchronous bake and the draw to await an import, and the old read misses the bar.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17757,7 +17763,7 @@
     "@margoengine/loaders/worker": 9943,
     "@margoengine/loaders/xfile": 5444,
     "@margoengine/loaders/xml": 5755,
-    "@margoengine/lod": 16821,
+    "@margoengine/lod": 17474,
     "@margoengine/lod/auto": 9863,
     "@margoengine/lod/clusters": 3680,
     "@margoengine/lod/fade": 2597,

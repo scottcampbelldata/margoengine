@@ -12,9 +12,14 @@
 // replaced: the crossed boards of the old far ring, and the mean normal lit by Lambert, which reads dark under a high
 // sun.
 //
-// The black alder misses the bar by a hair at this scale (KB-LOD-OCTFOLIAGE1, docs/known-bugs.md): coverage 4.83
-// percent against its own 4.80, and 13.7 against 13.2 under an overhead sun. Denser atlases do not converge on it (28
-// frames: 4.39 of 4.80; 32: 4.75), so the cases below hold the measured worst as a ceiling until it is fixed.
+// Coverage (KB-LOD-OCTFOLIAGE1, fixed 2026-11-29): a hole in the bake held the centre plane's depth, so a parallax
+// step beside a lone leaf jumped back to the centre and the three views disagreed on every loose leaf, and the
+// bilinear tent over texels that are box means already spread the crown a texel past its outline; lod now fills a
+// hole's depth from its 8 neighbours and reads a soft bake's coverage Catmull-Rom. The black alder read 4.83 percent
+// against its own 4.80 before (seeds 2 and 3: 5.08 against 4.13, 4.75 against 4.25), 2.38 after; the guard below holds
+// that the measure still fails the old draw. Under an overhead sun the black alder misses its own change on seed 3
+// (11.4 against 9.6; the two-moment lobe reads about 3 to 4 percent dark), so the seed 1 case keeps 13.8 as its
+// overhead ceiling until that is fixed.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { BROADLEAF_SPECIES, broadleafLevels } from "../dist/broadleaves.js";
@@ -154,7 +159,7 @@ const SUNS = { overhead: [0, 1, 0], side: [0.5, 0.6, 0.62], low: [1, 0.15, 0] };
 
 for (const [species, seed, ceiling] of [
   ["english-oak", 1, null],
-  ["black-alder", 1, { coverage: 0.0484, overhead: 0.138 }],
+  ["black-alder", 1, { overhead: 0.138 }],
 ]) {
   test(`${species} seed ${seed}: the octahedral far ring keeps the near tree's coverage and colour from every side, lit or not`, () => {
     const t = tree(species, seed),
@@ -166,12 +171,9 @@ for (const [species, seed, ceiling] of [
         ...t.sphere,
       }),
       m = unlit(t, atlas);
-    const coverageBar = ceiling
-      ? Math.max(m.own.coverage, ceiling.coverage)
-      : m.own.coverage;
     assert.ok(
-      m.worst.coverage <= coverageBar,
-      `coverage worst ${pct(m.worst.coverage)} against ${pct(coverageBar)}`,
+      m.worst.coverage <= m.own.coverage,
+      `coverage worst ${pct(m.worst.coverage)} against ${pct(m.own.coverage)}`,
     );
     assert.ok(
       m.worst.luminance <= m.own.luminance,
@@ -226,5 +228,36 @@ test("english-oak seed 1: the far-ring measure fails a mean normal lit by Lamber
   assert.ok(
     lambert.worst.luminance > lambert.own.luminance,
     `Lambert ${pct(lambert.worst.luminance)} passes ${pct(lambert.own.luminance)}`,
+  );
+});
+
+function alderAtlas(t, options = {}) {
+  return octahedralAtlas(t.near, {
+    frames: FRAMES,
+    frameSize: SIZE,
+    samples: 4,
+    hemisphere: true,
+    ...t.sphere,
+    ...options,
+  });
+}
+
+// KB-LOD-OCTFOLIAGE1: the see-through black alder crown keeps its coverage on every seed.
+for (const seed of [2, 3])
+  test(`black-alder seed ${seed}: the octahedral far ring keeps the near tree's coverage from every side`, () => {
+    const t = tree("black-alder", seed),
+      m = unlit(t, alderAtlas(t));
+    assert.ok(
+      m.worst.coverage <= m.own.coverage,
+      `coverage worst ${pct(m.worst.coverage)} against ${pct(m.own.coverage)}`,
+    );
+  });
+
+test("black-alder seed 1: the far-ring measure fails bilinear coverage over centre-plane holes", () => {
+  const t = tree("black-alder", 1),
+    m = unlit(t, alderAtlas(t, { dilate: false }), { coverage: "bilinear" });
+  assert.ok(
+    m.worst.coverage > m.own.coverage,
+    `the old draw's coverage ${pct(m.worst.coverage)} passes ${pct(m.own.coverage)}`,
   );
 });
