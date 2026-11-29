@@ -78,7 +78,7 @@ const SD_SEP = 4.0;
 const SD_SIGMA = 1.37;
 const SD_WS = 1.0;
 const SD_WA = 0.5;
-const SD_WC = 0.5;
+const SD_WC = 1.0;
 const SD_WRAND = 0.01;
 const SD_TAU = 1.0;
 const SD_DRAG0 = 0.24;
@@ -578,6 +578,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     var xs = vec3f(0.0);
     var hs = vec3f(0.0);
     var nCo = 0u;
+    // StarDisplay's Equ. 5: cohesion is the mean of the unit directions over the neighbours outside the blind angle,
+    // those inside the hard sphere counting as zero.
     for (var r = 0u; r < kept; r = r + 1u) {
       let other = boidsIn[rankId[r]];
       let diff = other.pos.xyz - myPos;
@@ -587,18 +589,17 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       var gw = 0.0;
       if (over <= 0.0) { gw = 1.0; } else if (d < SD_SEP) { gw = exp(-(over * over) / (2.0 * SD_SIGMA * SD_SIGMA)); }
       gs = gs - u * gw;
-      if (over > 0.0 && dot(u, fwd) >= SD_COS_VIEW) {
-        xs = xs + diff;
+      if (dot(u, fwd) >= SD_COS_VIEW) {
+        if (over > 0.0) { xs = xs + u; }
         let w = length(other.vel.xyz);
         if (w > 0.0) { hs = hs + other.vel.xyz / w; }
         nCo = nCo + 1u;
       }
     }
     if (kept > 0u) { sf = gs * (SD_WS / (SD_MASS * f32(kept))); }
-    let xl = length(xs);
-    if (nCo > 0u && xl > 1e-9) {
+    if (nCo > 0u) {
       let centrality = min(length(vec3f(cenSum)) / (4096.0 * f32(max(cenN, 1u))), 1.0);
-      sf = sf + xs * ((centrality * SD_WC) / (SD_MASS * xl)) + (hs - fwd * f32(nCo)) * (SD_WA / (SD_MASS * f32(nCo)));
+      sf = sf + xs * ((centrality * SD_WC) / (SD_MASS * f32(nCo))) + (hs - fwd * f32(nCo)) * (SD_WA / (SD_MASS * f32(nCo)));
     }
     // Speed control back to the cruise speed over tau, along the heading.
     sf = sf + fwd * ((sim.zonal.y - spd) / SD_TAU);

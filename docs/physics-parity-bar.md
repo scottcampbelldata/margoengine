@@ -560,7 +560,8 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
      (Table S1, mean 0.9645 +- 2 SD 0.0347), and both tiers stay one group in free flight (fixed 2026-11-29,
      KB-FLOCK-FASTSPLIT1 and KB-FLOCK-HIGHSPLIT1, the bird high tier now StarDisplay; "GPUFlock held out: ..." and
      "GPUFlock cohesion: ..." in `packages/vfx/test/flock-cohesion.test.js`, data in
-     `packages/vfx/test/fixtures/starling-flocks.json`). Still open: StarDisplay's roost (the setup it was validated
+     `packages/vfx/test/fixtures/starling-flocks.json`). Still open: StarDisplay's roost (tried 2026-11-29: with Table 1's weights the flock rings the border,
+     docs/physics-solver-audit.md LIFE-04; the setup it was validated
      in) and the check of shape (thin along gravity, Ballerini 2008 Table 1), r_n against r1 n^(1/3) and the decay
      of g(n) (Ballerini PNAS 2008) in it; the fast tier's rework; fish schools are not checked.
   3. Met: obstacles of any shape are in (`fields`, distance fields of meshes baked by `bakeSDF`, placed or carried

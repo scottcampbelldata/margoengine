@@ -3537,6 +3537,20 @@ the form-drag half of to-do 4, plus a moving-wall friction model. Take it, finis
 6. Convert `RangeError` throws in solver.ts to coded `MargoError`s that name the fix.
 7. Wire the film reef scene (hundreds of fish, shark) and check real frames.
 
+**StarDisplay roost, 2026-11-29 (P14 point 2b, stopped at the two-hour rule):** the roost of Hildenbrandt, Carere &
+Hemelrijk (2010) Equ. 10-12 with Table 1's weights (0.01 N/m sideways outside 150 m, 0.2 N per metre of height, over
+0.08 kg) was built on the CPU twin and flown (800 and 1,500 birds, 120 and 240 s, compact release over the roost). It
+fails the shape bar (Ballerini 2008 Table 1 as compared in Hildenbrandt 2010 Table 2: |I1.G| 0.92 +- 0.06, model
+0.97 +- 0.04; |V.I1| 0.19 +- 0.11, model 0.15 +- 0.14; I3/I1 4.0 to 6.9): the flock splits in two sheets that circle
+just outside the border (radius 160 m), |I1.G| 1.00, I3/I1 24 to 31, thickness 2.1 to 2.5 m, g(n) at 1/3 by n = 3.
+Cause found: Margo turns a bird by a coordinated bank (lateral pull in, the same turn out), while StarDisplay's roll
+law (Equ. 19-21, steady sin b = (w_in / w_out) |a_l| = 10 |a_l|) turns about 100 times harder; at gain 1 the roost's
+pull settles into an orbit 10 m outside the border, and the vertical spring flattens the flock with no banked altitude
+loss to spread it. The printed roll law flown as is breaks a free flock into groups of 5% (and a gain of 10 to 14%);
+a gain of 3 keeps it whole but is not in the paper. Not landed: a roost that rings its border is not one to ship. Next
+step: derive a bank law from StarDisplay's that stays stable. Found on the way and fixed: the cohesion misreading
+(KB-FLOCK-SDCOH1).
+
 ### BIO-01 Plant mechanics under wind and water (`@margoengine/physics/vegetation`, `@margoengine/scatter/plant-motion`, commits a4d123a96, f4eef9b63), owner Codex: REOPENED
 
 **Checked.** Read `packages/physics/src/vegetation/model.ts`, `src/vegetation.ts` (grep), `tests/vegetation.test.js`, `tests/coupling/vegetation.test.js`, docs/limits.md "Rooted plant mechanics", the audit row, the design in the work queue and the demo-review reproductions. No commit has touched the vegetation source or tests since the audit (only a comment move in f4eef9b63, before it). Under run-with-timeout: `node --test packages/physics/tests/vegetation.test.js packages/physics/tests/coupling/vegetation.test.js` 9 pass, 0 fail; `packages/scatter/test/plant-motion.test.js` 1 pass, 0 fail; `scatter/test/states.browser.mjs` ran (plant states compose, fire, ground, flood and the rest compiled, 20 WGSL modules, 0 errors; it prints no assertion count, so it checks shader compilation, not plant poses). `--compat` and the flood variants not run.

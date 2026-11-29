@@ -6,6 +6,19 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-11-29: StarDisplay's cohesion was misread as a unit pull at half weight (KB-FLOCK-SDCOH1, LIFE-04, vfx/flocking)
+
+- **Repro:** a `fidelity: 'high'` bird, level at cruise speed, with two neighbours 2 m and 3 m straight ahead: its
+  forward acceleration was 2.84 m/s^2; Hildenbrandt et al. (2010) Equ. 5 with Table 1 gives 9.09.
+- **Cause:** the equations of the paper are images, and the KB-FLOCK-HIGHSPLIT1 fix read Equ. 5 from the text as a unit
+  pull toward the neighbours' centre. The printed equation (arXiv 0908.2677, page 10) sums the unit directions d_ij
+  over the reduced neighbourhood and divides by its size, those inside the hard sphere counting as zero, so cohesion
+  falls to zero where the neighbours surround a bird. The unit pull packed a flock into cliques at Table 1's 1 N, so it
+  had been halved; with the printed form 1 N holds a free flock of 800 as one group (polarization 0.997).
+- **Fix:** the CPU twin and the WGSL flight branch sum unit directions over the neighbours outside the blind angle, with
+  wc = 1 N. Regression: "GPUFlock cohesion: a StarDisplay bird is pulled by wc x centrality x the mean unit direction"
+  in `packages/vfx/test/flock-cohesion.test.js`.
+
 ### Fixed 2026-11-29: a free GPUFlock of the 'high' tier shed groups (KB-FLOCK-HIGHSPLIT1, LIFE-04, vfx/flocking)
 
 - **Repro:** the repro of KB-FLOCK-FASTSPLIT1 below with `fidelity: 'high'`: the clusters linked at 3 m went from one of

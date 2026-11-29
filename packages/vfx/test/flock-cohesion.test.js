@@ -101,6 +101,26 @@ test('GPUFlock cohesion: a free high-tier flock of 400 birds stays one group for
   assert.ok(sizes[0] >= 0.95 * n, `one group: clusters ${sizes.slice(0, 4).join('/')}`);
 });
 
+// StarDisplay's cohesion (Hildenbrandt et al. 2010, Equ. 5) is wc x centrality x the mean of the unit directions to
+// the neighbours outside the blind angle, wc = 1 N (Table 1). It was read as a unit pull toward their centre with wc
+// halved (KB-FLOCK-SDCOH1). A level bird at cruise speed with two neighbours 2 m and 3 m straight ahead: centrality 1,
+// cohesion 1 N / 0.08 kg = 12.5 m/s^2 forward, separation -(g(2) + g(3)) / 2 x 12.5 with the half-Gaussian g of
+// sigma 1.37 m beyond the 0.2 m hard sphere; lift cancels gravity, thrust cancels drag and the alignment is zero. The
+// bound is the 0.125 m/s^2 random force (0.01 N) plus 0.01 for the speed control over the step; the old reading gave
+// 2.84 against 9.09.
+test('GPUFlock cohesion: a StarDisplay bird is pulled by wc x centrality x the mean unit direction (KB-FLOCK-SDCOH1)', () => {
+  const options = { count: 3, seed: 5, fidelity: 'high', bounds: { shape: 'sphere', radius: 5000 } };
+  const s = createFlockState(options);
+  const v = 10.6;
+  s.boids.set([0, 0, 0, 0, 0, 0, v, 0, 0, 0, 2, 0, 0, 0, v, 0, 0, 0, 3, 0, 0, 0, v, 0]);
+  const dt = 1 / 600;
+  stepFlockCPU(s, options, dt);
+  const g = (d) => Math.exp(-((d - 0.2) ** 2) / (2 * 1.37 * 1.37));
+  const want = 12.5 - ((g(2) + g(3)) / 2) * 12.5;
+  const got = (s.boids[6] - v) / dt;
+  assert.ok(Math.abs(got - want) <= 0.135, `forward acceleration ${got.toFixed(3)} m/s^2, want ${want.toFixed(3)}`);
+});
+
 // Held out: the defaults were set from Ballerini et al. 2008 (Animal Behaviour), Table 1's spacing and speeds, and from
 // the PNAS paper's six to seven neighbours; no default was fitted to polarization. The bound is the scatter of the 24
 // flocks of Cavagna et al. 2010, Table S1 (test/fixtures/starling-flocks.json): their mean +- 2 SD.

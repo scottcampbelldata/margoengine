@@ -1429,14 +1429,13 @@ const SD = /* @__PURE__ */ Object.freeze({
   sepRadius: 4,
   sigma: 1.37,
   /**
-   * Separation, alignment, cohesion and random weights, N. Cohesion is half Table 1's 1 N: the paper's equations are
-   * images we read from its text, and with separation averaged over the neighbours 1 N packs a free flock into
-   * cliques of four that drift apart (KB-FLOCK-HIGHSPLIT1); 0.5 N, set once, holds one flock with its nearest
-   * neighbour at 1.13 m, inside the 0.68 to 1.51 m Ballerini et al. (2008) measured.
+   * Separation, alignment, cohesion and random weights, N, Table 1's. Cohesion (Equ. 5) is wc times the centrality
+   * times the mean of the unit directions to the neighbours outside the rear blind angle, those inside the hard sphere
+   * counting as zero (KB-FLOCK-SDCOH1).
    */
   ws: 1,
   wa: 0.5,
-  wc: 0.5,
+  wc: 1,
   wRandom: 0.01,
   /** Speed control relaxation time, s. */
   tau: 1,
@@ -1632,8 +1631,8 @@ function substep(state: FlockSimulationState, p: ResolvedFlockParams, h: number,
       // StarDisplay's social forces (Hildenbrandt et al. 2010) over the kept neighbours, per unit mass. Separation from
       // every direction: full inside the hard sphere, a half-Gaussian of the distance beyond it to the separation
       // radius, averaged over the neighbours. Cohesion and alignment over those outside the hard sphere and the rear
-      // blind angle: cohesion a unit pull toward their centre scaled by the centrality (all neighbours in the radius),
-      // so the rim holds the flock; alignment toward their mean heading.
+      // blind angle: cohesion the mean of the unit directions to them (zero inside the hard sphere) times the
+      // centrality (all neighbours in the radius), so the rim holds the flock; alignment toward their mean heading.
       let nCo = 0, aX = 0, aY = 0, aZ = 0, xX = 0, xY = 0, xZ = 0, gsX = 0, gsY = 0, gsZ = 0;
       for (let r = 0; r < kept; r++) {
         const jo = rankId[r] * F;
@@ -1645,10 +1644,12 @@ function substep(state: FlockSimulationState, p: ResolvedFlockParams, h: number,
         gsX -= ux * g;
         gsY -= uy * g;
         gsZ -= uz * g;
-        if (over > 0 && ux * fx + uy * fy + uz * fz >= SD.cosHalfView) {
-          xX += ddx;
-          xY += ddy;
-          xZ += ddz;
+        if (ux * fx + uy * fy + uz * fz >= SD.cosHalfView) {
+          if (over > 0) {
+            xX += ux;
+            xY += uy;
+            xZ += uz;
+          }
           const wx = boids[jo + 4], wy = boids[jo + 5], wz = boids[jo + 6];
           const w = Math.hypot(wx, wy, wz);
           if (w > 0) {
@@ -1663,10 +1664,9 @@ function substep(state: FlockSimulationState, p: ResolvedFlockParams, h: number,
       sfX = gsX * ws;
       sfY = gsY * ws;
       sfZ = gsZ * ws;
-      const xl = Math.hypot(xX, xY, xZ);
-      if (nCo > 0 && xl > 1e-9) {
+      if (nCo > 0) {
         const centrality = Math.min(Math.hypot(cenX, cenY, cenZ) / (4096 * Math.max(cenN, 1)), 1);
-        const c = (centrality * SD.wc) / (SD.mass * xl);
+        const c = (centrality * SD.wc) / (SD.mass * nCo);
         const a = SD.wa / (SD.mass * nCo);
         sfX += xX * c + (aX - fx * nCo) * a;
         sfY += xY * c + (aY - fy * nCo) * a;
