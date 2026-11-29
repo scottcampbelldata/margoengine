@@ -124,18 +124,34 @@ const ARM = { strength: 1.5, time: 0.02 },
   // Heavy enough that the corner moves a micrometre over the run: the strain it adds is a millionth.
   HEAVY = 1e7;
 
-/** The force on the free corner over each of `steps` steps, from the speed it gains. */
-function forces(r, body, steps, between) {
+/** The force along `axis` on the free corner over each of `steps` steps, from the speed it gains. */
+function forces(r, body, steps, between, axis = 0) {
   const out = [];
   let last = 0;
   for (let n = 0; n < steps; n++) {
     between?.(n);
     r.soft.stepOnce(1 / r.rate);
-    const speed = body.particleVelocity(1)[0];
+    const speed = body.particleVelocity(axis + 1)[axis];
     out.push(HEAVY * (speed - last) * r.rate);
     last = speed;
   }
   return out;
+}
+
+/**
+ * The tension of a `material` cell held at `stretch` over each of `steps` steps: the corner force along the first axis
+ * less the third axis's times stretch[2] / stretch[0], which takes off a pressure (any stress along C^-1) as `tension`
+ * does. The arm (Simo 1987) carries only the isochoric stress, so it is the tension that relaxes.
+ */
+async function tensions(material, stretch, steps) {
+  const run = async (axis) => {
+    const r = await rig(RATE),
+      out = forces(r, r.cell(material, stretch, axis, HEAVY), steps, undefined, axis);
+    r.physics.dispose();
+    return out;
+  };
+  const [along, across] = [await run(0), await run(2)];
+  return along.map((force, n) => force - (stretch[2] / stretch[0]) * across[n]);
 }
 
 for (const [label, law] of [
@@ -143,9 +159,8 @@ for (const [label, law] of [
   ['network', { network: NETWORK }],
 ]) {
   test(`a ${label} cell stretched and held relaxes along the standard linear solid`, async () => {
-    const r = await rig(RATE),
-      elastic = forces(r, r.cell(base(law), HELD, 0, HEAVY), 1)[0],
-      relaxing = forces(r, r.cell(base({ ...law, relaxation: ARM }), HELD, 0, HEAVY), STEPS);
+    const elastic = (await tensions(base(law), HELD, 1))[0],
+      relaxing = await tensions(base({ ...law, relaxation: ARM }), HELD, STEPS);
     assert.ok(Math.abs(elastic) > 1e3, `the held cell pulls (${elastic} N)`);
     relaxing.forEach((force, n) => {
       // The recurrence's own closed form: the overstress is first advanced with the stretch already on, half a step
@@ -163,6 +178,25 @@ for (const [label, law] of [
     // It starts (1 + strength) times as stiff and ends, three relaxation times on, within strength exp(-3) of elastic.
     assert.ok(relaxing[0] / elastic > 1 + 0.9 * ARM.strength);
     assert.ok(relaxing[STEPS - 1] / elastic < 1 + ARM.strength * Math.exp(-3));
+  });
+
+  // The arm relaxes the isochoric stress only and keeps the bulk elastic (Simo 1987): a cell squeezed in volume alone,
+  // with no change of shape, carries its elastic pressure and no overstress. An arm on the whole stress would stiffen
+  // the bulk too, (1 + strength) times at once and up to some 300 times for a glassy rubber.
+  test(`a relaxing ${label} cell squeezed in volume alone carries its elastic pressure only`, async () => {
+    const squeeze = [0.97, 0.97, 0.97],
+      // A hundred times heavier than the relaxing test's corner, so the shear its own move makes, which the glassy arm
+      // takes 300 times over, stays below a millionth of the pressure.
+      mass = 100 * HEAVY,
+      r = await rig(RATE),
+      elastic = forces(r, r.cell(base(law), squeeze, 0, mass), 1)[0],
+      relaxing = forces(r, r.cell(base({ ...law, relaxation: { strength: 300, time: 0.02 } }), squeeze, 0, mass), 10);
+    assert.ok(Math.abs(elastic) > 10, `the squeezed cell pushes (${(elastic * mass) / HEAVY} N)`);
+    relaxing.forEach((force, n) => {
+      // As the relaxing test's: float32 speeds and the corner's own move; the arm's state is a float32 zero here.
+      const bound = 1e-5 + 3 * (n + 1) ** 2 * 2 ** -23;
+      assert.ok(Math.abs(force / elastic - 1) <= bound, `step ${n}: ${force} N against ${elastic} N, bound ${bound}`);
+    });
     r.physics.dispose();
   });
 }

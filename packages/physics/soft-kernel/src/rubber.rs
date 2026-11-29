@@ -289,20 +289,9 @@ fn transverse(invariant: f64, spread: f64) -> Term {
 
 pub(crate) const COMPONENTS: [(usize, usize); 6] = [(0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2)];
 
-/// Per-vertex energy derivative. F is affine and both its determinant and cofactor are affine in a single vertex update.
-pub(crate) fn vertex_terms(
-    law: RubberLaw,
-    f: Columns,
-    cofactor: Columns,
-    shape: Vec3,
-) -> (Vec3, [f64; 6]) {
-    let i1 = f.iter().map(|&axis| dot(axis, axis)).sum();
-    let i2 = cofactor.iter().map(|&axis| dot(axis, axis)).sum();
-    let j = dot(f[0], cofactor[0]);
-    let (_, s, h) = law.invariants(i1, i2, j);
-    let g1 = transform(f, shape).map(|value| 2.0 * value);
-    let gj = transform(cofactor, shape);
-
+/// I2's gradient by one corner's place (`shape` the corner's rest-shape gradient) and the block of its second
+/// derivative that a corner's Newton step uses.
+pub(crate) fn second_invariant_terms(f: Columns, cofactor: Columns, shape: Vec3) -> (Vec3, [f64; 6]) {
     let mut g2 = [0.0; 3];
     let mut h2 = [0.0; 6];
     for (column, a, b) in [(0, 1, 2), (1, 2, 0), (2, 0, 1)] {
@@ -316,6 +305,23 @@ pub(crate) fn vertex_terms(
             h2[k] += 2.0 * ((if a == b { u2 } else { 0.0 }) - u[a] * u[b]);
         }
     }
+    (g2, h2)
+}
+
+/// Per-vertex energy derivative. F is affine and both its determinant and cofactor are affine in a single vertex update.
+pub(crate) fn vertex_terms(
+    law: RubberLaw,
+    f: Columns,
+    cofactor: Columns,
+    shape: Vec3,
+) -> (Vec3, [f64; 6]) {
+    let i1 = f.iter().map(|&axis| dot(axis, axis)).sum();
+    let i2 = cofactor.iter().map(|&axis| dot(axis, axis)).sum();
+    let j = dot(f[0], cofactor[0]);
+    let (_, s, h) = law.invariants(i1, i2, j);
+    let g1 = transform(f, shape).map(|value| 2.0 * value);
+    let gj = transform(cofactor, shape);
+    let (g2, h2) = second_invariant_terms(f, cofactor, shape);
 
     let volume = 2.0 * dot(shape, shape);
     let grad = [0, 1, 2].map(|i| s[0] * g1[i] + s[1] * g2[i] + s[2] * gj[i]);

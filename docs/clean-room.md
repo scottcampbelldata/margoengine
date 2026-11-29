@@ -110,8 +110,10 @@ under the line search of Chen et al. (2024) the chain law already uses. For a cr
 least root of t^3 - x t^2 + P t - J (Newton's method from below Cauchy's root bound) and its reciprocal is continued by
 its tangent: Margo's own choice, made after two continuations on J each left an inverted cell with a lower energy
 further in. `CellMaterial.relaxation` is the membrane's arm (Simo 1987; Holzapfel 1996, cited above) on the cells'
-second Piola-Kirchhoff stress, S = 2 W1 I + 2 W2 (I1 I - C) + WJ J C^-1; its potential adds H : C / 2, whose block at a
-corner is (g . H g) I, kept where positive. Treloar's data is the membrane's file (`tests/data/treloar-1944.json`,
+isochoric stress only, as both papers split it: the arm holds the law's energy at the isochoric invariants,
+psi(J^-2/3 I1, J^-4/3 I2, 1), and its overstress follows S_iso = J^-2/3 DEV[S~], the isochoric
+second Piola-Kirchhoff stress, so the bulk stays elastic; its potential adds H : C / 2, whose block at a corner is
+(g . H g) I, kept where positive, and the step is line-searched. Treloar's data is the membrane's file (`tests/data/treloar-1944.json`,
 already in `THIRD-PARTY-NOTICES.md`). No other engine's source was read.
 
 ### Bodies of cells on threads (P8, SOFT-04 and SOFT-06, point 6, 2026-11-29)

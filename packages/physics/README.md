@@ -1804,8 +1804,9 @@ inverted cell is pushed back out by a finite force.
 
 `CellMaterial.relaxation: {strength, time}` makes the cells viscoelastic, the standard linear solid at finite strain
 (Simo 1987), one Prony term, on whichever elastic law they have (neo-Hookean, `rubber` or `network`): stretched at once
-and held, a cell's stress starts at (1 + `strength`) times the elastic one and falls to it as exp(-t / `time`), which the
-kernel follows to float rounding. Both need `'vertex-block'`; `network` takes no `rubber` curve, plastic flow or tearing,
+and held, a cell's shear stress starts at (1 + `strength`) times the elastic one and falls to it as exp(-t / `time`),
+which the kernel follows to float rounding. The arm relaxes the isochoric stress only (Simo 1987; Holzapfel 1996): the
+bulk stays elastic, so a squeeze of volume alone carries the elastic pressure and a glassy rubber is not stiffened in bulk. Both need `'vertex-block'`; `network` takes no `rubber` curve, plastic flow or tearing,
 and `relaxation` no plastic flow. Both default to null.
 
 <!-- example:node -->

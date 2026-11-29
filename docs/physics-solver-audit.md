@@ -1667,6 +1667,12 @@ Superhelices, calibrated moving clumps and horse bundles, guide interpolation, p
   - Point 6, met for many-body scenes (threads, above). One large body stays on one thread.
   - Open, as before: point 2 for the cells' relaxing arm (Diani et al. 2013's measured ball, being built) and
     KB-SOFT-F32MOMENTUM1.
+  - KB-SOFT-ARMBULK1, fixed 2026-11-29 (point 2's first piece): the cells' arm scaled the whole elastic stress, the
+    bulk too, so a glassy nearly incompressible rubber (strength near 300) was up to 300 times stiffer in bulk. It now
+    relaxes the isochoric stress only, as Simo (1987) and Holzapfel (1996) do: the arm holds psi(I1~, I2~, 1) and an
+    overstress from S_iso = J^-2/3 DEV[S~] (vertex_block.rs `cell_relaxing`). Tests in
+    packages/physics/tests/soft-cells-network.test.js: a cell squeezed in volume alone carries its elastic pressure
+    at strength 300; the held stretch relaxes in tension (pressure taken off) along the closed form.
 - **2026-11-29, point 6, threads for the cells tier:** `SoftBodies.attach(physics, {threads})` (1 to 8) sweeps the
   bodies of cells of each pass on that many threads: a shared-memory build of the soft kernel
   (`packages/physics/src/soft-threads-wasm.ts`, 323,533 B raw, 111,712 B deflated, a lazy chunk loaded only with

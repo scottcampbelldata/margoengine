@@ -49,6 +49,24 @@ pub(crate) fn fiber_target(image: Vec3, axis: Vec3) -> Vec3 {
     if length == 0.0 { axis } else { image.map(|component| component / length) }
 }
 
+/// Below this J the arm's isochoric frame stops following the volume (J^-2/3 is held at its value here), so the arm of a
+/// crushed or inverted cell stays finite and continuous and the line search can bring the cell back through it.
+const ARM_FLOOR: f64 = 0.1;
+
+/// J^-2/3 (held below `ARM_FLOOR`), the scale from C to the isochoric C~, with I1~ and I2~.
+fn isochoric(f: Columns, cof: Columns) -> (f64, f64, f64) {
+    let j = dot(f[0], cof[0]);
+    let scale = exp(-2.0 / 3.0 * ln(if j > ARM_FLOOR { j } else { ARM_FLOOR }));
+    let i1 = f.iter().map(|&axis| dot(axis, axis)).sum::<f64>();
+    let i2 = cof.iter().map(|&axis| dot(axis, axis)).sum::<f64>();
+    (scale, scale * i1, scale * scale * i2)
+}
+
+/// H : C / 2 for H in (xx, yy, zz, xy, xz, yz).
+fn half_work(f: Columns, h: [f64; 6]) -> f64 {
+    COMPONENTS.into_iter().enumerate().map(|(k, (a, c))| if a == c { 0.5 } else { 1.0 } * h[k] * dot(f[a], f[c])).sum()
+}
+
 /// A symmetric LDL^T solve. Block inertia and shear are strictly positive for every moving vertex.
 pub(crate) fn solve([xx, yy, zz, xy, xz, yz]: [f64; 6], b: Vec3) -> Vec3 {
     let yx = xy / xx;
@@ -94,65 +112,99 @@ impl World {
         Some(law)
     }
 
-    /// The slopes of a cell's elastic energy by I1, I2 and J: its rubber law's, or the stable neo-Hookean's.
-    fn cell_slopes(&self, t: usize, i1: f64, i2: f64, j: f64) -> [f64; 3] {
+    /// A cell's elastic energy and its slopes by I1, I2 and J: its rubber law's, or the stable neo-Hookean's.
+    fn cell_law(&self, t: usize, i1: f64, i2: f64, j: f64) -> (f64, [f64; 3]) {
         if let Some(law) = self.rubber_law(t) {
-            return law.invariants(i1, i2, j).1;
+            let (value, slopes, _) = law.invariants(i1, i2, j);
+            return (value, slopes);
         }
         let mu = self.fem.mu[t] as f64;
-        [0.5 * mu, 0.0, (self.fem.lambda[t] as f64 + mu) * (j - 1.0) - mu]
+        let lambda = self.fem.lambda[t] as f64 + mu;
+        let gap = j - 1.0;
+        (0.5 * mu * (i1 - 3.0) + (0.5 * lambda * gap - mu) * gap, [0.5 * mu, 0.0, lambda * gap - mu])
     }
 
     /// A cell's relaxing arm for a step of h, as the membrane's (membrane.rs, `Relaxing`): the standard linear solid at
-    /// finite strain of Simo (1987) and Holzapfel (1996). Beside the elastic law, whose stress S_e is the long-time one, a
-    /// Maxwell arm of `strength` times the law's stiffness carries an overstress Q that relaxes over `time`, stepped by
-    /// Q_n+1 = b Q_n + strength a (S_e,n+1 - S_e,n), a = exp(-h / 2 time), b = a^2. The step's stress is then that of the
-    /// potential (1 + strength a) psi(C) + H : C / 2 with H = b Q_n - strength a S_e,n known when the step starts.
-    /// Returns 1 + strength a, strength a and b, or None for a cell with no arm.
-    fn cell_relaxing(&self, t: usize, h: f64) -> Option<[f64; 3]> {
+    /// finite strain of Simo (1987) in the form of Holzapfel (1996), whose Maxwell arm relaxes the isochoric stress only
+    /// and leaves the bulk elastic. Beside the elastic law psi(C), whose stress S_e is the long-time one, the arm holds
+    /// the law's isochoric energy psi~ = psi(I1~, I2~, 1) (I1~ = J^-2/3 I1, I2~ = J^-4/3 I2) at `strength` times its
+    /// stiffness, and an overstress Q that relaxes over `time`: Q_n+1 = b Q_n + strength a (S_iso,n+1 - S_iso,n),
+    /// S_iso = 2 dpsi~/dC = J^-2/3 DEV[S~] (zero at rest and under a change of volume alone), a = exp(-h / 2 time),
+    /// b = a^2. The step's energy is psi(C) + strength a psi~ + H : C / 2 with H = b Q_n - strength a S_iso,n known when
+    /// the step starts, so its stress is S_e + Q_n+1. Returns strength a and b, or None for a cell with no arm.
+    fn cell_relaxing(&self, t: usize, h: f64) -> Option<[f64; 2]> {
         let (strength, time) = (self.fem.relax[0][t] as f64, self.fem.relax[1][t] as f64);
         if !(strength > 0.0 && time > 0.0) {
             return None;
         }
         let a = exp(-0.5 * h / time);
-        Some([1.0 + strength * a, strength * a, a * a])
+        Some([strength * a, a * a])
     }
 
-    /// The gain on a cell's elastic energy and its H (xx, yy, zz, xy, xz, yz), or None for a cell with no arm.
+    /// The arm's strength a and its H (xx, yy, zz, xy, xz, yz), or None for a cell with no arm.
     fn cell_history(&self, t: usize, h: f64) -> Option<(f64, [f64; 6])> {
-        let [gain, arm, keep] = self.cell_relaxing(t, h)?;
+        let [arm, keep] = self.cell_relaxing(t, h)?;
         let r = &self.fem.relax;
-        Some((gain, core::array::from_fn(|k| keep * r[2 + k][t] as f64 - arm * r[8 + k][t] as f64)))
+        Some((arm, core::array::from_fn(|k| keep * r[2 + k][t] as f64 - arm * r[8 + k][t] as f64)))
     }
 
-    /// Brings each relaxing cell's overstress up to the start of this step, from the elastic stress where the last step
-    /// left it (the previous positions): S_e = 2 W1 I + 2 W2 (I1 I - C) + WJ J C^-1.
+    /// Brings each relaxing cell's overstress up to the start of this step, from the isochoric stress where the last
+    /// step left it (the previous positions): S_iso = k (2 W1~ I + 2 W2~ (I1~ I - k C)) - 2/3 (W1~ I1~ + 2 W2~ I2~) C^-1,
+    /// k = J^-2/3 and W~ the slopes of psi(I1~, I2~, 1); the C^-1 term only where k follows J (`isochoric`).
     fn advance_cell_history(&mut self, h: f64) {
         for t in 0..self.fem.count {
             if !active_vertex_block(self.fem.flags[t]) || self.bsleep[self.fem.body[t] as usize] != 0 {
                 continue;
             }
-            let Some([_, arm, keep]) = self.cell_relaxing(t, h) else { continue };
+            let Some([arm, keep]) = self.cell_relaxing(t, h) else { continue };
             let corners = [0, 1, 2, 3].map(|j| self.fem.p[j][t] as usize);
             let b = [0, 1, 2].map(|j| [0, 1, 2].map(|k| self.fem.b[3 * j + k][t] as f64));
             let f = self.vertex_deformation(corners, b, true);
             let cof = [cross(f[1], f[2]), cross(f[2], f[0]), cross(f[0], f[1])];
+            let (scale, i1, i2) = isochoric(f, cof);
             let j = dot(f[0], cof[0]);
-            // A cell crushed to no volume has no C^-1: its arm waits for it to open.
-            if !(j > 1e-9) {
-                continue;
-            }
-            let i1 = f.iter().map(|&axis| dot(axis, axis)).sum::<f64>();
-            let i2 = cof.iter().map(|&axis| dot(axis, axis)).sum::<f64>();
-            let [w1, w2, wj] = self.cell_slopes(t, i1, i2, j);
+            let [w1, w2, _] = self.cell_law(t, i1, i2, 1.0).1;
+            // C^-1 = cof^T cof / J^2.
+            let inverse = if j > ARM_FLOOR { 2.0 / 3.0 * (w1 * i1 + 2.0 * w2 * i2) / (j * j) } else { 0.0 };
             for (k, (a, c)) in COMPONENTS.into_iter().enumerate() {
                 let unit = if a == c { 1.0 } else { 0.0 };
-                let stress = 2.0 * w1 * unit + 2.0 * w2 * (i1 * unit - dot(f[a], f[c])) + wj * dot(cof[a], cof[c]) / j;
+                let stress = scale * (2.0 * w1 * unit + 2.0 * w2 * (i1 * unit - scale * dot(f[a], f[c]))) - inverse * dot(cof[a], cof[c]);
                 let r = &mut self.fem.relax;
                 r[2 + k][t] = (keep * r[2 + k][t] as f64 + arm * (stress - r[8 + k][t] as f64)) as f32;
                 r[8 + k][t] = stress as f32;
             }
         }
+    }
+
+    /// The arm's energy, strength a psi~ + H : C / 2 (`cell_relaxing`), at a cell's F.
+    fn arm_energy(&self, t: usize, f: Columns, cof: Columns, arm: f64, h: [f64; 6]) -> f64 {
+        let (_, i1, i2) = isochoric(f, cof);
+        arm * self.cell_law(t, i1, i2, 1.0).0 + half_work(f, h)
+    }
+
+    /// The arm's energy gradient by the corner whose rest-shape gradient is g, and a positive semidefinite block for
+    /// its Newton step (the isochoric slopes' and H's positive parts; the line search makes up the rest). With
+    /// k = J^-2/3, the gradient is arm (W1~ k dI1 + W2~ k^2 dI2 - 2 / 3J (W1~ I1~ + 2 W2~ I2~) dJ) + F H g, the dJ term
+    /// only where k follows J (`isochoric`).
+    fn arm_terms(&self, t: usize, f: Columns, cof: Columns, g: Vec3, arm: f64, h: [f64; 6]) -> (Vec3, [f64; 6]) {
+        let (scale, i1, i2) = isochoric(f, cof);
+        let j = dot(f[0], cof[0]);
+        let [w1, w2, _] = self.cell_law(t, i1, i2, 1.0).1;
+        let [xx, yy, zz, xy, xz, yz] = h;
+        let hg = [xx * g[0] + xy * g[1] + xz * g[2], xy * g[0] + yy * g[1] + yz * g[2], xz * g[0] + yz * g[1] + zz * g[2]];
+        let pull = transform(f, hg);
+        let fg = transform(f, g);
+        let dj = transform(cof, g);
+        let (g2, h2) = rubber::second_invariant_terms(f, cof, g);
+        let volumetric = if j > ARM_FLOOR { -2.0 / (3.0 * j) * (w1 * i1 + 2.0 * w2 * i2) } else { 0.0 };
+        let grad = [0, 1, 2].map(|axis| arm * (2.0 * w1 * scale * fg[axis] + w2 * scale * scale * g2[axis] + volumetric * dj[axis]) + pull[axis]);
+        let isotropic = 2.0 * arm * scale * w1.max(0.0) * dot(g, g) + dot(g, hg).max(0.0);
+        let curved = arm * (w2 * scale * scale).max(0.0);
+        let block = core::array::from_fn(|k| {
+            let (a, c) = COMPONENTS[k];
+            (if a == c { isotropic } else { 0.0 }) + curved * h2[k]
+        });
+        (grad, block)
     }
 
     /// Gas inside a shell of vertex-block cells (`vb_on` 3): the isothermal chamber of volume.rs as its energy,
@@ -410,7 +462,7 @@ impl World {
             let mut grad = [0, 1, 2].map(|j| mass * (current[j] - target[j]));
             let mut isotropic = mass;
             let mut determinant = [0.0; 6];
-            let mut has_rubber = false;
+            let mut searched = false;
             while linked != NONE {
                 let t = (linked / 4) as usize;
                 let c = (linked % 4) as usize;
@@ -430,35 +482,35 @@ impl World {
                 let damping = self.fem.imp.beta[t] as f64 / dt;
                 let prior = if damping > 0.0 { self.vertex_deformation(corners, b, true) } else { f };
                 let fg = transform(f, g);
-                let history = self.cell_history(t, dt);
-                let gain = history.map_or(1.0, |(gain, _)| gain);
-                if let Some((_, [xx, yy, zz, xy, xz, yz])) = history {
-                    // H : C / 2 has the gradient F H g at the corner and the block (g . H g) I, kept where it is positive.
-                    let hg = [xx * g[0] + xy * g[1] + xz * g[2], xy * g[0] + yy * g[1] + yz * g[2], xz * g[0] + yz * g[1] + zz * g[2]];
-                    let pull = transform(f, hg);
+                if let Some((arm, history)) = self.cell_history(t, dt) {
+                    // The arm's block is not its exact Hessian: the step is searched.
+                    searched = true;
+                    let (pull, block) = self.arm_terms(t, f, cof, g, arm, history);
                     for axis in 0..3 {
                         grad[axis] += scale * pull[axis];
                     }
-                    isotropic += scale * dot(g, hg).max(0.0);
+                    for (a, value) in block.into_iter().enumerate() {
+                        determinant[a] += scale * value;
+                    }
                 }
                 if let Some(law) = self.rubber_law(t) {
-                    has_rubber = true;
+                    searched = true;
                     let (elastic, hessian) = rubber::vertex_terms(law, f, cof, g);
                     let pg = transform(prior, g);
                     let prior_j = dot(prior[0], cross(prior[1], prior[2]));
                     for axis in 0..3 {
                         let viscous = mu * (fg[axis] - pg[axis]) + lambda * (j - prior_j) * dj[axis];
-                        grad[axis] += scale * (gain * elastic[axis] + damping * viscous);
+                        grad[axis] += scale * (elastic[axis] + damping * viscous);
                     }
                     let viscous_scale = scale * damping;
                     isotropic += viscous_scale * mu * dot(g, g);
                     for (a, (j, k)) in COMPONENTS.into_iter().enumerate() {
-                        determinant[a] += scale * gain * hessian[a] + viscous_scale * lambda * dj[j] * dj[k];
+                        determinant[a] += scale * hessian[a] + viscous_scale * lambda * dj[j] * dj[k];
                     }
                 } else {
                     let now = fg;
-                    let mut fg = fg.map(|value| gain * value);
-                    let mut volumetric = gain * (lambda * (j - 1.0) - mu);
+                    let mut fg = fg;
+                    let mut volumetric = lambda * (j - 1.0) - mu;
                     if damping > 0.0 {
                         let pg = transform(prior, g);
                         for axis in 0..3 {
@@ -469,7 +521,7 @@ impl World {
                     for axis in 0..3 {
                         grad[axis] += scale * (mu * fg[axis] + volumetric * dj[axis]);
                     }
-                    let stiff = scale * (gain + damping);
+                    let stiff = scale * (1.0 + damping);
                     isotropic += stiff * mu * dot(g, g);
                     for (a, (j, k)) in [(0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2)].into_iter().enumerate() {
                         determinant[a] += stiff * lambda * dj[j] * dj[k];
@@ -504,7 +556,7 @@ impl World {
             }
             let mut direction = solve(determinant, grad).map(|value| -value);
             // The gas's -ln V is not quadratic in the particle's place as the cells' energy is: its step is searched too.
-            if has_rubber || gas.is_some() {
+            if searched || gas.is_some() {
                 if !direction.iter().all(|value| value.is_finite()) || dot(direction, direction) == 0.0 {
                     continue;
                 }
@@ -580,10 +632,7 @@ impl World {
                 0.5 * mu * (i1 - 3.0) + (0.5 * lambda * gap - mu) * gap
             };
             let elastic = match self.cell_history(cell, dt) {
-                Some((gain, h)) => {
-                    let work: f64 = COMPONENTS.into_iter().enumerate().map(|(k, (a, c))| if a == c { 0.5 } else { 1.0 } * h[k] * dot(f[a], f[c])).sum();
-                    gain * elastic + work
-                }
+                Some((arm, h)) => elastic + self.arm_energy(cell, f, cof, arm, h),
                 None => elastic,
             };
             let damping = self.fem.imp.beta[cell] as f64 / dt;

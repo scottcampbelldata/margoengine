@@ -976,9 +976,11 @@ export class CellMaterial {
   network: SoftMembraneNetwork | null = null;
   /**
    * Viscoelasticity, the arm `membrane.relaxation` gives a sheet ({@link SoftMembraneRelaxation}): stretched and held,
-   * the cells' stress starts at (1 + `strength`) times the elastic one and falls to it as exp(-t / `time`). It acts on
-   * whichever elastic law the cells have (neo-Hookean, `rubber` or `network`). Null (default) is elastic. Needs the
-   * `'vertex-block'` solver and no plastic flow.
+   * the cells' shear stress starts at (1 + `strength`) times the elastic one and falls to it as exp(-t / `time`). As in
+   * Simo (1987) and Holzapfel (1996) the arm relaxes the isochoric (shape-changing) stress only: the bulk stays elastic,
+   * so a change of volume alone loads no arm and a glassy, nearly incompressible rubber is not made stiffer in bulk. It
+   * acts on whichever elastic law the cells have (neo-Hookean, `rubber` or `network`). Null (default) is elastic. Needs
+   * the `'vertex-block'` solver and no plastic flow.
    */
   relaxation: SoftMembraneRelaxation | null = null;
   /**
