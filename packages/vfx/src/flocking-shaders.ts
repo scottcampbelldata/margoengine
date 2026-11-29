@@ -69,21 +69,20 @@ struct Sim {
   path: array<vec4f, 16>,
 }
 @group(0) @binding(0) var<uniform> sim: Sim;
-// StarDisplay (Hildenbrandt, Carere & Hemelrijk 2010; Hemelrijk & Hildenbrandt 2011, Table 1), the CPU twin's SD: mass
-// kg, hard sphere m, separation radius m, Gaussian sigma m, separation / alignment / cohesion / random weights N, speed
-// relaxation s, drag at cruise N, roll rate 1/s, cos of half the 270 degree view, gravity m/s^2.
+// StarDisplay (Hildenbrandt, Carere & Hemelrijk 2010; social forces and speed control of Hemelrijk & Hildenbrandt 2015,
+// Table S1), the CPU twin's SD: mass kg, hard sphere m, separation / heading alignment / cohesion / random weights N,
+// speed relaxation s, drag at cruise N, roll rate 1/s, cos of half the 324 degree view (36 degree blind angle), gravity
+// m/s^2. The separation radius is sim.radii.y.
 const SD_MASS = 0.08;
 const SD_HARD = 0.2;
-const SD_SEP = 4.0;
-const SD_SIGMA = 1.37;
 const SD_WS = 1.0;
-const SD_WA = 0.5;
+const SD_WA = 2.0;
 const SD_WC = 1.0;
 const SD_WRAND = 0.01;
-const SD_TAU = 1.0;
+const SD_TAU = 10.0;
 const SD_DRAG0 = 0.24;
 const SD_ROLL = 10.0;
-const SD_COS_VIEW = -0.70710678;
+const SD_COS_VIEW = -0.95105652;
 const SD_G = 9.81;
 // The medium's velocity at p, trilinear on the lattice the CPU samples over the bounds each step call and held at
 // its edge outside it (the CPU twin's flowAt); zero when the flock has no flow.
@@ -570,36 +569,55 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   var sf = vec3f(0.0);
   var fleeing = false;
   if (flight) {
-    // StarDisplay's social forces (Hildenbrandt et al. 2010), per unit mass (the CPU twin's SD table): separation from
-    // every direction, full inside the hard sphere and a half-Gaussian beyond it to the separation radius, averaged
-    // over the kept neighbours; cohesion (a unit pull to the centre of those outside the hard sphere and the rear blind
-    // angle, times the centrality) and alignment to their mean heading.
+    // StarDisplay's social forces as revised in 2015 (Hemelrijk & Hildenbrandt, S1 Equ. S5-S9), per unit mass (the CPU
+    // twin's SD table). s(d): smootherstep of (d - hard sphere) / (separation radius - hard sphere) clamped to [0, 1].
+    // Separation pushes from the single nearest neighbour by 1 - s(d); over the neighbours outside the rear blind angle,
+    // dbar is the mean unit direction to them, cohesion wc |dbar|^2 times the mean of s(d) times the unit directions,
+    // and heading alignment wah times the mean of (heading_j - heading_i).
+    // Cohesion is scaled by C^2, C the centrality of Hildenbrandt et al. 2010 (Equ. 7): the length of the mean unit
+    // vector to every neighbour, all directions, within 2 R_i, R_i the farthest kept neighbour's distance (capped at the
+    // neighbour radius), summed in fixed point (1/4096) over the buckets the search saw: the CPU twin's sum.
+    let sepSpan = max(sepR - SD_HARD, 1e-6);
     var gs = vec3f(0.0);
     var xs = vec3f(0.0);
     var hs = vec3f(0.0);
     var nCo = 0u;
-    // StarDisplay's Equ. 5: cohesion is the mean of the unit directions over the neighbours outside the blind angle,
-    // those inside the hard sphere counting as zero.
     for (var r = 0u; r < kept; r = r + 1u) {
       let other = boidsIn[rankId[r]];
       let diff = other.pos.xyz - myPos;
       let d = sqrt(rankD2[r]);
       let u = diff / d;
-      let over = d - SD_HARD;
-      var gw = 0.0;
-      if (over <= 0.0) { gw = 1.0; } else if (d < SD_SEP) { gw = exp(-(over * over) / (2.0 * SD_SIGMA * SD_SIGMA)); }
-      gs = gs - u * gw;
+      let x = clamp((d - SD_HARD) / sepSpan, 0.0, 1.0);
+      let s = x * x * x * (x * (6.0 * x - 15.0) + 10.0);
+      if (r == 0u) { gs = -u * (1.0 - s); }
       if (dot(u, fwd) >= SD_COS_VIEW) {
-        if (over > 0.0) { xs = xs + u; }
+        xs = xs + u * s;
         let w = length(other.vel.xyz);
         if (w > 0.0) { hs = hs + other.vel.xyz / w; }
         nCo = nCo + 1u;
       }
     }
-    if (kept > 0u) { sf = gs * (SD_WS / (SD_MASS * f32(kept))); }
+    sf = gs * (SD_WS / SD_MASS);
     if (nCo > 0u) {
-      let centrality = min(length(vec3f(cenSum)) / (4096.0 * f32(max(cenN, 1u))), 1.0);
-      sf = sf + xs * ((centrality * SD_WC) / (SD_MASS * f32(nCo))) + (hs - fwd * f32(nCo)) * (SD_WA / (SD_MASS * f32(nCo)));
+      let rg = min(2.0 * sqrt(rankD2[kept - 1u]), sim.radii.x);
+      let rg2 = rg * rg;
+      var gSum = vec3i(0);
+      var gN = 0u;
+      for (var s = 0u; s < nSeen; s = s + 1u) {
+        let start = grid[g + seen[s]];
+        let cnt = grid[seen[s]];
+        for (var k = 0u; k < cnt; k = k + 1u) {
+          let j = keys[3u * n + start + k];
+          if (j == i) { continue; }
+          let e = sorted[start + k].pos.xyz - myPos;
+          let e2 = dot(e, e);
+          if (e2 <= 1e-8 || e2 > rg2) { continue; }
+          gSum = gSum + vec3i(floor(e / sqrt(e2) * 4096.0 + vec3f(0.5)));
+          gN = gN + 1u;
+        }
+      }
+      let cen = min(length(vec3f(gSum)) / (4096.0 * f32(max(gN, 1u))), 1.0);
+      sf = sf + xs * ((cen * cen * SD_WC) / (SD_MASS * f32(nCo))) + (hs - fwd * f32(nCo)) * (SD_WA / (SD_MASS * f32(nCo)));
     }
     // Speed control back to the cruise speed over tau, along the heading.
     sf = sf + fwd * ((sim.zonal.y - spd) / SD_TAU);

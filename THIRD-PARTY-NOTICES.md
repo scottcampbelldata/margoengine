@@ -1246,7 +1246,11 @@ markers cannot be counted as separate observations. No image, author code or fit
   credit.
 - **Taken:** `packages/vfx/test/fixtures/starling-flocks.json`: Table S1's 24 flocks (birds, polarization, speed,
   size) and Table 1's 10 flocks (birds, volume, density, nearest-neighbour distance, speed, concavity, balance shift,
-  thickness, aspect ratios and the three orientation cosines). Data only; no text, figure or code.
+  thickness, aspect ratios and the three orientation cosines), the PNAS paper's two correlation-length fits (Fig. 2C
+  and 2D captions: slope and Pearson r over 24 flocks) and, from A. Cavagna, S. M. Duarte Queiros, I. Giardina, F.
+  Stefanini and M. Viale, "Diffusion of individual birds in starling flocks", Proc. R. Soc. B 280, 20122484 (2013),
+  https://doi.org/10.1098/rspb.2012.2484 (arXiv:1206.4434, retrieved 2026-11-29), Table 1's six flocks (birds,
+  duration, diffusion exponent and coefficient). Data only; no text, figure or code.
 
 ## Church (1969) explosion cloud tops (FIRE-03)
 

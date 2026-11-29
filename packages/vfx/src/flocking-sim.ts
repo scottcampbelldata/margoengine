@@ -142,8 +142,10 @@ export interface FlockPredator {
 
 /**
  * Model tier of a flock: `'fast'` steers by Reynolds' (1987) weighted rules, the rival GPU birds' model. `'high'`
- * flies birds by StarDisplay (Hildenbrandt, Carere & Hemelrijk 2010): a half-Gaussian separation to 4 m, cohesion
- * scaled by centrality, alignment, cruise-speed control, a small seeded random force and fixed-wing flight with lift,
+ * flies birds by StarDisplay (Hildenbrandt, Carere & Hemelrijk 2010) with the social forces of its 2015 revision
+ * (Hemelrijk & Hildenbrandt, PLoS ONE e0126913): separation from the single nearest neighbour out to
+ * `separationRadius`, cohesion scaled by how far a bird sits at the rim, heading alignment, cruise-speed control over
+ * 10 s, a small seeded random force and fixed-wing flight with lift,
  * drag, gravity and banked turns, with the predicted predator escape. For fish `'high'` steers by the zones of Couzin
  * et al. (2002) with priority repulsion, that escape and a cruise-speed response, the rule of the physics
  * `SchoolSolver` (`@margoengine/physics/schooling`) in f32.
@@ -292,7 +294,11 @@ export interface GPUFlockOptions {
    * nearest starlings), `0.1` m fish.
    */
   neighborRadius?: number;
-  /** Repulsion radius for separation in world units, `> 0`. Default `1.05` m bird (measured spacing), `0.03` m fish. */
+  /**
+   * Repulsion radius for separation in world units, `> 0`. Default `1.05` m bird (measured spacing), `0.03` m fish.
+   * The bird `'high'` tier reads it as StarDisplay's separation radius r_sep, calibrated, as its authors calibrate it,
+   * to the measured nearest-neighbour distance: 1.05 m gives about 0.76 m, Ballerini et al.'s flock 28-10 (0.73 m).
+   */
   separationRadius?: number;
   /** Full forward vision cone angle in radians `[0.05, 2*PI]`; neighbours behind it are not seen. Default `1.5 * PI`. */
   visionAngle?: number;
@@ -965,8 +971,8 @@ export function resolveFlockParams(options: GPUFlockOptions = {}, fixedCount?: n
   }
 
   const separationRadius = finiteNum(options.separationRadius, m.separationRadius, 'separationRadius', 0.005);
-  // StarDisplay's birds (the bird 'high' tier) feel separation out to 4 m, about four nearest-neighbour distances, and
-  // rate their centrality over that reach, so they see four separation radii by default.
+  // StarDisplay's birds (the bird 'high' tier) look for their 6.5 topological neighbours (Hemelrijk & Hildenbrandt
+  // 2015, Table S1) at the flock's rim too, where they sit further out, so they see four separation radii by default.
   const flightTier = options.fidelity === 'high' && preset !== 'fish';
   const neighborRadius = finiteNum(
     options.neighborRadius,
@@ -1417,34 +1423,34 @@ const escapeOut = [0, 0, 0];
 
 /**
  * StarDisplay, the 'high' tier of the bird presets: the starling model of H. Hildenbrandt, C. Carere and C. K.
- * Hemelrijk (2010, Behavioral Ecology 21, 1349-1359) with the roost of C. K. Hemelrijk and H. Hildenbrandt (2011, PLoS
- * ONE 6, e22479), Table 1, as accelerations: each force in newtons over the 0.08 kg mass.
+ * Hemelrijk (2010, Behavioral Ecology 21, 1349-1359) with the social forces and speed control of its revision by C. K.
+ * Hemelrijk and H. Hildenbrandt (2015, PLoS ONE 10, e0126913, S1 Equ. S5-S9 and Table S1), as accelerations: each
+ * force in newtons over the 0.08 kg mass. The separation radius is the flock's `separationRadius`.
  */
 const SD = /* @__PURE__ */ Object.freeze({
   /** Mass, kg. */
   mass: 0.08,
   /** Hard sphere of maximal separation, m. */
   hardSphere: 0.2,
-  /** Separation radius, m, and the half-Gaussian's standard deviation, m. */
-  sepRadius: 4,
-  sigma: 1.37,
   /**
-   * Separation, alignment, cohesion and random weights, N, Table 1's. Cohesion (Equ. 5) is wc times the centrality
-   * times the mean of the unit directions to the neighbours outside the rear blind angle, those inside the hard sphere
-   * counting as zero (KB-FLOCK-SDCOH1).
+   * Separation, heading alignment, cohesion and random weights, N (2015, Table S1). Separation (S7) pushes from the
+   * single nearest neighbour by 1 - smootherstep of the distance from the hard sphere to the separation radius;
+   * cohesion (S8) is wc |dbar|^2 times the mean of smootherstep times the unit directions, dbar (S5) the mean unit
+   * direction to the neighbours outside the rear blind angle, so it is 0 deep inside the flock and wc at its rim;
+   * alignment (S9) is wah times the mean of (heading_j - heading_i) over them.
    */
   ws: 1,
-  wa: 0.5,
+  wa: 2,
   wc: 1,
   wRandom: 0.01,
-  /** Speed control relaxation time, s. */
-  tau: 1,
+  /** Speed control relaxation time, s (2015, Table S1, Equ. S12). */
+  tau: 10,
   /** Default drag and thrust at cruise speed, N (the lift at cruise speed is the weight). */
   drag0: 0.24,
   /** Roll rate toward the bank the turn needs, per second: StarDisplay's roll-in weight. */
   rollRate: 10,
-  /** Rear blind angle of cohesion and alignment: the cosine of half the field of view, 360 - 2 x 45 degrees. */
-  cosHalfView: Math.cos((Math.PI * 1.5) / 2),
+  /** Rear blind angle of cohesion and alignment, 36 degrees (2015, Table S1): the cosine of half the 324 degree view. */
+  cosHalfView: Math.cos(Math.PI - (36 * Math.PI) / 360),
   gravity: 9.81,
 });
 
@@ -1628,28 +1634,33 @@ function substep(state: FlockSimulationState, p: ResolvedFlockParams, h: number,
     let sfX = 0, sfY = 0, sfZ = 0;
     let fleeing = false;
     if (flight) {
-      // StarDisplay's social forces (Hildenbrandt et al. 2010) over the kept neighbours, per unit mass. Separation from
-      // every direction: full inside the hard sphere, a half-Gaussian of the distance beyond it to the separation
-      // radius, averaged over the neighbours. Cohesion and alignment over those outside the hard sphere and the rear
-      // blind angle: cohesion the mean of the unit directions to them (zero inside the hard sphere) times the
-      // centrality (all neighbours in the radius), so the rim holds the flock; alignment toward their mean heading.
+      // StarDisplay's social forces as revised in 2015 (Hemelrijk & Hildenbrandt, S1 Equ. S5-S9) over the kept
+      // neighbours, per unit mass. s(d) is the smootherstep 6x^5 - 15x^4 + 10x^3 of x = (d - hard sphere) / (separation
+      // radius - hard sphere), clamped to [0, 1]. Separation pushes from the single nearest neighbour by 1 - s(d), in any
+      // direction. Over the neighbours outside the rear blind angle: cohesion wc C^2 times the mean of s(d) times the
+      // unit directions, so the rim holds the flock and the interior is free; heading alignment wah times the mean of
+      // (heading_j - heading_i). C is the centrality of Hildenbrandt et al. 2010 (Equ. 7): the length of the mean unit
+      // vector to every neighbour, all directions, within N_G = {d <= 2 R_i}, R_i the farthest kept neighbour's distance
+      // (capped at the neighbour radius); squared as the 2015 revision squares its |dbar|. Over the 2015 paper's own
+      // |dbar| (the kept set only) a clump of 8 reads as a rim and leaves the flock (KB-FLOCK-HIGHSPLIT1).
+      const sepSpan = Math.max(sepR - SD.hardSphere, 1e-6);
       let nCo = 0, aX = 0, aY = 0, aZ = 0, xX = 0, xY = 0, xZ = 0, gsX = 0, gsY = 0, gsZ = 0;
       for (let r = 0; r < kept; r++) {
         const jo = rankId[r] * F;
         const ddx = boids[jo] - px, ddy = boids[jo + 1] - py, ddz = boids[jo + 2] - pz;
         const d = Math.sqrt(rankD2[r]);
         const ux = ddx / d, uy = ddy / d, uz = ddz / d;
-        const over = d - SD.hardSphere;
-        const g = over <= 0 ? 1 : d < SD.sepRadius ? Math.exp(-(over * over) / (2 * SD.sigma * SD.sigma)) : 0;
-        gsX -= ux * g;
-        gsY -= uy * g;
-        gsZ -= uz * g;
+        const x = Math.min(1, Math.max(0, (d - SD.hardSphere) / sepSpan));
+        const s = x * x * x * (x * (6 * x - 15) + 10);
+        if (r === 0) {
+          gsX = -ux * (1 - s);
+          gsY = -uy * (1 - s);
+          gsZ = -uz * (1 - s);
+        }
         if (ux * fx + uy * fy + uz * fz >= SD.cosHalfView) {
-          if (over > 0) {
-            xX += ux;
-            xY += uy;
-            xZ += uz;
-          }
+          xX += ux * s;
+          xY += uy * s;
+          xZ += uz * s;
           const wx = boids[jo + 4], wy = boids[jo + 5], wz = boids[jo + 6];
           const w = Math.hypot(wx, wy, wz);
           if (w > 0) {
@@ -1660,13 +1671,32 @@ function substep(state: FlockSimulationState, p: ResolvedFlockParams, h: number,
           nCo++;
         }
       }
-      const ws = kept > 0 ? SD.ws / (SD.mass * kept) : 0;
+      const ws = SD.ws / SD.mass;
       sfX = gsX * ws;
       sfY = gsY * ws;
       sfZ = gsZ * ws;
       if (nCo > 0) {
-        const centrality = Math.min(Math.hypot(cenX, cenY, cenZ) / (4096 * Math.max(cenN, 1)), 1);
-        const c = (centrality * SD.wc) / (SD.mass * nCo);
+        // The N_G sum walks the buckets the neighbour search saw, in fixed point (1/4096), so it is exact in any order.
+        const rg = Math.min(2 * Math.sqrt(rankD2[kept - 1]), p.neighborRadius), rg2 = rg * rg;
+        let gX = 0, gY = 0, gZ = 0, gN = 0;
+        for (let s = 0; s < nSeen; s++) {
+          const start = cellOffsets[seen[s]], lim = cellCounts[seen[s]];
+          for (let k = 0; k < lim; k++) {
+            const j = sortedIdx[start + k];
+            if (j === i) continue;
+            const jo = j * F;
+            const ex = boids[jo] - px, ey = boids[jo + 1] - py, ez = boids[jo + 2] - pz;
+            const e2 = ex * ex + ey * ey + ez * ez;
+            if (e2 <= 1e-8 || e2 > rg2) continue;
+            const el = Math.sqrt(e2);
+            gX += Math.floor((ex / el) * 4096 + 0.5);
+            gY += Math.floor((ey / el) * 4096 + 0.5);
+            gZ += Math.floor((ez / el) * 4096 + 0.5);
+            gN++;
+          }
+        }
+        const cen = gN ? Math.min(Math.hypot(gX, gY, gZ) / (4096 * gN), 1) : 0;
+        const c = (cen * cen * SD.wc) / (SD.mass * nCo);
         const a = SD.wa / (SD.mass * nCo);
         sfX += xX * c + (aX - fx * nCo) * a;
         sfY += xY * c + (aY - fy * nCo) * a;

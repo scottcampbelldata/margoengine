@@ -16306,6 +16306,17 @@ Gemini draft on Scott's order; every shader and step was rewritten or checked li
   10 per second toward the bank whose lift gives the sideways steering). Equ. 5 and 8 were checked against the
   rendered arXiv 0908.2677 pages on 2026-11-29: cohesion sums unit directions, with Table 1's wc = 1 N. Written from the
   papers' text, no code read.
+- StarDisplay's 2015 social forces (2026-11-29): Charlotte K. Hemelrijk and Hanno Hildenbrandt,
+  [Scale-Free Correlations, Influential Neighbours and Speed Control in Flocks of Birds](https://doi.org/10.1371/journal.pone.0126913)
+  (PLoS ONE 10, e0126913, 2015), S1 Equ. S5-S9 and Table S1, read as text: separation from the single nearest
+  neighbour by 1 - s(d), s the smootherstep from the hard sphere to r_sep; cohesion wc |dbar|^2 times the mean of
+  s(d) times the unit directions; heading alignment wah 2 N; speed control over tau 10 s; a 36 degree blind angle.
+  Margo keeps one 2010 element (Hildenbrandt, Carere & Hemelrijk 2010, above, Equ. 7): the |dbar|^2 factor is C^2, C
+  the centrality over every neighbour within 2 R_i, since over the 7 kept neighbours alone the flock sheds clumps.
+  Held out against A. Cavagna et al., [Scale-free correlations in starling flocks](https://doi.org/10.1073/pnas.1005766107)
+  (PNAS 107, 2010), Fig. 2C-D (correlation lengths), and A. Cavagna, S. M. Duarte Queiros, I. Giardina, F. Stefanini
+  and M. Viale, [Diffusion of individual birds in starling flocks](https://doi.org/10.1098/rspb.2012.2484) (Proc. R.
+  Soc. B 280, 2013), Table 1 (diffusion); data only, credited in THIRD-PARTY-NOTICES.md.
 - Path following (2026-11-29): Reynolds's path following (GDC 1999, above), from the paper's description: predict the
   agent's position a short time ahead, project it on the path's spine, and only when it lies outside the path's radius
   seek a target a set distance further along the spine. Here the spine is a polyline of up to 16 points with stored arc

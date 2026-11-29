@@ -579,7 +579,10 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
      (Table S1, mean 0.9645 +- 2 SD 0.0347), and both tiers stay one group in free flight (fixed 2026-11-29,
      KB-FLOCK-FASTSPLIT1 and KB-FLOCK-HIGHSPLIT1, the bird high tier now StarDisplay; "GPUFlock held out: ..." and
      "GPUFlock cohesion: ..." in `packages/vfx/test/flock-cohesion.test.js`, data in
-     `packages/vfx/test/fixtures/starling-flocks.json`). Still open: StarDisplay's roost, the setup its shape was validated in, is not reproducible from
+     `packages/vfx/test/fixtures/starling-flocks.json`); the high tier, now on StarDisplay's 2015 social forces, holds
+     the velocity and speed correlation lengths of Cavagna et al. 2010 (KB-FLOCK-SD2015) and misses polarization
+     (0.9995 against 0.982), alpha (1.47 to 1.65 against 1.73 +- 0.07) and D (1.5 to 1.8 times measured) of Cavagna
+     et al. 2010 and 2013, each stated in docs/limits.md beside the 2015 model's own figures. Still open: StarDisplay's roost, the setup its shape was validated in, is not reproducible from
      the published equations (its printed roll law saturates at its own Table 1 forces; the authors' 2015 coordinated
      roll cannot turn the flock back over the roost; docs/limits.md "StarDisplay's roost and its shape check",
      docs/physics-solver-audit.md LIFE-04), so its shape check (thin along gravity, Ballerini 2008 Table 1) is not claimed, nor are r_n against r1 n^(1/3) and the

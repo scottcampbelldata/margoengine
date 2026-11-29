@@ -246,9 +246,9 @@
     "volume": 2057,
     "density": 0.34,
     "r1": 0.87,
-    "speed": 12.0,
+    "speed": 12,
     "concavity": 0.05,
-    "balanceShift": 0.0,
+    "balanceShift": 0,
     "thickness": 6.73,
     "aspect21": 2.65,
     "aspect31": 4.98,
@@ -261,10 +261,10 @@
     "birds": 617,
     "volume": 2407,
     "density": 0.24,
-    "r1": 1.0,
+    "r1": 1,
     "speed": 11.2,
     "concavity": 0.04,
-    "balanceShift": 0.0,
+    "balanceShift": 0,
     "thickness": 7.23,
     "aspect21": 2.56,
     "aspect31": 4.53,
@@ -280,7 +280,7 @@
     "r1": 1.09,
     "speed": 10.1,
     "concavity": 0.2,
-    "balanceShift": 0.0,
+    "balanceShift": 0,
     "thickness": 6.21,
     "aspect21": 3.58,
     "aspect31": 5.96,
@@ -328,7 +328,7 @@
     "r1": 1.31,
     "speed": 15.2,
     "concavity": 0.15,
-    "balanceShift": 0.0,
+    "balanceShift": 0,
     "thickness": 17.14,
     "aspect21": 2.46,
     "aspect31": 8.36,
@@ -345,12 +345,80 @@
     "speed": 6.9,
     "concavity": 0.24,
     "balanceShift": 0.17,
-    "thickness": 19.0,
+    "thickness": 19,
     "aspect21": 2.44,
     "aspect31": 4.07,
     "i1DotGravity": 0.95,
     "velocityDotGravity": 0.09,
     "velocityDotI1": 0.13
+   }
+  ]
+ },
+ "cavagna2010Fig2C": {
+  "source": "A. Cavagna et al., Scale-free correlations in starling flocks, PNAS 107, 11865 (2010), Fig. 2C and 2D caption: linear fits of the correlation lengths against the flock size L over the 24 flocks of Table S1",
+  "units": {
+   "slope": "correlation length over flock size L, dimensionless"
+  },
+  "velocity": {
+   "slope": 0.35,
+   "pearsonR": 0.98,
+   "flocks": 24
+  },
+  "speed": {
+   "slope": 0.36,
+   "pearsonR": 0.97,
+   "flocks": 24
+  }
+ },
+ "cavagna2013Table1": {
+  "source": "A. Cavagna, S. M. Duarte Queiros, I. Giardina, F. Stefanini and M. Viale, Diffusion of individual birds in starling flocks, Proc. R. Soc. B 280, 20122484 (2013), doi 10.1098/rspb.2012.2484, arXiv 1206.4434, Table 1",
+  "units": {
+   "seconds": "s, duration of the tracked event (10 frames per second)",
+   "alpha": "exponent of the mean-square displacement in the centre-of-mass frame, delta r^2 = D t^alpha",
+   "D": "m^2 / s^alpha"
+  },
+  "flocks": [
+   {
+    "event": "28-10",
+    "birds": 1246,
+    "seconds": 1.5,
+    "alpha": 1.83,
+    "D": 0.038
+   },
+   {
+    "event": "48-17",
+    "birds": 871,
+    "seconds": 1.6,
+    "alpha": 1.73,
+    "D": 0.035
+   },
+   {
+    "event": "49-05",
+    "birds": 797,
+    "seconds": 1.6,
+    "alpha": 1.71,
+    "D": 0.039
+   },
+   {
+    "event": "58-06",
+    "birds": 442,
+    "seconds": 3.1,
+    "alpha": 1.69,
+    "D": 0.036
+   },
+   {
+    "event": "69-09",
+    "birds": 239,
+    "seconds": 4.6,
+    "alpha": 1.64,
+    "D": 0.041
+   },
+   {
+    "event": "69-10",
+    "birds": 1129,
+    "seconds": 3.4,
+    "alpha": 1.77,
+    "D": 0.038
    }
   ]
  }

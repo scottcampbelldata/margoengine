@@ -1811,15 +1811,18 @@ same draw shows it; keep counts there to a few thousand.
 cohesion, the model and look of the rival GPU birds, with cohesion scaled by how near the rim of the flock a boid is
 (its centrality, as in the StarDisplay starling model), so the rim holds a free flock together as one group.
 `fidelity: 'high'` flies birds by StarDisplay (Hildenbrandt, Carere & Hemelrijk 2010; Hemelrijk & Hildenbrandt
-2011), forces in newtons on a 0.08 kg starling: separation from the 7 nearest in every direction, full inside a 0.2 m
-hard sphere and a half-Gaussian (sigma 1.37 m) out to 4 m; a unit pull to the centre of those outside the hard sphere
-and the 90 degree rear blind angle, times the centrality; alignment to their mean heading; speed control back to
-`cruiseSpeed` over 1 s; a 0.01 N seeded random force; and fixed-wing flight, lift of its weight at cruise speed growing
+2011) with the social forces of its 2015 revision (Hemelrijk & Hildenbrandt, PLoS ONE e0126913), forces in newtons
+on a 0.08 kg starling: separation from the single nearest of the 7 nearest, full inside a 0.2 m hard sphere and
+easing to zero at `separationRadius`; cohesion toward those outside the 36 degree rear blind angle, weighted by how far
+each lies and scaled by the square of the centrality over every neighbour within twice the 7th one's distance, so the
+rim holds the flock and the interior is free; alignment of the heading to theirs (2 N); speed control back to
+`cruiseSpeed` over 10 s; a 0.01 N seeded random force; and fixed-wing flight, lift of its weight at cruise speed growing
 with the speed squared along the banked up vector, drag and thrust, gravity. A bird has no side thrust: it rolls toward
 the bank whose lift gives the turn its neighbours ask for, and sinks a little while it turns. Its wings, not `maxForce`
 and `maxTurnAccel`, limit it, and its `neighborRadius` defaults to four separation radii (4.2 m). A free high-tier
-flock of 400 holds one group for 60 s at a nearest-neighbour distance of about 1.06 m (Ballerini et al. measured 0.68
-to 1.51 m). For fish `fidelity: 'high'` steers by the rule of the physics `SchoolSolver`
+flock of 400 holds one group for 60 s, and a free flock of 800 flies at a nearest-neighbour distance of about 0.77 m
+(Ballerini et al. measured 0.68 to 1.51 m) with the velocity and speed correlation lengths measured in starling flocks
+(Cavagna et al. 2010); its polarization, diffusion and diffusion exponent miss the measurements (docs/limits.md). For fish `fidelity: 'high'` steers by the rule of the physics `SchoolSolver`
 (`@margoengine/physics/schooling`), in f32: the zones of Couzin et al. (2002) over the same topological neighbours.
 Any neighbour inside `separationRadius` repels first; else a predator whose predicted closest approach within
 `predictionSeconds` (from its `velocity`) falls inside its radius is fled (birds flee it too); else the fish heads

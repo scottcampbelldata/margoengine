@@ -38,6 +38,18 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Not tried yet:** a depth-weighted view blend (each view weighted by how close its surface lies to the others'), and
   storing E[max(0, n_y)] as a third moment for a high sun.
 
+### Fixed 2026-11-29: the StarDisplay flock's velocities were correlated over a third of the measured length (KB-FLOCK-SD2015, LIFE-04, vfx/flocking)
+
+- **Repro:** 800 `fidelity: 'high'` birds from 0.54 per m^3, 40 s: the velocity correlation length was 0.13 L
+  against the 0.35 L Cavagna et al. (2010) measured, and D 0.68 m^2/s^alpha in the centre-of-mass frame against 0.0378.
+- **Cause:** the 2010 social forces (a half-Gaussian separation over every neighbour to 4 m, alignment 0.5 N, speed
+  control over 1 s) hold each bird to its neighbours far more loosely in heading and far more stiffly in speed than the
+  2015 revision the same authors validated against these measurements.
+- **Fix:** the 2015 social forces (Hemelrijk & Hildenbrandt, PLoS ONE e0126913, S1), cohesion scaled by the 2010
+  Equ. 7 centrality over 2 R_i, squared. Regression: "GPUFlock held out: the high tier against the measured starling
+  correlation lengths" in `packages/vfx/test/flock-cohesion.test.js`; KB-FLOCK-HIGHSPLIT1 passes unchanged. The misses
+  still open are in docs/limits.md (StarDisplay row).
+
 ### Fixed 2026-11-29: StarDisplay's cohesion was misread as a unit pull at half weight (KB-FLOCK-SDCOH1, LIFE-04, vfx/flocking)
 
 - **Repro:** a `fidelity: 'high'` bird, level at cruise speed, with two neighbours 2 m and 3 m straight ahead: its
