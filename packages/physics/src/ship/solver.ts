@@ -68,8 +68,11 @@ const SHAFT_HEIGHT = 0.52;
  * drift angle low-passed and the speed its gains were placed at (0 for none), so a restored world places the same gains.
  */
 const PILOT_WORDS = 7;
-/** f64 words of what a ship's next step reads of its last: sinkage, ice resistance and the waves' surge force. */
-const LAST_WORDS = 3;
+/**
+ * f64 words of what a ship's next step reads of its last: sinkage, ice resistance, the waves' surge force and the speed the
+ * irregular sea's drift table was made at.
+ */
+const LAST_WORDS = 4;
 const THRUSTER_JET_WORDS = 8;
 /**
  * A tunnel thruster's static merit coefficient C = T^(3/2) / (P sqrt(rho A)), whose ideal for a straight duct is 2 (Beveridge,
@@ -497,7 +500,8 @@ export class ShipSolver implements Solver<ShipParams> {
     // Per ship: the autopilot's integral of its heading error, rad s, the track's leg, and its reference heading and turn
     // rate, with a flag that the reference has started.
     this.pilots = host.allocate('pilots', ships.length * PILOT_WORDS * 8, 'f64', SHIP_LAYOUT);
-    // Per ship: the last step's sinkage, ice resistance and waves' surge force, as world state so a restore replays them.
+    // Per ship: the last step's sinkage, ice resistance, waves' surge force and drift table's speed, as world state so a
+    // restore replays them.
     this.lasts = host.allocate('lasts', ships.length * LAST_WORDS * 8, 'f64', SHIP_LAYOUT);
     this.forces = host.allocate('forces', this.capacity * FORCE_WORDS * 8, 'f64', SHIP_LAYOUT);
     // What each ship's model owns of its hull, for a HullSolver on the same body.
@@ -651,6 +655,8 @@ export class ShipSolver implements Solver<ShipParams> {
       const evaluations = mmg.evaluations,
         tables = mmg.driftTables;
       this.work.ships++;
+      // The irregular sea's drift table the last step left, as world state (remade after a restore).
+      mmg.driftTableAt(lasts[LAST_WORDS * index + 3]!);
       const q: [number, number, number, number] = [bodies[at + 3]!, bodies[at + 4]!, bodies[at + 5]!, bodies[at + 6]!],
         origin: Vec3 = [bodies[at]!, bodies[at + 1]!, bodies[at + 2]!],
         centre: Vec3 = [bodies[at + 7]!, bodies[at + 8]!, bodies[at + 9]!],
@@ -757,6 +763,7 @@ export class ShipSolver implements Solver<ShipParams> {
       status.ice = iceDrag;
       lasts[LAST_WORDS * index + 1] = iceDrag;
       lasts[LAST_WORDS * index + 2] = forces.XW;
+      lasts[LAST_WORDS * index + 3] = mmg.driftTableSpeed;
       const mass = inverseMass > 0 ? 1 / inverseMass : 0;
       if (mass === 0) return;
       // The added masses and their coupling: hold the body so it moves as eq. 4 says (its own mass and inertia from the port).

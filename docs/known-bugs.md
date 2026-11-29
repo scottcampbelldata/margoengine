@@ -12,7 +12,9 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Cause:** the autopilot places its gains again whenever the speed changes by a tenth. It kept the speed it last placed them at only in a JavaScript field, outside the world's memory. A restored world then steered with the gains of the later speed.
 - **Fix:** the speed the gains were placed at is a word of the autopilot's state in world memory, so a restored world places its gains at the same speed (956bbcc004).
 - **The same class, beside a quay:** the bank force read the last step's sinkage, and the telegraph read the last step's ice resistance and waves' surge force, from the solver's status object. That object is outside world memory too, so they were stale after a restore. They are now world state (`lasts`).
+- **The same class in an irregular sea:** the irregular sea's drift-load table is remade when the speed moves by 5 percent. The speed it was made at was likewise kept outside the world, so it is now world state too.
 - **Regression:** `packages/physics/tests/coupling/ship.test.js`, "ShipSolver on a track while gathering way beside a quay: a seek equals a continuous run".
+- **The class check:** `packages/physics/tests/coupling/ship-snapshot-class.test.js` runs every ship option while it changes and holds each to seek-equals-continuous: the speed order in level ice, in pack ice, in an irregular sea and beside a quay, the autopilot on a track, a heading held on the bow thruster, and planing, sailing and rowing. With 5ba4b993a reverted it fails on level ice, the sea and the quay.
 
 ### Open 2026-11-28: a convex hull with a face a few millionths of its size across is refused as not convex (KB-HULL-MICROFACE1, physics hull)
 

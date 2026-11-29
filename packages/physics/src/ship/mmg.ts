@@ -524,6 +524,60 @@ export class Manoeuvring {
    * The waves' mean drift loads at `heading` rad and `speed` m/s: regular waves directly, an irregular sea from a table over
    * the waves' direction off the bow (5 degree steps), made again when the speed moves by 5 percent or the sea changes.
    */
+  /** The irregular sea and hull a drift table was made for. */
+  private driftKey(): string {
+    const waves = this.waves as IrregularWaves,
+      M = this.model;
+    return `${waves.significantHeight},${waves.period},${waves.spread ?? 2},${M.length},${M.draught}`;
+  }
+
+  /** Makes the irregular sea's drift-load table at `speed` m/s, 72 directions off the bow. */
+  private buildDriftTable(speed: number): { speed: number; key: string; loads: Float64Array } {
+    const M = this.model,
+      hull: WaveHull = {
+        length: M.length,
+        beam: M.beam,
+        draught: M.draught,
+        block: M.volume / (M.length * M.beam * M.draught),
+        ...this.waveHull,
+      },
+      waves = this.waves as IrregularWaves,
+      steps = 72,
+      loads = new Float64Array(3 * (steps + 1)),
+      one: DriftLoads = { X: 0, Y: 0, N: 0 };
+    for (let i = 0; i <= steps; i++) {
+      irregularDriftLoads(
+        hull,
+        { ...waves, direction: (2 * Math.PI * i) / steps },
+        0,
+        speed,
+        this.gravity,
+        this.density,
+        one,
+      );
+      loads[3 * i] = one.X;
+      loads[3 * i + 1] = one.Y;
+      loads[3 * i + 2] = one.N;
+    }
+    this.driftTables++;
+    return (this.driftTable = { speed, key: this.driftKey(), loads });
+  }
+
+  /**
+   * The speed, m/s, the irregular sea's drift table was last made at (0 for none). A world that keeps it as state gives it
+   * back with `driftTableAt` after a restore, so the table is the one the run it replays had.
+   */
+  get driftTableSpeed(): number {
+    return this.driftTable?.speed ?? 0;
+  }
+
+  /** Makes the irregular sea's drift table at `speed` m/s unless it is already that one (nothing for 0 or no irregular sea). */
+  driftTableAt(speed: number): void {
+    if (!(speed > 0) || !this.waves || 'amplitude' in this.waves) return;
+    const t = this.driftTable;
+    if (!t || t.speed !== speed || t.key !== this.driftKey()) this.buildDriftTable(speed);
+  }
+
   private waveDrift(heading: number, speed: number): DriftLoads {
     const M = this.model,
       hull: WaveHull = {
@@ -535,29 +589,10 @@ export class Manoeuvring {
       },
       waves = this.waves!;
     if ('amplitude' in waves) return driftLoads(hull, waves, heading, speed, this.gravity, this.density, this.drift);
-    const key = `${waves.significantHeight},${waves.period},${waves.spread ?? 2},${M.length},${M.draught}`,
-      steps = 72;
     let t = this.driftTable;
-    if (!t || t.key !== key || Math.abs(speed - t.speed) > 0.05 * Math.max(t.speed, 1e-9)) {
-      const loads = new Float64Array(3 * (steps + 1)),
-        one: DriftLoads = { X: 0, Y: 0, N: 0 };
-      for (let i = 0; i <= steps; i++) {
-        irregularDriftLoads(
-          hull,
-          { ...waves, direction: (2 * Math.PI * i) / steps },
-          0,
-          speed,
-          this.gravity,
-          this.density,
-          one,
-        );
-        loads[3 * i] = one.X;
-        loads[3 * i + 1] = one.Y;
-        loads[3 * i + 2] = one.N;
-      }
-      t = this.driftTable = { speed, key, loads };
-      this.driftTables++;
-    }
+    if (!t || t.key !== this.driftKey() || Math.abs(speed - t.speed) > 0.05 * Math.max(t.speed, 1e-9))
+      t = this.buildDriftTable(speed);
+    const steps = 72;
     let rel = (waves.direction - heading) / (2 * Math.PI);
     rel = (rel - Math.floor(rel)) * steps;
     const i = Math.min(steps - 1, Math.floor(rel)),

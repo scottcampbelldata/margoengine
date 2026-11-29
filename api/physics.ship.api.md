@@ -188,6 +188,8 @@ export class Manoeuvring {
     });
     setModel(model: ManoeuvringModel): this;
     forces(s: ManoeuvringState, out?: ManoeuvringForces): ManoeuvringForces;
+    get driftTableSpeed(): number;
+    driftTableAt(speed: number): void;
     step(dt: number): this;
     linearize(speed: number): {
         a: [number, number, number, number];
