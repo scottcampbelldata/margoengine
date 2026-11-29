@@ -125,6 +125,12 @@ async function runGates() {
     const ms = Math.round(performance.now() - t0);
     const count = Object.keys(result.items).length;
     report[gate] = { count, worse, better, items: result.items, ...result.details };
+    // A gate's own problems fail it, and its items are still compared.
+    if (result.problems?.length) {
+      failed++;
+      console.error(`quality ${gate}: FAIL, ${result.problems.length} problem(s):`);
+      for (const line of result.problems) console.error(`  ${line}`);
+    }
     if (process.argv.includes('--summary') && result.summary)
       console.log(`quality ${gate} biggest:\n${result.summary().join('\n')}`);
     if (update) {

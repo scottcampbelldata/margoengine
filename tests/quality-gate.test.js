@@ -357,3 +357,31 @@ test('the source-size gate measures hand-written package sources over the limit,
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+// KB-QUALITY-SIZEBLIND1: a lazy file with no measurement threw out of the sizes gate before any budget was compared, so
+// two CI runs named no over-budget entry while lod grew past its ceiling.
+test('a record problem fails the sizes gate beside the budgets, not instead of them', async () => {
+  const { sizesGate } = await import('../scripts/quality/sizes.js');
+  const root = mkdtempSync(join(tmpdir(), 'margo-sizeblind-'));
+  try {
+    mkdirSync(join(root, 'packages/a/dist'), { recursive: true });
+    writeFileSync(join(root, 'packages/a/dist/index.js'), 'export const a = 1;\n');
+    const packages = [
+      {
+        name: '@margoengine/a',
+        dir: 'a',
+        entries: [{ specifier: '@margoengine/a', dist: 'packages/a/dist/index.js' }],
+      },
+    ];
+    const result = await sizesGate({ root, packages });
+    assert.ok(result.items['@margoengine/a'] > 0, 'the entry is still measured');
+    assert.ok(
+      result.problems.some((line) => /no measurement in entry-sizes\.json/.test(line)),
+      'the unmeasured lazy files are reported',
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+  const gate = readFileSync(new URL('../scripts/quality-gate.mjs', import.meta.url), 'utf8');
+  assert.match(gate, /if \(result\.problems\?\.length\) \{\s*failed\+\+;/, 'the gate fails on them');
+});

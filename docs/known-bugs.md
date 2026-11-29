@@ -21011,6 +21011,25 @@ voxel path tracer is excluded on this hardware (hardware check).
 
 ## Open defects
 
+### Open 2026-11-29: the two ballistics kernels are listed as lazy files with no measurement (KB-SIZES-BALLISTICSROW1, scripts)
+
+- **Repro:** `npm run quality -- --gate=sizes` on 7ac1cda645, or `node --test tests/sizes-page.test.js`:
+  `packages/physics/dist/ballistics-kernel.wasm` and `ballistics-kernel-shared.wasm` have no row in
+  `examples/package-benchmarks/results/entry-sizes.json`.
+- **Cause:** 83a9098c10 added the two kernels to `scripts/lazy-files.js` and committed no measurement. The fix is
+  `node examples/package-benchmarks/entry-sizes.mjs` and `node scripts/basic-scene-network.mjs` on a full build.
+
+### Fixed 2026-11-29: an unmeasured lazy file stopped the size gate before it compared any budget (KB-QUALITY-SIZEBLIND1, scripts)
+
+- **Repro:** local CI run 2026-11-29T17-02-08 on 1cf99a0425: `verify:quality` ended at the unmeasured kernels
+  (KB-SIZES-BALLISTICSROW1) with no size reported; the earlier runs listed 2 to 29 entries over their ceilings.
+- **Cause:** `sizesGate` threw on an unlisted, unbuilt or unmeasured lazy file, so no entry was compared while any
+  one of them stood. `@margoengine/lod` grew from 13,981 to 15,716 B gzip past its 14,236 B ceiling in 9e179a8017,
+  which landed after that run started: no run had yet compared it (its ceiling is raised and justified in
+  docs/limits.md).
+- **Fixed:** the three record checks are returned as the gate's `problems`, which fail it beside the budgets.
+- **Regression:** `tests/quality-gate.test.js`, "a record problem fails the sizes gate beside the budgets".
+
 ### Open 2026-11-28: skeletal JSON physics constraints are kept but never simulated (KB-SPRITES-SPINEPHYS1, sprites, missing feature)
 
 - **What:** `@margoengine/sprites/spine` parses, validates and round-trips physics constraints (inertia, strength,
