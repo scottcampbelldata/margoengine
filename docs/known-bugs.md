@@ -133,6 +133,18 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Regression:** `packages/react/tests/physics-props.test.js`, "a collider userData with a cycle mounts, keeps its
   identity and follows the prop in place".
 
+### Open 2026-11-29: Above the Treeline firs do not read apart from their neighbours (KB-TREELINE-TREESEP1, biomes/scatter look)
+
+- **Repro:** `node tools/shot/cli.mjs examples/showcase-films/above-the-treeline.shot.json --stills --out <dir>` (RTX
+  A6000, WebGPU) with `MARGO_ASSET_LIBRARY` set; the `meadow`, `shallow` and `climb` stills. Crowns are dark (meadow
+  dark-foliage luma 40.1 of 255) with little difference between the near and far trees of a stand, where photographs of
+  subalpine fir show a bright side, a deep shaded side and each spire apart.
+- **Cause:** not found. Ruled out as the fix: the shading normals alone (`crownNormals` at 0.5 and 1 brightens the
+  crowns and flattens them, spread 21.9 to 20.0 and 18.3, and leaves distant firs almost unchanged). Not yet tested:
+  how much of the foliage the sun's shadows cover, scatter's `clusters` normal (0.6 on `BiomeView` foliage) over the
+  mesh normal, sky reflection on normals that face sideways, and aerial perspective between stands (the film sets its
+  fog fields).
+
 ### Fixed 2026-11-29: the biomes shadows check counted sky pixels as ground (KB-BIOMES-SHADOWSLIT1, biomes test)
 
 - **Repro (before):** `node packages/biomes/tests/shadows-check.mjs` (RTX A6000, WebGPU): `lit` 0.821 against 0.9.
