@@ -11724,8 +11724,19 @@ What the `Vehicle` model holds by choice, not by measurement (stated 2026-11-29,
   `nominalLoad (1 + 0.8 / loadSensitivity)` (36 kN with the defaults), far outside the load the curve was set for. The
   tyre is the 1992 Magic Formula; MF 6.x (combined-slip weighting, camber, aligning moment, relaxation length, rolling
   resistance) is approved as its high-fidelity tier and not yet built (docs/physics-parity-bar.md, P5).
-- Not yet: the vehicle tests check closed forms and bands, not measured braking, skidpad or suspension data; the
-  ground's reaction on what the wheels stand on is off by default (`groundReaction`); there is no suspension kinematics
+- The ground's reaction is on by default (`groundReaction`, since 2026-11-29). A wheel pushes what it stands on with
+  the opposite of every impulse it takes, reads its slip against that body's surface velocity, and reads its damper
+  against the body's mean speed over the step, taken from its poses before and after the step. A car on a free deck
+  of 1/10 to 10 times its mass keeps zero momentum with it and gains no energy, and a braked car rides a moving
+  platform (`packages/physics/tests/vehicle-ground-reaction.test.js`). A light body under a heavy car sinks into what
+  holds it by the soft contact's give, not by anything of the vehicle's: a 1.2 kg plank under a 1.2 t car sinks 2.4 cm
+  into the road at the standard tier, 1.4 times the car's weight over the plank's mass times (2 pi 120 Hz)^2. The car
+  then rests on the plank exactly as on the road. The poses are f32, so far from the origin the damper reads a moving
+  ground's speed to the pose's rounding over the step (6e-5 m / dt at 1 km); keep a large world near its floating origin.
+  A ground body moved by `setPosition` has its two poses made equal, so for that one step its damper reads it as still.
+  `groundReaction: false` gives the behaviour from before.
+- Not yet: the vehicle tests check closed forms and bands, not measured braking, skidpad or suspension data; there is
+  no suspension kinematics
   (a wheel moves along one straight line, with no camber or toe gain) and no horse-drawn cart.
 
 ### Wheel contact and lane tracking (DYN-04)

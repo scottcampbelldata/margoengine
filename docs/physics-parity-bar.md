@@ -160,7 +160,7 @@ Closed since (2026-11-27, Claude, laptop):
   dominoes with `lengthUnit: 0.05` and a 1/240 s step match all five measurements within 0.1 (`tests/rigid-measured.test.js`).
 - Point 4, each two-way neighbour of the catalog row with its conserved quantity: soft rope and box, total momentum
   (`tests/coupling/rigid-neighbours.test.js`); a vehicle on a free deck with `groundReaction`, zero total momentum
-  (same file; the vehicle's default leaves the ground unpushed, as DYN-04 chose); a ragdoll hit by a crate, total momentum
+  (same file; since 2026-11-29 the vehicle pushes the ground by default, `vehicle-ground-reaction.test.js`); a ragdoll hit by a crate, total momentum
   (`packages/ragdoll/tests/ragdoll.test.js`); SEA-12 buoyancy and loads, the one-cell momentum ledger
   (`tests/coupling/loads-reciprocal.test.js`); EARTH-04 and EARTH-05 terrain and soil, the mass ledger and rolling
   reactions (`tests/coupling/terramechanics.test.js`, `granular-flow.test.js`); FLUID-01 and FLUID-02, pair and plate
@@ -207,7 +207,7 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
   example page `examples/physics-joints.html` (hinged door, motorised arm, chain). Tests:
   `packages/physics/tests/joint-axes.test.js`. Speed against the rival's demo waits for the quiet speed phase.
 - **Score (2026-11-29, Claude laptop, under the rules of 2026-11-28): DONE, 8 of 8.** Each point, its commit and its
-  test: 1 4343dd92ab (`joint-swing-twist.test.js`); 2 this landing (`joint-measured-pendulum.test.js`); 3 80f055ff82,
+  test: 1 4343dd92ab (`joint-swing-twist.test.js`); 2 6e4b988e88 (`joint-measured-pendulum.test.js`); 3 80f055ff82,
   9a00f15ba0 (`joint-axes.test.js`); 4 1cf99a0425 (`tests/coupling/joint-actuator.test.js`); 5 c2f31aa5ce
   (`joint-extremes.test.js`); 6 b307bae1f9 (`joint-work.test.js`); 7 499f79601a, f47a927e6b (`joint-cues.test.js`,
   `joint-motor-frequency.test.js`); 8 docs/limits.md "Joints and motors", "Joint work counts", "Joint extremes", "Joint
@@ -277,11 +277,16 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
   `examples/test-pages/vehicle.html` (WebGPU and the WebGL2 compatibility layer), the debug view
   `vehicle.debugRender()`, and coded errors linking margoengine.com/errors#vehicles. Open: speed against the rival's
   demo (quiet speed phase) and KB-PHYS-TRACKEDERR1 (KB-PHYS-VEHICLEREST1 fixed 2026-11-28).
-- **Score (2026-11-29, Claude laptop, under the rules of 2026-11-28): not DONE, 2 of 8** (points 3 and 8). MF 6.x is
+- **Score (2026-11-29, Claude laptop, under the rules of 2026-11-28): not DONE, 3 of 8** (points 3, 4 and 8). Point 4
+  met 2026-11-29: the ground's reaction is the default (`groundReaction`). It is energy-correct and stable across ground
+  masses of 1/1,000 to 10 times the car's: a car driving off a free deck keeps zero momentum with it, a parked one gains
+  no energy, and a car on a plank rests as on the road. The damper reads the ground's mean speed from its two poses, so
+  a deck resting on a floor no longer lifts the car 4 mm. A braked car rides a moving platform, and a replay on a free
+  deck is the same bit for bit (`vehicle-ground-reaction.test.js`, `tests/coupling/rigid-neighbours.test.js`). MF 6.x is
   approved as the high-fidelity tier behind `tyre`, the 1992 formula staying the fast tier (main's ruling of
   2026-11-29, replacing "beyond parity" above). Point 8 met 2026-11-29: docs/limits.md "Arcade car and vehicle debug
   lines" states the per-kilogram suspension, Rapier's defaults, the steep-normal cap, the uncited tyre defaults and the
-  load-sensitivity floor. Open: 1 (MF 6.x), 2 (no measured data), 4 (`groundReaction` off by default), 5 (no extremes
+  load-sensitivity floor. Open: 1 (MF 6.x), 2 (no measured data), 5 (no extremes
   sweep), 6 (no work counts), 7 (no placed events or targets on `Vehicle`).
 
 ### P6. SOFT-01 Cloth

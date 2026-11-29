@@ -6844,7 +6844,8 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   read that end-of-step velocity as a compression speed and carried part of the weight with it. Rapier, one step with gravity
   added once, reads 0 there.
 - **Fix:** the damper reads the step's mean speed: the contact point's velocity less `g dt (n - 1) / (2 n)` times each dynamic
-  body's gravity scale (the chassis's, less the ground body's under `groundReaction`), from `physics.substeps` and
+  body's gravity scale (the chassis's; since 2026-11-29 a dynamic or moving ground body's side is its mean speed at the
+  contact read from its poses before and after the step, as `groundReaction` became the default), from `physics.substeps` and
   `physics.gravity`. A still car's dampers read 0 and each spring rests at the static sag to 1e-5 m. Drive, grip and anti-roll
   keep the velocity they read. Two steps after full throttle a front wheel now carries 2,803 N where it carried 2,850 N, as
   an unloading wheel takes the extension damper (0.5 of critical) where the phantom compression kept the compression one

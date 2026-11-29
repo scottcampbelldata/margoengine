@@ -156,7 +156,11 @@ export interface VehicleOptions {
   predicate?: (collider: PhysicsCollider) => boolean;
   /** Optional deterministic material sample for the actual wheel contact, after the query. */
   groundMaterial?: (contact: WheelGroundContact) => WheelGroundMaterial | undefined;
-  /** Follow the hit body's surface velocity and apply equal and opposite wheel impulses. Default false. */
+  /**
+   * Follow the hit body's surface velocity and push it back with the opposite of every wheel impulse (Newton's third law), so a
+   * car on a deck, a plank or a moving platform conserves momentum with it. Default true; false leaves what the wheels stand on
+   * unpushed and reads the slip against the world, as every vehicle did before 2026-11-29.
+   */
   groundReaction?: boolean;
   /**
    * The direction the chassis faces, in its own frame (default [0, 0, 1], +Z), Rapier's `index_forward_axis`: `speed` is the
@@ -386,6 +390,14 @@ function steeredAxle(w: { direction: V; axle: V; steering: number }, rotation: r
   );
 }
 
+/** The mean velocity over the last step of the point of `body` now at `point`, from the body's pose before and after it. */
+function poseVelocity(body: PhysicsBody, point: V, dt: number): V {
+  const p = body.pose,
+    local = rotate(conjugate([p[10]!, p[11]!, p[12]!, p[13]!]), [point[0] - p[7]!, point[1] - p[8]!, point[2] - p[9]!]),
+    was = rotate([p[3]!, p[4]!, p[5]!, p[6]!], local);
+  return [(point[0] - p[0]! - was[0]) / dt, (point[1] - p[1]! - was[1]) / dt, (point[2] - p[2]! - was[2]) / dt];
+}
+
 function groundInverse(body: PhysicsBody, point: V, direction: V): number {
   if (body.type !== 'dynamic') return 0;
   const centre = body.worldCenterOfMass;
@@ -597,7 +609,7 @@ export class Vehicle implements PhysicsAttachment {
     this.groups = options.groups;
     this.predicate = options.predicate;
     this.groundMaterial = options.groundMaterial;
-    this.groundReaction = options.groundReaction ?? false;
+    this.groundReaction = options.groundReaction ?? true;
     this.drivetrain = options.drivetrain ?? null;
     if (this.drivetrain) {
       for (const index of this.drivenIndexes()) {
@@ -959,10 +971,15 @@ export class Vehicle implements PhysicsAttachment {
       lag = (dt * (substeps - 1)) / (2 * substeps),
       gravity = this.physics.gravity,
       fall = (body: PhysicsBody | undefined): number => (body?.type === 'dynamic' ? body.gravityScale * lag : 0);
+    // The ground's side is read from its own two poses, the one before the step and the one after: its mean speed at the contact
+    // over the step, exact whatever holds it. A deck resting on a floor is held by contacts inside every substep, so it ends the
+    // step no further along gravity than its mean speed says, while a floating one is not; the poses read both right.
     const meanVelocity = (wheel: WheelSetup, arm: V): V => {
-      const v = relativeVelocity(wheel, arm),
-        shift = fall(chassis) - (this.groundReaction ? fall(wheel.ground?.body) : 0);
-      return [v[0] - gravity[0] * shift, v[1] - gravity[1] * shift, v[2] - gravity[2] * shift];
+      const v = pointVelocity(arm),
+        shift = fall(chassis),
+        ground = this.groundReaction ? wheel.ground?.body : undefined,
+        g = ground && ground.type !== 'fixed' ? poseVelocity(ground, wheel.point, dt) : ([0, 0, 0] as V);
+      return [v[0] - gravity[0] * shift - g[0], v[1] - gravity[1] * shift - g[1], v[2] - gravity[2] * shift - g[2]];
     };
     const contactInverse = (wheel: WheelSetup, arm: V, at: V, axis: V): number =>
       inverseMass(arm, axis) + (this.groundReaction && wheel.ground ? groundInverse(wheel.ground.body, at, axis) : 0);
