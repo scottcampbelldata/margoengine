@@ -154,7 +154,7 @@ export type { RopeOptions } from './rope.js';
 export { eulerToQuat } from './math.js';
 export type { Vec3, Quat } from './math.js';
 export { KernelWorld, loadKernel, trianglesAcross } from './kernel.js';
-export { buildHull as convexHull } from './hull.js';
+export { kernelHull as convexHull } from './hull.js';
 export { Multibody } from './multibody.js';
 export type { MultibodyLink, MultibodyLinkOptions } from './multibody.js';
 export type { IkOptions, IkResult, IkTarget } from './kinematics.js';

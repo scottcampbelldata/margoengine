@@ -97,12 +97,207 @@ const degenerate = (): MargoError =>
     'The hull could not close because these points are nearly degenerate; remove near-duplicate points or pass fewer, wider-spread points.',
   );
 
+/** One number as the kernel holds it, a 32-bit float (no `Math` on the add path). */
+const single = new Float32Array(1);
+const f32 = (x: number): number => {
+  single[0] = x;
+  return single[0];
+};
+const dot32 = (ax: number, ay: number, az: number, bx: number, by: number, bz: number): number =>
+  f32(f32(f32(ax * bx) + f32(ay * by)) + f32(az * bz));
+/** The widest face a corner is dropped for, as a share of the hull's size: ten times the kernel's flatness. */
+const DROP = 1e-3;
+const FLAT32 = f32(FLAT),
+  COPLANAR32 = f32(COPLANAR);
+
 /**
- * The convex hull of flat x, y, z numbers as kernel faces. Points inside, duplicates and points within rounding of a
- * face are dropped, and triangles in one plane merge into one face.
+ * The corners to take out of a hull the kernel would refuse (KB-HULL-MICROFACE1). The kernel holds vertices as 32-bit
+ * floats and finds each face's plane from them in 32-bit sums about the vertices' middle (`end_hull` in
+ * kernel/src/hull.rs), then tests every vertex against every plane. A face too small or too thin for those sums has no
+ * plane there: three corners 6e-5 of the hull's size apart, exact in 64 bits, come out with a normal tilted far enough
+ * that vertices across the hull test as outside it. This runs the kernel's three tests (flat faces, no neighbours in
+ * one plane, convex) in its own arithmetic, operation for operation, and for each face that fails names its flattest
+ * corner, the one nearest the edge between its two neighbours: without it the face is gone or wider, and the hull moves
+ * by less than the kernel could tell. Empty for a hull the kernel takes, which is every hull it took before.
+ * @throws MargoError (code `unsupported`) when a failing face is over `DROP` of the size wide, which is a hull far from its origin.
+ */
+function unresolved(vertices: readonly (readonly number[])[], faces: readonly (readonly number[])[]): number[] {
+  const nv = vertices.length,
+    x = new Float32Array(nv * 3),
+    sum = [0, 0, 0],
+    low = [0, 0, 0],
+    high = [0, 0, 0];
+  for (let i = 0; i < nv; i++)
+    for (let k = 0; k < 3; k++) {
+      const value = f32(vertices[i][k]);
+      x[i * 3 + k] = value;
+      sum[k] = f32(sum[k] + value);
+      if (!i || value < low[k]) low[k] = value;
+      if (!i || value > high[k]) high[k] = value;
+    }
+  const share = f32(1 / nv),
+    mx = f32(sum[0] * share),
+    my = f32(sum[1] * share),
+    mz = f32(sum[2] * share),
+    sx = f32(high[0] - low[0]),
+    sy = f32(high[1] - low[1]),
+    sz = f32(high[2] - low[2]),
+    size = f32(root(dot32(sx, sy, sz, sx, sy, sz))),
+    flat = f32(FLAT32 * size),
+    band = f32(f32(0.5 * FLAT32) * size),
+    planes = new Float32Array(faces.length * 4),
+    weak = new Uint8Array(faces.length),
+    owner = new Map<number, number>();
+  const height = (f: number, i: number): number =>
+    f32(
+      dot32(planes[f * 4], planes[f * 4 + 1], planes[f * 4 + 2], x[i * 3], x[i * 3 + 1], x[i * 3 + 2]) -
+        planes[f * 4 + 3],
+    );
+  const within = (f: number, of: number): boolean =>
+    faces[f].every((v) => {
+      const d = height(of, v);
+      return d <= band && -d <= band;
+    });
+  for (let f = 0; f < faces.length; f++) {
+    const face = faces[f];
+    let ax = 0,
+      ay = 0,
+      az = 0,
+      px = 0,
+      py = 0,
+      pz = 0;
+    for (let e = 0; e < face.length; e++) {
+      const a = face[e] * 3,
+        b = face[(e + 1) % face.length] * 3,
+        ux = f32(x[a] - mx),
+        uy = f32(x[a + 1] - my),
+        uz = f32(x[a + 2] - mz),
+        vx = f32(x[b] - mx),
+        vy = f32(x[b + 1] - my),
+        vz = f32(x[b + 2] - mz);
+      ax = f32(ax + f32(f32(uy * vz) - f32(uz * vy)));
+      ay = f32(ay + f32(f32(uz * vx) - f32(ux * vz)));
+      az = f32(az + f32(f32(ux * vy) - f32(uy * vx)));
+      px = f32(px + x[a]);
+      py = f32(py + x[a + 1]);
+      pz = f32(pz + x[a + 2]);
+      owner.set(face[e] * nv + face[(e + 1) % face.length], f);
+    }
+    const length = f32(root(dot32(ax, ay, az, ax, ay, az)));
+    if (!(length > 0)) {
+      weak[f] = 1;
+      continue;
+    }
+    const unit = f32(1 / length),
+      mean = f32(1 / face.length);
+    planes[f * 4] = f32(ax * unit);
+    planes[f * 4 + 1] = f32(ay * unit);
+    planes[f * 4 + 2] = f32(az * unit);
+    planes[f * 4 + 3] = dot32(
+      planes[f * 4],
+      planes[f * 4 + 1],
+      planes[f * 4 + 2],
+      f32(px * mean),
+      f32(py * mean),
+      f32(pz * mean),
+    );
+    for (const v of face) {
+      const d = height(f, v);
+      if (d > flat || -d > flat) weak[f] = 1;
+    }
+    for (let i = 0; i < nv && !weak[f]; i++) if (height(f, i) > flat) weak[f] = 1;
+  }
+  for (let f = 0; f < faces.length; f++) {
+    const face = faces[f];
+    for (let e = 0; e < face.length; e++) {
+      const g = owner.get(face[(e + 1) % face.length] * nv + face[e]);
+      if (g === undefined || g <= f) continue;
+      if (
+        dot32(
+          planes[f * 4],
+          planes[f * 4 + 1],
+          planes[f * 4 + 2],
+          planes[g * 4],
+          planes[g * 4 + 1],
+          planes[g * 4 + 2],
+        ) > COPLANAR32 &&
+        within(g, f) &&
+        within(f, g)
+      )
+        weak[f] = weak[g] = 1;
+    }
+  }
+  const drop = new Set<number>();
+  for (let f = 0; f < faces.length; f++) {
+    const face = faces[f];
+    // A face that already loses a corner changes anyway: two faces on one pair of close corners would take both.
+    if (!weak[f] || face.some((v) => drop.has(v))) continue;
+    let flattest = -1,
+      least = Infinity;
+    for (let e = 0; e < face.length; e++) {
+      const a = vertices[face[(e + face.length - 1) % face.length]],
+        b = vertices[face[e]],
+        c = vertices[face[(e + 1) % face.length]],
+        ux = b[0] - a[0],
+        uy = b[1] - a[1],
+        uz = b[2] - a[2],
+        vx = c[0] - a[0],
+        vy = c[1] - a[1],
+        vz = c[2] - a[2],
+        base = vx * vx + vy * vy + vz * vz,
+        along = base > 0 ? (ux * vx + uy * vy + uz * vz) / base : 0,
+        t = along < 0 ? 0 : along > 1 ? 1 : along,
+        wx = ux - t * vx,
+        wy = uy - t * vy,
+        wz = uz - t * vz,
+        d = wx * wx + wy * wy + wz * wz;
+      if (d < least) [least, flattest] = [d, face[e]];
+    }
+    // A face this wide fails only when the numbers are large against the hull: it lies far from its frame's origin.
+    if (least > DROP * DROP * size * size)
+      throw meshInput(
+        'This convex hull lies too far from the origin of its points for 32-bit floats to hold its faces; pass points centred on the shape and place it with the collider offset.',
+      );
+    drop.add(flattest);
+  }
+  return [...drop];
+}
+
+/**
+ * The convex hull of flat x, y, z numbers as the kernel takes it: {@link buildHull}, less each corner that makes a face
+ * too small or too thin for the solver's 32-bit floats to hold a plane for (corners a few hundred-thousandths of the
+ * hull's size apart), which moves the hull by under a thousandth of its size. This is the hull of every `convexHull`
+ * collider, and `convexHull` on the package root.
+ * @throws MargoError (code `unsupported`) as {@link buildHull}, and for a hull so far from its points' origin (some
+ * hundred times its size) that 32-bit floats cannot hold its faces.
+ */
+export function kernelHull(input: ArrayLike<number>): HullFaces {
+  let points = input;
+  for (;;) {
+    const { vertices, faces, source } = quickhull(points),
+      drop = unresolved(vertices, faces);
+    if (!drop.length) return { vertices, faces };
+    const gone = new Set(drop.map((v) => source[v])),
+      kept: number[] = [];
+    for (let i = 0; i < points.length; i += 3) if (!gone.has(i / 3)) kept.push(points[i], points[i + 1], points[i + 2]);
+    if (kept.length < 12) throw degenerate();
+    points = kept;
+  }
+}
+
+/**
+ * The convex hull of flat x, y, z numbers, exact in 64-bit floats, as faces. Points inside, duplicates and points
+ * within rounding of a face are dropped, and triangles in one plane merge into one face. For geometry (cuts, parts,
+ * panels); a collider's hull is {@link kernelHull}.
  * @throws MargoError (code `unsupported`) for fewer than four points, points that are not finite, or points that span no volume.
  */
 export function buildHull(input: ArrayLike<number>): HullFaces {
+  const { vertices, faces } = quickhull(input);
+  return { vertices, faces };
+}
+
+/** Quickhull and the merge into polygons; `source` is each vertex's point in `input`. */
+function quickhull(input: ArrayLike<number>): HullFaces & { source: number[] } {
   if (input.length % 3) throw meshInput(`A convex hull got ${input.length} numbers; pass three (x, y, z) per point.`);
   const count = input.length / 3;
   if (count < 4) throw meshInput(`A convex hull got ${count} points; pass at least four that span a volume.`);
@@ -545,15 +740,17 @@ export function buildHull(input: ArrayLike<number>): HullFaces {
 
   // Keep the vertices the faces use, in the order first used, at the coordinates given.
   const place = new Int32Array(count).fill(-1),
-    vertices: [number, number, number][] = [];
+    vertices: [number, number, number][] = [],
+    source: number[] = [];
   const out = polygons.map((polygon) =>
     polygon.map((v) => {
       if (place[v] < 0) {
         place[v] = vertices.length;
         vertices.push([input[v * 3], input[v * 3 + 1], input[v * 3 + 2]]);
+        source.push(v);
       }
       return place[v];
     }),
   );
-  return { vertices, faces: out };
+  return { vertices, faces: out, source };
 }

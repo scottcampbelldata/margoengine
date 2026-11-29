@@ -58,26 +58,31 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   left is the explosives' (the Mac's rows, FIRE-04 and FIRE-05): publish an impacts field, or document and check that
   `breakables` is a `BreakableSolver` (physics-handoff-for-mac.md).
 
-### Open 2026-11-28: a convex hull with a face a few millionths of its size across is refused as not convex (KB-HULL-MICROFACE1, physics hull)
+### Fixed 2026-11-29: a convex hull with a face a few millionths of its size across is refused as not convex (KB-HULL-MICROFACE1, physics hull)
 
-- **Repro:** `physics.addBody(null, { colliders: { shape: 'convexHull', points } })` with the ten points
-  `[-0.0267655,0.0234605,0.0078415, -0.0267655,0.0234605,-0.0120165, -0.0267655,-0.0166328,-0.0394096,
-  -0.0267655,-0.0151763,0.0156049, 0.0267006,0.0234605,0.0295027, 0.0320734,0.0234605,0.0034936,
-  0.0248894,-0.0226263,-0.0298882, 0.0129364,-0.0195241,0.0325632, 0.0129362,-0.0195278,0.0325586,
-  0.0129025,-0.0195239,0.0325495]` (a Voronoi cell of a 0.3 m box cut into 256, seed 4) throws "The shape is not
-  convex, or a face runs clockwise from outside". The last three points lie within 3.5e-5 m of each other on a hull
-  0.1 m across; without either of the closest two the hull is taken, and scaling the points by 10 changes nothing.
-- **Cause:** `buildHull` (`packages/physics/src/hull.ts`) keeps a point that stands more than `FAT` = 1e-6 of the
-  hull's size off a face, so it builds faces far smaller than the kernel's flatness `FLAT` = 1e-4 of the size
-  (`kernel/src/hull.rs`). The kernel stores vertices as 32-bit floats and tests every vertex against every face's
-  plane: a triangle with edges of 1e-5 of the size has no reliable normal there (rounding of 6e-8 of the size over
-  such an edge tilts the plane by more than `FLAT`), so far vertices test as outside it. The fix belongs in the hull
-  path: weld points nearer than the kernel can resolve before the hull is built, or have the kernel take its face
-  planes from the builder. The breakable entry, where it was found (a break of a 256-cell body threw), welds its own
-  cells' collider corners at 1/1000 of the cell's span (`colliderPoints` in `src/breakable/breakable.ts`;
-  `tests/breakable-energy.test.js`, "a cell with a face a few millionths of its size across"); any other caller that
-  passes such points still gets the refusal.
-- **Fix:** the speed the gains were placed at is a word of the autopilot's state in world memory. A restored world places its gains at the same speed. Regression: `packages/physics/tests/coupling/ship.test.js`, "ShipSolver on a track while gathering way: a seek equals a continuous run".
+- **Repro:** `physics.addBody(null, { colliders: { shape: 'convexHull', points } })` with a Voronoi cell of a 0.3 m box
+  cut into 256 (seed 4), ten corners of which three lie within 3.5e-5 m of each other, two of them 6e-6 m apart, on a
+  cell 0.1 m across (the exact 32-bit numbers are in the regression test), threw "The shape is not convex, or a face
+  runs clockwise from outside". Scaling the points by 10 changed nothing.
+- **Cause:** `buildHull` (`packages/physics/src/hull.ts`) builds the hull exactly, in 64-bit floats, and kept every
+  corner standing more than 2^-20 of the hull's size off a face. The kernel holds vertices as 32-bit floats and sums each
+  face's plane from them about the vertices' middle (`end_hull`, `kernel/src/hull.rs`): for a triangle with an edge of
+  6e-5 of the size, 0.5 of the size from the middle, the terms of that sum are a million times the area they leave, so
+  the normal comes out tilted and corners across the hull test as outside the face by more than `FLAT` = 1e-4 of the
+  size. The builder made faces the kernel's arithmetic cannot hold a plane for.
+- **Fix:** every collider's hull, and `convexHull` on the package root, is now `kernelHull` (`src/hull.ts`): `buildHull`,
+  then the kernel's three tests (flat faces, no neighbours in one plane, convex) on the result in the kernel's own arithmetic, operation for operation in 32-bit floats, and takes the flattest corner (the one
+  nearest the edge between its two neighbours) out of each face that fails, then builds again. `buildHull` itself stays
+  the exact hull, for cuts, parts and panels that never reach the kernel. A hull the kernel took
+  before comes out the same, corner for corner. A corner goes only for a face under 1e-3 of the size wide; a wider
+  face fails only when the hull lies far from its points' origin, which is refused with the fix (centre the points and
+  use the collider offset). The breakable entry's own weld of cell corners (`colliderPoints`,
+  `src/breakable/breakable.ts`, 6c8b3554ea) is no longer needed for this, and is the breakable lane's to remove: with it
+  switched off, the three 256-cell breaks of its test pass.
+- **Regression:** `packages/physics/tests/next-hull.test.js`, "corners a few hundred-thousandths of the hull apart make
+  no face the kernel cannot hold" (the cell, and 1,500 seeded clouds with close companions, of which the kernel refused
+  some as not flat and some as not convex) and "a hull too far from its origin for 32-bit floats to hold its faces is
+  refused with the fix".
 
 ### Open 2026-11-28: a hung pendulum gains height at fine substeps, the lock projection's closed threshold (KB-PHYS-LOCKCLOSED1, physics kernel)
 

@@ -13,7 +13,7 @@ import {
   type CompoundPart,
   type ShapeOptions,
 } from './shapes.js';
-import { buildHull } from './hull.js';
+import { kernelHull } from './hull.js';
 import { cleanTrimesh, wantsClean } from './mesh-clean.js';
 import { estimateMeshMassProperties, meshHalfEdges, type MeshMassProperties } from './mesh-tools.js';
 import { meshInput } from './rigid-errors.js';
@@ -231,7 +231,7 @@ function compoundParts(parts: readonly CompoundPart[], hulls: HullRows): KernelC
     if (part.shape === 'cylinder' || part.shape === 'cone')
       return { shape: part.shape, size: revolvedSize(part), ...placed };
     if (!part.points) throw meshInput('A compound convexHull part needs points; parts are never fitted to the mesh.');
-    const { vertices, faces } = buildHull(Float32Array.from(part.points));
+    const { vertices, faces } = kernelHull(Float32Array.from(part.points));
     return {
       shape: 'hull',
       size: [hulls.addHull(vertices, faces)],
@@ -377,7 +377,7 @@ export function kernelCollider(
           : options.geometry
             ? geometryPositions(options.geometry, fit.scale)
             : fitted()),
-      { vertices, faces } = buildHull(points);
+      { vertices, faces } = kernelHull(points);
     size = [hulls.addHull(vertices, faces)];
     data = { vertices: Float32Array.from(points) };
     border = roundness(options.borderRadius, 'Convex hull');
@@ -654,7 +654,7 @@ export function queryShape(options: ShapeOptions, hulls: HullRows): KernelQueryS
           y,
           z,
         ]),
-        { vertices, faces } = buildHull(points);
+        { vertices, faces } = kernelHull(points);
       return { shape: 'hull', size: [hulls.addHull(vertices, faces), border] };
     }
     return { shape: 'box', size: [...options.halfExtents] };
@@ -716,7 +716,7 @@ export function queryShape(options: ShapeOptions, hulls: HullRows): KernelQueryS
   if (options.shape === 'cylinder' || options.shape === 'cone')
     return { shape: options.shape, size: revolvedSize(options) };
   if (options.shape === 'convexHull' && options.points) {
-    const { vertices, faces } = buildHull(options.points);
+    const { vertices, faces } = kernelHull(options.points);
     return {
       shape: 'hull',
       size: border > 0 ? [hulls.addHull(vertices, faces), border] : [hulls.addHull(vertices, faces)],

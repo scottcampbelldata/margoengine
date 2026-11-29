@@ -313,3 +313,76 @@ test('a point a hair above a face counts as above it, and rounding noise never d
   }
   assert.ok(decided > 0, 'some near coplanar cases are decided');
 });
+
+// Regression (KB-HULL-MICROFACE1, 2026-11-28): a Voronoi cell of a 0.3 m box cut into 256 (seed 4) has three corners
+// within 3.5e-4 of its size of each other, two of them 6e-5 apart. The hull of them is exact in 64 bits, but the kernel
+// holds 32-bit floats and sums each face's plane about the hull's middle: the face on those corners got a normal tilted
+// so far that corners across the cell tested as outside it, and the kernel refused the hull as not convex. convexHull
+// now runs the kernel's tests in the kernel's arithmetic and drops the flattest corner of a face that fails.
+test('corners a few hundred-thousandths of the hull apart make no face the kernel cannot hold', async () => {
+  const kernel = new KernelWorld(await loadKernel());
+  const cell = [
+    -0.026765508577227592, 0.02346050925552845, 0.007841488346457481, -0.026765508577227592, 0.02346050925552845,
+    -0.01201647985726595, -0.026765508577227592, -0.01663275808095932, -0.03940961882472038, -0.026765508577227592,
+    -0.015176302753388882, 0.015604885295033455, 0.026700645685195923, 0.02346050925552845, 0.029502667486667633,
+    0.032073404639959335, 0.02346050925552845, 0.0034936335869133472, 0.024889415130019188, -0.022626260295510292,
+    -0.029888197779655457, 0.01293637603521347, -0.01952407695353031, 0.03256324678659439, 0.012936199083924294,
+    -0.01952778361737728, 0.0325586162507534, 0.012902454473078251, -0.019523946568369865, 0.03254947438836098,
+  ];
+  const sets = {
+    'the Voronoi cell': cell,
+    'the cell ten times the size': cell.map((value) => value * 10),
+  };
+  // Clouds with up to two companions beside each point, 1e-6 to 1e-2 of the size away, at sizes from 1 cm to 100 m and
+  // some up to 20 sizes from their origin. Of the first 3,000 seeds the kernel refused 27 before the fix, among these
+  // seed 55 as not flat and seed 1482 as not convex.
+  for (let seed = 1; seed <= 1500; seed++) {
+    const r = random(seed),
+      points = [],
+      count = 6 + Math.floor(r() * 30),
+      scale = 10 ** (r() * 4 - 2),
+      offset = r() < 0.3 ? [r() * 20 * scale, r() * 20 * scale, r() * 20 * scale] : [0, 0, 0];
+    for (let i = 0; i < count; i++) {
+      const p = [r() - 0.5, r() - 0.5, r() - 0.5];
+      if (r() < 0.5) {
+        const l = Math.hypot(...p);
+        for (let k = 0; k < 3; k++) p[k] /= l * 2;
+      }
+      points.push(p);
+      const twins = Math.floor(r() * 3);
+      for (let t = 0; t < twins; t++) {
+        const d = 10 ** (-6 + r() * 4);
+        points.push([p[0] + (r() - 0.5) * d, p[1] + (r() - 0.5) * d, p[2] + (r() - 0.5) * d]);
+      }
+    }
+    sets[`seed ${seed}`] = points.flatMap((p) => p.map((value, k) => value * scale + offset[k]));
+  }
+  let worstOutside = 0,
+    worstGap = 0,
+    dropped = 0;
+  for (const [name, points] of Object.entries(sets)) {
+    const hull = convexHull(points);
+    assert.doesNotThrow(() => kernel.addHull(hull.vertices, hull.faces), `${name}: the kernel refused it`);
+    const { outside, gap } = check(points, hull);
+    worstOutside = Math.max(worstOutside, outside);
+    worstGap = Math.max(worstGap, gap);
+    if (outside > 3e-5) dropped++;
+    // A corner goes only for a face under 1e-3 of the size wide (DROP in src/hull.ts), so no point is left further out.
+    assert.ok(outside <= 1e-3, `${name}: a point lies ${outside} of the size outside a face`);
+    assert.ok(gap <= 1e-3, `${name}: the hull falls ${gap} of the size short of its points`);
+  }
+  assert.equal(convexHull(cell).vertices.length, 9, 'the cell keeps nine of its ten corners');
+  assert.ok(dropped > 0, 'some cloud lost a corner');
+  console.log(
+    `close corners: worst point outside ${worstOutside.toExponential(2)}, worst support gap ${worstGap.toExponential(2)} of the size, ${dropped} clouds lost a corner`,
+  );
+});
+
+test('a hull too far from its origin for 32-bit floats to hold its faces is refused with the fix', () => {
+  const r = random(7),
+    points = [];
+  for (let i = 0; i < 40; i++) points.push(5000 + r(), 5000 + r(), 5000 + r());
+  assert.throws(() => convexHull(points), /too far from the origin of its points.*collider offset/);
+  // The same cloud at its own origin is a hull.
+  assert.ok(convexHull(points.map((value) => value - 5000)).vertices.length >= 4);
+});
