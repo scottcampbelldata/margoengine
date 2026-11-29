@@ -3486,6 +3486,40 @@ Judged by the pass rules of c4d41ab80: point 2 against the best published model 
 3. **A notice for the downloaded data.** The DSYHS measurement data (den Ouden 2022, 4TU.ResearchData, CC0) is a downloaded database, so it needs an entry in `THIRD-PARTY-NOTICES.md`. No third-party code was found in its use.
 4. **The catalog row is stale.** SEA-09's state column in `docs/physics-solvers.md` still says "banks (Vantorre et al. 2003)"; the hull part is now Lataire's model.
 
+## Pass 10, 2026-11-28 (`main` at 74120ee4f)
+
+### FIRE-05 explosive source and fragments, third check (`@margoengine/physics/explosive`, commits 7169a7f61, 6d91cabe7, e0e7d3837 and 74120ee4f), owner Claude: REOPENED
+
+Judged by the pass rules of c4d41ab80.
+
+**Checked.** Every `tests/explosive*.test.js` and `tests/coupling/explosive*.test.js` file (FIRE-05's, and FIRE-04's, which it touches): 71 tests, 71 pass (on the physics package built from 74120ee4f).
+
+**Sources looked up.**
+- Nieto-Fuentes, Virazels, Jacques and Rodríguez-Martínez, the gas-gun expanding rings of AlSi10Mg. The preprint is engrXiv 10.31224/2823, published in *Int. J. Impact Engineering* 180 (2023) 104556. It is a materials-science test.
+- Carter, Jandir and Kress: the NASA record of their sphere and cube drag curves against Mach number (NTRS 20110016614).
+- UCRL-ID-128733 (1997), "Time-dependent buoyant puff model for explosive sources" (OSTI 289269).
+- Sanchidrián, Segarra and López, *Int. J. Rock Mech. Min. Sci.* 44 (2007) 130–147: 1–3% seismic energy in production blasts.
+
+All are civil or materials data, typed from the papers. No downloaded database and no third-party code is involved.
+
+**Pass 7 items.**
+- 2, plate holing: DONE. The punch edge is fitted on the ratio of the two punches' peaks. The 0.5-inch punch's deflection (11.60 mm against 12.06 ± 0.32) and work (64.5 J against 67.1 ± 1.7) are held out and lie within the replicates' scatter, which now sets the bounds.
+- 3, tunnelling: DONE. Landing sweeps each step across the bed's grid lines and diagonals, the TypeScript and Rust versions agree to the bit, and a fast fragment is stopped at a 2 m ridge.
+- 4, case fragments: DONE for lengths around a ring.
+  - The Weibull shape is fitted on six rings and holds six held-out rings within the 5% Kolmogorov–Smirnov bound.
+  - Kipp and Grady's count, from fracture energies not fitted to counts, matches all 34 filmed counts.
+  - Mott's distribution is shown to fail the rings.
+- 5, drag: DONE. The drag is Bagheri and Bonadonna's (2016) shape correction with Mach dependence. Rock flown with it stays within Roth's shots' scatter.
+- 6, hot gas: DONE under point 4's rule. `hotGasField` is published with a test stand-in, because FIRE-03 is not on `main` yet.
+- 1, seismic share: PARTLY DONE. Sonder et al.'s mechanical share and Rodean's radiated share are now each reported in their source's own terms, and each is reconciled against the other's data.
+
+**Fails point** 2.
+
+**To do before it can be VERIFIED:**
+1. **Predict the measured seismic energy.** The independent quarry check (`explosive.test.js:269`) only asserts that Sanchidrián et al.'s 1–3% (and 9% confined) lies between the radiated share and the mechanical work, a bracket from a fraction of 1% to 17%. `docs/limits.md` calls it "a bracket, not a prediction". Give the energy their near-field seismographs measure for their blasts' rock and confinement, and check it against their ten production blasts and the confined shot, with a bound from their scatter. Or show that the best published model of blast seismic efficiency does no better, and record it as at the state of the art with that model's accuracy.
+2. **Rock ejecta speeds and angles are a stand-in.** All ejecta leave at Roth's maximum speed, spread evenly between 30 and 60 degrees from the crater's mouth, and the default fragment size scales Stagg's one-tenth-scale blasts by depth. Use a published ejecta velocity distribution, for example Housen and Holsapple's (2011) ejecta scaling for excavation flow. Check the ejecta's mass against range against a measured crater's ejecta blanket from civil or experimental cratering, such as Sonder et al.'s ejecta deposits or Fauld's surveyed spoil, with derived bounds.
+3. **Case fragments along the axis.** `docs/limits.md` assumes the length along a cylinder's axis follows the ring law, "which rings cannot test". The same group's expanding AlSi10Mg tubes (engrXiv 2627, *J. Mech. Phys. Solids* 2023) measure fragments of cylinders. Test the axial length and the fragment mass (the product of two lengths) against them, held out.
+
 ## Catalog gaps found
 
 - **Soft bodies cut or torn into separate bodies.** SOFT-06 (landed in `a82ff99eb`) does not cover this. What exists:
