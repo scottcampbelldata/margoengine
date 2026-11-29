@@ -6,6 +6,7 @@
 // shader's own surfHere along a 1:50 beach at 40 phases over two group periods, on WebGPU or (MARGO_COMPAT=1) the WebGL2
 // compatibility layer, and checks that the setup has lulls, that the zone does not move with them, and that the
 // shoreline gate stays shut across the surf zone at every phase.
+// KB-WATER-FOAMSTREAK1: a constant band of shore influence must still break along the shore at a resolved footprint.
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { openBrowser } from '../../../scripts/browser.js';
@@ -70,10 +71,11 @@ try {
     engine.gpu.createShaderModule = create;
     if (!source) return { error: 'the water shader has no surfHere' };
     const xs = Array.from({ length: 160 }, (_, i) => 1 + i * 2),
+      shore = Array.from({ length: 128 }, (_, i) => [0, -16 + i * 0.25, 0.05, 1]),
       device = engine.gpu,
-      data = new Float32Array(xs.flatMap((x) => [x, 0, 0.5, 0])),
+      data = new Float32Array(xs.map((x) => [x, 0, 0.5, 0]).concat(shore).flat()),
       queries = device.createBuffer({ size: data.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST }),
-      results = device.createBuffer({ size: xs.length * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC }),
+      results = device.createBuffer({ size: data.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC }),
       read = device.createBuffer({ size: results.size, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
     device.queue.writeBuffer(queries, 0, data);
     // x: the instant breaking the gate read before the fix, y: the steady zone it reads now, z: the shoreline gate.
@@ -84,7 +86,13 @@ try {
 @group(0) @binding(8) var<storage,read> queries:array<vec4f>;
 @group(0) @binding(9) var<storage,read_write> results:array<vec4f>;
 @compute @workgroup_size(32) fn probe(@builtin(global_invocation_id) id:vec3u){
- if(id.x>=arrayLength(&queries)){return;}let q=queries[id.x];let here=surfHere(q.xy,q.z,true);
+ if(id.x>=arrayLength(&queries)){return;}let q=queries[id.x];
+ if(q.w>0.5){
+  let lace=foamLace(q.xy,q.z);
+  results[id.x]=vec4f(shorelineFilm(0.3,lace),shorelineFilm(0.3,foamLace(q.xy,2.0)),shorelineFilm(0.0,lace),0.0);
+  return;
+ }
+ let here=surfHere(q.xy,q.z,true);
  let zone=here.weight*here.surf.zone;
  results[id.x]=vec4f(here.weight*here.surf.breaking,zone,1.0-smoothstep(0.0,0.3,zone),here.weight);
 }`,
@@ -105,7 +113,7 @@ try {
         pass = encoder.beginComputePass();
       pass.setPipeline(pipeline);
       pass.setBindGroup(0, group);
-      pass.dispatchWorkgroups(Math.ceil(xs.length / 32));
+      pass.dispatchWorkgroups(Math.ceil(data.length / 128));
       pass.end();
       encoder.copyBufferToBuffer(results, 0, read, 0, results.size);
       device.queue.submit([encoder.finish()]);
@@ -119,11 +127,13 @@ try {
       zone = xs.map(() => [1e9, -1e9]),
       gate = xs.map(() => 0),
       weight = xs.map(() => 1);
+    let film;
     // fixed-wait: 40 deliberate sample phases, each set by setTime (no readiness is awaited).
     for (let step = 0; step < 40; step++) {
       water.setTime(40 + step * 1.3);
       engine.render({ delta: 0 });
       const v = await sample();
+      if (!film) film = shore.map((_, i) => v.slice((xs.length + i) * 4, (xs.length + i) * 4 + 3));
       xs.forEach((_, i) => {
         instant[i] = [Math.min(instant[i][0], v[i * 4]), Math.max(instant[i][1], v[i * 4])];
         zone[i] = [Math.min(zone[i][0], v[i * 4 + 1]), Math.max(zone[i][1], v[i * 4 + 1])];
@@ -137,10 +147,14 @@ try {
     read.destroy();
     scene.destroy();
     engine.dispose();
-    return { xs, instant, zone, gate, weight, validation };
+    return { xs, instant, zone, gate, weight, film, validation };
   });
   assert.equal(result.error, undefined, result.error);
   assert.equal(result.validation, undefined, result.validation);
+  const resolved = result.film.map(([near]) => near);
+  assert.ok(Math.min(...resolved) < 0.12 && Math.max(...resolved) > 0.78, 'The band has open gaps and bright lace.');
+  assert.ok(result.film.every(([, distant, farFromLand]) => distant === 0.5 && farFromLand === 0),
+    'Subpixel detail returns the mean coverage, and removing the coastal support leaves clear water.');
   const { xs, instant, zone, gate, weight } = result,
     depth = (x) => x / 50,
     band = (lo, hi) => xs.map((x, i) => [x, i]).filter(([x]) => depth(x) >= lo && depth(x) < hi);

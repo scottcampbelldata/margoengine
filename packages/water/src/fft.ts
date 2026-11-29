@@ -18,6 +18,7 @@ export type { OceanSample } from './fft-cpu.js';
 import { queryStates, surfacePasses } from './query-state.js';
 import { unitLight } from '../../shared/unit-light.js';
 import { linearHdr } from '../../shared/hdr-format.js';
+import type { WaterClock } from './index.js';
 declare const GPUBufferUsage: {
   UNIFORM: number;
   COPY_DST: number;
@@ -63,6 +64,8 @@ export interface FFTOceanOptions {
   foamThreshold?: number;
   /** Foam decay e-folding time, 0.01..60 seconds. Default 4. */
   foamLifetime?: number;
+  /** Author's shared film clock, for exact whole ticks and sub-frame samples. Omit to advance by frame deltas. */
+  clock?: WaterClock;
   /** Mean world Y. Default 0. */
   height?: number;
   /** Drawn square extent. Default 1024 metres. */
@@ -116,6 +119,12 @@ export const MAX_OCEAN_DEBUG_POINTS = 16;
 const DEBUG_MODES: Record<OceanDebugMode, number> = { off: 0, normals: 1, foam: 2, jacobian: 3, wireframe: 0 };
 type OceanContext = Extract<PassContext, { backend: 'webgpu' }>;
 type ComputeStep = { pipeline: GPUComputePipeline; bind: GPUBindGroup; count: number };
+type FoamSettings = { time: number; tick: number; values: Float32Array; spectrum: number };
+type FoamTarget = { time: number; tick: number; settings: FoamSettings };
+const FOAM_RATE = 60;
+const FOAM_BATCH = 128;
+const CONFIG_FLOATS = 28;
+const CONFIG_BYTES = CONFIG_FLOATS * Float32Array.BYTES_PER_ELEMENT;
 let sequence = 0;
 /** A refusal of bad ocean input: a MargoError `unsupported` whose message names the fix and links to errors#ocean. */
 const oceanError = (message: string) => fault('unsupported', message, 'ocean');
@@ -138,23 +147,32 @@ export class FFTOcean implements EnginePlugin {
   private readonly size: number;
   private readonly segments: number;
   private readonly follow: boolean;
-  private readonly config = new Float32Array(28);
+  private readonly clock?: WaterClock;
+  private readonly settings: FoamSettings[];
   private readonly frame = new Float32Array(84);
   private readonly indices: Uint32Array;
   private engine?: Engine;
   private buffers: GPUBuffer[] = [];
   private configBuffer?: GPUBuffer;
+  private configRing?: GPUBuffer;
+  private readonly configRows = new Float32Array((FOAM_BATCH + 1) * CONFIG_FLOATS);
   private frameBuffer?: GPUBuffer;
   private indexBuffer?: GPUBuffer;
   private result?: GPUBuffer;
+  private foamHistory?: GPUBuffer;
   private initial?: ComputeStep;
   private steps: ComputeStep[] = [];
+  private finishTick?: ComputeStep;
+  private finishView?: ComputeStep;
   private drawPipeline?: GPURenderPipeline;
   private drawBind?: GPUBindGroup;
   private drawKey = '';
-  private initialized = false;
-  private spectrumDirty = true;
+  private activeSpectrum = -1;
   private spectrumVersion = 0;
+  private foamTick = -1;
+  private prepared?: FoamTarget;
+  private historyEncoder?: GPUCommandEncoder;
+  private settling = false;
   private cpu?: CpuOceanEvaluator;
   private debugState: {
     enabled: boolean;
@@ -163,15 +181,21 @@ export class FFTOcean implements EnginePlugin {
     lodRings: boolean;
     samplePoints: [number, number][];
   } = { enabled: false, mode: 'off', wireframe: false, lodRings: false, samplePoints: [] };
-  private dirty = true;
   private disposed = false;
   private generation = 0;
   private renderedTime?: number;
   private reading = false;
   private elapsed = 0;
-  private pendingDelta = 0;
+  private timeCarry = 0;
 
   constructor(options: FFTOceanOptions = {}) {
+    if (
+      options.clock !== undefined &&
+      (typeof options.clock?.ticks !== 'function' || typeof options.clock.time !== 'number')
+    )
+      throw oceanError('Invalid FFT ocean clock; pass a FilmClock with time and ticks(rate)');
+    this.clock = options.clock;
+    const config = new Float32Array(CONFIG_FLOATS);
     this.resolution = options.resolution ?? 128;
     if (
       !Number.isInteger(this.resolution) ||
@@ -209,17 +233,17 @@ export class FFTOcean implements EnginePlugin {
       throw oceanError('Invalid ocean wind direction; pass a finite nonzero XZ pair');
     const seed = positive(options.seed ?? 234, 0, 16777215, 'seed');
     if (!Number.isInteger(seed)) throw oceanError('Invalid ocean seed; pass an integer from 0 to 16777215');
-    this.config.set([
+    config.set([
       0,
       0,
       positive(options.choppiness ?? 1, 0, 5, 'choppiness'),
       positive(options.foamLifetime ?? 4, 0.01, 60, 'foam lifetime'),
     ]);
-    this.config.set(
+    config.set(
       [direction[0] / length, direction[1] / length, positive(options.windSpeed ?? 10, 0.1, 100, 'wind speed'), seed],
       4,
     );
-    this.config.set(
+    config.set(
       [
         spectrum === 'phillips' ? 0 : 1,
         positive(options.amplitude ?? (spectrum === 'phillips' ? 0.0005 : 1), 0, 100, 'amplitude'),
@@ -230,8 +254,9 @@ export class FFTOcean implements EnginePlugin {
     );
     const threshold = positive(options.foamThreshold ?? 0.7, 0, 1, 'foam threshold');
     bands.forEach((band, i) =>
-      this.config.set([band.length, (2 * Math.PI) / band.max, (2 * Math.PI) / band.min, threshold], 12 + i * 4),
+      config.set([band.length, (2 * Math.PI) / band.max, (2 * Math.PI) / band.min, threshold], 12 + i * 4),
     );
+    this.settings = [{ time: 0, tick: 0, values: config, spectrum: 0 }];
     this.height = Math.fround(positive(options.height ?? 0, -1e6, 1e6, 'height'));
     this.size = positive(options.size ?? 1024, 0.01, 1e6, 'size');
     this.segments = positive(options.segments ?? 256, 1, 1024, 'segments');
@@ -280,23 +305,56 @@ export class FFTOcean implements EnginePlugin {
   }
   /** Evaluated time; setTime selects an absolute time for deterministic simulation and captures. */
   get time(): number {
-    return this.elapsed;
+    return this.clock?.time ?? this.elapsed;
+  }
+  private tickAt(time: number): number {
+    const scaled = time * FOAM_RATE;
+    const slack = 4 * Number.EPSILON * Math.max(1, scaled);
+    const tick = this.clock?.ticks(FOAM_RATE) ?? Math.floor(scaled + slack);
+    if (!Number.isSafeInteger(tick) || tick < 0 || tick > scaled + slack || scaled - tick > 1 + slack)
+      throw oceanError('Invalid FFT ocean clock ticks; pass a FilmClock that gives the whole ticks through its time');
+    return tick;
+  }
+  private settingsAt(value: number, byTick = false): FoamSettings {
+    let lower = 0;
+    let upper = this.settings.length;
+    while (lower + 1 < upper) {
+      const middle = Math.floor((lower + upper) / 2);
+      const event = this.settings[middle]!;
+      if ((byTick ? event.tick : event.time) <= value) lower = middle;
+      else upper = middle;
+    }
+    return this.settings[lower]!;
+  }
+  private changeSettings(values: Float32Array, spectrum: number): void {
+    const time = positive(this.time, 0, 1e7, 'time');
+    const tick = time === 0 ? 0 : this.tickAt(time) + 1;
+    const settings = this.settings;
+    // An edit after a rewind replaces the future schedule. Edits at time zero set the initial sea.
+    while (settings.length > 1 && settings.at(-1)!.time >= time) settings.pop();
+    settings.push({ time, tick, values, spectrum });
+    if (this.foamTick >= tick) this.foamTick = -1;
+  }
+  private target(): FoamTarget {
+    const time = positive(this.time, 0, 1e7, 'time');
+    return { time, tick: this.tickAt(time), settings: this.settingsAt(time) };
   }
   /** Current wind settings (`speed` in m/s, `fetch` in m, normalised `direction` XZ). A copy. */
   get wind(): Readonly<Required<OceanWind>> {
+    const { values } = this.settingsAt(this.time);
     return Object.freeze({
-      speed: this.config[6]!,
-      fetch: this.config[10]!,
-      direction: Object.freeze([this.config[4]!, this.config[5]!]) as readonly [number, number],
+      speed: values[6]!,
+      fetch: values[10]!,
+      direction: Object.freeze([values[4]!, values[5]!]) as readonly [number, number],
     });
   }
   /** Current horizontal choppiness multiplier (0..5). */
   get choppiness(): number {
-    return this.config[2]!;
+    return this.settingsAt(this.time).values[2]!;
   }
   /** Current Jacobian compression foam threshold (0..1). */
   get foamThreshold(): number {
-    return this.config[15]!;
+    return this.settingsAt(this.time).values[15]!;
   }
   /** Current debug visualization settings. A copy. */
   get debug(): Readonly<{
@@ -325,10 +383,11 @@ export class FFTOcean implements EnginePlugin {
     if (typeof wind !== 'number' && (typeof wind !== 'object' || wind === null))
       throw oceanError('Invalid ocean wind; pass a wind speed in 0.1..100 m/s or { speed, fetch?, direction? }');
     const input: OceanWind = typeof wind === 'number' ? { speed: wind } : wind;
+    const { values } = this.settingsAt(this.time);
     const speed = positive(input.speed, 0.1, 100, 'wind speed');
-    const fetch = input.fetch !== undefined ? positive(input.fetch, 1, 1e7, 'fetch') : this.config[10]!;
-    let dirX = this.config[4]!,
-      dirZ = this.config[5]!;
+    const fetch = input.fetch !== undefined ? positive(input.fetch, 1, 1e7, 'fetch') : values[10]!;
+    let dirX = values[4]!,
+      dirZ = values[5]!;
     if (input.direction !== undefined) {
       if (
         !Array.isArray(input.direction) ||
@@ -348,38 +407,41 @@ export class FFTOcean implements EnginePlugin {
       nextSpeed = Math.fround(speed),
       nextFetch = Math.fround(fetch);
     if (
-      nextDirX !== this.config[4] ||
-      nextDirZ !== this.config[5] ||
-      nextSpeed !== this.config[6] ||
-      nextFetch !== this.config[10]
+      nextDirX !== values[4] ||
+      nextDirZ !== values[5] ||
+      nextSpeed !== values[6] ||
+      nextFetch !== values[10]
     ) {
-      this.config[4] = nextDirX;
-      this.config[5] = nextDirZ;
-      this.config[6] = nextSpeed;
-      this.config[10] = nextFetch;
-      this.spectrumDirty = true;
-      this.spectrumVersion++;
-      this.dirty = true;
+      const next = values.slice();
+      next[4] = nextDirX;
+      next[5] = nextDirZ;
+      next[6] = nextSpeed;
+      next[10] = nextFetch;
+      this.changeSettings(next, ++this.spectrumVersion);
     }
     return this;
   }
   /** Set horizontal displacement choppiness (0..5) live without rebuilding the spectrum. */
   setChoppiness(choppiness: number): this {
     this.live();
+    const { values, spectrum } = this.settingsAt(this.time);
     const next = Math.fround(positive(choppiness, 0, 5, 'choppiness'));
-    if (next !== this.config[2]) {
-      this.config[2] = next;
-      this.dirty = true;
+    if (next !== values[2]) {
+      const updated = values.slice();
+      updated[2] = next;
+      this.changeSettings(updated, spectrum);
     }
     return this;
   }
   /** Set the Jacobian compression threshold below which whitecap foam forms (0..1) live. */
   setFoamThreshold(threshold: number): this {
     this.live();
+    const { values, spectrum } = this.settingsAt(this.time);
     const next = Math.fround(positive(threshold, 0, 1, 'foam threshold'));
-    if (next !== this.config[15]) {
-      for (let i = 0; i < this.lengths.length; i++) this.config[15 + i * 4] = next;
-      this.dirty = true;
+    if (next !== values[15]) {
+      const updated = values.slice();
+      for (let i = 0; i < this.lengths.length; i++) updated[15 + i * 4] = next;
+      this.changeSettings(updated, spectrum);
     }
     return this;
   }
@@ -454,46 +516,51 @@ export class FFTOcean implements EnginePlugin {
     this.live();
     if (typeof x !== 'number' || typeof z !== 'number' || !Number.isFinite(x) || !Number.isFinite(z))
       throw oceanError('Invalid ocean sample coordinates; pass finite world XZ metres');
-    const t = time !== undefined ? positive(time, 0, 1e7, 'time') : this.elapsed;
+    const t = positive(time === undefined ? this.time : time, 0, 1e7, 'time');
+    const { values, spectrum } = this.settingsAt(t);
     this.cpu ??= new CpuOceanEvaluator(this.resolution, this.lengths.length);
-    return this.cpu.sample(this.config, this.spectrumVersion, this.lengths, this.height, x, z, Math.fround(t));
+    return this.cpu.sample(values, spectrum, this.lengths, this.height, x, z, Math.fround(t));
   }
   /** Convenience synchronous CPU height query at world `(x, z)` and time `time` (default `ocean.time`). */
   sampleHeight(x: number, z: number, time?: number): number {
     return this.sample(x, z, time).height;
   }
-  /** Select absolute seconds. Foam history resets when seeking backwards; forward seeks decay over the full interval. */
+  /** Select absolute seconds; the next draw replays any foam ticks the cut needs. A supplied clock is set by its owner. */
   setTime(seconds: number): this {
     this.live();
+    if (this.clock)
+      throw fault('state', 'FFT ocean uses a supplied clock; set that FilmClock to the desired time', 'ocean');
     positive(seconds, 0, 1e7, 'time');
-    if (seconds < this.elapsed) this.initialized = false;
-    this.pendingDelta += Math.max(0, seconds - this.elapsed);
     this.elapsed = seconds;
-    this.dirty = true;
+    this.timeCarry = 0;
     return this;
   }
   /**
-   * Puts the wave clock back to 0 with no span owed, and starts the foam history again at the next draw, as a fresh
-   * ocean has them, so a later `seek` (`resetClocks` from `@margoengine/cutscene/seek` calls it on every clock) gives
-   * what a fresh world seeked there gives (GAP-FILM-RESET).
+   * Resets the local wave clock and rebuilds foam from tick zero at the next draw. Authored wind and foam cues stay
+   * on their timeline. When using a shared clock, reset it before drawing a new start.
    */
   resetTime(): void {
     this.live();
     this.elapsed = 0;
-    this.pendingDelta = 0;
-    this.initialized = false;
-    this.dirty = true;
+    this.timeCarry = 0;
+    this.foamTick = -1;
+    this.prepared = undefined;
   }
   /**
-   * Moves the wave clock by `delta` seconds without drawing (a delta of 0 or less moves nothing); each frame update runs
-   * it, so `seek` from `@margoengine/cutscene/seek` replays the waves exactly. Foam is history on the GPU: a replayed
-   * span decays it over the whole span at the next draw, as a forward `setTime` does.
+   * Moves the local wave clock by `delta` seconds without drawing. A shared clock owns its own time. Drawing
+   * runs the whole foam ticks due at the requested time, independent of the number of frames drawn.
    */
   advanceTime(delta: number): void {
     this.live();
-    if (delta > 0) this.setTime(this.elapsed + delta);
+    if (this.clock || !(delta > 0)) return;
+    // Compensated addition avoids losing a whole foam tick to accumulated frame-delta rounding.
+    const step = delta - this.timeCarry;
+    const next = positive(this.elapsed + step, 0, 1e7, 'time');
+    this.timeCarry = next - this.elapsed - step;
+    this.elapsed = next;
   }
   onPreUpdate(delta: number): void {
+    this.historyEncoder = undefined;
     this.advanceTime(delta);
   }
   setup(engine: Engine): void {
@@ -513,7 +580,8 @@ export class FFTOcean implements EnginePlugin {
       return buffer;
     };
     const count = this.resolution ** 2 * this.lengths.length;
-    this.configBuffer = make(this.config.byteLength, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
+    this.configBuffer = make(CONFIG_BYTES, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
+    this.configRing = make(this.configRows.byteLength, GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST);
     this.frameBuffer = make(this.frame.byteLength, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
     this.indexBuffer = make(this.indices.byteLength, GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST);
     device.queue.writeBuffer(this.indexBuffer, 0, this.indices as Uint32Array<ArrayBuffer>);
@@ -521,13 +589,15 @@ export class FFTOcean implements EnginePlugin {
     const a = make(count * 48, GPUBufferUsage.STORAGE);
     const b = make(count * 48, GPUBufferUsage.STORAGE);
     this.result = make(count * 48, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST);
+    this.foamHistory = make(count * 4, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
     const module = device.createShaderModule({ code: oceanCompute(this.resolution, this.lengths.length) });
     const pipeline = (entryPoint: string) =>
       device.createComputePipeline({ layout: 'auto', compute: { module, entryPoint } });
     const init = pipeline('initial'),
       evolve = pipeline('evolve'),
       fft = pipeline('butterfly'),
-      finish = pipeline('finish');
+      finishTick = pipeline('finishTick'),
+      finishView = pipeline('finishView');
     // Auto layouts drop unused declarations; binding numbers remain explicit.
     const stepGroup = (pipeline: GPUComputePipeline, input: GPUBuffer, output: GPUBuffer, step?: GPUBuffer) =>
       device.createBindGroup({
@@ -537,6 +607,9 @@ export class FFTOcean implements EnginePlugin {
           { binding: 1, resource: { buffer: input } },
           { binding: 2, resource: { buffer: output } },
           ...(step ? [{ binding: 3, resource: { buffer: step } }] : []),
+          ...((pipeline === finishTick || pipeline === finishView)
+            ? [{ binding: 4, resource: { buffer: this.foamHistory! } }]
+            : []),
         ],
       });
     this.initial = {
@@ -560,10 +633,11 @@ export class FFTOcean implements EnginePlugin {
         this.steps.push({ pipeline: fft, bind: stepGroup(fft, input, output, step), count: count * 3 });
         [input, output] = [output, input];
       }
-    this.steps.push({ pipeline: finish, bind: stepGroup(finish, input, this.result), count });
-    this.initialized = false;
-    this.spectrumDirty = true;
-    this.dirty = true;
+    this.finishTick = { pipeline: finishTick, bind: stepGroup(finishTick, input, this.result), count };
+    this.finishView = { pipeline: finishView, bind: stepGroup(finishView, input, this.result), count };
+    this.foamTick = -1;
+    this.activeSpectrum = -1;
+    this.prepared = undefined;
   }
   registerPasses(graph: FrameGraph): void {
     graph.add({
@@ -574,35 +648,92 @@ export class FFTOcean implements EnginePlugin {
       },
     });
   }
+  private sameTarget(previous: FoamTarget | undefined, target: FoamTarget): boolean {
+    return previous?.time === target.time && previous.tick === target.tick && previous.settings === target.settings;
+  }
+  private dispatch(encoder: GPUCommandEncoder, step: ComputeStep): void {
+    const pass = encoder.beginComputePass();
+    pass.setPipeline(step.pipeline);
+    pass.setBindGroup(0, step.bind);
+    pass.dispatchWorkgroups(Math.ceil(step.count / 64));
+    pass.end();
+  }
+  /** Records one bounded batch of canonical history, followed by a read-only fractional display when needed. */
+  private record(device: GPUDevice, encoder: GPUCommandEncoder, target: FoamTarget): boolean {
+    if (this.sameTarget(this.prepared, target)) return true;
+    const previous = target.tick < this.foamTick ? -1 : this.foamTick;
+    const last = Math.min(previous + FOAM_BATCH, target.tick);
+    const complete = last === target.tick;
+    const remainder = Math.max(0, target.time - target.tick / FOAM_RATE);
+    const rows = this.configRows;
+    const settings: FoamSettings[] = [];
+    const row = (active: FoamSettings, time: number, delta: number) => {
+      const offset = settings.length * CONFIG_FLOATS;
+      rows.set(active.values, offset);
+      rows[offset] = time;
+      rows[offset + 1] = delta;
+      settings.push(active);
+    };
+    for (let tick = previous + 1; tick <= last; tick++)
+      row(this.settingsAt(tick, true), tick / FOAM_RATE, tick === 0 ? 0 : 1 / FOAM_RATE);
+    const past = settings.length;
+    if (complete && (past === 0 || remainder > 0 || settings[past - 1] !== target.settings))
+      row(target.settings, target.time, remainder);
+
+    // Queue writes are ordered before the submitted command buffer: encode a copy for each row so earlier FFTs
+    // cannot see the last row's wave time or retuning parameters.
+    device.queue.writeBuffer(this.configRing!, 0, rows, 0, CONFIG_FLOATS * settings.length);
+    if (previous < 0) encoder.clearBuffer(this.foamHistory!);
+    for (let i = 0; i < settings.length; i++) {
+      encoder.copyBufferToBuffer(this.configRing!, i * CONFIG_BYTES, this.configBuffer!, 0, CONFIG_BYTES);
+      const { spectrum } = settings[i]!;
+      if (this.activeSpectrum !== spectrum) {
+        this.dispatch(encoder, this.initial!);
+        this.activeSpectrum = spectrum;
+      }
+      for (const step of this.steps) this.dispatch(encoder, step);
+      this.dispatch(encoder, i < past ? this.finishTick! : this.finishView!);
+    }
+    this.foamTick = last;
+    this.prepared = complete ? target : undefined;
+    this.renderedTime = undefined;
+    return complete;
+  }
+  /**
+   * Replays the requested cut in bounded GPU submissions. Draw with delta zero after it resolves to publish the frame.
+   * A signal, time change or device restore interrupts the wait. Subsequent calls can continue the same timeline.
+   */
+  async settle(options: { signal?: AbortSignal } = {}): Promise<void> {
+    this.live();
+    options.signal?.throwIfAborted();
+    const device = this.engine?.gpu;
+    if (!device) throw fault('state', 'Attach FFTOcean before settling its foam history', 'ocean');
+    if (this.settling) throw fault('state', 'An FFT foam replay is pending; await the current settle call', 'ocean');
+    const target = this.target();
+    const generation = this.generation;
+    this.settling = true;
+    try {
+      while (!this.sameTarget(this.prepared, target)) {
+        const encoder = device.createCommandEncoder();
+        this.record(device, encoder, target);
+        device.queue.submit([encoder.finish()]);
+        await device.queue.onSubmittedWorkDone();
+        options.signal?.throwIfAborted();
+        this.live();
+        if (generation !== this.generation || !this.sameTarget(target, this.target()))
+          throw fault('state', 'FFT foam time or device changed; settle again before drawing the cut', 'ocean');
+      }
+    } finally {
+      this.settling = false;
+    }
+  }
   private draw(c: OceanContext): void {
-    if (this.disposed) return;
-    if (this.dirty) {
-      this.config[0] = this.elapsed;
-      this.config[1] = this.pendingDelta;
-      c.device.queue.writeBuffer(this.configBuffer!, 0, this.config);
-      if (!this.initialized) {
-        // clearBuffer also resets retained foam after a backwards seek or fresh setup.
-        c.encoder.clearBuffer(this.result!);
-      }
-      if (!this.initialized || this.spectrumDirty) {
-        const initPass = c.encoder.beginComputePass();
-        initPass.setPipeline(this.initial!.pipeline);
-        initPass.setBindGroup(0, this.initial!.bind);
-        initPass.dispatchWorkgroups(Math.ceil(this.initial!.count / 64));
-        initPass.end();
-      }
-      for (const step of this.steps) {
-        const compute = c.encoder.beginComputePass();
-        compute.setPipeline(step.pipeline);
-        compute.setBindGroup(0, step.bind);
-        compute.dispatchWorkgroups(Math.ceil(step.count / 64));
-        compute.end();
-      }
-      this.initialized = true;
-      this.spectrumDirty = false;
-      this.dirty = false;
-      this.renderedTime = this.config[0];
-      this.pendingDelta = 0;
+    if (this.disposed || this.settling) return;
+    const target = this.target();
+    if (!this.sameTarget(this.prepared, target)) {
+      if (this.historyEncoder === c.encoder) return;
+      this.historyEncoder = c.encoder;
+      if (!this.record(c.device, c.encoder, target)) return;
     }
     resolveMSAA(c);
     const samples = c.descriptor.multisample?.count ?? 1;
@@ -636,6 +767,7 @@ export class FFTOcean implements EnginePlugin {
     this.frame[34] = this.follow ? Math.round(c.camera.position[0] / cell) * cell : 0;
     this.frame[35] = this.follow ? Math.round(c.camera.position[2] / cell) * cell : 0;
     c.device.queue.writeBuffer(this.frameBuffer!, 0, this.frame);
+    this.renderedTime = Math.fround(target.time);
     const readyPasses = surfacePasses.get(this);
     if (readyPasses) for (const entry of readyPasses) entry.draw(c);
     const pass = c.encoder.beginRenderPass({
@@ -656,7 +788,8 @@ export class FFTOcean implements EnginePlugin {
   async readFrame(options: { signal?: AbortSignal } = {}): Promise<OceanFrame> {
     this.live();
     options.signal?.throwIfAborted();
-    if (!this.engine?.gpu || this.renderedTime === undefined) throw fault('state', 'Render the ocean before readFrame');
+    if (!this.engine?.gpu || this.renderedTime === undefined)
+      throw fault('state', 'Render the ocean before readFrame; await settle() for a long cut', 'ocean');
     if (this.reading) throw fault('state', 'An ocean readFrame is pending; await it before reading again');
     this.reading = true;
     const generation = this.generation,
@@ -703,6 +836,10 @@ export class FFTOcean implements EnginePlugin {
     for (const buffer of this.buffers) buffer.destroy();
     this.buffers = [];
     this.steps = [];
+    this.finishTick = this.finishView = undefined;
+    this.configRing = this.foamHistory = undefined;
+    this.prepared = undefined;
+    this.historyEncoder = undefined;
     this.result = undefined;
     this.renderedTime = undefined;
     this.drawPipeline = undefined;

@@ -11926,6 +11926,12 @@ caller joins the lines between sweeps and saturation. 39 × 31 and 71 × 37 scal
 remain byte exact after signed relocation. An optional Water surface effect reads the accepted coverage
 without accumulating it in Water’s own history. The fixed-camera cutaway checks both renderer backends.
 
+The adapter reconstructs the total and active fractions from one accepted tick, then applies optical
+detail to the roller and trail. The WebGPU FFT path keeps separate whole-tick foam and fractional frame
+buffers. The CPU GPU-command fixture checks that ordered uploads, transforms, and replay produce the
+same history after a cut. Large seeks replay every owed tick in bounded submissions. Real movie frames
+are the separate evidence for the appearance and integration of these changes.
+
 ### Native outdoor path integration (SOUND-01)
 
 One solver tick samples the actual Wind and TerrainBed in their signed cells. The optional native module

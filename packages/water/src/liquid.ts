@@ -110,8 +110,10 @@ export interface WhitewaterOptions {
   bubbleNeighbours?: number;
   /** A particle is at the surface when its weighted mean neighbour direction is this long, 0..1. Default 0.25. */
   surfaceThreshold?: number;
-  /** Sprite radius in world units, 0..100 (at least one pixel is drawn). Default 0.25 * radius. */
+  /** Reference optical radius in world units, 0..100, varied by diffuse phase. Default 0.25 * radius. */
   radius?: number;
+  /** Shutter exposure of airborne spray in seconds, 0..1. Default 1 / 48. */
+  sprayExposure?: number;
   /** Linear albedo of the diffuse material, each 0..10. Default [1, 1, 1]. */
   color?: readonly [number, number, number];
   /** Opacity of one sprite at its centre, 0..1. Default 0.7. */
@@ -447,6 +449,7 @@ export class ParticleLiquid implements EnginePlugin {
       ['bubbleNeighbours', 0, 1000, true],
       ['surfaceThreshold', 0, 1, false],
       ['radius', 0, 100, false],
+      ['sprayExposure', 0, 1, false],
       ['opacity', 0, 1, false],
       ['seed', 0, 2 ** 32 - 1, true],
     ] as const)

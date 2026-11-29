@@ -550,10 +550,20 @@ breaking patches. The vertex mesh resolution controls geometric displacement. Fo
 grid, set `whitecaps: 0` and attach `SeaFoamSurface` as below.
 
 `SeaFoamSurface` lights an existing Water surface with the latest cell-centred coverage from a solver such as
-`FoamSolver`. It bilinearly reconstructs fractions from X-fast rows, with zero-valued neighbours beyond the grid, then
-uses Water's bubble-layer optics. Pass the lower X/Z corner and spacing in metres in the same coordinate frame as the
-Water mesh. With a floating origin, translate the grid corner by the solver cell minus the render cell, times the world
-cell size.
+`FoamSolver`. A positive, unit-area cubic B-spline reconstructs coverage from X-fast rows with zero beyond the grid
+(Michael Unser, [Splines: A Perfect Fit for Signal and Image Processing](https://doi.org/10.1109/79.799930), 1999, eq. 6).
+Pass `copyActiveCoverage(out)` alongside `copyCoverage(out)` to distinguish the solid leading rollers from the more
+open pattern of residual foam. Both callbacks must read the same accepted tick. The active fraction in each cell must
+be between zero and that cell's total. The active fraction defaults to zero for sources that only publish total coverage.
+
+Water resolves optical detail in metres and fades it to the reconstructed average when it gets smaller than a
+pixel. The same breakup applies to Water's coastal foam, with the surf model supplying the roller and trail. The
+detail models the difference between the advancing foam and trailing patches seen in whitecap imagery. Subcell
+pattern scales and contrast are rendering choices. [Callaghan and White (2009)](https://doi.org/10.1175/2008JTECHO634.1),
+[Callaghan et al. (2024)](https://doi.org/10.1029/2023JC020193), and [Dupuy and Bruneton (2012)](https://doi.org/10.1145/2407746.2407761).
+
+Pass the lower X/Z corner and spacing in metres in the same coordinate frame as the Water mesh. With a floating
+origin, translate the grid corner by the solver cell minus the render cell, times the world cell size.
 
 Keep the grid dimensions and coverage callback in agreement. The adapter recreates its texture when dimensions or
 device change. Advance or restore the producer before drawing. The adapter keeps no frame history of its own, so a
@@ -562,10 +572,10 @@ release its resources. Disposing Water also releases it.
 
 ```ts
 import { Engine } from '@margoengine/core';
-import { FoamSolver } from '@margoengine/physics/foam';
+import { FoamSolver, SEA_FOAM_FIELD, SEA_FOAM_LAYOUT } from '@margoengine/physics/foam';
 import { SpectralSea } from '@margoengine/physics/sea';
 import { WaveSolver } from '@margoengine/physics/waves';
-import { PhysicsWorld } from '@margoengine/physics/world';
+import { PhysicsWorld, regionWords } from '@margoengine/physics/world';
 import { Water } from '@margoengine/water';
 import { SeaFoamSurface } from '@margoengine/water/foam-surface';
 
@@ -579,17 +589,21 @@ const cells = [64, 64] as const;
 const origin = [-32, -32] as const;
 world.add(foam, { waves, cells, cellSize: 1 });
 const surface = Water.attach(engine, { sea: new SpectralSea({ waves: waves.field }), whitecaps: 0 });
+const copyFraction = (out: Float32Array, channel: 0 | 1) => {
+  const port = world.fields.port(SEA_FOAM_FIELD.name);
+  if (!port || port.region.type !== 'f32' || port.region.layout !== SEA_FOAM_LAYOUT) {
+    out.fill(0);
+    return;
+  }
+  const rows = regionWords(world.memory, port.region);
+  for (let i = 0; i < out.length; i++) out[i] = Number(rows[2 * i + channel]);
+};
 SeaFoamSurface.attach(engine, {
   surface,
   source: {
     cells, origin, spacing: 1,
-    copyCoverage(out) {
-      for (let i = 0; i < out.length; i++) {
-        const x = origin[0] + i % cells[0] + 0.5;
-        const z = origin[1] + Math.floor(i / cells[0]) + 0.5;
-        out[i] = foam.coverage(x, z);
-      }
-    },
+    copyCoverage(out) { copyFraction(out, 0); },
+    copyActiveCoverage(out) { copyFraction(out, 1); },
   },
 });
 world.advance(60);
@@ -841,9 +855,40 @@ metres (defaults: twice cell width and patch length). The DC and Nyquist row/col
 are zero so choppy derivatives remain real. Spectra use deep-water gravity
 dispersion; they do not solve overturning volumes or finite-depth dispersion.
 
-`ocean.time` advances once per engine update. `setTime(seconds)` selects an
-absolute time; backwards seeking resets foam. Rendering itself has no GPU
-readback. `await ocean.readFrame({signal})` explicitly copies the last rendered
+`ocean.time` advances once per engine update unless a shared `clock` supplies it.
+Foam advances at 60 whole ticks per second from the initial compression field.
+Each tick transforms the actual wave spectrum and takes the greater of new
+compression and decayed foam. A fractional shutter reads that history, decays
+it to the requested time and shows the current compression. Only whole ticks
+write history, so extra shutters and views leave the next frame unchanged.
+
+`setTime(seconds)` selects an absolute time when there is no shared clock.
+Rewind rebuilds the same history from tick zero. Wind, choppiness and compression
+threshold edits take effect immediately in the view and at the next whole tick
+for history. An edit at time zero sets the initial sea. Cues remain available
+through scene rewind and device restoration. Editing after rewind replaces later
+cues. On a fresh ocean, supply the same cues if the shot includes retuning.
+
+Rendering processes up to 128 owed ticks at a time. For a cold or backward cut,
+settle the requested time before its first camera frame. A pending cut cannot
+be read as a rendered frame. The wait accepts an `AbortSignal` and checks it
+between submissions. Replay cost grows with the number of whole ticks and the
+resolution of each cascade.
+
+```ts
+import { Engine } from '@margoengine/core';
+import { FilmClock } from '@margoengine/math/clock';
+import { FFTOcean } from '@margoengine/water/fft';
+const engine = await Engine.create(document.querySelector('canvas')!);
+const clock = new FilmClock({ fps: 24 });
+const ocean = FFTOcean.attach(engine, { clock });
+clock.at(36, { num: 1, den: 2 });
+await ocean.settle();
+engine.render({ delta: 0 });
+console.log((await ocean.readFrame()).time);
+```
+
+Rendering has no GPU readback. `await ocean.readFrame({signal})` explicitly copies the last rendered
 frame into an independent CPU snapshot: time, height, patch lengths and twelve
 float32 values per point (displacement XYZ/foam, velocity XYZ/Jacobian, normal
 XYZ/unused), in cascade-major order. Render before reading; await each read before
@@ -852,13 +897,19 @@ Snapshot time, height and patch lengths are the actual binary32 GPU values,
 including their rounding from authored JavaScript numbers.
 `dispose()` or `using` detaches the pass and frees owned buffers.
 
+The compression source follows the choppy displacement Jacobian. The history
+keeps the existing exponential lifetime; it is a rendering approximation of
+residual foam. [Tessendorf, *Simulating Ocean Water* (2001), §4](https://jtessen.people.clemson.edu/reports/papers_files/coursenotes2002.pdf),
+[Dupuy and Bruneton, *Real-time Animation and Rendering of Ocean Whitecaps* (2012), §3](https://liris.cnrs.fr/Documents/Liris-5812.pdf).
+
 The correctness demonstration uses a retained public-domain NOAA NDBC wind
 observation, with provenance in [test/data/README.md](test/data/README.md).
 Run `node packages/water/test/fft.browser.mjs`, then the same command with
 `--compat`. The independent Fourier-sum oracle,
 Jacobian/normal checks and lifecycle evidence are described in
 [the batch record](../../docs/water-fft.md). These are correctness checks,
-with no timing or speed claim.
+with no timing or speed claim. The same test compares FFT foam and camera pixels
+between live 24, 30 and 60 fps playback, a cold cut, a held frame and a rewind.
 
 ## CPU wave queries
 
@@ -1040,8 +1091,13 @@ above), fewer than `sprayNeighbours` 6 fluid neighbours makes spray, more than `
 `support` (the fluid's influence radius h) is 4 * radius. Also: `trappedAirRate` and `waveCrestRate` 100 particles per
 second at full potential, `maxParticles` 65,536 (the oldest are replaced first), `timeStep` 1 / 60 s, foam `lifetime`
 [2, 6] s, bubble `buoyancy` 2 and `drag` 0.8, `gravity` [0, -9.81, 0], sprite `radius` 0.25 * radius, `color` [1, 1, 1],
-`opacity` 0.7, `seed` 0 and `surfaceThreshold` 0.25. Everything runs as render passes on the GPU, on WebGPU and the
-WebGL2 layer alike, and the same seed gives the same whitewater on both. The code loads on first use.
+`opacity` 0.7, `seed` 0 and `surfaceThreshold` 0.25. `radius` sets the reference size of a diffuse particle's optical
+footprint. Surface foam spreads along the surface plane. Submerged bubbles use a scattering rim and the water-path
+absorption. Airborne spray streaks along its projected velocity during `sprayExposure` seconds (0 to 1, default
+1/48 s). Set `sprayExposure: 0` for instantaneous drops. The area normalization preserves each drop's optical weight
+through shutter extension and subpixel filtering. The footprint scales describe subgrid appearance. Everything runs
+as render passes on the GPU, on WebGPU and the WebGL2 layer alike, and the same seed gives the same whitewater on both.
+The code loads on first use.
 
 ### Narrow band
 
@@ -2343,8 +2399,8 @@ console.log(water.time, rain.time);
 - Changed 2026-11-16: `Water`'s wave clock moves in its frame update, not in its draw pass. Hidden water (not drawn
   for a while) now keeps time instead of standing still, and two views drawing it in one frame move it once instead of
   twice.
-- History on the GPU comes from the scene's warm-up frames, not from the seek: foam (FFT foam decays with
-  `foamLifetime`, 4 s), `Ripples`, rain splashes into a `Ripples` field and coastal flow.
+- FFT foam replays its own ticks from the wave spectrum. After a long cut, run `await ocean.settle()` before drawing.
+  `Ripples`, rain splashes into a `Ripples` field and coastal flow still keep their separate history.
 - Several cuts in one process: `resetTime()` puts each water clock back as a fresh one with the same options has it
   (`resetClocks` from `@margoengine/cutscene/seek` calls it on every clock), so a later `seek` gives what a fresh world
   seeked there gives. `Water` drops each view's foam history, its coastal flow and spray (the next frame builds them

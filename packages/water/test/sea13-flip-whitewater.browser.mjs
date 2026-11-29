@@ -58,6 +58,12 @@ try {
 
   const impact = await show(29, 'save');
   const active = await capture('overtopping');
+  const shutter = (exposure) => page.evaluate((exposure) => window.flume.drawShutter(exposure), exposure);
+  assert.equal(await shutter(0), impact.hash);
+  const noShutter = await capture('overtopping-no-shutter');
+  assert.notDeepEqual(active.data, noShutter.data, 'Airborne velocities produce a visible shutter footprint.');
+  assert.equal(await shutter(1 / 48), impact.hash);
+  assert.deepEqual((await capture('overtopping-shutter-restored')).data, active.data);
   assert.equal(await clear(), impact.hash);
   const impactContrast = brighterPixels(active, await capture('overtopping-clear'));
   assert.deepEqual(await show(29), impact);

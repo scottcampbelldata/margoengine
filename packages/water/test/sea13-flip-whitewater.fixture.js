@@ -243,6 +243,11 @@ export async function mountFlipWhitewater() {
       await draw();
       return world.takeSnapshot().hash;
     },
+    async drawShutter(exposure) {
+      whitewater.sprayExposure = exposure;
+      await draw();
+      return world.takeSnapshot().hash;
+    },
     async dispose() {
       stack.removeEffect(liquid);
       stack.dispose();

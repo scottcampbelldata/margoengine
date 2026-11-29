@@ -50,7 +50,7 @@ async function winterSea(withFoam, withWindSeaCoverage = false) {
       wind,
       statistics: 16,
       windrows: false,
-      ...(withWindSeaCoverage ? { windSeaCoverage: {} } : {}),
+      ...(withWindSeaCoverage ? { windSeaCoverage: {} } : { coverageModel: 'spectral' }),
     });
   const sea = new SpectralSea({ waves: waves.field, seed });
   const initial = world.takeSnapshot();
@@ -133,6 +133,17 @@ export async function setupSeaFoam() {
   });
   Tonemap.attach(engine, { exposure: -0.19 });
   let columns = cells[0];
+  let splitPhases = true;
+  function copyFraction(out, lane) {
+    const rows = currentRows(take);
+    if (!rows || (lane === 1 && !splitPhases)) {
+      out.fill(0);
+      return;
+    }
+    if (2 * cells[0] * cells[1] !== rows.length) throw new Error('Match the live foam grid dimensions.');
+    for (let z = 0; z < cells[1]; z++)
+      for (let x = 0; x < columns; x++) out[z * columns + x] = rows[2 * (z * cells[0] + x) + lane];
+  }
   const source = {
     get cells() {
       return [columns, cells[1]];
@@ -140,14 +151,10 @@ export async function setupSeaFoam() {
     spacing,
     origin,
     copyCoverage(out) {
-      const rows = currentRows(take);
-      if (!rows) {
-        out.fill(0);
-        return;
-      }
-      if (2 * cells[0] * cells[1] !== rows.length) throw new Error('Match the live foam grid dimensions.');
-      for (let z = 0; z < cells[1]; z++)
-        for (let x = 0; x < columns; x++) out[z * columns + x] = rows[2 * (z * cells[0] + x)];
+      copyFraction(out, 0);
+    },
+    copyActiveCoverage(out) {
+      copyFraction(out, 1);
     },
   };
   const overlay = SeaFoamSurface.attach(engine, { surface: water, source });
@@ -241,6 +248,11 @@ export async function setupSeaFoam() {
     async resize(crop) {
       columns = crop ? 8 : cells[0];
       await draw();
+    },
+    async drawLayers(split) {
+      splitPhases = split;
+      await draw();
+      return take.world.takeSnapshot().hash;
     },
     async detach() {
       overlay.dispose();

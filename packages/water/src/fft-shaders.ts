@@ -11,6 +11,7 @@ struct OceanConfig { clock:vec4f, wind:vec4f, sea:vec4f, bands:array<vec4f,4> }
 @group(0) @binding(1) var<storage,read> source:array<vec4f>;
 @group(0) @binding(2) var<storage,read_write> outputValues:array<vec4f>;
 @group(0) @binding(3) var<uniform> step:vec4u;
+@group(0) @binding(4) var<storage,read_write> foamHistory:array<f32>;
 fn multiply(a:vec2f,b:vec2f)->vec2f {return vec2f(a.x*b.x-a.y*b.y,a.x*b.y+a.y*b.x);}
 fn hash(input:u32)->u32 {
  var value=input;
@@ -116,8 +117,7 @@ fn displacement(p:vec2u,c:u32)->vec3f {
  let index=(c*CELLS+(p.y%N)*N+p.x%N)*3u;
  return vec3f(source[index].z,source[index].x,source[index+1u].x);
 }
-@compute @workgroup_size(64) fn finish(@builtin(global_invocation_id) id:vec3u) {
- let index=id.x;
+fn finishOcean(index:u32,accumulate:bool) {
  if(index>=CELLS*CASCADES){return;}
  let c=index/CELLS;
  let p=vec2u(index%N,(index/N)%N);
@@ -127,12 +127,15 @@ fn displacement(p:vec2u,c:u32)->vec3f {
  let tangentX=vec3f(1,0,0)+dx;
  let tangentZ=vec3f(0,0,1)+dz;
  let jacobian=tangentX.x*tangentZ.z-tangentX.z*tangentZ.x;
- let oldFoam=outputValues[index*3u].w*exp(-config.clock.y/max(config.clock.w,0.001));
+ let oldFoam=foamHistory[index]*exp(-config.clock.y/max(config.clock.w,0.001));
  let foam=max(oldFoam,clamp((config.bands[c].w-jacobian)*2.0,0.0,1.0));
+ if(accumulate){foamHistory[index]=foam;}
  outputValues[index*3u]=vec4f(displacement(p,c),foam);
  outputValues[index*3u+1u]=vec4f(source[index*3u+2u].x,source[index*3u+1u].z,source[index*3u+2u].z,jacobian);
  outputValues[index*3u+2u]=vec4f(normalize(cross(tangentZ,tangentX)),0);
 }
+@compute @workgroup_size(64) fn finishTick(@builtin(global_invocation_id) id:vec3u){finishOcean(id.x,true);}
+@compute @workgroup_size(64) fn finishView(@builtin(global_invocation_id) id:vec3u){finishOcean(id.x,false);}
 `;
 }
 

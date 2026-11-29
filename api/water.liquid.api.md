@@ -424,6 +424,7 @@ export interface WhitewaterOptions {
     bubbleNeighbours?: number;
     surfaceThreshold?: number;
     radius?: number;
+    sprayExposure?: number;
     color?: readonly [number, number, number];
     opacity?: number;
     seed?: number;

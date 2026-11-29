@@ -18,6 +18,8 @@ export interface SeaFoamGridSource {
   readonly spacing: number;
   /** Copies every cell's total foam fraction, in [0, 1], from the latest accepted publication. */
   copyCoverage(out: Float32Array): void;
+  /** Copies the active part of those same fractions, from the same accepted publication. Default: no active layer. */
+  copyActiveCoverage?(out: Float32Array): void;
 }
 
 /** What `SeaFoamSurface` needs to light a Water surface with accepted foam. */
@@ -39,24 +41,43 @@ function foamShader(code: string, binding: number): string {
 struct SeaFoamGrid { origin:vec2f, spacing:f32, pad:f32 }
 @group(0) @binding(${binding}) var<uniform> seaFoamGrid:SeaFoamGrid;
 @group(0) @binding(${binding + 1}) var seaFoamMap:texture_2d<f32>;
-fn seaFoamCell(i:vec2i,n:vec2i)->f32 {
- if(any(i<vec2i(0))||any(i>=n)){return 0.0;}
- return textureLoad(seaFoamMap,i,0).x;
+fn seaFoamCell(i:vec2i,n:vec2i)->vec2f {
+ if(any(i<vec2i(0))||any(i>=n)){return vec2f(0);}
+ return textureLoad(seaFoamMap,i,0).xy;
 }
-fn acceptedSeaFoam(xz:vec2f)->f32 {
+// A positive, unit-area cubic basis reconstructs the cell averages without ringing, axis-aligned corners or slope
+// jumps at texel centres. Zero extension gives the same integrated fraction even at the map boundary.
+fn seaFoamWeights(t:f32)->vec4f {
+ let u=1.0-t;
+ return vec4f(u*u*u,4.0-t*t*(6.0-3.0*t),4.0-u*u*(6.0-3.0*u),t*t*t)/6.0;
+}
+fn acceptedSeaFoam(xz:vec2f,footprint:f32)->f32 {
  let n=vec2i(textureDimensions(seaFoamMap));
  let p=(xz-seaFoamGrid.origin)/seaFoamGrid.spacing-0.5;
- if(any(p<=vec2f(-1))||any(p>=vec2f(n))){return 0.0;}
- let base=floor(p);let t=p-base;let i=vec2i(base);
- let a=mix(seaFoamCell(i,n),seaFoamCell(i+vec2i(1,0),n),t.x);
- let b=mix(seaFoamCell(i+vec2i(0,1),n),seaFoamCell(i+vec2i(1,1),n),t.x);
- return mix(a,b,t.y);
+ if(any(p<=vec2f(-2))||any(p>=vec2f(n)+1.0)){return 0.0;}
+ let a=floor(p);let t=p-a;let base=vec2i(a)-1;
+ let wx=seaFoamWeights(t.x);let wz=seaFoamWeights(t.y);
+ var cover=vec2f(0);
+ for(var z=0u;z<waterLoops(4u);z++){
+  for(var x=0u;x<waterLoops(4u);x++){
+   cover+=wx[x]*wz[z]*seaFoamCell(base+vec2i(i32(x),i32(z)),n);
+  }
+ }
+ if(cover.x<=0.0){return 0.0;}
+ let roller=cover.y;
+ let trail=max(cover.x-roller,0.0);
+ let lace=foamLace(xz,footprint);
+ // Resolved holes in an aged film take more area away from the solid interior than froth in an active roller.
+ // Neither creates coverage beyond the support of the accepted cells. At distance both return the grid average.
+ let leading=foamLaceCoverage(roller,lace,0.32);
+ let residual=foamLaceCoverage(trail,lace,1.0);
+ return clamp(leading+residual,0.0,1.0);
 }
 `;
   // The solver owns foam history. Only the optical fraction and its shadow test need the latest solve.
   return code
     .replace('struct Result', map + '\nstruct Result')
-    .replace(show, show + 'shown=max(shown,acceptedSeaFoam(i.world.xz));')
+    .replace(show, show + 'shown=max(shown,acceptedSeaFoam(i.world.xz,footprint));')
     .replace(shadow, 'if(shown>0.002||max(glint');
 }
 
@@ -75,6 +96,8 @@ export class SeaFoamSurface implements EnginePlugin {
   private engine?: Engine;
   private binding?: FoamBinding;
   private coverage = new Float32Array(0);
+  private active = new Float32Array(0);
+  private upload = new Float32Array(0);
   private readonly extent = new Float32Array(4);
   private releaseEffect?: () => void;
   private releaseWater?: () => void;
@@ -112,7 +135,11 @@ export class SeaFoamSurface implements EnginePlugin {
   }
 
   private prepare(device: GPUDevice): readonly GPUBindingResource[] {
-    const { cells, origin, spacing } = this.options.source;
+    const { source } = this.options;
+    const { cells, origin, spacing } = source;
+    const copyActive = source.copyActiveCoverage;
+    if (copyActive !== undefined && typeof copyActive !== 'function')
+      throw fault('state', 'SeaFoamSurface needs copyActiveCoverage to be a function. Omit it for total-only foam.');
     const columns = cells?.[0];
     const rows = cells?.[1];
     if (
@@ -121,7 +148,7 @@ export class SeaFoamSurface implements EnginePlugin {
       !Array.isArray(origin) ||
       origin.length !== 2 ||
       !cells.every((n) => Number.isSafeInteger(n) && n >= 1 && n <= device.limits.maxTextureDimension2D) ||
-      columns * rows * Float32Array.BYTES_PER_ELEMENT > device.limits.maxBufferSize ||
+      2 * columns * rows * Float32Array.BYTES_PER_ELEMENT > device.limits.maxBufferSize ||
       !(Math.fround(spacing) > 0 && Number.isFinite(Math.fround(spacing))) ||
       !origin.every((value, axis) => {
         const start = Math.fround(value);
@@ -134,11 +161,25 @@ export class SeaFoamSurface implements EnginePlugin {
         'Invalid sea foam grid. Pass positive cell counts and finite float32 bounds within device limits.',
       );
     const count = columns * rows;
-    if (this.coverage.length !== count) this.coverage = new Float32Array(count);
+    if (this.coverage.length !== count) {
+      this.coverage = new Float32Array(count);
+      this.active = new Float32Array(count);
+      this.upload = new Float32Array(2 * count);
+    }
     this.coverage.fill(NaN);
-    this.options.source.copyCoverage(this.coverage);
-    if (this.coverage.some((value) => !(value >= 0 && value <= 1)))
-      throw fault('state', 'Invalid sea foam coverage. Fill every cell with an accepted fraction from zero to one.');
+    source.copyCoverage(this.coverage);
+    this.active.fill(copyActive ? NaN : 0);
+    copyActive?.call(source, this.active);
+    for (let i = 0; i < count; i++) {
+      const total = this.coverage[i]!;
+      const active = this.active[i]!;
+      if (!(total >= 0 && total <= 1))
+        throw fault('state', 'Invalid sea foam coverage. Fill every cell with an accepted fraction from zero to one.');
+      if (!(active >= 0 && active <= total))
+        throw fault('state', 'Invalid active sea foam. Fill every cell with an active fraction at most its total from the same tick.');
+      this.upload[2 * i] = total;
+      this.upload[2 * i + 1] = active;
+    }
     this.extent.set([...origin, spacing, 0]);
 
     const previous = this.binding;
@@ -147,8 +188,8 @@ export class SeaFoamSurface implements EnginePlugin {
     try {
       device.queue.writeTexture(
         { texture: binding.texture },
-        this.coverage,
-        { bytesPerRow: columns * Float32Array.BYTES_PER_ELEMENT },
+        this.upload,
+        { bytesPerRow: 2 * columns * Float32Array.BYTES_PER_ELEMENT },
         [columns, rows],
       );
       device.queue.writeBuffer(binding.uniform, 0, this.extent);
@@ -173,7 +214,7 @@ export class SeaFoamSurface implements EnginePlugin {
     try {
       texture = device.createTexture({
         size: [columns, rows],
-        format: 'r32float',
+        format: 'rg32float',
         usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
       });
       return { device, columns, rows, uniform, texture, resources: [{ buffer: uniform }, texture.createView()] };
@@ -195,6 +236,8 @@ export class SeaFoamSurface implements EnginePlugin {
     this.binding?.uniform.destroy();
     this.binding = undefined;
     this.coverage = new Float32Array(0);
+    this.active = new Float32Array(0);
+    this.upload = new Float32Array(0);
     this.engine?.sceneOf(this)?.removePlugin(this.name);
     this.engine = undefined;
   }

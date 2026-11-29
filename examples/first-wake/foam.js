@@ -108,18 +108,25 @@ export async function createWakeFoam({ waves, wind, wakePersistence, signal }) {
     return { tick: port.tick, rows: regionWords(world.memory, port.region) };
   }
 
+  function copyFraction(out, channel) {
+    if (!visible) {
+      out.fill(0);
+      return;
+    }
+    const { rows } = publication();
+    for (let i = 0; i < out.length; i++) out[i] = rows[2 * i + channel];
+  }
+
   return {
     source: {
       cells,
       spacing,
       origin,
       copyCoverage(out) {
-        if (!visible) {
-          out.fill(0);
-          return;
-        }
-        const { rows } = publication();
-        for (let i = 0; i < out.length; i++) out[i] = rows[2 * i];
+        copyFraction(out, 0);
+      },
+      copyActiveCoverage(out) {
+        copyFraction(out, 1);
       },
     },
     setTime(seconds, foamVisible = true) {

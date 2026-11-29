@@ -284,6 +284,7 @@ test('whitewater adds its passes only on update(), loads lazily and keeps a stea
     trappedAir: [5, 5],
     kineticEnergy: [-1, 3],
     gravity: [0, NaN, 0],
+    sprayExposure: -0.01,
     seed: 1.5,
   }))
     assert.throws(

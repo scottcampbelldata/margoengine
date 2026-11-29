@@ -76,6 +76,7 @@ try {
         const { engine, ocean, options } = window.preview;
         const { waitForPipelines } = await import('/scripts/support/gpu-ready.js');
         ocean.setTime(time);
+        await ocean.settle();
         options.enabled = enabled;
         await waitForPipelines(async () => {
           engine.render({ delta: 0 });

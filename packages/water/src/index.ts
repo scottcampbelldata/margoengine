@@ -652,6 +652,26 @@ fn noise(p:vec2f)->vec3f {
  let dlow=mix(g00,g10,q.x)+vec2f(dq.x*(r10-r00),0.0);let dhigh=mix(g01,g11,q.x)+vec2f(dq.x*(r11-r01),0.0);
  return vec3f(mix(low,high,q.y),mix(dlow,dhigh,q.y)+vec2f(0.0,dq.y*(high-low)));
 }
+// A sparse connected web and open holes where the draining surface film has broken up. Two incommensurate world-space
+// scales remove a shore/grid axis and the projected footprint filters them back to the unresolved mixture. Optical
+// reconstruction of the active/residual shapes of Callaghan et al. 2024, doi:10.1029/2023JC020193, not new foam.
+fn foamLace(xz:vec2f,footprint:f32)->f32 {
+ let fine=1.0-smoothstep(0.19,0.57,footprint);
+ let detail=1.0-smoothstep(0.45,1.35,footprint);
+ if(detail<=0.0){return 0.0;}
+ let t=frame.settings.x;let q=xz+vec2f(-0.13,0.09)*t;
+ let at=array<vec2f,2>(q*0.74,vec2f(dot(q,vec2f(0.8,-0.6)),dot(q,vec2f(0.6,0.8)))*2.3+vec2f(3.1,7.3));
+ var layers:array<f32,2>;
+ for(var k=0u;k<waterLoops(2u);k++){layers[k]=noise(at[k]).x;}
+ return clamp(0.87-5.4*abs(layers[0]+layers[1]*0.45*fine),-1.0,1.0)*detail;
+}
+fn foamLaceCoverage(coverage:f32,lace:f32,contrast:f32)->f32 {
+ let c=clamp(coverage,0.0,1.0);
+ return c+min(c,1.0-c)*lace*contrast;
+}
+fn shorelineFilm(near:f32,lace:f32)->f32 {
+ return foamLaceCoverage(0.5*smoothstep(0.04,0.3,near),lace,1.0);
+}
 // One ripple layer's world-space slope. Each layer turns the wind frame by its own angle (cos, sin) and scales it by
 // non-integer ratios, so no two layers share a lattice axis or spacing.
 // A ripple layer in two halves around its noise (KB-WATER-GL2LINK1): rippleLayerAt places the layer, rippleLayerSlope turns its
@@ -892,30 +912,28 @@ ${displayShader}
  // share of waves breaking there (surfZone), not the swell breaking this instant: a wave group's lull breaks nothing
  // for a moment, and the shoreline band and foam lines filled it with a flat, hard-edged pale patch
  // (KB-WATER-FOAMPATCH-KH1).
- var surfing=0.0;var surfZone=0.0;var surfFoam=0.0;var murk=0.0;
+ var surfing=0.0;var surfZone=0.0;var surfFoam=0.0;var murk=0.0;var coastalLace=0.0;
+ if(isCoast&&!river){coastalLace=foamLace(i.world.xz,footprint);}
  if(COAST_SURF&&isCoast&&!river){
   let here=surfHere(i.xz,footprint,true);surfing=here.weight*here.surf.breaking;surfZone=here.weight*here.surf.zone;
   if(surfing>0.0){
-   let q=i.world.xz;let t=frame.settings.x;
-   let at=array<vec2f,4>(q*0.21+vec2f(t*0.03,0.0),q*0.63+vec2f(3.1,-t*0.05),q*0.9+vec2f(-t*0.04,7.3),q*2.3+vec2f(1.7,t*0.06));
-   var layers:array<f32,4>;
-   for(var k=0u;k<waterLoops(4u);k++){layers[k]=noise(at[k]).x;}
-   let patches=layers[0]+layers[1]*0.5;
-   let web=1.0-abs(layers[2]+layers[3]*0.45*grainDetail);
-   let roller=here.surf.foam.x*smoothstep(-0.3,0.15,patches+here.surf.foam.x*0.45-0.2)*mix(0.6,1.0,smoothstep(0.35,0.8,web));
-   let trail=here.surf.foam.y*smoothstep(-0.3,0.3,patches+here.surf.foam.y*0.3)*mix(0.25,1.0,smoothstep(0.62,0.9,web))*0.9;
-   surfFoam=max(roller,trail)*here.weight;
+   let roller=foamLaceCoverage(here.surf.foam.x,coastalLace,0.42);
+   let trail=foamLaceCoverage(0.72*here.surf.foam.y,coastalLace,1.0);
+   surfFoam=(roller+trail*(1.0-roller))*here.weight;
   }
   murk=here.weight*max(here.surf.breaking,here.surf.stir);
  }
- let shore=(1.0-smoothstep(0.0,max(frame.settings.z*0.5,edge*2.0),max(0.0,contactGap+(grain-0.5)*0.08)))*(1.0-smoothstep(0.0,0.3,surfZone));
+ let outsideSurf=1.0-smoothstep(0.0,0.3,surfZone);
+ var shore=(1.0-smoothstep(0.0,max(frame.settings.z*0.5,edge*2.0),max(0.0,contactGap+(grain-0.5)*0.08)))*outsideSurf;
+ if(isCoast){shore=foamLaceCoverage(shore*0.78,coastalLace,1.0);}
  let pattern=mix(mix(0.45,1.0,frame.foam.z),1.0,grain);let caps=frame.grid.z;
  let fresh=clamp((select(shore,0.0,river)*SHORE_FOAM+movement*(0.9+0.9*caps))*pattern,0.0,1.0);
  var foam=max(fresh,surfFoam);if(frame.flow.w<0.5){foam=max(foam,textureLoad(history,pixel,0).r*exp(-frame.cameraData.z*3.0)*shore);}
  if(caps>0.0&&!river){
   var lines=0.0;
-  // Foam lines ring land the surf does not reach; on a breaking beach the surf's own foam takes their place.
-  if(isCoast){let near=landNearby(i.world.xz);lines=smoothstep(0.04,0.3,near+(grain-0.5)*0.25+0.08*sin(frame.settings.x*1.3-near*9.0))*mix(0.55,1.0,grain)*(1.0-smoothstep(0.0,0.3,surfZone));}
+  // Land provides the envelope outside the breaking zone. Putting a sine on that envelope made evenly spaced,
+  // shore-parallel lines with no holes (KB-WATER-FOAMSTREAK1). Break the residual film into absorbing water and lace.
+  if(isCoast){lines=shorelineFilm(landNearby(i.world.xz),coastalLace)*outsideSurf;}
   foam=max(foam,max(whitecap(i.world.xz,footprint)*open,lines*caps));
  }
  var shown=foam;if(frame.foam.z>0.0){shown=pow(foam,1.0-0.4*frame.foam.z);}

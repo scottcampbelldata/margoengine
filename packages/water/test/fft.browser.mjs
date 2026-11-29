@@ -43,6 +43,31 @@ const report = {
   observation: { station: '46042', utc: '2023-01-01T00:00:00Z', windFrom: observation[5], windSpeed: observation[6] },
   spectra: [],
 };
+const compression = (jacobian) => Math.max(0, Math.min(1, (Math.fround(0.7) - jacobian) * 2));
+function referenceFoam(options, time) {
+  const n = options.resolution;
+  const cells = n * n;
+  const foam = new Float64Array(cells * options.cascades.length);
+  const decay = Math.exp(-Math.fround(1 / 60) / 4);
+  for (let tick = 0; tick <= Math.round(time * 60); tick++) {
+    const fields = referenceOcean(options, Math.fround(tick / 60));
+    for (let c = 0; c < fields.length; c++) {
+      const distance = 2 * options.cascades[c].length / n;
+      const sample = (i, j, axis) => fields[c][(((j + n) % n) * n + ((i + n) % n)) * 6 + axis];
+      for (let z = 0; z < n; z++) {
+        for (let x = 0; x < n; x++) {
+          const xx = (sample(x + 1, z, 0) - sample(x - 1, z, 0)) / distance;
+          const zx = (sample(x + 1, z, 2) - sample(x - 1, z, 2)) / distance;
+          const xz = (sample(x, z + 1, 0) - sample(x, z - 1, 0)) / distance;
+          const zz = (sample(x, z + 1, 2) - sample(x, z - 1, 2)) / distance;
+          const i = c * cells + z * n + x;
+          foam[i] = Math.max(foam[i] * decay, compression((1 + xx) * (1 + zz) - zx * xz));
+        }
+      }
+    }
+  }
+  return foam;
+}
 try {
   await page.evaluate(async () => {
     const { EngineKernel } = await import('/packages/core/dist/index.js');
@@ -74,6 +99,7 @@ try {
         { options, time },
       );
       const oracle = referenceOcean(options, time);
+      const foamOracle = referenceFoam(options, time);
       let maxError = 0,
         maxMagnitude = 0,
         minJacobian = Infinity,
@@ -112,10 +138,9 @@ try {
               Math.abs(frame.data[index + 8 + axis] - normal[axis] / length) < 0.00001,
               'normal includes the choppy tangent derivatives',
             );
-          const expectedFoam = Math.max(0, Math.min(1, (Math.fround(0.7) - determinant) * 2));
           assert.ok(
-            Math.abs(frame.data[index + 3] - expectedFoam) < 0.00001,
-            'fresh foam is exactly the compressed Jacobian mask',
+            Math.abs(frame.data[index + 3] - foamOracle[index / 12]) < 0.00001,
+            'retained foam matches the direct Fourier history of the compression mask',
           );
         }
       report.spectra.push({ spectrum, time, maxError, maxMagnitude, minJacobian, maxFoam });
@@ -133,19 +158,22 @@ try {
     const storm = FFTOcean.attach(engine, { ...base, amplitude: 10, choppiness: 5, foamLifetime: 4 });
     window.fftTest.ocean = storm;
     engine.render({ delta: 0 });
-    const first = await storm.readFrame();
-    storm.setTime(0.05);
-    engine.render({ delta: 0 });
-    const next = await storm.readFrame();
+    let previous = (await storm.readFrame()).data;
     let negative = 0,
       persistent = 0,
       maxError = 0;
-    for (let i = 0; i < first.data.length; i += 12) {
-      if (first.data[i + 7] < 0) negative++;
-      const fresh = Math.max(0, Math.min(1, (Math.fround(0.7) - next.data[i + 7]) * 2));
-      const expected = Math.max(first.data[i + 3] * Math.exp(-Math.fround(0.05) / 4), fresh);
-      maxError = Math.max(maxError, Math.abs(next.data[i + 3] - expected));
-      if (next.data[i + 3] > fresh + 0.001) persistent++;
+    for (let i = 7; i < previous.length; i += 12) if (previous[i] < 0) negative++;
+    for (let tick = 1; tick <= 3; tick++) {
+      storm.setTime(tick / 60);
+      engine.render({ delta: 0 });
+      const next = (await storm.readFrame()).data;
+      for (let i = 0; i < next.length; i += 12) {
+        const fresh = Math.max(0, Math.min(1, (Math.fround(0.7) - next[i + 7]) * 2));
+        const expected = Math.max(previous[i + 3] * Math.exp(-Math.fround(1 / 60) / 4), fresh);
+        maxError = Math.max(maxError, Math.abs(next[i + 3] - expected));
+        if (next[i + 3] > fresh + 0.001) persistent++;
+      }
+      previous = next;
     }
     return { negative, persistent, maxError };
   }, base);
@@ -274,7 +302,6 @@ try {
     surface.dispose();
 
     const validation = await engine.gpu.popErrorScope();
-    engine.dispose();
     return {
       same,
       changed,
@@ -320,6 +347,76 @@ try {
   assert.ok(oceanQueryDiff < 0.05, `FFTOcean.sample differs from WaveQuery: ${oceanQueryDiff}`);
   assert.ok(waterSyncHeightErr < 0.01, `Water.sample height differs from WaveQuery: ${waterSyncHeightErr}`);
   assert.ok(waterSyncNormalErr < 0.02, `Water.sample normal differs from WaveQuery: ${waterSyncNormalErr}`);
+  report.replay = await page.evaluate(async (base) => {
+    const { engine, ocean } = window.fftTest;
+    ocean.dispose();
+    engine.gpu.pushErrorScope('validation');
+    const { FFTOcean } = await import('/packages/water/dist/fft.js');
+    const { FilmClock } = await import('/packages/math/dist/clock.js');
+    const canvas = document.querySelector('canvas');
+    const copy = new OffscreenCanvas(canvas.width, canvas.height);
+    const color = copy.getContext('2d', { willReadFrequently: true });
+    const equal = (a, b) => a.length === b.length && a.every((value, i) => Object.is(value, b[i]));
+    const options = { ...base, amplitude: 10, choppiness: 5, foamLifetime: 4 };
+    const render = () => engine.render({ delta: 0 });
+    const pixels = () => {
+      color.clearRect(0, 0, canvas.width, canvas.height);
+      color.drawImage(canvas, 0, 0);
+      return color.getImageData(0, 0, canvas.width, canvas.height).data;
+    };
+    const read = async (storm) => {
+      const captured = pixels();
+      return { data: (await storm.readFrame()).data, pixels: captured };
+    };
+    let expected;
+    let liveMatches = true;
+    let cutMatches = true;
+    let heldMatches = true;
+    let rewindMatches = true;
+    let retained = 0;
+    for (const fps of [24, 30, 60]) {
+      const clock = new FilmClock({ fps });
+      const storm = FFTOcean.attach(engine, { ...options, clock });
+      for (let frame = 0; frame <= fps / 2; frame++) {
+        clock.at(frame);
+        render();
+      }
+      const played = await read(storm);
+      expected ??= played;
+      liveMatches &&= equal(expected.data, played.data) && equal(expected.pixels, played.pixels);
+      for (let i = 0; i < played.data.length; i += 12) {
+        const fresh = Math.max(0, Math.min(1, (Math.fround(0.7) - played.data[i + 7]) * 2));
+        if (played.data[i + 3] > fresh + 0.001) retained++;
+      }
+      storm.dispose();
+      const cut = FFTOcean.attach(engine, { ...options, clock });
+      await cut.settle();
+      render();
+      const jumped = await read(cut);
+      cutMatches &&= equal(expected.data, jumped.data) && equal(expected.pixels, jumped.pixels);
+      render();
+      const held = await read(cut);
+      heldMatches &&= equal(jumped.data, held.data) && equal(jumped.pixels, held.pixels);
+      clock.at(0);
+      render();
+      clock.at(fps / 2);
+      render();
+      const rewind = await read(cut);
+      rewindMatches &&= equal(expected.data, rewind.data) && equal(expected.pixels, rewind.pixels);
+      cut.dispose();
+    }
+    render();
+    const empty = pixels();
+    const waterBytes = expected.pixels.filter((value, i) => i % 4 !== 3 && value !== empty[i]).length;
+    const validation = (await engine.gpu.popErrorScope())?.message;
+    engine.dispose();
+    return { liveMatches, cutMatches, heldMatches, rewindMatches, retained, waterBytes, validation };
+  }, base);
+  for (const key of ['liveMatches', 'cutMatches', 'heldMatches', 'rewindMatches'])
+    assert.ok(report.replay[key], `the FFT storm reproduces field and camera pixels: ${key}`);
+  assert.ok(report.replay.retained > 0, 'the replay compares retained foam beyond the live compression mask');
+  assert.ok(report.replay.waterBytes > 0, 'the fixed camera captured the live sea');
+  assert.equal(report.replay.validation, undefined);
   assert.deepEqual(errors, []);
   report.lifecycle = { ...lifeFlags, windOracleErr, syncMaxErr, oceanQueryDiff, waterSyncHeightErr, waterSyncNormalErr };
   const backend = browser.hardware?.compat ? 'compat' : 'webgpu';

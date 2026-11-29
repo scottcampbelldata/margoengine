@@ -37,6 +37,9 @@ export class FFTOcean implements EnginePlugin {
     onPreUpdate(delta: number): void;
     setup(engine: Engine): void;
     registerPasses(graph: FrameGraph): void;
+    settle(options?: {
+        signal?: AbortSignal;
+    }): Promise<void>;
     readFrame(options?: {
         signal?: AbortSignal;
     }): Promise<OceanFrame>;
@@ -58,6 +61,7 @@ export interface FFTOceanOptions {
     seed?: number;
     foamThreshold?: number;
     foamLifetime?: number;
+    clock?: WaterClock;
     height?: number;
     size?: number;
     segments?: number;
@@ -105,5 +109,12 @@ export interface OceanWind {
     speed: number;
     fetch?: number;
     direction?: readonly [number, number];
+}
+
+// Not exported from this entry, but used by the exports above:
+
+interface WaterClock {
+    ticks(rate: number): number;
+    readonly time: number;
 }
 ```

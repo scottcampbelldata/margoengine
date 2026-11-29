@@ -259,7 +259,10 @@ try {
     },
   });
 
-  if (reducedMotion) ocean.setTime(2.5);
+  if (reducedMotion) {
+    ocean.setTime(2.5);
+    await ocean.settle({ signal: abort.signal });
+  }
   updateBuoy();
   engine.render({ delta: 0 });
   window.oceanDemo = { ocean, underwater };

@@ -255,34 +255,60 @@ fn kind(n:f32)->f32 {return select(select(1.0,2.0,n>w.life.w),0.0,n<w.life.z);}
  * Diffuse sprites into a premultiplied rgba16float layer the composite lays over the liquid: hidden behind the scene,
  * dimmed by Beer-Lambert absorption for the path below the liquid surface.
  */
-export const spriteShader = `${block}${params}
+export const spriteShader = `${block}${params}${random}
 @group(0) @binding(3) var<uniform> w:W;
 @group(0) @binding(4) var positionsIn:texture_2d<f32>;
 @group(0) @binding(5) var velocitiesIn:texture_2d<f32>;
 @group(0) @binding(6) var scene:texture_depth_2d;
 @group(0) @binding(7) var surfaceDepth:texture_2d<f32>;
-struct Sprite {@builtin(position) clip:vec4f,@location(0) corner:vec2f,@location(1) @interpolate(flat) center:vec4f}
+struct Sprite {
+ @builtin(position) clip:vec4f,@location(0) corner:vec2f,
+ @location(1) @interpolate(flat) center:vec4f,@location(2) @interpolate(flat) optics:vec2f,
+}
 @vertex fn vertex(@builtin(vertex_index) v:u32,@builtin(instance_index) i:u32)->Sprite {
- var o:Sprite;o.clip=vec4f(2,2,2,1);o.corner=vec2f(0);
+ var o:Sprite;o.clip=vec4f(2,2,2,1);
  let t=vec2i(i32(i%w.b.y),i32(i/w.b.y));let p=textureLoad(positionsIn,t,0);
- let type_=textureLoad(velocitiesIn,t,0).w;o.center=vec4f(p.xyz,type_);
  let depth=dot(p.xyz-u.eye.xyz,u.forward.xyz);if(p.w<=0.0||depth<=0.0){return o;}
+ let motion=textureLoad(velocitiesIn,t,0);let spray=motion.w<0.5;let bubble=motion.w>1.5;
+ o.center=vec4f(p.xyz,motion.w);
  let k=array<vec2f,6>(vec2f(-1,-1),vec2f(1,-1),vec2f(-1,1),vec2f(-1,1),vec2f(1,-1),vec2f(1,1))[v];
  let up=select(vec3f(0,1,0),vec3f(1,0,0),abs(u.forward.y)>0.99);
  let right=normalize(cross(u.forward.xyz,up));let top=cross(right,u.forward.xyz);
- // At least one pixel across, so distant spray does not flicker out.
- let size=max(w.motion.w,depth*u.forward.w/u.viewport.w);
- o.corner=k;o.clip=u.viewProj*vec4f(p.xyz+(right*k.x+top*k.y)*size,1);return o;
+ let variation=0.72+0.56*f32(pcg(i^w.e.y)>>8u)/16777216.0;
+ let pixel=depth*u.forward.w/u.viewport.w;
+ // The radius is a subgrid optical radius, varying with phase and fixed to this carrier for its whole life.
+ // Surface foam is spread along the local surface plane. Bubbles are smaller and under the Beer-Lambert path.
+ let size=max(w.motion.w*variation*select(select(1.18,0.78,bubble),0.62,spray),0.5*pixel);
+ var axes=vec2f(size,size*select(max(0.43,abs(u.forward.y)),1.0,spray||bubble));
+ var along=vec2f(1,0);var trail=0.0;
+ if(spray){
+  let velocity=vec2f(dot(motion.xyz,right),dot(motion.xyz,top));
+  let scale=max(abs(velocity.x),abs(velocity.y));let unit=velocity/max(scale,1e-6);let speed=length(unit);
+  along=select(along,unit/max(speed,1e-6),scale>1e-6);
+  trail=min(0.5*w.gravity.w*speed*scale,depth*u.forward.w);
+  axes.x+=trail;
+ }
+ let draw=max(axes,vec2f(pixel));let crosswise=vec2f(-along.y,along.x);
+ // Integrating the sleeve and rounded ends of the spray profile below gives a relative sleeve weight of
+ // 2 integral(-1..1) (1-y^4)(1-.42 y^2) dy / (pi integral(0..1) (1-d^2)(1-.42 d) dd) = 1.632.
+ o.optics=vec2f(trail/draw.x,(axes.y/draw.y)*size/(draw.x+0.632*trail));
+ let offset=along*(k.x*draw.x)+crosswise*(k.y*draw.y);
+ o.corner=k;o.clip=u.viewProj*vec4f(p.xyz+right*offset.x+top*offset.y,1);return o;
 }
 @fragment fn fragment(i:Sprite)->@location(0) vec4f {
- let d=dot(i.corner,i.corner);if(d>1.0){discard;}
+ let spray=i.center.w<0.5;let bubble=i.center.w>1.5;
+ let radial=vec2f(max(0.0,abs(i.corner.x)-i.optics.x)/max(1e-6,1.0-i.optics.x),i.corner.y);
+ let d=dot(radial,radial);if(d>1.0){discard;}
  let px=i.clip.xy;let c=i.center.xyz;let z=textureLoad(scene,vec2i(px),0);
  let toward=dot(c-u.eye.xyz,u.forward.xyz);
  if(z>0.0&&toward>dot(unproject(ndc(px),z)-u.eye.xyz,u.forward.xyz)){discard;}
  let s=textureLoad(surfaceDepth,vec2i(px),0).x;
  let ray=normalize(c-u.eye.xyz);let below=select(0.0,(toward-s)/max(dot(ray,u.forward.xyz),1e-3),s>0.0&&toward>s);
  let through=exp(-u.absorption.rgb*below);
- let alpha=w.look.a*(1.0-d*d);
+ // Rounded hanging drops, a soft opaque foam crown, and a translucent bubble with a scattering rim.
+ let envelope=(1.0-d)*(1.0+d);
+ let phase=select(select(1.0,0.23+0.53*smoothstep(0.22,0.78,d),bubble),0.85*(1.0-0.42*d),spray);
+ let alpha=w.look.a*envelope*phase*i.optics.y;
  let light=w.look.rgb*(u.ambient.rgb+u.radiance.rgb*0.25)*through*alpha;
  return vec4f(light,alpha*(through.r+through.g+through.b)/3.0);
 }
@@ -648,7 +674,7 @@ export class Whitewater {
     f.set([...(o.kineticEnergy ?? [5, 50]), o.trappedAirRate ?? 100, o.waveCrestRate ?? 100], 20);
     const mass = o.particleMass ?? 1000 * (2 * radius) ** 3;
     f.set([mass, o.buoyancy ?? 2, o.drag ?? 0.8, o.radius ?? 0.25 * radius], 24);
-    f.set([...(o.gravity ?? [0, -9.81, 0]), 0], 28);
+    f.set([...(o.gravity ?? [0, -9.81, 0]), o.sprayExposure ?? 1 / 48], 28);
     f.set([...(o.lifetime ?? [2, 6]), o.sprayNeighbours ?? 6, o.bubbleNeighbours ?? 20], 32);
     f.set([...(o.color ?? [1, 1, 1]), o.opacity ?? 0.7], 36);
     this.device.queue.writeBuffer(this.uniform, 0, i);

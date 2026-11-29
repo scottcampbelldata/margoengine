@@ -84,6 +84,7 @@ try {
         engine.camera.position = position;
         engine.camera.target = target;
         ocean.setTime(time);
+        await ocean.settle();
         await waitForPipelines(async () => {
           engine.render({ delta: 0 });
           await engine.gpu.queue.onSubmittedWorkDone();

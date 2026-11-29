@@ -3,7 +3,7 @@
 // GAP-FILM-TIME: a world seeked to film time draws what a continuous run draws there, bit for bit. Three worlds alike:
 // A runs n + 1 live frames; B is fresh, seeks n / fps (@margoengine/cutscene/seek), then draws one live frame; C draws
 // one frame with no seek (the restart a film cut showed before). `?kind=gerstner`: Water's Gerstner waves with WaterFlow
-// and WaterRain rings; `?kind=fft`: an FFTOcean with its foam off (threshold 0 and gentle chop, so no crest folds; foam is history on the GPU). The HDR scene captures
+// and WaterRain rings; `?kind=fft`: an FFTOcean with threshold 0 and gentle chop. The HDR scene captures
 // of A and B must be equal float for float, and C must differ. Driven by seek-check.mjs.
 import {Engine} from '/packages/core/dist/index.js';
 import {Bloom} from '/packages/post/dist/bloom.js';
@@ -53,7 +53,8 @@ for(const [i,w] of [a,b,c].entries())for(let k=counts[i];k<most;k++)await still(
 window.check={async run(n=600){
  for(let step=0;step<=n;step++)await draw(a);
  const result=await seek(b.engine,n/FPS,{fps:FPS});
- await draw(b);await draw(c);
+ if(b.ocean){b.ocean.advanceTime(1/FPS);await b.ocean.settle();await still(b);}else{await draw(b);}
+ await draw(c);
  const [ia,ib,ic]=await Promise.all([read(a),read(b),read(c)]);
  return {errors,kind,steps:result.steps,clocks:result.clocks,unseekable:result.unseekable,names:b.clocks.map(x=>x.name),values:ia.length,differ:differ(ia,ib),fresh:differ(ia,ic),lit:lit(ia),
   clocksA:a.clocks.map(x=>x.time),clocksB:b.clocks.map(x=>x.time)};

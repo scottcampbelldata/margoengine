@@ -3,6 +3,139 @@ import assert from 'node:assert/strict';
 import { FFTOcean, MAX_OCEAN_DEBUG_POINTS } from '../dist/fft.js';
 import { referenceOcean } from './fft-reference.js';
 import { optionalGPU } from '../../../tests/support/optional-gpu.js';
+import { FilmClock } from '@margoengine/math/clock';
+import { runComputeOnCPU } from '../../webgl2-compat/dist/compute.js';
+
+function fftHarness(execute = false) {
+  const harness = optionalGPU();
+  harness.engine.lighting = { direction: new Float32Array([0, 1, 0, 1]), radiance: new Float32Array([1, 1, 1, 1]) };
+  harness.context.delta = 0;
+  const records = [];
+  const install = (encoder) => {
+    const begin = encoder.beginComputePass.bind(encoder);
+    encoder.clearBuffer = (buffer) => new Uint8Array(buffer.data).fill(0);
+    encoder.beginComputePass = () => {
+      const pass = begin();
+      let compute, group;
+      pass.setPipeline = (pipeline) => (compute = pipeline.compute);
+      pass.setBindGroup = (_index, binding) => (group = binding);
+      pass.dispatchWorkgroups = (count) => {
+        const buffers = new Map(
+          group.entries.map(({ binding, resource }) => [`0:${binding}`, new Uint8Array(resource.buffer.data)]),
+        );
+        if (compute.entryPoint === 'finishTick' || compute.entryPoint === 'finishView') {
+          const config = new Float32Array(buffers.get('0:0').buffer);
+          records.push({ stage: compute.entryPoint, time: config[0], delta: config[1], wind: config[6] });
+        }
+        if (execute)
+          runComputeOnCPU({
+            source: compute.module.code,
+            entryPoint: compute.entryPoint,
+            workgroups: [count],
+            buffers,
+            workBudget: 10000,
+          });
+      };
+      return pass;
+    };
+    return encoder;
+  };
+  install(harness.context.encoder);
+  const factory = harness.engine.gpu.createCommandEncoder;
+  harness.engine.gpu.createCommandEncoder = () => install(factory());
+  return { ...harness, records };
+}
+
+const stormOptions = {
+  resolution: 16,
+  segments: 4,
+  cascades: [{ length: 16 }],
+  amplitude: 10,
+  choppiness: 5,
+  windSpeed: 12,
+  foamLifetime: 4,
+};
+
+test('FFT foam replay matches live crest history through fractional shutters', async () => {
+  const forward = fftHarness(true);
+  const live = new FFTOcean(stormOptions);
+  forward.engine.use(live);
+  forward.frame();
+  let previous = (await live.readFrame()).data;
+  const targetTick = 12;
+  let retained = 0;
+  for (let tick = 1; tick <= targetTick; tick++) {
+    live.setTime((tick - 0.5) / 60);
+    forward.frame();
+    live.setTime(tick / 60);
+    forward.frame();
+    const current = (await live.readFrame()).data;
+    for (let i = 0; i < current.length; i += 12) {
+      const source = Math.max(0, Math.min(1, (Math.fround(0.7) - current[i + 7]) * 2));
+      const expected = Math.max(source, previous[i + 3] * Math.exp(-Math.fround(1 / 60) / 4));
+      assert.ok(Math.abs(current[i + 3] - expected) <= 4 * 2 ** -23, `history tick ${tick}, point ${i / 12}`);
+      if (current[i + 3] > source + 0.001) retained++;
+    }
+    previous = current;
+  }
+  assert.ok(retained > 0, 'the comparison includes foam left by earlier crests');
+
+  const cut = fftHarness(true);
+  const clock = new FilmClock({ fps: 30 });
+  const replay = new FFTOcean({ ...stormOptions, clock });
+  cut.engine.use(replay);
+  clock.at(targetTick / 2);
+  await replay.settle();
+  cut.frame();
+  const instant = await replay.readFrame();
+  assert.deepEqual(instant.data, previous);
+  assert.equal(instant.time, Math.fround(targetTick / 60));
+  clock.at(0);
+  cut.frame();
+  clock.at(targetTick / 2);
+  cut.frame();
+  assert.deepEqual((await replay.readFrame()).data, previous);
+  cut.frame();
+  assert.deepEqual((await replay.readFrame()).data, previous);
+  live.dispose();
+  replay.dispose();
+});
+
+test('FFT foam bounds each submission and replays its wind cues on the correct ticks', async () => {
+  const harness = fftHarness();
+  const ocean = new FFTOcean(stormOptions);
+  harness.engine.use(ocean);
+  ocean.setTime(1).setWind(18);
+  ocean.setTime(2.5);
+  harness.frame();
+  assert.equal(harness.records.length, 128);
+  await assert.rejects(ocean.readFrame(), { code: 'state', message: /settle/ });
+  const stop = new AbortController();
+  stop.abort();
+  await assert.rejects(ocean.settle({ signal: stop.signal }), { name: 'AbortError' });
+  assert.equal(harness.records.length, 128);
+  await ocean.settle();
+  harness.frame();
+  const expected = Array.from({ length: 151 }, (_, tick) => ({
+    stage: 'finishTick',
+    time: Math.fround(tick / 60),
+    delta: tick === 0 ? 0 : Math.fround(1 / 60),
+    wind: tick <= 60 ? 12 : 18,
+  }));
+  assert.deepEqual(harness.records, expected);
+  assert.equal((await ocean.readFrame()).time, 2.5);
+
+  ocean.setTime(0.5);
+  harness.records.length = 0;
+  harness.frame();
+  assert.deepEqual(harness.records, expected.slice(0, 31));
+  assert.equal(ocean.wind.speed, 12);
+  ocean.setTime(1);
+  harness.frame();
+  const renderAtCue = harness.records.at(-1);
+  assert.deepEqual(renderAtCue, { stage: 'finishView', time: 1, delta: 0, wind: 18 });
+  ocean.dispose();
+});
 
 test('FFT snapshot dimensions use the exact binary32 values uploaded to the GPU', () => {
   const ocean = new FFTOcean({ height: 100000.1, cascades: [{ length: 100.1 }] });

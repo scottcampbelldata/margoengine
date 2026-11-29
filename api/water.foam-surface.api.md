@@ -12,6 +12,7 @@ export interface SeaFoamGridSource {
     readonly origin: readonly [number, number];
     readonly spacing: number;
     copyCoverage(out: Float32Array): void;
+    copyActiveCoverage?(out: Float32Array): void;
 }
 
 export class SeaFoamSurface implements EnginePlugin {

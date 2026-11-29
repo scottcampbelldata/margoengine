@@ -60,6 +60,9 @@ class FFTOcean implements EnginePlugin {
     onPreUpdate(delta: number): void;
     setup(engine: Engine): void;
     registerPasses(graph: FrameGraph): void;
+    settle(options?: {
+        signal?: AbortSignal;
+    }): Promise<void>;
     readFrame(options?: {
         signal?: AbortSignal;
     }): Promise<OceanFrame>;
@@ -81,6 +84,7 @@ interface FFTOceanOptions {
     seed?: number;
     foamThreshold?: number;
     foamLifetime?: number;
+    clock?: WaterClock;
     height?: number;
     size?: number;
     segments?: number;
