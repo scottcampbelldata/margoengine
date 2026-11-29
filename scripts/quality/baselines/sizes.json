@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22289458,
+  "total": 22290355,
   "history": [
     {
       "date": "2026-10-24",
@@ -16428,6 +16428,12 @@
       "commit": "HEAD",
       "reason": "FIRE-05 Kuz-Ram ejecta size",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "HEAD",
+      "reason": "FIRE-05 bounce, roll and ricochet by measured restitution",
+      "grew": 1
     }
   ],
   "items": {
@@ -17311,7 +17317,7 @@
     "@margoengine/physics/drainage-fog": 8025,
     "@margoengine/physics/earth": 3456,
     "@margoengine/physics/entry": 14608,
-    "@margoengine/physics/explosive": 21610,
+    "@margoengine/physics/explosive": 22507,
     "@margoengine/physics/falling": 8954,
     "@margoengine/physics/flame-emission": 2885,
     "@margoengine/physics/flight": 12898,

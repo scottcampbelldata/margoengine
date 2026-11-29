@@ -34,14 +34,14 @@ function run(start: Start): void {
     seen = Atomics.load(control(), GENERATION);
     try {
       const j = new Float64Array(start.memory.buffer, start.job, JOB_WORDS);
-      const count = j[19]!,
-        threads = j[20]!;
+      const count = j[20]!,
+        threads = j[21]!;
       const first = Math.floor((start.index * count) / threads),
         last = Math.floor(((start.index + 1) * count) / threads);
       fly(
-        j[16]! + first * 64,
-        j[17]! + first * 24,
-        j[18]! + first * 8,
+        j[17]! + first * 64,
+        j[18]! + first * 24,
+        j[19]! + first * 8,
         last - first,
         j[0]!,
         j[1]!,
@@ -59,7 +59,8 @@ function run(start: Start): void {
         j[13]!,
         j[14]!,
         j[15]!,
-        j[21]! + start.index * 16,
+        j[16]!,
+        j[22]! + start.index * 16,
       );
     } catch {
       Atomics.store(control(), ERROR, 1);
@@ -69,9 +70,9 @@ function run(start: Start): void {
   }
 }
 
-/** f64 words of a job: dt, end, gx, gy, gz, ground, bed, columns, rows, width, depth, cx, cz, top, mach, scale,
+/** f64 words of a job: dt, end, gx, gy, gz, ground, bed, columns, rows, width, depth, cx, cz, top, mach, scale, soil,
  * fragments, drag, launch, count, threads, counts. */
-const JOB_WORDS = 22;
+const JOB_WORDS = 23;
 
 const node = (globalThis as { process?: { versions?: { node?: string } } }).process?.versions?.node;
 if (typeof node === 'string') {

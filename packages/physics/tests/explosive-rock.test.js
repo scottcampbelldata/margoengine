@@ -4,7 +4,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  BOUNCE,
   DRAG_WORDS,
+  rebound,
   kuzRamMedian,
   MASSIVE_DOLOMITE,
   rockFactor,
@@ -169,9 +171,11 @@ test("Roth's mine shots flown through the air: rock of Stagg's measured size, wi
   const cd = NEWTON_SPHERE_DRAG * newtonDragCorrection({}, density / air);
   const m = (density * Math.PI * x ** 3) / 6;
   const row = fragmentDrag(air, cd, x, m);
+  // Where it first comes down, and where it comes to rest after bouncing on soil (the ground around a quarry).
   const range = (v) => {
     const f = new Float64Array([0, 0, 0, v * Math.SQRT1_2, v * Math.SQRT1_2, 0, m, 1]);
-    for (let k = 0; k < 100000 && f[7] === 1; k++)
+    let first = 0;
+    for (let k = 0; k < 100000 && f[7] === 1; k++) {
       flyFragments(
         f,
         Float64Array.from(row),
@@ -184,16 +188,22 @@ test("Roth's mine shots flown through the air: rock of Stagg's measured size, wi
         null,
         machDragTable(),
         MACH_STEPS / SOUND_SPEED,
+        'soil',
       );
-    assert.equal(f[7], 2, 'it lands');
-    return f[0];
+      if (first === 0 && k > 0 && f[1] === 0) first = f[0];
+    }
+    assert.equal(f[7], 2, 'it comes to rest');
+    return [first, f[0]];
   };
   const vacuum = [],
+    landed = [],
     dragged = [];
   for (const [rock, cm, gurney, observed] of SHOTS) {
     const v = rockThrowSpeed(gurney * FT, cm * 1e-4, rock);
+    const [first, rest] = range(v);
     vacuum.push(Math.log((v * v) / 9.81 / (observed * FT)));
-    dragged.push(Math.log(range(v) / (observed * FT)));
+    landed.push(Math.log(first / (observed * FT)));
+    dragged.push(Math.log(rest / (observed * FT)));
   }
   const mean = dragged.reduce((a, b) => a + b, 0) / dragged.length;
   const spread = Math.sqrt(
@@ -202,10 +212,15 @@ test("Roth's mine shots flown through the air: rock of Stagg's measured size, wi
   // The same bounds as the vacuum check: the mean within two standard errors, every shot within 2.5 spreads.
   assert.ok(Math.abs(mean) < (2 * spread) / Math.sqrt(dragged.length), `mean log ratio ${mean}, spread ${spread}`);
   for (const value of dragged) assert.ok(Math.abs(value - mean) < 2.5 * spread, `shot log ratio ${value}`);
-  // And the drag is small, as Roth found: it shortens every range by less than the shots' own scatter.
+  // And the drag is small, as Roth found: it shortens every first landing by less than the shots' own scatter; the bounce
+  // on soil adds less than that scatter too.
   for (let i = 0; i < SHOTS.length; i++) {
-    assert.ok(dragged[i] < vacuum[i], 'drag shortens the range');
-    assert.ok(vacuum[i] - dragged[i] < spread, `shot ${i}: drag takes ${vacuum[i] - dragged[i]} of ${spread}`);
+    assert.ok(landed[i] < vacuum[i], 'drag shortens the range');
+    assert.ok(vacuum[i] - landed[i] < spread, `shot ${i}: drag takes ${vacuum[i] - landed[i]} of ${spread}`);
+    assert.ok(
+      dragged[i] >= landed[i] && dragged[i] - landed[i] < spread,
+      `shot ${i}: the bounce adds ${dragged[i] - landed[i]}`,
+    );
   }
   assert.equal(DRAG_WORDS, row.length);
 });
@@ -272,4 +287,96 @@ test("Kuz-Ram's median size, rock factor rated from Stagg's dolomite, against hi
     );
   }
   assert.throws(() => rockFactor({ ...MASSIVE_DOLOMITE, modulus: 60e9 }), /strength/);
+});
+
+// Wang, Jiang, Cheng, Song and Mao, Nat. Hazards Earth Syst. Sci. 18 (2018) 3045-3061, Table 1: limestone blocks dropped on
+// inclined concrete slabs. [diameter cm, impact angle to the surface deg, Rn mean, Rn SD, Rt mean, Rt SD, tests].
+const WANG = [
+  [10, 57.25, 0.42, 0.09, 0.8, 0.03, 4],
+  [10, 57.21, 0.38, 0.04, 0.92, 0.08, 3],
+  [10, 58.27, 0.39, 0.03, 0.88, 0.04, 3],
+  [10, 39.42, 0.53, 0.04, 0.82, 0.09, 4],
+  [10, 39.07, 0.52, 0.02, 0.78, 0.08, 3],
+  [10, 39.77, 0.58, 0.07, 0.82, 0.06, 3],
+  [10, 25.06, 0.76, 0.06, 0.69, 0.03, 3],
+  [10, 25.76, 0.88, 0.11, 0.7, 0.12, 3],
+  [10, 26.99, 0.53, 0.17, 0.7, 0.02, 3],
+  [10, 12.79, 1.0, 0.11, 0.53, 0.03, 3],
+  [10, 10.06, 1.11, 0.27, 0.65, 0.19, 3],
+  [10, 9.76, 1.68, 0.3, 0.49, 0.08, 3],
+  [20, 57.69, 0.4, 0.01, 0.87, 0.03, 3],
+  [20, 58.09, 0.31, 0.03, 0.89, 0.11, 3],
+  [20, 58.02, 0.37, 0.03, 0.85, 0.05, 4],
+  [20, 40.97, 0.56, 0.03, 0.73, 0.02, 3],
+  [20, 40.05, 0.49, 0.05, 0.7, 0.04, 3],
+  [20, 40.16, 0.47, 0.09, 0.86, 0.04, 3],
+  [20, 26.76, 0.76, 0.08, 0.72, 0.02, 3],
+  [20, 24.96, 0.74, 0.13, 0.66, 0.07, 3],
+  [20, 27.44, 0.64, 0.12, 0.63, 0.1, 3],
+  [20, 11.39, 0.79, 0.07, 0.67, 0.13, 3],
+  [20, 11.56, 1.08, 0.21, 0.64, 0.16, 3],
+  [20, 10.63, 1.17, 0.18, 0.62, 0.16, 3],
+];
+
+test("rock's rebound: fitted on Wang et al.'s 10 cm blocks, the held-out 20 cm blocks within their tests' scatter", () => {
+  const sin = (deg) => Math.sin((deg * Math.PI) / 180);
+  const rn = (deg) => BOUNCE.k / (sin(deg) + BOUNCE.s0),
+    rt = (deg) => BOUNCE.c + BOUNCE.d * sin(deg);
+  // The fit: Rn = k u with u = 1 / (sin a + s0), k least squares for the best s0; Rt = c + d sin a, least squares.
+  const fit = WANG.filter((r) => r[0] === 10);
+  let best = [0, 0, Infinity];
+  for (let s0 = 0; s0 < 0.5; s0 += 0.001) {
+    const u = fit.map((r) => 1 / (sin(r[1]) + s0));
+    const k = fit.reduce((a, r, i) => a + r[2] * u[i], 0) / u.reduce((a, x) => a + x * x, 0);
+    const e = fit.reduce((a, r, i) => a + (r[2] - k * u[i]) ** 2, 0);
+    if (e < best[2]) best = [s0, k, e];
+  }
+  assert.ok(Math.abs(best[0] - BOUNCE.s0) < 1e-3 && Math.abs(best[1] - BOUNCE.k) < 1e-3, `fit ${best}`);
+  const xs = fit.map((r) => sin(r[1])),
+    ys = fit.map((r) => r[4]);
+  const mx = xs.reduce((a, b) => a + b, 0) / xs.length,
+    my = ys.reduce((a, b) => a + b, 0) / ys.length;
+  const d = xs.reduce((a, x, i) => a + (x - mx) * (ys[i] - my), 0) / xs.reduce((a, x) => a + (x - mx) ** 2, 0);
+  assert.ok(Math.abs(d - BOUNCE.d) < 1e-3 && Math.abs(my - d * mx - BOUNCE.c) < 1e-3, 'Rt fit');
+  // Held out: each impact-angle group of the 20 cm blocks, its mean against the law within two standard deviations of its
+  // pooled tests (the scatter of single impacts).
+  for (const [lo, hi] of [
+    [50, 65],
+    [35, 45],
+    [20, 30],
+    [5, 15],
+  ]) {
+    const rows = WANG.filter((r) => r[0] === 20 && r[1] > lo && r[1] < hi);
+    for (const [m, sd] of [
+      [2, 3],
+      [4, 5],
+    ]) {
+      let n = 0,
+        sum = 0;
+      for (const r of rows) {
+        n += r[6];
+        sum += r[6] * r[m];
+      }
+      const mean = sum / n;
+      let v = 0;
+      for (const r of rows) v += (r[6] - 1) * r[sd] ** 2 + r[6] * (r[m] - mean) ** 2;
+      const pooled = Math.sqrt(v / (n - 1));
+      const angle = rows.reduce((a, r) => a + r[1], 0) / rows.length;
+      const law = m === 2 ? rn(angle) : rt(angle);
+      assert.ok(
+        Math.abs(law - mean) < 2 * pooled,
+        `${m === 2 ? 'Rn' : 'Rt'} at ${angle}: ${law} against ${mean} +/- ${pooled}`,
+      );
+    }
+  }
+  // The engine's rebound gives those coefficients: a 10 m/s strike at 40 degrees on level rock.
+  const a = (40 * Math.PI) / 180;
+  const back = rebound([10 * Math.cos(a), -10 * Math.sin(a), 0], [0, 1, 0], 'rock', 9.81);
+  assert.ok(
+    Math.abs(back[1] / (10 * Math.sin(a)) - rn(40)) < 1e-12 && Math.abs(back[0] / (10 * Math.cos(a)) - rt(40)) < 1e-12,
+  );
+  // On soil a rock barely comes back up (Rn 0.15), and a slow strike stops dead.
+  const soil = rebound([10 * Math.cos(a), -10 * Math.sin(a), 0], [0, 1, 0], 'soil', 9.81);
+  assert.ok(Math.abs(soil[1] / (10 * Math.sin(a)) - BOUNCE.soil) < 1e-12);
+  assert.equal(rebound([0.1, -0.2, 0], [0, 1, 0], 'soil', 9.81), null);
 });

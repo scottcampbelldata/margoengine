@@ -67,7 +67,7 @@ import {
   newtonDragCorrection,
   SOUND_SPEED,
 } from './drag.js';
-import { bedTop, type FlightBed, flyFragments } from './flight.js';
+import { bedTop, type FlightBed, flyFragments, type LandingSurface, rebound } from './flight.js';
 import { MILD_STEEL_PLATE, platePerforation } from './plate.js';
 import { type Firing, fireGun, type GunOptions, HISTORY_WORDS } from './gun.js';
 
@@ -218,6 +218,11 @@ export interface ExplosionParams {
   readonly guns?: readonly GunMount[];
   /** The height of the ground fragments land on, metres (default 0). */
   readonly groundHeight?: number;
+  /**
+   * What the ground or terrain bed is where fragments land, for their rebound (`LandingSurface`, default `soil`): soil
+   * barely returns a falling rock, rock sends it bouncing on (flight.ts `BOUNCE`).
+   */
+  readonly landing?: LandingSurface;
   /** The seed of the fragments' masses and directions (default 0): another seed breaks the same cases another way. */
   readonly seed?: number;
   /** The ground the charges sit in, for their energy budgets (density, seismic coupling, crater; see `energyBudget`). */
@@ -335,12 +340,13 @@ type Native = {
     top: number,
     mach: number,
     scale: number,
+    soil: number,
     counts: number,
   ): void;
 };
 
 /** f64 words of a thread job (see explosive/thread.ts). */
-const JOB_WORDS = 22;
+const JOB_WORDS = 23;
 const CONTROL_GENERATION = 0,
   CONTROL_DONE = 1,
   CONTROL_READY = 2,
@@ -493,6 +499,7 @@ export class ExplosionSolver implements Solver<ExplosionParams> {
   private fragmentRegion: Region | null = null;
   private dragRegion: Region | null = null;
   private machRegion: Region | null = null;
+  private surface: LandingSurface = 'soil';
   private launchRegion: Region | null = null;
   private countsRegion: Region | null = null;
   private fragmentCount = 0;
@@ -648,6 +655,12 @@ export class ExplosionSolver implements Solver<ExplosionParams> {
       throw invalidExplosive(`Ground height must be a finite number of metres; got ${ground}.`);
     this.ground = ground;
     const soil = params.soil ?? {};
+    const landing = params.landing ?? 'soil';
+    if (landing !== 'soil' && landing !== 'rock')
+      throw invalidExplosive(
+        `Landing must be soil or rock; got ${String(landing)}. Pass the ground the fragments fall on.`,
+      );
+    this.surface = landing;
     const seed = params.seed ?? 0;
     if (!(Number.isInteger(seed) && seed >= 0 && seed <= 0xffffffff))
       throw invalidExplosive(`Seed must be a whole number from 0 to 2^32 - 1; got ${seed}.`);
@@ -1266,6 +1279,7 @@ export class ExplosionSolver implements Solver<ExplosionParams> {
         bed ? bedTop(bed) : this.ground,
         this.machRegion!.byteOffset,
         MACH_SCALE,
+        this.surface === 'soil' ? 1 : 0,
       ];
       const counts = this.countsRegion!.byteOffset;
       if (n > 1) this.dispatch(args, counts);
@@ -1277,6 +1291,7 @@ export class ExplosionSolver implements Solver<ExplosionParams> {
         this.launchRegion!.byteOffset + first * 8,
         this.fragmentCount - first,
         ...(args as [
+          number,
           number,
           number,
           number,
@@ -1317,6 +1332,7 @@ export class ExplosionSolver implements Solver<ExplosionParams> {
         bed,
         this.words(this.machRegion!),
         MACH_SCALE,
+        this.surface,
       );
       flying = now;
       this.steps += steps;
@@ -1369,10 +1385,38 @@ export class ExplosionSolver implements Solver<ExplosionParams> {
       // The fragment's velocity as it struck: what it had at the step's start (one step's drag and gravity not counted).
       const v: Vec3 = [before[o + 3]!, before[o + 4]!, before[o + 5]!];
       const m = f[o + 6]!;
-      if (now === FLIGHT_FLYING) stopped++;
-      f.set([hit.point[0], hit.point[1], hit.point[2], 0, 0, 0, m, HIT], o);
+      // It ricochets off the body as rock off rock (flight.ts `rebound`), or stops in it where the rebound would not rise.
+      const g = this.live().gravity;
+      // A hull plate takes the strike by its punching law (loadPlates); other bodies send the fragment back.
+      const back =
+        plates && bodies && this.onPlate(bodies, hit.body.row, hit.point)
+          ? null
+          : rebound(v, hit.normal, 'rock', hypot(g[0], g[1], g[2]));
+      if (back) {
+        // Leaves from a millimetre off the face, so the next step's ray starts outside the body.
+        const n = hit.normal;
+        f.set(
+          [
+            hit.point[0] + n[0] * 1e-3,
+            hit.point[1] + n[1] * 1e-3,
+            hit.point[2] + n[2] * 1e-3,
+            back[0],
+            back[1],
+            back[2],
+            m,
+            FLIGHT_FLYING,
+          ],
+          o,
+        );
+        if (now !== FLIGHT_FLYING) stopped--;
+      } else {
+        if (now === FLIGHT_FLYING) stopped++;
+        f.set([hit.point[0], hit.point[1], hit.point[2], 0, 0, 0, m, HIT], o);
+      }
       hits.set([...hit.point, ...v, m, hit.body.row, end, 1], i * HIT_WORDS);
-      const j: Vec3 = [m * v[0], m * v[1], m * v[2]];
+      const j: Vec3 = back
+        ? [m * (v[0] - back[0]), m * (v[1] - back[1]), m * (v[2] - back[2])]
+        : [m * v[0], m * v[1], m * v[2]];
       if (impulses && bodies && hit.body.row * IMPULSE_WORDS < impulses.length) {
         const at = hit.body.row * BODY_WORDS,
           row = hit.body.row * IMPULSE_WORDS;
@@ -1396,6 +1440,18 @@ export class ExplosionSolver implements Solver<ExplosionParams> {
   }
 
   /** A hit on a hull plate: its work and impulse, and its seal loss by the work to push through (see {@link HullPlate}). */
+  /** Whether `point` on body `row` lies on one of its hull plates. */
+  private onPlate(bodies: Float32Array, row: number, point: Vec3): boolean {
+    for (const plate of this.plates) {
+      if (plate.body !== row) continue;
+      const at = row * BODY_WORDS;
+      const local = rotate(bodies.subarray(at + 3, at + 7), plate.centre);
+      const c: Vec3 = [bodies[at]! + local[0], bodies[at + 1]! + local[1], bodies[at + 2]! + local[2]];
+      if (hypot(point[0] - c[0], point[1] - c[1], point[2] - c[2]) <= plate.radius) return true;
+    }
+    return false;
+  }
+
   private loadPlates(
     damage: Float64Array,
     bodies: Float32Array,

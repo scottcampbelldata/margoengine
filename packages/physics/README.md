@@ -9811,7 +9811,13 @@ default 2 : sqrt 2 : 1, the mean shape of impact fragments, Fujiwara et al. 1978
 and Kress 2011: `sphereDrag`, `cubeDrag`): about double by Mach 1.5, then level, a sphere-like fragment along the
 sphere's curve and one as bluff as a cube or flatter along the cube's (`bluffness`). `dragCoefficient` replaces the
 low-speed coefficient and keeps the rise. Landing is swept: a fragment lands where its path over the step first goes
-below the ground or the bed (`sweepBed`), so a fast fragment stops on a ridge thinner than one step's travel. A charge's `film` is art direction, not physics: `aim` and `spread` (default
+below the ground or the bed (`sweepBed`), so a fast fragment meets a ridge thinner than one step's travel. There it
+bounces (`rebound`, `BOUNCE`): on `landing: 'rock'` the normal part of its velocity comes back at Rn = k / (sin a + s0)
+and the tangential part at Rt = c + d sin a of the impact angle a, fitted on Wang et al.'s (2018) 10 cm limestone blocks
+and held on their 20 cm blocks within the tests' scatter; on `landing: 'soil'` (default) at Rn 0.15 (0.10 to 0.20 for
+soft soil, Jones et al. 2000). It bounces on, rolling down slopes as a run of small bounces, until a rebound would rise
+under 1 cm, and rests there (state 2). Roth's ten shots, flown with drag and coming to rest on soil, stay within their
+scatter. A charge's `film` is art direction, not physics: `aim` and `spread` (default
 pi / 6) send its case fragments into a cone, and `speedScale` (default 1) scales their launch speed. The masses stay
 the physical ones, but aimed fragments leave one by one rather than in opposite pairs, so the launch carries momentum. With `dust`
 (made with `new ExplosionSolver(id, { dust: airborne.emissionField })`), each linked charge emits `fraction` of its
@@ -9883,8 +9889,10 @@ console.log(blast.kernel, blast.counts);
 ```
 
 Hits. Pass `physics`, the Physics the `RigidSolver` steps, and each fragment's and shot's path is cast against the rigid
-world every step. The first body met stops the fragment at the hit point, as state 3. With `carriers`, the body takes the
-fragment's momentum through `bodyImpulses` at that point. Each hit is a row of `hitsField` (`HIT_WORDS`: point, velocity
+world every step. The first body met sends the fragment back from its face by the rock law above, or stops it there
+(state 3) where the rebound would not rise 1 cm; a fragment that strikes a hull plate stays in it, the plate taking the
+punch. With `carriers`, the body takes the momentum the fragment lost, m (v - v'), through `bodyImpulses` at that
+point. Each hit is a row of `hitsField` (`HIT_WORDS`: point, velocity
 as it struck, mass, body row, time, 1 once hit) and of `hitRows()`. `breakables`, a `BreakableWorld` or anything with
 `applyImpact(point, impulse)`, takes each hit as an impact (BREAK-01).
 

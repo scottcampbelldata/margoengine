@@ -18,6 +18,15 @@ export interface Atmosphere {
 
 export const BENCH_SEISMIC_FACTOR = 0.279;
 
+export const BOUNCE: {
+    readonly k: 0.3893;
+    readonly s0: 0.115;
+    readonly c: 0.4789;
+    readonly d: 0.4803;
+    readonly rest: 0.01;
+    readonly soil: 0.15;
+};
+
 export interface BlastCounts {
     readonly loads: number;
     readonly impulse: number;
@@ -189,6 +198,7 @@ export interface ExplosionParams {
     readonly charges?: readonly ChargeOptions[];
     readonly guns?: readonly GunMount[];
     readonly groundHeight?: number;
+    readonly landing?: LandingSurface;
     readonly seed?: number;
     readonly soil?: GroundOptions;
     readonly physics?: Physics;
@@ -383,6 +393,8 @@ export interface ImpactTarget {
     applyImpact(point: Vec3, impulse: Vec3, radius?: number): unknown;
 }
 
+export type LandingSurface = 'rock' | 'soil';
+
 export const MACH_ENTRIES: number;
 
 export const MACH_STEPS = 32;
@@ -504,6 +516,8 @@ export function axialFragmentLength(u: number, v: number, spread?: number): numb
 
 export function bedHeight(bed: FlightBed, x: number, z: number): number;
 
+export function bedNormal(bed: FlightBed, x: number, z: number): [number, number, number];
+
 export function bedTop(bed: FlightBed): number;
 
 export function blastAt(energy: number, distance: number, air?: Atmosphere): BlastPoint;
@@ -529,7 +543,7 @@ export function fireball(tnt: number, temperature?: number): {
     duration: number;
 };
 
-export function flyFragments(f: Float64Array, drag: Float64Array, launch: Float64Array, count: number, dt: number, end: number, g: readonly [number, number, number], ground: number, bed: FlightBed | null, mach?: Float64Array, scale?: number): [number, number];
+export function flyFragments(f: Float64Array, drag: Float64Array, launch: Float64Array, count: number, dt: number, end: number, g: readonly [number, number, number], ground: number, bed: FlightBed | null, mach?: Float64Array, scale?: number, surface?: LandingSurface): [number, number];
 
 export function fragmentDrag(airDensity: number, cd: number, d: number, m: number): [number, number, number];
 
@@ -564,6 +578,8 @@ export function overpressureAt(point: BlastPoint, t: number, reflected?: boolean
 export function platePerforation(diameter: number, thickness: number, span: number, shearStrength?: number, failureStrain?: number, edgeRadius?: number): PlatePerforation;
 
 export function projectedArea(e: Vec3, n: Vec3): number;
+
+export function rebound(v: readonly [number, number, number], n: readonly [number, number, number], surface: LandingSurface, g: number): [number, number, number] | null;
 
 export function reflectedOverpressure(p: number, ambient?: number): number;
 

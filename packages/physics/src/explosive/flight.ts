@@ -22,6 +22,7 @@ const WORDS = 8;
 const WAITING = 0;
 const FLYING = 1;
 const LANDED = 2;
+const FLAT: readonly [number, number, number] = [0, 1, 0];
 
 /** The bed's elevation at (x, z), as `BedSurface.sample` computes it. */
 export function bedHeight(bed: FlightBed, x: number, z: number): number {
@@ -39,6 +40,82 @@ export function bedHeight(bed: FlightBed, x: number, z: number): number {
     d = h[r + stride * (c + 1)]!,
     e = h[r + 1 + stride * (c + 1)]!;
   return s + t <= 1 ? a + s * (d - a) + t * (b - a) : e + (1 - s) * (b - e) + (1 - t) * (d - e);
+}
+
+/**
+ * The bed's upward unit normal at (x, z) on the triangle `bedHeight` samples there (flat beyond the grid's border):
+ * [nx, ny, nz].
+ */
+export function bedNormal(bed: FlightBed, x: number, z: number): [number, number, number] {
+  const { columns, rows, width, depth, centre } = bed,
+    h = bed.elevations,
+    ru = ((x - centre[0]) / width + 0.5) * columns,
+    rv = ((z - centre[1]) / depth + 0.5) * rows,
+    u = Math.min(columns, Math.max(0, ru)),
+    v = Math.min(rows, Math.max(0, rv)),
+    c = Math.min(columns - 1, Math.floor(u)),
+    r = Math.min(rows - 1, Math.floor(v)),
+    s = u - c,
+    t = v - r,
+    stride = rows + 1,
+    a = h[r + stride * c]!,
+    b = h[r + 1 + stride * c]!,
+    d = h[r + stride * (c + 1)]!,
+    e = h[r + 1 + stride * (c + 1)]!;
+  let du = s + t <= 1 ? d - a : e - b,
+    dv = s + t <= 1 ? b - a : e - d;
+  if (ru < 0 || ru > columns) du = 0;
+  if (rv < 0 || rv > rows) dv = 0;
+  const hx = (du * columns) / width,
+    hz = (dv * rows) / depth;
+  const n = Math.sqrt(hx * hx + 1 + hz * hz);
+  return [-hx / n, 1 / n, -hz / n];
+}
+
+/**
+ * Rock's rebound from rock and concrete (Y. Wang, W. Jiang, S. Cheng, P. Song and C. Mao, "Effects of the impact angle on
+ * the coefficient of restitution in rockfall analysis based on a medium-scale laboratory test", Nat. Hazards Earth Syst.
+ * Sci. 18, 2018, 3045-3061, Table 1): the normal coefficient Rn = k / (sin a + s0) and the tangential Rt = c + d sin a of
+ * the impact angle a to the surface, fitted on their 10 cm limestone blocks' twelve conditions and held on their 20 cm
+ * blocks' twelve within the tests' own scatter. A rebound rising less than `rest` metres ends the flight.
+ */
+export const BOUNCE = { k: 0.3893, s0: 0.115, c: 0.4789, d: 0.4803, rest: 0.01, soil: 0.15 } as const;
+
+/**
+ * What the fragments land on: rock (Wang et al.'s rebound, above) or soil, whose normal coefficient is 0.15, the middle of
+ * the 0.10 to 0.20 Jones et al. (2000) give for soft soil slopes (as G. Seo et al., "Evaluation of coefficients of
+ * restitution for rockfall modeling", 20th ICSMGE, 2022, Table 2 and section 3.4, restate it with Peng's 0.10 to 0.12
+ * for granular soil); its tangential coefficient is rock's.
+ */
+export type LandingSurface = 'rock' | 'soil';
+
+/**
+ * The rebound of velocity `v` off a surface of unit normal `n` (pointing out of it), by the landing law of
+ * {@link flyFragments}: null where it would rise less than BOUNCE.rest under gravity of magnitude `g` (it stops there).
+ */
+export function rebound(
+  v: readonly [number, number, number],
+  n: readonly [number, number, number],
+  surface: LandingSurface,
+  g: number,
+): [number, number, number] | null {
+  const vn = v[0] * n[0] + v[1] * n[1] + v[2] * n[2];
+  const speed = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+  const sine = vn < 0 && speed > 0 ? -vn / speed : 0;
+  const up = surface === 'soil' ? BOUNCE.soil * -vn : (BOUNCE.k * -vn) / (sine + BOUNCE.s0);
+  if (!(up > Math.sqrt(2 * g * BOUNCE.rest))) return null;
+  const rt = BOUNCE.c + BOUNCE.d * sine;
+  let rx = (v[0] - vn * n[0]) * rt + up * n[0],
+    ry = (v[1] - vn * n[1]) * rt + up * n[1],
+    rz = (v[2] - vn * n[2]) * rt + up * n[2];
+  const out = rx * rx + ry * ry + rz * rz;
+  if (out > speed * speed) {
+    const cut = speed / Math.sqrt(out);
+    rx *= cut;
+    ry *= cut;
+    rz *= cut;
+  }
+  return [rx, ry, rz];
 }
 
 /** The bed's highest vertex: no path above it can meet the bed. */
@@ -133,13 +210,17 @@ export function flyFragments(
   bed: FlightBed | null,
   mach: Float64Array = machDragTable(),
   scale: number = MACH_STEPS / SOUND_SPEED,
+  surface: LandingSurface = 'soil',
 ): [number, number] {
+  const soil = surface === 'soil' ? 1 : 0;
   let flying = 0,
     steps = 0;
   const gx = g[0] * dt,
     gy = g[1] * dt,
     gzdt = g[2] * dt;
   const top = bed ? bedTop(bed) : ground;
+  // A rebound slower than this along the surface's normal rises less than BOUNCE.rest: the fragment comes to rest.
+  const still = Math.sqrt(2 * Math.sqrt(g[0] * g[0] + g[1] * g[1] + g[2] * g[2]) * BOUNCE.rest);
   for (let i = 0; i < count; i++) {
     const o = i * WORDS;
     let state = f[o + 7]!;
@@ -176,8 +257,34 @@ export function flyFragments(
       f[o] = lx;
       f[o + 1] = bed ? bedHeight(bed, lx, lz) : ground;
       f[o + 2] = lz;
-      f[o + 3] = f[o + 4] = f[o + 5] = 0;
-      f[o + 7] = LANDED;
+      // The rebound: the normal part of the velocity turned back to Rn of itself, the tangential part kept at Rt, no faster
+      // than it came; a rebound too slow to rise BOUNCE.rest ends the flight there.
+      const normal = bed ? bedNormal(bed, lx, lz) : FLAT;
+      const vn = nx * normal[0] + ny * normal[1] + nz * normal[2];
+      const speed = Math.sqrt(nx * nx + ny * ny + nz * nz);
+      const sine = vn < 0 && speed > 0 ? -vn / speed : 0;
+      const up = soil === 1 ? BOUNCE.soil * -vn : (BOUNCE.k * -vn) / (sine + BOUNCE.s0);
+      if (!(up > still)) {
+        f[o + 3] = f[o + 4] = f[o + 5] = 0;
+        f[o + 7] = LANDED;
+      } else {
+        const rt = BOUNCE.c + BOUNCE.d * sine;
+        let rx = (nx - vn * normal[0]) * rt + up * normal[0],
+          ry = (ny - vn * normal[1]) * rt + up * normal[1],
+          rz = (nz - vn * normal[2]) * rt + up * normal[2];
+        const out = rx * rx + ry * ry + rz * rz;
+        if (out > speed * speed) {
+          const cut = speed / Math.sqrt(out);
+          rx *= cut;
+          ry *= cut;
+          rz *= cut;
+        }
+        f[o + 3] = rx;
+        f[o + 4] = ry;
+        f[o + 5] = rz;
+        f[o + 7] = FLYING;
+        flying++;
+      }
     } else {
       f[o] = x;
       f[o + 1] = y;

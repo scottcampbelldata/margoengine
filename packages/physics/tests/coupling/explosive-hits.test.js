@@ -27,32 +27,40 @@ function boxWorld({ rate = { num: 60, den: 1 }, kernel = null, breakables } = {}
   return { physics, box, solver, world };
 }
 
-test('fragments that meet a box stop on its face and give it exactly their momentum', () => {
+test('fragments that meet a box strike its face, ricochet or stop, and give it exactly the momentum they lose', () => {
   const impacts = [];
   const { box, solver, world } = boxWorld({ breakables: { applyImpact: (p, j) => impacts.push([p, j]) } });
   world.advance(30);
   const hits = solver.hitRows(),
     f = solver.fragments();
-  let count = 0;
-  const momentum = [0, 0, 0];
+  let count = 0,
+    ricochets = 0;
   for (let i = 0; i < hits.length / HIT_WORDS; i++) {
     const h = i * HIT_WORDS;
     if (hits[h + 9] !== 1) continue;
     count++;
     assert.equal(hits[h + 7], box.row, 'the box was hit');
-    assert.ok(Math.abs(hits[h] - 4) < 1e-6, `stopped on the face x = 4: ${hits[h]}`);
-    assert.equal(f[i * FRAGMENT_WORDS + 7], 3, 'the fragment is stopped as hit');
-    for (let k = 0; k < 3; k++) momentum[k] += hits[h + 6] * hits[h + 3 + k];
+    assert.ok(Math.abs(hits[h] - 4) < 1e-6, `struck the face x = 4: ${hits[h]}`);
+    // Off the box's face (rock on rock, flight.ts rebound) a fast fragment comes back west; a slow one stops in it.
+    const state = f[i * FRAGMENT_WORDS + 7];
+    if (state === 3) continue;
+    ricochets++;
+    assert.ok(f[i * FRAGMENT_WORDS] < 4, 'it came back from the face');
   }
   // A cylinder's 200 fragments fly round its axis; the box spans 2 atan(1/4) of the circle.
   assert.ok(count > 10 && count < 40, `${count} hits`);
-  assert.equal(solver.counts.hits, count);
+  assert.ok(ricochets > 0, 'fragments at Gurney speed rebound');
+  assert.ok(solver.counts.hits >= count);
+  // The box took exactly the momentum the fragments lost: the impacts' sum, each m (v - v') at its point.
   const v = box.linearVelocity;
-  assert.ok(Math.abs(v[0] * 100 - momentum[0]) < 1e-4 * momentum[0], `box ${v[0] * 100} against ${momentum[0]}`);
-  // The breakable target took each hit as an impact of the fragment's momentum at its point.
-  assert.equal(impacts.length, count);
   const sum = impacts.reduce((a, [, j]) => a + j[0], 0);
-  assert.ok(Math.abs(sum - momentum[0]) < 1e-9 * momentum[0]);
+  assert.equal(impacts.length, solver.counts.hits);
+  assert.ok(Math.abs(v[0] * 100 - sum) < 1e-4 * sum, `box ${v[0] * 100} against ${sum}`);
+  // More than the fragments brought, since a rebound pushes back: a ricochet gives up to (1 + Rn) times its normal momentum.
+  let brought = 0;
+  for (let i = 0; i < hits.length / HIT_WORDS; i++)
+    if (hits[i * HIT_WORDS + 9] === 1) brought += hits[i * HIT_WORDS + 6] * hits[i * HIT_WORDS + 3];
+  assert.ok(sum > brought * 0.999, `given ${sum}, brought ${brought}`);
 });
 
 test('the kernel finds the same hits as TypeScript, to the bit', async () => {

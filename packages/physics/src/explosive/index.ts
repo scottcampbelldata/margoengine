@@ -74,7 +74,17 @@ export {
   type Propellant,
   PROPELLANTS,
 } from './gun.js';
-export { bedHeight, bedTop, type FlightBed, flyFragments, sweepBed } from './flight.js';
+export {
+  BOUNCE,
+  bedHeight,
+  bedNormal,
+  bedTop,
+  type FlightBed,
+  flyFragments,
+  type LandingSurface,
+  rebound,
+  sweepBed,
+} from './flight.js';
 export {
   bluffness,
   CUBE_NEWTON_CORRECTION,

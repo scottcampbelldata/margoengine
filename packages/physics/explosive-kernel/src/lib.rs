@@ -68,6 +68,61 @@ unsafe fn bed_height(
     }
 }
 
+/// Rock's rebound (explosive/flight.ts `BOUNCE`, Wang et al. 2018): Rn = k / (sin a + s0), Rt = c + d sin a, and the
+/// rebound height below which the fragment comes to rest.
+const BOUNCE_K: f64 = 0.3893;
+const BOUNCE_S0: f64 = 0.115;
+const BOUNCE_C: f64 = 0.4789;
+const BOUNCE_D: f64 = 0.4803;
+const BOUNCE_REST: f64 = 0.01;
+const BOUNCE_SOIL: f64 = 0.15;
+
+/// The bed's upward unit normal at (x, z) on the triangle `bed_height` samples there, flat beyond the grid (`bedNormal`).
+#[inline(never)]
+unsafe fn bed_normal(
+    bed: *const f32,
+    columns: usize,
+    rows: usize,
+    width: f64,
+    depth: f64,
+    cx: f64,
+    cz: f64,
+    x: f64,
+    z: f64,
+) -> (f64, f64, f64) {
+    let cf = columns as f64;
+    let rf = rows as f64;
+    let ru = ((x - cx) / width + 0.5) * cf;
+    let rv = ((z - cz) / depth + 0.5) * rf;
+    let u = f64::min(cf, f64::max(0.0, ru));
+    let v = f64::min(rf, f64::max(0.0, rv));
+    let c = f64::min(cf - 1.0, floor(u));
+    let r = f64::min(rf - 1.0, floor(v));
+    let s = u - c;
+    let t = v - r;
+    let ci = c as usize;
+    let ri = r as usize;
+    let stride = rows + 1;
+    unsafe {
+        let a = *bed.add(ri + stride * ci) as f64;
+        let b = *bed.add(ri + 1 + stride * ci) as f64;
+        let d = *bed.add(ri + stride * (ci + 1)) as f64;
+        let e = *bed.add(ri + 1 + stride * (ci + 1)) as f64;
+        let mut du = if s + t <= 1.0 { d - a } else { e - b };
+        let mut dv = if s + t <= 1.0 { b - a } else { e - d };
+        if ru < 0.0 || ru > cf {
+            du = 0.0;
+        }
+        if rv < 0.0 || rv > rf {
+            dv = 0.0;
+        }
+        let hx = (du * cf) / width;
+        let hz = (dv * rf) / depth;
+        let n = sqrt(hx * hx + 1.0 + hz * hz);
+        (-hx / n, 1.0 / n, -hz / n)
+    }
+}
+
 /// Bed geometry for the sweep and the height lookup.
 struct Bed {
     bed: *const f32,
@@ -186,6 +241,7 @@ pub unsafe extern "C" fn fly(
     top: f64,
     mach: *const f64,
     scale: f64,
+    soil: f64,
     counts: *mut f64,
 ) {
     let mut flying = 0.0;
@@ -195,6 +251,7 @@ pub unsafe extern "C" fn fly(
     let gzdt = gz * dt;
     let b = Bed { bed, columns, rows, width, depth, cx, cz };
     let top = if bed.is_null() { ground } else { top };
+    let still = sqrt(2.0 * sqrt(gx * gx + gy * gy + gz * gz) * BOUNCE_REST);
     unsafe {
         for i in 0..count {
             let f = fragments.add(i * WORDS);
@@ -237,10 +294,40 @@ pub unsafe extern "C" fn fly(
                 *f = lx;
                 *f.add(1) = if bed.is_null() { ground } else { b.height(lx, lz) };
                 *f.add(2) = lz;
-                *f.add(3) = 0.0;
-                *f.add(4) = 0.0;
-                *f.add(5) = 0.0;
-                *f.add(7) = LANDED;
+                let nx = f64x2_extract_lane::<0>(n);
+                let ny = f64x2_extract_lane::<1>(n);
+                let (ax, ay, az) = if bed.is_null() {
+                    (0.0, 1.0, 0.0)
+                } else {
+                    bed_normal(bed, columns, rows, width, depth, cx, cz, lx, lz)
+                };
+                let vn = nx * ax + ny * ay + nz * az;
+                let speed = sqrt(nx * nx + ny * ny + nz * nz);
+                let sine = if vn < 0.0 && speed > 0.0 { -vn / speed } else { 0.0 };
+                let up = if soil == 1.0 { BOUNCE_SOIL * -vn } else { (BOUNCE_K * -vn) / (sine + BOUNCE_S0) };
+                if !(up > still) {
+                    *f.add(3) = 0.0;
+                    *f.add(4) = 0.0;
+                    *f.add(5) = 0.0;
+                    *f.add(7) = LANDED;
+                } else {
+                    let rt = BOUNCE_C + BOUNCE_D * sine;
+                    let mut rx = (nx - vn * ax) * rt + up * ax;
+                    let mut ry = (ny - vn * ay) * rt + up * ay;
+                    let mut rz = (nz - vn * az) * rt + up * az;
+                    let out = rx * rx + ry * ry + rz * rz;
+                    if out > speed * speed {
+                        let cut = speed / sqrt(out);
+                        rx *= cut;
+                        ry *= cut;
+                        rz *= cut;
+                    }
+                    *f.add(3) = rx;
+                    *f.add(4) = ry;
+                    *f.add(5) = rz;
+                    *f.add(7) = FLYING;
+                    flying += 1.0;
+                }
             } else {
                 *f = x;
                 *f.add(1) = y;
