@@ -95,6 +95,16 @@ try {
   assert.ok(equalsPixels(await grab('rewound'), beforeImage), 'Rewind removes the accepted bubble cloud.');
   assert.deepEqual(await show(85), risen);
   assert.ok(equalsPixels(await grab('replayed'), risenImage), 'Re-advance reproduces the later frame exactly.');
+  const contact = (mode) => page.evaluate((mode) => window.bubbleFilm.contact(mode), mode);
+  assert.equal(await contact('start'), risen.hash);
+  const firstContact = await grab('contact-start');
+  assert.ok(contrast(firstContact, risenImage).different > 0, 'The wider contact band is visible.');
+  assert.equal(await contact('hold'), risen.hash);
+  assert.ok(equalsPixels(await grab('contact-held'), firstContact), 'A hold uses the same input foam history.');
+  assert.equal(await contact('rewind'), risen.hash);
+  const seek = await grab('contact-rewound');
+  assert.equal(await contact('fresh'), risen.hash);
+  assert.ok(equalsPixels(await grab('contact-fresh'), seek), 'A backward water clock drops the future foam history.');
   assert.deepEqual(await page.evaluate(() => window.bubbleFilm.dispose()), { errors: [], validation: null });
   assert.deepEqual(errors, []);
   console.log(backend, JSON.stringify({ released, risen, glow, maximumError }));

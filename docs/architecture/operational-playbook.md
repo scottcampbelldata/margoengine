@@ -11953,6 +11953,10 @@ buffers. The CPU GPU-command fixture checks that ordered uploads, transforms, an
 same history after a cut. Large seeks replay every owed tick in bounded submissions. Real movie frames
 are the separate evidence for the appearance and integration of these changes.
 
+The Water contact trail keeps each view's read bank and ageing interval tied to the accepted water time.
+Held draws read the same bank and write to the same output. Forward time promotes that output. A backward
+seek starts with an empty trail. This avoids reapplying the r8unorm trail feedback on repeated draws.
+
 The bubble-light surface effect rebuilds a bounded 3D extinction field from the accepted bubble parcel
 positions, radii and represented counts. The voxel weights retain the entire optical area of an included
 parcel at grid boundaries. It integrates a refracted single-scattering ray to the first opaque hit and

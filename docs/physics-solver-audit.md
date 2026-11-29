@@ -2187,17 +2187,37 @@ The two renderers agree with each other and replay exactly; the shortfall is the
    thresholds over 12-minute bursts. The Ekofisk event gives optical area and threshold depth separately.
    Neither archive measures the injected gas volume. [North Pacific archive](https://doi.org/10.5061/dryad.d7wm37q6z)
    · [Ekofisk archive](https://doi.org/10.5281/zenodo.15690116).
+   Blenkinsopp and Chaplin directly measure the time-dependent submerged volume for three shoaling breakers.
+   At their reef crest, the reconstructed (k d) is 0.29–0.61 and (c) is 0.85–0.89 m/s. The current deep-water
+   model starts at (k d = pi) and (c = 2) m/s. The observed volume includes a trapped cavity, secondary
+   injection and air loss. The initial-cavity scaling by Mostert et al. covers one of those terms. It needs
+   the pre-impact jet geometry to be supplied independently of cavity area. The laboratory measurement
+   cannot yet validate the absolute production rate of the deep-water port. [Void-fraction measurements](https://doi.org/10.1098/rspa.2007.1901)
+   · [Initial cavity model](https://doi.org/10.1017/jfm.2022.330).
 3. `b3d49738f9`, `packages/physics/tests/sea13-whitecap-decay.test.js`: the default seawater lifetime now
    varies per breaker and preserves the integral of residual coverage. With observed growth durations, the
    coefficient from 20 separate laboratory films lowers error across 508 SPACE08 field tracks to 0.938 s
    event-weighted and 1.135 s peak-area-weighted, below both fixed baselines including any one-date exclusion.
-   Neither dataset validates the runtime mapping from wave period to growth duration. The offshore Ekofisk
-   storm event has a 14.75 s observed integral. Including its 8 s wave period in the runtime rule yields
-   11.51 s, and giving the observed 3.74 s formation time yields 6.80 s. The long storm tail is still open.
-   The C18 plume-depth estimates use the optical tracks they would be tested against. The bow ramp and
-   optical ship-wake lifetime remain open. [SPACE08 archive](https://doi.org/10.6084/m9.figshare.24534922.v2) ·
+   Neither dataset validates the runtime mapping from wave period to growth duration. `3b4f651329` adds
+   the storm diagnostic to the same test. At Ekofisk the observed integral is 14.75 s. The runtime rule
+   supplied with the published 8 s wave period yields 11.51 s. The observed 3.74 s formation time gives
+   6.80 s. At SPACE08 an exploratory join to the later prepeak speed archive used the independent 0.8
+   crest-speed ratio to estimate each wave period. Its errors are 1.050 s and 1.482 s, above the best
+   fixed controls on every one-date exclusion. The archives lack a shared event ID. The C18 plume-depth
+   estimates use the optical tracks they would be tested against.
+   [SPACE08 archive](https://doi.org/10.6084/m9.figshare.24534922.v2) ·
+   [Prepeak speeds](https://doi.org/10.6084/m9.figshare.28714844.v1) ·
    [Ekofisk archive](https://doi.org/10.5281/zenodo.15690116) ·
    [Callaghan's C18 model](https://doi.org/10.1175/JPO-D-17-0124.1).
+   The 150 s wake setting remains authored. Gilman et al. measure the full visible wake with operator-defined
+   edges that include roughness effects. Zhang et al. (2004) report cross-wake optical contrast but assume
+   the speed used to infer age. Zhang Yu et al. (2008) measure submerged bubble contrast at nominal ages 49,
+   73 and 121 s and avoid surface foam. Gatebe et al. report optical wake contrast and standard errors
+   without matched ages. The available series cannot set a surface-foam e-fold. Waniewski et al. measured
+   the air volume near a wedge bow, a suitable target for a separate jet-breakup and bubble-cloud model.
+   The current bow ramp maps crest geometry to opacity. [Gilman](https://doi.org/10.1175/2010JTECHO791.1) ·
+   [Zhang](https://doi.org/10.1364/AO.43.003122) · [Zhang Yu](https://doi.org/10.11834/jrs.20080103) ·
+   [Gatebe](https://doi.org/10.1029/2011GL048819) · [Waniewski](https://doi.org/10.1115/1.1340622).
 4. `70319b22f8`, `packages/physics/tests/sea13-hiwings-coverage.test.js` resamples complete UTC dates on the
    matched wind ranges. Hwang–Sletten minus Brumer RMSE is +0.082 pp over 66 hours, with a paired
    95% interval of −0.088 to +0.212 pp. Hwang–Sletten minus Schwendeman–Thomson is +0.059 pp over
@@ -2213,13 +2233,23 @@ The two renderers agree with each other and replay exactly; the shortfall is the
    2 on each renderer. Both count all 17 of the analytic transits and exclude misses, return legs and
    overwritten slots. A physical size distribution and multiplicity per carrier, and the measured breaker
    forcing and shape, are still needed for the Erinin comparison.
+   `3b4f651329`, `packages/water/test/sea-state.test.js`, replaces the wind-only Water target with the
+   Callaghan et al. fit. It gives 1.528 pp RMSE versus 2.635 for the original on 100 independent HiWinGS
+   hours. On the 73-hour common range it gives 1.454 pp against 1.475 for Brumer and 1.518 for
+   Schwendeman–Thomson. The chained `whitecap-coverage.browser.mjs` passes on both renderers with matching
+   area counts. With no added chop, rendered coverage is 0.212%, 2.121% and 7.580% at 8, 15 and 25 m/s.
+   The wave-aware solver supplies a different target. Its lower-wind equivalence remains unresolved.
 5. `bf6af725bd`, `packages/water/test/fft.test.js` and `fft.browser.mjs` close GAP-FILM-FOAM. The native and
    compatibility runs reproduce complete retained fields and camera bytes at 24, 30 and 60 fps through cold cuts,
    repeated views and rewind. The maximum per-step recurrence error is 5.94e-8 on WebGPU and 6.36e-8 on WebGL2.
    `70319b22f8`, `packages/water/test/surf-lull.browser.mjs`, checks resolved gaps and distant filtering.
    The matched 1920×1080 dune-coast frame reduces the longest bright strip in the measured region from
    400 to 237 pixels on both renderers. `73b9cbb537` adds seven taper cases to the same test and reduces
-   that run to 235 pixels. The surviving stripe keeps the bug open. The camera, clock and lights were fixed.
+   that run to 235 pixels. `3b4f651329` closes KB-WATER-FOAMSTREAK1 in the same test by giving each release
+   finite crest-aligned support and projecting its box filter. The original stripe gains five resolved gaps
+   and the full longest run falls to 130 pixels on WebGPU and 131 on WebGL2. The residual-only run is 43 pixels
+   on both. The remaining long feature comes from the active roller. Bright surf coverage increases slightly
+   and the held frames and no-surf controls are exact.
 6. `bf6af725bd`, `packages/water/test/sea-foam-surface.browser.mjs` shows active and residual foam at the same
    accepted fractions, differentiating 4,916 pixels on each renderer. `sea13-flip-whitewater.browser.mjs` shows
    velocity-streaked spray and smaller translucent bubbles with exact shutter off/on/reset on both. The
@@ -2234,6 +2264,12 @@ The two renderers agree with each other and replay exactly; the shortfall is the
    areal flux while assigning it to locally eligible active whitecap cells. The held-mass test covers
    deferred release and restart. `airborne-surface.browser.mjs` checks that newly emitted spray uses
    those same accepted crest cells. Both renderers follow 381 parcels moving 2.08 m downwind.
+   `9541a063ef` and `98e9aeac1d`, `packages/water/test/foam-surface.test.js` and
+   `sea-bubble-light.browser.mjs`, draw the accepted `BubbleSolver` volume with a clipped refracted
+   ray. Both backends give 2.77e-8 or smaller absolute error in the controlled optical slab, brighten
+   300 pixels by at least two codes, and preserve exact hold, rewind, restore and opaque-baffle results.
+   The active mixed sea has substantial columns above the thin-scattering regime. Its dense plume
+   transport, absolute measured radiance, and the original film visual check remain open.
 
 ### SEA-04 Local dispersive free surface (`physics/sea`, commits 33ab69766, 10d649b5c, 4ec0717e8), owner Codex: REOPENED
 

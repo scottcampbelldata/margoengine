@@ -161,6 +161,8 @@ const SEA_BLEND_AT = SEA_AT + 1;
 // frame.sea.z: always 0. The surface shader adds it to loop bounds (waterLoops) so no compiler unrolls those loops
 // (KB-WATER-GL2LINK1); never write anything else here.
 const SEA_ZERO_AT = SEA_AT + 2;
+// frame.sea.w is the accepted shoreline history interval for this view. -1 starts with an empty history.
+const FOAM_HISTORY_DT_AT = SEA_AT + 3;
 /** The most waves a {@link WaterSea} may give Water to draw. */
 export const WATER_SEA_WAVES = 896;
 export { WATER_FLOW_TICKS_PER_FRAME };
@@ -970,7 +972,7 @@ ${displayShader}
  if(isCoast){shore=foamLaceCoverage(shore*0.78,coastalLace,1.0);}
  let pattern=mix(mix(0.45,1.0,frame.foam.z),1.0,grain);let caps=frame.grid.z;
  let fresh=clamp((select(shore,0.0,river)*SHORE_FOAM+movement*(0.9+0.9*caps))*pattern,0.0,1.0);
- var foam=max(fresh,surfFoam);if(frame.flow.w<0.5){foam=max(foam,textureLoad(history,pixel,0).r*exp(-frame.cameraData.z*3.0)*shore);}
+ var foam=max(fresh,surfFoam);if(frame.flow.w<0.5&&frame.sea.w>=0.0){foam=max(foam,textureLoad(history,pixel,0).r*exp(-frame.sea.w*3.0)*shore);}
  if(caps>0.0&&!river){
   var lines=0.0;
   // Land provides the envelope outside the breaking zone. Putting a sine on that envelope made evenly spaced,
@@ -1175,6 +1177,8 @@ interface WaterView {
   reactive?: GPUTexture;
   reactiveView?: GPUTextureView;
   current: number;
+  foamTime?: number;
+  foamInterval: number;
   groups: GPUBindGroup[];
   // Resources of each group (the capture pipeline has its own auto layout) and which group this view drew with.
   resources: GPUBindingResource[][];
@@ -1252,6 +1256,7 @@ export class Water implements EnginePlugin {
       foam: [],
       foamViews: [],
       current: 0,
+      foamInterval: -1,
       groups: [],
       resources: [],
       drawn: 0,
@@ -2251,7 +2256,15 @@ export class Water implements EnginePlugin {
       view.reactiveView = view.reactive.createView();
       view.built = -1;
       view.current = 0;
+      view.foamTime = undefined;
     }
+    if (view.foamTime !== this.seconds) {
+      const previous = view.foamTime;
+      if (previous !== undefined) view.current = 1 - view.current;
+      view.foamInterval = previous === undefined || this.seconds < previous ? -1 : this.seconds - previous;
+      view.foamTime = this.seconds;
+    }
+    this.values[FOAM_HISTORY_DT_AT] = view.foamInterval;
     const shadows = this.options.shadows,
       fog = this.fogSource;
     if (fog) {
@@ -2486,10 +2499,11 @@ export class Water implements EnginePlugin {
     if (changedColor && this.captured && this.colorSource.texture === target?.resolvedColor)
       c.encoder.copyTextureToTexture(this.colorSource, this.colorTarget, this.colorSize);
     const bind = view.groups[view.drawn];
-    view.current = 1 - view.current;
+    // Draws at the same accepted time keep reading the same input. The following time reads their output.
+    const foamOutput = view.foamViews[1 - view.current]!;
     this.attachment.view = c.color;
-    this.foamAttachment.view = samples === 4 ? this.foamMSAAView! : view.foamViews[view.current];
-    this.foamAttachment.resolveTarget = samples === 4 ? view.foamViews[view.current] : undefined;
+    this.foamAttachment.view = samples === 4 ? this.foamMSAAView! : foamOutput;
+    this.foamAttachment.resolveTarget = samples === 4 ? foamOutput : undefined;
     this.foamAttachment.storeOp = samples === 4 ? 'discard' : 'store';
     this.reactiveAttachment.view = samples === 4 ? this.reactiveMSAAView! : view.reactiveView!;
     this.reactiveAttachment.resolveTarget = samples === 4 ? view.reactiveView : undefined;

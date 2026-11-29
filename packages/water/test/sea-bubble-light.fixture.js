@@ -291,6 +291,16 @@ export async function mountBubbleLight() {
       await drawAt();
       return state().hash;
     },
+    async contact(mode) {
+      water.setFoamDistance(1);
+      if (mode === 'start') await drawAt();
+      else {
+        if (mode === 'rewind') water.setTime(0);
+        if (mode === 'fresh') water.resetTime();
+        await draw();
+      }
+      return state().hash;
+    },
     async pixels() {
       const encoder = device.createCommandEncoder();
       encoder.copyTextureToBuffer({ texture: target }, { buffer: readback, bytesPerRow }, shot);

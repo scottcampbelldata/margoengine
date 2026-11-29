@@ -507,6 +507,9 @@ mirrors: a Water with no options under a night's low ambient is not brighter tha
 is fully developed, its estimated whitecap coverage and the `waves` for `WaterOptions.waves`.
 [Wind-only whitecap fit](https://doi.org/10.1029/2008GL036165)
 
+The contact trail reads the same per-view foam history throughout a held water time. A backward water seek starts
+with an empty trail. Forward draws age the trail by elapsed time on the Water clock.
+
 In depth-limited surf, the residual trail has finite sections along each breaking crest. Section length follows
 the swell's directional spread. The trail fades toward each end, and the shader filters along the crest's
 projected pixel width so the gaps remain visible in grazing views. The active roller keeps its own crest profile.
