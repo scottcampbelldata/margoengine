@@ -189,8 +189,11 @@ interface ScatterCrown {
 interface ScatterCrownLight {
     height: number;
     radius: readonly [number, number];
+    shape?: 'ellipsoid' | 'cone';
+    tip?: number;
     extinction: number;
     mass?: number;
+    clump?: number;
 }
 
 type ScatterImage = {

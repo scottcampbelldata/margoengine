@@ -58,6 +58,7 @@ export interface ConiferSpeciesData {
     readonly twist: number;
     readonly needles: readonly [number, number, number];
     readonly transmittance?: readonly [number, number, number];
+    readonly shootClumping: number;
     readonly bark: readonly [number, number, number];
     readonly noddingLeader: boolean;
 }

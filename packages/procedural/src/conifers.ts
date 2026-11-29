@@ -56,6 +56,95 @@ export interface ConiferMesh {
   readonly form: ConiferForm;
   /** Heights of the whorls built, bottom to top (merged at lower detail). */
   readonly whorls: readonly number[];
+  /** The crown's cone envelope and the sun's extinction in it (see {@link ConiferCrownLight}); undefined unless live. */
+  readonly crown?: ConiferCrownLight;
+}
+
+/**
+ * A live conifer's crown as `ScatterOptions.crownLight` of `@margoengine/scatter` takes it: a cone about the tree's
+ * axis and how fast the sun's beam dies in it. Metres at the mesh's own size.
+ */
+export interface ConiferCrownLight {
+  /** Height of the cone's middle above the tree's foot. */
+  readonly height: number;
+  /** The cone's radius at its base and half its height. */
+  readonly radius: readonly [number, number];
+  /** Its radius at the top over the base's: a blunt old crown is a frustum. */
+  readonly tip: number;
+  /** Extinction per metre of path inside the cone: STAR x the needle area density (total needle area). */
+  readonly extinction: number;
+  readonly shape: 'cone';
+  /** The size of the crown's sunflecks: the whorl spacing, a conifer's foliage lying in its annual whorls' tiers. */
+  readonly clump: number;
+}
+
+// Needle surface (total) area index over the crown's ground projection and the crown's length (tree height less the
+// height at its base, metres) of eight old-growth Douglas-firs, W. J. Massman, "Foliage distribution in old-growth
+// coniferous tree canopies", Canadian Journal of Forest Research 12(1), 1982, 10-17, https://doi.org/10.1139/x82-002,
+// Table 1 ('Galadriel' left out: its ground projection was unusually small, the paper says). As cones over that
+// projection a crown's volume is A L / 3, so its needle area density is 3 x index / L.
+const MASSMAN_CROWNS: readonly (readonly [number, number])[] = [
+  [8.3, 38],
+  [11.7, 33],
+  [14.3, 48],
+  [14.8, 56],
+  [16.1, 62],
+  [19.2, 40],
+  [18.2, 47],
+  [23.3, 50],
+];
+/** Total needle area per cubic metre of crown: the median of Massman's crowns, about 0.98. */
+export const CONIFER_NEEDLE_DENSITY = (() => {
+  const d = MASSMAN_CROWNS.map(([index, length]) => (3 * index) / length).sort((a, b) => a - b);
+  return (d[3] + d[4]) / 2;
+})();
+
+/**
+ * The crown's cone and extinction. The beam dies by Beer-Lambert's law in a crown of shoots placed at random (the
+ * shoot-level grouping of P. Oker-Blom and S. Kellomaki, "Effect of grouping of foliage on the within-stand and
+ * within-crown light regime: comparison of random and grouping canopy models", Agricultural Meteorology 28(2), 1983,
+ * 143-155, https://doi.org/10.1016/0002-1571(83)90004-3): per metre STAR x the total needle area density, STAR =
+ * 0.25 / gamma E being the shoot's mean silhouette over its needle area (Stenberg 1996). The cone (Kuuluvainen and
+ * Pukkala 1987) runs from the canopy's lowest point to the tree's top; its radius up the crown is the least-squares line
+ * through the crown profile's reach, so a young crown is a pointed cone and an old blunt one a frustum.
+ */
+function crownLightOf(
+  canopy: GeometryData,
+  height: number,
+  halfWidth: number,
+  reach: (z: number) => number,
+  clumping: number,
+  spacing: number,
+): ConiferCrownLight | undefined {
+  const p = canopy.positions;
+  if (!(p.length && halfWidth > 0)) return undefined;
+  let bottom = Infinity;
+  for (let k = 1; k < p.length; k += 3) bottom = Math.min(bottom, p[k]);
+  // The least-squares line r(z) = a + b z through the reach at 64 even heights of the crown.
+  let sz = 0,
+    sr = 0,
+    szz = 0,
+    szr = 0;
+  for (let k = 0; k < 64; k++) {
+    const z = (k + 0.5) / 64,
+      r = reach(z);
+    sz += z;
+    sr += r;
+    szz += z * z;
+    szr += z * r;
+  }
+  const b = (64 * szr - sz * sr) / (64 * szz - sz * sz),
+    a = (sr - b * sz) / 64,
+    half = (height - bottom) / 2;
+  if (!(half > 0 && a > 0)) return undefined;
+  return {
+    height: bottom + half,
+    radius: [halfWidth * a, half],
+    tip: Math.min(1, Math.max(0, (a + b) / a)),
+    extinction: (0.25 / clumping) * CONIFER_NEEDLE_DENSITY,
+    shape: 'cone',
+    clump: Math.max(0.05, spacing),
+  };
 }
 
 const BREAST = 1.37;
@@ -423,11 +512,14 @@ export function generateConiferMesh(species: ConiferSpecies, options: ConiferMes
       }
     }
   }
+  const needles = canopy.finish(0.5),
+    crown = live ? crownLightOf(needles, H, halfWidth, reach, s.shootClumping, form.whorlSpacing) : undefined;
   return {
     trunk: trunk.finish(),
-    canopy: canopy.finish(0.5),
+    canopy: needles,
     form,
     whorls: Object.freeze([...whorls]),
+    ...(crown ? { crown } : {}),
   };
 }
 
@@ -659,6 +751,8 @@ export interface ConiferLevels {
   readonly trunk: readonly [GeometryData, GeometryData, GeometryData];
   /** Needles per ring: near, middle, imposter cards; empty on dead trees. */
   readonly canopy: readonly [GeometryData, GeometryData, GeometryData];
+  /** Scatter `crownLight` of the canopy rings, the near mesh's (see {@link ConiferCrownLight}); undefined on dead trees. */
+  readonly crown?: ConiferCrownLight;
   /** Scatter `textures` of the canopy rings: uvs per ring and the imposter image (undefined on dead trees). */
   readonly textures?: {
     readonly uvs: readonly [Float32Array, Float32Array, Float32Array];
@@ -705,6 +799,7 @@ export function coniferLevels(species: ConiferSpecies, options: ConiferLevelsOpt
     form: near.form,
     trunk: [near.trunk, middle.trunk, none],
     canopy: [near.canopy, middle.canopy, imp.geometry],
+    ...(near.crown ? { crown: near.crown } : {}),
     textures: {
       uvs: [solid(near.canopy), solid(middle.canopy), imp.geometry.uvs],
       baseColor: imp.image,

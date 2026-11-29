@@ -13442,14 +13442,19 @@ Hovi and Rautiainen 2022; the cedar, not in the data set, keeps the broad-leaf d
 a leaf, its thickness, a leaf's own scattering lobe. Under `Shadows` a pixel still makes one lookup, offset toward the sun.
 Occlusion inside a crown finer than the shadow map resolves comes from `crownLight` where a crown gives its numbers
 (the procedural broadleaves): each card takes the lobe or none by the chance its line to the sun is open, through the
-crown envelope and its own foliage mass (KB-SCATTER-LEAFBACKLIT1); conifers, shrubs and single leaves take none. The
+crown envelope and its own foliage mass (KB-SCATTER-LEAFBACKLIT1), one choice per clump that fades to the probability
+as the clump falls under 8 pixels (KB-SCATTER-SUNFLECKSPECKLE1). Conifers take a cone with STAR x a measured needle
+density (KB-SCATTER-CONIFERBACKLIT1: one species' old-growth density, 0.979 m2 a m3, for all five; whorl clumping
+not modelled); shrubs and single leaves take none. A backlit Douglas-fir stand: the leaf light adds 0.0130 mean tree
+luma with the crown, 0.0177 without; texture 0.0435, 0.0430 without, 0.0489 with no leaf light. The
 far ring's boards read their plane's normal as a mass's way out. On the WebGL2 layer (ANGLE D3D11, RTX A6000) a card reads the same levels as on
 WebGPU (`packages/scatter/test/leaf-light.browser.mjs`); other ANGLE backends are not run.
 A shader whose plugin replaced core's `direct` draws none. Fixed for the scatter's life.
 Measured on the RTX A6000 (the biome look check's oak forest, median tree luma texture, floor 0.062): 0.0703 without
 shadows; under attached `Shadows` 0.0670 without the lobe, 0.0629 with it and 0.0644 with `crownLight`, so it still
 costs a little crown contrast. With the sun behind the trees (-3, 5, -4, part of the check since KB-SCATTER-LEAFBACKLIT1)
-0.0697 without the lobe, 0.0606 with it and 0.0682 with `crownLight`.
+0.0697 without the lobe, 0.0606 with it and 0.0682 with `crownLight` (0.0673 since its sunflecks fade with distance,
+KB-SCATTER-SUNFLECKSPECKLE1; under shadows 0.0661).
 Judged by the shading normal instead, as it first was, it measured 0.0536. With the sun turned to face the camera
 (direction -3, 3, -5, not part of the check) the same forest measures 0.0617 without the lobe and 0.054 with it, while
 by eye the crowns read lit and parted rather than black. Leaf-scale self-shading inside a card, finer than a shadow map

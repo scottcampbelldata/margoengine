@@ -20,6 +20,7 @@ export interface BroadleafCrownLight {
     readonly radius: readonly [number, number];
     readonly extinction: number;
     readonly mass: number;
+    readonly clump: number;
 }
 
 export interface BroadleafForm {

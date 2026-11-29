@@ -520,6 +520,11 @@ test('conifer species keys draw their species meshes, imposters in the far ring,
   assert.deepEqual(firNeedles.options.leafTransmission, conifers.CONIFER_SPECIES['douglas-fir'].transmittance);
   assert.deepEqual(larchNeedles.options.leafTransmission, conifers.CONIFER_SPECIES['western-larch'].transmittance);
   assert.equal(firBark.options.leafTransmission, undefined, 'bark passes none');
+  // KB-SCATTER-CONIFERBACKLIT1: the crown's own shoots dim the beam through its sprays, from the tree's cone.
+  assert.deepEqual(firNeedles.options.crownLight, fir.crown);
+  assert.equal(firNeedles.options.crownLight.shape, 'cone');
+  assert.equal(larchNeedles.options.crownLight.shape, 'cone');
+  assert.equal(firBark.options.crownLight, undefined, 'bark takes none');
   assert.equal(deadBark.options.textures, undefined, 'a burnt tree is a bare stem');
   assert.ok(
     Array.from(deadBark.options.material.data.slice(0, 3)).every((v) => v < 0.05),

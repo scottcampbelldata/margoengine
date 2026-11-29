@@ -216,6 +216,8 @@ test("a leafed crown's envelope holds its cards, and its extinction is Beer-Lamb
       // Nilson's clumping is (1 - exp(-t)) / t of a mass's mean chord depth t, two thirds of its diameter's.
       const t = (2 / 3) * m.crown.mass;
       assert.ok(Math.abs((1 - Math.exp(-t)) / t - clumping) < 1e-9, `${id} ${age}: mass depth ${m.crown.mass}`);
+      // The sunflecks' size: a mass's diameter, under the crown's radius.
+      assert.ok(m.crown.clump > 0.05 * R && m.crown.clump < R, `${id} ${age}: clump ${m.crown.clump} in radius ${R}`);
     }
   const levels = broadleafLevels('english-oak', { age: 'pole' });
   assert.deepEqual(levels.crown, generateBroadleafMesh('english-oak', { age: 'pole' }).crown, 'one tree, one crown');

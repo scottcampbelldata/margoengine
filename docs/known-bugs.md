@@ -307,8 +307,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   `packages/scatter/test/leaf-light.browser.mjs`.
 - **Open weak spots:** fixed 2026-11-29 for four of the five biome conifers: they pass their genus's measured needle
   transmittance (Hovi and Rautiainen 2022; firs 0.56, 0.61, 0.26 against the maple's 1.09, 1.17, 0); the cedar keeps
-  the broad-leaf value (no Thuja in the data). Conifers take no `crownLight` yet: with the sun behind a Douglas-fir
-  stand the leaf light still lowers crown texture from 0.0484 (off) to 0.0438 (lane look harness). The frames above were drawn by the shading normal, before KB-SCATTER-LEAFFACE1.
+  the broad-leaf value (no Thuja in the data). Conifers take `crownLight` since KB-SCATTER-CONIFERBACKLIT1. The frames above were drawn by the shading normal, before KB-SCATTER-LEAFFACE1.
 
 ### Fixed 2026-11-29: with the sun behind the trees, leaf light flattened a shadowed forest's crowns (KB-SCATTER-LEAFBACKLIT1, scatter)
 
@@ -333,7 +332,53 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   `packages/scatter/test/leaf-transmission.test.js` ("a crown's own leaves ..."), `packages/procedural/test/broadleaves.test.js`
   ("a leafed crown's envelope holds its cards ...").
 - **Open weak spots:** the far ring's boards carry their plane's normal, so their mass term takes the board for a
-  mass's shell; the conifers pass no crown; a lower sun behind the trees ([0, 3, -5] and lower) is not in the check.
+  mass's shell; the conifers pass no crown (fixed, KB-SCATTER-CONIFERBACKLIT1); a lower sun behind the trees
+  ([0, 3, -5] and lower) is not in the check.
+
+### Fixed 2026-11-29: a backlit conifer passed the whole beam through every spray (KB-SCATTER-CONIFERBACKLIT1, procedural, scatter)
+
+- **Repro:** a Douglas-fir stand of the oak check's view (lane look harness, `procedural:douglas-fir`, 80 a hectare)
+  under a default `Shadows`, sun at `[-3, 5, -4]`: median tree luma texture 0.0484 without leaf light, 0.0438 with it
+  (RTX A6000, WebGPU).
+- **Cause:** the procedural conifers gave no crown, so biomes passed no `crownLight` and only the shadow map, whose
+  texels are wider than a crown, said which sprays the sun reached. A conifer's crown is a cone, which Scatter's
+  ellipsoid envelope could not hold (a pointed cone held under half of an old crown's sprays; the ellipsoid misses the
+  wide base and the narrow top). The imposter cards took the crown's path at their four corners, which lie outside it.
+- **Fix:** Scatter `crownLight` gains `shape: 'cone'` with a `tip` (a frustum, traced exactly: 3,000 random rays
+  against a 2 mm march agree within 2 mm), and traces the path per fragment, so a large card takes its own point's.
+  `ConiferLevels.crown` (procedural) gives the cone fitted to the crown profile and the extinction STAR x needle area
+  density: STAR = 0.25 / gamma E of the genus (ICP Forests Manual XVII Annex II: Douglas-fir 1.65, Chen et al. 2006;
+  true firs 2.07; Pinus strobus 1.65; larch 0.16 STAR of Therezien et al. 2007; cedar sprays 1) and 0.979 m2 of needle
+  surface a m3, the median of eight old-growth Douglas-fir crowns of Massman 1982 as cones. Biomes passes it.
+  Measured (RTX A6000, `objects-check.mjs`): the leaf light adds 0.0130 mean tree luma with the crown against 0.0177
+  without (0.733); texture 0.0435 with, 0.0430 without, 0.0489 with no leaf light. Near the stand (14 m up) the
+  crownless sprays glow an even teal and the crowned ones keep their shaded sides (lane frames `.lane/cone/g-new-fir-near`).
+- **Regression test:** `packages/biomes/tests/objects-check.mjs` (the backlit Douglas-fir stand, `check.conifers()` of
+  `objects-look.html`: the crown must cut the added leaf light below 0.85 of the crownless and pass some),
+  `packages/procedural/test/conifers.test.js` ("a live conifer's cone holds its sprays ..."),
+  `packages/scatter/test/leaf-transmission.test.js` ("crownLight's material vectors hold the shape ..."),
+  `packages/biomes/tests/objects.test.js` (the conifer canopy takes its crown).
+- **Open weak spots:** the needle density is one species' (Douglas-fir) old-growth crowns, used for all five genera
+  and every age; whorl and branch clumping above the shoot is not modelled (it would pass more light); with measured
+  numbers about half the beam reaches a far-side spray, so the backlit stand's texture stays near the crownless
+  figure rather than the figure without leaf light.
+
+### Fixed 2026-11-29: a crown's sunflecks read as fine speckle at a distance (KB-SCATTER-SUNFLECKSPECKLE1, scatter)
+
+- **Repro:** the backlit forests above at the check's distance: each card (a conifer spray's every triangle, since
+  their normals differ at each corner) was lit or not by its own number, so crowns a few pixels per card read as
+  salt-and-pepper speckle instead of lit clumps (lane frames `.lane/crown/r5`).
+- **Cause:** the sunfleck was decided per card, not per clump, and not filtered with distance: a pixel over many
+  cards still showed one card's all-or-nothing.
+- **Fix:** the cards of one clump (a cell `crownLight.clump` metres wide in the instance's frame: a broadleaf's mass
+  diameter, a conifer's whorl spacing, else a third of the radius) share one number, and the all-or-nothing fades to
+  the probability itself as the clump shrinks from 8 pixels to 2 (screen derivatives of the point), so the mean stays
+  and a far crown is smooth. The oak check reads 0.0709, 0.0661 under shadows and 0.0673 backlit (0.0703, 0.0644
+  and 0.0682 with per-card flecks; floor 0.062); near oaks show lit and dark clumps, far ones no salt-and-pepper.
+- **Regression test:** `packages/scatter/test/leaf-transmission.test.js` (the clump's number and the fade in the
+  shader), `packages/biomes/tests/objects-check.mjs` (the oak's backlit floor held with the fade).
+- **Open weak spots:** the clump cells are axis-aligned in the instance's frame, so neighbouring clumps' boundaries
+  can run straight across a large card's two triangles (each triangle takes its first vertex's cell, never split).
 
 ### Fixed 2026-11-29: leaf light glowed on cards the sun and the viewer saw from the same side (KB-SCATTER-LEAFFACE1, scatter)
 

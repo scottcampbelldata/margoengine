@@ -26,6 +26,18 @@
 //   "Leaf and needle spectra for 25 boreal tree species", Mendeley Data V1 (2022), https://doi.org/10.17632/nvgjcn5nsx.1,
 //   CC BY 4.0, described in Hovi, Raitio and Rautiainen, "A spectral analysis of 25 boreal tree species", Silva Fennica
 //   51(4), 7753 (2017); the genus means are in test/fixtures/needle-spectra.json, which the tests integrate again.
+// - Needles clumped in shoots: the needle-to-shoot area ratio of the genus, gamma E = 0.25 / STAR, STAR the spherical
+//   mean of a shoot's silhouette over its total needle area (P. Stenberg, "Correcting LAI-2000 estimates for the
+//   clumping of needles in shoots of conifers", Agricultural and Forest Meteorology 79(1-2), 1996, 1-8,
+//   https://doi.org/10.1016/0168-1923(95)02274-0), as compiled in ICP Forests Manual Part XVII, "Leaf Area
+//   Measurements" (version 2020-2), Annex II: Douglas-fir 1.65 (J. M. Chen, A. Govind, O. Sonnentag, Y. Zhang, A. Barr
+//   and B. Amiro, "Leaf area index measurements at Fluxnet-Canada forest sites", Agricultural and Forest Meteorology
+//   140(1-4), 2006, 257-268, https://doi.org/10.1016/j.agrformet.2006.08.005); the true firs' mean of Abies alba 2.3,
+//   A. amabilis 2.2 and A. balsamea 1.7; Pinus strobus' 1.4 and 1.9, the white pine of the same subsection; no larch
+//   in the table, so the 0.16 STAR M. Therezien, S. Palmroth, R. Brady and R. Oren give for shoots without data
+//   ("Estimation of light interception properties of conifer shoots by an improved photographic method and a 3D model
+//   of shoot structure", Tree Physiology 27(10), 2007, 1375-1387, https://doi.org/10.1093/treephys/27.10.1375); the
+//   cedar's flat scale-leaf sprays as leaves, 1.
 
 /** The five northern Rockies timber conifers. */
 export type ConiferSpecies = 'western-white-pine' | 'western-larch' | 'western-red-cedar' | 'douglas-fir' | 'grand-fir';
@@ -76,6 +88,11 @@ export interface ConiferSpeciesData {
    * 2022); none for the cedar, whose scale leaves the data set does not hold.
    */
   readonly transmittance?: readonly [number, number, number];
+  /**
+   * Needles clumped in shoots: the needle-to-shoot area ratio gamma E, 0.25 over the shoot's spherical mean STAR (1 for
+   * flat leaves). The sun's beam in a crown meets needle area at STAR, not the one quarter of a lone needle.
+   */
+  readonly shootClumping: number;
   /** Bark albedo, linear RGB. */
   readonly bark: readonly [number, number, number];
   /** Leader droops (cedar's nodding leader). */
@@ -109,6 +126,8 @@ export const CONIFER_SPECIES: Readonly<Record<ConiferSpecies, ConiferSpeciesData
     needles: [0.045, 0.12, 0.1] as const,
     // Measured pines (Pinus sylvestris, banksiana, contorta).
     transmittance: [0.4538, 0.4972, 0.2584] as const,
+    // Shoot clumping: Pinus strobus, 1.4 and 1.9.
+    shootClumping: 1.65,
     bark: [0.2, 0.19, 0.18] as const,
     noddingLeader: false,
   }),
@@ -133,6 +152,8 @@ export const CONIFER_SPECIES: Readonly<Record<ConiferSpecies, ConiferSpeciesData
     needles: [0.09, 0.2, 0.05] as const,
     // Measured larches (Larix sibirica, gmelinii, laricina).
     transmittance: [1.1331, 1.0301, 0.7953] as const,
+    // Shoot clumping: no larch measured: 0.25 / 0.16.
+    shootClumping: 1.5625,
     bark: [0.27, 0.12, 0.065] as const,
     noddingLeader: false,
   }),
@@ -155,6 +176,8 @@ export const CONIFER_SPECIES: Readonly<Record<ConiferSpecies, ConiferSpeciesData
     ridges: 22,
     twist: 0.05,
     needles: [0.07, 0.16, 0.045] as const,
+    // Shoot clumping: flat scale-leaf sprays.
+    shootClumping: 1,
     bark: [0.3, 0.14, 0.08] as const,
     noddingLeader: true,
   }),
@@ -179,6 +202,8 @@ export const CONIFER_SPECIES: Readonly<Record<ConiferSpecies, ConiferSpeciesData
     needles: [0.035, 0.12, 0.055] as const,
     // Measured Douglas-fir (Pseudotsuga menziesii).
     transmittance: [0.8822, 0.866, 0.2899] as const,
+    // Shoot clumping: Chen et al. 2006.
+    shootClumping: 1.65,
     bark: [0.16, 0.1, 0.07] as const,
     noddingLeader: false,
   }),
@@ -203,6 +228,8 @@ export const CONIFER_SPECIES: Readonly<Record<ConiferSpecies, ConiferSpeciesData
     needles: [0.03, 0.115, 0.045] as const,
     // Measured firs (Abies balsamea, sibirica).
     transmittance: [0.5589, 0.6134, 0.2624] as const,
+    // Shoot clumping: Abies alba, amabilis and balsamea.
+    shootClumping: 2.0667,
     bark: [0.24, 0.23, 0.21] as const,
     noddingLeader: false,
   }),

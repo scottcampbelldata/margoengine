@@ -5,6 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  CONIFER_NEEDLE_DENSITY,
   CONIFER_SPECIES_IDS,
   coniferForm,
   coniferHeightGrowth,
@@ -264,5 +265,73 @@ test('a conifer passes the sunlight its genus measured through needles, the ceda
     );
     // A needle passes less than a broad leaf's 1.09, 1.17 in red and green, except the soft deciduous larch.
     if (id !== 'western-larch') assert.ok(held[0] < 1 && held[1] < 1, `${id}: ${held}`);
+  }
+});
+
+// KB-SCATTER-CONIFERBACKLIT1: a backlit conifer took no crownLight, so every spray on a crown's near side passed the
+// whole beam and the crown flattened. A live tree now gives its cone and the measured extinction: STAR (0.25 over the
+// genus's needle-to-shoot area ratio, ICP Forests Manual XVII Annex II) times the needle area density of Massman's
+// (1982) old-growth Douglas-fir crowns, Table 1, as cones: 3 x needle surface area index / crown length.
+test("a live conifer's cone holds its sprays and dims the sun by its genus's shoots and the measured needle density", () => {
+  const sorted = [
+    [8.3, 38],
+    [11.7, 33],
+    [14.3, 48],
+    [14.8, 56],
+    [16.1, 62],
+    [19.2, 40],
+    [18.2, 47],
+    [23.3, 50],
+  ]
+    .map(([index, length]) => (3 * index) / length)
+    .sort((a, b) => a - b);
+  assert.ok(Math.abs(CONIFER_NEEDLE_DENSITY - (sorted[3] + sorted[4]) / 2) < 1e-12);
+  assert.ok(Math.abs(CONIFER_NEEDLE_DENSITY - 0.9787) < 1e-3, `${CONIFER_NEEDLE_DENSITY}`);
+  const gamma = {
+    'western-white-pine': 1.65,
+    'western-larch': 0.25 / 0.16,
+    'western-red-cedar': 1,
+    'douglas-fir': 1.65,
+    'grand-fir': 6.2 / 3,
+  };
+  for (const id of CONIFER_SPECIES_IDS) {
+    assert.ok(Math.abs(species.CONIFER_SPECIES[id].shootClumping - gamma[id]) < 1e-4, `${id} gamma E`);
+    for (const age of ['sapling', 'pole', 'mature', 'old']) {
+      const m = generateConiferMesh(id, { age }),
+        { height, radius, extinction, shape, clump, tip } = m.crown,
+        [R, V] = radius,
+        p = m.canopy.positions;
+      assert.equal(shape, 'cone');
+      const star = 0.25 / species.CONIFER_SPECIES[id].shootClumping;
+      assert.ok(Math.abs(extinction - star * CONIFER_NEEDLE_DENSITY) < 1e-12, `${id} ${age}: extinction ${extinction}`);
+      // The frustum's radius over its base's at y (-1 the base, 1 the top) is 1 - k (1 + y), k = (1 - tip) / 2.
+      const k = (1 - tip) / 2;
+      let inside = 0,
+        bottom = Infinity,
+        top = 0;
+      for (let i = 0; i < p.length; i += 3) {
+        const y = (p[i + 1] - height) / V;
+        if (y >= -1 - 1e-9 && y <= 1 && Math.hypot(p[i], p[i + 2]) / R <= 1 - k * (1 + y) + 1e-9) inside++;
+        bottom = Math.min(bottom, p[i + 1]);
+        top = Math.max(top, p[i + 1]);
+      }
+      // The cone runs from the lowest spray to the top, fitted to the crown profile (blunter with age), so most sprays
+      // are in: a pointed cone held under half of an old crown's.
+      assert.ok(Math.abs(height - V - bottom) < 1e-6, `${id} ${age}: cone base ${height - V}, sprays ${bottom}`);
+      assert.ok(Math.abs(height + V - m.form.height) < 1e-6, `${id} ${age}: cone tip ${height + V}`);
+      assert.ok(top <= m.form.height + 0.3, `${id} ${age}: sprays top ${top}`);
+      assert.ok(inside / (p.length / 3) > 0.8, `${id} ${age}: ${inside} of ${p.length / 3} spray corners inside`);
+      const half = m.form.crownWidth / 2;
+      assert.ok(R > 0.95 * half && R < 1.25 * half, `${id} ${age}: radius ${R} for half width ${half}`);
+      assert.ok(tip >= 0 && tip < 0.4, `${id} ${age}: tip ${tip}`);
+      if (age === 'old') assert.ok(tip > generateConiferMesh(id, { age: 'pole' }).crown.tip, `${id}: an old crown is blunter`);
+      assert.equal(clump, Math.max(0.05, m.form.whorlSpacing), `${id} ${age}: clump ${clump}`);
+    }
+  }
+  const levels = coniferLevels('douglas-fir', { age: 'pole' });
+  assert.deepEqual(levels.crown, generateConiferMesh('douglas-fir', { age: 'pole' }).crown, 'the near mesh gives it');
+  for (const condition of ['snag', 'burnt']) {
+    assert.equal(generateConiferMesh('douglas-fir', { condition }).crown, undefined, `${condition}: no needles`);
+    assert.equal(coniferLevels('douglas-fir', { condition }).crown, undefined);
   }
 });

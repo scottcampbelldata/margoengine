@@ -422,6 +422,16 @@ the files again.
   (2017), https://doi.org/10.14214/sf.7753. Only the means are copied (the source files' SHA-256 are in the fixture);
   the values derived from them ship as `@margoengine/procedural` `CONIFER_SPECIES[...].transmittance`. Retrieved
   2026-11-29.
+- `packages/procedural/src/conifers.ts` `MASSMAN_CROWNS` (shipped as `CONIFER_NEEDLE_DENSITY`): needle surface area
+  index and crown length (tree height less the height at the crown base) of eight old-growth Douglas-firs, Table 1 of
+  W. J. Massman, "Foliage distribution in old-growth coniferous tree canopies", Canadian Journal of Forest Research
+  12(1), 1982, 10-17, https://doi.org/10.1139/x82-002 (measured data, 16 numbers). Retrieved 2026-11-29.
+- `packages/procedural/src/conifer-species.ts` `shootClumping`: needle-to-shoot area ratios (gamma E) of Pseudotsuga
+  menziesii, Abies alba, amabilis and balsamea and Pinus strobus as compiled in ICP Forests, Manual on methods and
+  criteria for harmonized sampling, assessment, monitoring and analysis of the effects of air pollution on forests,
+  Part XVII "Leaf Area Measurements" (version 2020-2), Annex II, https://icp-forests.net/manual, from Chen et al.
+  2006 (Agricultural and Forest Meteorology 140, 257-268), Cescatti and Zorer 2003, Stenberg et al. 1998, Therezien
+  et al. 2007 and the other studies it cites (measured data, 7 numbers). Retrieved 2026-11-29.
 
 ## Measured material data sets (materials library, 2026-11-28)
 

@@ -858,6 +858,8 @@ export interface BroadleafCrownLight {
    * a mass of mean chord (the cards' normals blend their face with the way out of their mass, which Scatter reads).
    */
   readonly mass: number;
+  /** A foliage mass's diameter, the sphere of its volume weighted by its surface: the size of the crown's sunflecks. */
+  readonly clump: number;
 }
 
 // The mean projection of a leaf over all directions is one half for leaves of any orientation (J. Ross, The Radiation
@@ -921,6 +923,7 @@ function crownLightOf(masses: readonly Mass[], leafArea: number): BroadleafCrown
     radius: [R, V],
     extinction: (CROWN_G * clumping * leafArea) / envelope,
     mass: 1.5 * clump,
+    clump: (2 * cubes) / squares,
   };
 }
 

@@ -53,32 +53,45 @@ export function leafStage(code: string, over: readonly number[], crown = false):
   if (!code.includes('let direct=') || !code.includes('shadowLit(direct,')) return code;
   const through = `vec3f(${over.map((v) => v.toFixed(6)).join(',')})`;
   return (
-    `fn scatterLeaf(p:vec3f,v:vec3f,l:vec3f,color:vec3f,metal:f32${crown ? ',crown:vec4f,card:vec2f' : ''})->vec3f {let c=cross(dpdx(p),dpdy(p));let face=c*(select(-1.0,1.0,dot(c,v)>=0.0)*inverseSqrt(max(dot(c,c),1e-37)));` +
+    `fn scatterLeaf(p:vec3f,v:vec3f,l:vec3f,color:vec3f,metal:f32${crown ? ',crown:vec3f,card:vec4f,at:vec3f' : ''})->vec3f {let c=cross(dpdx(p),dpdy(p));let face=c*(select(-1.0,1.0,dot(c,v)>=0.0)*inverseSqrt(max(dot(c,c),1e-37)));` +
     (crown
       ? // The card's own mass: its normal is the even blend of its face and the way out of the mass, so the way out is
-        // the face mirrored about it; a shell leaf's chord toward the sun is the diameter times -out.l. The product
-        // with the envelope's is the chance the card's line to the sun is open, and the card is in a sunfleck or not.
-        'let n=normalize(crown.xyz);let side=face*select(-1.0,1.0,dot(face,n)>=0.0);let out=2.0*dot(n,side)*n-side;' +
-        'let lobe=max(-dot(face,l),0.0)*select(0.0,1.0,card.y<crown.w*exp(-card.x*max(-dot(out,l),0.0)));'
+        // the face mirrored about it; a shell leaf's chord toward the sun is the diameter times -out.l. With the
+        // envelope's path, the chance the card's line to the sun is open (`scatterCrownLit`).
+        'let n=normalize(crown);let side=face*select(-1.0,1.0,dot(face,n)>=0.0);let out=2.0*dot(n,side)*n-side;' +
+        'let lobe=max(-dot(face,l),0.0)*scatterCrownLit(at,card,out,l);'
       : 'let lobe=max(-dot(face,l),0.0);') +
     `return min(color*${through},max(vec3f(1)-color,vec3f(0)))*(0.96*(1.0-metal)*lobe/3.14159265);}\n` +
     lightSide(code).replace(
       'let direct=',
-      `let direct=scatterLeaf(i.position,v,l,i.color,i.material.y${crown ? ',i.crownOut,i.crownCard' : ''})+`,
+      `let direct=scatterLeaf(i.position,v,l,i.color,i.material.y${crown ? ',i.crownOut,i.crownCard,i.crownAt' : ''})+`,
     )
   );
 }
 
 /**
- * A crown of leaf cards for `ScatterOptions.crownLight`: its envelope about the instance's up axis, the sun's extinction
- * inside it and the optical depth of one of its foliage masses. Metres at instance scale 1; the optical depth of a path
+ * A crown of leaf cards for `ScatterOptions.crownLight`: its envelope about the instance's up axis (an ellipsoid, or a
+ * cone for a conifer), the sun's extinction inside it and the optical depth of one of its foliage masses. Metres at instance scale 1; the optical depth of a path
  * does not change with scale (leaf area grows as the square of it, volume as the cube, the path as the scale).
  */
 export interface ScatterCrownLight {
-  /** Height of the envelope's centre above the instance's root, 0 to 1,000. */
+  /** Height of the envelope's centre (half way up it) above the instance's root, 0 to 1,000. */
   height: number;
-  /** Horizontal and vertical semi-axes of the ellipsoid envelope, each above 0 and up to 1,000. */
+  /**
+   * The envelope's horizontal and vertical semi-axes, each above 0 and up to 1,000: an ellipsoid's, or a cone's radius
+   * at its base and half its height.
+   */
   radius: readonly [number, number];
+  /**
+   * The envelope's shape: 'ellipsoid' (a broadleaf crown) or 'cone' (a conifer's, its tip `radius[1]` above `height` and
+   * its base as far below). Default 'ellipsoid'.
+   */
+  shape?: 'ellipsoid' | 'cone';
+  /**
+   * A cone's radius at its top over its radius at its base, 0 to 1: above 0 a blunt crown's frustum, 1 a cylinder.
+   * Default 0 (a pointed cone); an ellipsoid takes none.
+   */
+  tip?: number;
   /** Extinction per metre of path inside the envelope (G x clumping x leaf area density), 0 to 100. */
   extinction: number;
   /**
@@ -87,34 +100,53 @@ export interface ScatterCrownLight {
    * `@margoengine/procedural`'s broadleaf cards are. Default 0: no mass term.
    */
   mass?: number;
+  /**
+   * The size of the crown's clumps in metres, above 0 and up to 1,000: the leaves of one clump stand in a sunfleck
+   * together or not, so a near crown shows lit clumps; one under a few pixels draws the mean instead, so a far crown
+   * shows no speckle. Default a third of `radius[0]`.
+   */
+  clump?: number;
 }
 
 const within = (v: number, low: number, high: number): boolean => Number.isFinite(v) && v >= low && v <= high;
 
-/** The crown's two material vectors (height, radii, extinction; mass depth), or undefined when unset. */
+/**
+ * The crown's two material vectors (height, radii, extinction; mass depth, the cone's tip or -1 for an ellipsoid,
+ * clump), or undefined when unset.
+ */
 export function crownLightValues(crown: ScatterCrownLight | undefined, leaf: boolean): Float32Array | undefined {
   if (crown === undefined) return undefined;
   if (typeof crown !== 'object' || crown === null) throw new TypeError('Scatter crownLight must be an options object');
-  const { height, radius, extinction, mass = 0 } = crown;
+  const { height, radius, extinction, mass = 0, shape = 'ellipsoid', tip = 0 } = crown,
+    clump = crown.clump ?? (Array.isArray(radius) ? radius[0] / 3 : NaN);
   if (
     !within(height, 0, 1000) ||
     !Array.isArray(radius) ||
     radius.length !== 2 ||
     !radius.every((r) => within(r, 0, 1000) && r > 0) ||
     !within(extinction, 0, 100) ||
-    !within(mass, 0, 20)
+    !within(mass, 0, 20) ||
+    !(within(clump, 0, 1000) && clump > 0) ||
+    (shape !== 'ellipsoid' && shape !== 'cone') ||
+    !within(tip, 0, 1) ||
+    (shape === 'ellipsoid' && tip !== 0)
   )
     throw new RangeError(
-      'Scatter crownLight needs a height of 0-1000, two radii above 0 and up to 1000, an extinction of 0-100 and a mass of 0-20',
+      "Scatter crownLight needs a height of 0-1000, two radii and a clump above 0 and up to 1000, an extinction of 0-100, a mass of 0-20, a shape of 'ellipsoid' or 'cone' and a cone's tip of 0-1",
     );
   if (!leaf) throw new RangeError('Scatter crownLight dims the light through leaves; it needs leafTransmission on');
-  return new Float32Array([height, radius[0], radius[1], extinction, mass, 0, 0, 0]);
+  return new Float32Array([height, radius[0], radius[1], extinction, mass, shape === 'cone' ? tip : -1, clump, 0]);
 }
 
 /**
  * The sun's beam that reaches a leaf through its own crown, Beer-Lambert's law over the path to the envelope's sunlit
- * side: exp(-extinction x s), s the length of the ray from the vertex toward the sun inside the ellipsoid (0 for a leaf
- * on the sunlit side, or outside the crown with the sun away from it). The ray is turned into the instance's own frame
+ * side: exp(-extinction x s), s the length of the ray from the point toward the sun inside the envelope (0 for a leaf
+ * on the sunlit side, or outside the crown with the sun away from it). A cone (the conifer crowns of T. Kuuluvainen and
+ * T. Pukkala, "Effect of crown shape and tree distribution on the spatial distribution of shade", Agricultural and
+ * Forest Meteorology 40(3), 1987, 215-231, https://doi.org/10.1016/0168-1923(87)90060-8), or with a `tip` the frustum
+ * of a blunt one, is the solid x^2 + z^2 <= (k0 - k1 y)^2, k1 = (1 - tip) / 2 and k0 = 1 - k1, between y = -1 and 1
+ * in units of its radii: the ray's interval inside that slab clipped by the quadratic's (below the apex the solid is
+ * convex, so one interval). The ray is turned into the instance's own frame
  * by the inverse of the pose's yaw and tilt (`scatterTurn`). The turbid-medium crown of J. M. Norman and J. M. Welles,
  * "Radiative transfer in an array of canopies", Agronomy Journal 75(3), 1983, 481-488,
  * https://doi.org/10.2134/agronj1983.00021962007500030016x.
@@ -128,20 +160,47 @@ fn scatterCrownHash(a:vec3u,b:vec4u)->f32 {
  var x=(a.x*0x8da6b343u)^(a.y*0xd8163841u)^(a.z*0xcb1ab31fu)^(b.x*0x27d4eb2du)^(b.y*0x165667b1u)^(b.z*0x9e3779b9u)^(b.w*0x85ebca6bu);
  x=(x^(x>>16u))*0x7feb352du;x=(x^(x>>15u))*0x846ca68bu;x=x^(x>>16u);return f32(x)/4294967296.0;
 }
-fn scatterCrownSun(l:vec3f,p:vec3f,crown:vec4f)->f32 {
+fn scatterCrownSun(l:vec3f,p:vec3f,crown:vec4f,tip:f32)->f32 {
  let r=vec3f(crown.y,crown.z,crown.y);let q=(p-vec3f(0,crown.x,0))/r;let d=l/r;
- let a=dot(d,d);let b=dot(q,d);let disc=b*b-a*(dot(q,q)-1.0);
- if(disc<=0.0){return 1.0;}
- let root=sqrt(disc);
- return exp(-crown.w*max(max((root-b)/a,0.0)-max((-root-b)/a,0.0),0.0));
+ if(tip<0.0){
+  let a=dot(d,d);let b=dot(q,d);let disc=b*b-a*(dot(q,q)-1.0);
+  if(disc<=0.0){return 1.0;}
+  let root=sqrt(disc);
+  return exp(-crown.w*max(max((root-b)/a,0.0)-max((-root-b)/a,0.0),0.0));
+ }
+ let e=select(d.y,1e-6,abs(d.y)<1e-6);let u=(-1.0-q.y)/e;let w=(1.0-q.y)/e;var t0=min(u,w);var t1=max(u,w);
+ let k=0.5-0.5*tip;let h=1.0-k-k*q.y;let a0=d.x*d.x+d.z*d.z-k*k*d.y*d.y;let a=select(a0,1e-9,abs(a0)<1e-9);
+ let b=q.x*d.x+q.z*d.z+k*h*d.y;let disc=b*b-a*(q.x*q.x+q.z*q.z-h*h);
+ if(disc<0.0){if(a>0.0){return 1.0;}}else{
+  let root=sqrt(disc);let lo=min((-b-root)/a,(-b+root)/a);let hi=max((-b-root)/a,(-b+root)/a);
+  if(a>0.0){t0=max(t0,lo);t1=min(t1,hi);}else if(t0<=lo){t1=min(t1,lo);}else{t0=max(t0,hi);}
+ }
+ return exp(-crown.w*max(t1-max(t0,0.0),0.0));
 }
 `;
 
 /**
- * A lit scatter shader with the crown's sunlight (`ScatterOptions.crownLight`) on its leaf light: two varyings from
- * `location`, written by the vertex stage from material vectors `slot` and `slot + 1`, which the shader's material
- * array is grown to hold: the card's own normal turned into the world with the envelope's transmittance, and the mass
- * depth. A shader without the leaf light keeps its text.
+ * The chance a leaf's line to the sun is open, per fragment so a large card (an imposter's) takes its own point's path:
+ * the envelope's transmittance at `at` (the instance's own frame) toward `card.xyz` (the sun there) times the mass
+ * term, then a sunfleck per clump: the clump's number `card.w` against it gives lit or not, which holds while the clump
+ * spans 8 pixels and fades to the chance itself by 2. Either way the mean over clumps is the chance, so the crown's
+ * light holds and only a far crown loses the speckle it cannot show (one pixel samples many clumps: the pixel's
+ * expected value is the mean).
+ */
+const crownLitShader = (slot: number): string => /* wgsl */ `
+fn scatterCrownLit(at:vec3f,card:vec4f,out:vec3f,l:vec3f)->f32 {
+ let m=material[${slot + 1}];let px=m.z/max(max(length(dpdx(at)),length(dpdy(at))),1e-9);
+ let t=scatterCrownSun(card.xyz,at,material[${slot}],m.y)*exp(-m.x*max(-dot(out,l),0.0));
+ return mix(t,select(0.0,1.0,card.w<t),smoothstep(2.0,8.0,px));
+}
+`;
+
+/**
+ * A lit scatter shader with the crown's sunlight (`ScatterOptions.crownLight`) on its leaf light: three varyings from
+ * `location`, written by the vertex stage, and material vectors `slot` and `slot + 1`, which the shader's material
+ * array is grown to hold: the card's own normal turned into the world, the sun in the instance's own frame with the
+ * clump's number (one per clump cell of the vertex, the same every frame), and the point in that frame. A shader
+ * without the leaf light keeps its text.
  */
 export function crownLightStage(code: string, location: number, slot: number): string {
   const start = code.indexOf('@vertex fn vertex'),
@@ -153,16 +212,17 @@ export function crownLightStage(code: string, location: number, slot: number): s
   const line =
     'let crownUp=normalize(mix(vec3f(0,1,0),scatterGround(data.rotation.y),material[3].x));' +
     'let crownC=cos(data.rotation.x);let crownS=sin(data.rotation.x);' +
-    `o.crownOut=vec4f(scatterTurn(n,crownC,crownS,crownUp),scatterCrownSun(scatterUnturn(frame.light.xyz,crownC,crownS,crownUp),p,material[${slot}]));` +
-    // One number a card, the same at its corners (its own normal) and every frame (its instance's root and scale).
-    `o.crownCard=vec2f(material[${slot + 1}].x,scatterCrownHash(bitcast<vec3u>(n),bitcast<vec4u>(data.position)));`;
+    'o.crownOut=scatterTurn(n,crownC,crownS,crownUp);o.crownAt=p;' +
+    // One number a clump, the same every frame (its cell in the crown, its instance's root and scale).
+    `o.crownCard=vec4f(scatterUnturn(frame.light.xyz,crownC,crownS,crownUp),scatterCrownHash(bitcast<vec3u>(vec3i(floor(p/material[${slot + 1}].z))),bitcast<vec4u>(data.position)));`;
   return (
     crownLightShader +
+    crownLitShader(slot) +
     code
       .slice(0, start)
       .replace(
         '@location(3) material:vec4f',
-        `@location(3) material:vec4f,@location(${location}) crownOut:vec4f,@location(${location + 1}) @interpolate(flat) crownCard:vec2f`,
+        `@location(3) material:vec4f,@location(${location}) crownOut:vec3f,@location(${location + 1}) @interpolate(flat) crownCard:vec4f,@location(${location + 2}) crownAt:vec3f`,
       )
       .replace(/material:array<vec4f,(\d+)>/, (_, n: string) => `material:array<vec4f,${Math.max(Number(n), slot + 2)}>`) +
     code.slice(start, at).replace(end, line + 'return o;\n}') +

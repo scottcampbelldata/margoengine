@@ -7,6 +7,8 @@ import { GeometryData } from "@margoengine/geometry";
 
 export const CONIFER_AGES: Readonly<Record<ConiferAge, number>>;
 
+export const CONIFER_NEEDLE_DENSITY: number;
+
 export const CONIFER_SPECIES: Readonly<Record<ConiferSpecies, ConiferSpeciesData>>;
 
 export const CONIFER_SPECIES_IDS: readonly ConiferSpecies[];
@@ -14,6 +16,15 @@ export const CONIFER_SPECIES_IDS: readonly ConiferSpecies[];
 export type ConiferAge = 'sapling' | 'pole' | 'mature' | 'old';
 
 export type ConiferCondition = 'live' | 'snag' | 'burnt';
+
+export interface ConiferCrownLight {
+    readonly height: number;
+    readonly radius: readonly [number, number];
+    readonly tip: number;
+    readonly extinction: number;
+    readonly shape: 'cone';
+    readonly clump: number;
+}
 
 export interface ConiferForm {
     readonly species: ConiferSpecies;
@@ -66,6 +77,7 @@ export interface ConiferLevels {
     readonly form: ConiferForm;
     readonly trunk: readonly [GeometryData, GeometryData, GeometryData];
     readonly canopy: readonly [GeometryData, GeometryData, GeometryData];
+    readonly crown?: ConiferCrownLight;
     readonly textures?: {
         readonly uvs: readonly [Float32Array, Float32Array, Float32Array];
         readonly baseColor: ConiferImage;
@@ -83,6 +95,7 @@ export interface ConiferMesh {
     readonly canopy: GeometryData;
     readonly form: ConiferForm;
     readonly whorls: readonly number[];
+    readonly crown?: ConiferCrownLight;
 }
 
 export interface ConiferMeshOptions extends ConiferFormOptions {
@@ -113,6 +126,7 @@ export interface ConiferSpeciesData {
     readonly twist: number;
     readonly needles: readonly [number, number, number];
     readonly transmittance?: readonly [number, number, number];
+    readonly shootClumping: number;
     readonly bark: readonly [number, number, number];
     readonly noddingLeader: boolean;
 }

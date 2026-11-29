@@ -12875,5 +12875,11 @@ observed perimeter changes in the documentary cutaway.
   law through the crown envelope and the card's mass, sampled once a card (lit or not), never a smooth dimming: the
   biome look check's backlit view (sun at -3, 5, -4) holds the same floor (KB-SCATTER-LEAFBACKLIT1: a smooth exp()
   measured 0.0611, the sampled 0.0682). Its numbers come from the tree (`BroadleafLevels.crown`), never a fitted strength.
+  The path is traced per fragment through an ellipsoid or a conifer's cone or frustum (`shape`, `tip`; exact against a
+  marched reference within 2 mm over 3,000 rays), and the sunfleck is drawn per clump (`clump` metres), fading to the
+  probability as a clump falls from 8 pixels to 2, so a far crown shows its mean and no speckle
+  (KB-SCATTER-SUNFLECKSPECKLE1). Conifers give a cone fitted to their profile with STAR x the measured needle density
+  (`ConiferLevels.crown`, KB-SCATTER-CONIFERBACKLIT1); the oak check's backlit Douglas-fir stand guards that the crown
+  dims the leaf light.
 - Missing evidence: a pixel proof on the WebGL2 layer (crownLight's shader is not run there), and KB-SHADOWS-BACKFACE1
   for core's own double-sided surfaces.

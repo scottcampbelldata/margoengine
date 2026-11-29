@@ -98,6 +98,31 @@ await runSuite(
       'backlit',
       backlit.toFixed(4),
     );
+    // A backlit Douglas-fir stand (KB-SCATTER-CONIFERBACKLIT1): the conifers took no crownLight, so every spray on a
+    // crown's near side passed the whole beam and the leaf light flattened the crowns. Their cone with the measured
+    // shoot clumping and needle area density now dims it. On the RTX A6000 the leaf light added 0.0177 mean luma over
+    // the trees without the crown and 0.0130 with it (0.733), luma texture 0.0489 without leaf light, 0.0430 crownless
+    // and 0.0435 with the crown: the measured density passes about half the beam to a far-side spray.
+    // Limits: the crown is drawn, cuts the added light below 0.85 of the crownless, and still passes some.
+    const fir = await page.evaluate(() => window.check.conifers()),
+      added = fir.crown.mean - fir.off.mean,
+      open = fir.none.mean - fir.off.mean;
+    console.log(
+      'biomes conifers backlit measured: texture',
+      ['crown', 'none', 'off'].map((k) => `${k} ${fir[k].texture.toFixed(4)}`).join(' '),
+      'leaf light added',
+      added.toFixed(4),
+      'without the crown',
+      open.toFixed(4),
+    );
+    assert.equal(fir.validation, null);
+    assert.deepEqual(fir.errors, []);
+    assert.ok(fir.crowns > 0, 'the conifer canopy takes crownLight');
+    assert.ok(fir.crown.trees >= 15, `backlit conifers measured: ${fir.crown.trees}`);
+    assert.ok(open > 0.004, `leaf light without the crown ${open.toFixed(4)}: the sprays pass no sun`);
+    assert.ok(added < 0.85 * open, `leaf light ${added.toFixed(4)} of ${open.toFixed(4)}: the crown's shoots do not dim it`);
+    assert.ok(added > 0.2 * open, `leaf light ${added.toFixed(4)} of ${open.toFixed(4)}: the crown passes no sun at all`);
+    console.log('ok biomes conifers backlit: leaf light', (added / open).toFixed(3), 'of the crownless');
   },
   () => context.close(),
 );

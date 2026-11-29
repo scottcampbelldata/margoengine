@@ -95,22 +95,26 @@ test('leafTransmission is checked', () => {
 const crown = { height: 6, radius: [5, 4], extinction: 0.2, mass: 1.7 };
 test("a crown's own leaves between the sun and a leaf dim its leaf light, from the crown's material vectors", () => {
   const code = lit({ ...leaves, crownLight: crown });
-  assert.match(code, /let direct=scatterLeaf\(i\.position,v,l,surfColor,surfMetal,i\.crownOut,i\.crownCard\)\+/);
+  assert.match(code, /let direct=scatterLeaf\(i\.position,v,l,surfColor,surfMetal,i\.crownOut,i\.crownCard,i\.crownAt\)\+/);
   // The envelope's path, then the card's own mass: the way out of it is the face mirrored about the blended normal.
-  // Their product is the chance the card's line to the sun is open; the card is in a sunfleck or not.
+  // Their product is the chance the card's line to the sun is open, per fragment so a large card takes its own point's.
   assert.match(code, /let out=2\.0\*dot\(n,side\)\*n-side;/);
-  assert.match(code, /select\(0\.0,1\.0,card\.y<crown\.w\*exp\(-card\.x\*max\(-dot\(out,l\),0\.0\)\)\)/);
-  assert.match(code, /o\.crownOut=vec4f\(scatterTurn\(n,crownC,crownS,crownUp\),scatterCrownSun\(scatterUnturn\(frame\.light\.xyz,/);
-  // The card's number comes from its own normal and its instance's root, so it holds still frame to frame.
+  assert.match(code, /let lobe=max\(-dot\(face,l\),0\.0\)\*scatterCrownLit\(at,card,out,l\);/);
+  assert.match(code, /let t=scatterCrownSun\(card\.xyz,at,material\[7\],m\.y\)\*exp\(-m\.x\*max\(-dot\(out,l\),0\.0\)\);/);
+  // KB-SCATTER-SUNFLECKSPECKLE1: a sunfleck per clump, lit or not while the clump spans 8 pixels, the chance itself by 2.
+  assert.match(code, /let m=material\[8\];let px=m\.z\/max\(max\(length\(dpdx\(at\)\),length\(dpdy\(at\)\)\),1e-9\);/);
+  assert.match(code, /return mix\(t,select\(0\.0,1\.0,card\.w<t\),smoothstep\(2\.0,8\.0,px\)\);/);
+  // The clump's number comes from its cell in the crown and its instance's root, so it holds still frame to frame.
   assert.match(
     code,
-    /,p,material\[7\]\)\);o\.crownCard=vec2f\(material\[8\]\.x,scatterCrownHash\(bitcast<vec3u>\(n\),bitcast<vec4u>\(data\.position\)\)\);return o;/,
+    /o\.crownOut=scatterTurn\(n,crownC,crownS,crownUp\);o\.crownAt=p;o\.crownCard=vec4f\(scatterUnturn\(frame\.light\.xyz,crownC,crownS,crownUp\),scatterCrownHash\(bitcast<vec3u>\(vec3i\(floor\(p\/material\[8\]\.z\)\)\),bitcast<vec4u>\(data\.position\)\)\);return o;/,
   );
   assert.match(code, /material:array<vec4f,9>/);
-  assert.match(code, /crownOut:vec4f,@location\(\d+\) @interpolate\(flat\) crownCard:vec2f/);
+  assert.match(code, /crownOut:vec3f,@location\(\d+\) @interpolate\(flat\) crownCard:vec4f,@location\(\d+\) crownAt:vec3f/);
   // After the contact vectors: 9 of them with a skyOcclusion crown, so the crown light is 10 and 11.
   const contact = lit({ ...leaves, crownLight: crown, skyOcclusion: { depth: 1, height: 3, crown: { depth: 1, radius: 2, top: 6 } } });
-  assert.match(contact, /,p,material\[10\]\)\);o\.crownCard=vec2f\(material\[11\]\.x,/);
+  assert.match(contact, /scatterCrownSun\(card\.xyz,at,material\[10\],m\.y\)/);
+  assert.match(contact, /floor\(p\/material\[11\]\.z\)/);
   assert.match(contact, /material:array<vec4f,12>/);
   // A single leaf (no crownLight) keeps the lobe as it was.
   assert.doesNotMatch(lit(leaves), /crown/);
@@ -125,6 +129,10 @@ test('crownLight is checked and needs the leaf light', () => {
     { ...crown, extinction: 101 },
     { ...crown, mass: 21 },
     { ...crown, extinction: NaN },
+    { ...crown, shape: 'box' },
+    { ...crown, clump: 0 },
+    { ...crown, tip: 0.5 },
+    { ...crown, shape: 'cone', tip: 1.1 },
   ])
     assert.throws(() => new Scatter(card, { ...leaves, crownLight }), { name: 'RangeError', message: /crownLight needs/ });
   assert.throws(() => new Scatter(card, { ...leaves, crownLight: 1 }), { name: 'TypeError' });
@@ -133,6 +141,27 @@ test('crownLight is checked and needs the leaf light', () => {
       name: 'RangeError',
       message: /needs leafTransmission on/,
     });
+});
+
+// KB-SCATTER-CONIFERBACKLIT1: a conifer's crown is a cone, its tip radius[1] over the height and its base as far below.
+test("crownLight's material vectors hold the shape, the tip and the clump, a third of the radius by default", () => {
+  const values = (crownLight) => {
+    const h = optionalGPU(),
+      s = new Scatter(card, { count: 4, ...leaves, crownLight });
+    h.engine.lighting = { direction: new Float32Array([-1, 0.13, 0, 1]), radiance: new Float32Array([1, 0.8, 0.54, 0.18]) };
+    h.context.shader = shadowed;
+    h.context.bindings = [];
+    h.engine.use(s);
+    h.engine.frameGraph.execute(h.context);
+    // The material uniform's crown vectors, after the 7 of the material and wind.
+    const v = Array.from(s.materialValues.slice(28, 36));
+    s.dispose();
+    return v;
+  };
+  // The shape: -1 an ellipsoid, else the cone's tip.
+  assert.deepEqual(values(crown), [6, 5, 4, 0.2, 1.7, -1, 5 / 3, 0].map(Math.fround));
+  assert.deepEqual(values({ ...crown, shape: 'cone', clump: 0.4 }), [6, 5, 4, 0.2, 1.7, 0, 0.4, 0].map(Math.fround));
+  assert.deepEqual(values({ ...crown, shape: 'cone', tip: 0.3 }), [6, 5, 4, 0.2, 1.7, 0.3, 5 / 3, 0].map(Math.fround));
 });
 
 test('light through grass blades is in the shadowed direct light too', () => {

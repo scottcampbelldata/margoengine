@@ -22649,3 +22649,39 @@ the radial lid sheet (u round the fissure, v outward) with its margin strip, the
 of blink, gaze and yaw fitted to parabolas for `eye()`'s lid shadow, the hair roots bound to their nearest skin vertex,
 the hash value noise, the skin maps baked in millimetres of the rest face with slopes scaled by resolution, and the
 world-space dermal relief on the plane of the surface's nearest axis.
+
+## A conifer's crown light and per-clump sunflecks (`@margoengine/scatter` `crownLight`, `@margoengine/procedural` conifers, 2026-11-29)
+
+Written from the papers' abstracts, tables and the ICP Forests manual (KB-SCATTER-CONIFERBACKLIT1,
+KB-SCATTER-SUNFLECKSPECKLE1); no engine source or companion code was read.
+
+- T. Kuuluvainen and T. Pukkala, "Effect of crown shape and tree distribution on the spatial distribution of shade",
+  Agricultural and Forest Meteorology 40(3), 1987, 215-231, https://doi.org/10.1016/0168-1923(87)90060-8 (conifer
+  crowns as cones in a turbid-medium shade model).
+- P. Oker-Blom and S. Kellomaki, "Effect of grouping of foliage on the within-stand and within-crown light regime:
+  comparison of random and grouping canopy models", Agricultural Meteorology 28(2), 1983, 143-155,
+  https://doi.org/10.1016/0002-1571(83)90004-3 (shoots as the unit placed at random in a crown).
+- P. Stenberg, "Correcting LAI-2000 estimates for the clumping of needles in shoots of conifers", Agricultural and
+  Forest Meteorology 79(1-2), 1996, 1-8, https://doi.org/10.1016/0168-1923(95)02274-0 (gamma E = 0.25 / STAR).
+- H. Smolander, P. Stenberg and S. Linder, "Dependence of light interception efficiency of Scots pine shoots on
+  structural parameters", Tree Physiology 14(7-9), 1994, 971-980, https://doi.org/10.1093/treephys/14.7-8-9.971 (mean
+  STAR 0.146, range 0.079 to 0.308; STAR is the extinction of needle area).
+- M. Therezien, S. Palmroth, R. Brady and R. Oren, "Estimation of light interception properties of conifer shoots by an
+  improved photographic method and a 3D model of shoot structure", Tree Physiology 27(10), 2007, 1375-1387,
+  https://doi.org/10.1093/treephys/27.10.1375 (STAR about 0.16 where no data: used for larch).
+- J. M. Chen, A. Govind, O. Sonnentag, Y. Zhang, A. Barr and B. Amiro, "Leaf area index measurements at Fluxnet-Canada
+  forest sites", Agricultural and Forest Meteorology 140(1-4), 2006, 257-268,
+  https://doi.org/10.1016/j.agrformet.2006.08.005, and the other gamma E values compiled in ICP Forests Manual Part
+  XVII "Leaf Area Measurements" (2020-2), Annex II, https://icp-forests.net/manual.
+- W. J. Massman, "Foliage distribution in old-growth coniferous tree canopies", Canadian Journal of Forest Research
+  12(1), 1982, 10-17, https://doi.org/10.1139/x82-002 (Table 1: needle surface area index and crown base of nine
+  Douglas-firs; credited in THIRD-PARTY-NOTICES.md).
+- W. L. Webb and M. J. Ungs, "Three dimensional distribution of needle and stem surface area in a Douglas-fir", Tree
+  Physiology 13(2), 1993, 203-212, https://doi.org/10.1093/treephys/13.2.203 (abstract only: needle area density in a
+  Douglas-fir crown rises toward the top; its values were not available, so not used).
+
+Margo's own: the frustum test (the ray's interval in the slab clipped by the quadratic's, one interval below the apex),
+the crowns of Massman's table taken as cones over their ground projection (density 3 x index / length, median of
+eight), the least-squares line through the crown profile for the cone, the whorl spacing as a conifer's clump, the
+clump cells in the instance's frame and the 8 to 2 pixel fade from all-or-nothing to the probability (a pixel's
+expected value over many clumps is the probability).

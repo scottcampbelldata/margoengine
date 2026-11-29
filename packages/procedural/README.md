@@ -1548,7 +1548,19 @@ pine; Siberian, Dahurian and tamarack larch for western larch; balsam and Siberi
   the card's normal; draw them double sided. With `normals` (default true) `normal` is a tangent-space normal map of
   the crown's shading normals seen side on (glTF, green up), flat over the solid half.
 - `coniferLevels(species, options)`: the three scatter LOD rings, near, middle and imposter, with the canopy's
-  `textures` (draw the canopy white: its colour is in the image). Dead trees draw their stem at detail 0 far out.
+  `textures` (draw the canopy white: its colour is in the image) and, for a live tree, its `crown` (pass it as Scatter
+  `crownLight`). Dead trees draw their stem at detail 0 far out.
+- A live mesh's `crown` is `{height, radius, tip, extinction, shape: 'cone', clump}`, so the sun reaches a spray through
+  its own crown (KB-SCATTER-CONIFERBACKLIT1): a cone about the stem from the lowest spray to the top, its radius up the
+  crown the least-squares line through the crown profile (pointed young, a frustum when old: `tip` 0.02 to 0.28), and
+  the beam's extinction per metre, STAR x the needle area density. STAR is 0.25 over the genus's needle-to-shoot area
+  ratio gamma E (Stenberg 1996, Agricultural and Forest Meteorology 79, 1-8; values from the ICP Forests Manual Part
+  XVII Annex II): Douglas-fir 1.65 (Chen et al. 2006), the true firs' mean 2.07 (Abies alba, amabilis, balsamea),
+  Pinus strobus' 1.65 for the white pine, larch 1.56 from the 0.16 STAR of Therezien et al. 2007 (no larch measured)
+  and 1 for the cedar's flat sprays (`CONIFER_SPECIES[id].shootClumping`). The needle density, `CONIFER_NEEDLE_DENSITY`
+  0.979 m2 of needle surface per m3, is the median of eight old-growth Douglas-fir crowns of Massman 1982 (Canadian
+  Journal of Forest Research 12, 10-17, Table 1) taken as cones over their ground projection, 3 x needle area index /
+  crown length. `clump` is the whorl spacing, the size of the crown's sunflecks.
 - `parseConiferKey(key)`: what a biome mesh key names. `@margoengine/biomes` draws `procedural:<species>`,
   `procedural:<species>/<age>`, `procedural:<species>/snag`, `procedural:<species>/burnt`, `procedural:conifer-snag`
   and `procedural:burnt-trunk` with these levels; the rockies presets use the `/pole` keys. Each part takes the wind and
@@ -1648,6 +1660,7 @@ console.log(fir.form.height.toFixed(1), (fir.form.dbh * 100).toFixed(0), fir.for
 const larch = coniferLevels('western-larch', {age: 'pole'});
 console.log(larch.canopy.length, larch.textures?.baseColor.width); // 3 256
 console.log(parseConiferKey('procedural:western-red-cedar/old')?.age); // old
+console.log(larch.crown?.shape, larch.crown?.extinction.toFixed(3)); // cone 0.157
 ```
 
 `CONIFER_SETTINGS` (`@margoengine/procedural/conifer-settings`) are the slider rows on the shared shape (species, age,

@@ -562,6 +562,9 @@ function partsOf(
               kind: 'foliage' as const,
               textures: levels.textures,
               ...(through ? { leafTransmission: through } : {}),
+              // The crown's own shoots between the sun and a spray: without them every backlit spray glowed and the
+              // crown flattened (KB-SCATTER-CONIFERBACKLIT1).
+              ...(levels.crown ? { crownLight: levels.crown } : {}),
             },
           ]
         : []),

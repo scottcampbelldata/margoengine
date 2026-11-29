@@ -647,24 +647,35 @@ default `Shadows` of a landscape view: about a metre a texel over a 9 m oak). Wi
 on a crown's near side then glows and the crowns flatten (KB-SCATTER-LEAFBACKLIT1). `crownLight` gives the crown, so a
 card's leaf light is drawn only where the card's line to the sun is open:
 
-- `height`, `radius: [horizontal, vertical]`: an ellipsoid envelope about the instance's up axis, metres at scale 1.
+- `height`, `radius: [horizontal, vertical]`: the envelope about the instance's up axis, metres at scale 1: its middle's
+  height and its semi-axes.
+- `shape` (default `'ellipsoid'`): `'cone'` for a conifer, its base `radius[0]` wide at `height - radius[1]` and its
+  top at `height + radius[1]` (the conifer crowns of Kuuluvainen and Pukkala 1987, Agricultural and Forest Meteorology
+  40(3), 215-231); `tip` (0 to 1, default 0) is the top's radius over the base's, a blunt old crown's frustum.
 - `extinction`: G x clumping x leaf area density, per metre at scale 1 (0 to 100). Beer-Lambert's law over the path
-  from the vertex toward the sun inside the envelope, s, keeps exp(-extinction x s) of the beam (the turbid-medium crowns
-  of Norman and Welles 1983, Agronomy Journal 75(3), 481-488; Cescatti 1997, Ecological Modelling 101, 263-274). The
-  ray is turned into the instance's frame by the inverse of its yaw and tilt.
+  from the point toward the sun inside the envelope, s, keeps exp(-extinction x s) of the beam (the turbid-medium crowns
+  of Norman and Welles 1983, Agronomy Journal 75(3), 481-488; Cescatti 1997, Ecological Modelling 101, 263-274). It is
+  traced per fragment in the instance's frame (the ray turned by the inverse of its yaw and tilt), so a large card such
+  as an imposter's takes its own point's path.
 - `mass` (default 0): the optical depth of one foliage mass along its diameter (0 to 20). A card's normal must be the
   even blend of its face and the way out of its mass, as `@margoengine/procedural`'s broadleaf cards are; the way out is
   then the face (from screen derivatives) mirrored about the normal, and a card on the far side of its mass from the
   sun keeps exp(-mass x max(-out.l, 0)).
 
+- `clump` (default a third of `radius[0]`): the size of the crown's clumps in metres, the sunflecks' size.
+
 The product is the gap probability, the chance the card's line to the sun is open (Nilson 1971, Agricultural
-Meteorology 8, 25-38). A leaf is in a sunfleck or not, so each card compares it with one number of its own (a hash of
-its normal and its instance's root, steady from frame to frame) and takes the whole lobe or none: the mean light is the
-probability's, and the crown keeps the contrast of lit and shaded leaves that a smooth exp() spreads into an even glow.
+Meteorology 8, 25-38). A leaf is in a sunfleck or not, so the cards of one clump (a cell `clump` metres wide in the
+instance's frame, hashed with its root, steady from frame to frame) compare it with one number and take the whole lobe
+or none: the mean light is the probability's, and a near crown keeps lit and shaded clumps that a smooth exp() spreads
+into an even glow. A clump under a few pixels cannot show its sunfleck; lit or not per clump there reads as fine
+speckle (KB-SCATTER-SUNFLECKSPECKLE1), so the choice fades to the probability itself as the clump shrinks from 8 pixels
+to 2. The mean holds at every distance: a pixel then averages many clumps, as a camera sees a far crown.
 The crown's numbers are no fitted strength: `BroadleafLevels.crown` (`@margoengine/procedural/broadleaves`) derives
-them from the drawn tree, and the biome forests pass them for their broadleaves. Leave it unset for single leaves,
-fronds and shrubs: they take no crown term. Needs `leafTransmission`. Fixed for the scatter's life; costs two varyings,
-a ray-ellipsoid test a vertex and a hash.
+them from the drawn tree, `ConiferLevels.crown` (`/conifers`) from the conifer's crown profile and measured shoot
+clumping and needle density, and the biome forests pass them. Leave it unset for single leaves, fronds and shrubs:
+they take no crown term. Needs `leafTransmission`. Fixed for the scatter's life; costs three varyings, a ray test
+against the envelope and two screen derivatives a fragment, and a hash a vertex.
 
 ```ts
 import { Engine, Geometry, PbrMaterial } from '@margoengine/core';
@@ -688,7 +699,10 @@ engine.start();
 Measured on the RTX A6000 (the biome look check's oak forest under a default `Shadows`, median tree luma texture,
 floor 0.062): with the sun behind the trees, direction (-3, 5, -4), 0.0606 with leaf light and 0.0682 with
 `crownLight` (0.0697 without leaf light); the default sun 0.0629 and 0.0644 (0.0670 without). A smooth exp() of the
-same depths measured 0.0611 backlit: Beer-Lambert's mean alone does not part the clusters.
+same depths measured 0.0611 backlit: Beer-Lambert's mean alone does not part the clusters. Since the sunfleck is chosen
+per clump and fades with distance the same check reads 0.0709, 0.0661 under shadows and 0.0673 backlit. A backlit
+Douglas-fir stand in the same view (cone, measured STAR and needle density) adds 0.0130 mean tree luma of leaf light
+against 0.0177 without `crownLight` (0.733), texture 0.0435 against 0.0430 (0.0489 without leaf light).
 
 Sources: Habel, Kusternig and Wimmer, "Physically based real-time translucency for leaves" (Eurographics Symposium on
 Rendering 2007, 253-263, https://cg.tuwien.ac.at/research/publications/2007/Habel_2007_RTT); Wang, Wang, Dorsey, Yang,
