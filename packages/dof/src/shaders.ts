@@ -82,8 +82,29 @@ ${sampling}
 // above the 2x2 mean of the one below (nearDownShader), so level k averages 2^k-pixel blocks. The gather reads it
 // trilinearly at the level that matches its tap spacing, so a tap stands for its share of the disk, not for one pixel:
 // read pixel by pixel, a sharp edge on a wide near surface came out in steps from row to row (known-bugs, "DOF near
-// field: stepped blocks").
-export const NEAR_LEVELS = 4;
+// field: stepped blocks"). Six levels keep the tap spacing for disks up to DOF_MAX_DISK (the gather reads level
+// ceil(nearLod), 3 at 32 px, 5 at 128 px), so a cap scaled up with a tall canvas (KB-DOF-CAPSCALE1) keeps its smooth
+// near field; a disk of 32 px or less reads the same levels as with four.
+export const NEAR_LEVELS = 6;
+/** The largest disk radius in pixels the near chain's levels serve: a scaled cap stops here. */
+export const DOF_MAX_DISK = 128;
+/** The view height in pixels at which `DOFOptions.maxRadius` holds unless `referenceHeight` says otherwise. */
+export const DOF_REFERENCE_HEIGHT = 1080;
+/**
+ * The disk cap in pixels for a view `height` pixels tall: `maxRadius` at `reference`, scaled by the height so it is one
+ * share of the frame at any canvas size, and at most DOF_MAX_DISK.
+ */
+export function capRadius(maxRadius: number, height: number, reference: number): number {
+  return Math.min(DOF_MAX_DISK, (maxRadius * height) / reference);
+}
+/**
+ * How many near-chain levels above level 0 a gather capped at `cap` pixels reads: the bokeh kernel's ceil(nearLod) for
+ * a round disk (the widest tap spacing; a polygon's is narrower), never under the three it always had, at most five.
+ */
+export function nearLevelsFor(cap: number): number {
+  const lod = Math.max(Math.log2((cap * 0.2215567) / 1.7320508), 0);
+  return Math.min(NEAR_LEVELS - 1, Math.max(3, Math.ceil(lod)));
+}
 export const nearShader = `${params}
 @group(0) @binding(1) var scene:texture_2d<f32>;
 @group(0) @binding(2) var coc:texture_2d<f32>;

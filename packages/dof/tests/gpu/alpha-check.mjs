@@ -91,6 +91,8 @@ await postBrowser(
           aperture: 0.1,
           temporal,
           lens: lenses[lens]?.(),
+          // The cap in this canvas's pixels, as the check was measured (KB-DOF-CAPSCALE1).
+          referenceHeight: canvas.height,
         });
         await dof.ready;
         if (late) behind();

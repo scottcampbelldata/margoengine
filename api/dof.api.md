@@ -33,6 +33,7 @@ export interface DOFOptions {
     sensorFit?: 'auto' | 'horizontal' | 'vertical';
     aperture?: number;
     maxRadius?: number;
+    referenceHeight?: number;
     enabled?: boolean;
     lens?: DOFLens;
     temporal?: boolean;

@@ -9010,8 +9010,10 @@ single-sample textures (SceneTargets draws at one sample); a supersampled shot t
 ## Shot tool capture (tools/shot, 2026-11-14)
 
 `supersample` is 1 to 2 and no rendered side may pass 8,192 pixels. The canvas is enlarged through the window at a
-pixel ratio of 1, so effects sized in pixels (bloom and depth of field radii, contact shadow steps) cover a smaller
-share of the frame than in a live page at the same size: tune a shot's look at the scale it renders at. `msaa` forces
+pixel ratio of 1, so effects sized in pixels (bloom radii, contact shadow steps) cover a smaller share of the frame
+than in a live page at the same size: tune a shot's look at the scale it renders at. DOF's `maxRadius` is not one of
+them since KB-DOF-CAPSCALE1 (2026-11-29): it holds at `referenceHeight` (default 1080) and scales with the view's
+height up to 128 px, as its circle of confusion does, so a 2x shot keeps the near blur of a 1x one. `msaa` forces
 1 or 4 scene samples through what core reads (`globalThis.margoLow`), which is also core's pixel-ratio cap; at the
 shot's pixel ratio of 1 the cap changes no size. Sub-frames are drawn on the page's own frame loop: a page whose
 effects keep history across frames (TAA) carries it from sub-frame to sub-frame, and a closed shutter (`shutter` 0)

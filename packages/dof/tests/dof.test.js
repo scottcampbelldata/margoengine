@@ -428,7 +428,7 @@ test('filmGauge takes the focal length from the camera field of view, as a lens 
 test('temporal DOF gathers at half size with turning taps and a half maxRadius, and allocates nothing in steady frames', () => {
   assert.throws(() => new DOF({ temporal: 'yes' }), RangeError);
   const h = gpuHarness(),
-    dof = DOF.attach(h.engine, { focalDistance: 5, maxRadius: 16, temporal: true });
+    dof = DOF.attach(h.engine, { focalDistance: 5, maxRadius: 16, referenceHeight: 96, temporal: true });
   h.frame();
   const codes = shaderCodes(h);
   assert.equal(codes.length, 7, 'CoC, bokeh, coarse, near chain level 0 and levels above, halve and join kernels');
@@ -443,9 +443,9 @@ test('temporal DOF gathers at half size with turning taps and a half maxRadius, 
   const live = h.resources.filter((r) => r.width !== undefined && !r.destroyed && r.sampleCount === 1),
     sized = (w, hh, format) => live.filter((r) => r.width === w && r.height === hh && r.format === format).length;
   assert.equal(sized(64, 48, 'rg32float'), 1);
-  // The half image, the half gather and the near chain's three textures, four levels each.
+  // The half image, the half gather and the near chain's three textures, six levels each (disks to 128 px).
   assert.equal(sized(64, 48, 'rgba16float'), 5);
-  assert.equal(live.filter((r) => r.mipLevelCount === 4).length, 3);
+  assert.equal(live.filter((r) => r.mipLevelCount === 6).length, 3);
   assert.equal(sized(8, 6, 'r32float'), 1);
   assert.equal(sized(32, 24, 'rgba16float'), 1);
   assert.equal(sized(128, 96, 'rgba16float'), 2, 'full-size scene capture and output');

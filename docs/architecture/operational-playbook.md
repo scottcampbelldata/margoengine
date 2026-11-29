@@ -794,6 +794,20 @@ identity at the same size; a flat field exact at 1.5x, 2x and 3x; speckle of sub
 step, where the box read 0.858 at 1.5x). Changed: every shot's frames (sharper at 1.5x, where the box blurred).
 Missing: GPU frames of every film at the new filter; lane A moves the films to 2x with 4x MSAA.
 
+### Section 5 evidence: DOF's blur cap is a share of the frame (dof, KB-DOF-CAPSCALE1, 2026-11-29)
+
+DOF's circle-of-confusion scale follows the view's height (thin lens, pixels per metre of sensor), but `maxRadius`
+capped the disk in pixels, so where the cap bit the blur changed share of the frame with the canvas: Above the
+Treeline's meadow probe (cap 2.9 px) kept 1.9 output pixels of near blur at the 1.5x shot default and 1.45 at 2x.
+`maxRadius` now holds at `referenceHeight` (default 1080, so a 1080 px view caps as before) and scales with the view's
+height, at most 128 px. The near field's mip chain grew from four levels to six so a scaled cap keeps its tap spacing
+(the gather reads level ceil(nearLod), 3 to a 62 px cap, 5 at 128); only the levels a frame's cap reads are dispatched,
+so a cap to 62 px runs the same seven compute passes as before. Evidence: `packages/dof/tests/cap-scale.test.js` (the
+cap at the default and given reference heights, half a view's height halves both cap and CoC scale, the 128 px
+ceiling, 7 compute passes to 62 px and 9 at 128). The CPU and GPU DOF tests measured in their own canvas's pixels set
+`referenceHeight` to that canvas's height. Changed: any page whose view is not 1080 px tall and whose blur reaches the
+cap. Missing: a GPU frame at a cap over 62 px.
+
 ### Section 5 evidence: the camera's parallax trails, by the reconstruction filter's depth test (headless look and shot tool, KB-LOOK-TV-POOLFAILS1, 2026-11-29)
 
 With the fire off, the rail-line's mid probe read 1.359 percent shimmer, 9,359 of 11,088 off pixels beside a motion

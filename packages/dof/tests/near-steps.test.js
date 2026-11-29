@@ -201,7 +201,8 @@ function frame(options, picture = scene(), fraction = 'float') {
       end() {},
     };
   };
-  DOF.attach(h.engine, { focalDistance: FOCUS, maxRadius: MAX, ...options });
+  // maxRadius in this view's pixels (KB-DOF-CAPSCALE1): the cases are measured at SIZE.
+  DOF.attach(h.engine, { focalDistance: FOCUS, maxRadius: MAX, referenceHeight: SIZE, ...options });
   h.frame();
   assert.ok(result, 'the gather ran');
   return result;

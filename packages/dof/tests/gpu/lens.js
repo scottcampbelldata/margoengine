@@ -17,7 +17,8 @@ addEventListener('unhandledrejection', (e) => errors.push(String(e.reason)));
 const canvas = document.querySelector('canvas');
 let engine, dof, focus, last;
 // Every case waits for the DOF it attached to be ready: on the layer its first frames are sharp (KB-COMPAT-READY1).
-const attach = (...args) => (last = DOF.attach(...args));
+// The cases measure blur in this canvas's pixels, so maxRadius holds at its height (KB-DOF-CAPSCALE1).
+const attach = (target, options) => (last = DOF.attach(target, { referenceHeight: canvas.height, ...options }));
 const settle = async (n = 12) => {
   await last?.ready;
   for (let i = 0; i < n; i++) {

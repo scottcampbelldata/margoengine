@@ -24,6 +24,9 @@ import {
   nearShader,
   nearDownShader,
   NEAR_LEVELS,
+  capRadius,
+  DOF_REFERENCE_HEIGHT,
+  nearLevelsFor,
 } from './shaders.js';
 import { alphaShaders, type DOFAlphaShaders } from './alpha.js';
 import { displayFor, premultipliedCanvas } from '../../shared/straight-display.js';
@@ -62,8 +65,17 @@ export interface DOFOptions {
   sensorFit?: 'auto' | 'horizontal' | 'vertical';
   /** Lens f-number, default 2.8. */
   aperture?: number;
-  /** Maximum disk radius in pixels, 1-32. Default 16. */
+  /**
+   * Maximum disk radius in pixels of a view `referenceHeight` pixels tall, 1-32. Default 16. The cap scales with the
+   * view's height, so it is the same share of the frame on any canvas: 16 px at 1080, 32 px on a 2160 px canvas (a 2x
+   * supersampled 1080p shot), 8 px at 540; at most 128 px.
+   */
   maxRadius?: number;
+  /**
+   * The view height in pixels at which `maxRadius` holds (KB-DOF-CAPSCALE1). Default 1080, so a 1080 px view caps as
+   * before. Set it to a page's own height to cap in that page's pixels. Read every frame.
+   */
+  referenceHeight?: number;
   /** False skips the blur and presents the scene sharp. Default true; also settable as `dof.enabled`. */
   enabled?: boolean;
   /** Tilt-shift and polygon bokeh, from `@margoengine/dof/lens`. Read when the effect attaches. Default: none. */
@@ -211,11 +223,12 @@ export class DOF implements EnginePlugin {
       !Number.isFinite(r) ||
       r < 1 ||
       r > 32 ||
+      (o.referenceHeight !== undefined && !(Number.isFinite(o.referenceHeight) && o.referenceHeight > 0)) ||
       (o.enabled !== undefined && typeof o.enabled !== 'boolean') ||
       (o.temporal !== undefined && typeof o.temporal !== 'boolean')
     )
       throw new RangeError(
-        'Invalid DOF options; use focalLength > 0, focalDistance > focalLength, aperture > 0, maxRadius from 1 to 32 and a boolean enabled and temporal',
+        'Invalid DOF options; use focalLength > 0, focalDistance > focalLength, aperture > 0, maxRadius from 1 to 32, referenceHeight > 0 and a boolean enabled and temporal',
       );
     if (
       (g !== undefined && !(Number.isFinite(g) && g > 0)) ||
@@ -380,7 +393,9 @@ export class DOF implements EnginePlugin {
     if (!(Math.fround(v[0]) > Math.fround(v[1])))
       throw new RangeError(`DOF focalDistance must lie beyond the focal length the camera gives, ${v[1]}`);
     v[2] = o.aperture ?? 2.8;
-    v[3] = o.maxRadius ?? 16;
+    // The cap follows the view's height as the CoC scale (v[6]) does, so it is one share of the frame at any canvas
+    // size; in pixels alone a 2x supersampled shot kept half the near blur of a 1x one (KB-DOF-CAPSCALE1).
+    v[3] = capRadius(o.maxRadius ?? 16, viewHeight, o.referenceHeight ?? DOF_REFERENCE_HEIGHT);
     v[4] = c.camera.near;
     v[5] = c.camera.far;
     v[6] = (v[1] * viewHeight) / (4 * v[2] * (v[0] - v[1]) * Math.tan((c.camera.fov * Math.PI) / 360));
@@ -600,7 +615,10 @@ export class DOF implements EnginePlugin {
     // Temporal: the gather covers the half image (blocks twice as wide), then the join brings it back to full size.
     const half = this.halvePipeline ? 2 : 1;
     this.dispatch(c, this.nearPipeline!, this.groups[8], 8 * half);
-    this.nearLevels.forEach((level, k) => this.dispatch(c, this.nearDownPipeline!, level, (16 * half) << k));
+    // Only the levels this frame's cap can read: three above level 0 for a cap of 32 px or less, as before six levels.
+    this.nearLevels
+      .slice(0, nearLevelsFor(this.values[3]))
+      .forEach((level, k) => this.dispatch(c, this.nearDownPipeline!, level, (16 * half) << k));
     this.dispatch(c, this.coarsePipeline!, this.groups[3], 16 * half);
     this.dispatch(c, this.bokehPipeline!, this.groups[1], 8 * half);
     if (this.joinPipeline) this.dispatch(c, this.joinPipeline, this.groups[6]);
