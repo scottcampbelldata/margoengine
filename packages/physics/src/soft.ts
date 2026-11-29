@@ -2498,7 +2498,7 @@ export class SoftBodyDesc {
     return this;
   }
   /**
-   * Whether a body of triangles (a cloth, a trimesh) feels the air (default true): each face takes the drag of a flat plate on
+   * Whether a triangle sheet (a cloth or trimesh without tetrahedral cells) feels the air (default true). Each face takes flat-plate drag from
    * the air moving through it, relative to {@link SoftBodies.wind} (still air when none is set). A `SailForce` on the body
    * supplies its air loads instead, and turns this off while it is attached.
    */
@@ -6489,7 +6489,8 @@ export class SoftBodies implements PhysicsAttachment {
           c.vz[row] = c.vz[row]! + accel[3 * i + 2]! * dt;
         }
       }
-      if (body.airDrag && body.airLoads === 0 && body.triangleList.length > 0) this.airDrag(body, c, dt);
+      if (body.airDrag && body.airLoads === 0 && body.cellRange.count === 0 && body.triangleList.length > 0)
+        this.airDrag(body, c, dt);
       if (this.water) this.waterLoads(body, c, dt);
     }
   }

@@ -12873,6 +12873,11 @@ Written clean room from the papers and the public glTF specification below; no e
 
 Written clean room from the papers below; no engine's source and no companion code was read. Each face of a cloth is a thin plate meeting the air at an angle. In attached flow its normal force coefficient is Polhamus's, K_p sin a cos a + K_v sin^2 a, with K_p Helmbold's lift slope for a wing of the body's aspect ratio and K_v pi (Polhamus's slender limit); the flow separates where that reaches the square plate's normal force C_N90, past which the coefficient is Lindenburg's fit to flat-plate data, C_N90 sin a / (0.56 + 0.44 sin a); skin friction acts along the face. The normal coefficient per sin a is finite edge-on, so each load is linear in the face's speed through the air with the rest frozen, taken implicitly over the step. Measured validation: the lift slope and the angle of the most lift against low-aspect-ratio flat plates in a wind tunnel (Torres and Mueller 2004, read from their figures as tabulated in the Energies paper below).
 
+The flat-plate pass takes triangle sheets. Tetrahedral solids publish boundary triangles for contact and
+rendering. Applying an isolated sheet law to each such face added a speed-dependent loss to the SOFT-05
+sliding control. Its existing one-step regression keeps the prescribed bone-plane and axial elasticity
+with a binary32 rounding bound. The plate law and sheet defaults are unchanged.
+
 - E. C. Polhamus, "A Concept of the Vortex Lift of Sharp-Edge Delta Wings Based on a Leading-Edge-Suction Analogy", NASA TN D-3767, 1966. https://ntrs.nasa.gov/citations/19670003842
 - H. B. Helmbold, "Der unverwundene Ellipsenflügel als tragende Fläche", Jahrbuch der Deutschen Luftfahrtforschung, 1942 (the low-aspect-ratio lift slope 2 pi AR / (2 + sqrt(AR^2 + 4))).
 - C. Lindenburg, "Investigation into Rotor Blade Aerodynamics", ECN-C--03-025, Energy research Centre of the Netherlands, 2003 (the separated flat plate's normal force).
