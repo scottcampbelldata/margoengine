@@ -16,7 +16,8 @@ const baseline = process.argv.includes('--baseline'),
 const recording = baseline
   ? null
   : await ensureBaseline({ folder, key: 'baseline', script: 'scripts/ssao-gpu-check.js', files: /\.png$/ });
-const browser = await openBrowser({ startPath: '/tests/modern-game.html', port: 5233 }),
+// Any free port: a fixed one was held for hours by another worktree's dev server (KB-GPU-PRECHECKS1).
+const browser = await openBrowser({ startPath: '/tests/modern-game.html', port: 'free' }),
   { page, hardware } = browser,
   errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
