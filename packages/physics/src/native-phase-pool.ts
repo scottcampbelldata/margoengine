@@ -9,6 +9,7 @@ export const NATIVE_PHASE_CONTROL = { generation: 0, stage: 1, ready: 2, done: 3
 type NativePhaseSolver =
   | { readonly subject: 'Tsunami'; readonly phaseExport: 'tsunami_thread_phase'; readonly phase: 'flux' }
   | { readonly subject: 'Lightning'; readonly phaseExport: 'lightning_thread_phase'; readonly phase: 'relaxation' }
+  | { readonly subject: 'Ballistics'; readonly phaseExport: 'ballistics_thread_phase'; readonly phase: 'flight step' }
   | { readonly subject: 'Lava'; readonly phaseExport: 'lava_thread_phase'; readonly phase: 'native' }
   | { readonly subject: 'Viscoplastic'; readonly phaseExport: 'viscoplastic_thread_phase'; readonly phase: 'transfer' }
   | { readonly subject: 'Underwater'; readonly phaseExport: 'underwater_thread_phase'; readonly phase: 'ray trace' }

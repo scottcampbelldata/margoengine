@@ -31,7 +31,7 @@ const exposeOptionalUrls = {
     return {
       code: code
         .replace(
-          /\/\*\s*@vite-ignore\s*\*\/\s*(?=["']\.\/(?:wake-fft(?:-shared)?|thin-film-kernel-threaded|crush-shell-kernel-threaded|dfsph-kernel-threaded|(?:school|swim|airborne|falling|pedestrian|shallow-step|landscape|boundary-layer|cloud-projection|vegetation|wind-traction|wing-lattice|gpu-rigid|projector|rockfall|smoke-flow|rider-seat|solid-exposure|flame-emission|acoustic-tube|wildfire-history|foam-transport|entry-profile|ageing|celestial|accretion|room-sound|outdoor-sound|modal-sound|groundwater|glacier|locomotion|aeolian|iceberg|snowpack|ice-thermal|pack-ice|drainage-fog|thin-film|crush-shell|rogue-pair|wave-transport|surf-force|surge-potential|vortex-water|viscoplastic|underwater|thermal|seismic|tsunami|lightning|lava|granular-flow|rail|terramechanics|synoptic|strand|pbf|dfsph|hull-panel|hull-slamming|flood-volume|tracer-random|cloth)-kernel(?:-shared)?)\.wasm\?no-inline["'])/g,
+          /\/\*\s*@vite-ignore\s*\*\/\s*(?=["']\.\/(?:wake-fft(?:-shared)?|thin-film-kernel-threaded|crush-shell-kernel-threaded|dfsph-kernel-threaded|(?:school|swim|airborne|falling|ballistics|pedestrian|shallow-step|landscape|boundary-layer|cloud-projection|vegetation|wind-traction|wing-lattice|gpu-rigid|projector|rockfall|smoke-flow|rider-seat|solid-exposure|flame-emission|acoustic-tube|wildfire-history|foam-transport|entry-profile|ageing|celestial|accretion|room-sound|outdoor-sound|modal-sound|groundwater|glacier|locomotion|aeolian|iceberg|snowpack|ice-thermal|pack-ice|drainage-fog|thin-film|crush-shell|rogue-pair|wave-transport|surf-force|surge-potential|vortex-water|viscoplastic|underwater|thermal|seismic|tsunami|lightning|lava|granular-flow|rail|terramechanics|synoptic|strand|pbf|dfsph|hull-panel|hull-slamming|flood-volume|tracer-random|cloth)-kernel(?:-shared)?)\.wasm\?no-inline["'])/g,
           '',
         )
         .replace(
@@ -80,6 +80,7 @@ await build({
         crater: resolve(root, 'src/crater/index.ts'),
         'gravity-current': resolve(root, 'src/gravity-current/index.ts'),
         ballistics: resolve(root, 'src/ballistics/index.ts'),
+        'ballistics-kernel': resolve(root, 'src/ballistics/kernel.ts'),
         'ship-waves': resolve(root, 'src/ship-waves/index.ts'),
         strands: resolve(root, 'src/strands/index.ts'),
         'granular-mpm': resolve(root, 'src/granular-mpm/index.ts'),
@@ -278,6 +279,8 @@ for (const name of ['wildfire-history-kernel.wasm', 'wildfire-history-kernel-sha
 
 for (const name of ['falling-kernel.wasm', 'falling-kernel-shared.wasm'])
   await copyFile(resolve(root, 'src/falling', name), resolve(dist, name));
+for (const name of ['ballistics-kernel.wasm', 'ballistics-kernel-shared.wasm'])
+  await copyFile(resolve(root, 'src/ballistics', name), resolve(dist, name));
 
 for (const name of ['airborne-kernel.wasm', 'airborne-kernel-shared.wasm'])
   await copyFile(resolve(root, 'src/airborne', name), resolve(dist, name));

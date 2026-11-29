@@ -1019,6 +1019,20 @@ export const BLUEPRINTS = [
     args: ['shared'],
   },
   {
+    name: 'ballistics-kernel',
+    crate: 'packages/physics/ballistics-kernel',
+    blueprint: 'packages/physics/src/ballistics/ballistics-kernel.wasm',
+    script: 'packages/physics/scripts/build-ballistics-kernel.mjs',
+    args: ['plain'],
+  },
+  {
+    name: 'ballistics-kernel-shared',
+    crate: 'packages/physics/ballistics-kernel',
+    blueprint: 'packages/physics/src/ballistics/ballistics-kernel-shared.wasm',
+    script: 'packages/physics/scripts/build-ballistics-kernel.mjs',
+    args: ['shared'],
+  },
+  {
     name: 'falling-kernel',
     crate: 'packages/physics/falling-kernel',
     blueprint: 'packages/physics/src/falling/falling-kernel.wasm',

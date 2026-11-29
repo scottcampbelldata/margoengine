@@ -235,6 +235,10 @@
       "types": "./dist/ballistics/index.d.ts",
       "import": "./dist/ballistics.js"
     },
+    "./ballistics/kernel": {
+      "types": "./dist/ballistics/kernel.d.ts",
+      "import": "./dist/ballistics-kernel.js"
+    },
     "./ship-waves": {
       "types": "./dist/ship-waves/index.d.ts",
       "import": "./dist/ship-waves.js"

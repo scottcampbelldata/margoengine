@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22463861,
+  "total": 22467679,
   "history": [
     {
       "date": "2026-10-24",
@@ -16800,6 +16800,12 @@
       "commit": "pending",
       "reason": "SOFT-02: a circular cylinder's drag through the drag crisis from measured curves by roughness (Jones et al. 1969, Pasam et al. 2023), in the loads entry's reynoldsDrag. Measured against origin/main's source on the Mac build, gzip: loads 90,119 to 90,567 B. Ceiling measured + max(3%, 256 B). The bytes are three rows of measured anchors and their interpolation, used by every member and rod in water; nothing splits off.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "pending",
+      "reason": "physics/ballistics/kernel (new entry, BREAK-04 point 6) 3,818 B gzip: loadBallisticsKernel, the flight step of many shots in Rust and Wasm, two to a SIMD pair, on 1, 2 or 4 participants; its two .wasm files load only with it. A new optional entry; core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17671,6 +17677,7 @@
     "@margoengine/physics/ageing": 8325,
     "@margoengine/physics/airborne": 12143,
     "@margoengine/physics/ballistics": 18724,
+    "@margoengine/physics/ballistics/kernel": 3818,
     "@margoengine/physics/boundary-layer": 5681,
     "@margoengine/physics/breach": 6888,
     "@margoengine/physics/breakable": 28797,

@@ -5534,6 +5534,7 @@ export * as e_margoengine_physics_explosive_2 from '@margoengine/physics/explosi
 export * as e_margoengine_physics_crater_2 from '@margoengine/physics/crater';
 export * as e_margoengine_physics_gravity_current_2 from '@margoengine/physics/gravity-current';
 export * as e_margoengine_physics_ballistics_2 from '@margoengine/physics/ballistics';
+export * as e_margoengine_physics_ballistics_kernel from '@margoengine/physics/ballistics/kernel';
 export * as e_margoengine_physics_ship_waves_2 from '@margoengine/physics/ship-waves';
 export * as e_margoengine_physics_granular_mpm_2 from '@margoengine/physics/granular-mpm';
 export * as e_margoengine_physics_strands_2 from '@margoengine/physics/strands';

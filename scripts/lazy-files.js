@@ -940,6 +940,22 @@ export const LAZY_FILES = [
   },
   {
     package: '@margoengine/physics',
+    file: 'packages/physics/dist/ballistics-kernel.wasm',
+    label: 'ballistics-kernel.wasm',
+    kind: 'Rust SIMD flight steps of many shots, two to a pair',
+    measure: 'file',
+    when: 'loadBallisticsKernel() from the optional /ballistics/kernel entry',
+  },
+  {
+    package: '@margoengine/physics',
+    file: 'packages/physics/dist/ballistics-kernel-shared.wasm',
+    label: 'ballistics-kernel-shared.wasm',
+    kind: 'Rust SIMD flight steps of many shots split across workers',
+    measure: 'file',
+    when: 'loadBallisticsKernel() with more than one participant',
+  },
+  {
+    package: '@margoengine/physics',
     file: 'packages/physics/dist/outdoor-sound-kernel.wasm',
     label: 'outdoor-sound-kernel.wasm',
     kind: 'Rust SIMD octave loss and time-of-flight integration',

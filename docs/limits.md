@@ -13412,8 +13412,16 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   speed beyond gravity and the solver's own push in one step: its place is the body's centre at the step after,
   its body row and holes are not known (-1 and 0), another solver's push on it reads as a strike, and the air's
   gravity is taken to be the kernel's. The mouth of a bound's furrow is the ball's chord at the depth it dug.
-- **Not built yet:** craters (above), splinters, the Rust kernel for batches, the firing solution, spin drift, the
-  debug view and the example page.
+- **The Rust kernel (`@margoengine/physics/ballistics/kernel`, 2026-11-29).** `loadBallisticsKernel({ threads })`
+  steps a list of shots as `stepFlight` does, every shot to the same bits and the same Runge-Kutta steps (checked over
+  240 steps of nine mixed shots, on 1, 2 and 4 participants). Enforced: `threads` 1, 2 or 4 (more than 1 needs shared
+  memory), `FLIGHT_WORDS` words a shot, `dt` above 0, as many shots as fit the 4 GiB Wasm memory less two to six
+  pages. Shots go two to a f64x2 pair where both are cut into the same parts (a shot cut otherwise flies alone);
+  the flight law's rate is scalar per lane, so the pair speeds the stage sums only. Work counted: shots, Runge-Kutta
+  steps, rates (four a step) and paired steps (1,000 like shots for 240 steps: 240,000 steps, 120,000 paired, the
+  same on 4 participants, 250 shots each). Not done: a wind function (refused: the kernel reads a steady wind), and
+  `BallisticsSolver` still steps its shots in TypeScript. Its download is 3,818 B gzip and two 8,855 B .wasm files.
+- **Not built yet:** craters (above), splinters, the debug view and the example page.
 - **Size:** the entry is 18,724 B gzip (17,176 B before the station weather, banded coefficients and range cards; 14,240 B before the standard drag tables, seven tables an app that imports one of drops the rest of; 13,648 B before the dispersion; 12,526 B before the firing solution; 11,441 B before the spin drift; 11,008 B before the roll and the bounded steps; 9,259 B before the ground, the record and the turn; 7,243 B before strikes; 4,483 B before the solver). Core and Stage gain zero bytes.
 
 Light through leaves (2026-11-29). `ScatterOptions.leafTransmission` adds a Lambertian transmission lobe,

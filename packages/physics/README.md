@@ -10863,6 +10863,29 @@ const lay = aim(shot, [0, 1.5, 0], [300, 1, 0], 859);
 for (let n = 0; n < 10; n++) console.log(fly(shot, [0, 1.5, 0], disperse(lay.velocity, M855_M4, 4, n), { ground: 1 }).position);
 ```
 
+### Many shots at once: the Rust kernel (`@margoengine/physics/ballistics/kernel`)
+
+`loadBallisticsKernel({ threads })` loads the flight step in Rust and Wasm with SIMD: `kernel.step(models, states, dt)` advances every shot's flight state (`FLIGHT_WORDS` words each, shot i at word 8i) as `stepFlight(models[i], state, dt)` does, to the same bits and the same Runge-Kutta steps, and returns each shot's steps. Shots go two to a f64x2 pair, and with `threads` 2 or 4 the list is split in order across helper workers (shared memory: Node, or a cross-origin isolated page). `kernel.workCounts()` reports the shots, steps, rates and paired steps of the last step, each participant's share in `workers`. A model with a wind function is refused: the kernel reads a steady wind.
+
+| Option | Default | Range |
+| --- | --- | --- |
+| `threads` | 1 | 1, 2 or 4 |
+| `signal` | none | an `AbortSignal` for the load |
+
+```ts
+import { FLIGHT_WORDS, G7, flightModel } from '@margoengine/physics/ballistics';
+import { loadBallisticsKernel } from '@margoengine/physics/ballistics/kernel';
+
+// A thousand rifle shots fanned up from 0.5 to 1.5 m/s, flown for one second.
+const rifle = flightModel({ mass: 0.0097, diameter: 0.00782, drag: G7, ballisticCoefficient: 0.243 });
+const models = Array(1000).fill(rifle);
+const states = new Float64Array(FLIGHT_WORDS * models.length);
+for (let i = 0; i < models.length; i++) states.set([0, 1.5, 0, 880, 0.5 + i / 1000, 0, 0, 0], FLIGHT_WORDS * i);
+using kernel = await loadBallisticsKernel();
+for (let n = 0; n < 240; n++) kernel.step(models, states, 1 / 240);
+console.log(states.subarray(0, 3), kernel.workCounts());
+```
+
 ### Penetration: how deep a round shot goes
 
 What a ball does where it strikes (BREAK-05, first piece). `penetration(medium, shot, speed)` gives the depth a ball reaches in wood, earth or masonry thick enough to stop it, and the time it takes; `residualSpeed(medium, shot, speed, thickness)` gives the speed it has left after a plank, a wall or a bank (0 when it lodges). The law is the Metz commission's of 1834 and 1835 (Poncelet's form, Didion's constants): the medium resists the ball's great circle with `strength + inertia v^2`.
