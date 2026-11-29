@@ -171,6 +171,8 @@ export async function fauldMud({
           depth: FAULD_STORE.depth,
         },
       ],
+      // The charge's crater is the one EARTH-06 digs in the store's ground, so FIRE-05, EARTH-06 and the breach agree.
+      crater: CRATER_GROUNDS[FAULD_STORE.ground],
     });
     world.add(new TerrainBed(), { ...ground, elevations: (x: number, z: number) => height(x, z) });
     world.add(crater, { bed: ground, ground: CRATER_GROUNDS[FAULD_STORE.ground], shells: 8 });
