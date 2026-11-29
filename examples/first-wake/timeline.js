@@ -18,7 +18,10 @@ export function ease(time, a, b) {
 export function shipPath(time) {
   const t = Math.max(0, time - 1.65);
   const advance = 3.05 * (t - 12 * (1 - Math.exp(-t / 12))) - 1.54 * Math.max(0, t - 51);
-  return [berth[0] + advance, 11.5 * ease(t, 2, 26) + 7.4 * ease(t, 39, 61)];
+  // The heading follows this path's tangent, and a 72 m hull swings its stern 35 m behind the centre, so the early
+  // sideways departure from the berth is slow and starts gently: the squared ease over 2 to 44 s keeps the whole hull
+  // clear of the quay's wet face and coping (KB-LOADS-FIRSTWAKEQUAY; tests/first-wake-quay.test.js).
+  return [berth[0] + advance, 11.5 * ease(t, 2, 44) ** 2 + 7.4 * ease(t, 39, 61)];
 }
 
 function shipHeading(t) {

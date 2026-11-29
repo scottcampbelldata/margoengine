@@ -874,6 +874,15 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Regression:** tests/wgsl-minus-minus.test.js (the measured cases both ways, and the guard reporting a planted
   module); packages/tonemap/tests/custom.test.js "CustomCurve with a JavaScript curve samples it in log2" (fails before
   the fix).
+### Fixed 2026-11-29: a material without maps built a let the Firefox rule rejects (KB-FF-CONSTLET2, materials)
+
+- **Repro (before):** First Wake's stills stopped on `let mr=vec4f(1);` (KB-FF-CONSTLET1's guard, two modules).
+- **Cause:** `bareShader` replaces each texture read of a material without maps with the constant a missing map
+  holds, leaving gltf/pbr's `let mr=` as a constant composite read by component, in modules with overrides. The
+  KB-FF-CONSTLET1 scan read package sources, not this runtime rewrite.
+- **Fix:** those whole constant reads are declared `const` (the same values). Regression:
+  `packages/materials/test/bare-const.test.js`.
+
 ### Fixed 2026-11-29: every voxel pipeline failed in Firefox, a constant `let` read by component under an override (KB-FF-CONSTLET1, voxel and the WGSL guard; found by KB5076)
 
 - **Repro:** native Firefox 161.0 (BiDi route), `shadows/test:gpu:light-function`, `:vsm` and `:virtual-custom` failed
@@ -6873,14 +6882,18 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   station interval and the caller's minimum. The exact end-face mode, signed volume, first moment and
   frame-zero replay pass on both arena layouts.
 
-### Open 2026-11-27: First Wake’s authored stern sweeps into the quay (KB-LOADS-FIRSTWAKEQUAY, First Wake)
+### Fixed 2026-11-29: First Wake's authored stern swept into the quay (KB-LOADS-FIRSTWAKEQUAY, First Wake)
 
-- **Repro:** In the archived First Wake scene, transform the Survey ship’s GLB positions by the scale and
-  waterline offset in `main.js` and the pose in `timeline.js`. At vessel time 8.42 s an underwater vertex at
-  x = −22.585 m reaches z = −16.347 m. The quay’s actual wet face there is z = −10.55 m.
-- **Cause:** The ship’s heading follows the tangent of the early sideways departure. It rotates the long stern
-  through the wall before the centre has enough clearance. A slower sideways departure clears the wall in a
-  geometry diagnostic. Production playback still needs the corrected track and a resolved reflected wake.
+- **Repro (before):** the survey hull's extreme points through `timeline.js`'s pose reach 7.0 m past the quay face at
+  vessel time 8.40 s (the measured hull scaled as `main.js` places it; z -16.42 under water, as first logged).
+- **Cause:** the ship's heading follows the path's tangent, and the early sideways departure (11.5 m over 2 to 26 s)
+  turned the 72 m hull, whose stern is 35 m behind its centre, before the centre had moved off the wall.
+- **Fix:** the departure is `11.5 * ease(t, 2, 44) ** 2`: it starts gently and completes by 45.6 s. Every part of the
+  hull below the quay top stays at least 0.24 m clear of the quay's wet face (-10.55) and coping (-9.93), read from
+  the quay mesh, and no part crosses -9.69. The course after 45.6 s, and so the later cameras, is unchanged.
+  Stills at film 8, 15, 23 and 46 s (RTX A6000) keep the ship framed. Regression: `tests/first-wake-quay.test.js`.
+- **Left (ocean lane, FW-5 and FW-6):** the reflected wake and the resolved stern wake are open in
+  `physics-demo-review.md`.
 
 ### Fixed 2026-11-26: film seek from frame zero lost the accumulator layout (KB-LOADS-FRAMEZERO)
 
