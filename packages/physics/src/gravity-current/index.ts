@@ -81,7 +81,13 @@ export interface CurrentRelease {
 export interface SurgeColumn {
   /** The ground the crater is dug in (default CRATER_GROUNDS.drySoil, as the CraterSolver's). */
   readonly ground?: CraterGround;
-  /** The column's height in crater radii (default 8). */
+  /**
+   * The column's height, m: `vented` times the volume the charge's vented gas fills at the ground's pressure, its air
+   * share's energy E_air over p0 = 101,325 Pa, spread over the crater, so a deeper charge, venting less, sends a lower
+   * column and a shorter surge (default 4, fitted to Pre-Schooner Delta).
+   */
+  readonly vented?: number;
+  /** Instead of `vented`, a fixed height in crater radii (default none). */
   readonly height?: number;
   /** The share of the thrown mass that rides the surge as dust (default 0.03). */
   readonly dust?: number;
@@ -176,7 +182,10 @@ export class GravityCurrentSolver implements Solver<GravityCurrentParams> {
   private core!: Required<CoreParams>;
   private asked: Region | null = null;
   private seen: Region | null = null;
-  private surgeColumn!: Required<Omit<SurgeColumn, 'temperature'>> & { temperature: number };
+  private surgeColumn!: Required<Omit<SurgeColumn, 'temperature' | 'height'>> & {
+    temperature: number;
+    height: number | undefined;
+  };
   private cells = 0;
   private state!: Region;
   private ledger!: Region;
@@ -318,7 +327,8 @@ export class GravityCurrentSolver implements Solver<GravityCurrentParams> {
       shareSum = shares.reduce((a, b) => a + b, 0);
     this.surgeColumn = {
       ground: sc.ground ?? CRATER_GROUNDS.drySoil,
-      height: sc.height ?? 8,
+      vented: sc.vented ?? 4,
+      height: sc.height,
       dust: sc.dust ?? 0.03,
       duration: sc.duration ?? 10,
       shares,
@@ -327,13 +337,20 @@ export class GravityCurrentSolver implements Solver<GravityCurrentParams> {
     checkGround(this.surgeColumn.ground);
     const c = this.surgeColumn;
     if (
-      !(c.height > 0 && c.dust >= 0 && c.dust <= 1 && c.duration >= 0 && c.temperature > 0) ||
+      !(
+        c.vented > 0 &&
+        (c.height === undefined || c.height > 0) &&
+        c.dust >= 0 &&
+        c.dust <= 1 &&
+        c.duration >= 0 &&
+        c.temperature > 0
+      ) ||
       shares.length !== grains.length ||
       !shares.every((v) => v >= 0) ||
       !(Math.abs(shareSum - 1) < 1e-9)
     )
       throw currentError(
-        `A surge column is {height above 0 crater radii, dust 0 to 1, duration 0 or more s, shares one per grain class summing to 1, temperature above 0 K} (got ${c.height}, ${c.dust}, ${c.duration}, ${shares.length} shares summing to ${shareSum}, ${c.temperature}).`,
+        `A surge column is {vented above 0, height (if given) above 0 crater radii, dust 0 to 1, duration 0 or more s, shares one per grain class summing to 1, temperature above 0 K} (got ${c.vented}, ${c.height}, ${c.dust}, ${c.duration}, ${shares.length} shares summing to ${shareSum}, ${c.temperature}).`,
       );
     for (const r of this.releases) {
       const solids = r.fractions.reduce((a, b) => a + b, 0);
@@ -543,8 +560,11 @@ export class GravityCurrentSolver implements Solver<GravityCurrentParams> {
         size = craterSize(energy, source[e + 7]! * pow(energy, 1 / 3), col.ground, this.g);
       if (size.volume === 0) continue;
       const R = size.radius,
-        H = col.height * R,
-        // The dust: a share of the thrown mass, as solids of each class's density, spread through the column.
+        // The column: what the vented gas fills at the ground's pressure, over the crater (or a fixed height if given).
+        H = col.height !== undefined ? col.height * R : (col.vented * source[e + 5]!) / (101325 * Math.PI * R * R);
+      // A charge that vents nothing (contained) raises no column.
+      if (!(H > 0)) continue;
+      const // The dust: a share of the thrown mass, as solids of each class's density, spread through the column.
         dust = (col.dust * (col.ground.ejected ?? 0.6) * size.volume * col.ground.density) / (Math.PI * R * R * H);
       for (let k = 0; k < K; k++) fractions[k] = (col.shares[k]! * dust) / this.grains[k]!.density;
       this.pour(source[e]!, source[e + 2]!, R, H * share, fractions, col.temperature, s, ledger, area);

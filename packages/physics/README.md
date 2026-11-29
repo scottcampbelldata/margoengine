@@ -10793,16 +10793,16 @@ A release with a `duration` pours its volume in at an even rate over that many s
 
 Base surges: built with an ExplosionSolver's id, `new GravityCurrentSolver('current', 'explosion')`, the solver reads that solver's explosions. Each buried charge that goes off (one with a ground share) pours a column out over the crater it digs, by `craterSize` in `surge.ground` (default dry soil, as the `CraterSolver`'s). The column:
 
-- stands `surge.height` crater radii tall (default 8);
+- stands as tall as the charge's vented gas fills at the ground's pressure, spread over the crater: `surge.vented` (default 4) times E_air / (p0 pi R^2), E_air the explosion's air share, so a deeper charge, venting less, raises a lower column and sends a shorter surge (or `surge.height` crater radii, fixed);
 - carries `surge.dust` of the thrown mass as dust (default 0.03), split over the grain classes by `surge.shares`;
 - pours over `surge.duration` s (default 10), from the end of the step the charge goes off in.
 
-These three were fitted to one shot, Pre-Schooner Delta: 20 t in basalt 12.7 m down in its measured unstable air (lapse 0.0249 K/m, Rohrer's PNE-503 Table I), its surge's radius against time read from Fig. 2. Measured to the dust's visible edge (optical depth 1.5 a h / r of 1), the fit is 24 percent RMS. On shots not fitted:
+These three were fitted to one shot, Pre-Schooner Delta: 20 t in basalt 12.7 m down in its measured unstable air (lapse 0.0249 K/m, Rohrer's PNE-503 Table I), its surge's radius against time read from Fig. 2 (24 percent RMS, measured to the dust's visible edge, optical depth 1.5 a h / r of 1). The furthest each surge reaches, against the measured:
 
-- Alfa and Charlie, 17.7 and 20.2 m down in their measured air (0.0178 and 0.015 K/m): 7 and 17 percent over the times they were filmed;
-- Dugout's row of five 20 t charges 13.7 m apart, in neutral air: 11 percent over its first 44 s, and it reaches 412 m, where the report corrects its surge to 403 m in neutral air and its own W^0.3 scaling of Pre-Schooner's surges predicted 395 m.
-
-Alfa's and Charlie's surges stopped at about 97 and 87 m; the solver's run on to about 190 m, so it does not yet carry how much a deeper charge weakens its surge. Dugout's actual 320 m in its morning air is not checked: its lapse rate is not in the report.
+- Delta: 190 m, measured 228 m (fitted);
+- Alfa, 17.7 m down at 0.0178 K/m: about 110 m, measured 97 m (not fitted);
+- Charlie, 20.2 m down at 0.015 K/m: about 83 m, measured 87 m (not fitted);
+- Dugout's row of five 20 t charges 13.7 m apart, in neutral air: about 240 m, where the report corrects its surge to 403 m in neutral air (320 m measured in its morning air). Five single columns side by side do not carry a row's merged surge; the report's own W^0.3 scaling predicted 395 m.
 
 ```ts
 import { CRATER_GROUNDS } from '@margoengine/physics/crater';

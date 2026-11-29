@@ -84,13 +84,17 @@ test('a base surge pours its whole column, at once or over its duration, whichev
           explosion: () =>
             world.add(new ExplosionSolver(), { charges: [{ position: [0, -4, 0], time: 0.1, mass: 2000, depth: 4 }] }),
           current: () =>
-            world.add(current, { bed: big, grains: [{ diameter: 5e-5, density: 2700 }], surge: { duration } }),
+            world.add(current, {
+              bed: big,
+              grains: [{ diameter: 5e-5, density: 2700 }],
+              surge: { duration, height: 8 },
+            }),
         };
       world.add(new TerrainBed(), { ...big, elevations: () => 0 });
       adds[first]();
       adds[first === 'explosion' ? 'current' : 'explosion']();
       world.advance(72);
-      const column = cells * 4 * 8 * size.radius; // 8 crater radii tall, the default
+      const column = cells * 4 * 8 * size.radius; // 8 crater radii tall, as asked
       assert.ok(
         Math.abs(current.ledgerTotals().released / column - 1) < 1e-12,
         `${duration} s, ${first} first: ${current.ledgerTotals().released} of ${column}`,

@@ -104,6 +104,7 @@ export const HINDERED: Readonly<{
 
 export interface SurgeColumn {
     readonly ground?: CraterGround;
+    readonly vented?: number;
     readonly height?: number;
     readonly dust?: number;
     readonly duration?: number;

@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22494922,
+  "total": 22494989,
   "history": [
     {
       "date": "2026-10-24",
@@ -16902,6 +16902,12 @@
       "commit": "HEAD",
       "reason": "FIRE-03 the seen cloud spreads with the air's turbulence past its rise",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "pending",
+      "reason": "physics/gravity-current 9,360 -> 9,427 B gzip: the base surge's column sized by the charge's vented gas.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17802,7 +17808,7 @@
     "@margoengine/physics/gpu-rigid": 7992,
     "@margoengine/physics/granular-flow": 7311,
     "@margoengine/physics/granular-mpm": 7245,
-    "@margoengine/physics/gravity-current": 9360,
+    "@margoengine/physics/gravity-current": 9427,
     "@margoengine/physics/groundwater": 9531,
     "@margoengine/physics/hydraulics": 7937,
     "@margoengine/physics/hydro": 27855,
