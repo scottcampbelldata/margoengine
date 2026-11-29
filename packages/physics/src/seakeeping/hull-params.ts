@@ -65,8 +65,8 @@ export interface HullWake {
   /**
    * Return the wake's push on the hull as the exact reverse of these sources, so the hull loses what the wake gains.
    * Pass the receiving WakeSolver's grid, and leave that wake out of the sea's `patches` (its pressure would count
-   * twice). Covers the velocities the rows are made from: through the water and heave. Default off: the wake pushes
-   * only through the sea's surface height.
+   * twice). Covers the velocities the rows are made from: through the water, heave, roll and pitch. Default off: the
+   * wake pushes only through the sea's surface height.
    */
   readonly reaction?: HullWakeReaction;
 }

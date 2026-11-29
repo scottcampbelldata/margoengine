@@ -1211,7 +1211,8 @@ export class HullSolver implements Solver<HullParams> {
 
   /**
    * Adds the wake's push on each hull as the reverse of the rows it just wrote (wake-reaction.ts): for each velocity
-   * the rows are linear in, the rows of a unit of it give the impulse. Through the water and heave here.
+   * the rows are linear in, the rows of a unit of it give the impulse: through the water, heave, and the spin about
+   * world x and z (roll and pitch; yaw moves no waterplane volume, so it has no row and no torque).
    */
   private reactToWake(
     grid: WakeReactionGrid,
@@ -1246,24 +1247,33 @@ export class HullSolver implements Solver<HullParams> {
       this.wakeUnitSubmerged = new Float64Array(submergedRows.length);
     const unitSubmerged = submergedRows && this.wakeUnitSubmerged;
     const still = [0, 0, 0];
+    const aboutX = [1, 0, 0];
+    const aboutZ = [0, 0, 1];
     for (const [hull, index, mass, pose, centre] of staged) {
-      const impulse = (heave: number, throughWater: number): number => {
+      const impulse = (heave: number, throughWater: number, spin = still): number => {
         unit.fill(0);
         unitSubmerged?.fill(0);
-        this.displaceWake(hull, index, mass, pose, centre, heave, still, throughWater, dt, unit, unitSubmerged);
+        this.displaceWake(hull, index, mass, pose, centre, heave, spin, throughWater, dt, unit, unitSubmerged);
         return grid.impulse(unit, unitSubmerged, scale);
       };
       const forward = rotate(pose.rotation, [1, 0, 0]);
       const horizontal = hypot(forward[0], forward[2]);
       const along = horizontal > 0 ? impulse(0, 1) / (horizontal * dt) : 0;
-      const force = [along * forward[0], impulse(1, 0) / dt, along * forward[2]];
+      const force = [
+        along * forward[0],
+        impulse(1, 0) / dt,
+        along * forward[2],
+        impulse(0, 0, aboutX) / dt,
+        0,
+        impulse(0, 0, aboutZ) / dt,
+      ];
       if (!force.every((value) => Number.isFinite(Math.fround(value))))
         throw hullError(
           'failed',
           'The wake reaction exceeds the rigid columns. You must reduce the hull speed or the wake height.',
         );
       const w = hull.row * FORCE_WORDS;
-      for (let k = 0; k < 3; k++) {
+      for (let k = 0; k < 6; k++) {
         out[w + k]! += force[k]!;
         this.wakeReactions[hull.row * 6 + k] = force[k]!;
       }

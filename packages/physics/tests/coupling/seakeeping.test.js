@@ -1669,15 +1669,21 @@ test('HullSolver wake reaction takes from the hull what its rows give the wake (
   const dt = 1 / 60;
   const fft = new RealFft2(...cells);
   const mesh = boxMesh([L, D, B], undefined, 16);
-  const run = ({ submerged = false, heave = false } = {}) => {
-    const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, memory: worldMemory(false) });
+  const run = ({ submerged = false, heave = false, spin = false, gravity } = {}) => {
+    const world = new PhysicsWorld({
+      rate: { num: 60, den: 1 },
+      memory: worldMemory(false),
+      ...(gravity ? { gravity: [0, -gravity, 0] } : {}),
+    });
     using physics = new Physics(null, { arena: world.arena, fixedTimestep: dt, substeps: 1 });
     const body = physics.addBody(null, {
       // Let go 5 cm high when heave is free, so the hull also pumps the surface vertically.
       position: [0, D / 2 - T + (heave ? 0.05 : 0), 0],
       linearVelocity: [1.25, 0, 0],
+      // Rolling and pitching, so the waterplane also pumps the surface through its first moments.
+      angularVelocity: spin ? [0.3, 0, 0.1] : [0, 0, 0],
       enabledTranslations: [true, heave, false],
-      enabledRotations: [false, false, false],
+      enabledRotations: [spin, false, spin],
       colliders: { shape: 'box', halfExtents: [L / 2, D / 2, B / 2], mass },
     });
     const reaction = { cells, cellSize, depth };
@@ -1737,7 +1743,7 @@ test('HullSolver wake reaction takes from the hull what its rows give the wake (
     const published = () => {
       const { region } = world.fields.port(BODIES_FIELD.name);
       const at = region.byteOffset + 4 * (body.row * BODY_WORDS + 10);
-      return new Float32Array(world.memory.buffer, at, 3).slice();
+      return new Float32Array(world.memory.buffer, at, 6).slice();
     };
     world.advance(1);
     const startWave = waveEnergy();
@@ -1746,15 +1752,21 @@ test('HullSolver wake reaction takes from the hull what its rows give the wake (
     let scale = 0;
     let defect = 0;
     let ratio = 0;
+    let turning = 0;
     let snapshot;
     for (let frame = 2; frame <= frames; frame++) {
       // The velocities the hull makes this step's rows from.
       const v = published();
       world.advance(frame);
-      const [fx, fy, fz, ...torque] = hull.wakeReaction(body.row);
-      assert.ok(fz === 0 && torque.every((value) => value === 0));
-      given -= (fx * v[0] + fy * v[1]) * dt;
-      scale += (Math.abs(fx * v[0]) + Math.abs(fy * v[1])) * dt;
+      const [fx, fy, fz, tx, ty, tz] = hull.wakeReaction(body.row);
+      // Sway is locked and yaw moves no waterplane volume; a hull that cannot turn takes no torque worth counting.
+      assert.ok(Math.abs(fz * v[2]) === 0 && ty === 0);
+      if (spin) turning = Math.max(turning, Math.abs(tx), Math.abs(tz));
+      const terms = [fx * v[0], fy * v[1], tx * v[3], tz * v[5]];
+      for (const term of terms) {
+        given -= term * dt;
+        scale += Math.abs(term) * dt;
+      }
       // One symplectic Euler step: m (v'² - v²) / 2 = F v dt + F² dt² / (2 m).
       defect += (fx * fx * dt * dt) / (2 * mass);
       ratio = Math.max(ratio, (Math.abs(fx) * dt) / (2 * mass * Math.abs(v[0])));
@@ -1766,16 +1778,26 @@ test('HullSolver wake reaction takes from the hull what its rows give the wake (
     world.restoreSnapshot(snapshot.bytes);
     world.advance(frames);
     assert.equal(world.hash(), hash);
-    return { gained, given, scale, lost, defect, ratio };
+    return { gained, given, scale, lost, defect, ratio, turning };
   };
-  for (const options of [{}, { submerged: true }, { heave: true }, { submerged: true, heave: true }]) {
-    const { gained, given, scale, lost, defect, ratio } = run(options);
+  for (const options of [
+    {},
+    { submerged: true },
+    { heave: true },
+    { submerged: true, heave: true },
+    { spin: true },
+    { submerged: true, heave: true, spin: true },
+    // The wake weighs its water with the world's gravity, not the hull's 9.81 (Mars here), and so must the reaction.
+    { gravity: 3.72 },
+  ]) {
+    const { gained, given, scale, lost, defect, ratio, turning } = run(options);
     assert.ok(gained > 1000, 'the hull makes a wake worth measuring');
+    assert.equal(turning > 0, options.spin === true, 'roll and pitch, and only they, draw a torque');
     // The reverse of the source: what the reaction takes at the velocities the rows used is what the wake gains.
     // Bound: one rounding per cell of the grid sums, on the summed size of the terms.
     const rounding = cells[0] * cells[1] * Number.EPSILON * scale;
     assert.ok(Math.abs(gained - given) <= rounding, JSON.stringify({ gained, given, rounding }));
-    if (!options.heave) {
+    if (!options.heave && !options.spin) {
       // Surge alone has no other force. The rigid step's kinetic energy differs from F v dt by F² dt² / (2 m) a
       // step, which is at most |F| dt / (2 m |v|) of the work. The rigid columns are f32: half an ulp of v a step.
       const single = mass * 1.25 ** 2 * frames * 2 ** -24;

@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22392489,
+  "total": 22395109,
   "history": [
     {
       "date": "2026-10-24",
@@ -16596,6 +16596,12 @@
       "commit": "decoders-brotli-stream",
       "reason": "@margoengine/decoders/brotli 67,508 to 70,848 B gzip (both measured on this tree), ceiling 69,438 to 72973 B: streaming decode, RFC 9841 large-window streams and shared dictionaries, RFC 9842 dcb with SHA-256 (the shared src/sha256.ts), to match the best web Brotli decoders. A split would put the dictionary paths behind a second import while decodeBrotli takes the dictionary as an option of the same decode loop. Core and Stage are unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "p11-wake-reaction-roll-pitch",
+      "reason": "SEA-04 and SEA-12 hull wake reaction (KB-LOADS-WAKEWORK, both pieces): @margoengine/physics/seakeeping 53,151 B gzip at its last recorded row (SEA-10, 2026-11-28) to 55,694 B measured on this tree (153,294 B minified), ceiling 54,745 to 57,365 B (measured + 3%). The reaction returns the wake's push on the hull as the exact reverse of its source rows for surge, heave, roll and pitch, so the hull loses what the wake gains; it restamps the rows through the wake's own ProjectedWakeSource and RealFft2, which the entry now loads. A split entry would make the option a separately imported object built from the hull's own depth bands, after the hull exists, which HullSolver's synchronous setup does not have. Core and Stage are unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17525,7 +17531,7 @@
     "@margoengine/physics/runoff": 7186,
     "@margoengine/physics/schooling": 5102,
     "@margoengine/physics/sea": 27727,
-    "@margoengine/physics/seakeeping": 54745,
+    "@margoengine/physics/seakeeping": 57365,
     "@margoengine/physics/sediment": 8037,
     "@margoengine/physics/seismic": 8556,
     "@margoengine/physics/ship": 38016,

@@ -5026,7 +5026,26 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   overflow. `packages/physics/tests/coupling/loads-swim-actuators.test.js` checks paired water and body impulses
   against the unshifted swimmer and verifies exact replay.
 
-### Open 2026-11-27: the ordinary hull wake pressure and projected volume do different work (KB-LOADS-WAKEWORK, physics loads)
+### Open 2026-11-29: a world's gravity does not reach its rigid bodies, and its default differs from the kernel's (PA-08, physics world)
+
+- **Repro:** `new PhysicsWorld({gravity: [0, -1, 0]})` with a `RigidSolver` over a `Physics` and one free 1 kg
+  sphere: after 60 ticks at 60 Hz the body falls at 9.81 m/s, not 1 m/s. With no option at all, the world's
+  gravity is 9.80665 m/s² while the body falls at 9.81 m/s².
+- **Cause:** Two faults. The worse one: `RigidSolver` (`packages/physics/src/world/solvers/rigid.ts`) never
+  passes the world's gravity to the kernel, so a gravity the user sets on the world moves the solvers that read
+  `host.gravity` (the wake, the sprays and 60-odd others) and leaves every rigid body at the gravity of its
+  `Physics`. The other: `PhysicsWorld` defaults to 9.80665 (`world.ts`), while `DEFAULT_GRAVITY` in
+  `@margoengine/math/gravity` (the engine's one default), the rigid kernel, `SpectralSea` and the hydrostatics
+  in `seakeeping/wetted.ts` use 9.81. Coupled parts then disagree by 0.03 percent: a hull weighs and floats at
+  9.81 while its wake weighs its water at 9.80665. The hull's wake `reaction` is unaffected, because it uses the
+  wake's gravity (`coupling/seakeeping.test.js`, the 3.72 m/s² case).
+- **Route to the fix:** `PhysicsWorld` defaults to `DEFAULT_GRAVITY`, and `RigidSolver` sets the kernel's gravity
+  from the world when it is added (refusing a `Physics` given a different one). `HullSolver` and `SpectralSea`
+  then default to the world's. This moves replay hashes and expected values in most world tests, so it lands as
+  one cross-package piece.
+- **Workaround:** give the `Physics`, the world, the sea and the hull the same `gravity`.
+
+### Fixed 2026-11-29: the ordinary hull wake pressure and projected volume do different work (KB-LOADS-WAKEWORK, physics loads)
 
 - **Repro:** In a periodic 48 × 32 finite-depth wake, drive a 2 × 1 × 1 m box (draft 0.5 m) at 1.25 m/s.
   Over 60 ticks the free rigid hull lost 451.938 J while the wake gained 226.089 J with feedback enabled.
@@ -5039,9 +5058,12 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   source operators, the exact reverse of the rows, for forward motion and heave. In
   `packages/physics/tests/coupling/seakeeping.test.js` ("HullSolver wake reaction takes from the hull what its
   rows give the wake") the wake gains 1,688.970 J and the reaction takes 1,688.970 J (5e-12 J apart) with the
-  surface source, and 1,252.291 J both ways with the depth-banded source. Still open: the roll and pitch torques,
-  and the default path (a sea patch), which keeps the old pressure because it also carries sway, yaw and other
-  sources' waves ([limits](limits.md#hull-wake-reaction-sea-12-sea-04)).
+  surface source, and 1,252.291 J both ways with the depth-banded source.
+- **Fixed 2026-11-29 (P11):** the reaction also returns the roll and pitch torques, so it covers every velocity
+  the rows are made from. With surge, heave, roll and pitch free and the depth-banded source, the wake gains
+  1,304.847 J and the reaction takes 1,304.847 J (2e-12 J apart); the same test closes under a world gravity of
+  3.72 m/s². The option stays off by default, and the sea-patch path keeps its pressure, an accepted difference
+  with its reasons in [limits](limits.md#hull-wake-reaction-sea-12-sea-04).
 
 ### Fixed 2026-11-27: reindexing hull triangles reversed wet section segments (KB-LOADS-STRIPWINDING)
 

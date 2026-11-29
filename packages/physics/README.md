@@ -4727,7 +4727,7 @@ draft. Short waves weaken with depth, so on that path a free hull is charged mor
 the two match, give the wake option a `reaction` with the receiving wake's grid (`cells`, `cellSize`, `centre`,
 `depth`, as in its `WakeParams`) and leave that wake out of the sea's `patches`. The hull then takes the wake's push
 as the exact reverse of its own source rows: at the velocities the rows were made from, the hull loses what the wake
-gains, to rounding. It covers forward motion through the water and heave. `hull.wakeReaction(row)` returns the last
+gains, to rounding. It covers forward motion through the water, heave, roll and pitch. `hull.wakeReaction(row)` returns the last
 step's force and torque. The default stays the sea patch, which also carries sway, yaw and the waves of other
 sources. The reaction uses the world's gravity, as the wake does; give the sea and the wake the same density.
 
