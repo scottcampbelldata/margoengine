@@ -65,6 +65,7 @@ export interface GPULiquidOptions {
     seed?: number;
     paused?: boolean;
     profile?: 'fast' | 'accurate';
+    pressureSolver?: 'multigrid' | 'jacobi';
     pressureIterations?: number;
     pressureTolerance?: number;
     pointer?: LiquidPointer | null;
@@ -220,6 +221,7 @@ export interface LiquidStats {
     capacity: number;
     debugDraws: number;
     pressureIterations: number;
+    pressureWork: number;
     pressureResidual: number;
 }
 
@@ -384,6 +386,7 @@ export interface ResolvedLiquidParams {
     mixing: number;
     maxSubstep: number;
     profile: 'fast' | 'accurate';
+    pressureSolver: 'multigrid' | 'jacobi';
     pressureIterations: number;
     pressureTolerance: number;
     maxSubsteps: number;
@@ -434,6 +437,8 @@ export function createLiquidState(params: ResolvedLiquidParams): LiquidState;
 export function emitterPoint(e: ResolvedEmitter, slot: number, k: number, n: number, dt: number, out: number[]): void;
 
 export function inDrain(d: ResolvedDrain, x: ArrayLike<number>): boolean;
+
+export function liquidSolveWork(p: ResolvedLiquidParams): number;
 
 export function liquidStateHash(particles: Float32Array): string;
 

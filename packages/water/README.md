@@ -1132,14 +1132,16 @@ debug view through `setPointer`, `setColliders` and `setDebug`):
 - `profile` `'fast'`: the liquid is weakly compressible (the Tait equation, about g d / c² of compression at depth d),
   explicit, with substeps 0.4 * cell / speedOfSound long. `'accurate'`: incompressible. The velocity lives on a
   staggered grid (each component on the faces across its axis), and each substep the faces' flow is projected to zero
-  divergence (Chorin's projection, one pressure a cell) by Jacobi-preconditioned conjugate gradients on the GPU,
-  `pressureIterations` at most (default 128) until the residual falls to `pressureTolerance` of its start (default
-  1e-4); a cell packed above rest density is pushed apart, and the free surface is placed by each face's own share of
+  divergence (Chorin's projection, one pressure a cell) by conjugate gradients on the GPU, preconditioned by a
+  multigrid V-cycle (`pressureSolver: 'multigrid'`, the default: about 8 iterations whatever the grid) or by the
+  diagonal (`'jacobi'`: iterations grow with the cells across the liquid), `pressureIterations` at most (default 32
+  and 128) until the residual falls to `pressureTolerance` of its start (default 1e-4); a cell packed above rest density is pushed apart, and the free surface is placed by each face's own share of
   liquid (the ghost fluid method), so the pressure moves every face at the surface and the liquid keeps its momentum
   there. Its substeps are 0.5 * cell / sqrt(2 |g| H) long (H the container's height along gravity), so it takes fewer
   substeps than the fast profile and more work in each: `stats.pressureIterations` counts the last solve's iterations
-  (a work count, 30 to 65 a substep in the tests' dam breaks and falling columns) and `stats.pressureResidual` the
-  residual it left over its first. It reads its pressure
+  (7 to 9 a substep with the multigrid in the tests' dam breaks and falling columns, 30 to 109 with Jacobi),
+  `stats.pressureWork` its work in applications of the operator on the grid's cells (about 4.2 a multigrid iteration,
+  1 a Jacobi one) and `stats.pressureResidual` the residual it left over its first. It reads its pressure
   from the solve, so `speedOfSound` is the fast profile's only; everything else (colliders and their forces, links,
   surface tension, adhesion, several liquids, emitters and drains, the debug view) works the same in both.
 - `speedOfSound` default 2 * sqrt(|g| * box height) m/s (fast profile): higher is stiffer (less compression) and takes

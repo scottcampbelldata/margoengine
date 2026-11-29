@@ -8507,12 +8507,20 @@ each) on a grid of at most 4,194,304 nodes (32 B each, 16 B more with surface te
 - Two profiles. `'accurate'` is incompressible to its solve's tolerance. Since 2026-11-28 its velocity lives on a
   staggered grid (each component on the faces across its axis, the particles' B-spline APIC transfers going to each
   component's own faces), and each substep one pressure a cell makes the faces' flow divergence-free by
-  Jacobi-preconditioned conjugate gradients from zero, at most `pressureIterations` (128) to a residual of
-  `pressureTolerance` (1e-4) of the first; a solve that hits the cap leaves the rest of its divergence
-  (`stats.pressureResidual`). The operator is the seven-point Laplacian with a weight a face and has no null mode but
-  the constant: a column falling round a sphere in a 0.8 m tank (32,768 particles, about 26 cells a side) converges in
-  65 iterations on the GPU, where the node-and-cell pair it replaced stopped at the cap with 6.4e-4 of its divergence
-  left (a multigrid preconditioner is not built; KB-LIQUID-MGPCG1). The free surface is the ghost fluid method's with
+  preconditioned conjugate gradients from zero, at most `pressureIterations` to a residual of `pressureTolerance`
+  (1e-4) of the first in the norm of the operator's diagonal; a solve that hits the cap leaves the rest of its
+  divergence (`stats.pressureResidual`). The operator is the seven-point Laplacian with a weight a face and has no
+  null mode but the constant. The preconditioner (`pressureSolver`) is a multigrid V-cycle by default (McAdams et al.
+  2010's scheme with red-black Gauss-Seidel sweeps and coarse operators taken from the fine one; cap 32 iterations) or
+  the diagonal (`'jacobi'`, cap 128): a column falling round a sphere in a 0.8 m tank (32,768 particles, 25 cells a
+  side) converges in 7 multigrid iterations on the GPU, 29.9 applications of the operator on the grid's cells
+  (`stats.pressureWork`), against 65 with Jacobi, where the node-and-cell pair it replaced stopped at the cap of 128
+  with 6.4e-4 of its divergence left (KB-LIQUID-MGPCG1); on the twin the multigrid takes 8 to 9 iterations from 19 to
+  82 cells a side where Jacobi takes 61 to 109. The work count is of cells visited, not of time: a multigrid
+  iteration is 4 levels + 5 dispatches (about 25) against Jacobi's 4, most of them on the small coarse levels, so on a
+  small grid, where a dispatch costs more than its cells, the multigrid's wall time can be the longer one (not
+  measured; the speed phase), and under about 16 cells a side its work count is the higher one too (6 iterations, 25
+  applications, against Jacobi's 20 at 13 cells a side). The multigrid holds 48 B more a cell and a seventh as much again for its coarser levels. The free surface is the ghost fluid method's with
   a face's own mass as its liquid share: a cell is solved when all six of its faces hold liquid (16 / 65,536 of a
   particle or more) or are closed, a cell with an open empty face is air at zero pressure, and a face moves by rest
   density over its own density times the pressure difference. So the surface is placed by the particles' B-spline
@@ -8532,8 +8540,10 @@ each) on a grid of at most 4,194,304 nodes (32 B each, 16 B more with surface te
   GPU's step matches the twin's to 1.8e-7 m and 8.1e-6 m/s over a frame of 32,768 particles and their floor's force to
   0.0001% (`gpu-liquid-check.mjs`), and the WebGL2 layer runs the twin itself. The cells' density correction (half a
   cell's excess a substep, two-sided where no neighbour is under half rest density, none in a cell whose centre a
-  collider covers) keeps the volume. Each substep costs 5 + 4 * pressureIterations dispatches more than the fast
-  profile's five (the ones past convergence have no workgroups); speed is measured in the speed phase.
+  collider covers) keeps the volume. Each substep costs 5 + levels + (4 levels + 5) * pressureIterations dispatches
+  more than the fast profile's five with the multigrid (its levels halve the cells a side down to 2, 8 at most), 5 + 4
+  * pressureIterations with Jacobi (the ones past convergence have no workgroups); speed is measured in the speed
+  phase.
 - Walls (`walls`, default `'smooth'`): a smooth wall is no-slip under the liquid's own `viscosity`, by Launder and
   Spalding's (1974) wall function (the viscous sublayer below y+ = 11.2, the smooth-wall log law, kappa = 0.4187 and
   E = 9.793, above it) read from the speed of the grid's node on the wall at the B-spline weights' mean (13/32 cell,

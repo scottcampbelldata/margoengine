@@ -129,10 +129,16 @@ try {
     );
   }
   assert.equal(r.accHashes[1], r.accHashes[0], 'the accurate profile repeats its bits');
-  // The solve converged inside its 128 iterations, to its tolerance of 1e-4 (the staggered grid's operator has no null
-  // mode beside the constant; on the old node-and-cell pair this scene stopped at the cap with 6.4e-4 left).
-  assert.ok(r.accIterations >= 1 && r.accIterations < 128, `pressure iterations ${r.accIterations}`);
+  // The solve converged inside its cap, to its tolerance of 1e-4: with the multigrid preconditioner (the default) in
+  // about nine iterations, and with Jacobi (the staggered grid's operator has no null mode beside the constant; on the
+  // old node-and-cell pair this scene stopped at 128 iterations with 6.4e-4 left) in more work: the multigrid lands only
+  // while its work count, in applications of the operator on the grid's cells, beats Jacobi's at the same residual.
+  assert.ok(r.accIterations >= 1 && r.accIterations < 32, `pressure iterations ${r.accIterations}`);
   assert.ok(r.accResidual <= 1e-4, `the pressure solve's residual ${r.accResidual} of its start`);
+  if (r.compat) assert.equal(r.jacGap, 0);
+  else assert.ok(r.jacGap < 1e-4, `Jacobi solver: worst position gap ${r.jacGap}`);
+  assert.ok(r.jacIterations >= 1 && r.jacIterations < 128, `Jacobi iterations ${r.jacIterations}`);
+  if (!r.compat) assert.ok(r.accWork < r.jacWork, `multigrid work ${r.accWork} against Jacobi's ${r.jacWork}`);
   console.log(
     `ok gpu liquid (${r.stats.backend}): ${r.count} particles, ${r.stats.nodes} nodes, hash ${r.hashes[0]}, ` +
       `twin gap ${r.worstPos.toExponential(2)} m, force ${r.gpuForceY?.toFixed(3)} N, lifts ${r.lifts.map((x) => x.toFixed(2))} N, ` +

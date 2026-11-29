@@ -276,11 +276,21 @@ export interface GPULiquidOptions {
    * over the flow's speed). Default `'fast'`.
    */
   profile?: 'fast' | 'accurate';
-  /** Most conjugate gradient iterations of the accurate profile's pressure solve a substep, integer 1..4096. Default 128. */
+  /**
+   * The accurate profile's pressure solve: conjugate gradients preconditioned by `'multigrid'` (one V-cycle an
+   * iteration: McAdams, Sifakis and Teran 2010, with red-black Gauss-Seidel smoothing; about nine iterations whatever
+   * the grid) or by `'jacobi'` (the diagonal; its iterations grow with the cells across the liquid). Default
+   * `'multigrid'`.
+   */
+  pressureSolver?: 'multigrid' | 'jacobi';
+  /**
+   * Most conjugate gradient iterations of the accurate profile's pressure solve a substep, integer 1..4096. Default 32
+   * with the multigrid, 128 with Jacobi.
+   */
   pressureIterations?: number;
   /**
-   * The accurate profile's pressure solve stops once its preconditioned residual is this share of its first, 1e-8 to
-   * 0.1. Default 1e-4.
+   * The accurate profile's pressure solve stops once its residual, in the norm of the operator's diagonal (the sum of
+   * r^2 / diagonal over the cells, whichever the preconditioner), is this share of its first, 1e-8 to 0.1. Default 1e-4.
    */
   pressureTolerance?: number;
   /** The pointer, or null for none. Default null. */
@@ -374,6 +384,7 @@ export interface ResolvedLiquidParams {
   /** Longest substep in seconds: LIQUID_CFL * h / c (fast) or LIQUID_FLOW_CFL * h / sqrt(2 |g| H) (accurate). */
   maxSubstep: number;
   profile: 'fast' | 'accurate';
+  pressureSolver: 'multigrid' | 'jacobi';
   pressureIterations: number;
   pressureTolerance: number;
   maxSubsteps: number;
@@ -425,7 +436,7 @@ export interface LiquidState {
   pressure: Float64Array;
   /** Conjugate gradient iterations of the last substep's pressure solve (accurate profile). */
   iterations: number;
-  /** Its preconditioned residual at the end over its first, sqrt(r z / r0 z0); 0 when there was nothing to solve. */
+  /** Its residual at the end over its first, in the diagonal's norm; 0 when there was nothing to solve. */
   residual: number;
 }
 
@@ -483,7 +494,13 @@ export interface LiquidStats {
    */
   pressureIterations: number;
   /**
-   * Its preconditioned residual at the end over its first (the divergence it leaves, relative), as of the same read:
+   * The work of that solve in applications of its operator on the grid's cells: its iterations times
+   * {@link liquidSolveWork}, which is 1 with Jacobi and about 4.2 with the multigrid (the V-cycle's sweeps, residual
+   * and transfers on every level, and the step's own application).
+   */
+  pressureWork: number;
+  /**
+   * Its residual at the end over its first in the diagonal's norm (the divergence it leaves, relative), as of the same read:
    * at most `pressureTolerance` unless the solve reached `pressureIterations`.
    */
   pressureResidual: number;
@@ -614,7 +631,17 @@ export function resolveLiquidParams(options: GPULiquidOptions = {}, fixedCount?:
       : 0;
   const flowSpeed = Math.max(0.25, Math.sqrt(2 * g * fall));
   const maxSubstep = profile === 'fast' ? (LIQUID_CFL * h) / speedOfSound : (LIQUID_FLOW_CFL * h) / flowSpeed;
-  const pressureIterations = num(options.pressureIterations, 128, 'pressureIterations', 1, 4096, true);
+  const pressureSolver = options.pressureSolver ?? 'multigrid';
+  if (pressureSolver !== 'multigrid' && pressureSolver !== 'jacobi')
+    throw liquidError(`GPULiquid pressureSolver must be 'multigrid' or 'jacobi', not ${String(pressureSolver)}`);
+  const pressureIterations = num(
+    options.pressureIterations,
+    pressureSolver === 'multigrid' ? 32 : 128,
+    'pressureIterations',
+    1,
+    4096,
+    true,
+  );
   const pressureTolerance = num(options.pressureTolerance, 1e-4, 'pressureTolerance', 1e-8, 0.1);
   const viscosity = num(
     options.viscosity,
@@ -825,6 +852,7 @@ export function resolveLiquidParams(options: GPULiquidOptions = {}, fixedCount?:
     mixing,
     maxSubstep,
     profile,
+    pressureSolver,
     pressureIterations,
     pressureTolerance,
     maxSubsteps,
@@ -2479,27 +2507,56 @@ function macProject(state: LiquidState, p: ResolvedLiquidParams, dt: number, mac
         }
     return dq;
   };
-  let rz = 0;
-  for (let c = 0; c < cells; c++) if (kind[c] === 1) rz += r[c]! * r[c]! * inv[c]!;
-  const goal = p.pressureTolerance * p.pressureTolerance * rz;
-  const first = rz;
-  let beta = 0,
-    iterations = 0;
-  while (iterations < p.pressureIterations && rz > goal) {
-    for (let c = 0; c < cells; c++) d[c] = kind[c] === 1 ? r[c]! * inv[c]! + beta * d[c]! : 0;
+  // The multigrid's levels: the finest holds each solved cell's couplings to its solved neighbours.
+  let levels: MultigridLevel[] | undefined;
+  if (p.pressureSolver === 'multigrid') {
+    const off = new Float64Array(cells * 6);
+    for (let l = lo; l < lo + p.cells[2]; l++)
+      for (let j = lo; j < lo + p.cells[1]; j++)
+        for (let i = lo; i < lo + p.cells[0]; i++) {
+          const c = i + cx * (j + cy * l);
+          if (kind[c] !== 1) continue;
+          const n = i + nx * (j + ny * l);
+          for (let a = 0; a < 3; a++) {
+            const f0 = n * 3 + a,
+              f1 = (n + strides[a]!) * 3 + a;
+            if (kind[c - cstrides[a]!] === 1) off[c * 6 + 2 * a] = (1 - share[f0]!) * W[f0]! * ih2[a]!;
+            if (kind[c + cstrides[a]!] === 1) off[c * 6 + 2 * a + 1] = (1 - share[f1]!) * W[f1]! * ih2[a]!;
+          }
+        }
+    levels = multigridLevels(cdims, off, inv);
+  }
+  // Conjugate gradients on A x = rhs from zero, preconditioned by one V-cycle or by the diagonal; it stops by the
+  // diagonal's norm of the residual either way, so both preconditioners stop at the same answer.
+  const z = levels ? levels[0]!.x : new Float64Array(cells);
+  let norm = 0;
+  for (let c = 0; c < cells; c++) if (kind[c] === 1) norm += r[c]! * r[c]! * inv[c]!;
+  const goal = p.pressureTolerance * p.pressureTolerance * norm;
+  const first = norm;
+  let iterations = 0,
+    rzOld = 0;
+  while (iterations < p.pressureIterations && norm > goal) {
+    if (levels) {
+      levels[0]!.b.set(r);
+      multigridCycle(levels, 0);
+    } else for (let c = 0; c < cells; c++) z[c] = kind[c] === 1 ? r[c]! * inv[c]! : 0;
+    let rz = 0;
+    for (let c = 0; c < cells; c++) if (kind[c] === 1) rz += r[c]! * z[c]!;
+    const beta = rzOld > 0 ? rz / rzOld : 0;
+    for (let c = 0; c < cells; c++) d[c] = kind[c] === 1 ? z[c]! + beta * d[c]! : 0;
     const dq = matvec();
     const alpha = dq > 0 ? rz / dq : 0;
-    let next = 0;
+    norm = 0;
     for (let c = 0; c < cells; c++)
       if (kind[c] === 1) {
         x[c] = x[c]! + alpha * d[c]!;
         r[c] = r[c]! - alpha * q[c]!;
-        next += r[c]! * r[c]! * inv[c]!;
+        norm += r[c]! * r[c]! * inv[c]!;
       }
-    beta = rz > 0 ? next / rz : 0;
-    rz = next;
+    rzOld = rz;
     iterations++;
   }
+  const rz = norm;
   // The new velocity v* - W grad x on every face that borders a solved cell; the colliders' share as their impulse and
   // the walls' as theirs.
   const r3 = [0, 0, 0],
@@ -2556,4 +2613,159 @@ function macProject(state: LiquidState, p: ResolvedLiquidParams, dt: number, mac
   for (let c = 0; c < cells; c++) state.pressure[c] = kind[c] === 1 ? (x[c]! * p.density) / dt : 0;
   state.iterations = iterations;
   state.residual = first > 0 ? Math.sqrt(rz / first) : 0;
+}
+
+/** One level of the pressure solve's multigrid, on a grid of n cells a side (x fastest). */
+interface MultigridLevel {
+  n: readonly number[];
+  /** Per cell: its coupling to the solved neighbour below and above on each axis (0 for none). */
+  off: Float64Array;
+  /** Per cell: 1 / its diagonal, 0 where the cell is not solved. */
+  inv: Float64Array;
+  x: Float64Array;
+  b: Float64Array;
+}
+
+/**
+ * The fine-grid operator applications one V-cycle and its conjugate gradient step cost, for the work count: the cells
+ * of level l are 1 / 8^l of the finest's, each level but the last takes half a smoothing sweep on the way down (the
+ * first half starts from zero), its residual and a sweep on the way up, 2.5, the last 1.5, and each restriction with
+ * its prolongation is 16 taps a coarse cell against an application's 7; the step's own application of A is 1.
+ */
+export function liquidSolveWork(p: ResolvedLiquidParams): number {
+  if (p.profile !== 'accurate') return 0;
+  if (p.pressureSolver !== 'multigrid') return 1;
+  let n = [p.dims[0] - 1, p.dims[1] - 1, p.dims[2] - 1];
+  const fine = n[0]! * n[1]! * n[2]!;
+  let work = 1;
+  for (let l = 0; l < MULTIGRID_LEVELS; l++) {
+    const cells = n[0]! * n[1]! * n[2]!;
+    const last = l === MULTIGRID_LEVELS - 1 || Math.min(n[0]!, n[1]!, n[2]!) <= 2;
+    work += ((last ? 1.5 : 2.5) * cells) / fine;
+    if (last) break;
+    n = n.map((v) => (v + 1) >> 1);
+    work += ((16 / 7) * n[0]! * n[1]! * n[2]!) / fine;
+  }
+  return work;
+}
+
+/** Most levels of the pressure solve's multigrid. */
+export const MULTIGRID_LEVELS = 8;
+
+/** The cells a side of each level of the pressure solve's multigrid, the finest (the grid's cells) first. */
+export function multigridLevelDims(p: ResolvedLiquidParams): [number, number, number][] {
+  const dims: [number, number, number][] = [[p.dims[0] - 1, p.dims[1] - 1, p.dims[2] - 1]];
+  while (dims.length < MULTIGRID_LEVELS && Math.min(...dims.at(-1)!) > 2)
+    dims.push(dims.at(-1)!.map((v) => (v + 1) >> 1) as [number, number, number]);
+  return dims;
+}
+
+/**
+ * The levels of the pressure solve's multigrid from the finest's couplings and diagonal (McAdams, Sifakis and Teran
+ * 2010's geometric multigrid, with the coarse operators taken from the fine one so they carry the free surface's and
+ * the colliders' weights): each coarser level halves the cells a side until 2 or fewer are left on one, a coarse cell
+ * is solved when any of its eight children is, and its operator is half the piecewise-constant Galerkin one (the sum
+ * of the children's couplings that cross each of its faces, and of their diagonals less the couplings between them,
+ * over 16: over 8 for the mean that restricts the residual, and the half that corrects a constant prolongation's
+ * coarse operator for the Laplacian, Braess 1995).
+ */
+function multigridLevels(n: readonly number[], off: Float64Array, inv: Float64Array): MultigridLevel[] {
+  const make = (n: readonly number[], off: Float64Array, inv: Float64Array): MultigridLevel => ({
+    n,
+    off,
+    inv,
+    x: new Float64Array(inv.length),
+    b: new Float64Array(inv.length),
+  });
+  const levels = [make(n, off, inv)];
+  while (levels.length < MULTIGRID_LEVELS && Math.min(...levels.at(-1)!.n) > 2) {
+    const f = levels.at(-1)!;
+    const [f0, f1, f2] = f.n as [number, number, number];
+    const c = f.n.map((v) => (v + 1) >> 1) as [number, number, number];
+    const N = c[0] * c[1] * c[2];
+    const coarse = make(c, new Float64Array(N * 6), new Float64Array(N));
+    const diag = new Float64Array(N);
+    const idx = [0, 0, 0];
+    for (let k = 0, fm = 0; k < f2; k++)
+      for (let j = 0; j < f1; j++)
+        for (let i = 0; i < f0; i++, fm++) {
+          if (!(f.inv[fm]! > 0)) continue;
+          const m = (i >> 1) + c[0] * ((j >> 1) + c[1] * (k >> 1));
+          idx[0] = i;
+          idx[1] = j;
+          idx[2] = k;
+          diag[m] = diag[m]! + 1 / f.inv[fm]! / 16;
+          for (let a = 0; a < 3; a++)
+            for (let up = 0; up < 2; up++) {
+              const v = f.off[fm * 6 + 2 * a + up]!;
+              if (!v) continue;
+              // The neighbour lies in the same coarse cell when the child is the lower of its pair and looks up, or
+              // the upper and looks down.
+              if ((idx[a]! & 1) === (up ? 0 : 1)) diag[m] = diag[m]! - v / 16;
+              else coarse.off[m * 6 + 2 * a + up] = coarse.off[m * 6 + 2 * a + up]! + v / 16;
+            }
+        }
+    for (let m = 0; m < N; m++) coarse.inv[m] = diag[m]! > 0 ? 1 / diag[m]! : 0;
+    levels.push(coarse);
+  }
+  return levels;
+}
+
+/**
+ * One V-cycle on level l for its b, from zero, into its x: a red-black Gauss-Seidel sweep, the residual's mean over
+ * each coarse cell's children down to the next level, that level's cycle, its x added to the children, and the sweep
+ * again in the opposite colour order, so the cycle is a symmetric operator and may precondition conjugate gradients.
+ */
+function multigridCycle(levels: MultigridLevel[], l: number): void {
+  const L = levels[l]!;
+  const [n0, n1, n2] = L.n as [number, number, number];
+  const st = [1, n0, n0 * n1];
+  const { off, inv, x, b } = L;
+  const sweep = (colour: number, zero: boolean): void => {
+    for (let k = 0; k < n2; k++)
+      for (let j = 0; j < n1; j++)
+        for (let i = (j + k + colour) & 1; i < n0; i += 2) {
+          const m = i + n0 * (j + n1 * k);
+          if (!(inv[m]! > 0)) continue;
+          let sum = b[m]!;
+          if (!zero)
+            for (let a = 0; a < 3; a++) {
+              const v0 = off[m * 6 + 2 * a]!,
+                v1 = off[m * 6 + 2 * a + 1]!;
+              if (v0) sum += v0 * x[m - st[a]!]!;
+              if (v1) sum += v1 * x[m + st[a]!]!;
+            }
+          x[m] = sum * inv[m]!;
+        }
+  };
+  x.fill(0);
+  sweep(0, true);
+  sweep(1, false);
+  if (l + 1 < levels.length) {
+    const C = levels[l + 1]!;
+    const c0 = C.n[0]!,
+      c1 = C.n[1]!;
+    C.b.fill(0);
+    for (let k = 0, m = 0; k < n2; k++)
+      for (let j = 0; j < n1; j++)
+        for (let i = 0; i < n0; i++, m++) {
+          if (!(inv[m]! > 0)) continue;
+          let res = b[m]! - x[m]! / inv[m]!;
+          for (let a = 0; a < 3; a++) {
+            const v0 = off[m * 6 + 2 * a]!,
+              v1 = off[m * 6 + 2 * a + 1]!;
+            if (v0) res += v0 * x[m - st[a]!]!;
+            if (v1) res += v1 * x[m + st[a]!]!;
+          }
+          const cm = (i >> 1) + c0 * ((j >> 1) + c1 * (k >> 1));
+          C.b[cm] = C.b[cm]! + res / 8;
+        }
+    multigridCycle(levels, l + 1);
+    for (let k = 0, m = 0; k < n2; k++)
+      for (let j = 0; j < n1; j++)
+        for (let i = 0; i < n0; i++, m++)
+          if (inv[m]! > 0) x[m] = x[m]! + C.x[(i >> 1) + c0 * ((j >> 1) + c1 * (k >> 1))]!;
+  }
+  sweep(1, false);
+  sweep(0, false);
 }

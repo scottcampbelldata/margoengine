@@ -343,6 +343,7 @@ window.check = async () => {
   const accGpu = (await acc.snapshot()).particles;
   const accIterations = acc.stats.pressureIterations;
   const accResidual = acc.stats.pressureResidual;
+  const accWork = acc.stats.pressureWork;
   const accForces = await acc.readForces();
   const accParams = resolveLiquidParams(acc.options, accCount);
   const accTwin = createLiquidState(accParams);
@@ -362,6 +363,19 @@ window.check = async () => {
   const accHashB = liquidStateHash((await acc.snapshot()).particles);
   const accDispatches = acc.stats.dispatches;
   acc.dispose();
+  // The same frame with the Jacobi preconditioner against its twin: its iterations and the two solvers' work counts.
+  const jac = GPULiquid.attach(engine, { ...accOptions, pressureSolver: 'jacobi' });
+  jac.step(1 / 60);
+  const jacGpu = (await jac.snapshot()).particles;
+  const jacIterations = jac.stats.pressureIterations;
+  const jacWork = jac.stats.pressureWork;
+  const jacParams = resolveLiquidParams(jac.options, accCount);
+  const jacTwin = createLiquidState(jacParams);
+  stepLiquidCPU(jacTwin, jacParams, 1 / 60);
+  let jacGap = 0;
+  for (let i = 0; i < accCount; i++)
+    for (let a = 0; a < 3; a++) jacGap = Math.max(jacGap, Math.abs(jacGpu[i * F + a] - jacTwin.particles[i * F + a]));
+  jac.dispose();
   engine.dispose();
 
   return {
@@ -420,6 +434,10 @@ window.check = async () => {
     accDispatches,
     accIterations,
     accResidual,
+    accWork,
+    jacIterations,
+    jacWork,
+    jacGap,
   };
 };
 window.ready = true;

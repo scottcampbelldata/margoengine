@@ -2337,33 +2337,28 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   Regression: `packages/water/test/gpu-liquid.test.js` ('accurate profile: a layer sliding with nothing to take its
   momentum keeps it to the rounding of its sums'), whose four-sigma bound is 5e-6 m/s.
 
-### Open: a multigrid preconditioner does more work than Jacobi in GPULiquid's accurate pressure solve (KB-LIQUID-MGPCG1, water)
+### Fixed 2026-11-28: a multigrid preconditioner did more work than Jacobi in GPULiquid's accurate pressure solve (KB-LIQUID-MGPCG1, water)
 
-- **Repro:** a geometric multigrid V-cycle as the conjugate gradients' preconditioner (McAdams, Sifakis and Teran 2010:
-  coarse cells liquid when any child is, air as zero pressure in restriction and prolongation, piecewise-constant
-  transfers, seven-point Galerkin-scaled coarse operators, damped Jacobi smoothing, the solve's own operator A smoothed
-  twice before and after the coarse correction), on the CPU twin, on the falling column of `gpu-liquid-check.html`
-  (32,768 particles, 0.8 m tank, 30 cells a side), to the default residual 1e-4: Jacobi takes 135 to 159 iterations a
-  substep, one application of A each; the multigrid 54 to 64, five applications of A each plus the coarse levels,
-  about 300 against 155 (1.9 times the work). At 45 cells a side (131,072 particles) Jacobi 66 to 111, multigrid 22 to
-  39 (180 against 110, 1.6 times). Variants: one smoothing step (85 to 92 iterations), three with the coarse correction
-  halved (87 to 1e-8), the coarse operators scaled by 0.5 or 0.25 (slower), McAdams' extra smoothing on the coarse
-  levels' interface cells (4 or 12 sweeps: 59 to 64, no change). None beats Jacobi's work at the same answer, so none
-  landed; the conjugate gradients stay Jacobi-preconditioned.
-- **Cause:** the trilinear-velocity, constant-pressure pair (Q1-P0) has whole families of exact null pressure modes,
-  not only the checkerboard: A's symbol, the sum over axes a of 4 sin^2(theta_a / 2) cos^2(theta_b / 2)
-  cos^2(theta_c / 2) / h^2, vanishes on the lines theta = (pi, any, pi) and its two turns and at (pi, pi, pi), so every
-  f(j) (-1)^(i+k) and its kin carries no velocity. At a free surface and the walls these become near-null modes with
-  a share of the right-hand side; a smoother cannot damp them (their eigenvalues are small) and a geometric coarse grid
-  cannot represent them (they oscillate cell to cell), so the conjugate gradients spend their iterations there whatever
-  the preconditioner. In a closed tank with no free surface the same multigrid converged to 3e-9 in 10 iterations. The
-  route is a pressure discretization without these modes (a staggered grid, as `physics/flip` has, or a stabilized
-  Q1-P0), which changes the answer, so it is the pressure pair's change, not the preconditioner's.
-- **2026-11-28:** the pressure pair is gone: the accurate profile's velocity is on a staggered grid (KB-LIQUID-SURFMOM1's
-  fix), whose operator is the seven-point Laplacian with no null mode but the constant. With Jacobi the falling column of
-  `gpu-liquid-check.html` now converges in 65 iterations on the GPU, where it stopped at the cap of 128 with 6.4e-4 of
-  its divergence left. The multigrid has not been measured on the staggered grid yet; this entry stays open until it
-  is.
+- **Repro:** a geometric multigrid V-cycle as the conjugate gradients' preconditioner (McAdams, Sifakis and Teran
+  2010) on the falling column of `gpu-liquid-check.html` (32,768 particles, 0.8 m tank), to the residual 1e-4: Jacobi
+  took 135 to 159 iterations a substep, the multigrid 54 to 64 at five applications of the operator each, 1.9 times
+  Jacobi's work (1.6 times at 45 cells a side). Five variants did no better, so nothing landed.
+- **Cause:** the pressure pair. With the velocity on the nodes and one pressure a cell (Q1-P0) the operator has whole
+  families of null pressure modes (its symbol vanishes on the lines theta = (pi, any, pi) and their turns), near-null
+  at a free surface, which no smoother damps and no coarse grid holds.
+- **Fix:** the staggered grid of KB-LIQUID-SURFMOM1's fix removes the modes (Jacobi alone fell from 135 to 159
+  iterations to 61 to 67 on that column), and the multigrid is built on it, on the GPU and the twin
+  (`pressureSolver`, default `'multigrid'`): one V-cycle an iteration with red-black Gauss-Seidel sweeps, the
+  residual's mean down and a constant prolongation up, and coarse operators taken from the fine one (half the
+  piecewise-constant Galerkin operator), so they carry the free surface's and the colliders' weights; a first try with
+  McAdams' rediscretized Laplacians and damped Jacobi sweeps took 21 to 36 iterations and 165 to 281 applications,
+  because the coarse grids did not know the surface's weights. Measured in applications of the operator on the grid's
+  cells (about 4.2 a multigrid iteration with its sweeps, residuals and transfers, 1 a Jacobi iteration), to the same
+  residual: the column at 25 cells a side, 8 to 9 iterations and 34 to 39 against Jacobi's 61 to 67; still water at 19
+  cells, 35 against 64; a dam break at 82 by 41 by 21 cells, 9 iterations and 38 against 109; on the GPU the column
+  takes 7 iterations and 29.9 against 65 and matches the twin to 1.8e-7 m. Regression:
+  `packages/water/test/gpu-liquid.test.js` ("accurate profile: the multigrid preconditioner reaches Jacobi's residual
+  in less work and gives the same liquid"), and `gpu-liquid-check.mjs` holds the GPU's work count under Jacobi's.
 
 ### Fixed 2026-11-28: a membrane balloon let go far above what its sheet holds tangled, flew off and lost its volume (KB-SOFT-MEMBRANESPIKE1, KB-SOFT-MEMBRANEDRIFT1, KB-SOFT-MEMBRANEIMPLODE1, physics soft kernel)
 

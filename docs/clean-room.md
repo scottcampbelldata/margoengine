@@ -15950,6 +15950,20 @@ compute shaders), and no companion code of any paper was opened.
   odd for the velocity across it). The wall function's sampling depths for a partly full face are derived in
   `wallFilmDepth` from the reflected spline's weight over a film on the wall; Launder and Spalding (1974, above) give
   the law. No companion code of any of them was read.
+- The accurate profile's multigrid preconditioner (2026-11-28, `pressureSolver`). A. McAdams, E. Sifakis and J. Teran,
+  [A Parallel Multigrid Poisson Solver for Fluids Simulation on Large Grids](https://doi.org/10.2312/SCA/SCA10/065-073)
+  (SCA 2010): one geometric V-cycle from zero as the conjugate gradients' preconditioner, kept symmetric by sweeping
+  down and up in opposite orders, a coarse cell solved when its children are; their coarse levels rediscretize the
+  Laplacian and smooth by damped Jacobi with extra sweeps at the boundary. Measured here before building, their coarse
+  operators took 21 to 36 iterations on the falling column, because this operator's faces carry weights (the free
+  surface's and the colliders') the coarse grids did not know. Dietrich Braess,
+  [Towards Algebraic Multigrid for Elliptic Problems of Second Order](https://doi.org/10.1007/BF02238488) (Computing
+  55, 1995): with a piecewise-constant prolongation the Galerkin coarse operator of a second-order problem is too
+  stiff by a factor near 2, and scaling it by one half restores the two-grid rate; that operator, half the sum of the
+  children's couplings, carries the weights to every level, and took 8 to 9 iterations. William L. Briggs, Van Emden
+  Henson and Steve F. McCormick, *A Multigrid Tutorial* (2nd ed., SIAM, 2000): red-black Gauss-Seidel, whose two half
+  sweeps each run in parallel and smooth the Laplacian about twice as well a sweep as damped Jacobi. Compared and
+  measured in applications of the operator on the grid's cells; no companion code of any of them was read.
 - The dam-break checks (2026-11-27, `gpu-liquid-dambreak.test.js`). J. C. Martin and W. J. Moyce,
   [An Experimental Study of the Collapse of Liquid Columns on a Rigid Horizontal Plane](https://www.math.ntu.edu.tw/~shyue/orch08/benchmarks/lowmach/broken-dam/91519.pdf)
   (Phil. Trans. R. Soc. A 244, 1952): read from the scanned pages as images, every run of tables 1 to 3 (Z against

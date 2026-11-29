@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22246751,
+  "total": 22250016,
   "history": [
     {
       "date": "2026-10-24",
@@ -16284,6 +16284,12 @@
       "commit": "life-07-projector-transport",
       "reason": "LIFE-07 @margoengine/physics/projector starts at 2420 B gzip, ceiling 2676 B. Accepted reel state, clock and native packing share one optional entry. The numerical step is a separate 1635 B gzip lazy Wasm asset. Core and stage receive zero bytes.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "p13-multigrid",
+      "reason": "@margoengine/water/liquid 50,902 to 54,072 B gzip (both measured on this tree), ceiling 52,430 to 55,695 B: the accurate profile's pressure solve gains a multigrid preconditioner (KB-LIQUID-MGPCG1), ten WGSL passes and their CPU twin, which cuts the solve's work 1.7 to 2.9 times from 25 cells a side up. It is the default solver of profile: 'accurate', so a separate entry would make the default an import. Core and Stage are unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18004,7 +18010,7 @@
     "@margoengine/water/flow": 3158,
     "@margoengine/water/foam-surface": 2350,
     "@margoengine/water/ice": 13364,
-    "@margoengine/water/liquid": 52430,
+    "@margoengine/water/liquid": 55695,
     "@margoengine/water/query": 4677,
     "@margoengine/water/rain": 2757,
     "@margoengine/water/reflector": 3988,

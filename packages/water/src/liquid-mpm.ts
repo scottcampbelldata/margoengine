@@ -40,6 +40,16 @@ import {
   LIQUID_MAC_GRID_WGSL,
   LIQUID_MAC_P2G_WGSL,
   LIQUID_MAC_STRESS_WGSL,
+  LIQUID_MULTIGRID_ALPHA_WGSL,
+  LIQUID_MULTIGRID_BETA_WGSL,
+  LIQUID_MULTIGRID_CHECK_WGSL,
+  LIQUID_MULTIGRID_COARSEN_WGSL,
+  LIQUID_MULTIGRID_DOT_WGSL,
+  LIQUID_MULTIGRID_FINE_WGSL,
+  LIQUID_MULTIGRID_LOAD_WGSL,
+  LIQUID_MULTIGRID_MATVEC_WGSL,
+  LIQUID_MULTIGRID_RESTRICT_WGSL,
+  LIQUID_MULTIGRID_SMOOTH_WGSL,
   LIQUID_PROJECT_ALPHA_WGSL,
   LIQUID_PROJECT_BETA_WGSL,
   LIQUID_PROJECT_CELLS_WGSL,
@@ -58,6 +68,9 @@ import {
   LIQUID_FORCE_FIXED,
   LIQUID_VOLUME_RATE,
   liquidCells,
+  liquidSolveWork,
+  MULTIGRID_LEVELS,
+  multigridLevelDims,
   LIQUID_GAMMA,
   LIQUID_COLOR_OFFSET,
   LIQUID_GRID_STRIDE,
@@ -95,6 +108,7 @@ export {
   createLiquidState,
   LIQUID_PARTICLE_FLOATS,
   liquidStateHash,
+  liquidSolveWork,
   liquidSurfaceNormals,
   liquidSubsteps,
   MAX_GPU_LIQUID_NODES,
@@ -310,6 +324,26 @@ export class GPULiquid implements EnginePlugin {
       | 'g2p',
       Pass
     >;
+    /**
+     * The multigrid preconditioner (made when `pressureSolver` is `'multigrid'`): every level's records in one buffer,
+     * the levels' uniforms, and its passes, per level where a pass works on one.
+     */
+    multigrid?: {
+      levels: number;
+      buffer: GPUBuffer;
+      uniform: GPUBuffer;
+      fine: Pass;
+      load: Pass;
+      dot: Pass;
+      beta: Pass;
+      matvec: Pass;
+      alpha: Pass;
+      check: Pass;
+      coarsen: Pass[];
+      restrict: Pass[];
+      /** Per level: the sweep over the black cells, the same after the coarser level's correction, and over the red. */
+      smooth: [Pass, Pass, Pass][];
+    };
   };
   private debugPipelines = new Map<string, [GPURenderPipeline, GPUBindGroup, GPURenderPipeline]>();
   private lineGroups = new Map<GPURenderPipeline, GPUBindGroup>();
@@ -356,6 +390,7 @@ export class GPULiquid implements EnginePlugin {
       capacity: this.capacity,
       pressureIterations: 0,
       pressureResidual: 0,
+      pressureWork: 0,
     };
   }
 
@@ -602,6 +637,7 @@ export class GPULiquid implements EnginePlugin {
         const [rz, , , goal, iterations] = new Float32Array(range, bytes + 16, 8);
         const first = goal! / this.params.pressureTolerance ** 2;
         this.stats.pressureIterations = iterations!;
+        this.stats.pressureWork = iterations! * liquidSolveWork(this.params);
         this.stats.pressureResidual = first > 0 ? Math.sqrt(rz! / first) : 0;
       }
       return { count: this.capacity, live, steps, emission, particles: new Float32Array(range.slice(0, bytes)) };
@@ -1072,6 +1108,7 @@ export class GPULiquid implements EnginePlugin {
     }
     const proj = p.profile === 'accurate' ? this.projection(device, p, h) : undefined;
     const cellGroups = Math.ceil(liquidCells(p) / 256);
+    const levelCells = multigridLevelDims(p).map((d) => d[0] * d[1] * d[2]);
     for (let s = 0; s < n; s++) {
       if (!proj) {
         run(rt.clear, nodeGroups);
@@ -1100,11 +1137,39 @@ export class GPULiquid implements EnginePlugin {
         pass.setBindGroup(0, group);
         pass.dispatchWorkgroupsIndirect(proj.args, offset);
       };
+      const mg = p.pressureSolver === 'multigrid' ? proj.multigrid! : undefined;
+      if (mg) {
+        // The multigrid's levels for this substep's cells: the finest from the faces, each coarser one from the one before.
+        run(mg.fine, cellGroups);
+        mg.coarsen.forEach((pass, l) => run(pass, Math.ceil(levelCells[l + 1]! / 256)));
+      }
       for (let k = 0; k < p.pressureIterations; k++) {
-        indirect(ps.matvec, 0);
-        indirect(ps.alpha, 12);
+        if (!mg) {
+          indirect(ps.matvec, 0);
+          indirect(ps.alpha, 12);
+          indirect(ps.update, 0);
+          run(ps.beta, 1);
+          continue;
+        }
+        // One V-cycle on the residual (level l's passes are sized by args at 12 * (1 + l) bytes), then the step.
+        const last = mg.levels - 1;
+        indirect(mg.load, 0);
+        for (let l = 0; l < last; l++) {
+          indirect(mg.smooth[l]![0], l ? 12 * (1 + l) : 0);
+          indirect(mg.restrict[l]!, 12 * (2 + l));
+        }
+        indirect(mg.smooth[last]![0], last ? 12 * (1 + last) : 0);
+        indirect(mg.smooth[last]![2], last ? 12 * (1 + last) : 0);
+        for (let l = last - 1; l >= 0; l--) {
+          indirect(mg.smooth[l]![1], l ? 12 * (1 + l) : 0);
+          indirect(mg.smooth[l]![2], l ? 12 * (1 + l) : 0);
+        }
+        indirect(mg.dot, 0);
+        indirect(mg.beta, 12);
+        indirect(mg.matvec, 0);
+        indirect(mg.alpha, 12);
         indirect(ps.update, 0);
-        run(ps.beta, 1);
+        run(mg.check, 1);
       }
       run(ps.final, nodeGroups);
       run(ps.g2p, particleGroups);
@@ -1121,7 +1186,12 @@ export class GPULiquid implements EnginePlugin {
     if (drains)
       encoder.copyBufferToBuffer(this.scratchBuf!, 0, this.particleBuf!, 0, this.capacity * LIQUID_PARTICLE_FLOATS * 4);
     this.stats.steps += n;
-    this.stats.dispatches = ((tension ? 6 : 5) + (proj ? 5 + 4 * p.pressureIterations : 0)) * n + extra;
+    const levels = levelCells.length;
+    const solve =
+      proj && p.pressureSolver === 'multigrid'
+        ? levels + (4 * levels + 5) * p.pressureIterations
+        : 4 * p.pressureIterations;
+    this.stats.dispatches = ((tension ? 6 : 5) + (proj ? 5 + solve : 0)) * n + extra;
     this.forceTime += n * h;
   }
 
@@ -1139,7 +1209,7 @@ export class GPULiquid implements EnginePlugin {
         faces: this.buffer(device, p.nodes * 64, STORAGE),
         cells: this.buffer(device, cells * 48, STORAGE),
         solve: this.buffer(device, (8 + Math.ceil(cells / 256)) * 4, STORAGE | GPUBufferUsage.COPY_SRC),
-        args: this.buffer(device, 24, STORAGE | GPUBufferUsage.INDIRECT),
+        args: this.buffer(device, 12 * (1 + MULTIGRID_LEVELS), STORAGE | GPUBufferUsage.INDIRECT),
         uniform: this.buffer(device, 16, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST),
       };
     if (!pr.passes) {
@@ -1176,6 +1246,63 @@ export class GPULiquid implements EnginePlugin {
         beta: bound(LIQUID_PROJECT_BETA_WGSL, [sim, solve, args], true),
         final: bound(LIQUID_PROJECT_FINAL_WGSL, [sim, grid, faces, cellBuf, forces]),
         g2p: bound(LIQUID_MAC_G2P_WGSL, [sim, particles, grid, forces, sdf, tally]),
+      };
+    }
+    if (p.pressureSolver === 'multigrid' && !pr.multigrid) {
+      const sim = this.simUniform!;
+      const dims = multigridLevelDims(p);
+      const first: number[] = [];
+      let total = 0;
+      for (const d of dims) {
+        first.push(total);
+        total += d[0] * d[1] * d[2];
+      }
+      const buffer = this.buffer(device, total * 48, STORAGE);
+      // Per level three uniforms 256 bytes apart: the black sweep, the black sweep after the coarser level's correction
+      // and the red sweep; the first also serves the level's coarsening and restriction.
+      const data = new Uint32Array(dims.length * 3 * 64);
+      dims.forEach((d, l) => {
+        const next = dims[l + 1] ?? [0, 0, 0];
+        for (let v = 0; v < 3; v++)
+          data.set(
+            [...d, first[l]!, ...next, first[l + 1] ?? 0, v === 2 ? 0 : 1, v === 1 ? 1 : 0, 0, 0],
+            (l * 3 + v) * 64,
+          );
+      });
+      const uniform = this.buffer(device, data.byteLength, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
+      device.queue.writeBuffer(uniform, 0, data);
+      const { faces, cells: cellBuf, solve, args } = pr;
+      const module = (code: string) =>
+        device.createComputePipeline({
+          layout: 'auto',
+          compute: { module: device.createShaderModule({ code }), entryPoint: 'main' },
+        });
+      const bound = (pipeline: GPUComputePipeline, buffers: GPUBuffer[], slot?: number, withUniform = false): Pass => {
+        const entries: GPUBindGroupEntry[] = buffers.map((b, binding) => ({ binding, resource: { buffer: b } }));
+        if (slot !== undefined)
+          entries.splice(0, 1, { binding: 6, resource: { buffer: uniform, offset: slot * 256, size: 48 } });
+        if (withUniform) entries.push({ binding: 7, resource: { buffer: pr.uniform } });
+        return [pipeline, device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries })];
+      };
+      const smooth = module(LIQUID_MULTIGRID_SMOOTH_WGSL),
+        coarsen = module(LIQUID_MULTIGRID_COARSEN_WGSL),
+        restrict = module(LIQUID_MULTIGRID_RESTRICT_WGSL);
+      // The level passes bind no simulation uniform: the level's uniform takes the first entry's place.
+      const between = dims.slice(1).map((_, l) => l);
+      pr.multigrid = {
+        levels: dims.length,
+        buffer,
+        uniform,
+        fine: bound(module(LIQUID_MULTIGRID_FINE_WGSL), [sim, buffer, faces, cellBuf]),
+        load: bound(module(LIQUID_MULTIGRID_LOAD_WGSL), [sim, buffer, cellBuf]),
+        dot: bound(module(LIQUID_MULTIGRID_DOT_WGSL), [sim, buffer, cellBuf, solve]),
+        beta: bound(module(LIQUID_MULTIGRID_BETA_WGSL), [sim, solve]),
+        matvec: bound(module(LIQUID_MULTIGRID_MATVEC_WGSL), [sim, faces, cellBuf, solve, buffer]),
+        alpha: bound(module(LIQUID_MULTIGRID_ALPHA_WGSL), [sim, solve]),
+        check: bound(module(LIQUID_MULTIGRID_CHECK_WGSL), [sim, solve, args], undefined, true),
+        coarsen: between.map((l) => bound(coarsen, [sim, buffer], l * 3)),
+        restrict: between.map((l) => bound(restrict, [sim, buffer], l * 3)),
+        smooth: dims.map((_, l) => [0, 1, 2].map((v) => bound(smooth, [sim, buffer], l * 3 + v)) as [Pass, Pass, Pass]),
       };
     }
     device.queue.writeBuffer(
@@ -1219,6 +1346,7 @@ export class GPULiquid implements EnginePlugin {
     this.stats.dispatches = 0;
     this.stats.live = state.live;
     this.stats.pressureIterations = state.iterations;
+    this.stats.pressureWork = state.iterations * liquidSolveWork(p);
     this.stats.pressureResidual = state.residual;
     this.forces = this.decodeForces((i) => state.impulses[i]!, 6, p.colliders.length, n * h);
     this.deliver(

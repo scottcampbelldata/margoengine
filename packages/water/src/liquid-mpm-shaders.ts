@@ -725,9 +725,10 @@ export const LIQUID_G2P_WGSL = g2p(false);
 // - cells: per cell three vec4f, (x, r, d, unused) of the conjugate gradient solve, (1 / diagonal, density over rest,
 //   type 0 none or solid, 1 solved, 2 air; flags: 1 under the liquid share of rest density, 2 covered by a collider)
 //   and (the new direction, A times it);
-// - solve: rz, alpha, beta, goal, iterations, done (1 once converged or at the cap), then the partial sums of each
-//   workgroup of 256 cells;
-// - args: the indirect dispatch sizes of the iteration passes (nodes, cells, one), zeroed once the solve converges.
+// - solve: the residual's norm (r^2 / diagonal summed), alpha, beta, goal, iterations, done (1 once converged or at
+//   the cap), the multigrid's r z, unused, then the partial sums of each workgroup of 256 cells;
+// - args: the indirect dispatch sizes of the iteration passes (cells, one, then each coarser level of the multigrid),
+//   zeroed once the solve converges.
 // Every sum is in a fixed order (a workgroup's tree, then one workgroup over the partials), so the solve repeats exactly.
 
 /** The staggered grid's shared functions: a component's face stencil and the mirror image of a face past a wall. */
@@ -1305,7 +1306,9 @@ fn partials(lid: u32) -> f32 {
   for (var k = lid; k < parts; k += 256u) { s += solve[8u + k]; }
   return groupSum(lid, s);
 }
-// The iteration passes' sizes: every cell, or nothing once the solve has converged.
+// The iteration passes' sizes: every cell, one workgroup, and every cell of each coarser level of the multigrid (a
+// level halves the cells a side of the one before while that one has more than 2 on every side, 8 levels at most), or
+// nothing once the solve has converged.
 fn setArgs(run: bool) {
   args[0] = select(0u, (cellCount() + 255u) / 256u, run);
   args[1] = 1u;
@@ -1313,6 +1316,14 @@ fn setArgs(run: bool) {
   args[3] = select(0u, 1u, run);
   args[4] = 1u;
   args[5] = 1u;
+  var n = cellDims();
+  for (var l = 1u; l < 8u; l++) {
+    if (min(n.x, min(n.y, n.z)) <= 2u) { break; }
+    n = (n + vec3u(1u)) >> vec3u(1u);
+    args[3u + 3u * l] = select(0u, (n.x * n.y * n.z + 255u) / 256u, run);
+    args[4u + 3u * l] = 1u;
+    args[5u + 3u * l] = 1u;
+  }
 }
 `;
 
@@ -1327,6 +1338,7 @@ fn main(@builtin(local_invocation_index) lid: u32) {
     solve[2] = 0.0;
     solve[3] = proj.x * rz;
     solve[4] = 0.0;
+    solve[6] = 0.0;
     let run = rz > solve[3] && proj.z > 0.0;
     solve[5] = select(1.0, 0.0, run);
     setArgs(run);
@@ -1481,6 +1493,279 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     }
   }
   grid[2u * node] = bitcast<vec4i>(vec4f(v, bitcast<vec4f>(grid[2u * node]).w));
+}
+`;
+
+// The pressure solve's multigrid preconditioner (the twin's multigridLevels and multigridCycle): every level in one
+// buffer, three vec4f a cell, (its couplings to the solved neighbours below and above along x and y), (those along z,
+// 1 / its diagonal or 0 where it is not solved, unused) and (x, b, unused, unused); level 0 is the cells' grid.
+
+/** The multigrid's shared declarations: the level a pass works on, from its uniform. */
+const MULTIGRID = /* wgsl */ `
+struct Level {
+  // cells a side of this level, its first cell in mg
+  n: vec4u,
+  // cells a side of the next coarser level, its first cell
+  m: vec4u,
+  // colour of the cells a sweep updates (the parity of i + j + k), 1 when the sweep adds the coarser level's x first
+  f: vec4u,
+}
+@group(0) @binding(6) var<uniform> level: Level;
+@group(0) @binding(1) var<storage, read_write> mg: array<vec4f>;
+fn levelCount() -> u32 { return level.n.x * level.n.y * level.n.z; }
+fn levelCoord(c: u32) -> vec3u { return vec3u(c % level.n.x, (c / level.n.x) % level.n.y, c / (level.n.x * level.n.y)); }
+// The first record of cell i of this level, and of cell i of the coarser one.
+fn fineAt(i: vec3u) -> u32 { return 3u * (level.n.w + i.x + level.n.x * (i.y + level.n.y * i.z)); }
+fn coarseAt(i: vec3u) -> u32 { return 3u * (level.m.w + i.x + level.m.x * (i.y + level.m.y * i.z)); }
+// The sum of a cell's couplings times its neighbours' x; a coupling is zero where there is no solved neighbour.
+fn neighbours(i: vec3u, base: u32, lift: bool) -> f32 {
+  let r0 = mg[base];
+  let r1 = mg[base + 1u];
+  var sum = 0.0;
+  if (r0.x != 0.0) { sum += r0.x * valueAt(i - vec3u(1u, 0u, 0u), lift); }
+  if (r0.y != 0.0) { sum += r0.y * valueAt(i + vec3u(1u, 0u, 0u), lift); }
+  if (r0.z != 0.0) { sum += r0.z * valueAt(i - vec3u(0u, 1u, 0u), lift); }
+  if (r0.w != 0.0) { sum += r0.w * valueAt(i + vec3u(0u, 1u, 0u), lift); }
+  if (r1.x != 0.0) { sum += r1.x * valueAt(i - vec3u(0u, 0u, 1u), lift); }
+  if (r1.y != 0.0) { sum += r1.y * valueAt(i + vec3u(0u, 0u, 1u), lift); }
+  return sum;
+}
+// x of cell i, with its coarse cell's x added when the coarser level's correction has not been added yet.
+fn valueAt(i: vec3u, lift: bool) -> f32 {
+  var v = mg[fineAt(i) + 2u].x;
+  if (lift) { v += mg[coarseAt(i >> vec3u(1u)) + 2u].x; }
+  return v;
+}
+`;
+
+/** Level 0 of the multigrid from the cells and faces: each solved cell's couplings to its solved neighbours. */
+export const LIQUID_MULTIGRID_FINE_WGSL = /* wgsl */ `${HEADER}${PROJECT}
+@group(0) @binding(1) var<storage, read_write> mg: array<vec4f>;
+@group(0) @binding(2) var<storage, read> faces: array<vec4f>;
+@group(0) @binding(3) var<storage, read> cells: array<vec4f>;
+${OPEN_W}
+fn solved(ci: vec3i) -> bool {
+  if (any(ci < vec3i(0)) || any(ci >= vec3i(cellDims()))) { return false; }
+  return cells[3u * cellAt(vec3u(ci)) + 1u].z == 1.0;
+}
+@compute @workgroup_size(256)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  let c = id.x;
+  if (c >= cellCount()) { return; }
+  let info = cells[3u * c + 1u];
+  var off = array<f32, 6>(0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+  var inv = 0.0;
+  if (info.z == 1.0) {
+    inv = info.x;
+    let ci = cellCoord(c);
+    let n0 = index3(ci);
+    let ih = sim.invCell.xyz;
+    for (var a = 0u; a < 3u; a++) {
+      var e = vec3u(0u);
+      e[a] = 1u;
+      if (solved(vec3i(ci) - vec3i(e))) { off[2u * a] = openW(n0, a) * ih[a] * ih[a]; }
+      if (solved(vec3i(ci + e))) { off[2u * a + 1u] = openW(index3(ci + e), a) * ih[a] * ih[a]; }
+    }
+  }
+  mg[3u * c] = vec4f(off[0], off[1], off[2], off[3]);
+  mg[3u * c + 1u] = vec4f(off[4], off[5], inv, 0.0);
+  mg[3u * c + 2u] = vec4f(0.0);
+}
+`;
+
+/**
+ * The next coarser level's operator from this one's: half the piecewise-constant Galerkin operator, the children's
+ * couplings that cross each coarse face and their diagonals less the couplings between them, summed over 16.
+ */
+export const LIQUID_MULTIGRID_COARSEN_WGSL = /* wgsl */ `${MULTIGRID}
+@compute @workgroup_size(256)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  let c = id.x;
+  if (c >= level.m.x * level.m.y * level.m.z) { return; }
+  let ci = vec3u(c % level.m.x, (c / level.m.x) % level.m.y, c / (level.m.x * level.m.y));
+  var off = array<f32, 6>(0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+  var diag = 0.0;
+  for (var k = 0u; k < 8u; k++) {
+    let o = vec3u(k & 1u, (k >> 1u) & 1u, (k >> 2u) & 1u);
+    let fi = 2u * ci + o;
+    if (any(fi >= level.n.xyz)) { continue; }
+    let base = fineAt(fi);
+    let r0 = mg[base];
+    let r1 = mg[base + 1u];
+    if (!(r1.z > 0.0)) { continue; }
+    diag += 1.0 / r1.z / 16.0;
+    let v = array<f32, 6>(r0.x, r0.y, r0.z, r0.w, r1.x, r1.y);
+    for (var a = 0u; a < 3u; a++) {
+      for (var up = 0u; up < 2u; up++) {
+        let w = v[2u * a + up] / 16.0;
+        // The neighbour is a sibling when the child is the lower of its pair and looks up, or the upper and looks down.
+        if (o[a] != up) { diag -= w; } else { off[2u * a + up] += w; }
+      }
+    }
+  }
+  var inv = 0.0;
+  if (diag > 0.0) { inv = 1.0 / diag; }
+  let base = 3u * (level.m.w + c);
+  mg[base] = vec4f(off[0], off[1], off[2], off[3]);
+  mg[base + 1u] = vec4f(off[4], off[5], inv, 0.0);
+  mg[base + 2u] = vec4f(0.0);
+}
+`;
+
+/** The start of a V-cycle: level 0's b is the residual, and its first half sweep from zero, x = b / diagonal on the red cells. */
+export const LIQUID_MULTIGRID_LOAD_WGSL = /* wgsl */ `${HEADER}${PROJECT}
+@group(0) @binding(1) var<storage, read_write> mg: array<vec4f>;
+@group(0) @binding(2) var<storage, read> cells: array<vec4f>;
+@compute @workgroup_size(256)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  let c = id.x;
+  if (c >= cellCount()) { return; }
+  let ci = cellCoord(c);
+  let inv = mg[3u * c + 1u].z;
+  var b = 0.0;
+  if (inv > 0.0) { b = cells[3u * c].y; }
+  var x = 0.0;
+  if (((ci.x + ci.y + ci.z) & 1u) == 0u) { x = b * inv; }
+  mg[3u * c + 2u] = vec4f(x, b, 0.0, 0.0);
+}
+`;
+
+/**
+ * Half a red-black Gauss-Seidel sweep on one level: every solved cell of the pass's colour takes
+ * (b + its couplings times its neighbours' x) / its diagonal. On the way up the neighbours' x first take their
+ * coarse cell's (the prolongation, which the cells of this colour need of their neighbours only).
+ */
+export const LIQUID_MULTIGRID_SMOOTH_WGSL = /* wgsl */ `${MULTIGRID}
+@compute @workgroup_size(256)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  let c = id.x;
+  if (c >= levelCount()) { return; }
+  let i = levelCoord(c);
+  if (((i.x + i.y + i.z) & 1u) != level.f.x) { return; }
+  let base = 3u * (level.n.w + c);
+  let inv = mg[base + 1u].z;
+  if (!(inv > 0.0)) { return; }
+  let b = mg[base + 2u].y;
+  mg[base + 2u] = vec4f((b + neighbours(i, base, level.f.y == 1u)) * inv, b, 0.0, 0.0);
+}
+`;
+
+/**
+ * Restriction: the next coarser level's b is the mean of its children's residuals b - A x, and its first half sweep
+ * from zero follows at once, x = b / diagonal on its red cells.
+ */
+export const LIQUID_MULTIGRID_RESTRICT_WGSL = /* wgsl */ `${MULTIGRID}
+@compute @workgroup_size(256)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  let c = id.x;
+  if (c >= level.m.x * level.m.y * level.m.z) { return; }
+  let ci = vec3u(c % level.m.x, (c / level.m.x) % level.m.y, c / (level.m.x * level.m.y));
+  var b = 0.0;
+  for (var k = 0u; k < 8u; k++) {
+    let fi = 2u * ci + vec3u(k & 1u, (k >> 1u) & 1u, (k >> 2u) & 1u);
+    if (any(fi >= level.n.xyz)) { continue; }
+    let base = fineAt(fi);
+    let inv = mg[base + 1u].z;
+    if (!(inv > 0.0)) { continue; }
+    let xb = mg[base + 2u];
+    b += (xb.y - xb.x / inv + neighbours(fi, base, false)) / 8.0;
+  }
+  let base = 3u * (level.m.w + c);
+  var x = 0.0;
+  if (((ci.x + ci.y + ci.z) & 1u) == 0u) { x = b * mg[base + 1u].z; }
+  mg[base + 2u] = vec4f(x, b, 0.0, 0.0);
+}
+`;
+
+/** r z of the preconditioned residual z, level 0's x: each workgroup's sum over its solved cells. */
+export const LIQUID_MULTIGRID_DOT_WGSL = /* wgsl */ `${HEADER}${PROJECT}${GROUP_SUM}
+@group(0) @binding(1) var<storage, read> mg: array<vec4f>;
+@group(0) @binding(2) var<storage, read> cells: array<vec4f>;
+@group(0) @binding(3) var<storage, read_write> solve: array<f32>;
+@compute @workgroup_size(256)
+fn main(@builtin(global_invocation_id) id: vec3u, @builtin(local_invocation_index) lid: u32, @builtin(workgroup_id) wg: vec3u) {
+  let c = id.x;
+  var rz = 0.0;
+  if (c < cellCount() && cells[3u * c + 1u].z == 1.0) { rz = cells[3u * c].y * mg[3u * c + 2u].x; }
+  let sum = groupSum(lid, rz);
+  if (lid == 0u) { solve[8u + wg.x] = sum; }
+}
+`;
+
+/** beta = r z over the last iteration's (0 at the first), and r z kept for alpha. */
+export const LIQUID_MULTIGRID_BETA_WGSL = /* wgsl */ `${HEADER}${PROJECT}${GROUP_SUM}${PARTIALS}
+@compute @workgroup_size(256)
+fn main(@builtin(local_invocation_index) lid: u32) {
+  let rz = partials(lid);
+  if (lid == 0u) {
+    solve[2] = select(0.0, rz / solve[6], solve[6] > 0.0);
+    solve[6] = rz;
+  }
+}
+`;
+
+/** The multigrid's matvec: as the Jacobi one's, with the direction d = z + beta d from level 0's x. */
+export const LIQUID_MULTIGRID_MATVEC_WGSL = /* wgsl */ `${HEADER}${PROJECT}${GROUP_SUM}
+@group(0) @binding(1) var<storage, read> faces: array<vec4f>;
+@group(0) @binding(2) var<storage, read_write> cells: array<vec4f>;
+@group(0) @binding(3) var<storage, read_write> solve: array<f32>;
+@group(0) @binding(4) var<storage, read> mg: array<vec4f>;
+${OPEN_W}
+// The direction of cell c, zero when it is not solved.
+fn direction(c: u32) -> f32 {
+  if (cells[3u * c + 1u].z != 1.0) { return 0.0; }
+  return mg[3u * c + 2u].x + solve[2] * cells[3u * c].z;
+}
+@compute @workgroup_size(256)
+fn main(@builtin(global_invocation_id) id: vec3u, @builtin(local_invocation_index) lid: u32, @builtin(workgroup_id) wg: vec3u) {
+  let c = id.x;
+  var dq = 0.0;
+  if (c < cellCount() && cells[3u * c + 1u].z == 1.0) {
+    let ci = cellCoord(c);
+    let n0 = index3(ci);
+    let ih = sim.invCell.xyz;
+    let d = direction(c);
+    var q = 0.0;
+    for (var a = 0u; a < 3u; a++) {
+      var e = vec3u(0u);
+      e[a] = 1u;
+      let w0 = openW(n0, a);
+      let w1 = openW(index3(ci + e), a);
+      q += (w0 * (d - direction(cellAt(ci - e))) + w1 * (d - direction(cellAt(ci + e)))) * ih[a] * ih[a];
+    }
+    cells[3u * c + 2u] = vec4f(d, q, 0.0, 0.0);
+    dq = d * q;
+  }
+  let sum = groupSum(lid, dq);
+  workgroupBarrier();
+  if (lid == 0u) { solve[8u + wg.x] = sum; }
+}
+`;
+
+/** alpha = r z / (d q), or 0 when d q is not positive. */
+export const LIQUID_MULTIGRID_ALPHA_WGSL = /* wgsl */ `${HEADER}${PROJECT}${GROUP_SUM}${PARTIALS}
+@compute @workgroup_size(256)
+fn main(@builtin(local_invocation_index) lid: u32) {
+  let dq = partials(lid);
+  if (lid == 0u) { solve[1] = select(0.0, solve[6] / dq, dq > 0.0); }
+}
+`;
+
+/**
+ * The end of a multigrid iteration: the residual's norm from the update pass's partial sums, one more iteration, and
+ * the iteration passes stop once the norm is at the goal or at the cap (it does nothing once the solve is done).
+ */
+export const LIQUID_MULTIGRID_CHECK_WGSL = /* wgsl */ `${HEADER}${PROJECT}${GROUP_SUM}${PARTIALS}
+@compute @workgroup_size(256)
+fn main(@builtin(local_invocation_index) lid: u32) {
+  let next = partials(lid);
+  if (lid == 0u && solve[5] == 0.0) {
+    solve[0] = next;
+    solve[4] += 1.0;
+    let run = next > solve[3] && solve[4] < proj.z;
+    solve[5] = select(1.0, 0.0, run);
+    setArgs(run);
+  }
 }
 `;
 

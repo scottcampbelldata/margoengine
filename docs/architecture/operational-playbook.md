@@ -11891,9 +11891,11 @@ update writes the node's f32 velocity bits over its integer sums in place. The a
 same substep on a staggered grid: each velocity component's mass and momentum scatter to its own faces (a second
 buffer of fixed-point face masses), a boundary pass turns the faces into records for the pressure solve (velocity,
 the weight rest density over the face's density, the colliders' share, the flow through the face), and the projection
-is four dispatches an iteration on the cells (the operator with the direction taken on the fly, alpha, the update,
-beta), dispatched indirectly so they cost nothing once it has converged; its sums run in a fixed tree, so the solve
-repeats bit for bit. The WebGL2 backend has no compute, so the CPU
+is conjugate gradients on the cells, dispatched indirectly so its passes cost nothing once it has converged, its sums
+in a fixed tree so the solve repeats bit for bit. Its preconditioner is a multigrid V-cycle (every level in one
+buffer, a red-black Gauss-Seidel half sweep a dispatch, the coarser level's correction read by the sweep that follows
+it, coarse operators rebuilt from the fine one each substep), 4 levels + 5 dispatches an iteration, or the diagonal,
+4 dispatches. Evidence: the GPU's work count under Jacobi's and its liquid against the twin's, `gpu-liquid-check.mjs`. The WebGL2 backend has no compute, so the CPU
 twin runs the same passes and uploads the particles for the same surface draw. Evidence: the CPU twin's closed-form
 and conservation tests and the GPU-against-twin check on WebGPU and `--compat`
 (`packages/water/test/gpu-liquid-check.mjs`, Intel Arc 140V). Missing: a speed comparison with the three.js compute

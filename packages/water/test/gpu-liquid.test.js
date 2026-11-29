@@ -10,6 +10,7 @@ import {
   bakeLiquidMesh,
   colliderDistance,
   createLiquidState,
+  liquidSolveWork,
   liquidStateHash,
   resolveLiquidParams,
   stepLiquidCPU,
@@ -884,6 +885,56 @@ test('accurate profile: still water stays still at rest density with the hydrost
   assert.ok(checked >= 2, 'liquid cells down the column');
   assert.ok(s.iterations > 0 && s.iterations < p.pressureIterations, `the solve converges: ${s.iterations} iterations`);
   assert.ok(s.residual <= p.pressureTolerance, `to its tolerance: ${s.residual}`);
+});
+
+test("accurate profile: the multigrid preconditioner reaches Jacobi's residual in less work and gives the same liquid (KB-LIQUID-MGPCG1)", () => {
+  // A column falling on a floor collider round a sphere, 12 frames with each preconditioner. Both solves stop by the
+  // same norm of the residual (r^2 over the operator's diagonal), so their answers differ by the tolerance only. The
+  // work is counted in applications of the operator on the grid's cells: 1 a Jacobi iteration, liquidSolveWork a
+  // multigrid one (its V-cycle's sweeps, residuals and transfers on every level, and the step's own application).
+  const run = (pressureSolver) => {
+    const p = resolveLiquidParams({
+      count: 8192,
+      seed: 7,
+      profile: 'accurate',
+      pressureSolver,
+      box: { min: [-0.4, 0, -0.4], max: [0.4, 0.8, 0.4] },
+      fill: { min: [-0.4, 0.1, -0.4], max: [0, 0.5, 0.4] },
+      colliders: [
+        { shape: 'box', position: [0, 0.05, 0], halfExtents: [0.5, 0.05, 0.5] },
+        { shape: 'sphere', position: [0.2, 0.25, 0], radius: 0.08 },
+      ],
+    });
+    const s = createLiquidState(p);
+    let work = 0,
+      worst = 0,
+      most = 0;
+    for (let k = 0; k < 12; k++) {
+      stepLiquidCPU(s, p, 1 / 60);
+      work += s.iterations * liquidSolveWork(p);
+      worst = Math.max(worst, s.residual);
+      most = Math.max(most, s.iterations);
+    }
+    return { p, s, work, worst, most };
+  };
+  const jacobi = run('jacobi'),
+    multigrid = run('multigrid');
+  assert.equal(liquidSolveWork(jacobi.p), 1);
+  assert.equal(resolveLiquidParams({ profile: 'accurate' }).pressureSolver, 'multigrid');
+  assert.equal(resolveLiquidParams({ profile: 'accurate' }).pressureIterations, 32);
+  assert.equal(resolveLiquidParams({ profile: 'accurate', pressureSolver: 'jacobi' }).pressureIterations, 128);
+  for (const r of [jacobi, multigrid]) {
+    assert.ok(r.worst <= r.p.pressureTolerance, `${r.p.pressureSolver}: residual ${r.worst}`);
+    assert.ok(r.most < r.p.pressureIterations, `${r.p.pressureSolver}: ${r.most} iterations, under its cap`);
+  }
+  assert.ok(multigrid.most <= 12, `the multigrid converges in ${multigrid.most} iterations at most`);
+  assert.ok(multigrid.work < jacobi.work, `multigrid work ${multigrid.work} against Jacobi's ${jacobi.work}`);
+  let gap = 0;
+  for (let i = 0; i < jacobi.s.live; i++)
+    for (let a = 0; a < 3; a++)
+      gap = Math.max(gap, Math.abs(jacobi.s.particles[i * F + a] - multigrid.s.particles[i * F + a]));
+  assert.ok(gap < 1e-4, `the two solvers' liquids ${gap} m apart after 12 frames`);
+  assert.throws(() => resolveLiquidParams({ pressureSolver: 'sor' }), { code: 'unsupported' });
 });
 
 test('accurate profile against fast: the same dam break keeps its volume where the Tait liquid compresses', () => {
