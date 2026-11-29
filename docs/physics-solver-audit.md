@@ -1195,6 +1195,18 @@ by 21, with damping and shear ruled out and 16 pieces or 40 sweeps not enough, a
 (docs/limits.md, "Cloth drape against measured fabrics"). Seen and not chased: on the exact solve a particle of the settled
 drape still moves at up to 1 m/s at 21 by 21 while the drape coefficient holds within 0.1.
 
+### SOFT-01 point 7: the GPU cloth's target shape (2026-11-29, Claude, laptop)
+
+`GPUCloth.setTargetShape(shape, {frequency})` and `cue({at, target})`: a fit pass (one workgroup, a fixed-order sum and a
+one-sided Jacobi decomposition for the rotation, no warm start) before each substep's integrate, which adds the pull; the
+Rust twin does the same on one thread. Checked on the CPU twin (`tests/gpu-cloth-direct.test.js`): the first pull against
+the CPU cloth's `targetPull` (1e-5, net force and torque under 1e-6), a free sheet taking a rolled shape with its centre of
+mass, momentum and spin kept, the same fall with and without a target, cues landing on their step, bit-equal repeats and
+restores, coded errors. Not run here (the per-piece rule of 2026-11-29 defers browser checks): the WGSL of the fit pass
+and of the changed integrate pass has not been compiled on a GPU; `check:wgsl` and `gpu-cloth-check.mjs` in the final pass
+are its first compile. Found on the way and recorded in docs/limits.md: the GPU cloth's float32 position corrections
+leave unbiased velocity noise, a millimetre of centre-of-mass wander over 4 s at 30 substeps.
+
 ### Notes on the open Claude rows (2026-11-26)
 
 Progress and research for the reopened rows above, for whoever builds the upgrade next.

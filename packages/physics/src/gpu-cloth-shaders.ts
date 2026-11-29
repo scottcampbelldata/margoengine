@@ -8,7 +8,8 @@
  * alpha0 the share of the frame done when the substep starts (pins and colliders move by it) and alpha1 the share done
  * when it ends; time the cloth time at its end, s (the wind's gusts); damp the velocity factor of a substep,
  * exp(-damping dt); dragK 1/2 rho Cd; thickness the distance kept from colliders, m; count the particles; compliance
- * stretch, shear and bend, m/N; tetherStretch 1 + the tethers' slack; sweeps the vertex-block sweeps a substep; seed
+ * stretch, shear and bend, m/N; tetherStretch 1 + the tethers' slack; sweeps the vertex-block sweeps a substep; pull the
+ * target shape's (2 pi frequency)^2, 1/s^2 (0 with no target); seed
  * the shift of the gusts' field the cloth's seed picks, m; gusts the placed gusts blowing this substep, two vec4f each
  * (centre and radius, then the velocity already scaled by the gust's rise and fall over its life).
  */
@@ -31,7 +32,7 @@ struct Sim {
   colliderCount: u32,
   tetherStretch: f32,
   sweeps: u32,
-  pad2: u32,
+  pull: f32,
   seed: vec3f,
   gustCount: u32,
   gusts: array<vec4f, 8>,
@@ -49,11 +50,14 @@ struct Sim {
  * colliders moved it. normals holds xyz the particle's unit normal from the last surface pass, w its third of its
  * triangles' rest area. windAt is the base wind varied by smooth gusts along and across it (windAt in
  * gpu-cloth-sim.ts). A pinned particle is skipped: the pin pass places it. The drag is a flat plate's on the air
- * through the face, 1/2 rho Cd A |u_n| u_n, capped so it cannot reverse u_n in a substep.
+ * through the face, 1/2 rho Cd A |u_n| u_n, capped so it cannot reverse u_n in a substep. With a target shape
+ * (sim.pull above 0) the particle is also drawn toward its point of the shape as CLOTH_TARGET_FIT_WGSL placed it.
  */
 export const CLOTH_INTEGRATE_WGSL = /* wgsl */ `${SIM}
 @group(1) @binding(0) var<storage, read_write> state: array<vec4f>;
 @group(1) @binding(1) var<storage, read> normals: array<vec4f>;
+@group(1) @binding(2) var<storage, read> shape: array<vec4f>;
+@group(1) @binding(3) var<storage, read> fit: array<vec4f>;
 
 fn windAt(at: vec3f, t: f32) -> vec3f {
   var placed = vec3f(0.0);
@@ -89,10 +93,138 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     v = v + nrm.xyz * (un * k);
   }
   v = v + sim.gravity * sim.dt;
+  if (sim.pull > 0.0) {
+    let q = shape[i].xyz;
+    let goal = ((fit[5].xyz - p.xyz) + fit[0].xyz) + (fit[1].xyz * q.x + fit[2].xyz * q.y + fit[3].xyz * q.z + fit[4].xyz);
+    v = v + goal * (sim.pull * sim.dt);
+  }
   let x = p.xyz + v * sim.dt;
   state[sim.count + i] = vec4f(v, 0.0);
   state[i] = vec4f(x, p.w);
   state[n2 + i] = vec4f(x, 0.0);
+}
+`;
+
+/**
+ * The target shape's fit, one workgroup of 64 (shape matching's goal, Mueller et al. 2005): thread t sums over the free
+ * particles t, t + 64, ... the mass, the mass-weighted offsets from particle 0 (so float32 keeps them far from the origin),
+ * the mass-weighted shape points and their outer products; a fixed tree joins the threads. Thread 0 then takes the rotation
+ * nearest the covariance A = sum m (x - c)(q - g)^T by a one-sided Jacobi singular value decomposition (Hestenes 1958):
+ * four sweeps turn A's columns pairwise until they are orthogonal (A V = U S), the two longest give two axes each side and
+ * their cross products the third, so the rotation is proper and a flat or mirrored shape is fitted as well as a solid one.
+ * fit takes the centre of mass from particle 0 and the mass, the rotation's three columns, minus the rotated shape
+ * centre, and where particle 0 was: particle i's goal is fit[5] + fit[0] + R shape[i] + fit[4], taken from the particle
+ * as (fit[5] - x) + ..., so the pull keeps float32's precision of the cloth's size, not of its distance from the origin.
+ * The pulls m pull (goal - x) then add to no force and no torque.
+ */
+export const CLOTH_TARGET_FIT_WGSL = /* wgsl */ `${SIM}
+@group(1) @binding(0) var<storage, read> state: array<vec4f>;
+@group(1) @binding(1) var<storage, read> shape: array<vec4f>;
+@group(1) @binding(2) var<storage, read_write> fit: array<vec4f>;
+var<workgroup> sums: array<f32, 1024>;
+
+fn across(u: vec3f) -> vec3f {
+  var axis = vec3f(1.0, 0.0, 0.0);
+  if (abs(u.x) >= 0.6) { axis = vec3f(0.0, 1.0, 0.0); }
+  return normalize(cross(axis, u));
+}
+
+@compute @workgroup_size(64)
+fn main(@builtin(local_invocation_id) lid: vec3u) {
+  let t = lid.x;
+  let first = state[0].xyz;
+  var s: array<f32, 16>;
+  for (var i = t; i < sim.count; i += 64u) {
+    let p = state[i];
+    if (p.w > 0.0) {
+      let m = 1.0 / p.w;
+      let d = m * (p.xyz - first);
+      let q = shape[i].xyz;
+      s[0] += m;
+      for (var r = 0u; r < 3u; r++) {
+        s[1u + r] += d[r];
+        s[4u + r] += m * q[r];
+        for (var c = 0u; c < 3u; c++) { s[7u + 3u * r + c] += d[r] * q[c]; }
+      }
+    }
+  }
+  for (var k = 0u; k < 16u; k++) { sums[t * 16u + k] = s[k]; }
+  workgroupBarrier();
+  for (var stride = 32u; stride > 0u; stride /= 2u) {
+    if (t < stride) {
+      for (var k = 0u; k < 16u; k++) { sums[t * 16u + k] += sums[(t + stride) * 16u + k]; }
+    }
+    workgroupBarrier();
+  }
+  if (t != 0u) { return; }
+  let mass = sums[0];
+  if (mass == 0.0) { return; }
+  let sd = vec3f(sums[1], sums[2], sums[3]);
+  let g = vec3f(sums[4], sums[5], sums[6]) / mass;
+  var a: array<vec3f, 3>;
+  var v: array<vec3f, 3>;
+  for (var c = 0u; c < 3u; c++) {
+    a[c] = vec3f(sums[7u + c], sums[10u + c], sums[13u + c]) - sd * g[c];
+    v[c] = vec3f(0.0);
+    v[c][c] = 1.0;
+  }
+  for (var sweep = 0u; sweep < 4u; sweep++) {
+    for (var p = 0u; p < 3u; p++) {
+      let q = (p + 1u) % 3u;
+      let al = dot(a[p], a[p]);
+      let be = dot(a[q], a[q]);
+      let ga = dot(a[p], a[q]);
+      if (abs(ga) > 1e-12 * sqrt(al * be)) {
+        let z = (be - al) / (2.0 * ga);
+        var tn = 1.0 / (abs(z) + sqrt(1.0 + z * z));
+        if (z < 0.0) { tn = -tn; }
+        let cs = inverseSqrt(1.0 + tn * tn);
+        let sn = cs * tn;
+        let ap = a[p];
+        a[p] = cs * ap - sn * a[q];
+        a[q] = sn * ap + cs * a[q];
+        let vp = v[p];
+        v[p] = cs * vp - sn * v[q];
+        v[q] = sn * vp + cs * v[q];
+      }
+    }
+  }
+  var least = 0u;
+  if (dot(a[1], a[1]) < dot(a[least], a[least])) { least = 1u; }
+  if (dot(a[2], a[2]) < dot(a[least], a[least])) { least = 2u; }
+  let i = (least + 1u) % 3u;
+  let j = (least + 2u) % 3u;
+  let ni = dot(a[i], a[i]);
+  let nj = dot(a[j], a[j]);
+  var u1 = vec3f(1.0, 0.0, 0.0);
+  var u2 = vec3f(0.0, 1.0, 0.0);
+  var vi = u1;
+  var vj = u2;
+  if (max(ni, nj) > 0.0) {
+    vi = v[i];
+    vj = v[j];
+    if (min(ni, nj) > 1e-10 * max(ni, nj)) {
+      u1 = normalize(a[i]);
+      u2 = normalize(a[j] - dot(a[j], u1) * u1);
+    } else if (ni >= nj) {
+      u1 = normalize(a[i]);
+      u2 = across(u1);
+    } else {
+      u2 = normalize(a[j]);
+      u1 = -across(u2);
+    }
+  }
+  let u3 = cross(u1, u2);
+  let v3 = cross(vi, vj);
+  var back = vec3f(0.0);
+  for (var c = 0u; c < 3u; c++) {
+    let column = u1 * vi[c] + u2 * vj[c] + u3 * v3[c];
+    fit[1u + c] = vec4f(column, 0.0);
+    back -= column * g[c];
+  }
+  fit[0] = vec4f(sd / mass, mass);
+  fit[4] = vec4f(back, 0.0);
+  fit[5] = vec4f(first, 0.0);
 }
 `;
 

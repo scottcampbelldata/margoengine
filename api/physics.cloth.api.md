@@ -240,6 +240,9 @@ export class GPUCloth implements EnginePlugin {
     get pinned(): number[];
     addCollider(desc: GPUClothColliderDesc): ClothCollider;
     get colliders(): readonly ClothCollider[];
+    setTargetShape(shape: ArrayLike<number> | null, { frequency }?: {
+        frequency?: number;
+    }): this;
     cue(cue: GPUClothCue): this;
     get cues(): readonly GPUClothCue[];
     clearCues(): this;
@@ -300,6 +303,13 @@ export type GPUClothCue =
         readonly offset: Vec3;
         readonly duration: number;
         readonly hold?: boolean;
+    };
+}
+ | {
+    readonly at: number;
+    readonly target: {
+        readonly shape: ArrayLike<number> | null;
+        readonly frequency?: number;
     };
 };
 

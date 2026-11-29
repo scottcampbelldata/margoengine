@@ -220,6 +220,7 @@ export class ClothKernel {
       ['blockVertices', topology.blocks ? topology.blocks.vertices.byteLength : 4],
       ['blockColors', Math.max(1, topology.blocks?.colors.length ?? 0) * 8],
       ['starts', topology.blocks ? (8 * N + 8) * 4 : 4],
+      ['shape', (4 * N + 24) * 4],
     ];
     let end = STACK * threads;
     for (const [name, bytes] of sizes) {
@@ -269,6 +270,7 @@ export class ClothKernel {
       this.at.blockColors!,
       topology.blocks?.colors.length ?? 0,
       this.at.starts!,
+      this.at.shape!,
     ]);
     // The barrier (two words) lies in the control region, after the generation, done, ready and error words.
     for (let k = 1; k < threads; k++) {
@@ -305,6 +307,11 @@ export class ClothKernel {
   }
   private u32(name: string, length: number): Uint32Array {
     return new Uint32Array(this.memory.buffer, this.at[name]!, length);
+  }
+
+  /** Sets the target shape's points (four floats a particle: x, y, z, 0), read by the substeps whose record has a pull. */
+  setShape(shape: Float32Array): void {
+    this.f32('shape', 4 * this.count).set(shape);
   }
 
   /** Runs `frame` on `state` (12 N floats), `normals` (4 N) and `vertices` in place, and returns the work it did. */

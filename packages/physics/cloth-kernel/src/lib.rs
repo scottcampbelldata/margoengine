@@ -46,6 +46,7 @@ const H_BLOCK_VERTICES: usize = 26; // u32: the particles colour by colour, NO_E
 const H_BLOCK_COLORS: usize = 27; // u32 [2 per colour]: first particle, particles
 const H_BLOCK_COLOR_COUNT: usize = 28; // 0 on the constraints solver
 const H_STARTS: usize = 29; // f32 [8 per particle, then the chosen start]: the vertex-block start's safeguard
+const H_SHAPE: usize = 30; // f32 [4 per particle, then 24]: the target shape's points, then its fit (fit_target)
 const WORK: usize = 8; // work words a thread: substeps, particle updates, edge solves, collider tests, bend solves
 const BEND: usize = 32;
 
@@ -534,6 +535,171 @@ fn write_surface(
     }
 }
 
+fn dot3(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+fn cross3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+fn unit3(a: [f64; 3]) -> [f64; 3] {
+    let l = sqrt(dot3(a, a));
+    [a[0] / l, a[1] / l, a[2] / l]
+}
+/// `a` turned toward `b` by the plane rotation (cs, sn): cs a - sn b.
+fn turn3(a: [f64; 3], b: [f64; 3], cs: f64, sn: f64) -> [f64; 3] {
+    [
+        cs * a[0] - sn * b[0],
+        cs * a[1] - sn * b[1],
+        cs * a[2] - sn * b[2],
+    ]
+}
+/// A unit vector across `u`.
+fn across3(u: [f64; 3]) -> [f64; 3] {
+    let axis = if u[0].abs() < 0.6 {
+        [1.0, 0.0, 0.0]
+    } else {
+        [0.0, 1.0, 0.0]
+    };
+    unit3(cross3(axis, u))
+}
+
+/// The target shape's fit (shape matching's goal, Mueller et al. 2005; CLOTH_TARGET_FIT_WGSL is its GPU form): over the
+/// free particles, the centre of mass c, the shape's centre g and the rotation nearest the covariance
+/// A = sum m (x - c)(q - g)^T, by a one-sided Jacobi singular value decomposition (Hestenes 1958): four sweeps turn A's
+/// columns pairwise until they are orthogonal (A V = U S); the two longest give two axes each side and their cross
+/// products the third, so the rotation is proper and a flat or mirrored shape is fitted as well as a solid one. Written
+/// after the shape's points: c from particle 0 and the mass, the rotation's three columns, -R g, and where particle 0 was;
+/// particle i's goal is first + (c - first) + R q_i - R g.
+fn fit_target(state: F, mut shape: F, n: usize) {
+    let first = [state[0] as f64, state[1] as f64, state[2] as f64];
+    let mut mass = 0.0;
+    let mut sd = [0.0f64; 3];
+    let mut sq = [0.0f64; 3];
+    // sdq[c] is column c of sum m (x - first) q^T.
+    let mut sdq = [[0.0f64; 3]; 3];
+    for i in 0..n {
+        let w = state[4 * i + 3] as f64;
+        if w == 0.0 {
+            continue;
+        }
+        let m = 1.0 / w;
+        mass += m;
+        let d = [
+            m * (state[4 * i] as f64 - first[0]),
+            m * (state[4 * i + 1] as f64 - first[1]),
+            m * (state[4 * i + 2] as f64 - first[2]),
+        ];
+        let q = [
+            shape[4 * i] as f64,
+            shape[4 * i + 1] as f64,
+            shape[4 * i + 2] as f64,
+        ];
+        sd = [sd[0] + d[0], sd[1] + d[1], sd[2] + d[2]];
+        sq = [sq[0] + m * q[0], sq[1] + m * q[1], sq[2] + m * q[2]];
+        sdq = [
+            [
+                sdq[0][0] + d[0] * q[0],
+                sdq[0][1] + d[1] * q[0],
+                sdq[0][2] + d[2] * q[0],
+            ],
+            [
+                sdq[1][0] + d[0] * q[1],
+                sdq[1][1] + d[1] * q[1],
+                sdq[1][2] + d[2] * q[1],
+            ],
+            [
+                sdq[2][0] + d[0] * q[2],
+                sdq[2][1] + d[1] * q[2],
+                sdq[2][2] + d[2] * q[2],
+            ],
+        ];
+    }
+    if mass == 0.0 {
+        return;
+    }
+    let g = [sq[0] / mass, sq[1] / mass, sq[2] / mass];
+    let col = |c: [f64; 3], gc: f64| [c[0] - sd[0] * gc, c[1] - sd[1] * gc, c[2] - sd[2] * gc];
+    let (mut a0, mut a1, mut a2) = (col(sdq[0], g[0]), col(sdq[1], g[1]), col(sdq[2], g[2]));
+    let (mut v0, mut v1, mut v2) = ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
+    // One pair of columns made orthogonal: the plane rotation, or none when they already are.
+    let pair = |ap: [f64; 3], aq: [f64; 3]| -> (f64, f64) {
+        let (al, be, ga) = (dot3(ap, ap), dot3(aq, aq), dot3(ap, aq));
+        if ga.abs() <= 1e-12 * sqrt(al * be) {
+            return (1.0, 0.0);
+        }
+        let z = (be - al) / (2.0 * ga);
+        let t = 1.0 / (z.abs() + sqrt(1.0 + z * z));
+        let t = if z < 0.0 { -t } else { t };
+        let cs = 1.0 / sqrt(1.0 + t * t);
+        (cs, cs * t)
+    };
+    for _ in 0..4 {
+        let (cs, sn) = pair(a0, a1);
+        (a0, a1) = (turn3(a0, a1, cs, sn), turn3(a1, a0, cs, -sn));
+        (v0, v1) = (turn3(v0, v1, cs, sn), turn3(v1, v0, cs, -sn));
+        let (cs, sn) = pair(a1, a2);
+        (a1, a2) = (turn3(a1, a2, cs, sn), turn3(a2, a1, cs, -sn));
+        (v1, v2) = (turn3(v1, v2, cs, sn), turn3(v2, v1, cs, -sn));
+        let (cs, sn) = pair(a2, a0);
+        (a2, a0) = (turn3(a2, a0, cs, sn), turn3(a0, a2, cs, -sn));
+        (v2, v0) = (turn3(v2, v0, cs, sn), turn3(v0, v2, cs, -sn));
+    }
+    // The two longest columns, in cyclic order after the shortest.
+    let (n0, n1, n2) = (dot3(a0, a0), dot3(a1, a1), dot3(a2, a2));
+    let (ai, aj, vi, vj) = if n0 <= n1 && n0 <= n2 {
+        (a1, a2, v1, v2)
+    } else if n1 <= n2 {
+        (a2, a0, v2, v0)
+    } else {
+        (a0, a1, v0, v1)
+    };
+    let (ni, nj) = (dot3(ai, ai), dot3(aj, aj));
+    let (big, small) = if ni >= nj { (ni, nj) } else { (nj, ni) };
+    let (mut u1, mut u2, mut wi, mut wj) = (
+        [1.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0],
+        [1.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0],
+    );
+    if big > 0.0 {
+        wi = vi;
+        wj = vj;
+        if small > 1e-10 * big {
+            u1 = unit3(ai);
+            let d = dot3(aj, u1);
+            u2 = unit3([aj[0] - d * u1[0], aj[1] - d * u1[1], aj[2] - d * u1[2]]);
+        } else if ni >= nj {
+            u1 = unit3(ai);
+            u2 = across3(u1);
+        } else {
+            u2 = unit3(aj);
+            let p = across3(u2);
+            u1 = [-p[0], -p[1], -p[2]];
+        }
+    }
+    let u3 = cross3(u1, u2);
+    let w3 = cross3(wi, wj);
+    let f = 4 * n;
+    let mut back = [0.0f64; 3];
+    for c in 0..3 {
+        for r in 0..3 {
+            let x = u1[r] * wi[c] + u2[r] * wj[c] + u3[r] * w3[c];
+            shape[f + 4 + 4 * c + r] = x as f32;
+            back[r] -= x * g[c];
+        }
+    }
+    for r in 0..3 {
+        shape[f + r] = (sd[r] / mass) as f32;
+        shape[f + 16 + r] = back[r] as f32;
+        shape[f + 20 + r] = state[r];
+    }
+    shape[f + 3] = mass as f32;
+}
+
 /// The surface pass alone (the rest shape's draw vertices, and after a restore).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn cloth_surface(header: *const u32) {
@@ -673,6 +839,7 @@ pub unsafe extern "C" fn cloth_step_part(header: *const u32, thread: u32, thread
     let block_vertices = h.u32s(H_BLOCK_VERTICES, 0);
     let block_lists = h.u32s(H_BLOCKS, 0);
     let mut starts = h.f32s(H_STARTS, 8 * n + 8);
+    let shape = h.f32s(H_SHAPE, 4 * n + 24);
     let mut work = Buf((h.word(H_WORK) as *mut u32).wrapping_add(WORK * thread));
     for k in 0..WORK {
         work[k] = 0;
@@ -712,6 +879,14 @@ pub unsafe extern "C" fn cloth_step_part(header: *const u32, thread: u32, thread
         // Normals of the shape now, for the drag.
         if drag_k > 0.0 {
             write_normals(state, normals, adjacency, triangles, n, lo, hi);
+            barrier.meet();
+        }
+        // The target shape's fit, by one thread: the same sums in the same order at any thread count.
+        let pull = slots[o + 23] as f64;
+        if pull > 0.0 {
+            if thread == 0 {
+                fit_target(state, shape, n);
+            }
             barrier.meet();
         }
         // Integrate: the velocity takes the last substep's corrections, damping, the wind's drag and gravity.
@@ -770,6 +945,26 @@ pub unsafe extern "C" fn cloth_step_part(header: *const u32, thread: u32, thread
             vx += gravity[0] * dt;
             vy += gravity[1] * dt;
             vz += gravity[2] * dt;
+            if pull > 0.0 {
+                // Toward the particle's point of the target shape as fitted: ((first - x) + (c - first)) + (R q - R g).
+                let f = 4 * n;
+                let qs = [
+                    shape[p] as f64,
+                    shape[p + 1] as f64,
+                    shape[p + 2] as f64,
+                ];
+                let mut goal = [0.0f64; 3];
+                for a in 0..3 {
+                    goal[a] = ((shape[f + 20 + a] as f64 - state[p + a] as f64) + shape[f + a] as f64)
+                        + (shape[f + 4 + a] as f64 * qs[0]
+                            + shape[f + 8 + a] as f64 * qs[1]
+                            + shape[f + 12 + a] as f64 * qs[2]
+                            + shape[f + 16 + a] as f64);
+                }
+                vx += goal[0] * pull * dt;
+                vy += goal[1] * pull * dt;
+                vz += goal[2] * pull * dt;
+            }
             state[v] = vx as f32;
             state[v + 1] = vy as f32;
             state[v + 2] = vz as f32;

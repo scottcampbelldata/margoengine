@@ -11,7 +11,7 @@ await Physics.load();
 await GPUCloth.load();
 
 /** A 24 by 24 flag pinned along its pole in a gusty wind, falling onto a sphere: every pass the kernel has. */
-async function flag(threads, made = {}, material = null) {
+async function flag(threads, made = {}, material = null, target = false) {
   await GPUCloth.load(undefined, { threads });
   const n = 24,
     pole = Array.from({ length: n }, (_, j) => j),
@@ -24,6 +24,12 @@ async function flag(threads, made = {}, material = null) {
     turbulence: 0.3,
     colliders: [{ shape: 'sphere', position: [0.6, 1.2, 0.1], radius: 0.25 }],
   });
+  // Drawn toward its own start at half size: the fit's sums and the pull in every substep.
+  if (target)
+    cloth.setTargetShape(
+      cloth.positions().map((v) => v / 2),
+      { frequency: 3 },
+    );
   cloth.step(20);
   const { state } = await cloth.snapshot();
   const out = { state, work: { ...cloth.stats.work, ...cloth.stats.solverWork }, threadWork: cloth.stats.threadWork };
@@ -75,6 +81,20 @@ test('a cotton flag of measured bending steps to the same bits on 1, 2 and 4 thr
       );
       assert.deepEqual(run.work, one.work, `${solver}, ${threads} threads: the same work`);
     }
+  }
+});
+
+test('a target shape, fitted by one thread each substep, steps to the same bits on 1, 2 and 4 threads', async () => {
+  const one = await flag(1, {}, null, true),
+    plain = await flag(1);
+  assert.notDeepEqual(new Uint32Array(one.state.buffer), new Uint32Array(plain.state.buffer), 'the target acts');
+  for (const threads of [2, 4]) {
+    const run = await flag(threads, {}, null, true);
+    assert.deepEqual(
+      new Uint32Array(run.state.buffer),
+      new Uint32Array(one.state.buffer),
+      `${threads} threads: the same bits`,
+    );
   }
 });
 

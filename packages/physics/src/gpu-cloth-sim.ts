@@ -155,8 +155,8 @@ export interface GPUClothOptions {
 }
 
 /**
- * A film cue of a {@link GPUCloth} ({@link GPUCloth.cue}), at `at` seconds of the cloth's clock: a gust placed in its air, or
- * a pull on particles.
+ * A film cue of a {@link GPUCloth} ({@link GPUCloth.cue}), at `at` seconds of the cloth's clock: a gust placed in its air, a
+ * pull on particles, or a target shape set or let go.
  */
 export type GPUClothCue =
   /** Wind of `velocity` m/s added within `radius` of `center` for `duration` s, rising and dying as sin^2 (as the CPU cloth's). */
@@ -178,6 +178,11 @@ export type GPUClothCue =
         readonly duration: number;
         readonly hold?: boolean;
       };
+    }
+  /** A target shape set or let go ({@link GPUCloth.setTargetShape}); `shape` null lets it go. */
+  | {
+      readonly at: number;
+      readonly target: { readonly shape: ArrayLike<number> | null; readonly frequency?: number };
     };
 
 /** Most gusts blowing at once (the substep record holds four). */
@@ -857,7 +862,8 @@ export interface ClothFrame {
 
 /**
  * Packs `steps` steps of `params` from `time`: a slot a substep, the pins and the colliders moving from the pose they had
- * when the last step ended to where they are now, spread evenly over the frame's substeps.
+ * when the last step ended to where they are now, spread evenly over the frame's substeps. `pull` is the target shape's
+ * (2 pi frequency)^2, 0 with none.
  */
 export function packClothFrame(
   params: ResolvedClothParams,
@@ -868,6 +874,7 @@ export function packClothFrame(
   colliders: readonly ClothCollider[],
   sdf: Float32Array,
   gusts: readonly GPUClothCue[] = [],
+  pull = 0,
 ): ClothFrame {
   const sub = params.substeps,
     total = steps * sub,
@@ -895,6 +902,7 @@ export function packClothFrame(
     slotsU[o + 20] = colliders.length;
     slots[o + 21] = 1 + params.tetherSlack;
     slotsU[o + 22] = params.sweeps;
+    slots[o + 23] = pull;
     slots.set(params.seed, o + 24);
     // The gusts blowing at the substep's middle, each scaled by its rise and fall, sin^2(pi t / duration).
     const mid = slots[o + 3]! - dt / 2;

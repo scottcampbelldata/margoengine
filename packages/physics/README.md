@@ -1604,6 +1604,12 @@ console.log(curtain.stats.solverWork.blocks > 0, curtain.stats.bendColors > 0); 
   each landing on the first step that begins at or after `at` on the cloth's clock; cues stay placed, so a `restore` to
   before one replays it (`cues`, `clearCues()`). `seed` (default 0) picks another take of the same gusty wind: the gust
   field shifted in space, the same seed the same flapping. A tear is the CPU cloth's (`body.cue({at, tear})`).
+  `setTargetShape(shape, {frequency})` (or `cue({at, target: {shape, frequency}})`; `shape` null lets go) draws the cloth
+  toward a shape, one point a particle, at `frequency` Hz (default 2), as the CPU cloth's does: every substep, on the GPU,
+  the shape is fitted to where the cloth is (its centre of mass and best rotation) and each free particle is pulled toward
+  its point by a spring of its mass times (2 pi frequency)^2. The pulls add to no force and no torque, so the cloth folds,
+  rolls or flattens as directed while its fall, drift and spin stay the physics' own. 2 pi frequency times the substep is
+  at most 1.
 
 ```js
 import {GPUCloth} from 'margoengine/physics/gpu-cloth';
@@ -1613,8 +1619,9 @@ await GPUCloth.load();
 const flag = new GPUCloth(SoftBodyDesc.cloth([0, 2, 0], [0.1, 0, 0], [0, -0.1, 0], 12, 8).setPinnedParticles([0, 1, 2, 3, 4, 5, 6, 7]), {wind: [4, 0, 1], seed: 3});
 flag.cue({at: 0.5, gust: {center: [0.6, 1.6, 0], radius: 1, velocity: [0, 0, 10], duration: 0.4}});
 flag.cue({at: 0.6, pull: {particles: [95], offset: [0.3, 0, 0.4], duration: 0.5}});
+flag.cue({at: 0.8, target: {shape: flag.positions(), frequency: 2}}); // back toward the shape it started in
 flag.step(60);
-console.log(flag.cues.length); // 2
+console.log(flag.cues.length); // 3
 ```
 
 - **Pins.** `pin(i, point?)` holds a particle at a point (setting it again moves it over the next step), `attach(i, body, point?)` ties it to a rigid body, read after the physics step every frame, `unpin(i)` lets go; the description's `setPinnedParticles` are pins at their rest points. A tie is one way: the body does not feel the cloth (the CPU cloth's `attachParticle` is two way).

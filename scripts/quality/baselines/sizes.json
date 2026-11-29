@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22384519,
+  "total": 22386204,
   "history": [
     {
       "date": "2026-10-24",
@@ -16584,6 +16584,12 @@
       "commit": "pending",
       "reason": "BREAK-05: the ground struck by the glance law, the strikes record with Didion's hole, the plank's turn, lodged shots carried (9,259 to 11,008 B; one entry, a split would cost a second import for one solver)",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "soft01-gpu-target",
+      "reason": "@margoengine/physics/gpu-cloth 20,839 to 22,475 B gzip (both measured on this tree), ceiling 21,465 to 23,150 B: SOFT-01 point 7, the GPU cloth's target shape (setTargetShape and cue({at, target})): one more WGSL pass (the fit: a fixed-order sum and a one-sided Jacobi decomposition) with its documentation, the pull in the integrate pass, and the host's checks and cue. A split would load the fit shader through an async step before a target could be set, which GPUCloth's synchronous construction and setup do not have. The lazy cloth-kernel.wasm grows 23,604 to 27,843 B (9,627 to 11,292 B gzip) for the twin's fit. Core and Stage are unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17477,7 +17483,7 @@
     "@margoengine/physics/fluid-sound": 3702,
     "@margoengine/physics/foam": 17200,
     "@margoengine/physics/glacier": 6185,
-    "@margoengine/physics/gpu-cloth": 21465,
+    "@margoengine/physics/gpu-cloth": 23150,
     "@margoengine/physics/gpu-rigid": 7992,
     "@margoengine/physics/granular-flow": 7219,
     "@margoengine/physics/granular-mpm": 7245,

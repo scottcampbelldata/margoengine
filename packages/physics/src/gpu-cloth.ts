@@ -30,6 +30,7 @@ import {
   CLOTH_NORMALS_WGSL,
   CLOTH_PIN_WGSL,
   CLOTH_SURFACE_WGSL,
+  CLOTH_TARGET_FIT_WGSL,
   CLOTH_TETHER_WGSL,
 } from './gpu-cloth-shaders.js';
 import {
@@ -145,6 +146,8 @@ interface Runtime {
   normals: GPUBuffer;
   pins: GPUBuffer;
   tethers: GPUBuffer;
+  target: GPUBuffer;
+  fit: [GPUComputePipeline, GPUBindGroup];
   shapes: GPUBuffer;
   sdf: GPUBuffer;
   sdfVersion: number;
@@ -220,6 +223,11 @@ export class GPUCloth implements EnginePlugin {
   private cueList: GPUClothCue[] = [];
   private readonly pullFrom = new Map<GPUClothCue, number[]>();
   private readonly pullsDone = new Set<GPUClothCue>();
+  /** The target shape from its mean, four floats a particle (x, y, z, 0), its pull in rad/s, and whether the GPU still needs it. */
+  private target: Float32Array | null = null;
+  private targetOmega = 0;
+  private targetDirty = false;
+  private readonly targetsDone = new Set<GPUClothCue>();
   private frame: { frame: ClothFrame; steps: number } | null = null;
   private engine?: Engine;
   private runtime?: Runtime;
@@ -443,12 +451,93 @@ export class GPUCloth implements EnginePlugin {
   /** Packs `steps` steps from the poses now and moves every pin's and collider's start to its pose now. */
   private plan(steps: number, params: ResolvedClothParams): ClothFrame {
     this.advancePulls(this.time, this.time + steps * params.timestep);
+    for (const cue of this.cueList)
+      if ('target' in cue && this.time >= cue.at - 1e-9 && !this.targetsDone.has(cue)) {
+        this.setTargetShape(cue.target.shape, { frequency: cue.target.frequency });
+        this.targetsDone.add(cue);
+      }
+    const omega = this.target ? this.targetOmega : 0;
+    this.checkPull(omega, params);
     const pins = [...this.pins.values()];
-    const frame = packClothFrame(params, this.count, steps, this.time, pins, this.shapes, this.sdf(), this.cueList);
+    const frame = packClothFrame(
+      params,
+      this.count,
+      steps,
+      this.time,
+      pins,
+      this.shapes,
+      this.sdf(),
+      this.cueList,
+      omega * omega,
+    );
     for (const pin of pins) pin.from = pinPoint(pin);
     for (const c of this.shapes) c.from = c.pose();
     for (let k = 0; k < steps; k++) this.time += params.timestep;
     return frame;
+  }
+
+  /** `steps`, or fewer so the frame ends where the next target cue lands: a target starts on its own step however the steps are batched. */
+  private untilCue(steps: number, params: ResolvedClothParams): number {
+    for (const cue of this.cueList)
+      if ('target' in cue && !this.targetsDone.has(cue) && cue.at > this.time + 1e-9)
+        steps = Math.min(steps, Math.max(1, Math.ceil((cue.at - this.time) / params.timestep - 1e-9)));
+    return steps;
+  }
+
+  /** The pull is held over a substep, so it is stable (and well short of ringing) while omega times the substep is at most 1. */
+  private checkPull(omega: number, params: ResolvedClothParams): void {
+    const dt = params.timestep / params.substeps;
+    if (omega * dt > 1)
+      throw clothError(
+        `A GPUCloth target shape at ${omega / (2 * Math.PI)} Hz is too fast for its substep of ${dt} s (2 pi frequency dt is at most 1); lower the frequency or raise substeps.`,
+      );
+  }
+
+  private checkedTarget(shape: ArrayLike<number> | null, frequency: number): Float32Array | null {
+    if (shape === null) return null;
+    if (typeof frequency !== 'number' || !Number.isFinite(frequency) || !(frequency > 0))
+      throw clothError(
+        `A GPUCloth target shape's frequency is a finite number of Hz above 0 (got ${String(frequency)}).`,
+      );
+    this.checkPull(
+      2 * Math.PI * frequency,
+      resolveClothParams(this.options, this.topology, this.world?.gravity, this.time, this.centre()),
+    );
+    const N = this.count;
+    if (!shape || typeof shape.length !== 'number' || shape.length !== 3 * N)
+      throw clothError(`A GPUCloth target shape is ${3 * N} numbers (x, y, z a particle), or null to let go.`);
+    const out = new Float32Array(4 * N),
+      mean = [0, 0, 0];
+    for (let i = 0; i < 3 * N; i++) {
+      const v = shape[i];
+      if (typeof v !== 'number' || !Number.isFinite(v))
+        throw clothError(`A GPUCloth target shape is finite numbers; value ${i} is ${String(v)}.`);
+      mean[i % 3]! += v / N;
+    }
+    // Kept from its mean: where the shape lies does not matter (the fit places it), and float32 then holds its size.
+    for (let i = 0; i < 3 * N; i++) out[4 * ((i / 3) | 0) + (i % 3)] = shape[i]! - mean[i % 3]!;
+    return out;
+  }
+
+  /**
+   * Draws the cloth toward a target shape (flat x, y, z, one point a particle) at `frequency` Hz (default 2), as the CPU
+   * cloth's `setTargetShape` does: each free particle is pulled by a spring of its mass times (2 pi frequency)^2 toward the
+   * target fitted to where the cloth is (its centre of mass and the rotation that best fits it, shape matching's goal,
+   * Mueller et al. 2005), every substep, on the GPU. The pulls add to no force and no torque, so the cloth changes shape
+   * as directed while its momentum, its spin and its fall stay the physics' own. Pinned and tied particles take no part.
+   * `null` lets it go. A `restore` keeps the target in force, as it keeps the pins.
+   * @throws MargoError (`unsupported`) for a shape of the wrong length or not finite, or a frequency that is not above 0
+   * or so fast that 2 pi frequency times the substep passes 1.
+   */
+  setTargetShape(shape: ArrayLike<number> | null, { frequency = 2 }: { frequency?: number } = {}): this {
+    this.live('setTargetShape');
+    this.target = this.checkedTarget(shape, frequency);
+    this.targetOmega = 2 * Math.PI * frequency;
+    if (this.target) {
+      this.kernel.setShape(this.target);
+      this.targetDirty = true;
+    }
+    return this;
   }
 
   /**
@@ -483,9 +572,10 @@ export class GPUCloth implements EnginePlugin {
 
   /**
    * Places a film cue on the cloth's clock: a gust in its air (`{at, gust: {center, radius, velocity, duration}}`, up to four
-   * blowing at once) or a pull on particles (`{at, pull: {particles, offset, duration, hold}}`), landing on the first step
-   * that begins at or after `at`. Cues stay placed: a `restore` to before one replays it. The GPU cloth does not tear; a torn
-   * film cloth is the CPU cloth's `cue({at, tear})`.
+   * blowing at once), a pull on particles (`{at, pull: {particles, offset, duration, hold}}`) or a target shape set or let
+   * go (`{at, target: {shape, frequency}}`, as {@link GPUCloth.setTargetShape}), landing on the first step that begins at
+   * or after `at`. Cues stay placed: a `restore` to before one replays it. The GPU
+   * cloth does not tear; a torn film cloth is the CPU cloth's `cue({at, tear})`.
    * @throws MargoError (`unsupported`) for a cue in the past, out of range, a fifth gust at once, or a tear.
    */
   cue(cue: GPUClothCue): this {
@@ -498,8 +588,8 @@ export class GPUCloth implements EnginePlugin {
       throw clothError(
         'The GPU cloth does not tear: a torn cloth is the CPU cloth of SoftBodies, body.cue({at, tear}).',
       );
-    const keys = ['gust', 'pull'].filter((k) => c && k in c);
-    if (keys.length !== 1) throw clothError('A GPUCloth cue holds one action: gust or pull.');
+    const keys = ['gust', 'pull', 'target'].filter((k) => c && k in c);
+    if (keys.length !== 1) throw clothError('A GPUCloth cue holds one action: gust, pull or target.');
     const vec3 = (v: unknown, name: string): void => {
       if (!Array.isArray(v) || v.length !== 3 || !v.every(Number.isFinite))
         throw clothError(`${name} is three finite numbers [x, y, z].`);
@@ -519,6 +609,10 @@ export class GPUCloth implements EnginePlugin {
       ).length;
       if (overlapping >= MAX_GPU_CLOTH_GUSTS)
         throw clothError(`A GPUCloth has at most ${MAX_GPU_CLOTH_GUSTS} gusts blowing at once; move this one in time.`);
+    } else if ('target' in cue) {
+      if (!cue.target || typeof cue.target !== 'object')
+        throw clothError('A target cue is {at, target: {shape, frequency}}; shape null lets the target go.');
+      this.checkedTarget(cue.target.shape, cue.target.frequency ?? 2);
     } else {
       const pull = cue.pull,
         list = pull?.particles;
@@ -547,6 +641,7 @@ export class GPUCloth implements EnginePlugin {
     this.cueList = [];
     this.pullFrom.clear();
     this.pullsDone.clear();
+    this.targetsDone.clear();
     return this;
   }
 
@@ -584,7 +679,10 @@ export class GPUCloth implements EnginePlugin {
       throw clothError(`GPUCloth.step takes a whole number of steps from 1 to 1000, not ${String(steps)}.`);
     for (let done = 0; done < steps; ) {
       const params = resolveClothParams(this.options, this.topology, this.world?.gravity, this.time, this.centre());
-      const n = Math.min(steps - done, Math.max(1, Math.floor(GPU_CLOTH_FRAME_SUBSTEPS / params.substeps)));
+      const n = this.untilCue(
+        Math.min(steps - done, Math.max(1, Math.floor(GPU_CLOTH_FRAME_SUBSTEPS / params.substeps))),
+        params,
+      );
       const frame = this.plan(n, params);
       const rt = this.runtime;
       if (rt && !this.compat) {
@@ -680,11 +778,12 @@ export class GPUCloth implements EnginePlugin {
     for (let i = 0; i < N; i++) this.mirror[i * 4 + 3] = this.pins.has(i) ? 0 : 1 / this.topology.masses[i]!;
     this.stats.steps = snapshot.steps;
     this.time = snapshot.time;
-    // The pulls from the restored time on start again.
+    // The pulls and targets from the restored time on start again.
     for (const cue of this.cueList)
-      if ('pull' in cue && cue.at >= snapshot.time - 1e-9) {
+      if (cue.at >= snapshot.time - 1e-9) {
         this.pullFrom.delete(cue);
         this.pullsDone.delete(cue);
+        this.targetsDone.delete(cue);
       }
     this.pending = 0;
     // The draw vertices of the restored shape; the snapshot's own normals stay (a copy takes the recomputed ones).
@@ -755,6 +854,10 @@ export class GPUCloth implements EnginePlugin {
       this.pending = 0;
     } else this.pending -= steps * params.timestep;
     if (steps === 0) return;
+    // Steps past a target cue wait for the next frame, which starts with the cue.
+    const now = this.untilCue(steps, params);
+    this.pending += (steps - now) * params.timestep;
+    steps = now;
     const frame = this.plan(steps, params);
     if (this.compat || !this.runtime) this.runCPU(frame, steps);
     else this.frame = { frame, steps };
@@ -789,6 +892,10 @@ export class GPUCloth implements EnginePlugin {
     const normals = buffer(N * 16, S | GPUBufferUsage.COPY_SRC);
     const pins = buffer(N * 32, S);
     const tethers = buffer(N * 8, S);
+    // ponytail: the target's buffer is made with the cloth (16 bytes a particle) though most cloths set none; make it on
+    // the first setTargetShape and rebuild the two bind groups if that memory matters.
+    const target = buffer(N * 16, S);
+    const fit = buffer(96, S);
     const shapes = buffer(MAX_GPU_CLOTH_COLLIDERS * GPU_CLOTH_COLLIDER_FLOATS * 4, S);
     const edges = buffer(t.edges.byteLength, S, t.edges);
     const adjacency = buffer(t.adjacency.byteLength, S, t.adjacency);
@@ -828,7 +935,8 @@ export class GPUCloth implements EnginePlugin {
       device.createBindGroup({ layout, entries: entries.map((resource, binding) => ({ binding, resource })) });
     const RW: GPUBufferBindingType = 'storage',
       RO: GPUBufferBindingType = 'read-only-storage';
-    const [integrateP, integrateL] = pipeline(CLOTH_INTEGRATE_WGSL, [RW, RO]);
+    const [integrateP, integrateL] = pipeline(CLOTH_INTEGRATE_WGSL, [RW, RO, RO, RO]);
+    const [fitP, fitL] = pipeline(CLOTH_TARGET_FIT_WGSL, [RO, RO, RW]);
     const [normalsP, normalsL] = pipeline(CLOTH_NORMALS_WGSL, [RO, RW, RO, RO]);
     const [pinP, pinL] = pipeline(CLOTH_PIN_WGSL, [RW, RO]);
     const [edgesP, edgesL] = pipeline(CLOTH_EDGES_WGSL, [RW, RO]);
@@ -863,6 +971,8 @@ export class GPUCloth implements EnginePlugin {
       normals,
       pins,
       tethers,
+      target,
+      fit: [fitP, group(fitL, [{ buffer: state }, { buffer: target }, { buffer: fit }])],
       shapes,
       sdf,
       sdfVersion: this.sdfVersion,
@@ -870,7 +980,10 @@ export class GPUCloth implements EnginePlugin {
       slotLayout,
       slotGroups: [],
       collideLayout: collideL,
-      integrate: [integrateP, group(integrateL, [{ buffer: state }, { buffer: normals }])],
+      integrate: [
+        integrateP,
+        group(integrateL, [{ buffer: state }, { buffer: normals }, { buffer: target }, { buffer: fit }]),
+      ],
       normalsPass: [
         normalsP,
         group(normalsL, [{ buffer: state }, { buffer: normals }, { buffer: adjacency }, { buffer: triangles }]),
@@ -908,6 +1021,7 @@ export class GPUCloth implements EnginePlugin {
     };
     this.needsUpload = true;
     this.tethersUploaded = false;
+    this.targetDirty = this.target !== null;
   }
 
   /** Encodes one frame's substeps and a surface pass after each step (or only the pending uploads). */
@@ -925,6 +1039,10 @@ export class GPUCloth implements EnginePlugin {
       q.writeBuffer(rt.state, i * 16 + 12, this.mirror as Float32Array<ArrayBuffer>, i * 4 + 3, 1);
     this.dirtyMass.clear();
     if (!frame || frame.slotCount === 0) return;
+    if (this.targetDirty && this.target) {
+      q.writeBuffer(rt.target, 0, this.target as Float32Array<ArrayBuffer>);
+      this.targetDirty = false;
+    }
     if (rt.sdfVersion !== this.sdfVersion) {
       if (frame.sdf.byteLength > rt.sdf.size) {
         rt.sdf.destroy();
@@ -964,7 +1082,8 @@ export class GPUCloth implements EnginePlugin {
         }),
       );
     const groups = Math.ceil(N / 64),
-      drag = frame.slots[12]! > 0;
+      drag = frame.slots[12]! > 0,
+      pull = frame.slots[23]! > 0;
     const pass = encoder.beginComputePass();
     try {
       for (let s = 0; s < frame.slotCount; s++) {
@@ -973,6 +1092,12 @@ export class GPUCloth implements EnginePlugin {
           pass.setPipeline(rt.normalsPass[0]);
           pass.setBindGroup(1, rt.normalsPass[1]);
           pass.dispatchWorkgroups(groups);
+        }
+        if (pull) {
+          // The target shape fitted to the cloth as it is, for the integrate's pull.
+          pass.setPipeline(rt.fit[0]);
+          pass.setBindGroup(1, rt.fit[1]);
+          pass.dispatchWorkgroups(1);
         }
         pass.setPipeline(rt.integrate[0]);
         pass.setBindGroup(1, rt.integrate[1]);

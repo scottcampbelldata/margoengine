@@ -277,8 +277,9 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
   the vertex-block tier within (cell / length)^2 at the defaults on both backends, the GPU XPBD tier's error second order in
   the substep and extrapolating onto it), and the CPU vertex-block cantilever's 64.7 degrees fixed (KB-SOFT-VBDBEND1).
   Point 7, 2026-11-28: placed gusts, pulls and tears on the CPU cloth's `cue`, with its target shapes, and gusts, pulls and a
-  `seed` on the GPU cloth (`tests/soft-cloth-direct.test.js`, `tests/gpu-cloth-direct.test.js`); open: the GPU cloth's target
-  shape. Point 2, 2026-11-28: linen's warp is the instruments disagreeing, not the model (with FAST's own B the strip hangs on
+  `seed` on the GPU cloth (`tests/soft-cloth-direct.test.js`, `tests/gpu-cloth-direct.test.js`); the GPU cloth's target
+  shape followed on 2026-11-29 (`setTargetShape` and `cue({at, target})`, fitted every substep on the GPU by a one-sided
+  Jacobi decomposition: its pull is the CPU cloth's to 1e-5 with no net force or torque). Point 2, 2026-11-28: linen's warp is the instruments disagreeing, not the model (with FAST's own B the strip hangs on
   FAST's 41.5 degrees; FAST reads it 1.65 times KES-FB2's B where the other seven read 0.95 to 1.41), so any elastic model
   fed KES-FB2's B misses it alike, at the state of the art (`tests/soft-bending.test.js`).
   Point 3 re-scored 2026-11-28 against every web rival's documented cloth features (three.js `webgpu_compute_cloth`,
@@ -288,7 +289,7 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
   cuts, per-face lift and stall, gas pressure and volume, skinning, tethers, water, snapshots, threads, measured fabrics,
   two solvers, cues) and the GPU cloth is a superset of three.js's compute cloth (more colliders, measured bending, two
   solvers, cues, a Rust twin on WebGL2). Rows a rival has on the GPU path that the GPU cloth lacks: none; the GPU cloth's own
-  gaps against the CPU cloth (self contact, tearing, per-face lift, target shape) are listed in docs/limits.md.
+  gaps against the CPU cloth (self contact, tearing, per-face lift) are listed in docs/limits.md.
   Point 2, 2026-11-28 (24578e4e54): the Cusick drape coefficient of eight measured viscose wovens (Gürarda and Çeven 2017),
   nothing fitted, on a specimen cut from the woven sheet (`SoftBodyDesc.cloth(..., inside)`, d4984cd2d, which fixed
   KB-SOFT-DISKDRAPE1: a triangle mesh cannot shear): the GPU cloth with the fabric's measured shear misses by 1.2 points in
@@ -299,8 +300,8 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
   CPU vertex-block solver, which creeps on a draped sheet (KB-SOFT-VBDCREEP1: its ground dashpot and its start at rest
   were fixed on 2026-11-29, so a sheet let go falls as a point does; a hanging overhang still comes down at 2 mm/s, the
   sweeps being too few for the measured threads); 3 met; 4 open; 5 met (a cloth that starts
-  inside a collider leaves it at 0.1 m/s, KB-SOFT-STARTPOP1 fixed); 6 met; 7 met but for a target shape on the GPU
-  cloth; 8 met. The row stays open.
+  inside a collider leaves it at 0.1 m/s, KB-SOFT-STARTPOP1 fixed); 6 met; 7 met (the GPU cloth's target shape landed on
+  2026-11-29); 8 met. The row stays open.
   Open against the eight points: (4) the GPU cloth's
   ties to dynamic bodies are one way: two-way ties were built and measured (momentum to 2e-5 at 8 substeps) but a box
   hung on a stiff strip rings and grows, because the body's turn answers a frame late; it needs the body's inertia in the

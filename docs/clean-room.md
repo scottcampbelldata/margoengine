@@ -20880,6 +20880,27 @@ and tip dieback per blade by hashes of the blade, the transmittance over reflect
 the two-octave value-noise patch mask with a soft rim against a per instance hash, and the smoothstep clearing
 product.
 
+### GPU cloth target shape (`GPUCloth.setTargetShape`, `@margoengine/physics/gpu-cloth`, SOFT-01, 2026-11-29)
+
+`CLOTH_TARGET_FIT_WGSL` and the integrate pass of `packages/physics/src/gpu-cloth-shaders.ts`, `fit_target` of
+`cloth-kernel/src/lib.rs`. Written clean room from the papers below; no companion code was read. The pull is shape
+matching's goal (Matthias Mueller, Bruno Heidelberger, Matthias Teschner and Markus Gross, "Meshless Deformations Based on
+Shape Matching", ACM TOG 24(3), SIGGRAPH 2005, <https://doi.org/10.1145/1073204.1073216>): the target placed at the
+particles' centre of mass and turned by the rotation nearest the covariance of the two point sets, which is the least-squares
+rigid fit (Wolfgang Kabsch, "A solution for the best rotation to relate two sets of vectors", Acta Crystallographica A32,
+1976, <https://doi.org/10.1107/S0567739476001873>, with the smallest singular direction taking the sign so the rotation
+stays proper). Three ways to that rotation were compared. The CPU cloth's iteration (Matthias Mueller, Jan Bender,
+Nuttapong Chentanez and Miles Macklin, "A Robust Method to Extract the Rotational Part of Deformations", MIG 2016,
+<https://doi.org/10.1145/2994258.2994269>) needs the last rotation as its start, which on the GPU would be state outside
+the particles that a snapshot would have to read back; from a cold start it converged a factor of three every four
+passes on flat shapes (measured, 4,000 random fits). The eigenvectors of A^T A square the condition number, which float32
+does not carry for a strip. The one-sided Jacobi decomposition (Magnus R. Hestenes, "Inversion of Matrices by
+Biorthogonalization and Related Results", Journal of SIAM 6(1), 1958, <https://doi.org/10.1137/0106005>) turns the
+columns of A itself and keeps their relative accuracy (James Demmel and Kresimir Veselic, "Jacobi's Method is More
+Accurate than QR", SIAM Journal on Matrix Analysis and Applications 13(4), 1992, <https://doi.org/10.1137/0613074>): four
+sweeps in float32 matched float64 to 3e-5 on 6,000 random fits of a prototype of the same steps, flat and thin shapes
+included, with no start to keep. It is the one built.
+
 ### SEA-10 compartment volume tables and dry openings
 
 Pekka Ruponen (2007), *Progressive flooding of a damaged passenger ship*, treats room permeability, the free-surface level, air pressure and mass balance in Chapters 3–5. A room with no water has no hydrostatic head, even when an aperture in a thick floor lies below the room's geometric lower bound. Hendrik Dankowski (2013), *A fast and explicit method for simulating flooding and sinkage scenarios of ships*, supplies the independent reconstruction of Case A geometry in Chapter 4. The early comparator uses Ruponen's own initial breach submergence and no fitted measurement outcomes. [Ruponen dissertation](https://urn.fi/urn:nbn:fi:tkk-010597) · [Dankowski dissertation](https://tore.tuhh.de/entities/publication/c9f6ab74-3ae3-4dae-8aa1-ff7bf96a86b2)
