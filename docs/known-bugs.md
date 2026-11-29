@@ -679,6 +679,18 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   only on the BiDi Firefox route). The editor-pass check passed in Firefox with the swap on lane D's build; the other
   fill-using suites are rerun with the KB5076 chunk follow-up.
 
+### Fixed 2026-11-29: the sky compat check left its start page mid-startup, a page error on Firefox (KB-FF-NAVIMPORT1, sky; found by KB5076)
+
+- **Repro:** native Firefox 161.0, `sky/test:gpu:night`: compat-gpu.mjs "error loading dynamically imported
+  module: .../webgl2-compat/dist/runtime-*.js" in the layer run's page errors.
+- **Cause:** the check opened on milky-way-check.html and navigated at once. That page was still making its engine;
+  the WebGL2 layer's `requestDevice` awaits its compute runtime import (KB-COMPAT-FIRSTTASK1), and the navigation cut
+  it off. Firefox reports the cut-off import of the page being left as a page error; Chromium does not. The layer is
+  right to fail device creation when its import fails.
+- **Fix:** packages/sky/test/compat-gpu.mjs waits for the start page's `ready` before navigating.
+- **Regression:** packages/sky/test/compat-gpu.mjs passes on native Firefox 161.0 (fails before the fix) and on
+  Chromium; the rest of sky test:gpu:night passes on Firefox.
+
 ### Fixed 2026-11-29: the ui input and DOM host checks could not compose IME text on Firefox (KB-FF-IME1, ui; found by KB5076)
 
 - **Repro:** native Firefox 161.0, `ui/test:browser:input`: "browserContext.newCDPSession: CDP session is only

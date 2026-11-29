@@ -79,6 +79,9 @@ async function capture(compat) {
   });
   try {
     assert.equal(Boolean(hardware.compat), compat, 'the requested device is the one in use');
+    // The start page makes its engine as it loads; leaving it before then cut its layer's compute import off, which
+    // Firefox reports as a page error ("error loading dynamically imported module", KB-FF-NAVIMPORT1).
+    await page.waitForFunction(() => window.ready, null, { timeout: 60000 });
     const origin = new URL(page.url()).origin;
     for (const [name, keys] of Object.entries(pages))
       for (const samples of [4, 1]) {
