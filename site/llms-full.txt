@@ -14695,6 +14695,25 @@ open (a device restore uploads it again). One of each effect per stack. Entry
 Material sort modes (`setMaterialSortModes`, `@margoengine/materials`, 2026-11-25): one setting per engine for opaque and for transparent material meshes, not one per layer mask; distance is measured to the mesh's first primitive origin, not its bounds; raw-shader, gltf/pbr model and sprite draws keep their own order. Accepted difference from PlayCanvas layers, which sort per layer. No core change; the materials root entry grows by the function's few bytes.
 Texture download caps (`loadTexture`, `@margoengine/materials`, 2026-11-25): defaults stay 64 MiB and 16,777,216 decoded pixels; `maxBytes` and `maxPixels` raise or lower them per call (`maxBytes` on `loadKTX2Texture` too). `loadCubeTexture` takes both: `maxPixels` caps every face, `maxBytes` is one budget for all six faces (downloaded one after another; without it each face keeps 64 MiB and they download side by side). A device with a smaller `maxTextureDimension2D` still rejects the upload. `restoreMaterialLibrary` takes the caps only from its own `limits` option; a material file's texture options cannot set `maxBytes` or `maxPixels`.
 
+## Foliage shading normals (`@margoengine/procedural/foliage-normals`, 2026-11-29)
+
+Normals are fixed in the mesh and computed on the CPU once; a mesh that bends or grows needs them made again. The
+`'surface'` crown and `interior` use at most 4,000 leaf cards (every n-th) as their density. Leaf cards are found as
+connected pieces, so a canopy welded into one piece counts as one card unless `branches.groups` says otherwise.
+
+Compared with SpeedTree Modeler 10's leaf lighting controls (global and local smoothing, puffiness, card smoothing,
+unify, up/right/out adjustments, world up, vertical range, dimming), read from its documentation on 2026-11-29, these
+are still short:
+
+- anchors that follow the generator's own branch frames ("deep", "intermediate" and the parent's local surface axes);
+  here a branch anchor is the stem or a point the caller gives;
+- an editor with live preview;
+- dimming of the inside of a crown on instanced scatter foliage from the baked vertex colours (scatter does not read
+  them; its `skyOcclusion.crown` darkens by position instead);
+- normals that change with wind or growth at run time.
+
+The entry measures 2,673 B gzip (ceiling 2,750); core and stage import none of it.
+
 ## Sky depth and fir spray geometry
 
 Automatic sky depth requires an active sampleable scene capture. An explicit callback selects another pass. Clouds
@@ -14704,7 +14723,14 @@ through its main-pass depth writes, including during a camera turn.
 The optional `@margoengine/procedural/fir-sprays` entry accepts a height from 0.1 to 250 m, a crown base up to 95%
 of the height, a radius from 0.01 to 100 m, and one to 64 normalized atlas regions. It returns three CPU geometry
 levels with consistent main branch directions. Texture pixels and tree placement are supplied by the caller.
-The optional entry measures 1,468 B gzip. Core and stage remain at 24,797 B gzip.
+`crownNormals` (0 to 1, default 0, 2026-11-29) turns the foliage normals toward the outward normal of one straight
+cone: the crown's real taper, its gaps and its own boughs do not enter, and the normals are fixed in the mesh, so they
+carry no darkening of the crown's inside (a vertex keeps its normal under any sun).
+The default stays 0 because the frames did not improve: the ten Above the Treeline stills at 0, 0.5 and 1
+(RTX A6000, sun 21 degrees up behind the camera) read dark-foliage luma 40.1, 42.8 and 46.7 in the meadow still with
+its spread falling from 21.9 to 20.0 and 18.3, so crowns turned flatter and greyer and neighbours separated less than
+in photographs of subalpine fir; distant firs barely changed (48.9, 48.7, 47.8).
+The optional entry measures 1,694 B gzip (ceiling 1,724).
 
 ## Fixed terrain clipmap anchors
 
@@ -17936,6 +17962,48 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-11-29: RigidBody dropped castShadow, receiveShadow and layers instead of passing them to its mesh (KB-REACT-RBMESHPROPS1, react)
+
+- **Repro:** `<RigidBody castShadow receiveShadow layers={2}><Mesh .../></RigidBody>`: the mesh neither casts nor
+  receives shadows and stays on the default layer.
+- **Cause:** `RigidBody` took the props for its own options and never passed them to the group and meshes it drives.
+- **Fix:** the three props reach the body's mesh as they do on a plain `Mesh`.
+- **Regression:** `packages/react/tests/physics-rival.test.js`, "RigidBody passes castShadow, receiveShadow and layers
+  to its mesh".
+
+### Open 2026-11-29: ecs relation queries have no negated or optional pair terms and no wildcard over relations (KB-ECS-RELQUERY1, ecs relation-query)
+
+- **Repro:** "ships with a position that are docked nowhere" or "entities with any pair targeting `station`, whatever
+  the relation" cannot be written as one `RelationQuery`: every `relations` term is required and names one `Relation`.
+- **Cause:** `RelationQueryTerms` (`packages/ecs/src/relation-query.ts`) has `with`, `without` and `optional` for
+  source components only. bitECS 0.4, the most used specialised web ECS with relations, queries `Not(Pair(R, *))`,
+  optional terms and `Pair(Wildcard, target)`. A match needs `withoutRelations` and `optionalRelations` terms (an
+  optional term giving target 0xffffffff and rows of -1 when absent) and a relation wildcard over the world's
+  relations, keeping the same product, recheck and nesting rules.
+
+### Open 2026-11-29: xr ar-extra has no route for the WebXR marker tracking draft's discovered markers (KB-XR-MARKERS1, xr ar-extra)
+
+- **Repro:** a session with the marker tracking draft (https://github.com/immersive-web/marker-tracking, started
+  December 2025) reports markers it finds itself through `frame.getMarkerTrackingResults()`, each with a `marker`
+  (`markerSpace`, `payloadString`, `extent`) and a `trackingState`, and adds `session.markerTrackingActive`,
+  `pauseMarkerTracking()` and `resumeMarkerTracking()`. `ImageTracking` reads only `getImageTrackingResults()`, so
+  such a session gives no observations, and nothing exposes a marker's payload or extent or pauses tracking.
+- **Cause:** `packages/xr/src/ar-extra.ts` was written against the image tracking module (targets given at session
+  start). Both drafts name the feature `'marker-tracking'`, so `imageTrackingSessionOptions` cannot tell which one a
+  browser grants. A match needs a `MarkerTracking` tracker with copied markers (pose, payload, extent, state), pause
+  and resume, the same lifetime rules as `ImageTracking`, and a way to tell the two modules apart.
+
+### Fixed 2026-11-29: image trackability on Chrome's shipped image tracking threw `unsupported` (KB-XR-IMAGESCORES1, xr ar-extra)
+
+- **Repro (before):** a legacy `'image-tracking'` session in Chrome, `ImageTracking.attach(xr).trackability()`: MargoError
+  `'unsupported'`, "The session cannot report image trackability".
+- **Cause:** the legacy route looked for `session.getImageTrackingScores`, a name no browser has. Chrome's shipped module
+  and the image tracking explainer name it `getTrackedImageScores()` (immersive-web image-tracking explainer,
+  https://github.com/immersive-web/image-tracking); the current draft names it `getImageTrackability()`.
+- **Fix:** `trackability` reads `getImageTrackability`, else `getTrackedImageScores` (`packages/xr/src/ar-extra.ts`).
+- **Regression:** `packages/xr/tests/ar-extra.test.js`, "image observations and scores use the legacy native module",
+  which gives the stand-in session `getTrackedImageScores`.
+
 ### Open 2026-11-29: ecs object fields hold only strong references, with no weak-reference field (KB-ECS-WEAKFIELD1, ecs objects)
 
 - **Repro:** `new ObjectComponent(world, {cache: objectField()})` keeps every stored object alive for as long as its row
@@ -18018,8 +18086,12 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   0.023, over the check's 0.002), which counted every sky pixel as lit; 583beedbe (KB-CLEAR-DEFAULT1) decodes it
   (0.0018), as it should.
 - **Fix:** both shares are over the ground pixels only, told from sky by the first view's scene depth (core clears it to
-  0). The view and the bars are unchanged; `control` and `brighter` still read every pixel. Test:
-  packages/biomes/tests/shadows-compare.test.js.
+  0). The view is unchanged and no bar is wider; `control` and `brighter` still read every pixel. Two bars were added so
+  that reading ground only lets nothing through: the ground holds over 0.81 of the frame (0.821 as framed, so a hole or
+  a tile that never streamed fails), and the darkened pixels are still at least 0.05 of the whole frame. On the real
+  frame (RTX A6000) the mask matches the picture: no sky pixel counts as ground and no ground pixel as sky. Test:
+  packages/biomes/tests/shadows-compare.test.js (unlit ground, a hole, a view of the sky, weak and missing shadows each
+  fail).
 
 ### Fixed 2026-11-29: ranges that share a block fetched it twice, so a cold glTF stream fetched up to 54 percent more than the file (KB-CACHE-RANGESHARE1, cache)
 
@@ -18506,6 +18578,20 @@ both registry mirrors and the snapshot fingerprint.
   - valley-aerial: speckle early 5.3 ppm; bounce 20.4 / 20.3 percent (29.5 to 100), fixed below.
 - **Cause:** not traced. Speckle shares the blowup's causes (KB-LOOK-TV-SPECKLE, tree LOD by distance); shimmerMoving
   may share the blowup's rest (KB-LOOK-TV-SHIMMER2, after KB-SCATTER-FRINGEVEL1's fix). The rest are each shot's own and need tracing one by one.
+- **Rail-line shimmerMoving (2026-11-29, open: the surfaces shimmer; the reactive allowance reverted):** 9f07d2577c let a
+  pixel change its `over` share x 255 codes more (TAA's reactive mask), and read 0.28 / 0.37 percent on a fresh render
+  with `moving.nextReactive`. A control render of the same 1.1 s with `fire=none` (`.lane/rail-nofire.json` in lane B)
+  shows the surfaces under the effects shimmer by themselves: fire off, early 0.921 / mid 1.359 percent over the whole
+  frame, and 1.1 to 2.3 percent on the pixels under thin cover (share 1 to 127) whose change the allowance spared (1,907
+  of the 10,808 it spared on mid; without them mid reads about 0.61). An effect's share bounds what the effect can change
+  but not what the surface under it does, so the allowance hid real shimmer and is reverted with its guards and the
+  shot tool's `nextReactive` (0134142e0f, 469a78778f). Rail-line reads 0.62 / 1.71 again. Open: find why the rail-line
+  surfaces shimmer with the fire off (whole frame, not only under the effects), in the owning package.
+- **Rail-line penumbra mid (traced, 2026-11-29):** the fresh render finds 1,699 interior pixels of penumbra ground
+  (bound needs 2,055). Plants cover 87,848 of the 98,853 penumbra pixels; the 11,005 on the ground are mostly far
+  (median nearness 225 of 255 at scale 2,000 m: about 250 m), where a 20 m tree's penumbra is about 0.2 m wide, under a
+  pixel, so the interior erosion leaves few. Plants in the penumbra pass penumbraPlants (0.566). Not yet decided whether
+  the probe needs a nearer penumbra or the render a wider one; nothing is changed.
 - **Rail-line bounce and shadowTint (fixed, 2026-11-28):** not the sun. The 16:00 sun is right, 29.5 degrees up in
   the west-south-west behind the camera (`sunPath`, measured in the page); the low bright disk ahead-right is fire
   column 10's glow (`glowAt` -1044, 995, 219: 14 degrees right, 10.8 up, where the disk sits). Trees do cast shadows
@@ -18516,15 +18602,6 @@ both registry mirrors and the snapshot fingerprint.
   -4.7 b*. T6 now compares within blocks a tenth of the frame's shorter side (`GROUND_BLOCK`, headless/look): 94.8 /
   95.3 percent and +0.64 / +0.58 b*, the 98 percent the light predicts. Regression:
   `packages/headless/tests/look-clean.test.js` (a glow across the frame, shadows on its bright side).
-- **Rail-line shimmerMoving (2026-11-29, check fixed, render to confirm):** most of mid's 1.70 percent (the 10:04 render)
-  was the fire wall's flame sheets, which change every frame, write no velocity and are covered by the `over` AOV (TAA's
-  reactive mask). `shimmerMoving` allows a pixel its effect share x 255 codes more than its threshold
-  (`MovingFrames.reactive`, from the probe's `over`): 0.61 / 1.70 to 0.29 / 0.42, bound 0.5 unchanged; town-street
-  reads 0.19 / 0.22. Regression: `packages/headless/tests/look-clean.test.js`. Guarded: a one-pixel shimmer on a
-  plain edge next to flames still counts (the next frame's share is the least of the landing taps), each row reports
-  `reactiveShare`, and a probe's own reactive mask reaching past its `over` AOV fails as missing. Open: a fresh render (the manager's run
-  read 0.78 / 2.73), the shot tool writing the next frame's `over` as `moving.nextReactive`, and mid penumbra short of
-  ground (1,119 of 2,055 pixels), not traced.
 - **TINTMATCH fixture (2026-11-28):** the first block version of the KB-LOOK-TV-TINTMATCH1 fixture made its ash cooler
   ([0.08, 0.1, 0.15]) so its mixed tint cleared `sand + 5`; that change of test data is undone and the ash is
   [0.1, 0.1, 0.11] again. The block maths did not move the tint: every block of the fixture is alike and means are
@@ -22421,6 +22498,19 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   compiles again at its first draw for 3.0 s on Chrome's GPU main thread (`D3DCompile` there, one call), after its 3.8 s
   link on a worker; the page waits for it in the next framebuffer status check. Chrome keeps the context; it is the
   largest single wait left on that page's start after KB-COMPAT-SYNCLINK1.
+- **Regression found, 2026-11-29 (lane A):** the WebKit row now loses the context in every run: 10 of 10 on main
+  (52836a750b, 33 to 40 s each), against 2 of 25 on 2026-11-27. Bisected by building only the layer's `src` at each
+  commit, same page, same load (66 to 83 percent CPU from other apps): efdf5d9a0e^ 3 of 3 pass, efdf5d9a0e
+  (KB-COMPAT-SYNCLINK1) 2 of 2 pass, 85f5d957cf (KB-COMPAT-FBSTATUS1, the status read once per attachment signature)
+  2 of 2 lost. The per-framebuffer status read was where each program's draw-time compile was waited out on its own;
+  without it several compiles land in one later wait past WebKit's 15 s. Tried and dropped (5 of 5 still lost each): one
+  status read after each never-warmed program's first draw, then once per program and target layout, on every
+  renderer (WebKit reports "Apple GPU" over Direct3D, so the layer cannot test for Direct3D there). Next: log where the
+  waits fall in the WebKit page (each waiting call's time) at 85f5d957cf and its parent, and put the waits back where
+  the parent had them without the 2,473 reads of ten-thousand-trees, or revert 85f5d957cf if that cannot be done.
+- **Margo, 2026-11-29:** the tracer's error now names the loss ("lost its GPU device during the render (unknown: The
+  WebGL2 context was lost)"), as the device's lost info gives it, so a matrix row says why without page logging.
+  Regression: `packages/voxel-pathtracer/tests/tracer.test.js` ("a render whose device is lost names why").
 
 ### Open (below Margo) 2026-11-27: on WebKit's Windows build the WebGL2 layer copies unpremultiplied ImageBitmaps wrong (KB-WEBKIT-BITMAPALPHA1, browser; webgl2-compat)
 
@@ -48029,45 +48119,33 @@ const camera = new Spline(waypoints, {kind: 'kochanek-bartels', tension: 0.3, bi
 const smooth = new Spline(waypoints, {kind: 'bspline', closed: true});
 ```
 
-## Closest point (`@margoengine/splines/closest`)
+## Centripetal Catmull-Rom, closed cubics and exact derivatives (`@margoengine/splines/kinds`)
+
+`catmullRomSpline(points, options)` builds a Catmull-Rom curve through every point with its spacing measured from the points, converted exactly into a `CubicSpline`: a cubic Bezier path with analytic tangents that may be closed. `splineDerivative`, `splineCurvature` and `splineTorsion` read any `Spline` exactly.
 
 ```ts
-import {Spline} from 'margoengine/splines';
-import {closestPointOnSpline} from 'margoengine/splines/closest';
-const curve = new Spline([[0, 0, 0], [5, 1, 5], [10, 0, 10]]);
-const hit = closestPointOnSpline(curve, [3, 1, 4]);
-// hit.t (0..1), hit.arc (world units along the curve), hit.point, hit.distance
-```
-
-The answer is exact for every curve kind, however many pieces the curve has and however close it passes to itself: each cubic piece whose control-point box could hold a nearer point has the stationary points of its squared distance (the roots of a quintic) isolated on its Bernstein form and refined by bisection (`iterations`, default 52). `samples` (default the spline's `divisions`) only seeds the search. It used to be a sample-then-bisect search that could miss the nearest pass when a curve had about as many pieces as samples. `distanceAt(spline, t)` and `parameterAt(spline, distance)` convert between `t` and arc length.
-
-## Stable frames and roll (`@margoengine/splines/frames`)
-
-```ts
-import {Spline} from 'margoengine/splines';
-import {SplineFrames} from 'margoengine/splines/frames';
-const curve = new Spline([[0, 0, 0], [5, 1, 5], [10, 0, 10]]);
-const frames = new SplineFrames(curve, {up: [0, 1, 0], roll: (t) => t * 0.5});
-const frame = frames.frameAt(curve.length * 0.25);
-// frame.position, frame.tangent, frame.normal, frame.binormal (binormal = tangent x normal)
-```
-
-Frames are carried along the curve by double reflection (rotation-minimising), so they do not flip where a fixed up vector would (a curve passing through the up direction). `roll` is radians about the tangent: a function of `t`, or one value per knot (`knotCount(curve)`, blended linearly). A closed curve's twist is spread over its length so the last frame meets the first (`closeLoop: false` turns that off). Frames are sampled at `samples` (default 256) steps and blended in between.
-
-## Knot editing (`@margoengine/splines/knots`)
-
-```ts
-import {KnotPath} from 'margoengine/splines/knots';
-const path = new KnotPath([
-  {position: [0, 0, 0], data: [1]},
-  {position: [4, 3, 0], data: [2]},
-  {position: [8, 0, 0], mode: 'linear', data: [4]},
-]);
-path.insertAt(0, 0.5);                 // split the first segment; the curve does not move
-path.setMode(1, 'broken', {tangentOut: [0, 2, 0]});
-const spline = path.toSpline();        // a Bezier Spline
-const width = path.dataAt(0.7)[0];     // per-knot numbers blended along the curve
-const [a, b] = path.split(2);          // two paths sharing knot 2
+import {CubicSpline, catmullRomSpline, splineCurvature, splineDerivative, splineTorsion} from 'margoengine/splines/kinds';
+// Unevenly spaced points: two close together, one far away.
+const points = [[0, 0, 0], [1, 0, 0], [1.1, 0, 0.1], [4, 0, 3]];
+const road = catmullRomSpline(points); // centripetal by default
+const chord = catmullRomSpline(points, {parameterization: 'chordal'});
+console.log(road.kind, road.points.length / 3); // bezier 10: three pieces, 3n+1 controls
+console.log(road.at(1 / 3).map((v) => +v.toFixed(6))); // the second point, exactly
+const ring = catmullRomSpline([[1, 0, 0], [0, 0, 1], [-1, 0, 0], [0, 0, -1]], {closed: true});
+console.log(ring.closed, ring.at(1).join() === ring.at(0).join()); // true true
+const v = splineDerivative(ring, 0.25); // d/dt over the whole curve, at a joint the right-hand piece
+console.log(Math.hypot(...v).toFixed(3)); // 4.000: four pieces, so 4 times the piece's own speed
+const k = 0.5523; // the usual quarter-circle handle
+const arc = new CubicSpline([[1, 0, 0], [1, 0, k], [k, 0, 1], [0, 0, 1]]);
+console.log(splineCurvature(arc, 0).toFixed(2), splineCurvature(arc, 0.5).toFixed(2)); // 0.98 0.99: about 1 over the radius
+const helix = new CubicSpline([[1, 0, 0], [1, 0.5, 0.55], [0.55, 1, 1], [0, 1, 1.5]]);
+console.log(splineTorsion(helix, 0.5).toFixed(3)); // nonzero: it leaves its plane
+const flat = catmullRomSpline([[0, 0, 0], [1, 0, 0], [2, 0, 0]]);
+console.log(splineCurvature(flat, 0.5), splineTorsion(flat, 0.5)); // 0 NaN: a line has no osculating plane
+const stop = catmullRomSpline([[0, 0, 0], [1, 0, 0], [1, 0, 0], [2, 0, 0]]); // a repeated point
+console.log(splineCurvature(stop, 0.5)); // NaN: the repeated point's piece does not move
+const loop = new CubicSpline([[0, 0, 0], [1, 0, 1], [2, 0, -1], [0, 0, 0]], {closed: true});
+console.log(loop.at(1).join() === loop.at(0).join()); // true
 ```
 
 [README continues: https://margoengine.com/llms/packages/splines.md]
