@@ -13001,3 +13001,12 @@ observed perimeter changes in the documentary cutaway.
   dims the leaf light.
 - Missing evidence: a pixel proof on the WebGL2 layer (crownLight's shader is not run there), and KB-SHADOWS-BACKFACE1
   for core's own double-sided surfaces.
+
+Own rigid kernel, ball joint turns (2026-11-29, DYN-03 point 1): `joint_view` in `physics/kernel/src/joints.rs` reads a
+ball joint's three free turns as the twist about X and the swing's rotation vector across X (`swing_twist_rows`), each row
+the exact rate of its measure, where it read the rotation vector's parts along frame A's axes. Joints with two free turns
+and cones are unchanged; the replay hashes were regenerated.
+- Evidence: `packages/physics/tests/joint-swing-twist.test.js` (a three-limit corner held within the soft limit's sink on
+  the impulse and multibody tiers of `addJointTree`, snapshot replay bit for bit).
+- Missing evidence: a joint with two free turns keeps rotation-vector parts; the multibody's inverse kinematics does not
+  hold a ball joint's axis limits.

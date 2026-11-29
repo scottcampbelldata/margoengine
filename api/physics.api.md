@@ -706,6 +706,14 @@ export type JointOptions = (JointBase & {
     dampingRatio?: number;
 });
 
+export type JointTier = 'impulse' | 'multibody';
+
+export interface JointTree {
+    readonly tier: JointTier;
+    readonly links: readonly MultibodyLink[];
+    readonly multibody: Multibody | null;
+}
+
 export type JointType = JointOptions['type'];
 
 export type KernelBodyKind = 'fixed' | 'dynamic' | 'kinematicPosition' | 'kinematicVelocity';
@@ -1341,6 +1349,9 @@ export class Physics implements EnginePlugin, BodyOwner {
     addModel(model: ModelLike, options?: ModelBodyOptions): PhysicsBody[];
     addJoint(bodyA: PhysicsBody, bodyB: PhysicsBody, options: NextJointOptions): PhysicsJoint;
     addMultibody(root: PhysicsBody, links: readonly MultibodyLinkOptions[]): Multibody;
+    addJointTree(root: PhysicsBody, links: readonly MultibodyLinkOptions[], options?: {
+        tier?: JointTier;
+    }): JointTree;
     removeMultibody(multibody: Multibody): void;
     get substepLength(): number;
     holdsMultibody(joint: PhysicsJoint): boolean;

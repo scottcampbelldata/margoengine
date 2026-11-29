@@ -32,7 +32,9 @@ test('a ball joint holds each limited turn inside its range and leaves the other
   ball.setAngularVelocity([-3, 0, 0]); // a swing about the pivot: the ball's centre moves at w x r
   ball.setLinearVelocity([0, 0, 3]);
   for (let i = 0; i < 120; i++) physics.step();
-  near(rotationVector(ball.rotation)[0], -0.5, 0.02, 'a limit set later holds too');
+  // angX is the twist about X, with the swing across it split off (2026-11-29, joint-swing-twist.test.js).
+  const [x, , , w] = ball.rotation;
+  near(2 * Math.atan2(w < 0 ? -x : x, Math.abs(w)), -0.5, 0.02, 'a limit set later holds too');
   near(distance(ball.position, [0, 0, 0]), 1, 1e-3, 'the anchors still meet');
   assert.throws(() => joint.setAxisLimits('linX', 0, 1), { code: 'unsupported', message: /locks linX/ });
   assert.throws(() => joint.setRotationMotor([0, 0, 0, 1]), { code: 'unsupported', message: /cone joint/ });

@@ -56,9 +56,18 @@ import { PhysicsBody, checkRotation, type BodyOwner } from './body.js';
 import { PhysicsCollider, featureAt, type Feature, type FeatureType } from './collider.js';
 import { CharacterController, type CharacterControllerOptions } from './character.js';
 import { DynamicCharacter, type DynamicCharacterOptions } from './dynamic-character.js';
-import { type Multibody, buildMultibody, clearMultibody, type MultibodyLinkOptions } from './multibody.js';
+import {
+  type JointTier,
+  type JointTree,
+  type Multibody,
+  type MultibodyLink,
+  buildMultibody,
+  clearMultibody,
+  type MultibodyLinkOptions,
+} from './multibody.js';
 import { debugLines, type DebugLines, type DebugRenderOptions } from './debug.js';
 import { type NextJointOptions, type PhysicsJoint, createJoint } from './joints.js';
+import { jointInput } from './joint-errors.js';
 import {
   PI,
   cosine,
@@ -1713,6 +1722,36 @@ export class Physics implements EnginePlugin, BodyOwner {
     const multibody = buildMultibody(this, root, links);
     this.multibodies.add(multibody);
     return multibody;
+  }
+  /**
+   * Joins a tree of bodies, the `root` and its `links` as for `addMultibody`, on one of two solver tiers chosen by `tier`
+   * (default `'impulse'`): `'impulse'` makes ordinary joints, the cheaper tier; `'multibody'` also holds them to reduced
+   * coordinates, so they cannot drift open (see {@link JointTier}). Limits and motors read the same either way.
+   * @throws MargoError (`unsupported`) for a tier that is neither, and as `addMultibody` for the tree.
+   */
+  addJointTree(root: PhysicsBody, links: readonly MultibodyLinkOptions[], options: { tier?: JointTier } = {}): JointTree {
+    const tier = options.tier ?? 'impulse';
+    if (tier === 'multibody') {
+      const multibody = this.addMultibody(root, links);
+      return { tier, links: multibody.links, multibody };
+    }
+    if (tier !== 'impulse')
+      throw jointInput(`A joint tree's tier is 'impulse' or 'multibody' (got ${String(tier)}).`);
+    if (links.length < 1)
+      throw jointInput('A joint tree needs at least one link besides its root; pass the bodies that hang from it.');
+    const made: MultibodyLink[] = [];
+    let last = root;
+    try {
+      for (const link of links) {
+        const parent = link.parent ?? last;
+        made.push({ body: link.body, parent, joint: this.addJoint(parent, link.body, link.joint) });
+        last = link.body;
+      }
+    } catch (error) {
+      for (const link of made) link.joint.remove();
+      throw error;
+    }
+    return { tier, links: made, multibody: null };
   }
   /** @internal use `multibody.remove`. */
   removeMultibody(multibody: Multibody): void {

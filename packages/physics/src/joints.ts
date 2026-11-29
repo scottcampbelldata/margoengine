@@ -71,9 +71,10 @@ export type JointDof = 'linX' | 'linY' | 'linZ' | 'angX' | 'angY' | 'angZ';
 export type JointOptions =
   | (JointBase & { type: 'fixed'; frameA?: Quat; frameB?: Quat })
   /**
-   * A ball joint: the anchors meet and every turn is free. `limits` and `motors` bound and drive each turn (`angX`, `angY`,
-   * `angZ`, the parts of frame B's turn in frame A as a rotation vector), measured in the joint's frames `frameA` and `frameB`
-   * (default identity), as a generic joint with its sliding axes locked. A cone joint holds a swing as one angle instead.
+   * A ball joint: the anchors meet and every turn is free. `limits` and `motors` bound and drive each turn, measured in the
+   * joint's frames `frameA` and `frameB` (default identity) as frame B's turn in frame A split into a twist and a swing
+   * (Dobrowolski 2015): `angX` the twist about X, `angY` and `angZ` the parts of the swing's rotation vector across X, exact at
+   * any reach (for small turns they are the rotation vector's parts). A cone joint holds a swing as one angle instead.
    */
   | (JointBase & {
       type: 'spherical';

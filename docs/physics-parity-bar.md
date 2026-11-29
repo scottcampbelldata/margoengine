@@ -206,7 +206,12 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
   `jointFrames` debug view (frame axes, limit arcs and bars, cone rims) are in the physics README "Joints and motors";
   example page `examples/physics-joints.html` (hinged door, motorised arm, chain). Tests:
   `packages/physics/tests/joint-axes.test.js`. Speed against the rival's demo waits for the quiet speed phase.
-- **Score (2026-11-29, Claude laptop, under the rules of 2026-11-28): not DONE, 6 of 8** (points 3, 4, 5, 6, 7 and 8). Point 7
+- **Score (2026-11-29, Claude laptop, under the rules of 2026-11-28): not DONE, 7 of 8** (points 1, 3, 4, 5, 6, 7 and 8). Point 1
+  met 2026-11-29: a ball joint's three turns are its twist about X and the two parts of its swing across X (Dobrowolski
+  2015), each on its exact rate, so a limit holds at its edge however far the others reach, and `physics.addJointTree(root,
+  links, { tier })` puts the same tree on the impulse tier (default, ordinary joints) or the multibody tier (reduced
+  coordinates), both resting at a three-limit corner within the soft limit's sink |T| / (I w^2) of each other and of the
+  limits (`joint-swing-twist.test.js`). Point 7
   met 2026-11-29: `directJoints(physics)` places cues on joints at times (a motor, limits, on and off, contacts, a break
   with its `jointbreak`, a repair) and drives keyed target tracks through each joint's own capped motor with the curve's
   slope fed forward, so a hinge follows within its derived lag of |x''| / (2 pi f)^2 and never past its cap, replaying bit
@@ -227,8 +232,7 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
   (`joint-work.test.js`, docs/limits.md "Joint work counts"). Point 3 met
   2026-11-29: a limit can be taken away again (`clearLimits`, `clearAxisLimits`), a motor on a spring's distance sets
   the spring anew or makes it a winch, and the debug view draws a generic joint's shared (`coupled`) limit as its circle
-  or swing rim (`joint.coupled` reads it; `joint-axes.test.js`). Open: 1 (a ball joint's three-turn limits are exact
-  only for small other turns; the two tiers are not behind one option) and 2 (closed forms only, no measured data).
+  or swing rim (`joint.coupled` reads it; `joint-axes.test.js`). Open: 2 (closed forms only, no measured data).
 
 ### P4. DYN-07 Character controller and ragdoll
 

@@ -3331,7 +3331,7 @@ console.log(hardest);                   // the landing, far above the 29.43 N of
 physics.dispose();
 ```
 
-`physics.addJoint(bodyA, bodyB, options)` holds `fixed`, `spherical`, `revolute`, `prismatic`, `rope` and `spring` joints, and `generic` joints, with `limits`, `motor`, `axis` or `frameA` and `frameB`, `locked`, `motors`, `contactsEnabled`, `joint.setLimits`, `setMotor`, `setRotationMotor`, `setAxisLimits`, `setAxisMotor`, `clearMotor`, `remove`, and the same errors. A joint keeps its two bodies from colliding unless `contactsEnabled` is true, and leaves with either body. A `generic` joint is the joint its locks make, bit for bit: all six are a `fixed` joint, the linear three a `spherical` one. An axis with one free turning axis reads its angle past a whole turn; with two or three free, each reads its part of the rotation vector from frame A to frame B. A limit or motor on a locked axis throws a `MargoError` (code `unsupported`), and `clearMotor` stops every axis's motor. A `rope` is slack inside its `length` and stops dead at it, and a `spring` is Hooke's law in implicit form, so any stiffness is stable, at the price of the decay implicit Euler brings: 1 / sqrt(1 + (w h)^2) a substep, about 23 percent of the amplitude in 10 s for a spring of 5 rad/s.
+`physics.addJoint(bodyA, bodyB, options)` holds `fixed`, `spherical`, `revolute`, `prismatic`, `rope` and `spring` joints, and `generic` joints, with `limits`, `motor`, `axis` or `frameA` and `frameB`, `locked`, `motors`, `contactsEnabled`, `joint.setLimits`, `setMotor`, `setRotationMotor`, `setAxisLimits`, `setAxisMotor`, `clearMotor`, `remove`, and the same errors. A joint keeps its two bodies from colliding unless `contactsEnabled` is true, and leaves with either body. A `generic` joint is the joint its locks make, bit for bit: all six are a `fixed` joint, the linear three a `spherical` one. An axis with one free turning axis reads its angle past a whole turn; with three free (a ball joint), the twist about X and the swing's two parts across it, exact at any reach; with two free, each reads its part of the rotation vector from frame A to frame B. A limit or motor on a locked axis throws a `MargoError` (code `unsupported`), and `clearMotor` stops every axis's motor. A `rope` is slack inside its `length` and stops dead at it, and a `spring` is Hooke's law in implicit form, so any stiffness is stable, at the price of the decay implicit Euler brings: 1 / sqrt(1 + (w h)^2) a substep, about 23 percent of the amplitude in 10 s for a spring of 5 rad/s.
 
 A joint that cannot be met stays calm rather than exact: a chain pulled straight between two walls and a little too short holds under 1 m/s, and an open joint closes at 3 m/s plus what the turning carries its anchors, so a body you move by hand comes back over several steps and does not jump past what is in the way. `docs/limits.md` gives what each limit costs. `world.step` and `physics.step` throw `MargoError` with code `failed` when a body goes past 1e15 in position or speed, which a true path can do: a bead free on a spinning rail flies out exponentially. The world keeps its last state and steps no more, so restore a snapshot or build it again with the joint limited.
 
@@ -12696,7 +12696,21 @@ for (let i = 0; i < 120; i++) physics.step();
 console.log((2 * Math.atan2(door.rotation[1], door.rotation[3])).toFixed(1), hinge.broken); // '0.4' false
 ```
 
-What it does not do (`docs/limits.md`): limits on a ball joint's three turns are on the parts of its rotation vector, which
-match angles about each axis only while one turn is large at a time (a cone holds a swing as one angle); a spring's
-distance has no motor besides the spring. See [`examples/physics-joints.html`](../../examples/physics-joints.html) for a
+A ball joint's three turns are its twist about X (`angX`) and the two parts of its swing across X (`angY`, `angZ`, the
+swing's rotation vector), the split a cone uses (Dobrowolski 2015), each limit held at its edge however far the others
+reach. `physics.addJointTree(root, links, { tier })` makes the same tree on either solver tier: `'impulse'` (default),
+ordinary joints, or `'multibody'`, held to reduced coordinates as well; both hold the same limits on the same measures.
+
+```js
+import { Physics } from '@margoengine/physics';
+await Physics.load();
+const physics = new Physics(null),
+  post = physics.addBody(null, { type: 'fixed', colliders: [] }),
+  arm = physics.addBody(null, { position: [1, 0, 0], colliders: { shape: 'sphere', radius: 0.1, mass: 1 } });
+const tree = physics.addJointTree(post, [{ body: arm, joint: { type: 'spherical', anchorB: [-1, 0, 0],
+  limits: { angX: [-0.3, 0.3], angY: [-0.9, 0.9], angZ: [-0.5, 0.5] } } }], { tier: 'multibody' });
+```
+
+What it does not do (`docs/limits.md`): a joint with two free turns reads the parts of its rotation vector, which match
+angles about each axis only while one turn is large at a time; a spring's distance has no motor besides the spring. See [`examples/physics-joints.html`](../../examples/physics-joints.html) for a
 hinged door, a motorised arm and a chain, with the debug view.

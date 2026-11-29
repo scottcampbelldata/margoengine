@@ -1426,6 +1426,8 @@ impl World {
             let angle = raw + turns * TAU;
             self.set_s(JOINT_ANGLE, row, angle);
             at[3 + k] = angle;
+        } else if free == 3 && flags & JOINT_CONE == 0 {
+            swing_twist_rows(axes, frame_a, frame_b, q, &mut rows, &mut at);
         } else {
             let turn = q.to_rotation_vector();
             at[3] = turn.x;
@@ -3739,3 +3741,40 @@ impl World {
         }
     }
 }
+/// A ball joint's three turns, read as the twist about X and the swing across it (Dobrowolski 2015), q = swing twist, as a cone
+/// reads them: the twist's angle 2 atan2(q.x, q.w) on the cone's bisector row, and the swing's rotation vector
+/// s = phi (X x a) / |X x a|, a frame B's X in frame A and phi its angle from X. Each swing part's row is its exact rate,
+/// ds/dt = grad s . (w x a) = w . (a x grad s), w the relative spin, so a limit holds at its edge however far the other turns
+/// are (a rotation vector's parts along frame A's axes were exact only while the other turns were small). With
+/// g = phi / sin phi and c = (cos phi - g) / sin^2 phi, grad s_z = (-a_y, a_y^2 c + g, a_y a_z c) and
+/// grad s_y = (a_z, -a_y a_z c, -a_z^2 c - g); s is homogeneous of degree 0 in a, so its gradient lies in the sphere's
+/// tangent plane. Below a swing of 0.1 c takes its series, -2/3 - phi^2 / 5, as cos phi - g cancels in f32.
+fn swing_twist_rows(axes: [V3; 3], frame_a: Q, frame_b: Q, q: Q, rows: &mut [Row; 6], at: &mut [f32; 6]) {
+    let zero = v3(0.0, 0.0, 0.0);
+    let (a1, a2) = (axes[0], frame_b.rotate(AXES[0]));
+    let bisector = a1.add(a2).scale(1.0 / (2.0 * (q.x * q.x + q.w * q.w).max(NO_TWIST)));
+    rows[3] = Row { d: zero, ta: bisector, tb: bisector };
+    at[3] = 2.0 * atan2(q.x, q.w);
+    let a = frame_a.unrotate(a2);
+    let sine = sqrt(a.y * a.y + a.z * a.z);
+    let phi = atan2(sine, a.x);
+    if sine < NO_SWING {
+        // Dead centre, where the swing's rate is the spin across X itself; straight back, any line across will do.
+        rows[4] = Row { d: zero, ta: axes[1], tb: axes[1] };
+        rows[5] = Row { d: zero, ta: axes[2], tb: axes[2] };
+        at[4] = 0.0;
+        at[5] = if a.x > 0.0 { 0.0 } else { phi };
+        return;
+    }
+    let g = phi / sine;
+    let p2 = phi * phi;
+    let c = if p2 < 0.01 { -2.0 / 3.0 - p2 / 5.0 } else { (a.x - g) / (sine * sine) };
+    let grad_y = v3(a.z, -a.y * a.z * c, -a.z * a.z * c - g);
+    let grad_z = v3(-a.y, a.y * a.y * c + g, a.y * a.z * c);
+    let (ty, tz) = (frame_a.rotate(a.cross(grad_y)), frame_a.rotate(a.cross(grad_z)));
+    rows[4] = Row { d: zero, ta: ty, tb: ty };
+    rows[5] = Row { d: zero, ta: tz, tb: tz };
+    at[4] = -a.z * g;
+    at[5] = a.y * g;
+}
+

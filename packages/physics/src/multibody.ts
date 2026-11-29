@@ -37,6 +37,22 @@ export interface MultibodyLink {
   readonly joint: PhysicsJoint;
 }
 
+/**
+ * Which solver holds a tree of joints, for `physics.addJointTree` (default `'impulse'`). `'impulse'`: ordinary joints, solved a
+ * joint at a time with each path's locks factored exactly, the cheaper tier and Rapier's impulse joints. `'multibody'`: the same
+ * joints held to reduced coordinates as well (`physics.addMultibody`), so they cannot drift open however long it runs or however
+ * heavy the end, for robot arms, cranes and ragdolls that must stay together. Both hold the same limits and motors on the same
+ * measures: a ball joint's twist about X and its swing across it, exactly at any reach (Dobrowolski 2015).
+ */
+export type JointTier = 'impulse' | 'multibody';
+
+/** A tree of joints made by `physics.addJointTree`: its links, and its multibody on the `'multibody'` tier (else null). */
+export interface JointTree {
+  readonly tier: JointTier;
+  readonly links: readonly MultibodyLink[];
+  readonly multibody: Multibody | null;
+}
+
 /** What a multibody needs of its world. */
 export interface MultibodyOwner {
   readonly kernel: KernelWorld;

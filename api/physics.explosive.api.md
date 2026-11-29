@@ -1340,6 +1340,14 @@ interface JointOwner {
     holdsMultibody(joint: PhysicsJoint): boolean;
 }
 
+type JointTier = 'impulse' | 'multibody';
+
+interface JointTree {
+    readonly tier: JointTier;
+    readonly links: readonly MultibodyLink[];
+    readonly multibody: Multibody | null;
+}
+
 type JointType = JointOptions['type'];
 
 type KernelBodyKind = 'fixed' | 'dynamic' | 'kinematicPosition' | 'kinematicVelocity';
@@ -1924,6 +1932,9 @@ class Physics implements EnginePlugin, BodyOwner {
     addModel(model: ModelLike, options?: ModelBodyOptions): PhysicsBody[];
     addJoint(bodyA: PhysicsBody, bodyB: PhysicsBody, options: NextJointOptions): PhysicsJoint;
     addMultibody(root: PhysicsBody, links: readonly MultibodyLinkOptions[]): Multibody;
+    addJointTree(root: PhysicsBody, links: readonly MultibodyLinkOptions[], options?: {
+        tier?: JointTier;
+    }): JointTree;
     removeMultibody(multibody: Multibody): void;
     get substepLength(): number;
     holdsMultibody(joint: PhysicsJoint): boolean;
