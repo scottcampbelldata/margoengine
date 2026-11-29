@@ -41,7 +41,8 @@ export class TileAssembly {
 
 /**
  * Place an X-fast solved grid using loaded glTF templates. Templates must belong to this engine and be static.
- * Clones the complete primitive ancestry, retaining local TRS, materials, visibility and shadow flags.
+ * Clones the complete primitive ancestry, retaining local TRS, materials, visibility and shadow flags; the template
+ * root's own visibility is not copied, so templates can be hidden while their tiles show.
  * @throws RangeError for malformed grids, IDs, transforms or more than one million cells; errors roll back all handles.
  */
 export function assembleWFC(
@@ -147,7 +148,8 @@ export function assembleWFC(
         copy.setQuaternion([q.qx[node.id], q.qy[node.id], q.qz[node.id], q.qw[node.id]]);
         copy.setScale([node.scale.x, node.scale.y, node.scale.z]);
         copy.setGeometry(node.geometry).setMaterial(node.material);
-        copy.visible = node.visible;
+        // A hidden template root keeps the templates out of view; its tiles still show (KB-WFC-HIDDENTEMPLATE1).
+        copy.visible = node === model.root || node.visible;
         copy.receiveShadow = node.receiveShadow;
         return copy;
       };

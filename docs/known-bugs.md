@@ -6,6 +6,17 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-11-29: hiding a WFC template's root hid every tile assembled from it (KB-WFC-HIDDENTEMPLATE1, wfc assemble)
+
+- **Repro (before):** load a tile model, set `model.root.visible = false` to keep the template out of view, then
+  `assembleWFC(engine, dims, grid, variants, [model])`: no tile draws (`engine.store.visible` 0 for every placed mesh).
+- **Cause:** `assembleWFC` copied each template node's `visible`, the root's included, so every tile's copy of the
+  root was hidden and core hides a hidden node's whole subtree (`packages/wfc/src/assemble.ts`).
+- **Fix:** the copy of a template root is always shown; inner nodes keep their own visibility, and `assembly.root`
+  hides the whole assembly.
+- **Regression:** `packages/wfc/test/assemble.test.js`, "a hidden template root leaves its tiles shown and a hidden
+  inner node stays hidden", and the hierarchy test's drawn-row checks.
+
 ### Fixed 2026-11-29: RigidBody dropped castShadow, receiveShadow and layers instead of passing them to its mesh (KB-REACT-RBMESHPROPS1, react)
 
 - **Repro:** `<RigidBody castShadow receiveShadow layers={2}><Mesh .../></RigidBody>`: the mesh neither casts nor

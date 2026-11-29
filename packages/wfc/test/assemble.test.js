@@ -40,8 +40,11 @@ test('assembly preserves hierarchy and batches shared geometry across every cube
     const p = assembly.meshes[i * 3 + 2];
     assert.equal(p.geometry, primitive.geometry);
     assert.equal(p.material, primitive.material);
-    assert.equal(assembly.meshes[i * 3].visible, false);
+    // The hidden template root keeps the templates out of view, never its tiles (KB-WFC-HIDDENTEMPLATE1).
+    assert.equal(assembly.meshes[i * 3].visible, true);
+    assert.equal(e.store.visible[p.id], 1);
   }
+  assert.equal(e.store.visible[primitive.id], 0);
   const count = e.meshes.size;
   assembly.dispose();
   assembly.dispose();
@@ -108,4 +111,26 @@ test('assembly copies each node quaternion, not its Float32 Euler lanes, so pose
   }
   // Two float32 steps at 1: setQuaternion normalises again in float64.
   assert.ok(worst <= 1.2e-7, `largest quaternion lane difference ${worst}`);
+});
+test('a hidden template root leaves its tiles shown and a hidden inner node stays hidden (KB-WFC-HIDDENTEMPLATE1)', async () => {
+  using e = await engine();
+  const root = e.createMesh(),
+    shown = e.createMesh(root).setGeometry(box()),
+    hidden = e.createMesh(root).setGeometry(box());
+  root.visible = false;
+  hidden.visible = false;
+  using assembly = assembleWFC(
+    e,
+    [2, 1, 1],
+    [0, 0],
+    [{ source: 0, rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1] }],
+    [{ root, meshes: [shown, hidden] }],
+  );
+  e.render({ culling: false });
+  const drawn = (mesh) => e.store.visible[mesh.id];
+  assert.deepEqual([shown, hidden].map(drawn), [0, 0]);
+  assert.deepEqual(assembly.meshes.map(drawn), [1, 1, 0, 1, 1, 0]);
+  assembly.root.visible = false;
+  e.render({ culling: false });
+  assert.deepEqual(assembly.meshes.map(drawn), [0, 0, 0, 0, 0, 0]);
 });
