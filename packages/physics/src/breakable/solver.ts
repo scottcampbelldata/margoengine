@@ -6,6 +6,7 @@
 // solver reads `bodies`, so it steps after the rigid step that landed it and the fragments inherit it: counted once.
 import type { Vec3 } from '@margoengine/math';
 import type { MargoError } from '@margoengine/math/errors';
+import { hypot } from '@margoengine/math/pinned';
 import type {
   FieldDescriptor,
   Port,
@@ -178,8 +179,12 @@ export class BreakableSolver implements Solver<BreakableSolverParams> {
     const snapshot = this.breakables!.takeSnapshot(),
       need = 2 + snapshot.islands.length + snapshot.words.length;
     // Room to spare, so the pairs in contact coming and going between a snapshot and its restore do not move the region.
-    if (need * 8 > this.mirror!.byteLength)
-      this.mirror = this.host!.resize(this.mirror!, 2 ** Math.ceil(Math.log2(need * 4)) * 8);
+    if (need * 8 > this.mirror!.byteLength) {
+      // The next power of two at or above four times the need, by doubling: a host's log2 may round differently.
+      let room = 1;
+      while (room < need * 4) room *= 2;
+      this.mirror = this.host!.resize(this.mirror!, room * 8);
+    }
     const words = this.words(this.mirror!);
     words.fill(0);
     words[0] = snapshot.islands.length;
@@ -274,7 +279,7 @@ export class BreakableSolver implements Solver<BreakableSolverParams> {
    */
   applyImpact(point: Vec3, impulse: Vec3, radius = 0): void {
     this.live();
-    const j = Math.hypot(impulse[0], impulse[1], impulse[2]);
+    const j = hypot(impulse[0], impulse[1], impulse[2]);
     if (![...point, j, radius].every(Number.isFinite) || !(j > 0) || radius < 0)
       throw breakableInput('applyImpact needs a finite point, an impulse vector above 0 and a radius of 0 or more');
     const marks = this.words(this.taken!),

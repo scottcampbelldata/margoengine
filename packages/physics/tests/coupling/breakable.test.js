@@ -3,7 +3,9 @@
 // the striker through bodyImpulses, is counted once; the same shot at any frame rate and through a snapshot; and the
 // explosives' direct call (BlastSolver's `breakables`) conserves momentum when it is given the solver.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { hostMath } from '../../../../scripts/check-pinned-math.mjs';
 import {
   BreakableSolver,
   BreakableWorld,
@@ -239,4 +241,10 @@ test("the explosives' direct call: a blast given the solver as its breakables ad
   // What the blast put into bodyImpulses is what the pieces carry: f32 rounding of up to 12 pieces over 20 steps.
   const bound = given[0] * 12 * 20 * 2 ** -23;
   for (let k = 0; k < 3; k++) assert.ok(Math.abs(p[k] - given[k]) <= bound, `axis ${k}: ${p[k]} against ${given[k]}`);
+});
+
+test("the solver's state is computed with pinned maths: an impact's impulse and direction are the same on every host (regression)", () => {
+  // applyImpact once took the impulse's size from the host's Math.hypot, which browsers round differently.
+  const source = readFileSync(new URL('../../src/breakable/solver.ts', import.meta.url), 'utf8');
+  assert.deepEqual(hostMath(source), []);
 });
