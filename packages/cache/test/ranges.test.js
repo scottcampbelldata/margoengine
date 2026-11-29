@@ -2,7 +2,7 @@
 // load from disk and offline. The last test runs gltf/pbr's own streaming code through the cache.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { RangeCache } from '../dist/ranges.js';
 import { base, bytes, fakeIndexedDB, read, server } from './support.js';
 import { bigGLB } from '../../../tests/support/big-glb.js';
@@ -369,4 +369,120 @@ test('a stale must-revalidate file whose server answers 503 is served from its b
     body.slice(0, 100),
   );
   assert.equal(down.stats.offline, 1);
+});
+
+// KB-CACHE-RANGESHARE1: two ranges in flight at once that shared a block both fetched it, and so did a range asked for
+// after another's answer but before that answer's blocks were written, so gltf/pbr streaming the real SheenChair.glb
+// cold fetched 19 percent more bytes than the file (54 percent at 256 KiB blocks). Blocks in flight are now shared
+// until their write lands.
+test('ranges in flight at once that share a block fetch it once, and each answer is right', async () => {
+  globalThis.indexedDB = fakeIndexedDB();
+  const body = bytes(5000),
+    plain = server({ '/s.glb': { body, etag: '"s"' } }),
+    network = Object.assign(
+      async (input, init) => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        return plain(input, init);
+      },
+      { log: plain.log },
+    ),
+    cache = new RangeCache({ name: 'share', block: B, fetch: network });
+  // Cold: nothing stored, so both are misses; the second takes block 1 from the first and fetches only block 2.
+  const [a, b] = await Promise.all([get(cache, 's.glb', 'bytes=0-1500'), get(cache, 's.glb', 'bytes=1500-3000')]);
+  assert.deepEqual(await read(a), body.slice(0, 1501));
+  assert.deepEqual(await read(b), body.slice(1500, 3001));
+  assert.deepEqual(ranges(plain), ['bytes=0-2047', 'bytes=2048-3071']);
+  await cache.flush();
+  // Stored record, missing blocks: the same holds on the partial path.
+  const [c, d] = await Promise.all([get(cache, 's.glb', 'bytes=3000-4200'), get(cache, 's.glb', 'bytes=4100-4999')]);
+  assert.deepEqual(await read(c), body.slice(3000, 4201));
+  assert.deepEqual(await read(d), body.slice(4100, 5000));
+  assert.deepEqual(ranges(plain).slice(2), ['bytes=3072-4999']);
+  await cache.flush();
+  assert.deepEqual(await cache.usage(), { bytes: 5000, files: 1, blocks: 5 });
+});
+
+test('a range asked for after another is answered but before its blocks are written is not fetched again', async () => {
+  globalThis.indexedDB = fakeIndexedDB();
+  const body = bytes(4000),
+    network = server({ '/w.glb': { body, etag: '"w"' } }),
+    cache = new RangeCache({ name: 'landing', block: B, fetch: network });
+  assert.deepEqual(await read(await get(cache, 'w.glb', 'bytes=0-1500')), body.slice(0, 1501));
+  // No flush: the write of blocks 0 and 1 is still queued.
+  assert.deepEqual(await read(await get(cache, 'w.glb', 'bytes=1200-2500')), body.slice(1200, 2501));
+  assert.deepEqual(ranges(network), ['bytes=0-2047', 'bytes=2048-3071']);
+});
+
+test('a shared block is never combined across responses under a weak ETag, and a failed sharer does not fail the other', async () => {
+  globalThis.indexedDB = fakeIndexedDB();
+  const body = bytes(4000, 3),
+    slow = (files) => {
+      const plain = server(files);
+      return Object.assign(
+        async (input, init) => {
+          const request = new Request(input, init);
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          request.signal.throwIfAborted();
+          return plain(request);
+        },
+        { log: plain.log },
+      );
+    };
+  // Weak ETag: the second range fetches all of its own blocks, block 1 included.
+  const weak = slow({ '/k.glb': { body, etag: 'W/"k"' } }),
+    loose = new RangeCache({ name: 'weakshare', block: B, fetch: weak });
+  const [a, b] = await Promise.all([get(loose, 'k.glb', 'bytes=0-1500'), get(loose, 'k.glb', 'bytes=1500-3000')]);
+  assert.deepEqual(await read(a), body.slice(0, 1501));
+  assert.deepEqual(await read(b), body.slice(1500, 3001));
+  assert.ok(ranges(weak).includes('bytes=1024-3071'), ranges(weak).join(' '));
+  // The request whose blocks another waits on is aborted: the waiting one fetches them itself.
+  const strongNet = slow({ '/t.glb': { body, etag: '"t"' } }),
+    cache = new RangeCache({ name: 'abortshare', block: B, fetch: strongNet }),
+    stop = new AbortController(),
+    first = cache.fetch(base + 't.glb', { headers: { range: 'bytes=0-1500' }, signal: stop.signal }),
+    second = get(cache, 't.glb', 'bytes=1500-3000');
+  setTimeout(() => stop.abort(), 5);
+  await assert.rejects(first);
+  assert.deepEqual(await read(await second), body.slice(1500, 3001));
+});
+
+test('gltf/pbr streaming the real SheenChair.glb cold fetches each byte of it once', async () => {
+  const dist = new URL('../../gltf/dist/', import.meta.url),
+    chunk = readdirSync(dist).find((name) => /^stream-.*\.js$/.test(name)),
+    { GLTFStream } = await import(new URL(chunk, dist).href),
+    glb = new Uint8Array(
+      readFileSync(new URL('../../../examples/assets/khronos/SheenChair/SheenChair.glb', import.meta.url)),
+    );
+  for (const block of [65536, 262144]) {
+    globalThis.indexedDB = fakeIndexedDB();
+    const plain = server({ '/chair.glb': { body: glb, etag: '"chair"' } });
+    let fetched = 0;
+    const network = async (input, init) => {
+        const response = await plain(input, init),
+          range = /bytes (\d+)-(\d+)/.exec(response.headers.get('content-range') ?? '');
+        fetched += range ? +range[2] - +range[1] + 1 : 0;
+        return response;
+      },
+      cache = new RangeCache({ name: `chair${block}`, block, fetch: network }),
+      saved = globalThis.fetch;
+    globalThis.fetch = cache.fetch;
+    try {
+      await new Promise((resolve, reject) => {
+        const s = new GLTFStream(
+          new URL(base + 'chair.glb'),
+          (message) => {
+            if (message.type === 'doc') queueMicrotask(() => s.setOrder([...s.needs.keys()]));
+            if (message.type === 'done') resolve();
+            if (message.type === 'error') reject(new Error(message.error.message));
+          },
+          new AbortController().signal,
+        );
+        s.run();
+      });
+    } finally {
+      globalThis.fetch = saved;
+    }
+    await cache.flush();
+    assert.equal(fetched, glb.length, `block ${block}: ${fetched} bytes fetched for a ${glb.length} byte file`);
+  }
 });

@@ -403,8 +403,10 @@ prefetch.cancel('level2'); // the player turned back: drop what waits, abort wha
   applies arrive at full speed.
 - RangeCache: proved in Node with gltf/pbr's real streaming code, an in-memory IndexedDB and a stand-in server, and in
   Chromium, page and service worker, by `npm run test:browser`; not timed. An `If-Range` that does not name the stored
-  file goes to the server unchanged. Blocks are combined under any matching validator, weak or none included, where
-  RFC 9111 section 3.4 asks for one strong validator (open, docs/known-bugs.md). Eviction reads every file's record (one per file, not per block)
-  before each write. Two requests in flight at once that share a block both fetch it (it is stored once).
+  file goes to the server unchanged. Blocks are combined only under one strong ETag (RFC 9111 section 3.4); under a
+  weak one or none, a miss fetches every block of its range again. Eviction reads every file's record (one per file,
+  not per block) before each write. A block another request has in flight, or has fetched but not yet written, is
+  taken from it instead of fetched again (2026-11-29), so gltf/pbr streaming the real SheenChair.glb cold fetches each
+  of its 4,125,648 bytes once, at 64 KiB and 256 KiB blocks (before: 19 and 54 percent more).
 - Measured in a real browser (DamagedHelmet, the earlier test model, and a 62 MB GLB, online, throttled and DevTools offline):
   `examples/package-benchmarks/cache/offline-gpu.mjs`, results in `examples/package-benchmarks/cache/results.json`.

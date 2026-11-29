@@ -17,6 +17,28 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   view has to hold less sky; with its camera aimed at y 22 in place of 38 (tried 2026-11-29, not landed) every bar
   holds unchanged: lit 0.962, darker 0.188, brighter 0, control 0.
 
+### Fixed 2026-11-29: ranges that share a block fetched it twice, so a cold glTF stream fetched up to 54 percent more than the file (KB-CACHE-RANGESHARE1, cache)
+
+- **Repro (before):** gltf/pbr's `GLTFStream` reading the real `examples/assets/khronos/SheenChair/SheenChair.glb`
+  (4,125,648 bytes) cold through `RangeCache.fetch`: 4,908,960 bytes fetched at the default 64 KiB block (19 percent
+  more) and 6,347,632 at 256 KiB (54 percent). Each range is widened to whole blocks, so neighbouring ranges share
+  their edge blocks.
+- **Cause:** a block was known only once its write landed in IndexedDB. A range asked for while another request was
+  fetching that block, or after that request's answer but before its queued write, saw no stored block and fetched it
+  again (the limits row listed only the first case, "two requests in flight at once that share a block both fetch it").
+- **Fix:** blocks being fetched are listed per URL until their response arrives and the writes queued by then land; a
+  miss or partial request takes those blocks from the request fetching them and fetches only the rest. A lookup that
+  overlapped a landing reads the record once more. Blocks of two responses combine only under one strong ETag (RFC 9111
+  section 3.4); a sharer that fails, is aborted or found another version leaves the others to fetch the block
+  themselves. Now 4,125,648 bytes at both block sizes.
+- **Regression:** `packages/cache/test/ranges.test.js`, "ranges in flight at once that share a block fetch it once",
+  "a range asked for after another is answered but before its blocks are written is not fetched again" and "gltf/pbr
+  streaming the real SheenChair.glb cold fetches each byte of it once" (all three fail before the fix), plus "a shared
+  block is never combined across responses under a weak ETag, and a failed sharer does not fail the other".
+  `npm run test:browser --workspace @margoengine/cache` passes in Chromium.
+- **Sources:** RFC 9111, HTTP Caching (Fielding, Nottingham, Reschke, 2022), https://www.rfc-editor.org/rfc/rfc9111,
+  section 3.4 (combining partial content: only under one strong validator).
+
 ### Fixed 2026-11-29: a ship on its autopilot replayed from a snapshot steered off the run it replayed (KB-SHIP-PILOTSEEK1, physics ship)
 
 - **Repro:** a `ShipSolver` ship following a `track` while it gathers way: advance past a snapshot, restore it and advance again. The re-run's world hash differs from an uninterrupted run's. First Wake's departure replayed 2.4 µm off at 25 s.

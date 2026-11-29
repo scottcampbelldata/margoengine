@@ -71,6 +71,12 @@ const key = (url: string, block: number) => `${url}\n${block}`;
 /** Thrown inside a fetch when the server's validators or size differ from the stored file's. */
 const CHANGED = Symbol('changed');
 
+/** Blocks one request has in flight, and what it got: the file it found and its blocks, or null when it failed. */
+type Flight = Promise<{ file: Stored; got: Map<number, Blob> } | null>;
+/** The same file and version: equal size and validators. */
+const sameVersion = (a: Stored, b: Stored): boolean =>
+  a.size === b.size && a.etag === b.etag && a.modified === b.modified;
+
 /** True when the stored file has a strong ETag (not `W/`), the only validator its blocks may be combined under. */
 const strong = (file: Stored): boolean => !!file.etag && !file.etag.startsWith('W/');
 
@@ -103,6 +109,10 @@ export class RangeCache {
   private checked = new Set<string>();
   private pending = new Set<Promise<unknown>>();
   private writes: Promise<unknown> = Promise.resolve();
+  /** Blocks being fetched now, per URL: a request needing one waits for it instead of fetching it again. */
+  private flights = new Map<string, Map<number, Flight>>();
+  /** Counts flights taken off the list, so a lookup that overlapped one can read the record again. */
+  private landed = 0;
 
   constructor({
     name = 'margo-ranges',
@@ -159,6 +169,37 @@ export class RangeCache {
     return done;
   }
 
+  /**
+   * Lists `blocks` of `url` as in flight until `flight` settles and, when it got them, until the writes queued by then
+   * (its own among them) have landed, so a request arriving between the answer and the write does not fetch them again.
+   */
+  private fly(url: string, blocks: number[], flight: Flight): Flight {
+    let of = this.flights.get(url);
+    if (!of) this.flights.set(url, (of = new Map()));
+    for (const i of blocks) of.set(i, flight);
+    const land = () => {
+      this.landed++;
+      for (const i of blocks) if (of.get(i) === flight) of.delete(i);
+      if (!of.size && this.flights.get(url) === of) this.flights.delete(url);
+    };
+    flight.then((found) => (found ? this.writes.then(land, land) : land()), land);
+    return flight;
+  }
+
+  /** Splits `need` into the blocks other requests have in flight (by flight) and the rest. */
+  private inFlight(url: string, need: number[]): { theirs: Map<Flight, number[]>; own: number[] } {
+    const of = this.flights.get(url),
+      theirs = new Map<Flight, number[]>(),
+      own: number[] = [];
+    for (const i of need) {
+      const flight = of?.get(i);
+      if (!flight) own.push(i);
+      else if (theirs.has(flight)) theirs.get(flight)!.push(i);
+      else theirs.set(flight, [i]);
+    }
+    return { theirs, own };
+  }
+
   /** Writes run one at a time so eviction sees every earlier write. */
   private queue(work: (db: IDBDatabase) => Promise<unknown>): void {
     this.track(
@@ -185,7 +226,7 @@ export class RangeCache {
     }
   };
 
-  private async answer(request: Request, url: string): Promise<Response> {
+  private async answer(request: Request, url: string, again = true): Promise<Response> {
     // Fetch rejects at once on a signal that is already aborted, stored blocks included.
     request.signal.throwIfAborted();
     // Request cache modes (Fetch), as AssetCache: no-store skips the store both ways; reload asks the network (widened
@@ -195,7 +236,10 @@ export class RangeCache {
     const header = request.headers.get('range'),
       revalidate =
         request.cache === 'no-cache' || /(?:^|,)\s*no-cache\b/i.test(request.headers.get('cache-control') ?? ''),
+      landed = this.landed,
       file = request.cache === 'reload' ? undefined : await this.record(url);
+    // Blocks that landed during the lookup are neither in flight nor in the record read: read it once more.
+    if (again && this.landed !== landed) return this.answer(request, url, false);
     if (!file) return this.miss(request, url, header);
     // RFC 9110 section 13.1.5: an If-Range that does not name the stored file is the server's to answer.
     if (header && !ifRange(request.headers.get('if-range'), file.etag, file.modified)) return this.network(request);
@@ -301,8 +345,55 @@ export class RangeCache {
     return 'revalidated';
   }
 
-  /** Fetches the missing blocks as whole-block ranges, one request per run of adjacent blocks, and stores them. */
-  private async download(request: Request, file: Stored, missing: number[]): Promise<Map<number, Blob> | Response> {
+  /**
+   * The missing blocks: those another request has in flight are taken from it, the rest are fetched (and listed as in
+   * flight). RFC 9111 section 3.4: blocks of two responses combine only under one strong validator, so a file without
+   * one fetches all its own. A block the other request failed to get, or got for another version, is fetched here.
+   */
+  private async download(
+    request: Request,
+    file: Stored,
+    missing: number[],
+    share = true,
+  ): Promise<Map<number, Blob> | Response> {
+    const { theirs, own } =
+        share && strong(file)
+          ? this.inFlight(file.url, missing)
+          : { theirs: new Map<Flight, number[]>(), own: missing },
+      mine = own.length ? this.fetchRuns(request, file, own) : undefined;
+    if (mine)
+      this.fly(
+        file.url,
+        own,
+        mine.then(
+          (got) => (got instanceof Response ? null : { file, got }),
+          () => null,
+        ),
+      );
+    const [ours, ...others] = await Promise.all([
+        mine,
+        ...[...theirs].map(async ([flight, blocks]) => ({ blocks, found: await flight })),
+      ]),
+      got = new Map<number, Blob>(),
+      again: number[] = [];
+    if (ours instanceof Response) return ours;
+    if (ours) for (const [i, blob] of ours) got.set(i, blob);
+    for (const { blocks, found } of others)
+      for (const i of blocks) {
+        const blob = found && sameVersion(found.file, file) ? found.got.get(i) : undefined;
+        if (blob) got.set(i, blob);
+        else again.push(i);
+      }
+    if (again.length) {
+      const more = await this.download(request, file, again, false);
+      if (more instanceof Response) return more;
+      for (const [i, blob] of more) got.set(i, blob);
+    }
+    return got;
+  }
+
+  /** Fetches blocks as whole-block ranges, one request per run of adjacent blocks, and stores them. */
+  private async fetchRuns(request: Request, file: Stored, missing: number[]): Promise<Map<number, Blob> | Response> {
     const runs: [number, number][] = [];
     for (const i of missing)
       if (runs.length && runs[runs.length - 1][1] === i - 1) runs[runs.length - 1][1] = i;
@@ -351,34 +442,10 @@ export class RangeCache {
     }
   }
 
-  /** A file with nothing stored: the request goes to the network widened to whole blocks, and what comes back is kept. */
-  private async miss(request: Request, url: string, header: string | null): Promise<Response> {
-    const match = header && /^bytes=(\d+)-(\d*)$/.exec(header.trim());
-    let forward = request;
-    if (match) {
-      const lo = Math.floor(+match[1] / this.block) * this.block,
-        hi = match[2] ? `${(Math.floor(+match[2] / this.block) + 1) * this.block - 1}` : '',
-        headers = new Headers(request.headers);
-      headers.set('range', `bytes=${lo}-${hi}`);
-      forward = new Request(request, { headers });
-    }
-    const sent = Date.now(),
-      response = await this.network(forward),
-      control = response.headers.get('cache-control') ?? '';
-    let offset = 0,
-      size: number;
-    if (response.status === 206) {
-      const range = contentRange(response.headers.get('content-range'));
-      if (!range) return response;
-      [offset, , size] = range;
-    } else if (response.status !== 200) return response;
-    // no-store: nothing is kept, but a range widened to whole blocks is still cut back to the range asked for below.
-    const keep = !/no-store/i.test(control);
-    if (!keep && forward === request) return response;
-    const blob = await response.blob(),
-      now = Date.now();
-    size = response.status === 200 ? blob.size : size!;
-    const file: Stored = {
+  /** The record of a file as a response describes it. */
+  private describe(response: Response, url: string, size: number, sent: number): Stored {
+    const now = Date.now();
+    return {
       url,
       size,
       type: response.headers.get('content-type') ?? '',
@@ -390,20 +457,141 @@ export class RangeCache {
       blocks: [],
       bytes: 0,
     };
-    const got = new Map<number, Blob>();
-    this.stats.misses++;
-    if (keep) {
-      this.split(blob, offset, size, got);
-      this.checked.add(url);
-      this.queue((db) => this.write(db, file, got, true));
+  }
+
+  /**
+   * A file with nothing stored: the request goes to the network widened to whole blocks, and what comes back is kept.
+   * While it is in flight its blocks are listed, so a request for any of them waits for it (`join`).
+   */
+  private async miss(request: Request, url: string, header: string | null, share = true): Promise<Response> {
+    const match = header && /^bytes=(\d+)-(\d*)$/.exec(header.trim()),
+      blocks: number[] = [];
+    let forward = request;
+    if (match) {
+      const first = Math.floor(+match[1] / this.block),
+        last = match[2] ? Math.floor(+match[2] / this.block) : first - 1,
+        headers = new Headers(request.headers);
+      headers.set('range', `bytes=${first * this.block}-${match[2] ? `${(last + 1) * this.block - 1}` : ''}`);
+      forward = new Request(request, { headers });
+      for (let i = first; i <= last; i++) blocks.push(i);
     }
-    const range = header ? byteRange(header, size) : ([0, size - 1] as [number, number]);
+    // A reload asks the network itself; any other request takes the blocks another request is fetching now.
+    if (share && request.cache !== 'reload' && blocks.length) {
+      const { theirs, own } = this.inFlight(url, blocks);
+      if (theirs.size) return this.join(request, url, header!, theirs, own);
+    }
+    let land: ((found: Awaited<Flight>) => void) | undefined;
+    if (blocks.length) this.fly(url, blocks, new Promise((resolve) => (land = resolve)));
+    try {
+      const sent = Date.now(),
+        response = await this.network(forward),
+        control = response.headers.get('cache-control') ?? '';
+      let offset = 0,
+        size: number;
+      if (response.status === 206) {
+        const range = contentRange(response.headers.get('content-range'));
+        if (!range) return response;
+        [offset, , size] = range;
+      } else if (response.status !== 200) return response;
+      // no-store: nothing is kept, but a range widened to whole blocks is still cut back to the range asked for below.
+      const keep = !/no-store/i.test(control);
+      if (!keep && forward === request) return response;
+      const blob = await response.blob();
+      size = response.status === 200 ? blob.size : size!;
+      const file = this.describe(response, url, size, sent),
+        got = new Map<number, Blob>();
+      this.stats.misses++;
+      this.split(blob, offset, size, got);
+      if (keep) {
+        this.checked.add(url);
+        this.queue((db) => this.write(db, file, got, true));
+      }
+      land?.({ file, got });
+      const range = header ? byteRange(header, size) : ([0, size - 1] as [number, number]);
+      if (range === 'unsatisfiable')
+        return new Response(null, { status: 416, headers: { 'content-range': `bytes */${size}` } });
+      // The request asked for more than came back, or for several ranges: hand the answer over as it is.
+      if (!range || range[0] < offset || range[1] >= offset + blob.size)
+        return this.respond(file, blob, offset, response.status === 206);
+      return this.respond(file, blob.slice(range[0] - offset, range[1] - offset + 1), range[0], !!header);
+    } finally {
+      land?.(null);
+    }
+  }
+
+  /**
+   * A miss whose blocks are partly in flight for other requests: theirs are awaited and only the rest is fetched, so two
+   * ranges that share a block fetch it once. Their blocks combine with these only under one strong validator (RFC 9111
+   * section 3.4); when they cannot (a failure, another version, no strong ETag), the request is asked again on its own.
+   */
+  private async join(
+    request: Request,
+    url: string,
+    header: string,
+    theirs: Map<Flight, number[]>,
+    own: number[],
+  ): Promise<Response> {
+    const mine = own.length ? this.fly(url, own, this.fetchFresh(request, url, own)) : undefined,
+      sources = await Promise.all([...(mine ? [mine] : []), ...theirs.keys()]);
+    request.signal.throwIfAborted();
+    const file = sources[0]?.file,
+      got = new Map<number, Blob>();
+    if (!file || sources.some((s) => !s || !sameVersion(s.file, file)) || (sources.length > 1 && !strong(file)))
+      return this.miss(request, url, header, false);
+    for (const source of sources) for (const [i, blob] of source!.got) got.set(i, blob);
+    const range = byteRange(header, file.size);
     if (range === 'unsatisfiable')
-      return new Response(null, { status: 416, headers: { 'content-range': `bytes */${size}` } });
-    // The request asked for more than came back, or for several ranges: hand the answer over as it is.
-    if (!range || range[0] < offset || range[1] >= offset + blob.size)
-      return this.respond(file, blob, offset, response.status === 206);
-    return this.respond(file, blob.slice(range[0] - offset, range[1] - offset + 1), range[0], !!header);
+      return new Response(null, { status: 416, headers: { 'content-range': `bytes */${file.size}` } });
+    if (!range) return this.miss(request, url, header, false);
+    const first = Math.floor(range[0] / this.block),
+      parts: Blob[] = [];
+    for (let i = first; i <= Math.floor(range[1] / this.block); i++) {
+      const blob = got.get(i);
+      if (!blob) return this.miss(request, url, header, false);
+      parts.push(blob);
+    }
+    this.stats.misses++;
+    const offset = first * this.block;
+    return this.respond(file, new Blob(parts).slice(range[0] - offset, range[1] - offset + 1), range[0], true);
+  }
+
+  /** Blocks of a file not yet known, fetched as whole-block ranges (one request per run) and kept; null on failure. */
+  private async fetchFresh(request: Request, url: string, blocks: number[]): Flight {
+    const runs: [number, number][] = [];
+    for (const i of blocks)
+      if (runs.length && runs[runs.length - 1][1] === i - 1) runs[runs.length - 1][1] = i;
+      else runs.push([i, i]);
+    try {
+      const sent = Date.now(),
+        found = await Promise.all(
+          runs.map(async ([a, b]) => {
+            const headers = new Headers(request.headers);
+            headers.set('range', `bytes=${a * this.block}-${(b + 1) * this.block - 1}`);
+            const response = await this.network(new Request(request, { headers })),
+              range = response.status === 206 ? contentRange(response.headers.get('content-range')) : undefined;
+            if (response.status !== 200 && !range) {
+              void response.body?.cancel().catch(() => {});
+              return null;
+            }
+            const blob = await response.blob(),
+              file = this.describe(response, url, range ? range[2] : blob.size, sent),
+              got = new Map<number, Blob>();
+            this.split(blob, range ? range[0] : 0, file.size, got);
+            return { file, got, keep: !/no-store/i.test(response.headers.get('cache-control') ?? '') };
+          }),
+        ),
+        file = found[0]?.file;
+      if (!file || found.some((f) => !f || !sameVersion(f.file, file))) return null;
+      const got = new Map<number, Blob>();
+      for (const f of found) for (const [i, blob] of f!.got) got.set(i, blob);
+      if (found.every((f) => f!.keep)) {
+        this.checked.add(url);
+        this.queue((db) => this.write(db, file, got, true));
+      }
+      return { file, got };
+    } catch {
+      return null;
+    }
   }
 
   /**
@@ -571,6 +759,7 @@ export class RangeCache {
   /** Drops a file's blocks (after the writes queued so far). */
   private drop(url: string): Promise<void> {
     this.checked.delete(url);
+    this.flights.delete(url);
     const done = (this.writes = this.writes
       .then(() => this.db)
       .then(
