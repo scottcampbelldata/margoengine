@@ -285,6 +285,8 @@ test('sparseAccessor reads sparse rows as stored and keeps only the non-zero row
           { ...delta, min: [0, 0, -0.5], max: [0, 0, 0], sparse },
           // A dense base with a sparse override: read whole, then its zero rows dropped.
           { ...delta, bufferView: 0, min: [0, 0, -0.5], max: [1, 1, 0], sparse },
+          // All zeros: no bufferView, no sparse values. Read with no decode budget (the CC old man has 16,278).
+          { ...delta, count: 100000, min: [0, 0, 0], max: [0, 0, 0] },
         ],
         bufferViews: [
           { buffer: 0, byteOffset: 0, byteLength: 36 },
@@ -306,4 +308,7 @@ test('sparseAccessor reads sparse rows as stored and keeps only the non-zero row
     assert.deepEqual(read(3).rows, [1, 2]);
     assertSameBytes(read(3).values, Float32Array.of(0, -0, -0.5, 0, 1, 0));
     assert.throws(() => model.asset.sparseAccessor(2, 'VEC2'), /accessor type/);
+    const budget = model.asset.remainingDecodedBytes;
+    assert.deepEqual(read(4), { count: 100000, width: 3, rows: [], values: new Float32Array() });
+    assert.equal(model.asset.remainingDecodedBytes, budget, 'an all-zero accessor decodes nothing');
   }));

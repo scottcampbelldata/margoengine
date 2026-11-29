@@ -779,19 +779,7 @@ export class GLTFAsset {
     } else {
       // glTF 2.0 section 3.6.2.1: an accessor without a bufferView starts as zeros, which sparse values may override.
       // A Draco-owned accessor is filled by the Draco decoder instead, and byteOffset needs a bufferView.
-      if (
-        this.doc.meshes?.some((mesh) =>
-          mesh?.primitives?.some(
-            (primitive) =>
-              primitive?.extensions?.[dracoExtension] &&
-              (primitive.indices === index ||
-                Object.keys(primitive.extensions[dracoExtension].attributes ?? {}).some(
-                  (semantic) => primitive.attributes?.[semantic] === index,
-                )),
-          ),
-        )
-      )
-        throw margoError('state', 'Draco geometry requires parseGLTFAsync or loadGLTF');
+      if (this.dracoOwned(index)) throw margoError('state', 'Draco geometry requires parseGLTFAsync or loadGLTF');
       if (def.byteOffset)
         throw new TypeError(
           'Accessor has no data or invalid offset; the file is not valid glTF 2.0, re-export it and check it with the glTF Validator',
@@ -824,8 +812,18 @@ export class GLTFAsset {
    * all-zero rows dropped. Not cached; a NaN or infinity throws.
    */
   sparseAccessor(id: unknown, type?: string): SparseValues {
-    const { def, size, width, count } = accessorLayout(this.doc, id, type);
-    if (def.bufferView === undefined && def.sparse && !def.byteOffset) {
+    const { index, def, size, width, count } = accessorLayout(this.doc, id, type);
+    // No bufferView and no sparse values: all zeros (section 3.6.2.1), as an exporter writes a morph target that moves
+    // nothing of a primitive. The CC old man has 16,278 of them, 2.3 GiB had they been read dense.
+    if (
+      !def.sparse &&
+      def.bufferView === undefined &&
+      !def.byteOffset &&
+      !this.cache.has(index) &&
+      !this.dracoOwned(index)
+    )
+      return { count, width, rows: new Uint32Array(), values: new Float32Array() };
+    if (def.bufferView === undefined && def.sparse && !def.byteOffset && !this.cache.has(index)) {
       const rows = Uint32Array.from(this.sparseIds(def, count)),
         values = new Float32Array(rows.length * width),
         sparse = def.sparse.values;
@@ -854,6 +852,19 @@ export class GLTFAsset {
       values = new Float32Array(rows.length * width);
     rows.forEach((row, i) => values.set(dense.subarray(row * width, row * width + width), i * width));
     return { count, width, rows, values };
+  }
+  /** True when a KHR_draco_mesh_compression primitive owns the accessor: the Draco decoder fills it. */
+  private dracoOwned(index: number): boolean {
+    return !!this.doc.meshes?.some((mesh) =>
+      mesh?.primitives?.some(
+        (primitive) =>
+          primitive?.extensions?.[dracoExtension] &&
+          (primitive.indices === index ||
+            Object.keys(primitive.extensions[dracoExtension].attributes ?? {}).some(
+              (semantic) => primitive.attributes?.[semantic] === index,
+            )),
+      ),
+    );
   }
   /** A sparse accessor's indices, checked: strictly increasing, below `count`, tightly packed and in bounds. */
   private sparseIds(def: GLTFAccessorDef, count: number): number[] {
