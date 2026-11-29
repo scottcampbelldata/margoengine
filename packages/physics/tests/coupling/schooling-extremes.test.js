@@ -26,7 +26,7 @@ async function bounded(params, { level = 0, frames = 240 } = {}) {
   const limit = Math.max(params.cruiseSpeed ?? 1, fastest) * (1 + 1e-12);
   const out = { position: [0, 0, 0], velocity: [0, 0, 0], intent: [0, 0, 0] };
   for (let frame = 0; frame < frames; frame++) {
-    world.advance(1);
+    world.advance(frame + 1);
     for (let row = 0; row < params.members.length; row++) {
       const { position, velocity, intent } = school.read(row, out);
       assert.ok([...position, ...velocity, ...intent].every(Number.isFinite), 'finite at frame ' + frame);

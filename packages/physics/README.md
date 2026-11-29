@@ -7671,6 +7671,10 @@ console.log(fish.position, fish.velocity, fish.intent);
   `SCHOOL_PREDATORS_FIELD`. Otherwise configured predators move at their initial velocities. All three use
   `SCHOOL_LAYOUT`. Set `cellSize: world.cellSize` with custom-size cells to bring inputs and flow samples into the
   correct local frame. `school.read(row, out?)` copies scalar state and intent into ordinary vectors.
+- `school.work(out?)` returns the deterministic work counts of the last step: `members`, `candidates` (distances
+  measured against the neighbour grid) and `ranked` (neighbours kept). The grid bin is twice `attractionRadius`, so
+  the cost per member follows the local density, not the size of the school: 100,000 members at one per cubic
+  metre and a 1 m radius measure 196 distances each.
 - Ranges and errors. Every magnitude is in SI units and at most 1e12: radii, `predictionSeconds`, `cruiseSpeed`,
   `density`, `maxThrust`, `dragArea`, `minimumTurnRadius` and `maxLateralAcceleration` (or `Infinity` for no
   lateral limit) run from 0, and `mass`, `responseSeconds`, `attractionRadius` and `cellSize` from 1e-9. Positions

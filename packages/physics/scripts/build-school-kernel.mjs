@@ -99,11 +99,14 @@ const status = instance.exports.school_intent(
   1,
   2,
   1,
+  DYNAMIC_BASE + 448,
 );
 const output = new Float64Array(memory.buffer, DYNAMIC_BASE + 384, 6);
 assert.equal(status, 0);
 assert.equal(output[2], 1);
 assert.equal(output[3], 1);
+// Each of the two members measures the other once and ranks it.
+assert.deepEqual([...new Float64Array(memory.buffer, DYNAMIC_BASE + 448, 2)], [2, 2]);
 assert.ok(all.subarray(0, base).every((value) => value === 0xa7));
 assert.ok(all.subarray(end, DYNAMIC_BASE).every((value) => value === 0xa7));
 const name = shared ? 'school-kernel-shared.wasm' : 'school-kernel.wasm';

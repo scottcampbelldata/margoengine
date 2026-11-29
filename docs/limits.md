@@ -10082,7 +10082,18 @@ a response time below the tick is treated as one tick, so the shortest response 
 holds in a medium at rest; a current adds its own speed. `tests/coupling/schooling-extremes.test.js` steps each end
 of the range, 256 members for 100 s, and each refusal.
 
-The optional entry is 5,328 B gzip (2026-11-29, with the coded range errors). The plain SIMD kernel is 4,464 B gzip (8,622 B raw). The shared variant is 4,523 B gzip (8,710 B raw).
+Scale (2026-11-29): the kernel is one thread of Wasm; the cost of a step is the distances it measures, which
+`school.work()` reports with the neighbours it ranks. A member measures only its own and the 26 adjoining bins of a
+grid whose bin is twice the sensing radius, so at one member per cubic metre and a 1 m radius the mean is below
+27 * 8 = 216 per member whatever the size of the school: 1,762,324 distances for 10,000 members (176 each, all pairs
+would be 99,990,000) and 19,641,576 for 100,000 (196 each, 11.1 times the work for 10 times the members).
+`tests/coupling/schooling-scale.test.js` checks those bounds, that the 10,000 school ranks exactly the pairs an
+all-pairs f64 search finds, and that 100,000 members replay to the same counts and state. Not done: the kernel does
+not split its members over worker threads, and a school denser than its sensing radius (many members in one bin)
+measures every pair in that bin. Larger flocks that only need to be seen run on the GPU (`GPUFlock`, 262,144).
+Wall-clock timing waits for the speed phase.
+
+The optional entry is 5,439 B gzip (2026-11-29, with the coded range errors and work counts). The plain SIMD kernel is 4,496 B gzip (8,743 B raw). The shared variant is 4,554 B gzip (8,831 B raw).
 That budget covers the field adapter and the point-mass mode in one import. Core and stage gain zero bytes.
 
 ## Rooted plant mechanics (BIO-01)

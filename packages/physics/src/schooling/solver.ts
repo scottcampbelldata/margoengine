@@ -94,6 +94,16 @@ export interface SchoolParams {
   readonly cellSize?: number;
 }
 
+/** Deterministic work counts of a school's most recent step: the same inputs give the same counts on every host. */
+export interface SchoolWork {
+  /** Members stepped. */
+  members: number;
+  /** Distances measured against candidates of the neighbour grid (each member looks in its own and adjoining bins). */
+  candidates: number;
+  /** Neighbours kept after the sensing radius, the field of view and the rank limit. */
+  ranked: number;
+}
+
 /** A copied member reading. Vectors can be reused across reads. */
 export interface SchoolReading {
   position: MutableVec3;
@@ -192,6 +202,7 @@ export class SchoolSolver implements Solver<SchoolParams> {
   private nextIntent: Region | undefined;
   private nextPredators: Region | undefined;
   private nextMedium: Region | undefined;
+  private counts: Region | undefined;
   private schoolSize = 0;
   private predatorSize = 0;
   private rules: [number, number, number, number, number, number, number] = [0, 0, 0, 0, 0, 0, 0];
@@ -314,6 +325,7 @@ export class SchoolSolver implements Solver<SchoolParams> {
     this.nextIntent = host.allocate('school-intent-next', intentBytes, 'f64', SCHOOL_LAYOUT);
     this.nextPredators = host.allocate('school-predators-next', predatorBytes, 'f64', SCHOOL_LAYOUT);
     this.nextMedium = host.allocate('school-medium-next', members.length * MEDIUM_WORDS * 8, 'f64', SCHOOL_LAYOUT);
+    this.counts = host.allocate('school-work', 16, 'f64', SCHOOL_LAYOUT);
     const initial = words(host, this.motion);
     const predatorWords = words(host, this.predatorState);
     members.forEach((member, i) => writeBody(initial, i * BODY_WORDS, member));
@@ -323,6 +335,7 @@ export class SchoolSolver implements Solver<SchoolParams> {
 
   step(context: StepContext, dt: number): void {
     const { host, motion, intent, predatorState, nextMotion, nextIntent, nextPredators, nextMedium, stepKernel } = this;
+    const counts = this.counts;
     if (
       !host ||
       !motion ||
@@ -332,6 +345,7 @@ export class SchoolSolver implements Solver<SchoolParams> {
       !nextIntent ||
       !nextPredators ||
       !nextMedium ||
+      !counts ||
       !stepKernel
     )
       throw new MargoError('state', 'Add the school to a PhysicsWorld before stepping.');
@@ -369,6 +383,7 @@ export class SchoolSolver implements Solver<SchoolParams> {
       this.predatorSize,
       nextIntent.byteOffset,
       ...this.rules,
+      counts.byteOffset,
     );
     if (status !== 0)
       throw refuse('School members do not fit the neighbour grid. Use a consistent simulation scale.');
@@ -464,6 +479,17 @@ export class SchoolSolver implements Solver<SchoolParams> {
       out.velocity[axis] = bodies[row * BODY_WORDS + axis + 3]!;
       out.intent[axis] = targets[row * INTENT_WORDS + axis]!;
     }
+    return out;
+  }
+
+  /** Work counts of the most recent step (all zero before the first). They are scratch, not snapshot state. */
+  work(out: SchoolWork = { members: 0, candidates: 0, ranked: 0 }): SchoolWork {
+    const { host, counts } = this;
+    if (!host || !counts) throw new MargoError('state', 'Add the school to a PhysicsWorld before reading its work.');
+    const [candidates, ranked] = words(host, counts);
+    out.members = this.schoolSize;
+    out.candidates = candidates ?? 0;
+    out.ranked = ranked ?? 0;
     return out;
   }
 

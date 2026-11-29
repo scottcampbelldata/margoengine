@@ -1,0 +1,85 @@
+// LIFE-04 point 6: schools of 10^4 and 10^5 members, with the kernel's deterministic work counts.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { SchoolSolver } from '@margoengine/physics/schooling';
+import { PhysicsWorld } from '@margoengine/physics/world';
+
+const rate = { num: 60, den: 1 };
+const ATTRACTION = 1;
+const REPULSION = 0.25;
+
+// One member per cubic metre on average, placed by a fixed generator, each cruising at 1 m/s on its own heading.
+function shoal(count) {
+  let seed = 0x2545f491;
+  const next = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32;
+  const side = Math.cbrt(count);
+  return Array.from({ length: count }, () => {
+    const position = [next() * side, next() * side, next() * side];
+    const z = 2 * next() - 1;
+    const turn = 2 * Math.PI * next();
+    const flat = Math.sqrt(1 - z * z);
+    return { position, velocity: [flat * Math.cos(turn), flat * Math.sin(turn), z] };
+  });
+}
+
+async function run(count, frames) {
+  const members = shoal(count);
+  const school = await SchoolSolver.load();
+  const world = new PhysicsWorld({ rate }).add(school, {
+    members,
+    repulsionRadius: REPULSION,
+    orientationRadius: 0.5,
+    attractionRadius: ATTRACTION,
+  });
+  world.advance(1);
+  const first = school.work();
+  if (frames > 1) world.advance(frames);
+  const out = { position: [0, 0, 0], velocity: [0, 0, 0], intent: [0, 0, 0] };
+  let sum = 0;
+  for (let row = 0; row < count; row++) {
+    const { position, velocity } = school.read(row, out);
+    assert.ok([...position, ...velocity].every(Number.isFinite));
+    assert.ok(Math.hypot(...velocity) <= 1 + 1e-12, 'no member is faster than its start and cruise speed of 1 m/s');
+    sum += position[0] + 2 * position[1] + 3 * position[2];
+  }
+  return { members, first, last: school.work(), sum };
+}
+
+// The grid bin is twice the sensing radius, so a member measures the 27 bins around it: at one member per cubic
+// metre a bin of 2 m holds 8, and no member can measure more than 27 * 8 = 216 on average.
+const PER_MEMBER = 27 * (2 * ATTRACTION) ** 3;
+
+test('LIFE-04 scale: 10,000 members measure a bounded neighbourhood and rank every true neighbour', async () => {
+  const count = 10_000;
+  const { members, first, last } = await run(count, 4);
+  assert.equal(first.members, count);
+  assert.ok(first.candidates <= count * PER_MEMBER, 'candidates ' + first.candidates);
+  assert.ok(first.candidates < (count * (count - 1)) / 50, 'far below the all-pairs count');
+  // The exact answer by all pairs in f64: every ordered pair from the repulsion to the sensing radius is ranked.
+  let pairs = 0;
+  for (let i = 0; i < count; i++) {
+    const a = members[i].position;
+    for (let j = i + 1; j < count; j++) {
+      const b = members[j].position;
+      const distance = Math.sqrt((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2);
+      if (distance >= REPULSION && distance <= ATTRACTION) pairs += 2;
+    }
+  }
+  assert.equal(first.ranked, pairs);
+  assert.ok(last.candidates <= count * PER_MEMBER && last.ranked <= last.candidates);
+});
+
+test('LIFE-04 scale: 100,000 members cost ten times 10,000, not a hundred, and replay to the same counts', async () => {
+  const small = await run(10_000, 1);
+  const large = await run(100_000, 2);
+  const again = await run(100_000, 2);
+  assert.equal(large.first.members, 100_000);
+  assert.ok(large.first.candidates <= 100_000 * PER_MEMBER, 'candidates ' + large.first.candidates);
+  // Work per member only rises toward the interior value as the surface share of the school falls: the ratio is at
+  // least 10 and at most the 216 of an endless school over the measured small-school mean.
+  const ratio = large.first.candidates / small.first.candidates;
+  assert.ok(ratio >= 10 && ratio <= (10 * PER_MEMBER) / (small.first.candidates / 10_000), 'ratio ' + ratio);
+  assert.deepEqual(again.first, large.first);
+  assert.deepEqual(again.last, large.last);
+  assert.equal(again.sum, large.sum);
+});

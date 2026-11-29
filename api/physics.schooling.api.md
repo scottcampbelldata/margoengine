@@ -72,10 +72,17 @@ export class SchoolSolver implements Solver<SchoolParams> {
     init(host: SolverHost, params: SchoolParams): void;
     step(context: StepContext, dt: number): void;
     read(row: number, out?: SchoolReading): SchoolReading;
+    work(out?: SchoolWork): SchoolWork;
     exportPorts(tick: number): readonly Port[];
     importPorts(_tick: number): void;
     stateRegions(): readonly Region[];
     extraState(): readonly Region[];
+}
+
+export interface SchoolWork {
+    members: number;
+    candidates: number;
+    ranked: number;
 }
 
 // Not exported from this entry, but used by the exports above:

@@ -212,3 +212,16 @@ test('a TypeScript blueprint is read however its assignment wraps', (t) => {
   writeFileSync(join(root, entry.blueprint), `export const oldmachineryWasm = '${base64}';\n`);
   assert.throws(() => packedBlueprint(entry, root), { code: 'WASM_BLUEPRINT_UNREADABLE' });
 });
+
+// school-kernel-shared was listed without its 'shared' argument, so `--rebuild` of it stopped in the build script.
+test('blueprints built by one script are told apart by their arguments', () => {
+  const seen = new Map();
+  const users = Map.groupBy(BLUEPRINTS, (entry) => entry.script);
+  for (const entry of BLUEPRINTS) {
+    if (users.get(entry.script).length > 1 && entry.name.endsWith('-shared'))
+      assert.ok(entry.args?.includes('shared'), entry.name + ' does not ask ' + entry.script + ' for its shared build');
+    const key = entry.script + ' ' + (entry.args ?? []).join(' ');
+    assert.equal(seen.get(key), undefined, entry.name + ' builds exactly what ' + seen.get(key) + ' builds');
+    seen.set(key, entry.name);
+  }
+});

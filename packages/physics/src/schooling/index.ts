@@ -10,5 +10,6 @@ export {
   type SchoolOptions,
   type SchoolParams,
   type SchoolReading,
+  type SchoolWork,
   SchoolSolver,
 } from './solver.js';

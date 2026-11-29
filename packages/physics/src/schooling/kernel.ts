@@ -21,6 +21,7 @@ type KernelExports = WebAssembly.Exports & {
     neighbours: number,
     threat: number,
     prediction: number,
+    work: number,
   ): number;
 };
 

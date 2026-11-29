@@ -1044,6 +1044,7 @@ export const BLUEPRINTS = [
     crate: 'packages/physics/school-kernel',
     blueprint: 'packages/physics/src/schooling/school-kernel-shared.wasm',
     script: 'packages/physics/scripts/build-school-kernel.mjs',
+    args: ['shared'],
   },
   {
     name: 'vegetation-kernel',

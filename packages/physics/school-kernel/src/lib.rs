@@ -175,17 +175,20 @@ fn direction(
     query: [f32; 3],
     row: usize,
     closest: &mut Vec<Member>,
+    work: &mut [f64; 2],
 ) -> V3 {
     let body = &bodies[row];
     let forward = unit(sub(body.velocity, medium[row].velocity));
     let mut repulsion = [0.0; 3];
     let mut repelling = false;
     closest.clear();
+    let mut tested = 0u32;
     grid.candidates(query, 1, |index| {
         let id = index as usize;
         if id == row {
             return;
         }
+        tested += 1;
         let displacement = sub(bodies[id].position, body.position);
         let distance = length(displacement);
         if distance < zones.repulsion {
@@ -212,6 +215,10 @@ fn direction(
             );
         }
     });
+    // Work counts: distances measured against grid candidates, and ranked neighbours kept. Both are below 2^53
+    // for any school that fits in Wasm memory, so the f64 sums are exact.
+    work[0] += f64::from(tested);
+    work[1] += closest.len() as f64;
     if repelling {
         return if nonzero(repulsion) {
             unit(repulsion)
@@ -261,7 +268,10 @@ pub unsafe extern "C" fn school_intent(
     neighbours: usize,
     threat: f64,
     prediction: f64,
+    work: *mut f64,
 ) -> u32 {
+    let work = unsafe { &mut *work.cast::<[f64; 2]>() };
+    *work = [0.0; 2];
     let bodies = unsafe { core::slice::from_raw_parts(bodies.cast::<Body>(), count) };
     let medium = unsafe { core::slice::from_raw_parts(medium.cast::<Medium>(), count) };
     let predators =
@@ -307,6 +317,7 @@ pub unsafe extern "C" fn school_intent(
             points[row],
             row,
             &mut closest,
+            work,
         );
     }
     0
@@ -334,6 +345,7 @@ mod tests {
         ];
         let medium = [[0.0; 4]; 3];
         let mut out = [[0.0; 3]; 3];
+        let mut work = [0.0; 2];
         let status = unsafe {
             school_intent(
                 bodies.as_ptr().cast(),
@@ -349,9 +361,12 @@ mod tests {
                 1,
                 0.0,
                 0.0,
+                work.as_mut_ptr(),
             )
         };
         assert_eq!(status, 0);
+        // Rows 0 and 1 share a bin and measure each other; row 2 is alone. Each of the pair ranks the other.
+        assert_eq!(work, [2.0, 2.0]);
         assert_eq!(out[0], [0.0, 0.0, 1.0]);
         assert_eq!(out[1], [1.0, 0.0, 0.0]);
         assert_eq!(out[2], [0.0, 1.0, 0.0]);
