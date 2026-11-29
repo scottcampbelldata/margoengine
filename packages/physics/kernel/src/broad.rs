@@ -335,7 +335,7 @@ impl World {
     }
 
     /// One end walks from where it sat to where its value belongs. Each min end and max end it passes is a crossing.
-    fn walk(&mut self, axis: usize, id: u32) {
+    pub(crate) fn walk(&mut self, axis: usize, id: u32) {
         let rank_column = RANK_MIN_X + axis + 3 * (id & 1) as usize;
         let c = (id >> 1) as usize;
         let value = self.end(axis, id);

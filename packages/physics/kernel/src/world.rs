@@ -153,6 +153,9 @@ pub struct Header {
     /// Not zero (the default): each island steps at its own level of substeps, 2^k times the world's (tilt.rs, `island_level`);
     /// zero holds every island at the world's substeps.
     pub adaptive_substeps: u32,
+    /// Where the world's zero lies in the scene, in metres: the sum of every `shift_origin` (origin.rs), three f64 kept as six words,
+    /// each low then high as `LOCK_SUM` is. State, so the hash, a snapshot and its restore carry it.
+    pub origin: [u32; 6],
 }
 
 const HEADER_BYTES: u32 = ((core::mem::size_of::<Header>() + 15) & !15) as u32;
@@ -329,6 +332,7 @@ impl World {
                 tree_used: 0,
                 block_solver: 1,
                 adaptive_substeps: 1,
+                origin: [0; 6],
             });
         }
         Some(world)

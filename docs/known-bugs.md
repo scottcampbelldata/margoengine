@@ -8558,6 +8558,17 @@ The low camera check isolates the original band mechanism. The original film sti
 - **Plan:** a floating origin, `physics.shiftOrigin(offset)` moving every body, target and cached box by an offset. That
   is the remedy rival engines with f32 poses give, and it keeps a scene's working area near the origin. Until then, keep a
   moving scene within a few hundred metres of the origin.
+- **Stage 1 (kernel, 2026-11-29):** `World::shift_origin` (`kernel/src/origin.rs`, export `world_shift_origin`) subtracts an
+  offset from every world place (poses, centres, targets, fat boxes, the sweep's ends, the tree's boxes, contact points, a
+  pulley's grounds, a begun rack's start) and from nothing else; the origin is three f64 in the hashed header. With the
+  origin following the deck by 8 m grains past 16 m, the repro slips the same bits from 0, 1 km and 100 km, 1.6 mm a
+  minute, in both broad phases (`kernel/tests/origin.rs`, `a_box_rides_a_deck_at_17_m_s_the_same_wherever_the_scene_starts`).
+  The package API (`physics.shiftOrigin`, world coordinates in doubles at the boundary) follows; until it lands the bug
+  stays open.
+- **For B-02 (the 64-bit build):** compensated summation was refused here because removing the rounding deadband let
+  resting bodies' residual speeds move them, and the 210-cube pyramid slept at step 420 where it sleeps by 300. A 64-bit
+  world removes the same deadband, so the same late sleep is likely to come back there: run
+  `a_pyramid_settles_at_one_pass_a_substep` first.
 
 ### Fixed 2026-11-26: a faded occluder turned solid for the length of a level cross-fade (KB-LOD-FADECOMBO1, lod)
 

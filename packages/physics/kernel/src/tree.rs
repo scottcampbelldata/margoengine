@@ -236,7 +236,7 @@ impl World {
     }
 
     /// Adds a pair with every collider whose fat box meets collider `c`'s.
-    fn tree_meet(&mut self, c: usize) {
+    pub(crate) fn tree_meet(&mut self, c: usize) {
         let root = self.header().tree_root;
         if root == NONE {
             return;

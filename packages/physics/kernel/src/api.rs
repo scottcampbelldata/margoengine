@@ -91,6 +91,17 @@ pub extern "C" fn world_reserve(bodies: u32, colliders: u32) -> u32 {
 pub extern "C" fn world_reserve_pairs(pairs: u32) -> u32 {
     world().reserve_pairs(pairs) as u32
 }
+/// Moves the world's zero by (dx, dy, dz) metres between steps (origin.rs): every world place goes down by it. Returns the words
+/// that did not move exactly, 0 for a whole-grain shift toward the bodies.
+#[unsafe(no_mangle)]
+pub extern "C" fn world_shift_origin(dx: f64, dy: f64, dz: f64) -> u32 {
+    world().shift_origin([dx, dy, dz])
+}
+/// Where the world's zero lies in the scene along `axis` (0 x, 1 y, 2 z), in metres; NaN for another axis.
+#[unsafe(no_mangle)]
+pub extern "C" fn world_origin(axis: u32) -> f64 {
+    world().origin().get(axis as usize).copied().unwrap_or(f64::NAN)
+}
 /// Makes room for a snapshot of `bytes`; 0 when memory cannot hold it. JS then writes the block with one copy.
 #[unsafe(no_mangle)]
 pub extern "C" fn world_ensure(bytes: u32) -> u32 {

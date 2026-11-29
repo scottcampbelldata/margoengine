@@ -32,6 +32,7 @@ pub mod mesh;
 pub mod pair;
 pub mod probe;
 pub mod narrow;
+pub mod origin;
 pub mod query;
 pub mod revolve;
 pub mod sat;
