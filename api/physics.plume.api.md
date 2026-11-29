@@ -5,6 +5,7 @@
 ```ts
 import { Vec3 } from "@margoengine/core";
 import { MargoError } from "@margoengine/math";
+import { Wind } from "@margoengine/math/fields";
 
 export interface PlumeAir {
     readonly seaLevelTemperature?: number;
@@ -19,6 +20,13 @@ export interface PlumeAir {
 export interface PlumeParams {
     readonly air?: PlumeAir;
     readonly options?: ThermalOptions;
+}
+
+export interface PlumeRelease {
+    readonly heat: number;
+    readonly radius: number;
+    readonly at: Vec3;
+    readonly time: number;
 }
 
 export class PlumeSolver implements Solver<PlumeParams> {
@@ -69,7 +77,11 @@ export function airAt(height: number, air?: PlumeAir): {
 
 export function checkPlume(air: PlumeAir, options: ThermalOptions): void;
 
+export function hotGasReleases(rows: ArrayLike<number>): PlumeRelease[];
+
 export function plumeError(message: string, code?: 'unsupported' | 'state'): MargoError;
+
+export function plumeWind(releases: readonly PlumeRelease[], air?: PlumeAir, options?: ThermalOptions, cell?: Vec3): Wind;
 
 export function thermalRise(heat: number, radius: number, seconds: number, at?: Vec3, air?: PlumeAir, options?: ThermalOptions): {
     centre: Vec3;
