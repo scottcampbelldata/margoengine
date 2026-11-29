@@ -490,6 +490,13 @@ both registry mirrors and the snapshot fingerprint.
   -4.7 b*. T6 now compares within blocks a tenth of the frame's shorter side (`GROUND_BLOCK`, headless/look): 94.8 /
   95.3 percent and +0.64 / +0.58 b*, the 98 percent the light predicts. Regression:
   `packages/headless/tests/look-clean.test.js` (a glow across the frame, shadows on its bright side).
+- **Rail-line shimmerMoving (2026-11-29, check fixed, render to confirm):** most of mid's 1.70 percent (the 10:04 render)
+  was the fire wall's flame sheets, which change every frame, write no velocity and are covered by the `over` AOV (TAA's
+  reactive mask). `shimmerMoving` allows a pixel its effect share x 255 codes more than its threshold
+  (`MovingFrames.reactive`, from the probe's `over`): 0.61 / 1.70 to 0.29 / 0.42, bound 0.5 unchanged; town-street
+  reads 0.19 / 0.22. Regression: `packages/headless/tests/look-clean.test.js`. Open: a fresh render (the manager's run
+  read 0.78 / 2.73), the shot tool writing the next frame's `over` as `moving.nextReactive`, and mid penumbra short of
+  ground (1,119 of 2,055 pixels), not traced.
 - **TINTMATCH fixture (2026-11-28):** the first block version of the KB-LOOK-TV-TINTMATCH1 fixture made its ash cooler
   ([0.08, 0.1, 0.15]) so its mixed tint cleared `sand + 5`; that change of test data is undone and the ash is
   [0.1, 0.1, 0.11] again. The block maths did not move the tint: every block of the fixture is alike and means are

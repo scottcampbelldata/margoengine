@@ -279,6 +279,8 @@ export interface MovingFrames {
     back?: LookMotion;
     velocity?: LookMotion;
     nextVelocity?: LookMotion;
+    reactive?: LookMask;
+    nextReactive?: LookMask;
     shutter?: number;
     maxBlur?: number;
     subframes?: number;
@@ -324,6 +326,7 @@ export interface ShotManifestProbe {
         back?: string;
         velocity?: string;
         nextVelocity?: string;
+        nextReactive?: string;
     };
     lookBounds?: Record<string, LookBound>;
     light?: LookLight;
@@ -461,7 +464,7 @@ export function shimmer(frames: readonly LookImage[], { mask, bound, threshold }
     threshold?: number;
 }): LookResult;
 
-export function shimmerMoving(frame: LookImage, { next, motion, back, velocity, nextVelocity, shutter, maxBlur, subframes }: MovingFrames, { mask, bound, threshold }?: FlickerOptions & {
+export function shimmerMoving(frame: LookImage, { next, motion, back, velocity, nextVelocity, reactive, nextReactive, shutter, maxBlur, subframes }: MovingFrames, { mask, bound, threshold }?: FlickerOptions & {
     threshold?: number;
 }): LookResult;
 

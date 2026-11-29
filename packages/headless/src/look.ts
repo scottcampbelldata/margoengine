@@ -1329,7 +1329,12 @@ export function checkProbe(
   run('colourEdges', null, () => colourEdges(frame, { bound: b('colourEdges') }));
   run('chromaSmear', null, () => chromaSmear(frame, { bound: b('chromaSmear') }));
   run('shimmerMoving', probe.moving ? null : 'the next frame and its motion', () =>
-    shimmerMoving(frame, probe.moving!, { bound: b('shimmerMoving') }),
+    // The probe's `over` mask is TAA's reactive mask: effects that change on their own are not shimmer.
+    shimmerMoving(
+      frame,
+      masks.over && !probe.moving!.reactive ? { ...probe.moving!, reactive: masks.over } : probe.moving!,
+      { bound: b('shimmerMoving') },
+    ),
   );
   run('motionBlur', probe.moving ? null : 'the next frame and its motion', () =>
     motionBlur(frame, probe.moving!.motion, {
@@ -1636,7 +1641,15 @@ export interface ShotManifestProbe {
    * The frame after this one (a PNG) and each pixel's motion to it (raw little-endian float32, x then y per pixel, the
    * frame's size), for `shimmerMoving` and `motionBlur`.
    */
-  moving?: { next: string; motion: string; back?: string; velocity?: string; nextVelocity?: string };
+  moving?: {
+    next: string;
+    motion: string;
+    back?: string;
+    velocity?: string;
+    nextVelocity?: string;
+    /** The next frame's reactive mask (its `over` AOV), a grey PNG. */
+    nextReactive?: string;
+  };
   /**
    * This probe's own bounds, check name: bound. They replace the shot's `lookBounds` for the checks they name, on this
    * probe only (for example a lights bound for the probes that face the lamps).
@@ -1667,7 +1680,14 @@ export interface CheckShotOptions extends CheckProbeOptions, LookReportOptions {
 }
 
 async function movingFrames(
-  entry: { next: string; motion: string; back?: string; velocity?: string; nextVelocity?: string },
+  entry: {
+    next: string;
+    motion: string;
+    back?: string;
+    velocity?: string;
+    nextVelocity?: string;
+    nextReactive?: string;
+  },
   frame: LookImage,
   read: (path: string) => Promise<Uint8Array>,
   png: (path: string) => Promise<LookImage>,
@@ -1695,6 +1715,7 @@ async function movingFrames(
     ...(back ? { back } : {}),
     ...(velocity ? { velocity } : {}),
     ...(nextVelocity ? { nextVelocity } : {}),
+    ...(entry.nextReactive ? { nextReactive: await png(entry.nextReactive) } : {}),
   };
 }
 

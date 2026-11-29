@@ -340,6 +340,45 @@ test('T4 shimmerMoving: the camera motion undone leaves 0, a flickering surface 
   assert.throws(() => reprojectionMotion(depth, new Array(16).fill(0), identity, width, height), RangeError);
 });
 
+test('T4 shimmerMoving allows what TAA`s reactive mask covers its share x 255 codes, so a surface under thin haze still fails', () => {
+  // The timber-valley rail-line's mid probe read 1.70 percent, its largest share the fire wall's flame sheets, which
+  // change every frame and are drawn over the surfaces (the `over` AOV, TAA's reactive mask).
+  const width = 64,
+    height = 48,
+    still = { width, height, data: new Float32Array(width * height * 2) },
+    rand = noise(7),
+    flame = (x) => x >= 16 && x < 32,
+    surface = (x) => x >= 44 && x < 56,
+    frame = image(width, height, (x, y) => pattern(x, y)),
+    // The flames change on their own; the strip at 44 to 55 is a surface that flickers, which stays shimmer.
+    next = image(width, height, (x, y) => pattern(x, y) + (flame(x) || surface(x) ? (rand() > 0.5 ? 40 : -40) : 0)),
+    share = (f) => {
+      const m = mask(width, height, () => false);
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) m.data[y * width + x] = f(x);
+      return m;
+    },
+    // Flames cover their band whole; a thin haze (3 codes, under the 6-code threshold) lies over the surface strip.
+    over = share((x) => (flame(x) ? 255 : surface(x) ? 3 : 0)),
+    plain = shimmerMoving(frame, { next, motion: still }),
+    alone = (f) => shimmerMoving(frame, { next, motion: still }, { mask: mask(width, height, f) }).detail.off,
+    left = shimmerMoving(frame, { next, motion: still, reactive: over }),
+    landing = shimmerMoving(frame, { next, motion: still, nextReactive: over });
+  assert.ok(plain.value > 30, `without the mask ${plain.value}`);
+  // The flames, whole, may change by 255 codes more: none count. The hazed surface may change 3 more (9 in all) and
+  // still fails at 40.
+  assert.equal(left.detail.off, alone(surface), 'only the flickering surface under thin haze');
+  assert.equal(left.detail.reactive, alone(flame), 'the flames are spared');
+  assert.equal(left.detail.pixels, plain.detail.pixels, 'every pixel is still judged');
+  assert.ok(!left.pass);
+  assert.equal(landing.detail.off, left.detail.off);
+  // checkProbe takes the probe's `over` mask as the reactive mask.
+  const row = checkProbe({ name: 'fire', frame, masks: { over }, moving: { next, motion: still } }).find(
+    (r) => r.check === 'shimmerMoving',
+  );
+  assert.equal(row.detail.reactive, left.detail.reactive);
+  assert.ok(Math.abs(row.value - left.value) < 1e-9, `${row.value} ${left.value}`);
+});
+
 test('T4 reprojectionMotion: a nearer pixel moves more than a farther one under a sideways camera', () => {
   // A perspective camera: the same sideways step moves the near surface more pixels than the far one.
   const f = 1,

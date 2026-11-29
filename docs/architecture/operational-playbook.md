@@ -663,6 +663,19 @@ one warning over two frames; exactly the need or no limit: traced, no warning; a
 copy per level runs in order; at the full level no copy). Missing: a run on a real OpenGL ES or Direct3D 11 class
 device.
 
+### Section 5 evidence: T4 allows an effect's own change by its reactive share (headless look, KB-LOOK-TV-POOLFAILS1, 2026-11-29)
+
+The timber-valley rail-line mid probe read shimmerMoving 1.70 percent, its largest tile the fire wall's flame sheets,
+which change every frame, write no velocity and are drawn over the surfaces (the page's `over` AOV is TAA's reactive
+mask). `shimmerMoving` now takes that mask (`MovingFrames.reactive`, `nextReactive`; `checkProbe` passes the probe's
+`over`) and allows a pixel s x 255 codes more than its threshold, s the effect's share, the most the effect can change
+it by alone; no pixel is dropped. Leaving out every pixel the mask touches was rejected: on ridge-smoke that drops 70
+percent of the frame and would hide a surface shimmering under haze. Evidence: `packages/headless/tests/look-clean.test.js`
+(flames over a band pass, a surface flickering 40 codes under a 3-code haze still fails). The 2026-11-28 10:04 renders
+re-read: rail-line 0.61 / 1.70 to 0.29 / 0.42 (10,216 mid pixels spared), town-street 0.19 / 0.22, ridge-smoke 0 /
+0 with the whole frame judged, valley-aerial unchanged. Missing: a fresh rail-line render (the manager's run read
+0.78 / 2.73); the shot tool does not yet write the next frame's `over` as `moving.nextReactive`.
+
 ### Section 5 evidence: the blur reach follows a mover's whole screen motion and its sub-frames (headless look, KB-SCATTER-FRINGEVEL1, 2026-11-28)
 
 The soft fringe of a near swaying leaf that held the sky's velocity was the leaf's own trail across the shutter: the
