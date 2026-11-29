@@ -19186,6 +19186,24 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   does not restore the floor either. Next: bisect the three parts on all three seeds, then fix forward with the two-sole
   bound (weight and upright moment over one support polygon in split stance).
 - **Bar:** no band worse than main on any figure or seed, and Seed-san's middle band at 15 or better.
+- **Noise floor (D2, the manager's ruling, 2026-11-29; it applies from now on):** a figure whose arithmetic stays
+  bit-identical to main is held. A cell a change touches fails only if its falls are above the floor: main's worst over
+  seeds 1, 7 and 11, taken with and without a 1e-6 step-height nudge (step height times (1 + 1e-6), 0.1 micrometre).
+  "Worse than main" in the bar is read against this floor; Seed-san's
+  middle band at 15 or better stands. The nudge alone moved 7 of the 63 cells (totals 16/29/51, 16/29/49, 16/29/52).
+- **Control row (2a144fd856, physics and ragdoll rebuilt and frozen with scripts/freeze-dist.mjs, push-sweep bands, 140
+  pushes a band a seed):** equal to main's table: totals 16/29/51, 15/29/49, 16/29/49; Seed-san 11/20/17, 11/19/17,
+  11/19/17; RiggedFigure 5/8/17, 4/8/18, 5/8/18. Falls per figure and band, seeds 1/7/11, and the floor:
+
+  | Figure | Low main | Low nudged | Low floor | Mid main | Mid nudged | Mid floor | High main | High nudged | High floor |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | Knight | 0/0/0 | 0/0/0 | 0 | 0/0/0 | 0/0/0 | 0 | 4/3/3 | 4/3/4 | 4 |
+  | Barbarian | 0/0/0 | 0/0/0 | 0 | 0/0/0 | 0/0/0 | 0 | 1/1/1 | 1/1/1 | 1 |
+  | Ranger | 0/0/0 | 0/0/0 | 0 | 1/1/1 | 1/1/1 | 1 | 4/3/4 | 4/3/4 | 4 |
+  | Rogue | 0/0/0 | 0/0/0 | 0 | 0/0/0 | 0/0/0 | 0 | 3/3/3 | 3/3/3 | 3 |
+  | Mage | 0/0/0 | 0/0/0 | 0 | 0/1/1 | 1/1/1 | 1 | 5/4/3 | 4/4/5 | 5 |
+  | Seed-san | 11/11/11 | 11/11/11 | 11 | 20/19/19 | 20/19/19 | 20 | 17/17/17 | 17/17/17 | 17 |
+  | RiggedFigure | 5/4/5 | 5/5/5 | 5 | 8/8/8 | 7/8/8 | 8 | 17/18/18 | 18/18/18 | 18 |
 
 ### Fixed 2026-11-29: a camera-following GrassScatter gave each clump new blades as the camera moved (KB-SCATTER-FOLLOWSEED1, scatter)
 
@@ -20200,7 +20218,10 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   the device are core's; no package sees a destroy before `device.lost`. The check's recovery wait no longer
   depends on animation frames alone, so a page that stops them fails at its 10 s deadline.
 - **Still open, upstream:** a loss Firefox reports late without a `destroy()` call (a driver reset) can still present
-  two frames before `device.lost`; Margo cannot see it sooner. To file with Mozilla with the minimal page above.
+  two frames before `device.lost`; Margo cannot see it sooner.
+- **Upstream note (draft, nothing filed):** `docs/upstream-reports/KB-FF-DESTROYPRESENT1/report.md` with the plain
+  WebGPU page `destroy-present.html`: on 2026-11-29 Firefox 161 gave no animation frame after 3 presents from a
+  destroyed device (2 of 2), and kept them after 0 or 1; Edge 158 keeps them. External reports are Scott's to send.
 - **Regression:** `packages/core/tests/destroy-present.test.js` (no present between the destroy and a late
   `device.lost`, then the restore presents; fails without the fix); `modern:test:wrapper` 4 of 4 on Firefox 161 in
   about 5 s, and on Chromium.
@@ -20426,8 +20447,11 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   asked, while Chromium 158 honours them). `VoxelRenderer`'s pass held the stencil aspect read-only around its bundle.
 - **Fix:** packages/voxel/src/render.ts: on a format with stencil the pass loads and stores it; no voxel pipeline writes
   stencil, so the values are unchanged. A format without stencil names no stencil operation.
-- **Still open, upstream:** any bundle run in a pass with a read-only aspect fails on Firefox 161; to file with Mozilla.
+- **Still open, upstream:** any bundle run in a pass with a read-only aspect fails on Firefox 161.
   Margo's other bundle (core's snapshot) runs in writable passes.
+- **Upstream note (draft, nothing filed):** `docs/upstream-reports/KB-FF-BUNDLEFLAGS1/report.md` with the plain
+  WebGPU page `bundle-flags.html`: on 2026-11-29 Firefox 161 rejected all four read-only cases and accepted the
+  writable control; Edge 158 accepts all five. External reports are Scott's to send.
 - **Regression:** packages/voxel/tests/render.test.js "the pass that runs the bundle holds no stencil aspect
   read-only".
 
@@ -22636,6 +22660,29 @@ both registry mirrors and the snapshot fingerprint.
   percent dark on average, past the bias bound), boards on each cluster's principal normal axes (4.26), each cell's row
   set to its mean light (0.8 to 1.25 percent dark). Regression: `packages/procedural/test/broadleaf-lod.test.js`
   ("every middle ring spends exactly its card budget", and the six ring cases).
+- **Progress (leaf light, (2), 2026-11-29):** measured on ten summer photographs of solitary Quercus robur in sun
+  (Wikimedia Commons, "Solitary Quercus robur", read in the browser, linear luminance of the crown's green pixels): the
+  sunlit tenth of the crown is 0.23 to 1.5 times the sky beside it (median 0.66), the crown's median 0.05 to 0.36 (0.155),
+  the brightest tenth's green over red 1.13 to 1.36. The FG-16 tele3 oak read 0.21, 0.076 and 2.28. Cause: the leaf
+  atlas baked light into the albedo. Its three rows scaled one spray by 1, 0.7 and 0.45 by a growth-time overhead light
+  estimate, and each leaf's own shade ran 0.75 to 1.05, so the oak's atlas leaves averaged 0.038, 0.074, 0.026 against
+  the species' 0.05, 0.11, 0.035 (beech and alder 27 and 32 percent under too). The renderer then lit those leaves
+  again (the sun's shadows, the crown's sky occlusion, its sunlight through the leaves), and a crown's sunlit side,
+  whose sprays sit under its top and so drew from the dark rows, read at half its leaves' reflectance. Every row now
+  holds the same spray at the species albedo (each leaf's shade 0.85 to 1.15 and its veins scaled so the leaves'
+  coverage-weighted mean is the species', within 1 percent); the rows stay the cards' light classes for the middle
+  ring. On the same frames the crown's median rose 34 to 45 percent and its sunlit tenth 17 to 22 percent (tele3 p90
+  over sky 0.21 to 0.25, tele 0.21 to 0.27). The ring cases all pass, coverage unchanged: alder seed 3 middle
+  luminance 3.53 of 4.12 (was 3.06 of 3.28), far 2.40 of 4.12 (was 2.93 of 3.28); seed 1 far coverage 3.44 of 3.86 as
+  before; the closest is now alder seed 1's middle luminance, 3.72 of 3.74 (was 3.65 of 4.42). Regression:
+  `packages/procedural/test/broadleaves.test.js` ("every light row of the atlas draws the leaves at their species
+  albedo"). Still short of the photographs (they pass through camera tone curves, which lift midtones against the sky,
+  so the sky ratio overstates the gap). One cause found and left for its own change: biomes draws every foliage part
+  at roughness 0.85 (GGX alpha 0.72), rougher than any measured leaf surface (Bousquet, Jacquemoud and Moya 2005,
+  Cook-Torrance fits: beech adaxial sigma about 0.35, n about 1.5, wavelength independent; laurel 0.078 to hazel
+  0.5). At the measured roughness the sunlit tenth's green over red fell from 2.28 to 1.88, toward the photographs,
+  but the sky's reflection turned the shaded leaves steel blue on the frames, so it needs its own judging. (4) and
+  step C stay open.
 
 ### Fixed 2026-11-28: biome oaks grew to 45 m and their crowns ran together (KB-BIOMES-BROADLEAFSIZE1, procedural, biomes)
 
