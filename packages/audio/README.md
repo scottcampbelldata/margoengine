@@ -234,6 +234,50 @@ const pcm = (await audio.startRendering()).getChannelData(0);
 console.log(pcm.findIndex((value) => Math.abs(value) > 1e-9) / 48000);
 ```
 
+## Stereo panning
+
+`StereoAudio` from `@margoengine/audio/pan` is a sound that is not placed in the world (music, a UI cue, a narrator
+off to one side) with a left and right position. It is an `Audio` with everything that brings (buffers, media and
+node sources, volume, fades, filters, `play`, `pause`, `using`), and a native `StereoPannerNode` after its volume.
+The audio root does not import this entry.
+
+```ts
+import {AudioListener} from 'margoengine/audio';
+import {StereoAudio} from 'margoengine/audio/pan';
+
+const context = new OfflineAudioContext(2, 4800, 48000);
+using listener = new AudioListener({context, smoothing: 0});
+using sound = new StereoAudio(listener, {pan: 0.5}); // halfway to the right
+const tone = context.createConstantSource(); // a mono input of 1
+sound.setNodeSource(tone);
+tone.start();
+const rendered = await context.startRendering();
+const [left, right] = [rendered.getChannelData(0)[100], rendered.getChannelData(1)[100]];
+console.log(left.toFixed(3), right.toFixed(3)); // 0.383 0.924: cos and sin of 3/8 pi
+sound.pan = -1; // all the way left; smoothed by listener.smoothing on a running context
+sound.panner.pan.linearRampToValueAtTime(1, context.currentTime + 2); // native automation, sample accurate
+console.log(sound.pan); // -1: the getter keeps the last value set through `pan`, not the automation's
+```
+
+- `pan` (option and property, default `0`) runs from -1 (left) to 1 (right). A value outside that range or not
+  finite throws a `RangeError` with MargoError code `state` and leaves the last value in place.
+- Writes to `pan` move with `setTargetAtTime` at `listener.smoothing` (default 0.02 s) on a running context, so a
+  jump does not click; on a suspended or offline context, or with `smoothing: 0`, they are set at once, as for volume.
+- `panner` is the native node. Its `pan` AudioParam takes any Web Audio automation (`setValueCurveAtTime`, ramps) or
+  an `OscillatorNode` connected to it for an auto-pan; the `pan` getter then reports the last value written through
+  the property, not what the automation is playing.
+- The pan is the equal-power law of Web Audio. A mono input goes to both sides at cos and sin of `(pan + 1) / 4` pi
+  (0.707 each at 0). A stereo input is balanced instead: toward the left, the right channel is folded into the left;
+  toward the right, the other way; at 0 it passes unchanged. The node always gives two channels.
+- The sound has no position, distance model or cone; use `PositionalAudio` for a sound in the world.
+- `getOutput()` returns the panner, so analysers and wet sends hear the panned signal.
+- A context without `createStereoPanner` refuses the sound before anything is made, with MargoError code
+  `unsupported`. `dispose()` (or `using`, or the listener's `dispose()`) stops the source and disconnects the panner;
+  it can be called again safely, and writing `pan` after it throws with code `disposed`.
+
+Tests: `tests/pan.test.js` (graph, validation, smoothing, lifecycle, teardown and the unsupported context, on
+stand-in audio) and `tests/pan-browser.js` (rendered channels in a real browser).
+
 ## Doppler
 
 `@margoengine/audio/doppler` shifts buffer pitch from source and listener world motion.
