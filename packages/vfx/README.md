@@ -1778,6 +1778,24 @@ flock.setPredators([{ position: [0, 0, 0], radius: 6 }]);
 engine.start();
 ```
 
+**Real animals by default.** The members are measured animals in metres and seconds (`FLOCK_PRESET_DEFAULTS`),
+so a flock with no options is a flock of European starlings and `preset: 'fish'` a school of rummy-nose tetras:
+
+| Default | `'bird'`: starling | `'fish'`: rummy-nose tetra |
+| --- | --- | --- |
+| `scale` (half span or length) | 0.2 m (0.4 m wingspan) | 0.0155 m (31 mm body) |
+| `separationRadius` | 1.05 m, the mean nearest-neighbour distance of ten flocks | 0.03 m, the repulsion range |
+| `neighborRadius` | 2.9 m, holds the 7 nearest in the sparsest flock | 0.1 m, where alignment saturates |
+| `minSpeed` / `cruiseSpeed` / `maxSpeed` | 6.9 / 10.6 / 15.2 m/s, the flocks' mean speeds | 0.0155 / 0.14 / 0.28 m/s |
+| `responseSeconds` (`'high'`) | 0.5 s | 0.8 s, the measured relaxation time |
+| bounds, `boundsMargin`, predator `radius` | [18, 10, 18] m, 3 m, 6 m | the bird's times 0.075 / 1.05 |
+
+The starling numbers are M. Ballerini et al. 2008 (Animal Behaviour 76, Table 1, and PNAS 105); the tetra's are
+D. S. Calovi et al. 2018 (PLoS Comput Biol 14), with 0.5 body lengths a second as the slowest swimming that counts
+(also Y. Katz et al. 2011). The tetra's top speed (twice its typical speed) and its steering caps (the bird's turn radius
+in neighbour spacings) are derived, not measured. Every option passed replaces its default, so a scene at another
+scale passes its own lengths and speeds.
+
 A step hashes each boid into a bucket of a spatial-hash grid one neighbour radius wide, sorts the boids into their
 buckets (an atomic count, two prefix scans, then a rank by index so a bucket lists its boids in the same order on every
 run), and moves each boid by the boids of its 3 x 3 x 3 cells: eight compute passes. A boid steers by its
@@ -1807,8 +1825,8 @@ const engine = await Engine.create(document.querySelector<HTMLCanvasElement>('#v
 GPUFlock.attach(engine, {
   preset: 'fish',
   fidelity: 'high',
-  cruiseSpeed: 6,
-  predators: [{ position: [0, 0, -20], velocity: [0, 0, 8], radius: 5 }],
+  cruiseSpeed: 0.2,
+  predators: [{ position: [0, 0, -1], velocity: [0, 0, 0.5], radius: 0.3 }],
 });
 engine.start();
 ```
@@ -1851,7 +1869,7 @@ import { GPUFlock } from 'margoengine/vfx/flocking';
 const engine = await Engine.create(document.querySelector<HTMLCanvasElement>('#viewport')!, { backend: 'webgpu' });
 const model = await loadGLTF(engine, '/fish.glb');
 const mesh = model.meshes.find((m) => m.geometry)!;
-const school = GPUFlock.attach(engine, { preset: 'fish', geometry: mesh.geometry!, count: 8192, scale: 0.3 });
+const school = GPUFlock.attach(engine, { preset: 'fish', geometry: mesh.geometry!, count: 8192, scale: 0.02 });
 model.dispose();
 engine.start();
 ```

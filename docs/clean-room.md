@@ -16214,6 +16214,22 @@ Gemini draft on Scott's order; every shader and step was rewritten or checked li
   (PNAS 105, 2008): a starling interacts with a fixed number of nearest neighbours, six to seven, whatever their
   distance. `maxNeighbors` (default 7) keeps the nearest a boid sees, ranked by distance and then index, so the choice
   is a function of the positions alone, not of the grid or the boid order (2026-11-29).
+- Member defaults (`FLOCK_PRESET_DEFAULTS`, 2026-11-29), read as text, numbers only:
+  - Michele Ballerini et al., [An empirical study of large, naturally occurring starling flocks: a benchmark in collective animal behaviour](https://arxiv.org/abs/0802.1667)
+    (Animal Behaviour 76, 2008), Table 1: the ten flocks' nearest-neighbour distance r1 (0.68 to 1.51 m, mean
+    1.05 m, the bird's `separationRadius`) and speeds (6.9 to 15.2 m/s, mean 10.6 m/s: `minSpeed`, `maxSpeed`,
+    `cruiseSpeed`); the 0.4 m wingspan (`scale` 0.2, the mesh's half span). The PNAS paper above puts the 6th nearest
+    of flock 32-06 (r1 0.68 m) at 1.25 m; scaled to the sparsest flock and to the 7th, `(7/6)^(1/3)`, the 7 nearest
+    lie within 2.9 m (`neighborRadius`). The default box, 36 x 20 x 36 m, gives 4,096 starlings at that spacing about
+    five times the volume they fill, as the measured flocks' densities (0.04 to 0.8 per m³) span.
+  - Daniel S. Calovi et al., [Disentangling and modeling interactions in fish with burst-and-coast swimming reveal distinct alignment and attraction behaviors](https://doi.org/10.1371/journal.pcbi.1005933)
+    (PLoS Computational Biology 14, 2018), rummy-nose tetras: 31 mm body (`scale` 0.0155), short-range repulsion
+    within about 30 mm (`separationRadius`), alignment saturating near 100 mm (`neighborRadius`), a typical active
+    speed of 140 mm/s (`cruiseSpeed`), a 0.8 s speed relaxation time (`responseSeconds`), 75 mm typical spacing,
+    and 0.5 body lengths a second as the activity threshold (`minSpeed`), the threshold Y. Katz et al. (PNAS 108,
+    2011) also use for golden shiners. Derived, not measured: the top speed (twice the typical), the box, margin and
+    predator radius (the bird's times 0.075 / 1.05, the ratio of the spacings) and the steering caps (the bird's
+    turn radius in spacings, acceleration scaling as speed squared over length).
 - Matthias Teschner, Bruno Heidelberger, Matthias Müller, Danat Pomeranets and Markus Gross,
   [Optimized Spatial Hashing for Collision Detection of Deformable Objects](https://matthias-research.github.io/pages/publications/tetraederCollision.pdf)
   (VMV 2003): the cell hash, three large primes XORed and masked to a power-of-two table.

@@ -539,7 +539,9 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
   3. Open: obstacles of any shape are in (`fields`, distance fields of meshes baked by `bakeSDF`, placed or carried
      by a body; "GPUFlock fields: ..." in `packages/vfx/test/flock-fields.test.js`) and the scene's lights (`lit`: the engine's sun and
      ambient, `Clustered` lights, `Shadows` sun shadows; "GPUFlock lit: ..." in `packages/vfx/test/flock-lit.test.js`);
-     member defaults have no source.
+     member defaults are measured animals in metres (`FLOCK_PRESET_DEFAULTS`: the starling of Ballerini et al. 2008,
+     the rummy-nose tetra of Calovi et al. 2018; "GPUFlock defaults: ..." in `packages/vfx/test/flock-defaults.test.js`).
+     Still open: the rival re-check (three.js, Babylon, PlayCanvas, Yuka steering).
   4. Met: `SchoolSolver` is coupled both ways with the medium (`writeWake`: the medium takes minus the
      members' momentum change), with rigid bodies (`readBodies`: avoidance, plastic contacts whose opposite impulse
      goes through `bodyImpulses`, members + body + water momentum kept to f32 rounding) and with real LIFE-03

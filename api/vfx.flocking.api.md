@@ -17,15 +17,15 @@ export const DEFAULT_FLOCK_OPTIONS: Readonly<{
     separation: 1.8;
     alignment: 1.1;
     cohesion: 1;
-    neighborRadius: 2.6;
-    separationRadius: 1.1;
+    neighborRadius: 2.9;
+    separationRadius: 1.05;
     visionAngle: number;
     maxNeighbors: 7;
-    minSpeed: 4;
-    maxSpeed: 10;
+    minSpeed: 6.9;
+    maxSpeed: 15.2;
     maxForce: 14;
     maxTurnAccel: 12;
-    scale: 0.42;
+    scale: 0.2;
     bankStrength: 0.55;
     flapAmplitude: 0.45;
     ambient: 0.38;
@@ -38,6 +38,8 @@ export const FLOCK_FLOW_FLOATS: number;
 export const FLOCK_MAX_STEP = 1;
 
 export const FLOCK_MAX_SUBSTEP = 0.05;
+
+export const FLOCK_PRESET_DEFAULTS: Readonly<Record<FlockPreset, FlockMemberDefaults>>;
 
 export interface FlockAttractor {
     position: FlockVec3;
@@ -103,6 +105,22 @@ export interface FlockInterleavedGeometry {
 export interface FlockLit {
     lights?: VFXLightSource;
     shadows?: VFXLightSource;
+}
+
+export interface FlockMemberDefaults {
+    readonly species: string;
+    readonly scale: number;
+    readonly separationRadius: number;
+    readonly neighborRadius: number;
+    readonly minSpeed: number;
+    readonly cruiseSpeed: number;
+    readonly maxSpeed: number;
+    readonly maxForce: number;
+    readonly maxTurnAccel: number;
+    readonly boundsHalfSize: readonly [number, number, number];
+    readonly boundsMargin: number;
+    readonly predatorRadius: number;
+    readonly responseSeconds: number;
 }
 
 export interface FlockObstacle {

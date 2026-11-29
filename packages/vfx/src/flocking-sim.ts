@@ -81,7 +81,10 @@ export const FLOCK_FLOW_FLOATS = 8 + 64 * 4;
 export interface FlockPredator {
   /** World-space position of the predator. */
   position: FlockVec3;
-  /** Detection and flee radius in world units, `> 0`. Default `6`. */
+  /**
+   * Detection and flee radius in world units, `> 0`. Default the preset's (`FLOCK_PRESET_DEFAULTS`): 6 m bird,
+   * 0.43 m fish.
+   */
   radius?: number;
   /** Flee acceleration weight, `>= 0`; `0` turns the predator off. Default `12`. */
   strength?: number;
@@ -216,9 +219,12 @@ export interface GPUFlockOptions {
   preset?: FlockPreset;
   /** Optional custom mesh overriding the built-in bird or fish mesh (a glTF mesh's `geometry` passes). Default `null`. */
   geometry?: FlockGeometry | FlockInterleavedGeometry | null;
-  /** Containment domain (`box` or `sphere`). Default box `halfSize: [18, 10, 18]` centered at origin. */
+  /**
+   * Containment domain (`box` or `sphere`). Default a box centered at origin, the preset's `halfSize`:
+   * `[18, 10, 18]` m bird, `[1.29, 0.71, 1.29]` m fish.
+   */
   bounds?: FlockBounds;
-  /** Soft steering margin inside the domain boundary in world units, `>= 0`. Default `3`. */
+  /** Soft steering margin inside the domain boundary in world units, `>= 0`. Default `3` m bird, `0.21` m fish. */
   boundsMargin?: number;
   /** Inward turn-back strength near the domain boundary, `>= 0`. Default `6`. */
   boundsStrength?: number;
@@ -228,9 +234,12 @@ export interface GPUFlockOptions {
   alignment?: number;
   /** Cohesion rule weight (Reynolds 1987, flock centering), `>= 0`. Default `1`. */
   cohesion?: number;
-  /** Perception radius for alignment and cohesion in world units, `> 0`. Default `2.6`. */
+  /**
+   * Perception radius for alignment and cohesion in world units, `> 0`. Default `2.9` m bird (holds the 7
+   * nearest starlings), `0.1` m fish.
+   */
   neighborRadius?: number;
-  /** Repulsion radius for separation in world units, `> 0`. Default `1.1`. */
+  /** Repulsion radius for separation in world units, `> 0`. Default `1.05` m bird (measured spacing), `0.03` m fish. */
   separationRadius?: number;
   /** Full forward vision cone angle in radians `[0.05, 2*PI]`; neighbours behind it are not seen. Default `1.5 * PI`. */
   visionAngle?: number;
@@ -248,22 +257,31 @@ export interface GPUFlockOptions {
   fidelity?: FlockFidelity;
   /**
    * `'high'` tier: neighbours from `separationRadius` to this radius align, those beyond it out to `neighborRadius`
-   * attract; from `separationRadius` to `neighborRadius`. Default midway between them.
+   * attract; from `separationRadius` to `neighborRadius`. Default midway between them (at most `neighborRadius`).
    */
   orientationRadius?: number;
-  /** `'high'` tier: the speed a boid steers to, from `minSpeed` to `maxSpeed`. Default midway between them. */
+  /**
+   * `'high'` tier: the speed a boid steers to, from `minSpeed` to `maxSpeed`. Default `10.6` m/s bird,
+   * `0.14` m/s fish (clamped into them).
+   */
   cruiseSpeed?: number;
-  /** `'high'` tier: the time a boid takes to reach its desired velocity, seconds, `>= 0.001`. Default `0.5`. */
+  /**
+   * `'high'` tier: the time a boid takes to reach its desired velocity, seconds, `>= 0.001`. Default `0.5`
+   * bird, `0.8` fish.
+   */
   responseSeconds?: number;
   /** `'high'` tier: how far ahead a predator's course is predicted, seconds, `>= 0`. Default `1`. */
   predictionSeconds?: number;
-  /** Minimum cruising speed in world units per second, `> 0`. Default `4`. */
+  /** Minimum cruising speed in world units per second, `> 0`. Default `6.9` m/s bird, `0.0155` m/s fish. */
   minSpeed?: number;
-  /** Maximum cruising speed in world units per second, `>= minSpeed`. Default `10`. */
+  /** Maximum cruising speed in world units per second, `>= minSpeed`. Default `15.2` m/s bird, `0.28` m/s fish. */
   maxSpeed?: number;
-  /** Maximum flocking steering acceleration in world units per second squared, `> 0`. Default `14`. */
+  /** Maximum flocking steering acceleration in world units per second squared, `> 0`. Default `14` bird, `0.034` fish. */
   maxForce?: number;
-  /** Maximum lateral (centripetal) turning acceleration in world units per second squared, `> 0`. Default `12`. */
+  /**
+   * Maximum lateral (centripetal) turning acceleration in world units per second squared, `> 0`. Default `12`
+   * bird, `0.029` fish.
+   */
   maxTurnAccel?: number;
   /** Up to 16 live attractors read each frame. Default `[]`. */
   attractors?: readonly FlockAttractor[];
@@ -283,7 +301,10 @@ export interface GPUFlockOptions {
    * sampled over the bounds once each step call (held outside them). Default `null`, still air.
    */
   flow?: FlowField | null;
-  /** Uniform mesh scale per boid, `> 0` (the mesh is scaled so its farthest vertex is 1 first). Default `0.42`. */
+  /**
+   * Uniform mesh scale per boid, `> 0` (the mesh is scaled so its farthest vertex is 1 first). Default `0.2`
+   * bird (0.4 m wingspan), `0.0155` fish (31 mm body).
+   */
   scale?: number;
   /** Banking roll sensitivity to lateral turn acceleration, `>= 0`. Default `0.55`. */
   bankStrength?: number;
@@ -412,7 +433,86 @@ export interface FlockSnapshot {
   readonly time?: number;
 }
 
-/** Default flock configuration values. */
+/** A preset's member defaults: the measured animal it stands for, in metres and seconds. */
+export interface FlockMemberDefaults {
+  /** The animal the numbers come from. */
+  readonly species: string;
+  /** Mesh scale: half the wingspan (bird) or half the body length (fish), metres. */
+  readonly scale: number;
+  /** Separation radius, the spacing a member keeps from its nearest neighbour, metres. */
+  readonly separationRadius: number;
+  /** Neighbour radius, wide enough to hold the 7 nearest, metres. */
+  readonly neighborRadius: number;
+  /** Slowest speed, metres a second. */
+  readonly minSpeed: number;
+  /** Typical speed (the `'high'` tier steers to it), metres a second. */
+  readonly cruiseSpeed: number;
+  /** Fastest cruising speed, metres a second. */
+  readonly maxSpeed: number;
+  /** Steering acceleration cap, metres a second squared. */
+  readonly maxForce: number;
+  /** Lateral turning acceleration cap, metres a second squared. */
+  readonly maxTurnAccel: number;
+  /** Default box half-size, metres. */
+  readonly boundsHalfSize: readonly [number, number, number];
+  /** Default soft margin inside the bounds, metres. */
+  readonly boundsMargin: number;
+  /** Default predator detection radius, metres. */
+  readonly predatorRadius: number;
+  /** `'high'` tier: seconds to reach the desired velocity. */
+  readonly responseSeconds: number;
+}
+
+// The fish's box, margin and predator radius are the bird's scaled by the ratio of the typical spacings (75 mm to
+// 1.05 m), so a default school has the same room in neighbour spacings as a default flock; its steering caps keep the
+// bird's turn radius in neighbour spacings (acceleration scales as speed squared over length).
+const FISH_LENGTH = 0.075 / 1.05;
+const FISH_ACCEL = (0.14 / 10.6) ** 2 / FISH_LENGTH;
+
+/**
+ * Member defaults of each preset, in metres and seconds, from measured animals (sources in docs/clean-room.md, "GPU
+ * flocking"). `'bird'` is the European starling of M. Ballerini et al. 2008 (Animal Behaviour 76; PNAS 105):
+ * 0.4 m wingspan, the mean nearest-neighbour distance of their ten flocks (1.05 m), a radius holding the 7 nearest
+ * even in the sparsest flock (2.9 m), and their flocks' mean speeds, 6.9 to 15.2 m/s, mean 10.6. `'fish'` is the
+ * rummy-nose tetra of D. S. Calovi et al. 2018 (PLoS Comput Biol 14): 31 mm body, repulsion within about 30 mm, alignment out to about
+ * 100 mm, 140 mm/s typical speed, a 0.8 s relaxation time, and 0.5 body lengths a second as the slowest swimming that
+ * counts (also Y. Katz et al. 2011, PNAS 108). The fish's top speed is twice its typical speed, a bound and not a
+ * measurement. Any option passed overrides these.
+ */
+export const FLOCK_PRESET_DEFAULTS: Readonly<Record<FlockPreset, FlockMemberDefaults>> = /* @__PURE__ */ Object.freeze({
+  bird: Object.freeze({
+    species: 'European starling (Sturnus vulgaris)',
+    scale: 0.2,
+    separationRadius: 1.05,
+    neighborRadius: 2.9,
+    minSpeed: 6.9,
+    cruiseSpeed: 10.6,
+    maxSpeed: 15.2,
+    maxForce: 14,
+    maxTurnAccel: 12,
+    boundsHalfSize: Object.freeze([18, 10, 18] as const),
+    boundsMargin: 3,
+    predatorRadius: 6,
+    responseSeconds: 0.5,
+  }),
+  fish: Object.freeze({
+    species: 'rummy-nose tetra (Hemigrammus rhodostomus)',
+    scale: 0.0155,
+    separationRadius: 0.03,
+    neighborRadius: 0.1,
+    minSpeed: 0.0155,
+    cruiseSpeed: 0.14,
+    maxSpeed: 0.28,
+    maxForce: 14 * FISH_ACCEL,
+    maxTurnAccel: 12 * FISH_ACCEL,
+    boundsHalfSize: Object.freeze([18 * FISH_LENGTH, 10 * FISH_LENGTH, 18 * FISH_LENGTH] as const),
+    boundsMargin: 3 * FISH_LENGTH,
+    predatorRadius: 6 * FISH_LENGTH,
+    responseSeconds: 0.8,
+  }),
+});
+
+/** Default flock configuration values: the `'bird'` preset's (the fish's members are in `FLOCK_PRESET_DEFAULTS`). */
 export const DEFAULT_FLOCK_OPTIONS = /* @__PURE__ */ Object.freeze({
   count: 4096,
   seed: 1337,
@@ -422,15 +522,15 @@ export const DEFAULT_FLOCK_OPTIONS = /* @__PURE__ */ Object.freeze({
   separation: 1.8,
   alignment: 1.1,
   cohesion: 1.0,
-  neighborRadius: 2.6,
-  separationRadius: 1.1,
+  neighborRadius: 2.9,
+  separationRadius: 1.05,
   visionAngle: Math.PI * 1.5,
   maxNeighbors: 7,
-  minSpeed: 4.0,
-  maxSpeed: 10.0,
+  minSpeed: 6.9,
+  maxSpeed: 15.2,
   maxForce: 14.0,
   maxTurnAccel: 12.0,
-  scale: 0.42,
+  scale: 0.2,
   bankStrength: 0.55,
   flapAmplitude: 0.45,
   ambient: 0.38,
@@ -638,8 +738,9 @@ export function resolveFlockParams(options: GPUFlockOptions = {}, fixedCount?: n
   const preset = options.preset ?? DEFAULT_FLOCK_OPTIONS.preset;
   if (preset !== 'bird' && preset !== 'fish')
     throw flockError(`Flock preset is ${String(preset)}; pass 'bird' or 'fish'.`);
+  const m = FLOCK_PRESET_DEFAULTS[preset];
 
-  const bounds = options.bounds ?? { shape: 'box' as const, halfSize: [18, 10, 18] as const };
+  const bounds = options.bounds ?? { shape: 'box' as const, halfSize: m.boundsHalfSize };
   if (!bounds || typeof bounds !== 'object' || (bounds.shape !== 'box' && bounds.shape !== 'sphere'))
     throw flockError("Flock bounds must have shape 'box' or 'sphere'; pass { shape: 'box', halfSize: [18, 10, 18] }.");
   const center = vec3(bounds.center ?? [0, 0, 0], 'bounds.center');
@@ -652,23 +753,18 @@ export function resolveFlockParams(options: GPUFlockOptions = {}, fixedCount?: n
     boundsHalf = [half[0], half[1], half[2]];
     boundsRadius = Math.hypot(half[0], half[1], half[2]);
   } else {
-    boundsRadius = finiteNum(bounds.radius, 18, 'bounds.radius', 0.001);
+    boundsRadius = finiteNum(bounds.radius, m.boundsHalfSize[0], 'bounds.radius', 0.001);
     boundsHalf = [boundsRadius, boundsRadius, boundsRadius];
   }
 
-  const neighborRadius = finiteNum(options.neighborRadius, DEFAULT_FLOCK_OPTIONS.neighborRadius, 'neighborRadius', 0.01);
-  const separationRadius = finiteNum(
-    options.separationRadius,
-    DEFAULT_FLOCK_OPTIONS.separationRadius,
-    'separationRadius',
-    0.005,
-  );
+  const neighborRadius = finiteNum(options.neighborRadius, m.neighborRadius, 'neighborRadius', 0.01);
+  const separationRadius = finiteNum(options.separationRadius, m.separationRadius, 'separationRadius', 0.005);
   const visionAngle = finiteNum(options.visionAngle, DEFAULT_FLOCK_OPTIONS.visionAngle, 'visionAngle', 0.05, Math.PI * 2);
   const maxNeighbors = finiteInt(options.maxNeighbors, DEFAULT_FLOCK_OPTIONS.maxNeighbors, 'maxNeighbors', 1, 128);
-  const minSpeed = finiteNum(options.minSpeed, DEFAULT_FLOCK_OPTIONS.minSpeed, 'minSpeed', 0.01);
-  const maxSpeed = finiteNum(options.maxSpeed, DEFAULT_FLOCK_OPTIONS.maxSpeed, 'maxSpeed', minSpeed);
-  const maxForce = finiteNum(options.maxForce, DEFAULT_FLOCK_OPTIONS.maxForce, 'maxForce', 0.01);
-  const maxTurnAccel = finiteNum(options.maxTurnAccel, DEFAULT_FLOCK_OPTIONS.maxTurnAccel, 'maxTurnAccel', 0.01);
+  const minSpeed = finiteNum(options.minSpeed, m.minSpeed, 'minSpeed', 0.01);
+  const maxSpeed = finiteNum(options.maxSpeed, Math.max(m.maxSpeed, minSpeed), 'maxSpeed', minSpeed);
+  const maxForce = finiteNum(options.maxForce, m.maxForce, 'maxForce', 0.01);
+  const maxTurnAccel = finiteNum(options.maxTurnAccel, m.maxTurnAccel, 'maxTurnAccel', 0.01);
 
   const attractors = list(options.attractors, MAX_FLOCK_ATTRACTORS, 'attractors');
   attractors.forEach((a, i) => {
@@ -676,17 +772,18 @@ export function resolveFlockParams(options: GPUFlockOptions = {}, fixedCount?: n
     finiteNum(a.strength, 2.5, `attractors[${i}].strength`, 0);
     finiteNum(a.radius, 0, `attractors[${i}].radius`, 0);
   });
-  const predators = list(options.predators, MAX_FLOCK_PREDATORS, 'predators').map((p, i) =>
-    p.body
+  const predators = list(options.predators, MAX_FLOCK_PREDATORS, 'predators').map((p, i) => ({
+    ...p,
+    radius: p.radius ?? m.predatorRadius,
+    ...(p.body
       ? {
-          ...p,
           position: bodyVec(p.body.position, `predators[${i}].body.position`),
           velocity: p.body.linearVelocity
             ? bodyVec(p.body.linearVelocity, `predators[${i}].body.linearVelocity`)
             : p.velocity,
         }
-      : p,
-  );
+      : {}),
+  }));
   predators.forEach((p, i) => {
     vec3(p.position, `predators[${i}].position`);
     finiteNum(p.radius, 6, `predators[${i}].radius`, 0.01);
@@ -700,7 +797,7 @@ export function resolveFlockParams(options: GPUFlockOptions = {}, fixedCount?: n
     throw flockError('Flock separationRadius is above neighborRadius; the high tier needs it at or below.');
   const orientationRadius = finiteNum(
     options.orientationRadius,
-    (separationRadius + neighborRadius) * 0.5,
+    Math.min(neighborRadius, (separationRadius + neighborRadius) * 0.5),
     'orientationRadius',
     Math.min(separationRadius, neighborRadius),
     neighborRadius,
@@ -734,7 +831,7 @@ export function resolveFlockParams(options: GPUFlockOptions = {}, fixedCount?: n
     boundsCenter: [center[0], center[1], center[2]],
     boundsHalf,
     boundsRadius,
-    boundsMargin: finiteNum(options.boundsMargin, DEFAULT_FLOCK_OPTIONS.boundsMargin, 'boundsMargin', 0),
+    boundsMargin: finiteNum(options.boundsMargin, m.boundsMargin, 'boundsMargin', 0),
     boundsStrength: finiteNum(options.boundsStrength, DEFAULT_FLOCK_OPTIONS.boundsStrength, 'boundsStrength', 0),
     separation: finiteNum(options.separation, DEFAULT_FLOCK_OPTIONS.separation, 'separation', 0),
     alignment: finiteNum(options.alignment, DEFAULT_FLOCK_OPTIONS.alignment, 'alignment', 0),
@@ -746,14 +843,20 @@ export function resolveFlockParams(options: GPUFlockOptions = {}, fixedCount?: n
     maxNeighbors,
     fidelity,
     orientationRadius,
-    cruiseSpeed: finiteNum(options.cruiseSpeed, (minSpeed + maxSpeed) * 0.5, 'cruiseSpeed', minSpeed, maxSpeed),
-    responseSeconds: finiteNum(options.responseSeconds, 0.5, 'responseSeconds', 0.001),
+    cruiseSpeed: finiteNum(
+      options.cruiseSpeed,
+      Math.min(maxSpeed, Math.max(minSpeed, m.cruiseSpeed)),
+      'cruiseSpeed',
+      minSpeed,
+      maxSpeed,
+    ),
+    responseSeconds: finiteNum(options.responseSeconds, m.responseSeconds, 'responseSeconds', 0.001),
     predictionSeconds: finiteNum(options.predictionSeconds, 1, 'predictionSeconds', 0),
     minSpeed,
     maxSpeed,
     maxForce,
     maxTurnAccel,
-    scale: finiteNum(options.scale, DEFAULT_FLOCK_OPTIONS.scale, 'scale', 0.001),
+    scale: finiteNum(options.scale, m.scale, 'scale', 0.001),
     bankStrength: finiteNum(options.bankStrength, DEFAULT_FLOCK_OPTIONS.bankStrength, 'bankStrength', 0),
     flapFrequency: finiteNum(options.flapFrequency, preset === 'bird' ? 5.5 : 7.0, 'flapFrequency', 0),
     flapAmplitude: finiteNum(options.flapAmplitude, DEFAULT_FLOCK_OPTIONS.flapAmplitude, 'flapAmplitude', 0),

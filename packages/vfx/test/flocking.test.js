@@ -391,7 +391,7 @@ test('every bad option throws a coded MargoError that links its help', () => {
     { fidelity: 'high', separationRadius: 3, neighborRadius: 2 },
     { orientationRadius: 99 },
     { orientationRadius: 0.5 },
-    { cruiseSpeed: 11 },
+    { cruiseSpeed: 16 },
     { cruiseSpeed: 3 },
     { responseSeconds: 0 },
     { predictionSeconds: -1 },

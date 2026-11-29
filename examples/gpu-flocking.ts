@@ -58,7 +58,14 @@ try {
   const makeOptions = (count: number): GPUFlockOptions => ({
     count,
     preset,
+    // One playground scale for both presets, so the sliders mean the same for birds and fish; real-size members
+    // (starlings, tetras) are the presets' defaults in FLOCK_PRESET_DEFAULTS.
     bounds: { shape: 'box', halfSize: [18, 10, 18] },
+    boundsMargin: 3,
+    separationRadius: 1.1,
+    minSpeed: 4,
+    maxForce: 14,
+    maxTurnAccel: 12,
     obstacles: [obstacle],
     separation: slider('sl-sep'),
     alignment: slider('sl-ali'),
