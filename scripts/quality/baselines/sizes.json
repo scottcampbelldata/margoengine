@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25351836,
+  "total": 25354359,
   "history": [
     {
       "date": "2026-10-24",
@@ -17070,6 +17070,12 @@
       "commit": "pending",
       "reason": "KB-PROCEDURAL-SPRAYBLADES1: procedural/conifers draws near and middle sprays through a needle-shoot cut-out (conifer-cutout.ts: shoots in two ranks, needle strokes, ragged ends) baked beside the imposter on 2 x 2 samples a texel, the sprays mapped flat onto it as scatter alpha coverage with a far share derived from the crown gap. Measured gzip against origin/main's source: 6,669 to 7,696 B, ceiling 6,882 to 7,952 B (measured + 256 B). The cut-out is built where the imposter image is baked, which coniferLevels does synchronously, so a lazy entry would need an await there; procedural/conifer-settings 2,280 to 2,339 B stays under its 2,447 B ceiling.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "size-sweep-D",
+      "reason": "Size sweep 2026-11-29: physics/sea (SEA-02 fixes) and physics/vehicles (DYN-04 point 5) grew while the sweep landed; measured before and after in docs/limits.md.",
+      "grew": 2
     }
   ],
   "items": {
@@ -18016,7 +18022,7 @@
     "@margoengine/physics/ropes": 12591,
     "@margoengine/physics/runoff": 7186,
     "@margoengine/physics/schooling": 10123,
-    "@margoengine/physics/sea": 27727,
+    "@margoengine/physics/sea": 28922,
     "@margoengine/physics/seakeeping": 57365,
     "@margoengine/physics/sediment": 8037,
     "@margoengine/physics/seismic": 8556,
@@ -18044,7 +18050,7 @@
     "@margoengine/physics/turbomachinery": 3843,
     "@margoengine/physics/underwater": 8242,
     "@margoengine/physics/vegetation": 12889,
-    "@margoengine/physics/vehicles": 13432,
+    "@margoengine/physics/vehicles": 14760,
     "@margoengine/physics/viscoplastic": 8812,
     "@margoengine/physics/vortices": 10511,
     "@margoengine/physics/waves": 16409,

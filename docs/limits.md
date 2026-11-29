@@ -14071,3 +14071,16 @@ The floating origin gives and takes scene points through the world (201e101bd7, 
 | `webgl2-compat base` | 95,614 | 98,223 | 101,170 |
 
 Velocity is taken relative to the eye (45f9ba5e79, 70bcc5f055). Height fog integrates beyond its near distance (bb0f7cac50). The voxel path tracer names why a device was lost, compiles staged stages once and walks cut-out and shaped cells together (fead1ab836, 4a1c46e5e1, 0e732f80c3). Water gained held foam history, replayed FFT foam, measured wind coverage, foam patches, hull exclusions (its own new entry), a surface mask and a Firefox fix (1744e6d8b9, bf6af725bd, 3b4f651329, 06e2fd11fa, cba5e1750f, 26c7bc309d, 2b87e1764f). The WebGL2 layer reads vector components by selects (8e00ea04bb). Each is a fix or part of the drawing path the entry already loads, so a split would add a request without removing a byte from a frame. The WebGL2 base stays far above the 73,000 B limit of 2026-10-30 recorded above; earlier landings had raised the gate to 97,864 B.
+
+## Size ceilings raised 2026-11-29: sea and vehicles
+
+Two entries went over while the sweep was landing. "Before" is the size at b2209a4d35, "After" with the two fixes. Each ceiling is After plus 3% or 256 B. Core and stage receive no bytes.
+
+### physics sea and vehicles
+
+| Entry | Before (B gzip) | After (B gzip) | New ceiling (B) |
+| --- | ---: | ---: | ---: |
+| `physics/sea` | 27,686 | 28,079 | 28,922 |
+| `physics/vehicles` | 13,040 | 14,330 | 14,760 |
+
+The sea is ergodic against two measured storms and refuses a spectrum out of range with a coded error (b9ef4e18c7, 61290f4952). A vehicle holds at its extremes, softens springs its step cannot carry and holds on a slope (91b1d87869). Both are fixes inside the model, so a split would leave an app without them until a second import.
