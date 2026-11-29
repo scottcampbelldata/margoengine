@@ -700,7 +700,7 @@ function bentBar(ratio, physics) {
     E = 200e9,
     L = 1,
     n = 20,
-    hz = 2400,
+    hz = 60,
     rod = new Rod(physics, {
       start: [0, 0, 0],
       end: [L, 0, 0],
@@ -756,7 +756,7 @@ test('a steel bar bent past yield keeps the set the elastic-plastic section give
   // fibres (6 Gauss rings of 16), within 0.3 % of the law's moment to five times the yield curvature; held to 2 % loaded,
   // and the set within 2 % of the curvature it came from (it is their small difference).
   for (const ratio of [1.3, 1.6]) {
-    const physics = new Physics(null, { gravity: [0, 0, 0], fixedTimestep: 1 / 2400 });
+    const physics = new Physics(null, { gravity: [0, 0, 0] });
     const { loaded, kept, moment, EI } = bentBar(ratio, physics);
     let lo = 0,
       hi = 100;
@@ -776,10 +776,53 @@ test('a steel bar bent past yield keeps the set the elastic-plastic section give
     physics.dispose();
   }
   // Below yield it springs back straight.
-  const physics = new Physics(null, { gravity: [0, 0, 0], fixedTimestep: 1 / 2400 });
+  const physics = new Physics(null, { gravity: [0, 0, 0] });
   const { kept } = bentBar(0.8, physics);
   assert.ok(Math.abs(kept) < 1e-4, `bent below yield the bar kept ${kept} 1/m`);
   physics.dispose();
+});
+
+test('a load on a light link of a rod is answered by its springs in the same step, at 30 to 2,400 steps a second', (t) => {
+  // A moment on the end link of a clamped rod bends it to M / EI all along. The load was kicked into the link's speed before
+  // the tree's solve, and one substep's kick, h tau / I, turned a light link further than the solve's frozen axes stand for:
+  // a steel bar of 5 mm radius (31 g links) went wild past 2.4 times its yield moment at 600 steps a second, and a steel
+  // wire of 1 mm (0.25 g links of 1 cm) under half its yield moment blew up (KB-PHYS-TREELOAD1). Taken into the solve with
+  // the springs, both bend as M / EI at every rate.
+  for (const [label, r, L, ratio] of [
+    ['bar', 5e-3, 1, 3],
+    ['wire', 1e-3, 0.2, 0.5],
+  ]) {
+    for (const hz of [30, 60, 600, 2400]) {
+      const n = 20,
+        E = 200e9,
+        physics = new Physics(null, { gravity: [0, 0, 0], fixedTimestep: 1 / hz }),
+        rod = new Rod(physics, {
+          start: [0, 0, 0],
+          end: [L, 0, 0],
+          segments: n,
+          radius: r,
+          density: 7850,
+          youngModulus: E,
+          attachStart: 'fixed',
+          clamp: 'start',
+          damping: 0.05,
+        }),
+        tip = rod.segments[n - 1],
+        moment = ratio * 250e6 * Math.PI * (r ** 3 / 4),
+        EI = (E * Math.PI * r ** 4) / 4;
+      for (let i = 1; i <= 2 * hz; i++) {
+        tip.resetTorques();
+        tip.addTorque([0, 0, (moment * i) / (2 * hz)]);
+        physics.step();
+      }
+      for (let i = 0; i < hz; i++) physics.step();
+      const p = rod.points(),
+        bent = Math.atan2(p[3 * n + 1] - p[3 * n - 2], p[3 * n] - p[3 * n - 3]) / (L - L / n / 2);
+      t.diagnostic(`${label} at ${hz} steps a second: ${bent} 1/m against M / EI ${moment / EI}`);
+      assert.ok(Math.abs(bent / (moment / EI) - 1) < 0.01, `the ${label} at ${hz} steps a second bent to ${bent} 1/m`);
+      physics.dispose();
+    }
+  }
 });
 
 test("a yielding rod's plastic state rides with its snapshot: restored, it steps on to the same bits", () => {

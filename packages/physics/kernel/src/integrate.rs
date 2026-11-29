@@ -366,9 +366,10 @@ impl World {
             self.window.kin = Some(substep);
         }
         self.note_mid_start();
+        // Which trees hold first: a link of one with springs takes its applied loads in the tree's solve, not here.
+        self.hold_multibodies();
         self.integrate_velocities(h);
         tick(self, 10, inner);
-        self.hold_multibodies();
         self.refresh_joints(h, true);
         self.damp_taut(h);
         let shifts = self.collide_pairwise(h, substep as usize);
@@ -758,15 +759,21 @@ impl World {
             }
             let inverse_mass = self.s(INVERSE_MASS, at);
             let mut linear = self.v(LINEAR_X, at);
+            // A link of a tree that holds with springs takes its force and torque in the tree's solve with them
+            // (`loads_in_tree`), where its springs answer them in the same step: a kick here first turned a light link by
+            // h^2 tau / I, past what the solve's frozen axes stand for (KB-PHYS-TREELOAD1).
+            let loads_here = !self.loads_in_tree(at);
             // A dynamic body with no mass yet has nothing for gravity to act on.
             if inverse_mass > 0.0 {
                 linear = linear.add(gravity.scale(self.s(GRAVITY_SCALE, at) * h));
-                linear = linear.add(self.v(FORCE_X, at).scale(inverse_mass * h));
+                if loads_here {
+                    linear = linear.add(self.v(FORCE_X, at).scale(inverse_mass * h));
+                }
             }
 
             let frame = self.q(ROTATION_X, at).mul(self.q(INERTIA_FRAME_X, at));
             let angular_locks = (flags & LOCK_ANGULAR) / LOCK_ANGULAR_X;
-            let torque = lock(self.v(TORQUE_X, at), angular_locks);
+            let torque = if loads_here { lock(self.v(TORQUE_X, at), angular_locks) } else { v3(0.0, 0.0, 0.0) };
             let turn = apply_inverse_inertia(self.v(INVERSE_INERTIA_X, at), frame, torque);
             let mut angular = self.v(ANGULAR_X, at).add(turn.scale(h));
             let inertia = self.v(INERTIA_X, at);

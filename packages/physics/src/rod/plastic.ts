@@ -100,9 +100,11 @@ export class RodPlasticity {
 
   /**
    * Each yielding joint's section at its links' turn now: its curvatures and twist (the turn over the joint's length), the
-   * fibres' return, and its springs' rest turns set so their elastic stiffness gives the section's moment M at the turn
-   * now, theta - M l / EI: the solve keeps the elastic stiffness and the fibres alone carry the yielding (an elastic
-   * predictor; held at the yielded section's own tangent, which falls toward 0, a light link at a loaded end ran away).
+   * fibres' return, and its springs set to the section's tangent stiffness K through its moment M at the turn now, M + K
+   * (theta' - theta) / l, so the next step's solve is Newton's on the section and a hinge settles on its moment in a few
+   * steps at any rate (at the elastic stiffness instead it closed only K / EI of the gap a step, 2 % short after 2 s at 60
+   * steps a second). The damping stays the elastic springs'. A yielded section's tangent falls toward 0, which held a
+   * loaded light link only once its loads were taken into the tree's solve (KB-PHYS-TREELOAD1).
    */
   yieldJoints(joints: readonly RodYieldJoint[], bend: number, twist: number, damping: number): void {
     const out = this.section,
@@ -112,16 +114,17 @@ export class RodPlasticity {
       if (!joint.valid || !child.valid) continue;
       const turn = rotationVector(mul(conjugate(mul(parent.rotation, frame)), child.rotation));
       this.update(j, turn[0]! / span, turn[2]! / span, turn[1]! / span, out);
-      for (const [axis, dof, moment] of [
-        [0, 'angX', out[0]!],
-        [2, 'angZ', out[1]!],
-        [1, 'angY', out[2]!],
+      for (const [axis, dof, moment, tangent] of [
+        [0, 'angX', out[0]!, out[3]!],
+        [2, 'angZ', out[1]!, out[4]!],
+        [1, 'angY', out[2]!, out[5]!],
       ] as const) {
-        const k = elastic[axis]! / span;
+        const full = elastic[axis]! / span,
+          k = (tangent > 1e-3 * elastic[axis]! ? tangent : 1e-3 * elastic[axis]!) / span;
         joint.setAxisMotor(dof, {
           targetPosition: turn[axis]! - moment / k,
           stiffness: k,
-          damping: damping * k,
+          damping: damping * full,
           model: 'force',
         });
       }

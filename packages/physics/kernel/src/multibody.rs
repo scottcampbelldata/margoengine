@@ -442,6 +442,24 @@ impl World {
         (sub(d3(here), d3(there)), d3(speed), sub(d3(here), d3(self.pose_center(body))))
     }
 
+    /// True when `body` is a link (or the root) of a tree that holds with springs or drag this substep (MB_HELD 2): its
+    /// applied force and torque are taken in the tree's solve with its springs (`project_tree`), not kicked into its speed
+    /// before it (`integrate_velocities`).
+    pub(crate) fn loads_in_tree(&self, body: usize) -> bool {
+        let role = self.uu(MB_ROLE, body);
+        role != 0 && self.uu(MB_HELD, if role == 1 { body } else { self.uu(MB_ROOT, body) as usize }) == 2
+    }
+
+    /// Adds `body`'s applied force and torque over `h` to its right side, h F and h tau, the impulse its speed would have
+    /// taken before the solve.
+    fn add_loads(&self, body: usize, h: f64, r: &mut V6) {
+        let (f, t) = (d3(self.v(FORCE_X, body)), d3(self.v(TORQUE_X, body)));
+        for i in 0..3 {
+            r[i] += h * f[i];
+            r[3 + i] += h * t[i];
+        }
+    }
+
     /// The twist `body` began the substep with (`note_mid_start`): its linear and angular speed then, or now for a body that
     /// does not move under forces.
     fn start_twist(&self, body: usize) -> (D3, D3) {
@@ -953,6 +971,7 @@ impl World {
         let mut a0 = self.mass6(root);
         let mut r0 = apply6(&a0, &twist_of(self, root));
         if with_springs && self.flags(root) & KIND == DYNAMIC {
+            self.add_loads(root, h as f64, &mut r0);
             if self.drags(root) {
                 self.add_drag(root, h as f64, &mut a0, &mut r0);
             }
@@ -965,6 +984,7 @@ impl World {
             let (mut m, d) = (self.mass6(b), self.doubles(joint));
             let mut r = apply6(&m, &twist_of(self, b));
             if with_springs && self.flags(b) & KIND == DYNAMIC {
+                self.add_loads(b, h as f64, &mut r);
                 if self.drags(b) {
                     self.add_drag(b, h as f64, &mut m, &mut r);
                 }

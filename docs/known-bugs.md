@@ -4824,20 +4824,23 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   hydrodynamic damping outside the zone (Venugopal 1996, as used in SHEAR7) is what the rod lacks, and the effective
   added mass above, which moves the frequency the right way, needs it to hold the other cases.
 
-### Open 2026-11-29: a large load on a light link of a tree goes wrong at the default substep (KB-PHYS-TREELOAD1, physics kernel)
+### Fixed 2026-11-29: a large load on a light link of a tree went wrong at the default substep (KB-PHYS-TREELOAD1, physics kernel)
 
 - **Repro:** a `Rod` of steel (radius 5 mm, 1 m, 20 links of 31 g, E 200 GPa) clamped to a fixed root, a moment about
-  its bending axis on its last link brought up over 4 s at 600 steps a second (8 substeps): its curvature follows M / EI
-  exactly to about 59 N m (2.4 times its yield moment), then jumps to wild values (3.0, -1.1, 3.0 1/m within a second,
-  where 0.61 to 0.75 is due). At 2,400 steps a second, or 600 with 32 substeps, it is exact to 3 times (0.7505 against
-  0.75). A steel wire of radius 1 mm (0.25 g links of 1 cm) under half its yield moment blows up at 600 steps a second and
-  gives wrong turns at 2,400; the same on the kernel before KB-PHYS-RODENERGY1 (which kept it from blowing up but gave 2.6
-  rad where 0.24 is due). With plasticity the hinge at the loaded end runs away at 600 steps a second.
-- **Cause, so far:** at the failure one substep's kick of the load on the end link, h tau / I, would turn it about 0.4 rad
-  before the tree's solve answers it with the springs, past the small turns the solve's frozen axes stand for. Not a speed
-  cap (none is set), not the trapezoidal rule (it fails on backward Euler too), not the plasticity (elastic rods fail).
-- **Open:** taking a link's applied loads into the tree's implicit solve with its springs, rather than into the speeds
-  before it. `rodPlasticity`'s measured test runs at 2,400 steps a second meanwhile.
+  its bending axis on its last link brought up over 4 s at 600 steps a second (8 substeps): its curvature followed M / EI
+  to about 59 N m (2.4 times its yield moment), then jumped to wild values (3.0, -1.1, 3.0 1/m within a second, where 0.61
+  to 0.75 was due); exact at 2,400 steps a second. A steel wire of radius 1 mm (0.25 g links of 1 cm) under half its
+  yield moment blew up at 600 steps a second and gave wrong turns at 2,400 (on the kernel before KB-PHYS-RODENERGY1 too: 2.6
+  rad where 0.24 was due). With `rodPlasticity` the hinge at the loaded end ran away at 600 steps a second.
+- **Cause:** a link's applied force and torque were kicked into its speed before the substep's passes
+  (`integrate_velocities`), and the tree's solve answered them with the springs afterwards: one substep's kick, h tau / I,
+  turned a light link about 0.4 rad, past the small turns the passes and the solve's frozen axes stand for.
+- **Fix:** which trees hold is found before the speeds move (`hold_multibodies` ahead of `integrate_velocities`); a link
+  of a tree that holds with springs or drag takes its force and torque in the tree's solve with its springs
+  (`loads_in_tree`, `add_loads`: h F and h tau on its right side), and the midpoint move counts them in the springs'
+  change, not twice. The bar to 3 times its yield moment and the wire bend as M / EI within 0.03 % at 30, 60, 600 and
+  2,400 steps a second. Regression `packages/physics/tests/rod.test.js`, "a load on a light link of a rod is answered by
+  its springs in the same step"; the plasticity test runs at the default 60 steps a second.
 
 ### Fixed 2026-11-28: a rod's springs lost energy each step where they held it, and a taut rod's explicit tension gained it (KB-PHYS-RODENERGY1, physics kernel)
 

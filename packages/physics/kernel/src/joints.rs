@@ -2511,15 +2511,24 @@ impl World {
                         let flags = self.flags(body);
                         let inverse_mass = self.s(INVERSE_MASS, body);
                         let mut push = v3(0.0, 0.0, 0.0);
+                        // A tree link's force and torque came in with its springs' change (`loads_in_tree`), counted below.
+                        let loads_here = !self.loads_in_tree(body);
                         if inverse_mass > 0.0 {
-                            push = v3(g[0], g[1], g[2]).scale(self.s(GRAVITY_SCALE, body)).add(self.v(FORCE_X, body).scale(inverse_mass));
+                            push = v3(g[0], g[1], g[2]).scale(self.s(GRAVITY_SCALE, body));
+                            if loads_here {
+                                push = push.add(self.v(FORCE_X, body).scale(inverse_mass));
+                            }
                         }
                         if flags & LOCK_LINEAR != 0 {
                             push = crate::integrate::lock(push, flags / LOCK_LINEAR_X);
                         }
                         let half = -0.5 * h * h;
                         let frame = self.q(ROTATION_X, body).mul(self.q(INERTIA_FRAME_X, body));
-                        let torque = crate::integrate::lock(self.v(TORQUE_X, body), (flags & LOCK_ANGULAR) / LOCK_ANGULAR_X);
+                        let torque = if loads_here {
+                            crate::integrate::lock(self.v(TORQUE_X, body), (flags & LOCK_ANGULAR) / LOCK_ANGULAR_X)
+                        } else {
+                            v3(0.0, 0.0, 0.0)
+                        };
                         let mut turn = crate::integrate::apply_inverse_inertia(self.v(INVERSE_INERTIA_X, body), frame, torque);
                         if flags & LOCK_ANGULAR != 0 {
                             turn = crate::integrate::lock(turn, flags / LOCK_ANGULAR_X);
