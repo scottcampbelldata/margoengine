@@ -29,6 +29,64 @@ const camera = new Spline(waypoints, {kind: 'kochanek-bartels', tension: 0.3, bi
 const smooth = new Spline(waypoints, {kind: 'bspline', closed: true});
 ```
 
+## Centripetal Catmull-Rom, closed cubics and exact derivatives (`@margoengine/splines/kinds`)
+
+`catmullRomSpline(points, options)` builds a Catmull-Rom curve through every point with its spacing measured from the points, converted exactly into a `CubicSpline`: a cubic Bezier path with analytic tangents that may be closed. `splineDerivative`, `splineCurvature` and `splineTorsion` read any `Spline` exactly.
+
+```ts
+import {CubicSpline, catmullRomSpline, splineCurvature, splineDerivative, splineTorsion} from 'margoengine/splines/kinds';
+// Unevenly spaced points: two close together, one far away.
+const points = [[0, 0, 0], [1, 0, 0], [1.1, 0, 0.1], [4, 0, 3]];
+const road = catmullRomSpline(points); // centripetal by default
+const chord = catmullRomSpline(points, {parameterization: 'chordal'});
+console.log(road.kind, road.points.length / 3); // bezier 10: three pieces, 3n+1 controls
+console.log(road.at(1 / 3).map((v) => +v.toFixed(6))); // the second point, exactly
+const ring = catmullRomSpline([[1, 0, 0], [0, 0, 1], [-1, 0, 0], [0, 0, -1]], {closed: true});
+console.log(ring.closed, ring.at(1).join() === ring.at(0).join()); // true true
+const v = splineDerivative(ring, 0.25); // d/dt over the whole curve, at a joint the right-hand piece
+console.log(Math.hypot(...v).toFixed(3)); // 4.000: four pieces, so 4 times the piece's own speed
+const k = 0.5523; // the usual quarter-circle handle
+const arc = new CubicSpline([[1, 0, 0], [1, 0, k], [k, 0, 1], [0, 0, 1]]);
+console.log(splineCurvature(arc, 0).toFixed(2), splineCurvature(arc, 0.5).toFixed(2)); // 0.98 0.99: about 1 over the radius
+const helix = new CubicSpline([[1, 0, 0], [1, 0.5, 0.55], [0.55, 1, 1], [0, 1, 1.5]]);
+console.log(splineTorsion(helix, 0.5).toFixed(3)); // nonzero: it leaves its plane
+const flat = catmullRomSpline([[0, 0, 0], [1, 0, 0], [2, 0, 0]]);
+console.log(splineCurvature(flat, 0.5), splineTorsion(flat, 0.5)); // 0 NaN: a line has no osculating plane
+const stop = catmullRomSpline([[0, 0, 0], [1, 0, 0], [1, 0, 0], [2, 0, 0]]); // a repeated point
+console.log(splineCurvature(stop, 0.5)); // NaN: the repeated point's piece does not move
+const loop = new CubicSpline([[0, 0, 0], [1, 0, 1], [2, 0, -1], [0, 0, 0]], {closed: true});
+console.log(loop.at(1).join() === loop.at(0).join()); // true
+```
+
+- **Parameterization.** `parameterization: 'centripetal'` (default) spaces the knots by the square root of the
+  distance between points, so no piece forms a cusp or crosses itself, and the curve stays close to its points where
+  they bunch up (Yuksel, Schaefer and Keyser, "Parameterization and applications of Catmull-Rom curves",
+  Computer-Aided Design 43(7), 2011, https://doi.org/10.1016/j.cad.2010.08.008). `'chordal'` spaces by the distance
+  itself; `'uniform'` gives every piece one step and draws the same curve as `new Spline(points)`. Each piece is
+  converted to Bezier form exactly, so the curve runs through every point, and each piece takes an equal share of
+  `t`: point `i` of an open curve sits at `t = i / (points.length - 1)`.
+- **Ends and closure.** An open curve has `points.length - 1` pieces, with a point mirrored past each end, so it starts
+  and ends at the first and last point. `closed: true` adds the piece back to the start and wraps the neighbours, so
+  the loop is smooth across the seam. It takes 2 to 1,000,000 finite 3D points and a known parameterization;
+  otherwise `RangeError`. `divisions` sets the arc-length table as on `Spline`.
+- **`CubicSpline`** takes Bezier controls directly: 3n+1 points, each piece's end the next one's start. `closed: true`
+  needs the last point equal to the first (`RangeError` otherwise) and then wraps `t = 1` to the start, for `at`,
+  `tangent` and the derivatives. `tangent(t)` is the normalised exact derivative, `[0, 0, 0]` where the curve stops.
+  It is a `Spline`, so closest point, frames, mesh placement, bounds and offsets all take it.
+- **Derivatives.** `splineDerivative(spline, t, order, output)` gives the first, second or third derivative with
+  respect to the whole curve's `t` (0 to 1), so order k carries the piece count to the power k. At a joint it is the
+  right-hand piece's value; at `t = 1` an open curve gives its last piece's end and a closed curve its first piece's
+  start. It works for every kind: other kinds are rebuilt exactly as cubics from four points per piece. A `t` outside
+  0 to 1, an order other than 1, 2 or 3, or an output not of length three throws `RangeError`.
+- **Curvature and torsion.** `splineCurvature` is `|r' x r''| / |r'|^3` and `splineTorsion` is
+  `det(r', r'', r''') / |r' x r''|^2`; neither depends on how `t` runs. Where the curve stops (`r' = 0`) curvature is
+  `NaN`; where it has no osculating plane (`r' x r'' = 0`, as on a straight piece or a stop) torsion is `NaN`. Test
+  with `Number.isNaN`.
+- **Repeated points.** Two equal points in a row make a piece that does not move: its controls all sit on that point,
+  its derivatives are zero, its tangent is `[0, 0, 0]` and its curvature `NaN`, and arc-length lookups cross it in no
+  distance. The pieces beside it still run to and from the point, so the path is continuous but halts there; a zero
+  spacing beside a piece is taken as that piece's own spacing. Drop repeated points first for a path that never halts.
+
 ## Closest point (`@margoengine/splines/closest`)
 
 ```ts
