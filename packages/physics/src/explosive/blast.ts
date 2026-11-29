@@ -560,22 +560,41 @@ function machAfter(M: number, beta: number, theta: number): number {
   return n2 / sin(beta - theta);
 }
 
-/** The steepest turning an oblique shock at upstream Mach M can make, and the shock angle that makes it. */
+/**
+ * The steepest turning an oblique shock at upstream Mach M can make, and the shock angle that makes it, in closed form:
+ * sin^2(beta) = [(g + 1) M^2 / 4 - 1 + sqrt((g + 1)((g + 1) M^4 / 16 + (g - 1) M^2 / 2 + 1))] / (g M^2) (NACA Report 1135,
+ * Ames Research Staff 1953, equation 168).
+ */
 function maxTurning(M: number): [number, number] {
-  // Golden-section search on theta(beta) between the Mach angle and a normal shock.
-  let a = atan2(1, Math.sqrt(M * M - 1)),
-    b = Math.PI / 2;
-  const r = (Math.sqrt(5) - 1) / 2;
-  let c = b - r * (b - a),
-    d = a + r * (b - a);
-  for (let i = 0; i < 80; i++) {
-    if (turning(M, c) > turning(M, d)) b = d;
-    else a = c;
-    c = b - r * (b - a);
-    d = a + r * (b - a);
-  }
-  const beta = (a + b) / 2;
+  const m2 = M * M,
+    s2 = (0.6 * m2 - 1 + Math.sqrt(2.4 * (0.15 * m2 * m2 + 0.2 * m2 + 1))) / (1.4 * m2),
+    beta = atan2(Math.sqrt(s2), Math.sqrt(1 - s2));
   return [turning(M, beta), beta];
+}
+
+/**
+ * The weak oblique shock's angle at upstream Mach M turning the flow by theta (at most `maxTurning`'s), in closed form: the
+ * middle root x = sin^2(beta) of NACA Report 1135's cubic (equation 150), x^3 + b x^2 + c x + d = 0 with b = -(M^2 + 2) / M^2
+ * - g sin^2(theta), c = (2 M^2 + 1) / M^4 + ((g + 1)^2 / 4 + (g - 1) / M^2) sin^2(theta), d = -cos^2(theta) / M^4, by the
+ * trigonometric solution of its three real roots (the least is the shock that would lower the entropy, the greatest the
+ * strong shock).
+ */
+function weakShock(M: number, theta: number): number {
+  const m2 = M * M,
+    st = sin(theta),
+    s2 = st * st,
+    b = -(m2 + 2) / m2 - 1.4 * s2,
+    c = (2 * m2 + 1) / (m2 * m2) + (1.44 + 0.4 / m2) * s2,
+    d = -(1 - s2) / (m2 * m2),
+    // x = y - b / 3: y^3 + p y + q = 0.
+    p = c - (b * b) / 3,
+    q = (2 * b * b * b) / 27 - (b * c) / 3 + d,
+    r = Math.sqrt(Math.max(0, -p / 3)),
+    k = r > 0 ? Math.min(1, Math.max(-1, -q / (2 * r * r * r))) : 0,
+    phi = atan2(Math.sqrt(1 - k * k), k) / 3,
+    // The three roots 2 r cos(phi - 2 pi j / 3) - b / 3, j = 0, 1, 2, phi in [0, pi / 3]: j = 0 the greatest, j = 1 the middle.
+    x = Math.min(1, Math.max(0, 2 * r * cos(phi - (2 * Math.PI) / 3) - b / 3));
+  return atan2(Math.sqrt(x), Math.sqrt(1 - x));
 }
 
 /**
@@ -595,15 +614,8 @@ function regularReflection(p: number, ambient: number, alpha: number): number | 
   const [most, steepest] = maxTurning(M1);
   if (theta > most) return null;
   // The weak solution: the shock angle between the Mach angle and the steepest turning's.
-  let lo = atan2(1, Math.sqrt(M1 * M1 - 1)),
-    hi = steepest;
-  for (let i = 0; i < 80; i++) {
-    const mid = (lo + hi) / 2;
-    if (turning(M1, mid) < theta) lo = mid;
-    else hi = mid;
-  }
   const p1 = ambient * pressureRatio(M0, alpha);
-  const p2 = p1 * pressureRatio(M1, (lo + hi) / 2);
+  const p2 = p1 * pressureRatio(M1, Math.min(weakShock(M1, theta), steepest));
   return (p2 - ambient) / p;
 }
 

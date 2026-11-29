@@ -278,6 +278,42 @@ test("oblique reflection: two-shock theory meets UFC's chart where regular, its 
   }
 });
 
+test("the Mach transition is two-shock theory's detachment, solved in closed form (NACA Report 1135, eqs 150 and 168)", () => {
+  // The detachment by plain search: the flow turned by the incident shock, then whether the reflected shock can turn it back
+  // (a ternary search of the steepest turning), the angle bisected. The engine solves the steepest turning and the weak
+  // shock in closed form instead of searching them for every face of every step.
+  const turning = (M, b) =>
+    Math.atan(((2 / Math.tan(b)) * (M * M * Math.sin(b) ** 2 - 1)) / (M * M * (1.4 + Math.cos(2 * b)) + 2));
+  const steepest = (M) => {
+    let a = Math.asin(1 / M),
+      b = Math.PI / 2;
+    for (let i = 0; i < 200; i++) {
+      const c = a + (b - a) / 3,
+        d = b - (b - a) / 3;
+      if (turning(M, c) < turning(M, d)) a = c;
+      else b = d;
+    }
+    return turning(M, (a + b) / 2);
+  };
+  const regular = (p, alpha) => {
+    const M0 = Math.sqrt(1 + (2.4 / 2.8) * (p / 101325)) / Math.sin(alpha),
+      theta = turning(M0, alpha),
+      n = M0 * Math.sin(alpha),
+      M1 = Math.sqrt((1 + 0.2 * n * n) / (1.4 * n * n - 0.2)) / Math.sin(alpha - theta);
+    return M1 > 1 && theta <= steepest(M1);
+  };
+  for (const p of [5e3, 5e4, 3.4e5, 2.76e6, 2e7]) {
+    let lo = 0,
+      hi = Math.PI / 2 - 1e-6;
+    for (let i = 0; i < 50; i++) {
+      const mid = (lo + hi) / 2;
+      if (regular(p, mid)) lo = mid;
+      else hi = mid;
+    }
+    assert.ok(Math.abs(machTransition(p) - lo) < 1e-6, `${p} Pa: ${machTransition(p)} against ${lo}`);
+  }
+});
+
 test("Mach reflection: closer to UFC's chart at every point than the closed form engines load blasts with", () => {
   // The bound is the chart's own reading: 0.1 in the coefficient and 1 degree in angle times the chart's local slope (its
   // neighbouring points', to 1 at grazing). The peak, its offset and the fall were fitted on the 0.0138 and 0.34 MPa curves;
