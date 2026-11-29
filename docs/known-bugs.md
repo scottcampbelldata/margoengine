@@ -2979,9 +2979,14 @@ checks the retained stations of a sheer hull and exact agreement of the native a
 - **Repro:** the same `surf.png`, x 300 to 700 and y 530 to 630: the surf and shoreline foam is thin bright lines
   stretched along the shore with little break-up along them, smeared rather than lacy, where foam on a surf beach
   breaks into patches and lace along each line.
-- **Where to look:** the coastal surf foam of the Water (`COAST_SURF`, `landNearby()` foam lines in
-  `packages/water/src/index.ts`); the dune coast attaches no physics wake, so the cause is in the water package, not
-  water physics, unless the trace finds otherwise.
+- **Cause isolated at the original camera:** disabling only the analytic coastal `surfFoam` in Water removes the
+  continuous bright strip. Disabling coast movement or the shoreline layer leaves it. Saturated cross-sections
+  join up along the crest at grazing angles.
+- **Partial fix `70319b22f8`:** break the optical roller and trail along the local crest and filter them against
+  the projected pixel footprint. In the matched 1920×1080 still, the longest connected run of foam at least
+  eight sRGB luma codes above the no-foam control drops from 400 to 237 pixels on both renderers. The long
+  remaining stripe is still visible. `packages/water/test/surf-lull.browser.mjs` checks the grazing filter,
+  and `packages/scenes/test/dune-coast-still.mjs` draws the production view.
 
 ### Fixed 2026-11-28: the WaterWake README example ran out its 20 s page limit (KB-WATER-WAKEREADME1, physics solver SEA-04)
 

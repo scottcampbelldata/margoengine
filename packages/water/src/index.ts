@@ -459,7 +459,7 @@ struct SurfHere {surf:Surf,weight:f32}
 // The surf at a point of the coastal grid and how much of it shows (0 off the field and toward the grid's edge).
 fn surfHere(xz:vec2f,sampleWidth:f32,foam:bool)->SurfHere {
  let size=vec2i(textureDimensions(coast));let field=surfField(xz,size);
- if(STILL||field.weight<=0.0){return SurfHere(Surf(vec3f(0),vec3f(0),vec3f(0),0.0,0.0,vec2f(0),0.0,vec2f(0),0.0,vec4f(0)),0.0);}
+ if(STILL||field.weight<=0.0){return SurfHere(Surf(vec3f(0),vec3f(0),vec3f(0),0.0,0.0,vec2f(0),0.0,vec2f(0),0.0,vec4f(0),0.0),0.0);}
  let uv=(xz-frame.coast.xy)/frame.coast.zw;let pixel=clamp(uv*vec2f(size)-0.5,vec2f(0),vec2f(size-1));let lo=vec2i(floor(pixel));let hi=min(lo+1,size-1);let t=fract(pixel);
  let ground=mix(mix(textureLoad(coast,lo,0).y,textureLoad(coast,vec2i(hi.x,lo.y),0).y,t.x),mix(textureLoad(coast,vec2i(lo.x,hi.y),0).y,textureLoad(coast,hi,0).y,t.x),t.y);
  return SurfHere(surfSample(xz,sampleWidth,frame.settings.y-ground,field,foam),field.weight*coastBlend(xz).z);
@@ -691,6 +691,14 @@ fn surfSpots(xz:vec2f,heading:vec2f,section:vec4f,pixelX:vec2f,pixelY:vec2f)->ve
  let roller=smoothstep(-0.4,0.1,front);
  let trail=smoothstep(-0.3,0.28,0.35*front+0.65*release);
  return mix(mean,vec2f(roller,trail),detail);
+}
+// In rectified beach photographs, residual foam behind a spilling wave fans out from its release point and the
+// trailing distance falls to zero toward the sides (Turner and Turner 2011, J. Mar. Res. 69(4)). Use the local release
+// as both optical coverage and width of that taper. The longest trail still reaches the existing half-wavelength
+// envelope. This is an optical footprint within the wave profile, with no change to the roller or swash physics.
+fn surfTrail(progress:f32,release:f32,width:f32)->f32 {
+ let edge=max(0.015,0.5*width);
+ return release*(1.0-smoothstep(release-edge,release+edge,progress));
 }
 // One ripple layer's world-space slope. Each layer turns the wind frame by its own angle (cos, sin) and scales it by
 // non-integer ratios, so no two layers share a lattice axis or spacing.
@@ -940,7 +948,10 @@ ${displayShader}
   if(surfing>0.0){
    let spots=surfSpots(i.xz,here.surf.heading,here.surf.foamSection,surfDx,surfDy);
    let roller=foamLaceCoverage(here.surf.foam.x*spots.x,coastalLace,0.42);
-   let trail=foamLaceCoverage(0.72*here.surf.foam.y*spots.y,coastalLace,1.0);
+   let across=here.surf.heading*(2.0*here.surf.foamSection.w);
+   let width=abs(dot(surfDx,across))+abs(dot(surfDy,across));
+   let taper=surfTrail(here.surf.trailProgress,spots.y,width);
+   let trail=foamLaceCoverage(0.72*here.surf.foam.y*taper,coastalLace,1.0);
    surfFoam=(roller+trail*(1.0-roller))*here.weight;
   }
   murk=here.weight*max(here.surf.breaking,here.surf.stir);

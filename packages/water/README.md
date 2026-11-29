@@ -565,7 +565,8 @@ pattern scales and contrast are rendering choices. [Callaghan and White (2009)](
 At a beach, the roller and its trailing foam also break into separate patches along the moving crest. The optical
 patch size follows the surf model's directional crest length. Water filters the breakup in crest coordinates, so a
 grazing view can still resolve gaps along the crest when the pixel spans several metres across it. The patch
-contrast controls the rendered coverage. [Baker et al. (2023)](https://doi.org/10.1016/j.coastaleng.2023.104327),
+contrast controls the rendered coverage. Each residual patch tapers toward its along-crest ends. Its maximum
+trailing distance comes from the existing wave profile. [Baker et al. (2023)](https://doi.org/10.1016/j.coastaleng.2023.104327),
 [Haller and Catalán (2009)](https://doi.org/10.1029/2008JC005185), and
 [Turner and Turner (2011)](https://elischolar.library.yale.edu/journal_of_marine_research/330/).
 

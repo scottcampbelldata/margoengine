@@ -135,8 +135,8 @@ fn surfProfile(phase:f32,r:f32,phi:f32)->SurfProfile {
  let t=3.14159265-phase;let s=sqrt(1.0-r*r);let lift=r*sin(phi)/(1.0+s);let d=1.0-r*cos(t+phi);
  return SurfProfile(s*(sin(t)+lift)/d,-s*(cos(t)*d-(sin(t)+lift)*r*sin(t+phi))/(d*d));
 }
-// Roller on the front face (x) and the foam trail behind the crest (y) at this phase of a breaking component.
-fn surfFoamAt(phase:f32,r:f32,phi:f32)->vec2f {
+// Roller on the front face (x), foam trail behind the crest (y), and distance behind in half wavelengths (z).
+fn surfFoamAt(phase:f32,r:f32,phi:f32)->vec3f {
  let s=sqrt(1.0-r*r);let lift=r*sin(phi)/(1.0+s);
  // Extremes of the waveform: cos t (1 - lift r sin phi) - sin t (lift r cos phi) = r cos phi.
  let p=1.0-lift*r*sin(phi);let q=lift*r*cos(phi);let base=atan2(q,p);let a=acos(clamp(r*cos(phi)/max(length(vec2f(p,q)),1e-6),-1.0,1.0));
@@ -145,7 +145,7 @@ fn surfFoamAt(phase:f32,r:f32,phi:f32)->vec2f {
  let behind=phase-crest-6.2831853*floor((phase-crest+3.14159265)/6.2831853);
  let front=max(0.3,(trough-crest)-6.2831853*floor((trough-crest)/6.2831853));
  let roller=smoothstep(-0.6,-0.1,behind)*(1.0-smoothstep(0.35*front,0.9*front,behind));
- return vec2f(roller,select(0.0,exp(behind*0.7),behind<0.0));
+ return vec3f(roller,select(0.0,exp(behind*0.7),behind<0.0),max(0.0,-behind*0.31830989));
 }
 // The share of waves breaking where the sea's root-mean-square height over the depth-limited height is beta: Q_b of
 // J. A. Battjes and J. P. F. M. Janssen, "Energy loss and set-up due to breaking of random waves", Coastal Engineering
@@ -164,7 +164,7 @@ fn surfBreakingShare(beta:f32)->f32 {
  return q;
 }
 struct SurfPart {gradient:vec2f,phase:f32,amplitude:f32,steepness:f32,swell:f32}
-struct Surf {offset:vec3f,dx:vec3f,dz:vec3f,crest:f32,breaking:f32,foam:vec2f,stir:f32,heading:vec2f,zone:f32,foamSection:vec4f}
+struct Surf {offset:vec3f,dx:vec3f,dz:vec3f,crest:f32,breaking:f32,foam:vec2f,stir:f32,heading:vec2f,zone:f32,foamSection:vec4f,trailProgress:f32}
 // The surf at xz over still-water depth d with its field: displacement, its x and z derivatives, the crest share,
 // how hard the swell breaks there (0..1), with \`foam\` the roller and trail foam (0..1 each), and how much sand the
 // swell's orbital flow at the bed lifts (0..1), and \`zone\` the share of waves breaking there over a wave group
@@ -197,7 +197,7 @@ fn surfSample(xz:vec2f,sampleWidth:f32,depth:f32,field:SurfField,foam:bool)->Sur
  }
  let size=length(envelope);let high=2.0*size;let saturate=min(1.0,SURF_GAMMA*d/max(high,1e-4));
  let breaking=smoothstep(0.8,1.05,high/(SURF_GAMMA*d));
- var result=Surf(vec3f(0),vec3f(0),vec3f(0),0.0,breaking,vec2f(0),0.0,vec2f(0),surfBreakingShare(2.0*sqrt(energy)/(SURF_GAMMA*d)),vec4f(0));
+ var result=Surf(vec3f(0),vec3f(0),vec3f(0),0.0,breaking,vec2f(0),0.0,vec2f(0),surfBreakingShare(2.0*sqrt(energy)/(SURF_GAMMA*d)),vec4f(0),0.0);
  if(size>1e-5){
   // The combined swell: height S |E| F(phase of E), F the Abreu waveform at the Ursell number of the saturated sea.
   let phase=atan2(envelope.y,envelope.x);let turn=(gCos*envelope.x+gSin*envelope.y)/(size*size);
@@ -233,8 +233,10 @@ fn surfSample(xz:vec2f,sampleWidth:f32,depth:f32,field:SurfField,foam:bool)->Sur
    let toe=surfNoise(vec2f(sAlong*4.0/crest+41.0,cycle*1.3+11.0))*0.75+surfNoise(vec2f(sAlong*10.0/crest+7.0,cycle*2.3+3.0))*0.25;
    let onset=smoothstep(0.8,1.05,(high/(SURF_GAMMA*d))*(1.0+SURF_SWING*swing));
    let density=mix(0.3,1.0,smoothstep(-0.45,0.35,swing));
-   result.foam=surfFoamAt(phase+0.4*toe,r,phi)*onset*density;
+   let profileFoam=surfFoamAt(phase+0.4*toe,r,phi);
+   result.foam=profileFoam.xy*onset*density;
    result.foamSection=vec4f(across/crest,cycle,k*0.15915494);
+   result.trailProgress=profileFoam.z;
   }
   // Linear theory's orbital speed at the bed, a omega / sinh(k h), against the 0.1 to 0.6 m/s over which fine sand
   // starts moving and goes into suspension under waves (P. D. Komar and M. C. Miller, "The threshold of sediment

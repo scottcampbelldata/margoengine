@@ -8,6 +8,7 @@
 // shoreline gate stays shut across the surf zone at every phase.
 // KB-WATER-FOAMSTREAK1: both the shore film and the roller and trail of a saturated surf profile have gaps along the
 // crest. A grazing pixel can resolve those gaps even when its cross-crest footprint spans several metres.
+// The cross-crest width of the trail follows its release, from the full crest profile to zero at its ends.
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { openBrowser } from '../../../scripts/browser.js';
@@ -74,8 +75,17 @@ try {
     const xs = Array.from({ length: 160 }, (_, i) => 1 + i * 2),
       shore = Array.from({ length: 128 }, (_, i) => [0, -16 + i * 0.25, 0.05, 1]),
       grazing = Array.from({ length: 128 }, (_, i) => [0, -32 + i * 0.5, 0.0, 2]),
+      trails = [
+        [0.18, 0.25, 0, 3],
+        [0.45, 0.25, 0, 3],
+        [0.45, 0.75, 0, 3],
+        [0.95, 0.75, 0, 3],
+        [0.95, 1, 0, 3],
+        [0.5, 0.5, 0.2, 3],
+        [0.4, 0, 0.2, 3],
+      ],
       device = engine.gpu,
-      data = new Float32Array(xs.map((x) => [x, 0, 0.5, 0]).concat(shore, grazing).flat()),
+      data = new Float32Array(xs.map((x) => [x, 0, 0.5, 0]).concat(shore, grazing, trails).flat()),
       queries = device.createBuffer({ size: data.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST }),
       results = device.createBuffer({ size: data.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC }),
       read = device.createBuffer({ size: results.size, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
@@ -89,6 +99,7 @@ try {
 @group(0) @binding(9) var<storage,read_write> results:array<vec4f>;
 @compute @workgroup_size(32) fn probe(@builtin(global_invocation_id) id:vec3u){
  if(id.x>=arrayLength(&queries)){return;}let q=queries[id.x];
+ if(q.w>2.5){results[id.x]=vec4f(surfTrail(q.x,q.y,q.z),0,0,0);return;}
  if(q.w>1.5){
   let heading=vec2f(1,0);let section=vec4f(0,1.0/18.0,3.0,0.06);
   let narrow=surfSpots(q.xy,heading,section,vec2f(0,0.1),vec2f(3.5,0));
@@ -138,6 +149,7 @@ try {
       weight = xs.map(() => 1);
     let film;
     let patches;
+    let taper;
     // fixed-wait: 40 deliberate sample phases, each set by setTime (no readiness is awaited).
     for (let step = 0; step < 40; step++) {
       water.setTime(40 + step * 1.3);
@@ -146,6 +158,7 @@ try {
       if (!film) {
         film = shore.map((_, i) => v.slice((xs.length + i) * 4, (xs.length + i) * 4 + 3));
         patches = grazing.map((_, i) => v.slice((xs.length + shore.length + i) * 4, (xs.length + shore.length + i + 1) * 4));
+        taper = trails.map((_, i) => v[(xs.length + shore.length + grazing.length + i) * 4]);
       }
       xs.forEach((_, i) => {
         instant[i] = [Math.min(instant[i][0], v[i * 4]), Math.max(instant[i][1], v[i * 4])];
@@ -160,7 +173,7 @@ try {
     read.destroy();
     scene.destroy();
     engine.dispose();
-    return { xs, instant, zone, gate, weight, film, patches, validation };
+    return { xs, instant, zone, gate, weight, film, patches, taper, validation };
   });
   assert.equal(result.error, undefined, result.error);
   assert.equal(result.validation, undefined, result.validation);
@@ -174,6 +187,9 @@ try {
     const blurred = result.patches.map((p) => p[2 + lane]);
     assert.ok(Math.max(...blurred) - Math.min(...blurred) < 1e-6, `${name} converges to its mean when unresolved along the crest`);
   }
+  const expected = [0.25, 0, 0.75, 0, 1, 0.25, 0];
+  for (const [i, value] of result.taper.entries())
+    assert.ok(Math.abs(value - expected[i]) < 2e-6, `residual taper sample ${i}: ${value} differs from ${expected[i]}`);
   const { xs, instant, zone, gate, weight } = result,
     depth = (x) => x / 50,
     band = (lo, hi) => xs.map((x, i) => [x, i]).filter(([x]) => depth(x) >= lo && depth(x) < hi);
