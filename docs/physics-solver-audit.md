@@ -1175,7 +1175,10 @@ have FAST data but drape only in figures or not at all.
 Tried: a 30 cm polar-mesh specimen on an 18 cm disk (a signed distance field), the fabric's B as the mean of warp and weft,
 the projected area rastered at 1 mm. For P6 (104 g/m^2, DC 25.6 measured) after 15 s: the GPU cloth's XPBD tier gives 15.5
 percent, its vertex-block tier is still settling at 50.6 percent, and the CPU cloth on a rigid cylinder stays flat (98.9
-percent, KB-SOFT-DISKDRAPE1). Where it stands: no pass yet. Next: settle the vertex-block tier (it creeps under its start's
+percent, KB-SOFT-DISKDRAPE1: the specimen was a `trimesh`, whose rigid edges lock; fixed 2026-11-28 by cutting the specimen
+from the woven sheet, `SoftBodyDesc.cloth(..., inside)`, which drapes on both CPU solvers. The exact solve takes 0.6 s a
+step for 137 particles on the table and 2 to 6 s for 357, its conjugate gradient on the threads and contacts; the
+vertex-block solver 0.07 s and 0.3 s, still creeping down after 2 s). Where it stands: no pass yet. Next: settle the vertex-block tier (it creeps under its start's
 safeguard), give the specimen its measured shear and in-plane compression (a woven thread buckles, so the circumference must
 shorten for the nodes to form), run all eight and compare the miss with CLO's.
 

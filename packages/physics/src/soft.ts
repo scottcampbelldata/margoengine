@@ -1318,6 +1318,8 @@ export class SoftBodyDesc {
   /** @internal */ bendPairs: number[] = [];
   /** @internal The grid a woven sheet was built on (particle (i, j) is i * nv + j), for its texture coordinates. */
   grid: { nu: number; nv: number; wrap: boolean } | null = null;
+  /** @internal A woven sheet, whole or cut to an outline: given no mass, it weighs what its fabric weighs. */
+  wovenSheet = false;
   /** @internal */ masses: number[];
   /** @internal */ pinned = new Set<number>();
   /** @internal */ radius: number | null = null;
@@ -1420,9 +1422,23 @@ export class SoftBodyDesc {
   /**
    * A sheet of `nu` by `nv` particles: particle (i, j) is at `origin + i*du + j*dv` and has index `i * nv + j`. It has
    * structural edges along both directions, shear edges across each cell and bend edges two along.
+   *
+   * Pass `inside` to cut the sheet to an outline, as {@link SoftBodyDesc.solid} carves a block: only the cells whose centre
+   * (x, y, z) it accepts are kept, with their threads, so a round tablecloth, a pennant or a garment panel is still woven
+   * (threads that hold their length, a shear a thousand times softer) and drapes into folds. Particles no kept cell uses are
+   * dropped and the rest renumbered in the same order, and the body has no `grid`. Its outline follows the cells, so it steps
+   * at the grid's spacing. Cut cloth from a woven sheet, not from {@link SoftBodyDesc.trimesh}: a triangle mesh holds every
+   * edge at its length, which leaves it only folds along its own mesh lines (docs/limits.md, "A triangle mesh sheet").
    */
-  static cloth(origin: Vec3, du: Vec3, dv: Vec3, nu: number, nv: number): SoftBodyDesc {
-    return SoftBodyDesc.sheet(origin, du, dv, nu, nv, false);
+  static cloth(
+    origin: Vec3,
+    du: Vec3,
+    dv: Vec3,
+    nu: number,
+    nv: number,
+    inside?: (x: number, y: number, z: number) => boolean,
+  ): SoftBodyDesc {
+    return SoftBodyDesc.sheet(origin, du, dv, nu, nv, false, inside);
   }
 
   /** Like {@link SoftBodyDesc.cloth}, closed around its `u` direction into a tube: particle (nu - 1, j) joins particle (0, j). */
@@ -1497,7 +1513,15 @@ export class SoftBodyDesc {
     return SoftBodyDesc.sheet(origin, a, b, c, d, true);
   }
 
-  private static sheet(origin: Vec3, du: Vec3, dv: Vec3, nu: number, nv: number, wrap: boolean): SoftBodyDesc {
+  private static sheet(
+    origin: Vec3,
+    du: Vec3,
+    dv: Vec3,
+    nu: number,
+    nv: number,
+    wrap: boolean,
+    inside?: (x: number, y: number, z: number) => boolean,
+  ): SoftBodyDesc {
     checkVec(origin, 'Cloth origin');
     checkVec(du, 'Cloth du');
     checkVec(dv, 'Cloth dv');
@@ -1511,30 +1535,56 @@ export class SoftBodyDesc {
           origin[1] + du[1] * i + dv[1] * j,
           origin[2] + du[2] * i + dv[2] * j,
         );
-    return SoftBodyDesc.woven(points, nu, nv, wrap);
+    if (!inside) return SoftBodyDesc.woven(points, nu, nv, wrap);
+    const kept = new Uint8Array(nu * nv);
+    let cells = 0;
+    for (let i = 0; i + 1 < nu; i++)
+      for (let j = 0; j + 1 < nv; j++)
+        if (
+          inside(
+            origin[0] + du[0] * (i + 0.5) + dv[0] * (j + 0.5),
+            origin[1] + du[1] * (i + 0.5) + dv[1] * (j + 0.5),
+            origin[2] + du[2] * (i + 0.5) + dv[2] * (j + 0.5),
+          )
+        ) {
+          kept[i * nv + j] = 1;
+          cells++;
+        }
+    if (cells === 0)
+      throw softError(
+        'The cloth has no cells: `inside` accepted no cell of the sheet; widen the sheet or accept more cells.',
+      );
+    return SoftBodyDesc.woven(points, nu, nv, wrap, kept);
   }
 
   /** The edges, triangles and threads of an `nu` by `nv` grid of particles, closed around `u` when `wrap`. */
-  private static woven(points: number[], nu: number, nv: number, wrap: boolean): SoftBodyDesc {
+  private static woven(points: number[], nu: number, nv: number, wrap: boolean, kept?: Uint8Array): SoftBodyDesc {
     const desc = new SoftBodyDesc(points);
     desc.grid = { nu, nv, wrap };
+    desc.wovenSheet = true;
     const at = (i: number, j: number): number => (((i % nu) + nu) % nu) * nv + j;
     const last = wrap ? nu : nu - 1;
+    // A sheet cut to an outline (`kept`, a flag for each cell by its first corner): a cell out of it is not there, and a
+    // thread is there when a cell on either side of it is.
+    const cell = (i: number, j: number): boolean =>
+        j >= 0 && j + 1 < nv && (wrap || (i >= 0 && i < last)) && (!kept || kept[at(i, j)] === 1),
+      weft = (i: number, j: number): boolean => cell(i, j) || cell(i - 1, j),
+      warp = (i: number, j: number): boolean => cell(i, j) || cell(i, j - 1);
     for (let i = 0; i < last; i++)
       for (let j = 0; j < nv; j++) {
-        if (j + 1 < nv) desc.edgePairs.push(at(i, j), at(i, j + 1));
-        desc.edgePairs.push(at(i, j), at(i + 1, j));
-        if (j + 1 < nv) {
+        if (j + 1 < nv && weft(i, j)) desc.edgePairs.push(at(i, j), at(i, j + 1));
+        if (warp(i, j)) desc.edgePairs.push(at(i, j), at(i + 1, j));
+        if (cell(i, j)) {
           desc.edgePairs.push(at(i, j), at(i + 1, j + 1), at(i + 1, j), at(i, j + 1));
           desc.triangles.push(at(i, j), at(i, j + 1), at(i + 1, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1));
         }
-        if (j + 2 < nv) desc.bendPairs.push(at(i, j), at(i, j + 2));
-        if (wrap || i + 2 < nu) desc.bendPairs.push(at(i, j), at(i + 2, j));
+        if (j + 2 < nv && weft(i, j) && weft(i, j + 1)) desc.bendPairs.push(at(i, j), at(i, j + 2));
+        if ((wrap || i + 2 < nu) && warp(i, j) && warp(i + 1, j)) desc.bendPairs.push(at(i, j), at(i + 2, j));
       }
     if (!wrap)
       for (let j = 0; j + 1 < nv; j++) {
-        desc.edgePairs.push(at(nu - 1, j), at(nu - 1, j + 1));
-        if (j + 2 < nv) desc.bendPairs.push(at(nu - 1, j), at(nu - 1, j + 2));
+        if (weft(nu - 1, j)) desc.edgePairs.push(at(nu - 1, j), at(nu - 1, j + 1));
+        if (j + 2 < nv && weft(nu - 1, j) && weft(nu - 1, j + 1)) desc.bendPairs.push(at(nu - 1, j), at(nu - 1, j + 2));
       }
     // Which thread each edge is: along the weft (one `u` row), along the warp (one `v` column) or across a cell.
     const point = (k: number): Vec3 => [points[k * 3]!, points[k * 3 + 1]!, points[k * 3 + 2]!],
@@ -1560,7 +1610,8 @@ export class SoftBodyDesc {
         // Along u (the rows i), at column j: the cloth's width it carries is half the way to the column on each side, so a
         // thread at the cloth's edge carries half a cell and the threads' widths add up to the cloth's.
         const length = apart(a, b),
-          across = ((ja > 0 ? apart(a, ia * nv + ja - 1) : 0) + (ja + 1 < nv ? apart(a, ia * nv + ja + 1) : 0)) / 2;
+          across =
+            ((cell(ia, ja - 1) ? apart(a, ia * nv + ja - 1) : 0) + (cell(ia, ja) ? apart(a, ia * nv + ja + 1) : 0)) / 2;
         factor = length > 0 ? across / length : 0;
       } else if (kind === THREAD_WEFT) {
         // Along v, in row i: half the way to the row on each side (round the tube when it wraps).
@@ -1569,14 +1620,32 @@ export class SoftBodyDesc {
           after = ia + 1 < rows ? ia + 1 : wrap ? 0 : -1,
           length = apart(a, b),
           across =
-            ((before >= 0 && before !== ia ? apart(a, before * nv + ja) : 0) +
-              (after >= 0 && after !== ia ? apart(a, after * nv + ja) : 0)) /
+            ((before >= 0 && before !== ia && cell(before, ja) ? apart(a, before * nv + ja) : 0) +
+              (after >= 0 && after !== ia && cell(ia, ja) ? apart(a, after * nv + ja) : 0)) /
             2;
         factor = length > 0 ? across / length : 0;
       }
       desc.edgeShear.push(factor);
     }
-    return desc;
+    if (!kept) return desc;
+    // Drop the particles no kept cell uses and renumber the rest in the same order.
+    const used = new Int32Array(nu * nv).fill(-1),
+      left: number[] = [];
+    for (const k of desc.triangles) used[k] = 0;
+    for (let k = 0; k < used.length; k++)
+      if (used[k] === 0) {
+        used[k] = left.length / 3;
+        left.push(points[k * 3]!, points[k * 3 + 1]!, points[k * 3 + 2]!);
+      }
+    const cut = new SoftBodyDesc(left),
+      renumber = (list: number[]): number[] => list.map((k) => used[k]!);
+    cut.wovenSheet = true;
+    cut.edgePairs = renumber(desc.edgePairs);
+    cut.bendPairs = renumber(desc.bendPairs);
+    cut.triangles = renumber(desc.triangles);
+    cut.edgeKinds = desc.edgeKinds;
+    cut.edgeShear = desc.edgeShear;
+    return cut;
   }
 
   /**
@@ -2341,7 +2410,7 @@ export class SoftBodyDesc {
   }
   /** @internal The masses the body is created with: the cells' density where none was given. */
   resolvedMasses(): number[] {
-    if (!this.massGiven && this.cells.length === 0 && this.grid && this.material.arealDensity) {
+    if (!this.massGiven && this.cells.length === 0 && this.wovenSheet && this.material.arealDensity) {
       // A woven sheet given no mass weighs what its fabric weighs.
       const masses = this.areaMasses(this.material.arealDensity);
       return masses.map((m, i) => (m > 0 ? m : this.masses[i]!));
@@ -2402,6 +2471,7 @@ export class SoftBodyDesc {
         : null;
     // Two bodies merged are no longer one grid.
     if (other.particleCount) this.grid = null;
+    if (other.particleCount) this.wovenSheet = false;
     this.positions.push(...other.positions);
     for (const t of other.triangles) this.triangles.push(t + base);
     this.shapeMatching = this.shapeMatching || other.shapeMatching;

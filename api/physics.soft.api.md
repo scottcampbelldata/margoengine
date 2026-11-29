@@ -581,6 +581,7 @@ export class SoftBodyDesc {
         nv: number;
         wrap: boolean;
     } | null;
+    wovenSheet: boolean;
     masses: number[];
     pinned: Set<number>;
     radius: number | null;
@@ -631,7 +632,7 @@ export class SoftBodyDesc {
     static rope(start: Vec3, end: Vec3, particles: number, { bending }?: {
         bending?: boolean;
     }): SoftBodyDesc;
-    static cloth(origin: Vec3, du: Vec3, dv: Vec3, nu: number, nv: number): SoftBodyDesc;
+    static cloth(origin: Vec3, du: Vec3, dv: Vec3, nu: number, nv: number, inside?: (x: number, y: number, z: number) => boolean): SoftBodyDesc;
     static clothTube(origin: Vec3, du: Vec3, dv: Vec3, nu: number, nv: number): SoftBodyDesc;
     static clothTube(origin: Vec3, axis: Vec3, radiusStart: number, radiusEnd: number, numAround: number, numAlong: number): SoftBodyDesc;
     static clothAnisotropic(origin: Vec3, du: Vec3, dv: Vec3, nu: number, nv: number, warp?: SoftSoftness, weft?: SoftSoftness, shear?: SoftSoftness): SoftBodyDesc;

@@ -14987,6 +14987,13 @@ and S. J. Wright, *Numerical Optimization*, 2nd ed., 2006, section 3.1), until e
 tolerance is 0.1 percent strain for a sheet's threads (R. Goldenthal, D. Harmon, R. Fattal, M. Bercovier and E. Grinspun,
 "Efficient simulation of inextensible cloth", SIGGRAPH 2007, Algorithm 1 and figures 4-5).
 
+- **A sheet cut to an outline (`SoftBodyDesc.cloth(..., inside)`, 2026-11-28, KB-SOFT-DISKDRAPE1).** A fabric of any
+  outline keeps the woven sheet's rows, the warp and the weft of a quad mesh with a soft shear across each cell, because a
+  triangle mesh with every edge held locks (Goldenthal et al. 2007, section 3, https://doi.org/10.1145/1276377.1276438; E.
+  English and R. Bridson, "Animating developable surfaces using nonconforming elements", ACM TOG 27(3), 2008,
+  https://doi.org/10.1145/1360612.1360665, read for the count of freedoms a conforming triangle mesh keeps). The cut
+  itself (cells kept by their centre, a thread at the cut carrying the one cell beside it) is own. No code was opened.
+
 - **Bodies.** Bodies are six-degree-of-freedom unknowns with their world inverse inertia (T. Shinar, C. Schroeder and R.
   Fedkiw, "Two-way coupling of rigid and deformable bodies", SCA 2008).
 - **Compliant threads.** A thread is a compliant row, with alpha-tilde = 1 / (k h^2) (M. Macklin, M. Mueller and N.

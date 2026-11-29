@@ -4176,17 +4176,43 @@ checks the retained stations of a sheer hull and exact agreement of the native a
 - **Regression:** `packages/netcode/tests/browser/media.mjs` (the untouched listener, strict autoplay policy) and
   `packages/netcode/tests/media.test.js` "KB-NETCODE-VOICEGESTURE1".
 
-### Open 2026-11-28: a round cloth laid on a round table stays flat on the CPU cloth (KB-SOFT-DISKDRAPE1, physics soft)
+### Open 2026-11-28: a cloth that starts inside a collider is thrown off it (KB-SOFT-STARTPOP1, physics soft)
+
+- **Repro:** `SoftBodyDesc.cloth([-0.15, 0.003, -0.15], [0.025, 0, 0], [0, 0, 0.025], 13, 13)` with its default particle radius
+  (the circumradius of its widest triangle, 17.7 mm) over a fixed `cylinder` collider whose top is at y = 0, gravity on, the
+  exact solve: the cloth starts 14.7 mm inside the table's reach. After one step its particles are at the radius, and by
+  step 4 the highest is at 32 mm, thrown up at about 0.9 m/s; a `trimesh` of 26 mm triangles is thrown to 0.18 m. A cloth
+  that starts clear (`setParticleRadius(0.002)` at 3 mm) is not thrown (`packages/physics/tests/soft-cloth-cut.test.js`,
+  "nothing was thrown up").
+- **Cause:** a contact moves the particle out of the collider within the step, and the particle's velocity is then its move
+  over the step, so the depth it started with becomes speed (depth / dt). Nothing tells a contact that starts the step
+  inside from one that arrives.
+- **Next:** move a particle that starts a step inside a plane out at both ends of its move (pre-stabilisation, Macklin,
+  Mueller, Chentanez and Kim, "Unified particle physics for real-time applications", ACM TOG 33(4), 2014, section 4.4), in
+  `World::begin` from the planes the host found (soft-kernel/src/world.rs), in the sweep and the exact solve alike.
+
+### Fixed 2026-11-28: a round cloth laid on a round table stays flat on the CPU cloth (KB-SOFT-DISKDRAPE1, physics soft)
 
 - **Repro:** a 30 cm polar-mesh trimesh (rings every 2 cm) of `SoftBodyMaterial.fabric(FABRICS.cottonShirting)` with
   `bending = {warp: 0.00767, weft: 0.00767}` and 104 g/m^2, laid 3 mm over a fixed `cylinder` collider of radius 0.09 m
   (friction 0.5), 300 steps on either solver: no particle falls below 0.002 m, though 6 cm of the cloth overhangs the disk.
   The same cloth with no disk falls, and a square `SoftBodyDesc.cloth` on the cylinder drapes its corners. The GPU cloth on
   a signed distance field of the same disk drapes it (DC 15.5 percent on its XPBD tier after 15 s).
-- **Cause:** not found yet. Candidates: the overhang can only fall if its circumference shortens, so the inextensible
-  edges, which resist compression, must buckle into nodes first, and the disk's friction holds the ring the folds must slide
-  in from; the contact planes the cylinder query returns near the rim may also hold the ring up.
-- **Next:** separate the two (frictionless disk, tension-only threads), then fix in the soft kernel's contact or edges.
+- **Cause:** the cloth was a triangle mesh, and a `trimesh` holds every edge at its length. A disk of V vertices with b on
+  its rim has 3V - 3 - b edges, so the rigid rows leave its 3V coordinates only b - 3 freedoms beside moving as a whole: it
+  can fold along straight lines of its mesh and no other way, and it cannot shear at all (the locking of inextensible
+  triangle meshes: Goldenthal, Harmon, Fattal, Bercovier and Grinspun, "Efficient simulation of inextensible cloth", ACM TOG
+  26(3), 2007, section 3, who hold only the warp and the weft of a quad mesh for that reason; English and Bridson,
+  "Animating developable surfaces using nonconforming elements", ACM TOG 27(3), 2008). A woven fabric drapes by shearing,
+  which costs a thousandth of stretching its threads. The contact was not at fault: past the rim the cylinder's planes face
+  outward, and a frictionless table changes nothing; the same mesh with soft edges (30 Hz) falls at once. The square
+  `SoftBodyDesc.cloth` draped because it is woven: threads along the grid, a measured shear across each cell.
+- **Fix:** a fabric of any outline is cut from the woven sheet: `SoftBodyDesc.cloth(origin, du, dv, nu, nv, inside)` keeps
+  the cells whose centre `inside(x, y, z)` accepts, with their threads (a thread at the cut carries the width of the one
+  cell beside it), drops the particles no kept cell uses and weighs the kept cells. The round cloth cut this way hangs its
+  6 cm of overhang below the table on both solvers. What a rigid triangle mesh cannot do is in docs/limits.md, "A triangle
+  mesh sheet".
+- **Regression:** `packages/physics/tests/soft-cloth-cut.test.js`.
 
 ### Fixed 2026-11-28: a measured cloth on the vertex-block solver gained energy and hung past its elastica (KB-SOFT-VBDBEND1, physics soft)
 
