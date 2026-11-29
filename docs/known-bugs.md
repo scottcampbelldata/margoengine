@@ -180,7 +180,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   the hips, the two shells' cloth part from each other and the lining's dark side shows at the ledge; the spikes are
   vertices embedded in a cloth triangle of the other shell or far across a fold. Not yet split out which.
 
-### Open 2026-11-29: a Character Creator coat holds the air it was modelled with: puffy sleeves and waist (KB-CLOTH-PUFF1, humans cloth)
+### Open 2026-11-29, sleeves fixed: a Character Creator coat holds the air it was modelled with at the waist (KB-CLOTH-PUFF1, humans cloth)
 
 - **Repro:** the same walk: the sleeves stand as balloons round the arms. The coat's sleeve is 8.7 cm in radius round a
   4.2 cm arm, 6 to 13 cm off the waist (`p6v-gap2.cjs` measure of the older export); the engine's own skin of the coat
@@ -193,7 +193,17 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   into horizontal folds; reverted. Needed: a body under the clothes driven by the skeleton (arms and torso sized from
   measured anthropometry, a `skin` layer), and a reach that lets a part fall only toward a layer below it, the whole
   sleeve dropping together.
-
+- **Sleeves fixed 2026-11-29:** `GarmentCloth`'s `body` option (on by default) puts capsules on the skeleton sized from the
+  ANSUR II mean girths (scaled by the skeleton's ankle-to-neck height, kept inside the cloth at rest); the cloth round
+  an arm may fall the air of its ring (plus 1 cm) and no further behind its skin than the body (its backstop). On the
+  old man's walk frames the sleeves hang in folds onto the arms instead of standing as smooth tubes.
+  Regression: packages/humans/test/cloth.test.js ("a sleeve modelled round the air falls onto the arm"). Tried and
+  dropped: (1) the body as kinematic capsules: an arm swung against the side of the coat held to its skin squeezed the
+  cloth between them and threw it off (2.7e8 m/s in a Node repro); (2) loosening the trunk's rings too: the coat front
+  fell and crumpled into horizontal folds over the chest.
+- **Still open:** the waist and the back stand off the body by the air they were modelled with (6 cm behind the small of
+  the back); the trunk's cloth rides its skin. Needed: a trunk drape that lets the coat hang from the shoulders without
+  the front crumpling (the column of cloth must fall as one, not each particle within its own reach).
 ### Fixed 2026-11-29: cloth contacts by a pinned side threw coat particles 30 to 40 cm past their reach (KB-CLOTH-SPIKE1, physics soft)
 
 - **Repro:** the textured old man's coat as `GarmentCloth` over his trousers, held still in the bind pose (laptop): after

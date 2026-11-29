@@ -51,6 +51,10 @@ export interface GarmentClothOptions {
     readonly legs?: boolean;
     readonly under?: ArrayLike<number>;
     readonly toModel?: ArrayLike<number>;
+    readonly body?: boolean | {
+        readonly sex?: 'female' | 'male';
+        readonly padding?: number;
+    };
 }
 
 export type GarmentFit = 'close' | 'skirt' | 'skin';

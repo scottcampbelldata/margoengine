@@ -7,7 +7,7 @@ import { SoftBodies } from '@margoengine/physics/soft';
 import { GarmentCloth } from '@margoengine/humans/cloth';
 import { rotationCentres, skinCenterOfRotation } from '@margoengine/animation/cor';
 import { encodeDualQuaternions } from '@margoengine/animation/dqs';
-import { HEM, overcoat, trousers } from './cloth-garments.js';
+import { HEM, overcoat, smooth, trousers, tube } from './cloth-garments.js';
 import { BONES as BONE_NAMES, poseSkin, quat, riggedTestBody } from './rigged-body.js';
 
 await Physics.load();
@@ -244,6 +244,8 @@ test('bad garments and options are refused with the fix named', async () => {
   );
   assert.throws(() => GarmentCloth.create(physics, soft, [{ ...coat, indices: [0, 1, 1e6] }], bones), RangeError);
   assert.throws(() => GarmentCloth.create(physics, soft, [coat], bones, { spacing: 2 }), RangeError);
+  assert.throws(() => GarmentCloth.create(physics, soft, [coat], bones, { body: { padding: 1 } }), RangeError);
+  assert.throws(() => GarmentCloth.create(physics, soft, [coat], bones, { body: { sex: 'x' } }), RangeError);
   assert.throws(
     () =>
       GarmentCloth.create(
@@ -369,4 +371,91 @@ test('the cloth skin targets are where the engine draws the garment, skinned abo
   assert.ok(worst < 1e-5, `the targets stand on the engine's skin within ${worst} m`);
   cloth.dispose();
   physics.dispose();
+});
+
+/**
+ * A coat sleeve modelled 9 cm round the left arm of the A pose (a Character Creator sleeve holds the air it was modelled
+ * with: the export deletes the arm under it), weighted to the upper arm and forearm. Its axis and the unit vector at right
+ * angles to it in the arm's plane, pointing up and out (the sleeve's top).
+ */
+function sleeve() {
+  const rest = body.rest,
+    from = rest.leftUpperArm,
+    dir = [Math.SQRT1_2, -Math.SQRT1_2, 0],
+    up = [Math.SQRT1_2, Math.SQRT1_2, 0],
+    g = tube(
+      16,
+      24,
+      (t, phi) =>
+        from.map((v, i) => v + 0.52 * t * dir[i] + 0.09 * (Math.cos(phi) * up[i] + Math.sin(phi) * (i === 2 ? 1 : 0))),
+      (_, t) => {
+        const lower = smooth(0.24, 0.34, 0.52 * t);
+        return { leftUpperArm: 1 - lower, leftLowerArm: lower };
+      },
+    );
+  return { garment: { name: 'Coat sleeve', ...g }, from, dir, up };
+}
+
+test('a sleeve modelled round the air falls onto the arm of the body under the clothes, and not into it (KB-CLOTH-PUFF1)', async () => {
+  const { garment, from, dir, up } = sleeve(),
+    run = async (options) => {
+      const physics = new Physics(null),
+        soft = await SoftBodies.attach(physics);
+      soft.substeps = 4;
+      const cloth = GarmentCloth.create(physics, soft, [garment], bones, {
+        spacing: 0.03,
+        ...options,
+      });
+      cloth.settle(poseSkin(body, {}), 1);
+      const out = Float32Array.from(cloth.garment(garment.name).positions);
+      assert.equal(cloth.colliders.length, 0, 'the body is met through the backstop, not as colliders');
+      cloth.dispose();
+      physics.dispose();
+      return { out };
+    },
+    // Each vertex: how far along the arm, how far from its axis and how far up (toward the sleeve's top) of it.
+    measure = (p, i) => {
+      const r = [0, 1, 2].map((k) => p[3 * i + k] - from[k]),
+        along = r[0] * dir[0] + r[1] * dir[1] + r[2] * dir[2],
+        off = r.map((v, k) => v - along * dir[k]);
+      return {
+        along,
+        axis: Math.hypot(...off),
+        top: off[0] * up[0] + off[1] * up[1] + off[2] * up[2],
+      };
+    },
+    n = garment.positions.length / 3;
+  // Without the body the sleeve keeps its air: it rides its skin.
+  const bare = await run({ body: false });
+  let moved = 0;
+  for (let i = 0; i < bare.out.length; i++) moved = Math.max(moved, Math.abs(bare.out[i] - garment.positions[i]));
+  assert.ok(moved < 0.002, `with no body the sleeve stays as modelled (moved ${(moved * 1000).toFixed(1)} mm)`);
+  // With it, the capsules are the ANSUR II girths scaled to this skeleton (neck 1.46 m over ankles 0.08 m against the
+  // survey's 151.73 - 7.29 cm): the upper arm's biceps girth 35.81 cm / 2 pi * 0.955 + 1 cm of shirt.
+  const { out } = await run({});
+  // The upper arm under it: the ANSUR II biceps girth (35.81 cm / 2 pi) scaled to this skeleton (neck 1.46 m over ankles
+  // 0.08 m against the survey's cervicale 151.73 less lateral malleolus 7.29 cm) plus 1 cm of shirt.
+  const arm = (35.81 / 100 / (2 * Math.PI)) * ((1.46 - 0.08) / ((151.73 - 7.29) / 100)) + 0.01;
+  let drop = 0,
+    lowest = Infinity;
+  const tops = [];
+  for (let i = 0; i < n; i++) {
+    drop += garment.positions[3 * i + 1] - out[3 * i + 1];
+    const now = measure(out, i),
+      was = measure(garment.positions, i);
+    if (now.along > 0.08) lowest = Math.min(lowest, now.axis);
+    if (was.top > 0.085 && was.along > 0.08 && was.along < 0.24) tops.push(now.axis);
+  }
+  drop /= n;
+  const top = tops.reduce((a, b) => a + b, 0) / tops.length;
+  const forearm = ((31.01 + 17.59) / 2 / 100 / (2 * Math.PI)) * ((1.46 - 0.08) / ((151.73 - 7.29) / 100)) + 0.01;
+  assert.ok(drop > 0.015, `the sleeve falls ${(drop * 100).toFixed(1)} cm onto the arm`);
+  // The top of the upper sleeve comes to rest on the upper arm (its radius plus the cloth's 4 mm, within 5 mm), from
+  // 2.2 cm off it, and not into it.
+  assert.ok(
+    top < arm + 0.004 + 0.005 && top > arm,
+    `the sleeve's top lies ${(top * 100).toFixed(1)} cm off the arm's axis (arm ${(arm * 100).toFixed(1)} cm)`,
+  );
+  // No part of the sleeve sinks into the arm: the forearm's narrowest capsule is the mean of its forearm and wrist girths.
+  assert.ok(lowest > forearm - 0.002, `the sleeve stays ${(lowest * 100).toFixed(1)} cm off the arm's axis or more`);
 });

@@ -515,7 +515,10 @@ stride goes round the forward thigh instead of starting inside it (KB-CLOTH-TROU
 lapel never merges with the chest under it), at the closest point of a cloth triangle and its offset along the
 interpolated normal, so the garment keeps every vertex and texture it was made with. The skirt's skin target is the
 pelvis, not Character Creator's even skirt weights, so at bent hips the back of a coat hangs behind instead of
-swinging round with the thighs as a ring (KB-SKIN-SKIRT1).
+swinging round with the thighs as a ring (KB-SKIN-SKIRT1). Character Creator deletes the body hidden under clothes on
+export, so by default a body under the clothes (capsules on the skeleton, sized from the ANSUR II survey's mean
+girths, met as each particle's backstop) lets the sleeves fall the air they were modelled with and hang onto the arms instead of standing round them as
+balloons (KB-CLOTH-PUFF1).
 
 ```ts
 import {Engine} from 'margoengine';
@@ -567,6 +570,7 @@ console.log(cloth.garments[0].particles, cloth.garments[0].positions.length / 3)
 | `thickness` | 0.004 m | how far apart layers and folds stay |
 | `friction` | 0.5 | cloth on cloth and cloth on the capsules |
 | `legs` | true unless a `skin` layer is worn | kinematic capsules on the thighs and shins, for a coat with nothing under it to lie on |
+| `body` | `{ sex: 'male', padding: 0.01 }` | a body under the clothes for layer 1 and up: capsules on the trunk, collar bones, upper arms and forearms, sized from the ANSUR II mean girths scaled by the skeleton's ankle-to-neck height, plus `padding` for the shirt and waistcoat an export leaves out; each kept inside the garments at rest. Worn cloth round the arms and collar bones within 8 cm of it may fall the air of its ring of the body (plus 1 cm) and no further behind its skin than the body (its backstop), so sleeves hang onto the arms; the trunk's cloth keeps riding its skin; `false` turns it off |
 | `under` | the layer-0 garments (`clothPerson`: every other skinned mesh) | points that size the capsules: each the distance nine tenths of them lie within from its bone |
 | `settle` (`clothPerson`) | 1 s | how long the cloth comes to rest before the first frame; `clothed.settle()` again at a cut |
 | `physics` (`clothPerson`) | a world of its own, stepped by the person's frames | the physics world the cloth steps in |

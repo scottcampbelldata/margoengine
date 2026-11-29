@@ -83,6 +83,17 @@ export interface GarmentClothOptions {
   readonly under?: ArrayLike<number>;
   /** The skin space to model space (y up, metres), 16 numbers column-major. Default identity. */
   readonly toModel?: ArrayLike<number>;
+  /**
+   * A body under the clothes for the outer layers (layer 1 and up) to rest on: capsules on the trunk, the collar bones,
+   * the upper arms and the forearms, sized from the ANSUR II means (Gordon et al. 2014) scaled by the skeleton's own
+   * height from ankle to neck, each kept inside the garment's cloth at rest. Character Creator deletes the body hidden
+   * under clothes on export, so without it a coat has nothing to rest on and keeps the air it was modelled with. With it
+   * the worn cloth round the arms and collar bones within 8 cm of the body may fall as far as the air of its ring of the
+   * body (plus 1 cm), and no further behind its skin than the body (its backstop), so sleeves hang onto the arms; the
+   * trunk's cloth keeps riding its skin. The body is met only through the backstop, so it never squeezes the cloth. `padding` is the clothes under the garment the
+   * export left out (a shirt, a waistcoat), metres. `false` turns it off. Default `{ sex: 'male', padding: 0.01 }`.
+   */
+  readonly body?: boolean | { readonly sex?: 'female' | 'male'; readonly padding?: number };
 }
 
 /** A garment as {@link GarmentCloth} wears it. */
@@ -496,6 +507,31 @@ const THIGH_START = 0.3;
  * not round, and the coat must clear its front as the thigh swings forward through a stride.
  */
 const UNDER_SHARE = 0.9;
+/**
+ * ANSUR II means, centimetres, [female, male]: Gordon CC and others, "2012 Anthropometric Survey of U.S. Army
+ * Personnel: Methods and Summary Statistics", NATICK/TR-15/007 (2014), the rows `@margoengine/rigging` holds in
+ * anatomy-data-ansur2.ts (credited in THIRD-PARTY-NOTICES.md). The body under the clothes is sized from them.
+ */
+const ANSUR = {
+  cervicale: [139.57, 151.73],
+  malleolus: [6.27, 7.29],
+  biceps: [30.56, 35.81],
+  forearm: [26.41, 31.01],
+  wrist: [15.48, 17.59],
+  chestDepth: [24.74, 25.38],
+  chestBreadth: [26.93, 28.94],
+  waistDepth: [21.3, 23.78],
+  waistBreadth: [29.99, 32.64],
+  hipBreadth: [35.38, 34.57],
+} as const;
+/** Over this far from the body under the clothes (metres) the worn part of a coat keeps riding its skin. */
+const BODY_REACH = 0.08;
+/** The first group of the body's arm capsules (the trunk's segments come before). */
+const ARM_GROUP = 16;
+/** Rings a body capsule (or a trunk pair) is cut into along its length: the cloth round each falls as one. */
+const BODY_RINGS = 6;
+/** Give past the air between the worn cloth and the body under it, metres: room to move as the whole garment settles. */
+const BODY_GIVE = 0.01;
 
 /** One garment's state inside {@link GarmentCloth}. */
 interface Worn extends WornGarment {
@@ -529,6 +565,15 @@ interface Leg {
   /** Where along the bone the capsule starts (0 at `from`): a thigh's starts below the hip, clear of the waist. */
   readonly start: number;
   readonly body: PhysicsBody;
+}
+
+/** A capsule of the body under the clothes: its ends (bind pose, model space) and its radius. */
+interface BodyPart {
+  readonly a: Float64Array;
+  readonly b: Float64Array;
+  radius: number;
+  /** The capsules of one trunk segment (its left and right) share a group; each other capsule is its own. */
+  readonly group: number;
 }
 
 /**
@@ -599,6 +644,13 @@ export class GarmentCloth {
       throw new RangeError('GarmentCloth thickness must be above 0 and at most 0.05 metres; pass about 0.004');
     if (!(friction >= 0 && Number.isFinite(friction)))
       throw new RangeError('GarmentCloth friction must be a finite number of 0 or more; pass about 0.5');
+    const bodyOption = options.body ?? true,
+      bodySex = typeof bodyOption === 'object' ? (bodyOption.sex ?? 'male') : 'male',
+      padding = typeof bodyOption === 'object' ? (bodyOption.padding ?? 0.01) : 0.01;
+    if (bodySex !== 'male' && bodySex !== 'female')
+      throw new RangeError("GarmentCloth body sex must be 'male' or 'female'");
+    if (!(padding >= 0 && padding <= 0.1))
+      throw new RangeError('GarmentCloth body padding must be from 0 to 0.1 metres; pass about 0.01');
     if (!Array.isArray(garments) || garments.length === 0)
       throw new TypeError('GarmentCloth needs at least one garment; pass the garments to wear');
     if (!Array.isArray(bones) || bones.length === 0)
@@ -640,6 +692,32 @@ export class GarmentCloth {
       .filter((i): i is number => i !== undefined)
       .map((i) => bindPoints[3 * i + 1]!);
     const hipY = hipLine.length ? hipLine.reduce((a, b) => a + b, 0) / hipLine.length : bindPoints[3 * hips + 1]!;
+    const parts = bodyOption === false ? [] : bodyUnder(human, bindPoints, bodySex, padding);
+    let bodyParts = parts;
+    // Each capsule stays inside the outer garments' cloth at rest, clear of every particle by the cloth's thickness, so
+    // no particle starts inside the body (a mesh vertex may: it only rides the cloth).
+    const fitBody = (sim: Float64Array): void => {
+        for (const part of parts)
+          for (let i = 0; i < sim.length; i += 3)
+            part.radius = Math.min(
+              part.radius,
+              segmentClosest(part.a, part.b, sim[i]!, sim[i + 1]!, sim[i + 2]!)[1] - 2 * thickness,
+            );
+        bodyParts = parts.filter((part) => part.radius >= 0.01);
+      },
+      // How far a point lies outside the body, and the ring of the body it lies round.
+      bodyGap = (x: number, y: number, z: number): [gap: number, ring: number] => {
+        let gap = Infinity,
+          ring = -1;
+        for (const part of bodyParts) {
+          const [t, d] = segmentClosest(part.a, part.b, x, y, z);
+          if (d - part.radius < gap) {
+            gap = d - part.radius;
+            ring = part.group * BODY_RINGS + Math.min(BODY_RINGS - 1, Math.floor(t * BODY_RINGS));
+          }
+        }
+        return [gap, ring];
+      };
 
     const worn: Worn[] = [];
     let under: number[] = [];
@@ -659,7 +737,8 @@ export class GarmentCloth {
         if (!(g.joints[k]! >= 0 && g.joints[k]! < bones.length))
           throw new RangeError(`Garment ${g.name}: joint ${g.joints[k]} is not a bone (0 to ${bones.length - 1})`);
       const fit: GarmentFit =
-        g.fit ?? (SKIRT_NAMES.test(g.name) ? 'skirt' : UNDER_NAMES.test(g.name) ? 'skin' : 'close');
+          g.fit ?? (SKIRT_NAMES.test(g.name) ? 'skirt' : UNDER_NAMES.test(g.name) ? 'skin' : 'close'),
+        layer = g.layer ?? (fit === 'skirt' ? 1 : 0);
       // Rest shape in model space, welded.
       const model = new Float64Array(3 * n);
       for (let i = 0; i < n; i++)
@@ -683,7 +762,9 @@ export class GarmentCloth {
         simJoints = new Uint32Array(4 * count),
         simWeights = new Float32Array(4 * count),
         maxDistance = new Float32Array(count),
-        backstop = new Float32Array(count);
+        backstop = new Float32Array(count),
+        bodyGaps = new Float64Array(count).fill(Infinity),
+        bodyRings = new Int32Array(count);
       for (let s = 0; s < count; s++) {
         const w = seeds[s]!,
           src = firstOf[w]!;
@@ -754,8 +835,34 @@ export class GarmentCloth {
               ? 0
               : 0.01);
         backstop[s] = free > 0.5 ? Infinity : 0.002;
+        if (layer >= 1 && fit !== 'skin' && given === undefined) bodyRings[s] = 1;
       }
-      const layer = g.layer ?? (fit === 'skirt' ? 1 : 0);
+      if (parts.length && layer >= 1 && fit !== 'skin') fitBody(restSim);
+      for (let s = 0; s < count; s++)
+        if (bodyParts.length && bodyRings[s])
+          [bodyGaps[s], bodyRings[s]] = bodyGap(restSim[3 * s]!, restSim[3 * s + 1]!, restSim[3 * s + 2]!);
+      // Over the body under the clothes the cloth may fall as far as the air between the body and the cloth round it
+      // (the most of any particle in its ring), plus a give so the whole garment can settle as one, and no further behind
+      // its skin than the body (its backstop): a sleeve modelled round its own air swings onto its arm about the armhole and
+      // rests on its shoulder (KB-CLOTH-PUFF1). Only the arms' rings: the trunk is there so the cloth over it is
+      // not taken for a sleeve, but that cloth keeps riding its skin (let fall, the old man's coat front crumpled into
+      // horizontal folds over the chest on the walk's frames). The body is met through the skin's backstop, not as moving
+      // colliders: a kinematic arm swung against the side of a coat held to its skin squeezed the cloth between them, and
+      // the fight threw it off. Further out (a collar) the cloth keeps riding its skin, eased over the last 2 cm.
+      const ringAir = new Map<number, number>();
+      for (let s = 0; s < count; s++)
+        if (bodyGaps[s]! <= BODY_REACH)
+          ringAir.set(bodyRings[s]!, Math.max(ringAir.get(bodyRings[s]!) ?? 0, bodyGaps[s]!));
+      for (let s = 0; s < count; s++) {
+        const gap = bodyGaps[s]!;
+        if (!(gap <= BODY_REACH) || bodyRings[s]! < ARM_GROUP * BODY_RINGS) continue;
+        const air = Math.max(gap, ringAir.get(bodyRings[s]!)!),
+          loose = (air - thickness + BODY_GIVE) * smoothstep(BODY_REACH, BODY_REACH - 0.02, gap);
+        if (loose > maxDistance[s]!) {
+          maxDistance[s] = loose;
+          backstop[s] = gap - thickness;
+        }
+      }
       if (layer === 0) for (let i = 0; i < points.length; i++) under.push(points[i]!);
       const fabric = g.fabric ?? FABRICS.woolGabardine,
         density = g.arealDensity ?? fabric.arealDensity;
@@ -1451,6 +1558,131 @@ function skinToModel(doc: { nodes: GLTFNode[] }, bones: readonly RiggedBone[]): 
 }
 
 /** The quaternion that turns +y onto (x, y, z). */
+/** Where along the segment a-b (0 to 1) a point is closest, and its distance there. */
+function segmentClosest(
+  a: ArrayLike<number>,
+  b: ArrayLike<number>,
+  x: number,
+  y: number,
+  z: number,
+): [t: number, distance: number] {
+  const dx = b[0]! - a[0]!,
+    dy = b[1]! - a[1]!,
+    dz = b[2]! - a[2]!,
+    l2 = dx * dx + dy * dy + dz * dz,
+    t = l2 > TINY ? Math.min(1, Math.max(0, ((x - a[0]!) * dx + (y - a[1]!) * dy + (z - a[2]!) * dz) / l2)) : 0;
+  return [t, Math.hypot(x - a[0]! - t * dx, y - a[1]! - t * dy, z - a[2]! - t * dz)];
+}
+
+/**
+ * The body under the clothes as capsules on the skeleton (bind pose, model space, y up): the trunk from the hips to the
+ * neck as a pair of upright capsules a segment (a stadium of the trunk's measured breadth and depth, so it is wider than
+ * deep), the collar bones and the upper arms of the biceps girth, the forearms of the forearm girth tapering toward the
+ * wrist's. Girths are ANSUR II means (circumference / 2 pi) scaled by the skeleton's height from ankle to neck against
+ * the survey's cervicale height less its lateral malleolus height, plus `padding` for the clothes under the garment.
+ */
+function bodyUnder(
+  human: ReadonlyMap<string, number>,
+  bindPoints: Float64Array,
+  sex: 'female' | 'male',
+  padding: number,
+): BodyPart[] {
+  const at = (role: string): number | undefined => human.get(role),
+    point = (i: number): Float64Array => bindPoints.slice(3 * i, 3 * i + 3),
+    s = sex === 'female' ? 0 : 1,
+    neck = at('neck'),
+    hips = at('hips'),
+    feet = ['leftFoot', 'rightFoot'].map(at).filter((i): i is number => i !== undefined);
+  if (neck === undefined || hips === undefined || !feet.length) return [];
+  const y = (i: number): number => bindPoints[3 * i + 1]!,
+    ankle = feet.reduce((sum, i) => sum + y(i), 0) / feet.length,
+    scale = (y(neck) - ankle) / ((ANSUR.cervicale[s] - ANSUR.malleolus[s]) / 100);
+  if (!(scale > 0.2 && scale < 5)) return [];
+  const metres = (row: readonly number[]): number => (row[s]! / 100) * scale,
+    girth = (row: readonly number[]): number => metres(row) / (2 * Math.PI) + padding,
+    lerp = (p: ArrayLike<number>, q: ArrayLike<number>, t: number): Float64Array =>
+      Float64Array.from([0, 1, 2], (k) => p[k]! + t * (q[k]! - p[k]!)),
+    parts: BodyPart[] = [];
+  // The trunk: breadth and depth from the hips (hip breadth) through the waist to the chest, by height up the spine.
+  const left = at('leftUpperArm') ?? at('leftUpperLeg'),
+    right = at('rightUpperArm') ?? at('rightUpperLeg'),
+    side = Float64Array.from([1, 0, 0]);
+  if (left !== undefined && right !== undefined) {
+    const d = [0, 1, 2].map((k) => bindPoints[3 * left + k]! - bindPoints[3 * right + k]!),
+      l = Math.hypot(d[0]!, d[1]!, d[2]!);
+    if (l > TINY) side.set(d.map((v) => v / l));
+  }
+  const spine = ['hips', 'spine', 'chest', 'upperChest', 'neck'].map(at).filter((i): i is number => i !== undefined),
+    height = y(neck) - y(hips);
+  if (height > TINY)
+    for (let k = 0; k + 1 < spine.length; k++) {
+      const j0 = spine[k]!,
+        j1 = spine[k + 1]!,
+        u = ((y(j0) + y(j1)) / 2 - y(hips)) / height,
+        w = smoothstep(0, 0.3, u),
+        c = smoothstep(0.3, 0.6, u),
+        breadth =
+          (1 - c) * ((1 - w) * metres(ANSUR.hipBreadth) + w * metres(ANSUR.waistBreadth)) +
+          c * metres(ANSUR.chestBreadth),
+        depth = (1 - c) * metres(ANSUR.waistDepth) + c * metres(ANSUR.chestDepth),
+        radius = depth / 2 + padding,
+        off = Math.max(0, breadth / 2 - depth / 2),
+        a = point(j0);
+      let b = point(j1);
+      // The top capsule's cap ends at the neck, not a radius above it.
+      if (j1 === neck) {
+        const l = Math.hypot(b[0]! - a[0]!, b[1]! - a[1]!, b[2]! - a[2]!);
+        b = lerp(a, b, Math.max(0, 1 - radius / Math.max(l, TINY)));
+      }
+      for (const sign of off > 0.002 ? [1, -1] : [0])
+        parts.push({
+          a: a.map((v, i) => v + sign * off * side[i]!),
+          b: b.map((v, i) => v + sign * off * side[i]!),
+          radius,
+          group: k,
+        });
+    }
+  for (const sideName of ['left', 'right']) {
+    const shoulder = at(`${sideName}Shoulder`),
+      upper = at(`${sideName}UpperArm`),
+      lower = at(`${sideName}LowerArm`),
+      hand = at(`${sideName}Hand`),
+      arm = girth(ANSUR.biceps),
+      forearm = girth(ANSUR.forearm),
+      wrist = girth(ANSUR.wrist);
+    if (shoulder !== undefined && upper !== undefined)
+      parts.push({
+        a: lerp(point(shoulder), point(upper), 0.35),
+        b: point(upper),
+        radius: arm,
+        group: ARM_GROUP + parts.length,
+      });
+    if (upper !== undefined && lower !== undefined)
+      parts.push({
+        a: point(upper),
+        b: point(lower),
+        radius: arm,
+        group: ARM_GROUP + parts.length,
+      });
+    if (lower !== undefined && hand !== undefined) {
+      const mid = lerp(point(lower), point(hand), 0.5);
+      parts.push({
+        a: point(lower),
+        b: mid,
+        radius: forearm,
+        group: ARM_GROUP + parts.length,
+      });
+      parts.push({
+        a: mid,
+        b: point(hand),
+        radius: (forearm + wrist) / 2,
+        group: ARM_GROUP + parts.length,
+      });
+    }
+  }
+  return parts;
+}
+
 function fromUp(x: number, y: number, z: number): [number, number, number, number] {
   const l = Math.hypot(x, y, z) || 1;
   x /= l;
