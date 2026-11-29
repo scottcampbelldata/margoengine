@@ -78,6 +78,7 @@ await build({
         lightning: resolve(root, 'src/lightning/index.ts'),
         explosive: resolve(root, 'src/explosive/index.ts'),
         crater: resolve(root, 'src/crater/index.ts'),
+        'gravity-current': resolve(root, 'src/gravity-current/index.ts'),
         ballistics: resolve(root, 'src/ballistics/index.ts'),
         'ship-waves': resolve(root, 'src/ship-waves/index.ts'),
         strands: resolve(root, 'src/strands/index.ts'),

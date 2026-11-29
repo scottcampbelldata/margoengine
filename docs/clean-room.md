@@ -21142,6 +21142,32 @@ noise, 1.1 cell reach, a 3.3 cell octave of weight 0.75) and contour terraces (a
 phase wandering by a 7 cycle noise, 2.1 radians per layer); and the fir spray ring growth factors (1.17 x 1.1 and
 2.3 x 1.3) from the near ring's spray area.
 
+### Gravity currents (EARTH-03, `@margoengine/physics/gravity-current`, 2026-11-29)
+
+`packages/physics/src/gravity-current/scheme.ts`, `model.ts` and `index.ts`, written from:
+- M. de' Michieli Vitturi, T. Esposti Ongaro and S. Engwell, "IMEX_SfloW2D v2: a depth-averaged numerical flow model for
+  volcanic gas-particle flows over complex topographies and water", Geosci. Model Dev. 16, 6309-6336, 2023,
+  https://doi.org/10.5194/gmd-16-6309-2023 (eqs. 1 and 15 to 23: the mixture, Gidaspow's drag, Bürger and Wendland's
+  hindered settling, Parker et al.'s entrainment as Bursik and Woods give it, the friction and lift-off, read).
+- C. G. Johnson and A. J. Hogg, "Entraining gravity currents", J. Fluid Mech. 731, 477-508, 2013,
+  https://people.maths.bris.ac.uk/~maajh/PDFPapers/JFMEntrainment.pdf (eqs. 2.1 to 2.4 and 2.10: entrainment E(Ri) |u|
+  with a Froude-number front, and its small effect at laboratory times, read).
+- D. Sher and A. W. Woods, "Gravity currents: entrainment, stratification and self-similarity", J. Fluid Mech. 784,
+  130-162, 2015, accepted manuscript https://www.repository.cam.ac.uk/handle/1810/253112 (Table 1, eqs. 4 to 7 and 19
+  to 20, section 4.6: the runs, the head's entrainment fraction, lambda 1.6 +- 0.05, read; used only to check).
+- A. J. Hogg, H. E. Huppert and M. A. Hallworth, "Reversing buoyancy of particle-driven gravity currents", Phys. Fluids
+  11, 2891, 1999, https://people.maths.bris.ac.uk/~maajh/PDFPapers/PhysFldsRev.pdf (eq. 5: Huppert and Simpson's Fr(h /
+  H); Table 1's run M23/5 and the box model, used only to check, read).
+- M. Ungarish, "Gravity currents and intrusions: analysis and prediction", book draft, 2021,
+  https://csaws.cs.technion.ac.il/~unga/course/bookgc40E.pdf (Fig. 6.11: Rottman and Simpson's 1983 slumping speeds,
+  used only to check; p. 132: the shallow-water model's 0.527, read).
+- E. F. Toro, "Riemann Solvers and Numerical Methods for Fluid Dynamics" (HLL), and E. Audusse, F. Bouchut, M.-O.
+  Bristeau, R. Klein and B. Perthame 2004 (hydrostatic reconstruction), known through their standard statements; A.
+  Kurganov and G. Petrova 2007 (CMS 5, 133) read for the positivity of the reconstruction.
+- Own: Benjamin's front resistance u^2 / (2 Fr^2) spread over each cell whose depth falls toward the ambient ahead and
+  taken implicitly; the head's least Richardson number 1 / Fr^2 on the same cells; the heat mixed by heat capacity; the
+  ledger. No engine or model source read, IMEX_SfloW2D's code included.
+
 ### Craters (EARTH-06, `@margoengine/physics/crater`, 2026-11-27)
 
 `packages/physics/src/crater/law.ts` and `solver.ts`, written from:

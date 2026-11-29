@@ -10541,6 +10541,50 @@ const fauld = craterSize(5.34e6 * 0.45359237 * 4.184e6, 35, CRATER_GROUNDS.wetSo
 console.log(Math.round(2 * fauld.lip), Math.round(fauld.depth)); // 260 44 (the survey: a rim 220 by 270 m, about 30 m deep)
 ```
 
+## Gravity currents (`@margoengine/physics/gravity-current`)
+
+Dusty gravity currents on the terrain bed (EARTH-03): a base surge, a pyroclastic density current, a powder cloud's dense core, a turbidity current in water. `GravityCurrentSolver` is a depth-averaged current of up to eight grain classes in a hot gas, after de' Michieli Vitturi, Esposti Ongaro and Engwell's IMEX_SfloW2D v2 (2023):
+
+- The mixture: the grains and the gas at ambient pressure, its temperature carried and its density an ideal gas's. A current runs on its excess weight, g' = g (rho_m - rho_a) / rho_m.
+- Grains settle at their terminal speed by Gidaspow's drag law, hindered by their crowding as (1 - a / 0.62)^4.65 (Bürger and Wendland). What settles lands on the `TerrainBed` as deposit, at `packing` (0.6) solids.
+- Ambient air (or water) joins over the body at Parker, Fukushima and Pantin's E(Ri) |u| and brings no momentum. At the head the front condition holds the flow to Fr (g' h)^(1/2), so the head's Richardson number is at least 1 / Fr^2, as Johnson and Hogg (2013) evaluate a front's entrainment.
+- The front: Benjamin's resistance of the ambient pushed aside, with Huppert and Simpson's Froude number, 1.19 in a deep ambient and 0.5 (h / H)^(-1/3) once the current fills more than 7.5 percent of an ambient `ambientDepth` m deep (default Infinity, open air).
+- The bed's drag `friction` (f, default 0.004).
+- A cell turning lighter than the air, by entrainment, settling or heat, lifts off into the lofted ledger, for a plume or cloud to take up.
+
+`releases` let columns go: each fills the cells within its `radius` to its `height`, with its fractions and `temperature`, at `time`. `sample(column, row)` gives a cell's depth, velocity, fractions and temperature. `ledgerTotals()` balances to rounding: released and entrained volume equal what the current holds, what settled, what lofted and what left the grid (`open` edges, default true), and the same for each class.
+
+Checked against laboratory currents it was not fitted to:
+
+- Rottman and Simpson's lock releases: a deep ambient's slumping speed 0.69 (g' h0)^(1/2), measured 0.645 +- 0.044; one as deep as the lock 0.527, measured 0.45, as close as the shallow-water model with Benjamin's front, the best published.
+- Sher and Woods' full-depth lock releases spread as x = lambda (B t^2)^(1/3): lambda 1.38 to 1.49 over 12 to 22 lock lengths, measured 1.6 +- 0.05. Johnson and Hogg's entraining shallow-water model gives at most 1.39, and Huppert and Simpson's front at the measured head 1.05.
+- Hogg, Huppert and Hallworth's particle-driven run M23/5: it runs out 4.36 m, measured 4.96 m, where their box model gives 3.03 m.
+
+```ts
+import { TerrainBed } from '@margoengine/physics/earth';
+import { GravityCurrentSolver } from '@margoengine/physics/gravity-current';
+import { PhysicsWorld } from '@margoengine/physics/world';
+
+// A base surge: a 300 m column of warm dust collapsing around a 40 m crater on gently falling ground.
+const bed = { columns: 80, rows: 80, width: 2000, depth: 2000, centre: [0, 0] as [number, number] };
+const world = new PhysicsWorld({ rate: { num: 24, den: 1 }, gravity: [0, -9.81, 0] });
+const surge = new GravityCurrentSolver();
+world.add(new TerrainBed(), { ...bed, elevations: (x: number) => -0.01 * x });
+world.add(surge, {
+  bed,
+  grains: [
+    { diameter: 1e-4, density: 2600 },
+    { diameter: 1e-3, density: 2600 },
+  ],
+  releases: [{ position: [0, 0], radius: 40, height: 300, fractions: [0.004, 0.004], temperature: 350 }],
+});
+world.advance(24 * 20); // 20 s
+const ledger = surge.ledgerTotals();
+let reach = 0;
+for (let c = 0; c < 80; c++) if (surge.sample(c, 40).depth > 0.1) reach = Math.max(reach, Math.abs((c + 0.5) * 25 - 1000));
+console.log(Math.round(reach), (ledger.grains[1].settled / ledger.grains[1].released).toFixed(2)); // 463 1.00
+```
+
 ## Ballistics (`@margoengine/physics/ballistics`)
 
 A projectile's flight through the air (BREAK-04): round shot, balls, and any shot with a drag table. `flightModel(shot, air)` checks a shot and its air once, and `fly(model, position, velocity)` flies it to the ground and reports where it came down.

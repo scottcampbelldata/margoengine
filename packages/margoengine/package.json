@@ -3479,6 +3479,10 @@
       "types": "./dist/physics/crater.d.ts",
       "import": "./dist/physics/crater.js"
     },
+    "./physics/gravity-current": {
+      "types": "./dist/physics/gravity-current.d.ts",
+      "import": "./dist/physics/gravity-current.js"
+    },
     "./physics/ballistics": {
       "types": "./dist/physics/ballistics.d.ts",
       "import": "./dist/physics/ballistics.js"

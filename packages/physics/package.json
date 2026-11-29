@@ -227,6 +227,10 @@
       "types": "./dist/crater/index.d.ts",
       "import": "./dist/crater.js"
     },
+    "./gravity-current": {
+      "types": "./dist/gravity-current/index.d.ts",
+      "import": "./dist/gravity-current.js"
+    },
     "./ballistics": {
       "types": "./dist/ballistics/index.d.ts",
       "import": "./dist/ballistics.js"
