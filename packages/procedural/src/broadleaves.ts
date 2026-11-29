@@ -1359,7 +1359,7 @@ export interface BroadleafImposterOptions {
    * Bake each board texel's alpha as the share of its 4 by 4 samples the cluster covers (soft alpha), so a gap smaller
    * than a texel keeps its share of light: draw the boards with alpha to coverage or a hashed alpha test (Scatter
    * `textures.alphaCoverage`). Off, each texel is on or off, the most covered kept until they sum to the soft
-   * coverage (a coverage-matched cut of 2 by 2 samples, for an alpha cut at 0.5). Default false.
+   * coverage (a coverage-matched cut of 2 by 2 samples, for an alpha cut at 0.5). Default true.
    */
   readonly softAlpha?: boolean;
 }
@@ -1631,7 +1631,7 @@ export function generateBroadleafImposter(
 ): BroadleafImposter {
   const K0 = options.clusters ?? 16,
     normals = options.normals ?? true,
-    soft = options.softAlpha ?? false,
+    soft = options.softAlpha ?? true,
     atlas = mesh.atlas,
     S = atlas.width,
     can = mesh.canopy,
@@ -2025,7 +2025,7 @@ export interface BroadleafLevelsOptions extends Omit<BroadleafMeshOptions, 'deta
   readonly normals?: boolean;
   /**
    * Bake the far boards' alpha soft (see {@link BroadleafImposterOptions.softAlpha}); `textures.alphaCoverage` then
-   * asks Scatter to draw the far ring's alpha as coverage. Default false.
+   * asks Scatter to draw the far ring's alpha as coverage. Default true.
    */
   readonly softAlpha?: boolean;
 }
@@ -2044,7 +2044,7 @@ export interface BroadleafLevels {
     /** The far boards' normal map (`normals`, default on): flat over the leaf atlas half. */
     readonly normal?: BroadleafImage;
     readonly alphaCutoff: number;
-    /** With `softAlpha`: [false, false, true], the far ring's soft board alpha drawn as coverage (Scatter). */
+    /** With `softAlpha` (the default): [false, false, true], the far ring's soft board alpha drawn as coverage (Scatter). */
     readonly alphaCoverage?: readonly [boolean, boolean, boolean];
   };
 }
@@ -2070,7 +2070,7 @@ export function broadleafLevels(species: BroadleafSpecies, options: BroadleafLev
     stem = wood(p, 0, seed).trunk,
     imp = generateBroadleafImposter(
       { trunk: near.trunk, canopy: nearCanopy, form: p.form, atlas: p.atlas, stem },
-      { ...(normals === undefined ? {} : { normals }), ...(softAlpha ? { softAlpha } : {}) },
+      { ...(normals === undefined ? {} : { normals }), ...(softAlpha === undefined ? {} : { softAlpha }) },
     );
   return {
     form: p.form,
@@ -2081,7 +2081,7 @@ export function broadleafLevels(species: BroadleafSpecies, options: BroadleafLev
       baseColor: imp.image,
       ...(imp.normal ? { normal: imp.normal } : {}),
       alphaCutoff: 0.5,
-      ...(softAlpha ? { alphaCoverage: [false, false, true] as const } : {}),
+      ...((softAlpha ?? true) ? { alphaCoverage: [false, false, true] as const } : {}),
     },
   };
 }

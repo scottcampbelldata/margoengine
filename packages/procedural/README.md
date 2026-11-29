@@ -1702,7 +1702,7 @@ band; of seeds 1 to 10, 7 are, and seeds 5, 6 and 9 show 0.206 to 0.217 of sky i
   seeds, then 12 Lloyd passes), and each cluster is drawn on three crossed boards through its centroid, their frame
   turned by a fixed spread (golden angle and the R2 sequence, no random draw): 96 triangles, one winding on four vertices
   a board. Each board holds its own orthographic bake of its cluster's cards and the limb wood within reach: albedo
-  only, 2 by 2 samples a texel, alpha on as many texels as the soft coverage sums to (Castano 2010), the tiles
+  only, alpha the share of 4 by 4 samples a texel the cluster covers (`softAlpha`, below), the tiles
   shelf-packed into the lower half of the image at one texel density (about 9 texels a metre for a mature oak, 21 for an
   alder at 512). Every board is then scaled by one size, solved over 12 views so the boards and `mesh.stem` cover as
   much inside the near outline as the near tree (0.996 to 1.040 measured); the stem's own wood stays out of the boards.
@@ -1711,11 +1711,14 @@ band; of seeds 1 to 10, 7 are, and seeds 5, 6 and 9 show 0.206 to 0.217 of sky i
   of `image` (x along the texture's u, y along its v, z along the board, the frame Scatter's textured pass decodes),
   flat over the leaf half; every board then carries its plane's normal (Max and Ohsaki 1995; Cignoni et al. 1998).
   With `normals: false` the boards take one normal a corner, out from the crown centre.
-  With `softAlpha: true` (default false) each texel's alpha is the share of its 4 by 4 samples the cluster covers, so a
+  With `softAlpha` (default true) each texel's alpha is the share of its 4 by 4 samples the cluster covers, so a
   gap smaller than a texel keeps its share of light where the boards are drawn with alpha as coverage (Scatter
   `textures.alphaCoverage`); the size is then solved on expected coverage, every layer's 1 - alpha multiplied, and
-  `coverage` is the mean alpha. `broadleafLevels(species, {softAlpha: true})` bakes so and sets
-  `textures.alphaCoverage` to `[false, false, true]`.
+  `coverage` is the mean alpha; `broadleafLevels` then sets `textures.alphaCoverage` to `[false, false, true]`. Seen 4 by
+  4 samples a pixel, the soft boards keep the near crown's partly covered pixels (far of near 1.41 on the oak, 0.98 and
+  1.00 on the alder) where binary ones lost them (0.52, 0.77, 0.78); in the meadow frames at a fixed exposure the far
+  alder crown reads luma 0.0610 against its near 0.0602 on WebGPU and the WebGL2 layer alike (binary: 0.0543 against
+  0.0578). `softAlpha: false` keeps the binary cut (2 by 2 samples, coverage-matched, Castano 2010).
   Returns `{geometry, image, coverage, scale, density, normal}`. It needs leaf cards (a bare tree has no imposter) and an atlas
   twice as tall as wide. It takes about 0.3 s for a mature alder and 0.9 to 1.3 s for a mature oak (12 near views and up
   to 5 board views on a 400 by 400 grid, in JavaScript).

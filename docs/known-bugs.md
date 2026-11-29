@@ -1749,10 +1749,17 @@ both registry mirrors and the snapshot fingerprint.
   `textures.alphaCoverage` [false, false, true]. Seen 4 by 4 samples a pixel (alpha as an ordered threshold), partly
   covered pixels inside the near outline far of near: oak seed 1 0.52 binary, 1.41 soft; alder seeds 1 and 2 0.77 and
   0.78 binary, 0.98 and 1.00 soft; fully covered 0.817, 0.556, 0.620 binary and 0.735, 0.504, 0.570 soft against the
-  near 0.769, 0.499, 0.567 (test/broadleaf-lod.test.js, the soft far boards test and its binary guard). Step 2: Scatter
-  draws a ring's alpha as coverage (alpha to coverage on MSAA, a hashed alpha test on one sample and in the shadow and
-  depth passes, Wyman and McGuire 2017), its mips by plain alpha averaging. Step 3: the default flips to soft and the
-  meadow frames are judged at fixed exposure on both backends.
+  near 0.769, 0.499, 0.567 (test/broadleaf-lod.test.js, the soft far boards test and its binary guard). Step 2
+  (landed): Scatter `textures.alphaCoverage` draws a ring's alpha as coverage (alpha to coverage on MSAA, a hashed alpha
+  test on one sample, in captures and in the shadow casters, Wyman and McGuire 2017), the texels only those rings reach
+  box-filtered in the mips (packages/scatter/test/alpha-coverage.test.js). Step 3 (landed): soft is the default. In
+  the meadow frames at EV 3 (tele3 box 460 115 to 645 330) the far alder crown reads luma 0.0610 against its near
+  0.0602 on WebGPU and 0.0611 against 0.0602 on the WebGL2 layer (binary: 0.0543 against 0.0578, 6 percent darker);
+  fully covered pixels 0.279 against 0.312 (binary 0.348 against 0.308); coverage 0.417 against 0.386 as before. Weak
+  spots seen: the far crown now has more partly covered pixels than the near (0.232 against 0.143), a softer, slightly
+  fuzzy edge, and edge-on boards still show light streaks (next item). The CPU far ring measure now views soft boards
+  4 by 4 samples a pixel; the guard of the oak bark baked into the alder's boards no longer leaves the 45 degree bar on
+  seeds 2 and 3 (5.28 of 5.33, 4.85 of 5.21) and is held to a larger change than the far ring as built instead.
 - **Still missing against the best web foliage imposters:** an octahedral imposter (a baked grid of views over the
   hemisphere blended by view direction, with depth and normal maps for parallax and per-texel relighting) changes with
   the view where these boards are fixed and relights per texel where these light by one normal a corner; nothing is

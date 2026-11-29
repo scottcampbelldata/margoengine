@@ -497,6 +497,21 @@ and casting no shadow, opaque half green and shadowing, a (1, 0, 0) normal darke
 `ScatterTiles`; `packages/scatter/test/maps.test.js` (32-byte vertices, mip chains with kept alpha coverage). Missing:
 no measured cost of the three texture reads a pixel on a forest scene (speed phase deferred).
 
+### Section 5 evidence: scatter alpha as coverage and soft far boards (KB-PROCEDURAL-OAKIMPOSTER1, 2026-11-29)
+
+`textures.alphaCoverage` gives a ring a second colour pipeline and a second shadow pipeline: alpha to coverage on a
+multisampled colour pass (the fragment wrapped last, after the contact and pose edits, to return the base alpha), and
+a hashed alpha test (Wyman and McGuire 2017, uv hashed at the pixel's footprint, two scales blended and flattened to
+uniform) on one sample, in captures and in the shadow casters. Mips of the texels only coverage rings reach are plain
+box filters; the cut rings keep the per-block rescale. `broadleafLevels` bakes the far boards' alpha soft by default
+and asks for coverage on the far ring. Evidence: the temperate meadow frames (`BiomeView`, MSAA, TAA, shadows, fixed
+exposure EV 3) compile with 0 WGSL errors on WebGPU and the WebGL2 layer; the far alder crown on tele3 reads luma
+0.0610 against its near 0.0602 on both (binary boards: 0.0543 against 0.0578), its fully covered share 0.279 against
+0.312 (binary 0.348 against 0.308); CPU proofs in `packages/procedural/test/broadleaf-lod.test.js` and
+`packages/scatter/test/alpha-coverage.test.js`. Missing: a browser check that draws one coverage ring on one sample and
+on four (`maps.browser.mjs` covers the cut only); the far crowns now hold more partly covered pixels than the near
+(0.232 against 0.143 on tele3), a softer edge.
+
 ### Section 5 evidence: the flood solver on the GPU, WebGPU and the WebGL2 layer (water/flood push 3, 2026-11-17)
 
 `@margoengine/water/flood` (`packages/water/src/flood.ts`, `flood-shaders.ts`) runs the reference's scheme as one WGSL

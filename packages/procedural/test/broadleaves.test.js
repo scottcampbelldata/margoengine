@@ -206,6 +206,17 @@ test('levels: triangle budgets fall at least threefold a ring, with a bounded wo
   for (let r = 0; r < 3; r++) assert.equal(l.textures.uvs[r].length, (l.canopy[r].positions.length / 3) * 2);
   assert.deepEqual([l.textures.baseColor.width, l.textures.baseColor.height], [512, 1024]);
   assert.equal(l.textures.alphaCutoff, 0.5);
+  // Soft far boards by default, drawn as coverage; binary with softAlpha false (KB-PROCEDURAL-OAKIMPOSTER1).
+  assert.deepEqual(l.textures.alphaCoverage, [false, false, true]);
+  const board = l.textures.baseColor.data.subarray(512 * 512 * 4);
+  let soft = 0;
+  for (let q = 3; q < board.length; q += 4) if (board[q] > 0 && board[q] < 255) soft++;
+  assert.ok(soft > 1000, `${soft} partly covered board texels`);
+  const binary = broadleafLevels('english-oak', { softAlpha: false });
+  assert.equal(binary.textures.alphaCoverage, undefined);
+  assert.ok(
+    binary.textures.baseColor.data.subarray(512 * 512 * 4).every((v, q) => q % 4 !== 3 || v === 0 || v === 255),
+  );
 });
 
 // What a double-sided draw shows of each card from either side, along the card's own face normal: triangles on the
