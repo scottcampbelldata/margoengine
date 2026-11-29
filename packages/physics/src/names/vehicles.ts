@@ -3,6 +3,7 @@
 export * from '../vehicle.js';
 export * from '../vehicle-cues.js';
 export * from '../tyres.js';
+export * from '../magic-formula.js';
 export * from '../drivetrain.js';
 export * from '../tracked.js';
 export * from '../motorcycle.js';

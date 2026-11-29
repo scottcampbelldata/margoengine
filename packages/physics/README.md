@@ -537,6 +537,16 @@ physics.dispose();
 
 `pacejkaTyre({longitudinal, lateral, nominalLoad, loadSensitivity, combined})` is the Magic Formula of Pacejka and Bakker (1992), `F = D sin(C atan(B x - E (B x - atan(B x))))` against the slip ratio and the slip angle with each curve's `B`, `C`, `D` (the peak friction coefficient) and `E`, the peak falling with load, the two forces held in the friction ellipse where they meet; `brushTyre({friction, stiffness, halfLength})` is the brush model (a patch of bristles that stick and then slide, force `mu Fz (1 - (1 - theta s)^3)` along the combined slip, the slip taken over the wheel's surface speed, `kappa / (1 + kappa)`, cornering stiffness `2 c a^2`, 46.8 kN per radian by default, as the Magic Formula's defaults give at 4,000 N). With a tyre each wheel has a spin of its own (`inertia`, kg m squared): `engineForce` and `brake` are then forces at the contact patch, the slip ratio and slip angle come from the spin and the ground speed (`wheel(i).slipRatio`, `slipAngle`, `spin`, `load`), and the force a step gives is the one that agrees with the slip the step leaves. A `Drivetrain` takes the throttle in `setInput({throttle, clutch})` (negative at a standstill selects reverse): its torque curve (`torqueCurve`, `[rpm, N m]` points), `idleRpm`, `redlineRpm`, `engineInertia`, `gears`, `finalDrive`, `efficiency`, an automatic gearbox (`automatic`, `upshiftRpm`, `downshiftRpm`, shifting on the speed the wheels give the engine, and refusing limits that would shift up and straight back down, `shiftTime`) or `gear`, `shiftUp()` and `shiftDown()` by hand, a clutch of `clutchTorque` that holds or slips, and per axle a differential (`'open'`, `'locked'`, `'limitedSlip'` with `preload` and `bias`; `split` is the torque share of its first output) and between two axles a centre one. `antiRollBars` join two wheels and push the more compressed side up by `stiffness` newtons for each metre of difference. A wheel with `cast: 'shape'` (or the vehicle's `wheelCast`) sweeps a cylinder of its `width` and radius along the suspension, so it meets the lip of a slot or a kerb where one ray passes between them.
 
+`magicFormulaTyre({coefficients, nominalLoad, radius, pressure, longitudinalStiffness, lateralStiffness, combined})` is the high-fidelity tier: the Magic Formula 6.1 of Besselink, Schmeitz and Pacejka (2010) with load and pressure dependence, camber, the combined-slip weighting functions, the self-aligning moment, rolling resistance and relaxation lengths. Its coefficients are named and signed as in a TNO tyre property file (`pCx1`, `pKy1`, `qBz1`...), so a published set pastes in; the defaults are not a measured tyre (docs/limits.md "Magic Formula 6.1 tyre"). A vehicle with no `tyre` keeps the fast friction circle of `frictionSlip`, the default.
+
+```ts
+import {magicFormulaTyre} from 'margoengine/physics';
+
+const tyre = magicFormulaTyre({nominalLoad: 4000, radius: 0.31, coefficients: {pDx1: 1.05, pKy1: -15.3}});
+const {longitudinal, lateral, aligningMoment, rollingResistance} = tyre.forces({slipRatio: -0.05, slipAngle: 0.03, load: 4200, camber: 0.01});
+const sigma = tyre.relaxationLength?.({slipRatio: 0, slipAngle: 0, load: 4200}); // metres
+```
+
 Tracked vehicles and motorcycles:
 
 ```ts

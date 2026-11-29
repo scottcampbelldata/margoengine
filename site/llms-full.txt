@@ -16603,6 +16603,24 @@ What the `Vehicle` model holds by choice, not by measurement (stated 2026-11-29,
   no suspension kinematics
   (a wheel moves along one straight line, with no camber or toe gain) and no horse-drawn cart.
 
+### Magic Formula 6.1 tyre (DYN-04)
+
+`magicFormulaTyre` (2026-11-29) evaluates the MF 6.1 equations of Besselink, Schmeitz and Pacejka (2010, appendix): pure and
+combined slip with every load (dfz) and pressure (dpi) term, camber through the explicit camber stiffness, the self-aligning
+moment (trail and residual moment), the rolling resistance moment of equation 16 and the relaxation lengths K / c of
+equations 17 to 20. `vehicle-magic-formula.test.js` checks 315 slip, load and camber cases against the equations written
+out a second time (relative 1e-9), the slope and peak landmarks, the trail at small slip, rolling resistance and the
+relaxation lengths. What it does not do:
+- **The default coefficients are not a measured tyre.** No open, citable MF 6.x set for a real passenger tyre was found
+  (2026-11-29: Pacejka 2012 Appendix 3 and commercial tyre files are paid, and the open theses and papers searched print
+  none). The defaults are the fast tier `pacejkaTyre()`'s curves re-expressed in MF 6.1 terms (the pure longitudinal curve
+  is the same to 1e-12), with uncited camber, combined-slip, trail and relaxation values of a passenger tyre's order; only
+  the rolling resistance exponents (0.85 on load, -0.4 on pressure, Michelin, quoted by the paper) are cited. Every
+  coefficient takes a published set: they are named and signed as in a TNO tyre property file.
+- Left out: turn slip (zeta = 1), the lambda scaling factors (1), the overturning moment Mx, the vertical force and loaded
+  and effective rolling radius equations (the vehicle's suspension gives the load and the wheel radius is fixed), the
+  low-speed damping and the input bounds of equations 27 to 30 (out-of-range slips are evaluated as given).
+
 ### Wheel contact and lane tracking (DYN-04)
 
 The clocked driver tracks authored open or closed lanes with measured traction. It uses one wetness word per vehicle with the documented bank convention. It brakes smoothly before an open lane ends. The current driver routes an individual car and uses the supplied route around obstacles. Road colliders reuse their rendered triangle tessellation. A calibrated soft patch uses a constant footprint and the measured pressure exponent. EARTH-05 owns wear and terrain-volume feedback. The paired road and dynamics fixtures cover the existing tyres, drivetrain, motorcycles and tracks alongside the new road controls and terrain interface. The optional road driving entry measures 12,776 B minified and 5,373 B gzip. The Physics root measures 1,339,661 B minified and 865,782 B gzip. Core and Stage gain zero bytes.

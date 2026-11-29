@@ -1073,6 +1073,149 @@ export interface MagicCurve {
     E: number;
 }
 
+export interface MagicFormulaCoefficients {
+    pCx1: number;
+    pDx1: number;
+    pDx2: number;
+    pDx3: number;
+    pEx1: number;
+    pEx2: number;
+    pEx3: number;
+    pEx4: number;
+    pKx1: number;
+    pKx2: number;
+    pKx3: number;
+    pHx1: number;
+    pHx2: number;
+    pVx1: number;
+    pVx2: number;
+    ppx1: number;
+    ppx2: number;
+    ppx3: number;
+    ppx4: number;
+    rBx1: number;
+    rBx2: number;
+    rBx3: number;
+    rCx1: number;
+    rEx1: number;
+    rEx2: number;
+    rHx1: number;
+    pCy1: number;
+    pDy1: number;
+    pDy2: number;
+    pDy3: number;
+    pEy1: number;
+    pEy2: number;
+    pEy3: number;
+    pEy4: number;
+    pEy5: number;
+    pKy1: number;
+    pKy2: number;
+    pKy3: number;
+    pKy4: number;
+    pKy5: number;
+    pKy6: number;
+    pKy7: number;
+    pHy1: number;
+    pHy2: number;
+    pVy1: number;
+    pVy2: number;
+    pVy3: number;
+    pVy4: number;
+    ppy1: number;
+    ppy2: number;
+    ppy3: number;
+    ppy4: number;
+    ppy5: number;
+    rBy1: number;
+    rBy2: number;
+    rBy3: number;
+    rBy4: number;
+    rCy1: number;
+    rEy1: number;
+    rEy2: number;
+    rHy1: number;
+    rHy2: number;
+    rVy1: number;
+    rVy2: number;
+    rVy3: number;
+    rVy4: number;
+    rVy5: number;
+    rVy6: number;
+    qBz1: number;
+    qBz2: number;
+    qBz3: number;
+    qBz4: number;
+    qBz5: number;
+    qBz9: number;
+    qBz10: number;
+    qCz1: number;
+    qDz1: number;
+    qDz2: number;
+    qDz3: number;
+    qDz4: number;
+    qDz6: number;
+    qDz7: number;
+    qDz8: number;
+    qDz9: number;
+    qDz10: number;
+    qDz11: number;
+    qEz1: number;
+    qEz2: number;
+    qEz3: number;
+    qEz4: number;
+    qEz5: number;
+    qHz1: number;
+    qHz2: number;
+    qHz3: number;
+    qHz4: number;
+    ppz1: number;
+    ppz2: number;
+    ssz1: number;
+    ssz2: number;
+    ssz3: number;
+    ssz4: number;
+    qsy1: number;
+    qsy2: number;
+    qsy3: number;
+    qsy4: number;
+    qsy5: number;
+    qsy6: number;
+    qsy7: number;
+    qsy8: number;
+    pcfx1: number;
+    pcfx2: number;
+    pcfx3: number;
+    pcfy1: number;
+    pcfy2: number;
+    pcfy3: number;
+}
+
+export interface MagicFormulaOptions {
+    coefficients?: Partial<MagicFormulaCoefficients>;
+    nominalLoad?: number;
+    radius?: number;
+    referenceSpeed?: number;
+    nominalPressure?: number;
+    pressure?: number;
+    longitudinalStiffness?: number;
+    lateralStiffness?: number;
+    combined?: boolean;
+}
+
+export interface MagicFormulaOutput {
+    fx: number;
+    fy: number;
+    mz: number;
+    my: number;
+    fx0: number;
+    fy0: number;
+    gxa: number;
+    gyk: number;
+    kx: number;
+    ky: number;
+}
+
 export type MaterialName = keyof typeof densities;
 
 export interface MechanismOptions {
@@ -2188,16 +2331,26 @@ export interface TrackedVehicleOptions {
 export interface TyreForces {
     longitudinal: number;
     lateral: number;
+    aligningMoment?: number;
+    rollingResistance?: number;
 }
 
 export interface TyreModel {
     forces(sample: TyreSample): TyreForces;
+    relaxationLength?(sample: TyreSample): TyreRelaxation;
+}
+
+export interface TyreRelaxation {
+    longitudinal: number;
+    lateral: number;
 }
 
 export interface TyreSample {
     slipRatio: number;
     slipAngle: number;
     load: number;
+    camber?: number;
+    speed?: number;
 }
 
 export interface UniversalJointOptions {
@@ -2534,6 +2687,12 @@ export function geometryPositions(source: ColliderGeometry, scale?: Vec3): Float
 export function interactionGroups(memberships?: number | readonly number[], filter?: number | readonly number[], testMode?: 'and' | 'or'): InteractionGroups;
 
 export function loadKernel({ signal, simd, threads }?: KernelLoadOptions): Promise<void>;
+
+export function magicFormula(options?: MagicFormulaOptions): (sample: TyreSample) => MagicFormulaOutput;
+
+export const magicFormulaDefaults: Readonly<MagicFormulaCoefficients>;
+
+export function magicFormulaTyre(options?: MagicFormulaOptions): TyreModel;
 
 export function meshConnectedComponents(indices: ArrayLike<number>): {
     component: Uint32Array;

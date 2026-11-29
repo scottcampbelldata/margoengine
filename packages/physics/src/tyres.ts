@@ -24,6 +24,10 @@ export interface TyreSample {
   slipAngle: number;
   /** The normal force on the tyre, newtons. */
   load: number;
+  /** Radians: the wheel's lean from the road's normal (inclination angle), signed as the slip angle whose force its camber thrust adds to. Read by `magicFormulaTyre`; default 0. */
+  camber?: number;
+  /** The wheel centre's speed along the rolling direction, metres a second. Read by `magicFormulaTyre` for rolling resistance; default 0. */
+  speed?: number;
 }
 
 /** What a tyre gives: forces in newtons on the car, along the rolling direction and sideways, with the sign of the slip they oppose. */
@@ -31,11 +35,27 @@ export interface TyreForces {
   longitudinal: number;
   /** Positive for a positive slip angle (the vehicle applies it against the slide). */
   lateral: number;
+  /** Newton metres about the road normal, positive for a positive slip angle, where it turns the wheel back toward its travel. */
+  aligningMoment?: number;
+  /** Newton metres about the axle that resist the wheel's rolling (positive opposes it). */
+  rollingResistance?: number;
+}
+
+/** How far a tyre rolls before its force follows a change of slip: the relaxation lengths, metres. */
+export interface TyreRelaxation {
+  longitudinal: number;
+  lateral: number;
 }
 
 /** A tyre model: slips and load in, forces out. */
 export interface TyreModel {
   forces(sample: TyreSample): TyreForces;
+  /**
+   * The relaxation lengths at this sample, metres (Pacejka 2012, section 7.2). With them a vehicle keeps the tread's deflection as
+   * state: the slip the model is given lags the slip of the ground by the distance rolled, and at a standstill the deflection holds
+   * the force, so a braked car stands on a slope. Without it (or with lengths of 0) the slip is the steady one.
+   */
+  relaxationLength?(sample: TyreSample): TyreRelaxation;
 }
 
 /** The four coefficients of a Magic Formula curve: stiffness B, shape C, peak factor D (a friction coefficient) and curvature E. */

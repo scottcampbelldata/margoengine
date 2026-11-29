@@ -286,7 +286,7 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
   approved as the high-fidelity tier behind `tyre`, the 1992 formula staying the fast tier (main's ruling of
   2026-11-29, replacing "beyond parity" above). Point 8 met 2026-11-29: docs/limits.md "Arcade car and vehicle debug
   lines" states the per-kilogram suspension, Rapier's defaults, the steep-normal cap, the uncited tyre defaults and the
-  load-sensitivity floor. Point 6 met 2026-11-29: `vehicle.counts` records a step's casts and tyre calls, 64 cars costing exactly 64 times one in their own islands, and a parked car falls asleep and costs nothing (KB-PHYS-VEHICLESLEEP1 fixed; `vehicle-work.test.js`, docs/limits.md "Vehicle work counts"). Open: 1 (MF 6.x), 2 (no measured data).
+  load-sensitivity floor. Point 6 met 2026-11-29: `vehicle.counts` records a step's casts and tyre calls, 64 cars costing exactly 64 times one in their own islands, and a parked car falls asleep and costs nothing (KB-PHYS-VEHICLESLEEP1 fixed; `vehicle-work.test.js`, docs/limits.md "Vehicle work counts"). Point 1, piece 1 of 2, landed 2026-11-29: `magicFormulaTyre`, the MF 6.1 equations of Besselink, Schmeitz and Pacejka 2010 (pure and combined slip, dfz and dpi, camber, aligning moment, rolling resistance, relaxation lengths), checked against the equations in 315 cases (`vehicle-magic-formula.test.js`); its defaults are uncited (docs/limits.md "Magic Formula 6.1 tyre"). Piece 2, the vehicle's relaxation-length slip state (KB-PHYS-TYRECREEP1), is next. Open: 1 (piece 2), 2 (no measured data).
 
 ### P6. SOFT-01 Cloth
 

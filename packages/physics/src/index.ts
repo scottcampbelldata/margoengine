@@ -72,6 +72,8 @@ export type {
 } from './shapes.js';
 export { Vehicle } from './vehicle.js';
 export { pacejkaTyre, brushTyre } from './tyres.js';
+export { magicFormula, magicFormulaTyre, magicFormulaDefaults } from './magic-formula.js';
+export type { MagicFormulaCoefficients, MagicFormulaOptions, MagicFormulaOutput } from './magic-formula.js';
 export { Drivetrain } from './drivetrain.js';
 export { TrackedVehicle, shearShare } from './tracked.js';
 export { Motorcycle } from './motorcycle.js';
@@ -87,6 +89,7 @@ export type {
   TyreModel,
   TyreSample,
   TyreForces,
+  TyreRelaxation,
   MagicCurve,
   PacejkaOptions,
   BrushOptions,

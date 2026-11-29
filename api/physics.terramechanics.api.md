@@ -2419,16 +2419,26 @@ interface TrackedVehicleOptions {
 interface TyreForces {
     longitudinal: number;
     lateral: number;
+    aligningMoment?: number;
+    rollingResistance?: number;
 }
 
 interface TyreModel {
     forces(sample: TyreSample): TyreForces;
+    relaxationLength?(sample: TyreSample): TyreRelaxation;
+}
+
+interface TyreRelaxation {
+    longitudinal: number;
+    lateral: number;
 }
 
 interface TyreSample {
     slipRatio: number;
     slipAngle: number;
     load: number;
+    camber?: number;
+    speed?: number;
 }
 
 type Vec3 = readonly [number, number, number];
