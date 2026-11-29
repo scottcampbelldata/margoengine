@@ -24,7 +24,7 @@ export class CellMaterial {
     model: CellModel;
     rubber: SoftRubberCurve | null;
     network: SoftMembraneNetwork | null;
-    relaxation: SoftMembraneRelaxation | null;
+    relaxation: SoftMembraneRelaxation | readonly SoftMembraneRelaxation[] | null;
     elasticDampingRatio: number;
     deformationDamping: number | null;
     density: number;

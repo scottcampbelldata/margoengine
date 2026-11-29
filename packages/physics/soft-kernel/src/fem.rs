@@ -147,6 +147,10 @@ pub struct Fem {
     /// A vertex-block cell's relaxing arm (vertex_block.rs): its strength and time, then its overstress Q and the elastic
     /// stress it was last advanced from, both second Piola-Kirchhoff in the rest frame (xx, yy, zz, xy, xz, yz).
     pub relax: [Col<f32>; 14],
+    /// A relaxing cell's further Prony terms beyond its first (vertex_block.rs, `cell_history`), `PRONY_EXTRA` rows per
+    /// cell from cell x `PRONY_EXTRA`: each its strength, its time and its overstress Q (xx, yy, zz, xy, xz, yz). Empty
+    /// until a cell has a second term; a row of strength 0 ends the cell's terms.
+    pub(crate) prony: Col<[f32; 8]>,
     /// Optional elastic chain material (locking stretch, transverse fraction, invariant spread).
     pub(crate) rubber: Col<[f32; 3]>,
     /// Optional orthotropic axes and stiffness in the cell's rest coordinates.
@@ -223,6 +227,7 @@ impl Fem {
             imp: crate::implicit::Implicit::new(),
             vertex_block: crate::vertex_block::VertexBlock::new(),
             relax: [F; 14],
+            prony: Col::new(),
             fiber: Col::new(),
             rubber: Col::new(),
             orthotropy: Col::new(),
@@ -436,6 +441,10 @@ impl World {
         }
         for c in f.relax.iter_mut() {
             c[t] = 0.0;
+        }
+        let extra = crate::vertex_block::PRONY_EXTRA;
+        if let Some(rows) = f.prony.get_mut(t * extra..(t + 1) * extra) {
+            rows.fill([0.0; 8]);
         }
         f.flowed[t] = 0.0;
         f.flow_max[t] = 0.0;

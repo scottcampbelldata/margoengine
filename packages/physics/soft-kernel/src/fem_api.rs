@@ -84,6 +84,20 @@ pub extern "C" fn soft_fem_rubber(cell: u32, lock: f32, transverse: f32, spread:
     world().set_rubber(cell as usize, [lock, transverse, spread]);
 }
 
+/// Sets a cell's Prony term `term` beyond its first (1 for the second) to a strength and a time, keeping its overstress
+/// as the first term's columns do. A strength of 0 ends the cell's terms there.
+#[unsafe(no_mangle)]
+pub extern "C" fn soft_fem_prony(cell: u32, term: u32, strength: f32, time: f32) {
+    world().set_prony(cell as usize, term as usize, strength, time);
+}
+
+/// Contiguous optional Prony rows for the host's snapshots, `PRONY_EXTRA` (vertex_block.rs) per cell.
+#[unsafe(no_mangle)]
+pub extern "C" fn soft_fem_prony_rows() -> u32 {
+    let rows = &mut world().fem.prony;
+    if rows.is_empty() { 0 } else { rows.as_mut_ptr() as usize as u32 }
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn soft_fem_rubber_rows() -> u32 {
     let rows = &mut world().fem.rubber;

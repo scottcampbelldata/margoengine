@@ -95,6 +95,8 @@ interface SoftExports extends WebAssembly.Exports {
   soft_fem_fiber_rows(): number;
   soft_fem_rubber(cell: number, locking: number, transverse: number, spread: number): void;
   soft_fem_rubber_rows(): number;
+  soft_fem_prony(cell: number, term: number, strength: number, time: number): void;
+  soft_fem_prony_rows(): number;
   soft_fem_orthotropy(first: number, count: number, ...words: number[]): void;
   soft_fem_orthotropy_rows(): number;
   soft_fem_orthotropic_failure(first: number, count: number, ...strengths: number[]): void;
@@ -712,6 +714,18 @@ const NO_RUBBER: RubberWords = [0, 0, 0];
 
 /** The cells' relaxing arm: its strength and time, then its overstress and the stress it was advanced from (soft-kernel fem.rs). */
 const CELL_RELAX_COLUMNS = Array.from({ length: 14 }, (_, k) => `rx${k}`);
+/** The Prony terms a cell may hold beyond its first (soft-kernel vertex_block.rs `PRONY_EXTRA`), each 8 words. */
+const PRONY_EXTRA = 15;
+/** A material's Prony terms: the first in the cells' `rx` columns, the rest in the kernel's `soft_fem_prony` rows. */
+function relaxTerms(material: CellMaterial): readonly SoftMembraneRelaxation[] {
+  const arm = material.relaxation;
+  if (!arm) return [];
+  return Array.isArray(arm) ? (arm as readonly SoftMembraneRelaxation[]) : [arm as SoftMembraneRelaxation];
+}
+/** Whether a body's cells have a Prony series past its first term (`soft_fem_prony` rows). */
+function hasPronySeries(body: SoftBody): boolean {
+  return relaxTerms(body.cellMaterial).length > 1 || !!body.cellMaterials?.some((m) => relaxTerms(m).length > 1);
+}
 /** Whether a material needs the isotropic vertex-block solver: a rubber curve, a network or a relaxing arm. */
 const needsVertexBlocks = (material: CellMaterial): boolean =>
   !!(material.rubber || material.network || material.relaxation);
@@ -979,10 +993,13 @@ export class CellMaterial {
    * the cells' shear stress starts at (1 + `strength`) times the elastic one and falls to it as exp(-t / `time`). As in
    * Simo (1987) and Holzapfel (1996) the arm relaxes the isochoric (shape-changing) stress only: the bulk stays elastic,
    * so a change of volume alone loads no arm and a glassy, nearly incompressible rubber is not made stiffer in bulk. It
-   * acts on whichever elastic law the cells have (neo-Hookean, `rubber` or `network`). Null (default) is elastic. Needs
-   * the `'vertex-block'` solver and no plastic flow.
+   * acts on whichever elastic law the cells have (neo-Hookean, `rubber` or `network`). An array of up to 16 terms is a
+   * Prony series (Simo 1987): each term relaxes the same isochoric stress at its own `strength` and `time`, so a fit to a
+   * measured relaxation modulus or a DMA master curve, E(t) = E_inf (1 + sum strength_i exp(-t / time_i)), goes in as it
+   * is; one term, alone or in an array, is the standard linear solid. Null (default) is elastic. Needs the
+   * `'vertex-block'` solver and no plastic flow.
    */
-  relaxation: SoftMembraneRelaxation | null = null;
+  relaxation: SoftMembraneRelaxation | readonly SoftMembraneRelaxation[] | null = null;
   /**
    * Damping of the elastic body as a share of critical for a cell's own shear wave (default 0): the cell's constraints lose
    * 2 x this x the cell's wave frequency (shear modulus over density, over its size) of their speed each second, on top of
@@ -1039,7 +1056,9 @@ export class CellMaterial {
     return Object.assign(new CellMaterial(), this, {
       rubber: this.rubber && { ...this.rubber },
       network: this.network && { ...this.network },
-      relaxation: this.relaxation && { ...this.relaxation },
+      relaxation: Array.isArray(this.relaxation)
+        ? relaxTerms(this).map((term) => ({ ...term }))
+        : this.relaxation && { ...(this.relaxation as SoftMembraneRelaxation) },
     });
   }
   /** @internal The Lame parameters. */
@@ -1076,13 +1095,19 @@ function checkCellMaterial(m: CellMaterial): void {
   ] as const)
     if (!(value >= 0 && Number.isFinite(value))) throw softError(`${label} must be 0 or more.`);
   rubberWords(m);
-  const arm = m.relaxation;
-  if (arm) {
-    if (!(arm.strength > 0 && Number.isFinite(arm.strength) && arm.time > 0 && Number.isFinite(arm.time)))
+  const terms = relaxTerms(m);
+  if (m.relaxation) {
+    if (terms.length === 0 || terms.length > PRONY_EXTRA + 1)
       throw new MargoError(
         'state',
-        `relaxation is {strength, time}: a positive multiple of the cells' stiffness and positive seconds (got ${arm.strength} and ${arm.time}).`,
+        `relaxation is {strength, time} or an array of 1 to ${PRONY_EXTRA + 1} of them (got ${terms.length}); merge terms whose times are close.`,
       );
+    for (const arm of terms)
+      if (!(arm.strength > 0 && Number.isFinite(arm.strength) && arm.time > 0 && Number.isFinite(arm.time)))
+        throw new MargoError(
+          'state',
+          `relaxation is {strength, time}: a positive multiple of the cells' stiffness and positive seconds (got ${arm.strength} and ${arm.time}).`,
+        );
     if (m.model !== 'neo-hookean' || m.yieldStrain !== 0)
       throw new MargoError(
         'state',
@@ -5287,8 +5312,9 @@ export class SoftBodies implements PhysicsAttachment {
       f.creep![t] = m.creep;
       f.tear![t] = m.tearStrain * resistance;
       f.flow_max![t] = m.plasticMax;
-      f.rx0![t] = m.relaxation?.strength ?? 0;
-      f.rx1![t] = m.relaxation?.time ?? 0;
+      const arm = relaxTerms(m)[0];
+      f.rx0![t] = arm?.strength ?? 0;
+      f.rx1![t] = arm?.time ?? 0;
       f.smooth![t] = m.tearSmoothing;
       f.interior![t] = m.interiorStrength;
       // A cell's shear wave crosses it in size / sqrt(mu / density): damping 2 zeta of that frequency.
@@ -5301,6 +5327,24 @@ export class SoftBodies implements PhysicsAttachment {
       flags[t] = (flags[t]! & ~(IMPLICIT_CELL | VERTEX_BLOCK_CELL | PROJECTIVE_CELL)) | mode;
     }
     this.writeRubber(body);
+    this.writeProny(body);
+  }
+
+  private pronyWords(): Float32Array | undefined {
+    const at = this.exports.soft_fem_prony_rows();
+    if (at !== 0 && this.cellTotal > 0)
+      return new Float32Array(this.exports.memory.buffer, at, 8 * PRONY_EXTRA * this.cellTotal);
+  }
+
+  /** Writes the Prony terms past a cell's first (`relaxTerms`) into the kernel's rows, once any cell has one. */
+  private writeProny(body: SoftBody): void {
+    const { first, count } = body.cellRange;
+    if (!hasPronySeries(body) && !this.exports.soft_fem_prony_rows()) return;
+    for (let t = 0; t < count; t++) {
+      const terms = relaxTerms(body.cellMaterials?.[t] ?? body.cellMaterial);
+      for (let k = 1; k <= PRONY_EXTRA; k++)
+        this.exports.soft_fem_prony(first + t, k, terms[k]?.strength ?? 0, terms[k]?.time ?? 0);
+    }
   }
 
   private rubberState(): Float32Array | undefined {
@@ -5645,6 +5689,12 @@ export class SoftBodies implements PhysicsAttachment {
       rubberSaved =
         rubber &&
         keep.map(({ cellRange }) => rubber.slice(3 * cellRange.first, 3 * (cellRange.first + cellRange.count))),
+      prony = this.pronyWords(),
+      pronySaved =
+        prony &&
+        keep.map(({ cellRange }) =>
+          prony.slice(8 * PRONY_EXTRA * cellRange.first, 8 * PRONY_EXTRA * (cellRange.first + cellRange.count)),
+        ),
       orthotropySaved = keep.map((b) => this.cellOrthotropy(b)),
       fractureSaved = keep.map((b) => this.copyOrthotropicFailure(b)),
       bandSaved = keep.map((b) => this.copyCrackBand(b)),
@@ -5876,6 +5926,8 @@ export class SoftBodies implements PhysicsAttachment {
           );
       this.writeOrthotropy(next, orthotropySaved[k]!);
       this.cellTotal += r.count;
+      const pronyBatch = pronySaved?.[k];
+      if (pronyBatch) this.pronyWords()!.set(pronyBatch, 8 * PRONY_EXTRA * next.first);
       const damage = fractureSaved[k];
       if (damage) this.restoreOrthotropicFailure(next.first, damage, 0, r.count);
       else this.writeOrthotropicStrength(next, null);
@@ -5983,6 +6035,8 @@ export class SoftBodies implements PhysicsAttachment {
       out.push(['cell.fiber', fiber]);
     const rubber = this.rubberState();
     if (rubber?.some((value, i) => i % 3 === 0 && value > 0)) out.push(['cell.rubber', rubber]);
+    const prony = this.pronyWords();
+    if (prony && this.bodies.some((b) => b.cellRange.count > 0 && hasPronySeries(b))) out.push(['cell.prony', prony]);
     const orthotropy = this.orthotropyWords();
     if (
       orthotropy &&

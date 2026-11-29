@@ -1817,6 +1817,12 @@ which the kernel follows to float rounding. The arm relaxes the isochoric stress
 bulk stays elastic, so a squeeze of volume alone carries the elastic pressure and a glassy rubber is not stiffened in bulk. Both need `'vertex-block'`; `network` takes no `rubber` curve, plastic flow or tearing,
 and `relaxation` no plastic flow. Both default to null.
 
+`relaxation` also takes an array of up to 16 terms, a Prony series (Simo 1987): each term relaxes the same isochoric
+stress at its own `strength` and `time`, so a cell held at once carries (1 + sum strength_i exp(-t / time_i)) times its
+elastic stress, and a fit to a measured relaxation modulus or DMA master curve goes in as it is, for example
+`relaxation: [{ strength: 4, time: 0.002 }, { strength: 1.5, time: 0.02 }, { strength: 0.6, time: 0.2 }]`. One term,
+alone or in an array, steps bit for bit as the object form.
+
 <!-- example:node -->
 ```js
 import { Physics } from '@margoengine/physics';

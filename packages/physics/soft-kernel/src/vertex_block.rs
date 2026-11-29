@@ -52,6 +52,17 @@ pub(crate) fn fiber_target(image: Vec3, axis: Vec3) -> Vec3 {
 /// Below this J the arm's isochoric frame stops following the volume (J^-2/3 is held at its value here), so the arm of a
 /// crushed or inverted cell stays finite and continuous and the line search can bring the cell back through it.
 const ARM_FLOOR: f64 = 0.1;
+/// How many Prony terms a relaxing cell may hold beyond its first (`fem.prony`): sixteen in all, a term a decade.
+pub const PRONY_EXTRA: usize = 15;
+
+/// A Prony term's strength a and its decay b for a step of h (`cell_relaxing`), or None for no term.
+fn prony_term(strength: f64, time: f64, h: f64) -> Option<[f64; 2]> {
+    if !(strength > 0.0 && time > 0.0) {
+        return None;
+    }
+    let a = exp(-0.5 * h / time);
+    Some([strength * a, a * a])
+}
 
 /// J^-2/3 (held below `ARM_FLOOR`), the scale from C to the isochoric C~, with I1~ and I2~.
 fn isochoric(f: Columns, cof: Columns) -> (f64, f64, f64) {
@@ -93,6 +104,22 @@ impl World {
         let Some([x, y, z, modulus]) = self.fem.fiber.get(t).copied() else { return ([0.0; 3], 0.0) };
         ([x as f64, y as f64, z as f64], modulus as f64)
     }
+    pub fn set_prony(&mut self, cell: usize, term: usize, strength: f32, time: f32) {
+        if term == 0 || term > PRONY_EXTRA || (strength == 0.0 && self.fem.prony.is_empty()) {
+            return;
+        }
+        self.fem.prony.resize(PRONY_EXTRA * self.fem.count.max(cell + 1));
+        let row = &mut self.fem.prony[cell * PRONY_EXTRA + term - 1];
+        row[0] = strength;
+        row[1] = time;
+    }
+
+    /// A cell's further Prony terms (`fem.prony`), up to the first of strength 0.
+    fn prony_rows(&self, t: usize) -> &[[f32; 8]] {
+        let rows = self.fem.prony.get(t * PRONY_EXTRA..(t + 1) * PRONY_EXTRA).unwrap_or(&[]);
+        &rows[..rows.iter().position(|row| row[0] == 0.0).unwrap_or(rows.len())]
+    }
+
     pub fn set_rubber(&mut self, row: usize, config: [f32; 3]) {
         if config[0] == 0.0 && self.fem.rubber.is_empty() {
             return;
@@ -133,19 +160,26 @@ impl World {
     /// b = a^2. The step's energy is psi(C) + strength a psi~ + H : C / 2 with H = b Q_n - strength a S_iso,n known when
     /// the step starts, so its stress is S_e + Q_n+1. Returns strength a and b, or None for a cell with no arm.
     fn cell_relaxing(&self, t: usize, h: f64) -> Option<[f64; 2]> {
-        let (strength, time) = (self.fem.relax[0][t] as f64, self.fem.relax[1][t] as f64);
-        if !(strength > 0.0 && time > 0.0) {
-            return None;
-        }
-        let a = exp(-0.5 * h / time);
-        Some([strength * a, a * a])
+        prony_term(self.fem.relax[0][t] as f64, self.fem.relax[1][t] as f64, h)
     }
 
-    /// The arm's strength a and its H (xx, yy, zz, xy, xz, yz), or None for a cell with no arm.
+    /// The arm's strength a and its H (xx, yy, zz, xy, xz, yz), or None for a cell with no arm. A Prony series
+    /// (Simo 1987, eq. 3.11; Holzapfel 1996) has a term i of strength_i and time_i beside the first, each with its own
+    /// overstress Q_i: as every term relaxes the same S_iso, the step's energy is psi(C) + (sum a_i) psi~ + H : C / 2 with
+    /// H = sum (b_i Q_i,n - a_i S_iso,n), so the solve sees the sums alone. With one term the sums are its own terms.
     fn cell_history(&self, t: usize, h: f64) -> Option<(f64, [f64; 6])> {
         let [arm, keep] = self.cell_relaxing(t, h)?;
         let r = &self.fem.relax;
-        Some((arm, core::array::from_fn(|k| keep * r[2 + k][t] as f64 - arm * r[8 + k][t] as f64)))
+        let mut history: [f64; 6] = core::array::from_fn(|k| keep * r[2 + k][t] as f64 - arm * r[8 + k][t] as f64);
+        let mut total = arm;
+        for row in self.prony_rows(t) {
+            let Some([arm, keep]) = prony_term(row[0] as f64, row[1] as f64, h) else { continue };
+            total += arm;
+            for (k, value) in history.iter_mut().enumerate() {
+                *value += keep * row[2 + k] as f64 - arm * r[8 + k][t] as f64;
+            }
+        }
+        Some((total, history))
     }
 
     /// Brings each relaxing cell's overstress up to the start of this step, from the isochoric stress where the last
@@ -169,6 +203,12 @@ impl World {
             for (k, (a, c)) in COMPONENTS.into_iter().enumerate() {
                 let unit = if a == c { 1.0 } else { 0.0 };
                 let stress = scale * (2.0 * w1 * unit + 2.0 * w2 * (i1 * unit - scale * dot(f[a], f[c]))) - inverse * dot(cof[a], cof[c]);
+                let last = self.fem.relax[8 + k][t] as f64;
+                let rows = self.fem.prony.get_mut(t * PRONY_EXTRA..(t + 1) * PRONY_EXTRA).unwrap_or(&mut []);
+                for row in rows.iter_mut().take_while(|row| row[0] != 0.0) {
+                    let Some([arm, keep]) = prony_term(row[0] as f64, row[1] as f64, h) else { continue };
+                    row[2 + k] = (keep * row[2 + k] as f64 + arm * (stress - last)) as f32;
+                }
                 let r = &mut self.fem.relax;
                 r[2 + k][t] = (keep * r[2 + k][t] as f64 + arm * (stress - r[8 + k][t] as f64)) as f32;
                 r[8 + k][t] = stress as f32;
