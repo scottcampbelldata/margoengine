@@ -395,11 +395,11 @@ lane B.
 is 0.288 against Jung, Chang and Jo's measured 0.333 (bar 12 percent). Cause not traced. Repro and state in
 `docs/known-bugs.md`; not changed outside SEA-08.
 
-### SOFT-05: a tissue's sliding attachment misses its closed form by 1.6 times the rounding bound (KB-SOFT-SLIDEATTACH1, logged by physics lane P, 2026-11-28)
+### SOFT-05: a tissue's sliding attachment misses its closed form (KB-SOFT-SLIDEATTACH1, fixed in 0c76230e1e)
 
-`packages/physics/tests/coupling/tissue.test.js` "sliding attachment" is red on main: the particle ends at 0.5100431
-against the closed form 0.5100446 (1.5e-6 off, bound 16 float32 spacings). Cause traced: the soft world's face air drag acts on the tissue's cell surface;
-the one-line fix is in `packages/physics/src/soft.ts` (SOFT-01, SOFT-04 and SOFT-06's file), set out in `docs/known-bugs.md`.
+The flat-plate pass was using tetrahedral contact surfaces as aerodynamic sheets. It now requires a
+body without tetrahedral cells. The original binary32 rounding bound in the sliding-attachment
+test is unchanged. The test passes and both renderers reproduce the tissue response.
 
 ### SOFT-04: a volumetric rung stops cracking under continued remeshing (KB-SOFT-CRACKRES1, logged by physics lane P, 2026-11-28)
 
@@ -540,7 +540,7 @@ Film solvers are split so both sides finish them at once (Scott, 2026-11-26: "ge
 | DYN-04 | Wheeled vehicles on roads | partial | Claude (laptop), on Scott's order, 2026-11-27 | REOPENED (see [physics-solver-audit.md](physics-solver-audit.md)), landed 18ded2be7c; P5 parity (arcade car, debug lines, coded errors, migration note, example page) landed 2026-11-27 |
 | DYN-05 | Rail vehicle dynamics | physics/rail | Codex | REOPENED (4/8 at 59abbb0f64, points 5–8, [evidence](physics-solver-audit.md#dyn-05-four-point-pass)), prior landing fa79b04868 |
 | SOFT-03 | Hair, fur, mane, tail, feathers, spring bones | native rods, fast guides and physical skin bindings | Codex | REOPENED (4/8 at 2d3a281145, points 5–8, [evidence](physics-solver-audit.md#soft-03-four-point-pass)), prior landing c53e60dc12 |
-| SOFT-05 | Muscle, fat and skin soft tissue | physics/tissue with skeletal pins, sliding planes and passive layers | Codex | BUILDING (codex/physics-soft-05) |
+| SOFT-05 | Muscle, fat and skin soft tissue | physics/tissue pins, stable sliding and live three-layer specimen | Codex | REOPENED (4/8 at 108e57590a, points 5–8, [evidence](physics-solver-audit.md#soft-05-four-point-pass)) |
 | BREAK-01 | Brittle and ductile fracture, destruction | physics/breakable: convex Voronoi fracture into convex rigid pieces, bond graph with anchors, contact and blast damage, debris policy | Claude (laptop), taken over from Gemini on Scott's order, 2026-11-27 | LANDED b63a217ba (P9 of docs/physics-parity-bar.md) |
 | BREAK-02 | Structural collapse and load path | stand-in | Claude | CLAIMED (Fauld film) |
 | BREAK-03 | Ductile crushing: hulls, car bodies, rail cars | physics/crush and live fender cutaway | Codex | REOPENED (4/8 at dcdd72fd18, points 5–8, [evidence](physics-solver-audit.md#break-03-four-point-pass)), prior checkpoint 839a45208b |
