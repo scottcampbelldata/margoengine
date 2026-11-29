@@ -3679,6 +3679,37 @@ Checked: pass 11's items and the two determinism fixes. This list is complete: n
 **To do before it can be VERIFIED:**
 1. **Regression tests for the rest of 5ba4b993a.** Add a seek-equals-continuous test for a ship holding a speed order through `PackIceSolver` floes, and one in a sea, each failing on the code before the fix. This class of bug (a value a step reads from the one before, kept outside world memory) has now slipped through twice in this solver. Either cover each such path of the ship solver with a seek test, or add the class check `check:merge` asks for when a class slips through, for example a seek-equals-continuous run over every ship option the solver takes.
 
+## Pass 16, 2026-11-29 (`main` at 1ca28238c)
+
+### HYDRO-05 dam and levee breach, second check (`@margoengine/physics/breach`, commits f28b37495, fa1c3bfe0, 45220f0d9, 5a43b47e5 and 1ca28238c), owner Claude: REOPENED on two items
+
+This is a complete sweep of the row: pass 8's items, the whole `docs/limits.md` entry line by line, every bound and its data's independence, the sources and notices, and the neighbours on `main` that the Fauld film uses. The list is complete.
+
+**Checked.** `tests/breach.test.js`, `tests/coupling/breach.test.js`, `breach-mud`, `breach-blast` and `breaches`, `tests/granular-entrainment.test.js`, `tests/hydro.test.js`, `tests/runoff.test.js`, and the coupling runoff, hydro and crater tests (the breach touches all of these): 80 tests, 80 pass (on the physics package built from 1ca28238c).
+
+**Pass 8 items.**
+1. **Held-out failures: done.** Big Bay 2004, Taum Sauk 2005 and Lake Delhi 2010 are in neither Wahl's 1998 table nor Froehlich's 1995 sets. Routed through their measured breaches, the peak errs by 0.16 log cycles rms with a mean of +0.03. That is within Wahl's (2004) standard error over √3, and no worse than Froehlich's 2016b and 1995b relations on the same cases.
+2. **The bias: at the state of the art.** On Wahl's thirteen, in-sample to Froehlich, the routed peak runs 1.33 times high with an rms of 0.29, where Froehlich's 2016b relation from the same breaches does 0.34. The hand-set bounds are gone; every bound is a published model's error or Wahl's standard error.
+3. **The erosion tier: rebuilt, one part left open below.** It now follows WinDAM's stages: face wear, headcut advance at the limit of Hanson et al.'s (2001) model, then widening. USDA-ARS test 1 runs 20% low against WinDAM B's 8%, accepted by the lane manager's ruling: the test reservoir's area-height curve, which WinDAM B used, is unpublished. Test 2 holds, as measured.
+4. **Momentum: done.** The outflow enters the flood across the breach's top width with its momentum Q·u (`coupling/breach.test.js`). The flood gains Q·u·dt within 2%, none across the flow.
+5. **The blast: done.**
+   - A breach made with FIRE-05's `explosions`, or EARTH-06's `craters`, is cut, broken or piped by the crater zones (Glasstone and Dolan 1977).
+   - The dug crater is used over the charge's own radius, so the zones match the crater on screen.
+   - `coupling/breach-blast.test.js` checks the four distances, and the blast-broken dam seeks to the same bits.
+
+**Data and notices.** Wahl, Yochum et al., Hendron et al., the Delhi panel, HRPP770 and the USDA-ARS and IMPACT sources are all in `THIRD-PARTY-NOTICES.md`, with what was taken. No third-party code is involved.
+
+**The limits entry, judged.** These match the published breach models' own method, so they are beyond the bar:
+- the level-pool reservoir;
+- the critical-section jet speed;
+- the trapezoidal breach no wider than the crest;
+- the headcut advancing at the stress-based limit, with Temple's energy advance tried and recorded;
+- blast zones from the crater radius, with no ground shock and no slope stability behind the zone.
+
+**To do before it can be VERIFIED:**
+1. **IMPACT field test 1-02 is claimed but not tested.** `docs/limits.md` gives its final width (23.5 m against 21.2), but no test in `tests/breach.test.js` asserts it, and it is not compared with any published model. Add the test, with the width compared against the published predictions of the same field test (HR BREACH and the others in HR Wallingford's HRPP770 and the IMPACT reports). Take the peak from the IMPACT project's own measured hydrograph, the primary source, rather than the three conflicting restatements (390, 340 and 113 m³/s), and compare it the same way.
+2. **Show the predicted-breach check is held out from Froehlich 2008.** The second held-out check predicts the breach with Froehlich's 2008 relation on Big Bay, Taum Sauk, Lake Delhi, Banqiao and Shimantan. The test only states that these cases are absent from Wahl's 1998 table and Froehlich's 1995 sets. State, from Froehlich's 2008 data table, that each is absent from it, and drop any that is present from that check.
+
 ## Catalog gaps found
 
 - **Soft bodies cut or torn into separate bodies.** SOFT-06 (landed in `a82ff99eb`) does not cover this. What exists:
