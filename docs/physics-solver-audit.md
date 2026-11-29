@@ -1188,8 +1188,10 @@ fabric) the eight fabrics' mean miss falls from 3.8 points to 1.2 and the worst 
 a point of its 6 s value at 3 s; the GPU vertex-block tier settles P6 at 24.3 in 2 s; the CPU exact solve reads 29.4 at
 21 by 21 after 3 s. (4) Friction at the table's edge (0.5) was not the cause on any tier. Still open: the CPU vertex-block
 solver creeps on a draped sheet (KB-SOFT-VBDCREEP1; 2026-11-29: its ground dashpot is fixed, so a sheet sent along its threads keeps
-its momentum; a sheet at rest still starts its passes at rest, and the inertial start that cures that lifts a resting sheet
-off its table, so it is not landed), and the XPBD result moves about 5 points between a 31 and a 41 grid
+its momentum, and so is its start at rest, by a line search along the rest of gravity's fall before the sweeps, with the
+particles a contact holds left out, so a sheet let go falls as a point does and one lying on a table stays on it; what is
+left is the sweeps' convergence on the measured threads once the overhang hangs at an angle: 80.5 percent after 6 s at 21
+by 21, with damping and shear ruled out and 16 pieces or 40 sweeps not enough, about 2 agent hours spent on it), and the XPBD result moves about 5 points between a 31 and a 41 grid
 (docs/limits.md, "Cloth drape against measured fabrics"). Seen and not chased: on the exact solve a particle of the settled
 drape still moves at up to 1 m/s at 21 by 21 while the drape coefficient holds within 0.1.
 

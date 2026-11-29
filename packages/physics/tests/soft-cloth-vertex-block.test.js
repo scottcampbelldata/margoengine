@@ -113,3 +113,48 @@ test('a sheet on vertex blocks sent along its threads keeps its momentum: the th
     near(Math.hypot(p[a] - p[b], p[a + 1] - p[b + 1], p[a + 2] - p[b + 2]), 0.02, 2e-6, `thread ${i}`);
   }
 });
+
+// KB-SOFT-VBDCREEP1, its second cause: a sheet let go from rest falls as a point does. The first guess of a piece takes
+// gravity only as far as the particle was last accelerating along it, so a sheet at rest started its passes at rest, and
+// eight sweeps cannot move a sheet as a whole against threads thousands of times stiffer than its inertia over the piece:
+// it fell 0.43 m in half a second. The start's safeguard now also reads the potential with every particle no contact holds
+// moved on to where it would fall to, which stretches nothing in a free fall and is taken whole. The bound is the fall of
+// the integrator itself, g h^2 N (N + 1) / 2 over N pieces of h seconds (semi-implicit Euler; 1.231 m at 8 pieces a step,
+// where g t^2 / 2 is 1.226 m), to the rounding of 240 pieces in single precision: a piece's velocity is the particle's move
+// over it, and a height near 2 m is held to half of 2.4e-7 m, so each piece can put 1.2e-7 / h = 5.7e-5 m/s into the speed
+// and N pieces h * 5.7e-5 * N (N + 1) / 2 = 3.5 mm into the fall if every rounding went one way (it reads 0.6 mm, as the
+// exact solve's sheet does).
+test('a sheet on vertex blocks let go from rest falls as a point does, and stays a sheet', async () => {
+  const physics = new Physics(null, { gravity: [0, -9.81, 0], fixedTimestep: 1 / 60 }),
+    soft = await SoftBodies.attach(physics),
+    cloth = soft.create(
+      SoftBodyDesc.cloth([0, 2, 0], [0.02, 0, 0], [0, -0.02, 0], 9, 9)
+        .setAirDrag(false)
+        .setLinearDamping(0)
+        .setSolver('vertex-block'),
+    ),
+    mass = cloth.masses.reduce((a, b) => a + b, 0),
+    height = () => {
+      const p = cloth.particlePositions(),
+        m = cloth.masses;
+      let sum = 0;
+      for (let i = 0; i < m.length; i++) sum += m[i] * p[3 * i + 1];
+      return sum / mass;
+    },
+    from = height(),
+    pieces = 30 * soft.substeps,
+    h = 1 / 60 / soft.substeps;
+  for (let i = 0; i < 30; i++) physics.step();
+  near(
+    from - height(),
+    (9.81 * h * h * pieces * (pieces + 1)) / 2,
+    3.5e-3,
+    'the fall of the centre of mass in half a second',
+  );
+  const p = cloth.particlePositions();
+  for (let i = 0; i + 1 < 9; i++) {
+    const a = 3 * (i * 9),
+      b = 3 * ((i + 1) * 9);
+    near(Math.hypot(p[a] - p[b], p[a + 1] - p[b + 1], p[a + 2] - p[b + 2]), 0.02, 2e-6, `thread ${i}`);
+  }
+});

@@ -296,8 +296,9 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
   (`tests/gpu-cloth-drape.test.js`, docs/limits.md); its vertex-block tier reads 24.3 and the CPU exact solve 29.4 against
   25.56 on the limpest.
   Score against the eight points, 2026-11-28: 1 met; 2 met on the GPU cloth's two tiers and the CPU exact solve, open on the
-  CPU vertex-block solver, which creeps on a draped sheet (KB-SOFT-VBDCREEP1: its ground dashpot was fixed on 2026-11-29; a sheet at
-  rest still starts its passes at rest and does not get away within a piece); 3 met; 4 open; 5 met (a cloth that starts
+  CPU vertex-block solver, which creeps on a draped sheet (KB-SOFT-VBDCREEP1: its ground dashpot and its start at rest
+  were fixed on 2026-11-29, so a sheet let go falls as a point does; a hanging overhang still comes down at 2 mm/s, the
+  sweeps being too few for the measured threads); 3 met; 4 open; 5 met (a cloth that starts
   inside a collider leaves it at 0.1 m/s, KB-SOFT-STARTPOP1 fixed); 6 met; 7 met but for a target shape on the GPU
   cloth; 8 met. The row stays open.
   Open against the eight points: (4) the GPU cloth's

@@ -16,13 +16,15 @@
 // rate, which no pass can stretch by more than a sliver. A thread held rigid past its strain (`elimit`) is put back within it
 // after the passes (strain limiting, Provot 1995).
 use crate::math::{sqrt, sqrt64};
-use crate::world::{BLOCK, STIFFNESS, TENSION, TORN, World};
+use crate::world::{BLOCK, NONE, SLOTS, STIFFNESS, TENSION, TORN, World};
 
 const NO_EDGE: u32 = u32::MAX;
 /// The fewest sweeps over the blocks a piece takes, whatever the world's passes: a measured fabric's bending couples every
 /// particle along a strip, which one sweep moves a cell at a time; a 10-cell flannel cantilever settles within 0.3 degrees of
 /// the elastica at 8 sweeps a piece and stops 3 degrees short of it at 4 (`tests/soft-bending.test.js`).
 pub const BLOCK_SWEEPS: u32 = 8;
+/// The start candidate of `safeguard_cloth_blocks` at the fitted share of the free move.
+const FITTED: usize = 7;
 
 impl World {
     /// The particles' lists of block edges, rebuilt for the piece, and each block particle's first guess for it; false when no
@@ -110,8 +112,9 @@ impl World {
         out_add_bends(self, out);
     }
 
-    /// The first guess's safeguard: each body's passes start from the point of the segment from where its particles were to
-    /// the first guess (t = 1, 1/2, 1/4, 1/8, 1/16 or 0 of the way) with the least incremental potential. Every block step
+    /// The first guess's safeguard: each body's passes start from the candidate with the least incremental potential, of the
+    /// points t = 1, 1/2, 1/4, 1/8, 1/16 of the way from where its particles were to the first guess,
+    /// the free move (below), and where they were. Every block step
     /// lowers the potential (the backtracking of `solve_cloth_blocks`), so the piece ends no higher than where the particles
     /// were, which the passes alone do not promise: started from the inertial guess, which stretches a stiff measured thread,
     /// a few passes can end above it, and the piece then puts energy into the sheet. With the previous place as a candidate,
@@ -120,24 +123,47 @@ impl World {
     /// variational formulation of viscoplastic constitutive updates", CMAME 171, 1999; Kane, Marsden, Ortiz and West,
     /// "Variational integrators and the Newmark algorithm", IJNME 49, 2000). A 10-cell flannel cantilever at the default
     /// pieces flailed through 13 to 143 degrees without it (KB-SOFT-VBDBEND1).
+    ///
+    /// The free move is what lets a sheet fall along its own threads (KB-SOFT-VBDCREEP1, second cause). The first guess
+    /// takes gravity only as far as the particle was last accelerating along it, so a sheet let go from rest starts its
+    /// passes at rest; the passes then have to move it down as a whole, a particle at a time against threads thousands of
+    /// times stiffer than its inertia over the piece, which eight sweeps do not do; it ends the piece almost where it was,
+    /// so the next first guess is at rest again, and it creeps. The motion the sweeps cannot make is one they need not: the
+    /// rest of gravity's fall taken by every particle at once, from the first guess on to the point each would go to with
+    /// nothing holding it (the inertial point). The safeguard reads the potential along that one direction, at all of it,
+    /// half of it and where a parabola through those and the first guess is least (a line search on one coarse direction
+    /// before the sweeps: the coarse correction of a two-level method, Briggs, Henson and McCormick, "A multigrid
+    /// tutorial", 2nd ed., SIAM 2000, chapter 3, with Nocedal and Wright 2006, section 3.5, for the fitted step). A
+    /// particle a contact holds at its inertial point (`cloth_block_held`) stays out of the move: the passes do not see
+    /// the contacts, so a sheet lying on a table that started at the inertial point started every piece inside the table,
+    /// was pushed up out of it and floated millimetres above the top. Falling freely the whole move stretches nothing
+    /// and has no potential at all, so it is chosen and the fall is exact; over a table's rim the overhang falls and the
+    /// top stays; hanging at rest the move stretches every thread and the first guess is chosen as before. (Chen et al.
+    /// 2024, section 3.6, choose among starts by how the passes then converge; here the potential itself is read.)
     pub(crate) fn safeguard_cloth_blocks(&mut self, h: f32) {
         let n = self.bodies;
-        const TRIES: usize = 6;
-        self.cb_phi.resize((TRIES + 1) * n);
+        const TRIES: usize = 9;
+        self.cb_phi.resize((TRIES + 2) * n);
         self.cb_save.resize(self.particles);
         let mut phi = core::mem::take(&mut self.cb_phi);
         for i in 0..self.particles {
             self.cb_save[i] = [self.x[i], self.y[i], self.z[i]];
         }
-        // t = 1, 1/2, 1/4, ..., 0 of the way from where the particle was to the guess.
+        self.cloth_block_held(h);
         for k in 0..TRIES {
-            let t = if k + 1 == TRIES { 0.0 } else { 1.0 / (1u32 << k) as f32 };
+            if k == FITTED {
+                // The share of the free move that a parabola through the potential at none, half and all of it is least at.
+                for b in 0..n {
+                    let (none, half, all) = (phi[b], phi[(FITTED - 1) * n + b], phi[(FITTED - 2) * n + b]);
+                    let q = 2.0 * (none + all - 2.0 * half);
+                    let p = all - none - q;
+                    phi[(TRIES + 1) * n + b] = if q > 0.0 { (-p / (2.0 * q)).clamp(0.0, 1.0) } else { 0.0 };
+                }
+            }
             for i in 0..self.particles {
                 if self.cb_head[i] != NO_EDGE && self.w[i] > 0.0 {
-                    let g = self.cb_save[i];
-                    self.x[i] = self.px[i] + t * (g[0] - self.px[i]);
-                    self.y[i] = self.py[i] + t * (g[1] - self.py[i]);
-                    self.z[i] = self.pz[i] + t * (g[2] - self.pz[i]);
+                    let share = phi[(TRIES + 1) * n + self.pbody[i] as usize] as f32;
+                    [self.x[i], self.y[i], self.z[i]] = self.cloth_block_start(i, k, h, share);
                 }
             }
             self.cloth_block_potentials(h, &mut phi[k * n..(k + 1) * n]);
@@ -153,15 +179,86 @@ impl World {
         }
         for i in 0..self.particles {
             if self.cb_head[i] != NO_EDGE && self.w[i] > 0.0 {
-                let k = phi[TRIES * n + self.pbody[i] as usize] as usize;
-                let t = if k + 1 == TRIES { 0.0 } else { 1.0 / (1u32 << k) as f32 };
-                let g = self.cb_save[i];
-                self.x[i] = self.px[i] + t * (g[0] - self.px[i]);
-                self.y[i] = self.py[i] + t * (g[1] - self.py[i]);
-                self.z[i] = self.pz[i] + t * (g[2] - self.pz[i]);
+                let b = self.pbody[i] as usize;
+                [self.x[i], self.y[i], self.z[i]] = self.cloth_block_start(i, phi[TRIES * n + b] as usize, h, phi[(TRIES + 1) * n + b] as f32);
             }
         }
         self.cb_phi = phi;
+    }
+
+    /// Particle `i`'s place at start candidate `k` of `safeguard_cloth_blocks`: 0 to 4 are 1, 1/2, 1/4, 1/8, 1/16 of the way
+    /// from where it was to the first guess (kept in `cb_save`); 5, 6 and 7 (`FITTED`) are the first guess moved all, half
+    /// and `share` of the way on to the inertial point, for a particle no contact holds; and 8 is where it was.
+    fn cloth_block_start(&self, i: usize, k: usize, h: f32, share: f32) -> [f32; 3] {
+        let was = [self.px[i], self.py[i], self.pz[i]];
+        let guess = self.cb_save[i];
+        if k < 5 {
+            let t = 1.0 / (1u32 << k) as f32;
+            return [was[0] + t * (guess[0] - was[0]), was[1] + t * (guess[1] - was[1]), was[2] + t * (guess[2] - was[2])];
+        }
+        if k > FITTED {
+            return was;
+        }
+        if self.cb_held[i] != 0 {
+            return guess;
+        }
+        let t = [1.0, 0.5, share][k - 5];
+        let free = [was[0] + h * self.vx[i], was[1] + h * self.vy[i], was[2] + h * self.vz[i]];
+        [guess[0] + t * (free[0] - guess[0]), guess[1] + t * (free[1] - guess[1]), guess[2] + t * (free[2] - guess[2])]
+    }
+
+    /// Marks in `cb_held` each block particle a contact holds at its inertial point: one that would be inside a plane it
+    /// holds there, or a corner of a triangle whose contact point would be inside its body, the bodies carried to the
+    /// piece's end as `apply_contacts` will meet them. Leaves the particles at their inertial points.
+    fn cloth_block_held(&mut self, h: f32) {
+        self.cb_held.resize(self.particles);
+        for i in 0..self.particles {
+            self.cb_held[i] = 0;
+            if self.cb_head[i] != NO_EDGE && self.w[i] > 0.0 {
+                self.x[i] = self.px[i] + h * self.vx[i];
+                self.y[i] = self.py[i] + h * self.vy[i];
+                self.z[i] = self.pz[i] + h * self.vz[i];
+            }
+        }
+        // `rigid_begin` counts this piece after the first guess is made.
+        let tau = h * (self.pieces + 1) as f32;
+        let at = |world: &World, c: usize| {
+            let carried = [world.mx[c] + world.lvx[c] * h, world.my[c] + world.lvy[c] * h, world.mz[c] + world.lvz[c] * h];
+            let dm = [world.dmx[c], world.dmy[c], world.dmz[c]];
+            let turn = [world.tqx[c], world.tqy[c], world.tqz[c], world.tqw[c]];
+            (carried, world.spun(c, h), dm, turn)
+        };
+        for i in 0..self.particles {
+            if self.cb_head[i] == NO_EDGE || !(self.w[i] > 0.0) {
+                continue;
+            }
+            for s in 0..SLOTS {
+                let k = i * SLOTS + s;
+                if self.kc[k] == NONE {
+                    continue;
+                }
+                let c = (self.kc[k] - 1) as usize;
+                let (carried, spin, dm, turn) = at(self, c);
+                let (_, _, gap) = self.meet(k, c, tau, carried, spin, dm, turn, [self.x[i], self.y[i], self.z[i]]);
+                if gap < self.radius[i] {
+                    self.cb_held[i] = 1;
+                }
+            }
+        }
+        for f in 0..self.faces {
+            if self.fc_row[f] == NONE {
+                continue;
+            }
+            let c = (self.fc_row[f] - 1) as usize;
+            let (carried, spin, dm, turn) = at(self, c);
+            if let Some((corners, _, _, _, gap)) = self.face_meet(f, c, tau, carried, spin, dm, turn) {
+                if gap < self.fc_r[f] {
+                    for i in corners {
+                        self.cb_held[i] = 1;
+                    }
+                }
+            }
+        }
     }
 
     /// An edge's stiffness (N/m) and stiffness-proportional damping (s) for the block solve.

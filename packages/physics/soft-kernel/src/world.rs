@@ -319,6 +319,8 @@ pub struct World {
     /// Scratch of the first guess's safeguard (cloth_block.rs): each body's potential at the guess and where it was, and the guess.
     pub cb_phi: Col<f64>,
     pub cb_save: Col<[f32; 3]>,
+    /// Scratch of the safeguard: 1 for a particle a contact holds at the point it would fall to (cloth_block.rs).
+    pub cb_held: Col<u8>,
     /// A block-solved particle's velocity at the start of the last piece, before gravity (cloth_block.rs): its acceleration
     /// decides how much of gravity the next piece's first guess takes.
     /// Each particle's acceleration from the forces put on it for the step (`addForce`, `addParticleForce`), in m/s^2: taken

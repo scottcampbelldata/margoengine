@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22374881,
+  "total": 22379741,
   "history": [
     {
       "date": "2026-10-24",
@@ -16560,6 +16560,12 @@
       "commit": "pending",
       "reason": "BREAK-04: BallisticsSolver, the flight as a framework solver (the shots field, ATMO-01's wind read from the boundary layer's samples, the gun hand-off, drag on tracked CCD kernel bodies through bodyImpulses). A split into an entry of its own would make every world that flies shots import two entries for one law",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "soft01-free-move",
+      "reason": "@margoengine/physics/soft lazy soft body kernel 132,951 to 134,432 B gzip (+1,481 B by the blob's own gzip growth; the after measured on this tree with the gate's bundleSplit), ceiling 133,605 to 138,465 B (measured plus 3 percent); the joined entry measures 205,005 B under its 205,808. KB-SOFT-VBDCREEP1, second cause: the vertex-block cloth's start reads the potential along the rest of gravity's fall (three more candidates and a fitted step) and marks the particles a contact holds, so a sheet let go falls as a point does and one on a table stays on it. The bytes are the fix itself inside the one lazy kernel; a split would be a second Wasm for one solver's start. Core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17497,7 +17503,7 @@
     "@margoengine/physics/snowpack": 8474,
     "@margoengine/physics/soft": 205808,
     "@margoengine/physics/soft base (without soft body kernel (deflated Wasm blueprint and its column table))": 70429,
-    "@margoengine/physics/soft lazy soft body kernel (deflated Wasm blueprint and its column table)": 133605,
+    "@margoengine/physics/soft lazy soft body kernel (deflated Wasm blueprint and its column table)": 138465,
     "@margoengine/physics/solid-exposure": 2760,
     "@margoengine/physics/strands": 9457,
     "@margoengine/physics/surf": 12869,

@@ -4352,36 +4352,45 @@ checks the retained stations of a sheer hull and exact agreement of the native a
 
 ### Open 2026-11-28: a draped sheet creeps on the CPU cloth's vertex-block solver (KB-SOFT-VBDCREEP1, physics soft)
 
-- **Repro (2026-11-29, after the first fix):** the round specimen of `packages/physics/tests/soft-cloth-cut.test.js` (fabric
-  P6, 13 by 13, cut round) as a CPU cloth with `setSolver('vertex-block')` on a fixed `cylinder` of radius 0.09 m: its
-  lowest particle is 32.6 mm under the table top after 0.5 s, 36.3 mm after 1.5 s and 41.9 mm after 4 s. The exact solve
-  hangs the same specimen 59.8 mm down within 0.5 s. A 9 by 9 sheet let go on edge from rest falls 0.43 m in half a second,
-  where a point falls 1.231 m. Before the first fix the 31 by 31 specimen read a drape coefficient of 94.4 percent after
-  1.33 s (measured: 25.56) and the sheet on edge fell 3.3 mm.
+- **Repro (2026-11-29, after the first two fixes):** the round specimen of `packages/physics/tests/soft-cloth-cut.test.js`
+  (fabric P6, cut round, 21 by 21) as a CPU cloth with `setSolver('vertex-block')` on a fixed `cylinder` of radius 0.09 m
+  reads a drape coefficient of 90.9 percent after 1 s, 85.2 after 3 s, 80.5 after 6 s and 77.7 after 8 s (measured: 25.56;
+  the exact solve reads 29.4 after 3 s). Its overhang falls freely for the first 27 mm and then comes down at about 2 mm/s.
+  Before the first fix the 31 by 31 specimen read 94.4 percent after 1.33 s, and a 9 by 9 sheet let go on edge fell 3.3 mm
+  in half a second.
 - **First cause, fixed 2026-11-29 (`soft-kernel/src/cloth_block.rs`):** the threads' damping was taken on each particle's own
   move over the piece ((k_d / h) H_e times the particle's move): a dashpot to the ground of 2 zeta sqrt(k m) a thread,
   which braked any motion along a thread. It is now taken on the move against the thread's other end, which damps the rate
   of stretch and leaves a rigid motion alone. Regression: `packages/physics/tests/soft-cloth-vertex-block.test.js`, "sent
   along its threads keeps its momentum" (a sheet given 1 m/s along its warp in no gravity went 37 mm in half a second, and
   now goes 0.5 m).
-- **Second cause, found, not fixed:** a sheet that starts a piece at rest starts its passes at rest (the first guess takes
-  gravity only as far as the particle was last accelerating along it), and eight sweeps cannot move a sheet as a whole
-  against threads 2,300 times stiffer than its inertia over the piece (5,246 N/m on a particle of 1e-5 kg at the default 8
-  pieces, against 160 on the GPU cloth's 30 substeps), so the piece ends almost where it began and the next first guess is
-  at rest again. The start's safeguard picks one point for the whole body on the segment from where it was to that guess.
-- **Tried:** (1) the inertial point (all of gravity taken) as one more candidate of the safeguard. Free fall on edge is then
-  exact (1.2308 m), the 13 by 13 specimen hangs 59.5 mm down after 1.5 s and the 21 by 21 one reads 84.3 percent after 1 s,
-  44.4 after 3 s and 26.5 after 6 s. But a sheet resting on a table then starts every piece a step of gravity inside the
-  table, and is lifted off it by its triangles' contacts: the middle of the 13 by 13 specimen rose from 2 mm to 6 mm in 4 s
-  (the exact solve keeps it at 2.0), which fails "the middle lies on the table" of `soft-cloth-cut.test.js`. Not landed; the
-  variant is kept at the lane's handoff. (2) The inertial point with its springs relaxed by two passes of compliant distance
-  projection as a candidate: no gain (84.5 percent after 1 s against 83.7). (3) 40 passes a piece in place of 8: 65.1
-  percent after 1 s.
-- **Next:** make the inertial candidate safe for a body in contact (take a particle's start no deeper into a surface than it
-  was, from the planes the host found; or find why `apply_faces` leaves a triangle's corners above the surface when all
-  three start a little inside it), or the paper's Chebyshev acceleration of the sweeps (Chen et al. 2024) with the body's
-  potential checked after each accelerated sweep so the energy bound of KB-SOFT-VBDBEND1 holds. Until then drape on the
-  exact solve or on the GPU cloth; the CPU vertex-block drape reading is not a test.
+- **Second cause, fixed 2026-11-29 (`soft-kernel/src/cloth_block.rs`, `safeguard_cloth_blocks`):** a sheet that starts a
+  piece at rest started its passes at rest (the first guess takes gravity only as far as the particle was last accelerating
+  along it), and eight sweeps cannot move a sheet as a whole against threads 2,300 times stiffer than its inertia over the
+  piece, so the piece ended almost where it began and the next first guess was at rest again: a sheet let go on edge fell
+  0.43 m in half a second, where a point falls 1.231 m. The start's safeguard now also reads the body's potential along
+  one more direction, the rest of gravity's fall taken by every particle at once (from the first guess on to the inertial
+  point), at all of it, half of it and where a parabola through those is least, and starts the passes from the least. A
+  particle a contact holds at its inertial point (a plane it holds, or a triangle's contact it is a corner of) stays out
+  of that move, so a sheet lying on a table does not start each piece inside it: with every particle moved (the first
+  attempt) the middle of the specimen rose from 2 mm to 6 mm in 4 s. Regression: `soft-cloth-vertex-block.test.js`, "let
+  go from rest falls as a point does" (1.2308 m, as the exact solve's sheet); `soft-cloth-cut.test.js` keeps the middle on
+  the table.
+- **Third cause, open:** once the overhang hangs at an angle, the sweeps are too few for the measured threads. Coming down
+  further turns the overhang about the table's rim and folds it, which moves each particle along an arc; a move straight
+  down then stretches the radial threads to first order, the potential rises along it, and the safeguard rightly refuses
+  it (starting every piece from the inertial point regardless gains energy: 3.9 m/s after 1 s). What is left is the
+  convergence of the Gauss-Seidel sweeps themselves on threads with h^2 k / m = 2,300 (5,246 N/m on a particle of 1e-5 kg
+  at the default 8 pieces, against 160 on the GPU cloth's 30 substeps).
+- **Ruled out, measured on the 21 by 21 specimen (percent after 1 s and 2 s; 90.9 and 87.4 as landed):** the threads' and
+  the shear's damping (none: 91.9, 89.6); the shear's stiffness (a tenth: 85.8, 83.8). **Helps, not enough:** 16 pieces a
+  step (73.3, 66.8); 40 sweeps a piece (65.1 after 1 s). The inertial point with its springs relaxed by two passes of
+  compliant distance projection as a start: no gain.
+- **Next:** a solve of the threads that converges whatever their stiffness inside the block tier: the kernel's exact
+  thread solve (`rigid.rs`) for the stretch with the blocks for bending and shear, or the paper's Chebyshev acceleration of
+  the sweeps (Chen et al. 2024, section 3.8) with the body's potential checked after each accelerated sweep so the energy
+  bound of KB-SOFT-VBDBEND1 holds. Until then drape on the exact solve or on the GPU cloth; the CPU vertex-block drape
+  reading is not a test.
 
 ### Fixed 2026-11-28: a cloth that starts inside a collider is thrown off it (KB-SOFT-STARTPOP1, physics soft)
 
