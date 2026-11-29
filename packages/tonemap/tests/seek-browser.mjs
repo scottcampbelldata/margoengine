@@ -6,10 +6,14 @@
 // Fixture: a flat HDR source whose luminance film code sets per step, 0.05 x 2^(2.2 sin(step / 40)). A runs n + 1
 // frames; B is fresh, seeks (n - P) / fps and draws P + 1 frames; B's first frame must snap to log2(0.18 / L).
 import assert from 'node:assert/strict';
-import { launchBrowser } from '../../../scripts/lib/browser.mjs';
+import { launchBrowser, resolveBrowser } from '../../../scripts/lib/browser.mjs';
 import { postBrowser } from '../../post/test/post-browser.mjs';
 
 const P = 120;
+// Each frame waits for its GPU work. Firefox 161 settles onSubmittedWorkDone and mapAsync only on its 100 ms queue poll
+// (measured 100.3 ms a wait; Chromium 0.2 ms; KB-FF-POLL1), so the 2,644 frames of both runs took 307 s there,
+// where Chromium takes 43 s in all (one loaded workstation): the shipped Firefox gets 420 s, every other route 120 s.
+const seconds = resolveBrowser().name === 'firefox-native' ? 420 : 120;
 await postBrowser(
   'tonemap-seek',
   5419,
@@ -137,4 +141,5 @@ await postBrowser(
       );
     }
   },
+  { seconds },
 );
