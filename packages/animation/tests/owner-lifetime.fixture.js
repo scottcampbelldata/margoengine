@@ -1,3 +1,7 @@
+// check:owners runs the entries in leaves of eight (104 cases). DeformedPoints and MorphedCrowd (2026-11-26) took the
+// fixture to 20 entries, 260 cases, past the 208 a leaf may run; at 208 cases one leaf took 69 s on the WebGL2 layer
+// of a busy workstation (2026-11-10), so a leaf of eight stays well inside the leaf's 180 s limit.
+export const leafCases = 104;
 import { Engine, TransformStore } from '../../core/dist/extension.js';
 import { optionalGPU } from '../../../tests/support/optional-gpu.js';
 import { GLTFAsset, PBRModel } from '../../gltf/dist/pbr.js';

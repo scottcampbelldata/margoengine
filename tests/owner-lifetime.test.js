@@ -483,8 +483,10 @@ test('water runs check:owners in leaves of eight entries, not one leaf per entry
 // idle and passed it under load on 2026-11-13.
 // post gained HeatHaze with KB-FLAME-HEATHAZE1 (32 entries); environment gained SHLight in 882c56a49 (20 entries).
 // post gained ASCII in 12d7c41c57 and Ramp, Grid, DepthView and TextureOverlay in 7efaf14455 (37 entries).
+// post gained rt-gi, TrailTexture, RenderGraph, mesh-blend, the spatial upscaler and ImageFilterGraph on 2026-11-26
+// (53afd43895 to 5fc4565b57, 48 entries).
 for (const [name, count, sample] of [
-  ['post', 37, 'PostStack.attach'],
+  ['post', 48, 'PostStack.attach'],
   ['culling', 30, 'WebGL2Culling.attach'],
   ['environment', 20, 'LightProbes'],
 ])
@@ -496,9 +498,10 @@ for (const [name, count, sample] of [
     assert.ok(leaves.flat().includes(sample));
   });
 
-// A fixture that runs in one leaf runs all its cases inside the leaf's 180 s limit. The largest one-leaf fixtures today,
-// animation and splats, hold 208 cases (animation: 69 s on the WebGL2 layer of a busy workstation); environment's 247
-// took 137 s on an idle Radeon 680M and passed the limit under load, so a larger fixture runs one leaf per entry.
+// A fixture that runs in one leaf runs all its cases inside the leaf's 180 s limit. animation held 208 cases in one leaf
+// (69 s on the WebGL2 layer of a busy workstation) until its 20 entries (260 cases) moved it to leaves of eight;
+// environment's 247 took 137 s on an idle Radeon 680M and passed the limit under load, so a larger fixture runs
+// several leaves.
 test('no fixture runs more than 208 owner cases in one browser leaf', async () => {
   const perEntry = ['default', 'secondary'].flatMap((target) =>
     lifecycleCases.filter((mode) => !(target === 'default' && mode === 'scene')),
