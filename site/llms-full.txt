@@ -1359,7 +1359,7 @@ console.log(meshes.length);
 ## No bundler: an import map from a CDN
 
 Every entry is a plain ES module, so a page can load Margo straight from a CDN with an import map.
-`margoengine/dist/importmap.json` maps every `margoengine` and `@margoengine/*` entry (3,553 of them) to jsDelivr;
+`margoengine/dist/importmap.json` maps every `margoengine` and `@margoengine/*` entry (3,555 of them) to jsDelivr;
 copy it into the page, or only the lines your imports reach:
 
 ```html
@@ -17739,6 +17739,32 @@ The 375 m spacing is for the display grid. The GOES product has coarser
 observational resolution. The optional entry is 2,396 B gzip under a 2,652 B
 ceiling. Both native assets are 906 B raw and 585 B gzip. Core and Stage gain
 zero bytes.
+
+## Ballistics (BREAK-04, `@margoengine/physics/ballistics`)
+
+What the flight is: a point mass under gravity, drag by a Mach-number table on the frontal area, the standard
+atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-order Runge-Kutta.
+
+- **Round shot falls short of the measured table.** Against the US Ordnance Manual's table of fire for the light
+  12-pounder (1 to 5 degrees, 620 to 1,680 yd) the flight gives 567, 860, 1,090, 1,279 and 1,440 yd: short by 2 to
+  14 percent, a root-mean-square miss of 122 yd where the table's own scatter is 56 yd. `SPHERE_DRAG` is fitted to
+  small spheres; a cannon's shot flies past the critical Reynolds number, where subsonic drag is lower (Miller and
+  Bailey 1979). The shot's weight, size and muzzle velocity (12.3 lb, 4.52 in., 1,440 ft/s) are the usually quoted
+  figures, not given by the table. Until the round shot's own law lands, `formFactor` is the correction.
+- **No spin.** There is no spin drift, Magnus force, yaw of repose or lift: a rifled shell's drift is not there, and
+  a ball's swerve from spin is not there.
+- **No standard bullet tables yet.** G1 and G7 are not shipped; pass your own table to `dragLaw`.
+- **Drag does not depend on the Reynolds number**, only on the Mach number.
+- **Gravity is one vector.** It does not weaken with height or curve with the Earth, so a flight of tens of
+  kilometres is a flat-Earth one. The Coriolis term is the only effect of the Earth's turning.
+- **Dry air.** Humidity does not change the density or the speed of sound.
+- **The ground is a height function**, found to a double's grain inside the last step. A ridge thinner than one
+  step's travel between two steps above the ground is passed over; use a smaller `dt` over broken ground.
+- **Ranges:** a shot of at least 1 kg per square metre of form factor times diameter squared; altitude -2,000 to
+  80,000 m; `dt` 1e-5 to 0.1 s; a flight of 600 s at most; a step is cut into at most 1,024 parts.
+- **Not built yet:** the framework solver and its fields (the wind field of ATMO-01, the hand-off from a gun and to
+  a rigid body), the Rust kernel for batches, the firing solution, the debug view and the example page.
+- **Size:** the entry is 2,660 B gzip. Core and Stage gain zero bytes.
 
 === Known bugs and unverified features (docs/known-bugs.md) ===
 
@@ -43006,6 +43032,19 @@ The [S3 rigid-sail diagnostic](limits.md#aero-02-measured-cambered-sail-polar) s
 ### HYDRO-01 measured dam-break phase and level errors
 
 The [MARIN comparison](limits.md#hydro-01-native-stages-and-marin-dam-break-comparison) holds back H2 and H4 and preserves the original clock. Refining from about 40 to 20 mm leaves the hydrostatic water-level and timing differences open. The initial gate motion is unreported and the depth-averaged obstacle model omits air entrainment and vertical flow. No fitted correction enters the depth or clock. Original flood film bindings and the broader urban-flood benchmarks remain open.
+
+### KB-BREAK04-ROUNDSHOT round shot flies 2 to 14 percent short of the measured table
+
+- **Repro:** `fly(flightModel({ mass: 5.579, diameter: 0.1148 }), [0, 1.1, 0], [v cos a, v sin a, 0])` with v 438.9 m/s
+  (1,440 ft/s) and a from 1 to 5 degrees gives 567, 860, 1,090, 1,279 and 1,440 yd; the US Ordnance Manual's table of
+  fire for the light 12-pounder gives 620, 875, 1,200, 1,325 and 1,680 yd
+  (`packages/physics/tests/ballistics.test.js`, the 12-pounder test, which holds the miss where it is).
+- **Cause:** `SPHERE_DRAG` is Carter et al.'s fit to ballistic-range firings of small spheres. A 12-pounder's shot
+  flies at a Reynolds number near 3 million, past the drag crisis, where a sphere's subsonic drag is well below 0.42
+  (Miller and Bailey, J. Fluid Mech. 93, 1979; Bashforth's chronograph firings). The law has no Reynolds number in it.
+  The muzzle velocity is also a quoted figure, not one given with the table.
+- **Fix:** a round-shot drag law from Miller and Bailey's curve or Bashforth's tables for spherical shot, held out
+  against this table. Neither source could be read on 2026-11-28 (a paywall, and the archive refused the request).
 
 === Using Margo with AI tools (docs/ai-tools.md) ===
 

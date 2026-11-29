@@ -172,6 +172,7 @@ interface SolverHost {
     free(region: Region): void;
     bodyRows(atLeast?: number): number;
     port(field: string): Port | undefined;
+    publishedPort?(field: string): Port | undefined;
 }
 
 interface StepContext {
