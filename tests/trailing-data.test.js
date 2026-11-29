@@ -51,3 +51,26 @@ test('the probe matches what this runtime does', async (t) => {
   t.diagnostic(`Node ${process.version} accepts trailing data for: ${accepted.join(', ') || 'none'}`);
   assert.throws(() => acceptsTrailingData('brotli'), TypeError);
 });
+
+// KB5076: Firefox reports a page error when a Response's body stream fails, even though the arrayBuffer() rejection is
+// caught, and the probe makes a stream fail on purpose on every runtime that follows the standard: each FBX load in
+// Firefox raised "Unexpected input after the end of stream" as an uncaught page error. The helper reads the stream
+// with a reader, whose failure is only the rejection it catches.
+test('the trailing-data probe reads with a stream reader, never through a Response (KB5076)', async (t) => {
+  const real = globalThis.Response;
+  let wrapped = 0;
+  globalThis.Response = class extends real {
+    constructor(...args) {
+      super(...args);
+      wrapped++;
+    }
+  };
+  t.after(() => (globalThis.Response = real));
+  const fresh = await import(`../packages/shared/trailing-data.js?no-response=${Date.now()}`);
+  for (const [format, compress] of Object.entries(FORMATS)) {
+    const stream = compress(Buffer.from('margo'));
+    assert.equal(await fresh.hasTrailingData(stream, format), false, `${format} without trailing data`);
+    assert.equal(typeof (await fresh.acceptsTrailingData(format)), 'boolean');
+  }
+  assert.equal(wrapped, 0, 'no Response wraps a stream the probe makes fail');
+});

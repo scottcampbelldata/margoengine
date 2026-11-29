@@ -15,9 +15,12 @@ const EMPTY = {
 };
 const lenient = new Map();
 
+// Read with a stream reader, never through a Response: Firefox reports a page error when a Response's body stream
+// fails, even though arrayBuffer()'s rejection is caught, and the probe below fails a stream on purpose (KB5076).
 async function decodes(bytes, format) {
+  const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream(format)).getReader();
   try {
-    await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream(format))).arrayBuffer();
+    while (!(await reader.read()).done);
     return true;
   } catch {
     return false;
