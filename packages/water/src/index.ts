@@ -2602,7 +2602,13 @@ export class Water implements EnginePlugin {
       });
       for (const state of this.views.values()) state.captureGroups.clear();
     }
-    c.device.queue.writeBuffer(this.captureUniform, 0, values as Float32Array<ArrayBuffer>, 0, SEA_AT + 4 + 4 * values[SEA_AT]!);
+    c.device.queue.writeBuffer(
+      this.captureUniform,
+      0,
+      values as Float32Array<ArrayBuffer>,
+      0,
+      SEA_AT + 4 + 4 * values[SEA_AT]!,
+    );
     // The capture fragment ends before the fog mix, so its layout has no fog binding (resource 8).
     let groups = view.captureGroups.get(pipeline);
     if (!groups)
@@ -2614,7 +2620,10 @@ export class Water implements EnginePlugin {
             entries: [
               ...resources
                 .slice(0, 8)
-                .map((resource, binding) => ({ binding, resource: binding === 0 ? { buffer: this.captureUniform! } : resource })),
+                .map((resource, binding) => ({
+                  binding,
+                  resource: binding === 0 ? { buffer: this.captureUniform! } : resource,
+                })),
               ...this.effectBindings,
             ],
           }),
