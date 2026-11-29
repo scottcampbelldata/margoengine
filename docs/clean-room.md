@@ -22639,7 +22639,13 @@ packages); no engine source or companion code was read.
   lobe as a second specular lobe: Donner and Jensen, "Light Diffusion in Multi-Layered Translucent Materials", SIGGRAPH
   2005.
 
-Margo's own: the radial lid sheet (u round the fissure, v outward) with its margin strip, the lid margin as a function
+- Relief on deforming skin and without seams: the cotangent frame from screen derivatives (C. Schuler, "Normal
+  Mapping without Precomputed Tangents", ShaderX5, 2006; M. Mikkelsen, "Bump Mapping Unparametrized Surfaces on the
+  GPU", JGGGT 15(1), 2010), used unnormalised as the rest coordinates' gradient; triplanar blending by the normal's
+  powers (R. Geiss and M. Thompson, "Cascades", GPU Gems 3 chapter 1, 2007).
+
+Margo's own: the sclera drawn by `eye()` in the eye's turned frame with its seam derivatives taken from u or u + 0.5,
+the radial lid sheet (u round the fissure, v outward) with its margin strip, the lid margin as a function
 of blink, gaze and yaw fitted to parabolas for `eye()`'s lid shadow, the hair roots bound to their nearest skin vertex,
 the hash value noise, the skin maps baked in millimetres of the rest face with slopes scaled by resolution, and the
 world-space dermal relief on the plane of the surface's nearest axis.

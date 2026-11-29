@@ -29,6 +29,9 @@ export interface EyeOptions {
     irisMapPupil?: number;
     irisMapRadius?: number;
     irisColor?: readonly [number, number, number];
+    scleraMap?: Texture;
+    scleraNormalMap?: Texture;
+    scleraNormalScale?: number;
     pupil?: number;
     irisRadius?: number;
     depth?: number;

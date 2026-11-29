@@ -13457,13 +13457,12 @@ holds, is not modelled and would keep more of that contrast (Smolander and Stenb
 
 ## An eye in close-up (`@margoengine/humans/eye-region`, `scleraTexture`, `skin()` `micro`, 2026-11-29)
 
-- `skin({micro})` lays its relief out in world position, on the plane of the surface's nearest axis: on a mesh that
-  deforms (a lid in a blink) the pores slide by the deformation, under a millimetre, and on a surface at 45 degrees to
-  two axes the relief switches plane along a seam. Rigid or close-up deforming skin can bake its relief into UV space
-  with `skinDetail` or `eyeRegionSkinMaps` instead.
-- `scleraTexture` is baked on the eyeball's UVs, so with `eye({follow})` (the ball's mesh fixed, the iris turning) the
-  vessels stay still while the iris turns. Real vessels sit on the conjunctiva, which mostly stays with the lids, so this
-  is close for small saccades; large turns show it.
+- `skin({micro})` in its default `microSpace: 'world'` blends the relief over the three axis planes (no seam), but a
+  mesh that deforms slides under it; deforming skin passes its rest positions as `uvs1` and `microSpace: 'uv1'`
+  (`eyeRegion` does). With `uvs1` holding a planar rest projection, the relief compresses on faces steep to that plane
+  by the cosine of their slope.
+- Passed as the material's `map`, `scleraTexture` stays on the mesh's UVs while `eye({follow})` turns the iris; pass it
+  as `eye({scleraMap, scleraNormalMap})` and it turns with the eye.
 - The finest octave of `scleraTexture`'s relief is resolved only from about 1024 texels round: its normal map's mean
   slope is 2.2, 3.8, 5.5, 6.9 and 7.6 (8-bit codes) at 128, 256, 512, 1024 and 2048.
 - `eyeRegion` is one eye about a ball at the origin, with the skin of its own socket out to about 30 mm; it is not yet

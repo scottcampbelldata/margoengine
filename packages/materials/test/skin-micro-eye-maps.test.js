@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { skin } from '../dist/skin.js';
+import { eye } from '../dist/eye.js';
 import { irisTexture, irisStromaColor, scleraTexture } from '../dist/iris.js';
 import { skinDetailHeights } from '../dist/skin-detail.js';
 
@@ -35,7 +36,7 @@ test('skin micro is off by default and, on, adds the dermal relief after the ski
   assert.ok(micro.includes('s=margoSkinMicro(i,s);'), 'the relief runs on the surface');
   assert.ok(micro.includes('return margoSkinSebum(n,v,l)+(1-fresnel)'), 'the sebum lobe joins the light');
   // 0.064 a unit of strength, in millimetres of slope; metres to millimetres at unitsPerMeter 1.
-  assert.match(micro, /\(ta\*da\+tb\*db\)\*3\.84\d*e-2/);
+  assert.match(micro, /s\.n=normalize\(s\.n-slope\*3\.84\d*e-2\)/);
   assert.match(micro, /let w=i\.position\*1e\+?3;/);
   assert.deepEqual(skin({ micro: 0.6, sebum: 0.3 }).serialization(), { unitsPerMeter: 1, thickness: 0.004, micro: 0.6, sebum: 0.3 });
   assert.throws(() => skin({ micro: 2.5 }), RangeError);
@@ -44,7 +45,7 @@ test('skin micro is off by default and, on, adds the dermal relief after the ski
 });
 
 test('no name the skin shaders declare is a WGSL reserved word', () => {
-  for (const options of [{}, { oil: 0.3 }, { micro: 1 }, { micro: 1, oil: 0.2 }]) {
+  for (const options of [{}, { oil: 0.3 }, { micro: 1 }, { micro: 1, oil: 0.2 }, { micro: 1, microSpace: 'uv1' }]) {
     const bad = declared(skin(options).shader(source, 2)).filter((name) => reserved.has(name));
     assert.deepEqual(bad, [], `skin(${JSON.stringify(options)}) declares ${bad.join(', ')}`);
   }
@@ -135,4 +136,46 @@ test('skinDetail averages the skin colour to 1, tiles without a seam, and its re
   for (let k = 0; k < n * n; k++) differ = Math.max(differ, Math.abs(flat[k] - heights[k]));
   assert.ok(differ > 0.005, `relief changes heights by ${differ} mm`);
   assert.throws(() => skinDetailHeights({ relief: -1 }), RangeError);
+});
+
+test('world micro-relief blends three planes, so no seam shows where the nearest axis changes', () => {
+  const world = skin({ micro: 1 }).shader(source, 2);
+  // Before, an if picked one plane by the largest normal component: a hard seam at 45 degrees.
+  assert.ok(!world.includes('if (g.x>=g.y && g.x>=g.z)'), 'no plane switch');
+  assert.match(world, /let g=pow\(abs\(margoSkinMesh\),vec3f\(4\.0\)\); let k=g\/max\(g\.x\+g\.y\+g\.z,1e-6\);/);
+  for (const plane of ['w.zy', 'w.xz', 'w.xy']) assert.ok(world.includes(`margoMicroPlane(${plane},`), plane);
+});
+
+test("uv1 micro-relief reads the rest position from the second UV set, so a blink does not slide the pores", () => {
+  const rest = skin({ micro: 0.6, microSpace: 'uv1' }),
+    code = rest.shader(source, 2);
+  assert.ok(code.includes('let mm=i.uv.zw*1e+3;') || code.includes('let mm=i.uv.zw*1e3;'), 'millimetres of the rest face');
+  assert.ok(!code.includes('i.position*1e'), 'the relief does not read the moving position');
+  assert.match(code, /let r1=cross\(p2,s\.n\); let r2=cross\(s\.n,p1\);/);
+  assert.deepEqual(rest.serialization(), { unitsPerMeter: 1, thickness: 0.004, micro: 0.6, sebum: 0.36, microSpace: 'uv1' });
+  assert.throws(() => skin({ micro: 1, microSpace: 'uv' }), TypeError);
+});
+
+const eyeSource =
+  'fn direct_light(s:Surface,v:vec3f,l:vec3f)->vec3f {x}\nstruct Out {\n a:f32\n}\nlet p=f.model*vec4f(i.p,1);\nif(!facing&&f.settings.z<0.5){discard;}';
+test("eye() draws scleraMap in the eye's own turning frame, so the vessels move with the gaze", () => {
+  const texture = { bind: () => [{ view: 1 }, { sampler: 1 }] },
+    plain = eye().shader(eyeSource, 3),
+    mapped = eye({ scleraMap: texture, scleraNormalMap: texture, scleraNormalScale: 0.5 }).shader(eyeSource, 3);
+  assert.ok(!plain.includes('margoEyeScleraMap'));
+  assert.ok(mapped.includes('@group(3) @binding(136) var margoEyeScleraMap:texture_2d<f32>;'));
+  assert.ok(mapped.includes('@group(3) @binding(138) var margoEyeScleraNormalMap:texture_2d<f32>;'));
+  // u round the eye's moved axis from its right toward its up, v from the pole: read from right, up and axis, which
+  // follow() turns, never from the mesh's UVs.
+  assert.ok(mapped.includes('let ud=vec3f(dot(d,right),dot(d,up),height)/max(radius,1e-9);'));
+  assert.ok(mapped.includes('textureSampleGrad(margoEyeScleraMap,margoEyeScleraSampler,vec2f(su,sv),sdx,sdy)'));
+  assert.ok(mapped.includes('*5e-1;') || mapped.includes('*5.0e-1') || /\(tu\*tex\.x\+tv\*tex\.y\)\*5/.test(mapped));
+  assert.ok(mapped.includes('s.n=normalize(mix(scleraN,cn,cornea))'));
+  const bad = declared(mapped).filter((name) => reserved.has(name));
+  assert.deepEqual(bad, []);
+  const device = { createBuffer: () => ({ destroy() {} }), queue: { writeBuffer() {} } };
+  const bound = eye({ scleraMap: texture, scleraNormalMap: texture }).bindings(device).map((e) => e.binding);
+  assert.deepEqual(bound.slice(-4), [136, 137, 138, 139]);
+  assert.throws(() => eye({ scleraMap: {} }), TypeError);
+  assert.throws(() => eye({ scleraNormalScale: 3 }), RangeError);
 });

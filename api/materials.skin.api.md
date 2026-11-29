@@ -25,6 +25,7 @@ export interface SkinOptions extends SkinPhysiology {
     oilRoughness?: number;
     micro?: number;
     sebum?: number;
+    microSpace?: 'world' | 'uv1';
 }
 
 export interface SkinPhysiology {

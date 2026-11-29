@@ -75,7 +75,7 @@ try {
       subsurfaceColor: [1, 0.2, 0.1],
       subsurfaceThickness: 1,
       subsurfaceThicknessMap: maps.thicknessMap,
-      features: [skin({ ...physiology, thickness: 0.0024, micro: 0.6 })],
+      features: [skin({ ...physiology, thickness: 0.0024, micro: 0.6, microSpace: 'uv1' })],
     }),
     caruncle = new PbrMaterial({
       color: [0.42, 0.14, 0.13, 1],
@@ -116,15 +116,22 @@ try {
       sp = Math.sin(pitch);
     return [cy, 0, -sy, 0, sy * sp, cp, cy * sp, 0, sy * cp, -sp, cy * cp, 0, 0, 0, 0, 1];
   };
-  const makeEye = (preset: IrisPreset) =>
-    eye({ ...irisTexture({ preset, seed: 5 }), pupil: 0.3, lid: { ...region.lid }, lowerLid: { ...region.lowerLid }, follow });
-  let iris = makeEye('blue');
+  // The sclera turns with the eye: eye() draws it in its own frame, which follow() moves.
   const sclera = scleraTexture({ side: 'left' });
+  const makeEye = (preset: IrisPreset) =>
+    eye({
+      ...irisTexture({ preset, seed: 5 }),
+      scleraMap: sclera.map,
+      scleraNormalMap: sclera.normalMap,
+      scleraNormalScale: 0.24,
+      pupil: 0.3,
+      lid: { ...region.lid },
+      lowerLid: { ...region.lowerLid },
+      follow,
+    });
+  let iris = makeEye('blue');
   const ballMaterial = new PbrMaterial({
     color: [1, 1, 1, 1],
-    map: sclera.map,
-    normalMap: sclera.normalMap,
-    normalScale: 0.24,
     roughness: 0.11,
     subsurface: 0.22,
     subsurfaceColor: [0.96, 0.38, 0.28],

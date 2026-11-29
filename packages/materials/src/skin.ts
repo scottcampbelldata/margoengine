@@ -82,6 +82,13 @@ export interface SkinOptions extends SkinPhysiology {
   micro?: number;
   /** With `micro`, the weight of the sebum's narrow highlight on the plateaus between pores, 0 to 1. Default 0.36. */
   sebum?: number;
+  /**
+   * Where `micro` lays its relief out. 'world' (default): world position, blended over the three axis planes, for any
+   * mesh with no setup; a mesh that deforms slides under it. 'uv1': the mesh's second UV set (`uvs1`) holds each vertex's
+   * rest position across the surface in scene units (for a face seen from the front, its rest x and y), so the pores stay
+   * on the skin through a blink or a smile. `@margoengine/humans/eye-region` fills it.
+   */
+  microSpace?: 'world' | 'uv1';
 }
 /**
  * Measured roughness of facial skin by region, as a material `roughness` (the GGX alpha is its square): Ghosh, Hawkins,
@@ -284,7 +291,27 @@ fn margoSkinBend(n:vec3f,p:vec3f)->f32 {
   return sqrt(clamp(bend*${scale},0.0,1.0));
 }
 `;
-const microCode = (toMm: string, amplitude: string, sebum: string) => `var<private> margoSebumWeight:f32;
+// Where the relief is laid out. 'world': millimetres of world position, on the three axis planes blended by the
+// normal's fourth powers (triplanar mapping, as Geiss and Thompson, "Cascades", GPU Gems 3 ch. 1, 2007, blend rock
+// textures), so no seam shows where the nearest plane changes. 'uv1': the mesh's second UV set holds each vertex's rest
+// position in scene units, so the relief stays on the skin as it deforms; each coordinate's gradient across the surface
+// comes from screen derivatives (the cotangent frame of Schuler, "Normal Mapping without Precomputed Tangents", ShaderX5
+// 2006, and Mikkelsen, "Bump Mapping Unparametrized Surfaces on the GPU", JGGGT 15(1) 2010), unnormalised, so a stretched
+// face stretches its pores with it.
+function microLayout(space: 'world' | 'uv1', toMm: string) {
+  if (space === 'uv1')
+    return `  let mm=i.uv.zw*${toMm}; let p1=dpdx(i.position); let p2=dpdy(i.position); let c1=dpdx(mm); let c2=dpdy(mm);
+  let r1=cross(p2,s.n); let r2=cross(s.n,p1); let det=dot(p1,r1); let inv=1.0/select(det,1e-30,abs(det)<1e-30);
+  let plane=margoMicroPlane(mm,(r1*c1.x+r2*c2.x)*inv/${toMm},(r1*c1.y+r2*c2.y)*inv/${toMm});
+  let slope=plane[0]-s.n*dot(plane[0],s.n); let c=plane[1];`;
+  return `  let w=i.position*${toMm}; let g=pow(abs(margoSkinMesh),vec3f(4.0)); let k=g/max(g.x+g.y+g.z,1e-6);
+  let px=margoMicroPlane(w.zy,vec3f(0.0,0.0,1.0),vec3f(0.0,1.0,0.0));
+  let py=margoMicroPlane(w.xz,vec3f(1.0,0.0,0.0),vec3f(0.0,0.0,1.0));
+  let pz=margoMicroPlane(w.xy,vec3f(1.0,0.0,0.0),vec3f(0.0,1.0,0.0));
+  let raw=px[0]*k.x+py[0]*k.y+pz[0]*k.z; let slope=raw-s.n*dot(raw,s.n); let c=px[1]*k.x+py[1]*k.y+pz[1]*k.z;
+  let mm=w.xy*k.z+w.zy*k.x+w.xz*k.y;`;
+}
+const microCode = (toMm: string, amplitude: string, sebum: string, space: 'world' | 'uv1' = 'world') => `var<private> margoSebumWeight:f32;
 var<private> margoSebumRough:f32;
 fn margoMicroHash(p:vec2f)->f32 {let q=fract(p*vec2f(0.1031,0.1030)); let r=q+dot(q,q.yx+33.33); return fract((r.x+r.y)*r.x);}
 fn margoMicroNoise(p:vec2f)->f32 {
@@ -300,16 +327,17 @@ fn margoDermal(mm:vec2f)->vec3f {
   let grain=(margoMicroNoise(mm*18.5+vec2f(11.3,7.9))-0.5)*0.34+(margoMicroNoise(mm*31.0-vec2f(5.4,13.1))-0.5)*0.16;
   return vec3f(-pore*0.58-furrow*0.24+grain*0.22,pore,furrow);
 }
-fn margoSkinMicro(i:Out,under:Surface)->Surface {
-  var s=under;
-  let w=i.position*${toMm}; let g=abs(margoSkinMesh);
-  var ea=vec3f(1.0,0.0,0.0); var eb=vec3f(0.0,1.0,0.0); var mm=w.xy;
-  if (g.x>=g.y && g.x>=g.z) {ea=vec3f(0.0,0.0,1.0); eb=vec3f(0.0,1.0,0.0); mm=w.zy;}
-  else if (g.y>=g.z) {ea=vec3f(1.0,0.0,0.0); eb=vec3f(0.0,0.0,1.0); mm=w.xz;}
+// One plane of the relief: the height's slope along the plane's two axes, as a vector across the surface (each axis's
+// gradient in the world given by ga and gb), and the pore and furrow shares.
+fn margoMicroPlane(mm:vec2f,ga:vec3f,gb:vec3f)->array<vec3f,2> {
   let e=0.032; let c=margoDermal(mm);
   let da=(margoDermal(mm+vec2f(e,0.0)).x-c.x)/e; let db=(margoDermal(mm+vec2f(0.0,e)).x-c.x)/e;
-  let ta=normalize(ea-s.n*dot(s.n,ea)); let tb=normalize(eb-s.n*dot(s.n,eb));
-  s.n=normalize(s.n-(ta*da+tb*db)*${amplitude});
+  return array<vec3f,2>(ga*da+gb*db,c);
+}
+fn margoSkinMicro(i:Out,under:Surface)->Surface {
+  var s=under;
+${microLayout(space, toMm)}
+  s.n=normalize(s.n-slope*${amplitude});
   let crevice=clamp(c.y*0.65+c.z*0.35,0.0,1.0);
   s.base=vec4f(s.base.rgb*(1.0-crevice*0.085),s.base.a);
   s.roughness=clamp(s.roughness+0.06+crevice*0.16-(1.0-crevice)*0.04,0.1,0.92);
@@ -366,9 +394,10 @@ const wrapCall = 'direct_light(s,v,l)+margoSubsurfaceWrap(s,l)',
  * `normalMap` and `roughness`. Metalness is ignored. Lengths are real ones: pass `unitsPerMeter` for a model not in metres.
  */
 export function skin(options: SkinOptions = {}): MaterialFeature {
-  const { unitsPerMeter = 1, thickness = 0.004, oil = 0, oilRoughness = 0.25, micro = 0, sebum = 0.36 } = options;
+  const { unitsPerMeter = 1, thickness = 0.004, oil = 0, oilRoughness = 0.25, micro = 0, sebum = 0.36, microSpace = 'world' } = options;
   within(micro, -1e-9, 2, 'skin micro');
   within(sebum, -1e-9, 1, 'skin sebum');
+  if (microSpace !== 'world' && microSpace !== 'uv1') throw new TypeError("skin microSpace must be 'world' or 'uv1'");
   if (typeof oil !== 'number' || !(oil >= 0 && oil <= 1)) throw new RangeError('skin oil must be from 0 to 1');
   within(oilRoughness, 0, 1, 'skin oilRoughness');
   within(unitsPerMeter, 0, Number.MAX_VALUE, 'skin unitsPerMeter');
@@ -403,7 +432,7 @@ export function skin(options: SkinOptions = {}): MaterialFeature {
       thickness,
       ...Object.fromEntries(given.map((k) => [k, options[k]])),
       ...(oil ? { oil, oilRoughness } : {}),
-      ...(micro ? { micro, sebum } : {}),
+      ...(micro ? { micro, sebum, ...(microSpace === 'uv1' ? { microSpace } : {}) } : {}),
       ...(burley ? { radius: [...options.radius!], ...(options.albedo ? { albedo: [...options.albedo] } : {}) } : {}),
     }),
     shader(source, group) {
@@ -411,7 +440,7 @@ export function skin(options: SkinOptions = {}): MaterialFeature {
       let out = cached.get(id);
       if (out !== undefined) return out;
       out = micro
-        ? microCode(float(1000 / unitsPerMeter), float(0.064 * micro), float(sebum)) +
+        ? microCode(float(1000 / unitsPerMeter), float(0.064 * micro), float(sebum), microSpace) +
           code(group, scale, oil, oilRoughness * oilRoughness).replace('return (1-fresnel)', 'return margoSkinSebum(n,v,l)+(1-fresnel)') +
           shaded(source, 'margoSkinLight', `${statements} s=margoSkinMicro(i,s);`, 'skin')
         : code(group, scale, oil, oilRoughness * oilRoughness) + shaded(source, 'margoSkinLight', statements, 'skin');

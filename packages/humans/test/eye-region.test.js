@@ -112,3 +112,23 @@ test('eyeballGeometry puts the cornea pole at v 0 on +z', () => {
   assert.equal(g.uvs[1], 0);
   assert.throws(() => eyeballGeometry(0.012, 4, 8), RangeError);
 });
+
+test("the skin's second UVs hold the resting face, unchanged by a pose, and match eye()'s sclera layout on the ball", () => {
+  const r = eyeRegion(),
+    rest = Float32Array.from(r.skin.uvs1);
+  assert.equal(rest.length, (r.skin.positions.length / 3) * 2);
+  for (let k = 0; k < 30; k++) assert.equal(rest[k * 2], r.skin.positions[k * 3]);
+  r.pose({ blink: 1, gaze: 0.3 });
+  assert.deepEqual(r.skin.uvs1, rest, 'a pose moves the skin, not where its pores sit');
+  assert.ok(!('uvs1' in r.lashes), 'only the skin has them');
+  const right = eyeRegion({ side: 'right' });
+  assert.ok(Math.abs(right.skin.uvs1[0] + rest[0]) < 1e-9);
+  // eyeballGeometry's UVs: u = atan2(y, x) / 2 pi round the axis, v = acos(z) / pi, the layout eye() reads scleraMap in.
+  const g = eyeballGeometry(1, 32, 16);
+  for (let k = 33 * 2; k < 33 * 15; k += 7) {
+    const [x, y, z] = g.positions.subarray(k * 3, k * 3 + 3),
+      u = ((Math.atan2(y, x) / (2 * Math.PI)) % 1 + 1) % 1,
+      du = Math.abs(u - g.uvs[k * 2]);
+    assert.ok(Math.min(du, 1 - du) < 1e-6 && Math.abs(Math.acos(z) / Math.PI - g.uvs[k * 2 + 1]) < 1e-6, `vertex ${k}`);
+  }
+});

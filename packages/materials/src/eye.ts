@@ -68,6 +68,18 @@ export interface EyeOptions {
   irisMapRadius?: number;
   /** Linear colour of the iris, three numbers; it multiplies `irisMap`. Live on the feature. Default a grey blue. */
   irisColor?: readonly [number, number, number];
+  /**
+   * The white of the eye as a picture (sRGB), drawn on the eyeball by the eye's own frame: u runs round the eye's axis
+   * from `up` cross `axis` (the eye's right, u 0) toward `up` (u 0.25), v from the cornea's pole (0) to the back (1), as
+   * `@margoengine/materials/iris` `scleraTexture` bakes it. It turns with `follow`, so the vessels move with the gaze as
+   * the globe and its conjunctiva do, where the material's own `map`, on the mesh's UVs, stays put. It multiplies the
+   * material's colour. Default none.
+   */
+  scleraMap?: Texture;
+  /** Tangent-space normals for `scleraMap`'s layout (x along u, y along v), turning with the eye too. Default none. */
+  scleraNormalMap?: Texture;
+  /** Strength of `scleraNormalMap`, 0 to 2. Default 1. */
+  scleraNormalScale?: number;
   /** Pupil radius, as a share of the iris's radius, above 0, below 1. Live on the feature. Default 0.3. */
   pupil?: number;
   /** Iris radius, as a share of the eyeball's radius. Default 0.49. */
@@ -196,9 +208,16 @@ const code = (
   mapPupil: string,
   cornea: string,
   mapRadius: string,
+  sclera = false,
+  scleraNormal = false,
+  scleraScale = '1.0',
 ) => `struct MargoEyeRows {iris:vec4f, shape:vec4f, centre:vec4f, axis:vec4f, right:vec4f, lid:vec4f, low:vec4f, look:vec4f, layer:vec4f}
 @group(${group}) @binding(132) var<uniform> margoEyeRows:MargoEyeRows;
-${mapped ? `@group(${group}) @binding(133) var margoEyeMap:texture_2d<f32>;\n@group(${group}) @binding(134) var margoEyeSampler:sampler;\n` : ''}var<private> margoEyeCornea:f32;
+${mapped ? `@group(${group}) @binding(133) var margoEyeMap:texture_2d<f32>;\n@group(${group}) @binding(134) var margoEyeSampler:sampler;\n` : ''}${sclera ? `@group(${group}) @binding(136) var margoEyeScleraMap:texture_2d<f32>;
+@group(${group}) @binding(137) var margoEyeScleraSampler:sampler;
+` : ''}${scleraNormal ? `@group(${group}) @binding(138) var margoEyeScleraNormalMap:texture_2d<f32>;
+@group(${group}) @binding(139) var margoEyeScleraNormalSampler:sampler;
+` : ''}var<private> margoEyeCornea:f32;
 var<private> margoEyeLook:vec3f;
 var<private> margoEyeRoughness:f32;
 var<private> margoEyeWet:f32;
@@ -254,11 +273,30 @@ fn margoEyeSurface(i:Out,n:vec3f,under:Surface)->Surface {
   let around=atan2(dot(d,up),dot(d,right)); let side=abs(dot(d,right))/radius;
   let vessels=look.z*(0.4+0.6*smoothstep(0.2,0.8,side))*(smoothstep(1.15,1.9,rim)*margoEyeVein(around,rim,18.0,41.0)+
     0.6*smoothstep(1.05,1.5,rim)*(1.0-smoothstep(1.3,2.4,rim))*margoEyeVein(around,rim,54.0,613.0));
-  let white=under.base.rgb*mix(vec3f(1.0),vec3f(0.62,0.16,0.14),clamp(vessels,0.0,1.0));
+  // The sclera's picture in the eye's own frame: u round the axis from right toward up, v from the pole back. The u seam
+  // takes its derivatives from whichever of u and u + 0.5 is continuous there, so no mip line shows along it.
+  let ud=vec3f(dot(d,right),dot(d,up),height)/max(radius,1e-9); let wrapped=atan2(ud.y,ud.x)/6.2831853;
+  let su=fract(wrapped); let sv=acos(clamp(ud.z,-1.0,1.0))/3.14159265; let sh=fract(wrapped+0.5);
+  let sdx=vec2f(select(dpdx(su),dpdx(sh),abs(dpdx(sh))<abs(dpdx(su))),dpdx(sv));
+  let sdy=vec2f(select(dpdy(su),dpdy(sh),abs(dpdy(sh))<abs(dpdy(su))),dpdy(sv));
+  let scleraColour=${sclera ? 'textureSampleGrad(margoEyeScleraMap,margoEyeScleraSampler,vec2f(su,sv),sdx,sdy).rgb' : 'vec3f(1.0)'};
+  var scleraN=under.n;
+  ${
+    scleraNormal
+      ? `{
+    let tex=textureSampleGrad(margoEyeScleraNormalMap,margoEyeScleraNormalSampler,vec2f(su,sv),sdx,sdy).xyz*2.0-1.0;
+    let st=sqrt(max(1.0-ud.z*ud.z,1e-8)); let cphi=ud.x/st; let sphi=ud.y/st;
+    let tu=normalize(right*(-sphi)+up*cphi); let tv=normalize(right*(ud.z*cphi)+up*(ud.z*sphi)-axis*st);
+    let bent=normalize(under.n*max(tex.z,0.001)+(tu*tex.x+tv*tex.y)*${scleraScale});
+    scleraN=normalize(bent-under.n*min(dot(bent,under.n)-0.001,0.0));
+  }`
+      : ''
+  }
+  let white=under.base.rgb*scleraColour*mix(vec3f(1.0),vec3f(0.62,0.16,0.14),clamp(vessels,0.0,1.0));
   let inside=mix(colour,white*0.25,smoothstep(1.0,1.08,reach));
   let cornea=select(0.0,1.0-smoothstep(0.94,1.06,rim),height>0.0);
   let z=(rim-1.0)*1.665/max(look.y,0.0001); let ring=select(1.0,1.0-look.x*exp(-z*z),height>0.0);
-  var s=under; s.base=vec4f(mix(white,inside,cornea)*ring,under.base.a); s.n=normalize(mix(under.n,cn,cornea));
+  var s=under; s.base=vec4f(mix(white,inside,cornea)*ring,under.base.a); s.n=normalize(mix(scleraN,cn,cornea));
   s.roughness=mix(under.roughness,0.05,cornea); s.metal=0.0;
   margoEyeCornea=cornea; margoEyeLook=axis; margoEyeRoughness=s.roughness; margoEyeWet=margoEyeRows.iris.a;
   let lid=margoEyeRows.lid; let sx=dot(d,right)/radius; let below=lid.x+(lid.y+lid.z*sx)*sx-dot(d,up)/radius;
@@ -307,6 +345,9 @@ export function eye(options: EyeOptions = {}): EyeFeature {
       limbusWidth = 0.12,
       stroma = 0.45 / 12,
       crypts = options.irisMap ? 0 : 0.4,
+      scleraMap,
+      scleraNormalMap,
+      scleraNormalScale = 1,
     } = options,
     look = direction(options.axis ?? [0, 0, 1], 'eye axis'),
     upward = direction(options.up ?? [0, 1, 0], 'eye up'),
@@ -351,6 +392,11 @@ export function eye(options: EyeOptions = {}): EyeFeature {
     throw new TypeError("eye center must be three finite numbers; pass a point in the mesh's axes");
   if (irisMap !== undefined && typeof irisMap?.bind !== 'function')
     throw new TypeError('eye irisMap must be a Texture; pass one');
+  if (scleraMap !== undefined && typeof scleraMap?.bind !== 'function')
+    throw new TypeError('eye scleraMap must be a Texture; pass one');
+  if (scleraNormalMap !== undefined && typeof scleraNormalMap?.bind !== 'function')
+    throw new TypeError('eye scleraNormalMap must be a Texture; pass one');
+  within(scleraNormalScale, -1e-9, 2, 'eye scleraNormalScale');
   // The eye's up across its axis; any other direction across it when up lies along the axis.
   const along = Math.abs(upward[0] * look[0] + upward[1] * look[1] + upward[2] * look[2]),
     across =
@@ -458,6 +504,9 @@ export function eye(options: EyeOptions = {}): EyeFeature {
           float(irisMapPupil),
           float(corneaRadius),
           float(irisMapRadius),
+          !!scleraMap,
+          !!scleraNormalMap,
+          float(scleraNormalScale),
         ) + out;
       if (cached.size >= 16) cached.clear();
       cached.set(id, out);
@@ -501,6 +550,14 @@ export function eye(options: EyeOptions = {}): EyeFeature {
       if (irisMap) {
         const [view, sampler] = irisMap.bind(device, true) ?? whiteTexture(device, '2d');
         entries.push({ binding: 133, resource: view }, { binding: 134, resource: sampler });
+      }
+      if (scleraMap) {
+        const [view, sampler] = scleraMap.bind(device, true) ?? whiteTexture(device, '2d');
+        entries.push({ binding: 136, resource: view }, { binding: 137, resource: sampler });
+      }
+      if (scleraNormalMap) {
+        const [view, sampler] = scleraNormalMap.bind(device, true) ?? whiteTexture(device, '2d');
+        entries.push({ binding: 138, resource: view }, { binding: 139, resource: sampler });
       }
       return entries;
     },

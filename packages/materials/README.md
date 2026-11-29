@@ -1279,6 +1279,7 @@ lipid film, 0.036 (refractive index about 1.47), the second specular lobe of Don
 | --- | --- |
 | `micro` | Strength of the GPU micro-relief, 0 to 2 (default 0: off). 0.6 reads as healthy skin at a few centimetres |
 | `sebum` | With `micro`: weight of the sebum highlight on the plateaus, 0 to 1 (default 0.36) |
+| `microSpace` | Where `micro` lays its relief: `'world'` (default), world position blended over the three axis planes, for any mesh; `'uv1'`, the mesh's `uvs1` holding each vertex's rest position in scene units, so the pores stay on deforming skin |
 
 ```ts
 import {PbrMaterial} from 'margoengine/materials';
@@ -1287,8 +1288,8 @@ const lid = new PbrMaterial({color: [...skinColor(), 1], roughness: 0.48, featur
 console.log(lid.features.length); // 1
 ```
 
-The relief is fixed to world position, so on a mesh that deforms (a blinking lid) it slides by the deformation, under a
-millimetre; a mesh that moves rigidly should bake its relief with `skinDetail` instead (see `docs/limits.md`).
+On a mesh that deforms (a blinking lid), world-laid relief slides by the deformation; give the mesh its rest positions
+as `uvs1` and pass `microSpace: 'uv1'`, and the pores ride the skin (`@margoengine/humans/eye-region` fills `uvs1`).
 
 #### Iris, sclera and skin tiles (`@margoengine/materials/iris`, `/skin-detail`)
 
@@ -1303,6 +1304,8 @@ Baked on the CPU, once, into textures for close-ups of a face.
   white, a greyer ring at the limbus, pinker corners (the nasal one more) and conjunctival vessels that branch and fade
   short of the cornea (daughter vessels about 0.7 of the parent's width, near Murray's law; bulbar redness grade 1 of
   Efron et al. 2001). It returns `map` (sRGB) and `normalMap`, and its relief keeps its slope at any resolution.
+  Pass them to `eye({scleraMap, scleraNormalMap, scleraNormalScale})`, which draws them in the eye's own frame, so
+  the vessels turn with `follow` as a real globe's do; as the material's `map` they would stay on the mesh's UVs.
 - `skinDetail({size, pores, lines, relief, ...})`: a tiling skin tile: furrows, pores, mesostructure cobbles, blood and
   melanin mottle, as colour, normal and roughness maps whose colour averages to 1, to multiply over a skin colour.
   `skinDetailHeights` gives the height field and colour alone.
@@ -1432,6 +1435,9 @@ const bare = eye({lid: false, lowerLid: false}); // an eyeball on its own
 | `irisMap` | Iris picture, its centre at the middle of the map (default none: fibres drawn in `irisColor`) |
 | `irisMapPupil` | Pupil radius in `irisMap`, as a share of the iris's radius (default 0.3) |
 | `irisMapRadius` | Iris radius in `irisMap`, in UV units from the map's middle, above 0, at most 0.5 (default 0.5, the iris fills the map; Character Creator's eye maps: 0.123) |
+| `scleraMap` | The white of the eye as a picture, drawn in the eye's own frame (u round the axis from its right toward its up, v from the cornea's pole back, as `scleraTexture` bakes it), so it turns with `follow` (default none) |
+| `scleraNormalMap` | Tangent-space normals in the same layout, turning with the eye too (default none) |
+| `scleraNormalScale` | Strength of `scleraNormalMap`, 0 to 2 (default 1) |
 | `irisColor` | Linear colour of the iris; it multiplies `irisMap`. Live on the feature (default a grey blue) |
 | `pupil` | Pupil radius as a share of the iris's radius, above 0, below 1. Live on the feature (default 0.3) |
 | `irisRadius` | Iris radius as a share of the eyeball's radius (default 0.49) |

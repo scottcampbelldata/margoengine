@@ -309,7 +309,8 @@ console.log(region.lidHeight > region.lowerLidHeight, maps.normalMap.source.widt
 | `lag` | How far the upper lid trails a fast vertical saccade, -0.25 to 0.25 |
 | `flex` | How far the lashes bend, -0.25 to 0.25, for a spring that follows the lid |
 
-`examples/human-eye.html` puts it together: the region, `skin({micro})`, `irisTexture`, `scleraTexture` and `eye()`
+The skin sheet also carries `uvs1`, its rest positions, for `skin({micro, microSpace: 'uv1'})`: the GPU pores then stay
+on the skin through a blink. `examples/human-eye.html` puts it together: the region, `skin({micro})`, `irisTexture`, `scleraTexture` and `eye()`
 with live saccades, blinks and pupil hippus.
 
 ## Anatomy by default

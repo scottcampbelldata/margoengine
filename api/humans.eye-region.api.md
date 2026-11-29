@@ -24,6 +24,7 @@ export interface EyeRegionGeometry {
     positions: Float32Array;
     normals: Float32Array;
     uvs: Float32Array;
+    uvs1?: Float32Array;
     indices: Uint32Array;
 }
 

@@ -42,6 +42,11 @@ export interface EyeRegionGeometry {
   positions: Float32Array;
   normals: Float32Array;
   uvs: Float32Array;
+  /**
+   * The skin's second UV set: each vertex's x and y on the resting face, in metres, so `skin({micro, microSpace: 'uv1'})`
+   * keeps its pores on the skin through a blink. Only the skin sheet has one.
+   */
+  uvs1?: Float32Array;
   indices: Uint32Array;
 }
 
@@ -715,6 +720,12 @@ export function eyeRegion(options: EyeRegionOptions = {}): EyeRegion {
       lay(blink, y, gaze, flex);
       finish(skin, first);
       seam();
+      // The rest pose (the first) sets the skin's second UVs: where each point of skin sits on the resting face.
+      if (first) {
+        const rest = new Float32Array((skin.positions.length / 3) * 2);
+        for (let k = 0, o = 0; o < rest.length; k += 3, o += 2) [rest[o], rest[o + 1]] = [skin.positions[k], skin.positions[k + 1]];
+        skin.uvs1 = rest;
+      }
       finish(meniscus, first);
       finish(lashGeometry, first);
       finish(browGeometry, first);
