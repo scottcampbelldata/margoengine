@@ -217,6 +217,51 @@ engine.start();
 - **Normalized time.** `animator.normalizedTime` is the time in the current state over its cycle (its longest clip): 0 on entry, 1 after one cycle, 2.5 halfway through the third. `exitTime` and events measure the same way.
 - **Events.** `options.events` lists `{state, time, name, data}` moments, `time` from 0 to 1 in the state's cycle. Each fires once per cycle it is passed, loops and long frames included (a 3-cycle frame fires it three times); an event at 0 fires on entering the state. With `Animation.options.loop` false each fires once. Paused (`playing = false`) nothing passes. `animator.on('event' | 'statechange', listener)` returns its unsubscribe function; `statechange` reports `{from, to, duration}` for rules and for `transition()`.
 
+## Saving and restoring playback
+
+`animator.captureState()` returns a detached, JSON-safe snapshot of playback: the state and its time, `playing`,
+the clip rate, parameter values, set triggers, the layers with their weights, masks and own times, the rest and
+current poses, and a crossfade in progress with the pose it fades from. `restoreState(snapshot)` puts it back at once,
+for a save game, an undo step or a rewind, without firing events or `statechange`, advancing any clock or running a
+solver; the next frame goes on from there.
+
+```ts
+import { EngineKernel } from 'margoengine/core';
+import { loadGLTF } from 'margoengine/gltf/pbr';
+import { Animation } from 'margoengine/animation';
+import { Animator } from 'margoengine/animator';
+
+const engine = await EngineKernel.create(document.querySelector<HTMLCanvasElement>('#viewport')!, { backend: 'webgpu' });
+const model = await loadGLTF(engine, '/UAL1_Standard_RM.glb');
+const animator = Animator.attach(Animation.attach(model), {
+  initial: 'idle',
+  parameters: { speed: 0 },
+  states: { idle: 'Idle_Loop', walk: 'Walk_Loop' },
+  transitions: [{ from: 'idle', to: 'walk', when: (p) => p.speed > 0.1, duration: 0.3 }],
+});
+const saved = JSON.stringify(animator.captureState()); // a string you can store
+animator.transition('walk', 0.3); // now in walk, fading in over 0.3 s
+animator.restoreState(JSON.parse(saved)); // back in idle at the saved time, with no fade
+console.log(animator.state); // idle
+```
+
+- **Same definitions.** A snapshot restores onto an Animator of the same model (the same node and morph-target
+  counts) with the same state names. Install the same extras first: sync groups and warping give states their own
+  clocks, and each clip's phase is saved and restored with the snapshot, so the Animator must have the same clocks.
+  A snapshot that does not fit (unknown state, wrong pose size, a missing clock, a non-finite value, a fade that
+  already ended) throws a MargoError with code `state` and changes nothing.
+- **Layers.** Restored layers are matched to the Animator's live layers by clip, blend and mask, in order; a match
+  keeps its object, so a handle you hold and its remover go on working, with its weight and times set from the
+  snapshot. A saved layer with no live match comes back as a new layer; a live layer the snapshot does not hold is
+  removed.
+- **Fades.** A crossfade in progress is restored with its elapsed time, its length and the pose it fades from, so the
+  rest of it plays as before.
+- **Not in it.** Listeners, transitions, events and procedural solvers (foot IK, look-at, CCD chains, root motion)
+  are code and stay as they are. A state graph (`margoengine/animator/graph`, below) adds its own decisions with
+  `graph.captureState()`.
+- `captureState` throws on a disposed Animator (code `disposed`), and `restoreState` throws when called from inside the
+  `writeRotation` option's callback, as any other change to the Animator does there.
+
 ## State graph as data (`margoengine/animator/graph`)
 
 `AnimatorGraph` is the same state machine written as plain data, as in the animator controllers of the big engines:
