@@ -20301,6 +20301,29 @@ come only through Pasam et al.'s re-plot.
   its interpolation in log k_s/D, and the held-out bound: the largest RMS difference between two labs at a roughness, each
   read linearly in log Re at the other's points.
 
+## physics structure: the implicit elastic solve of elements and face springs (BREAK-02, 2026-11-29)
+
+Files: `packages/physics/src/structure/elastic.ts`, `packages/physics/src/structure-elastic/index.ts`,
+`packages/physics/tests/structure-elastic.test.js`. No rival engine source and no paper's companion code was read.
+
+- The rigid-body-spring model: T. Kawai, "New discrete models and their application to seismic response analysis of
+  structures", Nucl. Eng. Des. 48 (1978), and its equivalence to a Timoshenko beam discretisation (Seisan-Kenkyu 42, 1990,
+  u-tokyo repository), as the method is described; K. Meguro and H. Tagel-Din's applied element method (2000), as
+  StructureSolver records it.
+- The trapezoidal rule (J. Crank and P. Nicolson, 1947; N. M. Newmark's average acceleration, 1959), with a Newton step on
+  the springs at the substep's end; backward Euler on the damping.
+- The conjugate gradient method (M. R. Hestenes and E. Stiefel, "Methods of conjugate gradients for solving linear
+  systems", J. Res. NBS 49, 1952); reverse Cuthill-McKee ordering (E. Cuthill and J. McKee, 1969) and the envelope LDL^T
+  factor (A. George and J. W. H. Liu, Computer Solution of Large Sparse Positive Definite Systems, Prentice-Hall 1981), as
+  widely taught.
+- The tests' closed forms: Timoshenko's beam, the clamped-free frequency equation of T. C. Huang, "The effect of rotatory
+  inertia and of shear deformation on the frequency and normal mode equations of uniform beams with simple end conditions",
+  J. Appl. Mech. 28 (1961), as S. M. Han, H. Benaroya and T. Wei (J. Sound Vib. 225, 1999) give it; the uniformly loaded
+  cantilever's bending and shear deflections; a rectangle's torsion constant (Roark).
+- Own: the six-axis face spring between two rigid elements' anchors in a frame carried by the first, its turn as the
+  rotation vector of b past its rest turn on a, the turning frame's torque on a, the rest-pose factor as a preconditioner of
+  the current system and the state that makes a restored run refactor alike.
+
 ## physics rod plasticity (`@margoengine/physics/rod-plasticity`, SOFT-02, 2026-11-29)
 
 Files: `packages/physics/src/rod/plastic.ts`, `packages/physics/src/rod-plasticity/index.ts`, the joint hook in

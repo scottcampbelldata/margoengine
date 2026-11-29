@@ -149,6 +149,7 @@ await build({
         'wrapped-rope': resolve(root, 'src/wrapped-rope/index.ts'),
         'rod-plasticity': resolve(root, 'src/rod-plasticity/index.ts'),
         'cosserat-rod': resolve(root, 'src/cosserat-rod/index.ts'),
+        'structure-elastic': resolve(root, 'src/structure-elastic/index.ts'),
         mooring: resolve(root, 'src/mooring/index.ts'),
         breakable: resolve(root, 'src/breakable/index.ts'),
         'debug-view': resolve(root, 'src/debug-view.ts'),

@@ -195,6 +195,10 @@
       "types": "./dist/cosserat-rod/index.d.ts",
       "import": "./dist/cosserat-rod.js"
     },
+    "./structure-elastic": {
+      "types": "./dist/structure-elastic/index.d.ts",
+      "import": "./dist/structure-elastic.js"
+    },
     "./mooring": {
       "types": "./dist/mooring/index.d.ts",
       "import": "./dist/mooring.js"

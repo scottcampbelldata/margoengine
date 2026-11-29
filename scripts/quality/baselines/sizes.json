@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22494989,
+  "total": 22500172,
   "history": [
     {
       "date": "2026-10-24",
@@ -16908,6 +16908,12 @@
       "commit": "pending",
       "reason": "physics/gravity-current 9,360 -> 9,427 B gzip: the base surge's column sized by the charge's vented gas.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "pending",
+      "reason": "new entry @margoengine/physics/structure-elastic (BREAK-02's implicit elastic solve of a structure's elements and face springs): 4,927 B gzip on the Mac build. Ceiling measured + max(3%, 256 B). Its own entry, so a world without a structure does not carry it.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17855,6 +17861,7 @@
     "@margoengine/physics/solid-exposure": 2760,
     "@margoengine/physics/strands": 10361,
     "@margoengine/physics/structure": 7150,
+    "@margoengine/physics/structure-elastic": 5183,
     "@margoengine/physics/surf": 12869,
     "@margoengine/physics/surge": 9351,
     "@margoengine/physics/synoptic": 9740,

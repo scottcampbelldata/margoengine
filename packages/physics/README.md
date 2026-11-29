@@ -5840,6 +5840,35 @@ console.log(wall.bodies.length, wall.damage); // 60 0: the wall stands under its
 
 Validated (`tests/coupling/structure.test.js`, `structure-jarrett.test.js`): a cantilever wall cracks at its base within 5 percent of (f_t + rho g H) t^2 / (3 H^2) and a steel post hinges within 5 percent of its plastic moment; a free-standing wall falls 5 m from a 100 kg charge and stands at 150 m; and a `brickHouse` at Jarrett's (1968) category distances from a 250 kg charge, loaded by FIRE-04, takes A (89 percent of the brickwork destroyed), B (79 percent, where Jarrett's band ends at 75), Cb (the roof 60 percent and the walls 19 percent down), Ca (the roof up, 1 percent of the brickwork moved) and D (nothing moved), damage falling with distance (`docs/limits.md`).
 
+### A structure's elements and face springs, solved implicitly (`ElasticStructure`, `@margoengine/physics/structure-elastic`)
+
+`ElasticStructure` steps rigid elements joined across their faces by springs of the face's own stiffness: `G A / L`
+across, `E A / L` along the normal, `E I / L` about each in-plane axis and `G J / L` about the normal, damped as you give
+it. All of them are solved together each substep in one sparse implicit step, the trapezoidal rule on the springs, so a
+masonry wall rings at its own frequency with the material's real stiffness at 8 substeps a frame, where springs held one
+joint at a time cannot follow it. A brick wall 2.7 m high and 225 mm thick rings within 0.1 % of Timoshenko's 7.39 Hz at
+40 elements and sags under its weight within 0.1 %. A ringing wall keeps its energy, and what it loses it never gains.
+`breakSpring(k)` takes a failed face out; `free(i)` says when an element has no spring left, to be handed to the rigid
+world as a free body. `springLoad(k)` gives a face's force and torque for its stresses, and `takeState()` and
+`restoreState()` keep it for a snapshot.
+
+```ts
+import { ElasticStructure } from '@margoengine/physics/structure-elastic';
+
+// A brick pier 1 m high on the ground, two elements of 0.3 m by 0.5 m by 0.3 m.
+const E = 4e9, G = E / 2.4, area = 0.3 * 0.3, I = 0.3 ** 4 / 12, mass = 1800 * 0.3 * 0.5 * 0.3;
+const element = (y: number) => ({ mass, inertia: [0.05, 0.03, 0.05] as [number, number, number], position: [0, y, 0] as [number, number, number] });
+const face = (a: number, b: number, y: number, length: number) => ({
+  a, b, point: [0, y, 0] as [number, number, number], u: [1, 0, 0] as [number, number, number], v: [0, 0, 1] as [number, number, number],
+  normal: [0, 1, 0] as [number, number, number],
+  stiffness: [G * area / length, G * area / length, E * area / length, E * I / length, E * I / length, 0.14 * G * 0.3 ** 4 / length] as [number, number, number, number, number, number],
+});
+const pier = new ElasticStructure([element(0.25), element(0.75)], [face(-1, 0, 0, 0.25), face(0, 1, 0.5, 0.5)]);
+pier.setLoad(1, [500, 0, 0]); // a push at the top, N
+for (let i = 0; i < 60; i++) pier.step(1 / 60);
+console.log(pier.position(1)[0] > 0, pier.free(1)); // true false: it leans with the push, and holds
+```
+
 ### Tides, storm surge and currents (`@margoengine/physics/surge`)
 
 `SurgeSolver` forces a `ShallowWaterSolver` with the air's pressure and the Sun's and Moon's pull (SEA-07). Both act on the water as the gradient of a height:
