@@ -11988,6 +11988,24 @@ Legacy eased terrain effects, calibrated field runout and additional native part
 
 The optional seakeeping entry is 24,518 B gzip with a 25,254 B ceiling. Core and Stage gain zero bytes.
 
+### Steady ship waves by panels (`@margoengine/physics/ship-waves`, SEA-04 point 1a)
+
+`steadyShipWaves` is linear: the free surface is linearized about the double-body flow (Dawson) and evaluated on
+the still waterplane, so the wave cannot climb the hull above it and the bow crest is low. On Kajitani et al.'s
+fixed Wigley (1983, held out) it gives the stem within 0.031 of the measured g zeta / U^2 but under half the
+measured crest at 2x/L = -0.95 (0.17 against 0.358 at Froude 0.267, 0.14 against 0.312 at 0.316), nine-station
+RMS 0.12 and 0.11. An independent linear check, Michell's thin ship by a two-dimensional Fourier transform, gives the
+same crest (0.16): the miss is the linear model's, as Raven (1996, section 9.1) reports for linear Neumann-Kelvin and
+Dawson methods. The nonlinear tier (point 1b) is the fix. Also: deep water only; calm water and a straight course;
+hulls symmetric about the centreplane that close at the stem and stern (no transom, no bulb: a blunt end is
+refused); no sinkage or trim; no viscosity or breaking; constant-strength flat panels, first order in the panel size
+(a sphere's potential flow is 1.5% off at 368 panels); the streamwise difference damps and shortens waves under about
+12 panels per wavelength (the 2-D source amplitude is 0.76 of exact at 8 and 0.98 at 12; the transverse wavelength
+0.2% short at 12), so the short divergent waves at the bow are under-resolved at the defaults; the free surface ends
+at its patch, so waves past its sides and end are not modelled; a dense direct solve, at most 4,096 unknowns (about
+134 MB), in TypeScript, a few seconds for 1,000 unknowns. Between collocation points the flat panels let through a
+few percent of U (0.03 U RMS on the Wigley) where the volume source lets through 0.116 to 0.399 m/s.
+
 ### Hull wake reaction (SEA-12, SEA-04)
 
 `HullSolver`'s wake option `reaction` returns the wake's push as the exact reverse of the hull's own source rows. At

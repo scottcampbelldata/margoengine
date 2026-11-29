@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22397729,
+  "total": 22402095,
   "history": [
     {
       "date": "2026-10-24",
@@ -16608,6 +16608,12 @@
       "commit": "soft01-gpu-ties",
       "reason": "@margoengine/physics/gpu-cloth 22,475 to 25,017 B gzip (both measured on this tree, scripts/measure-size.js bundleBytes), ceiling 23,150 to 25,770 B: SOFT-01 point 4, ties both ways to rigid bodies: one more WGSL pass (CLOTH_TIES_WGSL, each tied body solved in the cloth substep with its mass and inertia, its tether held with it), the host's body records, the read back of the corrections and their hand-over to the bodies. A split would load the ties shader through an async step before attach could tie a body, which GPUCloth's synchronous attach does not have. The lazy cloth-kernel.wasm grows 27,843 to 33,408 B (11,292 to 13,675 B gzip) for the twin's ties. Core and Stage are unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "pending",
+      "reason": "physics/ship-waves (new entry, SEA-04 point 1a) 4,110 B gzip, budget 4,366 B (measured + 256 B): the steady Rankine panel solve of a hull under way (flat source triangles on the hull, the waterline their top edge; raised free-surface sources on rows that follow the waterline; Dawson's double-body linearization; a dense direct solve). A new optional entry; core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17541,6 +17547,7 @@
     "@margoengine/physics/sediment": 8037,
     "@margoengine/physics/seismic": 8556,
     "@margoengine/physics/ship": 38016,
+    "@margoengine/physics/ship-waves": 4366,
     "@margoengine/physics/smoke-flow": 4090,
     "@margoengine/physics/snowpack": 8474,
     "@margoengine/physics/soft": 205808,

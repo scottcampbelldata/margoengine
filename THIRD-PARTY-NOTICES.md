@@ -1010,3 +1010,13 @@ quotes the A b′ products of Table 4 and the drop-weight result of Fig. 17 (gra
 - **Licence:** public domain (published 1890; the author died in 1912).
 - **Taken:** 33 rows of speed and coefficient of resistance for spherical projectiles, 720 to 2,280 ft/s, as the
   table of `ROUND_SHOT` in `packages/physics/src/ballistics/drag.ts`. Data only; no text, figure or code.
+
+## Kajitani et al. (1983): the Wigley hull's measured wave profile
+
+- **Source:** H. Kajitani, H. Miyata, M. Ikehata, H. Tanaka, H. Adachi, M. Namimatsu and S. Ogiwara, *The Summary of
+  the Cooperative Experiment on Wigley Parabolic Model in Japan*, Proceedings of the Second DTNSRDC Workshop on Ship
+  Wave-Resistance Computations, 1983 (DTIC ADP003037, archive.org `DTIC_ADP003037`), Table I, printed page 22.
+- **Licence:** a US Government technical report distributed without restriction (DTIC approved for public release).
+- **Taken:** nine stations of g zeta / U^2 along the waterline, 2x/L from -1.00 to -0.60, at Froude numbers 0.267 and
+  0.316 for the fixed 2.5 m University of Tokyo model, in `packages/physics/scripts/sea04-stem-observations.json` and
+  `packages/physics/tests/ship-waves.test.js`. Data only; no text, figure or code.

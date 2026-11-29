@@ -3471,6 +3471,10 @@
       "types": "./dist/physics/ballistics.d.ts",
       "import": "./dist/physics/ballistics.js"
     },
+    "./physics/ship-waves": {
+      "types": "./dist/physics/ship-waves.d.ts",
+      "import": "./dist/physics/ship-waves.js"
+    },
     "./physics/granular-mpm": {
       "types": "./dist/physics/granular-mpm.d.ts",
       "import": "./dist/physics/granular-mpm.js"
@@ -4226,6 +4230,10 @@
     "./procedural/fir-sprays": {
       "types": "./dist/procedural/fir-sprays.d.ts",
       "import": "./dist/procedural/fir-sprays.js"
+    },
+    "./procedural/foliage-normals": {
+      "types": "./dist/procedural/foliage-normals.d.ts",
+      "import": "./dist/procedural/foliage-normals.js"
     },
     "./procedural/conifer-settings": {
       "types": "./dist/procedural/conifer-settings.d.ts",

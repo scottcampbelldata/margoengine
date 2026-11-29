@@ -180,6 +180,15 @@ export const entries = [
     fix: 'Take the ground from `CRATER_GROUNDS` or fit constants within the ranges the message names, pass a charge energy above 0 J and a depth of 0 m or more, give the world gravity, pass shells from 4 to 256 and size and pace from 0.1 to 10, add the solver with `world.add(solver, {bed: {...}})`, keep the ExplosionSolver and CraterSolver in one origin cell, and read rows from 0 to the capacity minus 1.',
   },
   {
+    id: 'ship-waves',
+    title: '@margoengine/physics/ship-waves: the steady wave pattern of a hull under way',
+    kind: 'family',
+    messages: [],
+    cause:
+      "The ship-waves entry was given something it cannot use: a speed or length that is not above 0, a gravity outside 0.1 to 100 m/s^2, a draft that is not above 0 (0 only at the ends) or not below the length, a half-breadth that is negative or not finite, a hull that does not close to 0 half-breadth at its stem and stern (a transom or blunt bow, whose flow separates), stations outside 4 to 256 or levels outside 2 to 64 (whole numbers), a spacing outside 1e-4 to 1 hull length, a nearSpacing above the spacing, an upstream outside 0.05 to 3, downstream outside 0 to 5 or side outside 0.1 to 3 hull lengths, a baseFlow other than 'double-body' or 'uniform', a setup needing more than 4,096 unknowns, or hull offsets whose panel system is singular.",
+    fix: 'Pass the value the message names, in metres and seconds: a hull whose halfBreadth(x, depth) is 0 or more and closes to 0 at x = plus and minus length / 2, a draft above 0, and a spacing, nearSpacing, stations, levels and domain small enough that the unknowns stay at 4,096 or fewer.',
+  },
+  {
     id: 'ballistics',
     title: '@margoengine/physics/ballistics: projectile flight and impact',
     kind: 'family',

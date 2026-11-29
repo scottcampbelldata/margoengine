@@ -21751,7 +21751,25 @@ Jacques Vanneste and William R. Young distinguish Eulerian mean transport from s
 
 ### SEA-04 impermeable advancing hull: research before the build (KB-SEA04-STEM1, 2026-11-29)
 
-Planned, not built. The steady cut-cell Neumann-Kelvin attempts in
+Built so far: piece (a), `@margoengine/physics/ship-waves` (`packages/physics/src/ship-waves/steady.ts`). The hull
+carries flat constant-strength source triangles (Hess and Smith 1964), their velocity from the edges' logarithms and
+the solid angle (Van Oosterom and Strackee 1983); the waterline is the top edge of the top row. The free surface
+carries point sources raised by the local panel size (Cao, Schultz and Beck) on rows y = b(x) + s that follow the
+waterline, so no row is cut by the hull. The linearized condition about the double-body flow W is
+W . grad(W . grad phi) + (1/2) grad|W|^2 . grad phi + g phi_z = -(1/2) W . grad|W|^2, derived here, which is
+consistent where Dawson's printed form is not (Raven's remark); its streamwise derivative is an upwind-biased
+third-order difference. Rejected on the way, each with its numbers: the Jensen, Mi and Söding upstream collocation
+shift diverged (elevations of hundreds of metres) on rows narrower than their length, and in a 2-D submerged-source
+check its amplitude moved away from exact with refinement (1.13, 1.18, 1.27 at 8, 16, 32 panels per wavelength);
+second-order upwind (Dawson's family) converged but damped hard (0.63, 0.90, 1.01); third- and fourth-order fully
+upwind differences amplified (1.5 to 7.8 times). The upwind-biased difference gave 0.76, 0.98 and 1.00 at 8, 12 and
+32, against the 2-D exact downstream amplitude 2 m e^(-k0 f) / U derived here by Fourier transform (Lamb's form).
+A quasi-2-D line of point sources in the 3-D code matched the 2-D numbers. The Wigley bow crest it gives (0.17 at
+Froude 0.267 against 0.358 measured) was checked against Michell's thin ship computed independently by a 2-D FFT with
+Rayleigh damping (0.16): the linear model's own miss, which piece (b) addresses. [Hess and Smith 1964](https://doi.org/10.2514/3.2385) ·
+[Van Oosterom and Strackee 1983](https://doi.org/10.1109/TBME.1983.325207) · [Lamb, Hydrodynamics (1932), §92 and §242](https://archive.org/details/hydrodynamics0000lamb)
+
+Before the build: the steady cut-cell Neumann-Kelvin attempts in
 `packages/physics/scripts/sea04-stem-tow.md` all failed at partly exposed waterline cells. The methods read for the
 replacement all avoid cut cells: the hull and the free surface carry their own boundary elements, so the waterline
 is a panel edge on the hull, not a fraction of a Cartesian cell.

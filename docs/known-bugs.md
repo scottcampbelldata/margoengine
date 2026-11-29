@@ -4557,6 +4557,10 @@ checks the retained stations of a sheer hull and exact agreement of the native a
 - **Cause.** The advancing volume source displaces water but leaves the hull interior in the periodic wave domain.
   The solver does not enforce the normal water velocity at the moving wetted sides. The fine-grid normal residual
   remains 0.116–0.399 m/s. Refining the source strips does not recover the measured crest.
+- **Progress (2026-11-29).** Piece 1a of the fix is on main: `@margoengine/physics/ship-waves` solves the steady
+  hull with panels that let no water through (`tests/ship-waves.test.js`). It is linear, so its bow crest is still
+  low (limits.md, "Steady ship waves by panels"); the nonlinear surface (1b) and the hand-off of its near field to
+  `WakeSolver` behind one `HullSolver` option (1c) remain, and this bug stays open until 1c lands.
 
 ### Fixed 2026-11-27: gltf's dist carried its own copy of physics/decomposition (KB-BUILD-INLINE2, package build; gltf/physics)
 
