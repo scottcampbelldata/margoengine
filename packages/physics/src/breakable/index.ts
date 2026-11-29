@@ -8,6 +8,7 @@ export type {
   BreakableAnchorQuery,
   BreakableBodyOptions,
   BreakableBondInput,
+  BreakableCriterion,
   BreakableExplosionOptions,
   BreakableFractureMode,
   BreakableFragment,
@@ -15,6 +16,16 @@ export type {
   BreakableWorldOptions,
   BreakEvent,
 } from './breakable.js';
+export {
+  breakageProbability,
+  FRACTURE_MATERIALS,
+  fragmentFineness,
+  fragmentPassing,
+  gradyFragmentSize,
+  impactDamage,
+  medianFractureEnergy,
+} from './fracture-energy.js';
+export type { FractureMaterial, FractureMaterialName } from './fracture-energy.js';
 export type { BreakableBond } from './graph.js';
 export type {
   BreakableDebugRenderOptions,

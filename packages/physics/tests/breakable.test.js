@@ -834,8 +834,8 @@ test('a truncated or corrupt snapshot is refused whole and leaves the breakable 
   refused(words.slice(0, 12));
   // The last body's first bond strength made 0, after the first body's words would already have been read.
   const bad = words.slice();
-  const second = bad.indexOf(b.id, 3 + 7 + 3 * a.bonds.length);
-  bad[second + 1 + 7 + 2] = 0;
+  const second = bad.indexOf(b.id, 3 + 8 + 3 * a.bonds.length);
+  bad[second + 1 + 8 + 2] = 0;
   refused(bad);
   // A pair count far past the end of the words, and one below 0.
   const count = findPairCount(words);

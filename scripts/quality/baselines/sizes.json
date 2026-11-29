@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22298556,
+  "total": 22302146,
   "history": [
     {
       "date": "2026-10-24",
@@ -16476,6 +16476,12 @@
       "commit": "sea13-optical-crest",
       "reason": "@margoengine/water root recorded 39,924 to 40,128 B gzip for separating geometric and optical crest sampling, evaluating the matching optical variance, and gating residual streaks on active waves. Water already owns the fallback shader and its uniform layout. Splitting would add a second shared shader variant for 204 B. Core and stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "breakable-energy-tier",
+      "reason": "BREAK-01 high-fidelity fracture tier (criterion: 'energy'): Tavares' measured single-particle breakage model (lognormal fracture energies with the size effect, damage under repeated hits, the t10 and incomplete-beta size curve, ten measured stones), Grady's dynamic fragment size and the region growing that realises the size curve on the cells. Measured before -> after: 20,295 -> 23,780 B gzip; the ceiling rises from 20,904 to 24,494 B. Worth it: breaks are decided and sized by measured stone data instead of a hand-set impulse. The tier lives inside the body's damage path (the same cells, bonds, snapshot and events), so a separate entry would have to re-export the whole breaker, about 20 kB twice, to save 3.5 kB for users of the fast tier.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17347,7 +17353,7 @@
     "@margoengine/physics/airborne": 12143,
     "@margoengine/physics/boundary-layer": 5681,
     "@margoengine/physics/breach": 6888,
-    "@margoengine/physics/breakable": 20904,
+    "@margoengine/physics/breakable": 24494,
     "@margoengine/physics/bubbles": 4709,
     "@margoengine/physics/celestial": 13511,
     "@margoengine/physics/clouds": 11687,

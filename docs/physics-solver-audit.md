@@ -4093,11 +4093,21 @@ This checkpoint covers archived progression. Physical spread, fuel and atmospher
 
 The P9 checklist of docs/physics-parity-bar.md is met (b63a217ba). Against the eight points the row is not done:
 
-1. **Tiers: open.** One model: a bond holds an impulse budget (N s). No strain or fracture-energy tier and no option
-   between two. Approved next (Scott, 2026-11-28): Griffith fracture energy per bond area paid from the impact's lost
-   kinetic energy, with Grady's fragment size, behind one option, the impulse breaker kept as the fast tier.
-2. **Measured validation: open.** The tests are closed forms (volume, mass, inertia, the momentum threshold of a
-   bond); nothing is checked against measured fracture data. It goes with the tier of point 1.
+1. **Tiers: met (2026-11-28).** One option, `criterion`: `'impulse'` (the default, the fast tier: a bond's impulse
+   budget) and `'energy'`, the high-fidelity tier: Tavares' single-particle breakage model (KONA 39, 2022). A piece
+   breaks when the impact's lost kinetic energy per kilogram reaches its fracture energy (a seeded draw from the
+   measured lognormal, with the size effect and the damage of earlier hits); the energy sets the fragments by the
+   measured size curve; Griffith's energy per crack area (the piece's fracture energy over its first crack) prices the
+   cracks, held to what the impact gave; Grady's size refines a runtime split at high rates. A hard Griffith cap on
+   the crack area was tried and dropped: measured marble makes more crack than that rate pays for.
+2. **Measured validation: met at the state of the art (2026-11-28).** `tests/breakable-energy.test.js`: the equations
+   against the paper (and the transcribed tables against the paper's own A b′ column); the seeded population against
+   the breakage probability at three energies (3 σ of 150 draws); repeated hits; the fragments' shares finer than 1/2
+   and 1/4 of the size against the measured curve for two stones at four energies (bounds from one piece astride the
+   sieve); and, held out, the drop-weight result of the paper's Fig. 17 (granulite of 31.5 to 26.5 mm: all broke at
+   360 J/kg, the model 88 % without the unpublished E_max and 99.6 % with E_max = 4 E50; none at 9 J/kg, the model
+   0.2 %). The paper states its agreement in figures only, so no better published accuracy exists to beat
+   (docs/limits.md). Not checked on measured data: Grady's size at high rates, and anything but stone.
 3. **Breadth: met for the rivals' feature, with one build-time step.** three.js `ConvexObjectBreaker` breaks a convex
    mesh by planes through the hit; this has bonds, anchors, debris policy, runtime and pre-fracture, blast damage and
    snapshots. A concave mesh breaks as itself through `parts` (2026-11-28, `tests/breakable-concave.test.js`); the

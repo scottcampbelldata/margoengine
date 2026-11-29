@@ -10,6 +10,7 @@ export interface BreakEvent {
     readonly body: BreakableBody;
     readonly impactPoint: readonly [number, number, number];
     readonly impulse: number;
+    readonly energy: number;
     readonly fragments: readonly BreakableFragment[];
 }
 
@@ -61,6 +62,7 @@ export class BreakableBody {
     readonly splitIslands: boolean;
     readonly secondaryFracture: boolean;
     readonly onBreakCallback?: (event: BreakEvent) => void;
+    readonly criterion: BreakableCriterion;
     constructor(world: BreakableWorld, id: number, mesh: Mesh | null, options: BreakableBodyOptions);
     get effectiveMinImpactImpulse(): number;
     get bondStrength(): number;
@@ -81,6 +83,7 @@ export class BreakableBody {
     disposeInternal(): void;
     debugView(): DebugBodyView;
     applyContactImpact(island: ActiveIsland, worldPoint: Vec3, impulseVec: Vec3, impulseMag: number): readonly BreakableFragment[];
+    applyContactEnergy(island: ActiveIsland, worldPoint: Vec3, impulseVec: Vec3, impulseMag: number, energy: number): readonly BreakableFragment[];
     removeIslandInternal(island: ActiveIsland): void;
     writeState(out: number[]): void;
     checkState(words: Float64Array, at: number): {
@@ -103,6 +106,8 @@ export interface BreakableBodyOptions {
     sites?: readonly Vec3[];
     pattern?: BreakableFracturePattern;
     seed?: number;
+    criterion?: BreakableCriterion;
+    fracture?: FractureMaterial | FractureMaterialName;
     bondStrength?: number;
     bondStrengthFn?: (bond: BreakableBondInput) => number;
     areaWeightedStrength?: boolean;
@@ -165,6 +170,8 @@ export interface BreakableCell {
     readonly materialGroups: readonly BreakableMaterialGroup[];
     readonly polyhedron: BreakablePolyhedron;
 }
+
+export type BreakableCriterion = 'impulse' | 'energy';
 
 export interface BreakableDebugRenderOptions {
     cells?: boolean;
@@ -301,10 +308,39 @@ export interface CellAdjacency {
     readonly normal: readonly [number, number, number];
 }
 
+export const FRACTURE_MATERIALS: {
+    readonly apatite: FractureMaterial;
+    readonly basalt: FractureMaterial;
+    readonly copperOre: FractureMaterial;
+    readonly galena: FractureMaterial;
+    readonly gneiss: FractureMaterial;
+    readonly granulite: FractureMaterial;
+    readonly ironOre: FractureMaterial;
+    readonly marble: FractureMaterial;
+    readonly quartz: FractureMaterial;
+    readonly syenite: FractureMaterial;
+};
+
+export interface FractureMaterial {
+    readonly eInf: number;
+    readonly d0: number;
+    readonly phi: number;
+    readonly sigma?: number;
+    readonly eMaxRatio?: number;
+    readonly gamma?: number;
+    readonly a?: number;
+    readonly bPrime?: number;
+    readonly stiffnessShare?: number;
+}
+
+export type FractureMaterialName = keyof typeof FRACTURE_MATERIALS;
+
 export interface VoronoiFractureResult {
     readonly cells: readonly BreakableCell[];
     readonly adjacencies: readonly CellAdjacency[];
 }
+
+export function breakageProbability(material: FractureMaterial | FractureMaterialName, size: number, specificEnergy: number): number;
 
 export function computePolyhedronMassProperties(poly: BreakablePolyhedron, density: number): BreakableMassProperties;
 
@@ -313,6 +349,16 @@ export function createBoxPolyhedron(width: number, height: number, depth: number
 export function createPolyhedraFromDecomposition(decomposition: ConvexDecomposition): BreakablePolyhedron[];
 
 export function createPolyhedronFromGeometry(geometry: ColliderGeometry): BreakablePolyhedron;
+
+export function fragmentFineness(material: FractureMaterial | FractureMaterialName, size: number, specificEnergy: number): number;
+
+export function fragmentPassing(t10: number, relativeSize: number): number;
+
+export function gradyFragmentSize(energyPerArea: number, density: number, strainRate: number): number;
+
+export function impactDamage(material: FractureMaterial | FractureMaterialName, specificEnergy: number, fractureEnergy: number): number;
+
+export function medianFractureEnergy(material: FractureMaterial | FractureMaterialName, size: number): number;
 
 export function voronoiFractureBox(size: Vec3, options?: {
     cellCount?: number;

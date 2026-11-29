@@ -14,6 +14,26 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **The same class, beside a quay:** the bank force read the last step's sinkage, and the telegraph read the last step's ice resistance and waves' surge force, from the solver's status object. That object is outside world memory too, so they were stale after a restore. They are now world state (`lasts`).
 - **Regression:** `packages/physics/tests/coupling/ship.test.js`, "ShipSolver on a track while gathering way beside a quay: a seek equals a continuous run".
 
+### Open 2026-11-28: a convex hull with a face a few millionths of its size across is refused as not convex (KB-HULL-MICROFACE1, physics hull)
+
+- **Repro:** `physics.addBody(null, { colliders: { shape: 'convexHull', points } })` with the ten points
+  `[-0.0267655,0.0234605,0.0078415, -0.0267655,0.0234605,-0.0120165, -0.0267655,-0.0166328,-0.0394096,
+  -0.0267655,-0.0151763,0.0156049, 0.0267006,0.0234605,0.0295027, 0.0320734,0.0234605,0.0034936,
+  0.0248894,-0.0226263,-0.0298882, 0.0129364,-0.0195241,0.0325632, 0.0129362,-0.0195278,0.0325586,
+  0.0129025,-0.0195239,0.0325495]` (a Voronoi cell of a 0.3 m box cut into 256, seed 4) throws "The shape is not
+  convex, or a face runs clockwise from outside". The last three points lie within 3.5e-5 m of each other on a hull
+  0.1 m across; without either of the closest two the hull is taken, and scaling the points by 10 changes nothing.
+- **Cause:** `buildHull` (`packages/physics/src/hull.ts`) keeps a point that stands more than `FAT` = 1e-6 of the
+  hull's size off a face, so it builds faces far smaller than the kernel's flatness `FLAT` = 1e-4 of the size
+  (`kernel/src/hull.rs`). The kernel stores vertices as 32-bit floats and tests every vertex against every face's
+  plane: a triangle with edges of 1e-5 of the size has no reliable normal there (rounding of 6e-8 of the size over
+  such an edge tilts the plane by more than `FLAT`), so far vertices test as outside it. The fix belongs in the hull
+  path: weld points nearer than the kernel can resolve before the hull is built, or have the kernel take its face
+  planes from the builder. The breakable entry, where it was found (a break of a 256-cell body threw), welds its own
+  cells' collider corners at 1/1000 of the cell's span (`colliderPoints` in `src/breakable/breakable.ts`;
+  `tests/breakable-energy.test.js`, "a cell with a face a few millionths of its size across"); any other caller that
+  passes such points still gets the refusal.
+
 ### Open 2026-11-28: Fauld's crater comes out about twice as deep as the survey's (KB-CRATER-FAULDDEPTH1, physics crater)
 
 - **Repro:** `craterSize(2.42e6 * 4.184e6, 35, CRATER_GROUNDS.softRock, 9.81)` from `@margoengine/physics/crater`

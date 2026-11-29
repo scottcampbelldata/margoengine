@@ -955,3 +955,13 @@ Values typed into `packages/physics/tests/breach.test.js` (data only; no code, n
   https://webspace.clarkson.edu/~wwu/Reports/Technical%20Report%20of%20DLBreach%20Apr-2016.pdf. No licence statement.
   Taken: the USDA-ARS test 1 and IMPACT field test 1 inputs and results (Tables 6.3 and 6.4). The report was read; no
   DLBreach code was read or run.
+
+### BREAK-01 measured stone fracture parameters
+
+`packages/physics/src/breakable/fracture-energy.ts` transcribes from L. M. Tavares (2022),
+[*Review and Further Validation of a Practical Single-Particle Breakage Model*](https://doi.org/10.14356/kona.2022012),
+KONA Powder and Particle Journal 39, 62-83, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): the fracture
+energy parameters E∞, d0 and φ of ten stones (Table 1), their fineness parameters A and b′ (Table 4), the seven
+incomplete-beta parameter pairs of Table 2 and the σ of Fig. 17. `packages/physics/tests/breakable-energy.test.js`
+quotes the A b′ products of Table 4 and the drop-weight result of Fig. 17 (granulite of 31.5 to 26.5 mm at 360 and
+9 J/kg). Numbers only, with credit; no figure, text or code is included.

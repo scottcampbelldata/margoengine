@@ -174,6 +174,26 @@ Position-based Dynamics" (ACM Transactions on Graphics 34(6), SIGGRAPH Asia 2015
 
 ### Breakable objects and Voronoi fracture (BREAK-01)
 
+The energy tier (`criterion: 'energy'`, `src/breakable/fracture-energy.ts`, 2026-11-28) is written from: L. M. Tavares,
+"Review and Further Validation of a Practical Single-Particle Breakage Model" (KONA Powder and Particle Journal 39,
+2022, pp. 62-83, https://doi.org/10.14356/kona.2022012), for the upper-truncated lognormal of fracture energies (Eqns.
+7 and 8), the stiffness share (Eqn. 9), the size effect (Eqn. 10), damage under repeated impacts (Eqns. 11 and 12, from
+L. M. Tavares and R. P. King, "Modeling of particle fracture by repeated impacts using continuum damage mechanics",
+Powder Technology 123, 2002, pp. 138-146, https://doi.org/10.1016/S0032-5910(01)00438-7), the fineness t10 (Eqn. 20)
+and the incomplete-beta size family (Eqn. 16), with the data of its Tables 1, 2 and 4; A. A. Griffith, "The Phenomena
+of Rupture and Flow in Solids" (Philosophical Transactions of the Royal Society A 221, 1921, pp. 163-198,
+https://doi.org/10.1098/rsta.1921.0006), for an energy per crack area; D. E. Grady, "Local inertial effects in dynamic
+fragmentation" (Journal of Applied Physics 53, 1982, pp. 322-325, https://doi.org/10.1063/1.329934), for the dynamic
+fragment size, and F. Zhou, J.-F. Molinari and K. T. Ramesh, "Effects of material properties on the fragmentation of
+brittle materials" (International Journal of Fracture 139, 2006, pp. 169-196,
+https://doi.org/10.1007/s10704-006-7135-9), for its being an upper bound at low rates; L. Vogel and W. Peukert,
+"Breakage behaviour of different materials: construction of a mastercurve for the breakage probability" (Powder
+Technology 129, 2003, pp. 101-110, https://doi.org/10.1016/S0032-5910(02)00217-6), compared and not used (its
+parameter tables are not open). The error function is Abramowitz and Stegun, "Handbook of Mathematical Functions"
+(1964), 7.1.26; the incomplete beta function is its continued fraction 26.5.8 by Lentz's method with Lanczos'
+gamma (C. Lanczos, "A precision approximation of the gamma function", SIAM Journal on Numerical Analysis B 1, 1964).
+The region growing that realises the size curve on the cells is Margo's own. No code was read.
+
 Saty Raghavachary, “Fracture Generation on Polygonal Meshes Using Voronoi Polygons” (ACM SIGGRAPH 2002 Conference
 Abstracts and Applications, p. 187), introduces Voronoi-cell partitioning of polygonal solids into convex fracture
 pieces with newly capped interior cut faces. Eric G. Parker and James F. O'Brien, “Real-Time Deformation and Fracture

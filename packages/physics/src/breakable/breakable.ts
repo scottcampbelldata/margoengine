@@ -17,10 +17,24 @@ import {
   type DebugIslandView,
 } from './debug.js';
 import { breakableFault, breakableInput } from './errors.js';
+import {
+  energyAtQuantile,
+  finenessAt,
+  gradyFragmentSize,
+  hitDamage,
+  medianEnergy,
+  passingKnots,
+  resolveFracture,
+  sizeAtPassing,
+  type FractureMaterial,
+  type FractureMaterialName,
+  type ResolvedFracture,
+} from './fracture-energy.js';
 import { BondRecord, findConnectedComponents, type BreakableBond } from './graph.js';
 import {
   buildIslandMeshes,
   combineCellMassProperties,
+  computePolyhedronMassProperties,
   createBoxPolyhedron,
   createPolyhedraFromDecomposition,
   createPolyhedronFromGeometry,
@@ -32,6 +46,7 @@ import {
   type BreakableMaterialGroup,
   type BreakablePolyhedron,
 } from './polyhedron.js';
+import { SeededRandom } from './prng.js';
 
 /** Fracture generation strategy: upfront Voronoi cells (`'prefractured'`) or runtime impact-clustered (`'impact'`). */
 export type BreakableFractureMode = 'prefractured' | 'impact';
@@ -65,6 +80,13 @@ export type BreakableAnchorMode =
   | readonly number[]
   | ((cell: BreakableAnchorQuery) => boolean);
 
+/**
+ * What decides a break. `'impulse'` is the fast tier: a bond breaks when the impulses it has taken add up to its
+ * strength. `'energy'` is the high-fidelity tier: a piece breaks when one impact's lost kinetic energy per kilogram
+ * reaches the piece's measured fracture energy, and that energy sets how fine it breaks.
+ */
+export type BreakableCriterion = 'impulse' | 'energy';
+
 /** Information passed to a custom per-bond strength callback. */
 export interface BreakableBondInput {
   /** First cell index. */
@@ -87,6 +109,8 @@ export interface BreakEvent {
   readonly impactPoint: readonly [number, number, number];
   /** Scalar impulse magnitude (N·s) that triggered this fracture. */
   readonly impulse: number;
+  /** Energy in joules the new cracks took from the impact's lost kinetic energy (`criterion: 'energy'`; 0 on the impulse tier). */
+  readonly energy: number;
   /** Newly spawned dynamic fragments detached during this fracture. */
   readonly fragments: readonly BreakableFragment[];
 }
@@ -122,15 +146,23 @@ export interface BreakableBodyOptions {
   sites?: readonly Vec3[];
   /** Site distribution pattern when `sites` is omitted: `'uniform'`, `'brick'`, or `'radial'` (default `'uniform'`). */
   pattern?: BreakableFracturePattern;
-  /** Deterministic integer seed for Voronoi site generation (default `1`). */
+  /** Deterministic integer seed for Voronoi site generation and, on the energy tier, each piece's fracture energy (default `1`). */
   seed?: number;
+  /**
+   * The break test (default `'impulse'`, the fast tier). `'energy'` breaks a piece by Tavares' measured single-particle
+   * model: set `density` to the real material's, since the test is energy per kilogram. `bondStrength`,
+   * `bondStrengthFn` and `areaWeightedStrength` are not used by it.
+   */
+  criterion?: BreakableCriterion;
+  /** The material of `criterion: 'energy'`: a measured stone by name or your own parameters (default `'granulite'`). */
+  fracture?: FractureMaterial | FractureMaterialName;
   /** Base impulse threshold in N·s required to sever a bond (default `25`). */
   bondStrength?: number;
   /** Optional callback returning an explicit impulse threshold in N·s for each bond. */
   bondStrengthFn?: (bond: BreakableBondInput) => number;
   /** Scale each bond's strength by `bond.area / meanArea` so thin necks break first (default `true`). */
   areaWeightedStrength?: boolean;
-  /** Minimum contact impulse (N·s) before damage accumulates, filtering resting gravity weight (default `Math.max(0.5, bondStrength * 0.2)`). */
+  /** Minimum contact impulse (N·s) before damage accumulates, filtering resting gravity weight (default `Math.max(0.5, bondStrength * 0.2)`; `0` on the energy tier). */
   minImpactImpulse?: number;
   /** Default world-space damage radius in metres for contact impacts (default `0.45 * maxExtent`). */
   impactRadius?: number;
@@ -324,6 +356,8 @@ interface PendingContactImpact {
   readonly point: [number, number, number];
   readonly impulseVec: [number, number, number];
   readonly impulseMag: number;
+  /** Lost kinetic energy of the contact in joules that stresses this piece. */
+  readonly energy: number;
 }
 
 function checkPositiveFinite(value: number, label: string): void {
@@ -382,13 +416,41 @@ function cellsCollider(
 ): ColliderOptions {
   // Every cell is a hull the kernel builds: voronoiFracturePolyhedron keeps only cells whose hull it has built.
   const common = { ...settings, contactForceEvents: true };
-  if (cells.length === 1) return { shape: 'convexHull', points: cells[0]!.hullPoints, ...common };
+  if (cells.length === 1) return { shape: 'convexHull', points: colliderPoints(cells[0]!.hullPoints), ...common };
   const parts: CompoundPart[] = cells.map((c) => ({
     shape: 'convexHull',
-    points: c.hullPoints,
+    points: colliderPoints(c.hullPoints),
     offset: [c.centroid[0] - centroid[0], c.centroid[1] - centroid[1], c.centroid[2] - centroid[2]],
   }));
   return { shape: 'compound', parts, ...common };
+}
+
+/**
+ * A cell's corners for its collider, with corners closer than a thousandth of the cell's span welded. A Voronoi cell can
+ * carry a face a few millionths of its size across; the kernel works in 32-bit floats, where such a face has no
+ * reliable normal (rounding of 6e-8 of the span over an edge of 1e-5 of it tilts the plane by more than the kernel's
+ * flatness of 1e-4), and it refused the hull as not convex. The drawn mesh and the mass keep every corner.
+ */
+function colliderPoints(points: Float32Array): Float32Array {
+  let span = 0;
+  for (let axis = 0; axis < 3; axis++) {
+    let low = Infinity;
+    let high = -Infinity;
+    for (let i = axis; i < points.length; i += 3) {
+      if (points[i]! < low) low = points[i]!;
+      if (points[i]! > high) high = points[i]!;
+    }
+    span = Math.hypot(span, high - low);
+  }
+  const weld = 1e-3 * span;
+  const kept: number[] = [];
+  for (let i = 0; i < points.length; i += 3) {
+    let near = false;
+    for (let k = 0; k < kept.length && !near; k += 3)
+      near = Math.hypot(points[i]! - kept[k]!, points[i + 1]! - kept[k + 1]!, points[i + 2]! - kept[k + 2]!) < weld;
+    if (!near) kept.push(points[i]!, points[i + 1]!, points[i + 2]!);
+  }
+  return kept.length === points.length || kept.length < 12 ? points : Float32Array.from(kept);
 }
 
 function checkVec3(value: unknown, label: string): asserts value is Vec3 {
@@ -485,6 +547,14 @@ export class BreakableBody {
   private _broken = false;
   private _removed = false;
   private _intactDamage = 0;
+  /** The break test this body uses. */
+  readonly criterion: BreakableCriterion;
+  private readonly fractureModel: ResolvedFracture | null;
+  /** Cells of a runtime split when Grady's fragment size asks for more than `cellCount`; 0 for `cellCount`. */
+  private _runtimeCells = 0;
+  /** Joules the last break's cracks took. */
+  private _spent = 0;
+  private _baseVolume = 0;
   /** The local point a runtime (`'impact'`) split clustered its cells around, or null before one. */
   private _impactSite: [number, number, number] | null = null;
 
@@ -599,6 +669,14 @@ export class BreakableBody {
     this.secondaryFracture = options.secondaryFracture ?? true;
     this.onBreakCallback = options.onBreak;
 
+    this.criterion = options.criterion ?? 'impulse';
+    if (this.criterion !== 'impulse' && this.criterion !== 'energy')
+      throw breakableInput(`criterion must be 'impulse' or 'energy' (got ${String(this.criterion)})`);
+    this.fractureModel = this.criterion === 'energy' ? resolveFracture(options.fracture ?? 'granulite') : null;
+    if (this.fractureModel)
+      for (let i = 0; i < this.baseParts.length; i++)
+        this._baseVolume += computePolyhedronMassProperties(this.baseParts[i]!, 1).volume;
+
     this.initializeIntact();
   }
 
@@ -609,7 +687,7 @@ export class BreakableBody {
 
   /** Minimum contact impulse (N·s) required before contactforce events accumulate damage. */
   get effectiveMinImpactImpulse(): number {
-    return this.explicitMinImpactImpulse ?? Math.max(0.5, this._bondStrength * 0.2);
+    return this.explicitMinImpactImpulse ?? (this.fractureModel ? 0 : Math.max(0.5, this._bondStrength * 0.2));
   }
 
   /** Base impulse threshold in N·s required to sever a bond; updating scales all current bonds proportionally. */
@@ -757,6 +835,7 @@ export class BreakableBody {
     this.clearIslandsAndFragments();
     this._broken = false;
     this._intactDamage = 0;
+    this._runtimeCells = 0;
     if (this.fractureMode === 'impact') {
       this._cells = [];
       this._bonds = [];
@@ -821,10 +900,31 @@ export class BreakableBody {
     impulseVec: Vec3,
     impulseMag: number,
   ): readonly BreakableFragment[] {
+    return this.applyContactEnergy(island, worldPoint, impulseVec, impulseMag, -1);
+  }
+
+  /** @internal A contact impact with the kinetic energy in joules the contact lost (below 0: taken from the impulse). */
+  applyContactEnergy(
+    island: ActiveIsland,
+    worldPoint: Vec3,
+    impulseVec: Vec3,
+    impulseMag: number,
+    energy: number,
+  ): readonly BreakableFragment[] {
     if (this._removed || island.removed || !island.body.valid) return [];
     const dir: [number, number, number] | null =
       impulseMag > 1e-9 ? [impulseVec[0] / impulseMag, impulseVec[1] / impulseMag, impulseVec[2] / impulseMag] : null;
-    return this.applyDamageToIsland(island, worldPoint, impulseMag, dir, this.defaultImpactRadius, false, 0, true);
+    return this.applyDamageToIsland(
+      island,
+      worldPoint,
+      impulseMag,
+      dir,
+      this.defaultImpactRadius,
+      false,
+      0,
+      true,
+      energy,
+    );
   }
 
   /** @internal */
@@ -929,7 +1029,7 @@ export class BreakableBody {
   /** @internal Words for {@link BreakableWorld.takeSnapshot}: damage, the impact site of a runtime split, every bond. */
   writeState(out: number[]): void {
     const site = this._impactSite;
-    out.push(this._broken ? 1 : 0, this._intactDamage, this._cells.length);
+    out.push(this._broken ? 1 : 0, this._intactDamage, this._cells.length, this._runtimeCells);
     out.push(site ? site[0] : NaN, site ? site[1] : NaN, site ? site[2] : NaN, this._bonds.length);
     for (let i = 0; i < this._bonds.length; i++) {
       const bond = this._bonds[i]!;
@@ -943,15 +1043,18 @@ export class BreakableBody {
    * Returns the word after them and the bond graph a runtime split needs made again (undefined for none, null to undo).
    */
   checkState(words: Float64Array, at: number): { next: number; graph: BreakableGraph | null | undefined } {
-    if (at + 7 > words.length) throw snapshotMismatch();
+    if (at + 8 > words.length) throw snapshotMismatch();
     const broken = words[at]!;
     const damage = words[at + 1]!;
     const cells = words[at + 2]!;
+    const runtime = words[at + 3]!;
+    at++;
     const site: Vec3 | null = Number.isNaN(words[at + 3]) ? null : [words[at + 3]!, words[at + 4]!, words[at + 5]!];
     if (
       !(broken === 0 || broken === 1) ||
       !(damage >= 0 && Number.isFinite(damage)) ||
       !(Number.isInteger(cells) && cells >= 0) ||
+      !(Number.isInteger(runtime) && runtime >= 0 && runtime <= 256) ||
       (site !== null && !site.every(Number.isFinite)) ||
       (site === null && !(Number.isNaN(words[at + 4]) && Number.isNaN(words[at + 5])))
     )
@@ -967,7 +1070,7 @@ export class BreakableBody {
         bondCount = 0;
       } else {
         if (site === null) throw snapshotMismatch();
-        graph = this.buildGraph(site);
+        graph = this.buildGraph(site, runtime || this.cellCount);
         if (graph.cells.length !== cells) throw snapshotMismatch();
         bondCount = graph.bonds.length;
       }
@@ -993,6 +1096,8 @@ export class BreakableBody {
   readState(words: Float64Array, at: number, graph: BreakableGraph | null | undefined): number {
     this._broken = words[at] === 1;
     this._intactDamage = words[at + 1]!;
+    this._runtimeCells = words[at + 3]!;
+    at++;
     if (graph !== undefined) {
       const intact = this._islands[0]!;
       intact.cellIndices.length = 0;
@@ -1027,7 +1132,7 @@ export class BreakableBody {
   }
 
   /** The cells, bonds and anchors of a split, without changing this body. */
-  private buildGraph(localImpact?: Vec3): BreakableGraph {
+  private buildGraph(localImpact?: Vec3, cellCount = this._runtimeCells || this.cellCount): BreakableGraph {
     const site: [number, number, number] | null =
       localImpact && this.fractureMode === 'impact' ? [localImpact[0], localImpact[1], localImpact[2]] : null;
     const sites =
@@ -1035,7 +1140,7 @@ export class BreakableBody {
       generateVoronoiSites(
         this.boundsMin,
         this.boundsMax,
-        this.cellCount,
+        cellCount,
         this.seed,
         localImpact && this.fractureMode === 'impact' ? 'impact' : this.pattern,
         localImpact,
@@ -1050,8 +1155,11 @@ export class BreakableBody {
     const meanArea = result.adjacencies.length > 0 ? totalArea / result.adjacencies.length : 1;
 
     const bonds = result.adjacencies.map((adj, index) => {
-      let strength = this._bondStrength;
-      if (this.bondStrengthFn) {
+      // On the energy tier a bond's damage is Tavares' D, from 0 to 1, so its health reads 1 - D.
+      let strength = this.fractureModel ? 1 : this._bondStrength;
+      if (this.fractureModel) {
+        // No per-bond strength: the piece's fracture energy decides.
+      } else if (this.bondStrengthFn) {
         strength = this.bondStrengthFn({
           cellA: adj.cellA,
           cellB: adj.cellB,
@@ -1152,6 +1260,190 @@ export class BreakableBody {
     return flags;
   }
 
+  /**
+   * The energy tier's test of one hit on one piece (Tavares 2022; Grady 1982). Returns 0 when the hit leaves no mark,
+   * 1 when it only weakens the piece and 2 when bonds broke, their cost in joules then in `_spent`. `energy` is the
+   * contact's lost kinetic energy in joules, or below 0 for an impulse on the piece alone: J² / (2 m).
+   */
+  private stressIsland(
+    island: ActiveIsland,
+    localPoint: Vec3,
+    impulse: number,
+    energy: number,
+    radius: number,
+  ): 0 | 1 | 2 {
+    const model = this.fractureModel!;
+    const intact = this._cells.length === 0;
+    const away = (c: number): number => {
+      const p = this._cells[c]!.centroid;
+      return Math.hypot(p[0] - localPoint[0], p[1] - localPoint[1], p[2] - localPoint[2]);
+    };
+    // The stressed cells: the whole of a free piece; of a held structure, the part within the hit's radius.
+    let zone: readonly number[] = island.cellIndices;
+    if (island.anchored && !intact) zone = zone.filter((c) => away(c) <= radius);
+    if (!intact && zone.length === 0) return 0;
+    let volume = this._baseVolume;
+    let first = 0;
+    if (!intact) {
+      volume = 0;
+      first = zone[0]!;
+      for (let i = 0; i < zone.length; i++) {
+        volume += this._cells[zone[i]!]!.volume;
+        if (zone[i]! < first) first = zone[i]!;
+      }
+    }
+    const mass = volume * this.density;
+    // The piece's size is the diameter of the sphere of its volume.
+    const size = Math.cbrt((6 * volume) / Math.PI);
+    const ek = (model.share * (energy >= 0 ? energy : (impulse * impulse) / (2 * mass))) / mass;
+    if (!(ek > 0)) return 0;
+
+    const stressed = new Uint8Array(this._cells.length);
+    for (let i = 0; i < zone.length; i++) stressed[zone[i]!] = 1;
+    let damage = this._intactDamage;
+    if (!intact) {
+      damage = 0;
+      for (let i = 0; i < this._bonds.length; i++) {
+        const b = this._bonds[i]!;
+        if (!b.broken && stressed[b.cellA] && stressed[b.cellB] && b.damage > damage) damage = b.damage;
+      }
+    }
+    // Each piece draws its fracture energy from the measured spread by the body's seed (Eqns. 7, 8 and 10), less the
+    // damage earlier hits left (Eqn. 11).
+    const median = medianEnergy(model, size);
+    const u = new SeededRandom((this.seed ^ Math.imul(first + 1, 0x9e3779b1)) | 0).next();
+    const strength = Math.max(1e-6 * median, energyAtQuantile(model, size, u) * (1 - damage));
+    if (ek < strength) {
+      const hit = hitDamage(model.gamma, ek / strength);
+      // Eqn. 12 is fitted to impacts: a rattle or a carried load, far below the fracture energy, leaves no damage.
+      if (hit < 1e-3) return 0;
+      const next = Math.min(1, 1 - (1 - damage) * (1 - hit));
+      if (intact) this._intactDamage = next;
+      else
+        for (let i = 0; i < this._bonds.length; i++) {
+          const b = this._bonds[i]!;
+          if (!b.broken && stressed[b.cellA] && stressed[b.cellB]) b.damage = next;
+        }
+      return 1;
+    }
+
+    if (intact) {
+      // Grady: at a high strain rate the pieces come out smaller than the configured cells, so the split is refined to
+      // his size. The energy per crack area is the piece's own, m E / (π d² / 4) = (2/3) ρ d E; the rate is speed / size.
+      const grain = gradyFragmentSize((2 / 3) * this.density * size * strength, this.density, Math.sqrt(2 * ek) / size);
+      const wanted = Math.ceil(volume / grain ** 3);
+      this._runtimeCells = wanted > this.cellCount ? Math.min(256, wanted) : 0;
+      this.generateCellsAndGraph(localPoint);
+      this._intactDamage = 0;
+      for (let i = 0; i < this._cells.length; i++) island.cellIndices.push(i);
+      if (this._cells.length < 2) return 1;
+      zone = island.cellIndices;
+    }
+    return this.stressCells(island, zone, away, volume, mass, ek, strength, median);
+  }
+
+  /**
+   * Splits the stressed cells of a piece into the fragments Tavares' size curve gives for this energy (Eqns. 16 and
+   * 20), as far as the cells resolve it, and breaks the bonds between them. The energy the cracks take goes to `_spent`.
+   */
+  private stressCells(
+    island: ActiveIsland,
+    zone: readonly number[],
+    away: (cell: number) => number,
+    volume: number,
+    mass: number,
+    ek: number,
+    strength: number,
+    median: number,
+  ): 1 | 2 {
+    const model = this.fractureModel!;
+    const cells = this._cells;
+    const bonds = this._bonds;
+    // -2: not this piece. 0: this piece, outside the stressed cells. -1: stressed, in no fragment yet. Above 0: a fragment.
+    const group = new Int32Array(cells.length).fill(-2);
+    for (let i = 0; i < island.cellIndices.length; i++) group[island.cellIndices[i]!] = 0;
+    for (let i = 0; i < zone.length; i++) group[zone[i]!] = -1;
+    const links: number[][] = [];
+    for (let i = 0; i < cells.length; i++) links.push([]);
+    for (let i = 0; i < bonds.length; i++) {
+      const b = bonds[i]!;
+      if (b.broken || group[b.cellA] === -2 || group[b.cellB] === -2) continue;
+      links[b.cellA]!.push(i);
+      links[b.cellB]!.push(i);
+    }
+    const other = (bond: number, cell: number): number =>
+      bonds[bond]!.cellA === cell ? bonds[bond]!.cellB : bonds[bond]!.cellA;
+    // Fragments form from the far side inward, so the fines lie at the hit.
+    const far = [...zone].sort((a, b) => away(b) - away(a) || a - b);
+    const knots = passingKnots(finenessAt(model, ek / median));
+    // The first fragment never takes every cell of a free piece: a break sheds at least one.
+    const most = zone.length === island.cellIndices.length ? zone.length - 1 : zone.length;
+    let left = 1;
+    let crack = 0;
+    let primary = 0;
+    let next = 1;
+    let at = 0;
+    for (;;) {
+      while (at < far.length && group[far[at]!] !== -1) at++;
+      if (at === far.length) break;
+      // The next fragment's share of the mass: its size is the curve's at the middle of the mass it takes.
+      // Bisected: the size falls as the share grows, so the two meet once.
+      let low = 0;
+      let share = left;
+      for (let round = 0; round < 24; round++) {
+        const mid = 0.5 * (low + share);
+        if (sizeAtPassing(knots, 100 * (left - mid / 2)) ** 3 > mid) low = mid;
+        else share = mid;
+      }
+      const target = share * volume;
+      const members: number[] = [];
+      const queue = [far[at]!];
+      let taken = 0;
+      for (let q = 0; q < queue.length; q++) {
+        const c = queue[q]!;
+        if (group[c] !== -1) continue;
+        if (members.length > 0 && (taken + cells[c]!.volume / 2 > target || (next === 1 && members.length >= most)))
+          continue;
+        group[c] = next;
+        members.push(c);
+        taken += cells[c]!.volume;
+        for (let k = 0; k < links[c]!.length; k++) {
+          const o = other(links[c]![k]!, c);
+          if (group[o] === -1) queue.push(o);
+        }
+      }
+      // The crack this fragment adds: its faces on cells not yet in a fragment (earlier fragments paid for theirs).
+      let area = 0;
+      for (let m = 0; m < members.length; m++) {
+        const c = members[m]!;
+        for (let k = 0; k < links[c]!.length; k++) {
+          const g = group[other(links[c]![k]!, c)]!;
+          if (g === -1 || g === 0) area += bonds[links[c]![k]!]!.area;
+        }
+      }
+      if (next === 1) primary = area;
+      crack += area;
+      left = Math.max(0, left - taken / volume);
+      next++;
+    }
+    let broke = false;
+    for (let i = 0; i < bonds.length; i++) {
+      const b = bonds[i]!;
+      const ga = group[b.cellA]!;
+      const gb = group[b.cellB]!;
+      if (b.broken || ga === -2 || gb === -2) continue;
+      if (ga !== gb) {
+        b.broken = true;
+        broke = true;
+      } else if (ga > 0) b.damage = 0;
+    }
+    // Griffith: the piece's fracture energy m E makes the first crack, so a square metre of crack costs m E over that
+    // crack's area. The measured size curve can ask for more crack than that rate lets the impact pay (later cracks
+    // run through stressed stone and cost less), so the cracks take that rate up to all the impact gave, never more.
+    this._spent = primary > 0 ? Math.min(mass * ek, (strength * mass * crack) / primary) : 0;
+    return broke ? 2 : 1;
+  }
+
   private applyDamageInternal(
     worldPoint: Vec3,
     impulseMag: number,
@@ -1190,8 +1482,11 @@ export class BreakableBody {
     isExplosion: boolean,
     lift: number,
     fromContact: boolean,
+    energy = -1,
   ): readonly BreakableFragment[] {
     if (island.removed || !island.body.valid) return [];
+    this._spent = 0;
+    const energyTier = this.fractureModel !== null;
 
     const pos = island.body.position;
     const rot = island.body.rotation;
@@ -1205,7 +1500,7 @@ export class BreakableBody {
     if (distToBox > radius) return [];
 
     // Runtime impact-clustered Voronoi mode: stay intact until cumulative damage crosses fracture threshold.
-    if (this._cells.length === 0) {
+    if (!energyTier && this._cells.length === 0) {
       const share = Math.max(0, 1 - distToBox / radius);
       const effective = impulseMag * share;
       if (!(effective > 0)) return [];
@@ -1226,7 +1521,7 @@ export class BreakableBody {
     }
 
     // Single-cell debris cannot fracture further, though explosions still push it outward.
-    if (island.cellIndices.length <= 1) {
+    if (island.cellIndices.length <= 1 && this._cells.length > 0) {
       if (isExplosion && island.body.type === 'dynamic') {
         const d = Math.hypot(pos[0] - worldPoint[0], pos[1] - worldPoint[1], pos[2] - worldPoint[2]);
         if (d <= radius) {
@@ -1241,7 +1536,19 @@ export class BreakableBody {
     let anyBondDamaged = false;
     let anyBondBroke = false;
 
-    for (let i = 0; i < this._bonds.length; i++) {
+    if (energyTier) {
+      const share = Math.max(0, 1 - distToBox / radius);
+      const mark = this.stressIsland(
+        island,
+        localPoint,
+        impulseMag * share,
+        energy < 0 ? -1 : energy * share * share,
+        radius,
+      );
+      anyBondDamaged = mark > 0;
+      anyBondBroke = mark === 2;
+    }
+    for (let i = 0; !energyTier && i < this._bonds.length; i++) {
       const bond = this._bonds[i]!;
       if (bond.broken) continue;
       if (!memberSet.has(bond.cellA) || !memberSet.has(bond.cellB)) continue;
@@ -1387,6 +1694,7 @@ export class BreakableBody {
         body: this,
         impactPoint: [worldPoint[0], worldPoint[1], worldPoint[2]],
         impulse: impulseMag,
+        energy: this._spent,
         fragments: newFragments,
       };
       this.onBreakCallback?.(event);
@@ -1914,7 +2222,7 @@ export class BreakableWorld implements PhysicsAttachment {
       for (let i = 0; i < batch.length; i++) {
         const item = batch[i]!;
         if (item.island.removed || item.island.owner.removed) continue;
-        item.island.owner.applyContactImpact(item.island, item.point, item.impulseVec, item.impulseMag);
+        item.island.owner.applyContactEnergy(item.island, item.point, item.impulseVec, item.impulseMag, item.energy);
       }
     }
     // This step's pair impulses are what the next step's are measured against; a pair that did not touch starts at 0.
@@ -2111,6 +2419,12 @@ export class BreakableWorld implements PhysicsAttachment {
     }
 
     const dir = event.maxForceDirection;
+    // The kinetic energy this impulse J took from the pair: J² (1 - e) / (2 m (1 + e)) for a restitution e and the
+    // pair's reduced mass m. Two breakable pieces of the energy tier share it evenly (Tavares' Eqn. 9 at equal stiffness).
+    const inverseMass = (body: PhysicsBody): number => (body.valid && body.type === 'dynamic' ? 1 / body.mass : 0);
+    const half = (impulse * impulse * (inverseMass(event.bodyA) + inverseMass(event.bodyB))) / 2;
+    const both = islandA?.owner.criterion === 'energy' && islandB?.owner.criterion === 'energy' ? 0.5 : 1;
+    const lost = (owner: BreakableBody): number => (both * half * (1 - owner.restitution)) / (1 + owner.restitution);
 
     if (islandA && !islandA.removed && impulse > islandA.owner.effectiveMinImpactImpulse) {
       // Only queue secondary fracture for debris if enabled and multi-cell.
@@ -2122,6 +2436,7 @@ export class BreakableWorld implements PhysicsAttachment {
           point,
           impulseVec: intoA,
           impulseMag: impulse,
+          energy: lost(islandA.owner),
         });
       }
     }
@@ -2135,6 +2450,7 @@ export class BreakableWorld implements PhysicsAttachment {
           point,
           impulseVec: intoB,
           impulseMag: impulse,
+          energy: lost(islandB.owner),
         });
       }
     }

@@ -11143,14 +11143,55 @@ or 1 m), `geometry` (a convex mesh to break, read as its convex hull; default th
 `convexDecomposition`, in place of `geometry` and `size`; default none), `position` and `rotation`
 (default the mesh's, or the origin), `type` (`'fixed'` when anchored, else `'dynamic'`), `fractureMode`
 (`'prefractured'`), `cellCount` (12, from 2 to 256), `sites` (your own cell centres, local), `pattern` (`'uniform'`,
-`'brick'` or `'radial'`; default `'uniform'`), `seed` (1), `bondStrength` (25 N s), `bondStrengthFn` (a strength per
+`'brick'` or `'radial'`; default `'uniform'`), `seed` (1), `criterion` (`'impulse'`, the fast tier; `'energy'` is the
+high-fidelity tier below), `fracture` (the energy tier's material, `'granulite'`), `bondStrength` (25 N s), `bondStrengthFn` (a strength per
 bond), `areaWeightedStrength` (true; the weight is held to 0.35 to 2.5 times), `minImpactImpulse` (the larger of 0.5
-N s and a fifth of `bondStrength`), `impactRadius` (0.45 of the largest size, at least 0.25 m), `anchors` (`'none'`;
+N s and a fifth of `bondStrength`; 0 on the energy tier), `impactRadius` (0.45 of the largest size, at least 0.25 m), `anchors` (`'none'`;
 or `'bottom'`, `'perimeter'`, `'all-boundary'`, cell indices, or a test per cell), `anchorTolerance` (0.06 of the
 size), `density` (1 kg/m³, as Rapier's), `friction` (0.5), `restitution` (0.15), `material` and `interiorMaterial`
 (the pieces' outside and cut faces; default the mesh's material and none), `uvScale` (1 per m), `collisionGroups`,
 `debrisCollisionGroups`, `splitIslands` (false: a loose island stays one body), `secondaryFracture` (true), `onBreak`
 and `userData`.
+
+Two tiers, one option. `criterion: 'impulse'` (the default) is the fast tier: a bond breaks when the impulses it took
+add up to its strength. `criterion: 'energy'` is the high-fidelity tier, Tavares' measured single-particle breakage
+model (KONA 39, 2022): a piece breaks when one impact's lost kinetic energy per kilogram reaches the piece's fracture
+energy. That energy is drawn by `seed` from the measured spread for the material and the piece's size (small pieces
+are tougher), a hit below it weakens the piece so that repeated hits break it, and the energy above it sets how fine
+the piece breaks, by the measured size curve, down to the cell size. `event.energy` is the joules the cracks took,
+never more than the impact gave. Set `density` to the real material's: the test is energy per kilogram.
+
+```ts
+import { Physics } from '@margoengine/physics';
+import { BreakableWorld, breakageProbability } from '@margoengine/physics/breakable';
+
+await Physics.load();
+const physics = new Physics(null);
+physics.addBody(null, { type: 'fixed', position: [0, -0.5, 0], colliders: { shape: 'box', halfExtents: [20, 0.5, 20] } });
+const breakable = new BreakableWorld(physics);
+// A 10 cm lump of apatite dropped 1.6 m lands with g h = 15.7 J/kg, ten times its median fracture energy.
+const lump = breakable.add(null, { size: [0.1, 0.1, 0.1], position: [0, 1.65, 0], density: 3210, criterion: 'energy', fracture: 'apatite', cellCount: 24 });
+breakable.onBreak((event) => console.log(event.fragments.length, 'pieces,', event.energy.toFixed(1), 'J into cracks'));
+for (let i = 0; i < 120; i++) physics.step();
+console.log(lump.broken, breakageProbability('apatite', 0.124, 15.7).toFixed(3));
+```
+
+`fracture` takes a measured stone by name (`FRACTURE_MATERIALS`: `apatite`, `basalt`, `copperOre`, `galena`, `gneiss`,
+`granulite`, `ironOre`, `marble`, `quartz`, `syenite`; Tavares' Tables 1 and 4) or your own `FractureMaterial`: `eInf`
+(J/kg, the median fracture energy of a large piece), `d0` (m) and `phi` (the size effect), `sigma` (the spread of
+ln E; default the square root of 0.7), `eMaxRatio` (the strongest piece as a multiple of the median; default
+`Infinity`), `gamma` (how fast repeated hits weaken, 1.5 to 8.1 measured; default 3.5), `a` (percent, default 50) and
+`bPrime` (default 0.025) for the fineness, and `stiffnessShare` (the share of the energy that reaches the piece;
+default 1, a stiff striker). The model's functions are exported for planning a shot: `medianFractureEnergy(material,
+size)`, `breakageProbability(material, size, energy)`, `impactDamage(material, energy, fractureEnergy)`,
+`fragmentFineness(material, size, energy)` (t10, the percent finer than a tenth of the piece), `fragmentPassing(t10,
+relativeSize)` and `gradyFragmentSize(energyPerArea, density, strainRate)`. With `fractureMode: 'impact'` a fast hit
+refines the split to Grady's dynamic fragment size (1982), up to 256 cells.
+
+Coming from three.js: `ConvexObjectBreaker` (`physics_ammo_break`) breaks on a contact impulse you compare yourself
+and cuts by planes through the hit. Here `breakable.add(mesh, options)` replaces `prepareBreakableObject`, the world
+listens to contacts itself (no `subdivideByImpact` call), `bondStrength` is your impulse threshold on the fast tier,
+and `criterion: 'energy'` with a `fracture` material replaces a hand-tuned threshold with measured stone.
 
 World options (`new BreakableWorld(physics, options)`): `engine` (for the pieces' meshes; default the first mesh's),
 `maxDebris` (128 live pieces, the oldest sleeping one goes first), `debrisLifetime` (30 s, or `Infinity`),
@@ -11170,7 +11211,9 @@ pieces live when it was taken, so take it after the last break. The fracture hel
 `computePolyhedronMassProperties` give the cells and their mass properties without a world.
 
 What it does not do (`docs/limits.md`): a concave mesh passed as `geometry` breaks as its convex hull (pass its
-`convexDecomposition` as `parts`, whose cells fill the parts' hulls); damage is an impulse budget per bond, not a stress or energy model; cut faces are flat. See
+`convexDecomposition` as `parts`, whose cells fill the parts' hulls); the fast tier's damage is an impulse budget per
+bond; the energy tier treats each piece as one particle of a measured stone and resolves fragments down to the cell
+size, no finer; cut faces are flat. See
 [`examples/physics-breakable.html`](../../examples/physics-breakable.html) for a stone pillar, a brick wall and a framed
 glass pane to shoot at, with the debug view.
 
