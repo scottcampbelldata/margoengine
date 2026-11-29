@@ -6,6 +6,27 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-11-29: standing ragdoll figures creep with no push; Barbarian's feet slide 0.040 m in 5 s (KB-RAGDOLL-STANDCREEP1, ragdoll, physics)
+
+- **Repro:** `packages/ragdoll/tests/balance.test.js` "Barbarian settles on its own legs, whatever the rounding of its hull
+  points" (a foot slides 0.040 m in five seconds against 0.002 m), "Seed-san stands quiet at 10 solver passes" and
+  "RiggedFigure stands quiet at 20 solver passes" fail on main at d3bb7336d3 and in local CI's 2026-11-28 22:00 builds.
+  Measured on hull rounding 1 step, seed 1, the figures of `packages/ragdoll/tests/figures.js` (deterministic, no clock):
+  Barbarian's feet and hips both move 0.040 m along -z from frame 60 to 360 (0.018 m at 20 passes), Seed-san's centre of
+  mass runs at 0.0061 m/s at 10 passes, RiggedFigure's bones at 0.187 m/s at 20 passes. At 2a9a956ebd the same reads
+  0.000 m, 0.00001 m/s and 0.00002 m/s.
+- **Cause (where):** the KB2161 end-pose lock projection in `packages/physics/kernel/src/joints.rs`. Bisected with the
+  physics and ragdoll packages taken whole from each commit and the committed kernel blueprints: good at 3656ac9bab
+  (blueprint of abaae85759), bad from e5d10dd250, the first blueprint built with the KB2161 chain (59be68b769, 7e545818d9,
+  815c3184a9, db60f7a426, a34ba647ff, 9e5acbb5c9, 3656ac9bab). A kernel rebuilt from 7e545818d9's sources, the first that
+  builds for Wasm, already slides Barbarian 0.0397 m, so the projection itself (59be68b769) brings the creep. RiggedFigure
+  worsens again, 0.023 to 0.187 m/s, at the blueprint of 4f96211c6c, from the lock commits 3412063fb5, 4ebf2be3a0,
+  f914b02fe7, bcd2422886 and fe26f6ba5a. The whole figure moves with its feet, so the slide is not a foot slipping on its
+  friction: a pose move outside the velocity rows (the projection's shift or the midpoint take-back) carries bodies in
+  contact. Which line is still open.
+- **Needed to close:** the fix lives in `joints.rs`, where DYN-03 work (KB-PHYS-SARRUSLOOP1, KB-PHYS-SPINBIAS1,
+  KB-PHYS-LOCKSTALL1) is held; it waits for that owner. A regression test is the three tests above.
+
 ### Fixed 2026-11-29: Physics.dispose left the world's worker threads running, so a Node process never exited (KB-PHYS-DISPOSETHREADS1, physics)
 
 - **Repro:** `new Physics(null, {arena: new Arena(worldMemory(true))})`, `await physics.useThreads(2)`, `physics.dispose()`:
