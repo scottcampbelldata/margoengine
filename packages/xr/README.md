@@ -536,27 +536,32 @@ import {XR} from 'margoengine/xr';
 import {MarkerTracking, markerTrackingSessionOptions} from 'margoengine/xr/ar-extra';
 declare const xr: XR;
 declare const hud: HTMLElement;
-await xr.requestSession('immersive-ar', markerTrackingSessionOptions({optionalFeatures: ['hit-test']}));
-const markers = MarkerTracking.attach(xr, {
-  onUpdate: (found) => {
-    const code = found.find((m) => m.payload !== null);
-    hud.textContent = code ? `${code.payload} (${code.extent?.widthInMeters ?? '?'} m)` : 'Point at a QR code';
-  },
-});
-document.querySelector('#save-power')?.addEventListener('click', () => {
-  if (markers.active) markers.pause();
-  else markers.resume();
-});
+const start = async () => { // from a button's click handler
+  await xr.requestSession('immersive-ar', markerTrackingSessionOptions({optionalFeatures: ['hit-test']}));
+  const markers = MarkerTracking.attach(xr, {
+    onUpdate: (found) => {
+      const code = found.find((m) => m.payload !== null);
+      hud.textContent = code ? `${code.payload} (${code.extent?.widthInMeters ?? '?'} m)` : 'Point at a QR code';
+    },
+  });
+  document.querySelector('#save-power')?.addEventListener('click', () => {
+    if (markers.active) markers.pause();
+    else markers.resume();
+  });
+};
 ```
 
 - **Observations.** `markers` is a frozen list, in the browser's order and replaced every frame, of copies:
   `trackingState` (`'tracked'`, or `'emulated'` while the browser holds a marker it cannot see), `payload` (the
   code's text, or `null` until decoded), `extent` (`widthInMeters` and `heightInMeters`, or `null`) and a
   column-major `matrix` of the marker centre in `xr.referenceSpace`, its x-y plane on the marker face, or `null`.
-  Markers carry no id in this draft, so match them by payload.
-- **Pause and resume.** `pause()` and `resume()` call the session's `pauseMarkerTracking` and
-  `resumeMarkerTracking` to save power; `active` reads `markerTrackingActive`. A session without them throws
-  `'unsupported'`; after `dispose`, `'disposed'`. `dispose` leaves tracking as it is.
+  `id` stays the same while the browser keeps the marker, so use it as a map key; a marker lost or paused may come back
+  under a new one, and `payload` is the code's text, not its identity.
+- **Pause and resume.** `pause()` and `resume()` ask the session's `pauseMarkerTracking` and
+  `resumeMarkerTracking` to save power. The draft takes those calls only inside an animation frame, so the tracker
+  makes them as the next frame begins and a button may call them; `active` reads `markerTrackingActive`, or the
+  request still waiting. A session without them throws `'unsupported'`; after `dispose`, `'disposed'`. `dispose`
+  leaves tracking as it is.
 - **Which module.** Both modules can be granted under the name `'marker-tracking'`. `trackingModule(xr.session)`
   says `'markers'` (the session has `markerTrackingActive` or `pauseMarkerTracking`), `'images'` (it reports image
   trackability, or was granted `'image-tracking'`) or `null`. `ImageTracking` refuses a marker session and

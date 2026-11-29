@@ -1228,17 +1228,29 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   `relations` argument to `forEach`. Regression: `packages/ecs/test/relation-query.test.js` "negated and optional
   pair terms and the relation wildcard".
 
-### Open 2026-11-29: xr ar-extra has no route for the WebXR marker tracking draft's discovered markers (KB-XR-MARKERS1, xr ar-extra)
+### Fixed 2026-11-29: marker tracking pause threw outside a frame, and markers had no identity (KB-XR-MARKERS2, xr ar-extra)
 
-- **Repro:** a session with the marker tracking draft (https://github.com/immersive-web/marker-tracking, started
-  December 2025) reports markers it finds itself through `frame.getMarkerTrackingResults()`, each with a `marker`
-  (`markerSpace`, `payloadString`, `extent`) and a `trackingState`, and adds `session.markerTrackingActive`,
-  `pauseMarkerTracking()` and `resumeMarkerTracking()`. `ImageTracking` reads only `getImageTrackingResults()`, so
-  such a session gives no observations, and nothing exposes a marker's payload or extent or pauses tracking.
-- **Cause:** `packages/xr/src/ar-extra.ts` was written against the image tracking module (targets given at session
-  start). Both drafts name the feature `'marker-tracking'`, so `imageTrackingSessionOptions` cannot tell which one a
-  browser grants. A match needs a `MarkerTracking` tracker with copied markers (pose, payload, extent, state), pause
-  and resume, the same lifetime rules as `ImageTracking`, and a way to tell the two modules apart.
+- **Repro (before):** `MarkerTracking.pause()` from a button (the README's own example) called
+  `pauseMarkerTracking()` outside an animation frame, where the draft's method steps throw `InvalidStateError`; and
+  two markers with the same payload could not be told apart across frames.
+- **Cause:** the tracker called the session at once, and copied each result without its `XRMarker`'s identity,
+  which the draft keeps for as long as the session holds the marker (`index.bs`, "XRMarker" and the method steps).
+- **Fix:** `pause()` and `resume()` are asked of the session as the next frame begins (`active` reports the waiting
+  request), and `TrackedMarker.id` follows the `XRMarker` object. Regression: `packages/xr/tests/ar-extra.test.js`
+  "marker tracking module", whose stand-in methods throw outside a frame.
+
+### Fixed 2026-11-29: xr ar-extra had no route for the WebXR marker tracking draft's discovered markers (KB-XR-MARKERS1, xr ar-extra)
+
+- **Repro:** a session with the marker tracking module (https://github.com/immersive-web/marker-tracking) reports
+  markers it finds itself through `frame.getMarkerTrackingResults()` and adds `markerTrackingActive`,
+  `pauseMarkerTracking()` and `resumeMarkerTracking()`; `ImageTracking` read only `getImageTrackingResults()`, so such
+  a session gave no observations, and nothing exposed a marker's payload or extent or paused tracking.
+- **Cause:** `packages/xr/src/ar-extra.ts` was written against the image tracking module only, and both modules use
+  the feature name `'marker-tracking'`.
+- **Fix:** `MarkerTracking` (copied pose, payload, extent and state; `pause`, `resume`, `active`; the `ImageTracking`
+  lifetime rules), `markerTrackingSessionOptions()` and `trackingModule(session)`, which tells the modules apart by
+  their session members; each tracker refuses the other module's session. Regression:
+  `packages/xr/tests/ar-extra.test.js` "marker tracking module".
 
 ### Fixed 2026-11-29: image trackability on Chrome's shipped image tracking threw `unsupported` (KB-XR-IMAGESCORES1, xr ar-extra)
 
@@ -6480,6 +6492,20 @@ checks the retained stations of a sheer hull and exact agreement of the native a
 - **Margo, 2026-11-29:** the tracer's error now names the loss ("lost its GPU device during the render (unknown: The
   WebGL2 context was lost)"), as the device's lost info gives it, so a matrix row says why without page logging.
   Regression: `packages/voxel-pathtracer/tests/tracer.test.js` ("a render whose device is lost names why").
+- **Regression fixed, 2026-11-29 (lane A):** the waits were timed in the WebKit page by wrapping every WebGL2 call.
+  Reading the status on every framebuffer again, with the cached answer still returned, passes: the read itself, not
+  its value, matters. With one read per signature only two calls waited long: a 476 ms status read, then a
+  `getQueryParameter` (the census query poll) that returned after 15,000 ms with the context lost, about 25 s of
+  draw-time compiles queued behind it in 0.5 s. A `gl.flush()` in place of the read still lost it: only a wait splits
+  the queue. The layer now paces itself (`CompatDevice.waited` and `pacePass`): every waiting call it makes (a status
+  read, a query poll, its own pacing read) is timed, one over 250 ms sets a budget of one render pass, so the layer
+  waits once as each pass begins and no wait holds more than one pass's compile (4.3, 3.0, 5.7, 3.8, 2.1 s measured),
+  and 64 short waits in a row double the budget back to no pacing. A fast device never waits 250 ms, so it never
+  paces and keeps FBSTATUS1's reads. The WebKit row passes 2 of 2 (from 10 of 10 lost). Pass counts measured on cheap
+  passes did not work (a budget of 9 passes, from 7 passes in 746 ms, waited 15 s), nor did doubling after every short
+  wait. Still open, below Margo: one compile alone past 15 s (12.7 s seen with 40 busy threads).
+  Regression: `packages/webgl2-compat/test/framebuffer-status.test.js` ("a slow wait makes the layer wait after every
+  pass, short waits stop it, a fast device never paces").
 - **Margo, 2026-11-29 (lane A, the programs' own compile):** a staged program draws once for each state page it
   writes, and with the page a uniform every draw's program held the code of all its pages. Direct3D's compiler spends
   its time on the code that stays live, not on the outputs (one output holding all seven outputs' XOR took as long as

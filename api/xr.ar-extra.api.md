@@ -124,6 +124,7 @@ export interface TrackedImageInit {
 }
 
 export interface TrackedMarker {
+    readonly id: number;
     readonly trackingState: 'tracked' | 'emulated';
     readonly payload: string | null;
     readonly extent: MarkerExtent | null;

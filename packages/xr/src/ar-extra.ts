@@ -276,6 +276,11 @@ export interface MarkerExtent {
 }
 /** A copied marker observation, retained independently of the browser frame. */
 export interface TrackedMarker {
+  /**
+   * A number the tracker gives each marker the runtime reports as one object; it holds while the runtime keeps that
+   * object, so use it as a map key. A marker lost, or paused, may come back under a new number.
+   */
+  readonly id: number;
   /** `'emulated'` while the runtime holds a marker it can no longer see. */
   readonly trackingState: 'tracked' | 'emulated';
   /** The decoded payload (a QR code's text), or null while the runtime has none. */
@@ -307,6 +312,9 @@ export class MarkerTracking {
   markers: readonly TrackedMarker[] = Object.freeze([]);
   private readonly lifetime: SessionLifetime;
   private disposed = false;
+  private readonly ids = new WeakMap<object, number>();
+  private nextId = 1;
+  private wanted: boolean | null = null;
   /** Attaches after negotiating markerTrackingSessionOptions. */
   static attach(host: ARExtraHost, options: MarkerTrackingOptions = {}): MarkerTracking {
     return new MarkerTracking(host, options);
@@ -324,28 +332,38 @@ export class MarkerTracking {
     this.lifetime = new SessionLifetime(session, options.signal, () => this.dispose());
     this.lifetime.stops.push(host.onFrame((state) => this.update(state)));
   }
-  /** True while the runtime looks for markers; false after pause() or when the session does not say. */
+  /**
+   * True while the runtime looks for markers, or is asked to from the next frame; false after pause() or when the
+   * session does not say.
+   */
   get active(): boolean {
-    return !this.disposed && (this.lifetime.session as MarkerSession).markerTrackingActive === true;
+    return !this.disposed && (this.wanted ?? (this.lifetime.session as MarkerSession).markerTrackingActive === true);
   }
-  /** Stops the runtime looking for markers, to save power; observations empty from the next frame. */
+  /** Stops the runtime looking for markers, to save power, as the next frame begins; observations empty from it. */
   pause(): void {
-    this.call('pauseMarkerTracking');
+    this.request(false);
   }
-  /** Starts the runtime looking for markers again. */
+  /** Starts the runtime looking for markers again as the next frame begins. */
   resume(): void {
-    this.call('resumeMarkerTracking');
+    this.request(true);
   }
-  private call(name: 'pauseMarkerTracking' | 'resumeMarkerTracking'): void {
+  private request(active: boolean): void {
     if (this.disposed) throw margoError('disposed', 'Marker tracking is disposed; attach a tracker to an active session');
-    const session = this.lifetime.session as MarkerSession,
-      method = session[name];
-    if (typeof method !== 'function')
+    const name = active ? 'resumeMarkerTracking' : 'pauseMarkerTracking';
+    if (typeof (this.lifetime.session as MarkerSession)[name] !== 'function')
       throw margoError('unsupported', `The session has no ${name}; use a runtime with the marker tracking module`);
-    method.call(session);
+    // The module takes these calls only inside an animation frame (InvalidStateError outside one), and a button or
+    // a timer runs outside it, so the request waits for the next frame.
+    this.wanted = active;
   }
   private update(state: XRFrameState): void {
     if (this.disposed || state.frame.session !== this.lifetime.session) return;
+    if (this.wanted !== null) {
+      const session = this.lifetime.session as MarkerSession,
+        active = this.wanted;
+      this.wanted = null;
+      session[active ? 'resumeMarkerTracking' : 'pauseMarkerTracking']!();
+    }
     const read = (state.frame as XRNativeFrame & { getMarkerTrackingResults?(): readonly MarkerResult[] })
       .getMarkerTrackingResults;
     if (!read)
@@ -359,8 +377,11 @@ export class MarkerTracking {
       const marker = result.marker,
         pose = space ? state.frame.getPose(marker.markerSpace, space) : null,
         extent = marker.extent;
+      let id = this.ids.get(marker);
+      if (id === undefined) this.ids.set(marker, (id = this.nextId++));
       next.push(
         Object.freeze({
+          id,
           trackingState: result.trackingState,
           payload: marker.payloadString ?? null,
           extent: extent

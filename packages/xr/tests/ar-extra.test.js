@@ -299,19 +299,36 @@ test('marker tracking module: discovered markers, payload, extent, pause and mod
   assert.equal(markerTrackingSessionOptions().init, undefined, 'the marker module takes no targets');
   const f = fixture(['marker-tracking']);
   f.session.markerTrackingActive = true;
-  f.session.pauseMarkerTracking = () => (f.session.markerTrackingActive = false);
-  f.session.resumeMarkerTracking = () => (f.session.markerTrackingActive = true);
+  // As the draft's steps: both methods throw InvalidStateError unless an animation frame is active.
+  let inFrame = false;
+  const set = (active) => () => {
+    if (!inFrame) throw new DOMException('no active animation frame', 'InvalidStateError');
+    f.session.markerTrackingActive = active;
+  };
+  f.session.pauseMarkerTracking = set(false);
+  f.session.resumeMarkerTracking = set(true);
+  const frame = () => {
+    inFrame = true;
+    try {
+      f.step();
+    } finally {
+      inFrame = false;
+    }
+  };
   assert.equal(trackingModule(f.session), 'markers');
   assert.throws(() => ImageTracking.attach(f.host), /MarkerTracking/);
   const seen = [];
   const tracker = MarkerTracking.attach(f.host, { onUpdate: (m) => seen.push(m.length) });
   const matrix = identity(),
     extent = { widthInMeters: 0.1, heightInMeters: 0.1 };
+  // The draft keeps one XRMarker object per marker for as long as the session holds it.
+  const found = { markerSpace: { pose: matrix }, payloadString: 'https://example.test', extent },
+    held = { markerSpace: { pose: null }, payloadString: null, extent: null };
   f.frame.getMarkerTrackingResults = () => [
-    { marker: { markerSpace: { pose: matrix }, payloadString: 'https://example.test', extent }, trackingState: 'tracked' },
-    { marker: { markerSpace: { pose: null }, payloadString: null, extent: null }, trackingState: 'emulated' },
+    { marker: found, trackingState: 'tracked' },
+    { marker: held, trackingState: 'emulated' },
   ];
-  f.step();
+  frame();
   matrix[12] = 3;
   extent.widthInMeters = 9;
   const [a, b] = tracker.markers;
@@ -319,14 +336,30 @@ test('marker tracking module: discovered markers, payload, extent, pause and mod
   assert.deepEqual(a.extent, { widthInMeters: 0.1, heightInMeters: 0.1 });
   assert.equal(a.matrix[12], 0, 'poses are copied');
   assert.deepEqual([b.trackingState, b.payload, b.extent, b.matrix], ['emulated', null, null, null]);
+  assert.notEqual(a.id, b.id);
+  f.frame.getMarkerTrackingResults = () => [
+    { marker: held, trackingState: 'tracked' },
+    { marker: found, trackingState: 'tracked' },
+  ];
+  frame();
+  assert.deepEqual(
+    tracker.markers.map((m) => m.id),
+    [b.id, a.id],
+    'an id follows its marker object across frames',
+  );
   assert.equal(tracker.active, true);
-  tracker.pause();
+  tracker.pause(); // a button's call, outside any frame
   assert.equal(tracker.active, false);
+  assert.equal(f.session.markerTrackingActive, true, 'the session is asked inside the next frame');
+  frame();
+  assert.equal(f.session.markerTrackingActive, false);
   tracker.resume();
   assert.equal(tracker.active, true);
+  frame();
+  assert.equal(f.session.markerTrackingActive, true);
   f.frame.getMarkerTrackingResults = () => [];
-  f.step();
-  assert.deepEqual(seen, [2, 0]);
+  frame();
+  assert.deepEqual(seen, [2, 2, 2, 2, 0]);
   f.session.dispatchEvent(new Event('end'));
   assert.equal(f.listeners.size, 0);
   assert.equal(tracker.markers.length, 0);
