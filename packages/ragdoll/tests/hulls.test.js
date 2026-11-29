@@ -211,14 +211,14 @@ rtest('setShape swaps the collider, and a refused shape leaves the old one', asy
   assert.equal(before.shape.type, 'box');
   ragdoll.setShape(before.node, capsule);
   assert.equal(before.body.colliders.length, 1);
-  assert.throws(() => ragdoll.setShape(before, { type: 'sphere' }), { name: 'RangeError' });
-  assert.throws(() => ragdoll.setShape(before, { type: 'hull', points: [0, 0, 0] }), { name: 'RangeError' });
+  assert.throws(() => ragdoll.setShape(before, { type: 'sphere' }), { name: 'MargoError' });
+  assert.throws(() => ragdoll.setShape(before, { type: 'hull', points: [0, 0, 0] }), { name: 'MargoError' });
   assert.throws(
     () => ragdoll.setShape(before, { type: 'box', center: [0, 0, 0], halfExtents: [0, 1, 1], rotation: [0, 0, 0, 1] }),
-    { name: 'RangeError' },
+    { name: 'MargoError' },
   );
   assert.throws(() => ragdoll.setShape(rig.engine.createMesh(), capsule), {
-    name: 'RangeError',
+    name: 'MargoError',
     message: /not a bone/,
   });
   assert.equal(before.shape, capsule, 'a refused shape changes nothing');
@@ -243,12 +243,12 @@ rtest('a real rig at another scale: Fox in centimetres fits in world units', asy
 
 rtest('a source must fit the ragdoll', async () => {
   const { rig, ragdoll } = await knight();
-  assert.throws(() => fitRagdollShapes(null, rig.model), { name: 'TypeError' });
-  assert.throws(() => fitRagdollShapes(ragdoll, null), { name: 'TypeError' });
-  assert.throws(() => fitRagdollShapes(ragdoll, rig.model, { shape: 'sphere' }), { name: 'RangeError' });
-  assert.throws(() => fitRagdollShapes(ragdoll, rig.model, { minWeight: 2 }), { name: 'RangeError' });
+  assert.throws(() => fitRagdollShapes(null, rig.model), { name: 'MargoError' });
+  assert.throws(() => fitRagdollShapes(ragdoll, null), { name: 'MargoError' });
+  assert.throws(() => fitRagdollShapes(ragdoll, rig.model, { shape: 'sphere' }), { name: 'MargoError' });
+  assert.throws(() => fitRagdollShapes(ragdoll, rig.model, { minWeight: 2 }), { name: 'MargoError' });
   const other = await realRig(KNIGHT);
-  assert.throws(() => fitRagdollShapes(ragdoll, other.model), { name: 'RangeError', message: /root bone/ });
+  assert.throws(() => fitRagdollShapes(ragdoll, other.model), { name: 'MargoError', message: /root bone/ });
   other.dispose();
   rig.dispose();
 });

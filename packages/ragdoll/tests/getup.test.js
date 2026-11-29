@@ -221,12 +221,12 @@ rtest('sampling the clips leaves the animator as it was', async () => {
 rtest('states are checked, there must be something to get up from, and an abort rejects', async () => {
   const { rig, ragdoll, getUp } = await fallen(-30);
   assert.throws(() => addGetUp(ragdoll, rig.animator, { faceUp: 'nope', faceDown: 'front' }), {
-    name: 'RangeError',
+    name: 'MargoError',
     message: /Unknown animator state/,
   });
-  assert.throws(() => addGetUp(ragdoll, null, {}), { name: 'TypeError' });
+  assert.throws(() => addGetUp(ragdoll, null, {}), { name: 'MargoError' });
   assert.throws(() => addGetUp(ragdoll, rig.animator, { faceUp: 'back', faceDown: 'front', blend: -1 }), {
-    name: 'RangeError',
+    name: 'MargoError',
   });
   const stop = new AbortController(),
     finished = getUp.start({ signal: stop.signal });

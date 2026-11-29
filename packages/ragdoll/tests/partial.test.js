@@ -153,8 +153,8 @@ rtest('a limp limb hung from a moving body swings: the joint carries the walk in
 rtest('a limb must be a bone of this ragdoll', async () => {
   const { rig } = await walker(),
     ragdoll = Ragdoll.attach(rig.physics, { root: rig.node('hips') });
-  assert.throws(() => ragdoll.activate(rig.engine.createMesh()), { name: 'RangeError', message: /not a bone/ });
-  assert.throws(() => ragdoll.deactivate(0.2, rig.engine.createMesh()), { name: 'RangeError', message: /not a bone/ });
+  assert.throws(() => ragdoll.activate(rig.engine.createMesh()), { name: 'MargoError', message: /not a bone/ });
+  assert.throws(() => ragdoll.deactivate(0.2, rig.engine.createMesh()), { name: 'MargoError', message: /not a bone/ });
   assert.equal(ragdoll.active, false, 'nothing went limp');
   ragdoll.activate(ragdoll.bones[1]);
   assert.equal(ragdoll.bones[1].limp, true, 'a part works as well as a node');

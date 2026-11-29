@@ -224,13 +224,13 @@ rtest('strength fades, one limb can go limp alone, and dispose leaves a plain ra
 
 rtest('a hit needs a bone of this ragdoll, and options are checked', async () => {
   const { rig, ragdoll, motors } = await walker({ state: 'T-Pose' });
-  assert.throws(() => addRagdollMotors({}), { name: 'TypeError', message: /needs a Ragdoll/ });
+  assert.throws(() => addRagdollMotors({}), { name: 'MargoError', message: /needs a Ragdoll/ });
   for (const bad of [{ frequency: 0 }, { damping: -1 }, { strength: 2 }, { maxAcceleration: 0 }, { root: -1 }])
-    assert.throws(() => addRagdollMotors(ragdoll, bad), { name: 'RangeError' });
+    assert.throws(() => addRagdollMotors(ragdoll, bad), { name: 'MargoError' });
   assert.throws(() => motors.hit(rig.engine.createMesh(), [0, 0, 1]), /not a bone/);
-  assert.throws(() => motors.hit(ragdoll.bones[1], [0, 0, 1], { weaken: 2 }), { name: 'RangeError' });
-  assert.throws(() => motors.fade(1, -1), { name: 'RangeError' });
-  assert.throws(() => (motors.strength = 2), { name: 'RangeError' });
+  assert.throws(() => motors.hit(ragdoll.bones[1], [0, 0, 1], { weaken: 2 }), { name: 'MargoError' });
+  assert.throws(() => motors.fade(1, -1), { name: 'MargoError' });
+  assert.throws(() => (motors.strength = 2), { name: 'MargoError' });
   rig.dispose();
 });
 

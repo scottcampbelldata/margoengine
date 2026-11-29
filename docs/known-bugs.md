@@ -122,6 +122,16 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   right: with no work but gravity's, the energy cannot rise.
 - **Ruling (manager, 2026-11-30):** the test is right; the code is fixed by its owners (SOFT-04, SOFT-06).
 
+### Fixed 2026-11-29: bad ragdoll input threw a plain TypeError or RangeError with no help link (KB-RAGDOLL-PLAINERR1, ragdoll)
+
+- **Repro:** `addRagdollMotors({})`, `saveRagdollProfile({})`, `fitRagdollShapes(ragdoll, model, { minWeight: 2 })`:
+  61 throws in `packages/ragdoll/src` (balance, get-up, hulls, motors, profile, ragdoll) were plain `TypeError` or
+  `RangeError`, against Part 1 point 3 of `docs/physics-parity-bar.md` (DYN-07 point 5); `minWeight` and `maxPoints`
+  fell through to rigging's `jointHulls` and its plain `RangeError`.
+- **Fix:** each throws `ragdollError` (a `MargoError` linking `errors#ragdolls`, whose entry now names these inputs);
+  `fitRagdollShapes` checks its own `minWeight` and `maxPoints`. Regression: `packages/ragdoll/tests/coded-errors.test.js`
+  scans the sources for a plain throw and checks the help link.
+
 ### Fixed 2026-11-29: the ragdoll push sweep measured a physics dist built from other sources and said nothing (KB-RAGDOLL-STALEDIST1, ragdoll)
 
 - **Repro:** in a worktree, build physics (`node scripts/build-modern.js --precompiled --only=physics`), then land or

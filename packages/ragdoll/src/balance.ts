@@ -12,6 +12,7 @@ import type { Mesh } from '@margoengine/core/extension';
 import { MargoError } from '@margoengine/math/errors';
 import { conjugateQuaternion, multiplyQuaternions, rotateByQuaternion } from '@margoengine/math/quat';
 import { insideLimits, swingTwist } from './limits.js';
+import { ragdollError } from './errors.js';
 import type { RagdollMotors } from './powered.js';
 import type { Ragdoll, RagdollPart } from './ragdoll.js';
 
@@ -149,7 +150,7 @@ const LONGEST_STEP = 0.785,
 const ease = (t: number): number => t * t * (3 - 2 * t);
 const within = (value: number | undefined, fallback: number, low: number, high: number, name: string): number => {
   const v = value ?? fallback;
-  if (!(v >= low && v <= high)) throw new RangeError(`Ragdoll balance ${name} must be from ${low} to ${high}.`);
+  if (!(v >= low && v <= high)) throw ragdollError(`Ragdoll balance ${name} must be from ${low} to ${high}.`);
   return v;
 };
 
@@ -220,11 +221,11 @@ export class RagdollBalance {
       find = (item: Mesh | RagdollPart): RagdollPart => {
         const node = item && 'body' in item ? item.node : item,
           part = bones.find((candidate) => candidate.node === node);
-        if (!part) throw new RangeError('That node is not a bone of this ragdoll; pass feet from ragdoll.bones.');
+        if (!part) throw ragdollError('That node is not a bone of this ragdoll; pass feet from ragdoll.bones.');
         return part;
       };
     if (!Array.isArray(options?.feet) || options.feet.length !== 2)
-      throw new TypeError(
+      throw ragdollError(
         'addRagdollBalance needs two feet: addRagdollBalance(ragdoll, motors, {feet: [left, right]}).',
       );
     const leg = (item: Mesh | RagdollPart): Leg => {
@@ -232,7 +233,7 @@ export class RagdollBalance {
         lower = bones[foot.parent],
         upper = lower && bones[lower.parent];
       if (!upper || upper === hips || lower.spec?.type !== 'hinge')
-        throw new RangeError(
+        throw ragdollError(
           'Each foot needs a knee hinge and a thigh above it; build the ragdoll with humanoidProfile.',
         );
       const hip = upper.body.position,
@@ -1055,7 +1056,7 @@ export function addRagdollBalance(
   options: RagdollBalanceOptions,
 ): RagdollBalance {
   if (!ragdoll?.bones || typeof motors?.setTarget !== 'function')
-    throw new TypeError(
+    throw ragdollError(
       'addRagdollBalance needs a Ragdoll and its motors: addRagdollBalance(ragdoll, motors, {feet}).',
     );
   return new RagdollBalance(ragdoll, motors, options);

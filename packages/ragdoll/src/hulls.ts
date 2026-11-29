@@ -5,6 +5,7 @@
 import type { Mesh } from '@margoengine/core/extension';
 import { jointHulls } from '@margoengine/rigging/hulls';
 import { normalizeQuaternion, rotateByQuaternion } from '@margoengine/math/quat';
+import { ragdollError } from './errors.js';
 import type { Ragdoll, RagdollPart, RagdollShape } from './ragdoll.js';
 
 type Vec3 = [number, number, number];
@@ -74,12 +75,12 @@ function skinOf(model: SkinnedModel, root: Mesh): RagdollSkin {
   const { doc } = model.asset,
     id = (doc.skins ?? []).findIndex((skin) => skin.joints.some((joint) => model.nodes[joint] === root));
   if (id < 0)
-    throw new RangeError(
+    throw ragdollError(
       "No skin of this model holds the ragdoll's root bone; pass the model the skeleton belongs to.",
     );
   const primitives = model.primitives.filter((p) => doc.nodes?.[p.nodeIndex]?.skin === id);
   if (!primitives.length)
-    throw new RangeError('No mesh of this model uses the skin; there is nothing to fit shapes to.');
+    throw ragdollError('No mesh of this model uses the skin; there is nothing to fit shapes to.');
   const { joints: ids, inverseBindMatrices } = doc.skins![id],
     sets = primitives.some((p) => p.definition.attributes?.JOINTS_1 !== undefined) ? 2 : 1,
     influences = sets * 4,
@@ -201,9 +202,14 @@ export function fitRagdollShapes(
   options: RagdollFitOptions = {},
 ): RagdollFit[] {
   if (!ragdoll?.bones || !source)
-    throw new TypeError('fitRagdollShapes needs a Ragdoll and a model: fitRagdollShapes(ragdoll, model).');
+    throw ragdollError('fitRagdollShapes needs a Ragdoll and a model: fitRagdollShapes(ragdoll, model).');
   const { shape = 'hull', minWeight, maxPoints } = options;
-  if (shape !== 'hull' && shape !== 'box') throw new RangeError("fitRagdollShapes shape must be 'hull' or 'box'.");
+  if (shape !== 'hull' && shape !== 'box') throw ragdollError("fitRagdollShapes shape must be 'hull' or 'box'.");
+  // Checked here as well as in rigging's jointHulls, so a bad option is this package's coded error.
+  if (minWeight !== undefined && !(minWeight > 0 && minWeight <= 1))
+    throw ragdollError('fitRagdollShapes minWeight must be above 0 and at most 1; pass a share, e.g. 0.5.');
+  if (maxPoints !== undefined && !(Number.isInteger(maxPoints) && maxPoints >= 8 && maxPoints <= 1024))
+    throw ragdollError('fitRagdollShapes maxPoints must be an integer from 8 to 1024, e.g. 64.');
   const skin = 'primitives' in source ? skinOf(source, ragdoll.bones[0].node) : source,
     { nodes, inverseBindMatrices } = skin,
     bones = new Map(ragdoll.bones.map((part, i) => [part.node.id, i])),
@@ -211,7 +217,7 @@ export function fitRagdollShapes(
     bound = new Map(nodes.flatMap((node) => (bones.has(node.id) ? [[node.id, bones.get(node.id)!] as const] : []))),
     matrices = new Float32Array(ragdoll.bones.length * 16);
   if (!bound.size)
-    throw new RangeError('The skin holds none of the ragdoll bones; pass the model the skeleton belongs to.');
+    throw ragdollError('The skin holds none of the ragdoll bones; pass the model the skeleton belongs to.');
   for (let i = 0; i < ragdoll.bones.length; i++) matrices.set(IDENTITY, i * 16);
   nodes.forEach((node, j) => {
     const part = bound.get(node.id);
@@ -223,7 +229,7 @@ export function fitRagdollShapes(
     weights = Float32Array.from(skin.weights);
   for (let i = 0; i < joints.length; i++) {
     const owner = owners[skin.joints[i]];
-    if (owner === undefined) throw new RangeError(`Skin joint ${skin.joints[i]} has no node; pass one node per joint.`);
+    if (owner === undefined) throw ragdollError(`Skin joint ${skin.joints[i]} has no node; pass one node per joint.`);
     // Weight on joints above every bone (a root under the hips' parent) belongs to no body.
     if (owner < 0) weights[i] = 0;
     else joints[i] = owner;

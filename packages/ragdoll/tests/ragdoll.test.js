@@ -357,7 +357,7 @@ rtest('without an animation, blending back returns to the pose the bones had bef
   assert.ok(angle(mul(conj(before), after)) > 0.05, 'weight 0 writes nothing: the last limp pose stays drawn');
   ragdoll.activate();
   ragdoll.weight = 0.5;
-  assert.throws(() => (ragdoll.weight = 2), { name: 'RangeError', message: /from 0 to 1/ });
+  assert.throws(() => (ragdoll.weight = 2), { name: 'MargoError', message: /from 0 to 1/ });
   ragdoll.dispose();
   physics.dispose();
   engine.dispose();
@@ -366,14 +366,14 @@ rtest('without an animation, blending back returns to the pose the bones had bef
 rtest('misuse throws coded errors that name the fix', async () => {
   const { engine, physics } = await scene(),
     body = humanoid(engine);
-  assert.throws(() => new Ragdoll(physics, {}), { name: 'TypeError', message: /exactly one of root/ });
+  assert.throws(() => new Ragdoll(physics, {}), { name: 'MargoError', message: /exactly one of root/ });
   assert.throws(() => new Ragdoll(physics, { root: body.hips, bones: [body.hips] }), /exactly one of root/);
   assert.throws(() => new Ragdoll({}, { root: body.hips }), /live Physics world/);
   assert.throws(() => new Ragdoll(physics, { root: body.headEnd }), /no child bones/);
   assert.throws(() => new Ragdoll(physics, { bones: [body.headEnd] }), /give it a length/);
   assert.throws(() => new Ragdoll(physics, { bones: [body.hips, body.head] }), /form one tree/);
   assert.throws(() => new Ragdoll(physics, { bones: [body.hips, body.hips] }), /distinct/);
-  assert.throws(() => new Ragdoll(physics, { root: body.hips, density: 0 }), { name: 'RangeError' });
+  assert.throws(() => new Ragdoll(physics, { root: body.hips, density: 0 }), { name: 'MargoError' });
   assert.throws(
     () => new Ragdoll(physics, { root: body.hips, joint: { type: 'cone', swing: 4 } }),
     /swing from 0 to π/,
@@ -389,8 +389,8 @@ rtest('misuse throws coded errors that name the fix', async () => {
   assert.equal(physics.bodyCount, 0, 'a refused scale leaves no bodies behind');
   body.spine.setScale([1, 1, 1]);
   const ragdoll = Ragdoll.attach(physics, { root: body.hips });
-  assert.throws(() => ragdoll.onPreUpdate(-1), { name: 'RangeError' });
-  assert.throws(() => ragdoll.deactivate(-1), { name: 'RangeError' });
+  assert.throws(() => ragdoll.onPreUpdate(-1), { name: 'MargoError' });
+  assert.throws(() => ragdoll.deactivate(-1), { name: 'MargoError' });
   const other = await scene();
   assert.throws(() => ragdoll.setup(other.engine), { code: 'attached' });
   ragdoll.dispose();

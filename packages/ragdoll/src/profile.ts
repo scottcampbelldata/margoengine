@@ -10,6 +10,7 @@ import {
   rotationToQuaternion,
 } from '@margoengine/math/quat';
 import { detectSkeleton, humanoidBones, type HumanoidBone } from '@margoengine/rigging/retarget';
+import { ragdollError } from './errors.js';
 import type { Ragdoll, RagdollBone, RagdollJoint, RagdollOptions, RagdollSettings, RagdollShape } from './ragdoll.js';
 
 const FORMAT = 'margoengine-ragdoll';
@@ -140,7 +141,7 @@ const plainShape = (shape: RagdollShape): RagdollShape =>
  * @throws TypeError without a ragdoll, RangeError for a bone with no name or two bones with one name.
  */
 export function saveRagdollProfile(ragdoll: Ragdoll): RagdollProfile {
-  if (!ragdoll?.bones) throw new TypeError('saveRagdollProfile needs a Ragdoll: saveRagdollProfile(ragdoll).');
+  if (!ragdoll?.bones) throw ragdollError('saveRagdollProfile needs a Ragdoll: saveRagdollProfile(ragdoll).');
   const seen = new Set<string>();
   return {
     format: FORMAT,
@@ -148,9 +149,9 @@ export function saveRagdollProfile(ragdoll: Ragdoll): RagdollProfile {
     settings: { ...ragdoll.settings },
     bones: ragdoll.bones.map((part) => {
       const { name } = part.node;
-      if (!name) throw new RangeError('A ragdoll profile finds bones by name; name every bone node before saving.');
+      if (!name) throw ragdollError('A ragdoll profile finds bones by name; name every bone node before saving.');
       if (seen.has(name))
-        throw new RangeError(`Two ragdoll bones are named "${name}"; rename one, a profile finds bones by name.`);
+        throw ragdollError(`Two ragdoll bones are named "${name}"; rename one, a profile finds bones by name.`);
       seen.add(name);
       return {
         name,
@@ -174,15 +175,15 @@ export function saveRagdollProfile(ragdoll: Ragdoll): RagdollProfile {
  */
 export function ragdollOptions(profile: RagdollProfile, nodes: readonly Mesh[]): RagdollOptions {
   if (!profile || !Array.isArray(nodes))
-    throw new TypeError('ragdollOptions needs a profile and the nodes: ragdollOptions(profile, model.nodes).');
+    throw ragdollError('ragdollOptions needs a profile and the nodes: ragdollOptions(profile, model.nodes).');
   if (profile.format !== FORMAT)
-    throw new RangeError(
+    throw ragdollError(
       `That is not a ragdoll profile: its format is not "${FORMAT}"; pass what saveRagdollProfile made.`,
     );
   if (!(profile.version <= VERSION))
-    throw new RangeError(`This profile is version ${profile.version}; this package reads up to ${VERSION}. Update it.`);
+    throw ragdollError(`This profile is version ${profile.version}; this package reads up to ${VERSION}. Update it.`);
   if (!Array.isArray(profile.bones) || !profile.bones.length)
-    throw new RangeError('A ragdoll profile needs a non-empty bones list; pass what saveRagdollProfile made.');
+    throw ragdollError('A ragdoll profile needs a non-empty bones list; pass what saveRagdollProfile made.');
   const named = new Map<string, Mesh>(),
     twice = new Set<string>();
   for (const node of nodes) {
@@ -191,9 +192,9 @@ export function ragdollOptions(profile: RagdollProfile, nodes: readonly Mesh[]):
   }
   const bones = profile.bones.map(({ name, ...bone }): RagdollBone => {
     const node = named.get(name);
-    if (!node) throw new RangeError(`The profile's bone "${name}" is not in this skeleton; pass its nodes.`);
+    if (!node) throw ragdollError(`The profile's bone "${name}" is not in this skeleton; pass its nodes.`);
     if (twice.has(name))
-      throw new RangeError(`Two nodes are named "${name}", so the profile cannot tell them apart; rename one.`);
+      throw ragdollError(`Two nodes are named "${name}", so the profile cannot tell them apart; rename one.`);
     return { node, ...bone };
   });
   return { ...profile.settings, bones };
@@ -209,13 +210,13 @@ export function ragdollOptions(profile: RagdollProfile, nodes: readonly Mesh[]):
  */
 export function humanoidProfile(nodes: readonly Mesh[], options: HumanoidProfileOptions = {}): RagdollProfile {
   if (!Array.isArray(nodes))
-    throw new TypeError('humanoidProfile needs the skeleton nodes: humanoidProfile(model.nodes).');
+    throw ragdollError('humanoidProfile needs the skeleton nodes: humanoidProfile(model.nodes).');
   const total = options.mass ?? 70;
-  if (!(total > 0) || total === Infinity) throw new RangeError('Humanoid mass must be positive kilograms, e.g. 70.');
+  if (!(total > 0) || total === Infinity) throw ragdollError('Humanoid mass must be positive kilograms, e.g. 70.');
   const rig = options.bones ?? detected(nodes),
     missing = REQUIRED.filter((bone) => !rig[bone]);
   if (missing.length)
-    throw new RangeError(`This rig has no ${missing.join(', ')}; pass them as options.bones: {hips: node, ...}.`);
+    throw ragdollError(`This rig has no ${missing.join(', ')}; pass them as options.bones: {hips: node, ...}.`);
   const hips = rig.hips!,
     { parents } = hips.engine.store;
   hips.engine.store.tick(false);
@@ -232,7 +233,7 @@ export function humanoidProfile(nodes: readonly Mesh[], options: HumanoidProfile
     while (node && node !== hips) {
       const above = byId.get(parents[node.id]);
       if (!above)
-        throw new RangeError(`Humanoid bone ${bone} is not under the hips; check the bones passed as options.bones.`);
+        throw ragdollError(`Humanoid bone ${bone} is not under the hips; check the bones passed as options.bones.`);
       if (!groups.has(above)) groups.set(above, { segment, group });
       node = above;
     }

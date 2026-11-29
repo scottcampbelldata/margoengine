@@ -355,7 +355,7 @@ function checkShape(shape: RagdollShape): RagdollShape {
   if (shape?.type === 'capsule') return shape;
   if (shape?.type === 'hull') {
     if (!shape.points || shape.points.length < 12 || shape.points.length % 3 || !finite(shape.points))
-      throw new RangeError('A ragdoll hull needs at least four finite xyz points; pass points that span a volume.');
+      throw ragdollError('A ragdoll hull needs at least four finite xyz points; pass points that span a volume.');
     return shape;
   }
   if (shape?.type === 'box') {
@@ -365,16 +365,16 @@ function checkShape(shape: RagdollShape): RagdollShape {
       !(shape.rotation?.length === 4 && finite(shape.rotation)) ||
       Math.abs(Math.hypot(...shape.rotation) - 1) > 1e-3
     )
-      throw new RangeError(
+      throw ragdollError(
         'A ragdoll box needs positive halfExtents, a finite center and a unit rotation; pass {center, halfExtents, rotation}.',
       );
     return shape;
   }
-  throw new RangeError("A ragdoll shape must be of type 'capsule', 'hull' or 'box'.");
+  throw ragdollError("A ragdoll shape must be of type 'capsule', 'hull' or 'box'.");
 }
 const positive = (value: unknown, name: string, fix: string): number => {
   if (typeof value !== 'number' || !(value > 0) || value === Infinity)
-    throw new RangeError(`Ragdoll ${name} must be a positive finite number; ${fix}`);
+    throw ragdollError(`Ragdoll ${name} must be a positive finite number; ${fix}`);
   return value;
 };
 
@@ -427,19 +427,19 @@ export class Ragdoll implements EnginePlugin {
     options: RagdollOptions,
   ) {
     if (typeof physics?.addBody !== 'function' || physics.isDisposed)
-      throw new TypeError('A ragdoll needs a live Physics world: new Ragdoll(physics, {root: hips}).');
+      throw ragdollError('A ragdoll needs a live Physics world: new Ragdoll(physics, {root: hips}).');
     if (!options || (options.root === undefined) === (options.bones === undefined))
-      throw new TypeError('Ragdoll options need exactly one of root (the hips node) or bones (a list of nodes).');
+      throw ragdollError('Ragdoll options need exactly one of root (the hips node) or bones (a list of nodes).');
     const minLength = options.minLength ?? 0.05,
       thickness = options.thickness ?? 0.2,
       density = options.density ?? 1000;
     if (!(minLength >= 0) || minLength === Infinity)
-      throw new RangeError('Ragdoll minLength must be a finite number of at least 0; pass metres, e.g. 0.05.');
+      throw ragdollError('Ragdoll minLength must be a finite number of at least 0; pass metres, e.g. 0.05.');
     positive(thickness, 'thickness', 'pass a fraction of the bone length, e.g. 0.2.');
     positive(density, 'density', 'pass kilograms per cubic metre, e.g. 1000.');
     this.stiffness = options.limitStiffness ?? 0.2;
     if (!(this.stiffness >= 0 && this.stiffness <= 1))
-      throw new RangeError('Ragdoll limitStiffness must be from 0 to 1; pass the share of the error removed per step.');
+      throw ragdollError('Ragdoll limitStiffness must be from 0 to 1; pass the share of the error removed per step.');
     const list = this.boneList(options, minLength);
     const engine = list[0].node.engine;
     this.engine = engine;
@@ -449,8 +449,8 @@ export class Ragdoll implements EnginePlugin {
       index = new Map<number, number>();
     list.forEach((bone, i) => {
       if (bone.node.engine !== engine)
-        throw new TypeError('Ragdoll bones must all belong to one engine; pass nodes of one skeleton.');
-      if (index.has(bone.node.id)) throw new TypeError('Ragdoll bones must be distinct; list each node once.');
+        throw ragdollError('Ragdoll bones must all belong to one engine; pass nodes of one skeleton.');
+      if (index.has(bone.node.id)) throw ragdollError('Ragdoll bones must be distinct; list each node once.');
       index.set(bone.node.id, i);
     });
     // Parents first: a bone's parent is the nearest listed node above it, and only the root may have none.
@@ -459,7 +459,7 @@ export class Ragdoll implements EnginePlugin {
       return parent !== -1 && index.has(parent) ? index.get(parent)! : -1;
     });
     if (parentOf.filter((p) => p === -1).length !== 1)
-      throw new TypeError(
+      throw ragdollError(
         "Ragdoll bones must form one tree; list every node between the root bone and each other bone (each bone's parent node is a bone).",
       );
     const order: number[] = [];
@@ -473,7 +473,7 @@ export class Ragdoll implements EnginePlugin {
     const worldPose = (node: Mesh, out: Float64Array): Float64Array => {
       const m = node.matrix;
       if (!(determinant(m) > 0))
-        throw new RangeError('Ragdoll bones need positive world scales; remove zero or mirrored bone scales.');
+        throw ragdollError('Ragdoll bones need positive world scales; remove zero or mirrored bone scales.');
       out[0] = m[12];
       out[1] = m[13];
       out[2] = m[14];
@@ -485,7 +485,7 @@ export class Ragdoll implements EnginePlugin {
     const remap = new Map<number, number>();
     const groups = options.collisionGroups ?? ((0x8000 << 16) | 0x7fff) >>> 0;
     if (!Number.isInteger(groups) || groups < 0 || groups > 0xffffffff)
-      throw new RangeError('Ragdoll collisionGroups must be a packed 32-bit integer; build it with collisionGroups().');
+      throw ragdollError('Ragdoll collisionGroups must be a packed 32-bit integer; build it with collisionGroups().');
     this.settings = {
       collisionGroups: groups,
       friction: options.friction ?? 0.6,
@@ -547,7 +547,7 @@ export class Ragdoll implements EnginePlugin {
             ? positive(spec.length, 'bone length', 'pass metres, or leave it out for a bone with children.')
             : reach;
         if (!(length > 0))
-          throw new TypeError(
+          throw ragdollError(
             `Ragdoll bone "${node.name || node.id}" has no children to measure; give it a length in metres.`,
           );
         const radius =
@@ -703,7 +703,7 @@ export class Ragdoll implements EnginePlugin {
     this.live();
     const node = bone && 'body' in bone ? bone.node : bone,
       part = this.parts.find((candidate) => candidate.node === node);
-    if (!part) throw new RangeError('That node is not a bone of this ragdoll; pass a node or part of ragdoll.bones.');
+    if (!part) throw ragdollError('That node is not a bone of this ragdoll; pass a node or part of ragdoll.bones.');
     checkShape(shape);
     const old = [...part.body.colliders];
     part.body.addCollider(this.collider(shape, part.axis, part.length, part.radius, part.mass));
@@ -716,18 +716,18 @@ export class Ragdoll implements EnginePlugin {
   private boneList(options: RagdollOptions, minLength: number): RagdollBone[] {
     if (options.bones !== undefined) {
       if (!Array.isArray(options.bones) || !options.bones.length)
-        throw new TypeError('Ragdoll bones must be a non-empty array of nodes or {node} objects.');
+        throw ragdollError('Ragdoll bones must be a non-empty array of nodes or {node} objects.');
       return options.bones.map((bone) => {
         const spec = (bone && 'node' in bone ? bone : { node: bone }) as RagdollBone;
         if (!spec.node || typeof spec.node.setQuaternion !== 'function' || !spec.node.engine)
-          throw new TypeError('Ragdoll bones must be skeleton nodes (meshes) or {node} objects; pass model.nodes[i].');
+          throw ragdollError('Ragdoll bones must be skeleton nodes (meshes) or {node} objects; pass model.nodes[i].');
         spec.node.check();
         return spec;
       });
     }
     const root = options.root!;
     if (typeof root?.setQuaternion !== 'function' || !root.engine)
-      throw new TypeError('Ragdoll root must be a skeleton node (a mesh), e.g. the hips: model.nodes[i].');
+      throw ragdollError('Ragdoll root must be a skeleton node (a mesh), e.g. the hips: model.nodes[i].');
     root.check();
     root.engine.store.tick(false);
     const children = childMeshes(root.engine),
@@ -747,7 +747,7 @@ export class Ragdoll implements EnginePlugin {
     };
     walk(root);
     if (!list.length)
-      throw new TypeError('Ragdoll root has no child bones; pass the hips of a skeleton, or list bones with lengths.');
+      throw ragdollError('Ragdoll root has no child bones; pass the hips of a skeleton, or list bones with lengths.');
     return list;
   }
 
@@ -766,7 +766,7 @@ export class Ragdoll implements EnginePlugin {
         const swing = spec.swing ?? Math.PI / 4,
           [min, max] = spec.twist ?? [-Math.PI / 6, Math.PI / 6];
         if (!(swing >= 0 && swing <= Math.PI) || !(min <= max && min >= -Math.PI && max <= Math.PI))
-          throw new RangeError(
+          throw ragdollError(
             'Ragdoll cone limits need a swing from 0 to π and a twist [min, max] within -π to π; pass radians.',
           );
         cone = { swing, min, max };
@@ -795,14 +795,14 @@ export class Ragdoll implements EnginePlugin {
         spec: { type: 'cone', swing: cone.swing, twist: [cone.min, cone.max] },
       };
     }
-    if (spec?.type !== 'hinge') throw new TypeError("Unknown ragdoll joint type; use 'cone', 'hinge' or 'free'.");
+    if (spec?.type !== 'hinge') throw ragdollError("Unknown ragdoll joint type; use 'cone', 'hinge' or 'free'.");
     const axis = spec.axis,
       length = Array.isArray(axis) && axis.length === 3 ? Math.hypot(axis[0], axis[1], axis[2]) : NaN;
     if (!(length > 0) || length === Infinity)
-      throw new RangeError('Ragdoll hinge axis must be a nonzero finite [x, y, z] in the bone frame; e.g. [1, 0, 0].');
+      throw ragdollError('Ragdoll hinge axis must be a nonzero finite [x, y, z] in the bone frame; e.g. [1, 0, 0].');
     const [min, max] = spec.limits ?? [-Math.PI * 0.75, 0];
     if (!(min <= max && min >= -Math.PI && max <= Math.PI))
-      throw new RangeError('Ragdoll hinge limits need [min, max] within -π to π; pass radians.');
+      throw ragdollError('Ragdoll hinge limits need [min, max] within -π to π; pass radians.');
     // A revolute joint turns about each frame's x axis: align both frames with the hinge at rest, so the rest pose
     // measures angle 0 and the limits read from it.
     const unit = [axis[0] / length, axis[1] / length, axis[2] / length],
@@ -834,7 +834,7 @@ export class Ragdoll implements EnginePlugin {
     return most;
   }
   set weight(value: number) {
-    if (!(value >= 0 && value <= 1)) throw new RangeError('Ragdoll weight must be from 0 to 1.');
+    if (!(value >= 0 && value <= 1)) throw ragdollError('Ragdoll weight must be from 0 to 1.');
     for (const bone of this.parts)
       if (bone.limp || !this.loose) {
         bone.weight = value;
@@ -854,7 +854,7 @@ export class Ragdoll implements EnginePlugin {
     for (const item of Array.isArray(limb) ? (limb as readonly (Mesh | RagdollPart)[]) : [limb as Mesh | RagdollPart]) {
       const node = item && 'body' in item ? item.node : item,
         top = this.parts.find((bone) => bone.node === node);
-      if (!top) throw new RangeError('That node is not a bone of this ragdoll; pass nodes or parts of ragdoll.bones.');
+      if (!top) throw ragdollError('That node is not a bone of this ragdoll; pass nodes or parts of ragdoll.bones.');
       picked.add(top);
     }
     // Parents come first, so one pass reaches every bone under the ones picked.
@@ -906,7 +906,7 @@ export class Ragdoll implements EnginePlugin {
   deactivate(duration = 0.3, limb?: RagdollLimb): this {
     this.live();
     if (!(duration >= 0) || duration === Infinity)
-      throw new RangeError('Ragdoll blend duration must be a finite number of seconds, 0 or more.');
+      throw ragdollError('Ragdoll blend duration must be a finite number of seconds, 0 or more.');
     const bones = this.limbBones(limb);
     if (!this.loose) return this;
     this.physicsLocals();
@@ -1124,7 +1124,7 @@ export class Ragdoll implements EnginePlugin {
       return;
     }
     if (!Number.isFinite(delta) || delta < 0)
-      throw new RangeError('Invalid ragdoll delta; pass a finite delta of 0 or more seconds.');
+      throw ragdollError('Invalid ragdoll delta; pass a finite delta of 0 or more seconds.');
     const store = this.engine.store;
     store.tick(false);
     for (const bone of this.parts) {

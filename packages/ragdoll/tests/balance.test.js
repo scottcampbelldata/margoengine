@@ -457,18 +457,18 @@ rtest('the help it gives is capped and reported', async () => {
 
 rtest('options and rigs are checked, and dispose hands the legs back', async () => {
   const { rig, ragdoll, motors, keeper, feet } = await standing();
-  assert.throws(() => addRagdollBalance(null, motors, { feet }), { name: 'TypeError' });
-  assert.throws(() => addRagdollBalance(ragdoll, {}, { feet }), { name: 'TypeError' });
-  assert.throws(() => addRagdollBalance(ragdoll, motors, {}), { name: 'TypeError' });
+  assert.throws(() => addRagdollBalance(null, motors, { feet }), { name: 'MargoError' });
+  assert.throws(() => addRagdollBalance(ragdoll, {}, { feet }), { name: 'MargoError' });
+  assert.throws(() => addRagdollBalance(ragdoll, motors, {}), { name: 'MargoError' });
   assert.throws(() => addRagdollBalance(ragdoll, motors, { feet: [rig.engine.createMesh(), feet[1]] }), {
-    name: 'RangeError',
+    name: 'MargoError',
     message: /not a bone/,
   });
   assert.throws(() => addRagdollBalance(ragdoll, motors, { feet: [rig.node('head'), feet[1]] }), {
-    name: 'RangeError',
+    name: 'MargoError',
     message: /knee hinge/,
   });
-  assert.throws(() => addRagdollBalance(ragdoll, motors, { feet, carry: 2 }), { name: 'RangeError' });
+  assert.throws(() => addRagdollBalance(ragdoll, motors, { feet, carry: 2 }), { name: 'MargoError' });
   keeper.dispose();
   keeper.dispose();
   assert.throws(() => keeper.reset(), { code: 'disposed' });

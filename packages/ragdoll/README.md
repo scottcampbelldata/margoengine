@@ -155,7 +155,7 @@ Each part has its own `limp` and `weight`, so a second limb can go limp while th
 | `angularDamping` | `0.8` | Per body. |
 | `limitStiffness` | `0.2` | Share of a cone limit's error removed per physics step, 0 to 1. |
 
-Bones take any positive scale, even or uneven; zero and mirrored bones are refused. Lengths and shapes are read in world units, so a stretched bone gets a longer body. Under an uneven scale a child's world rotation is not its parent's times its own, so each part keeps `bind`, the difference, measured when the bone goes limp: the pose does not jump. Errors follow the package conventions: a `TypeError` or `RangeError` naming
+Bones take any positive scale, even or uneven; zero and mirrored bones are refused. Lengths and shapes are read in world units, so a stretched bone gets a longer body. Under an uneven scale a child's world rotation is not its parent's times its own, so each part keeps `bind`, the difference, measured when the bone goes limp: the pose does not jump. Errors follow the package conventions: a `MargoError` with a help link naming
 the fix for bad options, and a `MargoError` with code `disposed` after `dispose()`, `attached` for a second ragdoll on
 one skeleton or the wrong engine, and `unsupported` for a hinge on a solver without joint frames.
 
@@ -334,7 +334,7 @@ const again = Ragdoll.attach(physics, ragdollOptions(JSON.parse(saved), otherMod
 | Function | Gives |
 | --- | --- |
 | `saveRagdollProfile(ragdoll)` | The profile, every value as built. Bones need unique names. |
-| `ragdollOptions(profile, nodes)` | The options for `new Ragdoll` or `Ragdoll.attach`; add your own beside them. It throws a `RangeError` naming a bone the skeleton lacks, and for a profile of a newer version. |
+| `ragdollOptions(profile, nodes)` | The options for `new Ragdoll` or `Ragdoll.attach`; add your own beside them. It throws a coded `MargoError` naming a bone the skeleton lacks, and for a profile of a newer version. |
 | `humanoidProfile(nodes, {mass, bones})` | A profile for a humanoid in a T or A pose. `mass` defaults to 70 kg. |
 
 `humanoidProfile` finds bones by the names `detectSkeleton` knows (Mixamo, Godot, Roblox, humanoid). For other names, pass `bones: {hips: node, leftUpperLeg: node, ...}`; it needs hips, a head, and upper and lower arms and legs. Every node between two named bones joins the lower one's mass, with a small cone. `ragdoll.settings` reads the shared settings a profile saves.

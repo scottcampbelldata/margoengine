@@ -15,6 +15,7 @@ import {
   rotationToQuaternion,
 } from '@margoengine/math/quat';
 import { aboutAxis, insideLimits, swingTwist } from './limits.js';
+import { ragdollError } from './errors.js';
 import type { Ragdoll, RagdollPart } from './ragdoll.js';
 
 /** Options of {@link addRagdollMotors}. Every field has a default. */
@@ -53,11 +54,11 @@ const TWO_PI = Math.PI * 2,
   MASS_RATIO = 8,
   INERTIA_RATIO = 10;
 const unitRange = (value: number, label: string): number => {
-  if (!(value >= 0 && value <= 1)) throw new RangeError(`${label} must be from 0 to 1; pass a share.`);
+  if (!(value >= 0 && value <= 1)) throw ragdollError(`${label} must be from 0 to 1; pass a share.`);
   return value;
 };
 const above = (value: number, label: string): number => {
-  if (!(value > 0) || value === Infinity) throw new RangeError(`${label} must be a finite number above 0.`);
+  if (!(value > 0) || value === Infinity) throw ragdollError(`${label} must be a finite number above 0.`);
   return value;
 };
 
@@ -200,7 +201,7 @@ export class RagdollMotors {
   private index(bone: Mesh | RagdollPart): number {
     const target = 'body' in bone ? bone.node : bone,
       index = this.parts.findIndex((part) => part.node === target);
-    if (index < 0) throw new RangeError('That node is not a bone of this ragdoll; pass one of ragdoll.bones.');
+    if (index < 0) throw ragdollError('That node is not a bone of this ragdoll; pass one of ragdoll.bones.');
     return index;
   }
 
@@ -229,7 +230,7 @@ export class RagdollMotors {
     this.live();
     unitRange(to, 'Ragdoll motor strength');
     if (!(seconds >= 0) || seconds === Infinity)
-      throw new RangeError('Ragdoll motor fade must be a finite number of seconds, 0 or more.');
+      throw ragdollError('Ragdoll motor fade must be a finite number of seconds, 0 or more.');
     this.goal = to;
     if (seconds === 0) {
       this.global = to;
@@ -278,7 +279,7 @@ export class RagdollMotors {
       weaken = unitRange(options.weaken ?? 0.8, 'Ragdoll hit weaken'),
       recover = options.recover ?? 0.6;
     if (!(recover >= 0) || recover === Infinity)
-      throw new RangeError('Ragdoll hit recover must be a finite number of seconds, 0 or more.');
+      throw ragdollError('Ragdoll hit recover must be a finite number of seconds, 0 or more.');
     const mark = (i: number): void => {
       this.lost[i] = Math.max(this.lost[i], weaken);
       this.heal[i] = recover > 0 ? this.lost[i] / recover : Infinity;
@@ -476,6 +477,6 @@ export class RagdollMotors {
  */
 export function addRagdollMotors(ragdoll: Ragdoll, options: RagdollMotorOptions = {}): RagdollMotors {
   if (!ragdoll?.bones || typeof ragdoll.physics?.on !== 'function')
-    throw new TypeError('addRagdollMotors needs a Ragdoll: addRagdollMotors(ragdoll, {root: 1}).');
+    throw ragdollError('addRagdollMotors needs a Ragdoll: addRagdollMotors(ragdoll, {root: 1}).');
   return new RagdollMotors(ragdoll, options ?? {});
 }

@@ -213,18 +213,18 @@ rtest('bad profiles are refused with what to do', async () => {
   const rig = await knight(),
     { nodes } = rig.model,
     good = humanoidProfile(nodes, { bones: kaykit(rig) });
-  assert.throws(() => ragdollOptions(null, nodes), { name: 'TypeError' });
-  assert.throws(() => ragdollOptions(good, null), { name: 'TypeError' });
-  assert.throws(() => ragdollOptions({ ...good, format: 'other' }, nodes), { name: 'RangeError', message: /format/ });
-  assert.throws(() => ragdollOptions({ ...good, version: 2 }, nodes), { name: 'RangeError', message: /version 2/ });
-  assert.throws(() => ragdollOptions({ ...good, bones: [] }, nodes), { name: 'RangeError' });
+  assert.throws(() => ragdollOptions(null, nodes), { name: 'MargoError' });
+  assert.throws(() => ragdollOptions(good, null), { name: 'MargoError' });
+  assert.throws(() => ragdollOptions({ ...good, format: 'other' }, nodes), { name: 'MargoError', message: /format/ });
+  assert.throws(() => ragdollOptions({ ...good, version: 2 }, nodes), { name: 'MargoError', message: /version 2/ });
+  assert.throws(() => ragdollOptions({ ...good, bones: [] }, nodes), { name: 'MargoError' });
   assert.throws(() => ragdollOptions({ ...good, bones: [{ name: 'tail' }] }, nodes), {
-    name: 'RangeError',
+    name: 'MargoError',
     message: /"tail"/,
   });
-  assert.throws(() => humanoidProfile(nodes), { name: 'RangeError', message: /options\.bones/ });
-  assert.throws(() => humanoidProfile(nodes, { bones: kaykit(rig), mass: 0 }), { name: 'RangeError' });
-  assert.throws(() => humanoidProfile(null), { name: 'TypeError' });
-  assert.throws(() => saveRagdollProfile({}), { name: 'TypeError' });
+  assert.throws(() => humanoidProfile(nodes), { name: 'MargoError', message: /options\.bones/ });
+  assert.throws(() => humanoidProfile(nodes, { bones: kaykit(rig), mass: 0 }), { name: 'MargoError' });
+  assert.throws(() => humanoidProfile(null), { name: 'MargoError' });
+  assert.throws(() => saveRagdollProfile({}), { name: 'MargoError' });
   rig.dispose();
 });

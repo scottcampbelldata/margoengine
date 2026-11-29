@@ -14,6 +14,7 @@ import {
   rotateByQuaternion,
   rotationToQuaternion,
 } from '@margoengine/math/quat';
+import { ragdollError } from './errors.js';
 import type { Ragdoll } from './ragdoll.js';
 
 /** Options of {@link addGetUp}. */
@@ -98,17 +99,17 @@ export class GetUp {
     this.states = { faceUp: options.faceUp, faceDown: options.faceDown };
     for (const name of [options.faceUp, options.faceDown, options.then ?? animator.state])
       if (!Object.hasOwn(animator.options.states, name))
-        throw new RangeError(`Unknown animator state "${name}"; pass a state name from the Animator's options.`);
+        throw ragdollError(`Unknown animator state "${name}"; pass a state name from the Animator's options.`);
     this.root = options.root ?? animator.animation.model.root;
     this.then = options.then ?? animator.state;
     this.blend = options.blend ?? 0.4;
     this.fade = options.fade ?? 0.2;
     if (!(this.blend >= 0) || this.blend === Infinity || !(this.fade >= 0) || this.fade === Infinity)
-      throw new RangeError('Get-up blend and fade must be finite numbers of seconds, 0 or more.');
+      throw ragdollError('Get-up blend and fade must be finite numbers of seconds, 0 or more.');
     const up = options.up ?? [0, 1, 0],
       length = Math.hypot(up[0], up[1], up[2]);
     if (!(length > 0) || length === Infinity)
-      throw new RangeError('Get-up up must be a nonzero finite [x, y, z]; pass the world up, e.g. [0, 1, 0].');
+      throw ragdollError('Get-up up must be a nonzero finite [x, y, z]; pass the world up, e.g. [0, 1, 0].');
     this.up = [up[0] / length, up[1] / length, up[2] / length];
     this.first = { faceUp: this.sample('faceUp'), faceDown: this.sample('faceDown') };
   }
@@ -255,7 +256,7 @@ export class GetUp {
  */
 export function addGetUp(ragdoll: Ragdoll, animator: Animator, options: GetUpOptions): GetUp {
   if (!ragdoll?.bones || typeof animator?.transition !== 'function' || !options)
-    throw new TypeError(
+    throw ragdollError(
       'addGetUp needs a Ragdoll, an Animator and options: addGetUp(ragdoll, animator, {faceUp, faceDown}).',
     );
   return new GetUp(ragdoll, animator, options);
