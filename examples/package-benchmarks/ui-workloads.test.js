@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { Engine, TransformStore, box, PbrMaterial } from '../../packages/core/dist/extension.js';
-import { projectPoint } from '../../packages/labels/dist/index.js';
+import { projectPoint } from '../../packages/math/dist/mat4.js';
 import { HTML } from '../../packages/html/dist/index.js';
 import { optionalGPU } from '../../tests/support/optional-gpu.js';
 import { createWorkload as gizmo } from './gizmo.js';
