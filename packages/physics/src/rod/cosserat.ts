@@ -19,6 +19,23 @@ import {
 } from '../strands/index.js';
 import type { PhysicsWorld } from '../world/world.js';
 
+/** How far below its law the strand solver's bending was measured, at most: 0.5e-4 to 0.9e-4 of the exact, 20 to 200 links. */
+const LAW_MARGIN = 1e-4;
+
+/**
+ * The fewest links whose bending deflection is within `accuracy` of Euler-Bernoulli's, by the strand solver's measured
+ * first-order law, deflection (1 - 1 / n)^2 of the exact, less its measured margin: 1 - (1 - 1 / n)^2 + 1e-4 <= accuracy,
+ * at most 4,096.
+ */
+export function cosseratLinks(accuracy: number): number {
+  const short = (n: number) => 1 - (1 - 1 / n) ** 2 + LAW_MARGIN;
+  let n = Math.ceil(1 / (1 - Math.sqrt(1 - (accuracy - LAW_MARGIN))));
+  if (!(n <= 4096)) return 4096;
+  while (n > 1 && short(n - 1) <= accuracy) n--;
+  while (short(n) > accuracy) n++;
+  return Math.min(n, 4096);
+}
+
 /** Options of {@link CosseratRod.load}. Every field but the centre line has a default. */
 export interface CosseratRodOptions {
   /** The rest centre line, two or more points from the root to the free end; a bent line gives a rest curvature. */
@@ -27,8 +44,18 @@ export interface CosseratRodOptions {
   readonly start?: Vec3;
   /** The free end of a straight rod. */
   readonly end?: Vec3;
-  /** Number of links (default 24). Bending converges as 1 / links (5 % stiff at 40 on a slender cantilever). */
+  /**
+   * Number of links (default: the fewest that bend to within `accuracy`). The strand solver's bending converges first order:
+   * a cantilever under its own weight deflects (1 - 1 / links)^2 of Euler-Bernoulli's, slender or thick (measured to 1e-4
+   * from 20 to 200 links, up to 1e-4 short of it), so 20 links are 9.8 % stiff, 40 are 4.9 % and 200 are 1.0 %.
+   */
   readonly segments?: number;
+  /**
+   * The bending deflection's shortfall the default link count is held to (default 0.01, 1 %): the fewest links n with
+   * 1 - (1 - 1 / n)^2, plus the law's measured 1e-4, at most this: 202 at 1 %, 101 at 2 %, 40 at 5 %. Ignored when
+   * `segments` is given.
+   */
+  readonly accuracy?: number;
   /** Radius in metres (default 0.01). */
   readonly radius?: number;
   /** Density in kg/m^3 (default 1140, nylon). */
@@ -222,7 +249,10 @@ export class CosseratRod {
     const line = options?.points ?? (options?.start && options.end ? [options.start, options.end] : undefined);
     if (!line || line.length < 2)
       throw invalid('A CosseratRod needs its centre line: pass points (two or more) or start and end.');
-    const segments = options.segments ?? 24;
+    const accuracy = options.accuracy ?? 0.01;
+    if (!(accuracy > 0 && accuracy < 1))
+      throw invalid('CosseratRod accuracy is a fraction above 0 and below 1 (0.01 bends to within 1 %).');
+    const segments = options.segments ?? cosseratLinks(accuracy);
     if (!Number.isInteger(segments) || segments < 1 || segments > 4096)
       throw invalid('CosseratRod segments must be an integer from 1 to 4096.');
     const radius = positive(options.radius, 0.01, 'radius', 'metres'),

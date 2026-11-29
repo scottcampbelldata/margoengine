@@ -675,8 +675,10 @@ A rod that stretches and shears as it bends, a soft cable, a rubber hose or a vi
 `@margoengine/physics/strands`, set up from the same words as `Rod` (`points` or `start` and `end`, `segments`, `radius`,
 `density`, `youngModulus`, `shearModulus`) and held at its root (`attachStart: 'fixed'`, or a pose at each time). It lives
 in a `PhysicsWorld`, which steps it; `wind`, `bed` and `colliders` are the strand solver's. A rubber rod hanging from its
-root stretches by rho g L^2 / 2E within 0.03 %, and a short thick one droops by Timoshenko's bending and shear; bending
-converges as 1 / links (5 % stiff at 40 on a slender cantilever), so give a stiff one more links than a `Rod`. `loads` takes the same providers as a `Rod`: `segmentLoads(sea)` puts it
+root stretches by rho g L^2 / 2E within 0.03 %, and a short thick one droops by Timoshenko's bending and shear. Its
+bending converges first order, deflecting (1 - 1 / n)^2 of Euler-Bernoulli's at n links, so by default it takes the fewest
+links that bend to within `accuracy` (default 0.01: 202 links; 0.05 asks 40), where a `Rod` needs a few dozen; pass
+`segments` to choose. `loads` takes the same providers as a `Rod`: `segmentLoads(sea)` puts it
 in water (buoyancy, Morison drag and added mass, the water's acceleration and vortex lift) and
 `segmentAirLoads(wind)` in air.
 

@@ -9669,9 +9669,13 @@ Elastic rods (`@margoengine/physics/rod`, 2026-11-26):
     joint's springs. Bergou et al.'s discrete elastic rods (2008) are not built, by decision: no web rival has them, no
     film needs a plectoneme, and the Cosserat model covers bend and twist for Margo's uses.
   - `CosseratRod` (`@margoengine/physics/cosserat-rod`, 2026-11-29): the strand solver's rod with a rod's words, so its
-    limits are the strand solver's: bending converges as 1 / links (9.8 % stiff at 20 links, 5.0 % at 40, on a slender
-    cantilever under its weight), shear with the section's GA (no shear coefficient), a root held fixed or posed and the
-    other end free. `loads` (2026-11-29) gives it a rod's `segmentLoads`: each link's force half to each end and its
+    limits are the strand solver's: bending converges first order, a cantilever under its weight deflecting (1 - 1 / n)^2
+    of Euler-Bernoulli's at n links (measured to 1e-4 from 20 to 200 links, slender or thick, always short of it), so the
+    default link count is the fewest within `accuracy` with that 1e-4 (2026-11-29, default 1 %: 202 links; 2 % 101, 5 % 40) and costs links where `Rod`'s
+    second-order bending needs few; shear with the section's GA (no shear coefficient), a root held fixed or posed and the
+    other end free. Its axial waves are damped by the strand solver's stepping: let go unstretched, a hanging rod's first
+    stretch reaches 0.92 of the closed form's twice static and it rings down within a few seconds at zero damping, in air
+    as in water. `loads` (2026-11-29) gives it a rod's `segmentLoads`: each link's force half to each end and its
     moment as a couple, its drag a damping toward the flow shared by its ends (isotropic at each point, which holds the
     drag across a straight cable exactly; along a point's strand it is taken on the point's own mass); its added mass
     rides half on each end across the strand only (2026-11-29): the point's inverse mass in the solve is its mass with

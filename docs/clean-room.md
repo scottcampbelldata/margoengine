@@ -20144,12 +20144,12 @@ was read.
   each slice over EA); a uniformly loaded cantilever's w L^4 / 8EI (Euler-Bernoulli) and its shear w L^2 / 2GA
   (Timoshenko, with the section's GA as the solver holds it).
 
-## physics rods: added mass across a link only, clamps in the tree's solve (SOFT-02, 2026-11-29)
+## physics rods: added mass across a link only, clamps in the tree's solve, CosseratRod's default links (SOFT-02, 2026-11-29)
 
 Files: `packages/physics/kernel/src/layout.rs` (`ADDED_ALONG`), `packages/physics/kernel/src/multibody.rs` (`mass6`,
 `JOINT_PIN_CLAMP`, `clamp_springs`, `clamp_terms`, `add_pins`, `react_pins`, `tree_springs`), `packages/physics/src/multibody.ts`
 (`pinJoint`'s `clamp`), `packages/physics/src/rod/index.ts`, `packages/physics/src/strands/index.ts` (the load hook only;
-the strand kernel's stencil is unchanged), the tests
+the strand kernel's stencil is unchanged), `packages/physics/src/rod/cosserat.ts` (`accuracy`, `cosseratLinks`), the tests
 in `packages/physics/tests/rod.test.js` and `cosserat-rod.test.js`. No rival engine source and no paper's companion code
 was read.
 
@@ -20170,6 +20170,9 @@ was read.
   the clamped-clamped Euler-Bernoulli beam's first frequency, beta^2 / (2 pi L^2) sqrt(EI / mu) with beta = 4.7300, the
   first root of cos(beta) cosh(beta) = 1 (S. Timoshenko, D. H. Young and W. Weaver, Vibration Problems in Engineering,
   4th ed., Wiley 1974, section 5.3), and the propped cantilever's midspan sag w L^4 / 192 EI.
+- CosseratRod's default links: the strand solver's measured law, a cantilever under its own weight deflecting (1 - 1 /
+  n)^2 of w L^4 / 8EI at n links (Margo's measurement, 20 to 200 links, up to 1e-4 short of it); the default is the fewest
+  n within the stated accuracy with that margin. The second-order fix of the strand solver's stencil is recorded under SOFT-03 for its owner.
 
 ## physics rod plasticity (`@margoengine/physics/rod-plasticity`, SOFT-02, 2026-11-29)
 

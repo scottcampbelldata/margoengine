@@ -23,6 +23,7 @@ export interface CosseratRodOptions {
     readonly start?: Vec3;
     readonly end?: Vec3;
     readonly segments?: number;
+    readonly accuracy?: number;
     readonly radius?: number;
     readonly density?: number;
     readonly youngModulus?: number;

@@ -310,3 +310,40 @@ test('in water a rod rings and snaps along itself as in air: its added mass is c
   assert.ok(Math.abs(wet.first - air.first) <= 1, `the snap peaked at step ${wet.first} in water, ${air.first} in air`);
   assert.ok(Math.abs(peak - 1) < 5e-3, `in water the snap reached ${peak} of half the dry snap`);
 });
+
+test('its default links bend to within 1 % of Euler-Bernoulli by the measured (1 - 1 / n)^2 law, or a stated accuracy', async () => {
+  // The slender cantilever above deflects (1 - 1 / n)^2 of w L^4 / 8EI at n links, up to 1e-4 short of it (1.006 % short at
+  // 200 links). The default is the fewest links within `accuracy` (default 1 %) with that margin: 202; 5 % asks 40. Held:
+  // the count, and the deflection within 1 %.
+  const E = 1e10,
+    r = 0.01,
+    expected = (1000 * Math.PI * r * r * g) / (8 * E * ((Math.PI * r ** 4) / 4));
+  const world = new PhysicsWorld({ rate: { num: 60, den: 1 } });
+  const rod = await CosseratRod.load(world, {
+    start: [0, 0, 0],
+    end: [1, 0, 0],
+    radius: r,
+    density: 1000,
+    youngModulus: E,
+    selfContacts: false,
+  });
+  assert.equal(rod.segments, 202);
+  let sum = 0;
+  for (let frame = 1; frame <= 600; frame++) {
+    world.advance(frame);
+    if (frame > 480) sum += -rod.points()[3 * 202 + 1] / 120;
+  }
+  rod[Symbol.dispose]();
+  assert.ok(Math.abs(sum / expected - 1) <= 0.01, `202 links bent ${sum} m, Euler-Bernoulli ${expected} m`);
+  const coarse = await CosseratRod.load(new PhysicsWorld({ rate: { num: 60, den: 1 } }), {
+    start: [0, 0, 0],
+    end: [1, 0, 0],
+    accuracy: 0.05,
+  });
+  assert.equal(coarse.segments, 40);
+  coarse[Symbol.dispose]();
+  await assert.rejects(CosseratRod.load(world, { start: [0, 0, 0], end: [1, 0, 0], accuracy: 1 }), {
+    name: 'MargoError',
+    message: /accuracy/,
+  });
+});
