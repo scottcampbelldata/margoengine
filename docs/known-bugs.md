@@ -1109,6 +1109,23 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   `tests/demo-source-data.test.js`); the rest need the same restore where the built page ships the file under a
   content hash, and the original data where Vite inlined it.
 
+### Open 2026-11-28: a floating body that reads the wake it feeds counts its own waves twice (KB-LOADS-OWNWAKE1, physics)
+
+- **Repro:** Kramer et al.'s sphere (0.15 m radius, 7.056 kg) let go 0.03 m high at 60 steps a second, `floating` with
+  its default radiation, feeding a `WakeSolver` (96 by 96 cells of 0.05 m) through `WakeBodySource`, with the
+  `LoadSolver`'s sea reading that wake back (`elevation: (x, z) => wake.sample(x, z).height`): its heave decays at
+  1.20 1/s against 0.75 1/s without the wake, and its swings stop alternating (-0.027, 0.019, 0.017, 0.026 m). With
+  `radiation: 'none'` the wake alone gives 0.58 1/s on that grid and 1.21 1/s on cells half the size.
+- **Cause:** the source heaps the displaced water on a disc under the body, and the body reads the surface at its
+  centre, so it floats on its own heap before the heap has spread: the radiation reaction a second time (the panel
+  method's memory already holds it), at a strength set by the grid. A spectral wake has no wall where the body is, and
+  one field cannot tell a body's own waves from its neighbours'.
+- **Until fixed:** give a body that feeds the wake a sea without it (a second `LoadSolver` for the bodies that ride
+  the wake, as `tests/coupling/loads-floating-wake.test.js` does); the wake is then drawn and felt by the others, and
+  the feeding body's energy goes to its radiation memory.
+- **To close:** each feeding body's own contribution kept apart (one wake a body, summed for the picture, each body
+  reading the sum less its own), about 5 agent hours with its test.
+
 ### Fixed 2026-11-28: a floating body's carried water swapped energy with it as its draft changed (KB-LOADS-ADDEDRATE1, physics)
 
 - **Repro:** a 0.1 m sphere at half the water's density let go 0.04 m above its rest on still water, `LoadSolver`,

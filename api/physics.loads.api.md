@@ -36,6 +36,19 @@ export const CUBE_ADDED_MASS = 0.68;
 
 export const DIVER_ADDED_MASS = 0.25;
 
+export interface DisplacingBody {
+    readonly row: number;
+    readonly shape: {
+        readonly sphere: number;
+    } | {
+        readonly mesh: {
+            vertices: Float64Array;
+            indices: Uint32Array;
+        };
+    };
+    readonly centre: [number, number, number];
+}
+
 export interface EquivalentEllipsoid {
     centre: [number, number, number];
     axes: [number, number, number];
@@ -832,6 +845,8 @@ export function cylinderCoefficients(kc: number, roughness?: number, current?: n
     drag: number;
     addedMass: number;
 };
+
+export function displacing(bodies: readonly LoadBody[]): DisplacingBody[];
 
 export function ellipsoidAddedInertia(axes: readonly [number, number, number]): [number, number, number];
 

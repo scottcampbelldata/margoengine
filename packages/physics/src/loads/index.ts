@@ -8,6 +8,8 @@ export { FloodBodyDragSolver, type FloodBodyDragBody, type FloodBodyDragParams }
 export * from './flood-paddle.js';
 export * from './flood-wading.js';
 export {
+  type DisplacingBody,
+  displacing,
   floating,
   type FloatingBody,
   type FloatingOptions,

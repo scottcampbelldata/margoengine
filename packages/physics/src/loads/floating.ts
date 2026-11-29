@@ -10,6 +10,7 @@
 // Sensors and disabled colliders displace nothing. Half spaces, height fields and voxel grids, and rounded colliders
 // (border radius above 0), are refused with a coded error naming the fix.
 import { cos, sin } from '@margoengine/math/pinned';
+import { boxSurface } from './buoyancy.js';
 import { invalidLoad } from './errors.js';
 import {
   bodyRadiation,
@@ -183,6 +184,50 @@ export async function floating(
   }
   await Promise.all(baked);
   return out;
+}
+
+/** A body's part as the water it displaces: what a `WakeBodySource` (`@margoengine/physics/sea`) takes. */
+export interface DisplacingBody {
+  readonly row: number;
+  readonly shape: { readonly sphere: number } | { readonly mesh: { vertices: Float64Array; indices: Uint32Array } };
+  readonly centre: [number, number, number];
+}
+
+/**
+ * The same bodies as the water they displace, for the wake they make: `world.add(new WakeBodySource(), {bodies:
+ * displacing(bodies), grid})` feeds a `WakeSolver` each body's change of submerged volume. A sphere stays a sphere; a
+ * box, a capsule and a mesh go as closed meshes in the body's frame.
+ * @throws MargoError `unsupported` (errors#hydrodynamic-loads) for an ellipsoid: pass it as a closed mesh.
+ */
+export function displacing(bodies: readonly LoadBody[]): DisplacingBody[] {
+  return bodies.map((body) => {
+    const shape = body.shape,
+      centre: Vec3 = body.centre ? [body.centre[0], body.centre[1], body.centre[2]] : [0, 0, 0],
+      q: Quat = body.rotation ? unit([...body.rotation] as Quat) : [0, 0, 0, 1];
+    if ('sphere' in shape) return { row: body.row, shape: { sphere: shape.sphere }, centre };
+    if ('mesh' in shape)
+      return {
+        row: body.row,
+        shape: {
+          mesh: { vertices: Float64Array.from(shape.mesh.vertices), indices: Uint32Array.from(shape.mesh.indices) },
+        },
+        centre: [0, 0, 0],
+      };
+    if ('box' in shape) {
+      const surface = boxSurface([shape.box[0], shape.box[1], shape.box[2]]),
+        mesh = { vertices: Float64Array.from(surface.vertices), indices: Uint32Array.from(surface.indices) };
+      return { row: body.row, shape: { mesh: place(mesh, centre, q) }, centre: [0, 0, 0] };
+    }
+    if ('capsule' in shape) {
+      const { radius, halfHeight } = shape.capsule;
+      return {
+        row: body.row,
+        shape: { mesh: place(capsuleMesh(radius, halfHeight, radius / 4), centre, q) },
+        centre: [0, 0, 0],
+      };
+    }
+    throw invalidLoad('An ellipsoid has no displacement mesh here; pass the body a closed mesh shape.');
+  });
 }
 
 /** One collider row (or compound child) as a load body, its pose in the body's frame. */

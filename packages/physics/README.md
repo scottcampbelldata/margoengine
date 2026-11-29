@@ -5740,6 +5740,35 @@ new PhysicsWorld({ rate: { num: 60, den: 1 } }).add(new RigidSolver(), { physics
 console.log(loads.bodyLoad(0).wet, loads.debugRender().vertices.length > 0); physics[Symbol.dispose](); // 0.5 true
 ```
 
+#### The wake a floating body makes (`displacing`)
+
+`displacing(bodies)` turns the bodies `floating` made into the water they displace, for SEA-04's `WakeBodySource`: the
+`WakeSolver` gains exactly each body's change of submerged volume, drawn by `WaterWake` and felt by other bodies whose
+sea holds the wake. Keep the wake out of the sea of the body that feeds it (its own waves are already in its radiation
+memory; reading them back counts them twice, `docs/known-bugs.md` KB-LOADS-OWNWAKE1): put the bodies that ride the
+wake in a second `LoadSolver`.
+
+```ts
+import { Physics } from '@margoengine/physics';
+import { displacing, floating, LoadSolver } from '@margoengine/physics/loads';
+import { WakeBodySource, WakeSolver } from '@margoengine/physics/sea';
+import { BODIES_FIELD, PhysicsWorld, RigidSolver } from '@margoengine/physics/world';
+
+await Physics.load();
+const world = new PhysicsWorld({ rate: { num: 60, den: 1 } });
+const physics = new Physics(null, { arena: world.arena, fixedTimestep: 1 / 60 });
+const buoy = physics.addBody(null, { position: [0.025, 0.03, 0.025], colliders: { shape: 'sphere', radius: 0.15, density: 500 } });
+const water = { medium: 'water' as const, get cell() { return world.fields.port(BODIES_FIELD.name).cell; }, sample: () => ({ velocity: [0, 0, 0] as [number, number, number], density: 1000, temperature: 288 }) };
+const sea = { density: 1000, elevation: () => 0, water };
+const bodies = await floating(physics, buoy, { sea, radiation: 'none' });
+const source = new WakeBodySource(), wake = new WakeSolver('wake', source.sourceField), grid = { cells: [96, 96] as const, cellSize: 0.05 };
+world.add(new RigidSolver(), { physics }).add(source, { bodies: displacing(bodies), grid }).add(wake, { ...grid, density: 1000, depth: 2 })
+  .add(new LoadSolver(), { sea, bodies }).couple([source.id, wake.id, 'loads', 'rigid'], 'staggered');
+for (let frame = 1; frame <= 60; frame++) world.advance(frame);
+console.log(wake.sample(0.5, 0).height !== 0); // true: the buoy's waves have spread
+physics[Symbol.dispose]();
+```
+
 #### Roll damping (`rollDamping`)
 
 A floating box or barge sheds eddies at its corners as it rolls, which the waves it makes do not account for: on waves
