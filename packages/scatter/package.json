@@ -160,7 +160,7 @@
     "test:browser:wind-speed": "cd ../.. && node scripts/run-with-timeout.mjs --max=10 -- node packages/scatter/test/wind-speed.browser.mjs && node scripts/run-with-timeout.mjs --max=10 -- node packages/scatter/test/wind-speed.browser.mjs --compat",
     "test:browser:sway": "cd ../.. && node scripts/run-with-timeout.mjs --max=10 -- node packages/scatter/test/sway.browser.mjs && node scripts/run-with-timeout.mjs --max=10 -- node packages/scatter/test/sway.browser.mjs --compat",
     "test:browser:seek": "cd ../.. && node packages/scatter/test/seek-check.mjs",
-    "test:browser:imposter": "cd ../.. && node packages/scatter/test/imposter.browser.mjs",
+    "test:browser:imposter": "cd ../.. && node packages/scatter/test/imposter.browser.mjs && node packages/scatter/test/imposter.browser.mjs --compat",
     "prepack": "npm run build",
     "test:browser:textured": "cd ../.. && node packages/scatter/test/textured.browser.mjs",
     "test:browser:maps": "cd ../.. && node packages/scatter/test/maps.browser.mjs && node packages/scatter/test/maps.browser.mjs --compat",

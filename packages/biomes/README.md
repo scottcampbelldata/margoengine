@@ -263,6 +263,32 @@ console.log(biomes[0].plants?.[0].mesh, climate.latitude, relief.base); // proce
 The ages and their sizes follow the Forest Vegetation Simulator's Inland Empire variant (Wykoff height-diameter and
 Crookston crown width equations), as `@margoengine/procedural/conifers` documents.
 
+## Octahedral imposters in the far ring: `farRing`
+
+A grown broadleaf's far ring is crossed boards by default. With `farRing: 'imposter'` each tree form is baked once, from
+its near meshes and leaf atlas, into octahedral imposters (`@margoengine/lod`, an optional peer: install it for this
+option) and drawn by scatter's `ImposterTiles`, on WebGPU and the WebGL2 layer. On a grove of English oaks the imposter
+sits closer to the near meshes than the boards do (RTX A6000, same camera: coverage overlap 0.885 against 0.851, mean
+leaf and bark colour within 1.4 of 255 against 7.9). It is lit by the engine's sun and sky only, so it takes no received
+shadows, haze or cloud shadows (KB-SCATTER-IMPOSTERLIGHT1), which is why it is not the default; up close its 64 texel
+views are soft, so keep it to the far ring. Seasonal trees, trees with a `states` response and meshes of your own keep
+their boards. About 37 MB of atlas a tree form, baked while `attach` builds the scatters.
+
+```js
+import { Engine } from '@margoengine/core';
+import { BiomeObjects } from '@margoengine/biomes/objects';
+
+const engine = await Engine.create(document.querySelector('canvas'), { backend: 'webgpu' });
+const heights = engine.gpu.createTexture({ size: [4, 4], format: 'r32float', usage: GPUTextureUsage.TEXTURE_BINDING });
+const species = [{ key: 'oak', mesh: 'procedural:broadleaf', layer: 1, lod: [60, 150, 800] }];
+const objects = await BiomeObjects.attach(engine, { tile() {}, species, details: [], tileSize: 256 }, {
+  heightmap: () => heights,
+  bounds: [-512, -512, 512, 512],
+  farRing: 'imposter',
+});
+objects.dispose();
+```
+
 ## Distant trees hand over by their sprays' size on screen: `lodPixels`
 
 `BiomeObjects` draws each tree with detail levels (the conifer and broadleaf species keys, the generic trees, shrubs) in

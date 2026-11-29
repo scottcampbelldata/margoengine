@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22526611,
+  "total": 22527158,
   "history": [
     {
       "date": "2026-10-24",
@@ -17028,6 +17028,12 @@
       "commit": "HEAD",
       "reason": "scenes/fauld-blast 15,086 to 15,284 B gzip: the before ground fills the modern survey hollow with the harmonic surface of its edge (fauld-world, bundled into the blast entry). Core and stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "biomes-far-imposter",
+      "reason": "biomes/objects farRing (handoff 87 gap C): the option, its check, one bake per broadleaf form from the near meshes and leaf atlas, ImposterTiles for the first part and their disposal; lod and scatter/imposter load only when asked; 8,008 to 8,419 B gzip measured against origin/main's source, ceiling 8675 (measured + 3%). A separate entry would have to reopen the private species builder.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17130,7 +17136,7 @@
     "@margoengine/biomes/koppen": 1231,
     "@margoengine/biomes/landscape": 870,
     "@margoengine/biomes/multinoise": 3748,
-    "@margoengine/biomes/objects": 8128,
+    "@margoengine/biomes/objects": 8675,
     "@margoengine/biomes/placement": 13635,
     "@margoengine/biomes/presets": 3392,
     "@margoengine/biomes/region": 4672,

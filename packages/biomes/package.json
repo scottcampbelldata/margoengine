@@ -189,9 +189,13 @@
     "@margoengine/terrain": "^1.0.0",
     "@margoengine/scatter": "^1.0.0",
     "@margoengine/procedural": "^1.0.0",
-    "@margoengine/water": "^1.0.0"
+    "@margoengine/water": "^1.0.0",
+    "@margoengine/lod": "^1.0.0"
   },
   "peerDependenciesMeta": {
+    "@margoengine/lod": {
+      "optional": true
+    },
     "@margoengine/core": {
       "optional": true
     },

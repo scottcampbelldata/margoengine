@@ -11,7 +11,11 @@ import { openBrowser } from '../../../scripts/browser.js';
 import { runSuite, watchExit } from '../../../scripts/support/shutdown.mjs';
 import { decodePNG } from '../../../tests/support/png.js';
 
-const context = await openBrowser({ startPath: '/packages/scatter/test/imposter.html', port: 'free' }),
+const compat = process.argv.includes('--compat'),
+  context = await openBrowser({
+    startPath: `/packages/scatter/test/imposter.html${compat ? '?compat' : ''}`,
+    port: 'free',
+  }),
   { page, hardware } = context,
   pageErrors = [];
 page.on('pageerror', (e) => pageErrors.push(e.message));
@@ -40,6 +44,7 @@ await runSuite(
   async () => {
     console.log('adapter', JSON.stringify(hardware.webgpu));
     await page.waitForFunction(() => window.ready, null, { timeout: 60000 });
+    assert.equal(await page.evaluate(() => window.compat), compat, compat ? 'the WebGL2 layer' : 'native WebGPU');
     const empty = (await make('none')).image;
     const plain = await make('plain');
     const imposter = await make('imposter');
@@ -64,6 +69,26 @@ await runSuite(
     assert.ok(differing(imposter.image, plain.image) > 0, 'the far ring is not drawn with its mesh');
     const fallback = await make('disposed');
     assert.equal(differing(fallback.image, plain.image), 0, 'a disposed imposter draws the far mesh again');
+    // Stored tiles (ImposterTiles): a trunk and a cut-out crown sharing records, one imposter of the whole tree.
+    const tiles = await make('tiles'),
+      treed = await make('tiles-imposter');
+    // The tile commands are the leader's: word 11 is the far ring's count.
+    assert.ok(tiles.commands[11] > 100, `${tiles.commands[11]} far trees`);
+    assert.equal(treed.commands[11], tiles.commands[11], 'the same far ring');
+    const c = mask(tiles.image, empty),
+      d = mask(treed.image, empty);
+    let shared = 0,
+      any = 0;
+    for (let p = 0; p < c.length; p++) {
+      shared += c[p] & d[p];
+      any += c[p] | d[p];
+    }
+    const treeIou = shared / any;
+    assert.ok(treeIou > 0.75, `tree silhouettes overlap ${treeIou}`);
+    assert.ok(differing(treed.image, tiles.image) > 0, 'the far trees are not drawn with their meshes');
+    const treeFallback = await make('tiles-disposed');
+    assert.equal(differing(treeFallback.image, tiles.image), 0, 'a disposed imposter draws the far meshes again');
+    console.log('ok imposter tiles', JSON.stringify({ far: tiles.commands[11], treeIou }));
     assert.deepEqual(pageErrors, []);
     console.log('ok scatter imposter', JSON.stringify({ far: rings(plain.commands)[2], meshPixels, iou }));
   },

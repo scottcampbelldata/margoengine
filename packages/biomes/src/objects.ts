@@ -58,6 +58,17 @@ export interface BiomeObjectsOptions {
    */
   readonly detailBudget?: number;
   /**
+   * How a grown broadleaf tree (`procedural:broadleaf`, the oak, beech and alder keys) draws in its far ring:
+   * `'boards'` (default) the crossed boards of the species' far mesh; `'imposter'` bakes each tree form once into
+   * octahedral imposters (`@margoengine/lod` `Imposter.bake` with `foliage`, drawn by scatter's `ImposterTiles`), on
+   * WebGPU and the WebGL2 layer, closer to the near mesh in shape and colour. The imposter is lit by the engine's sun
+   * and sky alone: it takes none of the lighting effects a mesh takes (received shadows, haze, cloud shadows), which
+   * is why it is not the default. A tree also keeps its boards when it is seasonal, has a `states` response, comes from
+   * the `meshes` registry or draws a part whose image is not pixel data, or when the engine has no GPU device. Shadows
+   * are cast by the far mesh either way. About 37 MB of atlas a tree form.
+   */
+  readonly farRing?: 'imposter' | 'boards';
+  /**
    * Trees beyond `radius`, out to `far.radius` metres: a 12-triangle stand-in per tree over the world's `canopyCover`, up
    * to `far.count` of them (default 300,000), lit by the engine light, no shadows. Default none.
    */
@@ -293,7 +304,10 @@ const CANOPY_DEPTH = 0.5,
  * Screen-space LOD switches when this projects under a pixel (Luebke, Reddy, Cohen, Varshney, Watson and Huebner 2003,
  * Level of Detail for 3D Graphics, ch. 4: the projected size of a level's geometric error picks the level).
  */
-export function foliageWidth(geometry: { readonly vertices: ArrayLike<number>; readonly indices: ArrayLike<number> }): number {
+export function foliageWidth(geometry: {
+  readonly vertices: ArrayLike<number>;
+  readonly indices: ArrayLike<number>;
+}): number {
   const v = geometry.vertices,
     ix = geometry.indices,
     rows: [number, number][] = [];
@@ -439,7 +453,8 @@ type Optional =
   | 'contact'
   | 'ground'
   | 'groundCover'
-  | 'lodPixels';
+  | 'lodPixels'
+  | 'farRing';
 /** What one form of a species presses into the ground: its radius at scale 1, and 0 a trunk or 1 a stone. */
 type Foot = { readonly radius: number; readonly kind: 0 | 1 };
 /** A mesh part: one geometry, or one per LOD ring (near, middle, far) for meshes with detail levels. */
@@ -472,6 +487,11 @@ type Modules = {
   broadleaves?: Broadleaves;
   /** Loaded only when the placement has detail and `ground` has a mask for it to open around. */
   clearing?: typeof import('@margoengine/scatter/clearing-map');
+  /** Loaded only when a broadleaf may draw its far ring as imposters (`farRing`). */
+  imposters?: {
+    lod: typeof import('@margoengine/lod');
+    scatter: typeof import('@margoengine/scatter/imposter');
+  };
 };
 
 /** Whether a detail key draws as GrassScatter blades: `procedural:grass` that the `meshes` registry leaves alone. */
@@ -756,6 +776,8 @@ export class BiomeObjects implements Disposable {
   }[] = [];
   #offSeasons?: () => void;
   readonly #modules: Modules;
+  /** The baked far imposters, one per tree mesh key and form (`farRing`). */
+  readonly #imposters = new Map<string, import('@margoengine/lod').Imposter>();
   /** Per species key: its ScatterTiles (one per mesh part of each form) and the distance it is drawn within. */
   readonly #species = new Map<string, SpeciesEntry>();
   #snags?: SpeciesEntry;
@@ -802,12 +824,21 @@ export class BiomeObjects implements Disposable {
         'BiomeObjects needs a heightmap function and the bounds [minX, minZ, maxX, maxZ] it covers',
         'biomes',
       );
-    for (const key of ['radius', 'nearRadius', 'detailRadius', 'detailResolution', 'detailBudget', 'lodPixels'] as const)
+    for (const key of [
+      'radius',
+      'nearRadius',
+      'detailRadius',
+      'detailResolution',
+      'detailBudget',
+      'lodPixels',
+    ] as const)
       if (options[key] !== undefined && !(options[key]! > 0))
         throw rangeError(`BiomeObjects ${key} must be above 0`, 'biomes');
     if (!(b[2] > b[0] && b[3] > b[1]))
       throw rangeError('BiomeObjects bounds must be [minX, minZ, maxX, maxZ] with max above min', 'biomes');
     if (options.meshes !== undefined) checkBiomeMeshes(options.meshes);
+    if (options.farRing !== undefined && options.farRing !== 'imposter' && options.farRing !== 'boards')
+      throw rangeError("BiomeObjects farRing must be 'imposter' or 'boards'", 'biomes');
     if (options.states !== undefined && typeof options.states !== 'function')
       throw typeError(
         'BiomeObjects states must be a function (key, kind) returning a PlantStates.plant() response or undefined',
@@ -851,6 +882,13 @@ export class BiomeObjects implements Disposable {
       clearing =
         placement.details.length && options.groundCover !== false && typeof options.ground?.mask === 'function'
           ? await import('@margoengine/scatter/clearing-map')
+          : undefined,
+      // An imposter bakes on the engine's device, so an engine without one keeps the boards.
+      imposters =
+        broadleaves && options.farRing === 'imposter' && (engine as unknown as { gpu?: GPUDevice }).gpu
+          ? await Promise.all([import('@margoengine/lod'), import('@margoengine/scatter/imposter')]).then(
+              ([lod, drawing]) => ({ lod, scatter: drawing }),
+            )
           : undefined;
     const objects = new BiomeObjects(engine, placement, options, {
       tiles,
@@ -861,6 +899,7 @@ export class BiomeObjects implements Disposable {
       ...(broadleaves ? { broadleaves } : {}),
       ...(grass ? { grass } : {}),
       ...(clearing ? { clearing } : {}),
+      ...(imposters ? { imposters } : {}),
     });
     held.run(() => objects.#build());
     if (objects.#seasonal.length) {
@@ -932,6 +971,40 @@ export class BiomeObjects implements Disposable {
 
   #make = (d: Data): Geometry => new this.#modules.core.Geometry(d.positions, d.normals, d.indices);
 
+  /**
+   * The far imposter of one form of a grown broadleaf, baked on first use from its near meshes (leaf cards cut by their
+   * atlas); undefined where the form keeps its boards (see `farRing`).
+   */
+  #imposter(key: string, index: number, form: readonly Part[]): import('@margoengine/lod').Imposter | undefined {
+    const { imposters, broadleaves, core } = this.#modules;
+    if (!imposters || Object.hasOwn(this.#options.meshes ?? {}, key) || !broadleaves?.parseBroadleafKey(key)) return;
+    const id = `${key}/${index}`,
+      held = this.#imposters.get(id);
+    if (held) return held;
+    const parts: import('@margoengine/lod').ImposterPart[] = [];
+    for (const { geometry, color, textures } of form) {
+      const near = (Array.isArray(geometry) ? geometry[0] : geometry) as Geometry,
+        image = textures?.baseColor as { width: number; height: number; data?: ArrayLike<number> } | undefined,
+        uvs = textures?.uvs as ArrayLike<number> | readonly ArrayLike<number>[] | undefined;
+      // The bake takes pixels: a part whose image is a bitmap keeps the boards.
+      if (image && !image.data) return;
+      parts.push({
+        geometry: near,
+        material: new core.PbrMaterial({ color, roughness: 0.85 }),
+        ...(image && uvs
+          ? {
+              uvs: (typeof uvs[0] === 'number' ? uvs : uvs[0]) as ArrayLike<number>,
+              baseColor: { width: image.width, height: image.height, data: image.data! },
+              alphaCutoff: textures!.alphaCutoff ?? 0.5,
+            }
+          : {}),
+      });
+    }
+    const imposter = imposters.lod.Imposter.bake(this.#engine, parts, { foliage: true });
+    this.#imposters.set(id, imposter);
+    return imposter;
+  }
+
   #build(): void {
     const { radius, nearRadius, detailRadius, detailResolution, bounds, heightmap } = this.#options,
       contact = this.#options.contact ?? true,
@@ -948,6 +1021,7 @@ export class BiomeObjects implements Disposable {
           all: ScatterTiles[] = [],
           heads: ScatterTiles[] = [],
           feet: (Foot | undefined)[] = [];
+        let formIndex = 0;
         for (const form of formsOf(key, this.#modules.procedural, this.#make, this.#options.meshes, this.#modules)) {
           const screen = this.#options.lodPixels ? screenLod(form) : undefined,
             list: ScatterTiles[] = [],
@@ -959,46 +1033,57 @@ export class BiomeObjects implements Disposable {
             damp = !!this.#placement.world?.biomes
               .find((b) => b.id === species?.biome)
               ?.ground?.some((g) => DAMP_GROUND.includes(g.material));
-          for (const part of form)
+          // One imposter of the whole tree, drawn by its first part; the sharing parts then draw no far mesh either.
+          const states = form.map((part) => this.#states(key, part.kind)),
+            imposter = seasonal || states.some((s) => s.states) ? undefined : this.#imposter(key, formIndex, form);
+          formIndex++;
+          for (const [partIndex, part] of form.entries()) {
+            const look: import('@margoengine/scatter/tiles').ScatterTilesOptions = {
+              bounds,
+              heightmap,
+              slots,
+              slotSize,
+              // The species' own rings where its rule gives them (KB-BIOMES-DEADFIELDS1: main read radius alone),
+              // capped at the draw distance its tiles are held for.
+              lod: species?.lod
+                ? [Math.min(species.lod[0], r), Math.min(species.lod[1], r), Math.min(species.lod[2], r)]
+                : [r * 0.15, r * 0.4, r],
+              lodFade: 0,
+              // Foliage with detail levels switches ring by its sprays' projected width as well (KB-BIOMES-SCREENLOD1).
+              ...(screen && this.#options.lodPixels ? { lodSize: screen, lodPixels: this.#options.lodPixels } : {}),
+              // Lit by the engine's sun and sky and shadowed by an attached Shadows, like the terrain under it.
+              material: this.#material(part.color, seasonal && part.kind === 'foliage', part.mean),
+              // Each object its own tint; leaves shade as clusters (a few vertex operations, shadows unchanged).
+              ...OBJECT_LOOKS[part.kind],
+              maxSlope: 90,
+              // The species' own bedding: sunk into the hill and tilted with it.
+              ...(species?.sink !== undefined ? { sink: species.sink } : {}),
+              ...(species?.alignToGround !== undefined ? { alignToGround: species.alignToGround } : {}),
+              // A contact foot (soil or moss, less sky) and the sky light a crown loses lower down.
+              ...(contact ? standingLooks(part.kind, tree, height, species?.cover, damp, crown) : {}),
+              // The species' own colour jitter where its rule gives one: leaves and stone, never bark.
+              ...(part.kind !== 'bark' && species?.color
+                ? { variation: jitterOf(OBJECT_LOOKS[part.kind].variation, species.color) }
+                : {}),
+              // Plants sway with a light breeze; stone does not.
+              ...(part.kind === 'stone' ? {} : { wind: [1, 0, 0.25] as const }),
+              // A scanned part draws its own maps (base colour with a cut-out, normal, occlusion-roughness-metal).
+              ...(part.textures ? { textures: part.textures } : {}),
+              ...(part.leafTransmission !== undefined ? { leafTransmission: part.leafTransmission } : {}),
+              ...(part.crownLight ? { crownLight: part.crownLight } : {}),
+              ...states[partIndex],
+              // A tree's canopy draws the trunk's objects: one set of records, culling and rings for both.
+              ...(list.length ? { share: list[0] } : {}),
+            };
             list.push(
-              this.#modules.tiles.ScatterTiles.attach(this.#engine, part.geometry, {
-                bounds,
-                heightmap,
-                slots,
-                slotSize,
-                // The species' own rings where its rule gives them (KB-BIOMES-DEADFIELDS1: main read radius alone),
-                // capped at the draw distance its tiles are held for.
-                lod: species?.lod
-                  ? [Math.min(species.lod[0], r), Math.min(species.lod[1], r), Math.min(species.lod[2], r)]
-                  : [r * 0.15, r * 0.4, r],
-                lodFade: 0,
-                // Foliage with detail levels switches ring by its sprays' projected width as well (KB-BIOMES-SCREENLOD1).
-                ...(screen && this.#options.lodPixels ? { lodSize: screen, lodPixels: this.#options.lodPixels } : {}),
-                // Lit by the engine's sun and sky and shadowed by an attached Shadows, like the terrain under it.
-                material: this.#material(part.color, seasonal && part.kind === 'foliage', part.mean),
-                // Each object its own tint; leaves shade as clusters (a few vertex operations, shadows unchanged).
-                ...OBJECT_LOOKS[part.kind],
-                maxSlope: 90,
-                // The species' own bedding: sunk into the hill and tilted with it.
-                ...(species?.sink !== undefined ? { sink: species.sink } : {}),
-                ...(species?.alignToGround !== undefined ? { alignToGround: species.alignToGround } : {}),
-                // A contact foot (soil or moss, less sky) and the sky light a crown loses lower down.
-                ...(contact ? standingLooks(part.kind, tree, height, species?.cover, damp, crown) : {}),
-                // The species' own colour jitter where its rule gives one: leaves and stone, never bark.
-                ...(part.kind !== 'bark' && species?.color
-                  ? { variation: jitterOf(OBJECT_LOOKS[part.kind].variation, species.color) }
-                  : {}),
-                // Plants sway with a light breeze; stone does not.
-                ...(part.kind === 'stone' ? {} : { wind: [1, 0, 0.25] as const }),
-                // A scanned part draws its own maps (base colour with a cut-out, normal, occlusion-roughness-metal).
-                ...(part.textures ? { textures: part.textures } : {}),
-                ...(part.leafTransmission !== undefined ? { leafTransmission: part.leafTransmission } : {}),
-                ...(part.crownLight ? { crownLight: part.crownLight } : {}),
-                ...this.#states(key, part.kind),
-                // A tree's canopy draws the trunk's objects: one set of records, culling and rings for both.
-                ...(list.length ? { share: list[0] } : {}),
-              }),
+              imposter && !list.length
+                ? this.#modules.imposters!.scatter.ImposterTiles.attach(this.#engine, part.geometry, {
+                    ...look,
+                    imposter,
+                  })
+                : this.#modules.tiles.ScatterTiles.attach(this.#engine, part.geometry, look),
             );
+          }
           heads.push(list[0]);
           feet.push(footOf(form, tree));
           all.push(...list);
@@ -1452,6 +1537,8 @@ export class BiomeObjects implements Disposable {
     // Sharing parts first, then the part whose buffers they read.
     for (const entry of [...this.#species.values(), ...(this.#snags ? [this.#snags] : [])])
       for (const t of [...entry.tiles].reverse()) t.dispose();
+    for (const imposter of this.#imposters.values()) imposter.dispose();
+    this.#imposters.clear();
     for (const d of this.#details) {
       d.scatter.dispose();
       d.near?.dispose();

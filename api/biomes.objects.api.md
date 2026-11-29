@@ -57,6 +57,7 @@ export interface BiomeObjectsOptions {
     readonly lodPixels?: number;
     readonly detailResolution?: number;
     readonly detailBudget?: number;
+    readonly farRing?: 'imposter' | 'boards';
     readonly far?: {
         readonly radius: number;
         readonly count?: number;

@@ -1400,8 +1400,9 @@ trunks.setTile('0,0', [0, 0], 256, new Uint8Array(8 * 100));
 engine.start();
 ```
 
-Like `ImposterScatter`, the strip is proved on WebGPU (`test:browser:imposter`); the WebGL2 layer is not checked yet, so
-keep the far ring meshes there (a plain `ScatterTiles`).
+Like `ImposterScatter`, the strip runs on WebGPU and the WebGL2 layer (`test:browser:imposter`). Both are lit by the
+engine's sun and sky alone: received shadows, haze and cloud shadows reach the near meshes and not the imposters
+(KB-SCATTER-IMPOSTERLIGHT1).
 
 ## Automatic LOD rings: `@margoengine/scatter/simplify`
 

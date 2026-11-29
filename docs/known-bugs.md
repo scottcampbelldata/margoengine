@@ -21157,6 +21157,16 @@ voxel path tracer is excluded on this hardware (hardware check).
 
 ## Open defects
 
+### Open 2026-11-29: a scatter imposter far ring takes none of the scene's lighting effects (KB-SCATTER-IMPOSTERLIGHT1, scatter, lod, missing feature)
+
+- **What:** `ImposterScatter`, `ImposterTiles` and biomes' `farRing: 'imposter'` draw with lod's imposter shader, lit
+  by the engine's sun and sky. A mesh drawn by a lit scatter runs core's patched shader, so attached effects (received
+  shadows, aerial perspective, cloud shadows, wetness) reach it and not the imposter beside it.
+- **Repro:** attach `Shadows` (or a hazing sky) over an `ImposterTiles` forest with a mountain shading it: the mesh
+  rings darken, the imposters stay sunlit.
+- **Cause:** `imposterRingCode(imposterShader)` is a shader of its own; it never sees the pass context's patched shader.
+- **Until fixed:** biomes keeps `farRing: 'boards'` as the default.
+
 ### Open 2026-11-29: the two ballistics kernels are listed as lazy files with no measurement (KB-SIZES-BALLISTICSROW1, scripts)
 
 - **Repro:** `npm run quality -- --gate=sizes` on 7ac1cda645, or `node --test tests/sizes-page.test.js`:

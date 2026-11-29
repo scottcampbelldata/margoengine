@@ -4210,7 +4210,10 @@ Scatter's imposter far ring (`@margoengine/scatter/imposter`) is one `ImposterRi
 `ImposterTiles` share: after the colour pass, an indirect four-vertex strip a far instance, its count copied from byte 44
 of the ring's draw commands. On stored tiles the imposter is the whole object, so a sharing group's `drawsRing(2)` is off
 while any member's imposter can draw; shadows keep the far ring meshes. Evidence: the mock-GPU tests in
-`packages/scatter/test/imposter.test.js`. Missing: a GPU run of `ImposterTiles` and the WebGL2 layer.
+`packages/scatter/test/imposter.test.js`. `imposter.browser.mjs` runs `ImposterScatter` and `ImposterTiles` (a trunk and a cut-out crown, one baked tree) on
+WebGPU and with `--compat` on the WebGL2 layer. `BiomeObjects` `farRing: 'imposter'` wires it for grown broadleaves
+(`packages/biomes/tests/far-imposter.test.js`); it is not the default while the imposter takes no lighting effect
+(KB-SCATTER-IMPOSTERLIGHT1). Missing: other species, a shadowed or hazed forest, frame time.
 `@margoengine/selection` asks each engine plugin with `drawSelectionMask` to mark its own pixels; a `LODSystem` redraws the
 selected imposters with the same fragment shader at the same depth. A pixel of alpha 0 is discarded whatever `fwidth` says:
 it holds no depth, and once landed on the eye, in front of any wall. Evidence: `packages/lod/test/imposter-outline-check.mjs`

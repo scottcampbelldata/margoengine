@@ -6,7 +6,10 @@ import {waitForPipelines} from '/scripts/support/gpu-ready.js';
 import {Engine,PbrMaterial,box} from '/packages/core/dist/index.js';
 import {Imposter} from '/packages/lod/dist/index.js';
 import {Scatter} from '/packages/scatter/dist/index.js';
-import {ImposterScatter} from '/packages/scatter/dist/imposter.js';
+import {ImposterScatter,ImposterTiles} from '/packages/scatter/dist/imposter.js';
+import {ScatterTiles} from '/packages/scatter/dist/tiles.js';
+const compat=new URLSearchParams(location.search).has('compat');
+if(compat){const {install}=await import('/packages/webgl2-compat/dist/index.js');await install({force:true});}
 const canvas=document.querySelector('canvas'),errors=[];
 const engine=await Engine.create(canvas,{backend:'webgpu',camera:{position:[0,14,22],target:[0,0,0],near:0.1,far:300}}),device=engine.gpu;
 device.addEventListener('uncapturederror',e=>errors.push(e.error.message));
@@ -15,6 +18,29 @@ const shape=box(0.8,1.6,0.8);
 // Every instance past 2 units sits in the far ring, which ends at 200.
 const options={count:2000,area:[40,40],lod:[1,2,200],lodFade:0,material};
 const imposter=Imposter.bake(engine,shape,{material,frames:12,frameSize:64});
+// Stored tiles: a tree of a trunk and a leaf box cut by its map's alpha, as two meshes sharing records. The imposter is
+// baked once from both parts, the leaf box with the same map.
+const trunk=box(0.15,0.8,0.15),crown=box(0.9,0.9,0.9),lift=[1,0,0,0,0,1,0,0,0,0,1,0,0,0.85,0,1];
+// The crown mesh itself stands on the trunk: the scatter draws geometry as given.
+const pick=(g,from,up)=>Array.from({length:g.vertices.length/2},(_,i)=>{const v=g.vertices[Math.floor(i/3)*6+from+i%3];return i%3===1?v+up:v;});
+const raised=new (trunk.constructor)(pick(crown,0,0.85),pick(crown,3,0),crown.indices);
+const uvs=new Float32Array(raised.vertices.length/3);// 24 vertices, two each, a face's four in turn
+for(let f=0;f<6;f++)uvs.set([0,0,1,0,1,1,0,1],f*8);
+const size=16,leaf=new Uint8Array(size*size*4);
+for(let y=0;y<size;y++)for(let x=0;x<size;x++)leaf.set([60,150,50,Math.hypot(x+0.5-size/2,y+0.5-size/2)<size/2?255:0],(y*size+x)*4);
+const baseColor={width:size,height:size,data:leaf};
+const bark=new PbrMaterial({color:[0.35,0.25,0.18],roughness:0.9}),white=new PbrMaterial({color:[1,1,1],roughness:0.8});
+const tree=Imposter.bake(engine,[{geometry:trunk,material:bark},{geometry:crown,material:white,matrix:lift,uvs,baseColor,alphaCutoff:0.5}],{frames:12,frameSize:64});
+const records=new Uint8Array(8*600);
+for(let i=0,seed=1;i<600;i++){const r=()=>(seed=(seed*48271)%2147483647)/2147483647,x=Math.floor(r()*65536),z=Math.floor(r()*65536);
+ records.set([x&255,x>>8,z&255,z>>8,0,128,Math.floor(r()*256),0],i*8);}
+const tileOptions={bounds:[-20,-20,20,20],slots:4,lod:[1,2,200],lodFade:0};
+const tiles=(imposterOne)=>{
+ const first=imposterOne?ImposterTiles.attach(engine,trunk,{...tileOptions,material:bark,imposter:imposterOne}):ScatterTiles.attach(engine,trunk,{...tileOptions,material:bark});
+ const second=ScatterTiles.attach(engine,raised,{...tileOptions,material:white,textures:{uvs,baseColor},share:first});
+ first.setTile('0,0',[-20,-20],40,records);
+ return {commands:first.commands,dispose(){second.dispose();first.dispose();}};
+};
 let current;
 const read=async(buffer)=>{
  const out=device.createBuffer({size:buffer.size,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ}),e=device.createCommandEncoder();
@@ -25,7 +51,10 @@ window.check={
  // kind 'none', 'plain', 'imposter' or 'disposed' (the imposter scatter after its imposter is disposed): one frame.
  async make(kind){
   current?.dispose();current=undefined;
-  if(kind==='plain')current=Scatter.attach(engine,shape,options);
+  if(kind==='tiles')current=tiles();
+  else if(kind==='tiles-imposter')current=tiles(tree);
+  else if(kind==='tiles-disposed'){current=tiles(tree);tree.dispose();}
+  else if(kind==='plain')current=Scatter.attach(engine,shape,options);
   else if(kind==='imposter')current=ImposterScatter.attach(engine,shape,{...options,imposter});
   else if(kind==='disposed'){current=ImposterScatter.attach(engine,shape,{...options,imposter});imposter.dispose();}
   device.pushErrorScope('validation');
@@ -34,5 +63,6 @@ window.check={
   return {commands:current?await read(current.commands):null,errors:errors.splice(0)};
  },
 };
+window.compat=device.adapterInfo?.vendor==='margo-webgl2';
 window.ready=true;
 </script></body></html>
