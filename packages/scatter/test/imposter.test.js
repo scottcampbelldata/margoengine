@@ -7,7 +7,8 @@ import assert from 'node:assert/strict';
 import { box } from '@margoengine/core';
 import { Imposter, imposterShader } from '@margoengine/lod';
 import { Scatter } from '../dist/index.js';
-import { ImposterScatter, imposterRingCode } from '../dist/imposter.js';
+import { ScatterTiles } from '../dist/tiles.js';
+import { ImposterScatter, ImposterTiles, imposterRingCode } from '../dist/imposter.js';
 import { optionalGPU } from '../../../tests/support/optional-gpu.js';
 
 const atlas = (h) => {
@@ -80,4 +81,75 @@ test('a plain Scatter draws all three ring meshes; ImposterScatter checks its im
   assert.throws(() => new ImposterScatter(box(), {}), TypeError);
   assert.throws(() => new ImposterScatter(box()), TypeError);
   assert.throws(() => new ImposterScatter(box(), { imposter: {} }), /Imposter\.bake/);
+});
+
+// Stored instances (handoff 87 gap B): a tree is several ScatterTiles sharing one set of records and rings, and its
+// imposter is the whole tree, so one mesh of the group draws the strip and no mesh of the group draws its far ring.
+const record = (x, z) => [x & 255, x >> 8, z & 255, z >> 8, 0, 128, 0, 0];
+const tile = (n) => Uint8Array.from(Array.from({ length: n }, (_, k) => record(k, k)).flat());
+const treeOptions = { bounds: [0, 0, 4096, 4096], slots: 16, slotSize: 4096, lod: [100, 300, 1000] };
+const stripGroups = (h, ring) =>
+  h.groups.filter((g) => g.entries?.some((e) => e.binding === 6) && g.entries[1].resource.buffer === ring);
+
+test('ImposterTiles: one strip for the whole tree, no far ring mesh in its group, a regrown far ring rebound', () => {
+  const h = optionalGPU(),
+    imposter = atlas(h),
+    trunk = new ImposterTiles(box(), { ...treeOptions, imposter }),
+    canopy = new ScatterTiles(box(), { ...treeOptions, share: trunk });
+  h.engine.lighting = { direction: new Float32Array([0, 1, 0, 1]), radiance: new Float32Array([1, 1, 1, 0]) };
+  h.engine.use(trunk);
+  h.engine.use(canopy);
+  Object.assign(h.engine.camera.position, [128, 0, 128]);
+  trunk.setTile('0,0', [0, 0], 256, tile(100));
+  h.frame();
+  // The trunk's near and middle meshes and the strip, then the canopy's near and middle meshes: no far mesh.
+  assert.equal(h.counts.indirect, 5);
+  const far = trunk.instances[2];
+  assert.ok(stripGroups(h, far).length, "the strip reads the group's far ring");
+  // The far ring's count reaches the strip from the trunk's draw commands.
+  new Uint32Array(trunk.commands.data)[11] = 29;
+  h.frame();
+  const indirect = h.resources.find((b) => b.size === 16 && b.data && new Uint32Array(b.data)[0] === 4);
+  assert.deepEqual([...new Uint32Array(indirect.data)], [4, 29, 0, 0]);
+  // A dense tile 600 m out is within the far ring only: the ring regrows into a new buffer, and the strip reads it.
+  trunk.setTile('3,0', [768, 0], 256, tile(4000));
+  h.frame();
+  assert.notEqual(trunk.instances[2], far, 'the far ring regrew');
+  assert.ok(stripGroups(h, trunk.instances[2]).length, 'the strip reads the regrown ring');
+  // Disposed, the imposter cannot draw: every mesh of the group draws its far ring again, and no strip.
+  imposter.dispose();
+  const before = h.counts.indirect;
+  h.frame();
+  assert.equal(h.counts.indirect - before, 6);
+  canopy.dispose();
+  trunk.dispose();
+});
+
+test("ImposterTiles on a sharing mesh turns off the whole group's far ring; it checks its imposter", () => {
+  const h = optionalGPU(),
+    imposter = atlas(h),
+    trunk = new ScatterTiles(box(), treeOptions),
+    canopy = new ImposterTiles(box(), { ...treeOptions, share: trunk, imposter });
+  h.engine.lighting = { direction: new Float32Array([0, 1, 0, 1]), radiance: new Float32Array([1, 1, 1, 0]) };
+  h.engine.use(trunk);
+  h.engine.use(canopy);
+  trunk.setTile('0,0', [0, 0], 256, tile(10));
+  h.frame();
+  assert.equal(h.counts.indirect, 5, "two meshes of each, the canopy's strip, no far ring mesh");
+  assert.ok(stripGroups(h, trunk.instances[2]).length, "the canopy's strip reads the leader's far ring");
+  canopy.dispose();
+  trunk.dispose();
+  imposter.dispose();
+  const plain = optionalGPU(),
+    a = new ScatterTiles(box(), treeOptions),
+    b = new ScatterTiles(box(), { ...treeOptions, share: a });
+  plain.engine.use(a);
+  plain.engine.use(b);
+  a.setTile('0,0', [0, 0], 256, tile(10));
+  plain.frame();
+  assert.equal(plain.counts.indirect, 6, 'a plain group draws all three rings of each mesh');
+  b.dispose();
+  a.dispose();
+  assert.throws(() => new ImposterTiles(box(), treeOptions), /Imposter\.bake/);
+  assert.throws(() => new ImposterTiles(box(), { ...treeOptions, imposter: {} }), TypeError);
 });

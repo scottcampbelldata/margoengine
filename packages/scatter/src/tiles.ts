@@ -334,6 +334,19 @@ export class ScatterTiles extends Scatter {
     this.#tableDirty = true;
   }
 
+  /**
+   * Whether this mesh draws its objects' far ring its own way (an imposter of the whole object; see `ImposterTiles` in
+   * `@margoengine/scatter/imposter`). While one mesh of a sharing group does, no mesh of the group draws its far ring
+   * in the colour pass; the shadow passes still do.
+   */
+  protected drawsFar(): boolean {
+    return false;
+  }
+  protected override drawsRing(ring: number): boolean {
+    if (ring !== 2) return true;
+    const leader = this.#leader ?? this;
+    return !leader.drawsFar() && !leader.#followers.some((f) => f.drawsFar());
+  }
   protected override cullCode(): string {
     return tilesCullShader(!!this.options.lodSize);
   }

@@ -4193,6 +4193,11 @@ base colour map cut at `alphaCutoff`; the bake's in-memory glTF document gives s
 samples the map on TEXCOORD_0 and builds its mips with each level's cut coverage kept (one compute submit a map). Evidence:
 the document test `packages/lod/test/imposter-parts.test.js` and the mock-GPU bake in `packages/lod/test/lod.test.js`.
 Missing: a GPU bake of a cut card measured against its atlas's coverage.
+Scatter's imposter far ring (`@margoengine/scatter/imposter`) is one `ImposterRing` draw that `ImposterScatter` and
+`ImposterTiles` share: after the colour pass, an indirect four-vertex strip a far instance, its count copied from byte 44
+of the ring's draw commands. On stored tiles the imposter is the whole object, so a sharing group's `drawsRing(2)` is off
+while any member's imposter can draw; shadows keep the far ring meshes. Evidence: the mock-GPU tests in
+`packages/scatter/test/imposter.test.js`. Missing: a GPU run of `ImposterTiles` and the WebGL2 layer.
 `@margoengine/selection` asks each engine plugin with `drawSelectionMask` to mark its own pixels; a `LODSystem` redraws the
 selected imposters with the same fragment shader at the same depth. A pixel of alpha 0 is discarded whatever `fwidth` says:
 it holds no depth, and once landed on the eye, in front of any wall. Evidence: `packages/lod/test/imposter-outline-check.mjs`

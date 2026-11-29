@@ -20,6 +20,19 @@ export interface ImposterScatterOptions extends ScatterOptions {
     imposter: Imposter;
 }
 
+export class ImposterTiles extends ScatterTiles {
+    readonly imposter: Imposter;
+    constructor(geometry: Geometry | readonly [Geometry, Geometry, Geometry], options: ImposterTilesOptions);
+    static attach(engine: EngineKernel, geometry: Geometry | readonly [Geometry, Geometry, Geometry], options: ImposterTilesOptions): ImposterTiles;
+    protected drawsFar(): boolean;
+    protected drawn(c: Context): void;
+    protected release(): void;
+}
+
+export interface ImposterTilesOptions extends ScatterTilesOptions {
+    imposter: Imposter;
+}
+
 export function imposterRingCode(code: string): string;
 
 // Not exported from this entry, but used by the exports above:
@@ -280,6 +293,44 @@ interface ScatterThinningSource {
     entries(device: GPUDevice): GPUBindGroupEntry[];
 }
 
+class ScatterTiles extends Scatter {
+    readonly slots: number;
+    readonly slotSize: number;
+    constructor(geometry: Geometry | readonly [Geometry, Geometry, Geometry], input: ScatterTilesOptions);
+    protected applyReach(): void;
+    protected applySway(): void;
+    protected reachChanged(): void;
+    static attach(engine: EngineKernel, geometry: Geometry | readonly [Geometry, Geometry, Geometry], options?: ScatterTilesOptions | ScatterOptions): ScatterTiles;
+    get drawnCapacity(): number;
+    get size(): number;
+    get gpuBytes(): number;
+    setTile(key: string, origin: readonly [number, number], side: number, records: Uint8Array): void;
+    removeTile(key: string): boolean;
+    protected drawsFar(): boolean;
+    protected drawsRing(ring: number): boolean;
+    protected cullCode(): string;
+    protected ringCapacity(): number;
+    protected dispatched(): number;
+    protected extraEntries(): {
+        buffer: GPUBuffer;
+    }[];
+    setup(engine: Engine): void;
+    protected beforeDistribute(c: TilesPassContext): void;
+    protected cull(c: TilesPassContext, terrain: GPUTexture): void;
+    protected release(): void;
+    dispose(): void;
+}
+
+interface ScatterTilesOptions extends Omit<ScatterOptions, 'count' | 'area' | 'center' | 'density' | 'densityMap' | 'follow' | 'exclusions' | 'paths' | 'scale' | 'thinning'> {
+    readonly bounds: readonly [number, number, number, number];
+    readonly slots?: number;
+    readonly slotSize?: number;
+    readonly drawn?: number;
+    readonly scale?: number;
+    readonly species?: number;
+    readonly share?: ScatterTiles;
+}
+
 interface ScatterVariation {
     hue?: number;
     value?: number;
@@ -314,4 +365,8 @@ interface ScatterVelocityParts {
 }
 
 type ScatterWind = readonly [number, number, number] | readonly [number, number, number, number];
+
+type TilesPassContext = Extract<PassContext, {
+    backend: 'webgpu';
+}>;
 ```

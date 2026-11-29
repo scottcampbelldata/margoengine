@@ -19,6 +19,8 @@ export class ScatterTiles extends Scatter {
     get gpuBytes(): number;
     setTile(key: string, origin: readonly [number, number], side: number, records: Uint8Array): void;
     removeTile(key: string): boolean;
+    protected drawsFar(): boolean;
+    protected drawsRing(ring: number): boolean;
     protected cullCode(): string;
     protected ringCapacity(): number;
     protected dispatched(): number;

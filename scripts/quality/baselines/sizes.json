@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22518923,
+  "total": 22519222,
   "history": [
     {
       "date": "2026-10-24",
@@ -16974,6 +16974,12 @@
       "commit": "HEAD",
       "reason": "physics/plume 3,846 to 4,194 B gzip: plumeAlbedo and plumeScattering, a cloud colour from its soot and dust load. A split would load a second entry for three constants and two short functions. Core and stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "scatter-imposter-tiles",
+      "reason": "scatter/imposter ImposterTiles (handoff 87 gap B): the far ring of stored tiles draws as one imposter of the whole object for a sharing group, the imposter draw moved into one ImposterRing both classes use, and the strip rebinds a regrown far ring; 2,878 to 3,011 B gzip measured against origin/main's source built the same way (scatter/tiles 3,630 to 3,673 B, under its ceiling), ceiling 3267 (measured + 3%). A separate entry would repeat the imposter draw or load this one.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18172,7 +18178,7 @@
     "@margoengine/scatter/clearing-map": 1711,
     "@margoengine/scatter/foliage": 3502,
     "@margoengine/scatter/grass": 3688,
-    "@margoengine/scatter/imposter": 2968,
+    "@margoengine/scatter/imposter": 3267,
     "@margoengine/scatter/interact": 3574,
     "@margoengine/scatter/occlusion": 1433,
     "@margoengine/scatter/paint": 1507,

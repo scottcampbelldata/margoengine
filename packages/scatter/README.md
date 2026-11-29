@@ -1370,6 +1370,36 @@ engine.start();
   far ring still casts shadows with its mesh. A disposed imposter, or one with no device yet, draws the far mesh again.
 - Real-GPU proof: `npm run test:browser:imposter --workspace @margoengine/scatter` (build the packages first).
 
+### Imposter far ring on stored tiles: `ImposterTiles`
+
+`ImposterTiles` is a `ScatterTiles` whose far LOD ring draws as octahedral imposters. A tree drawn as several sharing
+meshes (trunk, canopy) has one imposter of the whole tree, so give it to one mesh of the group: while it can draw, no
+mesh of the group draws its far ring in the colour pass, and the strip reads the group's far ring (regrown rings
+included). The shadow passes keep every mesh's far ring, and a disposed imposter brings the far meshes back.
+
+```ts
+import { Engine, PbrMaterial, box } from '@margoengine/core';
+import { Imposter } from '@margoengine/lod';
+import { ScatterTiles } from '@margoengine/scatter/tiles';
+import { ImposterTiles } from '@margoengine/scatter/imposter';
+const engine = await Engine.create(document.querySelector('canvas')!, { backend: 'webgpu' });
+const bark = new PbrMaterial({ color: [0.35, 0.25, 0.18] }), leaves = new PbrMaterial({ color: [0.3, 0.55, 0.2] });
+const trunk = box(0.6, 4, 0.6), crown = box(4, 3, 4);
+// The whole tree, both parts, once at load.
+const imposter = Imposter.bake(engine, [
+  { geometry: trunk, material: bark },
+  { geometry: crown, material: leaves, matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 3.5, 0, 1] },
+], { frames: 12, frameSize: 64 });
+const options = { bounds: [-2048, -2048, 2048, 2048] as const, lod: [60, 200, 900] as const };
+const trunks = ImposterTiles.attach(engine, [trunk, trunk, trunk], { ...options, material: bark, imposter });
+const crowns = ScatterTiles.attach(engine, [crown, crown, crown], { ...options, material: leaves, share: trunks });
+trunks.setTile('0,0', [0, 0], 256, new Uint8Array(8 * 100));
+engine.start();
+```
+
+Like `ImposterScatter`, the strip is proved on WebGPU (`test:browser:imposter`); the WebGL2 layer is not checked yet, so
+keep the far ring meshes there (a plain `ScatterTiles`).
+
 ## Automatic LOD rings: `@margoengine/scatter/simplify`
 
 `scatterLODs(mesh, { ratios })` turns one near mesh into the three ring meshes `Scatter` takes. Ring 0 is the mesh
