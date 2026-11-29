@@ -14008,3 +14008,66 @@ Hair finer than a pixel blends by coverage (77b838a789) and so do brow strands, 
 | `headless/yuv420-pool` | new | 1,069 | 1,325 |
 
 The encoder makes its own sharp 4:2:0 picture (a5275ddcc3, which added the two yuv420 entries), and the look checks gained triangular dither, camera-relative velocity, sub-pixel motion warping, a water surface mask and the flame mask (2aefec17b0, 70bcc5f055, a3ea0c252f, 26c7bc309d, 98ec3a579d). These are film rendering and checking tools that an app page does not import, so splitting a check from its look report would save such a page no byte.
+
+## Size ceilings raised 2026-11-29: the other packages
+
+The sizes gate (local CI on 8a6464b603, and again on the newer base of this change) listed these over their ceilings or without one. Each growth was traced by building the package at older commits and gzipping the entry as the sizes gate does. "Before" is the size at the commit that wrote the old ceiling (or the last build within it), "After" the size on this change's base. Each ceiling is After plus 3% or 256 B. Core and stage receive no bytes.
+
+### data and files
+
+| Entry | Before (B gzip) | After (B gzip) | New ceiling (B) |
+| --- | ---: | ---: | ---: |
+| `cache/ranges` | 4,987 | 5,933 | 6,189 |
+| `ecs/objects` | 1,324 | 1,609 | 1,865 |
+| `ecs/relation-query` | 1,023 | 1,485 | 1,741 |
+| `exporters/gcode` | 15,745 | 16,231 | 16,718 |
+| `exporters/threemf` | 44,577 | 46,011 | 47,392 |
+| `exporters/collect` | 14,477 | 14,946 | 15,395 |
+| `exporters/gltf` | 21,708 | 22,364 | 23,035 |
+| `gltf/asset` | 5,995 | 6,352 | 6,608 |
+| `gltf/report` | 11,636 | 12,014 | 12,375 |
+| `loaders/nrrd` | 6,938 | 7,073 | 7,329 |
+
+cache/ranges fetches a block shared by several ranges once (a0623267b5). ecs gained weakObjectField (36133ba84f) and negated, optional and wildcard relation terms (0a863c6d78). The exporters share scene collection, which now takes FBX corners welded by value, sparse morph targets and colour layers as data (0708934804, 57d33934d6). gltf gained sparseAccessor (11b6536de2, fddbdd3689). NRRD reads gzip data in Firefox (cb9295c9a3). All are fixes or small API additions inside the entry that owns them; a second entry would cost its own wrapper and an extra request for tens or hundreds of bytes.
+
+### simulation and bindings
+
+| Entry | Before (B gzip) | After (B gzip) | New ceiling (B) |
+| --- | ---: | ---: | ---: |
+| `ragdoll/balance` | 6,036 | 6,764 | 7,020 |
+| `react/physics` | 7,946 | 11,669 | 12,020 |
+| `scenes/fauld-tunnels` | 13,498 | 14,462 | 14,896 |
+| `vfx/flame` | 12,923 | 13,468 | 13,873 |
+| `vfx/gunfire` | 11,783 | 12,288 | 12,657 |
+| `vfx/flocking` | 16,660 | 26,844 | 27,650 |
+| `xr/ar-extra` | 3,100 | 3,664 | 3,920 |
+
+Balance recovery steps beside the stance foot and reckons from each hip (5032930136, f636d3a63d). The React physics bindings keep their world through re-renders and match the react-three-rapier API (4bc89a5a19, d59af0279c, f8b076fc95). No Fauld fire burns inside a solid (9efe164bc0). Flames write a coverage mask for the look checks (98ec3a579d). Gunfire reads the ballistics physics (af80be08d8). GPUFlock gained its high tier: the StarDisplay and school rules, flow fields, obstacles, paths, lighting and a hash grid (67913cd28d to ea455200b5, 32a51977de). Marker tracking joined ar-extra (31ef6b40e4). GPUFlock holds both tiers in one class so a flock changes fidelity without a rebuild; splitting the high tier out is the one saving open there, about the 9 kB the entry grew, at the price of that single API.
+
+### physics root entry
+
+| Entry | Before (B gzip) | After (B gzip) | New ceiling (B) |
+| --- | ---: | ---: | ---: |
+| `physics base` | 109,457 | 110,330 | 113,640 |
+
+The floating origin gives and takes scene points through the world (201e101bd7, ff51383b27) and a parked vehicle falls asleep (7b4fd148a7). Both are fixes in the world every app already loads, so there is nothing to split off.
+
+### rendering
+
+| Entry | Before (B gzip) | After (B gzip) | New ceiling (B) |
+| --- | ---: | ---: | ---: |
+| `shader/glsl-material` | 39,876 | 40,934 | 42,163 |
+| `shader/shadertoy` | 51,766 | 53,477 | 55,082 |
+| `sky/scenes` | 27,411 | 28,239 | 29,087 |
+| `taa` | 19,639 | 20,384 | 20,996 |
+| `voxel-pathtracer` | 83,492 | 87,431 | 90,054 |
+| `water` | 40,129 | 41,530 | 42,776 |
+| `water/fft` | 11,826 | 13,045 | 13,437 |
+| `water/exclusions` | new | 2,734 | 2,990 |
+| `water/foam-surface` | 5,967 | 5,967 | 6,223 |
+| `water/sea-state` | 1,694 | 1,751 | 2,007 |
+| `water/settings` | 6,689 | 6,703 | 6,959 |
+| `webgl2-compat/glsl` | 45,022 | 46,800 | 48,204 |
+| `webgl2-compat base` | 95,614 | 98,223 | 101,170 |
+
+Velocity is taken relative to the eye (45f9ba5e79, 70bcc5f055). Height fog integrates beyond its near distance (bb0f7cac50). The voxel path tracer names why a device was lost, compiles staged stages once and walks cut-out and shaped cells together (fead1ab836, 4a1c46e5e1, 0e732f80c3). Water gained held foam history, replayed FFT foam, measured wind coverage, foam patches, hull exclusions (its own new entry), a surface mask and a Firefox fix (1744e6d8b9, bf6af725bd, 3b4f651329, 06e2fd11fa, cba5e1750f, 26c7bc309d, 2b87e1764f). The WebGL2 layer reads vector components by selects (8e00ea04bb). Each is a fix or part of the drawing path the entry already loads, so a split would add a request without removing a byte from a frame. The WebGL2 base stays far above the 73,000 B limit of 2026-10-30 recorded above; earlier landings had raised the gate to 97,864 B.
