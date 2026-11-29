@@ -279,10 +279,17 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
   two solvers, cues) and the GPU cloth is a superset of three.js's compute cloth (more colliders, measured bending, two
   solvers, cues, a Rust twin on WebGL2). Rows a rival has on the GPU path that the GPU cloth lacks: none; the GPU cloth's own
   gaps against the CPU cloth (self contact, tearing, per-face lift, target shape) are listed in docs/limits.md.
-  Open against the eight points: (2) the Cusick drape
-  coefficient: a set with weight, bending length and drape coefficient (Gürarda and Çeven 2017) and CLO's published miss
-  (Kim and Lee 2024) were found and the drape test built, stopped by the two-hour rule short of a pass
-  (docs/physics-solver-audit.md, "SOFT-01 point 2"; KB-SOFT-DISKDRAPE1); (4) the GPU cloth's
+  Point 2, 2026-11-28 (24578e4e54): the Cusick drape coefficient of eight measured viscose wovens (Gürarda and Çeven 2017),
+  nothing fitted, on a specimen cut from the woven sheet (`SoftBodyDesc.cloth(..., inside)`, d4984cd2d, which fixed
+  KB-SOFT-DISKDRAPE1: a triangle mesh cannot shear): the GPU cloth with the fabric's measured shear misses by 1.2 points in
+  the mean and 2.9 at worst, inside CLO 3D's published 8.8 (Kim and Lee 2024), at the state of the art
+  (`tests/gpu-cloth-drape.test.js`, docs/limits.md); its vertex-block tier reads 24.3 and the CPU exact solve 29.4 against
+  25.56 on the limpest.
+  Score against the eight points, 2026-11-28: 1 met; 2 met on the GPU cloth's two tiers and the CPU exact solve, open on the
+  CPU vertex-block solver, which creeps on a draped sheet (KB-SOFT-VBDCREEP1); 3 met; 4 open; 5 met but for a cloth that
+  starts inside a collider, which is thrown off it (KB-SOFT-STARTPOP1); 6 met; 7 met but for a target shape on the GPU
+  cloth; 8 met. The row stays open.
+  Open against the eight points: (4) the GPU cloth's
   ties to dynamic bodies are one way: two-way ties were built and measured (momentum to 2e-5 at 8 substeps) but a box
   hung on a stiff strip rings and grows, because the body's turn answers a frame late; it needs the body's inertia in the
   cloth's own solve; (6) the CPU route's threads landed (`threads`, a static schedule, the same bits at 1 to 8 threads, each thread's work counted); and speed against the rival's demo (quiet speed phase).
