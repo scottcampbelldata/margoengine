@@ -10131,6 +10131,14 @@ a response time below the tick is treated as one tick, so the shortest response 
 holds in a medium at rest; a current adds its own speed. `tests/coupling/schooling-extremes.test.js` steps each end
 of the range, 256 members for 100 s, and each refusal.
 
+Coupling (2026-11-29): the medium's momentum is published, not applied: `writeWake` hands the school's thrust and
+drag reaction to any reader of the swimming wake layout, and the school reads its current from a `FlowField`, so a
+flow solver that should be pushed back must read `schoolWakeImpulse`. A body is a sphere about its centre of mass
+(no hull shape, so no angular impulse); contacts are plastic (no bounce, no friction) and resolved once a tick, member
+by member, after the locomotion step, reading the body's state from the coupling tick. Avoidance has no look-ahead:
+a member turns only inside the shell, so a body faster than a member's turn can still reach it, and then the contact
+holds it out. In `intent` mode bodies steer the intent only. `tests/coupling/schooling-couple.test.js` checks each.
+
 Directing (2026-11-29): `noise`, `seed` and placed `events` steer the unit social direction after the kernel and
 before the locomotion step, so they never add thrust or bypass a turn limit. Noise is drawn per member and tick from
 the counter-based world stream (no state), so it replays on seek, restore and any rate; it is applied in TypeScript,

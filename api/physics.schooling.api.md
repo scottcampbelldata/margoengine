@@ -15,6 +15,8 @@ export const SCHOOL_LAYOUT = 1;
 
 export const SCHOOL_PREDATORS_FIELD: FieldDescriptor;
 
+export const SCHOOL_WAKE_FIELD: FieldDescriptor;
+
 export interface SchoolBody {
     readonly position: Vec3;
     readonly velocity: Vec3;
@@ -36,6 +38,13 @@ export interface SchoolMember extends SchoolBody {
     readonly minimumTurnRadius?: number;
 }
 
+export interface SchoolObstacle {
+    readonly body: number;
+    readonly radius: number;
+    readonly margin?: number;
+    readonly strength?: number;
+}
+
 export interface SchoolOptions {
     readonly id?: string;
     readonly level?: RateLevel;
@@ -46,6 +55,9 @@ export interface SchoolOptions {
         readonly kinematics?: string;
         readonly predators?: string;
     };
+    readonly readBodies?: boolean;
+    readonly writeWake?: boolean;
+    readonly wakeField?: string;
     readonly threads?: number;
     readonly signal?: AbortSignal;
 }
@@ -69,6 +81,7 @@ export interface SchoolParams {
     readonly noise?: number;
     readonly seed?: number;
     readonly events?: readonly SchoolEvent[];
+    readonly obstacles?: readonly SchoolObstacle[];
 }
 
 export interface SchoolReading {
@@ -87,6 +100,7 @@ export class SchoolSolver implements Solver<SchoolParams>, Disposable {
     read(row: number, out?: SchoolReading): SchoolReading;
     matrix(row: number, out?: Float32Array | number[]): Float32Array | number[];
     poses(out?: Float32Array | number[], model?: readonly number[]): Float32Array | number[];
+    mediumImpulse(out?: MutableVec3): MutableVec3;
     work(out?: SchoolWork): SchoolWork;
     exportPorts(tick: number): readonly Port[];
     importPorts(_tick: number): void;

@@ -7848,6 +7848,33 @@ console.log(fish.position, fish.velocity, fish.intent);
   world.advance(240);
   const poses = school.poses(); // engine.writePoses(meshIds, poses)
   ```
+- Coupling both ways. `writeWake: true` (point-mass only) publishes `SCHOOL_WAKE_FIELD` (`schoolWakeImpulse`, the
+  swimming wake layout `SWIM_WAKE_LAYOUT`: x y z, impulse, radius, 1 per member): the impulse each member's thrust
+  and drag put into the water or air that tick, minus its own momentum change, so school plus medium keep their
+  momentum; `school.mediumImpulse(out?)` sums it, and `wakeField` renames the port for a second school. `readBodies: true` reads the RigidSolver `bodies` port: members
+  turn away from each of `params.obstacles` (`{ body: body.row, radius, margin = repulsionRadius, strength = 1 }`,
+  the sphere about the body's centre of mass), and a point member that still reaches a sphere takes a plastic contact
+  impulse whose opposite goes to the body through `bodyImpulses`. With `mode: 'intent'` a `SwimSolver`
+  (`@margoengine/physics/life`, `readSchoolIntent: true`) owns the fish and its water momentum; the school writes
+  only the intent.
+
+  ```js
+  import { Physics, loadKernel } from '@margoengine/physics';
+  import { SchoolSolver } from '@margoengine/physics/schooling';
+  import { PhysicsWorld, RigidSolver } from '@margoengine/physics/world';
+
+  await loadKernel();
+  const physics = new Physics(null, { gravity: [0, 0, 0], fixedTimestep: 1 / 60 });
+  const hull = physics.addBody(null, { position: [0, 0, -4], linearVelocity: [0, 0, 2], colliders: { shape: 'sphere', radius: 1, mass: 10 } });
+  const school = await SchoolSolver.load({ readBodies: true, writeWake: true });
+  const members = Array.from({ length: 12 }, (_, i) => ({ position: [i % 4, (i >> 2) * 0.8, 0], velocity: [0, 0, 0] }));
+  const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity: [0, 0, 0] })
+    .add(new RigidSolver(), { physics })
+    .add(school, { members, density: 1000, obstacles: [{ body: hull.row, radius: 1 }] })
+    .couple(['school', 'rigid'], 'staggered');
+  world.advance(120);
+  console.log(hull.linearVelocity, school.mediumImpulse());
+  ```
 - Ranges and errors. Every magnitude is in SI units and at most 1e12: radii, `predictionSeconds`, `cruiseSpeed`,
   `density`, `maxThrust`, `dragArea`, `minimumTurnRadius` and `maxLateralAcceleration` (or `Infinity` for no
   lateral limit) run from 0, and `mass`, `responseSeconds`, `attractionRadius` and `cellSize` from 1e-9. Positions

@@ -17,9 +17,17 @@ import {
   type StepContext,
 } from '../world/solver.js';
 import { RandomStream, solverNumber } from '../world/random.js';
+import { BODIES_FIELD, BODY_IMPULSES_FIELD, BODY_WORDS as RIGID_WORDS, IMPULSE_WORDS } from '../world/solvers/rigid.js';
+import { SWIM_WAKE_LAYOUT, SWIM_WAKE_WORDS } from '../life/wake.js';
 import { loadSchoolKernel, schoolKernel, type SchoolKernelBuilds } from './kernel.js';
 
-import { SCHOOL_INTENT_FIELD, SCHOOL_KINEMATICS_FIELD, SCHOOL_LAYOUT, SCHOOL_PREDATORS_FIELD } from './ports.js';
+import {
+  SCHOOL_INTENT_FIELD,
+  SCHOOL_KINEMATICS_FIELD,
+  SCHOOL_LAYOUT,
+  SCHOOL_PREDATORS_FIELD,
+  SCHOOL_WAKE_FIELD,
+} from './ports.js';
 
 const BODY_WORDS = 6;
 const INTENT_WORDS = 3;
@@ -57,7 +65,24 @@ export interface SchoolOptions {
   /** Declare and use the predators port instead of the static state in params (default false). */
   readonly readPredators?: boolean;
   /** Override registry field names when several groups have their own ports. */
-  readonly fields?: { readonly intent?: string; readonly kinematics?: string; readonly predators?: string };
+  readonly fields?: {
+    readonly intent?: string;
+    readonly kinematics?: string;
+    readonly predators?: string;
+  };
+  /**
+   * Read the rigid `bodies` port so members steer around the bodies named in `params.obstacles` (default false). A
+   * point-mass school also meets them: a member inside a body's sphere takes a plastic contact impulse and the body
+   * the equal and opposite one, through `bodyImpulses`, so the pair's momentum is conserved.
+   */
+  readonly readBodies?: boolean;
+  /**
+   * Publish `SCHOOL_WAKE_FIELD`, the impulse each point-mass member's thrust and drag put into the medium every tick
+   * (default false), so the medium's momentum balances the school's. Point-mass mode only.
+   */
+  readonly writeWake?: boolean;
+  /** Registry name of the wake port when several schools publish one (default `schoolWakeImpulse`). */
+  readonly wakeField?: string;
   /**
    * Threads that share the members' neighbour queries, 1 to 8 (default 1). Above 1 needs shared world memory (Node,
    * or a cross-origin isolated page); every count gives the same bits. Dispose the solver to stop its workers.
@@ -86,6 +111,21 @@ export interface SchoolEvent {
    * linearly to 0 at `radius`.
    */
   readonly weight?: number;
+}
+
+/**
+ * A rigid body members keep clear of: the sphere of `radius` about its centre of mass in the `bodies` port (a hull, a
+ * diver, a rock). Members inside `radius + margin` turn away, harder the deeper they are.
+ */
+export interface SchoolObstacle {
+  /** The body's row in the `bodies` port (`body.row` of a `Physics` body). */
+  readonly body: number;
+  /** Radius of the sphere members keep out of, m. */
+  readonly radius: number;
+  /** Width of the shell outside the sphere in which members turn away, m (default the repulsion radius). */
+  readonly margin?: number;
+  /** Turn strength at the sphere against a social direction of length 1 (default 1). */
+  readonly strength?: number;
 }
 
 /** Initial rows and rules. Distances are in metres, speeds in m/s. */
@@ -136,6 +176,8 @@ export interface SchoolParams {
   readonly seed?: number;
   /** Placed events that steer members toward or away from a point for a time (default none). */
   readonly events?: readonly SchoolEvent[];
+  /** Rigid bodies the members keep clear of, read live from the `bodies` port; needs `readBodies` (default none). */
+  readonly obstacles?: readonly SchoolObstacle[];
 }
 
 /** Deterministic work counts of a school's most recent step: the same inputs give the same counts on every host. */
@@ -239,8 +281,19 @@ function readRows(
 export class SchoolSolver implements Solver<SchoolParams>, Disposable {
   private host: SolverHost | undefined;
   private stepKernel: ReturnType<typeof schoolKernel> | undefined;
-  private readonly fields: { intent: FieldDescriptor; kinematics: FieldDescriptor; predators: FieldDescriptor };
-  private readonly options: Required<Pick<SchoolOptions, 'id' | 'level' | 'mode' | 'readPredators'>>;
+  private readonly fields: {
+    intent: FieldDescriptor;
+    kinematics: FieldDescriptor;
+    predators: FieldDescriptor;
+    wake: FieldDescriptor;
+  };
+  private readonly options: Required<
+    Pick<SchoolOptions, 'id' | 'level' | 'mode' | 'readPredators' | 'readBodies' | 'writeWake'>
+  >;
+  private obstacles: Required<SchoolObstacle>[] = [];
+  private wake: Region | undefined;
+  private impulses: Region | undefined;
+  private readonly before: MutableVec3 = [0, 0, 0];
   private motion: Region | undefined;
   private intent: Region | undefined;
   private predatorState: Region | undefined;
@@ -257,8 +310,16 @@ export class SchoolSolver implements Solver<SchoolParams>, Disposable {
   private density = 1.225;
   private cellSize = 4096;
   private flow: FlowField | undefined;
-  private dynamics: { settings: ReturnType<typeof pointMotion>; thrust: number; area: number }[] = [];
-  private readonly flowSample: FlowSample = { velocity: [0, 0, 0], density: 0, temperature: 0 };
+  private dynamics: {
+    settings: ReturnType<typeof pointMotion>;
+    thrust: number;
+    area: number;
+  }[] = [];
+  private readonly flowSample: FlowSample = {
+    velocity: [0, 0, 0],
+    density: 0,
+    temperature: 0,
+  };
   private readonly force: MutableVec3 = [0, 0, 0];
   private readonly velocity: MutableVec3 = [0, 0, 0];
   private readonly ambient: MutableVec3 = [0, 0, 0];
@@ -267,17 +328,31 @@ export class SchoolSolver implements Solver<SchoolParams>, Disposable {
   private random: RandomStream | undefined;
   private readonly draw: [number, number] = [0, 0];
   private events: Required<SchoolEvent>[] = [];
-  private readonly reading: SchoolReading = { position: [0, 0, 0], velocity: [0, 0, 0], intent: [0, 0, 0] };
+  private readonly reading: SchoolReading = {
+    position: [0, 0, 0],
+    velocity: [0, 0, 0],
+    intent: [0, 0, 0],
+  };
   private readonly basis: number[] = new Array<number>(16).fill(0);
 
   private constructor(
     private readonly modules: SchoolKernelBuilds,
     options: SchoolOptions,
   ) {
-    const { id = 'school', level = 0, mode = 'point-mass', readPredators = false, fields } = options;
+    const {
+      id = 'school',
+      level = 0,
+      mode = 'point-mass',
+      readPredators = false,
+      readBodies = false,
+      writeWake = false,
+      fields,
+    } = options;
     if (!isRateLevel(level) || (mode !== 'point-mass' && mode !== 'intent'))
       throw refuse('Use rate level 0–7 and mode point-mass or intent for a school.');
-    this.options = { id, level, mode, readPredators };
+    if (writeWake && mode !== 'point-mass')
+      throw refuse('writeWake needs mode point-mass; in intent mode the body solver owns the momentum.');
+    this.options = { id, level, mode, readPredators, readBodies, writeWake };
     this.fields = {
       intent: fields?.intent === undefined ? SCHOOL_INTENT_FIELD : { ...SCHOOL_INTENT_FIELD, name: fields.intent },
       kinematics:
@@ -288,6 +363,7 @@ export class SchoolSolver implements Solver<SchoolParams>, Disposable {
         fields?.predators === undefined
           ? SCHOOL_PREDATORS_FIELD
           : { ...SCHOOL_PREDATORS_FIELD, name: fields.predators },
+      wake: options.wakeField === undefined ? SCHOOL_WAKE_FIELD : { ...SCHOOL_WAKE_FIELD, name: options.wakeField },
     };
   }
 
@@ -302,7 +378,7 @@ export class SchoolSolver implements Solver<SchoolParams>, Disposable {
   }
 
   describe(): SolverDescription {
-    const { id, level, mode, readPredators } = this.options;
+    const { id, level, mode, readPredators, readBodies, writeWake } = this.options;
     return {
       id,
       rate: level,
@@ -311,6 +387,9 @@ export class SchoolSolver implements Solver<SchoolParams>, Disposable {
         { field: this.fields.intent, access: 'write' },
         ...(mode === 'intent' ? [{ field: this.fields.kinematics, access: 'read' as const }] : []),
         ...(readPredators ? [{ field: this.fields.predators, access: 'read' as const }] : []),
+        ...(readBodies ? [{ field: BODIES_FIELD, access: 'read' as const }] : []),
+        ...(readBodies && mode === 'point-mass' ? [{ field: BODY_IMPULSES_FIELD, access: 'accumulate' as const }] : []),
+        ...(writeWake ? [{ field: this.fields.wake, access: 'write' as const }] : []),
       ],
     };
   }
@@ -340,9 +419,7 @@ export class SchoolSolver implements Solver<SchoolParams>, Disposable {
       orientation > attraction ||
       !(Math.fround(attraction * 2) > 0 && Number.isFinite(Math.fround(attraction * 2)))
     )
-      throw refuse(
-        'Set positive attraction and nonnegative repulsion and orientation radii in ascending order.',
-      );
+      throw refuse('Set positive attraction and nonnegative repulsion and orientation radii in ascending order.');
     if (!(Number.isFinite(vision) && vision >= -1 && vision <= 1))
       throw refuse('Set visionDot to a cosine from -1 to 1.');
     const neighbours = count(params.neighbours ?? 7, 'neighbours', 1);
@@ -406,6 +483,27 @@ export class SchoolSolver implements Solver<SchoolParams>, Disposable {
     this.nextPredators = host.allocate('school-predators-next', predatorBytes, 'f64', SCHOOL_LAYOUT);
     this.nextMedium = host.allocate('school-medium-next', members.length * MEDIUM_WORDS * 8, 'f64', SCHOOL_LAYOUT);
     this.counts = host.allocate('school-work', 16 * this.modules.threads, 'f64', SCHOOL_LAYOUT);
+    const { obstacles = [] } = params;
+    if (!Array.isArray(obstacles) || (obstacles.length > 0 && !this.options.readBodies))
+      throw refuse(
+        'obstacles must be an array, and steering around bodies needs SchoolSolver.load({ readBodies: true }).',
+      );
+    const touch = this.options.readBodies && this.options.mode === 'point-mass';
+    const rows = touch ? host.bodyRows() : Infinity;
+    this.obstacles = obstacles.map((obstacle: SchoolObstacle) => {
+      const { body, strength = 1 } = obstacle;
+      if (!(Number.isSafeInteger(body) && body >= 0 && body < rows))
+        throw refuse('An obstacle body must be a row of the bodies port (got ' + body + '); pass body.row.');
+      return {
+        body,
+        radius: positive(obstacle.radius, 'obstacle radius'),
+        margin: nonnegative(obstacle.margin ?? repulsion, 'obstacle margin'),
+        strength: nonnegative(strength, 'obstacle strength'),
+      };
+    });
+    if (touch) this.impulses = host.allocate('school-impulses', rows * IMPULSE_WORDS * 8, 'f64', 1);
+    if (this.options.writeWake)
+      this.wake = host.allocate('school-wake', members.length * SWIM_WAKE_WORDS * 8, 'f64', SWIM_WAKE_LAYOUT);
     const initial = words(host, this.motion);
     const predatorWords = words(host, this.predatorState);
     members.forEach((member, i) => writeBody(initial, i * BODY_WORDS, member));
@@ -465,12 +563,18 @@ export class SchoolSolver implements Solver<SchoolParams>, Disposable {
       ...this.rules,
       counts.byteOffset,
     );
-    if (status !== 0)
-      throw refuse('School members do not fit the neighbour grid. Use a consistent simulation scale.');
+    if (status !== 0) throw refuse('School members do not fit the neighbour grid. Use a consistent simulation scale.');
     const desired = words(host, nextIntent);
+    const view = this.options.readBodies ? this.bodyView(context) : undefined;
+    if (view) this.avoid(rows, desired, view);
     this.direct(context, rows, desired);
     for (let i = 0; i < desired.length; i++) desired[i]! *= this.cruiseSpeed;
     if (this.options.mode === 'point-mass') this.move(dt, rows, desired, medium);
+    if (this.impulses) {
+      const out = words(host, this.impulses);
+      out.fill(0);
+      if (view) this.touch(rows, view, out);
+    }
     if (!this.options.readPredators) {
       for (let j = 0; j < predatorRows.length; j += BODY_WORDS)
         for (let k = 0; k < 3; k++) predatorRows[j + k]! += predatorRows[j + 3 + k]! * dt;
@@ -572,6 +676,7 @@ export class SchoolSolver implements Solver<SchoolParams>, Disposable {
 
   private move(dt: number, rows: Float64Array, intent: Float64Array, medium: Float64Array): void {
     const { response, force, velocity, ambient } = this;
+    const wake = this.wake && words(this.host!, this.wake);
     for (let i = 0; i < this.schoolSize; i++) {
       const j = i * BODY_WORDS;
       const k = i * INTENT_WORDS;
@@ -597,6 +702,9 @@ export class SchoolSolver implements Solver<SchoolParams>, Disposable {
         force[1] *= scale;
         force[2] *= scale;
       }
+      this.before[0] = velocity[0];
+      this.before[1] = velocity[1];
+      this.before[2] = velocity[2];
       pointVelocity(velocity, force, dt, settings, Infinity, velocity);
       for (let axis = 0; axis < 3; axis++) {
         rows[j + axis]! += velocity[axis]! * dt;
@@ -606,13 +714,137 @@ export class SchoolSolver implements Solver<SchoolParams>, Disposable {
             'A school member moved outside its numerical range. Use an origin cell closer to the member and consistent simulation units.',
           );
       }
+      if (wake) {
+        // Thrust and drag are the only forces on a point member, and each pushes the medium back as hard, so the
+        // medium takes exactly minus the member's momentum change (Newton's third law, no gravity in the model).
+        const w = i * SWIM_WAKE_WORDS;
+        for (let axis = 0; axis < 3; axis++) {
+          wake[w + axis] = rows[j + axis]!;
+          wake[w + 3 + axis] = -settings.mass * (velocity[axis]! - this.before[axis]!);
+        }
+        wake[w + 6] = this.rules[0] > 0 ? this.rules[0] : this.rules[2];
+        wake[w + 7] = 1;
+      }
+    }
+  }
+
+  /** The `bodies` port as f32 words and its shift into the school's cell, or undefined before a body solver writes. */
+  private bodyView(context: StepContext): { words: Float32Array; shift: [number, number, number] } | undefined {
+    const port = context.inputs.get(BODIES_FIELD.name);
+    if (!port) return undefined;
+    const { region } = port;
+    if (region.type !== 'f32' || region.byteLength % (RIGID_WORDS * 4) !== 0)
+      throw refuse('The bodies port must be the RigidSolver f32 body set; connect a RigidSolver for readBodies.');
+    const view = new Float32Array(
+      (region.memory ?? this.host!.memory).buffer,
+      region.byteOffset,
+      region.byteLength / 4,
+    );
+    for (const { body } of this.obstacles)
+      if ((body + 1) * RIGID_WORDS > view.length)
+        throw refuse('Obstacle body ' + body + ' is beyond the bodies port; pass a row the RigidSolver holds.');
+    const { cellSize } = this;
+    return {
+      words: view,
+      shift: [
+        (port.cell[0] - context.cell[0]) * cellSize,
+        (port.cell[1] - context.cell[1]) * cellSize,
+        (port.cell[2] - context.cell[2]) * cellSize,
+      ],
+    };
+  }
+
+  /**
+   * Turns members away from the obstacle spheres: inside the shell of `margin` outside a sphere a member adds the
+   * outward normal, weighted by `strength` and by its depth into the shell (0 at its edge, 1 at the sphere), to its
+   * social direction and renormalizes it, the priority repulsion of Couzin et al. (2002) applied to a body.
+   */
+  private avoid(rows: Float64Array, desired: Float64Array, view: { words: Float32Array; shift: number[] }): void {
+    const { words: bodies, shift } = view;
+    for (const { body, radius, margin, strength } of this.obstacles) {
+      const at = body * RIGID_WORDS;
+      const cx = bodies[at + 7]! + shift[0]!;
+      const cy = bodies[at + 8]! + shift[1]!;
+      const cz = bodies[at + 9]! + shift[2]!;
+      const shell = radius + margin;
+      for (let i = 0; i < this.schoolSize; i++) {
+        const j = i * BODY_WORDS;
+        const k = i * INTENT_WORDS;
+        const x = rows[j]! - cx;
+        const y = rows[j + 1]! - cy;
+        const z = rows[j + 2]! - cz;
+        const distance = hypot(x, y, z);
+        if (distance >= shell) continue;
+        const depth = margin > 0 ? (shell - distance) / margin : 1;
+        // At the centre itself the normal is up, a fixed choice so the run replays.
+        const push = distance > 0 ? (strength * depth) / distance : 0;
+        const dx = desired[k]! + push * x;
+        const dy = desired[k + 1]! + (distance > 0 ? push * y : strength * depth);
+        const dz = desired[k + 2]! + push * z;
+        const length = hypot(dx, dy, dz);
+        if (!(length > 0)) continue;
+        desired[k] = dx / length;
+        desired[k + 1] = dy / length;
+        desired[k + 2] = dz / length;
+      }
+    }
+  }
+
+  /**
+   * Plastic contacts of point members with the obstacle spheres: a member inside a sphere is put back on its surface
+   * (a position change, no momentum) and, while it closes on the body, takes the normal impulse that stops the
+   * closing, J = -v_n / (1 / m + 1 / M); the body takes -J through `bodyImpulses`. The sphere is about the centre of
+   * mass, so the impulse has no lever arm and the body no angular impulse; the momentum of the pair is unchanged.
+   */
+  private touch(rows: Float64Array, view: { words: Float32Array; shift: number[] }, out: Float64Array): void {
+    const { words: bodies, shift } = view;
+    for (const { body, radius } of this.obstacles) {
+      const at = body * RIGID_WORDS;
+      const cx = bodies[at + 7]! + shift[0]!;
+      const cy = bodies[at + 8]! + shift[1]!;
+      const cz = bodies[at + 9]! + shift[2]!;
+      const inverse = bodies[at + 16]!;
+      for (let i = 0; i < this.schoolSize; i++) {
+        const j = i * BODY_WORDS;
+        let nx = rows[j]! - cx;
+        let ny = rows[j + 1]! - cy;
+        let nz = rows[j + 2]! - cz;
+        const distance = hypot(nx, ny, nz);
+        if (distance >= radius) continue;
+        if (distance > 0) {
+          nx /= distance;
+          ny /= distance;
+          nz /= distance;
+        } else [nx, ny, nz] = [0, 1, 0];
+        rows[j] = cx + nx * radius;
+        rows[j + 1] = cy + ny * radius;
+        rows[j + 2] = cz + nz * radius;
+        const closing =
+          (rows[j + 3]! - bodies[at + 10]!) * nx +
+          (rows[j + 4]! - bodies[at + 11]!) * ny +
+          (rows[j + 5]! - bodies[at + 12]!) * nz;
+        if (closing >= 0) continue;
+        const mass = this.dynamics[i]!.settings.mass;
+        const impulse = -closing / (1 / mass + inverse);
+        rows[j + 3]! += (impulse * nx) / mass;
+        rows[j + 4]! += (impulse * ny) / mass;
+        rows[j + 5]! += (impulse * nz) / mass;
+        const b = body * IMPULSE_WORDS;
+        out[b]! -= impulse * nx;
+        out[b + 1]! -= impulse * ny;
+        out[b + 2]! -= impulse * nz;
+      }
     }
   }
 
   /** Copies one member's current state and desired medium-relative velocity. */
   read(
     row: number,
-    out: SchoolReading = { position: [0, 0, 0], velocity: [0, 0, 0], intent: [0, 0, 0] },
+    out: SchoolReading = {
+      position: [0, 0, 0],
+      velocity: [0, 0, 0],
+      intent: [0, 0, 0],
+    },
   ): SchoolReading {
     const { host, motion, intent } = this;
     if (!host || !motion || !intent) throw new MargoError('state', 'Add the school to a PhysicsWorld before reading.');
@@ -698,8 +930,19 @@ export class SchoolSolver implements Solver<SchoolParams>, Disposable {
     for (let row = 0, at = 0; row < this.schoolSize; row++, at += 7) {
       this.matrix(row, m);
       // Rij is row i, column j of the rotation; the matrix is column order, so Rij = m[4 j + i].
-      const [r00, r10, r20, , r01, r11, r21, , r02, r12, r22] = m as [number, number, number, number, number, number,
-        number, number, number, number, number];
+      const [r00, r10, r20, , r01, r11, r21, , r02, r12, r22] = m as [
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+      ];
       // Its quaternion, from the largest of the trace and the diagonal terms, so no square root takes a value near 0.
       let qx: number, qy: number, qz: number, qw: number;
       const trace = r00 + r11 + r22;
@@ -728,6 +971,20 @@ export class SchoolSolver implements Solver<SchoolParams>, Disposable {
     return out;
   }
 
+  /**
+   * The impulse the whole school put into the medium over its most recent tick, N s, the sum of its
+   * `SCHOOL_WAKE_FIELD` rows (zero before the first). Needs `writeWake`.
+   */
+  mediumImpulse(out: MutableVec3 = [0, 0, 0]): MutableVec3 {
+    const { host, wake } = this;
+    if (!host || !wake) throw new MargoError('state', 'Load the school with writeWake and add it to a world first.');
+    const rows = words(host, wake);
+    out[0] = out[1] = out[2] = 0;
+    for (let w = 0; w < rows.length; w += SWIM_WAKE_WORDS)
+      for (let axis = 0; axis < 3; axis++) out[axis]! += rows[w + 3 + axis]!;
+    return out;
+  }
+
   /** Work counts of the most recent step (all zero before the first). They are scratch, not snapshot state. */
   work(out: SchoolWork = { members: 0, threads: 1, candidates: 0, ranked: 0 }): SchoolWork {
     const { host, counts } = this;
@@ -746,7 +1003,30 @@ export class SchoolSolver implements Solver<SchoolParams>, Disposable {
   }
 
   exportPorts(tick: number): readonly Port[] {
-    return this.intent ? [{ field: this.fields.intent.name, region: this.intent, tick, cell: ORIGIN }] : [];
+    if (!this.intent) return [];
+    const ports: Port[] = [
+      {
+        field: this.fields.intent.name,
+        region: this.intent,
+        tick,
+        cell: ORIGIN,
+      },
+    ];
+    if (this.impulses)
+      ports.push({
+        field: BODY_IMPULSES_FIELD.name,
+        region: this.impulses,
+        tick,
+        cell: ORIGIN,
+      });
+    if (this.wake)
+      ports.push({
+        field: this.fields.wake.name,
+        region: this.wake,
+        tick,
+        cell: ORIGIN,
+      });
+    return ports;
   }
 
   importPorts(_tick: number): void {}
@@ -755,7 +1035,9 @@ export class SchoolSolver implements Solver<SchoolParams>, Disposable {
     return this.motion && this.intent && this.predatorState ? [this.motion, this.intent, this.predatorState] : [];
   }
 
+  // The last tick's body impulses and medium impulses: outputs, restored with the state so a restored world hands its
+  // readers the same pushes.
   extraState(): readonly Region[] {
-    return [];
+    return [...(this.impulses ? [this.impulses] : []), ...(this.wake ? [this.wake] : [])];
   }
 }

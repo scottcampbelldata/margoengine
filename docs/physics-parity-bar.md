@@ -529,7 +529,11 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
   2. Open: no check against measured flocks or schools (starling or fish nearest-neighbour distance, polarization,
      density).
   3. Open: `GPUFlock` obstacles are spheres and it draws with its own key light; member defaults have no source.
-  4. Open: `GPUFlock` reads no flow field or physics body; the LIFE-03 hand-off is tested with a stand-in controller.
+  4. Open, in part: `SchoolSolver` is coupled both ways with the medium (`writeWake`: the medium takes minus the
+     members' momentum change), with rigid bodies (`readBodies`: avoidance, plastic contacts whose opposite impulse
+     goes through `bodyImpulses`, members + body + water momentum kept to f32 rounding) and with real LIFE-03
+     `SwimSolver` fish (each steers the other; the intent carries no momentum), "LIFE-04 couple: ..." in
+     `tests/coupling/schooling-couple.test.js`. Still open: `GPUFlock` reads no flow field or physics body.
   5. Met: every `SchoolSolver` setting has an enforced range and a coded refusal, and each end of the range is stepped
      (f00042ab08; "LIFE-04 extremes: ..." in `tests/coupling/schooling-extremes.test.js`); `GPUFlock` errors were coded
      already.
