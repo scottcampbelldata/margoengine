@@ -60,9 +60,10 @@ export const SHOT_WORDS = 16;
  * flight (s), 9 its state (1 flying, 2 ended, 3 lodged in a body and carried by it), 10 the kernel body row that
  * carries it (a tracked body, or the body it lodged in; -1 for a point mass in flight), 11 the length of the path
  * flown (m), 12-14 a lodged shot's place in its body's frame (m), or the change of velocity the solver's push gave a
- * tracked body last step (m/s), 15 unused (0).
+ * tracked body last step (m/s), 15 its spin (rad/s, positive right-handed: a shot with `Shot.spin` fired from its
+ * twist, 0 for a point mass and after it strikes anything).
  */
-export const SHOT_LAYOUT = 2;
+export const SHOT_LAYOUT = 3;
 
 /** f64 words of a row of the `'<id>:strikes'` ring. */
 export const STRIKE_WORDS = 24;
@@ -406,7 +407,7 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
     }
   }
 
-  private put(type: number, position: Vec3, velocity: Vec3, body: number): number {
+  private put(type: number, position: Vec3, velocity: Vec3, body: number, speed = 0): number {
     if (!Number.isSafeInteger(type) || type < 0 || type >= this.models.length)
       throw ballisticsError(
         `Shot type ${type} is not one of the solver's ${this.models.length} shots; pass its index.`,
@@ -427,7 +428,11 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
     if (free >= 0) {
       const serial = counter[0]! + 1;
       counter[0] = serial;
-      rows.set([serial, type, ...position, ...velocity, 0, 1, body, 0, 0, 0, 0, 0], free);
+      const spin = this.models[type]!.spin;
+      rows.set(
+        [serial, type, ...position, ...velocity, 0, 1, body, 0, 0, 0, 0, spin ? spin.perMetre * speed : 0],
+        free,
+      );
       return serial;
     }
     throw ballisticsError(
@@ -437,12 +442,19 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
   }
 
   /**
-   * Fires a point mass of kind `type` from `position` (m) at `velocity` (m/s); returns its serial. Call it between
+   * Fires a shot of kind `type` from `position` (m) at `velocity` (m/s), a spinning one with the spin its twist gives
+   * that speed; returns its serial. Call it between
    * world steps.
    * @throws MargoError (`unsupported`) for a bad type, position or velocity; (`state`) when every row is in flight.
    */
   fire(type: number, position: Vec3, velocity: Vec3): number {
-    return this.put(type, position, velocity, -1);
+    return this.put(
+      type,
+      position,
+      velocity,
+      -1,
+      Math.sqrt(velocity[0] * velocity[0] + velocity[1] * velocity[1] + velocity[2] * velocity[2]),
+    );
   }
 
   /**
@@ -464,6 +476,7 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
       muzzle,
       [gunVelocity[0] + k * direction[0], gunVelocity[1] + k * direction[1], gunVelocity[2] + k * direction[2]],
       -1,
+      speed,
     );
   }
 
@@ -600,7 +613,7 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
       return 0;
     }
     // The air's drag on it while it touches: the flight's drag rate where it struck over its speed through the air.
-    const rate = airDrag(this.models[rows[o + 1]!]!, [p[0]!, p[1]!, p[2]!, v[0]!, v[1]!, v[2]!, clock + used], air),
+    const rate = airDrag(this.models[rows[o + 1]!]!, [p[0]!, p[1]!, p[2]!, v[0]!, v[1]!, v[2]!, clock + used, 0], air),
       through = Math.sqrt(air[0]! * air[0]! + air[1]! * air[1]! + air[2]! * air[2]!),
       pull = Math.min(Math.max(-this.gravity[1], 0), 100),
       r = ricochet(surface, shot, speed, atan2(-v[1]!, flat), pull, through > 0 ? Math.min(rate / through, 100) : 0),
@@ -937,6 +950,7 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
         let left = dt;
         for (let pass = 0; pass < 4 && left > 0 && rows[o + 9] === 1; pass++) {
           state.set(rows.subarray(o + 2, o + 9));
+          state[7] = rows[o + 15]!;
           work += stepFlight(f, state, left);
           const dx = state[0]! - rows[o + 2]!,
             dy = state[1]! - rows[o + 3]!,
@@ -967,6 +981,8 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
                 impulses,
                 time + dt - left,
               );
+              // Struck: it yaws past the yaw of repose and flies on (if it does) as a point mass.
+              rows[o + 15] = 0;
               continue;
             }
           }
@@ -979,6 +995,7 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
               left,
               time + dt - left,
             );
+            rows[o + 15] = 0;
             continue;
           }
           left = 0;
@@ -992,7 +1009,8 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
             rows[o + 9] = 2;
           }
           rows[o + 11] = rows[o + 11]! + part * chord;
-          rows.set(state, o + 2);
+          rows.set(state.subarray(0, 7), o + 2);
+          rows[o + 15] = state[7]!;
         }
         continue;
       }
@@ -1048,6 +1066,7 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
       rows.set([bodies[at + 7]!, bodies[at + 8]!, bodies[at + 9]!, vx, vy, vz, rows[o + 8]! + dt], o + 2);
       state.set(rows.subarray(o + 2, o + 9));
       state[6] = time;
+      state[7] = 0;
       // The law's drag rate is for the shot's own mass; the body's mass may differ (a shell and its filling).
       const mass = 1 / bodies[at + 16]!,
         c = (airDrag(f, state, air) * this.masses[rows[o + 1]!]!) / mass,

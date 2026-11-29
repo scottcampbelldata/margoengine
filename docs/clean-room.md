@@ -22211,6 +22211,23 @@ samples, and the drag step for a kernel body, v / (1 + c dt), which is the close
 - R. L. McCoy, *Modern Exterior Ballistics*, Schiffer, 1999, ch. 5 and 8: the point-mass trajectory, drag on the
   velocity through the air (so wind is the air's own motion), the form factor, and the Coriolis acceleration. Known
   through its standard restatements; the book's tables were not copied.
+- R. F. Lieske and M. L. Reiter, "Equations of motion for a modified point mass trajectory", BRL Report 1314, 1966,
+  DTIC AD0485869 (read; B4b, 2026-11-29): the yaw of repose from the rigid body's equations, the lift and Magnus
+  terms it adds, the spin's damping, and their comparison with the rigid-body model. R. F. Lieske and R. L. McCoy,
+  BRL Report 1244, 1964, and STANAG 4355 (the same model as NATO's standard) are known through it and through
+  L. Baranowski, "Effect of the mathematical model and integration step on the accuracy of the results of
+  computation of artillery projectile flight parameters", Bull. Pol. Acad. Sci. Tech. Sci. 61(2), 2013,
+  https://doi.org/10.2478/bpasts-2013-0047, and M. A. M. Aldoegre, "Comparison between trajectory models for firing
+  table application", MSc dissertation, North-West University, 2020 (both read). `flight.ts` writes the terms in the
+  vector form those give; the acceleration the yaw answers is gravity and the Coriolis term (the drag is along the
+  path), which is Lieske and Reiter's own simplification.
+- R. L. McCoy, "The aerodynamic characteristics of 7.62mm match bullets", BRL-MR-3733, 1988, DTIC ADA205633 (read):
+  Tables 1 and 4, the 168 grain Sierra International's mass, calibre, axial inertia and its drag, lift and
+  overturning slopes against Mach number from spark-range firings, used as test data (`THIRD-PARTY-NOTICES.md`).
+- J. A. Pope, high-elevation limit of the yaw of repose, BRL, 1985, DTIC ADA156606 (known through Aldoegre 2020):
+  the 8.5 degree bound in docs/limits.md.
+- B. Litz, *Applied Ballistics for Long Range Shooting*, 2009: the empirical drift rule 1.25 (Sg + 1.2) t^1.83 in.,
+  known through its restatements, used only to compare (docs/limits.md).
 - R. T. Carter, P. S. Jandir and M. E. Kress, "Constraining the drag coefficients of meteors in dark flight", NASA
   NTRS 20110016614, 2011, https://ntrs.nasa.gov/citations/20110016614, Eq. 2: the sphere's drag against Mach number
   (already FIRE-05's, `explosive/drag.ts`), tabulated as `SPHERE_DRAG`.

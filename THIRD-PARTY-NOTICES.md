@@ -1003,6 +1003,18 @@ quotes the A b′ products of Table 4 and the drop-weight result of Fig. 17 (gra
   poplar; from Roberts' *Hand-book of Artillery*, the 24-pounder's penetration at 100 yards into oak, old parapet
   earth, rubble masonry and brick. Public domain; data only.
 
+## McCoy's aerodynamic coefficients of 7.62 mm match bullets (1988)
+
+- **Source:** R. L. McCoy, "The aerodynamic characteristics of 7.62mm match bullets", Memorandum Report BRL-MR-3733,
+  US Army Ballistic Research Laboratory, December 1988, DTIC ADA205633 (taken from the Internet Archive's copy of
+  https://apps.dtic.mil/sti/tr/pdf/ADA205633.pdf).
+- **Licence:** a work of the US Government, approved for public release, distribution unlimited; not subject to
+  copyright in the United States.
+- **What was taken:** measured numbers only, from Tables 1 and 4: the 168 grain Sierra International bullet's mass
+  (10.89 g), reference diameter (7.82 mm) and axial moment of inertia (0.722 g cm^2), and the spark range's drag
+  coefficient, lift slope and overturning moment slope at the Mach numbers fired. They are test data in
+  `packages/physics/tests/ballistics.test.js` and the README example of `@margoengine/physics/ballistics`.
+
 ## Bashforth's resistance of the air to spherical shot (1890)
 
 - **Source:** F. Bashforth, *A Revised Account of the Experiments Made with the Bashforth Chronograph*, Cambridge

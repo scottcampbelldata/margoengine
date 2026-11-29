@@ -30,6 +30,25 @@ export interface DragLaw {
  * Beyond the last Mach number the coefficient is held.
  */
 export function dragLaw(name: string, mach: ArrayLike<number>, cd: ArrayLike<number>): DragLaw {
+  return table(name, mach, cd, 0, 10, 'a drag coefficient above 0 and up to 10');
+}
+
+/**
+ * Any aerodynamic coefficient against Mach number (a lift, moment or damping slope, per radian), read like a drag law:
+ * linear between rows, held beyond the last. Coefficients may be negative, from -100 to 100.
+ */
+export function machTable(name: string, mach: ArrayLike<number>, values: ArrayLike<number>): DragLaw {
+  return table(name, mach, values, -100, 100, 'a coefficient from -100 to 100');
+}
+
+function table(
+  name: string,
+  mach: ArrayLike<number>,
+  cd: ArrayLike<number>,
+  lo: number,
+  hi: number,
+  fix: string,
+): DragLaw {
   const n = mach.length;
   if (n < 1 || cd.length !== n)
     throw ballisticsError(
@@ -41,10 +60,8 @@ export function dragLaw(name: string, mach: ArrayLike<number>, cd: ArrayLike<num
       c = cd[i]!;
     if (!(Number.isFinite(m) && (i === 0 ? m === 0 : m > mach[i - 1]!)))
       throw ballisticsError(`Drag law ${name}: Mach number ${m} at row ${i} is out of order; start at 0 and rise.`);
-    if (!(Number.isFinite(c) && c > 0 && c <= 10))
-      throw ballisticsError(
-        `Drag law ${name}: coefficient ${c} at row ${i}; pass a drag coefficient above 0 and up to 10.`,
-      );
+    if (!(Number.isFinite(c) && (lo === 0 ? c > 0 : c >= lo) && c <= hi))
+      throw ballisticsError(`Drag law ${name}: coefficient ${c} at row ${i}; pass ${fix}.`);
   }
   return { name, mach: Float64Array.from(mach), cd: Float64Array.from(cd) };
 }

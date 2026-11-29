@@ -78,7 +78,7 @@ export const ELM: Medium;
 
 export const FIR: Medium;
 
-export const FLIGHT_WORDS = 7;
+export const FLIGHT_WORDS = 8;
 
 export interface FlightModel {
     readonly k: number;
@@ -89,6 +89,7 @@ export interface FlightModel {
     readonly omega: Vec3;
     readonly wind: Wind | null;
     readonly steady: Vec3;
+    readonly spin: SpinModel | null;
 }
 
 export interface FlyOptions {
@@ -148,7 +149,7 @@ export const SEA_WATER: Medium;
 
 export const SETTLED_EARTH: Medium;
 
-export const SHOT_LAYOUT = 2;
+export const SHOT_LAYOUT = 3;
 
 export const SHOT_WORDS = 16;
 
@@ -163,6 +164,30 @@ export interface Shot {
     readonly diameter: number;
     readonly drag?: DragLaw;
     readonly formFactor?: number;
+    readonly spin?: Spin;
+    readonly model?: 'point' | 'modified';
+}
+
+export interface Spin {
+    readonly twist: number;
+    readonly axialInertia: number;
+    readonly lift: DragLaw;
+    readonly overturning: DragLaw;
+    readonly spinDamping?: DragLaw;
+    readonly magnus?: DragLaw;
+    readonly yawDrag?: DragLaw;
+}
+
+export interface SpinModel {
+    readonly q: number;
+    readonly diameter: number;
+    readonly axialInertia: number;
+    readonly perMetre: number;
+    readonly lift: DragLaw;
+    readonly overturning: DragLaw;
+    readonly spinDamping: DragLaw | null;
+    readonly magnus: DragLaw | null;
+    readonly yawDrag: DragLaw | null;
 }
 
 export interface Target {
@@ -182,6 +207,8 @@ export interface Trajectory {
     readonly apex: number;
     readonly landed: boolean;
     readonly steps: number;
+    readonly spin: number;
+    readonly yaw: number;
 }
 
 export const WATER: Medium;
@@ -208,6 +235,8 @@ export function flightModel(shot: Shot, air?: Air): FlightModel;
 export function fly(f: FlightModel, position: Vec3, velocity: Vec3, options?: FlyOptions): Trajectory;
 
 export function holeRadius(target: Medium, shot: Shot, speed: number, depth?: number): number;
+
+export function machTable(name: string, mach: ArrayLike<number>, values: ArrayLike<number>): DragLaw;
 
 export function medium(name: string, strength: number, inertia: number): Medium;
 

@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22405260,
+  "total": 22406778,
   "history": [
     {
       "date": "2026-10-24",
@@ -16620,6 +16620,12 @@
       "commit": "oakimposter1-far-ring-normals",
       "reason": "@margoengine/procedural/broadleaves 14,470 to 17,328 B gzip (both measured on this tree), ceiling 14,683 to 17,848 B (measured + 3%): the far LOD ring becomes a billboard cloud (KB-PROCEDURAL-OAKIMPOSTER1): k-means clusters of the near cards, three crossed boards a cluster with an orthographic albedo bake and a coverage-matched alpha cut, tiles shelf-packed at one bisected texel density, one board size solved over 12 views of the near tree, the stem as the far wood, and a per-texel normal map baked into the boards (default on) so the far crown relights as the near cards do. It replaces the three-card imposter, which missed the near tree by 7 to 16 percent. broadleafLevels always builds the far ring for a leafed tree, so a lazy split would load the same bytes on every leafed tree through an async step the synchronous call does not have. Core and Stage are unchanged.",
       "grew": 3165
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "pending",
+      "reason": "physics/ballistics 11,441 to 12,526 B gzip (11,008 B was recorded; the skim fix's 11,441 is recorded here too): the modified point mass (B4b), the yaw of repose with its lift, Magnus force, yaw drag and spin damping, and machTable. Worth it: a rifled shot's drift is what a sniper or artillery shot shows. A split would put the spin terms in a second entry that every spinning shot loads with the flight anyway. Core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17489,7 +17495,7 @@
     "@margoengine/physics/aeolian": 8969,
     "@margoengine/physics/ageing": 8325,
     "@margoengine/physics/airborne": 12143,
-    "@margoengine/physics/ballistics": 11008,
+    "@margoengine/physics/ballistics": 12526,
     "@margoengine/physics/boundary-layer": 5681,
     "@margoengine/physics/breach": 6888,
     "@margoengine/physics/breakable": 28797,

@@ -13,8 +13,10 @@ import {
   dragLaw,
   flightModel,
   fly,
+  machTable,
   stepFlight,
 } from '../dist/ballistics.js';
+import { airDensity, standardAtmosphere } from '@margoengine/math/atmosphere';
 
 const g = 9.80665;
 const rad = Math.PI / 180;
@@ -244,4 +246,139 @@ test('what it cannot use is refused with a coded error that names the fix', () =
     () => fly(gale, [0, 1, 0], [100, 0, 0]),
     (e) => e.code === 'state' && e.message.includes('finite'),
   );
+});
+
+// The modified point mass (B4b). A shot that only spins: 1 kg behind a 1 cm face, with next to no drag, so the closed
+// forms hold over half a second.
+const SPINNER = {
+  mass: 1,
+  diameter: 0.01,
+  drag: dragLaw('next to none', [0], [1e-9]),
+  spin: {
+    twist: 0.3,
+    axialInertia: 1e-5,
+    lift: machTable('C_La', [0], [2]),
+    overturning: machTable('C_Ma', [0], [3]),
+  },
+};
+
+test('modified point mass: the yaw of repose lifts a right-hand twist right by I_x p g C_La t^2 / (2 m d v C_Ma)', () => {
+  const v = 800,
+    t = 0.5,
+    p = (2 * Math.PI * v) / 0.3;
+  const right = fly(flightModel(SPINNER), [0, 1000, 0], [v, 0, 0], { maxTime: t });
+  // Flat fire: v x a = v g, so alpha_R = 2 I_x p g / (rho S d v^3 C_Ma) and the lift rho S C_La v^2 alpha_R / (2 m)
+  // is I_x p g C_La / (m d v C_Ma), whatever the air's density. The path turns by g t / v = 0.006 in the half second,
+  // which moves both by its square, under 4e-5: the bound is 1e-4.
+  const drift = (0.5 * 1e-5 * p * g * 2 * t * t) / (1 * 0.01 * v * 3);
+  assert.ok(Math.abs(right.drift / drift - 1) < 1e-4, `drift ${right.drift} against ${drift}`);
+  const [T, P] = standardAtmosphere(1000);
+  const yaw = (2 * 1e-5 * p * g) / (airDensity(T, P) * (Math.PI / 4) * 1e-4 * 0.01 * v ** 3 * 3);
+  assert.ok(Math.abs(right.yaw / yaw - 1) < 1e-3, `yaw ${right.yaw} against ${yaw}`);
+  assert.equal(right.spin, p);
+  // A left-hand twist is the mirror image, to the bit.
+  const left = fly(flightModel({ ...SPINNER, spin: { ...SPINNER.spin, twist: -0.3 } }), [0, 1000, 0], [v, 0, 0], {
+    maxTime: t,
+  });
+  assert.equal(left.drift, -right.drift);
+  assert.equal(left.position[1], right.position[1]);
+  // The fast tier is the point mass, to the bit, and drifts not at all.
+  const point = fly(flightModel({ ...SPINNER, model: 'point' }), [0, 1000, 0], [v, 0, 0], { maxTime: t });
+  const bare = fly(flightModel({ mass: 1, diameter: 0.01, drag: SPINNER.drag }), [0, 1000, 0], [v, 0, 0], {
+    maxTime: t,
+  });
+  assert.deepEqual(point, bare);
+  assert.equal(point.drift, 0);
+});
+
+test('modified point mass: the air damps the spin as p0 exp(rho pi d^4 C_lp s / (8 I_x)) along the path', () => {
+  // No gravity and no turning Earth: no yaw of repose, a straight path at sea level, the sphere's own drag slowing it.
+  const shot = {
+    mass: 0.01,
+    diameter: 0.008,
+    spin: {
+      twist: 0.25,
+      axialInertia: 8e-8,
+      lift: machTable('C_La', [0], [2.5]),
+      overturning: machTable('C_Ma', [0], [3]),
+      spinDamping: machTable('C_lp', [0], [-0.012]),
+    },
+  };
+  const t = fly(flightModel(shot, { gravity: [0, 0, 0] }), [0, 0, 0], [900, 0, 0], { maxTime: 1 });
+  const [T, P] = standardAtmosphere(0);
+  const p0 = (2 * Math.PI * 900) / 0.25;
+  const want = p0 * Math.exp((airDensity(T, P) * Math.PI * 0.008 ** 4 * -0.012 * t.range) / (8 * 8e-8));
+  // The fourth-order step's error over 240 steps of a smooth decay is far under 1e-9.
+  assert.ok(Math.abs(t.spin / want - 1) < 1e-9, `spin ${t.spin} against ${want}`);
+  assert.ok(t.spin < p0 && t.yaw === 0);
+});
+
+test("modified point mass: McCoy's 168 grain Sierra International drifts right at 1,000 yards, every flight finite", () => {
+  // McCoy 1988 (BRL-MR-3733), Tables 1 and 4: the spark range's mass, calibre, axial inertia and its lowest-yaw drag,
+  // lift and overturning slopes against Mach number; the yaw drag from its pairs of rounds at one Mach number and two
+  // yaws. The report has no spin damping: -0.012 stands in for it here.
+  const M = [0, 0.703, 0.753, 0.817, 0.866, 1.119, 1.412, 1.45, 1.817, 2.21];
+  const sierra = {
+    mass: 10.89e-3,
+    diameter: 7.82e-3,
+    drag: dragLaw('168 SI', M, [0.1538, 0.1538, 0.1592, 0.1713, 0.2033, 0.4433, 0.4182, 0.4111, 0.3678, 0.3371]),
+    spin: {
+      twist: 0.3048,
+      axialInertia: 0.722e-7,
+      lift: machTable('C_La', [0, 0.753, 0.817, 1.15, 1.412, 1.817, 2.2], [1.39, 1.39, 1.5, 1.88, 2.02, 2.3, 2.69]),
+      overturning: machTable(
+        'C_Ma',
+        [0, 0.703, 0.817, 1.119, 1.412, 1.817, 2.21],
+        [3.29, 3.29, 3.36, 2.99, 3.06, 2.88, 2.66],
+      ),
+      spinDamping: machTable('C_lp', [0], [-0.012]),
+      yawDrag: machTable('C_Dd2', [0, 1.15, 1.8, 2.2], [5.8, 5.8, 6.5, 5.4]),
+    },
+  };
+  const v = 2600 * 0.3048,
+    a = 0.014557;
+  const t = fly(flightModel(sierra), [0, 0, 0], [v * Math.cos(a), v * Math.sin(a), 0]);
+  assert.ok(t.landed && t.range > 900 && t.range < 930, `range ${t.range}`);
+  // Right, and inside the yaw the model holds to.
+  assert.ok(t.drift > 0.1 && t.yaw < 0.01, `drift ${t.drift} yaw ${t.yaw}`);
+  // Twists from 5 to 200 calibres, either hand, speeds and elevations across the range: nothing NaN, still air never
+  // adds energy (the lift and the Magnus force are across the path) and the spin never quickens.
+  let flights = 0;
+  for (const twist of [0.04, -0.3, 1.5])
+    for (const speed of [30, 340, 1200])
+      for (const elevation of [-60, 0, 45, 85]) {
+        const f = flightModel({ ...sierra, spin: { ...sierra.spin, twist } });
+        const s = new Float64Array(FLIGHT_WORDS);
+        s.set([0, 100, 0, ...launch(speed, elevation * rad), 0, (2 * Math.PI * speed) / twist]);
+        let energy = 0.5 * speed * speed + g * 100,
+          spin = Math.abs(s[7]);
+        for (let n = 0; n < 480; n++) {
+          stepFlight(f, s, 1 / 240);
+          const e = 0.5 * (s[3] * s[3] + s[4] * s[4] + s[5] * s[5]) + g * s[1];
+          assert.ok(Number.isFinite(e) && Number.isFinite(s[7]), `NaN at twist ${twist} v ${speed} e ${elevation}`);
+          assert.ok(e <= energy * (1 + 1e-12), `energy rose at twist ${twist} v ${speed} e ${elevation} step ${n}`);
+          assert.ok(Math.abs(s[7]) <= spin, `spin rose at twist ${twist} v ${speed}`);
+          energy = e;
+          spin = Math.abs(s[7]);
+        }
+        flights++;
+      }
+  assert.equal(flights, 36);
+});
+
+test('modified point mass: what it cannot use is refused with a coded error that names the fix', () => {
+  const refused = (run, text, code = 'unsupported') =>
+    assert.throws(run, (e) => e.code === code && e.message.includes(text) && e.message.includes('#ballistics'));
+  const spin = SPINNER.spin;
+  const with_ = (more) => ({ ...SPINNER, spin: { ...spin, ...more } });
+  refused(() => flightModel(with_({ twist: 0.01 })), '5 to 200 calibres');
+  refused(() => flightModel(with_({ twist: -3 })), '5 to 200 calibres');
+  refused(() => flightModel(with_({ axialInertia: 1 })), 'm d^2 / 4');
+  refused(() => flightModel(with_({ overturning: machTable('C_Ma', [0], [-1]) })), 'overturning has -1');
+  refused(() => flightModel(with_({ lift: undefined })), 'lift is not a Mach table');
+  refused(() => flightModel(with_({ spinDamping: machTable('C_lp', [0], [0.1]) })), 'spinDamping has 0.1');
+  refused(() => flightModel({ mass: 1, diameter: 0.01, model: 'modified' }), 'needs its spin');
+  refused(() => flightModel({ ...SPINNER, model: '6dof' }), "'point' or 'modified'");
+  refused(() => machTable('bad', [0], [200]), '-100 to 100');
+  refused(() => stepFlight(flightModel(SPINNER), new Float64Array(7), 0.01), 'word 7', 'state');
 });

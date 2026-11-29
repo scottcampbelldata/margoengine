@@ -10,6 +10,20 @@
 // Sources (docs/clean-room.md, "Ballistics"): R. L. McCoy, "Modern Exterior Ballistics", Schiffer, 1999, ch. 5 (the
 // point-mass trajectory, wind as the air's own velocity) and ch. 8 (the Coriolis acceleration); ISO 2533:1975 for the
 // air (math/atmosphere); the drag laws in drag.ts.
+//
+// A spinning shot (`Shot.spin`) flies by the modified point mass instead (Lieske and Reiter 1966, BRL Report 1314; the
+// model of STANAG 4355; McCoy ch. 9): its nose stands off its path by the yaw of repose
+//
+//   alpha_R = -2 I_x p (v x a) / (rho S d v^4 C_Ma),    S = pi d^2 / 4,
+//
+// with a the acceleration of gravity and the Earth's turning (the drag is along v and adds nothing to v x a), and that
+// yaw adds a lift, a Magnus force and a yaw drag, while the air damps the spin p:
+//
+//   dv/dt += (rho S / 2m) [C_La v^2 alpha_R - d p C_Npa (alpha_R x v) - C_Dd2 |alpha_R|^2 v v]
+//   dp/dt  = rho S d^2 v C_lp p / (2 I_x)
+//
+// so a right-hand twist drifts right. The spin is the flight state's eighth word; a shot with no spin there (p = 0)
+// flies as a point mass.
 import { DRY_AIR_GAS_CONSTANT, STANDARD_GRAVITY, airDensity, standardAtmosphere } from '@margoengine/math/atmosphere';
 import { cos, sin } from '@margoengine/math/pinned';
 import { type DragLaw, SPHERE_DRAG, dragCoefficient } from './drag.js';
@@ -32,6 +46,49 @@ export interface Shot {
   readonly drag?: DragLaw;
   /** Form factor: its drag coefficient over the law's, 0.1 to 10 (default 1). */
   readonly formFactor?: number;
+  /** A rifled shot's spin and its aerodynamic slopes, for the modified point mass and its spin drift (default none). */
+  readonly spin?: Spin;
+  /**
+   * Which flight law: `'point'`, a point mass (fast, no spin drift), or `'modified'`, the modified point mass with the
+   * yaw of repose (needs `spin`). Default `'modified'` when `spin` is given, else `'point'`.
+   */
+  readonly model?: 'point' | 'modified';
+}
+
+/**
+ * A rifled shot's spin and the slopes the modified point mass reads, each against Mach number (`machTable`), per
+ * radian, as a free-flight range measures them.
+ */
+export interface Spin {
+  /** The rifling's twist, m per turn: positive right-hand, negative left-hand; 5 to 200 calibres either way. */
+  readonly twist: number;
+  /** Axial moment of inertia, kg m^2: above 0, at most m d^2 / 4. */
+  readonly axialInertia: number;
+  /** Lift force slope C_La. */
+  readonly lift: DragLaw;
+  /** Overturning moment slope C_Ma, above 0 for a spin-stabilized shot. */
+  readonly overturning: DragLaw;
+  /** Spin damping moment C_lp, 0 or below (default none: the spin is held). */
+  readonly spinDamping?: DragLaw;
+  /** Magnus force slope C_Npa (default none). */
+  readonly magnus?: DragLaw;
+  /** Quadratic yaw drag C_Dd2 (default none). */
+  readonly yawDrag?: DragLaw;
+}
+
+/** A spinning shot as its flight reads it (`FlightModel.spin`). */
+export interface SpinModel {
+  /** rho-free lift scale S / (2 m), m^2/kg. */
+  readonly q: number;
+  readonly diameter: number;
+  readonly axialInertia: number;
+  /** Radians of spin a metre of muzzle speed gives, 2 pi / twist. */
+  readonly perMetre: number;
+  readonly lift: DragLaw;
+  readonly overturning: DragLaw;
+  readonly spinDamping: DragLaw | null;
+  readonly magnus: DragLaw | null;
+  readonly yawDrag: DragLaw | null;
 }
 
 /** The wind at a place and time, written into `out` as [x, y, z] m/s. */
@@ -66,10 +123,15 @@ export interface FlightModel {
   readonly omega: Vec3;
   readonly wind: Wind | null;
   readonly steady: Vec3;
+  /** The modified point mass's spin terms, or null for a point mass. */
+  readonly spin: SpinModel | null;
 }
 
-/** Words of a flight state: position x, y, z (m), velocity x, y, z (m/s), time (s). */
-export const FLIGHT_WORDS = 7;
+/**
+ * Words of a flight state: position x, y, z (m), velocity x, y, z (m/s), time (s), spin (rad/s about the shot's axis,
+ * positive right-handed; 0, or absent, for a point mass).
+ */
+export const FLIGHT_WORDS = 8;
 
 const finite3 = (v: ArrayLike<number> | undefined, n = 3): boolean =>
   !!v && v.length === n && Number.isFinite(v[0]) && Number.isFinite(v[1]) && (n < 3 || Number.isFinite(v[2]));
@@ -112,6 +174,11 @@ export function flightModel(shot: Shot, air: Air = {}): FlightModel {
   const wind = air.wind;
   if (wind && typeof wind !== 'function' && !finite3(wind))
     throw ballisticsError('The wind is not three finite numbers; pass [x, y, z] in m/s or a function.');
+  const model = shot.model ?? (shot.spin ? 'modified' : 'point');
+  if (model !== 'point' && model !== 'modified')
+    throw ballisticsError(`A shot's model is ${model}; pass 'point' or 'modified'.`);
+  if (model === 'modified' && !shot.spin)
+    throw ballisticsError("A shot flown by the 'modified' point mass needs its spin; pass shot.spin or model 'point'.");
   return {
     k: (form * Math.PI * diameter * diameter) / (8 * mass),
     law: shot.drag ?? SPHERE_DRAG,
@@ -121,17 +188,56 @@ export function flightModel(shot: Shot, air: Air = {}): FlightModel {
     omega,
     wind: typeof wind === 'function' ? wind : null,
     steady: wind && typeof wind !== 'function' ? [wind[0], wind[1], wind[2]] : [0, 0, 0],
+    spin: model === 'modified' ? spinModel(shot.spin!, mass, diameter) : null,
+  };
+}
+
+// Every row of a table inside [lo, hi], or the table is refused naming what it is; undefined is no table, null (a
+// missing table that is needed) is refused.
+function within(t: DragLaw | undefined, what: string, lo: number, hi: number): DragLaw | null {
+  if (t === undefined) return null;
+  if (!(t?.cd instanceof Float64Array && t.mach instanceof Float64Array))
+    throw ballisticsError(`A shot's spin ${what} is not a Mach table; make it with machTable().`);
+  for (const c of t.cd)
+    if (!(c >= lo && c <= hi))
+      throw ballisticsError(`A shot's spin ${what} has ${c}; pass values from ${lo} to ${hi}.`);
+  return t;
+}
+
+function spinModel(spin: Spin, mass: number, diameter: number): SpinModel {
+  const { twist, axialInertia } = spin;
+  if (!(Math.abs(twist) >= 5 * diameter && Math.abs(twist) <= 200 * diameter))
+    throw ballisticsError(
+      `A shot's twist is ${twist} m a turn; pass 5 to 200 calibres (${5 * diameter} to ${200 * diameter} m), negative for a left-hand twist.`,
+    );
+  if (!(axialInertia > 0 && axialInertia <= (mass * diameter * diameter) / 4))
+    throw ballisticsError(
+      `A shot's axialInertia is ${axialInertia} kg m^2; pass above 0 and at most m d^2 / 4 (${(mass * diameter * diameter) / 4}).`,
+    );
+  return {
+    q: (Math.PI * diameter * diameter) / (8 * mass),
+    diameter,
+    axialInertia,
+    perMetre: (2 * Math.PI) / twist,
+    lift: within(spin.lift ?? null!, 'lift', -100, 100)!,
+    overturning: within(spin.overturning ?? null!, 'overturning', 1e-3, 100)!,
+    spinDamping: within(spin.spinDamping, 'spinDamping', -100, 0),
+    magnus: within(spin.magnus, 'magnus', -100, 100),
+    yawDrag: within(spin.yawDrag, 'yawDrag', 0, 100),
   };
 }
 
 const w = new Float64Array(3);
-const k1 = new Float64Array(6),
-  k2 = new Float64Array(6),
-  k3 = new Float64Array(6),
-  k4 = new Float64Array(6);
+const k1 = new Float64Array(7),
+  k2 = new Float64Array(7),
+  k3 = new Float64Array(7),
+  k4 = new Float64Array(7);
 const from = new Float64Array(FLIGHT_WORDS);
+/** The size of the yaw of repose at the last rate taken, rad. */
+let yawNow = 0;
 
-// d(position, velocity)/dt at a state, into `out`; returns the drag's rate, 1/s (the share of its air speed lost a second).
+// d(position, velocity, spin)/dt at a state, into `out`; returns the drag's rate, 1/s (the share of its air speed lost
+// a second).
 function rate(
   f: FlightModel,
   x: number,
@@ -141,6 +247,7 @@ function rate(
   vy: number,
   vz: number,
   t: number,
+  p: number,
   out: Float64Array,
 ): number {
   if (f.wind) f.wind(x, y, z, t, w);
@@ -155,22 +262,65 @@ function rate(
   const speed = Math.sqrt(rx * rx + ry * ry + rz * rz);
   const [T, P] = standardAtmosphere(f.altitude + y, f.seaLevelTemperature);
   const mach = speed / Math.sqrt(GAMMA * DRY_AIR_GAS_CONSTANT * T);
-  const drag = f.k * airDensity(T, P) * dragCoefficient(f.law, mach) * speed;
+  const rho = airDensity(T, P);
+  let drag = f.k * rho * dragCoefficient(f.law, mach) * speed;
   const o = f.omega,
     g = f.gravity;
+  // Gravity and the Earth's turning: the acceleration the yaw of repose answers.
+  const ax = g[0] - 2 * (o[1] * vz - o[2] * vy),
+    ay = g[1] - 2 * (o[2] * vx - o[0] * vz),
+    az = g[2] - 2 * (o[0] * vy - o[1] * vx);
+  let lx = 0,
+    ly = 0,
+    lz = 0,
+    dp = 0;
+  yawNow = 0;
+  const sp = f.spin;
+  if (sp && p !== 0 && speed > 0) {
+    const d = sp.diameter,
+      v2 = speed * speed,
+      q = sp.q * rho,
+      area = (Math.PI / 4) * d * d;
+    // alpha_R = -2 I_x p (v x a) / (rho S d v^4 C_Ma).
+    const c = (-2 * sp.axialInertia * p) / (rho * area * d * v2 * v2 * dragCoefficient(sp.overturning, mach));
+    const yx = c * (ry * az - rz * ay),
+      yy = c * (rz * ax - rx * az),
+      yz = c * (rx * ay - ry * ax);
+    const yaw2 = yx * yx + yy * yy + yz * yz;
+    yawNow = Math.sqrt(yaw2);
+    // The lift, (rho S / 2m) C_La v^2 alpha_R.
+    const lift = q * dragCoefficient(sp.lift, mach) * v2;
+    lx = lift * yx;
+    ly = lift * yy;
+    lz = lift * yz;
+    if (sp.magnus) {
+      // The Magnus force, -(rho S d p C_Npa / 2m) (alpha_R x v).
+      const m = -q * d * p * dragCoefficient(sp.magnus, mach);
+      lx += m * (yy * rz - yz * ry);
+      ly += m * (yz * rx - yx * rz);
+      lz += m * (yx * ry - yy * rx);
+    }
+    // The yaw drag, (rho S / 2m) C_Dd2 |alpha_R|^2 v v, on the same air velocity as the drag.
+    if (sp.yawDrag) drag += q * dragCoefficient(sp.yawDrag, mach) * yaw2 * speed;
+    // The spin's damping, rho S d^2 v C_lp p / (2 I_x).
+    if (sp.spinDamping)
+      dp = (rho * area * d * d * speed * dragCoefficient(sp.spinDamping, mach) * p) / (2 * sp.axialInertia);
+  }
   out[0] = vx;
   out[1] = vy;
   out[2] = vz;
-  out[3] = g[0] - drag * rx - 2 * (o[1] * vz - o[2] * vy);
-  out[4] = g[1] - drag * ry - 2 * (o[2] * vx - o[0] * vz);
-  out[5] = g[2] - drag * rz - 2 * (o[0] * vy - o[1] * vx);
+  out[3] = g[0] - drag * rx - 2 * (o[1] * vz - o[2] * vy) + lx;
+  out[4] = g[1] - drag * ry - 2 * (o[2] * vx - o[0] * vz) + ly;
+  out[5] = g[2] - drag * rz - 2 * (o[0] * vy - o[1] * vx) + lz;
+  out[6] = dp;
   return drag;
 }
 
 /** The most parts one step is cut into where the drag is stiff. */
 const MOST_PARTS = 1024;
 
-// One Runge-Kutta step of `dt` from a state whose rate is already in k1.
+// One Runge-Kutta step of `dt` from a state whose rate is already in k1. The spin is word 7 of the state and word 6 of
+// a rate.
 function advance(f: FlightModel, s: Float64Array, dt: number): void {
   const x = s[0]!,
     y = s[1]!,
@@ -178,10 +328,33 @@ function advance(f: FlightModel, s: Float64Array, dt: number): void {
     vx = s[3]!,
     vy = s[4]!,
     vz = s[5]!,
-    t = s[6]!;
+    t = s[6]!,
+    p = s[7]!;
   const h = dt / 2;
-  rate(f, x + h * k1[0]!, y + h * k1[1]!, z + h * k1[2]!, vx + h * k1[3]!, vy + h * k1[4]!, vz + h * k1[5]!, t + h, k2);
-  rate(f, x + h * k2[0]!, y + h * k2[1]!, z + h * k2[2]!, vx + h * k2[3]!, vy + h * k2[4]!, vz + h * k2[5]!, t + h, k3);
+  rate(
+    f,
+    x + h * k1[0]!,
+    y + h * k1[1]!,
+    z + h * k1[2]!,
+    vx + h * k1[3]!,
+    vy + h * k1[4]!,
+    vz + h * k1[5]!,
+    t + h,
+    p + h * k1[6]!,
+    k2,
+  );
+  rate(
+    f,
+    x + h * k2[0]!,
+    y + h * k2[1]!,
+    z + h * k2[2]!,
+    vx + h * k2[3]!,
+    vy + h * k2[4]!,
+    vz + h * k2[5]!,
+    t + h,
+    p + h * k2[6]!,
+    k3,
+  );
   rate(
     f,
     x + dt * k3[0]!,
@@ -191,20 +364,23 @@ function advance(f: FlightModel, s: Float64Array, dt: number): void {
     vy + dt * k3[4]!,
     vz + dt * k3[5]!,
     t + dt,
+    p + dt * k3[6]!,
     k4,
   );
   for (let i = 0; i < 6; i++) s[i] = s[i]! + (dt / 6) * (k1[i]! + 2 * k2[i]! + 2 * k3[i]! + k4[i]!);
   s[6] = t + dt;
+  if (f.spin) s[7] = p + (dt / 6) * (k1[6]! + 2 * k2[6]! + 2 * k3[6]! + k4[6]!);
 }
 
 /**
- * Advances a flight state (`FLIGHT_WORDS` words: position, velocity, time) by `dt` seconds, in place. Where the drag
- * would take more than the shot's whole air speed in the step (a light shot far supersonic), the step is cut into equal
- * parts so that it cannot, up to 1,024 of them; returns the Runge-Kutta steps taken.
+ * Advances a flight state (`FLIGHT_WORDS` words: position, velocity, time, spin) by `dt` seconds, in place. Where the
+ * drag would take more than the shot's whole air speed in the step (a light shot far supersonic), the step is cut into
+ * equal parts so that it cannot, up to 1,024 of them; returns the Runge-Kutta steps taken. A point mass may pass the
+ * first 7 words alone.
  */
 export function stepFlight(f: FlightModel, s: Float64Array, dt: number): number {
   const end = s[6]! + dt;
-  const parts = Math.max(1, Math.ceil(rate(f, s[0]!, s[1]!, s[2]!, s[3]!, s[4]!, s[5]!, s[6]!, k1) * dt));
+  const parts = Math.max(1, Math.ceil(rate(f, s[0]!, s[1]!, s[2]!, s[3]!, s[4]!, s[5]!, s[6]!, spinOf(f, s), k1) * dt));
   if (!(parts <= MOST_PARTS))
     throw ballisticsError(
       'A flight step cannot follow this drag (or the wind is not finite): pass a smaller dt, and check the wind function writes finite numbers.',
@@ -212,20 +388,33 @@ export function stepFlight(f: FlightModel, s: Float64Array, dt: number): number 
     );
   const h = dt / parts;
   for (let i = 0; i < parts; i++) {
-    if (i > 0) rate(f, s[0]!, s[1]!, s[2]!, s[3]!, s[4]!, s[5]!, s[6]!, k1);
+    if (i > 0) rate(f, s[0]!, s[1]!, s[2]!, s[3]!, s[4]!, s[5]!, s[6]!, s[7]!, k1);
     advance(f, s, h);
   }
   s[6] = end;
   return parts;
 }
 
+// The state's spin; a spinning shot's state must carry it as a finite word 7.
+function spinOf(f: FlightModel, s: ArrayLike<number>): number {
+  if (!f.spin) return 0;
+  const p = s[7];
+  if (!(s.length >= FLIGHT_WORDS && Number.isFinite(p)))
+    throw ballisticsError(
+      `A spinning shot's flight state needs ${FLIGHT_WORDS} words, its spin (rad/s) finite in word 7; pass a FLIGHT_WORDS state.`,
+      'state',
+    );
+  return p!;
+}
+
 /**
  * What the air and the turning Earth do to a shot at a flight state (`FLIGHT_WORDS` words), without gravity, into
- * `out` (6 words): its velocity through the air, m/s (its own less the wind's there), then the Coriolis acceleration,
- * m/s^2. Returns the drag's rate c, 1/s: the drag's acceleration is -c times the velocity through the air.
+ * `out` (6 words): its velocity through the air, m/s (its own less the wind's there), then the Coriolis acceleration
+ * (with a spinning shot's lift and Magnus force), m/s^2. Returns the drag's rate c, 1/s: the drag's acceleration is -c
+ * times the velocity through the air.
  */
 export function airDrag(f: FlightModel, s: ArrayLike<number>, out: Float64Array): number {
-  const drag = rate(f, s[0]!, s[1]!, s[2]!, s[3]!, s[4]!, s[5]!, s[6]!, k1);
+  const drag = rate(f, s[0]!, s[1]!, s[2]!, s[3]!, s[4]!, s[5]!, s[6]!, spinOf(f, s), k1);
   for (let i = 0; i < 3; i++) {
     out[i] = s[3 + i]! - w[i]!;
     out[3 + i] = k1[3 + i]! - f.gravity[i]! + drag * out[i]!;
@@ -261,9 +450,16 @@ export interface Trajectory {
   readonly landed: boolean;
   /** Runge-Kutta steps taken, the landing's halvings included: the work count. */
   readonly steps: number;
+  /** Its spin at the end, rad/s (0 for a point mass). */
+  readonly spin: number;
+  /** The greatest yaw of repose on the way, rad (0 for a point mass): the modified point mass holds to about 0.15. */
+  readonly yaw: number;
 }
 
-/** Flies a shot from `position` with `velocity` until it meets the ground, and reports where it came down. */
+/**
+ * Flies a shot from `position` with `velocity` until it meets the ground, and reports where it came down. A spinning
+ * shot leaves with the spin its twist gives that speed, 2 pi |velocity| / twist.
+ */
 export function fly(f: FlightModel, position: Vec3, velocity: Vec3, options: FlyOptions = {}): Trajectory {
   const dt = options.dt ?? 1 / 240;
   const maxTime = options.maxTime ?? 300;
@@ -281,7 +477,11 @@ export function fly(f: FlightModel, position: Vec3, velocity: Vec3, options: Fly
   const s = new Float64Array(FLIGHT_WORDS);
   s.set(position, 0);
   s.set(velocity, 3);
-  let apex = position[1],
+  if (f.spin)
+    s[7] =
+      f.spin.perMetre * Math.sqrt(velocity[0] * velocity[0] + velocity[1] * velocity[1] + velocity[2] * velocity[2]);
+  let yaw = 0,
+    apex = position[1],
     steps = 0,
     landed = false;
   const limit = Math.ceil(maxTime / dt);
@@ -289,6 +489,7 @@ export function fly(f: FlightModel, position: Vec3, velocity: Vec3, options: Fly
     from.set(s);
     steps += stepFlight(f, s, dt);
     if (s[1]! > apex) apex = s[1]!;
+    if (yawNow > yaw) yaw = yawNow;
     if (s[1]! < height(s[0]!, s[2]!)) {
       // The landing is inside this step: halve the part of the step taken until it is found to a double's grain.
       let lo = 0,
@@ -318,5 +519,7 @@ export function fly(f: FlightModel, position: Vec3, velocity: Vec3, options: Fly
     apex,
     landed,
     steps,
+    spin: f.spin ? s[7]! : 0,
+    yaw,
   };
 }

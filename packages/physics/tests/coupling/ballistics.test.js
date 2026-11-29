@@ -13,6 +13,7 @@ import {
   SHOT_WORDS,
   airDrag,
   flightModel,
+  machTable,
   stepFlight,
 } from '../../dist/ballistics.js';
 import { BoundaryLayerSolver } from '../../dist/boundary-layer.js';
@@ -50,7 +51,8 @@ test('a point mass in the world is the flight law, step for step, and ends at th
     path += Math.hypot(s[0] - before[0], s[1] - before[1], s[2] - before[2]);
   }
   const row = solver.shotRows().slice(0, SHOT_WORDS);
-  assert.deepEqual([...row.subarray(2, 9)], [...s], 'position, velocity and time of flight');
+  assert.deepEqual([...row.subarray(2, 9)], [...s.subarray(0, 7)], 'position, velocity and time of flight');
+  assert.equal(row[15], 0, 'a point mass has no spin');
   assert.deepEqual([row[0], row[1], row[9], row[10]], [1, 0, 1, -1]);
   assert.ok(Math.abs(row[11] - path) < 1e-9 * path, 'path length');
   assert.ok(solver.work >= 1, 'work is counted');
@@ -64,7 +66,35 @@ test('a point mass in the world is the flight law, step for step, and ends at th
   assert.equal(solver.fire(0, [0, 1, 0], [1, 0, 0]), 2);
   assert.equal(solver.shotRows()[0], 2);
   assert.equal(solver.shotsField.name, 'ballistics:shots');
-  assert.equal(SHOT_LAYOUT, 2);
+  assert.equal(SHOT_LAYOUT, 3);
+});
+
+test('a spinning shot in the world is the modified point mass, step for step, its spin in word 15', () => {
+  const bullet = {
+    mass: 0.01,
+    diameter: 0.0078,
+    spin: {
+      twist: -0.25,
+      axialInertia: 7e-8,
+      lift: machTable('C_La', [0], [2.3]),
+      overturning: machTable('C_Ma', [0], [2.9]),
+      spinDamping: machTable('C_lp', [0], [-0.012]),
+    },
+  };
+  const solver = new BallisticsSolver('ballistics', { shots: [bullet], ground: 0 });
+  const world = new PhysicsWorld({ rate: { num: 60, den: 1 } }).add(solver);
+  solver.fire(0, [0, 1.5, 0], [800, 10, 0]);
+  const p0 = ((2 * Math.PI) / -0.25) * Math.sqrt(800 * 800 + 10 * 10);
+  assert.equal(solver.shotRows()[15], p0, 'fired with the spin its twist gives');
+  world.advance(60);
+  const f = flightModel(bullet),
+    s = new Float64Array(FLIGHT_WORDS);
+  s.set([0, 1.5, 0, 800, 10, 0, 0, p0]);
+  for (let i = 0; i < 60; i++) stepFlight(f, s, 1 / 60);
+  const row = solver.shotRows().slice(0, SHOT_WORDS);
+  assert.deepEqual([...row.subarray(2, 9), row[15]], [...s], 'position, velocity, time and spin');
+  // A left-hand twist drifts left (-z, seen along +x), and the air has taken some of its spin.
+  assert.ok(row[4] < 0 && row[15] > p0 && row[15] < 0, `z ${row[4]} spin ${row[15]}`);
 });
 
 test("ATMO-01's wind reaches the shot through the samples field, and the shot is the flight law in that wind", async () => {

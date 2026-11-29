@@ -10487,6 +10487,39 @@ console.log(Math.round(fall.range), fall.time.toFixed(2), fall.drift.toFixed(1))
 
 Coming from three.js: three.js and its physics add-ons (ammo.js, Rapier, cannon-es) have no drag law, atmosphere or wind for a projectile. A bullet there is a rigid body under gravity alone, or a ray cast. Keep the rigid body for the collision and set its velocity each step from `stepFlight(model, state, dt)`, or call `fly` to know where a shot lands before it is fired.
 
+### Spin drift: the modified point mass
+
+A rifled shot's drift (B4b). Give a shot `spin`, its rifling's `twist` (m a turn, negative for a left-hand twist), its
+axial moment of inertia and its lift and overturning slopes against Mach number (`machTable`, per radian, as a
+free-flight range measures them), and it flies by the modified point mass (Lieske and Reiter 1966, STANAG 4355): its
+nose stands off the path by the yaw of repose, which lifts a right-hand twist to the right. `model: 'point'` keeps
+the fast point mass for the same shot.
+
+| Option | Default | Range |
+| --- | --- | --- |
+| `Shot.spin.twist` | none (no spin) | 5 to 200 calibres a turn, either sign |
+| `Shot.spin.axialInertia` | required | above 0, at most m d^2 / 4 |
+| `Shot.spin.lift`, `overturning` | required | Mach tables; `overturning` above 0 |
+| `Shot.spin.spinDamping` | none (spin held) | a Mach table, 0 or below |
+| `Shot.spin.magnus`, `yawDrag` | none | Mach tables |
+| `Shot.model` | `'modified'` with `spin`, else `'point'` | `'point'` or `'modified'` |
+
+`fly` spins the shot by 2 pi |velocity| / twist and reports its final `spin` and the greatest `yaw` of repose. The
+spin is word 7 of a flight state (`FLIGHT_WORDS` is 8), and word 15 of a `BallisticsSolver` shot row.
+
+```ts
+import { dragLaw, flightModel, fly, machTable } from '@margoengine/physics/ballistics';
+
+// McCoy's 168 grain match bullet (BRL-MR-3733, 1988) at 792 m/s from a 1 in 12 in. right-hand twist.
+const M = [0, 0.86, 1.12, 1.45, 1.82, 2.21];
+const spin = { twist: 0.3048, axialInertia: 7.22e-8, lift: machTable('CLa', M, [1.4, 1.5, 1.88, 2.02, 2.3, 2.69]), overturning: machTable('CMa', M, [3.29, 3.17, 2.99, 3.06, 2.88, 2.66]) };
+const bullet = flightModel({ mass: 0.01089, diameter: 0.00782, drag: dragLaw('168 SI', M, [0.154, 0.203, 0.443, 0.411, 0.368, 0.337]), spin });
+const shot = fly(bullet, [0, 0, 0], [792, 11.5, 0]);
+console.log(Math.round(shot.range), shot.drift.toFixed(2)); // metres, metres right of the line of fire
+```
+
+Coming from three.js: nothing there turns a spinning bullet; drift is usually a fixed offset a game adds by hand.
+
 ### Penetration: how deep a round shot goes
 
 What a ball does where it strikes (BREAK-05, first piece). `penetration(medium, shot, speed)` gives the depth a ball reaches in wood, earth or masonry thick enough to stop it, and the time it takes; `residualSpeed(medium, shot, speed, thickness)` gives the speed it has left after a plank, a wall or a bank (0 when it lodges). The law is the Metz commission's of 1834 and 1835 (Poncelet's form, Didion's constants): the medium resists the ball's great circle with `strength + inertia v^2`.

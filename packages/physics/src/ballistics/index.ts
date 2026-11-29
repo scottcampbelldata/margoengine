@@ -1,6 +1,6 @@
 // @margoengine/physics/ballistics: a projectile's flight (BREAK-04) and what it does where it strikes (BREAK-05).
 export { ballisticsError } from './errors.js';
-export { type DragLaw, ROUND_SHOT, SPHERE_DRAG, dragCoefficient, dragLaw } from './drag.js';
+export { type DragLaw, ROUND_SHOT, SPHERE_DRAG, dragCoefficient, dragLaw, machTable } from './drag.js';
 export {
   type Air,
   EARTH_ROTATION,
@@ -8,6 +8,8 @@ export {
   type FlightModel,
   type FlyOptions,
   type Shot,
+  type Spin,
+  type SpinModel,
   type Trajectory,
   type Wind,
   airDrag,

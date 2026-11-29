@@ -13109,8 +13109,27 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   its 2 lb and 3 lb charges. The table's 0 degree row is its point-blank range, laid by the line of sight and not
   by the axis, and is not checked. `ROUND_SHOT` is for cannon balls of 3 in. and up; `SPHERE_DRAG` (the default)
   is the small-sphere law, which misses this table by 109 yd.
-- **No spin.** There is no spin drift, Magnus force, yaw of repose or lift: a rifled shell's drift is not there, and
-  a ball's swerve from spin is not there.
+- **Spin drift is the modified point mass, at the state of the art** (B4b, 2026-11-29). A shot with `spin` flies
+  by Lieske and Reiter's modified point mass (BRL Report 1314, 1966; the model of STANAG 4355): the yaw of repose,
+  its lift, Magnus force and yaw drag, and the spin's damping. In its authors' comparison against the rigid-body
+  (six degree of freedom) model for the Army's artillery it removed better than 90% of the point mass's misses in
+  range, height and deflection. No open measured drift was found to check it against (searched: DTIC firing-table
+  and spark-range reports, Polish and South African firing-table papers, arXiv); it is checked against its closed
+  forms instead: the yaw of repose (to 1e-3), the drift its lift gives in flat fire (to 1e-4) and the spin's decay
+  along the path (to 1e-9). With McCoy's spark-range coefficients for the 168 grain Sierra International (BRL-MR-3733,
+  1988) fired at 2,600 ft/s from a 1 in 12 in. twist, it drifts 0.26 m (10.2 in.) right at 1,000 yd with the spin
+  held, 0.23 m (9.0 in.) with a stand-in spin damping of -0.012; Litz's empirical rule (*Applied Ballistics for Long
+  Range Shooting*, 2009), 1.25 (Sg + 1.2) t^1.83 in., gives 11.6 in. McCoy's report has no spin damping, so none is
+  shipped: pass yours, or the spin is held (it overstates late drift).
+- **The modified point mass holds to small yaw.** It has no transient yaw (no epicyclic swerve, no aerodynamic
+  jump) and does not check the gyroscopic stability: a shot that would tumble flies as if stable. Its yaw of repose
+  grows near the top of a high-angle shot; past about 8.5 degrees (0.15 rad, Pope's bound, BRL ADA156606, 1985) it
+  is no longer accurate. `Trajectory.yaw` reports the greatest yaw on the way; nothing is refused for it.
+- **Spin ends at a strike.** In `BallisticsSolver` a shot that strikes or bounds flies on as a point mass (its spin
+  word is set to 0); a kernel body taken as a shot gets no spin or yaw. `fly` and `fire` take the launch speed as the
+  muzzle speed the twist spins (a gun at rest); `fireGun` spins on the shot's speed relative to the gun.
+- **No spin for round shot.** A ball's swerve from its own spin (a smoothbore's Magnus) is not there: it needs a
+  sphere's lift against spin, which is not yet sourced.
 - **No standard bullet tables yet.** G1 and G7 are not shipped; pass your own table to `dragLaw`.
 - **Drag does not depend on the Reynolds number**, only on the Mach number.
 - **Gravity is one vector.** It does not weaken with height or curve with the Earth, so a flight of tens of
@@ -13237,4 +13256,4 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   gravity is taken to be the kernel's. The mouth of a bound's furrow is the ball's chord at the depth it dug.
 - **Not built yet:** craters (above), splinters, the Rust kernel for batches, the firing solution, spin drift, the
   debug view and the example page.
-- **Size:** the entry is 11,441 B gzip (11,008 B before the roll and the bounded steps; 9,259 B before the ground, the record and the turn; 7,243 B before strikes; 4,483 B before the solver). Core and Stage gain zero bytes.
+- **Size:** the entry is 12,526 B gzip (11,441 B before the spin drift; 11,008 B before the roll and the bounded steps; 9,259 B before the ground, the record and the turn; 7,243 B before strikes; 4,483 B before the solver). Core and Stage gain zero bytes.
