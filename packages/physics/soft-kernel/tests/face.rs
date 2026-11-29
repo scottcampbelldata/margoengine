@@ -59,6 +59,10 @@ fn a_ball_pressed_into_a_triangle_is_pushed_out_along_the_triangles_normal_with_
     (w.fc_nx[0], w.fc_ny[0], w.fc_nz[0]) = (0.0, -1.0, 0.0);
     w.fc_k[0] = 0.01;
     w.fc_r[0] = thickness;
+    // The ball arrived inside after the sheet's first step (KB-SOFT-FACEBALL1): a body that starts inside a surface leaves it at
+    // START_INSIDE_SPEED over its steps (KB-SOFT-STARTPOP1, world.rs `ease_out`), which this test is not about. A body past its
+    // first step, with no shortfall left, meets the contact as a contact.
+    w.b_ease[0] = -1.0;
     w.begin(1.0 / 60.0);
     let h = 1.0 / 480.0;
     w.substep_pre(h, 1, [0.0, 0.0, 0.0]);

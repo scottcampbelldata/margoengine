@@ -610,13 +610,17 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   in the 2 mm gap, the hold's energy never rises over a half second, and the bits are the same on 1 and 4 threads. Regression
   test: `packages/physics/tests/soft-cloth-pinch.test.js`.
 
-### Open 2026-11-29: soft-kernel face test `a_ball_pressed_into_a_triangle_is_pushed_out_along_the_triangles_normal_with_no_spin` fails on main (KB-SOFT-FACEBALL1, physics soft)
+### Fixed 2026-11-29: soft-kernel face test `a_ball_pressed_into_a_triangle_is_pushed_out_along_the_triangles_normal_with_no_spin` failed on main (KB-SOFT-FACEBALL1, physics soft)
 
-- **Repro:** `cargo test --release --test face a_ball_pressed` in `packages/physics/soft-kernel` at b2209a4d35 (sources taken
-  with `git archive`, no local change): "the gap is the thickness again: 0.006208343" against 0.01, so after one piece and one
-  pass of `apply_faces` the triangle under the 1 cm ball has opened 6.2 mm of its 10 mm. Found by the cloth lane on 2026-11-29.
-- **Cause:** not traced yet. The test runs `substep_pre` (whose exact solve, `rigid.rs`, already holds the face row) before
-  `apply_faces`; which of the two leaves the gap short is the first thing to measure.
+- **Repro:** `cargo test --release --test face a_ball_pressed` in `packages/physics/soft-kernel`: "the gap is the thickness
+  again: 0.006208343" against 0.01.
+- **Cause:** the test was stale. It sets its ball 4 mm inside the sheet's thickness at the world's first step. Since
+  KB-SOFT-STARTPOP1 (0c00337607), a body that *starts* inside a surface leaves it at `START_INSIDE_SPEED` (0.1 m/s) over its
+  steps (`ease_out` moves the face's found point in by the 4 mm shortfall), so one piece opened 0.1 m/s x 1/480 s = 0.21 mm,
+  exactly the 6.21 mm measured. The engine did what it documents; the test meant a ball that arrived inside later.
+- **Fix:** the test marks the body as past its first step (`b_ease = -1`, no shortfall), so the contact is met as a contact.
+  The gap closes to 0.010004 in one solve and the momentum, spin and direction asserts pass unchanged.
+  Regression: the test itself (`tests/face.rs`).
 
 ### Open 2026-11-29: a hanging cloth of rigid edges steps 27 times slower than a falling one (KB-SOFT-PINSLOW1, physics soft)
 
