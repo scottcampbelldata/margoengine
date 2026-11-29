@@ -13969,3 +13969,42 @@ Schooling gained seeded noise, placed events and renderer poses (0194835da5), 1 
 | `physics/explosions` | new | 36,784 | 37,888 |
 
 New rows for the names developers search for (916b4b59bb). Each re-exports names of existing entries (packages/physics/src/names) from the same chunks, so importing it downloads no code those entries would not; its size is the joined size of what it re-exports. Without a row the gate reports the entry as new.
+
+## Size ceilings raised 2026-11-29: materials, humans and headless
+
+The sizes gate (local CI on 8a6464b603, and again on the newer base of this change) listed these over their ceilings or without one. Each growth was traced by building the package at older commits and gzipping the entry as the sizes gate does. "Before" is the size at the commit that wrote the old ceiling, "After" the size on this change's base. Each ceiling is After plus 3% or 256 B. Core and stage receive no bytes.
+
+### eye and skin close-up
+
+| Entry | Before (B gzip) | After (B gzip) | New ceiling (B) |
+| --- | ---: | ---: | ---: |
+| `materials/eye` | 5,727 | 6,881 | 7,137 |
+| `materials/skin` | 16,144 | 20,384 | 20,996 |
+| `materials/serialization` | 48,426 | 53,692 | 55,303 |
+| `materials/settings` | 22,336 | 27,572 | 28,400 |
+| `materials/skin-detail` | new | 13,458 | 13,862 |
+| `materials/iris` | new | 14,600 | 15,038 |
+| `humans/eye-region` | new | 7,479 | 7,735 |
+
+The eye in close-up, sclera bake and skin relief entries (d872182137), the sclera turning with the eye (ca89ec2d82), relief in millimetres with cavity highlight and vellus fuzz (eae246f6b9), pores by region and measured roughness (ca9cb5c320), hair colour from absorption (539465189e), the tear film and iris picture fixes (fef079ce42, d7163ebecc) and the shade of the upper lashes on the white (7acfe401ce). Serialization and settings grow because they carry every material option. The three new entries are their own split: a page that draws no close-up eye loads none of them. humans/eye-region loads materials, skin and the glTF models because it builds those materials on a loaded head, as the humans root entry already does.
+
+### hair and garments
+
+| Entry | Before (B gzip) | After (B gzip) | New ceiling (B) |
+| --- | ---: | ---: | ---: |
+| `humans` | 7,129 | 7,845 | 8,101 |
+| `humans/body` | 9,439 | 10,138 | 10,443 |
+| `humans/cloth` | 9,515 | 11,758 | 12,111 |
+
+Hair finer than a pixel blends by coverage (77b838a789) and so do brow strands, lashes and BLEND hair cards (c86587d69f, ec05aa1a64, d195dcfd13); blinks work on Character Creator 5 heads (641f287f2f, 35e73bdb84). The upper lashes shade the white under the lid (7acfe401ce). A body under the clothes keeps a coat on the arms (430dbbbb79). humans/cloth is itself the split for simulated garments (a86971f183): it loads physics/soft to simulate them and the glTF model class to draw the sheets, which is what the entry is for.
+
+### film encode and look checks
+
+| Entry | Before (B gzip) | After (B gzip) | New ceiling (B) |
+| --- | ---: | ---: | ---: |
+| `headless/ffmpeg` | 4,828 | 5,774 | 6,030 |
+| `headless/look` | 21,078 | 24,929 | 25,677 |
+| `headless/yuv420` | new | 2,838 | 3,094 |
+| `headless/yuv420-pool` | new | 1,069 | 1,325 |
+
+The encoder makes its own sharp 4:2:0 picture (a5275ddcc3, which added the two yuv420 entries), and the look checks gained triangular dither, camera-relative velocity, sub-pixel motion warping, a water surface mask and the flame mask (2aefec17b0, 70bcc5f055, a3ea0c252f, 26c7bc309d, 98ec3a579d). These are film rendering and checking tools that an app page does not import, so splitting a check from its look report would save such a page no byte.
