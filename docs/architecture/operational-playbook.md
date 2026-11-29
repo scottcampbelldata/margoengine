@@ -4267,7 +4267,10 @@ view and lights a two-moment lobe (`leafShade`), on hemi-octahedral views. Since
 resolve gives an empty texel its 8 neighbours' covered mean depth (so parallax beside a lone leaf stays on it) and the
 draw reads a soft bake's coverage Catmull-Rom (`lod_cover`, `cubicWeights`, Keys 1981; 16 texel loads a view, 32
 between mip levels), one WGSL source for WebGPU and the WebGL2 layer (both texel fetches with weights in the shader).
-Evidence: the CPU model of bake and draw
+A binary bake (`samples` 1) resolves too since KB-LOD-BINARYHOLES1 (2026-11-29): `binaryResolveCode` keeps every drawn
+texel as written and fills a hole's depth the same way; evidence `packages/lod/test/imposter-binary-holes-check.mjs`
+(two cards, 1,152 holes beside a card over 16 views, worst 3.3e-4 off their neighbours' mean, both backends; 0.78 on
+the parent commit). Evidence: the CPU model of bake and draw
 (`packages/procedural/test/fixtures/octahedral-view.js`) against the near broadleaves in
 `packages/procedural/test/broadleaf-octahedral.test.js`, and the mock-GPU bake test in `packages/lod/test/lod.test.js`.
 Missing: a GPU run comparing the real draw with the CPU model, and the WebGL2 route.

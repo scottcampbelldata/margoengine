@@ -410,18 +410,21 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   near tree's own change, all three alder seeds are cases, and a guard holds that the measure fails the old draw.
   Regression: `packages/procedural/test/broadleaf-octahedral.test.js` (black alder seeds 1 to 3 and the guard),
   `packages/lod/test/lod.test.js` (the resolve's hole fill, `cubicWeights` and the draw's cubic coverage).
-- **Also open:** a binary bake (`samples: 1`, no resolve pass) has the same centre-plane holes under its one parallax
-  step; not measured yet (KB-LOD-BINARYHOLES1 below).
+- **Binary bakes:** a binary bake (`samples: 1`) had the same centre-plane holes; fixed as KB-LOD-BINARYHOLES1 below.
 
-### Open 2026-11-29: a binary imposter bake keeps the centre plane's depth in its holes (KB-LOD-BINARYHOLES1, lod)
+### Fixed 2026-11-29: a binary imposter bake kept the centre plane's depth in its holes (KB-LOD-BINARYHOLES1, lod)
 
-- **Repro:** `Imposter.bake(engine, parts, {samples: 1})`: views render straight into the atlas with no resolve pass, so
-  a texel no surface covers keeps the clear depth, the centre plane, as the soft bake's holes did before
-  KB-LOD-OCTFOLIAGE1. The draw's parallax step that begins on such a texel beside a leaf does not move.
-- **Cause:** the hole depth fill lives in `resolveCode`, which a binary bake does not run. Not measured: binary bakes
-  draw with one parallax step and a hard 0.5 coverage cut, so the effect is likely smaller; a fix is a depth fill pass
-  over the atlas after the views (or a resolve pass at one sample), with a test on a two-card bake whose hole beside a
-  card holds that card's depth.
+- **Repro:** `Imposter.bake(engine, parts, {samples: 1})` of two square cards half a radius apart in depth: every texel
+  no card covered beside a covered one held depth 0, the centre plane, up to 0.78 off its covered neighbours' mean
+  (`packages/lod/test/imposter-binary-holes-check.mjs` on the parent commit). The draw's parallax step that begins on
+  such a texel beside a card does not move.
+- **Cause:** the views rendered straight into the atlas with no resolve pass, and the hole depth fill lived in
+  `resolveCode`, which only soft and foliage bakes ran.
+- **Fixed:** every bake resolves; a binary one through `binaryResolveCode`, which keeps every drawn texel exactly as the
+  view wrote it and gives a texel none drew the mean depth of its covered 8 neighbours (Gortler et al. 1996, one ring
+  of pull-push). Worst hole off its neighbours' mean: 3.3e-4 (a half-float step), WebGPU and the WebGL2 layer alike.
+- **Regression:** `packages/lod/test/imposter-binary-holes-check.mjs` and `packages/lod/test/lod.test.js` ("bake
+  renders every view through gltf/pbr").
 
 ### Open 2026-11-29: a GPUFlock fish school does not take up milling as it grows (KB-FLOCK-FISHMILL1, LIFE-04, vfx/flocking)
 

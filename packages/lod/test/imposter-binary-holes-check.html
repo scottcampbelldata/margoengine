@@ -1,0 +1,41 @@
+<!doctype html><html><head><meta charset="utf-8"/><title>LOD: binary imposter hole depth</title></head><body><canvas width="64" height="64"></canvas>
+<script type="module">
+// Two square cards a little apart in depth, baked binary (one sample): every texel no card covers beside a covered
+// one must hold the mean depth of its covered neighbours, not the centre plane the clear left (KB-LOD-BINARYHOLES1).
+const compat=new URLSearchParams(location.search).has('compat');
+if(compat){const {install}=await import('/packages/webgl2-compat/dist/index.js');await install({force:true});}
+const {Engine,Geometry,PbrMaterial}=await import('/packages/core/dist/index.js');
+const {Imposter,frameDirection}=await import('/packages/lod/dist/index.js');
+const engine=await Engine.create(document.querySelector('canvas'),{backend:'webgpu'}),errors=[];
+engine.gpu.addEventListener('uncapturederror',e=>errors.push(e.error.message));
+const card=(x,y,z)=>new Geometry([x-0.3,y-0.3,z, x+0.3,y-0.3,z, x+0.3,y+0.3,z, x-0.3,y+0.3,z],[0,0,1,0,0,1,0,0,1,0,0,1],[0,1,2,0,2,3]);
+const material=new PbrMaterial({color:[0.2,0.6,0.1],doubleSided:true});
+const parts=[{geometry:card(-0.35,0.4,0.5),material},{geometry:card(0.35,-0.4,-0.5),material}];
+// IEEE half to number.
+const half=(h)=>{const s=h&0x8000?-1:1,e=(h>>10)&31,f=h&1023;return e===0?s*f*2**-24:e===31?(f?NaN:s*Infinity):s*(1+f/1024)*2**(e-15);};
+window.check={
+  errors,
+  async run(){
+    const imposter=Imposter.bake(engine,parts,{frames:6,frameSize:32,samples:1}),data=await imposter.export();
+    const {frames:n,frameSize:side,color,normal}=data,size=n*side,views=[];
+    for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+      let edge=0,worst=0,covered=0,depth=0;
+      const at=(x,y)=>((j*side+y)*size+i*side+x)*4;
+      for(let y=0;y<side;y++)for(let x=0;x<side;x++){
+        const p=at(x,y);
+        if(color[p+3]>0){covered++;depth=Math.max(depth,Math.abs(half(normal[p+2])));continue;}
+        let zs=0,ks=0;
+        for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const u=x+dx,v=y+dy;
+          if(u<0||v<0||u>=side||v>=side)continue;const q=at(u,v);if(color[q+3]>127){zs+=half(normal[q+2]);ks++;}}
+        if(!ks)continue;
+        edge++;worst=Math.max(worst,Math.abs(half(normal[p+2])-zs/ks));
+      }
+      views.push({d:[...frameDirection(i,j,n,data.hemisphere)],covered,edge,worst,depth});
+    }
+    imposter.dispose();
+    await engine.gpu.queue.onSubmittedWorkDone();
+    return {samples:data.samples,views};
+  },
+};
+window.ready=true;
+</script></body></html>

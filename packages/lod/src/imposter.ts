@@ -271,6 +271,7 @@ export function resolveCode(
   emissive: boolean,
   leaf = false,
 ): string {
+  if (samples === 1 && !foliage) return binaryResolveCode(emissive);
   const glow = emissive || foliage;
   return `${octWGSL}
 @group(0) @binding(0) var albedo:texture_2d<f32>;@group(0) @binding(1) var normal:texture_2d<f32>;${emissive ? "@group(0) @binding(2) var glow:texture_2d<f32>;" : ""}${leaf ? `@group(0) @binding(${emissive ? 3 : 2}) var leafView:texture_2d<f32>;` : ""}
@@ -292,6 +293,25 @@ struct Out {@location(0) albedo:vec4f,@location(1) normal:vec4f${glow ? ",@locat
 ${leaf ? "\n let f=length(face);out.leaf=select(vec4f(0.0),vec4f(lod_encode(face/max(f,1e-20))*0.5+0.5,clamp(f/max(leaves,1.0),0.0,1.0),leaves/k),f>1e-6);" : ""}
  let l=length(m);let second=${foliage ? "round(clamp(l/k,0.0,1.0)*31.0)" : "round(rm.y/k)"};
  out.normal=vec4f(lod_encode(select(vec3f(0.0,1.0,0.0),m/max(l,1e-20),l>1e-6)),z/k,round(rm.x/k)*32.0+second);return out;
+}`;
+}
+/**
+ * The resolve of a binary bake (one sample, KB-LOD-BINARYHOLES1): every texel a surface drew is kept exactly as the
+ * view wrote it; a texel none drew (alpha 0) takes the mean depth of its covered neighbours, as the soft resolve's
+ * holes do, instead of the centre plane the clear left there.
+ */
+export function binaryResolveCode(emissive: boolean): string {
+  return `${octWGSL}
+@group(0) @binding(0) var albedo:texture_2d<f32>;@group(0) @binding(1) var normal:texture_2d<f32>;${emissive ? "@group(0) @binding(2) var glow:texture_2d<f32>;" : ""}
+struct Out {@location(0) albedo:vec4f,@location(1) normal:vec4f${emissive ? ",@location(2) glow:vec4f" : ""}}
+@vertex fn vertex(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {let p=array<vec2f,3>(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3));return vec4f(p[i],0,1);}
+@fragment fn fragment(@builtin(position) p:vec4f)->Out {
+ let o=vec2i(p.xy);var out:Out;out.albedo=textureLoad(albedo,o,0);${emissive ? "out.glow=textureLoad(glow,o,0);" : ""}
+ if(out.albedo.a>0.0){out.normal=textureLoad(normal,o,0);return out;}
+ let side=vec2i(textureDimensions(albedo));var zs=0.0;var ks=0.0;
+ for(var dy=-1;dy<=1;dy++){for(var dx=-1;dx<=1;dx++){let t=o+vec2i(dx,dy);
+  if(all(t>=vec2i(0))&&all(t<side)){if(textureLoad(albedo,t,0).a>0.5){zs+=textureLoad(normal,t,0).z;ks+=1.0;}}}}
+ out.normal=vec4f(0.0,0.0,zs/max(ks,1.0),0.0);return out;
 }`;
 }
 function mipmaps(device: GPUDevice, texture: GPUTexture): void {
@@ -772,9 +792,9 @@ export class Imposter {
       store = e.store,
       n = this.frames,
       fs = this.frameSize,
-      // Each view renders `samples` times larger; a soft or foliage bake resolves it to the frame size.
+      // Each view renders `samples` times larger and resolves to the frame size; a binary bake's resolve keeps every
+      // drawn texel and fills its holes' depth (KB-LOD-BINARYHOLES1).
       rs = fs * this.samples,
-      resolve = this.samples > 1 || this.foliage,
       temp = Array.isArray(source),
       model = Array.isArray(source) ? coreModel(e, source) : source;
     const id = meshRuntime(model.root).id,
@@ -840,7 +860,7 @@ export class Imposter {
           usage:
             GPUTextureUsage.RENDER_ATTACHMENT |
             GPUTextureUsage.COPY_SRC |
-            (resolve && side === rs ? GPUTextureUsage.TEXTURE_BINDING : 0),
+            (side === rs ? GPUTextureUsage.TEXTURE_BINDING : 0),
         });
         scratch.push(texture);
         return texture;
@@ -854,48 +874,34 @@ export class Imposter {
         glowView = glow?.createView(),
         leafView = leafTarget?.createView();
       // The resolve: one full-screen triangle a view into frame-size targets, copied to the atlas in place of the views.
-      const out = resolve
-          ? [
-              target("rgba8unorm-srgb", fs),
-              target("rgba16float", fs),
-              ...(glow || this.foliage ? [target("rgba8unorm-srgb", fs)] : []),
-              ...(leafTarget ? [target("rgba8unorm", fs)] : []),
-            ]
-          : [albedo, normal, ...(glow ? [glow] : [])],
+      const out = [
+          target("rgba8unorm-srgb", fs),
+          target("rgba16float", fs),
+          ...(glow || this.foliage ? [target("rgba8unorm-srgb", fs)] : []),
+          ...(leafTarget ? [target("rgba8unorm", fs)] : []),
+        ],
         outViews = out.map((texture) => texture.createView());
-      let resolver:
-        { pipeline: GPURenderPipeline; group: GPUBindGroup } | undefined;
-      if (resolve) {
-        const module = device.createShaderModule({
-            code: resolveCode(this.samples, this.foliage, !!glow, this.leafy),
-          }),
-          pipeline = device.createRenderPipeline({
-            layout: "auto",
-            vertex: { module, entryPoint: "vertex" },
-            fragment: {
-              module,
-              entryPoint: "fragment",
-              targets: out.map((texture) => ({ format: texture.format })),
-            },
-          });
-        resolver = {
-          pipeline,
-          group: device.createBindGroup({
-            layout: pipeline.getBindGroupLayout(0),
-            entries: [
-              views[0],
-              views[1],
-              ...(glowView ? [glowView] : []),
-              ...(leafView ? [leafView] : []),
-            ].map(
-              (resource, binding) => ({
-                binding,
-                resource,
-              }),
-            ),
-          }),
-        };
-      }
+      const resolveModule = device.createShaderModule({
+          code: resolveCode(this.samples, this.foliage, !!glow, this.leafy),
+        }),
+        resolvePipeline = device.createRenderPipeline({
+          layout: "auto",
+          vertex: { module: resolveModule, entryPoint: "vertex" },
+          fragment: {
+            module: resolveModule,
+            entryPoint: "fragment",
+            targets: out.map((texture) => ({ format: texture.format })),
+          },
+        }),
+        resolveGroup = device.createBindGroup({
+          layout: resolvePipeline.getBindGroupLayout(0),
+          entries: [
+            views[0],
+            views[1],
+            ...(glowView ? [glowView] : []),
+            ...(leafView ? [leafView] : []),
+          ].map((resource, binding) => ({ binding, resource })),
+        });
       const modes = [0, 1, 2, 3].map((mode) => {
         const buffer = device.createBuffer({
           size: 16,
@@ -1001,7 +1007,7 @@ export class Imposter {
             context.format = "rgba16float";
             model.draw(context, "beauty", leafView, views[2]);
           }
-          if (resolver) {
+          {
             const pass = encoder.beginRenderPass({
               colorAttachments: outViews.map((view) => ({
                 view,
@@ -1010,8 +1016,8 @@ export class Imposter {
                 clearValue: [0, 0, 0, 0],
               })),
             });
-            pass.setPipeline(resolver.pipeline);
-            pass.setBindGroup(0, resolver.group);
+            pass.setPipeline(resolvePipeline);
+            pass.setBindGroup(0, resolveGroup);
             pass.draw(3);
             pass.end();
           }

@@ -512,6 +512,20 @@ test("mock GPU: bake renders every view through gltf/pbr, restores the source, d
       });
     assert.equal(counts.submits, 16 + 1, "one submit per view plus mipmaps");
     assert.equal(counts.copies, 32, "albedo and normal per view");
+    // KB-LOD-BINARYHOLES1: the views rendered straight into the atlas, so a texel no surface covered kept the clear
+    // depth, the centre plane; a one-sample resolve now keeps every drawn texel and fills a hole's depth.
+    const binary = s.h.pipelines.find((p) =>
+      p.vertex?.module?.code?.includes(
+        "if(out.albedo.a>0.0){out.normal=textureLoad(normal,o,0);return out;}",
+      ),
+    );
+    assert.ok(binary, "a binary bake resolves its views");
+    assert.equal(binary.fragment.targets.length, 2, "albedo and normal");
+    assert.match(
+      binary.vertex.module.code,
+      /zs\+=textureLoad\(normal,t,0\)\.z;ks\+=1\.0;[\s\S]*?out\.normal=vec4f\(0\.0,0\.0,zs\/max\(ks,1\.0\),0\.0\)/,
+      "a hole takes its covered neighbours' mean depth",
+    );
     assert.equal(engine.meshes.size, before, "temporary core model disposed");
     assert.equal(imposter.shading, "core");
     assert.ok(
