@@ -3660,6 +3660,25 @@ Only pass 13's one item and what its fix changed were checked.
 - The flight kernel runs on threads to the same bits, with work counts recorded.
 - Film direction is seeded.
 
+## Pass 15, 2026-11-29 (`main` at f51057cbe)
+
+### SEA-09 manoeuvring, propulsion, resistance, sailing hull, fifth check (`@margoengine/physics/ship`, commits 956bbcc00, 5ba4b993a and f51057cbe), owner Claude: REOPENED on one item
+
+Checked: pass 11's items and the two determinism fixes. This list is complete: nothing else in the row is open.
+
+**Checked.** `tests/ship.test.js`, `tests/coupling/ship.test.js`, `coupling/planing.test.js`, `coupling/rowing.test.js` and `coupling/sailing.test.js`: 52 tests, 52 pass (on the physics package built from f51057cbe).
+
+**Pass 11 items, done under the lane manager's ruling** (the best published model is compared over the held-out hull set).
+- Over A01 and KVLCC2, the forward force's mean R² is 0.42 against Vantorre et al.'s regression's 0.25, and the aft force's 0.63 against −4.35. The test asserts both means against the regression's, which replaces the thresholds that sat just under the values reached.
+- KVLCC2's forward force alone, and its slight repulsion at h/T 1.1, are moved from known bugs to `docs/limits.md` as at the state of the art. No published law sets the bow's repulsion from the hull's form; Delefortrie et al. 2024 fit each ship's critical value.
+
+**The determinism fixes.**
+- **956bbcc00 (KB-SHIP-PILOTSEEK1):** the autopilot's placed speed is now world state. Its regression test, "a seek equals a continuous run" while gathering way on a track, holds.
+- **5ba4b993a:** moves three values a step reads from the step before (`lasts`) into world memory: the sinkage, the ice resistance and the waves' surge force. Its regression test runs the track beside a quay in shallow water, which exercises the sinkage through the bank force. The ice resistance and the waves' surge force feed the telegraph's added resistance, and no seek test runs a ship holding a speed order in ice or in waves. Two of the fix's three parts have no test that fails without them.
+
+**To do before it can be VERIFIED:**
+1. **Regression tests for the rest of 5ba4b993a.** Add a seek-equals-continuous test for a ship holding a speed order through `PackIceSolver` floes, and one in a sea, each failing on the code before the fix. This class of bug (a value a step reads from the one before, kept outside world memory) has now slipped through twice in this solver. Either cover each such path of the ship solver with a seek test, or add the class check `check:merge` asks for when a class slips through, for example a seek-equals-continuous run over every ship option the solver takes.
+
 ## Catalog gaps found
 
 - **Soft bodies cut or torn into separate bodies.** SOFT-06 (landed in `a82ff99eb`) does not cover this. What exists:
