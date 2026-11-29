@@ -2018,7 +2018,7 @@ Full measured validation, slosh, righting curves, measured sinking drag, cargo s
 5. Send slam spray to SEA-13 and add a coupling test; couple the slam to the hull's motion with a V-hull response test.
 6. Refuse bad inputs (non-closed mesh, bad density) with a coded error naming the fix; add scaling counts, film controls and the whipping response; fix the catalog row.
 
-### SEA-13 Whitewater, foam, bubbles, spray (`@margoengine/physics/foam`, commits e9007d3bb, 8fb5ed774, 0dddec890), owner Codex: LANDED (`bd5ddf5cdb`, awaiting verification)
+### SEA-13 Whitewater, foam, bubbles, spray (`@margoengine/physics/foam`, commits e9007d3bb, 8fb5ed774, 0dddec890), owner Codex: REOPENED (verification of `bd5ddf5cdb`, 2026-11-29, 4 of 8)
 
 **Checked.** Read `packages/physics/src/foam/{index,breaking,spray,plume}.ts`, the foam, plume, breaches and FLIP tests, the catalog row, the audit rows and `docs/limits.md`. Commits since the audit: 8fb5ed774 (hull venting), 0dddec890 (FLIP air, foam and spray). Nothing else touched the foam source since e9007d3bb. Tests run under run-with-timeout, all green: `foam.test.js` 12/12, `coupling/foam.test.js` 2/2, `bubble-plume.test.js` 3/3, `coupling/breaches.test.js` 5/5, `flip.test.js` 12/12, `coupling/flip.test.js` 7/7. No GPU or browser test exists for this entry. I did not run `bubbles.test.js` or `coupling/airborne.test.js`; I only read the airborne test names.
 
@@ -2072,6 +2072,87 @@ Count: 3 DONE, 4 PARTIAL, 7 NOT DONE.
 
 **First Wake bow contact and wet paint.** `bd5ddf5cdb`, `packages/water/test/contact-foam.browser.mjs` rejects a 24,388-pixel false contact on a submerged plane and retains 340 contact pixels on a flared wall on both renderers. `packages/materials/tests/model-features.test.js` checks composition and cleanup of the imported hull's textured material feature. `packages/water/test/first-wake-foam-proof.mjs` keeps both renderer histories, both exposure times, the camera and signed physics fixed during the film comparisons. At 79 s, surface contact lowers mean luma by 2.03 of 255 in the 365×36 region under the port flare, versus 0.18 at the stem and 0.004 in the lower-water control. Wet paint lowers mean luma by 1.11 in the 380×43 hull region. Both renderers replay the original bow and stern shots exactly. The material uses the authored 0.5–1.5 m window and the approximate moving height field described in the limits.
 
+#### SEA-13 verification (2026-11-29)
+
+Claude verified the LANDED row at `bd5ddf5cdb` (origin/main `bbf9b01cca`). Every cited commit (`d0fc6b4c91`,
+`d0a18e1f7d`, `9d36eb9d75`, `cf8acb4236`, `96d21889b9`, `bd5ddf5cdb`) is on main and every named test exists. Run once
+each under run-with-timeout, after a precompiled build of core, physics, water and materials, all green:
+`coupling/sea13-bubbles` 4/4, `sea13-hiwings-coverage` 3/3, `coupling/sea13-wind-coverage` 3/3, `sea-spume` 2/2,
+`coupling/airborne-spume` 2/2, `foam` 13/13, `coupling/sea04-foam` 2/2, `coupling/sea04-finite-quay-foam` 6/6,
+`foam-ship-bow` 5/5, `coupling/foam-transport-workers` 4/4, `coupling/sea13-foam-receipt` 1/1, materials
+`model-features` 8/8. The browser checks `foam-transport-workers.browser.mjs`, `sea13-flip-whitewater.browser.mjs`,
+`sea-foam-surface.browser.mjs` and `contact-foam.browser.mjs` pass on WebGPU and on the WebGL2 layer (RTX A6000).
+`first-wake-foam-proof.mjs` was not run: its twelve private First Wake assets are not staged on this machine.
+
+Verdict: REOPENED, 4 of 8.
+
+- Point 1, strongest model: FAIL. The default coverage path a film gets is still the Leckler ST4 closure. On the 14
+  time-matched HiWinGS spectra it gives 2.753 pp RMSE against 2.289 pp for the Hwang and Sletten closure, which is
+  opt-in (`windSeaCoverage`). The more accurate closure in its own domain should be the default, with the spectral
+  closure as the fallback outside it. Residual foam decays by one fixed 3.8 s exponential, and the limits leave the
+  individual-breaker decay law open.
+- Point 2, validated against the real world: FAIL. The opt-in wind-sea coverage is at the state of the art on 101
+  HiWinGS hours (1.764 pp RMSE, equal to the published model) and the Andreas spume flux sits inside the Wang et al.
+  2022 scatter at 20, 25 and 30 m/s; both pass. Open: (a) breaker air entrainment (Deike, Lenain and Melville 2017)
+  has no measured check. `coupling/sea13-bubbles.test.js` asserts only that air is taken, mass balance and replay,
+  and the limits say so ("no independent entrainment accuracy claim"). Wanted: entrained volume or bubble size
+  spectrum against measurements held out from calibration (Deane and Stokes 2002, Deike et al. 2016 laboratory
+  breakers). (b) The default 3.8 s decay misses the SPACE08 median of 2.50 s (1.05 s unweighted RMSE over 508
+  patches) and no test holds it to a bound derived from that scatter; the Ekofisk breaker (14.75 s against 3.80 s)
+  is unexplained. (c) The 0.15 to 0.4 bow ramp and the 150 s wake persistence remain authored, with no measured
+  check (audit items 11 and 12). (d) The FLIP diffuse phase has no measured comparison; the limits say measured
+  diffuse-phase counts were outside the proof. (e) On the wind-only HiWinGS subsets, Brumer et al. 2017 (1.356 pp
+  against 1.438 pp, 66 hours) and Schwendeman and Thomson 2015 (1.415 pp against 1.474 pp, 68 hours) beat the
+  shipped closure, so it is not shown at least as accurate as the best published model there; the test bounds the
+  engine against Hwang and Sletten only, by round-off, not by a bound derived from the measurements' scatter.
+- Point 3, broader than any rival: PASS. Grid whitecaps and residual foam from the live spectrum and SEA-04
+  breaking, breaker air into `BubbleSolver`, film-drop and spume spray into AirborneParticles, hull bow and stern
+  foam, contact foam, and Ihmsen spray, foam and bubble phases from FLIP: no web rival has this set.
+- Point 4, fully coupled: PASS. Two-way tests for waves, SEA-04 breaking (`coupling/sea04-foam`,
+  `sea04-finite-quay-foam`), bubbles (`coupling/sea13-bubbles`), ATMO-06 spume (`coupling/airborne-spume`), FLIP
+  (`sea13-flip-whitewater`), ship wash and breaches, all run green.
+- Point 5, robust at the extremes: PASS. The four-point evidence holds (`coupling/foam.test.js` late invalid face
+  and excess current, coded refusals for mismatched rates and reverse scheduling in `coupling/sea13-bubbles`).
+- Point 6, scales: PASS. Native transport byte for byte on 1, 2 and 4 participants
+  (`coupling/foam-transport-workers`) and on three real browser workers on both renderers.
+- Point 7, directable for film: FAIL. The signed grid replays exactly, but GAP-FILM-FOAM ("a seek cannot rebuild the
+  FFT sea's older foam" in `docs/physics-work-queue.md`) is still open in `packages/water/src/fft.ts`: a film that
+  cuts into an FFT sea starts with no foam. And the drawn whitewater does not yet look like the sea on film (frames
+  below).
+- Point 8, honest: FAIL. The limits are candid, but the row was set LANDED with known pieces missing: the items
+  under point 2, GAP-FILM-FOAM, and KB-WATER-FOAMSTREAK1 (open in `docs/known-bugs.md`: the Water renderer draws
+  surf foam as long thin smeared lines instead of broken patches and lace).
+
+**Frames.** Rendered from `sea-foam-surface.browser.mjs` (the live wave breaking, residual trails and wind-sea
+coverage, 720 by 428) and `sea13-flip-whitewater.browser.mjs` (the FLIP flume), WebGPU and WebGL2, kept in the
+verifier's lane. Real breaking-wave whitewater, by contrast: an opaque bright roller sits on the forward face of
+the steepest crests and is stretched along the crest; behind it the residual foam thins into high-contrast lace,
+filaments and wind-aligned streaks with dark holes; the bubble plume below lifts the water to a pale green; in a
+strong wind spray tears off the crest as streaks. Weak spots seen:
+
+1. Patches are soft rounded blobs and parallelograms of one size, with parallel straight edges (the grid cells show
+   through in the late `end` frame), not crest-aligned rollers with ragged edges.
+2. The texture inside a patch is an even fine speckle of one contrast. There is no lace, no filaments, no holes and
+   no wind streaking as the patch ages; residual foam is a faint uniform haze.
+3. Patches sit wherever the cell is, on backs and troughs as well as crests, with no tie to the drawn crest phase.
+4. No subsurface bubble brightening under active patches, and no spray or spume in any sea frame.
+5. The FLIP whitewater reads as equal white point sprites, like snow, with no motion streaks, no size spread and no
+   translucency.
+
+The two renderers agree with each other and replay exactly; the shortfall is the look itself.
+
+**To do before it can be VERIFIED:**
+
+1. Make the measured-best coverage closure the default inside its domain, or show the spectral default at the state
+   of the art on held-out data.
+2. Validate breaker air entrainment against held-out measured entrainment or bubble spectra, with a derived bound.
+3. Hold foam decay to the SPACE08 tracks with a bound from their scatter, and cite or calibrate the bow ramp and
+   wake persistence.
+4. Compare the FLIP diffuse phase to a measurement, and show the wind-only fits are not better than the shipped
+   closure on held-out data, or adopt the better one.
+5. Fix GAP-FILM-FOAM (exact FFT foam at a cut) and KB-WATER-FOAMSTREAK1.
+6. Bring the drawn whitewater to the look above: crest-aligned rollers, lacy aging residual foam, subsurface bubble
+   glow, crest spray, no visible grid cells; judge it on real film frames on both renderers.
 
 ### SEA-04 Local dispersive free surface (`physics/sea`, commits 33ab69766, 10d649b5c, 4ec0717e8), owner Codex: REOPENED
 
