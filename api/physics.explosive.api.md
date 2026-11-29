@@ -16,6 +16,8 @@ export interface Atmosphere {
     readonly temperature?: number;
 }
 
+export const BENCH_SEISMIC_FACTOR = 0.279;
+
 export interface BlastCounts {
     readonly loads: number;
     readonly impulse: number;
@@ -448,9 +450,19 @@ export const SEISMIC_COUPLING: {
     readonly dryAlluvium: 0.0005;
 };
 
+export const SEISMOGRAPH_FACTOR = 8;
+
 export const SONDER_CRATER_LAW: CraterLaw;
 
 export const SOUND_SPEED = 340.294;
+
+export interface SeismographBlast {
+    readonly coupling?: number;
+    readonly kinetic?: number;
+    readonly fragmentation?: number;
+    readonly bench?: boolean;
+    readonly mechanicalShare?: number;
+}
 
 export const TNT_JOULES_PER_KG = 4184000;
 
@@ -540,6 +552,8 @@ export function scaledImpulse(Z: number): number;
 export function scaledOverpressure(Z: number): number;
 
 export function scaledTriplePoint(charge: number, range: number): number;
+
+export function seismographShare(blast?: SeismographBlast): number;
 
 export function sphereDrag(m: number): number;
 
