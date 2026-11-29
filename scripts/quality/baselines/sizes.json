@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22451562,
+  "total": 22451651,
   "history": [
     {
       "date": "2026-10-24",
@@ -16770,6 +16770,12 @@
       "commit": "pending",
       "reason": "scenes/fauld-blast 12,365 -> 12,574 B gzip: the Fauld blast's base surge (fauldSurge, loaded with the physics only when surge: true).",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "pending",
+      "reason": "physics/crater 5,133 -> 5,222 B gzip: its rows sized once at init from the explosions or a craters capacity (KB-CRATER-MANYCHARGES1).",
+      "grew": 1
     }
   ],
   "items": {
@@ -17648,7 +17654,7 @@
     "@margoengine/physics/celestial": 13511,
     "@margoengine/physics/clouds": 11687,
     "@margoengine/physics/cosserat-rod": 11234,
-    "@margoengine/physics/crater": 5133,
+    "@margoengine/physics/crater": 5222,
     "@margoengine/physics/crush": 25099,
     "@margoengine/physics/debug-view": 1965,
     "@margoengine/physics/decomposition": 11487,

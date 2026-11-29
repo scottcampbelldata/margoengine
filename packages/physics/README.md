@@ -10553,13 +10553,15 @@ Checked against craters it was not fitted to, the radius is within 26 percent, t
 - basalt and tuff, among them Danny Boy and Schooner;
 - Fauld's bomb store in waterlogged mudstone. Its rim, 220 by 270 m, is the lip's crest. Its slumped depth, 44 m where the survey found 30, is as close as DNA-EM-1's wet soft rock curve gives (43 m).
 
-`CraterSolver` digs them in a `TerrainBed`. It reads the `ExplosionSolver`'s explosions (each one's energy and depth, from its `explosions` field), and a charge that goes off in the ground digs:
+`CraterSolver` digs them in a `TerrainBed`. It reads the `ExplosionSolver`'s explosions (each one's energy and depth, from its `explosions` field), one crater for each charge, and a charge that goes off in the ground digs:
 
 - a paraboloid bowl over the crater's formation time;
 - a rim lifted from the share of the crater neither thrown nor compacted;
 - an ejecta curtain of equal-mass shells, launched at 45 degrees and landing as a blanket that thins as r^-3. Half of it lands within two crater radii, as at Sedan.
 
 Give an `ExplosionSolver` the same ground (`crater: CRATER_GROUNDS.wetSoftRock`) and each buried charge reports this crater's radius. The explosion, the crater the bed takes and a `DamBreach` that reads either one then agree on one crater.
+
+Add the `ExplosionSolver` first and the `CraterSolver` holds a row for each of its charges; added first itself, it holds `craters` (default 1) and refuses more.
 
 The bed's volume balances to rounding. `ledgerTotals()` gives the volume dug, lifted, compacted, thrown, landed and carried past the bed's edge. `crater(i)` gives each crater's size, how far it has formed and its ejecta curtain's extent. The `crater:craters` field publishes the same for renderers and the base surge. `size` and `pace` scale a crater and its formation time for film.
 

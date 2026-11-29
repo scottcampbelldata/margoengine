@@ -65,3 +65,45 @@ test('an ExplosionSolver given the crater ground reports the crater the CraterSo
   );
   assert.ok(Math.abs(dug.radius / law.radius - 1) < 1e-12 && Math.abs(dug.lip / law.lip - 1) < 1e-12);
 });
+
+// KB-CRATER-MANYCHARGES1: three separate charges (Fauld's store was in several bays) each dig their crater, and the
+// solver's rows are sized before its first step, so a snapshot from before any charge restores.
+const bays = (rate = { num: 24, den: 1 }, order = 'explosions first', craters) => {
+  const world = new PhysicsWorld({ rate, gravity: [0, -9.81, 0] }),
+    explosions = () =>
+      world.add(new ExplosionSolver(), {
+        charges: [-30, 0, 30].map((x, k) => ({ position: [x, 0, 0], time: 0.05 + 0.2 * k, mass: 500, depth: 2 })),
+      }),
+    crater = new CraterSolver();
+  if (order === 'explosions first') explosions();
+  world.add(new TerrainBed(), { ...shape, elevations: () => 0 });
+  world.add(crater, { bed: shape, shells: 8, ...(craters ? { craters } : {}) });
+  if (order !== 'explosions first') explosions();
+  return { world, crater };
+};
+
+test('three separate charges dig three craters', () => {
+  const { world, crater } = bays({ num: 60, den: 1 });
+  world.advance(600);
+  for (const k of [0, 1, 2]) {
+    const c = crater.crater(k);
+    assert.equal(c.state, 'done', `crater ${k}`);
+    assert.ok(c.radius > 2, `crater ${k}: ${c.radius}`);
+  }
+});
+
+test('three charges: the same at 24, 30 and 60 frames a second, and a snapshot from before any charge restores', () => {
+  frameRateIndependent((rate) => bays(rate).world, { seconds: 2 });
+  seekEqualsContinuous(() => bays().world, { at: 0 });
+});
+
+test('a CraterSolver added before its ExplosionSolver digs as many craters as it is given, and refuses more', () => {
+  const { world, crater } = bays({ num: 60, den: 1 }, 'craters first', 3);
+  world.advance(600);
+  assert.equal(crater.crater(2).state, 'done');
+  const short = bays({ num: 60, den: 1 }, 'craters first').world;
+  assert.throws(
+    () => short.advance(60),
+    (e) => e.code === 'state' && /craters: 3/.test(e.message),
+  );
+});

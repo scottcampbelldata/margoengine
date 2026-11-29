@@ -31,6 +31,7 @@ export interface CraterParams {
     readonly shells?: number;
     readonly size?: number;
     readonly pace?: number;
+    readonly craters?: number;
 }
 
 export interface CraterSize {

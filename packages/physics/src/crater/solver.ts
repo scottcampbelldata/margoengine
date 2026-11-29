@@ -82,6 +82,11 @@ export interface CraterParams {
   readonly size?: number;
   /** For film: the formation time over the law's (default 1, 0.1 to 10). */
   readonly pace?: number;
+  /**
+   * How many explosions it can dig (default: as many as the ExplosionSolver it reads holds, when that was added first;
+   * else 1). Its rows are sized once, so a world's snapshots fit it from the start.
+   */
+  readonly craters?: number;
 }
 
 /** What the solver did on its last step, deterministic: craters forming, bed vertices visited, ejecta shells landed. */
@@ -183,20 +188,16 @@ export class CraterSolver implements Solver<CraterParams> {
     this.cell = host.cell;
     this.change = new BedChange(host, this.shape);
     this.ledger = host.allocate('ledger', LEDGER * 8, 'f64', CRATER_LAYOUT);
-    this.grow(1);
-  }
-
-  /** Room for `n` crater rows (and their shells' flags), keeping what is there. */
-  private grow(n: number): void {
-    if (n <= this.capacity) return;
-    const next = Math.max(n, 2 * this.capacity);
-    this.rows = this.rows
-      ? this.host.resize(this.rows, next * CRATER_WORDS * 8)
-      : this.host.allocate('craters', next * CRATER_WORDS * 8, 'f64', CRATER_LAYOUT);
-    this.landedShells = this.landedShells
-      ? this.host.resize(this.landedShells, next * this.shellCount)
-      : this.host.allocate('landedShells', next * this.shellCount, 'u8', CRATER_LAYOUT);
-    this.capacity = next;
+    // The rows are sized once, before the craters field is first published: a port keeps its length, and a snapshot taken
+    // before the first step must fit (KB-CRATER-MANYCHARGES1). The ExplosionSolver publishes its explosions when added.
+    const source = host.port(this.explosionsField.name),
+      held = source ? Math.floor(regionWords(host.memory, source.region).length / EXPLOSION_WORDS) : 1,
+      craters = params.craters ?? Math.max(1, held);
+    if (!(Number.isInteger(craters) && craters >= 1 && craters <= 4096))
+      throw craterError(`A CraterSolver digs a whole number of craters from 1 to 4,096 (got ${craters}); pass \`craters\`.`);
+    this.capacity = craters;
+    this.rows = host.allocate('craters', craters * CRATER_WORDS * 8, 'f64', CRATER_LAYOUT);
+    this.landedShells = host.allocate('landedShells', craters * this.shellCount, 'u8', CRATER_LAYOUT);
   }
 
   private f64(region: Region): Float64Array {
@@ -239,7 +240,11 @@ export class CraterSolver implements Solver<CraterParams> {
       );
     const source = regionWords(this.host.memory, port.region) as Float64Array,
       n = Math.floor(source.length / EXPLOSION_WORDS);
-    this.grow(n);
+    if (n > this.capacity)
+      throw craterError(
+        `The explosions hold ${n} charges and this CraterSolver digs ${this.capacity}; add the ExplosionSolver before it, or pass \`craters: ${n}\`.`,
+        'state',
+      );
     const time = (context.tick + 1) * dt,
       rows = this.f64(this.rows),
       area = this.change.area,
