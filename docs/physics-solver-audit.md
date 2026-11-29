@@ -3742,3 +3742,25 @@ The four remaining points and the numbered full-pass work above stay open.
 - Point 8 (`96700892f9` and `f3a4bfebed`). `packages/physics/tests/dfsph-lab.mjs` now derives the measured bound from six and nine paired runs in Martin–Moyce Table 2. The refined surge falls within the measured and timing allowances. The 12-across case still runs ahead, and the refined drop period remains 7.0% above Rayleigh. [Limits and source](limits.md#divergence-free-particle-liquid-fluid-01).
 
 The independent 1.5 mm water drop gives 49.02 Hz versus the optical range 63.58–65.19 Hz. Point 2 remains open. Single-domain threading covers pressure residuals. The remaining loops, full production shore and crest coupling and a verified full pass remain open.
+
+### P13 GPULiquid, accurate profile (2026-11-28): what was built, what was tried, where it stopped
+
+Built and landed: the staggered grid with a ghost-fluid free surface (KB-LIQUID-SURFMOM1), the multigrid
+preconditioner (KB-LIQUID-MGPCG1) and the walls' push with Lobovsky's wall pressure impulse (docs/limits.md, "GPU
+particle liquid").
+
+Stopped, with the reason:
+
+- Table 2 of Martin and Moyce past Z = 12 (the front 0.005 to 0.072 in T over the bound at Z = 13 and 14, 3.1% of T).
+  Tried: the wall function sampled at a film's own depth (kept: it brings table 1 to the middle of its runs at every
+  station); friction limited to the faces that border a liquid cell (no change to four figures); a wall wetted no
+  thinner than a particle spacing (table 2 inside, table 1 out by 0.71); cells of a / 12 against a / 8 (0.12 in T at
+  Z = 12). What is left is the equilibrium wall function's friction in the mid-run and a bound taken from two runs.
+  Closing it needs a wall model that follows the boundary layer's growth behind the front, which would change a
+  film's run-out by 3% of its time. Not worth a film's while; stopped after about an hour.
+- The peak pressure at Lobovsky's single sensors: a sensor is 4.2 mm across, a tenth of an interactive grid's cell, so
+  the grid gives the cell face's mean load (checked as the impulse) and not the sensor's peak. Resolving it needs
+  cells of the sensor's size, 300 times the particles.
+- The multigrid's wall time against Jacobi's on small grids: its work count is lower from about 16 cells a side up,
+  its dispatch count higher; timing waits for the speed phase.
+

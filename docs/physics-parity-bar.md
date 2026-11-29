@@ -362,7 +362,9 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
   fixed; and the far wall's pressure impulse in Lobovsky's tank, from the walls' push on the liquid
   (`LiquidState.wall`), is inside the spread of their 100 tests at 300 mm and, held out, 600 mm, 27% and 21% under
   their medians as the mean over a cell where their sensor is 4 mm). Open on point 2: the peak pressures at the single
-  sensors (a sensor is a tenth of a cell) and table 2's front past Z = 12.
+  sensors (a sensor is a tenth of a cell); table 2's front past Z = 12 lags its two runs by 0.005 to 0.072 in T beyond
+  the bound (3.1% of T at Z = 14), which is the equilibrium wall function's mid-run friction and a bound from two runs,
+  shown in docs/limits.md and stopped there (docs/physics-solver-audit.md).
 
 ### P14. LIFE-04 Flocking
 

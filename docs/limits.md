@@ -8576,7 +8576,22 @@ each) on a grid of at most 4,194,304 nodes (32 B each, 16 B more with surface te
   profile's front in table 1 reaches Z = 13 at T = 6.01 against 9.21 to 9.72, and in table 2 Z = 12 at 7.41 against
   8.02 to 8.12, so the wall function supplies all of table 1's slowing and about half as much again as table 2's
   needs. The friction is the equilibrium wall function's, which does not know how far the boundary layer has grown
-  behind the front; table 2's front past Z = 12 is not checked. The far wall's load is checked as a pressure impulse (2026-11-28,
+  behind the front. Table 2's front past Z = 12 is not in the test, and lags the runs there by a little more than the
+  bound (measured 2026-11-28): at Z = 13 the accurate profile reads T = 8.87 at a / 12 against their two runs' 8.60
+  and 8.73 (bound 8.91, inside; 9.07 at a / 8) and the fast profile 8.94 at a / 8 (bound 8.94, 0.005 over; 8.88 at
+  a / 12, inside); at Z = 14 the accurate profile reads 9.60 against 9.26 and 9.36 (bound 9.54, 0.055 over) and the
+  fast profile 9.64 (bound 9.57, 0.072 over) or 9.53 at a / 12 (bound 9.52). Both the model and the data have a part in it. The
+  model: the simulated front falls behind between Z = 5 and Z = 10 (it takes T = 3.09 from one to the other where the
+  runs' means take 2.86) and moves at the runs' speed from there on (0.63 a unit of Z against 0.62), so the lag is
+  the mid-run's friction, where the equilibrium wall function slows this deeper, faster flow about half as much again
+  as the runs need, and no resolution or wall constant in the method changes that without moving table 1 out (a wall
+  wetted no thinner than a particle read T = 8.19 at Z = 12 here and 8.30 at Z = 13 in table 1, 0.71 under its
+  bound). The data: Z = 13 and 14 have two runs each and Z = 7 to 12 three, whose spread (0.09 to 0.17 in T) is about
+  half of what the stations with 6 to 10 runs show (0.13 to 0.33): the least and greatest of two or three runs span
+  a third to a half of the runs' distribution on average, where those of 6 to 10 span seven tenths or more, so the
+  bound at these stations is narrower than the measurements' scatter; with the many-run stations' half spread, 0.15,
+  the bound at Z = 14 would be 9.64 and both profiles inside. The simulated front at Z = 14 is 3.1% later than the
+  two runs' mean. The far wall's load is checked as a pressure impulse (2026-11-28,
   accurate profile, CPU twin): `LiquidState.wall` sums the walls' push on the liquid a wall face a step (what the
   reflected B-spline turns back, what the wall face is denied and the pressure solve's push; with gravity it accounts
   for the liquid's momentum to under 0.1% of its weight's impulse a substep, `gpu-liquid.test.js`). Over the lowest
