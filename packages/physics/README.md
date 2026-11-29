@@ -5561,9 +5561,17 @@ Its settings:
 - the grid: `cells` (default 128 by 128) of `cellSize` metres (default 2), about `centre`; `statistics`, the spacing at which the spectrum is read for the breakers (default 64 m);
 - `originCellSize`, the world cell size in metres (default 4,096), for relocating sampled wave, current and wind cells;
 - `wind`, a framework `Wind`, for the wind drift and the windrows; `current`, a water `FlowField` (a river's or a tide's);
+- `windSeaCoverage: {waterLevel: 0}` optionally uses Hwang–Sletten total whitecap coverage for deep-water wind sea,
+  with neutral-equivalent wind at 10 m and a wave-age bin split. It adjusts residual foam while leaving active crests,
+  their direction and bubble sources intact. Leckler remains the default and the fallback in shallow or opposing seas.
+  `waterLevel` is metres in the solver's cell and defaults to 0. `windSeaCoverage(u10, rhoAir, hs, tp, g?)` directly
+  evaluates the published estimate given a measured wind-sea partition. Gravity defaults to 9.81 m/s².
 - `decay`, residual foam's e-folding time (default 3.8 s in sea water, 2.5 s in fresh, from the sea's density);
 - `windDrift` (default 0.006 of U10); `windrows` (`{spacing = 30, speed = 0.01, spinUp = 300}` or `false`);
-- `ships`: `{body, length, beam}` or `{track(t), length, beam}`; `wakePersistence` (default 150 s);
+- `ships`: `{body, length, beam}` or `{track(t), length, beam}`. For a wedge bow, pass its design `waterline:
+  {draft, entrance}` with draft in metres and the half-angle in degrees. The crest moves and scales with water-relative
+  speed and that geometry. `sternWidth` defaults to beam and accepts the actual width at the stern waterline.
+  `wakePersistence` is the authored e-folding time in seconds (default 150).
 - `bubbles` (default true): the air a damaged hull lets out under water (the `hullBreaches` port of a `HullSolver` with compartments, in the foam's cell) rises as a bubble plume (`bubblePlume`: the integral round plume, entraining at 0.055 with millimetre bubbles slipping at 0.23 m/s and the gas expanding as it rises) and boils at the surface, whitening the water as a propeller race does out to where its radial current (`surfaceCurrent`, Fannelop and Sjoen's, from twice the plume's radius) falls to a twentieth of `WASH_SPEED`;
 - `capacity` (breakers alive at once, default 8192) and `rate` (its rate level).
 
@@ -5598,10 +5606,14 @@ const world = new PhysicsWorld({rate: {num: 30, den: 1}})
     wind,
     cells: [96, 96],
     cellSize: 2,
-    ships: [{track: (t) => ({position: [-90 + 6 * t, 0], velocity: [6, 0]}), length: 40, beam: 9}],
+    windSeaCoverage: {},
+    ships: [{
+      track: (t) => ({position: [-90 + 6 * t, 0], velocity: [6, 0]}),
+      length: 40, beam: 9, waterline: {draft: 2.5, entrance: 25}, sternWidth: 7,
+    }],
   });
 world.advance(30 * 20); // twenty seconds
-console.log(foam.expectedCoverage(0, 0) > 0.005); // true: whitecaps on about 1 percent of the sea
+console.log(foam.expectedCoverage(0, 0) > 0.005); // true: the wind sea forecasts visible whitecaps
 console.log(foam.coverage(-12, 0) > 0.5); // true: the wake behind the coaster's stern
 foam.dispose();
 console.log(foam.spray(0, 0, 1) >= 0); // true: droplets per m^2 s um where the foam is
@@ -9398,6 +9410,9 @@ console.log(particles.readParticles(), particles.budget, particles.workCounts())
 Enable `terrain` and match the actual `TerrainBed` grid for world-space deposition. Pass
 `dustField: aeolian.dustField` to receive mineral dust emitted by EARTH-07. Enable `whitecaps` with the
 matching SEA-13 grid in `spray` to turn active whitecaps into three representative diameter bands.
+Set `spray.spume: true` to add the three larger Andreas formation-size bands. The source uses the neutral
+10 m wind over the configured water elevation. It starts while the open-ocean grid has active breakers and
+provides flux through its supported 0–32.5 m/s wind range.
 Supply `sources` for existing waterfall mist or mineral footstep dust. If `emissions` is enabled, an
 optional source owns one layout-1 f64 kg/s value for each row. Closed mass accounting includes the
 discrete parcels, waiting source mass, vapour, settled mass and open outflow.
@@ -9406,6 +9421,30 @@ Use `AirborneParticles.load({ threads: 4 })` with `worldMemory(true)` to integra
 For browser threading, start the world in an isolated Worker. The default is one partition on either memory
 type. `workCounts()` gives the last accepted tick's native parcel, SIMD axis-pair and evaporation work. Wind
 sampling, ordered emissions and mass accounting run on the caller. Dispose the solver when finished.
+
+A small deep-water spray grid with the large-drop tier enabled:
+
+```ts
+import { AirborneParticles } from '@margoengine/physics/airborne';
+import { FoamSolver } from '@margoengine/physics/foam';
+import { WaveSolver } from '@margoengine/physics/waves';
+import { PhysicsWorld } from '@margoengine/physics/world';
+
+const wave = new WaveSolver();
+const foam = new FoamSolver();
+using air = await AirborneParticles.load({whitecaps: true});
+const wind = {
+  medium: 'air' as const,
+  cell: [0, 0, 0] as const,
+  sample: () => ({ velocity: [25, 0, 0] as [number, number, number], density: 1.225, temperature: 288.15 }),
+};
+const world = new PhysicsWorld({ rate: { num: 60, den: 1 } })
+  .add(wave, {cells: [1, 1], periodic: ['x', 'z'], start: {height: 4, period: 6, direction: 0}})
+  .add(foam, {waves: wave, cells: [4, 4], cellSize: 8})
+  .add(air, {wind, capacity: 4096, spray: {rows: 4, columns: 4, centre: [0, 0], spacing: 8, spume: true}});
+world.advance(48);
+console.log(air.readParticles().some(({diameter}) => diameter > 54e-6));
+```
 
 ## Acoustic pressure in rooms and tunnels
 

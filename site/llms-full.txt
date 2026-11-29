@@ -7098,6 +7098,41 @@ The kernel's `World` sets velocities (`set_velocity`), applies impulses at the c
 
 A body with `ccd` set (`BodyDef::ccd`, `set_body_params`) that travels more than twice the speculative margin (0.04 m) in a step is swept after the solve against the shapes of static and kinematic bodies (sensors, filtered pairs and joint-excluded pairs left out) and set back to its earliest time of impact, with its velocity kept (`packages/physics2d/kernel/src/ccd.rs`, conservative advancement, Mirtich 1996). Accepted limits: a dynamic body it meets is swept too (both move through the step, the search bounds their travel together) and is put back to the same time as the ccd body, soft CCD (`softCcd`) widens a body's contact margin to the reach given, so the solver stops a fast body at what it would hit one step ahead with no sweep (the broad phase boxes grow by the same reach; contacts of such a body are not batched in lanes), a kinematic target is tested at its end pose, a pair that already touches when the step begins is swept too, but stopped only where its gap closes by more than four times the linear slop (0.02 m) past the gap it began with, so a body resting on or sliding along a face is left to the contact solver and a long thin body that hits a wall at high speed and spin no longer swings through it after the hit (a 2 m by 0.1 m bar at 150 m/s and 8, -8 or 20 rad/s stays in front of a 0.1 m wall for 60 steps; KB-PHYSICS2D-CCD-SPIN1), and a search that has not converged in 32 iterations stops at the safe time reached. Tests: `packages/physics2d/kernel/tests/ccd.rs`.
 
+## SEA-13 wind-sea coverage and hull shape
+
+The opt-in Hwang–Sletten wind-sea coverage closure is **at the state of the art** for the tested deep-water
+wave-aware model. The 101 independent HiWinGS optical hours within the original inverse wave-age range of 0.8–3
+give 1.764 percentage points RMSE and 0.494 log10 RMS error for the published model and this implementation.
+Callaghan et al. (2025) reported about 0.19 dex on the separate MAP comparison. HiWinGS shows larger
+scatter on these storm samples. At 15.5 to 16.5 m/s the 15
+observations span 0.002–6.571% whitecap cover, with 2.013 percentage points sample standard deviation. The
+untuned prediction has 2.186 percentage points RMSE on these hours. The Brumer SO-GasEx wave-age fit is less
+accurate on the shared 98-row set (2.605 pp versus 1.788 pp). Wind-only fits by Brumer and by Schwendeman–Thomson
+yield slightly lower linear RMSE on some smaller, lower-wind subsets.
+
+The solver uses a directional phase-speed bin split and the resolved spectral peak. It scales residual
+foam area-time in the dilute limit and leaves the resolved active crests and bubble emission unchanged.
+Shallow water, unaligned swell, the absence of breaking crests and conditions outside the original wave-age
+range use the spectral closure. The measured check feeds independent buoy moments directly to the coverage law.
+A second check drives FoamSolver with all 14 time-matched raw directional buoy spectra within the 16 m/s
+bin, plus contemporaneous wind and density. It gets 2.289 pp RMSE and +0.003 pp bias against the cameras,
+matching the published models evaluated on the same input. Leckler gives 2.753 pp RMSE on those hours. The
+observed sample standard deviation is 2.077 pp. The Hwang–Sletten law evaluated directly on independently
+processed buoy moments gives 2.195 pp RMSE. Dropping one recording date at a time changes the integrated
+model's difference from that result from −0.043 to +0.190 pp. Open-boundary losses, short simulations and
+packet overlap can reduce the accepted foam grid's area relative to the infinite-sea estimate.
+
+The hull-shape path accepts a design draft and half-entrance angle for a wedge bow, plus its stern waterline
+width. It normalizes the estimated crest height by draft for a visual opacity control and shifts the crest
+source aft by the estimated distance. The analytically predicted transition is between the independent 20°
+and 30° towing observations. The visibility test checks the resulting footprint, separately from regime
+validation. At fixed active crests, the engine's wind-sea render proof increases residual foam from 11.37 to
+25.09 m² and shows the change on both renderers. It checks exact hold, restore and replay through the
+signed foam field. See KB-SEA-FOAMRECEIPT1 for the direct public grid queries after restore. Stern widening is the existing jet/wake approximation. Its 150 s default decay is an authored
+e-fold setting. Peltzer's visible trail extents and Trevorrow's acoustic bubble observations cannot determine
+the optical e-fold of that trail. The default length-only bow path retains its 0.15–0.4 visual ramp. Supply
+actual hull data for the geometry path and tune the wake's brightness in the renderer.
+
 ## SEA-13 breaker air, spray and foam limits
 
 The optional breaker-air exchange applies the Deike, Lenain and Melville (2017) spectral closure to deep-water bins
@@ -7108,6 +7143,12 @@ resolved wave energy. The resurfaced air occupies one foam cell at the existing 
 coupling test checks the two-way field exchange, mass balance and replay. It gives no independent entrainment
 accuracy claim. The measured entries are 15,044 B gzip for foam (previous recorded size 13,774 B) and 4,453 B for
 bubbles (3,033 B before), with no change to core or stage.
+
+With `spray.spume` enabled, AirborneParticles integrates the Andreas number and formation-volume moments
+over three disjoint radius bands. Each band uses its cube-mean formation diameter. The source uses the local
+neutral wind when the live foam port contains active breakers. It applies the open-ocean areal rate throughout
+the wholly wet receiving grid. The source positions stay at the grid centres. Crest-scale release locations
+remain unresolved. The coupling tracks injected, suspended, evaporated and deposited mass.
 
 The Andreas 1998 spume branch overlaps the independent Toffoli et al. 2011 line-scan bulk estimates at 20, 25 and
 30 m/s. Its bulk natural-log errors are 0.22, 0.09 and 0.38 for the large-drop band, within the 0.54 pooled
@@ -17913,6 +17954,19 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Fix:** the step uses `imod` and `idiv` (the same values for a cell index), and `test:gpu` chains its two checks
   again; the meadow check keeps running as `test:gpu:meadow-grass`.
 - **Regression:** `packages/biomes/tests/no-raw-division.test.js` and `packages/biomes/tests/gpu-chain-bound.test.js`.
+
+### Open 2026-11-28 · Direct foam coverage after a world restore (KB-SEA-FOAMRECEIPT1)
+
+In the Water SEA-13 fixture, advance the default foam solver to tick 12, save the world, advance to tick 180,
+then restore the saved bytes and query `foam.meanCoverage()` before advancing. It returns the later tick's
+0.03712322532685423 instead of the restored measure 0.002375049845385566. The same underlying scratch region
+backs `coverage` and `activeCoverage`. The signed `seaFoam` field and its renderer already show the restored grid.
+
+FieldRegistry snapshots its accepted publications; the owner's private publication buffer is separate scratch.
+The framework host returns the owner's accumulated inputs for this field. SEA-13 requests an accessor for the
+accepted output so the query can read the signed mirror. A second required solver region would change existing
+snapshot topology. Until the accessor is available, read the signed `world.fields.port(SEA_FOAM_FIELD.name)` for
+direct post-restore display. The expected coverage estimate already follows the restored wave field.
 
 ### Open 2026-11-28: a hull of two closed boxes face to face is refused as an open seam (KB-SEA-SLAMSEAM1, physics seakeeping)
 

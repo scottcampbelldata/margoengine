@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { openBrowser } from '../../../scripts/browser.js';
 import { decodePNG } from '../../../tests/support/png.js';
@@ -12,10 +12,11 @@ page.on('pageerror', (error) => errors.push(error.message));
 const output =
   process.env.MARGO_KEEP_SEA_FOAM_FRAMES === '1' ? 'packages/water/test-results/sea-foam-surface' : undefined;
 if (output) await mkdir(output, { recursive: true });
-const capture = async (id) =>
-  decodePNG(
-    await page.locator('canvas').screenshot(output ? { path: output + '/' + backend + '-' + id + '.png' } : {}),
-  );
+const capture = async (id) => {
+  const png = Buffer.from(await page.evaluate(() => window.coastalFoam.pixels()), 'base64');
+  if (output) await writeFile(`${output}/${backend}-${id}.png`, png);
+  return decodePNG(png);
+};
 
 function foamPixels(foam, water) {
   let bright = 0;
@@ -89,10 +90,43 @@ try {
   const endImage = await capture('end');
   assert.deepEqual(await show(cue + duration + 20), ended);
   assert.deepEqual((await capture('end-held')).data, endImage.data);
-  assert.deepEqual(await show(crestFrame, 'active', 'restore'), crest);
+  const restored = await show(crestFrame, 'active', 'restore');
+  assert.deepEqual(restored, crest);
   assert.deepEqual((await capture('restored')).data, crestImage.data);
   assert.deepEqual(await show(0), blank);
   assert.deepEqual((await capture('rewound')).data, blankImage.data);
+
+  // Compare the two closures at the same waves, crests and camera. The published wind-sea law changes residual foam.
+  const windSea = await show(laterFrame, 'windSea', 'save');
+  const windImage = await capture('wind-sea');
+  const windContrast = foamPixels(windImage, clearLaterImage);
+  const closureContrast = foamPixels(windImage, laterImage);
+  const closure = {
+    spectralEstimate: later.expectedCoverage,
+    windSeaEstimate: windSea.expectedCoverage,
+    activeAreaM2: windSea.activeArea,
+    spectralResidualM2: later.residualArea,
+    windSeaResidualM2: windSea.residualArea,
+    pixelsWithWindSea: windContrast.bright,
+    pixelsBrighterThanSpectral: closureContrast.bright,
+  };
+  assert.deepEqual(windSea.waveProfile, later.waveProfile);
+  assert.equal(windSea.activeArea, later.activeArea);
+  assert(
+    windSea.expectedCoverage > later.expectedCoverage && windSea.residualArea > later.residualArea,
+    JSON.stringify(closure),
+  );
+  assert(windContrast.bright > trail.bright && closureContrast.bright > 40, JSON.stringify(closure));
+  assert.deepEqual(await show(laterFrame, 'windSea'), windSea);
+  assert.deepEqual((await capture('wind-sea-held')).data, windImage.data);
+  await show(cue + duration, 'windSea');
+  assert.deepEqual(await show(laterFrame, 'windSea', 'restore'), windSea);
+  assert.deepEqual((await capture('wind-sea-restored')).data, windImage.data);
+  assert.equal((await show(0, 'windSea')).area, 0);
+  assert.deepEqual((await capture('wind-sea-rewound')).data, blankImage.data);
+  assert.deepEqual(await show(laterFrame, 'windSea'), windSea);
+  assert.deepEqual((await capture('wind-sea-replayed')).data, windImage.data);
+  console.log(backend, 'Wind-sea coverage', JSON.stringify(closure));
   assert.deepEqual(await show(laterFrame), later);
   assert.deepEqual((await capture('replayed')).data, laterImage.data);
   await page.evaluate(() => window.coastalFoam.resize(true));

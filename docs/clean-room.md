@@ -14328,6 +14328,31 @@ bursting. These motivate the remaining air entrainment and spray work. This surf
 the existing spectral foam and plume models. [Deane and Stokes](https://doi.org/10.1038/nature00967),
 [Andreas](https://doi.org/10.1175/1520-0485%281998%29028%3C2175%3AANSSGF%3E2.0.CO%3B2).
 
+### Wind-sea coverage and shape-aware ship foam (SEA-13)
+
+- Paul A. Hwang and Margaret A. Sletten, *Energy dissipation of wind-generated waves and whitecap coverage* (2008),
+  [JGR](https://doi.org/10.1029/2007JC004277), eqs. 15 and 18. Form dissipation from neutral wind, air density, wind-sea
+  variance and peak angular frequency. Apply the lower endpoint (0.013 W/m²) of their observed onset range. The
+  coefficients and the onset are fixed before testing the HiWinGS observations.
+- NOAA WAVEWATCH III v6.07, [user manual](https://raw.githubusercontent.com/wiki/NOAA-EMC/WW3/files/manual.pdf),
+  pp. 112–113, eqs. 2.251–2.252. Split the directional bins with the 1.7 multiplier on projected U10 relative to
+  phase speed. Compute the height from the integrated wind-sea variance and the period from its spectral maximum.
+  The manuals' equations and descriptions were read. The implementation builds only the local bin split.
+- Sophia Brumer et al., *Whitecap Coverage Dependence on Wind and Wave Statistics as Observed during SO GasEx and
+  HiWinGS* (2017), [JPO](https://doi.org/10.1175/JPO-D-17-0005.1), and the NOAA HiWinGS archive provide the independent
+  optical coverage and underlying instruments used by the validation. The production closure does not use their Wf
+  as an input. The test also scores Brumer's separate SO GasEx-only formulation and Schwendeman and Thomson (2015),
+  [JGR](https://doi.org/10.1002/2015JC011196), on their overlapping ranges.
+- Francis Noblesse, Gérard Delhommeau, Hua Liu, Decheng Wan and Chi Yang, *Ship bow waves* (2013),
+  [JHD](https://doi.org/10.1016/S1001-6058(11)60388-1), eqs. 6b, 8 and 10. Use the measured draft, entrance half-angle
+  and water-relative speed for near-stem crest placement. The model estimates height up to the Bernoulli limit.
+  Delhommeau et al., *Boundary between unsteady and overturning ship bow wave regimes* (2009),
+  [JFM](https://doi.org/10.1017/S002211200800462X), separately towed a flat plate at 1.75 m/s and 0.20 m draft and
+  measured surface fluctuations at each of nine angles. That comparison checks the regime transition.
+- Ralph D. Peltzer, *A statistical study of the wakes of surface ships*,
+  [NRL report](https://archive.org/details/DTIC_ADB084462), gives visible trail extents in photographs.
+  Optical trail extent and acoustic bubble pings measure different things. Neither supplies an optical e-fold.
+
 ### Deep-water breaker air and spume (SEA-13)
 
 - Luc Deike, W. Kendall Melville and Stéphane Popinet, *Air entrainment and bubble statistics in breaking waves* (2016),

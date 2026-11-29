@@ -52,7 +52,9 @@ import {
 } from '../world/solver.js';
 import { ACTIVE_PERIODS, ACTIVE_SHARE, type BreakingStatistics, breakingStatistics, CREST_SHARE } from './breaking.js';
 import { bagBreakups, sprayFlux } from './spray.js';
+import { type ShipFoamWaterline, shipBowWaterline } from './ship-foam.js';
 import { spumeFlux } from './spume.js';
+import { windSeaCoverage, windSeaMoments } from './wind-sea-coverage.js';
 import { bubblePlume, surfaceCurrent } from './plume.js';
 import { HULL_BREACH_WORDS, HULL_BREACHES_FIELD } from '../world/flooding.js';
 import { foamError } from './errors.js';
@@ -86,7 +88,9 @@ export {
   WHITECAP_COEFFICIENT,
 } from './breaking.js';
 export { bagBreakups, sprayFlux, sprayPerWhitecap } from './spray.js';
+export { type ShipFoamWaterline, shipBowWaterline } from './ship-foam.js';
 export { andreasSprayFlux, spumeFlux } from './spume.js';
+export { windSeaCoverage } from './wind-sea-coverage.js';
 export {
   BUBBLE_SLIP,
   type BubblePlumeOptions,
@@ -135,6 +139,10 @@ export interface FoamShip {
   readonly length: number;
   /** Beam, m. */
   readonly beam: number;
+  /** The bow's actual design draft and half entrance angle. Omit it to use the length-based approximation. */
+  readonly waterline?: ShipFoamWaterline;
+  /** Waterline width at the stern, m. Defaults to beam. */
+  readonly sternWidth?: number;
   /**
    * Where its propellers' races boil up to the surface (a `ShipSolver`'s `wash`): each from `position` [x, z] m along
    * `direction` for `reach` m, `radius` m wide where it surfaces, its water moving at `speed` m/s there (default none).
@@ -169,6 +177,12 @@ export interface FoamParams {
   readonly statistics?: number;
   /** The wind 10 m above the sea, for the wind drift and the windrows (default none). */
   readonly wind?: Wind;
+  /**
+   * Use Hwang–Sletten deep-water wind-sea coverage to set the residual foam area-time.
+   * Requires neutral-equivalent 10 m wind. Water level is in the foam cell (default 0 m).
+   * The default uses Leckler's spectral closure.
+   */
+  readonly windSeaCoverage?: { readonly waterLevel?: number };
   /** The water's current at the surface (default none). */
   readonly current?: FlowField;
   /** Residual foam's e-folding time, s (default 3.8 in sea water, 2.5 in fresh, from the waves' density). */
@@ -258,6 +272,10 @@ export class FoamSolver implements Solver<FoamParams> {
   private sx = 0;
   private sz = 0;
   private wind: Wind | undefined;
+  private coverageWaterLevel = 0;
+  private acceptedCoverage?: Region;
+  private nextCoverage = new Float64Array(0);
+  private residualScale = new Float64Array(0);
   private current: FlowField | undefined;
   private decay = SALT_FOAM_DECAY;
   private windDrift = 0.006;
@@ -274,7 +292,6 @@ export class FoamSolver implements Solver<FoamParams> {
   private published!: Region;
   private spectrum: WaveSpectrumSample | undefined;
   private stats: BreakingStatistics[] = [];
-  private nextStats: BreakingStatistics[] = [];
   private frequencies = new Float64Array(0);
   private directions = new Float64Array(0);
   private nextFoam = new Float64Array(0);
@@ -439,6 +456,19 @@ export class FoamSolver implements Solver<FoamParams> {
       throw foamError('unsupported', 'Foam current needs a sampler. Supply a water FlowField or omit current.');
     this.wind = params.wind;
     this.current = params.current;
+    this.coverageWaterLevel = params.windSeaCoverage?.waterLevel ?? 0;
+    if (
+      params.windSeaCoverage !== undefined &&
+      (!params.windSeaCoverage ||
+        typeof params.windSeaCoverage !== 'object' ||
+        Array.isArray(params.windSeaCoverage) ||
+        !this.wind ||
+        !Number.isFinite(this.coverageWaterLevel))
+    )
+      throw foamError(
+        'unsupported',
+        'Provide windSeaCoverage as a settings object with neutral wind and a finite local water level.',
+      );
     this.cell = host.cell;
     relocate(host.cell, field.cell, originCellSize, this.waveOffset);
     const initial = waveSample(
@@ -481,6 +511,9 @@ export class FoamSolver implements Solver<FoamParams> {
           'unsupported',
           `A ship's length and beam are finite metres above 0 (got ${ship.length} and ${ship.beam}); pass both.`,
         );
+      if (ship.waterline) shipBowWaterline(0, this.g, ship.waterline);
+      if (ship.sternWidth !== undefined && !(ship.sternWidth > 0 && ship.sternWidth <= ship.beam))
+        throw foamError('unsupported', 'Supply a positive stern waterline width no larger than the ship beam.');
     }
     const persistence = params.wakePersistence ?? 150;
     if (!(persistence > 0 && Number.isFinite(persistence) && Number.isFinite(1 / persistence)))
@@ -510,12 +543,21 @@ export class FoamSolver implements Solver<FoamParams> {
     this.clock = host.allocate('clock', (this.wakeBreaking ? 3 : 2) * 8, 'f64', SEA_FOAM_LAYOUT);
     if (this.wakeBreaking) this.words(this.clock)[2] = -1;
     this.published = host.allocate('published', count * 2 * 4, 'f32', SEA_FOAM_LAYOUT);
+    if (params.windSeaCoverage !== undefined) {
+      const tiles = this.sx * this.sz;
+      this.acceptedCoverage = host.allocate('windSeaCoverage', tiles * 8, 'f64', SEA_FOAM_LAYOUT);
+      this.words(this.acceptedCoverage).fill(-1);
+    }
     if (this.breakingBubbles) {
       const words = AIR_HEADER + capacity * BREAKER_WORDS;
       this.breakerAir = host.allocate('breakerAir', words * 8, 'f64', AIR_LAYOUT);
       this.words(this.breakerAir).set([0, this.level, -1]);
     }
     try {
+      if (this.acceptedCoverage) {
+        this.nextCoverage = new Float64Array(this.sx * this.sz);
+        this.residualScale = new Float64Array(this.sx * this.sz);
+      }
       if (this.breakerAir) {
         this.nextAir = new Float64Array(this.breakerAir.byteLength / 8);
         this.entrainment = Array.from(
@@ -567,7 +609,7 @@ export class FoamSolver implements Solver<FoamParams> {
     breakers.set(this.words(this.breakers));
     clock.set(this.words(this.clock));
     active.fill(0);
-    this.statistics();
+    this.statistics(time);
     if (this.breakerAir) {
       this.nextAir.fill(0);
       this.nextAir.set([0, context.level, context.tick]);
@@ -606,8 +648,8 @@ export class FoamSolver implements Solver<FoamParams> {
     this.words(this.breakers).set(breakers);
     this.words(this.clock).set(clock);
     if (this.breakerAir) this.words(this.breakerAir).set(this.nextAir);
+    if (this.acceptedCoverage) this.words(this.acceptedCoverage).set(this.nextCoverage);
     (regionWords(this.host.memory, this.published) as Float32Array).set(p);
-    [this.stats, this.nextStats] = [this.nextStats, this.stats];
     this.cell = cell;
     this.acceptedWork = work;
   }
@@ -620,13 +662,26 @@ export class FoamSolver implements Solver<FoamParams> {
     z: number,
     time: number,
   ): [number, number] {
-    const velocity = field.sample(
+    const { velocity } = this.sampleFlow(field, offset, x, y, z, time);
+    return [velocity[0], velocity[2]];
+  }
+
+  private sampleFlow(
+    field: FlowField,
+    offset: readonly [number, number, number],
+    x: number,
+    y: number,
+    z: number,
+    time: number,
+  ): FlowSample {
+    const sample = field.sample(
       extent(x + offset[0], 'Foam flow sample x'),
       extent(y + offset[1], 'Foam flow sample y'),
       extent(z + offset[2], 'Foam flow sample z'),
       time,
       this.flow,
-    )?.velocity;
+    );
+    const velocity = sample?.velocity;
     if (
       velocity?.length !== 3 ||
       !Number.isFinite(velocity[0]) ||
@@ -634,46 +689,86 @@ export class FoamSolver implements Solver<FoamParams> {
       !Number.isFinite(velocity[2])
     )
       throw foamError('unsupported', 'A foam flow sample is invalid. Return three finite velocity components in m/s.');
-    return [velocity[0], velocity[2]];
+    return sample;
   }
 
   /** The breaking statistics at each statistics cell, from the sea's spectrum there now. */
-  private statistics(): void {
+  private statistics(time: number): void {
     const { sx, sz } = this;
     for (let j = 0; j < sz; j++)
       for (let i = 0; i < sx; i++) {
         const x = this.x0 + (i + 0.5) * ((this.nx * this.h) / sx),
           z = this.z0 + (j + 0.5) * ((this.nz * this.h) / sz),
-          spectrum = waveSample(
-            this.field.sample(
-              extent(x + this.waveOffset[0], 'Wave sample x'),
-              extent(z + this.waveOffset[2], 'Wave sample z'),
-              this.spectrum,
-            ),
-          ),
+          spectrum = this.spectrumAt(x, z, this.waveOffset, this.spectrum),
           at = i + sx * j;
-        const { frequencies, directions } = this;
-        if (
-          spectrum.frequencies.length !== frequencies.length ||
-          spectrum.directions.length !== directions.length ||
-          !spectrum.frequencies.every((frequency, index) => frequency === frequencies[index]) ||
-          !spectrum.directions.every((direction, index) => direction === directions[index])
-        )
-          throw foamError(
-            'unsupported',
-            'The spectrum bins changed within the foam grid. Use a wave field with one fixed frequency and direction layout.',
-          );
-        this.nextStats[at] = breakingStatistics(spectrum, this.g, this.nextStats[at], this.entrainment[at]);
+        const stats = breakingStatistics(spectrum, this.g, this.stats[at], this.entrainment[at]);
+        this.stats[at] = stats;
+        if (this.acceptedCoverage) this.coverageAtTile(at, x, z, time, spectrum, stats);
       }
   }
 
+  private spectrumAt(
+    x: number,
+    z: number,
+    offset: readonly [number, number, number],
+    out?: WaveSpectrumSample,
+  ): WaveSpectrumSample {
+    const spectrum = waveSample(
+      this.field.sample(extent(x + offset[0], 'Wave sample x'), extent(z + offset[2], 'Wave sample z'), out),
+    );
+    const { frequencies, directions } = this;
+    if (
+      spectrum.frequencies.length !== frequencies.length ||
+      spectrum.directions.length !== directions.length ||
+      !spectrum.frequencies.every((frequency, index) => frequency === frequencies[index]) ||
+      !spectrum.directions.every((direction, index) => direction === directions[index])
+    )
+      throw foamError(
+        'unsupported',
+        'The spectrum bins changed within the foam grid. Use a wave field with one fixed frequency and direction layout.',
+      );
+    return spectrum;
+  }
+
+  private coverageAtTile(
+    tile: number,
+    x: number,
+    z: number,
+    time: number,
+    spectrum: WaveSpectrumSample,
+    stats: BreakingStatistics,
+  ): void {
+    this.nextCoverage[tile] = stats.coverage;
+    this.residualScale[tile] = 1;
+    if (!(stats.coverage > 0)) return;
+    const {
+      velocity: [ux, , uz],
+      density,
+    } = this.sampleFlow(this.wind!, this.windOffset, x, this.coverageWaterLevel + 10, z, time);
+    if (!(density > 0 && Number.isFinite(density)))
+      throw foamError('unsupported', 'Supply a wind sample with finite positive air density for wind-sea coverage.');
+    const moments = windSeaMoments(spectrum, stats.wavenumbers, ux, uz, this.g);
+    if (!moments) return;
+    const windSpeed = extent(Math.sqrt(ux * ux + uz * uz), 'Wind-sea wind speed');
+    const target = windSeaCoverage(windSpeed, density, moments.significantHeight, moments.peakPeriod, this.g);
+    // Calibrate the residual area-time in the unsaturated limit. Preserve the observed active crest rate,
+    // along with the air packets it drives. If active crests already exceed the target, leave only those crests.
+    const residual = Math.max(0, target - stats.active);
+    this.nextCoverage[tile] = stats.active + residual;
+    this.residualScale[tile] = residual / (stats.coverage - stats.active);
+  }
+
   /** The statistics cell of (x, z). */
-  private statsAt(x: number, z: number, stats: readonly BreakingStatistics[]): BreakingStatistics {
+  private tileAt(x: number, z: number): number {
     const wx = (this.nx * this.h) / this.sx,
       wz = (this.nz * this.h) / this.sz,
       i = Math.min(this.sx - 1, Math.max(0, Math.floor((x - this.x0) / wx))),
       j = Math.min(this.sz - 1, Math.max(0, Math.floor((z - this.z0) / wz)));
-    return stats[i + this.sx * j]!;
+    return i + this.sx * j;
+  }
+
+  private statsAt(x: number, z: number, stats: readonly BreakingStatistics[]): BreakingStatistics {
+    return stats[this.tileAt(x, z)]!;
   }
 
   /** New breakers this step: a Poisson draw per statistics cell and bin, at the rate the spectrum breaks there. */
@@ -687,7 +782,7 @@ export class FoamSolver implements Solver<FoamParams> {
       draw = 0;
     const uniform = (): [number, number] => this.random.unitF64(tick, draw++, 1);
     for (let s = 0; s < this.sx * this.sz; s++) {
-      const stats = this.nextStats[s]!,
+      const stats = this.stats[s]!,
         si = s % this.sx,
         sj = (s - si) / this.sx;
       for (let bin = 0; bin < nf * nd; bin++) {
@@ -727,7 +822,7 @@ export class FoamSolver implements Solver<FoamParams> {
           period = 1 / fs[i]!,
           c = sigma / k,
           theta = ds[bin % nd]!,
-          residual = RESIDUAL * period,
+          residual = extent(RESIDUAL * period * (this.residualScale[s] ?? 1), 'Breaker residual area-time'),
           whiteness = residual / this.decay < 1 ? residual / this.decay : 1,
           persistence = residual / this.decay < 1 ? this.decay : residual;
         for (let e = 0; e < count; e++) {
@@ -1027,12 +1122,21 @@ export class FoamSolver implements Solver<FoamParams> {
       if (!(speed > 0.2)) continue;
       const fx = vx / speed,
         fz = vz / speed,
-        { length, beam } = ship,
-        froude = speed / Math.sqrt(this.g * length),
-        // Bow waves break from a Froude number of about 0.15 and fully by 0.4.
-        bow = froude <= 0.15 ? 0 : froude >= 0.4 ? 1 : (froude - 0.15) / 0.25,
-        stern = 1,
+        { length, beam, sternWidth = beam, waterline } = ship,
         rate = this.wakeRate;
+      const [ux, uz] =
+        this.current && waterline ? this.flowAt(this.current, this.currentOffset, px, 0, pz, time) : [0, 0];
+      const wave = waterline
+        ? shipBowWaterline(Math.max(0, (vx - ux) * fx + (vz - uz) * fz), this.g, waterline)
+        : undefined;
+      const froude = speed / Math.sqrt(this.g * length);
+      // The legacy option is a length-based visual ramp. The waterline tier instead projects the
+      // measured design draft and entrance angle into an aft-shifted source, with crest height
+      // normalized by draft for its visual opacity.
+      const bow =
+        wave && waterline
+          ? Math.min(1, wave.height / waterline.draft)
+          : Math.min(1, Math.max(0, (froude - 0.15) / 0.25));
       // Stern white water and the turbulent wake: from the stern aft one ship length, width beam (1 + x / L)^(1/5), whiteness
       // falling as the wake's turbulence does, (x / L + 0.07)^(-4/5) relative to the stern (Reed and Milgram 2002, eq. 26).
       const sternX = px - (fx * length) / 2,
@@ -1046,21 +1150,23 @@ export class FoamSolver implements Solver<FoamParams> {
         length,
         (x) => {
           const white =
-              x < 2 * beam ? stern : stern * Math.min(1, pow((x / length + 0.07) / ((2 * beam) / length + 0.07), -0.8)),
-            half = (beam / 2) * pow(1 + x / length, 0.2);
+              x < 2 * sternWidth ? 1 : Math.min(1, pow((x / length + 0.07) / ((2 * sternWidth) / length + 0.07), -0.8)),
+            half = (sternWidth / 2) * pow(1 + x / length, 0.2);
           return [half, white];
         },
         rate,
       );
       // Bow arms at Kelvin's half-angle each side, half a ship length long, a quarter beam wide.
-      if (bow > 0)
+      if (bow > 0) {
+        const crest = length / 2 - (wave?.crestDistance ?? 0),
+          bowX = px + fx * crest,
+          bowZ = pz + fz * crest;
         for (const side of [-1, 1]) {
           const ax = fx * cos(KELVIN) - side * fz * sin(KELVIN),
-            az = fz * cos(KELVIN) + side * fx * sin(KELVIN),
-            bowX = px + (fx * length) / 2,
-            bowZ = pz + (fz * length) / 2;
+            az = fz * cos(KELVIN) + side * fx * sin(KELVIN);
           this.paint(foam, bowX, bowZ, -ax, -az, length / 2, () => [beam / 8, 0.6 * bow], rate);
         }
+      }
     }
   }
 
@@ -1114,7 +1220,7 @@ export class FoamSolver implements Solver<FoamParams> {
     if (this.current) {
       [vx, vz] = this.flowAt(this.current, this.currentOffset, x, 0, z, time);
     }
-    const stokes = this.statsAt(x, z, this.nextStats).stokes;
+    const stokes = this.statsAt(x, z, this.stats).stokes;
     vx += stokes[0] + this.windDrift * ux;
     vz += stokes[1] + this.windDrift * uz;
     if (this.rows && u10 >= 3) {
@@ -1254,6 +1360,7 @@ export class FoamSolver implements Solver<FoamParams> {
   stateRegions(): readonly Region[] {
     const regions = [this.foam, this.breakers, this.clock];
     if (this.breakerAir) regions.push(this.breakerAir);
+    if (this.acceptedCoverage) regions.push(this.acceptedCoverage);
     return regions;
   }
 
@@ -1333,14 +1440,34 @@ export class FoamSolver implements Solver<FoamParams> {
     return sum / (this.nx * this.nz);
   }
 
-  /** The whitecap coverage the sea's breakers give at (x, z) on average (Leckler et al.), 0 to 1. */
+  /**
+   * The selected closure's estimated mean coverage at (x, z), 0 to 1.
+   * The spectral default reads the current wave field. The optional wind-sea estimate
+   * includes wind sampled at step time and reads its last accepted value.
+   */
   expectedCoverage(x: number, z: number): number {
-    if (this.stats.length === 0)
-      throw foamError(
-        'state',
-        'Foam has no accepted spectrum yet. Advance its world before reading estimated coverage.',
-      );
-    return this.statsAt(x, z, this.stats).coverage;
+    if (!this.host) throw foamError('state', 'Add FoamSolver to a PhysicsWorld before reading estimated coverage.');
+    const tile = this.tileAt(extent(x, 'Foam query x'), extent(z, 'Foam query z'));
+    if (this.acceptedCoverage) {
+      const estimate = this.words(this.acceptedCoverage)[tile]!;
+      if (estimate < 0)
+        throw foamError('state', 'Advance the world before reading the accepted wind-sea coverage estimate.');
+      return estimate;
+    }
+    // Query the live wave field after a seek instead of a cache from the last executed foam step.
+    // The two default snapshots can keep their original region layout.
+    const i = tile % this.sx,
+      j = (tile - i) / this.sx;
+    const offset: [number, number, number] = [0, 0, 0];
+    relocate(this.host.cell, this.field.cell, this.originCellSize, offset);
+    return breakingStatistics(
+      this.spectrumAt(
+        this.x0 + (i + 0.5) * ((this.nx * this.h) / this.sx),
+        this.z0 + (j + 0.5) * ((this.nz * this.h) / this.sz),
+        offset,
+      ),
+      this.g,
+    ).coverage;
   }
 
   /** The breakers alive now. */

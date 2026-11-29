@@ -108,6 +108,7 @@ export interface SpraySourceGrid {
     readonly elevation?: number;
     readonly releaseHeight?: number;
     readonly liftVelocity?: number;
+    readonly spume?: boolean;
 }
 
 // Not exported from this entry, but used by the exports above:

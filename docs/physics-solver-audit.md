@@ -1956,6 +1956,15 @@ Count: 3 DONE, 4 PARTIAL, 7 NOT DONE.
 6. Add whitewater particles for the FLIP tier (Ihmsen et al. 2012) and a Rust or Wasm kernel for large grids (about 5 ms a step for a 128 by 128 grid, in TypeScript).
 7. Replace the arbitrary 1.5 and 10 percent bounds with derived ones.
 
+**Evidence landed so far.**
+1. `d0fc6b4c91`, `packages/physics/tests/coupling/sea13-bubbles.test.js` exercises both registered air fields, the air ledger, signed cells, frame rates and replay. The entrainment law covers resolved deep-water spectral breakers.
+2. `d0fc6b4c91`, `packages/physics/scripts/sea13-whitecaps-measured.mjs` compares the old spectral closure to the held-out MAP observations and two published comparators. It exposes the measured shortfall.
+3. `d0fc6b4c91`, `packages/physics/tests/sea-spume.test.js` checks the Andreas branch on independent bulk flux and the published scatter over 20–30 m/s.
+4. `d0fc6b4c91`, `packages/physics/tests/foam.test.js` checks configured windrow convergence. The limits record prescribed windrows as an accepted difference, with field measurements and the missing mixed-layer inputs.
+5. `9d36eb9d75`, `packages/physics/tests/coupling/sea04-foam.test.js` and `sea04-finite-quay-foam.test.js` cover the real wave breaking port.
+6. `96d21889b9`, `packages/physics/tests/coupling/foam-transport-workers.test.js` and `foam-transport-workers.browser.mjs` cover the native grid. `d0fc6b4c91`, `packages/water/test/sea13-flip-whitewater.browser.mjs` draws all three Ihmsen phases from accepted FLIP flow on WebGPU and WebGL2, with exact same-renderer hold and replay.
+7. `d0fc6b4c91`, `packages/physics/tests/foam.test.js` derives bounds for spectral moments and breaker counts and checks the exact swept footprint. The stochastic and exact invariants are separate from measured validation.
+
 ### SEA-04 Local dispersive free surface (`physics/sea`, commits 33ab69766, 10d649b5c, 4ec0717e8), owner Codex: REOPENED
 
 **Checked.** Commits for the row: 33ab69766 (WakeSolver), 10d649b5c (Water draws the wake), 4ec0717e8 (liquid box takes the wake's waves). No SEA-04 commit since the audit touches `packages/physics/src/sea/wake.ts` or `tests/sea-wake.test.js` (the last change to either is 4ec0717e8, before the audit). Read `src/sea/wake.ts` (563 lines) and `tests/sea-wake.test.js` (277 lines). Ran under run-with-timeout: `node --test packages/physics/tests/sea-wake.test.js packages/physics/tests/coupling/wake.test.js`, 14 tests, 14 pass, 0 fail. Ran `packages/water/test/wake-agreement.browser.mjs` (WebGPU on Metal): passed, drawn wake within 0.042% of the solver; the `--compat` run was not done. `wake.ts` contains no wall, quay, obstacle, reflection, current or capillary code.

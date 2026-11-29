@@ -1,8 +1,9 @@
 import { MargoError } from '@margoengine/math/errors';
 import type { Bed, BedSample, FlowSample, Wind } from '@margoengine/math/fields';
-import { exp, pow } from '@margoengine/math/pinned';
+import { exp, hypot, pow } from '@margoengine/math/pinned';
 import { BED_FIELD, type BedShape, bedFromPort, bedVertexAreas, bedVertexCount } from '../earth/index.js';
 import { SEA_FOAM_FIELD, SEA_FOAM_LAYOUT, sprayPerWhitecap } from '../foam/index.js';
+import { spumeFlux } from '../foam/spume.js';
 import {
   type Cell,
   type FieldDescriptor,
@@ -39,6 +40,7 @@ import {
   TWO32,
 } from './environment.js';
 import { AirbornePhase, type AirborneWorkCounts } from './phase.js';
+import { SPUME_REFERENCE_RADIUS_80, spumeBands } from './spume.js';
 
 export type { AirborneWorkerWork, AirborneWorkCounts } from './phase.js';
 
@@ -77,6 +79,11 @@ export interface SpraySourceGrid {
   readonly releaseHeight?: number;
   /** Initial velocity along world Y in m/s. Default 0. */
   readonly liftVelocity?: number;
+  /**
+   * Add large Andreas (1998) droplets when the live open-ocean foam grid is breaking. Default false.
+   * Requires whitecaps and a wind field giving neutral wind 10 m above the water elevation.
+   */
+  readonly spume?: boolean;
 }
 
 /** Fields the solver declares at creation. */
@@ -165,9 +172,14 @@ interface Source extends AirborneSource {
   kindIndex: number;
   multiplier: number;
   /** Source family and row indexing are immutable after construction. */
-  family: 'custom' | 'aeolian' | 'sea';
+  family: 'custom' | 'aeolian' | 'sea' | 'spume';
   portIndex: number;
   terrainHeight: boolean;
+}
+interface SpumeSources {
+  firstSource: number;
+  windElevation: number;
+  rates: Float64Array;
 }
 interface State {
   host: SolverHost;
@@ -195,6 +207,7 @@ interface State {
   bounds?: readonly [AirborneVector, AirborneVector];
   capacity: number;
   sprayCells: number;
+  spume?: SpumeSources;
   customSources: number;
 }
 
@@ -261,7 +274,7 @@ function makeDust(shape: BedShape, lift: number, vertical: number): Source[] {
     };
   });
 }
-function makeSpray(grid: SpraySourceGrid): Source[] {
+function makeSpray(grid: SpraySourceGrid): { sources: Source[]; cells: number; windElevation: number } {
   if (!grid || typeof grid !== 'object')
     throw new MargoError(
       'state',
@@ -269,32 +282,24 @@ function makeSpray(grid: SpraySourceGrid): Source[] {
     );
   const nx = numberOf(grid.columns, 'spray columns');
   const nz = numberOf(grid.rows, 'spray rows');
-  if (!Number.isSafeInteger(nx * nz) || 3 * nx * nz * BYTES >= MAX_MEMORY_PAGES * 65536)
-    throw new MargoError('state', 'Reduce the spray grid so its three mass bands fit in the world arena.');
+  const cells = nx * nz;
+  const spume = grid.spume ? spumeBands() : [];
+  if (!Number.isSafeInteger(cells) || (3 + spume.length) * cells * BYTES >= MAX_MEMORY_PAGES * 65536)
+    throw new MargoError('state', 'Reduce the spray grid so its mass bands fit in the world arena.');
   const dx = range(grid.spacing, 'spray spacing', Number.MIN_VALUE, 1e5);
   const centre = grid.centre;
   if (!Array.isArray(centre) || centre.length !== 2 || ![centre[0], centre[1]].every(Number.isFinite))
     throw new MargoError('state', 'Provide the two coordinates of the sea spray grid centre.');
-  const y =
-    range(grid.elevation ?? 0, 'spray elevation', -1e5, 1e5) +
-    range(grid.releaseHeight ?? dx, 'spray release height', 0, 1e5);
+  const elevation = range(grid.elevation ?? 0, 'spray elevation', -1e5, 1e5);
+  const y = elevation + range(grid.releaseHeight ?? dx, 'spray release height', 0, 1e5);
   const v = range(grid.liftVelocity ?? 0, 'spray lift velocity', 0, 120);
   const sources: Source[] = [];
-  // Three log-separated representative bands inside Gong's film/jet range. Mid-band integration preserves each
-  // band's formation mass as representative parcels rather than one tracked point per individual droplet.
-  for (const [r80, span] of [
-    [1.5, 1],
-    [4.5, 5],
-    [13.5, 13],
-  ] as const) {
-    const diameter = r80 * 4e-6;
-    const dropMass = RHO[2] * (Math.PI / 6) * diameter * diameter * diameter;
-    const multiplier = dx * dx * span * dropMass * sprayPerWhitecap(r80);
-    for (let i = 0; i < nx * nz; i++) {
+  const addBand = (family: 'sea' | 'spume', diameter: number, multiplier: number): void => {
+    for (let i = 0; i < cells; i++) {
       const x = i % nx;
       const z = Math.floor(i / nx);
       sources.push({
-        family: 'sea',
+        family,
         kind: 'sea-spray',
         kindIndex: 2,
         position: [centre[0] + dx * (x + 0.5 - nx / 2), y, centre[1] + dx * (z + 0.5 - nz / 2)],
@@ -305,8 +310,21 @@ function makeSpray(grid: SpraySourceGrid): Source[] {
         multiplier,
       });
     }
+  };
+  // Three log-separated representative bands inside Gong's film/jet range. Mid-band integration preserves each
+  // band's formation mass as representative parcels rather than one tracked point per individual droplet.
+  for (const [r80, span] of [
+    [1.5, 1],
+    [4.5, 5],
+    [13.5, 13],
+  ] as const) {
+    const diameter = r80 * 4e-6;
+    const dropMass = RHO[2] * (Math.PI / 6) * diameter * diameter * diameter;
+    const multiplier = dx * dx * span * dropMass * sprayPerWhitecap(r80);
+    addBand('sea', diameter, multiplier);
   }
-  return sources;
+  for (const band of spume) addBand('spume', band.diameter, dx * dx * band.massScale);
+  return { sources, cells, windElevation: elevation + 10 };
 }
 
 function fieldData(
@@ -465,6 +483,13 @@ export class AirborneParticles implements Solver<AirborneParams> {
       throw new MargoError('state', 'Provide the matching terrain shape for the live bed and aeolian dust grids.');
     if (this.#options.whitecaps && !params.spray)
       throw new MargoError('state', 'Provide the SEA-13 whitecap grid shape for its spray source.');
+    if (params.spray?.spume !== undefined && typeof params.spray.spume !== 'boolean')
+      throw new MargoError('state', 'Set the spume switch to true or false inside the spray grid.');
+    if (params.spray?.spume && (!this.#options.whitecaps || !wind))
+      throw new MargoError(
+        'state',
+        'Spume needs the live open-ocean foam field and neutral 10 m winds. Enable whitecaps and supply a wind field.',
+      );
     const bed = terrain && 'sample' in terrain ? terrain : undefined;
     if (this.#options.dustField && !this.#options.terrain && !bed)
       throw new MargoError(
@@ -511,8 +536,16 @@ export class AirborneParticles implements Solver<AirborneParams> {
     const dustLift = range(params.dustReleaseHeight ?? 0.05, 'dust release height', 0, 1e5);
     const dustVelocity = range(params.dustLiftVelocity ?? 0, 'dust lift speed', 0, 120);
     if (this.#options.dustField) for (const source of makeDust(terrain!, dustLift, dustVelocity)) sources.push(source);
-    const spray = this.#options.whitecaps ? makeSpray(params.spray!) : [];
-    for (const source of spray) sources.push(source);
+    const spray = this.#options.whitecaps ? makeSpray(params.spray!) : undefined;
+    const spume =
+      params.spray?.spume && spray
+        ? {
+            firstSource: sources.length + 3 * spray.cells,
+            windElevation: spray.windElevation,
+            rates: new Float64Array(spray.cells),
+          }
+        : undefined;
+    for (const source of spray?.sources ?? []) sources.push(source);
     const reserve = (name: string, count: number) => host.allocate(`airborne-${name}`, BYTES * count, 'f64', LAYOUT);
     const state: State = {
       host,
@@ -540,7 +573,8 @@ export class AirborneParticles implements Solver<AirborneParams> {
       bounds,
       cellSize,
       customSources,
-      sprayCells: spray.length / 3,
+      sprayCells: spray?.cells ?? 0,
+      spume,
     };
     const p = words(state, state.particles);
     const count = words(state, state.count);
@@ -594,6 +628,34 @@ export class AirborneParticles implements Solver<AirborneParams> {
     const ground: BedSample = { elevation: 0, normal: [0, 1, 0] };
     if (foam && SEA_FOAM_LAYOUT !== LAYOUT)
       throw new MargoError('state', 'Use the current layout-1 SEA-13 whitecap output.');
+    const wind = s.wind;
+    const cellOffset = wind ? context.cell.map((value, i) => (value - wind.cell[i]!) * s.cellSize) : ZERO;
+    const windSample: FlowSample = { velocity: [0, 0, 0], density: STANDARD_DENSITY, temperature: s.temperature };
+    const time = context.tick * dt;
+    const spume = s.spume;
+    if (spume && wind) {
+      const { rates, firstSource, windElevation } = spume;
+      // Andreas's spectrum gives droplets per total square metre of open sea. The live crests establish
+      // that the grid is breaking. The empirical law resolves no further crest-scale source positions.
+      if (foam?.some((value, i) => i % 2 === 1 && value > 0)) {
+        for (let i = 0; i < rates.length; i++) {
+          const [x, , z] = s.sources[firstSource + i]!.position;
+          const velocity = wind.sample(
+            x + cellOffset[0]!,
+            windElevation + cellOffset[1]!,
+            z + cellOffset[2]!,
+            time,
+            windSample,
+          )?.velocity;
+          if (!(velocity && Number.isFinite(velocity[0]) && Number.isFinite(velocity[2])))
+            throw new MargoError(
+              'state',
+              'Spume needs a finite horizontal wind sample. Return a valid Wind velocity 10 m above the spray grid.',
+            );
+          rates[i] = spumeFlux(hypot(velocity[0], velocity[2]), SPUME_REFERENCE_RADIUS_80) ?? 0;
+        }
+      } else rates.fill(0);
+    }
     let n = count[0]!;
     for (const [i, source] of s.sources.entries()) {
       const f = source.family;
@@ -602,7 +664,9 @@ export class AirborneParticles implements Solver<AirborneParams> {
           ? (source.rate ?? 0) + (emissions?.[source.portIndex] ?? 0)
           : f === 'aeolian'
             ? (dust?.[source.portIndex] ?? 0)
-            : (foam?.[source.portIndex * 2 + 1] ?? 0);
+            : f === 'sea'
+              ? (foam?.[source.portIndex * 2 + 1] ?? 0)
+              : spume!.rates[source.portIndex]!;
       const received = range(rate, 'source flux value', 0, f === 'sea' ? 1 : Number.MAX_VALUE) * source.multiplier * dt;
       pending[i]! += received;
       mass[INCOMING]! += received;
@@ -634,8 +698,6 @@ export class AirborneParticles implements Solver<AirborneParams> {
     let pendingTotal = 0;
     for (let i = 0; i < sourceCount; i++) pendingTotal += pending[i]!;
     mass[WAITING] = pendingTotal;
-    const wind = s.wind;
-    const cellOffset = wind ? context.cell.map((value, i) => (value - wind.cell[i]!) * s.cellSize) : ZERO;
     const decayTime = dt / s.correlation,
       dtWind = exp(-decayTime);
     // This is -expm1(-2 dt/T). A short series retains the variance when the step is small relative to T.
@@ -645,7 +707,6 @@ export class AirborneParticles implements Solver<AirborneParams> {
     const stochastic = s.rms.some((value) => value > 0);
     const draw = new Uint32Array(4);
     const gust = new Float64Array(3);
-    const windSample: FlowSample = { velocity: [0, 0, 0], density: STANDARD_DENSITY, temperature: s.temperature };
     const stream = solverNumber(this.id);
     for (let i = 0; i < n; i++) {
       const p = i * RECORD,
@@ -658,7 +719,7 @@ export class AirborneParticles implements Solver<AirborneParams> {
             body[p]! + cellOffset[0]!,
             body[p + 1]! + cellOffset[1]!,
             body[p + 2]! + cellOffset[2]!,
-            context.tick * dt,
+            time,
             windSample,
           )
         : windSample;

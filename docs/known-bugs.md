@@ -274,6 +274,19 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   again; the meadow check keeps running as `test:gpu:meadow-grass`.
 - **Regression:** `packages/biomes/tests/no-raw-division.test.js` and `packages/biomes/tests/gpu-chain-bound.test.js`.
 
+### Open 2026-11-28 · Direct foam coverage after a world restore (KB-SEA-FOAMRECEIPT1)
+
+In the Water SEA-13 fixture, advance the default foam solver to tick 12, save the world, advance to tick 180,
+then restore the saved bytes and query `foam.meanCoverage()` before advancing. It returns the later tick's
+0.03712322532685423 instead of the restored measure 0.002375049845385566. The same underlying scratch region
+backs `coverage` and `activeCoverage`. The signed `seaFoam` field and its renderer already show the restored grid.
+
+FieldRegistry snapshots its accepted publications; the owner's private publication buffer is separate scratch.
+The framework host returns the owner's accumulated inputs for this field. SEA-13 requests an accessor for the
+accepted output so the query can read the signed mirror. A second required solver region would change existing
+snapshot topology. Until the accessor is available, read the signed `world.fields.port(SEA_FOAM_FIELD.name)` for
+direct post-restore display. The expected coverage estimate already follows the restored wave field.
+
 ### Open 2026-11-28: a hull of two closed boxes face to face is refused as an open seam (KB-SEA-SLAMSEAM1, physics seakeeping)
 
 - **What:** `HullSolver` throws "The slam hull has an open or inconsistently wound seam" for the uneven hull of the coupling test, a wide box aft and a narrow one forward, each closed and wound outward, meeting at x = 0.

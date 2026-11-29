@@ -49,6 +49,9 @@ export interface FoamParams {
     readonly centre?: readonly [number, number];
     readonly statistics?: number;
     readonly wind?: Wind;
+    readonly windSeaCoverage?: {
+        readonly waterLevel?: number;
+    };
     readonly current?: FlowField;
     readonly decay?: number;
     readonly windDrift?: number;
@@ -72,6 +75,8 @@ export interface FoamShip {
     };
     readonly length: number;
     readonly beam: number;
+    readonly waterline?: ShipFoamWaterline;
+    readonly sternWidth?: number;
     readonly wash?: (time: number) => readonly {
         readonly position: readonly [number, number];
         readonly direction: readonly [number, number];
@@ -138,6 +143,11 @@ export const SEA_FOAM_LAYOUT = 1;
 
 export const SURFACE_ENTRAINMENT = 0.061;
 
+export interface ShipFoamWaterline {
+    readonly draft: number;
+    readonly entrance: number;
+}
+
 export interface SurfacingPlume {
     readonly radius: number;
     readonly speed: number;
@@ -156,6 +166,12 @@ export function breakingStatistics(spectrum: WaveSpectrumSample, g: number, out?
 
 export function bubblePlume(depth: number, gas: number, options?: BubblePlumeOptions): SurfacingPlume;
 
+export function shipBowWaterline(speed: number, gravity: number, shape: ShipFoamWaterline): {
+    regime: 'still' | 'overturning' | 'unsteady';
+    height: number;
+    crestDistance: number;
+};
+
 export function sprayFlux(coverage: number, r80: number): number;
 
 export function sprayPerWhitecap(r80: number): number;
@@ -166,6 +182,8 @@ export function surfaceCurrent(plume: SurfacingPlume, r: number, beta?: number):
     readonly speed: number;
     readonly depth: number;
 };
+
+export function windSeaCoverage(windSpeed: number, airDensity: number, waveHeight: number, peakPeriod: number, gravity?: number): number;
 
 // Not exported from this entry, but used by the exports above:
 

@@ -21,7 +21,7 @@ const origin = cells.map((n) => (-n * spacing) / 2);
 const highSea = { height: 4, period: 6, direction: 0 };
 const seed = 42;
 
-async function winterSea(withFoam) {
+async function winterSea(withFoam, withWindSeaCoverage = false) {
   const world = new PhysicsWorld({ rate: { num: fps, den: 1 }, seed });
   const wind = await BoundaryLayerSolver.load({ id: 'winter-sea-wind' });
   const profile = new BoundaryLayerWind({ speed: 22, roughness: 0.0002, turbulence: false });
@@ -42,7 +42,16 @@ async function winterSea(withFoam) {
     interval: 1,
   });
   const foam = withFoam ? await FoamSolver.load() : undefined;
-  if (foam) world.add(foam, { waves: waves.field, cells, cellSize: spacing, wind, statistics: 16, windrows: false });
+  if (foam)
+    world.add(foam, {
+      waves: waves.field,
+      cells,
+      cellSize: spacing,
+      wind,
+      statistics: 16,
+      windrows: false,
+      ...(withWindSeaCoverage ? { windSeaCoverage: {} } : {}),
+    });
   const sea = new SpectralSea({ waves: waves.field, seed });
   const initial = world.takeSnapshot();
   return { wind, foam, sea, world, initial };
@@ -92,7 +101,11 @@ function track(rows) {
 }
 
 export async function setupSeaFoam() {
-  const takes = { active: await winterSea(true), clear: await winterSea(false) };
+  const takes = {
+    active: await winterSea(true),
+    clear: await winterSea(false),
+    windSea: await winterSea(true, true),
+  };
   let take = takes.active;
   const sampleSea = {
     waveComponents(t, out) {
@@ -139,28 +152,44 @@ export async function setupSeaFoam() {
   };
   const overlay = SeaFoamSurface.attach(engine, { surface: water, source });
   const device = engine.gpu;
+  const [width, height] = size;
+  const target = device.createTexture({
+    size,
+    format: 'rgba8unorm',
+    usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+  });
+  const stride = width * 4;
+  const bytesPerRow = 256 * Math.ceil(stride / 256);
+  const readback = device.createBuffer({
+    size: bytesPerRow * height,
+    usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+  });
+  const view = { camera: engine.camera, viewport: [0, 0, 1, 1], target: { color: target } };
+  const encoded = document.createElement('canvas');
+  encoded.width = width;
+  encoded.height = height;
+  const encoder2d = encoded.getContext('2d');
   const errors = [];
   engine.onError = (error) => errors.push(String(error));
   device.addEventListener('uncapturederror', (event) => errors.push(event.error.message));
   device.pushErrorScope('validation');
   const draw = async () => {
-    engine.render({ delta: 0 });
+    engine.render({ delta: 0, views: [view] });
     await device.queue.onSubmittedWorkDone();
   };
 
-  let saved;
+  const saved = new Map();
   const records = new Map();
-  const frames = new Map([
-    [takes.active, 0],
-    [takes.clear, 0],
-  ]);
+  const frames = new Map(Object.values(takes).map((take) => [take, 0]));
   async function at(shotFrame, mode, action) {
     take = takes[mode];
     const target = Math.max(0, Math.min(duration, shotFrame - cue));
     let frame = frames.get(take);
     if (action === 'restore') {
-      take.world.restoreSnapshot(saved.bytes);
-      frame = saved.frame;
+      const held = saved.get(take);
+      if (held?.frame !== target) throw new Error('Restore the sea take at its saved tick.');
+      take.world.restoreSnapshot(held.bytes);
+      frame = held.frame;
     } else if (target < frame) {
       take.world.restoreSnapshot(take.initial.bytes);
       frame = 0;
@@ -173,7 +202,7 @@ export async function setupSeaFoam() {
     if (original && (original.length !== snapshot.bytes.length || snapshot.bytes.some((x, i) => x !== original[i])))
       throw new Error('Restore and rewind must reproduce the complete accepted sea and foam bytes.');
     records.set(key, snapshot.bytes);
-    if (action === 'save') saved = { bytes: snapshot.bytes, frame: target };
+    if (action === 'save') saved.set(take, { bytes: snapshot.bytes, frame: target });
     const time = take.world.time;
     water.setTime(time);
     await draw();
@@ -181,7 +210,14 @@ export async function setupSeaFoam() {
       const { height, normal } = water.sample(x, 0, time);
       return [height, ...normal];
     });
-    return { hash: snapshot.hash, time, waveProfile, ...track(currentRows(take)) };
+    const rows = currentRows(take);
+    return {
+      hash: snapshot.hash,
+      time,
+      waveProfile,
+      expectedCoverage: target > 0 ? (take.foam?.expectedCoverage(0, 0) ?? 0) : 0,
+      ...track(rows),
+    };
   }
 
   await at(0, 'active');
@@ -190,6 +226,18 @@ export async function setupSeaFoam() {
     at,
     cue,
     duration,
+    async pixels() {
+      const encoder = device.createCommandEncoder();
+      encoder.copyTextureToBuffer({ texture: target }, { buffer: readback, bytesPerRow }, size);
+      device.queue.submit([encoder.finish()]);
+      await readback.mapAsync(GPUMapMode.READ);
+      const mapped = new Uint8Array(readback.getMappedRange());
+      const rgba = new Uint8ClampedArray(stride * height);
+      for (let y = 0; y < height; y++) rgba.set(mapped.subarray(y * bytesPerRow, y * bytesPerRow + stride), y * stride);
+      readback.unmap();
+      encoder2d.putImageData(new ImageData(rgba, width, height), 0, 0);
+      return encoded.toDataURL('image/png').split(',')[1];
+    },
     async resize(crop) {
       columns = crop ? 8 : cells[0];
       await draw();
@@ -200,9 +248,12 @@ export async function setupSeaFoam() {
     },
     async dispose() {
       overlay.dispose();
-      takes.active.foam.dispose();
-      takes.active.wind[Symbol.dispose]();
-      takes.clear.wind[Symbol.dispose]();
+      for (const { foam, wind } of Object.values(takes)) {
+        foam?.dispose();
+        wind[Symbol.dispose]();
+      }
+      readback.destroy();
+      target.destroy();
       const validation = (await device.popErrorScope())?.message ?? null;
       engine.dispose();
       return { validation, errors };

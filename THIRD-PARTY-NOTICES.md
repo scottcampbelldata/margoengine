@@ -686,6 +686,22 @@ comparison includes nine external ecWAM `Model_W` outputs from fig1Data.mat and 
 from Fig. 3 panel f in the same archive. The 16 m/s bin adds five observational tuples with 15.5 ≤ U10N < 16.5.
 The archive hashes and selection are in the diagnostic. No archive, photograph or model code is bundled.
 
+## HiWinGS hourly whitecap observations and sea state (SEA-13)
+
+The [NOAA Physical Sciences Laboratory 2013 HiWinGS Collective Archive](https://downloads.psl.noaa.gov/psd3/cruises/HIWINGS_2013/Collective_Archive/_HOURLY_ALL_VARIABLES/)
+supplies the hourly optical whitecap coverage (*2014_12_HiWinGS_Wf_Hourly.txt*), the Datawell WaveRider wind-sea
+height and peak period (*2016_06_HiWinGS_WR_Stats_Hourly.txt*), and the ship meteorological data reduced to neutral
+10 m wind and air density by COARE 3.5 (*2017_01_HiWinGS_COARE35_Hourly_Results.txt*). Credit to the original
+HiWinGS measurement teams and C. Brumer et al., *Whitecap Coverage Dependence on Wind and Wave Statistics as
+Observed during SO GasEx and HiWinGS* (2017), https://doi.org/10.1175/JPO-D-17-0005.1. The archive headers do not
+give a separate license. The repository includes the 108 complete, joined factual observations in
+`packages/physics/tests/fixtures/sea13-hiwings-hourly.csv`. Its extraction script records the source checksums.
+The corresponding [BODC Waverider 2D spectra](https://downloads.psl.noaa.gov/psd3/cruises/HIWINGS_2013/Collective_Archive/LEEDS_NOC_WAVES/BODC-waverider-2D_spectra_and_stats_ascii/2D-spectra/)
+provide 14 of the 15 hourly spectra in the 15.5–16.5 m/s wind bin. The paired wind bearing comes from
+[2017_10_HiWinGS_Met_flux_Hourly_Results_v4_hdr.txt](https://downloads.psl.noaa.gov/psd3/cruises/HIWINGS_2013/Collective_Archive/_HOURLY_ALL_VARIABLES/MET_CO2_DMS/2017_10_HiWinGS_Met_flux_Hourly_Results_v4_hdr.txt)
+(`wdir_best`). The lossless fixture stores the selected observed spectra. Its extraction script records each
+source and checksum and reproduces the fixture. Only measured values and source metadata are included in the fixtures.
+
 ## High-wind spray volume (SEA-13)
 
 Alberto Toffoli, Alexander Babanin, Mark Donelan, Brian Haus and Daniel Jeong (2011), *Estimating Sea Spray Volume
