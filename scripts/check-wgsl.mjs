@@ -18,7 +18,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import { parseAst } from 'rolldown/parseAst';
 import { openBrowser } from './browser.js';
-import { wgslConstLetReads, wgslReturnGaps } from './support/wgsl-guard.js';
+import { wgslConstLetReads, wgslMinusMinus, wgslReturnGaps } from './support/wgsl-guard.js';
 
 const root = resolve(import.meta.dirname, '..'),
   ENTRY = /@(vertex|fragment|compute)\b/,
@@ -190,6 +190,10 @@ async function compileAll() {
     // path: Firefox rejects the rest although this browser compiles them (KB-FF1b, scripts/support/wgsl-returns.mjs).
     for (const [where, code] of report.sources) {
       const lines = code.split('\n');
+      for (const minus of wgslMinusMinus(code))
+        report.errors.push(
+          `${where} ${minus.line}:1 '--' outside a decrement (Firefox fails to parse it, KB-FF-MINUS1) | ${(lines[minus.line - 1] ?? '').trim().slice(0, 160)}`,
+        );
       for (const read of wgslConstLetReads(code))
         report.errors.push(
           `${where} ${read.line}:1 let '${read.name}' holds a constant composite read by component in a module with overrides (Firefox fails the pipeline, KB-FF-CONSTLET1) | ${(lines[read.line - 1] ?? '').trim().slice(0, 160)}`,

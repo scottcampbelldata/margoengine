@@ -180,8 +180,18 @@ export function wgslGuard(probe) {
     }
     return reads;
   };
+  // A `--` that is not a decrement statement (KB-FF-MINUS1): `x--12.0`, a minus before a negative literal. WGSL
+  // tokenizes in context (WGSL section 3.1: the longest candidate that is a valid lookahead), so inside an expression
+  // it is `x - -12.0`, and Chromium and the WebGL2 layer's front end read it so; Firefox 161's front end takes `--` as
+  // the decrement token and fails the module ("expected `)`, found \"--\""). tonemap's sampled curve wrote
+  // `log2(x)-${LOW}.0` with LOW = -12. A decrement (`i--;`, a for update `i--)`) is kept. Returns [{ line }].
+  const minusMinus = (code) => {
+    const text = code.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' ')).replace(/\/\/[^\n]*/g, '');
+    return [...text.matchAll(/--(?!\s*[;)])/g)].map((m) => ({ line: text.slice(0, m.index).split('\n').length }));
+  };
   if (probe === 'returnGaps') return returnGaps;
   if (probe === 'constLetReads') return constLetReads;
+  if (probe === 'minusMinus') return minusMinus;
   if (typeof GPUDevice === 'undefined' || GPUDevice.prototype.createShaderModule.margoWgslGuard) return;
   const create = GPUDevice.prototype.createShaderModule,
     seen = new Set(),
@@ -222,6 +232,10 @@ export function wgslGuard(probe) {
           console.error(
             `[wgsl] error ${descriptor.label ?? key} ${m.lineNum}:${m.linePos} ${m.message} | ${(lines[m.lineNum - 1] ?? '').trim().slice(0, 160)}`,
           );
+        for (const minus of minusMinus(code))
+          console.error(
+            `[wgsl] error ${descriptor.label ?? key} ${minus.line}:1 '--' outside a decrement; Firefox reads it as the decrement token and fails the module, write '+' with the negated value or a space (KB-FF-MINUS1) | ${(lines[minus.line - 1] ?? '').trim().slice(0, 160)}`,
+          );
         for (const read of constLetReads(code))
           console.error(
             `[wgsl] error ${descriptor.label ?? key} ${read.line}:1 let '${read.name}' holds a constant composite read by component in a module with overrides; Firefox fails the pipeline, write it as const (KB-FF-CONSTLET1) | ${(lines[read.line - 1] ?? '').trim().slice(0, 160)}`,
@@ -252,6 +266,13 @@ export const wgslReturnGaps = wgslGuard('returnGaps');
  * @type {(code: string) => { name: string, line: number }[]}
  */
 export const wgslConstLetReads = wgslGuard('constLetReads');
+
+/**
+ * The lines of `code` holding a `--` that is not a decrement statement, which Firefox fails to parse although WGSL
+ * reads it as a minus before a negation (KB-FF-MINUS1): [{ line }]. The guard runs it on every module.
+ * @type {(code: string) => { line: number }[]}
+ */
+export const wgslMinusMinus = wgslGuard('minusMinus');
 
 /** How long `settleWgslReports` waits for a page's compilation reports before it throws. */
 export const WGSL_SETTLE_MS = 30_000;

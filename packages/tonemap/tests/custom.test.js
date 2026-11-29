@@ -4,6 +4,7 @@ import { Tonemap } from '../dist/index.js';
 import { CustomCurve } from '../dist/custom.js';
 import { gpuHarness } from '../../../tests/support/postfx-gpu.js';
 import { checkWGSL } from '../../webgl2-compat/dist/wgsl.js';
+import { wgslMinusMinus } from '../../../scripts/support/wgsl-guard.js';
 
 const fragment = (h) =>
   h.pipelines.filter((p) => p.fragment?.module.code.includes('fn sampleLUT')).at(-1).fragment.module.code;
@@ -49,6 +50,9 @@ test('CustomCurve with a JavaScript curve samples it in log2 from 2^-12 to 2^8 p
     effect = Tonemap.attach(h.engine, { extensions: [custom] });
   h.frame();
   assert.ok(fragment(h).includes('return vec3f(customSample(x.r),customSample(x.g),customSample(x.b));'));
+  // KB-FF-MINUS1: the sampler wrote log2(x)--12.0, which Firefox fails to parse; it adds 12 instead.
+  assert.deepEqual(wgslMinusMinus(fragment(h)), [], 'no -- outside a decrement');
+  assert.ok(fragment(h).includes('(log2(x)+12.0)/20.0'));
   effect.dispose();
 });
 

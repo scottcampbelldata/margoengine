@@ -25,13 +25,15 @@ const SAMPLES = 128,
   FN =
     /^\s*(?:\/\/[^\n]*\n\s*)*fn\s+([A-Za-z_]\w*)\s*\(\s*\w+\s*:\s*(?:vec3f|vec3<f32>)\s*\)\s*->\s*(?:vec3f|vec3<f32>)/;
 
+// log2(x) - LOW is written + -LOW: with LOW = -12, `-${LOW}` printed `--12.0`, which Firefox fails to parse
+// (KB-FF-MINUS1).
 const code = (binding: number, call: string) => `
 struct CustomCurve {params:array<vec4f,4>,table:array<vec4f,${SAMPLES / 4 + 1}>}
 @group(0) @binding(${binding}) var<uniform> customCurveData:CustomCurve;
 fn customSample(x:f32)->f32 {
  let low=exp2(${LOW}.0);
  if(x<=low){return mix(customCurveData.table[${SAMPLES / 4}].x,customCurveData.table[0].x,max(x,0.0)/low);}
- let t=clamp((log2(x)-${LOW}.0)/${RANGE}.0,0.0,1.0)*${SAMPLES - 1}.0;let i=min(u32(t),${SAMPLES - 2}u);let j=i+1u;
+ let t=clamp((log2(x)+${-LOW}.0)/${RANGE}.0,0.0,1.0)*${SAMPLES - 1}.0;let i=min(u32(t),${SAMPLES - 2}u);let j=i+1u;
  return mix(customCurveData.table[i/4u][i%4u],customCurveData.table[j/4u][j%4u],t-f32(i));
 }
 fn customCurve(x:vec3f)->vec3f {${call}}`;

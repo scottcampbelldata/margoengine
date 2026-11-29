@@ -538,6 +538,20 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   `facing` (`shared/shadow-source.js` `receiverNormal`); scatter's `lightSide` takes either form.
 - **Regression test:** `packages/shadows/test/back-face-browser.mjs` (both frames match, 0 differing pixels, on WebGPU
   and with `--compat`).
+### Fixed 2026-11-29: tonemap's sampled CustomCurve failed to compile in Firefox, `--` before a negative literal (KB-FF-MINUS1, tonemap and the WGSL guard; found by KB5076)
+
+- **Repro:** native Firefox 161.0, `tonemap/test:gpu:custom`: "Shader '' parsing error: expected `)`, found \"--\"" for
+  the JavaScript-curve CustomCurve, whose sampler wrote `(log2(x)-${LOW}.0)` with `LOW = -12`, so `log2(x)--12.0`.
+- **Cause:** WGSL tokenizes in context (W3C WGSL, section 3.1 "Parsing": the longest token candidate that is a valid
+  lookahead), so inside an expression `--` is a minus before a negation, as Chromium and the WebGL2 layer's front end
+  (packages/webgl2-compat, since 1ea5c0dc7e) read it. Firefox's front end takes every `--` as the decrement token.
+  Measured there: `x--12.0` and `--x` fail; `x- -12.0`, `x-(-12.0)`, `x+12.0`, `i--;` and a for update `j--)` build.
+- **Fix:** the sampler writes `(log2(x)+${-LOW}.0)`, the same value. The WGSL guard every browser check installs
+  (scripts/support/wgsl-guard.js `wgslMinusMinus`) reports a `--` that is not a decrement in any module as a
+  `[wgsl] error`, and check:wgsl runs it on every builder output.
+- **Regression:** tests/wgsl-minus-minus.test.js (the measured cases both ways, and the guard reporting a planted
+  module); packages/tonemap/tests/custom.test.js "CustomCurve with a JavaScript curve samples it in log2" (fails before
+  the fix).
 ### Fixed 2026-11-29: every voxel pipeline failed in Firefox, a constant `let` read by component under an override (KB-FF-CONSTLET1, voxel and the WGSL guard; found by KB5076)
 
 - **Repro:** native Firefox 161.0 (BiDi route), `shadows/test:gpu:light-function`, `:vsm` and `:virtual-custom` failed
