@@ -7,6 +7,7 @@
 //     it had 1.8, from ripple layers of 30 cm and longer only).
 // (b) Reactive mask: Water.reactiveTexture is 1 over the near sea while the waves move (delta 1/30), 0 above the
 //     horizon where no water is drawn, and 0 everywhere when nothing moves (delta 0).
+// (d) Surface mask: Water.surfaceTexture is 1 over the drawn sea, moving or still, and 0 above the horizon.
 // (c) TAA on a plain kernel, `TAA.attach(engine)` with nothing wired: after 24 moving frames it keeps at least 0.8 of
 //     the fine relief of the frame drawn with no TAA, as Water publishes its mask and TAA reads it by itself
 //     (shared/reactive-mask.js). The parent, where TAA never saw the mask, kept 0.34: the moving waves averaged into a
@@ -103,8 +104,8 @@ try {
           await engine.gpu.queue.onSubmittedWorkDone();
         }
       };
-      const readReactive = async () => {
-        const texture = water.reactiveTexture;
+      const readReactive = async (name = 'reactiveTexture') => {
+        const texture = water[name];
         if (!texture) return null;
         const device = engine.gpu,
           count = texture.width * texture.height,
@@ -171,14 +172,17 @@ try {
     await page.evaluate(() => window.nearTest.run(1 / 30, window.nearTest.FRAMES));
     const png = await shot();
     const mask = await page.evaluate(() => window.nearTest.readReactive());
-    let still = null;
+    const surface = await page.evaluate(() => window.nearTest.readReactive('surfaceTexture'));
+    let still = null,
+      stillSurface = null;
     if (mode === 'none' && chop > 0) {
       await page.evaluate(() => window.nearTest.run(0, 1));
       still = await page.evaluate(() => window.nearTest.readReactive());
+      stillSurface = await page.evaluate(() => window.nearTest.readReactive('surfaceTexture'));
     }
     const error = await page.evaluate(() => window.nearTest.close());
     assert.equal(error, null, `GPU error at chop ${chop}, ${mode}`);
-    return { detail: near(png), mask, still };
+    return { detail: near(png), mask, still, surface, stillSurface };
   };
 
   // (a) Near detail.
@@ -194,6 +198,15 @@ try {
   assert.ok(windy.mask.near >= 0.95, `moving near sea's reactive mask is ${windy.mask.near}, not 1`);
   assert.equal(windy.mask.sky, 0, 'reactive mask set above the horizon');
   assert.equal(windy.still.near, 0, 'reactive mask set with nothing moving');
+  // (d) Surface mask (KB-LOOK-TV-CREEKWATER1): Water.surfaceTexture is 1 wherever the water is drawn, moving or not, and
+  // 0 above the horizon, so a check can tell the water itself from what is drawn over it.
+  assert.ok(windy.surface, 'Water.surfaceTexture is undefined after a frame');
+  console.log(
+    `surface: near ${windy.surface.near.toFixed(3)}, sky ${windy.surface.sky.toFixed(3)}; still near ${windy.stillSurface.near.toFixed(3)}`,
+  );
+  assert.equal(windy.surface.near, 1, 'surface mask not 1 over the drawn sea');
+  assert.equal(windy.stillSurface.near, 1, 'surface mask not 1 over the still sea');
+  assert.equal(windy.surface.sky, 0, 'surface mask set above the horizon');
   // (c) TAA keeps the near detail with nothing wired.
   const plain = await frame(0.75, 'plain'),
     combined = await frame(0.75, 'combined');

@@ -42,6 +42,7 @@ export class Water implements EnginePlugin {
     constructor(options?: WaterOptions);
     static attach(engine: EngineKernel, options?: WaterOptions): Water;
     get reactiveTexture(): GPUTexture | undefined;
+    get surfaceTexture(): GPUTexture | undefined;
     get coastalDepthTexture(): GPUTexture | undefined;
     get depthTexture(): GPUTexture | undefined;
     get fog(): FogLike | null;

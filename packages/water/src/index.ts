@@ -922,7 +922,7 @@ fn skyColorBase(direction:vec3f,rough:f32)->vec3f {
  return incidentSky(direction,rough);
 }
 fn skyColor(direction:vec3f,rough:f32)->vec3f {return skyColorBase(direction,rough);}
-struct Result {@location(0) color:vec4f,@location(1) foam:vec4f,@location(2) reactive:vec4f}
+struct Result {@location(0) color:vec4f,@location(1) foam:vec4f,@location(2) reactive:vec4f,@location(3) surface:vec4f}
 ${displayShader}
 @fragment fn fragment(i:Output)->Result{
  let pixel=vec2i(i.clip.xy);let waterDistance=linear(i.clip.z);let sceneDepth=textureLoad(depth,pixel,0);
@@ -1097,14 +1097,15 @@ ${displayShader}
  var travel=0.6;
  for(var j=0u;j<u32(frame.settings.w);j++){travel=max(travel,sqrt(9.81/max(frame.waves[j].wave.w,1e-4)));}
  let reactive=smoothstep(0.25,1.0,travel*frame.cameraData.z/max(footprint,1e-6));
- return Result(vec4f(color,1),vec4f(foam,0,0,1),vec4f(reactive,0,0,1));
+ // Water.surfaceTexture: 1 wherever the water is the surface drawn (KB-LOOK-TV-CREEKWATER1).
+ return Result(vec4f(color,1),vec4f(foam,0,0,1),vec4f(reactive,0,0,1),vec4f(1,0,0,1));
 }`;
 // With a shadow source its own filtered visibility (bind group 1) shades the surface; without one the light is unblocked.
 // SSR capture (`setCapture`): the same fragment, ending in what screen-space reflections replace: the sky reflection the
 // water added (times the Fresnel weight and the foam's share) and that weight, with the rippled normal and roughness.
 const captureHead = '@fragment fn fragment(i:Output)->Result{',
   captureTail =
-    /var color=mix\(body,skyColor\(reflect\(-v,n\),rough\),reflection\)\+glint\*shade;[\s\S]*return Result\(vec4f\(color,1\),vec4f\(foam,0,0,1\),vec4f\(reactive,0,0,1\)\);/;
+    /var color=mix\(body,skyColor\(reflect\(-v,n\),rough\),reflection\)\+glint\*shade;[\s\S]*return Result\(vec4f\(color,1\),vec4f\(foam,0,0,1\),vec4f\(reactive,0,0,1\),vec4f\(1,0,0,1\)\);/;
 // Leave the bounded Water shader intact. The ocean drops the vertex depth clamp on its real grid and adds a flat
 // quad distinguished by negative sample width. Its depth is the sky's and it fills only beyond the original far clip.
 function horizonDepthShader(code: string): string {
@@ -1176,6 +1177,9 @@ interface WaterView {
   // TAA's reactive mask of this view's last frame (Water.reactiveTexture).
   reactive?: GPUTexture;
   reactiveView?: GPUTextureView;
+  // Where this view's last frame drew the water (Water.surfaceTexture).
+  surface?: GPUTexture;
+  surfaceView?: GPUTextureView;
   current: number;
   foamTime?: number;
   foamInterval: number;
@@ -1215,8 +1219,14 @@ export class Water implements EnginePlugin {
     storeOp: 'store',
     clearValue: { r: 0, g: 0, b: 0, a: 0 },
   };
+  private readonly surfaceAttachment: GPURenderPassColorAttachment = {
+    view: undefined!,
+    loadOp: 'clear',
+    storeOp: 'store',
+    clearValue: { r: 0, g: 0, b: 0, a: 0 },
+  };
   private readonly presentation: GPURenderPassDescriptor = {
-    colorAttachments: [this.attachment, this.foamAttachment, this.reactiveAttachment],
+    colorAttachments: [this.attachment, this.foamAttachment, this.reactiveAttachment, this.surfaceAttachment],
     depthStencilAttachment: this.depthAttachment,
   };
   private readonly copiedDepth: GPURenderPassDepthStencilAttachment = {
@@ -1234,6 +1244,8 @@ export class Water implements EnginePlugin {
   private foamMSAAView?: GPUTextureView;
   private reactiveMSAA?: GPUTexture;
   private reactiveMSAAView?: GPUTextureView;
+  private surfaceMSAA?: GPUTexture;
+  private surfaceMSAAView?: GPUTextureView;
   private surfaceDepth?: GPUTexture;
   private surfaceView?: GPUTextureView;
   private copyPipeline?: GPURenderPipeline;
@@ -1266,6 +1278,7 @@ export class Water implements EnginePlugin {
     (view) => {
       for (const texture of view.foam) texture.destroy();
       view.reactive?.destroy();
+      view.surface?.destroy();
       if (view === this.drawnView) this.drawnView = undefined;
     },
   );
@@ -1613,6 +1626,16 @@ export class Water implements EnginePlugin {
    */
   get reactiveTexture(): GPUTexture | undefined {
     return this.drawnView?.reactive;
+  }
+  /**
+   * Where the water is the surface drawn (`r8unorm`, the frame's size): red 1 where the water drew a pixel and 0
+   * elsewhere, its share at a 4x MSAA edge, so a check or effect can treat the water itself and never what is drawn over
+   * it (fire, smoke) as water. `@margoengine/headless/look` `shimmerMoving` fits a local gain under it, the view-angle
+   * change of the water's reflection (KB-LOOK-TV-CREEKWATER1). Borrowed: the last drawn view's, replaced on resize;
+   * undefined before the first frame.
+   */
+  get surfaceTexture(): GPUTexture | undefined {
+    return this.drawnView?.surface;
   }
   /** Borrowed coastal state; R is water depth in meters. Undefined before simulation or after restoration. */
   get coastalDepthTexture(): GPUTexture | undefined {
@@ -2220,6 +2243,9 @@ export class Water implements EnginePlugin {
       this.reactiveMSAA?.destroy();
       this.reactiveMSAA = undefined;
       this.reactiveMSAAView = undefined;
+      this.surfaceMSAA?.destroy();
+      this.surfaceMSAA = undefined;
+      this.surfaceMSAAView = undefined;
       if (samples === 4) {
         const multisampled = () =>
           c.device.createTexture({
@@ -2232,6 +2258,8 @@ export class Water implements EnginePlugin {
         this.foamMSAAView = this.foamMSAA.createView();
         this.reactiveMSAA = multisampled();
         this.reactiveMSAAView = this.reactiveMSAA.createView();
+        this.surfaceMSAA = multisampled();
+        this.surfaceMSAAView = this.surfaceMSAA.createView();
       }
     }
     const view = (this.view = this.drawnView = this.views.get(c));
@@ -2254,6 +2282,13 @@ export class Water implements EnginePlugin {
         usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT,
       });
       view.reactiveView = view.reactive.createView();
+      view.surface?.destroy();
+      view.surface = c.device.createTexture({
+        size: [c.width, c.height],
+        format: 'r8unorm',
+        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT,
+      });
+      view.surfaceView = view.surface.createView();
       view.built = -1;
       view.current = 0;
       view.foamTime = undefined;
@@ -2340,7 +2375,7 @@ export class Water implements EnginePlugin {
         fragment: {
           module,
           entryPoint: 'fragment',
-          targets: [{ format: c.format }, { format: 'r8unorm' }, { format: 'r8unorm' }],
+          targets: [{ format: c.format }, { format: 'r8unorm' }, { format: 'r8unorm' }, { format: 'r8unorm' }],
         },
         primitive: { cullMode: 'none' },
         depthStencil: { format: depth.format, depthCompare: 'greater-equal', depthWriteEnabled: true },
@@ -2508,6 +2543,9 @@ export class Water implements EnginePlugin {
     this.reactiveAttachment.view = samples === 4 ? this.reactiveMSAAView! : view.reactiveView!;
     this.reactiveAttachment.resolveTarget = samples === 4 ? view.reactiveView : undefined;
     this.reactiveAttachment.storeOp = samples === 4 ? 'discard' : 'store';
+    this.surfaceAttachment.view = samples === 4 ? this.surfaceMSAAView! : view.surfaceView!;
+    this.surfaceAttachment.resolveTarget = samples === 4 ? view.surfaceView : undefined;
+    this.surfaceAttachment.storeOp = samples === 4 ? 'discard' : 'store';
     this.depthAttachment.view = this.surfaceView!;
     const pass = c.encoder.beginRenderPass(this.presentation);
     applyView(pass, c);
@@ -2744,6 +2782,9 @@ export class Water implements EnginePlugin {
     this.reactiveMSAA?.destroy();
     this.reactiveMSAA = undefined;
     this.reactiveMSAAView = undefined;
+    this.surfaceMSAA?.destroy();
+    this.surfaceMSAA = undefined;
+    this.surfaceMSAAView = undefined;
     this.shared?.release();
     this.shared = undefined;
     this.spray?.dispose();

@@ -85,7 +85,29 @@ export interface MovingFrames {
    * frame is motion, not shimmer, and a temporal-stability measure reprojects along the motion vectors (KB-LOOK-TV-POOLFAILS1).
    */
   reproject?: 'velocity' | 'camera';
+  /**
+   * Where water is the surface drawn in this frame (`Water.surfaceTexture`, the shot's `water-surface` AOV, 0 to 255):
+   * a pixel marked at least half is compared after a local gain, the next frame's warped mean over this frame's mean
+   * across the water pixels within {@link WATER_GAIN_RADIUS} of it. A water surface's reflection changes smoothly with
+   * the view angle (Fresnel, falling as a camera running low over a creek looks ever more steeply down at it), which
+   * is a brightness slope across the surface, not shimmer; the gain takes it as a multiplicative brightness field (M. A.
+   * Gennert and S. Negahdaripour, "Relaxing the Brightness Constancy Assumption in Computing Optical Flow", MIT AI
+   * Memo 975, 1987), while a sparkle, a flickering crest or any change finer than the window still counts. Fire and
+   * smoke over the water are not in the mask. Unset, nothing is gained (KB-LOOK-TV-CREEKWATER1).
+   */
+  waterSurface?: LookImage;
 }
+
+/**
+ * The half width in pixels of the window `shimmerMoving` fits a water pixel's gain over ({@link MovingFrames.waterSurface}):
+ * 8, a 17 x 17 window. Derived from the Fresnel gain field itself (KB-LOOK-TV-CREEKWATER1): on the timber-valley creek's
+ * mid probe (camera about 1 m over the water at 8 m/s, the steepest gain change a shot has shown) the gain's screen
+ * gradient times the pixel's luma is at most 0.37 codes a pixel for 99.9 percent of the water pixels, so over a radius of
+ * 8 a window's gain differs from its centre's by under 3 codes, half the 6-code threshold; the largest radius that holds
+ * that is taken, since a wider window absorbs less of any flicker. The guards (a sparkle, crests flickering a pixel
+ * apart, the same dimming off the water) fail at every radius from 1 to 10, so they set no tighter bound.
+ */
+export const WATER_GAIN_RADIUS = 8;
 
 function sampleLuma(y: Float32Array, width: number, height: number, x: number, v: number): number {
   const px = Math.min(width - 1, Math.max(0, x)),
@@ -157,6 +179,7 @@ export function shimmerMoving(
     distance,
     nextDistance,
     reproject = 'velocity',
+    waterSurface,
   }: MovingFrames,
   { mask, bound, threshold = 6 }: FlickerOptions & { threshold?: number } = {},
 ): LookResult {
@@ -195,6 +218,7 @@ export function shimmerMoving(
     throw rangeError('subframes is a whole number from 1 to 4096', 'headless');
   if (reproject !== 'velocity' && reproject !== 'camera')
     throw rangeError("reproject is 'velocity' or 'camera'", 'headless');
+  const wet = waterSurface ? maskBits(frame, waterSurface, 'water surface') : undefined;
   const along = reproject === 'velocity' && velocity && nextVelocity ? { velocity, nextVelocity } : undefined,
     landing = new Float64Array(2);
   const a = luma(frame),
@@ -214,7 +238,9 @@ export function shimmerMoving(
             nextDistance,
           )
         : undefined;
+  const gain = wet ? waterGain(a, b, motion, wet, width, height) : undefined;
   let count = 0,
+    gained = 0,
     off = 0,
     occluded = 0,
     animated = 0,
@@ -252,7 +278,12 @@ export function shimmerMoving(
         reprojected++;
       }
       count++;
-      if (outsideTaps(b, width, height, lx, ly, a[i], threshold)) off++;
+      let value = a[i];
+      if (gain && wet![i]) {
+        value *= gain[i];
+        gained++;
+      }
+      if (outsideTaps(b, width, height, lx, ly, value, threshold)) off++;
     }
   return result('shimmerMoving', percent(off, count), bound, {
     pixels: count,
@@ -261,7 +292,57 @@ export function shimmerMoving(
     ...(velocity || nextVelocity ? { animated } : {}),
     ...(velocity ? { blurred } : {}),
     ...(along ? { reprojected } : {}),
+    ...(gain ? { water: gained } : {}),
   });
+}
+
+/**
+ * Each water pixel's gain for {@link shimmerMoving}: over the water pixels within {@link WATER_GAIN_RADIUS} whose camera
+ * landing is in the next frame, the sum of the next frame's luma there over the sum of this frame's (1 where that sum
+ * is 0). Box sums by summed-area tables (F. C. Crow, "Summed-Area Tables for Texture Mapping", SIGGRAPH 1984).
+ */
+function waterGain(
+  a: Float32Array,
+  b: Float32Array,
+  motion: LookMotion,
+  wet: Uint8Array,
+  width: number,
+  height: number,
+): Float32Array {
+  const stride = width + 1,
+    sa = new Float64Array(stride * (height + 1)),
+    sb = new Float64Array(stride * (height + 1));
+  for (let y = 0; y < height; y++) {
+    let ra = 0,
+      rb = 0;
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x,
+        tx = x + motion.data[i * 2],
+        ty = y + motion.data[i * 2 + 1];
+      if (wet[i] && tx >= 0 && ty >= 0 && tx <= width - 1 && ty <= height - 1) {
+        ra += a[i];
+        rb += sampleLuma(b, width, height, tx, ty);
+      }
+      sa[(y + 1) * stride + x + 1] = sa[y * stride + x + 1] + ra;
+      sb[(y + 1) * stride + x + 1] = sb[y * stride + x + 1] + rb;
+    }
+  }
+  const out = new Float32Array(width * height).fill(1),
+    r = WATER_GAIN_RADIUS,
+    box = (s: Float64Array, x0: number, y0: number, x1: number, y1: number) =>
+      s[y1 * stride + x1] - s[y0 * stride + x1] - s[y1 * stride + x0] + s[y0 * stride + x0];
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x;
+      if (!wet[i]) continue;
+      const x0 = Math.max(0, x - r),
+        y0 = Math.max(0, y - r),
+        x1 = Math.min(width, x + r + 1),
+        y1 = Math.min(height, y + r + 1),
+        here = box(sa, x0, y0, x1, y1);
+      if (here > 0) out[i] = box(sb, x0, y0, x1, y1) / here;
+    }
+  return out;
 }
 
 /** How far a pixel's engine motion may change from one frame to the next for `velocityLanding`: a + r |own| pixels. */

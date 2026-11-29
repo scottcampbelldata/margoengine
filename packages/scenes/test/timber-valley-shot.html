@@ -48,18 +48,21 @@ let first=null;
 // What is drawn over the surfaces after the scene (the flames' and smoke's coverage): the reactive mask TAA read this
 // frame, or a black mask the frame's size when it read none, so T6 leaves that ground out (KB-LOOK-TV-TINTRES1).
 let blank=null;
-const over=()=>{
-  const mask=scene.parts.taa?.reactiveMask;if(mask)return mask;
+const none=()=>{
   const size=targets.texture('geometry');
   if(!blank||blank.width!==size.width||blank.height!==size.height){blank?.destroy();blank=engine.gpu.createTexture({label:'nothing drawn over',size:[size.width,size.height],format:'r8unorm',usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_SRC});}
   return blank;
 };
+const over=()=>scene.parts.taa?.reactiveMask??none();
+// Where the creek's water is the surface drawn (Water.surfaceTexture), so the moving shimmer check treats the water as
+// water and never the fire or smoke over it (KB-LOOK-TV-CREEKWATER1); black where the view has no water.
+const waterSurface=()=>scene.parts.view.water?.surfaceTexture??none();
 globalThis.timberShot={
   engine,scene,
   // `velocity` (asked for by the shot's moving.velocity): TAA's rg16float velocity and its jitter difference, the
   // engine's own motion of each pixel, so the moving shimmer check leaves out what sways or burns (KB-LOOK-TV-SHIMMER2).
   aovs:({vectors=[]}={})=>{
-    const textures={...Object.fromEntries(['geometry','depth','penumbra','subject','lit','shadow','plants'].map(n=>[n,targets.texture(n)])),...Object.fromEntries(['r','g','b'].map(c=>['albedo-'+c,surface.texture('albedo'+c.toUpperCase())])),over:over()};
+    const textures={...Object.fromEntries(['geometry','depth','penumbra','subject','lit','shadow','plants'].map(n=>[n,targets.texture(n)])),...Object.fromEntries(['r','g','b'].map(c=>['albedo-'+c,surface.texture('albedo'+c.toUpperCase())])),over:over(),'water-surface':waterSurface()};
     if(!vectors.includes('velocity'))return{device:engine.gpu,textures};
     const v=scene.parts.taa?.velocity;if(!v)throw new Error('moving.velocity needs TAA velocity from the scene, and this frame has none');
     return{device:engine.gpu,textures:{...textures,velocity:v.texture},jitter:{velocity:[v.jitter[0],v.jitter[1]]}};

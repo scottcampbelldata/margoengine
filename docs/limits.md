@@ -9467,6 +9467,12 @@ interior pixels (5 percent relative standard error), and report the check as mis
 a frame whose plants are all in the penumbra, or that holds plants of very different detail in and out of it, cannot
 be judged by it.
 
+
+T4 `shimmerMoving` fits a local brightness gain only under a water surface mask (`waterSurface`, the shot pages'
+`water-surface` AOV from `Water.surfaceTexture`), over a 17 x 17 window (`WATER_GAIN_RADIUS` 8, KB-LOOK-TV-CREEKWATER1,
+2026-11-29). Accepted: a brightness change on water that is smooth over 17 px (the Fresnel view angle) is not counted;
+a change finer than the window (sparkle, aliased crests) still is. Never applied to fire, smoke or any other surface.
+`Water.surfaceTexture` costs one r8unorm target (and its 4 sample copy with MSAA) the size of the water's view.
 ## T6 within blocks (headless/look `GROUND_BLOCK`, KB-LOOK-TV-POOLFAILS1, 2026-11-28)
 
 `bounce` and `shadowTint` compare lit and shadowed ground only inside the same block of the frame, a tenth of its

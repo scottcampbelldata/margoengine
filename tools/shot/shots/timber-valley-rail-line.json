@@ -93,7 +93,8 @@
       "albedo-b",
       "over",
       "sky",
-      "plants"
+      "plants",
+      "water-surface"
     ],
     "horizon": {
       "y": -500

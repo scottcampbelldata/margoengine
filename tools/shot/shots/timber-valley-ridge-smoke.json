@@ -109,7 +109,8 @@
       "albedo-g",
       "albedo-b",
       "over",
-      "sky"
+      "sky",
+      "water-surface"
     ],
     "horizon": {
       "y": -500

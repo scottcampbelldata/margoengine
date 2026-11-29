@@ -1382,7 +1382,12 @@ export function checkProbe(
   run('colourEdges', null, () => colourEdges(frame, { bound: b('colourEdges') }));
   run('chromaSmear', null, () => chromaSmear(frame, { bound: b('chromaSmear') }));
   run('shimmerMoving', probe.moving ? null : 'the next frame and its motion', () =>
-    shimmerMoving(frame, probe.moving!, { bound: b('shimmerMoving') }),
+    // The water-surface AOV (Water.surfaceTexture) lets the water's reflection change with the view (KB-LOOK-TV-CREEKWATER1).
+    shimmerMoving(
+      frame,
+      masks['water-surface'] ? { waterSurface: masks['water-surface'], ...probe.moving! } : probe.moving!,
+      { bound: b('shimmerMoving') },
+    ),
   );
   run('motionBlur', probe.moving ? null : 'the next frame and its motion', () =>
     motionBlur(frame, probe.moving!.motion, {
@@ -2236,6 +2241,7 @@ export {
   depthFromDistance,
   motionBlur,
   PARALLAX_STEP,
+  WATER_GAIN_RADIUS,
   type LookDistance,
   type LookMotion,
   type MovingFrames,

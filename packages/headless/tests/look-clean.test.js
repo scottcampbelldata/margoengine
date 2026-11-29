@@ -37,6 +37,7 @@ import {
   shadowTint,
   groundSample,
   shimmerMoving,
+  WATER_GAIN_RADIUS,
   PARALLAX_STEP,
   silhouette,
   silhouetteShape,
@@ -1253,6 +1254,52 @@ test('T4 shimmerMoving leaves out what moves other than the camera moves it, by 
   assert.ok(next2.value > 5, `the branch's place reads as shimmer with the next frame's velocity alone: ${next2.value}`);
   assert.equal(both.value, 0);
   assert.equal(both.detail.animated, 4 * size);
+});
+
+test('T4 shimmerMoving takes a water surface`s smooth view-angle brightness change by a local gain, and still fails sparkle, aliased crests and the same change off the water (KB-LOOK-TV-CREEKWATER1)', () => {
+  // The camera pans 2 px. Rows 24 to 47 are water whose reflection dims 12 percent by the next frame (Fresnel as the view
+  // steepens), a slope over the whole surface; rows 0 to 23 are ground that keeps its shade.
+  const size = 48,
+    shade = (x) => 120 + ((x * 7) % 50),
+    water = (y) => y >= 24,
+    frame = image(size, size, (x) => shade(x)),
+    dim = (x, y) => (water(y) ? Math.round(shade(x - 2) * 0.88) : shade(x - 2)),
+    next = image(size, size, dim),
+    surface = image(size, size, (x, y) => (water(y) ? 255 : 0)),
+    motion = { width: size, height: size, data: new Float32Array(size * size * 2) };
+  for (let i = 0; i < size * size; i++) motion.data[i * 2] = 2;
+  const plain = shimmerMoving(frame, { next, motion }),
+    gained = shimmerMoving(frame, { next, motion, waterSurface: surface });
+  assert.ok(plain.value > 20, `the dimming water reads as shimmer without the surface mask: ${plain.value}`);
+  assert.equal(gained.value, 0);
+  assert.equal(gained.detail.water, 24 * 46);
+  assert.equal(plain.detail.water, undefined);
+  // Guard 1: a sparkle on the water (one pixel in each of rows 24 to 47 flashes) still fails.
+  const sparkle = image(size, size, (x, y) => (water(y) && x === 30 ? 255 : dim(x, y)));
+  assert.ok(shimmerMoving(frame, { next: sparkle, motion, waterSurface: surface }).value > 1.5);
+  // Guard 2: aliased crests, point-sampled one-pixel stripes whose phase flips frame to frame, still fail: the window's
+  // mean holds, so each stripe pixel jumps against its gained value.
+  const crests = (phase) => (x, y) => (water(y) ? ((x + phase) % 2 ? 200 : 80) : shade(x - 2 * phase));
+  const crestFrame = image(size, size, crests(0)),
+    crestNext = image(size, size, (x, y) => (water(y) ? ((x + 1) % 2 ? 200 : 80) : shade(x - 2)));
+  assert.ok(shimmerMoving(crestFrame, { next: crestNext, motion, waterSurface: surface }).value > 20);
+  // Guard 3: the same dimming on ground the mask does not mark (fire, smoke or land) still fails.
+  const ground = image(size, size, (x) => Math.round(shade(x - 2) * 0.88));
+  assert.ok(shimmerMoving(frame, { next: ground, motion, waterSurface: surface }).value > 20);
+  assert.throws(
+    () => shimmerMoving(frame, { next, motion, waterSurface: { width: 8, height: 8, data: new Uint8Array(64) } }),
+    RangeError,
+  );
+  // checkProbe hands the probe's water-surface AOV to shimmerMoving.
+  const row = (masks) =>
+    checkProbe({ name: 'p', frame, masks, moving: { next, motion } }, { shimmerMoving: 0.5 }).find(
+      (r) => r.check === 'shimmerMoving',
+    );
+  assert.equal(row({}).pass, false);
+  const masked = row({ 'water-surface': surface });
+  assert.equal(masked.pass, true);
+  assert.equal(masked.detail.water, 24 * 46);
+  assert.equal(WATER_GAIN_RADIUS, 8);
 });
 
 test('T4 shimmerMoving counts a pixel off only outside its four reprojection taps, so a sharp edge warped between pixels is not shimmer and one-pixel shimmer still fails (KB-LOOK-TV-SHIMMER2)', () => {

@@ -813,6 +813,19 @@ motionBlur judges a mover narrower than its smear by its ramp plus the plateau i
 takes only the edge's own ramp round its crossing (KB-LOOK-TV-MBNARROW1, 2026-11-28; evidence: look-clean.test.js, a
 smeared 12 px bar at 64 px passes, sharp, half smeared and 8-copy versions fail).
 
+### Section 5 evidence: water's view-angle brightness under the moving shimmer check (water, headless look, KB-LOOK-TV-CREEKWATER1, 2026-11-29)
+
+`Water` draws a fourth colour target, `surfaceTexture` (r8unorm, 1 where the water is the surface drawn), and
+`shimmerMoving` takes it as `waterSurface` (the shot page's `water-surface` AOV): under that mask only, a pixel is
+compared after a local gain, the ratio of the landed next frame's luma to this frame's over a 17 x 17 window
+(`WATER_GAIN_RADIUS` 8, derived from the creek's Fresnel gradient on screen: the largest radius whose fit error stays
+under half the 6 code threshold for 99.9 percent of water pixels). Gennert and Negahdaripour 1987 (local brightness
+gain in image matching), Crow 1984 (summed area tables). Evidence: `packages/headless/tests/look-clean.test.js`
+(a 0.88 dimming of water under a 2 px pan passes with the mask and fails without it; injected sparkle, point-sampled
+wave crests and the same dimming off the water still fail at radius 1 to 10), `packages/water/test/near-detail.browser.mjs`
+(the mask reads 1 on water and 0 on sky, WebGPU and the WebGL2 layer). Creek mid render: 0.95 to 0.171 percent. Missing:
+the surface's own motion and distance in the velocity and depth the warp uses (far water lands 1 to 2 px off, open).
+
 ### Section 5 evidence: screen-space LOD rings in scatter (scatter, biomes, KB-BIOMES-SCREENLOD1, 2026-11-28)
 
 Scatter's cull can end each of its first two rings where a mesh's finest feature (`lodSize`) projects under

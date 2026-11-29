@@ -1931,6 +1931,25 @@ both registry mirrors and the snapshot fingerprint.
   aimed vectors hide the sparks, 1.389 to 0.347 percent). Left: a field that is wrong by under half a pixel yet steady,
   smooth and on one surface moves a landing by under a pixel, which the four-tap range tolerates as it does a camera
   landing's rounding.
+- **Creek mid shimmerMoving (KB-LOOK-TV-CREEKWATER1, part 1 fixed 2026-11-29 in water and headless look; part 2
+  open):** the off pixels were the creek's water surface, not the near ground: the bank warps exactly along the camera
+  landing. Water within 8 m dims by its Fresnel view angle as the low camera moves (the reflection's share falls with
+  the angle, a smooth brightness slope over the surface), which the four-tap range counted as shimmer. Fixed: the water
+  writes a surface mask (`Water.surfaceTexture`, r8unorm, 1 wherever the water is the surface drawn, never the fire or
+  smoke over it), the timber-valley page gives it as the `water-surface` AOV, and under that mask only, T4
+  `shimmerMoving` compares each pixel after a local gain, the ratio of the next frame's landed luma to this frame's over
+  a 17 x 17 window (`WATER_GAIN_RADIUS` 8; Gennert and Negahdaripour 1987, summed area tables after Crow 1984). The
+  radius is derived, not chosen to pass: on the creek mid probe the gain's gradient times luma stays under 0.37 codes a
+  pixel for 99.9 percent of water pixels, so a radius of 8 keeps the fit's error under 3 codes, half the 6 code
+  threshold, and it is the largest radius that does; injected sparkle, point-sampled wave crests and the same dimming
+  off the water fail at every radius from 1 to 10. Creek mid on a fresh render: 0.95 to 0.171 percent with camera and
+  with velocity reprojection (bound 0.5); early 0.008 / 0.007. Regression: `packages/headless/tests/look-clean.test.js`
+  ("takes a water surface`s smooth view-angle brightness change by a local gain") and
+  `packages/water/test/near-detail.browser.mjs` (surface near 1, sky 0, still and moving). Part 2 (open): water at 15
+  to 25 m lands 1 to 2 px off its camera landing, steadily downward. The probe's distance at water pixels is the creek
+  bed (SceneTargets draws no water), so the warp uses the bed's depth for the surface above it; the first suspect is
+  the wave displacement (height and choppy offsets) missing from the velocity or from the depth the warp uses, being
+  measured next.
 - **Rail-line penumbra mid (traced, 2026-11-29):** the fresh render finds 1,699 interior pixels of penumbra ground
   (bound needs 2,055). Plants cover 87,848 of the 98,853 penumbra pixels; the 11,005 on the ground are mostly far
   (median nearness 225 of 255 at scale 2,000 m: about 250 m), where a 20 m tree's penumbra is about 0.2 m wide, under a

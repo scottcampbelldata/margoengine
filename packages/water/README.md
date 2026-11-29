@@ -75,6 +75,22 @@ Water.attach(kernel, {size: [400, 400], segments: 256, chop: 0.75});
 TAA.attach(kernel); // keeps the moving waves sharp with the sea's reactive mask
 ```
 
+`water.surfaceTexture` marks where the water itself is the surface drawn: an `r8unorm` texture the frame's size, 1 where
+the water drew a pixel (its share at a 4x MSAA edge) and 0 elsewhere, written in the same pass as the colour, so fire or
+smoke drawn over the water later is never in it. A shot or a look check reads it to treat the water as water;
+`@margoengine/headless/look` `shimmerMoving` (`MovingFrames.waterSurface`) lets the water's reflection brighten or dim
+smoothly with the view angle under it (KB-LOOK-TV-CREEKWATER1). Borrowed, like `reactiveTexture`: the last drawn view's,
+replaced on resize, undefined before the first frame:
+
+```ts
+import {EngineKernel} from 'margoengine/core';
+import {Water} from 'margoengine/water';
+const kernel = await EngineKernel.create(document.querySelector<HTMLCanvasElement>('canvas')!, {backend: 'webgpu'});
+const water = Water.attach(kernel, {size: [400, 400], segments: 256});
+kernel.render({delta: 1 / 60});
+console.log(water.surfaceTexture?.format); // 'r8unorm' after the first frame
+```
+
 With `sceneColor`, Water traces the Snell-bent ray against opaque depth in the
 current view. The sampled color and attenuation use the same intersection.
 A ray that leaves the frame takes the last scene texel it crosses on screen;

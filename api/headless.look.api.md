@@ -298,6 +298,7 @@ export interface MovingFrames {
     distance?: LookDistance;
     nextDistance?: LookDistance;
     reproject?: 'velocity' | 'camera';
+    waterSurface?: LookImage;
 }
 
 export const PARALLAX_STEP = 1.25;
@@ -371,6 +372,8 @@ export interface SpeckleOptions extends RegionOptions {
 }
 
 export type ToneCurve = 'aces' | 'reinhard' | readonly [number, number, number, number, number, number];
+
+export const WATER_GAIN_RADIUS = 8;
 
 export interface WaterSeamOptions {
     water: LookMask;
@@ -488,7 +491,7 @@ export function shimmer(frames: readonly LookImage[], { mask, bound, threshold }
     threshold?: number;
 }): LookResult;
 
-export function shimmerMoving(frame: LookImage, { next, motion, back, velocity, nextVelocity, shutter, maxBlur, subframes, distance, nextDistance, reproject }: MovingFrames, { mask, bound, threshold }?: FlickerOptions & {
+export function shimmerMoving(frame: LookImage, { next, motion, back, velocity, nextVelocity, shutter, maxBlur, subframes, distance, nextDistance, reproject, waterSurface }: MovingFrames, { mask, bound, threshold }?: FlickerOptions & {
     threshold?: number;
 }): LookResult;
 

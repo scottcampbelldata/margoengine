@@ -983,6 +983,32 @@ const row = shimmerMoving(image(), { next: image(), motion, velocity: motion, su
 console.log(row.detail.animated, row.detail.blurred); // 0 14: nothing sways; 7 px of trail behind the trunk, each row
 ```
 
+**T4 lets a water surface's reflection change with the view** (KB-LOOK-TV-CREEKWATER1, 2026-11-29). A camera running
+1 m over a creek at 8 m/s looks ever more steeply down at the water near it, so the water's reflection (its Fresnel
+share) dims 5 to 11 percent a frame there while its pattern stays put: on the timber-valley creek that was 82,000 off
+pixels, 4.36 percent of the frame, though the dry bank beside it warped exactly. With `MovingFrames.waterSurface` (the
+water's own mask, `Water.surfaceTexture` from `@margoengine/water`, the shot's `water-surface` AOV), a pixel marked at
+least half is compared after a local gain: the next frame's warped mean over this frame's mean, across the water pixels
+within `WATER_GAIN_RADIUS` (8, a 17 x 17 window: the largest radius over which the creek's measured Fresnel gain
+field changes a window's gain by under half the 6-code threshold for 99.9 percent of its water pixels). That is a multiplicative brightness field as in Gennert and
+Negahdaripour ("Relaxing the Brightness Constancy Assumption in Computing Optical Flow", MIT AI Memo 975, 1987), so a
+smooth slope across the surface passes while a sparkle, point-sampled crests flickering a pixel apart, or the same dimming
+on ground the mask does not mark (fire or smoke over the water included) still fails. `detail.water` counts the pixels
+gained; `checkProbe` passes the probe's `water-surface` mask by itself.
+
+```js
+import { shimmerMoving } from '@margoengine/headless/look';
+
+const width = 32,
+  height = 32,
+  image = (shade) => ({ width, height, data: new Uint8Array(width * height * 4).fill(shade) }),
+  motion = { width, height, data: new Float32Array(width * height * 2) },
+  waterSurface = image(255); // all water
+const moving = { next: image(110), motion, waterSurface }; // the reflection dims 120 to 110 as the view steepens
+console.log(shimmerMoving(image(120), { next: image(110), motion }).value); // 100: read as shimmer without the mask
+console.log(shimmerMoving(image(120), moving).value, shimmerMoving(image(120), moving).detail.water); // 0 1024
+```
+
 **T8 fails a stepped trail** (KB-LOOK-TV-SUBSTEP1, 2026-11-28). A frame drawn as sharp copies, one per sub-frame, spans
 the shutter's smear but climbs in jumps between flat steps. `motionBlur` also calls an edge sharp when its ramp (the run
 between 10 and 90 percent around the edge, at least 8 pixels) climbs one way in three or more separate jumps, each over
