@@ -98,7 +98,8 @@ const BREAST = 1.37,
   TILE_ROWS = 3,
   POINTS = 2200,
   NODE_CAP = 9000,
-  // The middle level: at most MIDDLE_CARDS cards (four triangles each, both faces) and MIDDLE_TRIANGLES with its wood,
+  // The middle level: at most MIDDLE_CARDS cards and MIDDLE_TRIANGLES with its wood, a card budgeted at four triangles
+  // (it draws two since KB-PROCEDURAL-WINDING1; the budget kept the middle ring's cards as they were),
   // judged from MIDDLE_VIEWS directions (0 to 37 degrees up) at MIDDLE_CELLS pixels to a card's side, its sizes solved
   // in at most MIDDLE_PASSES passes. Its cards are at most half the near ones, and its wood at most MIDDLE_WOOD
   // triangles (the thinnest first-order limb ends go first), so a tree of many limbs keeps cards to cover its crown.
@@ -951,7 +952,11 @@ const norm = (v: [number, number, number]): [number, number, number] => {
   return [v[0] / l, v[1] / l, v[2] / l];
 };
 
-// Cards as indexed quads, both faces on the same vertices. `every` thins them, `scale` grows each card's side.
+// Cards as indexed quads, one winding a card: the one whose front faces the card's normal. Scatter draws them
+// double-sided and flips a back face's normal, so a card reads its normal from the side it faces and the flipped
+// normal from behind. Both windings on the same vertices tied on depth, and the later, flipped one won from the
+// side the normal faces, which darkened the card's lit side (KB-PROCEDURAL-WINDING1). `every` thins them, `scale`
+// grows each card's side.
 function canopyOf(cards: readonly Card[], every: number, scale: number, atlasSize: number): GeometryData {
   const p: number[] = [],
     nrm: number[] = [],
@@ -992,20 +997,10 @@ function canopyOf(cards: readonly Card[], every: number, scale: number, atlasSiz
       nrm.push(n[0], n[1], n[2]);
       uv.push(s < 0 ? u0 : u1, t ? v0 : v1);
     }
-    idx.push(
-      first,
-      first + 1,
-      first + 2,
-      first,
-      first + 2,
-      first + 3,
-      first,
-      first + 2,
-      first + 1,
-      first,
-      first + 3,
-      first + 2,
-    );
+    // (first, first + 1, first + 2) has its front along u x f, the card's face.
+    if (n[0] * face[0] + n[1] * face[1] + n[2] * face[2] >= 0)
+      idx.push(first, first + 1, first + 2, first, first + 2, first + 3);
+    else idx.push(first, first + 2, first + 1, first, first + 3, first + 2);
   }
   return geometryData(p, nrm, uv, idx);
 }

@@ -6,6 +6,44 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-11-29: a broadleaf card carried both windings on one set of vertices, and most cards showed their normal turned away (KB-PROCEDURAL-WINDING1, procedural)
+
+- **Seen:** whole-scene frames of the temperate meadow (KB-PROCEDURAL-OAKIMPOSTER1, lighting gap): near crowns full of
+  near-black cards, the far boards dark board by board.
+- **Repro:** `broadleafLevels('english-oak', { seed: 1 })`: each card of `canopy[0]` and `canopy[1]` held four
+  triangles, (0 1 2) (0 2 3) and then (0 2 1) (0 3 2), on four vertices with one normal. Biomes draws them with core's
+  double-sided `PbrMaterial`; the two windings tie on depth, the later one wins (`depthCompare` `greater-equal`) and,
+  where it is the back face, core flips its normal. On 10,644 of the oak's 14,496 card views (each triangle from both
+  sides along its face) the normal it shaded with faced away from the viewer.
+- **Cause:** `canopyOf` (packages/procedural/src/broadleaves.ts) built both faces on shared vertices, for a renderer
+  that culls back faces. With a double-sided material the second winding is a coincident triangle, not a back side.
+- **Fix:** one winding a card, the one whose front faces the card's normal; the back face's flipped normal is the
+  card's other side. Positions, normals and uvs unchanged; the indices halve: a mature oak's near ring 22,010 to
+  14,762 triangles, its middle 3,922 to 2,322 (the middle cards are the same; the budget still counts four triangles a
+  card). The near and middle ring bars pass as they stand. The far ring of that commit (the three-card imposter)
+  keeps both windings until the billboard cloud replaces it.
+- **Frames** (tele3, crown luma near 460,115 to 645,530, interior pixels in brackets): WebGPU near 48.9 (38.3) to
+  52.2 (43.1); WebGL2 layer (MARGO_COMPAT=1) 49.3 (38.5) to 52.4 (43.3). `.lane` frame files are local.
+- **Regression test:** `packages/procedural/test/broadleaves.test.js` "a card lit from either side reads its true
+  normal, one winding a card": a CPU model of the double-sided draw (depth tie, last drawn wins, back face flips);
+  every near and middle card of the oak and the alder reads its normal facing the viewer from both sides, and the same
+  cards with the other winding drawn after each triangle fail on every view.
+- **Not covered here:** `generateConiferImposter` and the old broadleaf imposter cards stand through the axis with
+  normals out from it, in the card's own plane, so neither winding is the card's front; `fir-sprays` builds both
+  windings on shared vertices too. See KB-PROCEDURAL-WINDING2.
+
+### Open 2026-11-29: conifer imposter cards and fir sprays carry both windings on shared vertices (KB-PROCEDURAL-WINDING2, procedural)
+
+- **Repro:** `generateConiferImposter` (packages/procedural/src/conifers.ts, `idx.push(a0, b0, a1, a1, b0, b1, a0, a1,
+  b0, a1, b1, b0)`) and `generateFirSprayLevels` (packages/procedural/src/fir-sprays.ts, two `indices.push` a strip
+  quad) build each quad twice, once a winding, on the same vertices.
+- **Cause:** as KB-PROCEDURAL-WINDING1: under a double-sided material the later winding wins the depth tie, so from
+  one side of each quad its normal is flipped. The conifer imposter's normals lie in the card's plane (out from the
+  axis and a little up), so no single winding is right from both sides: it needs its own design (half-cards, or a
+  baked normal per texel as the broadleaf far ring takes).
+- **Next:** fir sprays: one winding a quad by the sign of its summed vertex normals against its face, with the
+  `wrongSides` test of broadleaves.test.js. Conifer imposter: with the conifer far-ring rework.
+
 ### Fixed 2026-11-29: biomes copied the physics Wasm kernel loader, and quality duplicates went red on main (KB-DUP-WASMCOMPILE1, biomes)
 
 - **Seen:** local CI `npm run quality` (run 2026-11-29T03-00, at b14cc43c21): "quality duplicates: FAIL, 1 new or worse",

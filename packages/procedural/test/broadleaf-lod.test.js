@@ -104,7 +104,7 @@ test('the middle ring is the same for the same seed and stays under 4,000 triang
   assert.deepEqual(a.canopy[1].positions, b.canopy[1].positions);
   assert.deepEqual(a.canopy[1].uvs, b.canopy[1].uvs);
   assert.ok((a.canopy[1].indices.length + a.trunk[1].indices.length) / 3 <= 4000);
-  // About one card in five of the near ring's for a mature oak, where 800 cards bind (four triangles a card, both faces).
+  // About one card in five of the near ring's for a mature oak, where 800 cards bind (two triangles a card, one winding).
   const ratio = a.canopy[0].indices.length / a.canopy[1].indices.length;
   assert.ok(ratio > 4 && ratio < 6, `near over middle cards ${ratio}`);
 });
@@ -113,7 +113,7 @@ test('a tree of many limbs keeps its middle wood to 1,500 triangles, thinnest fi
   // Black alder seed 2 grew 2,918 triangles of first-order wood, which left its middle ring 266 cards.
   const l = broadleafLevels('black-alder', { seed: 2 }),
     wood = l.trunk[1].indices.length / 3,
-    cards = l.canopy[1].indices.length / 12;
+    cards = l.canopy[1].indices.length / 6;
   assert.ok(wood <= 1500 && wood > 1000, `middle wood ${wood} triangles`);
   assert.ok(cards >= 450, `middle cards ${cards}`);
   assert.ok((l.canopy[1].indices.length + l.trunk[1].indices.length) / 3 <= 4000);

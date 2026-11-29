@@ -1682,8 +1682,9 @@ band; of seeds 1 to 10, 7 are, and seeds 5, 6 and 9 show 0.206 to 0.217 of sky i
   (default 0, Hemery's line).
 - `generateBroadleafMesh(species, {age, height, open, detail, condition, seed, atlasSize})`: `{trunk, canopy, form,
   limbs, masses, leafArea, distanceTests, skeleton, atlas}`, standing on y = 0. `detail` 2 (near: all the wood to the
-  twigs that carry leaves and every card, about 22,000 triangles for a mature oak), 1 (middle: trunk and limbs and at
-  most half the near cards, at most 800 and 4,000 triangles with the wood: 3,922 for a mature oak; a tree of many limbs
+  twigs that carry leaves and every card, about 14,800 triangles for a mature oak), 1 (middle: trunk and limbs and at
+  most half the near cards, at most 800, each budgeted at four triangles within 4,000 with the wood though it draws
+  two: 2,322 for a mature oak; a tree of many limbs
   keeps its middle wood to 1,500 triangles by dropping the thinnest first-order limb ends, so the black alder keeps
   480 to 690 cards) or 0 (the stem). The middle
   cards are chosen by visibility: 12 low views of the near tree count the pixels each card wins, each foliage mass keeps
@@ -1692,7 +1693,8 @@ band; of seeds 1 to 10, 7 are, and seeds 5, 6 and 9 show 0.206 to 0.217 of sky i
   as much inside the near outline as the near tree does. From 24 views the middle oak stays well inside the near
   tree's own change when turned 45 degrees (seed 1: coverage 2.2 percent against 5.3, luminance 2.5 against 4.7; black
   alder seed 2: 2.8 against 3.9 and 3.0 against 5.1). `condition` `'live'` or `'bare'`. The canopy's uvs point
-  into `atlas` (draw it with an alpha cut-off of 0.5 and both faces); `skeleton` is the grown wood as nodes, parents,
+  into `atlas`; a card carries one winding, its front along its normal, so draw it double-sided with an alpha cut-off
+  of 0.5 and the back face's normal flipped, as core and scatter do (KB-PROCEDURAL-WINDING1); `skeleton` is the grown wood as nodes, parents,
   pipe-model radii and branch orders; `distanceTests` is the growth's work count. Growing takes a few hundred
   milliseconds for a mature tree.
 - `generateBroadleafImposter(mesh, {cards})`: three crossed cards (72 triangles) and an image holding the leaf atlas and,

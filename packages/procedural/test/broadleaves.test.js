@@ -206,6 +206,63 @@ test('levels: triangle budgets fall at least threefold a ring, with a bounded wo
   assert.equal(l.textures.alphaCutoff, 0.5);
 });
 
+// What a double-sided draw shows of each card from either side, along the card's own face normal: triangles on the
+// same three vertices tie on depth and the last drawn wins (depthCompare greater-equal), and a back face (clockwise on
+// screen, the geometric normal cross(b - a, c - a) pointing away) shades with its vertex normal flipped, as core does.
+// A card reads true when the normal it shades with faces the viewer from both sides. Returns the views that do not.
+function wrongSides(g) {
+  const P = g.positions,
+    N = g.normals,
+    I = g.indices,
+    tris = new Map(),
+    geo = (t) => {
+      const [a, b, c] = [I[t], I[t + 1], I[t + 2]],
+        e = [0, 1, 2].map((k) => P[b * 3 + k] - P[a * 3 + k]),
+        f = [0, 1, 2].map((k) => P[c * 3 + k] - P[a * 3 + k]);
+      return [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]];
+    },
+    dot = (u, v) => u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+  for (let t = 0; t < I.length; t += 3) {
+    const key = [I[t], I[t + 1], I[t + 2]].sort((x, y) => x - y).join();
+    tris.set(key, [...(tris.get(key) ?? []), t]);
+  }
+  let wrong = 0,
+    views = 0;
+  for (const drawn of tris.values()) {
+    const t = drawn[0],
+      g0 = geo(t),
+      n = [0, 1, 2].map((k) => (N[I[t] * 3 + k] + N[I[t + 1] * 3 + k] + N[I[t + 2] * 3 + k]) / 3),
+      last = geo(drawn[drawn.length - 1]);
+    for (const side of [1, -1]) {
+      const toViewer = g0.map((x) => x * side),
+        front = dot(last, toViewer) > 0;
+      views++;
+      if (!(dot(n, toViewer) * (front ? 1 : -1) > 0)) wrong++;
+    }
+  }
+  return { wrong, views };
+}
+
+test('a card lit from either side reads its true normal, one winding a card (KB-PROCEDURAL-WINDING1)', () => {
+  // Measured 2026-11-29 on whole-scene frames (docs/known-bugs.md): with both windings on a card's vertices the later,
+  // flipped one won, and on most cards (10,644 of 14,496 views of the oak) the normal faced away from both sides.
+  for (const sp of ['english-oak', 'black-alder']) {
+    const l = broadleafLevels(sp, { seed: 1 });
+    for (const r of [0, 1]) {
+      const g = l.canopy[r],
+        { wrong, views } = wrongSides(g);
+      assert.equal(wrong, 0, `${sp} ring ${r}: ${wrong} of ${views} views read the card's normal turned away`);
+      assert.equal(views, (g.indices.length / 3) * 2, `${sp} ring ${r}: a triangle shares its vertices with another`);
+      // The defect: the other winding drawn after each triangle, as the cards were built until then; it wins the depth
+      // tie, so every card shows its normal turned away from both sides.
+      const I = [];
+      for (let t = 0; t < g.indices.length; t += 3)
+        I.push(g.indices[t], g.indices[t + 1], g.indices[t + 2], g.indices[t], g.indices[t + 2], g.indices[t + 1]);
+      assert.equal(wrongSides({ ...g, indices: I }).wrong, views, `${sp} ring ${r}: both windings`);
+    }
+  }
+});
+
 test('every species builds, at every age, leafed and bare', () => {
   for (const sp of BROADLEAF_SPECIES_IDS)
     for (const age of ['sapling', 'pole', 'mature', 'old']) {
