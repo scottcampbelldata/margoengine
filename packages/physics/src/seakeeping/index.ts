@@ -19,6 +19,7 @@ export {
   type HullFloodedCompartment,
   type HullParams,
   type HullWake,
+  type HullWakeReaction,
   HullSolver,
   SEA_VISCOSITY,
 } from './solver.js';

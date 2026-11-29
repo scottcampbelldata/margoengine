@@ -1657,6 +1657,147 @@ test('HullSolver wake pressure returns its own wave-making resistance to the mov
   proof.diagnostic(JSON.stringify(returning));
 });
 
+test('HullSolver wake reaction takes from the hull what its rows give the wake (KB-LOADS-WAKEWORK)', async (proof) => {
+  await Physics.load({ threads: true });
+  const { RealFft2 } = await import('@margoengine/math/fft');
+  const density = 1024;
+  const mass = density * L * B * T;
+  const cells = [64, 48];
+  const cellSize = 0.25;
+  const depth = 3;
+  const frames = 60;
+  const dt = 1 / 60;
+  const fft = new RealFft2(...cells);
+  const mesh = boxMesh([L, D, B], undefined, 16);
+  const run = ({ submerged = false, heave = false } = {}) => {
+    const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, memory: worldMemory(false) });
+    using physics = new Physics(null, { arena: world.arena, fixedTimestep: dt, substeps: 1 });
+    const body = physics.addBody(null, {
+      // Let go 5 cm high when heave is free, so the hull also pumps the surface vertically.
+      position: [0, D / 2 - T + (heave ? 0.05 : 0), 0],
+      linearVelocity: [1.25, 0, 0],
+      enabledTranslations: [true, heave, false],
+      enabledRotations: [false, false, false],
+      colliders: { shape: 'box', halfExtents: [L / 2, D / 2, B / 2], mass },
+    });
+    const reaction = { cells, cellSize, depth };
+    const hull = new HullSolver(
+      'hull',
+      submerged
+        ? { minimumRadius: 0.35, submergedAdvance: [0, 0.25, 0.5], reaction }
+        : { minimumRadius: 0.35, advance: true, reaction },
+    );
+    const wake = new WakeSolver('wake', hull.wakeSourceField, hull.submergedWakeSource);
+    const sea = new SpectralSea({
+      waves: {
+        frequencies: Float64Array.of(0.5),
+        directions: Float64Array.of(0),
+        energy: Float64Array.of(0),
+        depth,
+        density,
+      },
+    });
+    world
+      .add(new RigidSolver(), { physics })
+      .add(hull, {
+        hulls: [{ row: body.row, mesh }],
+        sea,
+        radiation: false,
+        addedMass: false,
+        rollDamping: false,
+        drag: false,
+        diffraction: false,
+        drift: false,
+        greenWater: false,
+        slamming: false,
+      })
+      // A periodic wake with no sponge keeps every joule it is given.
+      .add(wake, { cells, cellSize, depth, sponge: 0, density })
+      .couple(['hull', 'wake', 'rigid'], 'staggered');
+    const waveEnergy = () => {
+      const [, potentialRegion] = wake.stateRegions();
+      const phi = fft.forward(
+        new Float64Array(world.memory.buffer, potentialRegion.byteOffset, potentialRegion.byteLength / 8),
+      );
+      const half = cells[0] / 2 + 1;
+      // The wake weighs its water with the world's gravity.
+      let sum = wake.heights().reduce((total, h) => total + Math.hypot(...world.gravity) * h * h, 0);
+      let kinetic = 0;
+      for (let z = 0; z < cells[1]; z++) {
+        const kz = (2 * Math.PI * (z < cells[1] / 2 ? z : z - cells[1])) / (cells[1] * cellSize);
+        for (let x = 0; x < half; x++) {
+          const k = Math.hypot((2 * Math.PI * x) / (cells[0] * cellSize), kz);
+          const at = 2 * (z * half + x);
+          kinetic += (x === 0 || x === cells[0] / 2 ? 1 : 2) * k * Math.tanh(k * depth) * (phi[at] ** 2 + phi[at + 1] ** 2);
+        }
+      }
+      sum += kinetic / (cells[0] * cells[1]);
+      return 0.5 * density * cellSize ** 2 * sum;
+    };
+    const published = () => {
+      const { region } = world.fields.port(BODIES_FIELD.name);
+      const at = region.byteOffset + 4 * (body.row * BODY_WORDS + 10);
+      return new Float32Array(world.memory.buffer, at, 3).slice();
+    };
+    world.advance(1);
+    const startWave = waveEnergy();
+    const startBody = 0.5 * mass * body.linearVelocity[0] ** 2;
+    let given = 0;
+    let scale = 0;
+    let defect = 0;
+    let ratio = 0;
+    let snapshot;
+    for (let frame = 2; frame <= frames; frame++) {
+      // The velocities the hull makes this step's rows from.
+      const v = published();
+      world.advance(frame);
+      const [fx, fy, fz, ...torque] = hull.wakeReaction(body.row);
+      assert.ok(fz === 0 && torque.every((value) => value === 0));
+      given -= (fx * v[0] + fy * v[1]) * dt;
+      scale += (Math.abs(fx * v[0]) + Math.abs(fy * v[1])) * dt;
+      // One symplectic Euler step: m (v'² - v²) / 2 = F v dt + F² dt² / (2 m).
+      defect += (fx * fx * dt * dt) / (2 * mass);
+      ratio = Math.max(ratio, (Math.abs(fx) * dt) / (2 * mass * Math.abs(v[0])));
+      if (frame === 15) snapshot = world.takeSnapshot();
+    }
+    const gained = waveEnergy() - startWave;
+    const lost = startBody - 0.5 * mass * body.linearVelocity[0] ** 2;
+    const hash = world.hash();
+    world.restoreSnapshot(snapshot.bytes);
+    world.advance(frames);
+    assert.equal(world.hash(), hash);
+    return { gained, given, scale, lost, defect, ratio };
+  };
+  for (const options of [{}, { submerged: true }, { heave: true }, { submerged: true, heave: true }]) {
+    const { gained, given, scale, lost, defect, ratio } = run(options);
+    assert.ok(gained > 1000, 'the hull makes a wake worth measuring');
+    // The reverse of the source: what the reaction takes at the velocities the rows used is what the wake gains.
+    // Bound: one rounding per cell of the grid sums, on the summed size of the terms.
+    const rounding = cells[0] * cells[1] * Number.EPSILON * scale;
+    assert.ok(Math.abs(gained - given) <= rounding, JSON.stringify({ gained, given, rounding }));
+    if (!options.heave) {
+      // Surge alone has no other force. The rigid step's kinetic energy differs from F v dt by F² dt² / (2 m) a
+      // step, which is at most |F| dt / (2 m |v|) of the work. The rigid columns are f32: half an ulp of v a step.
+      const single = mass * 1.25 ** 2 * frames * 2 ** -24;
+      assert.ok(Math.abs(lost - (given - defect)) <= single, JSON.stringify({ lost, given, defect, single }));
+      assert.ok(defect <= given * ratio && ratio < 0.01, JSON.stringify({ defect, ratio }));
+    }
+    proof.diagnostic(JSON.stringify({ ...options, gained, given, lost, defect }));
+  }
+  assert.throws(
+    () =>
+      new HullSolver('hull', {
+        pointAdvance: finiteQuayPointSource('hull.advancingPoints'),
+        reaction: { cells, cellSize, depth },
+      }),
+    { code: 'state', message: /not pointAdvance.*errors#ship-seakeeping/ },
+  );
+  assert.throws(() => new HullSolver('hull', { advance: true, reaction: { cells: [63, 48], cellSize } }), {
+    code: 'state',
+    message: /You must pass the receiving WakeSolver's cells, cellSize, centre and depth.*errors#ship-seakeeping/,
+  });
+});
+
 /** A box hull of `size` alone in still water of `density`, its body of `massProperties`, let go at `position` and `rotation`. */
 function released(size, massProperties, position, rotation, options = {}, density = SEA_WATER) {
   const physics = new Physics(null, { fixedTimestep: 1 / 60, gravity: [0, -GRAVITY, 0] }),

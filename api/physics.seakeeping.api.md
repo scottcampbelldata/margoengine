@@ -306,6 +306,7 @@ export class HullSolver implements Solver<HullParams> {
     describe(): SolverDescription;
     init(host: SolverHost, params: HullParams): void;
     step(context: StepContext, dt: number): void;
+    wakeReaction(row: number): readonly [number, number, number, number, number, number];
     exportPorts(tick: number): readonly Port[];
     importPorts(_tick: number): void;
     floodedCompartments(row: number): readonly HullFloodedCompartment[] | undefined;
@@ -319,6 +320,14 @@ export interface HullWake {
     readonly advance?: boolean;
     readonly submergedAdvance?: readonly number[];
     readonly pointAdvance?: FieldDescriptor;
+    readonly reaction?: HullWakeReaction;
+}
+
+export interface HullWakeReaction {
+    readonly cells: readonly [number, number];
+    readonly cellSize: number;
+    readonly centre?: readonly [number, number];
+    readonly depth?: number;
 }
 
 export interface LateralSection {

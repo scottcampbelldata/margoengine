@@ -35,7 +35,7 @@ import {
   GIRDER_SEAM_WORDS,
 } from '../crush/port.js';
 import { entryCavityRows, ENTRY_CAVITY_WORDS, isEntryCavityField } from '../entry/cavity-port.js';
-import { WAKE_SOURCE_LAYOUT, WAKE_SOURCE_WORDS } from '../sea/wake.js';
+import { WAKE_HEIGHT_FIELD, WAKE_LAYOUT, WAKE_SOURCE_LAYOUT, WAKE_SOURCE_WORDS } from '../sea/wake.js';
 import {
   SUBMERGED_WAKE_LAYOUT,
   SUBMERGED_WAKE_MAX_ROWS,
@@ -81,6 +81,7 @@ import { HullStepJournal } from './step-journal.js';
 import { submergedWakeNodes, type SubmergedWakeNode } from './submerged-wake.js';
 import { type ForwardRoll, forwardRollOf } from './viscous.js';
 import type { WakeAdvancePoints } from './wake-advance-points.js';
+import { WakeReactionGrid } from './wake-reaction.js';
 import {
   interceptedBreadth,
   type ReflectingWaterline,
@@ -119,6 +120,7 @@ import {
 
 import type { Hull, HullWake, HullDeckSurface, HullFloodedCompartment, HullParams } from './hull-params.js';
 export type { Hull, HullWake, HullDeckSurface, HullFloodedCompartment, HullParams } from './hull-params.js';
+export type { HullWakeReaction } from './wake-reaction.js';
 
 /** Sea water's kinematic viscosity at 15 degrees C, m^2/s (ITTC 7.5-02-01-03, 2011). */
 export const SEA_VISCOSITY = 1.19e-6;
@@ -265,6 +267,12 @@ export class HullSolver implements Solver<HullParams> {
   >();
   private readonly wakeRadius: number | null;
   private readonly wakeAdvance: boolean;
+  private readonly wakeReactionGrid?: WakeReactionGrid;
+  /** What each wet hull's rows were made from this step, for the reaction pass. */
+  private readonly wakeStaged: Parameters<HullSolver['displaceWake']>[] = [];
+  private wakeUnitRows = new Float64Array(0);
+  private wakeUnitSubmerged?: Float64Array;
+  private wakeReactions = new Float64Array(0);
   private wakeOffsets: number[] = [];
   private wakeWaterplanes: Hull['wakeWaterplane'][] = [];
 
@@ -308,6 +316,14 @@ export class HullSolver implements Solver<HullParams> {
         }),
         depths: wakeDepths(wake.submergedAdvance),
       });
+    }
+    if (wake?.reaction !== undefined) {
+      if (wake.pointAdvance !== undefined)
+        throw hullError(
+          'state',
+          'The wake reaction pairs with a WakeSolver. You must use advance or submergedAdvance with it, not pointAdvance.',
+        );
+      this.wakeReactionGrid = new WakeReactionGrid(wake.reaction, this.submergedWakeSource?.depths);
     }
     if (crushDamage && (crushDamage.kind !== 'surfaceSampleSet' || crushDamage.quantity !== CRUSH_DAMAGE_QUANTITY))
       throw hullError('state', 'Pass CrushSolver.damageField to link structural seal damage to a hull.');
@@ -403,6 +419,7 @@ export class HullSolver implements Solver<HullParams> {
         { field: MANOEUVRING_CLAIMS_FIELD, access: 'read', optional: true },
         { field: HULL_BREACHES_FIELD, access: 'write' },
         ...(this.wakeRadius !== null ? [{ field: this.wakeSourceField, access: 'write' as const }] : []),
+        ...(this.wakeReactionGrid ? [{ field: WAKE_HEIGHT_FIELD, access: 'read' as const }] : []),
         ...(this.submergedWakeSource ? [{ field: this.submergedWakeSource.field, access: 'write' as const }] : []),
         ...(this.pointWakeSource ? [{ field: this.pointWakeSource, access: 'write' as const }] : []),
         ...(this.crushDamage ? [{ field: this.crushDamage, access: 'read' as const }] : []),
@@ -616,6 +633,8 @@ export class HullSolver implements Solver<HullParams> {
       if (bytes > 0xffffffff)
         throw hullError('state', 'Reduce the number of hulls or bake fewer waterplane rows to fit in the wake field.');
       this.wakeSources = host.allocate('wakeSources', bytes, 'f64', WAKE_SOURCE_LAYOUT);
+      this.wakeUnitRows = new Float64Array(rows * WAKE_SOURCE_WORDS);
+      this.wakeReactions = new Float64Array(capacity * 6);
     }
     this.wakePointGeometry = [];
     if (this.pointWakeSource) {
@@ -945,6 +964,7 @@ export class HullSolver implements Solver<HullParams> {
       ? new Float64Array(host.memory.buffer, this.wakeSources.byteOffset, this.wakeSources.byteLength / 8)
       : null;
     wake?.fill(0);
+    this.wakeStaged.length = 0;
     const submergedWake = this.submergedWakeSources
       ? (regionWords(host.memory, this.submergedWakeSources) as Float64Array)
       : undefined;
@@ -1120,8 +1140,8 @@ export class HullSolver implements Solver<HullParams> {
           ? this.throughWaterSpeed(v, turned, centre, t)
           : 0;
       const speed = course ? (course.speed ?? throughWater) : 0;
-      if (wetWake)
-        this.displaceWake(
+      if (wetWake) {
+        const staged: Parameters<HullSolver['displaceWake']> = [
           hull,
           index,
           1 / bodies[at + 16]!,
@@ -1133,7 +1153,10 @@ export class HullSolver implements Solver<HullParams> {
           dt,
           wake,
           submergedWake,
-        );
+        ];
+        this.displaceWake(...staged);
+        if (this.wakeReactionGrid) this.wakeStaged.push(staged);
+      }
       if (reflecting)
         this.reflectShortWaves(hull, 1 / bodies[at + 16]!, turned, t, course?.speed ?? throughWater, loads);
       if (this.radiation)
@@ -1182,6 +1205,80 @@ export class HullSolver implements Solver<HullParams> {
         );
       for (let k = 0; k < 6; k++) out[w + k]! += held[k]!;
     }
+    if (wake && this.wakeReactionGrid)
+      this.reactToWake(this.wakeReactionGrid, host, context, dt, wake, submergedWake, out);
+  }
+
+  /**
+   * Adds the wake's push on each hull as the reverse of the rows it just wrote (wake-reaction.ts): for each velocity
+   * the rows are linear in, the rows of a unit of it give the impulse. Through the water and heave here.
+   */
+  private reactToWake(
+    grid: WakeReactionGrid,
+    host: SolverHost,
+    context: StepContext,
+    dt: number,
+    rows: Float64Array,
+    submergedRows: Float64Array | undefined,
+    out: Float64Array,
+  ): void {
+    const staged = this.wakeStaged.splice(0);
+    this.wakeReactions.fill(0);
+    if (staged.length === 0) return;
+    const port = context.inputs.get(WAKE_HEIGHT_FIELD.name);
+    if (
+      !port ||
+      port.tick !== context.tick - 1 ||
+      port.region.type !== 'f64' ||
+      port.region.layout !== WAKE_LAYOUT ||
+      port.region.byteLength !== 8 * grid.cells ||
+      context.cell.some((value, i) => value !== port.cell[i])
+    )
+      throw hullError(
+        'state',
+        'The wake reaction found no matching wake height. You must add a WakeSolver on the reaction grid in the same cell and couple hull, wake and rigid in that order at 60 Hz.',
+      );
+    grid.begin(regionWords(port.region.memory ?? host.memory, port.region) as Float64Array, rows, submergedRows);
+    // The wake weighs its water with the world's gravity, so the reaction does too (the hull's own may differ).
+    const scale = hypot(...host.gravity) * (this.sea!.density ?? SEA_WATER);
+    const unit = this.wakeUnitRows;
+    if (submergedRows && this.wakeUnitSubmerged?.length !== submergedRows.length)
+      this.wakeUnitSubmerged = new Float64Array(submergedRows.length);
+    const unitSubmerged = submergedRows && this.wakeUnitSubmerged;
+    const still = [0, 0, 0];
+    for (const [hull, index, mass, pose, centre] of staged) {
+      const impulse = (heave: number, throughWater: number): number => {
+        unit.fill(0);
+        unitSubmerged?.fill(0);
+        this.displaceWake(hull, index, mass, pose, centre, heave, still, throughWater, dt, unit, unitSubmerged);
+        return grid.impulse(unit, unitSubmerged, scale);
+      };
+      const forward = rotate(pose.rotation, [1, 0, 0]);
+      const horizontal = hypot(forward[0], forward[2]);
+      const along = horizontal > 0 ? impulse(0, 1) / (horizontal * dt) : 0;
+      const force = [along * forward[0], impulse(1, 0) / dt, along * forward[2]];
+      if (!force.every((value) => Number.isFinite(Math.fround(value))))
+        throw hullError(
+          'failed',
+          'The wake reaction exceeds the rigid columns. You must reduce the hull speed or the wake height.',
+        );
+      const w = hull.row * FORCE_WORDS;
+      for (let k = 0; k < 3; k++) {
+        out[w + k]! += force[k]!;
+        this.wakeReactions[hull.row * 6 + k] = force[k]!;
+      }
+    }
+  }
+
+  /**
+   * The wake reaction added to rigid row `row` in the last step: force, N, then torque, N m. Zeros when the reaction
+   * is off, the hull was dry or nothing has stepped since a restore.
+   */
+  wakeReaction(row: number): readonly [number, number, number, number, number, number] {
+    const at = row * 6;
+    if (!Number.isSafeInteger(row) || row < 0 || at + 6 > this.wakeReactions.length)
+      throw hullError('state', `There is no rigid row ${row} with a wake. You must pass a hull's body row.`);
+    return Array.from(this.wakeReactions.subarray(at, at + 6)) as [number, number, number, number, number, number];
   }
 
   /** Add the mean longitudinal pressure of reflected short waves using the reference waterline. */

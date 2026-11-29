@@ -20684,6 +20684,22 @@ Margo's own: the sections cut across each of the two horizontal principal axes o
 43 and eq. 46 for a section with no bilge radius; the moment held at the end-of-step rate with its coefficient frozen;
 the scaling by the wet share; the flume's two-dimensional wave share given back in the test as a computed linear moment.
 
+## SEA-12 hull wake reaction (`HullSolver` wake option `reaction`, KB-LOADS-WAKEWORK, 2026-11-29)
+
+Margo's own design from these public sources; no engine's or library's source was read. The reaction is the
+transpose, on the wake's grid, of the operators that put the hull's source rows into the wake, so that the work
+on the hull equals the energy the rows give the wake.
+
+- M. D. Haskind, *The exciting forces and wetting of ships in waves* (1957; David Taylor Model Basin Translation
+  307, 1962), and J. N. Newman, *The exciting forces on fixed bodies in waves*, Journal of Ship Research 6 (3)
+  (1962) 10-17 (both cited in full in the next section): the force a wave puts on a body follows from the wave
+  the body makes.
+- J. N. Newman, *Marine Hydrodynamics* (MIT Press, 1977), chapter 6,
+  <https://doi.org/10.7551/mitpress/4443.001.0001>: the energy radiated by a moving body equals the work done on
+  the fluid at its surface, and the dynamic pressure of a wave falls with depth as cosh(k(y + D)) / cosh(kD).
+- E. O. Tuck, D. C. Scullen and L. Lazauskas, *Ship-wave patterns in the spirit of Michell* (2000), Eq. 4: the
+  depth factor of a submerged source, which `ProjectedWakeSource` applies and the reaction applies in reverse.
+
 ## SEA-12 two floating bodies through the wake (`bodyWakes`, `wakeSourceDepth`, KB-LOADS-OWNWAKE1, 2026-11-28)
 
 Margo's own design from these public sources; no engine's or library's source was read. Taken from the literature

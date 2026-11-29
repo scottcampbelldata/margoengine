@@ -11946,6 +11946,20 @@ Legacy eased terrain effects, calibrated field runout and additional native part
 
 The optional seakeeping entry is 24,518 B gzip with a 25,254 B ceiling. Core and Stage gain zero bytes.
 
+### Hull wake reaction (SEA-12, SEA-04)
+
+`HullSolver`'s wake option `reaction` returns the wake's push as the exact reverse of the hull's own source rows. At
+  the velocities the rows were made from, the reaction takes from the hull what the rows give the wake, to rounding
+  (5e-12 J of 1,689 J in `coupling/seakeeping.test.js`). The rigid step then differs from that work by
+  F² dt² / (2 m) a step, 0.45% of the work in the test, because the force is taken at the start of the step. The
+  matched couplings below solve the midpoint and close it exactly. The reaction covers forward motion through the
+  water and heave; roll and pitch are being added (KB-LOADS-WAKEWORK). It is off by default: the default sea patch
+  also carries sway and yaw pressure and the waves of other sources, which the reaction does not. With the reaction
+  on, leave the wake out of the sea's `patches`. It reads the default `wakeHeight` field of one periodic
+  `WakeSolver` on the same grid, cell and 60 Hz clock, and uses the world's gravity as the wake does. It does not
+  pair with `pointAdvance` or a `FiniteQuayWake`. Each step costs one stamping of the rows per hull velocity, plus
+  one inverse transform each when `submergedAdvance` is set.
+
 ### Matched hull wake work (SEA-12)
 
 `SurgeWakeCoupling` adds the projected wake reaction to a free hull with only one horizontal translation

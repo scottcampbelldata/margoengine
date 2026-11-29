@@ -4722,6 +4722,55 @@ world.advance(15);
 console.log(wake.sample(2.5, 0).height);
 ```
 
+A sea patch returns the wake as plain hydrostatic pressure from the surface height, at full strength down the whole
+draft. Short waves weaken with depth, so on that path a free hull is charged more than its wake receives. To make
+the two match, give the wake option a `reaction` with the receiving wake's grid (`cells`, `cellSize`, `centre`,
+`depth`, as in its `WakeParams`) and leave that wake out of the sea's `patches`. The hull then takes the wake's push
+as the exact reverse of its own source rows: at the velocities the rows were made from, the hull loses what the wake
+gains, to rounding. It covers forward motion through the water and heave. `hull.wakeReaction(row)` returns the last
+step's force and torque. The default stays the sea patch, which also carries sway, yaw and the waves of other
+sources. The reaction uses the world's gravity, as the wake does; give the sea and the wake the same density.
+
+```ts
+import {Physics} from 'margoengine/physics';
+import {HullSolver, SEA_WATER} from 'margoengine/physics/seakeeping';
+import {SpectralSea, WakeSolver} from 'margoengine/physics/sea';
+import {PhysicsWorld, RigidSolver} from 'margoengine/physics/world';
+
+await Physics.load();
+using physics = new Physics(null, {fixedTimestep: 1 / 60});
+const body = physics.addBody(null, {
+  linearVelocity: [1, 0, 0],
+  colliders: {shape: 'box', halfExtents: [2, 0.25, 0.35], mass: SEA_WATER * 0.7},
+});
+const mesh = {
+  vertices: new Float64Array([
+    -2, -0.25, -0.35, 2, -0.25, -0.35, 2, 0.25, -0.35, -2, 0.25, -0.35,
+    -2, -0.25, 0.35, 2, -0.25, 0.35, 2, 0.25, 0.35, -2, 0.25, 0.35,
+  ]),
+  indices: new Uint32Array([
+    0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4,
+    2, 3, 7, 2, 7, 6, 1, 2, 6, 1, 6, 5, 0, 4, 7, 0, 7, 3,
+  ]),
+};
+const grid = {cells: [48, 32] as const, cellSize: 0.25, depth: 3};
+const hull = new HullSolver('hull', {minimumRadius: 0.35, advance: true, reaction: grid});
+const wake = new WakeSolver('wake', hull.wakeSourceField);
+const sea = new SpectralSea({
+  waves: {
+    frequencies: Float64Array.of(0.5), directions: Float64Array.of(0), energy: Float64Array.of(0),
+    depth: 3, density: SEA_WATER,
+  },
+});
+const world = new PhysicsWorld({rate: {num: 60, den: 1}})
+  .add(new RigidSolver(), {physics})
+  .add(hull, {hulls: [{row: body.row, mesh}], sea})
+  .add(wake, {...grid, sponge: 4, density: SEA_WATER})
+  .couple(['hull', 'wake', 'rigid'], 'staggered');
+world.advance(15);
+console.log(hull.wakeReaction(body.row)[0]);
+```
+
 ### Into the water and out of it (`EntrySolver`, `@margoengine/physics/entry`)
 
 `EntrySolver` is SEA-14: bodies striking the water, going under, breaking out and falling back, a cannonball, a diver, a

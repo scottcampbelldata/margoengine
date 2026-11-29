@@ -10,6 +10,7 @@ import type { Compartment, Opening } from './flooding.js';
 import type { HullPanelResponse } from './panels.js';
 import type { HullSlammingTable } from './slamming-table.js';
 import type { WakeAdvancePoints } from './wake-advance-points.js';
+import type { HullWakeReaction } from './wake-reaction.js';
 import type { WakeWaterplane } from './wake-waterplane.js';
 import type { HullMesh, SeaQuery, Vec3 } from './wetted.js';
 
@@ -61,6 +62,13 @@ export interface HullWake {
   readonly submergedAdvance?: readonly number[];
   /** Publish the baked advancing points to a finiteQuayPointSource descriptor. Use one advancing source mode. */
   readonly pointAdvance?: FieldDescriptor;
+  /**
+   * Return the wake's push on the hull as the exact reverse of these sources, so the hull loses what the wake gains.
+   * Pass the receiving WakeSolver's grid, and leave that wake out of the sea's `patches` (its pressure would count
+   * twice). Covers the velocities the rows are made from: through the water and heave. Default off: the wake pushes
+   * only through the sea's surface height.
+   */
+  readonly reaction?: HullWakeReaction;
 }
 
 /** A hull's most recently accepted green-water surface in the body frame, x fastest. */

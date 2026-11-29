@@ -4876,6 +4876,13 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   source. The prescribed work meter and the optional `SurgeWakeCoupling` and `FreeHullWakeCoupling` match
   the kick on their supported guides. The ordinary hull solver's return pressure for arbitrary motion and
   original-shot verification remain open.
+- **Part fixed 2026-11-29 (P11):** `HullSolver`'s wake option `reaction` returns the force through the wake's own
+  source operators, the exact reverse of the rows, for forward motion and heave. In
+  `packages/physics/tests/coupling/seakeeping.test.js` ("HullSolver wake reaction takes from the hull what its
+  rows give the wake") the wake gains 1,688.970 J and the reaction takes 1,688.970 J (5e-12 J apart) with the
+  surface source, and 1,252.291 J both ways with the depth-banded source. Still open: the roll and pitch torques,
+  and the default path (a sea patch), which keeps the old pressure because it also carries sway, yaw and other
+  sources' waves ([limits](limits.md#hull-wake-reaction-sea-12-sea-04)).
 
 ### Fixed 2026-11-27: reindexing hull triangles reversed wet section segments (KB-LOADS-STRIPWINDING)
 
