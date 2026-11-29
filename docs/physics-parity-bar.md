@@ -206,15 +206,21 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
   `jointFrames` debug view (frame axes, limit arcs and bars, cone rims) are in the physics README "Joints and motors";
   example page `examples/physics-joints.html` (hinged door, motorised arm, chain). Tests:
   `packages/physics/tests/joint-axes.test.js`. Speed against the rival's demo waits for the quiet speed phase.
-- **Score (2026-11-29, Claude laptop, under the rules of 2026-11-28): not DONE, 3 of 8** (points 3, 6 and 8). Point 6
+- **Score (2026-11-29, Claude laptop, under the rules of 2026-11-28): not DONE, 4 of 8** (points 3, 4, 6 and 8). Point 4
+  met 2026-11-29 under the rule of 2026-11-28 (the neighbours on main today): the joint side of LIFE-07's "actuator force
+  and load" is a capped motor torque in and the joint's load and speed out each step, with the angular and linear
+  momentum of the two bodies held at zero, each body gaining the torque impulse, and a DC motor's torque-speed line closed
+  through the joint on its own discrete solution (`tests/coupling/joint-actuator.test.js`). LIFE-07 on main has no
+  actuator of its own on a joint (the projector holds no bodies; the machinery rigs drive their input as a servo,
+  PA-80), so its builder plugs into this hand-off. Point 6
   met 2026-11-29: one joint solve per awake joint a step, linear in the joints, 64 islands for 64 chains, a multibody
   alike, nothing while asleep, and contact rows outnumbering joint rows in a jointed pile, so no SIMD joint rows
   (`joint-work.test.js`, docs/limits.md "Joint work counts"). Point 3 met
   2026-11-29: a limit can be taken away again (`clearLimits`, `clearAxisLimits`), a motor on a spring's distance sets
   the spring anew or makes it a winch, and the debug view draws a generic joint's shared (`coupled`) limit as its circle
   or swing rim (`joint.coupled` reads it; `joint-axes.test.js`). Open: 1 (a ball joint's three-turn limits are exact
-  only for small other turns; the two tiers are not behind one option), 2 (closed forms only, no measured data), 4 (no
-  LIFE-07 coupling test), 5 (no extremes sweep), 7 (no placed events or target tracks).
+  only for small other turns; the two tiers are not behind one option), 2 (closed forms only, no measured data), 5 (no
+  extremes sweep), 7 (no placed events or target tracks).
 
 ### P4. DYN-07 Character controller and ragdoll
 
