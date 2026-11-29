@@ -976,6 +976,22 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   only on the BiDi Firefox route). The editor-pass check passed in Firefox with the swap on lane D's build; the other
   fill-using suites are rerun with the KB5076 chunk follow-up.
 
+### Fixed 2026-11-29: terrain's test:gpu ran 39 browser checks in one step, past its 10 minute limit on Firefox (KB-FF-TERRAINSTEP1, terrain; found by KB5076)
+
+- **Repro:** native Firefox 161.0, `terrain/test:gpu`: about 16 minutes in the chunk run, against the runner's
+  10 minute step limit. Timed one check at a time (dev PC, GPU at 100 % with other lanes): 1,628 s in all; origin
+  168 s, planet 139 s, wet-ground 128 s, displace 118 s, ground-change 118 s, planet-recipes 117 s, sky-ambient 98 s,
+  far 93 s, relief-lighting 91 s, the other 30 checks 6 to 62 s each. Three of the times include a 30 s close that ran
+  out of budget (KB-FF-ORPHAN1 found the Firefoxes left running then).
+- **Cause:** one script held every check, so the step's time was the sum of 39 browser starts and checks. No single
+  check is near the limit.
+- **Fix:** packages/terrain/package.json splits the same 39 checks, in the same order, into five steps by topic:
+  `test:gpu` (surface, materials, streaming and sculpt, 18 checks, about 340 s of the times above),
+  `test:gpu:displace` (8, about 218 s), `test:gpu:planet` (5, about 471 s), `test:gpu:ground` (5, about 366 s) and
+  `test:gpu:relief` (3, about 235 s). Every check still runs, with the 10 minute limit unchanged.
+- **Regression:** the runner's coverage guard (scripts/gpu-package-tests.mjs: every browser test file is reached by a
+  package GPU script) holds the 39 files; the steps rerun on native Firefox after the chunk run (KB5076).
+
 ### Fixed 2026-11-29: a Firefox suite killed at its time limit left Firefox running for the rest of the day (KB-FF-ORPHAN1, scripts; found by KB5076)
 
 - **Repro:** `MARGO_BROWSER=firefox-native`, a suite that opens a page and hangs, under
