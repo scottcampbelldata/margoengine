@@ -11,8 +11,8 @@ await Physics.load();
 const G = 9.81;
 
 /** A 1.8 x 0.6 x 4 m box car scaled by `s`, of `mass` kg, on a floor tilted `slope` degrees about x. */
-function scene({ s = 1, mass = 1200, wheel = {}, slope = 0, tyre = false, canSleep = false } = {}) {
-  const physics = new Physics(null),
+function scene({ s = 1, mass = 1200, wheel = {}, slope = 0, tyre = false, canSleep = false, hz = 60 } = {}) {
+  const physics = new Physics(null, { fixedTimestep: 1 / hz }),
     a = (slope * Math.PI) / 180,
     tilt = [Math.sin(a / 2), 0, 0, Math.cos(a / 2)];
   physics.addBody(null, {
@@ -43,6 +43,27 @@ function heights(world, n, input = {}) {
     out.push(p[1]);
   }
   return out;
+}
+/**
+ * The scene of `options` at 60 Hz, or, when its suspension rings faster than a 60 Hz step can follow, the refusal checked (a
+ * coded error naming the step that carries it) and the scene again at that step: the requested rates are never softened.
+ */
+function carried(options) {
+  const world = scene(options);
+  try {
+    world.physics.step();
+    return { world, hz: 60 };
+  } catch (error) {
+    assert.equal(error.name, 'MargoError');
+    assert.equal(error.code, 'unsupported');
+    const named = /fixedTimestep <= ([0-9.e+-]+) s.*by <= [0-9.e+-]+ .*errors#vehicles/.exec(error.message);
+    assert.ok(named, error.message);
+    world.physics.dispose();
+    const hz = Math.ceil(1 / Number(named[1]));
+    const again = scene({ ...options, hz });
+    again.physics.step();
+    return { world: again, hz };
+  }
 }
 const spread = (values) => Math.max(...values) - Math.min(...values);
 const upright = (chassis) => {
@@ -92,26 +113,30 @@ test('a car of 10 g or 1,000 t rests at the same height, its suspension set per 
   }
 });
 
-test('a car from 2 cm to 200 m long settles and stays settled: no NaN, its motion never grows', () => {
+test('a car from 2 cm to 200 m long settles and stays settled on its springs: no NaN, its motion never grows', () => {
+  const refused = [];
   for (const s of [0.005, 0.01, 0.03, 0.1, 1, 10, 50]) {
-    const world = scene({ s }),
-      first = heights(world, 600),
-      settled = heights(world, 600),
-      later = heights(world, 600);
+    const { world, hz } = carried({ s }),
+      n = 10 * hz,
+      first = heights(world, n),
+      settled = heights(world, n),
+      later = heights(world, n);
+    if (hz > 60) refused.push(s);
     // A mode that gains energy grows from one window to the next; a settled one does not, past f32 rounding of the pose (2^-23
     // of the height, doubled for a spread).
     const noise = 2 * 2 ** -23 * 0.8 * s;
     assert.ok(spread(later) <= spread(settled) + noise, `scale ${s}: ${spread(settled)} then ${spread(later)} m`);
     assert.ok(spread(later) <= spread(first) + noise, `scale ${s}: ${spread(first)} then ${spread(later)} m`);
     assert.ok(upright(world.chassis) > 0.9999, `scale ${s} stays upright`);
-    // On its springs, its body's bottom (0.3 s below its centre) clear of the floor, from a 12 cm car up; a smaller one's springs
-    // are softened to what a 60 Hz step carries, and it rests on its body (docs/limits.md, "Vehicle extremes").
-    if (s >= 0.03) assert.ok(later.at(-1) > 0.3 * s, `scale ${s} rides at ${later.at(-1) / s} of its size`);
+    // On its springs, its body's bottom (0.3 s below its centre) clear of the floor, at every size: a car too small for a 60 Hz
+    // step is refused there and rides at the step the refusal names (docs/limits.md, "Vehicle extremes").
+    assert.ok(later.at(-1) > 0.3 * s, `scale ${s} rides at ${later.at(-1) / s} of its size`);
     world.physics.dispose();
   }
+  assert.ok(refused.includes(0.005) && !refused.includes(1), `refused at 60 Hz: ${refused}`);
 });
 
-test('springs from 0 to 100,000 per kilogram and dampers from 0 to 1,000 hold: the step softens what it cannot carry', () => {
+test('springs from 0 to 100,000 per kilogram and dampers from 0 to 1,000 hold at their rates, at the step the refusal names', () => {
   for (const wheel of [
     { suspensionStiffness: 0 },
     { suspensionStiffness: 300 },
@@ -121,9 +146,9 @@ test('springs from 0 to 100,000 per kilogram and dampers from 0 to 1,000 hold: t
     { suspensionCompression: 1000, suspensionRelaxation: 1000 },
     { suspensionStiffness: 1e5, suspensionCompression: 1000, suspensionRelaxation: 1000 },
   ]) {
-    const world = scene({ wheel }),
-      settled = heights(world, 900).slice(300),
-      later = heights(world, 600);
+    const { world, hz } = carried({ wheel }),
+      settled = heights(world, 15 * hz).slice(5 * hz),
+      later = heights(world, 10 * hz);
     const label = JSON.stringify(wheel);
     assert.ok(spread(later) <= spread(settled) + 1e-6, `${label}: ${spread(settled)} then ${spread(later)} m`);
     // Undamped springs keep the rock the drop gave them, a few degrees, neither growing nor dying; damped ones settle level.

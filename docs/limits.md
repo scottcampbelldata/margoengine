@@ -10095,20 +10095,26 @@ body every step and the deck's waking would not reach a raycast wheel. Brake and
 
 ## Vehicle extremes (DYN-04 point 5, own solver)
 
-`packages/physics/tests/vehicle-extremes.test.js` holds a vehicle at the edges of this range at 60 Hz: chassis masses of
+`packages/physics/tests/vehicle-extremes.test.js` holds a vehicle at the edges of this range (at 60 Hz, or at the step a
+refusal names): chassis masses of
 10 g to 1,000 t (the suspension is set per kilogram, so a car rests at the same height to 1e-6 m whatever its mass), cars
 of 2 cm to 200 m long (`Vehicle.car` sets each spring's travel to its rest length, so a big car keeps its springs),
 spring stiffness of 0 to 100,000 per kilogram, dampers of 0 to 1,000, braking from 400 m/s with and without a tyre
 model, slopes to 80 degrees and ten-minute runs. Nothing goes NaN, no motion grows from one window to the next, and
 braking never adds kinetic energy beyond what the springs trade with the bounce in a step.
 
-- **Springs the step cannot carry are softened.** The springs push once a step, so a mode of stiffness K and damping C
-  a kilogram is stable only while K dt^2 + 2 C dt <= 4. The vehicle bounds its fastest mode by Gershgorin's circles of
-  the chassis's stiffness and damping matrices and holds it to 3 (`Vehicle.springLimit`): the springs keep two thirds
-  of that at the most and the dampers the rest. The share depends on the layout, the step and the mass alone, so it does
-  not change while the car drives. Below a car of about 12 cm at 60 Hz, `Vehicle.car`'s springs are softened so far
-  that it rests on its body; step at a smaller timestep for a smaller car. The bound is for level ground: a slope
-  stiffens a spring along its normal by 1 / cos^2, which the margin up to 4 takes to 30 degrees for a car at the limit.
+- **Springs the step cannot carry are refused, never softened.** The springs push once a world step, so a mode of
+  stiffness K and damping C a kilogram is stable only while K dt^2 + 2 C dt <= 4. The vehicle bounds its fastest mode by
+  Gershgorin's circles of the chassis's stiffness and damping matrices, and above 3 (`Vehicle.springLimit`) its first
+  step throws a MargoError (code `unsupported`, errors#vehicles) that names the largest `fixedTimestep` carrying the
+  requested rates and the share of every spring, damper and anti-roll bar this step carries (both rounded down). The
+  rates are never changed: a silent softening would change the car's ride without telling anyone. The kernel's
+  `substeps` do not help, since the suspension pushes once a world step. At 60 Hz, `Vehicle.car` is refused below a car
+  about 60 cm long (wheel radius about 5 cm; the needed step goes as the square root of the size, so the 2 cm car runs
+  at 328 Hz and rides on its springs); springs of 3,000 per kilogram need 114 Hz, springs of 100,000 610 Hz, and
+  dampers of 1,000 about 7,300 Hz. The bound is checked again when the step, the chassis mass or its
+  inertia changes. It is for level ground: a slope stiffens a spring along its normal by 1 / cos^2, which the margin up
+  to 4 takes to 30 degrees for a car at the limit.
 - **Brakes hold on a slope.** A brake and the side grip cancel the whole of what gravity adds in a step, the lag it left
   in the last step's end speed and the drift of the next, shared as m g dt over the grounded wheels, so a braked car
   without a tyre model stands still on a slope its brakes can hold (30 degrees in the test) and falls asleep there. Past

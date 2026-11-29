@@ -391,8 +391,8 @@ function steeredAxle(w: { direction: V; axle: V; steering: number }, rotation: r
 }
 
 /**
- * The most K dt^2 + 2 C dt a suspension mode may reach in a step (`Vehicle.springLimit`): 3 of the 4 at which it stops decaying, so
- * its fastest mode still loses energy every step.
+ * The most K dt^2 + 2 C dt a suspension mode may reach in a step (`Vehicle.springLimit`, refused above it): 3 of the 4 at which it
+ * stops decaying, so its fastest mode still loses energy every step.
  */
 const SPRING_LIMIT = 3;
 
@@ -519,7 +519,6 @@ export class Vehicle implements PhysicsAttachment {
   /** Seconds the chassis has stood parked (`parked`), kept in the motion state so a replay sleeps at the same step. */
   private still = 0;
   private limitKey: number[] = [];
-  private limit: [number, number] = [1, 1];
   private readonly work = { casts: 0, tyreEvaluations: 0 };
   private readonly position = [0, 0, 0];
   private readonly quaternion = [0, 0, 0, 1];
@@ -1002,23 +1001,23 @@ export class Vehicle implements PhysicsAttachment {
   }
 
   /**
-   * The share of its stiffness and damping each spring keeps, 1 unless the suspension rings faster than one push a step can
-   * follow. The springs push once a step from where the step begins (symplectic Euler), so a mode of stiffness K and damping C a
-   * kilogram grows unless K dt^2 + 2 C dt <= 4 (Jury's test on its two-step recurrence); a small car's springs, scaled to its
-   * size, cross that at 60 Hz below about 0.1 m of wheel radius. The fastest mode is bounded by Gershgorin's circles of the
-   * chassis's 6 by 6 stiffness and damping matrices: each spring pushing up its suspension at its wheel's foot (and each anti-roll
-   * bar between its two), in the chassis's principal frame scaled by mass and inertia, on level ground (a slope stiffens a
-   * spring along its normal by 1 / cos^2, which the margin of `SPRING_LIMIT` below 4 takes up to 30 degrees for a car at the
-   * limit). Above `SPRING_LIMIT` the springs keep two thirds of it at the most and the dampers the rest, as the
-   * rigid solver holds a contact's stiffness to its step. It depends on the layout, the step and the chassis's mass alone, so it
-   * holds still while the car drives: a share that changed with the contacts would move the car's rest height and pump it.
+   * Refuses a suspension that rings faster than one push a step can follow, naming the step that carries it and the share of
+   * its rates this step carries. The springs push once a step from where the step begins (symplectic Euler), so a mode of
+   * stiffness K and damping C a kilogram grows unless K dt^2 + 2 C dt <= 4 (Jury's test on its two-step recurrence); a small
+   * car's springs, scaled to its size, cross that at 60 Hz below about 5 cm of wheel radius (`Vehicle.car` of 60 cm). The fastest mode is bounded by
+   * Gershgorin's circles of the chassis's 6 by 6 stiffness and damping matrices: each spring pushing up its suspension at its
+   * wheel's foot (and each anti-roll bar between its two), in the chassis's principal frame scaled by mass and inertia, on
+   * level ground (a slope stiffens a spring along its normal by 1 / cos^2, which the margin of `SPRING_LIMIT` below 4 takes up
+   * to 30 degrees for a car at the limit). The kernel's substeps do not help: the suspension pushes once a world step, so the
+   * fix is a smaller `fixedTimestep` or softer rates, and the requested rates are never changed. It depends on the layout, the
+   * step and the chassis's mass alone, so it is checked again only when one of them changes.
    */
-  private springLimit(dt: number): [number, number] {
+  private springLimit(dt: number): void {
     const chassis = this.chassis,
       mass = chassis.mass,
       inertia = chassis.principalInertia,
       key = [dt, mass, inertia[0], inertia[1], inertia[2]];
-    if (this.limitKey.length && this.limitKey.every((v, i) => v === key[i])) return this.limit;
+    if (this.limitKey.length && this.limitKey.every((v, i) => v === key[i])) return;
     const centre = chassis.centerOfMass,
       back = conjugate(chassis.inertiaFrame),
       k = new Float64Array(36),
@@ -1068,14 +1067,28 @@ export class Vehicle implements PhysicsAttachment {
       }
       return most;
     };
-    // The springs keep two thirds of the budget at the most and the dampers what is left, so a stiff spring keeps its damping.
-    const spring = largest(k) * dt * dt,
-      damper = 2 * largest(c) * dt,
-      stiffness = spring > (2 * SPRING_LIMIT) / 3 ? (2 * SPRING_LIMIT) / 3 / spring : 1,
-      room = SPRING_LIMIT - stiffness * spring;
+    const a = largest(k),
+      b = 2 * largest(c),
+      reach = a * dt * dt + b * dt;
+    if (reach > SPRING_LIMIT) {
+      // The step that carries these springs solves a dt^2 + b dt = SPRING_LIMIT; scaling every stiffness and damper by
+      // SPRING_LIMIT / reach carries them at this step.
+      const step = a > 0 ? (2 * SPRING_LIMIT) / (b + Math.sqrt(b * b + 4 * a * SPRING_LIMIT)) : SPRING_LIMIT / b,
+        share = SPRING_LIMIT / reach,
+        w = this.wheels[0]!,
+        // Three figures rounded down, so the named fix is inside the bound.
+        down = (x: number): string => {
+          const [m, e] = x.toExponential(2).split('e') as [string, string],
+            v = Number(`${m}e${e}`) > x ? Number(m) - 0.01 : Number(m);
+          return `${v.toFixed(2)}e${e}`;
+        };
+      throw invalidVehicle(
+        `Vehicle suspension rings faster than a ${dt} s step can follow (K dt^2 + 2 C dt = ${reach.toPrecision(3)}, at most ${SPRING_LIMIT}). ` +
+          `Step at physics fixedTimestep <= ${down(step)} s, or scale every suspensionStiffness, suspensionCompression, ` +
+          `suspensionRelaxation and anti-roll bar by <= ${down(share)} (wheel 0: suspensionStiffness <= ${down(w.stiffness * share)} per kilogram).`,
+      );
+    }
     this.limitKey = key;
-    this.limit = [stiffness, damper > room ? room / damper : 1];
-    return this.limit;
   }
 
   /** @internal casts the wheels and applies suspension, drive, brake and grip; called by the world before each step. */
@@ -1268,7 +1281,7 @@ export class Vehicle implements PhysicsAttachment {
       wheel.length = length;
       materials[this.wheels.indexOf(wheel)] = material;
     }
-    const [soften, calm] = this.springLimit(dt);
+    this.springLimit(dt);
     for (const [index, wheel] of this.wheels.entries()) {
       if (!wheel.contact) continue;
       const material = materials[index],
@@ -1287,15 +1300,15 @@ export class Vehicle implements PhysicsAttachment {
         inverse = 1 / cosine;
         relative = dot(normal, pv) * inverse;
       }
-      let force = soften * wheel.stiffness * (wheel.rest - length) * inverse;
-      force -= calm * (relative < 0 ? wheel.compression : wheel.relaxation) * relative;
+      let force = wheel.stiffness * (wheel.rest - length) * inverse;
+      force -= (relative < 0 ? wheel.compression : wheel.relaxation) * relative;
       force *= mass;
       if (material?.soil && force > 0) {
         const projection = 1 / inverse;
         const result = groundYield(
           material.soil,
           force,
-          soften * wheel.stiffness * inverse * inverse * mass,
+          wheel.stiffness * inverse * inverse * mass,
           (wheel.rest - length) * projection,
           wheel.maxForce,
         );
@@ -1317,7 +1330,7 @@ export class Vehicle implements PhysicsAttachment {
     for (const bar of this.bars) {
       const a = this.wheels[bar.a]!,
         b = this.wheels[bar.b]!,
-        force = soften * bar.stiffness * (a.rest - a.length - (b.rest - b.length)) * dt;
+        force = bar.stiffness * (a.rest - a.length - (b.rest - b.length)) * dt;
       if (force === 0) continue;
       for (const [wheel, sign] of [
         [a, 1],
