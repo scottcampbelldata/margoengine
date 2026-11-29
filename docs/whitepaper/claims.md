@@ -384,6 +384,10 @@ first: each names its scope, its evidence file and how to reproduce it.
   A constant-rate gravity-driven patch continues spreading at the same radius when the feed stops. Six MGO tank
   radii give 0.134 m RMS error and a 13.2% maximum relative error. The instantaneous Fay control gives 1.081 m RMS.
   [Brönner et al., Figure 4](https://doi.org/10.1016/j.marpolbul.2018.02.021).
+  With the tank's 120 s feed and the published coherent Bingham law, the 20% wax blend reaches 0.798 m at 180 s.
+  Three held-out radii average 0.757 m with a 0.0416 m sample standard deviation. The published model with its
+  approximate disk integral gives 0.796 m. The fractured 30% run gives a 2.76-fold underprediction and falls outside
+  the coherent film regime. [Brönner et al., Tables 1–2 and Eq. 6](https://doi.org/10.1016/j.marpolbul.2018.02.021).
   Reproduce with `node --test packages/physics/tests/coupling/tracers.test.js` after building Physics.
 
 - Static buoyancy and righting (SEA-12, 2026-11-26). A heeled box or closed triangle mesh reproduces the exact

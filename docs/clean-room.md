@@ -15075,8 +15075,23 @@ Independent terminal radius estimates from Brönner's tank use optical thickness
 inputs are the separate oscillatory rheometer stress, oil density, 4 L final volume and nominal seawater properties.
 At the paper's 180 s sampling time, the nine reported terminal radii give an RMS log error of 1.056 for unyielded
 Fay spreading and 0.480 for the waxy film law. The worst error is a factor of 3.59 for the single 30% blend run,
-which fractured. The coherent-film law omits breakup. The radius comparison uses the fixed final volume after the
-tank's 120 s feed ends, with replicates grouped by their experiment IDs in the text above Table 2.
+which fractured. The coherent-film law omits breakup. That historical comparison starts with the final volume
+already in the basin. The modeled feed below reproduces the tank's delivery over the first 120 s.
+
+For a metered waxy release, Brönner's Eq. 6 uses the paper's measured waxy-oil profile shape from A11–A13 and
+reads the spreading radius at 1.5 e-folding lengths. Our disk integral up to that visible edge gives the
+mean-to-centre ratio 0.393791782. The authors' approximately integrated ratio is 0.396. At each midpoint-fed
+volume, `h₀ = V / (πfR²)`, where `f` is the disk mean ratio. Multiplying Eq. 6 by `3R^(8/3)` gives
+`dR⁴/dt = 3c(ρ_w μ_w)^(-1/3)[ρ_o g′(V/(πf))² − 2√3τ(V/(πf))R²]_+^(2/3)` with the published `c = 1.5`.
+We invert the fixed-volume integral across each midpoint interval and split the interval exactly at pump shutoff.
+The earlier inertial Fay envelope bounds the initial radius. The parcel radii follow the mass CDF of the truncated
+profile, independently checked by disk quadrature. The tank fed 4 L over 120 s. The authors estimated the profile
+from unblended residue and used an empirical spreading rate. The arrest radius and thickness checks use the force
+balance, which is independent of the rate coefficient. The 20% repeats are 0.77, 0.71 and 0.79 m at 180 s.
+The measured central thicknesses are 5.4, 6.5 and 5.1 mm. The implementation gives 0.798 m and 5.07 mm.
+Equation 6 with the authors' approximate shape integral gives 0.796 m. The 30% mix fractures and is outside the
+coherent Eq. 6 comparison range. The measured radius is 0.770 m, with the engine and the same coherent law giving
+0.279 and 0.278 m. Nominal seawater density and viscosity stand in for unreported run values.
 
 Oil evaporation follows W. Stiver and D. Mackay, [“Evaporation rate of spills of hydrocarbons and petroleum mixtures” (1984)](https://doi.org/10.1021/es00129a006).
 The [Environment Canada catalogue (1990), §3.1](https://publications.gc.ca/collections/collection_2020/eccc/en84/En84-183-1990-eng.pdf)

@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25367411,
+  "total": 25368481,
   "history": [
     {
       "date": "2026-10-24",
@@ -17142,6 +17142,11 @@
       "commit": "HEAD",
       "reason": "terrain/ground-change 16,917 to 17,351 B gzip: the fall event, a deposit laid from a grid of kg/m^2. A split would put one event kind in an entry every ground change loads anyway. Core and stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "c172f3fbe1",
+      "reason": "SEA-15 metered coherent wax spreading moves the optional physics/tracers entry from 22,759 to 23,190 B gzip and the ceiling from 22,816 to 23,886 B. Spreading reuses the slick slots, feed mass, accepted radius and replay state. A separate entry would split that synchronous update or duplicate its parcel and snapshot code. Core and stage receive no changes."
     }
   ],
   "items": {
@@ -18111,7 +18116,7 @@
     "@margoengine/physics/thermal": 9977,
     "@margoengine/physics/thin-film": 18799,
     "@margoengine/physics/tissue": 3812,
-    "@margoengine/physics/tracers": 22816,
+    "@margoengine/physics/tracers": 23886,
     "@margoengine/physics/tsunami": 9164,
     "@margoengine/physics/turbomachinery": 3843,
     "@margoengine/physics/underwater": 8242,

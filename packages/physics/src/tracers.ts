@@ -87,7 +87,17 @@ import {
 } from './tracer-oil-dispersion.js';
 import { stokesAt, type StokesProfile, stokesProfile } from './tracer-stokes.js';
 import { evaluateWallJet, wallJetProfile } from './tracer-wall-jet.js';
-import { WAX_FILM_MEAN, waxLimit, waxMassRadius, waxRadius } from './tracer-wax.js';
+import {
+  advanceFedWax,
+  FED_WAX_FILM_MEAN,
+  type FedWaxFilm,
+  fedWaxFilm,
+  fedWaxMassRadius,
+  WAX_FILM_MEAN,
+  waxLimit,
+  waxMassRadius,
+  waxRadius,
+} from './tracer-wax.js';
 import { BREACH_CARGO, HULL_BREACH_WORDS, HULL_BREACHES_FIELD } from './world/flooding.js';
 import { regionWords } from './world/memory.js';
 import type {
@@ -221,7 +231,7 @@ export interface TracerOilSpill {
   releaseDuration?: number;
   /** Air–water tension minus oil–air and oil–water tensions, N/m. Use zero for gravity-only spreading. */
   spreadingCoefficient: number;
-  /** Shear yield stress in Pa for a coherent waxy film (default 0). Positive values require gravity-only, fixed-volume spreading. */
+  /** Shear yield stress in Pa for a coherent waxy film (default 0). Positive values require gravity spreading without weathering. */
   yieldStress?: number;
   /** Initial floating oil (default the `oil` preset). */
   material?: TracerMaterial;
@@ -370,6 +380,7 @@ interface OilSpillState {
   releaseDuration: number;
   profile: FayCoefficients;
   waxStoppingRadius?: number;
+  waxFeed?: FedWaxFilm;
   evaporation?: EvaporationRates;
   emulsification?: Required<TracerOilEmulsification>;
   dissolution?: OilDissolution;
@@ -831,15 +842,15 @@ export class TracerSolver implements Solver<TracerParams> {
       if (!(releaseDuration >= 0 && Number.isFinite(releaseDuration)))
         throw tracerError('unsupported', 'Invalid oil release duration; pass a finite, nonnegative duration in seconds.');
       const weathering = spill.evaporation || spill.dispersion || spill.emulsification || spill.dissolution;
-      if (releaseDuration > 0 && (yieldStress || spreadingCoefficient || weathering))
+      if (releaseDuration > 0 && (spreadingCoefficient || weathering))
         throw tracerError(
           'unsupported',
-          'A fed oil patch uses gravity spreading; pass zero tension and yield stress and omit oil weathering.',
+          'A fed oil patch uses gravity spreading; pass zero tension and omit oil weathering.',
         );
       if (yieldStress > 0 && (spreadingCoefficient || weathering))
         throw tracerError(
           'unsupported',
-          'Waxy oil uses a fixed-volume gravity-spreading law; use zero spreading coefficient and omit oil weathering.',
+          'Waxy oil uses a gravity-spreading law; use zero spreading coefficient and omit oil weathering.',
         );
       if (spill.dissolution && (spill.evaporation || spill.dispersion))
         throw tracerError(
@@ -868,7 +879,13 @@ export class TracerSolver implements Solver<TracerParams> {
         releaseDuration,
         profile,
         waxStoppingRadius:
-          yieldStress > 0 ? waxLimit(volume, material.density, reducedGravity, yieldStress) : undefined,
+          yieldStress > 0 && releaseDuration === 0
+            ? waxLimit(volume, material.density, reducedGravity, yieldStress)
+            : undefined,
+        waxFeed:
+          yieldStress > 0 && releaseDuration > 0
+            ? fedWaxFilm(volume, material.density, reducedGravity, yieldStress, waterDensity, viscosity)
+            : undefined,
         evaporation: spill.evaporation && evaporationRates(spill.evaporation, volume),
         emulsification: spill.emulsification && emulsionParameters(spill.emulsification, volume, waterDensity),
         dissolution,
@@ -1072,8 +1089,12 @@ export class TracerSolver implements Solver<TracerParams> {
       const { releaseDuration } = spill;
       const released = releaseDuration > 0 ? spill.mass * Math.min(1, age / releaseDuration) : spill.mass;
       if (!(released > 0)) continue;
-      let radius =
-        releaseDuration > 0 ? fedOilRadius(spill.profile, age, releaseDuration) : fayRadius(spill.profile, age);
+      const previous = radii[i]!;
+      let radius = spill.waxFeed
+        ? advanceFedWax(spill.waxFeed, previous, age, dt, releaseDuration, spill.profile[0])
+        : releaseDuration > 0
+          ? fedOilRadius(spill.profile, age, releaseDuration)
+          : fayRadius(spill.profile, age);
       if (spill.waxStoppingRadius) {
         const viscous = spill.profile[1] * Math.sqrt(Math.sqrt(age));
         radius = Math.min(radius, waxRadius(spill.waxStoppingRadius, viscous));
@@ -1083,7 +1104,6 @@ export class TracerSolver implements Solver<TracerParams> {
           'unsupported',
           'The oil spill radius exceeds numeric range; use a physical release mass and time.',
         );
-      const previous = radii[i]!;
       if (previous === 0) {
         this.seedOil(spill, radius, released, words);
       } else if (radius !== previous) {
@@ -1234,14 +1254,13 @@ export class TracerSolver implements Solver<TracerParams> {
     const { first, count, position, material } = spill;
     const pairs = Math.floor(count / 2);
     const share = mass / count;
+    const massRadius = spill.waxFeed ? fedWaxMassRadius : spill.waxStoppingRadius ? waxMassRadius : Math.sqrt;
+    let pairRadius = 0;
     for (let i = 0; i < count; i++) {
       const pair = Math.floor(i / 2);
       const angle = pair * GOLDEN_ANGLE;
-      const fraction = (pair + 0.5) / pairs;
-      const signedRadius =
-        pair === pairs
-          ? 0
-          : (i % 2 === 0 ? 1 : -1) * radius * (spill.waxStoppingRadius ? waxMassRadius(fraction) : Math.sqrt(fraction));
+      if (i % 2 === 0) pairRadius = pair === pairs ? 0 : radius * massRadius((pair + 0.5) / pairs);
+      const signedRadius = i % 2 === 0 ? pairRadius : -pairRadius;
       const p = (first + i) * STRIDE;
       words[p] = position[0] + signedRadius * cos(angle);
       words[p + 1] = this.params.waterLevel;
@@ -1824,11 +1843,12 @@ export class TracerSolver implements Solver<TracerParams> {
     const water = this.spillEmulsion && (regionWords(this.host.memory, this.spillEmulsion) as Float64Array);
     const volume = mass / this.materials[spill.material]!.density + (water?.[index] ?? 0);
     const meanThickness = volume / radius / radius / Math.PI;
+    const profileMean = spill.waxFeed ? FED_WAX_FILM_MEAN : spill.waxStoppingRadius ? WAX_FILM_MEAN : 1;
     return {
       centre: this.oilCentre(spill, words),
       radius,
       meanThickness,
-      centreThickness: spill.waxStoppingRadius ? meanThickness / WAX_FILM_MEAN : meanThickness,
+      centreThickness: meanThickness / profileMean,
     };
   }
 

@@ -334,12 +334,106 @@ test('SEA-15 wax and constant-rate oil releases validate their time and forcing 
   const release = { mass: 1, position: [0, 0], spreadingCoefficient: 0 };
   const add = (settings) => new PhysicsWorld().add(new TracerSolver(), { oilSpills: [{ ...release, ...settings }] });
   assert.throws(() => add({ yieldStress: -1 }), /nonnegative shear yield stress/);
-  assert.throws(() => add({ yieldStress: 1, spreadingCoefficient: 0.001 }), /fixed-volume gravity-spreading/);
-  assert.throws(() => add({ yieldStress: 1, evaporation: {} }), /fixed-volume gravity-spreading/);
-  assert.throws(() => add({ yieldStress: 1, dispersion: {} }), /fixed-volume gravity-spreading/);
+  assert.throws(() => add({ yieldStress: 1, spreadingCoefficient: 0.001 }), /gravity-spreading law/);
+  assert.throws(() => add({ yieldStress: 1, evaporation: {} }), /gravity-spreading law/);
+  assert.throws(() => add({ yieldStress: 1, dispersion: {} }), /gravity-spreading law/);
   assert.throws(() => add({ releaseDuration: Infinity }), /nonnegative duration/);
-  assert.throws(() => add({ releaseDuration: 1, yieldStress: 1 }), /fed oil patch uses gravity spreading/);
+  assert.throws(() => add({ releaseDuration: 1, yieldStress: 1, evaporation: {} }), /fed oil patch uses gravity spreading/);
   assert.throws(() => add({ releaseDuration: 1, spreadingCoefficient: 0.001 }), /fed oil patch uses gravity spreading/);
+});
+
+test('SEA-15 a metered wax release predicts the held-out coherent radii and replays through pump shutoff', (t) => {
+  // Brönner et al. (2018), Tables 1–2: three 20% blend repeats and the fractured 30% blend run.
+  // Rheometer and density measurements drive the model. The 180 s radii only score the prediction.
+  const blends = [
+    { density: 893.1, shear: 1.65, radii: [0.77, 0.71, 0.79], thicknesses: [0.0054, 0.0065, 0.0051] },
+    { density: 892.4, shear: 13.6, radii: [0.77], thicknesses: [0.0057] },
+  ];
+  const volume = 0.004;
+  const duration = 120;
+  const waterDensity = 1025;
+  const rate = 4;
+  const parcels = 32;
+  const tracer = new TracerSolver();
+  const oilSpills = blends.map(({ density, shear }, index) => ({
+    mass: volume * density,
+    material: { density, floats: true, colour: [0.05, 0.03, 0.01] },
+    position: [index * 8, 0],
+    spreadingCoefficient: 0,
+    yieldStress: shear,
+    releaseDuration: duration,
+    parcels,
+  }));
+  const world = new PhysicsWorld({ rate: { num: rate, den: 1 } }).add(tracer, {
+    waterDensity,
+    viscosity: 1e-6,
+    horizontalDiffusivity: 0,
+    oilSpills,
+  });
+  // Independently integrate the thickness over a disk in units of its visible radius (paper A11–A13).
+  function profileIntegral(edge, intervals) {
+    const dx = edge / intervals;
+    const integrand = (x) => 2 * x * Math.exp(-((1.5 * x) ** 3.5));
+    let sum = integrand(edge);
+    for (let i = 1; i < intervals; i++) sum += (i % 2 === 0 ? 2 : 4) * integrand(i * dx);
+    return (dx * sum) / 3;
+  }
+  const profileMean = profileIntegral(1, 2048);
+  const profileError = Math.abs(profileIntegral(1, 1024) - profileMean);
+  const mass = oilSpills.reduce((sum, spill) => sum + spill.mass, 0);
+  world.advance((duration - 0.25) * rate);
+  assert.ok(Math.abs(tracer.budget.surface - (mass * (duration - 0.25)) / duration) <= 64 * Number.EPSILON * mass);
+  const before = tracer.oilFilm(0).radius;
+  const snapshot = world.takeSnapshot();
+  world.advance(duration * rate);
+  assert.ok(tracer.oilFilm(0).radius >= before);
+  assert.ok(tracer.oilFilm(0).radius - before < 0.001, 'the radius stays continuous when the pump stops');
+  assert.ok(Math.abs(tracer.budget.surface - mass) <= 64 * Number.EPSILON * mass);
+  world.advance(180 * rate);
+
+  const totalExpectedMass = { released: mass, water: 0, surface: mass, bed: 0 };
+  assert.deepEqual(tracer.budget, totalExpectedMass);
+  const firstParcel = [...tracer.particlesOf()].find(
+    ({ material }) => tracer.materialList[material].density === blends[0].density,
+  );
+  const firstFilm = tracer.oilFilm(0);
+  const firstRadius =
+    Math.hypot(firstParcel.position[0] - firstFilm.centre[0], firstParcel.position[2] - firstFilm.centre[1]) /
+    firstFilm.radius;
+  const firstBinMass = profileIntegral(firstRadius, 1024);
+  assert.ok(Math.abs(firstBinMass / profileMean - 1 / parcels) < 2e-12);
+  for (const [index, blend] of blends.entries()) {
+    const film = tracer.oilFilm(index);
+    // Brönner Eq. A7. At arrest the Bingham stress just balances the pressure at the centre.
+    const head = (blend.density * 9.80665 * (waterDensity - blend.density)) / waterDensity;
+    const arrestThickness = (2 * Math.sqrt(3) * blend.shear) / head;
+    const radius = Math.sqrt(volume / (Math.PI * profileMean * arrestThickness));
+    const tolerance = radius * (profileError / profileMean + 32 * Number.EPSILON);
+    assert.ok(Math.abs(film.radius - radius) <= tolerance);
+    assert.ok(Math.abs(film.centreThickness - arrestThickness) <= 32 * Number.EPSILON * arrestThickness);
+
+    const mean = (samples) => samples.reduce((sum, sample) => sum + sample, 0) / samples.length;
+    const radiusMean = mean(blend.radii);
+    const thicknessMean = mean(blend.thicknesses);
+    const publishedRadius = Math.sqrt(volume / (Math.PI * 0.396 * arrestThickness));
+    if (blend.radii.length > 1) {
+      const scatter = (samples, average) =>
+        Math.sqrt(samples.reduce((sum, sample) => sum + (sample - average) ** 2, 0) / (samples.length - 1));
+      // Scatter and half the 1 cm table readout step bound the mean-to-prediction comparison.
+      assert.ok(Math.abs(film.radius - radiusMean) <= Math.hypot(scatter(blend.radii, radiusMean), 0.005));
+      assert.ok(Math.abs(film.radius - radiusMean) <= Math.abs(publishedRadius - radiusMean) + 0.005);
+      assert.ok(
+        Math.abs(film.centreThickness - thicknessMean) <= Math.hypot(scatter(blend.thicknesses, thicknessMean), 0.00005),
+      );
+    }
+    t.diagnostic(
+      `Wax blend ${index === 0 ? 20 : 30}%: ${film.radius.toFixed(3)} m, measured ${radiusMean.toFixed(3)} m, published coherent law ${publishedRadius.toFixed(3)} m. Centre thickness ${(1000 * film.centreThickness).toFixed(2)} mm, measured ${(1000 * thicknessMean).toFixed(2)} mm.`,
+    );
+  }
+  const hash = world.hash();
+  world.restoreSnapshot(snapshot.bytes);
+  world.advance(180 * rate);
+  assert.equal(world.hash(), hash);
 });
 
 test('SEA-15 constant-rate gravity spreading tracks the held-out MGO tank run through feed shutoff', (t) => {

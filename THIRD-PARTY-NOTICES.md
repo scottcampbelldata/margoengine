@@ -788,6 +788,10 @@ Its figures, PDF, fitted curves and software are absent from the package.
 
 `packages/physics/tests/coupling/tracers.test.js` contains six site drivers and one archived model prediction from `depthprofile_data.csv` (Wf21B-DP08), and 34 positive camera fall speeds from `floccam.csv` (Wf21B-DP08-FC02) converted to mm/s. The source is Justin A. Nghiem et al. (2024), *Data for Testing floc settling velocity models in rivers and freshwater wetlands*. The source files and analysis code are absent. [CaltechDATA](https://doi.org/10.22002/w4ave-nrg52) · [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) · [Paper](https://doi.org/10.5194/esurf-12-1267-2024)
 
+### SEA-15 waxy oil tank measurements
+
+`packages/physics/tests/coupling/tracers.test.js` contains oil densities, measured shear yield stresses, feed conditions and sparse observed slick radii and thicknesses from Ute Brönner, Øistein Johansen, Frode Leirvik, Tor Nordam and Kristin R. Sørheim (2018), *Spreading of waxy oils on calm water*, Tables 1–2 and Figure 4. The article is copyright the publisher. The test transcribes numeric measurement facts. The source publication, images and implementation are absent. [Paper](https://doi.org/10.1016/j.marpolbul.2018.02.021)
+
 ### FLUID-07 inclined silicone-oil drop measurements
 
 `packages/physics/scripts/fluid07-sliding-drop-measured.mjs` records two sparse numerical markers and their readout bands from Figure 7 of Nolwenn Le Grand, Adrian Daerr and Laurent Limat (2005), *Shape and motion of drops sliding down an inclined plane*. The inclination and speed conversions and the production diagnostic are original. The paper, figure, source arrays and implementations are absent. [Article](https://doi.org/10.1017/S0022112005006105)
