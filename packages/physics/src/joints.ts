@@ -412,7 +412,10 @@ export class PhysicsJoint {
       columns = this.owner.kernel.columns,
       h = this.owner.substepLength;
     const sum = (k: number): number =>
-      (columns[`jointImpulse${first + k}`][row] + columns[`jointLockP${first + k}`][row] + columns[`jointMotor${first + k}`][row]) / h;
+      (columns[`jointImpulse${first + k}`][row] +
+        columns[`jointLockP${first + k}`][row] +
+        columns[`jointMotor${first + k}`][row]) /
+      h;
     if (columns.jointFlags[row] & JOINT_DISTANCE) {
       // A rope's or a spring's one row acts along the line between the anchors, and nothing turns.
       if (first !== 0) return [0, 0, 0];
@@ -894,7 +897,7 @@ export class PhysicsJoint {
    * the turning locks at the same unless `angular` gives theirs. The spring is in the acceleration model, per kilogram, so a light body and
    * a heavy one sag alike under a steady load, by its acceleration over (2 pi hertz) squared. A frequency of `0` makes that group
    * rigid again, so `setSoftness(0, 1, {hertz: 2})` is a pin that turns like a spring. A hinge's or a slider's turning locks go soft
-   * too, and its free axis stays free. A soft lock takes no break limit (its load is a motor's, not a lock's), and `flip` refuses a soft joint.
+   * too, and its free axis stays free. A soft lock breaks at its break limits like a rigid one (its load is what its spring row gives), and `flip` refuses a soft joint.
    * @throws MargoError (`unsupported`) unless each frequency is 0 or above and finite, and each damping ratio above 0.
    */
   setSoftness(hertz: number, damping = 1, angular?: { hertz?: number; damping?: number }): this {

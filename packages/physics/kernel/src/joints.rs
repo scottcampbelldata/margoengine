@@ -715,9 +715,11 @@ impl World {
 
     /// The impulse row `k` of joint `row` gave in its last substep, not counting a motor's: the solver's own, JOINT_IMPULSE,
     /// which the next substep warm starts from, and on a lock what the locks' projection gave on top of it
-    /// (JOINT_LOCK_P, which `shed_locks` keeps at zero on every row that is not a lock).
+    /// (JOINT_LOCK_P, which `shed_locks` keeps at zero on every row that is not a lock). A soft lock (its bit in JOINT_SOFT)
+    /// holds by the spring row `setSoftness` turns it into, so what that row gave, JOINT_MOTOR, is the lock's load.
     pub fn joint_load(&self, row: usize, k: usize) -> f32 {
-        self.s(JOINT_IMPULSE_0 + k, row) + self.s(JOINT_LOCK_P_0 + k, row)
+        let soft = if self.uu(JOINT_SOFT, row) >> k & 1 != 0 { self.s(JOINT_MOTOR_0 + k, row) } else { 0.0 };
+        self.s(JOINT_IMPULSE_0 + k, row) + self.s(JOINT_LOCK_P_0 + k, row) + soft
     }
 
     /// After the last substep: a joint loaded past its break force or torque breaks. The load is the impulse its rows gave in

@@ -33,6 +33,30 @@ test('a hanging weight of 98.1 N breaks a 50 N joint, once, and holds under a 20
   held.physics.dispose();
 });
 
+test('a soft joint breaks too: its locks hold by spring rows, and their load is what breaks it', async () => {
+  await Physics.load();
+  // The same 98.1 N weight on a ball joint gone soft (4 Hz): its sliding locks are spring rows now, which carry the load.
+  const soft = (breakForce) => {
+    const rig = hang({ breakForce, softness: { hertz: 4, damping: 1 } });
+    for (let i = 0; i < 240; i++) rig.physics.step();
+    return rig;
+  };
+  const weak = soft(50),
+    strong = soft(200);
+  assert.equal(weak.joint.broken, true, 'a 50 N soft joint breaks under 98.1 N');
+  assert.ok(weak.weight.position[1] < -10, `and the weight falls free: ${weak.weight.position[1]}`);
+  assert.equal(strong.joint.broken, false, 'a 200 N soft joint holds');
+  // It sags g / omega^2 = 15.5 mm and holds there.
+  const sag = 9.81 / (2 * Math.PI * 4) ** 2;
+  assert.ok(Math.abs(strong.weight.position[1] + 2 + sag) < 0.003, `holds at its sag: ${strong.weight.position[1]}`);
+  // Broken at once by a limit below any load, as a solver that judges its own failure does.
+  const now = soft(1e6);
+  now.joint.setBreakLimits(1e-30, 1e-30);
+  now.physics.step();
+  assert.equal(now.joint.broken, true, 'a soft joint whose limits drop below its load breaks on the next step');
+  for (const rig of [weak, strong, now]) rig.physics.dispose();
+});
+
 test('a torque limit counts the angular rows: a beam held level by a fixed joint', async () => {
   await Physics.load();
   const build = (breakTorque) => {
