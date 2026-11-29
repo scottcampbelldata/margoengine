@@ -510,6 +510,46 @@
     "./boundary-layer": {
       "types": "./dist/boundary-layer/index.d.ts",
       "import": "./dist/boundary-layer.js"
+    },
+    "./buoyancy": {
+      "types": "./dist/names/buoyancy.d.ts",
+      "import": "./dist/buoyancy.js"
+    },
+    "./cloth": {
+      "types": "./dist/names/cloth.d.ts",
+      "import": "./dist/cloth.js"
+    },
+    "./ropes": {
+      "types": "./dist/names/ropes.d.ts",
+      "import": "./dist/ropes.js"
+    },
+    "./fracture": {
+      "types": "./dist/names/fracture.d.ts",
+      "import": "./dist/fracture.js"
+    },
+    "./vehicles": {
+      "types": "./dist/names/vehicles.d.ts",
+      "import": "./dist/vehicles.js"
+    },
+    "./character": {
+      "types": "./dist/names/character.d.ts",
+      "import": "./dist/character.js"
+    },
+    "./joints": {
+      "types": "./dist/names/joints.d.ts",
+      "import": "./dist/joints.js"
+    },
+    "./soft-bodies": {
+      "types": "./dist/names/soft-bodies.d.ts",
+      "import": "./dist/soft-bodies.js"
+    },
+    "./hair": {
+      "types": "./dist/names/hair.d.ts",
+      "import": "./dist/hair.js"
+    },
+    "./explosions": {
+      "types": "./dist/names/explosions.d.ts",
+      "import": "./dist/explosions.js"
     }
   },
   "files": [

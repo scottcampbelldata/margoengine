@@ -2671,6 +2671,66 @@
       "types": "./dist/physics/boundary-layer.d.ts",
       "import": "./dist/physics/boundary-layer.js"
     },
+    "./physics/buoyancy": {
+      "types": "./dist/physics/buoyancy.d.ts",
+      "import": "./dist/physics/buoyancy.js"
+    },
+    "./physics/cloth": {
+      "types": "./dist/physics/cloth.d.ts",
+      "import": "./dist/physics/cloth.js"
+    },
+    "./physics/ropes": {
+      "types": "./dist/physics/ropes.d.ts",
+      "import": "./dist/physics/ropes.js"
+    },
+    "./physics/fracture": {
+      "types": "./dist/physics/fracture.d.ts",
+      "import": "./dist/physics/fracture.js"
+    },
+    "./physics/vehicles": {
+      "types": "./dist/physics/vehicles.d.ts",
+      "import": "./dist/physics/vehicles.js"
+    },
+    "./physics/character": {
+      "types": "./dist/physics/character.d.ts",
+      "import": "./dist/physics/character.js"
+    },
+    "./physics/joints": {
+      "types": "./dist/physics/joints.d.ts",
+      "import": "./dist/physics/joints.js"
+    },
+    "./physics/soft-bodies": {
+      "types": "./dist/physics/soft-bodies.d.ts",
+      "import": "./dist/physics/soft-bodies.js"
+    },
+    "./physics/hair": {
+      "types": "./dist/physics/hair.d.ts",
+      "import": "./dist/physics/hair.js"
+    },
+    "./physics/explosions": {
+      "types": "./dist/physics/explosions.d.ts",
+      "import": "./dist/physics/explosions.js"
+    },
+    "./physics/liquid": {
+      "types": "./dist/physics/liquid.d.ts",
+      "import": "./dist/physics/liquid.js"
+    },
+    "./physics/ocean": {
+      "types": "./dist/physics/ocean.d.ts",
+      "import": "./dist/physics/ocean.js"
+    },
+    "./physics/ripples": {
+      "types": "./dist/physics/ripples.d.ts",
+      "import": "./dist/physics/ripples.js"
+    },
+    "./physics/flocking": {
+      "types": "./dist/physics/flocking.d.ts",
+      "import": "./dist/physics/flocking.js"
+    },
+    "./physics/ragdoll": {
+      "types": "./dist/physics/ragdoll.d.ts",
+      "import": "./dist/physics/ragdoll.js"
+    },
     "./pixel": {
       "types": "./dist/pixel.d.ts",
       "import": "./dist/pixel.js"

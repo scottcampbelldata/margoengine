@@ -1,5 +1,7 @@
 # @margoengine/physics
 
+Looking for a solver by name (cloth, buoyancy, ropes, vehicles, fracture, joints, hair, explosions)? See the [physics catalog](../../docs/physics-catalog.md): every solver, its import line and its quick start.
+
 Import `margoengine/physics` from the `margoengine` package, or `@margoengine/physics` from this package alone; the two are the same module. Neither is on npm yet: the [Install](../../README.md#install) section lists the two routes that work today (run in a clone, or install local tarballs).
 
 Rigid-body physics for Margo Engine on its own Rust kernel (compiled to WebAssembly with SIMD, shipped inside the package): a fixed-step engine plugin with interpolation, colliders (compound and convex-decomposed ones included), joints (rope and spring included), ropes and chains, ray-cast vehicles, scene queries, collision events and a character controller.

@@ -20,6 +20,7 @@ lit scene with shadows, orbit controls and click-to-select.
 | Show an STL or OBJ file | [Imports](guides/imports.md) and the [loaders README](../packages/loaders/README.md) |
 | Make the scene look better (bloom, SSAO, tone mapping) | [post](../packages/post/README.md), [tonemap](../packages/tonemap/README.md) |
 | Add physics | [physics](../packages/physics/README.md) |
+| Find a physics solver by name (cloth, buoyancy, ropes, vehicles, fracture, liquid, ocean, flocking...) | [Physics catalog](physics-catalog.md) |
 | Draw text or game menus | [text](../packages/text/README.md), [ui](../packages/ui/README.md) |
 | Draw terrain, water or sky | [terrain](../packages/terrain/README.md), [water](../packages/water/README.md), [sky](../packages/sky/README.md) |
 | Build with voxels | [voxel](../packages/voxel/README.md) |

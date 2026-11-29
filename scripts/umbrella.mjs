@@ -196,9 +196,23 @@ export function umbrellaEntries(root = repository) {
         source: key === '.' ? manifest.name : `${manifest.name}/${key.slice(2)}`,
       });
     }
+    if (name === 'physics') entries.push(...PHYSICS_SEARCH_ALIASES);
   }
   return entries;
 }
+
+/**
+ * Solvers that live outside @margoengine/physics (the water and vfx packages build on physics, so physics cannot import
+ * them) under the same search names as the physics ones: `margoengine/physics/liquid` and the rest. The original entries
+ * stay; docs/physics-catalog.md lists them all.
+ */
+export const PHYSICS_SEARCH_ALIASES = [
+  ['liquid', '@margoengine/water/liquid'],
+  ['ocean', '@margoengine/water/fft'],
+  ['ripples', '@margoengine/water/ripples'],
+  ['flocking', '@margoengine/vfx/flocking'],
+  ['ragdoll', '@margoengine/ragdoll'],
+].map(([name, source]) => ({ subpath: `./physics/${name}`, file: `physics/${name}`, source }));
 
 /**
  * A browser import map for every entry of margoengine and every @margoengine/* package, from `base` (a CDN serving npm
