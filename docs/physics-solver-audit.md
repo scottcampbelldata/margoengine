@@ -4520,6 +4520,38 @@ What holds:
 1. **The late tops miss the measurement on held-out shots.** At 3 and 5 minutes the held-out tops miss by a geometric 1.34 (mean 4% low), past Church's own 15 to 20% reading, and `docs/limits.md` records it as "a measured miss". Bring it inside the reading's scatter. Or show that the best published predictive model of the late puff's growth does no better on the same held-out shots, and record it as at the state of the art; Kansa's per-experiment eddy coefficients are fits, not predictions. Or put it to the lane manager for a ruling.
 2. **The dust does not rise with the cloud.** The commit publishes `'<id>:thermals'` for "the dust a cloud carries", but ATMO-06's airborne particles read nothing from it. Both are on `main`, and the Fauld film uses crater dust (FIRE-05's `dust` into ATMO-06), so the dust stays where it was released while the cloud rises. Let ATMO-06's particles inside a thermal take its rise and entrainment flow, with a coupling test that accounts for the dust's mass and holds frame-rate independence.
 
+## Pass 27, 2026-11-29 (`main` at 84fee1d37)
+
+### EARTH-03 particle-laden gravity currents and the base surge, second check (`@margoengine/physics/gravity-current`, commits facf80007, 0ba6f407d, 0cb5548ab and 84fee1d37), owner Claude: REOPENED on two items
+
+Pass 21's six items and what their fixes changed were checked, together with the Fauld scene's use of the surge. The list is complete.
+
+**Checked.** `tests/gravity-current.test.js`, `tests/coupling/gravity-current.test.js`, `tests/granular-suspension.test.js` and `tests/coupling/airborne.test.js`: 25 tests, 25 pass. `packages/scenes/test/fauld-surge.test.js`: 2 pass. Both on packages built from 84fee1d37; the scenes package needed its own build, as its `dist` was older than the fix.
+
+**Pass 21 items.**
+1. **EARTH-02 both ways: done.**
+   - The dense core feeds its cloud by Vicari and Issler's (2024) MoT-PSA suspension rate, through EARTH-02's new `suspension` sink (`granular_suspend`). The core's mass plus what it gave holds to 1e−12, and the cloud takes up exactly what the core gave.
+   - The cloud's deposit reaches the bed the core runs on.
+   - A flow without the option replays to its earlier hashes.
+   - The cloud's drag back on the core is not applied and is recorded. It is judged beyond the bar: the cloud is far lighter than the core.
+2. **The blast base surge: done for a single charge.**
+   - The solver reads FIRE-05's explosions. The column is the volume the vented gas fills at the ground's pressure (FIRE-05's air share, falling with depth), with one constant fitted to Pre-Schooner Delta.
+   - The held-out Alfa (about 110 m against 97) and Charlie (about 83 m against 87) follow burial depth.
+   - The Fauld scene binds it (`fauldSurge`).
+3. **Lift-off to ATMO-06: done.** The lifted grains are published as `loftedField`, and `AirborneParticles` takes the same mass, exactly once lift-off ends.
+4. **The hot, lifting-off regime: done.**
+   - Stratified air (Ungarish's N²h³/3).
+   - Hogg, Huppert and Hallworth's reversing-buoyancy runs M23/1 to M23/4 lift off at 309, 204, 127 and 68 cm, against the measured 375, 201, 123 and 69, all nearer than their box model.
+   - The field base surges, listed above.
+5. **M23/5's best published model: done.** The box model with its empirical factor of 1.6 gives 4.91 m against the solver's 4.87 and the measured 4.96. That factor is itself a fit to such runs, so the solver stands at the state of the art among predictions.
+6. **Volume growth: done.** 1.385 times at Johnson and Hogg's time 10, against their own early-time solution's 1.40, held in a test.
+
+**Fails points** 2 and 3 for the film's own case.
+
+**To do before it can be VERIFIED:**
+1. **A row of charges does not merge into one surge, and Fauld has two.** Five single columns do not carry a row's merged surge: Dugout reaches about 240 m in neutral air, against the report's neutral-air 403 m (320 m measured) and its own pre-shot W^0.3 prediction of 395 m. `gravity-current.test.js:295` pins that shortfall (`> 0.55 * 403 && < 403`) rather than holding it to the measurement. The Fauld scene sets off two charges, 2.2 and 1.8 kt TNT equivalent, 95 m apart and 1.6 s apart, whose craters overlap. So the film's surge is a merged one, and the solver would run it short by the same cause. Make neighbouring vents whose craters or columns overlap pour one merged column. Hold Dugout to its measured reach, at least as close as the report's W^0.3 prediction.
+2. **The held-out single shots have a hand-set bound.** Alfa and Charlie are held within 20% (`gravity-current.test.js:273`). Derive the bound from the measurement's reading of the dust's visible edge. Or compare each against the published base-surge scaling the report predicted them with, and hold the solver at least as close.
+
 ## Catalog gaps found
 
 - **Soft bodies cut or torn into separate bodies.** SOFT-06 (landed in `a82ff99eb`) does not cover this. What exists:
