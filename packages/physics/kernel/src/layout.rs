@@ -280,6 +280,8 @@ columns! {
     TILT_BASE f32 Body,
     TILT_TOP f32 Body,
     TILT_TOPS u32 Body,
+    // One more than the colour of the last listed pair of this body, zero before its first: spare of `colour_pairs`.
+    BODY_COLOUR u32 Body,
     // Colliders: a shape in its body's frame.
     COLLIDER_BODY u32 Collider,
     COLLIDER_NEXT u32 Collider,
@@ -417,6 +419,12 @@ columns! {
     PAIR_LOCAL_NORMAL_Y f32 Pair,
     PAIR_LOCAL_NORMAL_Z f32 Pair,
     SOLVE_PAIRS u32 Pair,
+    // The pair's colour this step (`colour_pairs`): no two pairs of one colour share a dynamic body. And the listed pairs in
+    // the order the contact passes visit them: an island's run by colour, then by points, then as listed. And each listed
+    // pair's place in SOLVE_PAIRS.
+    PAIR_COLOUR u32 Pair,
+    SOLVE_ORDER u32 Pair,
+    PAIR_PLACE u32 Pair,
     // The supporting pairs of this step, lowest first, and the sort's spare.
     TILT_PAIRS u32 Pair,
     TILT_TEMP u32 Pair,
@@ -1142,7 +1150,8 @@ pub const JOINT_IDLE: u32 = JOINT_OFF | JOINT_BROKEN | JOINT_DISABLED;
 /// solves, the impacts it found, the islands it numbered, the solving joints' scratch, which is indexed by place in
 /// their list, the rotor speeds read at each substep's start, the locks' Newton solves and what each body's speeds were and
 /// what the springs changed of them in the substep. `World::hash` leaves them out; `World::arena_hash` does not.
-pub const SCRATCH: [usize; 80] = [
+pub const SCRATCH: [usize; 84] = [
+    BODY_COLOUR, PAIR_COLOUR, SOLVE_ORDER, PAIR_PLACE,
     ISLAND_LEVEL, ISLAND_STAMP, MB_HELD, ISLAND_SUBSTEPS,
     SOLVE_PAIRS, IMPACTS, ISLAND_BODIES, ISLAND_LEAD, ISLAND_START, ISLAND_COUNT, ISLAND_READY, ISLAND_PASSES, SOLVE_JOINTS,
     SOLVE_LEAD, SOLVE_VIA, SOLVE_SHARE, ISLAND_PAIR_START, ISLAND_PAIR_COUNT, ISLAND_PAIR_CURSOR, JOINT_ORDER, JOINT_TEMP, ISLAND_JOINT_START,

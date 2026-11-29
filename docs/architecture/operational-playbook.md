@@ -11,6 +11,19 @@ its own x axis to under 0.001 degrees with zero y and z parts (the old solve lef
 keepBend test folds the forearm backward with `keepBend: false` only. Missing: joint limits in FABRIK itself, which
 stay with `addCCDChain` and `solveContactIK`.
 
+### Section 5 evidence: the rigid kernel's contact rows four side by side (2026-11-28)
+
+The rigid kernel (`physics/kernel/src/solver.rs` `colour_pairs` and `solve_contacts`, `batch.rs`, `lanes.rs`) gives each pair of an
+island a colour, its level in the listed order, and solves four pairs of one colour and point count in four lanes: a Wasm `v128`
+in the SIMD and threads builds, an array in the scalar build and native code, one program over lanes with only correctly rounded
+operations and selects. Visiting the colours in turn is the listed order's Gauss-Seidel sweep, so results do not change. Evidence:
+`kernel/tests/lanes.rs` (side by side equals one at a time in every word of the world; the colouring; work counts: 84, 75 and 55
+percent of the rows of a pyramid, a heap and a mixed scene side by side), and the replay fixture's state hashes unchanged in the
+native, SIMD and scalar builds (`kernel/tests/replay.rs`, `tests/replay.test.js`, `tests/next-simd-fallback.test.js`); only its
+arena lists, which see the scratch columns, were regenerated. `kernel/examples/profile.rs` now times `World::step` itself through the
+kernel's own phase clock (its hand copy of the step had fallen behind and its twin check stopped every run). Missing: wall-clock
+gain, deferred to the quiet speed phase; batches across islands; joint rows in lanes.
+
 ### Section 5 evidence: friction through a bounce in the rigid kernel, against measured material pairs (2026-11-27)
 
 The rigid kernel's strike (`physics/kernel/src/solver.rs`, `solve_impacts` and `collide_pairwise`) now solves friction in the cone

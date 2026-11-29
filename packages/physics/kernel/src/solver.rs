@@ -32,7 +32,9 @@
 // substep is no approach of its next pair, or a strike carried through a body would bounce off both of its pairs and the
 // energy would grow (three balls in a row 2 mm apart took 1.5 times the energy they were given). Slower than two substeps of gravity is rest, not a bounce. A point struck while its gap
 // is still open notes the speed it will meet the surface with, gravity's gain over the gap added.
+use crate::batch::Job;
 use crate::contact::tangent_of;
+use crate::lanes::F4;
 use crate::integrate::apply_inverse_inertia;
 use crate::joints::HELD_BODIES;
 use crate::layout::*;
@@ -48,12 +50,12 @@ const STALE_TURN: f32 = 1e-3;
 
 /// The most sweeps a pair's normal rows take in one pass. A manifold not settled by then is left as it stands. The part that
 /// settled last, the shares four points take of one load among themselves, moves no body and is now solved exactly each sweep
-/// (`normal_rows`), so a pass settles in 3 to 4 sweeps on average where it ran out at 16.
-const SWEEPS: u32 = 16;
+/// (`normal_lanes`), so a pass settles in 3 to 4 sweeps on average where it ran out at 16.
+pub(crate) const SWEEPS: u32 = 16;
 /// The share of a point's own stiffness added to its diagonal in the block solve, the square root of f32 rounding. Four points of
 /// one plane push the bodies through three numbers, so their matrix has rank three; this makes it positive definite and the
 /// split of the load among them the even one, the least squares answer, as the null-space step of the sweeps gives.
-const REGULARISE: f32 = 3.452_669_8e-4;
+pub(crate) const REGULARISE: f32 = 3.452_669_8e-4;
 
 /// Work counts for `examples/profile.rs`, native only (feature `counts`): one-point normal updates in biased passes [0]
 /// and relaxing passes [1], every sweep counted. The Wasm build has no such feature, so its code is untouched.
@@ -525,6 +527,100 @@ impl World {
         for i in 0..solving {
             self.set_u(SOLVE_PAIRS, i, self.uu(IMPACTS, i));
         }
+        for island in 0..islands {
+            self.colour_pairs(self.uu(ISLAND_PAIR_START, island) as usize, self.uu(ISLAND_PAIR_COUNT, island) as usize);
+        }
+        self.colour_pairs(start as usize, solving - start as usize);
+    }
+
+    /// Gives each pair of one run of the listed pairs (an island's, or the pairs of no island) a colour, and lists the run in
+    /// SOLVE_ORDER by colour: the order `solve_contacts` visits it in, with the pairs of one colour four side by side.
+    ///
+    /// A pair's colour is one more than the highest colour a pair listed before it holds on either of its dynamic bodies (zero
+    /// when there is none): its level in the graph of which pair must wait for which. So no two pairs of one colour share a
+    /// dynamic body, which is what lets four of them solve side by side (a proper colouring of the constraint graph, as the
+    /// parallel Gauss-Seidel solvers of Tonge, Benevolenski and Voroshilov 2012 and Fratarcangeli, Tibaldo and Pellacini 2016
+    /// use), and every pair still comes after each pair listed before it that shares a dynamic body with it. Gauss-Seidel reads
+    /// only what the rows before it wrote to its own bodies, so visiting the colours in turn is the listed order's sweep to the
+    /// bit: two pairs that share no dynamic body commute, and the others keep their order (the level scheduling of a triangular
+    /// solve, Anderson and Saad 1989; Saad 2003, chapter 11). A body that is not dynamic takes no push and holds no colour, so
+    /// any number of one colour's pairs may rest on one floor.
+    ///
+    /// Within a colour the pairs go by their number of points, so four side by side run the same rows, and within that in the
+    /// order listed, the canonical order of the pairs' colliders (`canonical_lists`). A stable merge sort through the impacts
+    /// column, which is free until the first substep ends. The order is a function of the world's state alone, the same on every
+    /// build and any number of threads.
+    fn colour_pairs(&mut self, start: usize, count: usize) {
+        let dynamic = |world: &World, body: usize| world.flags(body) & KIND == DYNAMIC;
+        for i in start..start + count {
+            let (a, b) = self.pair_bodies(self.uu(SOLVE_PAIRS, i));
+            self.set_u(BODY_COLOUR, a, 0);
+            self.set_u(BODY_COLOUR, b, 0);
+        }
+        for i in start..start + count {
+            let row = self.uu(SOLVE_PAIRS, i);
+            let (a, b) = self.pair_bodies(row);
+            let (holds_a, holds_b) = (dynamic(self, a), dynamic(self, b));
+            // A body holds the colour after its last pair's: zero, none yet.
+            let next = (if holds_a { self.uu(BODY_COLOUR, a) } else { 0 }).max(if holds_b { self.uu(BODY_COLOUR, b) } else { 0 });
+            self.set_u(PAIR_COLOUR, row as usize, next);
+            if holds_a {
+                self.set_u(BODY_COLOUR, a, next + 1);
+            }
+            if holds_b {
+                self.set_u(BODY_COLOUR, b, next + 1);
+            }
+            self.set_u(SOLVE_ORDER, i, row);
+            self.set_u(PAIR_PLACE, row as usize, i as u32);
+        }
+        let key = |world: &World, row: u32| (world.uu(PAIR_COLOUR, row as usize), world.uu(PAIR_CONTACTS, row as usize));
+        let (mut from, mut to) = (SOLVE_ORDER, IMPACTS);
+        let end = start + count;
+        let mut width = 1;
+        while width < count {
+            let mut run = start;
+            while run < end {
+                let (middle, last) = ((run + width).min(end), (run + 2 * width).min(end));
+                let (mut i, mut j) = (run, middle);
+                for k in run..last {
+                    // Stable: the left run's entry goes first unless the right one's key is less.
+                    let right = i >= middle || (j < last && key(self, self.uu(from, j)) < key(self, self.uu(from, i)));
+                    let entry = if right { self.uu(from, j) } else { self.uu(from, i) };
+                    if right {
+                        j += 1;
+                    } else {
+                        i += 1;
+                    }
+                    self.set_u(to, k, entry);
+                }
+                run = last;
+            }
+            core::mem::swap(&mut from, &mut to);
+            width *= 2;
+        }
+        if from != SOLVE_ORDER {
+            for k in start..end {
+                self.set_u(SOLVE_ORDER, k, self.uu(IMPACTS, k));
+            }
+        }
+    }
+
+    /// Puts the strikes a pass listed, IMPACTS from `from` to `to` of the window's run, in the order their pairs are listed in
+    /// (PAIR_PLACE): the pass visited the pairs by colour, and `solve_impacts` sends the strikes off one after another, where a
+    /// joint may tie two pairs that share no body. A pair's points stay in their order.
+    fn order_impacts(&mut self, from: usize, to: usize) {
+        let first = self.window.pairs.0 * MANIFOLD;
+        let key = |world: &World, at: u32| world.uu(PAIR_PLACE, at as usize / MANIFOLD);
+        // ponytail: an insertion sort, quadratic in the strikes one pass of one island finds; a merge when thousands strike at once.
+        for i in from + 1..to {
+            let entry = self.uu(IMPACTS, first + i);
+            let mut j = i;
+            while j > from && key(self, self.uu(IMPACTS, first + j - 1)) > key(self, entry) {
+                self.set_u(IMPACTS, first + j, self.uu(IMPACTS, first + j - 1));
+                j -= 1;
+            }
+            self.set_u(IMPACTS, first + j, entry);
+        }
     }
 
     /// Whether body `at` has turned since the step began by more than `STALE_TURN`: its inertia in the world's axes is then not the one
@@ -587,7 +683,7 @@ impl World {
         }
     }
 
-    /// The gaps of pair `row`'s points from where its bodies are now, as `normal_rows` reads them at substep `turn`.
+    /// The gaps of pair `row`'s points from where its bodies are now, as `normal_lanes` reads them at substep `turn`.
     pub(crate) fn point_gaps(&self, row: usize, a: usize, b: usize, h: f32, turn: usize) -> [f32; MANIFOLD] {
         let (center_a, center_b) = (self.pose_center(a), self.pose_center(b));
         let (rotation_a, rotation_b) = (self.pose_rotation(a), self.pose_rotation(b));
@@ -669,7 +765,7 @@ impl World {
                     let (arm_a, arm_b) = (self.v(CONTACT_ARM_A_X, at), self.v(CONTACT_ARM_B_X, at));
                     let speed = body_b.at(arm_b).sub(body_a.at(arm_a)).dot(normal) - surface_normal;
                     let impulse = -(1.0 + bounce) * speed * self.s(CONTACT_NORMAL_MASS, at);
-                    // A point pressed by a load rests: a strike is a point that held nothing (as `normal_rows` marks one), so a
+                    // A point pressed by a load rests: a strike is a point that held nothing (as `normal_lanes` marks one), so a
                     // rocking pile is left to the contact solve. The load it carried into the substep is a force of that over
                     // h, and a force that held for the whole step would take out at least this strike's impulse is a pile's
                     // weight on a point that rocks; a load that would not is no rest the strike meets, and the strike is an
@@ -682,7 +778,7 @@ impl World {
                         continue;
                     }
                     // A strike into a line that does not close this substep is the pass's when it does: the contact solve's
-                    // speculative row leaves it open (`normal_rows`), so the speeds the solve adds cannot close it there.
+                    // speculative row leaves it open (`normal_lanes`), so the speeds the solve adds cannot close it there.
                     // They differ from the pass's by what the warm starts and the joints add, a pendulum's pull along its
                     // swing: a ball that the pass saw end its substep a micrometre short met the line in the speculative
                     // row, which shared the strike, and the cradle swung as one 75 s in (KB-PHYS-HUNGCRADLE1).
@@ -948,8 +1044,10 @@ impl World {
         } else {
             None
         };
+        let simplified = self.header().friction_model == 1;
+        let (mut jobs, mut held, mut held_key) = ([Job::NONE; 4], 0usize, (0u32, 0u32));
         for i in self.window.pairs.0..self.window.pairs.1 {
-            let row = self.uu(SOLVE_PAIRS, i) as usize;
+            let row = self.uu(SOLVE_ORDER, i) as usize;
             // A strike piece that found a listed pair apart leaves it no points (strike.rs).
             if self.uu(PAIR_CONTACTS, row) == 0 {
                 continue;
@@ -958,7 +1056,6 @@ impl World {
             if least > 0 && self.extra_of(a).max(self.extra_of(b)) < least {
                 continue;
             }
-            let (mut body_a, mut body_b) = self.pair_moving(row, a, b);
             let step = match chain {
                 Some((eighth, limit)) if self.is_chain(row, a, b, passes, limit) => eighth,
                 _ => step,
@@ -980,32 +1077,43 @@ impl World {
             } else {
                 step
             };
-            let given = if biased {
-                // Friction in the pushing pass is a switch (Rapier's `friction_in_bias_pass`), but with no relaxing pass to
-                // solve it, the pushing one must.
-                if self.header().friction_in_bias != 0 || self.header().stabilization == 0 {
-                    self.friction_rows(row, step, true, turn, &mut body_a, &mut body_b);
-                }
-                self.normal_rows(row, a, b, h, step, true, turn, &mut impacts, &mut body_a, &mut body_b)
-            } else {
-                let given = self.normal_rows(row, a, b, h, step, false, turn, &mut impacts, &mut body_a, &mut body_b);
-                // A pair in a patch leaves its friction to the patch's last pair, which solves the patch's points together
-                // once every pair of it has its normal impulses.
-                if self.uu(PAIR_PATCH_NEXT, row) as usize == row {
-                    self.friction_rows(row, step, false, turn, &mut body_a, &mut body_b);
-                } else if self.uu(PAIR_PATCH_TAIL, row) != 0 {
-                    self.patch_friction(row, turn, &mut body_a, &mut body_b);
-                }
-                given
-            };
-            // What a point holds after the last relaxing pass is all it gave in this substep, its warm start included.
-            if last {
-                self.set_s(PAIR_FORCE, row, self.s(PAIR_FORCE, row) + given);
+            let job = Job { row, a, b, step };
+            // Four pairs of one colour with as many points each go side by side; a run that ends at three goes side by side too,
+            // its fourth lane idle, and a shorter one goes one pair at a time. A pair of a friction patch, whose last pair
+            // solves the friction of them all, and a manifold of the simplified friction model go one at a time.
+            let key = (self.uu(PAIR_COLOUR, row), self.uu(PAIR_CONTACTS, row));
+            let lone = !self.side_by_side || (simplified && key.1 > 1) || self.uu(PAIR_PATCH_NEXT, row) as usize != row;
+            if held > 0 && (lone || key != held_key) {
+                self.solve_held(&jobs, held, h, biased, turn, last, &mut impacts);
+                held = 0;
             }
-            self.settle(a, &body_a);
-            self.settle(b, &body_b);
+            if lone {
+                self.solve_rows::<f32>(&[job; 4], 1, h, biased, turn, last, &mut impacts);
+                continue;
+            }
+            (jobs[held], held_key) = (job, key);
+            held += 1;
+            if held == 4 {
+                self.solve_rows::<F4>(&jobs, 4, h, biased, turn, last, &mut impacts);
+                held = 0;
+            }
         }
+        self.solve_held(&jobs, held, h, biased, turn, last, &mut impacts);
+        self.order_impacts(self.window.impacts, impacts);
         self.window.impacts = impacts;
+    }
+
+    /// A run of one colour that ended short of four: three go side by side with the fourth lane repeating the third, fewer go one
+    /// at a time. The same on every build, though only a lane's own pair decides its bits.
+    #[allow(clippy::too_many_arguments)]
+    fn solve_held(&mut self, jobs: &[Job; 4], held: usize, h: f32, biased: bool, turn: usize, last: bool, impacts: &mut usize) {
+        if held == 3 {
+            self.solve_rows::<F4>(&[jobs[0], jobs[1], jobs[2], jobs[2]], 3, h, biased, turn, last, impacts);
+        } else {
+            for job in &jobs[..held] {
+                self.solve_rows::<f32>(&[*job; 4], 1, h, biased, turn, last, impacts);
+            }
+        }
     }
 
     /// The frequency and damping ratio of the soft step pair `row` takes in a pushing pass at substep `h`: the chain spring's eighth
@@ -1059,91 +1167,6 @@ impl World {
         zero
     }
 
-    /// A pair's friction, swept over the points until it settles, each in a circular cone of mu times its normal impulse so
-    /// far. From one sweep the points' shares were uneven: the busiest reached its cone while the patch held well inside its
-    /// own, its anchor alone was cut, and anchors cut one at a time no longer agreed with any rigid move, so the points pushed
-    /// against each other at their cones and a plate 60 m from a pitching deck's axis slid 2 mm at 1.3 times its friction
-    /// demand (KB-PHYS-CONECUT1). The relaxing pass, which decides the cuts, sweeps until it settles, and an anchor is cut from
-    /// its last sweep's answer, the one the point holds. The pushing pass keeps one sweep: swept to the end, its anchors' pull
-    /// did work no relaxing pass took back, and a web of joints and contacts gained 2e-3 of the work its kinematic bodies did
-    /// (`a_web_of_joints_stays_in_the_numbers`, which allows 1e-6).
-    fn friction_rows(&mut self, row: usize, step: Soft, biased: bool, turn: usize, body_a: &mut Moving, body_b: &mut Moving) {
-        if self.header().friction_model == 1 && self.uu(PAIR_CONTACTS, row) > 1 {
-            return self.simplified_friction(row, step, biased, body_a, body_b);
-        }
-        let count = self.uu(PAIR_CONTACTS, row) as usize;
-        let mut cuts = [1.0f32; MANIFOLD];
-        let mut sweeps = 0;
-        loop {
-            let (moved, largest) = self.friction_sweep(row, step, biased, turn, body_a, body_b, &mut cuts);
-            sweeps += 1;
-            // One sweep when pushing (see above); the relaxing pass sweeps until the shares settle.
-            if biased || count == 1 || moved <= f32::EPSILON * largest || sweeps == SWEEPS {
-                break;
-            }
-        }
-        // Only the last word counts: within a substep the first point of a manifold sees the whole load. The anchor comes
-        // along, to where the cone holds it: a sliding block pulls it along, and one that stops holds from there.
-        if !biased {
-            for (k, cut) in cuts.iter().enumerate().take(count) {
-                if *cut < 1.0 {
-                    let at = row * MANIFOLD + k;
-                    self.set_v(CONTACT_DRIFT_X, at, self.v(CONTACT_DRIFT_X, at).scale(*cut));
-                }
-            }
-        }
-    }
-
-    /// One sweep of pair `row`'s friction rows over its points, each in its circular cone of mu times its normal impulse so far:
-    /// writes each point's cut (1 where its cone held it) into `cuts` and returns the largest change of a point's impulse and
-    /// the largest impulse a point holds.
-    #[allow(clippy::too_many_arguments)]
-    #[inline(always)]
-    fn friction_sweep(&mut self, row: usize, step: Soft, biased: bool, turn: usize, body_a: &mut Moving, body_b: &mut Moving, cuts: &mut [f32; MANIFOLD]) -> (f32, f32) {
-        let normal = self.v(PAIR_NORMAL_X, row);
-        let tangent = self.v(PAIR_TANGENT_X, row);
-        let other = normal.cross(tangent);
-        let friction = self.s(PAIR_FRICTION, row);
-        let surface = self.v(PAIR_SURFACE_X, row);
-        let count = self.uu(PAIR_CONTACTS, row) as usize;
-        let (mut moved, mut largest) = (0.0f32, 0.0f32);
-        for k in 0..count {
-            let at = row * MANIFOLD + (k + turn) % count;
-            let (arm_a, arm_b) = (self.v(CONTACT_ARM_A_X, at), self.v(CONTACT_ARM_B_X, at));
-            let pressed = self.s(CONTACT_NORMAL_IMPULSE, at);
-            let held = self.v(CONTACT_TANGENT_X, at);
-            let drift = self.v(CONTACT_DRIFT_X, at);
-            // A surface that moves (a conveyor) is a relative velocity that sliding is brought to, not to zero.
-            let relative = body_b.at(arm_b).sub(body_a.at(arm_a)).sub(surface);
-            let slide = relative.sub(normal.scale(relative.dot(normal)));
-            let (mass_scale, impulse_scale, target) = if biased {
-                (step.mass_scale, step.impulse_scale, slide.add(drift.scale(step.bias_rate)))
-            } else {
-                (1.0, 0.0, slide)
-            };
-            let along = -self.s(CONTACT_TANGENT_MASS, at) * mass_scale * target.dot(tangent) - impulse_scale * held.dot(tangent);
-            let across = -self.s(CONTACT_OTHER_MASS, at) * mass_scale * target.dot(other) - impulse_scale * held.dot(other);
-            let mut next = held.add(tangent.scale(along)).add(other.scale(across));
-            let most = friction * pressed;
-            let squared = next.dot(next);
-            cuts[(k + turn) % count] = 1.0;
-            if squared > most * most {
-                let cut = most / sqrt(squared);
-                next = next.scale(cut);
-                cuts[(k + turn) % count] = cut;
-            }
-            let applied = next.sub(held);
-            body_a.push(applied.scale(-1.0), arm_a);
-            body_b.push(applied, arm_b);
-            self.set_v(CONTACT_TANGENT_X, at, next);
-            let size = sqrt(applied.dot(applied));
-            moved = if size > moved { size } else { moved };
-            let total = sqrt(next.dot(next));
-            largest = if total > largest { total } else { largest };
-        }
-        (moved, largest)
-    }
-
     /// The relaxing pass's friction of a patch (`group_patches`), at its last pair `tail`, with `body_a` and `body_b` the tail's
     /// bodies: every point of every pair of the patch is swept, pair by pair in solve order, until no point's impulse moves by
     /// more than f32 rounding of the largest a point holds, and each anchor is cut from the last sweep's answer, the one its
@@ -1154,7 +1177,7 @@ impl World {
     /// load does, the limit surface of a patch (Goyal, Ruina and Papadopoulos 1991) across its colliders met point by point,
     /// so a cut still takes the energy out of a saturated anchor's pull; the cut anchors then take the patch's shift
     /// (`fit_patch_anchors`).
-    fn patch_friction(&mut self, tail: usize, turn: usize, body_a: &mut Moving, body_b: &mut Moving) {
+    pub(crate) fn patch_friction(&mut self, tail: usize, turn: usize, body_a: &mut Moving, body_b: &mut Moving) {
         let first_body = self.pair_bodies(tail as u32).0;
         let head = self.uu(PAIR_PATCH_NEXT, tail) as usize;
         let plain = Soft { bias_rate: 0.0, mass_scale: 1.0, impulse_scale: 0.0 };
@@ -1253,7 +1276,7 @@ impl World {
     /// times each point's load times its distance from that mean (the limit surface of a patch, Goyal, Ruina and Papadopoulos 1991).
     /// The manifold's impulse is held as an equal share on each point, so the warm start puts back the same force and the same
     /// moment about the mean. A single point has no patch to twist on and takes the point rows.
-    fn simplified_friction(&mut self, row: usize, step: Soft, biased: bool, body_a: &mut Moving, body_b: &mut Moving) {
+    pub(crate) fn simplified_friction(&mut self, row: usize, step: Soft, biased: bool, body_a: &mut Moving, body_b: &mut Moving) {
         let normal = self.v(PAIR_NORMAL_X, row);
         let tangent = self.v(PAIR_TANGENT_X, row);
         let other = normal.cross(tangent);
@@ -1326,221 +1349,9 @@ impl World {
         }
     }
 
-    /// A pair's normal rows; returns what its points hold. Each row's update is the one a single point always had; the sweeps
-    /// run on the points' speeds alone, through the manifold's own J M^-1 J^T, and the impulses land on the bodies at the end.
-    #[allow(clippy::too_many_arguments)]
-    fn normal_rows(
-        &mut self,
-        row: usize,
-        a: usize,
-        b: usize,
-        h: f32,
-        step: Soft,
-        biased: bool,
-        turn: usize,
-        impacts: &mut usize,
-        body_a: &mut Moving,
-        body_b: &mut Moving,
-    ) -> f32 {
-        let max_push = self.header().contact_max_push;
-        let slop = self.header().contact_slop;
-        let threshold = self.bounce_speed(h);
-        let (center_a, center_b) = (self.pose_center(a), self.pose_center(b));
-        let (rotation_a, rotation_b) = (self.pose_rotation(a), self.pose_rotation(b));
-        let normal = self.v(PAIR_NORMAL_X, row);
-        let bounce = self.s(PAIR_RESTITUTION, row);
-        let later = self.uu(PAIR_FLAGS, row) & PAIR_STRIKE_LATER != 0;
-        let surface_normal = self.v(PAIR_SURFACE_X, row).dot(normal);
-        let count = self.uu(PAIR_CONTACTS, row) as usize;
-        let zero = v3(0.0, 0.0, 0.0);
-        let (round_a, round_b) = (self.round_core(self.uu(PAIR_A, row) as usize), self.round_core(self.uu(PAIR_B, row) as usize));
-        let (mut hold, mut was, mut speed, mut approach) = ([0.0f32; MANIFOLD], [0.0f32; MANIFOLD], [0.0f32; MANIFOLD], [0.0f32; MANIFOLD]);
-        let mut open = [0.0f32; MANIFOLD];
-        let (mut bias, mut scale, mut leak, mut most) = ([0.0f32; MANIFOLD], [0.0f32; MANIFOLD], [0.0f32; MANIFOLD], [f32::MAX; MANIFOLD]);
-        let (mut turn_a, mut turn_b, mut spin_a, mut spin_b) = ([zero; MANIFOLD], [zero; MANIFOLD], [zero; MANIFOLD], [zero; MANIFOLD]);
-        for k in 0..count {
-            let at = row * MANIFOLD + k;
-            let (arm_a, arm_b) = (self.v(CONTACT_ARM_A_X, at), self.v(CONTACT_ARM_B_X, at));
-            let pressed = self.s(CONTACT_NORMAL_IMPULSE, at);
-            // The gap from where the bodies are now. A ball or a capsule meets the other surface at its core plus its radius
-            // along the normal, wherever it has turned to; a point fixed in it would rise off the floor as it rolls.
-            let (anchor_a, anchor_b) = (self.v(CONTACT_ANCHOR_A_X, at), self.v(CONTACT_ANCHOR_B_X, at));
-            let on_a = match round_a {
-                Some(core) => center_a.add(rotation_a.rotate(core.nearest(anchor_a))).add(normal.scale(core.radius)),
-                None => center_a.add(rotation_a.rotate(anchor_a)),
-            };
-            let on_b = match round_b {
-                Some(core) => center_b.add(rotation_b.rotate(core.nearest(anchor_b))).sub(normal.scale(core.radius)),
-                None => center_b.add(rotation_b.rotate(anchor_b)),
-            };
-            // A moving surface has come on by what it made since the step began: the gap closes by that, and the speed counts it.
-            let gap = on_b.sub(on_a).dot(normal) - surface_normal * h * (turn as f32);
-            (hold[k], was[k]) = (pressed, pressed);
-            speed[k] = body_b.at(arm_b).sub(body_a.at(arm_a)).dot(normal) - surface_normal;
-            // A bouncy pair's approach is its pre-solve speed (`note_approach`), not one an earlier pair's push gave in this pass.
-            approach[k] = if bounce > 0.0 { self.s(CONTACT_APPROACH, at) } else { speed[k] };
-            open[k] = gap;
-            // What the gap's float32 sums round by: two units of the last place of the largest coordinate in them, the
-            // bodies' centres and the points the gap is measured between.
-            let large = |p: V3| p.x.abs().max(p.y.abs()).max(p.z.abs());
-            let reach = large(center_a).max(large(center_b)).max(large(on_a)).max(large(on_b));
-            let rounding = 2.0 * f32::EPSILON * reach;
-            (bias[k], scale[k], leak[k]) = if gap > 0.0 {
-                (gap / h, 1.0, 0.0)
-            } else if biased && gap + slop > rounding {
-                // Inside the slop the point closes to the slop's depth as a speculative row, rigidly (Catto's Solver2D
-                // soft step). A soft row here, with nothing to push, let a point sink at a speed that followed its load,
-                // so a cube on a slope tilted downhill for its first second. A point the row has closed is at the slop to
-                // within the gap's rounding, and from there it is the soft row's, which sinks it on to where its spring
-                // holds the load. Closed to a rounding short of the slop it stayed in this row, held there with no give,
-                // while one a rounding past it sank by the give, g / omega^2: the resting depth jumped by that with g
-                // changed in its fifth digit (KB-PHYS-RESTDEPTH1).
-                ((gap + slop) / h, 1.0, 0.0)
-            } else if biased {
-                let depth = gap + slop;
-                let depth = if depth < 0.0 { depth } else { 0.0 };
-                let push = step.bias_rate * depth;
-                (if push > -max_push { push } else { -max_push }, step.mass_scale, step.impulse_scale)
-            } else {
-                (0.0, 1.0, 0.0)
-            };
-            // A relaxing pass only takes back. A gap still open is met by the next biased pass, which is where a strike is
-            // noticed; acting here would slow the body first and hide it.
-            if !biased && gap > 0.0 {
-                most[k] = pressed;
-            }
-            // A strike into a line the pass left for a later substep stays open here, in the pushing and the relaxing passes
-            // alike: the pass strikes it one pair at a time (`collide_pairwise`, PAIR_STRIKE_LATER) the next substep, from
-            // an overlap of at most what this substep's other rows added to its speed, times h. Held in the relaxing pass,
-            // the overlap stopped it dead, a strike with no bounce.
-            if later && approach[k] < -threshold {
-                most[k] = 0.0;
-            }
-            (turn_a[k], turn_b[k]) = (arm_a.cross(normal), arm_b.cross(normal));
-            (spin_a[k], spin_b[k]) = (body_a.inertia.mul(turn_a[k]), body_b.inertia.mul(turn_b[k]));
-        }
-        let along = normal.mul(normal).dot(body_a.mass.add(body_b.mass));
-        // Four points of one plane push the bodies through three numbers, a force and two turns, so one pattern of their
-        // impulses moves no body: `null`, with sum zero and no turn about either body. On a soft row only the leak sees it,
-        // and Gauss-Seidel settles it by about the leak a sweep (3 percent at the defaults), so the sweeps used to run out
-        // first. Each sweep ends with the exact step along it, the minimum of the rows' quadratic on that line, cut to the bounds.
-        let (mut null, mut cfm) = ([0.0f32; MANIFOLD], [0.0f32; MANIFOLD]);
-        let mut along_null = false;
-        if count == 4 {
-            let tangent = self.v(PAIR_TANGENT_X, row);
-            let other = normal.cross(tangent);
-            let (u, w): ([f32; 4], [f32; 4]) = (core::array::from_fn(|i| turn_a[i].dot(tangent)), core::array::from_fn(|i| turn_a[i].dot(other)));
-            // The cross product of the rows (1, 1, 1, 1), u and w in four dimensions: each entry a signed 3 x 3 minor.
-            let minor = |a: usize, b: usize, c: usize| (u[b] * w[c] - u[c] * w[b]) - (u[a] * w[c] - u[c] * w[a]) + (u[a] * w[b] - u[b] * w[a]);
-            null = [minor(1, 2, 3), -minor(0, 2, 3), minor(0, 1, 3), -minor(0, 1, 2)];
-            let mut curve = 0.0f32;
-            for k in 0..4 {
-                let mass = self.s(CONTACT_NORMAL_MASS, row * MANIFOLD + k);
-                cfm[k] = if mass > 0.0 { leak[k] / (mass * scale[k]) } else { 0.0 };
-                curve += cfm[k] * null[k] * null[k];
-            }
-            along_null = curve > 0.0;
-        }
-        // The exact solve of the manifold's normal rows, when the world asks for it: no sweeps then, unless no active set holds.
-        let blocked = self.header().block_solver != 0 && count >= 2 && {
-            let mut k = [[0.0f32; MANIFOLD]; MANIFOLD];
-            let (mut g, mut c) = ([0.0f32; MANIFOLD], [0.0f32; MANIFOLD]);
-            for i in 0..count {
-                for j in 0..count {
-                    k[i][j] = along + turn_a[j].dot(spin_a[i]) + turn_b[j].dot(spin_b[i]);
-                }
-                let mass = self.s(CONTACT_NORMAL_MASS, row * MANIFOLD + i);
-                let cfm = if mass * scale[i] > 0.0 { leak[i] / (mass * scale[i]) } else { 0.0 };
-                c[i] = cfm + REGULARISE * k[i][i];
-            }
-            for i in 0..count {
-                g[i] = speed[i] + bias[i] - (0..count).map(|j| k[i][j] * hold[j]).sum::<f32>();
-            }
-            let found = block_normal(count, &k, &g, &c, &most, &mut hold);
-            #[cfg(feature = "counts")]
-            BLOCK_SOLVES[(!found) as usize].fetch_add(1, core::sync::atomic::Ordering::Relaxed);
-            found
-        };
-        let mut sweeps = 0;
-        while !blocked {
-            let (mut moved, mut largest) = (0.0f32, 0.0f32);
-            for k in 0..count {
-                let i = (k + turn) % count;
-                let change = -self.s(CONTACT_NORMAL_MASS, row * MANIFOLD + i) * scale[i] * (speed[i] + bias[i]) - leak[i] * hold[i];
-                let total = hold[i] + change;
-                let total = if total > 0.0 { total } else { 0.0 };
-                let total = if total > most[i] { most[i] } else { total };
-                let applied = total - hold[i];
-                if applied != 0.0 {
-                    for j in 0..count {
-                        speed[j] += (along + turn_a[j].dot(spin_a[i]) + turn_b[j].dot(spin_b[i])) * applied;
-                    }
-                    hold[i] = total;
-                }
-                let size = if applied < 0.0 { -applied } else { applied };
-                moved = if size > moved { size } else { moved };
-                largest = if total > largest { total } else { largest };
-            }
-            if along_null {
-                let (mut slope, mut curve) = (0.0f32, 0.0f32);
-                let (mut low, mut high) = (f32::MIN, f32::MAX);
-                for k in 0..4 {
-                    slope += null[k] * (speed[k] + bias[k] + cfm[k] * hold[k]);
-                    curve += cfm[k] * null[k] * null[k];
-                    if null[k] > 0.0 {
-                        low = low.max(-hold[k] / null[k]);
-                        high = high.min((most[k] - hold[k]) / null[k]);
-                    } else if null[k] < 0.0 {
-                        low = low.max((most[k] - hold[k]) / null[k]);
-                        high = high.min(-hold[k] / null[k]);
-                    }
-                }
-                let t = -slope / curve;
-                let t = if t < low { low } else if t > high { high } else { t };
-                if low <= high && t != 0.0 {
-                    for k in 0..4 {
-                        let total = hold[k] + t * null[k];
-                        hold[k] = if total > 0.0 { if total > most[k] { most[k] } else { total } } else { 0.0 };
-                    }
-                }
-            }
-            sweeps += 1;
-            #[cfg(feature = "counts")]
-            NORMAL_UPDATES[if biased { 0 } else { 1 }].fetch_add(count as u64, core::sync::atomic::Ordering::Relaxed);
-            // A lone point is exact in one sweep.
-            if count == 1 || moved <= f32::EPSILON * largest || sweeps == SWEEPS {
-                break;
-            }
-        }
-        let mut given = 0.0;
-        for k in 0..count {
-            let at = row * MANIFOLD + k;
-            let (arm_a, arm_b) = (self.v(CONTACT_ARM_A_X, at), self.v(CONTACT_ARM_B_X, at));
-            let applied = normal.scale(hold[k] - was[k]);
-            self.set_s(CONTACT_NORMAL_IMPULSE, at, hold[k]);
-            given += hold[k];
-            body_a.push(applied.scale(-1.0), arm_a);
-            body_b.push(applied, arm_b);
-            // A strike: the speed the point came in at, before any point of the manifold pushed.
-            if biased && bounce > 0.0 && was[k] == 0.0 && hold[k] > 0.0 && approach[k] < -threshold {
-                // A point struck across an open gap meets the surface faster than it is moving now, by what gravity adds
-                // over the gap: v^2 = v0^2 + 2 a d, constant acceleration over the distance. Taking the speed of now left the
-                // bounce short by about g h (4.5 mm of 0.25 m at 4 substeps).
-                let pull = self.gravity_pull(a, b).dot(normal);
-                let (gap, now) = (open[k], approach[k]);
-                let approach = if gap > 0.0 && pull < 0.0 { -sqrt(now * now - 2.0 * pull * gap) } else { now };
-                self.set_s(CONTACT_APPROACH, at, approach);
-                // A window's strikes are listed in its own run of the column: at most one a point of its pairs.
-                self.set_u(IMPACTS, self.window.pairs.0 * MANIFOLD + *impacts, at as u32);
-                *impacts += 1;
-            }
-        }
-        given
-    }
-
     /// A ball's or a capsule's core in its body's frame, from the centre of mass: the segment from `middle - half` to
     /// `middle + half` (a point for a ball), and the radius around it. None for any other shape.
-    fn round_core(&self, collider: usize) -> Option<RoundCore> {
+    pub(crate) fn round_core(&self, collider: usize) -> Option<RoundCore> {
         let shape = self.uu(COLLIDER_SHAPE, collider);
         if shape != SHAPE_BALL && shape != SHAPE_CAPSULE {
             return None;
@@ -1557,7 +1368,7 @@ impl World {
     }
 
     /// Gravity's acceleration of b against a: none on a body the solve does not move.
-    fn gravity_pull(&self, a: usize, b: usize) -> V3 {
+    pub(crate) fn gravity_pull(&self, a: usize, b: usize) -> V3 {
         let g = self.header().gravity;
         let g = v3(g[0], g[1], g[2]);
         let pull = |at: usize| {
@@ -1567,7 +1378,7 @@ impl World {
     }
 
     /// Speed under which a contact is rest: two substeps of gravity.
-    fn bounce_speed(&self, h: f32) -> f32 {
+    pub(crate) fn bounce_speed(&self, h: f32) -> f32 {
         let g = self.header().gravity;
         2.0 * sqrt(g[0] * g[0] + g[1] * g[1] + g[2] * g[2]) * h
     }
@@ -1582,7 +1393,7 @@ impl World {
         let first = self.window.pairs.0 * MANIFOLD;
         let last = first + self.window.impacts;
         let mut i = first;
-        // A pair's struck points are listed together (`normal_rows`): each run takes its normals, then one friction sweep.
+        // A pair's struck points are listed together (`normal_lanes`): each run takes its normals, then one friction sweep.
         while i < last {
             let row = self.uu(IMPACTS, i) as usize / MANIFOLD;
             let (a, b) = self.pair_bodies(row as u32);
@@ -1654,16 +1465,16 @@ impl Shifts {
 
 /// A round shape's core: a segment in its body's frame and the radius around it.
 #[derive(Clone, Copy)]
-struct RoundCore {
-    middle: V3,
-    half: V3,
-    radius: f32,
+pub(crate) struct RoundCore {
+    pub(crate) middle: V3,
+    pub(crate) half: V3,
+    pub(crate) radius: f32,
 }
 
 impl RoundCore {
     /// The core's point nearest a point of the body's frame.
     #[inline(always)]
-    fn nearest(&self, point: V3) -> V3 {
+    pub(crate) fn nearest(&self, point: V3) -> V3 {
         let length = self.half.dot(self.half);
         if length == 0.0 {
             return self.middle;
@@ -1674,112 +1485,13 @@ impl RoundCore {
     }
 }
 
-/// Solves a manifold's normal rows exactly: the loads `hold` in [0, most] with, for every point, `w = g + (K hold)_i + c_i hold_i`
-/// zero where the load is between its bounds, not below zero where it is zero and not above zero where it is at `most`. Each
-/// assignment of points to free, at zero or at `most` (a point with no finite `most` is never at it) is tried in a fixed order,
-/// the free block solved by Cholesky (Baraff 1994, principal pivoting; Catto 2006 and 2024 for two points), and the first that
-/// meets all three conditions within a few roundings of the terms it adds is taken. `c` is positive, so `K + diag(c)` is
-/// positive definite and the answer is the only one. False, with `hold` as it was, when none is accepted.
-fn block_normal(count: usize, k: &[[f32; MANIFOLD]; MANIFOLD], g: &[f32; MANIFOLD], c: &[f32; MANIFOLD], most: &[f32; MANIFOLD], hold: &mut [f32; MANIFOLD]) -> bool {
-    let slack = 16.0 * f32::EPSILON;
-    let mut combinations = 1usize;
-    for _ in 0..count {
-        combinations *= 3;
+/// Assignment `code` of a manifold's points in the block solve's fixed order: for each point 0 free, 1 at zero, 2 at its most.
+#[inline]
+pub(crate) fn block_states(count: usize, code: usize) -> [u8; MANIFOLD] {
+    let (mut state, mut rest) = ([0u8; MANIFOLD], code);
+    for slot in state.iter_mut().take(count) {
+        *slot = (rest % 3) as u8;
+        rest /= 3;
     }
-    for code in 0..combinations {
-        // The state of each point: 0 free, 1 at zero, 2 at its most.
-        let (mut state, mut rest) = ([0u8; MANIFOLD], code);
-        for slot in state.iter_mut().take(count) {
-            *slot = (rest % 3) as u8;
-            rest /= 3;
-        }
-        if (0..count).any(|i| state[i] == 2 && !(most[i] < f32::MAX)) {
-            continue;
-        }
-        let mut lambda = [0.0f32; MANIFOLD];
-        let (mut free, mut n) = ([0usize; MANIFOLD], 0);
-        for i in 0..count {
-            match state[i] {
-                0 => {
-                    free[n] = i;
-                    n += 1;
-                }
-                2 => lambda[i] = most[i],
-                _ => {}
-            }
-        }
-        // The free block, A lambda_F = -g - K_FX x_X, by Cholesky.
-        let mut a = [[0.0f32; MANIFOLD]; MANIFOLD];
-        let mut r = [0.0f32; MANIFOLD];
-        for p in 0..n {
-            let i = free[p];
-            r[p] = -g[i] - (0..count).filter(|&j| state[j] != 0).map(|j| k[i][j] * lambda[j]).sum::<f32>();
-            for q in 0..n {
-                a[p][q] = k[i][free[q]] + if p == q { c[i] } else { 0.0 };
-            }
-        }
-        let mut sound = true;
-        for p in 0..n {
-            for q in 0..=p {
-                let mut sum = a[p][q];
-                for t in 0..q {
-                    sum -= a[p][t] * a[q][t];
-                }
-                if p == q {
-                    if !(sum > 0.0) || !sum.is_finite() {
-                        sound = false;
-                    }
-                    a[p][p] = sqrt(if sum > 0.0 { sum } else { 1.0 });
-                } else {
-                    a[p][q] = sum / a[q][q];
-                }
-            }
-        }
-        if !sound {
-            continue;
-        }
-        for p in 0..n {
-            let mut sum = r[p];
-            for t in 0..p {
-                sum -= a[p][t] * r[t];
-            }
-            r[p] = sum / a[p][p];
-        }
-        for p in (0..n).rev() {
-            let mut sum = r[p];
-            for t in p + 1..n {
-                sum -= a[t][p] * r[t];
-            }
-            r[p] = sum / a[p][p];
-        }
-        for p in 0..n {
-            lambda[free[p]] = r[p];
-        }
-        let mut accepted = true;
-        for i in 0..count {
-            let mut terms = g[i].abs();
-            let mut w = g[i] + c[i] * lambda[i];
-            for j in 0..count {
-                let push = k[i][j] * lambda[j];
-                w += push;
-                terms += push.abs();
-            }
-            let room = slack * terms;
-            accepted &= match state[i] {
-                0 => lambda[i] >= -slack * lambda[i].abs().max(terms) && !(lambda[i] > most[i] + slack * lambda[i].abs()),
-                1 => w >= -room,
-                _ => w <= room,
-            };
-            if !accepted {
-                break;
-            }
-        }
-        if accepted {
-            for i in 0..count {
-                hold[i] = if lambda[i] > 0.0 { if lambda[i] > most[i] { most[i] } else { lambda[i] } } else { 0.0 };
-            }
-            return true;
-        }
-    }
-    false
+    state
 }

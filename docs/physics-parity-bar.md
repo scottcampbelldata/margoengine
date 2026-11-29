@@ -105,12 +105,22 @@ Status 2026-11-27 (Claude, laptop). Met: every checklist row above but Rapier pa
 `tests/rigid-validation.test.js` with the restitution chain fix (03202202a). Open, so the row stays CLAIMED:
 - Rapier parity: the three PARTIAL rows of `docs/physics-collision-parity.md` (2D soft builders, dihedral and wire
   elements, soft recovery settings) belong to SOFT-01, SOFT-02 and SOFT-04.
-- Point 6: four-wide solver batches and B-02 64-bit builds are not built: each is kernel work across the Rust crate, its
-  three Wasm builds and the thread scheduler, to be proven by deterministic work counts with identical output. Islands
-  (684c99009), the narrow phase and the broad phase's boxes (2026-11-28, below) already run on threads; the broad phase's
-  walks and tree moves stay serial, each following the moves before it.
+- Point 6: the B-02 64-bit build is not built yet (approved by Scott, 2026-11-28; in work). Islands (684c99009), the
+  narrow phase and the broad phase's boxes (2026-11-28, below) run on threads, and the contact rows go four side by side
+  (2026-11-28, below); the broad phase's walks and tree moves stay serial, each following the moves before it.
 
 Closed since (2026-11-27, Claude, laptop):
+- Point 6, four-wide contact batches over colours (2026-11-28): each pair of an island takes the colour of its level in the
+  listed order, the passes visit the island by colour, and four pairs of one colour and point count (or three, the last lane
+  idle) solve in four SIMD lanes: friction, the normal sweeps and the exact block solve, one program that the scalar build
+  runs on arrays (PK73). The order is a function of the world's state, and it is the old sweep's: every state hash of the
+  10,000-step replay fixture is unchanged in the native, SIMD and scalar builds, so every rigid validation stands as it
+  stood (rerun at both tiers: the exact-solution suite, the measured dominoes, Cross 2002, the cradles, the towers, the
+  couplings). Work counts over 240 steps (`kernel/tests/lanes.rs`), rows a pass solves, the same rows before and after:
+  a 20-row pyramid 7,174,400, of which 6,055,680 (84 percent) side by side; a heap of 512 boxes 6,104,640, 4,620,992
+  (75 percent); a mixed scene 4,255,904, 2,366,464 (55 percent); before, every row one pair at a time. Limits, in
+  `docs/limits.md`: batches stay inside an island (a thousand separate boxes fill none and split over threads instead),
+  joint rows and the pairs of a friction patch go one at a time, and a single tower has one pair a colour.
 - Point 1: `fidelity: 'standard' | 'high'` (28b7c2b4f), each tier validated: both pass the exact-solution suite, a light box
   under 1000 times its mass sinks within 10 percent of each tier's spring depth (18 mm and 1.3 mm), and the domino wave
   agrees between tiers.

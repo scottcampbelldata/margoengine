@@ -145,7 +145,7 @@ pub struct Header {
     pub tree_root: u32,
     pub tree_free: u32,
     pub tree_used: u32,
-    /// Not zero: a manifold's normal rows are solved exactly in one block (solver.rs, `block_normal`) in place of by sweeps.
+    /// Not zero: a manifold's normal rows are solved exactly in one block (batch.rs, `block_lanes`) in place of by sweeps.
     pub block_solver: u32,
     /// Not zero (the default): each island steps at its own level of substeps, 2^k times the world's (tilt.rs, `island_level`);
     /// zero holds every island at the world's substeps.
@@ -167,7 +167,7 @@ pub struct Window {
     pub kin: Option<u32>,
     /// The substeps this solve's step is cut into (an island's own count, `World::island_level`); 0 for the world's setting.
     pub substeps: u32,
-    /// Strikes this substep has found so far (see `normal_rows`), listed in `IMPACTS` from `pairs.0 * MANIFOLD`: each window
+    /// Strikes this substep has found so far (see `normal_lanes`), listed in `IMPACTS` from `pairs.0 * MANIFOLD`: each window
     /// lists its own in its own run of the column, so islands solved at once never share a list.
     pub impacts: usize,
     /// The last stamp this window's multibody walks left (`mb_roots`). A window claims its stamps from the header's count when it
@@ -183,6 +183,8 @@ pub struct World {
     pub window: Window,
     /// Solve a step island by island (the default) or all islands phase by phase; the same bits either way.
     pub island_major: bool,
+    /// Solve four pairs of one colour side by side (the default) or every pair one at a time; the same bits either way.
+    pub side_by_side: bool,
     /// The contact filter of a native build; Wasm asks its import.
     #[cfg(not(target_arch = "wasm32"))]
     pub filter: Option<fn(u32, u32) -> bool>,
@@ -229,6 +231,7 @@ impl World {
             timing: [0.0; 15],
             window: Window::default(),
             island_major: true,
+            side_by_side: true,
             query_groups_hi: 0,
             query_motion: [0.0; 9],
             part_id: core::cell::Cell::new(u32::MAX),
@@ -921,6 +924,7 @@ impl World {
             timing: [0.0; 15],
             window: Window::default(),
             island_major: self.island_major,
+            side_by_side: self.side_by_side,
             query_groups_hi: 0,
             query_motion: [0.0; 9],
             part_id: core::cell::Cell::new(u32::MAX),

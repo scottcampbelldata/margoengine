@@ -19,10 +19,12 @@ unsafe extern "C" {
 pub(crate) fn now() -> f64 {
     unsafe { clock() }
 }
+/// Native code: milliseconds since the first reading, for `examples/profile.rs`. As on Wasm, nothing reads it back into a step.
 #[cfg(not(target_arch = "wasm32"))]
 #[inline(always)]
 pub(crate) fn now() -> f64 {
-    0.0
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    START.get_or_init(std::time::Instant::now).elapsed().as_secs_f64() * 1e3
 }
 /// What `World::timing` holds: the whole step, then the phases in order. Begin is the start of the step (impulses land,
 /// kinematic targets are read); Solver is the contact and joint rows and every substep; Events lists what pairs began or

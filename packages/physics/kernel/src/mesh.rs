@@ -818,7 +818,7 @@ impl World {
     /// The deepest the solver lets a resting shape sink into the surface it rests on: the slop and one substep of gravity.
     ///
     /// Within the slop a contact row is rigid and speculative: each substep it closes the gap to exactly the slop's depth
-    /// (`solver.rs`, `normal_rows`), so a shape at rest ends every substep that deep, under any load the pass converges for.
+    /// (`batch.rs`, `normal_lanes`), so a shape at rest ends every substep that deep, under any load the pass converges for.
     /// Between those ends gravity acts for one substep of length h, from rest: the speed it gives, g h, carries the shape a
     /// further g h^2 at most before the next solve takes it back (semi-implicit Euler moves by the new speed). So a resting
     /// shape is never deeper than slop + |g| h^2: 0.0002 + 9.81 / 240^2 = 0.00037 m at the defaults (a ball measures

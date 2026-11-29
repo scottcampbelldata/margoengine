@@ -5,6 +5,7 @@
 #![cfg_attr(target_arch = "wasm32", no_std)]
 
 pub mod api;
+pub mod batch;
 pub mod broad;
 pub mod bvh;
 pub mod cast;
@@ -21,6 +22,7 @@ pub mod hull;
 pub mod integrate;
 pub mod island;
 pub mod joints;
+pub mod lanes;
 pub mod layout;
 pub mod mass;
 pub mod math;

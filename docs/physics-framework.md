@@ -271,7 +271,9 @@ Every solver must follow these rules. They are checked by tests, not by review a
 7. Threads: a static schedule over islands, colours or fixed chunks. Results are bit-identical at 0, 1, 2, 4 and 8
    threads, by test. (The rigid kernel fits its awake bodies' boxes in fixed runs of the awake list, runs its narrow phase in fixed
    runs of active pairs and its islands in fixed runs of island numbers, 2026-11-28; a pair that makes parts or calls a
-   filter, and the broad phase's walks and tree moves, stay on the main thread.)
+   filter, and the broad phase's walks and tree moves, stay on the main thread. Inside an island its contact rows go four
+   side by side over colours: a pair's colour is its level in the listed order, so the colours in turn are the listed order's
+   sweep and every build, with lanes or without, leaves the same bits, 2026-11-28.)
 8. The state hash covers simulation state, not scratch or memory layout. Golden hashes are checked natively, in Node,
    in both the SIMD and the scalar builds, and in a browser.
 
@@ -331,7 +333,8 @@ own; `stepAsync` begins the step on the main thread (broad and narrow phases, is
 multibody stamps), hands fixed runs of island numbers to the workers and solves the first itself, then ends the step on the
 main thread. Islands share no row a solve writes, so the bits are those of one thread at any count (section 7, rule 7):
 `kernel/tests/threads.rs` with native threads and `tests/kernel-threads.test.js` with Wasm workers check the state hash after
-every step at 1, 2, 4 and 8 threads. The broad and narrow phases are still serial.
+every step at 1, 2, 4 and 8 threads. The broad phase's boxes and the narrow phase's pairs run on threads since 2026-11-28
+(section 7, rule 7).
 
 ## 10. The guard: coupling tests in the merge gate
 
