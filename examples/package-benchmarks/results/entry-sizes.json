@@ -19613,14 +19613,14 @@
       "brotli": 13784
     },
     "packages/physics/dist/explosive-kernel.wasm": {
-      "raw": 1118,
-      "gzip": 678,
-      "brotli": 633
+      "raw": 3936,
+      "gzip": 1882,
+      "brotli": 1740
     },
     "packages/physics/dist/explosive-kernel-shared.wasm": {
-      "raw": 1118,
-      "gzip": 678,
-      "brotli": 637
+      "raw": 3936,
+      "gzip": 1882,
+      "brotli": 1740
     },
     "packages/physics/dist/lightning-kernel.wasm": {
       "raw": 3272,
