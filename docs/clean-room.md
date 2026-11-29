@@ -12946,6 +12946,12 @@ Written clean room from the paper below; its companion code was not read. A clot
 - X. Provot, "Deformation Constraints in a Mass-Spring Model to Describe Rigid Cloth Behavior", Graphics Interface 1995 (strain limiting).
 - H. M. Irvine, *Cable Structures*, 1981 (the elastic cable sag the test meets).
 
+### A blast breaks a dam (`@margoengine/physics/breach`, 2026-11-28)
+
+Written clean room from the reference below. Each charge of FIRE-05's explosions field that has gone off is taken once: its apparent crater radius R (the explosive solver's) against the shortest distance d from the charge to the crest segment. Inside R the bank is cut to its base across the crater's chord at the crest; inside the rupture zone (1.5 R) across that zone's chord; inside the plastic zone (2.5 R) it cracks and fails by piping; beyond, nothing. The worst of the charges decides.
+
+- S. Glasstone and P. J. Dolan, *The Effects of Nuclear Weapons*, 3rd ed., US DoD and ERDA, 1977, ch. 6 (craters, and the rupture and plastic zones about them, at about 1.5 and 2.5 apparent crater radii).
+
 ### Granular flow inflows and entrainment (`@margoengine/physics/granular-flow`, 2026-11-28)
 
 Written clean room from the paper below; no other model's source was read. Inflows add bulk volume and its momentum at a cell each step. Entrainment takes up erodible bed at rate E h |u| after each Courant substep in the kernel, at rest (the discharge kept), lowering the cell's bed by what it gave, and with a written terrain spreads the step's lowering over the cell's vertices as deposits are spread; the volume then grows as exp(E s) with the mean distance travelled.

@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22283127,
+  "total": 22283913,
   "history": [
     {
       "date": "2026-10-24",
@@ -16392,6 +16392,12 @@
       "commit": "HEAD",
       "reason": "FIRE-05 axial fragment lengths from expanding-tube tests",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "b9f5dde973",
+      "reason": "@margoengine/physics/breach 5,832 to 6,618 B gzip budget (measured 5,576 to 6,362): a blast breaks the dam, reading FIRE-05's explosions field (each charge's crater against the crest's distance, the crater, rupture and plastic zones of Glasstone and Dolan, and the cut or the piping they start). It reads the field's rows by their layout, not the explosive entry's code, so the breach loads nothing more.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17262,7 +17268,7 @@
     "@margoengine/physics/ageing": 8325,
     "@margoengine/physics/airborne": 11199,
     "@margoengine/physics/boundary-layer": 5681,
-    "@margoengine/physics/breach": 5832,
+    "@margoengine/physics/breach": 6618,
     "@margoengine/physics/breakable": 20904,
     "@margoengine/physics/bubbles": 3289,
     "@margoengine/physics/celestial": 13511,

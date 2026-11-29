@@ -6,6 +6,11 @@
 import { MargoError } from "@margoengine/math";
 import { Bed } from "@margoengine/math/fields";
 
+export interface BreachBlast {
+    readonly rupture?: number;
+    readonly plastic?: number;
+}
+
 export interface BreachDam {
     readonly crest: number;
     readonly base: number;
@@ -13,6 +18,8 @@ export interface BreachDam {
     readonly crestWidth?: number;
     readonly upstreamSlope?: number;
     readonly downstreamSlope?: number;
+    readonly position?: readonly [number, number];
+    readonly along?: readonly [number, number];
 }
 
 export interface BreachFailure {
@@ -90,6 +97,7 @@ export class DamBreach implements Solver<DamBreachParams> {
     readonly mudField: FieldDescriptor;
     constructor(id?: string, options?: {
         readonly tailwater?: boolean;
+        readonly explosions?: FieldDescriptor;
     });
     runoff(position: readonly [number, number], { direction }?: {
         readonly direction?: readonly [number, number];
@@ -126,6 +134,7 @@ export interface DamBreachParams {
     readonly reservoir: BreachReservoir;
     readonly failure?: BreachFailure;
     readonly growth?: BreachGrowth;
+    readonly blast?: BreachBlast;
     readonly tailwater?: BreachTailwater;
     readonly mud?: {
         readonly share?: number;
