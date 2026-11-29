@@ -6,6 +6,14 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-11-29: ecs object fields hold only strong references, with no weak-reference field (KB-ECS-WEAKFIELD1, ecs objects)
+
+- **Repro:** `new ObjectComponent(world, {cache: objectField()})` keeps every stored object alive for as long as its row
+  lives; there is no field kind that lets the garbage collector take the value and read back `undefined` after.
+- **Cause:** `objectField` is the one value field kind (`packages/ecs/src/objects.ts`). Becsy, the most complete
+  specialised web ECS, also offers `Type.weakObject`, a field holding a `WeakRef`; a match needs a `weakObjectField()`
+  that stores a `WeakRef` per row, reads through `deref()`, and keeps the same atomic add, row move and touch rules.
+
 ### Fixed 2026-11-29: AVIF iloc extents with zero-width fields allocated 24 bytes per extent (KB-DECODERS-ILOCMEM1, decoders)
 
 - **Repro:** an AVIF whose `iloc` (version 0) has offset, length and base sizes 0 and 64 items each with extent_count

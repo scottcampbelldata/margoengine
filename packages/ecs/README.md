@@ -229,6 +229,50 @@ tracker.stop();
 
 `fields` are plain typed arrays, so a direct write cannot be seen: call `component.touch(entity)` after one, or write through `component.add`. Results are net over the window: added then removed reports nothing, removed then added back is `changed`, added then written stays `added`. Each tracker keeps its own window, so systems can read at their own pace; call `clear()` when one is done, for example in a last system of a `Schedule`. `stop()`, or `using`, detaches a tracker. A tracker costs 24 bytes per world slot. To react at once instead of reading a window, push your own `{onAdd, onChange, onRemove}` onto `component.observers`; do not add or remove rows of that component from inside one.
 
+## Object fields
+
+`ObjectComponent` (from `margoengine/ecs/objects`) holds any JavaScript value, such as a string, an array, a callback or a whole object, beside packed numeric fields. Declare a value field with `objectField(create)`: `create` runs for every new row, so each row gets its own array or object, and without one the field starts `undefined`.
+
+```ts
+import {ChangeTracker, Query, World} from 'margoengine/ecs';
+import {ObjectComponent, objectField} from 'margoengine/ecs/objects';
+const world = new World(1024);
+const unit = new ObjectComponent(world, {
+  name: objectField(() => 'unit'),
+  path: objectField((): number[][] => []), // a new array for every row
+  target: objectField(), // undefined until set
+  hp: Uint8Array,
+});
+const tracker = new ChangeTracker(unit);
+const a = world.create();
+const b = world.create();
+unit.add(a, {name: 'scout', hp: 40});
+unit.add(b, {target: a});
+console.log(unit.fields.name[unit.index(b)], unit.fields.hp[unit.index(b)]); // unit 0
+console.log(unit.fields.path[0] !== unit.fields.path[1]); // true
+tracker.clear();
+unit.fields.path[unit.index(a)].push([3, 4]); // not seen by itself...
+unit.touch(a); // ...until reported
+const results = new Uint32Array(world.capacity);
+console.log(tracker.changed(results)); // 1
+new Query(world, {with: [unit]}).forEach((id, rows) => {
+  console.log(unit.fields.name[rows[0]]); // scout, then unit
+});
+world.destroy(a); // b moves to row 0; row 1's references are dropped
+console.log(unit.index(b), unit.fields.name.length); // 0 1
+tracker.stop();
+```
+
+An `ObjectComponent` is a component like any other: `Query`, `world.query`, `ChangeTracker`, `ReactiveQuery`, `RelationQuery`, `WorldSerializer` and `observers` take it, and `fields`, `index`, `has`, `add`, `touch` and `remove` work as on a numeric one. A value field is a plain array in `fields`, indexed with `component.index(entity)` like the typed arrays beside it, and the schema types each one from its factory, so `fields.name` reads as `string[]`.
+
+- **Identity:** a stored value is the value you passed, never a copy: objects, functions and cycles keep their identity, and `add` does not check value fields at all. Numeric fields are checked as on any component, and an unknown field throws `RangeError`.
+- **Atomic add:** every value is checked, and every factory of a new row run, before the row changes. A bad number, an unknown field or a factory that throws leaves the entity without a row (or its old row unchanged); a value you pass for a new row skips that field's factory.
+- **Row lifetime:** removal moves the last row into the gap, value fields included, and shortens each value array, so a removed row's values are no longer held by the component and can be collected. Call `index(entity)` again after any removal.
+- **Changes:** writing into a stored object (`path.push`) or into `fields` directly is invisible to trackers, as for numeric fields; call `touch(entity)` after, or write the field again through `add`, which reports a change.
+- **References to entities:** a value field holding an entity id keeps that id after the entity is destroyed, and `world.alive(id)` tells you. For pairs that end with their entities, use `Relation`.
+
+A value field holds a strong reference; there is no weak-reference field yet (KB-ECS-WEAKFIELD1 in [known bugs](../../docs/known-bugs.md)).
+
 ## Relationships
 
 `Relation` (from `margoengine/ecs`, or `margoengine/ecs/relations` alone) holds pairs of entities with a meaning you name. A pair goes from a source to a target and reads both ways.
