@@ -90,6 +90,7 @@ export class BlastSolver implements Solver<BlastParams> {
     faceLoad(index: number): readonly [pressure: number, impulse: number, arrival: number, peak: number];
     get counts(): BlastCounts;
     pressureAt(point: Vec3, time: number): number;
+    pressureSeries(point: Vec3, start: number, seconds: number, rate?: number): Float32Array;
 }
 
 export const CUBE_NEWTON_CORRECTION: number;

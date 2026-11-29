@@ -176,3 +176,62 @@ test('a building behind another is shielded, and its front reflects a second wav
   assert.ok(blast.counts.reflections > 0);
   assert.ok(blast.counts.faceWaves >= 10);
 });
+
+function twoBuildings() {
+  const physics = new Physics(null, { gravity: zero, fixedTimestep: 1 / 60 });
+  const first = physics.addBody(null, { position: [24, 0, 0], colliders: { shape: 'box', halfExtents: [4, 3, 5], mass: 1e7 } });
+  const second = physics.addBody(null, { position: [64, 0, 0], colliders: { shape: 'box', halfExtents: [4, 3, 5], mass: 1e7 } });
+  const shifted = (row, dx, env) =>
+    boxFaces(row).map((f) => {
+      const g = [...f];
+      g[1] += dx;
+      g[8] = env;
+      return g;
+    });
+  const writer = new FacesWriter('pair', [...shifted(first.row, 0, 0), ...shifted(second.row, 40, 1)]);
+  const source = new ExplosionSolver('charge');
+  const blast = new BlastSolver(source.explosionsField, 'blast', { faces: writer.field });
+  const world = new PhysicsWorld({ rate: { num: 240, den: 1 }, gravity: zero })
+    .add(new RigidSolver(), { physics })
+    .add(source, { charges: [charge] })
+    .add(writer, {})
+    .add(blast, { physics, groundHeight: null });
+  return { world, blast };
+}
+
+test('work: a face costs nothing until a wave can have reached it', () => {
+  const { world, blast } = twoBuildings();
+  // A face is worked out once the shock could have reached it: its centre's distance less its building's height, width and
+  // depth (all a bent or reflected path can save). Until then nothing is; while the shock is between the buildings only
+  // the first building's five faces are.
+  const bound = (r) => blastAt(energy, Math.max(r - (6 + 10 + 8), r * 1e-3)).arrival;
+  const near = bound(20);
+  const far = Math.min(...[60, 68, 64, 64, 64].map(bound));
+  let frame = 0;
+  while ((frame + 1) / 240 < 0.05 + near) world.advance(++frame);
+  assert.equal(blast.counts.faceWaves, 0);
+  let steps = 0;
+  while ((frame + 1) / 240 < 0.05 + far) {
+    const before = blast.counts.faceWaves;
+    world.advance(++frame);
+    assert.ok(blast.counts.faceWaves - before <= 5, `frame ${frame}: ${blast.counts.faceWaves - before} face waves`);
+    steps++;
+  }
+  assert.ok(steps > 0 && blast.counts.faceWaves > 0);
+});
+
+test("sound and camera: the pressure behind a building is the bent wave's, and a series samples it", () => {
+  const { world, blast } = twoBuildings();
+  world.advance(240);
+  // Straight behind the first building (in its shadow) and as far out to the side in the open.
+  const behind = [34, 0, 0],
+    open = [0, 0, 34];
+  const peak = (point) => Math.max(...blast.pressureSeries(point, 0.05, 0.12, 20000));
+  assert.ok(peak(behind) < 0.75 * peak(open), `behind ${peak(behind)} Pa, in the open ${peak(open)} Pa`);
+  // In the open the series is the free blast's.
+  assert.ok(Math.abs(peak(open) / blastAt(energy, 34).overpressure - 1) < 0.02);
+  const series = blast.pressureSeries(open, 0.05, 0.01, 1000);
+  assert.equal(series.length, 10);
+  assert.equal(series[3], Math.fround(blast.pressureAt(open, 0.05 + 3 / 1000)));
+  assert.throws(() => blast.pressureSeries(open, 0, 0), (error) => error?.code === 'unsupported');
+});

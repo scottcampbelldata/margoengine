@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22420755,
+  "total": 22422116,
   "history": [
     {
       "date": "2026-10-24",
@@ -16692,6 +16692,12 @@
       "commit": "HEAD",
       "reason": "FIRE-04 shielding and channelling by buildings and terrain",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "HEAD",
+      "reason": "FIRE-04 hand-offs to sound and camera and work counts",
+      "grew": 1
     }
   ],
   "items": {
@@ -17577,7 +17583,7 @@
     "@margoengine/physics/drainage-fog": 8025,
     "@margoengine/physics/earth": 3456,
     "@margoengine/physics/entry": 14608,
-    "@margoengine/physics/explosive": 28453,
+    "@margoengine/physics/explosive": 29814,
     "@margoengine/physics/falling": 8954,
     "@margoengine/physics/flame-emission": 2885,
     "@margoengine/physics/flight": 12898,

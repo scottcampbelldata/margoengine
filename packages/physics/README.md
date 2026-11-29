@@ -10425,7 +10425,10 @@ point the body meets one Mach front moving along the ground; above it, the incid
 charge's image. What a body has already been given is subtracted, so one that moves during the blast takes each wave
 once. `negativePhase` (default true) turns the negative phase on or off. `threshold` (default 200 Pa) is the overpressure
 below which nothing is applied. `breakables` takes each load as an impact (BREAK-01). `pressureAt(point, time)` sums
-every charge's overpressure at a point, for sound and camera shake.
+every charge's overpressure at a point, bent round the structures and terrain and reflected off their walls as the faces
+take it. `pressureSeries(point, start, seconds, rate)` samples it (default 48 kHz) as a microphone's or listener's
+signal, or a camera's shake to drive. `counts` gives the work done: body and face loads, face waves worked out, how many
+were shadowed, and how many walls reflected. A face is worked out only once a wave could have reached it.
 
 ```ts
 import { BlastSolver, ExplosionSolver } from '@margoengine/physics/explosive';

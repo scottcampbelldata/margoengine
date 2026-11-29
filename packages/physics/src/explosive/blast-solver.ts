@@ -559,6 +559,11 @@ export class BlastSolver implements Solver<BlastParams> {
           W = words[f + 10]!,
           depth = words[f + 11]!;
         const env = words[f + 8]!;
+        // Until the earliest any wave could reach the face (its nearest point by the straight line, which every bent or
+        // reflected path is at least as long as), there is nothing to work out.
+        const straight = hypot(c[0] - src[0], c[1] - src[1], c[2] - src[2]);
+        const nearest = Math.max(straight - (H + W + depth), straight * 1e-3);
+        if (end - time < blastAt(energy, nearest, this.air).arrival) continue;
         // Seen from the charge, or round what stands between: then the wave comes from the edge it bent at, the blast at
         // the bent path's length, weakened by the turn.
         const lookout: Vec3 = [c[0] + n[0] * 0.01, c[1] + n[1] * 0.01, c[2] + n[2] * 0.01];
@@ -743,7 +748,8 @@ export class BlastSolver implements Solver<BlastParams> {
 
   /**
    * The side-on overpressure at `point` at world `time` (Pa), summed over every charge of the explosions field whose shock has
-   * reached it and whose positive phase is not over: for a microphone, a listener or a camera's shake.
+   * reached it: the wave bent round the structures' envelopes and over the terrain where they stand between, and the waves
+   * their walls reflect (as the faces take them), for a microphone, a listener or a camera's shake.
    */
   pressureAt(point: Vec3, time: number): number {
     const host = this.live();
@@ -754,14 +760,59 @@ export class BlastSolver implements Solver<BlastParams> {
       port.region.byteOffset,
       port.region.byteLength / 8,
     );
+    const scene = this.portScene();
+    const ambient = this.air.pressure ?? 101325;
     let p = 0;
     for (let o = 0; o + EXPLOSION_WORDS <= rows.length; o += EXPLOSION_WORDS) {
       if (!(rows[o + 3]! <= time) || rows[o + 5]! <= 0) continue;
-      const r = hypot(point[0] - rows[o]!, point[1] - rows[o + 1]!, point[2] - rows[o + 2]!);
+      const src: Vec3 = [rows[o]!, rows[o + 1]!, rows[o + 2]!];
+      const energy = BlastSolver.energyOf(rows, o);
+      const since = time - rows[o + 3]!;
+      // The direct wave, bent round what stands between and weakened by the turn.
+      const bent = this.shadowPath(src, point, scene?.obstacles ?? new Map(), -1);
+      const r = bent ? bent.length : hypot(point[0] - src[0], point[1] - src[1], point[2] - src[2]);
       if (!(r > 0)) continue;
-      const blast: BlastPoint = blastAt(BlastSolver.energyOf(rows, o), r, this.air);
-      p += overpressureAt(blast, time - rows[o + 3]! - blast.arrival);
+      const free = blastAt(energy, r, this.air);
+      const blast = bent ? scaleBlast(free, shadowFactor(free.overpressure, bent.turn, ambient), ambient) : free;
+      p += overpressureAt(blast, since - blast.arrival);
+      // And the walls' reflections.
+      for (const { wall } of scene?.walls ?? []) {
+        const image = wallImage(src, point, wall);
+        if (!image) continue;
+        const direct = blastAt(energy, image.distance, this.air);
+        const c = Math.min(1, image.cos);
+        const cr = reflectionCoefficient(direct.overpressure, atan2(Math.sqrt(1 - c * c), c), ambient);
+        if (!(cr > 1)) continue;
+        p += overpressureAt(scaleBlast(direct, Math.min(cr - 1, 1), ambient), since - direct.arrival);
+      }
     }
     return p;
+  }
+
+  /**
+   * The overpressure at `point`, Pa, sampled `rate` times a second for `seconds` from world time `start` (as
+   * {@link pressureAt}): a microphone's or listener's signal, or a camera's shake to drive.
+   * @throws MargoError (`unsupported`) for a rate or length that is not finite and above 0.
+   */
+  pressureSeries(point: Vec3, start: number, seconds: number, rate = 48000): Float32Array {
+    if (!(Number.isFinite(rate) && rate > 0 && Number.isFinite(seconds) && seconds > 0 && Number.isFinite(start)))
+      throw invalidExplosive(`Give a finite start, a length above 0 s and a rate above 0 Hz; got ${start}, ${seconds}, ${rate}.`);
+    const n = Math.ceil(seconds * rate);
+    const out = new Float32Array(n);
+    for (let i = 0; i < n; i++) out[i] = this.pressureAt(point, start + i / rate);
+    return out;
+  }
+
+  /** The envelopes and walls of the faces fields as they stand (null without faces). */
+  private portScene(): { obstacles: Map<number, Obstacle>; walls: { env: number; wall: Wall }[] } | null {
+    if (this.facesFields.length === 0) return null;
+    const host = this.live();
+    const arrays: Float64Array[] = [];
+    for (const field of this.facesFields) {
+      const region = host.port(field.name)?.region;
+      if (!region) continue;
+      arrays.push(new Float64Array((region.memory ?? host.memory).buffer, region.byteOffset, region.byteLength / 8));
+    }
+    return arrays.length > 0 ? BlastSolver.envelopes(arrays, BlastSolver.envelopeTops(arrays)) : null;
   }
 }
