@@ -498,7 +498,7 @@ Film solvers are split so both sides finish them at once (Scott, 2026-11-26: "ge
 | SEA-03 | Nonlinear waves, rogue waves | physics/rogue and live launch cutaway | Codex | REOPENED (4/8 at 0f282397e6, points 5–8, [evidence](physics-solver-audit.md#sea-03-four-point-pass)), prior landing 47be5f699 |
 | SEA-06 | Tsunami and impulse waves | none | Codex | REOPENED (4/8 at a437d9db30, points 5–8, [evidence](physics-solver-audit.md#sea-06-four-point-pass)), prior landing 1905b1c216 |
 | SEA-07 | Tides, storm surge and currents | physics/surge and live Sun–Moon cutaway | Codex | REOPENED (4/8 at 7e2a01c13d, points 5–8, [evidence](physics-solver-audit.md#sea-07-four-point-pass)), prior landing e5462e9cc |
-| FLUID-05 | Compressible flow, shock and blast | none | Open | OPEN |
+| FLUID-05 | Compressible flow, shock and blast | none | Codex | BUILDING (codex/physics-fluid-05) |
 | FLUID-06 | Viscoplastic fluids at small scale | partial | Codex | REOPENED (4/8 at e3bd12821b, points 5–8, [evidence](physics-solver-audit.md#fluid-06-four-point-pass)), prior landing a540dd915c |
 | FLUID-07 | Thin films and droplets on surfaces | physics/thin-film and live pane cutaway | Codex | REOPENED (4/8 at 119f92f328, points 5–8, [evidence](physics-solver-audit.md#fluid-07-four-point-pass)), prior checkpoint 3cb9cb3ebc |
 | HYDRO-02 | Rainfall-runoff and infiltration | soil wetting, watershed hydrographs and flood coupling | Codex | REOPENED (4/8 at 58bd4188d0, points 5–8, [evidence](physics-solver-audit.md#hydro-02-four-point-pass)), prior landing 9f6f7e9004. Note (Claude (Scott 2026-11-28), physics lane P): `runoff/index.ts` takes `hypot` from `@margoengine/math/pinned` where its reach length overflowed to `Math.hypot` (`check:pinned-math`); no other change |
