@@ -8511,17 +8511,27 @@ each) on a grid of at most 4,194,304 nodes (32 B each, 16 B more with surface te
   preconditioned conjugate gradients from zero, at most `pressureIterations` to a residual of `pressureTolerance`
   (1e-4) of the first in the norm of the operator's diagonal; a solve that hits the cap leaves the rest of its
   divergence (`stats.pressureResidual`). The operator is the seven-point Laplacian with a weight a face and has no
-  null mode but the constant. The preconditioner (`pressureSolver`) is a multigrid V-cycle by default (McAdams et al.
+  null mode but the constant. The preconditioner (`pressureSolver`) is a multigrid V-cycle (McAdams et al.
   2010's scheme with red-black Gauss-Seidel sweeps and coarse operators taken from the fine one; cap 32 iterations) or
-  the diagonal (`'jacobi'`, cap 128): a column falling round a sphere in a 0.8 m tank (32,768 particles, 25 cells a
+  the diagonal (`'jacobi'`, cap 128), by default the multigrid on a grid of 4,096 cells or more and Jacobi on a
+  smaller one (below): a column falling round a sphere in a 0.8 m tank (32,768 particles, 25 cells a
   side) converges in 7 multigrid iterations on the GPU, 29.9 applications of the operator on the grid's cells
   (`stats.pressureWork`), against 65 with Jacobi, where the node-and-cell pair it replaced stopped at the cap of 128
   with 6.4e-4 of its divergence left (KB-LIQUID-MGPCG1); on the twin the multigrid takes 8 to 9 iterations from 19 to
   82 cells a side where Jacobi takes 61 to 109. The work count is of cells visited, not of time: a multigrid
   iteration is 4 levels + 5 dispatches (about 25) against Jacobi's 4, most of them on the small coarse levels, so on a
   small grid, where a dispatch costs more than its cells, the multigrid's wall time can be the longer one (not
-  measured; the speed phase), and under about 16 cells a side its work count is the higher one too (6 iterations, 25
-  applications, against Jacobi's 20 at 13 cells a side). The multigrid holds 48 B more a cell and a seventh as much again for its coarser levels. The free surface is the ghost fluid method's with
+  measured; the speed phase), and under about 16 cells a side its work count is the higher one too, so the default
+  solver follows the grid's size (2026-11-28): Jacobi under 4,096 cells in the container, the multigrid from there.
+  Measured on the twin over 24 frames, mean applications of the operator a solve, Jacobi against multigrid: a
+  column falling in a cubic tank 16.8 against 23.7 on 8 cells a side, 24.5 against 29.2 on 10, 35.3 against 40.8 on
+  12, 49.6 against 50.0 on 14, then 36.1 against 30.9 on 16, 37.8 against 31.4 on 18, 40.1 against 31.0 on 20 and
+  51.2 against 34.2 on 24; still water half filling a cube 20.8 against 29.3 on 8, 25.5 against 29.7 on 10, 29.3
+  against 29.3 on 12, 33.3 against 33.8 on 14, then 37.7 against 33.5 on 16 and 55.6 against 37.7 on 24; a dam break
+  in a flat tank 17.0 against 24.6 on 16 by 8 by 4 cells, 20.6 against 26.7 on 20 by 10 by 5, 26.0 against 28.9 on
+  24 by 12 by 6, then 34.2 against 29.3 on 32 by 16 by 8, which is why the threshold counts cells and not a side.
+  Both stop at the same residual, so the liquids agree within the tolerance's reach (under 1e-4 m after 12 frames,
+  `gpu-liquid.test.js`); an explicit `pressureSolver` overrides the choice. The multigrid holds 48 B more a cell and a seventh as much again for its coarser levels. The free surface is the ghost fluid method's with
   a face's own mass as its liquid share: a cell is solved when all six of its faces hold liquid (16 / 65,536 of a
   particle or more) or are closed, a cell with an open empty face is air at zero pressure, and a face moves by rest
   density over its own density times the pressure difference. So the surface is placed by the particles' B-spline

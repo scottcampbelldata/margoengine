@@ -1133,9 +1133,10 @@ debug view through `setPointer`, `setColliders` and `setDebug`):
   explicit, with substeps 0.4 * cell / speedOfSound long. `'accurate'`: incompressible. The velocity lives on a
   staggered grid (each component on the faces across its axis), and each substep the faces' flow is projected to zero
   divergence (Chorin's projection, one pressure a cell) by conjugate gradients on the GPU, preconditioned by a
-  multigrid V-cycle (`pressureSolver: 'multigrid'`, the default: about 8 iterations whatever the grid) or by the
-  diagonal (`'jacobi'`: iterations grow with the cells across the liquid), `pressureIterations` at most (default 32
-  and 128) until the residual falls to `pressureTolerance` of its start (default 1e-4); a cell packed above rest density is pushed apart, and the free surface is placed by each face's own share of
+  multigrid V-cycle (`pressureSolver: 'multigrid'`: about 8 iterations whatever the grid) or by the
+  diagonal (`'jacobi'`: iterations grow with the cells across the liquid); the default is the one that does less work,
+  the multigrid on a grid of 4,096 cells or more (16 a side) and Jacobi on a smaller one, with the same liquid either
+  way to the tolerance; `pressureIterations` at most (default 32 and 128) until the residual falls to `pressureTolerance` of its start (default 1e-4); a cell packed above rest density is pushed apart, and the free surface is placed by each face's own share of
   liquid (the ghost fluid method), so the pressure moves every face at the surface and the liquid keeps its momentum
   there. Its substeps are 0.5 * cell / sqrt(2 |g| H) long (H the container's height along gravity), so it takes fewer
   substeps than the fast profile and more work in each: `stats.pressureIterations` counts the last solve's iterations

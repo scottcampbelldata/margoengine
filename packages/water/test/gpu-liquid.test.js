@@ -937,6 +937,59 @@ test("accurate profile: the multigrid preconditioner reaches Jacobi's residual i
   assert.throws(() => resolveLiquidParams({ pressureSolver: 'sor' }), { code: 'unsupported' });
 });
 
+test('accurate profile: the default pressure solver is the one that does less work on the grid, with the same liquid', () => {
+  // Below 4,096 cells (16 a side) Jacobi's iterations are fewer than a multigrid solve's 24 to 41 applications of the
+  // operator; from there on they are more. A falling column in a cubic tank and a dam break in a flat one, each on
+  // 1,728 cells and on 4,096: the default solver is the one named, its work the lower, and the other's liquid within
+  // the tolerance's reach of it.
+  const scenes = {
+    column: (n) => ({
+      resolution: n,
+      count: n * n * n * 2,
+      box: { min: [-0.4, 0, -0.4], max: [0.4, 0.8, 0.4] },
+      fill: { min: [-0.4, 0.1, -0.4], max: [0, 0.5, 0.4] },
+      colliders: [{ shape: 'box', position: [0, 0.05, 0], halfExtents: [0.5, 0.05, 0.5] }],
+    }),
+    dam: (n) => ({
+      resolution: 2 * n,
+      count: Math.round(n * n * n * 1.2),
+      box: { min: [0, 0, 0], max: [2, 1, 0.5] },
+      fill: { min: [0, 0, 0], max: [0.5, 0.6, 0.5] },
+    }),
+  };
+  const run = (options, pressureSolver) => {
+    const p = resolveLiquidParams({ ...options, seed: 7, profile: 'accurate', pressureSolver });
+    const s = createLiquidState(p);
+    let work = 0;
+    for (let k = 0; k < 12; k++) {
+      stepLiquidCPU(s, p, 1 / 60);
+      work += s.iterations * liquidSolveWork(p);
+      assert.ok(s.residual <= p.pressureTolerance, `${p.pressureSolver}: residual ${s.residual}`);
+    }
+    return { p, s, work };
+  };
+  for (const [name, scene] of Object.entries(scenes))
+    for (const [n, solver] of [
+      [12, 'jacobi'],
+      [16, 'multigrid'],
+    ]) {
+      const chosen = run(scene(n));
+      const other = run(scene(n), solver === 'jacobi' ? 'multigrid' : 'jacobi');
+      const cells = chosen.p.cells[0] * chosen.p.cells[1] * chosen.p.cells[2];
+      assert.equal(cells, n * n * n, `${name}: ${chosen.p.cells.join(' x ')} cells`);
+      assert.equal(chosen.p.pressureSolver, solver, `${name}, ${cells} cells`);
+      assert.equal(chosen.p.pressureIterations, solver === 'jacobi' ? 128 : 32);
+      assert.ok(
+        chosen.work < other.work,
+        `${name}, ${cells} cells: ${solver} work ${chosen.work} against the other's ${other.work}`,
+      );
+      let gap = 0;
+      for (let i = 0; i < chosen.s.live * F; i += F)
+        for (let a = 0; a < 3; a++) gap = Math.max(gap, Math.abs(chosen.s.particles[i + a] - other.s.particles[i + a]));
+      assert.ok(gap < 1e-4, `${name}, ${cells} cells: the two solvers' liquids ${gap} m apart after 12 frames`);
+    }
+});
+
 test("accurate profile: the walls' push and gravity account for the liquid's change of momentum every substep", () => {
   // A dam break between free-slip walls with no collider: the only forces on the liquid are gravity and the walls, so
   // each substep its momentum changes by the weight's impulse plus the sum of LiquidState.wall (the reflected

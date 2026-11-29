@@ -279,8 +279,9 @@ export interface GPULiquidOptions {
   /**
    * The accurate profile's pressure solve: conjugate gradients preconditioned by `'multigrid'` (one V-cycle an
    * iteration: McAdams, Sifakis and Teran 2010, with red-black Gauss-Seidel smoothing; about nine iterations whatever
-   * the grid) or by `'jacobi'` (the diagonal; its iterations grow with the cells across the liquid). Default
-   * `'multigrid'`.
+   * the grid) or by `'jacobi'` (the diagonal; its iterations grow with the cells across the liquid). Default: the one
+   * that does less work, `'multigrid'` on a grid of 4,096 cells or more (16 a side), `'jacobi'` on a smaller one. Both
+   * stop at the same residual, so the liquid is the same within `pressureTolerance`.
    */
   pressureSolver?: 'multigrid' | 'jacobi';
   /**
@@ -640,7 +641,8 @@ export function resolveLiquidParams(options: GPULiquidOptions = {}, fixedCount?:
       : 0;
   const flowSpeed = Math.max(0.25, Math.sqrt(2 * g * fall));
   const maxSubstep = profile === 'fast' ? (LIQUID_CFL * h) / speedOfSound : (LIQUID_FLOW_CFL * h) / flowSpeed;
-  const pressureSolver = options.pressureSolver ?? 'multigrid';
+  const pressureSolver =
+    options.pressureSolver ?? (cells[0] * cells[1] * cells[2] < MULTIGRID_MIN_CELLS ? 'jacobi' : 'multigrid');
   if (pressureSolver !== 'multigrid' && pressureSolver !== 'jacobi')
     throw liquidError(`GPULiquid pressureSolver must be 'multigrid' or 'jacobi', not ${String(pressureSolver)}`);
   const pressureIterations = num(
@@ -2687,6 +2689,14 @@ export function liquidSolveWork(p: ResolvedLiquidParams): number {
 
 /** Most levels of the pressure solve's multigrid. */
 export const MULTIGRID_LEVELS = 8;
+/**
+ * The default `pressureSolver` is the multigrid from this many cells in the container (16 a side) and Jacobi below:
+ * measured in applications of the operator (`liquidSolveWork`), a multigrid solve takes 24 to 41 whatever the grid and
+ * a Jacobi one as many as its iterations, which grow with the grid, 17 to 35 on 512 to 1,728 cells, level at 2,744
+ * (33.3 against 33.8, 49.6 against 50.0) and more from 4,096 on (34 to 38 against 29 to 34), in cubic and flat tanks
+ * alike (docs/limits.md, "GPU particle liquid").
+ */
+const MULTIGRID_MIN_CELLS = 4096;
 
 /** The cells a side of each level of the pressure solve's multigrid, the finest (the grid's cells) first. */
 export function multigridLevelDims(p: ResolvedLiquidParams): [number, number, number][] {
