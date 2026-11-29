@@ -16709,6 +16709,20 @@ Legacy eased terrain effects, calibrated field runout and additional native part
 
 The optional seakeeping entry is 24,518 B gzip with a 25,254 B ceiling. Core and Stage gain zero bytes.
 
+### Hull wake reaction (SEA-12, SEA-04)
+
+`HullSolver`'s wake option `reaction` returns the wake's push as the exact reverse of the hull's own source rows. At
+  the velocities the rows were made from, the reaction takes from the hull what the rows give the wake, to rounding
+  (5e-12 J of 1,689 J in `coupling/seakeeping.test.js`). The rigid step then differs from that work by
+  F² dt² / (2 m) a step, 0.45% of the work in the test, because the force is taken at the start of the step. The
+  matched couplings below solve the midpoint and close it exactly. The reaction covers forward motion through the
+  water and heave; roll and pitch are being added (KB-LOADS-WAKEWORK). It is off by default: the default sea patch
+  also carries sway and yaw pressure and the waves of other sources, which the reaction does not. With the reaction
+  on, leave the wake out of the sea's `patches`. It reads the default `wakeHeight` field of one periodic
+  `WakeSolver` on the same grid, cell and 60 Hz clock, and uses the world's gravity as the wake does. It does not
+  pair with `pointAdvance` or a `FiniteQuayWake`. Each step costs one stamping of the rows per hull velocity, plus
+  one inverse transform each when `submergedAdvance` is set.
+
 ### Matched hull wake work (SEA-12)
 
 `SurgeWakeCoupling` adds the projected wake reaction to a free hull with only one horizontal translation
@@ -22792,6 +22806,13 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   source. The prescribed work meter and the optional `SurgeWakeCoupling` and `FreeHullWakeCoupling` match
   the kick on their supported guides. The ordinary hull solver's return pressure for arbitrary motion and
   original-shot verification remain open.
+- **Part fixed 2026-11-29 (P11):** `HullSolver`'s wake option `reaction` returns the force through the wake's own
+  source operators, the exact reverse of the rows, for forward motion and heave. In
+  `packages/physics/tests/coupling/seakeeping.test.js` ("HullSolver wake reaction takes from the hull what its
+  rows give the wake") the wake gains 1,688.970 J and the reaction takes 1,688.970 J (5e-12 J apart) with the
+  surface source, and 1,252.291 J both ways with the depth-banded source. Still open: the roll and pitch torques,
+  and the default path (a sea patch), which keeps the old pressure because it also carries sway, yaw and other
+  sources' waves ([limits](limits.md#hull-wake-reaction-sea-12-sea-04)).
 
 ### Fixed 2026-11-27: reindexing hull triangles reversed wet section segments (KB-LOADS-STRIPWINDING)
 
