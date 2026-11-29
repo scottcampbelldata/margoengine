@@ -2133,6 +2133,25 @@ both registry mirrors and the snapshot fingerprint.
   shadowTint "80 percent covered" was the bed under the water's reactive mask: the ground nothing is drawn over is
   0.43 percent covered, with 8 to 11 shadowed pixels left (still short of 30, KB-LOOK-TV-POOLFAILS1). Regression:
   `packages/scenes/test/timber-valley-water-check.mjs` (no interior water pixel reads as ground).
+- **Town-street shimmerMoving (traced 2026-11-29, open):** two causes. (1) The flames themselves: on early (1.605
+  percent with velocity reprojection) 25,288 of the 30,177 off pixels lie under the fire's drawn cover (12,022 thin,
+  13,266 half or more), mid 33,343 of 35,690; the surfaces with nothing drawn over them read 0.26 / 0.13 percent. A
+  flame's own animation is not surface shimmer; the fix being built is a coverage mask the fire pass writes into the shot
+  page's targets (a pixel is flame only where the flame's drawn contribution is above zero), never an allowance. (2) With
+  `fire=none` the surfaces still fail early, 0.928 percent (mid 0.437): grass blades at 12 to 20 m (5,549), under 8 m
+  (5,216) and 20 to 50 m (4,190), and the lower edge of the near bush. The blades' own motion past the camera is 0.08 to
+  0.13 px median, so not sway; the same near grass band as rail-line mid (part 2 above). Fire-off also fails lights (4
+  discs, early), chromaSmear early 2.57 percent and bounce 8.03 percent (bound 10 to 35, early and mid).
+- **Rail-line mid sky smear top-left (traced 2026-11-29, open in headless look):** 609 sky pixels in the top-left
+  corner read darker than the sky in the probe. They are the trailing motion blur of a leaf at 9 m moving -61 px a frame
+  by the camera alone, which left the frame during the exposure: the render is right (the smear of a mover crossing the
+  frame edge), but `blurReach` only knows movers that are on screen in the probe, so it cannot leave out a smear whose
+  mover is already off screen. Too few pixels to fail the probe by themselves; open until `blurReach` takes the reach
+  of movers just outside the frame (the velocity at the edge pixels extended outward, or a guard band).
+- **Rail-line split ring core at 10 m and the 1.4 km hillside (re-measured 2026-11-29, not significant):** after the
+  velocity and parallax fixes above, the 1.4 km hillside holds 28 to 45 off pixels and the split ring's core at 8 to
+  12 m 93 to 477, against the 9,000 or more the 0.5 percent bound allows. Neither is the cause of rail-line mid's
+  failure (the near grass band, part 2 above); kept here so they are not traced again.
 - **Rail-line penumbra mid (traced, 2026-11-29):** the fresh render finds 1,699 interior pixels of penumbra ground
   (bound needs 2,055). Plants cover 87,848 of the 98,853 penumbra pixels; the 11,005 on the ground are mostly far
   (median nearness 225 of 255 at scale 2,000 m: about 250 m), where a 20 m tree's penumbra is about 0.2 m wide, under a
