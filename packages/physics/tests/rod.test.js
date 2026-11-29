@@ -920,3 +920,69 @@ test("a weight on a rope's end hangs still at the rope's length, light or heavy"
     physics.dispose();
   }
 });
+
+test("a rod in water rings along itself at its own axial frequency, and snaps at the wave's time, its added mass across only", () => {
+  // A 2 m rod of 2,000 kg/m^3 and EA 1 kN hanging from a clamp in still water: along itself it slips through the water
+  // edge-on, so its added mass, a link's worth of water across it, takes no part in its axial ringing, sqrt(EA / mu) / 4L
+  // with mu its own mass a metre, in water as in air. Carried all three ways it rang sqrt(2/3) as fast (KB-PHYS-ROD-AXIALMASS:
+  // a chain's snap came late and slow). Measured: water 0.006 % of air, 0.03 % off the closed form; held to 0.1 % and 0.2 %.
+  // Let go unstretched, its tip reaches twice the submerged static stretch, (rho_s - rho_w) A g L^2 / EA, at the axial wave's
+  // round trip 2 L / c: measured 2.0 % short (the stretch's backward Euler) at 0.1000 s against 0.1003 s; held to 3 % and a
+  // step.
+  const L = 2,
+    r = 0.01,
+    rho = 2000,
+    A = Math.PI * r * r,
+    mu = rho * A,
+    EA = 1000,
+    n = 20,
+    hz = 600,
+    g = 9.81,
+    ring = (wet) => {
+      const physics = new Physics(null, { gravity: [0, -g, 0], fixedTimestep: 1 / hz });
+      const rod = new Rod(physics, {
+        start: [0, -1, 0],
+        end: [0, -1 - L, 0],
+        segments: n,
+        radius: r,
+        density: rho,
+        bendStiffness: 50,
+        twistStiffness: 50,
+        axialStiffness: EA,
+        damping: 0,
+        attachStart: 'fixed',
+        clamp: 'start',
+        body: { canSleep: false },
+        ...(wet ? { loads: segmentLoads(water([0, 0, 0]), { period: Infinity, vortex: false }) } : {}),
+      });
+      const stretch = [0];
+      for (let i = 0; i < 3 * hz; i++) {
+        physics.step();
+        stretch.push(-rod.points()[3 * n + 1] - 1 - L);
+      }
+      physics.dispose();
+      const mean = stretch.reduce((a, b) => a + b, 0) / stretch.length,
+        ups = [];
+      for (let i = 1; i < stretch.length; i++)
+        if (stretch[i - 1] < mean && stretch[i] >= mean)
+          ups.push(i - 1 + (mean - stretch[i - 1]) / (stretch[i] - stretch[i - 1]));
+      let first = 1;
+      while (!(stretch[first] >= stretch[first - 1] && stretch[first] > stretch[first + 1])) first++;
+      return { frequency: ((ups.length - 1) * hz) / (ups[ups.length - 1] - ups[0]), first, peak: stretch[first] };
+    };
+  const air = ring(false),
+    wet = ring(true),
+    exact = Math.sqrt(EA / mu) / (4 * L);
+  assert.ok(
+    Math.abs(wet.frequency / air.frequency - 1) < 1e-3,
+    `in water ${wet.frequency} Hz, in air ${air.frequency} Hz`,
+  );
+  assert.ok(Math.abs(wet.frequency / exact - 1) < 2e-3, `in water ${wet.frequency} Hz, the closed form ${exact} Hz`);
+  const twice = ((rho - 1000) * A * g * L * L) / EA,
+    round = (2 * L) / Math.sqrt(EA / mu);
+  assert.ok(Math.abs(wet.peak / twice - 1) < 0.03, `the snap stretched the rod ${wet.peak} m, twice static ${twice} m`);
+  assert.ok(
+    Math.abs(wet.first / hz - round) <= 1 / hz,
+    `the snap peaked at ${wet.first / hz} s, the round trip ${round} s`,
+  );
+});

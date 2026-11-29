@@ -244,3 +244,69 @@ test('a rod in still water rings slower by its added mass: f_water / f_air = sqr
     `in water it rang ${ratio} times as fast as in air, ${expected} due`,
   );
 });
+
+test('in water a rod rings and snaps along itself as in air: its added mass is carried across it only', async () => {
+  // A 2 m rod of 2,000 kg/m^3 (EA 1 kN, 20 links) hanging in still water. Across itself each point moves as if a link's
+  // worth of water heavier; along it, slipping through edge-on, on its own mass: the hook scales each segment's stretch by
+  // its ends' inverse masses so the stretch answers on their own masses. Carried all three ways it rang sqrt(2/3) as fast
+  // in water (KB-PHYS-ROD-AXIALMASS). Measured: its axial frequency in water 0.26 % above air's (its buoyancy on the
+  // stretched length lifts it 0.27 % less far), and let go unstretched, its first peak at the same step and 0.3 % shorter;
+  // held to 0.5 %, a step and 0.5 %.
+  const { segmentLoads } = await import('../dist/loads.js');
+  const water = {
+    density: 1000,
+    elevation: () => 10,
+    water: {
+      medium: 'water',
+      cell: [0, 0, 0],
+      sample(_x, _y, _z, _t, out = { velocity: [0, 0, 0], density: 0, temperature: 0 }) {
+        out.velocity[0] = out.velocity[1] = out.velocity[2] = 0;
+        out.density = 1000;
+        out.temperature = 293;
+        return out;
+      },
+    },
+  };
+  const L = 2,
+    r = 0.01,
+    A = Math.PI * r * r,
+    n = 20,
+    hz = 600;
+  const ring = async (loads) => {
+    const world = new PhysicsWorld({ rate: { num: hz, den: 1 } });
+    using rod = await CosseratRod.load(world, {
+      start: [0, 0, 0],
+      end: [0, -L, 0],
+      segments: n,
+      radius: r,
+      density: 2000,
+      youngModulus: 1000 / A,
+      selfContacts: false,
+      damping: 0,
+      ...(loads ? { loads } : {}),
+    });
+    const stretch = [0];
+    for (let frame = 1; frame <= 3 * hz; frame++) {
+      world.advance(frame);
+      stretch.push(-rod.points()[3 * n + 1] - L);
+    }
+    const mean = stretch.reduce((a, b) => a + b, 0) / stretch.length,
+      ups = [];
+    for (let i = 1; i < stretch.length; i++)
+      if (stretch[i - 1] < mean && stretch[i] >= mean)
+        ups.push(i - 1 + (mean - stretch[i - 1]) / (stretch[i] - stretch[i - 1]));
+    let first = 1;
+    while (!(stretch[first] >= stretch[first - 1] && stretch[first] > stretch[first + 1])) first++;
+    return { frequency: ((ups.length - 1) * hz) / (ups[ups.length - 1] - ups[0]), first, peak: stretch[first] };
+  };
+  const air = await ring(null),
+    wet = await ring(segmentLoads(water, { period: Infinity, vortex: false })),
+    // The submerged weight is half the dry weight, so the stretch and its snap halve.
+    peak = wet.peak / (air.peak / 2);
+  assert.ok(
+    Math.abs(wet.frequency / air.frequency - 1) < 5e-3,
+    `in water ${wet.frequency} Hz, in air ${air.frequency} Hz`,
+  );
+  assert.ok(Math.abs(wet.first - air.first) <= 1, `the snap peaked at step ${wet.first} in water, ${air.first} in air`);
+  assert.ok(Math.abs(peak - 1) < 5e-3, `in water the snap reached ${peak} of half the dry snap`);
+});

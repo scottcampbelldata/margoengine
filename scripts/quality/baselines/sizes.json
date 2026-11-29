@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22459086,
+  "total": 22460737,
   "history": [
     {
       "date": "2026-10-24",
@@ -16788,6 +16788,12 @@
       "commit": "HEAD",
       "reason": "new optional entry @margoengine/physics/structure (BREAK-02): StructureSolver, a building as rigid elements joined by the applied element method's springs, faces failing by tension, Coulomb shear and crushing and steel by plastic hinges, its exposed faces published for FIRE-04's face loads, and the masonryWall and brickHouse builders: 6,894 B gzip, budget 7,150. Its own entry, so nothing else pays for it.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "pending",
+      "reason": "SOFT-02 reopening: a rod's added mass across its links only (the strand load hook's anisotropic drag, forces and stretch scaling; Rod's axial relief), clamps held in the tree's solve, and CosseratRod's default links from a stated accuracy. Measured against origin/main's source on the Mac build, gzip: rod 4,752 to 4,833 B, cosserat-rod 11,101 to 11,630 B (it bundles strands), strands 9,684 to 10,059 B. Ceilings measured + max(3%, 256 B). The bytes are the physics the verifier asked for in the entries that run it; nothing splits off, as every rod in water uses it. The physics root's kernel grew 1,159,414 to 1,164,208 B on the same build (its ceiling is the workstation's and is not changed from a Mac).",
+      "grew": 3
     }
   ],
   "items": {
@@ -17665,7 +17671,7 @@
     "@margoengine/physics/bubbles": 4709,
     "@margoengine/physics/celestial": 13511,
     "@margoengine/physics/clouds": 11687,
-    "@margoengine/physics/cosserat-rod": 11234,
+    "@margoengine/physics/cosserat-rod": 11979,
     "@margoengine/physics/crater": 5222,
     "@margoengine/physics/crush": 25099,
     "@margoengine/physics/debug-view": 1965,
@@ -17712,7 +17718,7 @@
     "@margoengine/physics/rider-seat": 3035,
     "@margoengine/physics/robots": 5083,
     "@margoengine/physics/rockfall": 3374,
-    "@margoengine/physics/rod": 4755,
+    "@margoengine/physics/rod": 5089,
     "@margoengine/physics/rod-plasticity": 1793,
     "@margoengine/physics/rogue": 12622,
     "@margoengine/physics/room-sound": 9139,
@@ -17730,7 +17736,7 @@
     "@margoengine/physics/soft base (without soft body kernel (deflated Wasm blueprint and its column table))": 70429,
     "@margoengine/physics/soft lazy soft body kernel (deflated Wasm blueprint and its column table)": 138465,
     "@margoengine/physics/solid-exposure": 2760,
-    "@margoengine/physics/strands": 9789,
+    "@margoengine/physics/strands": 10361,
     "@margoengine/physics/structure": 7150,
     "@margoengine/physics/surf": 12869,
     "@margoengine/physics/surge": 9351,

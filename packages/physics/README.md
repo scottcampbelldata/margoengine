@@ -561,7 +561,8 @@ anything with `water.sample`, `elevation` and `density`. Below the surface each 
 - Morison's drag across it (DNV's coefficients by roughness and Keulegan-Carpenter number, and below the drag crisis the
   drag of its Reynolds number) and Eames's drag along it, on the water's velocity relative to the link. Both are taken
   into the tree's solve as a damping toward the flow, so a light link in a hard flow stays stable;
-- the water's own acceleration with DNV's added mass;
+- the water's own acceleration with DNV's added mass, carried across the link (along it a slender link slips through the
+  water and moves none, so a line's axial waves and snap loads keep their speed in water);
 - across a flow, the lift of its shed vortices from a wake oscillator driven by the link's own motion (Facchinetti, de
   Langre and Biolley 2004), so a taut cable strums at its own frequency through lock-in.
 

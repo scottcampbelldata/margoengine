@@ -941,13 +941,20 @@ impl World {
             return m;
         }
         let mass = 1.0 / inverse as f64;
+        // A fluid's added mass rides across a slender link only: along its own axis t the link moves through the fluid
+        // edge-on and carries none (DNV-RP-C205 6.9; Morison's inertia acts on the flow's normal part), so that much is taken
+        // off along t, (m + m_a) I - m_a t t^T. Carried all three ways, a chain's axial waves and snap loads were slowed by it.
+        let along = (self.s(ADDED_ALONG, body) as f64).clamp(0.0, mass * (1.0 - 1e-6));
+        let t = d3(self.pose_rotation(body).rotate(UNIT[1]));
         let frame = self.pose_rotation(body).mul(self.q(INERTIA_FRAME_X, body));
         let principal = d3(self.v(INERTIA_X, body));
         // R diag(I) R^T in doubles from the principal axes in the world, R's columns, each entry once and mirrored, so the
         // matrix is symmetric to the last bit (see `symmetric`).
         let axes = [d3(frame.rotate(UNIT[0])), d3(frame.rotate(UNIT[1])), d3(frame.rotate(UNIT[2]))];
         for j in 0..3 {
-            m[j][j] = mass;
+            for k in 0..3 {
+                m[j][k] = if j == k { mass } else { 0.0 } - along * t[j] * t[k];
+            }
             for k in j..3 {
                 let mut sum = 0.0;
                 for i in 0..3 {

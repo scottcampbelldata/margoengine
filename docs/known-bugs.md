@@ -6209,6 +6209,20 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   hydrodynamic damping outside the zone (Venugopal 1996, as used in SHEAR7) is what the rod lacks, and the effective
   added mass above, which moves the frequency the right way, needs it to hold the other cases.
 
+### Fixed 2026-11-29: a rod's added mass slowed its axial waves (KB-PHYS-ROD-AXIALMASS, physics kernel and strands)
+
+- **Repro:** a 2 m rod of 2,000 kg/m^3 (EA 1 kN) hanging from a clamp in still water on `segmentLoads`: along itself it
+  rang at sqrt(2/3) of its frequency in air, `Rod` and `CosseratRod` alike, and let go unstretched its snap came that
+  much later. A chain's snap loads in water came late and soft.
+- **Cause:** `Rod` put a link's added mass on its body as a scalar mass, and `CosseratRod`'s load hook on each point's
+  inverse mass, so it acted along the link too, where a slender link slips through the water edge-on and moves none.
+- **Fix:** the kernel's tree solve takes a link's added mass off along its axis (`ADDED_ALONG`, `mass6`'s linear block
+  (m + m_a) I - m_a t t^T), and `Rod` takes the added mass's weight back across the link only; the strand hook gives
+  each point its added mass across the strand, its forces and drag along the strand on its own mass, and scales each
+  segment's stretch compliance by its ends' inverse masses over their own. Regression: `packages/physics/tests/rod.test.js`
+  ("a rod in water rings along itself...") and `packages/physics/tests/cosserat-rod.test.js` ("in water a rod rings and
+  snaps along itself as in air...").
+
 ### Fixed 2026-11-29: a large load on a light link of a tree went wrong at the default substep (KB-PHYS-TREELOAD1, physics kernel)
 
 - **Repro:** a `Rod` of steel (radius 5 mm, 1 m, 20 links of 31 g, E 200 GPa) clamped to a fixed root, a moment about

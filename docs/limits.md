@@ -9673,8 +9673,13 @@ Elastic rods (`@margoengine/physics/rod`, 2026-11-26):
     cantilever under its weight), shear with the section's GA (no shear coefficient), a root held fixed or posed and the
     other end free. `loads` (2026-11-29) gives it a rod's `segmentLoads`: each link's force half to each end and its
     moment as a couple, its drag a damping toward the flow shared by its ends (isotropic at each point, which holds the
-    drag across a straight cable exactly); its added mass rides half on each end, on all three axes as `Rod` carries it
-    (along a link it is overstated by C_a rho V).
+    drag across a straight cable exactly; along a point's strand it is taken on the point's own mass); its added mass
+    rides half on each end across the strand only (2026-11-29): the point's inverse mass in the solve is its mass with
+    the water's, and each segment's stretch compliance is scaled by its ends' inverse masses over their own, so the
+    stretch answers on their own masses. That is exact where both ends of a segment carry the same share of added mass
+    (a strand wet all through) and splits a segment's stretch between its ends by the wet share at the waterline. Its
+    buoyancy is on the stretched length, so a stretched rod floats by its strain more (0.27 % less stretch for a 2 m
+    rod at 0.6 % strain in water).
   - Plasticity (`rodPlasticity`, 2026-11-29): each joint's section is 96 fibres (6 Gauss rings of 16), within 0.3 % of
     the elastic-perfectly-plastic circle's moment to five times its yield curvature and 0.8 % at ten; the section is
     updated once a step after it, its moment and tangent stiffness set on the joint's springs (Newton's step on the
@@ -9693,7 +9698,7 @@ Elastic rods (`@margoengine/physics/rod`, 2026-11-26):
   - A line pulled taut by a kinematic body stretches without end, as a kinematic body cannot be held.
 - By method, the water:
   - The surface is read at a link's two ends and taken straight across it.
-  - Added mass is put on a link's mass all three ways, so along the link it is overstated by C_a rho V, which the chain mostly carries.
+  - Added mass (2026-11-29) is carried across a link only: the link's body carries it every way for its contacts and the joint passes, and the tree's solve takes it off along the link's axis (kernel `ADDED_ALONG`), so a rod's axial ringing in water is its ringing in air (within 0.006 %). A contact's push along a wet link is taken through the tree at the link's own mass along it, so it reaches m / (m + m_a) of it there.
   - One wake oscillator per link and the same phase start for all, so the shedding is in step along a rod.
   - Drag, flow and pins act only on links of a multibody tree (kernel FLOW_X, DRAG_ACROSS, JOINT_PIN). The water's loads come from the `loads` provider (`segmentLoads` of `@margoengine/physics/loads`).
   - The drag across the drag crisis (Re 2e5 to 5e5) is a straight line in log Re, without the crisis's dip; below Re 1 it is held at the fit's Re 1 value. KC comes from the waves' `period`; a steady current is `period: Infinity`.

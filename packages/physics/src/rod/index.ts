@@ -619,9 +619,11 @@ export class Rod implements PhysicsAttachment {
         row = body.row;
       if (!body.valid || body.sleeping) continue;
       const added = load.addedMass;
-      // The added mass rides with the link: the water it must move as it moves, on its mass (all three ways; along the link
-      // the chain carries it) and its turn across.
+      // The added mass rides with the link: the water it must move as it moves across itself, and its turn across. The body
+      // carries it every way (its contacts and the joint passes see it so), and the tree's solve takes it off along the
+      // link's own axis (kernel ADDED_ALONG), where a slender link slips through the water edge-on and moves none of it.
       body.setAdditionalMass(added, [load.addedInertia, 0, load.addedInertia]);
+      columns.addedAlong[row] = added;
       const drag = load.drag,
         local = rotate(conj(body.rotation), sub(drag.at, body.position));
       columns.flowX[row] = drag.flow[0];
@@ -637,7 +639,14 @@ export class Rod implements PhysicsAttachment {
       // own, and the drag that speed met bent it 1.6 % too far). The added mass is water, not weight: the world's gravity
       // pulls on all of a body's mass, so its share is pushed back up at the centre of mass (on a standing rod that weight
       // squeezed it along its length and bent it 1.7 % further in a current). `afterStep` takes off what was put on.
-      const total: V = [load.force[0] - added * g[0], load.force[1] - added * g[1], load.force[2] - added * g[2]];
+      // The tree moves the link along its axis on its own mass, so the added mass's weight is taken back across the link only.
+      const axis = rotate(body.rotation, UP),
+        gAlong = g[0] * axis[0] + g[1] * axis[1] + g[2] * axis[2],
+        total: V = [
+          load.force[0] - added * (g[0] - gAlong * axis[0]),
+          load.force[1] - added * (g[1] - gAlong * axis[1]),
+          load.force[2] - added * (g[2] - gAlong * axis[2]),
+        ];
       held.set(total, i * 6);
       held.set(load.moment, i * 6 + 3);
       body.addForce(total, undefined, false);

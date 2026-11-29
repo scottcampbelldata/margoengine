@@ -9000,6 +9000,10 @@ The optional graph-gpu entry owns sorted Morton spatial trees, FR/FA2 compute pa
     - `hold_multibodies` runs before `integrate_velocities`; a link (or root) of a tree that holds with springs or drag (MB_HELD 2) keeps its force and torque out of its speed there, and `project_tree` with springs puts h F and h tau on its right side, so the springs meet the load in one solve; `shed_locks` takes them from the springs' change instead of counting them again. Gravity stays in `integrate_velocities`.
     - Evidence: a 5 mm steel bar to 3 times its yield moment and a 1 mm steel wire of 0.25 g links bend as M / EI within 0.03 % at 30, 60, 600 and 2,400 steps a second (wild past 2.4 times, and blown up, at 600 before); `rodPlasticity` holds a yielded hinge at the default rate.
     - Missing: a tree that holds without springs or drag still takes its loads before its passes, as a free body does.
+93. A link's added mass is carried across it only in its tree's solve (2026-11-29, `packages/physics/kernel/src/layout.rs` `ADDED_ALONG`, `multibody.rs` `mass6`; `packages/physics/src/rod/index.ts` `applyLoads`; test `packages/physics/tests/rod.test.js` "a rod in water rings along itself"; KB-PHYS-ROD-AXIALMASS).
+    - `mass6`'s linear block is (m + m_a) I - m_a t t^T, t the link's +Y axis, m_a its `ADDED_ALONG` (clamped below its mass); the body's scalar mass keeps m_a for contacts and the joint passes, and `Rod` takes the added mass's weight back across the link only, so gravity along it is the link's own weight.
+    - Evidence: a 2 m rod of 2,000 kg/m^3 rings along itself in water within 0.006 % of air and 0.03 % of sqrt(EA / mu) / 4L; let go unstretched, its tip reaches twice the submerged static stretch within 2.0 % at the wave's round trip 2L / c (0.1000 s against 0.1003 s).
+    - Missing: an impulse of the joint passes or a contact along a wet link reaches m / (m + m_a) of it through the tree's solve.
 
 ## Batch 252 navmesh worker evidence (section 5 supplement)
 

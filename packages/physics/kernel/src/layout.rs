@@ -245,6 +245,9 @@ columns! {
     DRAG_AT_X f32 Body,
     DRAG_AT_Y f32 Body,
     DRAG_AT_Z f32 Body,
+    // Of a link of a multibody, the mass (kg) its tree's solve takes off along the link's own +Y axis: a fluid's added mass,
+    // which a slender link carries across itself and not along (`mass6`). Its additional mass carries it every way elsewhere.
+    ADDED_ALONG f32 Body,
     // A body's place in the awake list, NONE when it is not there.
     AWAKE_SLOT u32 Body,
     // Islands of this step: the forest, and a body's island.

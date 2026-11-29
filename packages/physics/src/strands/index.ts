@@ -117,8 +117,9 @@ export interface StrandPointLoad {
   /** An external force on the point, N (buoyancy, pressure, vortex lift). */
   force: [number, number, number];
   /**
-   * The fluid's added mass the point carries, kg (default 0): it moves the point as if that much heavier, in its own
-   * motion and in the rod's constraints, while gravity still pulls on its own mass only.
+   * The fluid's added mass the point carries across its strand, kg (default 0): across the strand it moves the point as if
+   * that much heavier, in its own motion and in the rod's constraints, while along the strand, where a slender rod slips
+   * through the fluid edge-on, the point moves on its own mass; gravity pulls on its own mass only.
    */
   addedMass?: number;
 }
@@ -304,7 +305,9 @@ export class StrandSolver implements Solver<StrandParams> {
   private readonly guides: Guide[] = [];
   /** Each point's own mass, kg, as the guide gave it (a loads provider's added mass goes on top each substep). */
   private readonly masses: number[] = [];
-  /** A loads provider's flow (xyz) and drag rate (1/s) at each point, for `dragLoaded`. */
+  /** Each point's axial compliance of the segment from it as built, 1 / (E A l), before a load's added mass scales it. */
+  private readonly axials: number[] = [];
+  /** A loads provider's flow (xyz), drag rates across and along (1/s) and strand tangent (xyz) at each point, for `dragLoaded`. */
   private loadDrag = new Float64Array(0);
   private nodes!: Region;
   private trialNodes!: Region;
@@ -583,6 +586,7 @@ export class StrandSolver implements Solver<StrandParams> {
         node * STRAND_WORDS,
       );
       this.masses[node] = mass;
+      this.axials[node] = l === 0 ? 0 : 1 / (young * area * l);
       material.set(
         [
           i === 0 ? 0 : 1 / mass,
@@ -697,16 +701,30 @@ export class StrandSolver implements Solver<StrandParams> {
   private dragLoaded(nodes: Float64Array, dt: number, retention: number): void {
     const drag = this.loadDrag;
     for (let i = 0; i < this.count; i++) {
-      const rate = drag[4 * i + 3]!;
-      if (!(rate > 0)) continue;
+      const o = 8 * i,
+        across = drag[o + 3]!,
+        along = drag[o + 4]!;
+      if (!(across > 0 || along > 0)) continue;
+      // Across the strand on the point's mass with its added mass, along it on its own mass: each part of its speed relative
+      // to the flow by its own rate.
       const at = STRAND_WORDS * i + 3,
-        share = (dt * rate) / (1 + dt * rate) / retention;
-      for (let k = 0; k < 3; k++) nodes[at + k] = nodes[at + k]! + (drag[4 * i + k]! - nodes[at + k]!) * share;
+        shareN = (dt * across) / (1 + dt * across) / retention,
+        shareT = (dt * along) / (1 + dt * along) / retention,
+        rx = drag[o]! - nodes[at]!,
+        ry = drag[o + 1]! - nodes[at + 1]!,
+        rz = drag[o + 2]! - nodes[at + 2]!,
+        tx = drag[o + 5]!,
+        ty = drag[o + 6]!,
+        tz = drag[o + 7]!,
+        rt = rx * tx + ry * ty + rz * tz;
+      nodes[at] = nodes[at]! + (rx - rt * tx) * shareN + rt * tx * shareT;
+      nodes[at + 1] = nodes[at + 1]! + (ry - rt * ty) * shareN + rt * ty * shareT;
+      nodes[at + 2] = nodes[at + 2]! + (rz - rt * tz) * shareN + rt * tz * shareT;
     }
   }
 
   private applyLoads(loads: StrandLoads, t: number, dt: number): void {
-    if (this.loadDrag.length !== 4 * this.count) this.loadDrag = new Float64Array(4 * this.count);
+    if (this.loadDrag.length !== 8 * this.count) this.loadDrag = new Float64Array(8 * this.count);
     const env = this.words(this.environment),
       state = this.words(this.nodes),
       material = this.words(this.material);
@@ -724,40 +742,81 @@ export class StrandSolver implements Solver<StrandParams> {
         out.push({ flow: [0, 0, 0], damping: 0, force: [0, 0, 0] });
       }
       loads.apply(strand, points, t, dt, out);
-      const gravity = this.words(this.config);
-      for (let k = 0; k < guide.count; k++) {
+      const gravity = this.words(this.config),
+        n = guide.count,
+        across = new Float64Array(n),
+        own = new Float64Array(n),
+        tangents = new Float64Array(3 * n);
+      for (let k = 0; k < n; k++) {
+        const i = guide.first + k,
+          held = material[MATERIAL_WORDS * i] === 0,
+          added = finite(out[k]!.addedMass ?? 0, 'load added mass', 0);
+        own[k] = held ? 0 : 1 / this.masses[i]!;
+        across[k] = held ? 0 : 1 / (this.masses[i]! + added);
+        // The strand's direction at the point: along its two segments, or its one at an end.
+        const before = points[Math.max(0, k - 1)]!.position,
+          after = points[Math.min(n - 1, k + 1)]!.position,
+          d = [after[0] - before[0], after[1] - before[1], after[2] - before[2]],
+          size = hypot(d[0]!, d[1]!, d[2]!) || 1;
+        tangents.set([d[0]! / size, d[1]! / size, d[2]! / size], 3 * k);
+      }
+      for (let k = 0; k < n; k++) {
         const i = guide.first + k,
           at = ENVIRONMENT_WORDS * i,
           { flow, damping, force } = out[k]!,
-          added = finite(out[k]!.addedMass ?? 0, 'load added mass', 0),
-          own = this.masses[i]!,
-          held = material[MATERIAL_WORDS * i] === 0,
-          // The point moves as if own + added heavy: its inverse mass in the solve, and its loads over it; gravity, which
-          // the kernel adds as an acceleration, pulls on its own mass only, so the rest of it is taken back here.
-          inverse = held ? 0 : 1 / (own + added),
-          lighter = added * inverse;
-        if (!held) material[MATERIAL_WORDS * i] = inverse;
+          wn = across[k]!,
+          wt = own[k]!,
+          tx = tangents[3 * k]!,
+          ty = tangents[3 * k + 1]!,
+          tz = tangents[3 * k + 2]!,
+          fx = finite(force[0], 'load force'),
+          fy = finite(force[1], 'load force'),
+          fz = finite(force[2], 'load force'),
+          ft = fx * tx + fy * ty + fz * tz,
+          gt = gravity[0]! * tx + gravity[1]! * ty + gravity[2]! * tz,
+          // What of gravity the added mass would take across the strand: the kernel adds gravity to every point whole, and
+          // across it the point is that much heavier while gravity pulls on its own mass only.
+          lighter = wt > 0 ? 1 - wn / wt : 0;
+        // Across the strand the point moves as if own + added heavy: its inverse mass in the solve (whose stretch is scaled
+        // below so that along the strand it answers on its own mass), and its loads across over it; along, on its own mass.
+        if (wt > 0) material[MATERIAL_WORDS * i] = wn;
         // The drag is taken on the point's own speed before the substep's loads move it (`dragLoaded`), not by the
         // kernel's, which damps the predicted speed with the substep's gravity in it: at rest that took a share of the
         // load away (a dense rod in still water drooped 0.65 % short).
+        const c = finite(damping, 'load damping', 0);
         this.loadDrag.set(
           [
             finite(flow[0], 'load flow'),
             finite(flow[1], 'load flow'),
             finite(flow[2], 'load flow'),
-            finite(finite(damping, 'load damping', 0) * inverse, 'load drag rate', 0),
+            finite(c * wn, 'load drag rate', 0),
+            finite(c * wt, 'load drag rate', 0),
+            tx,
+            ty,
+            tz,
           ],
-          4 * i,
+          8 * i,
         );
         env.set([0, 0, 0, 0], at);
         env.set(
           [
-            finite(force[0] * inverse - gravity[0]! * lighter, 'load force'),
-            finite(force[1] * inverse - gravity[1]! * lighter, 'load force'),
-            finite(force[2] * inverse - gravity[2]! * lighter, 'load force'),
+            (fx - ft * tx) * wn + ft * tx * wt - (gravity[0]! - gt * tx) * lighter,
+            (fy - ft * ty) * wn + ft * ty * wt - (gravity[1]! - gt * ty) * lighter,
+            (fz - ft * tz) * wn + ft * tz * wt - (gravity[2]! - gt * tz) * lighter,
           ],
           at + 8,
         );
+      }
+      // Each segment's stretch: its compliance alpha scaled by W' / W, its ends' inverse masses as the solve now holds them
+      // over their own, so the stretch's correction, W' / (W' + alpha'), is what it was on the points' own masses and the
+      // strand's axial waves and snap ignore the added mass (exact where both ends carry the same share of it, as along a
+      // strand wet all through).
+      for (let k = 0; k + 1 < n; k++) {
+        const i = guide.first + k,
+          base = this.axials[i]!,
+          own2 = own[k]! + own[k + 1]!;
+        if (!(base > 0) || !(own2 > 0)) continue;
+        material[MATERIAL_WORDS * i + 6] = (base * (across[k]! + across[k + 1]!)) / own2;
       }
     });
   }

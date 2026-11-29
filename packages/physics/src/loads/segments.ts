@@ -49,7 +49,10 @@ export interface SegmentLoad {
    * `flow` the water's velocity at the world point `at`. The structure solves it implicitly.
    */
   drag: { across: number; along: number; flow: [number, number, number]; at: [number, number, number] };
-  /** Mass of water the segment carries across its tangent, kg, and that water's turning inertia across it, kg m^2. */
+  /**
+   * Mass of water the segment carries across its tangent, kg, and that water's turning inertia across it, kg m^2. Along its
+   * tangent it carries none: a structure taking these puts it across only, as `Rod` and `CosseratRod` do.
+   */
   addedMass: number;
   addedInertia: number;
 }

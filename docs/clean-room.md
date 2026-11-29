@@ -20131,7 +20131,8 @@ determinant, stock and replay tests independently from these physical descriptio
 
 Files: `packages/physics/src/rod/cosserat.ts`, `packages/physics/src/cosserat-rod/index.ts`,
 `packages/physics/tests/cosserat-rod.test.js`. A facade over the strand solver (SOFT-03, its own record above), no change to
-it. No rival engine source and no paper's companion code was read.
+its kernel (the load hook it takes loads through is recorded below). No rival engine source and no paper's companion code
+was read.
 
 - The model is the strand solver's: Kugelstadt and Schömer, "Position and Orientation Based Cosserat Rods", SCA 2016, and
   Deul, Kugelstadt, Weiler and Bender, "Direct Position-Based Solver for Stiff Rods", CGF 2018, as recorded for SOFT-03.
@@ -20142,6 +20143,26 @@ it. No rival engine source and no paper's companion code was read.
 - The tests' closed forms, standard beam theory: a hanging rod's stretch rho g L^2 / 2E (the integral of the weight below
   each slice over EA); a uniformly loaded cantilever's w L^4 / 8EI (Euler-Bernoulli) and its shear w L^2 / 2GA
   (Timoshenko, with the section's GA as the solver holds it).
+
+## physics rods: added mass across a link only (SOFT-02, 2026-11-29)
+
+Files: `packages/physics/kernel/src/layout.rs` (`ADDED_ALONG`), `packages/physics/kernel/src/multibody.rs` (`mass6`),
+`packages/physics/src/rod/index.ts`, `packages/physics/src/strands/index.ts` (the load hook only;
+the strand kernel's stencil is unchanged), the tests
+in `packages/physics/tests/rod.test.js` and `cosserat-rod.test.js`. No rival engine source and no paper's companion code
+was read.
+
+- Added mass on the normal directions only: Morison's inertia acts on the flow's and the member's components normal to it
+  (DNV-RP-C205, "Environmental conditions and environmental loads", Det Norske Veritas 2010, 6.2.4, the f_N form, as
+  recorded for SEA-12); J. Palm, C. Eskilsson and L. Bergdahl, "An hp-adaptive discontinuous Galerkin method for modelling
+  snap loads in mooring cables", Ocean Engineering 144 (2017) 266-276, https://doi.org/10.1016/j.oceaneng.2017.08.041
+  (read, Table 4: normal added mass 3.8 and tangential 0 for the 33 m chain). Own derivations: the tree's link mass
+  (m + m_a) I - m_a t t^T with the weight of m_a taken back across the link only; for the strand points, the across mass
+  in the solve and each segment's stretch compliance scaled by W' / W, its ends' inverse masses with the water over their
+  own, so the stretch's correction W' / (W' + alpha') is that on their own masses (exact for equal shares).
+- The tests' closed forms: a fixed-free bar's first axial frequency sqrt(EA / mu) / 4L and a suddenly loaded bar's
+  peak, twice the static stretch at the wave's round trip 2L / c (K. F. Graff, Wave Motion in Elastic Solids, Oxford 1975,
+  chapter 2, the longitudinal waves of a rod, as widely taught).
 
 ## physics rod plasticity (`@margoengine/physics/rod-plasticity`, SOFT-02, 2026-11-29)
 
