@@ -3964,6 +3964,31 @@ export class PBRModel implements EnginePlugin {
     }
   }
   /**
+   * Changes a material's glTF alpha mode after load, as if the file had said it: `'OPAQUE'`, `'MASK'` cut at `cutoff`
+   * (default the material's own), or `'BLEND'`. The primitives that use it bind their textures again, so the base
+   * colour map's mip chain is the new mode's own: a MASK chain keeps its cut-out coverage per level (Castano 2010,
+   * "Computing Alpha Mipmaps"), which scales alpha up and so would overstate a blend's coverage; a BLEND chain averages
+   * colour by alpha. Writing `material.settings[0]` alone keeps the chain the material loaded with.
+   * @example
+   * const stubble = model.primitives.find((p) => p.material.name === 'Beard_Transparency')!.material;
+   * model.setAlphaMode(stubble, 'BLEND'); // fibres finer than a pixel blend as their coverage
+   * @throws RangeError for a material this model does not draw, an unknown mode or a cutoff outside 0 to 1.
+   */
+  setAlphaMode(material: PBRMaterial, mode: 'OPAQUE' | 'MASK' | 'BLEND', cutoff = material?.settings?.[1]): void {
+    if (this.disposed)
+      throw margoError('disposed', 'The model is disposed; load a new model before changing its materials.');
+    const index = ['OPAQUE', 'MASK', 'BLEND'].indexOf(mode);
+    if (!this.primitives.some((p) => p.material === material))
+      throw new RangeError('setAlphaMode needs a material one of this model\'s primitives draws with; pick it from model.primitives');
+    if (index < 0) throw new RangeError("setAlphaMode mode must be 'OPAQUE', 'MASK' or 'BLEND'");
+    if (mode === 'MASK' && !(cutoff >= 0 && cutoff <= 1))
+      throw new RangeError('setAlphaMode cutoff must be from 0 to 1; pass 0.5 for the glTF default');
+    material.settings[0] = index;
+    if (mode === 'MASK') material.settings[1] = cutoff;
+    const device = this.engine.gpu;
+    if (device) for (const r of this.resources) if (r.primitive.material === material) this.bindMaterial(r, device);
+  }
+  /**
    * Every mesh this model made and will dispose: `root`, `nodes` and the meshes of its baked batches. A mesh you
    * parented to a node is yours and is not here. `@margoengine/save/engine` reads it to tell the two apart.
    */

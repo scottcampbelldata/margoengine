@@ -63,6 +63,15 @@ export interface PersonMaterialNames {
    * 'Lashes', 'Eyelashes']`. Nothing changes when `cards` is false.
    */
   cards?: readonly string[];
+  /**
+   * Hair that stands for fibres finer than a pixel over the skin, a scalp base or stubble, drawn blended by its
+   * coverage instead of cut at its alpha cutoff: a cut makes a hard cap at the hairline and stubble into bright
+   * specks. Each name also covers Character Creator's `<name>_Transparency`. A MASK material of the strand look not
+   * listed here (hair cards in layers) cuts by sample coverage on a multisampled target (`renderState.alphaToCoverage`),
+   * which smooths its edges in any draw order. Default `['Hair_Clap', 'Stubble', 'Beard']` (Character Creator's scalp
+   * base and stubble). Only materials with the hair look change.
+   */
+  layers?: readonly string[];
 }
 
 /**
@@ -221,6 +230,7 @@ const NAMES: Required<PersonMaterialNames> = {
   hair: ['Hair', 'Brows', 'Eyebrows', 'Lashes', 'Eyelashes', 'Moustache', 'Beard'],
   shells: ['Std_Cornea_L', 'Std_Cornea_R', 'Std_Tearline_L', 'Std_Tearline_R'],
   cards: ['Std_Eyelash', 'Lashes', 'Eyelashes'],
+  layers: ['Hair_Clap', 'Stubble', 'Beard'],
 };
 
 /** A look {@link addPerson} puts on a material. */
@@ -512,6 +522,9 @@ export async function addPerson(engine: Engine, model: PBRModel, options: Person
   const cardNames = options.cards === false ? [] : (options.materials?.cards ?? NAMES.cards);
   if (!Array.isArray(cardNames) || cardNames.some((n) => typeof n !== 'string'))
     throw new TypeError('addPerson materials.cards must be an array of material names');
+  const layerNames = options.materials?.layers ?? NAMES.layers;
+  if (!Array.isArray(layerNames) || layerNames.some((n) => typeof n !== 'string'))
+    throw new TypeError('addPerson materials.layers must be an array of material names');
   for (const name of new Set(model.primitives.map(nameOf)))
     if (cardNames.includes(name)) features[name] = [...(features[name] ?? []), hairCards(options.cards || {})];
   // Defaults that live in other packages load first, so a failed load leaves the model as it was. Each is one line.
@@ -565,6 +578,24 @@ export async function addPerson(engine: Engine, model: PBRModel, options: Person
       m.settings[1] = was.cutoff;
       m.base[3] = was.alpha;
     });
+  }
+  // Hair finer than a pixel is a coverage, not a cut-out. A cut at the alpha cutoff turns the mip-filtered coverage of a
+  // scalp base or stubble map into all or nothing per pixel, the aliasing that hashed alpha testing (Wyman and McGuire
+  // 2017) and alpha to coverage exist to avoid: those layers blend by their coverage (one sheet over the skin, so the
+  // order of its triangles changes little), with the alpha-weighted mip chain (`setAlphaMode`). Cards in layers keep
+  // their cut but take it by sample coverage, which needs no sorting. Both are put back on dispose.
+  for (const m of new Set(model.primitives.filter((p) => looks[nameOf(p)] === 'hair').map((p) => p.material))) {
+    if (m.settings[0] !== 1) continue;
+    const name = (m as { name?: string }).name ?? '',
+      cutoff = m.settings[1];
+    if (layerNames.some((n) => name === n || ccHairOf(name, n))) {
+      model.setAlphaMode(m, 'BLEND');
+      cleanups.push(() => model.disposed || model.setAlphaMode(m, 'MASK', cutoff));
+    } else {
+      const state = m.renderState;
+      m.renderState = { ...state, alphaToCoverage: true };
+      cleanups.push(() => (m.renderState = state));
+    }
   }
   // Into the model's scene, as Animation.attach and Animator.attach do: the deform pass runs in the scene that draws it.
   const kernel = engine as unknown as EngineKernel,

@@ -71,6 +71,7 @@ export interface PersonMaterialNames {
     hair?: readonly string[];
     shells?: readonly string[];
     cards?: readonly string[];
+    layers?: readonly string[];
 }
 
 export interface PersonOptions {

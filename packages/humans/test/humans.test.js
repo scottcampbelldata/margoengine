@@ -7,6 +7,7 @@ import { Engine, TransformStore } from '../../core/dist/extension.js';
 import { GLTFAsset, PBRModel } from '../../gltf/dist/pbr.js';
 import { addPerson, eyeLidMargin, personEye, personMaterials } from '../dist/index.js';
 import { figure } from './figure.js';
+import { optionalGPU } from '../../../tests/support/optional-gpu.js';
 
 test('the cast files get skin, eyes and strand hair on the materials named for them', () => {
   // Daniels' materials (blender-library station-daniels-v2.glb): no beard, a moustache, clothes that stay plain.
@@ -44,17 +45,22 @@ test('the cast files get skin, eyes and strand hair on the materials named for t
 });
 
 // A two-bone figure with one triangle and two clips (the Animator behaviour runs on a GPU in test/person-still.mjs).
-async function scene(t) {
+async function scene(t, material) {
+  // A named material installs looks, which need a WebGPU device: the recording mock stands in.
+  const gpu = material ? optionalGPU() : undefined;
+  if (gpu) t.after(() => gpu.cleanup());
   const store = await TransformStore.create(64),
     engine = new Engine({ width: 16, height: 16, clientWidth: 16, clientHeight: 16 }, store, {
-      backend: 'webgl2',
+      backend: gpu ? 'webgpu' : 'webgl2',
+      ...(gpu ? { gpu: gpu.engine.gpu } : {}),
       add() {},
       remove() {},
       render() {},
       dispose() {},
     }),
-    { doc, buffers } = figure(),
-    model = new PBRModel(engine, new GLTFAsset(doc, buffers));
+    { doc, buffers } = figure();
+  if (material) doc.materials[0] = material;
+  const model = new PBRModel(engine, new GLTFAsset(doc, buffers));
   t.after(() => {
     model.dispose();
     engine.dispose();
@@ -73,6 +79,28 @@ test('addPerson checks its options before it changes anything', async (t) => {
   await assert.rejects(addPerson(engine, model, { materials: { shells: 'Std_Cornea_L' } }), TypeError);
   await assert.rejects(addPerson(engine, model, { blink: 'often' }), TypeError);
   assert.equal(engine.plugins.size, 0, 'nothing was attached');
+});
+
+test('hair finer than a pixel blends by its coverage; hair cards cut by sample coverage; dispose puts both back', async (t) => {
+  // Scott's CC old man: Hair_Clap_Transparency (the scalp base) and Beard_Transparency (stubble) are MASK at 0.35, so a
+  // cut drew a hard white cap at the hairline and the stubble as white specks.
+  const stubble = await scene(t, { name: 'Beard_Transparency', alphaMode: 'MASK', alphaCutoff: 0.35 }),
+    layer = stubble.model.primitives[0].material,
+    person = await addPerson(stubble.engine, stubble.model);
+  assert.equal(layer.settings[0], 2, 'the stubble blends');
+  person.dispose();
+  assert.deepEqual(layer.settings.slice(0, 2), [1, 0.35], 'dispose cuts it again at its own cutoff');
+  const cards = await scene(t, { name: 'Hair_Transparency', alphaMode: 'MASK', alphaCutoff: 0.35 }),
+    card = cards.model.primitives[0].material,
+    combed = await addPerson(cards.engine, cards.model);
+  assert.deepEqual([card.settings[0], card.renderState?.alphaToCoverage], [1, true], 'cards keep the cut, by coverage');
+  combed.dispose();
+  assert.equal(card.renderState, undefined);
+  const own = await scene(t, { name: 'Hair_Clap_Transparency', alphaMode: 'MASK', alphaCutoff: 0.35 }),
+    kept = await addPerson(own.engine, own.model, { materials: { layers: [] } });
+  assert.deepEqual(own.model.primitives[0].material.renderState, { alphaToCoverage: true }, 'layers: [] keeps cuts');
+  kept.dispose();
+  await assert.rejects(addPerson(own.engine, own.model, { materials: { layers: 'Beard' } }), TypeError);
 });
 
 test("Character Creator's hair materials (<name>_Transparency) get the hair look", () => {

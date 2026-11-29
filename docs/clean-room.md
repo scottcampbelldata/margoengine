@@ -22842,3 +22842,19 @@ the crowns of Massman's table taken as cones over their ground projection (densi
 eight), the least-squares line through the crown profile for the cone, the whorl spacing as a conifer's clump, the
 clump cells in the instance's frame and the 8 to 2 pixel fade from all-or-nothing to the probability (a pixel's
 expected value over many clumps is the probability).
+
+## Hair by coverage on a Character Creator person (`@margoengine/humans` `materials.layers`, gltf `setAlphaMode`, 2026-11-29)
+
+Written from papers; no engine source or companion code was read. Character Creator exports its scalp base
+(`Hair_Clap_Transparency`) and stubble (`Beard_Transparency`) as MASK cut at 0.35 over fibres finer than a pixel at a
+portrait's distance, so a cut drew a hard cap at the hairline and stubble as bright specks on Scott's old man.
+
+- What a pixel of sub-pixel fibres should show, its covered share, and why a fixed alpha test aliases it: Wyman and
+  McGuire, "Hashed Alpha Testing", ACM I3D 2017 (and JCGT 6(2), 2017), https://doi.org/10.1145/3023368.3023370.
+- Coverage kept per mip level for a cut, and why that chain scales alpha up (so it must not feed a blend): Castano,
+  "Computing Alpha Mipmaps", 2010, https://www.ludicon.com/castano/blog/articles/computing-alpha-mipmaps/.
+- Alpha as a sample-coverage mask on a multisampled target, order independent: Akeley, "RealityEngine Graphics",
+  SIGGRAPH 1993, https://doi.org/10.1145/166117.166131.
+- Hair as a volume whose look is coverage times the fibre's scattering: Kajiya and Kay, "Rendering Fur with Three
+  Dimensional Textures", SIGGRAPH 1989, https://doi.org/10.1145/74333.74361; the fibre lobes stay those of Marschner et
+  al. 2003, d'Eon et al. 2011 and Chiang et al. 2016 cited above for `hair.ts`.

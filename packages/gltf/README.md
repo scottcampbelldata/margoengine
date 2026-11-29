@@ -967,6 +967,20 @@ nothing.
 
 `model.selectVariant(index)` picks a `KHR_materials_variants` look, and `model.selectedVariant` reads it back (`undefined` for the file's default). `model.ownedMeshes` is every mesh the model built, with its root and nodes; a mesh you parented to a node is yours and is not in it.
 
+`model.setAlphaMode(material, mode, cutoff?)` changes a material's alpha mode after load, as if the file had said it
+(`'OPAQUE'`, `'MASK'` at `cutoff`, default the material's own, or `'BLEND'`), and binds its base colour map's mip chain
+for that mode: a MASK chain keeps cut-out coverage per level (Castano 2010), a BLEND chain averages colour by alpha.
+Writing `material.settings[0]` alone keeps the chain it loaded with, whose scaled alpha overstates a blend's coverage.
+
+```ts
+import {Engine} from 'margoengine';
+import {loadGLTF} from 'margoengine/gltf/pbr';
+const engine = await Engine.create(document.querySelector('canvas')!);
+const model = await loadGLTF(engine, '/examples/assets/khronos/AlphaBlendModeTest/AlphaBlendModeTest.glb');
+const cut = model.primitives.find((p) => p.material.settings[0] === 1)!.material;
+model.setAlphaMode(cut, 'BLEND'); // its coverage blends instead of cutting at the cutoff
+```
+
 #### Primitives of any size (scans)
 
 A primitive with more vertices than `maxPartVertices` (default 262,144: 20 MiB of 80-byte vertices, inside every
