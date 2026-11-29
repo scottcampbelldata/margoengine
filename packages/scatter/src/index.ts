@@ -62,7 +62,7 @@ import { coverBlend, coverCode, coverVeil, splitDeclaration } from './cover.js';
 import { addAmbientVeil, markCover, underWanted } from '../../shared/ambient-veil.js';
 import { captureStage, type ScatterCapture } from './capture.js';
 export { coverCode, coverDeclaration, splitDeclaration } from './cover.js';
-import { OrderedCull, candidateShader } from './order.js';
+import { OrderedCull, candidateShader, farFirstRank } from './order.js';
 import { unitLight } from '../../shared/unit-light.js';
 import { linearHdr } from '../../shared/hdr-format.js';
 declare const GPUBufferUsage: {
@@ -926,7 +926,7 @@ export class Scatter implements EnginePlugin {
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
     });
     d.queue.writeTexture({ texture: this.fallback }, new Float32Array(1), { bytesPerRow: 4 }, [1, 1]);
-    this.compute = compute(d, candidateShader(this.cullCode()));
+    this.compute = compute(d, candidateShader(this.cullCode(), this.farFirst()));
     // ScatterTiles keeps the layer's generic tiers: its rings grow and its records are its own.
     const uniform = this.uniform;
     // A textured Scatter draws through the layer's generic tiers, as ScatterTiles does (the route's shadow stage has no uvs),
@@ -1241,7 +1241,7 @@ export class Scatter implements EnginePlugin {
     const n = this.dispatched();
     if (this.ordered?.n !== n) {
       this.ordered?.destroy();
-      this.ordered = new OrderedCull(c.device, n);
+      this.ordered = new OrderedCull(c.device, n, this.farFirst() ? this.followRank() : undefined);
       this.computeGroup = undefined;
     }
     const o = this.ordered;
@@ -1264,6 +1264,7 @@ export class Scatter implements EnginePlugin {
           { binding: 1, resource: terrain.createView() },
           { binding: 2, resource: { buffer: o.candidates } },
           { binding: 3, resource: { buffer: o.flags } },
+          ...(o.rank ? [{ binding: 4, resource: { buffer: o.rank } }] : []),
           ...resources.map((resource, k) => ({ binding: 6 + k, resource })),
           ...(thinned ?? []),
         ],
@@ -1282,6 +1283,21 @@ export class Scatter implements EnginePlugin {
   }
   /** The ordered cull's candidates, flags and slots (made for the threads of the distribute pass). */
   protected ordered?: OrderedCull;
+  /**
+   * Whether the cull compacts each ring far to near (KB-SCATTER-BLENDORDER1): a camera-following grid that draws a ring
+   * by coverage, whose blades blend over each other in draw order, so a blade drawn later must be the nearer one.
+   */
+  private farFirst(): boolean {
+    return (
+      !!this.options.follow && this.dispatched() === this.count && [0, 1, 2].some((r) => this.coverRing(r) !== 'opaque')
+    );
+  }
+  /** Each follow-grid cell's far-to-near slot (`farFirstRank`), the camera in the centre cell (`followCamera`). */
+  private followRank(): Uint32Array {
+    const columns = this.meta[38],
+      rows = Math.ceil(this.count / columns);
+    return farFirstRank(this.count, columns, this.values[20] / columns, this.values[21] / rows);
+  }
 
   /** Call after replacing `instances`: the bind groups that read them are made again. */
   protected instancesChanged(): void {

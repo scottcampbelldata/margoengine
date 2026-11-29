@@ -27,7 +27,9 @@ The rings keep candidate order: each frame they hold the same instances in the s
 view draws the same pixels frame after frame, 4x MSAA edges included (an Apple M6 drew other edge pixels every frame
 when the rings were filled with atomics). The cost is a slower cull pass and about 58 bytes of GPU memory per
 candidate; [docs/limits.md](../../docs/limits.md) ("Scatter cull in candidate order") has the measured numbers.
-`node packages/scatter/test/repeat.browser.mjs` checks repeated frames bit for bit.
+`node packages/scatter/test/repeat.browser.mjs` checks repeated frames bit for bit. A camera-following scatter that draws a
+ring by coverage (`GrassScatter`) keeps each ring far to near instead, so a blade blended over another is the nearer one:
+the order is by grid cell from the camera's cell, fixed at setup (4 B more per candidate, 64 ms for 1,000,000 cells).
 
 ```ts
 import {Scatter} from 'margoengine/scatter';

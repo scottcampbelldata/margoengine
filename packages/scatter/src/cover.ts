@@ -7,9 +7,10 @@
 // blade thinner than a pixel adds its true share of colour and a wider one gets soft edges, with no lone pixels or
 // broken runs. A strip too short to resolve along its length (a far blade a few pixels tall) takes the two-pixel tent
 // instead, the prefiltering of far vegetation (Bruneton and Neyret, "Real-time Realistic Rendering and Lighting of
-// Forests", Eurographics 2012): the pose mixes the two by a weight, which keeps the sum exact. Same-coloured layers
-// blended by over give the same result in any order, so a covered ring needs no sorting and writes no depth while it
-// blends; its depth is written afterwards, where it covers, by its coverage-depth stage (`coverCode` depth).
+// Forests", Eurographics 2012): the pose mixes the two by a weight, which keeps the sum exact. A covered ring writes no
+// depth while it blends, so the blade drawn last shows on top: over gives the same result in any order only for
+// same-coloured layers, and blades differ, so a following scatter draws its rings far to near (`farFirstRank`,
+// ./order.ts). Its depth is written afterwards, where it covers, by its coverage-depth stage (`coverCode` depth).
 /**
  * Declares the coverage of a vertex, which a pose sets on a ring drawn with `coverRing`: x the signed distance in
  * pixels from the strip's centre line across it, y half the strip's true width in pixels, z the weight of the

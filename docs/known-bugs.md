@@ -27,6 +27,26 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Needed to close:** the fix lives in `joints.rs`, where DYN-03 work (KB-PHYS-SARRUSLOOP1, KB-PHYS-SPINBIAS1,
   KB-PHYS-LOCKSTALL1) is held; it waits for that owner. A regression test is the three tests above.
 
+### Fixed 2026-11-29: a following grass scatter blended blades behind others over them, in row order across its grid (KB-SCATTER-BLENDORDER1, scatter)
+
+- **Repro:** `GrassScatter.attach(engine, {follow: true, ...})`, read a covered ring's instances after a frame: they run
+  row by row across the grid, so along a row the distance from the camera falls and rises again by metres
+  (`packages/scatter/test/blend-order.test.js`).
+- **Cause:** a covered ring (`coverRing` 'cover' or a split ring's tip) blends each blade over what is drawn and writes
+  no depth while it blends, so the blade drawn last shows on top. The ordered cull compacts each ring in candidate order,
+  and `cover.ts` took that as enough because same-coloured layers composite the same in any order; blades are not one
+  colour (tone, hue, dry and yellowed blades, tips and their own lighting), so a blade behind another and drawn after it
+  showed through it.
+- **Fix:** a camera-following scatter with a covered ring compacts each ring far to near: `farFirstRank` gives every
+  grid cell its slot by its distance from the centre cell, where `followCamera` keeps the camera, once at setup, and the
+  candidate kernel stores each candidate at its slot (`packages/scatter/src/order.ts`, `index.ts`). 4 B more GPU
+  memory per candidate and 64 ms of setup for 1,000,000 cells (one sort, measured on the workstation).
+- **Measured on the rail-line shot (timber valley, 1.1 s):** about 24,000 early-probe pixels change by more than 10 codes;
+  `shimmerMoving` stays where it was (early 0.725 % against 0.711 %, mid 0.623 % against 0.640 %), so this is not the
+  open grass shimmer, which is still traced under its own row.
+- **Regression:** `packages/scatter/test/blend-order.test.js`, "a following grass scatter draws each covered ring
+  farthest first".
+
 ### Fixed 2026-11-29: Physics.dispose left the world's worker threads running, so a Node process never exited (KB-PHYS-DISPOSETHREADS1, physics)
 
 - **Repro:** `new Physics(null, {arena: new Arena(worldMemory(true))})`, `await physics.useThreads(2)`, `physics.dispose()`:

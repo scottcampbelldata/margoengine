@@ -28,9 +28,12 @@ const lanes = '@group(0) @binding(0) var<uniform> n:vec4u;\n';
  * The candidate kernel from a cull text (`scatterCullShader`, any options): every test as written, then one flag per
  * ring and, for a candidate in a ring, the Instance at the candidate's own index (compaction reads no other); a fade
  * band's rotation.w holds its first ring plus 1 until compaction.
+ *
+ * `ranked` stores them at the candidate's slot in `rank` (binding 4, see {@link farFirstRank}) instead of its index,
+ * so each ring is compacted in that order.
  * @throws MargoError `'unsupported'` when the text is not the one these edits were written for.
  */
-export function candidateShader(cull: string): string {
+export function candidateShader(cull: string, ranked = false): string {
   let code = cull;
   for (const [from, to] of [
     [
@@ -64,13 +67,50 @@ export function candidateShader(cull: string): string {
     ])(cull.includes('emit(select(select(2u,1u,d<at.y),0u,d<at.x),instance);') ? 'at' : 'frame.lod'),
   ])
     code = once(code, from, to);
-  return `${code.replaceAll('return;', 'return 0u;')}
+  return `${code.replaceAll('return;', 'return 0u;')}${ranked ? '@group(0) @binding(4) var<storage,read> rank:array<u32>;\n' : ''}
 ${cullEntry}
  if(id.x>=frame.ids.x){return;}
- let mask=place(id);
- if(mask!=0u){candidates[id.x]=placed;}
- let n=frame.ids.x;marks[id.x]=mask&1u;marks[n+id.x]=(mask>>1u)&1u;marks[2u*n+id.x]=mask>>2u;
+ let mask=place(id);let at=${ranked ? 'rank[id.x]' : 'id.x'};
+ if(mask!=0u){candidates[at]=placed;}
+ let n=frame.ids.x;marks[at]=mask&1u;marks[n+at]=(mask>>1u)&1u;marks[2u*n+at]=mask>>2u;
 }`;
+}
+/**
+ * The slot of each cell of a camera-following grid (`follow`) in far-to-near order, for {@link candidateShader}'s
+ * `ranked` kernel: cell i sits at column i % columns and row floor(i / columns) of a grid of `count` cells, the camera
+ * in the cell at column floor(columns / 2) and row floor(rows / 2) (scatter's `followCamera`), and cells of `cellX` by
+ * `cellZ` metres. Farther cells take lower slots (ties in index order), so a ring compacted in slot order draws back to
+ * front. Blades blended with Porter and Duff's over ("Compositing Digital Images", SIGGRAPH 1984) need that order: over
+ * is not commutative once the layers differ in colour, and a blade drawn after one in front of it shows through it,
+ * moving with its own parallax while the depth and velocity at the pixel are the front one's. It is the painter's
+ * back-to-front order of sorted transparency (Newell, Newell and Sancha, "A Solution to the Hidden Surface Problem",
+ * ACM Annual Conference 1972), exact to a cell, and fixed: the camera stays in the centre cell.
+ * @throws RangeError for a count or columns not a whole number above 0, or a cell not above 0 metres.
+ */
+export function farFirstRank(count: number, columns: number, cellX: number, cellZ: number): Uint32Array {
+  if (!(Number.isInteger(count) && count > 0 && Number.isInteger(columns) && columns > 0))
+    throw new RangeError('farFirstRank needs a whole number of cells and of columns, above 0');
+  if (!(cellX > 0 && cellZ > 0)) throw new RangeError('farFirstRank needs cells above 0 metres');
+  const rows = Math.ceil(count / columns),
+    cx = Math.floor(columns / 2),
+    cz = Math.floor(rows / 2),
+    // Squared distances in 1/64 of the smaller cell's square: whole numbers, so distance and index pack into one key.
+    unit = Math.min(cellX, cellZ) ** 2 / 64,
+    far = Math.ceil(
+      (Math.max(cx, columns - 1 - cx) ** 2 * cellX ** 2 + Math.max(cz, rows - 1 - cz) ** 2 * cellZ ** 2) / unit,
+    ),
+    stride = 2 ** Math.ceil(Math.log2(count + 1)),
+    keys = new Float64Array(count);
+  if (far * stride > Number.MAX_SAFE_INTEGER) throw new RangeError('farFirstRank grid is too large to order exactly');
+  for (let i = 0; i < count; i++) {
+    const dx = (i % columns) - cx,
+      dz = Math.floor(i / columns) - cz;
+    keys[i] = (far - Math.round((dx * dx * cellX * cellX + dz * dz * cellZ * cellZ) / unit)) * stride + i;
+  }
+  keys.sort();
+  const rank = new Uint32Array(count);
+  for (let s = 0; s < count; s++) rank[keys[s] % stride] = s;
+  return rank;
 }
 /** A LOD ring: near, middle or far. */
 export type Ring = 0 | 1 | 2;
@@ -129,6 +169,8 @@ const kernel = (device: GPUDevice, code: string, buffers: GPUBuffer[], x: number
 export class OrderedCull {
   readonly candidates: GPUBuffer;
   readonly flags: GPUBuffer;
+  /** Each candidate's slot (`rank` of the ranked candidate kernel), when made with one; the kernel binds it at 4. */
+  readonly rank?: GPUBuffer;
   private readonly owned: { destroy(): void }[] = [];
   private readonly prefix: PrefixCount;
   private readonly lanes: GPUBuffer;
@@ -138,6 +180,7 @@ export class OrderedCull {
   constructor(
     private readonly device: GPUDevice,
     readonly n: number,
+    rank?: Uint32Array,
   ) {
     const make = (size: number, usage: number) => {
       const b = device.createBuffer({ size, usage });
@@ -149,6 +192,11 @@ export class OrderedCull {
     this.flags = this.prefix.flags;
     this.lanes = make(16, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
     this.values = new Uint32Array([n, 0, 0, 0]);
+    if (rank) {
+      if (rank.length !== n) throw new RangeError('OrderedCull rank needs one slot per candidate');
+      this.rank = make(n * 4, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
+      device.queue.writeBuffer(this.rank, 0, rank as Uint32Array<ArrayBuffer>);
+    }
   }
   /** Records the count and the compaction into `rings` (32 bytes per instance) and the counts of `commands`. */
   encode(pass: GPUComputePassEncoder, rings: GPUBuffer[], commands: GPUBuffer): void {
