@@ -3874,6 +3874,15 @@ This checkpoint covers the contact-heated solid tier. PA-58 and physical materia
 
 This checkpoint covers the live radiant kiln tier. Independent measured radiance, reacting flow and original shot integration remain open.
 
+#### FLUID-05 four-point pass
+
+- Point 5 (`c0531eb854`). `packages/physics/tests/coupling/acoustic-tube.test.js` checks mode phase, mean pressure, modified energy, propagation and rigid-end reflection against independently derived solutions. At equal Courant number the error in the complex phase factor drops from 0.04590 to 0.01138 when cells double from 16 to 32. A late out-of-range pressure trial preserves the accepted pressure, velocity and port bytes, and the shorter retry works. `packages/physics/acoustic-tube-kernel/src/tests.rs` also checks reversal and both-bank rollback.
+- Point 6 (`c0531eb854`). The signed 16,385-cell coupling test checks every pressure centre and velocity face, including both rigid faces and the scalar remainder. Each tick makes two 16,384-face velocity sweeps and one 16,385-cell pressure sweep. The full banks replay at multiple presentation rates and across plain and shared memory. The native stencil uses one SIMD participant.
+- Point 7 (`c0531eb854`). `packages/physics/tests/acoustic-tube-film.browser.mjs` renders a placed, low-amplitude pulse in a 4.8 m teaching tube. The last pressure point reaches 1.929 Pa and the end velocity remains zero. Integrated axial intensity changes from +1.265 to −1.263 mW/m and the compression centroid returns at 335.8 m/s. Both renderers distinguish the two lobes from the exact zero-wave display and reproduce full state and their own pixels through hold, restore and rewind, with hash `cbe1175198c0fcbe`.
+- Point 8 (`c0531eb854`). The [acoustic limits](limits.md#closed-tube-acoustics-fluid-05) describe the low-amplitude, fixed-cross-section and rigid-end range, lossless boundary, dispersion, false color and lack of independently measured verification.
+
+This checkpoint covers closed-tube acoustics. PA-49 and nonlinear compressible flow remain open.
+
 
 ### BREAK-01 Breakable objects (`physics/breakable`), scored against the eight points (2026-11-28, Claude laptop)
 
