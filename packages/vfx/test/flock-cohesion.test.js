@@ -1,0 +1,73 @@
+// GPUFlock cohesion: a free flock of the default 'fast' tier stays one group, as real starling flocks do.
+//
+// Before the fix the fast tier pulled every boid to the centroid of its 7 topological neighbours at full strength, so
+// the interior clumped into crystals of 8 that drifted apart: from one aligned ball of 300 at 0.2 birds/m^3 the flock
+// broke into groups of about 30 within 30 s and its polarization fell to about 0.8. Cohesion now scales with
+// centrality, as in StarDisplay (Hildenbrandt, Carere & Hemelrijk 2010; Hemelrijk & Hildenbrandt 2011, Equ. 5-7).
+//
+// Bound: the polarization of the 24 starling flocks of Cavagna et al. 2010 (PNAS 107:11865, Table S1) spans 0.844 to
+// 0.995; the flock is one group when its largest cluster linked at 3 m (about 3 nearest-neighbour distances) holds at
+// least 95% of the boids.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createFlockState, stepFlockCPU } from '../dist/flocking.js';
+
+const F = 8;
+
+/** A ball of `n` boids at 0.2 birds/m^3 (Ballerini et al. 2008), all flying near +x. */
+function ball(options, n) {
+  const s = createFlockState(options);
+  let a = 12345;
+  const rnd = () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const r = Math.cbrt((3 * n) / (4 * Math.PI * 0.2));
+  for (let i = 0; i < n; i++) {
+    let x, y, z;
+    do {
+      x = 2 * rnd() - 1;
+      y = 2 * rnd() - 1;
+      z = 2 * rnd() - 1;
+    } while (x * x + y * y + z * z > 1);
+    s.boids.set([x * r, y * r, z * r, 0, 10, 2 * rnd() - 1, 2 * rnd() - 1, 0], i * F);
+  }
+  return s;
+}
+
+/** Sizes of the single-link clusters at `link` metres, largest first. */
+function clusters(b, n, link) {
+  const parent = Array.from({ length: n }, (_, i) => i);
+  const root = (i) => (parent[i] === i ? i : (parent[i] = root(parent[i])));
+  for (let i = 0; i < n; i++)
+    for (let j = i + 1; j < n; j++)
+      if (Math.hypot(b[i * F] - b[j * F], b[i * F + 1] - b[j * F + 1], b[i * F + 2] - b[j * F + 2]) < link)
+        parent[root(i)] = root(j);
+  const size = new Map();
+  for (let i = 0; i < n; i++) size.set(root(i), (size.get(root(i)) ?? 0) + 1);
+  return [...size.values()].sort((x, y) => y - x);
+}
+
+function polarization(b, n) {
+  let x = 0, y = 0, z = 0;
+  for (let i = 0; i < n; i++) {
+    const l = Math.hypot(b[i * F + 4], b[i * F + 5], b[i * F + 6]);
+    x += b[i * F + 4] / l;
+    y += b[i * F + 5] / l;
+    z += b[i * F + 6] / l;
+  }
+  return Math.hypot(x, y, z) / n;
+}
+
+test('GPUFlock cohesion: a free fast-tier flock stays one group, polarized as measured starling flocks', () => {
+  const n = 300;
+  const options = { count: n, seed: 11, bounds: { shape: 'sphere', radius: 5000 } };
+  const s = ball(options, n);
+  for (let k = 0; k < 30 * 60; k++) stepFlockCPU(s, options, 1 / 60);
+  const sizes = clusters(s.boids, n, 3);
+  assert.ok(sizes[0] >= 0.95 * n, `one group: clusters ${sizes.slice(0, 4).join('/')}`);
+  const pol = polarization(s.boids, n);
+  assert.ok(pol >= 0.844 && pol <= 0.995, `polarization ${pol.toFixed(3)} within Cavagna 2010's 0.844 to 0.995`);
+});

@@ -278,7 +278,11 @@ export interface GPUFlockOptions {
   separation?: number;
   /** Alignment rule weight (Reynolds 1987, velocity matching), `>= 0`. Default `1.1`. */
   alignment?: number;
-  /** Cohesion rule weight (Reynolds 1987, flock centering), `>= 0`. Default `1`. */
+  /**
+   * Cohesion rule weight (Reynolds 1987, flock centering), `>= 0`. Default `1`. The `'fast'` tier scales it by the
+   * boid's centrality, the length of the mean unit vector to its neighbours inside `neighborRadius` (0 inside the
+   * flock, 1 at its rim), as StarDisplay does (Hildenbrandt et al. 2010).
+   */
   cohesion?: number;
   /**
    * Perception radius for alignment and cohesion in world units, `> 0`. Default `2.9` m bird (holds the 7
@@ -1452,6 +1456,7 @@ function substep(state: FlockSimulationState, p: ResolvedFlockParams, h: number,
     let cohX = 0, cohY = 0, cohZ = 0, neighCount = 0;
     let nSeen = 0;
     let kept = 0;
+    let cenX = 0, cenY = 0, cenZ = 0, cenN = 0;
 
     // Topological neighbours (Ballerini et al. 2008): the K nearest a boid sees inside the neighbour radius, ranked by
     // distance and then index, a total order, so which boids steer it does not depend on the grid, the buckets or the
@@ -1475,6 +1480,12 @@ function substep(state: FlockSimulationState, p: ResolvedFlockParams, h: number,
             const d2 = ddx * ddx + ddy * ddy + ddz * ddz;
             if (d2 <= 1e-8 || d2 > neighR2) continue;
             const d = Math.sqrt(d2);
+            // Centrality (Hemelrijk & Hildenbrandt 2011): the mean unit vector to every neighbour in the radius, all
+            // directions. Summed in fixed point, 1/4096, so the sum is exact whatever order the grid lists the boids in.
+            cenX += Math.floor((ddx / d) * 4096 + 0.5);
+            cenY += Math.floor((ddy / d) * 4096 + 0.5);
+            cenZ += Math.floor((ddz / d) * 4096 + 0.5);
+            cenN++;
             const dotFwd = (ddx / d) * fx + (ddy / d) * fy + (ddz / d) * fz;
             if (dotFwd < p.cosHalfVision && d >= seeAll) continue;
             if (kept === K && !(d2 < rankD2[K - 1] || (d2 === rankD2[K - 1] && j < rankId[K - 1]))) continue;
@@ -1636,10 +1647,14 @@ function substep(state: FlockSimulationState, p: ResolvedFlockParams, h: number,
         const tx = cohX / neighCount - px, ty = cohY / neighCount - py, tz = cohZ / neighCount - pz;
         const cl = Math.hypot(tx, ty, tz);
         if (cl > 1e-5) {
+          // Cohesion scales with centrality, 0 deep inside the flock and 1 at its rim, as in StarDisplay (Hildenbrandt,
+          // Carere & Hemelrijk 2010): the rim holds the flock together, and the interior does not clump into crystals
+          // of maxNeighbors + 1 that drift apart.
+          const centrality = Math.min(Math.hypot(cenX, cenY, cenZ) / (4096 * cenN), 1);
           const s = p.maxSpeed / cl;
-          cfX = (tx * s - vx) * p.cohesion;
-          cfY = (ty * s - vy) * p.cohesion;
-          cfZ = (tz * s - vz) * p.cohesion;
+          cfX = (tx * s - vx) * p.cohesion * centrality;
+          cfY = (ty * s - vy) * p.cohesion * centrality;
+          cfZ = (tz * s - vz) * p.cohesion * centrality;
         }
       }
     }

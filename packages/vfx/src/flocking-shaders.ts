@@ -437,6 +437,10 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   var aliSum = vec3f(0.0);
   var cohSum = vec3f(0.0);
   var neighCount = 0u;
+  // Centrality sums: the unit vectors to every neighbour in the radius, in fixed point (1/4096), so the sum is exact in
+  // any order, and their count.
+  var cenSum = vec3i(0);
+  var cenN = 0u;
   var seen: array<u32, 27>;
   var nSeen = 0u;
   // Topological neighbours (Ballerini et al. 2008): the maxN nearest seen inside the neighbour radius, ranked by
@@ -468,6 +472,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
           let d2 = dot(diff, diff);
           if (d2 <= 1e-8 || d2 > neighR2) { continue; }
           let d = sqrt(d2);
+          cenSum = cenSum + vec3i(floor(diff / d * 4096.0 + vec3f(0.5)));
+          cenN = cenN + 1u;
           if (dot(diff / d, fwd) < cosHalfVision && d >= seeAll) { continue; }
           if (kept == maxN && !closer(d2, j, rankD2[maxN - 1u], rankId[maxN - 1u])) { continue; }
           var at = kept;
@@ -596,7 +602,10 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     if (sim.weights.z > 0.0) {
       let toCenter = cohSum / f32(neighCount) - myPos;
       let cl = length(toCenter);
-      if (cl > 1e-5) { cf = (toCenter * (maxSpeed / cl) - myVel) * sim.weights.z; }
+      // Cohesion scales with centrality, 0 deep inside the flock and 1 at its rim (StarDisplay, Hildenbrandt et al.
+      // 2010): the rim holds the flock together and the interior does not clump.
+      let centrality = min(length(vec3f(cenSum)) / (4096.0 * f32(max(cenN, 1u))), 1.0);
+      if (cl > 1e-5) { cf = (toCenter * (maxSpeed / cl) - myVel) * sim.weights.z * centrality; }
     }
   }
 

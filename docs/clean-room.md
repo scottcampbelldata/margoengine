@@ -16270,6 +16270,15 @@ Gemini draft on Scott's order; every shader and step was rewritten or checked li
   replays bit for bit: per axis the mean of two C1 waves `2 s(t) - 1`, `s` the smoothstep of the triangle wave `t`,
   along fixed directions over `wanderScale`, each shifted by a phase from the PCG hash (O'Neill 2014, Jarzynski and
   Olano 2020, above) of the seed and the boid's index; polynomial, so the GPU and the CPU twin agree to rounding.
+- Border cohesion (2026-11-29): Hanno Hildenbrandt, Claudio Carere and Charlotte K. Hemelrijk,
+  [Self-organized aerial displays of thousands of starlings: a model](https://doi.org/10.1093/beheco/arq149)
+  (Behavioral Ecology 21, 2010), StarDisplay, as described in Charlotte K. Hemelrijk and Hanno Hildenbrandt,
+  [Some causes of the variable shape of flocks of birds](https://doi.org/10.1371/journal.pone.0022479) (PLoS ONE 6,
+  2011), Methods, Equ. 5 to 7, read as text: cohesion is multiplied by the bird's centrality, the length of the mean
+  unit vector to its neighbours in all directions, near 0 inside the flock and near 1 at its rim. The `'fast'` tier
+  scales its cohesion by the same centrality over every neighbour inside `neighborRadius`, summed in fixed point (1/4096)
+  so the sum does not depend on the order the grid lists them. Without it the interior clumped into groups of
+  `maxNeighbors + 1` and a free flock broke apart.
 - Path following (2026-11-29): Reynolds's path following (GDC 1999, above), from the paper's description: predict the
   agent's position a short time ahead, project it on the path's spine, and only when it lies outside the path's radius
   seek a target a set distance further along the spine. Here the spine is a polyline of up to 16 points with stored arc

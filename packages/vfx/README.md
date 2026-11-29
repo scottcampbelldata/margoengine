@@ -1808,7 +1808,8 @@ On the WebGL2 compatibility layer the flock steps that CPU twin (`flock.stats.ba
 same draw shows it; keep counts there to a few thousand.
 
 **Two tiers, one option.** `fidelity: 'fast'` (the default) steers by Reynolds' weighted separation, alignment and
-cohesion, the model and look of the rival GPU birds. `fidelity: 'high'` steers by the rule of the physics
+cohesion, the model and look of the rival GPU birds, with cohesion scaled by how near the rim of the flock a boid is
+(its centrality, as in the StarDisplay starling model), so the rim holds a free flock together as one group. `fidelity: 'high'` steers by the rule of the physics
 `SchoolSolver` (`@margoengine/physics/schooling`), in f32: the zones of Couzin et al. (2002) over the same topological
 neighbours. Any neighbour inside `separationRadius` repels first; else a predator whose predicted closest approach
 within `predictionSeconds` (from its `velocity`) falls inside its radius is fled; else the boid heads along
@@ -1981,7 +1982,7 @@ Options (every one but `count` can change between frames, through `flock.options
 | `geometry` | built-in | A glTF mesh's geometry or `{ positions, normals?, indices?, weights? }`, up to 16,384 triangles. |
 | `bounds` | box, half size `[18, 10, 18]` | `{ shape: 'box', center?, halfSize }` or `{ shape: 'sphere', center?, radius }`. |
 | `boundsMargin`, `boundsStrength` | 3, 6 | Soft turn-back depth and strength inside the bounds. |
-| `separation`, `alignment`, `cohesion` | 1.8, 1.1, 1 | Rule weights, 0 or more. |
+| `separation`, `alignment`, `cohesion` | 1.8, 1.1, 1 | Rule weights, 0 or more; cohesion is scaled by centrality, 0 inside the flock to 1 at its rim. |
 | `separationRadius`, `neighborRadius` | 1.1, 2.6 | Separation range and the alignment and cohesion range, world units. |
 | `visionAngle` | 1.5 pi (270 degrees) | Full vision cone, 0.05 to 2 pi; separation also sees any boid within half its radius. |
 | `maxNeighbors` | 7 | Topological neighbours a boid steers by, 1 to 128: the nearest it sees, by distance then index. |

@@ -6,6 +6,21 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-11-29: a free GPUFlock of the default 'fast' tier broke into groups of about 30 (KB-FLOCK-FASTSPLIT1, LIFE-04, vfx/flocking)
+
+- **Repro:** 400 default bird boids in a ball at 0.2 birds/m³, flying near +x inside a 5000 m sphere, stepped with
+  `stepFlockCPU` at 60 Hz: the clusters linked at 3 m go from one of 400 to groups of 114/100/55 in 10 s and about 30
+  each by 60 s, and polarization falls from 0.997 to 0.61. Measured starling flocks are one group with polarization
+  0.844 to 0.995 (Cavagna et al. 2010, Table S1).
+- **Cause:** the fast tier pulled every boid to the centroid of its 7 topological neighbours at full strength, inside
+  the flock as at its rim, so the interior contracted into clumps of 8 at the separation radius that lost their links
+  and drifted apart. A larger `neighborRadius` (6 m) or a stronger alignment did not stop it.
+- **Fix:** cohesion is scaled by centrality, the length of the mean unit vector to every neighbour inside
+  `neighborRadius` (StarDisplay, Hildenbrandt, Carere & Hemelrijk 2010; Hemelrijk & Hildenbrandt 2011, Equ. 5-7), in
+  the CPU twin and the WGSL, summed in fixed point so the order-independence test still holds. Regression test:
+  `packages/vfx/test/flock-cohesion.test.js` (300 boids, 30 s: one group, polarization in Cavagna's range; before the
+  fix 183/21/18/15).
+
 ### Fixed 2026-11-29: kernel source changes landed with the replay fixture naming the old sources, and no check before a push saw it (KB-PHYS-REPLAYSTALE1, physics, gates)
 
 - **Repro:** at 9f772c51b8 (after b9c1e6083f, KB-PHYS-ROD-AXIALMASS, and 9f772c51b8, KB-PHYS-RODCLAMP1, both changed
