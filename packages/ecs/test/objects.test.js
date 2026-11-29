@@ -78,3 +78,48 @@ test('factory failures do not allocate partial membership and special field name
   assert.throws(() => new ObjectComponent(world, {}), /Empty/);
   assert.throws(() => objectField(5), /factory/);
 });
+
+test('weak object fields hold a WeakRef per row and read undefined once the value is collected (KB-ECS-WEAKFIELD1)', async () => {
+  const { weakObjectField } = await import('../dist/objects.js');
+  const { setFlagsFromString } = await import('node:v8');
+  const { runInNewContext } = await import('node:vm');
+  setFlagsFromString('--expose-gc');
+  const gc = runInNewContext('gc');
+  const world = new World(4);
+  const c = new ObjectComponent(world, { cache: weakObjectField(), strong: objectField(), x: Uint8Array });
+  const a = world.create(),
+    b = world.create(),
+    d = world.create();
+  const kept = { kept: true };
+  c.add(a, { cache: kept });
+  (() => {
+    c.add(b, { cache: { big: new Array(1000).fill(1) } });
+  })();
+  c.add(d);
+  assert.equal(c.fields.cache[c.index(a)], kept);
+  assert.equal(c.fields.cache[c.index(d)], undefined);
+  assert.throws(() => c.add(a, { cache: 'text', x: 1 }), /weak object field/);
+  assert.equal(c.fields.x[c.index(a)], 0, 'a rejected weak value leaves the row unchanged');
+  assert.throws(() => (c.fields.cache[0] = 3), /weak object field/);
+  assert.throws(() => c.add(d, { cache: Symbol.for('registered') }), /weak object field/);
+  const local = Symbol('local');
+  c.add(d, { cache: local });
+  const seen = [];
+  c.observers.push({ onAdd() {}, onChange: (e) => seen.push(e), onRemove() {} });
+  c.add(a, { cache: kept });
+  assert.deepEqual(seen, [a], 'writing a weak field through add reports a change');
+  // A WeakRef target stays alive until the current job ends, so yield before collecting.
+  await new Promise((resolve) => setImmediate(resolve));
+  gc();
+  await new Promise((resolve) => setImmediate(resolve));
+  gc();
+  assert.equal(c.fields.cache[c.index(b)], undefined, 'the collected value reads undefined');
+  assert.equal(c.fields.cache[c.index(a)], kept, 'a value held elsewhere stays');
+  world.destroy(a); // d moves into row 0 with its symbol
+  assert.equal(c.fields.cache[c.index(d)], local);
+  assert.equal(c.fields.cache.length, 2);
+  assert.throws(() => weakObjectField(1), /factory/);
+  const strict = new ObjectComponent(world, { ref: weakObjectField(() => 5) });
+  assert.throws(() => strict.add(b), /weak object field/);
+  assert.equal(strict.has(b), false, 'a factory giving a bad value leaves no row');
+});

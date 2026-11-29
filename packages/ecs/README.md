@@ -271,7 +271,33 @@ An `ObjectComponent` is a component like any other: `Query`, `world.query`, `Cha
 - **Changes:** writing into a stored object (`path.push`) or into `fields` directly is invisible to trackers, as for numeric fields; call `touch(entity)` after, or write the field again through `add`, which reports a change.
 - **References to entities:** a value field holding an entity id keeps that id after the entity is destroyed, and `world.alive(id)` tells you. For pairs that end with their entities, use `Relation`.
 
-A value field holds a strong reference; there is no weak-reference field yet (KB-ECS-WEAKFIELD1 in [known bugs](../../docs/known-bugs.md)).
+A value field holds a strong reference; `weakObjectField` below holds a weak one.
+
+### Weak reference fields
+
+`weakObjectField()` declares a field that holds a `WeakRef` to each row's value, so the component never keeps the value alive: once nothing else holds it, the garbage collector may take it and the row reads `undefined`. Use it for caches, back-pointers to scene objects and anything owned elsewhere.
+
+```ts
+import {World} from 'margoengine/ecs';
+import {ObjectComponent, objectField, weakObjectField} from 'margoengine/ecs/objects';
+const world = new World(64);
+const view = new ObjectComponent(world, {
+  node: weakObjectField<{name: string}>(), // owned by the scene graph, not by the ECS
+  label: objectField(() => ''),
+});
+const scene = {name: 'crate'};
+const e = world.create();
+view.add(e, {node: scene, label: 'crate'});
+console.log(view.fields.node[view.index(e)]?.name); // crate, while the scene still holds it
+view.add(e, {node: undefined}); // clear it
+console.log(view.fields.node[view.index(e)]); // undefined
+```
+
+- **Values:** an object, a function, an unregistered symbol or `undefined`. Anything else (a number, a string, a `Symbol.for` symbol) throws `TypeError`, from `add` before the row changes, from a factory before the row is made, and from a direct write into `fields`.
+- **Reading:** `fields.node[row]` reads the value through `deref()`, so test for `undefined` each time you read; a value stays readable at least until the current task ends (ECMAScript keeps a `WeakRef` target alive for the rest of the job that made or read it).
+- **Same rules as strong fields:** atomic add, row moves on removal, `touch` and change reports work as above. A weak field serializes the value it holds at that moment.
+
+Sources: ECMA-262, 2021 edition, section 26.1 *WeakRef Objects* (https://tc39.es/ecma262/#sec-weak-ref-objects), from the TC39 WeakRefs proposal by D. Tribble, M. Miller, T. Schneidereit, S. Gunasekaran and D. Ehrenberg (https://github.com/tc39/proposal-weakrefs); B. Hayes, *Ephemerons: a new finalization mechanism*, OOPSLA 1997 (https://doi.org/10.1145/263698.263733); the Becsy `Type.weakObject` field documentation (https://lastolivegames.github.io/becsy/guide/architecture/components) as the rival feature matched.
 
 ## Relationships
 

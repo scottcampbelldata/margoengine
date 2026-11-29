@@ -22,11 +22,18 @@ export type ObjectFields<S extends ObjectSchema> = {
     [K in keyof S]: S[K] extends ArrayConstructor ? InstanceType<S[K]> : ObjectValue<S[K]>[];
 };
 
-export type ObjectSchema = Record<string, ArrayConstructor | ObjectField>;
+export type ObjectSchema = Record<string, ArrayConstructor | ObjectField | WeakObjectField>;
 
-export type ObjectValue<T> = T extends ObjectField<infer V> ? V : number;
+export type ObjectValue<T> = T extends WeakObjectField<infer W> ? W | undefined : T extends ObjectField<infer V> ? V : number;
+
+export interface WeakObjectField<T extends WeakKey = WeakKey> {
+    readonly create: () => T | undefined;
+    readonly weak: true;
+}
 
 export function objectField<T = unknown>(create?: () => T): ObjectField<T>;
+
+export function weakObjectField<T extends WeakKey = WeakKey>(create?: () => T | undefined): WeakObjectField<T>;
 
 // Not exported from this entry, but used by the exports above:
 

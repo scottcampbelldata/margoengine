@@ -21,3 +21,10 @@ new Query(world, { with: [mixed], optional: [mixed], without: [world.tag()] });
 new ChangeTracker(mixed).stop();
 new ReactiveQuery(world, { with: [mixed] }).stop();
 new RelationQuery(world, { with: [mixed], relations: [{ relation: new Relation(world), with: [mixed] }] });
+import { weakObjectField } from '../dist/objects.js';
+const weak = new ObjectComponent(world, { owner: weakObjectField<{ id: number }>(), y: Float32Array });
+weak.add(world.create(), { owner: { id: 1 } });
+// @ts-expect-error A weak field takes objects, not numbers.
+weak.add(world.create(), { owner: 3 });
+const owner: { id: number } | undefined = weak.fields.owner[0];
+void owner;

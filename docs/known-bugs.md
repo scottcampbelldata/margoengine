@@ -128,13 +128,14 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Regression:** `packages/xr/tests/ar-extra.test.js`, "image observations and scores use the legacy native module",
   which gives the stand-in session `getTrackedImageScores`.
 
-### Open 2026-11-29: ecs object fields hold only strong references, with no weak-reference field (KB-ECS-WEAKFIELD1, ecs objects)
+### Fixed 2026-11-29: ecs object fields held only strong references, with no weak-reference field (KB-ECS-WEAKFIELD1, ecs objects)
 
-- **Repro:** `new ObjectComponent(world, {cache: objectField()})` keeps every stored object alive for as long as its row
-  lives; there is no field kind that lets the garbage collector take the value and read back `undefined` after.
-- **Cause:** `objectField` is the one value field kind (`packages/ecs/src/objects.ts`). Becsy, the most complete
-  specialised web ECS, also offers `Type.weakObject`, a field holding a `WeakRef`; a match needs a `weakObjectField()`
-  that stores a `WeakRef` per row, reads through `deref()`, and keeps the same atomic add, row move and touch rules.
+- **Repro:** `new ObjectComponent(world, {cache: objectField()})` kept every stored object alive for as long as its row
+  lived; no field kind let the garbage collector take the value and read back `undefined` after.
+- **Cause:** `objectField` was the one value field kind (`packages/ecs/src/objects.ts`); Becsy offers `Type.weakObject`.
+- **Fix:** `weakObjectField()` stores a `WeakRef` per row in a column that reads through `deref()`, checks values
+  (objects, functions, unregistered symbols, `undefined`) on add, factory and direct write, and keeps the atomic add,
+  row move and touch rules. Regression: `packages/ecs/test/objects.test.js` "weak object fields hold a WeakRef per row".
 
 ### Fixed 2026-11-29: AVIF iloc extents with zero-width fields allocated 24 bytes per extent (KB-DECODERS-ILOCMEM1, decoders)
 
