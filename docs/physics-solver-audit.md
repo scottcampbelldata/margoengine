@@ -2649,6 +2649,19 @@ the buoyancy was taken where the step starts, so an undamped floating box gained
 references at that pose. Still open from the list above: radiation damping by default for compact bodies, and decay
 against published floating model tests.
 
+**2026-11-28 the large sphere drops, stopped (Claude laptop, P12 point 2; Scott's stop rule).** Kramer et al.'s 0.3 D and
+0.5 D drops were 0.056 and 0.14 H0 root mean square off the measured series. The carried water's rate terms
+(KB-LOADS-ADDEDRATE1, 87b96ac272) brought them to 0.043 and 0.069 H0 (0.1 D: 0.017 to 0.015). Tried next, one hour: the
+fine tier (no gain at 0.1 D, 0.017) and the shape's drag off (0.011, 0.027 and 0.047 H0 for the three drops), which
+shows the steady-flow drag coefficient over-damping a swing shorter than the body is wide; the model also falls ahead
+of the measured sphere in its first descent and damps the first return too much with no drag at all (the memory is the
+reference draft's, scaled by the wet share). Where it stands: at the measured series' level for 0.1 D, not for the
+large drops, where the published fully nonlinear and RANS models reach 1 to 3 % of H0. Not pursued further: a drag
+that follows the Keulegan-Carpenter number needs a travel-since-reversal state a body, its own measured data (Sarpkaya's
+oscillating-flow coefficients cover cylinders, not spheres at these numbers) and changes how long every floating prop
+bobs; the gain is a few percent of the drop height on a 15 cm drop, which no shot shows. `docs/limits.md` (the floating
+row) carries the numbers.
+
 ### SEA-03 Nonlinear and rogue waves (`@margoengine/physics/rogue`, commits 47be5f699, 116edc307), owner Codex: REOPENED
 
 **Checked.** Read `packages/physics/src/rogue/index.ts` (1068 lines) and `groups.ts` (278 lines), plus the row in `docs/physics-solvers.md`, `docs/limits.md`, and the audit rows. Commits since the audit (2026-11-25) are only 47be5f699 and 116edc307 (three sisters); nothing touches a dynamic or high-order spectral tier. Tests run under run-with-timeout: `packages/physics/tests/rogue.test.js` 9 pass / 0 fail; `packages/physics/tests/sisters.test.js` 3 pass / 0 fail. There is no `tests/coupling` file for it, and no GPU or browser test.
