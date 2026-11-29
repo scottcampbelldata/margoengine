@@ -1,7 +1,7 @@
 // parseNRRD: every encoding, both byte orders, skips, detached data, axis layout, limits and refusals.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { gzipSync } from 'node:zlib';
+import { constants as zlibConstants, gzipSync, inflateRawSync } from 'node:zlib';
 import { readFileSync } from 'node:fs';
 import { parseNRRD } from '../dist/nrrd.js';
 import { LoaderError } from '../dist/common.js';
@@ -556,4 +556,58 @@ test('block samples come out as their bytes, unswapped, with the block size', as
     parseNRRD(join(head(['type: block', 'block size: 999999999', ...plain.slice(1)]), bytes), { maxSamples: 10 }),
     'limit',
   );
+});
+
+// A DecompressionStream that behaves as Firefox's does (KB5076): a chunk that holds the end of the DEFLATE stream and
+// any byte after it fails with "Unexpected input after the end of stream" and gives none of that chunk's output.
+// Node's own decoder gives the output first, so this models the other runtime on Node (zlib's bytesWritten tells
+// where the stream ended).
+class FirefoxDecompressionStream {
+  constructor(format) {
+    assert.equal(format, 'deflate-raw');
+    let input = Buffer.alloc(0),
+      given = 0,
+      ended = false;
+    const stream = new TransformStream({
+      transform(chunk, controller) {
+        if (ended) throw new TypeError('Unexpected input after the end of stream');
+        input = Buffer.concat([input, chunk]);
+        const { buffer, engine } = inflateRawSync(input, { finishFlush: zlibConstants.Z_SYNC_FLUSH, info: true });
+        if (engine.bytesWritten < input.length) throw new TypeError('Unexpected input after the end of stream');
+        ended = buffer.length > 0 && engine.bytesWritten === input.length && streamEnded(input);
+        if (buffer.length > given) controller.enqueue(new Uint8Array(buffer.subarray(given)));
+        given = buffer.length;
+      },
+    });
+    this.readable = stream.readable;
+    this.writable = stream.writable;
+  }
+}
+// True when `input` holds a whole DEFLATE stream (inflating it with Z_FINISH does not fail for want of input).
+const streamEnded = (input) => {
+  try {
+    inflateRawSync(input);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+test('gzip data reads where the runtime drops the output of the chunk that ends the stream (KB5076, Firefox)', async (t) => {
+  const real = globalThis.DecompressionStream;
+  globalThis.DecompressionStream = FirefoxDecompressionStream;
+  t.after(() => (globalThis.DecompressionStream = real));
+  const fields = (n) => ['type: uchar', 'dimension: 1', `sizes: ${n}`, 'encoding: gzip'];
+  // One member, as every gzip NRRD file has: its trailer is in the chunk that ends the stream.
+  assert.deepEqual([...(await parseNRRD(join(head(fields(3)), gzipSync(Buffer.from([7, 8, 9]))))).data], [7, 8, 9]);
+  const big = Buffer.alloc(300000);
+  for (let i = 0, x = 7; i < big.length; i++) big[i] = (x = (Math.imul(x, 1103515245) + 12345) >>> 0) >>> 24;
+  const one = await parseNRRD(join(head(fields(big.length)), gzipSync(big)));
+  assert.deepEqual(Buffer.from(one.data), big);
+  // Members in turn and data after the last, as above.
+  const two = join(head(fields(2)), gzipSync(Buffer.from([7])), gzipSync(Buffer.from([8])), 'trailing text');
+  assert.deepEqual([...(await parseNRRD(two)).data], [7, 8]);
+  const spans = await parseNRRD(join(head(fields(big.length + 1)), gzipSync(big), gzipSync(Buffer.from([9])), 'junk'));
+  assert.deepEqual(Buffer.from(spans.data.subarray(0, big.length)), big);
+  assert.equal(spans.data[big.length], 9);
 });

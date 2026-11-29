@@ -563,32 +563,72 @@ async function gunzip(body: Uint8Array, size: number, signal?: AbortSignal): Pro
       p += 2;
     }
     if (p >= body.length) throw corrupt('the stream ends early');
-    const from = length;
-    length = await inflateMember(body.subarray(p), out, length, signal);
+    // A file of one member ends with its trailer: feeding the DEFLATE data without those 8 bytes gives the decoder
+    // nothing past the stream's end, so no runtime fails on it. Other files fall back below.
+    const from = length,
+      member = body.subarray(p),
+      first = await inflateMember(at === 0 ? body.subarray(p, body.length - 8) : member, out, from, signal);
+    length = first.length;
     if (length >= size) break;
     // The member ended before the samples did: find its trailer, the CRC-32 and size of what it gave.
-    const crc = crc32(out.subarray(from, length)),
-      isize = (length - from) % 2 ** 32;
-    let end = p;
-    while (end + 8 <= body.length && !(u32le(body, end) === crc && u32le(body, end + 4) === isize)) end++;
-    if (end + 8 > body.length) throw corrupt('a member has no matching CRC-32 and size trailer');
+    let end = trailer(body, p, out.subarray(from, length)),
+      failedAt = first.failedAt,
+      step = FEED;
+    // A runtime that drops the output of the chunk holding the stream's end and the bytes after it (Firefox) gave
+    // less than the member holds. Inflate it again with that chunk fed in halves, then quarters, and so on, until the
+    // chunk that fails holds no byte of the stream and the trailer matches (KB5076): at most 16 more passes, only for data
+    // with more after a member.
+    while (end < 0 && failedAt >= 0 && step > 1) {
+      step >>= 1;
+      const again = await inflateMember(member, out, from, signal, failedAt, step);
+      length = again.length;
+      if (length >= size) break;
+      end = trailer(body, p, out.subarray(from, length));
+      failedAt = again.failedAt;
+    }
+    if (length >= size) break;
+    if (end < 0) throw corrupt('a member has no matching CRC-32 and size trailer');
     at = end + 8;
   }
   return out.subarray(0, length);
 }
 
+/** Where the 8-byte trailer (CRC-32, then size) of a member that gave `given` starts, from `p`, or -1. */
+function trailer(body: Uint8Array, p: number, given: Uint8Array): number {
+  const crc = crc32(given),
+    isize = given.length % 2 ** 32;
+  for (let end = p; end + 8 <= body.length; end++)
+    if (u32le(body, end) === crc && u32le(body, end + 4) === isize) return end;
+  return -1;
+}
+
 /**
  * Inflates the DEFLATE data at the start of `data` into `out` from `length`, until `out` is full or the stream ends,
- * and returns the new length. Bytes after the end of the stream (the gzip trailer, what follows) make the decoder
- * fail once its output is given; the caller's trailer check tells that apart from damaged data.
+ * and returns the new length and, when the decoder failed, where the chunk before the failing one started (-1 when it
+ * did not fail). Bytes after the end of the stream (the gzip trailer, what follows) make the decoder fail; Chromium and
+ * Node give that chunk's output first, Firefox does not, so from `fine` on the data is fed in chunks of `step` bytes,
+ * which the caller narrows until the failing chunk holds no byte of the stream. The caller's trailer check tells either
+ * failure apart from damage.
  */
-async function inflateMember(data: Uint8Array, out: Uint8Array, length: number, signal?: AbortSignal): Promise<number> {
-  let fed = 0;
+async function inflateMember(
+  data: Uint8Array,
+  out: Uint8Array,
+  length: number,
+  signal?: AbortSignal,
+  fine = -1,
+  step = FEED,
+): Promise<{ length: number; failedAt: number }> {
+  let fed = 0,
+    last = 0,
+    before = 0;
   const input = new ReadableStream<Uint8Array>(
     {
       pull(controller) {
-        if (fed >= data.length) controller.close();
-        else controller.enqueue(data.subarray(fed, (fed += FEED)));
+        if (fed >= data.length) return controller.close();
+        const size = fine < 0 ? FEED : fed < fine ? Math.min(FEED, fine - fed) : step;
+        before = last;
+        last = fed;
+        controller.enqueue(data.subarray(fed, (fed += size)));
       },
     },
     { highWaterMark: 0 },
@@ -596,6 +636,7 @@ async function inflateMember(data: Uint8Array, out: Uint8Array, length: number, 
   const reader = input
     .pipeThrough(new DecompressionStream('deflate-raw') as unknown as ReadableWritablePair<Uint8Array, Uint8Array>)
     .getReader();
+  let failedAt = -1;
   try {
     while (length < out.length) {
       throwIfAborted(signal, F);
@@ -607,10 +648,12 @@ async function inflateMember(data: Uint8Array, out: Uint8Array, length: number, 
     }
   } catch (error) {
     if (error instanceof LoaderError) throw error;
+    // The pipe may have pulled one chunk ahead of the one that failed.
+    failedAt = before;
   } finally {
     void reader.cancel().catch(() => {});
   }
-  return length;
+  return { length, failedAt };
 }
 
 interface Encoded {
