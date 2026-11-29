@@ -13837,7 +13837,7 @@ to at least 0.86 and at most 0.1 at 1.5x, 2x and 3x (measured 0.868 to 0.870, an
 under what it measures (a bound that only comes down, KB-SHOT-RESOLVE3).
 
 Above the Treeline's ten stills at 4x MSAA and 2x, sun penumbra (speckle, ppm; before: 1.5x box, the coverage blend
-and the pixel DOF cap; after: this cubic, alpha to coverage and the frame-share DOF cap): opening 1.5 to 7.7, shallow 362 to 247, meadow 205 to 120, climb 94 to 37, trees 48 to 22, edge 23 to 18, treeline 3.9 to 15.5, alpine 3.9 to 0.5, summit 2.4 to 1.5, credit 2.4 to 7.7 (Catmull-Rom read 14.0, 464, 283, 112, 69, 40, 26.1, 3.9, 4.4 and 2.9); the rises on opening, treeline and credit are near-black pixels inside the caption and end-card text boxes beside white letters (KB-SHOT-RESOLVE3).
+and the pixel DOF cap; after: this cubic, alpha to coverage and the frame-share DOF cap): opening 1.5 to 7.7, shallow 362 to 247, meadow 205 to 120, climb 94 to 37, trees 48 to 22, edge 23 to 18, treeline 3.9 to 15.5, alpine 3.9 to 0.5, summit 2.4 to 1.5, credit 2.4 to 7.7 (Catmull-Rom read 14.0, 464, 283, 112, 69, 40, 26.1, 3.9, 4.4 and 2.9); the rises on opening, treeline and credit are near-black pixels inside the caption and end-card text boxes beside white letters (KB-SHOT-RESOLVE3). With the captions and end card laid over after the resolve (KB-SHOT-RESOLVE3a, `shot.page.overlay`): opening 7.7 to 1.0, trees 22.2 to 15.5, edge 18.4 to 5.8, treeline 15.5 to 2.4, credit 7.7 to 0.5, the rest unchanged.
 
 ## Look checks (headless/look, shorts P4, 2026-11-14)
 
@@ -18733,6 +18733,16 @@ holds, is not modelled and would keep more of that contrast (Smolander and Stenb
   antialiasing, Tokuyoshi and Kaplanyan 2019, capped at 0.18 of alpha squared), so a point key no longer breaks the
   highlight on near-flat skin into white single pixels; the cap leaves relief steeper than that still able to sparkle,
   and the spread is measured over a 2 x 2 pixel quad, so it is blocky at quad scale.
+- `eye()` shades its lids in the frame `lidFollow` gives (the head's when the lid heights follow the gaze, as
+  `eyeRegion`'s do). Without it the lid frame turns with `follow`, which stands in for the upper lid following the eye
+  up and down but also turns both lids sideways with the eye and lifts the lower lid as far as the upper; `addPerson`
+  keeps that default, since a Character Creator head's lid heights are not set from the gaze.
+- `eyeRegion`'s `turn` is a rotation about the ball's centre only: a ball mesh whose centre is not its origin needs the
+  offset added by the caller.
+- The eye's maps bake on the CPU on one thread: at 1024 texels the iris takes about 0.8 s and the region's skin maps
+  about 0.8 s on the development PC in Node (from 1.9 and 1.5 s, the same pictures to the bit, 2026-11-29), the sclera
+  0.15 s; examples/human-eye.html draws its first frame about 2.3 s after load in Chrome there, starting the GPU device
+  while it bakes.
 
 ## Size ceilings raised 2026-11-29: physics
 
@@ -19204,13 +19214,40 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   MASK cards, so they write depth and the layer beneath fails the depth test in any order; dispose blends them again.
   Regression: `packages/humans/test/humans.test.js` "hair cards a file marks BLEND cut by sample coverage ...".
 
+### Fixed 2026-11-29: captions and end cards went through the shot resolve's cubic and rang to black beside their letters (KB-SHOT-RESOLVE3a, tools/shot, ui)
+
+- **Repro (before):** `node tools/shot/cli.mjs <above-the-treeline.shot.json at msaa 4, supersample 2> --stills` (RTX
+  A6000, WebGPU): near-black pixels (0, 0, about 12) ring the white letters inside the caption and end-card boxes, a
+  dark halo at 6x zoom; speckle (`speckle()`, ppm) opening 7.7, trees 22.2, edge 18.4, treeline 15.5, credit 7.7.
+- **Cause:** the film's captions and end card are `@margoengine/ui` labels drawn by `UiRenderer` over the scene in the
+  supersampled canvas, so the shot tool's cubic resolve filtered them with the scene, and its negative lobes took the
+  dark box beside a white letter below 0, which the encode clipped (the scene's own part is KB-SHOT-RESOLVE3 below).
+- **Fix:** overlays are laid over the frame after the resolve, at the output size, the way upscalers composite their UI
+  (AMD FSR 3 manual, UI composition; DLSS Frame Generation's UI colour and alpha inputs at the back buffer's size) by
+  Porter and Duff's over (SIGGRAPH 1984) in sRGB-coded values, as the UI pass blends over an 8-bit canvas.
+  `UiRenderer` gains `layer` (draw nothing over the frame) and `renderLayer(width, height)` (the UI as premultiplied
+  sRGB-coded RGBA at that size, laid out as the last frame was, WebGPU and WebGL2); the shot file gains `page.overlay`,
+  a page function the driver calls after a kept frame's last sub-frame, and `resolveFrame` takes its `overlay` before
+  the dither (a pixel it covers whole is its exact level). `film.js` attaches its UI with `layer` when the tool opens it
+  with `?overlay` and gives `showcase.overlay`; all 18 showcase-film shot files name it.
+- **Measured, ten stills at 4x and 2x (speckle ppm, before to after):** opening 7.7 to 1.0, shallow 247.1 and meadow
+  119.9 unchanged, climb 36.8 unchanged, trees 22.2 to 15.5, edge 18.4 to 5.8, treeline 15.5 to 2.4, alpine 0.5 and
+  summit 1.5 unchanged, credit 7.7 to 0.5 (the stills with no caption are byte-for-byte the same speckle). By eye the
+  dark halo round the letters is gone; the letters' edges are the SDF's own one-pixel ramp at 1920 x 1080, a touch
+  harder than the filtered 2x text was.
+- **Regression:** `tests/shot-overlay.test.js` (a caption drawn into a 1.5x and 2x canvas rings its box to black, the
+  control; laid over after the resolve it clips nothing and covered pixels are their exact level; the driver step passes
+  `page.overlay`; every film names it), and `packages/ui/tests/ui-browser.js` "renderLayer gives the UI as its own
+  premultiplied picture" (real GPU: the layer over the frame without the UI is the frame with it, within 1.5 levels).
+
 ### Open 2026-11-29: the shot resolve's cubic still rings some pixels below 0, which the encode clips to black (KB-SHOT-RESOLVE3, tools/shot)
 
 - **Repro:** `tests/shot-resolve.test.js` "fewer values ring to black": bright specks over a near-black ground (0.002
   linear) resolve with 10,452, 9,060 and 9,660 channel values at 0 at 1.5x, 2x and 3x though every canvas sample is
   above 0; on the treeline's shallow, meadow and climb canvases, 749 values at 2x. On Above the Treeline's ten stills at 4x and 2x it shows
   most in caption and end-card text: near-black pixels (0, 0, about 12) inside the dark text box beside white letters,
-  which lift opening from 1.5 to 7.7 ppm, treeline 3.9 to 15.5 and credit 2.4 to 7.7.
+  which lift opening from 1.5 to 7.7 ppm, treeline 3.9 to 15.5 and credit 2.4 to 7.7. That part is fixed
+  (KB-SHOT-RESOLVE3a, captions laid over after the resolve); what is open is the scene's own clipping.
 - **Cause:** the filter has negative lobes (B = 5/24, C = 19/48), taken in linear light, where a dark pixel beside a
   bright one sits near 0, and the encode clips what goes below.
 - **Tried, not taken (bench at 1.5x, 2x, 3x; MTF at 0.25 and 0.75 on a 0.1 to 0.9 slanted edge):** holding the output
@@ -20345,8 +20382,9 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   else, so no check passes without the media it asked for; `inMedia` runs a step on Firefox in a browser opened so.
   viewcube and the orrery use it.
 - **Regression:** tests/media.test.js (fails without the module); viewcube passes on native Firefox 161.0 and Edge,
-  the orrery on Edge. Open: the other checks that call emulateMedia (examples/gameplay-sandbox/test/shared.browser.mjs examples/gameplay-sandbox/verify.mjs scripts/modern-extension-tests.js scripts/modern-grass-tests.js scripts/test-afterlight-streaming.js scripts/test-earth-streaming.js scripts/test-views-browser.mjs scripts/trace-afterlight-startup.js) now fail on Firefox with that message
-  until each opens its browser with `media`.
+  the orrery on Edge. Open: the other checks that call emulateMedia (examples/gameplay-sandbox/test/shared.browser.mjs examples/gameplay-sandbox/verify.mjs scripts/modern-extension-tests.js scripts/modern-grass-tests.js scripts/test-afterlight-streaming.js scripts/test-earth-streaming.js scripts/trace-afterlight-startup.js) now fail on Firefox with that message
+  until each opens its browser with `media`. `check:views` shows its demos through `inMedia` (2026-11-29) and passes on
+  native Firefox 161.0 and Edge. Each script still listed also uses phone emulation or a DevTools session.
   physics floating-example, sciviz spec-demos and water buoyancy-example open with `media` (2026-11-29); floating passes
   on Firefox and Edge, buoyancy on Edge. storm-light runs its reduced-motion step through `inMedia` (2026-11-29): it passes on Edge
   and in 2 of 3 runs on Firefox; the third failed on a page error "NetworkError when attempting to fetch resource." (the
@@ -20391,6 +20429,15 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   Margo's other bundle (core's snapshot) runs in writable passes.
 - **Regression:** packages/voxel/tests/render.test.js "the pass that runs the bundle holds no stencil aspect
   read-only".
+
+### Fixed 2026-11-29: check:views' water control no longer touched water's pass (KB-VIEWS-WATERCONTROL1, scripts; found by KB5076)
+
+- **Repro:** `npm run check:views` on Edge and on Firefox: "missing-viewport control did not exercise the earlier view".
+- **Cause:** the control drops viewport and scissor from water's surface pass, which it picked as the pass with exactly
+  two colour attachments. Water's pass has had four since its reactive mask (52c5f0e79f) and surface mask (26c7bc309d),
+  so the control changed nothing.
+- **Fix:** scripts/test-views-browser.mjs picks the pass with more than one colour attachment.
+- **Regression:** the control itself; `check:views` passes on Edge and native Firefox 161.0.
 
 ### Open 2026-11-29: the start-page wait cannot tell a quiet page from a started one (KB-FF-NAVQUIET1, scripts; found by KB5076)
 
@@ -53455,6 +53502,27 @@ ui.add(
 );
 ```
 
+### The UI as its own layer
+
+A tool that renders the frame larger and then takes it down to its output size (supersampling, an upscaler) should lay
+the UI over the finished picture at the output size, so text and panels never go through its filter. `layer: true`
+draws nothing over the frame, and `renderLayer(width, height)` gives the UI as premultiplied, sRGB-coded RGBA bytes
+(row 0 at the top), laid out as the last frame was; over a frame `f` the picture is `rgb + (1 - a) * f`. The shot
+tool's `page.overlay` uses it (docs/shots.md).
+
+```ts
+import { Engine } from '@margoengine/core';
+import { Label, Ui, UiRenderer } from '@margoengine/ui';
+
+const engine = await Engine.create(document.querySelector('canvas')!);
+const ui = new Ui();
+ui.add(new Label({ text: 'Caption', anchor: 'bottom-left', margin: 24 }));
+const renderer = UiRenderer.attach(engine, ui, { layer: true });
+engine.render(1 / 60);
+const { width, height, rgba } = await renderer.renderLayer(1920, 1080);
+console.log(width, height, rgba.length); // 1920 1080 8294400
+```
+
 ## Building a screen
 
 Every widget is a class you construct with an options object. Put them in a `Panel` (a column by default) and add the
@@ -53497,17 +53565,6 @@ The cache belongs to that call, including when a measurer starts a separate layo
 
 ```ts
 import { arrange, type LayoutNode } from '@margoengine/ui';
-
-const label: LayoutNode = {
-  style: {}, children: [], rect: { x: 0, y: 0, width: 0, height: 0 },
-  measure: (width) => ({ width: Math.min(80, width), height: 20 }),
-};
-const row: LayoutNode = {
-  style: { direction: 'row', align: 'center' }, children: [label],
-  rect: { x: 0, y: 0, width: 0, height: 0 },
-};
-arrange(row, { x: 0, y: 0, width: 200, height: 100 });
-console.log(label.rect); // { x: 0, y: 40, width: 80, height: 20 }
 ```
 
 [README continues: https://margoengine.com/llms/packages/ui.md]
