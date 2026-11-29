@@ -10629,8 +10629,9 @@ Dusty gravity currents on the terrain bed (EARTH-03): a base surge, a pyroclasti
 - Grains settle at their terminal speed by Gidaspow's drag law, hindered by their crowding as (1 - a / 0.62)^4.65 (Bürger and Wendland). What settles lands on the `TerrainBed` as deposit, at `packing` (0.6) solids.
 - Ambient air (or water) joins over the body at Parker, Fukushima and Pantin's E(Ri) |u| and brings no momentum. At the head the front condition holds the flow to Fr (g' h)^(1/2), so the head's Richardson number is at least 1 / Fr^2, as Johnson and Hogg (2013) evaluate a front's entrainment.
 - The front: Benjamin's resistance of the ambient pushed aside, with Huppert and Simpson's Froude number, 1.19 in a deep ambient and 0.5 (h / H)^(-1/3) once the current fills more than 7.5 percent of an ambient `ambientDepth` m deep (default Infinity, open air).
+- The air's stratification: `ambient.lapse`, the fall of its temperature with height, K/m (default the dry adiabatic g / c_p, neutral air). Air entrained at the current's top joins at the potential temperature it has there, and the depth-integrated pressure gains N^2 h^3 / 3 (Ungarish's current in a stratified ambient), so stable air thins a surge's buoyancy and unstable air feeds it.
 - The bed's drag `friction` (f, default 0.004).
-- A cell turning lighter than the air, by entrainment, settling or heat, lifts off into the lofted ledger, for a plume or cloud to take up.
+- A cell turning lighter than the air, by entrainment, settling or heat, lifts off into the lofted ledger. Its grains are published as `loftedField`, kg/(m^2 s) per bed vertex: an `AirborneParticles` solver (ATMO-06) given it as its `dustField` carries the same mass on as airborne dust.
 
 `releases` let columns go: each fills the cells within its `radius` to its `height`, with its fractions and `temperature`, at `time`. `sample(column, row)` gives a cell's depth, velocity, fractions and temperature. `ledgerTotals()` balances to rounding: released and entrained volume equal what the current holds, what settled, what lofted and what left the grid (`open` edges, default true), and the same for each class.
 
@@ -10638,7 +10639,9 @@ Checked against laboratory currents it was not fitted to:
 
 - Rottman and Simpson's lock releases: a deep ambient's slumping speed 0.69 (g' h0)^(1/2), measured 0.645 +- 0.044; one as deep as the lock 0.527, measured 0.45, as close as the shallow-water model with Benjamin's front, the best published.
 - Sher and Woods' full-depth lock releases spread as x = lambda (B t^2)^(1/3): lambda 1.38 to 1.49 over 12 to 22 lock lengths, measured 1.6 +- 0.05. Johnson and Hogg's entraining shallow-water model gives at most 1.39, and Huppert and Simpson's front at the measured head 1.05.
-- Hogg, Huppert and Hallworth's particle-driven run M23/5: it runs out 4.36 m, measured 4.96 m, where their box model gives 3.03 m.
+- The volume an entraining lock release gains: 1.385 times by Johnson and Hogg's time 10, where their own model's early-time solution gives 1.40 at the same front Froude number. Sher and Woods measured 3 to 4 times by 8 lock lengths, mixed in the head and carried to the tail; one layer carries neither, the solver no more than Johnson and Hogg's model.
+- Hogg, Huppert and Hallworth's reversing-buoyancy runs M23/1 to M23/4, whose light interstitial fluid lifts the current off once its grains settle: lift-off at 309, 204, 127 and 68 cm, measured 375, 201, 123 and 69 cm, where their box model gives 465, 329, 224 and 138 cm.
+- Their particle-driven run M23/5: it runs out 4.87 m without bed drag, measured 4.96 m, where their box model, also without drag, gives 4.91 m with an empirical factor 1.6 on its length and 3.07 m without; with the default drag for natural ground, 4.36 m.
 
 ```ts
 import { TerrainBed } from '@margoengine/physics/earth';
@@ -10669,16 +10672,16 @@ A release with a `duration` pours its volume in at an even rate over that many s
 
 Base surges: built with an ExplosionSolver's id, `new GravityCurrentSolver('current', 'explosion')`, the solver reads that solver's explosions. Each buried charge that goes off (one with a ground share) pours a column out over the crater it digs, by `craterSize` in `surge.ground` (default dry soil, as the `CraterSolver`'s). The column:
 
-- stands `surge.height` crater radii tall (default 16);
+- stands `surge.height` crater radii tall (default 8);
 - carries `surge.dust` of the thrown mass as dust (default 0.03), split over the grain classes by `surge.shares`;
 - pours over `surge.duration` s (default 10), from the end of the step the charge goes off in.
 
-These three were fitted to one shot, Pre-Schooner Delta: 20 t in basalt 12.7 m down, its surge's radius against time, read from Rohrer's PNE-503 Fig. 2. Measured to the dust's visible edge (optical depth 1.5 a h / r of 1), the fit is 25 percent RMS. On shots not fitted:
+These three were fitted to one shot, Pre-Schooner Delta: 20 t in basalt 12.7 m down in its measured unstable air (lapse 0.0249 K/m, Rohrer's PNE-503 Table I), its surge's radius against time read from Fig. 2. Measured to the dust's visible edge (optical depth 1.5 a h / r of 1), the fit is 24 percent RMS. On shots not fitted:
 
-- Alfa and Charlie, 17.7 and 20.2 m down: 14 and 27 percent;
-- Dugout's row of five 20 t charges 13.7 m apart: 16 percent over its first 44 s.
+- Alfa and Charlie, 17.7 and 20.2 m down in their measured air (0.0178 and 0.015 K/m): 7 and 17 percent over the times they were filmed;
+- Dugout's row of five 20 t charges 13.7 m apart, in neutral air: 11 percent over its first 44 s, and it reaches 412 m, where the report corrects its surge to 403 m in neutral air and its own W^0.3 scaling of Pre-Schooner's surges predicted 395 m.
 
-The surges do not stop as sharply as the measured ones, which ran in stable air (the solver's air is neutral). Dugout's runs to about 470 m, where the report's correction to neutral air gives 403 m and its pre-shot empirical prediction 395 m.
+Alfa's and Charlie's surges stopped at about 97 and 87 m; the solver's run on to about 190 m, so it does not yet carry how much a deeper charge weakens its surge. Dugout's actual 320 m in its morning air is not checked: its lapse rate is not in the report.
 
 ```ts
 import { CRATER_GROUNDS } from '@margoengine/physics/crater';
@@ -10693,14 +10696,19 @@ const world = new PhysicsWorld({ rate: { num: 10, den: 1 }, gravity: [0, -9.81, 
 const surge = new GravityCurrentSolver('current', 'explosion');
 world.add(new ExplosionSolver(), { charges: [{ position: [0, -12.7, 0], energy: 20000 * 4.184e6, depth: 12.7 }] });
 world.add(new TerrainBed(), { ...bed, elevations: () => 0 });
-world.add(surge, { bed, grains: [{ diameter: 5e-5, density: 2700 }], surge: { ground: CRATER_GROUNDS.hardRock } });
+world.add(surge, {
+  bed,
+  grains: [{ diameter: 5e-5, density: 2700 }],
+  ambient: { lapse: 0.0249 },
+  surge: { ground: CRATER_GROUNDS.hardRock },
+});
 world.advance(330); // 33 s
 let edge = 0;
 for (let c = 48; c < 96; c++) {
   const cell = surge.sample(c, 48);
   if ((1.5 * cell.depth * cell.fractions[0]!) / 2.5e-5 >= 1) edge = (c - 47.5) * (640 / 96);
 }
-console.log(Math.round(edge)); // 197
+console.log(Math.round(edge)); // 177
 ```
 
 ## Ballistics (`@margoengine/physics/ballistics`)

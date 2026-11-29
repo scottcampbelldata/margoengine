@@ -21,6 +21,7 @@ import type {
 import { MargoError } from '@margoengine/math/errors';
 import { hypot, pow } from '@margoengine/math/pinned';
 import {
+  type Ambient,
   ambientOf,
   type CurrentAmbient,
   frontResistance,
@@ -28,6 +29,7 @@ import {
   type GrainClass,
   settlingSpeed,
   type SourceResult,
+  stratification,
   sourceStep,
 } from './model.js';
 import { advanceCurrent, CurrentScratch, DRY, stableStep } from './scheme.js';
@@ -41,8 +43,9 @@ export {
   HINDERED,
   mixture,
   settlingSpeed,
+  stratification,
 } from './model.js';
-export type { CurrentAmbient, GrainClass } from './model.js';
+export type { Ambient, CurrentAmbient, GrainClass } from './model.js';
 
 /** A coded refusal of the gravity-current entry. */
 function currentError(message: string, code: 'unsupported' | 'state' = 'unsupported'): MargoError {
@@ -70,12 +73,13 @@ export interface CurrentRelease {
 /**
  * The base surge a buried charge sends out (with the solver reading an ExplosionSolver's explosions): the ejecta column
  * over its crater falls back and pours out as a dusty current. Defaults calibrated to Pre-Schooner Delta's surge (20 t,
- * basalt, 12.7 m down; PNE-503 Fig. 2) and checked on Alfa, Charlie and Dugout, which were not fitted.
+ * basalt, 12.7 m down, in its measured unstable air, lapse 0.0249 K/m; PNE-503 Table I and Fig. 2) and checked on Alfa,
+ * Charlie and Dugout, which were not fitted.
  */
 export interface SurgeColumn {
   /** The ground the crater is dug in (default CRATER_GROUNDS.drySoil, as the CraterSolver's). */
   readonly ground?: CraterGround;
-  /** The column's height in crater radii (default 16). */
+  /** The column's height in crater radii (default 8). */
   readonly height?: number;
   /** The share of the thrown mass that rides the surge as dust (default 0.03). */
   readonly dust?: number;
@@ -113,6 +117,8 @@ export interface GravityCurrentParams {
 
 /** Words of the ledger: released volume, entrained, lofted, left the grid (m^3), lofted heat (J); then per class released, settled, lofted, left (m^3). */
 const LEDGER_HEAD = 5;
+/** The layout of the lofted field: one f64 per bed vertex, as ATMO-06's dust field reads it. */
+const LOFTED_LAYOUT = 1;
 
 /** Runs dusty gravity currents on the terrain bed. Reads `bed` (when a TerrainBed is in the world), adds to `bedChange`, and publishes `${id}:current`. */
 export class GravityCurrentSolver implements Solver<GravityCurrentParams> {
@@ -121,7 +127,8 @@ export class GravityCurrentSolver implements Solver<GravityCurrentParams> {
   private shape!: BedShape;
   private grains: readonly GrainClass[] = [];
   private speeds: number[] = [];
-  private ambient!: Required<CurrentAmbient>;
+  private ambient!: Ambient;
+  private n2 = 0;
   private friction = 0.004;
   private ambientDepth = Number.POSITIVE_INFINITY;
   private floors!: Float64Array;
@@ -131,6 +138,12 @@ export class GravityCurrentSolver implements Solver<GravityCurrentParams> {
   private g = 9.80665;
   private releases: readonly CurrentRelease[] = [];
   private readonly explosionsField: FieldDescriptor | null;
+  /**
+   * The grains its cells lift off, kg/(m^2 s) per bed vertex over its last step: an `AirborneSolver` reading it as its
+   * `dustField` carries them on (ATMO-06), the same mass.
+   */
+  readonly loftedField: FieldDescriptor;
+  private lofted!: Region;
   private surgeColumn!: Required<Omit<SurgeColumn, 'temperature'>> & { temperature: number };
   private cells = 0;
   private state!: Region;
@@ -161,6 +174,13 @@ export class GravityCurrentSolver implements Solver<GravityCurrentParams> {
           centring: 'particle',
         }
       : null;
+    this.loftedField = {
+      name: `${id}:lofted`,
+      kind: 'uniformGrid',
+      quantity: 'lofted grain mass flux',
+      unit: 'kg/(m^2 s)',
+      centring: 'vertex',
+    };
     this.currentField = {
       name: `${id}:current`,
       kind: 'uniformGrid',
@@ -180,6 +200,7 @@ export class GravityCurrentSolver implements Solver<GravityCurrentParams> {
         ...(this.explosionsField ? [{ field: this.explosionsField, access: 'read' as const }] : []),
         { field: BED_CHANGE_FIELD, access: 'accumulate' },
         { field: this.currentField, access: 'write' },
+        { field: this.loftedField, access: 'write' },
       ],
     };
   }
@@ -210,7 +231,13 @@ export class GravityCurrentSolver implements Solver<GravityCurrentParams> {
     this.cell = host.cell;
     this.grains = grains;
     this.ambient = ambientOf(params.ambient);
+    const lapse = this.ambient.lapse;
+    if (lapse !== undefined && !(Number.isFinite(lapse) && Math.abs(lapse) <= 0.1))
+      throw currentError(
+        `The air's lapse rate is a finite fall of temperature with height within 0.1 K/m (got ${lapse}).`,
+      );
     this.speeds = grains.map((k) => settlingSpeed(k, this.ambient, this.g));
+    this.n2 = stratification(this.ambient, this.g).n2;
     this.friction = friction;
     this.ambientDepth = params.ambientDepth ?? Number.POSITIVE_INFINITY;
     if (!(this.ambientDepth > 0))
@@ -224,7 +251,7 @@ export class GravityCurrentSolver implements Solver<GravityCurrentParams> {
       shareSum = shares.reduce((a, b) => a + b, 0);
     this.surgeColumn = {
       ground: sc.ground ?? CRATER_GROUNDS.drySoil,
-      height: sc.height ?? 16,
+      height: sc.height ?? 8,
       dust: sc.dust ?? 0.03,
       duration: sc.duration ?? 10,
       shares,
@@ -260,6 +287,7 @@ export class GravityCurrentSolver implements Solver<GravityCurrentParams> {
     this.ledger = host.allocate('ledger', (LEDGER_HEAD + 4 * K) * 8, 'f64', BED_LAYOUT);
     this.released = host.allocate('released', Math.max(1, this.releases.length), 'u8', BED_LAYOUT);
     this.change = new BedChange(host, this.shape);
+    this.lofted = host.allocate('lofted', bedVertexCount(this.shape) * 8, 'f64', LOFTED_LAYOUT);
     this.scratch = new CurrentScratch(this.cells, K + 1);
     this.floors = new Float64Array(this.cells);
     this.gp = new Float64Array(this.cells);
@@ -267,6 +295,7 @@ export class GravityCurrentSolver implements Solver<GravityCurrentParams> {
     this.out = {
       settled: Array.from({ length: K }, () => new Float64Array(this.cells)),
       lofted: { volume: 0, grains: new Float64Array(K), heat: 0 },
+      loftedMass: new Float64Array(this.cells),
       entrained: 0,
     };
   }
@@ -287,6 +316,7 @@ export class GravityCurrentSolver implements Solver<GravityCurrentParams> {
   step(context: StepContext, dt: number): void {
     this.cell = context.cell;
     this.change.clear();
+    this.f64(this.lofted).fill(0);
     const { columns, rows, width, depth } = this.shape,
       dx = width / columns,
       dz = depth / rows,
@@ -334,8 +364,8 @@ export class GravityCurrentSolver implements Solver<GravityCurrentParams> {
     let left = dt;
     this.sources(s, 0, area, ledger);
     while (left > 1e-12) {
-      const sub = Math.min(left, stableStep(grid, s, this.gp, 0.4));
-      const gone = advanceCurrent(grid, s, this.gp, this.bedCells, sub, this.open, this.scratch);
+      const sub = Math.min(left, stableStep(grid, s, this.gp, 0.4, this.n2));
+      const gone = advanceCurrent(grid, s, this.gp, this.bedCells, sub, this.open, this.scratch, this.n2);
       ledger[3]! += gone[0]!;
       for (let k = 0; k < K; k++) ledger[LEDGER_HEAD + 4 * k + 3]! += gone[1 + k]!;
       frontRichardson(s, grid, this.ambientDepth, this.floors);
@@ -345,6 +375,9 @@ export class GravityCurrentSolver implements Solver<GravityCurrentParams> {
       this.work.steps++;
     }
     this.work.faces = this.scratch.faces;
+    // The lifted grains as a flux over the step.
+    const lofted = this.f64(this.lofted);
+    for (let v = 0; v < lofted.length; v++) lofted[v] = lofted[v]! / dt;
   }
 
   /** Fills the cells within `radius` of (px, pz) by `height` m of current with `fractions` at `T` K, into the ledger. */
@@ -455,6 +488,23 @@ export class GravityCurrentSolver implements Solver<GravityCurrentParams> {
     ledger[1]! += this.out.entrained;
     ledger[2]! += this.out.lofted.volume;
     ledger[4]! += this.out.lofted.heat;
+    // The grains lifted off, as mass per square metre of each corner's area (the flux is this over the step, in step()).
+    const lofted = this.f64(this.lofted),
+      mass = this.out.loftedMass;
+    for (let c = 0; c < columns; c++)
+      for (let r = 0; r < rows; r++) {
+        const m = mass[c + columns * r]! * area;
+        if (m === 0) continue;
+        for (const [cc, rr] of [
+          [c, r],
+          [c + 1, r],
+          [c, r + 1],
+          [c + 1, r + 1],
+        ] as const) {
+          const v = rr + (rows + 1) * cc;
+          lofted[v]! += m / 4 / vertexArea[v]!;
+        }
+      }
     for (let k = 0; k < K; k++) {
       ledger[LEDGER_HEAD + 4 * k + 2]! += this.out.lofted.grains[k]!;
       const settled = this.out.settled[k]!;
@@ -481,13 +531,14 @@ export class GravityCurrentSolver implements Solver<GravityCurrentParams> {
     return [
       this.change.port(tick, this.cell),
       { field: this.currentField.name, region: this.state, tick, cell: this.cell },
+      { field: this.loftedField.name, region: this.lofted, tick, cell: this.cell },
     ];
   }
 
   importPorts(): void {}
 
   stateRegions(): readonly Region[] {
-    return [this.state, this.ledger, this.released, this.change.state];
+    return [this.state, this.ledger, this.released, this.lofted, this.change.state];
   }
 
   extraState(): readonly Region[] {

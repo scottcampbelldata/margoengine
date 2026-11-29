@@ -59,13 +59,13 @@ export class CurrentScratch {
 }
 
 /** The largest stable step, s, for CFL number `cfl` (at most 0.5), from each wet cell's |u| + sqrt(g' h). */
-export function stableStep(grid: CurrentGrid, state: CurrentState, gp: Float64Array, cfl = 0.4): number {
+export function stableStep(grid: CurrentGrid, state: CurrentState, gp: Float64Array, cfl = 0.4, n2 = 0): number {
   let fastest = 0;
   const { h, hu, hv } = state;
   for (let i = 0; i < h.length; i++) {
     const d = h[i]!;
     if (d <= DRY) continue;
-    const c = Math.sqrt(Math.max(gp[i]!, 0) * d),
+    const c = Math.sqrt(Math.max(Math.max(gp[i]!, 0) * d + n2 * d * d, 0)),
       sx = (Math.abs(hu[i]!) / d + c) / grid.dx,
       sz = (Math.abs(hv[i]!) / d + c) / grid.dz;
     if (sx + sz > fastest) fastest = sx + sz;
@@ -86,7 +86,12 @@ function rates(
   open: boolean,
   scratch: CurrentScratch,
   leaving: Float64Array,
+  n2: number,
 ): void {
+  // The depth-integrated pressure of a current h deep with reduced gravity g in an ambient of buoyancy frequency
+  // squared n2: g h^2 / 2 + n2 h^3 / 3 (M. Ungarish, eq. 16.18, integrated over the depth), and its wave speed.
+  const P = (g: number, d: number) => 0.5 * g * d * d + (n2 * d * d * d) / 3,
+    speed = (g: number, d: number) => Math.sqrt(Math.max(g * d + n2 * d * d, 0));
   const { columns, rows, dx, dz } = grid,
     { h, hu, hv, hs } = state,
     K = hs.length,
@@ -174,7 +179,7 @@ function rates(
             outward = iL >= 0 ? 1 : -1,
             // The flux along the axis across the edge: none through a wall, the current's own when it leaves an open edge.
             mass = open && un * outward > 0 ? hf * un : 0,
-            momentum = mass * un + 0.5 * g * hf * hf,
+            momentum = mass * un + P(g, hf),
             width = axis === 0 ? dz : dx;
           dh[i]! -= (outward * mass) / len;
           dn[i]! -= (outward * momentum) / len;
@@ -194,8 +199,8 @@ function rates(
         const bf = Math.max(bL, bR),
           hL = Math.max(0, hLf + bL - bf),
           hR = Math.max(0, hRf + bR - bf),
-          cL = Math.sqrt(gL * hL),
-          cR = Math.sqrt(gR * hR);
+          cL = speed(gL, hL),
+          cR = speed(gR, hR);
         let lo = Math.min(uL - cL, uR - cR),
           hi = Math.max(uL + cL, uR + cR);
         if (hR <= DRY && hL > DRY) {
@@ -206,15 +211,15 @@ function rates(
           lo = Math.min(uR - 2 * cR, 0);
         }
         // Audusse's correction: each side's own hydrostatic pressure on the step between its depth and the face's.
-        const pL = 0.5 * gL * (hLf * hLf - hL * hL),
-          pR = 0.5 * gR * (hRf * hRf - hR * hR);
+        const pL = P(gL, hLf) - P(gL, hL),
+          pR = P(gR, hRf) - P(gR, hR);
         let fh = 0,
           fn = 0,
           ft = 0;
         fk.fill(0);
         if (hL > DRY || hR > DRY) {
-          const FL = [hL * uL, hL * uL * uL + 0.5 * gL * hL * hL, hL * uL * vL],
-            FR = [hR * uR, hR * uR * uR + 0.5 * gR * hR * hR, hR * uR * vR],
+          const FL = [hL * uL, hL * uL * uL + P(gL, hL), hL * uL * vL],
+            FR = [hR * uR, hR * uR * uR + P(gR, hR), hR * uR * vR],
             UL = [hL, hL * uL, hL * vL],
             UR = [hR, hR * uR, hR * vR];
           const flux = (a: number, b: number, ua: number, ub: number) =>
@@ -251,7 +256,11 @@ function rates(
           hPlus = Math.max(0, e + de - bed[i]! - db),
           hMinus = Math.max(0, e - de - bed[i]! + db),
           g = Math.max(gp[i]!, 0);
-        dn[i]! -= (g * 0.5 * (hPlus + hMinus) * (2 * db)) / len;
+        // The bed's slope times the pressure's rate with depth, averaged so a current at rest stays at rest with the faces'
+        // corrections: g (h+ + h-) / 2 and n2 (h+^2 + h+ h- + h-^2) / 3.
+        dn[i]! -=
+          ((g * 0.5 * (hPlus + hMinus) + (n2 * (hPlus * hPlus + hPlus * hMinus + hMinus * hMinus)) / 3) * (2 * db)) /
+          len;
       }
     }
   }
@@ -269,13 +278,14 @@ export function advanceCurrent(
   dt: number,
   open: boolean,
   scratch: CurrentScratch,
+  n2 = 0,
 ): Float64Array {
   const K = state.hs.length,
     leaving = new Float64Array(1 + K),
     first = new Float64Array(1 + K),
     { stage } = scratch,
     n = state.h.length;
-  rates(grid, state, gp, bed, open, scratch, first);
+  rates(grid, state, gp, bed, open, scratch, first, n2);
   for (let i = 0; i < n; i++) {
     stage.h[i] = Math.max(0, state.h[i]! + dt * scratch.dh[i]!);
     stage.hu[i] = state.hu[i]! + dt * scratch.dhu[i]!;
@@ -284,7 +294,7 @@ export function advanceCurrent(
   }
   dryOut(stage);
   const second = new Float64Array(1 + K);
-  rates(grid, stage, gp, bed, open, scratch, second);
+  rates(grid, stage, gp, bed, open, scratch, second, n2);
   for (let i = 0; i < n; i++) {
     state.h[i] = Math.max(0, 0.5 * (state.h[i]! + stage.h[i]! + dt * scratch.dh[i]!));
     state.hu[i] = 0.5 * (state.hu[i]! + stage.hu[i]! + dt * scratch.dhu[i]!);

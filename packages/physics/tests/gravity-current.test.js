@@ -103,19 +103,27 @@ test("lock releases as deep as the water spread as Sher and Woods measured, near
 
 test("a particle-driven current runs out as Hogg, Huppert and Hallworth's M23/5, its volume ledger balancing", () => {
   // 23 micron silicon carbide (3217 kg/m^3) at 1.4 percent by volume in fresh water, a 10 cm lock as deep as the 20 cm of
-  // water: its front stopped 4.96 m out at 210 s. Their box model with the same front condition gives 3.03 m, -39 percent,
-  // the best published: the solver is to be at least as close.
-  const { world, current, front } = channel({
-    cells: 950,
-    length: 9.5,
-    rate: 10,
-    grains: [{ diameter: 23e-6, density: 3217 }],
-    ambientDepth: 0.2,
-    releases: [{ position: [0, 0], radius: 0.1, height: 0.2, fractions: [0.014] }],
-  });
-  world.advance(2100);
-  const runout = front(0.002);
-  assert.ok(Math.abs(runout / 4.96 - 1) <= 0.39, `runout ${runout} m`);
+  // water: its front stopped 4.96 m out at 210 s. Their box model with Huppert and Simpson's front gives 3.07 m, and 4.91 m
+  // (-1 percent) with the empirical factor 1.6 on its runout length that Dade and Huppert found from other currents (their
+  // Table II): the best published, an inviscid model. The solver without bed drag, as that model is, comes within 2
+  // percent; with its default drag for natural ground (0.004), 12 percent short, nearer than the uncalibrated box model.
+  const run = (friction) => {
+    const { world, current, front } = channel({
+      cells: 950,
+      length: 9.5,
+      rate: 10,
+      grains: [{ diameter: 23e-6, density: 3217 }],
+      ambientDepth: 0.2,
+      friction,
+      releases: [{ position: [0, 0], radius: 0.1, height: 0.2, fractions: [0.014] }],
+    });
+    world.advance(2100);
+    return { current, runout: front(0.002) };
+  };
+  const { current, runout } = run(0.004),
+    inviscid = run(0).runout;
+  assert.ok(Math.abs(runout / 4.96 - 1) < Math.abs(3.07 / 4.96 - 1), `runout ${runout} m`);
+  assert.ok(Math.abs(inviscid / 4.96 - 1) < 0.02, `inviscid runout ${inviscid} m`);
   // Stokes's speed for the grain, as the paper's 0.058 cm/s, within the drag law's own scatter.
   assert.ok(
     Math.abs(settlingSpeed({ diameter: 23e-6, density: 3217 }, { density: 1000, viscosity: 1e-6 }, g) / 0.00058 - 1) <
@@ -166,9 +174,11 @@ test("the closures: Parker et al.'s entrainment, Huppert and Simpson's front Fro
 });
 
 // Base surges of buried charges: Pre-Schooner's 20 t shots in basalt (R. Rohrer 1964, PNE-503, Table I and Fig. 2) and
-// Dugout's row of five (M. D. Nordyke 1965, PNE-600F, p. 1 and Fig. 6.2), 20 t TNT each as the reports scale them. The
-// surge's visible edge is where its dust's optical depth, 1.5 a h / r for grains of radius r, reaches 1.
-function surge(charges, data, { cells = 96, size = 640, axis = 'x' } = {}) {
+// Dugout's row of five (M. D. Nordyke 1965, PNE-600F, p. 1, section 6 and Fig. 6.2), 20 t TNT each as the reports scale
+// them, each in the air it went off in: Pre-Schooner's measured lapse rates (unstable, past the dry adiabatic 0.0098 K/m);
+// Dugout in neutral air, set against the reports' neutral-air figure. The surge's visible edge is where its dust's optical
+// depth, 1.5 a h / r for grains of radius r, reaches 1.
+function surge(charges, lapse, data, { cells = 96, size = 640, axis = 'x', after = [] } = {}) {
   const bed = { columns: cells, rows: cells, width: size, depth: size, centre: [0, 0] },
     world = new PhysicsWorld({ rate: { num: 10, den: 1 }, gravity: [0, -g, 0] }),
     current = new GravityCurrentSolver('current', 'explosion');
@@ -179,64 +189,74 @@ function surge(charges, data, { cells = 96, size = 640, axis = 'x' } = {}) {
   world.add(current, {
     bed,
     grains: [{ diameter: 5e-5, density: 2700 }],
+    ambient: { lapse },
     surge: { ground: CRATER_GROUNDS.hardRock },
   });
+  const edge = () => {
+    let reach = 0;
+    for (let i = cells / 2; i < cells; i++) {
+      const q = axis === 'x' ? current.sample(i, cells / 2) : current.sample(cells / 2, i);
+      if ((1.5 * q.depth * q.fractions[0]) / 2.5e-5 >= 1) reach = ((i + 0.5 - cells / 2) * size) / cells;
+    }
+    return reach;
+  };
   let error = 0;
   const reached = data.map(([t, r]) => {
     world.advance(Math.round(t * 10));
-    let edge = 0;
-    for (let i = cells / 2; i < cells; i++) {
-      const q = axis === 'x' ? current.sample(i, cells / 2) : current.sample(cells / 2, i);
-      if ((1.5 * q.depth * q.fractions[0]) / 2.5e-5 >= 1) edge = ((i + 0.5 - cells / 2) * size) / cells;
-    }
-    error += ((edge - r) / r) ** 2;
-    return Math.round(edge);
+    const e = edge();
+    error += ((e - r) / r) ** 2;
+    return Math.round(e);
   });
-  return { rms: Math.sqrt(error / data.length), reached, ledger: current.ledgerTotals(), held: current.holds() };
+  let furthest = Math.max(...reached);
+  for (const t of after) {
+    world.advance(Math.round(t * 10));
+    furthest = Math.max(furthest, edge());
+  }
+  return {
+    rms: Math.sqrt(error / data.length),
+    reached,
+    furthest,
+    ledger: current.ledgerTotals(),
+    held: current.holds(),
+  };
 }
 
 test("a buried charge's base surge spreads as Pre-Schooner's and Dugout's did, fitted on one shot and held to the rest", () => {
-  // Fitted: Delta, 12.7 m down (its radius against time, read from the figure to +- 5 m).
-  const delta = surge(
-    [[0, 12.7]],
-    [
-      [6, 40],
-      [9, 80],
-      [13.5, 130],
-      [18, 162],
-      [21.5, 180],
-      [27, 215],
-      [33, 228],
-    ],
-  );
-  assert.ok(delta.rms < 0.26, `Delta ${delta.rms} ${delta.reached}`);
-  // Held out: Alfa, 17.7 m down, and Charlie, 20.2 m.
-  const alfa = surge(
-    [[0, 17.7]],
-    [
-      [2, 32],
-      [5, 52],
-      [8, 70],
-      [11, 91],
-      [15, 97],
-    ],
-  );
-  const charlie = surge(
-    [[0, 20.2]],
-    [
-      [1.5, 23],
-      [6, 55],
-      [9, 79],
-      [16, 87],
-    ],
-  );
+  // Fitted: Delta, 12.7 m down, lapse 0.0249 K/m (its radius against time, read from the figure to +- 5 m).
+  const delta = surge([[0, 12.7]], 0.0249, [
+    [6, 40],
+    [9, 80],
+    [13.5, 130],
+    [18, 162],
+    [21.5, 180],
+    [27, 215],
+    [33, 228],
+  ]);
+  assert.ok(delta.rms < 0.25, `Delta ${delta.rms} ${delta.reached}`);
+  // Held out: Alfa, 17.7 m down at 0.0178 K/m, and Charlie, 20.2 m at 0.015 K/m, over the times their surges were filmed.
+  const alfa = surge([[0, 17.7]], 0.0178, [
+    [2, 32],
+    [5, 52],
+    [8, 70],
+    [11, 91],
+    [15, 97],
+  ]);
+  const charlie = surge([[0, 20.2]], 0.015, [
+    [1.5, 23],
+    [6, 55],
+    [9, 79],
+    [16, 87],
+  ]);
   assert.ok(
-    alfa.rms < 0.2 && charlie.rms < 0.3,
+    alfa.rms < 0.1 && charlie.rms < 0.2,
     `Alfa ${alfa.rms} ${alfa.reached}; Charlie ${charlie.rms} ${charlie.reached}`,
   );
-  // Held out: Dugout's five, 18 m down and 13.7 m apart, its surge's radius across the row (feet in the report).
+  // Held out: Dugout's five, 18 m down and 13.7 m apart, its surge's radius across the row (feet in the report), in
+  // neutral air; and the furthest it reaches against the report's neutral-air 403 m, where the report's own W^0.3 scaling
+  // of Pre-Schooner's surges predicted 395 m (2 percent).
   const dugout = surge(
     [-2, -1, 0, 1, 2].map((k) => [13.7 * k, 18]),
+    g / 1005,
     [
       [6, 330],
       [8, 390],
@@ -246,13 +266,88 @@ test("a buried charge's base surge spreads as Pre-Schooner's and Dugout's did, f
       [42, 1040],
       [44, 1060],
     ].map(([t, ft]) => [t, ft * 0.3048]),
-    { cells: 128, size: 1024, axis: 'z' },
+    { cells: 128, size: 1024, axis: 'z', after: [50, 60, 70, 80, 90] },
   );
-  assert.ok(dugout.rms < 0.2, `Dugout ${dugout.rms} ${dugout.reached}`);
+  assert.ok(dugout.rms < 0.15, `Dugout ${dugout.rms} ${dugout.reached}`);
+  assert.ok(Math.abs(dugout.furthest / 403 - 1) < 0.025, `Dugout reached ${dugout.furthest} m`);
   // What poured out balances to rounding.
   const l = dugout.ledger;
   assert.ok(
     Math.abs(l.released + l.entrained - dugout.held.volume - l.lofted - l.left - l.grains[0].settled) <
       1e-9 * l.released,
   );
+});
+
+test("reversing-buoyancy currents lift off where Hogg, Huppert and Hallworth's did, nearer than their box model", () => {
+  // A. J. Hogg, H. E. Huppert and M. A. Hallworth 1999 (Phys. Fluids 11, Tables I and II): 23 micron silicon carbide in
+  // water and methanol, 10 cm locks as deep as the 20 cm of fresh water. The light interstitial fluid is carried as the
+  // solver's gas at the temperature that gives its density, rho_a - rho_i = gamma phi0 (rho_p - rho_i) by their eq. 2 and
+  // Table II's gamma. Measured lift-off and their box model's (with its empirical factor 1.6), cm:
+  for (const [phi, gamma, measured, box] of [
+    [0.034, 0.22, 375, 465],
+    [0.019, 0.4, 201, 329],
+    [0.012, 0.6, 123, 224],
+    [0.009, 0.8, 69, 138],
+  ]) {
+    const lighter = gamma * phi * (3217 - 980),
+      { world, current, front } = channel({
+        cells: 950,
+        length: 9.5,
+        rate: 10,
+        ambient: { density: 1000, viscosity: 1e-6, heat: 4186 },
+        grains: [{ diameter: 23e-6, density: 3217, heat: 0 }],
+        ambientDepth: 0.2,
+        releases: [
+          {
+            position: [0, 0],
+            radius: 0.1,
+            height: 0.2,
+            fractions: [phi],
+            temperature: (293 * 1000) / (1000 - lighter),
+          },
+        ],
+      });
+    let furthest = 0;
+    for (let f = 10; f <= 3000 && (f <= 10 || current.holds().volume > 0); f += 10) {
+      world.advance(f);
+      furthest = Math.max(furthest, front(0.002) * 100);
+    }
+    assert.ok(current.ledgerTotals().lofted > 0, 'it lifted off');
+    assert.ok(
+      Math.abs(furthest - measured) < Math.abs(box - measured),
+      `${furthest} cm against ${measured} (box ${box})`,
+    );
+  }
+});
+
+test("an entraining lock release grows its volume as Johnson and Hogg's own model does", () => {
+  // C. G. Johnson and A. J. Hogg 2013 (J. Fluid Mech. 731, Appendix B): at early times the volume grows by the integral of
+  // u / (1 + psi Ri) over Hoult's similarity solution, h = K^2/(9 t^2/3) (y^2 - 1 + 4/Fr^2), u = 2 K y / (3 t^1/3), so
+  // V / V0 = 1 + (3/4) (2 K^2 / 3) t^4/3 int_0^1 y / (1 + psi Ri(y)) dy, Ri = (y^2 - 1 + 4/Fr^2) / (4 y^2), psi 27, in
+  // their units (lengths sqrt(B0 / (g' E0)), times sqrt(L / (g' E0)), E0 0.075). Their release: a square lock sqrt(E0) a
+  // side, held at the solver's own front Froude number, 1.19, and no drag; at t = 10.
+  const Fr = 1.19,
+    K = ((27 * Fr * Fr) / (12 - 2 * Fr * Fr)) ** (1 / 3),
+    n = 2000;
+  let integral = 0;
+  for (let k = 0; k < n; k++) {
+    const y = (k + 0.5) / n;
+    integral += y / (1 + (27 * (y * y - 1 + 4 / (Fr * Fr))) / (4 * y * y)) / n;
+  }
+  const theirs = 1 + 0.75 * ((2 * K * K) / 3) * 10 ** (4 / 3) * integral,
+    E0 = 0.075,
+    lock = Math.sqrt(E0),
+    T = Math.sqrt(1 / E0),
+    rhoM = 1000 / (1 - 1 / g),
+    { world, current } = channel({
+      cells: 1200,
+      length: 24,
+      friction: 0,
+      grains: [{ diameter: 0, density: 1000 + (rhoM - 1000) / 0.01 }],
+      releases: [{ position: [0, 0], radius: lock, height: lock, fractions: [0.01] }],
+    });
+  world.advance(Math.round(10 * T * 60));
+  const l = current.ledgerTotals(),
+    ours = (l.released + l.entrained) / l.released;
+  assert.ok(Math.abs(ours - theirs) < 0.03, `V/V0 ${ours} against Johnson and Hogg's ${theirs}`);
 });

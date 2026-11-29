@@ -5,11 +5,16 @@
 ```ts
 import { BedGrid } from "@margoengine/math/fields";
 
+export type Ambient = Required<Omit<CurrentAmbient, 'lapse'>> & {
+    lapse?: number;
+};
+
 export interface CurrentAmbient {
     readonly density?: number;
     readonly temperature?: number;
     readonly viscosity?: number;
     readonly heat?: number;
+    readonly lapse?: number;
 }
 
 export interface CurrentRelease {
@@ -44,6 +49,7 @@ export interface GravityCurrentParams {
 export class GravityCurrentSolver implements Solver<GravityCurrentParams> {
     readonly id: string;
     readonly currentField: FieldDescriptor;
+    readonly loftedField: FieldDescriptor;
     constructor(id?: string, explosions?: string);
     describe(): SolverDescription;
     init(host: SolverHost, params: GravityCurrentParams): void;
@@ -95,7 +101,7 @@ export interface SurgeColumn {
     readonly temperature?: number;
 }
 
-export function ambientOf(a?: CurrentAmbient): Required<CurrentAmbient>;
+export function ambientOf(a?: CurrentAmbient): Ambient;
 
 export function bedVertexCount(shape: BedShape): number;
 
@@ -125,12 +131,17 @@ export function frontRichardson(state: {
     dz: number;
 }, ambientDepth: number, out: Float64Array): Float64Array;
 
-export function mixture(fractions: ArrayLike<number>, grains: readonly GrainClass[], temperature: number, ambient: Required<CurrentAmbient>, gravity: number): {
+export function mixture(fractions: ArrayLike<number>, grains: readonly GrainClass[], temperature: number, ambient: Ambient, gravity: number): {
     density: number;
     reduced: number;
 };
 
 export function settlingSpeed(grain: GrainClass, ambient?: CurrentAmbient, gravity?: number): number;
+
+export function stratification(ambient: Ambient, gravity: number): {
+    rise: number;
+    n2: number;
+};
 
 // Not exported from this entry, but used by the exports above:
 

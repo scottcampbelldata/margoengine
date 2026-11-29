@@ -6,7 +6,9 @@ import test from 'node:test';
 import { CRATER_GROUNDS, craterSize } from '../../dist/crater.js';
 import { bedVertexAreas, bedVolume, TerrainBed } from '../../dist/earth.js';
 import { ExplosionSolver } from '../../dist/explosive.js';
+import { AirborneParticles } from '../../dist/airborne.js';
 import { GravityCurrentSolver } from '../../dist/gravity-current.js';
+import { GranularFlowSolver } from '../../dist/granular-flow.js';
 import { PhysicsWorld } from '../../dist/world.js';
 import { frameRateIndependent, seekEqualsContinuous } from './harness.js';
 
@@ -88,10 +90,61 @@ test('a base surge pours its whole column, at once or over its duration, whichev
       adds[first]();
       adds[first === 'explosion' ? 'current' : 'explosion']();
       world.advance(72);
-      const column = cells * 4 * 16 * size.radius;
+      const column = cells * 4 * 8 * size.radius; // 8 crater radii tall, the default
       assert.ok(
         Math.abs(current.ledgerTotals().released / column - 1) < 1e-12,
         `${duration} s, ${first} first: ${current.ledgerTotals().released} of ${column}`,
       );
     }
+});
+
+test('the grains a hot current lifts off go on as airborne dust (ATMO-06), the same mass', async () => {
+  // A column of hot gas carrying a little fine ash: as its ash settles it turns lighter than the air and lifts off, and
+  // the AirborneParticles solver reading the current's lofted field as its dust field carries that mass on.
+  const world = new PhysicsWorld({ rate: { num: 30, den: 1 }, gravity: [0, -9.81, 0] }),
+    current = new GravityCurrentSolver(),
+    air = await AirborneParticles.load({ terrain: true, dustField: current.loftedField });
+  world.add(new TerrainBed(), { ...shape, elevations: () => 0 });
+  world.add(current, {
+    bed: shape,
+    grains: [{ diameter: 3e-5, density: 2500 }],
+    releases: [{ position: [0, 0], radius: 8, height: 6, fractions: [4e-4], temperature: 900 }],
+  });
+  world.add(air, { terrain: shape, capacity: 20000 });
+  // While it lifts off the airborne solver reads each step's flux a step later, never more than lifted; once it is done,
+  // all of it.
+  world.advance(120);
+  assert.ok(air.budget.supplied <= current.ledgerTotals().grains[0].lofted * 2500);
+  world.advance(300);
+  const lofted = current.ledgerTotals().grains[0].lofted * 2500,
+    { supplied } = air.budget;
+  assert.ok(lofted > 0, 'grains lifted off');
+  assert.ok(Math.abs(supplied / lofted - 1) < 1e-12, `airborne took ${supplied} kg of ${lofted} kg lofted`);
+});
+
+test("the current's deposit changes the bed EARTH-02's granular flow runs on", async () => {
+  // A dusty column's grains settle on the TerrainBed through bedChange; the GranularFlowSolver reading that live bed sees
+  // the ground they built: its cells' bed, summed over their area, is the bed's volume (to its f32 published heights).
+  const world = new PhysicsWorld({ rate: { num: 30, den: 1 }, gravity: [0, -9.81, 0] }),
+    bed = new TerrainBed(),
+    current = new GravityCurrentSolver(),
+    flow = await GranularFlowSolver.load({ liveTerrain: true });
+  world.add(bed, { ...shape, elevations: () => 0 });
+  world.add(current, {
+    bed: shape,
+    grains: [{ diameter: 3e-4, density: 2500 }],
+    releases: [{ position: [0, 0], radius: 6, height: 4, fractions: [0.03] }],
+  });
+  world.add(flow, { grid: shape, depth: 0, friction: 0.5 });
+  world.advance(600);
+  const area = (shape.width / shape.columns) * (shape.depth / shape.rows);
+  let seen = 0;
+  for (let x = 0; x < shape.columns; x++)
+    for (let z = 0; z < shape.rows; z++) seen += flow.sample(x, z).bedElevation * area;
+  const built = bed.volume();
+  assert.ok(
+    built > 0 && Math.abs(seen / built - 1) < 1e-5,
+    `the flow's bed holds ${seen} m^3 of the ${built} m^3 laid`,
+  );
+  assert.ok(flow.sample(16, 16).bedElevation > 0, 'the flow runs on the deposit under the column');
 });

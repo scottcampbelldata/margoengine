@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22467938,
+  "total": 22468334,
   "history": [
     {
       "date": "2026-10-24",
@@ -16812,6 +16812,12 @@
       "commit": "pending",
       "reason": "physics/ballistics 18,724 -> 18,983 B gzip: BallisticsSolver steps in its own origin cell, reads a wind grid in another cell through the cell difference and refuses bodies in another (BREAK-04 point 6). Core and stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "pending",
+      "reason": "physics/gravity-current 8,142 -> 8,538 B gzip: a stratified air (entrained air at the current top's potential temperature, Ungarish's N^2 h^3 / 3 pressure) and the lofted grains published for ATMO-06.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17711,7 +17717,7 @@
     "@margoengine/physics/gpu-rigid": 7992,
     "@margoengine/physics/granular-flow": 7219,
     "@margoengine/physics/granular-mpm": 7245,
-    "@margoengine/physics/gravity-current": 8142,
+    "@margoengine/physics/gravity-current": 8538,
     "@margoengine/physics/groundwater": 9531,
     "@margoengine/physics/hydraulics": 7937,
     "@margoengine/physics/hydro": 27855,

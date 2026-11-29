@@ -26,16 +26,34 @@ export interface GrainClass {
   readonly heat?: number;
 }
 
-/** The air around the current: density, kg/m^3 (default 1.2), temperature, K (default 293), kinematic viscosity, m^2/s (default 1.5e-5) and specific heat, J/(kg K) (default 1005). */
+/**
+ * The air around the current at the ground: density, kg/m^3 (default 1.2), temperature, K (default 293), kinematic
+ * viscosity, m^2/s (default 1.5e-5), specific heat, J/(kg K) (default 1005), and its lapse rate, the fall of temperature
+ * with height, K/m (default the dry adiabatic g / c_p: neutral air; less is stable, more unstable).
+ */
 export interface CurrentAmbient {
   readonly density?: number;
   readonly temperature?: number;
   readonly viscosity?: number;
   readonly heat?: number;
+  readonly lapse?: number;
+}
+
+/**
+ * The air's stratification: how fast its potential temperature rises with height, K/m (the dry adiabatic lapse rate g /
+ * c_p less the air's own), and its buoyancy frequency squared, N^2 = g / T dtheta/dz, 1/s^2. Neutral air (no `lapse`)
+ * has neither.
+ */
+export function stratification(ambient: Ambient, gravity: number): { rise: number; n2: number } {
+  const rise = ambient.lapse === undefined ? 0 : gravity / ambient.heat - ambient.lapse;
+  return { rise, n2: (gravity / ambient.temperature) * rise };
 }
 
 /** The ambient's values with their defaults. */
-export function ambientOf(a: CurrentAmbient = {}): Required<CurrentAmbient> {
+/** The ambient with its defaults; `lapse` stays unset for neutral air. */
+export type Ambient = Required<Omit<CurrentAmbient, 'lapse'>> & { lapse?: number };
+
+export function ambientOf(a: CurrentAmbient = {}): Ambient {
   return { density: 1.2, temperature: 293, viscosity: 1.5e-5, heat: 1005, ...a };
 }
 
@@ -76,7 +94,7 @@ export function mixture(
   fractions: ArrayLike<number>,
   grains: readonly GrainClass[],
   temperature: number,
-  ambient: Required<CurrentAmbient>,
+  ambient: Ambient,
   gravity: number,
 ): { density: number; reduced: number } {
   let solids = 0,
@@ -95,6 +113,8 @@ export interface SourceResult {
   readonly settled: readonly Float64Array[];
   /** Lifted off this step: gas-and-grain volume, m^3 per m^2 of each cell summed over the grid times cell area (m^3), each class's volume (m^3) and the heat over the ambient's (J). */
   readonly lofted: { volume: number; grains: Float64Array; heat: number };
+  /** Each cell's grains lifted off this step, kg per m^2 of the cell. */
+  readonly loftedMass: Float64Array;
   /** The air entrained this step, m^3. */
   entrained: number;
 }
@@ -108,7 +128,7 @@ export function sourceStep(
   state: { h: Float64Array; hu: Float64Array; hv: Float64Array; hs: readonly Float64Array[] },
   grains: readonly GrainClass[],
   speeds: ArrayLike<number>,
-  ambient: Required<CurrentAmbient>,
+  ambient: Ambient,
   gravity: number,
   friction: number,
   dt: number,
@@ -122,12 +142,14 @@ export function sourceStep(
     hT = hs[K]!,
     fractions = new Float64Array(K),
     Ta = ambient.temperature,
-    airHeat = ambient.density * ambient.heat;
+    airHeat = ambient.density * ambient.heat,
+    { rise } = stratification(ambient, gravity);
   out.entrained = 0;
   out.lofted.volume = 0;
   out.lofted.heat = 0;
   out.lofted.grains.fill(0);
   for (const s of out.settled) s.fill(0);
+  out.loftedMass.fill(0);
   for (let i = 0; i < h.length; i++) {
     let d = h[i]!;
     if (d <= 1e-6) {
@@ -172,7 +194,9 @@ export function sourceStep(
       const gasHeat = (1 - solidsNow) * airHeat * (Ta / Math.max(T, 1)),
         capacity = d * (solidsHeat + gasHeat),
         joined = added * airHeat,
-        mixedT = (capacity * T + joined * Ta) / (capacity + joined);
+        // The air joins from the current's top, at the potential temperature it has there (warmer in stable air).
+        joinT = Ta + rise * d,
+        mixedT = (capacity * T + joined * joinT) / (capacity + joined);
       d += added;
       hT[i] = mixedT * d;
       out.entrained += added * area;
@@ -190,6 +214,7 @@ export function sourceStep(
       out.lofted.volume += d * area;
       for (let k = 0; k < K; k++) {
         out.lofted.grains[k]! += hs[k]![i]! * area;
+        out.loftedMass[i]! += hs[k]![i]! * grains[k]!.density;
         hs[k]![i] = 0;
       }
       out.lofted.heat += d * area * airHeat * (hT[i]! / d / Ta - 1);

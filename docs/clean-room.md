@@ -21280,10 +21280,20 @@ phase wandering by a 7 cycle noise, 2.1 radians per layer); and the fir spray ri
   and Fig. 6.2: the surge's radius against time and its neutral-air correction; used only to check, read).
 - S. Glasstone and P. J. Dolan, "The Effects of Nuclear Weapons", 3rd ed., 1977, sections 2.96 to 2.98 (a throwout
   crater's fallback carries air and dust down and out as a base surge, read).
+- M. Ungarish, "Gravity currents and intrusions: analysis and prediction" (above), section 16.2, eqs. 16.12 to 16.18 (the
+  pressure gradient of a current in a linearly stratified ambient, read); integrated over the depth as the N^2 h^3 / 3
+  term, with its well-balanced bed source, by Margo.
+- C. G. Johnson and A. J. Hogg 2013 (above), Appendix B, eqs. B1 to B6 (Hoult's similarity solution and the early-time
+  volume growth by entrainment, read); integrated for the volume at the solver's front Froude number by Margo.
+- A. J. Hogg, H. E. Huppert and M. A. Hallworth 1999 (above), eqs. 1 and 2, Tables I and II (the reversing-buoyancy runs
+  M23/1 to M23/4, their gamma and lift-off lengths, and the box model's with its factor 1.6, read; Table II's rho_a - rho_i
+  column, 0.023 g/cm^3, does not reproduce its own gamma, so the interstitial density is taken from gamma by eq. 2).
+- R. Rohrer, PNE-503 (above), Table I: each Pre-Schooner shot's lapse rate (read).
 - Own: Benjamin's front resistance u^2 / (2 Fr^2) spread over each cell whose depth falls toward the ambient ahead and
   taken implicitly; the head's least Richardson number 1 / Fr^2 on the same cells; the heat mixed by heat capacity; the
   ledger; a base surge's column over the crater (its height in crater radii, its dust as a share of the thrown mass and
-  its pour time, fitted to Delta) worked out afresh from the explosion each step; the pour from the end of the step the
+  its pour time, fitted to Delta in its measured air); the lofted grains published per bed vertex for ATMO-06; the
+  entrained air at the potential temperature of the current's top worked out afresh from the explosion each step; the pour from the end of the step the
   charge goes off in; the visible edge at a dust optical depth of 1, 1.5 a h / r (geometric extinction, twice a grain's
   cross-section). No engine or model source read, IMEX_SfloW2D's code included.
 
