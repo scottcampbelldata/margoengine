@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22316214,
+  "total": 22347752,
   "history": [
     {
       "date": "2026-10-24",
@@ -16506,6 +16506,12 @@
       "commit": "HEAD",
       "reason": "FIRE-04 face-by-face loading of structures (faces and faceLoads)",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "simd-contact-batches",
+      "reason": "@margoengine/physics budget 1013233 to 1044771 B gzip, by the 31,538 B the four-wide contact batches of 2cc5dd4e6 add to the three kernel blueprints (SIMD 352,266 to 366,682 B, threads 326,023 to 340,472 B, scalar 335,614 to 338,287 B): the contact rows' program is carried once for one lane and once for four in the SIMD and threads builds. The scalar build first carried both and grew 27,988 B; it now solves a batch's pairs one after another, the same bits, and keeps one copy. One program for both widths, with the one-lane pairs as idle-lane batches, would save about 14 kB a build and solve the 16 to 45 percent of rows that go one at a time in four lanes for nothing. The entry measured 1,148,576 B with these: the other 125,986 B came with the kernel commits b8fac3f54 to 9f5e55395, which recorded none and whose owners record or shrink it, so this budget does not cover it. Core and stage gain zero bytes.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17367,7 +17373,7 @@
     "@margoengine/optics/refraction": 3268,
     "@margoengine/optics/screens": 4458,
     "@margoengine/optics/spectrum": 1478,
-    "@margoengine/physics": 1013233,
+    "@margoengine/physics": 1044771,
     "@margoengine/physics base (without physics kernel (deflated Wasm blueprint and its column table))": 110158,
     "@margoengine/physics lazy physics kernel (deflated Wasm blueprint and its column table)": 906959,
     "@margoengine/physics/accretion": 8375,
