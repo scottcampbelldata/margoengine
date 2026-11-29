@@ -15131,6 +15131,15 @@ tolerance is 0.1 percent strain for a sheet's threads (R. Goldenthal, D. Harmon,
   https://doi.org/10.17482/uumfd.309475. The bound: H. Kim and J. R. Lee, "Investigating parameters affecting the real and
   virtual drapability of silk fabrics for traditional Hanbok", Fashion and Textiles 11:21, 2024,
   https://doi.org/10.1186/s40691-024-00388-6. A diagonal's spring from G is the CPU cloth's (above). No code was opened.
+- **A body that starts inside a collider (`World::ease_out`, soft-kernel world.rs, 2026-11-28, KB-SOFT-STARTPOP1).** That
+  the error a body starts with must not become speed is from M. Macklin, M. Mueller, N. Chentanez and T.-Y. Kim, "Unified
+  particle physics for real-time applications", ACM TOG 33(4), 2014, section 4.4 (pre-stabilisation: the start's error is
+  taken out of the positions before the solve), https://doi.org/10.1145/2601097.2601152; that a penetration may leave only
+  a bounded speed behind is from M. Mueller, M. Macklin, N. Chentanez, S. Jeschke and T.-Y. Kim, "Detailed rigid body
+  simulation with extended position based dynamics", SCA 2020, section 3.5, https://doi.org/10.1111/cgf.14105. The paper's
+  contacts-only pass does not serve a sheet (its threads pull the particles that touch nothing), so the form here is own:
+  one shortfall of reach for the whole body, measured at its first step, kept as state and closed at a fixed speed by
+  contact points that start moved in and carry that speed. No code was read.
 
 - **Bodies.** Bodies are six-degree-of-freedom unknowns with their world inverse inertia (T. Shinar, C. Schroeder and R.
   Fedkiw, "Two-way coupling of rigid and deformable bodies", SCA 2008).

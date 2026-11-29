@@ -376,7 +376,15 @@ impl World {
     /// links are met with, as `apply_contacts` meets them).
     pub(crate) fn rigid_begin(&mut self, h: f32) {
         self.find_held();
-        // The body each particle is linked to, if one (a particle linked to two keeps the first).
+        self.mark_links();
+        for c in 0..self.colliders {
+            let spun = self.spun(c, h);
+            (self.sqx[c], self.sqy[c], self.sqz[c], self.sqw[c]) = (spun[0], spun[1], spun[2], spun[3]);
+        }
+    }
+
+    /// Marks the body each particle is linked to, if one (a particle linked to two keeps the first).
+    pub(crate) fn mark_links(&mut self) {
         let np = self.particles;
         if self.rg.linked.len() < np {
             self.rg.linked.resize(np);
@@ -391,10 +399,6 @@ impl World {
                     self.rg.linked[p] = self.at_row[a] - 1;
                 }
             }
-        }
-        for c in 0..self.colliders {
-            let spun = self.spun(c, h);
-            (self.sqx[c], self.sqy[c], self.sqz[c], self.sqw[c]) = (spun[0], spun[1], spun[2], spun[3]);
         }
     }
 

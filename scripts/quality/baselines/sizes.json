@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22352790,
+  "total": 22369386,
   "history": [
     {
       "date": "2026-10-24",
@@ -16524,6 +16524,12 @@
       "commit": "pending",
       "reason": "physics/ballistics (new entry, BREAK-04) 2,660 B gzip: point-mass projectile flight with a Mach drag table, the standard atmosphere, wind and Coriolis. A new optional entry; core and stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "soft01-start-inside",
+      "reason": "@margoengine/physics/soft lazy soft body kernel 127,983 to 129,713 B gzip (+1,730 B, the before figure from the blob's own gzip growth; the after measured on this tree with the gate's bundleSplit), ceiling 127,671 to 133,605 B, and the joined entry to 199,813 B, ceiling 195,146 to 205,808 B; the base (70,165 B) stays under its 70,429. The kernel was already 312 B over its ceiling on main from earlier landings. KB-SOFT-STARTPOP1: a soft body that starts inside a collider's reach leaves at a bounded speed (World::ease_out, a per-body state column, the triangles' contacts met against their whole plane), where it was thrown off. The fix lives in the kernel's step, which every soft body shares; a separate Wasm for it would need the kernel's contact rows and state. Core and stage unchanged.",
+      "grew": 2
     }
   ],
   "items": {
@@ -17459,9 +17465,9 @@
     "@margoengine/physics/ship": 38016,
     "@margoengine/physics/smoke-flow": 4090,
     "@margoengine/physics/snowpack": 8474,
-    "@margoengine/physics/soft": 195146,
+    "@margoengine/physics/soft": 205808,
     "@margoengine/physics/soft base (without soft body kernel (deflated Wasm blueprint and its column table))": 70429,
-    "@margoengine/physics/soft lazy soft body kernel (deflated Wasm blueprint and its column table)": 127671,
+    "@margoengine/physics/soft lazy soft body kernel (deflated Wasm blueprint and its column table)": 133605,
     "@margoengine/physics/solid-exposure": 2760,
     "@margoengine/physics/strands": 9457,
     "@margoengine/physics/surf": 12869,

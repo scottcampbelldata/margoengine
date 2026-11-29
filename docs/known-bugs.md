@@ -4358,20 +4358,33 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   the start's safeguard per particle or per connected patch in place of per body, and the paper's Chebyshev acceleration
   (Chen et al. 2024, section 3.7). Until then drape on the exact solve or on the GPU cloth.
 
-### Open 2026-11-28: a cloth that starts inside a collider is thrown off it (KB-SOFT-STARTPOP1, physics soft)
+### Fixed 2026-11-28: a cloth that starts inside a collider is thrown off it (KB-SOFT-STARTPOP1, physics soft)
 
-- **Repro:** `SoftBodyDesc.cloth([-0.15, 0.003, -0.15], [0.025, 0, 0], [0, 0, 0.025], 13, 13)` with its default particle radius
-  (the circumradius of its widest triangle, 17.7 mm) over a fixed `cylinder` collider whose top is at y = 0, gravity on, the
-  exact solve: the cloth starts 14.7 mm inside the table's reach. After one step its particles are at the radius, and by
-  step 4 the highest is at 32 mm, thrown up at about 0.9 m/s; a `trimesh` of 26 mm triangles is thrown to 0.18 m. A cloth
-  that starts clear (`setParticleRadius(0.002)` at 3 mm) is not thrown (`packages/physics/tests/soft-cloth-cut.test.js`,
-  "nothing was thrown up").
-- **Cause:** a contact moves the particle out of the collider within the step, and the particle's velocity is then its move
-  over the step, so the depth it started with becomes speed (depth / dt). Nothing tells a contact that starts the step
-  inside from one that arrives.
-- **Next:** move a particle that starts a step inside a plane out at both ends of its move (pre-stabilisation, Macklin,
-  Mueller, Chentanez and Kim, "Unified particle physics for real-time applications", ACM TOG 33(4), 2014, section 4.4), in
-  `World::begin` from the planes the host found (soft-kernel/src/world.rs), in the sweep and the exact solve alike.
+- **Repro (before):** `SoftBodyDesc.cloth([-0.15, 0.003, -0.15], [0.025, 0, 0], [0, 0, 0.025], 13, 13)` with its default
+  particle radius (the circumradius of its widest triangle, 17.7 mm) over a fixed `cylinder` collider whose top is at y = 0,
+  gravity on: the cloth starts 14.7 mm inside the table's reach. After one step its middle was at the radius, its overhang
+  was snatched up after it at 1.1 m/s, and the highest particle reached 27 mm on the vertex-block solver and 32 mm on the
+  exact solve; a `trimesh` of the same grid was thrown to 0.18 m.
+- **Cause:** a contact moves a particle out of the collider within one piece of the step, and a particle's velocity is its
+  move over the piece, so the depth it started with became speed. The contact's own particles lose that speed again
+  (`contact_velocities`), but the threads had already pulled their neighbours, which touch nothing and keep it. Nothing
+  told a body that starts inside from one that arrives.
+- **Fix:** the kernel's `ease_out` (`packages/physics/soft-kernel/src/world.rs`, run by `World::begin`). At a body's first
+  step the deepest any of its particles or triangles stands inside a surface is what the body's reach is short by (a state
+  column, `b_ease`); the shortfall closes at 0.1 m/s and does not open again. While it lasts, every contact of the body
+  starts the step with its point moved in along the normal by the shortfall and the speed that closes the step's share,
+  so the sweep and the exact solve alike meet a surface that rises under the cloth. One shortfall for the whole body
+  keeps its contacts consistent, as a thinner cloth's are. Two plans were tried and dropped: moving the particles out in
+  place with the edges projected after them (32 passes did not carry a 13 by 13 sheet's overhang, which levered the
+  middle up instead), and easing each contact by its own depth (the table's rim pushed the overhang outward while the top
+  lifted the middle, which the exact solve's rigid threads cannot follow: it jumped 4 mm a step). A body's corner that is
+  beside a triangle at the start is eased against the triangle's whole plane (`face_meet_plane`, face.rs), since it is
+  over the triangle a piece later.
+- **Regression:** `packages/physics/tests/soft-cloth-cut.test.js`, "starts inside a table's reach" (the exact solve, the
+  vertex-block solver and a triangle mesh): the middle rises 1.67 mm a step and nothing passes the radius plus 5 mm. All
+  three fail with the easing off.
+- **Limit:** a collider moved or made on top of a body that has already taken a step is still met within a piece
+  (`docs/limits.md`, "A soft body that starts inside a collider").
 
 ### Fixed 2026-11-28: a round cloth laid on a round table stays flat on the CPU cloth (KB-SOFT-DISKDRAPE1, physics soft)
 

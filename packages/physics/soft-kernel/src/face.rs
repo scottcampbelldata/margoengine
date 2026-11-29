@@ -116,6 +116,14 @@ impl World {
     /// the point of the triangle is the foot of the body's nearest point on its plane, so the push on both lies on one line.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn face_meet(&self, f: usize, c: usize, tau: f32, carried: [f32; 3], spin: [f32; 4], dm: [f32; 3], turn: [f32; 4]) -> Option<([usize; 3], [f32; 3], [f32; 3], [f32; 3], f32)> {
+        let (corners, weights, n, q, gap, over) = self.face_meet_plane(f, c, tau, carried, spin, dm, turn)?;
+        over.then_some((corners, weights, n, q, gap))
+    }
+
+    /// `face_meet` against the triangle's whole plane: the same, and whether the body's place is over the triangle itself (always,
+    /// where the body is flat). None only for a triangle with no area.
+    #[allow(clippy::too_many_arguments, clippy::type_complexity)]
+    pub(crate) fn face_meet_plane(&self, f: usize, c: usize, tau: f32, carried: [f32; 3], spin: [f32; 4], dm: [f32; 3], turn: [f32; 4]) -> Option<([usize; 3], [f32; 3], [f32; 3], [f32; 3], f32, bool)> {
         let found = [self.fc_px[f], self.fc_py[f], self.fc_pz[f]];
         let n0 = [self.fc_nx[f], self.fc_ny[f], self.fc_nz[f]];
         let v = [self.fc_vx[f], self.fc_vy[f], self.fc_vz[f]];
@@ -123,7 +131,7 @@ impl World {
         let (corners, weights) = self.face_corners(f);
         if surface.flat {
             let (n, q, gap) = surface.meet(self.face_point(corners, weights));
-            return Some((corners, weights, n, q, gap));
+            return Some((corners, weights, n, q, gap, true));
         }
         // The triangle's plane now, its normal turned out of the body: by the side a round body was on at the step's start
         // (`face_sides`), else as the contact's normal was found, turned with the body.
@@ -154,11 +162,9 @@ impl World {
         let wc = (d00 * d21 - d01 * d20) / denominator;
         let wa = 1.0 - wb - wc;
         let slack = -1e-3;
-        if wa < slack || wb < slack || wc < slack {
-            return None;
-        }
+        let over = wa >= slack && wb >= slack && wc >= slack;
         let q = [on[0] - surface.centre[0], on[1] - surface.centre[1], on[2] - surface.centre[2]];
-        Some((corners, [wa.max(0.0), wb.max(0.0), wc.max(0.0)], n, q, gap))
+        Some((corners, [wa.max(0.0), wb.max(0.0), wc.max(0.0)], n, q, gap, over))
     }
 
     /// Keeps the point each face contact faces the sheet's thickness out of its body, at `tau` seconds into the step.

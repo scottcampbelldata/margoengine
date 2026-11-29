@@ -102,3 +102,63 @@ for (const [solver, n, steps] of [
     assert.ok(after.reach < before.reach, `the rim came in: ${after.reach} from ${before.reach}`);
     for (const v of cloth.particlePositions()) assert.ok(Number.isFinite(v));
   });
+
+// KB-SOFT-STARTPOP1: a cloth laid 3 mm over a table with its default particle radius (the circumradius of its widest
+// triangle, 17.7 mm) starts 14.7 mm inside the table's reach. A contact pushed it out within its first piece, so that depth
+// became speed and the threads threw the overhang after it: the highest particle reached 27 mm on the vertex-block solver and
+// 32 mm on the exact solve, and a triangle mesh was thrown to 0.18 m. Now the body's reach starts short by that depth and
+// closes at 0.1 m/s (soft-kernel world.rs, `ease_out`): the middle rises 1.67 mm a step of 1/60 s, and nothing leaves the
+// table. The bounds: the rise of a step is the speed times the step, with 0.1 mm for the solve's tolerance; the height is
+// the radius plus the 4 mm by which the sheet's fold stands over the rim once it has settled (measured 21.7 mm at most),
+// with 1 mm to spare, against the 27 mm and more of the throw.
+for (const [solver, kind] of [
+  [undefined, 'cloth'],
+  ['vertex-block', 'cloth'],
+  [undefined, 'trimesh'],
+])
+  test(`a ${kind} that starts inside a table's reach leaves it slowly and is not thrown (${solver ?? 'the exact solve'})`, {
+    timeout: 240_000,
+  }, async () => {
+    const physics = new Physics(null, { gravity: [0, -9.81, 0], fixedTimestep: 1 / 60 });
+    physics.addBody(null, {
+      type: 'fixed',
+      position: [0, -0.01, 0],
+      colliders: { shape: 'cylinder', radius: TABLE, halfHeight: 0.01, friction: 0.5 },
+    });
+    const soft = await SoftBodies.attach(physics),
+      n = 13,
+      d = 0.025,
+      START = 0.003;
+    let desc = SoftBodyDesc.cloth([-0.15, START, -0.15], [d, 0, 0], [0, 0, d], n, n);
+    if (kind === 'trimesh') {
+      const positions = [],
+        indices = [];
+      for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) positions.push(-0.15 + i * d, START, -0.15 + j * d);
+      for (let i = 0; i + 1 < n; i++)
+        for (let j = 0; j + 1 < n; j++) {
+          const a = i * n + j;
+          indices.push(a, a + 1, a + n, a + 1, a + n + 1, a + n);
+        }
+      desc = SoftBodyDesc.trimesh(positions, indices);
+    }
+    if (solver) desc.setSolver(solver);
+    const cloth = soft.create(desc),
+      radius = (d * Math.SQRT2) / 2,
+      middle = 3 * (6 * n + 6) + 1,
+      share = 0.1 / 60;
+    let was = cloth.particlePositions()[middle],
+      highest = 0;
+    assert.ok(Math.abs(was - START) < 1e-6 && radius - START > 0.014, 'the cloth starts 14.7 mm inside the reach');
+    for (let step = 1; step <= 14; step++) {
+      physics.step();
+      const p = cloth.particlePositions(),
+        y = p[middle];
+      assert.ok(y - was < share + 1e-4, `step ${step}: the middle rose ${y - was} m, its share is ${share}`);
+      was = y;
+      for (let i = 1; i < p.length; i += 3) highest = Math.max(highest, p[i]);
+      for (const v of p) assert.ok(Number.isFinite(v));
+    }
+    // 14.7 mm at 1.67 mm a step is 9 steps: by the 14th the middle lies a radius over the table.
+    assert.ok(Math.abs(was - radius) < 3e-4, `the middle lies at its radius: ${was} m against ${radius}`);
+    assert.ok(highest < radius + 0.005, `nothing was thrown up: ${highest} m`);
+  });

@@ -4438,6 +4438,8 @@ export class SoftBodies implements PhysicsAttachment {
     }
     c.gravity_scale[handle] = desc.gravity;
     c.linear_damping[handle] = desc.damping;
+    // A new body has not taken a step: its first one finds what it starts inside (the kernel's `ease_out`).
+    c.b_ease[handle] = 0;
     const cells = desc.cells.length / 4,
       memberCount = desc.clusterGroups.reduce((sum, group) => sum + group.length, 0),
       range: CellRange = {
@@ -5456,6 +5458,7 @@ export class SoftBodies implements PhysicsAttachment {
         b: bcols.map((name) => c[name]![b.handle]!),
         gravity: c.gravity_scale[b.handle]!,
         damping: c.linear_damping[b.handle]!,
+        ease: c.b_ease[b.handle]!,
       }));
     // The cells, clusters and cluster members of the others, with particle and member numbers made relative to their body.
     const tetNames = [
@@ -5545,6 +5548,7 @@ export class SoftBodies implements PhysicsAttachment {
       d.b_count[handle] = b.particles;
       d.gravity_scale[handle] = s.gravity;
       d.linear_damping[handle] = s.damping;
+      d.b_ease[handle] = s.ease;
       b.handle = handle;
       b.firstParticle = pi;
       b.firstEdge = ei;
@@ -7801,7 +7805,8 @@ function rowsOf(
   if (name.startsWith('sk_')) return skins;
   if (/^(kc|kn[xyz]|kp[xyz]|kv[xyz]|kf|kj|kr)$/.test(name)) return particles * 4;
   if (/^(ea|eb|rest|omega|zeta|lambda|tear|elimit|eflags)$/.test(name)) return edges;
-  if (/^(gravity_scale|linear_damping|bsleep|b_on|b_omega|b_zeta|b_first|b_count|bq[xyzw])$/.test(name)) return bodies;
+  if (/^(gravity_scale|linear_damping|b_ease|bsleep|b_on|b_omega|b_zeta|b_first|b_count|bq[xyzw])$/.test(name))
+    return bodies;
   if (COLLIDER_COLUMN.test(name)) return colliders;
   return particles;
 }

@@ -7,7 +7,7 @@ static mut WORLD: World = World {
     vy: Col::new(), vz: Col::new(), w: Col::new(), radius: Col::new(), tx: Col::new(), ty: Col::new(), tz: Col::new(),
     pflags: Col::new(), pbody: Col::new(), ea: Col::new(), eb: Col::new(), rest: Col::new(), omega: Col::new(),
     zeta: Col::new(), lambda: Col::new(), tear: Col::new(), elimit: Col::new(), eflags: Col::new(), gravity_scale: Col::new(),
-    linear_damping: Col::new(), c_kind: Col::new(), cx: Col::new(), cy: Col::new(), cz: Col::new(), qx: Col::new(),
+    linear_damping: Col::new(), b_ease: Col::new(), b_deep: Col::new(), c_kind: Col::new(), cx: Col::new(), cy: Col::new(), cz: Col::new(), qx: Col::new(),
     qy: Col::new(), qz: Col::new(), qw: Col::new(), sx: Col::new(), sy: Col::new(), sz: Col::new(), friction: Col::new(),
     lvx: Col::new(), lvy: Col::new(), lvz: Col::new(), avx: Col::new(), avy: Col::new(), avz: Col::new(), mx: Col::new(),
     my: Col::new(), mz: Col::new(), jx: Col::new(), jy: Col::new(), jz: Col::new(), kx: Col::new(), ky: Col::new(),
@@ -54,7 +54,7 @@ macro_rules! columns {
 
 columns! {
     x, y, z, px, py, pz, vx, vy, vz, w, radius, tx, ty, tz, pflags, pbody,
-    ea, eb, rest, omega, zeta, lambda, tear, eflags, gravity_scale, linear_damping,
+    ea, eb, rest, omega, zeta, lambda, tear, eflags, gravity_scale, linear_damping, b_ease,
     c_kind, cx, cy, cz, qx, qy, qz, qw, sx, sy, sz, friction, lvx, lvy, lvz, avx, avy, avz, mx, my, mz,
     jx, jy, jz, kx, ky, kz, wm, iixx, iixy, iixz, iiyy, iiyz, iizz,
     rx, ry, rz, slx, sly, slz, sw, b_on, b_omega, b_zeta, b_first, b_count, bqx, bqy, bqz, bqw,

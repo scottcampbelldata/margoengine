@@ -29,6 +29,10 @@ pub const OFF: u32 = 32;
 pub const NONE: u32 = 0;
 /// Planes held for each particle.
 pub const SLOTS: usize = 4;
+/// A start inside a surface (`World::ease_out`): this far in, in metres, is rounding and is left to the contact; and how fast
+/// a body that starts further in leaves, in metres a second (thrown clear at that speed it rises half a millimetre).
+const START_INSIDE_SLOP: f32 = 1e-5;
+const START_INSIDE_SPEED: f32 = 0.1;
 
 use crate::math::{abs, sign, sqrt};
 use crate::col::Col;
@@ -68,6 +72,10 @@ pub struct World {
     // Soft bodies: what applies to all their particles.
     pub gravity_scale: Col<f32>,
     pub linear_damping: Col<f32>,
+    /// Per body, what its reach is short by since it started inside a surface (`ease_out`): 0 before its first step, -1 once
+    /// closed, else metres. `b_deep` is that pass's scratch.
+    pub b_ease: Col<f32>,
+    pub b_deep: Col<f32>,
     // Colliders handed in for a step: kind, pose, size, friction, the velocity of the body's centre and its spin, the centre.
     pub c_kind: Col<u32>,
     pub cx: Col<f32>,
@@ -408,6 +416,8 @@ impl World {
         grow(&mut self.eflags, edges);
         grow(&mut self.gravity_scale, bodies);
         grow(&mut self.linear_damping, bodies);
+        grow(&mut self.b_ease, bodies);
+        grow(&mut self.b_deep, bodies);
         grow(&mut self.c_kind, colliders);
         for v in [
             &mut self.cx, &mut self.cy, &mut self.cz, &mut self.qx, &mut self.qy, &mut self.qz, &mut self.qw, &mut self.sx,
@@ -458,6 +468,7 @@ impl World {
         self.torn = 0;
         self.pieces = 0;
         self.face_sides();
+        self.ease_out(dt);
         // A pinned particle with a target travels to it at a steady speed over the step.
         for i in 0..self.particles {
             if self.pflags[i] & TARGETED != 0 {
@@ -466,6 +477,130 @@ impl World {
                 self.vz[i] = (self.tz[i] - self.z[i]) / dt;
             }
         }
+    }
+
+    /// A soft body that starts inside the reach of the surfaces the host found leaves them at `START_INSIDE_SPEED`, not within
+    /// its first piece (KB-SOFT-STARTPOP1): a contact's push is a move over a piece, so the depth a cloth started with became
+    /// speed (depth over the piece), and its threads threw the rest of the sheet after it. At the first step a body takes, the
+    /// deepest any of its particles or triangles stands inside a surface is what the body's reach is short by (`b_ease`); the
+    /// shortfall then closes at the bounded speed, step by step, and does not open again. While it lasts, each contact of the
+    /// body starts the step with its point moved in along the normal by the shortfall, and with the speed along the normal that
+    /// closes the step's share of it: every contact of the step, the sweep's and the exact solve's alike, meets a surface that
+    /// rises under the cloth, as a surface that moves of itself does (`surface_at`). One shortfall for the whole body keeps its
+    /// contacts consistent with one another, as a thinner cloth's are: eased each by its own depth, the rim of a table pushed a
+    /// laid sheet's overhang outward while its top lifted the middle, which threads that hold their length cannot follow. A
+    /// bounded speed out of a start inside is the practice of position-based solvers (Macklin, Mueller, Chentanez and Kim 2014,
+    /// "Unified particle physics for real-time applications", section 4.4, who take the start's error out before the solve;
+    /// Mueller, Macklin, Chentanez, Jeschke and Kim 2020, "Detailed rigid body simulation with extended position based
+    /// dynamics", section 3.5, on the speed a penetration may leave behind). A particle that arrives inside later (the surface
+    /// or the particle moved there) is a contact, met as before.
+    fn ease_out(&mut self, dt: f32) {
+        // Nothing to do once every body has closed its shortfall: the usual step.
+        if !(0..self.bodies).any(|b| self.b_ease[b] >= 0.0) {
+            return;
+        }
+        self.mark_links();
+        let still = [0.0, 0.0, 0.0, 1.0];
+        // Both passes meet the same contacts: first what each new body is short by, then the move of every contact of a body
+        // that is short.
+        for pass in 0..2 {
+            for i in 0..self.particles {
+                let b = self.pbody[i] as usize;
+                if self.w[i] <= 0.0 || self.b_ease[b] < 0.0 || (pass == 1 && self.b_ease[b] == 0.0) {
+                    continue;
+                }
+                for s in 0..SLOTS {
+                    let k = i * SLOTS + s;
+                    let c = self.kc[k];
+                    if c == NONE {
+                        continue;
+                    }
+                    let c = (c - 1) as usize;
+                    // A linked particle is held by its link, and one that dominates the body does not give way to it.
+                    if self.linked_to(i, c) || self.dom[c] > 0.0 {
+                        continue;
+                    }
+                    let carried = [self.mx[c], self.my[c], self.mz[c]];
+                    let (n, _, gap) = self.meet(k, c, 0.0, carried, still, [0.0; 3], still, [self.x[i], self.y[i], self.z[i]]);
+                    if pass == 0 {
+                        self.ease_scratch(b, self.radius[i] - gap);
+                        continue;
+                    }
+                    let (back, speed) = self.ease_of(b, dt);
+                    self.kpx[k] -= n[0] * back;
+                    self.kpy[k] -= n[1] * back;
+                    self.kpz[k] -= n[2] * back;
+                    self.kvx[k] += n[0] * speed;
+                    self.kvy[k] += n[1] * speed;
+                    self.kvz[k] += n[2] * speed;
+                }
+            }
+            // The triangles' contacts (face.rs) likewise. A corner or an edge of the body (no radius) is met against the
+            // triangle's whole plane: beside the triangle at the start, it is over it a piece later, as deep as the plane is.
+            for f in 0..self.faces {
+                if self.fc_row[f] == NONE {
+                    continue;
+                }
+                let c = (self.fc_row[f] - 1) as usize;
+                let b = self.pbody[self.fc_a[f] as usize] as usize;
+                if self.dom[c] > 0.0 || self.b_ease[b] < 0.0 || (pass == 1 && self.b_ease[b] == 0.0) {
+                    continue;
+                }
+                let carried = [self.mx[c], self.my[c], self.mz[c]];
+                let met = self.face_meet_plane(f, c, 0.0, carried, still, [0.0; 3], still);
+                let near = match met {
+                    Some((corners, _, n, _, gap, over)) if (over || self.fc_k[f] == 0.0) && !corners.iter().any(|&k| self.linked_to(k, c)) => Some((n, gap)),
+                    _ => None,
+                };
+                if pass == 0 {
+                    if let Some((_, gap)) = near {
+                        self.ease_scratch(b, self.fc_r[f] - gap);
+                    }
+                    continue;
+                }
+                let (back, speed) = self.ease_of(b, dt);
+                if let Some((n, _)) = near {
+                    self.fc_px[f] -= n[0] * back;
+                    self.fc_py[f] -= n[1] * back;
+                    self.fc_pz[f] -= n[2] * back;
+                    self.fc_vx[f] += n[0] * speed;
+                    self.fc_vy[f] += n[1] * speed;
+                    self.fc_vz[f] += n[2] * speed;
+                } else {
+                    // A round place of the body that is not over the triangle now: the triangle's reach is short for the step.
+                    self.fc_r[f] = (self.fc_r[f] - back).max(0.0);
+                }
+            }
+            if pass == 0 {
+                // A new body that starts clear (or a rounding error in, which is left to the contact) has no shortfall.
+                for b in 0..self.bodies {
+                    if self.b_ease[b] == 0.0 {
+                        self.b_ease[b] = if self.b_deep[b] > START_INSIDE_SLOP { self.b_deep[b] } else { -1.0 };
+                    }
+                    self.b_deep[b] = 0.0;
+                }
+            }
+        }
+        // The step closes its share.
+        for b in 0..self.bodies {
+            if self.b_ease[b] > 0.0 {
+                let left = self.b_ease[b] - self.ease_of(b, dt).1 * dt;
+                self.b_ease[b] = if left > START_INSIDE_SLOP { left } else { -1.0 };
+            }
+        }
+    }
+
+    /// Notes how deep a contact of the new body `b` starts (`ease_out`'s first pass).
+    fn ease_scratch(&mut self, b: usize, depth: f32) {
+        if self.b_ease[b] == 0.0 && depth > self.b_deep[b] {
+            self.b_deep[b] = depth;
+        }
+    }
+
+    /// What body `b`'s reach is short by at the start of this step, and how fast that closes over it.
+    fn ease_of(&self, b: usize, dt: f32) -> (f32, f32) {
+        let back = self.b_ease[b].max(0.0);
+        (back, (back / dt).min(START_INSIDE_SPEED))
     }
 
     /// Ends a step: targeted particles land on their targets.
