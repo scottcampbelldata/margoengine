@@ -11,6 +11,7 @@ import {
   type GeometryData,
 } from '@margoengine/geometry/utils';
 import { Noise } from './noise.js';
+import { windToNormals } from './card-winding.js';
 
 export function placed(
   data: GeometryData,
@@ -250,11 +251,10 @@ function leafClumps(x: number, y: number, z: number, size: number, phase: number
       mid = [(base[0] + tip[0]) / 2, (base[1] + tip[1]) / 2, (base[2] + tip[2]) / 2],
       corners = [...base, mid[0] + sx, mid[1] + sy, mid[2] + sz, ...tip, mid[0] - sx, mid[1] - sy, mid[2] - sz],
       start = positions.length / 3;
-    // Front and back get their own vertices so each side keeps a consistent tangent frame.
-    positions.push(...corners, ...corners);
-    uvs.push(0.5, 0, 1, 0.5, 0.5, 1, 0, 0.5, 0.5, 0, 1, 0.5, 0.5, 1, 0, 0.5);
+    // One winding a card; `generateTreeMesh` turns it to the normal it shades with (`windToNormals`).
+    positions.push(...corners);
+    uvs.push(0.5, 0, 1, 0.5, 0.5, 1, 0, 0.5);
     indices.push(start, start + 1, start + 2, start, start + 2, start + 3);
-    indices.push(start + 4, start + 6, start + 5, start + 4, start + 7, start + 6);
   }
   return geometryData(positions, new Float32Array(positions.length), uvs, indices);
 }
@@ -818,13 +818,22 @@ export function generateTreeMesh(kind: 'conifer' | 'broadleaf', options?: TreeMe
   // Lobes first, then their leaf clumps (broadleaf only), so lobe i keeps its index range.
   const canopy = mergeGeometries([...leaves, ...clumps]),
     center = new Float32Array(3),
-    count = canopy.positions.length / 3;
-  for (let i = 0; i < canopy.positions.length; i++) center[i % 3] += canopy.positions[i] / count;
+    // A clump card counts twice in the crown's middle, once for each side it shows, so the middle stands where the
+    // meshes of two cards a clump put it.
+    lobeEnd = leaves.reduce((sum, lobe) => sum + lobe.positions.length, 0),
+    count = (2 * canopy.positions.length - lobeEnd) / 3;
+  for (let i = 0; i < canopy.positions.length; i++)
+    center[i % 3] += (canopy.positions[i] * (i < lobeEnd ? 1 : 2)) / count;
   // Broadleaf clouds share a single lighting volume, including vertices on inward-facing lobe surfaces.
   if (kind === 'broadleaf') {
     radialNormals(canopy, center[0], center[1], center[2]);
     if (detail < 2)
       mixLobeNormals(canopy, [...leaves, ...clumps], [...lobeCenters, ...lobeCenters.slice(0, clumps.length)]);
+    // The clump cards after the closed lobes turn their one winding to the crown normal they shade with.
+    windToNormals(
+      canopy,
+      leaves.reduce((sum, lobe) => sum + lobe.indices.length, 0),
+    );
   }
   let radius = 0;
   for (let i = 0; i < canopy.positions.length; i += 3)
@@ -853,8 +862,8 @@ const SHRUB_LOBES: readonly (readonly number[])[] = [0, 1, 2].map((i) => {
 /**
  * `count` leaves through the outer shell of one upper half ellipsoid: six-cornered blades of half length `long` on a
  * golden-angle spiral, each at its own depth and turned every way (a spherical leaf angle distribution, from the R2
- * low-discrepancy pair), both faces lit by the direction out of a point `lift` under the origin, so the crown shades as
- * one soft volume.
+ * low-discrepancy pair), its normals the direction out of a point `lift` under the origin, so the crown shades as one
+ * soft volume. A leaf is one fan; the caller turns it to its normals (`windToNormals`) and draws it double sided.
  * @internal
  */
 export function shrubLeaves(
@@ -899,21 +908,16 @@ export function shrubLeaves(
         [-0.55, -0.72],
       ],
       start = positions.length / 3;
-    // Front and back get their own vertices so each side keeps a consistent tangent frame.
-    for (let face = 0; face < 2; face++)
-      for (const [along, across] of outline) {
-        const cx = px + (ax * along + bx * across) * long,
-          cy = py + by * across * long,
-          cz = pz + (az * along + bz * across) * long,
-          length = Math.hypot(cx, cy + lift, cz);
-        positions.push(cx, cy, cz);
-        normals.push(cx / length, (cy + lift) / length, cz / length);
-        uvs.push(0.5 + across * 0.5, 0.5 + along * 0.5);
-      }
-    for (let i = 1; i < 5; i++) {
-      indices.push(start, start + i, start + i + 1);
-      indices.push(start + 6, start + 6 + i + 1, start + 6 + i);
+    for (const [along, across] of outline) {
+      const cx = px + (ax * along + bx * across) * long,
+        cy = py + by * across * long,
+        cz = pz + (az * along + bz * across) * long,
+        length = Math.hypot(cx, cy + lift, cz);
+      positions.push(cx, cy, cz);
+      normals.push(cx / length, (cy + lift) / length, cz / length);
+      uvs.push(0.5 + across * 0.5, 0.5 + along * 0.5);
     }
+    for (let i = 1; i < 5; i++) indices.push(start, start + i, start + i + 1);
   }
   return geometryData(positions, new Float32Array(normals), uvs, indices);
 }
@@ -977,8 +981,9 @@ export function shrubStems(lobes: readonly (readonly number[])[], count: number,
 
 /**
  * A compact, asymmetric dome of separate leaves in three lobes, with gaps between them and a ragged outline, normals
- * pointing out of the shrub; draw `generateShrubStemsMesh` with it for its wood. `options.detail` (default 2, 3,120
- * triangles) draws fewer, larger leaves at 1 (1,152) and 0 (384), in the same bounding box.
+ * pointing out of the shrub; draw `generateShrubStemsMesh` with it for its wood. `options.detail` (default 2, 1,560
+ * triangles) draws fewer, larger leaves at 1 (576) and 0 (192), in the same bounding box. A leaf has one winding,
+ * its front toward its normal: draw the shrub double sided.
  * @throws RangeError when `options.detail` is not 0, 1 or 2.
  */
 export function generateShrubMesh(options?: MeshDetailOptions): GeometryData {
@@ -986,7 +991,9 @@ export function generateShrubMesh(options?: MeshDetailOptions): GeometryData {
     long = 0.065 * Math.sqrt(SHRUB_LEAVES[2] / count),
     lobes = SHRUB_LOBES.map((lobe) => shrubLeaves(count, lobe, long, 0.15));
   fitToHull(lobes, FULL_HULLS.shrub);
-  return computeTangents(mergeGeometries(lobes));
+  const leaves = mergeGeometries(lobes);
+  windToNormals(leaves);
+  return computeTangents(leaves);
 }
 
 /**

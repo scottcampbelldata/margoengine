@@ -35,19 +35,21 @@ const pair = (mesh) => (mesh.canopy ? mesh : { canopy: mesh, trunk: null });
 // The palm, birch and acacia trunks were re-pinned when their taper was fixed to run from a wide root to a narrow tip
 // (plants.test.js 'trunks and limbs taper'); their canopies are unchanged. The shrub was re-pinned when its three smooth
 // domes were rebuilt from separate leaves (shrub-leaves.test.js, KB-SHRUB-BLOBS1).
+// The broadleaf, shrub and tundra canopies changed on 2026-11-29 (KB-PROCEDURAL-WINDING2): their leaf cards lost the
+// second side (the same corners, normals and uvs; the broadleaf's within float32 rounding).
 const MAIN = {
   'conifer.trunk': '04ab2a4b2f292c24',
   'conifer.canopy': '3e0725ca5b286b2c',
   'broadleaf.trunk': '48a2ce39f2ab7962',
-  'broadleaf.canopy': 'e158a9ac0d934fd8',
+  'broadleaf.canopy': '1f9e9ee994c92905',
   'palm.trunk': '0371247f1d1e1854',
   'palm.canopy': '64f0392387ee3f2f',
   'birch.trunk': 'aab5137e2610cf1c',
   'birch.canopy': '2477f80b9dac288e',
   'acacia.trunk': '4a3eb2c3b585caa5',
   'acacia.canopy': '10dc5a0e4cb949db',
-  shrub: '9014d7657768f0ba',
-  tundra: '84f26fd8eb8bd9ed',
+  shrub: '35f3f7e0a9288b49',
+  tundra: '42df3461d912e266',
 };
 
 const makers = {
@@ -87,9 +89,9 @@ test('each lower level has fewer canopy triangles and a valid mesh', () => {
 
 test('broadleaf detail 0 is under 600 triangles and detail 1 under 60 percent of the full canopy', () => {
   const full = triangles(generateTreeMesh('broadleaf').canopy);
-  assert.equal(full, 6240);
+  assert.equal(full, 5520);
   assert.equal(triangles(generateTreeMesh('broadleaf', { detail: 0 }).canopy), 400);
-  assert.equal(triangles(generateTreeMesh('broadleaf', { detail: 1 }).canopy), 3180);
+  assert.equal(triangles(generateTreeMesh('broadleaf', { detail: 1 }).canopy), 2940);
 });
 
 test('lower levels keep the silhouette within 20 percent per axis', () => {

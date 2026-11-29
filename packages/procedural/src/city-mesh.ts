@@ -82,7 +82,8 @@ const GROUND: Record<CityGroundPart, BuildingMaterial> = {
 };
 const FURNITURE: Record<CityFurniturePart, BuildingMaterial> = {
   trunk: paint([0.09, 0.062, 0.038], 0.95),
-  leaves: paint([0.055, 0.13, 0.032], 0.85),
+  // Leaf cards carry one winding, so they draw both sides.
+  leaves: { ...paint([0.055, 0.13, 0.032], 0.85), doubleSided: true },
   'lamp-post': { color: [0.06, 0.065, 0.07], roughness: 0.5, metalness: 0.7 },
   'lamp-head': paint([0.8, 0.76, 0.62], 0.35),
 };

@@ -72,6 +72,10 @@ test('fir spray rings keep the foliage area of the near ring', () => {
 
 // Treeline look: spray normals point about 60 degrees up or more all round, so under a high sun every side of a crown
 // lights alike. `crownNormals` turns them to the outward normal of the crown's cone.
+/** Each triangle's vertex numbers, in ascending order. */
+const corners = ({ indices }) =>
+  Array.from({ length: indices.length / 3 }, (_, t) => [...indices.slice(t * 3, t * 3 + 3)].sort((a, b) => a - b));
+
 test('crownNormals turns foliage normals to the crown cone and moves nothing else', () => {
   const options = { height: 12, crownBase: 2, radius: 3 },
     plain = generateFirSprayLevels(options);
@@ -85,7 +89,8 @@ test('crownNormals turns foliage normals to the crown cone and moves nothing els
     for (const other of [cone[ring], half[ring]]) {
       assert.deepEqual(other.positions, mesh.positions);
       assert.deepEqual(other.uvs, mesh.uvs);
-      assert.deepEqual(other.indices, mesh.indices);
+      // The same triangles; a spray whose crown normal lies on its other side is wound to face it.
+      assert.deepEqual(corners(other), corners(mesh));
     }
     // Mean cosine between each normal and the way out from the stem: the side a sun lights is the side it is on.
     let before = 0,

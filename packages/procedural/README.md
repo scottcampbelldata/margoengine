@@ -179,8 +179,8 @@ For the biome presets there are more plants: `generatePalmMesh()`, `generateBirc
 `GeometryData`; each is rooted at the origin, +Y up, in metres.
 Mesh levels for distance: `generateTreeMesh(kind, options)`, `generateShrubMesh`, `generateTundraShrubMesh`,
 `generatePalmMesh`, `generateBirchMesh` and `generateAcaciaMesh` take `{ detail: 0 | 1 | 2 }` (default 2, the full
-mesh). Level 1 keeps the shape with coarser lobes (a broadleaf canopy goes from 6,240 to
-3,180 triangles); level 0 merges lobes into a few coarse ones for the far rings (400 triangles).
+mesh). Level 1 keeps the shape with coarser lobes (a broadleaf canopy goes from 5,520 to
+2,940 triangles); level 0 merges lobes into a few coarse ones for the far rings (400 triangles).
 Level 1 keeps each axis of the canopy box within 20 percent of level 2; level 0 is stretched to level 2's box (conifer,
 broadleaf, palm, birch, acacia and shrub canopies, within 10 percent on every axis), so far trees keep their size. An
 invalid level throws a `RangeError`.
@@ -386,12 +386,12 @@ console.log(stem.toFixed(3), SPRUCE_HEIGHT_CURVE.a, SPRUCE_HEIGHT_CURVE.b);
 
 Trees return separate `trunk` and `canopy` GeometryData plus canopy `center` and
 `radius`. Six-tier pines keep their timber supports enclosed inside the foliage;
-broadleaf canopies are fifteen lumpy lobes plus 24 opaque, double-sided leaf
+broadleaf canopies are fifteen lumpy lobes plus 24 opaque one-winding leaf
 clumps per lobe (diamond cards rooted inside the lobe and reaching up to about
 0.5 m past it) that break the smooth outline; all their normals radiate from the
-collective centroid. The clumps add 1,440 triangles to the 4,800 of the lobes
+collective centroid. The clumps add 720 triangles to the 4,800 of the lobes
 and need no alpha test, so they keep early depth rejection on phone GPUs.
-Shrubs are separate leaves through three compact, asymmetric dome lobes, with gaps and a ragged outline; their normals point out of the shrub so the crown shades as one soft volume (3,120 triangles, 1,152 and 384 at the lower detail levels, each keeping the same cover). `generateShrubStemsMesh` gives the woody stems inside them, for a bark material. The tundra shrub is a low mat of small leaves (`generateTundraShrubMesh`, 6,240, 2,112 and 576 triangles) with its twigs from `generateTundraShrubStemsMesh`.
+Shrubs are separate leaves through three compact, asymmetric dome lobes, with gaps and a ragged outline; their normals point out of the shrub so the crown shades as one soft volume (1,560 triangles, 576 and 192 at the lower detail levels, each keeping the same cover). Each leaf, as each leaf clump, fir spray and conifer needle spray, has one winding with its front toward its shading normal, so draw foliage double sided (core's `PbrMaterial` default): a back face then shades with its normal flipped toward the viewer. `generateShrubStemsMesh` gives the woody stems inside them, for a bark material. The tundra shrub is a low mat of small leaves (`generateTundraShrubMesh`, 3,120, 1,056 and 288 triangles) with its twigs from `generateTundraShrubStemsMesh`.
 All meshes have contiguous Float32 positions, normals, UVs and tangents, and
 Uint32 indices. Tangents are xyzw, with `cross(normal, tangent.xyz) * w` pointing toward increasing v; `meshTree`
 writes w = -1 on the base cap of each bark tube, whose UV disc is mirrored as seen from below. Trunks of the palm,
@@ -1243,7 +1243,7 @@ for (const {geometry, material} of parts)
   app.engine
     .createMesh()
     .setGeometry(new Geometry(geometry.positions, geometry.normals!, geometry.indices!))
-    .setMaterial(new PbrMaterial({...material, doubleSided: false}));
+    .setMaterial(new PbrMaterial({doubleSided: false, ...material})); // the leaf cards ask for both sides
 await addShadows(app);
 ```
 

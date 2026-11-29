@@ -233,7 +233,7 @@ engine.start();
 
 Each tree, palm, birch, acacia and shrub part draws `@margoengine/procedural`'s `detail` 2, 1 and 0 meshes in its
 three LOD rings (150, 400 and 1,000 m for canopy trees, 15, 40 and 100 percent of `nearRadius` for the rest, 45, 120 and 300 m by default; a broadleaf canopy goes from
-6,240 to 3,180 to 400 triangles), switched hard: a dithered fade between them cost 1.2 to 5.6 ms a frame with shadows.
+5,520 to 2,940 to 400 triangles), switched hard: a dithered fade between them cost 1.2 to 5.6 ms a frame with shadows.
 Rocks, cacti and snags have one mesh. Every part takes scatter's `variation` from a hash of its position, so no two
 trees share a colour: leaves `{ hue: 0.06, value: 0.15 }` with `clusters: 0.6` (canopies shade as clumps about 0.6 m
 across), bark and stone `{ hue: 0.02, value: 0.1 }`. Broadleaf, birch, palm and conifer each have their own green. At the

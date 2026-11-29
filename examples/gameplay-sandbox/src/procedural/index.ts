@@ -97,8 +97,14 @@ export function createProceduralSettlement(engine: EngineKernel, shadows: Shadow
       }
       const transforms = groundTransforms(placements, height, -0.2);
       add(kind + ' trunks and branches', tree.trunk, transforms, 'bark', (_x, y) => contactAO(y, 0.2));
-      add(kind + ' smooth canopy', tree.canopy, transforms, variant ? 'foliage' : 'pine', (x, y, z) =>
-        radialAO(x, y, z, tree.center, tree.radius),
+      // Double sided: the broadleaf's leaf clumps carry one winding.
+      add(
+        kind + ' smooth canopy',
+        tree.canopy,
+        transforms,
+        variant ? 'foliage' : 'pine',
+        (x, y, z) => radialAO(x, y, z, tree.center, tree.radius),
+        true,
       );
     }
     const shrubs = generateShrubMesh(),
@@ -113,8 +119,13 @@ export function createProceduralSettlement(engine: EngineKernel, shadows: Shadow
       bushes = layout.place(SHRUB_CANDIDATES, shrubRadius);
     exclusions.length = 0;
     exclusions.push(...layout.exclusions);
-    add('Spaced perimeter and rock-base shrubs', shrubs, groundTransforms(bushes, height, -0.08), 'foliage', (_x, y) =>
-      contactAO(y, 0.08),
+    add(
+      'Spaced perimeter and rock-base shrubs',
+      shrubs,
+      groundTransforms(bushes, height, -0.08),
+      'foliage',
+      (_x, y) => contactAO(y, 0.08),
+      true,
     );
     add(
       'Cabin and tree-root fern crowns',

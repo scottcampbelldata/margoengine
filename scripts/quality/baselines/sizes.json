@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22414437,
+  "total": 22414828,
   "history": [
     {
       "date": "2026-10-24",
@@ -16638,6 +16638,12 @@
       "commit": "eye-skin-layers",
       "reason": "materials/eye gains the limbal ring, conjunctival veins, the tear meniscus, a second refracted iris layer with crypts and live lid margins; materials/skin gains Burley's normalized diffusion with per-colour radii (Christensen and Burley 2015), K0 and the closed-form slab transmittance. Measured on this tree against origin/main's sources, gzip: eye 4,484 to 5,685 B, skin 15,366 to 16,144 B, settings 20,344 to 22,298 B and serialization 46,338 to 48,382 B (both import eye() and skin() for their feature lists). Ceilings measured + max(3%, 256 B). The eye's bytes are WGSL in the one shader every eye compiles and its live setters; skin's table is built synchronously when a material binds, so a lazy split would need an async step in bindings() that the material path does not have, and the radius path is the K0 series plus a few lines. Core and Stage are unchanged.",
       "grew": 4
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "pending",
+      "reason": "@margoengine/procedural/fir-sprays 1,694 to 1,859 B gzip (ceiling 1,724 to 2,115, measured + 256): the card winding by each triangle's normals (card-winding.ts), which keeps one winding a card right with crown normals too. Worth it: half the triangles and no card shading turned away (KB-PROCEDURAL-WINDING2). A fixed winding would be wrong on crown-normal sprays, and a lazy part would cost more than the helper. Core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17688,7 +17694,7 @@
     "@margoengine/procedural/coral": 4810,
     "@margoengine/procedural/dungeon": 1479,
     "@margoengine/procedural/expression": 4718,
-    "@margoengine/procedural/fir-sprays": 1724,
+    "@margoengine/procedural/fir-sprays": 2115,
     "@margoengine/procedural/flyer": 5015,
     "@margoengine/procedural/foliage-normals": 2750,
     "@margoengine/procedural/forbs": 4082,

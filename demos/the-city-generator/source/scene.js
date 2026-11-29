@@ -111,7 +111,7 @@ export async function openCity(canvas, first, signal) {
       const paints = palettes[plan.era];
       for (const part of plan.parts) {
         const {name, material, positions, normals, indices} = part;
-        const paint = new PbrMaterial({...material, color: paints[name] ?? material.color, doubleSided: false});
+        const paint = new PbrMaterial({...material, color: paints[name] ?? material.color, doubleSided: material.doubleSided ?? false});
         const mesh = engine.createMesh().setGeometry(new Geometry(positions, normals, indices)).setMaterial(paint);
         const dropShadow = ground[name] || name === 'glass' ? undefined : bench.add(mesh, {static: true});
         next.push({mesh, dropShadow});

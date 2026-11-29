@@ -288,8 +288,8 @@ function spray(
         for (let j = 0; j < cols; j++) {
           const a = first + i * (cols + 1) + j,
             c = a + cols + 1;
-          // Both faces: a branch seen from below shows its underside.
-          m.i.push(a, a + 1, c, c, a + 1, c + 1, a, c, a + 1, c, c + 1, a + 1);
+          // One winding, its front up: a double-sided draw shows the underside with the normal flipped.
+          m.i.push(a, a + 1, c, c, a + 1, c + 1);
         }
     };
   band(false, half);
@@ -359,7 +359,7 @@ export function generateConiferMesh(species: ConiferSpecies, options: ConiferMes
         const a = (j / sides) * Math.PI * 2 + k * golden;
         canopy.vertex(Math.cos(a) * r, h - drop, Math.sin(a) * r, j / sides, 1, Math.cos(a), 0.4, Math.sin(a));
       }
-      for (let j = 0; j < sides; j++) canopy.i.push(apex, first + j + 1, first + j, apex, first + j, first + j + 1);
+      for (let j = 0; j < sides; j++) canopy.i.push(apex, first + j + 1, first + j);
     }
   } else if (live || detail === 2 || condition === 'burnt') {
     for (let k = 0; k < whorls.length; k++) {

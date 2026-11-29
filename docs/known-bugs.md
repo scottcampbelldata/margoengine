@@ -92,20 +92,30 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   normals out from it, in the card's own plane, so neither winding is the card's front; `fir-sprays` builds both
   windings on shared vertices too. See KB-PROCEDURAL-WINDING2.
 
-### Open 2026-11-29: conifer imposter cards and fir sprays carry both windings on shared vertices (KB-PROCEDURAL-WINDING2, procedural)
+### Fixed 2026-11-29: fir sprays, needle sprays, shrub leaves and leaf clumps carried both windings (KB-PROCEDURAL-WINDING2, procedural)
 
+- **Repro:** every card triangle of `generateFirSprayLevels` (all three rings) and of `generateConiferMesh` canopies
+  (all species and levels) was built twice on the same vertices, once a winding; every leaf of `generateShrubMesh` and
+  `generateTundraShrubMesh` and every leaf clump of `generateTreeMesh('broadleaf')` twice on the same points.
+- **Cause:** as KB-PROCEDURAL-WINDING1: under a double-sided material the later winding wins the depth tie, so from one
+  side of a card its normal is turned away. In `generateConiferMesh` the two windings also cancelled in
+  `computeVertexNormals`, so the vertex normals came from rounding residue or the crown direction alone: at detail 2 a
+  Douglas fir's canopy had 13 percent of its normals below the horizon.
+- **Fix:** one winding a card, its front toward the normal it shades with (`card-winding.ts` `windToNormals`; the
+  conifer sprays wind face up and their skirts outward before the normals are computed). A double-sided draw shades
+  the back face with the flipped normal. Corners are unchanged on every mesh; positions, normals and uvs of fir sprays
+  and shrubs too; the broadleaf crown's middle counts a clump card twice, so its normals move by float32 rounding only
+  (1.5e-4). Conifer canopy normals are now the sprays' own, half turned to the crown, as `Mesh.finish` meant them (mean
+  y 0.54 to 0.79 at detail 2). The conifer imposter images are byte-identical. Triangles halve on the cards (shrub
+  3,120 to 1,560, tundra shrub 6,240 to 3,120, broadleaf canopy 6,240 to 5,520). Foliage must draw double sided: the
+  city's `leaves` part says so (`BuildingMaterial.doubleSided`), and the gameplay sandbox and the city demo's source
+  follow it. Built demo pages keep their old bundle until rebuilt.
+- **Regression test:** `packages/procedural/test/card-winding.test.js`: no card triangle has a reversed twin, every
+  card's front faces its normals, and the same meshes with the other winding added fail both.
+- **Still open:** the conifer imposter (`generateConiferImposter`), whose normals lie in the card's plane: with the
+  conifer far-ring rework (KB-PROCEDURAL-OAKIMPOSTER1).
 - **Owners (manager, 2026-11-29):** the conifer imposter's winding stays with KB-PROCEDURAL-OAKIMPOSTER1's lane (lane
   C); fir sprays and shrubs, and back-face leaf transmission in scatter, are lane E's.
-
-- **Repro:** `generateConiferImposter` (packages/procedural/src/conifers.ts, `idx.push(a0, b0, a1, a1, b0, b1, a0, a1,
-  b0, a1, b1, b0)`) and `generateFirSprayLevels` (packages/procedural/src/fir-sprays.ts, two `indices.push` a strip
-  quad) build each quad twice, once a winding, on the same vertices.
-- **Cause:** as KB-PROCEDURAL-WINDING1: under a double-sided material the later winding wins the depth tie, so from
-  one side of each quad its normal is flipped. The conifer imposter's normals lie in the card's plane (out from the
-  axis and a little up), so no single winding is right from both sides: it needs its own design (half-cards, or a
-  baked normal per texel as the broadleaf far ring takes).
-- **Next:** fir sprays: one winding a quad by the sign of its summed vertex normals against its face, with the
-  `wrongSides` test of broadleaves.test.js. Conifer imposter: with the conifer far-ring rework.
 
 ### Fixed 2026-11-29: biomes copied the physics Wasm kernel loader, and quality duplicates went red on main (KB-DUP-WASMCOMPILE1, biomes)
 

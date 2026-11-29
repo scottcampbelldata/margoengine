@@ -113,6 +113,7 @@ export interface BuildingMaterial {
     readonly color: readonly [number, number, number];
     readonly roughness: number;
     readonly metalness: number;
+    readonly doubleSided?: boolean;
 }
 
 export interface BuildingOpening {

@@ -159,6 +159,7 @@ interface BuildingMaterial {
     readonly color: readonly [number, number, number];
     readonly roughness: number;
     readonly metalness: number;
+    readonly doubleSided?: boolean;
 }
 
 type BuildingPart = 'walls' | 'interior' | 'furniture' | 'stairs' | 'fixtures' | 'metalwork' | 'fabric' | 'mats' | 'trim' | 'roof' | 'glass' | 'frames' | 'doors' | 'base' | 'porch' | 'awning' | 'chimney' | 'gutters';

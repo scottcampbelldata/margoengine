@@ -233,6 +233,8 @@ export interface BuildingMaterial {
   readonly color: readonly [number, number, number];
   readonly roughness: number;
   readonly metalness: number;
+  /** Set on parts that must draw both sides, such as a city's leaf cards. */
+  readonly doubleSided?: boolean;
 }
 /** The part names; a part missing from `parts` had nothing in it. */
 export type BuildingPart =

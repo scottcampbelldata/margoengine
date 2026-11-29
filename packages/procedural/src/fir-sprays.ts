@@ -1,5 +1,6 @@
 import { geometryData, type GeometryData } from '@margoengine/geometry/utils';
 import { rangeError, typeError } from '../../shared/errors.js';
+import { windToNormals } from './card-winding.js';
 
 /** Normalized atlas rectangle [u0, v0, u1, v1], with the spray tip toward v0 and its stem toward v1. */
 export type FirSprayRegion = readonly [number, number, number, number];
@@ -162,7 +163,6 @@ function canopy(
     }
     for (let n = 0; n < divisions; n++) {
       const a = first + n * 2;
-      indices.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
       indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
     }
   }
@@ -204,7 +204,9 @@ function canopy(
       }
     }
   }
-  return geometryData(positions, normals, uvs, indices);
+  const data = geometryData(positions, normals, uvs, indices);
+  windToNormals(data);
+  return data;
 }
 
 /**
@@ -212,7 +214,7 @@ function canopy(
  * spray atlas. The rings use the same heights and main branch directions. The first two draw all whorls, and the far
  * ring keeps alternating lower whorls and the full crown tip. The sprays the middle and far rings keep are wider and
  * longer, so each ring covers about the foliage area of the near one and a far crown stays dense rather than thinning
- * to a bare stem. Both faces of every spray have winding and UVs.
+ * to a bare stem. Each spray has one winding, its front toward its normals: draw them double sided.
  *
  * @example
  * ```ts

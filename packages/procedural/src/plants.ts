@@ -23,6 +23,7 @@ import {
   type LobeSpec,
   type MeshDetailOptions,
 } from './foliage.js';
+import { windToNormals } from './card-winding.js';
 
 /** A tree as two meshes: wood and foliage (empty for a snag). */
 export interface TreeMesh {
@@ -235,8 +236,8 @@ const TUNDRA_LOBES: readonly (readonly number[])[] = [0, 1, 2, 3, 4, 5].map((i) 
 
 /**
  * A low, wind-pressed tundra shrub, as a dwarf birch grows: a flat, ragged mat of small rounded leaves; draw
- * `generateTundraShrubStemsMesh` with it for its twigs. `options.detail` (default 2, 6,240 triangles) draws fewer,
- * larger leaves at 1 (2,112) and 0 (576), in the same bounding box.
+ * `generateTundraShrubStemsMesh` with it for its twigs. `options.detail` (default 2, 3,120 triangles) draws fewer,
+ * larger leaves at 1 (1,056) and 0 (288), in the same bounding box. A leaf has one winding: draw it double sided.
  * @throws RangeError when `options.detail` is not 0, 1 or 2.
  */
 export function generateTundraShrubMesh(options?: MeshDetailOptions): GeometryData {
@@ -245,7 +246,9 @@ export function generateTundraShrubMesh(options?: MeshDetailOptions): GeometryDa
     // Lit from well under the ground, so a flat mat shades as mostly facing the sky.
     lobes = TUNDRA_LOBES.map((lobe) => shrubLeaves(count, lobe, long, 0.6));
   fitToHull(lobes, FULL_HULLS.tundra);
-  return computeTangents(mergeGeometries(lobes));
+  const leaves = mergeGeometries(lobes);
+  windToNormals(leaves);
+  return computeTangents(leaves);
 }
 
 /**
