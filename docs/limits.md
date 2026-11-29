@@ -9765,7 +9765,19 @@ Elastic rods (`@margoengine/physics/rod`, 2026-11-26):
   - the elastic catenary with its grounded length within 0.3 % at 100 segments (held to 1 %);
   - the 33 m chain of Bergdahl et al. (2016), its top driven clockwise round circles of 0.075 to 0.2 m at 1.25 to 3.5 s: the
     measured top tension maxima (30 cases, read to +-5 %) within a mean of 2.7 % (bias +1.6 %), 23 within the reading
-    error, the worst 7.4 % (at the two smallest radii and longest periods); held to 3.5 % and 8 %.
+    error; held (2026-11-29) to each case's validation uncertainty by ASME V&V 20 (the reading error and the model's spread
+    over the stated EA 10 +- 0.5 kN and mass 0.0818 +- 0.0005 kg/m, each a rectangular distribution, u_val 3.0 to 3.5 %):
+    chi-square 39.3 over the 30 cases against 43.8 at 95 %, every case within 2.33 u_val, and the two cases the paper's
+    own code (MooDy) was run on, r 0.2 m at 1.25 and 3.5 s, at -0.4 % and +4.1 %, inside the reading error. Six cases lie
+    past 5 %, and a seventh at +4.95 % (T 3.0 s, r 0.075 m), all at the small radii and long periods where the peak is
+    least: T 2.0 s r 0.1 m (+5.6 %), T 2.5 s r 0.075 and 0.1 m (+5.8 %, +7.4 %), T 3.0 s r 0.1 m (+7.1 %) and T 3.5 s r
+    0.075 and 0.1 m (+7.1 %, +6.7 %); four of them past 2 u_val. Over all 30 the errors lean high, a mean of +0.50 u_val,
+    which hints at a small systematic error in the inputs (the drag coefficient or the length) rather than scatter. Two
+    things in the measurement bear on them: at T 3.5 s and r 0.075 m the measured
+    peak, 27.8 N, sits 1.8 % below the static elastic catenary's tension at the circle's farthest point (28.3 N, which the
+    line holds within 0.3 % at rest), a floor the paper's own drag (C_Dn 2.5) can only add to on the upstroke; and every
+    long-period row rises unevenly between r 0.1 and 0.125 m (by 6 to 8 N against 3.5 to 4.3 N the step before), where the
+    line rises evenly. The paper states no tolerance on the 33 m length, though 1 cm of it moves these cases by about 5 %.
 - Vortex-induced vibration against measurements (`packages/physics/tests/rod-viv.test.js`, 2026-11-27): the pipes of Fu et al. (2025, arXiv 2502.05748), measured values read from their Figs. 5, 7, 9 and 12. The wake's two amplitudes (`lift` 0.56, `drag` 0.53 at Re 5e4) were calibrated on the uniform 1.6 m/s case's cross-flow and in-line RMS (+2.5 % and -1.8 % after calibration; a change of 0.01 in either moves them about 1.5 % and 3 %); everything else is held out and held to the miss of the paper's own validated CFD on that case:
   - uniform 1.6 m/s: modes as measured (third across, fifth in line); the bow -8.3 % (CFD +9.8 %, held to it);
   - uniform 0.4 m/s: modes as measured (first and first, where the paper's CFD gives the second in line); across +2.4 % (CFD -23 %), in line +0.4 % (CFD -11 %), bow +8.4 % (held to 10 %);

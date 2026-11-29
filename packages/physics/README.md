@@ -752,7 +752,7 @@ on what rests there. `clumps` add weights or buoys at nodes; `breakingLoad` part
 snap loads come of themselves when a slack line is pulled taut. Hold its ends with `setEnd` (a fairlead that moves), step it
 with `step(dt)` (it takes the substeps its springs need), and read `tension(i)`, `endForce(end)` (the load on what holds
 that end), `position(i)` and `velocity(i)`. Checked against the measured top tensions of a 33 m chain driven round circles
-(Bergdahl et al. 2016, 30 cases, mean error 2.7 %) and the elastic catenary with its grounded length.
+(Bergdahl et al. 2016, 30 cases, mean error 2.7 %, within the measurement's validation uncertainty by ASME V&V 20) and the elastic catenary with its grounded length.
 
 ```ts
 import {MooringLine} from '@margoengine/physics/mooring';

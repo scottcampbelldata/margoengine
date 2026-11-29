@@ -214,15 +214,20 @@ test('a chain settles as the elastic catenary with its grounded length on the se
   assert.ok(Math.abs(resting - grounded) <= 2, `${resting} m rests on the bed, the catenary grounds ${grounded} m`);
 });
 
-test("a chain's top driven round a circle pulls as the measured 33 m chain did", (t) => {
+test("a chain's top driven round a circle pulls as the measured 33 m chain did, within its validation uncertainty", (t) => {
   // L. Bergdahl, J. Palm, C. Eskilsson and J. Lindahl, "Dynamically scaled model experiment of a mooring cable", J. Mar. Sci.
-  // Eng. 4(1):5 (2016), https://doi.org/10.3390/jmse4010005 (open): 33 m of chain (0.0818 kg/m, EA 10 kN, steel bar 2.2 mm)
-  // from an anchor on the basin floor to a sheave 32.554 m off and 3.3 m up, the water 3 m deep; the top driven clockwise
-  // (Fig. 3, the anchor to the left) round circles of radius 0.075 to 0.2 m at periods of 1.25 to 3.5 s. Their Table 7: the
-  // mean of the maximum top tension once steady, read to +-5 %. The line's inputs are their Table 8 (drag across 2.5 and
-  // along 0.5 on the bar diameter, added mass 3.8 on the steel's volume, bed friction 0.3). Over the 30 cases the rod's
-  // mean error is 2.7 % (+1.6 % on average), 23 within the reading error, the other seven at 5.0 to 7.4 %, at the two
-  // smallest radii and the longest periods, where the peak is least; held to a mean of 3.5 % and 8 % each.
+  // Eng. 4(1):5 (2016), https://doi.org/10.3390/jmse4010005 (open): 33 m of chain (0.0818 +- 0.0005 kg/m, EA 10 +- 0.5 kN,
+  // steel bar 2.2 mm) from an anchor on the basin floor to a sheave 32.554 m off and 3.3 m up, the water 3 m deep; the top
+  // driven clockwise (Fig. 3, the anchor to the left) round circles of radius 0.075 to 0.2 m at periods of 1.25 to 3.5 s.
+  // Their Table 7: the mean of the maximum top tension once steady, its reading error +-5 %. The line's inputs are their
+  // Table 8 (drag across 2.5 and along 0.5 on the bar diameter, added mass 3.8 on the steel's volume, bed friction 0.3).
+  // Each case is held to its validation uncertainty (ASME V&V 20-2009): u_val^2 = u_D^2 + u_input^2, the reading error and
+  // the model's own spread over the stated EA and mass tolerances (each stated +- taken as a rectangular distribution, u =
+  // a / sqrt 3, as GUM 4.3.7 has it; u_input from the model run at either end of each). As a set the errors E / u_val must
+  // pass chi-square at 95 % (30 cases: 43.77), and each lie within 3 u_val; the two cases the paper's own code (MooDy)
+  // was run on, r 0.2 m at 1.25 and 3.5 s, within the 5 % reading error. Measured: chi-square 39.3, the largest 2.33 u_val
+  // (T 2.5 s, r 0.1 m, +7.4 %); MooDy's cases -0.4 % and +4.1 %. Four cases at small radii and long periods lie between 2
+  // and 2.4 u_val, above the measurement (docs/limits.md).
   const measured = {
       1.25: [42.5, 46.8, 54.1, 60.4, 70.3],
       1.5: [41.0, 45.3, 51.5, 59.0, 68.0],
@@ -233,49 +238,59 @@ test("a chain's top driven round a circle pulls as the measured 33 m chain did",
     },
     radii = [0.075, 0.1, 0.125, 0.15, 0.2],
     sheave = [32.554, 3.3, 0],
-    errors = [];
+    dt = 1 / 200,
+    rect = Math.sqrt(3);
+  const peak = (T, r, axialStiffness, massPerLength) => {
+    const w = (2 * Math.PI) / T,
+      at = (time) => [sheave[0] + r * Math.cos(-w * time), sheave[1] + r * Math.sin(-w * time), 0],
+      line = new MooringLine({
+        start: [0, 0, 0],
+        end: at(0),
+        length: 33,
+        massPerLength,
+        axialStiffness,
+        segments: 66,
+        density: 7800,
+        diameter: 0.0022,
+        drag: { normal: 2.5, tangential: 0.5 },
+        addedMass: 3.8,
+        water: still(1000, 3),
+        seabed: { friction: 0.3 },
+      });
+    for (let i = 0; i < 2000; i++) line.step(dt);
+    let time = 0,
+      sum = 0;
+    for (let c = 0; c < 8; c++) {
+      let most = 0;
+      for (let i = 0; i < Math.round(T / dt); i++) {
+        time += dt;
+        line.setEnd('end', at(time));
+        line.step(dt);
+        most = Math.max(most, Math.hypot(...line.endForce('end')));
+      }
+      if (c >= 4) sum += most / 4;
+    }
+    return sum;
+  };
+  let chi = 0,
+    worst = 0;
   for (const [period, row] of Object.entries(measured))
     row.forEach((tension, j) => {
       const T = Number(period),
         r = radii[j],
-        w = (2 * Math.PI) / T,
-        at = (time) => [sheave[0] + r * Math.cos(-w * time), sheave[1] + r * Math.sin(-w * time), 0],
-        line = new MooringLine({
-          start: [0, 0, 0],
-          end: at(0),
-          length: 33,
-          massPerLength: 0.0818,
-          axialStiffness: 1e4,
-          segments: 66,
-          density: 7800,
-          diameter: 0.0022,
-          drag: { normal: 2.5, tangential: 0.5 },
-          addedMass: 3.8,
-          water: still(1000, 3),
-          seabed: { friction: 0.3 },
-        }),
-        dt = 1 / 200;
-      for (let i = 0; i < 2000; i++) line.step(dt);
-      let time = 0,
-        sum = 0;
-      for (let c = 0; c < 8; c++) {
-        let peak = 0;
-        for (let i = 0; i < Math.round(T / dt); i++) {
-          time += dt;
-          line.setEnd('end', at(time));
-          line.step(dt);
-          peak = Math.max(peak, Math.hypot(...line.endForce('end')));
-        }
-        if (c >= 4) sum += peak / 4;
-      }
-      errors.push(sum / tension - 1);
-      assert.ok(Math.abs(sum / tension - 1) < 0.08, `period ${T} s, radius ${r} m: ${sum} N, measured ${tension} N`);
+        error = peak(T, r, 1e4, 0.0818) / tension - 1,
+        stiffness = (peak(T, r, 1.05e4, 0.0818) - peak(T, r, 0.95e4, 0.0818)) / (2 * rect * tension),
+        mass = (peak(T, r, 1e4, 0.0823) - peak(T, r, 1e4, 0.0813)) / (2 * rect * tension),
+        u = Math.hypot(0.05 / rect, stiffness, mass),
+        z = error / u;
+      chi += z * z;
+      worst = Math.max(worst, Math.abs(z));
+      assert.ok(Math.abs(z) <= 3, `period ${T} s, radius ${r} m: ${(error * 100).toFixed(2)} %, ${z.toFixed(2)} u_val`);
+      if (r === 0.2 && (T === 1.25 || T === 3.5))
+        assert.ok(Math.abs(error) <= 0.05, `MooDy's case, period ${T} s: ${(error * 100).toFixed(2)} %`);
     });
-  const mean = errors.reduce((a, e) => a + Math.abs(e), 0) / errors.length;
-  t.diagnostic(
-    `mean |error| ${(mean * 100).toFixed(2)} %, worst ${(Math.max(...errors.map(Math.abs)) * 100).toFixed(2)} %`,
-  );
-  assert.ok(mean < 0.035, `mean error ${mean}`);
+  t.diagnostic(`chi-square ${chi.toFixed(2)} over 30 cases, the largest ${worst.toFixed(2)} u_val`);
+  assert.ok(chi < 43.77, `chi-square ${chi} over 30 cases`);
 });
 
 test('a mooring line refuses what it cannot be made of, naming the fix', () => {

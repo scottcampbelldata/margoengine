@@ -20174,6 +20174,23 @@ was read.
   n)^2 of w L^4 / 8EI at n links (Margo's measurement, 20 to 200 links, up to 1e-4 short of it); the default is the fewest
   n within the stated accuracy with that margin. The second-order fix of the strand solver's stencil is recorded under SOFT-03 for its owner.
 
+## physics mooring: the measured chain held to its validation uncertainty (SOFT-02, 2026-11-29)
+
+Files: `packages/physics/tests/mooring.test.js`. A test's bound, no code from elsewhere.
+
+- ASME V&V 20-2009, "Standard for Verification and Validation in Computational Fluid Dynamics and Heat Transfer" (its
+  validation comparison E = S - D against u_val^2 = u_num^2 + u_input^2 + u_D^2, as the method is widely described):
+  each case's bound from the reading error and the model's spread over the stated input tolerances.
+- JCGM 100:2008, "Evaluation of measurement data: Guide to the expression of uncertainty in measurement" (GUM),
+  https://www.bipm.org/en/committees/jc/jcgm/publications, 4.3.7: a stated +- a with nothing more known taken as a
+  rectangular distribution, u = a / sqrt 3.
+- The chi-square test of the 30 normalised errors at 95 % (critical value 43.77 for 30 degrees of freedom, standard
+  tables).
+- L. Bergdahl, J. Palm, C. Eskilsson and J. Lindahl (2016), as recorded above: the reading error (+-5 %) and the chain's
+  stiffness (10,000 +- 500 N) and mass (0.0818 +- 0.0005 kg/m) tolerances; J. Palm, C. Eskilsson and L. Bergdahl, Ocean
+  Engineering 144 (2017) 266-276, https://doi.org/10.1016/j.oceaneng.2017.08.041 (read), Fig. 5: MooDy run on the r 0.2 m
+  cases only.
+
 ## physics loads: a circular cylinder's drag through the drag crisis (SOFT-02, 2026-11-29)
 
 Files: `packages/physics/src/loads/morison.ts` (`reynoldsDrag`, `cylinderCoefficients`),
