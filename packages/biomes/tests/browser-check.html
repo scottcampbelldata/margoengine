@@ -68,8 +68,13 @@ async function shotEngine(position,target){
 const norm=v=>{const l=Math.hypot(...v);return v.map(x=>x/l);};
 const luma=(d,k)=>(0.2126*d[k]+0.7152*d[k+1]+0.0722*d[k+2])/255;
 // Where a ray from `p` along `d` meets the world's region heights (bilinear, 16 m grid), marched in 4 m steps to 6 km.
-function hit(world,p,d){
+// The world overview call copies the whole height field, so a caller takes it once per world and passes the sampler to every
+// ray (KB-GPU-PRECHECKS1: one copy per ray made farForest's three green shares 130 s of CPU and the check pass 4 min).
+function heights(world){
  const o=world.overview(),[x0,z0]=world.bounds,h=(x,z)=>{const fx=Math.min(o.width-1.001,Math.max(0,(x-x0)/o.resolution)),fz=Math.min(o.depth-1.001,Math.max(0,(z-z0)/o.resolution)),ix=Math.floor(fx),iz=Math.floor(fz),tx=fx-ix,tz=fz-iz,g=(i,j)=>o.height[j*o.width+i],a=g(ix,iz)+(g(ix+1,iz)-g(ix,iz))*tx,b=g(ix,iz+1)+(g(ix+1,iz+1)-g(ix,iz+1))*tx;return a+(b-a)*tz;};
+ return h;
+}
+function hit(h,p,d){
  for(let t=4;t<6000;t+=4){const q=[p[0]+d[0]*t,p[1]+d[1]*t,p[2]+d[2]*t];if(q[1]<=h(q[0],q[2]))return q;}
  return null;
 }
@@ -96,7 +101,7 @@ async function alpine(){
   own=k=>Math.max(0,lin(mask[k])-lin(black[k]));
  const rock=new Uint8Array(W*H),snow=new Uint8Array(W*H),high=new Int8Array((W>>1)*(H>>1)).fill(-1);
  // Ground height per 2 x 2 pixel block, marched only where the mask shows rock.
- const above=(x,y)=>{const b=(y>>1)*(W>>1)+(x>>1);if(high[b]<0){const q=hit(world,position,s.ray(x&~1,y&~1));high[b]=+(q!==null&&q[1]>2600);}return high[b];};
+ const ground=heights(world),above=(x,y)=>{const b=(y>>1)*(W>>1)+(x>>1);if(high[b]<0){const q=hit(ground,position,s.ray(x&~1,y&~1));high[b]=+(q!==null&&q[1]>2600);}return high[b];};
  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
   const i=y*W+x,k=i*4,[r,gg,b]=[own(k),own(k+1),own(k+2)],floor=lin(20);
   if(b>r&&b>3*gg&&b>floor)snow[i]=1;
@@ -228,7 +233,7 @@ async function farForest(){
  const world=await BiomeWorld.create({biomes:[presets.temperate],climate:{latitude:47,rainfall:1000},height:{relief:{seed:9,relief:600,base:160}}}),[bx,bz]=world.bounds;
  const position=[bx+300,world.heightAt(bx+300,bz+300)+60,bz+300],target=[bx+2300,world.heightAt(bx+2300,bz+2300),bz+2300];
  const s=await shotEngine(position,target),W=s.canvas.width,H=s.canvas.height;
- const green=(d)=>{let g=0,n=0;for(let y=0;y<H;y++)for(let x=0;x<W;x++){const p=hit(world,position,s.ray(x,y));if(!p)continue;const dist=Math.hypot(p[0]-position[0],p[2]-position[2]);if(dist<1200||dist>2400)continue;n++;const k=(y*W+x)*4;if(d[k+1]>d[k]*1.05&&d[k+1]>d[k+2]*1.05)g++;}return {share:g/Math.max(1,n),n};};
+ const ground=heights(world),green=(d)=>{let g=0,n=0;for(let y=0;y<H;y++)for(let x=0;x<W;x++){const p=hit(ground,position,s.ray(x,y));if(!p)continue;const dist=Math.hypot(p[0]-position[0],p[2]-position[2]);if(dist<1200||dist>2400)continue;n++;const k=(y*W+x)*4;if(d[k+1]>d[k]*1.05&&d[k+1]>d[k+2]*1.05)g++;}return {share:g/Math.max(1,n),n};};
  let surfaceFormat,farCount;
  const off=await s.pixels(world,{objects:true,far:false,canopy:0,radius:1000}),on=await s.pixels(world,{objects:true,far:{radius:2500},canopy:0,radius:1000}),both=await s.pixels(world,{objects:true,radius:1000},view=>{surfaceFormat=view.terrain.surfaceHeightTexture?.format;farCount=view.objects.farCount;});
  const out={off:green(off),on:green(on),both:green(both),surfaceFormat,farCount,errors:s.errs.splice(0)};
