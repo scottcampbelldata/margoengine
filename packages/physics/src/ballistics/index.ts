@@ -1,6 +1,15 @@
 // @margoengine/physics/ballistics: a projectile's flight (BREAK-04) and what it does where it strikes (BREAK-05).
-export { type Aim, type AimOptions, aim } from './aim.js';
+export {
+  type Aim,
+  type AimOptions,
+  type RangeCard,
+  type RangeCardOptions,
+  type RangeRow,
+  aim,
+  rangeCard,
+} from './aim.js';
 export { type Dispersion, M855_M4, M855_TEST_BARREL, disperse } from './dispersion.js';
+export { VAPOUR_LIGHTNESS, moistAirDensity, vapourFraction } from './air.js';
 export { ballisticsError } from './errors.js';
 export {
   type DragLaw,
@@ -19,6 +28,7 @@ export {
 } from './drag.js';
 export {
   type Air,
+  type BallisticBand,
   EARTH_ROTATION,
   FLIGHT_WORDS,
   type FlightModel,
@@ -26,6 +36,7 @@ export {
   type Shot,
   type Spin,
   type SpinModel,
+  type Station,
   type Trajectory,
   type Wind,
   airDrag,

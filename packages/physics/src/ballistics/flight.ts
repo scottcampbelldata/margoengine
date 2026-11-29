@@ -26,6 +26,7 @@
 // flies as a point mass.
 import { DRY_AIR_GAS_CONSTANT, STANDARD_GRAVITY, airDensity, standardAtmosphere } from '@margoengine/math/atmosphere';
 import { cos, sin } from '@margoengine/math/pinned';
+import { VAPOUR_LIGHTNESS, moistAirDensity, vapourFraction } from './air.js';
 import { type DragLaw, SPHERE_DRAG, dragCoefficient } from './drag.js';
 import { ballisticsError } from './errors.js';
 
@@ -49,9 +50,10 @@ export interface Shot {
   /**
    * Ballistic coefficient against its drag law, lb/in^2 as published (a metric one in kg/m^2 is 703.07 times it), 0.01
    * to 3, in place of `formFactor`: the form factor is then the mass in pounds over the coefficient times the diameter
-   * in inches squared.
+   * in inches squared. A maker that publishes it by speed band passes the bands, fastest first: each holds from its
+   * `above` speed up to the band before it, and the last holds down to a stop.
    */
-  readonly ballisticCoefficient?: number;
+  readonly ballisticCoefficient?: number | readonly BallisticBand[];
   /** A rifled shot's spin and its aerodynamic slopes, for the modified point mass and its spin drift (default none). */
   readonly spin?: Spin;
   /**
@@ -59,6 +61,14 @@ export interface Shot {
    * yaw of repose (needs `spin`). Default `'modified'` when `spin` is given, else `'point'`.
    */
   readonly model?: 'point' | 'modified';
+}
+
+/** One speed band of a banded ballistic coefficient. */
+export interface BallisticBand {
+  /** The coefficient in this band, lb/in^2, 0.01 to 3. */
+  readonly coefficient: number;
+  /** The slowest air speed the band holds at, m/s, 0 to 5,000 (a published 2,200 ft/s is 670.56). */
+  readonly above: number;
 }
 
 /**
@@ -115,6 +125,26 @@ export interface Air {
    * and north as a unit [x, z] in the world's horizontal plane (default [0, -1], so +x is east).
    */
   readonly earth?: { readonly latitude: number; readonly north?: readonly [number, number] };
+  /**
+   * The weather measured at the firing point, the world's y = 0, as a ballistic calculator takes it (default the
+   * standard atmosphere at `altitude`): station pressure, Pa, 30,000 to 110,000 (default the standard one at
+   * `altitude`); temperature, K, 223.15 to 333.15 (default the standard one there); relative humidity, 0 to 1 (default
+   * 0). Moist air is weighed by the CIPM-2007 formula; above and below the firing point the air keeps the standard
+   * atmosphere's lapse from these values and the same share of water vapour.
+   */
+  readonly station?: { readonly pressure?: number; readonly temperature?: number; readonly humidity?: number };
+}
+
+/** The weather at the firing point as the flight reads it: offsets from the standard atmosphere and the vapour's share. */
+export interface Station {
+  /** Added to the standard temperature, K. */
+  readonly warmer: number;
+  /** The standard pressure is multiplied by it. */
+  readonly pressure: number;
+  /** The mole fraction of water vapour. */
+  readonly vapour: number;
+  /** The moist air's gas constant, J/(kg K), for its speed of sound. */
+  readonly gas: number;
 }
 
 /** A shot in its air, checked once: what `stepFlight` and `fly` integrate. */
@@ -131,6 +161,10 @@ export interface FlightModel {
   readonly steady: Vec3;
   /** The modified point mass's spin terms, or null for a point mass. */
   readonly spin: SpinModel | null;
+  /** A banded coefficient's bands as pairs [slowest air speed m/s, k], fastest first, or null for one coefficient. */
+  readonly bands: Float64Array | null;
+  /** The weather measured at the firing point, or null for the standard atmosphere. */
+  readonly station: Station | null;
 }
 
 /**
@@ -145,34 +179,80 @@ const finite3 = (v: ArrayLike<number> | undefined, n = 3): boolean =>
 /** Checks a shot and its air and returns the model its flight integrates. */
 export function flightModel(shot: Shot, air: Air = {}): FlightModel {
   const { mass, diameter } = shot;
-  const bc = shot.ballisticCoefficient;
-  if (bc !== undefined && shot.formFactor !== undefined)
+  const given = shot.ballisticCoefficient;
+  if (given !== undefined && shot.formFactor !== undefined)
     throw ballisticsError(
       'A shot has both a formFactor and a ballisticCoefficient; pass one, they say the same thing.',
     );
-  if (bc !== undefined && !(bc >= 0.01 && bc <= 3))
-    throw ballisticsError(`A shot's ballisticCoefficient is ${bc}; pass lb/in^2 from 0.01 to 3.`);
-  // Pounds over inches squared: 1 lb is 0.45359237 kg, 1 in. is 0.0254 m.
-  const form = bc === undefined ? (shot.formFactor ?? 1) : mass / 0.45359237 / (bc * (diameter / 0.0254) ** 2);
   if (!(Number.isFinite(mass) && mass > 0)) throw ballisticsError(`A shot's mass is ${mass}; pass kilograms above 0.`);
   if (!(Number.isFinite(diameter) && diameter > 0))
     throw ballisticsError(`A shot's diameter is ${diameter}; pass metres above 0.`);
-  if (!(form >= 0.1 && form <= 10))
-    throw ballisticsError(
-      bc === undefined
-        ? `A shot's formFactor is ${form}; pass 0.1 to 10.`
-        : `A shot's ballisticCoefficient ${bc} gives a form factor of ${form} for its mass and diameter; check all three against the published figures (0.1 to 10).`,
-    );
-  if (!(mass / (form * diameter * diameter) >= 1))
-    throw ballisticsError(
-      `A shot of ${mass} kg and ${diameter} m has under 1 kg per square metre of form factor times diameter squared, lighter than anything that flies as a projectile; pass a heavier or smaller shot.`,
-    );
+  const list: readonly BallisticBand[] | null =
+    given === undefined ? null : typeof given === 'number' ? [{ coefficient: given, above: 0 }] : given;
+  if (list && !(Array.isArray(list) && list.length >= 1 && list.length <= 16))
+    throw ballisticsError("A shot's ballisticCoefficient bands are not a list of 1 to 16 { coefficient, above }.");
+  const ks: number[] = [];
+  for (let i = 0; i < (list ? list.length : 1); i++) {
+    const bc = list?.[i]?.coefficient;
+    const above = list ? list[i]?.above : 0;
+    if (list && !(bc! >= 0.01 && bc! <= 3))
+      throw ballisticsError(`A shot's ballisticCoefficient is ${bc}; pass lb/in^2 from 0.01 to 3.`);
+    if (!(above! >= 0 && above! <= 5000 && (i === 0 || above! < list![i - 1]!.above)))
+      throw ballisticsError(
+        `A ballisticCoefficient band holds above ${above} m/s; pass 0 to 5,000 m/s, the fastest band first and each slower than the one before.`,
+      );
+    // Pounds over inches squared: 1 lb is 0.45359237 kg, 1 in. is 0.0254 m.
+    const form = list ? mass / 0.45359237 / (bc! * (diameter / 0.0254) ** 2) : (shot.formFactor ?? 1);
+    if (!(form >= 0.1 && form <= 10))
+      throw ballisticsError(
+        list
+          ? `A shot's ballisticCoefficient ${bc} gives a form factor of ${form} for its mass and diameter; check all three against the published figures (0.1 to 10).`
+          : `A shot's formFactor is ${form}; pass 0.1 to 10.`,
+      );
+    if (!(mass / (form * diameter * diameter) >= 1))
+      throw ballisticsError(
+        `A shot of ${mass} kg and ${diameter} m has under 1 kg per square metre of form factor times diameter squared, lighter than anything that flies as a projectile; pass a heavier or smaller shot.`,
+      );
+    ks.push((form * Math.PI * diameter * diameter) / (8 * mass));
+  }
+  let bands: Float64Array | null = null;
+  if (list && list.length > 1) {
+    bands = new Float64Array(2 * list.length);
+    for (let i = 0; i < list.length; i++) {
+      bands[2 * i] = list[i]!.above;
+      bands[2 * i + 1] = ks[i]!;
+    }
+  }
   const altitude = air.altitude ?? 0;
   if (!(altitude >= -2000 && altitude <= 80000))
     throw ballisticsError(`The air's altitude is ${altitude}; pass metres from -2,000 to 80,000.`);
   const seaLevelTemperature = air.seaLevelTemperature ?? 288.15;
   if (!(seaLevelTemperature >= 200 && seaLevelTemperature <= 350))
     throw ballisticsError(`The air's seaLevelTemperature is ${seaLevelTemperature}; pass kelvin from 200 to 350.`);
+  let station: Station | null = null;
+  if (air.station) {
+    const [T0, P0] = standardAtmosphere(altitude, seaLevelTemperature);
+    const { pressure = P0, temperature = T0, humidity = 0 } = air.station;
+    if (!(pressure >= 30000 && pressure <= 110000))
+      throw ballisticsError(
+        `The station pressure is ${pressure}; pass pascals from 30,000 to 110,000 (1,013.25 hPa is 101,325).`,
+      );
+    if (!(temperature >= 223.15 && temperature <= 333.15))
+      throw ballisticsError(
+        `The station temperature is ${temperature}; pass kelvin from 223.15 to 333.15 (-50 to 60 degC).`,
+      );
+    if (!(humidity >= 0 && humidity <= 1))
+      throw ballisticsError(
+        `The station humidity is ${humidity}; pass a relative humidity from 0 to 1 (53 % is 0.53).`,
+      );
+    const vapour = vapourFraction(pressure, temperature, humidity);
+    station = {
+      warmer: temperature - T0,
+      pressure: pressure / P0,
+      vapour,
+      gas: DRY_AIR_GAS_CONSTANT / (1 - vapour * VAPOUR_LIGHTNESS),
+    };
+  }
   const gravity = air.gravity ?? [0, -STANDARD_GRAVITY, 0];
   if (!finite3(gravity))
     throw ballisticsError("The air's gravity is not three finite numbers; pass [x, y, z] in m/s^2.");
@@ -199,7 +279,7 @@ export function flightModel(shot: Shot, air: Air = {}): FlightModel {
   if (model === 'modified' && !shot.spin)
     throw ballisticsError("A shot flown by the 'modified' point mass needs its spin; pass shot.spin or model 'point'.");
   return {
-    k: (form * Math.PI * diameter * diameter) / (8 * mass),
+    k: ks[0]!,
     law: shot.drag ?? SPHERE_DRAG,
     altitude,
     seaLevelTemperature,
@@ -208,6 +288,8 @@ export function flightModel(shot: Shot, air: Air = {}): FlightModel {
     wind: typeof wind === 'function' ? wind : null,
     steady: wind && typeof wind !== 'function' ? [wind[0], wind[1], wind[2]] : [0, 0, 0],
     spin: model === 'modified' ? spinModel(shot.spin!, mass, diameter) : null,
+    bands,
+    station,
   };
 }
 
@@ -279,10 +361,27 @@ function rate(
     ry = vy - w[1]!,
     rz = vz - w[2]!;
   const speed = Math.sqrt(rx * rx + ry * ry + rz * rz);
-  const [T, P] = standardAtmosphere(f.altitude + y, f.seaLevelTemperature);
-  const mach = speed / Math.sqrt(GAMMA * DRY_AIR_GAS_CONSTANT * T);
-  const rho = airDensity(T, P);
-  let drag = f.k * rho * dragCoefficient(f.law, mach) * speed;
+  let [T, P] = standardAtmosphere(f.altitude + y, f.seaLevelTemperature);
+  const st = f.station;
+  let mach: number, rho: number;
+  if (st) {
+    T += st.warmer;
+    P *= st.pressure;
+    mach = speed / Math.sqrt(GAMMA * st.gas * T);
+    rho = moistAirDensity(P, T, st.vapour);
+  } else {
+    mach = speed / Math.sqrt(GAMMA * DRY_AIR_GAS_CONSTANT * T);
+    rho = airDensity(T, P);
+  }
+  // A banded coefficient takes the first band, fastest first, that the shot's air speed is at or above.
+  let k = f.k;
+  const b = f.bands;
+  if (b) {
+    let i = 0;
+    while (i + 2 < b.length && speed < b[i]!) i += 2;
+    k = b[i + 1]!;
+  }
+  let drag = k * rho * dragCoefficient(f.law, mach) * speed;
   const o = f.omega,
     g = f.gravity;
   // Gravity and the Earth's turning: the acceleration the yaw of repose answers.

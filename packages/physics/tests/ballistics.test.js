@@ -16,7 +16,11 @@ import {
   M855_M4,
   M855_TEST_BARREL,
   aim,
+  airDrag,
   disperse,
+  moistAirDensity,
+  rangeCard,
+  vapourFraction,
   FLIGHT_WORDS,
   ROUND_SHOT,
   SPHERE_DRAG,
@@ -634,4 +638,174 @@ test('standard drag functions: a ballistic coefficient it cannot use is refused 
   refused({ ...bullet, ballisticCoefficient: 0.2, formFactor: 1 }, 'pass one');
   refused({ ...bullet, ballisticCoefficient: 5 }, '0.01 to 3');
   refused({ mass: 10e-3, diameter: 0.2, drag: G7, ballisticCoefficient: 2 }, 'check all three');
+});
+
+test("station weather: CIPM-2007 moist air meets IAPWS-95's saturation pressures and the paper's own example", () => {
+  // The vapour share of saturated air over its enhancement factor is the saturation pressure, Davis's formula inside
+  // CIPM-2007; W. Wagner and A. Pruss, J. Phys. Chem. Ref. Data 31 (2002) 387, Table 13.1 (IAPWS-95, fitted to
+  // measured vapour pressures, held out here) gives it at the triple point and 20, 25 and 30 degC. Bound 1e-4 relative,
+  // the formula's stated agreement with IAPWS in its range.
+  const p = 101325;
+  for (const [t, saturation] of [
+    [0.01, 611.657],
+    [20, 2339.2],
+    [25, 3169.9],
+    [30, 4247.0],
+  ]) {
+    const f = 1.00062 + 3.14e-8 * p + 5.6e-7 * t * t;
+    const got = (vapourFraction(p, t + 273.15, 1) * p) / f;
+    assert.ok(Math.abs(got / saturation - 1) < 1e-4, `${t} degC: ${got}`);
+  }
+  // Picard et al. (Metrologia 45, 2008) name x_v = 0.06 for saturated air at 600 hPa and 27 degC.
+  assert.ok(Math.abs(vapourFraction(60000, 300.15, 1) - 0.06) < 0.0005);
+  assert.equal(vapourFraction(p, 300, 0), 0);
+  // Dry air at the ISO 2533 sea level weighs its 1.225 kg/m^3 but for the compressibility the ideal gas leaves out
+  // (Z = 0.99958): under 5e-4 apart. Saturated air at 30 degC is lighter by about x_v (1 - M_v/M_a), 1.6 %.
+  const dry = moistAirDensity(p, 288.15, 0);
+  assert.ok(dry > 1.225 && dry - 1.225 < 6e-4);
+  const x = vapourFraction(p, 303.15, 1);
+  const wet = moistAirDensity(p, 303.15, x) / moistAirDensity(p, 303.15, 0);
+  assert.ok(Math.abs(wet - (1 - 0.378 * x)) < 2e-4 && wet < 0.985);
+});
+
+test('station weather: the drag reads the station pressure, temperature and humidity, and the lapse above them', () => {
+  const shot = { mass: 10.04e-3, diameter: 7.82e-3, drag: G7, ballisticCoefficient: 0.221 };
+  const s = new Float64Array(FLIGHT_WORDS);
+  s.set([0, 0, 0, 800, 0, 0], 0);
+  const out = new Float64Array(6);
+  const still = flightModel(shot);
+  // The standard weather given as a station's weighs the air by CIPM-2007 instead of the ideal gas, at the same Mach.
+  const same = flightModel(shot, { station: { pressure: 101325, temperature: 288.15 } });
+  const ratio = airDrag(same, s, out) / airDrag(still, s, out);
+  assert.ok(Math.abs(ratio - moistAirDensity(101325, 288.15, 0) / airDensity(288.15, 101325)) < 1e-12);
+  // A hot, humid, high firing point: the drag is k rho Cd(M) v with the moist air's density and speed of sound.
+  const hot = flightModel(shot, { station: { pressure: 85000, temperature: 308.15, humidity: 0.8 } });
+  const x = vapourFraction(85000, 308.15, 0.8);
+  assert.equal(hot.station.vapour, x);
+  for (const y of [0, 1500]) {
+    s[1] = y;
+    const [T0] = standardAtmosphere(0);
+    const [T, P] = standardAtmosphere(y);
+    const t = T + (308.15 - T0),
+      pressure = (P * 85000) / 101325;
+    const mach = 800 / Math.sqrt(1.4 * (287.05287 / (1 - x * (1 - 18.01528 / 28.96546))) * t);
+    const want = hot.k * moistAirDensity(pressure, t, x) * dragCoefficient(G7, mach) * 800;
+    assert.ok(Math.abs(airDrag(hot, s, out) / want - 1) < 1e-12, `y ${y}`);
+  }
+  // Thin, warm, wet air slows the shot less: it carries farther in the same time than through the standard air.
+  const reach = (f) => fly(f, [0, 1.5, 0], [853, 0, 0], { maxTime: 0.6, ground: -1e4 }).position[0];
+  assert.ok(reach(hot) > reach(still));
+  const refused = (station, text) =>
+    assert.throws(
+      () => flightModel(shot, { station }),
+      (e) => e.code === 'unsupported' && e.message.includes(text) && e.message.includes('#ballistics'),
+    );
+  refused({ pressure: 20000 }, '30,000 to 110,000');
+  refused({ temperature: 400 }, '223.15 to 333.15');
+  refused({ humidity: 53 }, '0 to 1');
+  refused({ pressure: Number.NaN }, '30,000 to 110,000');
+});
+
+test('banded ballistic coefficients: each band flies as its own coefficient, the fastest first', () => {
+  const body = { mass: 10.89e-3, diameter: 7.82e-3, drag: G7 };
+  // Bands as a maker prints them: 0.243 at 2,600 ft/s and above, 0.236 down to 1,900 ft/s, 0.218 below.
+  const bands = [
+    { coefficient: 0.243, above: 792.48 },
+    { coefficient: 0.236, above: 579.12 },
+    { coefficient: 0.218, above: 0 },
+  ];
+  const banded = flightModel({ ...body, ballisticCoefficient: bands });
+  const s = new Float64Array(FLIGHT_WORDS);
+  const out = new Float64Array(6);
+  for (const [speed, coefficient] of [
+    [900, 0.243],
+    [792.48, 0.243],
+    [700, 0.236],
+    [579.12, 0.236],
+    [400, 0.218],
+  ]) {
+    s.set([0, 0, 0, speed, 0, 0], 0);
+    const one = flightModel({ ...body, ballisticCoefficient: coefficient });
+    assert.equal(airDrag(banded, s, out), airDrag(one, s, out), `${speed} m/s`);
+  }
+  // A single coefficient is the one band it always was.
+  assert.equal(flightModel({ ...body, ballisticCoefficient: [{ coefficient: 0.243, above: 0 }] }).bands, null);
+  // Flown 1.8 s from 850 m/s, through all three bands, it carries between its slowest and fastest band's coefficients.
+  const at = (f) => fly(f, [0, 0, 0], [850, 4, 0], { ground: -1e4, maxTime: 1.8 }).position[0];
+  const lo = at(flightModel({ ...body, ballisticCoefficient: 0.218 })),
+    hi = at(flightModel({ ...body, ballisticCoefficient: 0.243 }));
+  assert.ok(at(banded) > lo && at(banded) < hi);
+  const refused = (ballisticCoefficient, text) =>
+    assert.throws(
+      () => flightModel({ ...body, ballisticCoefficient }),
+      (e) => e.code === 'unsupported' && e.message.includes(text) && e.message.includes('#ballistics'),
+    );
+  refused([], '1 to 16');
+  refused(
+    [
+      { coefficient: 0.2, above: 0 },
+      { coefficient: 0.2, above: 500 },
+    ],
+    'fastest band first',
+  );
+  refused([{ coefficient: 0.2, above: -1 }], 'fastest band first');
+  refused([{ coefficient: 9, above: 0 }], '0.01 to 3');
+});
+
+test('range card: with no drag each drop is the vacuum parabola from the zeroed bore, and the zero crosses the sight line', () => {
+  const f = flightModel(HEAVY);
+  const v = 800,
+    h = 0.05;
+  const card = rangeCard(f, v, [50, 100, 300, 600], { sightHeight: h, zero: 100 });
+  const t = Math.tan(card.elevation),
+    c = Math.cos(card.elevation);
+  for (const row of card.rows) {
+    const x = row.range;
+    const parabola = x * t - (g * x * x) / (2 * v * v * c * c) - h;
+    // The row is read on the chord between two 1/240 s steps: off the parabola by at most g dt^2 / 8, 2.2e-5 m.
+    assert.ok(Math.abs(row.drop - parabola) < 3e-5, `${x} m: ${row.drop} vs ${parabola}`);
+    assert.ok(Math.abs(row.time - x / (v * c)) < 1e-9 && Math.abs(row.dropAngle - Math.atan2(row.drop, x)) < 1e-15);
+    assert.ok(
+      row.windage === 0 && Math.abs(row.speed - Math.hypot(v * c, v * Math.sin(card.elevation) - g * row.time)) < 1e-9,
+    );
+  }
+  // The zero is where it crosses (aim's 1e-4 m) and the shot falls below past it, uphill and down as well.
+  assert.ok(Math.abs(card.rows[1].drop) < 1.5e-4 && card.rows[2].drop < 0);
+  const level = rangeCard(f, v, [100, 400], { sightHeight: h, zero: 100 });
+  for (const look of [-0.6, 0.4]) {
+    const tilted = rangeCard(f, v, [100, 400], { sightHeight: h, zero: 100, look });
+    assert.ok(Math.abs(tilted.rows[0].drop) < 1.5e-4 && tilted.rows[1].drop < 0, `look ${look}`);
+    // The rifleman's rule: uphill or down the drop past the zero is less than on the level.
+    assert.ok(tilted.rows[1].drop > level.rows[1].drop && tilted.rows[1].drop < 0, `look ${look}`);
+  }
+});
+
+test("range card: a sight zeroed in calm air reads the day's crosswind as windage; zeroed in the wind it reads none", () => {
+  const shot = { mass: 10.89e-3, diameter: 7.82e-3, drag: G7, ballisticCoefficient: 0.243 };
+  const calm = flightModel(shot);
+  const windy = flightModel(shot, { wind: [0, 0, 4.47] });
+  const card = rangeCard(windy, 800, [100, 500, 1000], { zeroModel: calm });
+  assert.ok(card.rows[0].windage > 0 && card.rows[2].windage > card.rows[1].windage);
+  assert.ok(card.rows[2].speed < card.rows[1].speed && card.rows[2].time > card.rows[1].time);
+  assert.ok(Math.abs(rangeCard(windy, 800, [100]).rows[0].windage) < 1.5e-4);
+  const refused = (call, text) =>
+    assert.throws(
+      call,
+      (e) => e.code === 'unsupported' && e.message.includes(text) && e.message.includes('#ballistics'),
+    );
+  refused(() => rangeCard(calm, 800, []), '1 to 1,000');
+  refused(() => rangeCard(calm, 800, [300, 200]), 'rising');
+  refused(() => rangeCard(calm, 800, [100], { sightHeight: 2 }), '0 to 0.5');
+  refused(() => rangeCard(calm, 800, [100], { look: 2 }), '-1.2 to 1.2');
+  refused(() => rangeCard(calm, 800, [100], { zero: 0 }), '1 to 5,000');
+  refused(() => rangeCard(calm, 800, [100, 3000], { maxTime: 1 }), 'does not reach 3000 m');
+});
+
+test('aim: a short maxTime puts the highest arc on the edge of the shots that reach in time, and the low arc is still found', () => {
+  // Steep shots are still short of 100 m when 1 s runs out; the greatest height sits at that edge and the search must
+  // step back to it instead of calling the target out of reach.
+  const calm = flightModel({ mass: 10.89e-3, diameter: 7.82e-3, drag: G7, ballisticCoefficient: 0.243 });
+  const short = aim(calm, [0, 0, 0], [100, 0.038, 0], 800, { maxTime: 1, tolerance: 1e-4 });
+  const long = aim(calm, [0, 0, 0], [100, 0.038, 0], 800, { tolerance: 1e-4 });
+  assert.ok(Math.abs(short.elevation - long.elevation) < 1e-6 && short.miss < 1e-4);
 });

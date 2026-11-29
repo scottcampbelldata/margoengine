@@ -32,9 +32,19 @@ export interface Air {
         readonly latitude: number;
         readonly north?: readonly [number, number];
     };
+    readonly station?: {
+        readonly pressure?: number;
+        readonly temperature?: number;
+        readonly humidity?: number;
+    };
 }
 
 export const BRICK: Medium;
+
+export interface BallisticBand {
+    readonly coefficient: number;
+    readonly above: number;
+}
 
 export interface BallisticsOptions {
     readonly shots: readonly Shot[];
@@ -112,6 +122,8 @@ export interface FlightModel {
     readonly wind: Wind | null;
     readonly steady: Vec3;
     readonly spin: SpinModel | null;
+    readonly bands: Float64Array | null;
+    readonly station: Station | null;
 }
 
 export interface FlyOptions {
@@ -175,6 +187,31 @@ export const RA4: DragLaw;
 
 export const ROUND_SHOT: DragLaw;
 
+export interface RangeCard {
+    readonly elevation: number;
+    readonly rows: RangeRow[];
+    readonly steps: number;
+}
+
+export interface RangeCardOptions {
+    readonly sightHeight?: number;
+    readonly zero?: number;
+    readonly look?: number;
+    readonly zeroModel?: FlightModel;
+    readonly dt?: number;
+    readonly maxTime?: number;
+}
+
+export interface RangeRow {
+    readonly range: number;
+    readonly drop: number;
+    readonly windage: number;
+    readonly dropAngle: number;
+    readonly windageAngle: number;
+    readonly speed: number;
+    readonly time: number;
+}
+
 export interface Ricochet {
     readonly kind: 'ricochet' | 'buried';
     readonly speed: number;
@@ -204,7 +241,7 @@ export interface Shot {
     readonly diameter: number;
     readonly drag?: DragLaw;
     readonly formFactor?: number;
-    readonly ballisticCoefficient?: number;
+    readonly ballisticCoefficient?: number | readonly BallisticBand[];
     readonly spin?: Spin;
     readonly model?: 'point' | 'modified';
 }
@@ -231,6 +268,13 @@ export interface SpinModel {
     readonly yawDrag: DragLaw | null;
 }
 
+export interface Station {
+    readonly warmer: number;
+    readonly pressure: number;
+    readonly vapour: number;
+    readonly gas: number;
+}
+
 export interface Target {
     readonly body: {
         readonly row: number;
@@ -251,6 +295,8 @@ export interface Trajectory {
     readonly spin: number;
     readonly yaw: number;
 }
+
+export const VAPOUR_LIGHTNESS: number;
 
 export const WATER: Medium;
 
@@ -285,11 +331,15 @@ export function machTable(name: string, mach: ArrayLike<number>, values: ArrayLi
 
 export function medium(name: string, strength: number, inertia: number): Medium;
 
+export function moistAirDensity(pressure: number, temperature: number, vapour: number): number;
+
 export function passage(target: Medium, shot: Shot, speed: number, angle: number, thickness: number, gravity?: number): Passage;
 
 export function passageTime(target: Medium, shot: Shot, speed: number, left: number): number;
 
 export function penetration(target: Medium, shot: Shot, speed: number): Penetration;
+
+export function rangeCard(f: FlightModel, speed: number, ranges: readonly number[], options?: RangeCardOptions): RangeCard;
 
 export function residualSpeed(target: Medium, shot: Shot, speed: number, thickness: number): number;
 
@@ -298,6 +348,8 @@ export function ricochet(surface: Medium, shot: Shot, speed: number, angle: numb
 export function ricochetAngle(surface: Medium, shot: Shot, speed: number, gravity?: number): number;
 
 export function stepFlight(f: FlightModel, s: Float64Array, dt: number): number;
+
+export function vapourFraction(pressure: number, temperature: number, humidity: number): number;
 
 // Not exported from this entry, but used by the exports above:
 

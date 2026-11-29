@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22445635,
+  "total": 22447183,
   "history": [
     {
       "date": "2026-10-24",
@@ -16740,6 +16740,12 @@
       "commit": "pending",
       "reason": "physics/gravity-current (new entry, EARTH-03) 6,111 B gzip: the GravityCurrentSolver, dusty currents on the terrain bed. A new optional entry; core and stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "pending",
+      "reason": "BREAK-04 point 3: station weather by CIPM-2007, banded ballistic coefficients and range cards, the rows web ballistic calculators read and print",
+      "grew": 1
     }
   ],
   "items": {
@@ -17610,7 +17616,7 @@
     "@margoengine/physics/aeolian": 8969,
     "@margoengine/physics/ageing": 8325,
     "@margoengine/physics/airborne": 12143,
-    "@margoengine/physics/ballistics": 17176,
+    "@margoengine/physics/ballistics": 18724,
     "@margoengine/physics/boundary-layer": 5681,
     "@margoengine/physics/breach": 6888,
     "@margoengine/physics/breakable": 28797,

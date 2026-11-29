@@ -10698,6 +10698,38 @@ const bullet = flightModel({ mass: 10.04e-3, diameter: 7.82e-3, drag: G7, ballis
 console.log(fly(bullet, [0, 1.5, 0], [884 * Math.cos(5.8e-4), 884 * Math.sin(5.8e-4), 0]).range);
 ```
 
+A maker that publishes the coefficient by speed band passes the bands, fastest first: each `{ coefficient, above }`
+holds from its `above` air speed (m/s) up to the band before it, and the last down to a stop (1 to 16 bands).
+
+### Station weather and range cards
+
+`Air.station` takes the weather as a ballistic calculator does, measured at the firing point (the world's y = 0):
+station `pressure` (Pa), `temperature` (K) and relative `humidity` (0 to 1). Moist air is weighed by the
+CIPM-2007 formula and its speed of sound follows the vapour; above and below, the air keeps the standard lapse from
+those values. `rangeCard(model, speed, ranges, options)` zeroes the sight and prints the card: drop and windage from
+the line of sight (m and rad), speed and time at each range, for a sight `sightHeight` over the bore, zeroed at
+`zero` (in `zeroModel`, the zeroing day's air, if given) and laid at a `look` angle up or downhill.
+
+```ts
+import { G7, flightModel, rangeCard } from '@margoengine/physics/ballistics';
+
+const shot = { mass: 10.89e-3, diameter: 7.82e-3, drag: G7, ballisticCoefficient: 0.243 };
+const today = flightModel(shot, { station: { pressure: 88000, temperature: 303.15, humidity: 0.6 }, wind: [0, 0, 4] });
+const card = rangeCard(today, 800, [100, 300, 600, 1000], { zero: 100, zeroModel: flightModel(shot) });
+for (const row of card.rows) console.log(row.range, (-row.dropAngle * 1000).toFixed(2), 'mil up');
+```
+
+| Option | Default | Range |
+| --- | --- | --- |
+| `station.pressure` | the standard one at `altitude` | 30,000 to 110,000 Pa |
+| `station.temperature` | the standard one at `altitude` | 223.15 to 333.15 K |
+| `station.humidity` | 0 | 0 to 1 |
+| `rangeCard` `sightHeight` | 0.038 m | 0 to 0.5 m |
+| `rangeCard` `zero` | 100 m | 1 to 5,000 m |
+| `rangeCard` `look` | 0 rad | -1.2 to 1.2 rad |
+| `rangeCard` `zeroModel` | the card's own model | a `flightModel` |
+| `rangeCard` `dt` / `maxTime` | 1/240 s / 300 s | 1e-5 to 0.1 s / up to 600 s |
+
 ### Dispersion: no two rounds alike
 
 `disperse(velocity, spread, seed, round)` turns an aimed velocity (an `aim` result's, say) into round `round` of a

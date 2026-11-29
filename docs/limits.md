@@ -13221,17 +13221,26 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   give 0.513 and 0.242), and Courtney et al.'s Doppler-radar G1 and G7 coefficients of nine supersonic tracks give
   one drag within twice their fits' errors (arXiv 1608.06500). Nearer Mach 1 the tracks' mean speeds cannot check
   them (the two laws' ratio changes along a track). G6 and G8, which some calculators offer, are not shipped (no
-  source found): pass them to `dragLaw`. A coefficient is one number over the whole flight: banded coefficients
-  (a different BC by speed, as some makers publish) are not read; make a table with `dragLaw` instead.
+  source found that may be copied in): pass them to `dragLaw`. A banded coefficient (`{ coefficient, above }` bands)
+  switches at each band's speed, a step in the drag as the makers publish it, not a blend.
 - **No measured spin damping default.** `Spin.spinDamping` has no default (the spin is held): no measured C_lp of a
   bullet was found in an open report (McCoy's BRL-MR-3733 has none). Pass a range's C_lp to `machTable`.
-- **The air is set by height and sea-level temperature only.** A calculator's station pressure and humidity are not
-  inputs (dry standard air at the given sea-level temperature); a range card (drop and drift at set ranges) is a loop
-  over `fly` or `stepFlight`, not built in.
+- **Station weather keeps the standard lapse** (2026-11-29). `Air.station` sets the pressure, temperature and
+  humidity at the firing point; the air above and below follows the standard atmosphere's layers shifted to them and
+  keeps the station's mole fraction of water vapour (no inversion, no saturation aloft). Moist air is weighed by
+  CIPM-2007 (fitted for 600 to 1,100 hPa and 15 to 27 degC; outside that its compressibility is extrapolated, under
+  1e-4 in density, far below a drag table's scatter), with carbon dioxide at 400 umol/mol. The speed of sound is
+  sqrt(1.4 R T) with the moist air's gas constant: the ratio of specific heats is held at dry air's 1.4 (about 0.1 % in
+  the speed of sound at 30 degC saturated). No density altitude input: pass the station values it stands for.
+- **Range cards read rows on a chord** (2026-11-29). `rangeCard` reads each range on the straight line between two
+  steps (off a vacuum parabola by g dt^2 / 8, 2.2e-5 m at 1/240 s); ranges are along the line of sight; energy and
+  lead are left to the caller (half m v^2 from `speed`, target speed times `time`); there is no cant and no powder
+  temperature (the muzzle speed is the caller's).
 - **Drag does not depend on the Reynolds number**, only on the Mach number.
 - **Gravity is one vector.** It does not weaken with height or curve with the Earth, so a flight of tens of
   kilometres is a flat-Earth one. The Coriolis term is the only effect of the Earth's turning.
-- **Dry air.** Humidity does not change the density or the speed of sound.
+- **Dry air unless a station is given.** Without `Air.station` the air is the dry standard atmosphere (ideal gas,
+  ISO 2533); humidity is read only from a station.
 - **The ground is a height function**, found to a double's grain inside the last step. A ridge thinner than one
   step's travel between two steps above the ground is passed over; use a smaller `dt` over broken ground.
 - **Ranges:** a shot of at least 1 kg per square metre of form factor times diameter squared; altitude -2,000 to
@@ -13353,7 +13362,7 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   gravity is taken to be the kernel's. The mouth of a bound's furrow is the ball's chord at the depth it dug.
 - **Not built yet:** craters (above), splinters, the Rust kernel for batches, the firing solution, spin drift, the
   debug view and the example page.
-- **Size:** the entry is 17,176 B gzip (14,240 B before the standard drag tables, seven tables an app that imports one of drops the rest of; 13,648 B before the dispersion; 12,526 B before the firing solution; 11,441 B before the spin drift; 11,008 B before the roll and the bounded steps; 9,259 B before the ground, the record and the turn; 7,243 B before strikes; 4,483 B before the solver). Core and Stage gain zero bytes.
+- **Size:** the entry is 18,724 B gzip (17,176 B before the station weather, banded coefficients and range cards; 14,240 B before the standard drag tables, seven tables an app that imports one of drops the rest of; 13,648 B before the dispersion; 12,526 B before the firing solution; 11,441 B before the spin drift; 11,008 B before the roll and the bounded steps; 9,259 B before the ground, the record and the turn; 7,243 B before strikes; 4,483 B before the solver). Core and Stage gain zero bytes.
 
 Light through leaves (2026-11-29). `ScatterOptions.leafTransmission` adds a Lambertian transmission lobe,
 albedo x T x 0.96 x (1 - metalness) x max(-f.l, 0) / pi, to core's direct light where the sun is behind the face seen,

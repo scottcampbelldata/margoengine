@@ -22347,6 +22347,14 @@ samples, and the drag step for a kernel body, v / (1 + c dt), which is the close
   Ballistics", 1999, ch. 4 (known through it). Held-out check: E. Courtney, C. Morris and M. Courtney, "Accurate
   Measurements of Free Flight Drag Coefficients with Amateur Doppler Radar", arXiv 1608.06500, 2016 (read), Tables A1
   and A2; B. Litz, "Calculating the drag model", Applied Ballistics ABDOC130 (the Mach 3 values, known through it).
+- Station weather (air.ts, 2026-11-29): A. Picard, R. S. Davis, M. Glaser and K. Fujii, "Revised formula for the
+  density of moist air (CIPM-2007)", Metrologia 45 (2008) 149-155, https://doi.org/10.1088/0026-1394/45/2/004 (read,
+  NIST's copy): equation (1), the vapour fraction (A1.1 to A1.3, Davis's saturation pressure and the enhancement
+  factor) and the compressibility (A2.1), with their constants. Held-out check: W. Wagner and A. Pruss, "The IAPWS
+  formulation 1995 for the thermodynamic properties of ordinary water substance", J. Phys. Chem. Ref. Data 31 (2002)
+  387, the saturation pressures at the triple point, 20, 25 and 30 degC (known through its standard tables). The
+  banded coefficient and the range card (aim.ts `rangeCard`) are ours over the flight law, written to the inputs
+  and outputs web ballistic calculators show, from their public descriptions; no calculator's code was read.
 - Dispersion (dispersion.ts, 2026-11-29): I. Celmins, "Accuracy and Jump Measurements of the 5.56-mm M855
   Cartridge", ARL-TR-5540, US Army Research Laboratory, 2011, DTIC ADA542434 (read): the jump components and the
   total jump as an angle that does not change with distance (section 2), the launch velocity spread (section 4.1) and

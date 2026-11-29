@@ -124,29 +124,56 @@ export function aim(f: FlightModel, from: Vec3, target: Vec3, speed: number, opt
   // by the small side misses barely moves it.
   // The search only brackets the roots, so it flies in steps eight times as long (at most 0.1 s).
   const coarse = Math.min(8 * dt, 0.1);
+  // The last elevation the search met whose shot reached the target's distance within maxTime.
+  let reached = Number.NaN;
+  const probe = (elevation: number): number => {
+    const height = heightAt(elevation, heading, coarse);
+    if (height !== Number.NEGATIVE_INFINITY) reached = elevation;
+    return height;
+  };
   let a = LOW,
     b = HIGH,
     c = b - GOLD * (b - a),
     d = a + GOLD * (b - a),
-    hc = heightAt(c, heading, coarse),
-    hd = heightAt(d, heading, coarse);
+    hc = probe(c),
+    hd = probe(d);
   while (b - a > 1e-6) {
     if (hc >= hd) {
       b = d;
       d = c;
       hd = hc;
       c = b - GOLD * (b - a);
-      hc = heightAt(c, heading, coarse);
+      hc = probe(c);
     } else {
       a = c;
       c = d;
       hc = hd;
       d = a + GOLD * (b - a);
-      hd = heightAt(d, heading, coarse);
+      hd = probe(d);
     }
   }
-  const top = (a + b) / 2,
+  let top = (a + b) / 2,
     most = heightAt(top, heading);
+  // A short maxTime puts the greatest height on the edge of the shots that reach the distance in time (steeper ones
+  // are still short of it when time runs out): step back to that edge from the reaching side, by halving.
+  if (most === Number.NEGATIVE_INFINITY && Number.isFinite(reached)) {
+    let lo = reached,
+      hi = top,
+      at = heightAt(lo, heading);
+    if (at !== Number.NEGATIVE_INFINITY) {
+      for (let i = 0; i < 60; i++) {
+        const mid = (lo + hi) / 2,
+          m = heightAt(mid, heading);
+        if (m === Number.NEGATIVE_INFINITY) hi = mid;
+        else {
+          lo = mid;
+          at = m;
+        }
+      }
+      top = lo;
+      most = at;
+    }
+  }
   if (!(most >= ty)) throw ballisticsError(outOfReach(distance, ty, most));
   for (let turn = 0; turn < 16; turn++) {
     // The root of h(e) = ty on the chosen side of the top: false position with the Illinois halving of a stale end,
@@ -207,4 +234,135 @@ function outOfReach(distance: number, ty: number, most: number): string {
     ? `the farthest it goes at the target's height is ${(distance + most - ty).toFixed(1)} m`
     : 'it never comes down in time';
   return `The target ${distance.toFixed(1)} m away and ${ty.toFixed(1)} m up is out of reach at this speed: ${at}; pass a faster shot or a nearer target.`;
+}
+
+/** How `rangeCard` zeroes the sight and reads the flight. */
+export interface RangeCardOptions {
+  /** The sight's height over the bore, m, 0 to 0.5 (default 0.038, a scope's 1.5 in.). */
+  readonly sightHeight?: number;
+  /** The zero: the range along the line of sight where the shot crosses it, m, 1 to 5,000 (default 100). */
+  readonly zero?: number;
+  /** The look angle, the line of sight above the horizontal, rad, -1.2 to 1.2 (uphill positive; default 0). */
+  readonly look?: number;
+  /**
+   * The flight the sight was zeroed in (default the card's own): pass the zeroing day's air (calm, standard) to read a
+   * card for today's wind and weather off a sight zeroed then, as a calculator does.
+   */
+  readonly zeroModel?: FlightModel;
+  /** The flight's step, s, 1e-5 to 0.1 (default 1/240). */
+  readonly dt?: number;
+  /** The longest flight followed, s, above 0 and up to 600 (default 300). */
+  readonly maxTime?: number;
+}
+
+/** One row of a range card. */
+export interface RangeRow {
+  /** Range along the line of sight, m. */
+  readonly range: number;
+  /** Height over the line of sight, m (negative below it: the drop to hold or dial over). */
+  readonly drop: number;
+  /** Distance right of the plane of the line of sight, m (wind, spin drift and the Earth's turning). */
+  readonly windage: number;
+  /** The drop as an angle from the sight, rad (a correction up is minus it; 1 mil is 0.001, 1 MOA 2.909e-4). */
+  readonly dropAngle: number;
+  /** The windage as an angle from the sight, rad (right positive). */
+  readonly windageAngle: number;
+  /** The shot's speed over the ground, m/s. */
+  readonly speed: number;
+  /** Time of flight, s. */
+  readonly time: number;
+}
+
+/** A range card: the bore's elevation the zero sets, and the shot at each range. */
+export interface RangeCard {
+  /** The bore's elevation above the line of sight, rad. */
+  readonly elevation: number;
+  readonly rows: RangeRow[];
+  /** Runge-Kutta steps taken, the zeroing's included: the work count. */
+  readonly steps: number;
+}
+
+const card = new Float64Array(FLIGHT_WORDS),
+  before = new Float64Array(FLIGHT_WORDS);
+
+/**
+ * A range card, as a ballistic calculator prints one: the bore is zeroed so the shot crosses the line of sight at
+ * `zero` (with `aim`, in `options.zeroModel`), then the shot is flown in `f` at `speed` m/s, and its drop and windage
+ * from the line of sight, speed and time are read where it passes each range (m along the line of sight, rising). The
+ * line of sight runs along the world's +x, tilted up by the look angle, +z to its right; a row between two steps is
+ * read on the straight line between them, as `aim` reads its target.
+ * @throws MargoError (`unsupported`) for a bad speed, range or option, or a range the shot does not reach in
+ * `maxTime` (the message names the farthest it read).
+ */
+export function rangeCard(
+  f: FlightModel,
+  speed: number,
+  ranges: readonly number[],
+  options: RangeCardOptions = {},
+): RangeCard {
+  const h = options.sightHeight ?? 0.038,
+    zero = options.zero ?? 100,
+    look = options.look ?? 0,
+    dt = options.dt ?? 1 / 240,
+    maxTime = options.maxTime ?? 300;
+  if (!(h >= 0 && h <= 0.5)) throw ballisticsError(`rangeCard's sightHeight is ${h}; pass metres from 0 to 0.5.`);
+  if (!(zero >= 1 && zero <= 5000)) throw ballisticsError(`rangeCard's zero is ${zero}; pass metres from 1 to 5,000.`);
+  if (!(Math.abs(look) <= 1.2)) throw ballisticsError(`rangeCard's look is ${look}; pass radians from -1.2 to 1.2.`);
+  if (!(Array.isArray(ranges) && ranges.length >= 1 && ranges.length <= 1000))
+    throw ballisticsError("rangeCard's ranges are not a list of 1 to 1,000 distances; pass metres, rising.");
+  for (let i = 0; i < ranges.length; i++)
+    if (!(ranges[i]! > 0 && ranges[i]! <= 1e5 && (i === 0 || ranges[i]! > ranges[i - 1]!)))
+      throw ballisticsError(
+        `rangeCard's range ${ranges[i]} is not above 0, up to 100,000 m and past the one before; pass them rising.`,
+      );
+  const cl = cos(look),
+    sl = sin(look);
+  const zeroed = aim(options.zeroModel ?? f, [0, 0, 0], [zero * cl, h + zero * sl, 0], speed, {
+    dt,
+    maxTime,
+    tolerance: 1e-4,
+  });
+  card.fill(0);
+  card.set(zeroed.velocity, 3);
+  if (f.spin) card[7] = f.spin.perMetre * speed;
+  // Along and across the line of sight, from the sight.
+  const along = (s: Float64Array): number => s[0]! * cl + (s[1]! - h) * sl;
+  const over = (s: Float64Array): number => (s[1]! - h) * cl - s[0]! * sl;
+  const rows: RangeRow[] = [];
+  let steps = zeroed.steps;
+  const limit = Math.ceil(maxTime / dt);
+  for (let n = 0; n < limit && rows.length < ranges.length; n++) {
+    before.set(card);
+    steps += stepFlight(f, card, dt);
+    const a0 = along(before),
+      a1 = along(card);
+    while (rows.length < ranges.length && a1 >= ranges[rows.length]!) {
+      const range = ranges[rows.length]!;
+      const k = a1 > a0 ? (range - a0) / (a1 - a0) : 1,
+        at = (i: number): number => before[i]! + k * (card[i]! - before[i]!);
+      const drop = over(before) + k * (over(card) - over(before)),
+        windage = at(2),
+        vx = at(3),
+        vy = at(4),
+        vz = at(5);
+      rows.push({
+        range,
+        drop,
+        windage,
+        dropAngle: atan2(drop, range),
+        windageAngle: atan2(windage, range),
+        speed: Math.sqrt(vx * vx + vy * vy + vz * vz),
+        time: at(6),
+      });
+    }
+  }
+  if (rows.length < ranges.length)
+    throw ballisticsError(
+      `The shot does not reach ${ranges[rows.length]} m along the line of sight in ${maxTime} s (it reads ${rows.length} of ${ranges.length} ranges); pass nearer ranges or a longer maxTime.`,
+    );
+  return {
+    elevation: atan2(zeroed.velocity[1], Math.sqrt(zeroed.velocity[0] ** 2 + zeroed.velocity[2] ** 2)) - look,
+    rows,
+    steps,
+  };
 }
