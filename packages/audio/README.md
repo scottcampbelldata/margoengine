@@ -278,6 +278,105 @@ console.log(sound.pan); // -1: the getter keeps the last value set through `pan`
 Tests: `tests/pan.test.js` (graph, validation, smoothing, lifecycle, teardown and the unsupported context, on
 stand-in audio) and `tests/pan-browser.js` (rendered channels in a real browser).
 
+## Sprite sheets and format fallbacks (`@margoengine/audio/sprites`)
+
+An audio sprite sheet is one file holding many short sounds (UI clicks, coins, footsteps) one after another.
+`AudioSpriteBank` names their intervals and plays any of them, overlapping, from the one decoded buffer: no slicing
+and no copies. `loadAudioFallback` loads the first of several encodings that the browser can play.
+
+```ts
+import {AudioListener} from 'margoengine/audio';
+import {AudioSpriteBank, loadAudioFallback} from 'margoengine/audio/sprites';
+
+const context = new OfflineAudioContext(2, 48000, 48000);
+using listener = new AudioListener({context, smoothing: 0});
+// Opus where the browser plays it, else the WAV; a URL that fails to load moves on to the next.
+const buffer = await loadAudioFallback(listener, ['/sounds/rain-foa.opus', '/sounds/rain-foa.wav'], {
+  signal: AbortSignal.timeout(10000),
+});
+using bank = new AudioSpriteBank(listener, buffer, {
+  click: {offset: 0, duration: 0.05},
+  coin: {offset: 0.1, duration: 0.25},
+  hum: {offset: 0.5, duration: 0.4, loop: true}, // loops inside its own interval
+});
+console.log(bank.names); // ['click', 'coin', 'hum']
+bank.play('coin'); // fire and forget: released when it ends
+bank.play('coin', {volume: 0.5, playbackRate: 1.2}, 0.05); // overlaps the first, 50 ms later on the audio clock
+const hum = bank.create('hum', {volume: 0.3}).play(); // yours to stop, play again or dispose
+console.log((await context.startRendering()).length); // 48000
+hum.stop();
+```
+
+- **Sprites.** Each entry is `{offset, duration, loop?}` in buffer seconds: `offset` 0 or more, `duration` above 0,
+  the whole interval inside the buffer, `loop` default `false`. Names are any nonempty strings; `names` lists them
+  in the order given. A bad entry throws a `RangeError` with code `state` when the bank is made, and a buffer of no
+  length is refused.
+- **`play(name, options, delay)`** starts a new `Audio` on the sprite's interval, `delay` seconds from now on the
+  audio clock (default 0), and returns it. Any number can overlap. The bank releases it when it ends; if you
+  `stop()` one yourself, dispose it too. `options` are the usual sound options (`volume`, `playbackRate`,
+  `detune`, `filters`, `onEnded`...) except the interval and loop ones, which belong to the sprite.
+- **`create(name, options)`** makes the same sound stopped and gives it to you: play it again after it ends, stop
+  it, dispose it. A looping sprite repeats only its own interval.
+- `stopAll()` stops everything: `play` sounds are released, `create` sounds stay yours and can play again. The
+  bank's `dispose()` (or `using`, or the listener's) disposes every sound it made; the buffer stays usable. An
+  unknown name throws code `state`; any call after disposal, code `disposed`.
+- **`loadAudioFallback(listener, candidates, options)`** goes through `candidates` in order. A string's type comes
+  from its extension (`mp3`, `ogg`, `opus`, `wav`, `m4a`, `mp4`, `aac`, `webm`, `flac`); a URL without one needs
+  `{url, type}` with a MIME type, codecs included (`'audio/ogg; codecs="opus"'`). It skips each type the browser's
+  `canPlayType` answers `''` to, and loads the first that loads and decodes, with `listener.load` (cached, so a
+  second call returns the same buffer). A failed candidate moves on to the next. When none is playable it throws
+  code `unsupported`; when every playable one failed, code `failed` with an `AggregateError` of each failure as
+  its `cause`. `signal` stops the whole search. In a worker or a test there is no `document`: pass
+  `canPlayType(type)`.
+
+## One voice limit for every sound (`@margoengine/audio/voices`)
+
+A voice pool caps the copies of one buffer. `AudioVoiceManager` caps every sound on a listener together: at most
+`maxVoices` buffer sources play at once, chosen by priority, then by how loud each would be where the listener is.
+The rest play on as virtual voices, with no source node but a clock that keeps running, so a sound that comes back
+into the cap starts at the point it would have reached, not from the top.
+
+```ts
+import {Audio, AudioListener, PositionalAudio} from 'margoengine/audio';
+import {AudioVoiceManager} from 'margoengine/audio/voices';
+
+const context = new OfflineAudioContext(2, 48000, 48000);
+using listener = new AudioListener({context, smoothing: 0});
+const buffer = context.createBuffer(1, 48000, 48000); // your decoded loop
+using voices = new AudioVoiceManager(listener, {maxVoices: 2});
+
+const music = voices.add(new Audio(listener, {loop: true}).setBuffer(buffer), {priority: 10}); // always heard
+const near = voices.add(new PositionalAudio(listener, {loop: true}).setBuffer(buffer).setPosition(0, 0, -2));
+const far = voices.add(new PositionalAudio(listener, {loop: true}).setBuffer(buffer).setPosition(0, 0, -200));
+for (const voice of [music, near, far]) voice.play(); // play through the handles, not the sounds
+console.log(voices.activeCount, voices.virtualCount, far.isVirtual); // 2 1 true: the far one is the quietest
+far.playbackRate = 1.25; // pitch on the handle; its virtual clock runs 1.25 times as fast too
+console.log((await context.startRendering()).length); // 48000
+```
+
+- **`add(sound, {priority, gain})`** registers a sound that has a decoded buffer and the manager's listener
+  (`Audio`, `PositionalAudio`, `StereoAudio` or a pool's voice) and returns its handle. You keep the sound: the
+  manager never disposes it. A sound can be in one manager once (`attached` error); a sound with a media, stream or
+  node source, no buffer or another listener is refused with `unsupported`.
+- **The handle is the transport.** `play`, `pause`, `stop`, `seek(seconds)`, `currentTime`, `isPlaying`,
+  `isVirtual`, `playbackRate`, `detune` and `priority` belong to the handle, which counts the virtual phase,
+  loop region and pitch included, and ends a one-shot on time (firing the sound's `onEnded`) even while it is
+  virtual. Calling the sound's own `play`, `pause`, `seek` or pitch setters behind the handle's back is not tracked:
+  the next re-rank puts the source back where the handle says. Volume, fades, filters, position and cone stay on the
+  sound and count in the ranking.
+- **Ranking.** Higher `priority` (default 0, any finite number) always wins; among equals the louder estimate wins:
+  the sound's volume and fade times the listener's volume, times the distance and cone gain for a positional sound,
+  times `gain()` if you pass one (your occlusion or bus level, a nonnegative number; nothing in the graph changes). A
+  voice at or below `threshold` (default 0.0001) is virtual even with room under the cap. `maxVoices` (default 32;
+  0 makes every voice virtual) and `threshold` can change live and re-rank at once.
+- **When it re-ranks.** On every listener update (each frame when the listener follows a camera), on `add`, and on
+  any handle call. Losers stop before winners start, so the cap is never passed even for a moment.
+- `activeCount` is the sources playing now and `virtualCount` the voices playing without one.
+- **Disposal.** A handle's `dispose()` stops and unregisters its sound; the manager's `dispose()` (or `using`, or the
+  listener's) does that for all of them. The manager's own `dispose()` leaves the sounds and buffers to you (the listener's
+  disposes its sounds as always). A call on a disposed handle or manager
+  throws code `disposed`; a bad number throws a `RangeError` with code `state`.
+
 ## Doppler
 
 `@margoengine/audio/doppler` shifts buffer pitch from source and listener world motion.
