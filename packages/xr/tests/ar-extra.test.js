@@ -289,3 +289,55 @@ test('disposing from a mesh callback stops the current observation batch', async
   assert.equal(tracker.meshes.size, 0);
   assert.equal(f.listeners.size, 0);
 });
+
+test('marker tracking module: discovered markers, payload, extent, pause and module detection (KB-XR-MARKERS1)', async () => {
+  const { MarkerTracking, markerTrackingSessionOptions, trackingModule } = await import('../dist/ar-extra.js');
+  assert.deepEqual(markerTrackingSessionOptions({ requiredFeatures: ['hit-test'] }).requiredFeatures, [
+    'hit-test',
+    'marker-tracking',
+  ]);
+  assert.equal(markerTrackingSessionOptions().init, undefined, 'the marker module takes no targets');
+  const f = fixture(['marker-tracking']);
+  f.session.markerTrackingActive = true;
+  f.session.pauseMarkerTracking = () => (f.session.markerTrackingActive = false);
+  f.session.resumeMarkerTracking = () => (f.session.markerTrackingActive = true);
+  assert.equal(trackingModule(f.session), 'markers');
+  assert.throws(() => ImageTracking.attach(f.host), /MarkerTracking/);
+  const seen = [];
+  const tracker = MarkerTracking.attach(f.host, { onUpdate: (m) => seen.push(m.length) });
+  const matrix = identity(),
+    extent = { widthInMeters: 0.1, heightInMeters: 0.1 };
+  f.frame.getMarkerTrackingResults = () => [
+    { marker: { markerSpace: { pose: matrix }, payloadString: 'https://example.test', extent }, trackingState: 'tracked' },
+    { marker: { markerSpace: { pose: null }, payloadString: null, extent: null }, trackingState: 'emulated' },
+  ];
+  f.step();
+  matrix[12] = 3;
+  extent.widthInMeters = 9;
+  const [a, b] = tracker.markers;
+  assert.equal(a.payload, 'https://example.test');
+  assert.deepEqual(a.extent, { widthInMeters: 0.1, heightInMeters: 0.1 });
+  assert.equal(a.matrix[12], 0, 'poses are copied');
+  assert.deepEqual([b.trackingState, b.payload, b.extent, b.matrix], ['emulated', null, null, null]);
+  assert.equal(tracker.active, true);
+  tracker.pause();
+  assert.equal(tracker.active, false);
+  tracker.resume();
+  assert.equal(tracker.active, true);
+  f.frame.getMarkerTrackingResults = () => [];
+  f.step();
+  assert.deepEqual(seen, [2, 0]);
+  f.session.dispatchEvent(new Event('end'));
+  assert.equal(f.listeners.size, 0);
+  assert.equal(tracker.markers.length, 0);
+  assert.throws(() => tracker.pause(), /disposed/);
+  // The image tracking module is told apart and refused, and a session without pause reports unsupported.
+  const images = fixture(['marker-tracking']);
+  images.session.getImageTrackability = async () => [];
+  assert.equal(trackingModule(images.session), 'images');
+  assert.throws(() => MarkerTracking.attach(images.host), /ImageTracking/);
+  const bare = fixture(['marker-tracking']);
+  assert.equal(trackingModule(bare.session), null);
+  assert.throws(() => MarkerTracking.attach(bare.host).pause(), /pauseMarkerTracking/);
+  assert.throws(() => MarkerTracking.attach(fixture(['hit-test']).host), /marker-tracking/);
+});

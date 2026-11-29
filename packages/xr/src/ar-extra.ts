@@ -183,6 +183,11 @@ export class ImageTracking {
   ) {
     const session = host.session;
     const feature = session?.enabledFeatures?.includes('marker-tracking') ? 'marker-tracking' : 'image-tracking';
+    if (trackingModule(session) === 'markers')
+      throw margoError(
+        'unsupported',
+        'The session runs the marker tracking module, which finds markers itself; use MarkerTracking',
+      );
     this.lifetime = new SessionLifetime(needSession(host, feature), options.signal, () => this.dispose());
     this.lifetime.stops.push(host.onFrame((state) => this.update(state)));
   }
@@ -209,7 +214,9 @@ export class ImageTracking {
     if (!read)
       throw margoError(
         'unsupported',
-        'The frame has no image tracking results; request marker-tracking or legacy image-tracking',
+        'getMarkerTrackingResults' in state.frame
+          ? 'The session runs the marker tracking module, which finds markers itself; use MarkerTracking'
+          : 'The frame has no image tracking results; request marker-tracking or legacy image-tracking',
       );
     const next = new Map<number, TrackedImage>(),
       space = this.host.referenceSpace;
@@ -235,6 +242,143 @@ export class ImageTracking {
     this.disposed = true;
     this.lifetime.stop();
     this.images.clear();
+  }
+  declare [Symbol.dispose]: () => void;
+  [(Symbol.dispose ?? Symbol()) as symbol](): void {
+    this.dispose();
+  }
+}
+/** Session options for the WebXR marker tracking module: markers (QR codes) the runtime finds itself, no targets. */
+export function markerTrackingSessionOptions(base: XRSessionOptions = {}): XRSessionOptions {
+  return { ...base, requiredFeatures: [...new Set([...(base.requiredFeatures ?? []), 'marker-tracking'])] };
+}
+/**
+ * Which tracking module a session runs: `'markers'` for the marker tracking module (discovered markers,
+ * `getMarkerTrackingResults`), `'images'` for the image tracking module (targets given at session start), or null.
+ * Both may be granted under the `'marker-tracking'` name, so this reads the session's members.
+ */
+export function trackingModule(session: XRNativeSession | null): 'markers' | 'images' | null {
+  if (!session) return null;
+  const s = session as XRNativeSession & Record<string, unknown>;
+  if ('markerTrackingActive' in s || typeof s.pauseMarkerTracking === 'function') return 'markers';
+  if (
+    typeof s.getImageTrackability === 'function' ||
+    typeof s.getTrackedImageScores === 'function' ||
+    s.enabledFeatures?.includes('image-tracking')
+  )
+    return 'images';
+  return null;
+}
+/** The physical size of a found marker. */
+export interface MarkerExtent {
+  readonly widthInMeters: number;
+  readonly heightInMeters: number;
+}
+/** A copied marker observation, retained independently of the browser frame. */
+export interface TrackedMarker {
+  /** `'emulated'` while the runtime holds a marker it can no longer see. */
+  readonly trackingState: 'tracked' | 'emulated';
+  /** The decoded payload (a QR code's text), or null while the runtime has none. */
+  readonly payload: string | null;
+  /** The marker's measured size, or null while unknown. */
+  readonly extent: MarkerExtent | null;
+  /** Pose of the marker centre in the host reference space (x-y is the marker face), or null while unavailable. */
+  readonly matrix: Float32Array | null;
+}
+/** Marker tracking subscriptions. */
+export interface MarkerTrackingOptions {
+  /** Called once per frame with copied observations. Default no callback; markers remains available. */
+  onUpdate?: (markers: readonly TrackedMarker[]) => void;
+  /** Remove frame and session listeners on abort. */
+  signal?: AbortSignal;
+}
+type MarkerResult = {
+  marker: { markerSpace: XRSpace; payloadString: string | null; extent: MarkerExtent | null };
+  trackingState: 'tracked' | 'emulated';
+};
+type MarkerSession = XRNativeSession & {
+  markerTrackingActive?: boolean;
+  pauseMarkerTracking?(): void;
+  resumeMarkerTracking?(): void;
+};
+/** Tracks the markers a marker tracking session finds, with pause and resume. */
+export class MarkerTracking {
+  /** Current copied observations in the runtime's order; replaced every frame. */
+  markers: readonly TrackedMarker[] = Object.freeze([]);
+  private readonly lifetime: SessionLifetime;
+  private disposed = false;
+  /** Attaches after negotiating markerTrackingSessionOptions. */
+  static attach(host: ARExtraHost, options: MarkerTrackingOptions = {}): MarkerTracking {
+    return new MarkerTracking(host, options);
+  }
+  private constructor(
+    private readonly host: ARExtraHost,
+    private readonly options: MarkerTrackingOptions,
+  ) {
+    const session = needSession(host, 'marker-tracking');
+    if (trackingModule(session) === 'images')
+      throw margoError(
+        'unsupported',
+        'The session runs the image tracking module; use ImageTracking with imageTrackingSessionOptions',
+      );
+    this.lifetime = new SessionLifetime(session, options.signal, () => this.dispose());
+    this.lifetime.stops.push(host.onFrame((state) => this.update(state)));
+  }
+  /** True while the runtime looks for markers; false after pause() or when the session does not say. */
+  get active(): boolean {
+    return !this.disposed && (this.lifetime.session as MarkerSession).markerTrackingActive === true;
+  }
+  /** Stops the runtime looking for markers, to save power; observations empty from the next frame. */
+  pause(): void {
+    this.call('pauseMarkerTracking');
+  }
+  /** Starts the runtime looking for markers again. */
+  resume(): void {
+    this.call('resumeMarkerTracking');
+  }
+  private call(name: 'pauseMarkerTracking' | 'resumeMarkerTracking'): void {
+    if (this.disposed) throw margoError('disposed', 'Marker tracking is disposed; attach a tracker to an active session');
+    const session = this.lifetime.session as MarkerSession,
+      method = session[name];
+    if (typeof method !== 'function')
+      throw margoError('unsupported', `The session has no ${name}; use a runtime with the marker tracking module`);
+    method.call(session);
+  }
+  private update(state: XRFrameState): void {
+    if (this.disposed || state.frame.session !== this.lifetime.session) return;
+    const read = (state.frame as XRNativeFrame & { getMarkerTrackingResults?(): readonly MarkerResult[] })
+      .getMarkerTrackingResults;
+    if (!read)
+      throw margoError(
+        'unsupported',
+        'The frame has no marker tracking results; request marker-tracking from a runtime with the marker module',
+      );
+    const space = this.host.referenceSpace,
+      next: TrackedMarker[] = [];
+    for (const result of read.call(state.frame)) {
+      const marker = result.marker,
+        pose = space ? state.frame.getPose(marker.markerSpace, space) : null,
+        extent = marker.extent;
+      next.push(
+        Object.freeze({
+          trackingState: result.trackingState,
+          payload: marker.payloadString ?? null,
+          extent: extent
+            ? Object.freeze({ widthInMeters: extent.widthInMeters, heightInMeters: extent.heightInMeters })
+            : null,
+          matrix: pose ? new Float32Array(pose.transform.matrix) : null,
+        }),
+      );
+    }
+    this.markers = Object.freeze(next);
+    this.options.onUpdate?.(this.markers);
+  }
+  /** Unsubscribes and clears observations; tracking itself is left as it is. Idempotent. */
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.lifetime.stop();
+    this.markers = Object.freeze([]);
   }
   declare [Symbol.dispose]: () => void;
   [(Symbol.dispose ?? Symbol()) as symbol](): void {

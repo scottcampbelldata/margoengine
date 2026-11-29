@@ -107,17 +107,18 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   `relations` argument to `forEach`. Regression: `packages/ecs/test/relation-query.test.js` "negated and optional
   pair terms and the relation wildcard".
 
-### Open 2026-11-29: xr ar-extra has no route for the WebXR marker tracking draft's discovered markers (KB-XR-MARKERS1, xr ar-extra)
+### Fixed 2026-11-29: xr ar-extra had no route for the WebXR marker tracking draft's discovered markers (KB-XR-MARKERS1, xr ar-extra)
 
-- **Repro:** a session with the marker tracking draft (https://github.com/immersive-web/marker-tracking, started
-  December 2025) reports markers it finds itself through `frame.getMarkerTrackingResults()`, each with a `marker`
-  (`markerSpace`, `payloadString`, `extent`) and a `trackingState`, and adds `session.markerTrackingActive`,
-  `pauseMarkerTracking()` and `resumeMarkerTracking()`. `ImageTracking` reads only `getImageTrackingResults()`, so
-  such a session gives no observations, and nothing exposes a marker's payload or extent or pauses tracking.
-- **Cause:** `packages/xr/src/ar-extra.ts` was written against the image tracking module (targets given at session
-  start). Both drafts name the feature `'marker-tracking'`, so `imageTrackingSessionOptions` cannot tell which one a
-  browser grants. A match needs a `MarkerTracking` tracker with copied markers (pose, payload, extent, state), pause
-  and resume, the same lifetime rules as `ImageTracking`, and a way to tell the two modules apart.
+- **Repro:** a session with the marker tracking module (https://github.com/immersive-web/marker-tracking) reports
+  markers it finds itself through `frame.getMarkerTrackingResults()` and adds `markerTrackingActive`,
+  `pauseMarkerTracking()` and `resumeMarkerTracking()`; `ImageTracking` read only `getImageTrackingResults()`, so such
+  a session gave no observations, and nothing exposed a marker's payload or extent or paused tracking.
+- **Cause:** `packages/xr/src/ar-extra.ts` was written against the image tracking module only, and both modules use
+  the feature name `'marker-tracking'`.
+- **Fix:** `MarkerTracking` (copied pose, payload, extent and state; `pause`, `resume`, `active`; the `ImageTracking`
+  lifetime rules), `markerTrackingSessionOptions()` and `trackingModule(session)`, which tells the modules apart by
+  their session members; each tracker refuses the other module's session. Regression:
+  `packages/xr/tests/ar-extra.test.js` "marker tracking module".
 
 ### Fixed 2026-11-29: image trackability on Chrome's shipped image tracking threw `unsupported` (KB-XR-IMAGESCORES1, xr ar-extra)
 

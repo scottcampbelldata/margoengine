@@ -51,6 +51,27 @@ export interface ImageTrackingSessionOptions {
     legacy?: boolean;
 }
 
+export interface MarkerExtent {
+    readonly widthInMeters: number;
+    readonly heightInMeters: number;
+}
+
+export class MarkerTracking {
+    markers: readonly TrackedMarker[];
+    static attach(host: ARExtraHost, options?: MarkerTrackingOptions): MarkerTracking;
+    private constructor();
+    get active(): boolean;
+    pause(): void;
+    resume(): void;
+    dispose(): void;
+    [Symbol.dispose]: () => void;
+}
+
+export interface MarkerTrackingOptions {
+    onUpdate?: (markers: readonly TrackedMarker[]) => void;
+    signal?: AbortSignal;
+}
+
 export class MeshDetection {
     readonly meshes: Map<XRDetectedMesh, DetectedMesh>;
     static create(host: ARExtraHost, options?: MeshDetectionOptions): Promise<MeshDetection>;
@@ -102,6 +123,13 @@ export interface TrackedImageInit {
     readonly widthInMeters: number;
 }
 
+export interface TrackedMarker {
+    readonly trackingState: 'tracked' | 'emulated';
+    readonly payload: string | null;
+    readonly extent: MarkerExtent | null;
+    readonly matrix: Float32Array | null;
+}
+
 export interface XRDetectedMesh {
     readonly meshSpace: XRSpace;
     readonly vertices: Float32Array;
@@ -117,6 +145,10 @@ export interface XRPersistentAnchor extends XRAnchor {
 export function domOverlaySessionOptions(root: Element, base?: XRSessionOptions): XRSessionOptions;
 
 export function imageTrackingSessionOptions(images: readonly TrackedImageInit[], options?: ImageTrackingSessionOptions, base?: XRSessionOptions): XRSessionOptions;
+
+export function markerTrackingSessionOptions(base?: XRSessionOptions): XRSessionOptions;
+
+export function trackingModule(session: XRNativeSession | null): 'markers' | 'images' | null;
 
 // Not exported from this entry, but used by the exports above:
 

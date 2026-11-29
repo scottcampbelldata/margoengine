@@ -363,7 +363,7 @@ Four more entries are separate imports, so a page that does not use them does no
 
 - `@margoengine/xr/locomotion` adds `SmoothLocomotion.attach(xr, options)`: thumbstick walking and smooth turning next to the teleport and snap turn of `Locomotion`, with a vignette that fades in while you move (`vignette: false` turns it off; `comfort` reads its strength). Options and defaults: `speed` 2 (metres per second), `turnSpeed` `Math.PI / 2` (radians per second), `moveHand` `'left'`, `turnHand` `'right'`, `direction` `'head'`, `deadZone` 0.15, `axes` `[2, 3]`, `fieldOfView` `Math.PI / 2`, `feather` 0.2 and `fade` 0.15. Set `enabled = false` to pause it.
 - `@margoengine/xr/hands` adds `SkinnedHands.create(xr, {left, right}, options)`, which drives your own skinned glTF hand models from the 25 tracked joints (`HAND_JOINT_NAMES` lists them). It keeps each asset's inverse binds and weights and loads `@margoengine/animation` when you call it. `jointNames` maps WebXR joint names to your node names when they differ from the generic-hand profile names. Pass at least one model, and not the same model for both hands.
-- `@margoengine/xr/ar-extra` adds `DOMOverlay` (with `domOverlaySessionOptions(root)` for the session request), `ImageTracking` (with `imageTrackingSessionOptions(images)`), `MeshDetection` for the room's triangle meshes, which can draw them as Margo meshes through its `show` option, and `PersistentAnchors`, whose handles belong to the browser and the origin until you delete them. Each needs its WebXR feature in the session and rejects with an `unsupported` error naming what is missing.
+- `@margoengine/xr/ar-extra` adds `DOMOverlay` (with `domOverlaySessionOptions(root)` for the session request), `ImageTracking` (with `imageTrackingSessionOptions(images)`), `MarkerTracking` for QR codes the browser finds itself (with `markerTrackingSessionOptions()`), `MeshDetection` for the room's triangle meshes, which can draw them as Margo meshes through its `show` option, and `PersistentAnchors`, whose handles belong to the browser and the origin until you delete them. Each needs its WebXR feature in the session and rejects with an `unsupported` error naming what is missing.
 - `@margoengine/xr/performance` adds `performanceSessionOptions({framebufferScale, cameraAccess})` for the session request and `XRPerformance.attach(xr, {fixedFoveation, signal})` for a live foveation setting (0 to 1) that is restored when the session ends or the signal aborts. Camera images are a borrowed WebGL texture, valid only inside their XR frame; native WebGPU raw camera access rejects with the capability reason.
 
 ### Thumbstick walking and turning (`@margoengine/xr/locomotion`)
@@ -524,9 +524,48 @@ enter.onclick=async()=>{
   throws `'state'`; after `dispose`, `'disposed'`.
 
 Tested with stand-in sessions (`tests/ar-extra.test.js`, and `tests/ar-extra.browser.mjs` in a real browser); not
-yet run on an AR phone or headset. The newer WebXR marker tracking draft, which finds markers during the session
-(`getMarkerTrackingResults`, a marker's `payloadString`, pausing and resuming) is not covered yet
-(KB-XR-MARKERS1 in [known bugs](../../docs/known-bugs.md)).
+yet run on an AR phone or headset.
+
+#### Markers the browser finds (the marker tracking module)
+
+The WebXR marker tracking module finds QR codes during the session by itself, with no targets given up front.
+`markerTrackingSessionOptions()` requests it; `MarkerTracking` copies what it finds each frame.
+
+```ts
+import {XR} from 'margoengine/xr';
+import {MarkerTracking, markerTrackingSessionOptions} from 'margoengine/xr/ar-extra';
+declare const xr: XR;
+declare const hud: HTMLElement;
+await xr.requestSession('immersive-ar', markerTrackingSessionOptions({optionalFeatures: ['hit-test']}));
+const markers = MarkerTracking.attach(xr, {
+  onUpdate: (found) => {
+    const code = found.find((m) => m.payload !== null);
+    hud.textContent = code ? `${code.payload} (${code.extent?.widthInMeters ?? '?'} m)` : 'Point at a QR code';
+  },
+});
+document.querySelector('#save-power')?.addEventListener('click', () => {
+  if (markers.active) markers.pause();
+  else markers.resume();
+});
+```
+
+- **Observations.** `markers` is a frozen list, in the browser's order and replaced every frame, of copies:
+  `trackingState` (`'tracked'`, or `'emulated'` while the browser holds a marker it cannot see), `payload` (the
+  code's text, or `null` until decoded), `extent` (`widthInMeters` and `heightInMeters`, or `null`) and a
+  column-major `matrix` of the marker centre in `xr.referenceSpace`, its x-y plane on the marker face, or `null`.
+  Markers carry no id in this draft, so match them by payload.
+- **Pause and resume.** `pause()` and `resume()` call the session's `pauseMarkerTracking` and
+  `resumeMarkerTracking` to save power; `active` reads `markerTrackingActive`. A session without them throws
+  `'unsupported'`; after `dispose`, `'disposed'`. `dispose` leaves tracking as it is.
+- **Which module.** Both modules can be granted under the name `'marker-tracking'`. `trackingModule(xr.session)`
+  says `'markers'` (the session has `markerTrackingActive` or `pauseMarkerTracking`), `'images'` (it reports image
+  trackability, or was granted `'image-tracking'`) or `null`. `ImageTracking` refuses a marker session and
+  `MarkerTracking` an image one, each naming the tracker to use.
+
+Sources: M. Al Kalbani and A. Cooper (editors), *WebXR Marker Tracking Module, Level 1*, W3C Immersive Web Community
+Group draft (https://github.com/immersive-web/marker-tracking, `index.bs` and `explainer.md`), for every name above;
+ISO/IEC 18004:2015, *QR Code bar code symbology specification*, the one marker symbology the draft reports. Tested
+with stand-in sessions only; no browser ships the module yet.
 
 ### Render scale, foveation and camera images (`@margoengine/xr/performance`)
 
