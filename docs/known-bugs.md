@@ -551,6 +551,19 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   `facing` (`shared/shadow-source.js` `receiverNormal`); scatter's `lightSide` takes either form.
 - **Regression test:** `packages/shadows/test/back-face-browser.mjs` (both frames match, 0 differing pixels, on WebGPU
   and with `--compat`).
+### Fixed 2026-11-29: transitions' output-format check used `-srgb` targets core cannot draw, which only Firefox reported (KB-FF-SRGBVIEW1, transitions test; found by KB5076)
+
+- **Repro:** native Firefox 161.0, `transitions/test:gpu`: "1x output rgba8unorm-srgb: Validation Error ... In
+  CommandEncoder::finish ... TextureView with '' label is invalid".
+- **Cause:** the check made its `rgba8unorm-srgb` and `bgra8unorm-srgb` outputs without `viewFormats`. Core draws an
+  `-srgb` target through a view in its non-srgb twin, which WebGPU makes only of a texture that names the twin
+  (KB-VIEW-SRGB1, KB-VIEW-SRGB-ERROR1), so those outputs were never valid. Chromium reports the invalid view at submit,
+  outside the check's error scope, so the check passed there while the view drew nothing; Firefox reports it at
+  encoder finish, inside the scope.
+- **Fix:** the check names the twin in `viewFormats` for each `-srgb` output, as core's contract says. Passes on native
+  Firefox 161.0 and Chromium.
+- **Regression:** packages/transitions/test/live-browser.js (failed in Firefox before).
+
 ### Fixed 2026-11-29: shader's strict GLSL check failed in Firefox, which enforces no derivative uniformity (KB-FF-UNIFORMITY1, shader test; found by KB5076)
 
 - **Repro:** native Firefox 161.0, `shader/test:gpu:glsl`: "WGSL modules labelled expect-error compiled cleanly:

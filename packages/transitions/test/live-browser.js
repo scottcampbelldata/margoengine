@@ -143,7 +143,15 @@ export async function liveChecks() {
         'bgra8unorm-srgb',
         ...(samples === 1 ? ['r32float', 'rg32float', 'rgba32float'] : []),
       ]) {
-        const output = engine.gpu.createTexture({ size: [8, 4], format, usage: GPUTextureUsage.RENDER_ATTACHMENT });
+        // An -srgb target names its non-srgb twin in viewFormats, as core draws through a view in that format
+        // (KB-VIEW-SRGB-ERROR1). Without it Chromium reports the invalid view at submit, outside this scope, and
+        // Firefox at encoder finish, inside it (KB-FF-SRGBVIEW1): this output was never valid.
+        const output = engine.gpu.createTexture({
+          size: [8, 4],
+          format,
+          usage: GPUTextureUsage.RENDER_ATTACHMENT,
+          ...(format.endsWith('-srgb') ? { viewFormats: [format.replace('-srgb', '')] } : {}),
+        });
         engine.gpu.pushErrorScope('validation');
         effect.render({ target: output });
         const error = await engine.gpu.popErrorScope();
