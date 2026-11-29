@@ -3606,6 +3606,34 @@ The gun's blowdown momentum ("not validated against a measured after-effect" in 
 **To do before it can be VERIFIED:**
 1. **Fragments and rock stop dead where they land or hit.** `docs/limits.md` says a fragment that lands stops where its step's path meets the ground, and "a hit fragment stops and embeds (no ricochet, no perforation and exit)". Thrown rock in a blast bounces and rolls; flyrock ranges and the spread of a debris field include it. Give landing and hits a bounce and roll from measured restitution and friction, or hand landed rock to EARTH-04's rubble solver, which is on `main`. Check it against civil rockfall measurements: normal and tangential restitution of rock on rock and on soil, for example Asteriou, Saroglou and Tsiambaos (2012) or Chau et al. (2002). Bound it by their scatter.
 
+## Pass 13, 2026-11-28 (`main` at fc42cd042)
+
+### FIRE-05 explosive source and fragments, fifth check: bounce, roll and ricochet only (`@margoengine/physics/explosive`, commit fc42cd042), owner Claude: REOPENED on one item
+
+Only the pass 12 item and what its fix changed were checked, as the process now asks. This list is complete: nothing else in the row is open.
+
+**Checked.** The diff of `flight.ts`, `solver.ts`, `thread.ts` and the kernel's `lib.rs`. Every `tests/explosive*.test.js` and `tests/coupling/explosive*.test.js` file: 76 tests, 76 pass (on the physics package built from fc42cd042).
+
+What holds:
+- On rock, Rn = k / (sin a + s0) and Rt = c + d sin a are fitted on Wang et al.'s 10 cm limestone blocks (*NHESS* 18, 3045, 2018, Table 1). Their 20 cm blocks, held out, lie within two standard deviations in every impact-angle group.
+- Roth's ten mine shots, flown with drag and coming to rest on soil, stay within the shots' scatter. On rock-like ground they would overshoot 1.48 times, so the surface matters.
+- Ricochet off rigid bodies gives the body m(v − v′). A fragment that hits a hull plate stays in it for the punching law.
+- The bounce is identical in TypeScript and the kernel.
+- The thin-ridge test now strikes and bounces back.
+- The world on a hill bed steps the same at 24, 30 and 60 frames a second, and a seek equals a continuous run.
+
+**The declared gaps, judged.**
+- **No fragment spin: beyond the bar.** Lumped-mass rockfall without spin is the state of practice for a debris field's range and spread (CRSP, RocFall's lumped mode), and the run-out here is checked against Roth's measured shots. A rock large enough to be seen tumbling belongs to EARTH-04's rigid rubble, not to the fragment flight.
+- **One bounce per step: beyond the bar.** The world steps at its fixed rate, so the rest point does not depend on the frame rate, as the 24, 30 and 60 fps test shows. Rolling as a run of small bounces is resolved at that rate.
+- **Soil tangential restitution "borrowed from rock for lack of a measurement": a real gap.** Field measurements exist.
+
+**To do before it can be VERIFIED:**
+1. **Soil and debris restitution from measurement.** On `landing: 'soil'` the tangential coefficient is rock's law, and the normal coefficient is 0.15, the middle of Jones et al.'s (2000) 0.10–0.20 range. Published field measurements give both coefficients for these surfaces:
+   - Robotham, Wang and Walton (1995), from a limestone quarry: uncovered limestone blast pile, Rn 0.315 ± 0.064 and Rt 0.712 ± 0.116; partly vegetated limestone scree, Rn 0.303 ± 0.080 and Rt 0.615 ± 0.170. The blast pile is the surface a quarry or crater's own ejecta lands on.
+   - Pfeiffer and Bowen (1989): soft soil, Rn 0.28 to 0.32 and Rt 0.80 to 0.83.
+
+   These soil Rn values sit well above the 0.15 used. Take Rn and Rt for soil and debris from one set, hold out the other, keep Roth's range check, and bound each by the measurements' standard deviations.
+
 ## Catalog gaps found
 
 - **Soft bodies cut or torn into separate bodies.** SOFT-06 (landed in `a82ff99eb`) does not cover this. What exists:
