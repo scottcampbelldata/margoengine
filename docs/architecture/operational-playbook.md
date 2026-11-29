@@ -4269,7 +4269,13 @@ one parallax step, and stands the depth back by `r*(2/(frames-1)+4/frameSize)` s
 A `foliage` bake (2026-11-29) renders each view 4 times larger and resolves it in a full-screen pass to soft coverage, the
 mean depth, the mean normal with its length as the spread (metalness slot) and the mean n_y^2 (the emissive atlas's
 alpha, allocated full size); the draw blends the moments by each texel's own alpha, takes `parallaxSteps` depth reads per
-view and lights a two-moment lobe (`leafShade`), on hemi-octahedral views. Since KB-LOD-OCTFOLIAGE1 (2026-11-29) the
+view and lights a two-moment lobe (`leafShade`), on hemi-octahedral views. Since the high-sun half of
+KB-LOD-OCTFOLIAGE1 (2026-11-29) the bake keeps a third moment, the mean max(0, n_y) (an R8 atlas at binding 9, level 0
+only, resolved in a pass of its own under WebGPU's 32 bytes a sample of colour targets), and `lod_leaf_up` adds back the lobe's error under an overhead sun weighted by max(0, l_y)^2; evidence the CPU
+model below (black alder seeds 1 to 3 overhead 7.71, 8.21 and 8.35 against their own 11.04, 17.90 and 12.19; seeds 2
+and 3's mean inside three standard errors, which two moments miss; seed 1's mean still -3.05, KB-LOD-OCTALDER1) and
+the GPU imposter checks
+of lod, scatter and biomes on both backends, which bind and resolve it. Since KB-LOD-OCTFOLIAGE1 (2026-11-29) the
 resolve gives an empty texel its 8 neighbours' covered mean depth (so parallax beside a lone leaf stays on it) and the
 draw reads a soft bake's coverage Catmull-Rom (`lod_cover`, `cubicWeights`, Keys 1981; 16 texel loads a view, 32
 between mip levels), one WGSL source for WebGPU and the WebGL2 layer (both texel fetches with weights in the shader).

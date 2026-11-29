@@ -18,9 +18,14 @@
 // hole's depth from its 8 neighbours and reads a soft bake's coverage Catmull-Rom. The black alder (leaves at their
 // measured size, each crown at its species' leaf area index) read 6.21 percent against its own 3.94 before (seeds 2
 // and 3: 4.88 against 4.85, 5.00 against 4.72), 2.65 after (1.31, 2.57); the guard below holds that the measure still
-// fails the old draw. Under an overhead sun the black alder reads 10.9 against 11.0, 10.9 against 17.9 and 10.1
-// against 12.2 (the two-moment lobe reads about 3 to 5 percent dark on the mean; before the LAI card count seed 3 read
-// 9.6 against 8.8), so the seed 1 case keeps 13.8 as its overhead ceiling until the lobe's mean is fixed.
+// fails the old draw.
+//
+// High sun (KB-LOD-OCTFOLIAGE1, fixed 2026-11-29): the two-moment lobe read 2.6 to 5.4 percent dark on the mean under
+// an overhead sun on every tree, a Gaussian's share where a sparse crown's n_y is bounded and leans up; the black alder
+// read 10.9 against its own 11.0 on seed 1, behind a 13.8 ceiling (11.40 against 9.62 on seed 3 before the leaves took
+// their measured size). The bake keeps a third moment, the mean max(0, n_y), and the lobe adds back its error under
+// an overhead sun as the sun rises: 7.71, 8.21 and 8.35 against 11.04, 17.90 and 12.19, no ceiling, and the mean of
+// seeds 2 and 3 inside the bias bound below, which the two moments miss.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { BROADLEAF_SPECIES, broadleafLevels } from "../dist/broadleaves.js";
@@ -101,8 +106,10 @@ function tree(species, seed) {
 }
 
 // Worst relative error over the views of `draw` against the near tree, and the near tree's own 45 degree change.
+// With `bias`, the far ring's mean change over the views and its bound: three standard errors of that mean, from the
+// views' own spread (as test/broadleaf-lod.test.js bounds the far ring's bias).
 function worst(rows) {
-  const out = { own: {}, worst: {} };
+  const out = { own: {}, worst: {}, bias: {} };
   for (const key of Object.keys(rows[0][0][0])) {
     out.own[key] = out.worst[key] = 0;
     for (const row of rows)
@@ -116,6 +123,12 @@ function worst(rows) {
           Math.abs(e[1][key] / e[0][key] - 1),
         );
       });
+    const change = rows.flat().map((e) => e[1][key] / e[0][key] - 1),
+      mean = change.reduce((a, b) => a + b, 0) / change.length,
+      sd = Math.sqrt(
+        change.reduce((a, b) => a + (b - mean) ** 2, 0) / (change.length - 1),
+      );
+    out.bias[key] = { mean, bound: (3 * sd) / Math.sqrt(change.length) };
   }
   return out;
 }
@@ -158,9 +171,9 @@ function lit(t, atlas, sun, draw) {
 const pct = (x) => (x * 100).toFixed(2);
 const SUNS = { overhead: [0, 1, 0], side: [0.5, 0.6, 0.62], low: [1, 0.15, 0] };
 
-for (const [species, seed, ceiling] of [
-  ["english-oak", 1, null],
-  ["black-alder", 1, { overhead: 0.138 }],
+for (const [species, seed] of [
+  ["english-oak", 1],
+  ["black-alder", 1],
 ]) {
   test(`${species} seed ${seed}: the octahedral far ring keeps the near tree's coverage and colour from every side, lit or not`, () => {
     const t = tree(species, seed),
@@ -184,10 +197,7 @@ for (const [species, seed, ceiling] of [
       const imposter = lit(t, atlas, sun, (az, el) =>
           octahedralView(atlas, az, el, t.extent, t.cy, { sun, cells: CELLS }),
         ),
-        bar =
-          ceiling && name === "overhead"
-            ? Math.max(imposter.own.luminance, ceiling.overhead)
-            : imposter.own.luminance;
+        bar = imposter.own.luminance;
       assert.ok(
         imposter.worst.luminance <= bar,
         `${name} sun: worst ${pct(imposter.worst.luminance)} against ${pct(bar)}`,
@@ -262,3 +272,36 @@ test("black-alder seed 1: the far-ring measure fails bilinear coverage over cent
     `the old draw's coverage ${pct(m.worst.coverage)} passes ${pct(m.own.coverage)}`,
   );
 });
+
+// KB-LOD-OCTFOLIAGE1, high sun: the far ring keeps the near tree's own change and its mean overhead, and the
+// two-moment lobe's mean misses the bias bound. Seed 1's mean stays 3.05 percent dark against a bound of 1.52 with
+// three moments, where the lobe is exact overhead (KB-LOD-OCTALDER1).
+for (const seed of [2, 3])
+  test(`black-alder seed ${seed}: the octahedral far ring keeps the near tree's colour and its mean under an overhead sun`, () => {
+    const t = tree("black-alder", seed),
+      atlas = alderAtlas(t),
+      sun = SUNS.overhead,
+      draw = (moments) => (az, el) =>
+        octahedralView(atlas, az, el, t.extent, t.cy, {
+          sun,
+          cells: CELLS,
+          moments,
+        }),
+      m = lit(t, atlas, sun, draw(3)),
+      b = m.bias.luminance;
+    assert.ok(
+      m.worst.luminance <= m.own.luminance,
+      `overhead sun: worst ${pct(m.worst.luminance)} against ${pct(m.own.luminance)}`,
+    );
+    assert.ok(
+      Math.abs(b.mean) <= b.bound,
+      `overhead sun: mean ${pct(b.mean)} against ${pct(b.bound)}`,
+    );
+    if (seed === 3) {
+      const two = lit(t, atlas, sun, draw(2)).bias.luminance;
+      assert.ok(
+        Math.abs(two.mean) > two.bound,
+        `the two-moment lobe's mean ${pct(two.mean)} inside ${pct(two.bound)}`,
+      );
+    }
+  });

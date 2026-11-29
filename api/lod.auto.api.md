@@ -86,6 +86,7 @@ class Imposter {
     normal?: GPUTexture;
     glow?: GPUTexture;
     leaf?: GPUTexture;
+    up?: GPUTexture;
     uniform?: GPUBuffer;
     device?: GPUDevice;
     private constructor();
@@ -112,6 +113,7 @@ interface ImposterData {
     hemisphere?: boolean;
     parallaxSteps?: number;
     leaf?: Uint8Array;
+    up?: Uint8Array;
 }
 
 class ImposterFrames {

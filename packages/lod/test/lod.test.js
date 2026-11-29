@@ -896,8 +896,8 @@ test("mock GPU: a foliage bake renders each view 4 times larger, resolves it wit
     );
     assert.equal(
       counts.copies,
-      48,
-      "albedo, normal and the n_y^2 target per view",
+      64,
+      "albedo, normal, the n_y^2 and the max(0, n_y) targets per view",
     );
     assert.equal(
       counts.submits,
@@ -918,6 +918,20 @@ test("mock GPU: a foliage bake renders each view 4 times larger, resolves it wit
     );
     assert.ok(resolver, "the resolve writes the mean n_y^2");
     assert.equal(resolver.fragment.targets.length, 3);
+    // KB-LOD-OCTFOLIAGE1, high sun: the third moment, the mean max(0, n_y), resolved into an R8 atlas the draw reads,
+    // in a pass of its own (with a leaf atlas the soft resolve's targets take WebGPU's 32 bytes a sample).
+    const up = s.h.pipelines.find((p) =>
+      p.vertex?.module?.code?.includes(
+        "up+=max(lod_decode(textureLoad(normal,t,0).xy).y,0.0);k+=1.0;",
+      ),
+    );
+    assert.ok(up, "the third moment's resolve");
+    assert.deepEqual(
+      up.fragment.targets.map((target) => target.format),
+      ["r8unorm"],
+    );
+    assert.doesNotThrow(() => checkWGSL(up.vertex.module.code));
+    assert.equal(imposter.up.width, 128, "the max(0, n_y) atlas is full size");
     assert.match(
       resolver.vertex.module.code,
       /z\/k/,
@@ -1018,6 +1032,20 @@ test("leafShade: the clamped cosine for one normal, the two moments for a spread
   // where a Lambert of the mean direction reads 0.71.
   const half = leafShade([0.5, 0.5, 0], 0.5, [0, 1, 0]);
   assert.ok(Math.abs(half - 0.5) < 0.05, `two-direction lobe ${half}`);
+  // KB-LOD-OCTFOLIAGE1, high sun: with the third moment, the mean max(0, n_y), an overhead sun reads it exactly and a
+  // level sun reads the two moments alone. Normals half straight up, half straight down: the Gaussian's 0.40 against
+  // the true 1/2.
+  const split = [0, 0, 0],
+    up = 0.5;
+  assert.ok(Math.abs(leafShade(split, 1, [0, 1, 0]) - 0.399) < 0.005, "the Gaussian alone");
+  assert.ok(Math.abs(leafShade(split, 1, [0, 1, 0], up) - up) < 1e-9, "exact overhead");
+  assert.equal(leafShade(split, 1, [1, 0, 0], up), leafShade(split, 1, [1, 0, 0]), "the two moments at the horizon");
+  const raised = [Math.SQRT1_2, Math.SQRT1_2, 0];
+  assert.ok(
+    Math.abs(leafShade(split, 1, raised, up) - (leafShade(split, 1, raised) + (up - leafShade(split, 1, [0, 1, 0])) / 2)) <
+      1e-9,
+    "the error under an overhead sun weighted by l_y^2 between",
+  );
 });
 
 test("cubicWeights: Catmull-Rom interpolates and adds no blur; a soft imposter's coverage reads it", () => {

@@ -72,10 +72,11 @@ export interface ImposterOptions {
   /**
    * Bakes and relights a crown of leaves, whose normals scatter inside a texel: the metalness slot of the normal atlas
    * holds the spread instead, the mean resultant length r of the covered subsamples' normals (Toksvig 2005), and the
-   * emissive atlas (always allocated) holds their mean n_y^2 in its alpha. The draw blends both by each texel's own
-   * alpha and lights the pixel with the mean clamped cosine of a lobe with those two moments ({@link leafShade}), its
-   * specular widened to the lobe. Metalness reads 0. Unless they are given, takes 22 `frames` of 64 texels, `hemisphere`,
-   * 4 `samples` and 4 `parallaxSteps`: about 37 MB of atlas with its mipmaps. Default false.
+   * emissive atlas (always allocated) holds their mean n_y^2 in its alpha, and an R8 atlas (`up`, level 0 only) their
+   * mean max(0, n_y). The draw blends them by each texel's own alpha and lights the pixel with the mean clamped cosine
+   * of a lobe with the two moments, corrected toward the third as the sun rises ({@link leafShade}), its specular
+   * widened to the lobe. Metalness reads 0. Unless they are given, takes 22 `frames` of 64 texels, `hemisphere`, 4
+   * `samples` and 4 `parallaxSteps`: about 39 MB of atlas with its mipmaps. Default false.
    */
   foliage?: boolean;
   /**
@@ -124,6 +125,11 @@ export interface ImposterData {
    * y as 0..1), its mean resultant length and the share of the texel on leaves.
    */
   leaf?: Uint8Array;
+  /**
+   * R8 atlas of a `foliage` bake: the mean max(0, n_y) of the texel's normals, in the bake's space. Data exported before
+   * it existed draws the two-moment lobe alone.
+   */
+  up?: Uint8Array;
 }
 
 // Octahedral directions with +y at the grid centre and -y at the corners; the sign helper keeps zero on the positive side.
@@ -258,7 +264,8 @@ const mipCode = `struct Out {@builtin(position) clip:vec4f,@location(0) uv:vec2f
  * premultiplied by it (linear light, as the sRGB targets read and write), emissive the mean, and over the covered
  * subsamples the normalised mean normal, the mean depth and the mean roughness and metalness steps. With `foliage` the
  * metalness slot holds the mean resultant length of the normals in 31 steps instead (Toksvig 2005), and a third
- * target (the emissive atlas, black without `emissive`) their mean n_y^2 in its alpha. A texel with no covered
+ * target (the emissive atlas, black without `emissive`) their mean n_y^2 in its alpha ({@link upResolveCode} writes
+ * the third moment). A texel with no covered
  * subsample stays clear, but for its depth: the mean depth of the covered subsamples of the 8 texels around it (0
  * when none is covered), so a parallax step that lands beside a leaf stays on that leaf's surface.
  */
@@ -293,6 +300,22 @@ struct Out {@location(0) albedo:vec4f,@location(1) normal:vec4f${glow ? ",@locat
 ${leaf ? "\n let f=length(face);out.leaf=select(vec4f(0.0),vec4f(lod_encode(face/max(f,1e-20))*0.5+0.5,clamp(f/max(leaves,1.0),0.0,1.0),leaves/k),f>1e-6);" : ""}
  let l=length(m);let second=${foliage ? "round(clamp(l/k,0.0,1.0)*31.0)" : "round(rm.y/k)"};
  out.normal=vec4f(lod_encode(select(vec3f(0.0,1.0,0.0),m/max(l,1e-20),l>1e-6)),z/k,round(rm.x/k)*32.0+second);return out;
+}`;
+}
+/**
+ * A foliage bake's third moment (KB-LOD-OCTFOLIAGE1): per texel the mean max(0, n_y) of the covered subsamples' normals,
+ * 0 where none is covered. A pass of its own: with a leaf atlas the soft resolve's four targets take the 32 bytes a
+ * sample WebGPU allows colour attachments (maxColorAttachmentBytesPerSample), and an R8 target would pass it.
+ */
+export function upResolveCode(samples: number): string {
+  return `${octWGSL}
+@group(0) @binding(0) var albedo:texture_2d<f32>;@group(0) @binding(1) var normal:texture_2d<f32>;
+@vertex fn vertex(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {let p=array<vec2f,3>(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3));return vec4f(p[i],0,1);}
+@fragment fn fragment(@builtin(position) p:vec4f)->@location(0) vec4f {
+ let o=vec2u(p.xy)*${samples}u;var up=0.0;var k=0.0;
+ for(var y=0u;y<${samples}u;y++){for(var x=0u;x<${samples}u;x++){let t=vec2i(o+vec2u(x,y));
+  if(textureLoad(albedo,t,0).a>0.5){up+=max(lod_decode(textureLoad(normal,t,0).xy).y,0.0);k+=1.0;}}}
+ return vec4f(up/max(k,1.0),0.0,0.0,1.0);
 }`;
 }
 /**
@@ -517,6 +540,7 @@ export class Imposter {
   normal?: GPUTexture; /** @internal */
   glow?: GPUTexture; /** @internal */
   leaf?: GPUTexture; /** @internal */
+  up?: GPUTexture; /** @internal */
   uniform?: GPUBuffer; /** @internal */
   device?: GPUDevice;
   private source?: Part[] | PBRModel;
@@ -640,6 +664,10 @@ export class Imposter {
           (data.leaf instanceof Uint8Array &&
             data.leaf.length === size * size * 4 &&
             !!data.foliage)) &&
+        (data.up === undefined ||
+          (data.up instanceof Uint8Array &&
+            data.up.length === size * size &&
+            !!data.foliage)) &&
         data.radius > 0 &&
         data.center?.length === 3 &&
         data.center.every(Number.isFinite);
@@ -712,6 +740,22 @@ export class Imposter {
         { bytesPerRow: 4 },
         [1, 1],
       );
+    // A foliage bake's mean max(0, n_y); otherwise the shader reads one clear texel.
+    this.up = device.createTexture({
+      size: this.foliage ? [size, size] : [1, 1],
+      format: "r8unorm",
+      usage:
+        GPUTextureUsage.TEXTURE_BINDING |
+        GPUTextureUsage.COPY_DST |
+        GPUTextureUsage.COPY_SRC,
+    });
+    if (!this.foliage)
+      device.queue.writeTexture(
+        { texture: this.up },
+        new Uint8Array(4),
+        { bytesPerRow: 4 },
+        [1, 1],
+      );
     this.uniform = device.createBuffer({
       size: 64,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
@@ -755,6 +799,13 @@ export class Imposter {
           { bytesPerRow: size * 4 },
           [size, size],
         );
+      if (this.data.up)
+        device.queue.writeTexture(
+          { texture: this.up },
+          this.data.up as Uint8Array<ArrayBuffer>,
+          { bytesPerRow: size },
+          [size, size],
+        );
       if (this.data.emissive)
         device.queue.writeTexture(
           { texture: this.glow },
@@ -780,7 +831,7 @@ export class Imposter {
         +this.hemisphere,
         this.parallaxSteps,
         +this.leafy,
-        0,
+        +(this.foliage && (!this.data || !!this.data.up)),
         0,
         0,
       ]),
@@ -880,6 +931,15 @@ export class Imposter {
           ...(glow || this.foliage ? [target("rgba8unorm-srgb", fs)] : []),
           ...(leafTarget ? [target("rgba8unorm", fs)] : []),
         ],
+        // A foliage bake's third moment, resolved in a pass of its own (upResolveCode).
+        upTarget = this.foliage ? target("r8unorm", fs) : undefined,
+        // Where each resolved target is copied in the atlas.
+        into = [
+          this.color!,
+          this.normal!,
+          ...(glow || this.foliage ? [this.glow!] : []),
+          ...(leafTarget ? [this.leaf!] : []),
+        ],
         outViews = out.map((texture) => texture.createView());
       const resolveModule = device.createShaderModule({
           code: resolveCode(this.samples, this.foliage, !!glow, this.leafy),
@@ -902,6 +962,34 @@ export class Imposter {
             ...(leafView ? [leafView] : []),
           ].map((resource, binding) => ({ binding, resource })),
         });
+      let upResolve:
+        | { pipeline: GPURenderPipeline; group: GPUBindGroup; view: GPUTextureView }
+        | undefined;
+      if (upTarget) {
+        const module = device.createShaderModule({
+            code: upResolveCode(this.samples),
+          }),
+          pipeline = device.createRenderPipeline({
+            layout: "auto",
+            vertex: { module, entryPoint: "vertex" },
+            fragment: {
+              module,
+              entryPoint: "fragment",
+              targets: [{ format: "r8unorm" }],
+            },
+          });
+        upResolve = {
+          pipeline,
+          view: upTarget.createView(),
+          group: device.createBindGroup({
+            layout: pipeline.getBindGroupLayout(0),
+            entries: [views[0], views[1]].map((resource, binding) => ({
+              binding,
+              resource,
+            })),
+          }),
+        };
+      }
       const modes = [0, 1, 2, 3].map((mode) => {
         const buffer = device.createBuffer({
           size: 16,
@@ -1021,11 +1109,31 @@ export class Imposter {
             pass.draw(3);
             pass.end();
           }
-          const atlas = [this.color!, this.normal!, this.glow!, this.leaf!];
+          if (upResolve) {
+            const pass = encoder.beginRenderPass({
+              colorAttachments: [
+                {
+                  view: upResolve.view,
+                  loadOp: "clear",
+                  storeOp: "store",
+                  clearValue: [0, 0, 0, 0],
+                },
+              ],
+            });
+            pass.setPipeline(upResolve.pipeline);
+            pass.setBindGroup(0, upResolve.group);
+            pass.draw(3);
+            pass.end();
+            encoder.copyTextureToTexture(
+              { texture: upTarget! },
+              { texture: this.up!, origin: [i * fs, j * fs] },
+              [fs, fs],
+            );
+          }
           out.forEach((from, k) =>
             encoder.copyTextureToTexture(
               { texture: from },
-              { texture: atlas[k], origin: [i * fs, j * fs] },
+              { texture: into[k], origin: [i * fs, j * fs] },
               [fs, fs],
             ),
           );
@@ -1083,7 +1191,8 @@ export class Imposter {
       normal = await read(this.normal!, 8),
       emissive =
         this.emissive || this.foliage ? await read(this.glow!, 4) : undefined,
-      leaf = this.leafy ? await read(this.leaf!, 4) : undefined;
+      leaf = this.leafy ? await read(this.leaf!, 4) : undefined,
+      up = this.foliage ? await read(this.up!, 1) : undefined;
     return {
       frames: this.frames,
       frameSize: this.frameSize,
@@ -1098,6 +1207,7 @@ export class Imposter {
       normal: new Uint16Array(normal.buffer),
       ...(emissive ? { emissive } : {}),
       ...(leaf ? { leaf } : {}),
+      ...(up ? { up } : {}),
     };
   }
   private release(): void {
@@ -1105,8 +1215,15 @@ export class Imposter {
     this.normal?.destroy();
     this.glow?.destroy();
     this.leaf?.destroy();
+    this.up?.destroy();
     this.uniform?.destroy();
-    this.color = this.normal = this.glow = this.leaf = this.uniform = undefined;
+    this.color =
+      this.normal =
+      this.glow =
+      this.leaf =
+      this.up =
+      this.uniform =
+        undefined;
     this.device = undefined;
   }
   dispose(): void {
@@ -1188,8 +1305,26 @@ export class ImposterFrames {
  * lobe's variance: n_y's own, yy - mean_y^2, and the rest of 1 - r^2 shared evenly by the two horizontal axes (two
  * moments a texel, as LEAN mapping keeps them; Olano and Baker 2010). Its rectified mean is m Phi(m/s) + s phi(m/s),
  * Phi by Page's tanh form (1977). r = 1 is the clamped cosine; normals spread evenly (mean 0, yy 1/3) give 0.23.
+ *
+ * With `up`, the texel's mean max(0, n_y) (a foliage bake's third moment), the Gaussian's error under an overhead sun
+ * is known exactly, up less its value at l = +y, and is added back weighted by max(0, l_y)^2: exact for an overhead
+ * sun, the two-moment lobe at the horizon. A sparse crown's n_y is bounded by 1 and leans up, which the Gaussian's
+ * tails do not follow, so the two moments alone read 3 to 5 percent dark under a high sun (KB-LOD-OCTFOLIAGE1).
  */
-export function leafShade(mean: Vec3, yy: number, l: Vec3): number {
+export function leafShade(
+  mean: Vec3,
+  yy: number,
+  l: Vec3,
+  up?: number,
+): number {
+  if (up !== undefined) {
+    const ly = Math.max(0, l[1]);
+    return Math.max(
+      0,
+      leafShade(mean, yy, l) +
+        (up - leafShade(mean, yy, [0, 1, 0])) * ly * ly,
+    );
+  }
   const r = Math.min(1, Math.hypot(mean[0], mean[1], mean[2])),
     vy = Math.max(0, yy - mean[1] * mean[1]),
     h = Math.max(0, (1 - r * r - vy) / 2),
@@ -1203,7 +1338,8 @@ export function leafShade(mean: Vec3, yy: number, l: Vec3): number {
     s * Math.exp(-0.5 * z * z) * 0.3989422804
   );
 }
-const leafWGSL = `fn lod_leaf(mean:vec3f,yy:f32,l:vec3f)->f32 {let r=min(length(mean),1.0);let vy=max(yy-mean.y*mean.y,0.0);let h=max((1.0-r*r-vy)*0.5,0.0);let mu=dot(mean,l);let s=sqrt(max(vy*l.y*l.y+h*(l.x*l.x+l.z*l.z),1e-8));let z=clamp(mu/s,-8.0,8.0);return mu*0.5*(1.0+tanh(0.7978845608*(z+0.044715*z*z*z)))+s*exp(-0.5*z*z)*0.3989422804;}`;
+const leafWGSL = `fn lod_leaf(mean:vec3f,yy:f32,l:vec3f)->f32 {let r=min(length(mean),1.0);let vy=max(yy-mean.y*mean.y,0.0);let h=max((1.0-r*r-vy)*0.5,0.0);let mu=dot(mean,l);let s=sqrt(max(vy*l.y*l.y+h*(l.x*l.x+l.z*l.z),1e-8));let z=clamp(mu/s,-8.0,8.0);return mu*0.5*(1.0+tanh(0.7978845608*(z+0.044715*z*z*z)))+s*exp(-0.5*z*z)*0.3989422804;}
+fn lod_leaf_up(mean:vec3f,yy:f32,up:f32,l:vec3f)->f32 {let g=lod_leaf(mean,yy,l);if(up<0.0){return g;}let ly=max(l.y,0.0);return max(g+(up-lod_leaf(mean,yy,vec3f(0.0,1.0,0.0)))*ly*ly,0.0);}`;
 
 /**
  * The four Catmull-Rom weights (Keys 1981 cubic convolution, a = -1/2) of the texels at -1, 0, 1 and 2 around a sample
@@ -1249,6 +1385,7 @@ struct Instance {m:mat4x4f,color:vec4f,emissive:vec4f}
 @group(0) @binding(5) var<uniform> atlas:Atlas;
 @group(0) @binding(6) var glowMap:texture_2d<f32>;
 @group(0) @binding(7) var leafMap:texture_2d<f32>;
+@group(0) @binding(9) var upMap:texture_2d<f32>;
 ${fadeTest}
 struct Out {@builtin(position) clip:vec4f,@location(0) p:vec3f,@location(1) @interpolate(flat) eye:vec3f,@location(2) @interpolate(flat) a:vec4f,@location(3) @interpolate(flat) b:vec2f,@location(4) @interpolate(flat) w:vec3f,@location(5) @interpolate(flat) id:u32}
 struct Pixel {@location(0) color:vec4f,@builtin(frag_depth) depth:f32}
@@ -1271,7 +1408,7 @@ ${coverWGSL}
  let c=atlas.center.xyz;let r=atlas.center.w;let n=atlas.grid.x;let size=vec2f(textureDimensions(normalMap));let ray=i.p-i.eye;
  let tiles=array<vec2f,3>(i.a.xy,i.a.zw,i.b);let weights=array<f32,3>(i.w.x,i.w.y,i.w.z);let levels=f32(textureNumLevels(colorMap))-1.0;
  // Everything is blended by the view weights (no single "best" view), so nothing switches abruptly while the camera turns.
- let foliage=atlas.look.y>0.5;var acc=vec4f(0.0);var emit=vec3f(0.0);var normal=select(vec3f(0.0,1e-5,0.0),vec3f(0.0),foliage);var along=0.0;var surface=vec2f(0.0);var own=0.0;var yy=0.0;var cover=0.0;var face=vec3f(0.0);var leafOwn=0.0;
+ let foliage=atlas.look.y>0.5;var acc=vec4f(0.0);var emit=vec3f(0.0);var normal=select(vec3f(0.0,1e-5,0.0),vec3f(0.0),foliage);var along=0.0;var surface=vec2f(0.0);var own=0.0;var yy=0.0;var up=0.0;var cover=0.0;var face=vec3f(0.0);var leafOwn=0.0;
  let soft=atlas.look.x>0.5;let top=min(levels,log2(atlas.grid.w));
  for(var k=0;k<3;k++){
   // Reproject the pixel's ray onto view k's plane through the centre.
@@ -1296,7 +1433,7 @@ ${coverWGSL}
   if(soft&&inside>0.5){let l0=min(floor(lod),top);var cv=lod_cover(tiles[k],at,i32(l0));let t=select(0.0,fract(lod),lod<top);
    if(t>0.0){cv=mix(cv,lod_cover(tiles[k],at,i32(l0)+1),t);}cover+=weights[k]*cv;}
   let weight=weights[k]*sample.a;acc+=weights[k]*sample;emit+=weights[k]*textureSampleLevel(glowMap,colorSampler,at,lod).rgb*inside;
-  if(foliage){let t=vec2i(clamp(at*size,vec2f(0.0),size-1.0));let texel=weights[k]*textureLoad(colorMap,t,0).a*inside;normal+=lod_decode(nd.xy)*second/31.0*texel;yy+=textureLoad(glowMap,t,0).a*texel;own+=texel;
+  if(foliage){let t=vec2i(clamp(at*size,vec2f(0.0),size-1.0));let texel=weights[k]*textureLoad(colorMap,t,0).a*inside;normal+=lod_decode(nd.xy)*second/31.0*texel;yy+=textureLoad(glowMap,t,0).a*texel;up+=textureLoad(upMap,t,0).r*texel;own+=texel;
    if(atlas.leaf.x>0.5){let q=textureLoad(leafMap,t,0);face+=lod_decode(q.xy*2.0-1.0)*q.z*texel*q.w;leafOwn+=texel*q.w;}}
   else{normal+=lod_decode(nd.xy)*weight;}
   // View k's surface point on this pixel's ray (depth nd.z in radius units along d); the weights sum to alpha.
@@ -1322,7 +1459,7 @@ ${coverWGSL}
  // lobe's mean clamped cosine from its two moments (lod_leaf, in the object's space, where n_y^2 was baked). Outside
  // foliage the spread is 1 and both are the plain BRDF.
  let a=rough*rough;let a2=min(a*a+2.0*(1.0-spread*spread)/max(spread*(3.0-spread*spread),0.0001),1.0);let d=${/* @__PURE__ */ ggxDOf("nn", "h")};let g=${smithGCorrelatedFloat};
- let f0=mix(vec3f(0.04),albedo,metal);let fresnel=f0+(1.0-f0)*pow(1.0-vh,5.0);let lobe=select(nl,lod_leaf(mean,select(1.0/3.0,yy/max(own,0.000001),own>0.000001),normalize(transpose(mat3x3f(m[0].xyz,m[1].xyz,m[2].xyz))*l)),foliage);
+ let f0=mix(vec3f(0.04),albedo,metal);let fresnel=f0+(1.0-f0)*pow(1.0-vh,5.0);let lobe=select(nl,lod_leaf_up(mean,select(1.0/3.0,yy/max(own,0.000001),own>0.000001),select(-1.0,up/max(own,0.000001),own>0.000001&&atlas.leaf.y>0.5),normalize(transpose(mat3x3f(m[0].xyz,m[1].xyz,m[2].xyz))*l)),foliage);
  var direct=((1.0-(0.04+0.96*pow(1.0-vh,5.0)))*(1.0-metal)*albedo/3.14159265*lobe+d*g*fresnel/max(4.0*nl*nv,0.0001)*nl)*frame.radiance.rgb*frame.light.w;
  /*lod:direct*/
  var color:vec3f;

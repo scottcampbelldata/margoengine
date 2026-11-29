@@ -7,18 +7,20 @@
 // subsamples of the surface litView lights (fixtures/lit-view.js `surfaceView`: alpha cut leaves, the shading normal
 // turned to the view that sees it, the normal map applied), resolved as lod's `resolveCode` does with `foliage`: alpha
 // the covered share (8 bits), the albedo premultiplied by it, the covered subsamples' mean depth (radius units), their
-// mean normal kept as its direction and its length r (the spread, 31 steps) and their mean n_y^2 (8 bits). An empty
+// mean normal kept as its direction and its length r (the spread, 31 steps), their mean n_y^2 and their mean
+// max(0, n_y) (8 bits each). An empty
 // texel holds a zero normal and, with `dilate` (default, as lod resolves), the mean depth of the covered subsamples of
 // the 8 texels around it (0 when none is). A view is baked the first time a draw reads it.
 //
 // `octahedralView` draws the atlas as lod's `imposterShader` does, seen from far away (an orthographic eye): the three
 // views around the eye's direction with the vertex stage's barycentric weights; each pixel's ray reprojected onto each
 // view's plane through the centre with `steps` parallax steps on that view's depth; alpha and albedo bilinear on level
-// 0; depth, normal and n_y^2 at the nearest texel, the normal and n_y^2 weighted by that texel's own alpha (so an empty
+// 0; depth, normal and the two n_y moments at the nearest texel, those weighted by that texel's own alpha (so an empty
 // texel adds nothing), the depth by the bilinear alpha. A soft bake's coverage is the views' alpha read Catmull-Rom
 // (lod's `lod_cover`, `cubicWeights`; `coverage: 'bilinear'` reads the summed bilinear alpha as before), a binary
 // bake's 2 alpha - 0.5, drawn as alpha to coverage on n by n samples a pixel with crown-view's ordered thresholds. With a
-// sun the albedo takes lod's `lod_leaf` (`leafShade`), or with `lambert` max(0, n . l) of the blended direction; with
+// sun the albedo takes lod's `lod_leaf_up` (`leafShade` with the third moment; `moments: 2` the two-moment lobe
+// alone), or with `lambert` max(0, n . l) of the blended direction; with
 // `occlude` crown-view's occlusion term at the reconstructed depth.
 import { surfaceView } from "./lit-view.js";
 
@@ -101,13 +103,15 @@ export function octahedralAtlas(
       normal = new Float32Array(fs * fs * 3),
       depth = new Float32Array(fs * fs),
       count = new Uint16Array(fs * fs),
-      second = new Float32Array(fs * fs);
+      second = new Float32Array(fs * fs),
+      third = new Float32Array(fs * fs);
     for (let y = 0; y < fs; y++)
       for (let x = 0; x < fs; x++) {
         let covered = 0,
           l = 0,
           z = 0,
           yy = 0,
+          up = 0,
           m = [0, 0, 0];
         for (let dy = 0; dy < s; dy++)
           for (let dx = 0; dx < s; dx++) {
@@ -122,6 +126,7 @@ export function octahedralAtlas(
               view.normal[k * 3 + 2],
             ]);
             yy += view.normal[k * 3 + 1] ** 2;
+            up += Math.max(0, view.normal[k * 3 + 1]);
           }
         const t = y * fs + x;
         if (!covered) continue;
@@ -130,6 +135,7 @@ export function octahedralAtlas(
         lum[t] = (l / (s * s)) * (alpha[t] / (covered / (s * s)));
         depth[t] = z / covered / radius;
         second[t] = Math.round((yy / covered) * 255) / 255;
+        third[t] = Math.round((up / covered) * 255) / 255;
         normal.set(
           mul(unit(m), Math.round((Math.hypot(...m) / covered) * 31) / 31),
           t * 3,
@@ -154,7 +160,7 @@ export function octahedralAtlas(
           if (k) depth[y * fs + x] = z / k;
         }
     }
-    const out = { alpha, lum, normal, depth, second };
+    const out = { alpha, lum, normal, depth, second, third };
     tiles.set(key, out);
     return out;
   }
@@ -175,10 +181,17 @@ export function octahedralAtlas(
 // lod's `lod_leaf`: E[max(0, n . l)] for normals of mean `mean` (length r, the spread) and mean n_y^2 `yy`, taking
 // n . l as a Gaussian with that mean and the lobe's variance: n_y's own, the rest of 1 - r^2 shared evenly by the two
 // horizontal axes (two moments as LEAN mapping keeps them, Olano and Baker 2010); the rectified mean is
-// mu Phi(mu / s) + s phi(mu / s), Phi in Page's (1977) tanh form.
+// mu Phi(mu / s) + s phi(mu / s), Phi in Page's (1977) tanh form. With `up`, the mean max(0, n_y), lod's `lod_leaf_up`:
+// the lobe's error under an overhead sun, up less the lobe there, added back weighted by max(0, l_y)^2.
 const Phi = (z) =>
   0.5 * (1 + Math.tanh(0.7978845608 * (z + 0.044715 * z * z * z)));
-export function leafShade(mean, yy, l) {
+export function leafShade(mean, yy, l, up) {
+  if (up !== undefined)
+    return Math.max(
+      0,
+      leafShade(mean, yy, l) +
+        (up - leafShade(mean, yy, [0, 1, 0])) * Math.max(0, l[1]) ** 2,
+    );
   const r = Math.min(1, Math.hypot(...mean)),
     vy = Math.max(0, yy - mean[1] * mean[1]),
     h = Math.max(0, (1 - r * r - vy) / 2),
@@ -199,6 +212,7 @@ export function octahedralView(atlas, az, el, extent, cy, options = {}) {
       radius: crownRadius = extent,
       steps = 4,
       lambert = false,
+      moments = 3,
       coverage: read = "cubic",
     } = options,
     soft = options.soft ?? atlas.samples > 1,
@@ -309,6 +323,7 @@ export function octahedralView(atlas, az, el, extent, cy, options = {}) {
         along = 0,
         own = 0,
         yy = 0,
+        up = 0,
         cover = 0,
         m = [0, 0, 0];
       for (const k of prepared) {
@@ -349,6 +364,7 @@ export function octahedralView(atlas, az, el, extent, cy, options = {}) {
           ),
         );
         yy += k.data.second[t] * texel;
+        up += k.data.third[t] * texel;
       }
       if (a <= 1e-6) continue;
       const coverage = soft
@@ -363,7 +379,12 @@ export function octahedralView(atlas, az, el, extent, cy, options = {}) {
             ? leafShade([0, 0, 0], 1 / 3, L)
             : lambert
               ? Math.max(0, dot(unit(m), L))
-              : leafShade(mul(m, 1 / own), yy / own, L);
+              : leafShade(
+                  mul(m, 1 / own),
+                  yy / own,
+                  L,
+                  moments === 3 ? up / own : undefined,
+                );
       if (occlude) {
         const z = dot(sub(add(p0, mul(ray, along / a)), origin), d);
         value *=

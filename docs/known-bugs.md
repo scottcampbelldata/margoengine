@@ -379,22 +379,39 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   Regression: `packages/fbx/test/layers-option.test.js` "colour layers are data unless vertexColors asks them to tint
   the base colour", `packages/exporters/tests/gltf-entry.test.js` "vertexColors 'data' ...".
 
-### Open 2026-11-29: the black alder's octahedral far ring reads dark under an overhead sun (KB-LOD-OCTFOLIAGE1, lod, procedural)
+### Open 2026-11-29: the black alder seed 1's octahedral far ring reads 3 percent dark overhead with an exact lobe (KB-LOD-OCTALDER1, lod, procedural)
+
+- **Repro:** the measure of `packages/procedural/test/broadleaf-octahedral.test.js` on black alder seed 1 under an
+  overhead sun: the far ring's mean change over the 24 views is -3.05 percent against three standard errors of 1.52
+  (seeds 2 and 3: +0.43 and -0.82, inside). Its worst view passes (7.71 against its own 11.04).
+- **Cause, as far as measured:** not the lobe. With the third moment (KB-LOD-OCTFOLIAGE1) the lobe is exact per texel
+  under an overhead sun, and the two-moment lobe read -5.40 there. Not measured yet: the unlit colour's and the
+  coverage's mean on this seed, and the parallax steps' depth on its loose outer leaves.
+
+### Fixed 2026-11-29: the black alder's octahedral far ring read dark under an overhead sun (KB-LOD-OCTFOLIAGE1, lod, procedural)
 
 - **Repro:** `node --test packages/procedural/test/broadleaf-octahedral.test.js` with the measure run on black alder seed 3:
   the foliage atlas at lod's defaults (22 hemi-octahedral frames of 64 texels, 4 samples, 4 parallax steps) drawn one
   texel a pixel (100 cells over 100 R / 64) against the near tree. Under an overhead sun the worst luminance of 24 views
-  is 9.61 percent against the near tree's own 8.80 with the leaves at their measured size (seed 1: 12.12 against 12.13,
-  seed 2: 8.68 against 18.74, both pass; before those leaves 11.40 against 9.62). With each crown at its species' leaf
-  area index (KB-PROCEDURAL-OAKBLOB1, 2026-11-29) all three seeds pass: 10.85 against 11.04, 10.89 against 17.90 and
-  10.14 against 12.19, the mean still 2.6 to 5.4 percent under the near tree (`.lane/oct/full.mjs`, the test's
-  measure); the oak 11.53 against 13.87. The colour unlit and the side and low suns pass on all three with wide margins, and the English oak passes
-  everything. The seed 1 case keeps 13.8 as its overhead ceiling until this is fixed; the crossed boards it replaced
-  read 20 to 34 overhead.
-- **Cause, as far as measured:** the two-moment lobe reads about 3 to 4 percent dark overhead on every tree (mean 0.96
-  to 0.97 of the near tree), the share of a Gaussian n . l that the bounded n_y distribution of a sparse crown does
-  not follow.
-- **Not tried yet:** storing E[max(0, n_y)] as a third moment for a high sun.
+  was 9.61 percent against the near tree's own 8.80 with the leaves at their measured size (seed 1: 12.12 against 12.13,
+  seed 2: 8.68 against 18.74; before those leaves 11.40 against 9.62). With each crown at its species' leaf area index
+  (KB-PROCEDURAL-OAKBLOB1, 2026-11-29) all three seeds passed, 10.85 against 11.04, 10.89 against 17.90 and 10.14
+  against 12.19, behind a 13.8 ceiling on seed 1, and the mean read 2.6 to 5.4 percent under the near tree on every
+  tree (the oak 11.53 against 13.87).
+- **Cause:** the two-moment lobe takes n . l as a Gaussian, and a sparse crown's n_y is bounded by 1 and leans up,
+  which the Gaussian's tails do not follow: under a high sun it reads dark.
+- **Fixed, the high-sun half:** a foliage bake keeps a third moment, the mean max(0, n_y), in an R8 atlas (`up`, level 0
+  only, 1 B a texel, about 2 MB at the defaults, resolved in a pass of its own: with a leaf atlas the soft resolve's
+  four targets take WebGPU's 32 bytes a sample), and `lod_leaf_up` / `leafShade(mean, yy, l, up)` add the lobe's error
+  under an overhead sun (up less the lobe there) back, weighted by max(0, l_y)^2: exact overhead, the two moments alone
+  at the horizon. A ratio correction, tried first, blew up where the Gaussian reads near 0 (side sun 1,802 percent).
+  Overhead, worst against own: alder seeds 1 to 3 7.71 / 11.04, 8.21 / 17.90, 8.35 / 12.19; English oak seeds 1 to 3
+  6.72 / 13.87, 4.45 / 9.94, 5.21 / 18.91. Mean change over the 24 views against three standard errors of it: alder
+  seeds 2 and 3 +0.43 / 1.82 and -0.82 / 1.93 (two moments -2.59 / 1.72, -2.86 / 1.93), the oaks -0.41, -0.37, -0.25
+  (two moments -4.29 to -5.06). Side and low suns stay far under their own (oak side 30.89 against 176.12, 21.86 with
+  two moments). No case keeps a ceiling. Regression: `broadleaf-octahedral.test.js` (black alder seeds 2 and 3 under
+  an overhead sun with the bias bound, and the guard that two moments miss it), `packages/lod/test/lod.test.js`
+  ("leafShade" and the foliage bake's third-moment resolve). Black alder seed 1's mean stays dark, KB-LOD-OCTALDER1.
 - **Fixed 2026-11-29, the coverage half:** seed 1 read 4.83 against its own 4.80 (seeds 2 and 3: 5.08 against 4.13,
   4.75 against 4.25; with leaves at their measured size, KB-PROCEDURAL-OAKBLOB1, 5.43 against 5.10), every view under
   the near. Two defects in lod's foliage bake and draw. A texel with no covered subsample held the centre plane's depth

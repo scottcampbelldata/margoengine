@@ -65,7 +65,7 @@ const coreDirect = 'let direct=(0.96*w*(1.0-i.material.y)*i.color/3.14159265+d*g
 const lodDirect = /var direct=\((.*)\)\*frame\.radiance\.rgb\*frame\.light\.w;\n \/\*lod:direct\*\/[\s\S]*$/;
 // lod's names that a lit shader's own may hold; the imposter's copies take a prefix of their own.
 const lodNames =
-  /\b(Frame|frame|Out|Pixel|Instance|Atlas|atlas|colorMap|normalMap|colorSampler|glowMap|leafMap|ring|srgb|pbrNeutral)\b/g;
+  /\b(Frame|frame|Out|Pixel|Instance|Atlas|atlas|colorMap|normalMap|colorSampler|glowMap|leafMap|upMap|ring|srgb|pbrNeutral)\b/g;
 
 /**
  * Sunlight through a far crown's leaves, as scatter's leaf cards take it (`leafStage` and `crownLitShader` in
@@ -284,6 +284,7 @@ class ImposterRing {
           { binding: 5, resource: { buffer: imp.uniform! } },
           { binding: 6, resource: imp.glow!.createView() },
           { binding: 7, resource: imp.leaf!.createView() },
+          { binding: 9, resource: imp.up!.createView() },
           ...(leafy ? [{ binding: 8, resource: { buffer: this.#leafUniform! } }] : []),
         ],
       });

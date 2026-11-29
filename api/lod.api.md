@@ -29,6 +29,7 @@ export class Imposter {
     normal?: GPUTexture;
     glow?: GPUTexture;
     leaf?: GPUTexture;
+    up?: GPUTexture;
     uniform?: GPUBuffer;
     device?: GPUDevice;
     private constructor();
@@ -55,6 +56,7 @@ export interface ImposterData {
     hemisphere?: boolean;
     parallaxSteps?: number;
     leaf?: Uint8Array;
+    up?: Uint8Array;
 }
 
 export class ImposterFrames {
@@ -214,7 +216,7 @@ export function frameMatrix(d: Vec3, c: Vec3, r: number, out?: Float32Array<Arra
 
 export const imposterShader: string;
 
-export function leafShade(mean: Vec3, yy: number, l: Vec3): number;
+export function leafShade(mean: Vec3, yy: number, l: Vec3, up?: number): number;
 
 export function normalMatrix(m: ArrayLike<number>): {
     c: number[];
