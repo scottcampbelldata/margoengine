@@ -12601,3 +12601,20 @@ first step and immediately after a restore. A coupled regression compares relief
 bedrock refusals and particle rows with an unshifted control. Sparse coordinate
 mixing changes slot addresses without reordering transfer sums. The kernel still
 uses one participant in either memory mode.
+
+### Buoyant kiln draught (FLUID-04)
+
+The optional smoke-flow entry binds one plain or shared SIMD kernel to the
+world arena. Two cell scalars and three staggered velocity arrays form one
+accepted region. Density and anomaly ports publish views of their parts in
+the current signed cell. A separate accepted region holds six work values.
+Pressure and scalar transport write scratch. The host publishes neither region
+until finite values, the pressure certificate and both Courant checks pass.
+
+On an open doorway the pressure graph connects the chambers. On a closed
+door it removes each chamber's residual mean separately. The native
+implementation checks the corrected face divergence, not only its Krylov
+recurrence. The pressure maximum and directed volume flow can be verified
+from the accepted velocities. Both memory kinds use one deterministic
+participant. The film converts accepted marker density to the existing
+sparse render volume on both backends.

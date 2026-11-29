@@ -7313,3 +7313,19 @@ used by the solve. At the 210-frame deposit, 62.2% of the conserved 16.38 kg is
 on the apron and 595 grid nodes are occupied. The same scene's plain and shared
 world snapshots agree. A hold, named restore and rewind each reproduce raw RGBA
 within the renderer. See the [model and measured limits](../limits.md#granular-material-points-earth-01).
+
+### Buoyant kiln draught (FLUID-04)
+
+A sealed chamber balances uniform thermal forcing through its pressure
+gradient. An independent four-cell circulation keeps one quarter of the
+buoyant impulse along each loop edge. The pressure-corrected velocities
+drive equal-volume exchange at the doorway and conserve scalar inventory
+through transport. A signed 12,288-cell run also reproduces exact snapshots
+in both memory kinds.
+
+At eight seconds the live kiln door admits 17.210 g of marker to the receiving
+bay. The matched sealed solve leaves it at zero. Opposed doorway flows each
+reach 0.24162 m³/s in the same frame. The renderer uses the accepted density
+through the volume pipeline. Both WebGPU and WebGL2 repeat exact accepted
+world bytes and their own pixels through hold, restore and rewind.
+[Model and limits](../limits.md#buoyant-vapour-and-kiln-draught-fluid-04)

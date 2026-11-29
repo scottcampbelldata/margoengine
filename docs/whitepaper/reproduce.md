@@ -5600,3 +5600,17 @@ npm run test:gpu:granular-mpm-film --workspace @margoengine/physics
 The last command runs WebGPU and WebGL2 against the same authored slate and
 snow release. Inspect the accepted mass, occupied nodes and final hash in its
 output.
+
+### Buoyant kiln draught (FLUID-04)
+
+Build the physics package, then run the native, world and render checks.
+
+```sh
+cargo test --locked --manifest-path packages/physics/smoke-flow-kernel/Cargo.toml
+node --test --test-timeout=60000 packages/physics/tests/coupling/smoke-flow.test.js
+npm run test:gpu:smoke-flow-film --workspace @margoengine/physics
+```
+
+The fixed-camera scene compares an open simulated gate with a sealed
+simulation at the same camera and visible geometry. A dry render provides
+the baseline for identifying real marker pixels in the receiving bay.

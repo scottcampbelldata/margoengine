@@ -33,6 +33,14 @@ export const entries = [
   },
   {
     kind: 'family',
+    id: 'physics-smoke-flow',
+    title: '@margoengine/physics/smoke-flow: Buoyant kiln draught and vapour',
+    messages: [],
+    cause: 'A chamber, cue, scalar field or native transport trial exceeds its supported range.',
+    fix: 'Supply finite cell and face values, an interior doorway and nonnegative marker density. Increase the rate or reduce the heat or initial speed when a trial exceeds the cell Courant bound. Serve the matching plain and shared smoke flow Wasm assets.',
+  },
+  {
+    kind: 'family',
     id: 'physics-rockfall',
     title: '@margoengine/physics/rockfall: Discrete granular contacts',
     messages: [],

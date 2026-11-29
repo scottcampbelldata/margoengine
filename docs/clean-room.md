@@ -21460,3 +21460,51 @@ For appearance, the authored chute uses the cliff, talus apron and angular grani
 photographs. No reference pixels, site coordinates or measured runout enter the fixture.
 [NPS Yosemite rockfall](https://www.nps.gov/yose/learn/nature/rockfall.htm) ·
 [USGS Open-File Report 99-385, Fig. 1A](https://pubs.usgs.gov/of/1999/ofr-99-0385/fig1a.html)
+
+## Buoyant vapour and kiln draught (FLUID-04)
+
+Francis H. Harlow and J. Eddie Welch (1965), *Numerical Calculation of Time-Dependent
+Viscous Incompressible Flow of Fluid with Free Surface*, places normal velocity on
+the cell faces and scalar pressure in the cell. Alexandre J. Chorin (1968),
+*Numerical Solution of the Navier-Stokes Equations*, equations 1–2, decomposes the
+update into momentum prediction and the pressure correction required by continuity.
+On this uniform grid the discrete pressure operator is a sum of pressure differences
+across open faces. Sealed faces contribute neither normal flux nor a pressure
+neighbour. A closed divider gives each chamber a separate constant pressure mode.
+The solver removes the component's round-off mean from the right-hand side.
+[Harlow and Welch](https://doi.org/10.1063/1.1761178) ·
+[Chorin](https://doi.org/10.1090/S0025-5718-1968-0242392-2)
+
+Ronald Fedkiw, Jos Stam and Henrik Wann Jensen (2001), *Visual Simulation of Smoke*,
+separates advection, buoyancy and incompressibility for a graphics smoke model.
+This tier carries the visible marker independently of the air mass. Linearizing
+ideal gas density about the ambient absolute temperature gives the thermal
+acceleration `-gravity * (temperature - referenceTemperature) / referenceTemperature`.
+The two adjacent cell anomalies are averaged on each open face. The authored
+thermal source contributes its overlap with the current step to the prediction.
+[Fedkiw, Stam and Jensen](https://www.research.autodesk.com/publications/visual-simulation-of-smoke/)
+
+The conservative scalar flux is the normal face velocity times the donor cell
+value, as in Randall J. LeVeque (2002), *Finite Volume Methods for Hyperbolic
+Problems*, section 4.9 and equation 4.33. The accepted outgoing cell fraction
+cannot exceed one. Updating through retained and incoming fractions lets a
+zero-density cell stay nonnegative without a post-step density clamp. A
+separate staggered donor update transports velocity with a multidimensional
+Courant check. The scalar and pressure updates keep the deterministic order
+of the face reductions. Andrew Selle, Ronald Fedkiw, ByungMoon Kim, Yingjie Liu
+and Jarek Rossignac (2008), *An Unconditionally Stable MacCormack Method*,
+documents a less diffusive high-order advection route for a later tier.
+[LeVeque](https://doi.org/10.1017/CBO9780511791253) ·
+[Selle et al.](https://doi.org/10.1007/s10915-007-9166-4)
+
+Kenneth D. Steckler, James G. Quintiere and William J. Rinkinen (1982),
+*Flow Induced by Fire in a Compartment*, measures vertical profiles at room
+openings. The authored kiln control uses a sealed second chamber and tests
+directional exchange and conservation independently. It does not reconstruct
+the measured NIST conditions or use their outflow as a calibrated fixture input.
+[Steckler et al.](https://doi.org/10.6028/NBS.IR.82-2520)
+
+The authored cutaway uses kiln brick and ceramic references for appearance.
+The physical rooms and doorway are its own geometry.
+[NPS historic kiln photograph](https://www.nps.gov/articles/000/historic-area-then-and-now.htm) ·
+[University of Kansas wood-fired kiln](https://admissions.ku.edu/blog/Inside-KU-Ceramics-Wood-Fired-Kiln-Tradition)

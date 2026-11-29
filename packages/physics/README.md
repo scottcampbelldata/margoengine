@@ -1315,6 +1315,56 @@ The accepted travel is bounded by `maxTravel`, which sets the candidate search r
 or use a faster solver rate when the trial travels farther. Use distinct sphere centres within the tray.
 `work()` reports accepted pair visits, pair impulses, plane impulses and peak travel.
 
+### Buoyant vapour and kiln draught (`@margoengine/physics/smoke-flow`)
+
+Place heat and a visible vapour marker in one chamber. A rectangular doorway connects it
+to the adjacent chamber at the authored world time. Read the accepted density for volume
+rendering and the two directional doorway flows for shot measurements.
+
+```ts
+import { SmokeFlowSolver } from '@margoengine/physics/smoke-flow';
+import { PhysicsWorld } from '@margoengine/physics/world';
+
+const smoke = await SmokeFlowSolver.load();
+const world = new PhysicsWorld({ rate: { num: 60, den: 1 } });
+const cells = [12, 8, 4] as const;
+const density = new Float64Array(12 * 8 * 4);
+const temperature = new Float64Array(density.length);
+const warmCell = 2 + 12 * (1 + 8 * 2);
+density[warmCell] = 0.15;
+temperature[warmCell] = 28;
+world.add(smoke, {
+  cells,
+  spacing: 0.15,
+  origin: [-0.825, 0.075, -0.225],
+  initial: { density, temperature },
+  doorway: { faceX: 6, y: [0, 7], z: [1, 3], opensAt: 0.5 },
+});
+world.advance(75);
+console.log(smoke.density(), smoke.work().doorOutflow);
+```
+
+`load({ id, rate, signal })` defaults to ID `smoke-flow` and rate level 0 (60 Hz).
+Set three positive cell counts and the uniform spacing in metres. `origin` gives
+the centre of cell [0, 0, 0] relative to the world cell and defaults to [0, 0, 0].
+`grid()` gives the shape and current signed placement. All arrays store X fastest.
+
+The optional interior `doorway` uses an X face with half-open Y and Z cell spans.
+The chamber has sealed outer walls. `opensAt` defaults to zero and `closesAt`
+defaults to infinity, in seconds. The solver samples the door at each tick's
+start. The room has no partition when `doorway` is omitted. Marker density
+defaults to zero in kg/m³. Temperature is a kelvin anomaly relative to
+`referenceTemperature` (default 293.15 K), and starts at zero by default.
+Initial `u`, `v` and `w` are optional MAC face velocities in m/s, with one extra
+face along each component's axis. Sealed end faces start at zero.
+
+An optional `source` supplies marker density and temperature anomaly per
+second. Its rates default to zero, `startsAt` defaults to zero, and `endsAt`
+defaults to infinity. The clock integrates the overlap with each tick. Use
+modest temperature differences for this Boussinesq model. The solver rejects
+steps that exceed the Courant bound and retains the accepted grid.
+[Model and limits](../../docs/limits.md#buoyant-vapour-and-kiln-draught-fluid-04).
+
 ### Discrete rockfall and rubble (`@margoengine/physics/rockfall`)
 
 Place individual rock centres and fixed plane boundaries in one world cell. The solver resolves

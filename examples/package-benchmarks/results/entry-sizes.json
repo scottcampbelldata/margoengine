@@ -15880,6 +15880,10 @@
       "./rockfall": {
         "raw": 7068,
         "gzip": 3118
+      },
+      "./smoke-flow": {
+        "raw": 9107,
+        "gzip": 3834
       }
     },
     "@margoengine/physics2d": {
@@ -20458,6 +20462,16 @@
       "raw": 11752,
       "gzip": 5060,
       "brotli": 4496
+    },
+    "packages/physics/dist/smoke-flow-kernel.wasm": {
+      "raw": 18303,
+      "gzip": 8043,
+      "brotli": 7016
+    },
+    "packages/physics/dist/smoke-flow-kernel-shared.wasm": {
+      "raw": 18303,
+      "gzip": 8043,
+      "brotli": 7019
     }
   },
   "splits": {

@@ -28,6 +28,7 @@
     "test:gpu:terramechanics-film": "cd ../.. && node packages/physics/tests/terramechanics-film.browser.mjs && node packages/physics/tests/terramechanics-film.browser.mjs --compat",
     "test:browser:terramechanics": "cd ../.. && node packages/physics/tests/terramechanics.browser.mjs",
     "test:gpu:granular-flow-film": "cd ../.. && node scripts/run-with-timeout.mjs --max=3 -- node packages/physics/tests/granular-flow-film.browser.mjs && node scripts/run-with-timeout.mjs --max=3 -- node packages/physics/tests/granular-flow-film.browser.mjs --compat",
+    "test:gpu:smoke-flow-film": "cd ../.. && node scripts/run-with-timeout.mjs --max=3 -- node packages/physics/tests/smoke-flow-film.browser.mjs && node scripts/run-with-timeout.mjs --max=3 -- node packages/physics/tests/smoke-flow-film.browser.mjs --compat",
     "test:gpu:rockfall-film": "cd ../.. && node scripts/run-with-timeout.mjs --max=3 -- node packages/physics/tests/rockfall-film.browser.mjs && node scripts/run-with-timeout.mjs --max=3 -- node packages/physics/tests/rockfall-film.browser.mjs --compat",
     "test:browser:granular-flow": "cd ../.. && node packages/physics/tests/granular-flow.browser.mjs",
     "test:browser:lava": "cd ../.. && node packages/physics/tests/lava.browser.mjs",
@@ -464,6 +465,10 @@
     "./gpu-rigid": {
       "types": "./dist/gpu-rigid/index.d.ts",
       "import": "./dist/gpu-rigid.js"
+    },
+    "./smoke-flow": {
+      "types": "./dist/smoke-flow/index.d.ts",
+      "import": "./dist/smoke-flow.js"
     },
     "./rockfall": {
       "types": "./dist/rockfall/index.d.ts",

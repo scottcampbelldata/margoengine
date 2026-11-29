@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22263364,
+  "total": 22267454,
   "history": [
     {
       "date": "2026-10-24",
@@ -16332,6 +16332,12 @@
       "commit": "earth-01-mpm-trials",
       "reason": "EARTH-01 physics/granular-mpm grows from 5830 to 6989 B gzip, moving the 6045 B ceiling to 7245 B. Accepted bed relief, wake receipts, memory-safe contact and retry validation belong with the native world adapter. Splitting the validations would duplicate or uncouple the accepted-state commit. The plain and shared SIMD assets grow from 6501 and 6502 to 6742 B gzip. Physics/earth grows from 3296 to 3313 B gzip under the existing ceiling. Core and stage gain zero bytes.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "fluid-04-kiln-draught",
+      "reason": "FLUID-04 optional physics/smoke-flow starts at 3834 B gzip under a 4090 B ceiling. Chamber input, conserved transport fields and the native acceptance path share one optional entry. Splitting these would repeat placement and state validation. Each lazy plain and shared SIMD asset is 8043 B gzip. Core and stage gain zero bytes.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18381,6 +18387,7 @@
     "margoengine": 308,
     "margoengine/game": 946,
     "margoengine/viz": 800,
-    "margoengine/web": 577
+    "margoengine/web": 577,
+    "@margoengine/physics/smoke-flow": 4090
   }
 }

@@ -92,6 +92,20 @@ export const BLUEPRINTS = [
     args: ['shared'],
   },
   {
+    name: 'smoke-flow-kernel',
+    crate: 'packages/physics/smoke-flow-kernel',
+    blueprint: 'packages/physics/src/smoke-flow/smoke-flow-kernel.wasm',
+    script: 'packages/physics/scripts/build-smoke-flow-kernel.mjs',
+    args: ['plain'],
+  },
+  {
+    name: 'smoke-flow-kernel-shared',
+    crate: 'packages/physics/smoke-flow-kernel',
+    blueprint: 'packages/physics/src/smoke-flow/smoke-flow-kernel-shared.wasm',
+    script: 'packages/physics/scripts/build-smoke-flow-kernel.mjs',
+    args: ['shared'],
+  },
+  {
     name: 'rockfall-kernel',
     crate: 'packages/physics/rockfall-kernel',
     blueprint: 'packages/physics/src/rockfall/rockfall-kernel.wasm',

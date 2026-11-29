@@ -12671,3 +12671,35 @@ Submeter authored tests and exact binary scaling span a 256:1 mass ratio and len
 2⁻¹⁶ to 2¹⁶ times the control. A supported rock repeats its accepted row over 28,800 ticks.
 The optional entry is 3,118 B gzip under a 3,374 B ceiling. The plain and shared Wasm
 assets are each 11,752 B raw and 5,060 B gzip. Core and stage gain zero bytes.
+
+## Buoyant vapour and kiln draught (FLUID-04)
+
+The optional solver advances an inviscid, uniform Cartesian, Boussinesq
+carrier flow. It transports a passive visible marker and temperature anomaly.
+The exterior uses sealed free-slip walls. The optional partition has one X-normal
+rectangle that opens and closes on authored world ticks. The air remains in the
+two chambers and the volume flux across the doorway balances through pressure.
+Pressure describes the incompressible correction. Compressibility, combustion,
+phase change, moving solid geometry, mixing with an outdoor reservoir and large
+thermal density differences are outside this tier. Marker density controls
+rendering and does not add mass or drive buoyancy.
+
+Velocity and scalar transport use first-order upwinding. The scalar flux
+preserves total marker and anomaly inventories up to round-off and prescribed
+source additions. The Courant limit is one on both the outgoing cell fraction
+and the velocity predictor. Unresolved steps preserve accepted state and work.
+Jacobi-preconditioned conjugate gradients run on the graph of open faces. The
+maximum accepted corrected divergence is `1e-8 * max(1, preDivergence)` in s⁻¹.
+The same native order is used in plain and shared world memory. The current
+kernel uses one SIMD participant. Threads, higher-order transport, vorticity
+confinement and coupled ambient forcing remain open.
+
+Hydrostatic rest, a four-cell circulation, sealed versus open doorway, and
+inventory and restart are analytical controls. A fixed-camera kiln scene demonstrates
+the visual hand-off. Independent measurement, including tests of the
+steady doorway profiles reported by Steckler et al., remains open.
+[Method and papers](clean-room.md#buoyant-vapour-and-kiln-draught-fluid-04)
+
+The optional entry is 3,834 B gzip with a 4,090 B ceiling. The matching
+native assets are each 18,303 B raw and 8,043 B gzip. Core and Stage gain
+zero bytes.

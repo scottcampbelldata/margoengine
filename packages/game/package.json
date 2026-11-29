@@ -2631,6 +2631,10 @@
       "types": "./dist/physics/gpu-rigid.d.ts",
       "import": "./dist/physics/gpu-rigid.js"
     },
+    "./physics/smoke-flow": {
+      "types": "./dist/physics/smoke-flow.d.ts",
+      "import": "./dist/physics/smoke-flow.js"
+    },
     "./physics/rockfall": {
       "types": "./dist/physics/rockfall.d.ts",
       "import": "./dist/physics/rockfall.js"

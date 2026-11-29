@@ -810,6 +810,22 @@ export const LAZY_FILES = [
   },
   {
     package: '@margoengine/physics',
+    file: 'packages/physics/dist/smoke-flow-kernel.wasm',
+    label: 'smoke-flow-kernel.wasm',
+    kind: 'Rust SIMD staged vapour transport and pressure projection',
+    measure: 'file',
+    when: 'SmokeFlowSolver.load() from the optional /smoke-flow entry',
+  },
+  {
+    package: '@margoengine/physics',
+    file: 'packages/physics/dist/smoke-flow-kernel-shared.wasm',
+    label: 'smoke-flow-kernel-shared.wasm',
+    kind: 'Rust SIMD vapour transport for shared world memory',
+    measure: 'file',
+    when: 'SmokeFlowSolver.load() when shared Wasm is available',
+  },
+  {
+    package: '@margoengine/physics',
     file: 'packages/physics/dist/rockfall-kernel.wasm',
     label: 'rockfall-kernel.wasm',
     kind: 'Rust SIMD swept granular contacts and angular motion',
