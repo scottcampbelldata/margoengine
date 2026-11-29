@@ -15,10 +15,18 @@
 //   --frames=240              frames after the push
 //   --json=file.json          also write every case as JSON
 //
-// Needs the ragdoll package built (node scripts/build-modern.js --precompiled --only=ragdoll). A full run of the matrix,
-// 7 figures x 4 directions x 2 seeds x 3 speeds, takes some minutes; run figures in parallel with --figures.
+// Needs the ragdoll and physics packages built from the sources checked out (node scripts/build-modern.js --precompiled
+// --only=physics,ragdoll). It refuses, with MARGO_DIST_STALE and that command, a dist built from other sources or a
+// physics kernel blueprint the kernel sources no longer make (scripts/measured-dist.mjs, KB-RAGDOLL-STALEDIST1). A full
+// run of the matrix, 7 figures x 4 directions x 2 seeds x 3 speeds, takes some minutes; run figures in parallel with
+// --figures.
 import { writeFileSync } from 'node:fs';
-import { figure, figures, kin } from '../tests/figures.js';
+import { fileURLToPath } from 'node:url';
+import { assertMeasuredDists } from '../../../scripts/measured-dist.mjs';
+
+// Before the built packages load: a sweep of a stale dist measures other sources and says nothing of it.
+assertMeasuredDists(fileURLToPath(new URL('../../..', import.meta.url)), ['physics', 'ragdoll']);
+const { figure, figures, kin } = await import('../tests/figures.js');
 
 const args = Object.fromEntries(
   process.argv.slice(2).map((arg) => {
@@ -35,7 +43,8 @@ const all = { Knight: kin('Knight'), ...figures },
   frames = Number(args.frames ?? 240),
   directions = { f: [0, 1], b: [0, -1], l: [1, 0], r: [-1, 0] },
   dirs = (args.dirs ?? 'f,b,l,r').split(',');
-for (const name of names) if (!all[name]) throw new RangeError(`No figure ${name}; one of ${Object.keys(all).join(', ')}.`);
+for (const name of names)
+  if (!all[name]) throw new RangeError(`No figure ${name}; one of ${Object.keys(all).join(', ')}.`);
 for (const dir of dirs) if (!directions[dir]) throw new RangeError(`No direction ${dir}; one of f, b, l, r.`);
 
 const cases = [],

@@ -6,6 +6,41 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-11-29: the ragdoll push sweep measured a physics dist built from other sources and said nothing (KB-RAGDOLL-STALEDIST1, ragdoll)
+
+- **Repro:** in a worktree, build physics (`node scripts/build-modern.js --precompiled --only=physics`), then land or
+  check out physics changes without building again, and run `node packages/ragdoll/scripts/push-sweep.mjs --bands`. On
+  2026-11-29 lane P's packages/physics/dist was built at 09:45 and was not main's build later that day (it had no
+  `addJointTree` and another kernel blueprint hash), and the ragdoll band tables of 5032930136, de2ffb4266 and
+  f636d3a63d were swept on it. The sweep ran and printed its tables.
+- **Cause:** push-sweep.mjs (and the harnesses copied from it) loaded whatever packages/ragdoll/dist and
+  packages/physics/dist held. build-modern already records what each dist was built from
+  (test-results/package-stamps/<dir>.json, scripts/package-stamps.mjs, which the API report reads), but no measurement
+  read it, and a `--precompiled` build keeps whatever kernel blueprint is in src/wasm.ts even when the kernel sources
+  moved on.
+- **Fix:** `scripts/measured-dist.mjs`: `assertMeasuredDists(root, dirs)` compares each package's recorded stamp with
+  the stamp of its sources now (the package's src, kernel and scripts, what it builds after, the build tools), and for
+  physics also checks that the kernel blueprints in src carry the hash of the kernel sources (`staleStamps` and
+  `kernelSourceHash`, as check:kernel-stamps does). push-sweep.mjs calls it for physics and ragdoll before it loads
+  either, and refuses with `MARGO_DIST_STALE`, each stale dist, and the fix: `node scripts/build-modern.js
+  --precompiled --only=physics,ragdoll`, after `npm run build:physics-kernel` when the blueprint is the stale part. A
+  harness that loads a dist of its own calls `assertMeasuredDists` the same way, or runs a control row first.
+- **Audit:** every band table landed on 2026-11-29 from that worktree was swept again on a physics build of origin/main
+  (6fe3f1f592, built from a `git archive` of it; seeds 1, 7 and 11, 140 pushes a band a seed, every figure). Control:
+  main's `balance.ts` reads 16/29/51, 15/29/49, 16/29/49 and the `balance.ts` before f636d3a63d 17/31/52, 18/31/54,
+  18/31/56, per figure as landed. 5032930136's baseline (its parent's `balance.ts`) reads 18/46/55, 18/41/55, 19/43/57;
+  de2ffb4266's D1 16/42/99, 17/40/102, 16/41/100, D2 18/35/45, 18/36/44, 19/38/46 and D4 18/33/42 on seed 1;
+  f636d3a63d's (a) alone 28/63/88, 28/62/84, 28/63/90, (b) two feet only 21/34/48, 21/35/48, 21/33/48 and (b) through a
+  step 19/34/60, 19/35/60, 19/35/61. Spot checks, two of 5032930136's 20 variants (the gather step, 18/31/56 and 18/32/55;
+  a foot under 3 percent of the weight, 22/40/49 and 20/39/50, seeds 1 and 7) and two of f636d3a63d's 17 combinations
+  ((a) + (b) two feet, 27/59/92, 28/60/91, 28/60/86; (a) + (b) two feet + sink + D4, 14/33/52, 16/32/53, 14/31/56). Every
+  figure of every row is the landed one, so no table changes: the stale dist stepped these figures as main does. D4,
+  which the KB2208 table gives on seed 1 only, reads 18/35/46 on seed 7 and 19/33/45 on seed 11.
+- **Regression:** `packages/ragdoll/tests/push-sweep-stale.test.js` builds a small tree in a temp folder (push-sweep and
+  the scripts it runs, copied as they are, stand-in packages and figures): the sweep refuses a dist with no stamp, one
+  built before a source changed, an old stamp and a kernel change the blueprint does not carry, and runs once both
+  packages are built from the sources.
+
 ### Fixed 2026-11-29: Character Creator hair cards seen edge on drew as flat white slabs, and flyaway cards as stray pixels (KB-HUMANS-CARDANISO1, humans, gltf)
 
 - **Repro:** the CC old man through `addPerson` in the face harness (studio IBL added to the model): the side hair of
