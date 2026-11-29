@@ -407,6 +407,32 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   repeat lands next to the first and is dropped. Regression test: `contacts_only_pinned_vertices_share_are_left_out_
   and_the_rest_are_the_same_with_less_work` in `packages/physics/kernel/tests/cloth.rs` (each edge pair once).
 
+### Open 2026-11-29: cloth caught between two moving bodies blows up (KB-SOFT-PINCH1, physics soft)
+
+- **Repro:** in Node, `new Physics(null, { gravity: [0, -9.81, 0], fixedTimestep: 1 / 60 })`, `SoftBodies.attach`, a
+  `SoftBodyDesc.cloth([-0.15, 1.3, 0], [0.025, 0, 0], [0, -0.025, 0], 13, 13)` strip with its top row pinned (particles
+  `13 * i`), and two `kinematicPosition` capsules along x (radius 0.05, halfHeight 0.2, friction 0.5) at y 1.15, z +-0.12,
+  moved each step with `setNextPosition` toward z = +-0.051 (their surfaces 2 mm apart) at 0.1 to 1.4 m/s. Once both touch
+  the strip, its fastest particle passes 10 m/s within two steps and 1e5 m/s within ten (NaN at 1.4 m/s by step 3), and
+  each step takes seconds as the host's contact margins grow with the speed. One capsule alone is fine (about 1 m/s).
+  The textured old man's coat with kinematic arm capsules is the same case (an arm swung against the coat's side).
+- **Cause, as far as measured:** every particle and face contact keeps the sheet's whole thickness (by default the
+  circumradius of its widest triangle, 1.8 cm here) off each body. Two bodies closer than twice that leave no place near
+  the cloth that meets both, and every stage that meets contacts moves the cloth to the nearest place that does: the
+  contact passes throw a particle across the overlap and back each pass (Gauss-Seidel), and the exact solve's Newton steps
+  (`rigid.rs`; contact rows only, the strip's edges are block-solved) keep lowering the summed depth until the line
+  search stops (alpha 0, 5 mm still unmet after 23 steps), walking the particles 1 to 2 cm along the wedge between the
+  round bodies in a piece of 2 ms. The move becomes velocity, `(x - px) / h`, and friction and the next piece feed it.
+- **Tried 2026-11-29, not landed:** (1) the opposed contacts of a particle solved together in the passes (constraint
+  averaging, Macklin et al. 2014 section 4.2): no change, the exact solve does the damage first; (2) a per-piece contact
+  thickness per particle, its radius less the shortfall of two opposed contacts (`facing * (2r - gap_a - gap_b) / 2`,
+  then the whole shortfall), used by the passes, the exact solve, the friction and velocity passes and the block
+  safeguard; (3) the same for face contacts, from the corners and from two contacts of one triangle on opposite sides.
+  (2) alone took the strip without faces from NaN to 11 m/s peaks; with faces and friction it stays at 15 to 240 m/s. What
+  is left: the exact solve needs a bound on how far one piece may move a particle for an unmet set (a proximal term on
+  the move, or a trust region in place of the line search alone), and the thickness of a pinch has to agree between a
+  triangle's face contacts and its corners' contacts. The coat's body stays as particle reach, not colliders, until then.
+
 ### Open 2026-11-29: a hanging cloth of rigid edges steps 27 times slower than a falling one (KB-SOFT-PINSLOW1, physics soft)
 
 - **Repro:** `SoftBodyDesc.trimesh` of a 24 by 21 tube (504 particles), `setShapeMatching(false)`, its top ring pinned
