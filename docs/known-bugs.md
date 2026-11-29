@@ -6,6 +6,22 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-11-29: printing a live body walked the whole world memory; a failed assert on one grew to 189 GB (KB-PHYS-INSPECT1, physics kernel binding)
+
+- **Repro:** `util.inspect(body, {depth: 1000, maxArrayLength: Infinity, customInspect: false})`, the options a failed
+  `assert.equal` prints with, of any body of a `Physics` world: 86,863,864 characters for one box. On 2026-11-29 a run of
+  `packages/react/tests/physics-rival.test.js` against a stale react build (the binding before RigidBody forwarded its
+  `ref`, 4bc89a5a19) failed `assert.equal(ref.current, ready)`; node:assert then printed the body and diffed it line by
+  line, which reached about 189 GB of commit at about 2.5 GB a second and closed another lane's render browser.
+- **Cause:** two causes together. The test ran against a react build older than its source. And `KernelWorld` kept its
+  view of the world memory (`bound`, the Wasm memory's ArrayBuffer, and `views`, the column arrays over it) in
+  TypeScript `private` fields, which are plain enumerable properties at run time, so every inspect, `console.log` and
+  assert diff reached them through `body.owner.world` and printed every byte.
+- **Fix:** `packages/physics/src/kernel.ts` keeps both in true `#` private fields, which no inspect walks; no other
+  code read them, and nothing else changes.
+- **Regression:** `packages/physics/tests/kernel-inspect.test.js`, "a live body, with its world, prints under 100 KB
+  with the options a failed assert uses" (86,863,864 characters before the fix).
+
 ### Fixed 2026-11-29: AV1 uvlc stopped at 32 zeros and left the rest of the code unread (KB-DECODERS-UVLC1, decoders)
 
 - **Repro:** an AV1 header with a `uvlc` field of 32 or 40 leading zeros, then more fields.

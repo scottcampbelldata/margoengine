@@ -1091,8 +1091,10 @@ const hosting = new WeakSet<WebAssembly.Memory>();
 export class KernelWorld {
   /** The region allocator the world lives in. */
   readonly arena: Arena;
-  private views: Record<string, KernelColumn> = {};
-  private bound: ArrayBuffer | SharedArrayBuffer | null = null;
+  // True private fields: no util.inspect, console.log or assert diff can walk the world memory through them and print
+  // every byte (a failed assert on a body grew to 189 GB that way, KB-PHYS-INSPECT1).
+  #views: Record<string, KernelColumn> = {};
+  #bound: ArrayBuffer | SharedArrayBuffer | null = null;
   private block: Region | null = null;
   private readonly module: WebAssembly.Module;
   private readonly api: KernelExports;
@@ -1175,8 +1177,8 @@ export class KernelWorld {
 
   /** Every column by name, for example `columns.positionX[body]`; fresh views whenever the memory or the layout changed. */
   get columns(): Record<string, KernelColumn> {
-    if (this.arena.memory.buffer !== this.bound) this.bind();
-    return this.views;
+    if (this.arena.memory.buffer !== this.#bound) this.bind();
+    return this.#views;
   }
 
   private modifier: ((row: number) => void) | null = null;
@@ -1200,11 +1202,11 @@ export class KernelWorld {
       { buffer } = this.arena.memory,
       base = api.world_base();
     this.layout = api.world_layout();
-    this.bound = buffer;
+    this.#bound = buffer;
     kernelColumns.forEach(([name, kind, rows], column) => {
       const at = base + (api.world_offset(column) >>> 0),
         length = api.world_capacity(rows);
-      this.views[name] = kind === 'f' ? new Float32Array(buffer, at, length) : new Uint32Array(buffer, at, length);
+      this.#views[name] = kind === 'f' ? new Float32Array(buffer, at, length) : new Uint32Array(buffer, at, length);
     });
   }
 
