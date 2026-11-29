@@ -21065,6 +21065,65 @@ Regression: packages/gltf/test/node-images.test.js, six PNG/JPEG source cases fa
   recovery fails; the paper itself was not found. Weerdesteyn et al. 2008 (1 of 120 stepped lean releases failed) and Thelen et al.
   1997 (a one-step lean threshold) are lean releases, not trunk pushes. Probes: `.lane/kb2208c/run5.sh` and `bsum.mjs` in the lane P
   worktree.
+- **2026-11-29, a reach from each figure's own leg (manager's ruling, record only, nothing landed):** the ruling: "For RiggedFigure and
+  Seed-san after the zero-gap rig: their step needs room under reach. Derive that reach from each figure's own leg geometry or measured
+  anthropometry, never a chosen sink. If none exists, record it." No derivation holds the floor (no band of any figure falls more than
+  main on seeds 1, 7 or 11), so none landed. Each figure's leg as built (`.lane/kb2208r/geom.mjs` in the lane P worktree): the five
+  KayKit figures have legs of 0.3765 m whose hip joints sit 0.1136 m above the hips' origin, stand at 0.993 of the leg, and their knee
+  stops at the rig's bend of 0.213 rad, so the leg is never longer than 0.3745 m; Seed-san 0.7306 m, hip joint 0.0104 m above the
+  origin, 0.9994 of the leg, longest 0.7303 m; RiggedFigure 0.5419 m, hip joint 0.072 m below the origin, 0.976 of the leg, longest
+  0.5291 m (its knee stops at the rig's bend of 0.436 rad). Every knee's limits are [0, 2.4] rad from the rig's bend, so each figure
+  stands on its straightest leg. Main's room, sqrt(0.9 L^2 - (0.97 h)^2) with h the hips' origin over the ankles, reads 0.2525 m on
+  the KayKit figures and 0 on the other two. The derivations, all chosen on seed 1, with seeds 7 and 11 run after that choice:
+  - **D1, the leg as the controller drives it:** the hip joint at the height the hips are held to (0.97 of standing, `stance`), the
+    leg no longer than its knee limit allows (law of cosines over the rig's bend) or than `driveLeg` stretches it (0.999 of the leg):
+    room sqrt(Lmax^2 - v^2). Room 0.0783 / 0.1751 / 0.1374 m (KayKit / Seed-san / RiggedFigure).
+  - **D2, the hips let sink through the stance knee's whole range as built:** v is the hip to ankle length with the knee at its upper
+    limit (2.4 rad past the rig's bend). Room 0.3535 / 0.6865 / 0.5226 m.
+  - **D4, measured anthropometry:** maximum step length 78.5 percent of stature (young women, "Out & Back", Schulz, Ashton-Miller and
+    Alexander 2007), stature as hip height over 0.53 (Drillis and Contini, `HIP_HEIGHT` in profile.ts), hip height the hip joint over
+    the lowest point of the sole, measured from the stance foot. 0.769 to 0.772 / 1.194 / 0.909 m from the stance foot, against main's
+    0.4235 / 0.0896 / 0.0785 m (room plus half the stance).
+
+  Falls low / mid / high (`.lane/kb2208r/run.sh` and `sum.mjs`, the push-sweep bands, 140 pushes a band a seed):
+
+  | variant | seed 1 | seed 7 | seed 11 | holds the floor |
+  |---|---|---|---|---|
+  | main (5032930136) | 17 / 31 / 52 | 18 / 31 / 54 | 18 / 31 / 56 | baseline |
+  | D1, the leg as driven | 16 / 42 / 99 | 17 / 40 / 102 | 16 / 41 / 100 | no |
+  | D2, the knee's whole range | 18 / 35 / 45 | 18 / 36 / 44 | 19 / 38 / 46 | no |
+  | D4, maximum step length | 18 / 33 / 42 | not run | not run | no, on seed 1 |
+
+  | figure, seed 1 / 7 / 11 | main | D1 | D2 | D4 (seed 1) |
+  |---|---|---|---|---|
+  | Knight | 0/0/3, 0/0/3, 0/0/3 | 0/1/9, 0/0/8, 0/1/9 | 0/1/1, 0/1/1, 0/1/1 | 0/1/4 |
+  | Barbarian | 0/0/0, 0/0/0, 0/0/0 | 0/2/19, 0/2/18, 0/2/18 | 0/0/3, 0/0/1, 0/0/3 | 0/0/0 |
+  | Ranger | 0/0/3, 0/0/4, 0/0/4 | 0/1/13, 1/2/14, 0/1/13 | 0/0/3, 0/0/2, 0/1/4 | 0/0/3 |
+  | Rogue | 0/0/4, 0/0/6, 0/0/6 | 0/0/12, 0/0/13, 0/1/12 | 1/0/3, 1/0/4, 1/0/3 | 1/0/1 |
+  | Mage | 0/0/3, 0/0/4, 0/0/5 | 0/3/12, 0/1/12, 0/1/13 | 2/2/4, 2/3/4, 3/3/3 | 2/0/2 |
+  | Seed-san | 11/15/20, 11/15/20, 11/15/20 | 11/20/18, 11/20/18, 11/20/18 | 10/20/17, 10/20/17, 10/20/17 | 10/20/18 |
+  | RiggedFigure | 6/16/19, 7/16/17, 7/16/18 | 5/15/16, 5/15/19, 5/15/17 | 5/12/14, 5/12/15, 5/13/15 | 5/12/14 |
+
+  What this shows: RiggedFigure does gain room, and with D2 it falls less in every band on every seed. Seed-san does not: its middle
+  band goes from 15 to 20 under every reach above 0 (0.175 to 1.19 m), so what fells it there is not reach but the stance foot left
+  toe-up on its heel after a step (fault 3 above). And the KayKit figures stand on a reach the leg does not have at the height the
+  hips are held to: main measures it from the hips' origin, 0.114 m under their hip joints, so it reads 0.2525 m where the leg as
+  driven reaches 0.078 m (D1), and their high band goes from 13 to 65 on seed 1. Any reach that is the leg's own therefore moves them:
+  D1 takes their reach away, and D2 and D4 raise the low and middle bands of Mage and Rogue (and Barbarian's high band under D2). No
+  single formula of the geometry gives RiggedFigure room while leaving the others where main has them. What a fix needs: the hips held lower through a step, as deep as the step's own geometry asks (a
+  planned sink worked out from where the foot lands, not a constant), so that the reach the planner counts exists; and fault 3 for
+  Seed-san first. That is a controller change of step height and stance-foot control, beyond a reach formula.
+  Sources searched for a reach or a step length bound per leg: B. W. Schulz, J. A. Ashton-Miller, N. B. Alexander, "Maximum step
+  length: relationships to age and knee and hip extensor capacities", Clin Biomech 22(6):689, 2007,
+  https://pmc.ncbi.nlm.nih.gov/articles/PMC5321105 (78.5 percent of height, a voluntary step out and back, normalised to height, not
+  to leg length); D. L. Medell, N. B. Alexander, "A clinical measure of maximal and rapid stepping in older women", J Gerontol A
+  55(8):M429, 2000 (the protocol); E. T. Hsiao-Wecksler, S. N. Robinovitch, "The effect of step length on young and elderly women's
+  ability to recover balance", Clin Biomech 22:574, 2007 (steps set at 15, 25 and 35 percent of height; longer steps recovered from
+  larger leans, so 35 percent is not a limit); L. A. Wojcik et al., "Age and gender differences in single-step recovery from a forward
+  fall", J Gerontol A 54(1):M44, 1999 (the largest lean recovered, 31 degrees in young women, with no step length bound); R. Drillis
+  and R. Contini, "Body segment parameters", 1966, as tabulated in D. A. Winter, "Biomechanics and Motor Control of Human Movement"
+  (hip height 0.53 of stature). None gives a reactive step length per leg length, and none measured a reach for a leg
+  whose knee stops straight at the rig's bend.
 
 ### Fixed 2026-11-11: npm run verify hung once in its unit test step
 
