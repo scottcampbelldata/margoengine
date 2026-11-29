@@ -389,7 +389,7 @@ impl World {
                 let large = |p: V3| p.x.abs().max(p.y.abs()).max(p.z.abs());
                 let reach = large(center_a).max(large(center_b)).max(large(on_a)).max(large(on_b));
                 let rounding = 2.0 * f32::EPSILON * reach;
-                (bias[i][k], scale[i][k], leak[i][k]) = if gap > 0.0 {
+                (bias[i][k], scale[i][k], leak[i][k]) = if gap > 0.0 && (biased || gap > rounding) {
                     (gap / h, 1.0, 0.0)
                 } else if biased && gap + slop > rounding {
                     // Inside the slop the point closes to the slop's depth as a speculative row, rigidly (Catto's Solver2D
@@ -409,8 +409,13 @@ impl World {
                     (0.0, 1.0, 0.0)
                 };
                 // A relaxing pass only takes back. A gap still open is met by the next biased pass, which is where a strike is
-                // noticed; acting here would slow the body first and hide it.
-                if !biased && gap > 0.0 {
+                // noticed; acting here would slow the body first and hide it. A gap no wider than its rounding is closed: the
+                // relaxing pass reads it after the poses moved, and a point the biased pass's speculative row brought to the
+                // surface reads as touching or as one unit of the last place apart (9.5e-7 m at 10 m from the origin), by how
+                // its sums round. Read as open, its strike was held at the speculative impulse and met the next substep, after
+                // friction had pushed against the slip from before it; a spinning bar's strike lost 8 N s of its sideways
+                // impulse, and its knock followed the rounding of a plate's pose (KB-PHYS-LIGHTPLATE1).
+                if !biased && gap > rounding {
                     cap[i][k] = pressed;
                 }
             }

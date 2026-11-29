@@ -2455,18 +2455,51 @@ both registry mirrors and the snapshot fingerprint.
   (`a_tree_s_walks_are_never_skipped_by_a_stamp_left_from_the_step_before`).
 
 ### Open 2026-11-28: a light free plate
-### Open 2026-11-28: a light free plate struck by a spinning CCD bar is knocked 10 percent under the fine step at 64 substeps (KB-PHYS-LIGHTPLATE1, physics kernel, contacts)
+### Fixed 2026-11-29: a light free plate struck by a spinning CCD bar is knocked 10 percent under the fine step at 64 substeps (KB-PHYS-LIGHTPLATE1, physics kernel, contacts)
 
 - **Repro:** the KB-PHYS-CCDKNOCK1 scene (`kernel/tests/strike.rs`, bullet 64 of seed 9, 3 steps of 1/60 s, no gravity) with
-  the free plate at 100 kg/m3 (288 kg) in place of 1e7: the knock at 8, 16, 32 and 64 substeps is 57.85, 62.25, 58.14 and 56.72
-  m/s against 63.09 on the fine step (63.24 at 131,072 parts), so 64 substeps is 10.1 percent under, a hair outside the 10
-  percent bar KB-PHYS-CCDKNOCK1 holds at 1e7 kg/m3. At 1,000 and 10,000 kg/m3 it holds (worst 58.30 against 63.20 at 32
-  substeps, 10,000 kg/m3: 7.8 percent). Measured by the KB-PHYS-CCDKNOCK2 planner's probe on the landed kernel (2a9a956ebd).
-- **Cause:** not found. The light plate moves and turns during the strike, which the 1e7 plate does not; the knock does not
-  settle with the substeps (it dips at 32 and 64), which points at what a piece carries from the last (impulses scaled by the
-  piece ratio) or at the plate's own turn counting toward the piece length; neither is shown.
-- **Needed to close:** trace the plate's speed and the pieces' lengths through the strike at 16 and 64 substeps against the
-  fine step, find which piece loses the knock, fix it in `strike.rs` with a test at 100 kg/m3 inside the same 10 percent bar.
+  the free plate at 100 kg/m3 (288 kg) in place of 1e7: the knock at 8, 16, 32 and 64 substeps was 57.85, 62.25, 58.14 and
+  56.72 m/s against 63.09 on the fine step (1 substep at 1/(60 x 32,768) s), so 64 substeps was 10.1 percent under the 10
+  percent bar KB-PHYS-CCDKNOCK1 holds. At 10,000 kg/m3, 32 substeps gave 58.30 against 63.20. Re-measured on 040c8e1b92 before
+  the fix: the same numbers to the hundredth, so no CCDKNOCK2 stage had moved it.
+- **Cause (traced 2026-11-29, lane P):** not the pieces' lengths or the impulses they scale: at the bar's second impact the
+  trace (plate speed and turn, each piece's length, each point's gap, load and slip) gives the 100 and 1e7 kg/m3 plates
+  pieces of 1.087 and 1.090 microseconds with the striking corner 0.101 and 0.115 mm off the plate and closing at 109 m/s. In
+  both the biased pass's speculative row brings the corner to the surface by the piece's end, and the relaxing pass, which
+  reads the gap after the poses move, found it at -5.5e-16 m on the heavy plate and +9.5e-7 m on the light one: one unit of
+  the last place at x = 10 m, the rounding of the gap's float32 sums, decided by where the moving plate's pose rounds. Read as
+  open, the relaxing pass held the point at its speculative impulse (7.0 N s, `batch.rs` `normal_lanes`, `cap`) and the
+  strike was met a piece later. The friction of those 7.0 N s had already pushed against the slip from before the strike,
+  which the strike turns round (-28 m/s along z before it, +8 after), so the bar's sideways impulse came out 8 N s short (29
+  against 37 on the heavy plate) and the knock 4.6 m/s under, from its second impact on. The pieces only made it show: the
+  fine step and every substep read the same test.
+- **Fix:** in the relaxing pass a gap no wider than its rounding (two units of the last place of the largest coordinate in
+  its sums, the measure KB-PHYS-RESTDEPTH1 uses for the slop) is closed: no speculative bias and no cap, so the relaxing pass
+  meets the strike in the piece its speculative row closed it in, as it did on the heavy plate. Knock in m/s at 8, 16, 32 and
+  64 substeps against the fine step (`kernel/tests/strike.rs`, `print_the_knocks`):
+
+  | plate | bullet | fine | before | after |
+  |---|---|---|---|---|
+  | free, 100 kg/m3 | 64 | 62.81 (63.09 before) | 57.85, 62.25, 58.14, 56.72 | 61.59, 62.25, 62.26, 62.35 |
+  | | 10, 100, 150 | 62.30, 72.03, 60.40 | within 3.6 percent | within 4.1 percent (bullet 100, 16 substeps: 69.07) |
+  | free, 1,000 kg/m3 | 64 | 63.12 | 60.63, 62.42, 62.39, 62.18 | 61.41, 62.38, 62.35, 62.52 |
+  | free, 10,000 kg/m3 | 64 | 63.13 (63.20) | 60.93, 62.47, 58.30, 60.78 | 61.41, 62.40, 62.38, 62.54 |
+  | free, 1e7 kg/m3 | 64 | 63.13 (63.20) | 60.87, 62.49, 62.22, 62.21 | 61.40, 62.40, 62.37, 62.54 |
+
+  The fine step settles: 62.37, 62.81 and 63.25 m/s at 8,192, 32,768 and 131,072 parts at 100 kg/m3, 62.50, 63.13 and 63.18
+  at 1e7. Every other plate of `print_the_knocks` stays within its bar (mesh, height field, voxel, compound, hinged,
+  multibody, kinematic). The replay hashes move (`tests/fixtures/replay-hash.json`), as the relaxing pass of every contact
+  reads the test; regenerated without the change they are main's to the bit.
+- **Research:** conservative advancement to the time of impact (Mirtich, "Impulse-based Dynamic Simulation of Rigid Body
+  Systems", PhD thesis, UC Berkeley, 1996; Tang, Kim and Manocha, "C2A: Controlled Conservative Advancement for Continuous
+  Collision Detection of Polygonal Models", ICRA 2009; Zhang, Redon, Lee and Kim, "Continuous Collision Detection for
+  Articulated Models using Taylor Models and Temporal Culling", SIGGRAPH 2007), speculative contacts and the soft step's
+  relaxing pass (Catto, "Continuous Collision", GDC 2013; Catto, "Solver2D", 2024), friction that turns round within an
+  impact (Stronge, "Impact Mechanics", Cambridge University Press, 2000), and the rounding of float32 sums (Goldberg, "What
+  Every Computer Scientist Should Know About Floating-Point Arithmetic", ACM Computing Surveys 23(1), 1991).
+- **Regression:** `packages/physics/kernel/tests/strike.rs` `a_bar_striking_a_light_free_plate_is_knocked_as_on_a_fine_step`
+  (100, 1,000 and 10,000 kg/m3 plates: bullets 64, 10, 100 and 150 within 10 percent of the fine step at 8 substeps with two
+  started events, bullet 64 at 16 to 64; fails before the fix at 100 kg/m3, 64 substeps, 56.72 against 63.09).
 
 ### Open 2026-11-29: hdr-window's atrium-stats.json holds only the peak the page ships (KB-DEMO-HDRSTATS1, demos)
 

@@ -62,6 +62,8 @@ enum Plate {
     Modified { axis: bool },
     /// Free, hinged about z through its centre to a fixed post; `tree`, the plate is a multibody link under the post.
     Hinged { tree: bool },
+    /// Free, of `density` kg/m3: light enough that the strike moves and turns it.
+    Light { density: f32 },
 }
 
 /// The kinematic plates' slide, m/s.
@@ -134,7 +136,9 @@ fn world(index: usize, substeps: u32, adaptive: bool, kind: Plate) -> (World, u3
     w.header_mut().adaptive_substeps = adaptive as u32;
     let plate = w
         .add_body(match kind {
-            Plate::Free | Plate::Filtered | Plate::Compound | Plate::Modified { .. } | Plate::Hinged { .. } => DYNAMIC,
+            Plate::Free | Plate::Filtered | Plate::Compound | Plate::Modified { .. } | Plate::Hinged { .. } | Plate::Light { .. } => {
+                DYNAMIC
+            }
             Plate::Sliding { .. } => KINEMATIC_VELOCITY,
             Plate::Targeted => KINEMATIC_POSITION,
             Plate::Mesh { .. } | Plate::HeightField | Plate::Voxels => FIXED,
@@ -152,7 +156,8 @@ fn world(index: usize, substeps: u32, adaptive: bool, kind: Plate) -> (World, u3
             x = 10.0;
         }
         _ => {
-            let c = w.add_collider(plate, SHAPE_BOX, [0.01, 6.0, 6.0], [0.0; 3], IDENTITY, 1e7).unwrap();
+            let density = if let Plate::Light { density } = kind { density } else { 1e7 };
+            let c = w.add_collider(plate, SHAPE_BOX, [0.01, 6.0, 6.0], [0.0; 3], IDENTITY, density).unwrap();
             if let Plate::Modified { axis } = kind {
                 w.set_u(COLLIDER_FLAGS, c as usize, w.uu(COLLIDER_FLAGS, c as usize) | COLLIDER_MODIFY);
                 w.modifier = Some(if axis { to_axis } else { unchanged });
@@ -536,6 +541,18 @@ fn a_bar_striking_a_multibody_plate_is_knocked_as_on_a_fine_step() {
     holds_the_knock(Plate::Hinged { tree: true }, "multibody link", 32_768);
 }
 
+#[test]
+fn a_bar_striking_a_light_free_plate_is_knocked_as_on_a_fine_step() {
+    // A plate of 100 kg/m3 (288 kg) moves and turns under the strike. Before the relaxing pass read a gap within its rounding
+    // as closed, bullet 64 left it at 57.85, 62.25, 58.14 and 56.72 m/s at 8 to 64 substeps against 63.09 on the fine step:
+    // a strike whose corner the speculative row brought to the plate read as 9.5e-7 m apart, was held at the speculative
+    // impulse and met a piece later (KB-PHYS-LIGHTPLATE1).
+    holds_the_knock(Plate::Light { density: 100.0 }, "100 kg/m3", 32_768);
+    holds_the_knock(Plate::Light { density: 1_000.0 }, "1,000 kg/m3", 32_768);
+    // Before: 58.30 m/s at 32 substeps against 63.20.
+    holds_the_knock(Plate::Light { density: 10_000.0 }, "10,000 kg/m3", 32_768);
+}
+
 /// The step in which the hinge of a plate pulled along y at `PULL` N breaks, at a break force 20 percent under the pull, with
 /// a bullet that starts at x = `x` and strikes the plate (bullet 64's spin, y and z); None if it holds 3 steps.
 fn breaks_at(x: f32, tree: bool) -> Option<usize> {
@@ -643,6 +660,9 @@ fn print_the_knocks() {
         ("compound", Plate::Compound, 32_768),
         ("hinged", Plate::Hinged { tree: false }, 32_768),
         ("multibody link", Plate::Hinged { tree: true }, 32_768),
+        ("free, 100 kg/m3", Plate::Light { density: 100.0 }, 32_768),
+        ("free, 1,000 kg/m3", Plate::Light { density: 1_000.0 }, 32_768),
+        ("free, 10,000 kg/m3", Plate::Light { density: 10_000.0 }, 32_768),
     ];
     for (name, kind, parts) in kinds {
         for index in [64, 10, 100, 150] {
@@ -654,3 +674,4 @@ fn print_the_knocks() {
     let turning: Vec<String> = [8u32, 16, 32, 64].iter().map(|&n| format!("{:.2}", strike_at(64, DT, 3, n, true, Plate::Sliding { spin: 3.0 }).0)).collect();
     println!("sliding and turning, bullet 64: default {}", turning.join(", "));
 }
+
