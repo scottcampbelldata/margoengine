@@ -127,4 +127,28 @@ export const HELPERS: Readonly<Record<string, Helper>> = {
   _atan: { source: `float _atan(float x) { return _atan2(x, 1.0); }`, deps: ['_atan2'] },
   _asin: { source: `float _asin(float x) { return _atan2(x, sqrt((1.0 - x) * (1.0 + x))); }`, deps: ['_atan2'] },
   _acos: { source: `float _acos(float x) { return _atan2(sqrt((1.0 - x) * (1.0 + x)), x); }`, deps: ['_atan2'] },
+  ...vectorPicks(),
 };
+
+/**
+ * `_vi<e><n>(v, c)`: component `c` (already clamped to [0, n)) of a vector of `n` floats (`f`), ints (`i`), uints (`u`)
+ * or bools (`b`), picked by a chain of selects. A GLSL `v[c]` with a runtime `c` makes ANGLE's Direct3D back end write
+ * a helper of its own for each use, as Shader Model 5 cannot index a vector register's components at run time; this
+ * pick is the same value (one existing component, no arithmetic) and compiles faster in fxc (KB-COMPAT-LOSTWHY1, third
+ * cut: hit program 0.83 of its compile time in a hand emulation).
+ */
+function vectorPicks(): Record<string, Helper> {
+  const out: Record<string, Helper> = {};
+  for (const [e, scalar, vec] of [
+    ['f', 'float', 'vec'],
+    ['i', 'int', 'ivec'],
+    ['u', 'uint', 'uvec'],
+    ['b', 'bool', 'bvec'],
+  ] as const)
+    for (const n of [2, 3, 4]) {
+      let pick = `v.${'xyzw'[n - 1]}`;
+      for (let k = n - 2; k >= 0; k--) pick = `(c < ${k + 1} ? v.${'xyzw'[k]} : ${pick})`;
+      out[`_vi${e}${n}`] = { source: `${scalar} _vi${e}${n}(${vec}${n} v, int c) { return ${pick}; }` };
+    }
+  return out;
+}

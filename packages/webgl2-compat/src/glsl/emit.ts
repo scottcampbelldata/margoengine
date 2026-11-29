@@ -1475,6 +1475,26 @@ export class StageEmitter {
     throw unsupported(`a pointer expression of kind '${p.kind}'`);
   }
 
+  /**
+   * The select helper (helpers.ts `vectorPicks`) reading a component of vector type `t` at a runtime index, or null for
+   * any other type (an f16 vector keeps `v[c]`). ANGLE's Direct3D back end emulates a GLSL `v[c]` with a helper per use,
+   * which fxc compiles slowly (KB-COMPAT-LOSTWHY1).
+   */
+  private vectorPick(t: Type): string | null {
+    if (t.kind !== 'vector') return null;
+    const s = t.element;
+    const tag = isUint(s)
+      ? 'u'
+      : isInt(s)
+        ? 'i'
+        : s.name === 'bool'
+          ? 'b'
+          : s.name === 'f32' || s.name === 'abstract-float'
+            ? 'f'
+            : null;
+    return tag ? this.helper(`_vi${tag}${t.size}`) : null;
+  }
+
   /** A dynamic index clamped into [0, n): WGSL keeps out-of-bounds accesses inside the array. */
   private clampedIndex(index: IRExpr, n: string, stable: boolean): string {
     let code = this.value(index);
@@ -1645,6 +1665,15 @@ export class StageEmitter {
         return this.localName(d as IRLocal);
       }
       case 'load': {
+        // A component of a vector variable at a runtime index: picked as in case 'index' below.
+        const x = e.ref;
+        if (x.kind === 'index' && typeof x.index.value !== 'number') {
+          const outer = storeOf(x.object.type),
+            pick = this.vectorPick(outer);
+          const base = pick ? this.ref(x.object, false) : null;
+          if (base?.kind === 'lvalue')
+            return `${pick}(${base.code}, ${this.clampedIndex(x.index, String((outer as { size: number }).size), false)})`;
+        }
         const r = this.ref(e.ref, false);
         return r.kind === 'lvalue' ? r.code : this.load(r);
       }
@@ -1678,6 +1707,10 @@ export class StageEmitter {
               ? String(t.columns)
               : String((t as { size: number }).size);
         const index = typeof e.index.value === 'number' ? String(e.index.value) : this.clampedIndex(e.index, n, false);
+        // A vector component at a runtime index: picked by selects (helpers.ts `vectorPicks`), not `v[c]`, which
+        // ANGLE's Direct3D back end emulates with a helper per use that fxc compiles slowly (KB-COMPAT-LOSTWHY1).
+        const pick = typeof e.index.value === 'number' ? null : this.vectorPick(t);
+        if (pick) return `${pick}(${this.value(e.object)}, ${index})`;
         const wrapped = t.kind === 'array' && t.element.kind === 'array' ? '.v' : '';
         return `${this.paren(e.object)}[${index}]${wrapped}`;
       }

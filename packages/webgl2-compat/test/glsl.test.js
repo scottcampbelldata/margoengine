@@ -3,7 +3,7 @@
 // compile, draw and compare the output on a real GPU; these pin the translation choices those checks rely on.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { glslFloat, glslName, stageUnits, translateStage, translateWGSL } from '../dist/glsl.js';
+import { GLSL_HELPERS, glslFloat, glslName, stageUnits, translateStage, translateWGSL } from '../dist/glsl.js';
 
 const V =
   '@vertex fn v(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { return vec4f(f32(i), 0.0, 0.0, 1.0); }';
@@ -211,6 +211,45 @@ test('dynamic indexes are clamped into range; constant ones are kept', () => {
   );
   assert.match(glsl, /\[int\(min\(.*, uint\(5\) - 1u\)\)\]/);
   assert.match(glsl, /\[2\]/);
+});
+
+// KB-COMPAT-LOSTWHY1 (third cut): a GLSL `v[c]` on a vector with a runtime `c` makes ANGLE's Direct3D back end write a
+// dyn_index helper per use, which fxc compiles slowly (the voxel tracer's hit program: 3.03 s). Reads pick the
+// component by selects instead; constant indexes, arrays and matrices keep `[ ]`.
+test('runtime vector component reads pick by selects; constant ones, arrays and writes keep [ ]', () => {
+  const glsl = frag(
+    '',
+    'let i = u32(p.x) % 4u; let a = vec2f(p.x, 2.0); let b = vec3f(p.y, 3.0, 4.0); let c = vec4f(p); ' +
+      'let d = vec3i(1, 2, 3); let e = vec3u(4u, 5u, 6u); let g = vec3<bool>(p.x > 1.0, true, false); ' +
+      'var w = vec3f(0.0); w[i] = 1.0; var arr = array<f32, 3>(1.0, 2.0, 3.0); ' +
+      'let s = a[i] + b[i] + c[i] + (b * 2.0)[i] + w[i] + arr[i] + b[1] + f32(d[i]) + f32(e[i]) + select(0.0, 1.0, g[i]); ' +
+      'return vec4u(u32(s));',
+  );
+  for (const name of ['_vif2', '_vif3', '_vif4', '_vii3', '_viu3', '_vib3'])
+    assert.ok(glsl.includes(`${name}(`), `${name} is used`);
+  assert.match(glsl, /float _vif3\(vec3 v, int c\) \{ return \(c < 1 \? v\.x : \(c < 2 \? v\.y : v\.z\)\); \}/);
+  assert.match(glsl, /float _vif4\(vec4 v, int c\) \{ return \(c < 1 \? v\.x : \(c < 2 \? v\.y : \(c < 3 \? v\.z : v\.w\)\)\); \}/);
+  assert.match(glsl, /bool _vib3\(bvec3 v, int c\)/);
+  assert.match(glsl, /_vif3\(\(\w+ \* 2\.0\), int\(min\(/, 'an expression object is an argument, evaluated once');
+  assert.match(glsl, /_vif3\(lw_\d+, int\(min\(/, 'a vector variable read picks too');
+  // The only runtime bracket indexes left: the array read and the vector write; the constant b[1] stays.
+  assert.match(glsl, /lb_\d+\[1\]/, 'a constant index stays');
+  assert.match(glsl, /larr_\d+\[int\(min\(/, 'an array keeps [ ]');
+  assert.match(glsl, /lw_\d+\[int\(min\([^\n]*\] = 1\.0;/, 'a write keeps [ ]');
+  assert.equal(glsl.match(/l\w+\[int\(min\(/g)?.length, 2, 'no other runtime [ ] on a local');
+});
+
+test('every vector pick helper returns exactly v[c] for each in-range component (no arithmetic)', () => {
+  // The helper's GLSL body, run as JavaScript (?: and < mean the same; v.x is v[0]), on components that are not equal
+  // to each other, a NaN and a negative zero among them, so a wrong pick or any arithmetic shows.
+  const values = [1.5, Number.NaN, -0, 7];
+  for (const [name, helper] of Object.entries(GLSL_HELPERS).filter(([k]) => /^_vi[fiub][234]$/.test(k))) {
+    const n = Number(name[4]),
+      body = /return (.*); \}$/.exec(helper.source)[1].replace(/v\.([xyzw])/g, (_, k) => `v[${'xyzw'.indexOf(k)}]`);
+    const pick = new Function('v', 'c', `return ${body};`);
+    for (let c = 0; c < n; c++) assert.ok(Object.is(pick(values, c), values[c]), `${name} at ${c}`);
+  }
+  assert.equal(Object.keys(GLSL_HELPERS).filter((k) => /^_vi/.test(k)).length, 12);
 });
 
 test('loops: for keeps its header; a continuing block runs on continue and break if leaves the loop', () => {

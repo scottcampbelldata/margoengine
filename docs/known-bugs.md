@@ -5794,6 +5794,21 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   layer over Vulkan, over Direct3D 11 and on WebGPU before and after. Pinned by the same test (one `texelAt`, one
   `zShapeWalk`, no `cutThrough` in hit and shadow). Tried and dropped: branchless picks for the hit's vec3 index
   reads (0.81 on base hit, 1.07 on mesh PBR hit: a loss there).
+  2026-11-29, third cut (lane A): the layer's GLSL wrote a read of a local vector at a runtime index as `v[c]`, which
+  ANGLE's Direct3D back end turns into a `dyn_index_*` helper function for each use (Shader Model 5 cannot index a
+  vector register's components at run time). The layer now picks the component with a select chain of its own,
+  `_vi<e><n>(v, c)` (`vectorPicks` in `packages/webgl2-compat/src/glsl/helpers.ts`, used by `value()` for values and
+  vector variables in `glsl/emit.ts`): the same component, no arithmetic. Writes `v[c] = x`, arrays and matrix columns
+  keep `[ ]`. Paired offline `D3DCompile` of re-extracted HLSL (Edge, ANGLE D3D11; old and new interleaved, minimum of
+  five rounds, one at a time, loaded workstation): base hit 3.80 to 2.81 s, a shadow-sized program 2.32 to 1.98 s; mesh
+  PBR's largest program 26.28 to 16.35 s and another 6.53 to 2.11 s (three rounds, nine pairs at once, so loaded);
+  one small base program got slower, 0.31 to 0.46 s, and one mesh PBR program is even (6.76 to 6.29 s). The `dyn_index`
+  helpers in the largest programs went from 4 to 40 each to 0; two programs keep 8, from writes. Same output: 30 of 30
+  browser-check digests on the layer over Vulkan, over Direct3D 11 and on WebGPU, and the read-backs of resampled
+  (402), guiding (621), mesh-pbr (126) and media (35) the same old and new. Pinned by
+  `packages/webgl2-compat/test/glsl.test.js` (the picks are used, constant indexes, arrays and writes keep `[ ]`, and
+  each helper returns exactly `v[c]`, NaN and -0 included). Not run before the push: the corpus draw on every program
+  (local CI runs the whole layer).
   Still open: hit (3.03 s) just above the 3.0 s wanted; ANGLE turns every runtime vector index into a `dyn_index`
   switch function, and emitting those reads as selects in the layer (`webgl2-compat` GLSL emit) measured 0.83 on
   hit and 0.81 to 0.83 on mesh PBR hit, the next cut, with layer-wide proof; localX's motion branches (about 28% of

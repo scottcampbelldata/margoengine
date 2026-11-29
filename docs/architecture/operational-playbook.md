@@ -1458,6 +1458,16 @@ new interleaved, minimum of three rounds, loaded workstation), base tracer: long
 3.79 s (hit), all programs 19.84 to 24.92 s; mesh PBR (one round) 81.07 to 105.59 s, its cold first image in Edge
 over Direct3D 11 98.7 to 104.8 s. The same 1,630 read-backs of eight scripts and 29 browser-check images before and
 after. Tools: `packages/webgl2-compat/scripts/d3d11-compile-seconds.mjs` and `.py` (docs/whitepaper/reproduce.md).
+
+Runtime vector component reads (2026-11-29, third cut): the layer's GLSL emit picks a local vector's component at a
+runtime index with a select chain (`_vi<e><n>`, packages/webgl2-compat/src/glsl/helpers.ts) in place of `v[c]`, which
+ANGLE's Direct3D back end emulates with a helper per use (Shader Model 5 has no runtime index into a register's
+components). It changes every layer-compiled program that reads a vector that way, on every backend; the values are
+the same component. Evidence: base hit 3.80 to 2.81 s and mesh PBR's largest program 26.28 to 16.35 s of offline
+`D3DCompile` (paired, loaded), 30 of 30 browser-check digests (layer over Vulkan and D3D11, WebGPU) and the read-backs
+of resampled, guiding, mesh-pbr and media the same old and new; glsl.test.js pins the emit and each helper's pick.
+Missing before the push: the corpus draw over every program on D3D11 and Vulkan (local CI), a quiet-machine rerun of
+the times, and writes `v[c] = x`, which still make helpers (8 in two programs).
 The WebKit row passed 10 of 10 runs (waits not timed one by one). Second cut (2026-11-29): a cut-out material's plain
 cell and a shaped cell share one inlined texel walk, `zShapeWalk` (`SHAPE_WALK`, `SHADOW_WALK`), in place of
 `cutThrough` plus `shapeCut`: hit 3.79 to 3.03 s, shadow 2.47 to 2.24 s, mesh PBR hit and shadow ratios 0.91 and 0.84,
