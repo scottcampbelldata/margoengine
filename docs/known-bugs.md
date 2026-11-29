@@ -1417,8 +1417,9 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   else, so no check passes without the media it asked for; `inMedia` runs a step on Firefox in a browser opened so.
   viewcube and the orrery use it.
 - **Regression:** tests/media.test.js (fails without the module); viewcube passes on native Firefox 161.0 and Edge,
-  the orrery on Edge. Open: the other checks that call emulateMedia (examples/gameplay-sandbox/test/shared.browser.mjs examples/gameplay-sandbox/verify.mjs scripts/modern-extension-tests.js scripts/modern-grass-tests.js scripts/test-afterlight-streaming.js scripts/test-earth-streaming.js scripts/test-views-browser.mjs scripts/trace-afterlight-startup.js) now fail on Firefox with that message
-  until each opens its browser with `media`.
+  the orrery on Edge. Open: the other checks that call emulateMedia (examples/gameplay-sandbox/test/shared.browser.mjs examples/gameplay-sandbox/verify.mjs scripts/modern-extension-tests.js scripts/modern-grass-tests.js scripts/test-afterlight-streaming.js scripts/test-earth-streaming.js scripts/trace-afterlight-startup.js) now fail on Firefox with that message
+  until each opens its browser with `media`. `check:views` shows its demos through `inMedia` (2026-11-29) and passes on
+  native Firefox 161.0 and Edge. Each script still listed also uses phone emulation or a DevTools session.
   physics floating-example, sciviz spec-demos and water buoyancy-example open with `media` (2026-11-29); floating passes
   on Firefox and Edge, buoyancy on Edge. storm-light runs its reduced-motion step through `inMedia` (2026-11-29): it passes on Edge
   and in 2 of 3 runs on Firefox; the third failed on a page error "NetworkError when attempting to fetch resource." (the
@@ -1463,6 +1464,15 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   Margo's other bundle (core's snapshot) runs in writable passes.
 - **Regression:** packages/voxel/tests/render.test.js "the pass that runs the bundle holds no stencil aspect
   read-only".
+
+### Fixed 2026-11-29: check:views' water control no longer touched water's pass (KB-VIEWS-WATERCONTROL1, scripts; found by KB5076)
+
+- **Repro:** `npm run check:views` on Edge and on Firefox: "missing-viewport control did not exercise the earlier view".
+- **Cause:** the control drops viewport and scissor from water's surface pass, which it picked as the pass with exactly
+  two colour attachments. Water's pass has had four since its reactive mask (52c5f0e79f) and surface mask (26c7bc309d),
+  so the control changed nothing.
+- **Fix:** scripts/test-views-browser.mjs picks the pass with more than one colour attachment.
+- **Regression:** the control itself; `check:views` passes on Edge and native Firefox 161.0.
 
 ### Open 2026-11-29: the start-page wait cannot tell a quiet page from a started one (KB-FF-NAVQUIET1, scripts; found by KB5076)
 

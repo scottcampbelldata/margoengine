@@ -9,6 +9,7 @@
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { openBrowser } from './browser.js';
+import { inMedia } from './support/media.js';
 import { decodePNG } from '../tests/support/png.js';
 
 let browser;
@@ -515,7 +516,8 @@ try {
             const begin = c.encoder.beginRenderPass.bind(c.encoder);
             c.encoder.beginRenderPass = (descriptor) => {
               const pass = begin(descriptor);
-              if (descriptor.colorAttachments?.length !== 2) return pass;
+              // Water's surface pass is the one with several colour outputs (colour and its masks, added to over time).
+              if (!(descriptor.colorAttachments?.length > 1)) return pass;
               return new Proxy(pass, {
                 get(target, key) {
                   if (key === 'setViewport' || key === 'setScissorRect') return () => {};
@@ -865,82 +867,90 @@ try {
   // The multi-view demos (examples/split-screen, minimap, hud-preview) held still by reduced motion: picks through each
   // view hit what that view shows, a mesh on a layer a view leaves out is never picked through it, and the frame time
   // (median of 60 frames, each awaited on the GPU) is recorded.
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  const scan = (name, index) =>
-    page.evaluate(
-      async ([name, index]) => {
-        const hits = [];
-        for (let fx = 0.05; fx < 1; fx += 0.1)
-          for (let fy = 0.05; fy < 1; fy += 0.05) hits.push(await window[name].pickAt(index, fx, fy));
-        return [...new Set(hits)];
-      },
-      [name, index],
-    );
+  // On Firefox the page cannot change it, so the demos run in a browser opened with it (KB-FF-MEDIA1).
   const demos = {};
-  for (const [file, name, checks] of [
-    [
-      'split-screen',
-      'splitScreen',
-      [
-        [0, 0.5, 0.6, 'Player 1'],
-        [1, 0.5, 0.6, 'Player 2'],
-      ],
-    ],
-    [
-      'minimap',
-      'minimap',
-      [
-        [0, 0.5, 0.75, 'Car'],
-        [1, 0.5, 0.5, 'Car marker'],
-      ],
-    ],
-    [
-      'hud-preview',
-      'hudPreview',
-      [
-        [0, 0.5, 0.95, 'Ground'],
-        [1, 0.5, 0.92, 'Slot 2 icon'],
-        [2, 0.45, 0.25, 'Sapphire'],
-      ],
-    ],
-  ]) {
-    const before = errors.length;
-    await page.goto(`${new URL(page.url()).origin}/examples/${file}.html`);
-    await page.waitForFunction((name) => !!window[name], name, { timeout: 120_000 });
-    const picks = await page.evaluate(
-      // Overlapping picks: core answers them in order, each for its own view.
-      ([name, checks]) => Promise.all(checks.map(([index, fx, fy]) => window[name].pickAt(index, fx, fy))),
-      [name, checks],
-    );
-    checks.forEach(([index, fx, fy, expected], i) =>
-      assert.equal(picks[i], expected, `${file}: pick at (${fx}, ${fy}) in view ${index}`),
-    );
-    const views = await page.evaluate((name) => window[name].views.length, name);
-    demos[file] = {
-      views,
-      picks: Object.fromEntries(checks.map(([index, fx, fy], i) => [`${index}:${fx},${fy}`, picks[i]])),
-      frameMs: Math.round((await page.evaluate((name) => window[name].frameTime(60), name)) * 100) / 100,
-    };
-    // Layers: player 2 never picks player 1's marker, the chase view never picks the map-only car marker.
-    if (file === 'split-screen')
-      assert.ok(!(await scan(name, 1)).includes('Player 1 marker'), "player 2's view leaves out player 1's marker");
-    if (file === 'minimap')
-      assert.ok(!(await scan(name, 0)).includes('Car marker'), 'the chase view leaves out the map-only marker');
-    // Scenes and layers: the ruin never picks the HUD or the items; the preview draws only the selected item.
-    if (file === 'hud-preview') {
-      const ruin = await scan(name, 0),
-        preview = await scan(name, 2);
-      assert.ok(
-        !ruin.some((n) => /^(Health|Stamina|Slot|Crosshair|Gold|Sapphire|Potion|Key)/.test(n ?? '')),
-        'the ruin view draws only the default scene',
-      );
-      assert.ok(
-        preview.every((n) => n === null || /^(Gold band|Sapphire)$/.test(n)),
-        'the preview draws only the selected item',
-      );
-    }
-    assert.deepEqual(errors.slice(before), [], `${file}: no page errors`);
-  }
+  await inMedia(
+    { page, hardware },
+    { reducedMotion: 'reduce' },
+    (media) => openBrowser({ startPath: '/tests/modern-game.html', port: 'free', media }),
+    async (page) => {
+      if (page !== browser.page) page.on('pageerror', (error) => errors.push(error.message));
+      const scan = (name, index) =>
+        page.evaluate(
+          async ([name, index]) => {
+            const hits = [];
+            for (let fx = 0.05; fx < 1; fx += 0.1)
+              for (let fy = 0.05; fy < 1; fy += 0.05) hits.push(await window[name].pickAt(index, fx, fy));
+            return [...new Set(hits)];
+          },
+          [name, index],
+        );
+      for (const [file, name, checks] of [
+        [
+          'split-screen',
+          'splitScreen',
+          [
+            [0, 0.5, 0.6, 'Player 1'],
+            [1, 0.5, 0.6, 'Player 2'],
+          ],
+        ],
+        [
+          'minimap',
+          'minimap',
+          [
+            [0, 0.5, 0.75, 'Car'],
+            [1, 0.5, 0.5, 'Car marker'],
+          ],
+        ],
+        [
+          'hud-preview',
+          'hudPreview',
+          [
+            [0, 0.5, 0.95, 'Ground'],
+            [1, 0.5, 0.92, 'Slot 2 icon'],
+            [2, 0.45, 0.25, 'Sapphire'],
+          ],
+        ],
+      ]) {
+        const before = errors.length;
+        await page.goto(`${new URL(page.url()).origin}/examples/${file}.html`);
+        await page.waitForFunction((name) => !!window[name], name, { timeout: 120_000 });
+        const picks = await page.evaluate(
+          // Overlapping picks: core answers them in order, each for its own view.
+          ([name, checks]) => Promise.all(checks.map(([index, fx, fy]) => window[name].pickAt(index, fx, fy))),
+          [name, checks],
+        );
+        checks.forEach(([index, fx, fy, expected], i) =>
+          assert.equal(picks[i], expected, `${file}: pick at (${fx}, ${fy}) in view ${index}`),
+        );
+        const views = await page.evaluate((name) => window[name].views.length, name);
+        demos[file] = {
+          views,
+          picks: Object.fromEntries(checks.map(([index, fx, fy], i) => [`${index}:${fx},${fy}`, picks[i]])),
+          frameMs: Math.round((await page.evaluate((name) => window[name].frameTime(60), name)) * 100) / 100,
+        };
+        // Layers: player 2 never picks player 1's marker, the chase view never picks the map-only car marker.
+        if (file === 'split-screen')
+          assert.ok(!(await scan(name, 1)).includes('Player 1 marker'), "player 2's view leaves out player 1's marker");
+        if (file === 'minimap')
+          assert.ok(!(await scan(name, 0)).includes('Car marker'), 'the chase view leaves out the map-only marker');
+        // Scenes and layers: the ruin never picks the HUD or the items; the preview draws only the selected item.
+        if (file === 'hud-preview') {
+          const ruin = await scan(name, 0),
+            preview = await scan(name, 2);
+          assert.ok(
+            !ruin.some((n) => /^(Health|Stamina|Slot|Crosshair|Gold|Sapphire|Potion|Key)/.test(n ?? '')),
+            'the ruin view draws only the default scene',
+          );
+          assert.ok(
+            preview.every((n) => n === null || /^(Gold band|Sapphire)$/.test(n)),
+            'the preview draws only the selected item',
+          );
+        }
+        assert.deepEqual(errors.slice(before), [], `${file}: no page errors`);
+      }
+    },
+  );
 
   const report = { hardware, scenes, postfx, temporal, water, preview, exact, demos };
   await writeFile('test-results/views-browser.json', JSON.stringify(report, null, 2));

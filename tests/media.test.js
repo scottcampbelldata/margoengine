@@ -62,3 +62,10 @@ test('openBrowser passes the prefs on every route that reaches Firefox and insta
   assert.match(source, /launchPrefs = firefoxRoute \? \{ \.\.\.firefoxMediaPrefs\(media\), \.\.\.firefoxUserPrefs \}/);
   assert.match(source, /if \(firefoxRoute\) firefoxEmulateMedia\(page, media\);/);
 });
+
+test('the views check shows its demos under reduced motion on every route', () => {
+  // It called page.emulateMedia itself, which fails on the shipped Firefox route (KB-FF-MEDIA1).
+  const source = readFileSync(new URL('../scripts/test-views-browser.mjs', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /\.emulateMedia\(/);
+  assert.match(source, /await inMedia\(\s*\{ page, hardware \},\s*\{ reducedMotion: 'reduce' \}/);
+});
