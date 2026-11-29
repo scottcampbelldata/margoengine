@@ -5,7 +5,7 @@ import { jonswap } from '../../dist/waves.js';
 import { PhysicsWorld } from '../../dist/world.js';
 import { seekEqualsContinuous } from './harness.js';
 
-function make({ windCoverage = true, depth = 1000, direction = 0, windSpeed = 16, riseAt = Infinity } = {}) {
+function make({ coverageModel, waterLevel, depth = 1000, direction = 0, windSpeed = 16, riseAt = Infinity } = {}) {
   const frequencies = new Float64Array(26).map((_, i) => 0.065 * 1.11 ** i);
   const directions = new Float64Array(24).map((_, i) => (i * 2 * Math.PI) / 24);
   const spectrum = jonswap(
@@ -17,7 +17,7 @@ function make({ windCoverage = true, depth = 1000, direction = 0, windSpeed = 16
     medium: 'air',
     cell: [0, 1, 0],
     sample(_x, y, _z, t) {
-      if (windCoverage) seen.push(y);
+      seen.push(y);
       return { velocity: [t >= riseAt ? 18 : windSpeed, 0, 0], density: 1.25, temperature: 287 };
     },
   };
@@ -31,7 +31,8 @@ function make({ windCoverage = true, depth = 1000, direction = 0, windSpeed = 16
     cellSize: 4,
     originCellSize: 64,
     statistics: 88,
-    ...(windCoverage ? { windSeaCoverage: { waterLevel: 4 } } : {}),
+    coverageModel,
+    ...(waterLevel === undefined ? {} : { windSeaCoverage: { waterLevel } }),
   });
   return { foam, world, seen };
 }
@@ -42,22 +43,26 @@ function activeStrip(foam) {
   );
 }
 
-test('16 m/s wind-sea coverage changes transported residual foam and preserves the breaking crests', () => {
-  const spectral = make({ windCoverage: false });
+test('default 16 m/s wind-sea coverage changes transported residual foam and preserves the breaking crests', () => {
+  const spectral = make({ coverageModel: 'spectral' });
   const windSea = make();
+  const raised = make({ waterLevel: 4 });
   spectral.world.advance(300);
   windSea.world.advance(300);
+  raised.world.advance(300);
   const baseline = spectral.foam.expectedCoverage(0, 0);
   assert.ok(windSea.foam.expectedCoverage(0, 0) > baseline);
   assert.ok(windSea.foam.meanCoverage() > spectral.foam.meanCoverage());
   assert.equal(windSea.foam.breakerCount, spectral.foam.breakerCount);
   assert.deepEqual(activeStrip(windSea.foam), activeStrip(spectral.foam));
-  assert.ok(windSea.seen.includes(4 + 10 - 64), 'sampled 10 m above the waterline in the wind field’s origin cell');
+  assert.equal(raised.foam.expectedCoverage(0, 0), windSea.foam.expectedCoverage(0, 0));
+  assert.ok(raised.seen.includes(4 + 10 - 64), 'sampled 10 m above the waterline in the wind field’s origin cell');
+  assert.ok(!windSea.seen.includes(4 + 10 - 64), 'the default water level is zero');
 });
 
 test('wind-sea coverage keeps the spectral closure in shallow and opposing seas', () => {
   for (const params of [{ depth: 2 }, { direction: Math.PI }, { windSpeed: 0 }]) {
-    const spectral = make({ ...params, windCoverage: false });
+    const spectral = make({ ...params, coverageModel: 'spectral' });
     const windSea = make(params);
     spectral.world.advance(40);
     windSea.world.advance(40);

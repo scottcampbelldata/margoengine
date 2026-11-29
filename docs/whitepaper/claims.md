@@ -6300,7 +6300,7 @@ frame-rate invariance and exact replay. These are solver and source-link checks.
 
 ### Deep-water foam coverage, entrainment and spume (SEA-13)
 
-The opt-in wind-sea closure matches Hwang and Sletten on 101 unfitted HiWinGS buoy and camera hours.
+The default deep-water wind-sea closure matches Hwang and Sletten on 101 unfitted HiWinGS buoy and camera hours.
 Fourteen matched, full-directional spectra near 16 m/s bring camera-observed coverage RMSE from 2.753
 to 2.289 percentage points and agree with the published same-input comparator. The independent bulk
 spray comparison covers Andreas's large-droplet tier at 20–30 m/s. A live breaker transfers air to bubbles

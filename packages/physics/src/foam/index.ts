@@ -175,14 +175,16 @@ export interface FoamParams {
   readonly centre?: readonly [number, number];
   /** Spacing of the breaking statistics, m: the spectrum is sampled this far apart (default 64). */
   readonly statistics?: number;
-  /** The wind 10 m above the sea, for the wind drift and the windrows (default none). */
+  /** The wind for drift and windrows (default none). Use neutral-equivalent wind at 10 m for wind-sea coverage. */
   readonly wind?: Wind;
   /**
-   * Use Hwang–Sletten deep-water wind-sea coverage to set the residual foam area-time.
-   * Requires neutral-equivalent 10 m wind. Water level is in the foam cell (default 0 m).
-   * The default uses Leckler's spectral closure.
+   * With wind, use Hwang–Sletten deep-water wind-sea coverage to set the residual foam area-time.
+   * Water level is in the foam cell (default 0 m). In shallow water, outside the wind-sea wave-age
+   * range, or without wind, use Leckler's spectral closure.
    */
   readonly windSeaCoverage?: { readonly waterLevel?: number };
+  /** Set `'spectral'` to always use Leckler. The default `'auto'` selects Hwang–Sletten in its wind-sea domain. */
+  readonly coverageModel?: 'auto' | 'spectral';
   /** The water's current at the surface (default none). */
   readonly current?: FlowField;
   /** Residual foam's e-folding time, s (default 3.8 in sea water, 2.5 in fresh, from the waves' density). */
@@ -456,18 +458,22 @@ export class FoamSolver implements Solver<FoamParams> {
       throw foamError('unsupported', 'Foam current needs a sampler. Supply a water FlowField or omit current.');
     this.wind = params.wind;
     this.current = params.current;
-    this.coverageWaterLevel = params.windSeaCoverage?.waterLevel ?? 0;
+    const windSea = params.windSeaCoverage;
+    const coverageModel = params.coverageModel ?? 'auto';
+    this.coverageWaterLevel = windSea?.waterLevel ?? 0;
+    if (coverageModel !== 'auto' && coverageModel !== 'spectral')
+      throw foamError('unsupported', "Foam coverage model is unknown. Set coverageModel to 'auto' or 'spectral'.");
     if (
-      params.windSeaCoverage !== undefined &&
-      (!params.windSeaCoverage ||
-        typeof params.windSeaCoverage !== 'object' ||
-        Array.isArray(params.windSeaCoverage) ||
+      windSea !== undefined &&
+      (!windSea ||
+        typeof windSea !== 'object' ||
+        Array.isArray(windSea) ||
         !this.wind ||
         !Number.isFinite(this.coverageWaterLevel))
     )
       throw foamError(
         'unsupported',
-        'Provide windSeaCoverage as a settings object with neutral wind and a finite local water level.',
+        'Supply windSeaCoverage with neutral wind and a finite local water level.',
       );
     this.cell = host.cell;
     relocate(host.cell, field.cell, originCellSize, this.waveOffset);
@@ -543,7 +549,7 @@ export class FoamSolver implements Solver<FoamParams> {
     this.clock = host.allocate('clock', (this.wakeBreaking ? 3 : 2) * 8, 'f64', SEA_FOAM_LAYOUT);
     if (this.wakeBreaking) this.words(this.clock)[2] = -1;
     this.published = host.allocate('published', count * 2 * 4, 'f32', SEA_FOAM_LAYOUT);
-    if (params.windSeaCoverage !== undefined) {
+    if (this.wind && coverageModel === 'auto') {
       const tiles = this.sx * this.sz;
       this.acceptedCoverage = host.allocate('windSeaCoverage', tiles * 8, 'f64', SEA_FOAM_LAYOUT);
       this.words(this.acceptedCoverage).fill(-1);

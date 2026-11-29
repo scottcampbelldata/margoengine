@@ -52,6 +52,7 @@ export interface FoamParams {
     readonly windSeaCoverage?: {
         readonly waterLevel?: number;
     };
+    readonly coverageModel?: 'auto' | 'spectral';
     readonly current?: FlowField;
     readonly decay?: number;
     readonly windDrift?: number;

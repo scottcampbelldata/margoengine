@@ -5808,7 +5808,7 @@ console.log((east - west).toFixed(1)); // about 0.8: the lake piled up at its ea
 - it sweeps a strip of white water and leaves residual foam behind;
 - small breakers leave faint foam that fades in seconds; storm breakers leave dense foam that trails and lasts longer.
 
-On average the foam covers what Leckler et al.'s ST4 whitecap law gives. 16 percent of it is still breaking, Reul and Chapron's share. The foam is carried by the surface:
+With wind and a deep-water wind sea, Hwang and Sletten's dissipation law sets mean coverage. Leckler et al.'s ST4 closure gives the fall-back estimate, with 16 percent still breaking in Reul and Chapron's model. The foam is carried by the surface:
 - the water's current;
 - the waves' Stokes drift;
 - 0.6 percent of the wind.
@@ -5820,11 +5820,13 @@ Its settings:
 - the grid: `cells` (default 128 by 128) of `cellSize` metres (default 2), about `centre`; `statistics`, the spacing at which the spectrum is read for the breakers (default 64 m);
 - `originCellSize`, the world cell size in metres (default 4,096), for relocating sampled wave, current and wind cells;
 - `wind`, a framework `Wind`, for the wind drift and the windrows; `current`, a water `FlowField` (a river's or a tide's);
-- `windSeaCoverage: {waterLevel: 0}` optionally uses Hwang–Sletten total whitecap coverage for deep-water wind sea,
-  with neutral-equivalent wind at 10 m and a wave-age bin split. It adjusts residual foam while leaving active crests,
-  their direction and bubble sources intact. Leckler remains the default and the fallback in shallow or opposing seas.
-  `waterLevel` is metres in the solver's cell and defaults to 0. `windSeaCoverage(u10, rhoAir, hs, tp, g?)` directly
-  evaluates the published estimate given a measured wind-sea partition. Gravity defaults to 9.81 m/s².
+- `windSeaCoverage` uses Hwang–Sletten total whitecap coverage by default when `wind` supplies neutral-equivalent
+  wind at 10 m above a deep-water wind sea. It adjusts residual foam and preserves the active crests and bubble
+  sources. Shallow or opposing seas and conditions outside the original wave-age range use Leckler's spectral
+  closure. Set `{waterLevel: 0}` to specify the water level in metres in the solver's cell (default 0).
+  Set `coverageModel: 'spectral'` for the spectral closure, including when the available wind is not neutral-equivalent or to
+  recreate an older spectral-only snapshot. `windSeaCoverage(u10, rhoAir, hs, tp, g?)` evaluates the published
+  estimate from wind-sea moments. Gravity defaults to 9.81 m/s².
 - `decay`, residual foam's e-folding time (default 3.8 s in sea water, 2.5 s in fresh, from the sea's density);
 - `windDrift` (default 0.006 of U10); `windrows` (`{spacing = 30, speed = 0.01, spinUp = 300}` or `false`);
 - `ships`: `{body, length, beam}` or `{track(t), length, beam}`. For a wedge bow, pass its design `waterline:

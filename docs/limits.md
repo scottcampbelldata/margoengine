@@ -2346,8 +2346,9 @@ A body with `ccd` set (`BodyDef::ccd`, `set_body_params`) that travels more than
 
 ## SEA-13 wind-sea coverage and hull shape
 
-The opt-in Hwang–Sletten wind-sea coverage closure is **at the state of the art** for the tested deep-water
-wave-aware model. The 101 independent HiWinGS optical hours within the original inverse wave-age range of 0.8–3
+The default [Hwang and Sletten (2008) wind-sea coverage closure](https://doi.org/10.1029/2007JC004277)
+is **at the state of the art** for the tested deep-water wave-aware model. The 101 independent HiWinGS
+optical hours within the original inverse wave-age range of 0.8–3
 give 1.764 percentage points RMSE and 0.494 log10 RMS error for the published model and this implementation.
 Callaghan et al. (2025) reported about 0.19 dex on the separate MAP comparison. HiWinGS shows larger
 scatter on these storm samples. At 15.5 to 16.5 m/s the 15
@@ -2359,7 +2360,8 @@ yield slightly lower linear RMSE on some smaller, lower-wind subsets.
 The solver uses a directional phase-speed bin split and the resolved spectral peak. It scales residual
 foam area-time in the dilute limit and leaves the resolved active crests and bubble emission unchanged.
 Shallow water, unaligned swell, the absence of breaking crests and conditions outside the original wave-age
-range use the spectral closure. The measured check feeds independent buoy moments directly to the coverage law.
+range use the spectral closure by Leckler et al. (2013). Select `coverageModel: 'spectral'` when the configured
+wind does not represent neutral-equivalent U10. The measured check feeds independent buoy moments directly to the coverage law.
 A second check drives FoamSolver with all 14 time-matched raw directional buoy spectra within the 16 m/s
 bin, plus contemporaneous wind and density. It gets 2.289 pp RMSE and +0.003 pp bias against the cameras,
 matching the published models evaluated on the same input. Leckler gives 2.753 pp RMSE on those hours. The

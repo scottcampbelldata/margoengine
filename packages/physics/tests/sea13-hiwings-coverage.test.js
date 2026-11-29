@@ -182,7 +182,6 @@ function acceptedCoverage(spectrum, wind, density, downwind) {
     },
     cells: [4, 4],
     windrows: false,
-    windSeaCoverage: {},
   });
   world.advance(1);
   return solver.expectedCoverage(0, 0);
@@ -304,7 +303,7 @@ function spectrumComparator({ wind, density }, { frequencies, directions, energy
   });
 }
 
-test('FoamSolver coverage on measured directional seas matches HS08 and improves on Leckler at 16 m/s', (context) => {
+test('default FoamSolver coverage on measured directional seas matches HS08 and improves on Leckler at 16 m/s', (context) => {
   const spectra = readSpectra();
   const candidates = readObservations().filter(nearSixteen);
   assert.deepEqual(
