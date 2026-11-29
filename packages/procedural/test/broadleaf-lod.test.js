@@ -166,14 +166,39 @@ function rule(results, ring, key) {
 const fails = (results, ring) => !(rule(results, ring, 'coverage').pass && rule(results, ring, 'luminance').pass),
   pct = (x) => (x * 100).toFixed(2);
 
+// The far ring's bias: its mean change over the 24 views, held within three standard errors of that mean, the bound
+// taken from the spread of the far ring as built (its sample standard deviation over the views, over the square root
+// of their number). The size solve centres the far ring (KB-PROCEDURAL-OAKBLOB1), so its worst view sits well inside
+// the 45 degree bar and a ring evenly a few percent darker or shorter still passes that bar; the mean shows it.
+function bias(results, ring, key) {
+  const change = (r) => results.flat().map((each) => each[r][key] / each[0][key] - 1),
+    mean = (d) => d.reduce((a, b) => a + b, 0) / d.length,
+    built = change(FAR),
+    m = mean(built),
+    sd = Math.sqrt(built.reduce((a, b) => a + (b - m) ** 2, 0) / (built.length - 1)),
+    shift = mean(change(ring));
+  return {
+    mean: shift,
+    bound: (3 * sd) / Math.sqrt(built.length),
+    pass: Math.abs(shift) <= (3 * sd) / Math.sqrt(built.length),
+  };
+}
+// The far ring's measure: the 45 degree bar on coverage and luminance, and the bias bound on both.
+const farFails = (results, ring) =>
+  fails(results, ring) || !bias(results, ring, 'coverage').pass || !bias(results, ring, 'luminance').pass;
+
 test('the middle ring keeps the near coverage and colour from every side, within a 45 degree turn of the near tree', () => {
-  // Measured 2026-11-29 (worst of 24 views, then the near tree's own 45 degree change): seed 1 coverage 2.19 of 5.28
-  // percent, luminance 2.54 of 4.71; seed 2 2.41 of 4.48 and 1.76 of 4.81; seed 3 1.88 of 4.50 and 2.98 of 7.70.
-  // Black alder (its middle ring at most half its 1,540 near cards, its middle wood at most 1,500 triangles): seed 1
-  // 2.94 of 5.00 and 3.50 of 5.68; seed 2 2.81 of 3.87 and 2.94 of 5.33; seed 3 2.50 of 7.31 and 2.69 of 5.21 (with the
-  // wood in the oak's bark, 2.27 of 5.42, 3.03 of 5.05 and 4.01 of 5.16; the oak's own figures are the same either way).
-  // With a quarter of the near cards and all its first-order wood the alder failed on all three seeds
-  // (KB-PROCEDURAL-OAKIMPOSTER1).
+  // Measured 2026-11-29 with each crown at its species' leaf area index (worst of 24 views, then the near tree's own
+  // 45 degree change): english-oak seed 1 coverage 2.74 of 5.69 percent, luminance 4.24 of 5.69; seed 2 2.11 of 4.51
+  // and 2.65 of 4.77; seed 3 3.13 of 3.41 and 4.62 of 5.33. Black alder (about 3,280 near cards, its middle wood at
+  // most 1,500 triangles, 621 to 739 middle cards): seed 1 2.76 of 3.86 and 3.65 of 4.42; seed 2 2.52 of 3.90 and 3.27
+  // of 5.55; seed 3 2.35 of 4.98 and 3.06 of 3.28. With the LAI's added cards the near tree's own change fell (alder
+  // seed 3's luminance from 5.21 to 3.28) and the middle ring's independent draws missed it (3.67 there, 4.51 once the
+  // budget was spent exactly): each cell picked one card at random, so a cell of sunlit and inner cards drew all one or
+  // the other and a mass's light swung view to view. The cells now draw as a Latin hypercube over their cards in light
+  // order, the kept card is the one of the drawn light whose face follows the cell's, standing at that light's seen
+  // centre; the per-view luminance spread fell from 1.95 to 1.1 to 1.3 percent. With a quarter of the near cards and
+  // all its first-order wood the alder failed on all three seeds (KB-PROCEDURAL-OAKIMPOSTER1).
   for (const [species, seed] of CASES) {
     const { results } = measures(species, seed);
     for (const key of ['coverage', 'luminance']) {
@@ -192,9 +217,30 @@ test('the middle ring is the same for the same seed and stays under 4,000 triang
   assert.deepEqual(a.canopy[1].positions, b.canopy[1].positions);
   assert.deepEqual(a.canopy[1].uvs, b.canopy[1].uvs);
   assert.ok((a.canopy[1].indices.length + a.trunk[1].indices.length) / 3 <= 4000);
-  // About one card in five of the near ring's for a mature oak, where 800 cards bind (two triangles a card, one winding).
-  const ratio = a.canopy[0].indices.length / a.canopy[1].indices.length;
-  assert.ok(ratio > 4 && ratio < 6, `near over middle cards ${ratio}`);
+  // The middle ring keeps min(800, floor((4,000 - its wood triangles) / 4) - 4, ceil(near cards / 2)) cards, two
+  // triangles a card, one winding. This oak grows 5,644 near cards (its species' LAI over 0.8 m spray cards of mean area
+  // 0.92 of a side squared, KB-PROCEDURAL-OAKBLOB1), so half is 2,822; its 660 triangles of middle wood leave
+  // floor(3,340 / 4) - 4 = 831. The 800 cap binds: one in 7.1. With 1 m cards from the crown width it was one in 4.5.
+  const near = a.canopy[0].indices.length / 6,
+    wood = a.trunk[1].indices.length / 3,
+    budget = Math.min(800, Math.floor((4000 - wood) / 4) - 4, Math.ceil(near / 2));
+  assert.equal(budget, 800, `near ${near} cards, middle wood ${wood} triangles`);
+  assert.equal(a.canopy[1].indices.length / 6, budget);
+  assert.ok(near / budget > 4, `near over middle cards ${near / budget}`);
+});
+
+test('every middle ring spends exactly its card budget, never over the cap', () => {
+  // The budget is shared among the foliage masses by largest remainder and every cell of the visibility split draws a
+  // card. Rounding each mass's share alone kept 801 cards on english-oak seeds 1 and 3 (over the 800 cap) and 799 on
+  // seed 2; a split that left a side more cells than visible cards kept 719 of black alder seed 3's 739, the rest
+  // scaled up to fill in for them.
+  for (const [species, seed] of CASES) {
+    const l = broadleafLevels(species, { seed }),
+      near = l.canopy[0].indices.length / 6,
+      wood = l.trunk[1].indices.length / 3,
+      budget = Math.min(800, Math.floor((4000 - wood) / 4) - 4, Math.ceil(near / 2));
+    assert.equal(l.canopy[1].indices.length / 6, budget, `${species} seed ${seed}`);
+  }
 });
 
 test('a tree of many limbs keeps its middle wood to 1,500 triangles, thinnest first-order ends first, still joined', () => {
@@ -211,12 +257,24 @@ test('a tree of many limbs keeps its middle wood to 1,500 triangles, thinnest fi
 });
 
 test('the far ring keeps the near coverage and colour from every side, within a 45 degree turn of the near tree', () => {
-  // Measured 2026-11-29 with soft boards seen 4 by 4 samples a pixel as Scatter draws them (alpha and colour once a
-  // pixel, the colour premultiplied; worst of 24 views, then the near tree's own 45 degree change, percent):
-  // english-oak seed 1 coverage 2.84 of 5.28, luminance 3.77 of 4.71; seed 2 2.69 of 4.48 and 3.70 of 4.81; seed 3
-  // 2.38 of 4.50 and 3.08 of 7.70. Black alder seed 1 coverage 3.62 of 5.00, luminance 5.08 of 5.68; seed 2 3.59 of
-  // 3.87 and 3.33 of 5.33; seed 3 3.36 of 7.31 and 2.96 of 5.21. The far ring reads mostly under the near: alpha to
-  // coverage gives every board stacked in a pixel the same samples (docs/known-bugs.md). Colour filtered without the
+  // Measured 2026-11-29 with each crown at its species' leaf area index and each cluster's boards their own size, solved
+  // over 32 views: english-oak seed 1 coverage 1.82 of 5.69, luminance 2.38 of 5.69; seed 2 2.11 of 4.51 and 2.87 of
+  // 4.77; seed 3 2.78 of 3.41 and 2.41 of 5.33. Black alder seed 1 3.44 of 3.86 and 3.18 of 4.42; seed 2 3.19 of 3.90
+  // and 3.43 of 5.55; seed 3 2.30 of 4.98 and 2.93 of 3.28. With one size for the tree alder seed 3 read 3.30 of 3.28:
+  // the LAI's added cards made the near tree turn more evenly, and one size matched the views' sum, not each view (its
+  // worst view at 30 degrees up, 2.7 percent over in coverage). 24 clusters instead read 1.1 percent dark on average
+  // and boards on the clusters' principal normal axes 4.26 of 3.28.
+  // Before, with the leaves at their measured size (KB-PROCEDURAL-OAKBLOB1), soft boards seen 4 by 4
+  // samples a pixel as Scatter draws them (alpha and colour once a pixel, the colour premultiplied; worst of 24 views,
+  // then the near tree's own 45 degree change, percent): english-oak seed 1 coverage 2.26 of 6.45, luminance 2.74 of
+  // 7.60; seed 2 2.76 of 4.91 and 3.78 of 4.61; seed 3 2.69 of 4.69 and 3.39 of 5.29. Black alder seed 1 2.52 of 3.12
+  // and 2.97 of 4.64; seed 2 2.55 of 3.59 and 3.20 of 5.76; seed 3 2.00 of 5.04 and 2.30 of 4.27. Mean coverage change
+  // -0.47 to 0.11: the size solve reads each board's alpha as Scatter does, filtered at its screen rate. Point-sampled
+  // at full resolution it read the alder's fine holes as covered and left its far ring 3.38 of 3.12 (seed 1) and 3.71
+  // of 3.59 (seed 2). Before the measured leaf size: english-oak seed 1 coverage 2.84 of 5.28, luminance 3.77 of 4.71;
+  // seed 2 2.69 of 4.48 and 3.70 of 4.81; seed 3 2.38 of 4.50 and 3.08 of 7.70. Black alder seed 1 coverage 3.62 of
+  // 5.00, luminance 5.08 of 5.68; seed 2 3.59 of 3.87 and 3.33 of 5.33; seed 3 3.36 of 7.31 and 2.96 of 5.21; it read
+  // mostly under the near. Colour filtered without the
   // premultiply took alder seed 1 to 6.72 of 5.68 (the empty texels' fill mixed in). Per sample, before:
   // oak 2.42, 2.36, 2.09 coverage and 2.99, 3.24, 2.31 luminance; alder 3.40, 3.26, 2.47 and 3.96, 3.18, 2.48. The binary boards before them:
   // oak 3.04, 1.91, 2.20 coverage and 3.70, 4.30, 2.69 luminance; alder 4.51, 3.30, 3.30 and 3.66, 3.74, 3.38. With every ring's wood in the oak's bark the alder's luminance read 5.80 of
@@ -229,6 +287,11 @@ test('the far ring keeps the near coverage and colour from every side, within a 
       assert.ok(
         worst <= own,
         `${species} seed ${seed}: far ${key} differs by ${pct(worst)}%, a 45 degree turn by ${pct(own)}%`,
+      );
+      const b = bias(results, FAR, key);
+      assert.ok(
+        b.pass,
+        `${species} seed ${seed}: far ${key} off by ${pct(b.mean)}% on average, bound ${pct(b.bound)}%`,
       );
     }
   }
@@ -266,15 +329,25 @@ test('guard: a far ring with its boards at half size fails, and so does one with
 
 test('guard: a far ring a little too dark fails', () => {
   // Boards 2.2 percent darker in linear light (2.7 percent in luminance once stored as 8-bit sRGB), about the drift of
-  // the bark colour that made the alder's far ring miss before the wood took its species' bark: alder seed 1 then reads
-  // 5.93 of 5.68 (3.66 as built), and oak seed 2 4.92 of 4.81.
-  for (const [species, seed] of [
-    ['black-alder', 1],
-    ['english-oak', 2],
-  ]) {
+  // the bark colour that made the alder's far ring miss before the wood took its species' bark. Under the dark-biased
+  // ring the size solve gave before (KB-PROCEDURAL-OAKBLOB1) the 45 degree bar alone caught it: alder seed 1 read 5.93
+  // of 5.68 and oak seed 2 4.92 of 4.81. With the far ring centred its worst view stays inside the bar on five cases
+  // (oak seed 2 4.10 of 4.61), so the measure's bias bound must catch it. Measured 2026-11-29, mean luminance change
+  // over the 24 views against three standard errors of the built ring's: oak seeds 1 to 3 -2.97 of 0.69, -1.84 of
+  // 0.83 and -2.73 of 0.70; alder -2.70 of 0.88, -2.65 of 0.91 and -2.25 of 0.81. As built: oak -0.41, 0.73, -0.17;
+  // alder -0.30, -0.31, 0.15.
+  for (const [species, seed] of CASES) {
     const { results } = measures(species, seed),
-      y = rule(results, DARKER_BOARDS, 'luminance');
-    assert.ok(!y.pass, `${species} seed ${seed}: darker boards pass, luminance ${pct(y.worst)} of ${pct(y.own)}`);
+      y = rule(results, DARKER_BOARDS, 'luminance'),
+      b = bias(results, DARKER_BOARDS, 'luminance');
+    assert.ok(
+      farFails(results, DARKER_BOARDS),
+      `${species} seed ${seed}: darker boards pass, luminance ${pct(y.worst)} of ${pct(y.own)}, mean ${pct(b.mean)} of ${pct(b.bound)}`,
+    );
+    assert.ok(
+      !b.pass && b.mean < 0,
+      `${species} seed ${seed}: darker boards inside the bias bound, ${pct(b.mean)} of ${pct(b.bound)}`,
+    );
   }
 });
 

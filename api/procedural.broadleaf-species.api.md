@@ -52,6 +52,8 @@ export interface BroadleafSpeciesData {
     readonly massSize: number;
     readonly lai: number;
     readonly leaf: readonly [number, number, number];
+    readonly spray: number;
+    readonly shoot: readonly [number, number, number];
     readonly leaves: readonly [number, number, number];
     readonly bark: readonly [number, number, number];
 }

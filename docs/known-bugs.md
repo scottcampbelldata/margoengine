@@ -384,8 +384,11 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Repro:** `node --test packages/procedural/test/broadleaf-octahedral.test.js` with the measure run on black alder seed 3:
   the foliage atlas at lod's defaults (22 hemi-octahedral frames of 64 texels, 4 samples, 4 parallax steps) drawn one
   texel a pixel (100 cells over 100 R / 64) against the near tree. Under an overhead sun the worst luminance of 24 views
-  is 11.40 percent against the near tree's own 9.62 (seed 1: 12.31 against 13.16, seed 2: 9.24 against 16.69, both
-  pass). The colour unlit and the side and low suns pass on all three with wide margins, and the English oak passes
+  is 9.61 percent against the near tree's own 8.80 with the leaves at their measured size (seed 1: 12.12 against 12.13,
+  seed 2: 8.68 against 18.74, both pass; before those leaves 11.40 against 9.62). With each crown at its species' leaf
+  area index (KB-PROCEDURAL-OAKBLOB1, 2026-11-29) all three seeds pass: 10.85 against 11.04, 10.89 against 17.90 and
+  10.14 against 12.19, the mean still 2.6 to 5.4 percent under the near tree (`.lane/oct/full.mjs`, the test's
+  measure); the oak 11.53 against 13.87. The colour unlit and the side and low suns pass on all three with wide margins, and the English oak passes
   everything. The seed 1 case keeps 13.8 as its overhead ceiling until this is fixed; the crossed boards it replaced
   read 20 to 34 overhead.
 - **Cause, as far as measured:** the two-moment lobe reads about 3 to 4 percent dark overhead on every tree (mean 0.96
@@ -3542,6 +3545,48 @@ both registry mirrors and the snapshot fingerprint.
   mass radius outside every mass: the meadow oak is 18.8 m tall and 19.8 m wide. The hull-gap band was measured on five
   photographed open-grown oaks (0.10 to 0.19, inner up to 0.09; bars 0.10 to 0.20 and 0.10): seeds 1 to 3 pass, and of
   seeds 1 to 10, 7 pass; seeds 5, 6 and 9 read 0.206 to 0.217 (holes inside the crown). (2) to (4) and step C open.
+- **Progress (leaf size, 2026-11-29):** the near cards were sized from the crown (0.065 of its width, up to 1 m) and
+  the atlas drew every leaf 0.3 of a card, so a mature oak's leaves drew 0.39 m against their measured 0.11 m (beech
+  0.25 against 0.08, alder 0.14 against 0.08), 3,600 of them: a crown of few big leaves. Each species now has a spray
+  (`BroadleafSpeciesData.spray`, oak 0.8 m, beech 0.6, alder 0.32: the smallest card an old tree's leaf area fits the
+  near ring's 30,000 triangles with) and a shoot (`shoot`: leaves a shoot, the share of it they sit on, its length in
+  leaves; Q. robur 11.2 leaves a current-year shoot, Peguero-Pina et al. 2016, crowded at the tip, Buck-Sorlin and
+  Bell 2000). The atlas draws a twig with two side twigs carrying as many shoots as cover half the tile, each leaf its
+  measured size, none cut by the tile's edge; a crown takes its spray from pole age (a sapling's cards are a tenth of
+  its crown). The card count now divides by a card's mean area (its side jitters 0.8 to 1.2 and every third card is 0.85 of that), where taking it as the card size squared had left every crown 8 percent under its species' leaf area index (the black alder sapling 3.997 of 4.5); each crown now holds its LAI within 3 percent. The mature oak has 5,649 cards (18,812 triangles with its wood, the old oak 27,556). The crown light
+  envelope is widened to the cards where a young crown's sprays reach past its masses (the alder and beech saplings'
+  cards reached 15 to 22 percent past it). Regression: `packages/procedural/test/broadleaves.test.js` ("leaves are
+  drawn their measured size"). Judged on the FG-16 meadow frames (`.lane/oak/frames.mjs`, tele3 at 5 degrees on oaks
+  150 to 220 m off): the oak crown now breaks into shoot rosettes about 0.25 m across where it showed single leaves
+  of that size; at the wide shot the crowns look the same. Still open: (2) the leaves read dark and even, the
+  sunlit tops barely lighter than the shade (the albedo is inside the measured range, the spread is the lighting's),
+  (4) and step C.
+- **Progress (far ring, 2026-11-29):** with the finer cards the black alder's far ring read 2 to 4 percent under the
+  near tree (seed 1 coverage 3.38 against its own 3.12). Cause: the imposter's size solve (`crownView`'s soft clear in
+  `broadleaves.ts`) multiplied the boards' coverage and point-sampled the board alpha at level 0, where Scatter draws
+  the far ring with alpha to coverage (stacked boards share samples: the most covered board counts, not the product)
+  and reads the alpha filtered at the screen rate (minified, bilinear and sharpened when magnified). The solve now
+  takes min(1 - alpha) over the boards and reads the alpha on the level whose texels are at least a pixel, as Scatter
+  does. All six far ring cases pass (oak 2.26, 2.76, 2.69 against 6.45, 4.91, 4.69; alder 2.52, 2.55, 2.00 against
+  3.12, 3.59, 5.04), and the far measure gained a bias bound (the mean change over the 24 views within 3 standard
+  errors of the built ring's spread) so a ring centred on the near tree still fails when 2.2 percent too dark; the
+  "too dark" guard asserts that on all six. Regression: `packages/procedural/test/broadleaf-lod.test.js`. The octahedral
+  alder this left over its ceiling is KB-LOD-OCTFOLIAGE1 (fixed first).
+- **Progress (rings at the LAI, 2026-11-29):** with every crown at its leaf area index the near tree turns more evenly
+  (black alder seed 3's own luminance change 5.21 to 3.28) and two rings missed it. The middle ring: each mass's card
+  share was rounded alone (801 cards on english-oak seeds 1 and 3, over the 800 cap, 799 on seed 2), the visibility
+  split could leave a side more cells than visible cards (alder seed 3 kept 719 of 739), and each cell drew its one
+  card at random, so a cell of sunlit and inner cards came out all one or the other (per-view luminance spread 1.95
+  percent, seed 3 3.67 against 3.28). Now the shares are a largest-remainder apportionment capped at each mass's
+  visible cards (Balinski and Young 2001), each side of a split keeps a visible card a cell, the cells draw as a Latin
+  hypercube over their cards in light order (McKay, Beckman and Conover 1979), and the kept card is the one of the
+  drawn light whose face follows the cell's over the 12 views, at that light's seen centre: spread 1.1 to 1.3, seed 3
+  3.06. The far ring: one size for the tree matched the views' sum, and alder seed 3's worst view read 3.30 against
+  3.28; each cluster now takes its own size, damped Gauss-Newton steps over 32 views (2.93). The far ring takes about
+  5.9 s for a mature oak (was 0.9 to 1.3) and 1.2 s for an alder (0.3). Ruled out: 12, 20 and 24 clusters (24 read 1.1
+  percent dark on average, past the bias bound), boards on each cluster's principal normal axes (4.26), each cell's row
+  set to its mean light (0.8 to 1.25 percent dark). Regression: `packages/procedural/test/broadleaf-lod.test.js`
+  ("every middle ring spends exactly its card budget", and the six ring cases).
 
 ### Fixed 2026-11-28: biome oaks grew to 45 m and their crowns ran together (KB-BIOMES-BROADLEAFSIZE1, procedural, biomes)
 

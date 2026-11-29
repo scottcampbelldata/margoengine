@@ -1721,11 +1721,13 @@ band; of seeds 1 to 10, 7 are, and seeds 5, 6 and 9 show 0.206 to 0.217 of sky i
   (default 0, Hemery's line).
 - `generateBroadleafMesh(species, {age, height, open, detail, condition, seed, atlasSize})`: `{trunk, canopy, form,
   limbs, masses, leafArea, crown, distanceTests, skeleton, atlas}`, standing on y = 0. `detail` 2 (near: all the wood to the
-  twigs that carry leaves and every card, about 14,800 triangles for a mature oak), 1 (middle: trunk and limbs and at
+  twigs that carry leaves and every card, about 18,800 triangles for a mature oak), 1 (middle: trunk and limbs and at
   most half the near cards, at most 800, each budgeted at four triangles within 4,000 with the wood though it draws
   two: 2,322 for a mature oak; a tree of many limbs
   keeps its middle wood to 1,500 triangles by dropping the thinnest first-order limb ends, so the black alder keeps
-  480 to 690 cards) or 0 (the stem). The middle
+  621 to 739 cards; the cards are shared among the masses by largest remainder, so the ring spends its budget exactly) or 0 (the stem). A near card is its species' spray (`BROADLEAF_SPECIES[species].spray`: oak 0.8 m,
+  beech 0.6, alder 0.32; a sapling's a tenth of its crown) and the atlas draws each leaf its measured size on it, on
+  shoots of `shoot[0]` leaves (KB-PROCEDURAL-OAKBLOB1). The middle
   cards are chosen by visibility: 12 low views of the near tree count the pixels each card wins, each foliage mass keeps
   cards in proportion to what it shows, its cards are split into cells of equal visibility and each cell keeps one card
   drawn with odds equal to its visibility; a kept card takes its cell's area, and each mass is then scaled until it shows
@@ -1777,16 +1779,20 @@ band; of seeds 1 to 10, 7 are, and seeds 5, 6 and 9 show 0.206 to 0.217 of sky i
   alder crown reads luma 0.0610 against its near 0.0602 on WebGPU and the WebGL2 layer alike (binary: 0.0543 against
   0.0578). `softAlpha: false` keeps the binary cut (2 by 2 samples, coverage-matched, Castano 2010).
   Returns `{geometry, image, coverage, scale, density, normal}`. It needs leaf cards (a bare tree has no imposter) and an atlas
-  twice as tall as wide. It takes about 0.3 s for a mature alder and 0.9 to 1.3 s for a mature oak (12 near views and up
-  to 5 board views on a 400 by 400 grid, in JavaScript).
+  twice as tall as wide. With soft alpha each cluster then takes its own size, so each of 32 views from 0 to 37 degrees
+  up covers as much as the near tree there (damped Gauss-Newton steps; Levenberg 1944, Marquardt 1963): one size for
+  the tree matched only the sum and left the black alder's worst view past the near tree's own change. It takes about
+  1.2 s for a mature alder and 5.9 s for a mature oak (12 and 32 near views, up to 5 board views and 96 board views
+  for the cluster sizes on a 400 by 400 grid, in JavaScript).
 - `broadleafLevels(species, options)`: the three scatter rings, near, middle and imposter, with the shared `textures`
   (draw the canopy white: its colour is in the image; `textures.normal` is the far boards' normal map, `normals`
   default true) and the tree's `crown` (as above; pass it as Scatter `crownLight`). The far ring's wood (`trunk[2]`) is the stem (60 to 170
   triangles); its limbs are in the boards. Bare trees draw their wood at three coarseness levels. Measured from 24 views
   (8 azimuths, 0, 10 and 30 degrees up), the far ring of english-oak seeds 1 to 3 stays inside the near tree's own
-  change when turned 45 degrees (coverage 1.9 to 3.0 percent against 4.5 to 5.3, luminance 2.7 to 4.3 against 4.7 to
-  7.7), and so do black alder seeds 1 to 3 (coverage 3.3 to 4.5 against 3.9 to 7.3, luminance 3.4 to 3.7 against 5.2
-  to 5.7), each ring's wood drawn in its species' bark (`BROADLEAF_SPECIES[species].bark`, the colour biomes draws its
+  change when turned 45 degrees (coverage 1.8 to 2.8 percent against 3.4 to 5.7, luminance 2.4 to 2.9 against 4.8 to
+  5.7), and so do black alder seeds 1 to 3 (coverage 2.3 to 3.4 against 3.9 to 5.0, luminance 2.9 to 3.4 against 3.3
+  to 5.6), with the leaves at their measured size and each crown at its species' leaf area index, and the far ring's mean change over the 24 views stays within 3
+  standard errors of its spread (a ring 2.2 percent too dark fails it), each ring's wood drawn in its species' bark (`BROADLEAF_SPECIES[species].bark`, the colour biomes draws its
   trunks with). That measure is albedo only. Lit by the sun in the same views (test/fixtures/lit-view.js), the per-texel
   normals keep the far crown's mean within 3 to 13 percent of the near tree where one normal a corner was 55 to 107
   percent off; in a lit scene the far crown still reads darker and greener than the near tree

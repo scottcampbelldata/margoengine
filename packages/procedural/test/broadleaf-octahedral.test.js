@@ -15,11 +15,12 @@
 // Coverage (KB-LOD-OCTFOLIAGE1, fixed 2026-11-29): a hole in the bake held the centre plane's depth, so a parallax
 // step beside a lone leaf jumped back to the centre and the three views disagreed on every loose leaf, and the
 // bilinear tent over texels that are box means already spread the crown a texel past its outline; lod now fills a
-// hole's depth from its 8 neighbours and reads a soft bake's coverage Catmull-Rom. The black alder read 4.83 percent
-// against its own 4.80 before (seeds 2 and 3: 5.08 against 4.13, 4.75 against 4.25), 2.38 after; the guard below holds
-// that the measure still fails the old draw. Under an overhead sun the black alder misses its own change on seed 3
-// (11.4 against 9.6; the two-moment lobe reads about 3 to 4 percent dark), so the seed 1 case keeps 13.8 as its
-// overhead ceiling until that is fixed.
+// hole's depth from its 8 neighbours and reads a soft bake's coverage Catmull-Rom. The black alder (leaves at their
+// measured size, each crown at its species' leaf area index) read 6.21 percent against its own 3.94 before (seeds 2
+// and 3: 4.88 against 4.85, 5.00 against 4.72), 2.65 after (1.31, 2.57); the guard below holds that the measure still
+// fails the old draw. Under an overhead sun the black alder reads 10.9 against 11.0, 10.9 against 17.9 and 10.1
+// against 12.2 (the two-moment lobe reads about 3 to 5 percent dark on the mean; before the LAI card count seed 3 read
+// 9.6 against 8.8), so the seed 1 case keeps 13.8 as its overhead ceiling until the lobe's mean is fixed.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { BROADLEAF_SPECIES, broadleafLevels } from "../dist/broadleaves.js";

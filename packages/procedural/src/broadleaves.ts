@@ -102,6 +102,11 @@ const BREAST = 1.37,
   PIPE = 2.4,
   TILE_COLS = 4,
   TILE_ROWS = 3,
+  // The atlas rows' light: the sunlit outer sprays, the half-shaded and the inner ones, one spray drawn and scaled.
+  LIGHT_FACTOR = [1, 0.7, 0.45],
+  // A spray tile is drawn to cover this share of itself with leaves, with at most this many shoots.
+  SPRAY_COVER = 0.5,
+  SPRAY_MAX_SHOOTS = 40,
   POINTS = 2200,
   NODE_CAP = 9000,
   // The middle level: at most MIDDLE_CARDS cards and MIDDLE_TRIANGLES with its wood, a card budgeted at four triangles
@@ -145,46 +150,116 @@ const lerp = (a: number, b: number, t: number) => a + (b - a) * t,
 // ---------------------------------------------------------------------------------------------------------------
 // The leaf atlas.
 
+// The share of a spray tile its leaf outlines cover, on a 48 by 48 mask: the leaf body of drawLeaves, without lobes.
+function maskCover(leaves: readonly { x: number; y: number; a: number; len: number }[], lw: number, t: number): number {
+  const N = 48,
+    k = t / N,
+    hit = new Uint8Array(N * N);
+  for (const lf of leaves) {
+    const ca = Math.cos(lf.a),
+      sa = Math.sin(lf.a),
+      reach = lf.len + lw;
+    for (let gy = Math.max(0, Math.floor((lf.y - reach) / k)); gy <= Math.min(N - 1, (lf.y + reach) / k); gy++)
+      for (let gx = Math.max(0, Math.floor((lf.x - reach) / k)); gx <= Math.min(N - 1, (lf.x + reach) / k); gx++) {
+        const dx = (gx + 0.5) * k - lf.x,
+          dy = (gy + 0.5) * k - lf.y,
+          along = (dx * ca + dy * sa) / lf.len,
+          across = (-dx * sa + dy * ca) / (lw / 2);
+        if (along >= 0 && along <= 1 && Math.abs(across) <= Math.sin(Math.PI * along ** 0.85) ** 0.8)
+          hit[gy * N + gx] = 1;
+      }
+  }
+  return hit.reduce((a, b) => a + b, 0) / (N * N);
+}
+
 function drawLeaves(sp: BroadleafSpeciesData, size: number): { image: BroadleafImage; cover: Float64Array } {
   const t = size / 4,
     width = size,
     height = size * 2,
     data = new Uint8Array(width * height * 4),
     cover = new Float64Array(TILE_COLS * TILE_ROWS);
-  const lightFactor = [1, 0.7, 0.45],
-    ll = Math.max(3, t * 0.3),
+  const ll = Math.max(3, (t * sp.leaf[0]) / sp.spray),
     lw = ll * (sp.leaf[1] / sp.leaf[0]),
     lobes = sp.leaf[2];
   for (let v = 0; v < TILE_COLS; v++) {
     const rand = random(1000 + v * 7);
-    // The spray: a main twig from the tile's bottom middle and two side twigs, leaves on both sides, one at each tip.
-    const bend = (rand() - 0.5) * 0.4,
-      twigs: { x: number; y: number; a: number; len: number }[] = [{ x: t * 0.5, y: t * 0.97, a: bend, len: t * 0.74 }],
-      leaves: { x: number; y: number; a: number; k: number; len: number }[] = [];
+    // The spray: a twig up the tile's middle with shoots off it on alternate sides, each shoot's leaves on its
+    // outer `shoot[1]` share, alternate, one at the tip (oak leaves crowd at the shoot's end, Buck-Sorlin and Bell
+    // 2000). Leaves are their measured size on a tile `spray` metres across, and the tile takes as many shoots as
+    // fill about half of it (KB-PROCEDURAL-OAKBLOB1: a fixed 30 per cent leaf on a card sized from the crown drew
+    // oak leaves 3.5 times their length).
+    const [perShoot, span, reach] = sp.shoot,
+      shootLen = ll * reach,
+      bend = (rand() - 0.5) * 0.3,
+      main = { x: t * 0.5, y: t * 0.97, a: bend, len: t * 0.8 },
+      jitter = Array.from({ length: 4 * SPRAY_MAX_SHOOTS + perShoot * 3 * SPRAY_MAX_SHOOTS }, () => rand());
+    // Two side twigs off the main one, as on a real spray; the shoots sit along all three, stratified by length.
+    const axes: { x: number; y: number; a: number; len: number }[] = [main];
     for (const [at, turn] of [
-      [0.3, -0.7],
-      [0.5, 0.7],
-    ] as const) {
-      const m = twigs[0];
-      twigs.push({
-        x: m.x + Math.sin(m.a) * m.len * at,
-        y: m.y - Math.cos(m.a) * m.len * at,
-        a: m.a + turn + (rand() - 0.5) * 0.3,
-        len: t * (0.36 + 0.06 * rand()),
+      [0.25, -0.75],
+      [0.45, 0.75],
+    ] as const)
+      axes.push({
+        x: main.x + Math.sin(main.a) * main.len * at,
+        y: main.y - Math.cos(main.a) * main.len * at,
+        a: main.a + turn + (rand() - 0.5) * 0.3,
+        len: t * (0.45 + 0.1 * rand()),
       });
-    }
-    for (const tw of twigs) {
-      const count = 7;
-      for (let j = 0; j < count; j++) {
-        const s = j === count - 1 ? 1 : 0.2 + 0.7 * (j / (count - 1)) + 0.04 * rand(),
-          side = j % 2 ? 1 : -1,
-          x = tw.x + Math.sin(tw.a) * tw.len * s,
-          y = tw.y - Math.cos(tw.a) * tw.len * s,
-          // Leaves come off the twig at 50 to 85 degrees; the tip leaf points straight on.
-          a = j === count - 1 ? tw.a - Math.PI / 2 : tw.a - Math.PI / 2 + side * (0.9 + 0.6 * rand());
-        leaves.push({ x, y, a, k: 0.75 + 0.3 * rand(), len: ll * (0.85 + 0.3 * rand()) });
+    const axisTotal = axes.reduce((sum, ax) => sum + ax.len, 0),
+      inside = (x: number, y: number) => x > 1 && y > 1 && x < t - 1 && y < t - 1;
+    const spray = (shoots: number) => {
+      let r = 0;
+      const next = () => jitter[r++ % jitter.length],
+        twigs = axes.slice(),
+        leaves: { x: number; y: number; a: number; k: number; len: number }[] = [];
+      for (let i = 0; i < shoots; i++) {
+        // Where along the three twigs, by length; the main twig's tip ends in a shoot of its own.
+        let d = i === shoots - 1 ? main.len : ((i + 0.3 + 0.4 * next()) / shoots) * axisTotal,
+          ax = axes[0];
+        for (const c of axes) {
+          ax = c;
+          if (d <= c.len) break;
+          d -= c.len;
+        }
+        d = Math.min(d, ax.len);
+        const tipShoot = i === shoots - 1,
+          side = i % 2 ? 1 : -1,
+          x = ax.x + Math.sin(ax.a) * d,
+          y = ax.y - Math.cos(ax.a) * d,
+          // Shoots leave at 35 to 75 degrees.
+          a = tipShoot ? ax.a : ax.a + side * (0.6 + 0.7 * next());
+        // As long as the species' shoot, shortened until its tip leaf stays inside the tile.
+        let len = shootLen * (0.7 + 0.5 * next());
+        while (len > 1 && !inside(x + Math.sin(a) * (len + ll), y - Math.cos(a) * (len + ll))) len *= 0.8;
+        twigs.push({ x, y, a, len });
       }
+      for (const tw of twigs.slice(axes.length))
+        for (let j = 0; j < perShoot; j++) {
+          const tip = j === perShoot - 1,
+            s = tip ? 1 : 1 - span + span * (j / (perShoot - 1)) + 0.03 * next(),
+            side = j % 2 ? 1 : -1,
+            x = tw.x + Math.sin(tw.a) * tw.len * s,
+            y = tw.y - Math.cos(tw.a) * tw.len * s,
+            // Leaves come off the shoot at 50 to 85 degrees; the tip leaf points straight on.
+            a = tip ? tw.a - Math.PI / 2 : tw.a - Math.PI / 2 + side * (0.9 + 0.6 * next()),
+            len = ll * (0.85 + 0.3 * next());
+          // A leaf that would cross the tile's edge is left off: its cut-out would end in a straight line.
+          if (inside(x + Math.cos(a) * len, y + Math.sin(a) * len))
+            leaves.push({ x, y, a, k: 0.75 + 0.3 * next(), len });
+        }
+      return { twigs, leaves };
+    };
+    // As many shoots as cover SPRAY_COVER of the tile, found on a coarse mask of the leaf outlines (leaves overlap
+    // where they crowd at the shoot tips, so their summed area overstates the cover).
+    let shoots = Math.max(1, Math.round((SPRAY_COVER * t * t) / (perShoot * 0.6 * ll * lw))),
+      built = spray(shoots);
+    for (let pass = 0; pass < 6; pass++) {
+      const got = maskCover(built.leaves, lw, t);
+      if (got >= SPRAY_COVER || shoots >= SPRAY_MAX_SHOOTS) break;
+      shoots = Math.min(SPRAY_MAX_SHOOTS, Math.ceil(shoots * Math.min(3, (SPRAY_COVER / Math.max(got, 1e-3)) ** 1.3)));
+      built = spray(shoots);
     }
+    const { twigs, leaves } = built;
     // The three light levels are the first one's colours scaled: the shapes are drawn once.
     const baseCov = new Float32Array(t * t),
       baseCol = new Float32Array(t * t * 3);
@@ -192,7 +267,7 @@ function drawLeaves(sp: BroadleafSpeciesData, size: number): { image: BroadleafI
       const ox = v * t,
         oy = l * t,
         cov = baseCov,
-        col = l === 0 ? baseCol : baseCol.map((x) => x * lightFactor[l]);
+        col = l === 0 ? baseCol : baseCol.map((x) => x * LIGHT_FACTOR[l]);
       const paint = (px: number, py: number, a: number, r: number, g: number, b: number) => {
         const o = py * t + px;
         col[o * 3] = col[o * 3] * (1 - a) + r * a;
@@ -754,7 +829,9 @@ function grow(species: BroadleafSpecies, form: BroadleafForm, seed: number): Tre
     lit,
     light: clight,
     kids: Array.from(kids),
-    cardSize: clamp(0.065 * W, 0.12, 1),
+    // The species spray, or a tenth of the crown width in a crown under ten sprays across (a sapling, whose leaves
+    // then draw under their measured size: docs/limits.md).
+    cardSize: Math.min(BROADLEAF_SPECIES[species].spray, 0.1 * W),
     distanceTests: tests,
     seed,
   };
@@ -762,13 +839,17 @@ function grow(species: BroadleafSpecies, form: BroadleafForm, seed: number): Tre
 
 // Leaf cards on the lit nodes: the count is the leaf area (LAI x crown ground area) over a card's leaf area, shared
 // out in a seeded order; two cards in three are sprays tilted 40 to 65 degrees from flat, the rest steep crosses.
+// A card's mean area over cardSize^2: its side is cardSize times 0.8 to 1.2 (uniform), and every third card, the steep
+// one, 0.85 of that. The card count divides by it, or the crown's leaf area falls 8 percent under the species' LAI.
+const CARD_AREA = ((0.8 * 0.8 + 0.8 * 0.4 + (0.4 * 0.4) / 3) * (2 + 0.85 * 0.85)) / 3;
 function makeCards(tree: Tree, cover: Float64Array, species: BroadleafSpecies): { cards: Card[]; leafArea: number } {
   const s = BROADLEAF_SPECIES[species],
     rand = random(tree.seed * 31 + 7),
     { pos, parent, masses, lit, light, cardSize } = tree,
     ground = Math.PI * (tree.form.crownWidth / 2) ** 2,
     meanCover = cover.reduce((a, b) => a + b, 0) / cover.length,
-    wanted = lit.length && masses.length ? Math.round((s.lai * ground) / (cardSize * cardSize * meanCover)) : 0,
+    wanted =
+      lit.length && masses.length ? Math.round((s.lai * ground) / (cardSize * cardSize * meanCover * CARD_AREA)) : 0,
     order = lit.slice();
   for (let i = order.length - 1; i > 0; i--) {
     const j = Math.floor(rand() * (i + 1));
@@ -829,10 +910,12 @@ function makeCards(tree: Tree, cover: Float64Array, species: BroadleafSpecies): 
       f = [cy * Math.cos(tilt), Math.sin(tilt), sy * Math.cos(tilt)];
       u = [-sy, 0, cy];
     }
-    // A node carries several cards, spread about it so they cover the gaps between twigs.
-    const jx = (rand() - 0.5) * 2.6 * cardSize,
-      jy = (rand() - 0.5) * 1.4 * cardSize,
-      jz = (rand() - 0.5) * 2.6 * cardSize;
+    // A node carries several cards, spread about it so they cover the gaps between twigs: the gaps between lit nodes
+    // grow with the crown, not with the spray.
+    const spread = clamp(0.065 * tree.form.crownWidth, 0.12, 1),
+      jx = (rand() - 0.5) * 2.6 * spread,
+      jy = (rand() - 0.5) * 1.4 * spread,
+      jz = (rand() - 0.5) * 2.6 * spread;
     cards.push({ b: [x + jx, y + jy, z + jz], f, u, size, tile, m: [mc.x, mc.y, mc.z], k: best });
     area += size * size * cover[tile];
   }
@@ -884,7 +967,11 @@ const CROWN_G = 0.5,
  * side of its own mass from the sun also loses the beam inside that mass, over the chord from its shell, which
  * `mass` gives along a whole diameter (1.5 mean chords of a sphere).
  */
-function crownLightOf(masses: readonly Mass[], leafArea: number): BroadleafCrownLight | undefined {
+function crownLightOf(
+  masses: readonly Mass[],
+  leafArea: number,
+  cards: readonly Card[],
+): BroadleafCrownLight | undefined {
   if (!masses.length || !(leafArea > 0)) return undefined;
   let R = 0,
     bottom = Infinity,
@@ -899,6 +986,13 @@ function crownLightOf(masses: readonly Mass[], leafArea: number): BroadleafCrown
     cubes += r * r * r;
     squares += r * r;
   }
+  // The envelope holds the cards too: a young crown's sprays, jittered about their nodes, reach past its masses.
+  for (const c of cards)
+    for (const s of [-0.5, 0.5])
+      R = Math.max(
+        R,
+        Math.hypot(c.b[0] + c.f[0] * c.size + c.u[0] * s * c.size, c.b[2] + c.f[2] * c.size + c.u[2] * s * c.size),
+      );
   const V = (top - bottom) / 2,
     envelope = (4 / 3) * Math.PI * R * R * V;
   // The masses' joined volume, counted on a lattice over their bounds.
@@ -956,7 +1050,7 @@ function prepare(species: BroadleafSpecies, options: BroadleafMeshOptions): Prep
     drawn = drawLeaves(BROADLEAF_SPECIES[species], size),
     live = condition === 'live',
     made = live ? makeCards(tree, drawn.cover, species) : { cards: [], leafArea: 0 };
-  const crown = live ? crownLightOf(tree.masses, made.leafArea) : undefined;
+  const crown = live ? crownLightOf(tree.masses, made.leafArea, made.cards) : undefined;
   return {
     form,
     tree,
@@ -1353,31 +1447,94 @@ function middleCards(p: Prepared, nearWood: GeometryData, middleWood: GeometryDa
       hi[0] - lo[0] > hi[1] - lo[1] ? (hi[0] - lo[0] > hi[2] - lo[2] ? 0 : 2) : hi[1] - lo[1] > hi[2] - lo[2] ? 1 : 2;
     set.sort((a, b) => near[a].c[ax] - near[b].c[ax] || a - b);
     const nl = Math.floor(n / 2),
-      W = set.reduce((a, i) => a + vis[i], 0);
+      W = set.reduce((a, i) => a + vis[i], 0),
+      seen = [0];
     let acc = 0,
       j = 0;
     while (j < set.length - 1 && acc + vis[set[j]] <= (W * nl) / n) acc += vis[set[j++]];
+    // Each side keeps at least as many visible cards as it has cells, so every cell can draw one: a heavy card near the
+    // cut once left a side more cells than cards, and black alder seed 3 kept 719 of its 739 cards.
+    for (const i of set) seen.push(seen[seen.length - 1] + (vis[i] > 0 ? 1 : 0));
+    while (j > 1 && seen[set.length] - seen[j] < n - nl) j--;
+    while (j < set.length - 1 && seen[j] < nl) j++;
     j = Math.max(1, j);
     split(set.slice(0, j), nl, cells);
     split(set.slice(j), n - nl, cells);
   };
+  // The budget is shared in proportion to what each mass shows by largest remainder (Hamilton's method; Balinski and
+  // Young 2001, "Fair Representation", 2nd ed., Brookings), so the shares sum to the budget, and no mass takes more
+  // cards than it shows, its surplus going to the others. Rounding each share alone kept 801 cards on a mature oak, over
+  // the 800 cap, and 799 on the next seed.
+  const shown = groups.map((ids) => ids.reduce((a, i) => a + (vis[i] > 0 ? 1 : 0), 0)),
+    share = new Array<number>(M).fill(0),
+    open = new Set(carrying.filter((k) => shown[k] > 0 && target[k] > 0));
+  let left = Math.min(
+    budget,
+    [...open].reduce((a, k) => a + shown[k], 0),
+  );
+  for (;;) {
+    const weight = [...open].reduce((a, k) => a + target[k], 0),
+      full = [...open].filter((k) => (left * target[k]) / weight >= shown[k]);
+    if (!full.length) break;
+    for (const k of full) (share[k] = shown[k]), (left -= shown[k]), open.delete(k);
+  }
+  const weight = [...open].reduce((a, k) => a + target[k], 0),
+    quota = [...open].map((k) => [k, (left * target[k]) / weight] as const);
+  for (const [k, q] of quota) (share[k] = Math.floor(q)), (left -= share[k]);
+  quota.sort((a, b) => b[1] - Math.floor(b[1]) - (a[1] - Math.floor(a[1])) || a[0] - b[0]);
+  for (let i = 0; i < left; i++) share[quota[i][0]]++;
   for (const k of carrying) {
-    const n = Math.round((budget * target[k]) / total),
+    const n = share[k],
       cells: number[][] = [];
     if (n < 1) continue;
     split(groups[k].slice(), n, cells);
-    for (const cell of cells) {
+    // Each cell keeps one card with odds equal to its visibility, its cards taken brightest row first and the cells'
+    // chances drawn as a Latin hypercube (McKay, Beckman and Conover 1979, Technometrics 21(2), 239-245): one draw in
+    // each of n equal strata, the strata dealt to the cells at random. Each cell's odds stay its cards' visibility and
+    // the mass's share of sunlit, half-shaded and inner cards no longer swings with independent draws.
+    const strata = cells.map((_, c) => c);
+    for (let c = strata.length - 1; c > 0; c--) {
+      const d = Math.floor(rand() * (c + 1));
+      [strata[c], strata[d]] = [strata[d], strata[c]];
+    }
+    cells.forEach((cell, c) => {
       const V = cell.reduce((a, i) => a + vis[i], 0);
-      if (!(V > 0)) continue;
-      let j = cell[0],
-        r = rand() * V;
-      for (const i of cell) {
+      if (!(V > 0)) return;
+      const order = cell.slice().sort((a, b) => near[a].tile - near[b].tile || a - b);
+      let j = order[0],
+        r = ((strata[c] + rand()) / cells.length) * V;
+      for (const i of order) {
         r -= vis[i];
         j = i;
-        if (r <= 0) break;
+        if (r <= 0 && vis[i] > 0) break;
       }
-      kept.push({ ...near[j], size: Math.sqrt(cell.reduce((a, i) => a + near[i].size ** 2, 0)) });
-    }
+      // Of the drawn card's row, the card whose face turns to the middle views as the cell's cards do together: the
+      // cell's projected area over the views, each card's area times |n . d|, against one card's |n . d| times theirs.
+      const row = Math.floor(near[j].tile / TILE_COLS),
+        S = cell.reduce((a, i) => a + near[i].size ** 2, 0),
+        face = (i: number) => {
+          const { f: a, u: b } = near[i];
+          return [b[1] * a[2] - b[2] * a[1], b[2] * a[0] - b[0] * a[2], b[0] * a[1] - b[1] * a[0]];
+        },
+        want = dirs.map((d) => cell.reduce((a, i) => a + near[i].size ** 2 * Math.abs(dot3(face(i), d)), 0) / S);
+      let miss = Infinity;
+      for (const i of cell) {
+        if (!(vis[i] > 0) || Math.floor(near[i].tile / TILE_COLS) !== row) continue;
+        const n = face(i),
+          e = dirs.reduce((a, d, v) => a + (Math.abs(dot3(n, d)) - want[v]) ** 2, 0);
+        if (e < miss) (miss = e), (j = i);
+      }
+      // It stands where the row's cards are seen, their centres weighted by visibility: where a card drawn by
+      // visibility stands on average.
+      const at: [number, number, number] = [0, 0, 0];
+      let w = 0;
+      for (const i of cell)
+        if (Math.floor(near[i].tile / TILE_COLS) === row) {
+          w += vis[i];
+          for (let a = 0; a < 3; a++) at[a] += vis[i] * near[i].c[a];
+        }
+      kept.push({ ...near[j], c: [at[0] / w, at[1] / w, at[2] / w], size: Math.sqrt(S) });
+    });
   }
   // Each mass's scale: a secant step in log space on how its visible pixels grow with the card side.
   const owner = woodOwners(middleWood, tree.masses, carrying),
@@ -1494,6 +1651,9 @@ const IMPOSTER_SAMPLES = 2,
   IMPOSTER_LLOYD = 12,
   IMPOSTER_REACH = 0.8,
   IMPOSTER_VIEWS = 12,
+  // The soft far ring's size a cluster: solved over this many views, in at most this many steps.
+  FAR_VIEWS = 32,
+  FAR_STEPS = 2,
   IMPOSTER_GRID = 400;
 
 // One orthographic z-buffer: `kind` 1 for a leaf pixel, 2 for wood; `color` (linear albedo) when a bake needs it, and
@@ -1506,9 +1666,15 @@ interface Ortho {
   color?: Float32Array;
   normal?: Float32Array;
   toward?: readonly number[];
-  // With soft alpha: each pixel's chance of showing sky, every leaf texel's (1 - alpha) multiplied in whatever its
-  // depth (independent layers, as a hashed alpha test draws them); wood makes it 0.
+  // With soft alpha: each pixel's share of samples showing sky, the least (1 - alpha) of the boards over it whatever
+  // their depth, each board's alpha read once a pixel as Scatter reads it (`ringAlpha`): Scatter draws the far ring
+  // with the GPU's alpha to coverage, whose sample mask follows the alpha alone, so boards stacked in a pixel cover the
+  // same samples and the pixel shows the largest alpha, not their union as independent layers (a product of
+  // (1 - alpha)) would. The product solved the board size 2 to 4 percent short of the near coverage on finely leaved
+  // crowns, and so did the alpha point-sampled at full resolution (KB-PROCEDURAL-OAKBLOB1). Wood makes it 0.
   clear?: Float32Array;
+  // With soft alpha, when asked: the first index of the triangle that set each pixel's clear share, -1 for none or wood.
+  owner?: Int32Array;
   // With soft alpha and `keep`, the view direction: a leaf triangle's texels are kept as Scatter's `textures.edgeFade`
   // draws them, where (t + 0.5) / 256 is under min(1, sqrt(3) |n . d|), n its face normal, t the texel's threshold.
   fade?: readonly number[];
@@ -1533,6 +1699,99 @@ function edgeKeepOf(id: number): number {
   let h = (Math.imul(id >>> 0, 747796405) + 2891336453) >>> 0;
   h = Math.imul((h >>> ((h >>> 28) + 4)) ^ h, 277803737) >>> 0;
   return ((h >>> 22) ^ h) >>> 24;
+}
+
+// pcg2d (Jarzynski and Olano, "Hash Functions for GPU Rendering", JCGT 9(3), 2020) of the cell (x, y), its first word
+// as a chance in [0, 1): Scatter's `scatterPcg`.
+function pcg2(x: number, y: number): number {
+  let a = x >>> 0,
+    b = y >>> 0;
+  a = (Math.imul(a, 1664525) + 1013904223) >>> 0;
+  b = (Math.imul(b, 1664525) + 1013904223) >>> 0;
+  a = (a + Math.imul(b, 1664525)) >>> 0;
+  b = (b + Math.imul(a, 1664525)) >>> 0;
+  a = (a ^ (a >>> 16)) >>> 0;
+  b = (b ^ (b >>> 16)) >>> 0;
+  a = (a + Math.imul(b, 1664525)) >>> 0;
+  return ((a ^ (a >>> 16)) >>> 8) / 16777216;
+}
+
+// An atlas' alpha as box mips, level 0 its own and each level the mean of the 2 by 2 texels under it, kept an atlas.
+interface AlphaMip {
+  w: number;
+  h: number;
+  a: Float32Array;
+}
+const alphaMips = new WeakMap<BroadleafImage, AlphaMip[]>();
+function alphaMip(atlas: BroadleafImage, level: number): AlphaMip {
+  let list = alphaMips.get(atlas);
+  if (!list) {
+    const a = new Float32Array(atlas.width * atlas.height);
+    for (let i = 0; i < a.length; i++) a[i] = atlas.data[i * 4 + 3];
+    alphaMips.set(atlas, (list = [{ w: atlas.width, h: atlas.height, a }]));
+  }
+  while (list.length <= level) {
+    const p = list[list.length - 1],
+      w = Math.max(1, p.w >> 1),
+      h = Math.max(1, p.h >> 1),
+      a = new Float32Array(w * h);
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        let s = 0;
+        for (let dy = 0; dy < 2; dy++)
+          for (let dx = 0; dx < 2; dx++) s += p.a[Math.min(p.h - 1, y * 2 + dy) * p.w + Math.min(p.w - 1, x * 2 + dx)];
+        a[y * w + x] = s / 4;
+      }
+    list.push({ w, h, a });
+  }
+  return list[level];
+}
+
+// A coverage ring's alpha (0 to 255) at (u, v) as Scatter's fragment stage reads it once a pixel (`sharpShader`):
+// minified (`rate` texels a pixel above 1), `scatterSpan` on level floor(log2 rate), each axis its own texel or the
+// pair under its next level's texel; magnified, bilinear on level 0, drawn binary where a texel spans more than a pixel
+// with the chance 1 - min(1, (ru + rv) / 2) (`scatterSharp`). Point-sampling level 0 instead read the boards' fine
+// holes as the minified boards never show them and solved the far ring short (KB-PROCEDURAL-OAKBLOB1).
+function ringAlpha(atlas: BroadleafImage, u: number, v: number, rate: number, ru: number, rv: number): number {
+  if (rate > 1) {
+    const level = Math.min(Math.floor(Math.log2(rate)), Math.floor(Math.log2(Math.max(atlas.width, atlas.height)))),
+      m = alphaMip(atlas, level),
+      x = Math.max(0, Math.min(m.w - 1, Math.floor(u * m.w))),
+      y = Math.max(0, Math.min(m.h - 1, Math.floor(v * m.h))),
+      bx = x & ~1,
+      by = y & ~1,
+      s = 2 ** level,
+      pu = Math.min(1, Math.max(0, 2 - ru / s)),
+      pv = Math.min(1, Math.max(0, 2 - rv / s)),
+      oneX = pcg2(((bx >>> 1) + 0x51ed27) >>> 0, ((by >>> 1) ^ Math.imul(level, 0x9e3779b9)) >>> 0) < pu,
+      oneY = pcg2(((bx >>> 1) + 0x3c6ef3) >>> 0, ((by >>> 1) ^ Math.imul(level + 64, 0x9e3779b9)) >>> 0) < pv,
+      x0 = oneX ? x : bx,
+      x1 = oneX ? x : Math.min(m.w - 1, bx + 1),
+      y0 = oneY ? y : by,
+      y1 = oneY ? y : Math.min(m.h - 1, by + 1);
+    return Math.round((m.a[y0 * m.w + x0] + m.a[y0 * m.w + x1] + m.a[y1 * m.w + x0] + m.a[y1 * m.w + x1]) / 4);
+  }
+  const m = alphaMip(atlas, 0),
+    fx = u * m.w - 0.5,
+    fy = v * m.h - 0.5,
+    x0 = Math.floor(fx),
+    y0 = Math.floor(fy),
+    ax = fx - x0,
+    ay = fy - y0,
+    g = (X: number, Y: number) => m.a[Math.max(0, Math.min(m.h - 1, Y)) * m.w + Math.max(0, Math.min(m.w - 1, X))];
+  let a = Math.round(
+    (1 - ay) * ((1 - ax) * g(x0, y0) + ax * g(x0 + 1, y0)) + ay * ((1 - ax) * g(x0, y0 + 1) + ax * g(x0 + 1, y0 + 1)),
+  );
+  if (rate < 1 && a > 0 && a < 255) {
+    const lu = Math.ceil(Math.log2(Math.max(ru, 1e-20))),
+      lv = Math.ceil(Math.log2(Math.max(rv, 1e-20))),
+      kk = -lu * 32 - lv,
+      cx = Math.floor(u * atlas.width * 2 ** -lu) >>> 0,
+      cy = Math.floor(v * atlas.height * 2 ** -lv) >>> 0;
+    if (pcg2((cx + Math.imul(kk * 2 + 1, 0x9e3779b9)) >>> 0, cy) < 1 - Math.min(1, (ru + rv) / 2))
+      a = pcg2((cx + Math.imul(kk * 2, 0x9e3779b9)) >>> 0, cy) < a / 255 ? 255 : 0;
+  }
+  return a;
 }
 
 // Draws triangle `t` (its first index) of `g` into `o`. `q` holds each vertex's pixel x, y and its z toward the viewer;
@@ -1586,6 +1845,26 @@ function drawTriangle(
       n = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]];
     fade = Math.min(1, (Math.sqrt(3) * Math.abs(dot3(n, o.fade))) / (Math.hypot(n[0], n[1], n[2]) || 1));
   }
+  // A coverage ring's screen rates in texels a pixel: the larger (rate), and along u and v (ru, rv), and the keep
+  // threshold's level, the one whose texels are at least a pixel.
+  let rate = 1,
+    ru = 1,
+    rv = 1,
+    lod = 0;
+  if (o.clear && atlas) {
+    const du1 = (UV[b * 2] - UV[a * 2]) * atlas.width,
+      dv1 = (UV[b * 2 + 1] - UV[a * 2 + 1]) * atlas.height,
+      du2 = (UV[c * 2] - UV[a * 2]) * atlas.width,
+      dv2 = (UV[c * 2 + 1] - UV[a * 2 + 1]) * atlas.height,
+      dudx = (du1 * (cy - ay) - du2 * (by - ay)) / area,
+      dudy = (du2 * (bx - ax) - du1 * (cx - ax)) / area,
+      dvdx = (dv1 * (cy - ay) - dv2 * (by - ay)) / area,
+      dvdy = (dv2 * (bx - ax) - dv1 * (cx - ax)) / area;
+    rate = Math.max(Math.hypot(dudx, dvdx), Math.hypot(dudy, dvdy));
+    ru = Math.max(Math.abs(dudx), Math.abs(dudy));
+    rv = Math.max(Math.abs(dvdx), Math.abs(dvdy));
+    lod = Math.min(Math.max(0, Math.ceil(Math.log2(rate))), Math.floor(Math.log2(Math.max(atlas.width, atlas.height))));
+  }
   const x0 = Math.max(0, Math.floor(Math.min(ax, bx, cx))),
     x1 = Math.min(W - 1, Math.ceil(Math.max(ax, bx, cx))),
     y0 = Math.max(0, Math.floor(Math.min(ay, by, cy))),
@@ -1609,12 +1888,24 @@ function drawTriangle(
           ty = Math.min(atlas.height - 1, Math.floor(tv * atlas.height));
         k = (ty * atlas.width + tx) * 4;
         if (o.clear) {
-          if (!o.keep || (o.keep[k + 3] + 0.5) / 256 < fade) o.clear[i] *= 1 - atlas.data[k + 3] / 255;
+          let keep = true;
+          if (o.keep && fade < 1) {
+            const s = 2 ** lod,
+              kx = Math.max(0, Math.min(atlas.width - 1, Math.floor((tu * atlas.width) / s) * s)),
+              ky = Math.max(0, Math.min(atlas.height - 1, Math.floor((tv * atlas.height) / s) * s));
+            keep = (o.keep[(ky * atlas.width + kx) * 4 + 3] + 0.5) / 256 < fade;
+          }
+          const sky = keep ? 1 - ringAlpha(atlas, tu, tv, rate, ru, rv) / 255 : 1;
+          if (sky < o.clear[i]) {
+            o.clear[i] = sky;
+            if (o.owner) o.owner[i] = t;
+          }
           continue;
         }
         if (atlas.data[k + 3] < 128) continue;
       } else if (o.clear) {
         o.clear[i] = 0;
+        if (o.owner) o.owner[i] = -1;
         continue;
       }
       depth[i] = z;
@@ -1643,6 +1934,7 @@ function crownView(
   cy: number,
   soft = false,
   keep?: Uint8Array,
+  owner = false,
 ): Ortho {
   const d = [Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)],
     l = Math.hypot(Math.cos(az), 0, -Math.sin(az)) || 1,
@@ -1653,6 +1945,7 @@ function crownView(
     o = ortho(W, W, false);
   if (soft) o.clear = new Float32Array(W * W).fill(1);
   if (soft && keep) (o.fade = d), (o.keep = keep);
+  if (soft && owner) o.owner = new Int32Array(W * W).fill(-1);
   for (const [g, atlas] of parts) {
     const P = g.positions,
       n = P.length / 3,
@@ -1749,7 +2042,8 @@ interface Board {
  * centroid, their frame turned by a fixed spread (golden angle and the R2 sequence), each board holding its own
  * orthographic view of the cluster's cards and of the limb wood within reach (albedo, coverage-matched alpha). The
  * boards are then scaled by one size so boards and `stem` cover as much inside the near outline as the near tree,
- * summed over 12 views. Pass the near mesh (canopy as quads of 6 indices, one winding, as `generateBroadleafMesh` makes it) and,
+ * summed over 12 views, and with soft alpha each cluster by its own size so each of 32 views covers as much as the
+ * near tree there. Pass the near mesh (canopy as quads of 6 indices, one winding, as `generateBroadleafMesh` makes it) and,
  * when the far ring draws one, its stem: stem wood is left out of the boards.
  * @throws RangeError for a bad cluster count, a mesh with no leaf cards or an atlas that is not twice as tall as wide.
  */
@@ -2092,16 +2386,73 @@ export function generateBroadleafImposter(
           }
       return { lo, hi, all };
     }),
+    spanOf = ([az, el]: number[]) => {
+      const v = crownView(
+          [
+            [wd, null],
+            [can, atlas],
+          ],
+          az,
+          el,
+          extent,
+          cy,
+        ),
+        lo = new Int32Array(v.H).fill(-1),
+        hi = new Int32Array(v.H).fill(-1);
+      let all = 0;
+      for (let y = 0; y < v.H; y++)
+        for (let x = 0; x < v.W; x++)
+          if (v.kind[y * v.W + x]) {
+            all++;
+            if (lo[y] < 0) lo[y] = x;
+            hi[y] = x;
+          }
+      return { lo, hi, all };
+    },
+    fine = Array.from({ length: FAR_VIEWS }, (_, k) => [k * 2.39996323, Math.asin(0.6 * ((k + 0.5) / FAR_VIEWS))]),
+    fineSpans = fine.map(spanOf),
     total = spans.reduce((s, v) => s + v.all, 0),
     base = Float32Array.from(geometry.positions),
     P = geometry.positions,
+    nClusters = boards.length / 3,
+    each = new Float64Array(nClusters).fill(1),
     apply = (s: number) => {
       for (let f = 0; f < base.length; f += 12) {
-        const m = [0, 0, 0];
+        const m = [0, 0, 0],
+          t = s * each[Math.floor(f / 36)];
         for (let i = 0; i < 4; i++) for (let a = 0; a < 3; a++) m[a] += base[f + i * 3 + a] / 4;
         for (let i = 0; i < 4; i++)
-          for (let a = 0; a < 3; a++) P[f + i * 3 + a] = m[a] + (base[f + i * 3 + a] - m[a]) * s;
+          for (let a = 0; a < 3; a++) P[f + i * 3 + a] = m[a] + (base[f + i * 3 + a] - m[a]) * t;
       }
+    },
+    perView = (s: number) => {
+      apply(s);
+      const won = Array.from({ length: nClusters }, () => new Float64Array(fine.length)),
+        e = fine.map(([az, el], d) => {
+          const v = crownView(
+              [...(stem ? [[stem, null] as const] : []), [geometry, image]],
+              az,
+              el,
+              extent,
+              cy,
+              soft,
+              nd,
+              true,
+            ),
+            { lo, hi, all: near } = fineSpans[d],
+            clear = v.clear,
+            owner = v.owner;
+          let all = 0;
+          for (let y = 0; y < v.H; y++)
+            for (let x = lo[y]; lo[y] >= 0 && x <= hi[y]; x++) {
+              const i = y * v.W + x,
+                c = clear ? 1 - clear[i] : v.kind[i] ? 1 : 0;
+              all += c;
+              if (owner && owner[i] >= 0) won[Math.floor(owner[i] / 18)][d] += c / near;
+            }
+          return all / near - 1;
+        });
+      return { e, won };
     },
     error = (s: number) => {
       apply(s);
@@ -2134,6 +2485,52 @@ export function generateBroadleafImposter(
     e0 = e1;
     s1 = s2;
     e1 = error(s1);
+  }
+  // Then a size a cluster, so each of FAR_VIEWS views from 0 to 37 degrees up covers as much as the near tree there, not
+  // only their sum: damped Gauss-Newton steps on the clusters' log sizes (Levenberg 1944; Marquardt 1963, SIAM J. Appl.
+  // Math. 11(2), 431-441), the damping the Jacobian's mean diagonal. A cluster's column is twice the share of each view
+  // it covers (its boards' area grows as the square of their size), read from one render a view that keeps which board
+  // set each pixel; a step is kept only if the views' summed squared error falls.
+  if (soft) {
+    const sq = (e: readonly number[]) => e.reduce((a, b) => a + b * b, 0);
+    let { e, won } = perView(s1),
+      cost = sq(e);
+    for (let it = 0; it < FAR_STEPS; it++) {
+      const n = nClusters,
+        A = Array.from({ length: n }, (_, a) =>
+          Array.from({ length: n }, (_, b) => 4 * won[a].reduce((t, x, v) => t + x * won[b][v], 0)),
+        ),
+        g = Array.from({ length: n }, (_, a) => -2 * won[a].reduce((t, x, v) => t + x * e[v], 0)),
+        lam = A.reduce((t, r, a) => t + r[a], 0) / n || 1e-9;
+      for (let a = 0; a < n; a++) A[a][a] += lam;
+      for (let a = 0; a < n; a++) {
+        let piv = a;
+        for (let b = a + 1; b < n; b++) if (Math.abs(A[b][a]) > Math.abs(A[piv][a])) piv = b;
+        [A[a], A[piv]] = [A[piv], A[a]];
+        [g[a], g[piv]] = [g[piv], g[a]];
+        for (let b = a + 1; b < n; b++) {
+          const f = A[b][a] / A[a][a];
+          for (let k = a; k < n; k++) A[b][k] -= f * A[a][k];
+          g[b] -= f * g[a];
+        }
+      }
+      const dx = new Array<number>(n).fill(0);
+      for (let a = n - 1; a >= 0; a--) {
+        let t = g[a];
+        for (let k = a + 1; k < n; k++) t -= A[a][k] * dx[k];
+        dx[a] = Math.max(-0.2, Math.min(0.2, t / A[a][a]));
+      }
+      const before = Float64Array.from(each);
+      for (let c = 0; c < n; c++) each[c] *= Math.exp(dx[c]);
+      const next = perView(s1);
+      if (!(sq(next.e) < cost)) {
+        each.set(before);
+        break;
+      }
+      ({ e, won } = next);
+      cost = sq(e);
+    }
+    apply(s1);
   }
   if (nd) {
     // With the normal map each board carries its plane's normal, toward its baked side; the texels carry the rest.

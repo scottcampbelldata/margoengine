@@ -28,6 +28,10 @@
 // - Height with age follows the Chapman-Richards form (Richards 1959, "A flexible growth function for empirical use",
 //   Journal of Experimental Botany 10(2)); its rates, the diameter curve, bark and leaf albedos and leaf sizes are ours,
 //   set inside the ranges those texts give (oak leaves 10 to 12 cm by 7 to 8 cm, five to seven lobe pairs).
+// - Leaves a shoot: Q. robur 11.2 a current-year shoot (Peguero-Pina et al. 2016, Tree Physiology 36(3) 287-299,
+//   table 2, https://doi.org/10.1093/treephys/tpv107, young trees), crowded toward the shoot's tip (Buck-Sorlin and Bell
+//   2000). Beech and alder shoot numbers and every spray size are ours: the spray is the smallest card a mature or old
+//   tree's leaf area fits in the near ring's 30,000 triangles with.
 
 /** The three temperate broadleaves. */
 export type BroadleafSpecies = 'english-oak' | 'european-beech' | 'black-alder';
@@ -67,6 +71,13 @@ export interface BroadleafSpeciesData {
   readonly lai: number;
   /** Leaf length and width in metres, and lobe pairs (0 for an unlobed leaf). */
   readonly leaf: readonly [number, number, number];
+  /**
+   * Side of one leaf card's spray in metres: its leaves are drawn at their measured size on a card this wide, so
+   * more cards carry a crown's leaf area where the leaves are small.
+   */
+  readonly spray: number;
+  /** Leaves a shoot, the share of the shoot from its tip that carries them, and its length in leaf lengths. */
+  readonly shoot: readonly [number, number, number];
   /** Leaf albedo, linear RGB. */
   readonly leaves: readonly [number, number, number];
   /** Bark albedo, linear RGB. */
@@ -90,6 +101,8 @@ export const BROADLEAF_SPECIES: Readonly<Record<BroadleafSpecies, BroadleafSpeci
     massSize: 0.23,
     lai: 5.8,
     leaf: [0.11, 0.075, 6] as const,
+    spray: 0.8,
+    shoot: [11, 0.4, 2.2] as const,
     leaves: [0.05, 0.11, 0.035] as const,
     bark: [0.09, 0.075, 0.06] as const,
   }),
@@ -108,6 +121,8 @@ export const BROADLEAF_SPECIES: Readonly<Record<BroadleafSpecies, BroadleafSpeci
     massSize: 0.11,
     lai: 6,
     leaf: [0.08, 0.05, 0] as const,
+    spray: 0.6,
+    shoot: [8, 0.9, 3] as const,
     leaves: [0.045, 0.12, 0.03] as const,
     bark: [0.2, 0.19, 0.17] as const,
   }),
@@ -126,6 +141,8 @@ export const BROADLEAF_SPECIES: Readonly<Record<BroadleafSpecies, BroadleafSpeci
     massSize: 0.1,
     lai: 4.5,
     leaf: [0.08, 0.065, 0] as const,
+    spray: 0.32,
+    shoot: [6, 0.8, 2.2] as const,
     leaves: [0.035, 0.09, 0.03] as const,
     bark: [0.08, 0.06, 0.05] as const,
   }),

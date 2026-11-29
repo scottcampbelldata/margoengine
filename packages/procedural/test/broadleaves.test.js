@@ -205,7 +205,7 @@ test("a leafed crown's envelope holds its cards, and its extinction is Beer-Lamb
         top = Math.max(top, p[i + 1]);
         reach = Math.max(reach, Math.hypot(p[i], p[i + 2]));
       }
-      // The envelope is the masses' bounds; twigs reach a little past them.
+      // The envelope is the masses' bounds, widened to the cards where a young crown's sprays reach past them.
       assert.ok(inside / (p.length / 3) > 0.85, `${id} ${age}: ${inside} of ${p.length / 3} card corners inside`);
       assert.ok(height - V > 0, `${id} ${age}: the envelope stands on the ground`);
       assert.ok(Math.abs(height + V - top) < 0.1 * top, `${id} ${age}: envelope top ${height + V}, cards ${top}`);
@@ -223,6 +223,31 @@ test("a leafed crown's envelope holds its cards, and its extinction is Beer-Lamb
   assert.deepEqual(levels.crown, generateBroadleafMesh('english-oak', { age: 'pole' }).crown, 'one tree, one crown');
   assert.equal(generateBroadleafMesh('english-oak', { condition: 'bare' }).crown, undefined);
   assert.equal(broadleafLevels('english-oak', { condition: 'bare' }).crown, undefined, 'no leaves, no crown light');
+});
+
+test('leaves are drawn their measured size: from pole age a card spans its species spray (KB-PROCEDURAL-OAKBLOB1)', () => {
+  // A card sized from the crown width (0.065 of it, to 1 m) drew an old oak's leaves 3.5 times their 11 cm: a crown of
+  // few large leaves that read as smooth blobs from a field away. The atlas draws a leaf `leaf[0] / spray` of a tile.
+  for (const sp of BROADLEAF_SPECIES_IDS)
+    for (const age of ['pole', 'mature', 'old']) {
+      const m = generateBroadleafMesh(sp, { age }),
+        p = m.canopy.positions,
+        sides = [];
+      for (let o = 0; o + 12 <= p.length; o += 12)
+        sides.push(
+          Math.hypot(p[o] - p[o + 3], p[o + 1] - p[o + 4], p[o + 2] - p[o + 5]),
+          Math.hypot(p[o + 3] - p[o + 6], p[o + 4] - p[o + 7], p[o + 5] - p[o + 8]),
+        );
+      sides.sort((a, b) => a - b);
+      const median = sides[sides.length >> 1],
+        { spray, leaf } = species.BROADLEAF_SPECIES[sp];
+      // The spray (crossed cards are 0.85 of it), never larger: only a sapling's crown takes smaller cards.
+      assert.ok(median <= spray * 1.02 && median >= spray * 0.9, `${sp} ${age}: cards ${median} m, a ${spray} m spray`);
+      // A spray holds several leaves across: at most a third of the card is one leaf.
+      assert.ok(leaf[0] / spray <= 1 / 3, `${sp}: a ${leaf[0]} m leaf on a ${spray} m spray`);
+      // The leaf area still fits the near ring's budget with the wood.
+      assert.ok(triangles(m.trunk, m.canopy) <= 30000, `${sp} ${age}: ${triangles(m.trunk, m.canopy)} near triangles`);
+    }
 });
 
 test('levels: triangle budgets fall at least threefold a ring, with a bounded work count', () => {
@@ -321,8 +346,13 @@ test('every species builds, at every age, leafed and bare', () => {
         f = live.form;
       assert.ok(live.canopy.indices.length > 0 && live.trunk.indices.length > 0, `${sp} ${age}`);
       assert.ok(f.height > 1.4 && f.dbh > 0 && f.crownWidth > 0);
-      const lai = live.leafArea / (Math.PI * (f.crownWidth / 2) ** 2);
-      assert.ok(lai >= 4 && lai <= 6, `${sp} ${age}: leaf area index ${lai}`);
+      // The crown's leaf area is its species' measured LAI (4 to 6), within 3 percent at every age: the card count
+      // divides by a card's mean area, where taking it as cardSize^2 left every crown 8 percent short (the black
+      // alder sapling 3.997 of 4.5).
+      const lai = live.leafArea / (Math.PI * (f.crownWidth / 2) ** 2),
+        measured = species.BROADLEAF_SPECIES[sp].lai;
+      assert.ok(measured >= 4 && measured <= 6, `${sp}: species leaf area index ${measured}`);
+      assert.ok(Math.abs(lai / measured - 1) <= 0.03, `${sp} ${age}: leaf area index ${lai} of ${measured}`);
       const bare = generateBroadleafMesh(sp, { age, condition: 'bare' });
       assert.equal(bare.canopy.indices.length, 0);
       assert.ok(bare.trunk.indices.length > 0);
