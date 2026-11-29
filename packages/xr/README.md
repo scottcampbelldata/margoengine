@@ -366,6 +366,97 @@ Four more entries are separate imports, so a page that does not use them does no
 - `@margoengine/xr/ar-extra` adds `DOMOverlay` (with `domOverlaySessionOptions(root)` for the session request), `ImageTracking` (with `imageTrackingSessionOptions(images)`), `MeshDetection` for the room's triangle meshes, which can draw them as Margo meshes through its `show` option, and `PersistentAnchors`, whose handles belong to the browser and the origin until you delete them. Each needs its WebXR feature in the session and rejects with an `unsupported` error naming what is missing.
 - `@margoengine/xr/performance` adds `performanceSessionOptions({framebufferScale, cameraAccess})` for the session request and `XRPerformance.attach(xr, {fixedFoveation, signal})` for a live foveation setting (0 to 1) that is restored when the session ends or the signal aborts. Camera images are a borrowed WebGL texture, valid only inside their XR frame; native WebGPU raw camera access rejects with the capability reason.
 
+### Thumbstick walking and turning (`@margoengine/xr/locomotion`)
+
+```ts
+import {Engine} from 'margoengine/core';
+import {XR} from 'margoengine/xr';
+import {SmoothLocomotion} from 'margoengine/xr/locomotion';
+import {teleportArc} from 'margoengine/xr/layers';
+
+const canvas=document.createElement('canvas');document.body.append(canvas);
+const engine=await Engine.create(canvas,{backend:'webgpu'});
+const xr=await XR.create(engine);
+const enter=document.createElement('button');enter.textContent='Enter VR';document.body.append(enter);
+enter.onclick=async()=>{
+  await xr.requestSession('immersive-vr'); // attach only once the session is running
+  const walk=SmoothLocomotion.attach(xr,{speed:1.5,turnSpeed:Math.PI/3}); // left stick walks, right stick turns
+  xr.onFrame(()=>{
+    const c=xr.controllers[0],ray=c?.targetRay;if(!ray)return;
+    const p=ray.transform.position,m=c.targetRayMatrix;
+    const arc=teleportArc([p.x,p.y,p.z],[-m[8],-m[9],-m[10]]);
+    if(arc.hit&&c.buttons[1])walk.teleport(arc.hit); // teleport still works beside smooth movement
+    if(c.buttons[4])walk.turn(Math.PI/4); // and a 45 degree snap turn
+  });
+};
+```
+
+- **When to attach.** After `await xr.requestSession(...)`: with no session running `attach` throws a MargoError
+  `state`. The controller belongs to that session; when the session ends it disposes itself, so attach a new one in
+  the next session. `teleport` or `turn` on a controller from an earlier session throws `state`.
+- **Sticks.** `moveHand` (default `'left'`) walks and `turnHand` (default `'right'`) turns, reading the gamepad's
+  `axes` (default `[2, 3]`, the xr-standard thumbstick; `[0, 1]` for a touchpad). Inside the `deadZone` (default 0.15
+  of full travel, radial for walking) nothing happens; past it the speed rises from 0 to full at the stick's edge.
+  `speed` is metres per second at full tilt (default 2), `turnSpeed` radians per second (default `Math.PI / 2`).
+  `direction: 'head'` (default) walks where you look, flattened to the floor; `'controller'` walks where the moving
+  hand points. Movement stays on the floor height of the last teleport (0 until then). A frame gap is capped at
+  0.1 s, so a hitch does not throw you across the room.
+- **Teleport and snap turn.** `teleport(point, yaw)` and `turn(yaw)` are those of `Locomotion` and work at any time;
+  `enabled = false` pauses the sticks only.
+- **Comfort vignette.** While you move or turn, both eyes get a soft dark ring that narrows the view to
+  `fieldOfView` (default `Math.PI / 2`) at full stick, with a `feather` edge (default 0.2 radians), fading in and out
+  over `fade` seconds (default 0.15). It is drawn through `xr.onEye` into each eye's view, so both eyes see it. `comfort` reads its current strength, 0 to 1; `vignette: false` turns it off.
+- **Errors.** A negative or non-finite speed or time, a `deadZone` outside 0 to just under 1, the same axis twice or
+  an XR without `onEye` and `onFrame` throws (`RangeError` or `TypeError`) before anything is attached.
+- **Disposal.** `dispose()`, `using`, the session's end or the `signal` option's abort removes the frame and eye
+  hooks and the vignette's GPU buffers; it is idempotent, and the reference-space offset reached stays.
+
+Tested with stand-in sessions (`tests/locomotion.test.js`, and `tests/locomotion.browser.mjs` in a real browser);
+not yet run on a headset.
+
+### Skinned hand models (`@margoengine/xr/hands`)
+
+```ts
+import {Engine} from 'margoengine/core';
+import {loadGLTF} from 'margoengine/gltf/pbr';
+import {XR} from 'margoengine/xr';
+import {SkinnedHands} from 'margoengine/xr/hands';
+
+const canvas=document.createElement('canvas');document.body.append(canvas);
+const engine=await Engine.create(canvas,{backend:'webgpu'});
+const xr=await XR.create(engine);
+// Your own copies of the WebXR input profiles' generic-hand models (left.glb, right.glb), or any rigged hands.
+const [left,right]=await Promise.all([loadGLTF(engine,'/hands/left.glb'),loadGLTF(engine,'/hands/right.glb')]);
+const enter=document.createElement('button');enter.textContent='Enter VR';document.body.append(enter);
+enter.onclick=async()=>{
+  await xr.requestSession('immersive-vr',{optionalFeatures:['hand-tracking']});
+  using hands=await SkinnedHands.create(xr,{left,right}); // models stay yours; dispose puts them back
+  await new Promise((done)=>xr.session!.addEventListener('end',done,{once:true}));
+};
+```
+
+- **Models.** Pass at least one of `left` and `right`, already loaded, and two different models: one asset cannot be
+  both hands (a mirrored hand is a separate asset). Each needs one skin holding all 25 WebXR joints
+  (`HAND_JOINT_NAMES`), each name on exactly one node; the asset's inverse bind matrices and weights are used as
+  authored. Nothing is downloaded for you: load the profile assets (`generic-hand/left.glb` and `right.glb` of the
+  WebXR input profiles) or your own hands from wherever you serve them.
+- **`jointNames`** maps a WebXR joint name to your node name, such as `{wrist: 'Hand_L', 'thumb-tip': 'Thumb_04_L'}`,
+  for rigs exported with other names. A joint missing from the map keeps its WebXR name.
+- **Session.** Ask for `'hand-tracking'` in the session request (`optionalFeatures`, or `requiredFeatures` to refuse
+  a session without it). Each hand shows only while its input source is a tracked hand with all 25 joints posed this
+  frame and the browser does not ask to skip drawing it; holding a controller hides it. On the session's end the
+  hands hide; `SkinnedHands` keeps listening and works in the next session too.
+- **Loading.** `create` loads `@margoengine/animation` for skinning the first time, so a page without hands never
+  downloads it. It is async and takes `signal`.
+- **Errors.** No model, the same model twice, a missing or repeated joint name, or a joint outside the skin throws a
+  `TypeError` that says how to fix the asset; a disposed model throws code `disposed`. Nothing stays attached after a
+  refusal.
+- **Ownership and cleanup.** The models are borrowed. `dispose()` (or `using`, the `signal`'s abort, or disposing the
+  scene) stops tracking, removes the skinning player and restores every node's local transform and each root's
+  visibility as they were before `create`. Disposing the models themselves stays your job.
+
+## Interaction toolkit
+
 ## Interaction toolkit
 
 `Interaction.attach(xr, { grabbables, sockets, panels })` from `@margoengine/xr/interaction` handles the usual hand and controller interactions. Squeeze (or pinch, on a tracked hand) near an object or with the ray on it to pick it up; it follows the grip as you hold it. Let go over a socket that fits and it snaps in; otherwise `onRelease` gets its speed for a throw. Point the ray at a panel and press the trigger (or pinch) for `down` and `up`, with `u` and `v` from the panel's top left. The arrays stay live: push or remove items at any time.
