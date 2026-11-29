@@ -9695,11 +9695,13 @@ detonated, then ground shock, crater work, heat and crater radius) is what the b
 read. `soil` gives the charges' ground (`GroundOptions`). A charge at depth 0 whose centre is higher above `groundHeight`
 than its own radius is in the air: all of its energy is blast. A cased charge at or above the surface throws its `case`
 as fragments (`fragmentsField`, `FRAGMENT_WORDS` words: position, velocity, mass, state). They launch at Gurney's speed for
-the case to charge mass ratio. Each fragment's mass goes as the product of two lengths, around and along the case, each
-drawn from a Weibull distribution of shape `FRAGMENT_SHAPE` (2.91, `fragmentLength`), and the masses are scaled to the
-case mass. The shape is fitted on lab expanding-ring tests (Nieto-Fuentes et al., AlSi10Mg rings at 8,000 to 15,000 1/s,
-every fragment measured) and holds their held-out rings; Mott's random breaks, whose lengths are exponential, fail both
-sets. `meanFragmentLength(density, strainRate, fractureEnergy)` is Kipp and Grady's mean fragment length and
+the case to charge mass ratio. Each fragment's mass goes as its length around the case, Weibull of shape
+`FRAGMENT_SHAPE` (2.91, `fragmentLength`), times its length along it, lognormal of spread `AXIAL_FRAGMENT_SPREAD` (0.40,
+`axialFragmentLength`), and the masses are scaled to the case mass. The shape is fitted on lab expanding-ring tests
+(Nieto-Fuentes et al., AlSi10Mg rings at 8,000 to 15,000 1/s, every fragment measured) and holds their held-out rings;
+Mott's random breaks, whose lengths are exponential, fail both sets. The spread is fitted on the same group's expanding
+tubes and holds their held-out tubes, whose lengths around and along are uncorrelated and whose masses follow the
+product. `meanFragmentLength(density, strainRate, fractureEnergy)` is Kipp and Grady's mean fragment length and
 `ringFragmentCount` the count it gives a ring: on those 34 rings it matches the filmed counts to a mean log ratio of
 0.006. Use it to choose a case's `fragments`. They leave in opposite pairs of equal mass, so the launch adds no momentum. They fly under the world's gravity
 and quadratic air drag on the sphere of the fragment's mass and `density` until they reach `groundHeight`, or the

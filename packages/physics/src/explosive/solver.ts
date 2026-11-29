@@ -2,9 +2,9 @@
 // Charges are placed events: each detonates at its time, and its row of the `explosions` field gives the blast, crater and
 // plume solvers what it released and where (charge.ts: the energy, its air and ground shares, the scaled depth, the gas).
 // A cased charge at or above the surface throws its case as fragments, which fly here under gravity and air drag until
-// they reach the ground: launched at Gurney's speed for the case to charge mass ratio, each mass the product of two
-// Weibull fragment lengths (around and along the case, `FRAGMENT_SHAPE`, from expanding-ring tests) scaled so they add
-// up to the case mass, sent out in opposite pairs of equal mass so the launch adds no momentum. A buried charge keeps its case in the ground.
+// they reach the ground: launched at Gurney's speed for the case to charge mass ratio, each mass the product of a
+// fragment's length around the case (Weibull, `FRAGMENT_SHAPE`, expanding-ring tests) and along it (lognormal,
+// `AXIAL_FRAGMENT_SPREAD`, expanding-tube tests) scaled so they add up to the case mass, sent out in opposite pairs of equal mass so the launch adds no momentum. A buried charge keeps its case in the ground.
 //
 // Sources (docs/clean-room.md): Kennedy 1970 for Gurney's speed (charge.ts); Nieto-Fuentes et al.'s expanding-ring
 // fragments for the Weibull lengths (charge.ts, FRAGMENT_SHAPE), where N. F. Mott's random-break distribution ("Fragmentation
@@ -45,6 +45,7 @@ import {
   rockThrowSpeed,
   type GurneyGeometry,
   gurneyVelocity,
+  axialFragmentLength,
   fireball,
   fragmentLength,
   metalSpeed,
@@ -743,8 +744,8 @@ export class ExplosionSolver implements Solver<ExplosionParams> {
         const un = hypot(u[0], u[1], u[2]);
         u = [u[0] / un, u[1] / un, u[2] / un];
         const w: Vec3 = [ax[1] * u[2] - ax[2] * u[1], ax[2] * u[0] - ax[0] * u[2], ax[0] * u[1] - ax[1] * u[0]];
-        // Each pair's mass goes as the product of two Weibull lengths (around and along the case); the scale drops out
-        // when the masses are scaled to the case mass. One mass per pair.
+        // Each pair's mass goes as its length around the case (Weibull, rings) times its length along it (lognormal,
+        // tubes); the scale drops out when the masses are scaled to the case mass. One mass per pair.
         const pairs = count / 2;
         const draws: number[] = [];
         let total = 0;
@@ -752,7 +753,8 @@ export class ExplosionSolver implements Solver<ExplosionParams> {
           const slot = owners.length + 2 * k;
           // Draws of [0, 1) taken from 1, so a length's draw is never 0.
           const area =
-            fragmentLength(1 - random.uniform(0, slot, index)) * fragmentLength(1 - random.uniform(8, slot, index));
+            fragmentLength(1 - random.uniform(0, slot, index)) *
+            axialFragmentLength(1 - random.uniform(8, slot, index), random.uniform(9, slot, index));
           draws.push(area);
           total += 2 * area;
         }

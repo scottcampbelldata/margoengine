@@ -3,6 +3,8 @@
 export {
   AIR_DEPTH_SCALE,
   airborneFraction,
+  AXIAL_FRAGMENT_SPREAD,
+  axialFragmentLength,
   type CraterLaw,
   chargeEnergy,
   EXPLOSIVES,

@@ -38,7 +38,7 @@
 // - The crater work is the least mechanical work that empties a crater of the given size (lift and a throw past the rim at
 //   the best angle, elementary ballistics), a lower bound that needs no ejecta law.
 import { invalidExplosive } from './errors.js';
-import { exp, ln, pow } from '@margoengine/math/pinned';
+import { cos, exp, ln, pow } from '@margoengine/math/pinned';
 
 /** Joules in a kilogram of TNT by the convention every TNT equivalent uses (1 kcal/g). */
 export const TNT_JOULES_PER_KG = 4.184e6;
@@ -427,14 +427,42 @@ export function rockFragmentSize(q: number, xc: number, uniformity = ROCK_UNIFOR
 export const FRAGMENT_SHAPE = 2.91;
 
 /**
- * A fragment length of unit scale from a uniform draw u in (0, 1): (ln(1/u))^(1/k), Weibull of shape k (default
- * {@link FRAGMENT_SHAPE}); a case fragment's mass goes as the product of two, its lengths around and along the case.
+ * A fragment length around the case, of unit scale, from a uniform draw u in (0, 1]: (ln(1/u))^(1/k), Weibull of shape k
+ * (default {@link FRAGMENT_SHAPE}). A case fragment's mass goes as its length around times its length along the case
+ * ({@link axialFragmentLength}).
  */
 export function fragmentLength(u: number, shape: number = FRAGMENT_SHAPE): number {
   if (!(u > 0 && u <= 1))
     throw invalidExplosive(`The draw must be above 0 and up to 1; got ${u}. Pass a uniform draw.`);
   finitePositive(shape, 'Weibull shape', 'Pass a shape such as FRAGMENT_SHAPE.');
   return pow(ln(1 / u), 1 / shape);
+}
+
+/**
+ * The lognormal spread sigma of fragment lengths along an expanding metal case's axis: fitted on J. C. Nieto-Fuentes,
+ * J. Espinoza, F. Sket and J. A. Rodriguez-Martinez's expanding AlSi10Mg tubes ("High-velocity impact fragmentation of
+ * additively-manufactured metallic tubes", J. Mech. Phys. Solids, 2023; engrXiv 2627, Appendix A: every recovered
+ * fragment's width, length, thickness and mass), the standard-quality tubes' axial lengths, each over its tube's mean;
+ * the performance-quality tubes, held out, fit it within the 5 % Kolmogorov-Smirnov bound, where a Weibull does not. A
+ * fragment's lengths around and along a tube are uncorrelated (r = -0.04), so its mass goes as their product, and the
+ * held-out tubes' masses follow that product.
+ */
+export const AXIAL_FRAGMENT_SPREAD = 0.4;
+
+/**
+ * A fragment length along the case's axis, of unit mean, from two uniform draws u in (0, 1] and v in [0, 1): lognormal of
+ * spread `spread` (default {@link AXIAL_FRAGMENT_SPREAD}), exp(sigma z - sigma^2 / 2) with z = sqrt(-2 ln u) cos(2 pi v)
+ * a standard normal draw (Box and Muller 1958).
+ */
+export function axialFragmentLength(u: number, v: number, spread: number = AXIAL_FRAGMENT_SPREAD): number {
+  if (!(u > 0 && u <= 1 && v >= 0 && v < 1))
+    throw invalidExplosive(`The draws must be in (0, 1] and [0, 1); got ${u} and ${v}. Pass uniform draws.`);
+  if (!(Number.isFinite(spread) && spread >= 0))
+    throw invalidExplosive(
+      `Lognormal spread must be 0 or more; got ${spread}. Pass a spread such as AXIAL_FRAGMENT_SPREAD.`,
+    );
+  const z = Math.sqrt(-2 * ln(u)) * cos(2 * Math.PI * v);
+  return exp(spread * z - (spread * spread) / 2);
 }
 
 /**

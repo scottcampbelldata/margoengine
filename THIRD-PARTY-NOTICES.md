@@ -865,3 +865,15 @@ projects the geometry to a local equal-area grid, samples 375 m cell centres
 and stores the earliest selected observation per cell. The fixture includes
 the source dates and reported polygon area. It includes no original shapes,
 satellite images or third-party source code.
+
+## Nieto-Fuentes et al. (2023) expanding-tube fragment measurements
+
+- **Source:** J. C. Nieto-Fuentes, J. Espinoza, F. Sket and J. A. Rodriguez-Martinez, "High-velocity impact fragmentation
+  of additively-manufactured metallic tubes", Journal of the Mechanics and Physics of Solids (2023),
+  https://doi.org/10.1016/j.jmps.2023.105248; the open preprint, engrXiv https://doi.org/10.31224/2627, Appendix A,
+  Tables A.1 to A.34.
+- **Licence:** not stated in the preprint PDF as fetched; used as measured data under the project's rule for measured
+  data sets.
+- **Taken:** each recovered fragment's circumferential width, axial length, thickness and mass for the 34 tubes, as
+  `packages/physics/tests/data/nieto-fuentes-2023-tubes.json`, parsed from the PDF's text and checked against the page
+  images. Data only; no code, no figure.

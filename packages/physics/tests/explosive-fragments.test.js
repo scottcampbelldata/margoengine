@@ -1,10 +1,14 @@
 // Case fragments (FIRE-05) against lab expanding-ring fragmentation: J. C. Nieto-Fuentes, T. Virazels, N. Jacques and
 // J. A. Rodriguez-Martinez, "Gas gun driven dynamic expansion of 3D-printed AlSi10Mg rings" (engrXiv preprint 2823):
 // rings of 14 mm bore and 2 by 2 mm section, expanded at 8,000 to 15,000 1/s; every recovered fragment measured
-// (Appendix A, Tables A.1 to A.34, checked against the page images), and the fragments counted on film (Table 1).
+// (Appendix A, Tables A.1 to A.34, checked against the page images), and the fragments counted on film (Table 1). And
+// the same group's expanding tubes (tests/data/nieto-fuentes-2023-tubes.json) for the length along the axis.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
+  AXIAL_FRAGMENT_SPREAD,
+  axialFragmentLength,
   ExplosionSolver,
   FRAGMENT_SHAPE,
   FRAGMENT_WORDS,
@@ -153,7 +157,91 @@ test("Kipp and Grady's fragment count: the 34 rings' filmed counts, from their m
   );
 });
 
-test("a case's fragment masses follow the product of two Weibull lengths, around and along the case", () => {
+const TUBES = JSON.parse(readFileSync(new URL('./data/nieto-fuentes-2023-tubes.json', import.meta.url), 'utf8')).tubes;
+// Each column of the tubes' fragments over its tube's mean, for the standard (fit) or performance (held out) prints.
+const tubeColumn = (quality, value) =>
+  Object.entries(TUBES)
+    .filter(([id]) => id.includes(`-${quality}-`))
+    .flatMap(([, rows]) => {
+      const v = rows.map(value);
+      const mean = v.reduce((a, b) => a + b, 0) / v.length;
+      return v.map((x) => x / mean);
+    })
+    .sort((a, b) => a - b);
+// The standard normal CDF (Abramowitz and Stegun 7.1.26, to 1.5e-7) and the lognormal of unit mean and spread s.
+const erf = (x) => {
+  const t = 1 / (1 + 0.3275911 * Math.abs(x));
+  const y =
+    1 -
+    ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x);
+  return x >= 0 ? y : -y;
+};
+const lognormal = (s) => (x) => 0.5 * (1 + erf((Math.log(x) + (s * s) / 2) / (s * Math.SQRT2)));
+const bestSpread = (sorted) => {
+  let best = [0, Infinity];
+  for (let s = 0.05; s < 1.5; s += 0.005) {
+    const d = ks(sorted, lognormal(s));
+    if (d < best[1]) best = [s, d];
+  }
+  return best;
+};
+
+test('tube fragment lengths along the axis: lognormal of AXIAL_FRAGMENT_SPREAD holds the held-out tubes, where a Weibull fails', () => {
+  const fit = tubeColumn('S', (r) => r[1]),
+    held = tubeColumn('P', (r) => r[1]);
+  const [spread] = bestSpread(fit);
+  assert.ok(Math.abs(spread - AXIAL_FRAGMENT_SPREAD) < 0.006, `best spread ${spread}`);
+  const bound = (n) => 1.358 / Math.sqrt(n);
+  assert.ok(ks(fit, lognormal(AXIAL_FRAGMENT_SPREAD)) < bound(fit.length));
+  assert.ok(
+    ks(held, lognormal(AXIAL_FRAGMENT_SPREAD)) < bound(held.length),
+    `held out ${ks(held, lognormal(AXIAL_FRAGMENT_SPREAD))}`,
+  );
+  // The best Weibull on the standard tubes misses the held-out ones; the ring law misses both.
+  let weibullBest = [0, Infinity];
+  for (let k = 0.8; k < 8; k += 0.01) {
+    const d = ks(fit, weibull(k));
+    if (d < weibullBest[1]) weibullBest = [k, d];
+  }
+  assert.ok(ks(held, weibull(weibullBest[0])) > bound(held.length), 'a Weibull along the axis');
+  assert.ok(ks(held, weibull(FRAGMENT_SHAPE)) > bound(held.length), 'the ring law along the axis');
+  // The sampler draws that lognormal: z = 0 at v = 1/4 gives the median, exp(-s^2 / 2).
+  assert.ok(Math.abs(axialFragmentLength(0.5, 0.25) - Math.exp(-(AXIAL_FRAGMENT_SPREAD ** 2) / 2)) < 1e-12);
+  assert.throws(
+    () => axialFragmentLength(0, 0.5),
+    (e) => e?.code === 'unsupported',
+  );
+});
+
+test('tube fragment masses: lengths around and along are uncorrelated, and the held-out masses follow the product', () => {
+  // Within each tube, the correlation of a fragment's width around with its length along.
+  let sxy = 0,
+    sxx = 0,
+    syy = 0;
+  for (const rows of Object.values(TUBES)) {
+    const a = rows.map((r) => r[0]),
+      b = rows.map((r) => r[1]);
+    const ma = a.reduce((x, y) => x + y, 0) / a.length,
+      mb = b.reduce((x, y) => x + y, 0) / b.length;
+    a.forEach((x, i) => {
+      sxy += (x - ma) * (b[i] - mb);
+      sxx += (x - ma) ** 2;
+      syy += (b[i] - mb) ** 2;
+    });
+  }
+  const r = sxy / Math.sqrt(sxx * syy);
+  // Uncorrelated within the 5 % bound for 656 fragments, 1.96 / sqrt(n).
+  assert.ok(Math.abs(r) < 1.96 / Math.sqrt(656), `correlation ${r}`);
+  // The product of two lognormals is lognormal with the spreads added in quadrature: the standard tubes' own width and
+  // length spreads predict the held-out tubes' masses.
+  const around = bestSpread(tubeColumn('S', (q) => q[0]))[0],
+    along = bestSpread(tubeColumn('S', (q) => q[1]))[0];
+  const masses = tubeColumn('P', (q) => q[3]);
+  const d = ks(masses, lognormal(Math.hypot(around, along)));
+  assert.ok(d < 1.358 / Math.sqrt(masses.length), `held-out masses KS ${d}`);
+});
+
+test("a case's fragment masses follow the product of a ring-law length around and a tube-law length along the case", () => {
   const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity: [0, -9.81, 0] });
   const solver = new ExplosionSolver();
   world.add(solver, { charges: [{ position: [0, 1, 0], mass: 10, case: { mass: 20, fragments: 2000 } }] });
@@ -162,24 +250,25 @@ test("a case's fragment masses follow the product of two Weibull lengths, around
   for (let i = 0; i < f.length; i += 2 * FRAGMENT_WORDS) masses.push(f[i + 6]);
   const mean = masses.reduce((a, b) => a + b, 0) / masses.length;
   const sorted = masses.map((m) => m / mean).sort((a, b) => a - b);
-  // The CDF of A B / E[A B], A and B Weibull of unit scale: E[A B] = Gamma(1 + 1/k)^2, and
-  // P(A B <= y) = integral of f_A(a) F_B(y / a) da, by the midpoint rule.
+  // The CDF of A B, A Weibull of shape k and unit mean, B lognormal of unit mean: P(A B <= y) = integral of f_A(a)
+  // F_B(y / a) da, by the midpoint rule.
   const k = FRAGMENT_SHAPE,
-    norm = gamma(1 + 1 / k) ** 2;
+    scale = 1 / gamma(1 + 1 / k),
+    along = lognormal(AXIAL_FRAGMENT_SPREAD);
   const cdf = (x) => {
-    const y = x * norm;
     let sum = 0;
     const n = 4000,
       top = 4;
     for (let i = 0; i < n; i++) {
       const a = ((i + 0.5) * top) / n;
-      sum += k * a ** (k - 1) * Math.exp(-(a ** k)) * (1 - Math.exp(-((y / a) ** k))) * (top / n);
+      const density = (k / scale) * (a / scale) ** (k - 1) * Math.exp(-((a / scale) ** k));
+      sum += density * along(x / a) * (top / n);
     }
     return sum;
   };
   // 1000 pairs; the 1 % Kolmogorov-Smirnov bound 1.63 / sqrt(n).
   assert.ok(ks(sorted, cdf) < 1.63 / Math.sqrt(sorted.length), `KS ${ks(sorted, cdf)}`);
-  // Narrower than Mott's: the relative spread of the masses is about 0.55, against Mott's two-dimensional sqrt(5).
+  // Narrower than Mott's: the relative spread of the masses is about 0.57, against Mott's two-dimensional sqrt(5).
   const rsd = Math.sqrt(sorted.reduce((a, x) => a + (x - 1) ** 2, 0) / (sorted.length - 1));
-  assert.ok(rsd > 0.45 && rsd < 0.65, `relative spread ${rsd}`);
+  assert.ok(rsd > 0.47 && rsd < 0.67, `relative spread ${rsd}`);
 });

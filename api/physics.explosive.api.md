@@ -9,6 +9,8 @@ import { BedGrid } from "@margoengine/math/fields";
 
 export const AIR_DEPTH_SCALE = 0.0012;
 
+export const AXIAL_FRAGMENT_SPREAD = 0.4;
+
 export interface Atmosphere {
     readonly pressure?: number;
     readonly temperature?: number;
@@ -453,6 +455,8 @@ export const SOUND_SPEED = 340.294;
 export const TNT_JOULES_PER_KG = 4184000;
 
 export function airborneFraction(scaled: number): number;
+
+export function axialFragmentLength(u: number, v: number, spread?: number): number;
 
 export function bedHeight(bed: FlightBed, x: number, z: number): number;
 

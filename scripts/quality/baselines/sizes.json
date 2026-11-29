@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22282962,
+  "total": 22283127,
   "history": [
     {
       "date": "2026-10-24",
@@ -16386,6 +16386,12 @@
       "commit": "20b4fff9b7",
       "reason": "@margoengine/physics/breach 5,489 to 5,832 B gzip budget (measured 5,576): the outflow's jet (its critical-section speed and top width, published with the discharge) so the flood takes it across the breach with its momentum. Its own entry; nothing else pays for it.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "HEAD",
+      "reason": "FIRE-05 axial fragment lengths from expanding-tube tests",
+      "grew": 1
     }
   ],
   "items": {
@@ -17269,7 +17275,7 @@
     "@margoengine/physics/drainage-fog": 8025,
     "@margoengine/physics/earth": 3456,
     "@margoengine/physics/entry": 14608,
-    "@margoengine/physics/explosive": 20700,
+    "@margoengine/physics/explosive": 20865,
     "@margoengine/physics/falling": 8954,
     "@margoengine/physics/flame-emission": 2885,
     "@margoengine/physics/flight": 12898,
