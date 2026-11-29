@@ -7,6 +7,29 @@ import { EngineKernel } from "@margoengine/core";
 import { Engine, EnginePlugin, FrameGraph, PassContext } from "@margoengine/core/extension";
 import { ColorInput } from "@margoengine/math";
 
+export class SeaBubbleLight implements EnginePlugin {
+    readonly options: SeaBubbleLightOptions;
+    readonly name: string;
+    constructor(options: SeaBubbleLightOptions);
+    static attach(engine: EngineKernel, options: SeaBubbleLightOptions): SeaBubbleLight;
+    setup(engine: Engine): void;
+    dispose(): void;
+    [Symbol.dispose](): void;
+}
+
+export interface SeaBubbleLightOptions {
+    readonly surface: Water;
+    readonly source: SeaBubbleParcelSource;
+    readonly origin: readonly [number, number, number];
+    readonly cells: readonly [number, number, number];
+    readonly spacing: number;
+    readonly offset?: () => readonly [number, number, number];
+}
+
+export interface SeaBubbleParcelSource {
+    parcelData(): Float64Array;
+}
+
 export interface SeaFoamGridSource {
     readonly cells: readonly [number, number];
     readonly origin: readonly [number, number];

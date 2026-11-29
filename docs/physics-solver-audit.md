@@ -2166,13 +2166,16 @@ The two renderers agree with each other and replay exactly; the shortfall is the
    thresholds over 12-minute bursts. The Ekofisk event gives optical area and threshold depth separately.
    Neither archive measures the injected gas volume. [North Pacific archive](https://doi.org/10.5061/dryad.d7wm37q6z)
    · [Ekofisk archive](https://doi.org/10.5281/zenodo.15690116).
-3. The 508 SPACE08 tracks fall on three recording dates. For matched post-peak windows, the 3.8 s
-   baseline exceeds the independent 3.53 s Monahan laboratory model in event-weighted RMSE by 0.030 s.
-   Dropping a recording date changes that excess to 0.018–0.043 s. Peak-area weighting reverses the
-   full-window ordering and gives 3.8 s the lower RMSE by 0.089 s. On a common four-second window,
-   both weighting schemes favor 3.53 s. Individual field validation needs effective bubble injection
-   depth or another independent predictor. The C18 plume-depth estimates use the very optical tracks
-   being tested. [SPACE08 archive](https://doi.org/10.6084/m9.figshare.24534922.v2) ·
+3. `b3d49738f9`, `packages/physics/tests/sea13-whitecap-decay.test.js`: the default seawater lifetime now
+   varies per breaker and preserves the integral of residual coverage. With observed growth durations, the
+   coefficient from 20 separate laboratory films lowers error across 508 SPACE08 field tracks to 0.938 s
+   event-weighted and 1.135 s peak-area-weighted, below both fixed baselines including any one-date exclusion.
+   Neither dataset validates the runtime mapping from wave period to growth duration. The offshore Ekofisk
+   storm event has a 14.75 s observed integral. Including its 8 s wave period in the runtime rule yields
+   11.51 s, and giving the observed 3.74 s formation time yields 6.80 s. The long storm tail is still open.
+   The C18 plume-depth estimates use the optical tracks they would be tested against. The bow ramp and
+   optical ship-wake lifetime remain open. [SPACE08 archive](https://doi.org/10.6084/m9.figshare.24534922.v2) ·
+   [Ekofisk archive](https://doi.org/10.5281/zenodo.15690116) ·
    [Callaghan's C18 model](https://doi.org/10.1175/JPO-D-17-0124.1).
 4. `70319b22f8`, `packages/physics/tests/sea13-hiwings-coverage.test.js` resamples complete UTC dates on the
    matched wind ranges. Hwang–Sletten minus Brumer RMSE is +0.082 pp over 66 hours, with a paired
@@ -2184,6 +2187,11 @@ The two renderers agree with each other and replay exactly; the shortfall is the
    A measured crossing comparison needs a matched breaker, particle diameters and represented numbers,
    and an upward crossing count at the instrument plane. [Erinin's measured archive](https://doi.org/10.6084/m9.figshare.8135192)
    · [2023 follow-up experiment](https://doi.org/10.1017/jfm.2023.378).
+   `b3d49738f9`, `packages/water/test/liquid.test.js` and `sea13-flip-whitewater.browser.mjs`, now measure
+   upward carrier crossings through a fixed aperture with exact hold and replay. The bench flume registers
+   2 on each renderer. Both count all 17 of the analytic transits and exclude misses, return legs and
+   overwritten slots. A physical size distribution and multiplicity per carrier, and the measured breaker
+   forcing and shape, are still needed for the Erinin comparison.
 5. `bf6af725bd`, `packages/water/test/fft.test.js` and `fft.browser.mjs` close GAP-FILM-FOAM. The native and
    compatibility runs reproduce complete retained fields and camera bytes at 24, 30 and 60 fps through cold cuts,
    repeated views and rewind. The maximum per-step recurrence error is 5.94e-8 on WebGPU and 6.36e-8 on WebGL2.

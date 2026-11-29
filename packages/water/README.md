@@ -620,6 +620,59 @@ surface.setTime(world.time);
 engine.render({ delta: 0 });
 ```
 
+### Subsurface bubble scattering (`@margoengine/water/foam-surface`)
+
+`SeaBubbleLight` reads the accepted submerged parcels of `BubbleSolver`. It distributes the optical area of each
+parcel across a bounded 3D grid. The profile follows the source positions, represented counts and radii. Lights
+scatter through that field along the refracted view and the opaque endpoint clips the path. The water path absorbs
+red, green and blue independently. Air in the volume scatters the existing light and contributes no emission.
+
+The geometric extinction efficiency is 2, valid for bubbles large compared with a visible wavelength. The
+large-angle term is Fresnel reflection from clean spherical interfaces, in the single-scattering regime. It uses
+Water's diffuse sky with a representative incident direction. Organic coatings, the near-critical and glory peaks,
+dense plume self-shadowing, multiple scattering, and direct views from below the surface are outside the model.
+[Zhang et al. (2002)](https://doi.org/10.4319/lo.2002.47.5.1273) and
+[Terrill et al. (2001)](https://doi.org/10.1029/2000JC000496).
+
+Give the grid's lower X, Y and Z corner and its voxel edge length in metres. The grid can hold up to 1,048,576 voxels.
+Parcels outside it are excluded. Keep a margin around the part of the plume you want to render. The integration
+takes up to 48 samples per ray. With a floating origin, provide `offset()` to translate solver positions into the
+Water coordinates. Advance or restore the source before drawing. Disposing the light releases the volume.
+
+```ts
+import { Engine, PbrMaterial, box } from '@margoengine/core';
+import { BubbleSolver } from '@margoengine/physics/bubbles';
+import { PhysicsWorld } from '@margoengine/physics/world';
+import { Bloom } from '@margoengine/post/bloom';
+import { PostStack } from '@margoengine/post/stack';
+import { Water } from '@margoengine/water';
+import { SeaBubbleLight } from '@margoengine/water/foam-surface';
+
+const engine = await Engine.create(document.createElement('canvas'), {
+  camera: { position: [0, 1.8, 2.7], target: [0, -0.35, 0] },
+});
+engine.createMesh().setGeometry(box(5, 0.1, 4))
+  .setMaterial(new PbrMaterial({ color: '#19262f', roughness: 0.92 })).setPosition([0, -1.2, 0]);
+const stack = PostStack.attach(engine, [new Bloom({ strength: 0 })]);
+const water = Water.attach(engine, {
+  size: [5, 4], whitecaps: 0, contactFoam: 'surface', color: [0.002, 0.004, 0.008],
+  waves: [{ direction: [1, 0], amplitude: 0, wavelength: 6 }],
+  depth: () => stack.depthTexture, sceneColor: () => stack.sceneTexture,
+});
+const bubbles = new BubbleSolver();
+const world = new PhysicsWorld({ rate: { num: 60, den: 1 } });
+world.add(bubbles, {
+  sources: (t) => t < 0.4 ? [{ position: [0, -0.4, 0], width: 0.6, depth: 0.16, rate: 0.00012 }] : [],
+  radii: [0.0002, 0.0004],
+});
+SeaBubbleLight.attach(engine, {
+  surface: water, source: bubbles, origin: [-1, -1.1, -1], cells: [24, 16, 24], spacing: 0.085,
+});
+world.advance(36);
+water.setTime(world.time);
+engine.render({ delta: 0 });
+```
+
 ### A physics wake, drawn: `WaterWake` (`@margoengine/water/wake`)
 
 `WaterWake.attach(engine, {surface: water, wake})` draws a physics wake (`WakeSolver` of `@margoengine/physics/sea`, or

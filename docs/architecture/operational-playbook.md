@@ -11944,6 +11944,13 @@ buffers. The CPU GPU-command fixture checks that ordered uploads, transforms, an
 same history after a cut. Large seeks replay every owed tick in bounded submissions. Real movie frames
 are the separate evidence for the appearance and integration of these changes.
 
+The bubble-light surface effect rebuilds a bounded 3D extinction field from the accepted bubble parcel
+positions, radii and represented counts. The voxel weights retain the entire optical area of an included
+parcel at grid boundaries. It integrates a refracted single-scattering ray to the first opaque hit and
+applies the transmittance to the existing water body light. The same WGSL translates to the WebGL2 layer.
+Unit and browser fixtures cover the deposited area integral, clipped and unlit homogeneous slabs, and
+translation of the accepted source between coordinate frames. Measured absolute underwater radiance remains open.
+
 ### Native outdoor path integration (SOUND-01)
 
 One solver tick samples the actual Wind and TerrainBed in their signed cells. The optional native module

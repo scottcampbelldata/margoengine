@@ -4,6 +4,7 @@ import type { Engine, EnginePlugin } from '@margoengine/core/extension';
 import { fault } from '../../shared/errors.js';
 import type { Water } from './index.js';
 import { addSurfaceEffect } from './surface-effects.js';
+export { SeaBubbleLight, type SeaBubbleLightOptions, type SeaBubbleParcelSource } from './sea-bubble-light.js';
 
 declare const GPUTextureUsage: { TEXTURE_BINDING: number; COPY_DST: number };
 declare const GPUBufferUsage: { UNIFORM: number; COPY_DST: number };

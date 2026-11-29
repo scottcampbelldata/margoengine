@@ -225,6 +225,11 @@ export async function mountFlipWhitewater() {
   const blockNear = origin[0] + obstacle.min[0] - step;
   const blockFar = origin[0] + obstacle.max[0] + step;
   async function checkSprayProbe(z, replace = false) {
+    // The flume replay is complete. Reuse its stack with one liquid effect at a time.
+    if (liquid) {
+      stack.removeEffect(liquid);
+      liquid = undefined;
+    }
     const centres = new Float32Array([-0.03125, -0.625, 0, 0.03125, -0.625, 0]);
     const water = {
       maxParticles: 17,
@@ -302,7 +307,7 @@ export async function mountFlipWhitewater() {
       return world.takeSnapshot().hash;
     },
     async dispose() {
-      stack.removeEffect(liquid);
+      if (liquid) stack.removeEffect(liquid);
       stack.dispose();
       removeFlume();
       pixelBuffer.destroy();
