@@ -14848,8 +14848,9 @@ rate of their own rows.
 
 `vehicle.counts` gives the last step's work as whole numbers that are the same on every machine. `casts` is one ground
 query a wheel, a ray or a swept cylinder, run by the kernel's bounding-volume tree in Rust and Wasm. `tyreEvaluations`
-counts the calls of the wheels' tyre models, at most 84 a wheel (three sweeps of two 14-step bisections), and none
-without a tyre model or in the air. The rest of a wheel's step is a few dozen arithmetic operations in TypeScript. 64
+counts the calls of the wheels' tyre models, at most 92 a wheel (three sweeps of two 14-step bisections, each with its bracket,
+plus the rolling resistance and the aligning moment), and none without a tyre model or in the air; a model with relaxation
+lengths is also scanned once for its peak slips per 10 % load band (64 calls, cached, not counted). The rest of a wheel's step is a few dozen arithmetic operations in TypeScript. 64
 cars cost exactly 64 times one, each its own island, which the kernel's worker threads split. A vehicle's work is a few
 casts and at most 336 tyre calls, so it gets no SIMD lanes or GPU path; a traffic scene of 500 cars makes 2,000 casts a
 step. A vehicle works in its chassis's frame and follows the rigid solver's floating-origin cell like any body. A
@@ -14884,9 +14885,9 @@ braking never adds kinetic energy beyond what the springs trade with the bounce 
   in the last step's end speed and the drift of the next, shared as m g dt over the grounded wheels, so a braked car
   without a tyre model stands still on a slope its brakes can hold (30 degrees in the test) and falls asleep there. Past
   its grip (80 degrees in the test) it slides and tumbles, and gravity's work pays for all of its energy.
-- **A tyre model creeps on a slope** (KB-PHYS-TYRECREEP1, open): a slip-based tyre makes no force without slip, so a
-  braked car on tyres holds a 5 degree slope but creeps down 20 degrees at 0.05 m/s. The relaxation-length state of the
-  MF 6.x tier is the fix.
+- **A tyre model held on a slope** (KB-PHYS-TYRECREEP1, fixed 2026-11-29): the tread's deflection, kept through the
+  model's relaxation lengths, holds a braked car on tyres at 20 and 30 degrees, where it falls asleep. A model given
+  relaxation lengths of 0 makes no force without slip and still creeps (0.08 m/s at 8.5 degrees, 0.1 m/s at 20).
 - **Coded errors.** A negative or non-finite `suspensionStiffness`, `suspensionCompression`, `suspensionRelaxation`,
   `maxSuspensionTravel`, `frictionSlip` or `sideFrictionStiffness`, a negative or NaN `maxSuspensionForce` (Infinity is
   no cap), and an `engineForce`, `steering` or `brake` set to a non-finite value (or a negative brake) are refused with a
@@ -16618,6 +16619,14 @@ relaxation lengths. What it does not do:
   is the same to 1e-12), with uncited camber, combined-slip, trail and relaxation values of a passenger tyre's order; only
   the rolling resistance exponents (0.85 on load, -0.4 on pressure, Michelin, quoted by the paper) are cited. Every
   coefficient takes a published set: they are named and signed as in a TNO tyre property file.
+- **In a vehicle** every tyre model with `relaxationLength` (all three built in, by default) has its tread deflections kept
+  as state (six motion-state words a wheel): the slip it is given lags the ground's by the distance rolled (the first-order
+  linear transient, approach 1 of the paper; not the nonlinear carcass or rigid-ring dynamics), and the deflection is held to
+  that of the model's peak slips, found once per model and 10 % load band, since a sliding tread stores no more. The slip
+  speed that builds it is read from the chassis's real motion over the last step, so a speed set between steps counts as the
+  last step's motion. The rolling resistance moment is held through the step like the brake; the aligning moment is put on
+  the chassis as a couple about the contact normal (the steering is kinematic, so no steering torque is felt); camber is
+  the axle's tilt toward the contact normal.
 - Left out: turn slip (zeta = 1), the lambda scaling factors (1), the overturning moment Mx, the vertical force and loaded
   and effective rolling radius equations (the vehicle's suspension gives the load and the wheel radius is fixed), the
   low-speed damping and the input bounds of equations 27 to 30 (out-of-range slips are evaluated as given).
@@ -19065,6 +19074,16 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   right: with no work but gravity's, the energy cannot rise.
 - **Ruling (manager, 2026-11-30):** the test is right; the code is fixed by its owners (SOFT-04, SOFT-06).
 
+### Fixed 2026-11-29: bad ragdoll input threw a plain TypeError or RangeError with no help link (KB-RAGDOLL-PLAINERR1, ragdoll)
+
+- **Repro:** `addRagdollMotors({})`, `saveRagdollProfile({})`, `fitRagdollShapes(ragdoll, model, { minWeight: 2 })`:
+  61 throws in `packages/ragdoll/src` (balance, get-up, hulls, motors, profile, ragdoll) were plain `TypeError` or
+  `RangeError`, against Part 1 point 3 of `docs/physics-parity-bar.md` (DYN-07 point 5); `minWeight` and `maxPoints`
+  fell through to rigging's `jointHulls` and its plain `RangeError`.
+- **Fix:** each throws `ragdollError` (a `MargoError` linking `errors#ragdolls`, whose entry now names these inputs);
+  `fitRagdollShapes` checks its own `minWeight` and `maxPoints`. Regression: `packages/ragdoll/tests/coded-errors.test.js`
+  scans the sources for a plain throw and checks the help link.
+
 ### Fixed 2026-11-29: the ragdoll push sweep measured a physics dist built from other sources and said nothing (KB-RAGDOLL-STALEDIST1, ragdoll)
 
 - **Repro:** in a worktree, build physics (`node scripts/build-modern.js --precompiled --only=physics`), then land or
@@ -19156,7 +19175,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   was joined first with no ambient for one draw when an environment was attached. No core bytes. Regression:
   packages/gltf/test/scene-environment.test.js.
 
-### Open 2026-11-29: a braked car on a tyre model creeps down a slope (KB-PHYS-TYRECREEP1, physics)
+### Fixed 2026-11-29: a braked car on a tyre model crept down a slope (KB-PHYS-TYRECREEP1, physics)
 
 - **Repro:** `Vehicle.car` with `wheel: {tyre: pacejkaTyre()}` on a floor tilted 20 degrees, `setInput({brake: 1})` every
   step: after 5 s it creeps down at 0.05 m/s (0.075 m/s at 30 degrees) and never sleeps; at 5 degrees it holds and sleeps.
@@ -19166,6 +19185,15 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   needs. A tyre at rest holds by the deflection of its tread, which the model has no state for. The fix is the
   relaxation-length (transient slip) state of the MF 6.x tier, DYN-04 point 1. The brake now holds the wheel through the
   tyre's own solve, which cured the creep at 5 degrees.
+- **Fix:** a vehicle keeps each tyre's tread deflections as state through the model's relaxation lengths (Pacejka 2012,
+  section 7.2; Besselink et al. 2010, equations 19 to 22): the slip the model is given is deflection over length, the
+  backward Euler of du/dt = slip speed - |V| u / sigma, so at a standstill the deflection holds the force. The slip speed
+  that builds the deflection is read from the chassis's real mean motion over the last step (less gravity's substep lag);
+  the step's own prediction alone left the deflection blind to the motion and the car still crept. `pacejkaTyre`,
+  `brushTyre` and `magicFormulaTyre` all have relaxation lengths by default. A braked car on each holds still on 20 and
+  30 degrees and falls asleep, and the Magic Formula car holds on 12 % and 15 % grades
+  (`packages/physics/tests/vehicle-tyre-relaxation.test.js`). A model given relaxation lengths of 0 keeps the steady slip
+  and still creeps (docs/limits.md "Magic Formula 6.1 tyre").
 
 ### Fixed 2026-11-29: a parked vehicle's chassis never fell asleep, so a parked car costs four casts a step forever (KB-PHYS-VEHICLESLEEP1, physics)
 
