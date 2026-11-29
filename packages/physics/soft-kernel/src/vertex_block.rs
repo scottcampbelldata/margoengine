@@ -40,6 +40,10 @@ pub(crate) struct VertexBlock {
     /// advances: the sweep and its line search read it at every visit of a corner, where each term's exponential cost more
     /// than the rest of the visit (one a term a piece now, against one a term a visit). NaN first for a cell with no arm.
     pub arm: Col<[f64; 7]>,
+    /// The first guess of each particle, and each body's incremental potential at the safeguard's start candidates and
+    /// the share it starts at (`safeguard_vertex_blocks`).
+    pub guess: Col<[f32; 3]>,
+    pub phi: Col<f64>,
 }
 
 impl VertexBlock {
@@ -58,6 +62,8 @@ impl VertexBlock {
             nodal_cell: Col::new(),
             nodal_any: false,
             arm: Col::new(),
+            guess: Col::new(),
+            phi: Col::new(),
         }
     }
 }
@@ -700,6 +706,131 @@ impl World {
         }
     }
 
+    /// The first guess's safeguard (as `safeguard_cloth_blocks` is the sheets'): each body's passes start from its first
+    /// guess while that is no higher in incremental potential than where its particles were, and otherwise from the least
+    /// of the points 1/2, 1/4, 1/8 and 1/16 of the way from where they were to it and where they were. Every block step
+    /// lowers the potential, so a piece then ends no higher than where it began, the minimizing-movement estimate of
+    /// implicit Euler (Ortiz and Stainier, "The variational formulation of viscoplastic constitutive updates", CMAME 171,
+    /// 1999; Kane, Marsden, Ortiz and West, "Variational integrators and the Newmark algorithm", IJNME 49, 2000), which the
+    /// passes alone do not promise. Started from the inertial guess, a body whose bulk is far stiffer than its inertia over
+    /// a piece (lambda h^2 / (rho l^2) of 160 for a block of 0.13 m cells at Poisson's ratio 0.4998 and E = 200 kPa, 4
+    /// pieces of 60 Hz) began each piece compressed by its own velocity's divergence, a potential up to that ratio times
+    /// its kinetic energy, which two passes left mostly in place; the velocity read from the move then carried it, and a
+    /// free block nudged at one corner gained energy each piece until it was NaN (KB-SOFT-NODALBLOWUP1). Where the guess
+    /// is no higher, the passes start where they did before.
+    pub(crate) fn safeguard_vertex_blocks(&mut self, h: f32) {
+        const SHARES: [f32; 6] = [1.0, 0.0, 0.5, 0.25, 0.125, 0.0625];
+        let n = self.bodies;
+        let mut phi = core::mem::take(&mut self.fem.vertex_block.phi);
+        phi.resize((SHARES.len() + 1) * n);
+        self.fem.vertex_block.guess.resize(self.particles);
+        for i in 0..self.particles {
+            self.fem.vertex_block.guess[i] = [self.x[i], self.y[i], self.z[i]];
+        }
+        let finite = |value: f64| if value.is_nan() { f64::INFINITY } else { value };
+        let mut searched = false;
+        for (k, &share) in SHARES.iter().enumerate() {
+            if k == 2 {
+                searched = (0..n).any(|b| !(finite(phi[b]) <= finite(phi[n + b])));
+                if !searched {
+                    break;
+                }
+            }
+            for b in 0..n {
+                phi[SHARES.len() * n + b] = share as f64;
+            }
+            let (head, tail) = phi.split_at_mut(SHARES.len() * n);
+            self.place_vertex_blocks(tail);
+            self.vertex_block_potentials(h, &mut head[k * n..(k + 1) * n]);
+        }
+        for b in 0..n {
+            let mut best = 0;
+            if searched && !(finite(phi[b]) <= finite(phi[n + b])) {
+                best = 1;
+                for k in 2..SHARES.len() {
+                    if finite(phi[k * n + b]) < finite(phi[best * n + b]) {
+                        best = k;
+                    }
+                }
+            }
+            phi[SHARES.len() * n + b] = SHARES[best] as f64;
+        }
+        self.place_vertex_blocks(&phi[SHARES.len() * n..]);
+        self.fem.vertex_block.phi = phi;
+    }
+
+    /// Each moving block particle at `share[body]` of the way from where it was to its first guess.
+    fn place_vertex_blocks(&mut self, share: &[f64]) {
+        for i in 0..self.particles {
+            if self.fem.vertex_block.head[i] == NONE || !(self.w[i] > 0.0) || self.bsleep[self.pbody[i] as usize] != 0 {
+                continue;
+            }
+            let t = share[self.pbody[i] as usize] as f32;
+            let guess = self.fem.vertex_block.guess[i];
+            [self.x[i], self.y[i], self.z[i]] = if t == 1.0 {
+                guess
+            } else {
+                let was = [self.px[i], self.py[i], self.pz[i]];
+                [0, 1, 2].map(|a| was[a] + t * (guess[a] - was[a]))
+            };
+        }
+    }
+
+    /// Each body's incremental potential where its particles stand, the objective the passes lower: the inertial term,
+    /// its cells' energy over the piece (`cell_objective`, or an orthotropic cell's), the particles' bulk
+    /// (`nodal_terms`) and its gas (`cell_gas`), each times h^2.
+    fn vertex_block_potentials(&mut self, h: f32, out: &mut [f64]) {
+        let dt = h as f64;
+        for value in out.iter_mut() {
+            *value = 0.0;
+        }
+        for i in 0..self.particles {
+            if self.fem.vertex_block.head[i] == NONE || !(self.w[i] > 0.0) || self.bsleep[self.pbody[i] as usize] != 0 {
+                continue;
+            }
+            // The sweep's own f32 inertial target.
+            let target = [self.px[i] + h * self.vx[i], self.py[i] + h * self.vy[i], self.pz[i] + h * self.vz[i]];
+            let r = [self.x[i] as f64 - target[0] as f64, self.y[i] as f64 - target[1] as f64, self.z[i] as f64 - target[2] as f64];
+            out[self.pbody[i] as usize] += 0.5 * dot(r, r) / self.w[i] as f64;
+        }
+        for t in 0..self.fem.count {
+            if !active_vertex_block(self.fem.flags[t]) {
+                continue;
+            }
+            let energy = if self.has_orthotropy(t) {
+                self.orthotropic_cell_energy(4 * t as u32, dt)
+            } else {
+                let corners = [0, 1, 2, 3].map(|j| self.fem.p[j][t] as usize);
+                let b = [0, 1, 2].map(|j| [0, 1, 2].map(|k| self.fem.b[3 * j + k][t] as f64));
+                let f = self.vertex_deformation(corners, b, false);
+                dt * dt * self.fem.vol0[t] as f64 * self.cell_objective(t, corners, b, f, dt)
+            };
+            out[self.fem.body[t] as usize] += energy;
+        }
+        if self.fem.vertex_block.nodal_any {
+            self.measure_nodal_volumes(h);
+            let vb = &self.fem.vertex_block;
+            for i in 0..self.particles {
+                let rest = vb.nodal_rest[i];
+                if rest > 0.0 {
+                    let gap = vb.nodal_now[i] / rest - 1.0;
+                    let rate = (vb.nodal_now[i] - vb.nodal_prior[i]) / rest;
+                    out[self.pbody[i] as usize] += 0.5 * dt * dt * (vb.nodal_bulk[i] * gap * gap + vb.nodal_damped[i] * rate * rate);
+                }
+            }
+        }
+        for b in 0..self.bodies {
+            if self.vb_on[b] == CELL_GAS && self.vb_count[b] > 0 {
+                let volume = self.membrane_volume(b);
+                out[b] += if volume > 0.0 {
+                    dt * dt * (self.vb_ambient[b] as f64 * volume - self.vb_target[b] as f64 * ln(volume))
+                } else {
+                    f64::INFINITY
+                };
+            }
+        }
+    }
+
     /// D_s D_m^-1, computed with local f64 edges. Each entry in the result is a column.
     pub(crate) fn vertex_deformation(&self, corners: [usize; 4], b: [Vec3; 3], previous: bool) -> Columns {
         let at = |i| {
@@ -728,7 +859,8 @@ impl World {
         let h2 = dt * dt;
         let mut vertices = 0u32;
         let mut cells = 0u32;
-        for i in first..last {
+        for k in first..last {
+            let i = if self.sweep_backward { first + last - 1 - k } else { k };
             let mut linked = self.fem.vertex_block.head[i];
             if linked == NONE || self.w[i] == 0.0 || self.bsleep[self.pbody[i] as usize] != 0 {
                 continue;
@@ -922,6 +1054,14 @@ impl World {
                     f[column][axis] += delta[axis] * g[column];
                 }
             }
+            value += dt * dt * self.fem.vol0[cell] as f64 * self.cell_objective(cell, corners, b, f, dt);
+        }
+        value
+    }
+
+    /// A cell's energy density at deformation `f` over the piece: elastic, its relaxing arm's, viscous and its fiber's.
+    fn cell_objective(&self, cell: usize, corners: [usize; 4], b: [Vec3; 3], f: Columns, dt: f64) -> f64 {
+        {
             let cof = [cross(f[1], f[2]), cross(f[2], f[0]), cross(f[0], f[1])];
             let i1 = f.iter().map(|&axis| dot(axis, axis)).sum::<f64>();
             let j = dot(f[0], cof[0]);
@@ -954,10 +1094,8 @@ impl World {
                 let displacement = [0, 1, 2].map(|i| image[i] - old[i]);
                 0.5 * modulus * (elongation * elongation + damping * dot(displacement, displacement))
             } else { 0.0 };
-
-            value += dt * dt * self.fem.vol0[cell] as f64 * (elastic + viscous + fiber);
+            elastic + viscous + fiber
         }
-        value
     }
 
     /// Minimize the implicit objective along the free translation after the local sweeps.

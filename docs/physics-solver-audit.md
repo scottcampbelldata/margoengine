@@ -1658,6 +1658,17 @@ Superhelices, calibrated moving clumps and horse bundles, guide interpolation, p
 
 ### SOFT-04 volumetric solids (landed a0de32ed1b): REOPENED
 
+- **2026-11-29, point 5, KB-SOFT-NODALBLOWUP1 fixed: blocks of cells at 0.4998 no longer gain energy (Claude laptop).**
+  - Before: a free block of 0.4998 cells nudged at one corner gained kinetic energy every piece and went NaN at 1 to 16
+    pieces of 1 to 50 passes; four landing boxes went NaN about 10 steps after landing.
+  - Fix (`soft-kernel/src/vertex_block.rs` `safeguard_vertex_blocks`; `world.rs` `sweep_backward`): passes start no
+    higher in incremental potential than where the body was, and sweeps alternate direction (symmetric Gauss-Seidel).
+    Either alone still blew up a case. `tests/soft-cells-locking.test.js`, "a free nearly incompressible block nudged
+    at a corner loses energy" and "same bits on 1 and 4 threads".
+  - The neo-Hookean Hertz case read 0.9939 against 0.45 (3.2% over 0.9627). Convergence study in passes, cells, surface
+    and a refined foot: converged 0.989 to 0.995, the 0.45 ball's own dynamics (V / c_s = 0.1; Hunter 1957, Wu, Li and
+    Thornton 2006, Murakami and Hayakawa 2014). The case now compares with 0.492, where the dynamics differ by at most
+    0.6%; bound 3% derived in the test. Measured 1.0180 against 0.9938.
 - **2026-11-29, point 2, KB-SOFT-LOCKING2 fixed: the rubber curve, the network and orthotropic cells no longer lock
   (Claude laptop).**
   - Before: those cells kept their bulk per cell at any ratio; a ball of 0.4998 against one of 0.492 rang 0.9360

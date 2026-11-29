@@ -2715,6 +2715,17 @@ console.log(ball.centerOfMass(), ball.surfaceVolume());
   is solved in the world's frame, so keep the action near the origin (`docs/limits.md`). A gas shell is
   isothermal: a vent's flow is isentropic through the hole but the gas left inside keeps its temperature (`docs/limits.md`).
 
+Coming from three.js: the `physics_ammo_volume` example builds each soft volume from a `BufferGeometry` with Ammo's
+`btSoftBodyHelpers.CreateFromTriMesh`, then tunes its config by hand (`kPR` for pressure, `kDF` friction, `kDP` damping,
+`viterations` and `piterations`, collision flags) and copies the nodes back into the geometry each frame. Here the same
+mesh goes to `SoftBodyDesc.volume(geometry)`: `pressure` (Pa, absolute) replaces `kPR`, `damping` (a damping ratio)
+replaces `kDP`, friction comes from the body's material and the colliders it touches, `SoftBodies.attach(physics, {substeps,
+iterations})` replaces the per-body iteration counts, and contact with rigid bodies is on both ways with no flags. For a
+solid rather than a shell, `tier: 'cells'` fills the mesh with tetrahedra of a measured `CellMaterial` (Young's modulus,
+Poisson's ratio up to 0.4998 without locking), which Ammo's volume soft bodies do not have. Draw it with
+`drawSoftBody(engine, ball, {material})` from `@margoengine/gltf/soft-mesh` in place of the per-frame copy.
+`examples/test-pages/soft-volumes.html` shows soft volumes drawn this way, with the debug view.
+
 ## How it works
 
 Static meshes loaded by `@margoengine/gltf/pbr` or `@margoengine/fbx` support fitted colliders without attaching core geometry. `physics.addBody(model.root)` gathers the static core/PBR triangles beneath a geometry-free root into one fitted box, preserving the loaded hierarchy. Each descendant's world transform contributes its translation, rotation and scale; the collider uses the body's rotation/translation frame, retaining root scale exactly once because a body has no scale. A node with its own geometry fits only that node, with its scale applied once. Hidden descendants still contribute collision geometry.

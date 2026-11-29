@@ -201,6 +201,15 @@ impl World {
     fn orthotropic_energy(&self, mut link: u32, dt: f64) -> f64 {
         let mut energy = 0.0;
         while link != NONE {
+            energy += self.orthotropic_cell_energy(link, dt);
+            link = self.fem.vertex_block.next[link as usize];
+        }
+        energy
+    }
+
+    /// The energy over the piece, times h^2, of the cell of corner `link` (any of its corners gives the same).
+    pub(crate) fn orthotropic_cell_energy(&self, link: u32, dt: f64) -> f64 {
+        {
             let m = self.orthotropic_corner(link, dt, true);
             let f = self.vertex_deformation(m.corners, m.inverse, false);
             let (e, _) = m.strain(f);
@@ -213,11 +222,8 @@ impl World {
             } else {
                 0.0
             };
-            energy += m.scale
-                * (m.energy(e) + damping + m.mean_normal() * compression2 * compression2 * 0.25);
-            link = self.fem.vertex_block.next[link as usize];
+            m.scale * (m.energy(e) + damping + m.mean_normal() * compression2 * compression2 * 0.25)
         }
-        energy
     }
 
     pub(crate) fn solve_orthotropic_vertex(&mut self, i: usize, head: u32, h: f32) {

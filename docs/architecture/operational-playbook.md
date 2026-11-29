@@ -35,7 +35,7 @@ exact in each vertex block because a particle's share of volume is linear in one
 bounces 0.223 at 8 cells across. Since KB-SOFT-LOCKING2 the `rubber` and `network` laws give the particles lambda and
 keep the rest of their volume modulus, and an orthotropic cell gives them its tensor's lambda 1 1^T (lambda = K - 2 G / 3
 from its Reuss bulk, `orthotropic_split`); the same test holds each law's 0.4998 ball within 3% of Hertz's ratio to its
-0.492 ball (5.8% to 7.4% under before). Missing: nothing for the locking.
+0.492 ball (5.8% to 7.4% under before). Missing: nothing for the locking. Since KB-SOFT-NODALBLOWUP1 the vertex-block sweep of cells starts each body's passes no higher in incremental potential than where it was (`safeguard_vertex_blocks`) and alternates direction pass after pass (`sweep_backward`, a symmetric Gauss-Seidel sweep), so a free block of 0.4998 nudged at a corner loses energy at 1 to 16 pieces of 1 to 50 passes, where it gained until NaN; 1 and 4 threads keep the same bits. The neo-Hookean ball case now compares with a 0.492 ball as the other laws do (1.0180 against Hertz's 0.9938): converged, a 0.45 ball's own dynamics put that comparison at 0.989 to 0.995 against Hertz's quasi-static 0.9627, and the derivation is in the test and `docs/limits.md`. Missing: a dynamic reference for compressible balls at V / c_s = 0.1.
 
 ### Section 5 evidence: IK limbs bend as hinges and keep their side (2026-11-27)
 

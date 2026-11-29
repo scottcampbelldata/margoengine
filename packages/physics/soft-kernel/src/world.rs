@@ -364,6 +364,15 @@ pub struct World {
     // swept this step: its vertices, then the cells it met at them.
     pub pre_flags: u32,
     pub sweep_parts: u32,
+    /// This pass sweeps the vertex blocks last particle first: the sweeps alternate direction, pass after pass and piece
+    /// after piece, so two in a row are a symmetric Gauss-Seidel sweep (Saad, "Iterative Methods for Sparse Linear
+    /// Systems", 2nd ed., SIAM 2003, section 4.1.2), whose error operator is self-adjoint in the energy norm with its
+    /// eigenvalues in [0, 1). Always forward, the sweep's error operator is not, its unconverged passes read as
+    /// velocity fed a nearly incompressible block's stiff and soft modes into each other, and a free block of cells at
+    /// Poisson's ratio 0.4998 nudged at one corner gained energy each piece at 2 to 50 passes (KB-SOFT-NODALBLOWUP1;
+    /// the sheets' block sweeps alternate as well, cloth_block.rs). Bodies that share no cell are swept in any order to
+    /// the same bits, so each thread's run of bodies is reversed as the whole sweep is.
+    pub sweep_backward: bool,
     pub sweep_bodies: Col<u32>,
     pub sweep_cut: [u32; SWEEP_PARTS + 1],
     pub sweep_weight: Col<u32>,
@@ -729,6 +738,9 @@ impl World {
         }
         let membrane = self.prepare_membranes(h);
         self.prepare_cell_gas(membrane);
+        if vertex_block {
+            self.safeguard_vertex_blocks(h);
+        }
         self.pre_flags = if vertex_block { PRE_VERTEX_BLOCK } else { 0 }
             | if cloth_block { PRE_CLOTH_BLOCK } else { 0 }
             | if membrane { PRE_MEMBRANE } else { 0 };
@@ -764,6 +776,7 @@ impl World {
         self.hold_constraint_cells(h);
         self.measure_cell_gas();
         self.measure_nodal_volumes(h);
+        self.sweep_backward = (self.pieces * iterations + pass) % 2 == 1;
     }
 
     /// A pass, after the vertex-block sweep.

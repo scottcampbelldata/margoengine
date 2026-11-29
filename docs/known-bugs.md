@@ -7303,19 +7303,38 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   replayer and failing recording stay outside the repository (lane C's `.lane/kbx-rec.js`, `kbx-replay.html`,
   `kbx-trace-fail.json`).
 
-### Open 2026-11-29: blocks of cells at Poisson's ratio 0.4998 blow up a few steps after landing (KB-SOFT-NODALBLOWUP1, physics soft)
+### Fixed 2026-11-29: blocks of cells at Poisson's ratio 0.4998 blew up a few steps after landing (KB-SOFT-NODALBLOWUP1, physics soft)
 
 - **Repro:** `node --test --test-name-pattern="same bits on 1 and 4" packages/physics/tests/soft-cells-locking.test.js`
-  throws "softContacts needs finite positions": four 0.4 m vertex-block boxes of cells (3 by 3 by 3, Young's modulus
+  threw "softContacts needs finite positions": four 0.4 m vertex-block boxes of cells (3 by 3 by 3, Young's modulus
   2e5 Pa, Poisson's ratio 0.4998, `deformationDamping` 0.01; 4 pieces of 2 passes) dropped on a floor of friction 1
-  squash, rebound and, about 10 steps after landing, a box's centre jumps 0.16 m in a step and its particles go NaN
-  (step 26 to 28 of 30). At 0.45, 0.49 and 0.492 the same scene stays bounded.
-- **Cause:** not traced. Not KB-SOFT-F32MOMENTUM1 or KB-SOFT-LOCKING2: the kernel before both blows up the same way, its
-  NaN arriving at the last of the 30 steps, where the test's hashes of two NaN states compared equal and it passed;
-  4cc36ec8ec's numerics moved the NaN one step earlier, into the step that throws. With every body's frame off the
-  numbers are those of the kernel before it. Suspect the bulk held at the particles (lambda = 2499 mu) under 2 passes a
-  piece with the floor's contacts and friction: each vertex's step minimises an exactly quadratic energy, so a single
-  sweep cannot gain, but an unconverged piece leaves the stiff bulk's residual in the velocity the piece reads.
+  squashed, rebounded and, about 10 steps after landing, a box's centre jumped 0.16 m in a step and its particles went
+  NaN. Without the floor: a free box of the same cells, no gravity and no damping, nudged 5 cm at one corner, gained
+  kinetic energy every piece (3 to 7 orders of magnitude over 60 steps) and went NaN, at 1 to 16 pieces of 1 to 50 passes.
+- **Cause:** not contact; two faults of the vertex-block sweep, each enough to blow up alone. (a) The passes began at
+  the inertial guess, and for a body whose bulk is far stiffer than its inertia over a piece (lambda h^2 / (rho l^2) of
+  160 here) that guess is compressed by the velocity's own divergence: an incremental potential up to 160 times the
+  kinetic energy, which a few passes left mostly in place, and the velocity read from the move carried it into the next
+  piece (the sheets' KB-SOFT-VBDBEND1). (b) The sweep always ran first particle to last, a forward Gauss-Seidel whose
+  error operator is not self-adjoint, so its unconverged error fed the block's stiff and soft modes into each other.
+- **Fix:** `soft-kernel/src/vertex_block.rs` `safeguard_vertex_blocks`: each body's passes start at its guess only when
+  that is no higher in incremental potential than where its particles were, and otherwise at the lowest of the points
+  1/2, 1/4, 1/8 and 1/16 of the way there and where they were, so a piece ends no higher than it began (the
+  minimizing-movement estimate of implicit Euler, Ortiz and Stainier 1999); `world.rs` `sweep_backward`: the sweeps
+  alternate direction pass after pass and piece after piece, two in a row a symmetric Gauss-Seidel sweep (Saad 2003,
+  4.1.2), each thread's run of bodies reversed with it, so 1 and 4 threads keep the same bits. After: the free block
+  loses energy at every count tried, the landing boxes stay finite. Regression: "a free nearly incompressible block nudged
+  at a corner loses energy at any pass and piece count (KB-SOFT-NODALBLOWUP1)" and "cells that hold their bulk at the
+  particles step to the same bits on 1 and 4 threads", `packages/physics/tests/soft-cells-locking.test.js`.
+- **Test reference re-derived:** the converged sweep read the neo-Hookean ball of 0.4998 against one of 0.45 at 0.9939,
+  3.2% over Hertz's quasi-static 0.9627; the old 0.980 passed on the forward sweep's unconverged error. A convergence
+  study (passes, cells across, surface, a refined foot) put the converged answer at 0.989 to 0.995: the 0.45 ball's own
+  dynamics (a pressure wave of 3.3 c_s, a breathing mode the particle contacts ring), not a solver error. The test now
+  compares with a ball of 0.492, as the other laws' cases do, where the two balls' dynamics differ by at most 0.6%; the
+  derivation and bound (3% from 0.6 + 1.5 + 0.2 + 0.3) are in the test's header and in `docs/limits.md`. Measured 1.0180
+  against Hertz's 0.9938.
+
+### Fixed 2026-11-29: rubber, network and orthotropic cells locked near incompressibility (KB-SOFT-LOCKING2, physics soft)
 
 - **Repro:** `node --test --test-name-pattern="KB-SOFT-LOCKING2" packages/physics/tests/soft-cells-locking.test.js`: a
   vertex-block ball of cells (8 across, G 2 MPa) dropped at 4 m/s with a `rubber` curve, a `network` or an isotropic
