@@ -31,6 +31,8 @@ window.check = async () => {
     obstacles: [{ position: [6, 0, 0], radius: 2.5 }],
     // Wander on, so the GPU's wanderAt and pcgWander are compiled and checked against the CPU twin's.
     wander: 0.6,
+    // A looped path through the box, so the GPU's pathTarget is compiled and checked against the CPU twin's.
+    path: { points: [[-10, 0, -10], [10, 2, -10], [10, -2, 10], [-10, 0, 10]], loop: true, radius: 3 },
   };
   const flock = GPUFlock.attach(engine, options);
   const hash = async () => flockStateHash((await flock.snapshot()).boids);

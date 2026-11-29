@@ -16234,6 +16234,11 @@ Gemini draft on Scott's order; every shader and step was rewritten or checked li
   replays bit for bit: per axis the mean of two C1 waves `2 s(t) - 1`, `s` the smoothstep of the triangle wave `t`,
   along fixed directions over `wanderScale`, each shifted by a phase from the PCG hash (O'Neill 2014, Jarzynski and
   Olano 2020, above) of the seed and the boid's index; polynomial, so the GPU and the CPU twin agree to rounding.
+- Path following (2026-11-29): Reynolds's path following (GDC 1999, above), from the paper's description: predict the
+  agent's position a short time ahead, project it on the path's spine, and only when it lies outside the path's radius
+  seek a target a set distance further along the spine. Here the spine is a polyline of up to 16 points with stored arc
+  lengths, the nearest segment the first of equals, the target wrapped on a loop and held at the end otherwise; it is
+  stateless (no current waypoint), so the GPU and the CPU twin need nothing stored per boid.
 - Matthias Teschner, Bruno Heidelberger, Matthias Müller, Danat Pomeranets and Markus Gross,
   [Optimized Spatial Hashing for Collision Detection of Deformable Objects](https://matthias-research.github.io/pages/publications/tetraederCollision.pdf)
   (VMV 2003): the cell hash, three large primes XORed and masked to a power-of-two table.

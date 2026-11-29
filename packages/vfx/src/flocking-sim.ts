@@ -17,6 +17,8 @@ export const MAX_FLOCK_PREDATORS = 16;
 export const MAX_FLOCK_OBSTACLES = 32;
 /** Maximum distance-field obstacles (meshes, terrain) supported per flock. */
 export const MAX_FLOCK_FIELDS = 4;
+/** Maximum points of a flock's path. */
+export const MAX_FLOCK_PATH_POINTS = 16;
 /** Most samples all of a flock's distance fields hold together (4 MiB of f32). */
 export const MAX_FLOCK_FIELD_SAMPLES = 1_048_576;
 /** Maximum triangles accepted for a custom boid mesh. */
@@ -59,6 +61,50 @@ export interface FlockAttractor {
   strength?: number;
   /** Influence radius in world units, `>= 0` (`0` means infinite range). Default `0`. */
   radius?: number;
+}
+
+/**
+ * A path the flock follows (Reynolds 1999, path following): each boid predicts where it will be `predictSeconds`
+ * ahead; when that point lies outside the tube of `radius` around the polyline, it seeks the point `lookahead`
+ * further along the path from the nearest one. Inside the tube the flock rules steer alone. Stateless, so the same
+ * seed replays the same flight. Read each frame.
+ */
+export interface FlockPath {
+  /** 2 to 16 world-space points, in the order the flock flies them; the path is not zero length. */
+  points: readonly FlockVec3[];
+  /** Closes the path from the last point back to the first. Default `false`: the flock gathers at the last point. */
+  loop?: boolean;
+  /** Tube radius in world units, `>= 0`. Default the flock's `neighborRadius`. */
+  radius?: number;
+  /**
+   * Distance along the path, ahead of the nearest point, that a boid outside the tube seeks, `> 0`. Default 2 x
+   * `neighborRadius`.
+   */
+  lookahead?: number;
+  /** How far ahead a boid predicts its position, seconds, `>= 0`. Default `0.5`. */
+  predictSeconds?: number;
+  /** Steering weight of the seek, as an attractor's, `>= 0`. Default `2.5`. */
+  strength?: number;
+}
+
+/** A resolved {@link FlockPath}: points as `(x, y, z, arc length to the point)`, four floats a point. */
+export interface ResolvedFlockPath {
+  /** Points, `(x, y, z, s)` each, `s` the arc length from the first point. */
+  points: Float64Array;
+  /** Number of points, 2 to 16. */
+  count: number;
+  /** Closed path. */
+  loop: boolean;
+  /** Tube radius. */
+  radius: number;
+  /** Seek distance ahead along the path. */
+  lookahead: number;
+  /** Prediction time, seconds. */
+  predictSeconds: number;
+  /** Seek weight. */
+  strength: number;
+  /** Arc length of the whole path (with the closing segment when it loops), `> 0`. */
+  length: number;
 }
 
 /**
@@ -293,6 +339,8 @@ export interface GPUFlockOptions {
    * `neighborRadius`.
    */
   wanderScale?: number;
+  /** A path the flock follows (see {@link FlockPath}), read each frame. Default `null`, no path. */
+  path?: FlockPath | null;
   /** Up to 16 live attractors read each frame. Default `[]`. */
   attractors?: readonly FlockAttractor[];
   /** Up to 16 live predators read each frame (a pointer is a predator at its world position). Default `[]`. */
@@ -395,6 +443,8 @@ export interface ResolvedFlockParams {
   wanderInvScale: number;
   /** PCG hash of the seed, the root of each boid's wander phases. */
   seedHash: number;
+  /** The path the flock follows, or `null`. */
+  path: ResolvedFlockPath | null;
   scale: number;
   bankStrength: number;
   flapFrequency: number;
@@ -609,6 +659,49 @@ export function flockWanderAt(
 }
 const wanderOut = [0, 0, 0];
 
+/**
+ * Reynolds 1999 path following for a boid predicted to be at `(fx, fy, fz)`: finds the nearest point of the path to
+ * the prediction (the first segment wins a tie). When the prediction is farther than the tube radius, writes the point
+ * `lookahead` further along the path (wrapped on a loop, held at the last point otherwise) to `out` and returns
+ * `true`; inside the tube returns `false`. The WGSL `pathTarget` is the same.
+ */
+export function flockPathTarget(path: ResolvedFlockPath, fx: number, fy: number, fz: number, out: number[]): boolean {
+  const { points: q, count: n, loop, length: total } = path;
+  const segs = loop ? n : n - 1;
+  let best = Infinity;
+  let bestS = 0;
+  for (let j = 0; j < segs; j++) {
+    const a = j * 4, b = ((j + 1) % n) * 4;
+    const ex = q[b]! - q[a]!, ey = q[b + 1]! - q[a + 1]!, ez = q[b + 2]! - q[a + 2]!;
+    const l2 = ex * ex + ey * ey + ez * ez;
+    let t = l2 > 0 ? ((fx - q[a]!) * ex + (fy - q[a + 1]!) * ey + (fz - q[a + 2]!) * ez) / l2 : 0;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const dx = fx - q[a]! - ex * t, dy = fy - q[a + 1]! - ey * t, dz = fz - q[a + 2]! - ez * t;
+    const d2 = dx * dx + dy * dy + dz * dz;
+    if (d2 < best) {
+      best = d2;
+      bestS = q[a + 3]! + t * Math.sqrt(l2);
+    }
+  }
+  if (best <= path.radius * path.radius) return false;
+  let s = bestS + path.lookahead;
+  s = loop ? s - Math.floor(s / total) * total : Math.min(s, total);
+  for (let j = 0; j < segs; j++) {
+    const a = j * 4, b = ((j + 1) % n) * 4;
+    const sB = j + 1 === n ? total : q[b + 3]!;
+    if (s <= sB || j === segs - 1) {
+      const l = sB - q[a + 3]!;
+      const t = l > 0 ? Math.min(1, Math.max(0, (s - q[a + 3]!) / l)) : 0;
+      out[0] = q[a]! + (q[b]! - q[a]!) * t;
+      out[1] = q[a + 1]! + (q[b + 1]! - q[a + 1]!) * t;
+      out[2] = q[a + 2]! + (q[b + 2]! - q[a + 2]!) * t;
+      break;
+    }
+  }
+  return true;
+}
+const pathOut = [0, 0, 0];
+
 /** Power-of-two spatial-hash table size: 16,384 to 65,536 buckets, so one two-level 256-wide prefix scan covers it. */
 export function gridCellsForCount(count: number): number {
   if (count > 32_768) return 65_536;
@@ -672,6 +765,36 @@ const list = <T>(value: readonly T[] | undefined, max: number, name: string): re
   });
   return items;
 };
+
+function resolvePath(value: FlockPath | null | undefined, neighborRadius: number): ResolvedFlockPath | null {
+  if (value === undefined || value === null) return null;
+  const pts = typeof value === 'object' ? value.points : undefined;
+  if (!Array.isArray(pts) || pts.length < 2 || pts.length > MAX_FLOCK_PATH_POINTS)
+    throw flockError(
+      `Flock path.points must be an array of 2 to ${MAX_FLOCK_PATH_POINTS} points; pass e.g. [[0, 0, 0], [10, 0, 0]].`,
+    );
+  const n = pts.length;
+  const loop = Boolean(value.loop ?? false);
+  const points = new Float64Array(n * 4);
+  let s = 0;
+  for (let k = 0; k < n; k++) {
+    const q = vec3(pts[k], `path.points[${k}]`);
+    if (k > 0) s += Math.hypot(q[0] - points[k * 4 - 4]!, q[1] - points[k * 4 - 3]!, q[2] - points[k * 4 - 2]!);
+    points.set([q[0], q[1], q[2], s], k * 4);
+  }
+  if (loop) s += Math.hypot(points[0]! - points[n * 4 - 4]!, points[1]! - points[n * 4 - 3]!, points[2]! - points[n * 4 - 2]!);
+  if (!(s > 1e-6)) throw flockError('Flock path has zero length; pass at least two different points.');
+  return {
+    points,
+    count: n,
+    loop,
+    radius: finiteNum(value.radius, neighborRadius, 'path.radius', 0),
+    lookahead: finiteNum(value.lookahead, 2 * neighborRadius, 'path.lookahead', 1e-6),
+    predictSeconds: finiteNum(value.predictSeconds, 0.5, 'path.predictSeconds', 0),
+    strength: finiteNum(value.strength, 2.5, 'path.strength', 0),
+    length: s,
+  };
+}
 
 // Fields whose samples were checked finite, by the data array they held then (resolve runs every frame).
 const checkedFields = new WeakMap<FlockDistanceField, ArrayLike<number>>();
@@ -938,6 +1061,7 @@ export function resolveFlockParams(options: GPUFlockOptions = {}, fixedCount?: n
     wander: finiteNum(options.wander, 0, 'wander', 0, 8),
     wanderInvScale: 1 / finiteNum(options.wanderScale, 4 * neighborRadius, 'wanderScale', 0.001),
     seedHash: pcgHash(seed >>> 0),
+    path: resolvePath(options.path, neighborRadius),
     attractors,
     predators,
     obstacles,
@@ -1620,6 +1744,21 @@ function substep(state: FlockSimulationState, p: ResolvedFlockParams, h: number,
       wanX = wanderOut[0]! * s;
       wanY = wanderOut[1]! * s;
       wanZ = wanderOut[2]! * s;
+    }
+
+    // Path following: predicted off the tube, seek a point further along the path, as an attractor does.
+    if (p.path) {
+      const T = p.path.predictSeconds;
+      if (flockPathTarget(p.path, px + vx * T, py + vy * T, pz + vz * T, pathOut)) {
+        const dx = pathOut[0]! - px, dy = pathOut[1]! - py, dz = pathOut[2]! - pz;
+        const d = Math.hypot(dx, dy, dz);
+        if (d > 1e-4) {
+          const s = p.maxSpeed / d;
+          attX += (dx * s - vx) * p.path.strength;
+          attY += (dy * s - vy) * p.path.strength;
+          attZ += (dz * s - vz) * p.path.strength;
+        }
+      }
     }
 
     // The flock's own rules share maxForce; fleeing and dodging may add up to 2.5 times it.

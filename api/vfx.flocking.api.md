@@ -130,6 +130,15 @@ export interface FlockObstacle {
     body?: FlockBody;
 }
 
+export interface FlockPath {
+    points: readonly FlockVec3[];
+    loop?: boolean;
+    radius?: number;
+    lookahead?: number;
+    predictSeconds?: number;
+    strength?: number;
+}
+
 export interface FlockPredator {
     position: FlockVec3;
     radius?: number;
@@ -189,6 +198,7 @@ export class GPUFlock implements EnginePlugin {
     setPredators(predators: readonly FlockPredator[]): void;
     setObstacles(obstacles: readonly FlockObstacle[]): void;
     setFields(fields: readonly FlockFieldObstacle[]): void;
+    setPath(path: FlockPath | null): void;
     reset(seed?: number): void;
     step(dt: number): void;
     snapshot(): Promise<FlockSnapshot>;
@@ -228,6 +238,7 @@ export interface GPUFlockOptions {
     maxTurnAccel?: number;
     wander?: number;
     wanderScale?: number;
+    path?: FlockPath | null;
     attractors?: readonly FlockAttractor[];
     predators?: readonly FlockPredator[];
     obstacles?: readonly FlockObstacle[];
@@ -258,6 +269,8 @@ export const MAX_FLOCK_FIELD_SAMPLES = 1048576;
 export const MAX_FLOCK_MESH_TRIANGLES = 16384;
 
 export const MAX_FLOCK_OBSTACLES = 32;
+
+export const MAX_FLOCK_PATH_POINTS = 16;
 
 export const MAX_FLOCK_PREDATORS = 16;
 
@@ -302,6 +315,7 @@ export interface ResolvedFlockParams {
     wander: number;
     wanderInvScale: number;
     seedHash: number;
+    path: ResolvedFlockPath | null;
     scale: number;
     bankStrength: number;
     flapFrequency: number;
@@ -321,6 +335,17 @@ export interface ResolvedFlockParams {
     debug: Required<FlockDebugOptions>;
 }
 
+export interface ResolvedFlockPath {
+    points: Float64Array;
+    count: number;
+    loop: boolean;
+    radius: number;
+    lookahead: number;
+    predictSeconds: number;
+    strength: number;
+    length: number;
+}
+
 export function createBirdGeometry(): FlockGeometry;
 
 export function createFishGeometry(): FlockGeometry;
@@ -331,6 +356,8 @@ export function flockCellSize(p: {
     neighborRadius: number;
     separationRadius: number;
 }): number;
+
+export function flockPathTarget(path: ResolvedFlockPath, fx: number, fy: number, fz: number, out: number[]): boolean;
 
 export function flockStateHash(boids: Float32Array): string;
 

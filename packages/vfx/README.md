@@ -1845,6 +1845,23 @@ GPUFlock.attach(engine, { count: 4096, seed: 21, wander: 0.6, wanderScale: 12 })
 engine.start();
 ```
 
+**Path.** `path` makes the flock fly a route (Reynolds's path following, 1999): 2 to 16 `points`, open or `loop`ed.
+Each boid predicts where it will be `predictSeconds` ahead (default 0.5); when that lies outside the tube of `radius`
+around the route (default one neighbour radius), it seeks the point `lookahead` further along it (default two), with
+`strength` as an attractor's (default 2.5). Inside the tube the flock rules steer alone, so the flock stays a flock.
+An open path ends at its last point, where the flock gathers. Nothing is stored per boid, so a seed replays the same
+flight; `flock.setPath(path)` replaces it live and `null` clears it:
+
+```ts
+import { Engine } from 'margoengine/core';
+import { GPUFlock } from 'margoengine/vfx/flocking';
+
+const engine = await Engine.create(document.querySelector<HTMLCanvasElement>('#viewport')!, { backend: 'webgpu' });
+const ring = Array.from({ length: 8 }, (_, k) => [20 * Math.cos(k * Math.PI / 4), 0, 20 * Math.sin(k * Math.PI / 4)] as const);
+GPUFlock.attach(engine, { count: 4096, seed: 21, bounds: { shape: 'sphere', radius: 60 }, path: { points: ring, loop: true } });
+engine.start();
+```
+
 **Film time.** `flock.advanceTime(delta)` is the CPU part of the flock's frame update (its `onPreUpdate` runs it): it
 owes one frame step of `delta` seconds (at most 0.25; none while `paused`), and the next simulate pass runs every owed
 step in order, once however many views draw. So `seek` from `margoengine/cutscene/seek` moves a flock to a cut: its

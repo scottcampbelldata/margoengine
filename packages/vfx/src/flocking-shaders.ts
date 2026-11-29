@@ -9,9 +9,13 @@
 /**
  * Floats of the simulation uniform: ten vec4 of parameters, then 32 attractor, 32 predator and 64 obstacle vec4, then
  * the high tier's vec4, then the flow lattice: origin, spacing with an on flag and 64 velocities, then 4 field
- * obstacles of five vec4 each, then wander's vec4.
+ * obstacles of five vec4 each, then wander's vec4, then the path: two vec4 of parameters and 16 points.
  */
-export const FLOCK_SIM_FLOATS = (10 + 32 + 32 + 64 + 1 + 2 + 64 + 20 + 1) * 4;
+export const FLOCK_SIM_FLOATS = (10 + 32 + 32 + 64 + 1 + 2 + 64 + 20 + 1 + 2 + 16) * 4;
+/** First float of wander's vec4 in the simulation uniform. */
+export const FLOCK_SIM_WANDER_AT = (10 + 32 + 32 + 64 + 1 + 2 + 64 + 20) * 4;
+/** First float of the path in the simulation uniform: two vec4 of parameters, then 16 points. */
+export const FLOCK_SIM_PATH_AT = FLOCK_SIM_WANDER_AT + 4;
 /** First float of the field obstacles in the simulation uniform: five vec4 a field. */
 export const FLOCK_SIM_FIELDS_AT = (10 + 32 + 32 + 64 + 1 + 2 + 64) * 4;
 
@@ -58,6 +62,11 @@ struct Sim {
   fields: array<vec4f, 20>,
   // wander weight (a fraction of max force), 1 / wander scale, unused, unused
   wander: vec4f,
+  // path: points (0 off), loop (0 or 1), tube radius, lookahead; seek strength, prediction time, length, unused
+  pathA: vec4f,
+  pathB: vec4f,
+  // path points: position, arc length from the first point
+  path: array<vec4f, 16>,
 }
 @group(0) @binding(0) var<uniform> sim: Sim;
 // The medium's velocity at p, trilinear on the lattice the CPU samples over the bounds each step call and held at
@@ -102,6 +111,48 @@ fn wanderAt(i: u32, p: vec3f) -> vec3f {
     w[j / 2u] = w[j / 2u] + 0.5 * wanderWave(dot(q, dirs[j]) + phase);
   }
   return w;
+}
+// Reynolds 1999 path following for a boid predicted at f (the CPU twin's flockPathTarget): the nearest point of the
+// path to f, the first segment winning a tie; off the tube, the point lookahead further along the path (wrapped on a
+// loop, held at the last point otherwise) in xyz and 1 in w; inside it, w 0.
+fn pathTarget(f: vec3f) -> vec4f {
+  let n = u32(sim.pathA.x);
+  let closed = sim.pathA.y > 0.5;
+  let total = sim.pathB.z;
+  let segs = select(n - 1u, n, closed);
+  var best = 3.4e38;
+  var bestS = 0.0;
+  for (var j = 0u; j < segs; j = j + 1u) {
+    let a = sim.path[j];
+    let b = sim.path[(j + 1u) % n];
+    let e = b.xyz - a.xyz;
+    let l2 = dot(e, e);
+    var t = 0.0;
+    if (l2 > 0.0) { t = clamp(dot(f - a.xyz, e) / l2, 0.0, 1.0); }
+    let dv = f - a.xyz - e * t;
+    let d2 = dot(dv, dv);
+    if (d2 < best) {
+      best = d2;
+      bestS = a.w + t * sqrt(l2);
+    }
+  }
+  if (best <= sim.pathA.z * sim.pathA.z) { return vec4f(0.0); }
+  var s = bestS + sim.pathA.w;
+  if (closed) { s = s - floor(s / total) * total; } else { s = min(s, total); }
+  var goalPt = vec3f(0.0);
+  for (var j = 0u; j < segs; j = j + 1u) {
+    let a = sim.path[j];
+    let b = sim.path[(j + 1u) % n];
+    let sB = select(b.w, total, j + 1u == n);
+    if (s <= sB || j == segs - 1u) {
+      let l = sB - a.w;
+      var t = 0.0;
+      if (l > 0.0) { t = clamp((s - a.w) / l, 0.0, 1.0); }
+      goalPt = a.xyz + (b.xyz - a.xyz) * t;
+      break;
+    }
+  }
+  return vec4f(goalPt, 1.0);
 }
 // Teschner et al. (2003): three large primes, XOR, then the table mask.
 fn hashCell(c: vec3i) -> u32 {
@@ -559,6 +610,16 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     if (d > 1e-4 && (ar <= 0.0 || d < ar)) {
       let falloff = select(1.0, 1.0 - d / ar, ar > 0.0);
       attF = attF + (toA * (maxSpeed / d) - myVel) * (ap.w * falloff);
+    }
+  }
+
+  // Path following: predicted off the tube, seek a point further along the path, as an attractor does.
+  if (sim.pathA.x > 0.5) {
+    let pt = pathTarget(myPos + myVel * sim.pathB.y);
+    if (pt.w > 0.5) {
+      let toP = pt.xyz - myPos;
+      let d = length(toP);
+      if (d > 1e-4) { attF = attF + (toP * (maxSpeed / d) - myVel) * sim.pathB.x; }
     }
   }
 

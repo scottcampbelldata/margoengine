@@ -30,6 +30,8 @@ import {
   FLOCK_SCATTER_WGSL,
   FLOCK_SIM_FIELDS_AT,
   FLOCK_SIM_FLOATS,
+  FLOCK_SIM_PATH_AT,
+  FLOCK_SIM_WANDER_AT,
   FLOCK_STEP_WGSL,
   FLOCK_VELOCITY_WGSL,
 } from './flocking-shaders.js';
@@ -54,6 +56,7 @@ import {
   type FlockGeometry,
   type FlockInterleavedGeometry,
   type FlockObstacle,
+  type FlockPath,
   type FlockPredator,
   type FlockPreset,
   type FlockSimulationState,
@@ -75,6 +78,7 @@ export {
   FLOCK_PRESET_DEFAULTS,
   flockCellSize,
   flockStateHash,
+  flockPathTarget,
   flockWanderAt,
   gridCellsForCount,
   hashCell,
@@ -84,6 +88,7 @@ export {
   MAX_FLOCK_FIELDS,
   MAX_FLOCK_MESH_TRIANGLES,
   MAX_FLOCK_OBSTACLES,
+  MAX_FLOCK_PATH_POINTS,
   MAX_FLOCK_PREDATORS,
   packFlockGeometry,
   pcgHash,
@@ -105,6 +110,7 @@ export type {
   FlockMemberDefaults,
   FlockLit,
   FlockObstacle,
+  FlockPath,
   FlockPredator,
   FlockPreset,
   FlockSimulationState,
@@ -114,6 +120,7 @@ export type {
   GPUFlockOptions,
   ResolvedFlockField,
   ResolvedFlockParams,
+  ResolvedFlockPath,
 } from './flocking-sim.js';
 
 /** Packs the mesh, or the preset's own, into the draw's corner records. */
@@ -325,6 +332,13 @@ export class GPUFlock implements EnginePlugin {
     this.assertAlive('setFields');
     resolveFlockParams({ ...this.options, fields }, this.count);
     this.options.fields = fields;
+  }
+
+  /** Replaces the path the flock follows (up to 16 points), or clears it with `null`. */
+  setPath(path: FlockPath | null): void {
+    this.assertAlive('setPath');
+    resolveFlockParams({ ...this.options, path }, this.count);
+    this.options.path = path;
   }
 
   /** Starts the flock again from `seed` (default: `options.seed`), the same state every time for a seed. */
@@ -595,7 +609,14 @@ export class GPUFlock implements EnginePlugin {
     f.set([p.orientationRadius, p.cruiseSpeed, 1 / p.responseSeconds, p.predictionSeconds], 552);
     sampleFlockFlow(p, this.time, f.subarray(556, 556 + FLOCK_FLOW_FLOATS));
     u[38] = p.fields.length;
-    f.set([p.wander, p.wanderInvScale, 0, 0], FLOCK_SIM_FLOATS - 4);
+    f.set([p.wander, p.wanderInvScale, 0, 0], FLOCK_SIM_WANDER_AT);
+    const path = p.path;
+    f.fill(0, FLOCK_SIM_PATH_AT, FLOCK_SIM_PATH_AT + 8);
+    if (path) {
+      f.set([path.count, path.loop ? 1 : 0, path.radius, path.lookahead], FLOCK_SIM_PATH_AT);
+      f.set([path.strength, path.predictSeconds, path.length, 0], FLOCK_SIM_PATH_AT + 4);
+      f.set(path.points, FLOCK_SIM_PATH_AT + 8);
+    }
     let first = 0;
     p.fields.forEach((g, i) => {
       const at = FLOCK_SIM_FIELDS_AT + i * 20;
