@@ -702,6 +702,45 @@ test('T6 bounce and shadowTint compare like surfaces when given the albedo (KB-L
   assert.ok(Math.abs(probe.value - tint.value) < 1e-9, `${probe.value} ${tint.value}`);
 });
 
+test('T6 reads each side light over its own albedo within a stratum (KB-LOOK-TV-POOLFAILS1)', () => {
+  // The timber-valley valley-aerial shot read bounce 101.0 percent under a smoke pall where the sun is 1.7 percent of
+  // the ground's light: its shadowed ground was 2 percent lighter in albedo than the lit ground of the same 16-code
+  // stratum. Here grey ground of albedo code 64 in the sun and code 72 in the shade (one stratum) under that light:
+  // the shade's luminance over the sun's is 127 percent, its light 98.3 percent.
+  const size = 60,
+    lin = (code) => ((code / 255 + 0.055) / 1.055) ** 2.4,
+    encode = (v) => (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055),
+    diffuse = 0.983,
+    code = (x) => (litStripe(x) ? 64 : 72),
+    light = (x) => (litStripe(x) ? 1 : diffuse),
+    lit = mask(size, size, litStripe),
+    shadow = mask(size, size, (x) => !litStripe(x)),
+    frame = image(size, size, (x) => {
+      const c = Math.round(255 * encode(0.5 * lin(code(x)) * light(x)));
+      return [c, c, c];
+    }),
+    precise = { width: size, height: size, data: new Float32Array(size * size * 3) },
+    plane = mask(size, size, () => false);
+  for (let i = 0; i < size * size; i++) {
+    const x = i % size;
+    precise.data.fill(encode(0.5 * lin(code(x)) * light(x)), i * 3, i * 3 + 3);
+    plane.data[i] = code(x);
+  }
+  const albedo = albedoOf(frame, { 'albedo-r': plane, 'albedo-g': plane, 'albedo-b': plane }),
+    plain = bounce(frame, { lit, shadow, precise }),
+    matched = bounce(frame, { lit, shadow, precise, albedo });
+  assert.equal(Math.floor(64 / (256 / GROUND_ALBEDO_LEVELS)), Math.floor(72 / (256 / GROUND_ALBEDO_LEVELS)), 'one stratum');
+  assert.equal(matched.detail.strata, 10 * 10);
+  // Without the albedo the lighter shadowed surface reads as more light than the sun's side.
+  assert.ok(plain.value > 120, `plain ${plain.value}`);
+  // With it each side's light: the light's own 98.3 percent, inside the pall's 29.5 to 100 percent.
+  assert.ok(Math.abs(matched.value - 100 * diffuse) < 1e-3, `matched ${matched.value}`);
+  assert.ok(matched.pass === false && matched.value < 100, 'the default 10 to 35 percent still fails a pall');
+  assert.equal(bounce(frame, { lit, shadow, precise, albedo, bound: [29.5, 100] }).pass, true);
+  // The error of a ratio estimator over identical pixels is 0.
+  assert.equal(matched.detail.se, 0);
+});
+
 test('T6 leaves out ground an effect is drawn over, given the over mask (KB-LOOK-TV-TINTRES1)', () => {
   // The timber-valley blowup's T6 drifted 3.6 b* from frame to frame: its flame volumes, drawn over the ground after
   // the scene, sat on ground the sun's masks still counted as lit or shadowed, and moved and flickered along the shot.

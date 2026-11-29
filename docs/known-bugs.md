@@ -499,7 +499,7 @@ both registry mirrors and the snapshot fingerprint.
   - rail-line: speckle 76.4 / 36.8 ppm; chromaSmear early 2.62 percent (2); shimmerMoving 0.78 / 2.73; bounce 137.7 /
     139.3 percent (29.5 to 100); shadowTint -4.7 / -4.8 b* (over 0.07); penumbra mid short of ground (1,119 of 2,055).
   - town-street: skyClip early 0.54 percent (0.5); shimmerMoving 1.74 / 2.55.
-  - valley-aerial: speckle early 5.3 ppm; bounce 20.4 / 20.3 percent (29.5 to 100).
+  - valley-aerial: speckle early 5.3 ppm; bounce 20.4 / 20.3 percent (29.5 to 100), fixed below.
 - **Cause:** not traced. Speckle shares the blowup's causes (KB-LOOK-TV-SPECKLE, tree LOD by distance); shimmerMoving
   may share the blowup's rest (KB-LOOK-TV-SHIMMER2, after KB-SCATTER-FRINGEVEL1's fix). The rest are each shot's own and need tracing one by one.
 - **Rail-line bounce and shadowTint (fixed, 2026-11-28):** not the sun. The 16:00 sun is right, 29.5 degrees up in
@@ -526,6 +526,15 @@ both registry mirrors and the snapshot fingerprint.
   one row in six (16.7 percent), against 7 of the 62 rows inside the 1 px inset (11.3 percent) in the old whole-frame
   fixture, so the masks mixed less. The fixture is now 90 px with 9 px blocks and one row in nine (10 of 88 rows,
   11.4 percent), the old share, and passes with its colours and assertions unchanged.
+- **Valley-aerial bounce (fixed, 2026-11-28):** after the blocks it read 101.0 / 100.7 percent against the pall's 29.5 to
+  100 (diffuse 0.983: the sun is 1.7 percent of the light, so 98.3 is the light's own ratio). Not the render: per pixel,
+  the shadowed ground's light (luminance over albedo luminance) is below the lit ground's. Its 13 matched strata hold
+  about 150 shadowed pixels a frame at the frame's bottom right, and there the shadowed ground's albedo is 1.9 / 2.3
+  percent lighter than the lit ground's of the same 16-code stratum (a stratum spans a 1.4 times range of dark albedo),
+  more than the sun's share. T6 now reads each side's light, its luminance over its albedo's luminance, sums over sums
+  (headless/look): 99.2 / 98.6 percent; rail-line 99.5 / 99.5. shadowTint read 0.0827 / 0.102 b* (bound 0.077 / 0.075)
+  on current main before and after, so the 0.072 lane B saw is not reproduced. Regression:
+  `packages/headless/tests/look-clean.test.js` ("T6 reads each side light over its own albedo"; 124 percent before).
 
 ### Open 2026-11-28: the timber-valley blowup shows single bright pixels through conifer foliage, 15 and 46 ppm (KB-LOOK-TV-SPECKLE, procedural, biomes)
 

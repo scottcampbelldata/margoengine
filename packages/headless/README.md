@@ -765,6 +765,29 @@ const row = shadowTint(frame, { lit: half(true), shadow: half(false), albedo });
 console.log(row.value.toFixed(1), row.pass, row.detail.strata); // 34.1 true 1
 ```
 
+**T6 reads the light, surface over albedo** (KB-LOOK-TV-POOLFAILS1, 2026-11-28). With an albedo each side's value is its
+light: the stratum's luminance over its albedo's luminance, sums over sums (a ratio estimator, Cochran, "Sampling
+Techniques", 1977), as a Lambertian surface's luminance divides out to its shading (Barrow and Tenenbaum 1978). A
+stratum spans 16 codes, a 1.4 times range of dark albedo, and under a smoke pall, where the sun is under 2 percent of the
+light, the slightly lighter shadowed ground of the timber-valley valley-aerial shot read 101 percent bounce; its light
+reads 99.2 percent, the pall predicting 98.3. Without an albedo the value is the mean luminance, as before.
+
+```js
+import { albedoOf, bounce } from '@margoengine/headless/look';
+
+const size = 60,
+  lin = (c) => ((c / 255 + 0.055) / 1.055) ** 2.4,
+  code = (x) => (x % 6 < 3 ? 64 : 72), // sun on code 64 ground, shade on code 72: one stratum
+  shade = (x) => Math.round(255 * 1.055 * (0.5 * lin(code(x)) * (x % 6 < 3 ? 1 : 0.3)) ** (1 / 2.4) - 255 * 0.055),
+  frame = { width: size, height: size, data: new Uint8Array(size * size * 4) },
+  mask = (inside) => ({ width: size, height: size, data: Uint8Array.from({ length: size * size }, (_, i) => (inside(i % size) ? 255 : 0)) }),
+  plane = { width: size, height: size, data: Uint8Array.from({ length: size * size }, (_, i) => code(i % size)) };
+for (let i = 0; i < size * size; i++) frame.data.set([shade(i % size), shade(i % size), shade(i % size), 255], i * 4);
+const albedo = albedoOf(frame, { 'albedo-r': plane, 'albedo-g': plane, 'albedo-b': plane });
+const row = bounce(frame, { lit: mask((x) => x % 6 < 3), shadow: mask((x) => x % 6 >= 3), albedo });
+console.log(Math.round(row.value), row.pass); // 31 true (the shade's light is 30 percent; luminance alone reads 39)
+```
+
 **T4 leaves out what the next frame covers** (KB-LOOK-TV-SHIMMER2, 2026-11-28). `MovingFrames.back`, each pixel of the
 next frame moved back to this one, makes `shimmerMoving` skip a pixel whose motion and the motion back from where it
 lands do not cancel, |f + b|^2 > 0.01 (|f|^2 + |b|^2) + 0.5 pixels (the forward-backward test, Sundaram, Brox and Keutzer

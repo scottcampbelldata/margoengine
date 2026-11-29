@@ -2344,6 +2344,15 @@ function inset(width: number, height: number, inside: Uint8Array, r: number): Ui
 // one stratum, as before. Every stratum is also one block of the frame (GROUND_BLOCK): lit and shadowed ground are
 // compared beside each other, so light that changes across the frame (a fire's glow in the haze, a hillside's own
 // slope) does not read as the shadow's (KB-LOOK-TV-POOLFAILS1).
+//
+// A stratum's surfaces are alike, not the same: 16 sRGB codes of dark ground span a 1.4 times range of albedo. Under a
+// smoke pall the sun is under 2 percent of the ground's light, and in the timber-valley valley-aerial shot the shadowed
+// ground of its matched strata was 2 percent lighter in albedo than the lit ground, so it read 101 percent bounce, more
+// light than the lit ground. Each side's light is therefore its luminance over its albedo's luminance, sums over sums
+// (a ratio estimator, W. G. Cochran, "Sampling Techniques", 3rd ed., Wiley, 1977, chapter 6), the light a Lambertian
+// surface's luminance divides out to (an intrinsic image's shading, H. G. Barrow and J. M. Tenenbaum, "Recovering
+// intrinsic scene characteristics from images", Computer Vision Systems, 3-26, 1978): 99.2 and 98.6 percent there,
+// where the light predicts 98.3 (KB-LOOK-TV-POOLFAILS1).
 
 /**
  * The albedo of a probe's masks: `albedo-r`, `albedo-g` and `albedo-b` (grey masks of one sRGB coded channel each, as
@@ -2393,7 +2402,10 @@ export const GROUND_ALBEDO_LEVELS = 16;
  */
 export const GROUND_BLOCK = 1 / 10;
 
-/** The ground pixels of one albedo stratum, lit side first: counts and sums of Y and b* and of their squares. */
+/**
+ * The ground pixels of one albedo stratum, lit side first: counts and sums of Y and b* and of their squares, and of the
+ * albedo's luminance A (1 a pixel without an albedo), its square and Y x A.
+ */
 export interface GroundStratum {
   n: [number, number];
   Y: [number, number];
@@ -2401,6 +2413,10 @@ export interface GroundStratum {
   /** Sums of squares of Y and b*, for the standard error. */
   Y2: [number, number];
   b2: [number, number];
+  /** Sums of the albedo's linear luminance, of its square and of Y times it: what each side's light is read over. */
+  A: [number, number];
+  A2: [number, number];
+  YA: [number, number];
 }
 
 /**
@@ -2486,23 +2502,35 @@ function groundStrata({ frame, precise, lit, shadow, albedo, over }: GroundFrame
       // Like surface in the same block of the frame (GROUND_BLOCK); albedo keys are under 16^3.
       key = surface + GROUND_ALBEDO_LEVELS ** 3 * (Math.floor(y / block) * Math.ceil(size.width / block) + Math.floor(x / block));
     let at = strata.get(key);
-    if (!at) strata.set(key, (at = { n: [0, 0], Y: [0, 0], b: [0, 0], Y2: [0, 0], b2: [0, 0] }));
+    if (!at)
+      strata.set(key, (at = { n: [0, 0], Y: [0, 0], b: [0, 0], Y2: [0, 0], b2: [0, 0], A: [0, 0], A2: [0, 0], YA: [0, 0] }));
     // Codes 0 to 255, fractional from the precise frame.
     const [R, G, B] = precise
         ? [precise.data[i * 3] * 255, precise.data[i * 3 + 1] * 255, precise.data[i * 3 + 2] * 255]
         : [frame!.data[j], frame!.data[j + 1], frame!.data[j + 2]],
       Y = 0.2126729 * srgbToLinear(R) + 0.7151522 * srgbToLinear(G) + 0.072175 * srgbToLinear(B),
-      b = lab(R, G, B)[2];
+      b = lab(R, G, B)[2],
+      // The surface's own luminance, which the side's light is read over (KB-LOOK-TV-POOLFAILS1); 1 with no albedo.
+      A = albedo
+        ? 0.2126729 * srgbToLinear(albedo.data[j]) +
+          0.7151522 * srgbToLinear(albedo.data[j + 1]) +
+          0.072175 * srgbToLinear(albedo.data[j + 2])
+        : 1;
     at.n[side]++;
     at.Y[side] += Y;
     at.b[side] += b;
     at.Y2[side] += Y * Y;
     at.b2[side] += b * b;
+    at.A[side] += A;
+    at.A2[side] += A * A;
+    at.YA[side] += Y * A;
   }
   return over ? { strata, covered } : { strata };
 }
 
-/** A side of a stratum: its mean Y and b* and the variance of each mean. */
+const GROUND_FIELDS = ['n', 'Y', 'b', 'Y2', 'b2', 'A', 'A2', 'YA'] as const;
+
+/** A side of a stratum: its light Y (mean luminance over mean albedo luminance) and mean b*, and the variance of each. */
 interface GroundSide {
   Y: number;
   b: number;
@@ -2531,11 +2559,20 @@ function poolStrata(strata: Iterable<GroundStratum>, value: GroundValue, varianc
     if (!at.n[0] || !at.n[1]) continue;
     const side = (k: number): GroundSide => {
         const n = at.n[k],
-          Y = at.Y[k] / n,
+          a = at.A[k] / n,
+          // The side's light: its luminance over its albedo's, sums over sums (a ratio estimator), so a stratum's
+          // shadowed ground of a slightly lighter surface than its lit ground does not read as more light. Without an
+          // albedo A is 1 a pixel and this is the mean Y.
+          Y = a > 0 ? at.Y[k] / at.A[k] : Number.NaN,
           b = at.b[k] / n,
           // The sample variance (over n - 1), over n again for the mean's; one pixel gives none.
-          v = (s2: number, m: number) => (n > 1 ? Math.max(0, s2 - n * m * m) / (n - 1) / n : 0);
-        return { Y, b, varY: v(at.Y2[k], Y), varB: v(at.b2[k], b) };
+          v = (s2: number, m: number) => (n > 1 ? Math.max(0, s2 - n * m * m) / (n - 1) / n : 0),
+          // The ratio estimator's by the delta method: the residuals Y - r A over the mean albedo, squared.
+          varY =
+            n > 1 && a > 0
+              ? Math.max(0, at.Y2[k] - 2 * Y * at.YA[k] + Y * Y * at.A2[k]) / (n - 1) / n / (a * a)
+              : 0;
+        return { Y, b, varY, varB: v(at.b2[k], b) };
       },
       l = side(0),
       s = side(1),
@@ -2582,9 +2619,19 @@ function pooled(options: BounceOptions, frame: LookImage, value: GroundValue, va
     for (const [key, at] of strata) {
       const to = all.get(key);
       // A copy: a sample may be pooled again by the next check.
-      if (!to) all.set(key, { n: [...at.n], Y: [...at.Y], b: [...at.b], Y2: [...at.Y2], b2: [...at.b2] });
+      if (!to)
+        all.set(key, {
+          n: [...at.n],
+          Y: [...at.Y],
+          b: [...at.b],
+          Y2: [...at.Y2],
+          b2: [...at.b2],
+          A: [...at.A],
+          A2: [...at.A2],
+          YA: [...at.YA],
+        });
       else
-        for (const field of ['n', 'Y', 'b', 'Y2', 'b2'] as const) for (const k of [0, 1]) to[field][k] += at[field][k];
+        for (const field of GROUND_FIELDS) for (const k of [0, 1]) to[field][k] += at[field][k];
     }
   }
   const p = poolStrata(all.values(), value, variance);
@@ -2631,7 +2678,8 @@ function groundCheck(
 }
 
 /**
- * T6: the mean luminance of the shadowed ground as a percent of the lit ground's, in linear light, each averaged over
+ * T6: the light on the shadowed ground as a percent of the lit ground's, in linear light (each side's luminance over its
+ * albedo's luminance with `albedo`, its mean luminance without), each averaged over
  * its mask's interior (pixels the mask covers whole, {@link GROUND_INSET} in from the edges, where the frame mixes both
  * sides). Shadow that holds 10 to 35 percent of the sunlit value carries bounce and sky light; under 10 is crushed,
  * over 35 flat. With `albedo` the lit and shadowed ground are compared surface for like surface ({@link GROUND_ALBEDO_LEVELS}).

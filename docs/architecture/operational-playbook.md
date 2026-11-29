@@ -10648,6 +10648,14 @@ beside the fire wall, whose glow lights the haze; T6 read 137.7 / 139.3 percent 
 (88 to 96 percent becomes 95 to 96); valley-aerial goes from 20.4 to 101.0 percent, still failing, its own cause open.
 Regression: headless tests/look-clean.test.js (a glow across the frame; 145 percent without blocks).
 
+**T6 reads the light, surface over albedo (KB-LOOK-TV-POOLFAILS1, 2026-11-28).** With an albedo each side of a stratum
+is read as its luminance over its albedo's luminance (sums over sums, a ratio estimator, Cochran 1977; the shading of an
+intrinsic image, Barrow and Tenenbaum 1978), its standard error by the delta method; bounds unchanged. A 16-code
+stratum spans a 1.4 times range of dark albedo. Evidence: valley-aerial's matched shadowed ground was 1.9 / 2.3 percent
+lighter in albedo than its lit ground (15 pooled frames, A6000 WebGPU), under a pall whose sun is 1.7 percent of the
+light (diffuse 0.983): bounce read 101.0 / 100.7 percent and now 99.2 / 98.6 (98.3 predicted); rail-line 94.8 / 95.3 to
+99.5 / 99.5. Regression: headless tests/look-clean.test.js (code 64 in sun, 72 in shade: 124 percent before, 98.3 after).
+
 **T6 compares like surfaces (KB-LOOK-TV-TINTMATCH1, 2026-11-28).** With an albedo (`albedo-r`, `albedo-g`, `albedo-b`
 masks, `albedoOf`) `bounce` and `shadowTint` compare lit and shadowed ground within strata of like albedo (16 levels per
 sRGB channel), pooled with Cochran-Mantel-Haenszel weights; bounds unchanged. Evidence: headless tests/look-clean.test.js

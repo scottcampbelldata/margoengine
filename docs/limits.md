@@ -9339,6 +9339,11 @@ small to hold both sides' interiors, so T6 reads nothing there. Light that chang
 
 ## T6 like surfaces (headless/look, KB-LOOK-TV-TINTMATCH1, 2026-11-28)
 
+With an albedo each side's value is its light, luminance over the albedo's luminance (KB-LOOK-TV-POOLFAILS1): exact for
+Lambertian ground in linear light; on a graded frame the tone curve's slope across one stratum's albedo range (16 codes)
+is left in. Ground of black albedo shows no light and is left out. `shadowTint` still compares b* means, not divided by
+the albedo's colour.
+
 With an albedo, `bounce` and `shadowTint` compare only ground of like albedo, 16 levels per sRGB channel (16 codes); a
 surface lit or shaded alone is left out, and ground in no shared stratum makes the check report `missing`. Distance
 is not stratified, and a small shadow interior (54 pixels on the blowup) cannot resolve a floor of 0.0448 b*

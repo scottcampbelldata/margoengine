@@ -136,6 +136,9 @@ export interface GroundStratum {
     b: [number, number];
     Y2: [number, number];
     b2: [number, number];
+    A: [number, number];
+    A2: [number, number];
+    YA: [number, number];
 }
 
 export interface HdrFlipOptions extends FlipOptions {
