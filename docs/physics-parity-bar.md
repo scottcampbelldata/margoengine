@@ -505,6 +505,21 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
 - **Flocks (three.js `webgl_gpgpu_birds`, `webgpu_compute_birds`):** GPU boids with separation, alignment and cohesion;
   thousands of agents; a predator or pointer avoidance; drives instanced or animated glTF birds or fish.
 - **Today:** sound on CPU (`@margoengine/physics/schooling`). The GPU path landed 2026-11-27: `GPUFlock` in `@margoengine/vfx/flocking` flies 16,384 boids on WebGPU (the check; up to 262,144) with the three rules, a vision cone, predators or the pointer, attractors and obstacles, as one instanced draw of built-in or glTF birds or fish, with a quick start, a three.js note, `examples/gpu-flocking.html` and a debug view; on the WebGL2 layer its CPU twin steps it. Open: speed against the rival demo, measured in the speed phase.
+- **Eight points, 2026-11-29: 3 met, 5 open; not DONE.**
+  1. Open: the default is metric zones with no noise; `GPUFlock` steers by neighbours in grid order; the GPU flock and
+     the CPU school are two APIs, not two tiers behind one option.
+  2. Open: no check against measured flocks or schools (starling or fish nearest-neighbour distance, polarization,
+     density).
+  3. Open: `GPUFlock` obstacles are spheres and it draws with its own key light; member defaults have no source.
+  4. Open: `GPUFlock` reads no flow field or physics body; the LIFE-03 hand-off is tested with a stand-in controller.
+  5. Met: every `SchoolSolver` setting has an enforced range and a coded refusal, and each end of the range is stepped
+     (f00042ab08; "LIFE-04 extremes: ..." in `tests/coupling/schooling-extremes.test.js`); `GPUFlock` errors were coded
+     already.
+  6. Met: the Wasm SIMD kernel is checked at 10,000 and 100,000 members with its work counts, 176 and 196 distances a
+     member (679623a8c5; "LIFE-04 scale: ..." in `tests/coupling/schooling-scale.test.js`); `GPUFlock` covers 262,144.
+     The kernel is one thread, which docs/limits.md states.
+  7. Open: `SchoolSolver` has no seed or noise, and the reef scene is not wired.
+  8. Met: docs/limits.md, "Collective animal motion" and the `GPUFlock` row.
 
 Not in the 14, but rivals have them, so they meet parity under Part 3: crowds on a navmesh (Babylon), particles with
 forces (both), spatial audio (Babylon), N-body gravity (three.js protoplanet).
