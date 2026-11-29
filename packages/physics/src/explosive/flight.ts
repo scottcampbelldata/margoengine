@@ -79,13 +79,23 @@ export function bedNormal(bed: FlightBed, x: number, z: number): [number, number
  * the impact angle a to the surface, fitted on their 10 cm limestone blocks' twelve conditions and held on their 20 cm
  * blocks' twelve within the tests' own scatter. A rebound rising less than `rest` metres ends the flight.
  */
-export const BOUNCE = { k: 0.3893, s0: 0.115, c: 0.4789, d: 0.4803, rest: 0.01, soil: 0.15 } as const;
+export const BOUNCE = {
+  k: 0.3893,
+  s0: 0.115,
+  c: 0.4789,
+  d: 0.4803,
+  rest: 0.01,
+  soil: 0.315,
+  soilTangential: 0.712,
+} as const;
 
 /**
- * What the fragments land on: rock (Wang et al.'s rebound, above) or soil, whose normal coefficient is 0.15, the middle of
- * the 0.10 to 0.20 Jones et al. (2000) give for soft soil slopes (as G. Seo et al., "Evaluation of coefficients of
- * restitution for rockfall modeling", 20th ICSMGE, 2022, Table 2 and section 3.4, restate it with Peng's 0.10 to 0.12
- * for granular soil); its tangential coefficient is rock's.
+ * What the fragments land on: rock (Wang et al.'s rebound, above) or soil and loose debris, whose normal and tangential
+ * coefficients are BOUNCE.soil 0.315 and BOUNCE.soilTangential 0.712, the means M. E. Robotham, H. Wang and G. Walton
+ * measured on an uncovered limestone blast pile in an English quarry ("Assessment of risk from rockfall from active and
+ * abandoned quarry slopes", Trans. Instn Min. Metall. A 104, 1995, A25-A33; standard deviations 0.064 and 0.116), and
+ * held on T. J. Pfeiffer and T. D. Bowen's soft soil slopes (Bull. Assoc. Eng. Geol. 26(1), 1989, 135-146: 0.28 to 0.32
+ * and 0.80 to 0.83), both as Rocscience's coefficient of restitution table restates them.
  */
 export type LandingSurface = 'rock' | 'soil';
 
@@ -104,7 +114,7 @@ export function rebound(
   const sine = vn < 0 && speed > 0 ? -vn / speed : 0;
   const up = surface === 'soil' ? BOUNCE.soil * -vn : (BOUNCE.k * -vn) / (sine + BOUNCE.s0);
   if (!(up > Math.sqrt(2 * g * BOUNCE.rest))) return null;
-  const rt = BOUNCE.c + BOUNCE.d * sine;
+  const rt = surface === 'soil' ? BOUNCE.soilTangential : BOUNCE.c + BOUNCE.d * sine;
   let rx = (v[0] - vn * n[0]) * rt + up * n[0],
     ry = (v[1] - vn * n[1]) * rt + up * n[1],
     rz = (v[2] - vn * n[2]) * rt + up * n[2];
@@ -268,7 +278,7 @@ export function flyFragments(
         f[o + 3] = f[o + 4] = f[o + 5] = 0;
         f[o + 7] = LANDED;
       } else {
-        const rt = BOUNCE.c + BOUNCE.d * sine;
+        const rt = soil === 1 ? BOUNCE.soilTangential : BOUNCE.c + BOUNCE.d * sine;
         let rx = (nx - vn * normal[0]) * rt + up * normal[0],
           ry = (ny - vn * normal[1]) * rt + up * normal[1],
           rz = (nz - vn * normal[2]) * rt + up * normal[2];

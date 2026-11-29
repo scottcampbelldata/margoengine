@@ -375,8 +375,32 @@ test("rock's rebound: fitted on Wang et al.'s 10 cm blocks, the held-out 20 cm b
   assert.ok(
     Math.abs(back[1] / (10 * Math.sin(a)) - rn(40)) < 1e-12 && Math.abs(back[0] / (10 * Math.cos(a)) - rt(40)) < 1e-12,
   );
-  // On soil a rock barely comes back up (Rn 0.15), and a slow strike stops dead.
+  // On soil and loose debris the coefficients are constants, and a slow strike stops dead.
   const soil = rebound([10 * Math.cos(a), -10 * Math.sin(a), 0], [0, 1, 0], 'soil', 9.81);
   assert.ok(Math.abs(soil[1] / (10 * Math.sin(a)) - BOUNCE.soil) < 1e-12);
   assert.equal(rebound([0.1, -0.2, 0], [0, 1, 0], 'soil', 9.81), null);
+});
+
+test("soil and debris rebound: Robotham et al.'s blast pile sets it, Pfeiffer and Bowen's soft soil is held within its scatter", () => {
+  // Robotham, Wang and Walton 1995 (an uncovered limestone blast pile, a quarry in England): Rn 0.315 +/- 0.064, Rt 0.712
+  // +/- 0.116 (mean +/- standard deviation). Pfeiffer and Bowen 1989 (soft soil slopes with little vegetation): Rn 0.28 to
+  // 0.32, Rt 0.80 to 0.83. Both as Rocscience's coefficient of restitution table restates them.
+  const robotham = { rn: [0.315, 0.064], rt: [0.712, 0.116] };
+  assert.equal(BOUNCE.soil, robotham.rn[0]);
+  assert.equal(BOUNCE.soilTangential, robotham.rt[0]);
+  // Held out: each of Pfeiffer and Bowen's ranges, its middle within one of Robotham's standard deviations of the law and
+  // both its ends within two (the band of single measurements).
+  for (const [range, law, sd] of [
+    [[0.28, 0.32], BOUNCE.soil, robotham.rn[1]],
+    [[0.8, 0.83], BOUNCE.soilTangential, robotham.rt[1]],
+  ]) {
+    assert.ok(Math.abs((range[0] + range[1]) / 2 - law) < sd, `middle of ${range}`);
+    for (const v of range) assert.ok(Math.abs(v - law) < 2 * sd, `${v}`);
+  }
+  // The engine's rebound on soil gives them at any angle.
+  const a = (30 * Math.PI) / 180;
+  const back = rebound([12 * Math.cos(a), -12 * Math.sin(a), 0], [0, 1, 0], 'soil', 9.81);
+  assert.ok(
+    Math.abs(back[1] / (12 * Math.sin(a)) - 0.315) < 1e-12 && Math.abs(back[0] / (12 * Math.cos(a)) - 0.712) < 1e-12,
+  );
 });

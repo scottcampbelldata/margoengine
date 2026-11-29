@@ -24,7 +24,8 @@ export const BOUNCE: {
     readonly c: 0.4789;
     readonly d: 0.4803;
     readonly rest: 0.01;
-    readonly soil: 0.15;
+    readonly soil: 0.315;
+    readonly soilTangential: 0.712;
 };
 
 export interface BlastCounts {

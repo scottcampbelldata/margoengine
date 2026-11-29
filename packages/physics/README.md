@@ -9877,8 +9877,9 @@ low-speed coefficient and keeps the rise. Landing is swept: a fragment lands whe
 below the ground or the bed (`sweepBed`), so a fast fragment meets a ridge thinner than one step's travel. There it
 bounces (`rebound`, `BOUNCE`): on `landing: 'rock'` the normal part of its velocity comes back at Rn = k / (sin a + s0)
 and the tangential part at Rt = c + d sin a of the impact angle a, fitted on Wang et al.'s (2018) 10 cm limestone blocks
-and held on their 20 cm blocks within the tests' scatter; on `landing: 'soil'` (default) at Rn 0.15 (0.10 to 0.20 for
-soft soil, Jones et al. 2000). It bounces on, rolling down slopes as a run of small bounces, until a rebound would rise
+and held on their 20 cm blocks within the tests' scatter; on `landing: 'soil'` (default: soil and loose debris) at Rn
+0.315 and Rt 0.712, Robotham et al.'s (1995) quarry blast pile, held on Pfeiffer and Bowen's (1989) soft soil (the middle of
+each range within one standard deviation). It bounces on, rolling down slopes as a run of small bounces, until a rebound would rise
 under 1 cm, and rests there (state 2). Roth's ten shots, flown with drag and coming to rest on soil, stay within their
 scatter. A charge's `film` is art direction, not physics: `aim` and `spread` (default
 pi / 6) send its case fragments into a cone, and `speedScale` (default 1) scales their launch speed. The masses stay

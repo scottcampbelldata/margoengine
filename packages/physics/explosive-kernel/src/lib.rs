@@ -75,7 +75,8 @@ const BOUNCE_S0: f64 = 0.115;
 const BOUNCE_C: f64 = 0.4789;
 const BOUNCE_D: f64 = 0.4803;
 const BOUNCE_REST: f64 = 0.01;
-const BOUNCE_SOIL: f64 = 0.15;
+const BOUNCE_SOIL: f64 = 0.315;
+const BOUNCE_SOIL_T: f64 = 0.712;
 
 /// The bed's upward unit normal at (x, z) on the triangle `bed_height` samples there, flat beyond the grid (`bedNormal`).
 #[inline(never)]
@@ -311,7 +312,7 @@ pub unsafe extern "C" fn fly(
                     *f.add(5) = 0.0;
                     *f.add(7) = LANDED;
                 } else {
-                    let rt = BOUNCE_C + BOUNCE_D * sine;
+                    let rt = if soil == 1.0 { BOUNCE_SOIL_T } else { BOUNCE_C + BOUNCE_D * sine };
                     let mut rx = (nx - vn * ax) * rt + up * ax;
                     let mut ry = (ny - vn * ay) * rt + up * ay;
                     let mut rz = (nz - vn * az) * rt + up * az;
