@@ -662,8 +662,50 @@ export class StructureSolver implements Solver<StructureParams> {
         nb = rotate(qb, scale(f.normal, -1));
       covered.set(faceKey(f.b, nb), (covered.get(faceKey(f.b, nb)) ?? 0) + area);
     }
+    // Each element's box in the world (a turned one by its bounding cube), for the line of sight out of a face.
+    const boxes = params.elements.map((e) => {
+      const h =
+        e.rotation && (e.rotation[0] !== 0 || e.rotation[1] !== 0 || e.rotation[2] !== 0)
+          ? [hypot(...e.halfExtents), hypot(...e.halfExtents), hypot(...e.halfExtents)]
+          : e.halfExtents;
+      return [
+        e.position[0] - h[0]!,
+        e.position[1] - h[1]!,
+        e.position[2] - h[2]!,
+        e.position[0] + h[0]!,
+        e.position[1] + h[1]!,
+        e.position[2] + h[2]!,
+      ];
+    });
+    // A face is the envelope's only if the open air outside it reaches it: a ray from its centre along its normal meets
+    // no other element, and it does not look down at the ground. An inner face (a wall's inside, a ceiling, a joist's
+    // underside) is inside the building, where the blast does not load it (no leak of pressure through openings).
+    const outside = (i: number, centre: Vec3, normal: Vec3): boolean => {
+      if (params.ground !== undefined && normal[1] < -0.5) return false;
+      for (let j = 0; j < boxes.length; j++) {
+        if (j === i) continue;
+        const b = boxes[j]!;
+        let near = 1e-4,
+          far = Infinity;
+        for (let k = 0; k < 3 && near <= far; k++) {
+          const o = centre[k]!,
+            d = normal[k]!;
+          if (d === 0) {
+            if (o <= b[k]! || o >= b[k + 3]!) far = -1;
+          } else {
+            const t0 = (b[k]! - o) / d,
+              t1 = (b[k + 3]! - o) / d;
+            near = Math.max(near, Math.min(t0, t1));
+            far = Math.min(far, Math.max(t0, t1));
+          }
+        }
+        if (near <= far) return false;
+      }
+      return true;
+    };
     this.faceRows = [];
     params.elements.forEach((e, i) => {
+      const q = e.rotation ?? IDENTITY;
       for (let k = 0; k < 3; k++)
         for (const s of [-1, 1]) {
           const normal = [0, 0, 0] as [number, number, number];
@@ -672,9 +714,17 @@ export class StructureSolver implements Solver<StructureParams> {
             i2 = (k + 2) % 3,
             whole = 4 * e.halfExtents[i1]! * e.halfExtents[i2]!,
             open = whole - (covered.get(faceKey(i, normal)) ?? 0);
-          if (open > 1e-6 * whole)
-            this.faceRows.push({ element: i, local: scale(normal, e.halfExtents[k]!), normal, area: open });
+          if (!(open > 1e-6 * whole)) continue;
+          const local = scale(normal, e.halfExtents[k]!);
+          if (!outside(i, add(e.position, rotate(q, local)), rotate(q, normal))) continue;
+          this.faceRows.push({ element: i, local, normal, area: open });
         }
+    });
+    // An element with no face on the envelope (a joist, a floorboard, an inner course) still has a row, of no area: it says
+    // the element is the structure's, shielded, so a blast loads it through no face and not as a bare box either.
+    const faced = new Set(this.faceRows.map((r) => r.element));
+    params.elements.forEach((_, i) => {
+      if (!faced.has(i)) this.faceRows.push({ element: i, local: [0, 0, 0], normal: [0, 1, 0], area: 0 });
     });
   }
 

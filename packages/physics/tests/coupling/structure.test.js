@@ -7,7 +7,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Physics } from '../../dist/index.js';
 import { BlastSolver, ExplosionSolver, FACE_WORDS, facesField } from '../../dist/explosive.js';
-import { masonryWall, STRUCTURAL_MATERIALS, StructureSolver, STRUCTURE_FACE_WORDS } from '../../dist/structure.js';
+import {
+  brickHouse,
+  masonryWall,
+  STRUCTURAL_MATERIALS,
+  StructureSolver,
+  STRUCTURE_FACE_WORDS,
+} from '../../dist/structure.js';
 import { PhysicsWorld, RigidSolver } from '../../dist/world.js';
 import { seekEqualsContinuous } from './harness.js';
 
@@ -156,4 +162,52 @@ test("FIRE-04's blast loads the wall through the faces it publishes: close, it b
 
 test('the blasted wall seeks bit for bit', () => {
   seekEqualsContinuous(() => blasted(20, { num: 24, den: 1 }).world, { frames: 60, at: 30 });
+});
+
+/** A one-storey brick house 5 by 4 m on the ground, and a 20 t charge buried 20 m down `d` m off, loaded face by face. */
+function buriedNear(d) {
+  const physics = new Physics(null, { gravity: [0, -9.81, 0], fixedTimestep: 1 / 60 }),
+    structure = new StructureSolver('house'),
+    source = new ExplosionSolver('charge'),
+    blast = new BlastSolver(source.explosionsField, 'blast', { faces: structure.facesField }),
+    elements = brickHouse({ centre: [0, 0, 0], width: 5, depth: 4, storeys: 1, openings: false });
+  physics.addBody(null, {
+    type: 'fixed',
+    position: [0, -0.5, 0],
+    colliders: { shape: 'box', halfExtents: [40, 0.5, 40] },
+  });
+  const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity: [0, -9.81, 0] })
+    .add(source, { charges: [{ position: [-d, -20, 0], time: 1.2, mass: 20_000, depth: 20 }] })
+    .add(structure, { physics, elements, ground: 0, blastFrom: [-d, 0] })
+    .add(new RigidSolver(), { physics })
+    .add(blast, { physics })
+    .couple(['blast', 'rigid'], 'staggered');
+  return { structure, world, elements };
+}
+
+test("only the envelope's faces are published: no inner face, none looking down at the ground, so a buried charge does not lift the house", () => {
+  const { structure, world } = buriedNear(60),
+    faces = structure.faces();
+  // The room inside the walls: x and z within the inner faces, y below the wall top.
+  const inside = (c) => Math.abs(c[0]) < 2.5 - 0.225 - 1e-6 && Math.abs(c[2]) < 2 - 0.225 - 1e-6 && c[1] < 2.7;
+  let shielded = 0;
+  for (let k = 0; k < faces.length; k += STRUCTURE_FACE_WORDS) {
+    // A row of no area is a shielded element's: the structure's, loaded through no face.
+    if (faces[k + 7] === 0) {
+      shielded++;
+      continue;
+    }
+    const c = [faces[k + 1], faces[k + 2], faces[k + 3]],
+      n = [faces[k + 4], faces[k + 5], faces[k + 6]];
+    assert.ok(n[1] > -0.5, `face ${k / STRUCTURE_FACE_WORDS} looks down at the ground (${n})`);
+    // A wall's inner face points into the room: its centre a step along the normal lands inside it.
+    assert.ok(!inside([c[0] + 0.05 * n[0], c[1] + 0.05 * n[1], c[2] + 0.05 * n[2]]), `face at ${c} faces the room`);
+  }
+  // The roof's joists stand inside the house, on no face of its envelope: each still has its row.
+  assert.ok(shielded > 0, 'the shielded elements have rows of no area');
+  // The charge 20 m down and 60 m off sends its wave up at the house; the published faces push it away and down, never up.
+  const start = structure.bodies.map((b) => b.position[1]);
+  world.advance(180);
+  const rise = structure.bodies.reduce((s, b, i) => s + (b.position[1] - start[i]), 0) / start.length;
+  assert.ok(rise < 0.1, `the house rose ${rise} m on the mean`);
 });
