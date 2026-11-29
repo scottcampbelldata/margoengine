@@ -1531,8 +1531,12 @@ impl World {
             let (m, axes) = lock_rows(self.uu(JOINT_FLAGS, row));
             let doubles = self.doubles(row);
             let flags = self.uu(JOINT_FLAGS, row);
-            if flags & (JOINT_LIMIT * 63) != 0 {
-                // What each limit moves with the joint's own locks holding: the Schur complement of its locks in the block.
+            // The motors in the acceleration model (a driven joint's turn their own rows): their rates are per unit of what
+            // the axis moves with the locks holding.
+            let paced = if flags & JOINT_DRIVE != 0 { 0 } else { (flags / JOINT_MOTOR_ON) & !(flags / JOINT_MOTOR_FORCE) & 63 };
+            if flags & (JOINT_LIMIT * 63) != 0 || paced != 0 {
+                // What each limit or paced motor moves with the joint's own locks holding: the Schur complement of its locks
+                // in the block (a door's hinge turns the door about the hinge, not about its centre).
                 let mut k = [[0.0f64; 6]; 6];
                 for r in 0..m {
                     for s in 0..m {
@@ -1545,7 +1549,7 @@ impl World {
                 }
                 let own = invert(&mut k, m, &size);
                 for q in 0..6 {
-                    if flags & (JOINT_LIMIT << q) == 0 {
+                    if flags & (JOINT_LIMIT << q) == 0 && paced & (1 << q) == 0 {
                         continue;
                     }
                     let mut across = [0.0f64; 6];
@@ -2319,7 +2323,13 @@ impl World {
         if !(give > 0.0) {
             return;
         }
-        let scale = if force { 1.0 } else { 1.0 / give };
+        // The acceleration model's rates are per unit of what the axis moves with the joint's locks holding (refresh_paths).
+        let scale = if force || self.uu(JOINT_FLAGS, row) & JOINT_DRIVE != 0 {
+            1.0
+        } else {
+            let ease = unsafe { *self.doubles(row).add(EASE + k) } as f32;
+            1.0 / if ease > 0.0 { ease } else { give }
+        };
         let (stiffness, damping) = (self.s(JOINT_STIFFNESS_0 + k, row) * scale, self.s(JOINT_DAMPING_0 + k, row) * scale);
         let softness = h * (damping + h * stiffness);
         if !(softness > 0.0) {
