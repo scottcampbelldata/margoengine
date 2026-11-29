@@ -538,6 +538,28 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   `facing` (`shared/shadow-source.js` `receiverNormal`); scatter's `lightSide` takes either form.
 - **Regression test:** `packages/shadows/test/back-face-browser.mjs` (both frames match, 0 differing pixels, on WebGPU
   and with `--compat`).
+### Fixed 2026-11-29: every voxel pipeline failed in Firefox, a constant `let` read by component under an override (KB-FF-CONSTLET1, voxel and the WGSL guard; found by KB5076)
+
+- **Repro:** native Firefox 161.0 (BiDi route), `shadows/test:gpu:light-function`, `:vsm` and `:virtual-custom` failed
+  "voxels under shadows has no light to take away", and the page logged `GPUPipelineError: Pipeline constant error in
+  ShaderStages { FRAGMENT } shader: Function [6] 'direct_light' is invalid` for every voxel beauty pipeline (quads and
+  bevel triangles, all four MODEs). Chromium, Edge and the WebGL2 layer build them.
+- **Cause:** voxel's `direct_light` bound `let dielectricF0=vec3f(0.04)` and the shared BRDF (shared/light-terms.js
+  `clusterBrdf`) reads `dielectricF0.r`. Firefox's WGSL front end (naga) fails a function where a `let` holds a constant
+  composite and is read by one component, member or literal index, once the stage's overrides are applied (MODE is
+  one). Measured in Firefox 161.0 with single-statement shaders: `x.r`, `x.x`, `x[0]`, vec2f, nested vectors, arrays at
+  a literal index, struct members, negated or scaled constants and override-built values fail; `const`, an inline
+  `vec3f(0.04).r`, `let x=K` for a module const, `vec4f(0)`, a swizzle of two or more components and a dynamic index
+  (`p[i]`) build; the same shader with no override applied builds. The spec allows all of them, so this is a Firefox
+  limit; no public report of it was found.
+- **Fix:** voxel writes `const dielectricF0=vec3f(0.04);const dielectricF90=1.0;` (the same values). The rule is a
+  gate in two layers: the WGSL guard every browser check installs (scripts/support/wgsl-guard.js `wgslConstLetReads`)
+  reports such a read in any module with an `override` as a `[wgsl] error`, and check:wgsl runs it on every shader
+  builder output. On landing a scan of every package source found no other case; the real voxel modules built in
+  Firefox before and after the fix matched the check (12 pipelines failing before, all building after).
+- **Regression:** tests/wgsl-const-let.test.js (the measured cases both ways, and the guard reporting a planted module);
+  packages/voxel/tests/render.test.js "no voxel shader holds a constant composite in a let read by component" (fails
+  before the fix on `dielectricF0`).
 ### Fixed 2026-11-29: gzip NRRD volumes failed to read in Firefox, and every FBX load raised a page error there (KB-FF-GZIP1, loaders and shared; found by KB5076)
 
 - **Seen:** the native Firefox 161.0 package run (KB5076): `sciviz test:browser`, `:2`, `:export-vector`, `:fallback`

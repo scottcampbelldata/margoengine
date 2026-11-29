@@ -141,7 +141,8 @@ const SUN = 'fn voxelSun(p:vec3f,sky:f32)->f32 {return sky*sky;}',
 // direct term. `f.glow` is the block light colour, `f.time` the clock (voxelClock), `f.waves` the ripple phases, `f.ambient.w` the daylight. MODE: 0 opaque, 1 cutout (alpha
 // test), 2 cutout (alpha to coverage), 3 translucent (premultiplied).
 // direct_light: GGX D (Walter et al. 2007, eq. 33), height-correlated Smith G2 (Heitz 2014, eq. 99), Schlick 1994 Fresnel, F0 0.04 from
-// glTF 2.0 Appendix B. ambient: Margo design (the gltf/pbr hemisphere ground tint and f0*0.5 specular share).
+// glTF 2.0 Appendix B. dielectricF0 and dielectricF90 are `const`: Firefox fails a pipeline with overrides (MODE) when a
+// `let` holds a constant vector read by component, as the shared BRDF reads dielectricF0.r (KB-FF-CONSTLET1). ambient: Margo design (the gltf/pbr hemisphere ground tint and f0*0.5 specular share).
 const LIT = /* wgsl */ `${displayShader}
 struct Frame {camera:mat4x4f,inverse:mat4x4f,eye:vec4f,light:vec4f,radiance:vec4f,ambient:vec4f,glow:vec4f,viewport:vec4f,settings:vec4f,time:vec4f,waves:vec4f,shift:vec4f}
 @group(0) @binding(0) var<uniform> f:Frame;
@@ -155,7 +156,7 @@ fn direct_light(s:Surface,v:vec3f,l:vec3f)->vec3f {
  let nl=clamp(dot(s.n,l),0.0,1.0);let nv=clamp(dot(s.n,v),0.0001,1.0);let nh=clamp(dot(s.n,h),0.0,1.0);let vh=clamp(dot(v,h),0.0,1.0);
  let a=s.roughness*s.roughness;let a2=a*a;let d=${/* @__PURE__ */ ggxDOf('s.n', 'h')};
  let g=${smithGCorrelatedFloat};
- let base=s.base.rgb;let metal=s.metal;let dielectricF0=vec3f(0.04);let dielectricF90=1.0;let f0=mix(dielectricF0,base,metal);let fresnel=f0+(1.0-f0)*pow(1.0-vh,5.0);
+ let base=s.base.rgb;let metal=s.metal;const dielectricF0=vec3f(0.04);const dielectricF90=1.0;let f0=mix(dielectricF0,base,metal);let fresnel=f0+(1.0-f0)*pow(1.0-vh,5.0);
  return ${clusterBrdf}*nl*f.radiance.rgb*f.light.w;
 }
 `;

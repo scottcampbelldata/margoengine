@@ -9,6 +9,7 @@ import { blockMaterials, decodeQuad, meshChunk, meshInput, quadCenters, sortQuad
 import { voxelBevel } from '../dist/bevel.js';
 import { voxelLightmap } from '../dist/lightmap.js';
 import { BlockTextures, VoxelRenderer } from '../dist/render.js';
+import { wgslConstLetReads } from '../../../scripts/support/wgsl-guard.js';
 import { NodeWebWorker } from './worker-support.js';
 
 globalThis.Worker = NodeWebWorker;
@@ -40,6 +41,7 @@ function fakeDevice() {
     textureWrites: [],
     bundles: [],
     groups: [],
+    modules: [],
     createBuffer({ size, usage }) {
       const data = new ArrayBuffer(size),
         b = {
@@ -65,7 +67,7 @@ function fakeDevice() {
       return t;
     },
     createSampler: (d) => ({ ...d }),
-    createShaderModule: (d) => d,
+    createShaderModule: (d) => (device.modules.push(d), d),
     createRenderPipeline: (d) => ({ ...d, getBindGroupLayout: () => ({}) }),
     createRenderPipelineAsync: async (d) => ({ ...d, getBindGroupLayout: () => ({}) }),
     createBindGroup: (d) => (device.groups.push(d), d),
@@ -218,6 +220,27 @@ const replace = (world, cx, cy, cz, chunk) => {
   world.removeChunk(cx, cy, cz);
   world.addChunk(cx, cy, cz, chunk);
 };
+
+// KB-FF-CONSTLET1: Firefox 161 fails a pipeline whose module declares an override (voxel's MODE and EDGE) when a
+// `let` holds a constant composite read by component. direct_light wrote `let dielectricF0=vec3f(0.04)` and the shared
+// BRDF reads `dielectricF0.r`, so every voxel beauty pipeline failed there (shadows light-function, vsm, virtual-custom).
+test('no voxel shader holds a constant composite in a let read by component (Firefox fails the pipeline)', async () => {
+  for (const options of [{}, { bevel: voxelBevel(0.15) }]) {
+    const { world, renderer, frame, device, STONE, GLASS, LEAVES } = setup(options);
+    try {
+      world.setBlocks([1, 1, 1, STONE, 3, 1, 1, GLASS, 5, 1, 1, LEAVES]);
+      await settle(frame, () => device.bundles.length > 0, 'voxel pipelines');
+      const codes = [...new Set(device.modules.map((m) => m.code))];
+      assert.ok(
+        codes.some((c) => c.includes('fn direct_light')),
+        'the beauty shader was created',
+      );
+      for (const code of codes) assert.deepEqual(wgslConstLetReads(code), [], code.slice(0, 80));
+    } finally {
+      renderer.dispose();
+    }
+  }
+});
 
 test('pages: first fit, freed holes reused, in-place remesh, data and page table as meshed', async () => {
   const { world, renderer, frame, device, STONE } = setup();

@@ -128,7 +128,60 @@ export function wgslGuard(probe) {
     }
     return gaps;
   };
+  // `let` names bound to a constant composite and read by component, in a module that declares an `override`
+  // (KB-FF-CONSTLET1). WGSL allows it, and Chromium and the WebGL2 layer build it, but Firefox 161's front end (naga)
+  // fails the pipeline at creation ("Pipeline constant error ... Function [n] 'f' is invalid") once overrides are
+  // applied to the stage: `let x=vec3f(0.04); x.r` fails, and so do vec2f, nested vectors, arrays read at a literal
+  // index (`p[1]`), struct members, negated or scaled constants and values built from overrides; `const x=vec3f(0.04)`,
+  // an inline `vec3f(0.04).r`, `let x=K` for a module const, a swizzle of two or more components (`x.rgb`), a dynamic
+  // index (`p[i]`, the fullscreen-triangle shape) and any runtime value all build (measured in native Firefox 161.0,
+  // 2026-11-29). So the read flagged is a single component, a member or a literal index. voxel's
+  // `direct_light` wrote `let dielectricF0=vec3f(0.04)` for the shared BRDF, which reads `dielectricF0.r`, and every
+  // voxel pipeline (MODE is an override) failed in Firefox. Constant here means: only number literals, type
+  // constructors, the module's struct and override names and the builtins below; a bare identifier (a module const)
+  // is not flagged. Returns [{ name, line }].
+  const constLetReads = (code) => {
+    const text = code.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' ')).replace(/\/\/[^\n]*/g, '');
+    if (!/\boverride\s+[A-Za-z_]/.test(text)) return [];
+    const allowed = new Set([
+      ...[...text.matchAll(/\boverride\s+([A-Za-z_]\w*)/g)].map((m) => m[1]),
+      ...[...text.matchAll(/\bstruct\s+([A-Za-z_]\w*)/g)].map((m) => m[1]),
+      ...'f32 f16 i32 u32 bool true false array vec2 vec3 vec4 abs acos asin atan atan2 ceil clamp cos cosh cross degrees determinant distance dot exp exp2 floor fract inverseSqrt length log log2 max min mix normalize pow radians reflect round saturate sign sin sinh smoothstep sqrt step tan tanh transpose trunc'.split(
+        ' ',
+      ),
+    ]);
+    const typed = /^(vec[234][fhiu]?|mat[234]x[234][fh]?|mat[234]x[234])$/,
+      number = /(?<![\w.])(?:0[xX][\da-fA-F]+[iuh]?|(?:\d+\.\d*|\.\d+|\d+)(?:[eE][-+]?\d+)?[fhiu]?)/g,
+      reads = [];
+    for (const m of text.matchAll(/\blet\s+([A-Za-z_]\w*)\s*(?::[^=;]+)?=/g)) {
+      let end = m.index + m[0].length;
+      for (let depth = 0; end < text.length; end++) {
+        const c = text[end];
+        if (c === '(' || c === '[') depth++;
+        else if (c === ')' || c === ']') depth--;
+        else if ((c === ';' || c === '}') && depth <= 0) break;
+      }
+      const init = text
+          .slice(m.index + m[0].length, end)
+          .replace(number, ' 0 ')
+          .trim(),
+        names = init.match(/[A-Za-z_]\w*/g) ?? [];
+      // A bare name (a module const) builds, and so does a zero value (`vec4f(0)`, `vec3f()`: `let l=vec4f(0)` read
+      // as `l.a` builds in Firefox, while `vec3f(0,0,0)` written out fails).
+      if (/^[A-Za-z_]\w*$/.test(init) || !names.length) continue;
+      if (/^\s*\w+(?:<\w+>)?\(\s*(?:0(?:\.0*)?[fhiu]?)?\s*\)\s*$/.test(text.slice(m.index + m[0].length, end)))
+        continue;
+      if (!names.every((n) => allowed.has(n) || typed.test(n))) continue;
+      const next = text.slice(end).search(/\n\s*(?:@[^\n]*\s)?fn\s/),
+        scope = text.slice(end, next < 0 ? text.length : end + next);
+      const single = `\\.\\s*(?![xyzw]{2,4}\\b|[rgba]{2,4}\\b)[A-Za-z_]\\w*|\\[\\s*\\d+[iu]?\\s*\\]`;
+      if (new RegExp(`(?<![\\w.])${m[1]}\\s*(?:${single})`).test(scope))
+        reads.push({ name: m[1], line: text.slice(0, m.index).split('\n').length });
+    }
+    return reads;
+  };
   if (probe === 'returnGaps') return returnGaps;
+  if (probe === 'constLetReads') return constLetReads;
   if (typeof GPUDevice === 'undefined' || GPUDevice.prototype.createShaderModule.margoWgslGuard) return;
   const create = GPUDevice.prototype.createShaderModule,
     seen = new Set(),
@@ -169,6 +222,10 @@ export function wgslGuard(probe) {
           console.error(
             `[wgsl] error ${descriptor.label ?? key} ${m.lineNum}:${m.linePos} ${m.message} | ${(lines[m.lineNum - 1] ?? '').trim().slice(0, 160)}`,
           );
+        for (const read of constLetReads(code))
+          console.error(
+            `[wgsl] error ${descriptor.label ?? key} ${read.line}:1 let '${read.name}' holds a constant composite read by component in a module with overrides; Firefox fails the pipeline, write it as const (KB-FF-CONSTLET1) | ${(lines[read.line - 1] ?? '').trim().slice(0, 160)}`,
+          );
         for (const gap of returnGaps(code))
           console.error(
             `[wgsl] error ${descriptor.label ?? key} ${gap.line}:1 function '${gap.name}' returns a value but does not end in a return on every path; Firefox rejects it (KB-FF1b) | ${(lines[gap.line - 1] ?? '').trim().slice(0, 160)}`,
@@ -188,6 +245,13 @@ export function wgslGuard(probe) {
  * @type {(code: string) => { name: string, line: number }[]}
  */
 export const wgslReturnGaps = wgslGuard('returnGaps');
+
+/**
+ * The `let` names in `code` bound to a constant composite and read by component, in a module with an `override`,
+ * which Firefox fails at pipeline creation (KB-FF-CONSTLET1): [{ name, line }]. The guard runs it on every module.
+ * @type {(code: string) => { name: string, line: number }[]}
+ */
+export const wgslConstLetReads = wgslGuard('constLetReads');
 
 /** How long `settleWgslReports` waits for a page's compilation reports before it throws. */
 export const WGSL_SETTLE_MS = 30_000;
