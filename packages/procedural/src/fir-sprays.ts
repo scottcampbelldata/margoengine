@@ -41,14 +41,17 @@ interface Bough {
  * [width, length] factors of the sprays each ring keeps, so its foliage area stays near the near ring's (area-preserving
  * foliage simplification: Remolar, Chover, Belmonte, Ribelles and Rebollo 2002, "Geometric simplification of foliage",
  * Eurographics short papers; Zhang, Blaise and Jaeger 2006, "Multiresolution plant models with complex organs", ACM
- * GRAPHITE). Near ring: main spray 0.62 r^2 and two side arms of 0.245 r^2, 1.11 r^2 a bough. Middle ring: one arm,
- * 0.865 r^2; 1.17 x 1.1 brings it to 1.11. Far ring: every other row under the tip and an arm on every other bough,
+ * GRAPHITE). Near ring: main spray 0.62 r^2 and two side arms of 0.245 r^2, 1.11 r^2 a bough. Middle ring: the same
+ * three sprays, each one plane instead of three, so it keeps the area unscaled. It once kept one arm and grew the
+ * main spray 1.17 x 1.1 to the same area, but the arms are the rolled cards a side camera sees: seen level, textured,
+ * the crown covered 0.93 of the near ring's pixels at 200 pixels tall and 0.74 at 80 (KB-PROCEDURAL-FIRMIDDLE1).
+ * Far ring: every other row under the tip and an arm on every other bough,
  * 0.74 r^2 a kept row for two rows of the near ring, 2.22 r^2; 2.3 x 1.3 brings it to 2.21. Alpha mips keep their
  * coverage at the cut (scatter maps, Castano 2010), so the area is what the crown covers from afar.
  */
 const SPRAY_GROWTH: readonly (readonly [number, number])[] = [
   [1, 1],
-  [1.17, 1.1],
+  [1, 1],
   [2.3, 1.3],
 ];
 const defaultRegions: readonly FirSprayRegion[] = /* @__PURE__ */ Object.freeze([[0, 0, 1, 1]] as const);
@@ -188,7 +191,8 @@ function canopy(
       );
       if (ring === 2 && i % 2) continue;
       for (const side of [-1, 1]) {
-        if (ring > 0 && side !== ((row + i) % 2 ? 1 : -1)) continue;
+        // The far ring keeps one arm a bough; the middle ring keeps both (KB-PROCEDURAL-FIRMIDDLE1).
+        if (ring > 1 && side !== ((row + i) % 2 ? 1 : -1)) continue;
         const arm = b.radial * (side < 0 ? 0.48 : 0.57);
         spray(
           arm * fx,
@@ -212,8 +216,8 @@ function canopy(
 /**
  * Near, middle and far foliage meshes from one seeded set of fir whorls. Pair them with a stem mesh and an alpha-cutout
  * spray atlas. The rings use the same heights and main branch directions. The first two draw all whorls, and the far
- * ring keeps alternating lower whorls and the full crown tip. The sprays the middle and far rings keep are wider and
- * longer, so each ring covers about the foliage area of the near one and a far crown stays dense rather than thinning
+ * ring keeps alternating lower whorls and the full crown tip. The middle ring keeps every spray as one plane; the
+ * far ring's sprays are wider and longer, so each ring covers about the foliage area of the near one and a far crown stays dense rather than thinning
  * to a bare stem. Each spray has one winding, its front toward its normals: draw them double sided.
  *
  * @example

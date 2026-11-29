@@ -339,6 +339,26 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Open weak spot:** a tangential card has no outward side, so about half the cross bands still show a flipped normal
   from any one camera, now on both sides alike.
 
+### Fixed 2026-11-29: the middle fir ring showed a level camera less foliage than the near ring (KB-PROCEDURAL-FIRMIDDLE1, procedural)
+
+- **Seen:** lane C's Above the Treeline stills (trees, treeline): firs see-through and skeletal, ground showing through
+  the crowns, logged against the middle ring.
+- **Measured** (lane script: `generateFirSprayLevels` with the film's atlas, rasterised side on with the fir needle
+  map's alpha at a 0.36 cut, coverage-kept mips): seen level the middle ring covered 0.93 of the near ring's pixels at
+  200 pixels tall and 0.74 at 80; from 30 degrees above, 1.0. Its side-on area (card area times the horizontal part of
+  the normal) was 0.856 to 0.875 of the near ring's at an equal total area.
+- **Cause:** the middle ring kept one side arm a bough and widened the main spray to keep the near ring's total area,
+  but the main spray lies near flat and the side arms are the rolled cards a side camera sees. Area was kept, side-on
+  coverage was not.
+- **Fix:** the middle ring keeps the main spray and both arms, each one plane (1,212 triangles against 808, the near
+  ring's 3,636), unscaled. Level coverage is now 0.99 of the near ring's at 200 pixels and 0.97 at 80, side-on area 0.965.
+- **Frames:** the film's stills barely change (0.2 percent of the trees still's pixels): by the shot's LOD (middle ring
+  39 to 141 m) and lens (fov 37 to 44 degrees) the see-through firs in those crops stand 35 to 70 pixels tall, 360 to
+  720 m out, so they are far-ring trees (library far LOD plus fir-sprays ring 2, lane C's far ring). The same raster
+  gives the far ring 0.63 of the near ring's coverage at 40 pixels tall seen level, 0.65 from 15 degrees above.
+- **Regression test:** `packages/procedural/test/fir-sprays.test.js` ("the middle fir ring shows a level camera the
+  near ring's side-on foliage area").
+
 ### Fixed 2026-11-29: tree foliage seen from the side away from the sun drew near black (KB-SCATTER-LEAFLIGHT1, scatter)
 
 - **Seen:** Above the Treeline meadow stills: the subalpine firs' undersides near black, crowns merging into one dark

@@ -22,12 +22,12 @@ test('fir spruce sprays preserve seeded boughs and their atlas regions through t
       assert.ok(Math.abs(Math.hypot(mesh.normals[i], mesh.normals[i + 1], mesh.normals[i + 2]) - 1) < 1e-6);
   }
   // All levels start with the first primary bough: the same root and direction, its reach grown by the ring's length
-  // factor (1.1 middle, 1.3 far) so the ring keeps the near ring's foliage area.
+  // factor (1 middle, 1.3 far) so the ring keeps the near ring's foliage area.
   const mid = (p, i) => [0, 1, 2].map((k) => (p[i + k] + p[i + 3 + k]) / 2);
   const root = mid(near.positions, 0),
     reach = mid(near.positions, 18).map((v, k) => v - root[k]);
   for (const [mesh, long] of [
-    [middle, 1.1],
+    [middle, 1],
     [far, 1.3],
   ]) {
     mid(mesh.positions, 0).forEach((v, k) => assert.ok(Math.abs(v - root[k]) < 1e-5, 'same root'));
@@ -113,4 +113,38 @@ test('crownNormals turns foliage normals to the crown cone and moves nothing els
   }
   for (const crownNormals of [-0.1, 1.1, Number.NaN, Number.POSITIVE_INFINITY, '1'])
     assert.throws(() => generateFirSprayLevels({ crownNormals }), RangeError);
+});
+// KB-PROCEDURAL-FIRMIDDLE1: the middle ring kept one side arm a bough and grew the main spray to the near ring's area,
+// but the main spray lies near flat and the arms are the rolled cards a side camera sees, so seen level the middle ring
+// was thinner than the near one. Its side-on area (each card's area times the horizontal part of its normal,
+// the mean over a turn of a level camera's projected area up to 2 / pi) measured 0.856 to 0.875 of the near ring's; with
+// every spray kept as one plane it is 0.965, and textured with the fir atlas seen level it covers 0.99 of the near
+// ring's pixels at 200 pixels tall and 0.97 at 80 (0.93 and 0.74 before).
+test("the middle fir ring shows a level camera the near ring's side-on foliage area", () => {
+  const measure = ({ positions: p, indices: ix }) => {
+    let side = 0,
+      all = 0;
+    for (let t = 0; t < ix.length; t += 3) {
+      const a = ix[t] * 3,
+        b = ix[t + 1] * 3,
+        c = ix[t + 2] * 3,
+        ux = p[b] - p[a],
+        uy = p[b + 1] - p[a + 1],
+        uz = p[b + 2] - p[a + 2],
+        vx = p[c] - p[a],
+        vy = p[c + 1] - p[a + 1],
+        vz = p[c + 2] - p[a + 2],
+        nx = uy * vz - uz * vy,
+        ny = uz * vx - ux * vz,
+        nz = ux * vy - uy * vx;
+      side += Math.hypot(nx, nz) / 2;
+      all += Math.hypot(nx, ny, nz) / 2;
+    }
+    return { side, all };
+  };
+  for (const options of [{}, { crownBase: 1.1 }, { height: 9, crownBase: 2.1, radius: 1.72, seed: 7 }]) {
+    const [near, middle] = generateFirSprayLevels(options).map(measure);
+    assert.ok(middle.side / near.side > 0.93, `middle side-on area ${(middle.side / near.side).toFixed(3)} of near`);
+    assert.ok(Math.abs(middle.all / near.all - 1) < 0.03, `middle area ${(middle.all / near.all).toFixed(3)} of near`);
+  }
 });

@@ -1570,8 +1570,10 @@ pine; Siberian, Dahurian and tamarack larch for western larch; balsam and Siberi
 
 `@margoengine/procedural/fir-sprays` builds near, middle and far foliage meshes around a fir's stem. Give the generator
 normalized rectangles from a needle-spray atlas and use that atlas as a masked material. UVs run from the stem at the
-bottom to the tip at the top of each rectangle. The rings share whorl heights and main branch directions. A denser near
-mesh adds side sprays and curved sections. The far ring thins the lower whorls and keeps the crown tip.
+bottom to the tip at the top of each rectangle. The rings share whorl heights and main branch directions. The near
+mesh bends each spray in three sections; the middle ring keeps every spray and side arm as one flat plane, so a level
+camera sees as much foliage as on the near ring (KB-PROCEDURAL-FIRMIDDLE1). The far ring thins the lower whorls, keeps
+the crown tip and widens the sprays it keeps.
 
 ```ts
 import { generateFirSprayLevels } from '@margoengine/procedural/fir-sprays';
