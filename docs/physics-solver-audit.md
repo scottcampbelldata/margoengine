@@ -3562,6 +3562,32 @@ Judged by the pass rules of c4d41ab80.
 1. **KVLCC2's forward bank force is less accurate than the best published model.** On the held-out KVLCC2 (Van Hoydonck et al. 2019), the model's R² for Y_F is 0.25, where Vantorre et al.'s regression scores 0.70. The pass rule asks for at least the best published model's accuracy, so recording this miss in `docs/limits.md` does not pass it. Bring Y_F to at least the regression's score on these points, for example by taking the forward force's depth and speed dependence from the regression where it predicts better. The slight repulsion at h/T 1.1, where a slight attraction was measured, belongs to the same fix.
 2. **The R² thresholds sit just under the values reached** (0.55, 0.75, 0.2 and 0.4 against 0.59, 0.79, 0.25 and 0.46). Make each test the comparison the rule names: R² at least the regression's on the same points, per force and per hull. Or derive the threshold from the measurements' stated 5–10% accuracy (FHR; Duffy 2008).
 
+## Pass 12, 2026-11-28 (`main` at 9bdcf5fa5)
+
+### FIRE-05 explosive source and fragments, fourth check (`@margoengine/physics/explosive`, commits 8ddc7bf54, 829659ece, cd2b50b39 and 9bdcf5fa5), owner Claude: REOPENED on one item
+
+Judged by the pass rules of c4d41ab80.
+
+**Checked.** Every `tests/explosive*.test.js` and `tests/coupling/explosive*.test.js` file: 75 tests, 75 pass (on the physics package built from 9bdcf5fa5).
+
+**Pass 10 items, all done.**
+- **Seismic.** `seismographShare` predicts what Sanchidrián et al.'s (2007) surface seismographs measure.
+  - The factor of 8 comes from their eq 23 and the free surface, derived rather than fitted.
+  - With Rodean's 1% and nothing fitted, it predicts their confined shot at 8.0% against the measured 8.6% ± 0.48.
+  - The bench factor is fitted on the eight El Alto blasts, and the two Eibenstein blasts, held out, lie within two standard errors.
+- **Ejecta.**
+  - Speeds follow Housen and Holsapple's (2011) point-source law, with the published μ.
+  - The blanket laid by a Sonder-sized charge falls as r^−3.1, inside Sonder et al.'s measured r^−3.4 ± 0.35 over six directions.
+  - The default size is Kuz-Ram's median, with the rock factor rated from Stagg's own description of his dolomite. It predicts his 18 muckpiles' medians with nothing fitted, at both ends of the dynamite's published strength range, within two standard errors of the shots' spread.
+- **Axial fragment length.** The length is lognormal, fitted on 17 expanding tubes and held on 17 more (Nieto-Fuentes et al., *J. Mech. Phys. Solids* 2023). The held-out masses follow the product law. The data file `tests/data/nieto-fuentes-2023-tubes.json` is cited in `THIRD-PARTY-NOTICES.md`, and no third-party code is involved.
+
+The gun's blowdown momentum ("not validated against a measured after-effect" in `docs/limits.md`) is not asked for here. Under the standing rule, no weapons-effectiveness or gun-performance data is required of any solver.
+
+**Fails** the rule against stand-ins. This item is new in this pass; it was not on earlier lists.
+
+**To do before it can be VERIFIED:**
+1. **Fragments and rock stop dead where they land or hit.** `docs/limits.md` says a fragment that lands stops where its step's path meets the ground, and "a hit fragment stops and embeds (no ricochet, no perforation and exit)". Thrown rock in a blast bounces and rolls; flyrock ranges and the spread of a debris field include it. Give landing and hits a bounce and roll from measured restitution and friction, or hand landed rock to EARTH-04's rubble solver, which is on `main`. Check it against civil rockfall measurements: normal and tangential restitution of rock on rock and on soil, for example Asteriou, Saroglou and Tsiambaos (2012) or Chau et al. (2002). Bound it by their scatter.
+
 ## Catalog gaps found
 
 - **Soft bodies cut or torn into separate bodies.** SOFT-06 (landed in `a82ff99eb`) does not cover this. What exists:
