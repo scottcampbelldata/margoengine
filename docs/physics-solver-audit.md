@@ -2154,6 +2154,14 @@ The two renderers agree with each other and replay exactly; the shortfall is the
 6. Bring the drawn whitewater to the look above: crest-aligned rollers, lacy aging residual foam, subsurface bubble
    glow, crest spray, no visible grid cells; judge it on real film frames on both renderers.
 
+**Evidence for the reopened items**
+
+1. `148a80a1da`, `packages/physics/tests/sea13-hiwings-coverage.test.js` and
+   `packages/physics/tests/coupling/sea13-wind-coverage.test.js`. Default Hwang–Sletten gives 2.289 percentage
+   points RMSE on 14 independent camera-and-buoy hours versus 2.753 for Leckler. The coupled test checks the
+   shallow and opposing-sea fallback, unchanged active crests, sampling above the configured water level,
+   and exact restart of the accepted estimate.
+
 ### SEA-04 Local dispersive free surface (`physics/sea`, commits 33ab69766, 10d649b5c, 4ec0717e8), owner Codex: REOPENED
 
 **Checked.** Commits for the row: 33ab69766 (WakeSolver), 10d649b5c (Water draws the wake), 4ec0717e8 (liquid box takes the wake's waves). No SEA-04 commit since the audit touches `packages/physics/src/sea/wake.ts` or `tests/sea-wake.test.js` (the last change to either is 4ec0717e8, before the audit). Read `src/sea/wake.ts` (563 lines) and `tests/sea-wake.test.js` (277 lines). Ran under run-with-timeout: `node --test packages/physics/tests/sea-wake.test.js packages/physics/tests/coupling/wake.test.js`, 14 tests, 14 pass, 0 fail. Ran `packages/water/test/wake-agreement.browser.mjs` (WebGPU on Metal): passed, drawn wake within 0.042% of the solver; the `--compat` run was not done. `wake.ts` contains no wall, quay, obstacle, reflection, current or capillary code.

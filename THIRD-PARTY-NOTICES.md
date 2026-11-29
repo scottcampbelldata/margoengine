@@ -1091,3 +1091,14 @@ repository, only the two numbers.
 - **Taken:** the corner layout and the measured mean peak overpressure, impulse and arrival at gauges B1 to B3 for the
   field and both lab scales, and the arrivals of gauge A's two peaks, as numbers in
   `packages/physics/tests/explosive-shield.test.js`. Data only; no code, no figure.
+
+## Independent bubble-rise observations (SEA-13)
+
+`packages/physics/tests/fixtures/sea13-immobile-bubble-rise.csv` records distinct visible marker centres digitized
+from the top two panels of Figure 2 in Pavlína Basařová, Yuliya Kryvel and Jakub Crha, *Bubble Rise Velocity and Surface
+Mobility in Aqueous Solutions of Sodium Dodecyl Sulphate and n-Propanol*, Minerals 9(12), 743 (2019), CC BY 4.0.
+The observations are of air bubbles in stationary aqueous liquids with immobilized interfaces. Their two solutions
+contained 0.5 mmol/L SDS and propanol at mole fractions of 0.001 and 0.01. The supporting physical inputs are the
+viscosities and densities at 24 °C from Table 1. The velocity observations were used only for comparison. Overlapping
+markers cannot be counted as separate observations. No image, author code or fitted data are included.
+[Article and figure](https://doi.org/10.3390/min9120743).

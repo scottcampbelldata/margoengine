@@ -16424,9 +16424,12 @@ order.
 
 Written from papers and a thesis read as text (no code, no companion repositories):
 
-- S. A. Thorpe (1982) and R. F. Keeling (1993), as L. Deike and W. K. Melville, "Gas transfer by breaking waves",
-  Geophys. Res. Lett. 45, 10482-10492, 2018, https://doi.org/10.1029/2018GL078758, print it: the rise of a bubble
-  whose surface is rigid with surfactants (the check: their formula's values).
+- Richard Turton and Octave Levenspiel, "A Short Note on the Drag Correlation for Spheres" (1986), gives the drag
+  balance for the surfactant-immobilized interface. Pavlína Basařová, Yuliya Kryvel and Jakub Crha, "Bubble Rise
+  Velocity and Surface Mobility in Aqueous Solutions of Sodium Dodecyl Sulphate and n-Propanol" (2019), Fig. 2 and
+  Eq. 6, compare that published law against independently imaged air bubbles. The test includes eleven distinct
+  marker centres from those two measured series and assumes stationary liquid with the reported viscosity.
+  [Drag correlation](https://doi.org/10.1016/0032-5910(86)80012-2) · [Bubble rise observations](https://doi.org/10.3390/min9120743)
 - A. M. Castro, "Polydispersed bubbly flow model for ship hydrodynamics with application to Athena R/V", PhD thesis,
   University of Iowa, 2011: the dissolution model (Sherwood numbers of Levich and Whitaker, Henry's law at the wall,
   kappa = 2e-9 m^2/s, H = 2.38e-7 kg/(m^3 Pa)) and its time scales at the Athena's stern (the check); the

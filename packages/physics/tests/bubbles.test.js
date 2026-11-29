@@ -1,5 +1,4 @@
-// Bubbles in the water (FW-4, BubbleSolver): rise speeds by Thorpe's and Keeling's formula (Stokes' law for the
-// smallest); lifetimes by Castro's dissolution model at the Athena's stern (about 2 min for 100 um, 2.5 s for 10 um);
+// Bubbles in the water (FW-4, BubbleSolver): Turton–Levenspiel rigid-sphere rise and the Stokes limit; lifetimes by Castro's dissolution model at the Athena's stern (about 2 min for 100 um, 2.5 s for 10 um);
 // the air's mass kept to round-off (taken in = held + dissolved + surfaced); a ship's air trailing behind its propeller,
 // carried by the race, rising, surfacing and laying foam; bits a snapshot and a second run reproduce.
 import assert from 'node:assert/strict';
@@ -18,20 +17,18 @@ import { PhysicsWorld } from '../dist/world.js';
 const G = 9.81,
   NU = 1.05e-6;
 
-test("a bubble rises at Thorpe's and Keeling's speed, Stokes' law when small", () => {
-  // The formula's values as Deike and Melville print it, evaluated at nu = 1.05e-6: 0.50, 1.58, 3.49, 6.75 and 9.99 cm/s
-  // at radii of 50, 100, 200, 500 um and 1 mm.
-  for (const [r, cm] of [
-    [50e-6, 0.5],
-    [100e-6, 1.58],
-    [200e-6, 3.49],
-    [500e-6, 6.75],
-    [1e-3, 9.99],
-  ])
-    assert.ok(Math.abs(riseSpeed(r) * 100 - cm) < 0.01 * cm + 0.005, `${r * 1e6} um: ${riseSpeed(r) * 100} cm/s`);
+test('bubble terminal speed balances rigid-sphere drag over the supported radii', () => {
+  for (const r of [20e-6, 50e-6, 100e-6, 200e-6, 500e-6, 1e-3]) {
+    const w = riseSpeed(r);
+    const re = (2 * r * w) / NU;
+    const drag = (24 / re) * (1 + 0.173 * re ** 0.657) + 0.413 / (1 + 163000 * re ** -1.09);
+    const dragToBuoyancy = (3 * drag * w * w) / (8 * G * r);
+    assert.ok(Math.abs(dragToBuoyancy - 1) < 1e-13, `${r * 1e6} um: drag/buoyancy ${dragToBuoyancy}`);
+  }
   // Stokes' law for a rigid sphere, 2 r^2 g / (9 nu), at 5 um.
   const r = 5e-6;
   assert.ok(Math.abs(riseSpeed(r) / ((2 * r * r * G) / (9 * NU)) - 1) < 0.02);
+  assert.equal(riseSpeed(1e-3, 0), 0);
 });
 
 test("a bubble's air dissolves on Castro's time scales: about 2 min at 100 um and 2.5 s at 10 um, a metre down", () => {

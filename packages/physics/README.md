@@ -5112,7 +5112,11 @@ console.log(front > 1); // true: the surge has run more than a metre
 put in with `sources(t)` (a place, a box and a rate in m^3/s). Air enters split over eight radii from 20 um to 1 mm by
 Deane and Stokes' spectrum, as parcels of bubbles that:
 - ride the water's flow (`water`, any FlowField: a ship solver's races, a sea's water);
-- rise at the speed sea water's surfactants leave them (Thorpe's and Keeling's rigid-sphere formula);
+- rise at the terminal speed of a surfactant-immobilized interface. Turton and Levenspiel's rigid-sphere drag
+  approaches the Stokes limit for small bubbles. Independent high-speed camera observations in dilute propanol
+  and SDS solutions check the terminal speeds of 0.41–0.82 mm diameter bubbles. Mobile interfaces and deformed
+  bubbles have different drag. [Turton and Levenspiel, 1986](https://doi.org/10.1016/0032-5910(86)80012-2).
+  [Basařová et al., 2019](https://doi.org/10.3390/min9120743).
 - dissolve by Castro's mass transfer (about 2 min for a 100 um bubble a metre down), swelling as they rise into lower
   pressure;
 - lay foam where they surface (`foam`, a FoamSolver's `addFoam`).

@@ -132,7 +132,7 @@ function predict(neutralWind) {
     frequencies: { min: 0.03, max: 1, count: 34 },
   });
   const foam = new FoamSolver();
-  world.add(foam, { waves, cells: [1, 1], wind });
+  world.add(foam, { waves, cells: [1, 1], wind, coverageModel: 'spectral' });
   world.advance(1);
   const coverage = foam.expectedCoverage(0, 0);
   assert.ok(Number.isFinite(coverage) && coverage > 0 && coverage <= 1);

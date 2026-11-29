@@ -1,10 +1,10 @@
 // Bubbles in the water (FW-4 of docs/physics-demo-review.md): the cloud and aerated plume a ship's propeller and stern
 // leave, as parcels of bubbles of one size carried by the water's flow, rising at their own speed, dissolving as they go,
 // and laying foam where they surface. Sources (papers and a thesis, read as text; no code; docs/clean-room.md "Bubbles"):
-// - The rise of a bubble in sea water, whose surfactants make its surface behave as a rigid sphere's: the formula of S. A.
-//   Thorpe (1982) and R. F. Keeling (1993), as L. Deike and W. K. Melville ("Gas transfer by breaking waves", Geophys.
-//   Res. Lett. 45, 10482-10492, 2018, https://doi.org/10.1029/2018GL078758) print it: w = (2 r^2 g / 9 nu)
-//   (sqrt(eta^2 + 2 eta) - eta), eta = 10.82 / chi, chi = g r^3 / nu^2 (Stokes' law for small bubbles).
+// - Rise of bubbles with interfaces immobilized by surfactants: buoyancy balanced with the rigid-sphere drag of
+//   R. Turton and O. Levenspiel (1986), "A Short Note on the Drag Correlation for Spheres",
+//   https://doi.org/10.1016/0032-5910(86)80012-2. Basařová et al. (2019), Fig. 2 and Eq. 6,
+//   https://doi.org/10.3390/min9120743, measured this branch separately from mobile interfaces.
 // - Dissolution, as A. M. Castro ("Polydispersed bubbly flow model for ship hydrodynamics with application to Athena R/V",
 //   PhD thesis, University of Iowa, 2011) models it after Whitaker and Levich: m' = -2 pi Sh kappa r (C0 - Cinf), Sh =
 //   2 + 0.997 Pe^(1/3) for Re < 3.5 and 2 + (0.4 Re^(1/2) + 0.06 Re^(2/3)) Sc^0.4 above, C0 = H (p_atm + rho g d + 2 sigma
@@ -63,14 +63,31 @@ const AIR_MOLAR = 0.02896,
   SURFACE_TENSION = 0.072;
 
 /**
- * A bubble's rise speed in sea water, m/s, at radius `r` m (its surface rigid with surfactants): Thorpe's and Keeling's
- * formula, w = (2 r^2 g / 9 nu) (sqrt(eta^2 + 2 eta) - eta), eta = 10.82 nu^2 / (g r^3).
+ * Terminal rise speed in m/s for an air bubble of radius `r` metres whose interface is immobilized by surfactants.
+ * Turton–Levenspiel rigid-sphere drag tends to Stokes drag at small Reynolds numbers.
  */
 export function riseSpeed(r: number, g = 9.81, nu = SEA_VISCOSITY_KINEMATIC): number {
-  if (!(r > 0)) return 0;
-  const chi = (g * r * r * r) / (nu * nu),
-    eta = 10.82 / chi;
-  return ((2 * r * r * g) / (9 * nu)) * (Math.sqrt(eta * eta + 2 * eta) - eta);
+  if (!(r > 0) || g === 0) return 0;
+  const diameter = 2 * r;
+  const stokes = (g * diameter * diameter) / (18 * nu);
+  const reScale = diameter / nu;
+  const stokesRe = stokes * reScale;
+  if (stokesRe === 0) return stokes;
+  // Re * (C_D * Re / 24) equals the Stokes Reynolds number. Both the Stokes limit and the
+  // leading viscous-correction limit bound Re from above.
+  let re = Math.min(stokesRe, pow(stokesRe / 0.173, 1 / 1.657));
+  for (let i = 0; i < 8; i++) {
+    const viscous = 0.173 * pow(re, 0.657);
+    const transitionPower = pow(re, 1.09);
+    const transition = transitionPower / (163000 + transitionPower);
+    const inertial = (0.413 / 24) * re * transition;
+    const residual = re * (1 + viscous + inertial) - stokesRe;
+    const derivative = 1 + 1.657 * viscous + inertial * (2 + 1.09 * (1 - transition));
+    const change = residual / derivative;
+    re -= change;
+    if (Math.abs(change) <= 2 * Number.EPSILON * re) break;
+  }
+  return re / reScale;
 }
 
 /**
@@ -78,8 +95,11 @@ export function riseSpeed(r: number, g = 9.81, nu = SEA_VISCOSITY_KINEMATIC): nu
  * (rho g depth + 2 sigma / r), Sh by Levich under Re = 3.5 and Whitaker above.
  */
 export function dissolution(r: number, depth: number, g = 9.81, rho = 1025, nu = SEA_VISCOSITY_KINEMATIC): number {
-  const w = riseSpeed(r, g, nu),
-    re = (2 * r * w) / nu,
+  return transferRate(r, depth, riseSpeed(r, g, nu), g, rho, nu);
+}
+
+function transferRate(r: number, depth: number, w: number, g: number, rho: number, nu: number): number {
+  const re = (2 * r * w) / nu,
     sc = nu / AIR_DIFFUSIVITY,
     sh =
       re < 3.5
@@ -143,7 +163,7 @@ export interface BubbleParams {
 
 /**
  * The radii the air enters as, m: eight, log-spaced from 20 um to 1 mm, the range the rise formula holds over (larger
- * bubbles rise faster than a rigid sphere, 25 to 29 cm/s at 2.5 to 4.2 mm across against its 12, as T. D. Anguelova and
+ * bubbles rise faster than a rigid sphere, 25 to 29 cm/s at 2.5 to 4.2 mm across, as T. D. Anguelova and
  * P. Huq measured, J. Mar. Sci. Eng. 5, 41, 2017; they surface within seconds and are left out).
  */
 export const BUBBLE_RADII: readonly number[] = Object.freeze(
@@ -389,7 +409,9 @@ export class BubbleSolver implements Solver<BubbleParams> {
         bubbles = p[o + 4]!;
       // Dissolving: each bubble's air falls by the transfer rate over the step; its radius follows its mass and the
       // pressure where it is (so it also swells as it rises).
-      const lost = Math.min(each, dissolution(r, depth, g, rho) * dt);
+      // The displacement and mass transfer both use the terminal speed at the accepted radius for this Euler step.
+      const w = riseSpeed(r, g);
+      const lost = Math.min(each, transferRate(r, depth, w, g, rho, SEA_VISCOSITY_KINEMATIC) * dt);
       each -= lost;
       head[3]! += bubbles * lost;
       if (!(each > 0) || r < 1e-6) {
@@ -398,7 +420,6 @@ export class BubbleSolver implements Solver<BubbleParams> {
       }
       r = pow(each / (airDensity(r, depth, g, rho) * (4 / 3) * Math.PI), 1 / 3);
       const v = params.water ? params.water.sample(x + wx, y + wy, z + wz, t, this.flow).velocity : ([0, 0, 0] as V3),
-        w = riseSpeed(r, g),
         nx = x + v[0] * dt,
         ny = y + (v[1] + w) * dt,
         nz = z + v[2] * dt;
