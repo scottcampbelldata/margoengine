@@ -10520,6 +10520,30 @@ console.log(Math.round(shot.range), shot.drift.toFixed(2)); // metres, metres ri
 
 Coming from three.js: nothing there turns a spinning bullet; drift is usually a fixed offset a game adds by hand.
 
+### Firing solution: aim at a placed target
+
+`aim(model, from, target, speed)` finds the launch velocity that carries a shot of that muzzle speed to the target,
+through the same flight `fly` follows: drag, the wind, the Earth's turning and a spinning shot's drift. It returns the
+`velocity` to pass to `fly` or `BallisticsSolver.fire`, the `elevation`, the `windage` (rad laid right of the
+target's bearing), the `time` of flight, the `miss` and the trial `steps` (the work count). A target out of reach
+is refused with the farthest the shot goes at the target's height.
+
+| Option | Default | Range |
+| --- | --- | --- |
+| `arc` | `'low'` | `'low'` or `'high'` (lobbed) |
+| `tolerance` | 0.01 m | 1e-4 to 10 m: how close it passes the target |
+| `dt` | 1/240 s | 1e-5 to 0.1 s |
+| `maxTime` | 300 s | above 0, up to 600 s |
+
+```ts
+import { aim, flightModel, fly } from '@margoengine/physics/ballistics';
+
+// A 12-pounder's ball at 458 m/s onto a wall 900 m off and 40 m to the right, in a 6 m/s crosswind.
+const ball = flightModel({ mass: 5.58, diameter: 0.115 }, { wind: [0, 0, -6] });
+const lay = aim(ball, [0, 3, 0], [900, 2, 40], 458);
+console.log(lay.elevation.toFixed(4), lay.windage.toFixed(4), fly(ball, [0, 3, 0], lay.velocity, { ground: 2 }).position);
+```
+
 ### Penetration: how deep a round shot goes
 
 What a ball does where it strikes (BREAK-05, first piece). `penetration(medium, shot, speed)` gives the depth a ball reaches in wood, earth or masonry thick enough to stop it, and the time it takes; `residualSpeed(medium, shot, speed, thickness)` gives the speed it has left after a plank, a wall or a bank (0 when it lodges). The law is the Metz commission's of 1834 and 1835 (Poncelet's form, Didion's constants): the medium resists the ball's great circle with `strength + inertia v^2`.

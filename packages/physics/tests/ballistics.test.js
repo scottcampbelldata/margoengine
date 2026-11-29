@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   EARTH_ROTATION,
+  aim,
   FLIGHT_WORDS,
   ROUND_SHOT,
   SPHERE_DRAG,
@@ -381,4 +382,83 @@ test('modified point mass: what it cannot use is refused with a coded error that
   refused(() => flightModel({ ...SPINNER, model: '6dof' }), "'point' or 'modified'");
   refused(() => machTable('bad', [0], [200]), '-100 to 100');
   refused(() => stepFlight(flightModel(SPINNER), new Float64Array(7), 0.01), 'word 7', 'state');
+});
+
+// The firing solution (B4e).
+test('aim: with no drag the low and high arcs are asin(g R / v^2) / 2 and its complement', () => {
+  const f = flightModel(HEAVY),
+    v = 300;
+  for (const range of [500, 4000, 9000]) {
+    const low = aim(f, [0, 0, 0], [range, 0, 0], v, { tolerance: 1e-3 });
+    const high = aim(f, [0, 0, 0], [range, 0, 0], v, { arc: 'high', tolerance: 1e-3 });
+    const e = 0.5 * Math.asin((g * range) / (v * v));
+    // A 1 mm miss at the target moves the elevation by under 1e-3 / range; the bound is 1e-6 rad.
+    assert.ok(Math.abs(low.elevation - e) < 1e-6, `low ${low.elevation} against ${e} at ${range} m`);
+    assert.ok(Math.abs(high.elevation - (Math.PI / 2 - e)) < 1e-6, `high ${high.elevation} at ${range} m`);
+    assert.ok(Math.abs(low.time - range / (v * Math.cos(e))) < 1e-4 && low.windage === 0 && low.miss < 1e-3);
+  }
+  // Out of reach, named with the farthest it goes, v^2 / g = 9,177.4 m: to within the 0.9 m a step travels across the
+  // ground at 45 degrees, where the fall through the target's height is seen.
+  assert.throws(
+    () => aim(f, [0, 0, 0], [9300, 0, 0], v),
+    (e) =>
+      e.code === 'unsupported' &&
+      e.message.includes('out of reach') &&
+      Math.abs(Number(/is ([\d.]+) m;/.exec(e.message)?.[1]) - (v * v) / g) < 1 &&
+      e.message.includes('#ballistics'),
+  );
+});
+
+test('aim: through wind, the turning Earth and a spinning shot, the velocity it gives lands on the target', () => {
+  const sierra = {
+    mass: 10.89e-3,
+    diameter: 7.82e-3,
+    drag: dragLaw('168 SI', [0, 0.866, 1.119, 1.45, 1.817, 2.21], [0.1538, 0.2033, 0.4433, 0.4111, 0.3678, 0.3371]),
+    spin: {
+      twist: 0.3048,
+      axialInertia: 0.722e-7,
+      lift: machTable('C_La', [0], [2]),
+      overturning: machTable('C_Ma', [0], [3]),
+    },
+  };
+  const air = { wind: [0, 0, -4], earth: { latitude: 50 * rad } };
+  const f = flightModel(sierra, air);
+  const target = [600, -3, 650];
+  const a = aim(f, [0, 1.5, 0], target, 792);
+  // The wind blows to -z, so the aim is laid into it; the shot flown from that velocity comes down on the target.
+  const t = fly(f, [0, 1.5, 0], a.velocity, { ground: -3 });
+  // aim holds the height at the target's distance to 0.01 m; on the ground that is 0.01 m over the tangent of the
+  // shot's fall, plus the 0.01 m to the side.
+  const landed = (u) => 0.01 + 0.01 / (-u.velocity[1] / Math.hypot(u.velocity[0], u.velocity[2]));
+  const miss = Math.hypot(t.position[0] - target[0], t.position[2] - target[2]);
+  assert.ok(miss < landed(t), `miss ${miss} against ${landed(t)}`);
+  assert.ok(a.miss < 0.01 && a.steps > 0 && Math.abs(a.time - t.time) < 1e-3);
+  assert.ok(Math.abs(Math.hypot(...a.velocity) - 792) < 1e-9);
+  // Two arcs from a height to a target 5 m below it, the high one longer in the air; each lands on it.
+  const ball = flightModel(FIELD_12, air);
+  const low = aim(ball, [0, 25, 0], [1200, 20, 300], 300);
+  const high = aim(ball, [0, 25, 0], [1200, 20, 300], 300, { arc: 'high' });
+  assert.ok(high.elevation > low.elevation && high.time > low.time);
+  for (const s of [low, high]) {
+    const u = fly(ball, [0, 25, 0], s.velocity, { ground: 20 });
+    const off = Math.hypot(u.position[0] - 1200, u.position[2] - 300);
+    assert.ok(off < landed(u), `${s === low ? 'low' : 'high'} arc lands ${off} m off`);
+  }
+});
+
+test('aim: what it cannot use is refused with a coded error that names the fix', () => {
+  const refused = (run, text) =>
+    assert.throws(
+      run,
+      (e) => e.code === 'unsupported' && e.message.includes(text) && e.message.includes('#ballistics'),
+    );
+  const f = flightModel(FIELD_12);
+  refused(() => aim(f, [0, 0, 0], [0, 50, 0], 300), 'straight above or below');
+  refused(() => aim(f, [0, 0, 0], [100, 0, 0], 0), 'up to 3,000');
+  refused(() => aim(f, [0, 0], [100, 0, 0], 300), '[x, y, z]');
+  refused(() => aim(f, [0, 0, 0], [100, 0, 0], 300, { arc: 'flat' }), "'low' or 'high'");
+  refused(() => aim(f, [0, 0, 0], [100, 0, 0], 300, { tolerance: 0 }), '1e-4 to 10');
+  refused(() => aim(f, [0, 0, 0], [100, 0, 0], 300, { dt: 1 }), '1e-5 to 0.1');
+  refused(() => aim(f, [0, 0, 0], [100, 0, 0], 300, { maxTime: 0 }), 'up to 600');
+  refused(() => aim(f, [0, 0, 0], [100, 400, 0], 30), 'out of reach');
 });

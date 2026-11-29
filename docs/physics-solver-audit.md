@@ -4412,3 +4412,14 @@ calibres), Hocker's Vasa firings (splinter sizes and speeds behind 0.45 and 0.9 
 counts). None gives number, size and speed against the strike, so the pieces stay the BreakableSolver's. What
 would close it: the Vasa trials' full report (witness-panel counts) or the Haifa and Rafael scaled firings of
 2009, neither found as a readable document.
+
+2026-11-29, the modified point mass and the firing solution (B4b, B4e). **BREAK-04, 5 of 8:** point 1 is met (`Shot.model`
+`'point'`, the fast tier, or `'modified'`, Lieske and Reiter's modified point mass with the yaw of repose, lift,
+Magnus force, yaw drag and spin damping; the default follows whether `spin` is given). Point 2 is met: round shot
+against measured tables, and the drift at the state of the art (the modified point mass is STANAG 4355's firing-table
+model; no open measured drift was found in DTIC firing-table and spark-range reports, Polish and South African
+firing-table papers or arXiv; closed forms of the yaw of repose, the flat-fire drift and the spin decay hold to 1e-3,
+1e-4 and 1e-9). Points 4, 5 and 8 stay met. Open: 3 (no G1 and G7 standard tables, which specialised web ballistic
+calculators ship; no arrows), 6 (TypeScript only, no threads or floating origin; `steps` counts the work, a 900 m
+lay about 54,000), and 7 (`aim` lays a shot on a placed target, low or high arc, through wind, drift and the Earth,
+but there are no seeds for round-to-round dispersion). BREAK-05 is unchanged at 3 of 8.

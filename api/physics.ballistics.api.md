@@ -7,6 +7,22 @@ import { EngineKernel, EnginePlugin, Geometry, Mesh } from "@margoengine/core";
 import { Mesh } from "@margoengine/core/extension";
 import { MargoError } from "@margoengine/math";
 
+export interface Aim {
+    readonly velocity: [number, number, number];
+    readonly elevation: number;
+    readonly windage: number;
+    readonly time: number;
+    readonly miss: number;
+    readonly steps: number;
+}
+
+export interface AimOptions {
+    readonly arc?: 'low' | 'high';
+    readonly dt?: number;
+    readonly tolerance?: number;
+    readonly maxTime?: number;
+}
+
 export interface Air {
     readonly altitude?: number;
     readonly seaLevelTemperature?: number;
@@ -221,6 +237,8 @@ export interface WindGrid {
     readonly origin: Vec3;
     readonly spacing: Vec3;
 }
+
+export function aim(f: FlightModel, from: Vec3, target: Vec3, speed: number, options?: AimOptions): Aim;
 
 export function airDrag(f: FlightModel, s: ArrayLike<number>, out: Float64Array): number;
 
@@ -2144,6 +2162,8 @@ interface StepContext {
     readonly inputs: ReadonlyMap<string, Port>;
     readonly cell: Cell;
 }
+
+type Vec3 = readonly [number, number, number];
 
 type Vec3 = readonly [number, number, number];
 

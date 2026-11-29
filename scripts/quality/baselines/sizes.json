@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22406778,
+  "total": 22407900,
   "history": [
     {
       "date": "2026-10-24",
@@ -16626,6 +16626,12 @@
       "commit": "pending",
       "reason": "physics/ballistics 11,441 to 12,526 B gzip (11,008 B was recorded; the skim fix's 11,441 is recorded here too): the modified point mass (B4b), the yaw of repose with its lift, Magnus force, yaw drag and spin damping, and machTable. Worth it: a rifled shot's drift is what a sniper or artillery shot shows. A split would put the spin terms in a second entry that every spinning shot loads with the flight anyway. Core and stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "pending",
+      "reason": "physics/ballistics 12,526 to 13,648 B gzip: aim, the firing solution (low and high arcs, windage through wind, drift and the Earth's turning, out of reach refused with the farthest the shot goes). Worth it: a film lays guns on placed targets. A split would be a second entry of one function over the flight it calls. Core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17495,7 +17501,7 @@
     "@margoengine/physics/aeolian": 8969,
     "@margoengine/physics/ageing": 8325,
     "@margoengine/physics/airborne": 12143,
-    "@margoengine/physics/ballistics": 12526,
+    "@margoengine/physics/ballistics": 13648,
     "@margoengine/physics/boundary-layer": 5681,
     "@margoengine/physics/breach": 6888,
     "@margoengine/physics/breakable": 28797,

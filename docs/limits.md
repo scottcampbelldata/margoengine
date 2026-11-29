@@ -13128,6 +13128,14 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
 - **Spin ends at a strike.** In `BallisticsSolver` a shot that strikes or bounds flies on as a point mass (its spin
   word is set to 0); a kernel body taken as a shot gets no spin or yaw. `fly` and `fire` take the launch speed as the
   muzzle speed the twist spins (a gun at rest); `fireGun` spins on the shot's speed relative to the gun.
+- **The firing solution searches, it does not invert.** `aim` finds the elevation by golden-section search for the
+  greatest height at the target's distance (in steps eight times as long) and false position (Illinois) on either
+  side of it, and lays the aim across by the side
+  miss until both are under the tolerance (16 turns at most, then it refuses). It assumes the height at the target's
+  distance has one peak in the elevation; a wind or ground that makes two (a shot that only reaches by a gust) can be
+  missed. Every trial is a whole flight: a long artillery shot at 1/240 s costs tens of thousands of steps, reported
+  in `steps` (a 12-pounder's 900 m lay is about 54,000); pass a larger `dt` for long shots. The target is a point at its height, crossed along the bearing; the
+  ground between is not checked (a ridge in the way is the caller's to test with `fly`).
 - **No spin for round shot.** A ball's swerve from its own spin (a smoothbore's Magnus) is not there: it needs a
   sphere's lift against spin, which is not yet sourced.
 - **No standard bullet tables yet.** G1 and G7 are not shipped; pass your own table to `dragLaw`.
@@ -13256,4 +13264,4 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   gravity is taken to be the kernel's. The mouth of a bound's furrow is the ball's chord at the depth it dug.
 - **Not built yet:** craters (above), splinters, the Rust kernel for batches, the firing solution, spin drift, the
   debug view and the example page.
-- **Size:** the entry is 12,526 B gzip (11,441 B before the spin drift; 11,008 B before the roll and the bounded steps; 9,259 B before the ground, the record and the turn; 7,243 B before strikes; 4,483 B before the solver). Core and Stage gain zero bytes.
+- **Size:** the entry is 13,648 B gzip (12,526 B before the firing solution; 11,441 B before the spin drift; 11,008 B before the roll and the bounded steps; 9,259 B before the ground, the record and the turn; 7,243 B before strikes; 4,483 B before the solver). Core and Stage gain zero bytes.

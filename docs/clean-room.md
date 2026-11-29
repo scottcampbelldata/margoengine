@@ -22230,6 +22230,10 @@ samples, and the drag step for a kernel body, v / (1 + c dt), which is the close
 - R. L. McCoy, "The aerodynamic characteristics of 7.62mm match bullets", BRL-MR-3733, 1988, DTIC ADA205633 (read):
   Tables 1 and 4, the 168 grain Sierra International's mass, calibre, axial inertia and its drag, lift and
   overturning slopes against Mach number from spark-range firings, used as test data (`THIRD-PARTY-NOTICES.md`).
+- The firing solution (aim.ts, B4e, 2026-11-29) is ours over the flight law, with two textbook searches: J. Kiefer,
+  "Sequential minimax search for a maximum", Proc. Amer. Math. Soc. 4(3), 502-506, 1953 (golden section), and
+  M. Dowell and P. Jarratt, "A modified regula falsi method for computing the root of an equation", BIT 11,
+  168-174, 1971 (the Illinois method), both known through their standard restatements.
 - J. A. Pope, high-elevation limit of the yaw of repose, BRL, 1985, DTIC ADA156606 (known through Aldoegre 2020):
   the 8.5 degree bound in docs/limits.md.
 - B. Litz, *Applied Ballistics for Long Range Shooting*, 2009: the empirical drift rule 1.25 (Sg + 1.2) t^1.83 in.,
