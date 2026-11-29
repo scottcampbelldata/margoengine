@@ -10,7 +10,7 @@ import { FORB_COLORS, forb } from '@margoengine/procedural/forbs';
 import { libraryParts } from '@margoengine/scenes/library';
 import { Scatter } from '@margoengine/scatter';
 import { GrassScatter } from '@margoengine/scatter/grass';
-import { Sky } from '@margoengine/sky';
+import { Sky, sunlight } from '@margoengine/sky';
 import { VolumetricClouds } from '@margoengine/sky/volumetric-clouds';
 import { TerrainHeightmap } from '@margoengine/terrain';
 import { buildBoulder } from '@margoengine/terrain/rocks';
@@ -22,6 +22,20 @@ import { asset as libraryAsset } from './assets.js';
 const altitude = 3300;
 const line = altitude + 155;
 const sun = [0.72, 0.36, -0.6];
+// The haze the sky is drawn with, and the sun's colour through that air at the film's altitude: the sky package's
+// sunlight() (Bruneton and Neyret 2008 transmittance, relative to the zenith sun), never a hand-set colour (the film
+// had (1, 0.86, 0.67) ramping to (1, 0.82, 0.60), 7.5 to 12 percent short in green and 13.5 to 23 percent in blue at
+// this 21 degree sun, which read the granite boulders pink, KB-TREELINE-ROCKCAST1).
+const turbidity = 2.8;
+export const sunColor = Object.freeze(
+  Array.from(sunlight(sun[1] / Math.hypot(...sun), altitude / 1000, turbidity)),
+);
+/** The engine light at `t` seconds: the sun's colour from the sky, and its strength rising as the deck opens. */
+export function sunAt(t, lighting) {
+  for (let i = 0; i < 3; i++) lighting.radiance[i] = sunColor[i];
+  lighting.direction[3] = mix(3.18, 4.45, ramp(t, 64, 80));
+  return lighting;
+}
 const grid = 1025;
 const datum = 2000;
 const firKey = 'library:subalpine-fir';
@@ -105,7 +119,7 @@ export function camera(t) {
 export const ridgeCamera = { ...flight(0), near: 0.11, far: 30000 };
 export const ridgeLook = {
   direction: [...sun, 3.18],
-  radiance: [1, 0.86, 0.67, 0.36],
+  radiance: [...sunColor, 0.36],
   ambient: [0.75, 0.87, 1],
   exposure: 0.16,
   contrast: 1.05,
@@ -216,7 +230,7 @@ export async function buildRidge(engine, shop, _cluster, shadows) {
     sunDirection: sun,
     hours: 7.35,
     timeScale: 0,
-    turbidity: 2.8,
+    turbidity,
     exposure: -0.64,
     // A July afternoon's haze over the Front Range: about 65 km visual range (extinction 3.912 / 65 km, Malm 1999), in
     // the sky's own colour, so each range back fades a step bluer toward the horizon (the sky fog's Rayleigh share)
@@ -552,9 +566,7 @@ export async function buildRidge(engine, shop, _cluster, shadows) {
       const view = camera(time);
       const opening = ramp(time, 64, 80);
       cloudDeck.options.coverage = mix(0.47, 0.38, opening);
-      engine.lighting.direction[3] = mix(3.18, 4.45, opening);
-      engine.lighting.radiance[1] = mix(0.86, 0.82, opening);
-      engine.lighting.radiance[2] = mix(0.67, 0.6, opening);
+      sunAt(time, engine.lighting);
       lens.options.focalDistance = 2.1 + 480 * ramp(time, 2.8, 16.2);
       lens.options.maxRadius = mix(7.6, 1, ramp(time, 4, 18));
       lens.options.enabled = time < 18;

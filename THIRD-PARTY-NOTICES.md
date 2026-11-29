@@ -1102,3 +1102,15 @@ contained 0.5 mmol/L SDS and propanol at mole fractions of 0.001 and 0.01. The s
 viscosities and densities at 24 °C from Table 1. The velocity observations were used only for comparison. Overlapping
 markers cannot be counted as separate observations. No image, author code or fitted data are included.
 [Article and figure](https://doi.org/10.3390/min9120743).
+
+## ECOSTRESS JPL Ward granite spectra (Above the Treeline rock colour check, KB-TREELINE-ROCKCAST1)
+
+- **Source:** ECOSTRESS Spectral Library 1.0, https://speclib.jpl.nasa.gov: S. K. Meerdink, S. J. Hook, D. A.
+  Roberts and E. A. Abbott, "The ECOSTRESS spectral library version 1.0", Remote Sensing of Environment 230, 111196
+  (2019), https://doi.org/10.1016/j.rse.2019.05.015; A. M. Baldridge, S. J. Hook, C. I. Grove and G. Rivera, "The
+  ASTER spectral library version 2.0", Remote Sensing of Environment 113, 711 to 715 (2009). Reproduced through the
+  courtesy of the Jet Propulsion Laboratory, California Institute of Technology. Retrieved 2026-11-29.
+- **Used:** rock.igneous.felsic.solid.vswir.ward10, ward12 and ward14 and rock.igneous.intermediate.solid.vswir.ward26
+  (.jpl.perkin.spectrum.txt), Ward's Collection hand specimens.
+- **Taken:** their linear sRGB albedos through the @margoengine/materials spectral path, quoted in docs/known-bugs.md
+  as evidence. No spectrum file is in the repository and no asset uses them.

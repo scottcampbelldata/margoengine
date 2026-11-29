@@ -130,6 +130,18 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   Satterwhite, Henley and Carney 1985 (https://doi.org/10.1016/0034-4257(85)90041-0) and Rollin, Milton and Roche
   1994 (https://doi.org/10.1016/0034-4257(94)90045-0) give the effect in figures only. The ECOSTRESS Granite_H2
   sample is from the Santa Rita Mountains, Arizona; the build script's "Front Range granite" comment is wrong.
+- **Sun fixed 2026-11-29 (Scott's yes):** the film hand-set its sun to (1, 0.86, 0.67), ramping to (1, 0.82, 0.60);
+  the sky package's `sunlight()` for its 21.0 degree sun at 3.3 km and turbidity 2.8 is (0.947, 0.881, 0.734). The
+  film now takes `sunlight()` (`sunColor`, `sunAt` in `examples/showcase-films/above-the-treeline.js`; test
+  `examples/showcase-films/tests/treeline-sun.test.mjs`). Opening still, rock pixels (sRGB means): granite-a red over
+  blue 1.365 to 1.298, red over green 1.143 to 1.112; granite-e 1.376 to 1.310, 1.155 to 1.125. Greyer, still warm.
+- **Measured fresh grey granites, none weathered:** ECOSTRESS JPL Ward10 (biotite granite, Vermont), Ward12
+  (muscovite-biotite granite, New Hampshire), Ward14 (hornblende granite, Massachusetts) and Ward26 (granodiorite,
+  Minnesota), Ward's Collection hand specimens with no ancillary record, through `albedo()`: linear (0.370, 0.356,
+  0.325), (0.278, 0.270, 0.250), (0.275, 0.259, 0.230), (0.197, 0.187, 0.175); red over blue 1.11 to 1.20, against the
+  Arizona Granite_H2/H3/H5 mean's 1.45. No measured weathered or lichen-grown granite surface is grey; the rock target
+  stays 0.75 of the ECOSTRESS H2/H3/H5 mean until a measured weathered spectrum or Scott's choice of a fresh grey
+  sample.
 
 ### Open 2026-11-29: two physics measurement scripts start a bare python, so the find-python check is red on main (KB-PHYS-BAREPYTHON1, HYDRO-01, SEA-04, physics scripts)
 
@@ -834,13 +846,22 @@ tests stay red on KB-PHYS-LOCKCLOSED1 above).
 - **Fix:** `PlacedSpecies.color`, and `BiomeObjects` passes the jitter to the species' leaf and stone scatters (a hue
   past half a turn is half a turn). Test: `packages/biomes/tests/contact.test.js`.
 
-### Open 2026-11-28: the horizon ring takes no relief shading (KB-BIOMES-HORIZONRELIEF1, biomes)
+### Fixed 2026-11-29: the horizon ring takes no relief shading (KB-BIOMES-HORIZONRELIEF1, biomes)
 
 - **Repro:** the alpine shot of `packages/biomes/tests/browser-check.html` with `relief` on and off: the horizon
   ring's rock pixels read the same both ways (mean and spread of luma over the flat mask's red 0.357 and 0.067), while
   the world's rock changes (0.345 to 0.283).
 - **Cause:** `BiomeView.attach` gives `TerrainReliefLighting` the world's terrain only; the horizon ring is a second
   terrain made once the ground weights are in.
+- **Fix:** `BiomeView` attaches a second `TerrainReliefLighting` to the ring once it is made, with the view's
+  `relief` settings (`view.horizonRelief`); `relief: false` leaves both out. Same method as the world's (horizon
+  angles over the heightfield, Max 1988 and Stewart 1998, as `@margoengine/terrain/relief-lighting` cites); the ring
+  sees its own heights only, so the world does not shade the ring and the ring does not shade the world.
+- **Frames** (alpine shot, real GPU, nvidia ampere): mean |ln| of the look over the relief-off look on rock, the world
+  0.164, the horizon 0.097 (main 0). `test-results/biomes-alpine-relief-{on,off}.png` hold both frames.
+- **Regression tests:** `packages/biomes/tests/horizon.test.js` "regression KB-BIOMES-HORIZONRELIEF1" (fails on main:
+  no `horizonRelief`), and `packages/biomes/tests/browser-check.mjs` holds the horizon rock's change over a quarter of
+  the world's.
 
 ### Fixed 2026-11-28: the alpine rock look check went over its grain ceiling with relief lighting on (KB-BIOMES-ROCKSHADOW1, biomes)
 
@@ -1074,13 +1095,19 @@ both registry mirrors and the snapshot fingerprint.
 - **Sources:** in the module: Lagarde and de Rousiers 2014 (albedo calibrated to measured values); Meerdink et al.
   2019 (ECOSTRESS); Oppenheim, Schafer and Stockham 1968 (homomorphic filtering); Pineda 1988 (edge functions).
 
-### Open 2026-11-28: a biome species' `lod` changes nothing (KB-BIOMES-DEADFIELDS1, biomes)
+### Fixed 2026-11-29: a biome species' `lod` changes nothing (KB-BIOMES-DEADFIELDS1, biomes)
 
 - **Repro:** give a `SpeciesRule` `lod: [10, 20, 30]` and draw it with `BiomeView`: the objects change level exactly as
   without it.
 - **Cause:** `BiomeObjects` takes its rings from `radius` (`[r * 0.15, r * 0.4, r]`); nothing reads `rule.lod`.
   (`sink` and `alignToGround` were the same until KB-BIOMES-SINK1, `color.hue` and `color.value` until
   KB-BIOMES-SPECIESCOLOR1.)
+- **Fix:** `BiomePlacement` carries the rule's `lod` on `PlacedSpecies`, and `BiomeObjects` hands it to each part's
+  scatter as its rings, each capped at the draw distance its tiles are held for (`radius`, or `nearRadius` for small
+  plants, rocks and props); a species without one keeps `[0.15, 0.4, 1] * r`. `defineBiome` rejects a `lod` that is not
+  three ascending finite distances above 0 (`RangeError`).
+- **Regression test:** `packages/biomes/tests/contact.test.js` "a species' lod sets its scatters' rings, capped at the
+  draw radius (KB-BIOMES-DEADFIELDS1)" (fails on main: the fir's rings read `[9, 24, 60]`-style radius fractions).
 
 ### Fixed 2026-11-28: a biome species' `sink` and `alignToGround` did nothing, so stones stood on the surface (KB-BIOMES-SINK1, biomes)
 
