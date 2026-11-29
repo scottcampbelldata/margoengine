@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22446793,
+  "total": 22448341,
   "history": [
     {
       "date": "2026-10-24",
@@ -16750,7 +16750,7 @@
     {
       "date": "2026-11-29",
       "commit": "scatter-crown-light",
-      "reason": "KB-SCATTER-LEAFBACKLIT1: Scatter's crownLight option, a crown's own leaves between the sun and a leaf card (ray to an ellipsoid envelope in the vertex stage, the card's own foliage mass and a per-card sunfleck sample in the fragment stage). Measured against this branch's base, gzip: scatter 33,723 to 34,637 B, ceiling 34,215 to 35,676 B (measured + max(3%, 256 B)). The stage edits the lit shader synchronously while Scatter builds its pipeline, as leafTransmission and the contact stages do, so a lazy entry would need a source object the caller imports (as states does) for one option of the biome forests' default trees. procedural/broadleaves (17,829 B) and biomes/objects (7,962 B) stay under their ceilings. Core and Stage are unchanged.",
+      "reason": "KB-SCATTER-LEAFBACKLIT1: Scatter's crownLight option, a crown's own leaves between the sun and a leaf card (ray to an ellipsoid envelope in the vertex stage, the card's own foliage mass and a per-card sunfleck sample in the fragment stage). Measured gzip on top of textures.alphaCoverage (dea12cab52, ceiling 36,066 B): scatter 36,140 B, ceiling 36,066 to 37,224 B (measured + max(3%, 256 B)); on the base before alphaCoverage it was 33,723 to 34,637 B. The stage edits the lit shader synchronously while Scatter builds its pipeline, as leafTransmission and the contact stages do, so a lazy entry would need a source object the caller imports (as states does) for one option of the biome forests' default trees. procedural/broadleaves (17,830 B) and biomes/objects (7,988 B) stay under their ceilings. Core and Stage are unchanged.",
       "grew": 1
     }
   ],
@@ -17940,7 +17940,7 @@
     "@margoengine/save/scene-state": 1267,
     "@margoengine/save/signed": 2837,
     "@margoengine/save/slots": 6151,
-    "@margoengine/scatter": 35676,
+    "@margoengine/scatter": 37224,
     "@margoengine/scatter/attributes": 2319,
     "@margoengine/scatter/clearing-map": 1711,
     "@margoengine/scatter/foliage": 3502,
