@@ -660,6 +660,22 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   only on the BiDi Firefox route). The editor-pass check passed in Firefox with the swap on lane D's build; the other
   fill-using suites are rerun with the KB5076 chunk follow-up.
 
+### Fixed 2026-11-29: the ui input and DOM host checks could not compose IME text on Firefox (KB-FF-IME1, ui; found by KB5076)
+
+- **Repro:** native Firefox 161.0, `ui/test:browser:input`: "browserContext.newCDPSession: CDP session is only
+  available in Chromium"; `ui/test:browser:dom` has the same step, and before it its Tab-order loop pressed a
+  thirteenth Tab past the page's last stop, so in a headful Firefox the focus stayed in the toolbar and Enter and Space
+  then pressed nothing (`log()` empty, as KB-FF-TABOUT1).
+- **Cause:** both checks composed through a DevTools session, which only Chromium has; WebDriver BiDi has no IME
+  input. The DOM host loop pressed Tab after recording each stop instead of before.
+- **Fix:** scripts/support/ime.js composes on every route: DevTools on Chromium (the browser's editing engine), and on
+  Firefox the DOM sequence its IME produces (compositionstart at the selection, compositionupdate, the text over the
+  composed span with an `input` of isComposing true and inputType 'insertCompositionText', compositionend). Both
+  checks use it; the DOM host loop presses Tab before each record, twelve Tabs for twelve stops. On Firefox the
+  composition is these events, not its editing engine; docs/limits.md says so.
+- **Regression:** tests/ime.test.js (both routes, and neither check opens a DevTools session; fails before the
+  fix). text-input-browser.mjs (14 checks) and dom-host-browser.mjs pass on native Firefox 161.0 and Chromium.
+
 ### Fixed 2026-11-29: the ui browser check's site demo got no Enter on Firefox after the check tabbed out of the page (KB-FF-TABOUT1, ui; found by KB5076)
 
 - **Repro:** native Firefox 161.0, `ui/test:browser`: "page.waitForFunction: Timeout 120000ms exceeded" waiting for

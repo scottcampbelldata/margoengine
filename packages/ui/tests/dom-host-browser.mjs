@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { openBrowser } from '../../../scripts/browser.js';
+import { imeComposer } from '../../../scripts/support/ime.js';
 
 process.chdir(fileURLToPath(new URL('../../..', import.meta.url)));
 const browser = await openBrowser({ startPath: '/packages/ui/tests/dom-host.html', port: 'free' }),
@@ -15,11 +16,12 @@ const value = (name) => page.evaluate((name) => window.domTest.widgets[name].val
 try {
   await page.waitForFunction(() => window.domTest);
   // Tab order is the widget order: the disabled button is skipped, a listbox and a tablist are one tab stop each.
-  await page.keyboard.press('Tab');
+  // Twelve Tabs reach the twelve stops; a thirteenth would leave the page, and in a headful Firefox that keeps the
+  // focus in the toolbar for the rest of the session, so Enter and Space below would press nothing (KB-FF-TABOUT1).
   const order = [];
   for (let i = 0; i < 12; i++) {
-    order.push(await focusedId());
     await page.keyboard.press('Tab');
+    order.push(await focusedId());
   }
   const listStop = order[4];
   assert.match(listStop, /^w\d+$/, `the first option is the listbox's tab stop: ${order}`);
@@ -55,10 +57,11 @@ try {
   assert.equal(await value('answer'), 'Brighter sky');
   await answer.fill('');
   await answer.focus();
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send('Input.imeSetComposition', { text: '日本', selectionStart: 2, selectionEnd: 2 });
+  // Chromium composes through the browser editing engine; Firefox gets its IME's DOM sequence (KB-FF-IME1).
+  const ime = await imeComposer(page, browser.hardware.browserName);
+  await ime.update('日本');
   assert.equal(await page.evaluate(() => window.domTest.widgets.answer.composing), true);
-  await cdp.send('Input.insertText', { text: '日本語' });
+  await ime.commit('日本語');
   assert.equal(await value('answer'), '日本語');
   assert.equal(await page.evaluate(() => window.domTest.widgets.answer.composing), false);
   // The switch, the range input and the select are native controls.

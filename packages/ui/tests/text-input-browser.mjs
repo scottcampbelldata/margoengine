@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { writeFile, mkdir } from 'node:fs/promises';
 import { openBrowser } from '../../../scripts/browser.js';
+import { imeComposer } from '../../../scripts/support/ime.js';
 import { compatRun } from '../../../scripts/support/compat-shim.js';
 import { fileURLToPath } from 'node:url';
 process.chdir(fileURLToPath(new URL('../../..', import.meta.url)));
@@ -57,16 +58,17 @@ try {
   await page.keyboard.press('Enter');
   await page.keyboard.type('Second');
   assert.equal(await page.evaluate(() => window.textTest.area.value), 'First\nSecond');
-  // Chrome DevTools IME path goes through the browser editing engine, not synthetic input events.
-  const cdp = await page.context().newCDPSession(page);
+  // An IME composition: Chromium's goes through the browser editing engine (DevTools); WebDriver BiDi has none, so on
+  // Firefox it is the DOM sequence Firefox's IME sends (scripts/support/ime.js, KB-FF-IME1).
+  const ime = await imeComposer(page, hardware.browserName);
   await page.keyboard.press('ControlOrMeta+A');
-  await cdp.send('Input.imeSetComposition', { text: '日本', selectionStart: 2, selectionEnd: 2 });
+  await ime.update('日本');
   assert.equal(await page.evaluate(() => window.textTest.area.composing), true);
   assert.equal(await page.evaluate(() => window.textTest.area.value), '日本');
-  await cdp.send('Input.insertText', { text: '日本語' });
+  await ime.commit('日本語');
   assert.equal(await page.evaluate(() => window.textTest.area.value), '日本語');
   assert.equal(await page.evaluate(() => window.textTest.area.composing), false);
-  await cdp.detach();
+  await ime.close();
   await page.keyboard.press('Tab');
   assert.equal((await page.evaluate(() => window.textTest.state())).focused, 'done');
   await page.keyboard.press('Shift+Tab');
