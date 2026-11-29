@@ -18144,12 +18144,16 @@ ANGERS 2003), the transmitted albedo held to 1 less the albedo. On by default fo
 state an `alphaCutoff` above 0, and for the biome shrubs, ferns and palm fronds; off for closed crown lobes, cone skirts,
 bark and stone. Not modelled: sky light through a leaf, thickness or per-species spectra (conifer needles take the
 broadleaf value), a leaf's own scattering lobe. Under `Shadows` a pixel still makes one lookup, offset toward the sun.
-Occlusion inside a crown finer than the shadow map resolves is not modelled, so with the sun behind a forest its crowns
-flatten (KB-SCATTER-LEAFBACKLIT1). On the WebGL2 layer (ANGLE D3D11, RTX A6000) a card reads the same levels as on
+Occlusion inside a crown finer than the shadow map resolves comes from `crownLight` where a crown gives its numbers
+(the procedural broadleaves): each card takes the lobe or none by the chance its line to the sun is open, through the
+crown envelope and its own foliage mass (KB-SCATTER-LEAFBACKLIT1); conifers, shrubs and single leaves take none. The
+far ring's boards read their plane's normal as a mass's way out. On the WebGL2 layer (ANGLE D3D11, RTX A6000) a card reads the same levels as on
 WebGPU (`packages/scatter/test/leaf-light.browser.mjs`); other ANGLE backends are not run.
 A shader whose plugin replaced core's `direct` draws none. Fixed for the scatter's life.
 Measured on the RTX A6000 (the biome look check's oak forest, median tree luma texture, floor 0.062): 0.0703 without
-shadows; under attached `Shadows` 0.0670 without the lobe and 0.0629 with it, so it still costs a little crown contrast.
+shadows; under attached `Shadows` 0.0670 without the lobe, 0.0629 with it and 0.0644 with `crownLight`, so it still
+costs a little crown contrast. With the sun behind the trees (-3, 5, -4, part of the check since KB-SCATTER-LEAFBACKLIT1)
+0.0697 without the lobe, 0.0606 with it and 0.0682 with `crownLight`.
 Judged by the shading normal instead, as it first was, it measured 0.0536. With the sun turned to face the camera
 (direction -3, 3, -5, not part of the check) the same forest measures 0.0617 without the lobe and 0.054 with it, while
 by eye the crowns read lit and parted rather than black. Leaf-scale self-shading inside a card, finer than a shadow map
@@ -18299,8 +18303,10 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   Minnesota), Ward's Collection hand specimens with no ancillary record, through `albedo()`: linear (0.370, 0.356,
   0.325), (0.278, 0.270, 0.250), (0.275, 0.259, 0.230), (0.197, 0.187, 0.175); red over blue 1.11 to 1.20, against the
   Arizona Granite_H2/H3/H5 mean's 1.45. No measured weathered or lichen-grown granite surface is grey; the rock target
-  stays 0.75 of the ECOSTRESS H2/H3/H5 mean until a measured weathered spectrum or Scott's choice of a fresh grey
-  sample.
+  stays 0.75 of the ECOSTRESS H2/H3/H5 mean until a measured weathered spectrum exists.
+- **Ruling (lane manager, 2026-11-29):** the target stays until a measured weathered spectrum exists; a fresh hand
+  specimen is not the surface the film shows, so none of the fresh samples replaces it. Under the corrected sun the
+  hero boulders read red over blue 1.30 (opening still). Open until such a spectrum is found.
 
 ### Open 2026-11-29: two physics measurement scripts start a bare python, so the find-python check is red on main (KB-PHYS-BAREPYTHON1, HYDRO-01, SEA-04, physics scripts)
 
@@ -18385,24 +18391,30 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Open weak spots:** conifer needles take the broadleaf transmittance, so the film's firs turn a warmer, lighter green
   than a subalpine fir's. The frames above were drawn by the shading normal, before KB-SCATTER-LEAFFACE1.
 
-### Open 2026-11-29: with the sun behind the trees, leaf light flattens a shadowed forest's crowns (KB-SCATTER-LEAFBACKLIT1, scatter)
+### Fixed 2026-11-29: with the sun behind the trees, leaf light flattened a shadowed forest's crowns (KB-SCATTER-LEAFBACKLIT1, scatter)
 
-- **Repro:** the oak forest of `packages/biomes/tests/objects-look.html` under a default `Shadows`, the sun's direction
-  set behind the trees. Median tree luma texture, leaf light off then on (RTX A6000, WebGPU; the check's floor for its
-  own view is 0.062): `[-3,5,-4]` 0.0697, 0.0600; `[0,5,-5]` 0.0697, 0.0604; `[0,3,-5]` 0.0623, 0.0553;
-  `[-3,3,-5]` 0.0592, 0.0531; `[0,1.5,-5]` 0.0532, 0.0507. The default `[3,5,4]`: 0.0670, 0.0629.
-- **Cause:** the lobe takes the shadow map's word for which leaf the sun reaches, and the default map cannot resolve a
-  crown: its distance here is 20 times the camera's 300 m to its target, and the lookup steps over a texel toward the
-  sun. With `distance: 400, resolution: 4096` at `[-3,5,-4]` the figure is 0.0645 on and 0.0668 off.
-- **Ruled out:** one clump self-shading factor, the shoot scattering coefficient of S. Smolander and P. Stenberg, "A
-  method to account for shoot scale clumping in coniferous canopy reflectance models", Remote Sensing of Environment 88,
-  2003, 363-373, https://doi.org/10.1016/j.rse.2003.06.003: at 0.75, 0.57 and 0.4 of the transmittance the figure at
-  `[-3,5,-4]` stays 0.0587 to 0.0593, since any light on the dark side of a crown flattens it.
-- **Tried, not landed:** the lobe times `exp(-t max(-n.l, 0))`, n the shading normal: the sun ray's chord through a
-  round crown. `t = 4` gives 0.0653, 0.0655, 0.0618 and 0.0632 at `[-3,5,-4]`, `[0,5,-5]`, `[0,3,-5]` and the default,
-  but it would also dim a single leaf whose normal is its face, and `t` is not measured.
-- **Next:** occlusion that depends on where the leaf sits in its crown, switched on only for crown-normalled cards, then
-  the `[-3,5,-4]` view added to the oak check.
+- **Repro:** `node packages/biomes/tests/objects-check.mjs`, the oak forest under a default `Shadows` with the sun
+  turned behind the trees, direction `[-3, 5, -4]`: median tree luma texture 0.0606 with leaf light (floor 0.062; 0.0697
+  without it; RTX A6000, WebGPU). The check did not draw that view.
+- **Cause:** the lobe took the shadow map's word for which leaf the sun reaches, and the default map cannot resolve a
+  crown (its distance here is 20 times the camera's 300 m to its target; about a metre a texel over a 9.9 m oak), so
+  every card on a crown's near side glowed. With `distance: 400, resolution: 4096` it measured 0.0645 on, 0.0668 off.
+- **Ruled out:** one clump self-shading factor (Smolander and Stenberg 2003, shoot scattering at 0.75, 0.57 and 0.4 of
+  the transmittance: 0.0587 to 0.0593); a fitted exp(-4 max(-n.l, 0)) of the shading normal (0.0653, but it dims single
+  leaves and 4 is not measured); Beer-Lambert's mean through the crown envelope and the card's own mass as a smooth
+  factor (0.0611: it dims every near-side card evenly and parts no clusters).
+- **Fix:** `ScatterOptions.crownLight` (scatter): the chance a card's line to the sun is open, Beer-Lambert's law over
+  the path through an ellipsoid crown envelope (Norman and Welles 1983; Cescatti 1997) times the path through the
+  card's own foliage mass (its way out read from the face and the blended normal), and each card in a sunfleck or not
+  by one steady number of its own (Nilson 1971's gap probability). `BroadleafLevels.crown` (procedural) derives the
+  envelope, extinction (G 0.5, the cards' leaf area over the envelope, Nilson's clumping of the masses) and mass depth
+  from the drawn tree; biomes passes it for its broadleaves only. 0.0682 backlit, 0.0644 at the default sun (0.0629
+  before).
+- **Regression test:** `packages/biomes/tests/objects-check.mjs` (the backlit view, added),
+  `packages/scatter/test/leaf-transmission.test.js` ("a crown's own leaves ..."), `packages/procedural/test/broadleaves.test.js`
+  ("a leafed crown's envelope holds its cards ...").
+- **Open weak spots:** the far ring's boards carry their plane's normal, so their mass term takes the board for a
+  mass's shell; the conifers pass no crown; a lower sun behind the trees ([0, 3, -5] and lower) is not in the check.
 
 ### Fixed 2026-11-29: leaf light glowed on cards the sun and the viewer saw from the same side (KB-SCATTER-LEAFFACE1, scatter)
 
