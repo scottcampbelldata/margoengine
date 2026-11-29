@@ -2405,16 +2405,49 @@ impl World {
 /// a sliding lock or radians about a turning one.
 const LOCK_ITERATIONS: usize = 24;
 /// Work counts for the lock projection, native only (feature `counts`): iterates that stepped a path [0], the paths they
-/// stepped [1], and the joints whose rows and factors were read again (`refresh_paths`) [2]. The Wasm build has no such
-/// feature, so its code is untouched.
+/// stepped [1], the joints whose rows and factors were read again (`refresh_paths`) [2], the paths' Newton solves
+/// (`newton_right`) [3] and the Newton matrices those solves built and factored [4]. The Wasm build has no such feature, so
+/// its code is untouched.
 #[cfg(feature = "counts")]
-pub static LOCK_STEPS: [core::sync::atomic::AtomicU64; 3] = [const { core::sync::atomic::AtomicU64::new(0) }; 3];
+pub static LOCK_STEPS: [core::sync::atomic::AtomicU64; 5] = [const { core::sync::atomic::AtomicU64::new(0) }; 5];
 const LOCK_CLOSED: f32 = 1e-6;
 /// LockStep `stepped` of a path at the projection's fixed point, or whose line search is spent, for the rest of its stage
 /// (`project_to`).
 const LOCK_STALLED: u32 = 2;
 /// The line search's halvings of an iterate's step (`project_to`).
 const LOCK_CUTS: usize = 8;
+/// A bit of LockStep `stepped` at the first joint of a path whose Newton factor `shed_locks` kept for `take_back_locked`, which
+/// clears it; `project_to` writes `stepped` afresh after both.
+const LOCK_KEPT: u32 = 1 << 31;
+
+/// What a path's Newton solve does with its factor (`newton_right`).
+#[derive(Clone, Copy, PartialEq)]
+enum Factor {
+    /// Builds and factors the matrix, and leaves the slice as every solve leaves it.
+    Fresh,
+    /// As `Fresh`, and keeps what a second right side on the same matrix needs; true when it did.
+    Keep,
+    /// Solves a new right side on the factor `Keep` left, building nothing.
+    Kept,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+std::thread_local! {
+    /// Whether `shed_locks` keeps its paths' factors for `take_back_locked`: true unless a test sets false to compare the bits
+    /// either way. Native only; the Wasm build always keeps them.
+    pub static KEEP_FACTORS: core::cell::Cell<bool> = const { core::cell::Cell::new(true) };
+}
+#[inline(always)]
+fn keep_factors() -> bool {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        KEEP_FACTORS.with(|k| k.get())
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        true
+    }
+}
 /// What the projection's shift over h adds to the speeds: 1 for SHAKE, 2 for the midpoint rule.
 const LOCK_SPEED_SHARE: f32 = 2.0;
 /// A joint's rows and its bodies' poses at the start of a substep, and the discrete gradient
@@ -2612,8 +2645,13 @@ impl World {
                 }
             }
             if any {
-                // RIGHT = -(J W J^T)^-1 J u / h, so the joints' gains over h sum to -P u on each body.
-                self.newton_right(first, last, 1.0 / h, JOINT_BEGAN_0, false);
+                // RIGHT = -(J W J^T)^-1 J u / h, so the joints' gains over h sum to -P u on each body. `take_back_locked` solves on
+                // the same matrix, J W J^T on the rows and inertia the substep began with, which nothing between reads again, so
+                // the factor stays for it (`Factor::Keep`).
+                let factor = if keep_factors() { Factor::Keep } else { Factor::Fresh };
+                if self.newton_right(first, last, 1.0 / h, JOINT_BEGAN_0, false, factor) {
+                    unsafe { (*self.lock_step(self.uu(SOLVE_JOINTS, first) as usize)).stepped |= LOCK_KEPT };
+                }
                 let scale = 0.5 * h * h * h;
                 for i in first..=last {
                     let row = self.uu(SOLVE_JOINTS, i) as usize;
@@ -2680,15 +2718,26 @@ impl World {
             }
         }
         let mut first = from;
-        while any && first < solving {
+        while first < solving {
             let last = self.group_last(first, solving);
             if self.uu(SOLVE_EXACT, first) == 0 {
                 first = last + 1;
                 continue;
             }
+            let step = self.lock_step(self.uu(SOLVE_JOINTS, first) as usize);
+            let kept = unsafe { (*step).stepped } & LOCK_KEPT != 0;
+            unsafe { (*step).stepped &= !LOCK_KEPT };
+            if !any {
+                // No solve: a kept factor is put back as its own solve left it.
+                if kept {
+                    self.newton_settle(first, last);
+                }
+                first = last + 1;
+                continue;
+            }
             // RIGHT = (J W J^T)^-1 (-(gap - target) / h) = -(J W J^T)^-1 J d / h on the rows not yet refreshed, those of the
-            // substep's start; the step of h along them is -P d.
-            self.newton_right(first, last, 1.0 / h, JOINT_BEGAN_0, false);
+            // substep's start; the step of h along them is -P d. The matrix is `shed_locks`'s own, so its factor serves.
+            self.newton_right(first, last, 1.0 / h, JOINT_BEGAN_0, false, if kept { Factor::Kept } else { Factor::Fresh });
             for i in first..=last {
                 let row = self.uu(SOLVE_JOINTS, i) as usize;
                 let (m, axes) = lock_rows(self.uu(JOINT_FLAGS, row));
@@ -2867,7 +2916,7 @@ impl World {
                 first = last + 1;
                 continue;
             }
-            self.newton_right(first, last, 1.0 / h, JOINT_LOCK_P_0, true);
+            self.newton_right(first, last, 1.0 / h, JOINT_LOCK_P_0, true, Factor::Fresh);
             for i in first..=last {
                 let row = self.uu(SOLVE_JOINTS, i) as usize;
                 let (m, axes) = lock_rows(self.uu(JOINT_FLAGS, row));
@@ -2983,7 +3032,7 @@ impl World {
                     asked += self.path_right_to(start, end, 1.0 / h, to);
                     start = end + 1;
                 }
-                self.newton_right(first, last, 1.0 / h, to, counted);
+                self.newton_right(first, last, 1.0 / h, to, counted, Factor::Fresh);
                 let by = h * self.push_share(first, last, asked, h);
                 let before = self.widest_lock(first, last, to);
                 let mut gave = false;
@@ -3163,7 +3212,15 @@ impl World {
     /// the rows the step moves along (`lock_dirs`), so the step closes `rate` of each gap to first order however far G is
     /// from J (Gonzalez 1999 solves the discrete gradient's constraint with this matrix). Householder QR with column
     /// pivoting; a column under the path's tolerance is a dependent row and takes no push.
-    fn newton_right(&mut self, first: usize, last: usize, rate: f32, to: usize, along_dirs: bool) {
+    ///
+    /// A second right side on the same matrix needs only the factor: `Factor::Keep` keeps each Householder reflector below the
+    /// diagonal, its first part in the right side kept whole and its column's own multiple in x, all of which the solve can
+    /// rebuild (that rounding from the reflector and the multiple, the right side from the entries, x from lambda), and returns
+    /// true; `Factor::Kept` then applies the reflectors to its own right side in the factor's order, the operations and so
+    /// the bits a whole solve gives, and leaves the slice as that solve would (Golub and Van Loan 2013, Matrix Computations, 4th
+    /// ed., sections 5.1.6 and 5.2.1 and Algorithm 5.4.1: Q kept in factored form, its reflectors applied to a new right side).
+    /// Only a dense factor of full rank is kept; a banded or a dependent path solves whole each time.
+    fn newton_right(&mut self, first: usize, last: usize, rate: f32, to: usize, along_dirs: bool, factor: Factor) -> bool {
         // The path's slice of NEWTON, which `prepare_joints` sized for its lock rows; none when memory could not hold it, and
         // then the path takes no push (the step reports the failure).
         let at = self.uu(SOLVE_NEWTON, first);
@@ -3175,15 +3232,23 @@ impl World {
                     unsafe { *doubles.add(RIGHT + r) = 0.0 };
                 }
             }
-            return;
+            return false;
         }
         let mut n = 0;
         for i in first..=last {
             n += lock_rows(self.uu(JOINT_FLAGS, self.uu(SOLVE_JOINTS, i) as usize)).0;
         }
         if n == 0 {
-            return;
+            return false;
         }
+        #[cfg(feature = "counts")]
+        {
+            LOCK_STEPS[3].fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+            if factor != Factor::Kept {
+                LOCK_STEPS[4].fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+            }
+        }
+        let keep = factor == Factor::Keep;
         // Carved into its parts in the order `newton_words` counts them, none overlapping another.
         let base = unsafe { self.f(NEWTON).add(at as usize) };
         let list = unsafe { core::slice::from_raw_parts_mut(base as *mut Entry, n) };
@@ -3211,10 +3276,53 @@ impl World {
                 count += 1;
             }
         }
+        if factor == Factor::Kept {
+            // The entries' rows and ends are those the factor was made of; only `ask` is new.
+            for (r, e) in list.iter().enumerate() {
+                rhs[r] = -e.ask;
+            }
+            for c in 0..n {
+                let v = part(vectors + 4 * n, n - c);
+                v[0] = asked[c];
+                for r in c + 1..n {
+                    v[r - c] = nm[r * n + c];
+                }
+                let vv: f64 = v.iter().map(|x| x * x).sum();
+                if vv > 0.0 {
+                    let dot = (c..n).map(|r| v[r - c] * rhs[r]).sum::<f64>() * 2.0 / vv;
+                    for r in c..n {
+                        rhs[r] -= dot * v[r - c];
+                    }
+                    let dot = x[c];
+                    for r in c + 1..n {
+                        nm[r * n + c] -= dot * v[r - c];
+                    }
+                }
+            }
+            for (r, e) in list.iter().enumerate() {
+                asked[r] = -e.ask;
+            }
+            x.fill(0.0);
+            for c in (0..n).rev() {
+                let mut sum = rhs[c];
+                for k in c + 1..n {
+                    sum -= nm[c * n + k] * x[k];
+                }
+                x[c] = sum / nm[c * n + c];
+            }
+            for c in 0..n {
+                lambda[perm[c] as usize] = x[c];
+            }
+            for (e, &l) in list.iter().zip(lambda.iter()) {
+                let doubles = self.doubles(e.at as usize);
+                unsafe { *doubles.add(RIGHT + e.r as usize) = l };
+            }
+            return false;
+        }
         // Each end as (body, sign, its part of the row, its Moving).
         let ends = |e: &Entry, row: &Row| [(e.a, -1.0f64, row.d, row.ta, e.ma), (e.b, 1.0f64, row.d, row.tb, e.mb)];
         if n >= banded_from() && self.newton_banded(list, nm, rhs, own, order) {
-            return;
+            return false;
         }
         for p in 0..n {
             for q in 0..n {
@@ -3272,11 +3380,22 @@ impl World {
             }
             v[0] -= alpha;
             let vv: f64 = v.iter().map(|x| x * x).sum();
+            if keep {
+                asked[c] = v[0];
+            }
             if vv > 0.0 {
                 for k in c..n {
                     let dot: f64 = (c..n).map(|r| v[r - c] * nm[r * n + k]).sum::<f64>() * 2.0 / vv;
                     for r in c..n {
                         nm[r * n + k] -= dot * v[r - c];
+                    }
+                    if keep && k == c {
+                        // The reflector stays below the diagonal, where its column's rounding was, and the column's own
+                        // multiple in x, which the solve does not read until it fills it.
+                        x[c] = dot;
+                        for r in c + 1..n {
+                            nm[r * n + c] = v[r - c];
+                        }
                     }
                 }
                 let dot: f64 = (c..n).map(|r| v[r - c] * rhs[r]).sum::<f64>() * 2.0 / vv;
@@ -3288,6 +3407,17 @@ impl World {
                 norms[k] = (c + 1..n).map(|r| nm[r * n + k] * nm[r * n + k]).sum();
             }
             rank = c + 1;
+        }
+        if keep && rank < n {
+            // Not kept: the dependent rows' solve starts from the right side kept whole.
+            for (r, e) in list.iter().enumerate() {
+                asked[r] = -e.ask;
+            }
+        }
+        let kept = keep && rank == n;
+        let scratch = part(vectors + 4 * n, n);
+        if kept {
+            scratch.copy_from_slice(x);
         }
         x.fill(0.0);
         if rank < n {
@@ -3358,7 +3488,7 @@ impl World {
                 let doubles = self.doubles(e.at as usize);
                 unsafe { *doubles.add(RIGHT + e.r as usize) = l };
             }
-            return;
+            return false;
         } else {
             for c in (0..rank).rev() {
                 let mut sum = rhs[c];
@@ -3374,6 +3504,53 @@ impl World {
         for (e, &l) in list.iter().zip(lambda.iter()) {
             let doubles = self.doubles(e.at as usize);
             unsafe { *doubles.add(RIGHT + e.r as usize) = l };
+        }
+        if kept {
+            // x is lambda in pivot order, so it holds the multiples until the next solve or `newton_settle` writes it again; the
+            // reflector's scratch takes back what the factor left in it: place j from the last column that wrote it, n - 1 - j.
+            x.copy_from_slice(scratch);
+            for j in 0..n {
+                let c = n - 1 - j;
+                scratch[j] = if j == 0 { asked[c] } else { nm[(c + j) * n + c] };
+            }
+        }
+        kept
+    }
+
+    /// Puts a path's kept factor (`Factor::Keep`) back as its own solve left it when no second solve comes: the rounding below
+    /// the diagonal from each reflector and its multiple, the right side kept whole from the entries, and x from lambda. A
+    /// `Factor::Kept` solve does the same, so the slice, which the arena hash reads, holds the bits whole solves leave
+    /// (`a_kept_factor_leaves_the_bits_whole_solves_leave`).
+    fn newton_settle(&mut self, first: usize, last: usize) {
+        let at = self.uu(SOLVE_NEWTON, first) as usize;
+        let mut n = 0;
+        for i in first..=last {
+            n += lock_rows(self.uu(JOINT_FLAGS, self.uu(SOLVE_JOINTS, i) as usize)).0;
+        }
+        let base = unsafe { self.f(NEWTON).add(at) };
+        let list = unsafe { core::slice::from_raw_parts(base as *const Entry, n) };
+        let doubles = unsafe { base.add(n * ENTRY_WORDS as usize) as *mut f64 };
+        let part = |from: usize, len: usize| unsafe { core::slice::from_raw_parts_mut(doubles.add(from), len) };
+        let nm = part(0, n * n);
+        let vectors = 2 * n * n;
+        let (asked, x, lambda) = (part(vectors + n, n), part(vectors + 5 * n, n), part(vectors + 6 * n, n));
+        let perm = unsafe { core::slice::from_raw_parts(doubles.add(vectors + 7 * n) as *const u32, n) };
+        for c in 0..n {
+            // The reflector's size as the factor summed it, its parts in the same order; the scratch keeps what it holds.
+            let vv: f64 = core::iter::once(asked[c]).chain((c + 1..n).map(|r| nm[r * n + c])).map(|x| x * x).sum();
+            if vv > 0.0 {
+                let dot = x[c];
+                for r in c + 1..n {
+                    let v = nm[r * n + c];
+                    nm[r * n + c] -= dot * v;
+                }
+            }
+        }
+        for c in 0..n {
+            x[c] = lambda[perm[c] as usize];
+        }
+        for (r, e) in list.iter().enumerate() {
+            asked[r] = -e.ask;
         }
     }
 

@@ -57,9 +57,23 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   66,641 m/s, under RANGE; nearest the energy bound 0.898; no gain); their projection takes 16 % more iterates and reads
   38 % more joints again in all, seed 39 the most (46.7 M joints read against 9.6 M). The hang of over 20 minutes seen with
   the unlanded copy of KB-PHYS-LOCKSTALL1 does not happen on main: seeds 30 to 36 run in 3 to 59 s, as without the fix.
+- **Cost, and what was taken back (2026-11-29):** the projector's solve is on J W J^T at the substep's start rows, and
+  `take_back_locked` solves on that matrix next with nothing read again between, so `newton_right` keeps the first factor
+  (`Factor::Keep`: each Householder reflector below the diagonal, its first part and its multiple in two vectors the
+  slice rebuilds) and the take-back applies it to its own right side (`Factor::Kept`), the operations and order of a
+  whole solve (Golub and Van Loan 2013, Matrix Computations, 4th ed., sections 5.1.6 and 5.2.1, Algorithm 5.4.1). Only a
+  dense path of full rank keeps it; a banded or a dependent path solves whole. Counted with `--features counts`, Newton
+  solves and the factors they built: the 46 joint tests 856,501 on 856,501 before, on 701,159 after (18 % fewer); web
+  seed 1 373,638 on 373,638 to 358,514 (4 %); web seed 39 3,319,402 on 3,319,402 to 3,136,817 (5.5 %). Every hash
+  holds: seeds 1 and 39 end on the same state and arena hashes (2341630619 and 2465214133, 318588448 and 4019307177), the
+  joint tests print the same figures, the native replay lists pass and `replay-hash.json` moves only `kernelSource`. The
+  16 % more iterates and 38 % more joints read again over the web seeds are the motion the fix changed, not its solve
+  (seed 39: 2,590,883 of its 3,319,402 solves are projection steps), so they stand as measured above.
 - **Regression tests:** `packages/physics/kernel/tests/joints.rs` `a_welded_figure_stands_still_on_its_foot`;
   `packages/ragdoll/tests/balance.test.js` "Barbarian settles on its own legs", "Seed-san stands quiet at 10 solver
-  passes" and "RiggedFigure stands quiet at 20 solver passes".
+  passes" and "RiggedFigure stands quiet at 20 solver passes"; for the kept factor `packages/physics/kernel/tests/lock_factor.rs`
+  `a_kept_factor_leaves_the_bits_whole_solves_leave` (state and arena hashes each step, kept against built again, and one
+  factor fewer a substep under `counts`).
 
 ### Fixed 2026-11-29: a following grass scatter blended blades behind others over them, in row order across its grid (KB-SCATTER-BLENDORDER1, scatter)
 
