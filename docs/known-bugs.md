@@ -1189,6 +1189,19 @@ both registry mirrors and the snapshot fingerprint.
 - **Fix:** one helper (`packages/shared/occlude-ambient.js`) multiplies every ambient term. Test:
   `packages/scatter/test/contact.browser.mjs` (1.000 against 0.502 before and after).
 
+### Open 2026-11-29: a probe's velocity drawn over many sub-frames reads still surfaces as moving (KB-SHOT-SUBVEL1, shot tool and velocity)
+
+- **Repro:** the rail-line fire-off shot (`.lane/rail-nofire.json` in lane B) with `subframes` 64 in place of 8,
+  `node tools/shot/cli.mjs <file> --once --seconds 1.1`, then |velocity - motion| per pixel of the early probe by
+  distance. With 8 sub-frames and every plant still (wind bend removed), within 10 m the median is 0.20 px and 11 %
+  read over half a pixel; with 64 sub-frames, wind on, the median within 10 m is 3.08 px and 98 % read over half a
+  pixel (10 to 20 m: 0.96 px, 82 %; beyond 400 m: 0.01 px). The check then leaves those pixels out as moving.
+- **Cause (suspected, not traced):** the probe's velocity is the last sub-frame step scaled to a frame
+  (`tools/shot/render.mjs`, scale 1 / fps / step: 16 at 8 sub-frames, 128 at 64). The error grows with nearness,
+  as a float32 rounding of world positions about 1.6 km from the origin projected twice and differenced over a
+  0.26 ms step would. Next: measure the same still scene's velocity at 8, 16, 32 and 64 sub-frames, then compare a
+  camera-relative projection in the velocity passes, or a velocity over the whole frame interval in the shot tool.
+
 ### Open 2026-11-28: four timber-valley shots fail look checks once they pool frames and carry velocity (KB-LOOK-TV-POOLFAILS1, scenes)
 
 - **Repro:** `node tools/shot/cli.mjs tools/shot/shots/timber-valley-<shot>.json --once --seconds 1.1` (RTX A6000,
@@ -1267,6 +1280,21 @@ both registry mirrors and the snapshot fingerprint.
   something the engine does wrong. Mid's sky smear at the top left: in the probe frame the branch (9 m, moving -61,
   -33 px a frame by the camera alone) is still on screen; the off pixels are sky pixels along its leaves' leading
   edges, darker than the sky, further ahead than `blurReach` allows (a sub-frame's blur, about 2 px at 8 sub-frames).
+  Round 2 (2026-11-29, lane B, renders `.lane/st/r71-*` untracked): the 14 to 17 m change is neither sampling nor
+  sway nor parallax the depth can show. Not sampling: at render scale 1 the band holds 2,621 off pixels, at 2 (the
+  shot's) 3,057; with 64 sub-frames in place of 8 the picture at those pixels is the same (the same pose, mean
+  difference 0.6 of 255) and, scored without velocity, the band grows slightly (10,805 to 11,742). Not sway: with the
+  wind bend removed from every scatter's shader (a still scene) the band stays (3,649), and the grass's velocity there
+  is right (|v - f| under 0.5 px on all 3,057 off pixels, as for a still surface). Not the coverage share of
+  `ScatterVelocity` (0.05 in place of 0.5: no change) nor the far-first order (off in the still scene: 3,409). Not
+  parallax between recorded depths: with every covered blade writing depth, 7.9 % of the off pixels have a 3 x 3
+  motion split over half a pixel against 14 % of all pixels at that distance. The warp lines up (the window's best
+  global shift is 0). The unlit albedo AOV, one pass with no lighting, TAA, occlusion or blur, changes in the band
+  about as much as the frame (4,730 against 6,562 without velocity), and so does the plants mask: the near grass's
+  rasterised coverage changes beyond a one-depth warp while every plant is still. Next: the view-dependent parts of
+  `grassPoseCode` (the filter's widening along `perp`, `face`, `wide`) and the near layer's `edgeThin` and ring
+  pops, each tested on the still scene's albedo AOV (`.lane/aovshim.mjs`). The 64 sub-frame run also found
+  KB-SHOT-SUBVEL1.
 - **Rail-line penumbra mid (traced, 2026-11-29):** the fresh render finds 1,699 interior pixels of penumbra ground
   (bound needs 2,055). Plants cover 87,848 of the 98,853 penumbra pixels; the 11,005 on the ground are mostly far
   (median nearness 225 of 255 at scale 2,000 m: about 250 m), where a 20 m tree's penumbra is about 0.2 m wide, under a
