@@ -22371,5 +22371,13 @@ Written from the public descriptions of thin-leaf transmission; no engine source
   diffuse transmission to the other side; not ratified).
 - Measured leaf transmittance and reflectance: ANGERS 2003, already credited in THIRD-PARTY-NOTICES.md for the grass.
 
-Margo's own: the lobe is the Lambertian one on the face turned from the sun, tinted by the measured ratio over the
+- M. S. Mikkelsen, "Bump mapping unparametrized surfaces on the GPU", Journal of Graphics, GPU, and Game Tools 15(1),
+  2010, pp. 49-61, https://doi.org/10.1080/2151237X.2010.10390651 (citation and abstract: surface quantities from
+  screen-space derivatives of the position).
+- S. Smolander and P. Stenberg, "A method to account for shoot scale clumping in coniferous canopy reflectance models",
+  Remote Sensing of Environment 88(4), 2003, pp. 363-373 (search excerpts: within-shoot multiple scattering and the
+  shoot silhouette ratio). Not modelled yet.
+
+Margo's own: the lobe is the Lambertian one about the leaf's own face (the cross product of the position's screen
+derivatives, turned to the viewer), drawn where the sun is behind that face, tinted by the measured ratio over the
 albedo, added to core's direct light so the sun's shadows apply, with the shadow offset toward the sun.

@@ -34,36 +34,35 @@ function lit(options, Kind = Scatter, shader = shadowed) {
   effect.dispose();
   return code;
 }
-const cards = { material: new PbrMaterial(), textures: textures(0.5) };
-const leaves = { ...cards, leafTransmission: true };
+const leaves = { material: new PbrMaterial(), textures: textures(0.5) };
 const lightSide = 'shadowLit(direct,i.position,i.normal*select(-1.0,1.0,dot(i.normal,l)>=0.0))';
 
-// Off until asked: drawn by default it took the shadowed oak forest of the biome look check under its floor
-// (packages/biomes/tests/objects-check.mjs, which holds the pixels).
-test('no leaf passes sunlight unless asked, leaf cards included', () => {
-  const code = lit(cards);
-  assert.doesNotMatch(code, /scatterLeaf/);
-  assert.ok(code.includes('shadowLit(direct,i.position,i.normal)'), 'the lookup as before');
-});
-
-test('asked leaf cards pass sunlight inside the shadowed direct light', () => {
+test('leaf cards pass sunlight by default, inside the shadowed direct light', () => {
   const code = lit(leaves);
-  assert.match(code, /let direct=scatterLeaf\(n,l,surfColor,surfMetal\)\+/);
+  assert.match(code, /let direct=scatterLeaf\(i\.position,v,l,surfColor,surfMetal\)\+/);
   assert.match(code, /vec3f\(1\.090900,1\.172600,0\.000000\)/, 'the measured green leaf');
-  assert.match(code, /max\(-dot\(n,l\),0\.0\)\/3\.14159265/, 'only a face turned from the sun');
+  // The card's own face decides which side the sun is on: its shading normals lean out of the crown.
+  assert.match(code, /let c=cross\(dpdx\(p\),dpdy\(p\)\);let face=c\*\(select\(-1\.0,1\.0,dot\(c,v\)>=0\.0\)/);
+  assert.match(code, /max\(-dot\(face,l\),0\.0\)\/3\.14159265/, 'only from the side away from the viewer');
   assert.ok(code.includes(lightSide), 'the shadow lookup steps toward the sun');
   assert.equal(code.match(/let linear=([^;]+);/)[1].includes('scatterLeaf'), false, 'not added past the shadows');
 });
 
-test('false draws none; an uncut surface asked passes it, and so does a leaf of its own ratio', () => {
-  for (const options of [{ material: new PbrMaterial() }, { ...cards, leafTransmission: false }]) {
+test('solid, one-sided and uncut surfaces pass none unless asked; false turns it off', () => {
+  for (const options of [
+    { material: new PbrMaterial() },
+    // A map without a stated cut-off (a bark): masked by the default, yet not taken for leaves.
+    { material: new PbrMaterial(), textures: textures(0) },
+    { material: new PbrMaterial({ doubleSided: false }), textures: textures(0.5) },
+    { ...leaves, leafTransmission: false },
+  ]) {
     const code = lit(options);
     assert.doesNotMatch(code, /scatterLeaf/);
     assert.ok(code.includes('shadowLit(direct,i.position,i.normal)'), 'the lookup as before');
   }
   assert.match(
     lit({ material: new PbrMaterial(), leafTransmission: true }),
-    /scatterLeaf\(n,l,i\.color,i\.material\.y\)/,
+    /scatterLeaf\(i\.position,v,l,i\.color,i\.material\.y\)/,
   );
   assert.match(lit({ ...leaves, leafTransmission: [0.5, 0.25, 0] }), /vec3f\(0\.500000,0\.250000,0\.000000\)/);
 });

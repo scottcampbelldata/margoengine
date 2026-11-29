@@ -16644,6 +16644,12 @@
       "commit": "pending",
       "reason": "@margoengine/procedural/fir-sprays 1,694 to 1,859 B gzip (ceiling 1,724 to 2,115, measured + 256): the card winding by each triangle's normals (card-winding.ts), which keeps one winding a card right with crown normals too. Worth it: half the triangles and no card shading turned away (KB-PROCEDURAL-WINDING2). A fixed winding would be wrong on crown-normal sprays, and a lazy part would cost more than the helper. Core and stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "scatter-leaf-face",
+      "grew": 1,
+      "reason": "@margoengine/scatter measures 33218 B gzip (ceiling 33015 -> 34215, measured + max(3%, 256 B)). 33174 B before this change on the same build, already over the ceiling since b578a21735 (alpha mips keep each area's coverage); the 44 B are the leaf light's face from screen derivatives (KB-SCATTER-LEAFFACE1), shader text inside the leaf stage, which a split would load for every leaf scatter anyway."
     }
   ],
   "items": {
@@ -17830,7 +17836,7 @@
     "@margoengine/save/scene-state": 1267,
     "@margoengine/save/signed": 2837,
     "@margoengine/save/slots": 6151,
-    "@margoengine/scatter": 33015,
+    "@margoengine/scatter": 34215,
     "@margoengine/scatter/attributes": 2319,
     "@margoengine/scatter/clearing-map": 1711,
     "@margoengine/scatter/foliage": 3502,

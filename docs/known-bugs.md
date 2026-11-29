@@ -168,25 +168,35 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   mass (fir pixels, linear luminance p10/p50/p90 0.0055/0.0210/0.0577).
 - **Cause:** only grass blades could pass sunlight; a leaf card lit from behind had sky light alone, though a leaf
   passes about as much visible light as it reflects.
-- **Fix:** `ScatterOptions.leafTransmission`, a diffuse transmission lobe in core's direct light under `Shadows`. Off
-  by default since 2026-11-29 (KB-SCATTER-LEAFSELFSHADE1, open): the default crowns still draw dark from that side.
+- **Fix:** `ScatterOptions.leafTransmission`, a diffuse transmission lobe in core's direct light, on by default for
+  double-sided cut-out leaf cards under `Shadows`; the biome shrubs, ferns and palm fronds ask for it. Its first form
+  judged the sun's side by the shading normal (KB-SCATTER-LEAFFACE1, below).
 - **Frames** (RTX A6000, WebGPU, the film's own stills, this change over ecd8c518b0): pixels changed by more than 8
   levels are 16.4 percent of the meadow, 8.5 of the climb and 2.4 of the distant trees; their linear luminance, median,
   0.0166 to 0.0387, 0.0193 to 0.0386 and 0.0238 to 0.0423. By eye the near crowns show green undersides and stand
   apart; far stands change little. Not checked on the WebGL2 layer.
 - **Regression test:** `packages/scatter/test/leaf-transmission.test.js`.
 - **Open weak spots:** conifer needles take the broadleaf transmittance, so the film's firs turn a warmer, lighter green
-  than a subalpine fir's. The frames above were drawn with the lobe on.
+  than a subalpine fir's. The frames above were drawn by the shading normal, before KB-SCATTER-LEAFFACE1.
 
-### Open 2026-11-29: light through leaves flattens tree crowns under shadows, so it is off (KB-SCATTER-LEAFSELFSHADE1, scatter)
+### Fixed 2026-11-29: leaf light glowed on cards the sun and the viewer saw from the same side (KB-SCATTER-LEAFFACE1, scatter)
 
-- **Repro:** `node packages/biomes/tests/objects-check.mjs` with `leafTransmission` defaulting on for cut-out leaf cards:
-  the oak forest drawn under an attached `Shadows` measures 0.0536 median tree luma texture (floor 0.062; 0.0670 with
-  the lobe off, 0.0703 without shadows; RTX A6000). The check drew no shadows when the lobe landed, so it passed.
-- **Cause:** the transmitted light of a leaf is shadowed only by what a shadow map resolves. Leaves shading each other
-  inside a card and a clump, finer than a texel, are not modelled, so every back-lit card of a crown takes the full sun.
-- **Fixed so far:** off by default, and the look check measures the shadowed forest against the same floor.
-- **Left:** leaf-scale self-shading for the transmitted light, then the default back on.
+- **Repro:** `node packages/biomes/tests/objects-check.mjs`: the oak forest drawn under an attached `Shadows` measured
+  0.0536 median tree luma texture with leaf light (floor 0.062; 0.0670 without it; RTX A6000). The check drew no shadows
+  when the lobe landed, so it passed; for one commit the lobe was off by default.
+- **Cause:** the lobe was max(-n.l, 0) of the shading normal. A foliage card's normals lean out of its crown, so on many
+  cards n pointed from the sun while the sun and the viewer stood on the same side of the card: no light can pass such a
+  leaf toward the viewer, yet it glowed and filled the shade between the crown's clusters.
+- **Fix:** the lobe takes the card's own face toward the viewer, from the screen derivatives of its position; on by
+  default again, 0.0629 on the shadowed forest.
+- **Regression test:** `packages/biomes/tests/objects-check.mjs` (the shadowed forest) and
+  `packages/scatter/test/leaf-transmission.test.js`.
+- **Frames** (Above the Treeline, leaf light on against off on this build, RTX A6000, WebGPU): pixels changed by more
+  than 8 levels are 6.0 percent of the meadow, 1.6 of the climb and 0.2 of the distant trees (the shading-normal form
+  changed 16.4, 8.5 and 2.4); their linear luminance, median, 0.0151 to 0.0284, 0.0160 to 0.0283 and 0.0200 to 0.0334.
+  By eye the near firs show green undersides; the crowns stay dark from this camera and far stands barely change.
+- **Open weak spots:** the lobe still costs some crown contrast (0.0670 to 0.0629), more with the sun facing the camera
+  (0.0617 to 0.054, a view the check does not draw): leaf-scale self-shading inside a card is not modelled.
 
 ### Fixed 2026-11-29: light through blades and foliage ignored shadows (KB-SCATTER-TRANSLSHADOW1, scatter)
 

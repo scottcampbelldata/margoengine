@@ -147,8 +147,12 @@ test('each tree, shrub and rock part gets its LOD mesh chain, per-instance tint 
     assert.deepEqual(part.options.variation, { hue: 0.02, value: 0.1 });
     assert.equal(part.options.clusters, undefined);
   }
-  // No part asks for light through its leaves: drawn, it flattens crowns under shadows (objects-check.mjs).
-  for (const part of [...byMesh.values()].flat()) assert.equal(part.options.leafTransmission, undefined);
+  // Thin leaves without a cut-out map ask for the light through them (2026-11-29); closed lobes, skirts, wood and stone
+  // do not, and the oak's cards are left to scatter's default, on for its cut-out atlas.
+  for (const key of ['shrub', 'tundra-shrub', 'palm'])
+    assert.equal(byMesh.get(key)[1].options.leafTransmission, true, `${key} leaves pass sunlight`);
+  for (const part of [broadleaf.canopy, birch.canopy, conifer.canopy, byMesh.get('shrub')[0], rock])
+    assert.equal(part.options.leafTransmission, undefined);
   assert.ok(broadleaf.canopy.options.textures.alphaCutoff > 0);
   // Each canopy tree its own green (the palette of the biomes look round 1, kept under the variation), each brighter
   // than its colour before that round: one leaf green (0.08, 0.2, 0.05; luma 0.162) and the needles (0.05, 0.14, 0.06;

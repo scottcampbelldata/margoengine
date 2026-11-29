@@ -679,8 +679,10 @@ export class Scatter implements EnginePlugin {
       throw new RangeError('Scatter leafTransmission must be true, false or three numbers from 0 to 4');
     if (leaf && (!options.material || options.blades))
       throw new RangeError('Scatter leafTransmission needs a material; blades take blades.translucency instead');
-    // Off unless asked: under shadows it fills the shade that parts a crown's clusters (the biome look check).
-    this.leaf = leaf ? (leaf === true ? leafTransmittance : [...(leaf as readonly number[])]) : undefined;
+    // On by default for leaf cards: a stated cut-out drawn from both sides.
+    const through =
+      leaf ?? ((options.textures?.alphaCutoff ?? 0) > 0 && !options.blades && options.material!.data[6] > 0.5);
+    this.leaf = through ? (through === true ? leafTransmittance : [...(through as readonly number[])]) : undefined;
     if (!Number.isFinite(lodFade) || lodFade < 0 || lodFade > 100000)
       throw new RangeError('Invalid scatter LOD fade; set lodFade to a finite number from 0 to 100000.');
     if (

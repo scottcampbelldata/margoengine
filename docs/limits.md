@@ -13268,13 +13268,18 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
 - **Size:** the entry is 13,648 B gzip (12,526 B before the firing solution; 11,441 B before the spin drift; 11,008 B before the roll and the bounded steps; 9,259 B before the ground, the record and the turn; 7,243 B before strikes; 4,483 B before the solver). Core and Stage gain zero bytes.
 
 Light through leaves (2026-11-29). `ScatterOptions.leafTransmission` adds a Lambertian transmission lobe,
-albedo x T x 0.96 x (1 - metalness) x max(-n.l, 0) / pi, to core's direct light on faces turned from the sun, only under attached `Shadows` (without them: none drawn), T the
-transmittance over reflectance per linear RGB channel (0 to 4; `true` takes [1.0909, 1.1726, 0], green sycamore maple
-leaves, ANGERS 2003), the transmitted albedo held to 1 less the albedo. Off by default, in scatter and in the biome
-parts. Not modelled: sky light through a leaf, thickness or per-species spectra (conifer needles take the
+albedo x T x 0.96 x (1 - metalness) x max(-f.l, 0) / pi, to core's direct light where the sun is behind the face seen,
+f the face toward the viewer from the screen derivatives of the world position (flat per triangle, so a smooth modelled
+leaf's transmitted light is faceted; far from the origin or very close, float32 positions make it noisy), only under attached `Shadows` (without them: none drawn), T the
+transmittance over reflectance per linear RGB channel (0 to 4; default [1.0909, 1.1726, 0], green sycamore maple leaves,
+ANGERS 2003), the transmitted albedo held to 1 less the albedo. On by default for a double-sided material whose textures
+state an `alphaCutoff` above 0, and for the biome shrubs, ferns and palm fronds; off for closed crown lobes, cone skirts,
+bark and stone. Not modelled: sky light through a leaf, thickness or per-species spectra (conifer needles take the
 broadleaf value), a leaf's own scattering lobe. Under `Shadows` a pixel still makes one lookup, offset toward the sun.
 A shader whose plugin replaced core's `direct` draws none. Fixed for the scatter's life.
-Why it is off, measured on the RTX A6000 (the biome look check's oak forest, median tree luma texture, floor 0.062):
-0.0703 without shadows; under attached `Shadows` with every part casting, 0.0670 without the lobe and 0.0536 with it.
-The lobe fills the shade inside a crown, which a shadow map is too coarse to give back. Leaf-scale self-shading inside a
-card, finer than a shadow map holds, is not modelled (KB-SCATTER-LEAFSELFSHADE1).
+Measured on the RTX A6000 (the biome look check's oak forest, median tree luma texture, floor 0.062): 0.0703 without
+shadows; under attached `Shadows` 0.0670 without the lobe and 0.0629 with it, so it still costs a little crown contrast.
+Judged by the shading normal instead, as it first was, it measured 0.0536. With the sun turned to face the camera
+(direction -3, 3, -5, not part of the check) the same forest measures 0.0617 without the lobe and 0.054 with it, while
+by eye the crowns read lit and parted rather than black. Leaf-scale self-shading inside a card, finer than a shadow map
+holds, is not modelled and would keep more of that contrast (Smolander and Stenberg 2003, shoot scale clumping).
