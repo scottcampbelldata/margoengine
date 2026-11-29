@@ -15854,8 +15854,8 @@
         "gzip": 5577
       },
       "./breakable": {
-        "raw": 58334,
-        "gzip": 19414
+        "raw": 81770,
+        "gzip": 27958
       },
       "./debug-view": {
         "raw": 4092,
@@ -19407,6 +19407,11 @@
       "raw": 1099,
       "gzip": 630,
       "brotli": 543
+    },
+    "packages/physics/dist/breakable-thread.js": {
+      "raw": 13656,
+      "gzip": 5575,
+      "brotli": 4942
     },
     "packages/physics/dist/hull-slamming-kernel.wasm": {
       "raw": 20492,

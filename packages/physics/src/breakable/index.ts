@@ -2,6 +2,8 @@
 // Breakable rigid bodies over Margo's own physics kernel with 3D convex Voronoi fracture,
 // connection graphs, support anchors (X-42), cumulative impact damage (X-43), debris policies,
 // and a built-in debug wireframe overlay.
+export { voronoiFractureAsync } from './async.js';
+export type { BreakableWorkerOptions } from './async.js';
 export { BreakableBody, BreakableWorld } from './breakable.js';
 export type {
   BreakableAnchorMode,

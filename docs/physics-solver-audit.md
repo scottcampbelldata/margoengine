@@ -4235,16 +4235,27 @@ The P9 checklist of docs/physics-parity-bar.md is met (b63a217ba). Against the e
    04f101648f), and with it lifted the sweep runs every body down to pieces of 2 mg; the 1 g pane at 14 km/s keeps
    0.5625 of the energy given (0.98 before the kernel fix). The weld of a cell's close corners went with
    KB-HULL-MICROFACE1 (af5c738ae1).
-6. **Scale: open, one piece left (2026-11-29).** Work counts are recorded: every fracture result carries
+6. **Scale: met (2026-11-29), with what it does not do stated.** Work counts: every fracture result carries
    `work` (clips, cuts, vertices visited, planes skipped), pinned at 12, 64 and 256 cells for the three patterns in
-   `tests/breakable.test.js` (uniform at 256 cells: 5,963 clips over 96,632 vertices, 59,317 of 65,280 planes
-   skipped). The clip stays TypeScript by measurement, on the coordinator's decision: it is 13 to 21 percent of a
-   break (the add, the hit and the first step) and under 1 percent of the break and the second after it, the rest
-   being the kernel (Rust/Wasm) building the hulls and stepping the pieces, so a port has no measured gain to show.
-   Open: the fracture runs on the main thread (a 256-cell break is close to a second there on a loaded laptop), and
-   a worker entry with bit-identical results is ordered and not built. Noted, not done: the radial and brick
-   patterns cull far less than uniform (38,264 and 43,259 clips at 256 cells for about 3,300 cuts), since the cull
-   is by the cell's farthest vertex and their cells are thin.
+   `tests/breakable.test.js` (uniform at 256 cells: 5,180 clips over 80,448 vertices, 60,100 of 65,280 planes
+   skipped). A bounding-box cull (the box corner farthest along the plane normal) took the radial pattern at 256
+   cells from 38,264 clips to 8,812 and brick from 43,259 to 7,874, about an hour's work: the cuts are the same
+   (3,336 and 3,215) and so is every cell, checked by hashing 18 fractures against a build without it. No Rust/Wasm
+   port, by measurement and on the coordinator's decision: the clip is 13 to 21 percent of a break (the add, the hit
+   and the first step) and under 1 percent of the break and the second after it, the rest being the kernel
+   (Rust/Wasm) building the hulls and stepping the pieces, so a port has no measured gain to show. The worker:
+   `BreakableWorld.addAsync` and `voronoiFractureAsync` cut the cells on `breakable-thread.js`, started by URL only
+   when called, as the package's other threads are. `tests/breakable-worker.test.js` holds the result to the main
+   thread's bit for bit (cells, bonds, work counts, the motion after a break, bodies joining in the order of the
+   calls), with the coded error or the main-thread fallback when no worker starts, the signal, and a disposed world;
+   `npm run test:physics-breakable-page` holds the same in a browser's own worker, on WebGPU and the WebGL2 layer.
+   What the worker does not move is the hit: the kernel builds each piece's hull and body and steps them on the
+   stepping thread, and an `'impact'` body is cut there. Indicative times on a loaded laptop at 256 cells: `add`
+   123 ms on the thread, `addAsync` 23 ms at its longest stretch, the hit and its first step 489 ms. The kernel's own
+   threads: the pieces are bodies of the rigid kernel, whose threaded build solves islands on worker threads
+   (`loadKernel({ threads: true })`); breakable adds nothing to that, and a break has not been measured on the
+   threaded kernel. The cost of 256 touching pieces in one step is the rigid row's and was reported to it. Large
+   worlds: positions are in the rigid world's frame; the solver converts between no cells (docs/limits.md).
 7. **Direction: met (2026-11-29).** Seed, sites, pattern, `prefracture(point)`, `applyImpact`, `applyExplosion`,
    `onBreak`, pieces as meshes the renderer draws, and `BreakableSolver.breakAt(time, impact, { push })`: a break
    placed at a time on the world's clock and a place, kept in the solver's state. `tests/coupling/breakable.test.js`

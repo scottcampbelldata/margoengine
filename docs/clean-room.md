@@ -237,7 +237,14 @@ compounds of convex pieces; the parts come from Margo's own `convexDecomposition
 "Approximate Convex Decomposition for 3D Meshes with Collision-Aware Concavity and Tree Search", ACM TOG 41(4), 2022,
 https://doi.org/10.1145/3528223.3530103, recorded with that entry). The area two parts' cells share is found by
 clipping one face to the other's edges, after I. E. Sutherland and G. W. Hodgman, "Reentrant Polygon Clipping",
-Communications of the ACM 17(1), 1974, https://doi.org/10.1145/360767.360802, from its definition.
+Communications of the ACM 17(1), 1974, https://doi.org/10.1145/360767.360802, from its definition. The clipper's bounding-box cull (2026-11-29) is
+the test of a box against a plane by the box corner farthest along the plane's normal: N. Greene, "Detecting
+Intersection of a Rectangular Solid and a Convex Polyhedron" (Graphics Gems IV, Academic Press, 1994, pp. 74-82), and
+C. Ericson, "Real-Time Collision Detection" (Morgan Kaufmann, 2005), section 5.2.3, from their descriptions; its
+tolerance is the clip's own. The fracture worker (`src/breakable/thread.ts`, `async.ts`) is written from the HTML
+Standard, "Web workers" and "Structured data" (transferable objects), https://html.spec.whatwg.org/multipage/workers.html
+and https://html.spec.whatwg.org/multipage/structured-data.html, and Node's `worker_threads` documentation,
+https://nodejs.org/api/worker_threads.html. No code was read.
 [Raghavachary 2002](https://doi.org/10.1145/1242073.1242200),
 [Parker and O'Brien 2009](https://doi.org/10.1145/1599470.1599492),
 [Müller et al. 2013](https://doi.org/10.1145/2461912.2461934),

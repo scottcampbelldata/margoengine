@@ -119,7 +119,10 @@ export interface BreakableFractureWork {
   readonly cuts: number;
   /** Vertices the clips visited: the sum, over every clip, of the vertices of the cell it was given. */
   readonly vertices: number;
-  /** Bisector planes never tested, since no site that far away can reach the cell (of sites * (sites - 1) in all). */
+  /**
+   * Bisector planes never clipped (of sites * (sites - 1) in all): those of sites too far away to reach the cell, and
+   * those the cell's bounding box lies wholly inside.
+   */
   readonly skipped: number;
 }
 
@@ -134,6 +137,26 @@ export interface VoronoiFractureResult {
 }
 
 type MutableVec3 = [number, number, number];
+
+/** @internal Builds one render geometry of a cell from its triangle mesh. */
+export type GeometryMaker<G> = (positions: number[], normals: number[], indices: number[]) => G;
+
+/** @internal A fracture cell whose render geometries are of the maker's kind (a core `Geometry`, or a thread's arrays). */
+export type FractureCellOf<G> = Omit<BreakableCell, 'geometry' | 'exteriorGeometry' | 'interiorGeometry'> & {
+  readonly geometry: G;
+  readonly exteriorGeometry: G | null;
+  readonly interiorGeometry: G | null;
+};
+
+/** @internal A {@link VoronoiFractureResult} over the maker's kind of geometry. */
+export interface FractureOf<G> {
+  readonly cells: FractureCellOf<G>[];
+  readonly adjacencies: CellAdjacency[];
+  readonly work: BreakableFractureWork;
+}
+
+const coreGeometry: GeometryMaker<Geometry> = (positions, normals, indices) =>
+  new Geometry(positions, normals, indices);
 
 function dot3(a: Vec3, b: Vec3): number {
   return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -1191,14 +1214,33 @@ export function voronoiFracturePolyhedron(
   density: number,
   uvScale = 1,
 ): VoronoiFractureResult {
+  return fracturePolyhedronWith(poly, sites, density, uvScale, coreGeometry);
+}
+
+/** @internal The input checks of a Voronoi fracture, the same on the main thread and before a worker is asked. */
+export function checkFractureInput(sites: readonly Vec3[], density: number, uvScale: number): void {
   if (sites.length < 2) throw breakableInput(`Voronoi fracture requires at least 2 sites (got ${sites.length})`);
   if (!(density > 0 && Number.isFinite(density)))
     throw breakableInput(`Density must be a positive finite number (got ${density})`);
   if (!(uvScale > 0 && Number.isFinite(uvScale)))
     throw breakableInput(`uvScale must be a positive finite number (got ${uvScale})`);
+}
+
+/** @internal {@link voronoiFracturePolyhedron} with the cells' render geometries built by `make`. */
+export function fracturePolyhedronWith<G>(
+  poly: BreakablePolyhedron,
+  sites: readonly Vec3[],
+  density: number,
+  uvScale: number,
+  make: GeometryMaker<G>,
+): FractureOf<G> {
+  checkFractureInput(sites, density, uvScale);
+  const part = (positions: number[], normals: number[], indices: number[]): G | null =>
+    positions.length === 0 || indices.length === 0 ? null : make(positions, normals, indices);
 
   const totalProps = computePolyhedronMassProperties(poly, density);
   const minCellVolume = totalProps.volume * 1e-6;
+  const whole = polyhedronBounds(poly);
   let clips = 0,
     cuts = 0,
     clipVertices = 0,
@@ -1229,14 +1271,20 @@ export function voronoiFracturePolyhedron(
 
     let cellPoly: BreakablePolyhedron | null = poly;
     let maxRadiusSq = Infinity;
+    // The cell's bounding box, kept through the cuts: a plane the whole box lies inside cannot cut the cell.
+    let lx = whole.min[0],
+      ly = whole.min[1],
+      lz = whole.min[2],
+      hx = whole.max[0],
+      hy = whole.max[1],
+      hz = whole.max[2];
 
-    let tested = 0;
+    let tested = 0,
+      boxed = 0;
     for (; tested < others.length && cellPoly !== null; tested++) {
       const { j, d2 } = others[tested]!;
       // Early cull: if the bisector lies farther from si than the farthest surviving vertex, no further site can cut.
       if (d2 > 4 * maxRadiusSq * 1.0001) break;
-      clips++;
-      clipVertices += cellPoly.vertices.length;
 
       const sj = sites[j]!;
       const dx = sj[0] - si[0];
@@ -1249,14 +1297,36 @@ export function voronoiFracturePolyhedron(
       const mz = (si[2] + sj[2]) * 0.5;
       const offset = normal[0] * mx + normal[1] * my + normal[2] * mz;
 
+      // The clip leaves a cell whole when no vertex is more than its tolerance (1e-7 of the largest coordinate)
+      // outside the plane. The box corner farthest along the normal bounds every vertex, so when that corner is
+      // inside by 99 % of the tolerance (the other 1 % is far above rounding) the clip is not run: the same cell.
+      const reach =
+        normal[0] * (normal[0] > 0 ? hx : lx) +
+        normal[1] * (normal[1] > 0 ? hy : ly) +
+        normal[2] * (normal[2] > 0 ? hz : lz);
+      if (reach - offset <= 0.99e-7 * Math.max(1, -lx, -ly, -lz, hx, hy, hz)) {
+        boxed++;
+        continue;
+      }
+      clips++;
+      clipVertices += cellPoly.vertices.length;
+
       const clipped = clipPolyhedronHalfSpace(cellPoly, normal, offset, j);
       if (clipped !== cellPoly) {
         cuts++;
         cellPoly = clipped;
         if (cellPoly !== null) {
           let r2 = 0;
+          lx = ly = lz = Infinity;
+          hx = hy = hz = -Infinity;
           for (let v = 0; v < cellPoly.vertices.length; v++) {
             const p = cellPoly.vertices[v]!;
+            if (p[0] < lx) lx = p[0];
+            if (p[0] > hx) hx = p[0];
+            if (p[1] < ly) ly = p[1];
+            if (p[1] > hy) hy = p[1];
+            if (p[2] < lz) lz = p[2];
+            if (p[2] > hz) hz = p[2];
             const vx = p[0] - si[0];
             const vy = p[1] - si[1];
             const vz = p[2] - si[2];
@@ -1268,7 +1338,7 @@ export function voronoiFracturePolyhedron(
       }
     }
 
-    skipped += sites.length - 1 - tested;
+    skipped += sites.length - 1 - tested + boxed;
     if (cellPoly === null) continue;
     const props = computePolyhedronMassProperties(cellPoly, density);
     if (!(props.volume > minCellVolume) || isSliver(cellPoly, props.centroid)) continue;
@@ -1278,7 +1348,7 @@ export function voronoiFracturePolyhedron(
   }
 
   // Remap face neighborSite from original site indices to surviving cell indices and build BreakableCell records.
-  const cells: BreakableCell[] = [];
+  const cells: FractureCellOf<G>[] = [];
   const adjacencyMap = new Map<number, CellAdjacency>();
   const cellCount = rawPolys.length;
 
@@ -1304,7 +1374,7 @@ export function voronoiFracturePolyhedron(
     }
 
     const meshData = buildFaceMeshData(remappedPoly, centroid, uvScale, () => true);
-    const geometry = new Geometry(meshData.positions, meshData.normals, meshData.indices);
+    const geometry = make(meshData.positions, meshData.normals, meshData.indices);
     const uvs = Float32Array.from(meshData.uvs);
     const materialGroups: BreakableMaterialGroup[] = [];
     if (meshData.exteriorCount > 0)
@@ -1322,8 +1392,8 @@ export function voronoiFracturePolyhedron(
 
     const extData = buildFaceMeshData(remappedPoly, centroid, uvScale, (face) => !face.interior);
     const intData = buildFaceMeshData(remappedPoly, centroid, uvScale, (face) => face.interior);
-    const exteriorGeometry = buildGeometryFromParts(extData.positions, extData.normals, extData.indices);
-    const interiorGeometry = buildGeometryFromParts(intData.positions, intData.normals, intData.indices);
+    const exteriorGeometry = part(extData.positions, extData.normals, extData.indices);
+    const interiorGeometry = part(intData.positions, intData.normals, intData.indices);
 
     const site = sites[entry.siteIdx]!;
     cells.push({
@@ -1527,13 +1597,24 @@ export function voronoiFractureParts(
   density: number,
   uvScale = 1,
 ): VoronoiFractureResult {
-  if (parts.length === 1) return voronoiFracturePolyhedron(parts[0]!, sites, density, uvScale);
-  const cells: BreakableCell[] = [],
+  return fracturePartsWith(parts, sites, density, uvScale, coreGeometry);
+}
+
+/** @internal {@link voronoiFractureParts} with the cells' render geometries built by `make`. */
+export function fracturePartsWith<G>(
+  parts: readonly BreakablePolyhedron[],
+  sites: readonly Vec3[],
+  density: number,
+  uvScale: number,
+  make: GeometryMaker<G>,
+): FractureOf<G> {
+  if (parts.length === 1) return fracturePolyhedronWith(parts[0]!, sites, density, uvScale, make);
+  const cells: FractureCellOf<G>[] = [],
     adjacencies: CellAdjacency[] = [],
     owner: number[] = [],
     work = { clips: 0, cuts: 0, vertices: 0, skipped: 0 };
   for (let p = 0; p < parts.length; p++) {
-    const result = voronoiFracturePolyhedron(parts[p]!, sites, density, uvScale),
+    const result = fracturePolyhedronWith(parts[p]!, sites, density, uvScale, make),
       base = cells.length;
     work.clips += result.work.clips;
     work.cuts += result.work.cuts;

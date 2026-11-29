@@ -16,6 +16,7 @@ import {
   type DebugBodyView,
   type DebugIslandView,
 } from './debug.js';
+import { voronoiFractureAsync, type BreakableWorkerOptions } from './async.js';
 import { breakableFault, breakableInput } from './errors.js';
 import {
   energyAtQuantile,
@@ -41,6 +42,7 @@ import {
   generateVoronoiSites,
   partsBounds,
   voronoiFractureParts,
+  type VoronoiFractureResult,
   type BreakableCell,
   type BreakableFracturePattern,
   type BreakableMaterialGroup,
@@ -551,7 +553,7 @@ export class BreakableBody {
   private _impactSite: [number, number, number] | null = null;
 
   /** @internal */
-  constructor(world: BreakableWorld, id: number, mesh: Mesh | null, options: BreakableBodyOptions) {
+  constructor(world: BreakableWorld, id: number, mesh: Mesh | null, options: BreakableBodyOptions, deferred = false) {
     this.world = world;
     this.id = id;
     this.mesh = mesh;
@@ -677,7 +679,19 @@ export class BreakableBody {
     this.fractureModel = this.criterion === 'energy' ? resolveFracture(options.fracture ?? 'granulite') : null;
     for (let i = 0; i < this.baseParts.length; i++)
       this._baseVolume += computePolyhedronMassProperties(this.baseParts[i]!, 1).volume;
+    // A deferred body (BreakableWorld.addAsync) joins the world in enterWorld, once its cells are cut.
+    if (!deferred) this.initializeIntact();
+  }
 
+  /** @internal The upfront fracture of a deferred body, cut off the main thread; null when it has none (`'impact'`). */
+  cutAsync(options: BreakableWorkerOptions): Promise<VoronoiFractureResult | null> {
+    if (this.fractureMode !== 'prefractured') return Promise.resolve(null);
+    return voronoiFractureAsync(this.baseParts, this.fractureSites(), this.density, this.uvScale, options);
+  }
+
+  /** @internal Brings a deferred body into the world with the cells {@link cutAsync} resolved to. */
+  enterWorld(result: VoronoiFractureResult | null): void {
+    if (result) this.useGraph(this.graphOf(result, null));
     this.initializeIntact();
   }
 
@@ -1156,7 +1170,13 @@ export class BreakableBody {
   private buildGraph(localImpact?: Vec3, cellCount = this._runtimeCells || this.cellCount): BreakableGraph {
     const site: [number, number, number] | null =
       localImpact && this.fractureMode === 'impact' ? [localImpact[0], localImpact[1], localImpact[2]] : null;
-    const sites =
+    const sites = this.fractureSites(localImpact, cellCount);
+    return this.graphOf(voronoiFractureParts(this.baseParts, sites, this.density, this.uvScale), site);
+  }
+
+  /** The Voronoi sites of a split: the body's own, or its pattern's, clustered at a runtime split's impact. */
+  private fractureSites(localImpact?: Vec3, cellCount = this._runtimeCells || this.cellCount): readonly Vec3[] {
+    return (
       this.customSites ??
       generateVoronoiSites(
         this.boundsMin,
@@ -1166,8 +1186,12 @@ export class BreakableBody {
         localImpact && this.fractureMode === 'impact' ? 'impact' : this.pattern,
         localImpact,
         this.defaultImpactRadius,
-      );
-    const result = voronoiFractureParts(this.baseParts, sites, this.density, this.uvScale);
+      )
+    );
+  }
+
+  /** The cells, bonds and anchors of a fracture's result. */
+  private graphOf(result: VoronoiFractureResult, site: [number, number, number] | null): BreakableGraph {
     const cells = [...result.cells];
 
     // Compute mean cut-face area so areaWeightedStrength keeps average bond strength equal to bondStrength.
@@ -2070,6 +2094,9 @@ export class BreakableWorld implements PhysicsAttachment {
     this._debrisLifetime = value;
   }
 
+  /** Settles when every body {@link addAsync} has so far been asked for has joined or failed. */
+  private joining: Promise<void> = Promise.resolve();
+
   private assertLive(): void {
     if (this._disposed) throw breakableFault('disposed', 'BreakableWorld is disposed; create a new BreakableWorld');
   }
@@ -2083,6 +2110,39 @@ export class BreakableWorld implements PhysicsAttachment {
     const body = new BreakableBody(this, this.nextBodyCounter++, mesh, options);
     this._bodies.add(body);
     return body;
+  }
+
+  /**
+   * {@link add} with the body's Voronoi cells cut on a worker thread, so a many-cell body does not hold up a frame:
+   * the body joins the world when the promise resolves, with the same cells, bonds and motion as `add` gives. Bodies
+   * join in the order of the calls, whichever worker finishes first, so a run replays bit for bit when the calls are
+   * awaited before the next step. Options are checked at the call. A body of `fractureMode: 'impact'` has no upfront
+   * cells: it joins at once, and its split at the hit stays on the stepping thread.
+   */
+  async addAsync(
+    mesh: Mesh | null,
+    options: BreakableBodyOptions = {},
+    worker: BreakableWorkerOptions = {},
+  ): Promise<BreakableBody> {
+    worker.signal?.throwIfAborted();
+    this.assertLive();
+    const body = new BreakableBody(this, this.nextBodyCounter++, mesh, options, true);
+    const cut = body.cutAsync(worker);
+    const before = this.joining;
+    const joined = (async () => {
+      // The body waits its turn even when its own cut failed, so a later body cannot join ahead of an earlier one.
+      const [result] = await Promise.all([cut, before]);
+      this.assertLive();
+      if (mesh && mesh instanceof CoreMesh && !this.engine) this.engine = meshRuntime(mesh).engine;
+      body.enterWorld(result);
+      this._bodies.add(body);
+      return body;
+    })();
+    this.joining = joined.then(
+      () => {},
+      () => {},
+    );
+    return joined;
   }
 
   /** Removes a breakable body and all of its fragments from the world. */

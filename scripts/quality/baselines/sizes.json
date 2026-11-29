@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22379741,
+  "total": 22380754,
   "history": [
     {
       "date": "2026-10-24",
@@ -16566,6 +16566,12 @@
       "commit": "soft01-free-move",
       "reason": "@margoengine/physics/soft lazy soft body kernel 132,951 to 134,432 B gzip (+1,481 B by the blob's own gzip growth; the after measured on this tree with the gate's bundleSplit), ceiling 133,605 to 138,465 B (measured plus 3 percent); the joined entry measures 205,005 B under its 205,808. KB-SOFT-VBDCREEP1, second cause: the vertex-block cloth's start reads the potential along the rest of gravity's fall (three more candidates and a fitted step) and marks the particles a contact holds, so a sheet let go falls as a point does and one on a table stays on it. The bytes are the fix itself inside the one lazy kernel; a split would be a second Wasm for one solver's start. Core and stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "9e5c295a6e",
+      "reason": "BREAK-01 point 6: physics/breakable 26,808 to 27,871 B gzip (level 9; budget 27,784 to 28,797) for the fracture worker client, addAsync and the bounding-box cull; only this item is raised, the other physics items that have grown are their own lanes'",
+      "grew": 1
     }
   ],
   "items": {
@@ -17438,7 +17444,7 @@
     "@margoengine/physics/ballistics": 7243,
     "@margoengine/physics/boundary-layer": 5681,
     "@margoengine/physics/breach": 6888,
-    "@margoengine/physics/breakable": 27784,
+    "@margoengine/physics/breakable": 28797,
     "@margoengine/physics/bubbles": 4709,
     "@margoengine/physics/celestial": 13511,
     "@margoengine/physics/clouds": 11687,

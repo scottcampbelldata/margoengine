@@ -185,6 +185,16 @@ export const LAZY_FILES = [
   },
   {
     package: '@margoengine/physics',
+    file: 'packages/physics/dist/breakable-thread.js',
+    label: 'breakable-thread.js',
+    kind: 'Private Voronoi fracture helper',
+    // Measure the helper with the clipper chunk it shares with the entry.
+    measure: 'bundle',
+    external: core,
+    when: 'BreakableWorld.addAsync() or voronoiFractureAsync() from the optional /breakable entry',
+  },
+  {
+    package: '@margoengine/physics',
     file: 'packages/physics/dist/hull-slamming-kernel.wasm',
     label: 'hull-slamming-kernel.wasm',
     kind: 'Rust SIMD Wagner strip slamming quadrature',

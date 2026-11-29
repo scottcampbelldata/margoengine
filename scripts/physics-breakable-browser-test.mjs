@@ -1,6 +1,6 @@
 // Checks examples/physics-breakable.html in a real browser: the page loads without console errors, draws a picture
 // that is not blank, a cannonball breaks a structure and leaves debris, the blast, the debug view, the bond-strength
-// slider and the impact mode work, and Reset puts every structure back.
+// slider and the impact mode work, Reset puts every structure back, and the fracture worker cuts the main thread's cells.
 // node scripts/run-with-timeout.mjs --max=10 -- node scripts/physics-breakable-browser-test.mjs [--compat]
 // (`--compat` runs the page on the WebGL2 compatibility layer).
 import assert from 'node:assert/strict';
@@ -81,6 +81,32 @@ try {
   await page.click('#shoot');
   assert.ok((await until(broken, (n) => n >= 1)) >= 1, 'the cannonball broke nothing in impact mode');
   await page.waitForTimeout(1500);
+
+  // The fracture worker (BREAK-01 point 6) in this browser: the main thread's cells bit for bit, no fallback allowed.
+  const cut = await page.evaluate(async () => {
+    const entry = performance.getEntriesByType('resource').find((e) => e.name.includes('/physics/dist/breakable.js'));
+    const { createBoxPolyhedron, voronoiFractureAsync, voronoiFractureBox, voronoiFracturePolyhedron } = await import(
+      entry.name
+    );
+    const poly = createBoxPolyhedron(1, 1, 1);
+    const sites = voronoiFractureBox([1, 1, 1], { cellCount: 64, seed: 3, pattern: 'radial' }).cells.map((c) => c.site);
+    // JSON writes each double in its shortest form that reads back the same, so equal text is equal bits.
+    const flat = (r) =>
+      JSON.stringify([
+        r.work,
+        r.adjacencies,
+        r.cells.map((c) => [
+          c.polyhedron,
+          c.centroid,
+          c.inertiaTensor,
+          ...[c.hullPoints, c.geometry.vertices, c.uvs].map((a) => [...a]),
+        ]),
+      ]);
+    const main = flat(voronoiFracturePolyhedron(poly, sites, 2600));
+    const worker = flat(await voronoiFractureAsync(poly, sites, 2600, 1, { fallback: false }));
+    return { same: main === worker, size: main.length };
+  });
+  assert.ok(cut.same && cut.size > 10000, 'the fracture worker gave other cells than the main thread');
 
   mkdirSync('test-results', { recursive: true });
   await page.screenshot({ path: `test-results/physics-breakable${compat ? '-compat' : ''}.png` });

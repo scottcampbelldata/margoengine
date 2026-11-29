@@ -887,23 +887,25 @@ test('a snapshot before a runtime split puts the bond graph back, and one after 
 });
 
 // BREAK-01 point 6: what a fracture costs, as counts that are the same on every machine. The clip of a cell against a
-// bisector plane is the inner loop; `vertices` is its unit of work and `skipped` what the radius cull saves.
+// bisector plane is the inner loop; `vertices` is its unit of work and `skipped` what the radius cull and the
+// bounding-box cull save. The `cuts` column is as it was before the box cull (2026-11-29), which runs no clip that
+// would leave the cell whole: radial at 256 cells went from 38,264 clips to 8,812, its 3,336 cuts and cells the same.
 test('a fracture reports its work counts, pinned at 12, 64 and 256 cells', () => {
   const WORK = {
     uniform: [
-      [12, 127, 80, 1360, 5],
-      [64, 1151, 635, 16902, 2881],
-      [256, 5963, 3069, 96632, 59317],
+      [12, 107, 80, 1148, 25],
+      [64, 988, 635, 13862, 3044],
+      [256, 5180, 3069, 80448, 60100],
     ],
     radial: [
-      [12, 132, 70, 1438, 0],
-      [64, 3899, 635, 65264, 133],
-      [256, 38264, 3336, 877314, 27016],
+      [12, 112, 70, 1180, 20],
+      [64, 1384, 635, 20706, 2648],
+      [256, 8812, 3336, 169738, 56468],
     ],
     brick: [
-      [12, 132, 64, 1349, 0],
-      [64, 3929, 602, 61648, 103],
-      [256, 43259, 3215, 955277, 22021],
+      [12, 92, 64, 885, 40],
+      [64, 1247, 602, 17468, 2785],
+      [256, 7874, 3215, 145950, 57406],
     ],
   };
   for (const [pattern, rows] of Object.entries(WORK))

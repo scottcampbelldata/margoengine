@@ -4104,6 +4104,7 @@ export const entries = [
       'BreakableWorld is disposed; create a new BreakableWorld; see https://margoengine.com/errors#physics-breakable',
       'BreakableBody was removed or its BreakableWorld was disposed; see https://margoengine.com/errors#physics-breakable',
       'cellCount must be an integer from 2 to 256 (got 1); see https://margoengine.com/errors#physics-breakable',
+      'The fracture worker could not run: serve breakable-thread.js beside the breakable entry in a runtime with module workers, or leave fallback on to cut on the main thread; see https://margoengine.com/errors#physics-breakable',
       'bondStrength must be a positive finite number (got 0); see https://margoengine.com/errors#physics-breakable',
       'Breakable geometry has no volume to break: The convex hull points all lie in one plane; pass points that span a volume.; see https://margoengine.com/errors#physics-breakable',
       'The breakable world has other pieces than the snapshot: restore it before a break or a removal, or take a new snapshot; see https://margoengine.com/errors#physics-breakable',

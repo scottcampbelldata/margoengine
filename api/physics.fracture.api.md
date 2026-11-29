@@ -63,7 +63,9 @@ export class BreakableBody {
     readonly secondaryFracture: boolean;
     readonly onBreakCallback?: (event: BreakEvent) => void;
     readonly criterion: BreakableCriterion;
-    constructor(world: BreakableWorld, id: number, mesh: Mesh | null, options: BreakableBodyOptions);
+    constructor(world: BreakableWorld, id: number, mesh: Mesh | null, options: BreakableBodyOptions, deferred?: boolean);
+    cutAsync(options: BreakableWorkerOptions): Promise<VoronoiFractureResult | null>;
+    enterWorld(result: VoronoiFractureResult | null): void;
     get effectiveMinImpactImpulse(): number;
     get bondStrength(): number;
     set bondStrength(value: number);
@@ -297,6 +299,11 @@ export interface BreakableSolverParams {
     readonly breakables: BreakableWorld;
 }
 
+export interface BreakableWorkerOptions {
+    signal?: AbortSignal;
+    fallback?: boolean;
+}
+
 export class BreakableWorld implements PhysicsAttachment {
     readonly physics: Physics;
     readonly debrisCollisionGroups?: number | InteractionGroups;
@@ -310,6 +317,7 @@ export class BreakableWorld implements PhysicsAttachment {
     get debrisLifetime(): number;
     set debrisLifetime(value: number);
     add(mesh: Mesh | null, options?: BreakableBodyOptions): BreakableBody;
+    addAsync(mesh: Mesh | null, options?: BreakableBodyOptions, worker?: BreakableWorkerOptions): Promise<BreakableBody>;
     remove(body: BreakableBody): void;
     onBreak(listener: (event: BreakEvent) => void): () => void;
     applyImpact(point: Vec3, impulse: number | Vec3, radius?: number): readonly BreakableFragment[];
@@ -419,6 +427,8 @@ export function impactDamage(material: FractureMaterial | FractureMaterialName, 
 export function impactsField(writer: string): FieldDescriptor;
 
 export function medianFractureEnergy(material: FractureMaterial | FractureMaterialName, size: number): number;
+
+export function voronoiFractureAsync(parts: BreakablePolyhedron | readonly BreakablePolyhedron[], sites: readonly Vec3[], density: number, uvScale?: number, options?: BreakableWorkerOptions): Promise<VoronoiFractureResult>;
 
 export function voronoiFractureBox(size: Vec3, options?: {
     cellCount?: number;

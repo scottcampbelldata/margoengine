@@ -11420,7 +11420,27 @@ pieces live when it was taken, so take it after the last break. The fracture hel
 
 Range: a body is 1 mm to 100 m along each side, or `add` throws `MargoError` (`unsupported`) naming the fix; a piece
 has no least mass. Every fracture result carries its work counts, `work: { clips, cuts, vertices, skipped }`, the
-same on every machine. `applyImpact` gives the pieces three quarters of
+same on every machine.
+
+Off the main thread: `await breakable.addAsync(mesh, options, { signal, fallback })` is `add` with the body's cells cut
+on a worker, so a body of many cells does not hold up a frame; the body joins the world when the promise resolves, with
+the same cells, bonds and motion as `add` gives, bit for bit. Bodies join in the order of the calls. Where no worker
+can start, `fallback: true` (the default) cuts the cells on the calling thread and `fallback: false` rejects with a
+`MargoError` (`unsupported`). `voronoiFractureAsync(polyhedron, sites, density, uvScale, options)` is the helper
+underneath. A body of `fractureMode: 'impact'` is split at the hit, on the stepping thread.
+
+```ts
+import { Physics } from '@margoengine/physics';
+import { BreakableWorld } from '@margoengine/physics/breakable';
+
+await Physics.load();
+const physics = new Physics(null);
+const breakable = new BreakableWorld(physics);
+const wall = await breakable.addAsync(null, { size: [4, 3, 0.3], position: [0, 1.5, 0], cellCount: 256, anchors: 'bottom' });
+console.log(wall.cells.length, 'cells cut off the main thread');
+```
+
+`applyImpact` gives the pieces three quarters of
 its impulse, shared by mass times falloff from the point, so the pieces of a body pushed as a whole leave at one speed.
 
 In a physics world (`@margoengine/physics/world`), `BreakableSolver` is the breakables' solver: other solvers reach
