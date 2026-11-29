@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22250016,
+  "total": 22251952,
   "history": [
     {
       "date": "2026-10-24",
@@ -16290,6 +16290,18 @@
       "commit": "p13-multigrid",
       "reason": "@margoengine/water/liquid 50,902 to 54,072 B gzip (both measured on this tree), ceiling 52,430 to 55,695 B: the accurate profile's pressure solve gains a multigrid preconditioner (KB-LIQUID-MGPCG1), ten WGSL passes and their CPU twin, which cuts the solve's work 1.7 to 2.9 times from 25 cells a side up. It is the default solver of profile: 'accurate', so a separate entry would make the default an import. Core and Stage are unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "soft-05-sliding-stability",
+      "reason": "SOFT-05 physics/tissue 3161 to 3556 B gzip, cap 3218 to 3812 B. Preflight checking and stable normal gains stay beside the synchronous attachment solve so rejected poses cannot leak into particle state. Splitting the entry would duplicate that bridge. Core and stage gain zero bytes.",
+      "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "soft-05-sheet-drag-size",
+      "reason": "SOFT-05 physics/soft 194887 to 194890 B gzip for the tetrahedral drag guard. The previous 193804 B cap predates the shipped membrane kernel in 7eaa6950d1. Cap 195146 B records the current full entry. Base and lazy parts remain below their existing separate caps. The split kernel is already lazy. Core and stage gain zero bytes.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17217,7 +17229,7 @@
     "@margoengine/physics/seismic": 8556,
     "@margoengine/physics/ship": 38016,
     "@margoengine/physics/snowpack": 8474,
-    "@margoengine/physics/soft": 193804,
+    "@margoengine/physics/soft": 195146,
     "@margoengine/physics/soft base (without soft body kernel (deflated Wasm blueprint and its column table))": 70429,
     "@margoengine/physics/soft lazy soft body kernel (deflated Wasm blueprint and its column table)": 127671,
     "@margoengine/physics/strands": 9457,
@@ -17227,7 +17239,7 @@
     "@margoengine/physics/terramechanics": 20294,
     "@margoengine/physics/thermal": 9977,
     "@margoengine/physics/thin-film": 18799,
-    "@margoengine/physics/tissue": 3218,
+    "@margoengine/physics/tissue": 3812,
     "@margoengine/physics/tracers": 22816,
     "@margoengine/physics/tsunami": 9164,
     "@margoengine/physics/turbomachinery": 3843,

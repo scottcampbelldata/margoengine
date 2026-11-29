@@ -19618,6 +19618,30 @@ motivates the dyadic substep controls. This solver uses velocity projection with
 [Tonge et al.](https://www.richardtonge.com/papers/Tonge-2012-MassSplittingForJitterFreeParallelRigidBodySimulation-preprint.pdf).
 [Macklin et al.](https://mmacklin.com/smallsteps.pdf).
 
+### Skeletal soft tissue (`@margoengine/physics/tissue`, SOFT-05)
+
+Teran, Sifakis, Irving and Fedkiw, *Robust Quasistatic Finite Elements and Flesh Simulation*
+(2005), uses kinematic skeleton boundaries and tetrahedral flesh. Lee, Sifakis and
+Terzopoulos, *Comprehensive Biomechanical Modeling and Simulation of the Upper Body*
+(2009), §4, applies coupling forces between bone points and the deformable mesh. Smith, de Goes
+and Kim, *Stable Neo-Hookean Flesh Simulation* (2018), supplies the existing native constitutive law.
+The Margo tier combines authored passive layer labels with a bone-local kinematic pin or sliding plane.
+[Teran et al.](https://math.ucdavis.edu/~jteran/papers/TSIF05.pdf).
+[Lee et al.](https://pages.cs.wisc.edu/~sifakis/papers/TOG09-Lee-Sifakis-Terzopoulos.pdf).
+[Smith et al.](https://www.tkim.graphics/NEO/StableNeoHookean2018.pdf).
+
+Baraff and Witkin, *Large Steps in Cloth Simulation* (1998), §3, gives the implicit force balance.
+With normal gap `d`, relative normal speed `v`, mass `m`, spring `k`, dashpot `c` and step `h`, the
+increment satisfies `(m + h(c + hk)) Δv = −h(kd + (c + hk)v)`. Division of both sides by one common
+positive scale keeps finite coefficients from overflowing the intermediate sums. The load stays
+normal to the plane. Its staged particle updates use the rigid pose and native soft bank from the
+same tick. [Baraff and Witkin](https://graphics.stanford.edu/courses/cs448b-00-winter/papers/baraff_98.pdf).
+
+The large-gain regression divides by `k` and takes `m/k` to zero at `c/k = 1 s`. Starting at rest,
+the normal speed due to a gap `−d₀` tends to `d₀/(1 s + h)`. The test then applies the existing
+tetrahedron's independent axial stiffness `E L/6`. Neither the held pose nor the elastic material
+parameters come from measurements. They specify a numerical control.
+
 ### Loaded projector transport (`@margoengine/physics/projector`, LIFE-07)
 
 - Kinoton, *Operating Manual FP 30 D*, May 2011, §6.4.11. The feed spool uses drag and the

@@ -276,6 +276,29 @@ An unsteady shed wake, meaningful post-stall lift, measured cambered-sail agreem
   allowance of roughly 0.16–0.18 ms. Predictions are consistently 0.042–0.133 ms early. The one
   scene validates early reflection timing. Independent amplitude, late decay and further rooms remain open.
 
+### SOFT-05 four-point pass
+
+- Point 5. `packages/physics/tests/coupling/tissue.test.js` checks the closed-form response with
+  the original rounding bound after the sheet-drag fix (`0c76230e1e`). It also checks the limiting
+  elastic response with finite spring and damper gains at the top of binary64, invariance under
+  normal scaling down to the minimum subnormal, and coded refusal before a failed setup changes a pin.
+- Point 6. The `tissue.test.js` batch advances 1,024 sliding attachments with 1,024 native vertex-block
+  tetrahedra and checks every tip against the independent axial answer. The world restores the batch
+  byte-for-byte. A separate loaded and released take replays exactly at 24, 30 and 60 fps after a signed
+  origin shift. The shared Rust soft kernel is compiled for Wasm SIMD. The linear attachment pass
+  uses three reusable f64 scratch words per binding.
+- Point 7. `packages/physics/tests/tissue.browser.mjs` renders a 3,600-cell, three-layer test specimen
+  on a fixed test stand through its authored load and release. The tracked skin vertex rises from
+  0.25000 to 0.37841 m and returns to 0.25035 m. Both renderers give the same loaded hash
+  (`7240815b1beb1ca8`). Each reproduces its held and rewound screenshots exactly. The controls also
+  distinguish changes in skin modulus and verify that a tangential bone shift alone leaves the
+  normal-only attachment and its picture unchanged.
+- Point 8. [Limits](limits.md#skeletal-tissue-attachments-soft-05) state the model range, prescribed
+  skeletal motion, independent validation gap and material-coupon scope.
+
+The four points cover the passive tissue tier. Independent data for the joined layers, curved
+sliding skin, active fiber contraction, and an original film character binding remain open.
+
 ### LIFE-07 four-point pass
 
 - Point 5 (`dd59e45bd8`). `packages/physics/tests/coupling/projector.test.js` derives the first angular and tension

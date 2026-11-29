@@ -1905,7 +1905,10 @@ physics.dispose();
 The solver takes bone position, rotation and velocities from the world bodies field. A sliding binding uses a
 bone-local plane and a single implicit normal spring and damper before the native volumetric step. Bone motion is
 prescribed. Dynamic objects can still contact the tissue through the underlying soft solver. A restored world should
-supply the same bindings to its matching rigid and soft bodies before reading the snapshot.
+supply the same bindings to its matching rigid and soft bodies before reading the snapshot. Keep bone-local anchors
+and the resulting positions and velocities within the soft kernel’s binary32 range. The solver validates the attachment
+updates together before it applies any of them. Tetrahedral boundary faces supply contact and render geometry. The
+triangle-sheet aerodynamic law applies to bodies without cells.
 
 Clean-room references for the kinematic and sliding boundary conditions:
 

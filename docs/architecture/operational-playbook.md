@@ -11068,7 +11068,10 @@ Soft bodies meet rigid bodies two ways, in the soft step (2026-11-24): the rigid
 Skeletal soft tissue (SOFT-05, `physics/src/tissue.ts`). The optional adapter drives the existing native soft
 step from the layout-2 rigid bodies field. Fixed insertions use the particle kinematic target. Sliding skin uses
 the local normal and its rigid point velocity, then delivers a backward Euler normal impulse to the particle.
-The parent body handle guards lifetime and rejects a switch to a dynamic bone. Coupling is one-way for the
+The parent body handle guards lifetime and rejects a switch to a dynamic bone. Attachment updates
+are staged in a reused f64 array. The solver checks the complete batch before changing a particle, then runs the
+existing native volume step. The 1,024-cell test checks every tip and exact replay. The layered verification
+scene uses 3,600 cells and renders the live soft mesh on both backends. Coupling is one-way for the
 prescribed skeleton. Rigid contact outside the prescribed skeleton uses the inherited soft-body ports.
 The CPU fixture checks actual rigid transforms, exact snapshot replay, analytic normal compliance and zero tangent
 load. WebGPU and WebGL2 render the simulated tissue surface and compare the normal and tangential controls.

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { openBrowser } from '../../../scripts/browser.js';
 
-const { page, close } = await openBrowser({ startPath: '/packages/physics/tests/tissue.html', port: 'free' });
+const { page, close, hardware } = await openBrowser({ startPath: '/packages/physics/tests/tissue.html', port: 'free' });
 const errors = [];
 page.on('pageerror', (error) => errors.push(error.message));
 try {
@@ -28,6 +29,27 @@ try {
   assert.notDeepEqual(suppleFrame, firmFrame);
   assert.deepEqual(await page.evaluate(() => window.renderLayers(18000)), firm);
   assert.deepEqual(await page.locator('canvas').screenshot(), firmFrame);
+  const driven = (frame) => page.evaluate((at) => window.renderTissueStroke(at), frame);
+  const capture = () => page.locator('canvas').screenshot();
+  const strokeRest = await driven(6);
+  const strokeBefore = await capture();
+  const strokePeak = await driven(24);
+  const loaded = await capture();
+  assert.ok(strokePeak.vertex[1] > strokeRest.vertex[1]);
+  assert.notDeepEqual(loaded, strokeBefore);
+  assert.deepEqual(await driven(24), strokePeak);
+  assert.deepEqual(await capture(), loaded);
+  const strokeEnd = await driven(60);
+  assert.ok(strokeEnd.vertex[1] < strokePeak.vertex[1]);
+  assert.deepEqual(await driven(6), strokeRest);
+  assert.deepEqual(await capture(), strokeBefore);
+  assert.deepEqual(await driven(24), strokePeak);
+  assert.deepEqual(await capture(), loaded);
+  const backend = hardware.compat ? 'webgl2' : 'webgpu';
+  const folder = 'test-results/tissue-stroke';
+  await mkdir(folder, { recursive: true });
+  await writeFile(folder + '/' + backend + '-loaded.png', loaded);
+  console.log('Tissue stroke', backend, JSON.stringify({ rest: strokeRest, peak: strokePeak, end: strokeEnd }));
   console.log('Layered apex', firm.vertex[2], 'm, state', firm.hash);
   assert.deepEqual(errors, []);
   console.log('Tissue apex', pushed.vertex[2], 'm, state', pushed.hash);

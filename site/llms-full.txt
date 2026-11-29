@@ -15691,13 +15691,17 @@ The optional viscoplastic entry is 8,737 B gzip with an 8,826 B ceiling. Both Wa
 Each particle takes at most one bone binding. The prescribed bone can be fixed or kinematic. Its local anchor
 either pins the particle or supplies a plane with normal compliance and damping. The local sliding plane has
 an unbounded frictionless tangent and no curvature. Its normal-only backward Euler update is partitioned from
-the native volume solve. Fast changes to bone orientation are sampled on the solver tick. Skin and fat
+the native volume solve. Bone-local anchors and each accepted attachment update fit the kernel’s binary32
+coordinate and velocity range. The solver checks all attachment updates before applying them. It uses one
+three-word f64 scratch row per binding. Fast changes to bone orientation are sampled on the solver tick. Skin and fat
 layer calibration and active fiber contraction remain open.
 
 The pinned tetrahedron fixture matches the analytic small-displacement response with an allowance of 16 binary32
 epsilon times the specimen length. A 0.5 m tangent translation leaves its entire particle state bit-identical.
-The same native surface shows a 40.167 mm normal displacement under the rendered control and unchanged render
-pixels under the tangent shift on WebGPU and WebGL2. The fixture is a material coupon.
+The same native surface shows a 40.179 mm normal displacement under the rendered control and unchanged render
+pixels under the tangent shift on WebGPU and WebGL2. Its 3,600-cell layered specimen bends in an authored stroke and returns toward rest after release. Both the
+layered specimen and the small control are material coupons. Independent measurements of joined
+layers and a calibrated character pose remain open.
 
 Three authored layers share their tetrahedral vertices and contribute independent elasticity, damping and
 density. The layered entry uses reversible isotropic Neo-Hookean materials. A one-step specimen matches the sum

@@ -15562,12 +15562,12 @@
         "gzip": 11152
       },
       "./soft": {
-        "raw": 368783,
-        "gzip": 192320
+        "raw": 373048,
+        "gzip": 194890
       },
       "./tissue": {
-        "raw": 7410,
-        "gzip": 3154
+        "raw": 8503,
+        "gzip": 3556
       },
       "./meshfiles": {
         "raw": 6547,
@@ -20550,13 +20550,13 @@
     "@margoengine/physics/soft": {
       "entry": "./soft",
       "base": {
-        "raw": 203845,
-        "gzip": 68377
+        "raw": 205096,
+        "gzip": 68730
       },
       "lazy": {
         "name": "soft body kernel (deflated Wasm blueprint and its column table)",
-        "raw": 164937,
-        "gzip": 123952,
+        "raw": 167951,
+        "gzip": 126243,
         "loadedBy": "`await SoftBodies.attach(physics)`, once per app (import() in soft.ts); the Wasm is inflated and compiled from it, with no file of its own"
       }
     },
