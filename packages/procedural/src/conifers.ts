@@ -17,6 +17,9 @@
 // - Foliage: each branch carries a cupped spray (a band of needles along it, widest past its middle) and a narrower
 //   upright band across it so a branch has volume from the side; both faces are built so a branch seen from below shows.
 //   Normals blend the spray's own with the crown's radial direction (a crown-volume normal).
+// - Needles drawn: a spray's triangles are its outline; `coniferLevels` maps them onto a needle-shoot cut-out beside
+//   the imposter in its image (conifer-cutout.ts), so a branch close to the camera shows shoots and the sky between
+//   them, not a solid blade.
 // - Imposter: three vertical cards at 60 degrees, each the near mesh's silhouette baked orthographically into an RGBA
 //   image (needles and bark albedo, a depth-based occlusion term, alpha the coverage), the billboard-cloud level of
 //   aggregate geometry (Décoret, Durand, Sillion and Dorsey 2003, "Billboard clouds for extreme model simplification",
@@ -30,6 +33,7 @@ import {
   type ConiferFormOptions,
   type ConiferSpecies,
 } from './conifer-species.js';
+import { sprayAcross, sprayImage, sprayProfile } from './conifer-cutout.js';
 
 export * from './conifer-species.js';
 
@@ -364,10 +368,7 @@ function spray(
           px = i < 0 ? 0 : ax,
           pz = i < 0 ? 0 : az,
           closing = hub && i <= 0 ? 1.05 * Math.tan(Math.min(1.4, Math.PI / around + 0.2)) * inner : 0,
-          own =
-            width *
-            Math.sin(Math.PI * Math.min(1, 0.15 + 0.85 * (Math.max(0, t - 0.12) / 0.88))) ** 0.7 *
-            Math.min(1, 0.3 + 2 * t),
+          own = width * sprayProfile(t),
           w = Math.max(closing, own);
         for (let j = 0; j <= cols; j++) {
           const u = (j / cols) * 2 - 1,
@@ -563,9 +564,16 @@ export interface ConiferImposterOptions {
   readonly cards?: number;
   /**
    * Bake a tangent-space normal map of the near tree's shading normals as seen side on (glTF: red along the card's u,
-   * green up, blue out of the card's front), flat over the solid half. Default true.
+   * green up, blue out of the card's front), flat over the right half. Default true.
    */
   readonly normals?: boolean;
+  /**
+   * Cut the sprays into needle shoots: the right half of the image holds the cut-out (`sprayRegion`) above a solid
+   * strip (`solidUv`), and the imposter's silhouette is baked through the same cut-out, so every level shows the same
+   * crown. The mesh's canopy uvs must be `generateConiferMesh`'s (along the spray, across it). Default true for a
+   * `generateConiferMesh` result (a mesh with a `form`), else false: solid sprays and a solid right half.
+   */
+  readonly cutout?: boolean;
 }
 
 /** The far level of a conifer: crossed cards, their uvs and the cut-out image they sample. */
@@ -575,12 +583,20 @@ export interface ConiferImposter {
    * back face shades with the flipped normal (core's double-sided draw).
    */
   readonly geometry: GeometryData;
-  /** sRGB colour with alpha coverage: the tree's silhouette in the left half, the needle colour solid in the right. */
+  /**
+   * sRGB colour with alpha coverage: the tree's silhouette in the left half; in the right, the needle colour, as the
+   * spray cut-out above a solid strip (`cutout`) or solid throughout.
+   */
   readonly image: ConiferImage;
   /** The cards' normal map (`normals`, default on): the crown's shading normals in the left half, flat in the right. */
   readonly normal?: ConiferImage;
-  /** The uv of the solid needle colour: give it to every vertex of a nearer level that shares this image. */
+  /** The uv of the solid needle colour: give it to every vertex of a part that shares this image and draws whole. */
   readonly solidUv: readonly [number, number];
+  /**
+   * With `cutout`: where the spray cut-out lies, [u0, v0, u1, v1], the spray flat in it (along it downward from the
+   * stem, across it from edge to edge at its widest). `coniferLevels` maps the nearer rings' uvs into it.
+   */
+  readonly sprayRegion?: readonly [number, number, number, number];
   /** Share of the cut-out's pixels the tree covers. */
   readonly coverage: number;
 }
@@ -603,7 +619,8 @@ export function generateConiferImposter(
 ): ConiferImposter {
   const size = options.size ?? 256,
     cards = options.cards ?? 3,
-    baked = options.normals ?? true;
+    baked = options.normals ?? true,
+    cut = options.cutout ?? mesh.form !== undefined;
   if (!(Number.isInteger(Math.log2(size)) && size >= 32 && size <= 1024))
     throw new RangeError('size must be a power of two from 32 to 1024.');
   if (!(Number.isInteger(cards) && cards >= 2 && cards <= 6)) throw new RangeError('cards must be 2 to 6.');
@@ -621,19 +638,30 @@ export function generateConiferImposter(
     throw new RangeError('The imposter needs a mesh with triangles.');
   const W = size / 2,
     Hh = size,
-    depth = new Float32Array(W * Hh).fill(-Infinity),
-    color = new Float32Array(W * Hh * 3),
-    // Each texel's shading normal as the near tree shows it to a viewer on +z (the bake's u is +x, up +y, front +z).
-    shading = new Float32Array(W * Hh * 3),
-    toX = (x: number) => ((x + R) / (2 * R)) * W,
-    toY = (y: number) => (1 - y / top) * Hh;
+    // With the cut-out the right half's rows hold the sprays (along them downward, across them rightward), then an
+    // empty sixteenth, so no mip joins the sprays' tips to the solid strip below it.
+    sprayRows = Math.floor((size * 13) / 16),
+    solidRow = (size * 14) / 16,
+    spray = cut ? sprayImage(W, sprayRows) : undefined,
+    // Samples a texel's side: through the cut-out a texel is covered by the majority of 2 x 2 samples, so the strokes
+    // finer than a texel leave their share of it and no speckle.
+    S = cut ? 2 : 1,
+    SW = W * S,
+    SH = Hh * S,
+    depth = new Float32Array(SW * SH).fill(-Infinity),
+    color = new Float32Array(SW * SH * 3),
+    // Each sample's shading normal as the near tree shows it to a viewer on +z (the bake's u is +x, up +y, front +z).
+    shading = new Float32Array(SW * SH * 3),
+    toX = (x: number) => ((x + R) / (2 * R)) * SW,
+    toY = (y: number) => (1 - y / top) * SH;
   for (const [g, albedo] of [
     [mesh.trunk, bark],
     [mesh.canopy, needles],
   ] as const) {
     const P = g.positions,
       I = g.indices,
-      N = g.normals;
+      N = g.normals,
+      U = spray && g === mesh.canopy ? g.uvs : undefined;
     for (let t = 0; t < I.length; t += 3) {
       const ax = toX(P[I[t] * 3]),
         ay = toY(P[I[t] * 3 + 1]),
@@ -650,9 +678,9 @@ export function generateConiferImposter(
       // cross(b - a, c - a) points. Image rows run down, so a front face toward +z has a negative area here.
       const facing = area < 0 ? 1 : -1,
         x0 = Math.max(0, Math.floor(Math.min(ax, bx, cx))),
-        x1 = Math.min(W - 1, Math.ceil(Math.max(ax, bx, cx))),
+        x1 = Math.min(SW - 1, Math.ceil(Math.max(ax, bx, cx))),
         y0 = Math.max(0, Math.floor(Math.min(ay, by, cy))),
-        y1 = Math.min(Hh - 1, Math.ceil(Math.max(ay, by, cy)));
+        y1 = Math.min(SH - 1, Math.ceil(Math.max(ay, by, cy)));
       for (let y = y0; y <= y1; y++)
         for (let x = x0; x <= x1; x++) {
           const px = x + 0.5,
@@ -662,8 +690,22 @@ export function generateConiferImposter(
             w2 = 1 - w0 - w1;
           if (w0 < -1e-6 || w1 < -1e-6 || w2 < -1e-6) continue;
           const z = w0 * az + w1 * bz + w2 * cz,
-            o = y * W + x;
+            o = y * SW + x;
           if (z <= depth[o]) continue;
+          if (U) {
+            // The drawn cut-out's nearest texel under this sample, by the uvs the nearer rings take.
+            let along = 0,
+              across = 0;
+            for (let j = 0; j < 3; j++) {
+              const v = I[t + j],
+                w = j === 0 ? w0 : j === 1 ? w1 : w2;
+              along += w * U[v * 2];
+              across += w * sprayAcross(U[v * 2], U[v * 2 + 1]);
+            }
+            const sx = Math.round(Math.min(1, Math.max(0, across)) * (W - 1)),
+              sy = Math.round(Math.min(1, Math.max(0, along)) * (sprayRows - 1));
+            if (spray![sy * W + sx] < 128) continue;
+          }
           depth[o] = z;
           // Occlusion: the front of the crown full, the far side seen through gaps darker.
           const shade = 0.45 + 0.55 * Math.min(1, Math.max(0, (z + R) / (2 * R)) * 1.3);
@@ -671,16 +713,15 @@ export function generateConiferImposter(
           color[o * 3 + 1] = albedo[1] * shade;
           color[o * 3 + 2] = albedo[2] * shade;
           for (let j = 0; j < 3; j++)
-            shading[o * 3 + j] =
-              facing * (w0 * N[I[t] * 3 + j] + w1 * N[I[t + 1] * 3 + j] + w2 * N[I[t + 2] * 3 + j]);
+            shading[o * 3 + j] = facing * (w0 * N[I[t] * 3 + j] + w1 * N[I[t + 1] * 3 + j] + w2 * N[I[t + 2] * 3 + j]);
         }
     }
   }
+  if (S > 1) resolveSamples(S, W, Hh, depth, color, shading);
   const data = new Uint8Array(size * size * 4),
     nd = baked ? new Uint8Array(size * size * 4) : undefined,
     mean = [0, 0, 0];
-  for (let k = 0; k < W * Hh; k++)
-    if (depth[k] > -Infinity) for (let j = 0; j < 3; j++) mean[j] += shading[k * 3 + j];
+  for (let k = 0; k < W * Hh; k++) if (depth[k] > -Infinity) for (let j = 0; j < 3; j++) mean[j] += shading[k * 3 + j];
   let covered = 0;
   for (let y = 0; y < Hh; y++)
     for (let x = 0; x < size; x++) {
@@ -689,7 +730,8 @@ export function generateConiferImposter(
       // foreign normal into its edge. Green is up (glTF): image rows run down.
       if (nd) {
         const k = y * W + x,
-          w = x >= W ? [0, 0, 1] : depth[k] > -Infinity ? [shading[k * 3], shading[k * 3 + 1], shading[k * 3 + 2]] : mean,
+          w =
+            x >= W ? [0, 0, 1] : depth[k] > -Infinity ? [shading[k * 3], shading[k * 3 + 1], shading[k * 3 + 2]] : mean,
           z = Math.max(0, w[2]),
           l = Math.hypot(w[0], w[1], z),
           n = l > 0 ? [w[0] / l, w[1] / l, z / l] : [0, 0, 1];
@@ -702,7 +744,7 @@ export function generateConiferImposter(
         data[o] = toSrgb(needles[0]);
         data[o + 1] = toSrgb(needles[1]);
         data[o + 2] = toSrgb(needles[2]);
-        data[o + 3] = 255;
+        data[o + 3] = !spray || y >= solidRow ? 255 : y < sprayRows ? spray[y * W + x - W] : 0;
         continue;
       }
       const k = y * W + x;
@@ -754,15 +796,72 @@ export function generateConiferImposter(
     geometry: geometryData(p, normals, uv, idx),
     image: { width: size, height: size, data },
     ...(nd ? { normal: { width: size, height: size, data: nd } } : {}),
-    solidUv: [0.75, 0.5],
+    solidUv: [0.75, cut ? 15 / 16 : 0.5],
+    ...(cut
+      ? { sprayRegion: [0.5 + inset, inset, 1 - inset, sprayRows / size - inset] as [number, number, number, number] }
+      : {}),
     coverage: covered / (W * Hh),
   };
 }
+
+// Brings the bake's S x S samples a texel down to the first W x H entries, in place: a texel with more than half its
+// samples covered takes their nearest depth and mean colour and normal, else it is empty. Exactly half goes to every
+// other texel (a checkerboard), so the silhouette's covered share stays the samples' and thin shoots are not widened. Texel (x, y) is written at
+// y W + x, never past the first sample read for it or for any later texel.
+function resolveSamples(
+  S: number,
+  W: number,
+  H: number,
+  depth: Float32Array,
+  color: Float32Array,
+  shading: Float32Array,
+): void {
+  const sum = [0, 0, 0, 0, 0, 0];
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      let n = 0,
+        z = -Infinity;
+      sum.fill(0);
+      for (let j = 0; j < S; j++)
+        for (let i = 0; i < S; i++) {
+          const k = (y * S + j) * W * S + x * S + i;
+          if (depth[k] === -Infinity) continue;
+          n++;
+          z = Math.max(z, depth[k]);
+          for (let c = 0; c < 3; c++) {
+            sum[c] += color[k * 3 + c];
+            sum[c + 3] += shading[k * 3 + c];
+          }
+        }
+      const o = y * W + x,
+        held = 2 * n > S * S || (2 * n === S * S && ((x + y) & 1) === 0);
+      depth[o] = held ? z : -Infinity;
+      for (let c = 0; c < 3; c++) {
+        color[o * 3 + c] = held ? sum[c] / n : 0;
+        shading[o * 3 + c] = held ? sum[c + 3] / n : 0;
+      }
+    }
+}
+
+/**
+ * The share of its outline a spray covers far away (scatter `textures.coverageFar` of the near and middle rings, which
+ * share the cut-out's texels). Derived from the crown, not chosen: under Poisson stacking a ring whose solid sprays
+ * leave a gap g_s draws a crown gap g_s^c with share c, so the crown's Beer-Lambert gap g_B (STAR x Massman's needle
+ * density through the cone) asks c = ln g_B / ln g_s. The far mips are read by the middle ring, whose solid sprays
+ * already leave more open than g_B for every species and age (mature Douglas-fir 0.832 against 0.556), so c clamps to
+ * 1: far sprays draw their whole outline (KB-PROCEDURAL-SPRAYBLADES1; test/conifer-cutout.test.js holds the premise).
+ */
+export const SPRAY_FAR_SHARE = 1;
 
 /** Options of {@link coniferLevels}. */
 export interface ConiferLevelsOptions extends Omit<ConiferMeshOptions, 'detail'> {
   /** Imposter image side. Default 256. */
   readonly imposterSize?: number;
+  /**
+   * Needle-shoot cut-out on the near and middle sprays and in the imposter (see
+   * {@link ConiferImposterOptions.cutout}). Default true; false draws solid sprays.
+   */
+  readonly cutout?: boolean;
 }
 
 /** The three LOD rings of a conifer for scatter: near and middle meshes and the imposter (live trees). */
@@ -778,9 +877,17 @@ export interface ConiferLevels {
   readonly textures?: {
     readonly uvs: readonly [Float32Array, Float32Array, Float32Array];
     readonly baseColor: ConiferImage;
-    /** The imposter cards' normal map, flat where the nearer rings sample it (their solid uv). */
+    /** The imposter cards' normal map, flat where the nearer rings sample it. */
     readonly normal?: ConiferImage;
     readonly alphaCutoff: number;
+    /**
+     * With the cut-out, scatter's `textures.alphaCoverage` per ring: the near and middle sprays draw the cut-out's alpha
+     * as coverage (alpha to coverage, a hashed test on one sample, box-filtered mips), so the gaps between shoots fade
+     * into partial coverage with distance instead of breaking into single pixels; the imposter stays cut.
+     */
+    readonly alphaCoverage?: readonly [boolean, boolean, boolean];
+    /** With the cut-out, scatter's `textures.coverageFar`: {@link SPRAY_FAR_SHARE} on the near and middle rings. */
+    readonly coverageFar?: readonly [number | undefined, number | undefined, number | undefined];
   };
 }
 
@@ -790,7 +897,7 @@ export interface ConiferLevels {
  * draw their stem at detail 0 in the far ring.
  */
 export function coniferLevels(species: ConiferSpecies, options: ConiferLevelsOptions = {}): ConiferLevels {
-  const { imposterSize, ...rest } = options,
+  const { imposterSize, cutout, ...rest } = options,
     near = generateConiferMesh(species, { ...rest, detail: 2 }),
     middle = generateConiferMesh(species, { ...rest, detail: 1 });
   if (near.canopy.indices.length === 0) {
@@ -801,12 +908,18 @@ export function coniferLevels(species: ConiferSpecies, options: ConiferLevelsOpt
       canopy: [near.canopy, middle.canopy, far.canopy],
     };
   }
-  const imp = generateConiferImposter(near, imposterSize === undefined ? {} : { size: imposterSize }),
-    solid = (g: GeometryData) => {
-      const u = new Float32Array((g.positions.length / 3) * 2);
+  const imp = generateConiferImposter(near, {
+      ...(imposterSize === undefined ? {} : { size: imposterSize }),
+      ...(cutout === undefined ? {} : { cutout }),
+    }),
+    // A nearer ring's uvs in the shared image: its mesh uvs (along, across) on the spray cut-out, or all solid.
+    sprays = (g: GeometryData) => {
+      const u = new Float32Array((g.positions.length / 3) * 2),
+        region = imp.sprayRegion;
       for (let k = 0; k < u.length; k += 2) {
-        u[k] = imp.solidUv[0];
-        u[k + 1] = imp.solidUv[1];
+        const across = sprayAcross(g.uvs[k], g.uvs[k + 1]);
+        u[k] = region ? region[0] + across * (region[2] - region[0]) : imp.solidUv[0];
+        u[k + 1] = region ? region[1] + g.uvs[k] * (region[3] - region[1]) : imp.solidUv[1];
       }
       return u;
     },
@@ -822,10 +935,16 @@ export function coniferLevels(species: ConiferSpecies, options: ConiferLevelsOpt
     canopy: [near.canopy, middle.canopy, imp.geometry],
     ...(near.crown ? { crown: near.crown } : {}),
     textures: {
-      uvs: [solid(near.canopy), solid(middle.canopy), imp.geometry.uvs],
+      uvs: [sprays(near.canopy), sprays(middle.canopy), imp.geometry.uvs],
       baseColor: imp.image,
       ...(imp.normal ? { normal: imp.normal } : {}),
       alphaCutoff: 0.5,
+      ...(imp.sprayRegion
+        ? {
+            alphaCoverage: [true, true, false] as const,
+            coverageFar: [SPRAY_FAR_SHARE, SPRAY_FAR_SHARE, undefined] as const,
+          }
+        : {}),
     },
   };
 }

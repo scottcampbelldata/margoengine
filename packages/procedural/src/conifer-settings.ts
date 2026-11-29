@@ -77,6 +77,13 @@ export const CONIFER_SETTINGS: readonly ConiferSetting[] = [
     'Side of the far imposter image, pixels.',
     false,
   ) as ConiferSetting,
+  choiceSetting(
+    'cutout',
+    'levels',
+    ['on', 'off'],
+    'Needle shoots cut into the sprays, or solid sprays.',
+    false,
+  ) as ConiferSetting,
 ];
 const INDEX = settingIndex(CONIFER_SETTINGS);
 
@@ -102,5 +109,6 @@ export function coniferOptionsFromSettings(values: ConiferSettingValues): {
   if ('condition' in v) options.condition = v.condition as ConiferCondition;
   if ('seed' in v) options.seed = v.seed as number;
   if ('imposterSize' in v) options.imposterSize = Number(v.imposterSize);
+  if ('cutout' in v) options.cutout = v.cutout === 'on';
   return { species: (v.species as ConiferSpecies | undefined) ?? 'douglas-fir', options };
 }

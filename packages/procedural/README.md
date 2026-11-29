@@ -1542,14 +1542,27 @@ pine; Siberian, Dahurian and tamarack larch for western larch; balsam and Siberi
   (bare limbs, a fire scar at the butt). A whorled species' sprays start at the stem and close round it: each one's
   inner rows cover the angle to the next spray (half the spacing plus the yaw jitter), so no sky shows between the
   bases of a whorl beside the trunk (KB-LOOK-TV-SPECKLE).
-- `generateConiferImposter(mesh, {size, needles, bark, cards, normals})`: three crossed cards and an RGBA image of the
-  tree's silhouette baked side on (needles and bark, darker deeper in the crown, alpha the coverage); the right half of
-  the image is the needle colour solid, for the nearer levels (`solidUv`). Each card has one winding, its front toward
-  the card's normal; draw them double sided. With `normals` (default true) `normal` is a tangent-space normal map of
-  the crown's shading normals seen side on (glTF, green up), flat over the solid half.
+- `generateConiferImposter(mesh, {size, needles, bark, cards, normals, cutout})`: three crossed cards and an RGBA
+  image of the tree's silhouette baked side on (needles and bark, darker deeper in the crown, alpha the coverage). The
+  right half of the image holds the needle colour: with `cutout` (default true for a `generateConiferMesh` result) a
+  needle-shoot cut-out (`sprayRegion`, [u0, v0, u1, v1]) above a solid strip (`solidUv`), else solid throughout. The
+  cut-out is a twig axis with lateral shoots in two ranks, each a band of needle strokes, the sky between them (Weber
+  and Penn 1995), each shoot ending short of the spray's edge so its side is ragged; the silhouette is baked through the
+  same cut-out on 2 x 2 samples a texel. Each card has one winding, its front toward the card's normal; draw them
+  double sided. With `normals` (default true) `normal` is a tangent-space normal map of the crown's shading normals seen
+  side on (glTF, green up), flat over the right half.
 - `coniferLevels(species, options)`: the three scatter LOD rings, near, middle and imposter, with the canopy's
   `textures` (draw the canopy white: its colour is in the image) and, for a live tree, its `crown` (pass it as Scatter
-  `crownLight`). Dead trees draw their stem at detail 0 far out.
+  `crownLight`). Dead trees draw their stem at detail 0 far out. With `cutout` (default true) the near and middle
+  sprays map flat onto the cut-out (along the spray, across it by its own offset from the axis) and draw it as coverage
+  (`textures.alphaCoverage: [true, true, false]`), so a branch beside the camera shows shoots and sky rather than one
+  flat blade (KB-PROCEDURAL-SPRAYBLADES1); a whorl's hub stays whole. The cut-out draws 0.49 of each outer spray, the
+  share that leaves a mature Douglas-fir's cone 0.558 open from the side where Beer-Lambert with its STAR and needle
+  density gives 0.556 (solid sprays 0.349). Far away the sprays draw their whole outline: `textures.coverageFar` is
+  `SPRAY_FAR_SHARE` on both rings, derived as ln g_B / ln g_s (the crown's Beer-Lambert gap over the middle ring's gap
+  with solid sprays, Poisson stacking) and clamped to 1, since the middle ring is more open than its crown even solid
+  (mature Douglas-fir 0.832 against 0.556), so far crowns read dark rather than as a pale veil. `cutout: false` draws
+  solid sprays.
 - A live mesh's `crown` is `{height, radius, tip, extinction, shape: 'cone', clump}`, so the sun reaches a spray through
   its own crown (KB-SCATTER-CONIFERBACKLIT1): a cone about the stem from the lowest spray to the top, its radius up the
   crown the least-squares line through the crown profile (pointed young, a frustum when old: `tip` 0.02 to 0.28), and
@@ -1666,7 +1679,7 @@ console.log(larch.crown?.shape, larch.crown?.extinction.toFixed(3)); // cone 0.1
 ```
 
 `CONIFER_SETTINGS` (`@margoengine/procedural/conifer-settings`) are the slider rows on the shared shape (species, age,
-basal area, condition, seed, imposter size; all rebuild); `coniferOptionsFromSettings(values)` gives the species and
+basal area, condition, seed, imposter size, cutout; all rebuild); `coniferOptionsFromSettings(values)` gives the species and
 the options.
 
 ```ts

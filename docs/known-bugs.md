@@ -1606,30 +1606,58 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Regression:** `packages/react/tests/physics-props.test.js`, "a collider userData with a cycle mounts, keeps its
   identity and follows the prop in place".
 
-### Open 2026-11-29: a conifer beside the camera draws as huge flat triangles (KB-PROCEDURAL-SPRAYBLADES1, procedural, scatter)
+### Fixed 2026-11-29: a conifer beside the camera drew as huge flat triangles (KB-PROCEDURAL-SPRAYBLADES1, procedural, scatter)
 
 - **Repro:** a dense procedural Douglas-fir stand through `BiomeView`, the camera 14 m above ground with a tree beside it
   (the view of `check.conifers()` in `packages/biomes/tests/objects-look.html`, moved to -300, +14 m, 40, looking at
   -300, +8 m, -40; RTX A6000, WebGPU, 1280 x 800): flat pointed triangles hundreds of pixels long at the left edge.
-- **Cause:** `coniferLevels` points every near and middle spray vertex at the imposter image's solid texel, so each
-  spray, a cupped band of a few triangles several metres long, draws opaque.
-- **Tried, not landed:** a needle-shoot cut-out beside the imposter in the shared image, the sprays mapped flat onto it
-  (local branch `lane-e-spray-cutout-wip`). Near trees then show shoots, but the cut-out holds from 25 to 120 m too:
-  `speckle()` of `@margoengine/headless` on the `--stills` frames of `tools/shot/shots/timber-valley-rail-line.json`
-  (open bug KB-LOOK-TV-SPECKLE) went from 88.5 to 181.9 ppm early and 40.1 to 75.0 mid. Plain box-filtered mips for the
-  cut-out gave 167.8 and 66.3: the gaps are resolved there, not a mip effect.
-- **Next:** a cut that closes with distance from the camera (gaps whole near, solid far, shadows alike), which needs
-  `@margoengine/scatter` support beside its alpha cut-off; no look check may read worse.
-- **Scatter support (lane C, 2026-11-29):** `textures.coverageFar` (one share or three, near, middle, far) lifts a
-  coverage ring's mips from level 0's share of its drawn triangles to a far share, from mip 3 to mip 5 by default
-  (`coverageFarLevels`), level 0 to mip 2 unchanged byte for byte, shadow casters and both backends reading the same
-  mips. On the branch's spray atlas with [0.85, 0.85, undefined]: 0.529 at levels 0 to 2, 0.636 at mip 3, 0.743 at
-  mip 4, 0.850 at mip 5 and 0.849 below (box mips 0.524 to 0.404). Lane E sets the share and retests speckle, the near
-  frame and the crown gap.
-- **Also found:** the backlit fir guard of `packages/biomes/tests/objects-check.mjs` takes medians of per-region means,
+- **Cause:** `coniferLevels` pointed every near and middle spray vertex at the imposter image's solid texel, so each
+  spray, a cupped band of a few triangles several metres long, drew opaque.
+- **Fix:** a needle-shoot cut-out beside the imposter in the shared image (`conifer-cutout.ts`: a twig axis, lateral
+  shoots in two ranks, needle strokes, each shoot ending 0.7 to 0.97 of the way to the spray's edge), the sprays mapped
+  flat onto it and drawn as coverage (scatter `textures.alphaCoverage: [true, true, false]`), the imposter baked through
+  the same cut-out; a whorl's hub stays whole (KB-LOOK-TV-SPECKLE).
+- **Near share, from the crown:** the cut-out draws 0.489 of each outer spray (ring 0, every species: one image). A
+  mature Douglas-fir's cone, seen level from 8 azimuths in 5 cm cells, is then 0.558 open where Beer-Lambert through the
+  cone with its STAR x Massman's needle density gives 0.556 (solid sprays 0.349). The first wip test's lower bound of
+  0.5 was wrong: a share above it would close that crown past what its needles cover. It is replaced by the crown-gap
+  guard, which still fails solid blades (0.349) and a thinned cut-out (texels 15 of 16 samples covered).
+- **Far share, derived:** the "0.444 gap" the earlier notes used is Beer-Lambert's cover (1 - gap; the lane script
+  printed 1 - transmittance as the gap), so the asked 0.85 rested on a misread. Under Poisson stacking a ring whose
+  solid sprays leave a gap g_s draws a gap g_s^c with share c, so c = ln g_B / ln g_s. The far mips are read by the
+  middle ring, which is more open than its crown even solid (mature Douglas-fir 0.832 against 0.556; every species and
+  age, pole and mature), so c clamps to 1: `textures.coverageFar: [1, 1, undefined]` (`SPRAY_FAR_SHARE`). Frames: in
+  the biome stand view the crowns cover 0.848, 0.884 and 0.866 of what solid sprays cover at 40, 40-400 and 150-600 m
+  on WebGPU and 0.847, 0.884, 0.866 on the WebGL2 layer (box mips, no far share: 0.69, 0.70, 0.72, a pale veil from
+  30 m out on the rail line).
+- **Speckle:** `speckle()` on the `--stills` frames of `tools/shot/shots/timber-valley-rail-line.json` (RTX A6000), main
+  32.9 early and 13.1 mid ppm (after KB-SHOT-RESOLVE2), now 30.0 and 12.1; the cut-out with box mips gave 6.8 and 1.5
+  but drew the far crowns as a veil. Near branches show shoots and sky, with ragged sides.
+- **Regression:** `packages/procedural/test/conifer-cutout.test.js`.
+- **Sources:** Weber and Penn 1995, "Creation and rendering of realistic trees", SIGGRAPH,
+  https://doi.org/10.1145/218380.218427; Stenberg 1996, Agricultural and Forest Meteorology 79, 1-8; Smolander and
+  Stenberg 2003, Remote Sensing of Environment 88(4), https://doi.org/10.1016/j.rse.2003.06.003; Massman 1982, Canadian
+  Journal of Forest Research 12(1), https://doi.org/10.1139/x82-002; Nilson 1971, "A theoretical analysis of the
+  frequency of gaps in plant stands", Agricultural Meteorology 8, 25-38 (Poisson
+  gaps, the stacking the far share inverts).
+- **Also found:** the backlit fir guard of `packages/biomes/tests/objects-check.mjs` took medians of per-region means,
   each of the three frames' median from its own region; with the cut-out sprays the median region was bare ground and
-  the guard read the crown as doing nothing. The branch pairs the same pixels (solid sprays 0.807 of the crownless leaf
+  the guard read the crown as doing nothing. It now pairs the same pixels (solid sprays 0.807 of the crownless leaf
   light, cut-out 0.768, bound 0.85).
+
+### Open 2026-11-29: procedural conifer crowns miss their own Beer-Lambert gap (KB-PROCEDURAL-CROWNGAP1, procedural)
+
+- **Repro:** the side gap of each crown's cone (level, 8 azimuths, 5 cm cells, the guard in
+  `packages/procedural/test/conifer-cutout.test.js`) against Beer-Lambert with the crown's `extinction`.
+- **Seen (mature, near ring, Beer gap / solid sprays / cut-out):** white pine 0.661 / 0.633 / 0.762, larch 0.545 /
+  0.631 / 0.767, cedar 0.429 / 0.241 / 0.445, Douglas-fir 0.556 / 0.349 / 0.558, grand fir 0.590 / 0.313 / 0.511. Pole
+  trees alike (white pine 0.802 / 0.791 / 0.855, larch 0.760 / 0.836 / 0.897). The middle ring is far more open still
+  (Douglas-fir 0.832 solid, 0.882 cut): crowns thin as they leave the near ring.
+- **Cause:** one cut-out serves every species, set by the Douglas-fir; white pine and larch sprays are too few or too
+  narrow for their needle density (larch is too open even solid), and the middle ring keeps half the whorls with no
+  cross bands.
+- **Next:** a per-species shoot density from ln g_B / ln g_s per ring, and a middle ring whose solid gap is at most its
+  crown's; then derive `SPRAY_FAR_SHARE` again.
 
 ### Open 2026-11-29: Above the Treeline firs do not read apart from their neighbours (KB-TREELINE-TREESEP1, biomes/scatter look)
 

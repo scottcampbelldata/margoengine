@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25350766,
+  "total": 25351836,
   "history": [
     {
       "date": "2026-10-24",
@@ -17064,6 +17064,12 @@
       "commit": "size-sweep-C",
       "reason": "Size sweep 2026-11-29, other packages: each entry grew through the features and fixes named in docs/limits.md, with measured sizes before and after.",
       "grew": 31
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "pending",
+      "reason": "KB-PROCEDURAL-SPRAYBLADES1: procedural/conifers draws near and middle sprays through a needle-shoot cut-out (conifer-cutout.ts: shoots in two ranks, needle strokes, ragged ends) baked beside the imposter on 2 x 2 samples a texel, the sprays mapped flat onto it as scatter alpha coverage with a far share derived from the crown gap. Measured gzip against origin/main's source: 6,669 to 7,696 B, ceiling 6,882 to 7,952 B (measured + 256 B). The cut-out is built where the imposter image is baked, which coniferLevels does synchronously, so a lazy entry would need an await there; procedural/conifer-settings 2,280 to 2,339 B stays under its 2,447 B ceiling.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18132,7 +18138,7 @@
     "@margoengine/procedural/city": 42230,
     "@margoengine/procedural/conifer-settings": 2447,
     "@margoengine/procedural/conifer-species": 2249,
-    "@margoengine/procedural/conifers": 6882,
+    "@margoengine/procedural/conifers": 7952,
     "@margoengine/procedural/coral": 4810,
     "@margoengine/procedural/dungeon": 1479,
     "@margoengine/procedural/expression": 4718,

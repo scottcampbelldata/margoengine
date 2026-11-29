@@ -103,10 +103,14 @@ await runSuite(
     // shoot clumping and needle area density now dims it. On the RTX A6000 the leaf light added 0.0177 mean luma over
     // the trees without the crown and 0.0130 with it (0.733), luma texture 0.0489 without leaf light, 0.0430 crownless
     // and 0.0435 with the crown: the measured density passes about half the beam to a far-side spray.
+    // The light was the median over the measured regions of each region's mean, the three medians from different
+    // regions; with needle cut-out sprays (KB-PROCEDURAL-SPRAYBLADES1) the median region was a bare ground apron in all
+    // three, and the crown read as doing nothing. It is now the mean over the same pixels in every frame: the leaf light
+    // added 0.0231 without the crown and 0.0178 with it (0.768; solid sprays 0.0211 and 0.0170, 0.807).
     // Limits: the crown is drawn, cuts the added light below 0.85 of the crownless, and still passes some.
     const fir = await page.evaluate(() => window.check.conifers()),
-      added = fir.crown.mean - fir.off.mean,
-      open = fir.none.mean - fir.off.mean;
+      added = fir.crown.light - fir.off.light,
+      open = fir.none.light - fir.off.light;
     console.log(
       'biomes conifers backlit measured: texture',
       ['crown', 'none', 'off'].map((k) => `${k} ${fir[k].texture.toFixed(4)}`).join(' '),
@@ -119,7 +123,7 @@ await runSuite(
     assert.deepEqual(fir.errors, []);
     assert.ok(fir.crowns > 0, 'the conifer canopy takes crownLight');
     assert.ok(fir.crown.trees >= 15, `backlit conifers measured: ${fir.crown.trees}`);
-    assert.ok(open > 0.004, `leaf light without the crown ${open.toFixed(4)}: the sprays pass no sun`);
+    assert.ok(open > 0.01, `leaf light without the crown ${open.toFixed(4)}: the sprays pass no sun`);
     assert.ok(added < 0.85 * open, `leaf light ${added.toFixed(4)} of ${open.toFixed(4)}: the crown's shoots do not dim it`);
     assert.ok(added > 0.2 * open, `leaf light ${added.toFixed(4)} of ${open.toFixed(4)}: the crown passes no sun at all`);
     console.log('ok biomes conifers backlit: leaf light', (added / open).toFixed(3), 'of the crownless');

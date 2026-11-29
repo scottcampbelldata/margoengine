@@ -169,10 +169,10 @@ test('levels: near, middle and far fall in triangles; the far ring is an imposte
     for (let k = 1; k < imp.geometry.positions.length; k += 3) top = Math.max(top, imp.geometry.positions[k]);
     assert.ok(Math.abs(top - m.top) < 1e-3, `${sp}: cards as tall as the tree`);
     assert.ok(imp.coverage > 0.05 && imp.coverage < 0.6, `${sp}: imposter coverage ${imp.coverage}`);
-    // The solid half is opaque needle colour; the cut-out has both covered and empty texels.
+    // The solid strip's needle colour is opaque; the cut-out has both covered and empty texels.
     const d = imp.image.data,
       at = (x, y) => d[(y * 128 + x) * 4 + 3];
-    assert.equal(at(100, 64), 255);
+    assert.equal(at(Math.floor(imp.solidUv[0] * 128), Math.floor(imp.solidUv[1] * 128)), 255);
     assert.equal(at(1, 1), 0, 'the corner above the crown is cut out');
     assert.equal(at(32, 127), 255, 'the stem at the ground is drawn');
   }

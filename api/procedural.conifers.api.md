@@ -56,6 +56,7 @@ export interface ConiferImposter {
     readonly image: ConiferImage;
     readonly normal?: ConiferImage;
     readonly solidUv: readonly [number, number];
+    readonly sprayRegion?: readonly [number, number, number, number];
     readonly coverage: number;
 }
 
@@ -65,6 +66,7 @@ export interface ConiferImposterOptions {
     readonly bark?: readonly [number, number, number];
     readonly cards?: number;
     readonly normals?: boolean;
+    readonly cutout?: boolean;
 }
 
 export interface ConiferKey {
@@ -83,11 +85,14 @@ export interface ConiferLevels {
         readonly baseColor: ConiferImage;
         readonly normal?: ConiferImage;
         readonly alphaCutoff: number;
+        readonly alphaCoverage?: readonly [boolean, boolean, boolean];
+        readonly coverageFar?: readonly [number | undefined, number | undefined, number | undefined];
     };
 }
 
 export interface ConiferLevelsOptions extends Omit<ConiferMeshOptions, 'detail'> {
     readonly imposterSize?: number;
+    readonly cutout?: boolean;
 }
 
 export interface ConiferMesh {
@@ -130,6 +135,8 @@ export interface ConiferSpeciesData {
     readonly bark: readonly [number, number, number];
     readonly noddingLeader: boolean;
 }
+
+export const SPRAY_FAR_SHARE = 1;
 
 export function coniferAgeAt(species: ConiferSpecies, height: number): number;
 

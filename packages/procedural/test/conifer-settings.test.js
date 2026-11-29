@@ -18,9 +18,10 @@ test('conifer slider rows: shared shape, defaults the generator, every row reach
     imposterSize: '128',
     seed: 3,
     basalArea: 20,
+    cutout: 'off',
   });
   assert.equal(species, 'western-larch');
-  assert.deepEqual(options, { age: 40, basalArea: 20, condition: 'burnt', seed: 3, imposterSize: 128 });
+  assert.deepEqual(options, { age: 40, basalArea: 20, condition: 'burnt', seed: 3, imposterSize: 128, cutout: false });
   const l = coniferLevels('grand-fir', coniferOptionsFromSettings({ imposterSize: '64' }).options);
   assert.equal(l.textures.baseColor.width, 64);
   assert.deepEqual(coniferOptionsFromSettings({}), { species: 'douglas-fir', options: {} });

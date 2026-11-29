@@ -34,6 +34,7 @@ interface ConiferFormOptions {
 
 interface ConiferLevelsOptions extends Omit<ConiferMeshOptions, 'detail'> {
     readonly imposterSize?: number;
+    readonly cutout?: boolean;
 }
 
 interface ConiferMeshOptions extends ConiferFormOptions {

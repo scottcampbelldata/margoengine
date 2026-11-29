@@ -68,7 +68,9 @@ window.check={
     ScatterTiles.attach=function(e,g,o){const{crownLight,...rest}=o;if(crownLight&&way==='crown')crowns++;return attach.call(this,e,g,way==='crown'?o:way==='none'||!o.textures?rest:{...rest,leafTransmission:false});};
     view=await BiomeView.attach(engine,world,{...look,shadows});const frame=await shot(view);view.dispose();
     const trees=measure(bare,full,frame).filter(t=>t.hue>0.15&&t.hue<0.5),middle=a=>[...a].sort((x,y)=>x-y)[a.length>>1];
-    out[way]={trees:trees.length,texture:middle(trees.map(t=>t.texture)),mean:middle(trees.map(t=>t.mean))};
+    // The light on the trees: the mean luma over the same pixels in every way (where the objects show unshadowed).
+    let light=0,held=0;for(let k=0;k<full.data.length;k+=4)if(Math.abs(luma(full.data,k)-luma(bare.data,k))>0.02){light+=luma(frame.data,k);held++;}
+    out[way]={trees:trees.length,texture:middle(trees.map(t=>t.texture)),light:light/held};
    }
   }finally{ScatterTiles.attach=attach;engine.lighting.direction.set(sun);shadows.dispose();world.dispose();}
   const error=await device.popErrorScope();
