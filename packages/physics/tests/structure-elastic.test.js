@@ -249,3 +249,171 @@ test('an elastic structure refuses what it cannot be made of, naming the fix', (
   assert.throws(() => new ElasticStructure([element], [], { substeps: 0 }), refused(/substeps/));
   assert.throws(() => new ElasticStructure([element], []).step(0), refused(/finite time/));
 });
+
+// The structure's elements as bodies of the rigid world (`ElasticBodies`), as StructureSolver makes them: boxes of brick,
+// joined across each face by the applied element method's springs, the rigid world stepping them first.
+const { Physics } = await import('../dist/index.js');
+const { ElasticBodies } = await import('../dist/structure-elastic.js');
+await Physics.load();
+
+/** The wall of n box bodies on a fixed ground body, its faces' springs (the ground's half an element long). */
+function bodyWall(n, { gravity = [0, -9.81, 0], damping = 0.05 } = {}) {
+  const physics = new Physics(null, { gravity, fixedTimestep: 1 / 60 }),
+    l = L / n,
+    bodies = [],
+    faces = [];
+  const ground = physics.addBody(null, { type: 'fixed', position: [0, 0, 0], colliders: [] });
+  for (let i = 0; i < n; i++) {
+    bodies.push(
+      physics.addBody(null, {
+        type: 'dynamic',
+        position: [0, (i + 0.5) * l, 0],
+        canSleep: false,
+        colliders: [{ shape: 'box', halfExtents: [d / 2, l / 2, w / 2], density: rho }],
+      }),
+    );
+    faces.push({
+      a: i - 1,
+      b: i,
+      point: [0, i * l, 0],
+      normal: [0, 1, 0],
+      u: [1, 0, 0],
+      v: [0, 0, 1],
+      sizeU: d,
+      sizeV: w,
+      length: i === 0 ? l / 2 : l,
+      youngs: E,
+      damping,
+    });
+  }
+  return { physics, bodies, structure: new ElasticBodies(physics, bodies, faces, {}, ground) };
+}
+
+const frame = (physics, structure) => {
+  physics.step();
+  structure.step(1 / 60);
+};
+
+test('as bodies of the rigid world, the wall rings at its closed form at 9, 18 and 36 elements, 60 frames and 8 substeps', () => {
+  // Undamped, the top swung at 0.01 m/s: measured -0.56 %, -0.13 % and -0.03 % of Timoshenko's 7.394 Hz (-1.08 %, -0.65 %
+  // and -0.55 % of Euler-Bernoulli's 7.43 Hz, the difference the wall's shear and rotary inertia); held: each closer than
+  // the one before, and within 1 % of Timoshenko's.
+  const exact = timoshenko(),
+    errors = [];
+  for (const n of [9, 18, 36]) {
+    const { physics, bodies, structure } = bodyWall(n, { gravity: [0, 0, 0], damping: 0 });
+    for (let i = 0; i < n; i++) {
+      const v = 0.01 * ((i + 0.5) / n) ** 2;
+      bodies[i].setLinearVelocity([v, 0, 0]);
+      structure.structure.state[i * 13 + 7] = v;
+    }
+    const xs = [];
+    for (let f = 0; f < 180; f++) {
+      frame(physics, structure);
+      xs.push(bodies[n - 1].position[0]);
+    }
+    const mean = xs.reduce((a, b) => a + b, 0) / xs.length,
+      ups = [];
+    for (let i = 1; i < xs.length; i++)
+      if (xs[i - 1] < mean && xs[i] >= mean) ups.push(i - 1 + (mean - xs[i - 1]) / (xs[i] - xs[i - 1]));
+    errors.push(((ups.length - 1) * 60) / (ups[ups.length - 1] - ups[0]) / exact - 1);
+    physics.dispose();
+  }
+  for (let i = 0; i < errors.length; i++) {
+    assert.ok(Math.abs(errors[i]) < 0.01, `off Timoshenko's ${exact} Hz by ${errors}`);
+    if (i > 0) assert.ok(Math.abs(errors[i]) < Math.abs(errors[i - 1]), `closer as elements shrink: ${errors}`);
+  }
+});
+
+test('pushed at its top, the wall settles where a cantilever under a tip load does', () => {
+  // 2 kN sideways on the top element (a force the rigid world holds on its body), damped at the material's 5 % of its first
+  // mode: its centre, x = H - l / 2 up, moves P x^3 / 3EI + P x / kappa G A. Without weight (with it, its own weight bearing
+  // on the swing adds about N / N_cr, 0.2 %). Held to 1 %, 0.5 % and 0.3 % at 9, 18 and 36 elements.
+  const P = 2000,
+    bounds = { 9: 0.01, 18: 0.005, 36: 0.003 };
+  for (const n of [9, 18, 36]) {
+    const { physics, bodies, structure } = bodyWall(n, { gravity: [0, 0, 0] });
+    bodies[n - 1].addForce([P, 0, 0]);
+    for (let f = 0; f < 360; f++) frame(physics, structure);
+    const x = L - L / n / 2,
+      exact = (P * x ** 3) / (3 * E * Ithin) + (P * x) / (kappa * G * A),
+      moved = bodies[n - 1].position[0];
+    assert.ok(Math.abs(moved / exact - 1) < bounds[n], `${n} elements moved ${moved} m, the cantilever ${exact} m`);
+    physics.dispose();
+  }
+});
+
+test("a world restored from its snapshot and the springs' state seeks to the same bits, a released face released for good", () => {
+  const { physics, bodies, structure } = bodyWall(12);
+  bodies[11].addForce([500, 0, 0]);
+  for (let f = 0; f < 40; f++) frame(physics, structure);
+  structure.release(11);
+  assert.equal(structure.holds(11), false);
+  for (let f = 0; f < 5; f++) frame(physics, structure);
+  const world = physics.takeSnapshot(),
+    springs = structure.takeState();
+  for (let f = 0; f < 60; f++) frame(physics, structure);
+  const ahead = bodies.map((b) => [...b.position, ...b.rotation, ...b.linearVelocity]);
+  physics.restoreSnapshot(world);
+  structure.restoreState(springs);
+  assert.equal(structure.holds(11), false, 'the released face stays released');
+  for (let f = 0; f < 60; f++) frame(physics, structure);
+  assert.deepEqual(
+    bodies.map((b) => [...b.position, ...b.rotation, ...b.linearVelocity]),
+    ahead,
+  );
+  // The released top element is the rigid world's: it fell, pushed, off the wall.
+  assert.ok(bodies[11].position[1] < bodies[10].position[1] + L / 12 - 1e-3, 'the top element left the wall');
+  assert.ok(structure.work.springs > 0 && structure.work.factorizations >= 1);
+  physics.dispose();
+});
+
+test('a ductile face holds its plastic moment as it turns: a plastic hinge', () => {
+  // The wall's base face given a plastic moment of half what a 2 kN push at the top puts on it: past it the face turns for
+  // good (its plastic turn grows) and carries M_p and no more, its bending read back within 1e-6 of M_p.
+  const n = 6,
+    P = 2000,
+    l = L / n,
+    base = P * (L - l / 2),
+    Mp = base / 2,
+    physics = new Physics(null, { gravity: [0, 0, 0], fixedTimestep: 1 / 60 }),
+    ground = physics.addBody(null, { type: 'fixed', position: [0, 0, 0], colliders: [] }),
+    bodies = [],
+    faces = [];
+  for (let i = 0; i < n; i++) {
+    bodies.push(
+      physics.addBody(null, {
+        type: 'dynamic',
+        position: [0, (i + 0.5) * l, 0],
+        canSleep: false,
+        colliders: [{ shape: 'box', halfExtents: [d / 2, l / 2, w / 2], density: rho }],
+      }),
+    );
+    faces.push({
+      a: i - 1,
+      b: i,
+      point: [0, i * l, 0],
+      normal: [0, 1, 0],
+      u: [1, 0, 0],
+      v: [0, 0, 1],
+      sizeU: d,
+      sizeV: w,
+      length: i === 0 ? l / 2 : l,
+      youngs: E,
+      ...(i === 0 ? { plasticMoment: Mp } : {}),
+    });
+  }
+  const structure = new ElasticBodies(physics, bodies, faces, {}, ground);
+  bodies[n - 1].addForce([P, 0, 0]);
+  let most = 0;
+  for (let f = 0; f < 30; f++) {
+    frame(physics, structure);
+    const { torque } = structure.load(0);
+    most = Math.max(most, Math.hypot(torque[0], torque[2]));
+  }
+  assert.ok(most <= Mp * (1 + 1e-6), `the base carried ${most} N m, its plastic moment ${Mp}`);
+  assert.ok(most >= Mp * (1 - 1e-6), `the base reached ${most} N m of its ${Mp}`);
+  const turn = structure.plasticTurn(0);
+  assert.ok(Math.hypot(...turn) > 1e-4, `it turned ${turn} rad for good`);
+  physics.dispose();
+});

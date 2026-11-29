@@ -20320,9 +20320,14 @@ Files: `packages/physics/src/structure/elastic.ts`, `packages/physics/src/struct
   inertia and of shear deformation on the frequency and normal mode equations of uniform beams with simple end conditions",
   J. Appl. Mech. 28 (1961), as S. M. Han, H. Benaroya and T. Wei (J. Sound Vib. 225, 1999) give it; the uniformly loaded
   cantilever's bending and shear deflections; a rectangle's torsion constant (Roark).
+- Lord Rayleigh, The Theory of Sound (1877): the first mode's frequency from the quotient on the static deflection, and the
+  stiffness-proportional damping (the damping matrix proportional to the stiffness), as widely taught; P. G. Neal, The
+  Plastic Methods of Structural Analysis (1977): the plastic hinge, its moment held at M_p.
 - Own: the six-axis face spring between two rigid elements' anchors in a frame carried by the first, its turn as the
   rotation vector of b past its rest turn on a, the turning frame's torque on a, the rest-pose factor as a preconditioner of
-  the current system and the state that makes a restored run refactor alike.
+  the current system and the state that makes a restored run refactor alike; the coupling to the rigid world (its step
+  first, each element's change of motion over it the springs' load, the springs' poses set back), the hinge's radial return
+  to |M| = M_p.
 
 ## physics rod plasticity (`@margoengine/physics/rod-plasticity`, SOFT-02, 2026-11-29)
 

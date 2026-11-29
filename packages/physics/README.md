@@ -5869,6 +5869,39 @@ for (let i = 0; i < 60; i++) pier.step(1 / 60);
 console.log(pier.position(1)[0] > 0, pier.free(1)); // true false: it leans with the push, and holds
 ```
 
+`ElasticBodies` holds a structure's elements as bodies of a `Physics`: each step the rigid world moves them first, with
+gravity, contacts and any impulse a blast or a flow gives them, and the springs' solve then steps the structure over the
+same time with what that changed of each element's motion as its load, and puts the bodies where it leaves them. A face's
+springs come from the face itself (`faceStiffness`: the applied element method's per-axis springs over its sides and its
+spring length, centre to centre, or centre to face at the ground), its damping a ratio of critical at the structure's
+first mode (default 5 %), and a ductile face's `plasticMoment` makes it a plastic hinge. `load(k)` reads a face's force and
+torque, `release(k)` lets it go for good (its elements then meet by contact), `setScale(k, axial, bending)` softens it (a
+crack band), and `work` counts what it did.
+
+```ts
+import { Physics } from '@margoengine/physics';
+import { ElasticBodies } from '@margoengine/physics/structure-elastic';
+
+await Physics.load();
+const physics = new Physics(null);
+const ground = physics.addBody(null, { type: 'fixed', position: [0, 0, 0], colliders: [] });
+// Three brick blocks stacked 0.3 m high each, a pier 0.3 m square.
+const blocks = [0, 1, 2].map((i) =>
+  physics.addBody(null, { type: 'dynamic', position: [0, 0.15 + 0.3 * i, 0], colliders: [{ shape: 'box', halfExtents: [0.15, 0.15, 0.15], density: 1800 }] }),
+);
+const faces = [0, 1, 2].map((i) => ({
+  a: i - 1, b: i, point: [0, 0.3 * i, 0] as [number, number, number], normal: [0, 1, 0] as [number, number, number],
+  u: [1, 0, 0] as [number, number, number], v: [0, 0, 1] as [number, number, number],
+  sizeU: 0.3, sizeV: 0.3, length: i === 0 ? 0.15 : 0.3, youngs: 4e9,
+}));
+const pier = new ElasticBodies(physics, blocks, faces, {}, ground);
+for (let i = 0; i < 60; i++) {
+  physics.step();
+  pier.step(1 / 60);
+}
+console.log(pier.load(0).force[1] > 0, pier.holds(0)); // true true: the base carries the pier's weight
+```
+
 ### Tides, storm surge and currents (`@margoengine/physics/surge`)
 
 `SurgeSolver` forces a `ShallowWaterSolver` with the air's pressure and the Sun's and Moon's pull (SEA-07). Both act on the water as the gradient of a height:

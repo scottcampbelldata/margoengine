@@ -17,6 +17,9 @@
 // Positive Definite Systems", Prentice-Hall, 1981). What it is factored for (the rest pose, and which springs it held) is
 // the solver's own state, so a restored world refactors it alike and steps on to the same bits.
 import { atan2, cos, hypot, sin } from '@margoengine/math/pinned';
+import type { PhysicsBody } from '../body.js';
+import type { PhysicsJoint } from '../joints.js';
+import type { Physics } from '../physics.js';
 import { invalidStructure } from './errors.js';
 
 type V3 = [number, number, number];
@@ -48,6 +51,16 @@ export interface ElasticSpring {
   readonly stiffness: readonly [number, number, number, number, number, number];
   /** Damping along and about the same axes, N s/m and N m s/rad (default none). */
   readonly damping?: readonly [number, number, number, number, number, number];
+  /**
+   * A ductile face's plastic moment, N m (default none: elastic): its bending about u and v together holds no more than this
+   * (a plastic hinge, Neal 1977), turning on at that moment; `plasticTurn` reads how far.
+   */
+  readonly plasticMoment?: number;
+  /**
+   * Damping as a ratio of critical at the structure's first mode (stiffness proportional, Rayleigh: c = 2 zeta k / w_1, w_1
+   * found when the structure is made), in place of `damping`: a material's damping as its structure rings with it.
+   */
+  readonly dampingRatio?: number;
 }
 
 /** Options of {@link ElasticStructure}. */
@@ -122,6 +135,10 @@ export class ElasticStructure {
   readonly live: Uint8Array;
   /** The springs the preconditioner's factor holds (a copy of `live` when it was last factored), state too. */
   readonly factored: Uint8Array;
+  /** Each spring's stiffness scale along its normal and in bending (2 words, default 1), for a crack band's softening. */
+  readonly scales: Float64Array;
+  /** Each spring's plastic turn about u and v, rad (2 words). */
+  readonly plastic: Float64Array;
   /** Conjugate gradient steps the last substep took, and in all. */
   iterations = 0;
   totalIterations = 0;
@@ -200,6 +217,9 @@ export class ElasticStructure {
     });
     const m = springs.length;
     this.live = new Uint8Array(m).fill(1);
+    this.scales = new Float64Array(2 * m).fill(1);
+    this.holding = new Int32Array(n);
+    this.plastic = new Float64Array(2 * m);
     this.factored = new Uint8Array(m);
     this.anchorA = new Float64Array(m * 3);
     this.anchorB = new Float64Array(m * 3);
@@ -224,6 +244,58 @@ export class ElasticStructure {
     this.armB = new Float64Array(m * 3);
     this.inertiaWorld = new Float64Array(n * 9);
     this.work = Array.from({ length: 6 }, () => new Float64Array(n * 6));
+    this.countHolding();
+    for (const spring of springs) this.damping.push([...(spring.damping ?? [0, 0, 0, 0, 0, 0])]);
+    if (springs.some((spring) => spring.dampingRatio !== undefined)) {
+      this.firstMode = this.lowestMode();
+      springs.forEach((spring, k) => {
+        if (spring.dampingRatio === undefined) return;
+        const beta = this.firstMode > 0 ? (2 * spring.dampingRatio) / this.firstMode : 0;
+        this.damping[k] = spring.stiffness.map((x) => beta * x);
+      });
+    }
+  }
+
+  /**
+   * The structure's first angular frequency by Rayleigh's quotient on its static deflection under a load in proportion to
+   * its mass (Lord Rayleigh, The Theory of Sound, 1877: the static deflection under the structure's own weight gives the
+   * first mode's frequency within a fraction of a percent): the deflection solved exactly by the rest factor of M + s K, s
+   * so large that the mass barely holds it (a structure nothing holds in place moves whole and reads 0), in each of the three
+   * directions, the lowest. Only the rest pose and the springs go in, so it comes out the same each time.
+   */
+  private lowestMode(): number {
+    const n = this.count,
+      N = 6 * n,
+      // s = h^2 / 4 at h = 2 s: K dominates for any mode above 0.5 rad/s.
+      h = 2;
+    this.factored.set(this.live);
+    const saved = this.damping;
+    this.damping = saved.map(() => [0, 0, 0, 0, 0, 0]);
+    this.factor(h);
+    const load = new Float64Array(N),
+      u = new Float64Array(N),
+      Mu = new Float64Array(N),
+      Ku = new Float64Array(N);
+    let lowest = Number.POSITIVE_INFINITY;
+    this.prepare(h, true);
+    for (let axis = 0; axis < 3; axis++) {
+      load.fill(0);
+      for (let i = 0; i < n; i++) load[i * 6 + axis] = this.elements[i]!.mass;
+      this.precondition(load, u);
+      this.applyWeighted(u, Mu, h, 0, 0);
+      this.applyWeighted(u, Ku, h, 0, 1);
+      let uMu = 0,
+        uKu = 0;
+      for (let i = 0; i < N; i++) {
+        uMu += u[i]! * Mu[i]!;
+        uKu += u[i]! * (Ku[i]! - Mu[i]!);
+      }
+      if (uMu > 0) lowest = Math.min(lowest, uKu / uMu);
+    }
+    this.damping = saved;
+    this.factoredFor = -1;
+    this.factorizations = 0;
+    return lowest > 0 && Number.isFinite(lowest) ? Math.sqrt(lowest) : 0;
   }
 
   /**
@@ -233,20 +305,22 @@ export class ElasticStructure {
    */
   takeState(): Float64Array {
     const m = this.springCount,
-      out = new Float64Array(this.state.length + 2 * m + 1);
+      out = new Float64Array(this.state.length + 6 * m + 1);
     out.set(this.state);
     for (let k = 0; k < m; k++) {
       out[this.state.length + k] = this.live[k]!;
       out[this.state.length + m + k] = this.factored[k]!;
     }
     out[this.state.length + 2 * m] = this.iterations;
+    out.set(this.scales, this.state.length + 2 * m + 1);
+    out.set(this.plastic, this.state.length + 4 * m + 1);
     return out;
   }
 
   /** Puts back what {@link ElasticStructure.takeState} took. */
   restoreState(saved: Float64Array): void {
     const m = this.springCount;
-    if (!(saved instanceof Float64Array) || saved.length !== this.state.length + 2 * m + 1)
+    if (!(saved instanceof Float64Array) || saved.length !== this.state.length + 6 * m + 1)
       throw invalidStructure("An elastic structure's state is the Float64Array its takeState() gave; pass that one.");
     this.state.set(saved.subarray(0, this.state.length));
     for (let k = 0; k < m; k++) {
@@ -254,6 +328,9 @@ export class ElasticStructure {
       this.factored[k] = saved[this.state.length + m + k]!;
     }
     this.iterations = saved[this.state.length + 2 * m]!;
+    this.scales.set(saved.subarray(this.state.length + 2 * m + 1, this.state.length + 4 * m + 1));
+    this.plastic.set(saved.subarray(this.state.length + 4 * m + 1));
+    this.countHolding();
     // The factor is rebuilt at the next substep, for the springs it was factored for.
     this.factoredFor = -1;
     this.restored = true;
@@ -271,19 +348,66 @@ export class ElasticStructure {
     this.torques.set(torque, i * 3);
   }
 
+  /**
+   * Scales spring `k`'s stiffness along its normal by `axial` and in bending by `bending`, each from 0 to 1 (a crack band's
+   * softening): the solve takes it from the next substep, its factor left as it is.
+   */
+  setScale(k: number, axial: number, bending: number): void {
+    if (!(axial >= 0 && axial <= 1 && bending >= 0 && bending <= 1))
+      throw invalidStructure("A spring's stiffness scale is from 0 to 1 along its normal and in bending.");
+    this.scales[2 * k] = axial;
+    this.scales[2 * k + 1] = bending;
+  }
+
+  /** Spring `k`'s plastic turn about its face's u and v, rad (0 for an elastic face). */
+  plasticTurn(k: number): [number, number] {
+    return [this.plastic[2 * k]!, this.plastic[2 * k + 1]!];
+  }
+
+  /** Spring k's damping per axis: as given, or its ratio at the first mode times its stiffness. */
+  private dampingOf(k: number): readonly number[] {
+    return this.damping[k]!;
+  }
+
+  private damping: number[][] = [];
+  /** The structure's first angular frequency, rad/s, as found when it was made (0 when nothing holds it in place). */
+  firstMode = 0;
+
+  /** Spring k's stiffness per axis: at rest as built (the factor's), or now, with its scales. */
+  private stiffnessOf(k: number, rest: boolean): readonly number[] {
+    const st = this.springs[k]!.stiffness;
+    if (rest) return st;
+    const axial = this.scales[2 * k]!,
+      bending = this.scales[2 * k + 1]!;
+    return [st[0], st[1], st[2] * axial, st[3] * bending, st[4] * bending, st[5]];
+  }
+
   /** Takes spring `k` out for good: its face has failed. */
   breakSpring(k: number): void {
+    if (!this.live[k]) return;
     this.live[k] = 0;
+    const s = this.springs[k]!;
+    this.holding[s.b]!--;
+    if (s.a >= 0) this.holding[s.a]!--;
   }
 
   /** True when element `i` has no spring left: it moves as a free body from here on. */
   free(i: number): boolean {
-    for (let k = 0; k < this.springCount; k++) {
-      const s = this.springs[k]!;
-      if (this.live[k] && (s.a === i || s.b === i)) return false;
-    }
-    return true;
+    return this.holding[i] === 0;
   }
+
+  /** Each element's live springs, from `live`. */
+  private countHolding(): void {
+    this.holding.fill(0);
+    for (let k = 0; k < this.springCount; k++) {
+      if (!this.live[k]) continue;
+      const s = this.springs[k]!;
+      this.holding[s.b]!++;
+      if (s.a >= 0) this.holding[s.a]!++;
+    }
+  }
+
+  private readonly holding: Int32Array;
 
   /** Element `i`'s centre, rotation, velocity and spin. */
   position(i: number): V3 {
@@ -308,9 +432,13 @@ export class ElasticStructure {
    */
   springLoad(k: number): { force: V3; torque: V3; frameTorque: V3 } {
     const { translation, turn, frame } = this.displacement(k, false);
-    const st = this.springs[k]!.stiffness;
+    const st = this.stiffnessOf(k, false);
     const local = [dot(translation, frame[0]), dot(translation, frame[1]), dot(translation, frame[2])],
-      angle = [dot(turn, frame[0]), dot(turn, frame[1]), dot(turn, frame[2])];
+      angle = [
+        dot(turn, frame[0]) - this.plastic[2 * k]!,
+        dot(turn, frame[1]) - this.plastic[2 * k + 1]!,
+        dot(turn, frame[2]),
+      ];
     let force: V3 = [0, 0, 0],
       torque: V3 = [0, 0, 0],
       frameTorque: V3 = [0, 0, 0];
@@ -332,9 +460,11 @@ export class ElasticStructure {
     for (let k = 0; k < this.springCount; k++) {
       if (!this.live[k]) continue;
       const { translation, turn, frame } = this.displacement(k, false),
-        st = this.springs[k]!.stiffness;
-      for (let a = 0; a < 3; a++)
-        elastic += 0.5 * (st[a]! * dot(translation, frame[a]!) ** 2 + st[3 + a]! * dot(turn, frame[a]!) ** 2);
+        st = this.stiffnessOf(k, false);
+      for (let a = 0; a < 3; a++) {
+        const angle = dot(turn, frame[a]!) - (a < 2 ? this.plastic[2 * k + a]! : 0);
+        elastic += 0.5 * (st[a]! * dot(translation, frame[a]!) ** 2 + st[3 + a]! * angle ** 2);
+      }
     }
     for (let i = 0; i < this.count; i++) {
       const v = this.velocity(i),
@@ -389,10 +519,9 @@ export class ElasticStructure {
   /** Each spring's world matrices and arms, at the poses now or at rest, for a substep of `h`. */
   private prepare(h: number, rest: boolean): void {
     for (let k = 0; k < this.springCount; k++) {
-      const s = this.springs[k]!,
-        { frame, armA, armB } = this.displacement(k, rest),
-        st = s.stiffness,
-        c = s.damping ?? [0, 0, 0, 0, 0, 0];
+      const { frame, armA, armB } = this.displacement(k, rest),
+        st = this.stiffnessOf(k, rest),
+        c = this.dampingOf(k);
       this.armA.set(armA, k * 3);
       this.armB.set(armB, k * 3);
       for (let i = 0; i < 3; i++)
@@ -685,8 +814,8 @@ export class ElasticStructure {
     for (let k = 0; k < this.springCount; k++) {
       if (!this.live[k]) continue;
       const s = this.springs[k]!,
-        c = s.damping ?? [0, 0, 0, 0, 0, 0],
-        st = s.stiffness,
+        c = this.dampingOf(k),
+        st = this.stiffnessOf(k, false),
         frame = this.displacement(k, false).frame;
       wt.fill(0);
       wr.fill(0);
@@ -846,6 +975,29 @@ export class ElasticStructure {
     this.iterations = steps;
     this.totalIterations += steps;
     this.move(h, v0, v, true);
+    this.yieldHinges();
+  }
+
+  /**
+   * Each ductile face's return to its plastic moment: where its bending moment about u and v, k (theta - theta_p), passes
+   * M_p, its plastic turn takes the excess, radially (the closest point on the circle |M| = M_p), so the moment stays M_p.
+   */
+  private yieldHinges(): void {
+    for (let k = 0; k < this.springCount; k++) {
+      const most = this.springs[k]!.plasticMoment;
+      if (most === undefined || !this.live[k]) continue;
+      const { turn, frame } = this.displacement(k, false),
+        st = this.stiffnessOf(k, false),
+        eu = dot(turn, frame[0]!) - this.plastic[2 * k]!,
+        ev = dot(turn, frame[1]!) - this.plastic[2 * k + 1]!,
+        mu = st[3]! * eu,
+        mv = st[4]! * ev,
+        moment = hypot(mu, mv, 0);
+      if (!(moment > most)) continue;
+      const excess = 1 - most / moment;
+      this.plastic[2 * k] = this.plastic[2 * k]! + excess * eu;
+      this.plastic[2 * k + 1] = this.plastic[2 * k + 1]! + excess * ev;
+    }
   }
 
   /** Adds J^T W J x of spring k with explicit blocks W (`wt`, `wr`, 9 words each) to out. */
@@ -868,5 +1020,254 @@ export class ElasticStructure {
     this.springApply(k, a, b, x, out, this.wt, this.wr);
     this.wt.set(keptT, k * 9);
     this.wr.set(keptR, k * 9);
+  }
+}
+
+/**
+ * A face between two elements as StructureSolver records it: its elements (a may be -1, the ground), its centre, axes and
+ * sides, the spring length between the elements' centres along its normal (the ground: the element's whole size along it,
+ * twice its half), and its material.
+ */
+export interface ElasticFace {
+  readonly a: number;
+  readonly b: number;
+  readonly point: readonly [number, number, number];
+  readonly normal: readonly [number, number, number];
+  readonly u: readonly [number, number, number];
+  readonly v: readonly [number, number, number];
+  readonly sizeU: number;
+  readonly sizeV: number;
+  readonly length: number;
+  /** Young's modulus, Pa. */
+  readonly youngs: number;
+  /** Poisson's ratio (default 0.2). */
+  readonly poisson?: number;
+  /** The material's damping as a ratio of critical at the structure's first mode (default 0.05; stiffness proportional). */
+  readonly damping?: number;
+  /** A ductile face's plastic moment, N m (default none: elastic). */
+  readonly plasticMoment?: number;
+}
+
+/**
+ * The applied element method's springs of a face (K. Meguro and H. Tagel-Din, 2000), per axis over the spring length L:
+ * shear G A / L along u and v (G = E / 2 (1 + nu)), axial E A / L along the normal, bending E I_u / L about u (I_u = sizeU
+ * sizeV^3 / 12) and E I_v / L about v (I_v = sizeV sizeU^3 / 12), and twist G J / L about the normal (J of the rectangle,
+ * Roark: (1/3 - 0.21 t / w (1 - t^4 / 12 w^4)) w t^3, w its longer side and t its shorter).
+ */
+export function faceStiffness(face: ElasticFace): [number, number, number, number, number, number] {
+  const E = face.youngs,
+    nu = face.poisson ?? 0.2,
+    G = E / (2 * (1 + nu)),
+    a = face.sizeU,
+    b = face.sizeV,
+    L = face.length,
+    area = a * b,
+    w = Math.max(a, b),
+    t = Math.min(a, b),
+    J = (1 / 3 - 0.21 * (t / w) * (1 - t ** 4 / (12 * w ** 4))) * w * t ** 3;
+  if (!(E > 0 && Number.isFinite(E) && nu > -1 && nu < 0.5 && a > 0 && b > 0 && L > 0 && Number.isFinite(a + b + L)))
+    throw invalidStructure(
+      "A face has a Young's modulus above 0, Poisson's ratio from -1 to 0.5, and sides and length above 0.",
+    );
+  return [
+    (G * area) / L,
+    (G * area) / L,
+    (E * area) / L,
+    (E * a * b ** 3) / 12 / L,
+    (E * b * a ** 3) / 12 / L,
+    (G * J) / L,
+  ];
+}
+
+/** What a step of {@link ElasticBodies} did: springs solved, conjugate gradient steps and factorizations, in all. */
+export interface ElasticWork {
+  readonly springs: number;
+  readonly iterations: number;
+  readonly factorizations: number;
+}
+
+/**
+ * A structure's elements as bodies of the rigid world, held by their faces' springs in one implicit solve. Each step the
+ * rigid world moves the bodies first, with everything it has (gravity, contacts, impulses a blast or a flow gives them) and
+ * no springs: what that changed of each element's velocity and spin is the element's load over the step. The springs'
+ * solve then steps the structure over the same time from where it left it, with those loads, in its substeps, and sets the
+ * bodies' poses and motion to its own. A face's elements do not collide while it holds (a free joint between them); a
+ * released face lets them, and an element with no face left is the rigid world's alone. Its state (`takeState`) is the
+ * structure's, beside the world's snapshot.
+ */
+export class ElasticBodies {
+  readonly structure: ElasticStructure;
+  /** For each face, its spring, or -1 for a face between two bodies that do not move (no spring). */
+  private readonly spring: Int32Array;
+  /** For each face, -1 when its spring runs from b's body to a's (the face was given with the moving element as a). */
+  private readonly sign: Int8Array;
+  /** For each moving element, its body; and each element's place among them (-1 for one that does not move). */
+  private readonly moving: PhysicsBody[] = [];
+  private readonly place: Int32Array;
+  private readonly filters: (PhysicsJoint | undefined)[] = [];
+  private readonly faceCount: number;
+  private steps = 0;
+
+  /**
+   * @param bodies Element i's body (a fixed body is an element that does not move).
+   * @param faces The faces between them.
+   * @param options The springs' solve (its gravity is the rigid world's, read from the bodies, so it is ignored).
+   * @param ground The ground's body, for its faces' contact filter (default none).
+   */
+  constructor(
+    physics: Physics,
+    bodies: readonly PhysicsBody[],
+    faces: readonly ElasticFace[],
+    options: ElasticOptions = {},
+    ground?: PhysicsBody,
+  ) {
+    this.faceCount = faces.length;
+    this.place = new Int32Array(bodies.length).fill(-1);
+    const elements: ElasticElement[] = [];
+    bodies.forEach((body, i) => {
+      if (body.type !== 'dynamic') return;
+      this.place[i] = this.moving.length;
+      this.moving.push(body);
+      elements.push({
+        mass: body.mass,
+        inertia: body.principalInertia,
+        position: body.worldCenterOfMass,
+        rotation: mul(body.rotation, body.inertiaFrame),
+      });
+    });
+    if (elements.length === 0) throw invalidStructure('An elastic structure has at least one element that moves.');
+    const springs: ElasticSpring[] = [];
+    this.spring = new Int32Array(faces.length).fill(-1);
+    this.sign = new Int8Array(faces.length).fill(1);
+    faces.forEach((face, k) => {
+      const pa = face.a < 0 ? -1 : this.place[face.a]!,
+        pb = this.place[face.b]!;
+      const bodyA = face.a < 0 ? ground : bodies[face.a],
+        bodyB = bodies[face.b]!;
+      this.filters.push(bodyA ? physics.addJoint(bodyA, bodyB, { type: 'generic' }) : undefined);
+      if (pa < 0 && pb < 0) return;
+      // The spring runs from the element that does not move (or the first) to the one that does.
+      const flip = pb < 0,
+        a = flip ? -1 : pa,
+        b = flip ? pa : pb,
+        n = flip ? scale([...face.normal] as V3, -1) : ([...face.normal] as V3),
+        u = [...face.u] as V3,
+        v = flip ? scale([...face.v] as V3, -1) : ([...face.v] as V3),
+        stiffness = faceStiffness(face);
+      this.sign[k] = flip ? -1 : 1;
+      this.spring[k] = springs.length;
+      springs.push({
+        a,
+        b,
+        point: face.point,
+        u,
+        v,
+        normal: n,
+        stiffness,
+        dampingRatio: face.damping ?? 0.05,
+        ...(face.plasticMoment !== undefined ? { plasticMoment: face.plasticMoment } : {}),
+      });
+    });
+    this.structure = new ElasticStructure(elements, springs, { ...options, gravity: [0, 0, 0] });
+  }
+
+  /** Steps the springs over `dt` after the rigid world's step of it, and puts the bodies where they leave them. */
+  step(dt: number): void {
+    const s = this.structure;
+    this.steps++;
+    for (let i = 0; i < this.moving.length; i++) {
+      const body = this.moving[i]!;
+      if (s.free(i)) continue;
+      // The rigid world's change of the element's motion over the step, as its load: its mass times the change of velocity,
+      // its inertia (at the step's start) times the change of spin, over dt.
+      const v0 = s.velocity(i),
+        w0 = s.spin(i),
+        v = body.linearVelocity,
+        w = body.angularVelocity,
+        q = s.rotation(i),
+        e = sub(w, w0),
+        local = rotate(conj(q), e),
+        inertia = body.principalInertia,
+        torque = rotate(q, [inertia[0] * local[0], inertia[1] * local[1], inertia[2] * local[2]]);
+      s.setLoad(i, scale(sub(v, v0), body.mass / dt), scale(torque, 1 / dt));
+    }
+    s.step(dt);
+    for (let i = 0; i < this.moving.length; i++) {
+      if (s.free(i)) continue;
+      const body = this.moving[i]!,
+        q = s.rotation(i),
+        rotation = normalize(mul(q, conj(body.inertiaFrame))),
+        centre = s.position(i),
+        origin = sub(centre, rotate(rotation, body.centerOfMass));
+      body.setPosition(origin, false);
+      body.setRotation(rotation, false);
+      body.setLinearVelocity(s.velocity(i), false);
+      body.setAngularVelocity(s.spin(i), false);
+    }
+  }
+
+  /** Face k's force and torque (world, on b, about the face's centre), N and N m; zero for a released face. */
+  load(k: number): { force: V3; torque: V3 } {
+    const spring = this.spring[k]!;
+    if (spring < 0 || !this.structure.live[spring]) return { force: [0, 0, 0], torque: [0, 0, 0] };
+    const { force, torque } = this.structure.springLoad(spring),
+      sign = this.sign[k]!;
+    return { force: scale(force, sign), torque: scale(torque, sign) };
+  }
+
+  /** Lets face k go for good: its spring leaves the solve and its elements meet by contact. */
+  release(k: number): void {
+    const spring = this.spring[k]!;
+    if (spring >= 0) this.structure.breakSpring(spring);
+    const filter = this.filters[k];
+    if (filter?.valid) filter.contactsEnabled = true;
+  }
+
+  /** True while face k holds. */
+  holds(k: number): boolean {
+    const spring = this.spring[k]!;
+    return spring < 0 ? this.filters[k]?.contactsEnabled === false : this.structure.live[spring] === 1;
+  }
+
+  /** Face k's stiffness scale along its normal and in bending, each 0 to 1 (a crack band), from the next step. */
+  setScale(k: number, axial: number, bending: number): void {
+    const spring = this.spring[k]!;
+    if (spring >= 0) this.structure.setScale(spring, axial, bending);
+  }
+
+  /** Face k's plastic turn about u and v, rad. */
+  plasticTurn(k: number): [number, number] {
+    const spring = this.spring[k]!;
+    if (spring < 0) return [0, 0];
+    const turn = this.structure.plasticTurn(spring);
+    return this.sign[k]! < 0 ? [turn[0], -turn[1]] : turn;
+  }
+
+  /** Work done in all: springs solved (live springs times steps), conjugate gradient steps and factorizations. */
+  get work(): ElasticWork {
+    return {
+      springs: this.springsSolved,
+      iterations: this.structure.totalIterations,
+      factorizations: this.structure.factorizations,
+    };
+  }
+
+  private get springsSolved(): number {
+    let live = 0;
+    for (let k = 0; k < this.structure.springCount; k++) live += this.structure.live[k]!;
+    return live * this.steps;
+  }
+
+  /** The springs' state, beside the world's snapshot: give it back with {@link ElasticBodies.restoreState}. */
+  takeState(): Float64Array {
+    return this.structure.takeState();
+  }
+
+  restoreState(state: Float64Array): void {
+    this.structure.restoreState(state);
+  }
+
+  get faces(): number {
+    return this.faceCount;
   }
 }

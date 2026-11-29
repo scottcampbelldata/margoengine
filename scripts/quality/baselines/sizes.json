@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22504491,
+  "total": 22506311,
   "history": [
     {
       "date": "2026-10-24",
@@ -16926,6 +16926,12 @@
       "commit": "HEAD",
       "reason": "FIRE-03 the plumes",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "pending",
+      "reason": "structure-elastic gains ElasticBodies (the springs' solve coupled to a Physics' bodies, as StructureSolver's interface asks), faceStiffness, a plastic hinge, a crack band's stiffness scale and damping at the structure's first mode: 4,927 to 6,747 B gzip on the Mac build. Ceiling measured + max(3%, 256 B). Every use of the entry is a structure that needs all of it; nothing splits off.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17873,7 +17879,7 @@
     "@margoengine/physics/solid-exposure": 2760,
     "@margoengine/physics/strands": 10361,
     "@margoengine/physics/structure": 7150,
-    "@margoengine/physics/structure-elastic": 5183,
+    "@margoengine/physics/structure-elastic": 7003,
     "@margoengine/physics/surf": 12869,
     "@margoengine/physics/surge": 9351,
     "@margoengine/physics/synoptic": 9740,
