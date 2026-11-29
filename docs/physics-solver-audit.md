@@ -2233,6 +2233,23 @@ The two renderers agree with each other and replay exactly; the shortfall is the
    2 on each renderer. Both count all 17 of the analytic transits and exclude misses, return legs and
    overwritten slots. A physical size distribution and multiplicity per carrier, and the measured breaker
    forcing and shape, are still needed for the Erinin comparison.
+   `FlipSolver.spray()` reports the current isolated marker positions and velocities. It has no one-time
+   liquid-volume receipt or detached sheet geometry. At 6.5 mm grid spacing one marker represents 34.3 µL,
+   the volume of a 4.03 mm sphere. A marker can represent thousands of the measured droplets. Re-emitting
+   it each tick would duplicate liquid. Liu et al. (2025) provide a conditional early
+   splash count: the water fit (241 / 3.9) droplets per metre per m/s predicts 544 droplets per metre
+   from the independently imaged 8.8 m/s retraction in TX6a. They observe 599 ± 54 per metre.
+   With the water count scatter propagated, the combined scatter is about 88 per metre. Water reuses
+   the 2023 strong-breaker observations. TX6a is a separate condition. The paper proposes proportionality
+   after examining both cases. This comparison fixes its coefficient from water and concerns counts at
+   the aperture given a measured jet speed. Detached volume, launch size and launch velocity remain open.
+   [Liu et al. (2025)](https://doi.org/10.1017/jfm.2025.65)
+   The public postbreaking trajectory archive contains no six-frame no-wind sequence inside the supported
+   0.45–0.50 mm freshwater overlap between the camera and the airborne solver. In 99 exploratory sequences
+   up to 1 mm, the held-out position error of both Schiller–Naumann and Cheng is about 22.45 mm, much larger
+   than the median 0.114 mm displacement from diameter uncertainty. The `atmo06-droplet-settling.mjs` script
+   supplies the separate steady-speed record. Time-dependent FLIP spray transport still needs a matched source.
+   [Postbreaking trajectories](https://doi.org/10.5281/zenodo.4277527)
    `3b4f651329`, `packages/water/test/sea-state.test.js`, replaces the wind-only Water target with the
    Callaghan et al. fit. It gives 1.528 pp RMSE versus 2.635 for the original on 100 independent HiWinGS
    hours. On the 73-hour common range it gives 1.454 pp against 1.475 for Brumer and 1.518 for
@@ -2250,6 +2267,10 @@ The two renderers agree with each other and replay exactly; the shortfall is the
    and the full longest run falls to 130 pixels on WebGPU and 131 on WebGL2. The residual-only run is 43 pixels
    on both. The remaining long feature comes from the active roller. Bright surf coverage increases slightly
    and the held frames and no-surf controls are exact.
+   `1744e6d8b9`, `packages/water/test/sea-bubble-light.browser.mjs`, also fixes the legacy contact
+   history advancing during a held Water time. The regression fails on the previously shipped Water
+   and now redraws the wide contact band byte-for-byte on both renderers. A backward seek matches a
+   fresh Water view at the same time without resetting the accepted bubble state.
 6. `bf6af725bd`, `packages/water/test/sea-foam-surface.browser.mjs` shows active and residual foam at the same
    accepted fractions, differentiating 4,916 pixels on each renderer. `sea13-flip-whitewater.browser.mjs` shows
    velocity-streaked spray and smaller translucent bubbles with exact shutter off/on/reset on both. The
@@ -2270,6 +2291,12 @@ The two renderers agree with each other and replay exactly; the shortfall is the
    300 pixels by at least two codes, and preserve exact hold, rewind, restore and opaque-baffle results.
    The active mixed sea has substantial columns above the thin-scattering regime. Its dense plume
    transport, absolute measured radiance, and the original film visual check remain open.
+   A conservative 3D diffusion prototype closes the light budget but overpredicts the 800 nm center
+   radiance of the finite bubble column compared with an angle-resolved solve using the same optical
+   parameters (0.03051 versus 0.02011–0.02079 sr⁻¹). The clear surrounding water also shows an exaggerated
+   halo. The published numerical reference lacks the per-case angular input tables. The available field
+   radiometry combines foam and unknown bubble populations. The diffusion prototype is excluded from
+   the production effect. [Finite-cloud reference](https://doi.org/10.1364/OE.17.011747)
 
 ### SEA-04 Local dispersive free surface (`physics/sea`, commits 33ab69766, 10d649b5c, 4ec0717e8), owner Codex: REOPENED
 

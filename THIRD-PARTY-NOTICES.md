@@ -727,6 +727,12 @@ from `data_ekok22-1.0.1/data/timeseries_sum_whitecap_area_fig1c.nc`. The elapsed
 `Initial_time`. The source tarball SHA-256 is `d017c411b288b232a992cdd6e581d5b86d6f4770c9f3528a65fd6e861c5f6fd8`.
 The NetCDF series SHA-256 is `cbcfa99ec3f6a26cfa9337e2802dcbbb1c739ffda8d2c9e4229465ec9160441a`.
 
+The [Callaghan (2025) individual breaker dataset](https://doi.org/10.6084/m9.figshare.28714844.v1), CC BY 4.0,
+supplied the prepeak speed vectors for an exploratory comparison with the SPACE08 area series. The
+[Malila et al. whitecap groups dataset](https://hdl.handle.net/1773/48143), CC BY-NC 3.0 US, was examined
+for its framewise total and active area series and independently measured wave parameters. The repository
+records derived diagnostics. Both archives remain external references.
+
 ## Breaking-wave spray measurement reference (SEA-13)
 
 The [Erinin et al. (2019) spray measurement archive](https://doi.org/10.6084/m9.figshare.8135192), CC BY 4.0,
@@ -734,6 +740,12 @@ contains radius-bin probabilities, repetition scatter, size calibration uncertai
 counts by position and time. The archive was examined to identify comparable observables. A FLIP
 comparison needs physical diameters and droplet counts per carrier. The archive remains an external
 reference.
+
+Liu, Erinin, Liu and Duncan (2025), [The effect of surfactants on droplet generation in a plunging breaker](https://doi.org/10.1017/jfm.2025.65),
+CC BY 4.0, provides the measured repeat counts and independently imaged retraction velocities in the audit's
+conditional comparison. The [Ramírez de la Torre postbreaking spray archive](https://doi.org/10.5281/zenodo.4277527)
+is marked Open Access in its record. Its `particles056.csv` was examined for transport validation. The
+repository records the derived support counts and errors. The archive remains an external reference.
 
 ## High-wind spray volume (SEA-13)
 

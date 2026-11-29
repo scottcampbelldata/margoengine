@@ -79,6 +79,8 @@ there, add a line below with the solver ID and what is needed, and build against
 
 - **SEA-13**, KB-SEA-FOAMRECEIPT1. Resolved through the authorized `SolverHost.publishedPort` accessor. Foam reads its restored FieldRegistry mirror. The focused regression keeps existing accumulation semantics and snapshot layout.
 
+- **SEA-13 → FLUID-03 (Codex, 2026-11-29).** For measured spray production, publish optional accepted detachment events using the existing field registry. For a resolved ligament, include a serial, release time, signed position, the liquid mass and vector momentum actually removed, and its independently resolved axis and radius. Agree density, viscosity and surface tension with the consumer. Retain releases until the consumer accepts and acknowledges them, including across holds, unequal rates and restore. When full, retain further liquid in the source. Check conservation through both ports. A cell radius and the current `FlipSolver.spray()` list cannot identify new released mass or droplet geometry. The FLUID-03 owner supplies the producer. SEA-13 consumes those accepted events.
+
 - **SEA-12 — RESOLVED in `13b6c14dd0`.** `PhysicsWorld.shiftOrigin` validates and moves both retained mirrors
   with the solver cells, preserving ticks, rates and payloads. `SolverHost.cell` exposes the live cell between steps.
   `world.test.js` keeps the staggered reader's separation at 1.5 m. The coupled swimmer and shallow water replay
