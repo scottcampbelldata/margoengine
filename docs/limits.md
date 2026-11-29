@@ -12983,7 +12983,7 @@ observational resolution. The optional entry is 2,396 B gzip under a 2,652 B
 ceiling. Both native assets are 906 B raw and 585 B gzip. Core and Stage gain
 zero bytes.
 
-## Ballistics (BREAK-04, `@margoengine/physics/ballistics`)
+## Ballistics (BREAK-04 and BREAK-05, `@margoengine/physics/ballistics`)
 
 What the flight is: a point mass under gravity, drag by a Mach-number table on the frontal area, the standard
 atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-order Runge-Kutta.
@@ -13009,6 +13009,29 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   step's travel between two steps above the ground is passed over; use a smaller `dt` over broken ground.
 - **Ranges:** a shot of at least 1 kg per square metre of form factor times diameter squared; altitude -2,000 to
   80,000 m; `dt` 1e-5 to 0.1 s; a flight of 600 s at most; a step is cut into at most 1,024 parts.
+- **Penetration is a round ball striking square (BREAK-05, first piece).** `penetration` and `residualSpeed` are
+  the Metz law of 1834 and 1835 (Didion, *Traite de balistique*, 1860, arts. 174 to 184): a resistance of
+  `strength + inertia v^2` on the ball's great circle. No oblique strike, no ricochet, no pointed or long shot, no
+  shot that breaks (iron balls broke on masonry at Metz even at a quarter charge), no plate or armour law, no
+  spall, hole or crater, and the far face of a plank is not weaker than its middle. Speeds 0 to 1,000 m/s are
+  taken; the firings run from 120 to 540 m/s.
+- **Penetration is at the state of the art for round shot.** The law gives the K and u Didion prints for each
+  medium (K to 1.5%, his own rounding) and his calculated depths for the 13 rows of the Metz firings into
+  Saint-Julien clay to 3 cm. Against those rows' measured means it is inside one shot's scatter (12% root mean
+  square about a row's mean, from the 36 single shots that read cleanly) from 190 to 538 m/s, and a tenth
+  shallow at 120 m/s, as Didion says of the slowest shots. Held out, Roberts' 24-pounder at 100 yards with a third
+  charge (striking at 525 m/s by `ROUND_SHOT` from the Ordnance Manual's 1,870 ft/s): oak 1.54 m for his 4 ft 6 in
+  (1.37 m, 12% over) and old parapet earth 2.34 m for his 8 ft 6 in (2.59 m, 10% under), both inside twice the
+  scatter. His masonry is harder than Didion's of the same name: rubble stone 1 ft 10 in (0.56 m) lies between
+  `LIMESTONE` (0.31 m) and `MASONRY` (0.68 m), and brick 3 ft (0.91 m) between `MASONRY` and `BRICK` (1.18 m).
+  Roberts gives one figure a material and no spread.
+- **Media left out.** Didion's table of earths has rows whose alpha and K disagree in the scan (sand with gravel,
+  earth with sand and gravel, wet potter's clay, light old parapet earth); they and the freshly dug earth beside
+  them are not shipped. Poplar's alpha is taken from its K, which the Ordnance Manual's multiple of oak confirms.
+  The oak table of the Ordnance Manual could not be read row by row from the scan and is not used.
+- **`vfx/gunfire` still uses its own oak** (7.4 MPa and 340 kg/m^3 in this law's terms): it lets a shot about twice
+  as deep into oak as the Metz firings. Pass `wood: { density: 2 * OAK.inertia, strength: OAK.strength }` to it
+  until it reads this entry.
 - **Not built yet:** the framework solver and its fields (the wind field of ATMO-01, the hand-off from a gun and to
   a rigid body), the Rust kernel for batches, the firing solution, the debug view and the example page.
-- **Size:** the entry is 2,960 B gzip. Core and Stage gain zero bytes.
+- **Size:** the entry is 3,711 B gzip. Core and Stage gain zero bytes.

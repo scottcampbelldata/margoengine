@@ -16,6 +16,10 @@ export interface Air {
     };
 }
 
+export const BRICK: Medium;
+
+export const CLAY: Medium;
+
 export interface DragLaw {
     readonly name: string;
     readonly mach: Float64Array;
@@ -23,6 +27,10 @@ export interface DragLaw {
 }
 
 export const EARTH_ROTATION = 0.00007292115;
+
+export const ELM: Medium;
+
+export const FIR: Medium;
 
 export const FLIGHT_WORDS = 7;
 
@@ -43,7 +51,36 @@ export interface FlyOptions {
     readonly maxTime?: number;
 }
 
+export const GRAVELLY_EARTH: Medium;
+
+export const LIMESTONE: Medium;
+
+export const MADE_EARTH: Medium;
+
+export const MASONRY: Medium;
+
+export const MIDDLING_MASONRY: Medium;
+
+export interface Medium {
+    readonly name: string;
+    readonly strength: number;
+    readonly inertia: number;
+}
+
+export const OAK: Medium;
+
+export const POPLAR: Medium;
+
+export const POTTERS_CLAY: Medium;
+
+export interface Penetration {
+    readonly depth: number;
+    readonly time: number;
+}
+
 export const ROUND_SHOT: DragLaw;
+
+export const SETTLED_EARTH: Medium;
 
 export const SPHERE_DRAG: DragLaw;
 
@@ -76,6 +113,12 @@ export function dragLaw(name: string, mach: ArrayLike<number>, cd: ArrayLike<num
 export function flightModel(shot: Shot, air?: Air): FlightModel;
 
 export function fly(f: FlightModel, position: Vec3, velocity: Vec3, options?: FlyOptions): Trajectory;
+
+export function medium(name: string, strength: number, inertia: number): Medium;
+
+export function penetration(target: Medium, shot: Shot, speed: number): Penetration;
+
+export function residualSpeed(target: Medium, shot: Shot, speed: number, thickness: number): number;
 
 export function stepFlight(f: FlightModel, s: Float64Array, dt: number): number;
 

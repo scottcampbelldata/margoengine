@@ -988,6 +988,21 @@ quotes the A b′ products of Table 4 and the drop-weight result of Fig. 17 (gra
   trunnions (about 45 in.); and the pendulum velocities of the 16-calibre field gun with 2 and 3 lb of powder (1,370
   and 1,635 ft/s), as numbers in `packages/physics/tests/ballistics.test.js`. Data only; no text, figure or code.
 
+## Didion's Traite de balistique (1860): penetration of round shot
+
+- **Source:** I. Didion, *Traite de balistique*, 2nd ed., Dumaine, Paris, 1860 (archive.org
+  `traitdebalistiq00didigoog`), section VII, arts. 179 to 182, and the table of projectiles.
+- **Licence:** public domain (published 1860; the author died in 1878).
+- **Taken:** the resistance constants alpha and beta / alpha of 13 media (four woods, three masonries, a limestone
+  and five earths), as the media of `packages/physics/src/ballistics/penetration.ts`; and, as numbers in
+  `packages/physics/tests/ballistics-penetration.test.js`, the K and u printed beside them, the Metz firings of 1835
+  into Saint-Julien clay (13 rows of striking speed, mean depth and calculated depth, and 36 single shots), and the
+  diameter and weight of the 24 and 12-pounder balls. Data only; no text, figure or code.
+- **Also taken for the same test:** from the 1861 Ordnance Manual, the 24-pounder siege gun's shot (24.25 lb,
+  5.68 in.), its pendulum velocity with 8 lb of powder (1,870 ft/s) and the multiples of oak for elm, pine and
+  poplar; from Roberts' *Hand-book of Artillery*, the 24-pounder's penetration at 100 yards into oak, old parapet
+  earth, rubble masonry and brick. Public domain; data only.
+
 ## Bashforth's resistance of the air to spherical shot (1890)
 
 - **Source:** F. Bashforth, *A Revised Account of the Experiments Made with the Bashforth Chronograph*, Cambridge

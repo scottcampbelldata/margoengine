@@ -4245,8 +4245,16 @@ BREAK-04, 2 of 8 met (points 5 and 8, and those only for the flight law that exi
 7. **Direction: open.** No firing solution to a placed target, no seeds or dispersion.
 8. **Honest: met.** `docs/limits.md` states where round shot stands and what is not built.
 
-BREAK-05, 0 of 8 met: nothing built. Its hand-off to BREAK-01 is agreed: it writes `ballistics:impacts` (12-word
-rows), delivers the momentum itself through `bodyImpulses`, and reads `breakable:fragments`.
+BREAK-05, 2 of 8 met (2026-11-29; points 5 and 8, for the penetration law that exists). `penetration` and
+`residualSpeed` are the Metz law for a round ball in wood, earth and masonry, with Didion's constants read from his
+1860 tables. Point 2 is met for round shot only: Didion's printed K, u and calculated depths are reproduced, the
+Metz firings' measured means are inside one shot's 12% scatter, and Roberts' 24-pounder (held out) gives oak 1.54 m
+for 1.37 m and old parapet earth 2.34 m for 2.59 m, inside twice the scatter; his masonry sits under Didion's
+classes (`docs/limits.md`). Open: ricochet, oblique strikes, plates and armour, pointed shot, the impact solver and
+its hand-off to BREAK-01 (it writes `ballistics:impacts`, 12-word rows, delivers the momentum itself through
+`bodyImpulses`, and reads `breakable:fragments`), spall, holes and craters, the Rust kernel, direction, the example
+and the debug view. `vfx/gunfire`'s own oak is about 2.8 times too soft against these constants and does not read
+this entry yet.
 
 Tried and stopped: the standard G1 and G7 tables and Miller and Bailey's sphere curve could not be read from a
 document source on 2026-11-28 (pages gone, a paywall, an archive refusing requests); they were not taken from other

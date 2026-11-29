@@ -14,3 +14,23 @@ export {
   fly,
   stepFlight,
 } from './flight.js';
+export {
+  BRICK,
+  CLAY,
+  ELM,
+  FIR,
+  GRAVELLY_EARTH,
+  LIMESTONE,
+  MADE_EARTH,
+  MASONRY,
+  MIDDLING_MASONRY,
+  type Medium,
+  OAK,
+  POPLAR,
+  POTTERS_CLAY,
+  type Penetration,
+  SETTLED_EARTH,
+  medium,
+  penetration,
+  residualSpeed,
+} from './penetration.js';

@@ -10244,6 +10244,38 @@ console.log(Math.round(fall.range), fall.time.toFixed(2), fall.drift.toFixed(1))
 
 Coming from three.js: three.js and its physics add-ons (ammo.js, Rapier, cannon-es) have no drag law, atmosphere or wind for a projectile. A bullet there is a rigid body under gravity alone, or a ray cast. Keep the rigid body for the collision and set its velocity each step from `stepFlight(model, state, dt)`, or call `fly` to know where a shot lands before it is fired.
 
+### Penetration: how deep a round shot goes
+
+What a ball does where it strikes (BREAK-05, first piece). `penetration(medium, shot, speed)` gives the depth a ball reaches in wood, earth or masonry thick enough to stop it, and the time it takes; `residualSpeed(medium, shot, speed, thickness)` gives the speed it has left after a plank, a wall or a bank (0 when it lodges). The law is the Metz commission's of 1834 and 1835 (Poncelet's form, Didion's constants): the medium resists the ball's great circle with `strength + inertia v^2`.
+
+| Medium | `strength`, MPa | `inertia`, kg/m^3 |
+| --- | --- | --- |
+| `OAK` (and beech, hornbeam, ash) | 20.5 | 409 |
+| `ELM` | 15.7 | 314 |
+| `FIR` (and pine, birch) | 11.4 | 228 |
+| `POPLAR` | 10.3 | 206 |
+| `MASONRY` (good) | 54.2 | 812 |
+| `MIDDLING_MASONRY` | 43.2 | 647 |
+| `BRICK` | 31.0 | 465 |
+| `LIMESTONE` (rock) | 117.7 | 1,766 |
+| `GRAVELLY_EARTH` | 10.3 | 359 |
+| `SETTLED_EARTH` (an old parapet) | 6.87 | 412 |
+| `MADE_EARTH` (sand and clay) | 4.52 | 271 |
+| `CLAY` (slightly damp) | 3.38 | 271 |
+| `POTTERS_CLAY` (damp) | 2.61 | 209 |
+
+`medium(name, strength, inertia)` makes another (1e4 to 1e10 Pa, 1 to 1e5 kg/m^3). The speed is 0 to 1,000 m/s; the firings behind the constants run from 120 to 540 m/s with 12 and 24-pounder balls. The law reproduces Didion's calculated depths for the Metz firings into clay to 3 cm and their measured means inside one shot's scatter (12%), and, held out, Roberts' 24-pounder at 100 yards: 1.54 m of oak for his 4 ft 6 in (1.37 m) and 2.34 m of old parapet earth for his 8 ft 6 in (2.59 m).
+
+```ts
+import { OAK, ROUND_SHOT, flightModel, fly, penetration, residualSpeed } from '@margoengine/physics/ballistics';
+
+// A 24-pounder's shot, 11 kg and 0.144 m, fired level at 570 m/s at a ship's side 0.6 m thick.
+const shot = { mass: 11, diameter: 0.144, drag: ROUND_SHOT };
+const strike = Math.hypot(...fly(flightModel(shot), [0, 3, 0], [570, 0, 0]).velocity);
+const { depth, time } = penetration(OAK, shot, strike);
+console.log(depth.toFixed(2), (time * 1000).toFixed(1), residualSpeed(OAK, shot, strike, 0.6).toFixed(0)); // m, ms, m/s
+```
+
 ## Natural lightning and thunder
 
 `LightningSolver` advances a single cloud-to-ground leader in the electric field above a flat plane or a sampled

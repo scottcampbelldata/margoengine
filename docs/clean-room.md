@@ -21973,5 +21973,14 @@ Written from papers and books; no other engine's or ballistics program's code wa
   carriage and its ballistic pendulum velocities, the measurements the flight is checked against
   (`THIRD-PARTY-NOTICES.md`).
 
+- I. Didion, *Traite de balistique*, 2nd ed., Dumaine, Paris, 1860,
+  https://archive.org/details/traitdebalistiq00didigoog, section VII, arts. 174 to 184 (BREAK-05, 2026-11-29): the
+  resistance of a solid medium to a ball, pi R^2 (alpha + beta v^2) (J.-V. Poncelet's form, from the Metz
+  commission's firings of 1834 and 1835 by Piobert, Morin and Didion), its integrals for the depth, the speed left
+  and the time, and the tables of alpha and beta / alpha for woods, masonry and earths. `penetration.ts` is these.
+  Read as the scan's text; a constant was used only where its row's alpha, K and u agree.
+- The 1861 Ordnance Manual, ch. XIII, "Penetration", and J. Roberts, *The Hand-book of Artillery*, part VI,
+  question 16: the multiples of oak for other woods and the 24-pounder's depths at 100 yards, used to check.
+
 The integrator is the classical fourth-order Runge-Kutta step (K18), with a step cut into equal parts where the drag
 would take more than the shot's air speed within it; the landing is found by halving the last step.

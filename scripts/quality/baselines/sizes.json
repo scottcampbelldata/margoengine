@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22370598,
+  "total": 22371349,
   "history": [
     {
       "date": "2026-10-24",
@@ -16542,6 +16542,12 @@
       "commit": "breakable-timed",
       "reason": "BREAK-01 point 7, a break placed for film: BreakableSolver.breakAt(time, impact, { push }) keeps a break in the solver's state and lands it in the step that reaches its time, so a snapshot replays it. @margoengine/physics/breakable grows from 26,424 to 26,974 B gzip (+550 B: the timed region, its validation and two coded messages). The ceiling rises from 26,872. A split would put the timed break in an entry of its own that still needs the solver's private regions, so the same bytes and a second import for one method.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "pending",
+      "reason": "BREAK-05 penetration: the Metz law, 13 media, and the pinned ln, exp and atan it needs (2,960 to 3,711 B); a split entry would cost a second import for one feature",
+      "grew": 1
     }
   ],
   "items": {
@@ -17411,7 +17417,7 @@
     "@margoengine/physics/aeolian": 8969,
     "@margoengine/physics/ageing": 8325,
     "@margoengine/physics/airborne": 12143,
-    "@margoengine/physics/ballistics": 2960,
+    "@margoengine/physics/ballistics": 3711,
     "@margoengine/physics/boundary-layer": 5681,
     "@margoengine/physics/breach": 6888,
     "@margoengine/physics/breakable": 27784,
