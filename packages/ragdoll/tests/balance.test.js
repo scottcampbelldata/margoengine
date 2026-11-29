@@ -543,3 +543,75 @@ rtest('Knight gathers its feet after a step catches a 1 m/s push', async () => {
     rig.dispose();
   }
 });
+
+// KB2208 (a): a step was reckoned from the hips' origin, not the hip joint. On the KayKit figures the hip joints sit 0.114 m
+// above the origin, so Knight planned steps 0.25 m out from a hip joint 0.37 m up, 0.044 m past what its 0.377 m leg reaches;
+// the foot came down in the air. The hips now sink through a step until the swing leg, from its own hip joint over where the
+// hips stand once the foot is down, reaches the place it lands.
+rtest('a Knight step lands where its leg reaches from its own hip joint', async () => {
+  for (const direction of ['forward', 'backward', 'left', 'right']) {
+    const { rig, keeper, push } = await pushed(kin('Knight'), direction, 1.5, 1);
+    push();
+    let steps = 0;
+    for (let i = 0; i < 120 && keeper.state !== 'fallen'; i++) {
+      rig.frames(1);
+      const [a, b] = keeper.legs,
+        leg = a.swing ? a : b.swing ? b : null;
+      if (!leg) continue;
+      const other = leg === a ? b : a,
+        to = leg.swing.to,
+        landed = [keeper.aim(leg, to), keeper.aim(other, other.plant)],
+        over = keeper.hipsOverFeet,
+        hip = [0, 2].map((k) => (landed[0][k] + landed[1][k]) / 2 + over[k] + leg.hip[k]),
+        // `held` is the height the hips are held to; before the sink they were held at `stance` through a step too.
+        height = keeper.floor + (keeper.held ?? keeper.height * keeper.stanceNow) + leg.hip[1],
+        reach = Math.hypot(to[0] - hip[0], to[1] - height, to[2] - hip[1]);
+      assert.ok(
+        reach <= leg.thigh + leg.shin,
+        `${direction}: the step lands ${reach} m from the hip joint, past the ${leg.thigh + leg.shin} m leg`,
+      );
+      steps++;
+    }
+    assert.ok(steps > 0, `${direction}: it stepped`);
+    rig.dispose();
+  }
+});
+
+// KB2208 (b), fault 3: the ankle torque of a stance foot was held to the sole as it lay flat, and not at all through a step,
+// so a stance foot was turned onto its heel past the angle where its ankle stands over the heel's edge, atan(heel / ankle
+// height), and the weight then tips it further: Seed-san's stance foot reached 0.56 rad through its first step after a 1 m/s
+// push backward, past its 0.374 rad. The bound now comes from the sole as it lies, through a step too.
+rtest('Seed-san stands its first step on a flat stance foot', async () => {
+  for (const [direction, speed] of [
+    ['backward', 1],
+    ['backward', 0.5],
+    ['left', 1],
+  ]) {
+    const { rig, keeper, push } = await pushed(seedSan, direction, speed, 1),
+      legs = keeper.legs,
+      rest = legs.map((leg) => [...leg.foot.body.rotation]),
+      tips = legs.map((leg) => {
+        const points = leg.foot.shape.points;
+        let lowest = Infinity;
+        for (let i = 0; i < points.length; i += 3)
+          lowest = Math.min(lowest, rotate([points[i], points[i + 1], points[i + 2]], leg.foot.body.rotation)[1]);
+        return Math.atan2(leg.sole.back, -lowest);
+      });
+    push();
+    let first = -1;
+    for (let i = 0; i < 120; i++) {
+      rig.frames(1);
+      if (first < 0) first = legs.findIndex((leg) => leg.swing);
+      if (first < 0) continue;
+      if (!legs[first].swing) break;
+      const stance = 1 - first,
+        tilt = offLevel(legs[stance].foot.body.rotation, rest[stance]);
+      assert.ok(
+        tilt < tips[stance],
+        `${direction} ${speed} m/s: the stance foot is ${tilt} rad on its heel, past the ${tips[stance]} rad its weight returns from`,
+      );
+    }
+    assert.ok(first >= 0, `${direction} ${speed} m/s: it stepped`);
+    rig.dispose();
+  }
+});

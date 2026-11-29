@@ -21402,6 +21402,79 @@ Regression: packages/gltf/test/node-images.test.js, six PNG/JPEG source cases fa
   and R. Contini, "Body segment parameters", 1966, as tabulated in D. A. Winter, "Biomechanics and Motor Control of Human Movement"
   (hip height 0.53 of stature). None gives a reactive step length per leg length, and none measured a reach for a leg
   whose knee stops straight at the rig's bend.
+- **2026-11-29, the hip joint, the stance foot and a sink from the landing (landed):** two plain bugs, each fixed in
+  `packages/ragdoll/src/balance.ts` with a regression test, and landed together with the reach they need, since neither holds
+  the floor alone (below).
+  - **(a) reach from the hips' origin.** `landing` and `stepDuration` took the hips' origin over the ankles for the hip joint's
+    height. `driveLeg` drives each leg from its own hip joint, `leg.hip` off the origin (KayKit +0.114 m, Seed-san +0.0104 m,
+    RiggedFigure -0.072 m), so Knight planned steps 0.25 m out from a hip joint 0.37 m up, up to 0.044 m past its 0.377 m leg,
+    and the foot came down 4 to 6 cm in the air (`ragdoll.legs[i].foot` at swing end, 1.5 m/s forward). Every reach and height
+    now reads from the hip joint: a step reaches no farther from the stance foot than 78.5 percent of stature (D4: Schulz,
+    Ashton-Miller and Alexander 2007; stature the hip joint over the sole over 0.53, Drillis and Contini), and through the step
+    the hips are held no higher than where the swing leg, at its longest as `driveLeg` drives it (0.999 of the leg or the knee
+    limit's length) from its hip joint over the hips as they stand once the foot is down, reaches the landing: sqrt(L^2 - d^2)
+    less the hip joint's height off the origin, from the geometry, no constant. Test: "a Knight step lands where its leg reaches
+    from its own hip joint" (main: 0.0007 to 0.044 m past the leg in the four directions at 1.5 m/s; now within it).
+  - **(b) fault 3, the stance foot left toe-up on its heel.** The ankle bound held a stance foot to its sole as it lay at rest,
+    and through a step held nothing (`limited` was two feet only). A foot tipped toe-up by a has its heel back cos a - h sin a
+    behind the ankle (h the ankle over the sole), so the flat bound let more toe-up turn through than the heel answers and the
+    foot rolled on; through a step nothing stopped it. Past atan(back / h), 0.374 and 0.481 rad on Seed-san's feet, the weight
+    tips it further, and it was left there when the other foot landed: its stance foot reached 0.56 rad through the first step
+    after a 1 m/s push backward, 0.68 rad at 0.5 m/s and 0.54 rad pushed left at 1 m/s. The bound now comes from the sole's four
+    corners turned with the foot as it lies, through a step too (`soleNow`): 0.085, 0.151 and 0.100 rad. Test: "Seed-san stands
+    its first step on a flat stance foot". Also measured and not landed: the bound from the solver's contact points (a flat foot
+    reports only its heel corners when the weight is behind, so the standing figures split their feet before any push), and
+    from the force `contactforce` really gave the foot (below).
+  - Falls low / mid / high, the push-sweep bands, 140 pushes a band a seed, every combination run on seeds 1, 7 and 11 together
+    (no seed held out: the landed row is the only one of the 17 that no band of any seed falls more than main). Probes:
+    `.lane/kb2208h/` in the lane P worktree (`src/balance.x.ts` with switches HJ, SOLE, SINK, REACH; `batch.sh`, `sum.mjs`);
+    the landed row is also `node packages/ragdoll/scripts/push-sweep.mjs --bands` on the built package, figure by figure, which
+    reads the same.
+
+  | combination | seed 1 | seed 7 | seed 11 | holds the floor |
+  |---|---|---|---|---|
+  | main (de2ffb4266) | 17 / 31 / 52 | 18 / 31 / 54 | 18 / 31 / 56 | baseline |
+  | (a) alone, main's 0.9 room from the hip joint | 28 / 63 / 88 | 28 / 62 / 84 | 28 / 63 / 90 | no |
+  | (b) sole as it lies, two feet only | 21 / 34 / 48 | 21 / 35 / 48 | 21 / 33 / 48 | no |
+  | (b) sole as it lies, through a step too | 19 / 34 / 60 | 19 / 35 / 60 | 19 / 35 / 61 | no |
+  | (b) bound on the force the foot was given | 27 / 43 / 52 | 27 / 38 / 51 | 26 / 42 / 51 | no |
+  | (a) + (b) two feet | 27 / 59 / 92 | 28 / 60 / 91 | 28 / 60 / 86 | no |
+  | (a) + (b) through a step | 16 / 67 / 108 | 17 / 69 / 106 | 17 / 70 / 109 | no |
+  | (a) + sink + D2, no (b) | 18 / 33 / 64 | 18 / 35 / 63 | 18 / 33 / 61 | no |
+  | (a) + (b) two feet + sink + D2 | 14 / 31 / 53 | 15 / 35 / 52 | 13 / 31 / 56 | no |
+  | (a) + (b) two feet + sink kept while the feet stand split + D2 | 19 / 42 / 68 | 18 / 41 / 68 | 17 / 42 / 70 | no |
+  | (a) + (b) on the force given + sink + D2 | 21 / 44 / 62 | 20 / 44 / 60 | 22 / 41 / 57 | no |
+  | (a) + rest sole on the force given + sink + D2 | 22 / 49 / 69 | 21 / 46 / 65 | 22 / 48 / 64 | no |
+  | (a) + sink + D4, no (b) | 18 / 33 / 53 | 18 / 32 / 54 | 19 / 31 / 56 | no |
+  | (a) + (b) two feet + sink + D4 | 14 / 33 / 52 | 16 / 32 / 53 | 14 / 31 / 56 | no |
+  | (a) + (b) two feet + sink kept while split + D4 | 16 / 37 / 71 | 16 / 37 / 70 | 17 / 37 / 71 | no |
+  | (a) + (b) clamp on the force given + sink + D4 | 21 / 39 / 63 | 20 / 38 / 56 | 21 / 37 / 60 | no |
+  | **landed: (a) + (b) through a step + sink + D4** | **16 / 29 / 51** | **15 / 29 / 49** | **16 / 29 / 49** | **yes** |
+
+  | figure, seed 1 / 7 / 11 | main | landed |
+  |---|---|---|
+  | Knight | 0/0/3, 0/0/3, 0/0/3 | 0/0/4, 0/0/3, 0/0/3 |
+  | Barbarian | 0/0/0, 0/0/0, 0/0/0 | 0/0/1, 0/0/1, 0/0/1 |
+  | Ranger | 0/0/3, 0/0/4, 0/0/4 | 0/1/4, 0/1/3, 0/1/4 |
+  | Rogue | 0/0/4, 0/0/6, 0/0/6 | 0/0/3, 0/0/3, 0/0/3 |
+  | Mage | 0/0/3, 0/0/4, 0/0/5 | 0/0/5, 0/1/4, 0/1/3 |
+  | Seed-san | 11/15/20, 11/15/20, 11/15/20 | 11/20/17, 11/19/17, 11/19/17 |
+  | RiggedFigure | 6/16/19, 7/16/17, 7/16/18 | 5/8/17, 4/8/18, 5/8/18 |
+
+  - **Still open.** The totals fall less in every band, but not every figure does: Seed-san's middle band goes from 15 to 19 or
+    20 (pushed forward it now falls at every speed of the band), Knight's high band on seed 1 from 3 to 4, Mage's from 3 to 5,
+    Ranger's middle from 0 to 1, Barbarian's high from 0 to 1. Seed-san pushed forward at 1 m/s, landed code
+    (`.lane/kb2208h/trace.mjs`): the step lands 0.25 m ahead and catches the body by frame 30; the trailing foot stands 4 cm up
+    on its toes carrying a fifth of the weight; the front foot, planted and carrying under half, slides 0.13 m across under the
+    body to the other side while the trunk leans to 0.37 rad with no step called; at frame 135 the gather step lifts it and
+    the figure falls. Under the D2 combination with the two-feet bound (`ankle.mjs`) the same push shows the other half of fault
+    3: the trailing foot on its toes reads 0 from `contactforce` while the plan, which shares the weight along the line between
+    the feet, gives it 10 to 15 N m of toe-up ankle turn, so it spins toe-up to its 0.6 rad ankle cone onto its heel, and the
+    gather step leaves that tipped foot as the only stance. Bounding by the force really given stops the spin but zeroes the
+    upright turn the unloaded foot's share needs, and falls more (table). What a fix needs: the share of the weight between the
+    feet from where the ground really presses, a planted foot that does not slide while lightly loaded, and `gather` choosing its
+    stance foot by the sole that touches. Also: the sink is a target, and a 0.11 s step lets the hips fall at most
+    g t^2 / 2 = 0.059 m, so on the shortest steps the KayKit hips still stand above it at touchdown.
 
 ### Fixed 2026-11-11: npm run verify hung once in its unit test step
 

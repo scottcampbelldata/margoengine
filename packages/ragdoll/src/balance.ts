@@ -62,6 +62,8 @@ interface Leg {
   bend: number;
   /** How far the sole reaches forward and back of the ankle along the character's forward, and to each side. */
   sole: { front: number; back: number; left: number; right: number };
+  /** The flat sole's four corners in the foot's own frame, from the ankle (see {@link flatten}); none for a foot that is no hull. */
+  corners: Vec3[];
   /** The bend a straight hinge already has in the rig: the angle at the knee between thigh and shin, at hinge angle 0. */
   restBend: number;
   plant: Vec3;
@@ -135,6 +137,15 @@ const SHORTEST_STEP = 0.4;
  * point reckons it (Pratt et al. 2006), and a 0.2 m/s push backward felled it. Every other figure has heel enough and moves 0.
  */
 const STANCE_HEEL = 0.25;
+/**
+ * The longest step a body takes and still recovers, as a share of its stature: 78.5 percent, young adults stepping out and back
+ * as far as they can (B. W. Schulz, J. A. Ashton-Miller, N. B. Alexander, "Maximum step length: relationships to age and knee and
+ * hip extensor capacities", Clin Biomech 22(6):689, 2007). Stature is hip height over 0.53 (R. Drillis and R. Contini, "Body
+ * segment parameters", 1966, as tabulated in D. A. Winter, "Biomechanics and Motor Control of Human Movement"), as profile.ts
+ * reckons it. Both are measured on people, not chosen.
+ */
+const LONGEST_STEP = 0.785,
+  HIP_STATURE = 0.53;
 const ease = (t: number): number => t * t * (3 - 2 * t);
 const within = (value: number | undefined, fallback: number, low: number, high: number, name: string): number => {
   const v = value ?? fallback;
@@ -184,6 +195,8 @@ export class RagdollBalance {
   /** How far through {@link SETTLE_TIME}, 0 to 1. */
   private settled = 0;
   private stanceNow = 1;
+  /** The height the hips are held to over the ankles at this step: `stance`, or lower while a step needs it, see {@link control}. */
+  private held = 0;
   /** False until the first step, when added inertia takes effect: see {@link control}. */
   private primed = false;
   /** Each bone's force and torque for this step, xyz each, and what the bodies hold from the last. */
@@ -240,6 +253,7 @@ export class RagdollBalance {
         bend: 0,
         restBend: Math.acos(Math.max(-1, Math.min(1, dot(unit(minus(knee, hip)), unit(minus(ankle, knee)))))),
         sole: { front: 0, back: 0, left: 0, right: 0 },
+        corners: [],
         plant: [ankle[0], ankle[1], ankle[2]],
         swing: null,
         pressed: 0,
@@ -404,8 +418,16 @@ export class RagdollBalance {
     }
     this.settled = Math.min(1, this.settled + dt / SETTLE_TIME);
     this.stanceNow = 1 + (this.stance - 1) * ease(this.settled) ** 2;
-    const across = minus(this.hipsOverFeet, times(this.up, this.height)),
-      hips = add(add(support, across), times(this.up, this.height * this.stanceNow));
+    const across = minus(this.hipsOverFeet, times(this.up, this.height));
+    // Through a step the hips sink as far as the landing needs: to where the swing leg, at its longest from its own hip joint
+    // over the hips as they will stand when the foot is down, reaches the place it lands.
+    this.held = this.height * this.stanceNow;
+    if (moving) {
+      const other = moving === a ? b : a,
+        landed = add(times(add(this.aim(moving, moving.swing!.to), this.aim(other, other.plant)), 0.5), across);
+      this.held = Math.min(this.held, this.reachHeight(moving, landed, moving.swing!.to));
+    }
+    const hips = add(add(support, across), times(this.up, this.held));
     for (const leg of this.legs) this.driveLeg(leg, hips, dt);
     this.state = this.legs.some((leg) => leg.swing) ? 'stepping' : 'standing';
     this.holdJoints();
@@ -419,6 +441,43 @@ export class RagdollBalance {
       );
     this.primed = true;
     this.assist(dt, centre);
+  }
+
+  /** The hip joint to ankle length at its longest as {@link driveLeg} drives it: 0.999 of thigh and shin, or as the knee's limit allows. */
+  private longest(leg: Leg): number {
+    const spec = leg.lower.spec as { limits: readonly [number, number] },
+      straightest = Math.max(0, leg.restBend + spec.limits[0]),
+      { thigh, shin } = leg;
+    return Math.min(
+      (thigh + shin) * 0.999,
+      Math.sqrt(thigh * thigh + shin * shin + 2 * thigh * shin * Math.cos(straightest)),
+    );
+  }
+
+  /** The hips' height over the ankles at which `leg`, its hip joint over `hips` across the ground, reaches `foot` at its {@link longest}. */
+  private reachHeight(leg: Leg, hips: Vec3, foot: Vec3): number {
+    const line = minus(foot, add(hips, leg.hip)),
+      across = size(minus(line, times(this.up, dot(line, this.up)))),
+      longest = this.longest(leg);
+    return Math.sqrt(Math.max(0, longest * longest - across * across)) - dot(leg.hip, this.up);
+  }
+
+  /** How far a step may reach from the stance foot `leg`: {@link LONGEST_STEP} of the stature its hip joint over its sole gives. */
+  private stepLength(leg: Leg): number {
+    const shape = leg.foot.shape;
+    let low = 0;
+    if (shape.type === 'hull') {
+      low = Infinity;
+      for (let i = 0; i + 2 < shape.points.length; i += 3)
+        low = Math.min(
+          low,
+          dot(
+            rotateByQuaternion([shape.points[i], shape.points[i + 1], shape.points[i + 2]], leg.foot.body.rotation),
+            this.up,
+          ),
+        );
+    }
+    return (LONGEST_STEP * (this.height + dot(leg.hip, this.up) - low)) / HIP_STATURE;
   }
 
   /** Where over a planted foot the body is held: the ankle, or forward of it until {@link STANCE_HEEL} of the sole is behind. */
@@ -565,6 +624,7 @@ export class RagdollBalance {
         add(add(times(this.forward, along), times(side, across)), times(this.up, lowest)),
       corners = [corner(front, left), corner(front, -right), corner(-heel, left), corner(-heel, -right)];
     this.soles.push({ part: foot, shape });
+    leg.corners = corners.map((point) => rotateByQuaternion(point, back) as Vec3);
     this.ragdoll.setShape(foot, {
       type: 'hull',
       points: [...corners, ...above].flatMap((point) => [...rotateByQuaternion(point, back)]),
@@ -591,7 +651,7 @@ export class RagdollBalance {
         stance.reduce((sum, leg) => add(sum, leg.plant), [0, 0, 0] as Vec3),
         1 / count,
       ),
-      want = dot(feet, this.up) + this.height * this.stanceNow,
+      want = dot(feet, this.up) + this.held,
       w = HEIGHT_FREQUENCY,
       rise = implicit(w) * (w * w * (want - dot(hips.position, this.up)) - 2 * w * dot(this.hipsSpeed, this.up)),
       h = LEAN_FREQUENCY,
@@ -652,39 +712,39 @@ export class RagdollBalance {
     });
     const torque = times(moment, 1 / (dt * count));
     // Standing, the ground holds no more than the sole reaches: the turn gives way to what the force needs. Pressing on the
-    // toes turns the shin back, so forward of the ankle is the negative side of `side`. Through a step nothing is held back:
-    // the foot may roll on its edge until the other lands, and the ground answers only what it can.
-    const limited = count === 2;
+    // toes turns the shin back, so forward of the ankle is the negative side of `side`. Through a step the turn is not held
+    // back, but the ankle still gives no more than the sole as it lies now can answer ({@link soleNow}): given more, the stance
+    // foot rolled onto its heel and was left there when the other landed.
+    const limited = count === 2,
+      soles = stance.map((leg) => this.soleNow(leg));
     let share = 1;
     const room = (value: number, more: number, low: number, high: number): number => {
       if (Math.abs(more) < 1e-9) return 1;
       return Math.max(0, Math.min(1, ((more > 0 ? high : low) - value) / more));
     };
     if (limited)
-      for (const { leg, atAnkle, foot } of wants) {
+      wants.forEach(({ atAnkle, foot }, i) => {
+        const sole = soles[i];
+        share = Math.min(share, room(dot(atAnkle, side), dot(torque, side), -sole.front * foot, sole.back * foot));
         share = Math.min(
           share,
-          room(dot(atAnkle, side), dot(torque, side), -leg.sole.front * foot, leg.sole.back * foot),
+          room(dot(atAnkle, this.forward), dot(torque, this.forward), -sole.right * foot, sole.left * foot),
         );
-        share = Math.min(
-          share,
-          room(dot(atAnkle, this.forward), dot(torque, this.forward), -leg.sole.right * foot, leg.sole.left * foot),
-        );
-      }
+      });
     const held = times(torque, share),
-      inside = (value: number, low: number, high: number): number =>
-        limited ? Math.max(low, Math.min(high, value)) : value;
+      inside = (value: number, low: number, high: number): number => Math.max(low, Math.min(high, value));
     this.upper.forEach((part, i) =>
       this.give(part, times(cross(times(turn, share), minus(points[i], centre)), part.body.mass / dt), null),
     );
     // The turn's reaction goes down through hip, knee and ankle to the foot: on the thighs alone the hip motors would cancel it.
-    for (const { leg, atKnee, atAnkle, foot } of wants) {
-      const axis = rotateByQuaternion((leg.lower.spec as { axis: ArrayLike<number> }).axis, leg.lower.body.rotation),
+    for (const [i, { leg, atKnee, atAnkle, foot }] of wants.entries()) {
+      const sole = soles[i],
+        axis = rotateByQuaternion((leg.lower.spec as { axis: ArrayLike<number> }).axis, leg.lower.body.rotation),
         bend = dot(add(atKnee, held), axis),
         kneeTorque = times(axis, Math.max(-leg.kneeCap, Math.min(leg.kneeCap, bend)) * strength),
         full = add(atAnkle, held),
-        pitch = inside(dot(full, side), -leg.sole.front * foot, leg.sole.back * foot),
-        roll = inside(dot(full, this.forward), -leg.sole.right * foot, leg.sole.left * foot),
+        pitch = inside(dot(full, side), -sole.front * foot, sole.back * foot),
+        roll = inside(dot(full, this.forward), -sole.right * foot, sole.left * foot),
         twistCap = 0.5 * friction * foot * leg.sole.left,
         twist = inside(dot(full, this.up), -twistCap, twistCap),
         ankleTorque = times(add(add(times(side, pitch), times(this.forward, roll)), times(this.up, twist)), strength);
@@ -718,6 +778,33 @@ export class RagdollBalance {
       for (let k = 0; k < 3; k++) centre[k] += (points[i][k] * part.body.mass) / this.upperMass;
     });
     return { turn, points, centre };
+  }
+
+  /**
+   * How far the sole reaches from the ankle across the ground as the foot lies now: its four corners turned with the foot. A foot
+   * tipped onto its heel has the heel nearer under the ankle than flat (back cos a - h sin a, h the ankle over the sole), so the
+   * turn its heel can answer is that much less. Reckoned flat, the bound let a tipped foot be turned further onto its heel than
+   * the heel could hold, and a stance foot through a step had no bound at all: Seed-san's stance foot rolled to 0.9 rad on its
+   * heel through one step (KB2208, fault 3).
+   */
+  private soleNow(leg: Leg): Leg['sole'] {
+    if (!leg.corners.length) return leg.sole;
+    const side = cross(this.up, this.forward),
+      turn = leg.foot.body.rotation;
+    let front = -Infinity,
+      back = -Infinity,
+      left = -Infinity,
+      right = -Infinity;
+    for (const corner of leg.corners) {
+      const at = rotateByQuaternion(corner, turn),
+        f = dot(at, this.forward),
+        l = dot(at, side);
+      front = Math.max(front, f);
+      back = Math.max(back, -f);
+      left = Math.max(left, l);
+      right = Math.max(right, -l);
+    }
+    return { front, back, left, right };
   }
 
   /** The capture point: the centre of mass plus its velocity over the pendulum's natural frequency, on the ground. */
@@ -807,9 +894,7 @@ export class RagdollBalance {
   private stepDuration(stance: Leg): number {
     const flat = minus(this.capture, stance.plant),
       d = size(minus(flat, times(this.up, dot(flat, this.up)))),
-      height = this.height * this.stance,
-      leg = stance.thigh + stance.shin,
-      reach = Math.sqrt(Math.max(0, leg * leg * 0.9 - height * height)) + size(this.stanceLine) / 2,
+      reach = this.stepLength(stance),
       shortest = SHORTEST_STEP / this.natural;
     if (!(d > 1e-6)) return this.stepTime;
     let longest = Math.min(this.stepTime, Math.log(Math.max(1, reach / d)) / this.natural);
@@ -836,14 +921,13 @@ export class RagdollBalance {
 
   /** Where a step of `leg` lands: beside the capture point by half the rest stance, on the foot's own side. */
   private landing(leg: Leg): Vec3 {
-    const hip = add(this.ragdoll.bones[0].body.position, leg.hip),
-      height = this.height * this.stance,
+    const other = leg === this.legs[0] ? this.legs[1] : this.legs[0],
       side = leg === this.legs[0] ? 0.5 : -0.5;
     let to = add(this.capture, times(this.stanceLine, side));
     to = add(to, times(this.up, this.floor - dot(to, this.up)));
-    // No farther than the leg reaches from the hips at standing height.
-    const room = Math.sqrt(Math.max(0, (leg.thigh + leg.shin) ** 2 * 0.9 - height * height)),
-      flat = minus(to, hip),
+    // No farther from the stance foot than the longest step it takes; the hips sink through the step to reach it.
+    const room = this.stepLength(other),
+      flat = minus(to, other.plant),
       across = minus(flat, times(this.up, dot(flat, this.up))),
       length = size(across);
     if (length > room) to = add(to, times(across, room / length - 1));
