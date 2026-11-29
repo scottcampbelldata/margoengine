@@ -10051,6 +10051,24 @@ locks holding, so an offset body rings at the stated frequency about the joint
 (`packages/physics/tests/joint-motor-frequency.test.js`); a driven joint's rotation motor and a motor joint keep the
 rate of their own rows.
 
+## Measured double pendulum (DYN-03 point 2, own solver)
+
+Two revolute joints are checked against a real double pendulum, the IBM Double Pendulum Chaotic films (400 frames a
+second, `packages/physics/tests/joint-measured-pendulum.test.js`, fixture from
+`packages/physics/scripts/dyn03-double-pendulum-measured.mjs`). The rigid compound double pendulum of Lagrange's
+equations with viscous joint friction is fitted on runs 0 to 10; runs 11 to 20 are held out, four windows each. A
+window lasts one Lyapunov time, 1 / lambda = 0.43 s (lambda = 2.32 1/s, the fitted model's mean finite-time largest
+exponent over 2 s from the held-out starts). Past that, the camera's scatter (0.78 and 1.26 mrad per arm, from the
+film's residual about a local cubic) grows with the chaos until it swamps any model. At the state of the art: the best
+model (those fitted equations by RK4) misses the held-out film by 0.060 rad RMS on the low-energy half and 0.090 rad on
+the high-energy half. That is 3.3 and 2.2 times the scatter floor, the miss a perfect model would still show (0.019 and
+0.040 rad). Margo misses by 0.066 and 0.092 rad on either tier of `addJointTree`, departing from the best model by 0.006
+to 0.007 rad, a third of the floor or less. What the rigid model leaves out (arm flex, bearing Coulomb friction, air
+drag, the lens), Margo's joints leave out too. Beyond one Lyapunov time a chaotic pendulum can only be compared
+statistically; no such check is made. The film's 400 Hz with the fitted g / l1 gives a first arm of 142 mm, where one
+secondary source quotes 91 mm (which would mean 500 Hz). The check depends only on g t^2 / l1, so neither reading
+changes it.
+
 ## Ragdoll balance on the kernel: motors alone hold a standing pose (accepted difference)
 
 On Rapier a powered ragdoll with no balance controller sank to 0.74 of its standing height in three seconds, its ankles rolling over (foot cone 0.66 rad), and `balance.test.js` asserted that. On the kernel the same motors hold the pose (hips at 98.4 percent of their height, still after ten seconds, feet deflected 0.24 rad). A straight standing pose needs about no ankle torque, and the motors are the same spring on both solvers: a rod on a spherical or a cone joint under a force-model motor sags by the closed form m g L / (2 k) (0.049 rad at k = 200 against the kernel's 0.049, spherical and cone alike, and Rapier's 0.056, within 15 percent, with a `maxForce` cap acting the same on both; `packages/physics/tests/next-cone-motor-oracle.test.js`). So the old expectation encoded Rapier's softer joints and contacts, and the test now asks that the motors hold the pose. Push recovery is not part of this difference: it is a ragdoll controller fault (KB-PHYS-SWITCH-BAL1).

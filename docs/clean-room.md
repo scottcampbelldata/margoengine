@@ -356,6 +356,26 @@ at 1 Hz about its hinge. Own code; no rival's source was read.
 [Catmull and Rom 1974](https://doi.org/10.1016/B978-0-12-079050-0.50020-5),
 [Zhang 2005](https://doi.org/10.1007/b105056).
 
+### Measured double pendulum (DYN-03 point 2)
+
+The check of two hinges against a filmed double pendulum (`packages/physics/scripts/dyn03-double-pendulum-measured.mjs`,
+`packages/physics/tests/joint-measured-pendulum.test.js`) is built from these sources. The data and its 400 Hz come from
+A. Asseman, T. Kornuta and A. Ozcan, "Learning beyond simulated physics" (NeurIPS 2018 workshop). The model is the rigid
+compound double pendulum of Lagrange's equations and its chaos, from T. Shinbrot, C. Grebogi, J. Wisdom and J. A. Yorke,
+"Chaos in a double pendulum", Am. J. Phys. 60 (1992) 491. Angles and rates come from a local cubic, after A. Savitzky
+and M. J. E. Golay, "Smoothing and Differentiation of Data by Simplified Least Squares Procedures", Anal. Chem. 36 (1964)
+1627. The shooting refinement uses the simplex search of J. A. Nelder and R. Mead, "A Simplex Method for Function
+Minimization", Comput. J. 7 (1965) 308. The window is the largest finite-time Lyapunov exponent by renormalised
+neighbouring trajectories, after G. Benettin, L. Galgani, A. Giorgilli and J.-M. Strelcyn, "Lyapunov Characteristic
+Exponents for smooth dynamical systems and for Hamiltonian systems", Meccanica 15 (1980) 9. The scatter floor jitters
+the start by the cubic's noise gains and propagates it. Own code; no other project's code was read, including the
+repository that holds the copy of the data.
+[Asseman et al. 2018](https://openreview.net/forum?id=HylajWsRF7),
+[Shinbrot et al. 1992](https://doi.org/10.1119/1.16860),
+[Savitzky and Golay 1964](https://doi.org/10.1021/ac60214a047),
+[Nelder and Mead 1965](https://doi.org/10.1093/comjnl/7.4.308),
+[Benettin et al. 1980](https://doi.org/10.1007/BF02128236).
+
 ### Volumetric solids and vertex block descent (SOFT-04)
 
 Anka He Chen, Ziheng Liu, Yin Yang and Cem Yuksel, “Vertex Block Descent” (2024), §3.1–3.3, describes implicit

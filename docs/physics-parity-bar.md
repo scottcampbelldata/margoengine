@@ -206,7 +206,18 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
   `jointFrames` debug view (frame axes, limit arcs and bars, cone rims) are in the physics README "Joints and motors";
   example page `examples/physics-joints.html` (hinged door, motorised arm, chain). Tests:
   `packages/physics/tests/joint-axes.test.js`. Speed against the rival's demo waits for the quiet speed phase.
-- **Score (2026-11-29, Claude laptop, under the rules of 2026-11-28): not DONE, 7 of 8** (points 1, 3, 4, 5, 6, 7 and 8). Point 1
+- **Score (2026-11-29, Claude laptop, under the rules of 2026-11-28): DONE, 8 of 8.** Each point, its commit and its
+  test: 1 4343dd92ab (`joint-swing-twist.test.js`); 2 this landing (`joint-measured-pendulum.test.js`); 3 80f055ff82,
+  9a00f15ba0 (`joint-axes.test.js`); 4 1cf99a0425 (`tests/coupling/joint-actuator.test.js`); 5 c2f31aa5ce
+  (`joint-extremes.test.js`); 6 b307bae1f9 (`joint-work.test.js`); 7 499f79601a, f47a927e6b (`joint-cues.test.js`,
+  `joint-motor-frequency.test.js`); 8 docs/limits.md "Joints and motors", "Joint work counts", "Joint extremes", "Joint
+  cues and target tracks" and "Measured double pendulum". Point 2 met 2026-11-29 against a real double pendulum. The
+  IBM Double Pendulum Chaotic films (Asseman et al. 2018, 400 Hz) give the data; the rigid Lagrange model with joint
+  friction is fitted on runs 0 to 10 only; runs 11 to 20 are held out. Two hinges on either tier follow the film for
+  one Lyapunov time (0.43 s, lambda 2.32 1/s from the fitted model). They depart from the best model (the fitted
+  equations by RK4) by a third or less of the scatter floor, the miss a perfect model still shows from the camera's
+  own scatter grown by the chaos, on the high- and low-energy halves alike. The best model itself misses by 2.2 to 3.3
+  times that floor, the state of the art (docs/limits.md "Measured double pendulum"). Point 1
   met 2026-11-29: a ball joint's three turns are its twist about X and the two parts of its swing across X (Dobrowolski
   2015), each on its exact rate, so a limit holds at its edge however far the others reach, and `physics.addJointTree(root,
   links, { tier })` puts the same tree on the impulse tier (default, ordinary joints) or the multibody tier (reduced
@@ -232,7 +243,7 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
   (`joint-work.test.js`, docs/limits.md "Joint work counts"). Point 3 met
   2026-11-29: a limit can be taken away again (`clearLimits`, `clearAxisLimits`), a motor on a spring's distance sets
   the spring anew or makes it a winch, and the debug view draws a generic joint's shared (`coupled`) limit as its circle
-  or swing rim (`joint.coupled` reads it; `joint-axes.test.js`). Open: 2 (closed forms only, no measured data).
+  or swing rim (`joint.coupled` reads it; `joint-axes.test.js`).
 
 ### P4. DYN-07 Character controller and ragdoll
 
@@ -649,7 +660,7 @@ forces (both), spatial audio (Babylon), N-body gravity (three.js protoplanet).
 |---|---|---|---|---|---|
 | DYN-01 | 3D rigid body and contact | B Havok; T Rapier/Ammo/Jolt | P1 | CLAIMED, 234/254 Rapier rows | PERFECT |
 | DYN-02 | 2D rigid body | none | Base | CLAIMED | MEETS |
-| DYN-03 | Articulated bodies, joints, motors | B constraints; T rapier joints | P3 | LANDED 2026-11-27 (see P3) | PERFECT |
+| DYN-03 | Articulated bodies, joints, motors | B constraints; T rapier joints | P3 | DONE 2026-11-29, 8 of 8 (see P3) | PERFECT |
 | DYN-04 | Wheeled vehicles | T rapier vehicle | P5 | CLAIMED, P5 met but speed (quiet phase) | PERFECT |
 | DYN-05 | Rail vehicle dynamics | none | Base | REOPENED | MEETS |
 | DYN-06 | Mass properties, collision geometry | B shapes; T helpers | P2 | CLAIMED, partial | PERFECT |

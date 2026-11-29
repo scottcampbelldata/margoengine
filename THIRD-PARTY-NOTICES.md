@@ -1296,3 +1296,15 @@ markers cannot be counted as separate observations. No image, author code or fit
   for measured data sets.
 - **Taken:** unweathered Mercia Mudstone's bulk density (2.48 Mg/m^3) and Young's modulus (250 MPa), and its mudstones
   described as blocky, as `FAULD_ROCK` in `packages/scenes/src/fauld-explosion.ts`. Data only; no code, no figure.
+
+## IBM Double Pendulum Chaotic dataset (DYN-03 joints, 2026-11-29)
+
+- **Source:** A. Asseman, T. Kornuta and A. Ozcan, "Learning beyond simulated physics", NeurIPS 2018 workshop on
+  Modeling and Decision-Making in the Spatiotemporal Domain, https://openreview.net/forum?id=HylajWsRF7; the IBM Double
+  Pendulum Chaotic dataset (IBM Data Asset eXchange, https://ibm.github.io/double-pendulum-chaotic-dataset/). Its 21
+  marker-position CSV files were retrieved 2026-11-29 from the copy in github.com/erwincoumans/tiny-differentiable-simulator,
+  `data/ibm-double-pendulum/original/dpc_dataset_csv/0.csv` to `20.csv`, because the original host is gone (data only).
+- **Licence:** Community Data License Agreement, Permissive, Version 1.0 (CDLA-Permissive-1.0).
+- **Taken:** `packages/physics/tests/data/ibm-double-pendulum-heldout.json` holds the two arm angles, computed from the
+  pivot, elbow and tip marker pixels, for 40 held-out windows of runs 11 to 20. It also holds the model ratios fitted
+  on runs 0 to 10. Data only; no video, text or code.
