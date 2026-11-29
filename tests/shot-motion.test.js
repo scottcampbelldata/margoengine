@@ -7,6 +7,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { encodePNG } from '@margoengine/headless';
+import { shimmerMoving } from '@margoengine/headless/look';
 import { SKY_DISTANCE, distanceFromNearness, velocityInPixels, writeMoving } from '../tools/shot/motion.mjs';
 import { resampleVector } from '../tools/shot/pixels.js';
 import { validateShot } from '../tools/shot/shot-file.mjs';
@@ -236,6 +237,64 @@ test('an eased camera: the velocity keeps the surface own motion, its camera par
     assert.ok(Math.abs(fixed[0] - 8.35) < 1e-4, `still ${fixed[0]}`);
     assert.ok(Math.abs(fixed[2] - 8.65) < 1e-4, `leaf ${fixed[2]}`);
     assert.equal(fixed[1], 0);
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+  }
+});
+
+test('an eased camera still fails a still surface that flickers: its camera-corrected velocity never leaves it out as moving (KB-LOOK-TV-POOLFAILS1)', () => {
+  const out = mkdtempSync(join(tmpdir(), 'margo-velocity-guard-')),
+    width = 64,
+    height = 8,
+    n = width * height;
+  try {
+    // The eased camera of the test above: 0.5 px over the last step (8 px a frame at scale 16), 8.35 px over the frame
+    // interval. Every pixel is a still surface, so the engine's velocity is the camera's over the step alone.
+    const scale = 16,
+      step = 0.5,
+      across = 8.35,
+      uv = new Float32Array(n * 2),
+      camera = { step: { data: new Float32Array(n * 2) }, frame: { data: new Float32Array(n * 2) } },
+      motion = { width, height, data: new Float32Array(n * 2) };
+    for (let i = 0; i < n; i++) {
+      uv[i * 2] = step / width;
+      camera.step.data[i * 2] = -step;
+      camera.frame.data[i * 2] = across;
+      motion.data[i * 2] = across;
+    }
+    writeFileSync(join(out, 'v.f32'), Buffer.from(uv.buffer));
+    const velocity = velocityInPixels(out, { file: 'v.f32', jitter: [0, 0], scale }, width, height, camera),
+      plain = velocityInPixels(out, { file: 'v.f32', jitter: [0, 0], scale }, width, height),
+      shade = (x) => 100 + 60 * Math.sin(x / 5),
+      picture = (f) => {
+        const data = new Uint8Array(n * 4);
+        for (let i = 0; i < n; i++) {
+          const v = Math.round(Math.min(255, Math.max(0, f(i % width, Math.floor(i / width)))));
+          data.set([v, v, v, 255], i * 4);
+        }
+        return { width, height, data };
+      },
+      frame = picture(shade),
+      next = picture((x) => shade(x - across)),
+      // The right half of the landing frame flickers 30 codes brighter: shading that changes on a surface that is still.
+      flickered = picture((x) => shade(x - across) + (x >= 40 ? 30 : 0)),
+      clean = shimmerMoving(frame, { next, motion, velocity, nextVelocity: velocity }),
+      bad = shimmerMoving(frame, { next: flickered, motion, velocity, nextVelocity: velocity });
+    assert.equal(clean.detail.animated, 0);
+    assert.equal(clean.value, 0, `clean ${clean.value}`);
+    assert.equal(bad.detail.animated, 0, 'a still surface is never left out as moving');
+    // Pixels landing at x 40 to 63 (from x 32 to 55) out of those landing inside (x 0 to 55): 24 of 56 a row.
+    assert.ok(Math.abs(bad.value - (100 * 24) / 56) < 2, `flicker ${bad.value}`);
+    assert.equal(bad.pass, false);
+    // A surface that slides half a pixel or more off the camera is left out only when the engine moved it: the still
+    // surface's velocity sits on the camera's motion, under half a pixel from it everywhere.
+    for (let i = 0; i < n; i++) assert.ok(Math.abs(velocity.data[i * 2] - motion.data[i * 2]) < 1e-4, `${i}`);
+    // Without the camera part the still surface read 0.35 px off; at half a pixel off it would be left out unseen.
+    assert.ok(Math.abs(plain.data[0] - motion.data[0] - -0.35) < 1e-4, `plain ${plain.data[0]}`);
+    const slid = { width, height, data: plain.data.map((d, i) => (i % 2 ? d : d - 0.15)) },
+      hidden = shimmerMoving(frame, { next: flickered, motion, velocity: slid, nextVelocity: slid });
+    assert.equal(hidden.detail.animated, hidden.detail.pixels + hidden.detail.animated, 'the old reading hides it');
+    assert.equal(hidden.value, 0);
   } finally {
     rmSync(out, { recursive: true, force: true });
   }
