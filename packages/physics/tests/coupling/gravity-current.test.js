@@ -148,3 +148,45 @@ test("the current's deposit changes the bed EARTH-02's granular flow runs on", a
   );
   assert.ok(flow.sample(16, 16).bedElevation > 0, 'the flow runs on the deposit under the column');
 });
+
+/** A powder-snow avalanche: a dense core of snow (EARTH-02) down a 30 degree slope onto a flat, its cloud above (EARTH-03). */
+async function avalanche(rate = { num: 30, den: 1 }) {
+  const grid = { columns: 64, rows: 16, width: 640, depth: 160, centre: [0, 0] },
+    slope = Math.tan((30 * Math.PI) / 180),
+    world = new PhysicsWorld({ rate, gravity: [0, -9.81, 0] }),
+    bed = new TerrainBed(),
+    cloud = new GravityCurrentSolver('cloud', undefined, 'core'),
+    core = await GranularFlowSolver.load({ id: 'core', liveTerrain: true, suspension: cloud.suspensionField }),
+    depth = Array.from({ length: 64 * 16 }, (_, i) => {
+      const x = i % 64,
+        z = Math.floor(i / 64);
+      return x >= 2 && x < 10 && z >= 5 && z < 11 ? 2 : 0;
+    });
+  world.add(bed, { ...grid, elevations: (x) => (x < 0 ? -slope * x : 0) });
+  world.add(core, { grid, depth, friction: 0.3, density: 300 });
+  // Snow grains 0.1 mm across in the cloud; the core, 300 kg/m^3 of them, suspends by Vicari and Issler's defaults.
+  world.add(cloud, { bed: grid, grains: [{ diameter: 1e-4, density: 917 }], core: { density: 300 } });
+  return { world, bed, cloud, core };
+}
+
+test('a dense core feeds its cloud by suspension, the same mass across both solvers, and the cloud settles back', async () => {
+  const { world, cloud, core } = await avalanche(),
+    start = core.mass;
+  world.advance(240);
+  // The core's mass and what it gave up are its first mass, at every step.
+  assert.ok(Math.abs(core.mass + core.suspended * 300 - start) < 1e-12 * start);
+  assert.ok(core.suspended > 0, 'the core suspended snow once it ran fast');
+  world.advance(900);
+  // Stopped on the flat, it gives no more, and the cloud holds, settled or lifted, exactly what it gave.
+  const given = core.suspended * 300,
+    taken = cloud.ledgerTotals().grains[0].released * 917;
+  assert.ok(Math.abs(core.mass + given - start) < 1e-12 * start);
+  assert.ok(Math.abs(taken / given - 1) < 1e-12, `the cloud took ${taken} kg of the ${given} kg given`);
+  // The cloud's snow that settles lands on the bed the core runs on.
+  assert.ok(cloud.ledgerTotals().grains[0].settled > 0);
+});
+
+test('a dense core and its cloud: a snapshot and restore re-runs both bit for bit', async () => {
+  const worlds = await Promise.all([avalanche(), avalanche()]);
+  seekEqualsContinuous(() => worlds.shift().world, { frames: 300, at: 240 });
+});

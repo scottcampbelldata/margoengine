@@ -9,6 +9,14 @@ export type Ambient = Required<Omit<CurrentAmbient, 'lapse'>> & {
     lapse?: number;
 };
 
+export interface CoreParams {
+    readonly density: number;
+    readonly grain?: number;
+    readonly drag?: number;
+    readonly strength?: number;
+    readonly decay?: number;
+}
+
 export interface CurrentAmbient {
     readonly density?: number;
     readonly temperature?: number;
@@ -41,6 +49,7 @@ export interface GravityCurrentParams {
     readonly friction?: number;
     readonly packing?: number;
     readonly surge?: SurgeColumn;
+    readonly core?: CoreParams;
     readonly releases?: readonly CurrentRelease[];
     readonly open?: boolean;
     readonly rate?: RateLevel;
@@ -50,7 +59,8 @@ export class GravityCurrentSolver implements Solver<GravityCurrentParams> {
     readonly id: string;
     readonly currentField: FieldDescriptor;
     readonly loftedField: FieldDescriptor;
-    constructor(id?: string, explosions?: string);
+    readonly suspensionField: FieldDescriptor;
+    constructor(id?: string, explosions?: string, core?: string);
     describe(): SolverDescription;
     init(host: SolverHost, params: GravityCurrentParams): void;
     step(context: StepContext, dt: number): void;

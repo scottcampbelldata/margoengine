@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22493856,
+  "total": 22494770,
   "history": [
     {
       "date": "2026-10-24",
@@ -16884,6 +16884,18 @@
       "commit": "HEAD",
       "reason": "physics/plume (new entry, FIRE-03) 2,989 B gzip: the explosion thermal and the PlumeSolver reading FIRE-05's hot gas. A new optional entry; core and stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "pending",
+      "reason": "physics/gravity-current 8,538 -> 9,360 B gzip: a dense core below feeds the current by MoT-PSA suspension (EARTH-02's sink), mass conserved across both.",
+      "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "pending",
+      "reason": "physics/granular-flow 7,219 -> 7,311 B gzip: the additive suspension sink (suspension option, suspendedField, suspended).",
+      "grew": 1
     }
   ],
   "items": {
@@ -17782,9 +17794,9 @@
     "@margoengine/physics/glacier": 6185,
     "@margoengine/physics/gpu-cloth": 25770,
     "@margoengine/physics/gpu-rigid": 7992,
-    "@margoengine/physics/granular-flow": 7219,
+    "@margoengine/physics/granular-flow": 7311,
     "@margoengine/physics/granular-mpm": 7245,
-    "@margoengine/physics/gravity-current": 8538,
+    "@margoengine/physics/gravity-current": 9360,
     "@margoengine/physics/groundwater": 9531,
     "@margoengine/physics/hydraulics": 7937,
     "@margoengine/physics/hydro": 27855,

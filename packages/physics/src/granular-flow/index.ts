@@ -39,6 +39,12 @@ export interface GranularFlowLoadOptions {
    * m/s it enters with (default still). Default none.
    */
   readonly inflows?: readonly GranularInflow[];
+  /**
+   * A dilute current above the flow that takes material up from it (an EARTH-03 `GravityCurrentSolver`'s
+   * `suspensionField`): a layout-1 f64 field of the bulk depth a second each cell gives up, m/s. The flow publishes what
+   * it gave as `suspendedField`. Default none.
+   */
+  readonly suspension?: FieldDescriptor;
   /** Cancel loading of the optional native kernels. */
   readonly signal?: AbortSignal;
 }
@@ -198,6 +204,8 @@ interface State {
   /** Per cell: the erodible depth left, the depth entrained so far and in the last step, m. */
   readonly erosion?: Region;
   readonly erosionTrial?: Region;
+  readonly suspension?: Region;
+  readonly suspensionTrial?: Region;
   readonly growth: number;
   readonly inflowCells: readonly number[];
   readonly regions: readonly Region[];
@@ -268,6 +276,11 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
   readonly flowField: FieldDescriptor;
   /** Layout-1 SeaSource rows describing motion of the occupied volume. */
   readonly seaSourceField: FieldDescriptor;
+  /**
+   * With `suspension`: two f64 words a cell, the bulk depth rate asked of it (m/s) and the bulk depth it has given up so
+   * far (m), what the current above takes up.
+   */
+  readonly suspendedField: FieldDescriptor;
   private readonly fields: readonly FieldUse[];
   private runtime?: State;
 
@@ -279,7 +292,13 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
     private readonly marineDisplacement: boolean,
     private readonly groundField?: FieldDescriptor,
     private readonly inflows: readonly GranularInflow[] = [],
+    private readonly suspensionField?: FieldDescriptor,
   ) {
+    if (
+      suspensionField &&
+      (!suspensionField.name || suspensionField.unit !== 'm/s' || suspensionField.centring !== 'cell')
+    )
+      throw granularError('A granular suspension reads a cell-centred bulk depth rate field in m/s; pass one.');
     if (!Array.isArray(inflows)) throw granularError('List the granular inflows as an array of source fields.');
     for (const inflow of inflows) {
       if (!inflow?.field?.name || inflow.field.unit !== 'm^3/s')
@@ -300,6 +319,13 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
       quantity: 'granularFlowState',
       unit: 'SI',
     });
+    this.suspendedField = Object.freeze({
+      name: `${id}.suspended`,
+      kind: 'uniformGrid',
+      centring: 'cell',
+      quantity: 'granularSuspension',
+      unit: 'm/s, m',
+    });
     this.seaSourceField = Object.freeze({
       name: `${id}.seaSource`,
       kind: 'scalarSeries',
@@ -310,6 +336,12 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
     this.fields = [
       { field: this.flowField, access: 'write' },
       ...(marineDisplacement ? [{ field: this.seaSourceField, access: 'write' as const }] : []),
+      ...(suspensionField
+        ? [
+            { field: suspensionField, access: 'read' as const },
+            { field: this.suspendedField, access: 'write' as const },
+          ]
+        : []),
       ...(groundField ? [{ field: groundField, access: 'read' as const }] : []),
       ...(liveTerrain ? [{ field: BED_FIELD, access: 'read' as const }] : []),
       ...(depositToTerrain ? [{ field: BED_CHANGE_FIELD, access: 'accumulate' as const }] : []),
@@ -331,6 +363,7 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
       marineDisplacement = false,
       groundField,
       inflows,
+      suspension,
       signal,
     } = options;
     return new GranularFlowSolver(
@@ -341,6 +374,7 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
       marineDisplacement,
       groundField,
       inflows ?? [],
+      suspension,
     );
   }
 
@@ -469,9 +503,16 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
     const erosionTrial = erosion
       ? host.allocate('granular-erodible-trial', erosion.byteLength, 'f64', GRANULAR_FLOW_LAYOUT)
       : undefined;
+    const suspension = this.suspensionField
+      ? host.allocate('granular-suspension', 2 * count * amount, 'f64', GRANULAR_FLOW_LAYOUT)
+      : undefined;
+    const suspensionTrial = suspension
+      ? host.allocate('granular-suspension-trial', suspension.byteLength, 'f64', GRANULAR_FLOW_LAYOUT)
+      : undefined;
     const regions = [state, ledger];
     if (inflowLedger) regions.push(inflowLedger);
     if (erosion) regions.push(erosion);
+    if (suspension) regions.push(suspension);
     if (roughness) regions.push(roughness);
     if (deposit) regions.push(deposit.change.state);
     if (marine) regions.push(marine.history, marine.source, marine.budget);
@@ -499,6 +540,8 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
       inflowCells,
       erosion,
       erosionTrial,
+      suspension,
+      suspensionTrial,
       growth,
       regions,
     };
@@ -652,6 +695,7 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
     );
     if (substeps < 0)
       throw granularError('Granular flow exceeded its finite-volume step range. Check layer depth, speed and spacing.');
+    if (s.suspension && s.suspensionTrial) this.suspend(context, s, dt);
     if (s.deposit) {
       this.prepareDeposit(s, s.deposit);
       if (
@@ -681,9 +725,26 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
     }
     // Commit these ledgers with the layer after every finite-volume and coupling check.
     if (s.erosion && s.erosionTrial) words(s, s.erosion).set(words(s, s.erosionTrial));
+    if (s.suspension && s.suspensionTrial) words(s, s.suspension).set(words(s, s.suspensionTrial));
     if (s.inflowLedger && inflow) words(s, s.inflowLedger).set(inflow);
     words(s, s.state).set(words(s, advanced));
     words(s, s.ledger)[0] = substeps;
+  }
+
+  /**
+   * Gives up what the current above asks of each cell this step (its rate over `dt`, at most the cell's depth) from the
+   * advanced layer, with the layer's own velocity; the running totals are what the current takes up.
+   */
+  private suspend(context: StepContext, s: State, dt: number): void {
+    const cells = words(s, s.suspensionTrial!);
+    cells.set(words(s, s.suspension!));
+    const port = context.inputs.get(this.suspensionField!.name);
+    const asked = port ? regionWords(s.host.memory, port.region) : undefined;
+    if (asked && (asked.length !== s.count || !(asked instanceof Float64Array)))
+      throw granularError('Invalid granular suspension. Use one f64 bulk depth rate per cell of the flow grid.');
+    for (let i = 0; i < s.count; i++) cells[2 * i] = asked ? finite(asked[i]!, 'suspension rate', 0) : 0;
+    if (s.kernel.granular_suspend(s.working.byteOffset, s.suspensionTrial!.byteOffset, s.count, dt) !== 0)
+      throw granularError('Invalid granular suspension. Use finite rates of 0 m/s or more.');
   }
 
   /** Stage the incoming depth, momentum and accounting for this step. */
@@ -804,6 +865,7 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
     const ports: Port[] = [{ field: this.flowField.name, region: s.state, tick, cell: [0, 0, 0] }];
     if (s.deposit) ports.push(s.deposit.change.port(tick));
     if (s.marine) ports.push({ field: this.seaSourceField.name, region: s.marine.source, tick, cell: [0, 0, 0] });
+    if (s.suspension) ports.push({ field: this.suspendedField.name, region: s.suspension, tick, cell: [0, 0, 0] });
     return ports;
   }
 
@@ -837,6 +899,16 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
     let sum = 0;
     for (let i = 0; i < s.count; i++) sum += w[GRANULAR_FLOW_WORDS * i]!;
     return sum * s.dx * s.dz * s.density;
+  }
+
+  /** The bulk volume given up to a current above (`suspension`), m^3, so far. */
+  get suspended(): number {
+    const s = this.attached();
+    if (!s.suspension) return 0;
+    const cells = words(s, s.suspension);
+    let sum = 0;
+    for (let i = 0; i < s.count; i++) sum += cells[2 * i + 1]!;
+    return sum * s.dx * s.dz;
   }
 
   /** Cumulative mass, horizontal impulse and kinetic energy transferred to the fixed bed. */

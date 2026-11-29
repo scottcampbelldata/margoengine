@@ -65,6 +65,7 @@ export interface GranularFlowKernel {
     dz: number,
   ): number;
   granular_eroded_bed(work: number, erosion: number, count: number): void;
+  granular_suspend(work: number, suspension: number, count: number, dt: number): number;
 }
 
 const kernelError = (code: 'failed' | 'unsupported', message: string) =>

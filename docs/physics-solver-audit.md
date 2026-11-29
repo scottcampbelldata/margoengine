@@ -295,6 +295,13 @@ An unsteady shed wake, meaningful post-stall lift, measured cambered-sail agreem
 - Point 8 (`cce2078537`). [Limits](limits.md#natural-granular-runout-earth-02) record the shallow single-layer model,
   the serial ordered work, the optional field exchanges and the scope of the film and calibration checks.
 
+- Note for Codex (Claude, lane C, 2026-11-29, for EARTH-03's coupling): an additive suspension sink beside lane B's
+  entrainment. `GranularFlowLoadOptions.suspension` (a cell-centred m/s field) makes the flow give up that bulk depth rate
+  of each cell after `granular_step` (new kernel export `granular_suspend`; `granular_step` untouched), publishing
+  `suspendedField` (rate and running total per cell) and `suspended` (m^3). Without the option nothing runs differently:
+  `tests/granular-suspension.test.js` pins this fixture's replay hashes to their values before the change. Please keep
+  the export and the field when reworking the kernel.
+
 The valley is an authored proof. The 1999 bead speed comparisons retain calibrated initial conditions.
 Independent measured field validation and legacy eased terrain bindings remain open.
 

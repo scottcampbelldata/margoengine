@@ -10763,6 +10763,29 @@ for (let c = 0; c < 80; c++) if (surge.sample(c, 40).depth > 0.1) reach = Math.m
 console.log(Math.round(reach), (ledger.grains[1].settled / ledger.grains[1].released).toFixed(2)); // 463 1.00
 ```
 
+A dense core below (a powder avalanche's flowing snow, a pyroclastic flow's basal avalanche): built with a `GranularFlowSolver`'s id as its third argument and given `core` (the core's bulk `density` and how it suspends), the current asks each cell of the core the bulk depth a second Vicari and Issler's MoT-PSA law (2024) gives: (k12 rho2 |u2 - u1|^2 - tau_s exp(-gamma_s |u1|)) / (rho1 |u2 - u1|), the cloud's drag on the core beyond the core's resistance to suspension, still air above where there is no cloud yet (`drag` k12 0.05, `strength` tau_s 1,000 Pa and `decay` gamma_s 1 s/m by default, their Lom case). It takes up exactly what the core gave, its solids into grain class `grain`, with the core's velocity. The cloud's drag back on the core is not applied.
+
+```ts
+import { TerrainBed } from '@margoengine/physics/earth';
+import { GranularFlowSolver } from '@margoengine/physics/granular-flow';
+import { GravityCurrentSolver } from '@margoengine/physics/gravity-current';
+import { PhysicsWorld } from '@margoengine/physics/world';
+
+// A powder-snow avalanche: 2 m of snow let go on a 30 degree slope above a flat, its cloud above it.
+const grid = { columns: 64, rows: 16, width: 640, depth: 160, centre: [0, 0] as [number, number] };
+const world = new PhysicsWorld({ rate: { num: 30, den: 1 }, gravity: [0, -9.81, 0] });
+const cloud = new GravityCurrentSolver('cloud', undefined, 'core');
+const core = await GranularFlowSolver.load({ id: 'core', liveTerrain: true, suspension: cloud.suspensionField });
+world.add(new TerrainBed(), { ...grid, elevations: (x: number) => (x < 0 ? -Math.tan(Math.PI / 6) * x : 0) });
+const snow = Array.from({ length: 64 * 16 }, (_, i) => (i % 64 >= 2 && i % 64 < 10 && i >= 320 && i < 704 ? 2 : 0));
+world.add(core, { grid, depth: snow, friction: 0.3, density: 300 });
+world.add(cloud, { bed: grid, grains: [{ diameter: 1e-4, density: 917 }], core: { density: 300 } });
+world.advance(30 * 38); // 38 s: the core has stopped on the flat
+const given = core.suspended * 300,
+  taken = cloud.ledgerTotals().grains[0]!.released * 917;
+console.log(given > 0, Math.abs(taken / given - 1) < 1e-12); // true true
+```
+
 A release with a `duration` pours its volume in at an even rate over that many seconds, as a collapsing column feeds a surge or a vent a flow.
 
 Base surges: built with an ExplosionSolver's id, `new GravityCurrentSolver('current', 'explosion')`, the solver reads that solver's explosions. Each buried charge that goes off (one with a ground share) pours a column out over the crater it digs, by `craterSize` in `surge.ground` (default dry soil, as the `CraterSolver`'s). The column:
@@ -12115,6 +12138,8 @@ The boundary is closed. The grid cells hold vertical depth in metres, X and Z di
 For rough dry granular beds, use `roughness: 'glass-beads'` in place of `friction`. The default roughness option is absent, which selects the constant-friction Voellmy tier. The named profile is measured for 0.5 mm glass beads and uses the 2002 rational stopping curve. Pass a `GranularRoughness` with the measured start and stop angles, characteristic thickness and `beta` for a different rough bed. Set `curve: 'exponential'` for the 1999 stopping fit. The low-speed exponent defaults to 0.001, and turbulent drag defaults to disabled for this tier. A static layer uses the starting curve, while faster layers use the stopping curve at a Froude-adjusted thickness.
 
 The flow can take up the bed it runs over: `entrainment: { growth, depth }` (McDougall and Hungr 2005) entrains bed at E h |u| a second, E the `growth` per metre of travel (back-analysed debris flows and avalanches run from about 0.001 to 0.02 per metre), until the erodible `depth` (m, a value or one per cell) is gone. The bed starts at rest, so the flow keeps its discharge and slows as it bulks; its volume grows as exp(E s) over the distance s it travels; the bed under it lowers, and with `depositToTerrain` the terrain does too. `flow.entrained` is the volume taken so far.
+
+A dilute current above can take material up from the flow: loaded with `suspension` (a `GravityCurrentSolver`'s `suspensionField`, the bulk depth a second it asks of each cell), the flow gives that up after each step, at most a cell's depth, with the layer's own velocity, and publishes its running totals as `suspendedField`; `flow.suspended` is the bulk volume given so far. A flow loaded without it steps exactly as before.
 
 Material can pour in while it runs: `GranularFlowSolver.load({ inflows: [{ field, word, position, velocity }] })` reads each field (a layout-1 f64 volume flow in m^3/s; word default 0) every step and adds that bulk volume to the cell at `position` [x, z] m, with the momentum of its `velocity` [u, v] m/s (default still). `flow.inflowBudget` gives the volume and mass taken in. A `DamBreach` made with `mud: { share }` publishes its `mudField` (that share of its outflow plus the embankment it erodes) for it, so a breach's mud runs down the valley and scrubs back with the world's snapshots.
 

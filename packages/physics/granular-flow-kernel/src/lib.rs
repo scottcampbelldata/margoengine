@@ -462,6 +462,42 @@ fn entrain(work: &mut [Column], cells: &mut [Erodible], growth: f64, dt: f64) ->
     true
 }
 
+/// A cell's suspension into a dilute current above it: the bulk depth a second asked of it, and the depth taken so far.
+#[derive(Clone, Copy)]
+#[repr(C)]
+struct Suspension {
+    rate: f64,
+    total: f64,
+}
+
+// Suspension into a powder cloud or base surge (EARTH-03 reading the dense core): over `dt` each cell gives up the bulk
+// depth its current asks, at most all it holds. The volume leaves with the layer's own velocity, so the depth and the
+// discharge fall in proportion and the speed is unchanged; the cell's running total is what the current takes up. A flow
+// built without suspension never calls this, so its steps are as before.
+#[unsafe(no_mangle)]
+pub extern "C" fn granular_suspend(work: *mut f64, suspension: *mut f64, count: usize, dt: f64) -> i32 {
+    if count == 0 {
+        return 0;
+    }
+    let work = unsafe { core::slice::from_raw_parts_mut(work.cast::<Column>(), count) };
+    let cells = unsafe { core::slice::from_raw_parts_mut(suspension.cast::<Suspension>(), count) };
+    for (column, cell) in work.iter_mut().zip(cells.iter_mut()) {
+        if !(cell.rate.is_finite() && cell.rate >= 0.0 && dt.is_finite() && dt > 0.0) {
+            return -1;
+        }
+        if column.depth <= 0.0 || cell.rate == 0.0 {
+            continue;
+        }
+        let taken = (cell.rate * dt).min(column.depth);
+        let kept = (column.depth - taken) / column.depth;
+        column.depth -= taken;
+        column.discharge_x *= kept;
+        column.discharge_z *= kept;
+        cell.total += taken;
+    }
+    0
+}
+
 /// The step's entrainment as changes of the bed's vertices (metres; negative: lowered), added to `changes`, with each cell's
 /// lost volume shared over its corners as a deposit is.
 #[unsafe(no_mangle)]

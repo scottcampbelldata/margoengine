@@ -19,7 +19,7 @@ import type {
   StepContext,
 } from '../world/solver.js';
 import { MargoError } from '@margoengine/math/errors';
-import { hypot, pow } from '@margoengine/math/pinned';
+import { exp, hypot, pow } from '@margoengine/math/pinned';
 import {
   type Ambient,
   ambientOf,
@@ -27,6 +27,8 @@ import {
   frontResistance,
   frontRichardson,
   type GrainClass,
+  HINDERED,
+  mixture,
   settlingSpeed,
   type SourceResult,
   stratification,
@@ -91,6 +93,25 @@ export interface SurgeColumn {
   readonly temperature?: number;
 }
 
+/**
+ * A dense core below the current (a powder avalanche's flowing snow, a pyroclastic flow's basal avalanche) and how it feeds
+ * the current, by H. Vicari and D. Issler's (2024, MoT-PSA) suspension law: the current's drag on the core,
+ * k12 rho2 |u2 - u1|^2, beyond the core's resistance to suspension, tau_s exp(-gamma_s |u1|), takes up a bulk depth a
+ * second of (k12 rho2 |u2 - u1|^2 - tau_su) / (rho1 |u2 - u1|), with the core's velocity.
+ */
+export interface CoreParams {
+  /** The core's bulk density rho1, kg/m^3: at most 0.62 of its grain class's density (its solids join that class). */
+  readonly density: number;
+  /** The grain class its solids join (default 0). */
+  readonly grain?: number;
+  /** The interfacial drag coefficient k12 (default 0.05, Vicari and Issler's Lom case; they expect 0.04 to 1). */
+  readonly drag?: number;
+  /** The core's resistance to suspension at rest tau_s, Pa (default 1,000, their Lom case's light dry snow). */
+  readonly strength?: number;
+  /** How fast that resistance falls with the core's speed gamma_s, s/m (default 1, theirs). */
+  readonly decay?: number;
+}
+
 /** What a {@link GravityCurrentSolver} is made from. */
 export interface GravityCurrentParams {
   /** The terrain bed's grid (the TerrainBed's shape): the current runs on its cells. */
@@ -107,6 +128,8 @@ export interface GravityCurrentParams {
   readonly packing?: number;
   /** The base surges of the explosions it reads (constructed with an ExplosionSolver's id): their column (defaults in {@link SurgeColumn}). */
   readonly surge?: SurgeColumn;
+  /** The dense core below (with the solver built with a GranularFlowSolver's id): what it is made of and how it suspends. */
+  readonly core?: CoreParams;
   /** Columns let go (default none). */
   readonly releases?: readonly CurrentRelease[];
   /** Let the current leave across the grid's edges (default true); false holds it in by walls. */
@@ -144,6 +167,15 @@ export class GravityCurrentSolver implements Solver<GravityCurrentParams> {
    */
   readonly loftedField: FieldDescriptor;
   private lofted!: Region;
+  /**
+   * With a dense core below: the bulk depth a second this current asks of each of its cells (m/s), by Vicari and Issler's
+   * suspension law; a `GranularFlowSolver` loaded with it as `suspension` gives that up.
+   */
+  readonly suspensionField: FieldDescriptor;
+  private readonly coreFields: { flow: FieldDescriptor; suspended: FieldDescriptor } | null;
+  private core!: Required<CoreParams>;
+  private asked: Region | null = null;
+  private seen: Region | null = null;
   private surgeColumn!: Required<Omit<SurgeColumn, 'temperature'>> & { temperature: number };
   private cells = 0;
   private state!: Region;
@@ -160,11 +192,39 @@ export class GravityCurrentSolver implements Solver<GravityCurrentParams> {
   /**
    * @param id The solver's id (default `'current'`).
    * @param explosions An ExplosionSolver's id whose buried charges send out base surges (default none).
+   * @param core A GranularFlowSolver's id whose dense layer below feeds the current by suspension (default none): load that
+   * flow with `suspension: this.suspensionField`, and give `core` in the params.
    */
   constructor(
     readonly id = 'current',
     explosions?: string,
+    core?: string,
   ) {
+    this.coreFields = core
+      ? {
+          flow: {
+            name: `${core}.flow`,
+            kind: 'uniformGrid',
+            centring: 'cell',
+            quantity: 'granularFlowState',
+            unit: 'SI',
+          },
+          suspended: {
+            name: `${core}.suspended`,
+            kind: 'uniformGrid',
+            centring: 'cell',
+            quantity: 'granularSuspension',
+            unit: 'm/s, m',
+          },
+        }
+      : null;
+    this.suspensionField = {
+      name: `${id}:suspension`,
+      kind: 'uniformGrid',
+      quantity: 'bulk depth rate asked of a dense layer',
+      unit: 'm/s',
+      centring: 'cell',
+    };
     this.explosionsField = explosions
       ? {
           name: `${explosions}:explosions`,
@@ -201,6 +261,13 @@ export class GravityCurrentSolver implements Solver<GravityCurrentParams> {
         { field: BED_CHANGE_FIELD, access: 'accumulate' },
         { field: this.currentField, access: 'write' },
         { field: this.loftedField, access: 'write' },
+        ...(this.coreFields
+          ? [
+              { field: this.coreFields.flow, access: 'read' as const },
+              { field: this.coreFields.suspended, access: 'read' as const },
+              { field: this.suspensionField, access: 'write' as const },
+            ]
+          : []),
       ],
     };
   }
@@ -288,6 +355,23 @@ export class GravityCurrentSolver implements Solver<GravityCurrentParams> {
     this.released = host.allocate('released', Math.max(1, this.releases.length), 'u8', BED_LAYOUT);
     this.change = new BedChange(host, this.shape);
     this.lofted = host.allocate('lofted', bedVertexCount(this.shape) * 8, 'f64', LOFTED_LAYOUT);
+    if (this.coreFields) {
+      const c = params.core;
+      if (!c) throw currentError('A current built over a dense core needs `core`: its density and how it suspends.');
+      this.core = { grain: 0, drag: 0.05, strength: 1000, decay: 1, ...c };
+      const k = this.grains[this.core.grain];
+      if (
+        !k ||
+        !Number.isInteger(this.core.grain) ||
+        !(this.core.density > 0 && this.core.density <= HINDERED.packed * k.density) ||
+        !(this.core.drag > 0 && this.core.strength >= 0 && this.core.decay >= 0)
+      )
+        throw currentError(
+          `A core is {density above 0 and at most 0.62 of its grain class's, grain a class's index, drag above 0, strength and decay 0 or more} (got ${this.core.density}, ${this.core.grain}, ${this.core.drag}, ${this.core.strength}, ${this.core.decay}).`,
+        );
+      this.asked = host.allocate('asked', this.cells * 8, 'f64', LOFTED_LAYOUT);
+      this.seen = host.allocate('seen', this.cells * 8, 'f64', LOFTED_LAYOUT);
+    }
     this.scratch = new CurrentScratch(this.cells, K + 1);
     this.floors = new Float64Array(this.cells);
     this.gp = new Float64Array(this.cells);
@@ -360,6 +444,8 @@ export class GravityCurrentSolver implements Solver<GravityCurrentParams> {
     });
     // Base surges: each buried charge that has gone off pours its column out over its crater.
     if (this.explosionsField) this.surgeStep(context, time, dt, s, ledger, area);
+    // The dense core below: take up what it gave since last seen, then ask of it for the next step.
+    if (this.coreFields) this.coreStep(context, s, ledger, area);
     // The step in stable substeps: fluxes, then the sources split after them.
     let left = dt;
     this.sources(s, 0, area, ledger);
@@ -465,6 +551,71 @@ export class GravityCurrentSolver implements Solver<GravityCurrentParams> {
     }
   }
 
+  /**
+   * Takes up what the dense core has given since this solver last looked (its running totals), with the core's velocity,
+   * and asks each cell of it the suspension rate for the step to come.
+   */
+  private coreStep(
+    context: StepContext,
+    s: ReturnType<GravityCurrentSolver['arrays']>,
+    ledger: Float64Array,
+    area: number,
+  ): void {
+    const flowPort = context.inputs.get(this.coreFields!.flow.name),
+      givenPort = context.inputs.get(this.coreFields!.suspended.name),
+      asked = this.f64(this.asked!),
+      seen = this.f64(this.seen!),
+      K = this.grains.length,
+      { grain, density, drag, strength, decay } = this.core,
+      share = density / this.grains[grain]!.density,
+      n = this.cells;
+    if (!flowPort || !givenPort) {
+      asked.fill(0);
+      return;
+    }
+    const flow = regionWords(this.host.memory, flowPort.region) as Float64Array,
+      given = regionWords(this.host.memory, givenPort.region) as Float64Array;
+    if (flow.length !== 4 * n || given.length !== 2 * n)
+      throw currentError(
+        `The dense core's grid has ${flow.length / 4} cells and the current's ${n}; give both the terrain bed's grid.`,
+      );
+    for (let i = 0; i < n; i++) {
+      const d1 = flow[4 * i]!,
+        u1 = d1 > 1e-9 ? flow[4 * i + 1]! / d1 : 0,
+        v1 = d1 > 1e-9 ? flow[4 * i + 2]! / d1 : 0;
+      // Taken up: the bulk depth the core has given since last seen, its solids into the grain class, at its velocity.
+      const delta = given[2 * i + 1]! - seen[i]!;
+      seen[i] = given[2 * i + 1]!;
+      if (delta > 0) {
+        s.h[i]! += delta;
+        s.hu[i]! += delta * u1;
+        s.hv[i]! += delta * v1;
+        s.hs[grain]![i]! += delta * share;
+        s.hs[K]![i]! += delta * this.ambient.temperature;
+        ledger[0]! += delta * area;
+        ledger[LEDGER_HEAD + 4 * grain]! += delta * share * area;
+      }
+      // Asked for the next step: the current's drag on the core beyond the core's resistance (still air where none).
+      const d2 = s.h[i]!,
+        u2 = d2 > DRY ? s.hu[i]! / d2 : 0,
+        v2 = d2 > DRY ? s.hv[i]! / d2 : 0,
+        // The cloud's density from its own state (world memory), not a value kept from the last step.
+        rho2 = d2 > DRY ? this.cloudDensity(s, i, d2) : this.ambient.density,
+        slip = hypot(u2 - u1, v2 - v1),
+        resist = strength * exp(-decay * hypot(u1, v1)),
+        excess = drag * rho2 * slip * slip - resist;
+      asked[i] = d1 > 1e-9 && excess > 0 && slip > 0 ? excess / (density * slip) : 0;
+    }
+  }
+
+  /** The mixture density of cell `i`, `d` deep, kg/m^3, from its fractions and temperature. */
+  private cloudDensity(s: ReturnType<GravityCurrentSolver['arrays']>, i: number, d: number): number {
+    const K = this.grains.length,
+      fractions = new Array<number>(K);
+    for (let k = 0; k < K; k++) fractions[k] = s.hs[k]![i]! / d;
+    return mixture(fractions, this.grains, s.hs[K]![i]! / d, this.ambient, this.g).density;
+  }
+
   /** The sources over `dt`: settled grains to the bed as deposit, lofted and entrained volumes to the ledger. */
   private sources(s: ReturnType<GravityCurrentSolver['arrays']>, dt: number, area: number, ledger: Float64Array): void {
     sourceStep(
@@ -532,13 +683,16 @@ export class GravityCurrentSolver implements Solver<GravityCurrentParams> {
       this.change.port(tick, this.cell),
       { field: this.currentField.name, region: this.state, tick, cell: this.cell },
       { field: this.loftedField.name, region: this.lofted, tick, cell: this.cell },
+      ...(this.asked ? [{ field: this.suspensionField.name, region: this.asked, tick, cell: this.cell }] : []),
     ];
   }
 
   importPorts(): void {}
 
   stateRegions(): readonly Region[] {
-    return [this.state, this.ledger, this.released, this.lofted, this.change.state];
+    return this.asked
+      ? [this.state, this.ledger, this.released, this.lofted, this.asked, this.seen!, this.change.state]
+      : [this.state, this.ledger, this.released, this.lofted, this.change.state];
   }
 
   extraState(): readonly Region[] {

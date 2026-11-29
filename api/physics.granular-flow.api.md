@@ -27,6 +27,7 @@ export interface GranularFlowLoadOptions {
     readonly marineDisplacement?: boolean;
     readonly groundField?: FieldDescriptor;
     readonly inflows?: readonly GranularInflow[];
+    readonly suspension?: FieldDescriptor;
     readonly signal?: AbortSignal;
 }
 
@@ -58,6 +59,7 @@ export interface GranularFlowSample {
 export class GranularFlowSolver implements Solver<GranularFlowOptions> {
     readonly flowField: FieldDescriptor;
     readonly seaSourceField: FieldDescriptor;
+    readonly suspendedField: FieldDescriptor;
     private constructor();
     static load(options?: GranularFlowLoadOptions): Promise<GranularFlowSolver>;
     describe(): {
@@ -79,6 +81,7 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
     extraState(): readonly Region[];
     sample(x: number, z: number): GranularFlowSample;
     get mass(): number;
+    get suspended(): number;
     get depositBudget(): GranularDepositBudget;
     get marineBudget(): GranularMarineBudget;
     get lastSubsteps(): number;

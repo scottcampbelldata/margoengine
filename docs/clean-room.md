@@ -21373,6 +21373,10 @@ phase wandering by a 7 cycle noise, 2.1 radians per layer); and the fir spray ri
   M23/1 to M23/4, their gamma and lift-off lengths, and the box model's with its factor 1.6, read; Table II's rho_a - rho_i
   column, 0.023 g/cm^3, does not reproduce its own gamma, so the interstitial density is taken from gamma by eq. 2).
 - R. Rohrer, PNE-503 (above), Table I: each Pre-Schooner shot's lapse rate (read).
+- H. Vicari and D. Issler, "MoT-PSA: a two-layer depth-averaged model for simulation of powder snow avalanches on 3-D
+  terrain", Annals of Glaciology 65, e16, 2024, https://doi.org/10.1017/aog.2024.10 (CC BY 4.0; eqs. 3 to 5 and 25 to 29,
+  section 2.2.3 and the Lom case's k12 0.05, tau_s 1 kPa, gamma_s 1 s/m, read): the dense core's suspension into the
+  cloud; the sink in EARTH-02's kernel (`granular_suspend`) and the running totals the cloud reads are Margo's.
 - Own: Benjamin's front resistance u^2 / (2 Fr^2) spread over each cell whose depth falls toward the ambient ahead and
   taken implicitly; the head's least Richardson number 1 / Fr^2 on the same cells; the heat mixed by heat capacity; the
   ledger; a base surge's column over the crater (its height in crater radii, its dust as a share of the thrown mass and
