@@ -5,12 +5,15 @@
 // the run says so and goes on. It always checks the shadowed scenes against analytic occlusion. Each backend keeps its own
 // baseline (baseline.json and its images on WebGPU, baseline-compat.json and -compat images on the WebGL2 layer): the two rasterize and round differently,
 // so a WebGPU record compared with a --compat run failed every shadow-off scene by a few hundred bytes.
+// Before a comparing run, ensureBaseline re-records the baseline on the change's base commit when the one on disk is
+// missing, unstamped or from another commit (KB-BASELINE-STALE1), so every run compares.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { openBrowser } from './browser.js';
 import { decodePNG } from '../tests/support/png.js';
 import { compatRun } from './support/compat-shim.js';
+import { ensureBaseline } from './support/change-baseline.mjs';
 
 const folder = 'test-results/clustered-shadow',
   baseline = process.argv.includes('--baseline'),
@@ -19,6 +22,14 @@ const hash = (text) => createHash('sha256').update(text).digest('hex');
 let browser;
 try {
   await mkdir(folder, { recursive: true });
+  const recording = baseline
+    ? null
+    : await ensureBaseline({
+        folder,
+        key: `baseline${compatRun() ? '-compat' : ''}`,
+        script: 'scripts/clustered-shadow-gpu-check.js',
+        args: process.argv.slice(2).filter((arg) => arg !== '--baseline'),
+      });
   browser = await openBrowser({ startPath: '/tests/clustered-shadow.html', port: 5308 });
   const page = browser.page,
     pageErrors = [],
@@ -70,11 +81,12 @@ try {
     await writeFile(recordFile, JSON.stringify(record, null, 2) + '\n');
     console.log(JSON.stringify({ baseline: recordFile, scenes: Object.keys(record) }, null, 2));
   } else {
-    const saved = await readFile(recordFile, 'utf8').catch(() => null),
-      before = saved ? JSON.parse(saved) : {};
-    if (!saved) console.log(`No ${recordFile}: the shadow-off scenes were not compared with an earlier build.`);
-    for (const [label, now] of saved ? Object.entries(record) : []) {
+    const before = JSON.parse(await readFile(recordFile, 'utf8'));
+    console.log(JSON.stringify({ baseline: recordFile, base: recording.base, recorded: recording.recorded }));
+    for (const [label, now] of Object.entries(record)) {
       const old = before[label];
+      check(`${label}: recorded on the base build`, !!old, { base: recording.base });
+      if (!old) continue;
       check(`${label}: lit shader text unchanged with the new shadows off`, now.shader === old.shader, {
         before: old.shader,
         after: now.shader,

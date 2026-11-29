@@ -243,6 +243,18 @@ notes one change's size or behaviour and its evidence. Every number has a row in
   to B9 and B12 to B19 of the audit and the WebGL2 compatibility renderer are not driven. Stage feature entries are
   covered only through `attachPlugin`.
 
+### Change-baseline GPU checks (clustered shadow, fog-all, ssao) limits
+
+- Accepted cost (2026-11-29, KB-BASELINE-STALE1): a run whose recording is not from the change's base commit first
+  builds that base in a temporary worktree under `test-results/baseline-trees/` (a full `build-modern.js
+  --precompiled`) and runs the base's own check with `--baseline`. On main the base is HEAD's parent, so it moves
+  with every commit: each of `clustered test:gpu:shadow`, `fog-all` and `ssao` adds one full package build to the
+  first run on a new commit. Later runs on the same commit reuse the stamped recording.
+- The base tree shares the checkout's third-party `node_modules` (junctions) and links its own workspace packages, so
+  a base whose lock file differs from HEAD's builds with HEAD's third-party versions.
+- The base runs its own copy of the check, so a base older than a check's browser route (for example
+  `MARGO_BROWSER=firefox-native` before b8210fcd50) cannot record on that browser and the run fails.
+
 ### Owner/lifetime check (check:owners) limits
 
 - Only packages with a `test(s)/owner-lifetime.fixture.js` are checked; every other selected package is printed as

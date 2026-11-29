@@ -429,6 +429,26 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   `facing` (`shared/shadow-source.js` `receiverNormal`); scatter's `lightSide` takes either form.
 - **Regression test:** `packages/shadows/test/back-face-browser.mjs` (both frames match, 0 differing pixels, on WebGPU
   and with `--compat`).
+### Fixed 2026-11-29: a change baseline from an older build failed clustered test:gpu:shadow (KB-BASELINE-STALE1, scripts)
+
+- **Seen:** the native Firefox 161.0 package run (KB5076) in the lane-D worktree: `clustered test:gpu:shadow` 92 of 98,
+  the six shadow-off checks (`off-local`, `off-none`, `off-two-sided`: lit shader text hash and `clusterLighting`
+  radiance at 96 points) differing from `test-results/clustered-shadow/baseline.json`.
+- **Cause:** that baseline was recorded on 2026-11-16 for one change's proof and stayed in the untracked
+  `test-results/` folder; every later run compared the current build with a build 13 days and many legitimate commits
+  older. The same holds for `fog-all-gpu-check.js` and `ssao-gpu-check.js`, the other two `--baseline` checks. A
+  baseline is a proof against the build from before the change in hand, and nothing tied it to that build.
+- **Fix:** `scripts/support/change-baseline.mjs`. Each recording carries a stamp naming the commit it was made on.
+  Before a comparing run, `ensureBaseline` takes the change's base commit (where local commits leave origin/main, or
+  HEAD's parent when there are none, so a run on main checks the newest commit). A missing, unstamped or stale
+  recording triggers a fresh one: the base is checked out in a temporary worktree, built, and its own copy of the
+  check runs there with `--baseline`. Its recordings are copied back and stamped, and the worktree is removed. Every
+  run then compares; a scene the base recording lacks fails as "recorded on the base build", never skips. On native
+  Firefox 161.0 the stale lane-D recording was re-recorded on b8210fcd50 (temporary worktree built and removed)
+  and `clustered test:gpu:shadow` passed 101 of 101, the shadow-off scenes compared.
+- **Regression test:** `tests/change-baseline.test.js` (a temporary repository: the base commit rule; a stale,
+  unstamped or missing recording re-recorded on the base build and then used without a second build; all three
+  checks re-record first and have no skip path).
 
 ### Fixed 2026-11-29: biomes copied the physics Wasm kernel loader, and quality duplicates went red on main (KB-DUP-WASMCOMPILE1, biomes)
 

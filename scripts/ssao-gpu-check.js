@@ -1,15 +1,21 @@
 // Real-adapter check of post's SSAO under an orthographic camera and on image-based lighting (environment IBL).
 // Run from the repository root after building packages: node scripts/ssao-gpu-check.js
 // `--baseline` only saves the perspective frames (run it on the previous build); a normal run compares them pixel for
-// pixel when test-results/ssao-baseline/ exists, then checks orthographic and IBL occlusion.
+// pixel, then checks orthographic and IBL occlusion.
+// Before a comparing run, ensureBaseline re-records the baseline on the change's base commit when the one on disk is
+// missing, unstamped or from another commit (KB-BASELINE-STALE1), so every run compares.
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { openBrowser } from './browser.js';
 import { decodePNG } from '../tests/support/png.js';
+import { ensureBaseline } from './support/change-baseline.mjs';
 
 const baseline = process.argv.includes('--baseline'),
   folder = 'test-results/ssao-baseline';
+const recording = baseline
+  ? null
+  : await ensureBaseline({ folder, key: 'baseline', script: 'scripts/ssao-gpu-check.js', files: /\.png$/ });
 const browser = await openBrowser({ startPath: '/tests/modern-game.html', port: 5233 }),
   { page, hardware } = browser,
   errors = [];
@@ -178,7 +184,7 @@ try {
       }
     return sum / 27;
   };
-  const result = { hardware, baseline };
+  const result = { hardware, baseline, recording };
 
   // 1. Perspective frames must not change: SSAO on core meshes plus a glTF PBR source, IBL alone (core + glTF PBR), plain.
   const perspective = {
@@ -197,10 +203,7 @@ try {
       continue;
     }
     await writeFile(`test-results/ssao-perspective-${name}.png`, bytes);
-    if (!existsSync(file)) {
-      result.perspective[name] = 'no baseline';
-      continue;
-    }
+    assert.ok(existsSync(file), `perspective ${name} was not recorded on the base build ${recording.base}`);
     const before = await decodePNG(await readFile(file)),
       after = await decodePNG(bytes);
     let differing = 0,

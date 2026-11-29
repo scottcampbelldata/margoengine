@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { openBrowser } from './browser.js';
 import { decodePNG } from '../tests/support/png.js';
+import { ensureBaseline } from './support/change-baseline.mjs';
 
 const baseline = process.argv.includes('--baseline'),
   only = process.argv
@@ -21,6 +22,12 @@ const baseline = process.argv.includes('--baseline'),
 let browser;
 try {
   await mkdir(folder, { recursive: true });
+  // Before a comparing run, ensureBaseline re-records the baseline on the change's base commit when the one on disk is
+  // missing, unstamped or from another commit (KB-BASELINE-STALE1), so every run compares.
+  // The base records every kind, so a --kinds run and a full run share it.
+  const recording = baseline
+    ? null
+    : await ensureBaseline({ folder, key: 'baseline', script: 'scripts/fog-all-gpu-check.js' });
   browser = await openBrowser({ startPath: '/tests/fog-all.html', port });
   const page = browser.page,
     errors = [],
@@ -67,7 +74,11 @@ try {
         await writeFile(file, JSON.stringify({ data: await call('export', u) }));
         continue;
       }
-      const old = await readFile(file, 'utf8').catch(() => null);
+      const old = await readFile(file, 'utf8').catch((error) => {
+        if (error.code === 'ENOENT') return null;
+        throw error;
+      });
+      record(`${kind} recorded on the base build`, !!old, { file, base: recording.base });
       if (old) {
         await call('import', kind + '-baseline', JSON.parse(old).data);
         await equal(`${kind} without fog equals the pre-fog dist bit for bit`, u, kind + '-baseline');
