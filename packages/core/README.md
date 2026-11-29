@@ -440,6 +440,44 @@ TypeScript 7+ with DOM types, Wasm SIMD and DecompressionStream gzip support are
 
 Apache-2.0 licensed.
 
+## One core per engine: version checks (extension)
+
+Every Margo package that reaches into an engine's internals checks first that it was built for the core the engine runs on. Two copies of core in one page (two installs, or one bundled twice) or a package built for another core version would otherwise share an engine whose internals they read differently. The check runs when a package attaches, never on import, and keeps no global state: each engine carries its own record.
+
+```ts
+import {CORE_VERSION, Engine, assertCore, box, coreRequirement, engineRuntime} from 'margoengine/core/extension';
+const canvas = document.createElement('canvas');
+document.body.append(canvas);
+const engine = await Engine.create(canvas);
+console.log(CORE_VERSION, engine.coreRequirement.runtime.version); // 1.0.0 1.0.0
+const runtime = engineRuntime(engine); // the same engine object, checked
+runtime.createMesh().setGeometry(box());
+try {
+  assertCore(engine, coreRequirement('0.9.0', 'https://example.test/old-package.js'));
+} catch (error) {
+  console.log((error as {code?: string}).code); // version
+}
+engine.use({name: 'tint', coreRequirement: coreRequirement(), setup() {}}); // checked before setup runs
+```
+
+- **What is compared.** `CORE_VERSION` is this core's exact version (also exported from `margoengine/core`). Each
+  engine records the core module that made it in `engine.coreRequirement.runtime` (`{version, source}`, the module's
+  URL). A requirement is `{version, source, runtime}`: the version a package was built for, the package's URL, and the
+  core module the package itself loaded. `assertCore(engine, requirement)` passes only when all three versions agree
+  and the package's core module is the very object that made the engine, so two installs of the same version are
+  caught too. With no requirement it checks against the core you imported it from.
+- **On failure** it throws MargoError `'version'` naming both cores and the package, with the help link
+  https://margoengine.com/errors#version. The cure is one core: dedupe or rebuild the packages against the same core
+  build (`npm ls @margoengine/core` shows the copies). Do not catch and continue; the check guards the engine's memory
+  layout.
+- **Where it runs.** `engineRuntime(engine)` checks and returns the engine itself, typed as the runtime `Engine`;
+  `engine.use(plugin)` checks a plugin's `coreRequirement` before its `setup`. Each package build stamps its own core
+  version and URL into its `engineRuntime` calls and into each plugin class or object with a `setup`
+  (`scripts/core-requirements.mjs`), so packages need no code for it; your own plugins and extensions can pass
+  `coreRequirement()` as above.
+- **Stand-ins.** An `EngineKernel` without `coreRequirement` (a test double or a custom engine) passes unchecked, as
+  there is no core registry to conflict with.
+
 ## Content Security Policy
 
 Creating the engine compiles core's embedded Rust transform kernel, so restricted pages need `'wasm-unsafe-eval'` in `script-src`. A stage creates that same engine. Every Margo engine page under a strict CSP needs this permission. A blocked compile or instantiate rejects with MargoError code `failed`, its original cause and a link to the CSP docs. Imports alone do not compile Wasm. See [the exact header and package requirements](../../docs/csp.md).
