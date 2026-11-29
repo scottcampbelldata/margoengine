@@ -37,9 +37,16 @@ ${fireTrackWgsl('fireHaze', (part) => `fog[${part ? 4 : 3}u+2u*i]`)}@fragment fn
  let p=frame.inverse*vec4f(i.uv*vec2f(2,-2)+vec2f(-1,1),select(d,1e-6,bare),1);let world=p.xyz/p.w;let offset=world-frame.eye.xyz;
  // Nothing drawn: above the horizon the sky stays; below it the ray meets ground past the scene's end, hazed fully.
  if(bare&&offset.y>=0.0){discard;}
- let distance=length(offset);var optical=max(0.0,distance-fog[0].y)*fog[0].x*(1.0+max(-world.y,0.0)*fog[0].w);
- if(fog[2].x>0.0){let a=(frame.eye.y-fog[2].y)*fog[2].x;let k=(world.y-frame.eye.y)*fog[2].x;optical=optical*exp(-a)*select((1.0-exp(-k))/k,1.0-0.5*k,abs(k)<1e-3);}
+ let distance=length(offset);let fogDistance=max(0.0,distance-fog[0].y);
+ var optical=fogDistance*fog[0].x*(1.0+max(-world.y,0.0)*fog[0].w);
  if(bare){optical=1e4;}
+ else if(optical>0.0&&fog[2].x>0.0){
+  let startY=frame.eye.y+offset.y*(fog[0].y/distance);
+  let k=abs(offset.y)*(fogDistance/distance)/fog[2].x;
+  var mean=1.0-0.5*k;
+  if(k>=1e-3){mean=(1.0-exp(-k))/k;}
+  optical*=exp((fog[2].y-min(startY,world.y))/fog[2].x)*mean;
+ }
  if(optical<=0.0){discard;}
  let x=select(optical*optical,optical,fog[0].z>0.5);let opacity=1.0-exp(-x);
  // shortcut: homogeneous distance haze, use volumetric scattering for local weather and light shafts.
@@ -90,11 +97,12 @@ export function cloudHaze(
 /**
  * The fog's optical depth along a ray of `distance` metres from an eye at height `eyeY` to a point at `pointY`, as the fog
  * shader computes it (exp falloff, before the squaring of exp2): `density` times the distance past `start`, times the
- * below-zero boost, times the exponential height fog's mean along the ray when `scaleHeight` is over 0:
- * exp(-(eyeY - base) / H) (1 - exp(-k)) / k with k = (pointY - eyeY) / H (the closed-form integral of an exponential
- * density along a straight ray; Wenzel, "Real-time Atmospheric Effects in Games Revisited", GDC 2007; Quilez, "Better
- * Fog", 2010). Fauld recut (2026-11-24): with a density the same at every height, drone shots at 300 to 600 m looked
- * through ground-level winter haze over their whole path and read as grey fields of fog.
+ * below-zero boost, times the exponential density averaged over the segment from `start` to the surface when
+ * `scaleHeight` is positive. At the lower endpoint the relative density is exp((base - lowerY) / H). Over a vertical
+ * span of k scale heights its mean falls by (1 - exp(-k)) / k. Anchoring at the lower endpoint avoids multiplying an
+ * underflow by an overflow on a long descending ray (Wenzel, "Real-time Atmospheric Effects in Games Revisited",
+ * GDC 2007; Hillaire, "A Scalable and Production Ready Sky and Atmosphere Rendering Technique", EGSR 2020,
+ * https://doi.org/10.1111/cgf.14050).
  * @example fogOpticalDepth({ density: 0.0005, start: 0, scaleHeight: 400, base: 80 }, 800, 600, 80); // under 0.4, the haze is thin above the layer
  */
 export function fogOpticalDepth(
@@ -103,13 +111,15 @@ export function fogOpticalDepth(
   eyeY: number,
   pointY: number,
 ): number {
-  let optical = Math.max(0, distance - (fog.start ?? 40)) * (fog.density ?? 0.01) * (1 + Math.max(-pointY, 0) * (fog.height ?? 0));
-  if (fog.scaleHeight) {
-    const a = (eyeY - (fog.base ?? 0)) / fog.scaleHeight,
-      k = (pointY - eyeY) / fog.scaleHeight;
-    optical *= Math.exp(-a) * (Math.abs(k) < 1e-3 ? 1 - 0.5 * k : (1 - Math.exp(-k)) / k);
-  }
-  return optical;
+  const start = fog.start ?? 40;
+  const fogDistance = Math.max(0, distance - start);
+  const optical = fogDistance * (fog.density ?? 0.01) * (1 + Math.max(-pointY, 0) * (fog.height ?? 0));
+  if (optical === 0 || !fog.scaleHeight) return optical;
+  const dy = pointY - eyeY;
+  const startY = eyeY + dy * (start / distance);
+  const k = (Math.abs(dy) * (fogDistance / distance)) / fog.scaleHeight;
+  const mean = k < 1e-3 ? 1 - 0.5 * k : (1 - Math.exp(-k)) / k;
+  return optical * (Math.exp(((fog.base ?? 0) - Math.min(startY, pointY)) / fog.scaleHeight) * mean);
 }
 
 /**
@@ -286,7 +296,7 @@ export const fog: NonNullable<SkyFeatures['fog']> = {
         values[3] = fog.height ?? 0;
         values.set(fog.color ?? [0, 0, 0], 4);
         values[7] = +!!fog.color;
-        values[8] = fog.scaleHeight ? 1 / fog.scaleHeight : 0;
+        values[8] = fog.scaleHeight ?? 0;
         values[9] = fog.base ?? 0;
         // The air's blue-weighted share of a sky-coloured haze (KB-SKY-HAZETINT1): red and blue less green, per density.
         const air = fog.color ? [0, 0, 0] : (fog.rayleigh ?? FOG_RAYLEIGH),

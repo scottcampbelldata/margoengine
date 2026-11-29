@@ -188,6 +188,14 @@ and scripts/compat-units-gpu-check.js on native WebGPU and ANGLE Direct3D 11 (al
 RTX A6000. Missing: a GPU scene that needs packing on a real 16-unit device (the check's scenes fit after the shared
 bindings); other GPUs not run.
 
+### Section 5 evidence: the near distance in sky height fog
+
+Sky fog reconstructs the visible point from scene depth and integrates density beyond the chosen
+near distance. The lower endpoint of that segment anchors the exponential evaluation on both the
+CPU reference and the shared WGSL path. Named tests check the ascending and descending integrals
+against their antiderivatives, their sum against the whole ray, and a steep descent through a thin layer.
+[Analytic tests](../../packages/sky/test/fog-height-falloff.test.js)
+
 ### Section 5 evidence: glTF PBR sampler quality
 
 The glTF asset retains its anisotropy request across uploads and device restoration. The ordinary

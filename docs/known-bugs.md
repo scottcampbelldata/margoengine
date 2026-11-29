@@ -863,6 +863,15 @@ tests stay red on KB-PHYS-LOCKCLOSED1 above).
 - **Fix:** ac8c52c4a6: the generated files.
 - **Regression:** `tests/umbrella.test.js` (already catches it; local CI runs it).
 
+### Fixed 2026-11-29: sky height fog included density before its start (KB-SKY-FOGSTART1)
+
+A camera descending from 600 m to an 80 m ground point over an 800 m ray, with a 400 m fog start
+and 400 m scale height, used the mean density of the whole ray. Only the lower 400 m participates.
+Integrating that segment removes the bias. Evaluating from its lower endpoint also avoids the
+product of an underflow and an overflow on a steep descent through a thin layer.
+
+[Analytic regression](../packages/sky/test/fog-height-falloff.test.js)
+
 ### Fixed 2026-11-28: a scene warmed with warmUp drew aerial perspective from empty atmosphere tables, so far hills had no haze (KB-SKY-TABLESKEY1, sky)
 
 - **Repro:** `scripts/web-demos/still-frame.mjs ten-thousand-trees` on main 4469d88656 (it calls `warmUp` of

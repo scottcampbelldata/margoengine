@@ -1336,11 +1336,13 @@ sea haze); `color` replaces the sky radiance with a fixed linear colour. The `ni
 (`test/configs.js`) uses `{start: 0, falloff: 'exp', height: 0.065, color: horizon}`.
 
 `scaleHeight` (metres, default 0) makes the haze an exponential height fog: the density is `density` at the world
-height `base` (default 0) and falls by e every `scaleHeight` metres above it, integrated along each ray in closed form
-(optical depth times `exp(-(eyeY - base) / H) (1 - exp(-k)) / k`, `k = (pointY - eyeY) / H`; Wenzel, "Real-time
-Atmospheric Effects in Games Revisited", GDC 2007; Quilez, "Better Fog", 2010). A camera high over a landscape then looks
-down through thin air onto clear fields while level views keep their haze. `fogOpticalDepth(fog, distance, eyeY, pointY)`
-returns the shader's optical depth on the CPU:
+height `base` (default 0) and falls by e every `scaleHeight` metres above it. The optical depth integrates that density
+from `start` metres along the view ray to the surface. A camera high over a landscape sees the haze along that segment
+while level views keep a constant density. `fogOpticalDepth(fog, distance, eyeY, pointY)` returns the shader's optical
+depth on the CPU. The closed-form integral follows exponential atmospheric extinction as described in Wenzel's
+["Real-time Atmospheric Effects in Games Revisited"](https://www.gamedevs.org/uploads/real-time-atmospheric-effects-in-games-revisited.pdf)
+(GDC 2007) and Hillaire's ["A Scalable and Production Ready Sky and Atmosphere Rendering Technique"](https://doi.org/10.1111/cgf.14050)
+(EGSR 2020).
 
 ```ts
 import {fogOpticalDepth} from 'margoengine/sky';

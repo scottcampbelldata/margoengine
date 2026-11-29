@@ -28,6 +28,28 @@ test('a level ray at the base has the full density; a drone looking down sees th
   assert.ok(Math.abs(fogOpticalDepth(f, 800, 200, 200.39) - fogOpticalDepth(f, 800, 200, 200.41)) < 1e-4);
 });
 
+test('height fog integrates only the ray segment beyond start', () => {
+  const f = { density: 0.002, start: 400, scaleHeight: 400, base: 80 };
+  // Height is linear in ray length. At 0, 400 and 800 m the altitude above the base is 520, 260 and 0 m.
+  // Evaluate the antiderivative of density * exp(-(altitude / 400)) at the two ends of each fog segment.
+  const integralScale = (f.density * 800) / 1.3;
+  const wantDown = integralScale * (1 - Math.exp(-0.65));
+  const wantUp = integralScale * (Math.exp(-0.65) - Math.exp(-1.3));
+  const down = fogOpticalDepth(f, 800, 600, 80);
+  const up = fogOpticalDepth(f, 800, 80, 600);
+  assert.ok(Math.abs(down - wantDown) < 1e-12, `${down} vs ${wantDown}`);
+  assert.ok(Math.abs(up - wantUp) < 1e-12, `${up} vs ${wantUp}`);
+  assert.ok(Math.abs(down + up - fogOpticalDepth({ ...f, start: 0 }, 800, 600, 80)) < 1e-12);
+});
+
+test('height fog stays finite on a steep descent and clear before start', () => {
+  const f = { density: 0.01, start: 700, scaleHeight: 1, base: 0 };
+  const down = fogOpticalDepth(f, 1000, 1000, 0);
+  assert.ok(Math.abs(down - f.density * (1 - Math.exp(-300))) < 1e-14, `optical depth ${down}`);
+  assert.equal(fogOpticalDepth(f, 700, 1000, 300), 0);
+  assert.equal(fogOpticalDepth({ ...f, density: 0 }, 1000, 1000, 0), 0);
+});
+
 test('the fog option checks scaleHeight and base', () => {
   fog.validate({ depth, scaleHeight: 400, base: -20 });
   assert.throws(() => fog.validate({ depth, scaleHeight: -1 }), RangeError);
