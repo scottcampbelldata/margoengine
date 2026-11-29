@@ -2588,7 +2588,7 @@ live in two packages and take different inputs. The rows' evidence files were ch
 5. Add Horvath 2015 spectra (Pierson-Moskowitz, Donelan-Banner directional, Elfouhaily 1997) as a spectrum option.
 6. Move the hot sum into a Rust/Wasm SIMD or FFT-grid path, record work counts, and test far-from-origin queries.
 7. Refuse out-of-range inputs with a coded MargoError naming the fix, not bare `RangeError` and `TypeError` (`surface.ts` constructor).
-8. Add a coupling test with a floating-body return (SEA-04 or SEA-12) that accounts for energy or momentum exchange with the sea.
+8. Add a coupling test with a floating-body return (SEA-04 or SEA-12) that accounts for energy or momentum exchange with the sea. DONE 2026-11-29 (Claude laptop): `bodyLoad(i).waves` and `tests/coupling/sea02-floating-exchange.test.js` (parity bar P10, point 4).
 9. Film controls: placed swell events, storm targets and a look parameter set (steepness, choppiness, whitecap seed) for EF-5, RITS-2, OO-2.
 
 #### SEA-02 point 2, measured wave heights (2026-11-29, Claude laptop, on Scott's order of 2026-11-27)

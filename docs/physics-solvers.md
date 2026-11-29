@@ -322,6 +322,7 @@ In the "Direction" column, "one-way" is written A→B. Everything not listed is 
 | FLUID-01 ↔ SEA-04 | Whole particles exchange signed volume and both horizontal momentum components with the closed finite-depth periodic wake. | two-way for volume and mean horizontal transport |
 | SEA-01 ↔ SEA-04/SEA-05 | Swell enters the nearshore domain; reflection and breaking dissipation return | two-way at the boundary. The finite SEA-04 wake exchanges one normal bin with same-depth wave action and an accepted return. |
 | SEA-01 → SEA-02 | Spectrum sets amplitudes | one-way |
+| SEA-02 ↔ SEA-12 | Height, pressure and orbital velocity load floating bodies; each body's own waves (its radiation memory) take work back, accounted each step as given, held and radiated energy and the waves' load (`LoadSolver.bodyLoad(i).waves`) | two-way for energy; volume returns through SEA-04 (`displacing`). Checked in `packages/physics/tests/coupling/sea02-floating-exchange.test.js` |
 | SEA-05 ↔ HYDRO-01 | Wave radiation stress drives currents; currents refract waves and carry sediment | two-way |
 | SEA-05, SEA-07 → HYDRO-01 | Water level at the river mouth (backwater, surge) | one-way. River discharge feeds the sea outflow plume. |
 | SEA-08 ↔ SEA-09 | Thrust, rudder and resistance forces; motion changes inflow | two-way |

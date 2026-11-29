@@ -60,6 +60,8 @@ import {
 } from './compact-drag.js';
 import {
   addCoupledRadiation,
+  type CoupledWaveExchange,
+  coupledWaveExchange,
   holdCoupledRadiation,
   prepareCoupledRadiation,
   type PreparedCoupledRadiation,
@@ -233,6 +235,10 @@ interface BodyRuntime {
   readonly radiation: readonly RadiationMode[];
   readonly resonances: readonly RadiationResonance[];
   readonly coupledRadiation: PreparedCoupledRadiation | undefined;
+  /** The memory's words before this step's update, whether the step updated them, and the settled step's account. */
+  readonly waves:
+    | { readonly before: Float64Array; updated: boolean; settled: boolean; readonly exchange: CoupledWaveExchange }
+    | undefined;
   /** The largest translational added mass a cubic metre under water, kg/m³; 0 for a body that carries no water. */
   readonly carriedScale: number;
   /** Viscous roll damping: the axis, the eddy coefficient, the linear friction coefficient and the reference wet share. */
@@ -306,6 +312,30 @@ export interface BodyLoad {
    * acceleration on the added mass, drag and windage.
    */
   readonly force: Vec3;
+  /** What the body and its own waves traded, for a body with coupled radiation (`floating`'s default). */
+  readonly waves?: BodyWaves;
+}
+
+/**
+ * The energy and momentum a floating body traded with the sea through its own waves (its coupled radiation memory) over
+ * the settled step: the step before the last, whose end velocity the rigid step fixed after the loads were taken.
+ * `given` = (held now - held a step before) + `radiated`, exactly: the waves' energy is accounted, and `radiated` is
+ * never negative (the memory is passive). The sea's own work on the body (buoyancy, Froude-Krylov, drag) is the rest of
+ * the body's energy change; over whole periods of a steady swell a free body gives back as much as it takes.
+ */
+export interface BodyWaves {
+  /** Whether the last step settled one: false while the body is out of the step (the rest is then 0). */
+  readonly settled: boolean;
+  /** Work the body did making its waves over the settled step, J (the radiation load's work, sign reversed). */
+  readonly given: number;
+  /** Of it and of the energy the waves held, what left for the open sea over the step, J. */
+  readonly radiated: number;
+  /** The energy held in the waves near the body at the settled step's end, J. */
+  readonly held: number;
+  /** The waves' load on the body over the settled step, N: the sea took the opposite impulse, `-force` dt. */
+  readonly force: Vec3;
+  /** Its moment about the centre of mass, N m. */
+  readonly torque: Vec3;
 }
 
 /** What {@link LoadSolver.debugRender} draws; every field has a default. */
@@ -1009,6 +1039,12 @@ export class LoadSolver implements Solver<LoadParams> {
       radiation,
       resonances,
       coupledRadiation,
+      waves: coupledRadiation && {
+        before: new Float64Array(coupledRadiation.words),
+        updated: false,
+        settled: false,
+        exchange: { given: 0, radiated: 0, held: 0, force: [0, 0, 0], torque: [0, 0, 0] },
+      },
       roll,
       carriedScale: coupledRadiation
         ? (coupledRadiation.infiniteMass[0]! + coupledRadiation.infiniteMass[7]! + coupledRadiation.infiniteMass[14]!) /
@@ -1099,6 +1135,14 @@ export class LoadSolver implements Solver<LoadParams> {
     this.windRows = this.windSilhouettes = this.windRounds = this.windLeft = this.windHeights = 0;
     this.radiationRows = this.radiationModes = 0;
     this.dragRefused = false;
+    // The radiation memory before this step's update: the update settles the step before (its velocity is known now).
+    if (history)
+      for (const b of this.bodies)
+        if (b.waves) {
+          const { index, words } = b.coupledRadiation!;
+          b.waves.before.set(history.subarray(index, index + words));
+          b.waves.updated = false;
+        }
     if (this.native && this.hydro && bodies) {
       this.hydrostaticsNative(bodies, t, dt);
       this.dragNative(t, dt, rho);
@@ -1116,6 +1160,11 @@ export class LoadSolver implements Solver<LoadParams> {
       this.sea = b.sea;
       this.loadBody(b, bodies, at, t, dt, rho, history, carried, 2 * index);
     }
+    for (const b of this.bodies)
+      if (b.waves) {
+        b.waves.settled = b.waves.updated;
+        if (b.waves.updated) coupledWaveExchange(b.coupledRadiation!, b.waves.before, history!, dt, b.waves.exchange);
+      }
     this.sea = this.shared;
     if (this.dragRefused)
       throw invalidLoad(
@@ -1485,6 +1534,8 @@ export class LoadSolver implements Solver<LoadParams> {
       const inertia = b.addedInertia[axis]! * rho * submerged + spinInertia[axis]!;
       if (inertia > 0) addInertiaAxis((acc.rotational ??= new Float64Array(9)), axesWorld[axis]!, inertia);
     }
+    // Either path advances the coupled memory once here, settling the step before.
+    if (history && b.waves) b.waves.updated = true;
     if (history && radiationRow >= 0) this.readRadiation(b, acc, axesWorld, wet);
     else if (history) {
       if (b.coupledRadiation) addCoupledRadiation(acc, b.coupledRadiation, q, v, w, wet, dt, history);
@@ -2418,6 +2469,16 @@ export class LoadSolver implements Solver<LoadParams> {
       depth: l.depth,
       buoyancy: [l.buoyancy[0], l.buoyancy[1], l.buoyancy[2]],
       force: [l.force[0], l.force[1], l.force[2]],
+      ...(b.waves && {
+        waves: {
+          settled: b.waves.settled,
+          given: b.waves.settled ? b.waves.exchange.given : 0,
+          radiated: b.waves.settled ? b.waves.exchange.radiated : 0,
+          held: b.waves.settled ? b.waves.exchange.held : 0,
+          force: b.waves.settled ? ([...b.waves.exchange.force] as Vec3) : [0, 0, 0],
+          torque: b.waves.settled ? ([...b.waves.exchange.torque] as Vec3) : [0, 0, 0],
+        },
+      }),
     };
   }
 

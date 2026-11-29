@@ -6611,6 +6611,13 @@ console.log(Math.abs(boat.mass / 1000 / 2 - (0.2 - boat.position[1])) < 0.003); 
   shape's `centre`, the `centreOfBuoyancy` (the displaced volume's centroid below the local water plane), `depth` (the
   water above the centre), `buoyancy` (N) and `force`, the water's other loads before the added-mass hold (Froude-Krylov,
   the water's acceleration on the added mass, drag and windage).
+- **What it traded with the sea:** a body with radiation (`floating`'s default) also has `bodyLoad(i).waves`, the
+  energy and momentum it traded through its own waves over the settled step (the step before the last, whose velocity
+  the rigid step fixed after the loads): `given` (J, the work it did making them), `radiated` (J, what left for the
+  open sea, never negative), `held` (J, still in the waves near it) and `force` and `torque` (the waves' load on it;
+  the sea took the opposite impulse). `given` equals the change in `held` plus `radiated` every step, and in a steady
+  swell a free heaving body radiates what the sea's pressure gives it (`tests/coupling/sea02-floating-exchange.test.js`:
+  Kramer's sphere near resonance radiates the memory's damping times its heave to 0.5 %).
 - **Debug view:** `loads.debugRender(options)` gives line segments for `PhysicsDebugView.add(loads)`
   (`@margoengine/physics/debug-view`): each body's edges below the water (blue), its waterline on the water as it is now
   (white), its centre of buoyancy (magenta cross), its buoyancy (cyan) and the other loads (orange). Options, all default
@@ -6628,6 +6635,21 @@ const sea = new SpectralSea({ waves: { frequencies: Float64Array.of(1), directio
 const loads = new LoadSolver();
 new PhysicsWorld({ rate: { num: 60, den: 1 } }).add(new RigidSolver(), { physics }).add(loads, { sea, bodies: await floating(physics, buoy, { radiation: 'none' }) }).advance(1);
 console.log(loads.bodyLoad(0).wet, loads.debugRender().vertices.length > 0); physics[Symbol.dispose](); // 0.5 true
+```
+
+The waves' account, for a crate dropped into a calm sea with its radiation baked:
+
+```ts
+import { Physics } from '@margoengine/physics';
+import { floating, LoadSolver } from '@margoengine/physics/loads';
+import { SpectralSea } from '@margoengine/physics/sea';
+import { PhysicsWorld, RigidSolver } from '@margoengine/physics/world';
+await Physics.load(); const physics = new Physics(null, { fixedTimestep: 1 / 60 });
+const crate = physics.addBody(null, { position: [0, 0.1, 0], colliders: { shape: 'box', halfExtents: [0.3, 0.3, 0.3], density: 500 } });
+const sea = new SpectralSea({ waves: { frequencies: Float64Array.of(1), directions: Float64Array.of(0), energy: new Float64Array(1), depth: 20, density: 1025 } });
+const loads = new LoadSolver(), world = new PhysicsWorld({ rate: { num: 60, den: 1 } }).add(new RigidSolver(), { physics }).add(loads, { sea, bodies: await floating(physics, crate, { sea }) });
+let radiated = 0; for (let f = 1; f <= 120; f++) { world.advance(f); radiated += loads.bodyLoad(0).waves.radiated; }
+console.log(radiated > 0); physics[Symbol.dispose](); // true: the waves carried the drop's energy off
 ```
 
 #### The wake a floating body makes (`displacing`)

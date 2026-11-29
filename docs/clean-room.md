@@ -13747,6 +13747,16 @@ exercise the same public bake as imported and procedural hulls.
   Data 43, 043103, 2014, https://doi.org/10.1063/1.4899037 (about 73.5 mN/m at 20 C and salinity 35 g/kg). The linear
   sea's crests were also held against the CDIP buoy's crests: 0.6 to 1.4 of their 3-hour scatter low, as a second-order
   sea's bound harmonics raise them, so the crest check waits on point 1's second-order tier.
+- What a floating body trades with the sea (`coupledWaveExchange` in `packages/physics/src/loads/coupled-radiation.ts`,
+  `BodyLoad.waves`, 2026-11-29, P10 point 4): the memory's stored energy and backward Euler's exact energy identity are
+  derived here from the mode equations q' = u - w0² x - λ q, x' = q of W. E. Cummins, "The Impulse Response Function and
+  Ship Motions", 1962 (https://dome.mit.edu/handle/1721.3/49049), in the passive state-space form of T. Perez and T. I.
+  Fossen, "Time- vs. frequency-domain identification of parametric radiation force models for marine structures at
+  zero speed", Modeling, Identification and Control 29(1), 1-19, 2008 (https://doi.org/10.4173/mic.2008.1.1). The checks
+  are linear theory's energy relations: a free body in a regular wave absorbs no mean power, what it takes from the
+  incident wave it radiates, P = (1/2) w² B |X|² (J. N. Newman, Marine Hydrodynamics, MIT Press, 1977, section 6.18;
+  J. Falnes, Ocean Waves and Oscillating Systems, Cambridge, 2002, chapters 5 and 6), and the mean drift force is second
+  order in the wave height (J. N. Newman, "The drift force and moment on ships in waves", J. Ship Res. 11, 51-60, 1967).
 
 ### The world's region allocator (`Arena` in `@margoengine/physics/world`, 2026-11-26)
 

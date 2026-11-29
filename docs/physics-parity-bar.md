@@ -437,6 +437,16 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
   live, `setDebug` is the debug view, `seaSurface` floats bodies through SEA-12, with a quick start, migration note and
   `examples/ocean.html` (`packages/water/README.md`). Open: `FFTOcean` reflects a sky gradient, not the scene (`Water`
   has reflection and refraction); speed is unmeasured (speed phase).
+- **Point 4, the trade with floating bodies (2026-11-29, Claude laptop, on Scott's order of 2026-11-27):** met. The sea
+  gives a floating body (SEA-12) its buoyancy and Froude-Krylov work, and the body gives work back through its own waves
+  (the coupled radiation memory) and its displaced volume to SEA-04 (`displacing`, `bodyWakes`, volume kept to 2e-9 m³).
+  `LoadSolver.bodyLoad(i).waves` accounts the waves' side each settled step: `given` = change of `held` + `radiated`
+  exactly, `radiated` never negative, and their `force` (the sea takes the opposite impulse), on both the TypeScript
+  and native paths. `tests/coupling/sea02-floating-exchange.test.js`: Kramer's sphere heaving near resonance in a 2 mm
+  swell keeps nothing over 25 periods (the sea's work equals what it radiates, 0.5 %), radiates the stepped memory's
+  damping times its measured heave squared (0.5 %; the stepped damping is the kernel's to w dt), and its waves' load
+  averages to zero (2 % of its swing; the drift force is second order). Heave alone in the test: a free sphere drifts down
+  the swell and pitches with almost no damping, so it never reaches a steady swing to judge.
 
 ### P11. SEA-04 Interactive water ripples
 

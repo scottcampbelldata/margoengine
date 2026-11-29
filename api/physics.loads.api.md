@@ -30,6 +30,16 @@ export interface BodyLoad {
     readonly depth: number;
     readonly buoyancy: Vec3;
     readonly force: Vec3;
+    readonly waves?: BodyWaves;
+}
+
+export interface BodyWaves {
+    readonly settled: boolean;
+    readonly given: number;
+    readonly radiated: number;
+    readonly held: number;
+    readonly force: Vec3;
+    readonly torque: Vec3;
 }
 
 export const CUBE_ADDED_MASS = 0.68;

@@ -190,6 +190,62 @@ export function addCoupledRadiation(
   }
 }
 
+/** What a body gave its own waves over one settled step, and what they carried off: {@link coupledWaveExchange}. */
+export interface CoupledWaveExchange {
+  /** Work the body did on its waves, J (the radiation load's work on the body, sign reversed). */
+  given: number;
+  /** Of it, the energy that left for the open sea, J: never negative. */
+  radiated: number;
+  /** The energy held in the waves near the body at the step's end, J. */
+  held: number;
+  /** The waves' load on the body over the step, N, and its moment about the centre of mass, N m. */
+  readonly force: [number, number, number];
+  readonly torque: [number, number, number];
+}
+
+/**
+ * The energy account of the memory over the step that settled between two of its updates: `before` holds the memory's
+ * words before the update (the last quaternion and exposure, then each mode's x and q), `history` after it. A mode
+ * q' = u - w0² x - λ q, x' = q, loaded -S q, holds E = S (q² + w0² x²) / 2 and is given S q u; the backward Euler step
+ * gives S q1 u dt = (E1 - E0) + S (λ dt q1² + ((q1 - q0)² + w0² (x1 - x0)²) / 2) exactly, every term of the second
+ * part nonnegative: the energy that left (Cummins 1962; the passive realization of Perez and Fossen 2008).
+ */
+export function coupledWaveExchange(
+  profile: PreparedCoupledRadiation,
+  before: Float64Array,
+  history: Float64Array,
+  dt: number,
+  out: CoupledWaveExchange,
+): CoupledWaveExchange {
+  const exposed = before[4]!,
+    basis = exposed > 0 ? rotation([before[0]!, before[1]!, before[2]!, before[3]!]) : undefined;
+  out.given = out.radiated = out.held = 0;
+  out.force.fill(0);
+  out.torque.fill(0);
+  profile.modes.forEach((mode, i) => {
+    const x0 = before[5 + 2 * i]!,
+      q0 = before[6 + 2 * i]!,
+      x1 = history[mode.index]!,
+      q1 = history[mode.index + 1]!,
+      stiffness = mode.stiffnessTime / dt,
+      decay = 1 / mode.inverse - 1 - mode.stiffnessTime * dt,
+      held = (mode.strength / 2) * (q1 * q1 + stiffness * x1 * x1),
+      left =
+        mode.strength * (decay * q1 * q1 + ((q1 - q0) * (q1 - q0) + stiffness * (x1 - x0) * (x1 - x0)) / 2);
+    out.held += held;
+    out.radiated += left;
+    out.given += held - (mode.strength / 2) * (q0 * q0 + stiffness * x0 * x0) + left;
+    if (!basis) return;
+    const direction = worldDirection(mode.direction, basis),
+      wrench = -mode.strength * exposed * q1;
+    for (let k = 0; k < 3; k++) {
+      out.force[k]! += wrench * direction[k]!;
+      out.torque[k]! += wrench * direction[k + 3]!;
+    }
+  });
+  return out;
+}
+
 /** Solve (I + A · dryMobility) held = wrench. Mobility may be singular on locked axes. */
 export function holdCoupledRadiation(
   coupled: Float64Array,
