@@ -1786,7 +1786,11 @@ both registry mirrors and the snapshot fingerprint.
   spots seen: the far crown now has more partly covered pixels than the near (0.232 against 0.143), a softer, slightly
   fuzzy edge, and edge-on boards still show light streaks (next item). The CPU far ring measure now views soft boards
   4 by 4 samples a pixel; the guard of the oak bark baked into the alder's boards no longer leaves the 45 degree bar on
-  seeds 2 and 3 (5.28 of 5.33, 4.85 of 5.21) and is held to a larger change than the far ring as built instead.
+  seeds 2 and 3 (5.28 of 5.33, 4.85 of 5.21), so the bar no longer proves the bark. The guard is now on the defect
+  class itself (manager ruling, 2026-11-29): the far ring's wood texels (board texels no leaf sample reaches, found by
+  baking with the leaf atlas painted black and white) must hold the species' own bark in 8-bit sRGB, every one, and the
+  alder baked as the oak fails it with every wood texel on the oak's bark (test/broadleaf-lod.test.js, "the far boards
+  bake their wood in the species own bark"; alder seed 1 7,503 wood texels, oak seed 1 5,300, all exact).
 - **Still missing against the best web foliage imposters:** an octahedral imposter (a baked grid of views over the
   hemisphere blended by view direction, with depth and normal maps for parallax and per-texel relighting) changes with
   the view where these boards are fixed and relights per texel where these light by one normal a corner; nothing is

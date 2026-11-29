@@ -112,11 +112,6 @@ function measures(species, seed) {
     mesh = { trunk: l.trunk[0], canopy: l.canopy[0], form: f, atlas: leafAtlas },
     cards = threeCardImposter(mesh),
     flat = threeCardImposter(mesh, { shade: false }),
-    // The alder's far ring with the oak's bark baked into its boards.
-    oakBark =
-      species === 'black-alder'
-        ? generateBroadleafImposter({ ...mesh, form: { ...f, species: 'english-oak' }, stem: l.trunk[2] })
-        : undefined,
     // Every ring is drawn with the view's occlusion term, its wood in the species' own bark.
     albedo = BROADLEAF_SPECIES[species].bark,
     // Soft board alpha (the default far ring's, and its defects') is seen 4 by 4 samples a pixel.
@@ -137,7 +132,6 @@ function measures(species, seed) {
       ring(l.trunk[2], boardsAt(l.canopy[2], 0.5)),
       ring(NO_STEM, l.canopy[2]),
       ring(l.trunk[2], l.canopy[2], boardsLit(image, 0.978)),
-      ...(oakBark ? [ring(l.trunk[2], oakBark.geometry, oakBark.image)] : []),
     ],
     results = ELEVATIONS.map((el) =>
       AZIMUTHS.map((az) => {
@@ -155,8 +149,7 @@ const MIDDLE = 1,
   THREE_CARDS_ALBEDO = 4,
   HALF_BOARDS = 5,
   WITHOUT_STEM = 6,
-  DARKER_BOARDS = 7,
-  OAK_BARK = 8;
+  DARKER_BOARDS = 7;
 
 // The rule: a ring's worst change over the 24 views against the near tree's own change when turned 45 degrees about
 // its trunk, its largest over the eight turns and three elevations.
@@ -266,7 +259,7 @@ test('guard: a far ring with its boards at half size fails, and so does one with
   }
 });
 
-test('guard: a far ring a little too dark fails, and so does the alder with the oak bark baked into its boards', () => {
+test('guard: a far ring a little too dark fails', () => {
   // Boards 2.2 percent darker in linear light (2.7 percent in luminance once stored as 8-bit sRGB), about the drift of
   // the bark colour that made the alder's far ring miss before the wood took its species' bark: alder seed 1 then reads
   // 5.93 of 5.68 (3.66 as built), and oak seed 2 4.92 of 4.81.
@@ -278,21 +271,60 @@ test('guard: a far ring a little too dark fails, and so does the alder with the 
       y = rule(results, DARKER_BOARDS, 'luminance');
     assert.ok(!y.pass, `${species} seed ${seed}: darker boards pass, luminance ${pct(y.worst)} of ${pct(y.own)}`);
   }
-  // The oak's bark baked into the alder's boards. With binary boards seeds 2 and 3 failed the bar (luminance 5.81 of
-  // 5.33 and 5.73 of 5.21) and seed 1 stayed inside it (5.28 of 5.68). With soft boards (2026-11-29) a limb thinner than
-  // a texel keeps only its share of the texel, as the near tree's thin limbs keep their share of a pixel, so the bark
-  // weighs less: 4.14 of 5.68, 5.28 of 5.33 and 4.85 of 5.21, against the far ring's own 3.96, 3.18 and 2.48. Every seed
-  // is held to the larger change than the far ring as built, seeds 2 and 3 by at least 1.5 points.
-  for (const [seed, margin] of [
-    [1, 0],
-    [2, 0.015],
-    [3, 0.015],
-  ]) {
-    const { results } = measures('black-alder', seed),
-      oak = rule(results, OAK_BARK, 'luminance').worst,
-      own = rule(results, FAR, 'luminance').worst;
-    assert.ok(oak > own + margin, `black-alder seed ${seed}: oak bark ${pct(oak)}, as built ${pct(own)}`);
+});
+
+// The far ring's wood texels: the texels of its boards (the image's lower half) that no leaf sample reaches. A texel is
+// wood alone when its colour stays the same with the leaf atlas painted black and painted white, alpha kept, so the
+// boards and their tiles are the same; the far ring as built must be the bake of that atlas byte for byte. Returns each
+// wood texel's sRGB colour as a key and how many texels hold it.
+function woodTexels(l, image, form = l.form) {
+  const S = image.width,
+    painted = (rgb) => {
+      const data = Uint8Array.from(image.data).fill(0, S * S * 4);
+      if (rgb !== undefined) for (let i = 0; i < S * S * 4; i += 4) data[i] = data[i + 1] = data[i + 2] = rgb;
+      return { width: S, height: image.height, data };
+    },
+    bake = (rgb) =>
+      generateBroadleafImposter({ trunk: l.trunk[0], canopy: l.canopy[0], form, atlas: painted(rgb), stem: l.trunk[2] })
+        .image.data,
+    [own, black, white] = [bake(), bake(0), bake(255)],
+    colours = new Map();
+  for (let q = S * S * 4; q < own.length; q += 4) {
+    if (!own[q + 3]) continue;
+    let wood = true;
+    for (let k = 0; k < 3; k++) if (black[q + k] !== own[q + k] || white[q + k] !== own[q + k]) wood = false;
+    if (!wood) continue;
+    const key = `${own[q]},${own[q + 1]},${own[q + 2]}`;
+    colours.set(key, (colours.get(key) ?? 0) + 1);
   }
+  return { image: own, colours };
+}
+const barkKey = (species) => BROADLEAF_SPECIES[species].bark.map(srgb).join(',');
+
+test('guard: the far boards bake their wood in the species own bark, never another species bark', () => {
+  // The defect class: the boards baking their limbs from a bark other than the species' own, as the alder's boards did
+  // from the view's default (the oak's) until 2026-11-29. Through the 45 degree bar it showed only by luminance, which
+  // soft boards weigh by each limb's share of its texel: the oak's bark in the alder's boards read 4.14 of 5.68, 5.28 of
+  // 5.33 and 4.85 of 5.21 (seeds 1 to 3), inside the bar. So the wood texels are checked against the bark itself: every
+  // one must hold the species' own bark in 8-bit sRGB (black alder 80,69,63; english oak 85,77,69), whatever share of
+  // the texel the limb covers. Measured 2026-11-29: alder seed 1 7,503 wood texels, oak seed 1 5,300, every one exact.
+  for (const [species, seed] of CASES) {
+    const l = broadleafLevels(species, { seed }),
+      image = l.textures.baseColor,
+      { image: baked, colours } = woodTexels(l, image),
+      own = barkKey(species),
+      other = barkKey(species === 'black-alder' ? 'english-oak' : 'black-alder'),
+      wood = [...colours.values()].reduce((a, b) => a + b, 0);
+    assert.notEqual(own, other);
+    assert.deepEqual(baked, image.data, `${species} seed ${seed}: the far ring is not the bake of its own leaf atlas`);
+    assert.ok(wood >= 1000, `${species} seed ${seed}: ${wood} wood texels`);
+    assert.deepEqual([...colours.keys()], [own], `${species} seed ${seed}: wood texels ${[...colours]}, bark ${own}`);
+  }
+  // The defect itself: the alder's boards baked as the oak's. Every wood texel then holds the oak's bark, none the
+  // alder's, so the check above fails it however little of each texel the limbs cover.
+  const l = broadleafLevels('black-alder', { seed: 1 }),
+    { colours } = woodTexels(l, l.textures.baseColor, { ...l.form, species: 'english-oak' });
+  assert.deepEqual([...colours.keys()], [barkKey('english-oak')]);
 });
 
 test('the far ring is 16 clusters of three boards in the lower half of the image, the stem its wood', () => {
