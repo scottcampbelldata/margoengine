@@ -1176,8 +1176,15 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   633, meadow 328 to 462, climb 148 to 223, trees 113 to 123, edge 59 to 60, treeline 24 to 22): lit and shaded grass
   blades and sprays, with no shadow-map stair steps at 2x. Tests: `packages/shadows/test/sun-light-size.test.js`,
   `packages/inspector/test/packages.test.js`.
-- **Left (lane A, the film's files):** take out `lightSize: 0.48` in `above-the-treeline.js` and the hand-set 0.2 in
-  `film.js`, so the films take the sun's penumbra. The entry closes when the treeline stills are judged with them gone.
+- **Film (lane A, 2026-11-29):** `above-the-treeline.js` no longer hand-sets `lightSize: 0.48`; it passes the shadows
+  package's `SUN_LIGHT_SIZE`, since leaving the key out would give it `film.js`'s 0.2, not the package default. Judged
+  on the ten treeline stills (RTX A6000), 0.48 to the sun's penumbra: meadow mean luma 73.3 to 74.8, local contrast
+  11.46 to 13.00, speckle 328 to 462 ppm, crush 0.02 to 0.24 percent; shallow 71.2 to 75.9, 12.90 to 15.10, 523 to
+  633, 0.07 to 0.56; climb 76.3 to 76.1, 10.51 to 11.74, 148 to 222, 0.00 to 0.01; opening 74.2 to 81.3, 10.12 to
+  12.30; trees, edge, treeline, alpine, summit and credit change by under 5 percent. By eye the firs throw tree-shaped
+  shadows on the meadow, shallow and climb slopes and the sunlit grass is brighter; weak spots are the speckle rise in
+  the near grass and the deeper crush on shallow.
+- **Left:** the hand-set 0.2 in `film.js` (held for Scott's ruling). The entry closes when it is settled.
 
 ### Fixed 2026-11-29: the biomes shadows check counted sky pixels as ground (KB-BIOMES-SHADOWSLIT1, biomes test)
 

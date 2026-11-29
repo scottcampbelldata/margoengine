@@ -10,6 +10,7 @@ import { FORB_COLORS, forb } from '@margoengine/procedural/forbs';
 import { libraryParts } from '@margoengine/scenes/library';
 import { Scatter } from '@margoengine/scatter';
 import { GrassScatter } from '@margoengine/scatter/grass';
+import { SUN_LIGHT_SIZE } from '@margoengine/shadows';
 import { Sky, sunlight } from '@margoengine/sky';
 import { VolumetricClouds } from '@margoengine/sky/volumetric-clouds';
 import { TerrainHeightmap } from '@margoengine/terrain';
@@ -125,7 +126,9 @@ export const ridgeLook = {
   contrast: 1.05,
   environment: 0.43,
   bloom: 0.11,
-  shadows: { distance: 270, resolution: 2048, normalBias: 0.059, lightSize: 0.48 },
+  // The sun's own penumbra (the shadows package's default, from the sky package's sun disc), set here because film.js
+  // gives every film without one a lightSize of 0.2 (KB-TREELINE-TREESEP1).
+  shadows: { distance: 270, resolution: 2048, normalBias: 0.059, lightSize: SUN_LIGHT_SIZE },
 };
 
 function boundaryBiomes() {
