@@ -54,6 +54,7 @@ export {
 export type {
   BreakableCell,
   BreakableFracturePattern,
+  BreakableFractureWork,
   BreakableMassProperties,
   BreakableMaterialGroup,
   BreakablePolyhedron,

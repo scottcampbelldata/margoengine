@@ -108,12 +108,29 @@ export interface CellAdjacency {
 /** Pattern used when generating Voronoi fracture sites inside a body's bounds. */
 export type BreakableFracturePattern = 'uniform' | 'brick' | 'radial';
 
+/**
+ * Work counts of one Voronoi fracture, the same for the same body and sites on every machine. The clip of a cell
+ * against a bisector plane is the fracture's inner loop, and each clip visits every vertex of the cell it is given.
+ */
+export interface BreakableFractureWork {
+  /** Bisector planes a cell was tested against (calls of the clip). */
+  readonly clips: number;
+  /** Clips that cut the cell: the rest left it whole, on one pass over its vertices. */
+  readonly cuts: number;
+  /** Vertices the clips visited: the sum, over every clip, of the vertices of the cell it was given. */
+  readonly vertices: number;
+  /** Bisector planes never tested, since no site that far away can reach the cell (of sites * (sites - 1) in all). */
+  readonly skipped: number;
+}
+
 /** Result of Voronoi-fracturing a closed convex polyhedron. */
 export interface VoronoiFractureResult {
   /** Surviving convex fracture cells with positive volume. */
   readonly cells: readonly BreakableCell[];
   /** Deduplicated adjacent cell bonds with exact shared cut-face area and centroid. */
   readonly adjacencies: readonly CellAdjacency[];
+  /** What the fracture cost, as counts (summed over the parts of a decomposed body). */
+  readonly work: BreakableFractureWork;
 }
 
 type MutableVec3 = [number, number, number];
@@ -1182,6 +1199,10 @@ export function voronoiFracturePolyhedron(
 
   const totalProps = computePolyhedronMassProperties(poly, density);
   const minCellVolume = totalProps.volume * 1e-6;
+  let clips = 0,
+    cuts = 0,
+    clipVertices = 0,
+    skipped = 0;
 
   // Clip polyhedron for each site against every other site's bisector, nearest-first for fast culling.
   const siteToCellIndex = new Int32Array(sites.length).fill(-1);
@@ -1209,10 +1230,13 @@ export function voronoiFracturePolyhedron(
     let cellPoly: BreakablePolyhedron | null = poly;
     let maxRadiusSq = Infinity;
 
-    for (let k = 0; k < others.length && cellPoly !== null; k++) {
-      const { j, d2 } = others[k]!;
+    let tested = 0;
+    for (; tested < others.length && cellPoly !== null; tested++) {
+      const { j, d2 } = others[tested]!;
       // Early cull: if the bisector lies farther from si than the farthest surviving vertex, no further site can cut.
       if (d2 > 4 * maxRadiusSq * 1.0001) break;
+      clips++;
+      clipVertices += cellPoly.vertices.length;
 
       const sj = sites[j]!;
       const dx = sj[0] - si[0];
@@ -1227,6 +1251,7 @@ export function voronoiFracturePolyhedron(
 
       const clipped = clipPolyhedronHalfSpace(cellPoly, normal, offset, j);
       if (clipped !== cellPoly) {
+        cuts++;
         cellPoly = clipped;
         if (cellPoly !== null) {
           let r2 = 0;
@@ -1243,6 +1268,7 @@ export function voronoiFracturePolyhedron(
       }
     }
 
+    skipped += sites.length - 1 - tested;
     if (cellPoly === null) continue;
     const props = computePolyhedronMassProperties(cellPoly, density);
     if (!(props.volume > minCellVolume) || isSliver(cellPoly, props.centroid)) continue;
@@ -1348,6 +1374,7 @@ export function voronoiFracturePolyhedron(
   return {
     cells,
     adjacencies: [...adjacencyMap.values()],
+    work: { clips, cuts, vertices: clipVertices, skipped },
   };
 }
 
@@ -1503,10 +1530,15 @@ export function voronoiFractureParts(
   if (parts.length === 1) return voronoiFracturePolyhedron(parts[0]!, sites, density, uvScale);
   const cells: BreakableCell[] = [],
     adjacencies: CellAdjacency[] = [],
-    owner: number[] = [];
+    owner: number[] = [],
+    work = { clips: 0, cuts: 0, vertices: 0, skipped: 0 };
   for (let p = 0; p < parts.length; p++) {
     const result = voronoiFracturePolyhedron(parts[p]!, sites, density, uvScale),
       base = cells.length;
+    work.clips += result.work.clips;
+    work.cuts += result.work.cuts;
+    work.vertices += result.work.vertices;
+    work.skipped += result.work.skipped;
     for (const cell of result.cells) {
       cells.push({
         ...cell,
@@ -1565,7 +1597,7 @@ export function voronoiFractureParts(
       });
     }
   }
-  return { cells, adjacencies };
+  return { cells, adjacencies, work };
 }
 
 /**

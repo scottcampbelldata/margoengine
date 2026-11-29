@@ -885,3 +885,33 @@ test('a snapshot before a runtime split puts the bond graph back, and one after 
   breakable.dispose();
   physics.dispose();
 });
+
+// BREAK-01 point 6: what a fracture costs, as counts that are the same on every machine. The clip of a cell against a
+// bisector plane is the inner loop; `vertices` is its unit of work and `skipped` what the radius cull saves.
+test('a fracture reports its work counts, pinned at 12, 64 and 256 cells', () => {
+  const WORK = {
+    uniform: [
+      [12, 127, 80, 1360, 5],
+      [64, 1151, 635, 16902, 2881],
+      [256, 5963, 3069, 96632, 59317],
+    ],
+    radial: [
+      [12, 132, 70, 1438, 0],
+      [64, 3899, 635, 65264, 133],
+      [256, 38264, 3336, 877314, 27016],
+    ],
+    brick: [
+      [12, 132, 64, 1349, 0],
+      [64, 3929, 602, 61648, 103],
+      [256, 43259, 3215, 955277, 22021],
+    ],
+  };
+  for (const [pattern, rows] of Object.entries(WORK))
+    for (const [cellCount, clips, cuts, vertices, skipped] of rows) {
+      const { cells, work } = voronoiFractureBox([1, 1, 1], { cellCount, seed: 3, pattern, density: 1000 });
+      assert.equal(cells.length, cellCount);
+      assert.deepEqual(work, { clips, cuts, vertices, skipped }, `${pattern}, ${cellCount} cells`);
+      // Every bisector plane of every cell is either tested or skipped.
+      assert.equal(work.clips + work.skipped, cellCount * (cellCount - 1));
+    }
+});

@@ -436,41 +436,13 @@ function cellsCollider(
 ): ColliderOptions {
   // Every cell is a hull the kernel builds: voronoiFracturePolyhedron keeps only cells whose hull it has built.
   const common = { ...settings, contactForceEvents: true };
-  if (cells.length === 1) return { shape: 'convexHull', points: colliderPoints(cells[0]!.hullPoints), ...common };
+  if (cells.length === 1) return { shape: 'convexHull', points: cells[0]!.hullPoints, ...common };
   const parts: CompoundPart[] = cells.map((c) => ({
     shape: 'convexHull',
-    points: colliderPoints(c.hullPoints),
+    points: c.hullPoints,
     offset: [c.centroid[0] - centroid[0], c.centroid[1] - centroid[1], c.centroid[2] - centroid[2]],
   }));
   return { shape: 'compound', parts, ...common };
-}
-
-/**
- * A cell's corners for its collider, with corners closer than a thousandth of the cell's span welded. A Voronoi cell can
- * carry a face a few millionths of its size across; the kernel works in 32-bit floats, where such a face has no
- * reliable normal (rounding of 6e-8 of the span over an edge of 1e-5 of it tilts the plane by more than the kernel's
- * flatness of 1e-4), and it refused the hull as not convex. The drawn mesh and the mass keep every corner.
- */
-function colliderPoints(points: Float32Array): Float32Array {
-  let span = 0;
-  for (let axis = 0; axis < 3; axis++) {
-    let low = Infinity;
-    let high = -Infinity;
-    for (let i = axis; i < points.length; i += 3) {
-      if (points[i]! < low) low = points[i]!;
-      if (points[i]! > high) high = points[i]!;
-    }
-    span = Math.hypot(span, high - low);
-  }
-  const weld = 1e-3 * span;
-  const kept: number[] = [];
-  for (let i = 0; i < points.length; i += 3) {
-    let near = false;
-    for (let k = 0; k < kept.length && !near; k += 3)
-      near = Math.hypot(points[i]! - kept[k]!, points[i + 1]! - kept[k + 1]!, points[i + 2]! - kept[k + 2]!) < weld;
-    if (!near) kept.push(points[i]!, points[i + 1]!, points[i + 2]!);
-  }
-  return kept.length === points.length || kept.length < 12 ? points : Float32Array.from(kept);
 }
 
 function checkVec3(value: unknown, label: string): asserts value is Vec3 {
@@ -705,15 +677,6 @@ export class BreakableBody {
     this.fractureModel = this.criterion === 'energy' ? resolveFracture(options.fracture ?? 'granulite') : null;
     for (let i = 0; i < this.baseParts.length; i++)
       this._baseVolume += computePolyhedronMassProperties(this.baseParts[i]!, 1).volume;
-    // The rigid kernel throws a touching pile of light bodies apart (KB-PHYS-LIGHTPILE1): at rest under about 0.1 g
-    // each, and under about 0.4 g once the pile moves, as the pieces of a pushed body do. The pieces keep their true
-    // mass, so a body whose pieces would be that light is refused here, not at the break.
-    const pieces = this.fractureModel && this.fractureMode === 'impact' ? 256 : this.cellCount;
-    const pieceMass = (this._baseVolume * this.density) / pieces;
-    if (!(pieceMass >= 5e-4))
-      throw breakableInput(
-        `A breakable body's pieces must average 0.5 g or more (got ${pieceMass} kg: ${this._baseVolume} m³ at ${this.density} kg/m³ in ${pieces} pieces); set the real density (the default is 1 kg/m³), or use fewer cells or a larger body`,
-      );
 
     this.initializeIntact();
   }

@@ -201,6 +201,13 @@ export type BreakableFractureMode = 'prefractured' | 'impact';
 
 export type BreakableFracturePattern = 'uniform' | 'brick' | 'radial';
 
+export interface BreakableFractureWork {
+    readonly clips: number;
+    readonly cuts: number;
+    readonly vertices: number;
+    readonly skipped: number;
+}
+
 export interface BreakableFragment {
     readonly id: number;
     readonly parent: BreakableBody;
@@ -388,6 +395,7 @@ export interface TimedBreakOptions {
 export interface VoronoiFractureResult {
     readonly cells: readonly BreakableCell[];
     readonly adjacencies: readonly CellAdjacency[];
+    readonly work: BreakableFractureWork;
 }
 
 export function breakageProbability(material: FractureMaterial | FractureMaterialName, size: number, specificEnergy: number): number;

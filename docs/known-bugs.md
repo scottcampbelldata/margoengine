@@ -81,8 +81,8 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   before comes out the same, corner for corner. A corner goes only for a face under 1e-3 of the size wide; a wider
   face fails only when the hull lies far from its points' origin, which is refused with the fix (centre the points and
   use the collider offset). The breakable entry's own weld of cell corners (`colliderPoints`,
-  `src/breakable/breakable.ts`, 6c8b3554ea) is no longer needed for this, and is the breakable lane's to remove: with it
-  switched off, the three 256-cell breaks of its test pass.
+  `src/breakable/breakable.ts`, 6c8b3554ea) was removed on 2026-11-29: without it the
+  breakable tests pass, the three 256-cell breaks among them.
 - **Regression:** `packages/physics/tests/next-hull.test.js`, "corners a few hundred-thousandths of the hull apart make
   no face the kernel cannot hold" (the cell, and 1,500 seeded clouds with close companions, of which the kernel refused
   some as not flat and some as not convex) and "a hull too far from its origin for 32-bit floats to hold its faces is

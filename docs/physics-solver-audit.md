@@ -4205,17 +4205,18 @@ The P9 checklist of docs/physics-parity-bar.md is met (b63a217ba). Against the e
    explosives' change, written in the Mac handoff). BREAK-04/05 (ballistics, another lane) builds against the
    impacts field. Nothing is published for SOUND-04 or dust beyond the fragments field; their readers are their
    builders' to add.
-5. **Robustness: met over the documented range (2026-11-29).** `tests/breakable-extremes.test.js` sweeps both tiers
+5. **Robustness: met (2026-11-29).** `tests/breakable-extremes.test.js` sweeps both tiers
    over a 3 cm chip, 5 mm panes and blocks to 100 m, 1 to 20,000 kg/m³ and 1e-6 to 1e12 J/kg (1,400 km/s): finite
    pieces of the body's own mass, nothing moving without momentum given, no kinetic energy, spin included, past what
-   a hit brought. Outside the range (a side under 1 mm or over 100 m, pieces averaging under 0.5 g) `add` refuses
+   a hit brought. Outside the range (a side under 1 mm or over 100 m) `add` refuses
    with a coded error naming the fix. The sweep found and fixed four faults: a 10 mg floor on a piece's mass (a light
    body's pieces up to 40,000 times too heavy), a 1e-6 kg m² floor on every moment, floors in cubic metres that
    dropped the cells of a small body, and a push shared among the pieces by distance alone (KB-BREAK-HYPERSPEED1: a
-   0.5 m pane's pieces left with 1.23 times the energy at every speed; shared by mass now, 0.5625 of it). One thing
-   stays open in docs/known-bugs.md, the rigid lane's: the kernel throws a touching pile of light bodies apart
-   (KB-PHYS-LIGHTPILE1), under 0.1 g at rest and under about 0.4 g moving, which is the reason for the 0.5 g rule
-   and was the rest of the gigajoule pane's gain.
+   0.5 m pane's pieces left with 1.23 times the energy at every speed; shared by mass now, 0.5625 of it). The 0.5 g
+   floor on a piece is gone: it stood for the kernel's fault with light piles (KB-PHYS-LIGHTPILE1, fixed at
+   04f101648f), and with it lifted the sweep runs every body down to pieces of 2 mg; the 1 g pane at 14 km/s keeps
+   0.5625 of the energy given (0.98 before the kernel fix). The weld of a cell's close corners went with
+   KB-HULL-MICROFACE1 (af5c738ae1).
 6. **Scale: open.** The Voronoi clip and mass properties are TypeScript, with no recorded work counts. The counts come
    first; a Rust port only if they show the clip is hot.
 7. **Direction: met (2026-11-29).** Seed, sites, pattern, `prefracture(point)`, `applyImpact`, `applyExplosion`,
