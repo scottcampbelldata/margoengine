@@ -4484,6 +4484,35 @@ Only pass 22's three items and what their fix changed were checked. The list is 
 **To do before it can be VERIFIED:**
 1. **The echo's held-out miss on the 75% lab set.** Bring the predicted second peak inside that set's measured range, for example with an echo strength that depends on the Mach stem's height at the wall rather than one share for all sets. Or show from Gabriel et al.'s data that the 75% set's narrow range is inconsistent with the 100% and field sets. Or put it to the lane manager for a ruling.
 
+## Pass 26, 2026-11-29 (`main` at d9c3e45f0)
+
+### FIRE-03 integral plume and thermal, first check (`@margoengine/physics/plume`, `PlumeSolver` and `thermalRise`, commits 567c64a9b and d9c3e45f0), owner Claude: REOPENED on two items
+
+This is a complete sweep at the row's first landing: the catalog row, the eight points, every validation test's bound and independence, the `docs/limits.md` entry, the sources and notices, and the neighbours on `main` the Fauld film uses. The list is complete.
+
+**Checked.** `tests/plume.test.js`, `tests/coupling/plume.test.js` and `tests/coupling/explosive-hot-gas.test.js`: 9 tests, 9 pass (on the physics package built from d9c3e45f0).
+
+What holds:
+- it reads FIRE-05's `hotGasField`;
+- it steps on its own 1/64 s clock, the same at 24, 30 and 60 frames a second, and a snapshot replays it to the same bits;
+- every refusal is coded, and work counts are kept;
+- the wind is a vector or a function of height;
+- Church (1969, Sandia SC-RR-68-903) is in `THIRD-PARTY-NOTICES.md`.
+
+**Validation.**
+- **Church's two-minute cloud tops, nothing fitted:** the 23 Nevada TNT shots, with FIRE-05's heat, each shot's measured stability and each site's own air, give a geometric standard deviation of 1.21 on the 22 shots Church fitted (his law: 1.23) and 1.31 on all 23 (his: 1.39). That is at least as accurate as the best published model.
+- **The first minute:** with each site's own air, the tops run 4% over to even.
+- **The strong inversion (P3):** overspread at 191 m against 76, but still nearer than Church's law (261).
+- **Late growth:** one turbulent dissipation rate is calibrated on the 13 June shots and held out on the ten others.
+
+**Judged beyond the bar.** One top-hat Morton, Taylor and Turner thermal, with no resolved vortex ring, stem or umbrella, is the published integral model's own method, and the renderer's `BlastCloud` draws the look.
+
+**Fails points** 2 and 4.
+
+**To do before it can be VERIFIED:**
+1. **The late tops miss the measurement on held-out shots.** At 3 and 5 minutes the held-out tops miss by a geometric 1.34 (mean 4% low), past Church's own 15 to 20% reading, and `docs/limits.md` records it as "a measured miss". Bring it inside the reading's scatter. Or show that the best published predictive model of the late puff's growth does no better on the same held-out shots, and record it as at the state of the art; Kansa's per-experiment eddy coefficients are fits, not predictions. Or put it to the lane manager for a ruling.
+2. **The dust does not rise with the cloud.** The commit publishes `'<id>:thermals'` for "the dust a cloud carries", but ATMO-06's airborne particles read nothing from it. Both are on `main`, and the Fauld film uses crater dust (FIRE-05's `dust` into ATMO-06), so the dust stays where it was released while the cloud rises. Let ATMO-06's particles inside a thermal take its rise and entrainment flow, with a coupling test that accounts for the dust's mass and holds frame-rate independence.
+
 ## Catalog gaps found
 
 - **Soft bodies cut or torn into separate bodies.** SOFT-06 (landed in `a82ff99eb`) does not cover this. What exists:
