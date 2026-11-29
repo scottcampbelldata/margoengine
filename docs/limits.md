@@ -13515,3 +13515,9 @@ holds, is not modelled and would keep more of that contrast (Smolander and Stenb
   slope is 2.2, 3.8, 5.5, 6.9 and 7.6 (8-bit codes) at 128, 256, 512, 1024 and 2048.
 - `eyeRegion` is one eye about a ball at the origin, with the skin of its own socket out to about 30 mm; it is not yet
   joined to a whole head, so a face shows two regions as separate meshes.
+- `skin({micro})`'s facial primary lines are 9 micrometres deep, below the 20 to 100 the literature gives for skin in
+  general: at 30 the face read as cracked leather on frames. The pore density of `poreMap` is a smooth profile from the
+  lid out to the cheek, not a per-person measurement.
+- The engine's directional light is a point source, so under a small key the relief breaks its mirror highlight on
+  near-flat skin into separate points rather than a soft sheen; a portrait key belongs in the environment's softboxes
+  (as `examples/human-eye.ts` does).

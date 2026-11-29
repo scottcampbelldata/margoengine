@@ -275,13 +275,15 @@ margin, upper and lower lashes in clumps (tapered 3-sided tubes that curl away f
 brow skin. `pose({blink, gaze, yaw, lag, flex})` moves them all: the upper lid follows the eye's elevation and drops in
 a blink, the lower lid rises a little, the lashes ride the margin and bend by `flex`, and the brow hairs stay on the
 skin. `lid`, `lowerLid`, `lidHeight` and `lowerLidHeight` are what `eye()` takes for its lid shadow, so the eye's
-shading follows the same lids. `eyeRegionSkinMaps()` bakes the sheet's colour, normal, roughness and thickness maps
-(pores, lid and lower-lid lines, crow's feet, crease, freckles, the wet margin and the lash line), in millimetres on the
-rest face, so the detail stays put on the skin while it moves. `eyeballGeometry()` is a sphere whose UVs suit
+shading follows the same lids. `eyeRegionSkinMaps()` bakes the sheet's colour, normal, roughness, thickness and pore maps
+(lid and lower-lid lines, crow's feet, crease, blotches of blood and pigment 2 to 5 mm across, freckles and small
+melanin specks, the wet margin and the lash line; roughness at the measured 0.25 round the eyes rising to 0.3 on the
+brow and 0.325 on the cheek after Ghosh et al. 2008; pore density almost none on the lids and full toward the cheek and
+brow, for `skin({micro, poreMap})`), in millimetres on the rest face, so the detail stays put on the skin while it moves. `eyeballGeometry()` is a sphere whose UVs suit
 `scleraTexture` from `@margoengine/materials/iris`. Shapes follow measured adult eyes: a fissure 9 to 10 mm high and
 28 to 30 mm wide, the outer corner 1 to 2 mm above the inner (Putterman 2012; Farkas 1994), a lid margin strip and crease
 as captured by Bermano et al. 2015, the upper lid following the gaze (Becker and Fuchs 1988), and 90 to 160 upper lashes
-in clumps, the lower ones fewer and shorter (Thibaut et al. 2010; Na et al. 2006).
+in clumps, the lower ones fewer, 6 to 8 mm long in the middle and unevenly spaced (Thibaut et al. 2010; Na et al. 2006).
 
 ```ts
 import {eyeRegion, eyeRegionSkinMaps, eyeballGeometry} from 'margoengine/humans/eye-region';
@@ -289,7 +291,7 @@ const region = eyeRegion({side: 'left', radius: 0.012});
 region.pose({blink: 0.4, gaze: 0.1}); // positions change in place: call mesh.setGeometry on the meshes
 const maps = eyeRegionSkinMaps({resolution: 256});
 const ball = eyeballGeometry(0.012);
-console.log(region.lidHeight > region.lowerLidHeight, maps.normalMap.source.width, ball.positions.length > 0); // true 256 true
+console.log(region.lidHeight > region.lowerLidHeight, maps.poreMap.source.width, ball.positions.length > 0); // true 256 true
 ```
 
 | Option | Meaning |
@@ -309,8 +311,8 @@ console.log(region.lidHeight > region.lowerLidHeight, maps.normalMap.source.widt
 | `lag` | How far the upper lid trails a fast vertical saccade, -0.25 to 0.25 |
 | `flex` | How far the lashes bend, -0.25 to 0.25, for a spring that follows the lid |
 
-The skin sheet also carries `uvs1`, its rest positions, for `skin({micro, microSpace: 'uv1'})`: the GPU pores then stay
-on the skin through a blink. `examples/human-eye.html` puts it together: the region, `skin({micro})`, `irisTexture`, `scleraTexture` and `eye()`
+The skin sheet also carries `uvs1`, its rest positions, for `skin({micro, microSpace: 'uv1', poreMap: maps.poreMap})`:
+the GPU pores then stay on the skin through a blink, and the lids stay nearly free of them. `examples/human-eye.html` puts it together: the region, `skin({micro})`, `irisTexture`, `scleraTexture` and `eye()`
 with live saccades, blinks and pupil hippus.
 
 ## Anatomy by default

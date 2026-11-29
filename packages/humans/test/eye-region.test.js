@@ -87,7 +87,8 @@ test('eyeRegionSkinMaps keeps its relief at any resolution and puts the wet marg
   const slope = (n, maps) => {
     const d = maps.normalMap.source.data;
     let s = 0;
-    for (let y = Math.floor(n * 0.5); y < Math.floor(n * 0.8); y++) for (let x = 0; x < n; x++) s += Math.abs(d[(y * n + x) * 4] - 127.5);
+    for (let y = Math.floor(n * 0.5); y < Math.floor(n * 0.8); y++)
+      for (let x = 0; x < n; x++) s += Math.abs(d[(y * n + x) * 4] - 127.5);
     return s / (n * Math.floor(n * 0.3));
   };
   // From 512 up the relief is band-limited to a 512 texel's footprint, so a finer map draws the same relief: unfiltered,
@@ -96,7 +97,10 @@ test('eyeRegionSkinMaps keeps its relief at any resolution and puts the wet marg
     b = eyeRegionSkinMaps({ resolution: 512 }),
     c = eyeRegionSkinMaps({ resolution: 1024 }),
     d = eyeRegionSkinMaps({ resolution: 2048 });
-  for (const [n, maps] of [[1024, c], [2048, d]]) {
+  for (const [n, maps] of [
+    [1024, c],
+    [2048, d],
+  ]) {
     const ratio = slope(n, maps) / slope(512, b);
     assert.ok(ratio > 0.85 && ratio < 1.15, `slope ratio ${n} to 512: ${ratio}`);
   }
@@ -127,7 +131,7 @@ test("the skin's second UVs hold the resting face, unchanged by a pose, and matc
   const g = eyeballGeometry(1, 32, 16);
   for (let k = 33 * 2; k < 33 * 15; k += 7) {
     const [x, y, z] = g.positions.subarray(k * 3, k * 3 + 3),
-      u = ((Math.atan2(y, x) / (2 * Math.PI)) % 1 + 1) % 1,
+      u = (((Math.atan2(y, x) / (2 * Math.PI)) % 1) + 1) % 1,
       du = Math.abs(u - g.uvs[k * 2]);
     assert.ok(Math.min(du, 1 - du) < 1e-6 && Math.abs(Math.acos(z) / Math.PI - g.uvs[k * 2 + 1]) < 1e-6, `vertex ${k}`);
   }
@@ -143,4 +147,36 @@ test('the baked skin relief is creases only: no plaster of soft pore and grain b
   for (let y = Math.floor(n * 0.5); y < Math.floor(n * 0.8); y++)
     for (let x = 0; x < n; x++) (s += Math.abs(d[(y * n + x) * 4] - 127.5)), c++;
   assert.ok(s / c < 10, `mean slope ${s / c} codes`);
+});
+
+test('poreMap leaves the lids nearly free of pores and gives the cheek most, so pores are not punched evenly everywhere', () => {
+  // skin({micro}) drew the same pores at full density over the whole sheet, lids included: they read as identical dark
+  // pinholes. Lid skin is the body's thinnest and shows almost none; the cheek carries most.
+  const n = 256,
+    maps = eyeRegionSkinMaps({ resolution: n }),
+    p = maps.poreMap.source.data,
+    at = (v, u) => p[(Math.floor(v * n) * n + Math.round(u * n)) * 4] / 255;
+  for (const u of [0.25, 0.75]) {
+    assert.ok(at(0.28, u) < 0.15, `lid density ${at(0.28, u)}`);
+    assert.ok(at(0.75, u) > 0.55, `cheek and brow density ${at(0.75, u)}`);
+  }
+  assert.equal(at(0.1, 0.5), 0, 'none on the wet margin');
+  assert.equal(maps.poreMap.source.width, n);
+});
+
+test('lower lashes are 6 to 8 long in the middle, as measured, not short ticks', () => {
+  // Thibaut et al. 2010: lower lashes 6 to 8 mm. At 1.4 to 3.5 they drew as evenly spaced black ticks.
+  const r = eyeRegion(),
+    L = r.lashes.positions,
+    per = 8 * 3 * 3,
+    lengths = [];
+  for (let h = 142; h < 142 + 64; h++) {
+    const o = h * per,
+      root = [0, 1, 2].map((c) => (L[o + c] + L[o + 3 + c] + L[o + 6 + c]) / 3),
+      tip = [0, 1, 2].map((c) => (L[o + per - 9 + c] + L[o + per - 6 + c] + L[o + per - 3 + c]) / 3);
+    lengths.push(Math.hypot(root[0] - tip[0], root[1] - tip[1], root[2] - tip[2]) * 1000);
+  }
+  lengths.sort((a, b) => a - b);
+  assert.ok(lengths[32] > 4.8, `median ${lengths[32]} mm`);
+  assert.ok(lengths[60] > 6 && lengths[63] < 8.5, `longest ${lengths[60]} to ${lengths[63]} mm`);
 });

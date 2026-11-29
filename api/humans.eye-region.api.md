@@ -62,6 +62,7 @@ export interface EyeRegionSkinMaps {
     normalMap: Texture;
     roughnessMap: Texture;
     thicknessMap: Texture;
+    poreMap: Texture;
     dispose(): void;
 }
 

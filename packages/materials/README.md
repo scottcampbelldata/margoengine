@@ -1268,16 +1268,22 @@ const forehead = new PbrMaterial({color: [...skinColor(), 1], roughness: skinRou
 ```
 
 Micro-relief for close-ups: `micro` draws the skin's dermal relief in the shader, where no texture is fine enough at a
-few centimetres, in real millimetres: pores as round dimples 0.62 mm apart, 0.09 to 0.18 mm across and half their radius
-deep, finer follicle pits between them, and the epidermis' furrows as two families of shallow lines about 0.4 mm apart
-and 7 micrometres deep. They bend the normal, darken and roughen the crevices a little and take their share of the
-highlight away (cavity), and a thin sebum film (`sebum`) adds a sharp second highlight on the plateaus only, broken into
-patches. Relief finer than a pixel fades into a wider highlight instead of shimmering (Toksvig 2005; Olano and Baker
-2010). There is no noise grain: broad bumps between the pores are what make CG skin read as plaster. The relief is laid
-out in millimetres of world position blended over the three axis planes, so it needs no UVs, or on the rest positions
-in `uvs1` (`microSpace: 'uv1'`). Sizes follow measured facial microgeometry (Graham et al.,
-Eurographics 2013, and the microrelief review PMC4337418, as `skinDetail` does); the sebum lobe is GGX with the F0 of a
-lipid film, 0.036 (refractive index about 1.47), the second specular lobe of Donner and Jensen 2005.
+few centimetres, in real millimetres: follicle openings as round dimples 0.6 mm apart and 0.04 to 0.1 mm across, a few
+enlarged pores 0.12 to 0.24 mm across about 30 to a square centimetre (Flament et al. 2015), finer follicle pits between
+them, and the epidermis' furrows at two sizes: primary lines in three directions about a millimetre apart, the ones the
+eye sees, and shallow secondary lines about 0.4 mm apart between them (primary 20 to 100 micrometres deep and secondary
+5 to 40 in the literature; the face's are the shallowest, 9 and 7 here). They bend the normal, darken and roughen the
+crevices a little and take their share of the highlight away (cavity), and a thin sebum film (`sebum`) adds a sharp
+second highlight on the plateaus only, broken into patches. Each scale fades as a pixel grows past it, pores and
+secondary lines from 0.02 to 0.1 mm a pixel and primary lines from 0.08 to 0.3 mm, and what faded widens both the skin's
+and the sebum's highlight instead of shimmering or flashing single pixels (Toksvig 2005; Olano and Baker 2010). There is
+no noise grain: broad bumps between the pores are what make CG skin read as plaster. `poreMap` says how many pores each
+part of the skin has: the lids' thin skin shows almost none and the cheek, nose and forehead most (Kim et al. 2018);
+without it, pores at the same density everywhere read as pinholes punched in vinyl. The relief is laid out in
+millimetres of world position blended over the three axis planes, so it needs no UVs, or on the rest positions in
+`uvs1` (`microSpace: 'uv1'`). Sizes follow measured facial microgeometry (Graham et al., Eurographics 2013, and the
+microrelief review PMC4337418, as `skinDetail` does); the sebum lobe is GGX with the F0 of a lipid film, 0.036
+(refractive index about 1.47), the second specular lobe of Donner and Jensen 2005.
 
 | Option | Meaning |
 | --- | --- |
@@ -1286,6 +1292,7 @@ lipid film, 0.036 (refractive index about 1.47), the second specular lobe of Don
 | `fuzz` | Vellus hair (peach fuzz), 0 to 1: a Charlie sheen lobe (Estevez and Kulla 2017) that brightens the skin at grazing light and view, the soft halo along a face's outline (default 0) |
 | `fuzzColor` | Linear colour of the fuzz's sheen, three numbers 0 to 1 (default [0.95, 0.86, 0.8], pale unpigmented hair) |
 | `fuzzRoughness` | Roughness of the fuzz's sheen, above 0, at most 1 (default 0.6) |
+| `poreMap` | With `micro`: a texture whose red channel (linear, 0 to 1) is the pore density on the material's UVs, 1 for cheek skin (default none: pores everywhere). `eyeRegionSkinMaps` bakes one |
 | `microSpace` | Where `micro` lays its relief: `'world'` (default), world position blended over the three axis planes, for any mesh; `'uv1'`, the mesh's `uvs1` holding each vertex's rest position in scene units, so the pores stay on deforming skin |
 
 ```ts

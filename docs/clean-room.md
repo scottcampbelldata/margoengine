@@ -22729,6 +22729,20 @@ packages); no engine source or companion code was read.
   Mapping without Precomputed Tangents", ShaderX5, 2006; M. Mikkelsen, "Bump Mapping Unparametrized Surfaces on the
   GPU", JGGGT 15(1), 2010), used unnormalised as the rest coordinates' gradient; triplanar blending by the normal's
   powers (R. Geiss and M. Thompson, "Cascades", GPU Gems 3 chapter 1, 2007).
+- Pores by region and size: Kim et al., "Analysis of the number of enlarged pores
+  according to site, age, and sex", Skin Research and Technology 24, 2018, https://pubmed.ncbi.nlm.nih.gov/29393550/
+  (more on the nose and forehead than the cheek); F. Flament et al., "Facial skin pores: a multiethnic study", Clinical,
+  Cosmetic and Investigational Dermatology 8, 2015, https://pmc.ncbi.nlm.nih.gov/articles/PMC4337418 (openings of 250
+  micrometres at 10 to 90 a square centimetre on the cheek, 200 to 300 follicles a square centimetre in all).
+- Primary and secondary skin lines (20 to 100 and 5 to 40 micrometres deep; only the primary seen by eye): the reviews at
+  https://pmc.ncbi.nlm.nih.gov/articles/PMC9838641 and https://pmc.ncbi.nlm.nih.gov/articles/PMC11202021.
+- Measured facial roughness by region (0.25 about the eyes, 0.3 forehead, 0.325 cheek): A. Ghosh, T. Hawkins, P. Peers,
+  S. Frederiksen and P. Debevec, "Practical Modeling and Acquisition of Layered Facial Reflectance", SIGGRAPH Asia 2008;
+  T. Weyrich et al., "Analysis of Human Faces using a Measurement-Based Skin Reflectance Model", SIGGRAPH 2006.
+- Colour blotches of melanin and hemoglobin: J. Jimenez, T. Scully, N. Barbosa, C. Donner, X. Alvarez, T. Vieira, P.
+  Matts, V. Orvalho, D. Gutierrez and T. Weyrich, "A Practical Appearance Model for Dynamic Facial Color", SIGGRAPH Asia
+  2010.
+- Lower lashes 6 to 8 mm in three to four irregular rows: Thibaut et al. 2010, above.
 
 Margo's own: the sclera drawn by `eye()` in the eye's turned frame with its seam derivatives taken from u or u + 0.5,
 the radial lid sheet (u round the fissure, v outward) with its margin strip, the lid margin as a function

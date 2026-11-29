@@ -75,7 +75,7 @@ try {
       subsurfaceColor: [1, 0.2, 0.1],
       subsurfaceThickness: 1,
       subsurfaceThicknessMap: maps.thicknessMap,
-      features: [skin({ ...physiology, thickness: 0.0024, micro: 1, microSpace: 'uv1', fuzz: 0.5 })],
+      features: [skin({ ...physiology, thickness: 0.0024, micro: 1, microSpace: 'uv1', poreMap: maps.poreMap, fuzz: 0.5 })],
     }),
     caruncle = new PbrMaterial({
       color: [0.42, 0.14, 0.13, 1],

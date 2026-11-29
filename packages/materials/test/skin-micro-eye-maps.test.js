@@ -36,10 +36,16 @@ test('skin micro is off by default and, on, adds the dermal relief after the ski
   assert.ok(micro.includes('s=margoSkinMicro(i,s);'), 'the relief runs on the surface');
   assert.ok(micro.includes('return margoSkinSebum(n,v,l)+(1-fresnel)'), 'the sebum lobe joins the light');
   // 0.064 a unit of strength, in millimetres of slope; metres to millimetres at unitsPerMeter 1.
-  // micro 1 is measured skin: the relief's slopes in millimetres per millimetre, scaled by micro and the footprint fade.
-  assert.ok(micro.includes('s.n=normalize(s.n-slope*(6e-1*fade));'));
+  // micro 1 is measured skin: the relief's slopes in millimetres per millimetre, scaled by micro (each scale has
+  // already faded with the footprint).
+  assert.ok(micro.includes('s.n=normalize(s.n-slope*6e-1);'));
   assert.match(micro, /let w=i\.position\*1e\+?3;/);
-  assert.deepEqual(skin({ micro: 0.6, sebum: 0.3 }).serialization(), { unitsPerMeter: 1, thickness: 0.004, micro: 0.6, sebum: 0.3 });
+  assert.deepEqual(skin({ micro: 0.6, sebum: 0.3 }).serialization(), {
+    unitsPerMeter: 1,
+    thickness: 0.004,
+    micro: 0.6,
+    sebum: 0.3,
+  });
   assert.throws(() => skin({ micro: 2.5 }), RangeError);
   assert.throws(() => skin({ micro: -0.1 }), RangeError);
   assert.throws(() => skin({ sebum: 1.5 }), RangeError);
@@ -147,13 +153,22 @@ test('world micro-relief blends three planes, so no seam shows where the nearest
   for (const plane of ['w.zy', 'w.xz', 'w.xy']) assert.ok(world.includes(`margoMicroPlane(${plane},`), plane);
 });
 
-test("uv1 micro-relief reads the rest position from the second UV set, so a blink does not slide the pores", () => {
+test('uv1 micro-relief reads the rest position from the second UV set, so a blink does not slide the pores', () => {
   const rest = skin({ micro: 0.6, microSpace: 'uv1' }),
     code = rest.shader(source, 2);
-  assert.ok(code.includes('let mm=i.uv.zw*1e+3;') || code.includes('let mm=i.uv.zw*1e3;'), 'millimetres of the rest face');
+  assert.ok(
+    code.includes('let mm=i.uv.zw*1e+3;') || code.includes('let mm=i.uv.zw*1e3;'),
+    'millimetres of the rest face',
+  );
   assert.ok(!code.includes('i.position*1e'), 'the relief does not read the moving position');
   assert.match(code, /let r1=cross\(p2,s\.n\); let r2=cross\(s\.n,p1\);/);
-  assert.deepEqual(rest.serialization(), { unitsPerMeter: 1, thickness: 0.004, micro: 0.6, sebum: 0.36, microSpace: 'uv1' });
+  assert.deepEqual(rest.serialization(), {
+    unitsPerMeter: 1,
+    thickness: 0.004,
+    micro: 0.6,
+    sebum: 0.36,
+    microSpace: 'uv1',
+  });
   assert.throws(() => skin({ micro: 1, microSpace: 'uv' }), TypeError);
 });
 
@@ -175,22 +190,80 @@ test("eye() draws scleraMap in the eye's own turning frame, so the vessels move 
   const bad = declared(mapped).filter((name) => reserved.has(name));
   assert.deepEqual(bad, []);
   const device = { createBuffer: () => ({ destroy() {} }), queue: { writeBuffer() {} } };
-  const bound = eye({ scleraMap: texture, scleraNormalMap: texture }).bindings(device).map((e) => e.binding);
+  const bound = eye({ scleraMap: texture, scleraNormalMap: texture })
+    .bindings(device)
+    .map((e) => e.binding);
   assert.deepEqual(bound.slice(-4), [136, 137, 138, 139]);
   assert.throws(() => eye({ scleraMap: {} }), TypeError);
   assert.throws(() => eye({ scleraNormalScale: 3 }), RangeError);
 });
 
-test('micro-relief is pores as dimples and shallow furrows in real millimetres, faded below a pixel, never noise grain', () => {
+test('micro-relief is pores as dimples and furrows in real millimetres, each scale faded below a pixel, never grain', () => {
   const code = skin({ micro: 1 }).shader(source, 2);
-  // Big pores 0.62 mm apart, 0.045 to 0.09 mm in radius, half their radius deep; follicle pits 0.29 mm apart.
-  assert.ok(code.includes('margoPores(mm,0.62,11.0,0.8,0.045,0.045,0.5)'));
-  assert.ok(code.includes('margoPores(mm,0.29,53.0,0.45,0.018,0.014,0.35)'));
+  // Follicle openings 0.6 mm apart, 0.02 to 0.05 mm in radius; enlarged pores 1.7 mm apart (about 30 a square
+  // centimetre), 0.06 to 0.12 mm; follicle pits 0.29 mm apart; all scaled by the region's pore density.
+  assert.ok(code.includes('margoPores(mm,0.6,11.0,0.75*density,0.02,0.03,0.42*fine)'));
+  assert.ok(code.includes('margoPores(mm,1.7,29.0,0.85*density,0.06,0.06,0.5*fine)'));
+  assert.ok(code.includes('margoPores(mm,0.29,53.0,0.45*density,0.018,0.014,0.3*fine)'));
   assert.ok(code.includes('g+=dd*(2.0*depth*e/r);'), 'the exact slope of a Gaussian dimple');
-  assert.ok(code.includes('return vec2f(-line*0.007,line);'), 'furrows 7 micrometres deep');
+  // Secondary lines 7 micrometres deep and primary lines 9, the ones the eye sees, in three directions.
+  assert.ok(code.includes('return vec2f(-line*0.007-primary*0.009,max(line,primary*0.6));'));
+  assert.ok(code.includes('let pc=dot(mm,vec2f(-0.174,-0.985))/1.1'));
   // The grain of noise bumps that read as plaster is gone.
   assert.ok(!code.includes('mm*18.5') && !code.includes('let grain='), 'no grain');
-  assert.ok(code.includes('let fade=1.0-smoothstep(0.02,0.1,foot);'));
+  // Pores and secondary lines fade from 0.02 to 0.1 mm a pixel; primary lines, a millimetre apart, hold to 0.3 mm.
+  assert.ok(
+    code.includes('margoFadeFine=1.0-smoothstep(0.02,0.1,foot); margoFadeCoarse=1.0-smoothstep(0.08,0.3,foot);'),
+  );
+  assert.ok(code.includes('let primary=max(max(qa,qb),qc)*margoFadeCoarse;'));
+  assert.ok(code.includes('let line=(la*0.9+lb*0.7)*runs*margoFadeFine;'));
+});
+
+test('poreMap sets the pore density on the UVs: no binding without it, 140 and 141 with it, checked', () => {
+  const texture = { bind: () => [{ view: 1 }, { sampler: 1 }] },
+    plain = skin({ micro: 1 }).shader(source, 2),
+    mapped = skin({ micro: 1, poreMap: texture }).shader(source, 2);
+  assert.ok(!plain.includes('margoPoreMap') && plain.includes('margoPoreDensity=1.0;'));
+  assert.ok(mapped.includes('@group(2) @binding(140) var margoPoreMap:texture_2d<f32>;'));
+  assert.ok(mapped.includes('margoPoreDensity=clamp(textureSample(margoPoreMap,margoPoreSampler,i.uv.xy).r,0.0,1.0);'));
+  assert.ok(mapped.includes('let c=margoDermal(mm,margoPoreDensity);'));
+  assert.deepEqual(
+    declared(mapped).filter((name) => reserved.has(name)),
+    [],
+  );
+  globalThis.GPUTextureUsage ??= { TEXTURE_BINDING: 4, COPY_DST: 2, RENDER_ATTACHMENT: 16, COPY_SRC: 1 };
+  const device = {
+    limits: { maxTextureDimension2D: 8192 },
+    features: new Set(),
+    createTexture: () => ({ createView: () => ({}), destroy() {} }),
+    createSampler: () => ({}),
+    queue: { writeTexture() {} },
+  };
+  assert.deepEqual(
+    skin({ micro: 1, poreMap: texture })
+      .bindings(device)
+      .map((e) => e.binding),
+    [130, 131, 140, 141],
+  );
+  assert.deepEqual(
+    skin({ micro: 1 })
+      .bindings(device)
+      .map((e) => e.binding),
+    [130, 131],
+  );
+  assert.throws(() => skin({ micro: 1, poreMap: {} }), TypeError);
+  assert.throws(() => skin({ poreMap: texture }), TypeError, 'pores need micro');
+});
+
+test("the sebum's narrow lobe widens by the relief a pixel cannot draw, so pore rims do not flash single pixels", () => {
+  const code = skin({ micro: 1 }).shader(source, 2);
+  assert.ok(
+    code.includes('margoSebumRough=sqrt(sqrt(sebumAlpha*sebumAlpha*sebumAlpha*sebumAlpha+(1.0-fade)*0.035*1.0));') ||
+      /margoSebumRough=sqrt\(sqrt\(sebumAlpha\*sebumAlpha\*sebumAlpha\*sebumAlpha\+\(1\.0-fade\)\*0\.035\*1[.e+0]*\)\);/.test(
+        code,
+      ),
+    'Toksvig widening on the sebum lobe',
+  );
 });
 
 test('pores and furrows take their share of the highlight (cavity), and plain skin keeps all of it', () => {
@@ -208,7 +281,13 @@ test('fuzz adds a Charlie sheen lobe for vellus hair, off by default', () => {
   // alpha = roughness^2 = 0.25: (2 + 1/alpha) sin^(1/alpha) / 2 pi, Neubelt and Pettineo's visibility.
   assert.match(code, /let charlie=\(2\.0\+1\.0\/2\.5e-1\)\*pow\(sinh2,2e\+0\)\/6\.2831853;/);
   assert.ok(code.includes('*charlie*nl/max(4.0*(nl+nv-nl*nv),0.0001)'));
-  assert.deepEqual(skin({ fuzz: 0.5 }).serialization(), { unitsPerMeter: 1, thickness: 0.004, fuzz: 0.5, fuzzColor: [0.95, 0.86, 0.8], fuzzRoughness: 0.6 });
+  assert.deepEqual(skin({ fuzz: 0.5 }).serialization(), {
+    unitsPerMeter: 1,
+    thickness: 0.004,
+    fuzz: 0.5,
+    fuzzColor: [0.95, 0.86, 0.8],
+    fuzzRoughness: 0.6,
+  });
   assert.throws(() => skin({ fuzz: 2 }), RangeError);
   assert.throws(() => skin({ fuzzRoughness: 0 }), RangeError);
   assert.throws(() => skin({ fuzzColor: [1, 1] }), RangeError);
