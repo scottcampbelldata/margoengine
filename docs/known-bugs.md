@@ -963,6 +963,22 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   only on the BiDi Firefox route). The editor-pass check passed in Firefox with the swap on lane D's build; the other
   fill-using suites are rerun with the KB5076 chunk follow-up.
 
+### Fixed 2026-11-29: a Firefox suite killed at its time limit left Firefox running for the rest of the day (KB-FF-ORPHAN1, scripts; found by KB5076)
+
+- **Repro:** `MARGO_BROWSER=firefox-native`, a suite that opens a page and hangs, under
+  `node scripts/run-with-timeout.mjs --max=0.75`: the run exits 124 and its Firefox (the browser and its content and
+  GPU processes) keeps running with no parent. 13 such Firefoxes were found on the dev PC, the oldest 6 hours old,
+  each holding a WebGPU device while the GPU was at 100 %.
+- **Cause:** on Windows the firefox.exe Playwright starts is Firefox's launcher process, which starts the browser and
+  exits at once. The browser's parent is then gone, so it is in no process tree: run-with-timeout's
+  `taskkill /T` of the suite and Playwright's own kill on exit reach only the launcher's pid. A normal close (over
+  WebDriver BiDi) still ended it, so only killed or crashed suites leaked.
+- **Fix:** scripts/lib/browser.mjs `firefoxLaunchOptions` passes Firefox's `-wait-for-browser` on Windows, which
+  keeps the launcher running as the browser's parent until the browser exits; the tree kill then ends both.
+- **Regression:** tests/browser-selection.test.js "Firefox on Windows keeps its launcher as the browser's parent"
+  (fails before the fix). On the dev PC, with the fix, the hung suite killed at its limit and a suite that closes
+  normally both leave no Firefox process (native Firefox 161.0).
+
 ### Fixed 2026-11-29: the tonemap seek check ran past its 120 s limit on Firefox, whose GPU waits take 100 ms (KB-FF-POLL1, tonemap; found by KB5076)
 
 - **Repro:** native Firefox 161.0, `tonemap/test:gpu:seek`: "tonemap-seek: timed out after 120 s" after the

@@ -559,8 +559,13 @@ export function firefoxLaunchOptions(browser, options = {}, { needs = 'webgpu', 
       ? undefined // Playwright's moz-firefox channel finds the installed Firefox itself
       : firefoxExecutable(launcher, { realpath });
   const childEnv = options.env ?? process.env;
+  // On Windows firefox.exe is a launcher that starts the browser and exits, so the browser had no parent and a kill of
+  // the suite's process tree (run-with-timeout at its limit, Playwright on exit) left it running, holding its GPU
+  // device, for the rest of the day (KB-FF-ORPHAN1). -wait-for-browser keeps the launcher as its parent until it exits.
+  const args = browser.platform === 'win32' ? [...new Set([...(options.args ?? []), '-wait-for-browser'])] : options.args;
   return {
     ...options,
+    ...(args ? { args } : {}),
     ...(needs === 'webgpu' ? { headless: false } : {}),
     firefoxUserPrefs: { ...FIREFOX_WEBGPU_PREFS, ...FIREFOX_WARNING_PREFS, ...options.firefoxUserPrefs },
     ...(executablePath ? { executablePath } : {}),

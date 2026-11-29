@@ -172,6 +172,7 @@ test('a WebGPU step in Firefox launches headed with the WebGPU prefs, by the rea
   assert.deepEqual(options, {
     headless: false,
     timeout: 5,
+    args: ['-wait-for-browser'],
     firefoxUserPrefs: {
       'dom.webgpu.enabled': true,
       'gfx.webgpu.ignore-blocklist': true,
@@ -550,4 +551,19 @@ test('firefox-native drives a shipped Firefox over the moz-firefox channel, and 
   const ownOptions = firefoxLaunchOptions(own, {}, { launcher, realpath: real });
   assert.equal(ownOptions.executablePath, '/Users/u/Packages/App/LocalCache/Local/ff/firefox.exe');
   assert.equal(ownOptions.channel, undefined, 'plain firefox keeps Playwright\'s own protocol');
+});
+
+test("Firefox on Windows keeps its launcher as the browser's parent, so a tree kill ends the browser (regression: KB-FF-ORPHAN1, a timed-out suite left Firefox running)", () => {
+  const { launcher } = fakeFirefox();
+  const same = (path) => path;
+  for (const name of ['firefox', 'firefox-native']) {
+    const windows = pick({ MARGO_BROWSER: name, BROWSER_EXECUTABLE: 'C:/ff/firefox.exe' });
+    assert.deepEqual(firefoxLaunchOptions(windows, {}, { launcher, realpath: same }).args, ['-wait-for-browser']);
+    assert.deepEqual(
+      firefoxLaunchOptions(windows, { args: ['-x', '-wait-for-browser'] }, { launcher, realpath: same }).args,
+      ['-x', '-wait-for-browser'],
+    );
+    const linux = pick({ MARGO_BROWSER: name, BROWSER_EXECUTABLE: '/ff/firefox' }, 'linux');
+    assert.equal(firefoxLaunchOptions(linux, {}, { launcher, realpath: same }).args, undefined);
+  }
 });
