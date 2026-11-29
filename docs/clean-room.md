@@ -21905,6 +21905,12 @@ is a panel edge on the hull, not a fraction of a Cartesian cell.
   stepping and upwind stabilization, with the waterline velocity satisfying the hull and free-surface conditions at
   once.
 
+First attempt at (b), 2026-11-29: Raven's thesis chapter 7 (pages 101 to 106) read for the RAPID iteration: the
+kinematic condition with the dynamic wave height substituted, both linearized in the potential's change on the
+current surface, transfer terms left out (his 7.3 to 7.6); the base velocities recomputed on the moved surface; the
+wave-height change under-relaxed; convergence judged on both residuals (7.7 to 7.10). Its numbers and why it stopped
+are in `docs/physics-solver-audit.md` (SEA-04).
+
 Plan: (a) a steady linear tier from Dawson's linearization with desingularized sources and the upstream shift,
 checked against a sphere's exact double-body potential, the Kelvin transverse wavelength 2πU²/g and the Kajitani
 Wigley profiles held out; (b) Raven's nonlinear iteration with wet and dry re-marking as in SIREN; (c) the near field

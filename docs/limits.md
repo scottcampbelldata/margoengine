@@ -12014,7 +12014,11 @@ fixed Wigley (1983, held out) it gives the stem within 0.031 of the measured g z
 measured crest at 2x/L = -0.95 (0.17 against 0.358 at Froude 0.267, 0.14 against 0.312 at 0.316), nine-station
 RMS 0.12 and 0.11. An independent linear check, Michell's thin ship by a two-dimensional Fourier transform, gives the
 same crest (0.16): the miss is the linear model's, as Raven (1996, section 9.1) reports for linear Neumann-Kelvin and
-Dawson methods. The nonlinear tier (point 1b) is the fix. Also: deep water only; calm water and a straight course;
+Dawson methods. Its wave resistance, the pressure integrated over the still wetted hull, rises with speed as measured but lies above
+Kajitani et al.'s measured pressure resistance (fixed model, which also holds the viscous pressure drag): 1.40, 1.62,
+1.50 and 1.16 times it at Froude 0.25, 0.267, 0.289 and 0.316 (Neumann-Kelvin, `baseFlow: 'uniform'`, gives 0.70
+times at 0.316). The nonlinear tier (point 1b) is the fix; a first attempt did not converge (2026-11-29,
+`docs/physics-solver-audit.md`). Also: deep water only; calm water and a straight course;
 hulls symmetric about the centreplane that close at the stem and stern (no transom, no bulb: a blunt end is
 refused); no sinkage or trim; no viscosity or breaking; constant-strength flat panels, first order in the panel size
 (a sphere's potential flow is 1.5% off at 368 panels); the streamwise difference damps and shortens waves under about

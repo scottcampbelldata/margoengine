@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { doubleBodyFlow, shipWavesError, steadyShipWaves } from '../dist/ship-waves.js';
+import { model, pressureResistance, profile, stations } from './fixtures/kajitani-wigley-1983.js';
 
 const g = 9.80665;
 const wigley = (L) => {
@@ -88,27 +89,45 @@ test('the hull lets no water through: zero normal flow at every panel and a few 
   assert.ok(rms < 0.03 * U, `rms ${rms} m/s`);
 });
 
-test('the Wigley wave profile against Kajitani et al. 1983 (held out): the linear tier\'s bow crest is low, as Raven reports', () => {
-  // University of Tokyo fixed model, L = 2.5 m (Table I, g zeta / U^2 at 2x/L from the stem); no setting came from it.
-  const obs = [
-    [-1.0, 0.246, 0.16], [-0.95, 0.358, 0.312], [-0.9, 0.336, 0.328], [-0.85, 0.224, 0.264], [-0.8, 0.101, 0.192],
-    [-0.75, -0.011, 0.104], [-0.7, -0.09, 0.024], [-0.65, -0.146, -0.032], [-0.6, -0.168, -0.088],
-  ];
-  const hull = wigley(2.5);
-  const scored = [0.267, 0.316].map((Fn, col) => {
-    const U = Fn * Math.sqrt(g * 2.5), unit = (U * U) / g;
+test('the Wigley wave profile and wave resistance against Kajitani et al. 1983 (held out): the misses of the linear tier, as Raven reports', () => {
+  // University of Tokyo fixed model, L = 2.5 m (tests/fixtures/kajitani-wigley-1983.js); no setting came from it.
+  const hull = wigley(model.length), bow = stations.slice(0, 9);
+  const scored = [0.267, 0.316].map((Fn) => {
+    const U = Fn * Math.sqrt(g * model.length), unit = (U * U) / g;
     const waves = steadyShipWaves(hull, { speed: U, gravity: g, spacing: 0.07, nearSpacing: 0.025, upstream: 0.25, downstream: 0.3, side: 0.3 });
-    const pred = obs.map(([s]) => waves.waterline((-s * 2.5) / 2) / unit);
-    const rms = Math.sqrt(pred.reduce((a, p, k) => a + (p - obs[k][col + 1]) ** 2, 0) / obs.length);
-    return { pred, rms };
+    const pred = stations.map((s) => waves.waterline((-s * model.length) / 2) / unit);
+    const rms = (n) => Math.sqrt(pred.slice(0, n).reduce((a, p, k) => a + (p - profile[Fn][k]) ** 2, 0) / n);
+    return { Fn, pred, bowRms: rms(bow.length), fullRms: rms(stations.length), cw: waves.resistanceCoefficient, area: waves.wettedArea };
   });
   // The stem itself is near the measured (the double body's stagnation); the crest at 2x/L = -0.95 to -0.9 is
   // under half the measured, the linear free surface's known miss (Raven 1996, section 9.1). Held where it is.
-  for (const [k, { pred, rms }] of scored.entries()) {
-    assert.ok(Math.abs(pred[0] - obs[0][k + 1]) < 0.06, `stem ${pred[0]}`);
-    assert.ok(pred[1] < 0.6 * obs[1][k + 1], `crest ${pred[1]}`);
-    assert.ok(rms > 0.08 && rms < 0.14, `rms ${rms}`);
+  for (const { Fn, pred, bowRms, fullRms } of scored) {
+    assert.ok(Math.abs(pred[0] - profile[Fn][0]) < 0.06, `stem ${pred[0]}`);
+    assert.ok(pred[1] < 0.6 * profile[Fn][1], `crest ${pred[1]}`);
+    assert.ok(bowRms > 0.08 && bowRms < 0.14, `bow rms ${bowRms}`);
+    assert.ok(fullRms > 0.05 && fullRms < 0.12, `full rms ${fullRms}`);
   }
+  // The pressure integrated over the paneled hull: the measured pressure resistance rises 2.16 times from Froude 0.267
+  // to 0.316; the linear tier rises with it but lies 16 to 62 % above (the measured also holds a viscous part, which
+  // would widen the gap): Dawson's linearization over-predicts the Wigley's wave resistance. Held where it is.
+  const [a, b] = scored;
+  assert.ok(b.cw > a.cw, `Cw ${a.cw} ${b.cw}`);
+  for (const { Fn, cw } of scored) {
+    const ratio = cw / pressureResistance[Fn];
+    assert.ok(ratio > 1.1 && ratio < 1.7, `Cw ${cw} against ${pressureResistance[Fn]}`);
+  }
+  // The wetted area of the flat triangles against the Wigley's own, integrated here: the facets cut the curved
+  // surface, first order in their size.
+  const { beam: B, draft: T, length: L } = model;
+  let S = 0;
+  const nxq = 800, nzq = 200;
+  for (let i = 0; i < nxq; i++)
+    for (let j = 0; j < nzq; j++) {
+      const x = -L / 2 + ((i + 0.5) * L) / nxq, d = ((j + 0.5) * T) / nzq;
+      const bx = (B / 2) * ((-8 * x) / L / L) * (1 - (d / T) ** 2), bd = (B / 2) * (1 - ((2 * x) / L) ** 2) * ((-2 * d) / T / T);
+      S += 2 * Math.sqrt(1 + bx * bx + bd * bd) * (L / nxq) * (T / nzq);
+    }
+  assert.ok(a.area < S && a.area > 0.99 * S, `area ${a.area} of ${S}`);
 });
 
 test('the same hull and speed give the same bits', () => {

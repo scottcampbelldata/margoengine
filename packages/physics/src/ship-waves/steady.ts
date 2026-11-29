@@ -64,6 +64,13 @@ export interface SteadyWaves {
   readonly wavelength: number;
   /** Largest |u . n| / U over the hull's collocation points: the hull lets no water through (solve tolerance). */
   readonly hullResidual: number;
+  /**
+   * Wave resistance coefficient R / (1/2 rho U^2 S): the pressure 1/2 rho (U^2 - |u|^2) - rho g z integrated over the
+   * still wetted hull (both sides), S its area. The resistance in newtons is this times 1/2 rho U^2 wettedArea.
+   */
+  readonly resistanceCoefficient: number;
+  /** Still-water wetted area of the paneled hull, both sides, m^2. */
+  readonly wettedArea: number;
   /** Work counts: hull panels, free-surface sources, unknowns and influence evaluations. */
   readonly work: { readonly hullPanels: number; readonly surfaceSources: number; readonly unknowns: number; readonly influences: number };
 }
@@ -98,8 +105,9 @@ function triGrad(p: Panel, px: number, py: number, pz: number, self: boolean, ou
   for (let k = 0; k < 3; k++) {
     const a = 3 * k, b = 3 * ((k + 1) % 3);
     const ex = v[b] - v[a], ey = v[b + 1] - v[a + 1], ez = v[b + 2] - v[a + 2];
-    const d = Math.hypot(ex, ey, ez);
-    const s = Math.hypot(v[a] - px, v[a + 1] - py, v[a + 2] - pz) + Math.hypot(v[b] - px, v[b + 1] - py, v[b + 2] - pz);
+    const d = Math.sqrt(ex * ex + ey * ey + ez * ez);
+    const ax = v[a] - px, ay = v[a + 1] - py, az = v[a + 2] - pz, bx = v[b] - px, by = v[b + 1] - py, bz = v[b + 2] - pz;
+    const s = Math.sqrt(ax * ax + ay * ay + az * az) + Math.sqrt(bx * bx + by * by + bz * bz);
     const l = Math.log((s + d) / (s - d)) / d;
     // nu = e x n (outward in-plane edge normal, times d)
     gx -= (ey * n[2] - ez * n[1]) * l;
@@ -111,7 +119,7 @@ function triGrad(p: Panel, px: number, py: number, pz: number, self: boolean, ou
     // Van Oosterom and Strackee (1983): tan(Omega / 2) for the triangle seen from P.
     const ax = v[0] - px, ay = v[1] - py, az = v[2] - pz, bx = v[3] - px, by = v[4] - py, bz = v[5] - pz;
     const cx = v[6] - px, cy = v[7] - py, cz = v[8] - pz;
-    const ra = Math.hypot(ax, ay, az), rb = Math.hypot(bx, by, bz), rc = Math.hypot(cx, cy, cz);
+    const ra = Math.sqrt(ax * ax + ay * ay + az * az), rb = Math.sqrt(bx * bx + by * by + bz * bz), rc = Math.sqrt(cx * cx + cy * cy + cz * cz);
     const num = ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx);
     const den = ra * rb * rc + (ax * bx + ay * by + az * bz) * rc + (ax * cx + ay * cy + az * cz) * rb + (bx * cx + by * cy + bz * cz) * ra;
     om = -2 * Math.atan2(num, den);
@@ -248,7 +256,8 @@ interface DoubleBody {
   panels: Panel[];
   sigma: Float64Array;
   residual: number;
-  vel(px: number, py: number, pz: number, out: Float64Array): void;
+  /** `self` names the panel whose own centroid P is, so its velocity is the wetted side's. */
+  vel(px: number, py: number, pz: number, out: Float64Array, self?: number): void;
 }
 
 function solveDoubleBody(panels: Panel[], U: number): DoubleBody {
@@ -269,10 +278,10 @@ function solveDoubleBody(panels: Panel[], U: number): DoubleBody {
     for (let j = 0; j < N; j++) s += keep[i * N + j] * sigma[j];
     residual = Math.max(residual, Math.abs(s) / U);
   }
-  const vel = (px: number, py: number, pz: number, out: Float64Array) => {
+  const vel = (px: number, py: number, pz: number, out: Float64Array, self = -1) => {
     out[0] = -U; out[1] = 0; out[2] = 0;
     for (let j = 0; j < N; j++) {
-      panelVel(panels[j], px, py, pz, true, false, v);
+      panelVel(panels[j], px, py, pz, true, j === self, v);
       out[0] += sigma[j] * v[0]; out[1] += sigma[j] * v[1]; out[2] += sigma[j] * v[2];
     }
   };
@@ -448,10 +457,10 @@ export function steadyShipWaves(hull: HullForm, options: SteadyWaveOptions): Ste
     hullResidual = Math.max(hullResidual, Math.abs(s) / U);
   }
 
-  const wave = (px: number, py: number, pz: number, out: Float64Array) => {
+  const wave = (px: number, py: number, pz: number, out: Float64Array, self = -1) => {
     out[0] = out[1] = out[2] = 0;
     for (let j = 0; j < Nh; j++) {
-      panelVel(panels[j], px, py, pz, false, false, v);
+      panelVel(panels[j], px, py, pz, false, j === self, v);
       out[0] += sol[j] * v[0]; out[1] += sol[j] * v[1]; out[2] += sol[j] * v[2];
     }
     for (let m = 0; m < Nf; m++) {
@@ -469,6 +478,16 @@ export function steadyShipWaves(hull: HullForm, options: SteadyWaveOptions): Ste
   };
   const s0 = rows[0], s1 = rows[1] ?? 2 * rows[0];
   const t = new Float64Array(3);
+  // pressure on each hull panel at its centroid (its own panel's wetted side), summed for both sides
+  let R = 0, wettedArea = 0;
+  for (let i = 0; i < Nh; i++) {
+    const c = panels[i].c;
+    if (db) db.vel(c[0], c[1], c[2], Wb, i); else baseVel(c[0], c[1], c[2], Wb);
+    wave(c[0], c[1], c[2], t, i);
+    const ux = Wb[0] + t[0], uy = Wb[1] + t[1], uz = Wb[2] + t[2];
+    R += 2 * (0.5 * (U * U - ux * ux - uy * uy - uz * uz) - g * c[2]) * panels[i].n[0] * panels[i].area;
+    wettedArea += 2 * panels[i].area;
+  }
   return {
     elevation: (x, z) => eta(x, Math.max(Math.abs(z), bwl(x))),
     waterline: (x) => {
@@ -484,6 +503,8 @@ export function steadyShipWaves(hull: HullForm, options: SteadyWaveOptions): Ste
     },
     wavelength: lambda,
     hullResidual,
+    resistanceCoefficient: R / (0.5 * U * U * wettedArea),
+    wettedArea,
     work: { hullPanels: Nh, surfaceSources: Nf, unknowns: N, influences },
   };
 }

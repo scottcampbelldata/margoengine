@@ -1033,8 +1033,11 @@ quotes the A b′ products of Table 4 and the drop-weight result of Fig. 17 (gra
   Wave-Resistance Computations, 1983 (DTIC ADP003037, archive.org `DTIC_ADP003037`), Table I, printed page 22.
 - **Licence:** a US Government technical report distributed without restriction (DTIC approved for public release).
 - **Taken:** nine stations of g zeta / U^2 along the waterline, 2x/L from -1.00 to -0.60, at Froude numbers 0.267 and
-  0.316 for the fixed 2.5 m University of Tokyo model, in `packages/physics/scripts/sea04-stem-observations.json` and
-  `packages/physics/tests/ship-waves.test.js`. Data only; no text, figure or code.
+  0.316 for the fixed 2.5 m University of Tokyo model, in `packages/physics/scripts/sea04-stem-observations.json`;
+  and the whole fixed-model profile (26 stations, 2x/L from -1 to 1, Froude numbers 0.250, 0.267, 0.289, 0.316 and
+  0.354, Table I continued, printed page 22) with the fixed model's pressure resistance coefficients (four Froude
+  numbers, printed page 23), in `packages/physics/tests/fixtures/kajitani-wigley-1983.js`. Data only; no text, figure
+  or code.
 
 ## Eye and skin measurements (materials, 2026-11-29)
 

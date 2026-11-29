@@ -4458,7 +4458,7 @@ console.log(wake.hullExchange()?.joules);
 
 ### A hull's steady wave pattern (`@margoengine/physics/ship-waves`)
 
-`steadyShipWaves(hull, { speed })` solves the waves a hull makes going straight ahead at a steady speed in calm deep water, by a Rankine panel method (SEA-04). The hull carries flat source triangles whose top edges are the waterline, so the water cannot pass through it; the free surface carries sources raised above it on rows that follow the waterline; the surface condition is linearized about the double-body flow (Dawson), and an upwind-biased difference sends the waves aft. `waterline(x)` is the wave against the hull, `elevation(x, z)` the surface anywhere on the patch, `velocity(x, y, z)` the water's velocity in the ship's frame (the stream is `-speed` along x), and `work` the counts. `doubleBodyFlow(hull, speed)` is the zero-Froude flow alone.
+`steadyShipWaves(hull, { speed })` solves the waves a hull makes going straight ahead at a steady speed in calm deep water, by a Rankine panel method (SEA-04). The hull carries flat source triangles whose top edges are the waterline, so the water cannot pass through it; the free surface carries sources raised above it on rows that follow the waterline; the surface condition is linearized about the double-body flow (Dawson), and an upwind-biased difference sends the waves aft. `waterline(x)` is the wave against the hull, `elevation(x, z)` the surface anywhere on the patch, `velocity(x, y, z)` the water's velocity in the ship's frame (the stream is `-speed` along x), `resistanceCoefficient` the wave resistance R / (1/2 rho U^2 S) from the pressure integrated over the still wetted hull (S is `wettedArea`, both sides, m^2), and `work` the counts. `doubleBodyFlow(hull, speed)` is the zero-Froude flow alone.
 
 The hull is given by its offsets in metres: `length` (stern at x = -length / 2, stem at +length / 2), `draft` (a number or the keel depth at x) and `halfBreadth(x, depth)`, symmetric about the centreplane and closing to 0 at the stem and stern. Frame: x forward, y up, z to the side. The solve is dense and direct: a few seconds for about 1,000 unknowns, at most 4,096.
 
@@ -4472,7 +4472,7 @@ The hull is given by its offsets in metres: `length` (stern at x = -length / 2, 
 | `nearSpacing` | spacing / 3 (first row against the hull; rows widen by 1.2) | up to `spacing` |
 | `upstream`, `downstream`, `side` | 0.3, 0.5, 0.4 hull lengths | 0.05 to 3, 0 to 5, 0.1 to 3 |
 
-Checked against a sphere's exact potential flow (first order in the panel size), the scheme's own discrete dispersion and the Kelvin transverse wavelength 2 pi U^2 / g, zero normal flow at every hull panel, and Kajitani et al.'s measured Wigley profile, held out: the linear tier gives the stem but under half the measured bow crest, the linear free surface's known miss (see `docs/limits.md`). The same call twice gives the same bits.
+Checked against a sphere's exact potential flow (first order in the panel size), the scheme's own discrete dispersion and the Kelvin transverse wavelength 2 pi U^2 / g, zero normal flow at every hull panel, and Kajitani et al.'s measured Wigley profile, held out: the linear tier gives the stem but under half the measured bow crest, and a wave resistance 16 to 62 % above the measured pressure resistance, the linear free surface's known misses (see `docs/limits.md`). The same call twice gives the same bits.
 
 ```ts
 import { steadyShipWaves } from '@margoengine/physics/ship-waves';
@@ -4482,6 +4482,7 @@ const L = 2.5, B = 0.25, T = 0.156;
 const hull = { length: L, draft: T, halfBreadth: (x: number, d: number) => (B / 2) * (1 - (2 * x / L) ** 2) * (1 - (d / T) ** 2) };
 const waves = steadyShipWaves(hull, { speed: 0.3 * Math.sqrt(9.80665 * L), spacing: 0.1, side: 0.3 });
 console.log(waves.waterline(1.2).toFixed(4), waves.elevation(-2, 0).toFixed(4), waves.work.unknowns); // metres, metres, count
+console.log(waves.resistanceCoefficient * 0.5 * 1000 * 0.3 ** 2 * 9.80665 * L * waves.wettedArea); // newtons in fresh water
 ```
 
 ### A hull on the sea (`@margoengine/physics/seakeeping`)

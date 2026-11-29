@@ -36,6 +36,8 @@ export interface SteadyWaves {
     velocity(x: number, y: number, z: number, out?: Float64Array | number[]): Float64Array | number[];
     readonly wavelength: number;
     readonly hullResidual: number;
+    readonly resistanceCoefficient: number;
+    readonly wettedArea: number;
     readonly work: {
         readonly hullPanels: number;
         readonly surfaceSources: number;
