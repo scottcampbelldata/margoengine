@@ -185,6 +185,8 @@ export function surfaceCurrent(plume: SurfacingPlume, r: number, beta?: number):
     readonly depth: number;
 };
 
+export function whitecapDecayTime(growthSeconds: number): number;
+
 export function windSeaCoverage(windSpeed: number, airDensity: number, waveHeight: number, peakPeriod: number, gravity?: number): number;
 
 // Not exported from this entry, but used by the exports above:

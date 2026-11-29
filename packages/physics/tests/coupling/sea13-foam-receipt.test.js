@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { FoamSolver, SEA_FOAM_FIELD, SEA_FOAM_LAYOUT } from '../../dist/foam.js';
+import { FoamSolver, SALT_FOAM_DECAY, SEA_FOAM_FIELD, SEA_FOAM_LAYOUT } from '../../dist/foam.js';
 import { PhysicsWorld, regionWords, worldMemory } from '../../dist/world.js';
 
 const origin = [-100_002, 70_001, 80_003];
@@ -30,6 +30,7 @@ function fixture() {
       originCellSize: 256,
       capacity: 12,
       windrows: false,
+      decay: SALT_FOAM_DECAY,
       waves: { cell: origin, sample: () => spectrum },
     },
     origin,

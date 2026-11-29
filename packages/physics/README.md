@@ -5887,7 +5887,11 @@ Its settings:
   Set `coverageModel: 'spectral'` for the spectral closure, including when the available wind is not neutral-equivalent or to
   recreate an older spectral-only snapshot. `windSeaCoverage(u10, rhoAir, hs, tp, g?)` evaluates the published
   estimate from wind-sea moments. Gravity defaults to 9.81 m/s².
-- `decay`, residual foam's e-folding time (default 3.8 s in sea water, 2.5 s in fresh, from the sea's density);
+- `decay`, an optional fixed residual foam e-folding time in seconds. By default each spectral seawater breaker
+  uses its active duration to estimate its residual lifetime via `whitecapDecayTime(growthSeconds)`. The model is
+  calibrated on filtered-seawater laboratory films and checked against the separate SPACE08 field recordings.
+  Explicit `decay` overrides this estimate. Fresh water defaults to 2.5 s. The seawater baseline for local foam
+  sources without a measured growth time is 3.8 s.
 - `windDrift` (default 0.006 of U10); `windrows` (`{spacing = 30, speed = 0.01, spinUp = 300}` or `false`);
 - `ships`: `{body, length, beam}` or `{track(t), length, beam}`. For a wedge bow, pass its design `waterline:
   {draft, entrance}` with draft in metres and the half-angle in degrees. The crest moves and scales with water-relative
@@ -5913,7 +5917,7 @@ It publishes the field `seaFoam`: per cell, the foam coverage and the active whi
 - `breakingStatistics(spectrum, g)` gives any spectrum's whitecap coverage, breaking crest length, turnover and surface Stokes drift.
 
 ```ts
-import {FoamSolver} from 'margoengine/physics/foam';
+import {FoamSolver, whitecapDecayTime} from 'margoengine/physics/foam';
 import {WaveSolver} from 'margoengine/physics/waves';
 import {PhysicsWorld} from 'margoengine/physics/world';
 import {BoundaryLayerWind} from 'margoengine/weather/boundary-layer';
@@ -5938,6 +5942,7 @@ const world = new PhysicsWorld({rate: {num: 30, den: 1}})
 world.advance(30 * 20); // twenty seconds
 console.log(foam.expectedCoverage(0, 0) > 0.005); // true: the wind sea forecasts visible whitecaps
 console.log(foam.coverage(-12, 0) > 0.5); // true: the wake behind the coaster's stern
+foam.addFoam([-4, -4], [4, 4], 0.6, whitecapDecayTime(1.5)); // a splash with 1.5 s from onset to peak
 foam.dispose();
 console.log(foam.spray(0, 0, 1) >= 0); // true: droplets per m^2 s um where the foam is
 console.log((foam.spume(0, 0, 50, 20) ?? 0) > 0); // true: large droplets from the local wind

@@ -272,11 +272,7 @@ export class ParticleLiquid implements EnginePlugin {
         band: number;
     }>;
     ready(signal?: AbortSignal): Promise<void>;
-    readWhitewater(signal?: AbortSignal): Promise<{
-        spray: number;
-        foam: number;
-        bubbles: number;
-    }>;
+    readWhitewater(signal?: AbortSignal): Promise<WhitewaterReadout>;
     setup(engine: Engine): void;
     onDeviceRestored(engine: Engine): void;
     dispose(): void;
@@ -428,6 +424,18 @@ export interface WhitewaterOptions {
     color?: readonly [number, number, number];
     opacity?: number;
     seed?: number;
+    sprayProbe?: {
+        height: number;
+        x?: readonly [number, number];
+        z?: readonly [number, number];
+    };
+}
+
+export interface WhitewaterReadout {
+    spray: number;
+    foam: number;
+    bubbles: number;
+    sprayCrossings?: number;
 }
 
 export function bakeLiquidMesh(positions: ArrayLike<number>, indices?: ArrayLike<number> | null, options?: LiquidMeshBakeOptions): LiquidMeshShape;

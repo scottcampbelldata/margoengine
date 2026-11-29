@@ -2373,15 +2373,21 @@ processed buoy moments gives 2.195 pp RMSE. Dropping one recording date at a tim
 model's difference from that result from −0.043 to +0.190 pp. Open-boundary losses, short simulations and
 packet overlap can reduce the accepted foam grid's area relative to the infinite-sea estimate.
 
-The independent SPACE08 camera tracks give a 2.50 s median normalized post-peak area integral over 508
-patches, with a 1.62–3.46 s interquartile range. Across their observed windows, the default 3.8 s exponential
-has 1.05 s unweighted and 1.37 s area-weighted integral RMSE. The historical 3.53 s exponential has 1.02 s
-unweighted and 1.46 s area-weighted error. The tracks supply bulk wave periods. Individual breaker periods,
-surfactants and view thresholds remain unknown. At Ekofisk, one independently observed 8 s, nearly 10 m
-breaker had a 14.75 s integral over its 51.05 s post-peak observation. The current closure gives 3.80 s
-there. A single partially shadowed storm observation constrains the documented limit. These records leave
-the individual-breaker decay law open. [SPACE08](https://doi.org/10.1029/2023JC020193) ·
-[Ekofisk](https://doi.org/10.1029/2025GL117684)
+The spectral seawater default estimates each breaker's residual e-folding time as 1.82044 times its formation
+time. The coefficient is the median of 20 filtered-seawater laboratory runs from Callaghan, Deane and Stokes
+(2024, Fig. 2a). Each laboratory lifetime is inferred over its actual post-peak camera window. On 508 independent
+SPACE08 field patches (Fig. 2c), using the observed onset-to-peak duration, the model gives 0.938 s unweighted and
+1.135 s peak-area-weighted RMSE in normalized post-peak area integral. The measured median is 2.50 s, with a
+1.62–3.46 s interquartile range. The historical 3.53 s Monahan exponential gives 1.016 s and 1.462 s RMSE.
+The previous 3.8 s exponential gives 1.047 s and 1.374 s. The model is at the state of the art against these
+published exponential baselines on this matched-window observable conditional on known formation time.
+It improves on both when any one recording date is excluded, with 0.835–0.992 s unweighted and 0.966–1.237 s
+area-weighted RMSE. At runtime the spectral breaker model supplies 0.8 of the wave period as the formation time
+proxy. These optical tracks do not identify the period of each breaker. Individual surfactant concentrations
+and view thresholds remain unknown. At Ekofisk, one observed 8 s, nearly 10 m breaker had a 14.75 s integral
+over a 51.05 s post-peak window, versus 3.80 s from the old fixed closure. Storm skill of the new period proxy
+still needs independent evidence. [Laboratory mechanism](https://doi.org/10.1175/JPO-D-12-0148.1) ·
+[SPACE08](https://doi.org/10.1029/2023JC020193) · [Ekofisk](https://doi.org/10.1029/2025GL117684)
 
 The hull-shape path accepts a design draft and half-entrance angle for a wedge bow, plus its stern waterline
 width. It normalizes the estimated crest height by draft for a visual opacity control and shifts the crest

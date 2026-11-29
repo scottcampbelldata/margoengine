@@ -341,6 +341,53 @@ test('whitewater adds its passes only on update(), loads lazily and keeps a stea
   await assert.rejects(() => liquid.readWhitewater(), { code: 'state' });
 });
 
+test('the optional spray crossing probe validates float32 apertures and records only on update', async () => {
+  const { device, encoder } = fakeDevice();
+  const make = device.createShaderModule;
+  let shader;
+  device.createShaderModule = (options) => {
+    if (options.code.includes('struct Aperture')) shader = options.code;
+    return make(options);
+  };
+  const particles = { positions, velocities: new Float32Array(positions.length) };
+  for (const [sprayProbe, repair] of [
+    [null, /Set whitewater\.sprayProbe\.height/],
+    [{ height: Infinity }, /Set whitewater\.sprayProbe\.height/],
+    [{ height: '0' }, /Set whitewater\.sprayProbe\.height/],
+    [{ height: 0, x: [1, 1 + 2 ** -30] }, /Set whitewater\.sprayProbe\.x/],
+    [{ height: 0, z: [0, Infinity] }, /Set whitewater\.sprayProbe\.z/],
+  ])
+    assert.throws(() => new ParticleLiquid({ particles, whitewater: { sprayProbe } }), {
+      code: 'state',
+      message: repair,
+    });
+  const liquid = new ParticleLiquid({ particles, whitewater: { maxParticles: 17, sprayProbe: { height: 0 } } });
+  const host = { depthTexture: { createView: () => ({}) } };
+  liquid.stage = liquid.joinStack(host);
+  liquid.setup({
+    gpu: device,
+    sceneOf: () => undefined,
+    lighting: { direction: [0, 1, 0, 1], radiance: [1, 1, 1], ambient: [0, 0, 0] },
+  });
+  frame(liquid, device, encoder, host);
+  assert.deepEqual(await liquid.readWhitewater(), { spray: 0, foam: 0, bubbles: 0, sprayCrossings: 0 });
+  frame(liquid, device, encoder, host);
+  const first = liquid.frameStats.passes;
+  frame(liquid, device, encoder, host);
+  assert.equal(liquid.frameStats.passes, 7);
+  liquid.update();
+  frame(liquid, device, encoder, host);
+  assert.equal(liquid.frameStats.passes, 6 + 8 + 1 + 1 + 1 + 1 + 1 + 1 + 1);
+  assert.equal(first - liquid.frameStats.passes, 8, 'counters and the diffuse pool clear only on allocation');
+  const { checkWGSL } = await import('../../webgl2-compat/dist/wgsl.js');
+  const { translateStage } = await import('../../webgl2-compat/dist/glsl.js');
+  assert.ok(shader);
+  checkWGSL(shader);
+  translateStage({ source: shader, entryPoint: 'vertex' }, 'vertex');
+  translateStage({ source: shader, entryPoint: 'fragment' }, 'fragment');
+  liquid.dispose();
+});
+
 test('the narrow-band oracle follows Algorithm 1 of Oliveira and Paiva on solid voxel blocks', async () => {
   const { layeredNeighborhood, voxelBlock } = await import('./liquid-band-reference.js');
   // 8 x 8 x 8 voxels of 8 particles: layer 1 is the outer shell (8^3 - 6^3); its voxels hold n_min = 8, so the next

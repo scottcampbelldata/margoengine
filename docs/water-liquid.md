@@ -24,6 +24,23 @@ Cost (busy-machine diagnostics, A6000, wall time of one rendered frame with its 
 
 Sources: M. Ihmsen, N. Akinci, G. Akinci, M. Teschner, Unified spray, foam and air bubbles for particle-based fluids, The Visual Computer 28(6-8) 2012, https://doi.org/10.1007/s00371-012-0697-9 (equations 1 to 8, section 3.2, defaults from section 4); T. Harada, S. Koshizuka, Y. Kawaguchi, Smoothed Particle Hydrodynamics on GPUs, Computer Graphics International 2007 (bucket texture filled by depth-tested point draws); G. Ziegler, A. Tevs, C. Theobalt, H.-P. Seidel, On-the-fly Point Clouds through Histogram Pyramids, VMV 2006 (stream expansion without scatter); M. Jarzynski, M. Olano, Hash Functions for GPU Rendering, JCGT 9(3) 2020, https://jcgt.org/published/0009/03/02/ (PCG hash); J. J. Monaghan, Smoothed Particle Hydrodynamics, Annu. Rev. Astron. Astrophys. 30 1992 (cubic spline kernel).
 
+### Spray crossing probe
+
+`whitewater.sprayProbe` captures a fixed world-space height and optional x/z aperture at construction, rounded
+to the float32 precision of diffuse positions. One optional raster pass per diffuse update counts a continuing
+carrier if its accepted ballistic step crosses from below the plane to the plane or above it. It interpolates
+x and z along the numerical step segment and tests half-open aperture bounds. Ring births have no previous
+trajectory and do not contribute. It retains a cumulative integer count across slot replacements and held views,
+and returns it as `readWhitewater().sprayCrossings`. A pool rebuild starts a new count. To restrict the count to
+an accepted interval, save the initial reading and subtract it from the final reading.
+
+This measures scene-scale numerical carriers. They have optical footprints and carry no physical drop diameter
+or droplet multiplicity. A comparison with the 2023 Erinin flume would require an independently matched breaker,
+physical droplet diameters and multiplicities, and the same plane and observational mask. The experiment counted
+upward crossings at a fixed height 12 mm above the highest measured crest. Its total count covers droplets 100 µm
+in diameter and larger over 1.05 m and 2.0 s after jet impact, reported per breaker per metre of crest.
+[Erinin et al., *Plunging breakers. Part 2. Droplet generation*, 2023, §§2.1–2.2 and 3.2](https://doi.org/10.1017/jfm.2023.378)
+
 ## Narrow band
 
 With `narrowBand`, each `update()` builds the layered neighbourhood of Oliveira and Paiva (2022, Algorithm 1) on the GPU and the depth pass draws only its particles. Render passes only, no compute: (1) bounds by a min/max reduction (four particles per texel, then 2 x 2 levels); (2) a 1 x 1 grid pass: voxel size 2h (`bandVoxel`, default 4 * radius), grown by 1.25 until the grid fits an A x A atlas (A = max(64, fluid side)), starting 0.75 voxel below the lowest particle so lattice spacings of v / 2 or v / 3 never sit on a voxel face; (3) one additive point draw per particle into an rgba16float atlas: n_i and the sum of positions relative to the voxel; (4) layer 1, a full voxel with an empty 26-neighbour or on the grid border; (5) layer 2, a full voxel not in layer 1 with a layer-1 neighbour holding at most n_min = 2^3 = 8 particles. The band B is every particle in a labelled voxel. The depth sprites of particles outside B leave their vertex stage off screen. Thickness: the paper splats voxel centroids weighted by n_j with a Gaussian (eq. 3); ours draws one sphere per full voxel at its centroid with radius radius * cbrt(n_j) (the same volume as its particles), cut at the scene depth as before, so the thickness stays in world units for Beer-Lambert.

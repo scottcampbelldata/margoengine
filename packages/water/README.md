@@ -1083,11 +1083,11 @@ for (let i = 0; i < 8192; i++) {
 const liquid = ParticleLiquid.attach(engine, {
   particles: { positions, velocities },
   radius: 0.025,
-  whitewater: { kineticEnergy: [0.5, 5] },
+  whitewater: { kineticEnergy: [0.5, 5], sprayProbe: { height: 0.6, x: [-1, 1], z: [-0.5, 0.5] } },
 });
 liquid.update(); // after each solver step
 engine.render({ delta: 1 / 60 });
-console.log(await liquid.readWhitewater()); // { spray, foam, bubbles }
+console.log(await liquid.readWhitewater()); // { spray, foam, bubbles, sprayCrossings }
 ```
 
 `particles.colorOffset` reads a linear RGB colour per particle from the positions' own records (same `stride`): the
@@ -1107,6 +1107,13 @@ absorption. Airborne spray streaks along its projected velocity during `sprayExp
 through shutter extension and subpixel filtering. The footprint scales describe subgrid appearance. Everything runs
 as render passes on the GPU, on WebGPU and the WebGL2 layer alike, and the same seed gives the same whitewater on both.
 The code loads on first use.
+
+`sprayProbe` is an optional fixed horizontal aperture in world metres. Omit `x` or `z` for an open axis.
+The lower aperture edge is inclusive and the upper edge is exclusive. `sprayCrossings` is the cumulative number of
+numerical carriers whose persistent spray trajectories cross it upwards on an accepted `update()`.
+A new diffuse pool starts a fresh count, including after device restore or pool reallocation. The probe reads the
+simulated carrier path independently of sprite size, opacity and shutter. Carrier size and represented droplet
+number are undefined. [Probe method and flume comparison limits](../../docs/water-liquid.md#spray-crossing-probe)
 
 ### Narrow band
 

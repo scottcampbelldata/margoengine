@@ -155,6 +155,7 @@ export async function mountFlipWhitewater() {
     opacity: diffuseOpacity,
     particleMass: 1000 * spacing ** 3,
     seed: 186,
+    sprayProbe: { height: bed + obstacle.max[1] },
   };
   let liquid;
   let tick = 0;
@@ -223,8 +224,60 @@ export async function mountFlipWhitewater() {
 
   const blockNear = origin[0] + obstacle.min[0] - step;
   const blockFar = origin[0] + obstacle.max[0] + step;
+  async function checkSprayProbe(z, replace = false) {
+    const centres = new Float32Array([-0.03125, -0.625, 0, 0.03125, -0.625, 0]);
+    const water = {
+      maxParticles: 17,
+      support: 0.125,
+      timeStep: 1 / 16,
+      kineticEnergy: [0, 1],
+      trappedAir: [0, 1],
+      trappedAirRate: 100000,
+      waveCrestRate: 0,
+      particleMass: 1,
+      sprayNeighbours: 3,
+      gravity: [0, -8, 0],
+      sprayProbe: { height: 0, x: [-1, 1], z },
+    };
+    const probe = new ParticleLiquid({
+      particles: { positions: centres, velocities: new Float32Array([2, 8, 0, -2, 8, 0]) },
+      radius: 0.04,
+      whitewater: water,
+    });
+    stack.addEffect(probe, 0);
+    try {
+      await draw();
+      await probe.ready();
+      await waitForPipelines(draw);
+      const birth = await probe.readWhitewater();
+      if (replace) {
+        // The ring fills again, with every newborn above the plane this time.
+        centres[1] = centres[4] = 2;
+      } else water.trappedAirRate = 0;
+      probe.update();
+      await draw();
+      const next = await probe.readWhitewater();
+      if (replace) return { birth, next };
+      probe.update();
+      await draw();
+      const through = await probe.readWhitewater();
+      await draw();
+      const held = await probe.readWhitewater();
+      // These carriers fall back through the aperture after completing their ballistic arcs.
+      for (let i = 0; i < 36; i++) {
+        probe.update();
+        await draw();
+      }
+      const landed = await probe.readWhitewater();
+      return { birth, next, through, held, landed };
+    } finally {
+      stack.removeEffect(probe);
+    }
+  }
+
   return {
     show,
+    checkSprayProbe,
     async pixels() {
       const encoder = gpu.createCommandEncoder();
       encoder.copyTextureToBuffer({ texture: renderTarget }, { buffer: pixelBuffer, bytesPerRow: width * 4 }, picture);

@@ -7431,3 +7431,13 @@ recorded times. The final cell area is 389.25 km². Each renderer changes
 43,022 pixels when the accepted perimeter layer is enabled, and repeats
 both the paused-between-observations image and its own pixels after restore.
 [Model and limits](../limits.md#recorded-wildfire-progression-fire-01)
+
+### Spectral seawater foam decay (SEA-13)
+
+An exponential lifetime estimated from the observed onset-to-peak duration gives 0.938 s event-weighted
+and 1.135 s peak-area-weighted RMSE in the normalized post-peak area integral of 508 independent SPACE08
+camera tracks. The production coefficient comes from 20 separate laboratory runs. Monahan's historical
+3.53 s model gives 1.016 s and 1.462 s on the same field tracks. The statistical breaker source approximates
+the formation duration using its simulated active period. The field comparison is conditional on an observed
+formation duration. Run `node --test packages/physics/tests/sea13-whitecap-decay.test.js` after building physics.
+[Measurements and limits](../limits.md#sea-13-wind-sea-coverage-and-hull-shape)

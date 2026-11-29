@@ -12,8 +12,9 @@
 // - random numbers: M. Jarzynski, M. Olano, Hash Functions for GPU Rendering, JCGT 9(3) 2020 (PCG hash).
 // Citations and the choices the paper leaves open: docs/water-liquid.md and docs/clean-room.md.
 import { applyView } from '../../shared/view-rect.js';
+import { fault } from '../../shared/errors.js';
 import { liquidBlock as block } from './liquid-shaders.js';
-import type { ParticleSource, WhitewaterOptions } from './liquid.js';
+import type { ParticleSource, WhitewaterOptions, WhitewaterReadout } from './liquid.js';
 
 declare const GPUBufferUsage: { UNIFORM: number; COPY_DST: number; STORAGE: number; MAP_READ: number };
 declare const GPUTextureUsage: { RENDER_ATTACHMENT: number; TEXTURE_BINDING: number; COPY_SRC: number };
@@ -251,6 +252,34 @@ fn kind(n:f32)->f32 {return select(select(1.0,2.0,n>w.life.w),0.0,n<w.life.z);}
 }
 `;
 
+/** A fixed aperture through the piecewise-linear trajectory of each surviving ballistic carrier (Erinin et al. 2023). */
+export const sprayProbeShader = `${params}
+@group(0) @binding(3) var<uniform> w:W;
+@group(0) @binding(6) var heads:texture_2d<u32>;
+${pyramid}
+@group(0) @binding(9) var positionsIn:texture_2d<f32>;
+@group(0) @binding(10) var positionsOut:texture_2d<f32>;
+@group(0) @binding(11) var motionOut:texture_2d<f32>;
+@group(0) @binding(12) var countsIn:texture_2d<u32>;
+struct Aperture { bounds:vec4f, plane:vec4f }
+@group(0) @binding(13) var<uniform> probe:Aperture;
+${fullscreen}
+@fragment fn fragment(@builtin(position) at:vec4f)->@location(0) vec4u {
+ let t=vec2i(at.xy);let slot=u32(t.y)*w.b.y+u32(t.x);let pool=w.b.x;
+ if(slot>=pool){return vec4u(0);}
+ let count=textureLoad(countsIn,t,0).x;
+ let result=vec4u(count,0u,0u,0u);
+ let age=(slot+pool-textureLoad(heads,vec2i(0),0).x)%pool;
+ // A newborn is a sampled point, with no physical trajectory from the former contents of that slot.
+ if(age<min(pool,level(w.e.z,vec2u(0)))){return result;}
+ let a=textureLoad(positionsIn,t,0);let b=textureLoad(positionsOut,t,0);let y=probe.plane.x;
+ if(!(a.w>0.0&&b.w>0.0&&a.y<y&&y<=b.y&&textureLoad(motionOut,t,0).w<0.5)){return result;}
+ let xz=mix(a.xz,b.xz,(y-a.y)/(b.y-a.y));
+ if(any(xz<probe.bounds.xz)||any(xz>=probe.bounds.yw)){return result;}
+ return vec4u(count+select(0u,1u,count<0xffffffffu),0u,0u,0u);
+}
+`;
+
 /**
  * Diffuse sprites into a premultiplied rgba16float layer the composite lays over the liquid: hidden behind the scene,
  * dimmed by Beer-Lambert absorption for the path below the liquid surface.
@@ -317,12 +346,13 @@ struct Sprite {
 /** The whitewater a ParticleLiquid owns: pool state, bucket grid and count pyramid, all GPU-resident. */
 export class Whitewater {
   private uniform: GPUBuffer;
+  private readonly probeUniform?: GPUBuffer;
   private slotSteps: GPUBuffer[];
   private levelSteps: GPUBuffer[] = [];
   private readonly ints = new Uint32Array(40);
   private readonly floats = new Float32Array(this.ints.buffer);
   private pipelines: Record<string, GPURenderPipeline> = {};
-  /** even slots, odd slots, bucket depth, normals, even levels, odd levels, head 0, head 1, place 0, motion 0, place 1, motion 1, layer. */
+  /** Buckets (0–2), normals (3), pyramid (4–5), heads (6–7), pool (8–11), layer (12), optional probe counts (13–14). */
   private textures: GPUTexture[] = [];
   private groups: Record<string, GPUBindGroup | GPUBindGroup[]> = {};
   private bound: unknown[] = [];
@@ -341,7 +371,7 @@ export class Whitewater {
   groupsMade = 0;
   bytes = 0;
 
-  constructor(private readonly device: GPUDevice) {
+  constructor(private readonly device: GPUDevice, probe?: Float32Array) {
     this.uniform = device.createBuffer({ size: 160, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.slotSteps = Array.from({ length: SLOTS }, (_, k) => {
       const b = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
@@ -367,6 +397,14 @@ export class Whitewater {
       reduce: make(reduceShader, 'r32uint'),
       head: make(headShader, 'r32uint'),
     };
+    if (probe) {
+      this.probeUniform = device.createBuffer({
+        size: probe.byteLength,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      });
+      device.queue.writeBuffer(this.probeUniform, 0, probe);
+      this.pipelines.probe = make(sprayProbeShader, 'r32uint');
+    }
     const update = device.createShaderModule({ code: updateShader });
     this.pipelines.update = device.createRenderPipeline({
       layout: 'auto',
@@ -432,6 +470,7 @@ export class Whitewater {
       make('rgba32float', poolSide, poolSide),
       make('rgba16float', width, height),
     ];
+    if (this.probeUniform) this.textures.push(make('r32uint', poolSide, poolSide), make('r32uint', poolSide, poolSide));
     this.levelSteps = Array.from({ length: levels }, (_, l) => {
       const b = d.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
       d.queue.writeBuffer(b, 0, new Uint32Array([l + 1, 0, 0, 0]));
@@ -548,7 +587,7 @@ export class Whitewater {
     });
     if (this.fresh) {
       // Empty pool and head 0 (one clear pass each, once per allocation).
-      for (const i of [6, 7, 8, 9, 10, 11]) {
+      for (const i of this.probeUniform ? [6, 7, 8, 9, 10, 11, 13, 14] : [6, 7, 8, 9, 10, 11]) {
         c.encoder.beginRenderPass({ colorAttachments: [target(t[i]!, true)] }).end();
         this.passes++;
       }
@@ -583,6 +622,7 @@ export class Whitewater {
       // 5. Every slot steps or spawns, 6. the ring head moves on.
       const cur = this.current;
       run(this.pipelines.update!, g.update![cur]!, [target(t[10 - 2 * cur]!, true), target(t[11 - 2 * cur]!, true)], 3);
+      if (this.probeUniform) run(this.pipelines.probe!, g.probe![cur]!, [target(t[14 - cur]!, true)], 3);
       run(this.pipelines.head!, g.head![this.stepIndex & 1]!, [target(t[7 - (this.stepIndex & 1)]!, true)], 3);
       this.current = 1 - cur;
       this.stepIndex++;
@@ -652,6 +692,21 @@ export class Whitewater {
         }),
       ),
     };
+    const probe = this.probeUniform;
+    if (probe)
+      this.groups.probe = [0, 1].map((cur) =>
+        bind(p.probe!, {
+          3: u,
+          6: view(6 + cur),
+          7: view(4),
+          8: view(5),
+          9: view(8 + 2 * cur),
+          10: view(10 - 2 * cur),
+          11: view(11 - 2 * cur),
+          12: view(13 + cur),
+          13: { buffer: probe },
+        }),
+      );
   }
 
   private write(
@@ -682,31 +737,51 @@ export class Whitewater {
   }
 
   /** Live diffuse particles by type, read back from the pool. */
-  async read(signal?: AbortSignal): Promise<{ spray: number; foam: number; bubbles: number }> {
-    if (!this.textures.length) return { spray: 0, foam: 0, bubbles: 0 };
+  async read(signal?: AbortSignal): Promise<WhitewaterReadout> {
+    const out: WhitewaterReadout = { spray: 0, foam: 0, bubbles: 0 };
+    if (this.probeUniform) out.sprayCrossings = 0;
+    if (!this.textures.length) return out;
     const d = this.device,
       side = this.poolSide,
-      bytes = side * side * 16;
-    const copies = [8 + 2 * this.current, 9 + 2 * this.current].map((index) => {
-      const buffer = d.createBuffer({ size: bytes, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
-      return { index, buffer };
+      pool = this.pool,
+      cur = this.current;
+    const copy = (index: number, bytesPerRow: number) => ({
+      index,
+      bytesPerRow,
+      buffer: d.createBuffer({ size: side * bytesPerRow, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST }),
     });
+    const copies = [copy(8 + 2 * cur, side * 16), copy(9 + 2 * cur, side * 16)];
+    if (this.probeUniform) copies.push(copy(13 + cur, 256 * Math.ceil(side / 64)));
     const encoder = d.createCommandEncoder();
-    for (const { index, buffer } of copies)
-      encoder.copyTextureToBuffer({ texture: this.textures[index]! }, { buffer, bytesPerRow: side * 16 }, [side, side]);
+    for (const { index, bytesPerRow, buffer } of copies)
+      encoder.copyTextureToBuffer({ texture: this.textures[index]! }, { buffer, bytesPerRow }, [side, side]);
     d.queue.submit([encoder.finish()]);
     try {
       await Promise.all(copies.map((c) => c.buffer.mapAsync(GPUMapMode.READ)));
       signal?.throwIfAborted();
       const place = new Float32Array(copies[0]!.buffer.getMappedRange());
       const motion = new Float32Array(copies[1]!.buffer.getMappedRange());
-      const out = { spray: 0, foam: 0, bubbles: 0 };
-      for (let s = 0; s < this.pool; s++) {
+      for (let s = 0; s < pool; s++) {
         if (!(place[s * 4 + 3]! > 0)) continue;
         const type = motion[s * 4 + 3]!;
         if (type < 0.5) out.spray++;
         else if (type < 1.5) out.foam++;
         else out.bubbles++;
+      }
+      const probe = copies[2];
+      if (probe) {
+        const crossings = new Uint32Array(probe.buffer.getMappedRange());
+        const stride = probe.bytesPerRow / 4;
+        let total = 0;
+        for (let s = 0; s < pool; s++) {
+          const count = crossings[Math.floor(s / side) * stride + (s % side)]!;
+          if (count === 0xffffffff)
+            throw fault('state', 'The whitewater spray counter is full. Rebuild the particle pool for a new receipt.');
+          total += count;
+        }
+        if (!Number.isSafeInteger(total))
+          throw fault('state', 'The whitewater spray total exceeds the exact integer range. Rebuild the particle pool for a new receipt.');
+        out.sprayCrossings = total;
       }
       return out;
     } finally {
@@ -717,6 +792,7 @@ export class Whitewater {
   destroy(): void {
     for (const x of this.textures) x.destroy();
     for (const b of [...this.slotSteps, ...this.levelSteps, this.uniform]) b.destroy();
+    this.probeUniform?.destroy();
     this.storage?.destroy();
     this.textures = [];
     this.bound = [];

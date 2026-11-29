@@ -13,9 +13,9 @@
 // fades with e-folding time tau_e. d and tau_e are set so that, on average, the foam covers what Leckler et al.'s ST4
 // whitecap law gives, W = 0.30 integral of lambda Lambda, with Reul and Chapron's active share of 0.16:
 // - d tau_e = 0.2377 T: the residual area-time, 0.84 of kappa lambda L_b tau*, over the strip's area;
-// - tau_e = tau_B (3.8 s in salt water, 2.5 s fresh; Monahan and Zietlow 1969 via Reul and Chapron) while d <= 1;
-// - for big breakers, d = 1 and tau_e = 0.2377 T: thick foam lasts longer (Callaghan et al. 2012: decay time rises with
-//   patch size).
+// - tau_e scales with the active duration in seawater, approximating the time to peak visible area. The freshwater
+//   and explicit constant-decay cases use their configured time while d <= 1.
+// - if that time would require d > 1, keep d = 1 and extend tau_e to match the residual area-time.
 // So small breakers leave faint foam that is soon gone and storm breakers leave dense foam that trails.
 //
 // Transport. Foam is carried by the water's surface: the current (a water FlowField), the waves' surface Stokes drift (from
@@ -52,6 +52,7 @@ import {
   type StepContext,
 } from '../world/solver.js';
 import { ACTIVE_PERIODS, ACTIVE_SHARE, type BreakingStatistics, breakingStatistics, CREST_SHARE } from './breaking.js';
+import { whitecapDecayTime } from './decay.js';
 import { bagBreakups, sprayFlux } from './spray.js';
 import { type ShipFoamWaterline, shipBowWaterline } from './ship-foam.js';
 import { spumeFlux } from './spume.js';
@@ -92,6 +93,7 @@ export { bagBreakups, sprayFlux, sprayPerWhitecap } from './spray.js';
 export { type ShipFoamWaterline, shipBowWaterline } from './ship-foam.js';
 export { andreasSprayFlux, spumeFlux } from './spume.js';
 export { windSeaCoverage } from './wind-sea-coverage.js';
+export { whitecapDecayTime } from './decay.js';
 export {
   BUBBLE_SLIP,
   type BubblePlumeOptions,
@@ -190,7 +192,10 @@ export interface FoamParams {
   readonly coverageModel?: 'auto' | 'spectral';
   /** The water's current at the surface (default none). */
   readonly current?: FlowField;
-  /** Residual foam's e-folding time, s (default 3.8 in sea water, 2.5 in fresh, from the waves' density). */
+  /**
+   * Fixed residual e-folding time, s. By default spectral seawater breakers scale with their active duration.
+   * Fresh water uses 2.5 s. Foam added without a formation time uses 3.8 s in seawater.
+   */
   readonly decay?: number;
   /** The wind drift of the surface, a share of U10 (default 0.006). */
   readonly windDrift?: number;
@@ -288,6 +293,7 @@ export class FoamSolver implements Solver<FoamParams> {
   private residualScale = new Float64Array(0);
   private current: FlowField | undefined;
   private decay = SALT_FOAM_DECAY;
+  private fixedBreakerDecay?: number;
   private windDrift = 0.006;
   private rows: { spacing: number; speed: number; spinUp: number } | undefined;
   private ships: readonly FoamShip[] = [];
@@ -494,13 +500,15 @@ export class FoamSolver implements Solver<FoamParams> {
     this.frequencies = initial.frequencies.slice();
     this.directions = initial.directions.slice();
     this.spectrum = { ...initial, energy: new Float64Array(initial.energy.length) };
-    const decay = params.decay ?? (this.spectrum.density < 1010 ? FRESH_FOAM_DECAY : SALT_FOAM_DECAY);
+    const fresh = this.spectrum.density < 1010;
+    const decay = params.decay ?? (fresh ? FRESH_FOAM_DECAY : SALT_FOAM_DECAY);
     if (!(decay > 0 && Number.isFinite(decay) && Number.isFinite(1 / decay)))
       throw foamError(
         'unsupported',
         `Foam's decay time is a finite number of seconds above 0 (got ${decay}); pass one.`,
       );
     this.decay = decay;
+    this.fixedBreakerDecay = params.decay ?? (fresh ? FRESH_FOAM_DECAY : undefined);
     const windDrift = params.windDrift ?? 0.006;
     if (!(windDrift >= 0 && windDrift < 0.1))
       throw foamError(
@@ -866,9 +874,10 @@ export class FoamSolver implements Solver<FoamParams> {
           period = 1 / fs[i]!,
           c = sigma / k,
           theta = ds[bin % nd]!,
+          activeTime = ACTIVE_PERIODS * period,
           residual = extent(RESIDUAL * period * (this.residualScale[s] ?? 1), 'Breaker residual area-time'),
-          whiteness = residual / this.decay < 1 ? residual / this.decay : 1,
-          persistence = residual / this.decay < 1 ? this.decay : residual;
+          persistence = Math.max(this.fixedBreakerDecay ?? whitecapDecayTime(activeTime), residual),
+          whiteness = residual / persistence;
         for (let e = 0; e < count; e++) {
           if (live >= this.capacity) break;
           const [r0, r1] = uniform(),
@@ -892,7 +901,7 @@ export class FoamSolver implements Solver<FoamParams> {
             }
           }
           b[at + 7] = 0;
-          b[at + 8] = ACTIVE_PERIODS * period;
+          b[at + 8] = activeTime;
           b[at + 9] = whiteness;
           b[at + 10] = 1 / persistence;
           if (this.breakerAir) this.recordEntrainment(s, i, b, at);

@@ -94,6 +94,21 @@ try {
   assert.deepEqual((await capture('rewound')).data, before.data);
   assert.deepEqual(await show(43), after);
   assert.deepEqual((await capture('replayed')).data, downFlume.data);
+  assert.equal(initial.counts.sprayCrossings, 0);
+  assert(after.counts.sprayCrossings >= impact.counts.sprayCrossings, 'The flume receipt is cumulative.');
+
+  // Every newborn is below the plane. The cylinder offsets and ballistic positions put them all above it after
+  // two accepted advances. The return leg, held draw, missed aperture and a slot replaced above the plane add none.
+  const included = await page.evaluate(() => window.flume.checkSprayProbe([-0.25, 0.25]));
+  const excluded = await page.evaluate(() => window.flume.checkSprayProbe([1, 2]));
+  const replaced = await page.evaluate(() => window.flume.checkSprayProbe([-0.25, 0.25], true));
+  const uncounted = { spray: 17, foam: 0, bubbles: 0, sprayCrossings: 0 };
+  assert.deepEqual(included.birth, uncounted);
+  assert.deepEqual(included.through, { ...uncounted, sprayCrossings: 17 });
+  assert.equal(included.held.sprayCrossings, 17);
+  assert.equal(included.landed.sprayCrossings, 17);
+  assert.deepEqual(excluded.through, uncounted);
+  assert.deepEqual(replaced, { birth: uncounted, next: uncounted });
   assert.deepEqual(await page.evaluate(() => window.flume.dispose()), { errors: [], validation: null });
   assert.deepEqual(errors, []);
 } finally {

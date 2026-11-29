@@ -715,7 +715,13 @@ source and checksum and reproduces the fixture. Only measured values and source 
 Callaghan et al. (2024), [SPACE08 figure data](https://doi.org/10.6084/m9.figshare.24534922.v2) (CC BY 4.0),
 and Bjørnestad et al. (2025), [Ekofisk wave and whitecap data](https://doi.org/10.5281/zenodo.15690116),
 provide the optical area time series summarized in [limits](docs/limits.md#sea-13-wind-sea-coverage-and-hull-shape).
-The repository records derived scalar comparisons.
+The fixture `packages/physics/tests/fixtures/sea13-whitecap-decay.csv` records derived scalar values from 20
+filtered-seawater laboratory `a_data.mat` tracks (Fig. 2a) and 508 independent `c_data.mat` camera tracks
+(Fig. 2c). Its columns identify the source group and field recording date, onset-to-peak time, remaining
+observation time, peak measured area, and the trapezoidal integral of post-peak area divided by peak area.
+Recording-date blocks follow the 2008 October 28, 22 and 19 groups in Fig. 7a. The upstream Figshare v2 archive
+has SHA-256 `5f293f30a6293fb3c7058158a301f4a1dfd08b9c1e57683b979cf1c667f4cac7`. Ekofisk measurements are
+summarized as scalar comparisons.
 
 ## Breaking-wave spray measurement reference (SEA-13)
 

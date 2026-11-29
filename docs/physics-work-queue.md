@@ -467,6 +467,9 @@ Film solvers are split so both sides finish them at once (Scott, 2026-11-26: "ge
 - Codex does the water and the ships, in this order: SEA-12, SEA-04, SEA-02, SEA-13, SEA-14, SEA-08, SEA-11, SEA-10,
   SEA-15, FLUID-07, BREAK-03, SEA-03, SEA-01, SEA-05, SEA-07, ATMO-04, ATMO-06. Then the reef film's LIFE-03, LIFE-04
   and BIO-01, then every other REOPENED row, then the Open rows.
+- Scott, 2026-11-29: finish all assigned SEA rows first, keeping their relative order above and taking SEA-06 after
+  SEA-07. Then finish the assigned ATMO rows, starting with ATMO-04 and ATMO-06. The ownership and verification
+  rules above still apply.
 
 ## Who builds what (Scott, 2026-11-26)
 

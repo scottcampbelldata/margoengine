@@ -120,6 +120,19 @@ export interface WhitewaterOptions {
   opacity?: number;
   /** Integer seed of the random sampling, 0..2^32 - 1. Default 0. */
   seed?: number;
+  /**
+   * Optional fixed horizontal probe in world metres, captured at construction. `x` and `z` are half-open
+   * apertures [min, max), unbounded when omitted. Counts numerical spray carriers crossing upwards.
+   */
+  sprayProbe?: { height: number; x?: readonly [number, number]; z?: readonly [number, number] };
+}
+
+/** Live numerical carriers and, with `sprayProbe`, the cumulative upward crossing count since the pool was created. */
+export interface WhitewaterReadout {
+  spray: number;
+  foam: number;
+  bubbles: number;
+  sprayCrossings?: number;
 }
 
 /** Options of {@link ParticleLiquid}; the object is kept and read every frame except `particles`. */
@@ -241,6 +254,7 @@ export class ParticleLiquid implements EnginePlugin {
   private readonly values = new Float32Array(80);
   private readonly workspace = new Float64Array(52);
   private readonly stats: LiquidFrameStats = { passes: 0, draws: 0, bytes: 0, particles: 0, groups: 0, whitewater: 0 };
+  private readonly sprayProbe?: Float32Array;
   private foam?: Whitewater;
   private loading?: Promise<void>;
   /** The loaded whitewater and narrow band modules, kept across restores. */
@@ -253,6 +267,27 @@ export class ParticleLiquid implements EnginePlugin {
 
   constructor(readonly options: ParticleLiquidOptions) {
     this.validate();
+    const probe = options.whitewater?.sprayProbe;
+    if (probe !== undefined) {
+      if (!probe || typeof probe.height !== 'number' || !Number.isFinite(Math.fround(probe.height)))
+        throw fault('state', 'Set whitewater.sprayProbe.height to a finite world height representable in float32', 'geometry');
+      const aperture = (axis: 'x' | 'z') => {
+        const bounds = probe[axis];
+        if (bounds === undefined) return [-3.4028234663852886e38, 3.4028234663852886e38];
+        if (
+          !bounds ||
+          bounds.length !== 2 ||
+          typeof bounds[0] !== 'number' ||
+          typeof bounds[1] !== 'number' ||
+          !Number.isFinite(Math.fround(bounds[0])) ||
+          !Number.isFinite(Math.fround(bounds[1])) ||
+          !(Math.fround(bounds[0]) < Math.fround(bounds[1]))
+        )
+          throw fault('state', `Set whitewater.sprayProbe.${axis} to finite increasing bounds separated in float32`, 'geometry');
+        return bounds;
+      };
+      this.sprayProbe = new Float32Array([...aperture('x'), ...aperture('z'), probe.height, 0, 0, 0]);
+    }
     this.source = options.particles;
     this.count = this.countOf(this.source);
     this.hold(this.source);
@@ -337,14 +372,14 @@ export class ParticleLiquid implements EnginePlugin {
    * Live whitewater particles by type, read back from the GPU pool (waits for the whitewater code to load).
    * @throws MargoError `'state'` without whitewater or before the first frame; the signal's reason when aborted.
    */
-  async readWhitewater(signal?: AbortSignal): Promise<{ spray: number; foam: number; bubbles: number }> {
+  async readWhitewater(signal?: AbortSignal): Promise<WhitewaterReadout> {
     signal?.throwIfAborted();
     await this.loading;
     // Loaded after the last frame: the pool is made now on the engine's current device, so it reads as empty.
     const device = this.engine?.gpu,
       ww = this.options.whitewater;
     if (!this.foam && this.whitewaterCode && device && ww && ww.enabled !== false)
-      this.foam = new this.whitewaterCode.Whitewater(device);
+      this.foam = new this.whitewaterCode.Whitewater(device, this.sprayProbe);
     if (!this.foam)
       throw fault('state', 'ParticleLiquid has no whitewater yet; set options.whitewater and draw a frame');
     return this.foam.read(signal);
@@ -749,7 +784,7 @@ export class ParticleLiquid implements EnginePlugin {
     // The optional parts load lazily and are made here in a frame, on the device of that frame: made when the import
     // settled they would land on a device lost and restored meanwhile.
     if (wanted && !this.foam) {
-      if (this.whitewaterCode) this.foam = new this.whitewaterCode.Whitewater(device);
+      if (this.whitewaterCode) this.foam = new this.whitewaterCode.Whitewater(device, this.sprayProbe);
       else
         this.loading ??= import('./liquid-whitewater.js').then((m) => {
           this.whitewaterCode = m;
