@@ -1085,7 +1085,9 @@ quotes the A b′ products of Table 4 and the drop-weight result of Fig. 17 (gra
 - **Licence:** a work of the US Government, approved for public release, not subject to copyright.
 - **What was taken:** Figure 6's rotating band curve and Figure 7's base pressure parameter at the report's 24 Mach
   numbers and Figure 5's two correlation slopes, as numbers in `packages/physics/src/ballistics/mcdrag.ts`; the printed BRL-1 and M549 drag coefficients as
-  test data in `packages/physics/tests/ballistics-mcdrag.test.js`. Data only; the program listing was not read.
+  test data in `packages/physics/tests/ballistics-mcdrag.test.js`; the BRL aero range's measured drag of the BRL-1
+  and M549 read off Figures 16 and 23 at the program's Mach numbers, as test data in the same file. Data only; the
+  program listing was not read.
 
 ## Standard projectile outlines G6, G7 and G8
 

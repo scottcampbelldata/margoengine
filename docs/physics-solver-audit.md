@@ -4933,3 +4933,32 @@ firing-table papers or arXiv; closed forms of the yaw of repose, the flat-fire d
 calculators ship; no arrows), 6 (TypeScript only, no threads or floating origin; `steps` counts the work, a 900 m
 lay about 54,000), and 7 (`aim` lays a shot on a placed target, low or high arc, through wind, drift and the Earth,
 but there are no seeds for round-to-round dispersion). BREAK-05 is unchanged at 3 of 8.
+
+2026-11-29, **BREAK-04 DONE, 8 of 8** (McDrag landing B closes point 3). Each point, its commits and its tests
+(packages/physics/tests):
+
+1. **Tiers: met.** `Shot.model` `'point'` (fast) or `'modified'` (Lieske and Reiter's modified point mass), default
+   by whether `spin` is given: c332abb90e; ballistics.test.js.
+2. **Measured validation: met, at the state of the art.** Round shot against the 1861 12-pounder table of fire, held
+   out (7125088dc5; ballistics.test.js); drift against closed forms (c332abb90e); drag from shape against the BRL aero
+   range's measured BRL-1 and M549 drag, as close as McCoy's own program in every band (McDrag landing B;
+   ballistics-mcdrag.test.js "against the BRL aero range"; docs/limits.md "McDrag against measured drag").
+3. **Breadth: met.** The standard drag functions G1, G2, G5, G7, GI, GS and RA4 with ballistic coefficients
+   (92d15565bf), station weather, banded coefficients and range cards (bd91421c34), drag from a bullet's shape by
+   McDrag with G6 and G8 estimates and the G7 cross-check (7cb5271fce); ballistics.test.js, ballistics-mcdrag.test.js.
+   No web rival has a drag law for a projectile; the specialised calculators have the G tables, not shape drag.
+4. **Coupling: met.** ATMO-01's wind field, FIRE-05's gun, DYN-01 bodies through `bodyImpulses` (9a065c2fb1), strikes
+   to BREAK-01 through `ballistics:impacts` and back through `fragments` (87c635136d); coupling/ballistics.test.js,
+   coupling/ballistics-impacts.test.js.
+5. **Robustness: met.** No NaN or energy gain across the documented range, stiff steps cut, every input refused with
+   a coded error (f074d65f4f onward); ballistics.test.js, ballistics-mcdrag.test.js "refuses".
+6. **Scale: met.** The Rust kernel with SIMD and threads (aeffad4840), the floating origin (85982ba679), the solver on
+   the kernel with the wind grid in Rust, bit for bit (b46e3e644a); coupling/ballistics-kernel.test.js,
+   coupling/ballistics-origin.test.js. Work counts: `Trajectory.steps`.
+7. **Direction: met.** `aim` to a placed target, low or high arc (67786ef571), seeded dispersion (60c0aba266);
+   ballistics.test.js.
+8. **Honest: met.** docs/limits.md (round shot, drift, G6 and G8 estimates, McDrag's limits and its measured
+   accuracy); docs/known-bugs.md has no BREAK-04 entry.
+
+The entry's example page and debug view are built with BREAK-05's next piece (B5e), shared by both rows; the quick
+start and the three.js note are in the README.

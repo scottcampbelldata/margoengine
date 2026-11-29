@@ -83,6 +83,73 @@ test('McDrag on the G7 outline against the official G7 table: 11% subsonic, 9% t
   assert.match(G6_ESTIMATE.name, /estimate/);
 });
 
+// The BRL aero range's measured drag (the solid curves of McCoy's Figs. 16 and 23), read off the figures by pixel at
+// the program's Mach numbers. The reading holds to 0.003: the same trace of each figure's printed-program curve
+// meets the printed output to 0.003 at supersonic speeds.
+const RANGE = [
+  [
+    brl1,
+    BRL1,
+    { 1.2: 0.331, 1.3: 0.319, 1.4: 0.308, 1.5: 0.298, 1.6: 0.289, 1.7: 0.281, 1.8: 0.273, 2: 0.258, 2.2: 0.246, 2.5: 0.229 },
+  ],
+  [
+    m549,
+    M549,
+    {
+      0.6: 0.115,
+      0.7: 0.113,
+      0.8: 0.117,
+      0.85: 0.117,
+      0.9: 0.135,
+      0.925: 0.147,
+      0.95: 0.18,
+      0.975: 0.227,
+      1: 0.285,
+      1.1: 0.333,
+      1.2: 0.327,
+      1.3: 0.317,
+      1.4: 0.305,
+      1.5: 0.296,
+      1.6: 0.286,
+      1.7: 0.278,
+      1.8: 0.27,
+      2: 0.254,
+      2.2: 0.241,
+    },
+  ],
+];
+
+test('McDrag against the BRL aero range: as close to the measured drag as the printed program', () => {
+  const band = (m) => (m < 0.9 ? 0 : m <= 1 ? 1 : 2);
+  // McCoy's Fig. 25: the program's 1-sigma error against free-flight data is 6% subsonic, 11% transonic, 3% above.
+  const sigma = [0.06, 0.11, 0.03];
+  const sq = { ours: [0, 0, 0], mccoy: [0, 0, 0], n: [0, 0, 0] };
+  for (const [shape, table, range] of RANGE) {
+    const law = mcDrag(shape);
+    for (const [key, meas] of Object.entries(range)) {
+      const m = Number(key),
+        i = MCDRAG_MACH.indexOf(m),
+        ours = law.cd[i + 1],
+        mccoy = table[i],
+        b = band(m);
+      assert.ok(i >= 0);
+      // Within McCoy's stated scatter, or no further off than his own program where it misses (the M549 subsonic,
+      // 17% over; the BRL-1 above Mach 2, 6 to 9% under), plus the 0.004 of reading two curves off a figure.
+      const bound = Math.max(sigma[b] * meas, Math.abs(mccoy - meas)) + 0.004;
+      assert.ok(Math.abs(ours - meas) <= bound, `Mach ${m}: ${ours} against measured ${meas} (bound ${bound})`);
+      sq.ours[b] += (ours / meas - 1) ** 2;
+      sq.mccoy[b] += (mccoy / meas - 1) ** 2;
+      sq.n[b]++;
+    }
+  }
+  // Band by band, ours is within one point of McCoy's printed program (rms over both shells; docs/limits.md).
+  for (let b = 0; b < 3; b++) {
+    const ours = Math.sqrt(sq.ours[b] / sq.n[b]),
+      mccoy = Math.sqrt(sq.mccoy[b] / sq.n[b]);
+    assert.ok(ours <= mccoy + 0.01, `band ${b}: ours ${ours} against McCoy ${mccoy}`);
+  }
+});
+
 test('McDrag refuses shapes beyond the method', () => {
   for (const bad of [
     { ...brl1, noseLength: 0.9 },

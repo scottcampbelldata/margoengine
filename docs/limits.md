@@ -13352,6 +13352,15 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   band and base curves were read off the report's figures to 0.003 (0.03 on the band's steep rise, Mach 0.8 to 0.93;
   base 0.018 at Mach 1, where the printed output's value is used). Skin friction is at the sea-level Reynolds number
   of eq. 17. Zero yaw only: no yaw drag.
+- **McDrag against measured drag: at the state of the art** (2026-11-29). Against the BRL aero range's measured drag
+  of the BRL-1 bullet and the M549 shell (McCoy's Figs. 16 and 23, read off by pixel to 0.003), ours is as close as
+  McCoy's printed program, band by band (rms over both shells, ours / McCoy's): subsonic 17.1% / 17.0%, transonic
+  (Mach 0.9 to 1) 6.6% / 7.3%, supersonic 3.9% / 3.9% (the M549 alone 0.6%, the BRL-1 5.5%, under by 4 to 9% rising
+  with Mach from 1.2 to 2.5). Where the method misses (the M549 subsonic, 14 to 20% over; the BRL-1 above Mach 1.5)
+  McCoy's own program misses by the same; that is the published method's limit, against his stated 1-sigma of 6%,
+  11% and 3% (Fig. 25). These range data are not held out (McCoy fitted his base correlation to range data), and no
+  held-out set with full bullet dimensions was found: Courtney, Morris and Courtney's Doppler radar drag
+  (arXiv:1608.06500, 2016) gives calibre, weight and drag but not the lengths, ogive and boattail McDrag needs.
 - **G6 and G8 are estimates.** `G6_ESTIMATE` and `G8_ESTIMATE` are McDrag on the outlines a secondary source gives
   (flat base; G6 4.81 calibers, 2.53 nose, 6.99 caliber secant ogive; G8 3.64, 2.18 nose, 10 caliber ogive; pointed,
   7.82 mm). McDrag on the G7 outline differs from the official G7 table by 11% rms subsonic, 9% transonic (17% at

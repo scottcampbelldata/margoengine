@@ -22586,6 +22586,11 @@ samples, and the drag step for a kernel body, v / (1 + c dt), which is the close
   pointed length (for R_T/R) is plane geometry. Standard projectile outlines: Fr. Frog's "External Ballistics" page,
   https://www.frfrogspad.com/extbal.htm (2014; G6, G7, G8 lengths, noses and ogive radii), with Outer Edge
   Projectiles' glossary, https://outeredgeprojectiles.com.au/glossary-of-terms/ (G7, agreeing); dimensions only.
+  Measured validation (2026-11-29): the aero range curves of the same report's Figs. 16 (BRL-1) and 23 (M549), read
+  off the scan by pixel (the axes fitted from their ticks, the solid curve tracked through the dashed and dotted ones
+  on clean scan lines only). Searched for a held-out set with dimensions: E. Courtney, C. Morris and M. Courtney,
+  "Accurate Measurements of Free Flight Drag Coefficients with Amateur Doppler Radar", arXiv:1608.06500, 2016,
+  https://arxiv.org/abs/1608.06500 (read: names, weights and drag of commercial bullets, no shape dimensions).
 - Station weather (air.ts, 2026-11-29): A. Picard, R. S. Davis, M. Glaser and K. Fujii, "Revised formula for the
   density of moist air (CIPM-2007)", Metrologia 45 (2008) 149-155, https://doi.org/10.1088/0026-1394/45/2/004 (read,
   NIST's copy): equation (1), the vapour fraction (A1.1 to A1.3, Davis's saturation pressure and the enhancement
