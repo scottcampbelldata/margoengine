@@ -6,6 +6,101 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-11-29: a driven joint's motor lost its rate per unit of give, so a motor joint sags by its mass and a cone motor's twist runs past its limit (KB-PHYS-DRIVESCALE1, physics kernel)
+
+- **Repro:** `packages/physics/tests/motor-joint.test.js` "a motor joint holds a body at its offset against gravity, sagging
+  g / omega^2 whatever its mass" (`mass 100: offset 1.2628,-2.3672,-0.0751`) and `packages/physics/tests/next-cone-motor.test.js`
+  "the limits win when the target lies outside the cone, and the twist stops at its limit" (`twist -1.191 stops at 0.4`)
+  fail on main from f47a927e6b and pass at its parent 1a71eeea48. Bisected over the first-parent commits that touch
+  `packages/physics/src`, each built from `git archive` with its committed kernel blueprint; a kernel rebuilt from main's
+  sources fails the same way.
+- **Cause:** f47a927e6b ("a paced motor rings at its frequency about the joint", DYN-03) changed the rate scale in
+  `motor_row` (`packages/physics/kernel/src/joints.rs`) to `if force || flags & JOINT_DRIVE != 0 { 1.0 }`. Before it, a
+  driven joint (a motor joint, a cone's rotation motor) took `1.0 / give`, as every acceleration-model row did. Its message
+  says driven joints keep their own rows' rate, but the code drops the `1 / give`, so a drive's stiffness and damping per
+  kilogram are no longer per unit of the row's give: a 100 kg body is held 100 times more weakly than a 1 kg one, and a
+  cone motor aimed past the cone outpushes the limit's rows.
+- **Evidence:** on main's sources with only that branch changed to `if force { 1.0 } else if drive { 1.0 / give } else
+  { 1.0 / ease, or give }`, a rebuilt kernel passes all of `motor-joint.test.js`, `next-cone-motor.test.js` and
+  f47a927e6b's own `joint-motor-frequency.test.js` (10 of 10). Not landed here: the commit is DYN-03's.
+- **Owner:** DYN-03 (Claude (laptop)), `docs/physics-work-queue.md`. The DYN-03 row reads "P3 scored 8 of 8" while these
+  two tests and KB-PHYS-BALLLIMITREAD1 below fail on main.
+
+### Open 2026-11-29: limits on two turns of a ball joint read as quaternion parts no longer stop there, since its turns became exact swing and twist (KB-PHYS-BALLLIMITREAD1, physics kernel, needs a maintainer decision)
+
+- **Repro:** `packages/physics/tests/next-joint-limits.test.js` "limits on two axes hold both at once, and a free third
+  turns freely": `Y stops at its edge: 0.1896 is not within 0.03 of 0.1494`. Fails on main from 4343dd92ab ("a ball
+  joint's limits are exact swing and twist", DYN-03 point 1) and passes at its parent 83a9098c10 (bisected as
+  KB-PHYS-DRIVESCALE1).
+- **Cause, as far as found:** a generic joint locking only `linX`, `linY` and `linZ` has three free turns, so 4343dd92ab
+  now reads `angX` as the twist about X and `angY` as the Y part of the swing across X. The test spins a sphere at
+  (3, 3, 0) rad/s into limits of 0.3 rad on both and reads the quaternion's x and y against sin(0.15). On main the final
+  turn is q = (0.1393, 0.1896, 0.3026, 0.9236): split as swing times twist, the twist is 0.2994 rad and the swing's Y part
+  0.2911 rad, so both limits hold within the test's bound in the joint's own measures. What moved q's y part is the free
+  third turn: the swing's Z part runs to 0.67 rad (0.045 before), and q's y part is cos(t/2) s_y - sin(t/2) s_z, so a
+  free Z swing under a twist feeds it. A stop that is not along the old measure's rows leaves a speed along the free turn,
+  which a frictionless stop keeps, so the free turn is not by itself a fault.
+- **Decision wanted:** the test's expectation reads quaternion parts as the limited measures, which held for the old
+  rotation-vector rows only. The manager decides whether the test should read the joint's twist and swing (and the free
+  turn's motion be accepted), or whether DYN-03 should show the free speed is the exact frictionless stop's. Not edited
+  here. Owner: DYN-03 (Claude (laptop)).
+
+### Open 2026-11-29: a soft limit comes to its spring's depth tens of times slower than its damping allows, and its test's law is not a spring's (KB-PHYS-SOFTLIMITAPPROACH1, physics kernel, needs a maintainer decision)
+
+- **Repro:** `packages/physics/tests/next-limit-softness.test.js` "a joint with its own limit softness gives way past its
+  edge by torque over its spring, and a rigid one hardly": `1.5 Hz gives 1.561 times what 3 Hz does` (bound 2, within
+  0.2). Fails on main from e5d10dd250, the first blueprint built with the KB2161 chain; a kernel rebuilt from 7e545818d9
+  (the first of that chain that builds for Wasm) fails the same way (1.5612), and one rebuilt from 59be68b769's parent
+  1bad52efe2 passes. So the culprit is 59be68b769 (KB2161, the end-pose lock projection and the midpoint rule).
+- **The expectation is wrong:** the test asserts that half the frequency gives twice the give. A limit that gives way as a
+  spring of frequency omega about the effective inertia I comes to rest under a steady torque at tau / (I omega^2): half
+  the frequency, four times the give. The kernel does that, before and after KB2161: for the test's rod (I = 0.0334 kg m^2,
+  tau = 0.15 N m) the give after 60 s is 0.0128 rad at 3 Hz and 0.0537 rad at 1.5 Hz before, 0.0128 and 0.0532 after
+  (spring 0.0126 and 0.0505 in the swing's measure), a ratio of 4.2; at 6 Hz it is 0.0032 rad at 4 s, the spring's
+  0.0032. At 240 steps neither soft case has settled, and the 2.05 the test saw before KB2161 was a point on the way.
+- **Cause of the slow way there:** past its edge the limit does not move as a critically damped spring (zeta 1 would settle
+  in under 1 s at 1.5 Hz). It creeps at a steady rate: each substep it gains about the pose move of the torque's
+  acceleration and keeps none of the speed. Before KB2161 that move was h^2 a (1.43e-4 rad a step against 1.56e-4 at 8
+  substeps), after it h^2 a / 2 by the midpoint rule (7.3e-5), so the approach halved and the 240-step ratio fell to
+  1.56. The midpoint move is KB2161's deliberate rule; the speed the limit row takes away each substep is the limit's
+  (`packages/physics/kernel/src/joints.rs`, the limit rows past the edge, "pushes as a contact does").
+- **Decision wanted:** the test's law (ratio 2 at 4 s) cannot be met by a spring and should not be met by a fix; the manager
+  decides its replacement, for example the settled give against tau / (I omega^2) at both frequencies. Whether the limit's
+  creep (a 1.5 Hz soft limit taking about 40 s to reach its depth) is a defect of the limit rows is for DYN-03 (Claude
+  (laptop)), the owner of the joints' limits; the KB2161 lock projection's lane (P) changed only how fast it creeps.
+
+### Open 2026-11-29: a rope in water sinks 3.8 percent fast, its drag read on the speed before the step's own acceleration (KB-SOFT-WATERDRAGSPLIT1, physics soft)
+
+- **Repro:** `packages/physics/tests/soft-water.test.js` "water: a rope twice as dense as the water sinks broadside at the
+  speed its cylinder drag allows": `sinks at 0.7438 m/s against 0.7167` (bound 1 percent). Fails on main from 4cc36ec8ec
+  (KB-SOFT-F32MOMENTUM1, a free soft body in a frame at its centre of mass) and passes at its parent a8ea132a56.
+- **Cause:** not the frame, which only unmasks it. `SoftBodies.waterLoads` (`packages/physics/src/soft.ts`) applies the
+  drag once a step, before the step, as the closed form of quadratic drag on the speed the step starts with; the step then
+  adds the weight in water's acceleration a h. At the terminal speed that split gives k v^2 = a (1 + k v h), so
+  v^2 = v_t^2 + a v h: with a = g / 3 (the weight in water over the mass and its carried water), v_t = 0.7167 m/s and
+  h = 1/60 s that is 0.7435 m/s, the 0.7438 measured. Before 4cc36ec8ec the kernel lost speed to float32 rounding
+  (KB-SOFT-F32MOMENTUM1): the first step's speed in the water was 0.0513 m/s where g h / 3 is 0.0545, and in air 0.1611
+  where g h is 0.1635, which hid most of the split's 3.8 percent (0.7205, 0.5 percent fast). The frame now gives 0.0545
+  and 0.1635 exactly.
+- **Owner:** SOFT-01 (Claude (laptop)), which landed the water loads in 1b7d95a485. The test is right; the drag needs the
+  step's acceleration in its closed form, or to be taken inside the step's pieces.
+
+### Open 2026-11-29: a stiff undamped surface soft volume has an internal mode that grows 2.2 times a step in free flight (KB-SOFT-STIFFMODE1, physics soft)
+
+- **Repro:** `packages/physics/tests/soft-volume-extremes.test.js` "a surface soft volume gains no energy at the ends of its
+  stiffness, damping and speed": `surface, stiff, undamped: energy 3786.8 J past the 3778.7 J it started with at step 26`.
+  Fails on main from 4cc36ec8ec and passes at its parent a8ea132a56 (the test was added at 497bdbe390, 05:44 the same day,
+  and passed from then to a8ea132a56).
+- **Cause, as far as found:** `SoftBodyDesc.volume(sphere(0.4, 16, 12), { stiffness: 2000, damping: 0 })` dropped from
+  1 m holds a mode whose kinetic energy about the centre of mass grows by 2.2 times every 1/60 s step while it falls,
+  before it meets the floor, at both commits. Before 4cc36ec8ec it starts from about 1e-9 J under a rounding floor of
+  2e-6 J and is 0.58 J at step 27 when the ball lands, so the total energy still falls; in the frame it starts from 1.4e-7
+  J at step 2, is 21 J at step 26, and the total passes its start. So the frame seeds the mode about 100 times larger, and
+  the growth itself is older: an undamped surface volume at the top of its stiffness range is unstable in flight at the
+  default substeps. Not traced further.
+- **Owner:** SOFT-04 and SOFT-06 (Claude (laptop)), the volume's solvers, with KB-SOFT-F32MOMENTUM1's frame. The test is
+  right: with no work but gravity's, the energy cannot rise.
+
 ### Fixed 2026-11-29: the ragdoll push sweep measured a physics dist built from other sources and said nothing (KB-RAGDOLL-STALEDIST1, ragdoll)
 
 - **Repro:** in a worktree, build physics (`node scripts/build-modern.js --precompiled --only=physics`), then land or
