@@ -37,6 +37,11 @@ export function eyeOcclusionAlpha(variables?: Record<string, unknown>, width?: n
     data: Uint8Array;
 };
 
+export function liftOntoSkin(sheet: Float64Array, skin: {
+    positions: ArrayLike<number>;
+    normals: ArrayLike<number>;
+}, gap?: number, reach?: number): Float64Array | undefined;
+
 export function microNormalVariance(image: Pixels): number;
 
 // Not exported from this entry, but used by the exports above:

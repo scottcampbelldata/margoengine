@@ -38,7 +38,7 @@ import type { ExportNode, MaterialData, TextureData } from '@margoengine/exporte
 import { decodePNG } from '@margoengine/decoders/png';
 import type { ExtensionHooks, FBXExtension, MaterialRead } from './extension.js';
 import { id, objectName } from './document.js';
-import { composeTRS, multiply, transformPoint } from './math.js';
+import { composeTRS, inverse, multiply, transformNormal, transformPoint } from './math.js';
 import type { MeshBinding, SceneContext } from './scene.js';
 import { anchorLidShadow } from './eye-margin.js';
 
@@ -303,15 +303,6 @@ export function characterCreator(json: unknown, options: CharacterCreatorOptions
       const source = mesh.materialIndex < 0 ? undefined : sourceOf(mesh);
       if (source && !meshOf.has(objectName(source))) meshOf.set(objectName(source), objectName(mesh.model));
     }
-    const shells: MeshBinding[] = [],
-      heads: MeshBinding[] = [];
-    for (const mesh of ctx.meshes) {
-      if (mesh.materialIndex < 0) continue;
-      const shader = shaderOf(mesh);
-      if (shader === 'RLEyeOcclusion') shells.push(mesh);
-      else if (shader === 'RLHead') heads.push(mesh);
-    }
-    if (!shells.length || !heads.length) return false;
     const world = worlds(ctx.roots),
       place = (mesh: MeshBinding) => {
         const m = world.get(mesh.node),
@@ -321,6 +312,51 @@ export function characterCreator(json: unknown, options: CharacterCreatorOptions
           out.set(m ? transformPoint(m, p[i], p[i + 1], p[i + 2]) : [p[i], p[i + 1], p[i + 2]], i);
         return out;
       };
+    // Hair sheets (scalp base, stubble, brow colour) lie on the skin: any part the export left under it is lifted out.
+    const nameOf = (mesh: MeshBinding) => {
+        const source = mesh.materialIndex < 0 ? undefined : sourceOf(mesh);
+        return source ? objectName(source) : '';
+      },
+      skins = ctx.meshes.filter((mesh) => {
+        const shader = shaderOf(mesh);
+        return shader === 'RLHead' || shader === 'RLSkin' || /^Std_Skin_/.test(nameOf(mesh));
+      }),
+      // Character Creator's sheet layers by name; lashes and brow hairs are strand cards rooted in the skin on purpose.
+      sheets = ctx.meshes.filter((mesh) => /Clap|Scalp|Beard|Stubble|Brows_(Base|Color)/.test(nameOf(mesh)));
+    if (skins.length && sheets.length) {
+      const parts = skins.map((mesh) => {
+          const m = world.get(mesh.node),
+            n = mesh.geometry.normals;
+          if (!n) return undefined;
+          const normals = new Float64Array(n.length);
+          for (let i = 0; i < n.length; i += 3)
+            normals.set(m ? transformNormal(m, n[i], n[i + 1], n[i + 2]) : [n[i], n[i + 1], n[i + 2]], i);
+          return { positions: place(mesh), normals };
+        }),
+        skin = {
+          positions: Float64Array.from(parts.flatMap((p) => (p ? [...p.positions] : []))),
+          normals: Float64Array.from(parts.flatMap((p) => (p ? [...p.normals] : []))),
+        };
+      for (const mesh of sheets) {
+        const lifted = liftOntoSkin(place(mesh), skin);
+        if (!lifted) continue;
+        const m = world.get(mesh.node),
+          back = m && inverse(m),
+          out = Float32Array.from(mesh.geometry.positions);
+        for (let i = 0; i < out.length; i += 3)
+          out.set(back ? transformPoint(back, lifted[i], lifted[i + 1], lifted[i + 2]) : lifted.subarray(i, i + 3), i);
+        mesh.geometry.positions = out;
+      }
+    }
+    const shells: MeshBinding[] = [],
+      heads: MeshBinding[] = [];
+    for (const mesh of ctx.meshes) {
+      if (mesh.materialIndex < 0) continue;
+      const shader = shaderOf(mesh);
+      if (shader === 'RLEyeOcclusion') shells.push(mesh);
+      else if (shader === 'RLHead') heads.push(mesh);
+    }
+    if (!shells.length || !heads.length) return false;
     // The head's skin as one triangle list, and its centre: the face is in front of it.
     const parts = heads.map((mesh) => ({ positions: place(mesh), indices: mesh.geometry.indices })),
       positions = new Float64Array(parts.reduce((n, p) => n + p.positions.length, 0)),
@@ -654,4 +690,63 @@ async function cavityOcclusion(
       data.set([g, g, g, 255], i);
     }
   return { name: `${name} occlusion`, mimeType: 'image/png', image: await encodePNG({ width, height, data }) };
+}
+
+/**
+ * Lifts a hair sheet that lies on the skin (Character Creator's scalp base, stubble or brow colour, drawn blended over
+ * the skin) out of it where the export left it under the surface: each vertex closer to the skin than `gap` along the
+ * normal of its nearest skin vertex moves out to `gap`. Under the skin the depth test hides the sheet with a hard edge
+ * (the old man's scalp base dips 1.25 mm under his temples and leaves a bare round patch; a third of his stubble's
+ * vertices sit up to 1.3 mm under his chin). Hair cards, which root into the scalp on purpose and reach centimetres off
+ * it, are left alone: a mesh is a sheet when 95% of its vertices are within `reach` of a skin vertex. The skin as world
+ * positions and unit normals, the sheet as world positions, all in glTF metres. Undefined when it is not a sheet or
+ * nothing moves.
+ */
+export function liftOntoSkin(
+  sheet: Float64Array,
+  skin: { positions: ArrayLike<number>; normals: ArrayLike<number> },
+  gap = 1e-4,
+  reach = 0.005,
+): Float64Array | undefined {
+  const cell = reach,
+    grid = new Map<string, number[]>(),
+    key = (x: number, y: number, z: number) =>
+      `${Math.floor(x / cell)},${Math.floor(y / cell)},${Math.floor(z / cell)}`,
+    { positions: p, normals: n } = skin;
+  for (let i = 0; i + 2 < p.length; i += 3) {
+    const k = key(p[i], p[i + 1], p[i + 2]);
+    let list = grid.get(k);
+    if (!list) grid.set(k, (list = []));
+    list.push(i);
+  }
+  const nearest = new Int32Array(sheet.length / 3).fill(-1);
+  let near = 0;
+  for (let v = 0; v < nearest.length; v++) {
+    const [x, y, z] = [sheet[3 * v], sheet[3 * v + 1], sheet[3 * v + 2]],
+      [cx, cy, cz] = [Math.floor(x / cell), Math.floor(y / cell), Math.floor(z / cell)];
+    let best = reach * reach;
+    for (let a = -1; a <= 1; a++)
+      for (let b = -1; b <= 1; b++)
+        for (let c = -1; c <= 1; c++)
+          for (const h of grid.get(`${cx + a},${cy + b},${cz + c}`) ?? []) {
+            const d = (p[h] - x) ** 2 + (p[h + 1] - y) ** 2 + (p[h + 2] - z) ** 2;
+            if (d <= best) [best, nearest[v]] = [d, h];
+          }
+    if (nearest[v] >= 0) near++;
+  }
+  if (!nearest.length || near < 0.95 * nearest.length) return undefined;
+  const out = Float64Array.from(sheet);
+  let moved = 0;
+  for (let v = 0; v < nearest.length; v++) {
+    const h = nearest[v];
+    if (h < 0) continue;
+    const s =
+      (sheet[3 * v] - p[h]) * n[h] +
+      (sheet[3 * v + 1] - p[h + 1]) * n[h + 1] +
+      (sheet[3 * v + 2] - p[h + 2]) * n[h + 2];
+    if (!(s < gap)) continue;
+    for (let k = 0; k < 3; k++) out[3 * v + k] += (gap - s) * n[h + k];
+    moved++;
+  }
+  return moved ? out : undefined;
 }

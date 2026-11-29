@@ -6,7 +6,7 @@ import { decodePNG } from '@margoengine/decoders/png';
 import { encodePNG } from '@margoengine/exporters/capture';
 import { convertFBX } from '../dist/index.js';
 import { pbrMaterials } from '../dist/pbr.js';
-import { characterCreator, eyeOcclusionAlpha, microNormalVariance } from '../dist/character-creator.js';
+import { characterCreator, eyeOcclusionAlpha, liftOntoSkin, microNormalVariance } from '../dist/character-creator.js';
 import { rigFixture, readGLB } from './native-scene-helper.js';
 
 const grey = (v, size = 2) => {
@@ -301,4 +301,39 @@ test('the normal blend map turns with the base normal (reoriented normal mapping
   // A blend strength of 0 keeps the base.
   const base = await fromFolder('Std_Skin_Head', maps, head({ 'Normal Blend Strength': 0 }));
   assert.ok(Math.abs(tiltOf(base.image(base.m.normalTexture).data) - 0.35) < 0.02);
+});
+
+// KB-FBX-CCSHEET1: the old man's scalp base dipped 1.25 mm under his temples, so the depth test cut a bare round patch
+// out of it with a hard edge (the "slab" in the three-quarter view), and a third of his stubble sat under his chin.
+test('a hair sheet the export left under the skin is lifted onto it; cards and sheets above it are left alone', () => {
+  const grid = (z) => {
+    const out = [];
+    for (let i = 0; i < 20; i++) for (let j = 0; j < 20; j++) out.push(i * 0.001, j * 0.001, z(i, j));
+    return Float64Array.from(out);
+  };
+  const skin = { positions: grid(() => 0), normals: grid(() => 1).map((v, k) => (k % 3 === 2 ? 1 : 0)) };
+  // Half the sheet 1 mm under the skin, half 1 mm over it.
+  const sheet = grid((i) => (i < 10 ? -0.001 : 0.001)),
+    lifted = liftOntoSkin(sheet, skin);
+  for (let v = 0; v < 400; v++) {
+    const z = lifted[3 * v + 2];
+    if (v < 200) assert.ok(Math.abs(z - 1e-4) < 1e-12, `lifted to the gap: ${z}`);
+    else assert.equal(z, 0.001);
+    assert.equal(lifted[3 * v], sheet[3 * v]);
+  }
+  // A card reaching 2 cm off the skin is not a sheet; a sheet wholly over the skin needs nothing.
+  assert.equal(
+    liftOntoSkin(
+      grid((i) => (i < 2 ? -0.001 : i * 0.001)),
+      skin,
+    ),
+    undefined,
+  );
+  assert.equal(
+    liftOntoSkin(
+      grid(() => 0.001),
+      skin,
+    ),
+    undefined,
+  );
 });
