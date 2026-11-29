@@ -1091,6 +1091,21 @@ both registry mirrors and the snapshot fingerprint.
   canopy against the sky) and the near crown at the top left. Next: whether a blade's sub-pixel sway or its coverage
   changes beyond that sway. Also to weigh: the sway reach (`moving` 1) has no depth test either, so with the distance
   it could refuse a far swaying surface's trail over a nearer one (a stricter check, not done here).
+  Narrowed (2026-11-29, lane B, renders `.lane/st/r70-*` untracked, base early 0.711 / mid 0.640): the shimmer is the
+  biomes near grass layer (`NEAR_GRASS` in `packages/biomes/src/objects.ts`, 40 m, lod 12 / 24 / 40). With that layer
+  off the shot passes, early 0.387 / mid 0.492; with the main field off nothing changes (0.715 / 0.656); at half the
+  near layer's density early reads 0.620, its 14 to 17 m pixels 3,057 to 1,228, so it grows with the layer's blades.
+  Ruled out, each on a fresh render: SceneTargets drawing the grass in another pose (it uses the colour pass's
+  `poseCode`, eye and footprint); the grass pose's eye terms (eye frozen at the probe's: 0.710, gone 0.83 % either
+  way); the near layer's ring edges (all split to 39 m: 0.731; all covered: 0.565, which lowers 10 m, the split core,
+  but leaves 14 to 17 m); `edgeThin` measured from a frozen point (0.710); the coverage-depth threshold at 0.05 in
+  place of the blade's hash (0.697); the blend order (fixed as KB-SCATTER-BLENDORDER1, 0.725). With every blade one
+  colour (tone, hue, dry and tip off) early reads 0.481 on the same geometry, so the off pixels are colour changes of
+  thin, high-contrast blades over a dark bush at 14 to 17 m. Next: whether a pixel that mixes a sub-pixel blade with
+  what lies metres behind it changes by parallax alone (right in the render, a limit of a one-depth warp) or by
+  something the engine does wrong. Mid's sky smear at the top left: in the probe frame the branch (9 m, moving -61,
+  -33 px a frame by the camera alone) is still on screen; the off pixels are sky pixels along its leaves' leading
+  edges, darker than the sky, further ahead than `blurReach` allows (a sub-frame's blur, about 2 px at 8 sub-frames).
 - **Rail-line penumbra mid (traced, 2026-11-29):** the fresh render finds 1,699 interior pixels of penumbra ground
   (bound needs 2,055). Plants cover 87,848 of the 98,853 penumbra pixels; the 11,005 on the ground are mostly far
   (median nearness 225 of 255 at scale 2,000 m: about 250 m), where a 20 m tree's penumbra is about 0.2 m wide, under a
