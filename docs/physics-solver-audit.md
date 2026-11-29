@@ -2296,7 +2296,18 @@ The two renderers agree with each other and replay exactly; the shortfall is the
    parameters (0.03051 versus 0.02011–0.02079 sr⁻¹). The clear surrounding water also shows an exaggerated
    halo. The published numerical reference lacks the per-case angular input tables. The available field
    radiometry combines foam and unknown bubble populations. The diffusion prototype is excluded from
-   the production effect. [Finite-cloud reference](https://doi.org/10.1364/OE.17.011747)
+   the production effect. In the above-water renderer's reachable 84°–160° interval, full geometric ray
+   orders also give higher log-RMSE than the shipped first reflection on Zhang's normalized clean-bubble
+   curve (0.451 versus 0.430). The reported backscatter rise from 160° is outside both approximations.
+   [Finite-cloud reference](https://doi.org/10.1364/OE.17.011747) ·
+   [Measured angular shape](https://doi.org/10.4319/lo.2002.47.5.1273)
+
+   `3b7ea09a57`, `packages/water/test/first-wake-foam-proof.mjs`, confirms the original 1920×1080
+   stern and bow cameras at 31 and 79 s, with their two-exposure shutter and all twelve local assets.
+   The accepted physics is identical across the WebGPU and WebGL2 runs (stern `8b8a7f9f3270802e`,
+   bow `419b335d788a1950`) and each renderer reproduces its pixels exactly after rewind. The accepted
+   foam changes 23,508 WebGPU and 36,743 WebGL2 bow pixels. The locked shot comparisons cover surface
+   foam, contact and hull wetness. Dense submerged bubble transport remains outside this shot proof.
 
 ### SEA-04 Local dispersive free surface (`physics/sea`, commits 33ab69766, 10d649b5c, 4ec0717e8), owner Codex: REOPENED
 
