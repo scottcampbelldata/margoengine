@@ -859,7 +859,9 @@ both registry mirrors and the snapshot fingerprint.
   `edgeThin` popping whole clumps (a shrink over a quarter of the band: early 0.726, region 4,504, mid flat, not
   landed); the covered ring's order-dependent over blending of atomically appended instances (ring 1 drawn split: early
   0.735, mid 0.680, not landed); LOD ring edges (12 and 24 m hold few off pixels); `follow` (its cells are world-fixed).
-  Still to test: TAA history on thin blades in this shot, and the blades' shading from frame to frame. Older notes: early 3,133
+  TAA history is not it either: history weight 0 (`.lane/st/rail-taa0`) makes it worse, early 1.04, the grass region
+  5,966 off. Still to test: the blades' shading and coverage from frame to frame at 14 to 17 m (the split ring's opaque
+  core against its covered tip, and the hashed coverage depth). Older notes: early 3,133
   of 7,284 off pixels at 10 to 30 m, mostly the roadside grass at x 470 to 610, y 600 to 655, whose engine velocity
   differs from the camera's warp by 0.25 to 0.5 px (under the half pixel `animatedAt` takes as swaying) on thin blades
   over dark ground; the grass's own velocity pass exists (`ScatterVelocity`). Mid: 1,654 of 4,426 beyond 300 m (far
