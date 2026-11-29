@@ -219,3 +219,103 @@ test('joint errors are coded and carry the joints help link', () => {
   assert.throws(() => joint.setAnchorA([0, 0, 0]), { code: 'state', message: /#physics-joints$/ });
   physics.dispose();
 });
+
+test('a limit taken away frees its axis again: a hinge, a ball joint turn, a spring and a shared slide', () => {
+  // A hinge about z spun at 2 rad/s with no gravity: held at 0.3 rad by its limit, and with the limit cleared a free
+  // spin keeps its speed, so 60 steps of 1/60 s turn it 2 rad more.
+  const physics = new Physics(null, { gravity: [0, 0, 0] }),
+    post = physics.addBody(null, { type: 'fixed', colliders: [] }),
+    door = physics.addBody(null, {
+      colliders: { shape: 'sphere', radius: 0.5, mass: 2 },
+    }),
+    hinge = physics.addJoint(post, door, {
+      type: 'revolute',
+      axis: [0, 0, 1],
+      limits: [-0.3, 0.3],
+    });
+  door.setAngularVelocity([0, 0, 2]);
+  for (let i = 0; i < 120; i++) physics.step();
+  near(rotationVector(door.rotation)[2], 0.3, 0.01, 'the hinge stops at its limit');
+  assert.equal(hinge.clearLimits(), hinge);
+  assert.equal(hinge.limits, null);
+  door.setAngularVelocity([0, 0, 2]);
+  const before = rotationVector(door.rotation)[2];
+  for (let i = 0; i < 60; i++) physics.step();
+  near(rotationVector(door.rotation)[2] - before, 2, 1e-3, 'the freed hinge turns at its speed');
+  near(door.angularVelocity[2], 2, 1e-6, 'and keeps it');
+  hinge.setLimits(-0.3, 0.3).clearAxisLimits('angX'); // the same axis by name
+  assert.equal(hinge.axisLimits('angX'), null);
+
+  const ball = physics.addBody(null, {
+      position: [5, -1, 0],
+      colliders: { shape: 'sphere', radius: 0.2, mass: 1 },
+    }),
+    socket = physics.addJoint(post, ball, {
+      type: 'spherical',
+      anchorA: [5, 0, 0],
+      anchorB: [0, 1, 0],
+      limits: { angY: [-0.3, 0.3], angX: [-0.5, 0.5] },
+    });
+  socket.clearAxisLimits('angY');
+  assert.equal(socket.axisLimits('angY'), null);
+  near(socket.axisLimits('angX')[1], 0.5, 1e-7, 'the other limit stays');
+  ball.setAngularVelocity([0, 2, 0]);
+  for (let i = 0; i < 30; i++) physics.step();
+  near(rotationVector(ball.rotation)[1], 1, 1e-3, 'the freed turn passes its old limit at its speed');
+  socket.clearAxisLimits('angZ'); // no limit there: nothing changes
+  assert.throws(() => socket.clearAxisLimits('linX'), {
+    code: 'unsupported',
+    message: /locks linX/,
+  });
+  assert.throws(() => socket.clearAxisLimits('up'), {
+    code: 'unsupported',
+    message: /Unknown joint axis/,
+  });
+
+  // A spring between a post and a 1 kg bob with no gravity, limited to 0.9..1.1 m, thrown outward at 5 m/s: the limit
+  // stops it at 1.1 m; without it the bob swings out to rest + v sqrt(m / k) = 1 + 5 / 10 = 1.5 m.
+  const reach = (limited) => {
+    const world = new Physics(null, { gravity: [0, 0, 0] }),
+      anchor = world.addBody(null, { type: 'fixed', colliders: [] }),
+      bob = world.addBody(null, {
+        position: [1, 0, 0],
+        colliders: { shape: 'sphere', radius: 0.1, mass: 1 },
+      }),
+      spring = world.addJoint(anchor, bob, {
+        type: 'spring',
+        restLength: 1,
+        stiffness: 100,
+        damping: 0,
+      });
+    spring.setAxisLimits('linX', 0.9, 1.1);
+    if (!limited) assert.equal(spring.clearAxisLimits('linX').axisLimits('linX'), null);
+    bob.setLinearVelocity([5, 0, 0]);
+    let far = 0;
+    for (let i = 0; i < 120; i++) {
+      world.step();
+      far = Math.max(far, bob.position[0]);
+    }
+    world.dispose();
+    return far;
+  };
+  near(reach(true), 1.1, 0.01, 'the limited spring stops at its greatest length');
+  near(reach(false), 1.5, 0.02, 'the freed spring reaches its closed-form stretch');
+
+  const weight = physics.addBody(null, {
+      position: [9, -1, 0],
+      colliders: { shape: 'sphere', radius: 0.1, mass: 1 },
+    }),
+    rope = physics.addJoint(post, weight, {
+      type: 'rope',
+      anchorA: [9, 0, 0],
+      length: 1,
+    });
+  assert.throws(() => rope.clearAxisLimits('linX'), {
+    code: 'unsupported',
+    message: /length is its limit/,
+  });
+  near(rope.axisLimits('linX')[1], 1, 1e-7, 'the rope keeps its length');
+  socket.remove();
+  assert.throws(() => socket.clearAxisLimits('angX'), { code: 'state' });
+  physics.dispose();
+});

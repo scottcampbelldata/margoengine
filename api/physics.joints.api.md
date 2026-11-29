@@ -196,6 +196,7 @@ export class PhysicsJoint {
     get torque(): [number, number, number];
     flip(): this;
     setLimits(min: number, max: number): this;
+    clearLimits(): this;
     get limits(): [number, number] | null;
     setCone(swing: number | readonly [number, number], twist?: readonly [number, number]): this;
     get cone(): {
@@ -214,6 +215,7 @@ export class PhysicsJoint {
     setMotorCaps(maxForce: number, maxTorque: number): this;
     setMotorSpring(frequency: number, dampingRatio?: number): this;
     setAxisLimits(dof: JointDof, min: number, max: number): this;
+    clearAxisLimits(dof: JointDof): this;
     setAxisMotor(dof: JointDof, motor: MotorOptions): this;
     clearMotor(): this;
     set contactsEnabled(value: boolean);

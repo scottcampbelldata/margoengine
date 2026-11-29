@@ -521,6 +521,12 @@ export class PhysicsJoint {
     this.wake();
     return this;
   }
+  /** Takes the limits of a hinge's angle or a slider's travel away again, so the axis is free; the bodies wake. */
+  clearLimits(): this {
+    this.owner.kernel.columns.jointFlags[this.row] &= ~(JOINT_LIMIT << this.unit());
+    this.wake();
+    return this;
+  }
   get limits(): [number, number] | null {
     const axis = this.unit(),
       { row } = this,
@@ -823,6 +829,21 @@ export class PhysicsJoint {
     columns[`jointMin${axis}`][row] = distance && min === 0 ? -Infinity : min;
     columns[`jointMax${axis}`][row] = max;
     columns.jointFlags[row] |= JOINT_LIMIT << axis;
+    this.wake();
+    return this;
+  }
+  /**
+   * Takes the limits of one axis away again, so it is free as before {@link PhysicsJoint.setAxisLimits}; the bodies wake. An
+   * axis with no limit stays as it is. Axes that share one limit lose it by the first of them.
+   * @throws MargoError (`unsupported`) for an unknown axis, one the joint locks, and a rope, whose length is its limit.
+   */
+  clearAxisLimits(dof: JointDof): this {
+    const axis = this.free(dof);
+    if (this.type === 'rope')
+      throw jointInput(
+        "A rope's length is its limit; drop its least length with setAxisLimits('linX', 0, length), or remove the joint.",
+      );
+    this.owner.kernel.columns.jointFlags[this.row] &= ~(JOINT_LIMIT << axis);
     this.wake();
     return this;
   }

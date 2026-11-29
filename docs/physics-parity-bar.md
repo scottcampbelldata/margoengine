@@ -206,6 +206,11 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
   `jointFrames` debug view (frame axes, limit arcs and bars, cone rims) are in the physics README "Joints and motors";
   example page `examples/physics-joints.html` (hinged door, motorised arm, chain). Tests:
   `packages/physics/tests/joint-axes.test.js`. Speed against the rival's demo waits for the quiet speed phase.
+- **Score (2026-11-29, Claude laptop, under the rules of 2026-11-28): not DONE, 1 of 8** (point 8). Open: 1 (a ball
+  joint's three-turn limits are exact only for small other turns; the two tiers are not behind one option), 2 (closed
+  forms only, no measured data), 3 (no motor on a spring's distance; a limit can be taken away again since 2026-11-29,
+  `clearLimits` and `clearAxisLimits`), 4 (no LIFE-07 coupling test), 5 (no extremes sweep), 6 (no joint work
+  counts), 7 (no placed events or target tracks).
 
 ### P4. DYN-07 Character controller and ragdoll
 

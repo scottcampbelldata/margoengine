@@ -11501,7 +11501,8 @@ reduced coordinates, exact for robot arms and ragdolls (see "Multibody joints").
 
 On every joint, `joint.setAxisLimits(dof, min, max)` and `joint.setAxisMotor(dof, motor)` limit and drive any axis it does
 not lock (`linX`, `linY`, `linZ`, `angX`, `angY`, `angZ`; a rope's and a spring's one axis is `linX`, the distance from 0),
-and `joint.axisLimits(dof)` reads a limit back (`null` for none). A motor drives toward `targetVelocity`, or as a spring
+`joint.axisLimits(dof)` reads a limit back (`null` for none), and `joint.clearAxisLimits(dof)` takes it away again
+(`joint.clearLimits()` on a hinge or a slider; a rope's length is its limit and stays). A motor drives toward `targetVelocity`, or as a spring
 toward `targetPosition` (`stiffness` and `damping`, or `frequency` and `dampingRatio`), capped at `maxForce` (N or N m).
 `setLimits` and `setMotor` are the same calls for a joint with one free axis (a hinge, a slider, a rope's winch). A spring
 takes no motor on its distance, which the spring drives, and a ball joint with axis limits takes no rotation motor, which
