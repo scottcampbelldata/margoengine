@@ -18030,6 +18030,21 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   debug view and the example page.
 - **Size:** the entry is 13,648 B gzip (12,526 B before the firing solution; 11,441 B before the spin drift; 11,008 B before the roll and the bounded steps; 9,259 B before the ground, the record and the turn; 7,243 B before strikes; 4,483 B before the solver). Core and Stage gain zero bytes.
 
+Light through leaves (2026-11-29). `ScatterOptions.leafTransmission` adds a Lambertian transmission lobe,
+albedo x T x 0.96 x (1 - metalness) x max(-n.l, 0) / pi, to core's direct light on faces turned from the sun, only under attached `Shadows` (without them: none drawn), T the
+transmittance over reflectance per linear RGB channel (0 to 4; default [1.0909, 1.1726, 0], green sycamore maple leaves,
+ANGERS 2003), the transmitted albedo held to 1 less the albedo. On by default for a double-sided material whose textures
+state an `alphaCutoff` above 0, and for the biome shrubs, ferns and palm fronds; off for closed crown lobes, cone skirts,
+bark and stone. Not modelled: sky light through a leaf, thickness or per-species spectra (conifer needles take the
+broadleaf value), a leaf's own scattering lobe. Under `Shadows` a pixel still makes one lookup, offset toward the sun.
+A shader whose plugin replaced core's `direct` draws none. Fixed for the scatter's life.
+Accepted trade, measured on the RTX A6000 at e3e7982af9 (the biome look check's oak forest): median tree luma texture
+0.0687 without shadows, unchanged (0.0656 over ecd8c518b0, whose far ring differs). The lobe lifts a crown's dark cards, which that number counts against: drawn without shadows it
+fell to 0.0544 (floor 0.062, hence the gate); in a run of the same forest with shadows and every part casting, 0.0703
+without the lobe and 0.0591 with it, while by eye the distant crowns read green and parted rather than black. Leaf-scale
+self-shading inside a card, finer than a shadow map holds, is not modelled and would keep more of that contrast
+(Smolander and Stenberg 2003, shoot scale clumping, is the next model to try).
+
 === Known bugs and unverified features (docs/known-bugs.md) ===
 
 # Known bugs and unverified features
@@ -18126,20 +18141,70 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   normals out from it, in the card's own plane, so neither winding is the card's front; `fir-sprays` builds both
   windings on shared vertices too. See KB-PROCEDURAL-WINDING2.
 
-### Open 2026-11-29: conifer imposter cards and fir sprays carry both windings on shared vertices (KB-PROCEDURAL-WINDING2, procedural)
+### Fixed 2026-11-29: fir sprays, needle sprays, shrub leaves and leaf clumps carried both windings (KB-PROCEDURAL-WINDING2, procedural)
 
+- **Repro:** every card triangle of `generateFirSprayLevels` (all three rings) and of `generateConiferMesh` canopies
+  (all species and levels) was built twice on the same vertices, once a winding; every leaf of `generateShrubMesh` and
+  `generateTundraShrubMesh` and every leaf clump of `generateTreeMesh('broadleaf')` twice on the same points.
+- **Cause:** as KB-PROCEDURAL-WINDING1: under a double-sided material the later winding wins the depth tie, so from one
+  side of a card its normal is turned away. In `generateConiferMesh` the two windings also cancelled in
+  `computeVertexNormals`, so the vertex normals came from rounding residue or the crown direction alone: at detail 2 a
+  Douglas fir's canopy had 13 percent of its normals below the horizon.
+- **Fix:** one winding a card, its front toward the normal it shades with (`card-winding.ts` `windToNormals`; the
+  conifer sprays wind face up and their skirts outward before the normals are computed). A double-sided draw shades
+  the back face with the flipped normal. Corners are unchanged on every mesh; positions, normals and uvs of fir sprays
+  and shrubs too; the broadleaf crown's middle counts a clump card twice, so its normals move by float32 rounding only
+  (1.5e-4). Conifer canopy normals are now the sprays' own, half turned to the crown, as `Mesh.finish` meant them (mean
+  y 0.54 to 0.79 at detail 2). The conifer imposter images are byte-identical. Triangles halve on the cards (shrub
+  3,120 to 1,560, tundra shrub 6,240 to 3,120, broadleaf canopy 6,240 to 5,520). Foliage must draw double sided: the
+  city's `leaves` part says so (`BuildingMaterial.doubleSided`), and the gameplay sandbox and the city demo's source
+  follow it. Built demo pages keep their old bundle until rebuilt.
+- **Regression test:** `packages/procedural/test/card-winding.test.js`: no card triangle has a reversed twin, every
+  card's front faces its normals, and the same meshes with the other winding added fail both.
+- **Still open:** the conifer imposter (`generateConiferImposter`), whose normals lie in the card's plane: with the
+  conifer far-ring rework (KB-PROCEDURAL-OAKIMPOSTER1).
 - **Owners (manager, 2026-11-29):** the conifer imposter's winding stays with KB-PROCEDURAL-OAKIMPOSTER1's lane (lane
   C); fir sprays and shrubs, and back-face leaf transmission in scatter, are lane E's.
 
-- **Repro:** `generateConiferImposter` (packages/procedural/src/conifers.ts, `idx.push(a0, b0, a1, a1, b0, b1, a0, a1,
-  b0, a1, b1, b0)`) and `generateFirSprayLevels` (packages/procedural/src/fir-sprays.ts, two `indices.push` a strip
-  quad) build each quad twice, once a winding, on the same vertices.
-- **Cause:** as KB-PROCEDURAL-WINDING1: under a double-sided material the later winding wins the depth tie, so from
-  one side of each quad its normal is flipped. The conifer imposter's normals lie in the card's plane (out from the
-  axis and a little up), so no single winding is right from both sides: it needs its own design (half-cards, or a
-  baked normal per texel as the broadleaf far ring takes).
-- **Next:** fir sprays: one winding a quad by the sign of its summed vertex normals against its face, with the
-  `wrongSides` test of broadleaves.test.js. Conifer imposter: with the conifer far-ring rework.
+### Fixed 2026-11-29: tree foliage seen from the side away from the sun drew near black (KB-SCATTER-LEAFLIGHT1, scatter)
+
+- **Seen:** Above the Treeline meadow stills: the subalpine firs' undersides near black, crowns merging into one dark
+  mass (fir pixels, linear luminance p10/p50/p90 0.0055/0.0210/0.0577).
+- **Cause:** only grass blades could pass sunlight; a leaf card lit from behind had sky light alone, though a leaf
+  passes about as much visible light as it reflects.
+- **Fix:** `ScatterOptions.leafTransmission`, a diffuse transmission lobe in core's direct light, on by default for
+  double-sided cut-out leaf cards under `Shadows`; the biome shrubs, ferns and palm fronds ask for it.
+- **Frames** (RTX A6000, WebGPU, the film's own stills, this change over ecd8c518b0): pixels changed by more than 8
+  levels are 16.4 percent of the meadow, 8.5 of the climb and 2.4 of the distant trees; their linear luminance, median,
+  0.0166 to 0.0387, 0.0193 to 0.0386 and 0.0238 to 0.0423. By eye the near crowns show green undersides and stand
+  apart; far stands change little. Not checked on the WebGL2 layer.
+- **Regression test:** `packages/scatter/test/leaf-transmission.test.js`.
+- **Open weak spots:** the biome look check's oak forest passes (0.0656 over ecd8c518b0, floor 0.062) because none is
+  drawn without shadows. Measured on e3e7982af9, where it stood at 0.0687: 0.0544 if the lobe were drawn there, and
+  under shadows 0.0591 against 0.0703 without the lobe. Conifer needles take the broadleaf transmittance, so the film's
+  firs turn a warmer, lighter green than a subalpine fir's.
+
+### Fixed 2026-11-29: light through blades and foliage ignored shadows (KB-SCATTER-TRANSLSHADOW1, scatter)
+
+- **Repro:** a `Scatter` with `blades.translucency`, or a `ScatterInstances` batch with `translucency`, under attached
+  `Shadows`: the lit fragment added the translucent term after `shadowLit(direct, ...)`, so a blade or leaf in a hill's
+  shadow glowed as in the sun.
+- **Cause:** both stages appended the term to `let linear=`, past the shadows patch of core's direct light.
+- **Fix:** the term is part of core's `direct`, so every patch of the sun's light applies to it, and the shadow lookup
+  of a surface lit from behind offsets toward the sun (`translucency.ts` `lightSide`).
+- **Regression test:** `packages/scatter/test/leaf-transmission.test.js` "light through grass blades is in the shadowed
+  direct light too"; `packages/scatter/test/instances.test.js` "foliage translucency adds wrapped back-light only when a
+  batch asks for it".
+
+### Open 2026-11-29: a double-sided surface lit on its back face looks up shadows on its dark side (KB-SHADOWS-BACKFACE1, shadows)
+
+- **Repro (from the code, not yet shown on a frame):** a double-sided core mesh whose vertex normal points away from
+  the sun, seen from the sunlit side, under `Shadows`: core shades it with the flipped normal, but the patched shader
+  calls `shadowLit(direct, i.position, i.normal)`, so the lookup's normal offset steps away from the sun, behind the
+  surface's own depth.
+- **Cause:** `Shadows.shader` and the virtual map's pass the vertex normal, not the one facing the viewer or the sun.
+  Scatter's leaf and translucent stages offset toward the sun themselves.
+- **Next:** pass the light-side normal from the shadows patches, with a pixel test on both backends.
 
 ### Fixed 2026-11-29: biomes copied the physics Wasm kernel loader, and quality duplicates went red on main (KB-DUP-WASMCOMPILE1, biomes)
 
