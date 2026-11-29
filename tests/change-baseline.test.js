@@ -10,6 +10,7 @@ import {
   ensureBaseline,
   gitRunner,
   recordedCommit,
+  setupOf,
   stampBaseline,
   stampOf,
 } from '../scripts/support/change-baseline.mjs';
@@ -110,12 +111,17 @@ test('a stale or missing change baseline is re-recorded on the base build, so th
     assert.deepEqual(again, { base, recorded: false });
     assert.equal(r.trees.length, 1);
 
+    // A recording made on another GPU (or browser, or backend) is re-recorded for this one, never compared across.
+    const amd = await ensureBaseline({ ...options, git: r.git, tree: r.tree, setup: { ...setupOf(), gpu: 'amd' } });
+    assert.equal(amd.recorded, true);
+    assert.match(amd.reason, /recorded with/);
+
     // An unstamped recording (from before stamps) and a missing one are re-recorded too.
     await rm(stampOf(folder, 'baseline'));
     assert.equal((await ensureBaseline({ ...options, git: r.git, tree: r.tree })).recorded, true);
     await rm(folder, { recursive: true });
     assert.equal((await ensureBaseline({ ...options, git: r.git, tree: r.tree })).recorded, true);
-    assert.equal(r.trees.length, 3);
+    assert.equal(r.trees.length, 4);
   } finally {
     await rm(r.dir, { recursive: true, force: true });
   }

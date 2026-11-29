@@ -249,7 +249,10 @@ notes one change's size or behaviour and its evidence. Every number has a row in
   builds that base in a temporary worktree under `test-results/baseline-trees/` (a full `build-modern.js
   --precompiled`) and runs the base's own check with `--baseline`. On main the base is HEAD's parent, so it moves
   with every commit: each of `clustered test:gpu:shadow`, `fog-all` and `ssao` adds one full package build to the
-  first run on a new commit. Later runs on the same commit reuse the stamped recording.
+  first run on a new commit. Later runs on the same commit reuse the stamped recording. The stamp also names the GPU,
+  browser, browser executable and backend (`MARGO_GPU`, `MARGO_BROWSER`, `BROWSER_EXECUTABLE`, `MARGO_COMPAT`), and a
+  run on another one re-records, since each rasterizes and rounds differently; switching between them re-records each
+  time.
 - The base tree shares the checkout's third-party `node_modules` (junctions) and links its own workspace packages, so
   a base whose lock file differs from HEAD's builds with HEAD's third-party versions.
 - The base runs its own copy of the check, so a base older than a check's browser route (for example

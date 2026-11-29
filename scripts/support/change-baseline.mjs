@@ -39,19 +39,35 @@ export function baseCommit(git) {
 /** The stamp file of the recording `key` in `folder`. */
 export const stampOf = (folder, key) => join(folder, `${key}.commit.json`);
 
-/** The commit the recording `key` in `folder` was made on, or null (missing or unstamped). */
-export async function recordedCommit(folder, key) {
+/**
+ * What a recording depends on besides the build: the GPU, the browser and the backend pick how a frame rasterizes and
+ * rounds, so a recording made on one is never compared with a run on another.
+ */
+export const setupOf = (env = process.env) => ({
+  gpu: env.MARGO_GPU ?? '',
+  browser: env.MARGO_BROWSER ?? '',
+  executable: env.BROWSER_EXECUTABLE ?? '',
+  compat: env.MARGO_COMPAT ?? '',
+});
+
+/** The stamp of the recording `key` in `folder` ({ commit, setup }), or null (missing or unstamped). */
+export async function recordedStamp(folder, key) {
   const text = await readFile(stampOf(folder, key), 'utf8').catch((error) => {
     if (error.code === 'ENOENT') return null;
     throw error;
   });
-  return text ? JSON.parse(text).commit : null;
+  return text ? JSON.parse(text) : null;
+}
+
+/** The commit the recording `key` in `folder` was made on, or null (missing or unstamped). */
+export async function recordedCommit(folder, key) {
+  return (await recordedStamp(folder, key))?.commit ?? null;
 }
 
 /** Writes the stamp of the recording `key` in `folder`. */
-export async function stampBaseline(folder, key, commit) {
+export async function stampBaseline(folder, key, commit, setup = setupOf()) {
   mkdirSync(folder, { recursive: true });
-  await writeFile(stampOf(folder, key), JSON.stringify({ commit }, null, 2) + '\n');
+  await writeFile(stampOf(folder, key), JSON.stringify({ commit, setup }, null, 2) + '\n');
 }
 
 /**
@@ -94,7 +110,7 @@ export function baseTree(commit, { root = process.cwd(), parent = join(root, 'te
 
 /**
  * Makes sure the recording `key` in `folder` was made on the change's base commit, recording it there when it is
- * missing, unstamped or stale. `script` (repository-relative) runs in the base tree with `args` and --baseline;
+ * missing, unstamped, stale or made on another GPU, browser or backend (`setupOf`). `script` (repository-relative) runs in the base tree with `args` and --baseline;
  * every file in its `folder` whose name passes `files` is copied back. Returns what happened, for the check's report.
  * `tree` and `git` are seams for tests.
  */
@@ -107,13 +123,17 @@ export async function ensureBaseline({
   root = process.cwd(),
   git = gitRunner(root),
   tree = baseTree,
+  setup = setupOf(),
 }) {
   const base = baseCommit(git),
-    recorded = await recordedCommit(join(root, folder), key);
-  if (recorded === base) return { base, recorded: false };
-  const reason = recorded
-    ? `recorded on ${recorded.slice(0, 10)}, not the base ${base.slice(0, 10)}`
-    : 'no stamped recording';
+    stamp = await recordedStamp(join(root, folder), key),
+    sameSetup = JSON.stringify(stamp?.setup) === JSON.stringify(setup);
+  if (stamp?.commit === base && sameSetup) return { base, recorded: false };
+  const reason = !stamp
+    ? 'no stamped recording'
+    : stamp.commit !== base
+      ? `recorded on ${String(stamp.commit).slice(0, 10)}, not the base ${base.slice(0, 10)}`
+      : `recorded with ${JSON.stringify(stamp.setup ?? null)}, not ${JSON.stringify(setup)}`;
   console.log(`change baseline ${folder}/${key}: ${reason}; recording it on ${base.slice(0, 10)}`);
   const { dir, remove } = tree(base, { root });
   try {
@@ -124,7 +144,7 @@ export async function ensureBaseline({
     const copied = readdirSync(from).filter((name) => files.test(name));
     if (!copied.length) throw new Error(`change baseline: ${script} on ${base.slice(0, 10)} recorded nothing in ${folder}`);
     for (const name of copied) cpSync(join(from, name), join(to, name), { recursive: true });
-    await stampBaseline(to, key, base);
+    await stampBaseline(to, key, base, setup);
     return { base, recorded: true, reason, files: copied };
   } finally {
     remove();
