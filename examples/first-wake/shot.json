@@ -40,7 +40,10 @@
     "page": {
       "path": "examples/first-wake/index.html",
       "query": {
-        "capture": 1
+        "capture": 1,
+        "foam": 1,
+        "wetHull": 1,
+        "contactFoam": "surface"
       },
       "css": "#transport,#status{display:none!important}",
       "engine": "firstWake.engine",

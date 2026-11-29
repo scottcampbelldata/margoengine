@@ -336,6 +336,23 @@ tests stay red on KB-PHYS-LOCKCLOSED1 above).
   again; the meadow check keeps running as `test:gpu:meadow-grass`.
 - **Regression:** `packages/biomes/tests/no-raw-division.test.js` and `packages/biomes/tests/gpu-chain-bound.test.js`.
 
+### Fixed 2026-11-28 · False contact foam under the First Wake bow flare (KB-WATER-HULLCONTACT1)
+
+At 79 s the low camera's depth ray hits the distant, submerged hull and projects its distance to water
+height. That small vertical gap created a continuous white seam. The shot uses surface contact to
+estimate distance to a nearby intersection between the water and opaque surface. The regression
+rejects the horizontal submerged shelf and retains contact with a flared wall on both renderers.
+
+[Contact-foam regression](../packages/water/test/contact-foam.browser.mjs)
+
+### Fixed 2026-11-28 · Imported glTF material plugins could not compose (KB-MATERIAL-MODELPLUGIN1)
+
+Installing a textured surface plugin on First Wake's loaded hull raised a `flatMap` error when drawing.
+The imported material adapter now gives every hook the ordered feature list. The regression checks the
+draw shader, texture and uniform bindings, then detaches the plugins and restores the material.
+
+[Imported material regression](../packages/materials/tests/model-features.test.js)
+
 ### Fixed 2026-11-28 · Direct foam coverage after a world restore (KB-SEA-FOAMRECEIPT1)
 
 FoamSolver's direct coverage queries had read its scratch publication after restoring an earlier snapshot. They now

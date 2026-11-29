@@ -4,11 +4,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Engine, TransformStore } from '../../core/dist/extension.js';
 import { parseGLTF } from '../../gltf/dist/pbr.js';
-import { install, PbrMaterial, createMesh } from '../dist/index.js';
+import { install, PbrMaterial, createMesh, Texture } from '../dist/index.js';
 import { skin } from '../dist/skin.js';
 import { hair } from '../dist/hair.js';
 import { eye } from '../dist/eye.js';
 import { alphaHash } from '../dist/alpha-hash.js';
+import { materialPlugin } from '../dist/plugins.js';
 import { materialQuad } from '../../../tests/support/materials-fixture.js';
 import { optionalGPU } from '../../../tests/support/optional-gpu.js';
 
@@ -113,6 +114,44 @@ test('install features bind what the feature binds: skin its table at 130 and 13
     } finally {
       s.engine.dispose();
     }
+  }
+});
+
+test('install composes textured surface and light plugins on an imported PBR material in list order', async () => {
+  const s = await scene('Hull');
+  const level = new Texture(
+    { data: new Float32Array([0.125]), width: 1, height: 1, format: 'r16float' },
+    { colorSpace: 'linear', mipmaps: false },
+  );
+  try {
+    const wet = materialPlugin({
+      name: 'wetBand',
+      uniforms: { reduction: 0.33 },
+      textures: { level },
+      surface:
+        's.roughness *= 1.0 - wetBand.reduction * textureSampleLevel(wetBand_level, wetBand_levelSampler, i.uv.xy, 0.0).r;',
+    });
+    const finish = materialPlugin({
+      name: 'finish',
+      uniforms: { gain: 0.9 },
+      surface: 's.base = vec4f(s.base.rgb * finish.gain, s.base.a);',
+      light: 'color *= finish.gain;',
+    });
+    const record = s.model.primitives[0].material;
+    const installation = install(s.model, { features: { Hull: [wet, finish] } });
+    const code = s.draw();
+    assert.match(code, /s=margoPlugin_wetBand_surface\(i,s\);s=margoPlugin_finish_surface\(i,s\);/);
+    assert.match(code, /color=margoPlugin_finish_light\(i,s,v,color\);/);
+    assert.match(code, /@group\(2\) @binding\(301\) var wetBand_level:texture_2d<f32>;/);
+    assert.deepEqual(
+      record.shading.bindings().map((entry) => entry.binding),
+      [300, 301, 302, 316],
+    );
+    installation.dispose();
+    assert.equal(record.shading, undefined);
+  } finally {
+    s.engine.dispose();
+    level.dispose();
   }
 });
 

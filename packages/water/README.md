@@ -79,7 +79,6 @@ With `sceneColor`, Water traces the Snell-bent ray against opaque depth in the
 current view. The sampled color and attenuation use the same intersection.
 A ray that leaves the frame takes the last scene texel it crosses on screen;
 one that misses the capture uses the fallback seabed and water-body color.
-`foamDistance` uses the local contact depth to place foam at the shore or hull.
 See [screen-space water refraction](../../docs/limits.md#above-water-screen-space-refraction)
 for the capture limits.
 
@@ -170,6 +169,26 @@ the scene, only where a glint or foam shows. All glint lights take that one shad
 map, as the scene's single blended light does. The depth-based contact band uses
 `foamDistance` in metres. Screen-space edge filtering is restricted to that
 local band, so a deeply submerged object's silhouette produces no contact foam.
+
+For close ship or quay shots, choose `contactFoam: 'surface'` when attaching Water.
+It reprojects opaque depth into local positions and measures the width along
+the water tangent to its intersection with the opaque surface tangent. A
+grazing view can otherwise make a distant point on the hull or bed look
+vertically shallow and paint an artificial rail. Missing or discontinuous
+opaque depth, unresolved grazing hits and nearly parallel surfaces skip
+that contact contribution. Terrain-coupled shorelines still use local bathymetry.
+The default `contactFoam: 'depth'` uses vertical depth. Both modes use the same
+refraction and absorption, and layer separately with moving foam from waves and wakes.
+See [McGuire and Mara, *Efficient GPU Screen-Space Ray Tracing* (2014)](https://jcgt.org/published/0003/04/04/)
+for perspective depth and [Matsuo and Aoki, *Depth Image Enhancement Using Local Tangent Plane Approximations* (2015)](https://www.cv-foundation.org/openaccess/content_cvpr_2015/app/2B_026_ext.pdf)
+for local tangent reconstruction from depth.
+
+```ts
+import {EngineKernel} from 'margoengine/core';
+import {Water} from 'margoengine/water';
+const engine = await EngineKernel.create(document.querySelector<HTMLCanvasElement>('canvas')!, {backend: 'webgpu'});
+Water.attach(engine, {size: [200, 200], horizon: true, foamDistance: 0.16, contactFoam: 'surface'});
+```
 
 `whitecaps` (0 to 1, default 0) breaks steep crests into white foam: where the summed slope of a crest's
 components passes a threshold that falls as the amount rises, read a little ahead of the crest where spilling foam

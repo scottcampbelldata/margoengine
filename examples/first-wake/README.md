@@ -23,7 +23,8 @@ Private asset inputs are kept under `assets/`:
   These tevy models are CC0 1.0.
 - The berth sign, signals, mooring lines, camera tracks, titles, and sound were made for the film.
 
-The live foam take uses `?foam=1`. FoamSolver reads the authored course and design waterline, with the existing
+The master enables live foam, surface contact and wet paint. For the same take in the interactive page, use
+`?foam=1&contactFoam=surface&wetHull=1`. FoamSolver reads the authored course and design waterline, with the existing
 9.5 s wake persistence. SeaFoamSurface displays the signed coverage field. ShipWakes supplies the wave
 displacement, and depth contact foam follows the imported hull. The foam world uses vessel time at 60 Hz
 and restores its saved checkpoints when film time jumps backward. Its 1.5 m grid covers the course and
@@ -32,6 +33,13 @@ x = −34.136 m. The reduced reconstruction measured 11.53 m at the same station
 keeps the authored cameras, the two exposure times and the accepted physics state fixed when toggling
 display of the field.
 
+Use the shot's surface contact mode to shorten the foam rail under the flared bow. It estimates proximity to
+the actual hull surface. Wave displacement, refracted colour and absorption retain their own inputs.
+The hull's PBR material blends to a smoother, slightly darker wet finish 0.5–1.5 m above the moving
+waterline. Its 1 m height grid follows the ship heading and samples the authored swell and wake on their
+respective clocks. Thin-film optics and the small coordinate difference between the public wake sample
+and the rendered wake are approximations.
+
 With the original private assets staged under `assets/`, run the focused comparison on both backends:
 
 ```powershell
@@ -39,6 +47,6 @@ node scripts/run-with-timeout.mjs --max=4 -- node packages/water/test/first-wake
 node scripts/run-with-timeout.mjs --max=4 -- node packages/water/test/first-wake-foam-proof.mjs --compat
 ```
 
-Water's opaque-depth contact foam follows the imported hull. ShipWakes supplies the swept bow crest and stern trail. The camera-following water grid uses 0.375 m cells along the channel in the close shots. The wake hull is fitted to the GLB's 68.68 m waterline, with its center 1.02 m aft of the model's midpoint. The 71.9 m overall length includes the rake of the bow above water. The film adds a slow roll around the ship's longitudinal axis at a period consistent with the [2008 IMO Intact Stability Code](https://www.imo.org/en/ourwork/safety/pages/shipdesignandstability-default.aspx). A continuous tracking shot travels down the submerged starboard side to the turning propeller and rudder. Its camera carries a floodlight.
+Water reads the opaque hull geometry to place contact foam. ShipWakes supplies the swept bow crest and stern trail. The camera-following water grid uses 0.375 m cells along the channel in the close shots. The wake hull is fitted to the GLB's 68.68 m waterline, with its center 1.02 m aft of the model's midpoint. The 71.9 m overall length includes the rake of the bow above water. The film adds a slow roll around the ship's longitudinal axis at a period consistent with the [2008 IMO Intact Stability Code](https://www.imo.org/en/ourwork/safety/pages/shipdesignandstability-default.aspx). A continuous tracking shot travels down the submerged starboard side to the turning propeller and rudder. Its camera carries a floodlight.
 
 Run `prepare-propeller.py` with Blender in background mode. Pass the source `tripo-vessel.glb` and the destination asset directory after `--`.

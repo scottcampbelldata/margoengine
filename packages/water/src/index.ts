@@ -27,6 +27,7 @@ import { surfaceEffects } from './surface-effects.js';
 import { unitLight } from '../../shared/unit-light.js';
 import { linearHdr } from '../../shared/hdr-format.js';
 import { seaState, whitecapCoverage } from './sea-state.js';
+import { surfaceContact } from './contact-foam.js';
 import { publishSurfaceDepth } from '../../shared/surface-depth.js';
 import { publishReactiveMask } from '../../shared/reactive-mask.js';
 import { unjitteredCamera } from '../../shared/temporal-camera.js';
@@ -216,6 +217,12 @@ export interface WaterOptions {
   color?: readonly [number, number, number];
   /** Shoreline foam width in world units, 0-100 (exclusive of 0). Default 1. */
   foamDistance?: number;
+  /**
+   * Open-water contact foam against opaque geometry. 'depth' (default) uses vertical depth below the water.
+   * 'surface' measures along the water tangent to a nearby opaque surface, so a grazing camera does not stretch
+   * the band under a hull. Resolved coastal bathymetry still sets its own shoreline foam.
+   */
+  contactFoam?: 'depth' | 'surface';
   /** Scene depth provider; pass `() => effect.depthTexture` when Bloom, SSAO or DOF owns the capture. Default: Water's own. */
   depth?: () => GPUTexture | undefined;
   /**
@@ -873,7 +880,8 @@ ${displayShader}
  let footprint=max(length(pixelX),length(pixelY));
  // A depth discontinuity outside the contact band is not a shoreline.
  let contactRadius=max(0.03,frame.settings.z);
- let edge=clamp(fwidth(min(gap,contactRadius))*1.5,0.015,contactRadius*0.5);
+ let contactGap=gap;
+ let edge=clamp(fwidth(min(contactGap,contactRadius))*1.5,0.015,contactRadius*0.5);
  let normalWidth=length(fwidth(i.normal));
  let grainDetail=1.0-smoothstep(0.25,1.0,footprint*2.4);var grain=0.5;
  // Gradient noise is centred on zero with the same 0.21 spread as the former 0..1 value noise.
@@ -900,7 +908,7 @@ ${displayShader}
   }
   murk=here.weight*max(here.surf.breaking,here.surf.stir);
  }
- let shore=(1.0-smoothstep(0.0,max(frame.settings.z*0.5,edge*2.0),max(0.0,gap+(grain-0.5)*0.08)))*(1.0-smoothstep(0.0,0.3,surfZone));
+ let shore=(1.0-smoothstep(0.0,max(frame.settings.z*0.5,edge*2.0),max(0.0,contactGap+(grain-0.5)*0.08)))*(1.0-smoothstep(0.0,0.3,surfZone));
  let pattern=mix(mix(0.45,1.0,frame.foam.z),1.0,grain);let caps=frame.grid.z;
  let fresh=clamp((select(shore,0.0,river)*SHORE_FOAM+movement*(0.9+0.9*caps))*pattern,0.0,1.0);
  var foam=max(fresh,surfFoam);if(frame.flow.w<0.5){foam=max(foam,textureLoad(history,pixel,0).r*exp(-frame.cameraData.z*3.0)*shore);}
@@ -1255,6 +1263,7 @@ export class Water implements EnginePlugin {
   private readonly positions: Float32Array;
   private readonly triangles: Uint32Array;
   private readonly horizon: boolean;
+  private readonly contactFromSurface: boolean;
   // Regular cell width and depth: the step a horizon grid follows the camera in.
   private readonly cell: readonly [number, number];
   private readonly sampleWidth: number;
@@ -1305,6 +1314,9 @@ export class Water implements EnginePlugin {
         'Water sea needs waveComponents(t, out); pass a SpectralSea from @margoengine/physics/sea',
         'ocean',
       );
+    if (options.contactFoam !== undefined && options.contactFoam !== 'depth' && options.contactFoam !== 'surface')
+      throw fault('unsupported', "Invalid water contactFoam; use 'depth' or 'surface'", 'ocean');
+    this.contactFromSurface = options.contactFoam === 'surface';
     // A sea's own waves replace the swell trains on the surface (their count is 0); the trains keep the wind's direction
     // for the ripples and foam patterns that read it.
     this.values.set([0, height, foamDistance, options.sea ? 0 : waves.length], 20);
@@ -2223,6 +2235,13 @@ export class Water implements EnginePlugin {
           .replace('const STILL=false;', `const STILL=${!!this.options.still};`)
           .replace('const COAST_SURF=true;', `const COAST_SURF=${showSurf};`) +
         (shadows ? '\n' + shadows.pbr(1).declarations + shadowed : unshadowed);
+      if (this.contactFromSurface)
+        code = code
+          .replace(captureHead, () => surfaceContact + captureHead)
+          .replace(
+            'let contactGap=gap;',
+            'let contactGap=select(surfaceContactGap(i,waterDistance,sceneDepth,contactRadius),gap,isCoast);',
+          );
       if (this.horizon) code = horizonDepthShader(code);
       let binding = 9;
       for (const effect of effects) {

@@ -1312,6 +1312,12 @@ paths. See the [limits](limits.md#short-wind-waves-and-sky-reflection).
 
 Amanda T. Nylund, Lars Arneborg, Anders Tengberg, Ulf Mallast and Ida-Maja Hassellöv, [In situ observations of turbulent ship wakes and their spatiotemporal extent](https://doi.org/10.5194/os-17-1285-2021), 2021, characterize the trail of mixed water and its relation to the bubble wake. Yingfei Liu and Ruru Deng, [Ship Wakes in Optical Images](https://doi.org/10.1175/JTECH-D-18-0021.1), 2018, identify the surface trail separately from the divergent waves. Morgan F. Gelinas, Henry Bokuniewicz, John G. Rapaglia and Kamazima M. M. Lwiza, [Sediment Resuspension by Ship Wakes in the Venice Lagoon](https://digitalcommons.sacredheart.edu/bio_fac/28/), 2013, measure suspended material associated with ship passages in shallow water.
 
+Henrik Wann Jensen, Justin Legakis and Julie Dorsey, [Rendering of Wet Materials](https://doi.org/10.2312/EGWR/EGWR99/273-282),
+1999, distinguish changes in surface reflection and body return from a liquid film. John Lekner and Michael C. Dorf,
+[Why some things are darker when wet](https://opg.optica.org/ao/abstract.cfm?uri=ao-27-7-1278), 1988, explain how
+internal reflection in a surface film can reduce diffuse return. First Wake uses a compact artist-calibrated
+roughness and colour adjustment on the imported hull above the moving surface.
+
 Margo applies an authored linear reflectance to the near-surface water and foam. The existing stern trail supplies
 the amount, width and age envelope. The strongest coloured parcel supplies the reflectance where two trails
 overlap. This is a surface appearance model. It does not compute sediment mass, wavelength-dependent transport or

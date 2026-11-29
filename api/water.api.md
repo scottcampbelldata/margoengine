@@ -116,6 +116,7 @@ export interface WaterOptions {
     wind?: number | WaterWind;
     color?: readonly [number, number, number];
     foamDistance?: number;
+    contactFoam?: 'depth' | 'surface';
     depth?: () => GPUTexture | undefined;
     sea?: WaterSea;
     clock?: WaterClock;

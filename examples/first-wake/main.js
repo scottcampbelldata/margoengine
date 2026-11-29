@@ -41,6 +41,8 @@ const clock = document.querySelector('#clock');
 const query = new URLSearchParams(location.search);
 const capture = query.has('capture');
 const liveFoam = query.get('foam') === '1';
+const wetHullEnabled = query.get('wetHull') === '1';
+const surfaceContact = query.get('contactFoam') === 'surface';
 const signal = new AbortController();
 const seaWind = { speed: 4.4, direction: [0.75, 0.66], fetch: 2700 };
 const seaWaves = [
@@ -154,10 +156,12 @@ async function start() {
   const abort = signal.signal;
   let textures = [];
   let foam;
+  let wetHull;
   window.addEventListener(
     'pagehide',
     () => {
       signal.abort();
+      wetHull?.dispose();
       foam?.dispose();
       stage.dispose();
       for (const texture of textures) texture.dispose();
@@ -165,12 +169,13 @@ async function start() {
     { once: true },
   );
 
-  const [source, harbor, survey, screw, foamModule] = await Promise.all([
+  const [source, harbor, survey, screw, foamModule, wetHullModule] = await Promise.all([
     loadEnvironmentImage(new URL('./assets/dawn.hdr', import.meta.url), { signal: abort }),
     makeHarbor(engine, abort),
     loadGLTF(engine, new URL('./assets/survey-hull.glb', import.meta.url), { signal: abort }),
     loadGLTF(engine, new URL('./assets/survey-screw.glb', import.meta.url), { signal: abort }),
     liveFoam ? import('./foam.js') : undefined,
+    wetHullEnabled ? import('./wet-hull.js') : undefined,
   ]);
   textures = harbor.textures;
   const sun = calibrateSky(source);
@@ -213,6 +218,7 @@ async function start() {
     color: [0.017, 0.052, 0.064],
     shallowColor: [0.041, 0.094, 0.085],
     foamDistance: 0.16,
+    ...(surfaceContact && { contactFoam: 'surface' }),
     glitterRoughness: 0.225,
     wind: seaWind,
     waves: seaWaves,
@@ -269,6 +275,12 @@ async function start() {
       -minY * scale[1] - surveyHull.draft,
       -0.5 * (minZ + maxZ) * scale[2] - waterlineOffset,
     ]);
+  wetHull = wetHullModule?.attachWetHull(survey, {
+    water: surface,
+    wakes,
+    length: vesselLength,
+    beam: surveyHull.beam,
+  });
   screw.root.setParent(harbor.ship).setPosition([-0.02, -4.63, -28.61 - waterlineOffset]);
   for (const model of [...harbor.models, survey, screw]) {
     imageLight.add(model);
@@ -295,7 +307,7 @@ async function start() {
   const { title, annotation, message } = attachTitle(engine);
 
   const hullRotation = new Quaternion();
-  const apply = ({ time, foamVisible = true }) => {
+  const apply = ({ time, foamVisible = true, wetHullVisible = true }) => {
     const t = Math.min(duration, Math.max(0, time));
     const camera = filmAt(t);
     engine.camera.position = camera.position;
@@ -309,6 +321,7 @@ async function start() {
     for (const line of harbor.moorings) line.visible = t >= 4.25 && t < 11.25;
     surface.setTime(camera.sceneTime);
     wakes.setTime(camera.vesselTime);
+    wetHull?.update({ position: pose.position, heading, visible: wetHullVisible });
     foam?.setTime(camera.vesselTime, foamVisible);
     underwater.options.enabled = camera.submerged;
     if (camera.submerged) {
@@ -361,7 +374,12 @@ async function start() {
   });
   apply({ time });
   updateTransport();
-  window.firstWake = { engine, apply, ...(foam && { foamState: foam.read }) };
+  window.firstWake = {
+    engine,
+    apply,
+    ...(foam && { foamState: foam.read }),
+    ...(wetHull && { wetHullState: wetHull.read }),
+  };
   engine.start();
 }
 

@@ -2384,6 +2384,15 @@ e-fold setting. Peltzer's visible trail extents and Trevorrow's acoustic bubble 
 the optical e-fold of that trail. The default length-only bow path retains its 0.15–0.4 visual ramp. Supply
 actual hull data for the geometry path and tune the wake's brightness in the renderer.
 
+Open-water contact foam can measure distance along the local water tangent to the opaque surface.
+It requires a resolved depth neighbourhood and a reliable intersection angle. A submerged shelf,
+a depth discontinuity or a silhouette without nearby opaque samples does not establish contact.
+Grazing contacts below the pixel footprint can disappear. The depth mode remains the default and
+resolved coastal bathymetry still supplies its own shoreline. Absorption and reflection use their
+separate optical paths. In First Wake the signed SEA-13 field supplies the wake foam and the hull
+paint uses a 1 m moving height grid. Its smoother and darker band spans 0.5–1.5 m above the sampled
+surface, using a local approximation to the rendered wake height and an authored thin-film response.
+
 Water's fallback optics use a local quarter-phase envelope for residual streaks. This is a stateless
 appearance approximation. The accepted simulation field provides time history when attached through
 `SeaFoamSurface`. The scoped mixed-sea view at the s18 eye height shows that the longest +25 luma run

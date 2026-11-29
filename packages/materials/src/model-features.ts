@@ -26,11 +26,18 @@ export interface ModelFeatureMaterial {
 }
 
 const owned = new WeakSet<PBRMaterialShading>();
-function standIn(record: PBRMaterial): ModelFeatureMaterial {
+function standIn(
+  record: PBRMaterial,
+  features: readonly MaterialFeature[],
+): ModelFeatureMaterial & Pick<Material, 'features'> {
   // The OPAQUE material's own cutoff while a feature has made it MASK, put back when it is OPAQUE again.
   let saved: number | undefined;
   return {
     record,
+    // Composing material plugins share one ordered plan across the shader, lighting and bindings hooks.
+    get features() {
+      return features;
+    },
     get alphaTest() {
       return record.settings[0] === 1 ? record.settings[1] : 0;
     },
@@ -61,7 +68,7 @@ class FeatureShading implements PBRMaterialShading {
     readonly record: PBRMaterial,
     private readonly engine: Engine,
   ) {
-    this.material = standIn(record) as unknown as Material;
+    this.material = standIn(record, features) as unknown as Material;
     owned.add(this);
   }
   get replacesTextures(): boolean {

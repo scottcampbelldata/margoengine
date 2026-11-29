@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { filmAt } from '../../../examples/first-wake/timeline.js';
+import { filmAt, shipPose, waterlineOffset } from '../../../examples/first-wake/timeline.js';
 import { decodePNG } from '../../../tests/support/png.js';
 import {
   CLOCK_START,
@@ -41,18 +41,28 @@ await Promise.all(
     assert(available, `Stage the authored First Wake asset ${file} before running the optional film proof.`);
   }),
 );
-const authored = parseShot(await readFile('examples/first-wake/shot.json', 'utf8'));
-const file = parseShot({
-  ...authored,
-  shot: { ...authored.shot, page: { ...authored.shot.page, query: { ...authored.shot.page.query, foam: 1 } } },
-});
+const file = parseShot(await readFile('examples/first-wake/shot.json', 'utf8'));
 const { shot } = file;
+assert.equal(shot.page.query.contactFoam, 'surface');
+assert.deepEqual([shot.page.query.foam, shot.page.query.wetHull], [1, 1]);
+const legacy = parseShot({
+  ...file,
+  shot: { ...shot, page: { ...shot.page, query: { ...shot.page.query, contactFoam: 'depth' } } },
+});
 const frames = probeFrames(file);
 const cues = ['stern', 'bow'];
 const offsets = subframeOffsets(shot);
 assert.deepEqual([shot.fps, shot.shutter, offsets.length], [24, 180, 2], 'Use the authored production shutter.');
 const browser = await openShotPage(file);
 const { page, hardware } = browser;
+await page.addInitScript(() => {
+  const observer = new MutationObserver((mutations) => {
+    for (const { target } of mutations) {
+      if (target.id === 'viewport' && target.dataset.error) console.error(target.dataset.error);
+    }
+  });
+  observer.observe(document, { attributes: true, attributeFilter: ['data-error'], subtree: true });
+});
 const backend = hardware.compat ? 'webgl2' : 'webgpu';
 const adapter = hardware.compat ? hardware.webglRenderer : hardware.webgpu;
 const output =
@@ -95,13 +105,14 @@ async function rewind(seconds, name) {
   assert.deepEqual(trace.restored, trace.start, `${name}: rewind did not recover the accepted checkpoint.`);
 }
 
-async function capture(name, visible, watch) {
+async function capture(name, mode, watch) {
   const frame = frames[name];
+  const wetHullVisible = mode !== 'dry' || name !== 'bow';
   const subs = offsets.map((offset) => {
     const seconds = frame / shot.fps + offset;
     return {
       time: { seconds, ms: CLOCK_START + seconds * 1000 },
-      state: { time: seconds, foamVisible: visible },
+      state: { time: seconds, foamVisible: mode !== 'hidden', wetHullVisible },
     };
   });
   const rendered = await Promise.race([
@@ -116,13 +127,28 @@ async function capture(name, visible, watch) {
       camera: { position: Array.from(position), target: Array.from(target), fov },
       compat: globalThis.__margoCompat === true,
       foam: scene.foamState(),
+      wet: scene.wetHullState(),
     };
   });
   assert.equal(live.compat, Boolean(hardware.compat), 'Use the requested renderer throughout the actual scene.');
   validateCamera(live.camera, cameraAt(last));
   assert.deepEqual(rendered.size, shot.size);
   assert.equal(rendered.samples, shot.msaa, 'Keep the authored scene sample count.');
-  const completed = Math.floor(filmAt(last).vesselTime * 60);
+  const { sceneTime, vesselTime } = filmAt(last);
+  assert.equal(live.wet.visible, wetHullVisible);
+  if (live.wet.visible) {
+    const { position, rotation } = shipPose(vesselTime);
+    const heading = rotation[1];
+    assert.equal(live.wet.heading, heading);
+    assert.deepEqual(live.wet.centre, [
+      Math.fround(position[0] - waterlineOffset * Math.sin(heading)),
+      Math.fround(position[2] - waterlineOffset * Math.cos(heading)),
+    ]);
+    assert.deepEqual([live.wet.waterTime, live.wet.wakeTime], [sceneTime, vesselTime]);
+    assert.deepEqual(live.wet.band, [0.5, 1.5]);
+    assert(Number.isFinite(live.wet.minimum) && live.wet.maximum > live.wet.minimum);
+  }
+  const completed = Math.floor(vesselTime * 60);
   assert.equal(live.foam.tick, completed * 128, `${name}: wrong accepted world time for the authored shutter.`);
   assert.equal(live.foam.portTick, completed - 1, `${name}: wrong published foam tick for the authored shutter.`);
   assert(live.foam.area > 0 && live.foam.visibleCells > 0, `${name}: the shot had no accepted foam.`);
@@ -132,11 +158,12 @@ async function capture(name, visible, watch) {
 async function run(mode) {
   const watch = watchPage(page);
   try {
-    await loadShotPage(browser, file, watch, hooks);
+    await loadShotPage(browser, mode === 'legacy' ? legacy : file, watch, hooks);
     const result = {};
+    // Each optical control visits both shots to match the production renderer's prior frame history.
     for (const name of cues) {
       if (mode === 'replay') await rewind(frames[name] / shot.fps, name);
-      const probe = await capture(name, mode !== 'hidden', watch);
+      const probe = await capture(name, mode, watch);
       if (output) await writeFile(join(output, `${name}-${mode}.png`), probe.image);
       result[name] = probe;
     }
@@ -169,9 +196,12 @@ try {
   const accepted = await run('accepted');
   const restored = await run('replay');
   const hidden = await run('hidden');
+  const dry = await run('dry');
+  const depthContact = await run('legacy');
   const receipt = {};
   for (const name of cues) {
     const { foam, camera, seconds, hash, image } = accepted[name];
+    assert.deepEqual(restored[name].wet, accepted[name].wet, 'Replay changed the wetness inputs.');
     assert.deepEqual(restored[name].foam, foam, `${name}: accepted foam replay changed.`);
     assert.deepEqual(restored[name].camera, camera, `${name}: replay changed the archived camera.`);
     assert.equal(restored[name].hash, hash, `${name}: the restored full shot changed pixels.`);
@@ -181,7 +211,19 @@ try {
     assert(changed >= 32, `${name}: accepted foam changed only ${changed} RGB pixels in the full shot.`);
     receipt[name] = { seconds, foam, camera, rgbaHash: hash, changed };
   }
-  console.log(JSON.stringify({ backend, adapter, probes: receipt }));
+  assert.deepEqual(dry.bow.foam, accepted.bow.foam, 'The wet paint control changed the signed water physics.');
+  const wetHullPixels = await colorDifference(accepted.bow.image, dry.bow.image);
+  assert(wetHullPixels >= 32, 'The wet hull material did not change the production bow shot.');
+  assert.deepEqual(
+    depthContact.bow.foam,
+    accepted.bow.foam,
+    'The contact rendering mode changed the signed water physics.',
+  );
+  const contactPixels = await colorDifference(accepted.bow.image, depthContact.bow.image);
+  assert(contactPixels >= 32, 'Surface contact did not change the production bow shot.');
+  console.log(
+    JSON.stringify({ backend, adapter, wetHullPixels, contactPixels, wet: accepted.bow.wet, probes: receipt }),
+  );
 } finally {
   await browser.close();
 }

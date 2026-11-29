@@ -153,6 +153,14 @@ What it shows: a 72 m survey ship leaves a container-port berth, with bow, side,
 Handled acceptably: ocean surface waves move plausibly and keep a correct look of long waves; foam patch trails the ship and thins out in time (shot "wake thins as the ship pulls away"); propeller blades rotate; ship translates smoothly without popping.
 Not in the catalog: ship-berth water interaction (wash against a vertical quay wall and reflection) is only implied by SEA-04's reflection and is listed as a PA-13 gap, not as its own solver; underwater bubble or aeration plume of a propeller is only partly covered by SEA-13.
 
+### First Wake hull contact and wet paint
+
+The 79 s bow comparison uses the actual hull, camera and two shutter exposures. Switching off the
+signed SEA-13 foam leaves the milky seam. Isolating opaque-depth contact foam removes the false rail
+under the flare while nearby wave highlights remain. The master uses surface contact and a wet-paint
+band that follows the moving waterline. The focused test changes the foam display, wet paint and
+contact model independently while checking the same accepted world, camera and replay.
+
 ### First Wake archived camera and wake checks
 
 The opt-in `packages/water/test/first-wake-archive.mjs` checks the original authored scene and 12 asset hashes against the accepted 4 m course and both renderer captures. It takes the original scene archive and the course archive as arguments. At 67 and 71 s, the accepted wall crests reach 0.196 and 0.235 m and leave 1.786 and 1.747 m of clearance to the quay top. The grid cannot resolve the exact shutter-time stern wavelengths of 1.424 and 1.435 m. The accepted archive contains the FW-1 bow start at tick 2250. The required FW-5 replay ticks 3105–3645 need fresh exports from the original scene.
