@@ -613,6 +613,48 @@ how many words or texels one invocation stores) and the reason it is not on a fa
 buffers by `"group:binding"` and changes them in place. Neither is needed to use compute through the device; both are
 there for tools and tests.
 
+A compute pipeline gets the binding limits WebGPU sets, whichever tier runs it: the CPU tier could take any number
+of buffers, but a pipeline that passes on the layer must pass on native WebGPU too. Before any tier is chosen,
+`createComputePipeline` counts every compute-visible binding of the layout across all its groups against
+`device.limits`: `maxStorageBuffersPerShaderStage` (read-only and read-write storage buffers), `maxUniformBuffersPerShaderStage`,
+`maxStorageTexturesPerShaderStage`, `maxSampledTexturesPerShaderStage`, `maxSamplersPerShaderStage`, and
+`maxBindGroups` for the number of groups. With `layout: 'auto'` only the bindings the entry point reaches count; an
+explicit layout counts every entry whose `visibility` includes `GPUShaderStage.COMPUTE`, used or not, and none that
+only the vertex or fragment stage sees. An external texture takes four sampled textures, one sampler and one uniform
+buffer, as WebGPU specifies. A pipeline past a limit is a validation error that names the limit and the count: it
+goes to the innermost `validation` error scope (or `uncapturederror`), the pipeline never runs, and
+`createComputePipelineAsync` rejects one task later with a `GPUPipelineError` whose `reason` is `'validation'`,
+reporting no uncaptured error. Nothing else on the device changes, so the next pipeline within the limits works:
+
+```js
+import { createCompatGPU } from '@margoengine/webgl2-compat/device';
+
+const adapter = await createCompatGPU().requestAdapter();
+if (!adapter) throw new Error('Full-tier WebGL2 is required');
+const device = await adapter.requestDevice();
+const limit = device.limits.maxStorageBuffersPerShaderStage; // 8, as in WebGPU
+const kernel = (n) => device.createShaderModule({
+  code: Array.from({ length: n }, (_, i) => `@group(0) @binding(${i}) var<storage, read> b${i}: array<u32>;`).join(' ') +
+    `@compute @workgroup_size(1) fn main() { let s = ${Array.from({ length: n }, (_, i) => `b${i}[0]`).join(' + ')}; }`,
+});
+
+device.pushErrorScope('validation');
+device.createComputePipeline({ layout: 'auto', compute: { module: kernel(limit + 1) } });
+console.log((await device.popErrorScope())?.message); // ...9 bindings exceed maxStorageBuffersPerShaderStage (8)...
+
+const failed = await device
+  .createComputePipelineAsync({ layout: 'auto', compute: { module: kernel(limit + 1) } })
+  .catch((error) => error);
+console.log(failed.name, failed.reason); // GPUPipelineError validation
+
+const pipeline = await device.createComputePipelineAsync({ layout: 'auto', compute: { module: kernel(limit) } });
+console.log(pipeline.getBindGroupLayout(0) !== undefined); // true: a pipeline at the limit is made as usual
+device.destroy();
+```
+
+Regression: `test/compute-limits.test.js` (batch 273 failure 18); research in
+[docs/clean-room.md](../../docs/clean-room.md#compatibility-compute-binding-validation-batch-273-failure-18).
+
 Driver workaround (2026-11-26, KB-LOOP-D3D11): ANGLE's Direct3D 11 back end splits a loop header that holds `?:`,
 `&&` or `||` into statements. It rewrites the loop as `for (; s; )` and puts the loop's update and condition before
 each `continue` in its body, a nested loop's `continue` too, so a skipped inner iteration advanced the outer counter (or
