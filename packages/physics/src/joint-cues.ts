@@ -3,6 +3,7 @@
 // capped motor, so the bodies follow it with real forces and still collide, carry loads and break. Both are read from the
 // world's step count each step and hold no state of their own, so a restored snapshot replays them bit for bit.
 import { jointInput } from './joint-errors.js';
+import { sampleKeys } from './keyed-curve.js';
 import type { JointDof, MotorOptions, PhysicsJoint } from './joints.js';
 import type { Physics, PhysicsAttachment } from './physics.js';
 
@@ -51,39 +52,6 @@ export interface JointTrack {
 }
 
 const ACTIONS = ['motor', 'clearMotor', 'limits', 'clearLimits', 'enabled', 'contacts', 'break', 'repair'] as const;
-
-/** The value and slope of a track at time `t`. */
-function sample(track: JointTrack, t: number): [number, number] {
-  const { times, values } = track,
-    n = times.length - 1;
-  if (t >= times[n]!) return [values[n]!, 0];
-  if (t <= times[0]!) return [values[0]!, 0];
-  let lo = 0,
-    hi = n;
-  while (hi - lo > 1) {
-    const mid = (lo + hi) >> 1;
-    if (times[mid]! <= t) lo = mid;
-    else hi = mid;
-  }
-  const t0 = times[lo]!,
-    t1 = times[hi]!,
-    v0 = values[lo]!,
-    v1 = values[hi]!,
-    h = t1 - t0,
-    s = (t - t0) / h;
-  if (track.interpolation === 'linear') return [v0 + (v1 - v0) * s, (v1 - v0) / h];
-  // Cubic Hermite with Catmull-Rom slopes over the neighbouring keys, zero at the ends.
-  const slope = (i: number): number =>
-      i <= 0 || i >= n ? 0 : (values[i + 1]! - values[i - 1]!) / (times[i + 1]! - times[i - 1]!),
-    m0 = slope(lo) * h,
-    m1 = slope(hi) * h,
-    s2 = s * s,
-    s3 = s2 * s;
-  return [
-    (2 * s3 - 3 * s2 + 1) * v0 + (s3 - 2 * s2 + s) * m0 + (-2 * s3 + 3 * s2) * v1 + (s3 - s2) * m1,
-    ((6 * s2 - 6 * s) * v0 + (3 * s2 - 4 * s + 1) * m0 + (-6 * s2 + 6 * s) * v1 + (3 * s2 - 2 * s) * m1) / h,
-  ];
-}
 
 /**
  * Cues and tracks for a world's joints. Made by {@link directJoints}; it runs before each step of the world.
@@ -180,7 +148,7 @@ export class JointDirector implements PhysicsAttachment {
     for (const { joint, track } of this.driven) {
       const { times } = track;
       if (!joint.valid || end < times[0]! - slack || start >= times[times.length - 1]! + slack) continue;
-      const [value, speed] = sample(track, end),
+      const [value, speed] = sampleKeys(track.times, track.values, end, track.interpolation === 'linear'),
         motor = this.motorOf(track, value, speed);
       if (track.dof === undefined) joint.setMotor(motor);
       else joint.setAxisMotor(track.dof, motor);

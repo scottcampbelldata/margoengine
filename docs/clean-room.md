@@ -18463,7 +18463,8 @@ vehicle already keeps.
 
 ### Vehicle extremes: the spring step bound, brakes on a slope, parked sleep (DYN-04 points 5 and 6)
 
-`Vehicle.springLimit` softens a suspension the step cannot carry, the brakes and side grip cancel a step's gravity,
+`Vehicle.springLimit` refuses a suspension the step cannot carry (naming the step that carries it; until the
+2026-11-29 review it softened it), the brakes and side grip cancel a step's gravity,
 and `Vehicle.parked` lets a still car sleep. Sources:
 
 - E. I. Jury, *Theory and Application of the z-Transform Method*, Wiley, 1964, chapter 3: the stability test of a
@@ -18483,8 +18484,28 @@ and `Vehicle.parked` lets a still car sleep. Sources:
   section 6.5: a body sleeps once its kinetic energy per unit of mass stays under a threshold for a window; the parked
   car's test reads that energy from the chassis's two poses, its mean motion over the step.
 
-The share of the bound left to the dampers (a third at the least), the margin of 3 below 4 and the brakes' cancelling of
-the step's gravity as `m g dt` over the grounded wheels are Margo's own choices from the analysis above.
+The margin of 3 below 4, the step named in the refusal (the positive root of `a dt^2 + b dt = 3` over the Gershgorin
+bounds `a` of stiffness and `b` of twice the damping) and the brakes' cancelling of the step's gravity as `m g dt` over
+the grounded wheels are Margo's own choices from the analysis above. Catto's soft step was not taken: it lowers a spring's
+effective rate, which is the silent change the review refused.
+
+### Directing a vehicle for film (DYN-04 point 7)
+
+`directVehicle(vehicle)` (`packages/physics/src/vehicle-cues.ts`) places cues, keys controls and follows a path. Sources:
+
+- R. Craig Coulter, [Implementation of the Pure Pursuit Path Tracking Algorithm](https://publications.ri.cmu.edu/storage/publications/pub_files/pub3/coulter_r_craig_1992_1/coulter_r_craig_1992_1.pdf),
+  CMU-RI-TR-92-01, 1992, sections 2 and 3: the arc through the rear axle to a goal point one look-ahead `L` along the
+  path has curvature `2 x / L^2` (`2 sin(alpha) / L`); the front wheels steer `atan(curvature x wheelbase)`, the bicycle
+  model's angle for that arc. On a circle of radius `R` its steady state is the circle itself (`r = R`), derived in
+  `packages/physics/tests/vehicle-cues.test.js`.
+- J. M. Snider, *Automatic Steering Methods for Autonomous Automobile Path Tracking*, CMU-RI-TR-09-08, Carnegie Mellon
+  University, 2009, its pure pursuit chapter: the look-ahead grown with speed to keep it from weaving at speed, here the
+  larger of two wheelbases and 0.6 s of speed.
+- E. Catmull and R. Rom, "A class of local interpolating splines", *Computer Aided Geometric Design*, Academic Press,
+  1974, 317-326: the keyed tracks' cubic (shared with `directJoints` in `keyed-curve.ts`).
+
+The speed hold (full throttle or brake at 2 m/s of error), the stop planned at 0.3 g, sampling a track at the middle of
+the step and "the source that started last wins" are Margo's own choices.
 
 ### Vehicle road loads and lane pursuit (DYN-04)
 

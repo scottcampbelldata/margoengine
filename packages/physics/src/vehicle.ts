@@ -519,6 +519,8 @@ export class Vehicle implements PhysicsAttachment {
   /** Seconds the chassis has stood parked (`parked`), kept in the motion state so a replay sleeps at the same step. */
   private still = 0;
   private limitKey: number[] = [];
+  /** @internal Set by `directVehicle`: runs first in each step, before the vehicle reads its input. */
+  directed: ((dt: number) => void) | null = null;
   private readonly work = { casts: 0, tyreEvaluations: 0 };
   private readonly position = [0, 0, 0];
   private readonly quaternion = [0, 0, 0, 1];
@@ -529,7 +531,8 @@ export class Vehicle implements PhysicsAttachment {
    * @param options Wheels and control limits.
    */
   constructor(
-    private readonly physics: Physics,
+    /** The world the vehicle drives in. */
+    readonly physics: Physics,
     readonly chassis: PhysicsBody,
     options: VehicleOptions,
   ) {
@@ -814,6 +817,28 @@ export class Vehicle implements PhysicsAttachment {
     return { ...this.work };
   }
 
+  /**
+   * @internal The world mean mounts of the steered (`front`) and the unsteered (`rear`) wheels at the chassis's current pose,
+   * for `directVehicle`'s path follower; null without both.
+   */
+  axles(): { front: V; rear: V } | null {
+    const p = this.chassis.position,
+      q = this.chassis.rotation,
+      front: V = [0, 0, 0],
+      rear: V = [0, 0, 0];
+    let f = 0,
+      r = 0;
+    for (const w of this.wheels) {
+      const at = rotate(q, w.connection),
+        sum = w.steer ? front : rear;
+      for (let i = 0; i < 3; i++) sum[i] = sum[i]! + at[i]! + p[i]!;
+      if (w.steer) f++;
+      else r++;
+    }
+    if (!f || !r) return null;
+    return { front: front.map((c) => c / f) as V, rear: rear.map((c) => c / r) as V };
+  }
+
   /** Forward speed in metres per second along the chassis's forward axis (+Z unless `forward` says otherwise; negative when reversing). */
   get speed(): number {
     const v = this.chassis.linearVelocity,
@@ -1095,6 +1120,7 @@ export class Vehicle implements PhysicsAttachment {
   beforeStep(dt: number): void {
     this.work.casts = this.work.tyreEvaluations = 0;
     if (this.disposed || !this.chassis.valid) return;
+    this.directed?.(dt);
     if (!Number.isFinite(this.engineForce) || !Number.isFinite(this.steering) || !(this.brake >= 0 && this.brake < Infinity))
       throw invalidVehicle(
         `Vehicle engineForce and steering must be finite and brake finite and 0 or more; got ${this.engineForce}, ${this.steering}, ${this.brake}. Use setInput for driver input.`,

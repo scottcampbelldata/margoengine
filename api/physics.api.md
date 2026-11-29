@@ -2223,6 +2223,7 @@ export interface UpdraftOptions extends FieldOptions {
 export type Vec3 = readonly [number, number, number];
 
 export class Vehicle implements PhysicsAttachment {
+    readonly physics: Physics;
     readonly chassis: PhysicsBody;
     engineForce: number;
     steering: number;
@@ -2231,7 +2232,9 @@ export class Vehicle implements PhysicsAttachment {
     maxBrakeForce: number;
     maxSteeringAngle: number;
     readonly drivetrain: Drivetrain | null;
-    constructor(physics: Physics, chassis: PhysicsBody, options: VehicleOptions);
+    directed: ((dt: number) => void) | null;
+    constructor(
+    physics: Physics, chassis: PhysicsBody, options: VehicleOptions);
     static car(physics: Physics, chassis: PhysicsBody, options?: CarOptions): Vehicle;
     get wheelCount(): number;
     get valid(): boolean;
@@ -2240,6 +2243,10 @@ export class Vehicle implements PhysicsAttachment {
         casts: number;
         tyreEvaluations: number;
     };
+    axles(): {
+        front: V;
+        rear: V;
+    } | null;
     get speed(): number;
     setWheelGroundTraction(index: number, traction: WheelGroundTraction): void;
     wheel(index: number): WheelState;
@@ -2762,4 +2769,6 @@ interface Region {
 }
 
 type RegionWords = Float64Array | Float32Array | Int32Array | Uint32Array | Uint8Array;
+
+type V = [number, number, number];
 ```

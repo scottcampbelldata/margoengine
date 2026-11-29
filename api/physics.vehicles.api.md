@@ -186,6 +186,7 @@ export interface TyreSample {
 }
 
 export class Vehicle implements PhysicsAttachment {
+    readonly physics: Physics;
     readonly chassis: PhysicsBody;
     engineForce: number;
     steering: number;
@@ -194,7 +195,9 @@ export class Vehicle implements PhysicsAttachment {
     maxBrakeForce: number;
     maxSteeringAngle: number;
     readonly drivetrain: Drivetrain | null;
-    constructor(physics: Physics, chassis: PhysicsBody, options: VehicleOptions);
+    directed: ((dt: number) => void) | null;
+    constructor(
+    physics: Physics, chassis: PhysicsBody, options: VehicleOptions);
     static car(physics: Physics, chassis: PhysicsBody, options?: CarOptions): Vehicle;
     get wheelCount(): number;
     get valid(): boolean;
@@ -203,6 +206,10 @@ export class Vehicle implements PhysicsAttachment {
         casts: number;
         tyreEvaluations: number;
     };
+    axles(): {
+        front: V;
+        rear: V;
+    } | null;
     get speed(): number;
     setWheelGroundTraction(index: number, traction: WheelGroundTraction): void;
     wheel(index: number): WheelState;
@@ -223,6 +230,21 @@ export class Vehicle implements PhysicsAttachment {
     [Symbol.dispose]: () => void;
 }
 
+export type VehicleAxis = 'throttle' | 'brake' | 'steer' | 'clutch';
+
+export type VehicleCue = {
+    at: number;
+} & ({
+    input: VehicleInput;
+} | {
+    gear: number;
+} | {
+    impulse: Vec3;
+    point?: Vec3;
+} | {
+    release: true;
+});
+
 export interface VehicleDebugOptions {
     suspension?: boolean;
     contacts?: boolean;
@@ -239,6 +261,25 @@ export interface VehicleDebugStyle {
     sliding?: readonly [number, number, number, number];
     wheel?: readonly [number, number, number, number];
     normalLength?: number;
+}
+
+export class VehicleDirector {
+    constructor(vehicle: Vehicle);
+    get time(): number;
+    cue(cue: VehicleCue): this;
+    track(axis: VehicleAxis, track: VehicleTrack): this;
+    follow(path: readonly Vec3[], options: VehicleFollowOptions): this;
+    pendingCues(): readonly VehicleCue[];
+    clear(): this;
+    dispose(): void;
+    [Symbol.dispose]: () => void;
+}
+
+export interface VehicleFollowOptions {
+    at?: number;
+    speed: number;
+    lookahead?: number;
+    loop?: boolean;
 }
 
 export interface VehicleInput {
@@ -265,6 +306,12 @@ export interface VehicleOptions {
     groundMaterial?: (contact: WheelGroundContact) => WheelGroundMaterial | undefined;
     groundReaction?: boolean;
     forward?: Vec3;
+}
+
+export interface VehicleTrack {
+    times: readonly number[];
+    values: readonly number[];
+    interpolation?: 'smooth' | 'linear';
 }
 
 export interface WheelGroundContact {
@@ -340,6 +387,8 @@ export interface WheelState {
 }
 
 export function brushTyre(options?: BrushOptions): TyreModel;
+
+export function directVehicle(vehicle: Vehicle): VehicleDirector;
 
 export function invalidVehicle(message: string, code?: MargoErrorCode): MargoError;
 
@@ -2212,6 +2261,8 @@ type ShapeOptions = {
     shape: 'halfSpace';
     normal?: Vec3;
 };
+
+type V = [number, number, number];
 
 type Vec3 = readonly [number, number, number];
 

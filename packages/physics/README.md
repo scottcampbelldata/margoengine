@@ -407,6 +407,38 @@ engine.start();
 
 The arcade layout, from the body's half sizes along its forward, left and up axes (`L`, `W`, `H`): wheel radius `r = 0.35 min(W, L)`, suspension rest length `0.85 r`, wheel centres on the body's sides (`W` either side, half of each tyre outside the body) and `0.7 L` ahead and behind the body's centre, the front pair steering and all four driving and braking. The springs rest a third of the way in (`suspensionStiffness = g / (4 sag)` per kilogram of chassis with `sag = rest / 3`), damped at 0.3 of critical on compression and 0.5 on extension (each damper reads how fast its spring's length changed over the step, so a still car's springs rest at the sag whatever `physics.substeps` is), each carrying up to six times its share of the weight, and each hub rests `0.2 r` above the bottom of the body, so the body rides about `0.8 r` off the ground. Grip, engine force (the chassis mass in newtons a wheel, 0.4 g in all), brakes (1.2 g) and steering (0.5 rad at full lock) keep the `Vehicle` defaults. Every option of `new Vehicle` but `wheels` passes through (`maxEngineForce`, `tyre`, `drivetrain`, `antiRollBars`, `forward` and the rest), `wheel` overrides any wheel setting for all four (`{radius: 0.4, frictionSlip: 2}`), `halfExtents` gives the size of a chassis without a box collider, and `wheelMeshes` are drawn front left, front right, rear left, rear right. `car.debugRender({suspension, contacts, slip, wheels, style})` switches each part off and recolours it; it reads the last step and changes nothing. A snapshot of a world with a vehicle is `physics.takeSnapshot()` plus `car.writeMotionState(buffer)` (controls and wheel spin), restored with `restoreSnapshot` and `readMotionState`, and replays bit for bit. A vehicle, `Vehicle.car`, tyre model, drivetrain or motorcycle given input it cannot use throws a `MargoError` (code `unsupported`, or `state` for a chassis of another world, `disposed` after `dispose()`) whose message names the input and the fix and links [margoengine.com/errors#vehicles](https://margoengine.com/errors#vehicles).
 
+Direct a car for film with `directVehicle(car)` (from `@margoengine/physics/vehicles`). `follow(path, {speed})` drives a
+list of world points at a speed: pure pursuit (Coulter 1992) steers at the point one look-ahead along the path from the
+rear axle (`lookahead`, default the larger of two wheelbases and 0.6 s of speed), the throttle and brake hold the speed
+(full at 2 m/s of error), and an open path ends braked to a stop at up to 0.3 g (`loop: true` for a closed one).
+`track(control, {times, values})` keys `throttle`, `brake`, `steer` or `clutch` over time, sampled at the middle of each
+step and held inside the control's range; it owns the control from its first key to its last, and then the control
+goes back to the path or cue under it (or keeps the track's last value). `cue({at, ...})` places one action at a time: `input` (controls held from
+then on), `gear`, `impulse` (newton seconds on the chassis, at an optional world `point`) or `release` (control back to
+the program). For each control the source that started last wins, so a shot layers them: follow the road, then a brake
+track for the skid, then hand back. All of them go through the car's own controls, so the tyres and springs still decide
+what it does, and all read the world's clock, so a restored snapshot (with `writeMotionState`) replays the shot bit for
+bit. A control nothing directs keeps what the program set; the clutch then reads as engaged. Out-of-range keys, times,
+gears and paths are refused when placed, with a MargoError linking margoengine.com/errors#vehicles.
+
+```ts
+import {Physics, Vehicle} from '@margoengine/physics';
+import {directVehicle} from '@margoengine/physics/vehicles';
+
+await Physics.load();
+const physics = new Physics(null);
+physics.addBody(null, {type: 'fixed', position: [0, -0.5, 0], colliders: {shape: 'box', halfExtents: [200, 0.5, 200]}});
+const chassis = physics.addBody(null, {position: [0, 0.8, 0], colliders: {shape: 'box', halfExtents: [0.9, 0.3, 2], mass: 1200}});
+const car = Vehicle.car(physics, chassis);
+directVehicle(car).follow([[0, 0, 0], [0, 0, 40], [20, 0, 60]], {speed: 10}).track('brake', {times: [3, 3.2, 3.6], values: [0, 1, 0]});
+for (let i = 0; i < 60 * 15; i++) physics.step();
+console.log(Math.abs(car.speed) < 0.05); // true: stopped at the end of the path
+```
+
+A suspension that rings faster than the step can follow (a car with wheels under about 5 cm at 60 Hz, or very stiff springs)
+is refused on its first step with a MargoError naming the `fixedTimestep` that carries it and the share of its rates this
+step carries; the rates are never softened for you (docs/limits.md, "Vehicle extremes").
+
 ## Ropes, vehicles and compound shapes
 
 ```ts

@@ -10129,6 +10129,23 @@ braking never adds kinetic energy beyond what the springs trade with the bounce 
 - **Locked wheels at speed.** All four wheels locked from 100 m/s spin the car round, as a car without ABS does: a
   locked tyre has no side grip to keep it straight.
 
+## Directing a vehicle (DYN-04 point 7, own solver)
+
+`directVehicle(vehicle)` (`packages/physics/tests/vehicle-cues.test.js`) drives a car only through its own controls and a
+real impulse, so it never moves the car where its tyres cannot take it. What it does not do:
+
+- **Forward only.** `follow` drives a path forward; it does not reverse along one or plan a three-point turn.
+- **Nearest point by scan.** Each step it scans every segment of the path for the point nearest the rear axle, so a path
+  that crosses itself can jump to the nearer crossing, and a path of thousands of points costs that many tests a step.
+- **A planned stop, not a grip-aware one.** An open path's stop is planned at 0.3 g whatever the tyres can hold; on ice
+  the car overruns the end and then brakes there.
+- **A proportional speed hold.** Throttle and brake are full at 2 m/s of error with no integral term, so the car settles
+  a little under its speed: 7.99 m/s for 8 on a level road in the test, and further under on a climb.
+- **Pure pursuit's line.** It cuts a corner by about the look-ahead's reach: its steady state on a circle is the circle
+  (within 0.05 m for the arcade car on a 30 m one at 8 m/s, a 72-point path), but a sharp corner is rounded.
+- **The clutch reads engaged.** A control nothing directs keeps what the program set, read back from the vehicle's
+  `engineForce`, `brake` and `steering`; the clutch is not kept on the vehicle, so it reads as up (engaged).
+
 ## Measured double pendulum (DYN-03 point 2, own solver)
 
 Two revolute joints are checked against a real double pendulum, the IBM Double Pendulum Chaotic films (400 frames a
