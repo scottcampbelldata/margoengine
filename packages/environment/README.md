@@ -1001,7 +1001,8 @@ One class for both because they share one canvas configuration (`format`, `color
 **What "on" means.** Each feature turns on only when the display reports it (`matchMedia('(color-gamut: p3)')`,
 `matchMedia('(dynamic-range: high)')`; `force: true` skips the queries) and the browser keeps it (checked with
 `getConfiguration()`). Otherwise nothing happens: no configure call, no pass, the GPU calls are those of an engine
-without the plugin.
+without the plugin. A browser that refuses an `rgba16float` canvas outright (Firefox 161 throws a TypeError from `configure`,
+bugzilla 1834395) has no HDR canvas: `hdr` reads `false` and the canvas keeps its SDR format, with P3 where it sticks.
 - **P3 on**: the canvas is `colorSpace: 'display-p3'` and the final pass converts the engine's working space (linear
   sRGB / Rec.709 primaries) to linear P3 before the sRGB transfer function. sRGB-authored content therefore looks the same
   as on the sRGB canvas (measured: 0 to 1 eight-bit P3 units apart) - P3 does not make sRGB colours more saturated,
@@ -1048,7 +1049,7 @@ to another monitor) are not followed until the next device restore or a new Colo
 
 **Proofs.** `packages/environment/tests/output.test.js` (fake GPU through a real core engine): on an sRGB/SDR display
 the configure calls and GPU calls equal an engine without ColorOutput; P3/HDR configuration, offscreen redirect,
-final pass, device restore, dispose, both attach orders with TransparentCanvas, a browser that drops `toneMapping`, and
+final pass, device restore, dispose, both attach orders with TransparentCanvas, a browser that drops `toneMapping`, one that refuses an `rgba16float` canvas, and
 the Tonemap contract. `examples/package-benchmarks/proofs/color-output.proof.js`: without ColorOutput, Tonemap (alone,
 DOF-sourced, in a PostStack before FXAA), TransparentCanvas and ColorBackground make exactly the GPU calls of `7dcc958`
 (6,174 recorded calls, 1x and 4x). Real GPU: `examples/package-benchmarks/color-output-gpu.mjs` (Edge 155 and Chrome 155,

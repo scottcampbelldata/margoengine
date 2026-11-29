@@ -225,10 +225,20 @@ export class ColorOutput {
       return;
     this.context ??= (engine.canvas.getContext('webgpu') as Canvas | null) ?? undefined;
     if (!this.context) return;
-    this.configure(this.wantHDR, this.wantP3);
+    // Firefox 161 refuses an rgba16float canvas: configure throws a TypeError (bugzilla 1834395; KB-FF-HDRCANVAS1).
+    // That is the browser saying it has no HDR canvas, so SDR is configured as for a browser without extended tone
+    // mapping. Any other error, or one from an SDR configuration, is thrown.
+    let refused = false;
+    try {
+      this.configure(this.wantHDR, this.wantP3);
+    } catch (error) {
+      if (!this.wantHDR || !(error instanceof TypeError)) throw error;
+      refused = true;
+      this.configure(false, this.wantP3);
+    }
     // A browser without extended tone mapping (or P3 canvases) drops the member; getConfiguration() shows what stuck.
     const applied = this.context.getConfiguration?.();
-    this.extended = this.wantHDR && (!applied || applied.toneMapping?.mode === 'extended');
+    this.extended = this.wantHDR && !refused && (!applied || applied.toneMapping?.mode === 'extended');
     this.p3 = this.wantP3 && (!applied || applied.colorSpace === 'display-p3');
     if (this.wantHDR !== this.extended) this.configure(false, this.p3);
     this.on = this.p3 || this.extended;

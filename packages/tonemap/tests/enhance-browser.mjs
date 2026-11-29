@@ -182,6 +182,22 @@ for (const compat of [false, true])
         hdr.data.some((v, i) => i % 4 !== 3 && v > 0),
         'the HDR output path draws',
       );
+      // Firefox 161 has no rgba16float canvas (bugzilla 1834395): there ColorOutput keeps SDR (KB-FF-HDRCANVAS1). The
+      // page asks a spare canvas whether the browser takes that format, so the check expects what the browser offers.
+      const output = await page.evaluate((compat) => {
+        if (compat) return null;
+        const spare = document.createElement('canvas').getContext('webgpu');
+        let float16 = true;
+        try {
+          spare.configure({ device: window.t.engine.gpu, format: 'rgba16float' });
+          spare.unconfigure();
+        } catch (error) {
+          if (!(error instanceof TypeError)) throw error;
+          float16 = false;
+        }
+        return { float16, hdr: window.t.output.hdr };
+      }, compat);
+      if (output && !output.float16) assert.equal(output.hdr, false, 'no rgba16float canvas: ColorOutput keeps SDR');
       const errors = await page.evaluate(() => (window.t.engine.dispose(), window.t.errors));
       assert.deepEqual(errors, []);
       console.log(

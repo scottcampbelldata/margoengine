@@ -642,6 +642,21 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   only on the BiDi Firefox route). The editor-pass check passed in Firefox with the swap on lane D's build; the other
   fill-using suites are rerun with the KB5076 chunk follow-up.
 
+### Fixed 2026-11-29: ColorOutput threw on a browser without an rgba16float canvas instead of keeping SDR (KB-FF-HDRCANVAS1, environment; found by KB5076)
+
+- **Repro:** native Firefox 161.0, `tonemap/test:gpu:enhance`: `ColorOutput.attach(engine, { force: true })` threw
+  "GPUCanvasContext.configure: Canvas texture format `rgba16float` is not yet supported" (bugzilla 1834395).
+- **Cause:** `ColorOutput` handled a browser that drops `toneMapping` or `colorSpace` (read back with
+  `getConfiguration()`) but not one that refuses the HDR canvas format: `configure` throws a TypeError there, and the
+  error left `attach` with no output at all.
+- **Fix:** a TypeError from the HDR configuration means the browser has no HDR canvas, so ColorOutput configures SDR
+  (P3 where it sticks) and `hdr` reads `false` (packages/environment/src/output.ts). Any other error, or one from an
+  SDR configuration, is still thrown. The enhance check asks a spare canvas whether the browser takes `rgba16float`
+  and expects SDR where it does not.
+- **Regression:** packages/environment/tests/output.test.js "a browser that refuses an rgba16float canvas keeps SDR
+  (P3 where it sticks) instead of throwing" (fails before the fix). The native Firefox rerun of
+  tonemap test:gpu:enhance is owed after the chunk run (KB5076).
+
 ### Fixed 2026-11-29: a compute readback cut off by engine disposal rejected 'failed' in Firefox, not 'disposed' (KB-FF-READBACK1, shader; found by KB5076)
 
 - **Repro:** native Firefox 161.0, `shader/test:gpu`: "engine disposed at mapping: ... code 'failed' ... Compute

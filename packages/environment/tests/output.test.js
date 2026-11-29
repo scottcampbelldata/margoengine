@@ -7,7 +7,7 @@ import { EngineKernel, box } from '@margoengine/core';
 import { ColorOutput, TransparentCanvas } from '../dist/index.js';
 import { Tonemap } from '../../tonemap/dist/index.js';
 
-function fakeGPU(t, { display = [], extended = true } = {}) {
+function fakeGPU(t, { display = [], extended = true, float16 = true } = {}) {
   const saved = Object.fromEntries(
     ['navigator', 'GPUBufferUsage', 'GPUTextureUsage', 'matchMedia'].map((key) => [
       key,
@@ -26,6 +26,8 @@ function fakeGPU(t, { display = [], extended = true } = {}) {
   };
   const context = {
     configure(c) {
+      if (!float16 && c.format === 'rgba16float')
+        throw new TypeError('GPUCanvasContext.configure: Canvas texture format `rgba16float` is not yet supported');
       config = {
         colorSpace: 'srgb',
         alphaMode: 'opaque',
@@ -275,6 +277,24 @@ test('HDR composes with TransparentCanvas in either order; a browser without ext
     const output = ColorOutput.attach(engine);
     assert.deepEqual([output.gamut, output.hdr], ['p3', false]);
     assert.deepEqual([log.configs.at(-1).format, log.configs.at(-1).colorSpace], ['bgra8unorm', 'display-p3']);
+  } finally {
+    engine.dispose();
+  }
+});
+
+// Regression (KB-FF-HDRCANVAS1, 2026-11-29): Firefox 161 throws a TypeError from configure for an rgba16float canvas
+// (bugzilla 1834395), so ColorOutput on an HDR display threw from attach instead of falling back to SDR.
+test('a browser that refuses an rgba16float canvas keeps SDR (P3 where it sticks) instead of throwing', async (t) => {
+  const { canvas, log } = fakeGPU(t, { display: [P3, HDR], float16: false }),
+    engine = await engineFor(canvas);
+  try {
+    const output = ColorOutput.attach(engine, { force: true });
+    assert.deepEqual([output.gamut, output.hdr, output.peak], ['p3', false, 4]);
+    assert.deepEqual(
+      ['format', 'colorSpace', 'toneMapping'].map((key) => log.configs.at(-1)[key]),
+      ['bgra8unorm', 'display-p3', { mode: 'standard' }],
+    );
+    engine.render();
   } finally {
     engine.dispose();
   }
