@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { openBrowser } from '../../../scripts/browser.js';
 import { decodePNG } from '../../../tests/support/png.js';
+import { inMedia } from '../../../scripts/support/media.js';
 const context = await openBrowser({ startPath: '/packages/viewcube/test/browser-check.html', port: 5210 }),
   { page, hardware } = context,
   pageErrors = [];
@@ -110,10 +111,19 @@ try {
     background: 'rgb(0, 0, 0)',
     color: 'rgb(255, 255, 255)',
   });
-  await page.emulateMedia({ colorScheme: 'dark' });
-  assert.deepEqual(await page.evaluate(() => window.check.theme('auto')), dark, 'auto in a dark scheme');
-  await page.emulateMedia({ colorScheme: 'light' });
-  assert.deepEqual(await page.evaluate(() => window.check.theme('auto')), light, 'auto in a light scheme');
+  // 'auto' in each scheme: on Firefox a browser opened in it (KB-FF-MEDIA1).
+  const auto = (colorScheme) =>
+    inMedia(
+      context,
+      { colorScheme },
+      (media) => openBrowser({ startPath: '/packages/viewcube/test/browser-check.html', port: 'free', media }),
+      async (p) => {
+        await p.waitForFunction(() => window.check);
+        return p.evaluate(() => window.check.theme('auto'));
+      },
+    );
+  assert.deepEqual(await auto('dark'), dark, 'auto in a dark scheme');
+  assert.deepEqual(await auto('light'), light, 'auto in a light scheme');
   console.log('ok themes');
   // The axis triad (viewcube/axes) in the bottom-left corner, on the same camera, with the real mouse.
   await page.evaluate(() => window.check.front());

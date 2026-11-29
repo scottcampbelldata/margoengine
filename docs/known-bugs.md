@@ -889,6 +889,13 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   docs/limits.md records it.
 - **Regression:** packages/tonemap/tests/seek-browser.mjs passes on native Firefox 161.0 in 307 s (fails before the
   fix) and on Chromium in 43 s.
+- **Where the 100 ms comes from (2026-11-29):** below Margo. Firefox's WebGPU parent drives completions from a timer,
+  `POLL_TIME_MS = 100` in dom/webgpu/ipc/WebGPUParent.cpp, tracked as Mozilla bug 1870699 ("Don't poll WebGPU from a
+  timer", open); other WebGPU projects report the same 100 ms for onSubmittedWorkDone and mapAsync in Firefox 158 and
+  159. Margo's waits are the spec's own (one onSubmittedWorkDone or mapAsync where the CPU needs the result); the only
+  known speed-up, an empty submit while a wait is held, is a polling loop and is not used. The voxel-pathtracer waits
+  once every 4 submissions to stay inside the 2 s driver watchdog (dispatch.ts, KB4037), so its long checks take
+  hundreds of such waits on Firefox.
 
 ### Fixed 2026-11-29: every pipeline with Water failed on Firefox: a 64-bit sqrt DXC refuses (KB-FF-SELECTF64, water; found by KB5076)
 
@@ -907,6 +914,56 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Regression:** tests/wgsl-select-f64.test.js (the measured cases, water's source and the check:wgsl wiring;
   fails before the fix). The native Firefox reruns of terrain wet-ground, the physics ice film and scenes test:gpu are
   owed after the chunk run (KB5076).
+
+### Fixed 2026-11-29: Firefox prefs a suite asked for never reached Firefox on the default route (KB-FF-PREFS1, scripts; found by KB5076)
+
+- **Repro:** `MARGO_BROWSER=firefox-native`, `openBrowser({ firefoxUserPrefs: { 'general.useragent.override': 'probe-ua' } })`:
+  navigator.userAgent was Firefox's own.
+- **Cause:** a suite that leaves `browserName` at its default reaches Firefox through the chromium branch of
+  openBrowser, which called launchBrowser with the name, args and headless only; the prefs went only to the
+  `browserName: 'firefox'` branch.
+- **Fix:** passes the prefs on the default branch too when they are set, and records them in
+  `hardware.firefoxUserPrefs` whenever the browser is Firefox.
+- **Regression:** tests/media.test.js "openBrowser passes the prefs on every route that reaches Firefox" (fails
+  before the fix); the probe above shows the override with it.
+
+### Fixed 2026-11-29: page.emulateMedia did nothing on Firefox over WebDriver BiDi (KB-FF-MEDIA1, scripts; found by KB5076)
+
+- **Repro:** native Firefox 161.0, `viewcube/test:browser` "auto in a dark scheme" and `test:orrery` "time ran
+  under reduced motion": matchMedia stayed light and no-preference after emulateMedia.
+- **Cause:** below Margo, twice over: Playwright 1.64's BiDi page leaves updateEmulateMedia empty, and Firefox 161's
+  own BiDi `emulation.setMediaFeaturesOverride` covers prefers-color-scheme alone (its SUPPORTED_MEDIA_FEATURES);
+  reduced motion has no run-time route. A check that asked for either silently ran without it.
+- **Fix:** scripts/support/media.js: `openBrowser({ media: { colorScheme, reducedMotion } })` gives Firefox its own
+  settings at launch (`layout.css.prefers-color-scheme.content-override`, `ui.prefersReducedMotion`) and emulates them
+  elsewhere; on Firefox page.emulateMedia accepts what the page opened with and throws naming the fix for anything
+  else, so no check passes without the media it asked for; `inMedia` runs a step on Firefox in a browser opened so.
+  viewcube and the orrery use it.
+- **Regression:** tests/media.test.js (fails without the module); viewcube passes on native Firefox 161.0 and Edge,
+  the orrery on Edge. Open: the other checks that call emulateMedia (examples/gameplay-sandbox/test/shared.browser.mjs examples/gameplay-sandbox/verify.mjs packages/physics/tests/floating-example.browser.mjs packages/sciviz/tests/spec-demos-browser.mjs packages/water/test/buoyancy-example.browser.mjs scripts/modern-extension-tests.js scripts/modern-grass-tests.js scripts/storm-light-browser-test.mjs scripts/test-afterlight-streaming.js scripts/test-earth-streaming.js scripts/test-views-browser.mjs scripts/trace-afterlight-startup.js ) now fail on Firefox with that message
+  until each opens its browser with `media`.
+
+### Fixed 2026-11-29: the viewcube check read the Home view mid-animation (KB-VIEWCUBE-SETTLE1, viewcube test; found by KB5076)
+
+- **Repro:** native Firefox 161.0, `viewcube/test:browser`: "Home key goes to the home view: 0.076,0.020,0.997 != 0,0,1"
+  (once in three runs).
+- **Cause:** the page's `settle()` waited a fixed 400 ms and never for `cube.animating` to end; a slower frame left
+  the view animation running.
+- **Fix:** packages/viewcube/test/browser-check.html: settle waits for the animation to end (at most 5 s more).
+- **Regression:** the check passes on native Firefox 161.0 and Edge.
+
+### Open 2026-11-29: Firefox converts BT.709 I420 video frames to RGB with BT.601's blue coefficient (KB-FF-VIDEOCONV1, below Margo; found by KB5076)
+
+- **Repro:** no Margo code: a 64 x 64 I420 VideoFrame per solid colour, built by hand with the BT.709-6 limited-range
+  formulas and `colorSpace { matrix: 'bt709', fullRange: false }`, read three ways. Firefox 161.0: drawImage and
+  copyTo({ format: 'RGBA' }) give red 255,1,3, green 0,255,11, blue 1,0,243, yellow 254,255,12, magenta 255,0,244,
+  cyan 0,254,252; a WebGPU external texture gives the colours within 1. Chromium 158 (Edge): drawImage and WebGPU are
+  right, copyTo RGBA has the same error.
+- **Cause:** red and green match the BT.709 matrix; blue matches B = Y + 1.772 Cb, BT.601's coefficient, where BT.709
+  has 1.8556. Neither a plain BT.601/BT.709 swap nor a range mismatch fits (they miss by 22 and 40). Margo's encoder
+  writes BT.709 (packages/headless/src/video.ts) and decoding is the browser's VideoDecoder.
+- **Effect:** `video/test:gpu` codecs-check "decoded" reads frames with a 2D canvas and fails its 3-level bound on
+  Firefox; Margo's video materials import frames as WebGPU external textures and are right. The bound stays.
 
 ### Fixed 2026-11-29: about 120 browser checks left their start page before it had started (KB-FF-NAVIMPORT3, scripts; found by KB5076)
 

@@ -1,0 +1,64 @@
+// Regression (KB-FF-MEDIA1 and KB-FF-PREFS1, 2026-11-29): on the shipped Firefox over WebDriver BiDi
+// (MARGO_BROWSER=firefox-native) page.emulateMedia did nothing (Playwright's BiDi page leaves it empty), so viewcube's
+// "auto in a dark scheme" and the orrery's "time ran under reduced motion" failed; and openBrowser dropped the caller's
+// firefoxUserPrefs on that route, so no Firefox setting could stand in. openBrowser({ media }) now sets Firefox's
+// own settings at launch, and page.emulateMedia there fails naming the fix unless it asks for what the page has.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { firefoxMediaPrefs, firefoxEmulateMedia, inMedia, FIREFOX_MEDIA_PREFS } from '../scripts/support/media.js';
+
+test("media maps to Firefox's settings, and anything else is refused with a fix", () => {
+  assert.deepEqual(firefoxMediaPrefs({}), {});
+  assert.deepEqual(firefoxMediaPrefs({ colorScheme: 'dark', reducedMotion: 'reduce' }), {
+    'layout.css.prefers-color-scheme.content-override': 0,
+    'ui.prefersReducedMotion': 1,
+  });
+  assert.deepEqual(firefoxMediaPrefs({ colorScheme: 'light', reducedMotion: 'no-preference' }), {
+    'layout.css.prefers-color-scheme.content-override': 1,
+    'ui.prefersReducedMotion': 0,
+  });
+  assert.throws(() => firefoxMediaPrefs({ colorScheme: 'sepia' }), /colorScheme sepia; pass one of dark, light/);
+  assert.throws(() => firefoxMediaPrefs({ media: 'print' }), /media\.media is not supported/);
+  assert.deepEqual(Object.keys(FIREFOX_MEDIA_PREFS), ['colorScheme', 'reducedMotion']);
+});
+
+test('on Firefox, page.emulateMedia accepts what the page opened with and refuses a change', async () => {
+  const page = {};
+  firefoxEmulateMedia(page, { reducedMotion: 'reduce' });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.emulateMedia({ colorScheme: 'light' }); // Firefox's default
+  await page.emulateMedia({ colorScheme: null });
+  await assert.rejects(page.emulateMedia({ colorScheme: 'dark' }), /cannot change a Firefox page.*openBrowser\(\{ media/);
+  await assert.rejects(page.emulateMedia({ reducedMotion: 'no-preference' }), /KB-FF-MEDIA1/);
+  await assert.rejects(page.emulateMedia({ media: 'print' }), /"media":"print"/);
+});
+
+test('inMedia emulates on the suite page elsewhere and opens a browser with the setting on Firefox', async () => {
+  const calls = [],
+    page = { emulateMedia: async (m) => calls.push(['emulate', m]) };
+  const r = await inMedia({ page, hardware: { browserName: 'chromium' } }, { colorScheme: 'dark' }, null, async (p) => {
+    assert.equal(p, page);
+    return 'chromium';
+  });
+  assert.equal(r, 'chromium');
+  assert.deepEqual(calls, [['emulate', { colorScheme: 'dark' }]]);
+  const other = { page: {}, close: async () => calls.push(['close']) };
+  const f = await inMedia(
+    { page, hardware: { browserName: 'firefox' } },
+    { colorScheme: 'dark' },
+    async (media) => (calls.push(['open', media]), other),
+    async (p) => (assert.equal(p, other.page), 'firefox'),
+  );
+  assert.equal(f, 'firefox');
+  assert.deepEqual(calls.slice(1), [['open', { colorScheme: 'dark' }], ['close']]);
+});
+
+test('openBrowser passes the prefs on every route that reaches Firefox and installs the media handling', () => {
+  const source = readFileSync(new URL('../scripts/browser.js', import.meta.url), 'utf8');
+  // The default (chromium) branch, which MARGO_BROWSER=firefox-native takes, carries the prefs (KB-FF-PREFS1).
+  const branch = source.slice(source.indexOf("if (browserName === 'chromium') {"), source.indexOf("} else if (browserName === 'firefox')"));
+  assert.match(branch, /firefoxUserPrefs: launchPrefs/);
+  assert.match(source, /launchPrefs = firefoxRoute \? \{ \.\.\.firefoxMediaPrefs\(media\), \.\.\.firefoxUserPrefs \}/);
+  assert.match(source, /if \(firefoxRoute\) firefoxEmulateMedia\(page, media\);/);
+});

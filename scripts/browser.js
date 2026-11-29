@@ -17,6 +17,7 @@ import { watchStartupErrors } from './support/page-startup.js';
 import { windowsSession } from './support/windows-session.mjs';
 import { typedFill } from './support/typed-fill.js';
 import { settleStartPage } from './support/start-settle.js';
+import { firefoxMediaPrefs, firefoxEmulateMedia } from './support/media.js';
 
 /** The report armed by the last suite close (reportLinger); a new suite in the same process clears it. */
 let linger;
@@ -525,6 +526,9 @@ export async function openBrowser({
   args = process.env.BROWSER_ARGS ? JSON.parse(process.env.BROWSER_ARGS) : [],
   powerPreference = process.env.GPU_POWER ?? 'high-performance',
   firefoxUserPrefs = {},
+  // Media features the page opens with ({ colorScheme: 'dark' | 'light', reducedMotion: 'reduce' | 'no-preference' }):
+  // emulated on Chromium and WebKit, Firefox's own settings on Firefox, where they cannot change later (KB-FF-MEDIA1).
+  media = {},
   startPath = '/tests/modern.html',
   // The page the browser loads first, where the hardware is probed; the dev server still pre-bundles `startPath`'s
   // imports. A caller that navigates to its page itself (tools/shot, with the shot's query) opens on a blank page so
@@ -577,9 +581,18 @@ export async function openBrowser({
   let browser;
   try {
     if (!['chromium', 'firefox', 'webkit'].includes(browserName)) throw new TypeError('Unsupported browser');
+    const firefoxRoute =
+        browserName === 'firefox' || (browserName === 'chromium' && resolveBrowser({ name: channel }).engine === 'firefox'),
+      launchPrefs = firefoxRoute ? { ...firefoxMediaPrefs(media), ...firefoxUserPrefs } : firefoxUserPrefs;
     if (browserName === 'chromium') {
       // MARGO_BROWSER / --browser / BROWSER_CHANNEL pick the browser (scripts/lib/browser.mjs); `channel` overrides them.
-      browser = await launchBrowser({ name: channel, args, headless });
+      // When they pick Firefox, the caller's prefs go with it (they were dropped on this route, KB-FF-PREFS1).
+      browser = await launchBrowser({
+        name: channel,
+        args,
+        headless,
+        ...(Object.keys(launchPrefs).length ? { firefoxUserPrefs: launchPrefs } : {}),
+      });
     } else if (browserName === 'firefox')
       // Through launchBrowser for the real executable path and the WebGPU prefs (scripts/lib/browser.mjs); the caller's
       // headless choice and prefs are kept.
@@ -588,11 +601,16 @@ export async function openBrowser({
         name: resolveBrowser({ argv: [] }).name === 'firefox-native' ? 'firefox-native' : 'firefox',
         needs: 'none',
         headless,
-        firefoxUserPrefs,
+        firefoxUserPrefs: launchPrefs,
       });
     else browser = await webkit.launch({ headless });
     const page = await browser.newPage({ viewport: { width: 1440, height: 1100 }, deviceScaleFactor });
     page.setDefaultTimeout(30000);
+    if (firefoxRoute) firefoxEmulateMedia(page, media);
+    else if (Object.keys(media).length) {
+      firefoxMediaPrefs(media); // the same checks on every route
+      await page.emulateMedia(media);
+    }
     // On the shipped Firefox over WebDriver BiDi, fill replaces a field's text and commits it as on the other routes.
     if (browser.browserType().name() === 'firefox' && resolveBrowser({ argv: [] }).name === 'firefox-native')
       typedFill(page);
@@ -715,7 +733,8 @@ export async function openBrowser({
     if (reassociate) hardware.reassociateMath = true;
     if (workerDelayMs > 0) hardware.workerDelayMs = workerDelayMs;
     if (readbackDelayMs > 0) hardware.readbackDelayMs = readbackDelayMs;
-    if (browserName === 'firefox') hardware.firefoxUserPrefs = firefoxUserPrefs;
+    if (hardware.browserName === 'firefox') hardware.firefoxUserPrefs = launchPrefs;
+    if (Object.keys(media).length) hardware.media = media;
     if (process.env.GPU_VENDOR) {
       assert.ok(
         hardware.webglRenderer?.toLowerCase().includes(process.env.GPU_VENDOR.toLowerCase()),

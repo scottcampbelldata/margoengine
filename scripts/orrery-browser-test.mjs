@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { build } from 'vite';
 import { openBrowser } from './browser.js';
+import { inMedia } from './support/media.js';
 import { decodePNG } from '../tests/support/png.js';
 import { HELIOCENTRIC_PLANETS as PLANETS, julianDay, planetPosition } from '@margoengine/sky/ephemeris';
 import { designTrains, driveAngle, wheelAngles } from '../examples/orrery/gears.ts';
@@ -27,7 +28,7 @@ assert.ok(
 
 const port = 5194;
 const url = `http://127.0.0.1:${port}/examples/orrery/index.html`;
-const { page, close } = await openBrowser({ startPath: '/examples/orrery/index.html', port });
+const { page, close, hardware } = await openBrowser({ startPath: '/examples/orrery/index.html', port });
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 page.on('console', (m) => {
@@ -143,23 +144,29 @@ try {
   const today = await page.evaluate(() => window.orrery.jd);
   assert.ok(Math.abs(today - julianDay(Date.now())) < 1, 'Today did not jump to today');
 
-  // Reduced motion: Play does not run time.
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.goto(url);
-  await ready();
-  const still = await page.evaluate(() => window.orrery.jd);
-  await page.click('#play');
-  // 90 animation frames (1.5 s at 60 Hz) after Play: each one would have moved time on if Play ran it.
-  await page.evaluate(
-    () =>
-      new Promise((done) => {
-        let frames = 0;
-        const tick = () => (++frames >= 90 ? done() : requestAnimationFrame(tick));
-        requestAnimationFrame(tick);
-      }),
+  // Reduced motion: Play does not run time (on Firefox in a browser opened with it, KB-FF-MEDIA1).
+  await inMedia(
+    { page, hardware },
+    { reducedMotion: 'reduce' },
+    (media) => openBrowser({ startPath: '/examples/orrery/index.html', port: 'free', media }),
+    async (p) => {
+      await p.goto(new URL('/examples/orrery/index.html', p.url()).href);
+      await p.waitForSelector('#viewport[data-ready="true"]', { timeout: 180000 });
+      const still = await p.evaluate(() => window.orrery.jd);
+      await p.click('#play');
+      // 90 animation frames (1.5 s at 60 Hz) after Play: each one would have moved time on if Play ran it.
+      await p.evaluate(
+        () =>
+          new Promise((done) => {
+            let frames = 0;
+            const tick = () => (++frames >= 90 ? done() : requestAnimationFrame(tick));
+            requestAnimationFrame(tick);
+          }),
+      );
+      assert.equal(await p.evaluate(() => window.orrery.jd), still, 'time ran under reduced motion');
+    },
   );
-  assert.equal(await page.evaluate(() => window.orrery.jd), still, 'time ran under reduced motion');
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  if (hardware.browserName !== 'firefox') await page.emulateMedia({ reducedMotion: 'no-preference' });
 
   // Phone: the scene stays visible and nothing scrolls sideways.
   await page.setViewportSize({ width: 390, height: 844 });
