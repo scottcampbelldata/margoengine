@@ -822,8 +822,6 @@ export function ballast(mesh: {
     readonly indices: ArrayLike<number>;
 }, options: BallastOptions): Ballast;
 
-export function bodyRollDamping(meshes: readonly Mesh[], mass: number, com: Vec3, rotation: Quat, density: number, gravity: number, principalInertia?: Vec3, inertiaFrame?: Quat): LoadRollDamping[];
-
 export function coupledRadiationProfile(mesh: HullMesh, options: LoadCoupledRadiationProfileOptions): Promise<LoadCoupledRadiationProfile & {
     readonly fit: LoadCoupledRadiationFit;
 }>;
@@ -1762,11 +1760,6 @@ interface KernelWorldOptions {
 
 type MaterialName = keyof typeof densities;
 
-type Mesh = {
-    vertices: Float64Array;
-    indices: Uint32Array;
-};
-
 interface MotorOptions {
     targetVelocity?: number;
     targetPosition?: number;
@@ -2137,8 +2130,6 @@ type Projection = 'box' | 'ellipsoid';
 
 type Quat = readonly [number, number, number, number];
 
-type Quat = readonly [number, number, number, number];
-
 type RateLevel = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
 interface Region {
@@ -2311,8 +2302,6 @@ interface SubmergedWakeSource {
 }
 
 type Symmetric3 = readonly [number, number, number, number, number, number];
-
-type Vec3 = readonly [number, number, number];
 
 type Vec3 = readonly [number, number, number];
 
