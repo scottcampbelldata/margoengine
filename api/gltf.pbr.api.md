@@ -630,7 +630,7 @@ export function closeImages(images: readonly GLTFImage[]): void;
 
 export function loadGLTF(instance: EngineKernel, url: string | URL, options?: GLTFLoadOptions): Promise<PBRModel>;
 
-export function parseGLTF(instance: EngineKernel, input: string | object | ArrayBuffer | ArrayBufferView, buffers?: Array<ArrayBuffer | ArrayBufferView>, images?: readonly GLTFImage[], decoders?: Pick<GLTFDecoderHooks, 'instancing' | 'materials' | 'meshopt' | 'transmission'>, { maxNodes, maxPartVertices }?: Pick<AssetOptions, 'maxNodes' | 'maxPartVertices'>): PBRModel;
+export function parseGLTF(instance: EngineKernel, input: string | object | ArrayBuffer | ArrayBufferView, buffers?: Array<ArrayBuffer | ArrayBufferView>, images?: readonly GLTFImage[], decoders?: Pick<GLTFDecoderHooks, 'instancing' | 'materials' | 'meshopt' | 'transmission'>, { maxNodes, maxPartVertices, maxAnisotropy }?: Pick<AssetOptions, 'maxNodes' | 'maxPartVertices' | 'maxAnisotropy'>): PBRModel;
 
 export function parseGLTFAsync(instance: EngineKernel, input: string | object | ArrayBuffer | ArrayBufferView, buffersOrOptions?: Array<ArrayBuffer | ArrayBufferView> | (AssetOptions & CompressionOptions), images?: readonly GLTFImage[], options?: GLTFLoadOptions): Promise<PBRModel>;
 
@@ -674,6 +674,7 @@ interface AssetOptions {
     baseURL?: string | URL;
     maxDownloadBytes?: number;
     maxNodes?: number;
+    maxAnisotropy?: number;
     optimize?: boolean;
     maxPartVertices?: number;
 }

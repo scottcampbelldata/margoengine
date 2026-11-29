@@ -10,7 +10,9 @@ import { worldRadius } from '../../shared/sphere.js';
 import {
   GLTFAsset,
   adaptDraco,
+  assetAnisotropy,
   assetLimit,
+  checkMaxAnisotropy,
   downloadLimit,
   overBudget,
   type GLTFDocument,
@@ -148,6 +150,7 @@ export function loadGLTFProgressive(
   options: ProgressiveGLTFOptions = {},
 ): ProgressiveGLTF {
   const { decoders = {}, signal, onProgress, frameBudget = 4, maxJobs, clock = () => performance.now() } = options,
+    maxAnisotropy = checkMaxAnisotropy(options.maxAnisotropy),
     controller = new AbortController();
   if (maxJobs !== undefined && !(maxJobs >= 1)) throw new RangeError('Invalid maxJobs; pass a count, 1 or more');
   if (typeof clock !== 'function') throw new TypeError('Invalid clock; pass a function returning milliseconds');
@@ -185,6 +188,7 @@ export function loadGLTFProgressive(
       loaded = await scope.run(() =>
         loadGLTF(instance, url, {
           ...options,
+          maxAnisotropy,
           decoders: stream ? { ...decoders, textureStream: stream } : decoders,
           signal: controller.signal,
         }),
@@ -598,6 +602,7 @@ export function loadGLTFProgressive(
       limit,
       options.maxNodes,
     );
+    assetAnisotropy.set(asset, maxAnisotropy);
     asset.partVertices = partVertices;
     // Later reads of meshopt views (the model's own, an exporter's) need the decoder on this thread too.
     opening.push(asset.prepareMeshopt().catch(fail));

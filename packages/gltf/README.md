@@ -782,6 +782,26 @@ the loader also validates returned data before constructing GPU resources.
 
 Transmissive materials honour their maps on the default path too: a black half of a `transmissionTexture` hides the light behind it, and `metallicRoughnessTexture`, base colour, sheen, clearcoat and iridescence all change how much passes. That takes a second textured draw per glass surface; [docs/limits.md](../../docs/limits.md) has the measured cost.
 
+### Anisotropic texture filtering
+
+Set `maxAnisotropy` when a PBR model needs sharper texture sampling at a grazing angle, for example
+on painted hull plates or a long row of deck surfaces. The option accepts integers from 1 to 16
+and defaults to 1. It uses the device's anisotropic sampler for textures with multiple resident
+levels and trilinear glTF filtering. Nearest sampling and samplers restricted to the base level keep
+their authored behavior. The fallback that packs base maps to fit the device's texture-unit budget
+uses its manual isotropic filtering. The WebGL2 compatibility layer uses anisotropy when the device
+exposes the extension. The asset retains this setting on device restore.
+
+```ts
+import { createStage } from 'margoengine';
+import { loadGLTF } from 'margoengine/gltf/pbr';
+const stage = await createStage('#viewport', { backend: 'webgpu' });
+await loadGLTF(stage.engine, '/models/ship.glb', { maxAnisotropy: 8 });
+```
+
+[W3C WebGPU sampler descriptor](https://www.w3.org/TR/webgpu/#dictdef-gpusamplerdescriptor)
+· [Khronos glTF 2.0 texture samplers](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#reference-sampler)
+
 ### Sky light by default
 
 A model in a scene with a `Sky` from `@margoengine/sky` that lights the scene (`lighting.ambient`, or `environment`) takes

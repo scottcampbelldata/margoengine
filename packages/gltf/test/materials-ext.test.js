@@ -308,6 +308,7 @@ async function scene(materials, extra = {}) {
     fixture.buffers,
     extra.images ?? [],
     extra.plain ? {} : { materials: extendedMaterials },
+    extra.options,
   );
   store.tick(false);
   return { gpu, engine, model, view: context(gpu, { samples: 4, format: 'rgba16float', depthFormat: 'depth32float' }) };
@@ -338,6 +339,75 @@ test('non-mip glTF samplers preserve minification independently from magnificati
       model.dispose();
       engine.dispose();
     }
+  }
+});
+
+test('PBR sampler anisotropy is opt-in and requires trilinear filtering with multiple mip levels', async () => {
+  const cases = [
+    { label: 'default trilinear', minFilter: 9987, expected: 1 },
+    { label: 'opt-in trilinear', minFilter: 9987, requested: 8, expected: 8 },
+    { label: 'one mip level', minFilter: 9987, requested: 8, width: 1, expected: 1 },
+    { label: 'single-level filter', minFilter: 9729, requested: 8, expected: 1, mipmap: 'nearest', lod: 0.25 },
+    { label: 'nearest mip selection', minFilter: 9985, requested: 8, expected: 1, mipmap: 'nearest' },
+    { label: 'nearest minification', minFilter: 9986, requested: 8, expected: 1, min: 'nearest' },
+    { label: 'nearest magnification', minFilter: 9987, magFilter: 9728, requested: 8, expected: 1, mag: 'nearest' },
+  ];
+  for (const { label, minFilter, magFilter = 9729, requested, width = 4, expected, min, mag, mipmap, lod } of cases) {
+    const descriptors = [];
+    const { engine, model } = await scene([{ pbrMetallicRoughness: { baseColorTexture: { index: 0 } } }], {
+      doc: {
+        textures: [{ source: 0, sampler: 0 }],
+        images: [{}],
+        samplers: [{ minFilter, magFilter, wrapS: 33071, wrapT: 33648 }],
+      },
+      images: [{ width, height: width, close() {} }],
+      options: requested === undefined ? {} : { maxAnisotropy: requested },
+      configureGPU(gpu) {
+        const create = gpu.device.createSampler;
+        gpu.device.createSampler = (descriptor) => {
+          descriptors.push({ ...descriptor });
+          return create(descriptor);
+        };
+      },
+    });
+    try {
+      const authored = descriptors.find((s) => s.addressModeU === 'clamp-to-edge' && s.addressModeV === 'mirror-repeat');
+      assert.ok(authored, label);
+      assert.equal(authored.maxAnisotropy ?? 1, expected, label);
+      assert.equal(authored.minFilter, min ?? 'linear', label);
+      assert.equal(authored.magFilter, mag ?? 'linear', label);
+      assert.equal(authored.mipmapFilter, mipmap ?? 'linear', label);
+      assert.equal(authored.lodMaxClamp, lod ?? 32, label);
+      assert.ok(
+        descriptors.every((descriptor) => descriptor === authored || (descriptor.maxAnisotropy ?? 1) === 1),
+        'Placeholder maps and other samplers retain their defaults.',
+      );
+    } finally {
+      model.dispose();
+      engine.dispose();
+    }
+  }
+});
+
+test('PBR sampler anisotropy rejects invalid requests through a coded option error before asset fetch', async () => {
+  const engine = await headless(mockGPU().device);
+  const expected = { name: 'MargoError', code: 'unsupported', message: /maxAnisotropy.*integer from 1 to 16/ };
+  try {
+    assert.throws(() => parseGLTF(engine, { asset: { version: '2.0' } }, [], [], {}, { maxAnisotropy: 0 }), expected);
+    let fetches = 0;
+    await assert.rejects(
+      loadGLTF(engine, 'https://example.test/model.glb', {
+        maxAnisotropy: 16.5,
+        fetch: () => {
+          fetches++;
+          return Promise.resolve(new Response());
+        },
+      }),
+      expected,
+    );
+    assert.equal(fetches, 0);
+  } finally {
+    engine.dispose();
   }
 });
 

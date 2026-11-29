@@ -9117,6 +9117,15 @@ files of 4 GiB or more (RF64 and BW64 are rejected by name). 32-bit PCM and 64-b
 formats is exact only for samples a Float32 holds. Integer output has no dither: 1.0 writes the largest value and
 values past 1.0 clamp.
 
+### glTF PBR anisotropic sampling
+
+`maxAnisotropy` accepts the integers 1 through 16. It defaults to 1. It applies to imported
+trilinear PBR samplers whose textures have more than one resident level. Nearest, level-zero and
+single-level textures use their authored sampling. The base-map atlas used on low texture-unit
+budgets uses its existing manual isotropic sampling. The compatibility renderer uses the device's
+anisotropic filtering extension when available. Filtering preserves more detail from the source
+maps at grazing angles, within the resolution of those maps.
+
 ### glTF root after the physical-material merge (2026-11-16)
 
 `@margoengine/gltf-pro` is now part of `@margoengine/gltf`: its root is `@margoengine/gltf/pbr`, `/model` is

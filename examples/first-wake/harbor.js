@@ -63,9 +63,10 @@ async function loadConcrete(signal) {
   return { material, textures };
 }
 
-export async function makeHarbor(engine, signal) {
+export async function makeHarbor(engine, gltfOptions) {
+  const { signal } = gltfOptions;
   const [plain, bollard, crane, office, warehouse, container, concrete] = await Promise.all([
-    ...Object.values(files).map((url) => loadGLTF(engine, url, { signal })),
+    ...Object.values(files).map((url) => loadGLTF(engine, url, gltfOptions)),
     loadConcrete(signal),
   ]);
   signal.throwIfAborted();

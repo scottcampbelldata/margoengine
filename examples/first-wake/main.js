@@ -7,6 +7,7 @@ import {
   Fog,
   loadEnvironmentImage,
 } from '@margoengine/environment';
+import { GTAO } from '@margoengine/post/gtao';
 import { SSR } from '@margoengine/post/ssr';
 import { loadGLTF } from '@margoengine/gltf/pbr';
 import { Bloom } from '@margoengine/post/bloom';
@@ -154,6 +155,7 @@ async function start() {
   });
   const { engine } = stage;
   const abort = signal.signal;
+  const gltfOptions = { signal: abort, maxAnisotropy: 8 };
   let textures = [];
   let foam;
   let wetHull;
@@ -171,9 +173,9 @@ async function start() {
 
   const [source, harbor, survey, screw, foamModule, wetHullModule] = await Promise.all([
     loadEnvironmentImage(new URL('./assets/dawn.hdr', import.meta.url), { signal: abort }),
-    makeHarbor(engine, abort),
-    loadGLTF(engine, new URL('./assets/survey-hull.glb', import.meta.url), { signal: abort }),
-    loadGLTF(engine, new URL('./assets/survey-screw.glb', import.meta.url), { signal: abort }),
+    makeHarbor(engine, gltfOptions),
+    loadGLTF(engine, new URL('./assets/survey-hull.glb', import.meta.url), gltfOptions),
+    loadGLTF(engine, new URL('./assets/survey-screw.glb', import.meta.url), gltfOptions),
     liveFoam ? import('./foam.js') : undefined,
     wetHullEnabled ? import('./wet-hull.js') : undefined,
   ]);
@@ -184,7 +186,7 @@ async function start() {
   engine.lighting.ambient.set([0.71, 0.78, 0.88]);
   const environment = await Environment.attach(engine, source, {
     size: 512,
-    specularSize: 128,
+    specularSize: 256,
     float32: false,
     intensity: 0.86,
     signal: abort,
@@ -200,7 +202,10 @@ async function start() {
     casterMargin: 24,
   });
   const ssr = new SSR({ maxRoughness: 0.48, thickness: 0.18, maxDistance: 108, steps: 56, stochastic: true });
+  // A local horizon search catches crevices under the bridge and between the crane braces.
+  const contact = new GTAO({ radius: 0.32, slices: 3, steps: 8 });
   const stack = PostStack.attach(engine, [
+    contact,
     ssr,
     new Bloom({ threshold: 1.18, strength: 0.07, radius: 0.53 }),
     new Tonemap({ curve: 'agx', exposure: 0.06, contrast: 1.11 }),
@@ -283,6 +288,7 @@ async function start() {
   });
   screw.root.setParent(harbor.ship).setPosition([-0.02, -4.63, -28.61 - waterlineOffset]);
   for (const model of [...harbor.models, survey, screw]) {
+    contact.add(model);
     imageLight.add(model);
     fog.add(model);
   }
@@ -307,7 +313,8 @@ async function start() {
   const { title, annotation, message } = attachTitle(engine);
 
   const hullRotation = new Quaternion();
-  const apply = ({ time, foamVisible = true, wetHullVisible = true }) => {
+  const apply = ({ time, foamVisible = true, wetHullVisible = true, contactLighting = true }) => {
+    contact.enabled = contactLighting;
     const t = Math.min(duration, Math.max(0, time));
     const camera = filmAt(t);
     engine.camera.position = camera.position;

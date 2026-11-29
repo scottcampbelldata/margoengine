@@ -84,6 +84,7 @@ interface AssetOptions {
     baseURL?: string | URL;
     maxDownloadBytes?: number;
     maxNodes?: number;
+    maxAnisotropy?: number;
     optimize?: boolean;
     maxPartVertices?: number;
 }

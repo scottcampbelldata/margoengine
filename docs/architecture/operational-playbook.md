@@ -188,6 +188,14 @@ and scripts/compat-units-gpu-check.js on native WebGPU and ANGLE Direct3D 11 (al
 RTX A6000. Missing: a GPU scene that needs packing on a real 16-unit device (the check's scenes fit after the shared
 bindings); other GPUs not run.
 
+### Section 5 evidence: glTF PBR sampler quality
+
+The glTF asset retains its anisotropy request across uploads and device restoration. The ordinary
+PBR map binding uses the requested degree only for an eligible trilinear sampler with resident mip
+levels. The device cache keys the effective descriptor, including anisotropy. The WebGL2 layer
+maps the same descriptor to its anisotropic filtering extension. Packed base maps follow the
+texture budget path above.
+
 ### Section 5 evidence: shadow map viewer, WebGPU and the WebGL2 layer (2026-11-25)
 
 `ShadowMapViewer` (`@margoengine/shadows/viewer`) is a debug overlay: it loads the chosen depth layer with `textureLoad`

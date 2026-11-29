@@ -4,7 +4,15 @@ import type { EngineKernel } from '@margoengine/core';
 import { engineRuntime } from '@margoengine/core/extension';
 import { canUseWorker, movable, runWorker } from '../../shared/worker.js';
 import { captureScene, type SceneScope } from '../../shared/scene-scope.js';
-import { GLTFAsset, loadAsset, closeImages, type AssetOptions, type GLTFDecoderHooks } from './asset.js';
+import {
+  GLTFAsset,
+  assetAnisotropy,
+  checkMaxAnisotropy,
+  loadAsset,
+  closeImages,
+  type AssetOptions,
+  type GLTFDecoderHooks,
+} from './asset.js';
 import { PBRModel, loadGLTF, parseGLTFAsync, type GLTFLoadOptions } from './pbr.js';
 import { packed } from './pack.js';
 import { partLimit } from './parts.js';
@@ -36,6 +44,7 @@ function preparedModel(
   prepared: PreparedGLTF,
   signal: AbortSignal | undefined,
   decoders: Pick<GLTFDecoderHooks, 'instancing' | 'materials' | 'strokes' | 'transmission'>,
+  maxAnisotropy = 1,
 ): PBRModel {
   let model: PBRModel | undefined;
   try {
@@ -53,6 +62,7 @@ function preparedModel(
       prepared.maxDownloadBytes,
       prepared.maxNodes,
     );
+    assetAnisotropy.set(asset, maxAnisotropy);
     asset.baseURL = prepared.baseURL;
     if (prepared.maxPartVertices !== undefined) asset.partVertices = partLimit(prepared.maxPartVertices);
     for (const [index, data] of prepared.accessors) asset['cache'].set(index, data);
@@ -76,11 +86,12 @@ async function finishPrepared(
   prepared: PreparedGLTF,
   options: GLTFLoadOptions,
   scope: SceneScope,
+  maxAnisotropy: number,
 ): Promise<PBRModel> {
   if (prepared.deferred) {
     const { asset, images } = await loadAsset(
       prepared.baseURL,
-      withDecoders({ ...options, buffers: prepared.buffers }),
+      withDecoders({ ...options, maxAnisotropy, buffers: prepared.buffers }),
       prepared.doc,
       { device: engineRuntime(instance).gpu ?? undefined, ktx2: options.ktx2 },
       false,
@@ -112,7 +123,7 @@ async function finishPrepared(
       given.strokes === undefined && hasStrokes(prepared.doc)
         ? { ...given, strokes: (await import('./strokes.js')).wideStrokes }
         : given,
-    model = scope.run(() => preparedModel(instance, prepared, options.signal, decoders));
+    model = scope.run(() => preparedModel(instance, prepared, options.signal, decoders, maxAnisotropy));
   try {
     await scope.run(() => model.attachStrokes(options.signal));
     return model;
@@ -132,6 +143,7 @@ export async function loadGLTFInWorker(
   options: GLTFLoadOptions = {},
 ): Promise<PBRModel> {
   if (!canUseWorker() || decoding(options) || options.optimize) return loadGLTF(instance, url, options);
+  const maxAnisotropy = checkMaxAnisotropy(options.maxAnisotropy);
   const scope = captureScene(instance);
   return finishPrepared(
     instance,
@@ -148,6 +160,7 @@ export async function loadGLTFInWorker(
     ),
     options,
     scope,
+    maxAnisotropy,
   );
 }
 /**
@@ -160,6 +173,7 @@ export async function parseGLTFInWorker(
   options: AssetOptions & GLTFLoadOptions = {},
 ): Promise<PBRModel> {
   if (!canUseWorker() || decoding(options)) return parseGLTFAsync(instance, input, options);
+  const maxAnisotropy = checkMaxAnisotropy(options.maxAnisotropy);
   const scope = captureScene(instance),
     message = {
       url: globalThis.location.href,
@@ -173,5 +187,11 @@ export async function parseGLTFInWorker(
       allowedURLs: options.allowedURLs,
       maxPartVertices: options.maxPartVertices,
     };
-  return finishPrepared(instance, await runWorker<PreparedGLTF>(workerURL(), message, options.signal), options, scope);
+  return finishPrepared(
+    instance,
+    await runWorker<PreparedGLTF>(workerURL(), message, options.signal),
+    options,
+    scope,
+    maxAnisotropy,
+  );
 }

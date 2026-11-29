@@ -40,12 +40,22 @@ waterline. Its 1 m height grid follows the ship heading and samples the authored
 respective clocks. Thin-film optics and the small coordinate difference between the public wake sample
 and the rendered wake are approximations.
 
+The master captures a native 3840×2160 frame. Hull and crane textures use glTF's optional 8× anisotropic
+filtering on the authored trilinear samplers. A 256-texel environment reflection cube preserves smaller highlights.
+The post package's contact lighting samples within 0.32 m and shades the ambient contribution under the bridge
+and between crane members. The hull and crane have 2048×2048 source normal maps for their textured surfaces.
+[GTAO paper by Jimenez, Wu, Pesce and Jarabo, 2016](https://www.activision.com/cdn/research/PracticalRealtimeStrategiesTRfinal.pdf)
+
 With the original private assets staged under `assets/`, run the focused comparison on both backends:
 
 ```powershell
 node scripts/run-with-timeout.mjs --max=4 -- node packages/water/test/first-wake-foam-proof.mjs
 node scripts/run-with-timeout.mjs --max=4 -- node packages/water/test/first-wake-foam-proof.mjs --compat
 ```
+
+Add `--master` to either command to keep the authored 4K resolution and compare contact lighting
+on and off. Set `MARGO_KEEP_FIRST_WAKE_FRAMES=1` to retain the lossless images in
+`test-results/first-wake-4k-proof`.
 
 Water reads the opaque hull geometry to place contact foam. ShipWakes supplies the swept bow crest and stern trail. The camera-following water grid uses 0.375 m cells along the channel in the close shots. The wake hull is fitted to the GLB's 68.68 m waterline, with its center 1.02 m aft of the model's midpoint. The 71.9 m overall length includes the rake of the bow above water. The film adds a slow roll around the ship's longitudinal axis at a period consistent with the [2008 IMO Intact Stability Code](https://www.imo.org/en/ourwork/safety/pages/shipdesignandstability-default.aspx). A continuous tracking shot travels down the submerged starboard side to the turning propeller and rudder. Its camera carries a floodlight.
 

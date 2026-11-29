@@ -72,6 +72,8 @@ import { hiddenInTree } from '../../shared/visibility.js';
 import { validatePreparedGeometry, checkPreparedVertices } from '../../shared/prepared-geometry.js';
 import {
   GLTFAsset,
+  assetAnisotropy,
+  checkMaxAnisotropy,
   checkDocument,
   container,
   triangleOrder,
@@ -3339,6 +3341,7 @@ export class PBRModel implements EnginePlugin {
     retire(device, r.packedBase);
     r.packedBase = undefined;
     const baseSources: BaseTextureSource[] = [];
+    const maxAnisotropy = assetAnisotropy.get(this.asset) ?? 1;
     const m = r.primitive.material,
       floats =
         !(r.primitive.extension ?? m.extension)?.replacesPhysical && (m.extendedFrame || m.physical || m.ext?.[0])
@@ -3466,17 +3469,18 @@ export class PBRModel implements EnginePlugin {
       let view = live ?? textureViews.get(texture!);
       if (!view) textureViews.set(texture!, (view = texture!.createView()));
       r.views.push(view);
+      const resident = live ? streamed?.viewSize?.() : undefined;
+      const levels =
+        resident?.levels ??
+        texture?.mipLevelCount ??
+        compressed?.mipmaps.length ??
+        Math.floor(Math.log2(Math.max(...size))) + 1;
       if (i < 5) {
-        const resident = live ? streamed?.viewSize?.() : undefined;
         baseSources.push({
           view,
           width: resident?.width ?? size[0],
           height: resident?.height ?? size[1],
-          levels:
-            resident?.levels ??
-            texture?.mipLevelCount ??
-            compressed?.mipmaps.length ??
-            Math.floor(Math.log2(Math.max(...size))) + 1,
+          levels,
           sampler: s,
         });
       }
@@ -3492,14 +3496,23 @@ export class PBRModel implements EnginePlugin {
       )
         throw new TypeError('Invalid texture filter; use a glTF sampler constant');
       const state: GPUSamplerDescriptor = {
-          addressModeU: wrap(s.wrapS),
-          addressModeV: wrap(s.wrapT),
-          magFilter: s.magFilter === 9728 ? 'nearest' : 'linear',
-          minFilter: [9728, 9984, 9986].includes(s.minFilter!) ? 'nearest' : 'linear',
-          mipmapFilter: [9728, 9729, 9984, 9985].includes(s.minFilter!) ? 'nearest' : 'linear',
-          lodMaxClamp: [9728, 9729].includes(s.minFilter!) ? 0.25 : 32,
-        },
-        samplerKey = Object.values(state).join();
+        addressModeU: wrap(s.wrapS),
+        addressModeV: wrap(s.wrapT),
+        magFilter: s.magFilter === 9728 ? 'nearest' : 'linear',
+        minFilter: [9728, 9984, 9986].includes(s.minFilter!) ? 'nearest' : 'linear',
+        mipmapFilter: [9728, 9729, 9984, 9985].includes(s.minFilter!) ? 'nearest' : 'linear',
+        lodMaxClamp: [9728, 9729].includes(s.minFilter!) ? 0.25 : 32,
+      };
+      if (
+        maxAnisotropy > 1 &&
+        def &&
+        (live ? (resident?.levels ?? 1) : levels) > 1 &&
+        state.magFilter === 'linear' &&
+        state.minFilter === 'linear' &&
+        state.mipmapFilter === 'linear'
+      )
+        state.maxAnisotropy = maxAnisotropy;
+      const samplerKey = Object.values(state).join();
       let samplers = deviceSamplers.get(device);
       if (!samplers) deviceSamplers.set(device, (samplers = new Map()));
       let sampler = samplers.get(samplerKey);
@@ -6206,14 +6219,16 @@ export function parseGLTF(
   buffers: Array<ArrayBuffer | ArrayBufferView> = [],
   images: readonly GLTFImage[] = [],
   decoders: Pick<GLTFDecoderHooks, 'instancing' | 'materials' | 'meshopt' | 'transmission'> = {},
-  { maxNodes, maxPartVertices }: Pick<AssetOptions, 'maxNodes' | 'maxPartVertices'> = {},
+  { maxNodes, maxPartVertices, maxAnisotropy }: Pick<AssetOptions, 'maxNodes' | 'maxPartVertices' | 'maxAnisotropy'> = {},
 ): PBRModel {
   let model: PBRModel | undefined;
   try {
-    const partVertices = partLimit(maxPartVertices);
+    const partVertices = partLimit(maxPartVertices),
+      anisotropy = checkMaxAnisotropy(maxAnisotropy);
     const { doc, binary } = container(input),
       asset = new GLTFAsset(doc, buffers, binary, decoders, undefined, maxNodes);
     asset.partVertices = partVertices;
+    assetAnisotropy.set(asset, anisotropy);
     model = new PBRModel(instance, asset, images);
     engineRuntime(instance).use(model);
     return model;
@@ -6323,6 +6338,7 @@ export async function parseGLTFAsync(
   let asset: GLTFAsset, decodedImages: GLTFImage[];
   try {
     options.signal?.throwIfAborted();
+    const maxAnisotropy = checkMaxAnisotropy(options.maxAnisotropy);
     const { doc, binary } = container(input, downloadLimit(options.maxDownloadBytes));
     asset = new GLTFAsset(
       doc,
@@ -6333,6 +6349,7 @@ export async function parseGLTFAsync(
       options.maxNodes,
     );
     asset.partVertices = partLimit(options.maxPartVertices);
+    assetAnisotropy.set(asset, maxAnisotropy);
     await addTransmission(asset);
     if (options.optimize) asset.reorder = await triangleOrder();
     await asset.prepareMeshopt();

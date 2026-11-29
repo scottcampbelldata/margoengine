@@ -1060,6 +1060,16 @@ export async function decodeKTX2Images(
     decoder.close();
   }
 }
+/** Requested sampler quality follows the retained asset across device restoration and model copies. */
+export const assetAnisotropy = new WeakMap<GLTFAsset, number>();
+
+/** Normalize the PBR sampler option before loading its resources. */
+export function checkMaxAnisotropy(value = 1): number {
+  if (!Number.isInteger(value) || value < 1 || value > 16)
+    throw margoError('unsupported', 'Invalid glTF maxAnisotropy; pass an integer from 1 to 16, or omit it for 1');
+  return value;
+}
+
 export interface AssetOptions {
   signal?: AbortSignal;
   decoders?: GLTFDecoderHooks;
@@ -1086,6 +1096,8 @@ export interface AssetOptions {
   maxDownloadBytes?: number;
   /** Most glTF nodes the file may have, each one a core mesh (default 100,000; up to core's 8,388,608 entities). */
   maxNodes?: number;
+  /** Maximum anisotropy for PBR textures with trilinear sampling and multiple mips. An integer from 1 to 16, default 1. */
+  maxAnisotropy?: number;
   /**
    * Reorders each opaque primitive's triangles for the GPU's vertex cache and for early depth rejection, as
    * `@margoengine/geometry/optimize` does (needs that package). Same triangles, same picture, more time spent loading.
@@ -1129,7 +1141,8 @@ export async function loadAsset(
   const prepare = typeof inputOrPrepare === 'function' ? inputOrPrepare : undefined;
   const input = typeof inputOrPrepare === 'function' ? undefined : inputOrPrepare;
   const limit = downloadLimit(maxDownloadBytes),
-    partVertices = partLimit(maxPartVertices);
+    partVertices = partLimit(maxPartVertices),
+    maxAnisotropy = checkMaxAnisotropy(config.maxAnisotropy);
   signal?.throwIfAborted();
   let base =
       url !== undefined
@@ -1197,6 +1210,7 @@ export async function loadAsset(
     } else buffers[i] = await fetchBytes(resolve(def.uri));
   }
   const asset = new GLTFAsset(doc, buffers, binary, await withMaterials(doc, givenDecoders), limit, maxNodes);
+  assetAnisotropy.set(asset, maxAnisotropy);
   const decoders = asset.hooks;
   asset.baseURL = base?.href;
   asset.partVertices = partVertices;

@@ -41,7 +41,10 @@ await Promise.all(
     assert(available, `Stage the authored First Wake asset ${file} before running the optional film proof.`);
   }),
 );
-const file = parseShot(await readFile('examples/first-wake/shot.json', 'utf8'));
+const master = parseShot(await readFile('examples/first-wake/shot.json', 'utf8'));
+// The foam regression keeps its original pixel footprint. The master renders the same camera paths in 4K.
+const atMasterSize = process.argv.includes('--master');
+const file = atMasterSize ? master : parseShot({ ...master, shot: { ...master.shot, size: [1920, 1080] } });
 const { shot } = file;
 assert.equal(shot.page.query.contactFoam, 'surface');
 assert.deepEqual([shot.page.query.foam, shot.page.query.wetHull], [1, 1]);
@@ -66,7 +69,9 @@ await page.addInitScript(() => {
 const backend = hardware.compat ? 'webgl2' : 'webgpu';
 const adapter = hardware.compat ? hardware.webglRenderer : hardware.webgpu;
 const output =
-  process.env.MARGO_KEEP_FIRST_WAKE_FRAMES === '1' ? join('test-results', 'first-wake-foam-proof', backend) : undefined;
+  process.env.MARGO_KEEP_FIRST_WAKE_FRAMES === '1'
+    ? join('test-results', atMasterSize ? 'first-wake-4k-proof' : 'first-wake-foam-proof', backend)
+    : undefined;
 const hooks = pageHooks(shot);
 
 function cameraAt(seconds) {
@@ -112,7 +117,7 @@ async function capture(name, mode, watch) {
     const seconds = frame / shot.fps + offset;
     return {
       time: { seconds, ms: CLOCK_START + seconds * 1000 },
-      state: { time: seconds, foamVisible: mode !== 'hidden', wetHullVisible },
+      state: { time: seconds, foamVisible: mode !== 'hidden', wetHullVisible, contactLighting: mode !== 'plain' },
     };
   });
   const rendered = await Promise.race([
@@ -190,10 +195,17 @@ async function colorDifference(a, b) {
   return changed;
 }
 
-try {
-  assert(adapter, 'Run on the requested hardware adapter.');
-  if (output) await mkdir(output, { recursive: true });
-  const accepted = await run('accepted');
+async function verifyMaster(accepted) {
+  assert.deepEqual(shot.size, [3840, 2160]);
+  const plain = await run('plain');
+  assert.deepEqual(plain.bow.camera, accepted.bow.camera);
+  assert.deepEqual(plain.bow.foam, accepted.bow.foam);
+  const changed = await colorDifference(accepted.bow.image, plain.bow.image);
+  assert(changed > 0, 'Ambient occlusion must change the production bow at 4K.');
+  console.log(JSON.stringify({ backend, adapter, size: shot.size, bow: accepted.bow.hash, changed }));
+}
+
+async function verifyFoam(accepted) {
   const restored = await run('replay');
   const hidden = await run('hidden');
   const dry = await run('dry');
@@ -224,6 +236,14 @@ try {
   console.log(
     JSON.stringify({ backend, adapter, wetHullPixels, contactPixels, wet: accepted.bow.wet, probes: receipt }),
   );
+}
+
+try {
+  assert(adapter, 'Run on the requested hardware adapter.');
+  if (output) await mkdir(output, { recursive: true });
+  const accepted = await run('accepted');
+  if (atMasterSize) await verifyMaster(accepted);
+  else await verifyFoam(accepted);
 } finally {
   await browser.close();
 }
