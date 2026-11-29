@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Cloth walk</title><style>body{margin:0;background:#000}canvas{display:block}</style></head>
+<body><canvas></canvas>
+<script type="module">
+  // A person through addPerson wearing their garments as cloth (@margoengine/humans/cloth), walking under a day
+  // sky on a ground, drawn at chosen times of the walk from chosen sides. With no model the code-built body of
+  // rigged-body.js walks in a generated split overcoat over trousers, weighted as Character Creator weights a coat skirt.
+  // window.renderWalk({model, shots, width, height, cloth}) returns one PNG (base64) a shot: {clip, time, view} with view
+  // front, back, side, q34 or q34back, and the cloth's particle counts. `cloth: false` draws the garments as skinned.
+  import { Engine } from '/packages/core/dist/index.js';
+  import { loadGLTF } from '/packages/gltf/dist/pbr.js';
+  import { addPerson } from '/packages/humans/dist/index.js';
+  import { clothPerson } from '/packages/humans/dist/cloth.js';
+  import { addBody } from '/packages/humans/dist/body.js';
+  import { Sky } from '/packages/sky/dist/index.js';
+  import { dayPreset } from '/packages/sky/dist/day-presets.js';
+  import { isCompatDevice } from '/packages/webgl2-compat/dist/device.js';
+  import { Physics } from '/packages/physics/dist/index.js';
+  import { box } from '/packages/core/dist/index.js';
+  import { riggedTestBody } from '/packages/humans/test/rigged-body.js';
+  import { testGarments } from '/packages/humans/test/cloth-garments.js';
+
+  const canvas = document.querySelector('canvas');
+  const VIEWS = { front: 0, q34: 40, side: 90, q34back: 140, back: 180 };
+
+  /** The cloth's box and fastest particle, to see a blow-up as it starts. */
+  const spread = (clothed) => clothed.cloth.garments.map((g) => {
+    const p = g.body.particlePositions(), v = g.body.particleVelocities(), lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+    let fast = 0, at = 0;
+    for (let i = 0; i < p.length; i += 3) {
+      for (let a = 0; a < 3; a++) { lo[a] = Math.min(lo[a], p[i + a]); hi[a] = Math.max(hi[a], p[i + a]); }
+      const s = Math.hypot(v[i], v[i + 1], v[i + 2]);
+      if (s > fast) { fast = s; at = i / 3; }
+    }
+    const k = g.body.skinnedPosition(at), q = g.body.particlePosition(at), off = Math.hypot(q[0] - k[0], q[1] - k[1], q[2] - k[2]);
+    return `${g.name}: box ${lo.map((x) => x.toFixed(2))} to ${hi.map((x) => x.toFixed(2))}, fastest ${fast.toFixed(2)} m/s at particle ${at} (skin at ${k.map((x) => x.toFixed(2))}, ${(off * 1000).toFixed(0)} mm off, max ${(g.body.maxDistance(at) * 1000).toFixed(0)} mm)`;
+  }).join('; ');
+  window.renderWalk = async ({ model = null, shots, width = 960, height = 1080, cloth = true, fps = 30, options = {}, sky = 'noon' }) => {
+    canvas.width = width; canvas.height = height;
+    canvas.style.width = `${width}px`; canvas.style.height = `${height}px`;
+    await Physics.load();
+    const engine = await Engine.create(canvas, { camera: { position: [0, 1.2, 4], target: [0, 1, 0], fov: 30, near: 0.05, far: 400 } });
+    engine.stop();
+    const errors = [];
+    engine.gpu?.addEventListener?.('uncapturederror', (e) => errors.push(e.error.message));
+    Sky.attach(engine, dayPreset(sky));
+    const ground = engine.createMesh().setGeometry(box(60, 0.02, 60)).setPosition([0, -0.01, 0]);
+    ground.material.set({ color: '#524a3d' });
+    let person, clothed = null, info = {};
+    const t0 = performance.now(), say = (what) => console.log(`cloth-walk ${((performance.now() - t0) / 1000).toFixed(1)} s: ${what}`);
+    if (model) {
+      person = await addPerson(engine, await loadGLTF(engine, model), { hair: true });
+    } else {
+      const b = riggedTestBody('A'), g = testGarments(b);
+      person = await addBody(engine, { bones: b.bones, meshes: [{ positions: b.positions, normals: b.normals, indices: b.indices, joints: b.joints, weights: b.weights }, ...g.meshes], clips: g.clips });
+    }
+    person.playing = false;
+    say('person made');
+    if (cloth) {
+      const t0 = performance.now();
+      clothed = await clothPerson(engine, person.model, { settle: 0, ...options });
+      say('cloth made');
+      info = { made: Math.round(performance.now() - t0), capsules: clothed.cloth.colliderRadii.map((r) => r.toFixed(3)), garments: clothed.cloth.garments.map((g) => ({ name: g.name, fit: g.fit, particles: g.particles, vertices: g.positions.length / 3 })) };
+    }
+    const out = [], dt = 1 / fps;
+    // Shots in time order per clip: the clip plays from 0 (after a settle in its first pose) to each shot's time.
+    const clips = [...new Set(shots.map((s) => s.clip))];
+    for (const clip of clips) {
+      const name = person.clips.find((c) => c === clip) ?? person.clips.find((c) => new RegExp(clip, 'i').test(c)) ?? person.clips[0];
+      person.play(name, { fade: 0, at: 0 });
+      person.animator.onPreUpdate(0);
+      person.playing = false;
+      if (clothed) clothed.settle(1);
+      say(`settled for ${name}`);
+      let time = 0;
+      const mine = shots.filter((s) => s.clip === clip).sort((a, b) => a.time - b.time);
+      for (const shot of mine) {
+        person.playing = true;
+        while (time + dt <= shot.time + 1e-9) { engine.render({ delta: dt }); time += dt; say(`frame at ${time.toFixed(3)} s${clothed ? ' ' + spread(clothed) : ''}`); }
+        person.playing = false;
+        // Frame on the hips: where the walk has carried the person.
+        engine.store.tick(false);
+        const hips = person.model.nodes.find((n) => /hip$|hips$/i.test(n.name)) ?? person.model.nodes[0];
+        const at = Array.from(hips.matrix.subarray(12, 15)), a = VIEWS[shot.view] * Math.PI / 180, dist = shot.distance ?? 3.6;
+        engine.camera.target = [at[0], at[1] * 0.92, at[2]];
+        engine.camera.position = [at[0] + Math.sin(a) * dist, at[1] * 0.92 + 0.15, at[2] + Math.cos(a) * dist];
+        engine.render({ delta: 0 });
+        if (isCompatDevice(engine.gpu)) await engine.gpu.queue.onSubmittedWorkDone();
+        else await engine.gpu.queue.onSubmittedWorkDone();
+        const blob = await new Promise((r) => canvas.toBlob(r, 'image/png'));
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+        out.push({ ...shot, png: btoa(s) });
+      }
+    }
+    clothed?.dispose(); person.dispose(); engine.dispose();
+    return { shots: out, info, errors };
+  };
+  window.ready = true;
+</script>
+</body>
+</html>

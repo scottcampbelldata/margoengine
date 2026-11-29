@@ -2091,6 +2091,10 @@
       "types": "./dist/humans/wardrobe.d.ts",
       "import": "./dist/humans/wardrobe.js"
     },
+    "./humans/cloth": {
+      "types": "./dist/humans/cloth.d.ts",
+      "import": "./dist/humans/cloth.js"
+    },
     "./ifc": {
       "types": "./dist/ifc.d.ts",
       "import": "./dist/ifc.js"

@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22473128,
+  "total": 22484224,
   "history": [
     {
       "date": "2026-10-24",
@@ -16842,6 +16842,12 @@
       "commit": "pending",
       "reason": "physics/ballistics/kernel 3,818 -> 4,092 B gzip (each .wasm 8,855 -> 11,105 B): the wind grid read in Rust, trilinear as BallisticsSolver reads it, so the solver's shots fly on the kernel (BREAK-04 point 6). Core and stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "84a31f6ee2",
+      "reason": "Add the optional @margoengine/humans/cloth entry (garments worn as cloth on a person), 10773 bytes gzip measured, with no core or stage additions.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17370,6 +17376,7 @@
     "@margoengine/humans/crowd": 1516,
     "@margoengine/humans/fit": 32521,
     "@margoengine/humans/wardrobe": 2784,
+    "@margoengine/humans/cloth": 11096,
     "@margoengine/ifc": 3434,
     "@margoengine/ifc dist/workers/ifc-stream.js": 4259,
     "@margoengine/ifc dist/workers/ifc.js": 4075,

@@ -490,3 +490,75 @@ single combined pose and leaves motion caching and solving to the authoring appl
 and ease must use the same units, typically metres. The output positions are in the posed coordinate
 space. To bake as glTF morph targets, map their displacements back through the vertex skinning transform
 before writing the bind-space shape deltas.
+
+## Garments as cloth (`./cloth`)
+
+`clothPerson` wears a person's coat as simulated cloth: the coat's own Character Creator mesh is its rest shape, it is
+held where it is worn (shoulders, collar, chest, sleeves and waist ride their skin exactly), its
+skirt hangs free from the pelvis with a reach that grows toward the hem, it lies on the trousers under it (they ride
+their skin as a moving surface the coat meets, 1.4 cm out, and keep their own skinned drawing), its folds and panels
+keep 4 mm apart (self contact with wool's friction, 0.5), and it starts hanging at rest, damped still over a second before the first frame, so nothing drops when
+the shot begins. The full mesh rides a coarse cloth sampled 3.5 cm apart along it (its geodesic Voronoi regions, so a
+lapel never merges with the chest under it), at the closest point of a cloth triangle and its offset along the
+interpolated normal, so the garment keeps every vertex and texture it was made with. The skirt's skin target is the
+pelvis, not Character Creator's even skirt weights, so at bent hips the back of a coat hangs behind instead of
+swinging round with the thighs as a ring (KB-SKIN-SKIRT1).
+
+```ts
+import {Engine} from 'margoengine';
+import {loadGLTF} from 'margoengine/gltf/pbr';
+import {addPerson} from 'margoengine/humans';
+import {clothPerson} from 'margoengine/humans/cloth';
+import {Physics} from 'margoengine/physics';
+
+await Physics.load();
+const engine = await Engine.create(document.querySelector('canvas')!);
+const person = await addPerson(engine, await loadGLTF(engine, '/civ_old_man.glb'));
+const clothed = await clothPerson(engine, person.model); // every coat, jacket, cloak, skirt, dress or apron by material
+person.play('walk');
+console.log(clothed.cloth.garments.map((g) => `${g.name}: ${g.particles} particles`));
+```
+
+`GarmentCloth` is the same without an engine: give it the garments (rest positions, triangles, four joints and weights
+a vertex), the bones with their bind matrices, and each frame's skin matrices.
+
+```js
+import { Physics } from '@margoengine/physics';
+import { SoftBodies } from '@margoengine/physics/soft';
+import { GarmentCloth } from '@margoengine/humans/cloth';
+
+await Physics.load();
+const physics = new Physics(null);
+const soft = await SoftBodies.attach(physics);
+const at = (y) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, y, 0, 1];
+const bones = [{ name: 'hips', parent: -1, bind: at(0.95) }, { name: 'head', parent: 0, bind: at(1.6) }];
+// A cape 0.5 by 0.8 m from the shoulders down the back, every vertex skinned to the hips.
+const positions = [], indices = [];
+for (let j = 0; j <= 8; j++) for (let i = 0; i <= 5; i++) positions.push(-0.25 + i * 0.1, 1.4 - j * 0.1, -0.15);
+for (let j = 0; j < 8; j++) for (let i = 0; i < 5; i++) indices.push(j * 6 + i, j * 6 + i + 6, j * 6 + i + 1, j * 6 + i + 1, j * 6 + i + 6, j * 6 + i + 7);
+const n = positions.length / 3;
+const cape = { name: 'cape', fit: 'skirt', positions, indices, joints: new Array(4 * n).fill(0), weights: Array.from({ length: 4 * n }, (_, k) => (k % 4 ? 0 : 1)) };
+const cloth = GarmentCloth.create(physics, soft, [cape], bones, { spacing: 0.1 });
+const still = new Float64Array([...at(0), ...at(0)]); // skin matrices: the rest pose
+cloth.settle(still, 1);
+console.log(cloth.garments[0].particles, cloth.garments[0].positions.length / 3); // a coarse cloth under 54 vertices
+```
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `garments` (`clothPerson`) | every material naming a coat (not a waistcoat), jacket, cloak, skirt, dress, apron, cape or frieze, and trousers, pants or breeches | which garments take part, each with `fit`, `layer`, `fabric`, `arealDensity`, `maxDistance` |
+| `fit` | `skirt` for the coat names, `skin` for trousers, else `close` | `skirt` hangs free below the hip joints; `close` is cloth within 1 cm of its skin; `skin` rides its skin exactly, is met by the layers over it and is drawn by its skin |
+| `layer` | `close` 0, `skirt` 1 | layer 0 is next to the body; the leg capsules meet layer 1 and up |
+| `fabric`, `arealDensity` | wool gabardine (Luible 2008), its 0.175 kg/m^2 | the measured fabric of `@margoengine/physics/soft`; an overcoat frieze is about 0.5 |
+| `spacing` | 0.035 m | distance between cloth particles along the garment |
+| `thickness` | 0.004 m | how far apart layers and folds stay |
+| `friction` | 0.5 | cloth on cloth and cloth on the capsules |
+| `legs` | true unless a `skin` layer is worn | kinematic capsules on the thighs and shins, for a coat with nothing under it to lie on |
+| `under` | the layer-0 garments (`clothPerson`: every other skinned mesh) | points that size the capsules: each the distance nine tenths of them lie within from its bone |
+| `settle` (`clothPerson`) | 1 s | how long the cloth comes to rest before the first frame; `clothed.settle()` again at a cut |
+| `physics` (`clothPerson`) | a world of its own, stepped by the person's frames | the physics world the cloth steps in |
+
+Shirts and waistcoats keep their skin by default and are not met; trousers are met as a `skin` layer. Name a garment
+in `garments` with `fit: 'close'` to make it cloth too. A world of its own steps after the person's
+animation each frame; a world you pass steps in its own plugin, a frame behind the pose. Limits and costs are in
+docs/limits.md ("Garments as cloth").

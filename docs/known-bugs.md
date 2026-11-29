@@ -45,6 +45,36 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   waves by panels") records the limit.
 
 ### Fixed 2026-11-29: standing ragdoll figures crept with no push; Barbarian's feet slid 0.040 m in 5 s (KB-RAGDOLL-STANDCREEP1, ragdoll, physics)
+### Open 2026-11-29: on the old man's walk his trousers show through the cloth coat over the swinging thigh (KB-CLOTH-TROUSERSHOW1, humans cloth)
+
+- **Repro:** `node packages/humans/test/cloth-walk.browser.mjs --model=civ_old_man.glb --shots=walk@0.5:q34,walk@1.2:side`
+  (the Fauld cast's Character Creator old man, laptop, 2026-11-29): over the forward thigh at 0.5 s, and over the back
+  of the rear thigh at 1.2 s, patches of the dark blue trousers are drawn in front of the coat. The coat itself holds
+  together, hangs and swings (no blow-up through 1.2 s); on the code-built body no coat particle comes inside the
+  trousers through a stride (`packages/humans/test/cloth.test.js`).
+- **Cause, as far as measured:** the coat meets the trousers as a `skin` layer sampled 3.5 cm apart and skinned by
+  linear blend, 1.4 cm out, while the trousers are drawn whole (167,486 vertices) by `addPerson`'s skinning about
+  centres of rotation, which keeps the thigh's volume where linear blend loses it; the drawn trousers stand outside
+  the layer the coat lies on. The coat's own targets (its shoulders, chest and sleeves, which ride their skin) are
+  linear blend too, against the body's centres of rotation.
+- **Fix to build:** skin the cloth's targets and the `skin` layer by centres of rotation (`rotationCentres` and
+  `skinCenterOfRotation` of `@margoengine/animation/cor`, the centres taken from the full garment mesh at each seed),
+  so the cloth meets what is drawn.
+
+### Open 2026-11-29: a hanging cloth of rigid edges steps 27 times slower than a falling one (KB-SOFT-PINSLOW1, physics soft)
+
+- **Repro:** `SoftBodyDesc.trimesh` of a 24 by 21 tube (504 particles), `setShapeMatching(false)`, its top ring pinned
+  (`setPinnedParticles`, or skinned with max distance 0), `physics.step()` in Node on the laptop: 1,700 ms a step. The
+  same tube unpinned, falling: 64 ms. With its edges soft (`setSoftness(60, 1)`): 36 ms pinned; with a fabric
+  (`setFabric(FABRICS.woolGabardine)`) and soft edges, 90 ms. Measured 2026-11-29 by the cloth lane.
+- **Cause, as far as measured:** the time is in the soft kernel's Wasm, and it comes with the pins: a rigid edge is a
+  row of the exact solve (soft-kernel `rigid.rs`), whose Newton steps run conjugate gradient passes until every thread
+  is within 0.1 percent; a sheet hanging from a pinned row loads every edge at once, where a falling one loads none. Which
+  part (the Newton steps, the CG passes or the line search) is not split out yet.
+- **Worked around:** `@margoengine/humans/cloth` gives its garments 240 Hz springs (under 1 percent stretch hanging 0.85 m)
+  instead. The exact solve itself still needs its work count measured and cut.
+
+### Open 2026-11-29: standing ragdoll figures creep with no push; Barbarian's feet slide 0.040 m in 5 s (KB-RAGDOLL-STANDCREEP1, ragdoll, physics)
 
 - **Repro:** `packages/ragdoll/tests/balance.test.js` "Barbarian settles on its own legs, whatever the rounding of its hull
   points" (a foot slides 0.040 m in five seconds against 0.002 m), "Seed-san stands quiet at 10 solver passes" and
@@ -941,7 +971,7 @@ tests stay red on KB-PHYS-LOCKCLOSED1 above).
   this framing; whether the prop's framing, the sky's overcast fill or the bar moved is still to be measured. The bar
   is not lowered.
 
-### Open: a Character Creator coat skirt swings out whole at bent hips, its hem a ring around the legs (KB-SKIN-SKIRT1, humans)
+### Fixed 2026-11-29: a Character Creator coat skirt swings out whole at bent hips, its hem a ring around the legs (KB-SKIN-SKIRT1, humans)
 
 - **Repro:** `addPerson` on the Fauld cast's old man (`civ_old_man.glb`), the skin sheet
   (`node packages/humans/test/skin-sheet.browser.mjs --model=<file>`), rows "seated" and "elbows and knees at full
@@ -952,10 +982,13 @@ tests stay red on KB-PHYS-LOCKCLOSED1 above).
   0.27 left thigh, 0.24 waist and 0.21 pelvis (Character Creator's even skirt weighting, which keeps a skirt whole
   between the legs on a walk). At 90 degrees of hip flexion the whole hem turns about half way with both thighs, so the
   back of the coat swings forward and up as far as the front.
-- **Fix to build:** garment weights rebuilt from the body and the layers under them where the cloth is close, and
-  inpainted where it hangs free (Abdrashitov et al. 2023), with the even skirt kept only between the legs; the body
-  under this coat is cut away, so the trousers and shirt are the source there. Owner: `@margoengine/humans` (a garment
-  pass in `addPerson`) or `@margoengine/rigging` (the weight solver, rigging group 9 or 10).
+- **Fix:** the coat is worn as cloth, `clothPerson` of `@margoengine/humans/cloth`: below the hip joints its skin
+  target blends to the pelvis (fully from 35 cm down) instead of the even thigh weights, and it hangs, meets the
+  trousers under it and is pushed by them, so at bent hips the back hangs behind and the front lies over the thighs.
+  A coat drawn by its skin alone still carries Character Creator's weights; wear it as cloth. Regression:
+  `packages/humans/test/cloth.test.js` (a split overcoat weighted as Character Creator weights a skirt: skinned, its back
+  hem rises to 0.64 m at hips and knees bent 90 degrees; worn, it hangs at 0.53 m behind the body). The walk on the old
+  man is `packages/humans/test/cloth-walk.browser.mjs --model=<file>`.
 
 ### Fixed 2026-11-28: a coat balloons at a raised shoulder and over bent hips under dual quaternion skinning (KB-SKIN-BULGE1, animation)
 

@@ -1,0 +1,1556 @@
+/// <reference lib="esnext.disposable" preserve="true" />
+// @margoengine/humans/cloth: a person's garments worn as simulated cloth. Each garment's own mesh (a Character Creator
+// coat, trousers ...) is its rest shape. A coarse cloth is sampled on it (a geodesic cover of the welded mesh and the
+// dual of its Voronoi regions, so two sheets that lie close, a lapel on a chest, never merge), tied to the skeleton by
+// max-distance skin constraints (pinned where the garment is worn, free at a skirt's hem), and stepped by the CPU cloth of
+// @margoengine/physics/soft with self contact between all the layers and kinematic capsules on the legs. The full mesh
+// rides the cloth (each vertex at the closest point of a cloth triangle, with its offset along the interpolated normal,
+// after Mueller and Chentanez 2010's attached wrinkle meshes), so the garment keeps every detail it was modelled with.
+// A coat skirt's target is the pelvis, not Character Creator's even skirt weights, so at bent hips it hangs over the
+// thighs instead of swinging round as a ring (KB-SKIN-SKIRT1).
+//
+// `GarmentCloth` is the CPU half (no engine): give it the garments, the bones and each frame's skin matrices. `clothPerson`
+// wears it on a person from `addPerson`: it finds the garments by material name, hides their skinned meshes and draws the
+// cloth in their place with their own materials.
+import type { Engine } from '@margoengine/core';
+import type { Engine as EngineKernel, EnginePlugin } from '@margoengine/core/extension';
+import { GLTFAsset, PBRModel } from '@margoengine/gltf/pbr-model';
+import { MargoError } from '@margoengine/math/errors';
+import type { Physics, PhysicsBody } from '@margoengine/physics';
+import { FABRICS, type Fabric, SoftBodies, SoftBodyDesc, type SoftBody } from '@margoengine/physics/soft';
+import { detectSkeleton, humanoidBones } from '@margoengine/rigging/retarget';
+import type { RiggedBone } from './fit.js';
+
+/**
+ * How a garment hangs: `close` rides the skin within a little give (shirts, trousers as cloth); `skirt` hangs free below
+ * the hips (coats, skirts, aprons); `skin` rides its skin exactly and is only met, a moving surface the layers over it
+ * lie on (trousers under a coat), drawn by its own skin.
+ */
+export type GarmentFit = 'close' | 'skirt' | 'skin';
+
+/** One garment for {@link GarmentCloth}: its mesh in its rest (bind) pose and its skin. */
+export interface GarmentSource {
+  /** A name to find it by (the material name for {@link clothPerson}). */
+  readonly name: string;
+  /** Rest positions, 3 numbers a vertex, in the skin's space (the space the bones' binds are in). */
+  readonly positions: ArrayLike<number>;
+  /** Triangles, 3 vertex indices each. Vertices at the same place (UV seams, unindexed meshes) are welded. */
+  readonly indices: ArrayLike<number>;
+  /** Four bone indices a vertex, into the bones given to {@link GarmentCloth}. */
+  readonly joints: ArrayLike<number>;
+  /** Four weights a vertex. */
+  readonly weights: ArrayLike<number>;
+  /**
+   * How it hangs. Default `skirt` for a name with coat (not waistcoat), jacket, cloak, skirt, dress, apron or frieze in
+   * it, `skin` for trousers, pants or breeches, else `close`.
+   */
+  readonly fit?: GarmentFit;
+  /** Its layer, 0 next to the body. Default: `close` garments 0, `skirt` garments 1. Capsules on the legs meet layer 1 and up. */
+  readonly layer?: number;
+  /** The woven fabric it is made of (`FABRICS` of @margoengine/physics/soft). Default wool gabardine. */
+  readonly fabric?: Fabric;
+  /** Its weight per area, kg/m^2. Default the fabric's; a heavy overcoat frieze is about 0.5. */
+  readonly arealDensity?: number;
+  /**
+   * How far each cloth particle may stray from where the skin carries it, metres, from its rest place and its share of
+   * the arm bones: overrides the fit's profile. `drop` is how far below the hip joints the point hangs (negative above).
+   */
+  readonly maxDistance?: (point: {
+    readonly position: readonly number[];
+    readonly drop: number;
+    readonly arm: number;
+  }) => number;
+}
+
+/** Options of {@link GarmentCloth.create}. */
+export interface GarmentClothOptions {
+  /** Distance between cloth particles along the garment, metres. Default 0.035. */
+  readonly spacing?: number;
+  /** The cloth's thickness: particles of different layers and folds keep this far apart, metres. Default 0.004. */
+  readonly thickness?: number;
+  /** Coulomb friction between touching cloth and between cloth and the capsules. Default 0.5 (wool on wool). */
+  readonly friction?: number;
+  /** Kinematic capsules on the thighs and shins that the outer layers meet. Default true. */
+  readonly legs?: boolean;
+  /**
+   * Points under the clothes (the body's skin, or the layer under), 3 numbers a point in the skin's space, that size the
+   * leg capsules: each capsule's radius is the distance nine tenths of the points nearest its bone lie within, plus the thickness.
+   * Default the vertices of the garments of layer 0.
+   */
+  readonly under?: ArrayLike<number>;
+  /** The skin space to model space (y up, metres), 16 numbers column-major. Default identity. */
+  readonly toModel?: ArrayLike<number>;
+}
+
+/** A garment as {@link GarmentCloth} wears it. */
+export interface WornGarment {
+  readonly name: string;
+  readonly fit: GarmentFit;
+  readonly layer: number;
+  /** The cloth that drives it. */
+  readonly body: SoftBody;
+  /** Cloth particles. */
+  readonly particles: number;
+  /** The garment's vertices where the cloth has them, 3 numbers a vertex, after {@link GarmentCloth.sync}. */
+  readonly positions: Float32Array;
+  /** Unit normals of `positions` (area weighted over the welded mesh), after {@link GarmentCloth.sync}. */
+  readonly normals: Float32Array;
+}
+
+const TINY = 1e-12;
+/** The share of its speed a particle keeps each step of a settle: damped to rest in about a second, without the swing. */
+const KEEP = 0.8;
+
+/** Welds vertices at the same place (to 10 micrometres): each vertex's welded id and the welded positions. */
+function weld(positions: ArrayLike<number>): { id: Uint32Array; points: Float64Array } {
+  const n = positions.length / 3,
+    id = new Uint32Array(n),
+    seen = new Map<string, number>(),
+    points: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const x = positions[3 * i]!,
+      y = positions[3 * i + 1]!,
+      z = positions[3 * i + 2]!,
+      key = `${Math.round(x * 1e5)},${Math.round(y * 1e5)},${Math.round(z * 1e5)}`;
+    let w = seen.get(key);
+    if (w === undefined) {
+      w = points.length / 3;
+      seen.set(key, w);
+      points.push(x, y, z);
+    }
+    id[i] = w;
+  }
+  return { id, points: Float64Array.from(points) };
+}
+
+/** A binary min-heap of (distance, vertex) for Dijkstra. */
+class Heap {
+  private d: number[] = [];
+  private v: number[] = [];
+  get size(): number {
+    return this.d.length;
+  }
+  push(d: number, v: number): void {
+    const { d: ds, v: vs } = this;
+    let i = ds.length;
+    ds.push(d);
+    vs.push(v);
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      if (ds[p]! <= d) break;
+      ds[i] = ds[p]!;
+      vs[i] = vs[p]!;
+      i = p;
+    }
+    ds[i] = d;
+    vs[i] = v;
+  }
+  pop(): [number, number] {
+    const { d: ds, v: vs } = this,
+      top: [number, number] = [ds[0]!, vs[0]!],
+      d = ds.pop()!,
+      v = vs.pop()!;
+    if (ds.length) {
+      let i = 0;
+      for (;;) {
+        const l = 2 * i + 1,
+          r = l + 1;
+        let m = i,
+          md = d;
+        if (l < ds.length && ds[l]! < md) {
+          m = l;
+          md = ds[l]!;
+        }
+        if (r < ds.length && ds[r]! < md) m = r;
+        if (m === i) break;
+        ds[i] = ds[m]!;
+        vs[i] = vs[m]!;
+        i = m;
+      }
+      ds[i] = d;
+      vs[i] = v;
+    }
+    return top;
+  }
+}
+
+/** Edge adjacency of the welded mesh (compressed rows) with edge lengths. */
+function adjacency(
+  points: Float64Array,
+  tris: Uint32Array,
+): { start: Uint32Array; to: Uint32Array; len: Float64Array } {
+  const n = points.length / 3,
+    pairs = new Set<number>(),
+    list: number[] = [];
+  for (let t = 0; t < tris.length; t += 3)
+    for (let k = 0; k < 3; k++) {
+      const a = tris[t + k]!,
+        b = tris[t + ((k + 1) % 3)]!;
+      if (a === b) continue;
+      const key = a < b ? a * n + b : b * n + a;
+      if (pairs.has(key)) continue;
+      pairs.add(key);
+      list.push(a, b);
+    }
+  const count = new Uint32Array(n + 1);
+  for (let e = 0; e < list.length; e++) count[list[e]! + 1]!++;
+  for (let i = 0; i < n; i++) count[i + 1]! += count[i]!;
+  const start = count.slice(),
+    fill = count.slice(0, n),
+    to = new Uint32Array(list.length),
+    len = new Float64Array(list.length);
+  for (let e = 0; e < list.length; e += 2) {
+    const a = list[e]!,
+      b = list[e + 1]!,
+      l = Math.hypot(
+        points[3 * a]! - points[3 * b]!,
+        points[3 * a + 1]! - points[3 * b + 1]!,
+        points[3 * a + 2]! - points[3 * b + 2]!,
+      );
+    to[fill[a]!] = b;
+    len[fill[a]!++] = l;
+    to[fill[b]!] = a;
+    len[fill[b]!++] = l;
+  }
+  return { start, to, len };
+}
+
+/**
+ * The cloth's particles on a welded mesh: a geodesic cover (each vertex in vertex order farther than `spacing` along the
+ * mesh from every seed so far becomes one), then each vertex labelled by its nearest seed along the mesh (a geodesic
+ * Voronoi partition, after Peyre and Cohen 2006), and the cloth's triangles the dual of the partition: every mesh triangle
+ * whose three corners lie in three regions. Distances run along the mesh's edges, so sheets that touch but are not
+ * joined stay apart.
+ */
+function sample(
+  points: Float64Array,
+  tris: Uint32Array,
+  spacing: number,
+): { seeds: Uint32Array; label: Uint32Array; triangles: Uint32Array } {
+  const n = points.length / 3,
+    { start, to, len } = adjacency(points, tris),
+    cover = new Float64Array(n).fill(Infinity),
+    seeds: number[] = [],
+    heap = new Heap();
+  for (let v = 0; v < n; v++) {
+    if (cover[v]! <= spacing) continue;
+    seeds.push(v);
+    cover[v] = 0;
+    heap.push(0, v);
+    while (heap.size) {
+      const [d, u] = heap.pop();
+      if (d > cover[u]!) continue;
+      for (let e = start[u]!; e < start[u + 1]!; e++) {
+        const w = to[e]!,
+          nd = d + len[e]!;
+        if (nd < cover[w]! && nd <= spacing) {
+          cover[w] = nd;
+          heap.push(nd, w);
+        }
+      }
+    }
+  }
+  const dist = new Float64Array(n).fill(Infinity),
+    label = new Uint32Array(n);
+  seeds.forEach((s, i) => {
+    dist[s] = 0;
+    label[s] = i;
+    heap.push(0, s);
+  });
+  while (heap.size) {
+    const [d, u] = heap.pop();
+    if (d > dist[u]!) continue;
+    for (let e = start[u]!; e < start[u + 1]!; e++) {
+      const w = to[e]!,
+        nd = d + len[e]!;
+      if (nd < dist[w]! || (nd === dist[w]! && label[u]! < label[w]!)) {
+        dist[w] = nd;
+        label[w] = label[u]!;
+        heap.push(nd, w);
+      }
+    }
+  }
+  const seen = new Set<string>(),
+    out: number[] = [];
+  for (let t = 0; t < tris.length; t += 3) {
+    const a = label[tris[t]!]!,
+      b = label[tris[t + 1]!]!,
+      c = label[tris[t + 2]!]!;
+    if (a === b || b === c || a === c) continue;
+    const key = [a, b, c].sort((p, q) => p - q).join(',');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(a, b, c);
+  }
+  // A seed no triangle reaches (a region narrower than the spacing) is dropped: its vertices ride a neighbour's triangles.
+  const used = new Int32Array(seeds.length).fill(-1),
+    kept: number[] = [];
+  for (const s of out) if (used[s]! < 0) used[s] = 0;
+  seeds.forEach((s, i) => {
+    if (used[i]! < 0) return;
+    used[i] = kept.length;
+    kept.push(s);
+  });
+  for (let k = 0; k < out.length; k++) out[k] = used[out[k]!]!;
+  for (let v = 0; v < n; v++) label[v] = used[label[v]!]! < 0 ? 0xffffffff : used[label[v]!]!;
+  return { seeds: Uint32Array.from(kept), label, triangles: Uint32Array.from(out) };
+}
+
+const smoothstep = (e0: number, e1: number, x: number): number => {
+  const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
+  return t * t * (3 - 2 * t);
+};
+
+/** Applies a column-major 4x4 to a point. */
+function transformPoint(
+  m: ArrayLike<number>,
+  x: number,
+  y: number,
+  z: number,
+  out: number[] | Float64Array,
+  at = 0,
+): void {
+  out[at] = m[0]! * x + m[4]! * y + m[8]! * z + m[12]!;
+  out[at + 1] = m[1]! * x + m[5]! * y + m[9]! * z + m[13]!;
+  out[at + 2] = m[2]! * x + m[6]! * y + m[10]! * z + m[14]!;
+}
+
+/** Linear blend skinning of rest points (3 a point) with four joints a point into `out`. */
+function skinPoints(
+  rest: Float64Array,
+  joints: Uint32Array,
+  weights: Float32Array,
+  skin: ArrayLike<number>,
+  out: Float64Array,
+): void {
+  const n = rest.length / 3;
+  for (let i = 0; i < n; i++) {
+    const x = rest[3 * i]!,
+      y = rest[3 * i + 1]!,
+      z = rest[3 * i + 2]!;
+    let ox = 0,
+      oy = 0,
+      oz = 0;
+    for (let k = 0; k < 4; k++) {
+      const w = weights[4 * i + k]!;
+      if (w === 0) continue;
+      const m = joints[4 * i + k]! * 16;
+      ox += w * (skin[m]! * x + skin[m + 4]! * y + skin[m + 8]! * z + skin[m + 12]!);
+      oy += w * (skin[m + 1]! * x + skin[m + 5]! * y + skin[m + 9]! * z + skin[m + 13]!);
+      oz += w * (skin[m + 2]! * x + skin[m + 6]! * y + skin[m + 10]! * z + skin[m + 14]!);
+    }
+    out[3 * i] = ox;
+    out[3 * i + 1] = oy;
+    out[3 * i + 2] = oz;
+  }
+}
+
+/** Area-weighted vertex normals of triangles over points (3 a point) into `out` (unit length; zero where no triangle). */
+function vertexNormals(points: ArrayLike<number>, tris: Uint32Array, out: Float64Array | Float32Array): void {
+  out.fill(0);
+  for (let t = 0; t < tris.length; t += 3) {
+    const a = 3 * tris[t]!,
+      b = 3 * tris[t + 1]!,
+      c = 3 * tris[t + 2]!,
+      ux = points[b]! - points[a]!,
+      uy = points[b + 1]! - points[a + 1]!,
+      uz = points[b + 2]! - points[a + 2]!,
+      vx = points[c]! - points[a]!,
+      vy = points[c + 1]! - points[a + 1]!,
+      vz = points[c + 2]! - points[a + 2]!,
+      nx = uy * vz - uz * vy,
+      ny = uz * vx - ux * vz,
+      nz = ux * vy - uy * vx;
+    for (const v of [a, b, c]) {
+      out[v] = out[v]! + nx;
+      out[v + 1] = out[v + 1]! + ny;
+      out[v + 2] = out[v + 2]! + nz;
+    }
+  }
+  for (let v = 0; v < out.length; v += 3) {
+    const l = Math.hypot(out[v]!, out[v + 1]!, out[v + 2]!);
+    if (l > TINY) {
+      out[v] = out[v]! / l;
+      out[v + 1] = out[v + 1]! / l;
+      out[v + 2] = out[v + 2]! / l;
+    }
+  }
+}
+
+/** A triangle's frame: unit first edge, unit normal and their cross, 9 numbers (e, b, n) into `out` at `at`. */
+function frame(p: ArrayLike<number>, a: number, b: number, c: number, out: Float64Array, at: number): boolean {
+  const ex = p[3 * b]! - p[3 * a]!,
+    ey = p[3 * b + 1]! - p[3 * a + 1]!,
+    ez = p[3 * b + 2]! - p[3 * a + 2]!,
+    fx = p[3 * c]! - p[3 * a]!,
+    fy = p[3 * c + 1]! - p[3 * a + 1]!,
+    fz = p[3 * c + 2]! - p[3 * a + 2]!;
+  let nx = ey * fz - ez * fy,
+    ny = ez * fx - ex * fz,
+    nz = ex * fy - ey * fx;
+  const el = Math.hypot(ex, ey, ez),
+    nl = Math.hypot(nx, ny, nz);
+  if (el < TINY || nl < TINY) return false;
+  nx /= nl;
+  ny /= nl;
+  nz /= nl;
+  const x = ex / el,
+    y = ey / el,
+    z = ez / el;
+  out[at] = x;
+  out[at + 1] = y;
+  out[at + 2] = z;
+  out[at + 3] = ny * z - nz * y;
+  out[at + 4] = nz * x - nx * z;
+  out[at + 5] = nx * y - ny * x;
+  out[at + 6] = nx;
+  out[at + 7] = ny;
+  out[at + 8] = nz;
+  return true;
+}
+
+/** The closest point of triangle abc to p as barycentric weights (Ericson 2005, 5.1.5). */
+function closestBarycentric(
+  p: readonly number[],
+  q: Float64Array,
+  a: number,
+  b: number,
+  c: number,
+): [number, number, number] {
+  const ax = q[3 * a]!,
+    ay = q[3 * a + 1]!,
+    az = q[3 * a + 2]!,
+    abx = q[3 * b]! - ax,
+    aby = q[3 * b + 1]! - ay,
+    abz = q[3 * b + 2]! - az,
+    acx = q[3 * c]! - ax,
+    acy = q[3 * c + 1]! - ay,
+    acz = q[3 * c + 2]! - az,
+    apx = p[0]! - ax,
+    apy = p[1]! - ay,
+    apz = p[2]! - az,
+    d1 = abx * apx + aby * apy + abz * apz,
+    d2 = acx * apx + acy * apy + acz * apz;
+  if (d1 <= 0 && d2 <= 0) return [1, 0, 0];
+  const bpx = p[0]! - q[3 * b]!,
+    bpy = p[1]! - q[3 * b + 1]!,
+    bpz = p[2]! - q[3 * b + 2]!,
+    d3 = abx * bpx + aby * bpy + abz * bpz,
+    d4 = acx * bpx + acy * bpy + acz * bpz;
+  if (d3 >= 0 && d4 <= d3) return [0, 1, 0];
+  const vc = d1 * d4 - d3 * d2;
+  if (vc <= 0 && d1 >= 0 && d3 <= 0) {
+    const v = d1 / (d1 - d3);
+    return [1 - v, v, 0];
+  }
+  const cpx = p[0]! - q[3 * c]!,
+    cpy = p[1]! - q[3 * c + 1]!,
+    cpz = p[2]! - q[3 * c + 2]!,
+    d5 = abx * cpx + aby * cpy + abz * cpz,
+    d6 = acx * cpx + acy * cpy + acz * cpz;
+  if (d6 >= 0 && d5 <= d6) return [0, 0, 1];
+  const vb = d5 * d2 - d1 * d6;
+  if (vb <= 0 && d2 >= 0 && d6 <= 0) {
+    const w = d2 / (d2 - d6);
+    return [1 - w, 0, w];
+  }
+  const va = d3 * d6 - d5 * d4;
+  if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) {
+    const w = (d4 - d3) / (d4 - d3 + (d5 - d6));
+    return [0, 1 - w, w];
+  }
+  const denom = 1 / (va + vb + vc),
+    v = vb * denom,
+    w = vc * denom;
+  return [1 - v - w, v, w];
+}
+
+/** Solves [c0 c1 c2] x = r for 3-vectors stored at columns of `m` (9 numbers: c0, c1, c2). Null when singular. */
+function solve3(m: ArrayLike<number>, rx: number, ry: number, rz: number): [number, number, number] | null {
+  const [a, b, c, d, e, f, g, h, i] = [m[0]!, m[3]!, m[6]!, m[1]!, m[4]!, m[7]!, m[2]!, m[5]!, m[8]!],
+    det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+  if (Math.abs(det) < 1e-9) return null;
+  return [
+    (rx * (e * i - f * h) - b * (ry * i - f * rz) + c * (ry * h - e * rz)) / det,
+    (a * (ry * i - f * rz) - rx * (d * i - f * g) + c * (d * rz - ry * g)) / det,
+    (a * (e * rz - ry * h) - b * (d * rz - ry * g) + rx * (d * h - e * g)) / det,
+  ];
+}
+
+/** Garments that hang free below the hips, by name; a waistcoat is cut at the waist and is not one. */
+const SKIRT_NAMES = /(?<!waist)coat|jacket|cloak|skirt|dress|apron|frieze|cape|gown|smock/i;
+/** Garments that are met rather than simulated by default (`skin`): what a coat lies on. */
+const UNDER_NAMES = /trouser|pant|breeches/i;
+/** How much further out than the cloth's thickness a `skin` layer is met, metres. */
+const SKIN_MARGIN = 0.01;
+const COLLIDER_GROUP = 15;
+/**
+ * Where a thigh's capsule starts down the bone: its top cap then stays below the hip joint, so the thigh's swing pushes
+ * the skirt and not the waist of a coat that is held to the skin there.
+ */
+const THIGH_START = 0.3;
+/**
+ * The share of the layer under a capsule holds within its radius (plus the cloth's thickness): a baggy trouser leg is
+ * not round, and the coat must clear its front as the thigh swings forward through a stride.
+ */
+const UNDER_SHARE = 0.9;
+
+/** One garment's state inside {@link GarmentCloth}. */
+interface Worn extends WornGarment {
+  readonly welded: Uint32Array;
+  readonly weldedCount: number;
+  readonly renderTris: Uint32Array;
+  readonly simTris: Uint32Array;
+  readonly restSim: Float64Array;
+  readonly simJoints: Uint32Array;
+  readonly simWeights: Float32Array;
+  readonly embedTri: Int32Array;
+  readonly embedBary: Float32Array;
+  readonly embedOffset: Float32Array;
+  readonly restFrames: Float64Array;
+  readonly target: Float64Array;
+  readonly targetNormals: Float64Array;
+  readonly sim: Float32Array;
+  readonly simNormals: Float64Array;
+  readonly frames: Float64Array;
+  readonly weldedNormals: Float32Array;
+}
+
+/** A leg capsule: the bones at its ends (bind positions in model space) and its radius. */
+interface Leg {
+  readonly from: number;
+  readonly to: number;
+  readonly radius: number;
+  /** Where along the bone the capsule starts (0 at `from`): a thigh's starts below the hip, clear of the waist. */
+  readonly start: number;
+  readonly body: PhysicsBody;
+}
+
+/**
+ * Garments worn as simulated cloth on a skinned character (see the module comment): build it with
+ * {@link GarmentCloth.create}, then each frame hand it the skin matrices with {@link GarmentCloth.pose}, step the physics
+ * world, and read the garments' vertices after {@link GarmentCloth.sync}. Call {@link GarmentCloth.settle} once before the
+ * first frame (and at a cut) so the cloth starts hanging at rest, with no drop on the first frame.
+ */
+export class GarmentCloth {
+  /** The garments, in the order given. */
+  readonly garments: readonly WornGarment[];
+  /** The kinematic capsules on the legs (thigh and shin each side), empty without `legs`. */
+  readonly colliders: readonly PhysicsBody[];
+  /** Each capsule's radius, metres, in the order of `colliders`. */
+  readonly colliderRadii: readonly number[];
+  private readonly worn: Worn[];
+  private readonly legs: Leg[];
+  private readonly bindPoints: Float64Array;
+  private readonly toModel: Float64Array;
+  private disposed = false;
+
+  private constructor(
+    readonly physics: Physics,
+    readonly soft: SoftBodies,
+    worn: Worn[],
+    legs: Leg[],
+    bindPoints: Float64Array,
+    toModel: Float64Array,
+  ) {
+    this.worn = worn;
+    this.garments = worn;
+    this.legs = legs;
+    this.colliders = legs.map((l) => l.body);
+    this.colliderRadii = legs.map((l) => l.radius);
+    this.bindPoints = bindPoints;
+    this.toModel = toModel;
+  }
+
+  /**
+   * Wears `garments` on a skeleton of `bones` (each with its bind matrix in the skin's space) in `physics`'s soft bodies.
+   * The cloth starts at the rest pose; call {@link GarmentCloth.settle} with the first frame's skin.
+   * @throws TypeError for garments whose arrays do not match, RangeError for an option out of range, MargoError
+   *   ('unsupported') when the bones name no humanoid hips.
+   */
+  static create(
+    physics: Physics,
+    soft: SoftBodies,
+    garments: readonly GarmentSource[],
+    bones: readonly RiggedBone[],
+    options: GarmentClothOptions = {},
+  ): GarmentCloth {
+    const {
+      spacing = 0.035,
+      thickness = 0.004,
+      friction = 0.5,
+      legs: wantLegs = !garments.some((g) => g.fit === 'skin' || (g.fit === undefined && UNDER_NAMES.test(g.name))),
+      toModel: givenToModel,
+    } = options;
+    if (!(spacing >= 0.005 && spacing <= 0.5))
+      throw new RangeError('GarmentCloth spacing must be from 0.005 to 0.5 metres; pass about 0.035');
+    if (!(thickness > 0 && thickness <= 0.05))
+      throw new RangeError('GarmentCloth thickness must be above 0 and at most 0.05 metres; pass about 0.004');
+    if (!(friction >= 0 && Number.isFinite(friction)))
+      throw new RangeError('GarmentCloth friction must be a finite number of 0 or more; pass about 0.5');
+    if (!Array.isArray(garments) || garments.length === 0)
+      throw new TypeError('GarmentCloth needs at least one garment; pass the garments to wear');
+    if (!Array.isArray(bones) || bones.length === 0)
+      throw new TypeError('GarmentCloth needs the skeleton; pass the bones with their bind matrices');
+    const toModel = Float64Array.from(givenToModel ?? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+    if (toModel.length !== 16 || !toModel.every(Number.isFinite))
+      throw new TypeError('GarmentCloth toModel must be 16 finite numbers, a column-major matrix');
+    const names = bones.map((b) => b.name),
+      match = detectSkeleton(names);
+    if (!match)
+      throw new MargoError(
+        'unsupported',
+        `GarmentCloth needs a humanoid skeleton (Character Creator, Mixamo, humanoid names ...); bones ${names.slice(0, 6).join(', ')} ... name no hips; rename them or wear the garments with their skin`,
+      );
+    const human = humanoidBones(names, match.preset),
+      hips = human.get('hips')!,
+      // Bind positions of the bones in model space.
+      bindPoints = new Float64Array(bones.length * 3);
+    bones.forEach((b, i) => {
+      const m = b.bind;
+      transformPoint(toModel, m[12]!, m[13]!, m[14]!, bindPoints, 3 * i);
+    });
+    // Each bone's part: arm, leg or trunk, from the first humanoid bone at or above it.
+    const role = new Map<number, string>();
+    for (const [name, index] of human) role.set(index, name);
+    const isArm = new Uint8Array(bones.length);
+    bones.forEach((_, i) => {
+      for (let at = i, guard = 0; at >= 0 && guard < 512; at = bones[at]!.parent, guard++) {
+        const r = role.get(at);
+        if (r === undefined) continue;
+        isArm[i] = /Shoulder|Arm|Hand|Thumb|Index|Middle|Ring|Little/.test(r) ? 1 : 0;
+        break;
+      }
+    });
+    const hipLine = ['leftUpperLeg', 'rightUpperLeg']
+      .map((r) => human.get(r as 'leftUpperLeg'))
+      .filter((i): i is number => i !== undefined)
+      .map((i) => bindPoints[3 * i + 1]!);
+    const hipY = hipLine.length ? hipLine.reduce((a, b) => a + b, 0) / hipLine.length : bindPoints[3 * hips + 1]!;
+
+    const worn: Worn[] = [];
+    let under: number[] = [];
+    for (const g of garments) {
+      const n = g.positions.length / 3;
+      if (!Number.isInteger(n) || n < 3) throw new TypeError(`Garment ${g.name}: positions must be 3 numbers a vertex`);
+      if (g.joints.length !== 4 * n || g.weights.length !== 4 * n)
+        throw new TypeError(
+          `Garment ${g.name}: joints and weights must be 4 a vertex; pass the skin's JOINTS_0 and WEIGHTS_0`,
+        );
+      if (g.indices.length % 3 !== 0 || g.indices.length === 0)
+        throw new TypeError(`Garment ${g.name}: indices must be triangles, 3 a triangle`);
+      for (let k = 0; k < g.indices.length; k++)
+        if (!(g.indices[k]! >= 0 && g.indices[k]! < n && Number.isInteger(g.indices[k])))
+          throw new RangeError(`Garment ${g.name}: index ${g.indices[k]} is not a vertex (0 to ${n - 1})`);
+      for (let k = 0; k < g.joints.length; k++)
+        if (!(g.joints[k]! >= 0 && g.joints[k]! < bones.length))
+          throw new RangeError(`Garment ${g.name}: joint ${g.joints[k]} is not a bone (0 to ${bones.length - 1})`);
+      const fit: GarmentFit =
+        g.fit ?? (SKIRT_NAMES.test(g.name) ? 'skirt' : UNDER_NAMES.test(g.name) ? 'skin' : 'close');
+      // Rest shape in model space, welded.
+      const model = new Float64Array(3 * n);
+      for (let i = 0; i < n; i++)
+        transformPoint(toModel, g.positions[3 * i]!, g.positions[3 * i + 1]!, g.positions[3 * i + 2]!, model, 3 * i);
+      const { id: welded, points } = weld(model),
+        weldedTris = new Uint32Array(g.indices.length);
+      for (let k = 0; k < g.indices.length; k++) weldedTris[k] = welded[g.indices[k]!]!;
+      const firstOf = new Int32Array(points.length / 3).fill(-1);
+      for (let i = 0; i < n; i++) if (firstOf[welded[i]!]! < 0) firstOf[welded[i]!] = i;
+      const { seeds, label, triangles } = sample(points, weldedTris, spacing),
+        count = seeds.length,
+        restSim = new Float64Array(3 * count),
+        simJoints = new Uint32Array(4 * count),
+        simWeights = new Float32Array(4 * count),
+        maxDistance = new Float32Array(count),
+        backstop = new Float32Array(count);
+      for (let s = 0; s < count; s++) {
+        const w = seeds[s]!,
+          src = firstOf[w]!;
+        restSim.set(points.subarray(3 * w, 3 * w + 3), 3 * s);
+        let arm = 0,
+          total = 0;
+        for (let k = 0; k < 4; k++) {
+          const wt = Math.max(0, g.weights[4 * src + k]!);
+          simJoints[4 * s + k] = g.joints[4 * src + k]!;
+          simWeights[4 * s + k] = wt;
+          total += wt;
+          if (isArm[g.joints[4 * src + k]!]) arm += wt;
+        }
+        if (total > TINY) for (let k = 0; k < 4; k++) simWeights[4 * s + k] = simWeights[4 * s + k]! / total;
+        arm = total > TINY ? arm / total : 0;
+        const y = points[3 * w + 1]!,
+          drop = hipY - y,
+          skirt = fit === 'skirt' ? 1 - smoothstep(0.3, 0.7, arm) : 0,
+          free = skirt * smoothstep(0, 0.1, drop),
+          pelvis = skirt * smoothstep(0.05, 0.35, drop);
+        // A skirt's target hangs from the pelvis toward its hem: Character Creator's even weights across both thighs swing
+        // the whole hem round as a ring at bent hips (KB-SKIN-SKIRT1). Near its top it keeps the garment's own weights,
+        // which follow the thighs, so a stride's thigh meets the cloth where the cloth already is; the cloth and the leg
+        // capsules give the rest of the legs' push.
+        if (pelvis > 0) {
+          const blend = new Map<number, number>([[hips, pelvis]]);
+          for (let k = 0; k < 4; k++) {
+            const j = simJoints[4 * s + k]!;
+            blend.set(j, (blend.get(j) ?? 0) + simWeights[4 * s + k]! * (1 - pelvis));
+          }
+          const top = [...blend].sort((a, b) => b[1] - a[1] || a[0] - b[0]).slice(0, 4),
+            sum = top.reduce((a, [, v]) => a + v, 0);
+          for (let k = 0; k < 4; k++) {
+            simJoints[4 * s + k] = top[k]?.[0] ?? hips;
+            simWeights[4 * s + k] = (top[k]?.[1] ?? 0) / sum;
+          }
+        }
+        const given = g.maxDistance?.({ position: [points[3 * w]!, y, points[3 * w + 2]!], drop, arm });
+        if (given !== undefined && !(given >= 0))
+          throw new RangeError(`Garment ${g.name}: maxDistance must return 0 or more metres`);
+        // Where a skirt is worn (shoulders, chest, sleeves, waist) the cloth rides its skin exactly: a give there fought
+        // the self contact of flaps the garment was modelled lying within a thickness of each other (a double-breasted
+        // front, a pocket), and the fight threw the cloth off. Below the hip joints it hangs free, its reach growing with
+        // the drop so the hem can swing over a thigh raised 90 degrees. A close garment gives 1 cm about its skin and
+        // never sinks 2 mm into it.
+        maxDistance[s] =
+          given ??
+          (fit === 'skirt'
+            ? free < 0.02
+              ? 0
+              : 0.02 + free * (0.08 + 1.2 * Math.max(0, drop))
+            : fit === 'skin'
+              ? 0
+              : 0.01);
+        backstop[s] = free > 0.5 ? Infinity : 0.002;
+      }
+      const layer = g.layer ?? (fit === 'skirt' ? 1 : 0);
+      if (layer === 0) for (let i = 0; i < points.length; i++) under.push(points[i]!);
+      const fabric = g.fabric ?? FABRICS.woolGabardine,
+        density = g.arealDensity ?? fabric.arealDensity;
+      if (!(density > 0 && Number.isFinite(density)))
+        throw new RangeError(`Garment ${g.name}: arealDensity must be above 0 kg/m^2; pass about 0.2 to 0.6`);
+      if (triangles.length === 0)
+        throw new RangeError(
+          `Garment ${g.name} is smaller than one cloth spacing (${spacing} m); pass a smaller spacing or leave it out to keep its skin`,
+        );
+      const desc = SoftBodyDesc.trimesh(Float32Array.from(restSim), triangles)
+        .setShapeMatching(false)
+        .setFabric({ ...fabric, arealDensity: density })
+        // Threads as stiff springs (240 Hz, critically damped: under 1 percent stretch hanging 0.85 m) swept with the rest,
+        // not held inextensible by the exact solve, whose Newton and conjugate gradient passes cost twenty times as much on
+        // a hanging garment (KB-SOFT-PINSLOW1).
+        .setSoftness(240, 1)
+        .setParticleRadius(thickness)
+        .setSelfContacts(true, { friction })
+        .setCollisionGroups(layer >= 1 ? 0xffffffff : ((0xffff << 16) | (0xffff & ~(1 << COLLIDER_GROUP))) >>> 0)
+        .setSkinConstraints(maxDistance, backstop);
+      const body = soft.create(desc);
+      // The embedding: each welded vertex at the closest point of a cloth triangle around its region.
+      const restFrames = new Float64Array((triangles.length / 3) * 9);
+      const valid = new Uint8Array(triangles.length / 3);
+      for (let t = 0; t < triangles.length / 3; t++)
+        valid[t] = frame(restSim, triangles[3 * t]!, triangles[3 * t + 1]!, triangles[3 * t + 2]!, restFrames, 9 * t)
+          ? 1
+          : 0;
+      const restNormals = new Float64Array(3 * count);
+      vertexNormals(restSim, triangles, restNormals);
+      const around: number[][] = Array.from({ length: count }, () => []);
+      for (let t = 0; t < triangles.length / 3; t++)
+        if (valid[t]) for (let k = 0; k < 3; k++) around[triangles[3 * t + k]!]!.push(t);
+      const { start, to } = adjacency(points, weldedTris),
+        wn = points.length / 3,
+        embedTri = new Int32Array(wn).fill(-1),
+        embedBary = new Float32Array(3 * wn),
+        embedOffset = new Float32Array(3 * wn);
+      const basis = new Float64Array(9);
+      // A garment that only rides its skin is drawn by its skin: it needs no embedding.
+      for (let v = 0; v < (fit === 'skin' ? 0 : wn); v++) {
+        const p = [points[3 * v]!, points[3 * v + 1]!, points[3 * v + 2]!],
+          regions = new Set<number>([label[v]!]);
+        for (let e = start[v]!; e < start[v + 1]!; e++) regions.add(label[to[e]!]!);
+        let candidates: number[] = [];
+        for (const r of regions) if (r < count) candidates.push(...around[r]!);
+        // A vertex of a dropped region with no cloth triangle near: the closest triangle anywhere.
+        if (!candidates.length)
+          candidates = Array.from({ length: triangles.length / 3 }, (_, t) => t).filter((t) => valid[t]);
+        let best = -1,
+          bestD = Infinity,
+          bestB: [number, number, number] = [1, 0, 0];
+        for (const t of candidates) {
+          const bary = closestBarycentric(p, restSim, triangles[3 * t]!, triangles[3 * t + 1]!, triangles[3 * t + 2]!);
+          let d = 0;
+          for (let a = 0; a < 3; a++) {
+            const q =
+              bary[0] * restSim[3 * triangles[3 * t]! + a]! +
+              bary[1] * restSim[3 * triangles[3 * t + 1]! + a]! +
+              bary[2] * restSim[3 * triangles[3 * t + 2]! + a]!;
+            d += (p[a]! - q) ** 2;
+          }
+          if (d < bestD) {
+            bestD = d;
+            best = t;
+            bestB = bary;
+          }
+        }
+        if (best < 0) continue;
+        embedTri[v] = best;
+        embedBary.set(bestB, 3 * v);
+        const [i0, i1, i2] = [triangles[3 * best]!, triangles[3 * best + 1]!, triangles[3 * best + 2]!];
+        let nx = 0,
+          ny = 0,
+          nz = 0;
+        const off = [0, 0, 0];
+        for (let a = 0; a < 3; a++)
+          off[a] =
+            p[a]! -
+            (bestB[0] * restSim[3 * i0 + a]! + bestB[1] * restSim[3 * i1 + a]! + bestB[2] * restSim[3 * i2 + a]!);
+        for (const [k, i] of [i0, i1, i2].entries()) {
+          nx += bestB[k]! * restNormals[3 * i]!;
+          ny += bestB[k]! * restNormals[3 * i + 1]!;
+          nz += bestB[k]! * restNormals[3 * i + 2]!;
+        }
+        const nl = Math.hypot(nx, ny, nz),
+          f = restFrames.subarray(9 * best, 9 * best + 9),
+          useSmooth = nl > TINY && (nx * f[6]! + ny * f[7]! + nz * f[8]!) / nl > 0.2;
+        basis.set(f.subarray(0, 6));
+        if (useSmooth) basis.set([nx / nl, ny / nl, nz / nl], 6);
+        else basis.set(f.subarray(6, 9), 6);
+        const x = solve3(basis, off[0]!, off[1]!, off[2]!) ?? [0, 0, 0];
+        embedOffset.set(x, 3 * v);
+      }
+      worn.push({
+        name: g.name,
+        fit,
+        layer,
+        body,
+        particles: count,
+        positions: new Float32Array(fit === 'skin' ? 0 : 3 * n),
+        normals: new Float32Array(fit === 'skin' ? 0 : 3 * n),
+        welded,
+        weldedCount: wn,
+        renderTris: weldedTris,
+        simTris: triangles,
+        restSim,
+        simJoints,
+        simWeights,
+        embedTri,
+        embedBary,
+        embedOffset,
+        restFrames,
+        target: new Float64Array(3 * count),
+        targetNormals: new Float64Array(3 * count),
+        sim: new Float32Array(3 * count),
+        simNormals: new Float64Array(3 * count),
+        frames: new Float64Array(restFrames.length),
+        weldedNormals: new Float32Array(3 * wn),
+      });
+    }
+    if (options.under) {
+      const given = options.under,
+        point = [0, 0, 0];
+      under = [];
+      for (let i = 0; i + 2 < given.length; i += 3) {
+        transformPoint(toModel, given[i]!, given[i + 1]!, given[i + 2]!, point);
+        under.push(point[0]!, point[1]!, point[2]!);
+      }
+    }
+    // Capsules on the thighs and shins, sized by the points under the outer layers.
+    const legs: Leg[] = [];
+    if (wantLegs && worn.some((w) => w.layer >= 1)) {
+      const segments: [number, number, number][] = [];
+      for (const side of ['left', 'right'] as const) {
+        const hip = human.get(`${side}UpperLeg`),
+          knee = human.get(`${side}LowerLeg`),
+          ankle = human.get(`${side}Foot`);
+        if (hip !== undefined && knee !== undefined) segments.push([hip, knee, THIGH_START]);
+        if (knee !== undefined && ankle !== undefined) segments.push([knee, ankle, 0]);
+      }
+      const near: number[][] = segments.map(() => []);
+      for (let i = 0; i < under.length; i += 3) {
+        let best = -1,
+          bestD = Infinity,
+          bestT = 0;
+        segments.forEach(([a, b], k) => {
+          const ax = bindPoints[3 * a]!,
+            ay = bindPoints[3 * a + 1]!,
+            az = bindPoints[3 * a + 2]!,
+            dx = bindPoints[3 * b]! - ax,
+            dy = bindPoints[3 * b + 1]! - ay,
+            dz = bindPoints[3 * b + 2]! - az,
+            l2 = dx * dx + dy * dy + dz * dz,
+            t = Math.min(
+              1,
+              Math.max(0, ((under[i]! - ax) * dx + (under[i + 1]! - ay) * dy + (under[i + 2]! - az) * dz) / l2),
+            ),
+            d = Math.hypot(under[i]! - ax - t * dx, under[i + 1]! - ay - t * dy, under[i + 2]! - az - t * dz);
+          if (d < bestD) {
+            bestD = d;
+            best = k;
+            bestT = t;
+          }
+        });
+        if (best >= 0 && bestT > 0.15 && bestT < 0.85) near[best]!.push(bestD);
+      }
+      segments.forEach(([a, b, start], k) => {
+        const list = near[k]!.sort((p, q) => p - q);
+        if (list.length < 8) return;
+        const radius = list[Math.floor(list.length * UNDER_SHARE)]! + thickness;
+        if (!(radius > 0.01)) return;
+        const length = Math.hypot(
+          bindPoints[3 * b]! - bindPoints[3 * a]!,
+          bindPoints[3 * b + 1]! - bindPoints[3 * a + 1]!,
+          bindPoints[3 * b + 2]! - bindPoints[3 * a + 2]!,
+        );
+        const body = physics.addBody(null, {
+          type: 'kinematicPosition',
+          position: [0, -1000 - k, 0],
+          colliders: {
+            shape: 'capsule',
+            halfHeight: Math.max(0.01, ((1 - start) * length) / 2 - radius * 0.5),
+            radius,
+            friction,
+            collisionGroups: (((1 << COLLIDER_GROUP) << 16) | 0xffff) >>> 0,
+          },
+        });
+        legs.push({ from: a, to: b, radius, start, body });
+      });
+    }
+    return new GarmentCloth(physics, soft, worn, legs, bindPoints, toModel);
+  }
+
+  private check(): void {
+    if (this.disposed)
+      throw new MargoError('disposed', 'GarmentCloth is disposed; create it again with GarmentCloth.create');
+  }
+
+  /**
+   * Hands the cloth this frame's skin matrices (16 numbers a bone, column-major: each bone's world matrix times its
+   * inverse bind, so they carry a rest vertex of the skin's space to the world) before the physics step: each particle's
+   * skinned target and the leg capsules move there over the step. With `teleport` they jump (a cut).
+   */
+  pose(skin: ArrayLike<number>, { teleport = false }: { teleport?: boolean } = {}): this {
+    this.check();
+    const bones = this.bindPoints.length / 3;
+    if (skin.length !== 16 * bones)
+      throw new RangeError(`GarmentCloth.pose needs 16 numbers a bone (${16 * bones}); got ${skin.length}`);
+    for (let i = 0; i < skin.length; i++)
+      if (!Number.isFinite(skin[i]!)) throw new RangeError('GarmentCloth.pose needs finite skin matrices');
+    // The skin carries rest points of the skin's space; the cloth's rest is in model space.
+    const fromModel = invert4(this.toModel),
+      skinModel = new Float64Array(skin.length);
+    for (let b = 0; b < bones; b++) mul4(skin, 16 * b, fromModel, skinModel, 16 * b);
+    for (const w of this.worn) {
+      skinPoints(w.restSim, w.simJoints, w.simWeights, skinModel, w.target);
+      vertexNormals(w.target, w.simTris, w.targetNormals);
+      // A layer that only rides its skin stands for the garment drawn by its skin, whose folds stand out of the cloth's
+      // chords and whose skinning (centres of rotation) is not this linear blend: it is met a centimetre further out.
+      if (w.fit === 'skin')
+        for (let i = 0; i < w.target.length; i++) w.target[i] = w.target[i]! + SKIN_MARGIN * w.targetNormals[i]!;
+      w.body.setSkinnedPositions(w.target, w.targetNormals, { teleport });
+    }
+    const p = [0, 0, 0],
+      q = [0, 0, 0];
+    for (const leg of this.legs) {
+      transformPoint(
+        skinModel.subarray(16 * leg.from, 16 * leg.from + 16),
+        this.bindPoints[3 * leg.from]!,
+        this.bindPoints[3 * leg.from + 1]!,
+        this.bindPoints[3 * leg.from + 2]!,
+        p,
+      );
+      transformPoint(
+        skinModel.subarray(16 * leg.to, 16 * leg.to + 16),
+        this.bindPoints[3 * leg.to]!,
+        this.bindPoints[3 * leg.to + 1]!,
+        this.bindPoints[3 * leg.to + 2]!,
+        q,
+      );
+      const c = leg.start + (1 - leg.start) / 2,
+        mid: [number, number, number] = [
+          p[0]! + c * (q[0]! - p[0]!),
+          p[1]! + c * (q[1]! - p[1]!),
+          p[2]! + c * (q[2]! - p[2]!),
+        ],
+        rot = fromUp(q[0]! - p[0]!, q[1]! - p[1]!, q[2]! - p[2]!);
+      if (teleport) leg.body.setPosition(mid).setRotation(rot);
+      else leg.body.setNextPosition(mid).setNextRotation(rot);
+    }
+    return this;
+  }
+
+  /**
+   * Starts the cloth hanging at rest in the pose `skin`: it jumps there, steps the physics world `seconds` (default 1)
+   * with the pose held, and drops the speed it gathered, so the first frame shows no drop. Call it before the first frame
+   * and at a cut. Every body in the world steps with it.
+   */
+  settle(skin: ArrayLike<number>, seconds = 1): this {
+    this.check();
+    if (!(seconds >= 0 && seconds <= 30))
+      throw new RangeError('GarmentCloth.settle seconds must be from 0 to 30; pass about 1');
+    this.pose(skin, { teleport: true });
+    const steps = Math.ceil(seconds / this.physics.fixedTimestep);
+    // Damped, not played: each step keeps 0.8 of its speed, so the cloth comes to where it hangs at rest in about a second
+    // without swinging about it (a swing a settle leaves shows as a drop on the first frames; held still at every step a
+    // flared skirt only creeps toward hanging, g dt^2 a step).
+    for (let i = 0; i < steps; i++) {
+      this.pose(skin);
+      this.physics.step();
+      for (const w of this.worn)
+        for (let k = 0; k < w.particles; k++) {
+          const v = w.body.particleVelocity(k);
+          w.body.setParticleVelocity(k, [v[0] * KEEP, v[1] * KEEP, v[2] * KEEP]);
+        }
+    }
+    return this.sync();
+  }
+
+  /**
+   * Moves every garment's vertices to where the cloth is now (`positions`, `normals` of each garment), in the world.
+   * `alpha` (0..1, default the world's `physics.alpha`) draws between the last two steps.
+   */
+  sync(alpha?: number): this {
+    this.check();
+    for (const w of this.worn) {
+      if (w.fit === 'skin') continue;
+      const sim = w.sim;
+      sim.set(alpha === undefined ? w.body.interpolatedPositions() : w.body.interpolatedPositions(alpha));
+      vertexNormals(sim, w.simTris, w.simNormals);
+      const tris = w.simTris;
+      for (let t = 0; t < tris.length / 3; t++)
+        frame(sim, tris[3 * t]!, tris[3 * t + 1]!, tris[3 * t + 2]!, w.frames, 9 * t);
+      const out = new Float64Array(3 * w.weldedCount);
+      for (let v = 0; v < w.weldedCount; v++) {
+        const t = w.embedTri[v]!;
+        if (t < 0) continue;
+        const i0 = tris[3 * t]!,
+          i1 = tris[3 * t + 1]!,
+          i2 = tris[3 * t + 2]!,
+          b0 = w.embedBary[3 * v]!,
+          b1 = w.embedBary[3 * v + 1]!,
+          b2 = w.embedBary[3 * v + 2]!,
+          f = w.frames,
+          at = 9 * t;
+        let nx = b0 * w.simNormals[3 * i0]! + b1 * w.simNormals[3 * i1]! + b2 * w.simNormals[3 * i2]!,
+          ny = b0 * w.simNormals[3 * i0 + 1]! + b1 * w.simNormals[3 * i1 + 1]! + b2 * w.simNormals[3 * i2 + 1]!,
+          nz = b0 * w.simNormals[3 * i0 + 2]! + b1 * w.simNormals[3 * i1 + 2]! + b2 * w.simNormals[3 * i2 + 2]!;
+        const nl = Math.hypot(nx, ny, nz);
+        if (nl > TINY && (nx * f[at + 6]! + ny * f[at + 7]! + nz * f[at + 8]!) / nl > 0.2) {
+          nx /= nl;
+          ny /= nl;
+          nz /= nl;
+        } else {
+          nx = f[at + 6]!;
+          ny = f[at + 7]!;
+          nz = f[at + 8]!;
+        }
+        const oe = w.embedOffset[3 * v]!,
+          ob = w.embedOffset[3 * v + 1]!,
+          on = w.embedOffset[3 * v + 2]!;
+        for (let a = 0; a < 3; a++)
+          out[3 * v + a] =
+            b0 * sim[3 * i0 + a]! +
+            b1 * sim[3 * i1 + a]! +
+            b2 * sim[3 * i2 + a]! +
+            oe * f[at + a]! +
+            ob * f[at + 3 + a]! +
+            on * (a === 0 ? nx : a === 1 ? ny : nz);
+      }
+      vertexNormals(out, w.renderTris, w.weldedNormals);
+      const pos = w.positions as Float32Array,
+        nor = w.normals as Float32Array;
+      for (let i = 0; i < w.welded.length; i++) {
+        const v = w.welded[i]!;
+        pos[3 * i] = out[3 * v]!;
+        pos[3 * i + 1] = out[3 * v + 1]!;
+        pos[3 * i + 2] = out[3 * v + 2]!;
+        nor[3 * i] = w.weldedNormals[3 * v]!;
+        nor[3 * i + 1] = w.weldedNormals[3 * v + 1]!;
+        nor[3 * i + 2] = w.weldedNormals[3 * v + 2]!;
+      }
+    }
+    return this;
+  }
+
+  /** The garment named `name`, or undefined. */
+  garment(name: string): WornGarment | undefined {
+    return this.worn.find((w) => w.name === name);
+  }
+
+  /** Removes the cloth and the capsules from their world. */
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    for (const w of this.worn) if (w.body.valid) this.soft.remove(w.body);
+    for (const l of this.legs) this.physics.removeBody(l.body);
+  }
+  declare [Symbol.dispose]: () => void;
+  [(Symbol.dispose ?? Symbol()) as symbol](): void {
+    this.dispose();
+  }
+}
+
+/** out[at..] = a[ao..] * b, column-major 4x4. */
+function mul4(a: ArrayLike<number>, ao: number, b: ArrayLike<number>, out: Float64Array, at: number): void {
+  for (let c = 0; c < 4; c++)
+    for (let r = 0; r < 4; r++) {
+      let s = 0;
+      for (let k = 0; k < 4; k++) s += a[ao + k * 4 + r]! * b[c * 4 + k]!;
+      out[at + c * 4 + r] = s;
+    }
+}
+
+/** The inverse of a column-major 4x4 (cofactors); throws for a singular one. */
+function invert4(m: ArrayLike<number>): Float64Array {
+  const [a00, a01, a02, a03, a10, a11, a12, a13, a20, a21, a22, a23, a30, a31, a32, a33] = Array.from(m) as number[],
+    b00 = a00! * a11! - a01! * a10!,
+    b01 = a00! * a12! - a02! * a10!,
+    b02 = a00! * a13! - a03! * a10!,
+    b03 = a01! * a12! - a02! * a11!,
+    b04 = a01! * a13! - a03! * a11!,
+    b05 = a02! * a13! - a03! * a12!,
+    b06 = a20! * a31! - a21! * a30!,
+    b07 = a20! * a32! - a22! * a30!,
+    b08 = a20! * a33! - a23! * a30!,
+    b09 = a21! * a32! - a22! * a31!,
+    b10 = a21! * a33! - a23! * a31!,
+    b11 = a22! * a33! - a23! * a32!,
+    det = b00 * b11 - b01 * b10 + b02 * b09 + b03 * b08 - b04 * b07 + b05 * b06;
+  if (!Math.abs(det)) throw new RangeError('GarmentCloth toModel must be invertible');
+  const d = 1 / det;
+  return Float64Array.from([
+    (a11! * b11 - a12! * b10 + a13! * b09) * d,
+    (a02! * b10 - a01! * b11 - a03! * b09) * d,
+    (a31! * b05 - a32! * b04 + a33! * b03) * d,
+    (a22! * b04 - a21! * b05 - a23! * b03) * d,
+    (a12! * b08 - a10! * b11 - a13! * b07) * d,
+    (a00! * b11 - a02! * b08 + a03! * b07) * d,
+    (a32! * b02 - a30! * b05 - a33! * b01) * d,
+    (a20! * b05 - a22! * b02 + a23! * b01) * d,
+    (a10! * b10 - a11! * b08 + a13! * b06) * d,
+    (a01! * b08 - a00! * b10 - a03! * b06) * d,
+    (a30! * b04 - a31! * b02 + a33! * b00) * d,
+    (a21! * b02 - a20! * b04 - a23! * b00) * d,
+    (a11! * b07 - a10! * b09 - a12! * b06) * d,
+    (a00! * b09 - a01! * b07 + a02! * b06) * d,
+    (a31! * b01 - a30! * b03 - a32! * b00) * d,
+    (a20! * b03 - a21! * b01 + a22! * b00) * d,
+  ]);
+}
+
+/**
+ * A garment's glTF material with its textures renumbered to its own images, decoded from the person's file (a browser
+ * decodes them; without `createImageBitmap` the cloth is drawn with the material's factors alone).
+ */
+async function garmentMaterial(
+  model: PBRModel,
+  id: number | undefined,
+): Promise<{ material: Record<string, unknown>; images: ImageBitmap[] }> {
+  const doc = model.asset.doc as unknown as {
+      materials?: Record<string, unknown>[];
+      textures?: { source?: number; extensions?: Record<string, { source?: number }> }[];
+      images?: { bufferView?: number; mimeType?: string }[];
+    },
+    material = structuredClone(id === undefined ? {} : (doc.materials?.[id] ?? {})) as Record<string, unknown>,
+    images: ImageBitmap[] = [],
+    renumber = new Map<number, number>(),
+    decode = typeof createImageBitmap === 'function',
+    walk = async (o: unknown, key: string): Promise<boolean> => {
+      if (!o || typeof o !== 'object') return true;
+      const record = o as Record<string, unknown>;
+      if (/Texture$/.test(key) && typeof record.index === 'number') {
+        const texture = doc.textures?.[record.index],
+          source = texture?.source ?? Object.values(texture?.extensions ?? {})[0]?.source,
+          image = source === undefined ? undefined : doc.images?.[source];
+        if (!decode || source === undefined || image?.bufferView === undefined) return false;
+        let at = renumber.get(source);
+        if (at === undefined) {
+          const bytes = model.asset.view(image.bufferView);
+          images.push(
+            await createImageBitmap(new Blob([bytes.slice()], { type: image.mimeType ?? 'image/png' }), {
+              colorSpaceConversion: 'none',
+              premultiplyAlpha: 'none',
+            }),
+          );
+          at = images.length - 1;
+          renumber.set(source, at);
+        }
+        record.index = at;
+        return true;
+      }
+      for (const [k, v] of Object.entries(record)) if (!(await walk(v, k))) delete record[k];
+      return true;
+    };
+  await walk(material, '');
+  material.doubleSided = material.doubleSided ?? true;
+  return { material, images };
+}
+
+/**
+ * A skinned primitive's rest mesh and skin: its packed vertices' positions and triangles, its four joints and weights a
+ * vertex (through the primitive's vertex map when the loader split it), and its skin's bones with their bind matrices
+ * (the inverses of the inverse binds) and their parents among the skin's joints.
+ */
+function garmentRig(
+  model: PBRModel,
+  p: PBRModel['primitives'][number],
+): { positions: Float32Array; indices: Uint32Array; joints: Uint32Array; weights: Float32Array; bones: RiggedBone[] } {
+  const doc = model.asset.doc as unknown as {
+      nodes: (GLTFNode & { skin?: number })[];
+      skins: { joints: number[]; inverseBindMatrices?: number }[];
+    },
+    skin = doc.skins[doc.nodes[p.nodeIndex]!.skin!]!,
+    inverse = skin.inverseBindMatrices === undefined ? null : model.asset.accessor(skin.inverseBindMatrices, 'MAT4'),
+    parent = new Map<number, number>(),
+    slot = new Map(skin.joints.map((node, i) => [node, i]));
+  doc.nodes.forEach((n, i) => n.children?.forEach((c) => parent.set(c, i)));
+  const bones: RiggedBone[] = skin.joints.map((node, i) => {
+    let up = parent.get(node);
+    while (up !== undefined && !slot.has(up)) up = parent.get(up);
+    const ibm = inverse ? inverse.subarray(16 * i, 16 * i + 16) : [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    return {
+      name: doc.nodes[node]?.name ?? `bone${i}`,
+      parent: up === undefined ? -1 : slot.get(up)!,
+      bind: invert4(ibm),
+    };
+  });
+  const a = p.definition.attributes as Record<string, number | undefined>;
+  if (a.JOINTS_0 === undefined || a.WEIGHTS_0 === undefined)
+    throw new MargoError(
+      'unsupported',
+      `clothPerson: garment ${p.material.name ?? ''} has no JOINTS_0 and WEIGHTS_0; export it skinned`,
+    );
+  const ids = model.asset.accessor(a.JOINTS_0, 'VEC4'),
+    ws = model.asset.accessor(a.WEIGHTS_0, 'VEC4'),
+    map = p.part?.vertexMap,
+    count = p.vertices.length / PRIMITIVE_STRIDE,
+    positions = new Float32Array(3 * count),
+    joints = new Uint32Array(4 * count),
+    weights = new Float32Array(4 * count);
+  for (let k = 0; k < count; k++) {
+    const o = k * PRIMITIVE_STRIDE,
+      at = (map ? map[k]! : k) * 4;
+    positions[3 * k] = p.vertices[o]!;
+    positions[3 * k + 1] = p.vertices[o + 1]!;
+    positions[3 * k + 2] = p.vertices[o + 2]!;
+    for (let i = 0; i < 4; i++) {
+      joints[4 * k + i] = ids[at + i]!;
+      weights[4 * k + i] = ws[at + i]!;
+    }
+  }
+  return { positions, indices: Uint32Array.from(p.indices), joints, weights, bones };
+}
+
+/** A glTF node's local matrix, column-major, from its matrix or its translation, rotation and scale. */
+function localMatrix(node: GLTFNode): Float64Array {
+  if (node.matrix) return Float64Array.from(node.matrix);
+  const [x, y, z, w] = node.rotation ?? [0, 0, 0, 1],
+    [sx, sy, sz] = node.scale ?? [1, 1, 1],
+    [tx, ty, tz] = node.translation ?? [0, 0, 0];
+  return Float64Array.from([
+    (1 - 2 * (y * y + z * z)) * sx,
+    2 * (x * y + z * w) * sx,
+    2 * (x * z - y * w) * sx,
+    0,
+    2 * (x * y - z * w) * sy,
+    (1 - 2 * (x * x + z * z)) * sy,
+    2 * (y * z + x * w) * sy,
+    0,
+    2 * (x * z + y * w) * sz,
+    2 * (y * z - x * w) * sz,
+    (1 - 2 * (x * x + y * y)) * sz,
+    0,
+    tx,
+    ty,
+    tz,
+    1,
+  ]);
+}
+type GLTFNode = {
+  name?: string;
+  children?: number[];
+  matrix?: number[];
+  translation?: number[];
+  rotation?: number[];
+  scale?: number[];
+};
+/**
+ * The skin's space to the model's at rest: a bone's rest world matrix (its nodes' local transforms up to the scene) times
+ * its inverse bind. A skinned mesh is carried by its joints alone (glTF 2.0, 3.7.3.3), so its own node's transform (a
+ * Character Creator export's 0.01 armature scale over vertices already in metres) does not say where it is.
+ */
+function skinToModel(doc: { nodes: GLTFNode[] }, bones: readonly RiggedBone[]): Float64Array {
+  const node = doc.nodes.findIndex((n) => n.name === bones[0]!.name),
+    parent = new Map<number, number>();
+  doc.nodes.forEach((n, i) => n.children?.forEach((c) => parent.set(c, i)));
+  let world = Float64Array.from([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  for (
+    let at: number | undefined = node, guard = 0;
+    at !== undefined && at >= 0 && guard < 1024;
+    at = parent.get(at), guard++
+  ) {
+    const next = new Float64Array(16);
+    mul4(localMatrix(doc.nodes[at]!), 0, world, next, 0);
+    world = next;
+  }
+  const out = new Float64Array(16);
+  mul4(world, 0, invert4(bones[0]!.bind), out, 0);
+  return out;
+}
+
+/** The quaternion that turns +y onto (x, y, z). */
+function fromUp(x: number, y: number, z: number): [number, number, number, number] {
+  const l = Math.hypot(x, y, z) || 1;
+  x /= l;
+  y /= l;
+  z /= l;
+  if (y < -0.999999) return [1, 0, 0, 0];
+  // Half-way vector between +y and d: q = (up x d, 1 + up.d) normalised.
+  const qx = z,
+    qy = 0,
+    qz = -x,
+    qw = 1 + y,
+    n = Math.hypot(qx, qy, qz, qw);
+  return [qx / n, qy / n, qz / n, qw / n];
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// On a person.
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** Options of {@link clothPerson}. */
+export interface ClothPersonOptions extends GarmentClothOptions {
+  /**
+   * Which garments become cloth, by material name, with their settings. Default every skinned primitive whose material
+   * names a coat, jacket, cloak, skirt, dress, apron, cape or frieze (as `skirt`): what swings free. Garments not named
+   * (trousers, shirts, waistcoats) keep their skin, and with the body they size the leg capsules the cloth meets.
+   */
+  readonly garments?: readonly (Omit<GarmentSource, 'positions' | 'indices' | 'joints' | 'weights' | 'name'> & {
+    readonly material: string;
+  })[];
+  /** The physics world the cloth steps in. Default a world of its own, stepped by the person's frames. */
+  readonly physics?: Physics;
+  /** Seconds the cloth settles before the first frame. Default 1. */
+  readonly settle?: number;
+}
+
+/** A person from `addPerson` wearing cloth: {@link clothPerson}. */
+export interface ClothedPerson {
+  readonly cloth: GarmentCloth;
+  /** The meshes drawn in place of the garments' skinned meshes, one a garment. */
+  readonly models: readonly PBRModel[];
+  /** Steps the cloth on with the person's pose now, by `delta` seconds (the engine's frames do this). */
+  update(delta: number): void;
+  /** Starts the cloth hanging at rest in the person's pose now (at a cut or a seek). */
+  settle(seconds?: number): void;
+  /** Draws the garments' skinned meshes again and removes the cloth. */
+  dispose(): void;
+  [Symbol.dispose](): void;
+}
+
+const DEFAULT_CLOTHES = SKIRT_NAMES;
+const PRIMITIVE_STRIDE = 20;
+let clothSerial = 0;
+
+/**
+ * Wears a person's garments as cloth (see the module comment). `person` is what `addPerson` returned (its `model`), the
+ * cloth steps in the engine's frames after the person's animation, and each garment's skinned mesh is hidden and drawn as
+ * the cloth with its own material. Physics must be loaded (`await Physics.load()`).
+ * @example
+ * const person = await addPerson(engine, await loadGLTF(engine, 'man.glb'));
+ * const clothed = await clothPerson(engine, person.model);
+ * person.play('walk');
+ */
+export async function clothPerson(
+  engine: Engine | EngineKernel,
+  model: PBRModel,
+  options: ClothPersonOptions = {},
+): Promise<ClothedPerson> {
+  const kernel = engine as unknown as EngineKernel,
+    doc = model.asset.doc as unknown as {
+      nodes: (GLTFNode & { mesh?: number; skin?: number })[];
+      meshes?: { name?: string }[];
+      materials?: { name?: string }[];
+    },
+    picked = model.primitives.filter((p) => {
+      const name = (p.material as { name?: string } | undefined)?.name ?? '';
+      if (doc.nodes[p.nodeIndex]?.skin === undefined || p.topology) return false;
+      return options.garments
+        ? options.garments.some((g) => g.material === name)
+        : DEFAULT_CLOTHES.test(name) || UNDER_NAMES.test(name);
+    });
+  if (!picked.length)
+    throw new MargoError(
+      'unsupported',
+      'clothPerson found no skinned garment by material name (coat, trousers, skirt ...); pass garments: [{material}] naming them',
+    );
+  const { Physics: PhysicsClass } = await import('@margoengine/physics');
+  const physics = options.physics ?? new PhysicsClass(null),
+    soft = await SoftBodies.attach(physics);
+  const sources: GarmentSource[] = [],
+    bodies = picked.map((p) => {
+      const name = (p.material as { name?: string }).name!;
+      return { p, name, rig: garmentRig(model, p) };
+    });
+  // One skeleton: the first garment's (every garment of a Character Creator person shares the skin's joints by name).
+  const bones = bodies[0]!.rig.bones,
+    byName = new Map(bones.map((b, i) => [b.name, i]));
+  for (const { name, rig } of bodies) {
+    const remap = rig.bones.map((b) => byName.get(b.name) ?? -1);
+    if (remap.some((i) => i < 0))
+      throw new MargoError(
+        'unsupported',
+        `clothPerson: garment ${name} is skinned to bones the others lack; skin every garment to one skeleton`,
+      );
+    const settings = options.garments?.find((g) => g.material === name);
+    sources.push({
+      ...settings,
+      name,
+      positions: rig.positions,
+      indices: rig.indices,
+      joints: Uint32Array.from(rig.joints, (j) => remap[j]!),
+      weights: rig.weights,
+    });
+  }
+  // What lies under the cloth: every other skinned primitive (the body, trousers, boots), in the garments' space.
+  const under: number[] = [];
+  for (const p of model.primitives) {
+    if (picked.includes(p) || doc.nodes[p.nodeIndex]?.skin === undefined || p.topology) continue;
+    for (let k = 0; k < p.vertices.length; k += PRIMITIVE_STRIDE)
+      under.push(p.vertices[k]!, p.vertices[k + 1]!, p.vertices[k + 2]!);
+  }
+  const cloth = GarmentCloth.create(physics, soft, sources, bones, {
+    ...(under.length ? { under } : {}),
+    ...options,
+    toModel: skinToModel(doc, bones),
+  });
+  // Bone nodes by name, for the skin matrices each frame.
+  const nodeOf = bones.map((b) => model.nodes[doc.nodes.findIndex((n) => n.name === b.name)]);
+  const inverseBinds = bones.map((b) => invert4(b.bind)),
+    skin = new Float64Array(bones.length * 16),
+    store = (kernel as unknown as { store: { tick(culling?: boolean): void } }).store;
+  // A skin is carried by its bones' world matrices alone (glTF 2.0, 3.7.3.3): the skinned node's own transform is unused.
+  const skinNow = (): Float64Array => {
+    store.tick(false);
+    bones.forEach((_, i) => {
+      const node = nodeOf[i];
+      if (node) mul4(node.matrix, 0, inverseBinds[i]!, skin, 16 * i);
+      else skin.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], 16 * i);
+    });
+    return skin;
+  };
+  // Draw each garment as its own model with the garment's own material and textures.
+  const models: PBRModel[] = [],
+    drawn: number[] = [];
+  for (const [k, { p }] of bodies.entries()) {
+    // A garment that only rides its skin (trousers under a coat) is drawn by its skin.
+    if (cloth.garments[k]!.fit === 'skin') continue;
+    const { material, images } = await garmentMaterial(model, p.definition.material),
+      // The garment's vertex attributes (colour, texture coordinates) without its skin: the cloth places the vertices.
+      attributes = Object.fromEntries(
+        Object.keys(p.definition.attributes ?? { POSITION: 0 })
+          .filter((k) => !/^(JOINTS|WEIGHTS)_/.test(k))
+          .map((k) => [k, 0]),
+      ),
+      sheet = new PBRModel(
+        kernel,
+        new GLTFAsset(
+          {
+            asset: { version: '2.0' },
+            materials: [material],
+            ...(images.length
+              ? { textures: images.map((_, source) => ({ source })), images: images.map(() => ({})) }
+              : {}),
+            meshes: [{ primitives: [{ attributes, material: 0 }] }],
+            nodes: [{ mesh: 0 }],
+          } as unknown as ConstructorParameters<typeof GLTFAsset>[0],
+          [],
+        ),
+        images,
+        [[{ vertices: p.vertices.slice(), indices: p.indices.slice() }]],
+      );
+    kernel.use(sheet);
+    p.node.visible = false;
+    models.push(sheet);
+    drawn.push(k);
+  }
+  const held = models.map((m) => m.primitives[0]!.vertices.slice()),
+    spare = models.map((m) => m.primitives[0]!.vertices.slice());
+  const write = (): void => {
+    drawn.forEach((index, k) => {
+      const g = cloth.garments[index]!;
+      const next = spare[k]!,
+        pos = g.positions,
+        nor = g.normals;
+      for (let i = 0; i < pos.length / 3; i++) {
+        const o = i * PRIMITIVE_STRIDE;
+        next[o] = pos[3 * i]!;
+        next[o + 1] = pos[3 * i + 1]!;
+        next[o + 2] = pos[3 * i + 2]!;
+        next[o + 4] = nor[3 * i]!;
+        next[o + 5] = nor[3 * i + 1]!;
+        next[o + 6] = nor[3 * i + 2]!;
+        // Tangent kept at right angles to the new normal (Gram-Schmidt).
+        const tx = next[o + 8]!,
+          ty = next[o + 9]!,
+          tz = next[o + 10]!,
+          d = tx * nor[3 * i]! + ty * nor[3 * i + 1]! + tz * nor[3 * i + 2]!,
+          ux = tx - d * nor[3 * i]!,
+          uy = ty - d * nor[3 * i + 1]!,
+          uz = tz - d * nor[3 * i + 2]!,
+          l = Math.hypot(ux, uy, uz);
+        if (l > 1e-6) {
+          next[o + 8] = ux / l;
+          next[o + 9] = uy / l;
+          next[o + 10] = uz / l;
+        }
+      }
+      models[k]!.writeGeometry([{ vertices: next, indices: models[k]!.primitives[0]!.indices }], {
+        start: 0,
+        count: pos.length / 3,
+      });
+      spare[k] = held[k]!;
+      held[k] = next;
+    });
+  };
+  const ownWorld = !options.physics;
+  let disposed = false;
+  const clothed: ClothedPerson = {
+    cloth,
+    models,
+    update(delta: number) {
+      if (disposed) throw new MargoError('disposed', 'ClothedPerson is disposed; call clothPerson again');
+      if (!(delta >= 0 && Number.isFinite(delta)))
+        throw new RangeError('ClothedPerson.update delta must be 0 or more seconds');
+      // The pose this frame is where the skin is at the end of the steps due; a world of its own steps here, a shared one
+      // in its own plugin.
+      cloth.pose(skinNow());
+      if (ownWorld) physics.update(delta);
+      cloth.sync();
+      write();
+    },
+    settle(seconds = options.settle ?? 1) {
+      if (disposed) throw new MargoError('disposed', 'ClothedPerson is disposed; call clothPerson again');
+      cloth.settle(skinNow(), seconds);
+      write();
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      kernel.removePlugin?.(plugin.name);
+      for (const m of models) m.dispose();
+      for (const k of drawn) bodies[k]!.p.node.visible = true;
+      cloth.dispose();
+      if (ownWorld) physics.dispose();
+    },
+    [Symbol.dispose]() {
+      clothed.dispose();
+    },
+  };
+  const plugin: EnginePlugin = {
+    name: `humans-cloth:${clothSerial++}`,
+    late: true,
+    setup() {},
+    onPreUpdate(delta: number) {
+      if (!disposed) clothed.update(delta);
+    },
+  };
+  clothed.settle();
+  kernel.use(plugin);
+  return clothed;
+}

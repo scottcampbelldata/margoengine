@@ -64,6 +64,10 @@
     "./wardrobe": {
       "types": "./dist/wardrobe.d.ts",
       "import": "./dist/wardrobe.js"
+    },
+    "./cloth": {
+      "types": "./dist/cloth.d.ts",
+      "import": "./dist/cloth.js"
     }
   },
   "files": [
@@ -73,7 +77,8 @@
   ],
   "peerDependencies": {
     "@margoengine/core": "^1.0.0",
-    "@margoengine/gltf": "^1.0.0"
+    "@margoengine/gltf": "^1.0.0",
+    "@margoengine/physics": "^1.0.0"
   },
   "dependencies": {
     "@margoengine/animation": "^1.0.0",
@@ -84,5 +89,10 @@
   },
   "devDependencies": {
     "@margoengine/navmesh": "^1.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@margoengine/physics": {
+      "optional": true
+    }
   }
 }
