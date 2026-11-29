@@ -340,6 +340,13 @@ export interface FramebufferRecord {
   dead: boolean;
 }
 
+/** A wait on the GPU process this long (ms) shows a device slow enough to pace (CompatDevice.waited). */
+const PACE_SLOW_MS = 250;
+/** Short waits in a row that double a paced budget (CompatDevice.waited). */
+const PACE_SETTLE = 64;
+/** A pass budget this large is no pacing (CompatDevice.waited). */
+const PACE_MAX_BUDGET = 1 << 16;
+
 /** A GPUDevice on WebGL2. */
 export class CompatDevice extends EventTarget {
   label = '';
@@ -410,9 +417,56 @@ export class CompatDevice extends EventTarget {
     const known = this.statuses.get(signature);
     if (known !== undefined) return known;
     const gl = this.gl,
+      start = performance.now(),
       status = gl.checkFramebufferStatus(gl.DRAW_FRAMEBUFFER);
+    this.waited(performance.now() - start);
     if (status && !gl.isContextLost()) this.statuses.set(signature, status);
     return status;
+  }
+
+  /**
+   * @internal Render passes replayed since the last wait on the GPU process ({@link waited}), and how many may be
+   * replayed before the next one (Infinity until a wait was long). See {@link waited} and {@link pacePass}
+   * (KB-COMPAT-LOSTWHY1).
+   */
+  readonly pace = { passes: 0, budget: Infinity, short: 0 };
+
+  /**
+   * @internal Records a synchronous call that waited `ms` for the GPU process to run every command before it, after
+   * `pace.passes` render passes. WebKit loses the context when one synchronous WebGL call waits 15 s (measured: Safari
+   * 27.2's engine on Windows, `getQueryParameter` returning after 15,000 ms with the context lost, the voxel path tracer
+   * on the layer queuing about 25 s of GPU-process work in 0.5 s, single passes of up to 5.7 s). The layer's own
+   * status reads used to break that queue up by chance, until KB-COMPAT-FBSTATUS1 made them one per signature. A wait
+   * over PACE_SLOW_MS shows a device that slow, and passes cost from under a millisecond to seconds there, so no pass
+   * count measured on cheap passes bounds the next ones: the budget becomes one pass, a wait after every pass, so a
+   * synchronous call never waits behind more than one pass. PACE_SETTLE short waits in a row double the budget, back
+   * towards no pacing; one slow wait sets it to one pass again.
+   * A fast GPU never waits that long, so it never paces and keeps FBSTATUS1's reads.
+   */
+  waited(ms: number): void {
+    const p = this.pace;
+    if (ms > PACE_SLOW_MS) {
+      p.budget = 1;
+      p.short = 0;
+    } else if (p.budget < Infinity && ++p.short >= PACE_SETTLE) {
+      p.short = 0;
+      p.budget = p.budget >= PACE_MAX_BUDGET ? Infinity : p.budget * 2;
+    }
+    p.passes = 0;
+  }
+
+  /**
+   * @internal Called as each render pass begins: once the passes since the last wait reach the budget ({@link waited}),
+   * waits on the GPU process here (checkFramebufferStatus, which changes nothing), so the commands queued behind any
+   * synchronous call stay a short wait on a slow device (KB-COMPAT-LOSTWHY1).
+   */
+  pacePass(): void {
+    const p = this.pace;
+    if (++p.passes < p.budget) return;
+    const gl = this.gl,
+      start = performance.now();
+    gl.checkFramebufferStatus(gl.DRAW_FRAMEBUFFER);
+    this.waited(performance.now() - start);
   }
   /**
    * @internal Frames this device's canvases have shown (CompatCanvasContext.present). A cached framebuffer is attached

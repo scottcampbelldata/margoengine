@@ -2550,6 +2550,7 @@ export class Replayer {
       colors = this.colorSubs,
       standIns = pass.standIns;
     this.device.passes.run++;
+    this.device.pacePass();
     for (let i = 0; i < n; i++) {
       const c = cs[i];
       standIns[i] =
@@ -2832,9 +2833,14 @@ export class Replayer {
     set.hold(queries);
     dst.readbacks.push({
       forcible: false,
-      ready: () =>
-        set.destroyed ||
-        queries.every((q) => !q || gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE) || gl.isContextLost()),
+      ready: () => {
+        if (set.destroyed) return true;
+        // Each poll waits on the GPU process: how long tells the pacer how slow it is (CompatDevice.waited).
+        const start = performance.now(),
+          done = queries.every((q) => !q || gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE) || gl.isContextLost());
+        this.device.waited(performance.now() - start);
+        return done;
+      },
       apply: () => {
         const out = new BigUint64Array(count);
         queries.forEach((q, i) => {

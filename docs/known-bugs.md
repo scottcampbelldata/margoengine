@@ -4651,6 +4651,20 @@ checks the retained stations of a sheer hull and exact agreement of the native a
 - **Margo, 2026-11-29:** the tracer's error now names the loss ("lost its GPU device during the render (unknown: The
   WebGL2 context was lost)"), as the device's lost info gives it, so a matrix row says why without page logging.
   Regression: `packages/voxel-pathtracer/tests/tracer.test.js` ("a render whose device is lost names why").
+- **Regression fixed, 2026-11-29 (lane A):** the waits were timed in the WebKit page by wrapping every WebGL2 call.
+  Reading the status on every framebuffer again, with the cached answer still returned, passes: the read itself, not
+  its value, matters. With one read per signature only two calls waited long: a 476 ms status read, then a
+  `getQueryParameter` (the census query poll) that returned after 15,000 ms with the context lost, about 25 s of
+  draw-time compiles queued behind it in 0.5 s. A `gl.flush()` in place of the read still lost it: only a wait splits
+  the queue. The layer now paces itself (`CompatDevice.waited` and `pacePass`): every waiting call it makes (a status
+  read, a query poll, its own pacing read) is timed, one over 250 ms sets a budget of one render pass, so the layer
+  waits once as each pass begins and no wait holds more than one pass's compile (4.3, 3.0, 5.7, 3.8, 2.1 s measured),
+  and 64 short waits in a row double the budget back to no pacing. A fast device never waits 250 ms, so it never
+  paces and keeps FBSTATUS1's reads. The WebKit row passes 2 of 2 (from 10 of 10 lost). Pass counts measured on cheap
+  passes did not work (a budget of 9 passes, from 7 passes in 746 ms, waited 15 s), nor did doubling after every short
+  wait. Still open, below Margo: one compile alone past 15 s (12.7 s seen with 40 busy threads).
+  Regression: `packages/webgl2-compat/test/framebuffer-status.test.js` ("a slow wait makes the layer wait after every
+  pass, short waits stop it, a fast device never paces").
 
 ### Open (below Margo) 2026-11-27: on WebKit's Windows build the WebGL2 layer copies unpremultiplied ImageBitmaps wrong (KB-WEBKIT-BITMAPALPHA1, browser; webgl2-compat)
 

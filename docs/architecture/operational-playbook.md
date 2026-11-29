@@ -1365,6 +1365,15 @@ GPU (packages/compute/tests). Pinned by `packages/voxel-pathtracer/tests/compat-
 compile (5 to 7 s, untouched here), compile seconds on a quiet machine, and a rerun of the WebKit matrix
 row; no program is yet under the 1.4 s of the fastest staged program, so the 15 s WebKit wait is not shown cleared.
 
+Pacing on a slow device (2026-11-29): one status read per attachment signature (KB-COMPAT-FBSTATUS1) took away the
+reads that had split those compiles into separate waits, and the WebKit row lost the context 10 of 10 times (a census
+query poll waited 15,000 ms behind about 25 s of compiles). The layer now times every waiting call it makes
+(`CompatDevice.waited`): one over 250 ms makes it wait once as each render pass begins (`pacePass`, a status read), so
+no wait holds more than one pass; 64 short waits in a row double the pass budget back to no pacing. A fast device
+never waits that long and never paces. Evidence: the WebKit row 2 of 2 pass with waits of 0.6 to 5.7 s; the counts
+are pinned by `test/framebuffer-status.test.js`. Missing: one compile alone past 15 s on a loaded machine is still
+below Margo.
+
 ### Section 5 evidence: one call site per costly function in layer-compiled kernels (KB-COMPAT-FXCTIME1, 2026-11-18)
 
 fxc (ANGLE's Direct3D 11 back end) inlines every call and unrolls every loop it can count, so a kernel's compile cost

@@ -246,6 +246,13 @@ export class CompatDevice extends EventTarget {
     readonly loadSampler: WebGLSampler;
     readonly linking: Set<CompatRenderPipeline>;
     framebufferStatus(signature: string): number;
+    readonly pace: {
+        passes: number;
+        budget: number;
+        short: number;
+    };
+    waited(ms: number): void;
+    pacePass(): void;
     frame: number;
     readonly presents: {
         present(): void;

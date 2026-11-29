@@ -109,3 +109,33 @@ test('an incomplete signature is read once and still reported for every framebuf
   for (const m of s.errors) assert.match(m, /complete WebGL2 framebuffer \(status 0x8cd6\)/);
   s.device.destroy();
 });
+
+// KB-COMPAT-LOSTWHY1: with one status read per signature, the voxel path tracer on WebKit (Safari 27.2's engine on
+// Windows) queued about 25 s of GPU-process work behind one getQueryParameter, which returned after 15,000 ms with the
+// context lost: WebKit loses it when one synchronous call waits that long. A wait over 250 ms (CompatDevice.waited)
+// now makes the layer wait once after every render pass, until 64 short waits in a row start to relax it; a fast
+// device never paces.
+test('a slow wait makes the layer wait after every pass, short waits stop it, a fast device never paces', async () => {
+  const s = await stand(),
+    textures = Array.from({ length: 4 }, () => target(s, [8, 8])),
+    passes = () => clearAll(s, () => textures);
+  passes();
+  assert.equal(passes(), 0, 'a fast device reads no status once its signatures are known');
+  assert.equal(s.device.pace.budget, Infinity);
+  s.device.waited(300);
+  assert.equal(s.device.pace.budget, 1, 'a 300 ms wait paces every pass');
+  assert.equal(passes(), 4, 'one wait as each of the four passes begins');
+  // Those four waits were short (a stand-in answers at once), under the 64 in a row that relax it.
+  assert.equal(s.device.pace.budget, 1);
+  for (let i = 0; i < 59; i++) s.device.waited(0);
+  assert.equal(s.device.pace.budget, 1, '63 short waits in a row keep it');
+  s.device.waited(0);
+  assert.equal(s.device.pace.budget, 2, 'the 64th doubles it');
+  for (let i = 0; i < 64 * 16; i++) s.device.waited(0);
+  assert.equal(s.device.pace.budget, Infinity, 'short waits end the pacing');
+  assert.equal(passes(), 0);
+  s.device.waited(250);
+  assert.equal(s.device.pace.budget, Infinity, '250 ms is not slow');
+  assert.deepEqual(s.errors, []);
+  s.device.destroy();
+});
