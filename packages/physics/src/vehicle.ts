@@ -23,15 +23,20 @@ export interface WheelOptions {
   axle?: Vec3;
   /** Suspension length at rest in metres (default 0.3). */
   suspensionRestLength?: number;
-  /** Spring stiffness of the suspension (default 5.88; about 20 to 50 for a sports car). */
+  /**
+   * Spring stiffness of the suspension per kilogram of chassis, 1/s2, so the force is this times the compression times the
+   * chassis mass (default 5.88, Rapier's; about 20 to 50 for a sports car). The defaults of the suspension and grip are
+   * Rapier's ray cast vehicle's, so a scene from the three.js Rapier example drives the same; they are not fitted to a car.
+   */
   suspensionStiffness?: number;
-  /** Damping while the suspension compresses (default 0.83). */
+  /** Damping while the suspension compresses, per kilogram of chassis, 1/s (default 0.83). */
   suspensionCompression?: number;
-  /** Damping while the suspension extends (default 0.88). */
+  /** Damping while the suspension extends, per kilogram of chassis, 1/s (default 0.88). */
   suspensionRelaxation?: number;
   /** Longest suspension travel in metres (default 5). */
   maxSuspensionTravel?: number;
-  /** Strongest suspension force in newtons (default 6000). */
+  /** Strongest suspension force in newtons (default 6000, Rapier's: four such wheels hold 2,450 kg at rest, so raise it
+   * for a heavier chassis; `Vehicle.car` sets 6 g of its chassis's weight over its four wheels). */
   maxSuspensionForce?: number;
   /**
    * How the suspension finds the ground: `'ray'` (default) casts one ray from the mount, as Rapier's vehicle does; `'shape'` sweeps a
@@ -1061,6 +1066,9 @@ export class Vehicle implements PhysicsAttachment {
         r: V = [hit.point[0] - centreWorld[0], hit.point[1] - centreWorld[1], hit.point[2] - centreWorld[2]],
         cosine = -dot(normal, down),
         pv = meanVelocity(wheel, r);
+      // The ground pushes along its normal as hard as the spring pushes along the suspension: 1 / cos of the angle between
+      // them. Past cos 0.1 (84.3 degrees, a wall more than a road) that factor stays at 10 and the dampers read no speed, so a
+      // wheel against a wall cannot push without bound (docs/limits.md, "Arcade car and vehicle debug lines").
       let inverse = 10,
         relative = 0;
       if (cosine > 0.1) {

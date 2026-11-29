@@ -46,7 +46,7 @@ export interface MagicCurve {
   E: number;
 }
 
-/** Options of {@link pacejkaTyre}. Defaults are textbook dry-asphalt values for a passenger tyre. */
+/** Options of {@link pacejkaTyre}. Defaults are representative dry-asphalt values for a passenger tyre, not fitted to a measured tyre. */
 export interface PacejkaOptions {
   /** The longitudinal curve against the slip ratio (default B 12, C 1.9, D 1.1, E 0.9). `D` is the peak friction coefficient. */
   longitudinal?: Partial<MagicCurve>;
@@ -54,7 +54,7 @@ export interface PacejkaOptions {
   lateral?: Partial<MagicCurve>;
   /** The load the coefficients were fitted at, newtons (default 4000, a quarter of a 1,600 kg car). */
   nominalLoad?: number;
-  /** How much the peak friction falls as load rises: `D` scales by `1 - sensitivity (load / nominalLoad - 1)` (default 0.1; 0 for none). */
+  /** How much the peak friction falls as load rises: `D` scales by `1 - sensitivity (load / nominalLoad - 1)`, never below 0.2 (default 0.1; 0 for none). */
   loadSensitivity?: number;
   /**
    * Hold the two forces inside the friction ellipse of their peaks (default true): where together they ask for more than the tyre has,

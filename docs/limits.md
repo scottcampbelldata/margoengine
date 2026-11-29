@@ -11577,10 +11577,31 @@ modelled on another up axis takes `new Vehicle` with its own wheels. Its size co
 (spheres, capsules, cylinders and cones count by their bounding spheres); a chassis of hulls or meshes needs
 `halfExtents`. The springs rest at the designed sag, so the body rides at `0.8 r` (the dampers read the step's mean speed,
 KB-PHYS-VEHICLEREST1, fixed 2026-11-28). The tyre models
-and grip keep the `Vehicle` defaults: the full MF 6.x tyre is beyond parity (docs/physics-parity-bar.md, P5).
+and grip keep the `Vehicle` defaults (below).
 `debugRender()` allocates its two arrays on every call, reads the last step (the chassis pose and each wheel's cast),
 and colours a tyre-model wheel as sliding at a combined slip of 0.1, about where the default Magic Formula peaks,
 not at its own model's peak. Speed against the three.js example is measured in the quiet speed phase.
+
+What the `Vehicle` model holds by choice, not by measurement (stated 2026-11-29, DYN-04 point 8):
+
+- The suspension stiffness and dampers are per kilogram of chassis (1/s2 and 1/s; the force is the rate times the
+  compression or its speed times the chassis mass), and the suspension and grip defaults (stiffness 5.88, compression
+  0.83, relaxation 0.88, travel 5 m, force cap 6000 N, `frictionSlip` 10.5) are those of Rapier's ray cast vehicle, so a
+  scene ported from the three.js Rapier example drives the same (`next-vehicle.test.js`). They are not fitted to a car.
+  At 6000 N per wheel four wheels hold 2,450 kg at rest; a heavier chassis needs a higher `maxSuspensionForce`
+  (`Vehicle.car` sets 6 g of its chassis's weight over its four wheels).
+- The ground's push along its normal is the spring's push along the suspension times 1 / cos of the angle between them,
+  held at 10 past cos 0.1 (84.3 degrees), where the dampers also read no speed: a wheel ray that meets a wall pushes at
+  most ten times its spring force instead of without bound. Such a contact is not a tyre on a road.
+- `pacejkaTyre`'s defaults (longitudinal B 12, C 1.9, D 1.1, E 0.9; lateral B 9, C 1.3, D 1.0, E -0.8; nominal load
+  4000 N; load sensitivity 0.1) are representative dry-asphalt values for a passenger tyre, not fitted to a measured tyre
+  and not cited to one. Its peak friction falls linearly with load and is held at 0.2 of `D` past a load of
+  `nominalLoad (1 + 0.8 / loadSensitivity)` (36 kN with the defaults), far outside the load the curve was set for. The
+  tyre is the 1992 Magic Formula; MF 6.x (combined-slip weighting, camber, aligning moment, relaxation length, rolling
+  resistance) is approved as its high-fidelity tier and not yet built (docs/physics-parity-bar.md, P5).
+- Not yet: the vehicle tests check closed forms and bands, not measured braking, skidpad or suspension data; the
+  ground's reaction on what the wheels stand on is off by default (`groundReaction`); there is no suspension kinematics
+  (a wheel moves along one straight line, with no camber or toe gain) and no horse-drawn cart.
 
 ### Wheel contact and lane tracking (DYN-04)
 

@@ -245,6 +245,12 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
   `examples/test-pages/vehicle.html` (WebGPU and the WebGL2 compatibility layer), the debug view
   `vehicle.debugRender()`, and coded errors linking margoengine.com/errors#vehicles. Open: speed against the rival's
   demo (quiet speed phase) and KB-PHYS-TRACKEDERR1 (KB-PHYS-VEHICLEREST1 fixed 2026-11-28).
+- **Score (2026-11-29, Claude laptop, under the rules of 2026-11-28): not DONE, 2 of 8** (points 3 and 8). MF 6.x is
+  approved as the high-fidelity tier behind `tyre`, the 1992 formula staying the fast tier (main's ruling of
+  2026-11-29, replacing "beyond parity" above). Point 8 met 2026-11-29: docs/limits.md "Arcade car and vehicle debug
+  lines" states the per-kilogram suspension, Rapier's defaults, the steep-normal cap, the uncited tyre defaults and the
+  load-sensitivity floor. Open: 1 (MF 6.x), 2 (no measured data), 4 (`groundReaction` off by default), 5 (no extremes
+  sweep), 6 (no work counts), 7 (no placed events or targets on `Vehicle`).
 
 ### P6. SOFT-01 Cloth
 
