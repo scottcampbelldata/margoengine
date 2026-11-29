@@ -3456,6 +3456,30 @@ No test compares the rod with a measurement: a towed or current-loaded cable, a 
 7. **Coded errors.** `src/rod/index.ts` lines 137, 191, 194, 198, 212, 215, 222, 227, 400, 431, 456, 547 and 550, and `src/loads/segments.ts` lines 236 to 271, throw bare `RangeError` or `TypeError`. Use a coded `MargoError` that names the fix, as the rod's `state` errors already do.
 8. **Scale and film.** Record work counts for a long rod (the 4,096-link limit) and many rods (a kelp forest, a ship's rigging). Add direction inputs: a target shape or pose to blend toward, wind on rods in air (ATMO wind field), and a seeded sway.
 
+**LANDED 2026-11-29 (Claude), one line per item:**
+1. Framework: a rod in a `PhysicsWorld` is stepped by `RigidSolver` with its wake state in the world's snapshot,
+   d0291332c4 (KB-PHYS-RODSEEK1); `tests/coupling/rod.test.js` (seek equals a continuous run).
+2. Twist: Saint-Venant torsion and a coupled bend-twist ring, fcdee78edc; `tests/rod.test.js`.
+3. Wrapping and capstan friction: `WrappedRope` and the coupled `WrappedRopeSolver`, 6747f14680;
+   `tests/wrapped-rope.test.js` (the capstan Atwood machine to 1e-9), `tests/coupling/wrapped-rope.test.js`.
+4. Anchor chains: `MooringLine` (seabed Coulomb friction, tension only, clumps, snap and break), a0eecf76a9;
+   `tests/mooring.test.js` (Bergdahl et al. 2016's 33 m chain, all 30 cases, mean 2.7 %), `tests/coupling/loads-mooring.test.js`.
+5. Model breadth: rod plasticity with a set curl, 7b08f25f5f (`tests/rod.test.js`, the elastic-plastic section's law
+   within 1.5 %); extensible, shearable Cosserat rods, 50d89dddcd, with water and air loads through a strand load hook,
+   04168087da (`tests/cosserat-rod.test.js`); discrete elastic rods not built, by the lane manager's decision, 646cdcc0a4.
+6. Measured validation: Fu et al. 2025's towed pipe and sheared pipes, fda83898a6 and a56f44e7a0
+   (`tests/rod-viv.test.js`): uniform and gentle shear at or past the paper's CFD; strong and bidirectional shear short
+   of it, recorded in `docs/limits.md` with each case against the paper's best prediction (KB-PHYS-RODVIVSHEAR1, the
+   lane manager's call, 1572080f0d).
+7. Coded errors: 3c893193c2; every refusal of the rod, its loads, `rodPlasticity` and `CosseratRod` is a coded
+   `MargoError` naming the fix (`tests/rod.test.js`, `tests/cosserat-rod.test.js`).
+8. Scale and film: work counts, a target shape, wind in air and a seeded sway, 635716b745 (`tests/rod-film.test.js`).
+- Robustness fixed on the way: a taut or stretched pinned rod at 30 to 2,400 steps a second (4e4f299074, de3a5f7593,
+  KB-PHYS-RODSTRING1); the tree's springs keep their energy (bd71dcfe8b, KB-PHYS-RODENERGY1); large loads on light links
+  (3e63d70916, KB-PHYS-TREELOAD1); each with its regression test in `tests/rod.test.js`.
+- Not in this row: an example page for P7 (`docs/physics-parity-bar.md`), whose Part 2 bar also asks for one; the
+  three.js migration note is in the README.
+
 ## Pass 5, 2026-11-27 (`main` at 85c25e4af)
 
 VERIFIED 0, REOPENED 1. SEA-09 was set LANDED with each audit item given its commit and test. The checks were narrow: SEA-09's own tests and those of the solvers it couples to directly.

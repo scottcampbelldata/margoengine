@@ -603,6 +603,11 @@ console.log(tentacle.points().length, hose.held('end')); // 75 true
 hose.release('end'); // the hose is let go at the tank
 ```
 
+Coming from three.js: the `physics_ammo_rope` example makes a rope as an Ammo soft body from a start, an end and a
+segment count, anchors its ends to bodies and lets it collide with them. Here that is `new Rod(physics, {start, end,
+segments, attachStart: body, attachEnd: body})`; its links collide through the rigid solver, `rod.points()` is the
+polyline to draw as a line or a tube, and the rod's bending, twisting, stretching, water and wind come with it.
+
 For direction, a rod blends toward a shape you give it: `rod.setTarget(points, {frequency, damping})` pulls each link toward
 its place on `points` as a spring on its own mass (default 1 Hz, critically damped), with its bending, loads and contacts
 acting too, and `rod.setTarget(null)` lets go. `segmentAirLoads(wind)` loads a rod in the air (rigging, a kite line, a vine)
