@@ -357,6 +357,21 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Needed to close:** a path stops when an iterate fails to shrink its gap (a stall test, or a backtrack that runs out),
   and only the paths that moved are refreshed, with a work-count test under the kernel's `counts` feature and the KB2161
   chain tests held. It touches `joints.rs`, where KB-PHYS-SARRUSLOOP1 and KB-PHYS-SPINBIAS1 work is held (DYN-03 note).
+- **Progress (2026-11-29, parts one and two of three, lane P):** on web seed 1, 94 % of iterates are in stages that run to
+  the cap; of the path iterates that do not close, 54 % move no body at all (the solve gives the same nothing 24 times),
+  24 % end a line search that is spent and 22 % crawl. Now (1) a path whose iterate moved no body and gave no lock anything
+  is at the iteration's fixed point and takes no more iterates that stage (the next would read the same poses and solve the
+  same step, so no threshold is involved), and (2) after a step or a cut only the group that moved reads its rows and
+  factors again, and the loose groups once at the end of `project_locks` if anything moved, in place of a refresh of every
+  joint of the island after each iterate and each cut pass. Both give the same bits: the four replay tests pass on the old
+  fixture (only `kernelSource` changes), and in the planner's counting copy web seed 1 ends on the same state hash with
+  joints refreshed 21,083,964 to 13,446,635, iterates 805,426 to 574,699, path steps 1,498,005 to 773,942 and Newton
+  solves 1,561,225 to 837,162 (path cuts unchanged at 3,130,557; 39.8 s to 30.8 s on a loaded machine, a secondary note).
+  Regression: `packages/physics/kernel/tests/lock_stall.rs` (`--features counts`): a weld from a wall to a kinematic hub
+  driven away, 23,040 path steps in 960 stages before, 960 now, and a ball welded out of reach, 23,040 to 1,440;
+  `a_quiet_chain_is_not_read_again_at_another_path_s_iterates`, 4,740,360 joints read again before against 624,405 now
+  (592,545 for the open path alone, 30,420 for the chain alone). Left: part three, a path whose eight-halving line search
+  is spent.
 
 ### Corrected 2026-11-29: a contact filter that accepts every pair does not change the simulation; only the world's hash moves (KB-PHYS-FILTERPATH1, DYN-01, physics kernel)
 

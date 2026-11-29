@@ -1482,9 +1482,19 @@ impl World {
                 unsafe { *self.pull(row) = self.v(JOINT_IMPULSE_0, row) };
             }
         }
+        self.refresh_paths(from, solving, h, fresh);
+    }
+
+    /// `refresh_joints` for the whole paths from list place `first` to before `end`. A path's rows and factors read its own
+    /// bodies' poses, and `taut_d` the other bodies of its own bodies' locks, never what another path's refresh wrote, so
+    /// reading again only the paths whose bodies moved gives the bits a refresh of every joint gives (KB-PHYS-LOCKSTALL1).
+    fn refresh_paths(&mut self, first: usize, end: usize, h: f32, fresh: bool) {
+        let solving = self.window.joints.1;
+        #[cfg(feature = "counts")]
+        LOCK_STEPS[2].fetch_add((end - first) as u64, core::sync::atomic::Ordering::Relaxed);
         let mut handed = Handed { pivots: [[0.0; 6]; 6], taken: 0, carry: [[0.0; 6]; 6], carried: 0 };
         let mut tolerance = DEPENDENT;
-        for i in from..solving {
+        for i in first..end {
             if self.uu(SOLVE_VIA, i) == NONE {
                 // Higham 1990's stop (4.3) at n u, n the order of the path's matrix.
                 let mut rows = lock_rows(self.uu(JOINT_FLAGS, self.uu(SOLVE_JOINTS, i) as usize)).0;
@@ -2394,11 +2404,14 @@ impl World {
 /// The most Gauss-Newton iterations of the projection, and the gap that ends it sooner: a lock closed to this, in metres along
 /// a sliding lock or radians about a turning one.
 const LOCK_ITERATIONS: usize = 24;
-/// Work counts for the lock projection, native only (feature `counts`): iterates that stepped a path [0], each followed by a
-/// `refresh_joints` of the window, and the paths they stepped [1]. The Wasm build has no such feature, so its code is untouched.
+/// Work counts for the lock projection, native only (feature `counts`): iterates that stepped a path [0], the paths they
+/// stepped [1], and the joints whose rows and factors were read again (`refresh_paths`) [2]. The Wasm build has no such
+/// feature, so its code is untouched.
 #[cfg(feature = "counts")]
-pub static LOCK_STEPS: [core::sync::atomic::AtomicU64; 2] = [core::sync::atomic::AtomicU64::new(0), core::sync::atomic::AtomicU64::new(0)];
+pub static LOCK_STEPS: [core::sync::atomic::AtomicU64; 3] = [const { core::sync::atomic::AtomicU64::new(0) }; 3];
 const LOCK_CLOSED: f32 = 1e-6;
+/// LockStep `stepped` of a path at the projection's fixed point for the rest of its stage (`project_to`).
+const LOCK_STALLED: u32 = 2;
 /// What the projection's shift over h adds to the speeds: 1 for SHAKE, 2 for the midpoint rule.
 const LOCK_SPEED_SHARE: f32 = 2.0;
 /// A joint's rows and its bodies' poses at the start of a substep, and the discrete gradient
@@ -2911,16 +2924,35 @@ impl World {
                 self.set_s(JOINT_BEGAN_0 + k, row, view.at[k] - opened);
             }
         }
-        self.project_to(h, JOINT_BEGAN_0, true);
-        self.project_to(h, JOINT_LEAVE_0, false);
+        let moved = self.project_to(h, JOINT_BEGAN_0, true) | self.project_to(h, JOINT_LEAVE_0, false);
+        if moved {
+            // Each exact path read its rows again at every move of its own. The loose paths, which the projection does not
+            // step, read the pose it ended on, as a refresh of every joint after each iterate gave them before.
+            let mut first = from;
+            while first < solving {
+                let last = self.group_last(first, solving);
+                if self.uu(SOLVE_EXACT, first) == 0 {
+                    self.refresh_paths(first, last + 1, h, false);
+                }
+                first = last + 1;
+            }
+        }
     }
 
     /// One stage of `project_locks`: closes each lock to the gap in column `to`, and counts the shift as the locks' (`counted`).
-    fn project_to(&mut self, h: f32, to: usize, counted: bool) {
+    /// True when it moved a body.
+    fn project_to(&mut self, h: f32, to: usize, counted: bool) -> bool {
         // Each path decides from its own gaps whether it takes the iteration, so a step solved island by island moves the same
         // bits as one solved phase by phase.
+        let (from, solving) = self.window.joints;
+        let mut moved = false;
+        let mut first = from;
+        while first < solving {
+            let last = self.group_last(first, solving);
+            unsafe { (*self.lock_step(self.uu(SOLVE_JOINTS, first) as usize)).stepped = 0 };
+            first = last + 1;
+        }
         for _ in 0..LOCK_ITERATIONS {
-            let (from, solving) = self.window.joints;
             let mut open = false;
             let mut first = from;
             // Each path's step and the gap it stood at, for a backtracking line search on the gap, in its joints' LockStep.
@@ -2937,12 +2969,14 @@ impl World {
                 // wider than with no projection at all (0.92 mm and 0.98 mm against 0.65 mm in 20 steps), as the midpoint move
                 // taken from its bodies came back only in part. Exact and loose locks never share a body that moves: one that
                 // holds three locking joints or more is a branch and makes every path at it loose (`walk_path`).
-                if self.uu(SOLVE_EXACT, first) == 0 || !(self.widest_lock(first, last, to) > LOCK_CLOSED) {
-                    unsafe { (*self.lock_step(lead)).stepped = 0 };
+                let stalled = unsafe { (*self.lock_step(lead)).stepped } == LOCK_STALLED;
+                if stalled || self.uu(SOLVE_EXACT, first) == 0 || !(self.widest_lock(first, last, to) > LOCK_CLOSED) {
+                    if !stalled {
+                        unsafe { (*self.lock_step(lead)).stepped = 0 };
+                    }
                     first = last + 1;
                     continue;
                 }
-                open = true;
                 #[cfg(feature = "counts")]
                 LOCK_STEPS[1].fetch_add(1, core::sync::atomic::Ordering::Relaxed);
                 // RIGHT = K^-1 (-(gap - leave) / h): the speed whose move over the substep, h M^-1 J^T p, closes each lock to
@@ -2964,6 +2998,7 @@ impl World {
                 self.newton_right(first, last, 1.0 / h, to, counted);
                 let by = h * self.push_share(first, last, asked, h);
                 let before = self.widest_lock(first, last, to);
+                let mut gave = false;
                 for i in first..=last {
                     let row = self.uu(SOLVE_JOINTS, i) as usize;
                     let (m, axes) = lock_rows(self.uu(JOINT_FLAGS, row));
@@ -2973,6 +3008,7 @@ impl World {
                         for r in 0..m {
                             let p = unsafe { *doubles.add(RIGHT + r) } as f32 * by;
                             given[axes[r]] = p;
+                            gave |= p != 0.0;
                             self.set_s(JOINT_LOCK_P_0 + axes[r], row, self.s(JOINT_LOCK_P_0 + axes[r], row) + p);
                         }
                     }
@@ -2984,20 +3020,38 @@ impl World {
                         (*step).given = given;
                     }
                 }
-                self.move_path(first, last, 1.0, counted);
+                let nudged = self.move_path(first, last, 1.0, counted);
+                if !nudged && !gave {
+                    // The iteration's fixed point: the solve dropped every row, so no body moved and no lock was given
+                    // anything. Each later iterate of the stage would read the same rows and gaps and solve the same step to
+                    // the same nothing, bit for bit, so the path takes no more of them (KB-PHYS-LOCKSTALL1). No threshold: a
+                    // path that moved a body by any bit iterates as before.
+                    unsafe {
+                        let step = self.lock_step(lead);
+                        (*step).before = before;
+                        (*step).stepped = LOCK_STALLED;
+                    }
+                    first = last + 1;
+                    continue;
+                }
+                open = true;
+                moved |= nudged;
                 unsafe {
                     let step = self.lock_step(lead);
                     (*step).before = before;
                     (*step).stepped = 1;
                 }
+                if nudged {
+                    // Only this path's rows read the poses it moved (`refresh_paths`).
+                    self.refresh_paths(first, last + 1, h, false);
+                }
                 first = last + 1;
             }
             if !open {
-                return;
+                break;
             }
             #[cfg(feature = "counts")]
             LOCK_STEPS[0].fetch_add(1, core::sync::atomic::Ordering::Relaxed);
-            self.refresh_joints(h, false);
             // A path whose step widened its gap takes half the step back, up to eight times (Armijo backtracking
             // on the gap, Nocedal and Wright 2006, ch. 3 and 10).
             for _ in 0..8 {
@@ -3008,7 +3062,7 @@ impl World {
                     let (path, next) = ((first, last), last + 1);
                     first = next;
                     let lead = unsafe { *self.lock_step(self.uu(SOLVE_JOINTS, path.0) as usize) };
-                    if lead.stepped == 0 || !(self.widest_lock(path.0, path.1, to) > lead.before + LOCK_CLOSED) {
+                    if lead.stepped != 1 || !(self.widest_lock(path.0, path.1, to) > lead.before + LOCK_CLOSED) {
                         continue;
                     }
                     cut = true;
@@ -3032,13 +3086,24 @@ impl World {
                     }
                     // The halved moves, taken back: each body by the half of its own sum.
                     self.move_path(path.0, path.1, -1.0, counted);
+                    self.refresh_paths(path.0, path.1 + 1, h, false);
                 }
                 if !cut {
                     break;
                 }
-                self.refresh_joints(h, false);
             }
         }
+        // A path at its fixed point keeps the step it took, as a path that stepped does.
+        let mut first = from;
+        while first < solving {
+            let last = self.group_last(first, solving);
+            let step = self.lock_step(self.uu(SOLVE_JOINTS, first) as usize);
+            if unsafe { (*step).stepped } == LOCK_STALLED {
+                unsafe { (*step).stepped = 1 };
+            }
+            first = last + 1;
+        }
+        moved
     }
 
     /// Moves each body of the path from `first` to `last` once, by `sign` times the sum of its joints' moves (LockStep `moves`):
@@ -3049,7 +3114,9 @@ impl World {
     /// the chain flew apart; a chain of 100 hinged links turned 11 rad an iterate and spun at 291 rad/s by its sixth step
     /// (`a_long_hinge_chain_holds_its_joints`). The sum is the Gauss-Newton step as its linear model gives it (Nocedal and Wright
     /// 2006, ch. 10), and one rotation about one axis is undone by its opposite, so the line search's cut takes back what it gave.
-    fn move_path(&mut self, first: usize, last: usize, sign: f64, counted: bool) {
+    /// True when it moved a body.
+    fn move_path(&mut self, first: usize, last: usize, sign: f64, counted: bool) -> bool {
+        let mut moved = false;
         let ends = |w: &World, row: usize| [w.uu(JOINT_A, row) as usize, w.uu(JOINT_B, row) as usize];
         for i in first..=last {
             let row = self.uu(SOLVE_JOINTS, i) as usize;
@@ -3085,8 +3152,10 @@ impl World {
                     self.set_u(LOCK_SUM_0 + k, body, 0);
                 }
                 self.nudge(body, v3(parts[0], parts[1], parts[2]), v3(parts[3], parts[4], parts[5]), counted);
+                moved = true;
             }
         }
+        moved
     }
 
     /// Part `k` of a body's summed move (`move_path`).
