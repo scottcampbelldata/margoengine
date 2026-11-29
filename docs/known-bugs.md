@@ -19223,6 +19223,9 @@ voxel path tracer is excluded on this hardware (hardware check).
   `test:python:browser`, `test:gallery:browser`, `test:orrery`, `test:cabin-hearth`, `test:storm-light`, `test:shot`.
 - **Needed to close:** those 12 steps (split further, or a cooler Linux machine), the voxel path tracer on a Linux
   machine whose profile allows it, and the Linux-only failure traced.
+- **2026-11-29 (KB2143, lane D):** hardware-blocked. The fleet's only Linux GPU is still the fanless Ubuntu N100,
+  the machine whose heat stops left these steps; no cooler Linux machine with a GPU is free. WSL on the workstation
+  is not a substitute: its GPU goes through Mesa's D3D12 layer onto the Windows driver, not a Linux driver.
 
 ### Fixed: steering could turn without a mass, drag or curvature constraint (PA-83, LIFE-04)
 
@@ -23222,6 +23225,11 @@ Audio follow-up (sweep L6, 2026-11-11, still open): not reproduced; the whole su
 ### Batch 273 Firefox scope and concurrent landing blockers
 
 **Status:** open, deferred (Scott: ignore for now): physical-device certification still open (hardware check).
+
+KB5076 (2026-11-29, lane D): certified on Playwright Firefox only for now. A serial full-package run
+(`MARGO_BROWSER=firefox node scripts/gpu-package-tests.mjs --serial`, Playwright Firefox 157, which gets a WebGPU
+adapter on the workstation) is recorded here when it ends. Native Firefox 159 waits on Scott's yes to install it;
+physical devices stay a hardware check.
 
 **Checked 2026-11-28 on main 31585d1f5a.** Only certification is open; the rest of this entry is history.
 
