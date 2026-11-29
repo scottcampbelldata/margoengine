@@ -12,8 +12,8 @@
 // Every part is a function of the film time: `seek(t)` shows the same frame from any order, the mud included, and each
 // engine frame moves the film on by its delta.
 // History (channel-films Docs/fauld-reference-bible.md): about 3,700 tonnes of bombs went up in two explosions seconds
-// apart; the column rose about 3 km and was seen 30 km away; the reservoir above Ford's plaster works burst and about
-// 450,000 m^3 of mud and water swept down onto the works.
+// apart; the column rose about 3 km and was seen 30 km away; the reservoir above Ford's plaster works burst and its water,
+// about six million gallons, swept down onto the works with the blast's debris (./fauld-mud.ts gives the sources).
 import type { EngineKernel, Vec3 } from '@margoengine/core';
 import { engineRuntime } from '@margoengine/core/extension';
 import { BlastCloud, type BlastSource } from '@margoengine/weather/eruption';
@@ -91,7 +91,7 @@ export const FAULD_BLASTS = Object.freeze([
   { at: 0, at_: [-40, 10] as const, tnt: 2.2e6, speed: 120 },
   { at: 1.6, at_: [55, -15] as const, tnt: 1.8e6, speed: 110 },
 ]);
-/** Film second the reservoir's bank goes and the mud starts down the slope. */
+/** Film second a mud without the blast has its bank cut (`fauldMud`'s `at`); the scene's own bank is broken by the blast. */
 export const FAULD_MUD_AT = 20;
 /** Film second the incendiary dump on the surface catches. */
 export const FAULD_FIRE_AT = 3;
@@ -224,7 +224,8 @@ export async function attach(engine: EngineKernel, settings: FauldBlastSettings 
         grid: MUD,
         outlet: [rx, rz - 40],
         toward: FAULD_PLACES.works,
-        at: FAULD_MUD_AT,
+        blasts: FAULD_BLASTS,
+        pond: [rx, rz],
       });
       const n = MUD.cells,
         heights = new Float32Array(n * n);

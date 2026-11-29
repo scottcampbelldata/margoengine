@@ -45,3 +45,51 @@ test('the mud at a film second is the same reached in any order', async () => {
   assert.equal(b.world.hash(), straight);
   assert.equal(b.time, 60);
 });
+
+/** The pond on the slope, 58 m a side, and the store's releases as one 4,000 t charge `gap` m from its nearest bank. */
+const blasted = (gap) =>
+  fauldMud({
+    height,
+    grid: { cells: 40, origin: [-50, -500], size: [400, 400] },
+    outlet: [150, -190],
+    toward: [150, -480],
+    blasts: [
+      { at: 0, at_: [150 - 15, -121 + gap], tnt: 2.2e6 },
+      { at: 1.6, at_: [150 + 18, -121 + gap], tnt: 1.8e6 },
+    ],
+    pond: [150, -150],
+  });
+
+test("the store's blast cracks the pond's nearest bank inside the crater's plastic zone, and it pipes and breaches", async () => {
+  const mud = await blasted(250);
+  mud.seek(1);
+  // The releases' energy-weighted centre is straight across from the bank's middle, 250 m off.
+  const radius = mud.crater.crater(0).radius,
+    gap = 250;
+  assert.ok(gap < 2.5 * radius && gap > 1.5 * radius, `bank ${gap} m from the charge, crater radius ${radius} m`);
+  assert.equal(mud.breach.read().phase, 'piping', 'cracked, it pipes from the shock on');
+  mud.seek(1200);
+  const s = mud.breach.read();
+  assert.equal(s.phase, 'open', 'the pipe roof falls in and the breach opens');
+  assert.ok(s.outflowVolume > 0.8 * FAULD_RESERVOIR.volume, `the pond let out ${s.outflowVolume} m^3`);
+  assert.ok(mud.flow.inflowBudget.volume > 0, 'its water is mud on the slope');
+});
+
+test("beyond the crater's plastic zone the bank stands", async () => {
+  const mud = await blasted(400);
+  mud.seek(1);
+  assert.ok(400 > 2.5 * mud.crater.crater(0).radius);
+  mud.seek(120);
+  assert.equal(mud.breach.read().phase, 'intact');
+});
+
+test('the blasted mud at a film second is the same reached in any order', async () => {
+  const a = await blasted(250),
+    b = await blasted(250);
+  a.seek(60);
+  const straight = a.world.hash();
+  b.seek(90);
+  b.seek(30);
+  b.seek(60);
+  assert.equal(b.world.hash(), straight);
+});

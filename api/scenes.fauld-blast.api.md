@@ -10,6 +10,7 @@ import { EngineKernel, Mesh, Vec3 } from "@margoengine/core";
 import { DOF } from "@margoengine/dof";
 import { Model } from "@margoengine/gltf";
 import { DamBreach } from "@margoengine/physics/breach";
+import { CraterSolver } from "@margoengine/physics/crater";
 import { GranularFlowSolver } from "@margoengine/physics/granular-flow";
 import { PhysicsWorld } from "@margoengine/physics/world";
 import { Shadows } from "@margoengine/shadows";
@@ -67,14 +68,16 @@ export const FAULD_PLACES: Readonly<{
     hanbury: readonly [-1225, -175];
     church: readonly [-1190, -190];
     inn: readonly [-1120, -120];
-    works: readonly [120, -780];
-    reservoir: readonly [210, -430];
+    works: readonly [43, -582];
+    reservoir: readonly [-61, -278];
     dove: readonly [-300, -2600];
     tutbury: readonly [3100, -1300];
 }>;
 
 export const FAULD_RESERVOIR: Readonly<{
-    volume: 450000;
+    volume: 27300;
+    exponent: 1;
+    length: 58;
     bank: 8;
     cut: {
         bottom: number;
@@ -115,7 +118,7 @@ export const FAULD_SLOTS: Readonly<{
         eras: string[];
     };
     kilnWorks: {
-        at: readonly [120, -780];
+        at: readonly [43, -582];
         turn: number;
         model: string;
         eras: string[];
@@ -187,6 +190,7 @@ export interface FauldMudFlow {
     readonly world: PhysicsWorld;
     readonly breach: DamBreach;
     readonly flow: GranularFlowSolver;
+    readonly crater: CraterSolver | undefined;
     readonly time: number;
     seek(t: number): void;
     readonly surface: FauldMudSurface;
@@ -231,15 +235,23 @@ export function fauldDig(releases: readonly {
     readonly tnt: number;
 }[], gravity?: number): Promise<FauldDig>;
 
-export function fauldMud({ height, grid, outlet, toward, at }: {
+export function fauldMud({ height, grid, outlet, toward, at, blasts, pond }: {
     readonly height: (x: number, z: number) => number;
     readonly grid: FauldMudGrid;
     readonly outlet: readonly [number, number];
     readonly toward: readonly [number, number];
-    readonly at: number;
+    readonly at?: number;
+    readonly blasts?: readonly FauldMudBlast[];
+    readonly pond?: readonly [number, number];
 }): Promise<FauldMudFlow>;
 
 // Not exported from this entry, but used by the exports above:
+
+interface FauldMudBlast {
+    readonly at: number;
+    readonly at_: readonly [number, number];
+    readonly tnt: number;
+}
 
 interface FauldWorld extends Disposable {
     readonly era: FauldEra;

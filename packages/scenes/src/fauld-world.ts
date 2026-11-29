@@ -53,8 +53,11 @@ export const FAULD_PLACES = Object.freeze({
   hanbury: [-1225, -175] as const,
   church: [-1190, -190] as const,
   inn: [-1120, -120] as const,
-  works: [120, -780] as const,
-  reservoir: [210, -430] as const,
+  // Ford's plaster works and the reservoir above them, from the OS six-inch map (c.1888-1913 survey, georeferenced by the
+  // National Library of Scotland), against the crater's centre measured on the post-war 1:10,560 map (E418277 N327762):
+  // the works' main block about E418320 N328344, 582 m north; the reservoir's centre about E418216 N328040, 284 m NNW.
+  works: [43, -582] as const,
+  reservoir: [-61, -278] as const,
   dove: [-300, -2600] as const,
   tutbury: [3100, -1300] as const,
 });

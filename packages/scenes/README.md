@@ -365,8 +365,8 @@ apart (`FAULD_BLASTS`, 4,000 t of TNT equivalent split 55 / 45) rise as one merg
 `Clouds`); earth clods and gypsum blocks fly and land with dust (`Debris` of `@margoengine/vfx/debris`); the incendiary
 dump catches at `FAULD_FIRE_AT` (`Fire` of `@margoengine/vfx/fire`); the ground heaves and the crater opens in the
 terrain's own heightmap (`GroundChange` of `@margoengine/terrain/ground-change`, `scene.crater`), sized by the crater
-physics (`fauldDig`, below); and with `mud: true` the burst reservoir's mud
-pours down to the works from `FAULD_MUD_AT`. The mud is physics on the film clock (`fauldMud`, below). Every part is a
+physics (`fauldDig`, below); and with `mud: true` the store's blast cracks the reservoir's bank and its mud
+pours down to the works. The mud is physics on the film clock (`fauldMud`, below). Every part is a
 function of the film time, so `seek(t)` shows the same frame in any order, the mud included, and each engine frame moves
 the film on by its delta unless `clock: false`. It takes the countryside's settings (the `sky` default is `overcast`) plus:
 
@@ -395,12 +395,13 @@ console.log(typeof show, FAULD_BLASTS.length, FAULD_CLOUD_DECK.bottom); // funct
 
 The mud (`scene.mud`, or `fauldMud({height, grid, outlet, toward, at})` alone) is one `PhysicsWorld` at 60 Hz:
 
-- **The reservoir:** a `DamBreach` of `@margoengine/physics/breach` (HYDRO-05), holding `FAULD_RESERVOIR.volume` (450,000 m^3) behind an 8 m bank. The blast cuts the bank at `at` and the breach widens over 40 s.
+- **The reservoir:** a `DamBreach` of `@margoengine/physics/breach` (HYDRO-05), holding `FAULD_RESERVOIR.volume` (27,300 m^3, the six million gallons the local histories give) in the 58 by 58 m pond the OS six-inch map shows 280 m NNW of the crater's centre, behind an 8 m ring bank.
+- **The blast:** with `blasts` (the scene passes `FAULD_BLASTS`) and the pond's centre `pond`, the releases go off as one buried charge of their summed TNT (`ExplosionSolver`, FIRE-05) at their energy-weighted centre, `CraterSolver` (EARTH-06) digs its crater, and the side of the ring nearest it fails by that crater's zones: in the scene it stands 250 m from the charge, 2.1 crater radii (EARTH-06's 117 m), inside the 2.5-radius plastic zone (Glasstone and Dolan 1977), so it cracks at the blast, pipes, and breaches by Froehlich's 2008 law. On flat ground the pond lets out 23,100 m^3 in ten minutes, peaking at 176 m^3/s 3.5 minutes after the blast. EARTH-06's crater is 117 m in radius where Waltham (2001) measured just over 250 m across; once it matches the measured crater the bank sits nearer 1.9 radii. Without `blasts`, the bank is cut at film second `at` and the breach widens over 40 s (the standalone example below). The 450,000 m^3 some accounts give (After the Battle, 1977, quoted by Wikipedia) is not used: it is unverified, and in the mapped pond it would stand more than 100 m deep.
 - **The mud:** its outflow and the torn bank run down the slope as a `GranularFlowSolver` of `@margoengine/physics/granular-flow` (EARTH-02). The flow takes the breach's mud through an inflow and picks up the loose soil it runs over (`FAULD_MUD`).
 - **Scrubbing:** snapshots every ten film seconds let `seek` go back as well as on.
 - **Drawing:** `ShallowWaterSurface` of `@margoengine/water/shallow-surface` draws it on Water from `mud.surface` and `mud.sediment`.
 
-Measured on a test slope (`test/fauld-mud.test.js`), the reservoir lets out more than 80 percent of its water within 400 s, every cubic metre of it on the slope as mud, and the mud at a film second is the same reached in any order. The bank's height, the cut and the mud's friction are model choices fitted to the historical account.
+Measured on a test slope (`test/fauld-mud.test.js`), a blast 2.1 crater radii from the bank cracks it and the pond lets out more than 80 percent of its water, one beyond 2.5 radii leaves it standing, and a cut reservoir lets out more than 80 percent of its water within 400 s, every cubic metre of it on the slope as mud, and the mud at a film second is the same reached in any order. The bank's height, the cut and the mud's friction are model choices; no source gives the bank's height or how the dam failed (Waltham 2001: it "failed").
 
 ```ts
 import { fauldMud, FAULD_RESERVOIR } from 'margoengine/scenes/fauld-blast';
@@ -414,7 +415,7 @@ const mud = await fauldMud({
 });
 mud.seek(120);
 mud.seek(60); // back a minute: the same mud as a straight run to 60 s
-console.log(mud.breach.read().phase, FAULD_RESERVOIR.volume); // open 450000
+console.log(mud.breach.read().phase, FAULD_RESERVOIR.volume); // open 27300
 ```
 
 The crater (`scene.dig`, or `fauldDig(releases)` alone) is the releases as one charge of their summed TNT at their

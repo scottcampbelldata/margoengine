@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22302595,
+  "total": 22303445,
   "history": [
     {
       "date": "2026-10-24",
@@ -16488,6 +16488,12 @@
       "commit": "HEAD",
       "reason": "FIRE-04 negative phase as a cubic of the charted depth and impulse, side-on and reflected",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "HEAD",
+      "reason": "@margoengine/scenes/fauld-blast 11,515 to 12,365 B gzip budget (measured 12,004): the reservoir's bank broken by the store's blast in physics (the releases as one FIRE-05 charge, EARTH-06's crater and the pond's ring bank for HYDRO-05) in place of a film-time cut, and the reservoir and works moved to their places on the OS six-inch map with the sourced volume. The physics entries load by import() with the mud, so the entry pulls in none of them.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17702,7 +17708,7 @@
     "@margoengine/scene/tags": 2932,
     "@margoengine/scenes": 4642,
     "@margoengine/scenes/dune-coast": 7618,
-    "@margoengine/scenes/fauld-blast": 11515,
+    "@margoengine/scenes/fauld-blast": 12365,
     "@margoengine/scenes/fauld-countryside": 8841,
     "@margoengine/scenes/fauld-crater": 8804,
     "@margoengine/scenes/fauld-tunnels": 13903,

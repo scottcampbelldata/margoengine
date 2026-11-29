@@ -33,8 +33,8 @@ export const FAULD_PLACES: Readonly<{
     hanbury: readonly [-1225, -175];
     church: readonly [-1190, -190];
     inn: readonly [-1120, -120];
-    works: readonly [120, -780];
-    reservoir: readonly [210, -430];
+    works: readonly [43, -582];
+    reservoir: readonly [-61, -278];
     dove: readonly [-300, -2600];
     tutbury: readonly [3100, -1300];
 }>;
@@ -69,7 +69,7 @@ export const FAULD_SLOTS: Readonly<{
         eras: string[];
     };
     kilnWorks: {
-        at: readonly [120, -780];
+        at: readonly [43, -582];
         turn: number;
         model: string;
         eras: string[];
