@@ -1925,6 +1925,26 @@ both registry mirrors and the snapshot fingerprint.
   which holds the KB-PHYS-SARRUSLOOP1, KB-PHYS-SPINBIAS1 and KB-PHYS-LOCKSTALL1 work, so this waits for DYN-03.
 - **First step when that lands:** trace the joint's gap across the pieces of the centre-joint scene at 8 substeps.
 
+### Fixed 2026-11-29: a tree's first walk of a step could pass the tree by on the stamp its own last walk left (KB-PHYS-MBSTAMP1, physics kernel, multibody)
+
+- **Repro:** `kernel/tests/island_major.rs` `a_tree_s_walks_are_never_skipped_by_a_stamp_left_from_the_step_before`: a free
+  tree of two boxes on a ball joint (its root dynamic), its island asking one extra substep at 1 world substep, drag put on its
+  link between steps. After 2 steps its link differs bit for bit from the same tree beside a lone free box far off, whose own
+  island shifts the stamps and changes no physics of the tree.
+- **Cause:** each substep walks a window's trees four times (`hold_multibodies`, `spring_multibodies`, `fk_multibodies`,
+  `project_multibodies`), each walk leaving a stamp on the roots it reached (`mb_roots`), but `claim_stamps` claimed two a
+  substep. A window's walks ran on into the stamps of the windows claimed after it, and the next step the first walk of a tree
+  whose root nothing else stamps (a dynamic root, which `unite_multibodies` passes by) could be given the very stamp the
+  tree's own last walk left, and passed it by as reached: here the first substep's hold, so drag put on between steps went
+  unseen for that substep. Found by the KB-PHYS-CCDKNOCK2 planner's probe.
+- **Fix (lane P, 2026-11-29):** `claim_stamps` claims `MB_WALKS` (4) stamps a substep (`world.rs`), so no two windows' walks
+  share a stamp and every walk of a step is given one above any a root holds. The stamps are outside the state hash, and
+  where no walk was passed by the bits are as before: the replay's state hashes hold, and its two arena fingerprints
+  (`kernelArena`, `kernelSweepsArena` in `tests/fixtures/replay-hash.json`), which hash every word including the stamp count
+  and the stamp column, move with the count and are regenerated with it.
+- **Regression:** `packages/physics/kernel/tests/island_major.rs`
+  (`a_tree_s_walks_are_never_skipped_by_a_stamp_left_from_the_step_before`).
+
 ### Open 2026-11-28: a light free plate
 ### Open 2026-11-28: a light free plate struck by a spinning CCD bar is knocked 10 percent under the fine step at 64 substeps (KB-PHYS-LIGHTPLATE1, physics kernel, contacts)
 

@@ -174,3 +174,52 @@ fn gears_and_distance_ranges_between_islands_solve_the_same_island_by_island() {
         }
     });
 }
+
+/// A free tree of two boxes on a ball joint (its root dynamic, so the step's uniting stamps neither), its island asking one
+/// extra substep at 1 world substep, and with `far`, a lone free box in an island of its own. The link's poses and speeds as
+/// bits after `steps` steps; drag is put on the link before the last.
+fn free_tree(far: bool, steps: usize) -> Vec<u32> {
+    let mut w = World::new(8, 8).unwrap();
+    w.header_mut().substeps = 1;
+    let root = block(&mut w, v3(0.0, 5.0, 0.0), 0.2);
+    let link = block(&mut w, v3(1.0, 5.0, 0.0), 0.2);
+    let joint = w.add_joint(root, link, JOINT_LOCK * 7).unwrap();
+    w.set_v(JOINT_ANCHOR_A_X, joint as usize, v3(0.5, 0.0, 0.0));
+    w.set_v(JOINT_ANCHOR_B_X, joint as usize, v3(-0.5, 0.0, 0.0));
+    let none = margoengine_physics_kernel::world::NONE;
+    for (column, value) in [(MB_ROLE, 1), (MB_ROOT, root), (MB_NEXT, link), (MB_JOINT, none), (MB_PARENT, none)] {
+        w.set_u(column, root as usize, value);
+    }
+    for (column, value) in [(MB_ROLE, 2), (MB_ROOT, root), (MB_NEXT, none), (MB_JOINT, joint), (MB_PARENT, root)] {
+        w.set_u(column, link as usize, value);
+    }
+    w.set_u(EXTRA_SUBSTEPS, root as usize, 1);
+    w.set_v(ANGULAR_X, root as usize, v3(0.0, 2.0, 1.0));
+    w.touch_body(link);
+    if far {
+        block(&mut w, v3(30.0, 5.0, 30.0), 0.2);
+    }
+    for step in 0..steps {
+        if step + 1 == steps {
+            w.set_s(DRAG_ACROSS, link as usize, 50.0);
+            w.set_s(DRAG_ALONG, link as usize, 50.0);
+        }
+        w.step(DT);
+    }
+    let at = link as usize;
+    let (p, q, v, s) = (w.v(POSITION_X, at), w.q(ROTATION_X, at), w.v(LINEAR_X, at), w.v(ANGULAR_X, at));
+    [p.x, p.y, p.z, q.x, q.y, q.z, q.w, v.x, v.y, v.z, s.x, s.y, s.z].iter().map(|f| f.to_bits()).collect()
+}
+
+#[test]
+fn a_tree_s_walks_are_never_skipped_by_a_stamp_left_from_the_step_before() {
+    // Each substep walks a window's trees four times (hold, spring, place, project), each walk leaving a stamp on the roots it
+    // reached so it reaches each tree once. A window claimed two stamps a substep, so its walks ran past its claim into the
+    // next window's, and a step later the first walk of a tree whose root nothing else stamps could be given the very stamp
+    // its last walk left: the walk passed the tree by as reached. Here that was the first substep's hold of a free tree in an
+    // island of 2 substeps at 1 world substep, so drag put on its link between steps went unseen for that substep, and the
+    // tree moved apart from the same tree beside a far body, whose island shifts the stamps. Four a substep never overlap.
+    for steps in [1, 2, 5] {
+        assert_eq!(free_tree(false, steps), free_tree(true, steps), "after {steps} steps, drag put on before the last");
+    }
+}

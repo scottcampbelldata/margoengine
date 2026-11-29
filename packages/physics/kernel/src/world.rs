@@ -7,6 +7,9 @@ use crate::memory::Arena;
 pub const MAGIC: u32 = 0x4D50_4B00 + COLUMNS as u32;
 /// End of a chain of rows.
 pub const NONE: u32 = u32::MAX;
+/// The walks a substep makes of its window's trees (`mb_roots`): hold, spring, place and project (`integrate.rs`
+/// `run_substep`), each taking one multibody stamp.
+pub const MB_WALKS: u32 = 4;
 /// The kinetic energy per unit of mass of a body sliding at 0.02 m/s: v^2 / 2.
 const SLEEP_ENERGY_DEFAULT: f32 = 2e-4;
 
@@ -171,7 +174,7 @@ pub struct Window {
     /// lists its own in its own run of the column, so islands solved at once never share a list.
     pub impacts: usize,
     /// The last stamp this window's multibody walks left (`mb_roots`). A window claims its stamps from the header's count when it
-    /// is set up (`claim_stamps`), two a substep, so windows solved at once never share one.
+    /// is set up (`claim_stamps`), one for each walk of each substep (`MB_WALKS`), so windows solved at once never share one.
     pub mb_call: u32,
     /// The substep being solved, from 0: a kinematic body on a smooth path (SMOOTH_PATH) moves at its chord over it.
     pub substep: u32,
@@ -942,11 +945,13 @@ impl World {
         }
     }
 
-    /// Gives the current window the multibody stamps its `substeps` substeps take, two a substep, from the header's count.
+    /// Gives the current window the multibody stamps its `substeps` substeps take, `MB_WALKS` a substep, from the header's
+    /// count. Two a substep, as claimed before, let a window's walks run on into the next window's stamps, and a step later the
+    /// first walk of a tree no other walk stamped could be given the stamp its own last walk left, and passed the tree by.
     pub fn claim_stamps(&mut self, substeps: u32) {
         let first = self.header().mb_calls;
         self.window.mb_call = first;
-        self.header_mut().mb_calls = first.wrapping_add(substeps.wrapping_mul(2));
+        self.header_mut().mb_calls = first.wrapping_add(substeps.wrapping_mul(MB_WALKS));
     }
 
     pub fn whole_window(&self) -> Window {
