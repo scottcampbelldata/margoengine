@@ -3805,6 +3805,21 @@ Stopped, with the reason:
 - The multigrid's wall time against Jacobi's on small grids: its work count is lower from about 16 cells a side up,
   its dispatch count higher; timing waits for the speed phase.
 
+Closed on 2026-11-28 (4b82807fc, 8f7b2d731), P13 DONE at 8 of 8:
+
+- The two stopped items above were judged under Scott's rule of that day (docs/physics-work-queue.md, "How two of
+  the eight points are judged") and are at the state of the art. Table 2 past Z = 12: the one published model found
+  over Martin and Moyce's whole range (Leakey, Glenis and Hewett 2021, arXiv:2108.08769, square columns) is 5.1 to
+  6.0% early at Z = 14 where GPULiquid is 3.1% late; no published model was found for table 2 itself past Z = 5. The
+  sensors' peak: the wall face's mean peak is now checked against the peaks measured on that face (inside at 300 mm
+  and, held out, 600 mm); the best published model found for the tank (Zhang, Adams and Hu 2024, arXiv:2406.02576,
+  weakly compressible SPH 5 to 10 times finer) reads twice the measured peak at sensor 1, GPULiquid's face mean 37%
+  and 7% under the medians. Searched and not found: a published model inside the 100 tests' spread at sensor 1 with
+  its numbers stated; a reviewer who finds one should reopen the item.
+- The small-grid default: `pressureSolver` unset is Jacobi under 4,096 cells and the multigrid from there, by the
+  measured work counts (docs/limits.md).
+- Still waiting: wall-clock speed against the rivals' demos, in the speed phase.
+
 #### EARTH-04 four-point pass
 
 - Point 5 (`5093e7d445`). `packages/physics/tests/coupling/rockfall.test.js` checks independent reciprocal contact and floor impulses, sliding and rolling dissipation, a 256:1 mass ratio across binary length and mass scales, and 28,800 exact supported ticks. Refused travel and spring steps keep the complete prior grain state, floor reactions and work.

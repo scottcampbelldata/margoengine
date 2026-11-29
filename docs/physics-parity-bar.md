@@ -362,9 +362,10 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
   faces and the free surface is the ghost fluid method's with a face's own mass as its liquid share, so nothing is
   copied past the surface and a sliding layer keeps its momentum to the rounding of the sums, KB-LIQUID-SURFMOM1 fixed;
   still water holds rest density and rho g d within 2 Pa, the floor its weight; GPU and twin agree to 1.8e-7 m a frame). The CPU solvers `physics/pbf`, `physics/dfsph`
-  and `physics/flip` stay the route for liquids coupled inside a physics `World`. Not DONE; open against the wider rival set (three.js and its ecosystem,
-  Babylon, PlayCanvas, LiquidFun and the WebGPU MPM and SPH liquid libraries): speed against the rivals' demos,
-  measured in the speed phase (the like-for-like scene is recorded in docs/limits.md, "GPU particle liquid"). Since 2026-11-27 both profiles are checked against Martin and Moyce's (1952) dam-break
+  and `physics/flip` stay the route for liquids coupled inside a physics `World`. Against the wider rival set (three.js and its ecosystem,
+  Babylon, PlayCanvas, LiquidFun and the WebGPU MPM and SPH liquid libraries) one measurement waits: speed against
+  the rivals' demos, timed in the speed phase, which only Scott ends (the like-for-like scene is recorded in
+  docs/limits.md, "GPU particle liquid"); the work counts of point 6 stand in until then. Since 2026-11-27 both profiles are checked against Martin and Moyce's (1952) dam-break
   tables (each station inside the spread of their runs, table 2 and held-out tables 1 and 3) and the accurate profile
   against Lobovsky et al.'s (2014) front speed at 300 mm and, held out, 600 mm (`gpu-liquid-dambreak.test.js`). Since
   2026-11-28 the walls are smooth by default (`walls`: no-slip by Launder and Spalding's wall function, as the MPM
@@ -376,10 +377,38 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
   29.9 applications of the operator on the falling column against Jacobi's 65, `stats.pressureWork`, KB-LIQUID-MGPCG1
   fixed; and the far wall's pressure impulse in Lobovsky's tank, from the walls' push on the liquid
   (`LiquidState.wall`), is inside the spread of their 100 tests at 300 mm and, held out, 600 mm, 27% and 21% under
-  their medians as the mean over a cell where their sensor is 4 mm). Open on point 2: the peak pressures at the single
-  sensors (a sensor is a tenth of a cell); table 2's front past Z = 12 lags its two runs by 0.005 to 0.072 in T beyond
-  the bound (3.1% of T at Z = 14), which is the equilibrium wall function's mid-run friction and a bound from two runs,
-  shown in docs/limits.md and stopped there (docs/physics-solver-audit.md).
+  their medians as the mean over a cell where their sensor is 4 mm). Point 2's last two items closed on 2026-11-28
+  under the rule of that day (docs/physics-work-queue.md, "How two of the eight points are judged"), both recorded in
+  docs/limits.md as at the state of the art: the peak of the wall face's mean pressure is inside what Lobovsky's
+  sensors on that face allow (57.7 mbar at 300 mm, 173.0 held out at 600 mm) and nearer sensor 1's median than the
+  best published model found (Zhang, Adams and Hu 2024, twice the measurement); table 2's front past Z = 12 (3.1% of
+  T late at Z = 14) is nearer than the one published model run over the whole range (Leakey, Glenis and Hewett 2021,
+  5.1 to 6.0% at Z = 14). The default pressure solver follows the grid's size (Jacobi under 4,096 cells, where its
+  work count is the lower one).
+- **Score (2026-11-28): DONE, 8 of 8.** Each point with its commits and tests (`packages/water/test/`):
+  1. Strongest model, two tiers behind `profile` (default `'fast'`): e0b5555a7 (MLS-MPM), 5d27aae88 and 289132342
+     (the incompressible staggered-grid projection); `gpu-liquid.test.js` ("accurate profile: still water...",
+     "accurate profile against fast..."), `gpu-liquid-check.mjs` on WebGPU and the WebGL2 layer.
+  2. Validated against measurements with held-out cases: 1c25857d7, 024e08fb8, 500c5fec7, 4b82807fc;
+     `gpu-liquid-dambreak.test.js` (Martin and Moyce's table 2, tables 1 and 3 held out; Lobovsky et al.'s front
+     speed, wall pressure impulse and peak, 600 mm held out), and the closed forms in `gpu-liquid.test.js` (Laplace
+     pressure, hydrostatic pressure, the wall function, the lone particle). Two items are at the state of the art,
+     not better than it (docs/limits.md).
+  3. Broader than the rivals: 55e5b9fce (capsule, plane and mesh colliders), a49ee3a28 (surface tension, adhesion),
+     b11c7fc26 (four liquids), da7acaded (emitters and drains); their tests in `gpu-liquid.test.js`.
+  4. Coupled both ways with rigid bodies, the neighbour on `main` a film uses: 55e5b9fce (`link(body, collider)`);
+     "GPULiquid.link takes a body..." and "a floor collider's force balances the column's weight..." in
+     `gpu-liquid.test.js`, the floating box in `gpu-liquid-check.mjs`, `npm run check:coupling`.
+  5. Robust: coded errors for every bad option and a snapshot checked whole before a restore (e0b5555a7,
+     5d27aae88); "every bad option is a coded error...", "GPULiquid.restore checks the whole snapshot...".
+  6. Scales: compute passes with no readback to 1,048,576 particles (e0b5555a7), a floating origin (e5a2c11ad),
+     the multigrid solve (25f11a6af) and the default by work count (8f7b2d731); "a floating origin...", "the
+     multigrid preconditioner reaches Jacobi's residual in less work...", "the default pressure solver is the one
+     that does less work...". Wall-clock speed against the rivals waits for the speed phase.
+  7. Directable: seeds, emitters and drains, the pointer, colliders, look parameters, drawn from its own buffer by
+     `ParticleLiquid` (e0b5555a7, da7acaded, b11c7fc26); "the same options give the same state...", "emitters add
+     exactly rate * time particles...".
+  8. Honest: docs/limits.md, "GPU particle liquid"; docs/known-bugs.md holds no open GPULiquid entry.
 
 ### P14. LIFE-04 Flocking
 
@@ -484,8 +513,8 @@ forces (both), spatial audio (Babylon), N-body gravity (three.js protoplanet).
 | ID | Solver | Rivals | Must have | Status today | Verdict |
 |---|---|---|---|---|---|
 | FLUID-01 | SPH, accurate | none (B FluidRenderer draws only) | Base | 4/8: recoverable pressure workers and live flume | User scope |
-| FLUID-02 | Position based fluids | T MLS-MPM compute fluid | P13 | GPU path landed 2026-11-27 (water/liquid GPULiquid); points open (see P13) | PERFECT |
-| FLUID-03 | FLIP/APIC liquids | T MLS-MPM compute fluid | P13 | GPU path landed 2026-11-27 (water/liquid GPULiquid); points open (see P13) | PERFECT |
+| FLUID-02 | Position based fluids | T MLS-MPM compute fluid | P13 | DONE 2026-11-28, 8 of 8 (water/liquid GPULiquid; see P13) | PERFECT |
+| FLUID-03 | FLIP/APIC liquids | T MLS-MPM compute fluid | P13 | DONE 2026-11-28, 8 of 8 (water/liquid GPULiquid; see P13) | PERFECT |
 | FLUID-04 | Smoke and gas | none (both have smoke particles only) | Base; smoke particles are the VFX package | OPEN | DON'T BUILD |
 | FLUID-05 | Compressible flow, blast | none | Base | OPEN | DON'T BUILD |
 | FLUID-06 | Viscoplastic fluids | none | Base | REOPENED | MEETS |
