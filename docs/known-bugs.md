@@ -6,6 +6,19 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-11-29: biomes copied the physics Wasm kernel loader, and quality duplicates went red on main (KB-DUP-WASMCOMPILE1, biomes)
+
+- **Seen:** local CI `npm run quality` (run 2026-11-29T03-00, at b14cc43c21): "quality duplicates: FAIL, 1 new or worse",
+  `biomes | physics: packages/biomes/src/forest-kernel.ts:48-59 ~ packages/physics/src/accretion/kernel.ts:44-55`.
+- **Cause:** ba3941ca5d (growth-kernel) and 1476595e04 (forest-kernel) each pasted the physics kernels' `compile()`
+  (file: read under Node, fetch and stream elsewhere, abort and error mapping) into biomes, a new package pair the
+  duplicate gate has no baseline for.
+- **Fix:** the loader is `compileWasm` in `packages/shared/wasm-module.js` (packages/shared is the sanctioned shared
+  source the gate does not scan); both biomes kernels call it with their own error messages. The physics kernels keep
+  their copies (physics files belong to their owner); moving them to `compileWasm` is theirs to do.
+- **Regression test:** `tests/shared-wasm-module.test.js` (the loader's file, HTTP, compile and abort paths, and the
+  gate run on the biomes and physics kernel files finding no `biomes | physics` pair).
+
 ### Fixed 2026-11-29: printing a live body walked the whole world memory; a failed assert on one grew to 189 GB (KB-PHYS-INSPECT1, physics kernel binding)
 
 - **Repro:** `util.inspect(body, {depth: 1000, maxArrayLength: Infinity, customInspect: false})`, the options a failed

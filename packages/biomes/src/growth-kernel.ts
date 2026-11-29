@@ -1,4 +1,5 @@
 import { MargoError } from '@margoengine/math/errors';
+import { compileWasm } from '../../shared/wasm-module.js';
 import type { Region, SolverHost } from '@margoengine/physics/world';
 import { growthError } from './growth-errors.js';
 import { createGrowthWorkers, type GrowthWorkerPool } from './growth-worker-pool.js';
@@ -53,33 +54,12 @@ export interface GrowthShadows {
 
 type Phase = (job: number, part: number, parts: number) => number;
 
-async function compile(url: URL, signal?: AbortSignal): Promise<WebAssembly.Module> {
-  try {
-    if (url.protocol === 'file:') {
-      url.search = '';
-      const fs = 'node:fs/promises';
-      const { readFile } = await import(/* @vite-ignore */ /* webpackIgnore: true */ fs);
-      const compiled = await WebAssembly.compile(await readFile(url, { signal }));
-      signal?.throwIfAborted();
-      return compiled;
-    }
-    const response = await fetch(url, { signal });
-    if (!response.ok)
-      throw growthError(
-        `Plant growth Wasm returned HTTP ${response.status}. Serve the optional growth kernel assets.`,
-        'failed',
-      );
-    const module =
-      response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() === 'application/wasm'
-        ? await WebAssembly.compileStreaming(response)
-        : await WebAssembly.compile(await response.arrayBuffer());
-    signal?.throwIfAborted();
-    return module;
-  } catch (cause) {
-    signal?.throwIfAborted();
-    if (cause instanceof MargoError) throw cause;
-    throw growthError('Load the plant growth Wasm assets on a SIMD-capable runtime.', 'failed', cause);
-  }
+function compile(url: URL, signal?: AbortSignal): Promise<WebAssembly.Module> {
+  return compileWasm(url, {
+    signal,
+    httpError: (status) => growthError(`Plant growth Wasm returned HTTP ${status}. Serve the optional growth kernel assets.`, 'failed'),
+    loadError: (cause) => growthError('Load the plant growth Wasm assets on a SIMD-capable runtime.', 'failed', cause),
+  });
 }
 
 export async function loadGrowthKernel(signal?: AbortSignal, threads: 1 | 2 | 4 = 1): Promise<GrowthKernelBuilds> {

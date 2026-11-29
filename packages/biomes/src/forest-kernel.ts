@@ -1,4 +1,5 @@
 import { MargoError } from '@margoengine/math/errors';
+import { compileWasm } from '../../shared/wasm-module.js';
 import type { Region, SolverHost } from '@margoengine/physics/world';
 import { forestError } from './forest-errors.js';
 import { createGrowthWorkers, type GrowthWorkerPool } from './growth-worker-pool.js';
@@ -45,30 +46,12 @@ export interface ForestShadeKernel {
 
 type Phase = (job: number, part: number, parts: number) => number;
 
-async function compile(url: URL, signal?: AbortSignal): Promise<WebAssembly.Module> {
-  try {
-    if (url.protocol === 'file:') {
-      url.search = '';
-      const fs = 'node:fs/promises';
-      const { readFile } = await import(/* @vite-ignore */ /* webpackIgnore: true */ fs);
-      const module = await WebAssembly.compile(await readFile(url, { signal }));
-      signal?.throwIfAborted();
-      return module;
-    }
-    const response = await fetch(url, { signal });
-    if (!response.ok)
-      throw forestError(`Forest Wasm returned HTTP ${response.status}. Serve its optional kernel assets.`, 'failed');
-    const module =
-      response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() === 'application/wasm'
-        ? await WebAssembly.compileStreaming(response)
-        : await WebAssembly.compile(await response.arrayBuffer());
-    signal?.throwIfAborted();
-    return module;
-  } catch (cause) {
-    signal?.throwIfAborted();
-    if (cause instanceof MargoError) throw cause;
-    throw forestError('Load the forest Wasm assets on a SIMD-capable runtime.', 'failed', cause);
-  }
+function compile(url: URL, signal?: AbortSignal): Promise<WebAssembly.Module> {
+  return compileWasm(url, {
+    signal,
+    httpError: (status) => forestError(`Forest Wasm returned HTTP ${status}. Serve its optional kernel assets.`, 'failed'),
+    loadError: (cause) => forestError('Load the forest Wasm assets on a SIMD-capable runtime.', 'failed', cause),
+  });
 }
 
 export async function loadForestKernels(signal?: AbortSignal, threads: 1 | 2 | 4 = 1): Promise<ForestKernelBuilds> {
