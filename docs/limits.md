@@ -11047,7 +11047,10 @@ gelatin and ice tests are still open. This material curve is available for rever
 `@margoengine/physics/soft` accepts `'vertex-block'` for isotropic stable Neo-Hookean
 tetrahedra. Each sweep solves the local elastic and inertial energy exactly to working precision.
 An entire body still needs enough sweeps for load to propagate through its mesh. Linear tetrahedra
-can lock near incompressibility or need refinement to resolve bending. This mode uses a serial sweep
+can lock near incompressibility or need refinement to resolve bending: a fixed-fixed bar 2 cells deep and 5
+sections long sags 1.10 mm under its weight where Timoshenko's beam gives 1.80 mm (39% too stiff), and a cell
+reads the strain at its own mid-depth, half the outer fibre's at 2 cells deep, so a tensile nucleation strain is
+compared with that (KB-SOFT-LADDERCRACKS1). This mode uses a serial sweep
 and shares the rigid/soft contact passes. Its optional entry and kernel sizes are recorded in the
 [entry-size results](../examples/package-benchmarks/results/entry-sizes.json).
 

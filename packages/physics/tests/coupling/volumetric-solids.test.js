@@ -209,7 +209,13 @@ test('a thin ice sheet remains intact below the measured surface strain and frac
 });
 
 test('automatic cracks remain finite when continued remeshing reaches the native geometry resolution', async () => {
-  const scene = await tensileLadder(0, 0.005);
+  // KB-SOFT-LADDERCRACKS1: a linear tetrahedron holds one strain, so a cell half a section deep reads the strain at
+  // its own mid-depth, half the outer fibre's. The fixed-end moment of self-weight w is wL²/12 (as in LH-4 below),
+  // which strains the outer fibre 0.0056, so the cells see 0.0028 at rest and the rung cracks without relying on
+  // the dynamic overshoot of its first steps.
+  const side = 0.14;
+  const outerFibre = (650 * side * side * 9.81 * 0.7 ** 2 * side) / (12 * 2 * 2e6 * (side ** 4 / 12));
+  const scene = await tensileLadder(0, outerFibre / 2);
   const initialMass = scene.rung.mass();
   scene.world.advance(18);
   assert.ok(scene.cracks.length > 8, 'the rung keeps fracturing past its earlier resolution failure');

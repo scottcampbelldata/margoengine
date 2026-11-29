@@ -2368,17 +2368,19 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   `packages/physics/tests/soft-membrane-treloar.test.js`, "a balloon let go at nine atmospheres stays a ball where it
   was", for the neo-Hookean and the network sheet.
 
-### Open 2026-11-28: a rung under its own weight no longer cracks in the remeshing test (KB-SOFT-LADDERCRACKS1, physics soft tests)
+### Fixed 2026-11-28: a rung under its own weight no longer cracked in the remeshing test (KB-SOFT-LADDERCRACKS1, physics soft tests)
 
 - **Repro:** `node --test packages/physics/tests/coupling/volumetric-solids.test.js`, "automatic cracks remain finite when
-  continued remeshing reaches the native geometry resolution": `tensileLadder(0, 0.005)` makes no crack in 18 steps (nor
-  in 60), where the test asks for more than 8. It fails the same with `soft.ts` and the soft kernel of d2709f264, before
-  the soft-volume fixes of 2026-11-28, so it is not theirs.
-- **Cause:** not traced. The rung's centre sags 0.99 mm against Euler-Bernoulli's 1.22 mm for a fixed-fixed beam (a 10 x 2
-  x 2 cell bar locks in bending), so its peak strain, about 0.0045, stays under the 0.005 the test nucleates at; at some
-  earlier commit the rung strained more.
-- **Next:** the volumetric-fracture owner drives the test past nucleation with a load the rung's own measured strain
-  exceeds, keeping its assertions.
+  continued remeshing reaches the native geometry resolution": `tensileLadder(0, 0.005)` made 2 cracks in 18 steps where
+  the test asks for more than 8 (15 at 0.0045, 17 at 0.004, 18 at 0.003).
+- **Cause:** the test's nucleation strain sat on a knife edge. A linear tetrahedron holds one strain, so a cell half a
+  section deep reads the strain at its own mid-depth, half the outer fibre's: the fixed-end moment of the rung's weight
+  strains the outer fibre 0.0056 (w L^2 / 12, Euler-Bernoulli), the cells 0.0028. The 0.005 the test nucleated at was
+  reached only by the dynamic overshoot of the first steps (the centre sags 1.73 mm at its peak and 1.10 mm at rest), so
+  any change to the first steps' damping moved the test across it.
+- **Fix:** the test nucleates at the derived cell strain at rest, half of w L^2 / 12 x side / (2 E I) = 0.0028, and keeps
+  every assertion. The rung's bending error itself (2 cells deep it sags 1.10 mm where Timoshenko gives 1.80 mm) is a
+  limit of linear tetrahedra, stated in docs/limits.md, "Volumetric vertex blocks".
 
 ### Fixed 2026-11-28: the scoped API report rebuilds every stale package (KB-TOOL-APISCOPE1, scripts)
 
