@@ -16,7 +16,7 @@ import {Shadows} from 'margoengine/shadows';
 const engine = await EngineKernel.create(document.querySelector<HTMLCanvasElement>('#viewport')!, {backend:'webgpu'});
 const terrain = engine.createMesh().setGeometry(box()).setScale([100,1,100]);
 const character = engine.createMesh().setGeometry(box()).setPosition([0,2,0]);
-const shadows = Shadows.attach(engine, {resolution:2048, distance:500, lambda:0.5, lightSize:0.02});
+const shadows = Shadows.attach(engine, {resolution:2048, distance:500, lambda:0.5});
 shadows.add(terrain, {static:true});
 const removeCharacter = shadows.add(character);
 engine.start();
@@ -55,7 +55,23 @@ x and y map to texels at different scales, so receivers take a per-axis variant 
 PCSS radii per axis); a square map without a frustum keeps the shaders above byte for byte. Cascades and `bounds` keep
 covering a square region, so a non-square map there just gives the two axes different texel sizes.
 
-`lambda:0` gives uniform splits; `lambda:1` gives logarithmic splits. `lightSize` is the tangent of the sun's angular radius. Shadows follow the engine's directional light.
+`lambda:0` gives uniform splits; `lambda:1` gives logarithmic splits. Shadows follow the engine's directional light.
+
+`lightSize` is the tangent of the light's angular radius: the penumbra's width on each side of a shadow's edge per
+unit between caster and receiver. Unset it is `SUN_LIGHT_SIZE`, the sun's own (0.2666 degrees, 0.00465, the disc
+`@margoengine/sky` draws: `SUN_ANGULAR_RADIUS`), so an 18 m tree's shadow on the ground blurs over about 8 cm each
+side and keeps its shape. Give more only for a light wider than the sun, such as an overcast sky. Until 2026-11-29 it
+was 0.02, four times the sun; a much larger one spreads every tree's shadow over the stand as an even grey
+(KB-TREELINE-TREESEP1).
+
+```ts
+import {EngineKernel} from 'margoengine/core';
+import {Shadows, SUN_LIGHT_SIZE} from 'margoengine/shadows';
+const engine = await EngineKernel.create(document.querySelector<HTMLCanvasElement>('#viewport')!, {backend:'webgpu'});
+const sun = Shadows.attach(engine, {distance:270}); // the sun's penumbra
+console.log(SUN_LIGHT_SIZE * 18, 'm of penumbra each side, 18 m from caster to ground');
+sun.options.lightSize = 0.08; // an overcast sky's wide, faint penumbrae, live
+```
 
 Any model scale works with the defaults, from a 1 mm part to a 1 km site: every receiver moves a quarter texel along its normal and compares one texel nearer the light, both measured in its own cascade's texels, so the offsets shrink and grow with the scene (Holbert 2011, "Normal Offset Shadows"; Dou, Yan, Kerzner, Dai and Wyman 2014, "Adaptive Depth Bias for Shadow Maps", JCGT 3(4)). `bias` (normalized depth) and `normalBias` (world distance), default 0, add to those. Without `distance`, the cascades fit the casters' bounds when every caster is a core mesh or a model with no skin, morph targets or displacement (what `loadGLTF`, `createMesh` and `createInstancedMesh` give; an instanced one by the union of its drawn instances' boxes, read again only when its rows change), their depth reaches the farthest caster towards the light (Lauritzen, Salvi and Lefohn 2011, "Sample Distribution Shadow Maps"), and the shadowed range is 500 units or 20 times the camera's distance to its target, whichever is farther. `casterMargin`, when set, extends every cascade's depth that far towards the light instead (100 when a caster's bounds are unknown). A skinned, morphed, instanced or custom-drawn caster has no fixed bounds, so its cascades cover the camera's near plane to `distance`: a model of that kind a few centimetres across needs `distance` set near its size (docs/limits.md).
 
@@ -451,7 +467,7 @@ engine.start();
 // pages.stats.residentPages and pages.stats.pagesRendered show the page work of the last frame.
 ```
 
-Options and defaults: `poolSize` 4096 (texels a side of the page pool, 32 x 32 pages of 128 texels; a multiple of 256, 2048 for phones), `levels` 8 (each level's pages are twice the size of the one before), `distance` (unset: 500 while the camera is 1 to 25 units from its target, halved per octave closer and doubled per octave farther, so it is at least 20 times that distance), `budgetPages` the pool's page count, `lightSize` 0.02, `samples` 32, `blockerSamples` 16 and `focus` 0 and `jitter` true (the `'soft'` filter's live counts, focus and per-frame noise turn, as `Shadows` takes them: `pages.options.samples = 12`), `bias` 0 and `normalBias` 0 (both world units, unlike the root's `bias`, added to the receiver's own offsets), `casterMargin` (unset: 100, scaled with the default `distance`; world units towards the light for off-screen casters), `filter` `'soft'`. Any model scale works with the defaults, from a 1 mm part to a 1 km site: every receiver moves a quarter texel of the page it reads along its normal (Holbert 2011, as `Shadows` does with its cascades) and compares 2^-20 of the depth range nearer the light, with the receiver-plane slope term reading the same texel (Isidoro 2006), and the default reach and pages follow the camera's distance to its target in powers of two, so pages keep their addresses while the camera moves within an octave and all redraw once when it crosses one. A first-person camera keeps its target distance, so its reach stays 500 unless that distance is under 1. `filter` takes the same three edges as `Shadows`; each `'pcf'` and `'soft'` tap reads the page table for its own position, so an edge crossing a page edge reads the neighbouring page. The `'soft'` search and penumbra stop at one page.
+Options and defaults: `poolSize` 4096 (texels a side of the page pool, 32 x 32 pages of 128 texels; a multiple of 256, 2048 for phones), `levels` 8 (each level's pages are twice the size of the one before), `distance` (unset: 500 while the camera is 1 to 25 units from its target, halved per octave closer and doubled per octave farther, so it is at least 20 times that distance), `budgetPages` the pool's page count, `lightSize` `SUN_LIGHT_SIZE` (the sun's, as `Shadows`), `samples` 32, `blockerSamples` 16 and `focus` 0 and `jitter` true (the `'soft'` filter's live counts, focus and per-frame noise turn, as `Shadows` takes them: `pages.options.samples = 12`), `bias` 0 and `normalBias` 0 (both world units, unlike the root's `bias`, added to the receiver's own offsets), `casterMargin` (unset: 100, scaled with the default `distance`; world units towards the light for off-screen casters), `filter` `'soft'`. Any model scale works with the defaults, from a 1 mm part to a 1 km site: every receiver moves a quarter texel of the page it reads along its normal (Holbert 2011, as `Shadows` does with its cascades) and compares 2^-20 of the depth range nearer the light, with the receiver-plane slope term reading the same texel (Isidoro 2006), and the default reach and pages follow the camera's distance to its target in powers of two, so pages keep their addresses while the camera moves within an octave and all redraw once when it crosses one. A first-person camera keeps its target distance, so its reach stays 500 unless that distance is under 1. `filter` takes the same three edges as `Shadows`; each `'pcf'` and `'soft'` tap reads the page table for its own position, so an edge crossing a page edge reads the neighbouring page. The `'soft'` search and penumbra stop at one page.
 
 A frame draws the camera's view at half size per axis to find the pages it needs, one frame late; a page not yet resident reads the next coarser level, so a new view starts softer and sharpens, with no holes. Once the view settles a still scene renders no pages. A caster that moves redraws the resident pages its bounds reach; a caster whose bounds the effect cannot know (a node that is not a core mesh, a dynamic, instanced or displaced primitive) redraws every resident page every frame. `invalidate()` redraws them all; so does a change of light direction.
 

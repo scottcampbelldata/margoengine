@@ -27,6 +27,7 @@ import { sunDirection } from './clock.js';
 import { night } from './night.js';
 import type { SkyNightOptions } from './base.js';
 import { linearHdr } from '../../shared/hdr-format.js';
+import { SUN_ANGULAR_RADIUS } from './sun-size.js';
 export { EARTH_ATMOSPHERE, atmosphereParameters, type AtmosphereParameters } from './atmosphere-luts.js';
 declare const GPUTextureUsage: { STORAGE_BINDING: number; TEXTURE_BINDING: number };
 declare const GPUBufferUsage: {
@@ -62,7 +63,7 @@ export interface HillaireSkyOptions {
 const W = 192,
   H = 108,
   // The sun's angular radius, radians: 0.2666 degrees.
-  SUN = 0.004653;
+  SUN = SUN_ANGULAR_RADIUS;
 // WGSL shared by the sky-view table and the sky: the part of a ray inside the air (start, end, 1 when the ground ends
 // it), the light it gathers with the sunlit ground it may end on (Lambert, the ground albedo), and the sun's azimuth.
 const skyAlong = /* wgsl */ `

@@ -5,6 +5,14 @@
  * 2x2 bilinear comparison), the cheapest edge.
  */
 export type ShadowFilter = 'soft' | 'pcf' | 'hard';
+/**
+ * The default `lightSize` of `Shadows` and `VirtualShadows`: the tangent of the sun's angular radius, 0.2666 degrees
+ * (`SUN_ANGULAR_RADIUS` of `@margoengine/sky`, the disc the sky draws). A sun's penumbra is then as wide as the real
+ * one, 4.7 mm on each side of the edge for each metre between caster and receiver, so a tree's shadow on the ground
+ * keeps its shape (KB-TREELINE-TREESEP1: 0.48, a light about 50 degrees across, spread every tree's shadow into an even
+ * grey over the whole stand).
+ */
+export const SUN_LIGHT_SIZE = 0.004653033580075168;
 /** The first binding of `effects`. Past Shadows' and the other lighting effects' own. */
 export const EFFECT_BINDING = 40;
 /** Bindings each effect has from there: a tree of `@margoengine/bvh/gpu` and its settings take six. */

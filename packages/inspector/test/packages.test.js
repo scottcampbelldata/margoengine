@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { Engine, TransformStore } from '@margoengine/core/extension';
 import { Bloom } from '@margoengine/post';
-import { Shadows } from '@margoengine/shadows';
+import { Shadows, SUN_LIGHT_SIZE } from '@margoengine/shadows';
 import { PbrMaterial } from '@margoengine/materials';
 import { setMeshSource } from '../../shared/mesh-source.js';
 import { EditHistory } from '../dist/history.js';
@@ -77,7 +77,11 @@ test('findPackageObjects lists the sun, clustered lights, glTF materials once ea
   assert.equal(value(bloom, 'strength'), 1.2);
   assert.equal(value(bloom, 'threshold'), 1);
   const shadows = find(objects, 'shadows:shadows');
-  assert.equal(value(shadows, 'bias'), 0.0005);
+  // The defaults shown are the ones Shadows uses unset: the sun's penumbra and no added bias (the table showed 0.02,
+  // 0.0005 and 0.02, stale against the package).
+  assert.equal(value(shadows, 'bias'), 0);
+  assert.equal(value(shadows, 'normalBias'), 0);
+  assert.equal(value(shadows, 'lightSize'), SUN_LIGHT_SIZE);
   assert.equal(value(shadows, 'lambda'), 0.5);
   const brass = find(objects, 'material:0');
   assert.match(brass.label, /Brass/);

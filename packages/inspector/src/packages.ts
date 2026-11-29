@@ -59,9 +59,10 @@ const optionTables: Record<string, Record<string, readonly [number, number, numb
   shadows: {
     distance: [500, 0, Infinity],
     lambda: [0.5, 0, 1],
-    lightSize: [0.02, 0, Infinity],
-    bias: [0.0005, 0, Infinity],
-    normalBias: [0.02, 0, Infinity],
+    // The sun's own penumbra (SUN_LIGHT_SIZE); both biases add to the receiver's own offsets, 0 unset.
+    lightSize: [0.004653033580075168, 0, Infinity],
+    bias: [0, 0, Infinity],
+    normalBias: [0, 0, Infinity],
     casterMargin: [100, 0, Infinity],
   },
 };

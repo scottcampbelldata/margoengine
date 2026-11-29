@@ -1092,11 +1092,29 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   A6000, WebGPU) with `MARGO_ASSET_LIBRARY` set; the `meadow`, `shallow` and `climb` stills. Crowns are dark (meadow
   dark-foliage luma 40.1 of 255) with little difference between the near and far trees of a stand, where photographs of
   subalpine fir show a bright side, a deep shaded side and each spire apart.
-- **Cause:** not found. Ruled out as the fix: the shading normals alone (`crownNormals` at 0.5 and 1 brightens the
-  crowns and flattens them, spread 21.9 to 20.0 and 18.3, and leaves distant firs almost unchanged). Not yet tested:
-  how much of the foliage the sun's shadows cover, scatter's `clusters` normal (0.6 on `BiomeView` foliage) over the
-  mesh normal, sky reflection on normals that face sideways, and aerial perspective between stands (the film sets its
-  fog fields).
+- **Cause (found 2026-11-29):** the sun's shadows have the penumbra of a light about 50 degrees across. The film
+  hand-sets `lightSize: 0.48` (`ridgeLook.shadows`), and `film.js` hand-sets 0.2 for every showcase film that gives
+  none; the sun's own is 0.00465 (tan of its 0.2666 degree radius). With 0.48 an 18 m fir's shadow blurs 8.6 m each
+  side, so no tree throws a shadow of its shape: every receiver within the 270 m shadow range sits under the same even
+  grey. Measured on the meadow still, against the same frame unshadowed and with the sun off: the grass takes 0.626
+  of its sunlight under a sun 10 degrees from the camera's back, where almost none of what the camera sees can be
+  shaded. Under a three-quarter sun no tree shadow shows on the meadow at all. The camera of these stills looks 170 to
+  174 degrees away from the sun's azimuth, so the crowns are front-lit and their shaded sides face away.
+- **Ruled out:** crown porosity. The fir-spray crown's level side gap inside its cone is 0.527 near and 0.533 middle
+  with the film's atlas (cut 0.36), under the 0.658 Poisson gap from measured true-fir foliage (STAR 0.25 / 2.0667
+  times Massman's 0.9787 m2/m3). Also the shading normals alone (`crownNormals` 0.5 and 1 brighten the crowns and
+  flatten them, spread 21.9 to 20.0 and 18.3).
+- **Fix (package, 2026-11-29):** `Shadows` and `VirtualShadows` default `lightSize` to `SUN_LIGHT_SIZE`, the tangent
+  of the sky package's `SUN_ANGULAR_RADIUS` (the disc it draws), in place of 0.02. The inspector's shadows table shows
+  that default (it listed 0.02, and `bias` 0.0005 and `normalBias` 0.02 where `Shadows` uses 0). With the film's
+  overrides taken out (the package default in force), measured on the same stills (RTX A6000): meadow grass sunlight
+  0.626 to 0.902; foliage p10/p50/p90 linear 0.0120/0.0331/0.0699 to 0.0093/0.0304/0.0769 (lit to shaded 5.8 to 8.3
+  times); tree-shaped shadows on the climb glades. Speckle rises with the crisp light (`speckle()` ppm: shallow 523 to
+  633, meadow 328 to 462, climb 148 to 223, trees 113 to 123, edge 59 to 60, treeline 24 to 22): lit and shaded grass
+  blades and sprays, with no shadow-map stair steps at 2x. Tests: `packages/shadows/test/sun-light-size.test.js`,
+  `packages/inspector/test/packages.test.js`.
+- **Left (lane A, the film's files):** take out `lightSize: 0.48` in `above-the-treeline.js` and the hand-set 0.2 in
+  `film.js`, so the films take the sun's penumbra. The entry closes when the treeline stills are judged with them gone.
 
 ### Fixed 2026-11-29: the biomes shadows check counted sky pixels as ground (KB-BIOMES-SHADOWSLIT1, biomes test)
 

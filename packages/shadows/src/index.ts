@@ -32,6 +32,7 @@ import {
   rebindEffects,
   moveEffects,
   validEffects,
+  SUN_LIGHT_SIZE,
   type ShadowEffect,
   type ShadowEffectFrame,
   type ShadowFilter,
@@ -58,6 +59,7 @@ import {
   staleCaster,
 } from '../../shared/caster.js';
 export { cascadeSplits, fitCascades } from './cascades.js';
+export { SUN_LIGHT_SIZE } from './shader.js';
 export type {
   ShadowEffect,
   ShadowEffectFrame,
@@ -101,8 +103,9 @@ export interface ShadowOptions {
   /** Cascade split blend, 0 (uniform) to 1 (logarithmic). Default 0.5. */
   lambda?: number;
   /**
-   * Light size for the `'soft'` filter's penumbra width, 0 or more. Default 0.02: the penumbra's world width per world
-   * unit between blocker and receiver (about the tangent of the light's angular radius).
+   * Light size for the `'soft'` filter's penumbra width, 0 or more: the penumbra's world width per world unit between
+   * blocker and receiver, the tangent of the light's angular radius. Default {@link SUN_LIGHT_SIZE} (0.00465, the sun's
+   * 0.2666 degrees); larger for a light wider than the sun, such as an overcast sky or a window.
    */
   lightSize?: number;
   /** The `'soft'` filter's comparison taps per lit pixel, a whole number from 1 to 128. Default 32. Live. */
@@ -805,7 +808,7 @@ export class Shadows implements EnginePlugin {
     for (let i = 0; i < 4; i++) {
       const v =
         i === 0
-          ? (o.lightSize ?? 0.02)
+          ? (o.lightSize ?? SUN_LIGHT_SIZE)
           : i === 1
             ? (o.bias ?? 0)
             : i === 2
@@ -1482,7 +1485,7 @@ export class Shadows implements EnginePlugin {
     this.values.set(this.matrices);
     viewMatrix(this.view, c.camera);
     this.values.set(this.splits, 80);
-    this.values[88] = this.options.lightSize ?? 0.02;
+    this.values[88] = this.options.lightSize ?? SUN_LIGHT_SIZE;
     this.values[89] = this.options.bias ?? 0;
     this.values[90] = this.options.normalBias ?? 0;
     // Pixels per unit at view depth 1: the sampler rebuilds each fragment's screen pixel for its per-pixel noise.

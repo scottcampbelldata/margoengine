@@ -53,6 +53,7 @@ import {
   validEffects,
   checkSoft,
   jitterTurn,
+  SUN_LIGHT_SIZE,
   type ShadowEffect,
   type ShadowEffectFrame,
   type ShadowFilter,
@@ -100,7 +101,7 @@ export interface VirtualShadowOptions {
   distance?: number;
   /** Most resident pages, 1 up to the pool's. Default the pool's. */
   budgetPages?: number;
-  /** Light size for the `'soft'` filter's penumbra width, 0 or more. Default 0.02. */
+  /** Light size for the `'soft'` filter's penumbra width, 0 or more, as `Shadows`. Default `SUN_LIGHT_SIZE` (0.00465). */
   lightSize?: number;
   /** The `'soft'` filter's comparison taps per lit pixel, a whole number from 1 to 128, as `Shadows`. Default 32. Live. */
   samples?: number;
@@ -1174,7 +1175,7 @@ export class VirtualShadows implements EnginePlugin {
     for (let k = 2; k < 16; k += 4) flip[k] = flip[k + 1] - flip[k];
     invert(values.subarray(100, 116), flip);
     values[27] = origin;
-    values[28] = o.lightSize ?? 0.02;
+    values[28] = o.lightSize ?? SUN_LIGHT_SIZE;
     values[29] = o.bias ?? 0;
     values[30] = o.normalBias ?? 0;
     values[31] = c.height / (2 * Math.tan((c.camera.fov * Math.PI) / 360));

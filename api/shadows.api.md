@@ -6,6 +6,8 @@
 import { Camera, EngineKernel, Mesh, Vec3 } from "@margoengine/core";
 import { Engine, EnginePlugin, FrameGraph, Mesh, PassContext } from "@margoengine/core/extension";
 
+export const SUN_LIGHT_SIZE = 0.004653033580075168;
+
 export interface ShadowContext {
     context: ShadowPassContext;
     pass: GPURenderPassEncoder;

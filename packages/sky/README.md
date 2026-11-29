@@ -1488,6 +1488,14 @@ console.log(twilightIlluminance((-6 * Math.PI) / 180).toFixed(2), 'lux at the en
 | `cloudCover` | the `clouds` sheet's `coverage`, else 0 | Share of the sky under cloud, 0 to 1: dims it by `cloudTransmittance`. |
 | `color` | derived | Linear RGB; set, it replaces the colour and keeps the lux. |
 
+`SUN_ANGULAR_RADIUS` is the sun's mean angular radius in radians, 0.2666 degrees: the disc the sky draws.
+`@margoengine/shadows` takes its tangent as its default `lightSize`, so the sun's shadows have the real sun's penumbra.
+
+```ts
+import {SUN_ANGULAR_RADIUS} from 'margoengine/sky';
+console.log(((SUN_ANGULAR_RADIUS * 180) / Math.PI).toFixed(4), 'degrees');
+```
+
 The twilight is one directional light, so it casts the engine light's shadows from 45 degrees, where the real
 twilight sky lights from all of it; `ambient` adds the sky's own diffuse light.
 

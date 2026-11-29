@@ -36,6 +36,8 @@ export interface Moonlight {
     intensity: number;
 }
 
+export const SUN_ANGULAR_RADIUS = 0.004653;
+
 export const SUN_ILLUMINANCE: number;
 
 export class Sky extends SkyBase {
