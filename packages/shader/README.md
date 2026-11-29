@@ -1866,6 +1866,10 @@ shared.value = [0, 1, 0]; // live, as before the save: both restored materials t
 - **Lazy loading.** Pass `loadCodecs: async () => (await import('margoengine/shader/serialization')).shaderMaterialCodecs`
   instead of `codecs`, and a library with no shader materials in it never downloads this entry.
 
+## Core compatibility at engine boundaries
+
+Each engine-bound entry (`.`, `/graph`, `/readback`, `/raw`, `/black-hole`, `/effects`, `/editor`, `/compute-texture`, `/lighting`, `/deform`, `/pass`, `/subgroups`, `/serialization`, `/compute-volume`, `/editor-pass`, `/glsl-material`, `/glsl-pass`, `/shadertoy`) carries the core version its build was made for, stamped into its plugins, `attach` methods and `engineRuntime` calls, and checks the engine's core when it attaches or its plugin is set up, before it reads or changes the engine. A mismatched core version, or a second core module in the page (two installs, or one bundled twice), throws MargoError `'version'` naming both cores and the package, with the help link https://margoengine.com/errors#version. The cure is one core: dedupe or rebuild the packages against the same core build (`npm ls @margoengine/core` lists the copies); do not catch the error and go on. The check keeps no global state, and importing an entry registers nothing and attaches nothing. Details: [One core per engine](../core/README.md#one-core-per-engine-version-checks-extension) in the core README. The other entries (`/noise`, `/utils`, `/texture-array`, `/glsl`) carry no check of their own: the build found no plugin, `attach` or `engineRuntime` call in them, and anything they hand to an engine is checked by the entry that attaches it.
+
 ## Limits
 
 - Nodes are fixed when a NodeMaterial, NodePass or ComputePass is constructed; build a new one to change the graph. Only uniform values, textures' pixels and storage contents change live.

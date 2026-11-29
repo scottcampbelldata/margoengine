@@ -410,6 +410,10 @@ console.log(toVtt(cues)); // WEBVTT, then 1, 00:00:01.000 --> 00:00:02.500, <i>H
 
 Sources: W3C, "WebVTT: The Web Video Text Tracks Format", Candidate Recommendation, 4 April 2019, https://www.w3.org/TR/webvtt1/ (sections 4.1, 4.2.2, 4.4, 4.5, 6.1 and 6.4); Library of Congress, "SubRip Subtitle (SRT)", https://www.loc.gov/preservation/digital/formats/fdd/fdd000569.shtml .
 
+## Core compatibility at engine boundaries
+
+Each engine-bound entry (`.`, `/vector`) carries the core version its build was made for, stamped into its plugins, `attach` methods and `engineRuntime` calls, and checks the engine's core when it attaches or its plugin is set up, before it reads or changes the engine. A mismatched core version, or a second core module in the page (two installs, or one bundled twice), throws MargoError `'version'` naming both cores and the package, with the help link https://margoengine.com/errors#version. The cure is one core: dedupe or rebuild the packages against the same core build (`npm ls @margoengine/core` lists the copies); do not catch the error and go on. The check keeps no global state, and importing an entry registers nothing and attaches nothing. Details: [One core per engine](../core/README.md#one-core-per-engine-version-checks-extension) in the core README. The other entries (`/rich`, `/msdf`, `/animate`, `/extrude`, `/fit`, `/selection`, `/curve`, `/outline`, `/captions`) carry no check of their own: the build found no plugin, `attach` or `engineRuntime` call in them, and anything they hand to an engine is checked by the entry that attaches it.
+
 ## Limits
 
 - Requires native WebGPU or the full WebGL2 compatibility layer. The small preview throws linked `unsupported` during setup.
