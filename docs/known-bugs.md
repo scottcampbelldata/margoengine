@@ -6,6 +6,20 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-11-30: with `recenter` on, a shift reads one island's motion and changes the bits of another island that never touches it (KB-PHYS-ISLANDZERO1, physics kernel, no owner yet)
+
+- **Repro:** `packages/physics/tests/locality.test.js` geometry (boxes A and B on a floor, A pushed in one run and not in
+  the other, B never touched), both runs with `recenter: true`, 60 steps: the run where A is not pushed shifts the zero by
+  [16, 0, 0] at step 53, the pushed run never shifts, and B ends at x 19.704694747924805 in one and 19.70469641685486 in
+  the other (1.67e-6 m apart; z differs by 1.04e-7 after 90 steps). With `recenter` off the pairs are bit equal.
+- **Cause:** the kernel has one world zero. A recentre reads the awake bodies' box (A's sleep changes it), and a shift moves
+  every body into another float32 binade, where its later steps round on another grid. The shift is exact; the integration
+  after it is not the same bits (KB-PHYS-POSEROUND1, "Recenter and locality"). No single-zero design keeps the rule.
+- **Fix direction:** a zero per island, chosen from that island's own state (sector frames, Kaufmann et al., GRAPP 2021),
+  which needs seams, re-expressing an island in the other's frame when two meet, and every narrow phase, joint and broad
+  phase reading two frames; or the 64-bit build (rapier-parity B-02), which has no shift at all. Until then `recenter` stays
+  opt-in and `locality.test.js` passes with it off. Filing only: no owner has taken it.
+
 ### Open 2026-11-29: a driven joint's motor lost its rate per unit of give, so a motor joint sags by its mass and a cone motor's twist runs past its limit (KB-PHYS-DRIVESCALE1, physics kernel)
 
 - **Repro:** `packages/physics/tests/motor-joint.test.js` "a motor joint holds a body at its offset against gravity, sagging
@@ -9357,6 +9371,32 @@ The low camera check isolates the original band mechanism. The original film sti
 - **Still:** a scene wider than the distance it keeps from its zero keeps its far parts' slop band (docs/limits.md,
   floating origin). `recenter` stays off by default: turning it on moves the replay goldens of every scene it shifts, which
   is Scott's call.
+- **Recenter and locality (lane P, 2026-11-29; Scott ruled 2026-11-30: `recenter` stays opt-in, off by default):** the
+  locality rule is that runs which never touch keep the same bits (`packages/physics/tests/locality.test.js`). It cannot
+  hold with one world zero. A shift moves a body's coordinates into another float32 binade, and a step's move rounds on
+  the grid of the binade the word sits in, so the same move lands on different bits (a body at x = 19.704694747924805
+  moved by 6e-7: in the scene fl(x + d) = x, in the frame 3.7 from the zero the result is 19.704695463180542). In the
+  locality test, with `recenter: true` in both runs, the run where A is not pushed shifts by [16, 0, 0] at step 53 (A rests
+  and sleeps, the awake box is B alone, its middle 19.7 is past 16) and the pushed run never shifts, so B ends 1.67e-6 m
+  off in x after 60 steps (under one last place of 19.7, 1.9e-6), and 1.67e-6 in x and 1.04e-7 in z after 90. With
+  `recenter` off all three pairs are bit equal. The shift itself is exact (B alone, the zero moved by hand 16 m before
+  step 54: `shiftOrigin` reports 0 inexact words, and B's bits still differ from the unshifted run from step 54, the first
+  step after the shift), so exactness of the subtraction is not the issue. Each design that keeps one zero was ruled out:
+  (1) a shift that is exact for every body and keeps the later integration bit for bit needs x and x - s in one binade
+  for every move, which fails by design for the point a recentre exists to move into a finer binade, and if it held for
+  every body no body would gain precision (the deck repro would slip as with `recenter` off, 0.469 m a minute from 1 km
+  against 1.6 mm); (2) a shift decision that does not read one island's motion, because any two islands that never touch
+  change each other's bits through the shared history, so the history may read no island's state at all, which is a fixed
+  zero or a schedule (`PhysicsOptions.origin` or a hand-written `shiftOrigin`), not a recentre; awake-only, all bodies
+  including sleeping, shift only when the whole awake box is past the radius, and shift only with one island awake each
+  read another island's state and fail; (3) a grain chosen to keep the subtraction and the integration exact, since the
+  subtraction is already exact for any power-of-two grain at or above a body's last place, and no grain keeps the
+  integration exact for a body near the zero (its binade always changes) or for the followed point. Only a zero per island
+  (the sector frames of Kaufmann, Franzin, Menegais and Pozzer, GRAPP 2021) or the 64-bit build (rapier-parity B-02, no
+  shift at all) would keep the rule. `recenter: true` is exact and deterministic for a given scene (same scene, same
+  bits, through snapshot and threads); it is just not local across islands, so opting in is right for a scene that drives
+  far (a ship, a vehicle course). Scott ruled it opt-in (2026-11-30); the per-island zeros are filed as
+  KB-PHYS-ISLANDZERO1.
 - **For B-02 (the 64-bit build):** compensated summation was refused here because removing the rounding deadband let
   resting bodies' residual speeds move them, and the 210-cube pyramid slept at step 420 where it sleeps by 300. A 64-bit
   world removes the same deadband, so the same late sleep is likely to come back there: run

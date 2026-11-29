@@ -90,6 +90,7 @@ there, add a line below with the solver ID and what is needed, and build against
   `RigidSolver` has read `statefulAttachments`.
   The float32 instance matrices of `InstancedBodies` are written relative to the world's zero, with `mesh.root` kept
   there (lane P, 2026-11-29, `packages/physics/src/instances.ts`); a rigid solver drawing instances needs nothing more.
+  `recenter` stays opt-in (Scott, 2026-11-30); per-island zeros are filed as KB-PHYS-ISLANDZERO1 in docs/known-bugs.md, no owner yet.
 
 - **SOUND-04 (Codex), from DYN-01 lane P, KB-PHYS-POSEROUND1 stage 3, 2026-11-29.** `src/modal-sound/rigid.ts` reads the
   raw `centerX` and `contactX` columns (lines about 104, 130 and 178). From stage 3 they are frame local: the scene point

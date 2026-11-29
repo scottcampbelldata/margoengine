@@ -900,6 +900,11 @@ for (let i = 1; i <= 600; i++) {
 console.log(physics.origin[0] % 8 === 0, Math.abs(box.position[0] - deck.position[0]) < 0.001); // true true
 ```
 
+`recenter` is off by default and stays opt-in. With one zero, a shift can change the bits of a part of the scene far from
+the shift, so two scenes that never touch can diverge by a last place or so depending on whether a shift happened (the
+shifted run is still exact and repeatable). Turn it on for a scene that drives far, such as a ship or a vehicle course; see
+KB-PHYS-POSEROUND1 and KB-PHYS-ISLANDZERO1 in `docs/known-bugs.md`.
+
 - Raw kernel columns (`physics.kernel.columns.positionX`) are frame local: add `physics.origin` (or read through
   `physics.kernel.scene(x, y, z)`). A shift inside a step (a contact filter or modifier) or while `stepAsync` runs throws
   `state`.
