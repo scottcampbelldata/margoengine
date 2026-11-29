@@ -4578,6 +4578,37 @@ Only pass 26's open item and what its fix changed were checked. Item 1, the late
 - its own clock, so frame-rate independence and seek hold;
 - coded errors, work counts, and Church's data in `THIRD-PARTY-NOTICES.md`.
 
+## Pass 29, 2026-11-29 (`main` at 4311eaa2c)
+
+VERIFIED 1. FIRE-04 is the sixth row to be VERIFIED.
+
+### FIRE-04 explosive blast loading (`@margoengine/physics/explosive`, commits 2e012330d, 2bb730121 and 4311eaa2c), owner Claude: VERIFIED (4311eaa2c, 2026-11-29)
+
+Checked: pass 25's one item, now closed by the lane manager's ruling, the arrival wording, and the two changes lane B made to FIRE-04.
+
+**Checked.** Every `tests/explosive*.test.js` and `tests/coupling/explosive*.test.js` file, and `tests/coupling/breach-blast.test.js`: 108 tests, 108 pass (on the physics package built from 4311eaa2c).
+
+**The closed-form reflection (4311eaa2c) gives the same results the earlier checks passed on.**
+- The steepest turning and the weak shock angle now come from NACA Report 1135's equations 168 and 150, in place of the golden-section search and the bisection.
+- The commit adds tests and removes none: 36 lines added and none deleted in `explosive-blast.test.js`. So every earlier reflection check runs unchanged and passes:
+  - two-shock theory within 5% of UFC's chart where regular;
+  - the Mach bound from the chart's reading;
+  - the strong-shock chart, with its held-out curves within the chart's reading.
+- The new test holds `machTransition` to a brute-force detachment within 1e−6 rad.
+
+**The zero-area shielded rows (2bb730121) are a fix with its regression test.** A structure's element with no exposed face is no longer loaded as a bare box in the free air: a face row now marks its body as the structure's whatever its area. The new `coupling/explosive-faces.test.js` case covers it, and it passes.
+
+**Pass 25's item and the wording.**
+- **The echo on the 75% lab set is closed by the lane manager's ruling** under Scott's stop-when-no-benefit rule: no published model reports that peak, the 75% set's range is the narrowest of the three, the held-out field and 100% predictions lie inside their ranges, and the echo does not show in Fauld. `docs/limits.md` now says so.
+- **The arrival wording is fixed** in `docs/limits.md`, on the lane manager's instruction. The free-air arrival, 1.23 ms against the field's 1.15 [1.12 to 1.17], is recorded as at the state of the art, being Kingery and Bulmash's own arrival fit (TP 20), the best published model.
+
+**Against the standard.** Every item of passes 7, 19, 22 and 25 is closed, by the build or by the lane manager's rulings (the shielded impulse and the 75% lab echo):
+- Kingery and Bulmash's surface and free-air curves, with real-air reflection and a held-out free-air record;
+- the strong-shock chart, the negative phase at the state of the art, and the Mach reflection;
+- face loading of structures and rigid bodies, shielding and channelling;
+- the ground wave's two phases and a cited drag blend;
+- hand-offs to sound and camera, and work counts.
+
 ## Catalog gaps found
 
 - **Soft bodies cut or torn into separate bodies.** SOFT-06 (landed in `a82ff99eb`) does not cover this. What exists:
