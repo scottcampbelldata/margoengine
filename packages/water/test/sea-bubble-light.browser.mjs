@@ -19,6 +19,7 @@ const grab = async (label) => {
 const show = (frame, action) =>
   page.evaluate(([frame, action]) => window.bubbleFilm.at(frame, action), [frame, action]);
 const control = (mode) => page.evaluate((mode) => window.bubbleFilm.control(mode), mode);
+const equalsPixels = (a, b) => a.width === b.width && a.height === b.height && Buffer.compare(a.data, b.data) === 0;
 
 function contrast(a, b) {
   let brighter = 0;
@@ -70,7 +71,7 @@ try {
   );
   const releaseImage = await grab('released');
   assert.deepEqual(await show(35), released);
-  assert.deepEqual((await grab('held')).data, releaseImage.data);
+  assert.ok(equalsPixels(await grab('held'), releaseImage), 'Frozen accepted air redraws identical pixels.');
   assert.equal(await control('hidden'), released.hash);
   const hidden = await grab('hidden');
   const glow = contrast(releaseImage, hidden);
@@ -80,20 +81,20 @@ try {
   const occluded = await grab('occluded');
   assert.equal(await control('occluded-hidden'), released.hash);
   const screenControl = await grab('occluded-hidden');
-  assert.deepEqual(occluded.data, screenControl.data, 'The opaque object intercepts the ray before the submerged air.');
+  assert.ok(equalsPixels(occluded, screenControl), 'The opaque object intercepts the ray before the submerged air.');
   assert.equal(await control('visible'), released.hash);
-  assert.deepEqual((await grab('uncovered')).data, releaseImage.data);
+  assert.ok(equalsPixels(await grab('uncovered'), releaseImage), 'Uncovering restores the same image.');
 
   const risen = await show(85);
   const risenImage = await grab('risen');
   assert.ok(risen.highest > released.highest + 0.02 && risen.held > 0, JSON.stringify(risen));
-  assert.notDeepEqual(risenImage.data, releaseImage.data);
+  assert.ok(!equalsPixels(risenImage, releaseImage), 'The rising accepted plume changes the rendered image.');
   assert.deepEqual(await show(35, 'restore'), released);
-  assert.deepEqual((await grab('restored')).data, releaseImage.data);
+  assert.ok(equalsPixels(await grab('restored'), releaseImage), 'Restoring the checkpoint redraws the same plume.');
   assert.deepEqual(await show(0), before);
-  assert.deepEqual((await grab('rewound')).data, beforeImage.data);
+  assert.ok(equalsPixels(await grab('rewound'), beforeImage), 'Rewind removes the accepted bubble cloud.');
   assert.deepEqual(await show(85), risen);
-  assert.deepEqual((await grab('replayed')).data, risenImage.data);
+  assert.ok(equalsPixels(await grab('replayed'), risenImage), 'Re-advance reproduces the later frame exactly.');
   assert.deepEqual(await page.evaluate(() => window.bubbleFilm.dispose()), { errors: [], validation: null });
   assert.deepEqual(errors, []);
   console.log(backend, JSON.stringify({ released, risen, glow, maximumError }));

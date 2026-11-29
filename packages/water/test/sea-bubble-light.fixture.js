@@ -1,4 +1,5 @@
 import { EngineKernel } from '/packages/core/dist/index.js';
+import { Environment } from '/packages/environment/dist/index.js';
 import { cylinderGeometry } from '/packages/geometry/dist/index.js';
 import { roundedBoxGeometry } from '/packages/geometry/dist/extras.js';
 import { createMesh, Material } from '/packages/materials/dist/index.js';
@@ -16,7 +17,7 @@ const fps = 60;
 const depth = 1.42;
 const size = [5.8, 3.35];
 const shot = [width, height];
-const lights = [9.3, 9.7, 10.1, 0.03];
+const lights = [13.3, 13.7, 14.1, 0.03];
 const stations = [
   { x: -0.94, y: -0.25, z: 0.23 },
   { x: 0.91, y: -0.79, z: 0.23 },
@@ -32,7 +33,7 @@ function placeBasin(engine) {
     materials.push(material);
     return material;
   };
-  const liner = mat('#171d22', 0.91);
+  const liner = mat('#131a20', 0.96);
   const rim = mat('#3a5461', 0.42, 0.58);
   const steel = mat('#a9b8b9', 0.36, 0.74);
   const enamel = mat('#b8843d', 0.67);
@@ -176,10 +177,14 @@ export async function mountBubbleLight() {
   engine.onError = (error) => errors.push(String(error));
   device.addEventListener('uncapturederror', (event) => errors.push(event.error.message));
   engine.scene.background = '#293b45';
-  engine.lighting.direction.set([0.77, 0.19, -0.609, 1]);
+  engine.lighting.direction.set([0.57, 0.16, -0.806, 1]);
   engine.lighting.radiance.set(lights);
   engine.lighting.ambient.fill(0);
   const basin = placeBasin(engine);
+  // A dark shroud around the bench suppresses background reflections while its side light illuminates the plume.
+  const shroud = new Float32Array(16 * 8 * 4);
+  for (let i = 0; i < shroud.length; i += 4) shroud.set([0.002, 0.003, 0.004, 1], i);
+  const field = await Environment.attach(engine, { width: 16, height: 8, data: shroud }, { size: 8, specularSize: 8 });
   const post = PostStack.attach(engine, [new Bloom({ strength: 0, exposure: 0 })]);
   const water = Water.attach(engine, {
     size,
@@ -187,9 +192,11 @@ export async function mountBubbleLight() {
     color: [0, 0, 0],
     whitecaps: 0,
     contactFoam: 'surface',
+    foamDistance: 0.015,
     waves: [{ direction: [1, 0], amplitude: 0, wavelength: 7 }],
     depth: () => post.depthTexture,
     sceneColor: () => post.sceneTexture,
+    reflectionEnvironment: field,
   });
   let visible = true;
   const overlay = SeaBubbleLight.attach(engine, {
@@ -229,6 +236,13 @@ export async function mountBubbleLight() {
   await waitForPipelines(draw);
   if (!shader) throw new Error('Compile the actual Water pass with SeaBubbleLight before capturing.');
   const slab = await probeOptics(device, shader);
+  const drawAt = async () => {
+    // The Water film-seek path resets its camera-space shoreline trail. All contained air comes straight from the
+    // accepted world, so a still or a replay has no tank-edge foam from a previously rendered camera frame.
+    water.resetTime();
+    water.setTime(world.time);
+    await draw();
+  };
 
   let frame = 0;
   const receipts = new Map();
@@ -268,14 +282,13 @@ export async function mountBubbleLight() {
       if (targetFrame > frame) world.advance(targetFrame);
       frame = targetFrame;
       if (action === 'save') saved.set(frame, world.takeSnapshot().bytes);
-      water.setTime(world.time);
-      await draw();
+      await drawAt();
       return state();
     },
     async control(mode) {
       visible = mode !== 'hidden' && mode !== 'occluded-hidden';
       basin.shutter.visible = mode === 'occluded' || mode === 'occluded-hidden';
-      await draw();
+      await drawAt();
       return state().hash;
     },
     async pixels() {
@@ -293,6 +306,7 @@ export async function mountBubbleLight() {
       overlay.dispose();
       water.dispose();
       post.dispose();
+      field.dispose();
       basin.dispose();
       target.destroy();
       readback.destroy();
