@@ -87,8 +87,8 @@ export function instancedVelocity(code: string): string {
     ],
     ['let world=f.model*p;', 'let world=(f.model*mat4x4f(k.m0,k.m1,k.m2,k.m3))*p;'],
     [
-      'o.previous=camera.previous*f.previousModel*old;',
-      'o.previous=camera.previous*(f.previousModel*mat4x4f(k.p0,k.p1,k.p2,k.p3))*old;',
+      'o.previous=camera.relativePrevious*vec4f((f.previousModel*old).xyz-camera.origin.xyz,1);',
+      'o.previous=camera.relativePrevious*vec4f(((f.previousModel*mat4x4f(k.p0,k.p1,k.p2,k.p3))*old).xyz-camera.origin.xyz,1);',
     ],
     ['o.uv=i.uv;o.alpha=i.color.a;', 'o.uv=i.uv;o.uv=o.uv*k.uvt.xyxy+k.uvt.zwzw;o.alpha=i.color.a*k.tint.a;'],
   ];
@@ -116,7 +116,7 @@ export function objectVelocity(
 ): string {
   // A moving cut-out (MToon UV animation) reads its alpha map at the animated UV, bound at 9 to 11.
   let code = `${opacity ? opacityCode(0, 5) : ''}${animated ? animationCode(0, 9) : ''}
-struct ObjectCamera {current:mat4x4f,previous:mat4x4f,settings:vec4f,viewport:vec4f}
+struct ObjectCamera {current:mat4x4f,previous:mat4x4f,settings:vec4f,viewport:vec4f,relativeCurrent:mat4x4f,relativePrevious:mat4x4f,origin:vec4f}
 struct ObjectFrame {model:mat4x4f,previousModel:mat4x4f,settings:vec4f,alpha:vec4f${transformed ? ',alphaUV0:vec4f,alphaUV1:vec4f' : ''}}
 @group(0) @binding(0) var<uniform> f:ObjectFrame;
 @group(0) @binding(4) var<uniform> camera:ObjectCamera;
@@ -125,7 +125,7 @@ struct Input {@location(0) position:${pbr ? 'vec4f' : 'vec3f'}${pbr ? ',@locatio
 struct Out {@builtin(position) @invariant clip:vec4f,@location(4) current:vec4f,@location(0) previous:vec4f${pbr ? ',@location(1) uv:vec4f,@location(2) alpha:f32' : ''}}
 @vertex fn vertex(i:Input,@builtin(vertex_index) index:u32)->Out {var o:Out;let p=vec4f(i.position.xyz,1);let valid=f.settings.z*camera.settings.z>0;let world=f.model*p;o.clip=camera.current*world;
   ${pbr ? 'let old=select(p,vec4f(previousVertices[index*5].xyz,1),valid);' : 'let old=p;'}
-  o.current=o.clip;o.previous=camera.previous*f.previousModel*old;if(!valid){o.previous.w=-1;}
+  o.current=camera.relativeCurrent*vec4f(world.xyz-camera.origin.xyz,1);o.previous=camera.relativePrevious*vec4f((f.previousModel*old).xyz-camera.origin.xyz,1);if(!valid){o.previous.w=-1;}
   ${pbr ? 'o.uv=i.uv;o.alpha=i.color.a;' : ''}return o;}
 ${motion}
 @fragment fn fragment(i:Out)->Motion {${pbr ? 'var uv=select(i.uv.xy,i.uv.zw,f.alpha.z>0.5);' + (transformed ? 'uv=vec2f(dot(f.alphaUV0.xy,uv)+f.alphaUV0.z,dot(f.alphaUV1.xy,uv)+f.alphaUV1.z);' : '') + `let alpha=textureSample(alphaMap,alphaSampler,${animated ? 'margoAnimatedUV(i.uv)' : 'uv'}).a*${opacity ? 'margoOpacityAt(i.uv)*' : ''}i.alpha*f.alpha.x;if(alpha<f.alpha.y){discard;}` : ''}

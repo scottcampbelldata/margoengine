@@ -791,6 +791,20 @@ still on the wind clock; lengths within 1 percent. `tests/nature.browser.mjs` (b
 compiling (the cloud stage calls the base sky's `daySky`) and now links a stand-in. Missing: a rerun of the
 timber-valley rail-line `shimmerMoving` (docs/known-bugs.md), per-branch modes, impostor sway.
 
+### Section 5 evidence: camera-relative velocity far from the origin (taa, scatter, headless, KB-SHOT-SUBVEL1, 2026-11-29)
+
+Core and the stage are unchanged. TAA (`packages/taa/src/relative.ts`) turns the float32 view-projections of this
+frame and the last into float64 matrices for an origin at this frame's eye, using the cameras' float64 `position` and
+one shared projection translation K = M3 + M012 eye, so the rounding of a far-from-origin translation is the same in
+both frames and leaves the velocity. The camera velocity pass reconstructs eye-relative positions from depth; the
+object, instanced and scatter velocity passes project `world - eye` with them and keep the world matrix for the
+`@invariant` clip. A matrix that its eye did not make (K moving between frames past 16 roundings) keeps the world
+matrices. The TAA object camera block grows from 160 to 304 bytes and scatter's velocity block from 272 to 416.
+Evidence: `packages/taa/test/relative.test.js` emulates the float32 shader maths 1.6 km out (still points at 3 m: world
+matrices 0.39 px median at 128 times scale, relative 0.0017 px at most); on the RTX A6000 the timber-valley rail-line
+still scene's velocity within 10 m reads a median 0.01 px at 8 sub-frames and 0.02 px at 64 (was 0.20 and 3.08).
+Missing: `@margoengine/shader/raw` velocity still uses the world matrices (docs/known-bugs.md).
+
 ### Section 5 evidence: motion vectors of a scatter in wind (scatter/velocity FG-16, 2026-11-24)
 
 New optional entry `@margoengine/scatter/velocity` (`packages/scatter/src/velocity.ts`), drawn inside TAA's object

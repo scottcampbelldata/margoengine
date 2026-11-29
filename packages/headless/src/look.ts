@@ -2225,6 +2225,7 @@ import {
 export {
   shimmerMoving,
   reprojectionMotion,
+  relativeViewProjections,
   depthFromDistance,
   motionBlur,
   PARALLAX_STEP,

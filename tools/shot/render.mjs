@@ -155,6 +155,12 @@ export const shotStep = async ({
   for (let sub = 0; sub < subs.length; sub++) {
     const { time, state, settings, film, shutter } = subs[sub];
     let { camera } = subs[sub];
+    // A probe's eye one draw before its last, read before this sub-frame moves the camera: the eye the previous
+    // view-projection below was made from, so the moving evidence can take that camera part out relative to the eye
+    // (KB-SHOT-SUBVEL1).
+    const priorEye =
+      viewProjection && kept !== null && sub === subs.length - 1 ? shot.get(engine)?.camera?.position : undefined;
+    const previousEye = priorEye?.length === 3 ? Array.from(priorEye) : undefined;
     // Heights above the ground (shot.page.ground): the page's ground added under the camera and the target,
     // as onGround in shot-file.mjs does. The page may give its ground only once it has loaded it.
     if (camera && ground) {
@@ -247,6 +253,7 @@ export const shotStep = async ({
           if (matrix?.length !== 16) throw new Error(`no engine camera at ${engine} for the probe's view-projection`);
           result.viewProjection = Array.from(matrix);
           if (previous) result.previousViewProjection = previous;
+          if (previous && previousEye) result.previousEye = previousEye;
         }
         // The light the frame was shaded with, for the T6 limits that follow it (KB-LOOK-TV-PALL1).
         if (light) result.light = await shot.light(engine);
@@ -492,6 +499,7 @@ export async function renderOnce(browser, file, { out, label, write, expect, onl
       const record = { index: kept, time: frame.time - shot.from, sha256: result.sha256 };
       if (result.viewProjection) record.viewProjection = result.viewProjection;
       if (result.previousViewProjection) record.previousViewProjection = result.previousViewProjection;
+      if (result.previousEye) record.previousEye = result.previousEye;
       if (result.light) record.light = result.light;
       // The eye of the last sub-frame, the one the view-projection above is of.
       if (result.viewProjection && result.camera) record.eye = [...result.camera.position];
@@ -706,10 +714,12 @@ export async function shoot(file, { out, output, source, runs = 2, check = 'ever
             water: next.aovs?.water,
             velocity: next.velocity,
             previousViewProjection: next.previousViewProjection,
+            previousEye: next.previousEye,
           },
           eye: record.eye,
           viewProjection: record.viewProjection,
           previousViewProjection: record.previousViewProjection,
+          previousEye: record.previousEye,
           nextViewProjection: next.viewProjection,
           shot: file.shot,
         });

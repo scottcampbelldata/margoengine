@@ -419,6 +419,40 @@ function invert4(m: ArrayLike<number>): Float64Array | undefined {
 }
 
 /**
+ * Two column-major view-projections moved to an origin at `eye` (the eye `viewProjection` was made from), so that
+ * {@link reprojectionMotion} between them carries no float32 rounding of their translations (KB-SHOT-SUBVEL1). An
+ * engine hands its matrices over in float32, and far from the origin their translation, about the eye's distance in
+ * size, rounds differently for each camera: 1.6 km out a still surface 3 m away moved about 0.02 px a frame from that
+ * alone, pixels once a short step's motion is scaled to a frame. The projection's own translation K (the matrix times
+ * [eye, 1]) is taken once, from `viewProjection`, and used for both, so its rounding leaves the motion
+ * ("relative to eye": Ohlarik, "Precisions, Precisions", AGI, 2008; Cozzi and Ring, "3D Engine Design for Virtual
+ * Globes", CRC Press, 2011, chapter 5). Both matrices must share their projection (an unjittered pair, or one jitter):
+ * K is the same for both only then. Positions are then relative to `eye`; NDC depths are unchanged.
+ * @throws RangeError unless both matrices have 16 finite values and both eyes 3.
+ */
+export function relativeViewProjections(
+  viewProjection: ArrayLike<number>,
+  eye: ArrayLike<number>,
+  nextViewProjection: ArrayLike<number>,
+  nextEye: ArrayLike<number>,
+): { viewProjection: Float64Array; nextViewProjection: Float64Array } {
+  const finite = (a: ArrayLike<number>, n: number) => a?.length === n && Array.from(a).every(Number.isFinite);
+  if (!finite(viewProjection, 16) || !finite(nextViewProjection, 16) || !finite(eye, 3) || !finite(nextEye, 3))
+    throw rangeError('Relative view-projections need two 16-value matrices and two 3-value eyes', 'headless');
+  const a = Float64Array.from(viewProjection),
+    b = Float64Array.from(nextViewProjection),
+    d0 = eye[0] - nextEye[0],
+    d1 = eye[1] - nextEye[1],
+    d2 = eye[2] - nextEye[2];
+  for (let r = 0; r < 4; r++) {
+    const k = viewProjection[12 + r] + viewProjection[r] * eye[0] + viewProjection[4 + r] * eye[1] + viewProjection[8 + r] * eye[2];
+    a[12 + r] = k;
+    b[12 + r] = nextViewProjection[r] * d0 + nextViewProjection[4 + r] * d1 + nextViewProjection[8 + r] * d2 + k;
+  }
+  return { viewProjection: a, nextViewProjection: b };
+}
+
+/**
  * The motion of every pixel of a still world seen by a moving camera: each pixel's depth (NDC z, in the convention of the
  * matrices) takes it back to the world by the inverse of `viewProjection`, and `nextViewProjection` takes it forward to
  * where it lands in the next frame. Column-major matrices. Pixels with no depth (`NaN`) move by 0.

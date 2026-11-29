@@ -13,6 +13,7 @@ import {
 import { invertMatrixStable } from '@margoengine/math/mat4';
 import { meshTriangles } from '../../shared/mesh-source.js';
 import { halton, jitterProjection } from './jitter.js';
+import { relativeCamera, relativeState } from './relative.js';
 import { Settle, settleDetect, settleResolve } from './settle.js';
 import { premultipliedDetect, premultipliedPresent, premultipliedResolve } from './alpha.js';
 import { premultipliedCanvas } from '../../shared/straight-display.js';
@@ -179,6 +180,13 @@ export interface TAAVelocityFrame {
   readonly context: Extract<PassContext, { backend: 'webgpu' }>;
   /** 36 floats: current view-projection, previous view-projection, width, height, history (1 or 0), 0. */
   readonly camera: Float32Array;
+  /**
+   * 36 floats: the same two view-projections relative to an origin O (this frame's eye, in float32), then O at 32 to 34
+   * and 1 at 35 (0 where TAA could not build them: then the world matrices and O = 0). Project `world - O` with them for
+   * the velocity, keeping `camera` for the `@invariant` clip position: a far-from-origin view rounds the world matrices'
+   * translation differently each frame, which reads as motion on still surfaces (KB-SHOT-SUBVEL1).
+   */
+  readonly relative: Float32Array;
   /** The view's TAA: state kept for last frame (previous matrices, times) is kept per key. */
   readonly key: object;
   readonly targets: readonly GPUColorTargetState[];
@@ -354,7 +362,16 @@ export class TAA implements EnginePlugin {
   private instanceHistories = new Map<InstanceRows, InstanceHistory>();
   /** The object velocity draws' shared camera block, and its rows. */
   private objectCamera?: GPUBuffer;
-  private readonly cameraRows = new Float32Array(40);
+  /** Rows 0 to 39 as `TAAVelocityFrame.camera` names them, then 40 to 75 `TAAVelocityFrame.relative`. */
+  private readonly cameraRows = new Float32Array(76);
+  /** This frame's camera-relative matrices (relativeCamera), for the camera velocity and the object block. */
+  private readonly relative = new Float32Array(36);
+  private readonly relativeColumn = relativeState();
+  /** The eye of the last resolved frame, in float64 as the camera holds it. */
+  private readonly previousEye = new Float64Array(3);
+  /** This frame's eye, kept until the frame is resolved. */
+  private readonly eye = new Float64Array(3);
+  private hasEye = false;
   private sources = new Set<VelocitySource | TAAVelocityPass>();
   private whiteTexture?: GPUTexture;
   private whiteView?: GPUTextureView;
@@ -636,8 +653,32 @@ export class TAA implements EnginePlugin {
         this.offset[1] = (halton(this.sample + 1, 3) - 0.5) / c.height;
       }
       this.values.set(c.camera.matrix);
-      this.values.set(this.valid ? this.previous : c.camera.matrix, 16);
-      if (!invertMatrixStable(c.camera.matrix, this.values.subarray(32, 48), this.workspace))
+      // Both frames' matrices relative to this frame's eye, so a still surface far from the origin reads no motion
+      // from float32 rounding (relative.ts, KB-SHOT-SUBVEL1); the camera velocity reconstructs and projects positions
+      // relative to that eye.
+      const position = (c.camera as { position?: ArrayLike<number> }).position;
+      this.hasEye = position?.length === 3;
+      if (this.hasEye) for (let i = 0; i < 3; i++) this.eye[i] = position![i];
+      const [viewWidth, viewHeight] = viewSize(c),
+        history = this.valid && !only;
+      // After a reset the matrix may change at will (a new projection): nothing to hold this frame's against.
+      if (!this.valid) this.relativeColumn.valid = false;
+      relativeCamera(
+        this.relative,
+        this.relativeColumn,
+        c.camera.matrix,
+        this.hasEye ? this.eye : undefined,
+        this.valid ? this.previous : c.camera.matrix,
+        this.hasEye ? (this.valid ? this.previousEye : this.eye) : undefined,
+        history
+          ? [
+              (2 * (this.lastOffset[0] - this.offset[0]) * c.width) / viewWidth,
+              (-2 * (this.lastOffset[1] - this.offset[1]) * c.height) / viewHeight,
+            ]
+          : [0, 0],
+      );
+      this.values.set(this.relative.subarray(16, 32), 16);
+      if (!invertMatrixStable(this.relative.subarray(0, 16), this.values.subarray(32, 48), this.workspace))
         throw new MargoError('state', 'Invalid TAA camera; give the camera a finite, invertible projection');
       toTarget(c, this.values, 16);
       fromTarget(c, this.values, 32);
@@ -948,7 +989,7 @@ struct Motion {@location(0) velocity:vec2f,@location(1) depth:f32}
     // flag, written once a frame.
     this.objectCamera ??= c.device.createBuffer({
       label: 'TAA object camera',
-      size: 160,
+      size: 304,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
     const block = this.cameraRows;
@@ -960,6 +1001,9 @@ struct Motion {@location(0) velocity:vec2f,@location(1) depth:f32}
     block[34] = +this.valid;
     const rect = viewRect(c);
     block.set(rect ? [rect[2] / c.width, rect[3] / c.height, rect[0] / c.width, rect[1] / c.height] : [1, 1, 0, 0], 36);
+    // The same two matrices relative to this frame's eye, and the eye (TAAVelocityFrame.relative).
+    block.set(this.relative, 40);
+    toTarget(c, block, 56);
     c.device.queue.writeBuffer(this.objectCamera, 0, block as Float32Array<ArrayBuffer>);
     const pending: MotionDraw[] = [],
       submitted = new Map<Mesh, Set<object>>(),
@@ -1472,6 +1516,7 @@ struct Motion {@location(0) velocity:vec2f,@location(1) depth:f32}
       const frame: TAAVelocityFrame = {
         context: c,
         camera: this.cameraRows.subarray(0, 36),
+        relative: this.cameraRows.subarray(40, 76),
         key: this,
         targets: [{ format: this.motionFormat }, { format: 'r32float' }],
         depthStencil: { format: c.descriptor.depthStencil!.format, depthWriteEnabled: false, depthCompare: 'equal' },
@@ -1527,6 +1572,7 @@ struct Motion {@location(0) velocity:vec2f,@location(1) depth:f32}
         this.front = next;
       }
       this.previous.set(c.camera.matrix);
+      this.previousEye.set(this.eye);
       this.lastOffset.set(this.offset);
       this.valid = true;
       this.frame++;

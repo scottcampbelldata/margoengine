@@ -127,6 +127,7 @@ interface TAAVelocityFrame {
         backend: 'webgpu';
     }>;
     readonly camera: Float32Array;
+    readonly relative: Float32Array;
     readonly key: object;
     readonly targets: readonly GPUColorTargetState[];
     readonly depthStencil: GPUDepthStencilState;

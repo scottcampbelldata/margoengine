@@ -33,6 +33,12 @@ export interface ScatterVelocityFrame {
   };
   /** 36 floats: current view-projection, previous view-projection, width, height, history (1 or 0), 0. */
   readonly camera: Float32Array;
+  /**
+   * 36 floats: both view-projections relative to an origin (this frame's eye) and the origin at 32 to 34, which the
+   * motion is projected with, so float32 rounding far from the world's origin reads no motion (KB-SHOT-SUBVEL1). A TAA
+   * without it gives the world matrices' motion.
+   */
+  readonly relative?: Float32Array;
   readonly key: object;
   readonly targets: readonly GPUColorTargetState[];
   readonly depthStencil: GPUDepthStencilState;
@@ -42,7 +48,8 @@ export interface ScatterVelocityFrame {
 // Frame values: current and previous view-projection (0-31), size (32: width, height, history, dominant coverage), the eye now and
 // before with each frame's pixel footprint in w (36, 40), the wind now and before (44, 48), the ground fit (52) and the
 // blades (56), the sway now and before (60, 64: plant top, reach, calm clock, clock rate): the colour pass's frame
-// values 68-80 and 84-87 for each frame.
+// values 68-80 and 84-87 for each frame. Then both view-projections relative to the origin at 100 (68, 84; this frame's eye
+// in TAA's relative rows), which the motion is projected with.
 // `cover` draws a ring's coverage-depth stage: the pose's coverage in `scatterCover`, kept above its threshold w; with
 // `dominant`, a covered stage's fragments the blade covers by at least that share (`frame.size.w`).
 const code = (split: boolean, cover: boolean, dominant = false) =>
@@ -51,7 +58,7 @@ const code = (split: boolean, cover: boolean, dominant = false) =>
   windShader +
   poseShader +
   `
-struct VelocityFrame {current:mat4x4f,previous:mat4x4f,size:vec4f,eye:vec4f,before:vec4f,wind:vec4f,windBefore:vec4f,ground:vec4f,blade:vec4f,sway:vec4f,swayBefore:vec4f}
+struct VelocityFrame {current:mat4x4f,previous:mat4x4f,size:vec4f,eye:vec4f,before:vec4f,wind:vec4f,windBefore:vec4f,ground:vec4f,blade:vec4f,sway:vec4f,swayBefore:vec4f,relativeCurrent:mat4x4f,relativePrevious:mat4x4f,origin:vec4f}
 struct Instance {position:vec4f,rotation:vec4f}
 @group(0) @binding(0) var<uniform> frame:VelocityFrame;
 @group(0) @binding(1) var<storage,read> instances:array<Instance>;
@@ -60,7 +67,7 @@ struct Output {@builtin(position) @invariant clip:vec4f,@location(0) current:vec
  let data=instances[index];
  let then=scatterPose(p,n,data.position,data.rotation,frame.ground,frame.blade,frame.before.xyz,frame.windBefore,frame.before.w,frame.swayBefore).world;
  let now=scatterPose(p,n,data.position,data.rotation,frame.ground,frame.blade,frame.eye.xyz,frame.wind,frame.eye.w,frame.sway).world;
- var o:Output;o.clip=frame.current*vec4f(now,1);o.current=o.clip;o.previous=frame.previous*vec4f(then,1);${cover ? 'o.cover=scatterCover;' : ''}
+ var o:Output;o.clip=frame.current*vec4f(now,1);o.current=frame.relativeCurrent*vec4f(now-frame.origin.xyz,1);o.previous=frame.relativePrevious*vec4f(then-frame.origin.xyz,1);${cover ? 'o.cover=scatterCover;' : ''}
  if(frame.size.z<=0.0){o.previous.w=-1.0;}
  return o;
 }
@@ -122,7 +129,7 @@ export interface ScatterVelocityOptions {
 export class ScatterVelocity {
   private readonly views = new Map<object, View>();
   private readonly pipelines = new Map<string, GPURenderPipeline>();
-  private readonly values = new Float32Array(68);
+  private readonly values = new Float32Array(104);
   private device?: GPUDevice;
   #disposed = false;
   /** The share a blade covers for a blended pixel to take its motion, or false (see `ScatterVelocityOptions`). */
@@ -151,7 +158,7 @@ export class ScatterVelocity {
     let view = this.views.get(frame.key);
     if (!view) {
       view = {
-        uniform: device.createBuffer({ size: 272, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }),
+        uniform: device.createBuffer({ size: 416, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }),
         groups: new Map(),
       };
       this.views.set(frame.key, view);
@@ -160,6 +167,11 @@ export class ScatterVelocity {
       p = parts.values;
     v.set(frame.camera.subarray(0, 36));
     v[35] = this.coverage || 0;
+    if (frame.relative) v.set(frame.relative, 68);
+    else {
+      v.set(frame.camera.subarray(0, 32), 68);
+      v.fill(0, 100, 104);
+    }
     v.set(p.subarray(16, 19), 36);
     v[39] = p[80];
     v.set(p.subarray(68, 72), 44);

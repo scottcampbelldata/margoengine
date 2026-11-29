@@ -4,7 +4,18 @@
 import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { decodePNG } from '@margoengine/headless/compare';
-import { depthFromDistance, reprojectionMotion } from '@margoengine/headless/look';
+import { depthFromDistance, relativeViewProjections, reprojectionMotion } from '@margoengine/headless/look';
+
+/**
+ * reprojectionMotion of a frame's NDC depth from its view-projection `from` (made at `fromEye`) to `to` (at `toEye`),
+ * with both matrices moved to the first eye when both eyes are known, so the float32 rounding of far-from-origin
+ * matrices reads as no motion (KB-SHOT-SUBVEL1).
+ */
+const reproject = (ndc, from, fromEye, to, toEye, width, height) => {
+  if (!fromEye || !toEye) return reprojectionMotion(ndc, from, to, width, height);
+  const pair = relativeViewProjections(from, fromEye, to, toEye);
+  return reprojectionMotion(ndc, pair.viewProjection, pair.nextViewProjection, width, height);
+};
 
 /** How far away, in metres, a pixel with no geometry and no sea is taken to be (a sky): far enough to move only with the camera's turn. */
 export const SKY_DISTANCE = 5000;
@@ -67,10 +78,11 @@ const writeDistance = (out, file, distance) =>
  * `next.velocity` (TAA's, as the shot tool records it) it writes `probes/<name>.velocity.f32` and
  * `probes/<name>.next-velocity.f32`, the engine's own motion of each pixel of the probe and of the next frame, in pixels;
  * with `previousViewProjection` (and the next frame's), the camera each one's last draw step began at, the velocity's
- * camera part over that step becomes the camera's motion over the frame interval (velocityInPixels).
+ * camera part over that step becomes the camera's motion over the frame interval (velocityInPixels); with each
+ * matrix's eye (`eye`, `previousEye`, `next.eye`) every reprojection is made relative to the eye (KB-SHOT-SUBVEL1).
  * With `next` it also writes `probes/<name>.distance.f32` and `probes/<name>.next-distance.f32`, each pixel's distance
  * from the eye in metres (float32, SKY_DISTANCE where nothing is drawn), for shimmerMoving's parallax blur reach.
- * @param {{ out: string, name: string, nextFile: string, next?: { eye?: number[], depth?: { file: string, exact?: string }, water?: { file: string }, velocity?: { file: string, jitter: number[], scale: number }, previousViewProjection?: number[] }, velocity?: { file: string, jitter: number[], scale: number }, eye: number[], viewProjection: number[], nextViewProjection: number[], previousViewProjection?: number[], shot: { moving: { depthScale: number }, horizon: { y: number } | null, aovs: string[] } }} options
+ * @param {{ out: string, name: string, nextFile: string, next?: { eye?: number[], depth?: { file: string, exact?: string }, water?: { file: string }, velocity?: { file: string, jitter: number[], scale: number }, previousViewProjection?: number[], previousEye?: number[] }, velocity?: { file: string, jitter: number[], scale: number }, eye: number[], viewProjection: number[], nextViewProjection: number[], previousViewProjection?: number[], previousEye?: number[], shot: { moving: { depthScale: number }, horizon: { y: number } | null, aovs: string[] } }} options
  */
 export async function writeMoving({
   out,
@@ -82,6 +94,7 @@ export async function writeMoving({
   viewProjection,
   nextViewProjection,
   previousViewProjection,
+  previousEye,
   shot,
 }) {
   const water = shot.aovs.includes('water'),
@@ -94,7 +107,7 @@ export async function writeMoving({
       viewProjection,
       shot,
     }),
-    motion = reprojectionMotion(ndc, viewProjection, nextViewProjection, width, height);
+    motion = reproject(ndc, viewProjection, eye, nextViewProjection, next?.eye, width, height);
   copyFileSync(join(out, nextFile), join(out, 'probes', `${name}.next.png`));
   writeMotion(out, `probes/${name}.motion.f32`, motion);
   const entry = { next: `probes/${name}.next.png`, motion: `probes/${name}.motion.f32` };
@@ -108,7 +121,7 @@ export async function writeMoving({
     viewProjection: nextViewProjection,
     shot,
   });
-  const back = reprojectionMotion(after.ndc, nextViewProjection, viewProjection, width, height);
+  const back = reproject(after.ndc, nextViewProjection, next.eye, viewProjection, eye, width, height);
   writeMotion(out, `probes/${name}.back.f32`, back);
   // Both frames' distances, so the blur reach takes a surface the camera alone moves as smearing only over what lies a
   // depth step behind it (KB-LOOK-TV-POOLFAILS1).
@@ -122,13 +135,13 @@ export async function writeMoving({
   };
   // Each velocity's own camera part, over its last draw step, is taken out and the camera's motion over the frame
   // interval put in (`camera`), when the probe's record holds the camera that step began at.
-  const cameraOf = (frame, from, to, frameMotion) =>
-    from ? { step: reprojectionMotion(frame, to, from, width, height), frame: frameMotion } : undefined;
+  const cameraOf = (frame, from, fromEye, to, toEye, frameMotion) =>
+    from ? { step: reproject(frame, to, toEye, from, fromEye, width, height), frame: frameMotion } : undefined;
   if (velocity?.file) {
     writeMotion(
       out,
       `probes/${name}.velocity.f32`,
-      velocityInPixels(out, velocity, width, height, cameraOf(ndc, previousViewProjection, viewProjection, motion)),
+      velocityInPixels(out, velocity, width, height, cameraOf(ndc, previousViewProjection, previousEye, viewProjection, eye, motion)),
     );
     moved.velocity = `probes/${name}.velocity.f32`;
   }
@@ -142,7 +155,7 @@ export async function writeMoving({
         next.velocity,
         width,
         height,
-        cameraOf(after.ndc, next.previousViewProjection, nextViewProjection, turned),
+        cameraOf(after.ndc, next.previousViewProjection, next.previousEye, nextViewProjection, next.eye, turned),
       ),
     );
     moved.nextVelocity = `probes/${name}.next-velocity.f32`;

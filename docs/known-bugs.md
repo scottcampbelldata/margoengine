@@ -1217,18 +1217,38 @@ both registry mirrors and the snapshot fingerprint.
 - **Fix:** one helper (`packages/shared/occlude-ambient.js`) multiplies every ambient term. Test:
   `packages/scatter/test/contact.browser.mjs` (1.000 against 0.502 before and after).
 
-### Open 2026-11-29: a probe's velocity drawn over many sub-frames reads still surfaces as moving (KB-SHOT-SUBVEL1, shot tool and velocity)
+### Fixed 2026-11-29: a probe's velocity drawn over many sub-frames read still surfaces as moving (KB-SHOT-SUBVEL1, taa, scatter, headless, shot tool)
 
 - **Repro:** the rail-line fire-off shot (`.lane/rail-nofire.json` in lane B) with `subframes` 64 in place of 8,
   `node tools/shot/cli.mjs <file> --once --seconds 1.1`, then |velocity - motion| per pixel of the early probe by
   distance. With 8 sub-frames and every plant still (wind bend removed), within 10 m the median is 0.20 px and 11 %
   read over half a pixel; with 64 sub-frames, wind on, the median within 10 m is 3.08 px and 98 % read over half a
   pixel (10 to 20 m: 0.96 px, 82 %; beyond 400 m: 0.01 px). The check then leaves those pixels out as moving.
-- **Cause (suspected, not traced):** the probe's velocity is the last sub-frame step scaled to a frame
-  (`tools/shot/render.mjs`, scale 1 / fps / step: 16 at 8 sub-frames, 128 at 64). The error grows with nearness,
-  as a float32 rounding of world positions about 1.6 km from the origin projected twice and differenced over a
-  0.26 ms step would. Next: measure the same still scene's velocity at 8, 16, 32 and 64 sub-frames, then compare a
-  camera-relative projection in the velocity passes, or a velocity over the whole frame interval in the shot tool.
+- **Cause:** float32 view-projections far from the origin. A matrix's translation column is about the eye's distance
+  from the origin in size (1.6 km here) and rounds to about 1e-4 in clip space, differently for each eye as the camera
+  moves. Every velocity pass (TAA's camera, object and instanced passes, `@margoengine/scatter/velocity`) projected
+  world positions with this frame's and last frame's rounded matrices, so a still surface 3 m away read about 0.02 px
+  of false motion a frame; the probe scales the last sub-frame step's velocity to a frame (16 at 8 sub-frames, 128 at
+  64), which made it pixels. The shot tool then took the velocity's own camera step out with `reprojectionMotion`
+  between the same float32 matrices, which added the same rounding again (with the passes fixed alone, 64 sub-frames
+  still read a median 2.06 px within 10 m).
+- **Fix:** camera-relative velocity ("relative to eye": Ohlarik, "Precisions, Precisions", AGI, 2008; Cozzi and Ring,
+  "3D Engine Design for Virtual Globes", CRC Press, 2011, chapter 5). TAA (`packages/taa/src/relative.ts`) builds both
+  frames' matrices in float64 for an origin at this frame's eye from the float32 matrices and the cameras' float64
+  positions, taking the projection's own translation once so its rounding is shared by both frames, and every velocity
+  pass projects `world - eye`; the `@invariant` clip positions keep the world matrices, so the equal depth test still
+  meets the colour pass. A camera whose matrix its position did not make keeps the world matrices. Custom drawers get
+  the matrices as `TAAVelocityFrame.relative`. The shot tool records the eye of a probe's last-but-one draw and makes
+  every reprojection relative to the eye with `relativeViewProjections` (`@margoengine/headless/look`). Still scene,
+  wind bend removed, within 10 m: 8 sub-frames median 0.20 to 0.01 px, over half a pixel 11.0 to 0.3 percent; 64
+  sub-frames median 3.08 to 0.02 px, 98 to 0.3 percent, so 8 and 64 now agree (10 to 60 m: 3 to 4 percent either way,
+  as before at 8). Regression tests: `packages/taa/test/relative.test.js` and
+  `packages/headless/tests/look-relative.test.js` (float32 shader and matrix maths against the float64 camera).
+- **Still open:** `@margoengine/shader/raw`'s `margoVelocity` takes the current position from the rasterized fragment
+  and projects the previous one with the world matrix, so a raw mesh far from the origin keeps the old error; moving it
+  to `frame.relative` needs a varying for the current position in its `MargoVelocity` struct.
+- **Rail-line look after the fix (still scene):** shimmerMoving early 0.934 to 0.842 percent, mid 0.644 to 0.503
+  (bound 0.5): the change in near grass coverage with camera position (KB-LOOK-TV-POOLFAILS1) remains.
 
 ### Open 2026-11-28: four timber-valley shots fail look checks once they pool frames and carry velocity (KB-LOOK-TV-POOLFAILS1, scenes)
 

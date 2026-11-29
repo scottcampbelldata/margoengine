@@ -25,6 +25,7 @@ export interface ScatterVelocityFrame {
         readonly height: number;
     };
     readonly camera: Float32Array;
+    readonly relative?: Float32Array;
     readonly key: object;
     readonly targets: readonly GPUColorTargetState[];
     readonly depthStencil: GPUDepthStencilState;
