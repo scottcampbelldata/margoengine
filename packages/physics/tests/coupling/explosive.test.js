@@ -188,7 +188,7 @@ test('film direction: aim and spread put every fragment in the cone, speedScale 
   refused({ speedScale: 0 });
 });
 
-test("a buried charge throws its crater's rock at Roth's speed, in Stagg's sizes, from the crater's mouth", async () => {
+test("a buried charge throws its crater's rock by the point-source law, between the rim's speed and Roth's, in Stagg's sizes", async () => {
   const { energyBudget, EXPLOSIVES, rockThrowSpeed, ROCK_UNIFORMITY } = await import('../../dist/explosive.js');
   const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity: [0, -9.81, 0] });
   const solver = new ExplosionSolver();
@@ -202,18 +202,33 @@ test("a buried charge throws its crater's rock at Roth's speed, in Stagg's sizes
   const f = solver.fragments();
   assert.equal(f.length, 400 * FRAGMENT_WORDS);
   const budget = energyBudget(100 * EXPLOSIVES.tnt.heatOfDetonation, 2);
-  const speed = rockThrowSpeed(EXPLOSIVES.tnt.gurney, 100 / budget.craterMass, 'limestone');
-  assert.ok(speed > 0);
-  const sizes = [];
+  const fastest = rockThrowSpeed(EXPLOSIVES.tnt.gurney, 100 / budget.craterMass, 'limestone');
+  const R = budget.craterRadius,
+    slowest = 0.3 * Math.sqrt(9.81 * R),
+    mu = 0.55;
+  assert.ok(fastest > slowest);
+  const sizes = [],
+    shares = [];
   for (let i = 0; i < f.length; i += FRAGMENT_WORDS) {
     const v = Math.hypot(f[i + 3], f[i + 4], f[i + 5]);
-    assert.ok(Math.abs(v - speed) < 1e-9 * speed, `launch ${v} against ${speed}`);
-    const elevation = Math.asin(f[i + 4] / v);
-    assert.ok(elevation >= Math.PI / 6 - 1e-9 && elevation <= Math.PI / 3 + 1e-9);
+    assert.ok(v >= slowest * (1 - 1e-12) && v <= fastest * (1 + 1e-12), `speed ${v}`);
+    assert.ok(Math.abs(Math.asin(f[i + 4] / v) - Math.PI / 4) < 1e-9, 'at 45 degrees');
     assert.ok(Math.abs(f[i + 1]) < 1e-12, 'from the ground surface');
-    assert.ok(Math.hypot(f[i], f[i + 2]) <= budget.craterRadius + 1e-9, 'inside the crater mouth');
+    // The faster, the nearer the centre: x = R (v / v*)^(-mu).
+    const x = Math.hypot(f[i], f[i + 2]);
+    assert.ok(Math.abs(x - R * (v / slowest) ** -mu) < 1e-9 * R, `launched at ${x}`);
+    shares.push((v / slowest) ** (-3 * mu));
     sizes.push(Math.cbrt((6 * f[i + 6]) / (Math.PI * 2600)));
   }
+  // The share of the mass faster than v, (v / v*)^(-3 mu), is uniform between Roth's fastest and the rim.
+  const floor = (fastest / slowest) ** (-3 * mu);
+  shares.sort((a, b) => a - b);
+  let ksShare = 0;
+  shares.forEach((x, i) => {
+    const cdf = (x - floor) / (1 - floor);
+    ksShare = Math.max(ksShare, Math.abs(cdf - i / shares.length), Math.abs(cdf - (i + 1) / shares.length));
+  });
+  assert.ok(ksShare < 1.63 / Math.sqrt(shares.length), `speed law KS ${ksShare}`);
   // Sizes drawn as Rosin-Rammler of Stagg's uniformity about 0.26 of the depth: Kolmogorov-Smirnov at the 1 % level.
   sizes.sort((a, b) => a - b);
   const xc = 0.26 * 2;
@@ -224,11 +239,52 @@ test("a buried charge throws its crater's rock at Roth's speed, in Stagg's sizes
   });
   assert.ok(ks < 1.63 / Math.sqrt(sizes.length), `KS ${ks}`);
   world.advance(1200);
-  // After 20 s (a 65 m/s throw at up to 60 degrees flies about 12 s) every piece over 2 cm has come down; only fine pieces
-  // falling near their settling speed are still in the air.
+  // After 20 s every piece over 2 cm has come down; only fine pieces falling near their settling speed are in the air.
   const after = solver.fragments();
   for (let i = 0; i < after.length; i += FRAGMENT_WORDS) {
     const size = Math.cbrt((6 * after[i + 6]) / (Math.PI * 2600));
     if (after[i + 7] === 1) assert.ok(size < 0.02, `a ${size} m piece still flying`);
   }
+  assert.throws(
+    () =>
+      new PhysicsWorld({ rate: { num: 60, den: 1 } }).add(new ExplosionSolver(), {
+        charges: [{ ...charge, ejecta: { mu: 2 } }],
+      }),
+    coded,
+  );
+});
+
+test("the thrown rock's blanket falls with range as Sonder et al.'s measured ejecta deposits do", () => {
+  // Sonder et al. 2022 (Figure 5): ejecta collected in boxes 2.5 to 13.5 m from their 90 g charges 0.3 m down in loose
+  // fill; the mass per area falls as r^-3.7, r^-3.3 and r^-3.8 (pads 1 and 2), r^-3.5 and r^-3.1 (pad 3) and r^-2.9
+  // (pad 4), leaving out the two directions their jets dominate (exponential). Nothing here was set from them.
+  const measured = [3.7, 3.3, 3.8, 3.5, 3.1, 2.9];
+  const mean = measured.reduce((a, b) => a + b, 0) / measured.length;
+  const spread = Math.sqrt(measured.reduce((a, x) => a + (x - mean) ** 2, 0) / (measured.length - 1));
+  const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity: [0, -9.81, 0] });
+  const solver = new ExplosionSolver();
+  world.add(solver, {
+    charges: [{ position: [0, -0.3, 0], energy: 4.37e5, depth: 0.3, ejecta: { pieces: 20000, mu: 0.4 } }],
+    soil: { density: 1800 },
+  });
+  world.advance(600);
+  const f = solver.fragments();
+  const edges = [2.5, 3.5, 5, 7, 10, 13.5];
+  const mass = new Array(edges.length - 1).fill(0);
+  for (let i = 0; i < f.length; i += FRAGMENT_WORDS) {
+    assert.equal(f[i + 7], 2, 'every piece has landed');
+    const r = Math.hypot(f[i], f[i + 2]);
+    for (let b = 0; b < mass.length; b++) if (r >= edges[b] && r < edges[b + 1]) mass[b] += f[i + 6];
+  }
+  // The log-log slope of mass per area against range over their boxes' span.
+  const points = mass.map((m, b) => [
+    Math.log(Math.sqrt(edges[b] * edges[b + 1])),
+    Math.log(m / (Math.PI * (edges[b + 1] ** 2 - edges[b] ** 2))),
+  ]);
+  const mx = points.reduce((a, p) => a + p[0], 0) / points.length,
+    my = points.reduce((a, p) => a + p[1], 0) / points.length;
+  const slope =
+    points.reduce((a, p) => a + (p[0] - mx) * (p[1] - my), 0) / points.reduce((a, p) => a + (p[0] - mx) ** 2, 0);
+  // One blast against the measured blasts' scatter: within two of their standard deviations of their mean.
+  assert.ok(Math.abs(-slope - mean) < 2 * spread, `blanket falls as r^${slope}, measured ${mean} +/- ${spread}`);
 });

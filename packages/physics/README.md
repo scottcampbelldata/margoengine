@@ -9796,9 +9796,13 @@ console.log(gas.slice(0, HOT_GAS_WORDS), fireball(63.5).radius);
 ```
 
 A buried charge's `ejecta` throws its crater's rock as `pieces` representative pieces flown like fragments (landing on
-the terrain bed when there is one). They leave from the crater's mouth, between 30 and 60 degrees above the ground, at the
-speed `rockThrowSpeed(gurney, c/m, rock)` gives for the charge's mass over the crater's. This is Roth's (1979) flyrock law,
-v^2 = 2E (kappa c/m - lambda), with `ROCK_THROW` constants for `granite` and `limestone`. Their sizes follow
+the terrain bed when there is one). Their speeds follow the point-source law of crater ejecta (Housen and Holsapple 2011,
+as Holsapple 2022 restates it): the mass faster than v goes as (v / v*)^(-3 mu), with `mu` 0.55 for rock (default) and
+0.4 for dry sand and soil, from v* = 0.3 sqrt(g R) at the rim of a crater of radius R up to the speed
+`rockThrowSpeed(gurney, c/m, rock)` gives for the charge's mass over the crater's, the fastest. This is Roth's (1979)
+flyrock law, v^2 = 2E (kappa c/m - lambda), with `ROCK_THROW` constants for `granite` and `limestone`. Each piece leaves
+from x = R (v / v*)^(-mu) from the crater's centre, at 45 degrees, in every direction. Flown through the air, a charge of
+Sonder et al.'s blasts lays a blanket falling as r^-3.1 from 2.5 to 13.5 m, against their measured r^-3.4 +/- 0.35. Their sizes follow
 `rockFragmentSize`, a Rosin-Rammler distribution of Stagg's (1987) uniformity 1.022 about `size` (default 0.26 of the
 depth), and `density` (default 2600 kg/m^3) gives their masses. They take a tumbling fragment's drag by their `shape`
 as the case fragments do. The checks are civil blasting measurements:

@@ -78,6 +78,7 @@ export interface ChargeEjecta {
     readonly pieces?: number;
     readonly size?: number;
     readonly density?: number;
+    readonly mu?: number;
     readonly shape?: FragmentShape;
     readonly dragCoefficient?: number;
 }

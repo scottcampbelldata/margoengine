@@ -130,10 +130,12 @@ export interface ChargeFilm {
 }
 
 /**
- * The rock a buried charge throws from its crater, as `pieces` representative pieces flown like fragments. They leave from
- * the crater's mouth at Roth's (1979) flyrock speed for the charge's mass over the crater's (`rockThrowSpeed`), between 30
- * and 60 degrees above the ground in every direction, and their sizes follow Stagg's (1987) Rosin-Rammler distribution
- * (`ROCK_UNIFORMITY`) about `size`.
+ * The rock a buried charge throws from its crater, as `pieces` representative pieces flown like fragments. Their speeds
+ * follow the point-source law of crater ejecta (Housen and Holsapple 2011, as Holsapple 2022 restates it): the mass faster
+ * than v goes as (v / v*)^(-3 mu), from v* = 0.3 sqrt(g R) at the crater's rim (R its radius) up to Roth's (1979) flyrock
+ * speed for the charge's mass over the crater's (`rockThrowSpeed`), the fastest. Each leaves from where that law puts it,
+ * x = R (v / v*)^(-mu) from the centre, at 45 degrees in every direction, and their sizes follow Stagg's (1987)
+ * Rosin-Rammler distribution (`ROCK_UNIFORMITY`) about `size`.
  */
 export interface ChargeEjecta {
   /** The rock (default granite): its throw law. */
@@ -144,6 +146,11 @@ export interface ChargeEjecta {
   readonly size?: number;
   /** The rock's density, kg/m^3 (default 2600). */
   readonly density?: number;
+  /**
+   * The host's point-source exponent mu (default 0.55, rock; 0.4 for dry sand and soil; Holsapple 2022, Table 1): the
+   * ejecta speeds fall off as (v / v*)^(-3 mu) in mass.
+   */
+  readonly mu?: number;
   /** The pieces' shape, for their drag (default 2 : sqrt 2 : 1, the mean of impact fragments; see `FragmentShape`). */
   readonly shape?: FragmentShape;
   /**
@@ -677,25 +684,34 @@ export class ExplosionSolver implements Solver<ExplosionParams> {
           e.dragCoefficient === undefined
             ? NEWTON_SPHERE_DRAG * newtonDragCorrection(e.shape ?? {}, density / AIR_DENSITY)
             : finite(e.dragCoefficient, `${at} ejecta drag coefficient`, 'Pass a number such as 0.7.');
-        const speed = rockThrowSpeed(gurneyVelocity(explosive), mass / budget.craterMass, rock);
+        const fastest = rockThrowSpeed(gurneyVelocity(explosive), mass / budget.craterMass, rock);
+        const mu = finite(e.mu ?? 0.55, `${at} ejecta mu`, 'Pass 0.55 for rock or 0.4 for dry soil.', true);
+        if (mu > 1)
+          throw invalidExplosive(`${at} ejecta mu must be up to 1; got ${mu}. Pass 0.55 for rock or 0.4 for dry soil.`);
         const mouth = budget.craterRadius;
+        // The point-source law: the rim's slowest ejecta at 0.3 sqrt(g R), the mass faster than v as (v / v*)^(-3 mu), up
+        // to Roth's fastest (none above it), each from x = R (v / v*)^(-mu).
+        const slowest = 0.3 * Math.sqrt((soil.gravity ?? 9.81) * mouth);
+        const floor = fastest > slowest ? pow(fastest / slowest, -3 * mu) : 1;
+        const cosine = Math.SQRT1_2;
         for (let k = 0; k < pieces; k++) {
           const slot = owners.length;
           const q = random.uniform(4, slot, index);
           const x = rockFragmentSize(Math.min(q, 1 - 1e-12), xc);
           const m = (density * Math.PI * x * x * x) / 6;
           const azimuth = 2 * Math.PI * random.uniform(5, slot, index);
-          const elevation = (Math.PI / 6) * (1 + random.uniform(6, slot, index));
-          const at0 = mouth * pow(random.uniform(7, slot, index), 0.5);
+          const share = floor + (1 - floor) * (1 - random.uniform(6, slot, index));
+          const speed = slowest * pow(share, -1 / (3 * mu));
+          const at0 = mouth * pow(share, 1 / 3);
           const c = cos(azimuth),
             sn = sin(azimuth);
           fragments.push([
             p[0] + at0 * c,
             p[1] + depth,
             p[2] + at0 * sn,
-            speed * cos(elevation) * c,
-            speed * sin(elevation),
-            speed * cos(elevation) * sn,
+            speed * cosine * c,
+            speed * cosine,
+            speed * cosine * sn,
             m,
             WAITING,
           ]);
