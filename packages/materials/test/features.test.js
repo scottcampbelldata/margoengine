@@ -593,7 +593,7 @@ test('the eye wears an upper lid by default, measured from its up, and false lea
       queue: { writeBuffer: (_b, _o, data) => written.push(Float32Array.from(data)) },
     };
   eye().bindings(device);
-  assert.equal(written.at(-1).length, 36);
+  assert.equal(written.at(-1).length, 40);
   assert.deepEqual([...written.at(-1).slice(20, 24)], [0.375, 0, -0.4, 1 / 6].map(Math.fround));
   eye({ lid: false }).bindings(device);
   assert.deepEqual([...written.at(-1).slice(20, 24)], [0, 0, 0, 0]);
@@ -613,7 +613,7 @@ test('the eye wears an upper lid by default, measured from its up, and false lea
   const code = modules(frame()).find((c) => c.includes('fn margoEyeSurface('));
   assert.match(
     code,
-    /s\.occlusion\*=select\(1\.0,\(0\.2015\+0\.7985\*\(1\.0-1\.0\/\(1\.0\+0\.44\*lq\+1\.15\*lq\*lq\)\)\),lid\.w>0\.0\)\+select\(0\.0,/,
+    /s\.occlusion\*=select\(1\.0,mix\(\(0\.2015\+0\.7985\*\(1\.0-1\.0\/\(1\.0\+0\.44\*lq2\+1\.15\*lq2\*lq2\)\)\),\(0\.2015\+0\.7985\*\(1\.0-1\.0\/\(1\.0\+0\.44\*lq\+1\.15\*lq\*lq\)\)\),lash\.z\),lid\.w>0\.0\)\+select\(0\.0,/,
   );
   assert.match(
     code,
@@ -659,6 +659,70 @@ test('the eye wears a lower lid by default that shades the ground light above it
     return seen / all;
   };
   for (const q of [0, 0.25, 0.5, 1, 2, 4]) assert.ok(Math.abs(visible(q) - q / Math.hypot(1, q)) < 0.005, `q ${q}`);
+});
+
+// The upper lashes are a fringe past the lid's ledge that lets part of the light through (Scott's CC old man: the white
+// under his lid was lit full a few pixels under the margin, where a photograph darkens a third of the opening). A ray
+// from the white over the ledge that passes under the lash tips is free; one that crosses the fringe keeps the fringe's
+// transmittance, exp(-0.42) for 90 to 160 lashes 0.1 mm thick along a 30 mm margin (Thibaut et al. 2010).
+test('the upper lashes shade the white under the lid as a fringe that lets part of the light through', async () => {
+  const written = [],
+    device = {
+      createBuffer: () => ({ destroy() {} }),
+      queue: { writeBuffer: (_b, _o, data) => written.push(Float32Array.from(data)) },
+    };
+  eye().bindings(device);
+  assert.deepEqual([...written.at(-1).slice(36, 40)], [0, 0, 1, 0], 'no lashes let everything through');
+  eye({ lashes: { reach: 0.45, lift: -0.02 } }).bindings(device);
+  assert.deepEqual([...written.at(-1).slice(36, 40)], [0.45, -0.02, 0.66, 0].map(Math.fround));
+  eye({ lashes: { reach: 0.6, lift: 0.1, transmittance: 0.5 } }).bindings(device);
+  assert.deepEqual([...written.at(-1).slice(36, 40)], [0.6, 0.1, 0.5, 0].map(Math.fround));
+  assert.throws(() => eye({ lashes: { reach: 0, lift: 0 } }), RangeError);
+  assert.throws(() => eye({ lashes: { reach: 0.4 } }), RangeError);
+  assert.throws(() => eye({ lashes: { reach: 0.4, lift: 0, transmittance: 2 } }), RangeError);
+  assert.throws(() => eye({ lid: false, lashes: { reach: 0.4, lift: 0 } }), RangeError);
+  assert.throws(() => eye({ lashes: true }), TypeError);
+  const { engine, frame } = await scene();
+  createMesh(engine, quad, new PbrMaterial({ features: [eye({ lashes: { reach: 0.45, lift: 0 } })] }));
+  const code = modules(frame()).find((c) => c.includes('fn margoEyeSurface('));
+  assert.match(code, /let lq2=min\(lq,max\(below\+lash\.y,0\.0\)\/max\(max\(lash\.x\*0\.8333333,lid\.w\),0\.0001\)\);/);
+  assert.match(
+    code,
+    /mix\(1\.0,margoEyeLash\.z,clamp\(3\.0\*\(margoEyeLash\.x\*dot\(l,margoEyeUp\)-\(margoEyeBelow\+margoEyeLash\.y\)/,
+  );
+  // The ambient term is the ledge's fit at two slopes: the integral of the cosine-weighted overcast sky over the rays
+  // the ledge and a fringe of lashes from 2/3 of the reach to the reach (8 to 12 mm, Thibaut et al. 2010) leave, the
+  // ground carrying 0.2015 of the light, within the fit's 0.005 and the mean length's 0.003.
+  const V = (q) => 0.2015 + 0.7985 * (1 - 1 / (1 + 0.44 * q + 1.15 * q * q));
+  const exact = (below, depth, reach, lift, kept) => {
+    let up = 0,
+      blocked = 0;
+    for (let i = 0; i < 400; i++)
+      for (let j = 0; j < 400; j++) {
+        const z = (i + 0.5) / 400,
+          y = Math.sqrt(1 - z * z) * Math.sin((2 * Math.PI * (j + 0.5)) / 400);
+        if (y <= 0) continue;
+        const w = (z * (1 + 2 * y)) / 3,
+          s = y / z;
+        up += w;
+        if (s * depth > below) blocked += w;
+        else blocked += w * (1 - kept) * Math.min(1, Math.max(0, (3 * (reach - (below + lift) / s)) / reach));
+      }
+    return 1 - blocked / (up / (1 - 0.2015));
+  };
+  for (const [reach, lift] of [
+    [0.45, -0.02],
+    [0.8, 0],
+    [0.6, 0.15],
+    [1.2, -0.1],
+  ])
+    for (const below of [0.02, 0.1, 0.3, 0.8]) {
+      const depth = 1 / 6,
+        q = below / depth,
+        q2 = Math.min(q, Math.max(below + lift, 0) / Math.max((reach * 5) / 6, depth)),
+        shader = V(q2) + 0.66 * (V(q) - V(q2));
+      assert.ok(Math.abs(shader - exact(below, depth, reach, lift, 0.66)) < 0.008, `${reach} ${lift} ${below}`);
+    }
 });
 
 test('the eye carries its centre and axis along a follow matrix and reads an iris that fills part of its map', () => {

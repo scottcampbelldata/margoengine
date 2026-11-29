@@ -23041,6 +23041,19 @@ portrait's distance, so a cut drew a hard cap at the hairline and stubble as bri
   surface colour that absorption makes (Chiang's fit run backwards, c = exp(-sqrt(sigma_a) s)): the environment light,
   which keeps the plain model, and the Kajiya and Kay diffuse read the surface colour, and on a white opacity card they
   drew the lashes white around dark fibre highlights.
+- Lash fringe shading on the white (2026-11-29): `eye({lashes})` lets a fringe past the lid's ledge pass part of the
+  light, and `eyeLashFringe` in `@margoengine/humans` measures its reach and lift on a person's lash meshes. Lash count
+  (90 to 160 upper), length (8 to 12 mm) and mid-shaft thickness (0.08 to 0.12 mm): A. Thibaut, M. De Becker, L. Caisey
+  et al., "Human eyelash characterization", British Journal of Dermatology 162(2), 304-310, 2010,
+  https://doi.org/10.1111/j.1365-2133.2009.09487.x (count and length as summarised in Contact Lens Spectrum, December
+  2013, "Dry Eye Dx and Tx"; thickness from the L'Oreal eyelash dossier citing the same group). Transmittance exp(-n w)
+  for a layer of randomly placed fibres (Beer-Lambert). The lift angle of lashes was measured by J. I. Na et al.,
+  "Ethnic characteristics of eyelashes: a comparative analysis in Asian and Caucasian females",
+  British Journal of Dermatology 155(6), 1170-1176, 2006, but its values were not reachable, so the fringe's lift is
+  measured on the model's own lashes and `eye()` has no default fringe. The fringe's ambient term reuses the ledge's
+  overcast-sky fit at two slopes (exact for the model within the fit's 0.005, checked by quadrature in
+  packages/materials/test/features.test.js). Character Creator's `Std_Eye_Occlusion` mesh ships at opacity 0 with its
+  own shader, whose parameters are not in the file; it stays hidden and the shadow is derived from the lid and lashes.
 
 ## Sparse morph targets from file to GPU (`@margoengine/gltf` `sparseAccessor`, `@margoengine/animation` morph pass, 2026-11-29)
 

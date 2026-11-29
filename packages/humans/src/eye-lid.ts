@@ -135,3 +135,43 @@ function fit(xs: number[], ys: number[]): { height: number; tilt: number; curve:
   const clamp = (v: number, a: number) => Math.min(a, Math.max(-a, v));
   return { height: clamp(c[0], 1), tilt: clamp(c[1], 2), curve: clamp(c[2], 2), columns: xs.length };
 }
+
+/**
+ * The upper lash fringe over `ball`, for `eye({lashes})`: the lash tips' reach along the axis from the margin's point on
+ * the ball and their height above the margin, in eyeball radii, from the lash meshes' vertices (xyz per vertex, in the
+ * ball's space) within 0.3 radii either side of the axis and above it; undefined when there are none. The tips are the
+ * vertices furthest out along the axis, so a curled fringe gives where its fibres end.
+ * @example
+ * const lashes = eyeLashFringe({center, axis, radius}, lashMesh.positions, lid.height);
+ * const feature = eye({center, axis, lid, lashes});
+ */
+export function eyeLashFringe(
+  ball: EyeBall,
+  positions: ArrayLike<number>,
+  margin: number,
+): { reach: number; lift: number } | undefined {
+  const { center, radius } = ball,
+    axis = unit(ball.axis),
+    lifted = ball.up ?? [0, 1, 0];
+  if (!axis || !(radius > 0) || center.length < 3 || !(Math.abs(margin) < 1)) return undefined;
+  const up = unit(
+    sub(
+      lifted,
+      axis.map((c) => c * dot(lifted, axis)),
+    ),
+  );
+  if (!up) return undefined;
+  const right = cross(up, axis);
+  let reach = -Infinity,
+    lift = 0;
+  for (let k = 0; k + 2 < positions.length; k += 3) {
+    const d = sub([positions[k], positions[k + 1], positions[k + 2]], center),
+      h = dot(d, up) / radius,
+      f = dot(d, axis) / radius;
+    // Above the axis, in front of the ball's middle and no further than two radii: this eye's upper lashes.
+    if (Math.abs(dot(d, right)) / radius < 0.3 && h > 0 && h < 2 && f > 0 && f < 3 && f > reach) [reach, lift] = [f, h];
+  }
+  if (reach === -Infinity) return undefined;
+  const out = { reach: reach - Math.sqrt(1 - margin * margin), lift: lift - margin };
+  return out.reach > 0 && out.reach <= 2 && Math.abs(out.lift) <= 1 ? out : undefined;
+}

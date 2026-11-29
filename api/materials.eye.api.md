@@ -17,6 +17,12 @@ export interface EyeFeature extends MaterialFeature {
     lowerLidHeight: number;
 }
 
+export interface EyeLashes {
+    reach: number;
+    lift: number;
+    transmittance?: number;
+}
+
 export interface EyeLid {
     height?: number;
     tilt?: number;
@@ -43,6 +49,7 @@ export interface EyeOptions {
     up?: readonly [number, number, number];
     lid?: EyeLid | false;
     lowerLid?: EyeLid | false;
+    lashes?: EyeLashes | false;
     limbus?: number;
     limbusWidth?: number;
     veins?: number;

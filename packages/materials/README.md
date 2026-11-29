@@ -1442,7 +1442,15 @@ import {eye} from 'margoengine/materials/eye';
 const hooded = eye({lid: {height: 0.2, curve: -0.42}}); // the margin 0.2 radii above the axis, falling to the corners
 const low = eye({lowerLid: {height: -0.42, curve: 0.25}}); // the lower margin 0.42 radii under the axis
 const bare = eye({lid: false, lowerLid: false}); // an eyeball on its own
+const lashed = eye({lashes: {reach: 0.45, lift: 0}}); // a lash fringe 0.45 radii out, level with the margin
 ```
+
+The upper lashes (`lashes`) are a fringe past the lid's ledge that lets part of the light through: a ray from the white
+that clears the ledge but passes over the lash tips keeps `transmittance` of its light (default 0.66, exp(-0.42) for 90
+to 160 lashes 0.1 mm thick along a 30 mm margin, Thibaut et al. 2010), and one under the tips is free. The tips spread
+from 2/3 of `reach` to `reach` (lashes of 8 to 12 mm), so a light's lash shadow fades in instead of ending on a line.
+`@margoengine/humans` `addPerson` measures `reach` and `lift` on a person's own lash meshes. The lower lashes are not
+modelled.
 
 | Option | Meaning |
 | --- | --- |
@@ -1464,6 +1472,7 @@ const bare = eye({lid: false, lowerLid: false}); // an eyeball on its own
 | `up` | The eye's up, in the mesh's axes: where the upper lid is, and the iris picture's up (default `[0, 1, 0]`) |
 | `lid` | The upper lid, or `false` for a bare eyeball: `height` of its margin above the axis in radii, -1 to 1 (default 0.375, 4.5 mm of 12); `tilt`, its rise per radius toward the eye's right (`up` cross `axis`), -2 to 2 (default 0); `curve`, its fall toward the corners, the margin being height + tilt s + curve s^2 at s radii across, -2 to 2 (default -0.4); `depth`, how far it stands out from the ball in radii, above 0, at most 1 (default 1/6, 2 mm of 12) |
 | `lowerLid` | The lower lid: `{height, tilt, curve, depth}` in radii (height negative, under the axis), or `false` (default height -0.45, tilt 0, curve 0.3, depth 1/6) |
+| `lashes` | The upper lash fringe, or `false` (default false; `addPerson` measures it): `reach`, how far the tips stand out along the axis from the margin's point on the ball, above 0, at most 2 radii; `lift`, the tips' height above the margin, -1 to 1 radii; `transmittance`, the share of light a ray crossing the fringe keeps, 0 to 1 (default 0.66). Needs a lid |
 | `limbus` | How dark the limbal ring is where the cornea meets the white, 0 to 1. Live on the feature (default 0.6: in a close-up photograph of a living eye, Wikimedia Commons Human_eye_close_up.jpg, CC BY-SA 4.0, the ring keeps 0.44 of the white's light beside it, linear) |
 | `limbusWidth` | Width of the ring at half its darkness, as a share of the iris's radius, above 0, at most 1 (default 0.12, 0.7 mm of a 5.85 mm iris radius, the same photograph's dark band) |
 | `veins` | How strongly the conjunctival veins show on the white, 0 to 1, densest toward the corners and fading at the limbus. Live on the feature (default 0.35) |

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Engine, TransformStore } from '../../core/dist/extension.js';
 import { GLTFAsset, PBRModel } from '../../gltf/dist/pbr.js';
-import { addPerson, eyeLidMargin, personEye, personMaterials } from '../dist/index.js';
+import { addPerson, eyeLashFringe, eyeLidMargin, personEye, personMaterials } from '../dist/index.js';
 import { figure } from './figure.js';
 import { optionalGPU } from '../../../tests/support/optional-gpu.js';
 
@@ -395,6 +395,31 @@ test('eyeLidMargin finds the upper lid margin a head skin leaves over an eye', (
   );
   // No skin in front: no lid.
   assert.equal(eyeLidMargin({ center, axis: [0, 0, 1], radius }, { positions: [], indices: [] }), undefined);
+});
+
+// The eye's lash fringe is measured on the person's own lash meshes: Scott's CC old man's short lashes stand 0.45 radii
+// out along the axis from the margin's point on the ball, level with the margin.
+test('eyeLashFringe measures the upper lash tips past the margin, and ignores the lower lashes and the other eye', () => {
+  const center = [0.03, 1.6, 0.05],
+    radius = 0.0125,
+    margin = 0.3,
+    on = Math.sqrt(1 - margin * margin),
+    at = (side, up, out) => [center[0] + side * radius, center[1] + up * radius, center[2] + out * radius],
+    positions = [
+      // An upper lash from the margin out and slightly down, the furthest tip 0.45 radii past the ball.
+      ...at(0, margin, on),
+      ...at(0.05, margin - 0.01, on + 0.3),
+      ...at(-0.1, margin - 0.02, on + 0.45),
+      // A lower lash, the other eye and a lash beyond the corner reach further but are not this eye's upper fringe.
+      ...at(0, -0.4, on + 0.9),
+      ...at(2.5, margin, on + 0.9),
+      ...at(0.6, margin, on + 0.9),
+    ],
+    fringe = eyeLashFringe({ center, axis: [0, 0, 1], radius }, positions, margin);
+  assert.ok(Math.abs(fringe.reach - 0.45) < 1e-9, `reach ${fringe.reach}`);
+  assert.ok(Math.abs(fringe.lift + 0.02) < 1e-9, `lift ${fringe.lift}`);
+  assert.equal(eyeLashFringe({ center, axis: [0, 0, 1], radius }, [], margin), undefined);
+  assert.equal(eyeLashFringe({ center, axis: [0, 0, 1], radius }, at(0, -0.4, on + 0.9), margin), undefined);
 });
 
 test('eyeLidMargin finds the lower lid margin under the eye the same way', () => {

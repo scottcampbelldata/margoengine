@@ -50,6 +50,16 @@
 // behind its front stroma (the iris's thickness, Wang et al. 2011), met by the same refracted ray further on, so it
 // shifts against the front with the view; crypts open the stroma onto it in three hashed rows about the collarette. The
 // lid margins' heights are live, so a blink moves the lid's shading with the lid.
+// The upper lashes (`lashes`, 2026-11-29) are a fringe past the ledge: a ray from the white that clears the ledge but
+// passes over the lash tips crosses the fringe once. Its lashes run along the ray's path, so the ray meets one if it
+// falls on one across the margin: 90 to 160 upper lashes (Thibaut, De Becker, Caisey et al., "Human eyelash
+// characterization", Br J Dermatol 162(2), 2010) along a margin of about 30 mm, 0.08 to 0.12 mm thick at mid shaft,
+// cover n w = 0.42 of a line across them, and randomly placed fibres let exp(-0.42) = 0.66 through (Beer-Lambert for a
+// random fibre layer). Lash lengths run 8 to 12 mm (the same study), so the fringe's tips spread from 2/3 of the longest
+// to the longest and a light's lash shadow fades in linearly across that spread instead of a hard line. The ambient
+// term is exact for the same model in two slopes of the ledge's fit: rays steeper than q = below / depth meet the ledge,
+// rays under q2 = (below + lift) / reach pass under the tips, and the rest keep the transmittance, V = V(q2) + T (V(q) -
+// V(q2)), with the mean length 5/6 of the reach in q2 (within 0.005 of the integral over the spread).
 import { ggxD, smithGCorrelated } from '../../shared/light-terms.js';
 import { direction, float, localShaded, shaded, vertexFields, within } from './character-light.js';
 import { whiteTexture } from '../../shared/white-texture.js';
@@ -124,6 +134,12 @@ export interface EyeOptions {
    */
   lowerLid?: EyeLid | false;
   /**
+   * The upper lashes, a fringe of fibres standing out from the upper lid's margin that lets part of the light through,
+   * or false for none. Only with a lid. Default false; `@margoengine/humans` `addPerson` measures them on a person's
+   * own lash meshes.
+   */
+  lashes?: EyeLashes | false;
+  /**
    * How dark the limbal ring is where the cornea meets the white, 0 (none) to 1 (black). Live on the feature. Default
    * 0.6: in a close-up photograph of a living eye (Wikimedia Commons, Human_eye_close_up.jpg, CC BY-SA 4.0) the ring
    * keeps 0.44 of the light of the white beside it, linear.
@@ -177,6 +193,23 @@ export interface EyeLid {
   /** How far the lid stands out from the ball, in radii, above 0 and at most 1. Default 1/6 (2 mm of 12). */
   depth?: number;
 }
+/**
+ * The upper lash fringe of `eye()`, from the margin's point on the ball to the lash tips, in eyeball radii. A ray from
+ * the white that passes under the tips but over the lid's ledge crosses the fringe once and keeps `transmittance` of its
+ * light; one that passes under the tips is free.
+ */
+export interface EyeLashes {
+  /** How far the tips stand out along the eye's axis from the margin's point on the ball, in radii, above 0 and at most 2. */
+  reach: number;
+  /** How far the tips stand above the margin (below it if negative), in radii, from -1 to 1. */
+  lift: number;
+  /**
+   * Share of the light a ray keeps crossing the fringe, 0 to 1. Default 0.66: 90 to 160 upper lashes (Thibaut et al.
+   * 2010) along a 30 mm margin, 0.1 mm thick at mid shaft, cover 0.42 of a line across them, and randomly placed fibres
+   * let exp(-0.42) through.
+   */
+  transmittance?: number;
+}
 /** What `eye()` returns: the feature, and the numbers that stay live. */
 export interface EyeFeature extends MaterialFeature {
   /** Pupil radius, as a share of the iris's radius. */
@@ -216,13 +249,21 @@ const code = (
   sclera = false,
   scleraNormal = false,
   scleraScale = '1.0',
-) => `struct MargoEyeRows {iris:vec4f, shape:vec4f, centre:vec4f, axis:vec4f, right:vec4f, lid:vec4f, low:vec4f, look:vec4f, layer:vec4f}
+) => `struct MargoEyeRows {iris:vec4f, shape:vec4f, centre:vec4f, axis:vec4f, right:vec4f, lid:vec4f, low:vec4f, look:vec4f, layer:vec4f, lash:vec4f}
 @group(${group}) @binding(132) var<uniform> margoEyeRows:MargoEyeRows;
-${mapped ? `@group(${group}) @binding(133) var margoEyeMap:texture_2d<f32>;\n@group(${group}) @binding(134) var margoEyeSampler:sampler;\n` : ''}${sclera ? `@group(${group}) @binding(136) var margoEyeScleraMap:texture_2d<f32>;
+${mapped ? `@group(${group}) @binding(133) var margoEyeMap:texture_2d<f32>;\n@group(${group}) @binding(134) var margoEyeSampler:sampler;\n` : ''}${
+  sclera
+    ? `@group(${group}) @binding(136) var margoEyeScleraMap:texture_2d<f32>;
 @group(${group}) @binding(137) var margoEyeScleraSampler:sampler;
-` : ''}${scleraNormal ? `@group(${group}) @binding(138) var margoEyeScleraNormalMap:texture_2d<f32>;
+`
+    : ''
+}${
+  scleraNormal
+    ? `@group(${group}) @binding(138) var margoEyeScleraNormalMap:texture_2d<f32>;
 @group(${group}) @binding(139) var margoEyeScleraNormalSampler:sampler;
-` : ''}var<private> margoEyeCornea:f32;
+`
+    : ''
+}var<private> margoEyeCornea:f32;
 var<private> margoEyeLook:vec3f;
 var<private> margoEyeRoughness:f32;
 var<private> margoEyeWet:f32;
@@ -231,6 +272,7 @@ var<private> margoEyeBelow:f32;
 var<private> margoEyeDepth:f32;
 var<private> margoEyeAbove:f32;
 var<private> margoEyeLowDepth:f32;
+var<private> margoEyeLash:vec3f;
 fn margoEyeHash(k:f32)->f32 {
   var x=bitcast<u32>(i32(k))*747796405u+2891336453u; x=((x>>((x>>28u)+4u))^x)*277803737u; x^=x>>22u;
   return f32(x>>8u)/16777216.0;
@@ -310,7 +352,11 @@ fn margoEyeSurface(i:Out,n:vec3f,under:Surface)->Surface {
   let lq=max(below,0.0)/max(lid.w,0.0001);
   let low=margoEyeRows.low; let above=dot(d,up)/radius-(low.x+(low.y+low.z*sx)*sx);
   let uq=max(above,0.0)/max(low.w,0.0001);
-  s.occlusion*=select(1.0,${lidAmbient('lq')},lid.w>0.0)+select(0.0,-0.2015*(1.0-uq/sqrt(1.0+uq*uq)),low.w>0.0);
+  // The lash fringe: rays steeper than lq2 pass under the tips; between it and lq they cross the fringe and keep lash.z.
+  // Lashes run from 2/3 of the longest to the longest (8 to 12 mm): the ambient term takes the mean, 5/6.
+  let lash=margoEyeRows.lash; let tips=max(lash.x,lid.w);
+  let lq2=min(lq,max(below+lash.y,0.0)/max(max(lash.x*0.8333333,lid.w),0.0001));
+  s.occlusion*=select(1.0,mix(${lidAmbient('lq2')},${lidAmbient('lq')},lash.z),lid.w>0.0)+select(0.0,-0.2015*(1.0-uq/sqrt(1.0+uq*uq)),low.w>0.0);
   // The tear meniscus: a concave strip look.w radii high on the lower margin, its normal turning from the ball's to up.
   let mt=above/max(look.w,0.0001); let edge=max(fwidth(mt),0.0001);
   let strip=select(0.0,smoothstep(0.0,edge,mt)*(1.0-smoothstep(1.0-edge,1.0,mt)),low.w>0.0&&look.w>0.0&&height>0.0);
@@ -318,6 +364,7 @@ fn margoEyeSurface(i:Out,n:vec3f,under:Surface)->Surface {
   s.n=normalize(mix(s.n,cos(turn)*ball+sin(turn)*lift,strip)); s.roughness=mix(s.roughness,0.02,strip);
   margoEyeRoughness=s.roughness;
   margoEyeUp=up; margoEyeBelow=below; margoEyeDepth=lid.w; margoEyeAbove=above; margoEyeLowDepth=low.w;
+  margoEyeLash=vec3f(tips,lash.y,lash.z);
   return s;
 }
 fn margoEyeLight(n:vec3f,v:vec3f,l:vec3f,base:vec3f)->vec3f {
@@ -329,7 +376,8 @@ fn margoEyeLight(n:vec3f,v:vec3f,l:vec3f,base:vec3f)->vec3f {
   let film=coat*${ggxD.replaceAll('a2', 'w2')}*${smithGCorrelated.replaceAll('a2', 'w2')}/max(4*nv,0.0001);
   let through=select(0.0,max(dot(-refract(-l,n,1.0/${chamber}),margoEyeLook),0.0),nl>0.0);
   let lit=select(1.0,1.0-smoothstep(0.0,0.02,margoEyeDepth*dot(l,margoEyeUp)-margoEyeBelow*dot(l,margoEyeLook)),margoEyeDepth>0.0)*
-    select(1.0,1.0-smoothstep(0.0,0.02,-margoEyeLowDepth*dot(l,margoEyeUp)-margoEyeAbove*dot(l,margoEyeLook)),margoEyeLowDepth>0.0);
+    select(1.0,1.0-smoothstep(0.0,0.02,-margoEyeLowDepth*dot(l,margoEyeUp)-margoEyeAbove*dot(l,margoEyeLook)),margoEyeLowDepth>0.0)*
+    select(1.0,mix(1.0,margoEyeLash.z,clamp(3.0*(margoEyeLash.x*dot(l,margoEyeUp)-(margoEyeBelow+margoEyeLash.y)*dot(l,margoEyeLook))/max(margoEyeLash.x*dot(l,margoEyeUp),0.0001),0.0,1.0)),margoEyeDepth>0.0&&dot(l,margoEyeUp)>0.0);
   return lit*(1-coat)*((1-fresnel)*base/3.14159265*mix(nl,through,margoEyeCornea)+d*g*fresnel/max(4*nv,0.0001))+lit*film;
 }
 `;
@@ -359,7 +407,20 @@ export function eye(options: EyeOptions = {}): EyeFeature {
     look = direction(options.axis ?? [0, 0, 1], 'eye axis'),
     upward = direction(options.up ?? [0, 1, 0], 'eye up'),
     lid = options.lid === false ? undefined : (options.lid ?? {}),
-    lower = options.lowerLid === false ? undefined : (options.lowerLid ?? {});
+    lower = options.lowerLid === false ? undefined : (options.lowerLid ?? {}),
+    lashes = options.lashes || undefined;
+  if (options.lashes !== undefined && options.lashes !== false && (lashes === null || typeof lashes !== 'object'))
+    throw new TypeError('eye lashes must be {reach, lift} in eyeball radii, or false for none');
+  if (lashes && !lid) throw new RangeError('eye lashes stand on the upper lid; make the eye with a lid');
+  // reach, lift, transmittance; none is a fringe that lets everything through.
+  const lashRow = lashes
+    ? [
+        within(lashes.reach, 0, 2, 'eye lashes reach'),
+        within(lashes.lift, -1.000001, 1, 'eye lashes lift'),
+        within(lashes.transmittance ?? 0.66, -1e-9, 1, 'eye lashes transmittance'),
+        0,
+      ]
+    : [0, 0, 1, 0];
   if (options.lid !== false && (lid === null || typeof lid !== 'object'))
     throw new TypeError('eye lid must be an object of lid numbers or false; pass {} for the default lid');
   if (options.lowerLid !== false && (lower === null || typeof lower !== 'object'))
@@ -419,7 +480,7 @@ export function eye(options: EyeOptions = {}): EyeFeature {
     ],
     f0 = ((ior - 1) / (ior + 1)) ** 2,
     cached = new Map<string, string>(),
-    data = new Float32Array(36),
+    data = new Float32Array(40),
     moved = new Float64Array(9),
     buffers = new Map<GPUDevice, { buffer: GPUBuffer; last: Float32Array }>();
   let users = 0,
@@ -548,6 +609,7 @@ export function eye(options: EyeOptions = {}): EyeFeature {
       data.set([moved[0], moved[1], moved[2], 1, moved[3], moved[4], moved[5], 0, moved[6], moved[7], moved[8], 0], 8);
       data.set(lidRow, 20);
       data.set(lowRow, 24);
+      data.set(lashRow, 36);
       data.set([limbus, limbusWidth, veins, lower ? meniscus : 0, stroma, crypts, 0, 0], 28);
       // Steady frames upload nothing.
       if (data.some((v, k) => v !== held.last[k])) {

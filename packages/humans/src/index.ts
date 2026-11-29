@@ -13,10 +13,10 @@ import { centerOfRotationSkinning } from '@margoengine/animation/cor';
 import { Animator } from '@margoengine/animator';
 import { install, Texture, type MaterialInstallation, type ModelFeatures } from '@margoengine/materials';
 import { skin, type SkinOptions } from '@margoengine/materials/skin';
-import { eye, type EyeLid, type EyeOptions } from '@margoengine/materials/eye';
-import { eyeLidMargin } from './eye-lid.js';
+import { eye, type EyeLashes, type EyeLid, type EyeOptions } from '@margoengine/materials/eye';
+import { eyeLashFringe, eyeLidMargin } from './eye-lid.js';
 
-export { eyeLidMargin, type EyeBall, type EyeLidMargin } from './eye-lid.js';
+export { eyeLashFringe, eyeLidMargin, type EyeBall, type EyeLidMargin } from './eye-lid.js';
 import { colorAbsorption, hair, hairCards, type HairCardOptions, type HairOptions } from '@margoengine/materials/hair';
 import type { Hands, HandsOptions } from '@margoengine/rigging/hands';
 import type { BlinkOptions, Blinker } from './blink.js';
@@ -335,6 +335,7 @@ export async function personEye(model: PBRModel, p: Primitive): Promise<EyeOptio
       const lids = lidFromHead(model, p, center, out.axis, length);
       if (lids) out.lid = lids.lid;
       if (lids?.lowerLid) out.lowerLid = lids.lowerLid;
+      if (lids?.lashes) out.lashes = lids.lashes;
       // The iris's radius on the ball, sin of the angle from the axis, between the vertices just inside and just
       // outside the iris's radius in the map.
       const below = [-Infinity, 0],
@@ -380,36 +381,47 @@ function lidFromHead(
   center: readonly number[],
   axis: readonly number[],
   radius: number,
-): { lid: EyeLid; lowerLid?: EyeLid } | undefined {
-  const heads = model.primitives.filter((q) => (q.material as { name?: string }).name === 'Std_Skin_Head');
+): { lid: EyeLid; lowerLid?: EyeLid; lashes?: EyeLashes } | undefined {
+  const nameOf = (q: Primitive) => (q.material as { name?: string }).name ?? '',
+    heads = model.primitives.filter((q) => nameOf(q) === 'Std_Skin_Head');
   if (!heads.length) return undefined;
   const inverse = new Float64Array(16),
     into = new Float64Array(16),
-    eyeSpace = p.node ? invertMatrix(p.node.matrix, inverse) : undefined,
-    positions: number[] = [],
-    indices: number[] = [];
-  for (const head of heads) {
-    const m = eyeSpace && head.node ? multiplyMatrices(inverse, head.node.matrix, into) : undefined,
-      v = head.vertices,
-      base = positions.length / 3;
-    for (let k = 0; k < v.length; k += 20) {
-      const [x, y, z] = [v[k], v[k + 1], v[k + 2]];
-      if (m)
-        positions.push(
-          m[0] * x + m[4] * y + m[8] * z + m[12],
-          m[1] * x + m[5] * y + m[9] * z + m[13],
-          m[2] * x + m[6] * y + m[10] * z + m[14],
-        );
-      else positions.push(x, y, z);
+    eyeSpace = p.node ? invertMatrix(p.node.matrix, inverse) : undefined;
+  // The primitives' vertices in p's mesh axes, and their triangles.
+  const gather = (prims: Primitive[]) => {
+    const positions: number[] = [],
+      indices: number[] = [];
+    for (const q of prims) {
+      const m = eyeSpace && q.node ? multiplyMatrices(inverse, q.node.matrix, into) : undefined,
+        v = q.vertices,
+        base = positions.length / 3;
+      for (let k = 0; k < v.length; k += 20) {
+        const [x, y, z] = [v[k], v[k + 1], v[k + 2]];
+        if (m)
+          positions.push(
+            m[0] * x + m[4] * y + m[8] * z + m[12],
+            m[1] * x + m[5] * y + m[9] * z + m[13],
+            m[2] * x + m[6] * y + m[10] * z + m[14],
+          );
+        else positions.push(x, y, z);
+      }
+      for (let k = 0; k < q.indices.length; k++) indices.push(q.indices[k] + base);
     }
-    for (let k = 0; k < head.indices.length; k++) indices.push(head.indices[k] + base);
-  }
-  const margin = eyeLidMargin({ center, axis, radius }, { positions, indices });
+    return { positions, indices };
+  };
+  const margin = eyeLidMargin({ center, axis, radius }, gather(heads));
   if (!margin) return undefined;
-  const { lower } = margin;
+  const { lower } = margin,
+    // The lash meshes (Character Creator's Std_Eyelash cards and Lash_<part>_Transparency strands), for the fringe.
+    lashMeshes = model.primitives.filter((q) => NAMES.cards.includes(nameOf(q)) || ccHairOf(nameOf(q), 'Lash')),
+    lashes = lashMeshes.length
+      ? eyeLashFringe({ center, axis, radius }, gather(lashMeshes).positions, margin.height)
+      : undefined;
   return {
     lid: { height: margin.height, tilt: margin.tilt, curve: margin.curve },
     ...(lower && { lowerLid: { height: lower.height, tilt: lower.tilt, curve: lower.curve } }),
+    ...(lashes && { lashes }),
   };
 }
 

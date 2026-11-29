@@ -103,6 +103,11 @@ export interface PersonReceiver {
 
 export function addPerson(engine: Engine, model: PBRModel, options?: PersonOptions): Promise<Person>;
 
+export function eyeLashFringe(ball: EyeBall, positions: ArrayLike<number>, margin: number): {
+    reach: number;
+    lift: number;
+} | undefined;
+
 export function eyeLidMargin(ball: EyeBall, skin: {
     positions: ArrayLike<number>;
     indices: ArrayLike<number>;

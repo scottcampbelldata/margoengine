@@ -220,7 +220,17 @@ console.log(personMaterials(['Std_Skin_Head', 'Std_Eye_L', 'Std_Cornea_L', 'Boxe
 model it also measures the upper lid's margin on the head's skin (`Std_Skin_Head`) with `eyeLidMargin`: seen along the
 eye's axis, the first point up the ball in nine columns across it that the skin hides, by ray casting (Moller and
 Trumbore 1997) and bisection, fitted with a parabola, so the eye's lid shading starts at the margin a camera sees. Walking down the ball the same
-way gives the lower lid's margin (`lower` in the result), which `personEye` passes as `lowerLid`.
+way gives the lower lid's margin (`lower` in the result), which `personEye` passes as `lowerLid`. `eyeLashFringe`
+measures the upper lash fringe on the model's lash meshes (`Std_Eyelash` cards and `Lash_<part>_Transparency`
+strands): the vertices above the axis within 0.3 radii of it, the furthest out along the axis being the tips, as
+`eye()`'s `lashes` (`reach` from the margin's point on the ball, `lift` above the margin), so the lashes shade the white.
+
+```ts
+import {eyeLashFringe} from 'margoengine/humans';
+// One lash from a margin 0.3 radii up, its tip 0.4 radii past the ball: reach about 0.4, lift 0.
+const on = Math.sqrt(1 - 0.3 * 0.3);
+console.log(eyeLashFringe({center: [0, 0, 0], axis: [0, 0, 1], radius: 1}, [0, 0.3, on, 0, 0.3, on + 0.4], 0.3));
+```
 
 ```ts
 import {eyeLidMargin} from 'margoengine/humans';
