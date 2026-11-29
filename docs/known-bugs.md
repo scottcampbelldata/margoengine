@@ -130,8 +130,12 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   0.023, over the check's 0.002), which counted every sky pixel as lit; 583beedbe (KB-CLEAR-DEFAULT1) decodes it
   (0.0018), as it should.
 - **Fix:** both shares are over the ground pixels only, told from sky by the first view's scene depth (core clears it to
-  0). The view and the bars are unchanged; `control` and `brighter` still read every pixel. Test:
-  packages/biomes/tests/shadows-compare.test.js.
+  0). The view is unchanged and no bar is wider; `control` and `brighter` still read every pixel. Two bars were added so
+  that reading ground only lets nothing through: the ground holds over 0.81 of the frame (0.821 as framed, so a hole or
+  a tile that never streamed fails), and the darkened pixels are still at least 0.05 of the whole frame. On the real
+  frame (RTX A6000) the mask matches the picture: no sky pixel counts as ground and no ground pixel as sky. Test:
+  packages/biomes/tests/shadows-compare.test.js (unlit ground, a hole, a view of the sky, weak and missing shadows each
+  fail).
 
 ### Fixed 2026-11-29: ranges that share a block fetched it twice, so a cold glTF stream fetched up to 54 percent more than the file (KB-CACHE-RANGESHARE1, cache)
 

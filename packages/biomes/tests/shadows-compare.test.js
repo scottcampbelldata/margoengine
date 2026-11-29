@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { compareShadows, luma } from './shadows-compare.mjs';
+import { assertShadowFrame } from './shadows-bars.mjs';
 
 const frame = (pixels) => new Float32Array(pixels.flatMap((v) => [v, v, v, 1]));
 // Scene depth of a frame that is ground everywhere (core clears depth to 0, so ground is above it).
@@ -98,4 +99,25 @@ test('the check page draws single-sampled frames unless asked for 4x MSAA', () =
   const runner = readFileSync(join(import.meta.dirname, 'shadows-check.mjs'), 'utf8');
   assert.match(runner, /assert\.equal\(r\.control, 0,/);
   assert.ok(runner.indexOf('r.control, 0') < runner.indexOf('r.brighter, 0'), 'the control is asserted first');
+});
+
+// Reading ground pixels only takes the sky out of the shares; these are the defects the bars must go on catching. The
+// frame is 1,000 pixels, framed as the check's view is: 180 of sky above ground that is lit and part shadowed.
+test('the shadows check still fails unlit ground, a hole in the ground, and shadows that are weak or missing', () => {
+  const measure = ({ sky = 180, unlit = 0, shadowed = 170 } = {}) => {
+    const ground = 1000 - sky,
+      depth = Float32Array.from({ length: 1000 }, (_, k) => (k < sky ? 0 : 0.01)),
+      pixels = (of) => frame(Array.from({ length: 1000 }, (_, k) => (k < sky ? 0.0018 : of(k - sky)))),
+      first = pixels((g) => (g >= ground - unlit ? 0.001 : 0.2)),
+      after = pixels((g) => (g >= ground - unlit ? 0.001 : g < shadowed ? 0.05 : 0.2));
+    return compareShadows(first, first.slice(), after, 100, depth);
+  };
+  assertShadowFrame(measure());
+  assert.throws(() => assertShadowFrame(measure({ unlit: 90 })), /lit share/, '11 percent of the ground black');
+  assert.throws(() => assertShadowFrame(measure({ sky: 200 })), /fill the frame/, 'a hole of 2 percent of the frame');
+  assert.throws(() => assertShadowFrame(measure({ sky: 900, shadowed: 60 })), /fill the frame/, 'a view of the sky');
+  assert.throws(() => assertShadowFrame(measure({ shadowed: 0 })), /ground pixels at least/, 'no shadows');
+  // 45 pixels pass the share of the ground (5.5 percent) and miss the share of the frame (4.5 percent).
+  assert.throws(() => assertShadowFrame(measure({ shadowed: 45 })), /share of the frame/, 'weak shadows');
+  assert.match(readFileSync(join(import.meta.dirname, 'shadows-check.mjs'), 'utf8'), /^ {4}assertShadowFrame\(r\);/m);
 });

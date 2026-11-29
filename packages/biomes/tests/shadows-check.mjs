@@ -16,6 +16,7 @@ import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { openBrowser } from '../../../scripts/browser.js';
 import { runSuite, watchExit } from '../../../scripts/support/shutdown.mjs';
+import { assertShadowFrame } from './shadows-bars.mjs';
 
 const msaa = process.argv.includes('--msaa'),
   context = await openBrowser({
@@ -39,13 +40,12 @@ await runSuite(
     assert.deepEqual(r.errors, []);
     assert.deepEqual(pageErrors, []);
     assert.ok(r.objects > 1000, `objects streamed: ${r.objects}`);
-    assert.ok(r.lit > 0.9, `lit share of the ground and tree pixels (${r.ground} of the frame): ${r.lit}`);
     assert.equal(r.control, 0, `two views without shadows draw the same bits: ${r.control} values differ`);
     // Terrain plus each species' parts (trunk and canopy) and the snags' parts.
     assert.ok(r.casters >= 3, `stored-object meshes: ${r.casters}`);
     assert.equal(r.added, r.casters + 1, 'the view adds its terrain and every stored-object mesh');
     assert.equal(r.removed, r.added, 'dispose removes every caster it added');
-    assert.ok(r.darker >= 0.05, `share of ground pixels at least 20 percent darker with shadows: ${r.darker}`);
+    assertShadowFrame(r);
     assert.equal(r.brighter, 0, `shadows brighten nothing: [x, y, without, with] ${JSON.stringify(r.bright)}`);
     console.log(
       'ok biomes shadows:',
