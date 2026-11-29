@@ -610,4 +610,14 @@ test('gzip data reads where the runtime drops the output of the chunk that ends 
   const spans = await parseNRRD(join(head(fields(big.length + 1)), gzipSync(big), gzipSync(Buffer.from([9])), 'junk'));
   assert.deepEqual(Buffer.from(spans.data.subarray(0, big.length)), big);
   assert.equal(spans.data[big.length], 9);
+  // The re-inflate path still checks each short member's CRC-32 and size: a damaged trailer, a wrong size or damaged
+  // DEFLATE data is refused, never read.
+  for (const at of [8, 4]) {
+    const damaged = gzipSync(Buffer.from([7]));
+    damaged[damaged.length - at] ^= 1;
+    await refuses(parseNRRD(join(head(fields(2)), damaged, gzipSync(Buffer.from([8])), 'junk')), 'zip');
+  }
+  const broken = gzipSync(big);
+  broken[broken.length >> 1] ^= 0xff;
+  await refuses(parseNRRD(join(head(fields(big.length + 1)), broken, gzipSync(Buffer.from([9])), 'junk')), 'zip');
 });
