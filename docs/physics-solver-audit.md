@@ -3520,6 +3520,29 @@ All are civil or materials data, typed from the papers. No downloaded database a
 2. **Rock ejecta speeds and angles are a stand-in.** All ejecta leave at Roth's maximum speed, spread evenly between 30 and 60 degrees from the crater's mouth, and the default fragment size scales Stagg's one-tenth-scale blasts by depth. Use a published ejecta velocity distribution, for example Housen and Holsapple's (2011) ejecta scaling for excavation flow. Check the ejecta's mass against range against a measured crater's ejecta blanket from civil or experimental cratering, such as Sonder et al.'s ejecta deposits or Fauld's surveyed spoil, with derived bounds.
 3. **Case fragments along the axis.** `docs/limits.md` assumes the length along a cylinder's axis follows the ring law, "which rings cannot test". The same group's expanding AlSi10Mg tubes (engrXiv 2627, *J. Mech. Phys. Solids* 2023) measure fragments of cylinders. Test the axial length and the fragment mass (the product of two lengths) against them, held out.
 
+## Pass 11, 2026-11-28 (`main` at a34611711)
+
+### SEA-09 manoeuvring, propulsion, resistance, sailing hull, fourth check (`@margoengine/physics/ship`, commits 24cecaad7, 10d2395c6 and a34611711), owner Claude: REOPENED
+
+Judged by the pass rules of c4d41ab80.
+
+**Checked.** `tests/ship.test.js`, `tests/coupling/ship.test.js`, `coupling/planing.test.js`, `coupling/rowing.test.js` and `coupling/sailing.test.js`: 51 tests, 51 pass (54 s, on the physics package built from a34611711).
+
+**Pass 9 items.**
+- 2, sailing held out: DONE.
+  - Sysser 85, a TP52 parent tank-tested after Keuning and Katgert's 2008 fit (Kleijweg, MSc thesis, TU Delft, 2016), is the held-out hull.
+  - The regression is the best published method for it, and its published errors there run from −0.7% to −11.3%. The implementation reproduces them and is never worse than the worst, so it passes as at the state of the art.
+  - The 3-point consistency band is explained by the stated differences (the regression's wetted area, 2% under the measured, and model scale in fresh water).
+- 3, notice: DONE. The DSYHS data (den Ouden 2022, 4TU.ResearchData) is in `THIRD-PARTY-NOTICES.md`. The thesis values are typed from its tables, and no third-party code is involved.
+- 4, catalog row: DONE. It names Lataire's model, with its constants fitted to Vantorre et al.'s captive tests.
+- 1, held-out banks: PARTLY DONE. On the ro-ro A01 the model beats Vantorre et al.'s 2003 regression, the only published bank model for an unseen hull, on both forces: R² 0.59 against −0.21 for Y_F, and 0.79 against −4.8 for Y_A. On KVLCC2 it beats the regression on Y_A (0.46 against −3.9).
+
+**Fails point** 2.
+
+**To do before it can be VERIFIED:**
+1. **KVLCC2's forward bank force is less accurate than the best published model.** On the held-out KVLCC2 (Van Hoydonck et al. 2019), the model's R² for Y_F is 0.25, where Vantorre et al.'s regression scores 0.70. The pass rule asks for at least the best published model's accuracy, so recording this miss in `docs/limits.md` does not pass it. Bring Y_F to at least the regression's score on these points, for example by taking the forward force's depth and speed dependence from the regression where it predicts better. The slight repulsion at h/T 1.1, where a slight attraction was measured, belongs to the same fix.
+2. **The R² thresholds sit just under the values reached** (0.55, 0.75, 0.2 and 0.4 against 0.59, 0.79, 0.25 and 0.46). Make each test the comparison the rule names: R² at least the regression's on the same points, per force and per hull. Or derive the threshold from the measurements' stated 5–10% accuracy (FHR; Duffy 2008).
+
 ## Catalog gaps found
 
 - **Soft bodies cut or torn into separate bodies.** SOFT-06 (landed in `a82ff99eb`) does not cover this. What exists:
