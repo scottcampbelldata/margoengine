@@ -16,30 +16,37 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Regression:** `packages/physics/tests/coupling/ship.test.js`, "ShipSolver on a track while gathering way beside a quay: a seek equals a continuous run".
 - **The class check:** `packages/physics/tests/coupling/ship-snapshot-class.test.js` runs every ship option while it changes and holds each to seek-equals-continuous: the speed order in level ice, in pack ice, in an irregular sea and beside a quay, the autopilot on a track, a heading held on the bow thruster, and planing, sailing and rowing. With 5ba4b993a reverted it fails on level ice, the sea and the quay.
 
-### Open 2026-11-29: a touching pile of convex bodies lighter than about 0.1 g each is thrown apart on the first step (KB-PHYS-LIGHTPILE1, physics kernel)
+### Fixed 2026-11-29: a touching pile of convex bodies lighter than about 0.1 g each is thrown apart on the first step (KB-PHYS-LIGHTPILE1, physics kernel)
 
 - **Repro:** `const { cells } = voronoiFractureBox([0.1, 0.1, 0.1], { cellCount: 12, seed: 3, density: 1 })` (from
   `@margoengine/physics/breakable`; twelve convex cells that fill a 10 cm cube, 0.08 g each on average); in a
   `new Physics(null, { gravity: [0, 0, 0] })` add each as
   `addBody(null, { position: [...cell.centroid], colliders: { shape: 'convexHull', points: Array.from(cell.hullPoints), density: 1 } })`
-  and call `physics.step()` three times: it throws "Body row 0 went past 1e15 in position or speed". Nothing was
-  moving and there is no gravity. The same cells at 1,000 kg/m³ stay exactly still, and so does a 2 cm cube at 1,000
-  kg/m³ (0.67 g a cell) and a 1 cm cube at 20,000 kg/m³ (1.7 g); a 1 cm cube at 1,000 kg/m³ (0.08 g) throws.
-- **Cause:** not found. It follows the bodies' mass, not their size or their moments: across cubes of 3 mm to 1 m,
-  1 to 20,000 kg/m³, in 12 and in 64 cells, every pile whose cells average 0.13 g or more is still and every pile at
-  0.083 g or less throws (one at 0.059 g gained energy without throwing). Setting the mass properties by
-  `setMassProperties` or leaving them to the collider's density changes nothing, and two touching cubes of 0.06 mg
-  each are still, so it needs the many-contact pile. The contact solve is the place to look for a constant in
-  kilograms (a regularisation or a cap on inverse mass). The breakable entry refuses a body whose pieces would average
-  under 0.5 g (`tests/breakable-extremes.test.js`); that check goes when this is fixed.
-- **A moving pile fails heavier (2026-11-29, the breakable lane):** the 0.1 g line is for a pile at rest. The pieces
-  of a breakable body pushed as one (`body.applyImpact(point, [0, -J, 0], 2 * size)` with `bondStrength: 1e-9`, 12
-  cells, no gravity, three steps), which leave at nearly one speed and stay touching, throw "went past 1e15" at any
-  speed down to 1.4 mm/s when they average 0.1 to 0.2 g; at 0.3 g from about 14 m/s; at 0.4 g four of 259 runs gained
-  energy (up to 100,000 times, from 800 m/s up); at 0.5 g and 0.7 g none of 518 did; at 1 g one 5 mm pane at 14 km/s
-  came out with 0.98 of the energy given where 0.565 is right. So the fault thins out with mass and grows with speed
-  rather than stopping at a line. This is what KB-BREAK-HYPERSPEED1 (closed 2026-11-29) was, once the breakable's own
-  share of it was fixed.
+  and call `physics.step()` three times: it threw "Body row 0 went past 1e15 in position or speed". Nothing was
+  moving and there is no gravity. Two of the cells alone did it too (cells 8 and 11, 41 and 23 mg, which do not
+  touch: their three speculative points are 3.7 to 3.9 cm apart), leaving at 11 m/s after one substep; at 2.55 kg/m³
+  and above they stayed exactly still.
+- **Cause:** the exact solve of a manifold's normal rows (`block_lanes`, `packages/physics/kernel/src/batch.rs`) tries
+  each assignment of the points to free, at zero or at their most, and takes the first that meets the conditions "within
+  a few roundings". For a free point it allowed a load below zero by 16 roundings of the row's terms. The terms are
+  speeds (the gap's closing speed, here 2.3 m/s) and the load is an impulse, so the allowance was 4e-6 kg m/s whatever
+  the bodies weighed. Bodies under about 0.1 g carry impulses smaller than that: the first state tried, "all free",
+  whose loads were all pulls of about 5e-6 kg m/s, passed, the solve kept the one load of the three that came out
+  positive, and that impulse on a 23 mg cell is 11 m/s. A constant in kilograms, as the entry guessed.
+- **A moving pile failed heavier (the breakable lane, 2026-11-29):** the allowance grew with the rows' speeds, so
+  twelve touching cells sent off together threw at any speed down to 1.4 mm/s at 0.1 to 0.2 g a cell, from about
+  14 m/s at 0.3 g, and at 0.4 g four of 259 runs gained energy; a 1 g pane at 14 km/s kept 0.98 of its energy where
+  0.565 is right. It is the same test: the fault thinned out with mass and grew with speed.
+- **Fix:** the allowance is the terms' rounding as a load, the terms over the row's own diagonal (its inverse
+  effective mass plus its softness), so it scales with the bodies' mass like the load it is held against. Heavy
+  bodies get the wider allowance their larger loads round by, so the replay scenes' hashes move
+  (`tests/fixtures/replay-hash.json` is rewritten); the three Wasm blueprints are rebuilt.
+- **Regression:** `packages/physics/kernel/tests/block_solver.rs`, "two_light_cells_apart_with_nothing_moving_stay_still"
+  (the two cells at 1,000 kg/m³ down to 1e-6 kg/m³), and `packages/physics/tests/next-block-solver.test.js`, "a touching
+  pile of bodies of any mass, down to micrograms, stays still with nothing pushing it" (the twelve cells at 1 cm, 10 cm
+  and 1 m, 1e-6 to 1,000 kg/m³) and "a touching pile sent off at nearly one speed gains no energy, from micrograms to
+  100 g and 1 mm/s to 14 km/s" (270 piles, 1 µg to 100 g a cell, 1.4 mm/s to 14 km/s: none throws, the most energy
+  kept is 0.9965 of what was given). The breakable entry's refusal of light pieces is the breakable lane's to lift.
 
 ### Open 2026-11-28: a blast or a fragment hit on a breakable body given as a `BreakableWorld` adds its impulse twice (KB-BREAK-BLASTTWICE1, physics explosive)
 

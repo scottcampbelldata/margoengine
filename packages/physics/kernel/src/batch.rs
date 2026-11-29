@@ -687,8 +687,13 @@ fn block_lanes<L: Lane>(count: usize, k: &[[L; MANIFOLD]; MANIFOLD], g: &[L; MAN
             let room = slack.mul(terms);
             let holds = match state[i] {
                 0 => {
+                    // A free load may round below zero by the rounding of its row's terms, which are speeds: as a load that is
+                    // those over the row's own diagonal. Held against the terms themselves, a load in kilogram metres a second
+                    // against metres a second, bodies under about 0.1 g had every pull pass as rounding, and two cells 4 cm
+                    // apart with nothing moving left the solve at 11 m/s (KB-PHYS-LIGHTPILE1).
                     let size = lambda[i].abs();
-                    L::and(lambda[i].ge(slack.neg().mul(larger(size, terms))), L::not(lambda[i].gt(most[i].add(slack.mul(size)))))
+                    let rounds = terms.div(k[i][i].add(c[i]));
+                    L::and(lambda[i].ge(slack.neg().mul(larger(size, rounds))), L::not(lambda[i].gt(most[i].add(slack.mul(size)))))
                 }
                 1 => w.ge(room.neg()),
                 _ => w.le(room),

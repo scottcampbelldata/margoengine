@@ -103,3 +103,34 @@ fn no_manifold_of_the_standard_scenes_is_left_to_the_sweeps() {
         assert!(exact > 100 && left == 0, "{name}: {exact} exact, {left} left to the sweeps");
     }
 }
+
+// Regression (KB-PHYS-LIGHTPILE1, 2026-11-29): two Voronoi cells of a 10 cm cube cut into 12 (seed 3), 3.7 to 3.9 cm apart, no
+// gravity, nothing moving. At 1 kg/m3 (41 and 23 mg) the exact solve of their three speculative points took the state "all
+// free", whose loads are all pulls of about 5e-6 kg m/s: its test held a load against 16 roundings of the row's terms, which
+// are speeds of about 2 m/s, so a pull that small passed as rounding, the one positive load of the three was kept, and the
+// cells left at 11 m/s. At 2.55 kg/m3 and above the pulls were large enough to fail the test. The same cells must stay
+// exactly still at any mass.
+#[test]
+fn two_light_cells_apart_with_nothing_moving_stay_still() {
+    for density in [1e3f32, 1.0, 1e-3, 1e-6] {
+        let mut w = World::new(4, 4).unwrap();
+        w.header_mut().gravity = [0.0; 3];
+        let hull = w.add_hull(&[[-0.024643315002322197, 0.00942828319966793, 0.017200734466314316], [0.04838910698890686, 0.00942828319966793, 0.017200734466314316], [0.043674565851688385, 0.00942828319966793, 0.003329232567921281], [-0.003924843389540911, 0.00942828319966793, -0.03700103610754013], [-0.024643315002322197, 0.00942828319966793, -0.03323470056056976], [-0.024643315002322197, -0.019260883331298828, 0.017200734466314316], [0.024466367438435555, -0.014517274685204029, 0.017200734466314316], [0.04303378611803055, -0.002021254040300846, 0.017200734466314316], [-0.024643315002322197, -0.005380012094974518, -0.02280678041279316], [-0.010270725935697556, -0.0023432746529579163, -0.0275579746812582]], &[&[0, 1, 2, 3, 4], &[0, 5, 6, 7, 1], &[6, 5, 8, 9], &[6, 9, 3, 2, 7], &[5, 0, 4, 8], &[4, 3, 9, 8], &[2, 1, 7]]);
+        assert!(hull >= 0);
+        let body = w.add_body(DYNAMIC).unwrap();
+        w.add_collider(body, SHAPE_HULL, [hull as f32, 0.0, 0.0], [0.0; 3], [0.0, 0.0, 0.0, 1.0], density).unwrap();
+        w.set_v(POSITION_X, body as usize, v3(-0.025356683880090714, 0.04057171568274498, 0.032799266278743744));
+        let hull = w.add_hull(&[[0.005836430471390486, 0.01731019839644432, 0.034730106592178345], [0.005836430471390486, -0.018926162272691727, 0.034730106592178345], [0.005836430471390486, -0.0218480434268713, -0.005161090288311243], [0.005836430471390486, -0.000602815649472177, -0.03751428425312042], [0.005836430471390486, 0.024648195132613182, -0.022722449153661728], [-0.013725600205361843, -0.0015919156139716506, -0.03206958621740341], [-0.013815832324326038, -0.0017518943641334772, -0.0318077951669693], [-0.008518521673977375, -0.002821305999532342, 0.034730106592178345]], &[&[0, 1, 2, 3, 4], &[0, 4, 5, 6, 7], &[1, 7, 6, 2], &[3, 2, 6, 5], &[4, 3, 5], &[1, 0, 7]]);
+        assert!(hull >= 0);
+        let body = w.add_body(DYNAMIC).unwrap();
+        w.add_collider(body, SHAPE_HULL, [hull as f32, 0.0, 0.0], [0.0; 3], [0.0, 0.0, 0.0, 1.0], density).unwrap();
+        w.set_v(POSITION_X, body as usize, v3(0.04416356980800629, 0.002660897793248296, 0.015269892290234566));
+        for _ in 0..3 {
+            w.step(1.0 / 60.0);
+        }
+        for b in 0..2 {
+            let (v, turn) = (w.v(LINEAR_X, b), w.v(ANGULAR_X, b));
+            assert!(v.dot(v) == 0.0 && turn.dot(turn) == 0.0, "density {density}: body {b} moves at {v:?}, turning {turn:?}");
+        }
+    }
+}
