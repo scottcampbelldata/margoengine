@@ -48,8 +48,14 @@ window.check={
     material=new NodeMaterial({shading:'basic',colorNode:color,positionNode:positionLocal.add(vec3(0,0,lift))});
     mesh=createMesh(engine,planeGeometry(2,2),material);return settle();},
   // Strict keeps WGSL's derivative uniformity rule: an implicit lookup in a per-pixel branch is then a WebGPU error.
-  async strict(on){const f=glslFixtures[3];const code=new NodePass(glslFn(f.source,{strict:on})(uv(),t,image)).code();
-    const info=await device.createShaderModule({code,...(on?{label:'expect-error:glsl-strict'}:{})}).getCompilationInfo();errors.splice(0);return info.messages.filter(m=>m.type==='error').length;},
+  // expect labels the module expect-error, only where this browser enforces the rule (uniformity()).
+  async strict(on,expect=on){const f=glslFixtures[3];const code=new NodePass(glslFn(f.source,{strict:on})(uv(),t,image)).code();
+    const info=await device.createShaderModule({code,...(expect?{label:'expect-error:glsl-strict'}:{})}).getCompilationInfo();errors.splice(0);return {errors:info.messages.filter(m=>m.type==='error').length,code};},
+  // Whether this browser enforces derivative uniformity at all: an implicit textureSample in a per-pixel branch is an
+  // error by default in WGSL, but Firefox 161 compiles it (measured 2026-11-29), so there the check can only show the
+  // strict code keeps the implicit lookup. The check-wgsl label keeps the WGSL guard off this probe.
+  async uniformity(){const code='@group(0) @binding(0) var u:texture_2d<f32>;@group(0) @binding(1) var s:sampler;@fragment fn f(@builtin(position) p:vec4f)->@location(0) vec4f {if(p.x>4.0){return textureSample(u,s,p.xy);}return vec4f(0);}';
+    const info=await device.createShaderModule({code,label:'check-wgsl:uniformity-probe'}).getCompilationInfo();errors.splice(0);return info.messages.some(m=>m.type==='error');},
   // Every toGLSL program (each fixture's pass and the last material drawn) compiles and links in this browser's WebGL2.
   compile(){const failed=[];const targets=[...glslFixtures.map(f=>new NodePass(glslFn(f.source)(uv(),t,...(f.texture?[image]:[])))),material];
     for(const target of targets){try{const p=toGLSL(target,layer);link(p.vertex.source,p.fragment.source);}catch(e){failed.push(String(e.message).slice(0,400));}}

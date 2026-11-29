@@ -538,6 +538,21 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   `facing` (`shared/shadow-source.js` `receiverNormal`); scatter's `lightSide` takes either form.
 - **Regression test:** `packages/shadows/test/back-face-browser.mjs` (both frames match, 0 differing pixels, on WebGPU
   and with `--compat`).
+### Fixed 2026-11-29: shader's strict GLSL check failed in Firefox, which enforces no derivative uniformity (KB-FF-UNIFORMITY1, shader test; found by KB5076)
+
+- **Repro:** native Firefox 161.0, `shader/test:gpu:glsl`: "WGSL modules labelled expect-error compiled cleanly:
+  expect-error:glsl-strict".
+- **Cause:** the check asserted that native WebGPU refuses `glslFn({ strict: true })` code (an implicit lookup in a
+  per-pixel branch). Firefox 161 enforces no derivative uniformity at all: an implicit `textureSample` or `dpdx` in a
+  per-pixel branch compiles and builds there (measured with single-statement modules). The engine's output is right;
+  the check assumed every native browser enforces the rule.
+- **Fix:** the page measures whether the browser enforces the rule (a reference module labelled `check-wgsl:` so the
+  WGSL guard leaves it alone). Where it does, the strict module must still fail; where it does not, the check asserts
+  the relaxed code turns the rule off on every function, the strict code keeps it on and keeps the implicit lookup.
+  Recorded in docs/limits.md.
+- **Regression:** packages/shader/test/glsl-check.mjs (passes in Firefox 161.0 by the measured branch and in Chromium by
+  the enforced one; failed in Firefox before).
+
 ### Fixed 2026-11-29: tonemap's sampled CustomCurve failed to compile in Firefox, `--` before a negative literal (KB-FF-MINUS1, tonemap and the WGSL guard; found by KB5076)
 
 - **Repro:** native Firefox 161.0, `tonemap/test:gpu:custom`: "Shader '' parsing error: expected `)`, found \"--\"" for

@@ -63,9 +63,24 @@ try {
   const compiled = await page.evaluate(() => window.check.compile());
   assert.deepEqual(compiled.failed, [], 'every toGLSL program compiles and links in WebGL2');
   // The layer translates WGSL without WebGPU's uniformity analysis, so only native WebGPU can refuse strict code.
-  assert.equal(await page.evaluate(() => window.check.strict(false)), 0);
-  if (!compat)
-    assert.ok((await page.evaluate(() => window.check.strict(true))) > 0, 'strict keeps the uniformity rule');
+  // Firefox 161 does not enforce derivative uniformity at all (uniformity() measures it): there the check is that the
+  // relaxed code turns the rule off on every function and the strict code keeps it on, with the implicit lookup.
+  // Wherever the rule is enforced the strict module must fail.
+  const relaxed = await page.evaluate(() => window.check.strict(false));
+  assert.equal(relaxed.errors, 0);
+  if (!compat) {
+    const enforced = await page.evaluate(() => window.check.uniformity());
+    const strict = await page.evaluate((expect) => window.check.strict(true, expect), enforced);
+    if (enforced) assert.ok(strict.errors > 0, 'strict keeps the uniformity rule');
+    else {
+      assert.match(relaxed.code, /@diagnostic\(off,derivative_uniformity\) fn /, 'relaxed code turns the rule off');
+      assert.doesNotMatch(strict.code, /derivative_uniformity/, 'strict code keeps the rule on');
+      assert.match(strict.code, /\btextureSample\(/, 'strict keeps the implicit lookup');
+      rows.push(
+        'strict: this browser does not enforce derivative uniformity; the strict code keeps the implicit lookup',
+      );
+    }
+  }
   assert.deepEqual(await page.evaluate(() => window.check.close()), []);
   assert.deepEqual(errors, []);
   console.log(rows.join('\n'));
