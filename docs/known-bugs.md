@@ -3835,6 +3835,24 @@ both registry mirrors and the snapshot fingerprint.
   but the sky's reflection turned the shaded leaves steel blue on the frames, so it needs its own judging. Both done
   2026-11-29 (KB-SCATTER-LEAFSKYSPEC1 below): the canopy takes the measured surface and the crown occludes the sky it
   hides. (4) and step C stay open.
+- **Progress (leaf colour, 2026-11-29):** the crowns' green over red (1.84 on tele3 against the photographs' 1.13 to
+  1.36) came from the oak's leaf albedo: [0.05, 0.11, 0.035] was never measured, green over red 2.2 and about twice the
+  green a Quercus robur leaf reflects. The measured Q. robur leaf (J. Deng, University of Reading, 2019,
+  https://doi.org/10.17864/1947.231, CC BY 4.0: 5 to 10 trees, 10 leaves each) integrates to [0.0353, 0.0526, 0.039]
+  (`@margoengine/optics` SpectralIntegrator), green over red 1.49, matching the ANGERS 2003 green leaves' 1.52; the
+  oak now takes it. Frames (crownstats, the same views): tele3 green over red 1.84 to 1.29, the far ring (radius
+  250 m) 1.66 to 1.18, inside the photographs' range. The sunlit tenth over the sky fell 0.262 to 0.141 (far ring
+  0.327 to 0.182), so the crowns read darker; the transmitted colour (ANGERS T over R, [1.09, 1.17, 0]) and the sky
+  were checked as causes and ruled out. A grey (0.5) Lambertian ball by the oak reads 0.57 at its sunlit pole against
+  a sky of 0.22: the sky is 0.19 of a sunlit white, inside the 0.15 to 0.3 of a clear afternoon, so the Bruneton sky
+  and its exposure are not the cause. With the sun behind the camera (phase about 40 degrees) the crown's median pixel
+  is 0.012, about 1 percent of a sunlit white, where its leaves reflect 5 percent: most visible leaves read as
+  shaded. The shadow map is not the main term (old albedo: median 0.019 with shadows, 0.023 without). Next: the
+  direct light a front-lit crown's outer cards get (the crown envelope's Beer-Lambert sun path, `scatterCrownLit`, and
+  the cards' facing), measured against a canopy's hot-spot reflectance. The beech's and the black alder's albedos
+  (green over red 2.67 and 2.57) are also unmeasured; Reading has neither species. Regression:
+  `packages/procedural/test/broadleaves.test.js` ("the english oak's leaf albedo is its measured Quercus robur
+  reflectance").
 
 ### Fixed 2026-11-29: broadleaf leaves drew at an unmeasured roughness, and shaded leaves mirrored the sky their crown hides (KB-SCATTER-LEAFSKYSPEC1, scatter, biomes, procedural)
 

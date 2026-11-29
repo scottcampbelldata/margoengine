@@ -262,6 +262,15 @@ const BARK = [0.22, 0.14, 0.08] as const,
   // @margoengine/materials measured `granite`. Until 2026-11-28 it was (0.4, 0.37, 0.33), half again too bright.
   STONE = [0.2709, 0.224, 0.1869] as const,
   GREEN_GRASS = [0.1617, 0.2024, 0.0917] as const,
+  // A living grass blade's upper surface, as a Cook-Torrance fit of its measured BRDF: the cuticle's refractive index and
+  // the RMS slope of its facets. Wheat (Triticum durum) measured by conoscope: n 1.32, slope 0.46 across the veins and
+  // 0.18 along them (A. Comar, F. Baret, G. Obein, L. Simonot, D. Meneveaux, F. Vienot and B. de Solan, "ACT: A leaf BRDF
+  // model taking into account the azimuthal anisotropy of monocotyledonous leaf surface", Remote Sensing of Environment
+  // 143, 2014, 112-121, https://doi.org/10.1016/j.rse.2013.12.006); an isotropic surface of the same mean square slope
+  // per axis, sqrt((0.46^2 + 0.18^2) / 2) = 0.349. The renderer's surface is isotropic.
+  BLADE_SURFACE = [1.32, 0.3493] as const,
+  // glTF roughness of a living grass blade: GGX alpha about Beckmann's RMS slope, roughness its square root.
+  BLADE_ROUGHNESS = Math.sqrt(BLADE_SURFACE[1]),
   DRY = [0.45, 0.33, 0.11] as const,
   // A green leaf reflects about a tenth of green light and half that of blue and red (PROSPECT, Jacquemoud and Baret
   // 1990; LOPEX93 leaf spectra, Hosgood et al. 1995).
@@ -476,7 +485,8 @@ type Part = {
   mean?: readonly [number, number, number];
   /**
    * The part's measured surface roughness (glTF, the square root of GGX alpha), where its leaf has a measured BRDF: a
-   * broadleaf's canopy takes its species' fitted cuticle slope. Unset keeps the rough default 0.85.
+   * broadleaf's canopy takes its species' fitted cuticle slope, a living grass or reed blade the wheat leaf's. Unset keeps
+   * the rough default 0.85.
    */
   roughness?: number;
 };
@@ -675,7 +685,15 @@ function partsOf(
     case 'grass':
       // Green grass leaves: ripgut brome and wild oat, ECOSTRESS Spectral Library 1.0 samples VH350 and VH352, the
       // path of looks.ts. Until 2026-11-28 it was (0.2, 0.4, 0.06), twice the measured green and half the blue.
-      return [{ geometry: make(p.generateGrassMesh(3)), color: GREEN_GRASS, kind: 'foliage', blades: true }];
+      return [
+        {
+          geometry: make(p.generateGrassMesh(3)),
+          color: GREEN_GRASS,
+          kind: 'foliage',
+          blades: true,
+          roughness: BLADE_ROUGHNESS,
+        },
+      ];
     case 'fern':
       return [
         { geometry: make(p.generateFernMesh()), color: [0.08, 0.28, 0.07], kind: 'foliage', leafTransmission: true },
@@ -689,7 +707,16 @@ function partsOf(
       // itself is chosen.
       return [{ geometry: make(p.generateLichenMesh()), color: [0.27, 0.26, 0.19], kind: 'foliage' }];
     case 'reeds':
-      return [{ geometry: make(p.generateReedMesh()), color: [0.36, 0.34, 0.11], kind: 'foliage', blades: true }];
+      // Living reed leaves (Poaceae) take the measured blade surface; the cured sedge above keeps the rough default.
+      return [
+        {
+          geometry: make(p.generateReedMesh()),
+          color: [0.36, 0.34, 0.11],
+          kind: 'foliage',
+          blades: true,
+          roughness: BLADE_ROUGHNESS,
+        },
+      ];
     default:
       return shrubParts(
         chain((detail) => p.generateShrubStemsMesh({ detail })),
@@ -1147,7 +1174,9 @@ export class BiomeObjects implements Disposable {
       // thinning of Cook, Halstead, Planck and Ryu 2007), so the sum falls smoothly to the field's own density by its
       // edge (KB-BIOMES-GRASSRING1). Before, the near layer ended at 20 m, shrinking over its last 4 m as the field faded
       // in under it: the density fell about twelve times within 4 m, a band across the frame from a few metres up.
-      const material = blades ? this.#material(GREEN_GRASS, seasonal) : this.#material(parts[0].color, seasonal),
+      const material = blades
+          ? this.#material(GREEN_GRASS, seasonal, undefined, BLADE_ROUGHNESS)
+          : this.#material(parts[0].color, seasonal, undefined, parts[0].roughness),
         nearR = Math.min(NEAR_GRASS.radius, detailRadius / 2);
       entry.scatter = blades
         ? this.#modules.grass!.GrassScatter.attach(this.#engine, {

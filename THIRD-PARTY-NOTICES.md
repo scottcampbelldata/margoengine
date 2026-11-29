@@ -410,6 +410,13 @@ the files again.
   Jacquemoud, L. Bidel, C. Francois and G. Pavan, INRA Angers, distributed by EcoSIS (https://ecosis.org, package
   2231d4f6-981e-4408-bf23-1b2b303f475e) under its "Other (Open)" licence with this citation; described in Feret et
   al., Remote Sensing of Environment 112, 3030 (2008). Retrieved 2026-11-28.
+- `packages/procedural/test/fixtures/quercus-robur-leaf.json`: mean directional-hemispherical reflectance of English
+  oak (Quercus robur) leaves, 5 to 10 trees in Reading, UK, 10 leaves each, resampled to 380 to 780 nm every 10 nm,
+  from J. Deng, Data for 'Infrared radiative performance of urban trees: spatial distribution and interspecific
+  comparison among ten species in the UK by in-situ spectroscopy', University of Reading Research Data Archive (2019),
+  https://doi.org/10.17864/1947.231, file Leaf_reflectance_nine_species.xlsx, under CC BY 4.0
+  (https://creativecommons.org/licenses/by/4.0/); resampled, otherwise unchanged. Its integral is the default leaf
+  albedo of `@margoengine/procedural/broadleaf-species` `english-oak`. Retrieved 2026-11-29.
 - `packages/procedural/test/fixtures/forb-spectra.json`: petal and leaf reflectance of alpine forbs (Arnica montana,
   Gentiana acaulis and grandiflora, Aster alpinus, Bistorta vivipara, Silene acaulis and the leaves of eight alpine
   species), from FReD, the Floral Reflectance Database (S. E. J. Arnold, S. Faruq, V. Savolainen, P. W. McOwan and L.

@@ -282,6 +282,25 @@ test('every light row of the atlas draws the leaves at their species albedo (KB-
   }
 });
 
+test("the english oak's leaf albedo is its measured Quercus robur reflectance (KB-PROCEDURAL-OAKBLOB1)", async () => {
+  // The oak drew [0.05, 0.11, 0.035], green over red 2.2 and twice the green a Quercus robur leaf reflects, so its crowns
+  // read green over red 1.84 against 1.13 to 1.36 in photographs of solitary oaks.
+  const { readFile } = await import('node:fs/promises');
+  const { SpectralIntegrator } = await import('@margoengine/optics/spectrum');
+  const { reflectance: s } = JSON.parse(
+      await readFile(new URL('./fixtures/quercus-robur-leaf.json', import.meta.url), 'utf8'),
+    ),
+    measured = new SpectralIntegrator().color((nm) => {
+      const x = (Math.min(780, Math.max(380, nm)) - 380) / 10,
+        i = Math.min(39, Math.floor(x));
+      return s[i] + (s[i + 1] - s[i]) * (x - i);
+    }),
+    { leaves } = species.BROADLEAF_SPECIES['english-oak'];
+  for (let k = 0; k < 3; k++)
+    assert.ok(Math.abs(leaves[k] - measured[k]) <= 5e-4, `oak ${leaves} against the measured ${measured}`);
+  assert.ok(leaves[1] / leaves[0] < 1.6, `green over red ${leaves[1] / leaves[0]}`);
+});
+
 test('levels: triangle budgets fall at least threefold a ring, with a bounded work count', () => {
   const m = generateBroadleafMesh('english-oak'),
     l = broadleafLevels('english-oak'),

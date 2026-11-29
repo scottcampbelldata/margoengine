@@ -78,7 +78,14 @@ export interface BroadleafSpeciesData {
   readonly spray: number;
   /** Leaves a shoot, the share of the shoot from its tip that carries them, and its length in leaf lengths. */
   readonly shoot: readonly [number, number, number];
-  /** Leaf albedo, linear RGB. */
+  /**
+   * Leaf albedo, linear RGB: the leaf's directional-hemispherical reflectance (its surface reflection included, as every
+   * integrating-sphere spectrum holds it) through `@margoengine/optics` SpectralIntegrator (6504 K, CIE 1931). The English
+   * oak's is measured: the mean of 5 to 10 open-grown Quercus robur in Reading, 10 leaves each, 400 to 2500 nm (J. Deng,
+   * University of Reading, 2019, https://doi.org/10.17864/1947.231, CC BY 4.0; 380 and 390 nm hold the 400 nm value):
+   * green over red 1.49, as the ANGERS 2003 green leaves' 1.52 (test/fixtures/quercus-robur-leaf.json). The beech's
+   * and the black alder's are not measured yet.
+   */
   readonly leaves: readonly [number, number, number];
   /**
    * The leaf's upper surface, as a Cook-Torrance fit of its measured BRDF: the effective refractive index of the
@@ -113,7 +120,7 @@ export const BROADLEAF_SPECIES: Readonly<Record<BroadleafSpecies, BroadleafSpeci
     leaf: [0.11, 0.075, 6] as const,
     spray: 0.8,
     shoot: [11, 0.4, 2.2] as const,
-    leaves: [0.05, 0.11, 0.035] as const,
+    leaves: [0.0353, 0.0526, 0.039] as const,
     surface: [1.56, 0.29] as const,
     bark: [0.09, 0.075, 0.06] as const,
   }),

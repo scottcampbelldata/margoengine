@@ -764,3 +764,23 @@ test('a procedural:rock species draws eight seeded stones and splits its records
   assert.deepEqual(sizes(), [0, 0, 0, 0, 0, 0, 0, 0]);
   objects.dispose();
 });
+
+// Living grass and reed blades take the wheat leaf's measured surface (Comar et al. 2014: slope 0.46 across the veins and
+// 0.18 along them), not the rough 0.85 every blade drew before; cured sedge keeps it.
+test('living grass and reed blades draw at their measured surface roughness; cured sedge keeps 0.85', async () => {
+  const { BiomeWorld } = await import('../dist/index.js');
+  const roughness = {};
+  for (const id of ['grass', 'reeds', 'sedge']) {
+    const attached = [],
+      engine = { camera: { position: [0, 0, 0] }, use: (plugin) => attached.push(plugin), gpu: fakeDevice() },
+      world = await BiomeWorld.create({ size: [512, 512], workers: 0 }),
+      placement = { tile() {}, species: [], details: [{ id, mesh: `procedural:${id}`, density: 10 }], tileSize: 256 },
+      objects = await BiomeObjects.attach(engine, placement, { heightmap: () => undefined, bounds: world.bounds }),
+      drawn = attached.filter((p) => p.options?.densityMap && p.options.material?.data);
+    assert.ok(drawn.length >= 1, `${id}: a drawn detail`);
+    roughness[id] = [...new Set(drawn.map((p) => +p.options.material.data[4].toFixed(4)))];
+    objects.dispose();
+  }
+  const blade = +Math.sqrt(Math.sqrt((0.46 ** 2 + 0.18 ** 2) / 2)).toFixed(4);
+  assert.deepEqual(roughness, { grass: [blade], reeds: [blade], sedge: [0.85] });
+});
