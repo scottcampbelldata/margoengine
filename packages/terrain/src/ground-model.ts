@@ -295,8 +295,23 @@ export interface CratersEvent extends Timed {
   /** Volume of each blanket over its bowl's, 0 to 1.5. Default 0.8 (Holsapple's ejecta of a strike's crater). */
   ejecta?: number;
 }
+/**
+ * A deposit laid from a grid of mass per area, such as the dust a plume drops (ATMO-06's `depositField`): its thickness
+ * the mass over the layer's bulk density, falling at a steady rate over `duration`, grey like fallen ash where it is
+ * thick (the ash cover, full at 4 mm).
+ */
+export interface FallEvent extends Timed {
+  kind: 'fall';
+  /** The grid: `columns` by `rows` cells over `width` by `depth` m centred on `centre`, vertex (r, c) at r + (rows + 1) c. */
+  grid: { columns: number; rows: number; width: number; depth: number; centre: GroundPoint };
+  /** kg/m^2 at each of the (columns + 1) (rows + 1) vertices, 0 or more. */
+  mass: ArrayLike<number>;
+  /** The laid layer's bulk density, kg/m^3, above 0. Default 1,680 (Mercia Mudstone's median dry density, BGS RR/01/02). */
+  density?: number;
+}
 /** Every event the ground can take. */
 export type GroundEvent =
+  | FallEvent
   | CratersEvent
   | GullyEvent
   | BankEvent
@@ -322,6 +337,7 @@ export const GROUND_DURATIONS: Readonly<Record<GroundEventKind, number>> = {
   burn: 600,
   crater: 6,
   craters: 0.5,
+  fall: 600,
 };
 
 /** The surface a point shows: shares 0 to 1. */
@@ -373,6 +389,8 @@ export interface ResolvedEvent {
   readonly rays?: Float64Array;
   /** A craters event's craters (x, z, start, radius, depth, duration, six numbers each) and the buckets that find them. */
   readonly field?: CraterField;
+  /** A fall event's laid thickness at each grid vertex, m. */
+  readonly thickness?: Float64Array;
 }
 /** A craters event's index: craters by bucket of a square grid, each bucket holding the craters whose blankets reach it. */
 export interface CraterField {
@@ -728,6 +746,41 @@ export function resolveEvent(event: GroundEvent, order: number, top: number): Re
       const c = e.center as GroundPoint,
         pad = o.radius * 5.5;
       return make([c[0] - pad, c[1] - pad, c[0] + pad, c[1] + pad], end + o.heaveTime, rays ? { rays } : {});
+    }
+    case 'fall': {
+      const g = e.grid as Record<string, unknown> | undefined;
+      if (
+        !g ||
+        typeof g !== 'object' ||
+        !Number.isInteger(g.columns) ||
+        !Number.isInteger(g.rows) ||
+        !((g.columns as number) >= 1 && (g.rows as number) >= 1) ||
+        !(finite(g.width) && (g.width as number) > 0 && finite(g.depth) && (g.depth as number) > 0) ||
+        !point(g.centre)
+      )
+        bad(kind, 'grid needs whole columns and rows of 1 or more, a width and depth above 0 and an [x, z] centre.');
+      const columns = g.columns as number,
+        rows = g.rows as number,
+        width = g.width as number,
+        depth = g.depth as number,
+        c = g.centre as GroundPoint,
+        mass = e.mass as ArrayLike<number> | undefined;
+      if (!mass || mass.length !== (columns + 1) * (rows + 1))
+        bad(kind, `mass must give one kg/m^2 a vertex: ${(columns + 1) * (rows + 1)} of them.`);
+      o.density = number(e, 'density', 1680, 0, 1e5, true);
+      o.columns = columns;
+      o.rows = rows;
+      o.width = width;
+      o.depth = depth;
+      o.x0 = c[0] - width / 2;
+      o.z0 = c[1] - depth / 2;
+      const thickness = new Float64Array(mass.length);
+      for (let k = 0; k < mass.length; k++) {
+        const m = mass[k];
+        if (!finite(m) || m < 0) bad(kind, `mass[${k}] must be a number of 0 or more.`);
+        thickness[k] = m / o.density;
+      }
+      return make([o.x0, o.z0, o.x0 + width, o.z0 + depth], end, { thickness });
     }
     case 'craters': {
       const list = e.craters as unknown;
@@ -1123,6 +1176,24 @@ export function sampleEvent(e: ResolvedEvent, x: number, z: number, t: number, b
         dh += q * Math.min(k, 1) * craterBlocks(x, z, o.radius, o.seed) * (rho < 1 ? 1 : smooth(1.6, 1, rho));
       out[0] += dh;
       cover(out, 'soil', soil);
+      return;
+    }
+    case 'fall': {
+      // Bilinear between the grid's vertices, the layer laid at a steady rate.
+      const gx = Math.min(Math.max(((x - o.x0) / o.width) * o.columns, 0), o.columns),
+        gz = Math.min(Math.max(((z - o.z0) / o.depth) * o.rows, 0), o.rows),
+        c = Math.min(Math.floor(gx), o.columns - 1),
+        r = Math.min(Math.floor(gz), o.rows - 1),
+        u = gx - c,
+        v = gz - r,
+        n = o.rows + 1,
+        h = e.thickness!,
+        at = (row: number, column: number) => h[row + n * column]!,
+        thick =
+          p * ((at(r, c) * (1 - u) + at(r, c + 1) * u) * (1 - v) + (at(r + 1, c) * (1 - u) + at(r + 1, c + 1) * u) * v);
+      if (!(thick > 0)) return;
+      out[0] += thick;
+      cover(out, 'ash', smooth(0, 0.004, thick));
       return;
     }
     case 'craters': {

@@ -8,6 +8,7 @@
 // as Hobbs et al., BGS RR/01/02, 2002, Table 4.3, give them), its mudstones "blocky" (section 3), bedded flat; its joint
 // spacing is not recorded, so the middle rating (a model choice).
 import type { Vec3 } from '@margoengine/core';
+import type { AirborneParticles } from '@margoengine/physics/airborne';
 import type { TerrainBed } from '@margoengine/physics/earth';
 import type { BlastSolver, ExplosionSolver, RockMass } from '@margoengine/physics/explosive';
 import type { PlumeSolver } from '@margoengine/physics/plume';
@@ -48,6 +49,8 @@ const RATE = 30;
 const KEY = 300;
 /** The ground the rock lands on: cells across and its size, m, centred on the store. */
 const GROUND = { cells: 128, size: 3200 };
+/** The column's sand's ground: the whole Fauld world, 6.4 km a side, 50 m cells. */
+const FALL_GROUND = { cells: 128, size: 6400 };
 
 /** A release of the store: its film second, its place [x, z] m from the crater and its TNT equivalent, kg. */
 export interface FauldExplosionBlast {
@@ -65,6 +68,32 @@ export interface FauldRock {
   landed: boolean;
 }
 
+/**
+ * The lofted ground's sand that falls back within the film: the median grading of the Mercia Mudstone (BGS RR/01/02,
+ * Fig. 7.1, read off at 0.002 to 20 mm: 20, 30, 48, 64, 76, 87, 93, 97 and 100 % passing) from 0.06 mm (64 %) to fine gravel
+ * at 4 mm (95.5 %), in four classes of equal mass, each its sieve sizes' geometric mean as a sphere of 0.9 of it (Malcolm
+ * and Raupach 1991). The 64 % finer stays aloft for hours (the cloud's colour, `FAULD_LOAD.dust` of the crater's mass);
+ * the share of the crater's lofted mass in each class follows from it: 1 / 0.64 of that share, times 0.315 / 4.
+ */
+export const FAULD_SAND = Object.freeze({
+  diameters: Object.freeze([0.9 * 0.089e-3, 0.9 * 0.196e-3, 0.9 * 0.444e-3, 0.9 * 1.65e-3]),
+  /** The lofted fines' share of the crater's mass (FAULD_LOAD.dust) and the sand classes' share of what is lofted. */
+  fines: 0.01,
+  share: 0.315 / 0.64 / 4,
+  /** Sources a class enters by, round the fireball. */
+  ring: 8,
+});
+
+/** What the column lays on the ground: kg/m^2 at each vertex of the bed, and the bed's grid. */
+export interface FauldDustfall {
+  readonly deposited: Float64Array;
+  readonly shape: { columns: number; rows: number; width: number; depth: number; centre: readonly [number, number] };
+  /** kg: on the ground, in the air, and gone past the bed's edge. */
+  readonly ground: number;
+  readonly airborne: number;
+  readonly outflow: number;
+}
+
 /** The explosion in the scene: its world and solvers, its film time and what the film reads from it. */
 export interface FauldExplosionFlow {
   readonly world: PhysicsWorld;
@@ -72,6 +101,8 @@ export interface FauldExplosionFlow {
   readonly bed: TerrainBed;
   readonly blast: BlastSolver;
   readonly plume: PlumeSolver;
+  /** With `dust`, the column's sand (ATMO-06's particles); else null. */
+  readonly sand: AirborneParticles | null;
   /** Film seconds the explosion stands at. */
   readonly time: number;
   /** Moves the explosion to film second `t`, back to the snapshot before it and on, or on from where it is. */
@@ -106,6 +137,8 @@ export interface FauldExplosionFlow {
    * mount under the blast's pressure on its face, along the way the blast travels, as a damped oscillator.
    */
   shake(point: Vec3, t: number, camera?: typeof FAULD_CAMERA): [number, number, number];
+  /** With `dust`, the column's sand laid on the ground so far (ATMO-06's deposit field); else null. */
+  dustfall(): FauldDustfall | null;
 }
 
 /**
@@ -121,11 +154,17 @@ export async function fauldExplosion({
   blasts,
   pieces = 600,
   wind = [0, 0, 0],
+  dust = false,
 }: {
   readonly height: (x: number, z: number) => number;
   readonly blasts: readonly FauldExplosionBlast[];
   readonly pieces?: number;
   readonly wind?: Vec3;
+  /**
+   * Carry the crater's lofted sand ({@link FAULD_SAND}) up the column and down onto the bed: ATMO-06's particles in
+   * the plume's wind, their deposit read by `dustfall()`. Default false (it is the slowest part: a 240 Hz solver).
+   */
+  readonly dust?: boolean;
 }): Promise<FauldExplosionFlow> {
   if (!(blasts.length > 0 && blasts.every((b) => b.tnt > 0 && b.at >= 0)))
     throw new RangeError('fauld explosion: pass the blasts, each with TNT above 0 kg and a film second of 0 or more.');
@@ -135,10 +174,11 @@ export async function fauldExplosion({
   const [
     explosive,
     { CRATER_GROUNDS, craterSize },
-    { TerrainBed: Bed },
-    { PlumeSolver: Plume },
+    { TerrainBed: Bed, bedSurface },
+    plumeEntry,
     worldEntry,
     physicsEntry,
+    airborneEntry,
   ] = await Promise.all([
     import('@margoengine/physics/explosive'),
     import('@margoengine/physics/crater'),
@@ -146,7 +186,9 @@ export async function fauldExplosion({
     import('@margoengine/physics/plume'),
     import('@margoengine/physics/world'),
     import('@margoengine/physics'),
+    dust ? import('@margoengine/physics/airborne') : undefined,
   ]);
+  const Plume = plumeEntry.PlumeSolver;
   await physicsEntry.Physics.load();
   const tnt = blasts.reduce((s, b) => s + b.tnt, 0),
     cx = blasts.reduce((s, b) => s + b.at_[0] * b.tnt, 0) / tnt,
@@ -157,7 +199,14 @@ export async function fauldExplosion({
   const world = new worldEntry.PhysicsWorld({ rate: { num: RATE, den: 1 }, gravity }),
     physics = new physicsEntry.Physics(null, { gravity }),
     bed = new Bed(),
-    charges = await explosive.ExplosionSolver.load({ id: 'fauldStore', terrain: shape }),
+    sand = airborneEntry
+      ? await airborneEntry.AirborneParticles.load({ id: 'fauldSand', emissions: true, deposit: true })
+      : undefined,
+    charges = await explosive.ExplosionSolver.load({
+      id: 'fauldStore',
+      terrain: shape,
+      ...(sand ? { dust: sand.emissionField } : {}),
+    }),
     blast = new explosive.BlastSolver(charges.explosionsField, 'fauldBlast'),
     plume = new Plume(charges.hotGasField, 'fauldColumn');
   world.add(bed, { ...shape, elevations: (x: number, z: number) => height(x, z) });
@@ -177,9 +226,81 @@ export async function fauldExplosion({
     }),
     crater: CRATER_GROUNDS[FAULD_STORE.ground],
     landing: 'soil',
+    // Each release's crater feeds every sand class its equal share of the lofted mass.
+    ...(sand
+      ? {
+          dust: {
+            sources: FAULD_SAND.diameters.length * FAULD_SAND.ring,
+            links: blasts.flatMap((_, charge) =>
+              Array.from({ length: FAULD_SAND.diameters.length * FAULD_SAND.ring }, (_, source) => ({
+                charge,
+                source,
+              })),
+            ),
+            fraction: (FAULD_SAND.fines * FAULD_SAND.share) / FAULD_SAND.ring,
+          },
+        }
+      : {}),
   });
   world.add(blast, { physics, groundHeight: null });
   world.add(plume, { air: { wind } });
+  if (sand) {
+    // The sand enters the fireball's centre and rides the thermal's air (FIRE-03's plumeWind) in the scene's wind; past
+    // the bed's edge it leaves the world (outflow), so none piles on the border.
+    // The sand drifts kilometres before it lands, so its ground is the whole Fauld world's (FALL_GROUND), sampled from the
+    // same height, not the crater's bed.
+    const releases = plumeEntry.hotGasReleases(charges.hotGas()),
+      [first] = releases,
+      half = FALL_GROUND.size / 2,
+      m = FALL_GROUND.cells,
+      fallShape = {
+        columns: m,
+        rows: m,
+        width: FALL_GROUND.size,
+        depth: FALL_GROUND.size,
+        centre: [cx, cz] as [number, number],
+      },
+      elevations = new Float64Array((m + 1) * (m + 1));
+    for (let c = 0; c <= m; c++)
+      for (let r = 0; r <= m; r++)
+        elevations[r + (m + 1) * c] = height(
+          cx - half + (FALL_GROUND.size * c) / m,
+          cz - half + (FALL_GROUND.size * r) / m,
+        );
+    world.add(sand, {
+      capacity: 8192,
+      wind: plumeEntry.plumeWind(releases, { wind }),
+      terrain: bedSurface(fallShape, elevations),
+      bounds: [
+        [cx - half, -1e3, cz - half],
+        [cx + half, 2e4, cz + half],
+      ],
+      // Each class enters round the fireball (FAULD_SAND.ring sources on a ring at 0.7 of its radius, at its centre's
+      // height), not at one point.
+      sources: FAULD_SAND.diameters.flatMap((diameter) =>
+        Array.from({ length: FAULD_SAND.ring }, (_, k) => {
+          const a = (2 * Math.PI * k) / FAULD_SAND.ring,
+            r = 0.7 * first!.radius;
+          return {
+            kind: 'mineral-dust' as const,
+            diameter,
+            position: [
+              first!.at[0] + r * Math.cos(a),
+              first!.at[1] + first!.radius,
+              first!.at[2] + r * Math.sin(a),
+            ] as [number, number, number],
+            rate: 0,
+          };
+        }),
+      ),
+      // The day's boundary-layer turbulence for the scene's wind over grass (Panofsky and Dutton 1984's neutral ratios
+      // 2.4, 1.9 and 1.25 of u*, u* = 0.4 U / ln(10 m / 0.05 m); Hanna 1981's Lagrangian time at a kilometre, 200 s).
+      turbulence: (() => {
+        const u = (0.4 * Math.hypot(wind[0], wind[2])) / Math.log(10 / 0.05);
+        return { rms: [2.4 * u, 1.25 * u, 1.9 * u] as [number, number, number], time: 200 };
+      })(),
+    });
+  }
   const keys = new Map<number, Uint8Array>([[0, world.takeSnapshot().bytes]]);
   let frame = 0;
   const goTo = (target: number) => {
@@ -248,6 +369,7 @@ export async function fauldExplosion({
     bed,
     blast,
     plume,
+    sand: sand ?? null,
     get time() {
       return frame / RATE;
     },
@@ -321,5 +443,23 @@ export async function fauldExplosion({
       };
     },
     shake,
+    dustfall() {
+      if (!sand) return null;
+      const budget = sand.budget;
+      const half = FALL_GROUND.size / 2;
+      return {
+        deposited: sand.deposited(),
+        shape: {
+          columns: FALL_GROUND.cells,
+          rows: FALL_GROUND.cells,
+          width: 2 * half,
+          depth: 2 * half,
+          centre: [cx, cz],
+        },
+        ground: budget.deposited,
+        airborne: budget.airborne + budget.waiting,
+        outflow: budget.outflow,
+      };
+    },
   };
 }

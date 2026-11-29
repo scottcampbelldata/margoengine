@@ -301,7 +301,16 @@ every 500 m over the ground round the subject (`FAULD_HAZE_SCALE_HEIGHT`, the sk
 look down through thin air. `fauld-crater` shows the 1944 crater (`era: '1944'`, bare marl and gypsum) dug by physics
 into the filled ridge and settled (`fauldDig` with the ground: EARTH-06's crater, its blocks' secondaries and its
 blanket's rays, drawn by the terrain's GroundChange, cameras and props standing on the changed ground), or the wooded
-hollow today (`era: 'today'`) stamped into the terrain from its model's heights. Before the blast
+hollow today (`era: 'today'`) stamped into the terrain from its model's heights. In 1944 the column's sand lies on the
+fields as well, grey where it is thick (the terrain's `fall` event):
+- The lofted mass is graded by the Mercia Mudstone's measured grading into four sand classes, 0.06 to 4 mm
+  (`FAULD_SAND`).
+- `fauldExplosion({ dust: true })` carries it up FIRE-03's column and down through ATMO-06's deposit field, in the scene's
+  wind with the day's boundary-layer turbulence.
+- `node tools/shot/fauld-dustfall.mjs` runs that for 30 minutes of film and writes `src/fauld-dustfall-grid.ts`.
+
+All of it is down or gone within 20 minutes, mostly east of the crater, down the wind. In the scene's wind, Hanbury
+upwind takes almost none. Before the blast
 (`era: 'before'`, the default) there is no crater: the survey is modern and holds today's hollow, so the disc 200 m round
 the centre is filled with the harmonic surface its edge sets (the Poisson integral, 128 samples of the ground round it),
 easing back into the survey from 160 m, and the farm stands on its ridge. Models, scans and

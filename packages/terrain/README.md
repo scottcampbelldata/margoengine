@@ -1474,6 +1474,12 @@ engine.start();
     5 R), such as the secondaries a crater's blocks dig where they land (`impactCrater` of each `blockLanding` in
     `@margoengine/physics/crater`). Each point reads only the craters near it, so thousands cost little:
     `{kind: 'craters', craters: [{center: [40, 10], start: 6, radius: 2, depth: 1}]}`.
+  - `fall` (`grid` `{columns, rows, width, depth, centre}`, `mass` kg/m^2 at each of its vertices in the physics bed's
+    layout, row r and column c at r + (rows + 1) c, `density` 1,680 kg/m^3, `duration` 600 s): a deposit laid from a
+    grid, such as the dust a plume drops (ATMO-06's `depositField` of `@margoengine/physics/airborne`). Its thickness is
+    the mass over the bulk density, bilinear between vertices, laid at a steady rate, grey like fallen ash where it is
+    thick (fully covering at 4 mm):
+    `{kind: 'fall', grid: {columns: 2, rows: 2, width: 20, depth: 20, centre: [0, 0]}, mass: [0, 0, 0, 0, 3.36, 0, 0, 0, 0]}`.
   - `slide` (`from` crown, `to` toe, `width` 20, `depth` 3, `length` 40% of the way, `bulking` 1.15): the scar fails in
     the first third and the lobe runs out as a block under friction, holding the scar's volume times `bulking`.
   - `mud` (`shore`, `land` side, `reach` 400, `thickness` 0.25, `decay` reach / 3, `drying` 1,800 s): the front slows

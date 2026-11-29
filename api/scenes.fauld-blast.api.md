@@ -9,6 +9,7 @@ import { BiomeView } from "@margoengine/biomes/view";
 import { EngineKernel, Mesh, Vec3 } from "@margoengine/core";
 import { DOF } from "@margoengine/dof";
 import { Model } from "@margoengine/gltf";
+import { AirborneParticles } from "@margoengine/physics/airborne";
 import { DamBreach } from "@margoengine/physics/breach";
 import { CraterSolver } from "@margoengine/physics/crater";
 import { TerrainBed } from "@margoengine/physics/earth";
@@ -234,6 +235,7 @@ export interface FauldExplosionFlow {
     readonly bed: TerrainBed;
     readonly blast: BlastSolver;
     readonly plume: PlumeSolver;
+    readonly sand: AirborneParticles | null;
     readonly time: number;
     seek(t: number): void;
     rocks(): FauldRock[];
@@ -256,6 +258,7 @@ export interface FauldExplosionFlow {
         fullScale?: number;
     }): FauldSound;
     shake(point: Vec3, t: number, camera?: typeof FAULD_CAMERA): [number, number, number];
+    dustfall(): FauldDustfall | null;
 }
 
 export interface FauldMudFlow {
@@ -353,11 +356,12 @@ export function fauldDig(releases: readonly {
     readonly tnt: number;
 }[], gravity?: number, options?: FauldDigOptions): Promise<FauldDig>;
 
-export function fauldExplosion({ height, blasts, pieces, wind }: {
+export function fauldExplosion({ height, blasts, pieces, wind, dust }: {
     readonly height: (x: number, z: number) => number;
     readonly blasts: readonly FauldExplosionBlast[];
     readonly pieces?: number;
     readonly wind?: Vec3;
+    readonly dust?: boolean;
 }): Promise<FauldExplosionFlow>;
 
 export function fauldMud({ height, grid, outlet, toward, at, blasts, pond }: {
@@ -376,6 +380,20 @@ export function fauldSurge({ height, blasts }: {
 }): Promise<FauldSurgeFlow>;
 
 // Not exported from this entry, but used by the exports above:
+
+interface FauldDustfall {
+    readonly deposited: Float64Array;
+    readonly shape: {
+        columns: number;
+        rows: number;
+        width: number;
+        depth: number;
+        centre: readonly [number, number];
+    };
+    readonly ground: number;
+    readonly airborne: number;
+    readonly outflow: number;
+}
 
 interface FauldMudBlast {
     readonly at: number;

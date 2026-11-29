@@ -7,6 +7,7 @@ export interface CharacterCreatorOptions {
     base?: string | URL;
     read?: (url: string, signal?: AbortSignal) => Promise<Uint8Array | undefined>;
     signal?: AbortSignal;
+    name?: string;
 }
 
 export interface LidMargin {

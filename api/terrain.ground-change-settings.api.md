@@ -81,6 +81,19 @@ interface CratersEvent extends Timed {
     ejecta?: number;
 }
 
+interface FallEvent extends Timed {
+    kind: 'fall';
+    grid: {
+        columns: number;
+        rows: number;
+        width: number;
+        depth: number;
+        centre: GroundPoint;
+    };
+    mass: ArrayLike<number>;
+    density?: number;
+}
+
 class GroundChange implements EnginePlugin, TerrainLighting {
     readonly options: GroundChangeOptions;
     readonly name: string;
@@ -153,7 +166,7 @@ interface GroundCover {
     ashen: number;
 }
 
-type GroundEvent = CratersEvent | GullyEvent | BankEvent | ScourEvent | SlideEvent | MudEvent | AshEvent | LavaEvent | BurnEvent | CraterEvent;
+type GroundEvent = FallEvent | CratersEvent | GullyEvent | BankEvent | ScourEvent | SlideEvent | MudEvent | AshEvent | LavaEvent | BurnEvent | CraterEvent;
 
 interface GroundGrid {
     size: readonly [number, number];

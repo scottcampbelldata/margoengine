@@ -66,6 +66,19 @@ export interface CratersEvent extends Timed {
     ejecta?: number;
 }
 
+export interface FallEvent extends Timed {
+    kind: 'fall';
+    grid: {
+        columns: number;
+        rows: number;
+        width: number;
+        depth: number;
+        centre: GroundPoint;
+    };
+    mass: ArrayLike<number>;
+    density?: number;
+}
+
 export const GROUND_DURATIONS: Readonly<Record<GroundEventKind, number>>;
 
 export const GROUND_LOOK_DEFAULTS: Readonly<Required<GroundLook>>;
@@ -142,7 +155,7 @@ export interface GroundCover {
     ashen: number;
 }
 
-export type GroundEvent = CratersEvent | GullyEvent | BankEvent | ScourEvent | SlideEvent | MudEvent | AshEvent | LavaEvent | BurnEvent | CraterEvent;
+export type GroundEvent = FallEvent | CratersEvent | GullyEvent | BankEvent | ScourEvent | SlideEvent | MudEvent | AshEvent | LavaEvent | BurnEvent | CraterEvent;
 
 export type GroundEventKind = GroundEvent['kind'];
 
@@ -263,6 +276,7 @@ export interface ResolvedEvent {
     readonly profile?: LavaProfile;
     readonly rays?: Float64Array;
     readonly field?: CraterField;
+    readonly thickness?: Float64Array;
 }
 
 export interface ScourEvent extends Timed {

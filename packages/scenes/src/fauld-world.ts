@@ -359,6 +359,36 @@ const ring = (c: readonly [number, number], r: number, k = 24) =>
       [c[0] + r * Math.cos((i / k) * 2 * Math.PI), c[1] + r * Math.sin((i / k) * 2 * Math.PI)] as [number, number],
   );
 
+/**
+ * Each representative parcel's footprint on the dustfall grid: a Gaussian of one cell (its weights 1, 4, 6, 4, 1 over 16
+ * along each axis, renormalised at the edges), so the sand of a parcel lies as the cloud of grains it stands for rather
+ * than on its vertex alone; mass is kept (a model choice, as ATMO-06's spray footprint is).
+ */
+function dustFootprint(mass: readonly number[], columns: number, rows: number): number[] {
+  const w = [1, 4, 6, 4, 1],
+    pass = (src: number[], along: 'r' | 'c') => {
+      const out = new Array<number>(src.length).fill(0);
+      for (let c = 0; c < columns; c++)
+        for (let r = 0; r < rows; r++) {
+          const m = src[r + rows * c]!;
+          if (!m) continue;
+          let total = 0;
+          for (let k = -2; k <= 2; k++) {
+            const rr = along === 'r' ? r + k : r,
+              cc = along === 'c' ? c + k : c;
+            if (rr >= 0 && rr < rows && cc >= 0 && cc < columns) total += w[k + 2]!;
+          }
+          for (let k = -2; k <= 2; k++) {
+            const rr = along === 'r' ? r + k : r,
+              cc = along === 'c' ? c + k : c;
+            if (rr >= 0 && rr < rows && cc >= 0 && cc < columns) out[rr + rows * cc]! += (m * w[k + 2]!) / total;
+          }
+        }
+      return out;
+    };
+  return pass(pass([...mass], 'r'), 'c');
+}
+
 /** Film seconds after the blast at which the 1944 crater is shown: long settled (an hour). */
 const FAULD_SETTLED = 3600;
 
@@ -614,12 +644,35 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
     // props stand on the changed ground.
     if (era === '1944') {
       const base = height,
-        [dig, { GroundChange }] = await Promise.all([
+        [dig, { GroundChange }, { FAULD_DUSTFALL_GRID: fallen }] = await Promise.all([
           fauldDig(FAULD_BLASTS, 9.80665, { height: base }),
           import('@margoengine/terrain/ground-change'),
+          import('./fauld-dustfall-grid.js'),
         ]),
+        // The column's sand on the fields (tools/shot/fauld-dustfall.mjs: FIRE-05's crater dust up FIRE-03's column and
+        // down through ATMO-06's deposit field), laid over the minutes it fell, grey where it lies thick.
+        fall = {
+          kind: 'fall' as const,
+          grid: {
+            columns: fallen.columns,
+            rows: fallen.rows,
+            width: fallen.width,
+            depth: fallen.depth,
+            centre: [fallen.centre[0], fallen.centre[1]] as [number, number],
+          },
+          mass: dustFootprint(
+            Array.from(atob(fallen.data), (ch) => {
+              const b = ch.charCodeAt(0);
+              return b === 0 ? 0 : 10 ** (fallen.low + (fallen.decades * (b - 1)) / 254);
+            }),
+            fallen.columns + 1,
+            fallen.rows + 1,
+          ),
+          start: 0,
+          duration: fallen.minutes * 60,
+        },
         change = GroundChange.attach(engine, view.terrain, {
-          events: dig.secondaries ? [dig.event, dig.secondaries] : [dig.event],
+          events: dig.secondaries ? [dig.event, dig.secondaries, fall] : [dig.event, fall],
           clock: () => FAULD_SETTLED,
           shadows,
         });
