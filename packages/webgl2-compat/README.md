@@ -515,6 +515,12 @@ Where `install()` leaves the browser's WebGPU in place, the `installed` test ski
 binding. `framebufferScale` is the layer's `framebufferScaleFactor` (default: the browser's own), the first setting to
 lower on a weak GPU.
 
+A session can choose its own scale: `xr.requestSession(mode, {framebufferScale})` (or `performanceSessionOptions` of
+`margoengine/xr/performance`) reaches this route as `createProjectionLayer`'s `scaleFactor`, which wins over
+`installXR`'s `framebufferScale` for that session only; the next session without one goes back to `installXR`'s
+value, or the browser's own when that is unset too. Either value must be a finite positive number as float32, or it
+throws `RangeError` (`installXR` at the call, `createProjectionLayer` when the session starts).
+
 `addXRButton` of `@margoengine/stage/xr` needs none of this: it calls `navigator.gpu.xrRoute()`, which runs `installXR` with
 the same options, so a stage on the layer gets its route without importing this package by name.
 

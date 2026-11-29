@@ -528,6 +528,47 @@ yet run on an AR phone or headset. The newer WebXR marker tracking draft, which 
 (`getMarkerTrackingResults`, a marker's `payloadString`, pausing and resuming) is not covered yet
 (KB-XR-MARKERS1 in [known bugs](../../docs/known-bugs.md)).
 
+### Render scale, foveation and camera images (`@margoengine/xr/performance`)
+
+```ts
+import {Engine} from 'margoengine/core';
+import {XR} from 'margoengine/xr';
+import {XRPerformance,performanceSessionOptions} from 'margoengine/xr/performance';
+
+const canvas=document.createElement('canvas');document.body.append(canvas);
+const engine=await Engine.create(canvas,{backend:'webgpu'});
+const xr=await XR.create(engine);
+const enter=document.createElement('button');enter.textContent='Enter VR';document.body.append(enter);
+enter.onclick=async()=>{
+  await xr.requestSession('immersive-vr',performanceSessionOptions({framebufferScale:0.8})); // 80% of the headset's size
+  const perf=XRPerformance.attach(xr,{fixedFoveation:0.5}); // throws 'unsupported' where the layer has no foveation
+  console.log(perf.fixedFoveation); // what the runtime actually set, such as 0.5 or a nearby step
+  // perf.fixedFoveation=1 when frames run late; perf.dispose() puts the browser's value back.
+};
+```
+
+- **Render scale.** `framebufferScale` sizes the projection layer against the runtime's recommendation (1); below 1
+  draws fewer pixels, the first thing to lower on a weak device. It is fixed for the session, so it goes in the
+  request: `performanceSessionOptions({framebufferScale})` or `xr.requestSession(mode, {framebufferScale})`, which
+  passes it as the layer's `scaleFactor`. Unset keeps the browser's size, or on the WebGL2 compatibility route
+  `installXR`'s `framebufferScale`; a session's own value wins over `installXR`'s for that session. A value that is
+  not finite and positive (checked as float32) throws `RangeError`.
+- **Camera access.** `cameraAccess: 'required'` puts `'camera-access'` in `requiredFeatures` (and takes it out of
+  `optionalFeatures`), so the session fails without camera permission; `'optional'` asks for it without failing.
+  Default `false` adds nothing. Your other features and options are copied, never changed.
+- **Foveation.** `XRPerformance.attach(xr, {fixedFoveation, signal})` binds to the running session (MargoError
+  `'state'` without one). `fixedFoveation` from 0 (off) to 1 (strongest) lowers resolution at the edges of each eye;
+  reading it gives the runtime's value after its rounding, or `null` where the layer has none, where setting it throws
+  `'unsupported'`. A value outside 0 to 1 throws `RangeError`. Unset keeps the browser's setting.
+- **Camera images.** `perf.cameraImage(view)`, inside a frame, returns `{camera, texture, context}`: the Raw Camera
+  Access image for that view as a WebGL texture with its width and height, or `null` when the view has no camera
+  this frame. The texture belongs to the browser and is valid only during that frame; never delete it. The module
+  gives WebGL textures only, so it works on the WebGL2 compatibility route (`margoengine/webgl2-compat/xr`) and throws
+  `'unsupported'` on native WebGPU, as it does without the `'camera-access'` feature.
+- **Cleanup.** `dispose()`, `using` or the `signal`'s abort puts foveation back as it was at `attach` and removes the
+  listeners; the session's end does the same without touching the ended layer. After that, every member throws
+  `'disposed'`, and on a newer session `'state'`.
+
 ## Interaction toolkit
 
 `Interaction.attach(xr, { grabbables, sockets, panels })` from `@margoengine/xr/interaction` handles the usual hand and controller interactions. Squeeze (or pinch, on a tracked hand) near an object or with the ray on it to pick it up; it follows the grip as you hold it. Let go over a socket that fits and it snaps in; otherwise `onRelease` gets its speed for a throw. Point the ray at a panel and press the trigger (or pinch) for `down` and `up`, with `u` and `v` from the panel's top left. The arrays stay live: push or remove items at any time.
