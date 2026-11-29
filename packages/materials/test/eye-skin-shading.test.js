@@ -170,3 +170,29 @@ test("the eye's limbus, veins, meniscus, stroma and crypts reach its buffer, and
   assert.throws(() => eye({ stroma: -0.01 }), RangeError);
   assert.throws(() => eye({ crypts: 2 }), RangeError);
 });
+
+test('skin oil mixes a smooth second lobe into the highlight, off by default, and skinRoughness is measured', async () => {
+  const { skinRoughness } = await import('../dist/skin.js');
+  // Ghosh et al. 2008's Beckmann m per region, as a material roughness whose square is the GGX alpha.
+  assert.deepEqual(Object.fromEntries(Object.entries(skinRoughness).map(([k, v]) => [k, +(v * v).toFixed(3)])), {
+    nose: 0.2,
+    eyes: 0.25,
+    forehead: 0.3,
+    cheeks: 0.325,
+  });
+  const source =
+    'fn direct_light(s:Surface,v:vec3f,l:vec3f)->vec3f {return vec3f(0);}\nfn fs(){\n  if(!facing&&f.settings.z<0.5){discard;}\n}';
+  const plain = skin().shader(source, 2),
+    oily = skin({ oil: 0.3, oilRoughness: 0.2 }).shader(source, 2);
+  assert.ok(!plain.includes('let film='), 'clean skin keeps one lobe');
+  assert.match(oily, /let w2=1\.60*\d*e-3; let film=/);
+  assert.match(oily, /mix\(d\*g,film,3e-1\)\*fresnel/);
+  assert.deepEqual(skin({ oil: 0.3 }).serialization(), {
+    unitsPerMeter: 1,
+    thickness: 0.004,
+    oil: 0.3,
+    oilRoughness: 0.25,
+  });
+  assert.throws(() => skin({ oil: 1.5 }), RangeError);
+  assert.throws(() => skin({ oilRoughness: 0 }), RangeError);
+});

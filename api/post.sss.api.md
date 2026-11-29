@@ -24,6 +24,7 @@ export interface SSSOptions {
     strength?: number;
     taps?: number;
     enabled?: boolean;
+    falloff?: 'gaussian' | 'burley';
 }
 
 export const SSS_MAX_REACH = 64;

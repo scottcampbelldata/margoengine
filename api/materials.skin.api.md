@@ -21,6 +21,8 @@ export interface SkinOptions extends SkinPhysiology {
     thickness?: number;
     radius?: readonly [number, number, number];
     albedo?: readonly [number, number, number];
+    oil?: number;
+    oilRoughness?: number;
 }
 
 export interface SkinPhysiology {
@@ -53,6 +55,13 @@ export function skinProfileOf(physiology?: SkinPhysiology): [number, number, num
 export const skinPublishedProfile: SkinGaussians;
 
 export function skinReflectance(physiology?: SkinPhysiology): Float64Array;
+
+export const skinRoughness: {
+    readonly nose: number;
+    readonly eyes: number;
+    readonly forehead: number;
+    readonly cheeks: number;
+};
 
 export function skinTable(size?: number, profile?: SkinDiffusion): Float32Array;
 

@@ -61,7 +61,29 @@ export interface SkinOptions extends SkinPhysiology {
    * the material's linear colour). Default `skinColor()`.
    */
   albedo?: readonly [number, number, number];
+  /**
+   * Share of the highlight from a smooth film of skin oil (sebum, sweat) over the rough skin, 0 to 1: the second of two
+   * GGX lobes mixed by this weight, so the highlight stays energy conserving. Default 0: clean skin, whose measured
+   * highlight one lobe per face region fits (Weyrich et al. 2006, Ghosh et al. 2008). Raise it for an oily or sweaty
+   * face (forehead, nose).
+   */
+  oil?: number;
+  /** Roughness of the oil film's lobe, above 0 and at most 1, as the material's `roughness`. Default 0.25. */
+  oilRoughness?: number;
 }
+/**
+ * Measured roughness of facial skin by region, as a material `roughness` (the GGX alpha is its square): Ghosh, Hawkins,
+ * Peers, Frederiksen and Debevec's Torrance-Sparrow fits ("Practical Modeling and Acquisition of Layered Facial
+ * Reflectance", SIGGRAPH Asia 2008: Beckmann m of 0.2 on the nose, 0.25 about the eyes, 0.3 on the forehead and 0.325 on
+ * the cheeks, as Weyrich et al. 2006 report too), taking the GGX alpha equal to m, where the two distributions fit
+ * measured surfaces alike (Walter, Marschner, Li and Torrance 2007).
+ */
+export const skinRoughness = {
+  nose: Math.sqrt(0.2),
+  eyes: Math.sqrt(0.25),
+  forehead: Math.sqrt(0.3),
+  cheeks: Math.sqrt(0.325),
+} as const;
 /** A diffusion profile as Gaussians: rows of a variance in square millimetres, then the red, green and blue weights. */
 export type SkinGaussians = readonly (readonly [number, number, number, number])[];
 /** Burley's normalized diffusion profile: a mean free path per colour, in millimetres, and the surface albedo. */
@@ -222,7 +244,12 @@ export function skinTable(size = tableSize, profile: SkinDiffusion = skinPublish
   }
   return data;
 }
-const code = (group: number, scale: string) => `@group(${group}) @binding(130) var margoSkinMap:texture_2d<f32>;
+const code = (
+  group: number,
+  scale: string,
+  oil: number,
+  oilAlpha: number,
+) => `@group(${group}) @binding(130) var margoSkinMap:texture_2d<f32>;
 @group(${group}) @binding(131) var margoSkinSampler:sampler;
 var<private> margoSkinMesh:vec3f;
 var<private> margoSkinCurve:f32;
@@ -233,7 +260,12 @@ fn margoSkinLight(n:vec3f,v:vec3f,l:vec3f,base:vec3f)->vec3f {
   let nh=clamp(dot(n,h),0.0,1.0); let vh=clamp(dot(v,h),0.0,1.0); let a=margoSkinRoughness*margoSkinRoughness; let a2=a*a;
   let d=${ggxD}; let g=${smithGCorrelated}; let fresnel=0.028+0.972*pow(1-vh,5.0);
   let scattered=vec3f(margoSkinRead(normalize(mix(margoSkinMesh,n,0.25)),l).r,margoSkinRead(normalize(mix(margoSkinMesh,n,0.6)),l).g,margoSkinRead(n,l).b);
-  return (1-fresnel)*base/3.14159265*scattered+d*g*fresnel/max(4*nv,0.0001);
+  ${
+    oil
+      ? `let w2=${float(oilAlpha * oilAlpha)}; let film=${ggxD.replaceAll('a2', 'w2')}*${smithGCorrelated.replaceAll('a2', 'w2')};
+  return (1-fresnel)*base/3.14159265*scattered+mix(d*g,film,${float(oil)})*fresnel/max(4*nv,0.0001);`
+      : 'return (1-fresnel)*base/3.14159265*scattered+d*g*fresnel/max(4*nv,0.0001);'
+  }
 }
 fn margoSkinBend(n:vec3f,p:vec3f)->f32 {
   let bend=max(length(dpdx(n)),length(dpdy(n)))/max(max(length(dpdx(p)),length(dpdy(p))),1e-12);
@@ -275,7 +307,9 @@ const wrapCall = 'direct_light(s,v,l)+margoSubsurfaceWrap(s,l)',
  * `normalMap` and `roughness`. Metalness is ignored. Lengths are real ones: pass `unitsPerMeter` for a model not in metres.
  */
 export function skin(options: SkinOptions = {}): MaterialFeature {
-  const { unitsPerMeter = 1, thickness = 0.004 } = options;
+  const { unitsPerMeter = 1, thickness = 0.004, oil = 0, oilRoughness = 0.25 } = options;
+  if (typeof oil !== 'number' || !(oil >= 0 && oil <= 1)) throw new RangeError('skin oil must be from 0 to 1');
+  within(oilRoughness, 0, 1, 'skin oilRoughness');
   within(unitsPerMeter, 0, Number.MAX_VALUE, 'skin unitsPerMeter');
   within(thickness, 0, Number.MAX_VALUE, 'skin thickness');
   const given = (['melanin', 'melaninBlend', 'hemoglobin', 'oxygenation'] as const).filter(
@@ -307,13 +341,14 @@ export function skin(options: SkinOptions = {}): MaterialFeature {
       unitsPerMeter,
       thickness,
       ...Object.fromEntries(given.map((k) => [k, options[k]])),
+      ...(oil ? { oil, oilRoughness } : {}),
       ...(burley ? { radius: [...options.radius!], ...(options.albedo ? { albedo: [...options.albedo] } : {}) } : {}),
     }),
     shader(source, group) {
       const id = group + source;
       let out = cached.get(id);
       if (out !== undefined) return out;
-      out = code(group, scale) + shaded(source, 'margoSkinLight', statements, 'skin');
+      out = code(group, scale, oil, oilRoughness * oilRoughness) + shaded(source, 'margoSkinLight', statements, 'skin');
       // With subsurface: the profile already carries light past the terminator, so its wrap goes, and light through
       // the part leaves by the skin profile in place of the generic translucency lobe.
       if (out.includes(sssCall))

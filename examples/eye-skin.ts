@@ -5,7 +5,7 @@
 import { Engine } from '@margoengine/core';
 import { PbrMaterial, createMesh } from '@margoengine/materials';
 import { eye } from '@margoengine/materials/eye';
-import { skin, skinColor, skinMeanFreePath } from '@margoengine/materials/skin';
+import { skin, skinColor, skinMeanFreePath, skinRoughness } from '@margoengine/materials/skin';
 import { sphereGeometry } from '@margoengine/geometry';
 import { parametricGeometry } from '@margoengine/geometry/extras';
 import { Environment, EnvironmentLighting, loadEnvironmentImage } from '@margoengine/environment';
@@ -61,7 +61,12 @@ try {
       radius: skin({ radius: skinMeanFreePath.map((mm) => mm / 1000) as [number, number, number], albedo }),
       published: skin(),
     },
-    face = new PbrMaterial({ color: [...albedo, 1], roughness: 0.5, side: 'double', features: [features.radius] }),
+    face = new PbrMaterial({
+      color: [...albedo, 1],
+      roughness: skinRoughness.eyes,
+      side: 'double',
+      features: [features.radius],
+    }),
     iris = eye({ irisColor: [0.17, 0.27, 0.36], pupil: 0.32 });
   const ball = createMesh(
       engine,

@@ -7,6 +7,11 @@
 // with sums of Gaussians and found red spreading far wider than green and blue in skin. Kernel widths are in world units,
 // turned into pixels per pixel from the depth, so the look keeps its size at any distance; taps that step off the surface
 // (depth gap) or off the mask fall back to the centre colour so light does not bleed across silhouettes.
+// With `falloff: 'burley'` each colour's kernel is Burley's normalized diffusion of width d = radius x profile share,
+// R(r) = (e^(-r/d) + e^(-r/3d)) / (8 pi d r) (Christensen and Burley, SIGGRAPH 2015 Talks), taken across each pass as
+// its 1-D marginal (K0(x/d) + K0(x/3d)) / (4 pi d), the radial profile integrated over the other axis as Jimenez et al.
+// 2015 build their separable kernel; K0 is Abramowitz and Stegun's 9.8.5 and 9.8.6. The centre tap's weight is the
+// marginal a quarter of a tap out (the midpoint of its half), as K0 has a log singularity at 0.
 import type { EngineKernel } from '@margoengine/core';
 import type { Engine, EnginePlugin, PassContext } from '@margoengine/core/extension';
 import { invertMatrixStable } from '@margoengine/math/mat4';
@@ -41,12 +46,29 @@ export interface SSSOptions {
   taps?: number;
   /** False passes frames through. Default true. */
   enabled?: boolean;
+  /**
+   * The kernel's shape: `'gaussian'`, one Gaussian per colour as wide as `radius` times its `profile` share, or
+   * `'burley'`, Burley's normalized diffusion of that width per colour, a sharp core with a long tail as measured skin
+   * has. Fixed at construction. Default `'gaussian'`.
+   */
+  falloff?: 'gaussian' | 'burley';
 }
 
 /** The widest kernel half-width in pixels: a surface very close to the camera stops growing its blur here. */
 export const SSS_MAX_REACH = 64;
 
-const shader = (last: boolean, encode: boolean) => `${fullscreen}${encode ? displayShader : ''}
+const k0 = `fn k0(x:f32)->f32 {
+ if(x<=2.0){let t=(x/3.75)*(x/3.75);let i0=1.0+t*(3.5156229+t*(3.0899424+t*(1.2067492+t*(0.2659732+t*(0.0360768+t*0.0045813)))));
+  let y=x*x/4.0;return -log(x/2.0)*i0-0.57721566+y*(0.4227842+y*(0.23069756+y*(0.0348859+y*(0.00262698+y*(0.0001075+y*0.0000074)))));}
+ let y=2.0/x;return exp(-x)/sqrt(x)*(1.25331414+y*(-0.07832358+y*(0.02189568+y*(-0.01062446+y*(0.00587872+y*(-0.0025154+y*0.00053208))))));
+}
+fn kernel(x:f32,w:vec3f)->vec3f {let r=max(x,1e-6);return vec3f(k0(r/w.x)+k0(r/(3*w.x)),k0(r/w.y)+k0(r/(3*w.y)),k0(r/w.z)+k0(r/(3*w.z)))/w;}
+`;
+const shader = (
+  last: boolean,
+  encode: boolean,
+  burley = false,
+) => `${fullscreen}${encode ? displayShader : ''}${burley ? k0 : ''}
 struct U {inverse:mat4x4f,profile:vec4f,step:vec4f}
 @group(0) @binding(0) var<uniform> u:U;
 @group(0) @binding(1) var image:texture_2d<f32>;
@@ -65,15 +87,15 @@ fn out(c:vec3f,a:f32)->vec4f {return vec4f(${encode ? 'toDisplay(c)' : 'c'},a);}
  if(d<=0||weight<=0){return out(before.rgb,before.a);}
  let here=place(at.xy,d,size);let unit=distance(place(at.xy+u.step.xy,d,size),here);
  let widths=max(u.profile.xyz*u.profile.w,vec3f(1e-6));
- let reach=min(3*max(widths.x,max(widths.y,widths.z))/max(unit,1e-12),${SSS_MAX_REACH}.0);
+ let reach=min(${burley ? 12 : 3}*max(widths.x,max(widths.y,widths.z))/max(unit,1e-12),${SSS_MAX_REACH}.0);
  if(reach<0.5){return out(${last ? 'mix(before.rgb,centre.rgb,weight)' : 'centre.rgb'},before.a);}
  let taps=u.step.z;let step=reach/taps;
- var sum=centre.rgb;var total=vec3f(1);
+ ${burley ? 'let k1=kernel(0.25*step*unit,widths);var sum=centre.rgb*k1;var total=k1;' : 'var sum=centre.rgb;var total=vec3f(1);'}
  for(var i=1.0;i<=taps;i+=1){
   for(var side=-1.0;side<=1.0;side+=2){
    let q=at.xy+u.step.xy*side*i*step;
    if(any(q<vec2f(0))||any(q>=size)){continue;}
-   let qi=vec2i(q);let x=i*step*unit;let k=exp(-0.5*(x/widths)*(x/widths));
+   let qi=vec2i(q);let x=i*step*unit;let k=${burley ? 'kernel(x,widths)' : 'exp(-0.5*(x/widths)*(x/widths))'};
    var tap=textureLoad(image,qi,0).rgb;let dq=textureLoad(depth,qi,0);
    if(dq<=0||marked(qi,size)<=0){tap=centre.rgb;}
    else{let gap=abs(distance(place(q,dq,size),here)-x);tap=mix(tap,centre.rgb,clamp(gap/u.profile.w,0.0,1.0));}
@@ -138,6 +160,8 @@ export class SSS implements EnginePlugin {
       throw new RangeError('SSS strength must be in 0..1');
     if (o.taps !== undefined && !(Number.isInteger(o.taps) && o.taps >= 1 && o.taps <= 32))
       throw new RangeError('SSS taps must be a whole number from 1 to 32');
+    if (o.falloff !== undefined && o.falloff !== 'gaussian' && o.falloff !== 'burley')
+      throw new TypeError("SSS falloff must be 'gaussian' or 'burley'");
     if (o.enabled !== undefined && typeof o.enabled !== 'boolean')
       throw new TypeError('SSS enabled must be a boolean; pass true or false');
   }
@@ -190,10 +214,16 @@ export class SSS implements EnginePlugin {
     encode: boolean,
     ms?: GPUMultisampleState,
   ) {
-    const key = `${+last}:${format}:${ms?.count ?? 1}:${+encode}:${premultipliedCanvas(this.engine)}`;
+    const burley = this.options.falloff === 'burley',
+      key = `${+last}:${format}:${ms?.count ?? 1}:${+encode}:${premultipliedCanvas(this.engine)}:${+burley}`;
     let pipeline = this.pipelines.get(key);
     if (!pipeline) {
-      pipeline = render(device, displayFor(this.engine, shader(last, encode)), format, ms ? { multisample: ms } : {});
+      pipeline = render(
+        device,
+        displayFor(this.engine, shader(last, encode, burley)),
+        format,
+        ms ? { multisample: ms } : {},
+      );
       this.pipelines.set(key, pipeline);
     }
     return pipeline;

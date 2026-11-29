@@ -1659,6 +1659,20 @@ the ColorChecker skin patches' manufacturer sRGB (McCamy, Marcus and Davidson 19
 (a source at depth z sends 1/2 exp(-|z| sqrt(sigma_tr^2 + k^2)) of its light through a plane) was derived here from the
 point-source diffusion Green function. No companion code or engine source was read.
 
+### Skin highlight, face roughness and Burley SSS (materials, post, 2026-11-29)
+
+Read for `skinRoughness` and the `oil` lobe in `packages/materials/src/skin.ts`: Ghosh, Hawkins, Peers, Frederiksen and
+Debevec, "Practical Modeling and Acquisition of Layered Facial Reflectance" (SIGGRAPH Asia 2008,
+https://vgl.ict.usc.edu/Research/LFR/), section 6, the region-wise Torrance-Sparrow fits (m 0.2 nose, 0.25 eyes, 0.3
+forehead, 0.325 cheeks) and skin's index 1.38; Weyrich, Matusik, Pfister, Bickel, Donner, Tu, McAndless, Lee, Ngan,
+Jensen and Gross, "Analysis of Human Faces using a Measurement-Based Skin Reflectance Model" (SIGGRAPH 2006, MERL
+TR2006-071) for one specular lobe per region and the effect of oil and sweat; Walter, Marschner, Li and Torrance,
+"Microfacet Models for Refraction through Rough Surfaces" (EGSR 2007) for GGX against Beckmann; Cook and Torrance, "A
+Reflectance Model for Computer Graphics" (ACM TOG 1(1), 1982) and Ngan, Durand and Matusik, "Experimental Analysis of
+BRDF Models" (EGSR 2005) for two lobes where a surface has two scales of roughness. Read for `falloff: 'burley'` in
+`packages/post/src/sss.ts`: Jimenez et al. 2015 and Christensen and Burley 2015 as in the entry below; the WGSL K0 is
+Abramowitz and Stegun 9.8.1, 9.8.5 and 9.8.6. No companion code or engine source was read.
+
 ### Eye layers and skin scatter radii (materials, 2026-11-29)
 
 Target look described by two video tutorials, watched for what the result should look like only (an Arnold for Maya

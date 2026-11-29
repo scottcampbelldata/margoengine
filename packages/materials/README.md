@@ -1255,6 +1255,17 @@ nothing to blur. A normal map scatters too: red reads a softer normal than green
 | `oxygenation` | Share of the hemoglobin carrying oxygen, 0 to 1 (default 0.75 once any of the four is set) |
 | `radius` | Mean free path of red, green and blue light under the surface, in scene units, each above 0: the profile becomes Burley's normalized diffusion with these per-colour radii, red longest in skin, the way offline renderers take a scatter radius. Replaces the physiology's profile (default none). `skinMeanFreePath` is measured skin's, in millimetres (Jensen et al. 2001, skin 1: 1.30, 0.95, 0.67) |
 | `albedo` | With `radius`: the surface albedo, red, green and blue, each above 0 and at most 1, that shapes the profile; pass the material's linear colour (default `skinColor()`) |
+| `oil` | Share of the highlight from a smooth film of oil or sweat over the skin, 0 to 1: a second GGX lobe mixed in by this weight, so the highlight keeps its energy (default 0: clean skin, whose measured highlight one lobe per face region fits, Weyrich et al. 2006 and Ghosh et al. 2008) |
+| `oilRoughness` | Roughness of the oil lobe, above 0, at most 1 (default 0.25) |
+
+Measured roughness by face region: `skinRoughness.nose`, `.eyes`, `.forehead` and `.cheeks` are Ghosh et al. 2008's
+Torrance-Sparrow fits (Beckmann m 0.2, 0.25, 0.3, 0.325), as a material `roughness` whose square is the GGX alpha.
+
+```ts
+import {PbrMaterial} from 'margoengine/materials';
+import {skin, skinColor, skinRoughness} from 'margoengine/materials/skin';
+const forehead = new PbrMaterial({color: [...skinColor(), 1], roughness: skinRoughness.forehead, features: [skin({oil: 0.3})]});
+```
 
 Per-colour scatter radii: with `radius`, the profile is Burley's normalized diffusion,
 R(r) = (e^(-r/d) + e^(-r/3d)) / (8 pi d r) with d = l / s and s = 1.85 - A + 7 |A - 0.8|^3, the scale Christensen and

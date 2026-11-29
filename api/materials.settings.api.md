@@ -659,6 +659,8 @@ interface SkinOptions extends SkinPhysiology {
     thickness?: number;
     radius?: readonly [number, number, number];
     albedo?: readonly [number, number, number];
+    oil?: number;
+    oilRoughness?: number;
 }
 
 interface SkinPhysiology {

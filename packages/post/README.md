@@ -1145,7 +1145,7 @@ ground itself (at grazing angles the depth buffer cannot tell them apart), and o
 
 ## Subsurface scattering: `SSS`
 
-`@margoengine/post/sss` (6,945 B min+gzip, its own entry; it carries the stack) softens skin, wax and marble: light that enters such a surface leaves it a little way off, so
+`@margoengine/post/sss` (8,372 B min+gzip, its own entry; it carries the stack) softens skin, wax and marble: light that enters such a surface leaves it a little way off, so
 `SSS` blurs the lit image of the pixels you mark by a colour profile measured in world units. It is the screen-space
 half of subsurface scattering; the `subsurface` option of `@margoengine/materials` is the other half (light seen
 through thin parts and wrapped round the terminator). An HDR `PostStack` effect: put it first among the HDR effects.
@@ -1174,7 +1174,19 @@ sss.options.profile = [1, 0.85, 0.7]; // marble: options are read every frame
 | `strength` | `1` | Share of the scattered light mixed in, times the mask |
 | `taps` | `8` | Taps on each side of a pixel in each of the two passes, 1 to 32 |
 | `enabled` | `true` | False passes frames through |
+| `falloff` | `'gaussian'` | The kernel's shape, fixed at construction: `'gaussian'` (one Gaussian per channel), or `'burley'`, Burley's normalized diffusion of width `radius x profile` per channel, a sharp core with the long red tail of measured skin |
 
+```ts
+import {SSS} from 'margoengine/post/sss';
+// Burley's profile, red widest: widths 1.0, 0.7 and 0.5 mm at metre scale.
+const skinBlur = new SSS({falloff: 'burley', radius: 0.001, profile: [1, 0.7, 0.5]});
+```
+
+- **Burley falloff.** With `falloff: 'burley'` each pass's kernel is the 1-D marginal of Burley's normalized diffusion,
+  (K0(x/d) + K0(x/3d)) / (4 pi d) (the radial profile summed across the other axis, as Jimenez et al. 2015 build their
+  separable kernel; Christensen and Burley 2015 for the profile), out to 12 widths. The centre tap's weight is the
+  marginal a quarter of a tap out, as K0 has a log singularity at 0. `packages/post/test/sss-burley.test.js` runs the
+  shipped K0 against its integral form (within 2e-6) and integrates the kernel to 1 within 0.001.
 - **Method.** The separable screen-space blur of Jimenez et al. (2015): one 1-D pass across, one down. Each channel's
   kernel is a Gaussian as wide as `radius x profile` (d'Eon and Luebke 2007 fit measured skin profiles with sums of
   Gaussians, red the widest). Widths are in world units, turned into pixels from the depth at each pixel, so the look
@@ -1186,7 +1198,7 @@ sss.options.profile = [1, 0.85, 0.7]; // marble: options are read every frame
   green and 3 in blue (sharp without SSS), the flat faces keep their colour to 0/255, the background is untouched, and
   no mask equals no effect exactly.
 - **Limits.** Screen space: only what is on screen scatters, and one 2-D Gaussian per channel stands in for a sum of
-  them (no long red tail). The kernel stops at 64 px each side, so a surface filling the screen near the camera
+  them (no long red tail; `falloff: 'burley'` has one). The kernel stops at 64 px each side, so a surface filling the screen near the camera
   scatters less than `radius` asks. The mask is yours to supply; a material's `subsurface` value does not mark pixels
   by itself. One `rgba16float` texture at the frame size. GPU cost not measured yet. WebGPU only.
 

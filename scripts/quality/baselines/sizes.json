@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22418212,
+  "total": 22418696,
   "history": [
     {
       "date": "2026-10-24",
@@ -16680,6 +16680,12 @@
       "commit": "strand-loads",
       "reason": "@margoengine/physics/strands 9,457 to 9,789 B ceiling (measured 9,504 + 3 %): StrandParams.loads, a per-point flow, damping and force from a host's loads provider (the kernel's Environment gains an external acceleration beside gravity, zero leaving runs bit-identical). @margoengine/physics/cosserat-rod 10,272 to 11,234 (measured 10,907 + 3 %): the adapter that gives a rod's segmentLoads to the strand points. A separate entry for either would add a request for every water rod for a few hundred bytes.",
       "grew": 2
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "sss-burley-skin-oil",
+      "reason": "post/sss gains falloff 'burley': each colour's kernel is the 1-D marginal of Burley's normalized diffusion, (K0(x/d) + K0(x/3d)) / d, with K0's Abramowitz and Stegun series in WGSL; 7,937 to 8,372 B gzip measured against origin/main's source, ceiling 8,628 (measured + 256 B). The series is WGSL text in the one pass's shader, which a split entry would have to inject the same way. materials/skin gains the optional oil lobe and the measured skinRoughness table, 16,144 to 16,326 B, under the ceiling raised this morning. Core and Stage are unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17709,7 +17715,7 @@
     "@margoengine/post/ssao": 12037,
     "@margoengine/post/ssgi": 14857,
     "@margoengine/post/ssr": 15417,
-    "@margoengine/post/sss": 8144,
+    "@margoengine/post/sss": 8628,
     "@margoengine/post/stack": 5277,
     "@margoengine/post/stylize": 7937,
     "@margoengine/post/trail": 3766,
