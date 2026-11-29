@@ -4877,6 +4877,35 @@ const air = bubbles.ledger();
 console.log(air.surfaced > 0 && air.held > 0); // true: the big bubbles are up, the small ones still rising
 ```
 
+#### Bubbles from deep-water breakers
+
+Enable breaking bubbles on both solvers and schedule foam before bubbles. This connects two registered fields. A new
+spectral breaker sends a packet of air at its crest, and the air that surfaces contributes foam on the next step. Both
+solvers need the same rate level. Give the bubbles the sea for orbital flow and elevation. Set `originCellSize` on both
+solvers if the world uses a cell size other than 4,096 m.
+
+```ts
+import { BubbleSolver } from 'margoengine/physics/bubbles';
+import { FoamSolver } from 'margoengine/physics/foam';
+import { SpectralSea } from 'margoengine/physics/sea';
+import { WaveSolver } from 'margoengine/physics/waves';
+import { PhysicsWorld } from 'margoengine/physics/world';
+
+const waves = new WaveSolver();
+const foam = new FoamSolver('foam', undefined, true);
+const bubbles = new BubbleSolver('bubbles', true);
+const world = new PhysicsWorld({ rate: { num: 30, den: 1 } }).add(waves, {
+  cells: [1, 1], cellSize: 5000, periodic: ['x', 'z'],
+  start: { height: 0.8, period: 2.3, direction: 0.7 },
+});
+const sea = new SpectralSea({ waves: waves.field });
+world.add(foam, { waves, cells: [20, 20], cellSize: 1 })
+  .add(bubbles, { sources: () => [], sea, water: sea.water })
+  .couple(['foam', 'bubbles'], 'staggered');
+world.advance(90);
+console.log(bubbles.ledger().taken > 0);
+```
+
 ### Tracers and slicks in water (`@margoengine/physics/tracers`)
 
 `TracerSolver` is the physics framework's tracers (SEA-15): dye, discoloured water, silt and cargo plumes, and oil slicks. Each is a cloud of particles of a material, carried by the water's velocity at its depth (`water`, any `FlowField` of water; still water by default). Turbulence spreads them as a random walk, so a cloud's variance grows as 2 K t (`horizontalDiffusivity`, default 0.1 m^2/s; `verticalDiffusivity`, default 0.001). Grains settle at Ferguson and Church's speed for their size and density and come to rest on the `bed` (a terrain bed, or a depth, default 30 m below `waterLevel`). Floating material stays on the surface and drifts with the water there plus a share of the `wind` (`windage`, default 3 percent). `sources` release a material (one of `TRACER_MATERIALS`: `dye`, `silt`, `sand`, `ironOre`, `coal`, `grain`, `oil`, or your own `{density, diameter, shape, floats, windage, colour}`) at a fixed place or along a path (a breach in a moving hull), at a rate in kg/s that may change with time, between `start` and `stop`. A damaged hull's cargo comes in by itself: the solver reads the `hullBreaches` port of a `HullSolver` with compartments and releases what each breach carries out, as its cargo's material, at its centre (`breaches`, default 64 of them; 0 none). `particleMass` (default 1 kg) sets how fine the cloud is, and `capacity` (default 20,000) how many particles it may hold.
@@ -5546,7 +5575,10 @@ The default is one participant. `signal` cancels loading. Call `dispose()` to re
 It publishes the field `seaFoam`: per cell, the foam coverage and the active whitecap coverage, 0 to 1, as f32.
 - `coverage(x, z)` and `activeCoverage(x, z)` read one cell; `meanCoverage()` the whole grid; `expectedCoverage(x, z)` is Leckler's law for the sea there.
 - `addFoam(min, max, whiteness, persistence)` lays foam from a splash or an impact.
-- `spray(x, z, r80)` is the film and jet drop flux in droplets per m^2 per s per micrometre of r80; `bagBreakups(x, z)` is the spume events per m^2 per s.
+- `spray(x, z, r80)` gives Gong film and jet drop flux in droplets per m^2 per s per micrometre of r80.
+- `spume(x, z, r80, t)` gives Andreas's large-drop flux with the same units, sampling the configured wind at 10 m. The
+  large-drop band starts above 20 µm r80 and ends at the r80 of a 500 µm formation radius. Values outside the model's
+  radius or 0–32.5 m/s wind range return `undefined`. `bagBreakups(x, z)` counts events per m^2 per s.
 - `breakingStatistics(spectrum, g)` gives any spectrum's whitecap coverage, breaking crest length, turnover and surface Stokes drift.
 
 ```ts
@@ -5573,6 +5605,7 @@ console.log(foam.expectedCoverage(0, 0) > 0.005); // true: whitecaps on about 1 
 console.log(foam.coverage(-12, 0) > 0.5); // true: the wake behind the coaster's stern
 foam.dispose();
 console.log(foam.spray(0, 0, 1) >= 0); // true: droplets per m^2 s um where the foam is
+console.log((foam.spume(0, 0, 50, 20) ?? 0) > 0); // true: large droplets from the local wind
 ```
 
 ### The surf zone (`@margoengine/physics/surf`)

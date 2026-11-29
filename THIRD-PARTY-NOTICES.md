@@ -681,8 +681,18 @@ Adrian Callaghan, Jean-Raymond Bidlot, Gerrit de Leeuw and Colin O’Dowd (2025)
 of Whitecap Coverage From a Spectral Wave Model With Oceanic Observations*, fig1Data.mat,
 https://doi.org/10.6084/m9.figshare.25460128.v1. Licensed CC BY 4.0
 (https://creativecommons.org/licenses/by/4.0/). The diagnostic packages/physics/scripts/sea13-whitecaps-measured.mjs
-contains nine selected observational coverage, neutral wind and wave-age tuples with their original units.
-The selection uses input wind and wave age. No archive, photograph or model code is bundled.
+contains nine selected observational coverage, neutral wind and wave-age tuples with their original units. The
+comparison includes nine external ecWAM `Model_W` outputs from fig1Data.mat and nine Hwang–Sletten `HS08_W` outputs
+from Fig. 3 panel f in the same archive. The 16 m/s bin adds five observational tuples with 15.5 ≤ U10N < 16.5.
+The archive hashes and selection are in the diagnostic. No archive, photograph or model code is bundled.
+
+## High-wind spray volume (SEA-13)
+
+Alberto Toffoli, Alexander Babanin, Mark Donelan, Brian Haus and Daniel Jeong (2011), *Estimating Sea Spray Volume
+with a Laser Altimeter*, https://doi.org/10.1175/2011JTECHO827.1, Fig. 4. The test
+`packages/physics/tests/sea-spume.test.js` records three factual estimates of volume production transcribed from the
+replot in Wang et al. (2022), https://doi.org/10.3389/fmars.2022.1102631, Fig. 7 (CC BY 4.0). It uses that paper's
+reported 0.54 RMS natural-log residual for the measured laboratory wind series. No figure is reproduced.
 
 ## Wedge water-entry force measurements (SEA-11)
 

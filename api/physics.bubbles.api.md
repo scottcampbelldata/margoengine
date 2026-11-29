@@ -18,8 +18,9 @@ export interface BubbleFoam {
 export interface BubbleParams {
     readonly sources: (t: number) => readonly BubbleSource[];
     readonly water?: FlowField;
-    readonly sea?: Pick<SeaSurface, 'elevation'>;
+    readonly sea?: Pick<SeaSurface, 'elevation'> & Partial<Pick<SeaSurface, 'cell'>>;
     readonly foam?: BubbleFoam;
+    readonly originCellSize?: number;
     readonly radii?: readonly number[];
     readonly capacity?: number;
     readonly density?: number;
@@ -28,7 +29,7 @@ export interface BubbleParams {
 
 export class BubbleSolver implements Solver<BubbleParams> {
     readonly id: string;
-    constructor(id?: string);
+    constructor(id?: string, breakingBubbles?: boolean);
     describe(): SolverDescription;
     init(host: SolverHost, params: BubbleParams): void;
     step(context: StepContext, dt: number): void;
@@ -43,7 +44,7 @@ export class BubbleSolver implements Solver<BubbleParams> {
     };
     get surfaced(): number;
     voidFraction(x: number, y: number, z: number, cell: number): number;
-    exportPorts(_tick: number): readonly Port[];
+    exportPorts(tick: number): readonly Port[];
     importPorts(): void;
     stateRegions(): readonly Region[];
     extraState(): readonly Region[];

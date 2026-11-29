@@ -1,7 +1,5 @@
-// Whitecaps, foam and spray (SEA-13): the sea's own breakers give the whitecap coverage the observations do; drawn as
-// events they cover the sea on average as Leckler et al.'s law says, active and residual in Reul and Chapron's shares; the
-// foam fades at its bubbles' lifetime, drifts with the surface, is stretched by shear and gathered into windrows; a ship
-// leaves a trail of it; the spray follows Gong's flux by the whitecap method; the same sea gives the same bits.
+// Numerical checks of the SEA-13 closure, breaker footprints, foam transport and spray.
+// Independent measured coverage is reported by scripts/sea13-whitecaps-measured.mjs.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
@@ -13,7 +11,7 @@ import {
   sprayPerWhitecap,
 } from '../dist/foam.js';
 import { WaveSolver } from '../dist/waves.js';
-import { PhysicsWorld } from '../dist/world.js';
+import { PhysicsWorld, regionWords } from '../dist/world.js';
 
 const g = -new PhysicsWorld().gravity[1];
 
@@ -65,20 +63,31 @@ function foam(params) {
   return { solver, world, run: (seconds) => world.advance(world.tick / 128 + seconds * 60) };
 }
 
-test("the sea's own breakers give the whitecap coverage Monahan and Woolf measured, within a factor of 1.5", () => {
-  // Leckler et al. (2013) tuned kappa = 0.30 against Monahan and Woolf (1989), W = 1.95e-5 U10^2.55. Measured on ST4's
-  // developed seas: 1.41, 0.98 and 0.74 of it at 7, 10 and 13 m/s, flatter with the wind, as satellites see above 15 m/s.
+test('the Leckler closure integrates the published breaker moments at 7, 10, 13 and 16 m/s', () => {
   let last = 0;
-  for (const U of [7, 10, 13]) {
-    const s = breakingStatistics(developed(U).sample(0, 0), g),
-      measured = 1.95e-5 * U ** 2.55;
-    assert.ok(
-      s.coverage > measured / 1.5 && s.coverage < measured * 1.5,
-      `${U} m/s: W ${s.coverage} against ${measured}`,
-    );
-    assert.ok(s.coverage > last, 'more whitecaps in a stronger wind');
-    assert.ok(Math.abs(s.active / s.coverage - 0.16) < 1e-12, 'the active share is 0.8 / 5');
-    last = s.coverage;
+  for (const wind of [7, 10, 13, 16]) {
+    const spectrum = developed(wind).sample(0, 0);
+    const stats = breakingStatistics(spectrum, g);
+    const directions = spectrum.directions.length;
+    let zeroth = 0;
+    let wavelengthMoment = 0;
+    for (const [bin, events] of stats.events.entries()) {
+      const frequency = Math.floor(bin / directions);
+      const wavelength = (2 * Math.PI) / stats.wavenumbers[frequency];
+      const crestLength = events * (0.3 * wavelength) * (0.8 / spectrum.frequencies[frequency]);
+      zeroth += crestLength;
+      wavelengthMoment += wavelength * crestLength;
+    }
+    const coverage = Math.min(1, 0.3 * wavelengthMoment);
+    // Each sum and the conversion from event rate to crest length involve at
+    // most one addition per bin and fewer than twelve binary64 operations.
+    const gamma = (stats.events.length + 12) * Number.EPSILON;
+    const margin = gamma / (1 - gamma);
+    assert.ok(Math.abs(stats.crestLength - zeroth) <= margin * zeroth);
+    assert.ok(Math.abs(stats.coverage - coverage) <= margin * coverage);
+    assert.ok(Math.abs(stats.active - (0.8 / 5) * coverage) <= margin * coverage);
+    assert.ok(stats.coverage > last, 'more whitecaps in a stronger wind');
+    last = stats.coverage;
   }
 });
 
@@ -100,29 +109,93 @@ test('the surface Stokes drift of a narrow swell is sigma k a^2', () => {
   assert.equal(s.coverage, 0, 'a gentle swell does not break');
 });
 
-test("breakers drawn as events cover the sea on average as Leckler et al.'s law says, active and residual in Reul and Chapron's shares", () => {
-  const sea = developed(10),
-    { solver, run } = foam({ waves: sea, cells: [96, 96], cellSize: 2, windrows: false });
-  run(30);
-  let total = 0,
-    active = 0,
-    samples = 0;
-  for (let s = 0; s < 60; s++) {
-    run(1);
-    total += solver.meanCoverage();
-    let a = 0;
-    for (let i = 0; i < 96; i++) for (let j = 0; j < 96; j++) a += solver.activeCoverage(-95 + 2 * i, -95 + 2 * j);
-    active += a / (96 * 96);
-    samples++;
+test('the stationary breaker count follows the discrete Poisson birth and lifetime model', () => {
+  const sea = developed(10);
+  const spectrum = sea.sample(0, 0);
+  const stats = breakingStatistics(spectrum, g);
+  const width = 192;
+  const dt = 1 / 60;
+  const { solver, run } = foam({ waves: sea, cells: [32, 32], cellSize: width / 32, windrows: false });
+  let mean = 0;
+  let maxLifetime = 0;
+  for (const [bin, rate] of stats.events.entries()) {
+    if (rate === 0) continue;
+    const frequencyIndex = Math.floor(bin / spectrum.directions.length);
+    const wavelength = (2 * Math.PI) / stats.wavenumbers[frequencyIndex];
+    const lifetime = 0.8 / spectrum.frequencies[frequencyIndex];
+    const domainWidth = width + 2 * 0.95 * wavelength;
+    // Expired breakers are omitted from the accepted list, although their
+    // last interval still deposits foam.
+    mean += rate * domainWidth ** 2 * (Math.ceil(lifetime / dt) - 1) * dt;
+    maxLifetime = Math.max(maxLifetime, lifetime);
   }
-  const expected = solver.expectedCoverage(0, 0);
-  // Measured: 1.03 of W, 0.167 of it active (the last step of a breaker's life rounds up).
-  assert.ok(Math.abs(total / samples / expected - 1) < 0.1, `mean ${total / samples} against ${expected}`);
-  assert.ok(
-    Math.abs(active / samples / expected / 0.16 - 1) < 0.15,
-    `active ${active / samples} against ${0.16 * expected}`,
-  );
-  assert.ok(solver.breakerCount > 100, `${solver.breakerCount} breakers alive`);
+  run(Math.ceil(maxLifetime));
+  // Chernoff's Poisson bound for independent births gives a two-sided
+  // false rejection probability at most 1 in 10^6 for this sample.
+  const logTail = Math.log(2e6);
+  const bound = Math.sqrt(2 * mean * logTail) + logTail;
+  assert.ok(mean > 0 && mean + bound < 8192, 'the nominal case is below the default event capacity');
+  assert.ok(Math.abs(solver.breakerCount - mean) <= bound, `${solver.breakerCount} live versus ${mean} ± ${bound}`);
+});
+
+test('a finishing breaker leaves the swept residual strip and one exact active footprint', () => {
+  const calm = developed(2);
+  const empty = {
+    cell: [0, 0, 0],
+    sample(x, z, out) {
+      const spectrum = calm.sample(x, z, out);
+      spectrum.energy.fill(0);
+      return spectrum;
+    },
+  };
+  const cells = 16;
+  const { solver, world, run } = foam({ waves: empty, cells: [cells, cells], cellSize: 1, windrows: false });
+  const bank = (name) =>
+    regionWords(
+      world.memory,
+      solver.stateRegions().find((region) => region.name === name),
+    );
+  const dt = 1 / 60;
+  const wavelength = 31.25;
+  const speed = Math.sqrt((g * wavelength) / (2 * Math.PI));
+  const life = (0.8 * wavelength) / speed;
+  const centre = 0.35;
+  const halfCrest = 0.15 * wavelength;
+  const halfDepth = (0.8 / 5) * halfCrest;
+  const whiteness = 0.375;
+  const persistence = 3.8;
+  bank('clock')[0] = 1;
+  bank('breakers').set([
+    centre - speed * dt,
+    0,
+    1,
+    0,
+    speed,
+    halfCrest,
+    halfDepth,
+    life - 0.5 * dt,
+    life,
+    whiteness,
+    1 / persistence,
+  ]);
+  run(dt);
+  assert.equal(solver.breakerCount, 0);
+  const faded = Math.fround(whiteness * Math.exp(-dt / persistence));
+  let activeCount = 0;
+  let residualCount = 0;
+  for (let j = 0; j < cells; j++)
+    for (let i = 0; i < cells; i++) {
+      const x = i + 0.5 - cells / 2;
+      const z = j + 0.5 - cells / 2;
+      const onCrest = Math.abs(z) <= halfCrest && x >= centre - halfDepth && x <= centre + halfDepth;
+      const inSweep = Math.abs(z) <= halfCrest && x >= centre - halfDepth - speed * dt && x <= centre + halfDepth;
+      assert.equal(solver.activeCoverage(x, z), Number(onCrest));
+      assert.equal(solver.coverage(x, z), onCrest ? 1 : inSweep ? faded : 0);
+      activeCount += Number(onCrest);
+      residualCount += Number(inSweep);
+    }
+  assert.equal(activeCount, 10);
+  assert.equal(residualCount, 20);
 });
 
 test('residual foam fades with its bubbles: e-folding 3.8 s in sea water, 2.5 s in fresh', () => {

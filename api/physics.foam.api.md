@@ -82,16 +82,17 @@ export interface FoamShip {
 }
 
 export class FoamSolver implements Solver<FoamParams> {
-    static load({ id, wakeBreaking, threads, signal }?: {
+    static load({ id, wakeBreaking, breakingBubbles, threads, signal }?: {
         readonly id?: string;
         readonly wakeBreaking?: FieldDescriptor;
+        readonly breakingBubbles?: boolean;
         readonly threads?: number;
         readonly signal?: AbortSignal;
     }): Promise<FoamSolver>;
     workCounts(): FoamTransportWorkCounts | undefined;
     [Symbol.dispose](): void;
     dispose(): void;
-    constructor(id?: string, wakeBreaking?: FieldDescriptor);
+    constructor(id?: string, wakeBreaking?: FieldDescriptor, breakingBubbles?: boolean);
     describe(): SolverDescription;
     init(host: SolverHost, params: FoamParams): void;
     step(context: StepContext, dt: number): void;
@@ -106,6 +107,7 @@ export class FoamSolver implements Solver<FoamParams> {
     expectedCoverage(x: number, z: number): number;
     get breakerCount(): number;
     spray(x: number, z: number, r80: number): number;
+    spume(x: number, z: number, r80: number, time: number): number | undefined;
     bagBreakups(x: number, z: number): number;
 }
 
@@ -146,15 +148,19 @@ export const WASH_SPEED = 1;
 
 export const WHITECAP_COEFFICIENT = 0.3;
 
+export function andreasSprayFlux(u10: number, r0: number): number | undefined;
+
 export function bagBreakups(ustar: number): number;
 
-export function breakingStatistics(spectrum: WaveSpectrumSample, g: number, out?: BreakingStatistics): BreakingStatistics;
+export function breakingStatistics(spectrum: WaveSpectrumSample, g: number, out?: BreakingStatistics, entrainment?: Float64Array): BreakingStatistics;
 
 export function bubblePlume(depth: number, gas: number, options?: BubblePlumeOptions): SurfacingPlume;
 
 export function sprayFlux(coverage: number, r80: number): number;
 
 export function sprayPerWhitecap(r80: number): number;
+
+export function spumeFlux(u10: number, r80: number): number | undefined;
 
 export function surfaceCurrent(plume: SurfacingPlume, r: number, beta?: number): {
     readonly speed: number;

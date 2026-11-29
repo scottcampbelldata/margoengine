@@ -57,6 +57,7 @@ export function breakingStatistics(
   spectrum: WaveSpectrumSample,
   g: number,
   out?: BreakingStatistics,
+  entrainment?: Float64Array,
 ): BreakingStatistics {
   if (!spectrum || !(g > 0 && Number.isFinite(g)))
     throw foamError(
@@ -108,6 +109,7 @@ export function breakingStatistics(
   s.coverage = s.active = s.crestLength = s.turnover = 0;
   s.stokes[0] = s.stokes[1] = 0;
   s.events.fill(0);
+  entrainment?.fill(0);
   if (!(depth > 0)) return s;
   // The saturation's weights over the +-80 degree sector, cos^2 of the difference.
   const span = Math.floor(SECTOR / dtheta + 1e-9),
@@ -140,6 +142,22 @@ export function breakingStatistics(
       // The Stokes drift's depth factor cosh(2kd) / (2 sinh^2 kd), 1 in deep water.
       drift = deep ? 1 : coshOf(2 * kd) / (2 * sinhOf(kd) * sinhOf(kd)),
       dk = df / toK;
+    if (entrainment && kd >= Math.PI && c >= 2) {
+      // Deike, Lenain and Melville (2017), eqs. 7 and 9. Integrate energy over all directions
+      // for the omnidirectional saturation. Keep the same phase-speed convention as Romero
+      // et al. (2012), Table 1 (Janssen, alpha = 1): A1 = 4.5, B_T = 9.3e-4.
+      let omniEnergy = 0;
+      for (let j = 0; j < nd; j++) omniEnergy += energy[i * nd + j]!;
+      const slope = Math.sqrt(k * k * k * toK * omniEnergy * dtheta);
+      const excess = slope - Math.sqrt(9.3e-4);
+      if (excess > 0) {
+        const airPerCrest = (0.1 * 4.5 * excess * Math.sqrt(excess) * c * c * c) / g;
+        // Per-event volume: multiply flux per length by the same crest length and duration
+        // used to convert the Leckler crest length into the Poisson arrival rate.
+        entrainment[2 * i] = airPerCrest * CREST_SHARE * lambda * ACTIVE_PERIODS * period;
+        entrainment[2 * i + 1] = slope / k;
+      }
+    }
     for (let j = 0; j < nd; j++) {
       let saturation = 0;
       for (let m = -span; m <= span; m++) saturation += weight[m + span]! * energy[i * nd + ((j + m + nd) % nd)]!;
@@ -167,7 +185,8 @@ export function breakingStatistics(
       s.stokes.every(Number.isFinite)
     ) ||
     !s.wavenumbers.every(Number.isFinite) ||
-    !s.events.every(Number.isFinite)
+    !s.events.every(Number.isFinite) ||
+    (entrainment !== undefined && !entrainment.every(Number.isFinite))
   )
     throw foamError(
       'failed',

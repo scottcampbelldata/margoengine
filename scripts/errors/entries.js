@@ -542,11 +542,12 @@ export const entries = [
   },
   {
     id: 'sea-foam',
-    title: '@margoengine/physics/foam breaking waves and surface transport',
+    title: '@margoengine/physics/foam and bubbles breaking waves, air exchange and surface transport',
     kind: 'family',
     messages: [],
-    cause: 'The foam grid, wave spectrum, current, ship wash, deposit settings or computed transport is invalid.',
-    fix: 'Use finite signed-cell coordinates, a fixed directional spectrum layout, finite positive decay and finite wind and current samples. Use a coarser mesh, a finer time step or less extreme values if the numerical range is exceeded.',
+    cause:
+      'The foam grid, wave spectrum, current, ship wash, bubble inputs, exchanged layout or computed transport is invalid.',
+    fix: 'Use finite signed-cell coordinates, a fixed directional spectrum layout, finite positive decay and finite wind and current samples. Use a coarser mesh, a finer time step or less extreme values if the numerical range is exceeded. For the registered exchange set the same rate level on both solvers and step FoamSolver before BubbleSolver.',
   },
   {
     id: 'outdoor-sound',

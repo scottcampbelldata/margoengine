@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22286258,
+  "total": 22288990,
   "history": [
     {
       "date": "2026-10-24",
@@ -16416,6 +16416,12 @@
       "commit": "HEAD",
       "reason": "FIRE-05 crater ejecta by the point-source law",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "sea13-breaker-air-spume",
+      "reason": "SEA-13 optional entries measure 13,774 to 15,044 B gzip for foam and 3,033 to 4,453 B for bubbles. The two-way breaker air transport, staged bubble acceptance and spume are in the corresponding solver entries so each entry shares its existing fields, error handling and physics. Splitting would require duplicate wrappers or field registration. Core and stage are unchanged.",
+      "grew": 2
     }
   ],
   "items": {
@@ -17288,7 +17294,7 @@
     "@margoengine/physics/boundary-layer": 5681,
     "@margoengine/physics/breach": 6618,
     "@margoengine/physics/breakable": 20904,
-    "@margoengine/physics/bubbles": 3289,
+    "@margoengine/physics/bubbles": 4709,
     "@margoengine/physics/celestial": 13511,
     "@margoengine/physics/clouds": 11687,
     "@margoengine/physics/crater": 4862,
@@ -17305,7 +17311,7 @@
     "@margoengine/physics/flight": 12898,
     "@margoengine/physics/flip": 14295,
     "@margoengine/physics/fluid-sound": 3702,
-    "@margoengine/physics/foam": 14188,
+    "@margoengine/physics/foam": 15500,
     "@margoengine/physics/glacier": 6185,
     "@margoengine/physics/gpu-cloth": 20230,
     "@margoengine/physics/gpu-rigid": 7992,

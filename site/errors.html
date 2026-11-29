@@ -382,9 +382,9 @@
       <p><strong>Fix.</strong> Use one valid rigid row per closed outward-wound mesh and supply finite local coordinates, SI material values, and finite elevation and pressure queries. Use a colocated sea and the rigid rate level. Reduce scale, density or speed when the load exceeds the rigid columns.</p>
     </section>
     <section id="sea-foam">
-      <h2><a href="#sea-foam">@margoengine/physics/foam breaking waves and surface transport</a></h2>
-      <p><strong>Cause.</strong> The foam grid, wave spectrum, current, ship wash, deposit settings or computed transport is invalid.</p>
-      <p><strong>Fix.</strong> Use finite signed-cell coordinates, a fixed directional spectrum layout, finite positive decay and finite wind and current samples. Use a coarser mesh, a finer time step or less extreme values if the numerical range is exceeded.</p>
+      <h2><a href="#sea-foam">@margoengine/physics/foam and bubbles breaking waves, air exchange and surface transport</a></h2>
+      <p><strong>Cause.</strong> The foam grid, wave spectrum, current, ship wash, bubble inputs, exchanged layout or computed transport is invalid.</p>
+      <p><strong>Fix.</strong> Use finite signed-cell coordinates, a fixed directional spectrum layout, finite positive decay and finite wind and current samples. Use a coarser mesh, a finer time step or less extreme values if the numerical range is exceeded. For the registered exchange set the same rate level on both solvers and step FoamSolver before BubbleSolver.</p>
     </section>
     <section id="outdoor-sound">
       <h2><a href="#outdoor-sound">Outdoor sound paths and positional audio</a></h2>

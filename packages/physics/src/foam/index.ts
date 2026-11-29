@@ -52,9 +52,20 @@ import {
 } from '../world/solver.js';
 import { ACTIVE_PERIODS, ACTIVE_SHARE, type BreakingStatistics, breakingStatistics, CREST_SHARE } from './breaking.js';
 import { bagBreakups, sprayFlux } from './spray.js';
+import { spumeFlux } from './spume.js';
 import { bubblePlume, surfaceCurrent } from './plume.js';
 import { HULL_BREACH_WORDS, HULL_BREACHES_FIELD } from '../world/flooding.js';
 import { foamError } from './errors.js';
+import {
+  AIR_HEADER,
+  AIR_LAYOUT,
+  airError,
+  airRows,
+  BREAKER_AIR,
+  BREAKER_WORDS,
+  SURFACED_AIR,
+  SURFACED_WORDS,
+} from './bubble-exchange.js';
 import type { FoamTransportKernel, FoamTransportWorkCounts } from './kernel.js';
 
 export type { FoamTransportWorkCounts, FoamTransportWorkerWork } from './kernel.js';
@@ -75,6 +86,7 @@ export {
   WHITECAP_COEFFICIENT,
 } from './breaking.js';
 export { bagBreakups, sprayFlux, sprayPerWhitecap } from './spray.js';
+export { andreasSprayFlux, spumeFlux } from './spume.js';
 export {
   BUBBLE_SLIP,
   type BubblePlumeOptions,
@@ -225,6 +237,9 @@ function waveSample(sample: WaveSpectrumSample): WaveSpectrumSample {
 export class FoamSolver implements Solver<FoamParams> {
   private readonly id: string;
   private readonly wakeBreaking?: FieldDescriptor;
+  private breakerAir?: Region;
+  private nextAir = new Float64Array(0);
+  private entrainment: Float64Array[] = [];
   private host!: SolverHost;
   private cell: Cell = ORIGIN;
   private field!: WaveSpectrumField;
@@ -236,6 +251,7 @@ export class FoamSolver implements Solver<FoamParams> {
   private readonly waveOffset: [number, number, number] = [0, 0, 0];
   private readonly windOffset: [number, number, number] = [0, 0, 0];
   private readonly currentOffset: [number, number, number] = [0, 0, 0];
+  private readonly bubbleOffset: [number, number, number] = [0, 0, 0];
   private x0 = 0;
   private z0 = 0;
   private g = 9.80665;
@@ -276,15 +292,17 @@ export class FoamSolver implements Solver<FoamParams> {
   static async load({
     id,
     wakeBreaking,
+    breakingBubbles,
     threads,
     signal,
   }: {
     readonly id?: string;
     readonly wakeBreaking?: FieldDescriptor;
+    readonly breakingBubbles?: boolean;
     readonly threads?: number;
     readonly signal?: AbortSignal;
   } = {}): Promise<FoamSolver> {
-    const solver = new FoamSolver(id, wakeBreaking);
+    const solver = new FoamSolver(id, wakeBreaking, breakingBubbles);
     const { loadFoamKernel } = await import('./kernel.js');
     solver.native = await loadFoamKernel({ threads, signal });
     return solver;
@@ -308,8 +326,15 @@ export class FoamSolver implements Solver<FoamParams> {
   }
   private readonly flow: FlowSample = { velocity: [0, 0, 0], density: 0, temperature: 0 };
 
-  /** @param id The solver's id (default `'foam'`). */
-  constructor(id = 'foam', wakeBreaking?: FieldDescriptor) {
+  /**
+   * @param id The solver's id (default 'foam').
+   * @param breakingBubbles Exchange deep-water breaker air and resurfacing foam with BubbleSolver (default false).
+   */
+  constructor(
+    id = 'foam',
+    wakeBreaking?: FieldDescriptor,
+    private readonly breakingBubbles = false,
+  ) {
     this.id = id;
     if (wakeBreaking) {
       if (
@@ -328,6 +353,12 @@ export class FoamSolver implements Solver<FoamParams> {
       fields: [
         { field: SEA_FOAM_FIELD, access: 'write' },
         ...(this.wakeBreaking ? [{ field: this.wakeBreaking, access: 'read' as const }] : []),
+        ...(this.breakingBubbles
+          ? [
+              { field: BREAKER_AIR, access: 'write' as const },
+              { field: SURFACED_AIR, access: 'read' as const },
+            ]
+          : []),
         // The air leaving damaged hulls, when a hull solver writes it.
         { field: HULL_BREACHES_FIELD, access: 'read', optional: true },
       ],
@@ -479,7 +510,19 @@ export class FoamSolver implements Solver<FoamParams> {
     this.clock = host.allocate('clock', (this.wakeBreaking ? 3 : 2) * 8, 'f64', SEA_FOAM_LAYOUT);
     if (this.wakeBreaking) this.words(this.clock)[2] = -1;
     this.published = host.allocate('published', count * 2 * 4, 'f32', SEA_FOAM_LAYOUT);
+    if (this.breakingBubbles) {
+      const words = AIR_HEADER + capacity * BREAKER_WORDS;
+      this.breakerAir = host.allocate('breakerAir', words * 8, 'f64', AIR_LAYOUT);
+      this.words(this.breakerAir).set([0, this.level, -1]);
+    }
     try {
+      if (this.breakerAir) {
+        this.nextAir = new Float64Array(this.breakerAir.byteLength / 8);
+        this.entrainment = Array.from(
+          { length: this.sx * this.sz },
+          () => new Float64Array(this.frequencies.length * 2),
+        );
+      }
       this.nextFoam = new Float64Array(count * 2);
       this.nextBreakers = new Float64Array(capacity * BREAKER);
       this.nextClock = new Float64Array(this.wakeBreaking ? 3 : 2);
@@ -525,6 +568,11 @@ export class FoamSolver implements Solver<FoamParams> {
     clock.set(this.words(this.clock));
     active.fill(0);
     this.statistics();
+    if (this.breakerAir) {
+      this.nextAir.fill(0);
+      this.nextAir.set([0, context.level, context.tick]);
+      this.receiveSurfacing(context, foam);
+    }
     // The centre wind sets windrow orientation and the surface wind drift.
     let ux = 0,
       uz = 0;
@@ -557,6 +605,7 @@ export class FoamSolver implements Solver<FoamParams> {
     this.words(this.foam).set(foam);
     this.words(this.breakers).set(breakers);
     this.words(this.clock).set(clock);
+    if (this.breakerAir) this.words(this.breakerAir).set(this.nextAir);
     (regionWords(this.host.memory, this.published) as Float32Array).set(p);
     [this.stats, this.nextStats] = [this.nextStats, this.stats];
     this.cell = cell;
@@ -614,7 +663,7 @@ export class FoamSolver implements Solver<FoamParams> {
             'unsupported',
             'The spectrum bins changed within the foam grid. Use a wave field with one fixed frequency and direction layout.',
           );
-        this.nextStats[at] = breakingStatistics(spectrum, this.g, this.nextStats[at]);
+        this.nextStats[at] = breakingStatistics(spectrum, this.g, this.nextStats[at], this.entrainment[at]);
       }
   }
 
@@ -696,6 +745,7 @@ export class FoamSolver implements Solver<FoamParams> {
           b[at + 8] = ACTIVE_PERIODS * period;
           b[at + 9] = whiteness;
           b[at + 10] = 1 / persistence;
+          if (this.breakerAir) this.recordEntrainment(s, i, b, at);
           live++;
         }
       }
@@ -742,6 +792,41 @@ export class FoamSolver implements Solver<FoamParams> {
       at++;
     }
     clock[0] = live;
+  }
+
+  private recordEntrainment(tile: number, frequency: number, breakers: Float64Array, at: number): void {
+    const volume = this.entrainment[tile]![2 * frequency]!;
+    const x = breakers[at]!,
+      z = breakers[at + 1]!;
+    if (!(volume > 0) || this.cellOf(x, z) < 0) return;
+    const index = AIR_HEADER + this.nextAir[0]! * BREAKER_WORDS;
+    this.nextAir[index] = x;
+    this.nextAir[index + 1] = z;
+    this.nextAir[index + 2] = breakers[at + 2]!;
+    this.nextAir[index + 3] = breakers[at + 3]!;
+    this.nextAir[index + 4] = 2 * breakers[at + 5]!;
+    this.nextAir[index + 5] = this.entrainment[tile]![2 * frequency + 1]!;
+    this.nextAir[index + 6] = volume;
+    this.nextAir[0]!++;
+  }
+
+  private receiveSurfacing(context: StepContext, foam: Float64Array): void {
+    const port = context.inputs.get(SURFACED_AIR.name);
+    if (!port) return;
+    const rows = airRows(port, this.host.memory, context.level, SURFACED_WORDS);
+    if (rows[2] === -1) return;
+    if (rows[2] !== context.tick - 1)
+      throw airError('Put FoamSolver before BubbleSolver in the staggered sea air exchange.');
+    relocate(context.cell, port.cell, this.originCellSize, this.bubbleOffset);
+    for (let at = AIR_HEADER; at < rows.length; at += SURFACED_WORDS) {
+      const x = extent(rows[at]! - this.bubbleOffset[0], 'Surfacing x'),
+        z = extent(rows[at + 1]! - this.bubbleOffset[2], 'Surfacing z'),
+        volume = rows[at + 2]!;
+      if (!(volume > 0 && Number.isFinite(volume)))
+        throw airError('Publish finite positive volumes for surfaced bubble air.');
+      const cell = this.cellOf(x, z);
+      if (cell >= 0) deposit(foam, cell, Math.min(1, volume / (this.h * this.h * 1e-3)), 1 / this.decay);
+    }
   }
 
   private localBreakers(context: StepContext, foam: Float64Array, active: Float32Array, clock: Float64Array): void {
@@ -1161,11 +1246,15 @@ export class FoamSolver implements Solver<FoamParams> {
   importPorts(_tick: number): void {}
 
   exportPorts(tick: number): readonly Port[] {
-    return [{ field: SEA_FOAM_FIELD.name, region: this.published, tick, cell: this.cell }];
+    const ports = [{ field: SEA_FOAM_FIELD.name, region: this.published, tick, cell: this.cell }];
+    if (this.breakerAir) ports.push({ field: BREAKER_AIR.name, region: this.breakerAir, tick, cell: this.cell });
+    return ports;
   }
 
   stateRegions(): readonly Region[] {
-    return [this.foam, this.breakers, this.clock];
+    const regions = [this.foam, this.breakers, this.clock];
+    if (this.breakerAir) regions.push(this.breakerAir);
+    return regions;
   }
 
   extraState(): readonly Region[] {
@@ -1265,6 +1354,19 @@ export class FoamSolver implements Solver<FoamParams> {
    */
   spray(x: number, z: number, r80: number): number {
     return sprayFlux(this.coverage(x, z), r80);
+  }
+
+  /**
+   * Large spray at (x, z), droplets per m^2 per s per micrometre of radius at 80% RH.
+   * Reads the local wind at 10 m at time t. Returns undefined outside Andreas's domain.
+   */
+  spume(x: number, z: number, r80: number, time: number): number | undefined {
+    if (!this.host) throw foamError('state', 'Add FoamSolver to a PhysicsWorld before querying spume.');
+    if (!this.wind) return spumeFlux(0, r80);
+    const offset: [number, number, number] = [0, 0, 0];
+    relocate(this.host.cell, this.wind.cell, this.originCellSize, offset);
+    const [ux, uz] = this.flowAt(this.wind, offset, x, 10, z, time);
+    return spumeFlux(extent(Math.sqrt(ux * ux + uz * uz), 'Spume wind speed'), r80);
   }
 
   /** Bag-breakup spume events per m^2 per s at (x, z) (Troitskaya et al. 2017), from the waves' friction velocity. */

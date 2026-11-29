@@ -132,9 +132,10 @@ test('a snapshot restores the bubbles bit for bit, and a second run gives the sa
 
 test('bad settings are refused, each naming its fix', () => {
   const w = new PhysicsWorld({ rate: { num: 60, den: 1 } });
-  assert.throws(() => w.add(new BubbleSolver('a'), {}), /sources/);
-  assert.throws(() => w.add(new BubbleSolver('b'), { sources: () => [], radii: [2e-3, 1e-3] }), RangeError);
-  assert.throws(() => w.add(new BubbleSolver('c'), { sources: () => [], capacity: 0 }), RangeError);
-  assert.throws(() => w.add(new BubbleSolver('d'), { sources: () => [], foam: {} }), TypeError);
-  assert.throws(() => shipAeration({ wash: () => [] }, { voidFraction: 2 }), RangeError);
+  const coded = (fix) => ({ name: 'MargoError', code: 'state', message: fix });
+  assert.throws(() => w.add(new BubbleSolver('a'), {}), coded(/sources.*pass/i));
+  assert.throws(() => w.add(new BubbleSolver('b'), { sources: () => [], radii: [2e-3, 1e-3] }), coded(/pass|Pass/));
+  assert.throws(() => w.add(new BubbleSolver('c'), { sources: () => [], capacity: 0 }), coded(/pass|Pass/));
+  assert.throws(() => w.add(new BubbleSolver('d'), { sources: () => [], foam: {} }), coded(/pass|Pass/));
+  assert.throws(() => shipAeration({ wash: () => [] }, { voidFraction: 2 }), coded(/pass|Pass/));
 });

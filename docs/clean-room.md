@@ -14326,6 +14326,34 @@ bursting. These motivate the remaining air entrainment and spray work. This surf
 the existing spectral foam and plume models. [Deane and Stokes](https://doi.org/10.1038/nature00967),
 [Andreas](https://doi.org/10.1175/1520-0485%281998%29028%3C2175%3AANSSGF%3E2.0.CO%3B2).
 
+### Deep-water breaker air and spume (SEA-13)
+
+- Luc Deike, W. Kendall Melville and Stéphane Popinet, *Air entrainment and bubble statistics in breaking waves* (2016),
+  [JFM 801](https://doi.org/10.1017/jfm.2016.372), eqs. 4.25–4.28. The entrained air volume follows breaking energy loss
+  divided by the plume's buoyancy work per unit volume.
+- Luc Deike, Luc Lenain and W. Kendall Melville, *Air entrainment by breaking waves* (2017),
+  [GRL](https://doi.org/10.1002/2017GL072883), eqs. 7 and 9. Compute air flux per metre of breaking crest from the
+  light-visible deep-water range of phase speeds, applying the spectral slope above threshold. Multiply by the crest
+  length and lifetime used by the existing Poisson model to send the matching event volume. Their plume dimensions
+  scale with breaker height. The implementation uses this height for depth and along-wave width, and spreads the air
+  along the sampled crest in the radius bands of Deane and Stokes (2002).
+- Leonel Romero, W. Kendall Melville and Jessica Kleiss, *Spectral energy dissipation due to surface wave breaking*
+  (2012), [JPO](https://doi.org/10.1175/JPO-D-11-072.1), Table 1, Janssen wind input and unscaled phase speed. Use A1
+  4.5 and threshold B_T of 9.3e-4 in the 2017 spectral model.
+- Gangfeng Ma, Fengyan Shi and James Kirby, *A polydisperse two-fluid model for surf zone bubble simulation* (2011),
+  [JGR](https://doi.org/10.1029/2010JC006667), relates entrainment to local turbulent dissipation. The current
+  deep-water implementation uses the spectral closure because it has no resolved turbulent dissipation in the surf.
+- Edgar L. Andreas, *A new sea spray generation function for wind speeds up to 32 m/s* (1998),
+  [JPO](https://doi.org/10.1175/1520-0485%281998%29028%3C2175%3AANSSGF%3E2.0.CO%3B2), eqs. 3.4–3.8 and Appendix A.
+  Build the Smith spectrum in r80 and take the radius Jacobian for the formation-radius query.
+  Fairall, Kepert and Holland (1994), [Global Atmosphere and Ocean System](https://doi.org/10.1080/10236739409300420),
+  used a distinct spectrum reconstructed in Andreas's 2002 review. Andreas, Jones and Fairall (2010)
+  [JGR](https://doi.org/10.1029/2010JC006458) identify the later transcription and limited wind range.
+  Use the directly specified Andreas 1998 spectrum over the overlapping independent measurements.
+- Toffoli et al. (2011), [JTECH](https://doi.org/10.1175/2011JTECHO827.1), measured the bulk production with line scans.
+  Wang et al. (2022), [Frontiers in Marine Science](https://doi.org/10.3389/fmars.2022.1102631), show those points and
+  report scatter across the laboratory winds.
+
 ### Whitecaps, foam and spray (SEA-13, `@margoengine/physics/foam`, 2026-11-26)
 
 `packages/physics/src/foam/breaking.ts` (breaking statistics of a spectrum), `foam/spray.ts` (spray source functions) and

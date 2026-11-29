@@ -7098,6 +7098,38 @@ The kernel's `World` sets velocities (`set_velocity`), applies impulses at the c
 
 A body with `ccd` set (`BodyDef::ccd`, `set_body_params`) that travels more than twice the speculative margin (0.04 m) in a step is swept after the solve against the shapes of static and kinematic bodies (sensors, filtered pairs and joint-excluded pairs left out) and set back to its earliest time of impact, with its velocity kept (`packages/physics2d/kernel/src/ccd.rs`, conservative advancement, Mirtich 1996). Accepted limits: a dynamic body it meets is swept too (both move through the step, the search bounds their travel together) and is put back to the same time as the ccd body, soft CCD (`softCcd`) widens a body's contact margin to the reach given, so the solver stops a fast body at what it would hit one step ahead with no sweep (the broad phase boxes grow by the same reach; contacts of such a body are not batched in lanes), a kinematic target is tested at its end pose, a pair that already touches when the step begins is swept too, but stopped only where its gap closes by more than four times the linear slop (0.02 m) past the gap it began with, so a body resting on or sliding along a face is left to the contact solver and a long thin body that hits a wall at high speed and spin no longer swings through it after the hit (a 2 m by 0.1 m bar at 150 m/s and 8, -8 or 20 rad/s stays in front of a 0.1 m wall for 60 steps; KB-PHYSICS2D-CCD-SPIN1), and a search that has not converged in 32 iterations stops at the safe time reached. Tests: `packages/physics2d/kernel/tests/ccd.rs`.
 
+## SEA-13 breaker air, spray and foam limits
+
+The optional breaker-air exchange applies the Deike, Lenain and Melville (2017) spectral closure to deep-water bins
+`kd ≥ π` at phase speeds of at least 2 m/s. The Poisson event sends the integrated air volume at birth, for crests
+born inside the foam grid. Surface elevation sets the local injection height when provided. The dispersed component
+uses the existing 20 µm–1 mm spectrum and ignores larger deforming bubbles, plume coalescence and feedback on the
+resolved wave energy. The resurfaced air occupies one foam cell at the existing nominal 1 mm thickness. The air
+coupling test checks the two-way field exchange, mass balance and replay. It gives no independent entrainment
+accuracy claim. The measured entries are 15,044 B gzip for foam (previous recorded size 13,774 B) and 4,453 B for
+bubbles (3,033 B before), with no change to core or stage.
+
+The Andreas 1998 spume branch overlaps the independent Toffoli et al. 2011 line-scan bulk estimates at 20, 25 and
+30 m/s. Its bulk natural-log errors are 0.22, 0.09 and 0.38 for the large-drop band, within the 0.54 pooled
+natural-log scatter reported by Wang et al. 2022. These comparisons do not resolve the shape of the droplet
+spectrum, winds above 32.5 m/s, or droplets formed with radii above 500 µm. Gong and the Andreas spume branch
+use different radius bands. Troitskaya bag breakup counts are event diagnostics.
+
+The accepted difference for Langmuir windrows is a prescribed conservative surface convergence above 3 m/s,
+with configurable 30 m spacing, 1% wind sweep and 300 s spin-up by default. Chang et al. (2019) measured early
+sinusoidal crosswind velocity and spacings evolving from about 15 to 50 m, including mergers at nearly steady
+wind. Plueddemann et al. (1996) observed 2–200 m spacing and circulation persisting after the wind abated.
+The available surface Stokes moment and Eulerian current cannot predict the evolution of mixed-layer rolls.
+To supply externally resolved surface convergence, pass its Eulerian velocity as `current` and disable the
+prescribed `windrows`. [Chang et al.](https://doi.org/10.1175/JPO-D-19-0107.1) ·
+[Plueddemann et al.](https://doi.org/10.1029/95JC03282)
+
+The FLIP integration proof samples accepted positions and grid-interpolated particle velocities into the existing
+Ihmsen renderer. On both WebGPU and WebGL2 the original flume generates spray, foam and submerged bubbles.
+Same-backend fixed-camera render-target pixels match through hold, restore and replay. The display rebuilds
+its renderer-owned diffuse pool from tick zero after rewind. The original film shot and measured diffuse-phase
+counts were outside this proof.
+
 ## Physics2D on the own 2D kernel (2026-11-24)
 
 `@margoengine/physics2d` no longer uses Rapier 2D: `Physics2D.load()` compiles `dist/physics2d.wasm` (the committed blueprint `packages/physics2d/src/physics2d-kernel.wasm`, 407 kB raw), and the Rapier objects (`Body2D.raw`, `Joint2D.raw`, `Physics2D.world`, `Physics2DOptions.rapier`, `RapierModule2D`) are gone; the breaks are recorded in `api/breaks.json`. Accepted differences from the Rapier build, each with its cause: friction defaults to 0.5 and restitution to 0 as before, but the contact solver is the kernel's soft step, so resting poses differ from Rapier's by a fraction of the linear slop (5 mm); a collider's `mass` option sets its density from the shape's area (the kernel has no mass override), which is the same mass for a solid shape and none for an edge; `setEnabled(false)` makes a collider meet nothing and drops it from queries but its mass still counts (Rapier removes it from the body's mass too); `overlapShape` and `castShape` take a box, circle, capsule, segment or a convex polygon of at most 8 points (Rapier also took concave polygons as compounds); a polyline whose last point repeats its first is a closed chain; the character controller is TypeScript over the kernel's shape cast, so its exact corner cases (slope entry, stepping onto a ledge a hair wider than `minWidth`) follow the algorithm in `packages/physics2d/src/character.ts` and not Rapier's; `pushDynamic` applies the character's mass times the speed into the body as an impulse. Tests: `packages/physics2d/tests/physics2d.test.js` and `kernel-features.test.js`.

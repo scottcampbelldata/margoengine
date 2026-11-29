@@ -23,6 +23,7 @@ import type { FlowField, FlowSample, SeaSurface } from '@margoengine/math/fields
 import { MargoError } from '@margoengine/math/errors';
 import { pow } from '@margoengine/math/pinned';
 import {
+  type Cell,
   type Port,
   type RateLevel,
   type Region,
@@ -33,6 +34,16 @@ import {
   type StepContext,
 } from '../world/solver.js';
 import { regionWords } from '../world/memory.js';
+import {
+  AIR_HEADER,
+  AIR_LAYOUT,
+  airError,
+  airRows,
+  BREAKER_AIR,
+  BREAKER_WORDS,
+  SURFACED_AIR,
+  SURFACED_WORDS,
+} from '../foam/bubble-exchange.js';
 
 type V3 = [number, number, number];
 
@@ -115,9 +126,11 @@ export interface BubbleParams {
   /** The water's flow that carries the bubbles (a ship solver's races, a sea's water; default still water). */
   readonly water?: FlowField;
   /** The sea's surface, where bubbles surface (default the still level y = 0). */
-  readonly sea?: Pick<SeaSurface, 'elevation'>;
+  readonly sea?: Pick<SeaSurface, 'elevation'> & Partial<Pick<SeaSurface, 'cell'>>;
   /** Lays foam where bubbles surface (default none). */
   readonly foam?: BubbleFoam;
+  /** Side length of each origin cell, m (default 4096). Match PhysicsWorld.cellSize for the sea air exchange. */
+  readonly originCellSize?: number;
   /** The bubble radii the air enters as, m (default eight from 20 um to 1 mm). */
   readonly radii?: readonly number[];
   /** Parcels it may hold (default 20,000). */
@@ -171,38 +184,64 @@ export class BubbleSolver implements Solver<BubbleParams> {
   private shares: Float64Array = new Float64Array(0);
   private parcels: Region | null = null;
   private header: Region | null = null;
+  private surfacedAir?: Region;
+  private nextParcels = new Float64Array(0);
+  private nextHeader = new Float64Array(5);
+  private nextSurfacing = new Float64Array(0);
+  private originCellSize = 4096;
+  private cell: Cell = [0, 0, 0];
+  private readonly seaOffset: [number, number, number] = [0, 0, 0];
+  private readonly waterOffset: [number, number, number] = [0, 0, 0];
   private readonly flow: FlowSample = { velocity: [0, 0, 0], density: 0, temperature: 0 };
   /** The air that surfaced over the last step, m^3. */
   private surfacedLast = 0;
 
-  constructor(readonly id = 'bubbles') {}
+  /** @param breakingBubbles Exchange deep-water breaker air and resurfacing foam with FoamSolver (default false). */
+  constructor(
+    readonly id = 'bubbles',
+    private readonly breakingBubbles = false,
+  ) {}
 
   describe(): SolverDescription {
-    return { id: this.id, fields: [], rate: this.level, stableRate: () => this.level };
+    return {
+      id: this.id,
+      fields: this.breakingBubbles
+        ? [
+            { field: BREAKER_AIR, access: 'read' },
+            { field: SURFACED_AIR, access: 'write' },
+          ]
+        : [],
+      rate: this.level,
+      stableRate: () => this.level,
+    };
   }
 
-  /** @throws TypeError without sources; RangeError for radii, capacity, density or rate out of range, naming the fix. */
+  /** @throws MargoError for invalid sources, radii, capacity, density or rate. */
   init(host: SolverHost, params: BubbleParams): void {
     if (!params || typeof params.sources !== 'function')
-      throw new TypeError(
-        'A BubbleSolver takes its air from sources(t) => BubbleSource[]; pass one (shipAeration(ships)).',
-      );
+      throw airError('A BubbleSolver takes its air from sources(t) => BubbleSource[]; pass one (shipAeration(ships)).');
     const radii = params.radii ?? BUBBLE_RADII,
       capacity = params.capacity ?? 20000,
       density = params.density ?? 1025,
       rate = params.rate ?? 0;
     if (!(radii.length >= 2 && radii.every((r, i) => r > 0 && r <= 1e-3 && (i === 0 || r > radii[i - 1]!))))
-      throw new RangeError(
+      throw airError(
         "Bubble radii rise from above 0 to at most 1 mm (the rise formula's range), two or more of them; pass them in order.",
       );
-    if (!(Number.isInteger(capacity) && capacity >= 1))
-      throw new RangeError(`Bubbles' capacity is a whole number of parcels of 1 or more (got ${capacity}); pass one.`);
+    if (!(Number.isSafeInteger(capacity * PARCEL_WORDS * 8) && Number.isInteger(capacity) && capacity >= 1))
+      throw airError(`Bubbles' capacity is a whole number of parcels of 1 or more (got ${capacity}); pass one.`);
     if (!(density > 0 && Number.isFinite(density)))
-      throw new RangeError(`The water's density is a finite number of kg/m^3 above 0 (got ${density}); pass one.`);
+      throw airError(`The water's density is a finite number of kg/m^3 above 0 (got ${density}); pass one.`);
     if (!(Number.isInteger(rate) && rate >= 0 && rate <= 7))
-      throw new RangeError(`Bubbles' rate level is 0 to 7 (got ${rate}); pass one.`);
+      throw airError(`Bubbles' rate level is 0 to 7 (got ${rate}); pass one.`);
     if (params.foam !== undefined && typeof params.foam?.addFoam !== 'function')
-      throw new TypeError('Foam goes through addFoam(min, max, whiteness, persistence); pass a FoamSolver or none.');
+      throw airError('Foam goes through addFoam(min, max, whiteness, persistence); pass a FoamSolver or none.');
+    if (this.breakingBubbles && params.foam)
+      throw airError('Omit the foam callback when using the registered sea air exchange.');
+    const originCellSize = params.originCellSize ?? 4096;
+    if (!(originCellSize > 0 && Number.isFinite(originCellSize)))
+      throw airError('Set originCellSize to the finite positive side length of a PhysicsWorld cell.');
+    this.originCellSize = originCellSize;
     const [gx, gy, gz] = host.gravity;
     this.g = Math.sqrt(gx * gx + gy * gy + gz * gz);
     this.host = host;
@@ -216,6 +255,18 @@ export class BubbleSolver implements Solver<BubbleParams> {
     // How many parcels, how many were ever made (their places' sequence), and the air's ledger: kg taken in, dissolved,
     // surfaced.
     this.header = host.allocate(`${this.id}:header`, 5 * 8, 'f64', BUBBLE_LAYOUT);
+    this.cell = host.cell;
+    try {
+      this.nextParcels = new Float64Array(capacity * PARCEL_WORDS);
+      if (this.breakingBubbles) {
+        const words = AIR_HEADER + capacity * SURFACED_WORDS;
+        this.surfacedAir = host.allocate(this.id + ':surfacedAir', words * 8, 'f64', AIR_LAYOUT);
+        this.words(this.surfacedAir).set([0, this.level, -1]);
+        this.nextSurfacing = new Float64Array(words);
+      }
+    } catch (cause) {
+      throw Object.assign(airError('Reduce BubbleSolver capacity to fit its memory and scratch space.'), { cause });
+    }
   }
 
   private words(region: Region | null): Float64Array {
@@ -225,55 +276,107 @@ export class BubbleSolver implements Solver<BubbleParams> {
   }
 
   private surface(x: number, z: number, t: number): number {
-    return this.params!.sea ? this.params!.sea.elevation(x, z, t) : 0;
+    const [dx, dy, dz] = this.seaOffset;
+    return this.params!.sea ? this.params!.sea.elevation(x + dx, z + dz, t) - dy : 0;
+  }
+
+  private offset(from: Cell, to: Cell | undefined, out: [number, number, number]): void {
+    for (let axis = 0; axis < 3; axis++) out[axis] = to ? (from[axis]! - to[axis]!) * this.originCellSize : 0;
   }
 
   step(context: StepContext, dt: number): void {
-    const p = this.words(this.parcels),
-      head = this.words(this.header),
+    const p = this.nextParcels,
+      head = this.nextHeader,
       params = this.params!,
       t = (context.tick + 0.5) / rateOf(context.level),
       g = this.g,
       rho = this.rho;
-    let count = head[0]!;
-    // New air: each source's volume this step, split over the radii by the spectrum, one parcel a radius.
-    for (const source of params.sources(t)) {
-      if (!(source.rate > 0)) continue;
+    this.offset(context.cell, params.sea?.cell, this.seaOffset);
+    this.offset(context.cell, params.water?.cell, this.waterOffset);
+    head.set(this.words(this.header));
+    const previousCount = head[0]!;
+    p.set(this.words(this.parcels).subarray(0, previousCount * PARCEL_WORDS));
+    let count = previousCount;
+    const receive = (volume: number, position: (a: number, b: number, c: number) => V3): void => {
+      if (!(volume > 0 && Number.isFinite(volume)))
+        throw airError('Give each bubble source a finite positive volume of air.');
+      if (count + this.radii.length > this.capacity)
+        throw airError('Increase BubbleSolver capacity or reduce the density of the air sources.');
       for (let i = 0; i < this.radii.length; i++) {
-        if (count >= this.capacity)
-          throw new MargoError(
-            'state',
-            `Bubbles hold at most ${this.capacity} parcels; raise capacity or slow the sources.`,
-          );
         const r = this.radii[i]!,
-          volume = source.rate * dt * this.shares[i]!,
+          sizeVolume = volume * this.shares[i]!,
           k = head[1]!,
-          // An R2 sequence over the source's box (across, along, down), by the parcels made so far.
+          // A low-discrepancy sequence over the source's width, length and depth.
           a = (0.5 + k * 0.8191725133961645) % 1,
           b = (0.5 + k * 0.6710436067037893) % 1,
           c = (0.5 + k * 0.5497004779019703) % 1,
-          at = count * PARCEL_WORDS;
+          at = count * PARCEL_WORDS,
+          [x, y, z] = position(a, b, c),
+          bubbles = sizeVolume / ((4 / 3) * Math.PI * r * r * r),
+          each = airDensity(r, 0, g, rho) * (4 / 3) * Math.PI * r * r * r,
+          depth = this.surface(x, z, t) - y;
+        if (
+          !(
+            Number.isFinite(x) &&
+            Number.isFinite(y) &&
+            Number.isFinite(z) &&
+            Number.isFinite(depth) &&
+            Number.isFinite(bubbles)
+          )
+        )
+          throw airError('Use bubble source coordinates, surface elevations and volumes within finite range.');
         head[1] = k + 1;
-        const x = source.position[0] + (a - 0.5) * source.width,
-          y = source.position[1] - c * source.depth,
-          z = source.position[2] + (b - 0.5) * source.width,
-          bubbles = volume / ((4 / 3) * Math.PI * r * r * r),
-          // The air taken in at the surface's pressure, in bubbles of radius r where they start.
-          each = airDensity(r, 0, g, rho) * (4 / 3) * Math.PI * r * r * r;
         p[at] = x;
         p[at + 1] = y;
         p[at + 2] = z;
-        p[at + 3] = pow(each / (airDensity(r, this.surface(x, z, t) - y, g, rho) * (4 / 3) * Math.PI), 1 / 3);
+        p[at + 3] = pow(each / (airDensity(r, depth, g, rho) * (4 / 3) * Math.PI), 1 / 3);
         p[at + 4] = bubbles;
         p[at + 5] = 0;
         p[at + 6] = each;
         head[2]! += bubbles * each;
         count++;
       }
+    };
+    for (const source of params.sources(t)) {
+      if (source.rate === 0) continue;
+      receive(source.rate * dt, (a, b, c) => [
+        source.position[0] + (a - 0.5) * source.width,
+        source.position[1] - c * source.depth,
+        source.position[2] + (b - 0.5) * source.width,
+      ]);
     }
+    const port = context.inputs.get(BREAKER_AIR.name);
+    if (port) {
+      // A surface callback may grow the arena. Keep this tick's packet in ordinary memory.
+      const rows = airRows(port, this.host!.memory, context.level, BREAKER_WORDS).slice();
+      if (rows[2] !== context.tick)
+        throw airError('Put FoamSolver before BubbleSolver in the staggered sea air exchange.');
+      const shiftX = (port.cell[0] - context.cell[0]) * this.originCellSize,
+        shiftZ = (port.cell[2] - context.cell[2]) * this.originCellSize;
+      for (let at = AIR_HEADER; at < rows.length; at += BREAKER_WORDS) {
+        const x = rows[at]! + shiftX,
+          z = rows[at + 1]! + shiftZ,
+          dx = rows[at + 2]!,
+          dz = rows[at + 3]!,
+          length = rows[at + 4]!,
+          depth = rows[at + 5]!;
+        if (!(length > 0 && depth > 0 && Number.isFinite(length) && Number.isFinite(depth)))
+          throw airError('Publish finite positive crest lengths and plume depths for sea breaker air.');
+        receive(rows[at + 6]!, (a, b, c) => {
+          const cross = (a - 0.5) * length,
+            along = (b - 0.5) * depth,
+            sx = x + dx * along - dz * cross,
+            sz = z + dz * along + dx * cross;
+          return [sx, this.surface(sx, sz, t) - c * depth, sz];
+        });
+      }
+    }
+    const nextSurfacing = this.nextSurfacing;
+    if (this.surfacedAir) nextSurfacing.set([0, context.level, context.tick]);
     // Carry, rise, dissolve, surface.
     let kept = 0,
       surfaced = 0;
+    const [wx, wy, wz] = this.waterOffset;
     for (let q = 0; q < count; q++) {
       const o = q * PARCEL_WORDS,
         x = p[o]!,
@@ -294,16 +397,35 @@ export class BubbleSolver implements Solver<BubbleParams> {
         continue;
       }
       r = pow(each / (airDensity(r, depth, g, rho) * (4 / 3) * Math.PI), 1 / 3);
-      const v = params.water ? params.water.sample(x, y, z, t, this.flow).velocity : ([0, 0, 0] as V3),
+      const v = params.water ? params.water.sample(x + wx, y + wy, z + wz, t, this.flow).velocity : ([0, 0, 0] as V3),
         w = riseSpeed(r, g),
         nx = x + v[0] * dt,
         ny = y + (v[1] + w) * dt,
         nz = z + v[2] * dt;
-      if (ny >= this.surface(nx, nz, t)) {
+      const surface = this.surface(nx, nz, t);
+      if (
+        !(
+          Number.isFinite(nx) &&
+          Number.isFinite(ny) &&
+          Number.isFinite(nz) &&
+          Number.isFinite(surface) &&
+          Number.isFinite(r) &&
+          Number.isFinite(each)
+        )
+      )
+        throw airError('Keep bubble sources, sea elevation and water velocity finite within the local origin cell.');
+      if (ny >= surface) {
         // Surfaced: the parcel's air, at the surface's pressure, whitens the water where it breaks.
-        const air = bubbles * (4 / 3) * Math.PI * r * r * r;
+        const air = (bubbles * each) / airDensity(r, 0, g, rho);
         surfaced += air;
         head[4]! += bubbles * each;
+        if (this.surfacedAir && air > 0) {
+          const at = AIR_HEADER + nextSurfacing[0]! * SURFACED_WORDS;
+          nextSurfacing[at] = nx;
+          nextSurfacing[at + 1] = nz;
+          nextSurfacing[at + 2] = air;
+          nextSurfacing[0]!++;
+        }
         if (params.foam) {
           // A patch the size the surfaced air would cover a millimetre deep, at most a metre and a half across, and as
           // white as that air would make a 1 m^2 patch 1 mm deep: whiteness min(1, air / (1 m^2 x 1 mm)).
@@ -322,9 +444,22 @@ export class BubbleSolver implements Solver<BubbleParams> {
       p[d + 6] = each;
       kept++;
     }
-    p.fill(0, kept * PARCEL_WORDS, count * PARCEL_WORDS);
+    if (!head.every(Number.isFinite) || !Number.isFinite(surfaced))
+      throw airError('Reduce the volume or number of the bubble sources so their air ledger stays finite.');
     head[0] = kept;
+    const accepted = this.words(this.parcels);
+    accepted.set(p.subarray(0, kept * PARCEL_WORDS));
+    accepted.fill(0, kept * PARCEL_WORDS, previousCount * PARCEL_WORDS);
+    this.words(this.header).set(head);
+    if (this.surfacedAir) {
+      const portWords = this.words(this.surfacedAir),
+        lastEnd = AIR_HEADER + portWords[0]! * SURFACED_WORDS,
+        end = AIR_HEADER + nextSurfacing[0]! * SURFACED_WORDS;
+      portWords.set(nextSurfacing.subarray(0, end));
+      portWords.fill(0, end, lastEnd);
+    }
     this.surfacedLast = surfaced;
+    this.cell = context.cell;
   }
 
   /** How many parcels it holds. */
@@ -360,7 +495,11 @@ export class BubbleSolver implements Solver<BubbleParams> {
 
   /** The air that surfaced over the last step, m^3. */
   get surfaced(): number {
-    return this.surfacedLast;
+    if (!this.surfacedAir) return this.surfacedLast;
+    const rows = this.words(this.surfacedAir);
+    let volume = 0;
+    for (let i = 0; i < rows[0]!; i++) volume += rows[AIR_HEADER + i * SURFACED_WORDS + 2]!;
+    return volume;
   }
 
   /**
@@ -380,14 +519,14 @@ export class BubbleSolver implements Solver<BubbleParams> {
     return v / (cell * cell * cell);
   }
 
-  exportPorts(_tick: number): readonly Port[] {
-    return [];
+  exportPorts(tick: number): readonly Port[] {
+    return this.surfacedAir ? [{ field: SURFACED_AIR.name, region: this.surfacedAir, tick, cell: this.cell }] : [];
   }
 
   importPorts(): void {}
 
   stateRegions(): readonly Region[] {
-    return [this.header, this.parcels].filter((r): r is Region => r !== null);
+    return [this.header, this.parcels, this.surfacedAir].filter((r): r is Region => r != null);
   }
 
   extraState(): readonly Region[] {
@@ -414,9 +553,9 @@ export function shipAeration(
   const alpha = options.voidFraction ?? 0.1,
     depth = options.depth ?? 0.1;
   if (!(alpha > 0 && alpha <= 0.3))
-    throw new RangeError(`Entrained void is above 0 and at most 0.3 (got ${alpha}); pass one.`);
+    throw airError(`Entrained void is above 0 and at most 0.3 (got ${alpha}); pass one.`);
   if (!(depth > 0 && depth <= 2))
-    throw new RangeError(`The entrainment depth is above 0 and at most 2 m (got ${depth}); pass one.`);
+    throw airError(`The entrainment depth is above 0 and at most 2 m (got ${depth}); pass one.`);
   return (t) =>
     ships.wash(t).map((boil) => {
       const y = options.level ? options.level(boil.position[0], boil.position[1], t) : 0;
