@@ -12571,3 +12571,15 @@ accepted state after a signed origin shift and a rewind. The original flume stil
 on both renderers. Pressure-cache preparation, capillarity, viscosity and contact stay
 on the caller, and the drop frequency discrepancy remains open.
 [Native receipt and measured limits](../limits.md#divergence-free-particle-liquid-fluid-01).
+
+### Compliant rockfall and rubble (EARTH-04)
+
+The optional physics/rockfall entry loads matching plain and shared Rust SIMD builds and binds the
+one available for the world's memory. The arena keeps two accepted regions for 15-word binary64
+grain rows and the most recent contact work and plane impulses. Wasm uses a separate arena trial and
+stack. It reads accepted rows, computes normal loads and ordered friction from those rows, integrates
+centre and orientation, and checks travel and finite values before TypeScript publishes either
+accepted region. Temporary sort and contact data are scratch. The world snapshots accepted rows,
+work and the signed cell. Shifting the origin changes the cell associated with the grain port while
+leaving authored local planes and grain values intact. The native pass remains serial in shared
+memory. See the [method record](../clean-room.md#discrete-rockfall-and-rubble-earth-04).

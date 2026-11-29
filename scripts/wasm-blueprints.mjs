@@ -92,6 +92,20 @@ export const BLUEPRINTS = [
     args: ['shared'],
   },
   {
+    name: 'rockfall-kernel',
+    crate: 'packages/physics/rockfall-kernel',
+    blueprint: 'packages/physics/src/rockfall/rockfall-kernel.wasm',
+    script: 'packages/physics/scripts/build-rockfall-kernel.mjs',
+    args: ['plain'],
+  },
+  {
+    name: 'rockfall-kernel-shared',
+    crate: 'packages/physics/rockfall-kernel',
+    blueprint: 'packages/physics/src/rockfall/rockfall-kernel-shared.wasm',
+    script: 'packages/physics/scripts/build-rockfall-kernel.mjs',
+    args: ['shared'],
+  },
+  {
     name: 'projector-kernel',
     crate: 'packages/physics/projector-kernel',
     blueprint: 'packages/physics/src/projector/projector-kernel.wasm',

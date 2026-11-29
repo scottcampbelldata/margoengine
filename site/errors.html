@@ -76,6 +76,11 @@
       <p><strong>Cause.</strong> The plume received an invalid setting, clock reading, atmospheric input or native profile.</p>
       <p><strong>Fix.</strong> Use finite authored settings within their documented ranges and a nonnegative film time. Supply a finite wind or set its explicit options. Serve eruption-kernel.wasm beside the installed weather entry when using Eruption.load().</p>
     </section>
+    <section id="physics-rockfall">
+      <h2><a href="#physics-rockfall">@margoengine/physics/rockfall: Discrete granular contacts</a></h2>
+      <p><strong>Cause.</strong> A grain, boundary or contact coefficient is invalid, or the native trial exceeds its step or storage range.</p>
+      <p><strong>Fix.</strong> Use finite SI positions and velocities, positive grain sizes and masses, and inward plane normals. Increase the rate or reduce contact stiffness or initial speed if a trial fails the stability check. Serve rockfall-kernel.wasm beside the optional entry.</p>
+    </section>
     <section id="physics-projector">
       <h2><a href="#physics-projector">@margoengine/physics/projector: Projector transport</a></h2>
       <p><strong>Cause.</strong> The reel geometry, stock, drive or film span could not supply an accepted transport step.</p>

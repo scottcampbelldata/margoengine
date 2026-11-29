@@ -25,6 +25,15 @@ export const entries = [
   },
   {
     kind: 'family',
+    id: 'physics-rockfall',
+    title: '@margoengine/physics/rockfall: Discrete granular contacts',
+    messages: [],
+    cause:
+      'A grain, boundary or contact coefficient is invalid, or the native trial exceeds its step or storage range.',
+    fix: 'Use finite SI positions and velocities, positive grain sizes and masses, and inward plane normals. Increase the rate or reduce contact stiffness or initial speed if a trial fails the stability check. Serve rockfall-kernel.wasm beside the optional entry.',
+  },
+  {
+    kind: 'family',
     id: 'physics-projector',
     title: '@margoengine/physics/projector: Projector transport',
     messages: [],

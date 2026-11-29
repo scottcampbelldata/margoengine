@@ -5572,3 +5572,17 @@ Burton et al. provide the original lab geometry and an orientation trace. The tr
 - Run `node --test packages/physics/tests/coupling/dfsph-transaction.test.js packages/physics/tests/coupling/dfsph-workers.test.js`.
 - Run `npm -w @margoengine/physics run test:gpu:dfsph-workers` for the isolated Chromium worker proof and `npm -w @margoengine/physics run test:browser:dfsph` for the original flume on both renderers.
 - Run `node scripts/run-with-timeout.mjs --max=8 -- node packages/physics/tests/dfsph-capillary-lab.mjs --observed=millimetre` for the independent optical comparison. It reports the measured interval and fails its frequency assertion with the current capillary method.
+
+### Compliant rockfall and rubble (EARTH-04)
+
+Build the physics package, then run the scoped native, world and renderer checks.
+
+```sh
+cargo test --locked --manifest-path packages/physics/rockfall-kernel/Cargo.toml
+node --test --test-timeout=60000 packages/physics/tests/coupling/rockfall.test.js
+npm run test:gpu:rockfall-film --workspace @margoengine/physics
+```
+
+Set `MARGO_KEEP_ROCKFALL_FRAMES=1` to keep the four phases for each backend under
+`packages/physics/test-results/rockfall-film/`. The test holds camera and rocks' accepted
+centres fixed while substituting the authored initial quaternion to isolate rotation pixels.

@@ -1315,6 +1315,45 @@ The accepted travel is bounded by `maxTravel`, which sets the candidate search r
 or use a faster solver rate when the trial travels farther. Use distinct sphere centres within the tray.
 `work()` reports accepted pair visits, pair impulses, plane impulses and peak travel.
 
+### Discrete rockfall and rubble (`@margoengine/physics/rockfall`)
+
+Place individual rock centres and fixed plane boundaries in one world cell. The solver resolves
+compression, rebound, sliding and rotation. Use its accepted positions and quaternions to draw
+irregular rock meshes over the spherical contact proxies.
+
+```ts
+import { RockfallSolver } from '@margoengine/physics/rockfall';
+import { PhysicsWorld } from '@margoengine/physics/world';
+
+const rockfall = await RockfallSolver.load();
+const world = new PhysicsWorld({ rate: { num: 60, den: 1 } });
+world.add(rockfall, {
+  grains: [
+    { position: [0, 1.2, 0], radius: 0.18, mass: 66, velocity: [0.3, 0, 0] },
+    { position: [0.25, 0.19, 0], radius: 0.19, mass: 75 },
+  ],
+  planes: [{ normal: [0, 1, 0], offset: 0 }],
+});
+world.advance(90);
+console.log(rockfall.sample(0).position, rockfall.planeImpulse(0));
+```
+
+`load({ id, rate, signal })` defaults to ID `rockfall` and rate level 3 (480 Hz). Use a separate
+instance per world. Grain positions and radii are in metres, masses in kilograms, velocities in
+m/s and angular velocities in rad/s. Motion defaults to zero and rotation to the identity
+quaternion `[0, 0, 0, 1]`. The solver normalizes supplied nonzero rotation and plane vectors.
+Plane offsets are metres along normalized inward normals, from the cell origin. Omit `planes`
+for free flight. Gravity comes from the world.
+
+The optional material settings default to 50,000 N/m `normalStiffness`, 0.2 `dampingRatio` (a
+fraction of critical damping in [0, 1]), 0.5 `slidingFriction`, and 0.015 `rollingFriction`.
+Both friction coefficients are dimensionless and accept zero. `sample(index)` returns one
+accepted rock and `grains()` copies all published rows in authored order. `work()` returns the
+last accepted tick's sweep and contact counts and maximum overlap. `planeImpulse(index)`
+reports the impulse delivered to that plane over the same tick. Increase the rate or reduce
+stiffness or authored speeds when a coded step error names the resolution bound. See
+[rockfall limits](../../docs/limits.md#discrete-rockfall-and-rubble-earth-04).
+
 ### Projector transport (`@margoengine/physics/projector`)
 
 Drive a film gate and a torque-limited take-up reel while the feed brake opposes winding. Each

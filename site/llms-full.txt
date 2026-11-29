@@ -1359,7 +1359,7 @@ console.log(meshes.length);
 ## No bundler: an import map from a CDN
 
 Every entry is a plain ES module, so a page can load Margo straight from a CDN with an import map.
-`margoengine/dist/importmap.json` maps every `margoengine` and `@margoengine/*` entry (3,510 of them) to jsDelivr;
+`margoengine/dist/importmap.json` maps every `margoengine` and `@margoengine/*` entry (3,512 of them) to jsDelivr;
 copy it into the page, or only the lines your imports reach:
 
 ```html
@@ -17370,6 +17370,36 @@ depth, and nominal water properties. The recorded acoustic outcomes are comparis
 [Gourmandie et al.](https://hal.science/hal-05723533/document) ·
 [Oku et al.](https://doi.org/10.3390/fluids5020096) ·
 [Measured comparison](../packages/physics/scripts/sound05-bubble-measured.mjs).
+
+## Discrete rockfall and rubble (EARTH-04)
+
+The optional solver gives each rock a spherical contact proxy with uniform solid-sphere inertia
+and a separately published orientation for drawing. A compressive linear spring and dashpot
+supply the normal impulse. Instantaneous Coulomb slip, spin and rolling resistance act on it
+without tangential spring history. Geometry is an intersection of fixed infinite half-spaces
+within a cell. Plane reactions report linear impulse. Angular reaction, arbitrary rigid-body
+contact, nonconvex shapes, fracture, native terrain mesh contact and source voxel binding remain
+open. The example treats the rocks as real moving material. The original meteorite voxel
+sequence may be a stationary data visualization.
+
+For each grain the semi-implicit spring and damping update checks `w*x*(x + 4*dampingRatio) < 4`,
+where `x = dt*sqrt(normalStiffness/mass)` and `w` bounds the normal contact degree. Travel must
+fit a quarter radius per tick. A failed native trial preserves the last accepted positions,
+orientation, velocities and plane reactions. This is a discrete overlap solve with no continuous
+time of impact. Increase the dyadic rate before increasing the stiffness or release speeds.
+Candidate work uses an adaptive axis sweep and can approach quadratic when all projections
+overlap. Pair friction and roll apply in order to the same evolving velocities. The present
+ordered contact pass uses a single SIMD participant in either world memory mode.
+
+The analytical contact and film fixtures are independent controls. They do not establish field
+accuracy. Real boulder shape materially affects lateral dispersion and energy loss in impacts
+with natural ground. The spherical proxy needs a separate measured scope before predicting
+runout for a surveyed site. [Caviezel et al. 2021](https://doi.org/10.1038/s41467-021-25794-y)
+
+Submeter authored tests and exact binary scaling span a 256:1 mass ratio and lengths from
+2⁻¹⁶ to 2¹⁶ times the control. A supported rock repeats its accepted row over 28,800 ticks.
+The optional entry is 3,118 B gzip under a 3,374 B ceiling. The plain and shared Wasm
+assets are each 11,752 B raw and 5,060 B gzip. Core and stage gain zero bytes.
 
 === Known bugs and unverified features (docs/known-bugs.md) ===
 

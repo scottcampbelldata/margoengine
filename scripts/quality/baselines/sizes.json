@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22258790,
+  "total": 22262164,
   "history": [
     {
       "date": "2026-10-24",
@@ -16320,6 +16320,12 @@
       "commit": "earth-02-transactional-granular-step",
       "reason": "EARTH-02 physics/granular-flow 6494 to 6963 B gzip, ceiling 6750 to 7219 B. The accepted inlet and erosion ledgers now use staged work until the finite-volume, terrain and marine checks succeed. Error classes link to their repairs. Moving the commit checks to a separate entry would repeat the field and native bank binding. No change to either native asset. Core and stage gain zero bytes.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "earth-04-rockfall",
+      "reason": "EARTH-04 optional physics/rockfall starts at 3118 B gzip with a 3374 B ceiling. Field binding and step acceptance share one entry. The compliant contact and swept search each use the same lazy Wasm kernel, 5060 B gzip in either memory kind. Core and stage gain zero bytes.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17236,6 +17242,7 @@
     "@margoengine/physics/projector": 2676,
     "@margoengine/physics/rail": 12367,
     "@margoengine/physics/robots": 5083,
+    "@margoengine/physics/rockfall": 3374,
     "@margoengine/physics/rod": 4755,
     "@margoengine/physics/rogue": 12622,
     "@margoengine/physics/room-sound": 9139,

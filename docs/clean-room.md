@@ -21394,3 +21394,44 @@ paper's material-property estimates fitted to the oscillation. The optical cross
 brackets are sample bounds rather than instrument confidence intervals.
 [Experiment](https://doi.org/10.1007/s00348-016-2284-8) ·
 [IAPWS water surface tension](https://iapws.org/technical-guidance/release/Surf-H2O).
+
+## Discrete rockfall and rubble (EARTH-04)
+
+Peter A. Cundall and Otto D. L. Strack (1979), *A discrete numerical model for granular assemblies*,
+describes the explicit contact-by-contact method. Lionel Pournin, Thomas M. Liebling and Alain
+Mocellin (2002), *Molecular-dynamics force models for better control of energy dissipation in
+numerical simulations of dense granular media*, gives the spherical normal, overlap and contact
+point velocity in equations 1–5. Here the normal force follows Thomas Schwager and Thorsten Pöschel
+(2007), *Coefficient of restitution and linear dashpot model revisited*. The compressive spring is
+`k * overlap`. The dashpot adds `-c * separatingSpeed`, with `c = 2 * dampingRatio * sqrt(k * effectiveMass)`.
+For a pair, `effectiveMass = 1 / (1/mA + 1/mB)`. The plane has infinite mass, so its effective
+mass is the grain mass. Losing positive total force ends support, including during unloading.
+[Cundall and Strack](https://doi.org/10.1680/geot.1979.29.1.47) ·
+[Pournin et al.](https://doi.org/10.1103/PhysRevE.65.011302) ·
+[Schwager and Pöschel](https://arxiv.org/abs/cond-mat/0701278)
+
+The instantaneous tangential response cancels relative slip up to the Coulomb impulse
+`slidingFriction * normalImpulse`. The inverse tangential effective mass adds
+`leverLength² / inertia` for each spinning body to its translational inverse mass. The
+two opposite impulses act through one shared interface point. For a pair, overlap is split
+in proportion to radius. Rolling resistance uses the directional torque limit
+`rollingFriction * normalImpulse * effectiveRadius`, with effective radius `rA*rB/(rA+rB)`
+or `rA` against a plane. A projection onto remaining relative roll prevents a sign reversal
+from a single rolling impulse. Jun Ai, Jian-Fei Chen, J. Michael Rotter and Jin Y. Ooi
+(2011), *Assessment of rolling resistance models in discrete element simulations*, describe
+the model A torque limit, while Christopher M. Wensrich and André Katterfeld (2012), *Rolling
+friction as a technique for modelling particle shape in DEM*, demonstrate the distinction
+between a rolling proxy and a resolved particle shape.
+[Ai et al.](https://doi.org/10.1016/j.powtec.2010.09.030) ·
+[Wensrich and Katterfeld](https://doi.org/10.1016/j.powtec.2011.10.057)
+
+The broad phase uses sorted interval overlap after Jonathan D. Cohen, Ming C. Lin, Dinesh
+Manocha and Madhav K. Ponamgi (1995), *I-COLLIDE: An interactive and exact collision detection
+system for large-scale environments*, section 5.1. It selects the widest centre axis each tick,
+with equal minima ordered by authored index. Geometry and contact velocity are author inputs
+and state, and the order is rebuilt deterministically. [Cohen et al.](https://doi.org/10.1145/199404.199437)
+
+For appearance, the authored chute uses the cliff, talus apron and angular granite in Yosemite
+photographs. No reference pixels, site coordinates or measured runout enter the fixture.
+[NPS Yosemite rockfall](https://www.nps.gov/yose/learn/nature/rockfall.htm) ·
+[USGS Open-File Report 99-385, Fig. 1A](https://pubs.usgs.gov/of/1999/ofr-99-0385/fig1a.html)

@@ -7285,3 +7285,18 @@ The 1-, 2-, and 4-participant versions agree bit for bit through a signed shift 
 replay. The timed sluice displays the accepted native liquid on both renderers.
 The independent drop comparison still misses its observed frequency.
 [Reproduction](reproduce.md#fluid-01-dfsph-residuals-and-live-sluice).
+
+### Compliant rockfall and rubble (EARTH-04)
+
+The optional native solver analytically checks reciprocal momentum and angular impulse for sliding
+and sticking unequal spheres and a plane. The same contact reduces to powder-scale and boulder-scale
+controls under exact binary scaling at a 256:1 mass ratio. A resting grain transmits its weight across
+28,800 ticks. A separate sparse scene considers 512 overlapping intervals out of 1,178,880
+possible pairs and returns the exact 512 contacts. Safe and refused steps are checked separately.
+
+A fixed-camera chute drops 146 granite-density proxies. The accepted quaternion rotates each
+drawn rock, isolated from translation by a frozen-rotation control. All 146 reach the apron, with 145 supported below 0.25 m/s at frame 720. Frozen orientation
+changes 3,842 WebGPU and 3,843 WebGL2 pixels at identical positions. Both reproduce the
+accepted snapshot and their own exact pixels through hold, restore and rewind. See
+[the model and controls](../clean-room.md#discrete-rockfall-and-rubble-earth-04) and
+[its limits](../limits.md#discrete-rockfall-and-rubble-earth-04).

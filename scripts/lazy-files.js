@@ -810,6 +810,22 @@ export const LAZY_FILES = [
   },
   {
     package: '@margoengine/physics',
+    file: 'packages/physics/dist/rockfall-kernel.wasm',
+    label: 'rockfall-kernel.wasm',
+    kind: 'Rust SIMD swept granular contacts and angular motion',
+    measure: 'file',
+    when: 'RockfallSolver.load() from the optional /rockfall entry',
+  },
+  {
+    package: '@margoengine/physics',
+    file: 'packages/physics/dist/rockfall-kernel-shared.wasm',
+    label: 'rockfall-kernel-shared.wasm',
+    kind: 'Rust SIMD swept granular contacts for shared world memory',
+    measure: 'file',
+    when: 'RockfallSolver.load() when shared Wasm is available',
+  },
+  {
+    package: '@margoengine/physics',
     file: 'packages/physics/dist/projector-kernel.wasm',
     label: 'projector-kernel.wasm',
     kind: 'Rust reel dynamics and unilateral film tension',

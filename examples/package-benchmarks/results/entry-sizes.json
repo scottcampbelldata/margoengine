@@ -15876,6 +15876,10 @@
       "./boundary-layer": {
         "raw": 14370,
         "gzip": 5705
+      },
+      "./rockfall": {
+        "raw": 7068,
+        "gzip": 3118
       }
     },
     "@margoengine/physics2d": {
@@ -20444,6 +20448,16 @@
       "raw": 1968,
       "gzip": 747,
       "brotli": 708
+    },
+    "packages/physics/dist/rockfall-kernel.wasm": {
+      "raw": 11752,
+      "gzip": 5060,
+      "brotli": 4484
+    },
+    "packages/physics/dist/rockfall-kernel-shared.wasm": {
+      "raw": 11752,
+      "gzip": 5060,
+      "brotli": 4496
     }
   },
   "splits": {
