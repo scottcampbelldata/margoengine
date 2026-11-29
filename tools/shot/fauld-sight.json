@@ -4,20 +4,20 @@
   "turn": 6,
   "lift": 0,
   "clear": true,
-  "subject": 0.803,
-  "foreground": 0.099,
-  "centre": 0.022,
-  "lens": 158.057
+  "subject": 0.861,
+  "foreground": 0.096,
+  "centre": 0.005,
+  "lens": 149.145
  },
  "fr002": {
   "distance": 1200,
   "turn": 0,
   "lift": 0,
   "clear": true,
-  "subject": 0.764,
-  "foreground": 0.077,
-  "centre": 0.044,
-  "lens": 88.069
+  "subject": 0.879,
+  "foreground": 0.066,
+  "centre": 0.014,
+  "lens": 100.131
  },
  "fr004": {
   "distance": 3000,
@@ -51,13 +51,13 @@
  },
  "fr007": {
   "distance": 3000,
-  "turn": -6,
+  "turn": 0,
   "lift": 0,
   "clear": true,
-  "subject": 0.895,
-  "foreground": 0.083,
+  "subject": 0.957,
+  "foreground": 0.042,
   "centre": 0,
-  "lens": 67.639
+  "lens": 127.711
  },
  "fr008": {
   "distance": 400,
@@ -161,10 +161,10 @@
  },
  "fr031": {
   "distance": 300,
-  "turn": -132,
-  "lift": 22,
+  "turn": 48,
+  "lift": 0,
   "clear": true,
-  "subject": 0.86,
+  "subject": 0.9,
   "foreground": 0,
   "centre": 0,
   "lens": null
@@ -191,10 +191,10 @@
  },
  "fr040": {
   "distance": 250,
-  "turn": 48,
-  "lift": 34,
+  "turn": 60,
+  "lift": 0,
   "clear": true,
-  "subject": 0.913,
+  "subject": 0.867,
   "foreground": 0,
   "centre": 0,
   "lens": null
@@ -241,30 +241,30 @@
  },
  "fr055": {
   "distance": 2000,
-  "turn": 6,
+  "turn": -18,
   "lift": 0,
   "clear": true,
-  "subject": 1,
-  "foreground": 0.064,
-  "centre": 0,
-  "lens": 140.627
+  "subject": 0.892,
+  "foreground": 0.072,
+  "centre": 0.033,
+  "lens": 95.892
  },
  "fr056": {
   "distance": 2600,
   "turn": 6,
-  "lift": 1.3,
+  "lift": 0,
   "clear": true,
-  "subject": 0.887,
-  "foreground": 0.078,
-  "centre": 0.037,
-  "lens": 190.88
+  "subject": 0.892,
+  "foreground": 0.043,
+  "centre": 0.029,
+  "lens": 186.872
  },
  "fr057": {
   "distance": 400,
-  "turn": 18,
+  "turn": 12,
   "lift": 0,
   "clear": true,
-  "subject": 0.573,
+  "subject": 0.527,
   "foreground": 0,
   "centre": 0,
   "lens": null
@@ -281,33 +281,33 @@
  },
  "fr059": {
   "distance": 2800,
-  "turn": 0,
+  "turn": 12,
   "lift": 0,
   "clear": true,
-  "subject": 0.899,
-  "foreground": 0.095,
-  "centre": 0.046,
-  "lens": 63.389
+  "subject": 0.671,
+  "foreground": 0.078,
+  "centre": 0,
+  "lens": 81.522
  },
  "fr060": {
   "distance": 2000,
-  "turn": 42,
+  "turn": 0,
   "lift": 0,
   "clear": true,
-  "subject": 0.8,
-  "foreground": 0,
-  "centre": 0,
-  "lens": null
+  "subject": 0.829,
+  "foreground": 0.091,
+  "centre": 0.008,
+  "lens": 355.51
  },
  "fr061": {
   "distance": 800,
-  "turn": 48,
-  "lift": 34,
+  "turn": 0,
+  "lift": 0,
   "clear": true,
   "subject": 0.533,
-  "foreground": 0,
+  "foreground": 0.14,
   "centre": 0,
-  "lens": null
+  "lens": 51.838
  },
  "fr062": {
   "distance": 60,

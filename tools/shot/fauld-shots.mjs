@@ -20,6 +20,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { FAULD_CENTRE, FAULD_SIZE } from '../../packages/scenes/dist/fauld-countryside.js';
+import { FAULD_WIND } from '../../packages/scenes/dist/fauld-blast.js';
 import { BlastCloud } from '../../packages/weather/dist/eruption.js';
 import { clearestShot } from '../../packages/cameras/dist/clearance.js';
 import { fauldSight } from './fauld-sight.mjs';
@@ -116,8 +117,9 @@ const cloud = new BlastCloud({
     { at: 1.6, tnt: 1.8e6, speed: 110, position: [55, 0, -15] },
   ],
   altitude: 90,
-  wind: 3,
-  windDirection: 70,
+  // The day's wind, the scene's own (FAULD_WIND, from the Met Office's Daily Weather Report).
+  wind: FAULD_WIND.speed,
+  windDirection: FAULD_WIND.toward,
   fireDuration: 6,
   seed: 1944,
 });

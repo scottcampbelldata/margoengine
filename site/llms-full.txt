@@ -20419,15 +20419,72 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   else, so no check passes without the media it asked for; `inMedia` runs a step on Firefox in a browser opened so.
   viewcube and the orrery use it.
 - **Regression:** tests/media.test.js (fails without the module); viewcube passes on native Firefox 161.0 and Edge,
-  the orrery on Edge. Open: the other checks that call emulateMedia (examples/gameplay-sandbox/test/shared.browser.mjs examples/gameplay-sandbox/verify.mjs scripts/modern-extension-tests.js scripts/modern-grass-tests.js scripts/test-afterlight-streaming.js scripts/test-earth-streaming.js scripts/trace-afterlight-startup.js) now fail on Firefox with that message
-  until each opens its browser with `media`. `check:views` shows its demos through `inMedia` (2026-11-29) and passes on
-  native Firefox 161.0 and Edge. Each script still listed also uses phone emulation or a DevTools session.
-  physics floating-example, sciviz spec-demos and water buoyancy-example open with `media` (2026-11-29); floating passes
-  on Firefox and Edge, buoyancy on Edge. storm-light runs its reduced-motion step through `inMedia` (2026-11-29): it passes on Edge
-  and in 2 of 3 runs on Firefox; the third failed on a page error "NetworkError when attempting to fetch resource." (the
-  start page's downloads cut off, fixed below, KB-FF-NAVFETCH1). On Firefox, buoyancy, now really paused, fails "the shared sea and loaded raft
-  move in the rendered scene": the raft's state moves but the screenshot two frames after the seek shows no change
-  (suspected: Firefox presents a WebGPU frame only after its 100 ms completion poll, KB-FF-POLL1; not yet measured).
+  the orrery on Edge. `check:views` shows its demos through `inMedia` (2026-11-29) and passes on native Firefox 161.0
+  and Edge. physics floating-example, sciviz spec-demos and water buoyancy-example open with `media` (2026-11-29).
+  storm-light runs its reduced-motion step through `inMedia` (2026-11-29). The last callers followed on 2026-11-29:
+  modern-extension and modern-grass tests through `inMedia`; the afterlight, earth and gameplay-sandbox checks and the
+  afterlight tracer launch with Firefox's reduced-motion setting. tests/media.test.js now fails any script that calls
+  emulateMedia without one of these routes (gameplay-sandbox verify.mjs and the PDF printer drive Chromium alone).
+  These checks still stop elsewhere, so not every changed step has run end to end: KB-FF-TOUCH1,
+  KB-DEMO-STREAMCHECKS1 and KB-EXTDEMO-FACE1. Context options are a separate hole: KB-FF-MEDIA2.
+
+### Open 2026-11-29: the extension demo check fails before its end on Edge and Firefox (KB-EXTDEMO-FACE1, scripts; found by lane D)
+
+- **Repro:** main 1da619dbec, built, `node scripts/modern-extension-tests.js` (in `modern:test:extensions`): Edge 158
+  fails "Reset view did not restore the camera" (1 !== 0); native Firefox 161.0 fails earlier, "Neutral preset did not
+  reset the face" (1 !== 0). One run each, with other GPU work on the PC. Both are before the reduced-motion step.
+- **Cause:** not traced. Each compares two canvas screenshots byte for byte.
+
+### Open 2026-11-29: the eruption film builds a shader Firefox would refuse (KB-WEATHER-ERUPTIONCONSTLET1, weather or materials; found by KB5076)
+
+- **Repro:** native Firefox 161.0, fresh build of main 1da619dbec, `weather/test:gpu:eruption-film`: the film passes its
+  assertions and the close fails on the WGSL guard: module fb229bba4b44 line 95, `let mr=vec4f(1);` in a module with
+  overrides (KB-FF-CONSTLET1's shape).
+- **Cause:** not traced. materials' bare shader already writes this read as a `const` (KB-FF-CONSTLET2), so another
+  path builds this module.
+
+### Open 2026-11-29: Firefox ignores reducedMotion and colorScheme on a new browser context (KB-FF-MEDIA2, scripts; found by KB5076)
+
+- **Repro:** native Firefox 161.0, `browser.newContext({ reducedMotion: 'reduce' })`: matchMedia still reports no
+  preference, with no error.
+- **Cause:** the same as KB-FF-MEDIA1; the context option has no route over WebDriver BiDi, and only the page
+  openBrowser makes refuses it.
+- **Open:** scripts that pass it to newContext (modern-grass phone context, creative test-browser,
+  msaa-blend-repeat-check, test-boulder-browser, visual-regression, visual-compat-pages, web-demos still-frame and
+  controls) get the setting on Firefox only when the browser was launched with it. The fix is a refusal in
+  launchBrowser's Firefox contexts plus launch settings in each of these.
+
+### Open 2026-11-29: phone emulation and two-finger input have no route on the shipped Firefox (KB-FF-TOUCH1, scripts; found by KB5076)
+
+- **Repro:** native Firefox 161.0, `newContext({ isMobile: true, hasTouch: true })`: `(pointer: coarse)` is false and
+  `maxTouchPoints` 0; viewport, device pixel ratio and user agent are honoured. `node scripts/modern-grass-tests.js`
+  stops at the phone pinch: "CDP session is only available in Chromium".
+- **Cause:** below Margo: Playwright's BiDi route has no phone emulation, and the pinch and the sandbox's touch look
+  stick are driven through the Chrome DevTools protocol.
+- **Open:** those two touch steps need a Firefox input route (WebDriver BiDi input.performActions with touch pointers,
+  which Playwright does not expose). Neither check is in a release chain. modern-grass passes on Edge 158.
+
+### Open 2026-11-29: the afterlight and earth streaming checks no longer match their demos (KB-DEMO-STREAMCHECKS1, scripts; found by KB5076)
+
+- **Repro:** Edge 158 and Firefox 161: `node scripts/test-earth-streaming.js` fails "'mobile' !== 'preview'";
+  `node scripts/test-afterlight-streaming.js` fails "'100000' !== '1000000'". With the desktop modes asking for
+  `?quality=high`, earth then fails "Atomic upgrade changed the final full-map rendering" and afterlight
+  "256 !== 64" on its water segments.
+- **Cause:** partly known: a page that has measured nothing starts on the light quality tier (@margoengine/quality),
+  and neither check asks for the full one. The two later differences are not yet traced.
+- **Also:** native Firefox 161.0, `examples/gameplay-sandbox` `node test/shared.browser.mjs` fails "1 !== 2" on the
+  phone page's effective device pixel ratio (line 177); not yet run on Edge.
+- **Open:** neither streaming script is named by any package.json script, so no gate ran them (the sandbox check is
+  its package's `test:browser`). Trace the differences, then add the checks to a chain.
+
+### Open 2026-11-29: the buoyancy check once saw no picture change after a seek on Firefox (KB-FF-BUOYSEEK1, water test; found by KB5076)
+
+- **Repro:** native Firefox 161.0, `node packages/water/test/buoyancy-example.browser.mjs`, once on 2026-11-29: "the
+  shared sea and loaded raft move in the rendered scene": the raft's state moved, the screenshot two frames after the
+  seek did not.
+- **Measured since:** on a fresh build of main 1da619dbec the check passed 3 of 3 times; a probe saw the picture follow
+  the seek within 2 frames (78 ms, 776,354 pixels changed), while the first 2 frames after ready took 5 s.
+- **Cause:** not known. Not reproduced.
 
 ### Fixed 2026-11-29: the viewcube check read the Home view mid-animation (KB-VIEWCUBE-SETTLE1, viewcube test; found by KB5076)
 
@@ -22696,8 +22753,45 @@ both registry mirrors and the snapshot fingerprint.
   at roughness 0.85 (GGX alpha 0.72), rougher than any measured leaf surface (Bousquet, Jacquemoud and Moya 2005,
   Cook-Torrance fits: beech adaxial sigma about 0.35, n about 1.5, wavelength independent; laurel 0.078 to hazel
   0.5). At the measured roughness the sunlit tenth's green over red fell from 2.28 to 1.88, toward the photographs,
-  but the sky's reflection turned the shaded leaves steel blue on the frames, so it needs its own judging. (4) and
-  step C stay open.
+  but the sky's reflection turned the shaded leaves steel blue on the frames, so it needs its own judging. Both done
+  2026-11-29 (KB-SCATTER-LEAFSKYSPEC1 below): the canopy takes the measured surface and the crown occludes the sky it
+  hides. (4) and step C stay open.
+
+### Fixed 2026-11-29: broadleaf leaves drew at an unmeasured roughness, and shaded leaves mirrored the sky their crown hides (KB-SCATTER-LEAFSKYSPEC1, scatter, biomes, procedural)
+
+- **Repro (before):** a temperate meadow of open-grown English oaks and black alders under the Bruneton sky at 15:30,
+  Shadows, TAA and the neutral tonemap; a 5 degree telephoto on an oak 210 m off (crown region 0,290 to 250,600 of a
+  1280 x 720 frame). Biomes drew every foliage part at roughness 0.85, a value no leaf measurement gives. Near the
+  beech's measured surface (roughness 0.59) the shaded leaves inside the crown turned steel blue: 14 percent of the crown's shaded half
+  bluer than green, blue over green 0.48.
+- **Cause:** under an attached Sky the ambient light is its split sum, and the only occlusion on it was the contact
+  stage's sky factor, the mean over the hemisphere. A leaf deep in a crown therefore mirrored open sky along its
+  reflected ray even where its own crown blocks that ray. At roughness 0.85 the reflection was blurred into a dim
+  grey, so the error hid; at a measured roughness it showed.
+- **Fix:** `@margoengine/scatter`'s `crownLight` stage multiplies the specular part of the sky's split sum (the sum
+  taken at a black albedo, exact for the metal-free leaves) by the crown's gap probability along reflect(-v, n): the
+  same Beer-Lambert path through the envelope and the card's own mass that dims its sun (`scatterCrownSees`). The
+  diffuse part keeps the contact factor. `@margoengine/procedural` gains `BroadleafSpeciesData.surface`, the leaf's
+  fitted Cook-Torrance surface (index 1.56, Beckmann RMS slope 0.29, Bousquet 2007 Table 3.2, beech; the oak and the
+  black alder, glabrous above with no published fit, take the beech's), and biomes draws a broadleaf canopy at
+  roughness sqrt(0.29) = 0.539. Other foliage keeps 0.85 until its leaf has a measurement.
+- **Measured after** (the same views, crownstats and shade scripts; the Commons "Solitary Quercus robur" set of ten
+  summer photographs: sunlit 90th percentile over sky median 0.66, top-tenth green over red 1.13 to 1.36, shaded-half
+  blue over green median 0.33, bluer than green median 5 percent): near rings, p90 over sky 0.262 (0.254 before),
+  green over red 1.84 (2.28 before), shade blue over green 0.128 with 0.7 percent bluer than green; the far ring
+  (object radius 250 m), 0.327, 1.66, 0.133 and 0.5 percent. No steel blue in either ring; the sunlit clumps take a
+  pale sheen. Still short of the photographs: the crowns read darker against the sky and greener than the photos
+  (camera tone curves lift photo midtones, so the sky ratio overstates the gap), left with KB-PROCEDURAL-OAKBLOB1.
+  The broadleaf ring cases (packages/procedural/test/broadleaf-lod.test.js) read only the atlas and the meshes, which
+  this change does not touch; alder seed 1's middle luminance stays 3.72 of 3.74.
+- **Regression:** `packages/scatter/test/leaf-transmission.test.js` ("a crown leaf's sky reflection is dimmed along
+  its reflected ray through the crown"), `packages/biomes/tests/objects.test.js` ("each tree, shrub and rock part
+  gets its LOD mesh chain": the oak canopy's roughness is the square root of its species' slope).
+- **Sources:** L. Bousquet, PhD thesis, Universite Paris 7, 2007, Table 3.2; L. Bousquet, S. Lacherade, S. Jacquemoud
+  and I. Moya, Remote Sensing of Environment 98, 201-211, 2005, https://doi.org/10.1016/j.rse.2005.07.005; S. Lagarde
+  and C. de Rousiers, "Moving Frostbite to Physically Based Rendering 3.0", SIGGRAPH 2014 course notes, section
+  4.10.2; J. Jimenez, X. Wu, A. Pesce and A. Jarabo, "Practical Real-Time Strategies for Accurate Indirect
+  Occlusion", SIGGRAPH 2016 course notes; J. M. Norman and J. M. Welles, Agronomy Journal 75(3), 481-488, 1983.
 
 ### Fixed 2026-11-28: biome oaks grew to 45 m and their crowns ran together (KB-BIOMES-BROADLEAFSIZE1, procedural, biomes)
 
