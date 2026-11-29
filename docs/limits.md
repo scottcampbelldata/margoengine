@@ -12987,12 +12987,16 @@ zero bytes.
 What the flight is: a point mass under gravity, drag by a Mach-number table on the frontal area, the standard
 atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-order Runge-Kutta.
 
-- **Round shot falls short of the measured table.** Against the US Ordnance Manual's table of fire for the light
-  12-pounder (1 to 5 degrees, 620 to 1,680 yd) the flight gives 567, 860, 1,090, 1,279 and 1,440 yd: short by 2 to
-  14 percent, a root-mean-square miss of 122 yd where the table's own scatter is 56 yd. `SPHERE_DRAG` is fitted to
-  small spheres; a cannon's shot flies past the critical Reynolds number, where subsonic drag is lower (Miller and
-  Bailey 1979). The shot's weight, size and muzzle velocity (12.3 lb, 4.52 in., 1,440 ft/s) are the usually quoted
-  figures, not given by the table. Until the round shot's own law lands, `formFactor` is the correction.
+- **Round shot is at the state of the art.** `ROUND_SHOT` is Bashforth's measured resistance of 3 to 9 in. spherical
+  shot (1890; chronograph firings, Mach 0.64 to 2.04). Against the US Ordnance Manual's table of fire for the
+  12-pounder field gun (1861; 1 to 5 degrees, 662 to 1,663 yd), which it was not fitted to, the flight gives 602, 770,
+  919, 1,175, 1,393 and 1,584 yd: a root-mean-square miss of 62 yd where the table's own scatter is 48 yd and the
+  bar is twice that, no row out by a tenth. It is short at the long rows, where the shot lands below Mach 0.64 and
+  the law is held at its last measured value: Bashforth has no rounds that slow, and a large sphere's drag goes on
+  falling there. The muzzle velocity (1,502 ft/s) is the manual's ballistic pendulum figure, taken midway between
+  its 2 lb and 3 lb charges. The table's 0 degree row is its point-blank range, laid by the line of sight and not
+  by the axis, and is not checked. `ROUND_SHOT` is for cannon balls of 3 in. and up; `SPHERE_DRAG` (the default)
+  is the small-sphere law, which misses this table by 109 yd.
 - **No spin.** There is no spin drift, Magnus force, yaw of repose or lift: a rifled shell's drift is not there, and
   a ball's swerve from spin is not there.
 - **No standard bullet tables yet.** G1 and G7 are not shipped; pass your own table to `dragLaw`.
@@ -13006,4 +13010,4 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   80,000 m; `dt` 1e-5 to 0.1 s; a flight of 600 s at most; a step is cut into at most 1,024 parts.
 - **Not built yet:** the framework solver and its fields (the wind field of ATMO-01, the hand-off from a gun and to
   a rigid body), the Rust kernel for batches, the firing solution, the debug view and the example page.
-- **Size:** the entry is 2,660 B gzip. Core and Stage gain zero bytes.
+- **Size:** the entry is 2,960 B gzip. Core and Stage gain zero bytes.

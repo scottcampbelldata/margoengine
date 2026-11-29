@@ -1,12 +1,13 @@
 // BREAK-04: a projectile's flight. Closed forms (no drag, drag alone, a steady wind, the turning Earth), the Ordnance
-// Manual's table of fire for the light 12-pounder (a held-out measurement: the sphere's drag curve was fitted to
-// ballistic-range firings, not to it; the flight falls short of it, docs/known-bugs.md KB-BREAK04-ROUNDSHOT), the
+// Manual's table of fire for the 12-pounder field gun (a held-out measurement: the round shot law is Bashforth's
+// chronograph firings in England, the muzzle velocity a ballistic pendulum's), the
 // documented range without a NaN or a gain of energy, and the refusals.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   EARTH_ROTATION,
   FLIGHT_WORDS,
+  ROUND_SHOT,
   SPHERE_DRAG,
   dragCoefficient,
   dragLaw,
@@ -110,25 +111,27 @@ test('the turning Earth: a dropped shot falls east by omega g t^3 cos(latitude) 
   assert.ok(south.drift < -1, `drift ${south.drift}`);
 });
 
-// The light 12-pounder gun, Model 1857, firing solid shot with 2.5 lb of powder: range against elevation (the US
-// Ordnance Manual's table of fire, as the US National Park Service reproduces it:
-// https://www.nps.gov/vick/learn/education/mathematics-range-chart.htm). The shot is taken as 12.3 lb and 4.52 in.
-// across, leaving at 1,440 ft/s from an axis 1.1 m above the ground: the usually quoted figures for the piece, which
-// the table itself does not give. The 0 degree row (323 yd) is left out: its fall of shot needs the height and lay
-// of the piece, which the table does not give either.
-const NAPOLEON = { mass: 12.3 * 0.45359237, diameter: 4.52 * 0.0254 };
+// The 12-pounder field gun firing solid shot with 2.5 lb of powder: range to the first graze against elevation, the
+// piece on its field carriage on level ground (Ordnance Manual for the Use of the Officers of the United States Army,
+// 1861, ch. XIII, "Ranges of field guns and howitzers"; the same rows are in Roberts, Hand-book of Artillery, 1861).
+// From the same manual: the shot weighs 12.3 lb and is 4.52 in. across; the axis of the trunnions stands about 45 in.
+// above the ground; and the ballistic pendulum gave the 16-calibre field gun 1,370 ft/s with 2 lb of powder and
+// 1,635 ft/s with 3 lb (the windage table), so 1,502 ft/s with 2.5 lb, taken midway. The 0 degree row (347 yd) is
+// left out: the table marks it the point-blank range, which is laid by the line of sight along the top of the piece,
+// not by a level axis (Roberts, part IV).
+const FIELD_12 = { mass: 12.3 * 0.45359237, diameter: 4.52 * 0.0254 };
 const TABLE_OF_FIRE = [
-  [1, 620],
-  [2, 875],
-  [3, 1200],
-  [4, 1325],
-  [5, 1680],
+  [1, 662],
+  [1.5, 785],
+  [2, 909],
+  [3, 1269],
+  [4, 1455],
+  [5, 1663],
 ];
 
-test("the light 12-pounder's table of fire: every row within 15 percent, short (open, KB-BREAK04-ROUNDSHOT)", () => {
-  const f = flightModel(NAPOLEON);
+test("the 12-pounder field gun's table of fire, by Bashforth's round shot law (held out)", () => {
   const yd = 0.9144;
-  // The table's own scatter: its rows about the least-squares line through them, 56 yd.
+  // The table's own scatter: its rows about the least-squares line through them.
   const n = TABLE_OF_FIRE.length;
   const mx = TABLE_OF_FIRE.reduce((a, r) => a + r[0], 0) / n,
     my = TABLE_OF_FIRE.reduce((a, r) => a + r[1], 0) / n;
@@ -136,30 +139,45 @@ test("the light 12-pounder's table of fire: every row within 15 percent, short (
     TABLE_OF_FIRE.reduce((a, r) => a + (r[0] - mx) * (r[1] - my), 0) /
     TABLE_OF_FIRE.reduce((a, r) => a + (r[0] - mx) ** 2, 0);
   const scatter = Math.sqrt(TABLE_OF_FIRE.reduce((a, r) => a + (r[1] - my - slope * (r[0] - mx)) ** 2, 0) / (n - 2));
-  assert.ok(Math.abs(scatter - 56) < 1, `scatter ${scatter}`);
-  let sum = 0;
-  const rows = [];
-  for (const [degrees, yards] of TABLE_OF_FIRE) {
-    const t = fly(f, [0, 1.1, 0], launch(1440 * 0.3048, degrees * rad));
-    const got = t.range / yd;
-    rows.push(`${degrees} deg: ${got.toFixed(0)} yd for ${yards}`);
-    sum += (got - yards) ** 2;
-    // Where the flight stands today, not the bar: each row is short of the table, by under 15 percent.
-    assert.ok(got < yards && got > 0.85 * yards, rows.at(-1));
-  }
-  // The bar is the table's scatter, and the flight does not meet it yet: its root-mean-square miss is 122 yd, a
-  // little over twice the scatter. This sphere law is from small spheres; a 12-pounder's shot flies at ten times
-  // their Reynolds number, past the drag crisis, where a sphere's subsonic drag is lower (Miller and Bailey 1979).
-  // When the round shot's own law lands this becomes `rms < 2 * scatter`.
-  const rms = Math.sqrt(sum / n);
+  const miss = (drag) => {
+    const f = flightModel({ ...FIELD_12, drag });
+    let sum = 0;
+    const rows = [];
+    for (const [degrees, yards] of TABLE_OF_FIRE) {
+      const got = fly(f, [0, 45.2 * 0.0254, 0], launch(1502 * 0.3048, degrees * rad)).range / yd;
+      rows.push(`${degrees} deg: ${got.toFixed(0)} yd for ${yards}`);
+      sum += (got - yards) ** 2;
+      // No row is out by more than a tenth.
+      if (drag === ROUND_SHOT) assert.ok(Math.abs(got / yards - 1) < 0.1, rows.at(-1));
+    }
+    return { rms: Math.sqrt(sum / n), rows };
+  };
+  const shot = miss(ROUND_SHOT);
+  // The bar: twice the table's own scatter. Neither the law nor the muzzle velocity was fitted to this table.
   assert.ok(
-    rms > 2 * scatter && rms < 2.3 * scatter,
-    `rms ${rms.toFixed(0)} yd, scatter ${scatter.toFixed(0)} yd: ${rows.join('; ')}`,
+    shot.rms < 2 * scatter,
+    `rms ${shot.rms.toFixed(0)} yd, scatter ${scatter.toFixed(0)} yd: ${shot.rows.join('; ')}`,
   );
+  // The small-sphere law misses the bar: a cannon ball flies past the drag crisis (KB-BREAK04-ROUNDSHOT, closed).
+  const small = miss(SPHERE_DRAG);
+  assert.ok(small.rms > 2 * scatter && small.rms > 1.5 * shot.rms, `small-sphere law rms ${small.rms.toFixed(0)} yd`);
+});
+
+test("the round shot law is Bashforth's table", () => {
+  // k = 142.0 at 1,000 ft/s, in air where sound runs at 1,119.6 ft/s: Cd = 142.0 * 2 * 576 / (1e6 pi * 534.22 / 7000).
+  const cd = (142.0 * 2 * 576) / ((1e6 * Math.PI * 534.22) / 7000);
+  assert.ok(Math.abs(dragCoefficient(ROUND_SHOT, 1000 / 1119.612) - cd) < 1e-6);
+  assert.ok(Math.abs(cd - 0.6823) < 1e-4);
+  // Held at its ends, and below the small sphere where the crisis is (Mach 0.68), level with it above Mach 1.3.
+  assert.equal(dragCoefficient(ROUND_SHOT, 0), dragCoefficient(ROUND_SHOT, 0.6));
+  assert.equal(dragCoefficient(ROUND_SHOT, 9), ROUND_SHOT.cd.at(-1));
+  assert.ok(dragCoefficient(ROUND_SHOT, 0.68) < 0.65 * dragCoefficient(SPHERE_DRAG, 0.68));
+  for (const m of [1.3, 1.6, 2])
+    assert.ok(Math.abs(dragCoefficient(ROUND_SHOT, m) / dragCoefficient(SPHERE_DRAG, m) - 1) < 0.03);
 });
 
 test('the same flight twice gives the same bits, and a slope is landed on', () => {
-  const f = flightModel(NAPOLEON, { wind: [3, 0, 2], earth: { latitude: 0.9 } });
+  const f = flightModel(FIELD_12, { wind: [3, 0, 2], earth: { latitude: 0.9 } });
   const a = fly(f, [0, 1.1, 0], launch(439, 0.05));
   const b = fly(f, [0, 1.1, 0], launch(439, 0.05));
   assert.deepEqual(a, b);
@@ -206,22 +224,22 @@ test('what it cannot use is refused with a coded error that names the fix', () =
   refused(() => flightModel({ mass: 1, diameter: Number.NaN }), 'metres above 0');
   refused(() => flightModel({ mass: 1, diameter: 0.1, formFactor: 20 }), '0.1 to 10');
   refused(() => flightModel({ mass: 1e-3, diameter: 0.4 }), 'heavier or smaller');
-  refused(() => flightModel(NAPOLEON, { altitude: 1e6 }), '-2,000 to 80,000');
-  refused(() => flightModel(NAPOLEON, { seaLevelTemperature: 0 }), '200 to 350');
-  refused(() => flightModel(NAPOLEON, { gravity: [0, Number.NaN, 0] }), 'm/s^2');
-  refused(() => flightModel(NAPOLEON, { wind: [1, 2] }), 'm/s');
-  refused(() => flightModel(NAPOLEON, { earth: { latitude: 2 } }), 'radians');
-  refused(() => flightModel(NAPOLEON, { earth: { latitude: 0, north: [1, 1] } }), 'length 1');
+  refused(() => flightModel(FIELD_12, { altitude: 1e6 }), '-2,000 to 80,000');
+  refused(() => flightModel(FIELD_12, { seaLevelTemperature: 0 }), '200 to 350');
+  refused(() => flightModel(FIELD_12, { gravity: [0, Number.NaN, 0] }), 'm/s^2');
+  refused(() => flightModel(FIELD_12, { wind: [1, 2] }), 'm/s');
+  refused(() => flightModel(FIELD_12, { earth: { latitude: 2 } }), 'radians');
+  refused(() => flightModel(FIELD_12, { earth: { latitude: 0, north: [1, 1] } }), 'length 1');
   refused(() => dragLaw('bad', [0, 1, 1], [0.5, 0.5, 0.5]), 'out of order');
   refused(() => dragLaw('bad', [0.1], [0.5]), 'start at 0');
   refused(() => dragLaw('bad', [0], [0]), 'above 0');
   refused(() => dragLaw('bad', [0, 1], [0.5]), 'one coefficient per Mach number');
-  const f = flightModel(NAPOLEON);
+  const f = flightModel(FIELD_12);
   refused(() => fly(f, [0, -1, 0], [100, 0, 0]), 'on or above');
   refused(() => fly(f, [0, 1, 0], [100, 0, 0], { dt: 1 }), '1e-5 to 0.1');
   refused(() => fly(f, [0, 1, 0], [100, 0, 0], { maxTime: 0 }), 'up to 600');
   refused(() => fly(f, [0, 1], [100, 0, 0]), '[x, y, z]');
-  const gale = flightModel(NAPOLEON, { wind: (x, y, z, t, out) => out.fill(Number.NaN) });
+  const gale = flightModel(FIELD_12, { wind: (x, y, z, t, out) => out.fill(Number.NaN) });
   assert.throws(
     () => fly(gale, [0, 1, 0], [100, 0, 0]),
     (e) => e.code === 'state' && e.message.includes('finite'),

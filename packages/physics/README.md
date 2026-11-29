@@ -10212,7 +10212,7 @@ console.log(Math.round(crater.radius)); // 48
 
 A projectile's flight through the air (BREAK-04): round shot, balls, and any shot with a drag table. `flightModel(shot, air)` checks a shot and its air once, and `fly(model, position, velocity)` flies it to the ground and reports where it came down.
 
-- Drag is `rho v^2 Cd(M) A / 2` on the frontal area, with the drag coefficient read from a drag law at the shot's Mach number. `SPHERE_DRAG` is a ball (Carter, Jandir and Kress's fit to ballistic-range firings of spheres, Mach 0 to 8). `dragLaw(name, mach, cd)` makes a law from your own table, and `formFactor` scales a law for a shot of nearly the same shape.
+- Drag is `rho v^2 Cd(M) A / 2` on the frontal area, with the drag coefficient read from a drag law at the shot's Mach number. `SPHERE_DRAG` is a small ball (Carter, Jandir and Kress's fit to ballistic-range firings of spheres, Mach 0 to 8); `ROUND_SHOT` is a cannon ball of 3 in. or more (Bashforth's chronograph firings of spherical shot, Mach 0.64 to 2.04), whose drag below Mach 0.8 is lower. `dragLaw(name, mach, cd)` makes a law from your own table, and `formFactor` scales a law for a shot of nearly the same shape.
 - The air is the standard atmosphere at the shot's height: density and the speed of sound fall as it climbs. `altitude` sets the height of the world's y = 0 and `seaLevelTemperature` a warmer or colder day.
 - `wind` is one vector or a function of place and time. The drag acts on the shot's velocity through the air, so a crosswind carries it and a headwind shortens it.
 - `earth: { latitude, north }` adds the Coriolis drift of long shots. Without it the Earth does not turn.
@@ -10231,7 +10231,7 @@ A projectile's flight through the air (BREAK-04): round shot, balls, and any sho
 | `FlyOptions.ground` | 0 m | a height, or `(x, z) => height` |
 | `FlyOptions.maxTime` | 300 s | above 0, up to 600 s |
 
-Checked against closed forms (the parabola with no drag, `v0 / (1 + k v0 t)` under drag alone, a steady wind as the still-air flight seen from the moving air, and the eastward fall and rightward turn on a turning Earth). Against the US Ordnance Manual's table of fire for the light 12-pounder it is short by 2 to 14 percent, which is outside the table's scatter: see `docs/limits.md`. The same call twice gives the same bits. `Trajectory.steps` is the work count.
+Checked against closed forms (the parabola with no drag, `v0 / (1 + k v0 t)` under drag alone, a steady wind as the still-air flight seen from the moving air, and the eastward fall and rightward turn on a turning Earth). With `ROUND_SHOT` it meets the US Ordnance Manual's table of fire for the 12-pounder field gun (1861), which the law was not fitted to, with a root-mean-square miss of 62 yd over 662 to 1,663 yd, inside twice the table's scatter: see `docs/limits.md`. The same call twice gives the same bits. `Trajectory.steps` is the work count.
 
 ```ts
 import { flightModel, fly } from '@margoengine/physics/ballistics';

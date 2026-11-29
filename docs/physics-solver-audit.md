@@ -4224,16 +4224,18 @@ BREAK-04, 2 of 8 met (points 5 and 8, and those only for the flight law that exi
 
 1. **Tiers: open.** One model, the point mass. The modified point mass (spin drift, yaw of repose, Magnus) is not
    built, so there is no option between two.
-2. **Measured validation: open.** Closed forms hold (parabola, drag alone, steady wind, Coriolis). The one measured
-   check, the light 12-pounder's table of fire, is missed: 122 yd root-mean-square against a scatter of 56 yd, short
-   by 2 to 14 percent (KB-BREAK04-ROUNDSHOT: the sphere law has no Reynolds number). No bullet or shell is checked.
+2. **Measured validation: open, round shot met.** Closed forms hold (parabola, drag alone, steady wind, Coriolis).
+   Round shot is at the state of the art: Bashforth's measured law (`ROUND_SHOT`) meets the 12-pounder field gun's
+   table of fire, held out, at 62 yd root-mean-square against a bar of twice the table's 48 yd scatter
+   (KB-BREAK04-ROUNDSHOT closed; shot, carriage and muzzle velocity now from the 1861 Ordnance Manual). No bullet
+   or shell is checked yet (G1 and G7 are not in).
 3. **Breadth: open.** No web rival has a drag law for a projectile at all, but G1 and G7, spin and arrows are not here.
 4. **Coupling: open.** No framework solver, no field. The wind is an option, not ATMO-01's field.
 5. **Robustness: met for what exists.** 825 flights across the documented range with no NaN and no gain of energy,
    a stiff step cut into parts, every input refused with a coded error.
 6. **Scale: open.** TypeScript only; the work count is `Trajectory.steps`.
 7. **Direction: open.** No firing solution to a placed target, no seeds or dispersion.
-8. **Honest: met.** `docs/limits.md` and `docs/known-bugs.md` state the miss and what is not built.
+8. **Honest: met.** `docs/limits.md` states where round shot stands and what is not built.
 
 BREAK-05, 0 of 8 met: nothing built. Its hand-off to BREAK-01 is agreed: it writes `ballistics:impacts` (12-word
 rows), delivers the momentum itself through `bodyImpulses`, and reads `breakable:fragments`.

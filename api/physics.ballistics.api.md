@@ -43,6 +43,8 @@ export interface FlyOptions {
     readonly maxTime?: number;
 }
 
+export const ROUND_SHOT: DragLaw;
+
 export const SPHERE_DRAG: DragLaw;
 
 export interface Shot {

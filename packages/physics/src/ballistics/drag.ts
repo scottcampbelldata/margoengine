@@ -6,6 +6,9 @@
 //   NTRS 20110016614 (2011), Eq. 2: a sphere's drag against Mach number, fitted to ballistic-range firings of spheres
 //   (Charters and Thomas 1945, Hansche and Rinehart 1952, Hodges 1957). It is the curve FIRE-05's fragments use
 //   (explosive/drag.ts); `SPHERE_DRAG` is that curve tabulated at every 1/32 of a Mach number to Mach 8.
+// - F. Bashforth, "A Revised Account of the Experiments Made with the Bashforth Chronograph", Cambridge, 1890
+//   (archive.org revisedaccountof00bashuoft): the resistance of the air to 3 to 9 in. spherical shot, measured by
+//   chronograph screens at Shoeburyness, 1866 to 1868. `ROUND_SHOT` is his table.
 // - R. L. McCoy, "Modern Exterior Ballistics", Schiffer, 1999, ch. 4 and 5: a projectile's retardation is
 //   rho v^2 Cd(M) A / (2 m), and a projectile like a standard one in shape flies as the standard's table times a form
 //   factor i (the ratio of the two coefficients, taken as one number over the flight).
@@ -71,4 +74,37 @@ export const SPHERE_DRAG: DragLaw = /* @__PURE__ */ dragLaw(
   'sphere',
   /* @__PURE__ */ Float64Array.from({ length: SPHERE_ROWS }, (_, j) => j / 32),
   /* @__PURE__ */ Float64Array.from({ length: SPHERE_ROWS }, (_, j) => sphereDrag(j / 32)),
+);
+
+// Bashforth's coefficients for spherical shot, as speed (ft/s) and the Newtonian coefficient k: the retardation is
+// k (d^2 / w) (v / 1000)^2 ft/s^2 for d inches and w pounds, in air of 534.22 grains to the cubic foot (62 F, 30 in).
+// From 840 ft/s up, his Table I (1890, p. 157). Below it, his experimental mean cubic coefficients K (p. 75, times
+// v / 1000), which he set aside for a constant: they fall by a third between 880 and 760 ft/s, the drag crisis of a
+// sphere at a Reynolds number of two million. The 800 ft/s row is left out (its print is unclear in the scan).
+// biome-ignore format: a table
+const BASHFORTH = [
+  720, 85.82, 740, 83.77, 760, 80.94, 780, 83.3, 820, 105.12, 840, 118.3, 880, 123.9, 920, 129.5, 960, 135.2,
+  1000, 142.0, 1040, 153.3, 1080, 164.9, 1120, 173.7, 1160, 181.0, 1200, 186.6, 1240, 190.2, 1280, 192.6,
+  1320, 194.3, 1360, 196.8, 1400, 198.9, 1440, 200.9, 1480, 202.3, 1520, 203.5, 1560, 204.5, 1600, 205.3,
+  1680, 206.1, 1760, 206.1, 1840, 205.9, 1920, 207.6, 2000, 209.8, 2080, 210.3, 2160, 208.4, 2280, 206.1,
+];
+// Sound in his standard air, 1,119.6 ft/s; and k to a drag coefficient on the frontal area:
+// 2 * 576 / (1e6 pi * 534.22 / 7000).
+const BASHFORTH_SOUND = 1119.612,
+  BASHFORTH_CD = 4.804857e-3;
+
+/**
+ * Round shot (a cast-iron cannon ball, 3 in. across or more): Bashforth's chronograph firings of 3 to 9 in.
+ * spherical shot, Mach 0.64 to 2.04, held at its ends. Below Mach 0.8 it is lower than `SPHERE_DRAG`, which is from
+ * small spheres: a cannon ball flies past the drag crisis. Use `SPHERE_DRAG` for musket balls, shrapnel and fragments.
+ */
+export const ROUND_SHOT: DragLaw = /* @__PURE__ */ dragLaw(
+  'round shot',
+  /* @__PURE__ */ Float64Array.from({ length: BASHFORTH.length / 2 + 1 }, (_, j) =>
+    j === 0 ? 0 : BASHFORTH[2 * j - 2]! / BASHFORTH_SOUND,
+  ),
+  /* @__PURE__ */ Float64Array.from(
+    { length: BASHFORTH.length / 2 + 1 },
+    (_, j) => BASHFORTH[2 * Math.max(j, 1) - 1]! * BASHFORTH_CD,
+  ),
 );

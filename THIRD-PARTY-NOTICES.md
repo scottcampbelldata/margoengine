@@ -977,11 +977,21 @@ quotes the A b′ products of Table 4 and the drop-weight result of Fig. 17 (gra
   0.3 kg TNT-equivalent hemispheres) and the paper's own cubic predictions, as numbers in
   `packages/physics/tests/explosive-blast.test.js`. Data only; no code, no figure.
 
-## US Ordnance Manual table of fire, light 12-pounder gun (Model 1857)
+## US Ordnance Manual (1861) and Roberts' Hand-book of Artillery (1861): the 12-pounder field gun
 
-- **Source:** the table of fire for the light 12-pounder gun, Model 1857, of the US Ordnance Manual (1861), as the US
-  National Park Service reproduces it for Vicksburg National Military Park,
-  https://www.nps.gov/vick/learn/education/mathematics-range-chart.htm.
-- **Licence:** a work of the US Government, in the public domain.
-- **Taken:** the five ranges of solid shot with a 2.5 lb charge at 1 to 5 degrees of elevation (620, 875, 1,200,
-  1,325 and 1,680 yd), as numbers in `packages/physics/tests/ballistics.test.js`. Data only; no text, figure or code.
+- **Source:** *The Ordnance Manual for the Use of the Officers of the United States Army*, 1861 (archive.org
+  `ordnancemanualfo00unit`), ch. XIII and the tables of shot and field carriages; J. Roberts, *The Hand-book of
+  Artillery*, 1861 (archive.org `handbookofartill00robe`), which repeats the tables.
+- **Licence:** public domain (a work of the US Government; published 1861).
+- **Taken:** the 12-pounder field gun's ranges of solid shot with a 2.5 lb charge at 1, 1.5, 2, 3, 4 and 5 degrees
+  (662, 785, 909, 1,269, 1,455 and 1,663 yd); the shot's weight and diameter (12.3 lb, 4.52 in.); the height of the
+  trunnions (about 45 in.); and the pendulum velocities of the 16-calibre field gun with 2 and 3 lb of powder (1,370
+  and 1,635 ft/s), as numbers in `packages/physics/tests/ballistics.test.js`. Data only; no text, figure or code.
+
+## Bashforth's resistance of the air to spherical shot (1890)
+
+- **Source:** F. Bashforth, *A Revised Account of the Experiments Made with the Bashforth Chronograph*, Cambridge
+  University Press, 1890 (archive.org `revisedaccountof00bashuoft`), Table I (p. 157) and the table of p. 75.
+- **Licence:** public domain (published 1890; the author died in 1912).
+- **Taken:** 33 rows of speed and coefficient of resistance for spherical projectiles, 720 to 2,280 ft/s, as the
+  table of `ROUND_SHOT` in `packages/physics/src/ballistics/drag.ts`. Data only; no text, figure or code.

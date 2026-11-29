@@ -21958,16 +21958,20 @@ Written from papers and books; no other engine's or ballistics program's code wa
   NTRS 20110016614, 2011, https://ntrs.nasa.gov/citations/20110016614, Eq. 2: the sphere's drag against Mach number
   (already FIRE-05's, `explosive/drag.ts`), tabulated as `SPHERE_DRAG`.
 - ISO 2533:1975, Standard Atmosphere (`@margoengine/math/atmosphere`): the air's density and temperature by height.
-- D. G. Miller and A. B. Bailey, "Sphere drag at Mach numbers from 0.3 to 2.0 at Reynolds numbers approaching 10^7",
-  J. Fluid Mech. 93(3), 449-464, 1979, https://doi.org/10.1017/S0022112079002597, and J. Capecelatro and J. L. Wagner,
-  "Modeling high-speed gas-particle flows relevant to spacecraft landings: a review and perspectives",
-  arXiv:2109.02523, 2021 (read, for what Miller and Bailey found): large spheres past the critical Reynolds number
-  have a lower subsonic drag than small ones, and Bashforth's chronograph firings of round shot are the best data
-  there. Miller and Bailey's paper was not read (it is behind a paywall), so its curve is not built; this is the
-  open item of `docs/known-bugs.md`, KB-BREAK04-ROUNDSHOT.
-- The US Ordnance Manual's table of fire for the light 12-pounder gun, Model 1857, as the US National Park Service
-  reproduces it (https://www.nps.gov/vick/learn/education/mathematics-range-chart.htm): the measured ranges the flight
-  is checked against (`THIRD-PARTY-NOTICES.md`).
+- F. Bashforth, *A Revised Account of the Experiments Made with the Bashforth Chronograph*, Cambridge University
+  Press, 1890, https://archive.org/details/revisedaccountof00bashuoft: Table I (p. 157), the coefficients of the
+  resistance of the air to spherical projectiles from 840 to 2,280 ft/s, and the experimental mean coefficients from
+  720 to 820 ft/s (p. 75), which he set aside. `ROUND_SHOT` is these, turned into a drag coefficient on the frontal
+  area in his standard air (534.22 grains to the cubic foot). The fall below 880 ft/s is a large sphere's drag
+  crisis (D. G. Miller and A. B. Bailey, "Sphere drag at Mach numbers from 0.3 to 2.0 at Reynolds numbers
+  approaching 10^7", J. Fluid Mech. 93(3), 449-464, 1979, https://doi.org/10.1017/S0022112079002597, known through
+  J. Capecelatro and J. L. Wagner, arXiv:2109.02523, 2021; Miller and Bailey's paper is behind a paywall and was
+  not read).
+- *The Ordnance Manual for the Use of the Officers of the United States Army*, 1861,
+  https://archive.org/details/ordnancemanualfo00unit, ch. XIII, and J. Roberts, *The Hand-book of Artillery*, 1861,
+  https://archive.org/details/handbookofartill00robe: the 12-pounder field gun's table of fire, its shot, its
+  carriage and its ballistic pendulum velocities, the measurements the flight is checked against
+  (`THIRD-PARTY-NOTICES.md`).
 
 The integrator is the classical fourth-order Runge-Kutta step (K18), with a step cut into equal parts where the drag
 would take more than the shot's air speed within it; the landing is found by halving the last step.
