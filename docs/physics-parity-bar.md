@@ -586,7 +586,8 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
      `packages/vfx/test/fixtures/starling-flocks.json`); the high tier, now on StarDisplay's 2015 social forces, holds
      the velocity and speed correlation lengths of Cavagna et al. 2010 (KB-FLOCK-SD2015) and misses polarization
      (0.9995 against 0.982), alpha (1.47 to 1.65 against 1.73 +- 0.07) and D (1.5 to 1.8 times measured) of Cavagna
-     et al. 2010 and 2013, each stated in docs/limits.md beside the 2015 model's own figures. Still open: StarDisplay's roost, the setup its shape was validated in, is not reproducible from
+     et al. 2010 and 2013, each stated in docs/limits.md beside the 2015 model's own figures; the fast tier holds the
+     velocity correlation length and misses the speed one (its speed sits on the `minSpeed` floor). Still open: StarDisplay's roost, the setup its shape was validated in, is not reproducible from
      the published equations (its printed roll law saturates at its own Table 1 forces; the authors' 2015 coordinated
      roll cannot turn the flock back over the roost; docs/limits.md "StarDisplay's roost and its shape check",
      docs/physics-solver-audit.md LIFE-04), so its shape check (thin along gravity, Ballerini 2008 Table 1) is not claimed, nor are r_n against r1 n^(1/3) and the

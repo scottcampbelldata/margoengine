@@ -152,10 +152,10 @@ test('GPUFlock held out: both tiers fly as polarized as the 24 measured starling
 // Diffusion (Cavagna et al. 2013, Table 1, fixture cavagna2013Table1), alpha and polarization are not held here: the
 // model misses them and docs/limits.md states each miss against the data and against the 2015 model's own figures.
 // The nearest-neighbour distance is calibrated by separationRadius, as the 2015 authors calibrate r_sep, not checked.
-test('GPUFlock held out: the high tier against the measured starling correlation lengths (Cavagna 2010)', () => {
+function correlationLengths(fidelity, held) {
   const data = JSON.parse(readFileSync(new URL('./fixtures/starling-flocks.json', import.meta.url), 'utf8'));
   const n = 800;
-  const options = { count: n, seed: 11, fidelity: 'high', bounds: { shape: 'sphere', radius: 5000 } };
+  const options = { count: n, seed: 11, fidelity, bounds: { shape: 'sphere', radius: 5000 } };
   const s = ball(options, n, 0.54);
   for (let k = 0; k < 40 * 60; k++) stepFlockCPU(s, options, 1 / 60);
   const b = s.boids;
@@ -197,11 +197,21 @@ test('GPUFlock held out: the high tier against the measured starling correlation
   const sizes = data.cavagna2010TableS1.flocks.map((f) => f.size);
   const meanL = sizes.reduce((p, q) => p + q, 0) / sizes.length;
   const sdL = Math.sqrt(sizes.reduce((p, q) => p + (q - meanL) ** 2, 0) / (sizes.length - 1));
-  for (const [name, c] of [['velocity', cv], ['speed', cs]]) {
+  for (const [name, c] of [['velocity', cv], ['speed', cs]].filter(([q]) => held.includes(q))) {
     const { slope, pearsonR } = data.cavagna2010Fig2C[name];
     const resid = (slope * sdL * Math.sqrt(1 - pearsonR * pearsonR)) / pearsonR;
     const xi = zero(c);
     assert.ok(Math.abs(xi - slope * L) <= 2 * resid,
-      `${name} correlation length ${xi.toFixed(2)} m in a flock of L ${L.toFixed(1)} m, want ${(slope * L).toFixed(2)} +- ${(2 * resid).toFixed(2)}`);
+      `${fidelity}: ${name} correlation length ${xi.toFixed(2)} m in a flock of L ${L.toFixed(1)} m, want ${(slope * L).toFixed(2)} +- ${(2 * resid).toFixed(2)}`);
   }
+}
+
+test('GPUFlock held out: the high tier against the measured starling correlation lengths (Cavagna 2010)', () => {
+  correlationLengths('high', ['velocity', 'speed']);
+});
+
+// The fast tier (Reynolds's rules, the rivals' model) on the same bar: the velocity correlation length is held; the
+// speed one is not, since separation's braking keeps the speed near the minSpeed floor (docs/limits.md, GPUFlock row).
+test('GPUFlock held out: the fast tier against the measured starling velocity correlation length (Cavagna 2010)', () => {
+  correlationLengths('fast', ['velocity']);
 });
