@@ -7,11 +7,14 @@
 // rides the cloth (each vertex at the closest point of a cloth triangle, with its offset along the interpolated normal,
 // after Mueller and Chentanez 2010's attached wrinkle meshes), so the garment keeps every detail it was modelled with.
 // A coat skirt's target is the pelvis, not Character Creator's even skirt weights, so at bent hips it hangs over the
-// thighs instead of swinging round as a ring (KB-SKIN-SKIRT1).
+// thighs instead of swinging round as a ring (KB-SKIN-SKIRT1). Elsewhere the targets turn about centres of rotation
+// (Le and Hodgins 2016), as `addPerson` draws the person, so the cloth meets the garments that are drawn.
 //
 // `GarmentCloth` is the CPU half (no engine): give it the garments, the bones and each frame's skin matrices. `clothPerson`
 // wears it on a person from `addPerson`: it finds the garments by material name, hides their skinned meshes and draws the
 // cloth in their place with their own materials.
+import { encodeDualQuaternions } from '@margoengine/animation/dqs';
+import { rotationCentres, skinCenterOfRotation } from '@margoengine/animation/cor';
 import type { Engine } from '@margoengine/core';
 import type { Engine as EngineKernel, EnginePlugin } from '@margoengine/core/extension';
 import { GLTFAsset, PBRModel } from '@margoengine/gltf/pbr-model';
@@ -315,33 +318,32 @@ function transformPoint(
   out[at + 2] = m[2]! * x + m[6]! * y + m[10]! * z + m[14]!;
 }
 
-/** Linear blend skinning of rest points (3 a point) with four joints a point into `out`. */
+/**
+ * Skins rest points (3 a point, in the skin's space) with four joints a point into `out` as the engine draws a person
+ * (`@margoengine/animation/cor`, Le and Hodgins 2016): each point turns about its centre of rotation (3 a point; a point's
+ * own place gives the linear blend). `slots` are the skin matrices encoded by `encodeDualQuaternions`.
+ */
 function skinPoints(
   rest: Float64Array,
+  centres: Float64Array,
   joints: Uint32Array,
   weights: Float32Array,
-  skin: ArrayLike<number>,
+  slots: Float32Array,
   out: Float64Array,
 ): void {
   const n = rest.length / 3;
   for (let i = 0; i < n; i++) {
-    const x = rest[3 * i]!,
-      y = rest[3 * i + 1]!,
-      z = rest[3 * i + 2]!;
-    let ox = 0,
-      oy = 0,
-      oz = 0;
-    for (let k = 0; k < 4; k++) {
-      const w = weights[4 * i + k]!;
-      if (w === 0) continue;
-      const m = joints[4 * i + k]! * 16;
-      ox += w * (skin[m]! * x + skin[m + 4]! * y + skin[m + 8]! * z + skin[m + 12]!);
-      oy += w * (skin[m + 1]! * x + skin[m + 5]! * y + skin[m + 9]! * z + skin[m + 13]!);
-      oz += w * (skin[m + 2]! * x + skin[m + 6]! * y + skin[m + 10]! * z + skin[m + 14]!);
-    }
-    out[3 * i] = ox;
-    out[3 * i + 1] = oy;
-    out[3 * i + 2] = oz;
+    const p = skinCenterOfRotation(
+      slots,
+      joints.subarray(4 * i, 4 * i + 4),
+      weights.subarray(4 * i, 4 * i + 4),
+      rest.subarray(3 * i, 3 * i + 3),
+      undefined,
+      centres.subarray(3 * i, 3 * i + 3),
+    ).position;
+    out[3 * i] = p[0]!;
+    out[3 * i + 1] = p[1]!;
+    out[3 * i + 2] = p[2]!;
   }
 }
 
@@ -502,6 +504,9 @@ interface Worn extends WornGarment {
   readonly renderTris: Uint32Array;
   readonly simTris: Uint32Array;
   readonly restSim: Float64Array;
+  /** Each particle's rest place in the skin's space and its centre of rotation there (see `skinPoints`). */
+  readonly restSkin: Float64Array;
+  readonly centres: Float64Array;
   readonly simJoints: Uint32Array;
   readonly simWeights: Float32Array;
   readonly embedTri: Int32Array;
@@ -543,6 +548,8 @@ export class GarmentCloth {
   private readonly legs: Leg[];
   private readonly bindPoints: Float64Array;
   private readonly toModel: Float64Array;
+  private readonly hips: number;
+  private readonly legBones: Uint8Array;
   private disposed = false;
 
   private constructor(
@@ -552,6 +559,8 @@ export class GarmentCloth {
     legs: Leg[],
     bindPoints: Float64Array,
     toModel: Float64Array,
+    hips: number,
+    legBones: Uint8Array,
   ) {
     this.worn = worn;
     this.garments = worn;
@@ -560,6 +569,8 @@ export class GarmentCloth {
     this.colliderRadii = legs.map((l) => l.radius);
     this.bindPoints = bindPoints;
     this.toModel = toModel;
+    this.hips = hips;
+    this.legBones = legBones;
   }
 
   /**
@@ -613,12 +624,14 @@ export class GarmentCloth {
     // Each bone's part: arm, leg or trunk, from the first humanoid bone at or above it.
     const role = new Map<number, string>();
     for (const [name, index] of human) role.set(index, name);
-    const isArm = new Uint8Array(bones.length);
+    const isArm = new Uint8Array(bones.length),
+      isLeg = new Uint8Array(bones.length);
     bones.forEach((_, i) => {
       for (let at = i, guard = 0; at >= 0 && guard < 512; at = bones[at]!.parent, guard++) {
         const r = role.get(at);
         if (r === undefined) continue;
         isArm[i] = /Shoulder|Arm|Hand|Thumb|Index|Middle|Ring|Little/.test(r) ? 1 : 0;
+        isLeg[i] = /Leg|Foot|Toes/.test(r) ? 1 : 0;
         break;
       }
     });
@@ -659,6 +672,14 @@ export class GarmentCloth {
       const { seeds, label, triangles } = sample(points, weldedTris, spacing),
         count = seeds.length,
         restSim = new Float64Array(3 * count),
+        restSkin = new Float64Array(3 * count),
+        centres = new Float64Array(3 * count),
+        // The engine draws a person turning each vertex about its centre of rotation, the centres taken from the whole
+        // mesh at rest; the cloth's targets follow the same skin, so a layer met as the trousers stands where the
+        // trousers are drawn (KB-CLOTH-TROUSERSHOW1: a linear blend sat centimetres inside them at a swung thigh).
+        rotation = rotationCentres([
+          { positions: g.positions, triangles: g.indices, joints: g.joints, weights: g.weights, influences: 4 },
+        ])[0]!,
         simJoints = new Uint32Array(4 * count),
         simWeights = new Float32Array(4 * count),
         maxDistance = new Float32Array(count),
@@ -668,6 +689,7 @@ export class GarmentCloth {
           src = firstOf[w]!;
         restSim.set(points.subarray(3 * w, 3 * w + 3), 3 * s);
         let arm = 0,
+          leg = false,
           total = 0;
         for (let k = 0; k < 4; k++) {
           const wt = Math.max(0, g.weights[4 * src + k]!);
@@ -675,14 +697,28 @@ export class GarmentCloth {
           simWeights[4 * s + k] = wt;
           total += wt;
           if (isArm[g.joints[4 * src + k]!]) arm += wt;
+          if (wt > 0 && isLeg[g.joints[4 * src + k]!]) leg = true;
         }
         if (total > TINY) for (let k = 0; k < 4; k++) simWeights[4 * s + k] = simWeights[4 * s + k]! / total;
+        else {
+          // A vertex with no weight rides the hips (a skin would leave it at the origin).
+          simJoints.set([hips, hips, hips, hips], 4 * s);
+          simWeights.set([1, 0, 0, 0], 4 * s);
+        }
+        for (let a = 0; a < 3; a++) restSkin[3 * s + a] = g.positions[3 * src + a]!;
+        // Its centre, or its own place (the linear blend) where it has none or where its weights are blended below.
+        for (let a = 0; a < 3; a++)
+          centres[3 * s + a] =
+            rotation[4 * src + 3] === 1 && total > TINY ? rotation[4 * src + a]! : restSkin[3 * s + a]!;
         arm = total > TINY ? arm / total : 0;
         const y = points[3 * w + 1]!,
           drop = hipY - y,
           skirt = fit === 'skirt' ? 1 - smoothstep(0.3, 0.7, arm) : 0,
           free = skirt * smoothstep(0, 0.1, drop),
           pelvis = skirt * smoothstep(0.05, 0.35, drop);
+        // A skirt's target on the legs only guides a skirt that hangs from the pelvis (KB-SKIN-SKIRT1): it keeps the
+        // linear blend (a centre at its own place); turned about centres the thighs swing it round with them.
+        if (skirt > 0 && leg) centres.set(restSkin.subarray(3 * s, 3 * s + 3), 3 * s);
         // A skirt's target hangs from the pelvis toward its hem: Character Creator's even weights across both thighs swing
         // the whole hem round as a ring at bent hips (KB-SKIN-SKIRT1). Near its top it keeps the garment's own weights,
         // which follow the thighs, so a stride's thigh meets the cloth where the cloth already is; the cloth and the leg
@@ -827,6 +863,8 @@ export class GarmentCloth {
         renderTris: weldedTris,
         simTris: triangles,
         restSim,
+        restSkin,
+        centres,
         simJoints,
         simWeights,
         embedTri,
@@ -841,6 +879,7 @@ export class GarmentCloth {
         weldedNormals: new Float32Array(3 * wn),
       });
     }
+    // Capsules on the thighs and shins, sized by the points under the outer layers.
     if (options.under) {
       const given = options.under,
         point = [0, 0, 0];
@@ -911,7 +950,7 @@ export class GarmentCloth {
         legs.push({ from: a, to: b, radius, start, body });
       });
     }
-    return new GarmentCloth(physics, soft, worn, legs, bindPoints, toModel);
+    return new GarmentCloth(physics, soft, worn, legs, bindPoints, toModel, hips, isLeg);
   }
 
   private check(): void {
@@ -935,8 +974,9 @@ export class GarmentCloth {
     const fromModel = invert4(this.toModel),
       skinModel = new Float64Array(skin.length);
     for (let b = 0; b < bones; b++) mul4(skin, 16 * b, fromModel, skinModel, 16 * b);
+    const slots = encodeDualQuaternions(Float32Array.from(skin));
     for (const w of this.worn) {
-      skinPoints(w.restSim, w.simJoints, w.simWeights, skinModel, w.target);
+      skinPoints(w.restSkin, w.centres, w.simJoints, w.simWeights, slots, w.target);
       vertexNormals(w.target, w.simTris, w.targetNormals);
       // A layer that only rides its skin stands for the garment drawn by its skin, whose folds stand out of the cloth's
       // chords and whose skinning (centres of rotation) is not this linear blend: it is met a centimetre further out.
@@ -983,13 +1023,43 @@ export class GarmentCloth {
     this.check();
     if (!(seconds >= 0 && seconds <= 30))
       throw new RangeError('GarmentCloth.settle seconds must be from 0 to 30; pass about 1');
-    this.pose(skin, { teleport: true });
-    const steps = Math.ceil(seconds / this.physics.fixedTimestep);
+    const bones = this.bindPoints.length / 3;
+    if (skin.length !== 16 * bones)
+      throw new RangeError(`GarmentCloth.settle needs 16 numbers a bone (${16 * bones}); got ${skin.length}`);
+    // The legs start as modelled, in the bind pose carried along by the hips, and walk into the pose over the first half
+    // of the settle, so the cloth goes round a raised thigh instead of starting inside it: self contact keeps the cloth
+    // on the side it starts on, and a coat jumped straight into a stride stayed caught behind the trousers it should
+    // hang over (KB-CLOTH-TROUSERSHOW1). The rest of the body starts in the pose: arms swept down from the bind pose
+    // through a free skirt crumple it.
+    const rest = Array.from(skin).slice(16 * this.hips, 16 * this.hips + 16),
+      now = new Float64Array(skin.length),
+      steps = Math.ceil(seconds / this.physics.fixedTimestep),
+      walk = Math.ceil(steps / 2),
+      fromModel = invert4(this.toModel),
+      pivot = [0, 0, 0],
+      at = (t: number): Float64Array => {
+        for (let b = 0; b < bones; b++) {
+          if (!this.legBones[b]) {
+            for (let k = 0; k < 16; k++) now[16 * b + k] = skin[16 * b + k]!;
+            continue;
+          }
+          transformPoint(
+            fromModel,
+            this.bindPoints[3 * b]!,
+            this.bindPoints[3 * b + 1]!,
+            this.bindPoints[3 * b + 2]!,
+            pivot,
+          );
+          blendRigid(rest, skin, 16 * b, t, pivot, now, 16 * b);
+        }
+        return now;
+      };
+    this.pose(steps ? at(0) : skin, { teleport: true });
     // Damped, not played: each step keeps 0.8 of its speed, so the cloth comes to where it hangs at rest in about a second
     // without swinging about it (a swing a settle leaves shows as a drop on the first frames; held still at every step a
     // flared skirt only creeps toward hanging, g dt^2 a step).
     for (let i = 0; i < steps; i++) {
-      this.pose(skin);
+      this.pose(i < walk ? at(smoothstep(0, 1, (i + 1) / walk)) : skin);
       this.physics.step();
       for (const w of this.worn)
         for (let k = 0; k < w.particles; k++) {
@@ -1083,6 +1153,93 @@ export class GarmentCloth {
   [(Symbol.dispose ?? Symbol()) as symbol](): void {
     this.dispose();
   }
+}
+
+/**
+ * out[at..] = the rigid motion (with uniform scale) a fraction `t` of the way from `a` (16 numbers) to b[bo..], turning
+ * about `pivot` (a bone's joint): the rotation by the shorter arc, the scale and the pivot's place in a line, so a limb
+ * swings about its joint rather than about the origin. Reads only the rotation, uniform scale and shift of each.
+ */
+function blendRigid(
+  a: ArrayLike<number>,
+  b: ArrayLike<number>,
+  bo: number,
+  t: number,
+  pivot: ArrayLike<number>,
+  out: Float64Array,
+  at: number,
+): void {
+  const parts = (m: ArrayLike<number>, o: number): [number, number[]] => {
+    const s = Math.cbrt(
+      m[o]! * (m[o + 5]! * m[o + 10]! - m[o + 9]! * m[o + 6]!) -
+        m[o + 4]! * (m[o + 1]! * m[o + 10]! - m[o + 9]! * m[o + 2]!) +
+        m[o + 8]! * (m[o + 1]! * m[o + 6]! - m[o + 5]! * m[o + 2]!),
+    );
+    // Shepperd's method on the rotation (the 3x3 over its scale), column-major r[col][row] = m[4 col + row].
+    const r = (c: number, w: number): number => m[o + 4 * c + w]! / s,
+      tr = r(0, 0) + r(1, 1) + r(2, 2);
+    let q: number[];
+    if (tr > 0) {
+      const k = 0.5 / Math.sqrt(tr + 1);
+      q = [(r(1, 2) - r(2, 1)) * k, (r(2, 0) - r(0, 2)) * k, (r(0, 1) - r(1, 0)) * k, 0.25 / k];
+    } else if (r(0, 0) > r(1, 1) && r(0, 0) > r(2, 2)) {
+      const k = 2 * Math.sqrt(1 + r(0, 0) - r(1, 1) - r(2, 2));
+      q = [0.25 * k, (r(1, 0) + r(0, 1)) / k, (r(2, 0) + r(0, 2)) / k, (r(1, 2) - r(2, 1)) / k];
+    } else if (r(1, 1) > r(2, 2)) {
+      const k = 2 * Math.sqrt(1 + r(1, 1) - r(0, 0) - r(2, 2));
+      q = [(r(1, 0) + r(0, 1)) / k, 0.25 * k, (r(2, 1) + r(1, 2)) / k, (r(2, 0) - r(0, 2)) / k];
+    } else {
+      const k = 2 * Math.sqrt(1 + r(2, 2) - r(0, 0) - r(1, 1));
+      q = [(r(2, 0) + r(0, 2)) / k, (r(2, 1) + r(1, 2)) / k, 0.25 * k, (r(0, 1) - r(1, 0)) / k];
+    }
+    return [s, q];
+  };
+  const [sa, qa] = parts(a, 0),
+    [sb, qb] = parts(b, bo),
+    sign = qa[0]! * qb[0]! + qa[1]! * qb[1]! + qa[2]! * qb[2]! + qa[3]! * qb[3]! < 0 ? -1 : 1;
+  // Normalised linear blend of the quaternions: the settle needs a path round, not constant speed along it.
+  const q = qa.map((v, i) => (1 - t) * v + t * sign * qb[i]!),
+    l = Math.hypot(...q),
+    [x, y, z, w] = q.map((v) => v / l) as [number, number, number, number],
+    s = (1 - t) * sa + t * sb,
+    m = [
+      (1 - 2 * (y * y + z * z)) * s,
+      2 * (x * y + z * w) * s,
+      2 * (x * z - y * w) * s,
+      2 * (x * y - z * w) * s,
+      (1 - 2 * (x * x + z * z)) * s,
+      2 * (y * z + x * w) * s,
+      2 * (x * z + y * w) * s,
+      2 * (y * z - x * w) * s,
+      (1 - 2 * (x * x + y * y)) * s,
+    ],
+    [cx, cy, cz] = [pivot[0]!, pivot[1]!, pivot[2]!],
+    place = (n: ArrayLike<number>, o: number, k: number): number =>
+      n[o + k]! * cx + n[o + 4 + k]! * cy + n[o + 8 + k]! * cz + n[o + 12 + k]!,
+    shift = [0, 1, 2].map(
+      (k) => (1 - t) * place(a, 0, k) + t * place(b, bo, k) - (m[k]! * cx + m[3 + k]! * cy + m[6 + k]! * cz),
+    );
+  out.set(
+    [
+      (1 - 2 * (y * y + z * z)) * s,
+      2 * (x * y + z * w) * s,
+      2 * (x * z - y * w) * s,
+      0,
+      2 * (x * y - z * w) * s,
+      (1 - 2 * (x * x + z * z)) * s,
+      2 * (y * z + x * w) * s,
+      0,
+      2 * (x * z + y * w) * s,
+      2 * (y * z - x * w) * s,
+      (1 - 2 * (x * x + y * y)) * s,
+      0,
+      shift[0]!,
+      shift[1]!,
+      shift[2]!,
+      1,
+    ],
+    at,
+  );
 }
 
 /** out[at..] = a[ao..] * b, column-major 4x4. */

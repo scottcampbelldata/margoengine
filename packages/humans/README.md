@@ -500,7 +500,10 @@ held where it is worn (shoulders, collar, chest, sleeves and waist ride their sk
 skirt hangs free from the pelvis with a reach that grows toward the hem, it lies on the trousers under it (they ride
 their skin as a moving surface the coat meets, 1.4 cm out, and keep their own skinned drawing), its folds and panels
 keep 4 mm apart (self contact with wool's friction, 0.5), and it starts hanging at rest, damped still over a second before the first frame, so nothing drops when
-the shot begins. The full mesh rides a coarse cloth sampled 3.5 cm apart along it (its geodesic Voronoi regions, so a
+the shot begins. Where they ride their skin, the cloth and the trousers under it are skinned as `addPerson` draws them,
+each point turning about its centre of rotation (`@margoengine/animation/cor`), so the coat lies on the trousers that
+are drawn; the settle starts from the garments as modelled and walks them into the first pose, so a coat settled into a
+stride goes round the forward thigh instead of starting inside it (KB-CLOTH-TROUSERSHOW1). The full mesh rides a coarse cloth sampled 3.5 cm apart along it (its geodesic Voronoi regions, so a
 lapel never merges with the chest under it), at the closest point of a cloth triangle and its offset along the
 interpolated normal, so the garment keeps every vertex and texture it was made with. The skirt's skin target is the
 pelvis, not Character Creator's even skirt weights, so at bent hips the back of a coat hangs behind instead of

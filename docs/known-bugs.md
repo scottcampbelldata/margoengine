@@ -80,21 +80,24 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   `packages/physics/tests/ship-waves.test.js`, "KB-SEA04-FINE1": 35 mm cells at Froude 0.316 on a smaller patch are
   refused with a named spacing between 35 and 50 mm (before, the passes ran on to the generic divergence).
 ### Fixed 2026-11-29: standing ragdoll figures crept with no push; Barbarian's feet slid 0.040 m in 5 s (KB-RAGDOLL-STANDCREEP1, ragdoll, physics)
-### Open 2026-11-29: on the old man's walk his trousers show through the cloth coat over the swinging thigh (KB-CLOTH-TROUSERSHOW1, humans cloth)
+### Open 2026-11-29: on the old man's walk small patches of his trousers still show through the cloth coat at the hips (KB-CLOTH-TROUSERSHOW1, humans cloth)
 
-- **Repro:** `node packages/humans/test/cloth-walk.browser.mjs --model=civ_old_man.glb --shots=walk@0.5:q34,walk@1.2:side`
-  (the Fauld cast's Character Creator old man, laptop, 2026-11-29): over the forward thigh at 0.5 s, and over the back
-  of the rear thigh at 1.2 s, patches of the dark blue trousers are drawn in front of the coat. The coat itself holds
-  together, hangs and swings (no blow-up through 1.2 s); on the code-built body no coat particle comes inside the
-  trousers through a stride (`packages/humans/test/cloth.test.js`).
-- **Cause, as far as measured:** the coat meets the trousers as a `skin` layer sampled 3.5 cm apart and skinned by
-  linear blend, 1.4 cm out, while the trousers are drawn whole (167,486 vertices) by `addPerson`'s skinning about
-  centres of rotation, which keeps the thigh's volume where linear blend loses it; the drawn trousers stand outside
-  the layer the coat lies on. The coat's own targets (its shoulders, chest and sleeves, which ride their skin) are
-  linear blend too, against the body's centres of rotation.
-- **Fix to build:** skin the cloth's targets and the `skin` layer by centres of rotation (`rotationCentres` and
-  `skinCenterOfRotation` of `@margoengine/animation/cor`, the centres taken from the full garment mesh at each seed),
-  so the cloth meets what is drawn.
+- **Repro:** `node packages/humans/test/cloth-walk.browser.mjs --model=civ_old_man.glb --shots=walk@0.5:q34,walk@0.85:back,walk@1.2:side`
+  (the Fauld cast's Character Creator old man, laptop): at 0.5 s from the three-quarter view the coat is clean; at 0.85 s
+  from behind a few blue flecks show at both hips, and at 1.2 s from the side a hand-sized patch shows at the back of
+  the hip over the rear thigh.
+- **Fixed 2026-11-29 (the large patches over the swinging thigh):** two causes. The cloth's targets and the trousers'
+  `skin` layer were skinned by linear blend while `addPerson` draws by centres of rotation, so the layer the coat lay
+  on stood inside the drawn trousers; they now turn about the same centres (`skinPoints` of `cloth.ts`,
+  `@margoengine/animation/cor`). And `settle` jumped the cloth straight into the first pose: a stride's forward thigh
+  started inside the coat, and self contact, which keeps cloth on the side it starts on, held it there; the legs now
+  walk in from the bind pose over the first half of the settle. Tests: `the cloth skin targets are where the engine
+  draws the garment ...` and `settled straight into a stride, the coat starts outside the thighs ...` in
+  `packages/humans/test/cloth.test.js`.
+- **Cause of what is left, as far as measured:** the patches sit where coat particles stand beyond their max distance
+  from the skin (the walk log: particle 473 at 265 mm against a 177 mm limit through 0.5 to 0.8 s, particle 353 at
+  248 mm against 40 mm with a 121 m/s spike at 0.13 s), so a hard limit of the soft kernel's skin constraint is lost
+  in a fight with contacts near the hip joint; under study with the particle spikes.
 
 ### Open 2026-11-29: a hanging cloth of rigid edges steps 27 times slower than a falling one (KB-SOFT-PINSLOW1, physics soft)
 
