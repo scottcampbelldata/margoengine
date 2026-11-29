@@ -135,6 +135,36 @@ schedule (bodies in particle order, cut into runs of about as many cells) is Mar
 one module over a shared memory, each with its own stack, as the WebAssembly threads proposal defines them
 (<https://webassembly.github.io/threads/core/>). No code was read.
 
+### Gas inside a shell of cells (P8, SOFT-04 and SOFT-06, point 2, 2026-11-29)
+
+`setGasPressure` on a vertex-block body of cells (`vb_on` 3, `cell_gas` and `prepare_cell_gas` in
+`packages/physics/soft-kernel/src/vertex_block.rs`; `cellCavities` in `packages/physics/src/soft-volume.ts`). Three ways
+to put a uniform-pressure gas into a solid's cavity were compared. The control-volume model of airbag codes (J. T. Wang
+and D. J. Nefske, "A New CAL3D Airbag Inflation Model", SAE Technical Paper 880654, 1988,
+<https://doi.org/10.4271/880654>) and the pressure soft body of Matyka and Ollila (2003, cited above) apply the
+pressure as a force on the wall each step: explicit, and stiff for a small cavity. A position-based volume constraint
+projected after the sweep (Matthias Mueller, Bruno Heidelberger, Marcus Hennix and John Ratcliff, "Position based
+dynamics", Journal of Visual Communication and Image Representation 18(2), 2007,
+<https://doi.org/10.1016/j.jvcir.2007.01.005>) is undone by the next sweep, whose blocks do not know of it. Margo takes
+the third: the gas's isothermal energy -nRT ln V + p_out V joins each wall particle's block in Vertex Block Descent
+(Anka He Chen, Ziheng Liu, Yin Yang and Cem Yuksel, ACM TOG 43(4), 2024, <https://doi.org/10.1145/3658179>), as the
+membrane's gas does above. V is the signed volume the cavity's wall closes, the divergence theorem's sum over its
+triangles (Cha Zhang and Tsuhan Chen, "Efficient feature extraction for 2D/3D objects in mesh representation", ICIP
+2001, <https://doi.org/10.1109/ICIP.2001.958278>); it is linear in one particle's place, its gradient a third of the
+area vectors at the particle, so the block's gradient (p_out - nRT / V) dV/dx and Hessian nRT / V^2 dV/dx dV/dx^T are
+exact, the volume is carried in f64 through the sweep and re-measured each pass, and the step is cut back until the
+block's energy falls. The cavity is found from the cells: the faces one cell alone has, grouped by shared corners
+(union-find, Robert Endre Tarjan, "Efficiency of a good but not linear set union algorithm", Journal of the ACM 22(2),
+1975, <https://doi.org/10.1145/321879.321884>), the outer skin being the group that faces out of the cells around all
+of them. The cells' rest shape is their shape in the air, so the gas loads the wall by its gauge pressure and no
+ambient load is put on the skin. The test (`packages/physics/tests/soft-cells-gas.test.js`) holds a hollow sphere to
+Lame's thick-walled sphere (G. Lame, *Lecons sur la theorie mathematique de l'elasticite des corps solides*, Bachelier,
+Paris, 1852; S. P. Timoshenko and J. N. Goodier, *Theory of Elasticity*, 3rd ed., McGraw-Hill, 1970, the hollow sphere
+under uniform pressure), its pressure set by the gas's own expansion. Its bound is the convergence of linear tetrahedra:
+displacement elements are too stiff and their error falls at least in proportion to their size (P. G. Ciarlet, *The
+Finite Element Method for Elliptic Problems*, North-Holland, 1978), so halving the size halves the error at least, with
+the same sign. No code was read.
+
 ### Directing soft volumes: cues and target shapes (P8, point 7, 2026-11-28)
 
 `SoftBody.cue` and `setTargetShape` (`packages/physics/src/soft-direct.ts`) are Margo's own scheduling over the existing

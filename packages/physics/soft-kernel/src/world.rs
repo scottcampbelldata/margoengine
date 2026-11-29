@@ -706,6 +706,7 @@ impl World {
             self.prepare_bend_blocks();
         }
         let membrane = self.prepare_membranes(h);
+        self.prepare_cell_gas(membrane);
         self.pre_flags = if vertex_block { PRE_VERTEX_BLOCK } else { 0 }
             | if cloth_block { PRE_CLOTH_BLOCK } else { 0 }
             | if membrane { PRE_MEMBRANE } else { 0 };
@@ -736,6 +737,7 @@ impl World {
         self.solve_shape(h);
         self.solve_fem(h);
         self.hold_constraint_cells(h);
+        self.measure_cell_gas();
     }
 
     /// A pass, after the vertex-block sweep.

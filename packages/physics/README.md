@@ -2295,6 +2295,36 @@ console.log(shell.gasState());
 Keep the shell watertight and outward-wound. The model treats the chamber as one region of uniform pressure at
 constant temperature. Each independently filled region is a separate soft body.
 
+### Gas in a shell of cells
+
+The same fill works in a body of tetrahedral cells that close around a hollow: a ball with a thick rubber wall, a
+tyre's carcass, an inflated cushion. `setGasPressure` on a vertex-block body of cells finds the one cavity the cells
+close around (the cells' outer faces that do not belong to the body's outer skin) and fills it; the gas's isothermal
+energy, -nRT ln V + p_out V, joins each wall particle's block in the cells' own sweep, so the wall and the gas settle
+together. The cells' rest shape is their shape in the air, so the gas loads the wall by its gauge pressure. A hollow
+sphere of cells meets Lame's thick-walled sphere, the error falling with the mesh (5% too stiff at 3,840 cells).
+`gasState()`, a refill with `setGasPressure` and vents work as on a triangle shell. It needs `setSolver('vertex-block')`
+without fibres or orthotropy, one cavity a body, and a wall that stays whole: no tearing, plastic flow, cracks, cuts,
+skin or membrane (each is refused with the fix).
+
+<!-- example:node -->
+```js
+import { Physics } from '@margoengine/physics';
+import { CellMaterial, SoftBodies, SoftBodyDesc } from '@margoengine/physics/soft';
+
+await Physics.load();
+const physics = new Physics(null, { fixedTimestep: 1 / 60, gravity: [0, 0, 0] });
+const soft = await SoftBodies.attach(physics);
+const rubber = Object.assign(new CellMaterial(), { youngsModulus: 2e5 });
+// A 0.3 m block of rubber cells around a 0.1 m hollow, the hollow filled to 0.3 bar over the air.
+const solid = (x, y, z) => Math.max(Math.abs(x - 0.15), Math.abs(y - 0.15), Math.abs(z - 0.15)) > 0.06;
+const block = soft.create(
+  SoftBodyDesc.solid([0, 0, 0], 0.1, [3, 3, 3], solid, rubber).setSolver('vertex-block').setGasPressure({ pressure: 131_325 }),
+);
+for (let i = 0; i < 60; i++) physics.step();
+console.log(block.gasState()); // the hollow grows by about 7% and its pressure falls to about 122.5 kPa
+```
+
 ### Soft volumes from any mesh (`SoftBodyDesc.volume`)
 
 A soft ball, a jelly or a balloon straight from a mesh. It squashes and bounces on the ground, trades momentum with rigid bodies both ways, keeps its

@@ -22,6 +22,7 @@ import {
   boundaryTriangles,
   boundsOf,
   closedSurface,
+  cellCavities,
   membraneRest,
   meshVolume,
   MIN_TET_DETERMINANT,
@@ -1370,6 +1371,50 @@ const VOLUME_HELP = ' See https://margoengine.com/errors#soft-volumes';
 const volumeError = (message: string): MargoError => new MargoError('unsupported', message + VOLUME_HELP);
 
 const GAS_VOLUME_MODE = 2;
+/** Gas in the cavity of a body of vertex-block cells, solved in the cells' own sweep (soft-kernel/src/vertex_block.rs). */
+const CELL_GAS_MODE = 3;
+
+/** The triangles of `list` that are not on the wall `wall`. */
+function offWall(list: readonly number[], wall: readonly number[]): number[] {
+  const key = (l: ArrayLike<number>, t: number): string => [l[t]!, l[t + 1]!, l[t + 2]!].sort((a, b) => a - b).join();
+  const on = new Set<string>(),
+    kept: number[] = [];
+  for (let t = 0; t < wall.length; t += 3) on.add(key(wall, t));
+  for (let t = 0; t < list.length; t += 3) if (!on.has(key(list, t))) kept.push(list[t]!, list[t + 1]!, list[t + 2]!);
+  return kept;
+}
+
+/**
+ * The wall of the one cavity a body of cells holds its gas in (`cellCavities`), checked: the gas is part of the
+ * vertex-block sweep, and a wall that could open would let it out.
+ */
+function cellChamber(desc: SoftBodyDesc, mode: SoftSolver): number[] {
+  if (mode !== 'vertex-block' || desc.orthotropy || desc.fiber)
+    throw softError(
+      "Gas inside a body of cells is solved with its cells' isotropic vertex blocks. Use setSolver('vertex-block') without a fibre or orthotropic stiffness, or a hollow triangle shell (SoftBodyDesc.volume).",
+    );
+  if (
+    [desc.cellMaterial, ...(desc.cellMaterials ?? [])].some((m) => m.tearStrain !== 0 || m.yieldStrain !== 0) ||
+    desc.crackBand ||
+    desc.tensileSeam ||
+    desc.tensileNucleation !== null ||
+    desc.coplanarToughness ||
+    desc.orthotropicStrength ||
+    desc.skin ||
+    desc.membrane > 0
+  )
+    throw softError(
+      'Gas inside a body of cells needs a wall that stays whole: clear tearing, plastic flow, cracks, the skin and the membrane, or use a hollow triangle shell (SoftBodyDesc.volume), which vents and bursts.',
+    );
+  const walls = cellCavities(desc.positions, desc.cells);
+  if (walls.length !== 1)
+    throw softError(
+      walls.length
+        ? `Gas inside a body of cells fills one cavity; these cells close around ${walls.length}. Make each chamber its own body.`
+        : "Gas inside a body of cells needs a cavity: cells that close around an empty space, as a ball's wall does. Hollow the cells, or drop the gas.",
+    );
+  return walls[0]!;
+}
 const STANDARD_ATMOSPHERE = 101325;
 
 function checkedGas({ pressure, volume, ambientPressure = STANDARD_ATMOSPHERE }: SoftGasPressure): SoftGasPressure {
@@ -2112,7 +2157,11 @@ export class SoftBodyDesc {
     return this;
   }
 
-  /** Fills a watertight, outward-wound triangle shell with ideal gas and replaces the volume target with pressure. */
+  /**
+   * Fills a watertight, outward-wound triangle shell with ideal gas and replaces the volume target with pressure. On a
+   * body of cells (`'vertex-block'` solver) it fills the one cavity the cells close around, solved in the cells' sweep;
+   * the cells' wall must stay whole (no tearing, plastic flow, cracks, cuts, skin or membrane).
+   */
   setGasPressure(options: SoftGasPressure): this {
     this.gas = checkedGas(options);
     this.volumeFactor = null;
@@ -2870,6 +2919,8 @@ export class SoftBody {
   /** @internal The sides a face-cutting tear ran along that are still joined at both ends (slits a later cut opens). */
   crackSides = new Set<string>();
   /** @internal */ triangleList = new Uint32Array(0);
+  /** @internal The wall of the cavity a body of cells holds its gas in, wound to face out of the gas, or null. */
+  chamber: Uint32Array | null = null;
   /** @internal The fixed body that holds this body's surface collider, once it has one. */
   surface: PhysicsBody | null = null;
   /** @internal The settings its surface collider was made with, to make it again on a snapshot's restore. */
@@ -3362,8 +3413,10 @@ export class SoftBody {
     this.check();
     if (!this.volumeOn)
       throw softError('This body has no closed volume. Create it with SoftBodyDesc.setGasPressure or setVolumeFactor.');
-    if (this.cellRange.count)
-      throw softError('Gas needs a hollow shell. Create a closed triangle mesh without tetrahedral cells.');
+    if (this.cellRange.count && !this.chamber)
+      throw softError(
+        'This body of cells was made without gas. Give its descriptor a fill with SoftBodyDesc.setGasPressure.',
+      );
     const gas = checkedGas(options);
     this.owner.setGas(this, gasProduct(gas, this.owner.surfaceVolume(this)), gas.ambientPressure!);
     return this.wake();
@@ -3836,6 +3889,7 @@ export class SoftBody {
   /** Tears one cell away now. */
   tearCell(cell: number): this {
     this.checkCell(cell);
+    this.owner.checkWhole(this);
     const { flags } = this.owner.cellColumns(),
       row = this.cellRange.first + cell;
     if ((flags![row]! & TORN_CELL) === 0) {
@@ -4523,14 +4577,16 @@ export class SoftBodies implements PhysicsAttachment {
       throw softError('Self contacts need triangles; build the body with trimesh, cloth or clothTube.');
     if (particles === 0) throw softError('A soft body has at least one particle.');
     // A body that holds its volume needs a closed surface whose triangles face outward.
+    // Gas in a body of cells fills the cavity the cells close around, whatever triangles the body was given.
+    const chamber = desc.gas && desc.cells.length ? cellChamber(desc, mode) : null,
+      // What is left of the body's triangles is its outer skin: what is drawn, wetted and blown on.
+      skin = chamber ? offWall(desc.triangles, chamber) : desc.triangles;
     const hasVolume = desc.volumeFactor !== null || desc.gas !== null,
-      restVolume = hasVolume ? meshVolume(desc.positions, desc.triangles) : 0;
-    if (hasVolume && (!(restVolume > 0) || !closedSurface(desc.triangles)))
+      restVolume = hasVolume ? meshVolume(desc.positions, chamber ?? desc.triangles) : 0;
+    if (hasVolume && (!(restVolume > 0) || !closedSurface(skin)))
       throw softError('A body that holds its volume needs a closed surface whose triangles face outward.');
     const gas = desc.gas ? checkedGas(desc.gas) : null,
       gasLoad = gas ? gasProduct(gas, restVolume) : 0;
-    if (gas && desc.cells.length)
-      throw softError('Gas needs a hollow shell. Create a closed triangle mesh without tetrahedral cells.');
     const structural = desc.edgePairs.length / 2,
       edges = structural + desc.bendPairs.length / 2,
       firstParticle = this.particleCount,
@@ -4653,7 +4709,8 @@ export class SoftBodies implements PhysicsAttachment {
       desc.cellMaterial.clone(),
     );
     body.cellMaterials = desc.cellMaterials;
-    body.triangleList = Uint32Array.from(desc.triangles);
+    body.triangleList = Uint32Array.from(skin);
+    body.chamber = chamber && Uint32Array.from(chamber);
     body.edgeKinds = Uint8Array.from(desc.edgeKinds);
     body.edgeShear = Float32Array.from(desc.edgeShear);
     body.airDrag = desc.airDrag;
@@ -4830,7 +4887,7 @@ export class SoftBodies implements PhysicsAttachment {
   /** @internal Stores the fill entirely in native snapshot columns. */
   setGas(body: SoftBody, gas: number, ambientPressure: number): void {
     const c = this.columns();
-    c.vb_on[body.handle] = GAS_VOLUME_MODE;
+    c.vb_on[body.handle] = body.chamber ? CELL_GAS_MODE : GAS_VOLUME_MODE;
     c.vb_target[body.handle] = gas;
     c.vb_ambient[body.handle] = ambientPressure;
   }
@@ -4839,7 +4896,7 @@ export class SoftBodies implements PhysicsAttachment {
   gasState(body: SoftBody): SoftGasState | null {
     const c = this.columns(),
       row = body.handle;
-    if (c.vb_on[row] !== GAS_VOLUME_MODE) return null;
+    if (c.vb_on[row] !== GAS_VOLUME_MODE && c.vb_on[row] !== CELL_GAS_MODE) return null;
     const volume = this.surfaceVolume(body);
     if (!(volume > 0 && Number.isFinite(volume)))
       throw new MargoError(
@@ -4853,7 +4910,7 @@ export class SoftBodies implements PhysicsAttachment {
   private syncVolume(): void {
     const on = this.bodies.filter((b) => b.volumeOn);
     let triangles = 0;
-    for (const b of on) triangles += b.triangleList.length / 3;
+    for (const b of on) triangles += (b.chamber ?? b.triangleList).length / 3;
     // A relaxing membrane's stresses live in the kernel's triangle rows, which are laid anew here: they are carried over.
     const carried = new Map<SoftBody, Float32Array[]>();
     for (const b of on)
@@ -4871,7 +4928,7 @@ export class SoftBodies implements PhysicsAttachment {
     let at = 0;
     for (const b of on) {
       c.vb_first[b.handle] = at / 3;
-      c.vb_count[b.handle] = b.triangleList.length / 3;
+      c.vb_count[b.handle] = (b.chamber ?? b.triangleList).length / 3;
       if (b.membrane > 0 && b.membraneRest.length !== (b.triangleList.length / 3) * 5)
         throw new MargoError(
           'state',
@@ -4897,7 +4954,7 @@ export class SoftBodies implements PhysicsAttachment {
         c.mt_d[first + t] = b.membraneRest[t * 5 + 3]!;
         c.mt_area[first + t] = b.membraneRest[t * 5 + 4]!;
       }
-      for (const v of b.triangleList) c.vtri[at++] = b.firstParticle + v;
+      for (const v of b.chamber ?? b.triangleList) c.vtri[at++] = b.firstParticle + v;
     }
   }
 
@@ -7629,6 +7686,7 @@ export class SoftBodies implements PhysicsAttachment {
    */
   cut(body: SoftBody, blade: readonly [Vec3, Vec3, Vec3]): SoftTearEvent {
     if (body.removed) throw new MargoError('state', 'Soft body was removed; create a new one with SoftBodies.create.');
+    this.checkWhole(body);
     for (const point of blade) checkVec(point, 'Blade point');
     const f = this.cellColumns(),
       c = this.columns(),
@@ -7794,9 +7852,18 @@ export class SoftBodies implements PhysicsAttachment {
     }
   }
 
+  /** @internal A body of cells that holds gas keeps its wall whole. */
+  checkWhole(body: SoftBody): void {
+    if (body.chamber)
+      throw softError(
+        'A body of cells that holds gas cannot be cut or torn: its wall must stay whole. Use a hollow triangle shell (SoftBodyDesc.volume), which vents and bursts.',
+      );
+  }
+
   private checkSolidCut(body: SoftBody): void {
     if (body.removed || !this.bodies.includes(body))
       throw new MargoError('state', 'The cut needs a live solid in this world. Use the SoftBodies that owns the body.');
+    this.checkWhole(body);
     if (
       body.numCells() === 0 ||
       body.edgeTotal > 0 ||

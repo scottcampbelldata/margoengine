@@ -55,6 +55,7 @@ impl World {
                 match self.vb_on[b] {
                     1 => self.hold_volume(b, h),
                     2 => self.solve_gas(b, h),
+                    // 3, gas inside a shell of vertex-block cells, is part of the cells' own sweep (vertex_block.rs).
                     _ => {}
                 }
             }

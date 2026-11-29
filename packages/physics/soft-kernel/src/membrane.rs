@@ -268,7 +268,7 @@ impl World {
     }
 
     /// The body's enclosed volume in f64, measured from its first triangle's first corner.
-    fn membrane_volume(&self, b: usize) -> f64 {
+    pub(crate) fn membrane_volume(&self, b: usize) -> f64 {
         let first = self.vb_first[b] as usize;
         let origin = self.membrane_position(self.vtri[3 * first] as usize);
         let mut volume = 0.0;

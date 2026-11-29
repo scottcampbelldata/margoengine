@@ -48,6 +48,49 @@ export function meshVolume(positions: ArrayLike<number>, triangles: ArrayLike<nu
   return v;
 }
 
+/**
+ * The walls of the cavities inside a body of tetrahedral cells, one triangle list a cavity. A wall is a closed set of the
+ * cells' outer faces (the faces one cell alone has) around a space the cells do not fill; its triangles are wound to face
+ * out of that space, into the cells, so `meshVolume` of a wall is the cavity's volume. Faces that meet at a particle are
+ * of one set: the body's outer skin, which faces away from the cells around all of them, is not a wall.
+ */
+export function cellCavities(positions: ArrayLike<number>, cells: ArrayLike<number>): number[][] {
+  const faces = new Map<string, [number, number, number]>();
+  for (let t = 0; t < cells.length; t += 4) {
+    const [a, b, c, d] = [cells[t]!, cells[t + 1]!, cells[t + 2]!, cells[t + 3]!];
+    // Each face with the cell's fourth corner behind it.
+    const outward = tetDeterminant(positions, a, b, c, d) > 0;
+    for (const [i, j, k] of [
+      [a, c, b],
+      [a, b, d],
+      [b, c, d],
+      [a, d, c],
+    ] as const) {
+      const key = [i, j, k].sort((x, y) => x - y).join();
+      if (!faces.delete(key)) faces.set(key, outward ? [i, j, k] : [i, k, j]);
+    }
+  }
+  const root = new Map<number, number>(),
+    find = (p: number): number => {
+      let r = p;
+      while ((root.get(r) ?? r) !== r) r = root.get(r)!;
+      root.set(p, r);
+      return r;
+    };
+  for (const [i, j, k] of faces.values()) {
+    root.set(find(j), find(i));
+    root.set(find(k), find(i));
+  }
+  const sets = new Map<number, number[]>();
+  for (const [i, j, k] of faces.values()) {
+    const at = find(i);
+    // Turned over: out of the space the set closes, not out of the cells.
+    if (!sets.has(at)) sets.set(at, []);
+    sets.get(at)!.push(i, k, j);
+  }
+  return [...sets.values()].filter((wall) => meshVolume(positions, wall) > 0);
+}
+
 const sub = (a: V, b: V): [number, number, number] => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const cross = (a: V, b: V): [number, number, number] => [
   a[1] * b[2] - a[2] * b[1],

@@ -5,7 +5,7 @@ use crate::World;
 use crate::col::Col;
 use crate::fem::{NONE, TORN_TET, VERTEX_BLOCK_TET};
 use crate::rubber::{self, COMPONENTS, RubberLaw};
-use margoengine_physics_kernel_common::pinned::exp;
+use margoengine_physics_kernel_common::pinned::{exp, ln};
 
 pub(crate) type Vec3 = [f64; 3];
 pub(crate) type Columns = [Vec3; 3];
@@ -17,13 +17,19 @@ fn active_vertex_block(flag: u32) -> bool {
 pub(crate) struct VertexBlock {
     pub head: Col<u32>,
     pub next: Col<u32>,
+    /// A body's gas chamber's volume as the sweep goes (`vb_on` 3), kept in f64: one particle's move changes it by less
+    /// than a float32 of it holds.
+    pub gas_volume: Col<f64>,
 }
 
 impl VertexBlock {
     pub const fn new() -> Self {
-        Self { head: Col::new(), next: Col::new() }
+        Self { head: Col::new(), next: Col::new(), gas_volume: Col::new() }
     }
 }
+
+/// `vb_on` of a body of vertex-block cells that holds gas in the cavity its `vtri` triangles wall.
+pub(crate) const CELL_GAS: u32 = 3;
 
 pub(crate) fn dot(a: Vec3, b: Vec3) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
@@ -147,6 +153,77 @@ impl World {
                 r[8 + k][t] = stress as f32;
             }
         }
+    }
+
+    /// Gas inside a shell of vertex-block cells (`vb_on` 3): the isothermal chamber of volume.rs as its energy,
+    /// -nRT ln V + p_out V, in each particle's block beside its cells' energy, as the membrane holds its gas
+    /// (membrane.rs). V is the volume the body's `vtri` triangles close, the cavity's wall wound to face out of the gas, and
+    /// is linear in one particle's place, so the block's gas gradient (p_out - nRT / V) dV/dx and Hessian
+    /// nRT / V^2 dV/dx dV/dx^T are exact. Solved by position projection after the sweep instead, the push would be undone
+    /// by the next sweep, whose blocks would not know of it. Lists the wall's corners at each particle; `membranes` says
+    /// the membranes' lists were laid this piece (they share `mh_head`).
+    pub(crate) fn prepare_cell_gas(&mut self, membranes: bool) {
+        if !(0..self.bodies).any(|b| self.vb_on[b] == CELL_GAS && self.vb_count[b] > 0) {
+            return;
+        }
+        self.mh_head.resize(self.particles);
+        self.mh_next.resize(self.vtri.len());
+        self.fem.vertex_block.gas_volume.resize(self.bodies);
+        if !membranes {
+            for i in 0..self.particles {
+                self.mh_head[i] = NONE;
+            }
+        }
+        for b in 0..self.bodies {
+            if self.vb_on[b] != CELL_GAS {
+                continue;
+            }
+            let first = self.vb_first[b] as usize;
+            for t in first..first + self.vb_count[b] as usize {
+                for k in 0..3 {
+                    let slot = 3 * t + k;
+                    let i = self.vtri[slot] as usize;
+                    self.mh_next[slot] = self.mh_head[i];
+                    self.mh_head[i] = slot as u32;
+                }
+            }
+        }
+    }
+
+    /// Before a sweep: each gas chamber's volume where its particles stand now.
+    pub(crate) fn measure_cell_gas(&mut self) {
+        for b in 0..self.bodies {
+            if self.vb_on[b] == CELL_GAS && self.vb_count[b] > 0 {
+                self.fem.vertex_block.gas_volume[b] = self.membrane_volume(b);
+            }
+        }
+    }
+
+    /// The gas at particle `i` of a chamber: nRT, the pressure outside, the chamber's volume now and its gradient by the
+    /// particle's place (a third of the area normals of the wall's triangles at it). None off a chamber's wall, and
+    /// while a chamber is turned inside out (no positive volume), when its cells alone bring it back.
+    fn cell_gas(&self, i: usize) -> Option<(f64, f64, f64, Vec3)> {
+        let b = self.pbody[i] as usize;
+        if self.vb_on[b] != CELL_GAS || self.vb_count[b] == 0 || self.mh_head[i] == NONE {
+            return None;
+        }
+        let volume = self.fem.vertex_block.gas_volume[b];
+        if !(volume > 0.0) {
+            return None;
+        }
+        let at = |p: u32| [self.x[p as usize] as f64, self.y[p as usize] as f64, self.z[p as usize] as f64];
+        let mut gv = [0.0; 3];
+        let mut slot = self.mh_head[i];
+        while slot != NONE {
+            let t = slot as usize / 3;
+            slot = self.mh_next[slot as usize];
+            let [a, b, c] = [at(self.vtri[3 * t]), at(self.vtri[3 * t + 1]), at(self.vtri[3 * t + 2])];
+            let an = cross([0, 1, 2].map(|k| b[k] - a[k]), [0, 1, 2].map(|k| c[k] - a[k]));
+            for k in 0..3 {
+                gv[k] += an[k] / 6.0;
+            }
+        }
+        Some((self.vb_target[b] as f64, self.vb_ambient[b] as f64, volume, gv))
     }
 
     /// Builds a deterministic incident-corner list. Rebuilding from live flags also handles tears and new body pieces.
@@ -414,12 +491,38 @@ impl World {
             for diagonal in determinant.iter_mut().take(3) {
                 *diagonal += isotropic;
             }
+            let gas = self.cell_gas(i);
+            if let Some((nrt, ambient, volume, gv)) = gas {
+                let pull = h2 * (ambient - nrt / volume);
+                let curve = h2 * nrt / (volume * volume);
+                for axis in 0..3 {
+                    grad[axis] += pull * gv[axis];
+                }
+                for (a, (j, k)) in COMPONENTS.into_iter().enumerate() {
+                    determinant[a] += curve * gv[j] * gv[k];
+                }
+            }
             let mut direction = solve(determinant, grad).map(|value| -value);
-            if has_rubber {
+            // The gas's -ln V is not quadratic in the particle's place as the cells' energy is: its step is searched too.
+            if has_rubber || gas.is_some() {
                 if !direction.iter().all(|value| value.is_finite()) || dot(direction, direction) == 0.0 {
                     continue;
                 }
-                let objective = |delta| self.vertex_objective(i, current, target, mass, dt, delta);
+                let objective = |delta: Vec3| {
+                    let cells = self.vertex_objective(i, current, target, mass, dt, delta);
+                    match gas {
+                        // The gas's energy from where the particle stands, so the search compares small numbers.
+                        Some((nrt, ambient, volume, gv)) => {
+                            let change = dot(gv, delta);
+                            if volume + change > 0.0 {
+                                cells + h2 * (ambient * change - nrt * ln((volume + change) / volume))
+                            } else {
+                                f64::INFINITY
+                            }
+                        }
+                        None => cells,
+                    }
+                };
                 let initial = objective([0.0; 3]);
                 // The majorized block gives a descent direction. Backtracking accepts an actual energy decrease.
                 let mut accepted = false;
@@ -434,6 +537,9 @@ impl World {
                 if !accepted {
                     continue;
                 }
+            }
+            if let Some((_, _, volume, gv)) = gas {
+                self.fem.vertex_block.gas_volume[self.pbody[i] as usize] = volume + dot(gv, direction);
             }
             self.x[i] = (current[0] + direction[0]) as f32;
             self.y[i] = (current[1] + direction[1]) as f32;
