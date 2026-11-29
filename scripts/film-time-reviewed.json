@@ -187,6 +187,9 @@
   "packages/physics/src/sail.ts": {
     "delta": "not a clock: the sail's force is the step's impulses divided by its dt (impulse to force), summed over one step"
   },
+  "packages/physics/src/soft.ts": {
+    "delta": "solver state: the soft world's clock (SoftBodies.time, what cues are timed on) adds the dt of each fixed step the physics world gives stepOnce; no plugin frame update, so a film moves it through Physics.advance(frame, rate) or a restored snapshot (tests/soft-direct.test.js, the seek test)"
+  },
   "packages/physics/src/ship/mmg.ts": {
     "delta": "solver state: the MMG manoeuvring model's time integrates the dt the app passes to step(dt); no plugin frame update, so a film replays it by repeating its own steps"
   },

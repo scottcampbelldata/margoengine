@@ -156,6 +156,26 @@ test('pending cues replay bit for bit after a snapshot and restore', async () =>
   assert.equal(soft.hash(), expected);
 });
 
+// The soft clock is no frame delta: it is the world's fixed steps, so a film that seeks with Physics.advance(frame, rate)
+// (scripts/film-time-reviewed.json) puts it, and its cues, where a continuous run has them.
+test('a film seek by Physics.advance moves the soft clock and its cues as a frame-by-frame run does', async () => {
+  const run = async (frames) => {
+    const { physics, soft, ball } = await world();
+    ball.cue({ at: 1, impulse: [0, 2, 0] });
+    for (const frame of frames) physics.advance(frame, 24);
+    return { time: soft.time, hash: soft.hash(), momentum: momentum(ball)[1], physics };
+  };
+  const continuous = await run(Array.from({ length: 31 }, (_, frame) => frame)),
+    seeked = await run([30]);
+  // Frame 30 at 24 a second is step floor(30 * 60 / 24) = 75 of 1/60 s; the cue at 1 s has fired.
+  assert.ok(Math.abs(continuous.time - 1.25) <= 1e-12, `the soft clock reads ${continuous.time} s at frame 30`);
+  assert.equal(seeked.time, continuous.time);
+  assert.equal(seeked.hash, continuous.hash);
+  assert.ok(seeked.momentum > 1.9, `the cue at 1 s has pushed (${seeked.momentum} N s)`);
+  continuous.physics.dispose();
+  seeked.physics.dispose();
+});
+
 test('cues and targets it cannot use are refused with coded errors', async () => {
   const { physics, ball } = await world();
   physics.step();
