@@ -698,6 +698,16 @@ test('an iris picture keeps its own colour: the grey blue tint is only for the d
   assert.deepEqual(eye({ irisMap: map, irisColor: [0.5, 0.4, 0.3] }).irisColor, [0.5, 0.4, 0.3]);
 });
 
+test("the tear film covers the material's normal map on the white by the eye's wetness", () => {
+  // Scott's CC old man: Std_Eye's normal map under the film's sharp reflection drew bright blotches across the white.
+  const code = eye().shader(
+    'fn direct_light(s:Surface,v:vec3f,l:vec3f)->vec3f {x}\nstruct Out {\n a:f32\n}\nlet p=f.model*vec4f(i.p,1);\nif(!facing&&f.settings.z<0.5){discard;}',
+    3,
+  );
+  // The white's normal starts from the geometric normal n as far as the eye is wet (iris.a), from the mapped one when dry.
+  assert.match(code, /var scleraN=normalize\(mix\(under\.n,n,margoEyeRows\.iris\.a\)\);/);
+});
+
 test('a mesh-axis hair direction turns with a follow matrix, so skinned strands turn with their joint', () => {
   // A fake device that keeps what the hair uploads: the turned direction, four floats.
   const written = [],

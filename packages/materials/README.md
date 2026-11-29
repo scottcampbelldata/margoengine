@@ -1457,7 +1457,7 @@ const bare = eye({lid: false, lowerLid: false}); // an eyeball on its own
 | `irisRadius` | Iris radius as a share of the eyeball's radius (default 0.49) |
 | `depth` | How far the iris sits behind the front of the eyeball, as a share of its radius (default 0.3, 3.6 mm of 12; 0.25 before 2026-11-18) |
 | `corneaRadius` | Radius of the cornea's front as a share of the eyeball's, above 0, at most 1 (default 0.65, 7.8 mm of 12; 1 is the eyeball's own sphere, as before 2026-11-18) |
-| `wetness` | How much of the tear film's reflection shows, 0 to 1. Live on the feature (default 1, a healthy wet eye) |
+| `wetness` | How much of the tear film's reflection shows, 0 to 1; the smooth film covers the material's normal map on the white by the same share. Live on the feature (default 1, a healthy wet eye) |
 | `ior` | Index of refraction of the cornea, which sets its reflection (F0), above 1, at most 3 (default 1.376) |
 | `chamberIor` | Index of the aqueous humour behind the thin cornea, which sets how far the view and light rays bend toward the iris, above 1, at most 3 (default 1.336, Gullstrand) |
 | `axis` | The way the eye looks, in the mesh's axes (default `[0, 0, 1]`) |

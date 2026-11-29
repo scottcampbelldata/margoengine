@@ -6,7 +6,8 @@
 // (about 0.5 mm) with nearly parallel faces, so a ray crossing it leaves in the direction Snell's law gives from air
 // straight into the aqueous humour: the view and light rays bend by the chamber's index, and the cornea's own index sets
 // only the reflection at its front face. Outside the cornea the material is the sclera. The reflection is GGX on the
-// smooth cornea, F0 from the cornea's index; a normal map shows on the sclera only.
+// smooth cornea, F0 from the cornea's index; a normal map shows on the sclera only, and only as far as the eye is dry: the
+// tear film over it is smooth (below), so the material's relief is covered by `wetness`.
 // The cornea is steeper than the eyeball: its front radius is 7.8 mm against the globe's 12 (Le Grand's full theoretical
 // eye, in Atchison and Smith, Optics of the Human Eye, 2000), so the rays refract on a sphere of that radius whose apex is
 // the mesh's, and the pupil plane sits 3.6 mm behind the apex. The entrance pupil then appears 1.13 times the real one,
@@ -96,7 +97,8 @@ export interface EyeOptions {
   corneaRadius?: number;
   /**
    * How much of the tear film's reflection shows, 0 to 1: 1 is a healthy wet eye, 0 a dry one (the white's own
-   * `roughness` alone, and the cornea's own index at its front). Live on the feature. Default 1.
+   * `roughness` alone, and the cornea's own index at its front). The smooth film covers the material's normal map on
+   * the white by the same share. Live on the feature. Default 1.
    */
   wetness?: number;
   /** Index of refraction of the cornea, which sets its reflection (F0). Default 1.376. */
@@ -283,7 +285,9 @@ fn margoEyeSurface(i:Out,n:vec3f,under:Surface)->Surface {
   let sdx=vec2f(select(dpdx(su),dpdx(sh),abs(dpdx(sh))<abs(dpdx(su))),dpdx(sv));
   let sdy=vec2f(select(dpdy(su),dpdy(sh),abs(dpdy(sh))<abs(dpdy(su))),dpdy(sv));
   let scleraColour=${sclera ? 'textureSampleGrad(margoEyeScleraMap,margoEyeScleraSampler,vec2f(su,sv),sdx,sdy).rgb' : 'vec3f(1.0)'};
-  var scleraN=under.n;
+  // The tear film lies smooth over the white, so the material's normal map shows only where the eye is dry: a file's
+  // scleral relief drawn under the film's sharp reflection made bright blotches across the white.
+  var scleraN=normalize(mix(under.n,n,margoEyeRows.iris.a));
   ${
     scleraNormal
       ? `{
