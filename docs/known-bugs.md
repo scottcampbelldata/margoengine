@@ -516,7 +516,9 @@ both registry mirrors and the snapshot fingerprint.
   was the fire wall's flame sheets, which change every frame, write no velocity and are covered by the `over` AOV (TAA's
   reactive mask). `shimmerMoving` allows a pixel its effect share x 255 codes more than its threshold
   (`MovingFrames.reactive`, from the probe's `over`): 0.61 / 1.70 to 0.29 / 0.42, bound 0.5 unchanged; town-street
-  reads 0.19 / 0.22. Regression: `packages/headless/tests/look-clean.test.js`. Open: a fresh render (the manager's run
+  reads 0.19 / 0.22. Regression: `packages/headless/tests/look-clean.test.js`. Guarded: a one-pixel shimmer on a
+  plain edge next to flames still counts (the next frame's share is the least of the landing taps), each row reports
+  `reactiveShare`, and a probe's own reactive mask reaching past its `over` AOV fails as missing. Open: a fresh render (the manager's run
   read 0.78 / 2.73), the shot tool writing the next frame's `over` as `moving.nextReactive`, and mid penumbra short of
   ground (1,119 of 2,055 pixels), not traced.
 - **TINTMATCH fixture (2026-11-28):** the first block version of the KB-LOOK-TV-TINTMATCH1 fixture made its ash cooler

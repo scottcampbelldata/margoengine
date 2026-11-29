@@ -1328,14 +1328,30 @@ export function checkProbe(
   run('stairs', null, () => stairs(frame, { bound: b('stairs') }));
   run('colourEdges', null, () => colourEdges(frame, { bound: b('colourEdges') }));
   run('chromaSmear', null, () => chromaSmear(frame, { bound: b('chromaSmear') }));
-  run('shimmerMoving', probe.moving ? null : 'the next frame and its motion', () =>
-    // The probe's `over` mask is TAA's reactive mask: effects that change on their own are not shimmer.
-    shimmerMoving(
-      frame,
-      masks.over && !probe.moving!.reactive ? { ...probe.moving!, reactive: masks.over } : probe.moving!,
-      { bound: b('shimmerMoving') },
-    ),
-  );
+  // A reactive mask the probe names itself must lie within the page's over AOV, pixel by pixel: reaching past it would
+  // spare a surface that shimmers. One that does, or one with no over AOV to hold it to, fails as missing, whether or
+  // not the shot names a shimmerMoving bound.
+  const ownReactive = probe.moving?.reactive,
+    past = ownReactive && masks.over ? reactivePastOver(frame, ownReactive, masks.over) : undefined;
+  if (ownReactive && (!past || past.past))
+    rows.push(
+      missingResult(
+        'shimmerMoving',
+        !past
+          ? "the page's over AOV to hold the reactive mask to"
+          : `a reactive mask within the page's over AOV (${past.past} pixels past it; it covers ${past.reactive}, the over AOV ${past.over})`,
+        b('shimmerMoving'),
+      ),
+    );
+  else
+    run('shimmerMoving', probe.moving ? null : 'the next frame and its motion', () =>
+      // The probe's `over` mask is TAA's reactive mask: effects that change on their own are not shimmer.
+      shimmerMoving(
+        frame,
+        masks.over && !probe.moving!.reactive ? { ...probe.moving!, reactive: masks.over } : probe.moving!,
+        { bound: b('shimmerMoving') },
+      ),
+    );
   run('motionBlur', probe.moving ? null : 'the next frame and its motion', () =>
     motionBlur(frame, probe.moving!.motion, {
       bound: b('motionBlur'),
@@ -2184,7 +2200,7 @@ export function penumbraPlants(frame: LookImage, { penumbra, plants, bound }: Pe
   return result('penumbraPlants', inside.value / outside.value, use, detail);
 }
 
-import { shimmerMoving, motionBlur, type LookMotion, type MovingFrames } from './look-motion.js';
+import { shimmerMoving, motionBlur, reactivePastOver, type LookMotion, type MovingFrames } from './look-motion.js';
 export {
   shimmerMoving,
   reprojectionMotion,

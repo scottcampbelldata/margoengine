@@ -124,6 +124,42 @@ function shareCodes(frame: { width: number; height: number }, mask: LookMask, wh
 }
 
 /**
+ * The least effect share of the pixels a landing point (tx, ty) reads from: a pixel landing between a flame and a plain
+ * surface is allowed only the surface's share, so no surface pixel next to an effect borrows its allowance.
+ */
+function leastTap(share: Uint8Array, width: number, height: number, tx: number, ty: number): number {
+  // A tap with no weight (a whole-pixel landing) is not read, as the bilinear sample does not read it.
+  const x0 = Math.floor(tx),
+    y0 = Math.floor(ty),
+    x1 = tx > x0 ? Math.min(x0 + 1, width - 1) : x0,
+    y1 = ty > y0 ? Math.min(y0 + 1, height - 1) : y0;
+  return Math.min(share[y0 * width + x0], share[y0 * width + x1], share[y1 * width + x0], share[y1 * width + x1]);
+}
+
+/**
+ * The pixels where `reactive` gives a pixel more share than the page's `over` AOV does, and how many pixels each
+ * covers: TAA's reactive mask is the `over` AOV, so a reactive mask reaching past it would spare surfaces that
+ * shimmer. `checkProbe` fails shimmerMoving as missing when `past` is more than 0.
+ */
+export function reactivePastOver(
+  frame: { width: number; height: number },
+  reactive: LookMask,
+  over: LookMask,
+): { past: number; reactive: number; over: number } {
+  const a = shareCodes(frame, reactive, 'reactive'),
+    b = shareCodes(frame, over, 'over');
+  let past = 0,
+    covered = 0,
+    real = 0;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i]) covered++;
+    if (b[i]) real++;
+    if (a[i] > b[i]) past++;
+  }
+  return { past, reactive: covered, over: real };
+}
+
+/**
  * T4 while moving: frame n is warped onto n + 1 by its motion (`reprojectionMotion` makes it from the depth and the two
  * view-projections), and the percent of pixels whose luma falls more than `threshold` (6 codes) outside [min, max] of
  * the four pixels of the next frame around where it lands is the shimmer (see `outsideTaps`: a blend of those four is
@@ -131,8 +167,9 @@ function shareCodes(frame: { width: number; height: number }, mask: LookMask, wh
  * a pixel a moving surface's motion blur reaches is left out too (`blurReach`: McGuire, Hennessy, Bukowski and Osman
  * 2012 tile-max, capped at `maxBlur`), and with `nextVelocity` and `back` a pixel landing where the next frame's
  * movers smear, counted in `detail.blurred`. With `reactive` (and `nextReactive`), a pixel an effect drawn over the
- * surfaces covers by threshold / 255 or more, here or where it lands, changes on its own and is left out, counted in
- * `detail.reactive`.
+ * surfaces covers with share s, here or (the least of the pixels it lands between) in the next frame, may change
+ * s x 255 codes more; one spared that way is counted in `detail.reactive`, and `detail.reactiveShare` is the percent
+ * of judged pixels given any such allowance.
  * @throws RangeError for a shutter not more than 0 and up to 360 degrees, a maxBlur not 1 to 128 pixels, or subframes
  * not a whole number from 1 to 4096.
  */
@@ -194,7 +231,8 @@ export function shimmerMoving(
     occluded = 0,
     animated = 0,
     blurred = 0,
-    effects = 0;
+    effects = 0,
+    given = 0;
   for (let y = 0; y < height; y++)
     for (let x = 0; x < width; x++) {
       const i = y * width + x;
@@ -218,7 +256,8 @@ export function shimmerMoving(
         continue;
       }
       count++;
-      const extra = Math.max(own ? own[i] : 0, after ? after[Math.round(ty) * width + Math.round(tx)] : 0);
+      const extra = Math.max(own ? own[i] : 0, after ? leastTap(after, width, height, tx, ty) : 0);
+      if (extra) given++;
       if (!outsideTaps(b, width, height, tx, ty, a[i], threshold)) continue;
       if (extra && !outsideTaps(b, width, height, tx, ty, a[i], threshold + extra)) effects++;
       else off++;
@@ -229,7 +268,7 @@ export function shimmerMoving(
     ...(back ? { occluded } : {}),
     ...(velocity || nextVelocity ? { animated } : {}),
     ...(velocity ? { blurred } : {}),
-    ...(reactive || nextReactive ? { reactive: effects } : {}),
+    ...(reactive || nextReactive ? { reactive: effects, reactiveShare: percent(given, count) } : {}),
   });
 }
 

@@ -819,7 +819,10 @@ share s of each pixel such an effect covers, 0 to 255. An effect of share s can 
 on its own, so `shimmerMoving` allows the pixel that much more than its threshold, the larger share of where it is and
 where it lands. Flames covering a pixel whole never count; a surface flickering under thin haze still does. Every pixel
 is still judged, and `detail.reactive` counts those the allowance spares. `checkProbe` takes the probe's `over` mask as
-`reactive`; `checkShot` reads `moving.nextReactive` when the manifest names one.
+`reactive`; `checkShot` reads `moving.nextReactive` when the manifest names one. Guards: a pixel landing between an
+effect and a plain surface takes the least share of the pixels it lands between, so a shimmering pixel next to flames
+borrows nothing; `detail.reactiveShare` reports the percent of judged pixels given any allowance; and a `reactive` mask
+a probe names itself must lie within its `over` AOV pixel by pixel, or shimmerMoving fails as missing.
 
 ```js
 import { shimmerMoving } from '@margoengine/headless/look';
