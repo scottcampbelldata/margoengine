@@ -18191,7 +18191,7 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
-### Open 2026-11-29: standing ragdoll figures creep with no push; Barbarian's feet slide 0.040 m in 5 s (KB-RAGDOLL-STANDCREEP1, ragdoll, physics)
+### Fixed 2026-11-29: standing ragdoll figures crept with no push; Barbarian's feet slid 0.040 m in 5 s (KB-RAGDOLL-STANDCREEP1, ragdoll, physics)
 
 - **Repro:** `packages/ragdoll/tests/balance.test.js` "Barbarian settles on its own legs, whatever the rounding of its hull
   points" (a foot slides 0.040 m in five seconds against 0.002 m), "Seed-san stands quiet at 10 solver passes" and
@@ -18200,7 +18200,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   Barbarian's feet and hips both move 0.040 m along -z from frame 60 to 360 (0.018 m at 20 passes), Seed-san's centre of
   mass runs at 0.0061 m/s at 10 passes, RiggedFigure's bones at 0.187 m/s at 20 passes. At 2a9a956ebd the same reads
   0.000 m, 0.00001 m/s and 0.00002 m/s.
-- **Cause (where):** the KB2161 end-pose lock projection in `packages/physics/kernel/src/joints.rs`. Bisected with the
+- **Bisected:** the KB2161 end-pose lock projection in `packages/physics/kernel/src/joints.rs`. Bisected with the
   physics and ragdoll packages taken whole from each commit and the committed kernel blueprints: good at 3656ac9bab
   (blueprint of abaae85759), bad from e5d10dd250, the first blueprint built with the KB2161 chain (59be68b769, 7e545818d9,
   815c3184a9, db60f7a426, a34ba647ff, 9e5acbb5c9, 3656ac9bab). A kernel rebuilt from 7e545818d9's sources, the first that
@@ -18208,9 +18208,33 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   worsens again, 0.023 to 0.187 m/s, at the blueprint of 4f96211c6c, from the lock commits 3412063fb5, 4ebf2be3a0,
   f914b02fe7, bcd2422886 and fe26f6ba5a. The whole figure moves with its feet, so the slide is not a foot slipping on its
   friction: a pose move outside the velocity rows (the projection's shift or the midpoint take-back) carries bodies in
-  contact. Which line is still open.
-- **Needed to close:** the fix lives in `joints.rs`, where DYN-03 work (KB-PHYS-SARRUSLOOP1, KB-PHYS-SPINBIAS1,
-  KB-PHYS-LOCKSTALL1) is held; it waits for that owner. A regression test is the three tests above.
+  contact.
+- **Cause:** `shed_locks` in `packages/physics/kernel/src/joints.rs` takes the midpoint move, h^2 a / 2, and kept only the
+  part of the loads the locks hold. It took that part body by body (`locked_part`, the span of that body's own lock rows),
+  and the span of a welded body, or of one between two joints, is everything. So each such body was moved up by h^2 g / 2
+  a substep (2.1e-5 m at 8 substeps) whether a lock, a contact or a limit held it. A chain hung from the world takes it
+  back in the projection. A figure standing on a floor has no lock to the world, a rigid lift opens no lock, and nothing
+  took it back: its feet left the floor every substep (a foot read h g = 0.020 m/s), friction came and went, and the
+  figure crept toward its lean. Trees became projected groups in 4ebf2be3a0, which is why RiggedFigure got worse there.
+- **Fix:** the move is -h^2 / 2 (dv + P u), dv the change of speed the substep made, u the loads less dv, and P the
+  group's mass-orthogonal projector W J^T (J W J^T)^-1 J on the substep's start rows, one solve of each exact path a
+  substep as `take_back_locked` makes (Bayo and Ledesma 1996, mass-orthogonal projection, Nonlinear Dynamics 9,
+  https://doi.org/10.1007/BF01833296; Hairer 2000, symmetric projection, BIT 40, https://doi.org/10.1023/A:1022344502818). With locks alone it is the old move in exact arithmetic;
+  contacts, limits and motors now count by the part the group's locks do not hold. `locked_part` is gone.
+- **Evidence:** native rig of a welded foot, shin and torso leaning 0.08 m, frames 60 to 360: the foot moved 8.28 mm and
+  ran 0.0326 m/s before, 0.0173 mm and 1.36e-4 m/s after (`kernel/tests/joints.rs`
+  `a_welded_figure_stands_still_on_its_foot`, bars 1e-4 m and 1e-3 m/s). The Wasm build, hull rounding 1 step, seed 1:
+  Barbarian's foot slides 0.00032 m and its hips drift 0.00040 m (0.0397 m before, bar 0.002 m), Seed-san's centre of mass
+  runs 0.00018 m/s at 10 passes (0.0061 before), RiggedFigure's bones 0.00051 m/s at 20 passes (0.187 before), bars
+  0.005 m/s; the three balance tests pass. All 46 joint tests pass. The replay's kernel state and arena lists move from
+  step 100 (the physics lists hold): the move changes on every jointed group resting in that scene, so the poses differ
+  from the first sample. The 60 web seeds of `a_web_of_joints_stays_in_the_numbers`, one at a time, each pass (fastest
+  66,641 m/s, under RANGE; nearest the energy bound 0.898; no gain); their projection takes 16 % more iterates and reads
+  38 % more joints again in all, seed 39 the most (46.7 M joints read against 9.6 M). The hang of over 20 minutes seen with
+  the unlanded copy of KB-PHYS-LOCKSTALL1 does not happen on main: seeds 30 to 36 run in 3 to 59 s, as without the fix.
+- **Regression tests:** `packages/physics/kernel/tests/joints.rs` `a_welded_figure_stands_still_on_its_foot`;
+  `packages/ragdoll/tests/balance.test.js` "Barbarian settles on its own legs", "Seed-san stands quiet at 10 solver
+  passes" and "RiggedFigure stands quiet at 20 solver passes".
 
 ### Fixed 2026-11-29: a following grass scatter blended blades behind others over them, in row order across its grid (KB-SCATTER-BLENDORDER1, scatter)
 
