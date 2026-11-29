@@ -330,7 +330,117 @@ export function bulbPoints(row: BulbRow): number[][] {
   return out;
 }
 
-/** What a state draws: its pieces by asset (plan rows), its lamps and its fire and smoke. */
+/**
+ * The solid pieces a fire may not stand in, by asset: their model-space bounds [x0, y0, z0, x1, y1, z1] in metres (glTF
+ * axes, y up), read from the asset library's glTF files (each POSITION accessor's min and max through its node
+ * matrices, the `_2k` files of `blender-library/<asset>/`, 2026-11-29). The casing stacks, SAA bomb rows, trolleys, the
+ * 1,000 lb bomb and its cradles, the bench, desk, hut, fire buckets, piers, rail buffers, boulders, the walls and seals,
+ * the bent door and the ladder; not the arch ribs, beams and lining sheets overhead, the rails and baulks, the small
+ * stones and tools, or the shell, hill, yard floor and water the store is built in (KB-FAULD-FIREINSTACK1).
+ */
+export const FAULD_SOLIDS: Readonly<Record<string, readonly [number, number, number, number, number, number]>> = {
+  'fauld-1944/tunnels/tn_stack_a': [-1.4, 0, -0.71, 1.4, 1.8, 0.68],
+  'fauld-1944/tunnels/tn_stack_b': [-1.4, 0, -0.56, 1.4, 1.89, 0.53],
+  'fauld-1944/tunnels/tn_stack_c': [-1.4, 0, -0.47, 1.4, 2.01, 0.43],
+  'fauld-1944/tunnels/tn_stack_low': [-1.4, 0, -0.71, 1.4, 1.22, 0.67],
+  'fauld-1944/tunnels/tn_saa_a': [-1.47, 0, -0.55, 1.48, 2.09, 0.55],
+  'fauld-1944/tunnels/tn_saa_b': [-1.48, 0, -0.55, 1.47, 1.33, 0.55],
+  'fauld-1944/tunnels/tn_trolley': [-1.13, -0.03, -0.5, 1.13, 0.36, 0.5],
+  'fauld-1944/tunnels/tn_trolley_bomb': [-1.13, -0.03, -0.5, 1.13, 0.93, 0.5],
+  'fauld-1944/tunnels/tn_bomb1000': [-0.23, -0.02, -0.68, 0.23, 0.51, 0.65],
+  'fauld-1944/tunnels/tn_cradle': [-0.65, 0, -0.36, 0.68, 0.83, 0.36],
+  'fauld-1944/tunnels/tn_cradle_empty': [-0.53, 0, -0.36, 0.53, 0.36, 0.36],
+  'fauld-1944/tunnels/tn_bench': [-1, 0, -0.37, 1, 1.33, 0.37],
+  'fauld-1944/tunnels/tn_desk': [-0.7, 0, -0.85, 0.7, 1.17, 0.38],
+  'fauld-1944/tunnels/tn_hut': [-1.2, 0, -1.2, 1.2, 2.57, 6],
+  'fauld-1944/tunnels/tn_firebuckets': [-0.04, 0, -0.65, 0.6, 2.2, 0.65],
+  'fauld-1944/tunnels/tn_pier': [-0.35, 0, -0.35, 0.35, 2.1, 0.35],
+  'fauld-1944/tunnels/tn_buffer': [-0.02, -0.03, -0.81, 0.87, 0.62, 0.81],
+  'fauld-1944/tunnels/tn_door_bent': [-0.5, -0.12, -0.73, 0.64, 2.12, 0.7],
+  'fauld-1944/tunnels/tn_wall': [-0.11, 0, -2.5, 0.11, 3.18, 2.5],
+  'fauld-1944/tunnels/tn_wall_door': [-0.12, 0, -2.5, 0.12, 3.18, 2.5],
+  'fauld-1944/tunnels/tn_wall_rock': [-0.22, 0, -2.8, 0.23, 3.12, 2.72],
+  'fauld-1944/tunnels/tn_seal': [-0.11, 0, -2.8, 0.11, 3.18, 2.8],
+  'big-burn-1910/rocks/boulder_01': [-0.75, -0.07, -0.95, 0.52, 0.93, 0.88],
+  'big-burn-1910/props/wooden_ladder': [-0.48, 0, -0.25, 0.47, 1.33, 0.25],
+};
+
+/** A solid piece of a state in plan metres: its row name and box [x0, y0, z0, x1, y1, z1] (+X in, +Y north, Z up). */
+export type FauldSolid = {
+  readonly name: string;
+  readonly box: readonly [number, number, number, number, number, number];
+};
+
+/** The plan box of a model box placed by a column-major {@link placement} matrix (its eight corners, world to plan). */
+function planBox(m: readonly number[], b: readonly number[]): FauldSolid['box'] {
+  const lo = [Infinity, Infinity, Infinity],
+    hi = [-Infinity, -Infinity, -Infinity];
+  for (let c = 0; c < 8; c++) {
+    const v = [c & 1 ? b[3] : b[0], c & 2 ? b[4] : b[1], c & 4 ? b[5] : b[2]],
+      w = [0, 1, 2].map((r) => m[r] * v[0] + m[4 + r] * v[1] + m[8 + r] * v[2] + m[12 + r]),
+      // world (x, y, z) is plan (x, -z, y)
+      q = [w[0], -w[2], w[1]];
+    for (let k = 0; k < 3; k++) {
+      lo[k] = Math.min(lo[k], q[k]);
+      hi[k] = Math.max(hi[k], q[k]);
+    }
+  }
+  return [lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]];
+}
+
+/** Half the width of a fire a unit of scale, metres: the scene's {@link Fire} is 0.9 m wide a unit of scale. */
+const FIRE_HALF_WIDTH = 0.45;
+/** A fire's height, metres: flames 1.6 m a unit of scale, held under 3 m (as the scene builds them). */
+const fireTop = (scale: number): number => Math.min(3, 1.6 * scale);
+/** The gap a moved fire keeps from the solid it was moved out of, metres. */
+const FIRE_GAP = 0.1;
+
+/** Whether a fire of `scale` at plan (x, y, z) overlaps the box of a solid. */
+function fireOverlaps(x: number, y: number, z: number, scale: number, box: FauldSolid['box']): boolean {
+  const r = FIRE_HALF_WIDTH * scale;
+  return (
+    x + r > box[0] && x - r < box[3] && y + r > box[1] && y - r < box[4] && z + fireTop(scale) > box[2] && z < box[5]
+  );
+}
+
+/**
+ * Where a fire of `scale` burns: at plan (x, y) when that is clear of every solid, else at the nearest place that is,
+ * moved straight out of the solids it stands in (a burning heap lies on open floor beside a stack, never inside one;
+ * KB-FAULD-FIREINSTACK1). Ties go to the first solid's first side, so a place is the same in every run.
+ * @throws RangeError when no clear place is found within four moves.
+ */
+export function clearFire(
+  x: number,
+  y: number,
+  z: number,
+  scale: number,
+  solids: readonly FauldSolid[],
+): [number, number] {
+  const clear = (px: number, py: number) => !solids.some((s) => fireOverlaps(px, py, z, scale, s.box));
+  if (clear(x, y)) return [x, y];
+  const r = FIRE_HALF_WIDTH * scale + FIRE_GAP;
+  // Candidates: out of each overlapping box by each of its four sides, then those moved on out of the next box.
+  let frontier: [number, number][] = [[x, y]];
+  for (let round = 0; round < 4; round++) {
+    const next: [number, number][] = [];
+    for (const [px, py] of frontier)
+      for (const { box } of solids)
+        if (fireOverlaps(px, py, z, scale, box))
+          next.push([box[0] - r, py], [box[3] + r, py], [px, box[1] - r], [px, box[4] + r]);
+    let best: [number, number] | undefined;
+    for (const p of next)
+      if (clear(p[0], p[1]) && (!best || Math.hypot(p[0] - x, p[1] - y) < Math.hypot(best[0] - x, best[1] - y) - 1e-9))
+        best = p;
+    if (best) return [Math.round(best[0] * 100) / 100, Math.round(best[1] * 100) / 100];
+    frontier = next;
+  }
+  throw new RangeError(`No clear floor for a fire near plan (${x}, ${y}); move it in the Fauld tunnels layout`);
+}
+
+/**
+ * What a state draws: its pieces by asset (plan rows), its solid pieces' boxes, its lamps and its fire and smoke. Each
+ * fire stands clear of the solids ({@link clearFire}).
+ */
 export function dressState(state: FauldTunnelState) {
   const st = (PLAN.states as unknown as Record<string, StateRow>)[state];
   if (!st) throw new RangeError(`Unknown Fauld tunnels state ${state}; use one of ${FAULD_TUNNEL_STATES.join(', ')}`);
@@ -343,8 +453,22 @@ export function dressState(state: FauldTunnelState) {
     yard = state.startsWith('yard');
   const pieces = new Map<string, number[][]>();
   const add = (asset: string, m: number[]) => (pieces.get(asset) ?? pieces.set(asset, []).get(asset)!).push(m);
-  for (const [, asset, x, y, z, yaw, e] of props) add(asset, placement(x, y, z, yaw, e?.pitch, e?.roll, e?.scale));
-  for (const row of lines) for (const p of linePoints(row)) add(row[1], placement(p.x, p.y, row[7]?.dz ?? 0, p.yaw));
+  const solids: FauldSolid[] = [];
+  const solid = (name: string, asset: string, m: number[]) => {
+    const b = FAULD_SOLIDS[asset];
+    if (b) solids.push({ name, box: planBox(m, b) });
+  };
+  for (const [name, asset, x, y, z, yaw, e] of props) {
+    const m = placement(x, y, z, yaw, e?.pitch, e?.roll, e?.scale);
+    add(asset, m);
+    solid(name, asset, m);
+  }
+  for (const row of lines)
+    for (const p of linePoints(row)) {
+      const m = placement(p.x, p.y, row[7]?.dz ?? 0, p.yaw);
+      add(row[1], m);
+      solid(row[0], row[1], m);
+    }
   // the old roadway's timber sets (plan: tset rows at x 125 every 3 m), legs against each rock wall and a cap across,
   // built from the sawn baulk (2.4 m): legs stand, the cap spans the 6 m roadway at 1.08 times its length per metre
   if (!yard)
@@ -376,7 +500,12 @@ export function dressState(state: FauldTunnelState) {
       }
       lamps.push({ run: row[0], at, extra });
     }
-  return { pieces, lamps, fx: st.fx };
+  const fx = st.fx.map((f): FxRow => {
+    if (f[1] !== 'fire') return f;
+    const [x, y] = clearFire(f[2], f[3], f[4], f[5], solids);
+    return [f[0], f[1], x, y, f[4], f[5]];
+  });
+  return { pieces, lamps, fx, solids };
 }
 
 /** A primitive of the well-glass fitting, as `@margoengine/gltf/pbr` loads it. */
@@ -399,7 +528,7 @@ export type FauldLamp = PointLight | SpotLight;
  * they now light at their own scale beside the lamps instead of 1.3 to 4.3 stops under them (KB-FAULD-FIREDARK1).
  * Hand lamps, lanterns and sparks are 2700 K filaments (the plan carried Unreal's [1, 0.82, 0.6], about 3,800 K,
  * which a 3,200 K balance turns blue); a lamp marked `fire` is a burning heap, a {@link Fire} of `scale` at its
- * place, unless one of the state's fires is within 1.5 m (KB-FAULD-FIRELAMPS1).
+ * place on clear floor ({@link clearFire}), unless one of the state's fires is within 1.5 m (KB-FAULD-FIRELAMPS1).
  */
 export function stateLights(state: FauldTunnelState): {
   lamps: FauldLamp[];
@@ -407,7 +536,7 @@ export function stateLights(state: FauldTunnelState): {
   fires: { at: readonly number[]; scale: number }[];
   exposure: number;
 } {
-  const { lamps, fx } = dressState(state),
+  const { lamps, fx, solids } = dressState(state),
     exposure = exposureFromEV100(FAULD_STATE_EV[state]),
     out: FauldLamp[] = [],
     glass: Vec3[] = [],
@@ -415,7 +544,7 @@ export function stateLights(state: FauldTunnelState): {
   for (const { run, at, extra } of lamps) {
     if (extra?.fire) {
       if (!fx.some(([, kind, x, y]) => kind === 'fire' && Math.hypot(x - at[0], y - at[1]) <= 1.5))
-        fires.push({ at: [at[0], at[1], 0], scale: 0.6 });
+        fires.push({ at: [...clearFire(at[0], at[1], 0, 0.6, solids), 0], scale: 0.6 });
       continue;
     }
     const p = toWorld(at[0], at[1], at[2]);

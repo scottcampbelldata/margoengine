@@ -152,7 +152,17 @@ lamp-lit `VolumetricFog` (gypsum dust, or smoke after the blast and in the fire)
 and a `PostStack` of `GTAO`, `DOF`, `Bloom`, an AgX `Tonemap` white-balanced to 3200 K at the state's one metered
 exposure (`FAULD_STATE_EV`, EV100) and `SMAA`. The yard states use the overcast `PresetScene` sky. `frame(position,
 target, focal, stop)` sets the camera, its field of view on a 36 mm gate and the focus; `advanceTime(seconds)` runs
-the fires; `counts`, `parts` and `dispose()` as the other places. The page `examples/fauld` draws one row of the
+the fires; `counts`, `parts` and `dispose()` as the other places. Every fire stands on clear floor: `dressState`
+returns the state's `solids` (the plan boxes of the stacks, bomb rows, trolleys, walls and other solid pieces, from the
+measured `FAULD_SOLIDS` bounds), and `clearFire` moves a fire that would stand in one the least way out of it:
+
+```ts
+import {clearFire, dressState} from 'margoengine/scenes/fauld-tunnels';
+const {solids} = dressState('fire');
+console.log(clearFire(61, -9, 0, 0.6, solids)); // [61, -8.4]: beside the casing stack, not inside it
+```
+
+The page `examples/fauld` draws one row of the
 film's shot list (`tools/shot/shots/fauld-frNNN.json`) and `examples/fauld/stills.mjs` renders their stills.
 
 | Setting | Default | Range or values |

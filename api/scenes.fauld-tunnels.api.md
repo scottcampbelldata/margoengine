@@ -30,6 +30,8 @@ export const FAULD_LAMPS: {
     readonly handlamp: 40;
 };
 
+export const FAULD_SOLIDS: Readonly<Record<string, readonly [number, number, number, number, number, number]>>;
+
 export const FAULD_STATE_EV: Readonly<Record<FauldTunnelState, number>>;
 
 export const FAULD_TUNNEL_STATES: readonly ['working', 'blast', 'fire', 'after', 'flooded', 'sealed', 'yard_day', 'yard_night', 'yard_fire', 'yard_sealed'];
@@ -42,6 +44,11 @@ export interface FauldMark {
     readonly position: Vec3;
     readonly size: number;
 }
+
+export type FauldSolid = {
+    readonly name: string;
+    readonly box: readonly [number, number, number, number, number, number];
+};
 
 export type FauldTunnelState = (typeof FAULD_TUNNEL_STATES)[number];
 
@@ -100,6 +107,8 @@ export function attach(engine: EngineKernel, settings?: FauldTunnelsSettings): P
 
 export function bulbPoints(row: BulbRow): number[][];
 
+export function clearFire(x: number, y: number, z: number, scale: number, solids: readonly FauldSolid[]): [number, number];
+
 export function dressState(state: FauldTunnelState): {
     pieces: Map<string, number[][]>;
     lamps: {
@@ -107,7 +116,8 @@ export function dressState(state: FauldTunnelState): {
         at: number[];
         extra?: Extra;
     }[];
-    fx: readonly FxRow[];
+    fx: FxRow[];
+    solids: FauldSolid[];
 };
 
 export function fauldFireSmoke(x: number, z: number): {

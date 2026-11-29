@@ -76,6 +76,54 @@ test('fauld-tunnels: every fire lamp of a state burns as a fire', () => {
   assert.ok(m.stateLights('fire').fires.length >= 1);
 });
 
+// KB-FAULD-FIREINSTACK1: the fire state's lamp marked `fire` at plan (61, -9) burned inside the casing stack
+// stk_bayA2_61_1 (tn_stack_a at (61.5, -9.45), x 60.1 to 62.9, y -10.16 to -8.77), so its shadow map held casings on
+// every side and fr095 read nearly black. No fire of any state, from the plan's fx or from a fire lamp, now overlaps a
+// solid piece (a fire 0.9 m wide and 1.6 m tall a unit of scale, held under 3 m).
+test('fauld-tunnels: no fire of any state stands inside a casing stack or any other solid piece', () => {
+  const r = (scale) => 0.45 * scale,
+    inside = ([x, y, z, scale], [x0, y0, z0, x1, y1, z1]) =>
+      x + r(scale) > x0 &&
+      x - r(scale) < x1 &&
+      y + r(scale) > y0 &&
+      y - r(scale) < y1 &&
+      z + Math.min(3, 1.6 * scale) > z0 &&
+      z < z1;
+  let checked = 0;
+  for (const state of m.FAULD_TUNNEL_STATES) {
+    const { fx, solids } = m.dressState(state),
+      fires = [
+        ...fx.filter((f) => f[1] === 'fire').map((f) => [f[2], f[3], f[4], f[5]]),
+        ...m.stateLights(state).fires.map((f) => [f.at[0], f.at[1], f.at[2], f.scale]),
+      ];
+    assert.ok(solids.length > 0 || state.startsWith('yard'), `${state} has solids`);
+    for (const fire of fires) {
+      checked++;
+      for (const s of solids) assert.ok(!inside(fire, s.box), `${state}: the fire at ${fire} stands in ${s.name}`);
+    }
+  }
+  assert.ok(checked >= 5, `${checked} fires checked`);
+  // The stack itself is a solid of the fire state, at the measured place, and the heap now burns beside it.
+  const stack = m.dressState('fire').solids.find((s) => s.name === 'stk_bayA2_61_1');
+  assert.ok(stack, 'the casing stack is a solid');
+  for (const [k, v] of [60.1, -10.16, 0, 62.9, -8.77, 1.8].entries()) assert.ok(Math.abs(stack.box[k] - v) < 0.02, `${k}`);
+  const heap = m.stateLights('fire').fires.find((f) => Math.hypot(f.at[0] - 61, f.at[1] + 9) < 1.5);
+  assert.ok(heap, 'the heap of lamp0 still burns within 1.5 m of its lamp');
+  assert.ok(!inside([...heap.at, heap.scale], stack.box), `the heap at ${heap.at} is out of the stack`);
+});
+
+test('fauld-tunnels: clearFire keeps a clear place and moves a fire the least way out of a solid', () => {
+  const box = { name: 'b', box: [0, 0, 0, 2, 1, 1.5] };
+  assert.deepEqual(m.clearFire(5, 5, 0, 1, [box]), [5, 5]);
+  // Inside, nearest the north side: out north by the fire's half width and the gap.
+  assert.deepEqual(m.clearFire(1, 0.8, 0, 1, [box]), [1, 1.55]);
+  // Hemmed in east and west by two more boxes: north or south still.
+  const hemmed = [box, { name: 'w', box: [-2, 0, 0, 0, 1, 1.5] }, { name: 'e', box: [2, 0, 0, 4, 1, 1.5] }];
+  assert.deepEqual(m.clearFire(1.9, 0.3, 0, 1, hemmed), [1.9, -0.55]);
+  // A fire above a low solid's top is clear of it.
+  assert.deepEqual(m.clearFire(1, 0.5, 1.6, 1, [box]), [1, 0.5]);
+});
+
 // KB-FAULD-BLASTDARK1: the blast flash sat in the work bay, behind its walls from the main drift, so the drift read
 // black at the blast's exposure. A second flash stands in the drift abreast of each blast fire.
 test('fauld-tunnels: the blast flash also stands in the main drift', () => {

@@ -8924,7 +8924,21 @@ The low camera check isolates the original band mechanism. The original film sti
   spots left then: KB-VFX-FIRESHADOW1 (fixed) and fr096's smoke reading flat black. Regression:
   packages/vfx/test/flame.test.js.
 
-### Open 2026-11-27: the Fauld fire state has a burning heap inside a bomb stack (KB-FAULD-FIREINSTACK1, scenes and film layout)
+### Partly fixed 2026-11-29: the Fauld fire state has a burning heap inside a bomb stack (KB-FAULD-FIREINSTACK1, scenes and film layout)
+
+- **Fixed (lane A):** no fire of any state stands in a solid piece now. `dressState` (`@margoengine/scenes/fauld-tunnels`)
+  returns the state's `solids`, the plan boxes of the stacks, bomb rows, trolleys, cradles, walls, seals, boulders and
+  other solid pieces from `FAULD_SOLIDS` (each asset's bounds measured from the library glTF's POSITION accessors), and
+  `clearFire` puts each fire, from the plan's fx and from a fire lamp, at the nearest place clear of them, moved straight
+  out of a solid it stands in. lamp0's heap moved from plan (61, -9) to (61, -8.4), beside `stk_bayA2_61_1`; fireA moved
+  0.14 m off a boulder. Regression: `packages/scenes/test/fauld-tunnels.test.js` "no fire of any state stands inside a
+  casing stack or any other solid piece" (the five fires of every state against every solid; the stack's measured box)
+  and "clearFire keeps a clear place and moves a fire the least way out of a solid". The layout itself
+  (`tunnels_places.json`, lane B) still holds the old place; the package moves it.
+- **Still open:** fr095 is still far too dark: mean 8-bit luma 3.1 with the heap beside the stack (1.6 inside it,
+  `.lane/fire/after/mid.png` on the workstation): the casings catch the fire's light from the side and the rest of the
+  aisle is black. The layout owes the heap a place that lights fd095, or the shot is exposed for the spill (below).
+
 
 - **Repro:** `node tools/shot/cli.mjs tools/shot/shots/fauld-fr095.json --stills --out <folder>`: mean 8-bit luma 1.6,
   the frame nearly black (38.3 while the fire's light passed through walls, before KB-VFX-FIRESHADOW1).
@@ -8934,8 +8948,8 @@ The low camera check isolates the original band mechanism. The original film sti
   lamp's 0.6 m height.
 - **Owed:** the film layout (`tunnels_places.json` in channel-films, which generates `fauld-tunnels-plan.ts`) gives the
   heap a clear place that lights fd095 from round the corner, or the shot is exposed for the spill. A trial at plan
-  (66, -11.2) behind the camera read mean 5.3, still too dark, so a move alone is not enough. Then a test that no fire
-  of any state stands inside a casing stack.
+  (66, -11.2) behind the camera read mean 5.3, still too dark, so a move alone is not enough. The test that no fire
+  of any state stands inside a casing stack landed 2026-11-29 (above).
 
 ### Fixed 2026-11-27: a large fire's light passed through walls (KB-VFX-FIRESHADOW1, vfx and scenes)
 
@@ -20895,10 +20909,18 @@ suspect from its date and subject and was not tested.
 | `node scripts/frame-alloc-browser.mjs`, `post` | 1,588 B a steady frame, floor 1,528 B | **Fixed 2026-11-28.** Bisected to 0b961a9441 (KB-POST-ALPHARIM1): SSAO and Bloom joined the premultiplied mark into the key string they build every frame. Stages compare the fields with `packages/shared/output-key.js` and caches key by format then samples (13 sites); post measures 1,388 B (WebGL2 layer 1,324 B) and its floor is lowered to 1,388 B (`tests/output-key.test.js`) |
 | `node scripts/docs-browser-test.mjs`, quickstart (Linux only) | no click reaches `Picked the ball` (at a730ae29: the empty-floor click read `Picked the ball.`) | **Fixed 2026-11-29.** No engine fault: the check read the status line a fixed 500 ms after each click, and on the Ubuntu server (fanless Intel UHD, Mesa) a pick answered 0.56 to 1.26 s after the click, so each click read the answer of the one before. The GPU there finishes each submit about 0.6 s after the page sends it (87 submits in 2 s), and a pick's readback waits behind them; the guides say a pick answers late and a test waits for it (`docs/guides/interaction.md`). A click now waits for the page's write to its status line (at most 5 s; the React guides write nothing on a miss). `openBrowser({ readbackDelayMs })` (`--readback-delay=<ms>`, `scripts/browser.js` `delayReadback`) makes every `mapAsync` answer late, and `npm run test:docs:browser:slow-readback` runs the four picking guides with 900 ms: before the fix it fails as on the server, after it passes there and here. Regression: `tests/readback-delay.test.js`. Also seen: core caps no frames in flight, so on that GPU every readback (a pick included) waits about 0.6 s; whether a cap belongs in a package (through `engine.pace`) or in core is open, not traced further |
 
-### Open 2026-11-27: five Fauld shot cameras still cannot see their subject (shot generator, KB-SHOT-FAULDSIGHT1)
+### Fixed 2026-11-29: five Fauld shot cameras could not see their subject (shot generator, KB-SHOT-FAULDSIGHT1)
 
-- **Repro:** `node tools/shot/fauld-shots.mjs`; `tools/shot/fauld-sight.json` marks fr073, fr108, fr114, fr136 and fr146 `"clear": false` with 0 of the subject seen.
-- **Cause:** their target is the crater floor (or the farm site) 450 m off on a long lens, below the plateau rim: no turn or lift up to 34 m sees it. The rows describe the rim, a fence, a path or the skyline, which the generator does not aim at.
+- **Repro:** `node tools/shot/fauld-shots.mjs`; `tools/shot/fauld-sight.json` marked fr073, fr108, fr114, fr136 and fr146 `"clear": false` with 0 of the subject seen.
+- **Cause:** their target is the crater floor (or the farm site) 450 m off on a long lens, below the plateau rim: no turn or lift up to 34 m sees it, and the generator searched only turns and lifts from the row's own distance. It also wrote a camera that failed the sight check.
+- **Fix:** when no turn or lift clears the camera from the row's distance, the generator steps in towards the subject (`APPROACH`, 0.85 down to 0.1 of the distance, never nearer than 20 m), the farthest clear camera first, every lift and turn at each step; a row that still cannot see its subject stops the generator with its measures, so no blocked camera is written. The five now stand 248 m off (0.55 of 450 m), 34 m up, each clear: subject seen 1.0 (fr073, fr108, fr114) and within the wooded limits (fr136, fr146). All 102 rows are clear.
+- **Second cause found on the way:** the generator failed on main before it got that far: the library's oak, ash and birch trunks are seven-sided rings at 0 and about 2 m, so no vertex lies in the 0.3 to 1.5 m band `plantCylinders` (`tools/shot/fauld-sight.mjs`) measures a trunk over. Its own quantile returned `undefined` on the empty band, so every tree trunk had a NaN radius and blocked no sight line; since 47f28ae8eb the shared nearest-rank percentile throws there instead. The band now reaches out to the nearest vertex below and above it (the rings that bound the trunk's surface). With real trunks 26 more rows turn, lift or step a little (`tools/shot/fauld-sight.json`); none lost its sight.
+- **Regression tests:** `tests/fauld-shots-sight.test.js`: the five rows' parent cameras fail the sight check and their new cameras pass it over the recorded ground and plants (`tests/fixtures/fauld-sight.json`, from `tools/shot/fauld-sight-fixture.mjs`); no row of the report is blocked; a low-poly trunk with no vertex in the band gets its radius. Generator run: about 20 minutes on the workstation (past the 5-minute cap for checks; it is a tool, run when the shot list changes).
+- **Still open, as KB-SHOT-FAULDTARGET1 below:** what those rows describe is not what the generator aims at.
+
+### Open 2026-11-29: five Fauld rows describe what their camera does not aim at (shot list and scenes, KB-SHOT-FAULDTARGET1)
+
+- **Seen:** fr073, fr108, fr114, fr136 and fr146 now see their subject (KB-SHOT-FAULDSIGHT1), but that subject is the crater floor or the farm site the generator takes from the set, while the rows describe the rim, a fence, a path or the skyline.
 - **Checked 2026-11-27:** the shot list has no per-row target to read (its columns are id, section, start_s, dur_s,
   narration_line_ref, visual, camera, source_tag, assets, fallback, set, place, state, look, setup, transition); the
   generator takes the subject from the set and from words of the visual. What fr073 (a smoke column over a row of
@@ -20906,7 +20928,8 @@ suspect from its date and subject and was not tested.
   the wood) describe is in neither scene as a model; the rim (fr108) and the ridge and wooded hollow (fr136) are ground
   the crater scene has.
 - **Left:** the film lanes say what each row looks at (a target in the shot list, which the generator then reads, with
-  a test) and the missing models are built in their scene; then judge a still. Their cameras are unchanged.
+  a test) and the missing models are built in their scene; then judge a still. Their cameras see the generator's
+  subject now, not what the row describes.
 - **Also seen:** the lorry of fr031 and the memorial stone of fr139 have no model, so those frames show their places without them.
 
 ### Fixed 2026-11-26: margoengine/viz cost 264 B gzip more than @margoengine/points for PointsPlugin (package build, splats, KB-INL1b)
