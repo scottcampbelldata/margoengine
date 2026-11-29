@@ -1,7 +1,7 @@
-// BREAK-01 at the extremes (point 5): bodies from a 2 cm chip and a 5 mm pane to a 100 m block, densities from 1 to
-// 20,000 kg/m³ and hits from a millionth of a joule to a gigajoule a kilogram, on both tiers, leave finite pieces of
-// the body's own mass with no more kinetic energy than the hit brought; input outside the range is refused with a
-// coded error naming the fix.
+// BREAK-01 at the extremes (point 5): bodies from a 3 cm chip and a 5 mm pane to a 100 m block, densities from 1 to
+// 20,000 kg/m³ and hits from a millionth of a joule to a million megajoules a kilogram (1,400 km/s), on both tiers,
+// leave finite pieces of the body's own mass with no more kinetic energy, spin included, than the hit brought; input
+// outside the range is refused with a coded error naming the fix.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BreakableWorld } from '../dist/breakable.js';
@@ -10,15 +10,16 @@ import { Physics } from '../dist/index.js';
 await Physics.load();
 
 const SHAPES = [
-  [0.02, 0.02, 0.02],
+  [0.03, 0.03, 0.03],
   [1, 0.005, 1],
+  [0.5, 0.005, 0.5],
   [0.3, 0.3, 0.3],
   [1, 1, 1],
   [10, 10, 10],
   [100, 100, 100],
 ];
 const DENSITIES = [1, 30, 1000, 20000];
-const ENERGIES = [1e-6, 1, 1e3, 1e6];
+const ENERGIES = [1e-6, 1, 1e3, 1e6, 1e9, 1e12];
 const CELLS = 12;
 
 function hit(criterion, size, density, ek, push) {
@@ -46,9 +47,8 @@ function hit(criterion, size, density, ek, push) {
     const numbers = [...piece.position, ...piece.rotation, ...piece.linearVelocity, ...piece.angularVelocity];
     assert.ok(numbers.every(Number.isFinite), `finite state (${criterion}, ${size}, ${density}, ${ek} J/kg)`);
     assert.ok(piece.mass > 0);
-    const v = piece.linearVelocity;
     total += piece.mass;
-    kinetic += 0.5 * piece.mass * (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    kinetic += piece.kineticEnergy;
   }
   return { body, mass, total, kinetic, given: ek * mass };
 }
@@ -59,12 +59,12 @@ for (const criterion of ['impulse', 'energy'])
       light = 0;
     for (const size of SHAPES)
       for (const density of DENSITIES) {
-        // Pieces under 0.1 g on average are outside the range: refused when the body is added.
-        if ((size[0] * size[1] * size[2] * density) / CELLS < 1e-4) {
+        // Pieces under 0.5 g on average are outside the range: refused when the body is added.
+        if ((size[0] * size[1] * size[2] * density) / CELLS < 5e-4) {
           assert.throws(
             () => hit(criterion, size, density, 1, false),
             (error) =>
-              error.code === 'unsupported' && /pieces must average 0.1 g or more.*real density/.test(error.message),
+              error.code === 'unsupported' && /pieces must average 0.5 g or more.*real density/.test(error.message),
           );
           light++;
           continue;
@@ -92,6 +92,33 @@ for (const criterion of ['impulse', 'energy'])
     assert.ok(broke > 0 && light > 0, 'the sweep broke bodies and met the light end of the range');
   });
 
+test('a push over the whole body leaves its pieces at one speed, with no more energy than the body would have (regression)', () => {
+  // KB-BREAK-HYPERSPEED1. The push was once shared by distance alone, so a light piece took a heavy one's impulse: this
+  // pane's pieces left with 1.23 times the energy the impulse gives the whole pane, at every speed, and neighbours
+  // still touching slid past each other. Shared by mass, pieces at one distance leave at one speed: three quarters of
+  // the impulse over the pane's mass, and 0.75² of its energy.
+  for (const ek of [1, 1e6, 1e9]) {
+    const physics = new Physics(null, { gravity: [0, 0, 0] });
+    const world = new BreakableWorld(physics, { maxDebris: 256 });
+    const size = [0.5, 0.005, 0.5];
+    const body = world.add(null, { size, density: 1000, cellCount: 12, seed: 3, bondStrength: 1e-9 });
+    const mass = 0.5 * 0.005 * 0.5 * 1000;
+    const impulse = mass * Math.sqrt(2 * ek);
+    // A reach a million times the pane: the falloff across it is a millionth.
+    body.applyImpact([0, 0.0025, 0], [0, -impulse, 0], 5e5);
+    physics.step();
+    assert.ok(body.broken && body.bodies.length === 12);
+    const speed = (0.75 * impulse) / mass;
+    let kinetic = 0;
+    for (const piece of body.bodies) {
+      const v = piece.linearVelocity;
+      assert.ok(Math.abs(v[1] + speed) <= speed * 1e-5 && Math.hypot(v[0], v[2]) <= speed * 1e-5, `one speed: ${v}`);
+      kinetic += piece.kineticEnergy;
+    }
+    assert.ok(Math.abs(kinetic / (ek * mass) - 0.5625) <= 1e-4, `${kinetic / (ek * mass)} of the energy at ${ek} J/kg`);
+  }
+});
+
 test('a small body keeps every cell: none is dropped by a floor in cubic metres', () => {
   // A 2 cm cube in 64 cells, each about 1.25e-7 m³. A floor of 1e-10 m³ on a cell's volume once dropped the cells of a
   // small body (half of a 1 mm one); the floor is now a millionth of the body's volume and no more.
@@ -114,7 +141,7 @@ test('input outside the range is refused with a coded error naming the fix', () 
   }
   refused(() => world.add(null, { size: [1, 0.0009, 1], density: 1000 }), /1 mm to 100 m.*scale the mesh/);
   refused(() => world.add(null, { size: [1, 101, 1] }), /1 mm to 100 m.*split a larger structure/);
-  refused(() => world.add(null, { size: [0.1, 0.1, 0.1] }), /pieces must average 0.1 g or more.*real density/);
+  refused(() => world.add(null, { size: [0.15, 0.15, 0.15] }), /pieces must average 0.5 g or more.*real density/);
   const body = world.add(null, { size: [1, 1, 1] });
   for (const bad of [-1, Number.NaN, Infinity]) {
     refused(() => world.deposit({ point: [0, 0, 0], impulse: bad }), /impulse/i);

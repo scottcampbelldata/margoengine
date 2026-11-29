@@ -4108,7 +4108,7 @@ export const entries = [
       'Breakable geometry has no volume to break: The convex hull points all lie in one plane; pass points that span a volume.; see https://margoengine.com/errors#physics-breakable',
       'The breakable world has other pieces than the snapshot: restore it before a break or a removal, or take a new snapshot; see https://margoengine.com/errors#physics-breakable',
       'A breakable body is 1 mm to 100 m along each side (got 0.0009 to 1 m); scale the mesh, or split a larger structure into bodies; see https://margoengine.com/errors#physics-breakable',
-      "A breakable body's pieces must average 0.1 g or more (got 0.0000833 kg: 0.001 m³ at 1 kg/m³ in 12 pieces); set the real density (the default is 1 kg/m³), or use fewer cells or a larger body; see https://margoengine.com/errors#physics-breakable",
+      "A breakable body's pieces must average 0.5 g or more (got 0.0000833 kg: 0.001 m³ at 1 kg/m³ in 12 pieces); set the real density (the default is 1 kg/m³), or use fewer cells or a larger body; see https://margoengine.com/errors#physics-breakable",
       'An impact needs an impulse or an energy above 0; give one of them; see https://margoengine.com/errors#physics-breakable',
       "Impacts field 'striker:impacts' lost rows: serial 3 is there and 1 is not; give the writer a longer ring (more rows than it writes between two steps of the breakable solver); see https://margoengine.com/errors#physics-breakable",
       'BreakableSolver is not in a world yet; add it with world.add(solver, { breakables }); see https://margoengine.com/errors#physics-breakable',

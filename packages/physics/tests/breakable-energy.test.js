@@ -396,6 +396,8 @@ test('a cell with a face a few millionths of its size across still gets its coll
     const world = new BreakableWorld(physics, { maxDebris: 1000 });
     const body = world.add(null, {
       size: [side, side, side],
+      // The geometry is the test; at the default 1 kg/m³ the 0.3 m box's pieces are under the 0.5 g range.
+      density: 1000,
       cellCount: 256,
       seed,
       bondStrength: 1,

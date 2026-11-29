@@ -705,13 +705,14 @@ export class BreakableBody {
     this.fractureModel = this.criterion === 'energy' ? resolveFracture(options.fracture ?? 'granulite') : null;
     for (let i = 0; i < this.baseParts.length; i++)
       this._baseVolume += computePolyhedronMassProperties(this.baseParts[i]!, 1).volume;
-    // The rigid kernel throws a touching pile of bodies lighter than about 0.1 g apart (KB-PHYS-LIGHTPILE1), and the
-    // pieces keep their true mass, so a body whose pieces would be that light is refused here, not at the break.
+    // The rigid kernel throws a touching pile of light bodies apart (KB-PHYS-LIGHTPILE1): at rest under about 0.1 g
+    // each, and under about 0.4 g once the pile moves, as the pieces of a pushed body do. The pieces keep their true
+    // mass, so a body whose pieces would be that light is refused here, not at the break.
     const pieces = this.fractureModel && this.fractureMode === 'impact' ? 256 : this.cellCount;
     const pieceMass = (this._baseVolume * this.density) / pieces;
-    if (!(pieceMass >= 1e-4))
+    if (!(pieceMass >= 5e-4))
       throw breakableInput(
-        `A breakable body's pieces must average 0.1 g or more (got ${pieceMass} kg: ${this._baseVolume} m³ at ${this.density} kg/m³ in ${pieces} pieces); set the real density (the default is 1 kg/m³), or use fewer cells or a larger body`,
+        `A breakable body's pieces must average 0.5 g or more (got ${pieceMass} kg: ${this._baseVolume} m³ at ${this.density} kg/m³ in ${pieces} pieces); set the real density (the default is 1 kg/m³), or use fewer cells or a larger body`,
       );
 
     this.initializeIntact();
@@ -1692,7 +1693,11 @@ export class BreakableBody {
     }
 
     // Compute falloff weights for distributing residual blast/impact push across detached fragments near the hit.
+    // A direct push is shared by mass times falloff, so pieces at one distance leave at one speed, as the body they were
+    // an instant before would have: a share by falloff alone gave a light piece a heavy one's impulse, more kinetic
+    // energy than the impulse gives the whole body, and neighbours still touching a sliding speed (KB-BREAK-HYPERSPEED1).
     const fragWeights: number[] = [];
+    const fragMassWeights: number[] = [];
     let totalWeight = 0;
     for (let i = 0; i < detachedGroups.length; i++) {
       const group = detachedGroups[i]!;
@@ -1701,7 +1706,8 @@ export class BreakableBody {
       const d = Math.hypot(worldCom[0] - worldPoint[0], worldCom[1] - worldPoint[1], worldCom[2] - worldPoint[2]);
       const w = d < radius ? Math.max(0, 1 - d / radius) : 0;
       fragWeights.push(w);
-      totalWeight += w;
+      fragMassWeights.push(w * props.mass);
+      totalWeight += w * props.mass;
     }
 
     for (let i = 0; i < detachedGroups.length; i++) {
@@ -1727,7 +1733,7 @@ export class BreakableBody {
           this.nudgeBody(frag.body, worldPoint, impulseMag, null, share, true, lift);
         } else if (!fromContact || island.anchored) {
           // For fixed structures hit by a ball or direct applyImpact, transfer a proportional share of the impulse.
-          const share = totalWeight > 1e-6 ? weight / totalWeight : 0;
+          const share = totalWeight > 0 ? fragMassWeights[i]! / totalWeight : 0;
           const kick = impulseMag * share * (fromContact ? 0.35 : 0.75);
           if (kick > 0) {
             if (impulseDir) {

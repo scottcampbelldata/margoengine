@@ -31,18 +31,15 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   `setMassProperties` or leaving them to the collider's density changes nothing, and two touching cubes of 0.06 mg
   each are still, so it needs the many-contact pile. The contact solve is the place to look for a constant in
   kilograms (a regularisation or a cap on inverse mass). The breakable entry refuses a body whose pieces would average
-  under 0.1 g (`tests/breakable-extremes.test.js`); that check goes when this is fixed.
-
-### Open 2026-11-29: a breakable pane hit with a gigajoule a kilogram comes apart with 4.5 times the energy given (KB-BREAK-HYPERSPEED1, physics breakable)
-
-- **Repro:** a `BreakableWorld` body `{ size: [1, 0.005, 1], density: 1, cellCount: 12, seed: 3, bondStrength: 1e-9 }`
-  in a world without gravity, `body.applyImpact([0, 0.0025, 0], [0, -J, 0], 2)` with J = m sqrt(2e9) (44.7 km/s for
-  the 5 g pane), three steps: the pieces carry 2.28e7 J for the 5e6 J given. At a megajoule a kilogram and below, and
-  for cubes at any energy tried, they carry 0.6 of it.
-- **Cause:** the pieces leave with different shares of the impulse, so neighbours slide past each other at
-  kilometres a second, hundreds of times their size a step, while still in contact; the energy comes from the
-  contacts between them, not from the push (the shares are the same at every energy). Not traced further. A film
-  has no use for 200 times TNT's energy a kilogram; the sweep stops at a megajoule a kilogram and docs/limits.md says so.
+  under 0.5 g (`tests/breakable-extremes.test.js`); that check goes when this is fixed.
+- **A moving pile fails heavier (2026-11-29, the breakable lane):** the 0.1 g line is for a pile at rest. The pieces
+  of a breakable body pushed as one (`body.applyImpact(point, [0, -J, 0], 2 * size)` with `bondStrength: 1e-9`, 12
+  cells, no gravity, three steps), which leave at nearly one speed and stay touching, throw "went past 1e15" at any
+  speed down to 1.4 mm/s when they average 0.1 to 0.2 g; at 0.3 g from about 14 m/s; at 0.4 g four of 259 runs gained
+  energy (up to 100,000 times, from 800 m/s up); at 0.5 g and 0.7 g none of 518 did; at 1 g one 5 mm pane at 14 km/s
+  came out with 0.98 of the energy given where 0.565 is right. So the fault thins out with mass and grows with speed
+  rather than stopping at a line. This is what KB-BREAK-HYPERSPEED1 (closed 2026-11-29) was, once the breakable's own
+  share of it was fixed.
 
 ### Open 2026-11-28: a blast or a fragment hit on a breakable body given as a `BreakableWorld` adds its impulse twice (KB-BREAK-BLASTTWICE1, physics explosive)
 
