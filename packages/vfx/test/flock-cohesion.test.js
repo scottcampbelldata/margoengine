@@ -9,6 +9,7 @@
 // 0.995; the flock is one group when its largest cluster linked at 3 m (about 3 nearest-neighbour distances) holds at
 // least 95% of the boids.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { createFlockState, stepFlockCPU } from '../dist/flocking.js';
 
@@ -50,15 +51,29 @@ function clusters(b, n, link) {
   return [...size.values()].sort((x, y) => y - x);
 }
 
-function polarization(b, n) {
+/** Polarization of the boids `members` (default: all `n`). */
+function polarization(b, n, members = Array.from({ length: n }, (_, i) => i)) {
   let x = 0, y = 0, z = 0;
-  for (let i = 0; i < n; i++) {
+  for (const i of members) {
     const l = Math.hypot(b[i * F + 4], b[i * F + 5], b[i * F + 6]);
     x += b[i * F + 4] / l;
     y += b[i * F + 5] / l;
     z += b[i * F + 6] / l;
   }
-  return Math.hypot(x, y, z) / n;
+  return Math.hypot(x, y, z) / members.length;
+}
+
+/** The boids of the largest single-link cluster at `link` metres. */
+function largest(b, n, link) {
+  const parent = Array.from({ length: n }, (_, i) => i);
+  const root = (i) => (parent[i] === i ? i : (parent[i] = root(parent[i])));
+  for (let i = 0; i < n; i++)
+    for (let j = i + 1; j < n; j++)
+      if (Math.hypot(b[i * F] - b[j * F], b[i * F + 1] - b[j * F + 1], b[i * F + 2] - b[j * F + 2]) < link)
+        parent[root(i)] = root(j);
+  const groups = new Map();
+  for (let i = 0; i < n; i++) groups.set(root(i), [...(groups.get(root(i)) ?? []), i]);
+  return [...groups.values()].sort((p, q) => q.length - p.length)[0];
 }
 
 test('GPUFlock cohesion: a free fast-tier flock stays one group, polarized as measured starling flocks', () => {
@@ -70,4 +85,25 @@ test('GPUFlock cohesion: a free fast-tier flock stays one group, polarized as me
   assert.ok(sizes[0] >= 0.95 * n, `one group: clusters ${sizes.slice(0, 4).join('/')}`);
   const pol = polarization(s.boids, n);
   assert.ok(pol >= 0.844 && pol <= 0.995, `polarization ${pol.toFixed(3)} within Cavagna 2010's 0.844 to 0.995`);
+});
+
+// Held out: the defaults were set from Ballerini et al. 2008 (Animal Behaviour), Table 1's spacing and speeds, and from
+// the PNAS paper's six to seven neighbours; no default was fitted to polarization. The bound is the scatter of the 24
+// flocks of Cavagna et al. 2010, Table S1 (test/fixtures/starling-flocks.json): their mean +- 2 SD.
+test('GPUFlock held out: both tiers fly as polarized as the 24 measured starling flocks (Cavagna 2010, Table S1)', () => {
+  const data = JSON.parse(readFileSync(new URL('./fixtures/starling-flocks.json', import.meta.url), 'utf8'));
+  const pols = data.cavagna2010TableS1.flocks.map((f) => f.polarization);
+  assert.equal(pols.length, 24);
+  const mean = pols.reduce((s, v) => s + v, 0) / pols.length;
+  const sd = Math.sqrt(pols.reduce((s, v) => s + (v - mean) ** 2, 0) / (pols.length - 1));
+  const lo = mean - 2 * sd, hi = Math.min(1, mean + 2 * sd);
+  const n = 300;
+  for (const fidelity of ['fast', 'high']) {
+    const options = { count: n, seed: 11, fidelity, bounds: { shape: 'sphere', radius: 5000 } };
+    const s = ball(options, n);
+    for (let k = 0; k < 30 * 60; k++) stepFlockCPU(s, options, 1 / 60);
+    // Polarization as Cavagna et al. measure it, over one flock: the largest cluster linked at 3 m.
+    const pol = polarization(s.boids, n, largest(s.boids, n, 3));
+    assert.ok(pol >= lo && pol <= hi, `${fidelity}: polarization ${pol.toFixed(3)} outside ${lo.toFixed(3)}..${hi.toFixed(3)}`);
+  }
 });

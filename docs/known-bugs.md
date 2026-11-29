@@ -6,6 +6,19 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-11-29: a free GPUFlock of the 'high' tier sheds groups (KB-FLOCK-HIGHSPLIT1, LIFE-04, vfx/flocking)
+
+- **Repro:** the repro of KB-FLOCK-FASTSPLIT1 below with `fidelity: 'high'`: the clusters linked at 3 m go from one of
+  400 to 354/39/4/3 at 20 s and 302/39/24/20 at 60 s; polarization stays 0.96 to 0.98, inside the measured range.
+  Measured starling flocks are one group.
+- **Cause (not yet pinned down):** the tier steers by the zones of Couzin et al. (2002) over the 7 topological
+  neighbours, so a boid at the rim whose 7 nearest all lie inside `orientationRadius` feels no attraction and nothing
+  draws the rim back. Adding StarDisplay's centrality-weighted pull toward the neighbours' centre to the attraction
+  term (1 or 3 times the centrality) made it worse in a probe (groups of about 90 by 60 s), so the fix is not that
+  one term alone.
+- **Fix:** open; it goes with the StarDisplay rework of both tiers (soft separation, cruise-speed control, banked
+  turns under gravity), which must keep `SchoolSolver` (`@margoengine/physics/schooling`) and the high tier the same rule.
+
 ### Fixed 2026-11-29: a free GPUFlock of the default 'fast' tier broke into groups of about 30 (KB-FLOCK-FASTSPLIT1, LIFE-04, vfx/flocking)
 
 - **Repro:** 400 default bird boids in a ball at 0.2 birds/m³, flying near +x inside a 5000 m sphere, stepped with

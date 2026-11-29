@@ -1196,3 +1196,17 @@ markers cannot be counted as separate observations. No image, author code or fit
   (.jpl.perkin.spectrum.txt), Ward's Collection hand specimens.
 - **Taken:** their linear sRGB albedos through the @margoengine/materials spectral path, quoted in docs/known-bugs.md
   as evidence. No spectrum file is in the repository and no asset uses them.
+
+## Measured starling flocks over Rome (LIFE-04 flocking, 2026-11-29)
+
+- **Source:** A. Cavagna, A. Cimarelli, I. Giardina, G. Parisi, R. Santagati, F. Stefanini and M. Viale, "Scale-free
+  correlations in starling flocks", PNAS 107, 11865 to 11870 (2010), https://doi.org/10.1073/pnas.1005766107
+  (arXiv:0911.4393), Table S1; M. Ballerini, N. Cabibbo, R. Candelier, A. Cavagna, E. Cisbani, I. Giardina, A.
+  Orlandi, G. Parisi, A. Procaccini, M. Viale and V. Zdravkovic, "An empirical study of large, naturally occurring
+  starling flocks: a benchmark in collective animal behaviour", Animal Behaviour 76, 201 to 215 (2008),
+  https://doi.org/10.1016/j.anbehav.2008.02.004 (arXiv:0802.1667), Table 1. Retrieved 2026-11-29 from arXiv.
+- **Licence:** the arXiv preprints' licence to distribute; the values are measurements, copied as numbers with this
+  credit.
+- **Taken:** `packages/vfx/test/fixtures/starling-flocks.json`: Table S1's 24 flocks (birds, polarization, speed,
+  size) and Table 1's 10 flocks (birds, volume, density, nearest-neighbour distance, speed, concavity, balance shift,
+  thickness, aspect ratios and the three orientation cosines). Data only; no text, figure or code.

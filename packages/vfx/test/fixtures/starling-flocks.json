@@ -1,0 +1,357 @@
+{
+ "about": "Measured starling flocks (Sturnus vulgaris) over Rome. Numbers only, copied from the papers' tables; see THIRD-PARTY-NOTICES.md.",
+ "cavagna2010TableS1": {
+  "source": "A. Cavagna et al., Scale-free correlations in starling flocks, PNAS 107, 11865 (2010), doi 10.1073/pnas.1005766107, arXiv 0911.4393, Table S1",
+  "units": {
+   "speed": "m/s, centre of mass",
+   "size": "m, largest distance between two birds"
+  },
+  "note": "flagged: the row marked xx in the table",
+  "flocks": [
+   {
+    "event": "16-05",
+    "birds": 2941,
+    "polarization": 0.962,
+    "speed": 15.2,
+    "size": 79.2
+   },
+   {
+    "event": "17-06",
+    "birds": 552,
+    "polarization": 0.935,
+    "speed": 9.4,
+    "size": 51.8
+   },
+   {
+    "event": "21-06",
+    "birds": 717,
+    "polarization": 0.973,
+    "speed": 11.8,
+    "size": 32.1
+   },
+   {
+    "event": "25-08",
+    "birds": 1571,
+    "polarization": 0.962,
+    "speed": 12.1,
+    "size": 59.8
+   },
+   {
+    "event": "25-10",
+    "birds": 1047,
+    "polarization": 0.991,
+    "speed": 12.5,
+    "size": 33.5
+   },
+   {
+    "event": "25-11",
+    "birds": 1176,
+    "polarization": 0.959,
+    "speed": 10.2,
+    "size": 43.3
+   },
+   {
+    "event": "28-10",
+    "birds": 1246,
+    "polarization": 0.982,
+    "speed": 11.1,
+    "size": 36.5
+   },
+   {
+    "event": "29-03",
+    "birds": 440,
+    "polarization": 0.963,
+    "speed": 10.4,
+    "size": 37.1
+   },
+   {
+    "event": "31-01",
+    "birds": 2126,
+    "polarization": 0.844,
+    "speed": 6.8,
+    "size": 76.8,
+    "flagged": true
+   },
+   {
+    "event": "32-06",
+    "birds": 809,
+    "polarization": 0.981,
+    "speed": 9.8,
+    "size": 22.2
+   },
+   {
+    "event": "42-03",
+    "birds": 431,
+    "polarization": 0.979,
+    "speed": 10.4,
+    "size": 29.9
+   },
+   {
+    "event": "48-17",
+    "birds": 871,
+    "polarization": 0.886,
+    "speed": 11.2,
+    "size": 31.1
+   },
+   {
+    "event": "49-05",
+    "birds": 797,
+    "polarization": 0.995,
+    "speed": 13.9,
+    "size": 19.2
+   },
+   {
+    "event": "54-08",
+    "birds": 4268,
+    "polarization": 0.966,
+    "speed": 19.1,
+    "size": 78.7
+   },
+   {
+    "event": "57-03",
+    "birds": 3242,
+    "polarization": 0.978,
+    "speed": 14.1,
+    "size": 85.7
+   },
+   {
+    "event": "58-06",
+    "birds": 442,
+    "polarization": 0.984,
+    "speed": 10.1,
+    "size": 23.1
+   },
+   {
+    "event": "58-07",
+    "birds": 554,
+    "polarization": 0.977,
+    "speed": 10.5,
+    "size": 19.1
+   },
+   {
+    "event": "63-05",
+    "birds": 890,
+    "polarization": 0.978,
+    "speed": 9.9,
+    "size": 52.9
+   },
+   {
+    "event": "69-09",
+    "birds": 239,
+    "polarization": 0.985,
+    "speed": 11.8,
+    "size": 17.1
+   },
+   {
+    "event": "69-10",
+    "birds": 1129,
+    "polarization": 0.987,
+    "speed": 11.9,
+    "size": 47.3
+   },
+   {
+    "event": "69-13",
+    "birds": 1947,
+    "polarization": 0.937,
+    "speed": 9.6,
+    "size": 44.8
+   },
+   {
+    "event": "69-19",
+    "birds": 803,
+    "polarization": 0.975,
+    "speed": 13.8,
+    "size": 26.4
+   },
+   {
+    "event": "72-02",
+    "birds": 122,
+    "polarization": 0.992,
+    "speed": 13.2,
+    "size": 10.6
+   },
+   {
+    "event": "77-07",
+    "birds": 186,
+    "polarization": 0.978,
+    "speed": 9.3,
+    "size": 9.1
+   }
+  ]
+ },
+ "ballerini2008abTable1": {
+  "source": "M. Ballerini et al., An empirical study of large, naturally occurring starling flocks, Animal Behaviour 76, 201 (2008), doi 10.1016/j.anbehav.2008.02.004, arXiv 0802.1667, Table 1",
+  "units": {
+   "volume": "m^3",
+   "density": "birds per m^3",
+   "r1": "m, mean nearest-neighbour distance",
+   "speed": "m/s",
+   "thickness": "m, along the shortest axis I1",
+   "aspect21": "I2/I1",
+   "aspect31": "I3/I1"
+  },
+  "note": "i1DotGravity, velocityDotGravity, velocityDotI1: absolute cosines between the shortest axis I1, gravity and the velocity",
+  "flocks": [
+   {
+    "event": "32-06",
+    "birds": 781,
+    "volume": 930,
+    "density": 0.8,
+    "r1": 0.68,
+    "speed": 9.6,
+    "concavity": 0.03,
+    "balanceShift": 0.08,
+    "thickness": 5.33,
+    "aspect21": 2.97,
+    "aspect31": 4.02,
+    "i1DotGravity": 0.89,
+    "velocityDotGravity": 0.2,
+    "velocityDotI1": 0.06
+   },
+   {
+    "event": "28-10",
+    "birds": 1246,
+    "volume": 1840,
+    "density": 0.54,
+    "r1": 0.73,
+    "speed": 11.1,
+    "concavity": 0.34,
+    "balanceShift": -0.06,
+    "thickness": 5.29,
+    "aspect21": 3.44,
+    "aspect31": 6.93,
+    "i1DotGravity": 0.8,
+    "velocityDotGravity": 0.09,
+    "velocityDotI1": 0.41
+   },
+   {
+    "event": "25-11",
+    "birds": 1168,
+    "volume": 2340,
+    "density": 0.38,
+    "r1": 0.79,
+    "speed": 8.8,
+    "concavity": 0.37,
+    "balanceShift": -0.1,
+    "thickness": 8.31,
+    "aspect21": 1.9,
+    "aspect31": 5.46,
+    "i1DotGravity": 0.92,
+    "velocityDotGravity": 0.12,
+    "velocityDotI1": 0.14
+   },
+   {
+    "event": "25-10",
+    "birds": 834,
+    "volume": 2057,
+    "density": 0.34,
+    "r1": 0.87,
+    "speed": 12.0,
+    "concavity": 0.05,
+    "balanceShift": 0.0,
+    "thickness": 6.73,
+    "aspect21": 2.65,
+    "aspect31": 4.98,
+    "i1DotGravity": 0.99,
+    "velocityDotGravity": 0.18,
+    "velocityDotI1": 0.18
+   },
+   {
+    "event": "21-06",
+    "birds": 617,
+    "volume": 2407,
+    "density": 0.24,
+    "r1": 1.0,
+    "speed": 11.2,
+    "concavity": 0.04,
+    "balanceShift": 0.0,
+    "thickness": 7.23,
+    "aspect21": 2.56,
+    "aspect31": 4.53,
+    "i1DotGravity": 0.96,
+    "velocityDotGravity": 0.09,
+    "velocityDotI1": 0.11
+   },
+   {
+    "event": "29-03",
+    "birds": 448,
+    "volume": 2552,
+    "density": 0.13,
+    "r1": 1.09,
+    "speed": 10.1,
+    "concavity": 0.2,
+    "balanceShift": 0.0,
+    "thickness": 6.21,
+    "aspect21": 3.58,
+    "aspect31": 5.96,
+    "i1DotGravity": 0.97,
+    "velocityDotGravity": 0.27,
+    "velocityDotI1": 0.06
+   },
+   {
+    "event": "25-08",
+    "birds": 1360,
+    "volume": 12646,
+    "density": 0.09,
+    "r1": 1.25,
+    "speed": 11.9,
+    "concavity": 0.19,
+    "balanceShift": 0.16,
+    "thickness": 11.92,
+    "aspect21": 3.32,
+    "aspect31": 5.12,
+    "i1DotGravity": 0.95,
+    "velocityDotGravity": 0.14,
+    "velocityDotI1": 0.12
+   },
+   {
+    "event": "17-06",
+    "birds": 534,
+    "volume": 5465,
+    "density": 0.08,
+    "r1": 1.3,
+    "speed": 9.1,
+    "concavity": 0.18,
+    "balanceShift": 0.5,
+    "thickness": 9.12,
+    "aspect21": 2.76,
+    "aspect31": 6.94,
+    "i1DotGravity": 0.91,
+    "velocityDotGravity": 0.09,
+    "velocityDotI1": 0.32
+   },
+   {
+    "event": "16-05",
+    "birds": 2631,
+    "volume": 28128,
+    "density": 0.06,
+    "r1": 1.31,
+    "speed": 15.2,
+    "concavity": 0.15,
+    "balanceShift": 0.0,
+    "thickness": 17.14,
+    "aspect21": 2.46,
+    "aspect31": 8.36,
+    "i1DotGravity": 0.9,
+    "velocityDotGravity": 0.19,
+    "velocityDotI1": 0.25
+   },
+   {
+    "event": "31-01",
+    "birds": 1856,
+    "volume": 33487,
+    "density": 0.04,
+    "r1": 1.51,
+    "speed": 6.9,
+    "concavity": 0.24,
+    "balanceShift": 0.17,
+    "thickness": 19.0,
+    "aspect21": 2.44,
+    "aspect31": 4.07,
+    "i1DotGravity": 0.95,
+    "velocityDotGravity": 0.09,
+    "velocityDotI1": 0.13
+   }
+  ]
+ }
+}

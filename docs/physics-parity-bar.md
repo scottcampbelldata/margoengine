@@ -534,8 +534,12 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
      `GPUFlock` gives the same bits whatever the boid order ("topological: ..." in `packages/vfx/test/flocking.test.js`)
      and `SchoolSolver` ranks exactly the 7 nearest of each member's zone ("LIFE-04 scale: ..." in
      `tests/coupling/schooling-scale.test.js`).
-  2. Open: no check against measured flocks or schools (starling or fish nearest-neighbour distance, polarization,
-     density).
+  2. Open. Held out and passing: both tiers' polarization against the 24 starling flocks of Cavagna et al. 2010
+     (Table S1, mean 0.9645 +- 2 SD 0.0347), and the fast tier stays one group (fixed 2026-11-29, KB-FLOCK-FASTSPLIT1;
+     "GPUFlock held out: ..." and "GPUFlock cohesion: ..." in `packages/vfx/test/flock-cohesion.test.js`, data in
+     `packages/vfx/test/fixtures/starling-flocks.json`). Still open: the high tier sheds groups in free flight
+     (KB-FLOCK-HIGHSPLIT1); shape (thin along gravity, Ballerini 2008 Table 1), r_n against r1 n^(1/3) and the decay
+     of g(n) (Ballerini PNAS 2008) are not met by either tier yet; fish schools are not checked.
   3. Met: obstacles of any shape are in (`fields`, distance fields of meshes baked by `bakeSDF`, placed or carried
      by a body; "GPUFlock fields: ..." in `packages/vfx/test/flock-fields.test.js`) and the scene's lights (`lit`: the engine's sun and
      ambient, `Clustered` lights, `Shadows` sun shadows; "GPUFlock lit: ..." in `packages/vfx/test/flock-lit.test.js`);
