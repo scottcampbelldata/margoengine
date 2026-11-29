@@ -934,12 +934,11 @@ Values typed into `packages/physics/tests/breach.test.js` (data only; no code, n
   doi:10.1061/(ASCE)0733-9429(2008)134:9(1285). ©ASCE. Taken: Big Bay's volume, depths, breach, time and peak.
 - **Pierce, Thornton and Abt (2010)**, *Predicting Peak Outflow from Breached Embankment Dams*, Colorado State University
   for the NDSRB, https://damsafety-prod.s3.amazonaws.com/s3fs-public/files/PredictPeakOutflwBrchEmbkDms2010.pdf. No
-  licence statement. Taken: Taum Sauk's, Banqiao's and Shimantan's volumes, depths and peaks, and the USDA-ARS test 1
-  reservoir volume.
+  licence statement. Taken: the USDA-ARS test 1 and IMPACT test 1-02 reservoir volumes.
 - **West, Morris and Hassan (2018)**, *A guide to breach prediction*, HR Wallingford HRPP770,
   https://eprints.hrwallingford.com/1341/1/HRPP770-A-guide-to-breach-prediction.pdf. No licence statement. Taken: Lake
   Delhi's breach and time and Froehlich's 2016b peak relation as printed; the USDA-1 model results of Zhong et al. (2017).
-- **Hendron, Ehasz and Paul (2006)**, *Taum Sauk Upper Dam Breach*, FERC P-2277, https://efis.psc.mo.gov/Document/Display/103395,
+- **Hendron, Ehasz and Paul (2006)** (no longer used: Taum Sauk left the held-out set), *Taum Sauk Upper Dam Breach*, FERC P-2277, https://efis.psc.mo.gov/Document/Display/103395,
   and Missouri DNR (2005), *Taum Sauk Upper Reservoir Dam Failure*, https://efis.psc.mo.gov/Document/Display/114006. No
   licence statement. Taken: the breach's top and base widths, its time and the reservoir's area.
 - **Independent Panel of Engineers (2010)**, *Report on Breach of Delhi Dam*, https://damfailures.org/sites/default/files/wp-pdf/IR_Delhi.pdf.
@@ -950,7 +949,11 @@ Values typed into `packages/physics/tests/breach.test.js` (data only; no code, n
 - **CEATI DSIG (2017)**, *Evaluation of Numerical Models for Simulating Embankment Dam Erosion and Breach Processes*, USBR
   DSO-2017-02, https://www.usbr.gov/ssle/damsafety/TechDev/DSOTechDev/DSO-2017-02.pdf. US federal report; no licence
   statement. Taken: the USDA-ARS tests' geometry, jet-test erodibility, reservoir volume, inflow and outcomes, and the
-  WinDAM B, HR BREACH and NWS BREACH results.
+  WinDAM B, HR BREACH and NWS BREACH results; IMPACT test 1-02's jet-tested erodibility, observed inflow (read from
+  Figure 18), breach time and final width, and the SIMBA and HR BREACH runs' final widths (read from Figures 17 and 21).
+- **Hassan and Morris (2008, rev. 2009)**, *IMPACT Project Field Tests Data Analysis*, FLOODsite Report T04-08-04,
+  https://repository.tudelft.nl/file/File_c8e99d92-4b99-4ded-ae8c-7f960c413784. "© FLOODsite Consortium", dissemination
+  Public. Taken: IMPACT test 1-02's as-built geometry and the measured outflow peak read from its Figure 4.
 - **Wu (2016)**, *Introduction to DLBreach* (v2016.4), Clarkson University,
   https://webspace.clarkson.edu/~wwu/Reports/Technical%20Report%20of%20DLBreach%20Apr-2016.pdf. No licence statement.
   Taken: the USDA-ARS test 1 and IMPACT field test 1 inputs and results (Tables 6.3 and 6.4). The report was read; no

@@ -173,6 +173,70 @@ test('the USDA-ARS overtopping tests: test 1 breaches near the published models,
   near(two.bottom, 5.8 * FT, 1e-9, 'test 2 never breaches: the bottom stays at the notch');
 });
 
+// IMPACT field test 1-02, Rossvatn, Norway, 2002 (Hassan and Morris 2008, FLOODsite T04-08-04, the recommended as-built
+// values): a clay embankment 5.9 m high, crest 2 m, faces 2.4 and 2.25 (h:v), a pilot notch 0.45 m deep, 5.5 m wide at its
+// bottom and 7.8 m at its top. Its jet-tested erodibility, 1.42 cm^3/(N s), is USBR DSO-2017-02's (p. 35); no critical shear
+// was measured, so it takes the 0.15 Pa of a cohesive soil's floc size (Wu 2016). The reservoir is a reach of river, about
+// 63,000 m^3 at the notch (Pierce et al. 2010); its inflow is the observed one (DSO-2017-02, Fig. 18), released from an
+// upstream dam so that it swamps the breach's own surge, read from the figure as [hours, m^3/s].
+const IMPACT_INFLOW = [
+  [0, 0],
+  [2.8, 0],
+  [3.6, 5],
+  [3.9, 20],
+  [4.15, 50],
+  [4.3, 200],
+  [4.5, 360],
+  [4.6, 395],
+  [4.95, 395],
+  [5.05, 300],
+  [5.2, 200],
+  [9.1, 200],
+  [9.25, 100],
+  [9.4, 0],
+];
+const impactInflow = (t) => {
+  const h = t / 3600;
+  for (let i = 1; i < IMPACT_INFLOW.length; i++)
+    if (h <= IMPACT_INFLOW[i][0]) {
+      const [a, qa] = IMPACT_INFLOW[i - 1],
+        [b, qb] = IMPACT_INFLOW[i];
+      return qa + ((qb - qa) * (h - a)) / (b - a);
+    }
+  return 0;
+};
+
+test('IMPACT field test 1-02: the clay bank breaches when it did and as wide as it ended, nearer than the published runs', (t) => {
+  const invert = 5.9 - 0.45,
+    breach = DamBreach.alone({
+      dam: { crest: 5.9, base: 0, crestLength: 36, crestWidth: 2, upstreamSlope: 2.4, downstreamSlope: 2.25 },
+      reservoir: { level: invert, storage: { volume: 63_000, exponent: 2 }, inflow: impactInflow },
+      failure: { mode: 'instant', bottom: invert, width: 5.5 },
+      growth: { model: 'erosion', erodibility: 1.42e-6, criticalShear: 0.15, sideSlope: (7.8 - 5.5) / 2 / 0.45 },
+    });
+  let s,
+    through = null;
+  for (let time = 0; time < 10 * 3600; time += 10) {
+    s = breach.advance(10, 2);
+    if (through === null && s.bottom < invert - 0.5) through = s.time;
+  }
+  // Measured (DSO-2017-02, Table 2; FS08, Fig. 4): the breach through at about 15,000 s, 21.2 m wide at the end, and the
+  // outflow peaking at 390 m^3/s, nearly all of it the released inflow.
+  t.diagnostic(`through at ${through} s, final width ${s.width.toFixed(1)} m, peak ${s.peak.toFixed(0)} m^3/s`);
+  // Published runs of the same test (DSO-2017-02, Figs. 17 and 21): HR BREACH from the same jet-tested erodibility (M2)
+  // ends about 10 m wide; SIMBA's first run, from an assumed k_d of 9, about 29 m. Their later runs (SIMBA at 5.1, about
+  // 20 m; HR BREACH at 17.7 and 35, about 39 m) had k_d fitted to this test, so they are not predictions.
+  const error = Math.abs(Math.log10(s.width / 21.2));
+  for (const [model, width] of [
+    ['HR BREACH M2', 10],
+    ['SIMBA first run', 29],
+  ])
+    assert.ok(error <= Math.abs(Math.log10(width / 21.2)), `${model} (${width} m) is nearer than ${s.width} m`);
+  // Through nearer the measured time than SIMBA's first run, which breached about 40 minutes early (DSO-2017-02, p. 34).
+  // The peak is the released inflow's more than the breach's, so it is reported, not judged.
+  assert.ok(Math.abs(through - 15_000) <= 40 * 60, `through at ${through} s`);
+});
+
 // Wahl (1998), "Prediction of Embankment Dam Breach Parameters", USBR DSO-98-004, Table A1: name, failure mode, water above
 // the breach bottom Vw (m^3), its depth hw (m), the breach height hb (m), its average width B (m), side slope Z (h:v), its
 // formation time tf (h, where given) and the measured peak outflow Qp (m^3/s), with the reservoir's surface area where a
@@ -194,27 +258,16 @@ const WAHL = [
   ['Little Deer Creek', 'piping', 1.36e6, 22.9, 27.1, 29.6, 0.75, 0.33, 1330, 125000],
   ['Quail Creek', 'piping', 30.8e6, 16.7, 21.3, 70.0, 0.1, 1.0, 3110, null],
 ];
-// Held out: embankment failures in neither Wahl's 1998 table nor Froehlich's 1995 sets, their peaks reconstructed at the dam.
-// Big Bay 2004 (Yochum et al. 2008: peak by unsteady flow modelling checked on surveyed high-water marks), Taum Sauk 2005
-// (FERC 2006 via Pierce et al. 2010; breach 219.5 m at the top, 131.1 m at the base, about 25 minutes, Hendron et al.
-// 2006; 55 acres, Missouri DNR), Lake Delhi 2010 (Independent Panel 2010: 3,790 ac-ft at 896 ft and 9,920 ac-ft at 904.8 ft;
-// breach and time as HR Wallingford HRPP770 gives Froehlich's 2016 data), and Banqiao and Shimantan 1975 (Fujia and Yumei
-// 1994, via Pierce et al. 2010), whose breaches are not recorded.
+// Held out: embankment failures in neither Wahl's 1998 table nor Froehlich's 1995 and 2008 sets, their peaks reconstructed
+// at the dam. Froehlich's 2008 table is not openly published; HR Wallingford's HRPP770 (West, Morris and Hassan 2018,
+// section 4.4) takes Big Bay and Lake Delhi from Froehlich's 2016 data as "not included in the development of any of the"
+// parametric models it compares, Froehlich 2008 among them, and Lake Delhi failed in 2010, after it. Taum Sauk, Banqiao and
+// Shimantan are left out: no open source shows them absent from Froehlich's 2008 table.
+// Big Bay 2004 (Yochum et al. 2008: peak by unsteady flow modelling checked on surveyed high-water marks) and Lake Delhi 2010
+// (Independent Panel 2010: 3,790 ac-ft at 896 ft and 9,920 ac-ft at 904.8 ft; breach and time as HRPP770 gives them).
 const AF = 1233.48;
 const HELD_OUT = [
   ['Big Bay', 'piping', 17.5e6, 13.5, 13.56, 83.2, 0.95, 0.92, 4160, null],
-  [
-    'Taum Sauk',
-    'overtopping',
-    5.39e6,
-    31.46,
-    31.46,
-    (219.5 + 131.1) / 2,
-    (219.5 - 131.1) / 2 / 31.46,
-    25 / 60,
-    7743,
-    0.223e6,
-  ],
   [
     'Lake Delhi',
     'overtopping',
@@ -231,8 +284,6 @@ const HELD_OUT = [
       [11.2, 9920 * AF],
     ],
   ],
-  ['Banqiao', 'overtopping', 6.12e8, 26.11, 26.11, null, null, null, 78000, null],
-  ['Shimantan', 'overtopping', 1.11e8, 26.55, 26.55, null, null, null, 30000, null],
 ];
 /**
  * The simulated peak over the measured one: through the case's measured breach, cut from the water's surface and grown to it
@@ -278,7 +329,7 @@ const skill = (ratios) => {
 const WAHL_SE = 0.16;
 
 test('held-out failures: the routed breach is at least as accurate as the published peak relations', (t) => {
-  const withBreach = HELD_OUT.filter((c) => c[5] !== null),
+  const withBreach = HELD_OUT,
     report = (label, s) =>
       t.diagnostic(`${label}: mean ${s.mean.toFixed(3)}, rms ${s.rms.toFixed(3)} log cycles, n ${s.n}`);
   // Through the measured breaches: as accurate as Froehlich's relations from the same breaches, and its mean within the
@@ -291,12 +342,12 @@ test('held-out failures: the routed breach is at least as accurate as the publis
   report('Froehlich 1995b', from1995);
   assert.ok(routed.rms <= from2016.rms && routed.rms <= from1995.rms, `routed rms ${routed.rms}`);
   assert.ok(Math.abs(routed.mean) <= (2 * WAHL_SE) / Math.sqrt(routed.n), `routed mean ${routed.mean}`);
-  // Predicted: Froehlich's 2008 breach from the failure, against his 1995b peak regression, on all five.
+  // Predicted: Froehlich's 2008 breach from the failure, against his 1995b peak regression, on both.
   for (const model of ['froehlich', 'froehlich1995']) {
     const predicted = skill(HELD_OUT.map((c) => peakRatio(c, model))),
       regression = skill(HELD_OUT.map(froehlich1995b));
     report(`${model} breach`, predicted);
-    report('Froehlich 1995b, all five', regression);
+    report('Froehlich 1995b, both', regression);
     assert.ok(predicted.rms <= regression.rms, `${model}: rms ${predicted.rms} against ${regression.rms}`);
   }
 });
