@@ -713,7 +713,11 @@ export interface VRMHandle {
   readonly gaze: VRMGaze | null;
   /** Explicit gaze angles in degrees, for motion capture or VRMA; null (default) follows lookAtTarget. */
   lookAtGaze: VRMGaze | null;
-  /** What this model cannot show: MToon-only colour binds, by expression. Empty for most avatars. */
+  /**
+   * Colour binds this handle does not drive, by expression: the MToon-only `shadeColor`, `rimColor`, `matcapColor`
+   * and `outlineColor`. `MToon.attach(model, { expressions })` drives them; without it they are not shown. Empty for
+   * most avatars.
+   */
   readonly unsupported: readonly string[];
   /** Add a pose producer, evaluated before gaze, expressions and springs, in registration order. Returns its removal. */
   addPoseSource(update: (delta: number) => void): () => void;
@@ -736,8 +740,9 @@ function transformRows(offset: readonly number[], scale: readonly number[], turn
 /**
  * Brings an avatar to life on a model: expressions, gaze and spring bones run every frame in the order the
  * specification recommends, after any clip. Pass the model's `Animation` (`@margoengine/animation`), which plays the
- * morph targets, and `options.animator` when an Animator poses the model. Colours bound to MToon-only fields are listed
- * in `unsupported`: the model draws MToon materials by their glTF fallback.
+ * morph targets, and `options.animator` when an Animator poses the model. Colour binds to MToon-only fields are listed
+ * in `unsupported`; pass `handle.expressions` to `MToon.attach` (`@margoengine/rigging/mtoon`) to draw them. Without
+ * MToon the model draws MToon materials by their glTF fallback, with no toon shading, outlines or those binds.
  * @throws RangeError when the avatar does not fit the model.
  */
 export function addVRM(animation: Animator['animation'], avatar: VRMAvatar, options: AddVRMOptions = {}): VRMHandle {

@@ -529,7 +529,7 @@ const animation = new Animation(model);
 const vrm = addVRM(animation, avatar);
 vrm.expressions.set('happy', 1); // 0 to 1, shown from the next frame
 vrm.lookAtTarget = [0, 1.5, 2]; // the eyes follow this world point
-console.log(vrm.unsupported); // what this renderer cannot show, by expression
+console.log(vrm.unsupported); // MToon-only colour binds, shown only with MToon (below)
 vrm[Symbol.dispose](); // back to neutral
 ```
 
