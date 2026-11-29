@@ -6781,7 +6781,7 @@ only: no timings.
 | Own physics collision completeness (`@margoengine/physics`, 2026-11-24) | Measured: a shape cast of a capsule sliding 5 mm clear over a box floor 800 m across reports a false hit from 1 of 25 start points (Rapier 0.21: 5 of 25), a limit of 32-bit numbers at that size; at 20 mm and above, and on floors up to 200 m, none (`packages/physics/scripts/compare-rapier-floors.mjs`). Partly built: Rapier's Soft-bodies guide page, as `@margoengine/physics/soft` (ropes, cloth, particle meshes, pinning, kinematic targets, forces, edge tearing and two-way contact with every collider shape through the kernel's swept particle probe); missing, in progress: cells and the finite-element solver, plasticity, cuts, clusters and root frames, attached particles and skinning, each a row in the parity document; a soft body has no surface collider unless asked (Rapier makes one by default): its particles meet every rigid collider through the swept contact query and its triangles meet what lies over their inside through the face query, both two-way, so a surface collider would answer a second time (a rigid mesh pushing a body the cloth already holds) and, tried as the default, threw the lightest bodies with the mesh's vertex speeds; it is for rays and queries (`soft.createSurfaceCollider`, `setSurfaceCollider`). By method: contacts are found once a step and held through its pieces as the surface they were found on (a face by its plane turning with the body, a round place or corner from its centre of curvature), so a body that turns far within one step (a light rod spinning at hundreds of radians a second) meets planes that were right at the step's start; the sheet's thickness against rigid bodies is the particles' radius, by default the circumradius of the widest triangle (7 cm on a cloth of 10 cm cells), so a body rests that far above the triangles; rigid edges, a woven sheet's threads and a triangle mesh's edges are solved exactly together with the links and the contacts with bodies (Newton steps of a bounded conjugate gradient, MPRGP, so their stretch does not depend on the iterations, substeps or mass ratio), while rigid edges in other loops (a sheet braced with both diagonals of every cell) keep the Gauss-Seidel sweep, whose stiffness does depend on the iterations; `Rope` is a chain of rigid links. A deformable trimesh (`deformable: true`, `collider.setVertices`) moves as a kinematic body does: each vertex goes in a straight line over the step at its velocity, a triangle's speed is the mean of its three vertices', and a surface that turns or folds within one step is not swept through the turn (set it every step to follow a curve). By design: the shapes, queries, events, filters and hooks of Rapier 3D's public user guide, row by row in [physics-collision-parity.md](physics-collision-parity.md), each with a test. Enforced: a mesh, height field or voxel grid meets no other mesh (a voxel grid meets another grid), and a half space meets no mesh or half space; a compound's mesh, height field or voxel part meets convex colliders and the convex parts of other compounds, and no mesh or half space; a compound holds no compound; every convex shape, mesh, height field, voxel grid, compound and half space is a query shape; `setShape` cannot make or change a compound. Measured: rest heights, ray and cast distances and projections of the shapes added here against Rapier 0.21 as a black box (`tests/next-segments.test.js`, `next-round.test.js`, `next-halfspace.test.js`, `next-query-shapes.test.js`, `next-skin.test.js`) and against closed forms (`kernel/tests/halfspace.rs`, `round_polyhedra.rs`, `collision_types.rs`); Rapier's projection onto a round hull is iterative and differs from the closed form by up to 0.008 m, where Margo's is exact. | By method: a half space meets a convex collider through a box laid under that collider for the pair (its top face the plane), so its contacts cost a box's, and its broad-phase box is a slab or the world (1e6 m); `contactPair` against a mesh gives each triangle's own normal, without the seam smoothing of `fixInternalEdges`; an `oriented` mesh decides a point by the parity of the surface crossings of a ray from it, so a surface that is not closed gives parity's answer, and it changes point queries and solid rays, not contacts; a `contactSkin` or a `softCcdPrediction` widens a collider's box in the broad phase by that much, so a large one makes more pairs; the contact modifier is a Wasm import called for each touching pair that has a collider with `modifyContacts`, and changes only that step's friction, restitution, normal, contacts and surface velocity. A shape cast reads a start as touching when the shapes are within 1e-6 of the largest of their sizes (a few millimetres on a floor a kilometre wide, where f32 has no more to give), and not by the contact margin: a shape 5 mm above a 40 m floor slides without a hit (`kernel/tests/cast_parallel.rs`, and against Rapier in `tests/next-query-shapes.test.js`). Not measured: speed of any of it (build phase), or a contact modifier on thousands of pairs. | A skin of 0.3 m on a large floor, or a modifier on every pair of a big pile, makes a step slower than the same world without them; the numbers are not measured yet. | Keep skins to a few centimetres, set `modifyContacts` only on the colliders that need it, and filter pair queries by the colliders asked about. |
 | Own physics framework memory (`@margoengine/physics/world`, 2026-11-25) | By method: the rigid kernel and the soft kernel are each their own Wasm instance with their own memory, so their state regions name that memory (`Region.memory`, transitional) instead of lying in the world's one shared memory (docs/physics-framework.md, section 3), and soft-rigid contact still copies through TypeScript. | The shared-memory module layout is being built (lane D); until it lands, the regions say where their bytes are. | Copies between the two kernels every step; nothing in a snapshot or a hash depends on it (`packages/physics/tests/world-snapshot.test.js`). | None needed: the field goes when the kernels move onto the shared memory. |
 | Own physics continuous collision (`@margoengine/physics`, 2026-11-08) (LIM-506) | By design: Rapier's `ccd_enabled` as `ccd` on `addBody` and `body.ccd`, and `is_ccd_active` as `body.ccdActive`. After each step a dynamic body with `ccd` that moved further than its thinnest piece is thick is swept from the pose the step began at to the pose it ended at, against every collider whose fat box meets its path's box, and put back to its first touch with its velocity kept; the next step's contacts then stop it. Stopped on a body that moves and runs no sweep of its own (a kinematic body, or a dynamic one without `ccd`), it rides with that body for the rest of the step, and a moving body that comes at it after it stopped carries it the same way. A surface the body already touches at the start of a step holds it no deeper than half its thickness. A slow body, or one with `ccd` off, moves exactly as before (the same bits), and so does a fast one sliding on a floor. Rapier's `min_ccd_dt`, `max_ccd_substeps`, `soft_ccd_prediction` and CCD sensor events are not served yet (batch 140.5). Measured (`tests/next-ccd.test.js`): 1,000 bullets at 300 m/s turning at up to 50 rad/s, as 2 cm balls, boxes and capsules, at a 2 cm box wall, a two-triangle mesh and a height field stood on end: with `ccd` no bullet's centre reaches the wall's middle plane; without it boxes pass; 200 spinning bullets at a 2 cm kinematic wall coming at 20 m/s, and at a free dynamic plate, never end a step past its middle. Rapier 0.21 with `ccd` on, as a black box through the root entry, on the same 1,000 shots: 974 balls, 189 boxes and 2 capsules end a step with their centre past the far face of the 2 cm box wall (they stop at the touch, then the next step carries them into the wall and its contacts push them out on the far side); 4 boxes pass the two-triangle mesh; none pass the height field. By method: conservative advancement (Mirtich 1996, as Catto sets it out in 2013) on a lower bound of the gap from GJK's closest points and support planes. | The sweep tests every collider's fat box against the path's box, with no tree over colliders, so a CCD body costs time in proportion to the colliders in the world; a body is put back to its first touch, so it loses the rest of that step's motion. Two CCD bodies that meet each stop at the touch, and neither carries the other within the step. | Many fast CCD bodies in a big world are slower than on Rapier until the tree over colliders lands (batch 129). | Turn `ccd` on only for bodies that move further than they are thick in a step |
-| Own physics strike pieces (`@margoengine/physics`, 2026-11-28, KB-PHYS-CCDKNOCK1) | By design: an island holding a dynamic body with `ccd` (and adaptive substeps on, the default) cuts each substep at its CCD pairs' time of impact and finds their points again from the first cut to the step's end (`kernel/src/strike.rs`). A piece closes at most 2 percent of the thinnest CCD piece (`STRIKE_ARC`; 0.4 mm on a 4 cm bar), is at least the larger of `ccdMinDt` and a 8,192th of the substep, and an island takes at most 512 pieces a step (`STRIKE_PIECES`; a 300 m/s bar striking a plate took up to 360), after which its substeps run whole, still found again at each start. Measured (`kernel/tests/strike.rs`): a spinning 4 x 4 x 12 cm steel bar striking a free plate is knocked within 5 percent of a step fine enough to find its points again, at 8 to 64 substeps. Not covered (KB-PHYS-CCDKNOCK2): islands with a joint, coupling, multibody, kinematic body, or a mesh, compound, filtered or modified pair run their substeps whole. Bodies without `ccd` are never cut: a body turning more than a radian a substep against another still strikes on the step's points. |
+| Own physics strike pieces (`@margoengine/physics`, 2026-11-28, KB-PHYS-CCDKNOCK1) | By design: an island holding a dynamic body with `ccd` (and adaptive substeps on, the default) cuts each substep at its CCD pairs' time of impact and finds their points again from the first cut to the step's end (`kernel/src/strike.rs`). A piece closes at most 2 percent of the thinnest CCD piece (`STRIKE_ARC`; 0.4 mm on a 4 cm bar), is at least the larger of `ccdMinDt` and a 8,192th of the substep, and an island takes at most 512 pieces a step (`STRIKE_PIECES`; a 300 m/s bar striking a plate took up to 360), after which its substeps run whole, still found again at each start. Measured (`kernel/tests/strike.rs`): a spinning 4 x 4 x 12 cm steel bar striking a free plate is knocked within 5 percent of a step fine enough to find its points again, at 8 to 64 substeps. Filtered pairs and kinematic bodies take pieces (KB-PHYS-CCDKNOCK2 stage 1a): the filter is asked once a step in the narrow phase, never in a piece, and a kinematic body is read inside a cut substep at its stage's pose moved on in a straight line and a constant turn at its velocity and spin over that substep (a kinematicPosition body on a smooth path follows its chord there, not its curve). A kinematic body's spin counts toward the piece length at its whole reach, as a dynamic body's: a 12 m plate turning at 3 rad/s closes at up to 25 m/s by turning, and its island took 850 to 1,044 pieces over the 3-step strike against about 330 for a still plate (planner's probe), a cost paid only while a CCD body strikes it. Mesh, height field, voxel and compound pairs take pieces (stage 1b): a piece finds again only the parts (triangles, cells, children) the step's narrow phase made, which are every one within the whole step's reach, so a part with no points when the step begins joins at the next step, as a pair the broad phase finds does; with contact clustering on, a piece solves each part's own points (as a world with clustering off) and the next step clusters them again. Not covered (KB-PHYS-CCDKNOCK2): islands with a joint, coupling, multibody or modified pair run their substeps whole. Bodies without `ccd` are never cut: a body turning more than a radian a substep against another still strikes on the step's points. |
 | Own physics cylinders and cones (`@margoengine/physics`, 2026-11-08) (LIM-512) | By design: Rapier's `cylinder`, `cone`, `roundCylinder` and `roundCone` as `cylinder` and `cone` with `radius`, `halfHeight` (along local Y, a cone's apex at +`halfHeight`) and `borderRadius` (default 0), as colliders and as compound parts, with rays, shape casts and point queries on them. Enforced: `radius` and `halfHeight` above 0 and finite, `borderRadius` 0 or more and finite. Measured against Rapier 0.21 as a black box (`tests/next-revolved.test.js`): the mass, centre and principal moments of sharp shapes within 1e-5 of Rapier's; 1,600 random rays hit the same body as Rapier, within 2e-5 m of an exact f64 surface and 1e-4 of its normal, never further off than Rapier; casts within 1e-5 m of the exact first touch, where Rapier's are up to 9.4e-4 m off; a cylinder on its cap and on its side and a cone on its base rest within 0.01 m of where Rapier rests them. A ray from 20 to 400 m away meets a sharp cone within 4 float32 rounding units of its length (`kernel/tests/revolve.rs`). By method: contacts by GJK and the expanding polytope on the core with the border as a margin, plus the cap, side line or apex that faces the other shape; a cap's contact points lie on a 16-sided polygon whose corners are on the rim, inside it by at most 1.9 percent of the radius between corners; mass and inertia are integrals over the rounded profile turned about the axis, so a round shape weighs its border too. | The border is a margin on GJK, so a round shape needs no mesh and no extra rows; faces held as faces let a cylinder stand on its cap with a full manifold. | A round shape weighs more than on Rapier, which weighs only the core (an accepted difference, more correct); rays and casts on a round shape run GJK's ray cast, slower than the closed forms of a sharp one; between a cap polygon's corners a contact sits up to 1.9 percent of the radius inside the true rim. | Give `mass` instead of `density` to match a Rapier scene's weights. |
 | Own physics convex decomposition (`@margoengine/physics/decomposition`, 2026-11-08) (LIM-517) | By design: `convexDecomposition(mesh, options)` returns `{shape: 'convexDecomposition', parts, concavity}`, a collider on `/next` and on the root entry; `/next` refuses the raw mesh with an `unsupported` MargoError naming the entry, so the search is never on its path. The method of Wei, Liu, Ling and Su 2022 (CoACD): concavity max(Hb, 0.3 Rv) on the mesh scaled to a largest side of 1, 3,000 samples per unit area, Monte Carlo tree search over 20 axis planes per axis, 500 iterations, 4 cuts ahead, ternary refinement, merging. Enforced: a closed mesh (each directed edge with its reverse, after welding equal positions when needed), whole triangles, indices in range, finite vertices, a volume; `concavity` above 0; whole `maxConvexHulls`, `planes`, `iterations`, `depth` of at least 1; `timeLimit` above 0. By design: the same mesh, options and seed give the same parts bit for bit in every engine (only + - * / and own roots); `timeLimit` (default 60,000 ms) throws `timeout`, never a part-done answer; `maxConvexHulls` (default 64) stops cutting with the least convex parts cut. By method: neighbours merge only over a whole shared cut face, not over part of one; the candidate planes are the three axes, no PCA (the paper's option). Measured against Rapier 0.21's V-HACD at defaults (`scripts/decomposition-vs-rapier.mjs`, one busy run): tube 4 parts to 7, Eq. 10 0.050 to 0.138; cup of five slabs 12 to 12, 0.032 to 0.035; closed cup 12 to 12, 0.025 to 0.052; torus 6 to 11, 0.036 to 0.030 with 8.8 percent hull volume over the mesh to 3.7; knight 15 to 19, 0.044 to 0.052; 1.1 to 17.3 s where Rapier takes 0.1 to 0.3 s. | A cut mesh keeps fine detail a voxel grid loses, and the tree search finds the cuts a greedy one misses (the paper's Fig. 9), so a body gets fewer, closer parts. | 5 to 120 times Rapier's build time on these meshes (a loss, perf history entry 81); the torus has fewer, looser parts than Rapier's at the same threshold; a mesh with holes is refused where V-HACD voxelizes it. | Decompose once at build time and store the parts; lower `iterations` or `planes` for speed; close a mesh's holes first, or give a fixed body a `trimesh`. |
 | Own physics body kinds and mass (`@margoengine/physics`, 2026-11-07) | By method: a body that stops being fixed finds the fixed colliders its boxes overlap by one walk over the sorted ends, so `setType` costs the world's collider count once; a body made fixed drops its pairs with fixed bodies. Enforced on both entries: `additionalPgsIterations` takes any whole number from 0 to 4294967295, Rapier's 32 bits, and throws a `RangeError` past it, where the root entry used to wrap 2^32 + 3 to 3 passes without a word; the kernel adds the counts without wrapping. | One body, one walk, no index kept for a rare call. | Measured on the root entry and matched: `setType(type, false)` keeps a sleeper asleep until the next step, which wakes it and what it touches whatever `wakeUp` said, and a body made fixed is not woken before that step; a still kinematic body reads asleep after the sleep window, `sleep()` stops it and a target wakes it (`next-bodies.test.js`). Accepted difference: the own solver wakes a whole sleeping island at the call (`setType(type, true)`, a velocity, an impulse), so between the call and the next step the bodies it touches read awake, where Rapier reads them asleep until its step wakes them; every pose and velocity of every step is the same. Accepted difference: a fixed body always reads `sleeping` false here; Rapier keeps a flag on fixed bodies that `sleep()` sets and that changes nothing. By method: a step runs `iterations` plus the most any awake island asks for, and an island takes the last of them, so it costs what a world of that many passes would for its own rows, plus a lookup per pair and path while any island asks. By design: with no collider mass, `setMassProperties` and `setAdditionalMass` figures are the body's exactly; with collider mass, the sum goes through the Jacobi rotations of `mass.rs` and rounds as any inertia does. Seen in the tests: a door motor left to sleep stops when its approach slows under the sleep threshold, 0.005 rad short of 0.6 for stiffness 40; with `canSleep: false` it reaches 0.6 within 3e-6 A sleeping motor is on the list for the speed batch to compare with Rapier. | Give a body its final `type` when you add it instead of calling `setType` often. Set `canSleep: false` on a body a motor drives, so it keeps moving. |
@@ -6862,7 +6862,7 @@ only: no timings.
 | COPC writer (`@margoengine/points/copc-write`, 2026-11-27) | Enforced: point formats 6, 7 and 8 in the file (0 to 3 are widened; 4, 5, 9 and 10 are refused); `gridSize` 2 to 1,024; nodes at most 30 levels deep, the deepest keeping every point left; a point more than 2^31 scale steps from the first batch's offset is refused; a CRS held only as GeoTIFF keys needs `wkt`. By method: each node holds in memory its own points (at most one a grid cell, or `leafPoints`) and one block of about 1 MB for each of eight children; the default store holds the waiting points in memory. | COPC 1.0 holds point formats 6 to 8 only, and the octree is built out of core so that only the nodes being built are in memory. | A point is written to the store once per level above its node. The first point of a cell is kept, not the one nearest its centre. Nodes are built one after another in one thread. Its files are checked with Margo's reader, not yet with another tool's. | Give `store` for a cloud that does not fit in memory, and run it in a Worker to keep a page responsive. |
 | OpenVDB volumes (`@margoengine/loaders/vdb`, 2026-11-06) | By method: file versions 222 and later; `float`, `double`, `int32`, `int64`, `vec3s`, `vec3d`, `vec3i` and half grids; uncompressed, zlib and Blosc with LZ4. Other grids and frustum transforms are left out. NanoVDB is not read. Proved on OpenVDB's sample sphere, smoke and fire files, version 222, half floats and two grids in one file, and on a file OpenVDB 13 wrote, version 225, with Blosc, float, double and vector grids: active counts, boxes and sampled values equal what OpenVDB reads (LIM-202). `bool` and mask grids and point data go to `skipped`. | No published byte-level specification, so a file version past 225 may need a new look; the original opt-in files stay out of the repository. One pinned 861,072-byte CC-BY-4.0 version-223 sphere is now a required unit fixture for zero-length half-value blocks, compared with its embedded active-count/bounds metadata. | A left-out grid is named in `skipped`; a file with no grid offsets, another Blosc codec or an older version is refused with code `unsupported`. | Convert the grid to a supported type in the tool that wrote it. |
 | MaterialX and Lottie (`@margoengine/loaders/materialx`, `/lottie`, 2026-11-06) | By method: MaterialX converts four surface shaders and the nodes node materials can hold; emission, opacity, procedural nodes, `uvtiling`, includes and custom nodedefs do not convert; shader defaults match the published nodedefs, with `standard_surface` 1.0.0 taken by `version` or `nodedef`, and `realitykit_pbr_surfaceshader` shares the `UsdPreviewSurface` defaults with no published definition checked. Lottie leaves out masks, mattes, text, effects, blend modes, 3D layers, repeaters, merge paths, rounded corners, star roundness, expressions and the clip of a precomposition to its size (LIM-205); group opacity multiplies down to each paint in place of compositing the group. Of 20 real files against lottie-web 5.12.2, 17 differ on under 1.5% of drawn pixels; adrock, bodymovin and navidad (up to 1.3%, 8.9%, 99.9%) use masks, merge paths, mattes or expressions. A layer's `st` and `sr` move only a precomposition's content: the spec text says all of its animated properties, but Bodymovin files and lottie-web read a layer's own keys in the time of its composition, and Margo follows the files. The MaterialX graphs match MaterialX 1.39.5 texture bakes of eight test documents within 1 sRGB code on the CPU and 1 of 255 on the GPU (`packages/loaders/tests/materialx-reference.test.js`); the lit picture uses Margo's light and BSDF and is not compared with MaterialXView. | Node materials are a closed set of nodes; a Lottie frame here is paths and images, and those features need a compositor. | MaterialX names each loss in `skipped`, and Lottie each feature in `unsupported`, except expressions. | Bake the feature in the authoring tool, or build the graph with `@margoengine/materials` by hand. |
-| Range cache (`@margoengine/cache/ranges`, 2026-11-07) | Proved in a real browser (Chromium and Edge, 2026-11-07): gltf/pbr's own streaming code (`GLTFStream`) reads the real SheenChair.glb through `RangeCache.fetch` with the browser's IndexedDB, and its buffers equal the file cold, offline after a reload and when revalidated; the Node tests cover the rest on stand-ins. A service worker serves ranges through it too (81ffcbbc14, packages/cache/scripts/test-browser.js `serviceWorkerRange`): cold, then restarted with the network dropped, it gives the same bytes from its persisted blocks. Run in Chromium and, on 2026-11-27, in Playwright Firefox 157 and WebKit 27.2 on Windows; Safari not run. Not timed (speed phase). By method: blocks are 64 KiB by default; eviction is per file and reads every file's record (one per file, not per block) before each write; two requests in flight at once that share a block both fetch it. | Blocks let a streamed file be stored as it is read, without the whole file. | A cold request is widened to whole blocks, at most one block more on each side. A request needing a block never fetched fails offline. | Use `AssetCache` to store whole files; a smaller `block` widens requests less. |
+| Range cache (`@margoengine/cache/ranges`, 2026-11-07) | Proved in a real browser (Chromium and Edge, 2026-11-07): gltf/pbr's own streaming code (`GLTFStream`) reads the real SheenChair.glb through `RangeCache.fetch` with the browser's IndexedDB, and its buffers equal the file cold, offline after a reload and when revalidated; the Node tests cover the rest on stand-ins. A service worker serves ranges through it too (81ffcbbc14, packages/cache/scripts/test-browser.js `serviceWorkerRange`): cold, then restarted with the network dropped, it gives the same bytes from its persisted blocks. Run in Chromium and, on 2026-11-27, in Playwright Firefox 157 and WebKit 27.2 on Windows; Safari not run. Not timed (speed phase). By method: blocks are 64 KiB by default; eviction is per file and reads every file's record (one per file, not per block) before each write. A block another request has in flight, or has fetched and not yet written, is shared, not fetched again (2026-11-29, KB-CACHE-RANGESHARE1): streaming the real SheenChair.glb cold now fetches its 4,125,648 bytes once at 64 KiB and 256 KiB blocks (19 and 54 percent more before); blocks of two responses combine only under one strong ETag. | Blocks let a streamed file be stored as it is read, without the whole file. | A cold request is widened to whole blocks, at most one block more on each side. A request needing a block never fetched fails offline. | Use `AssetCache` to store whole files; a smaller `block` widens requests less. |
 | Vary keys (`varyKeys` in `@margoengine/cache/vary`, 2026-11-07) | Proved in Node on stand-ins and, since 2026-11-26, in Chromium 158 on real IndexedDB and a real server (`npm run test:browser --workspace @margoengine/cache`), and since 2026-11-27 in Playwright Firefox 157 and WebKit 27.2 on Windows (`MARGO_BROWSER=firefox` or `webkit`); Safari not run. By method: each URL and credential set remembers only the last `Vary` it saw; whether a request sends cookies is judged from its `credentials` mode and origin, as the cookies themselves cannot be read. | A page or worker cannot see cookies, and keeping one `Vary` per URL needs one record, not a list. | Without a `partition`, two users signed in with cookies on one browser profile share entries; after a server changes `Vary`, old entries wait for eviction. The remembered `Vary` record leaves with the last entry that lists it (2026-11-11); entries stored before then do not list theirs, so those records stay until `delete(url)`. | Set `partition` to the signed-in user's id; `delete(url)` drops every entry of a URL. |
 | Eviction index (`evictionIndex` in `@margoengine/cache/eviction`, 2026-11-07) | Proved on a real browser's IndexedDB (Chromium and Edge, 2026-11-07), counting the records each write reads: 2,000 files, then 30 writes read 120 records with the index and 60,030 without; not timed. By method: the database moves to IndexedDB version 2, and an AssetCache without the index can no longer open it. | An index on last use is how IndexedDB walks records in order without reading them all; the totals live in two records updated in the same transaction. | Opening such a database without the index sends every request to the network. | Open it with `evictionIndex()` every time, or use a new `name`. |
 | Asset bundles (`AssetBundles` in `@margoengine/cache/bundles`, 2026-11-07) | Proved in Node on stand-ins and, since 2026-11-26, in Chromium 158 on real IndexedDB and a real server, and since 2026-11-27 in Playwright Firefox 157 and WebKit 27.2 on Windows; Safari not run. By method: a stored file is read with no request (`cache: 'force-cache'`, the [Fetch Standard's request cache mode](https://fetch.spec.whatwg.org/#concept-request-cache-mode), 2026-11-26; before, each new session sent one conditional request per file. [RFC 8246](https://www.rfc-editor.org/rfc/rfc8246) says the same of a response whose content never changes); every file of a bundle is hashed once per session when loaded, so a load reads each file's bytes once more on the CPU; a file is stored under its URL plus `?v=<hash>`, so the server must serve that query. | Hashes make a file shared by bundles one stored copy and let a release change only what changed. | A first load each session spends CPU time hashing (SHA-256 in the browser's own crypto). | Leave a file out of the manifest to skip its check; it then caches by URL as plain AssetCache files do. |
@@ -14102,6 +14102,11 @@ small to hold both sides' interiors, so T6 reads nothing there. Light that chang
 
 ## T6 like surfaces (headless/look, KB-LOOK-TV-TINTMATCH1, 2026-11-28)
 
+With an albedo each side's value is its light, luminance over the albedo's luminance (KB-LOOK-TV-POOLFAILS1): exact for
+Lambertian ground in linear light; on a graded frame the tone curve's slope across one stratum's albedo range (16 codes)
+is left in. Ground of black albedo shows no light and is left out. `shadowTint` still compares b* means, not divided by
+the albedo's colour.
+
 With an albedo, `bounce` and `shadowTint` compare only ground of like albedo, 16 levels per sRGB channel (16 codes); a
 surface lit or shaded alone is left out, and ground in no shared stratum makes the check report `missing`. Distance
 is not stratified, and a small shadow interior (54 pixels on the blowup) cannot resolve a floor of 0.0448 b*
@@ -14831,7 +14836,27 @@ Body bending, contact, wing lift, flap power and tail propulsion belong to the b
 fixture verifies the field hand-off and a bank derived from lateral acceleration. The original film shots
 still need playback checks.
 
-The optional entry is 4,998 B gzip. The plain SIMD kernel is 4,464 B gzip (8,622 B raw). The shared variant is 4,523 B gzip (8,710 B raw).
+Enforced ranges (2026-11-29): every magnitude is at most 1e12 in SI units, from 0 for radii, prediction time,
+cruise speed, density, thrust, drag area and the turn limits, and from 1e-9 for mass, response time, the
+attraction radius and the cell size; positions and velocities are finite as 32-bit floats. Anything else is
+refused with a `MargoError` (code `unsupported`, `errors#physics-schooling`). The velocity controller is explicit:
+a response time below the tick is treated as one tick, so the shortest response a school shows is its tick
+(1/60 s at level 0). The no-speed-gain bound (no member faster than the larger of its start and the cruise speed)
+holds in a medium at rest; a current adds its own speed. `tests/coupling/schooling-extremes.test.js` steps each end
+of the range, 256 members for 100 s, and each refusal.
+
+Scale (2026-11-29): the kernel is one thread of Wasm; the cost of a step is the distances it measures, which
+`school.work()` reports with the neighbours it ranks. A member measures only its own and the 26 adjoining bins of a
+grid whose bin is twice the sensing radius, so at one member per cubic metre and a 1 m radius the mean is below
+27 * 8 = 216 per member whatever the size of the school: 1,762,324 distances for 10,000 members (176 each, all pairs
+would be 99,990,000) and 19,641,576 for 100,000 (196 each, 11.1 times the work for 10 times the members).
+`tests/coupling/schooling-scale.test.js` checks those bounds, that the 10,000 school ranks exactly the pairs an
+all-pairs f64 search finds, and that 100,000 members replay to the same counts and state. Not done: the kernel does
+not split its members over worker threads, and a school denser than its sensing radius (many members in one bin)
+measures every pair in that bin. Larger flocks that only need to be seen run on the GPU (`GPUFlock`, 262,144).
+Wall-clock timing waits for the speed phase.
+
+The optional entry is 5,439 B gzip (2026-11-29, with the coded range errors and work counts). The plain SIMD kernel is 4,496 B gzip (8,743 B raw). The shared variant is 4,554 B gzip (8,831 B raw).
 That budget covers the field adapter and the point-mass mode in one import. Core and stage gain zero bytes.
 
 ## Rooted plant mechanics (BIO-01)
@@ -16844,9 +16869,9 @@ read the resulting elevation and apply buoyancy. The publisher does not resolve 
 moving solid geometry or a wave generated by steady translation at constant immersion. The sea entry grows
 from 19,147 to 21,769 B gzip. Its optional ceiling is 22,423 B.
 
-The closed finite-depth parcel tier exchanges whole DFSPH particles. The periodic surface potential carries the wave perturbation, and a separate depth-uniform mode carries horizontal mean transport. The local wake reserves each full supported source disc before emitting and settles the actual accepted receipt. The mean current uses basin volume and both horizontal momentum components and shifts the dispersive modes. Vertical parcel impulse, local shear and second-order wave momentum remain outside this model. A failure after a staggered partner accepts its step needs restore from the preceding whole-world snapshot. This raises the sea entry from 21,789 to 24,911 B gzip, with an optional ceiling of 25,659 B. The related loads entry measures 81,399 B gzip.
+The closed finite-depth parcel tier exchanges whole DFSPH particles. The periodic surface potential carries the wave perturbation, and a separate depth-uniform mode carries horizontal mean transport. The local wake reserves each full supported source disc before emitting and settles the actual accepted receipt. The mean current uses basin volume and both horizontal momentum components and shifts the dispersive modes. Vertical parcel impulse, local shear and second-order wave momentum remain outside this model. A failure inside the group after a partner accepts its step is recovered by restoring the whole-world snapshot taken before that tick: the rerun then matches an unfailed run bit for bit, and advancing without the restore is refused with a coded error (`coupling/sea04-dfsph-parcels.test.js`). The world does not roll a failed tick back by itself. This raises the sea entry from 21,789 to 24,911 B gzip, with an optional ceiling of 25,659 B. The related loads entry measures 81,399 B gzip.
 
-The optional wave-action boundary exchanges one exterior face and one normal frequency bin with the same depth and density on both sides. Accepted incident action waits for an eight-period tapered carrier. Its open-face midpoint work separates incoming and outgoing motion and records internal sponge loss. The donor retains unissued sub-ULP action in its snapshot. This closure is narrowband, with no oblique or cross-frequency returns. The local wake starts at rest and excludes separate pressure, volume and moving-solid forcing on this path. At 1 Hz the wall returns 99.903% of locally accepted action within 36 s. The sponge absorbs 98.165% under the same incident input. The wall retains the rest in its wave field. The optional waves and loads entries are 15,931 and 79,852 B gzip, with respective ceilings of 16,409 and 82,248 B.
+The optional wave-action boundary exchanges one exterior face and one normal frequency bin with the same depth and density on both sides. Accepted incident action waits for an eight-period tapered carrier. Its open-face midpoint work separates incoming and outgoing motion and records internal sponge loss. The donor retains unissued sub-ULP action in its snapshot. This closure is narrowband, with no oblique or cross-frequency returns: one face, one frequency bin and the face-normal direction bin are the accepted limit of the SEA-01 exchange (coordinator, 2026-11-29, under the 2026-11-28 rule for point 4). A sea that arrives obliquely or in several bins at once is not exchanged; use one outlet for the dominant normal bin. The local wake starts at rest and excludes separate pressure, volume and moving-solid forcing on this path. At 1 Hz the wall returns 99.903% of locally accepted action within 36 s. The sponge absorbs 98.165% under the same incident input. The wall retains the rest in its wave field. The optional waves and loads entries are 15,931 and 79,852 B gzip, with respective ceilings of 16,409 and 82,248 B.
 
 The optional prescribed mean hull closes the solid faces and uses the second-order
 midpoint solve for the normal motion and pressure exchange. Its mask stays at the
@@ -17778,9 +17803,9 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   80,000 m; `dt` 1e-5 to 0.1 s; a flight of 600 s at most; a step is cut into at most 1,024 parts.
 - **Penetration is a round ball striking square (BREAK-05, first piece).** `penetration` and `residualSpeed` are
   the Metz law of 1834 and 1835 (Didion, *Traite de balistique*, 1860, arts. 174 to 184): a resistance of
-  `strength + inertia v^2` on the ball's great circle. No oblique strike into a plank, no pointed or long shot, no
-  shot that breaks (iron balls broke on masonry at Metz even at a quarter charge), no plate or armour law, no
-  spall, hole or crater, and the far face of a plank is not weaker than its middle. Speeds 0 to 1,000 m/s are
+  `strength + inertia v^2` on the ball's great circle. No pointed or long shot, no
+  shot that breaks (iron balls broke on masonry at Metz even at a quarter charge), no plate or armour law, and
+  the far face of a plank is not weaker than its middle (an oblique strike and the hole are entries below). Speeds 0 to 1,000 m/s are
   taken; the firings run from 120 to 540 m/s.
 - **Penetration is at the state of the art for round shot.** The law gives the K and u Didion prints for each
   medium (K to 1.5%, his own rounding) and his calculated depths for the 13 rows of the Metz firings into
@@ -17809,6 +17834,22 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   degrees up to 400 m/s (Roberts: ground of ordinary firmness, 10 degrees) and the limit falls from 23 degrees at
   100 m/s to 9.9 at 525 m/s (his curvated ricochet at 10 to 12 degrees is for small speeds, his flattened one at
   6 and under for great ones). No measured bound length or speed after the bound is checked.
+- **The hole is Didion's void, as the ball makes it.** `holeRadius` is his article 183: a radius of
+  R sqrt(1 + inertia v^2 / strength) at the speed the ball has at each depth, and a volume of the energy lost over
+  the strength, which he reports as a general law for earths, masonry, lead and wrought iron, checked by him
+  against Saint-Julien clay. He gives no table of measured diameters, so nothing is checked here beyond the law's
+  own integral (the volume, to 1e-9). What stays is less: the medium closes in after the ball. In oak "the fibres
+  ... close up again, so as to leave an opening scarcely sufficient for measuring the depth" (Ordnance Manual,
+  1861), and nothing here says how far a medium closes. Not modelled: the outer funnel masonry breaks out round
+  the mouth (about 5 calibres across at short range, with fragments thrown back, by the same manual), oak's
+  splitting along the grain (about 2 m by the manual) and its splinters (thrown 13 to 15 m by the manual; under
+  10 g at over 300 m/s through 0.45 m and over 10 kg at 200 m/s through 0.9 m in the Vasa Museum's firings of a
+  24-pounder at 300 to 360 m/s, F. Hocker). No splinter law is shipped: no source read gives their number, sizes
+  and speeds as a function of the strike. A BreakableSolver makes the pieces from the strike's impact row.
+- **A plank turns a shot only through its two faces.** `passage` is the glance law's integral over the part of the
+  ball between the faces. Its speed left agrees with the Metz law along the straight line to 0.1% at 80 degrees
+  1% at 45 and 5.4% at 30 for a 12-pounder through 0.3 m of oak at 450 m/s; the turn has no measurement behind it.
+  No grain, no splitting, no ball that tumbles or breaks.
 - **Media left out.** Didion's table of earths has rows whose alpha and K disagree in the scan (sand with gravel,
   earth with sand and gravel, wet potter's clay, light old parapet earth); they and the freshly dug earth beside
   them are not shipped. Poplar's alpha is taken from its K, which the Ordnance Manual's multiple of oak confirms.
@@ -17820,7 +17861,7 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
 - **`BallisticsSolver` (2026-11-29).** Enforced: 1 to 256 kinds of shot, 1 to 65,536 rows (default 256; a shot
   fired with every row in flight is refused), a wind grid of whole cells with spacings above 0, body rows inside
   the world's. By method: a point mass is the flight law at the world's 60 Hz step and, without `impacts`, meets nothing but the
-  `ground` height (it ends where the chord of its last step crosses it; strikes on bodies are the next entry's). A tracked kernel body takes the drag as one impulse a step at its centre of mass, exact
+  `ground` height (it ends where the chord of its last step crosses it, or with `surface` strikes it; strikes are the next entries). A tracked kernel body takes the drag as one impulse a step at its centre of mass, exact
   for a drag coefficient held through the step: against the flight law a 12-pounder ball slowed from 400 m/s for a
   second (through the speed of sound) differs by under 1% of the speed it lost. The air gives a tracked body no
   torque, lift or Magnus force, and its spin is the kernel's alone. From ATMO-01's field only the wind's
@@ -17836,20 +17877,40 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   last step left them; a shot is a point for the cast, so a ball misses what its centre misses by less than its
   radius. The thickness in its way is summed along its line over the struck body's colliders, each taken as convex
   (a hollow body is its walls; overlapping colliders count twice; the air between walls takes no speed); each
-  collider adds up to 0.2 mm. The shot is not turned by a perforation (it leaves along the line it came on), and a
-  lodged shot stays where it stopped in the world: it is not carried by the body. A glance is tried first at any
-  angle more than 0.01 degree off square, by the glance law's level deep surface: a plate thinner than the groove
-  the law ploughs still bounds the shot. The speeds are relative to the body's centre-of-mass velocity (its spin at
-  the point struck is not added). One strike is one ring row with the whole impulse, whatever the body's cells;
+  collider adds up to 0.2 mm. A shot more than 0.01 degree off square is stepped through the plank it meets (as
+  thick, square to the face, as the stuff along its line; with no far face when the stuff runs on past the depth
+  the shot could reach): it bounds off, or goes through turned by the faces, leaving from the point on its
+  straight line (the turn moves its direction, not its exit point) at the Metz law's speed. A lodged shot is
+  carried by the body's row it struck: its place in that body's frame is kept, and each step it is put where the
+  body's velocity carries that place over the step (first order in the step for a turning body). If that body
+  breaks it stays with the piece that keeps the row, whether or not it lies in it; a body removed from the kernel
+  leaves it where the row's last pose puts it, until `remove(serial)`. The body takes a lodged shot's momentum as
+  one body of both masses moving along the line (M / (M + m) of it); the shot's mass is not added to the body's
+  mass or inertia after. The speeds are relative to the body's velocity at the point struck, spin included. One
+  strike is one ring row with the whole impulse, whatever the body's cells;
   four strikes a step a shot at most, the rest of the step then waits for the next. Momentum is exact (the body
   gains what the shot lost, f32 in the kernel); the energy word is the shot's loss of kinetic energy in the body's
-  frame. Not struck: the `ground` height (the shot ends there with no bound, crater or row), kernel bodies that
-  are `track`ed shots (the kernel's own contacts move them and no row is written), and sensors. A breakable's
+  frame. Not struck: kernel bodies that are `track`ed shots (the kernel's own contacts move them), and sensors. A breakable's
   pieces are targets only through the `fragments` field or `otherwise`. Oblique perforation of timber, plates and
   pointed shot have no law here yet (above).
-- **Not built yet:** spall, holes and craters, the Rust kernel for batches, the firing solution,
-  spin drift, the debug view and the example page.
-- **Size:** the entry is 9,259 B gzip (7,243 B before strikes, 4,483 B before the solver). Core and Stage gain zero bytes.
+- **The ground and the strikes record (`surface`, `strikes`, 2026-11-29).** Enforced: `surface` only with
+  `ground`, a medium of strength 0 to 1e10 Pa and inertia term 1 to 1e5 kg/m^3; `strikes` 0 to 65,536 rows; more
+  strikes in a step than the ring holds are refused. By method: the ground is a level plane at one height (no
+  slope, terrain or waves; a TerrainBed or the sea's surface is not read), struck where the step's chord crosses
+  it at the velocity interpolated there, by the glance law (its limits above: no spin, splash or crater lip). A
+  bound whose rise would be under the ball's radius ends the shot there with all its energy lost (rolling is not
+  flown); so does a shot the step's bend brings to the ground while still rising. A shot that goes under water
+  ends at the surface with the velocity it went under at: its path under water is not flown, and nothing is
+  handed to a water solver. A buried shot ends below the ground by the depth the glance law gives. No crater is
+  dug: EARTH-06's CraterSolver reads only an explosions field, so a strike's row (kinds 4 and 5) is there for it
+  to read once it takes one. A glancing ball that skims past 200,000 steps of the glance law is refused from the
+  step (state). A tracked body's row (kind 6) is written when its velocity changed by more than a hundredth of its
+  speed beyond gravity and the solver's own push in one step: its place is the body's centre at the step after,
+  its body row and holes are not known (-1 and 0), another solver's push on it reads as a strike, and the air's
+  gravity is taken to be the kernel's. The mouth of a bound's furrow is the ball's chord at the depth it dug.
+- **Not built yet:** craters (above), splinters, the Rust kernel for batches, the firing solution, spin drift, the
+  debug view and the example page.
+- **Size:** the entry is 11,008 B gzip (9,259 B before the ground, the record and the turn; 7,243 B before strikes; 4,483 B before the solver). Core and Stage gain zero bytes.
 
 === Known bugs and unverified features (docs/known-bugs.md) ===
 
@@ -17860,6 +17921,105 @@ until it is fixed. Entries are newest first. A heading starts with the state (Op
 an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the regression test that keeps it fixed.
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
+
+### Fixed 2026-11-29: AVIF iloc extents with zero-width fields allocated 24 bytes per extent (KB-DECODERS-ILOCMEM1, decoders)
+
+- **Repro:** an AVIF whose `iloc` (version 0) has offset, length and base sizes 0 and 64 items each with extent_count
+  65,535 is 1,873 bytes; parsing it peaked at 101,461,888 bytes, and about 700 such items (about 19 KB of input) trapped
+  the 1 GiB Wasm module instead of returning the `maxMemory` error.
+- **Cause:** `locations()` in `packages/decoders/native/avif/src/container.rs` stored one (index, offset, length) tuple
+  per extent even when every extent field is 0 bytes wide, so a 6-byte entry held 1.5 MiB.
+- **Fix:** such extents all name the whole source (extent_length 0, ISO/IEC 14496-12), so one tuple is kept with a
+  repeat count that `materialize` walks under the existing byte budget; output is unchanged for every file.
+  `src/avif.wasm` rebuilt (746,942 to 747,469 bytes).
+- **Regression:** `packages/decoders/native/avif/tests/container_memory.rs`,
+  `zero_width_iloc_extents_do_not_allocate_per_extent` (101 MB peak before, under 1 MiB after).
+
+### Fixed 2026-11-29: decodeBrotli with maxBytes NaN returned an empty result (KB-DECODERS-BROTLIMAX1, decoders)
+
+- **Repro:** `decodeBrotli(packed, { maxBytes: NaN })` on a 560-byte quality-0 stream returned 0 bytes with no error; a
+  quality-11 stream threw an uncoded `RangeError: offset is out of bounds`, and `maxBytes: -1` threw `Invalid typed
+  array length`.
+- **Cause:** the option was never validated; NaN passes every `pos + bytes > limit` test and sizes the output at 0.
+- **Fix:** `decodeBrotli` throws a RangeError naming `maxBytes` unless it is a whole number 0 or more, or Infinity. The
+  README's Brotli table no longer lists `stopAt`, which only bzip2 has.
+- **Regression:** `packages/decoders/tests/brotli.test.js`, "a maxBytes that is not a whole byte count is refused up
+  front (KB-DECODERS-BROTLIMAX1)".
+
+### Fixed 2026-11-29: RigidBody remade its body on every render with inline array props (KB-REACT-PHYSPROPS1, react)
+
+- **Repro:** `<RigidBody linearVelocity={[0, 0, 0]}>` under a parent that re-renders: the body snaps back to its start
+  pose each render, and changing `maxLinearSpeed`, `maxAngularSpeed`, `softCcdPrediction` or `follow` does nothing.
+- **Cause:** `BodyBinding` keyed its effect on option identities and left those four options out.
+- **Fix:** options are keyed by value (`valueKey`: typed arrays by their numbers, Infinity and NaN kept apart from null),
+  the four are keys, and `userData` follows the prop on the live body.
+- **Regression:** `packages/react/tests/physics-props.test.js`, "RigidBody keeps its body through a parent re-render with
+  equal inline array and object props" and "RigidBody rebuilds its body when maxLinearSpeed, maxAngularSpeed or
+  softCcdPrediction change".
+
+### Fixed 2026-11-29: Physics remade its world on every render with an inline contactFilter (KB-REACT-PHYSWORLD1, react)
+
+- **Repro:** `<Physics contactFilter={(a, b) => ...}>` re-rendered disposes the world and every body;
+  `intersectionFilter` and `contactModifier` keep their first closure; changing `substeps`, `iterations`, `film`,
+  `fidelity`, `lengthUnit`, `predictionDistance` or `arena` is ignored.
+- **Cause:** hook identities were effect keys, or missing, and the construction options were not keys.
+- **Fix:** the hooks reach the world as wrappers that read the latest prop at call time, the world is keyed on whether
+  each hook is given, and the construction options are keys.
+- **Regression:** `packages/react/tests/physics-props.test.js`, "Physics keeps its world through re-renders with inline
+  hooks and calls the latest filter" and "Physics rebuilds its world when substeps, iterations, lengthUnit or
+  predictionDistance change".
+
+### Fixed 2026-11-29: useJoint sent its options through JSON (KB-REACT-JOINTJSON1, react)
+
+- **Repro:** `useJoint(a, b, { type: 'fixed', breakForce: Infinity })` (the documented "never breaks") throws "Break
+  limits must be above 0"; `userData` loses its identity, and a cyclic one throws.
+- **Cause:** `JSON.parse(JSON.stringify(options))`.
+- **Fix:** `addJoint` gets the real options from a ref, the key is `valueKey` without `userData`, and `userData` is set
+  on the live joint.
+- **Regression:** `packages/react/tests/physics-props.test.js`, "useJoint passes Infinity break limits and userData
+  through unchanged".
+
+### Fixed 2026-11-29: a collider's cyclic userData threw during render (KB-REACT-USERDATA1, react)
+
+- **Repro:** `<CuboidCollider args={[0.5, 0.5, 0.5]} userData={objectThatHoldsItself}>` throws "Converting circular
+  structure to JSON", and a new `userData` replaced the collider.
+- **Cause:** `ColliderBinding` keyed on `JSON.stringify(options)`.
+- **Fix:** `valueKey` leaves `userData` out at any depth; it is set on the live collider.
+- **Regression:** `packages/react/tests/physics-props.test.js`, "a collider userData with a cycle mounts, keeps its
+  identity and follows the prop in place".
+
+### Fixed 2026-11-29: the biomes shadows check counted sky pixels as ground (KB-BIOMES-SHADOWSLIT1, biomes test)
+
+- **Repro (before):** `node packages/biomes/tests/shadows-check.mjs` (RTX A6000, WebGPU): `lit` 0.821 against 0.9.
+- **Cause:** `compareShadows` took its lit and dark shares over the whole frame, and the check's view holds 18 percent
+  of sky. The lit bar had passed only while core's clear colour reached a linear capture undecoded (luminance about
+  0.023, over the check's 0.002), which counted every sky pixel as lit; 583beedbe (KB-CLEAR-DEFAULT1) decodes it
+  (0.0018), as it should.
+- **Fix:** both shares are over the ground pixels only, told from sky by the first view's scene depth (core clears it to
+  0). The view and the bars are unchanged; `control` and `brighter` still read every pixel. Test:
+  packages/biomes/tests/shadows-compare.test.js.
+
+### Fixed 2026-11-29: ranges that share a block fetched it twice, so a cold glTF stream fetched up to 54 percent more than the file (KB-CACHE-RANGESHARE1, cache)
+
+- **Repro (before):** gltf/pbr's `GLTFStream` reading the real `examples/assets/khronos/SheenChair/SheenChair.glb`
+  (4,125,648 bytes) cold through `RangeCache.fetch`: 4,908,960 bytes fetched at the default 64 KiB block (19 percent
+  more) and 6,347,632 at 256 KiB (54 percent). Each range is widened to whole blocks, so neighbouring ranges share
+  their edge blocks.
+- **Cause:** a block was known only once its write landed in IndexedDB. A range asked for while another request was
+  fetching that block, or after that request's answer but before its queued write, saw no stored block and fetched it
+  again (the limits row listed only the first case, "two requests in flight at once that share a block both fetch it").
+- **Fix:** blocks being fetched are listed per URL until their response arrives and the writes queued by then land; a
+  miss or partial request takes those blocks from the request fetching them and fetches only the rest. A lookup that
+  overlapped a landing reads the record once more. Blocks of two responses combine only under one strong ETag (RFC 9111
+  section 3.4); a sharer that fails, is aborted or found another version leaves the others to fetch the block
+  themselves. Now 4,125,648 bytes at both block sizes.
+- **Regression:** `packages/cache/test/ranges.test.js`, "ranges in flight at once that share a block fetch it once",
+  "a range asked for after another is answered but before its blocks are written is not fetched again" and "gltf/pbr
+  streaming the real SheenChair.glb cold fetches each byte of it once" (all three fail before the fix), plus "a shared
+  block is never combined across responses under a weak ETag, and a failed sharer does not fail the other".
+  `npm run test:browser --workspace @margoengine/cache` passes in Chromium.
+- **Sources:** RFC 9111, HTTP Caching (Fielding, Nottingham, Reschke, 2022), https://www.rfc-editor.org/rfc/rfc9111,
+  section 3.4 (combining partial content: only under one strong validator).
 
 ### Fixed 2026-11-29: a ship on its autopilot replayed from a snapshot steered off the run it replayed (KB-SHIP-PILOTSEEK1, physics ship)
 
@@ -18321,7 +18481,7 @@ both registry mirrors and the snapshot fingerprint.
   - rail-line: speckle 76.4 / 36.8 ppm; chromaSmear early 2.62 percent (2); shimmerMoving 0.78 / 2.73; bounce 137.7 /
     139.3 percent (29.5 to 100); shadowTint -4.7 / -4.8 b* (over 0.07); penumbra mid short of ground (1,119 of 2,055).
   - town-street: skyClip early 0.54 percent (0.5); shimmerMoving 1.74 / 2.55.
-  - valley-aerial: speckle early 5.3 ppm; bounce 20.4 / 20.3 percent (29.5 to 100).
+  - valley-aerial: speckle early 5.3 ppm; bounce 20.4 / 20.3 percent (29.5 to 100), fixed below.
 - **Cause:** not traced. Speckle shares the blowup's causes (KB-LOOK-TV-SPECKLE, tree LOD by distance); shimmerMoving
   may share the blowup's rest (KB-LOOK-TV-SHIMMER2, after KB-SCATTER-FRINGEVEL1's fix). The rest are each shot's own and need tracing one by one.
 - **Rail-line bounce and shadowTint (fixed, 2026-11-28):** not the sun. The 16:00 sun is right, 29.5 degrees up in
@@ -18334,6 +18494,15 @@ both registry mirrors and the snapshot fingerprint.
   -4.7 b*. T6 now compares within blocks a tenth of the frame's shorter side (`GROUND_BLOCK`, headless/look): 94.8 /
   95.3 percent and +0.64 / +0.58 b*, the 98 percent the light predicts. Regression:
   `packages/headless/tests/look-clean.test.js` (a glow across the frame, shadows on its bright side).
+- **Rail-line shimmerMoving (2026-11-29, check fixed, render to confirm):** most of mid's 1.70 percent (the 10:04 render)
+  was the fire wall's flame sheets, which change every frame, write no velocity and are covered by the `over` AOV (TAA's
+  reactive mask). `shimmerMoving` allows a pixel its effect share x 255 codes more than its threshold
+  (`MovingFrames.reactive`, from the probe's `over`): 0.61 / 1.70 to 0.29 / 0.42, bound 0.5 unchanged; town-street
+  reads 0.19 / 0.22. Regression: `packages/headless/tests/look-clean.test.js`. Guarded: a one-pixel shimmer on a
+  plain edge next to flames still counts (the next frame's share is the least of the landing taps), each row reports
+  `reactiveShare`, and a probe's own reactive mask reaching past its `over` AOV fails as missing. Open: a fresh render (the manager's run
+  read 0.78 / 2.73), the shot tool writing the next frame's `over` as `moving.nextReactive`, and mid penumbra short of
+  ground (1,119 of 2,055 pixels), not traced.
 - **TINTMATCH fixture (2026-11-28):** the first block version of the KB-LOOK-TV-TINTMATCH1 fixture made its ash cooler
   ([0.08, 0.1, 0.15]) so its mixed tint cleared `sand + 5`; that change of test data is undone and the ash is
   [0.1, 0.1, 0.11] again. The block maths did not move the tint: every block of the fixture is alike and means are
@@ -18341,6 +18510,26 @@ both registry mirrors and the snapshot fingerprint.
   one row in six (16.7 percent), against 7 of the 62 rows inside the 1 px inset (11.3 percent) in the old whole-frame
   fixture, so the masks mixed less. The fixture is now 90 px with 9 px blocks and one row in nine (10 of 88 rows,
   11.4 percent), the old share, and passes with its colours and assertions unchanged.
+- **Valley-aerial bounce (fixed, 2026-11-28):** after the blocks it read 101.0 / 100.7 percent against the pall's 29.5 to
+  100 (diffuse 0.983: the sun is 1.7 percent of the light, so 98.3 is the light's own ratio). Not the render: per pixel,
+  the shadowed ground's light (luminance over albedo luminance) is below the lit ground's. Its 13 matched strata hold
+  about 150 shadowed pixels a frame at the frame's bottom right, and there the shadowed ground's albedo is 1.9 / 2.3
+  percent lighter than the lit ground's of the same 16-code stratum (a stratum spans a 1.4 times range of dark albedo),
+  more than the sun's share. T6 now reads each side's light, its luminance over its albedo's luminance, sums over sums
+  (headless/look): 99.2 / 98.6 percent; rail-line 99.5 / 99.5. shadowTint read 0.0827 / 0.102 b* (bound 0.077 / 0.075)
+  on current main before and after, so the 0.072 lane B saw is not reproduced. Regression:
+  `packages/headless/tests/look-clean.test.js` ("T6 reads each side light over its own albedo"; 124 percent before).
+- **Rail-line chromaSmear (traced, 2026-11-29, a decision, not a defect):** early 2.49 percent (51,577 of 2,073,600
+  pixels; the manager's run 2.62), mid 1.86 (A6000, WebGPU, on a6512fce20). The smeared pixels are the edges of the
+  conifers against the fire wall and the glow: 74 percent under 150 m (15,228 under 50 m), 2,048 sky; half at L* under
+  20, where the orange's chroma averaged into a dark needle's 2 x 2 block turns it red-brown (15,577 clip on the way
+  back to RGB, as a decoder clamps). Not the edges' rendering: `colourEdges` reads 0 percent (no strong colour edge is
+  one pixel wide; supersample 2 and TAA resolve them). Not the foliage's light: luminance over albedo per channel on
+  near plants and near ground is the same colour (r/g 2.04 and 2.04, b/g 0.18 and 0.16), so the trees are lit by the
+  pall as the ground is. The check models what the shot's own encode does (`tools/shot/encode.mjs`, yuv420p at
+  1920 x 1080), so the loss is real: many resolved silhouettes against saturated orange, 2.5 percent of the frame. Open
+  for the manager or Scott: deliver this shot at 2160p (YouTube's 4K stream keeps a chroma sample per 1080p pixel), or
+  frame it with fewer near trunks against the fire; bound unchanged.
 
 ### Open 2026-11-28: the timber-valley blowup shows single bright pixels through conifer foliage, 15 and 46 ppm (KB-LOOK-TV-SPECKLE, procedural, biomes)
 
@@ -19079,19 +19268,82 @@ both registry mirrors and the snapshot fingerprint.
   within 10 percent at 8 to 64 substeps; a CCD cylinder rolling at 30 m/s steps bit for bit as one without CCD, so it takes
   no piece), `kernel/tests/threads.rs` (two plates struck by spinning CCD bars, the same bits on 1, 2, 4 and 8 threads).
 
-### Open 2026-11-28: a tumbling CCD body in an island with a joint, a kinematic body or a mesh still strikes on the step's points (KB-PHYS-CCDKNOCK2, physics kernel, contacts)
+### Open 2026-11-28: a tumbling CCD body in an island with a joint, a coupling, a multibody or a modified pair still strikes on the step's points (KB-PHYS-CCDKNOCK2, physics kernel, contacts)
 
 - **Repro:** the KB-PHYS-CCDKNOCK1 scene (`kernel/tests/strike.rs`, bullet 64 of seed 9) with the plate as a two-triangle mesh,
-  as a kinematic body, or with the bar on a joint: `strike_bound` gives such an island no pieces, so it strikes on the step's
-  points, as KB-PHYS-CCDKNOCK1 measured before its fix (not measured again on these variants).
+  a compound of two boxes, hinged to a fixed post, or with a contact modifier that changes nothing: `strike_bound` gives such
+  an island no pieces, so it strikes on the step's points. Bullet 64's sideways knock at 8, 16, 32 and 64 substeps is 44.25,
+  24.65, 10.66 and 17.63 m/s on every one of them against 63.1 to 63.2 on the fine step (1 substep at 1/(60 x 32,768) s).
 - **Cause:** strike pieces (`kernel/src/strike.rs`) find a pair's points again on the island's own thread, so they take only
-  pairs that write their own row (`threadable`: no mesh or compound pair, which makes and frees parts, and no filtered pair,
-  which calls out) and no contact modifier; a kinematic body is read at the step's stages, not between them; and a joint,
-  coupling or multibody would need its carried impulses scaled to each piece and its stamps claimed per piece. Those islands
-  run their substeps whole.
-- **Needed to close:** the narrow phase's part pairs found on an island (or the struck pair's parts found again on the world
-  between pieces), kinematic poses read at a piece's time into its substep, and the joints' and multibodies' scaling, each
-  with the same bar as KB-PHYS-CCDKNOCK1 and the threads test held.
+  pairs that write their own row (`refreshable`: no mesh or compound pair, which makes and frees parts) and no contact
+  modifier, which a Wasm worker cannot call; and a joint, coupling or multibody would need its carried impulses scaled to each
+  piece and its stamps claimed per piece. Those islands run their substeps whole.
+- **Fixed in part (stage 1a, 2026-11-28, lane P):** filtered pairs and kinematic bodies take pieces. A filtered pair needs no
+  call in a piece: the filter is asked once a step, on the world, in the narrow phase, and a pair the island solves had its
+  yes. A kinematic body is read inside a cut substep at its stage's pose moved on at its velocity and spin over the substep
+  (`Window::into`, `integrate.rs` `staged_pose`), and the colliders, stored anchors, rows and recycling poses a piece makes read
+  that pose (`narrow.rs` `collider_pose` while `Window::strike`, `contact.rs` `store_manifold`, `solver.rs` `prepare_rows`);
+  its closing speed and spin count toward the piece length (`strike.rs` `strike_piece`, `turn_speed`). Knock in m/s at 8,
+  16, 32 and 64 substeps (`kernel/tests/strike.rs`, `print_the_knocks`):
+
+  | plate | bullet | fine | before | after |
+  |---|---|---|---|---|
+  | kinematicVelocity, sliding at 20 m/s | 64 | 56.13 | 0.44, 48.98, 36.12, 22.28 | 52.48, 53.62, 56.78, 53.60 |
+  | | 10 | 69.17 | 39.48, 49.40, 39.90, 38.63 | 69.99, 69.19, 69.12, 68.99 |
+  | | 100 | 77.36 | 14.52, 6.14, 10.59, 27.36 | 77.28, 78.07, 77.10, 76.24 |
+  | | 150 | 68.59 | 0.01, 3.10, 22.85, 79.50 | 70.15, 69.39, 68.88, 68.75 |
+  | kinematicPosition, the same slide by targets | 64 | 56.49 | 0.44, 48.98, 36.12, 22.27 | 53.04, 53.99, 55.83, 53.63 |
+  | | 10, 100, 150 | 69.19, 78.45, 68.44 | as kinematicVelocity to 0.01 | within 1.6 percent at every count |
+  | kinematicVelocity, sliding and turning at 3 rad/s | 64 | not settled (15.4 to 19.2) | 17.66, 8.38, 12.81, 9.30 | 17.92, 17.66, 18.50, 18.57 |
+  | free plate, a contact filter that says yes | 64 | 63.20 | 44.25, 24.65, 10.66, 17.63 | 60.87, 62.49, 62.22, 62.21 (the unfiltered bits) |
+
+- **Fixed in part (stage 1b, 2026-11-29, lane P):** mesh, height field, voxel and compound pairs take pieces. A piece finds
+  each of their parts again by what the part names (`mesh.rs` `collide_part`: a triangle or cell against the other collider
+  or a compound child, a cell of each of two grids, a compound child against the other side), on the island's thread; no
+  part is made or freed there, as that writes lists every island shares, so a triangle, cell or child that held no points
+  when the step began joins at the next step's narrow phase (the step's narrow phase already makes a part for every one
+  within the whole step's reach). A part found apart keeps its row, wakes its bodies next step and is freed by the next
+  narrow phase; a part a piece struck is marked `PAIR_STRUCK` and speaks for its pair's events (`events.rs`). With contact
+  clustering on, a piece solves each part's own points and the next step clusters them again. Knock in m/s at 8, 16, 32
+  and 64 substeps (`kernel/tests/strike.rs`, `print_the_knocks`; fine = 1 substep at 1/(60 x 32,768) s, 8,192 parts for
+  the 24 x 24 wall):
+
+  | plate | bullet | fine | before | after |
+  |---|---|---|---|---|
+  | fixed mesh, two triangles | 64 | 63.13 | 44.25, 24.65, 10.66, 17.63 | 60.42, 62.04, 62.01, 62.13 |
+  | fixed mesh, 24 x 24 quads (1,152 triangles) | 64 | 61.54 | 14.24, 18.51, 11.69, 11.51 | 60.99, 62.66, 62.50, 62.92 |
+  | fixed height field, 4 x 4 cells | 64 | 63.20 | 14.29, 17.14, 10.66, 17.61 | 60.36, 62.80, 62.27, 62.19 |
+  | fixed voxel wall, 1 x 12 x 12 cells | 64 | 63.13 | 44.25, 24.66, 10.66, 17.63 | 60.05, 61.72, 61.36, 60.19 |
+  | free compound of two boxes | 64 | 63.20 | 44.25, 24.65, 10.67, 17.63 | 60.87, 62.49, 62.23, 62.21 |
+  | every plate above | 10, 100, 150 | 61.10 to 72.58 | | within 3.7 percent at every count |
+
+  The 24 x 24 wall with clustering on knocked bullet 64 at 5.11 against 61.58 at 8 substeps before; it now holds the 10
+  percent bar at 8 and 64 substeps for bullets 64 and 10.
+- **Still open:** modified pairs (stage 1c: islands with one solved on the world), and islands with a joint, coupling or
+  multibody (stage 2a). A joint on the striking bar itself has no settled fine reference yet (planner's probe: a ball 0.1 m off the bar's
+  centre gives 59.8 to 46.5 m/s from 4,096 to 131,072 fine parts) and will move to its own entry.
+- **Regression (stage 1a):** `packages/physics/kernel/tests/strike.rs` (`a_bar_striking_a_sliding_kinematic_plate_is_knocked_as_on_a_fine_step`,
+  `a_bar_striking_a_sliding_turning_kinematic_plate_settles`, `a_filtered_pair_takes_pieces_and_never_asks_the_filter_in_them`),
+  `kernel/tests/threads.rs` (a sliding, turning kinematicVelocity plate and a kinematicPosition plate struck by bars, the same
+  bits on 1, 2, 4 and 8 threads).
+- **Regression (stage 1b):** `packages/physics/kernel/tests/strike.rs` (`a_bar_striking_a_mesh_wall_is_knocked_as_on_a_fine_step`,
+  `a_bar_striking_a_height_field_is_knocked_as_on_a_fine_step`, `a_bar_striking_a_voxel_wall_is_knocked_as_on_a_fine_step`,
+  `a_bar_striking_a_compound_plate_is_knocked_as_on_a_fine_step`, each with the box plate's two started events;
+  `with_contact_clustering_on_the_mesh_knock_holds`), `kernel/tests/threads.rs` (bars striking a mesh wall and a compound
+  of two halves, the same bits on 1, 2, 4 and 8 threads).
+
+### Open 2026-11-28: a light free plate struck by a spinning CCD bar is knocked 10 percent under the fine step at 64 substeps (KB-PHYS-LIGHTPLATE1, physics kernel, contacts)
+
+- **Repro:** the KB-PHYS-CCDKNOCK1 scene (`kernel/tests/strike.rs`, bullet 64 of seed 9, 3 steps of 1/60 s, no gravity) with
+  the free plate at 100 kg/m3 (288 kg) in place of 1e7: the knock at 8, 16, 32 and 64 substeps is 57.85, 62.25, 58.14 and 56.72
+  m/s against 63.09 on the fine step (63.24 at 131,072 parts), so 64 substeps is 10.1 percent under, a hair outside the 10
+  percent bar KB-PHYS-CCDKNOCK1 holds at 1e7 kg/m3. At 1,000 and 10,000 kg/m3 it holds (worst 58.30 against 63.20 at 32
+  substeps, 10,000 kg/m3: 7.8 percent). Measured by the KB-PHYS-CCDKNOCK2 planner's probe on the landed kernel (2a9a956ebd).
+- **Cause:** not found. The light plate moves and turns during the strike, which the 1e7 plate does not; the knock does not
+  settle with the substeps (it dips at 32 and 64), which points at what a piece carries from the last (impulses scaled by the
+  piece ratio) or at the plate's own turn counting toward the piece length; neither is shown.
+- **Needed to close:** trace the plate's speed and the pieces' lengths through the strike at 16 and 64 substeps against the
+  fine step, find which piece loses the knock, fix it in `strike.rs` with a test at 100 kg/m3 inside the same 10 percent bar.
 
 ### Open 2026-11-28: 21 web demos cannot be rebuilt from source/: the data files their code imports are missing (KB-DEMO-SOURCEDATA1, demos)
 
@@ -22007,6 +22259,26 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   velocities (as `thread_damping` does for sheets) conserves momentum (3.00045 N s) but lets a 1 g box leave a 1 kg
   particle cloth at 8.3 m/s where an elastic bounce allows 6.6, so it is not landed. The fix is a body frame whose
   per-axis offset puts every particle in one binade, which every soft solve, contact and GPU handoff must read.
+- **What was tried (2026-11-29), built and measured, not landed:** that frame, held inside the kernel from `begin` to
+  `finish` (each body's particles moved to the middle of one binade `[size, 2 size)`, `size` the power of two at least
+  the body's extent; the offset added back wherever a particle meets the world: `meet`, the collider table, face.rs,
+  the attachments of rigid.rs, collide.rs, skin.rs; positions are the world's again between steps, so the host and the
+  GPU read what they read now). It does what it was meant to: the one-way loss is gone and the result no longer depends
+  on where the body is (the repro's ball keeps its 3 N s to 5e-4 at the origin, at 37 m and at 100 m, where it lost
+  8e-3). It is not landed because one shared grid is 4 to 8 times coarser than the float32 of a body at the origin
+  (2.4e-7 m against 3e-8 m for the 0.8 m ball), and two things follow. (1) Taken from the positions, a piece's gain of
+  speed is rounded to a whole number of grid steps over the piece, the same way for every particle and every piece: a
+  6 N force on the 25.7 kg ball adds 4.2 steps a piece and is given 4, so `addForce` delivered 2.82 N s of 3
+  (`tests/soft-volume.test.js`, "F t of momentum from a force"), and an acceleration under 0.03 m/s^2 moves nothing.
+  Taking the velocity as the one the piece began with plus what the solves moved the particle by (exact in real
+  numbers, and it removes that rounding) shifts the floating test's waterline by 7e-4 to 8e-4 of the body's weight,
+  outside its bound of 5e-4 to 7e-4, with or without the frame; why is not yet known. (2) Every solve that moves all of
+  a body's particles each pass (the gas of a filled volume) rounds each move to the grid, an unbiased walk of the
+  momentum that grows with the grid: 4.9e-3 N s across in 1 s for the gas ball, against 2.5e-4 without the frame and a
+  bound of 3e-3. What is left to choose between: a frame at the body's centre (as fine as the origin, and the same
+  everywhere, but the one-way loss stays unless every damping term reads the piece's motion from the velocity and the
+  solves' moves, not from the rounded positions), or positions in float64 in the kernel with float32 views for the
+  host (no rounding to speak of; every column the host reads directly changes).
 - **Kept honest by:** `packages/physics/tests/soft-volume.test.js` ("an impulse moves a soft volume at J / M") holds
   momentum to 1e-3 of the impulse, the measured loss, and `docs/limits.md` states it.
 
@@ -34924,6 +35196,8 @@ corpus, fuzz, memory, upload and entry acceptance remain open; prebuilt retained
 
 Waiting on Scott's ruling (2026-11-25), not started: the BC1/BC3 bar was set against a private draft that is gone and is never to be used, and the Basis replacement is weeks of work against a corpus the public repository does not have (it tracks 17 of the 51 active-corpus files by SHA-256, 13 of the 51 historical-baseline files). Stays open.
 
+Parked on Scott's hold (2026-11-29): Basis is on hold under his standing order, so batch 134 stays parked and nobody works it; the prebuilt Basis transcoder ships. The open choice, for when the hold lifts: rulings of 2026-11-10 both parked batch 134 until after launch and asked to ship the clean-room transcoder in its best form with every losing pair published; the private draft they were measured on is gone (above), so a restart is from scratch, and the BC1/BC3 bar must be chosen again (the original-source SSE bar, where even zero added payload error loses 7/98 pairs, with the losses published, or the scalar "same payload decode" rule of "Do recommend" extended to colour).
+
 ### Resolved scalar bar: batch 134 source-reference mismatch (2026-11-09)
 
 Scott's written "Do recommend" replaces scalar acceptance with per-file SSE
@@ -35680,6 +35954,8 @@ field. The historical baseline is retained, and its timings are not transplanted
 onto new inputs. Replacement timing and the transcoder's acceptance gates remain.
 
 Waiting on Scott's ruling (2026-11-25), not started: the BC1/BC3 bar was set against a private draft that is gone and is never to be used, and the Basis replacement is weeks of work against a corpus the public repository does not have (it tracks 17 of the 51 active-corpus files by SHA-256, 13 of the 51 historical-baseline files). Stays open.
+
+Parked on Scott's hold (2026-11-29): Basis is on hold under his standing order, so batch 134 stays parked and nobody works it; the prebuilt Basis transcoder ships. The open choice, for when the hold lifts: rulings of 2026-11-10 both parked batch 134 until after launch and asked to ship the clean-room transcoder in its best form with every losing pair published; the private draft they were measured on is gone (above), so a restart is from scratch, and the BC1/BC3 bar must be chosen again (the original-source SSE bar, where even zero added payload error loses 7/98 pairs, with the losses published, or the scalar "same payload decode" rule of "Do recommend" extended to colour).
 
 ### Fixed 2026-11-09: batch 133 crafted capped-fan point mapping
 
