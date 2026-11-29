@@ -1252,6 +1252,17 @@ markers cannot be counted as separate observations. No image, author code or fit
   https://doi.org/10.1098/rspb.2012.2484 (arXiv:1206.4434, retrieved 2026-11-29), Table 1's six flocks (birds,
   duration, diffusion exponent and coefficient). Data only; no text, figure or code.
 
+## Measured golden shiner schools (LIFE-04 flocking, 2026-11-29)
+
+- **Source:** K. Tunstrom, Y. Katz, C. C. Ioannou, C. Huepe, M. J. Lutz and I. D. Couzin, "Collective states,
+  multistability and transitional behavior in schooling fish", PLoS Computational Biology 9(2), e1002915 (2013),
+  https://doi.org/10.1371/journal.pcbi.1002915, the Results text and Fig 4A. Retrieved 2026-11-29 from the publisher.
+- **Licence:** Creative Commons Attribution (CC BY 4.0), as published; the values are measurements, copied as numbers
+  with this credit.
+- **Taken:** `packages/vfx/test/fixtures/fish-schools.json` (`tunstrom2013`): the tank's size, the state thresholds,
+  and for 30, 70, 150 and 300 fish the mean fractions of time in the polar, milling and swarm states with their SD
+  across replicates, the SDs and swarm means read off Fig 4A (reading error 0.01). Data only; no text, figure or code.
+
 ## Church (1969) explosion cloud tops (FIRE-03)
 
 - **Source:** H. W. Church, "Cloud Rise from High-Explosives Detonations", Sandia Laboratories SC-RR-68-903 (1969), a US

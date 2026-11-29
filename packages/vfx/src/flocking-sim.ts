@@ -291,7 +291,7 @@ export interface GPUFlockOptions {
   cohesion?: number;
   /**
    * Perception radius for alignment and cohesion in world units, `> 0`. Default `2.9` m bird (holds the 7
-   * nearest starlings), `0.1` m fish.
+   * nearest starlings), `0.2` m fish (the tetra's attraction range).
    */
   neighborRadius?: number;
   /**
@@ -317,7 +317,8 @@ export interface GPUFlockOptions {
   fidelity?: FlockFidelity;
   /**
    * `'high'` tier: neighbours from `separationRadius` to this radius align, those beyond it out to `neighborRadius`
-   * attract; from `separationRadius` to `neighborRadius`. Default midway between them (at most `neighborRadius`).
+   * attract; from `separationRadius` to `neighborRadius`. Default `0.075` m fish (where the tetra's alignment stops
+   * dominating), otherwise midway between them (at most `neighborRadius`).
    */
   orientationRadius?: number;
   /**
@@ -336,11 +337,11 @@ export interface GPUFlockOptions {
   minSpeed?: number;
   /** Maximum cruising speed in world units per second, `>= minSpeed`. Default `15.2` m/s bird, `0.28` m/s fish. */
   maxSpeed?: number;
-  /** Maximum flocking steering acceleration in world units per second squared, `> 0`. Default `14` bird, `0.034` fish. */
+  /** Maximum flocking steering acceleration in world units per second squared, `> 0`. Default `14` bird, `0.294` fish. */
   maxForce?: number;
   /**
    * Maximum lateral (centripetal) turning acceleration in world units per second squared, `> 0`. Default `12`
-   * bird, `0.029` fish.
+   * bird, `0.252` fish.
    */
   maxTurnAccel?: number;
   /**
@@ -523,6 +524,8 @@ export interface FlockMemberDefaults {
   readonly separationRadius: number;
   /** Neighbour radius, wide enough to hold the 7 nearest, metres. */
   readonly neighborRadius: number;
+  /** `'high'` tier: where alignment gives way to attraction, metres; absent, midway between the two radii above. */
+  readonly orientationRadius?: number;
   /** Slowest speed, metres a second. */
   readonly minSpeed: number;
   /** Typical speed (the `'high'` tier steers to it), metres a second. */
@@ -544,18 +547,23 @@ export interface FlockMemberDefaults {
 }
 
 // The fish's box, margin and predator radius are the bird's scaled by the ratio of the typical spacings (75 mm to
-// 1.05 m), so a default school has the same room in neighbour spacings as a default flock; its steering caps keep the
-// bird's turn radius in neighbour spacings (acceleration scales as speed squared over length).
+// 1.05 m), so a default school has the same room in neighbour spacings as a default flock.
 const FISH_LENGTH = 0.075 / 1.05;
-const FISH_ACCEL = (0.14 / 10.6) ** 2 / FISH_LENGTH;
+// The fish's turn cap is measured, not scaled from the bird: twice the spread of the spontaneous heading change per
+// kick in pairs of tetras (0.45 rad, Calovi et al. 2018 Table 2) over the mean time between kicks (0.5 s) at the
+// typical 0.14 m/s, so it clips about one heading change in twenty: 0.252 m/s^2. It also lets a tetra follow the wall
+// of Calovi's smallest arena (176 mm radius) at 0.14 m/s (0.111 m/s^2), where the measured fish swims most of the
+// time. The steering cap keeps the bird's ratio to it, 14 to 12.
+const FISH_TURN_ACCEL = (0.14 * 2 * 0.45) / 0.5;
 
 /**
  * Member defaults of each preset, in metres and seconds, from measured animals (sources in docs/clean-room.md, "GPU
  * flocking"). `'bird'` is the European starling of M. Ballerini et al. 2008 (Animal Behaviour 76; PNAS 105):
  * 0.4 m wingspan, the mean nearest-neighbour distance of their ten flocks (1.05 m), a radius holding the 7 nearest
  * even in the sparsest flock (2.9 m), and their flocks' mean speeds, 6.9 to 15.2 m/s, mean 10.6. `'fish'` is the
- * rummy-nose tetra of D. S. Calovi et al. 2018 (PLoS Comput Biol 14): 31 mm body, repulsion within about 30 mm, alignment out to about
- * 100 mm, 140 mm/s typical speed, a 0.8 s relaxation time, and 0.5 body lengths a second as the slowest swimming that
+ * rummy-nose tetra of D. S. Calovi et al. 2018 (PLoS Comput Biol 14): 31 mm body, repulsion within about 30 mm, alignment dominant to
+ * 75 mm, attraction peaking at 200 mm (l_Att, which W. Wang et al. 2022, PLoS Comput Biol 18, also take), the turn cap
+ * of its measured heading changes, 140 mm/s typical speed, a 0.8 s relaxation time, and 0.5 body lengths a second as the slowest swimming that
  * counts (also Y. Katz et al. 2011, PNAS 108). The fish's top speed is twice its typical speed, a bound and not a
  * measurement. Any option passed overrides these.
  */
@@ -579,12 +587,13 @@ export const FLOCK_PRESET_DEFAULTS: Readonly<Record<FlockPreset, FlockMemberDefa
     species: 'rummy-nose tetra (Hemigrammus rhodostomus)',
     scale: 0.0155,
     separationRadius: 0.03,
-    neighborRadius: 0.1,
+    neighborRadius: 0.2,
+    orientationRadius: 0.075,
     minSpeed: 0.0155,
     cruiseSpeed: 0.14,
     maxSpeed: 0.28,
-    maxForce: 14 * FISH_ACCEL,
-    maxTurnAccel: 12 * FISH_ACCEL,
+    maxForce: (FISH_TURN_ACCEL * 14) / 12,
+    maxTurnAccel: FISH_TURN_ACCEL,
     boundsHalfSize: Object.freeze([18 * FISH_LENGTH, 10 * FISH_LENGTH, 18 * FISH_LENGTH] as const),
     boundsMargin: 3 * FISH_LENGTH,
     predatorRadius: 6 * FISH_LENGTH,
@@ -1018,7 +1027,10 @@ export function resolveFlockParams(options: GPUFlockOptions = {}, fixedCount?: n
     throw flockError('Flock separationRadius is above neighborRadius; the high tier needs it at or below.');
   const orientationRadius = finiteNum(
     options.orientationRadius,
-    Math.min(neighborRadius, (separationRadius + neighborRadius) * 0.5),
+    Math.max(
+      Math.min(separationRadius, neighborRadius),
+      Math.min(neighborRadius, m.orientationRadius ?? (separationRadius + neighborRadius) * 0.5),
+    ),
     'orientationRadius',
     Math.min(separationRadius, neighborRadius),
     neighborRadius,

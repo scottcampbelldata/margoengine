@@ -112,6 +112,7 @@ export interface FlockMemberDefaults {
     readonly scale: number;
     readonly separationRadius: number;
     readonly neighborRadius: number;
+    readonly orientationRadius?: number;
     readonly minSpeed: number;
     readonly cruiseSpeed: number;
     readonly maxSpeed: number;

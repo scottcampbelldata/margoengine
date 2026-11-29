@@ -16299,12 +16299,28 @@ Gemini draft on Scott's order; every shader and step was rewritten or checked li
     five times the volume they fill, as the measured flocks' densities (0.04 to 0.8 per m³) span.
   - Daniel S. Calovi et al., [Disentangling and modeling interactions in fish with burst-and-coast swimming reveal distinct alignment and attraction behaviors](https://doi.org/10.1371/journal.pcbi.1005933)
     (PLoS Computational Biology 14, 2018), rummy-nose tetras: 31 mm body (`scale` 0.0155), short-range repulsion
-    within about 30 mm (`separationRadius`), alignment saturating near 100 mm (`neighborRadius`), a typical active
+    within about 30 mm (`separationRadius`), alignment dominating attraction up to 75 mm (`orientationRadius`) and
+    saturating near 100 mm, attraction peaking at l_Att 200 mm (`neighborRadius`), a typical active
     speed of 140 mm/s (`cruiseSpeed`), a 0.8 s speed relaxation time (`responseSeconds`), 75 mm typical spacing,
     and 0.5 body lengths a second as the activity threshold (`minSpeed`), the threshold Y. Katz et al. (PNAS 108,
     2011) also use for golden shiners. Derived, not measured: the top speed (twice the typical), the box, margin and
-    predator radius (the bird's times 0.075 / 1.05, the ratio of the spacings) and the steering caps (the bird's
-    turn radius in spacings, acceleration scaling as speed squared over length).
+    predator radius (the bird's times 0.075 / 1.05, the ratio of the spacings). The turn cap is Calovi's Table 2
+    (2026-11-29, LIFE-04 2e): twice the 0.45 rad spread of the spontaneous heading change per kick of a fish in a pair,
+    over the 0.5 s between kicks, at 140 mm/s, 0.252 m/s^2 (`maxTurnAccel`; `maxForce` keeps the bird's 14 to 12);
+    it lets the tetra follow the wall of Calovi's 176 mm arena (0.111 m/s^2). It replaced a cap scaled from the bird's
+    turn radius (0.029 m/s^2, a 21 body-length turn) that could not turn a school in a tank (KB-FLOCK-FISHTURN1).
+  - Weijia Wang, Ramon Escobedo, Stephane Sanchez, Clement Sire, Zhangang Han and Guy Theraulaz, [The impact of
+    individual perceptual and cognitive factors on collective states in a data-driven fish school model](https://doi.org/10.1371/journal.pcbi.1009437)
+    (PLoS Computational Biology 18, e1009437, 2022): the same authors' tetra model in schools of 100 takes the pairs'
+    l_Att = l_Ali = 0.2 m and gamma_R 0.45 rad, the values above; its fish heed their 1 or 2 most influential
+    neighbours, not the 7 nearest.
+  - Kolbjorn Tunstrom, Yael Katz, Christos C. Ioannou, Cristian Huepe, Matthew J. Lutz and Iain D. Couzin,
+    [Collective states, multistability and transitional behavior in schooling fish](https://doi.org/10.1371/journal.pcbi.1002915)
+    (PLoS Computational Biology 9, e1002915, 2013): held out, not used to set anything. 30 to 300 golden shiners in a
+    2.1 x 1.2 m tank 5 cm deep; the school's states from polarization and rotation (polar Op > 0.65 and Or < 0.35,
+    milling the reverse, swarm both below 0.35), their fractions of time from the text and the replicates' SD from
+    Fig 4A (`packages/vfx/test/fixtures/fish-schools.json`); their Couzin et al. (2002) zonal model reproduces, in
+    their words qualitatively, the polar state dominant at 30 and milling growing with group size.
 - Wander (2026-11-29): Reynolds's wander (GDC 1999, above) steers toward a target jittered on a sphere ahead of the
   agent, so the heading drifts smoothly at random. Here the jitter is a stateless field, so it needs no stored target and
   replays bit for bit: per axis the mean of two C1 waves `2 s(t) - 1`, `s` the smoothstep of the triangle wave `t`,

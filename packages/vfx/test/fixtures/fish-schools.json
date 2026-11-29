@@ -1,0 +1,20 @@
+{
+ "about": "Measured fish schools, held out from the fish preset's calibration (Calovi et al. 2018). Numbers only, copied from the papers' text and figures; see THIRD-PARTY-NOTICES.md.",
+ "tunstrom2013": {
+  "source": "K. Tunstrom, Y. Katz, C. C. Ioannou, C. Huepe, M. J. Lutz, I. D. Couzin, Collective states, multistability and transitional behavior in schooling fish, PLoS Comput Biol 9(2): e1002915 (2013), doi 10.1371/journal.pcbi.1002915, CC BY",
+  "species": "golden shiner (Notemigonus crysoleucas), body length about 0.05 m",
+  "tank": { "length": 2.1, "width": 1.2, "depth": 0.05, "unit": "m" },
+  "smoothingSeconds": 1,
+  "states": "polar: Op > 0.65 and Or < 0.35; milling: Op < 0.35 and Or > 0.65; swarm: both below 0.35; else transition",
+  "groupSizes": [30, 70, 150, 300],
+  "polar": { "mean": [0.57, 0.26, 0.18, 0.05], "sd": [0.157, 0.126, 0.103, 0.012] },
+  "milling": { "mean": [0.03, 0.18, 0.36, 0.45], "sd": [0.007, 0.1, 0.2, 0.116] },
+  "swarm": { "mean": [0.09, 0.11, 0.09, 0.09], "sd": [0.13, 0.11, 0.14, 0.036] },
+  "readingError": 0.01,
+  "note": "Means from the text (Results, 'the proportion of time spent in the polarized state decreases ...'); the swarm means and every SD (across replicates) read off Fig 4A, reading error 0.01 (7 px of 694 per unit)."
+ },
+ "groupMeasures": {
+  "about": "The one place a further held-out data set plugs in: each row { source, groupSize, arenaBL, speed, nnd, polarization } is one condition's measured speed (body lengths a second), nearest-neighbour distance (body lengths) and polarization, mean and SD across trials. The test checks every row. Planned: M. Kuruvilla et al. 2023, Oikos e09202, Dryad doi 10.5061/dryad.h44j0zpmp (golden shiners, groups of 2 to 16, 9 to 29 C).",
+  "rows": []
+ }
+}

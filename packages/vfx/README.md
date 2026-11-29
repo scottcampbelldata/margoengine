@@ -1785,15 +1785,19 @@ so a flock with no options is a flock of European starlings and `preset: 'fish'`
 | --- | --- | --- |
 | `scale` (half span or length) | 0.2 m (0.4 m wingspan) | 0.0155 m (31 mm body) |
 | `separationRadius` | 1.05 m, the mean nearest-neighbour distance of ten flocks | 0.03 m, the repulsion range |
-| `neighborRadius` | 2.9 m, holds the 7 nearest in the sparsest flock | 0.1 m, where alignment saturates |
+| `neighborRadius` | 2.9 m, holds the 7 nearest in the sparsest flock | 0.2 m, where attraction peaks |
+| `orientationRadius` (`'high'`) | midway, 1.975 m | 0.075 m, where alignment stops dominating |
+| `maxForce` / `maxTurnAccel` | 14 / 12 m/s^2 | 0.294 / 0.252 m/s^2, the measured heading changes |
 | `minSpeed` / `cruiseSpeed` / `maxSpeed` | 6.9 / 10.6 / 15.2 m/s, the flocks' mean speeds | 0.0155 / 0.14 / 0.28 m/s |
 | `responseSeconds` (`'high'`) | 0.5 s | 0.8 s, the measured relaxation time |
 | bounds, `boundsMargin`, predator `radius` | [18, 10, 18] m, 3 m, 6 m | the bird's times 0.075 / 1.05 |
 
 The starling numbers are M. Ballerini et al. 2008 (Animal Behaviour 76, Table 1, and PNAS 105); the tetra's are
 D. S. Calovi et al. 2018 (PLoS Comput Biol 14), with 0.5 body lengths a second as the slowest swimming that counts
-(also Y. Katz et al. 2011). The tetra's top speed (twice its typical speed) and its steering caps (the bird's turn radius
-in neighbour spacings) are derived, not measured. Every option passed replaces its default, so a scene at another
+(also Y. Katz et al. 2011). The tetra's turn cap is twice the measured 0.45 rad heading change per 0.5 s kick
+at 0.14 m/s; its top speed (twice its typical speed) is derived, not measured. The school is checked against 30 to 300
+golden shiners (Tunstrom et al. 2013): the high tier holds their polar and swarm time at 30 to 150 fish but does not take
+up milling as it grows (docs/limits.md). Every option passed replaces its default, so a scene at another
 scale passes its own lengths and speeds.
 
 A step hashes each boid into a bucket of a spatial-hash grid one neighbour radius wide, sorts the boids into their
@@ -2000,7 +2004,7 @@ Options (every one but `count` can change between frames, through `flock.options
 | `visionAngle` | 1.5 pi (270 degrees) | Full vision cone, 0.05 to 2 pi; separation also sees any boid within half its radius. |
 | `maxNeighbors` | 7 | Topological neighbours a boid steers by, 1 to 128: the nearest it sees, by distance then index. |
 | `fidelity` | `'fast'` | `'fast'` (Reynolds weights) or `'high'` (the physics school's zonal rule). |
-| `orientationRadius` | midway from `separationRadius` to `neighborRadius` | `'high'`: alignment inside it, attraction beyond. |
+| `orientationRadius` | midway from `separationRadius` to `neighborRadius` (fish 0.075 m) | `'high'`: alignment inside it, attraction beyond. |
 | `cruiseSpeed` | midway from `minSpeed` to `maxSpeed` | `'high'`: the speed a boid steers to. |
 | `responseSeconds`, `predictionSeconds` | 0.5, 1 | `'high'`: time to reach the desired velocity; predator look-ahead. |
 | `minSpeed`, `maxSpeed` | 4, 10 | Cruise speed limits (1.35 times max while fleeing). |

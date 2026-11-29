@@ -41,7 +41,9 @@ test('GPUFlock defaults: the fish preset is the measured rummy-nose tetra, scale
   const BL = 0.031;
   assert.equal(f.scale * 2, BL, '31 mm body');
   assert.ok(Math.abs(f.separationRadius / BL - 1) < 0.05, 'repulsion within about 1 BL');
-  assert.ok(Math.abs(f.neighborRadius / BL - 3.2) < 0.1, 'alignment saturates near 100 mm');
+  // Calovi et al. 2018 (p. 12-13): attraction peaks at l_Att = 200 mm, alignment dominates it below about 75 mm.
+  assert.equal(f.neighborRadius, 0.2, 'attraction out to l_Att');
+  assert.equal(f.orientationRadius, 0.075, 'alignment where it dominates');
   assert.equal(f.minSpeed, 0.5 * BL, '0.5 BL/s, the slowest swimming that counts');
   assert.equal(f.cruiseSpeed, 0.14);
   assert.equal(f.responseSeconds, 0.8);
@@ -50,10 +52,15 @@ test('GPUFlock defaults: the fish preset is the measured rummy-nose tetra, scale
   assert.ok(p.boundsHalf.every((h, i) => Math.abs(h - [18, 10, 18][i] * k) < 1e-12));
   assert.ok(Math.abs(p.boundsMargin - 3 * k) < 1e-12);
   assert.ok(Math.abs(p.predators[0].radius - 6 * k) < 1e-12);
-  // The same turn radius in neighbour spacings as the bird: v^2 / a over the spacing.
-  const birdTurn = 10.6 ** 2 / 12 / 1.05;
-  const fishTurn = 0.14 ** 2 / f.maxTurnAccel / 0.075;
-  assert.ok(Math.abs(fishTurn / birdTurn - 1) < 1e-9);
+  assert.equal(p.orientationRadius, 0.075);
+  assert.ok(Math.abs(resolveFlockParams({}).orientationRadius - (1.05 + 2.9) / 2) < 1e-12, 'the bird keeps midway');
+  // Regression (LIFE-04 2e): the cap was the bird's turn radius scaled by spacing, 0.029 m/s^2, a 21 body-length turn
+  // at cruise, so the school could not turn in Tunstrom's tank and swarmed at every size. Now it is the measured
+  // heading change: twice the 0.45 rad spread per 0.5 s kick (Calovi Table 2) at 0.14 m/s, and it lets the tetra
+  // follow the wall of Calovi's smallest arena (176 mm radius), where the measured fish swims most of the time.
+  assert.ok(Math.abs(f.maxTurnAccel - (0.14 * 2 * 0.45) / 0.5) < 1e-12);
+  assert.ok(f.maxTurnAccel >= 0.14 ** 2 / 0.176, 'follows the 176 mm arena wall at 0.14 m/s');
+  assert.ok(Math.abs(f.maxForce / f.maxTurnAccel - 14 / 12) < 1e-12, "the bird's steering-to-turn ratio");
 });
 
 test('GPUFlock defaults: options passed replace the preset defaults and the cruise speed stays in range', () => {

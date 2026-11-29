@@ -118,6 +118,32 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Not tried yet:** a depth-weighted view blend (each view weighted by how close its surface lies to the others'), and
   storing E[max(0, n_y)] as a third moment for a high sun.
 
+### Open 2026-11-29: a GPUFlock fish school does not take up milling as it grows (KB-FLOCK-FISHMILL1, LIFE-04, vfx/flocking)
+
+- **Repro:** the check in `packages/vfx/test/flock-fish-schools.test.js` run at 300 fish (`school(300, 'high')`, seeds
+  7 to 9): milling 0.00 to 0.01 of the time and polar up to 0.44, against Tunstrom et al. (2013) Fig 4A, milling
+  0.45 +- 0.116 and polar 0.05 +- 0.012; at 30 fish it mills 0.06 to 0.23 against 0.03 +- 0.007. The fast tier never
+  mills.
+- **Cause (partly found):** the interaction structure, not a parameter: with the 7 nearest the school stays polar or
+  swarms at every size; with 128 neighbours (near Couzin's metric zones) it mills at every size, 0.98 of the time at 30
+  fish; a measured spontaneous heading noise (Calovi 2018, 0.45 rad per kick) moves neither toward the measured trend.
+  Tunstrom et al.'s Couzin (2002) model mills more as the group grows. Next: the tetra model of Wang et al. 2022 (the 1
+  or 2 most influential neighbours, burst-and-coast kicks) as the fish high tier, checked on this data.
+
+### Fixed 2026-11-29: a GPUFlock fish could not turn inside a tank (KB-FLOCK-FISHTURN1, LIFE-04, vfx/flocking)
+
+- **Repro:** 30 to 300 default fish (`preset: 'fish'`, `fidelity: 'high'`) in Tunstrom et al.'s tank scaled to the
+  tetra (42 x 24 x 1 BL): polar 0.02 of the time at 30 fish and 0 above, swarm 0.57 to 0.81, against 0.57 polar and
+  0.09 swarm measured.
+- **Cause:** the fish's turn cap was the bird's turn radius scaled by spacing, 0.029 m/s^2, a 21 body-length turn at
+  0.14 m/s, which Calovi et al. (2018) contradict: a tetra follows the wall of their 176 mm arena (0.111 m/s^2). Its
+  `neighborRadius` (0.1 m) also cut their attraction, which peaks at 200 mm.
+- **Fix:** the measured caps (twice the 0.45 rad heading change per 0.5 s kick at 0.14 m/s: `maxTurnAccel` 0.252,
+  `maxForce` 0.294 m/s^2), `neighborRadius` 0.2 m and a fish `orientationRadius` of 0.075 m (alignment dominant below),
+  all from Calovi, fixed before the held-out runs. Regression: "GPUFlock defaults: the fish preset ..." in
+  `packages/vfx/test/flock-defaults.test.js` and "GPUFlock fish held out: ..." in
+  `packages/vfx/test/flock-fish-schools.test.js` (polar 0.35 to 0.52 at 30 fish now).
+
 ### Fixed 2026-11-29: the StarDisplay flock's velocities were correlated over a third of the measured length (KB-FLOCK-SD2015, LIFE-04, vfx/flocking)
 
 - **Repro:** 800 `fidelity: 'high'` birds from 0.54 per m^3, 40 s: the velocity correlation length was 0.13 L

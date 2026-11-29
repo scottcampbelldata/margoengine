@@ -3601,6 +3601,14 @@ edge. A roll gain between the two would be fitted to the shape it is checked aga
 ("StarDisplay's roost and its shape check"); nothing landed in code. Option left to Scott: ask the authors for the roll
 law's units.
 
+**Fish held out, 2026-11-29 (P14 point 2e):** measures and bounds fixed first (Tunstrom et al. 2013: polar, milling and
+swarm fractions of 30 to 300 golden shiners, mean +- 2 SD; speed and spacing from a further set). On main every fish swarmed
+(polar 0.02 at 30 fish): the turn cap scaled from the bird gave a 21 BL turn; it and the attraction range (200 mm) were
+re-read from Calovi 2018 before rerunning, KB-FLOCK-FISHTURN1. The high tier now holds polar and swarm at 30 to 150 and
+milling at 70 and 150; it misses milling growing with size (KB-FLOCK-FISHMILL1, below Tunstrom's Couzin model). Tried and
+not the cause: 128 neighbours (mills at every size), Calovi's measured heading noise. Next: Wang et al. 2022's tetra model
+(1 or 2 most influential neighbours). Speed and spacing plug in at `groupMeasures.rows` (Kuruvilla et al. 2023 Dryad CSVs).
+
 ### BIO-01 Plant mechanics under wind and water (`@margoengine/physics/vegetation`, `@margoengine/scatter/plant-motion`, commits a4d123a96, f4eef9b63), owner Codex: REOPENED
 
 **Checked.** Read `packages/physics/src/vegetation/model.ts`, `src/vegetation.ts` (grep), `tests/vegetation.test.js`, `tests/coupling/vegetation.test.js`, docs/limits.md "Rooted plant mechanics", the audit row, the design in the work queue and the demo-review reproductions. No commit has touched the vegetation source or tests since the audit (only a comment move in f4eef9b63, before it). Under run-with-timeout: `node --test packages/physics/tests/vegetation.test.js packages/physics/tests/coupling/vegetation.test.js` 9 pass, 0 fail; `packages/scatter/test/plant-motion.test.js` 1 pass, 0 fail; `scatter/test/states.browser.mjs` ran (plant states compose, fire, ground, flood and the rest compiled, 20 WGSL modules, 0 errors; it prints no assertion count, so it checks shader compilation, not plant poses). `--compat` and the flood variants not run.
