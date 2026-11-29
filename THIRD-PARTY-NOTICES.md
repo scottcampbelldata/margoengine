@@ -1315,7 +1315,11 @@ markers cannot be counted as separate observations. No image, author code or fit
   Pendulum Chaotic dataset (IBM Data Asset eXchange, https://ibm.github.io/double-pendulum-chaotic-dataset/). Its 21
   marker-position CSV files were retrieved 2026-11-29 from the copy in github.com/erwincoumans/tiny-differentiable-simulator,
   `data/ibm-double-pendulum/original/dpc_dataset_csv/0.csv` to `20.csv`, because the original host is gone (data only).
-- **Licence:** Community Data License Agreement, Permissive, Version 1.0 (CDLA-Permissive-1.0).
+- **Licence:** Community Data License Agreement, Sharing, Version 1.0 (CDLA-Sharing-1.0), as IBM's dataset page states
+  (checked 2026-11-29 through its search listing, the page itself now returning 404) and as the paper
+  "Incorporating Sum Constraints into Multitask Gaussian Processes" (2022, https://arxiv.org/abs/2202.01793) cite it;
+  corrected from CDLA-Permissive-1.0. CDLA-Sharing allows copying and publishing the data, the copied data staying
+  under its terms.
 - **Taken:** `packages/physics/tests/data/ibm-double-pendulum-heldout.json` holds the two arm angles, computed from the
   pivot, elbow and tip marker pixels, for 40 held-out windows of runs 11 to 20. It also holds the model ratios fitted
   on runs 0 to 10. Data only; no video, text or code.

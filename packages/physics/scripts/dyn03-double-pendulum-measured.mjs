@@ -3,7 +3,7 @@
 //
 // Data: the IBM Double Pendulum Chaotic dataset (A. Asseman, T. Kornuta and A. Ozcan, "Learning beyond simulated
 // physics", NeurIPS 2018 Modeling and Decision-Making in the Spatiotemporal Domain workshop,
-// https://openreview.net/forum?id=HylajWsRF7; CDLA-Permissive 1.0), 21 runs of a real double pendulum filmed by a
+// https://openreview.net/forum?id=HylajWsRF7; CDLA-Sharing 1.0), 21 runs of a real double pendulum filmed by a
 // high-speed camera at 400 frames a second, each frame the pixel position of the pivot (red), the elbow (green) and the
 // tip (blue) markers. The original IBM Data Asset eXchange host is gone; the 21 CSV files 0.csv to 20.csv are the copy at
 // github.com/erwincoumans/tiny-differentiable-simulator, data/ibm-double-pendulum/original/dpc_dataset_csv (data only).
@@ -217,7 +217,7 @@ held.forEach(([t1, t2], r) => {
 });
 const fixture = {
   source:
-    'IBM Double Pendulum Chaotic dataset (Asseman, Kornuta and Ozcan 2018, CDLA-Permissive 1.0), runs 11-20, angles of the two arms from the image +x axis in 1e-5 rad; see packages/physics/scripts/dyn03-double-pendulum-measured.mjs',
+    'IBM Double Pendulum Chaotic dataset (Asseman, Kornuta and Ozcan 2018, CDLA-Sharing 1.0), runs 11-20, angles of the two arms from the image +x axis in 1e-5 rad; see packages/physics/scripts/dyn03-double-pendulum-measured.mjs',
   fps: FPS,
   smoothing: M,
   train: TRAIN,

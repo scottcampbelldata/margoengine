@@ -1,5 +1,5 @@
 // DYN-03 point 2 (docs/physics-parity-bar.md P3): two hinges against a real double pendulum. The IBM Double Pendulum
-// Chaotic dataset (Asseman, Kornuta and Ozcan 2018, CDLA-Permissive 1.0) filmed a real one at 400 frames a second; the
+// Chaotic dataset (Asseman, Kornuta and Ozcan 2018, CDLA-Sharing 1.0) filmed a real one at 400 frames a second; the
 // rigid compound double pendulum of Lagrange's equations (Shinbrot et al. 1992) with joint friction is fitted on runs 0
 // to 10 only (scripts/dyn03-double-pendulum-measured.mjs), and Margo's two revolute joints, built from those fitted
 // ratios on either tier of `addJointTree`, are started from each held-out window's measured state (runs 11 to 20, four
