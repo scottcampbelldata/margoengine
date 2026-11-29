@@ -64,10 +64,10 @@ const SHIP_LAYOUT = 1;
  */
 const SHAFT_HEIGHT = 0.52;
 /**
- * f64 words of a ship's autopilot state: the integral, the track's leg, the reference heading and rate, a started flag and
- * the drift angle low-passed.
+ * f64 words of a ship's autopilot state: the integral, the track's leg, the reference heading and rate, a started flag, the
+ * drift angle low-passed and the speed its gains were placed at (0 for none), so a restored world places the same gains.
  */
-const PILOT_WORDS = 6;
+const PILOT_WORDS = 7;
 const THRUSTER_JET_WORDS = 8;
 /**
  * A tunnel thruster's static merit coefficient C = T^(3/2) / (P sqrt(rho A)), whose ideal for a straight duct is 2 (Beveridge,
@@ -565,12 +565,19 @@ export class ShipSolver implements Solver<ShipParams> {
       words[at + 4] = 0;
       return 0;
     }
-    if (!rt.gains || Math.abs(speed - rt.gainSpeed) > 0.1 * rt.gainSpeed) {
-      const { a, b } = mmg.linearize(speed),
-        pilot = ship.autopilot ?? {};
-      rt.gains = headingGains(a, b, (pilot.bandwidth ?? 1) * (speed / L), pilot.damping ?? 0.8);
-      rt.gainSpeed = speed;
-    }
+    // The gains are placed again when the speed has changed by a tenth; the speed they were placed at is world state, so a
+    // world restored from a snapshot places them at the same speed as the run it replays.
+    const placed = words[at + 6]!,
+      place = (at: number) => {
+        const { a, b } = mmg.linearize(at),
+          pilot = ship.autopilot ?? {};
+        rt.gains = headingGains(a, b, (pilot.bandwidth ?? 1) * (at / L), pilot.damping ?? 0.8);
+        rt.gainSpeed = at;
+      };
+    if (!(placed > 0) || Math.abs(speed - placed) > 0.1 * placed) {
+      place(speed);
+      words[at + 6] = speed;
+    } else if (!rt.gains || rt.gainSpeed !== placed) place(placed);
     const k = rt.gains;
     if (!k) return 0;
     // The reference: the ordered heading reached through a critically damped second-order filter at the loop's own

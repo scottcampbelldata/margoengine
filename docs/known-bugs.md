@@ -6,6 +6,12 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-11-29: a ship on its autopilot replayed from a snapshot steered off the run it replayed (KB-SHIP-PILOTSEEK1, physics ship)
+
+- **Repro:** a `ShipSolver` ship following a `track` while it gathers way: advance past a snapshot, restore it and advance again. The re-run's world hash differs from an uninterrupted run's. First Wake's departure replayed 2.4 µm off at 25 s.
+- **Cause:** the autopilot places its gains again whenever the speed changes by a tenth. It kept the speed it last placed them at only in a JavaScript field, outside the world's memory. A restored world then steered with the gains of the later speed.
+- **Fix:** the speed the gains were placed at is a word of the autopilot's state in world memory. A restored world places its gains at the same speed. Regression: `packages/physics/tests/coupling/ship.test.js`, "ShipSolver on a track while gathering way: a seek equals a continuous run".
+
 ### Open 2026-11-29: KVLCC2's forward bank force is predicted worse than Vantorre et al.'s regression, and its sign at h/T 1.1 (KB-SHIP-BANKBOW1, physics ship)
 
 - **Repro:** in `packages/physics/tests/ship.test.js` ("banks and shallows against measurement"), KVLCC2 at FHR by a quay

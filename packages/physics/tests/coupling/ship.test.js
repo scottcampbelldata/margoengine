@@ -32,6 +32,30 @@ const make = (rate = { num: 24, den: 1 }) => {
 test('ShipSolver: the same track at 24, 30 and 60 frames a second', () => frameRateIndependent(make));
 test('ShipSolver: a seek equals a continuous run', () => seekEqualsContinuous(() => make()));
 
+// KB-SHIP-PILOTSEEK1: the autopilot placed its gains again as the ship gathered way, at a speed it kept outside the world,
+// so a world restored from a snapshot steered with the gains of the later speed and drifted off the run it replayed.
+test('ShipSolver on a track while gathering way: a seek equals a continuous run', () => {
+  const gathering = (rate = { num: 24, den: 1 }) => {
+    const physics = new Physics(null, { fixedTimestep: 1 / 60, gravity: [0, -9.81, 0] }),
+      M = KVLCC2_L7,
+      body = physics.addBody(null, {
+        position: [0, 0, 0],
+        linearVelocity: [0.3, 0, 0],
+        gravityScale: 0,
+        colliders: { shape: 'box', halfExtents: [M.length / 2, M.draught, M.beam / 2], mass: 1025 * M.volume },
+      }),
+      ships = new ShipSolver(),
+      world = new PhysicsWorld({ rate })
+        .add(new RigidSolver(), { physics })
+        .add(ships, { ships: [{ row: body.row, model: M, rudderRate: 0.2 }] })
+        .couple(['ship', 'rigid'], 'staggered');
+    ships.control(0).revolutions = 14;
+    ships.control(0).track = { waypoints: [[0, 0], [40, 6], [80, 0]] };
+    return world;
+  };
+  seekEqualsContinuous(gathering, { frames: 240, at: 24 });
+});
+
 test('ShipSolver with PackIceSolver: a ship drives through floes, each pushing the other, momentum equal and opposite', async () => {
   const speed = 1.18,
     run = async (floes) => {
