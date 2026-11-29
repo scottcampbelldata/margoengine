@@ -14,6 +14,8 @@ export function decodeAVIFModule(
   maxPixels: number,
   maxMemory: number,
 ): AVIFImage {
+  // avif_alloc refuses 0 bytes, which once surfaced as an allocation failure telling the caller to shrink the image.
+  if (!bytes.length) throw decodeFailed('AVIF input is empty; pass the bytes of an .avif file');
   const pointer = module.avif_alloc(bytes.length);
   if (!pointer) throw decodeFailed('AVIF input allocation failed; reduce the image size');
   let output = 0,

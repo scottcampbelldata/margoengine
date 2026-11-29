@@ -16590,6 +16590,12 @@
       "commit": "soft01-gpu-target",
       "reason": "@margoengine/physics/gpu-cloth 20,839 to 22,475 B gzip (both measured on this tree), ceiling 21,465 to 23,150 B: SOFT-01 point 7, the GPU cloth's target shape (setTargetShape and cue({at, target})): one more WGSL pass (the fit: a fixed-order sum and a one-sided Jacobi decomposition) with its documentation, the pull in the integrate pass, and the host's checks and cue. A split would load the fit shader through an async step before a target could be set, which GPUCloth's synchronous construction and setup do not have. The lazy cloth-kernel.wasm grows 23,604 to 27,843 B (9,627 to 11,292 B gzip) for the twin's fit. Core and Stage are unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "decoders-brotli-stream",
+      "reason": "@margoengine/decoders/brotli 67,508 to 70,848 B gzip (both measured on this tree), ceiling 69,438 to 72973 B: streaming decode, RFC 9841 large-window streams and shared dictionaries, RFC 9842 dcb with SHA-256 (the shared src/sha256.ts), to match the best web Brotli decoders. A split would put the dictionary paths behind a second import while decodeBrotli takes the dictionary as an option of the same decode loop. Core and Stage are unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -16880,7 +16886,7 @@
     "@margoengine/decoders/avif": 279011,
     "@margoengine/decoders/bc": 3890,
     "@margoengine/decoders/bmp": 1774,
-    "@margoengine/decoders/brotli": 69438,
+    "@margoengine/decoders/brotli": 72973,
     "@margoengine/decoders/bzip2": 2168,
     "@margoengine/decoders/dds": 3029,
     "@margoengine/decoders/draco-native": 80739,

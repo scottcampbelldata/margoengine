@@ -131,14 +131,7 @@ impl<'a> Entropy<'a> {
         }
     }
     pub fn golomb(&mut self) -> Result<u32> {
-        let mut leading = 0;
-        while !self.flag()? {
-            leading += 1;
-            if leading > 20 {
-                return Err(Error::Invalid);
-            }
-        }
-        Ok((1 << leading) - 1 + self.literal(leading)?)
+        golomb(&mut || self.flag())
     }
     pub fn subexp(&mut self, symbols: u32, k: u32) -> Result<u32> {
         if symbols == 0 || symbols > 65536 || k > 16 {
@@ -268,5 +261,51 @@ mod tests {
         );
         assert!(Cdf::new(&[30000, 10000, 32768]).is_err());
         assert!(Cdf::new(&[1, 2]).is_err());
+    }
+}
+
+/// The Golomb code of AV1 coeffs(): `length` counts the bits up to and including the terminating 1, and "if length is
+/// equal to 20, it is a requirement of bitstream conformance that golomb_length_bit is equal to 1", so at most 19 zeros.
+fn golomb(bit: &mut impl FnMut() -> Result<bool>) -> Result<u32> {
+    let mut length = 0;
+    loop {
+        length += 1;
+        if bit()? {
+            break;
+        }
+        if length == 20 {
+            return Err(Error::Invalid);
+        }
+    }
+    let mut x = 1_u32;
+    for _ in 0..length - 1 {
+        x = (x << 1) | u32::from(bit()?);
+    }
+    Ok(x - 1)
+}
+
+#[cfg(test)]
+mod golomb_tests {
+    use super::*;
+    fn run(bits: &[bool]) -> Result<u32> {
+        let mut at = 0;
+        golomb(&mut || {
+            at += 1;
+            bits.get(at - 1).copied().ok_or(Error::Truncated)
+        })
+    }
+    #[test]
+    fn golomb_length_stops_at_20() {
+        // KB-DECODERS-GOLOMB1: 19 zeros, the 1 and 19 data bits is the longest code; 20 zeros break conformance.
+        let mut longest = vec![false; 19];
+        longest.push(true);
+        longest.extend([true; 19]);
+        assert_eq!(run(&longest), Ok((1 << 20) - 2));
+        let mut over = vec![false; 20];
+        over.push(true);
+        over.extend([false; 20]);
+        assert_eq!(run(&over), Err(Error::Invalid));
+        assert_eq!(run(&[true]), Ok(0));
+        assert_eq!(run(&[false, true, true]), Ok(2));
     }
 }

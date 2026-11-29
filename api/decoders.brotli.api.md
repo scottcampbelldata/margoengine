@@ -5,7 +5,29 @@
 ```ts
 export interface BrotliOptions {
     maxBytes?: number;
+    largeWindow?: boolean;
+    dictionary?: Uint8Array | BrotliSharedDictionary;
+}
+
+export interface BrotliSharedDictionary {
+    readonly prefix: Uint8Array;
+    readonly dictionaries: number;
+    readonly contextual: boolean;
+}
+
+export type BrotliSource = AsyncIterable<Uint8Array> | Iterable<Uint8Array> | ReadableStream<Uint8Array>;
+
+export interface BrotliStreamOptions extends BrotliOptions {
+    signal?: AbortSignal;
 }
 
 export function decodeBrotli(input: Uint8Array, options?: BrotliOptions): Uint8Array;
+
+export function decodeBrotliStream(source: BrotliSource, options?: BrotliStreamOptions): AsyncGenerator<Uint8Array, void, undefined>;
+
+export function decodeDCB(input: Uint8Array, dictionary: Uint8Array, options?: Omit<BrotliOptions, 'dictionary' | 'largeWindow'>): Uint8Array;
+
+export function decodeDCBStream(source: BrotliSource, dictionary: Uint8Array, options?: Omit<BrotliStreamOptions, 'dictionary' | 'largeWindow'>): AsyncGenerator<Uint8Array, void, undefined>;
+
+export function parseSharedDictionary(bytes: Uint8Array): BrotliSharedDictionary;
 ```

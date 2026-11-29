@@ -116,3 +116,12 @@ test('AVIF real grids, alpha, ICC and ordered rational crop/rotate/mirror match 
     decoder.dispose();
   }
 });
+
+test('an empty AVIF input says it is empty (KB-DECODERS-AVIFEMPTY1)', { timeout: 30000 }, async () => {
+  // avif_alloc refuses 0 bytes; the error once said the allocation failed and to reduce the image size.
+  for (const empty of [new Uint8Array(0), new ArrayBuffer(0)])
+    await assert.rejects(
+      decodeAVIF(empty),
+      (e) => e.code === 'failed' && /AVIF input is empty/.test(e.message) && !/reduce/.test(e.message),
+    );
+});

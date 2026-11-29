@@ -47,12 +47,14 @@ impl<'a> Bits<'a> {
         Ok(((value as i64) - (((value >> (count - 1)) as i64) << count)) as i32)
     }
     pub fn uvlc(&mut self) -> Result<u32> {
-        let mut leading = 0;
+        // AV1 4.10.3: every zero up to the terminating 1 is read, then 32 or more leading zeros give 2^32 - 1 with no
+        // value bits. Stopping at the 32nd zero left the reader inside the code.
+        let mut leading = 0_u32;
         while !self.flag()? {
-            leading += 1;
-            if leading == 32 {
-                return Ok(u32::MAX);
-            }
+            leading = leading.saturating_add(1);
+        }
+        if leading >= 32 {
+            return Ok(u32::MAX);
         }
         Ok(((1_u64 << leading) - 1 + self.read(leading)? as u64) as u32)
     }
@@ -150,6 +152,24 @@ mod tests {
                 assert_eq!(bits.position(), count as usize);
             }
         }
+    }
+    #[test]
+    fn uvlc_reads_every_leading_zero_up_to_the_one() {
+        // KB-DECODERS-UVLC1: 32 and 40 zeros, the 1, then a marker byte that must follow the code exactly.
+        for zeros in [32_usize, 40] {
+            let mut bytes = vec![0_u8; zeros / 8];
+            bytes.extend([0x80, 0xab]);
+            let mut b = Bits::new(&bytes);
+            assert_eq!(b.uvlc(), Ok(u32::MAX));
+            assert_eq!(b.position(), zeros + 1);
+            assert_eq!(b.read(7), Ok(0));
+            assert_eq!(b.read(8), Ok(0xab));
+        }
+        assert_eq!(Bits::new(&[0, 0, 0, 0, 0]).uvlc(), Err(Error::Truncated));
+        // 31 zeros still read 31 value bits: 2^31 - 1 + 0.
+        let mut b = Bits::new(&[0, 0, 0, 1, 0, 0, 0, 0]);
+        assert_eq!(b.uvlc(), Ok((1 << 31) - 1));
+        assert_eq!(b.position(), 63);
     }
     #[test]
     fn alignment_and_trailing_bits_are_validated() {

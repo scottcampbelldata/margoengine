@@ -317,11 +317,67 @@ import { decodeBrotli } from '@margoengine/decoders/brotli';
 const bytes = decodeBrotli(new Uint8Array(await (await fetch('/node.br')).arrayBuffer()), { maxBytes: 1 << 26 });
 ```
 
+`decodeBrotliStream(source)` decodes as the bytes arrive and yields each meta-block's output. It holds the window and the
+unread input, never the whole output. `source` is a `ReadableStream`, an async iterable or an iterable of `Uint8Array`
+chunks of any size.
+
+```ts
+import { decodeBrotliStream } from '@margoengine/decoders/brotli';
+
+const response = await fetch('/node.br');
+let total = 0;
+for await (const chunk of decodeBrotliStream(response.body!, { signal: AbortSignal.timeout(30_000) })) total += chunk.length;
+```
+
+Large-window streams (RFC 9841 section 6, made by `brotli --large_window` or `BROTLI_PARAM_LARGE_WINDOW`) reach back further
+than the 16 MiB RFC 7932 window. The reference decoder reads them only when asked, so Margo does too: pass
+`largeWindow: true`.
+
+```ts
+import { brotliCompressSync, constants } from 'node:zlib';
+import { decodeBrotli } from '@margoengine/decoders/brotli';
+
+const data = new TextEncoder().encode('a long scan line '.repeat(4096));
+const packed = brotliCompressSync(data, {
+  params: { [constants.BROTLI_PARAM_LARGE_WINDOW]: 1, [constants.BROTLI_PARAM_LGWIN]: 28 },
+});
+console.log(decodeBrotli(packed, { largeWindow: true }).length === data.length);
+```
+
+A dictionary is either raw bytes, the prefix both sides agreed on (the `dictionary` option of `node:zlib`, RFC 9842's raw
+dictionary), or a shared dictionary file (RFC 9841 sections 3 and 5: an LZ77 prefix plus custom word lists, transforms and
+a context map) read once with `parseSharedDictionary`. `decodeDCB` and `decodeDCBStream` read RFC 9842's
+dictionary-compressed `dcb` bodies (HTTP `Content-Encoding: dcb`): they check the dictionary's SHA-256 in the header before
+decoding.
+
+```ts
+import { createHash } from 'node:crypto';
+import { brotliCompressSync } from 'node:zlib';
+import { decodeBrotli, decodeDCB, parseSharedDictionary } from '@margoengine/decoders/brotli';
+
+const v1 = new TextEncoder().encode('export const greet = (name) => `Hello, ${name}!`; '.repeat(20));
+const v2 = new TextEncoder().encode('export const greet = (name) => `Hi there, ${name}!`; '.repeat(20));
+const body = brotliCompressSync(v2, { dictionary: v1 });
+console.log(decodeBrotli(body, { dictionary: v1 }).length === v2.length);
+
+// An RFC 9842 dcb body: FF 44 43 42, the dictionary's SHA-256, then the Brotli stream.
+const dcb = Buffer.concat([Buffer.from([0xff, 0x44, 0x43, 0x42]), createHash('sha256').update(v1).digest(), body]);
+console.log(decodeDCB(dcb, v1).length === v2.length);
+
+// A shared dictionary file holding only an LZ77 prefix (signature, varint length, bytes, no word or transform lists).
+const file = Buffer.concat([Buffer.from([0x91, 0x00, (v1.length & 0x7f) | 0x80, v1.length >> 7]), v1, Buffer.from([0, 0])]);
+console.log(decodeBrotli(body, { dictionary: parseSharedDictionary(file) }).length === v2.length);
+```
+
 | Option | Default | What it does |
 | --- | --- | --- |
 | `maxBytes` | 2^30 (1 GiB) | Largest output; a stream that would pass it throws, so a small file cannot fill memory. A whole number 0 or more, or `Infinity`; anything else throws a `RangeError`. |
+| `largeWindow` | `false` | Reads RFC 9841 large-window streams (WBITS 10 to 62). Off, such a stream throws and the message says to pass this option. |
+| `dictionary` | none | Raw prefix bytes or a `parseSharedDictionary` result. Distances past the window reach into its prefix, then its words. |
+| `signal` | none | `decodeBrotliStream` and `decodeDCBStream` only: stops between chunks and throws the signal's reason. |
 
-A stream that breaks the format, ends early or passes `maxBytes` throws a `MargoError` with code `failed`. The RFC's 122,784-byte
+A stream that breaks the format, ends early or passes `maxBytes` throws a `MargoError` with code `failed`, and so does a
+malformed shared dictionary or a `dcb` body made with another dictionary. The RFC's 122,784-byte
 dictionary ships in this entry (about 60 KB compressed in the bundle) and unpacks the first time a stream refers to it. The
 tests read every quality, window size and mode of the reference encoder (`node:zlib`).
 

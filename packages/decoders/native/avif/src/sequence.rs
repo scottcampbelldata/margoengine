@@ -217,6 +217,10 @@ impl Color {
             sub_x = true;
             sub_y = true;
         } else if primaries == 1 && transfer == 13 && matrix == 0 {
+            // This branch is 4:4:4, which the seq_profile table allows only in profile 1 and 12-bit profile 2.
+            if profile == 0 || (profile == 2 && depth != 12) {
+                return Err(Error::Invalid);
+            }
             full_range = true;
             sub_x = false;
             sub_y = false;
@@ -254,5 +258,69 @@ impl Color {
             position,
             separate_uv_delta_q,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// A reduced still-picture header with the BT.709 / sRGB / identity colour triple.
+    fn srgb_header(profile: u32, depth: u32) -> Vec<u8> {
+        let mut bits = Vec::new();
+        let mut put = |value: u32, count: u32| {
+            for i in (0..count).rev() {
+                bits.push((value >> i) & 1);
+            }
+        };
+        put(profile, 3);
+        put(1, 1); // still_picture
+        put(1, 1); // reduced_still_picture_header
+        put(8, 5); // seq_level_idx
+        put(3, 4); // frame_width_bits_minus_1
+        put(3, 4);
+        put(15, 4); // 16 x 16
+        put(15, 4);
+        put(0, 6); // 128 superblocks, filter intra, edge filter, superres, CDEF, restoration
+        put(u32::from(depth > 8), 1);
+        if profile == 2 && depth > 8 {
+            put(u32::from(depth == 12), 1);
+        }
+        if profile != 1 {
+            put(0, 1); // mono_chrome
+        }
+        put(1, 1);
+        put(1, 8);
+        put(13, 8);
+        put(0, 8);
+        put(0, 1); // separate_uv_delta_q
+        put(0, 1); // film_grain_params_present
+        put(1, 1); // trailing one bit
+        while bits.len() % 8 != 0 {
+            bits.push(0);
+        }
+        bits.chunks(8)
+            .map(|byte| byte.iter().fold(0, |n, b| (n << 1) | *b as u8))
+            .collect()
+    }
+    #[test]
+    fn srgb_identity_needs_a_profile_that_allows_444() {
+        // KB-DECODERS-SRGB444: the seq_profile table allows 4:4:4 only in profile 1 and 12-bit profile 2.
+        for (profile, depth, allowed) in [
+            (0, 8, false),
+            (0, 10, false),
+            (1, 8, true),
+            (1, 10, true),
+            (2, 8, false),
+            (2, 10, false),
+            (2, 12, true),
+        ] {
+            let parsed = Sequence::parse(&srgb_header(profile, depth));
+            if allowed {
+                let color = parsed.unwrap().color;
+                assert_eq!((color.depth, color.sub_x, color.sub_y, color.full_range), (depth, false, false, true));
+            } else {
+                assert_eq!(parsed.err(), Some(Error::Invalid), "profile {profile}, {depth}-bit");
+            }
+        }
     }
 }

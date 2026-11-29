@@ -6,6 +6,41 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-11-29: AV1 uvlc stopped at 32 zeros and left the rest of the code unread (KB-DECODERS-UVLC1, decoders)
+
+- **Repro:** an AV1 header with a `uvlc` field of 32 or 40 leading zeros, then more fields.
+- **Cause:** the loop returned 2^32 - 1 at the 32nd zero without reading the remaining zeros and the 1 bit, so every later field was read from the wrong bit; the AV1 specification reads every zero up to the 1 bit.
+- **Fix:** `packages/decoders/native/avif/src/bits.rs` counts to the 1 bit and returns 2^32 - 1 from 32 zeros on.
+- **Regression:** `bits::tests::uvlc_reads_every_leading_zero_up_to_the_one`.
+
+### Fixed 2026-11-29: AV1 golomb accepted a code of length 21 (KB-DECODERS-GOLOMB1, decoders)
+
+- **Repro:** coefficient golomb bits with 20 leading zeros, then a 1.
+- **Cause:** the loop refused only the 21st zero; the specification requires `golomb_length_bit` to be 1 when the length reaches 20.
+- **Fix:** `native/avif/src/entropy.rs` refuses the 20th zero as invalid.
+- **Regression:** `entropy::golomb_tests::golomb_length_stops_at_20`.
+
+### Fixed 2026-11-29: AVIF accepted sRGB/identity 4:4:4 in profiles that forbid it (KB-DECODERS-SRGB444, decoders)
+
+- **Repro:** an AV1 sequence header of profile 0 (or 8- or 10-bit profile 2) with BT.709 primaries, sRGB transfer and the identity matrix.
+- **Cause:** that colour triple forces 4:4:4, which `seq_profile` allows only in profile 1 and 12-bit profile 2.
+- **Fix:** `native/avif/src/sequence.rs` returns invalid there.
+- **Regression:** `sequence::tests::srgb_identity_needs_a_profile_that_allows_444`.
+
+### Fixed 2026-11-29: an empty AVIF input gave a misleading error (KB-DECODERS-AVIFEMPTY1, decoders)
+
+- **Repro:** decode a zero-length `Uint8Array` as AVIF.
+- **Cause:** `avif_alloc` refuses 0 bytes, and the error said the allocation failed and to reduce the image size.
+- **Fix:** `src/avif-codec.ts` throws "AVIF input is empty; pass the bytes of an .avif file" first.
+- **Regression:** `packages/decoders/tests/avif.test.js`, "an empty AVIF input says it is empty (KB-DECODERS-AVIFEMPTY1)".
+
+### Fixed 2026-11-29: a Brotli metadata meta-block allocated its declared size before checking the input (KB-DECODERS-BROTLIMETA1, decoders)
+
+- **Repro:** a 10-byte Brotli stream declaring 16 MiB of metadata allocated 16 MiB.
+- **Cause:** the skip copied into `new Uint8Array(skip)`.
+- **Fix:** `Bits.copy(null, ...)` checks the length against the input and skips without allocating.
+- **Regression:** `packages/decoders/tests/brotli.test.js`, "a metadata meta-block is skipped in place, never allocated (KB-DECODERS-BROTLIMETA1)".
+
 ### Open 2026-11-29: the end-pose lock projection runs to its iterate cap on exact paths that cannot close, about 36 times the work (KB-PHYS-LOCKSTALL1, DYN-03, physics kernel)
 
 - **Repro:** `packages/physics/kernel/tests/stability.rs` `a_web_of_joints_stays_in_the_numbers`: seed 1 took 0.72 to 0.80 s
