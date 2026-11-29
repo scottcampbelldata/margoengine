@@ -101,21 +101,36 @@ export interface SchoolReading {
   intent: MutableVec3;
 }
 
+// The largest and the smallest positive magnitude a setting takes, in its SI unit (README, "Ranges and errors").
+// Inside them no product of the step leaves the f64 range, which the extremes test steps through.
+const LARGEST = 1e12;
+const SMALLEST = 1e-9;
+
+/** An input outside the documented range: a coded error whose message names the value and the fix. */
+function refuse(message: string): MargoError {
+  return new MargoError('unsupported', message + ' See https://margoengine.com/errors#physics-schooling');
+}
+
 function nonnegative(value: number, name: string): number {
-  if (!Number.isFinite(value) || value < 0)
-    throw new RangeError(name + ' must be finite and nonnegative. See SchoolParams and SchoolMember in the README.');
+  if (!(value >= 0 && value <= LARGEST))
+    throw refuse(name + ' must be from 0 to 1e12 in SI units (got ' + value + '); pass a value in that range.');
   return value;
 }
 
 function positive(value: number, name: string): number {
-  if (!Number.isFinite(value) || !(value > 0))
-    throw new RangeError(name + ' must be finite and positive. See SchoolParams and SchoolMember in the README.');
+  if (!(value >= SMALLEST && value <= LARGEST))
+    throw refuse(name + ' must be from 1e-9 to 1e12 in SI units (got ' + value + '); pass a value in that range.');
   return value;
+}
+
+/** A lateral acceleration limit: 0 to 1e12 m/s², or Infinity for none. */
+function lateral(value: number): number {
+  return value === Infinity ? value : nonnegative(value, 'maxLateralAcceleration');
 }
 
 function count(value: number, name: string, minimum: number): number {
   if (!Number.isSafeInteger(value) || value < minimum || value > 0xffff_ffff)
-    throw new RangeError(name + ' must be a row count at least ' + minimum + ' and fit in a Wasm index.');
+    throw refuse(name + ' must be a row count at least ' + minimum + ' and fit in a Wasm index.');
   return value;
 }
 
@@ -129,7 +144,7 @@ function writeBody(array: Float64Array, index: number, body: SchoolBody): void {
     velocity.length !== 3 ||
     ![...velocity].every((x) => Number.isFinite(Math.fround(x)))
   )
-    throw new RangeError('School bodies need finite position and velocity triples in simulation units.');
+    throw refuse('School bodies need finite position and velocity triples in simulation units.');
   array.set(position, index);
   array.set(velocity, index + 3);
 }
@@ -148,7 +163,7 @@ function readRows(
 ): void {
   if (!port) throw new MargoError('state', 'Connect a writer for ' + field.name + ' before stepping the school.');
   if (port.region.type !== 'f64' || port.region.layout !== SCHOOL_LAYOUT || port.region.byteLength !== rows.byteLength)
-    throw new RangeError(field.name + ' needs SCHOOL_LAYOUT and exactly one six-f64 row per configured body.');
+    throw refuse(field.name + ' needs SCHOOL_LAYOUT and exactly one six-f64 row per configured body.');
   const source = words(host, port.region);
   const tx = (port.cell[0] - cell[0]) * cellSize;
   const ty = (port.cell[1] - cell[1]) * cellSize;
@@ -160,7 +175,7 @@ function readRows(
     rows[j + 2]! += tz;
     for (let k = 0; k < BODY_WORDS; k++)
       if (!Number.isFinite(Math.fround(rows[j + k]!)))
-        throw new RangeError(field.name + ' must provide finite body rows in simulation units.');
+        throw refuse(field.name + ' must provide finite body rows in simulation units.');
   }
 }
 
@@ -197,7 +212,7 @@ export class SchoolSolver implements Solver<SchoolParams> {
   ) {
     const { id = 'school', level = 0, mode = 'point-mass', readPredators = false, fields } = options;
     if (!isRateLevel(level) || (mode !== 'point-mass' && mode !== 'intent'))
-      throw new RangeError('Use rate level 0–7 and mode point-mass or intent for a school.');
+      throw refuse('Use rate level 0–7 and mode point-mass or intent for a school.');
     this.options = { id, level, mode, readPredators };
     this.fields = {
       intent: fields?.intent === undefined ? SCHOOL_INTENT_FIELD : { ...SCHOOL_INTENT_FIELD, name: fields.intent },
@@ -235,9 +250,9 @@ export class SchoolSolver implements Solver<SchoolParams> {
     if (this.host) throw new MargoError('state', 'This school already belongs to a world. Load another instance.');
     const { members, predators = [], flow } = params;
     if (!Array.isArray(members) || members.length === 0)
-      throw new RangeError('A school needs at least one member position and velocity.');
+      throw refuse('A school needs at least one member position and velocity.');
     if (!Array.isArray(predators) || (this.options.readPredators && predators.length !== 0))
-      throw new RangeError('Provide constant-velocity predators in params or read the predator port.');
+      throw refuse('Provide constant-velocity predators in params or read the predator port.');
     if (
       flow &&
       (typeof flow.sample !== 'function' ||
@@ -245,7 +260,7 @@ export class SchoolSolver implements Solver<SchoolParams> {
         flow.cell.length !== 3 ||
         !flow.cell.every(Number.isSafeInteger))
     )
-      throw new RangeError('The school flow must implement the FlowField sampling and cell contract.');
+      throw refuse('The school flow must implement the FlowField sampling and cell contract.');
 
     const repulsion = nonnegative(params.repulsionRadius ?? 0.5, 'repulsionRadius');
     const orientation = nonnegative(params.orientationRadius ?? 2, 'orientationRadius');
@@ -256,11 +271,11 @@ export class SchoolSolver implements Solver<SchoolParams> {
       orientation > attraction ||
       !(Math.fround(attraction * 2) > 0 && Number.isFinite(Math.fround(attraction * 2)))
     )
-      throw new RangeError(
+      throw refuse(
         'Set positive attraction and nonnegative repulsion and orientation radii in ascending order.',
       );
     if (!(Number.isFinite(vision) && vision >= -1 && vision <= 1))
-      throw new RangeError('Set visionDot to a cosine from -1 to 1.');
+      throw refuse('Set visionDot to a cosine from -1 to 1.');
     const neighbours = count(params.neighbours ?? members.length, 'neighbours', 1);
     const threat = nonnegative(params.predatorRadius ?? 2, 'predatorRadius');
     const prediction = nonnegative(params.predictionSeconds ?? 1, 'predictionSeconds');
@@ -279,9 +294,9 @@ export class SchoolSolver implements Solver<SchoolParams> {
       this.options.mode === 'point-mass'
         ? members.map((member: SchoolMember) => ({
             settings: pointMotion({
-              mass: member.mass ?? 1,
-              maxLateralAcceleration: member.maxLateralAcceleration ?? 2,
-              minimumTurnRadius: member.minimumTurnRadius ?? 0.2,
+              mass: positive(member.mass ?? 1, 'mass'),
+              maxLateralAcceleration: lateral(member.maxLateralAcceleration ?? 2),
+              minimumTurnRadius: nonnegative(member.minimumTurnRadius ?? 0.2, 'minimumTurnRadius'),
             }),
             thrust: nonnegative(member.maxThrust ?? 1, 'maxThrust'),
             area: nonnegative(member.dragArea ?? 0, 'dragArea'),
@@ -356,7 +371,7 @@ export class SchoolSolver implements Solver<SchoolParams> {
       ...this.rules,
     );
     if (status !== 0)
-      throw new RangeError('School members do not fit the neighbour grid. Use a consistent simulation scale.');
+      throw refuse('School members do not fit the neighbour grid. Use a consistent simulation scale.');
     const desired = words(host, nextIntent);
     for (let i = 0; i < desired.length; i++) desired[i]! *= this.cruiseSpeed;
     if (this.options.mode === 'point-mass') this.move(dt, rows, desired, medium);
@@ -386,7 +401,7 @@ export class SchoolSolver implements Solver<SchoolParams> {
       const ambient = sample?.velocity ?? ORIGIN;
       const rho = sample ? nonnegative(sample.density, 'flow density') : density;
       if (ambient.length !== 3 || !ambient.every((x) => Number.isFinite(Math.fround(x))))
-        throw new RangeError(
+        throw refuse(
           'The school flow sampled a non-finite velocity. Provide a finite velocity triple from FlowField.sample.',
         );
       medium.set(ambient, ambientAt);
@@ -403,13 +418,16 @@ export class SchoolSolver implements Solver<SchoolParams> {
       const { settings, thrust, area } = this.dynamics[i]!;
       const drag = 0.5 * medium[ambientAt + 3]! * area;
       for (let axis = 0; axis < 3; axis++) ambient[axis] = medium[ambientAt + axis]!;
-      settings.dragRate = nonnegative(drag / settings.mass, 'specific drag');
+      settings.dragRate = drag / settings.mass;
       settings.fluidVelocity = ambient;
       const dragAtCruise = drag * hypot(intent[k]!, intent[k + 1]!, intent[k + 2]!);
+      // Explicit tracking is stable while dt / response is at most 1. A response time shorter than the tick would
+      // overshoot the target further each tick, so it closes the whole error in one tick instead.
+      const time = response > dt ? response : dt;
       for (let axis = 0; axis < 3; axis++) {
         velocity[axis] = rows[j + axis + 3]!;
         const target = intent[k + axis]!;
-        force[axis] = (settings.mass * (target - velocity[axis]! + ambient[axis]!)) / response + dragAtCruise * target;
+        force[axis] = (settings.mass * (target - velocity[axis]! + ambient[axis]!)) / time + dragAtCruise * target;
       }
       const total = hypot(force[0], force[1], force[2]);
       if (total > thrust) {
@@ -423,7 +441,7 @@ export class SchoolSolver implements Solver<SchoolParams> {
         rows[j + axis]! += velocity[axis]! * dt;
         rows[j + axis + 3] = velocity[axis]!;
         if (!Number.isFinite(Math.fround(rows[j + axis]!)))
-          throw new RangeError(
+          throw refuse(
             'A school member moved outside its numerical range. Use an origin cell closer to the member and consistent simulation units.',
           );
       }
@@ -438,7 +456,7 @@ export class SchoolSolver implements Solver<SchoolParams> {
     const { host, motion, intent } = this;
     if (!host || !motion || !intent) throw new MargoError('state', 'Add the school to a PhysicsWorld before reading.');
     if (!Number.isInteger(row) || row < 0 || row >= this.schoolSize)
-      throw new RangeError('School row must name a configured member.');
+      throw refuse('School row must name a configured member.');
     const bodies = words(host, motion);
     const targets = words(host, intent);
     for (let axis = 0; axis < 3; axis++) {

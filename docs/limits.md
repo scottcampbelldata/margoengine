@@ -10068,7 +10068,16 @@ Body bending, contact, wing lift, flap power and tail propulsion belong to the b
 fixture verifies the field hand-off and a bank derived from lateral acceleration. The original film shots
 still need playback checks.
 
-The optional entry is 4,998 B gzip. The plain SIMD kernel is 4,464 B gzip (8,622 B raw). The shared variant is 4,523 B gzip (8,710 B raw).
+Enforced ranges (2026-11-29): every magnitude is at most 1e12 in SI units, from 0 for radii, prediction time,
+cruise speed, density, thrust, drag area and the turn limits, and from 1e-9 for mass, response time, the
+attraction radius and the cell size; positions and velocities are finite as 32-bit floats. Anything else is
+refused with a `MargoError` (code `unsupported`, `errors#physics-schooling`). The velocity controller is explicit:
+a response time below the tick is treated as one tick, so the shortest response a school shows is its tick
+(1/60 s at level 0). The no-speed-gain bound (no member faster than the larger of its start and the cruise speed)
+holds in a medium at rest; a current adds its own speed. `tests/coupling/schooling-extremes.test.js` steps each end
+of the range, 256 members for 100 s, and each refusal.
+
+The optional entry is 5,328 B gzip (2026-11-29, with the coded range errors). The plain SIMD kernel is 4,464 B gzip (8,622 B raw). The shared variant is 4,523 B gzip (8,710 B raw).
 That budget covers the field adapter and the point-mass mode in one import. Core and stage gain zero bytes.
 
 ## Rooted plant mechanics (BIO-01)

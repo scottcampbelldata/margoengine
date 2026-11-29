@@ -7671,6 +7671,14 @@ console.log(fish.position, fish.velocity, fish.intent);
   `SCHOOL_PREDATORS_FIELD`. Otherwise configured predators move at their initial velocities. All three use
   `SCHOOL_LAYOUT`. Set `cellSize: world.cellSize` with custom-size cells to bring inputs and flow samples into the
   correct local frame. `school.read(row, out?)` copies scalar state and intent into ordinary vectors.
+- Ranges and errors. Every magnitude is in SI units and at most 1e12: radii, `predictionSeconds`, `cruiseSpeed`,
+  `density`, `maxThrust`, `dragArea`, `minimumTurnRadius` and `maxLateralAcceleration` (or `Infinity` for no
+  lateral limit) run from 0, and `mass`, `responseSeconds`, `attractionRadius` and `cellSize` from 1e-9. Positions
+  and velocities are finite as 32-bit floats. Across that whole range a school stays finite, and in still water no
+  member ever moves faster than the larger of its starting speed and `cruiseSpeed`. A `responseSeconds` shorter
+  than the tick closes the velocity error within one tick. A value outside its range, a member that leaves its
+  cell's numeric range, or a port of the wrong layout throws a `MargoError` with code `unsupported` whose message
+  names the value, the range and the fix and links to `https://margoengine.com/errors#physics-schooling`.
 
 ## Aquatic locomotion
 
