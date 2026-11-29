@@ -638,7 +638,7 @@ forces (both), spatial audio (Babylon), N-body gravity (three.js protoplanet).
 | BREAK-01 | Fracture and destruction | T ammo convex break | P9 | DONE 2026-11-29, 8 of 8 (physics/breakable; see P9) | PERFECT |
 | BREAK-02 | Structural collapse | none | Base | LANDED 2026-11-29: `StructureSolver`, `masonryWall`, `brickHouse`; faces loaded by FIRE-04; Jarrett's categories | MEETS |
 | BREAK-03 | Ductile crushing | none | Base | REOPENED | MEETS |
-| BREAK-04 | Exterior ballistics | none (projectiles are rigid bodies with CCD under P1) | Base | DONE 2026-11-29, 8 of 8 (physics/ballistics; each point's commit and test in docs/physics-solver-audit.md, BREAK-04) | DON'T BUILD |
+| BREAK-04 | Exterior ballistics | none (projectiles are rigid bodies with CCD under P1) | Base | DONE 2026-11-29, 8 of 8 (physics/ballistics; each point's commit and test in docs/physics-solver-audit.md, BREAK-04; extras complete: quick start, three.js note, `examples/physics-ballistics.html` and the `BallisticsDebug` source for `physics/debug-view`) | DON'T BUILD |
 | BREAK-05 | Terminal ballistics | none | Base | OPEN, 3 of 8 (physics/ballistics; met: 4, 5, 8) | DON'T BUILD |
 
 ### Living things and machines

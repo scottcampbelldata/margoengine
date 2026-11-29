@@ -44,6 +44,7 @@ backend can run it.
 | [gallery/](gallery/index.html) | The Harrow Head gallery: live pages by feature ([direction](gallery/DIRECTION.md)) |
 | [kinematics-constraints.html](kinematics-constraints.html) | Arm clearance check with the kinematics package |
 | [physics-breakable.html](physics-breakable.html) | Breakable stone pillar, brick wall, and glass pane with Voronoi fracture, support anchors, cumulative damage, and debug overlay |
+| [physics-ballistics.html](physics-ballistics.html) | A 12-pounder's round shot through an oak wall and skipping down the range, and M855 rifle groups, with the ballistics debug view: trails, strikes by kind, holes and the rifle's dispersion cone |
 | [physics-rigid.html](physics-rigid.html) | 800 instanced boxes and spheres (one body per instance, two draws) falling onto heightfield terrain, a pointer ray that pushes what it hits, an explosion, and shapes with their computed mass beside the exact one |
 | [physics-joints.html](physics-joints.html) | A hinged door with a stop and a motor, a three-link multibody arm on position motors, and a chain of limited ball joints, with the joint frames and limits debug view |
 | [hud-preview.html](hud-preview.html) | A HUD scene and an item-preview scene over a main scene |

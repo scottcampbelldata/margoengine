@@ -11132,6 +11132,44 @@ for (let n = 0; n < shots.strikesRecorded; n++) {
 }
 ```
 
+The debug view and the work of strikes. `new BallisticsDebug(shots, options)` is a debug source for
+`@margoengine/physics/debug-view` (`view.add(source)`): each shot's trail as it flies (`trails`, the points kept, 2
+to 4,096, default 128, one a frame; `false` for none), every strike in the strikes ring coloured by kind with the
+line it came in on, its path through or along what it struck and the way it left (`strikes`, default true), the
+holes' mouths and exits as circles square to the line struck (`holes`, default true), and `cones`, each a gun's
+dispersion cone (`{ muzzle, direction, dispersion, range, sigmas }`: the launch lines its jump spreads, default 2
+sigma, about 86% of rounds inside; default none). `marker` is the length of the in and out ticks (default 0.25 m),
+`style` the colours, and `clear()` forgets the trails after a seek back. `shots.strikeWork[kind]` is the last step's
+work of each strike kind 1 to 6: `strikes`, the glance law's `steps` and the `rays` cast through the struck body.
+See [`examples/physics-ballistics.html`](../../examples/physics-ballistics.html).
+
+```ts
+import { Physics } from '@margoengine/physics';
+import { BallisticsDebug, BallisticsSolver, OAK, ROUND_SHOT } from '@margoengine/physics/ballistics';
+import { PhysicsDebugView } from '@margoengine/physics/debug-view';
+import { PhysicsWorld, RigidSolver } from '@margoengine/physics/world';
+
+await Physics.load();
+const physics = new Physics(null, { gravity: [0, 0, 0] });
+// 0.3 m of oak, its near face 10 m off.
+const wall = physics.addBody(null, {
+  type: 'fixed',
+  position: [10.15, 0, 0],
+  colliders: { shape: 'box', halfExtents: [0.15, 2, 2] },
+});
+const ball = { mass: 5.58, diameter: 0.115, drag: ROUND_SHOT }; // a 12-pounder's round shot
+const shots = new BallisticsSolver('ballistics', { shots: [ball], bodies: true, impacts: 16, strikes: 16 });
+const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity: [0, 0, 0] })
+  .add(new RigidSolver(), { physics })
+  .add(shots, { physics, targets: [{ body: wall, medium: OAK }] })
+  .couple(['ballistics', 'rigid'], 'staggered');
+const view = new PhysicsDebugView(physics, { world: false }); // PhysicsDebugView.attach(engine, physics) draws it
+view.add(new BallisticsDebug(shots));
+shots.fire(0, [9, 0, 0], [450, 0, 0]);
+world.advance(1);
+console.log(view.collect().vertices.length / 6, shots.strikeWork[1]); // 67 { strikes: 1, steps: 0, rays: 2 }
+```
+
 ## Natural lightning and thunder
 
 `LightningSolver` advances a single cloud-to-ground leader in the electric field above a flat plane or a sampled

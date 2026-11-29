@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22488164,
+  "total": 22489955,
   "history": [
     {
       "date": "2026-10-24",
@@ -16860,6 +16860,12 @@
       "commit": "pending",
       "reason": "@margoengine/procedural/broadleaves 17,830 to 18,200 B gzip (scripts/measure-size.js bundleBytes, both on this tree), ceiling 17,848 to 18,746 B (measured + 3%): the far boards' edge fade (KB-PROCEDURAL-OAKIMPOSTER1): each board texel's keep threshold baked into the normal map's alpha from the card most of its samples show, and the board size solved with the boards faded as Scatter draws them. broadleafLevels always builds the far ring for a leafed tree, so a split would load the same bytes through an async step the synchronous call does not have. @margoengine/scatter 36,140 to 37,439 B, ceiling 37,224 to 38,562 B (measured + 3%): the edge fade keep (textureLoad of the normal map's threshold), the magnified sharpen, the minified `scatterSpan` and the coverage rings' premultiplied colour (`premultiplied`, the fragment dividing by the filtered alpha) (a box a pixel wide on average a axis in place of the trilinear tent, so a far crown keeps its near tree's partly covered pixels), WGSL that goes in every coverage-ring pipeline the main entry builds; a split entry would load the same shader text the synchronous attach needs. Core and stage unchanged.",
       "grew": 370
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "pending",
+      "reason": "physics/ballistics 20,988 -> 22,779 B gzip: BallisticsDebug, the debug source of shots and strikes for physics/debug-view (trails, strikes by kind, holes, dispersion cones; BREAK-04 and BREAK-05's debug view), and BallisticsSolver.strikeWork, the work count of each strike kind (BREAK-05 point 6). Kept in the entry as breakable keeps its debug view: a split entry would be re-exported by the game and margoengine facades for 1.7 kB, and with sideEffects false an app that never imports BallisticsDebug drops it. Core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17731,7 +17737,7 @@
     "@margoengine/physics/aeolian": 8969,
     "@margoengine/physics/ageing": 8325,
     "@margoengine/physics/airborne": 12143,
-    "@margoengine/physics/ballistics": 20988,
+    "@margoengine/physics/ballistics": 22779,
     "@margoengine/physics/ballistics/kernel": 4092,
     "@margoengine/physics/boundary-layer": 5681,
     "@margoengine/physics/breach": 6888,

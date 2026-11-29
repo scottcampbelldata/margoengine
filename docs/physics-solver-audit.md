@@ -4987,3 +4987,12 @@ but there are no seeds for round-to-round dispersion). BREAK-05 is unchanged at 
 
 The entry's example page and debug view are built with BREAK-05's next piece (B5e), shared by both rows; the quick
 start and the three.js note are in the README.
+
+2026-11-29, B5e: **the extras of both rows are complete.** `examples/physics-ballistics.html` (a 12-pounder through
+an oak wall and skipping down the range, M855 groups) and `BallisticsDebug`, the debug source `PhysicsDebugView.add`
+takes (trails, strikes by kind with the line in and the way out, holes' mouths and exits, dispersion cones at two
+sigma of jump); tests/ballistics-debug.test.js. BREAK-05 point 6 gains its work counts: `strikeWork` gives each strike
+kind's strikes, glance steps and casts for the last step (square through or into oak: one strike, no steps, two casts;
+a glance and a bound off the sea: the glance law's steps, which dominate). Point 6 stays open until strikes run in
+the Rust kernel or the counts prove them off the hot loop. BREAK-05 stays at 3 of 8. A stale `SHOT_LAYOUT` 2 in
+tests/coupling/ballistics-strikes.test.js (the layout is 3 since the spin word) is corrected.

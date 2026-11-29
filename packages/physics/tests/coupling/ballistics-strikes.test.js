@@ -295,7 +295,7 @@ test('a lodged shot is carried by its body: they share the momentum as one body,
     struck = row[12],
     deep = penetration(OAK, BALL, struck).depth;
   let shot = solver.shotRows().slice(0, SHOT_WORDS);
-  assert.equal(SHOT_LAYOUT, 2);
+  assert.equal(SHOT_LAYOUT, 3);
   assert.deepEqual([row[2], shot[9], shot[10]], [2, 3, block.row], 'lodged, and carried by the block');
   assert.ok(Math.abs(row[16] - deep) < 2.4e-3, `it lodged ${row[16]} m in, the law ${deep}`);
   // One body of both masses: the block has m M / (M + m) of the striking speed, and the energy lost is the same share.

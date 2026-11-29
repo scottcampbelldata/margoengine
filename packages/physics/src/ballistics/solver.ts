@@ -174,6 +174,16 @@ export interface BallisticsParams {
   readonly otherwise?: Medium;
 }
 
+/** The work of one kind of strike in a step (`BallisticsSolver.strikeWork`). */
+export interface StrikeWork {
+  /** Strikes of the kind the step took. */
+  readonly strikes: number;
+  /** Steps of the glance law (`ricochet`, `passage`) they took; the Metz law is closed form and takes none. */
+  readonly steps: number;
+  /** Casts through the struck body's colliders: one along the line, one more for each collider it meets. */
+  readonly rays: number;
+}
+
 /** A muzzle velocity as a gun gives it: FIRE-05's `fireGun()` result fits. */
 export interface MuzzleSpeed {
   /** The shot's speed over the ground as it leaves, m/s. */
@@ -226,6 +236,8 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
   private readonly windShift: [number, number, number] = [0, 0, 0];
   private readonly originCellSize: number;
   private stepsTaken = 0;
+  // The last step's strikes by kind (the strikes ring's 1 to 6): strikes, the law's steps and the casts, three words a kind.
+  private readonly tallies = new Uint32Array(21);
   private readonly kernel: BallisticsKernel | null;
 
   /**
@@ -673,6 +685,7 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
       ],
       lost = 0.5 * shot.mass * (speed * speed - r.speed * r.speed),
       dug = Math.min(r.depth, radius);
+    this.tally(bounds ? 4 : 5, r.steps, 0);
     this.note([
       rows[o]!,
       bounds ? 4 : 5,
@@ -766,7 +779,9 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
       from: [number, number, number] = [p[0] - HAIR * u[0]!, p[1] - HAIR * u[1]!, p[2] - HAIR * u[2]!],
       line = u as unknown as [number, number, number];
     let thickness = 0,
-      far = 0;
+      far = 0,
+      rays = 1,
+      steps = 0;
     for (const entry of physics.raycastAll(from, line, {
       maxDistance: most,
       excludeSensors: true,
@@ -780,6 +795,7 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
           { solid: false },
         ),
         length = leave ? leave.distance + HAIR : 0;
+      rays++;
       thickness += length;
       far = Math.max(far, entry.distance + length);
     }
@@ -795,6 +811,7 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
             ? passage(target, shot, speed, angle, thickness * sine, pull)
             : ricochet(target, shot, speed, angle, pull);
       this.stepsTaken += r.steps;
+      steps = r.steps;
       // Along the face, then up off it (a bound) or down through it (the faces' turn of a shot that goes through).
       const t = [u[0]! + sine * n[0], u[1]! + sine * n[1], u[2]! + sine * n[2]],
         length = Math.sqrt(t[0]! * t[0]! + t[1]! * t[1]! + t[2]! * t[2]!),
@@ -825,6 +842,7 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
       dug = out > 0 ? thickness : went;
       for (let k = 0; k < 3; k++) place[k] = p[k]! + (went + (ended ? 0 : HAIR)) * u[k]!;
     }
+    this.tally(bounded ? 3 : ended ? 2 : 1, steps, rays);
     // What the shot lost the body gains, at the point struck: an impulse and its moment about the centre of mass.
     // A shot that lodges goes on with the body, so the two share its momentum as one body of both masses.
     const m = shot.mass,
@@ -929,6 +947,23 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
     return this.stepsTaken;
   }
 
+  /**
+   * The last world step's strikes by kind, the work count of terminal ballistics: `strikeWork[kind]` for the strikes
+   * ring's kinds 1 to 6 (index 0 is all zeros), whether or not the solver keeps the ring.
+   */
+  get strikeWork(): readonly StrikeWork[] {
+    const t = this.tallies,
+      out: StrikeWork[] = [];
+    for (let k = 0; k < 7; k++) out.push({ strikes: t[3 * k]!, steps: t[3 * k + 1]!, rays: t[3 * k + 2]! });
+    return out;
+  }
+
+  private tally(kind: number, steps: number, rays: number): void {
+    this.tallies[3 * kind]!++;
+    this.tallies[3 * kind + 1]! += steps;
+    this.tallies[3 * kind + 2]! += rays;
+  }
+
   step(context: StepContext, dt: number): void {
     const host = this.live();
     const view = (port: Port | undefined): Region | undefined => port?.region;
@@ -990,6 +1025,7 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
     this.struck = 0;
     this.recorded = 0;
     this.stepsTaken = 0;
+    this.tallies.fill(0);
     let work = 0;
     // With the kernel, every point mass in flight takes its first flight pass at once (a strike's rest stays here):
     // nothing a row does in its turn below changes another row's flight, so the bits are those of the loop's own.
@@ -1122,7 +1158,8 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
           ey = vy - oy - g[1] * dt - rows[o + 13]!,
           ez = vz - oz - g[2] * dt - rows[o + 14]!,
           was = Math.sqrt(ox * ox + oy * oy + oz * oz);
-        if (was > 0 && ex * ex + ey * ey + ez * ez > 1e-4 * was * was)
+        if (was > 0 && ex * ex + ey * ey + ez * ez > 1e-4 * was * was) {
+          this.tally(6, 0, 0);
           this.note([
             rows[o]!,
             6,
@@ -1148,6 +1185,7 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
             vy,
             vz,
           ]);
+        }
       }
       rows[o + 11] = rows[o + 11]! + Math.sqrt(vx * vx + vy * vy + vz * vz) * dt;
       rows.set([bodies[at + 7]!, bodies[at + 8]!, bodies[at + 9]!, vx, vy, vz, rows[o + 8]! + dt], o + 2);

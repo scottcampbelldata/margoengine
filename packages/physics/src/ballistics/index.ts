@@ -8,6 +8,13 @@ export {
   aim,
   rangeCard,
 } from './aim.js';
+export {
+  BallisticsDebug,
+  type BallisticsDebugOptions,
+  type BallisticsDebugSolver,
+  type BallisticsDebugStyle,
+  type DispersionCone,
+} from './debug.js';
 export { type Dispersion, M855_M4, M855_TEST_BARREL, disperse } from './dispersion.js';
 export { VAPOUR_LIGHTNESS, moistAirDensity, vapourFraction } from './air.js';
 export { ballisticsError } from './errors.js';
@@ -87,6 +94,7 @@ export {
   SHOT_WORDS,
   STRIKE_LAYOUT,
   STRIKE_WORDS,
+  type StrikeWork,
   type Target,
   type WindGrid,
 } from './solver.js';

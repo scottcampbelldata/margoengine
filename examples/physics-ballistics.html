@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ballistics and strikes · Margo Engine</title>
+  <link rel="stylesheet" href="./multi-view.css">
+  <style>
+    .views { height: min(62vh, 580px); }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 14px 0; }
+    .controls label { display: flex; gap: 8px; align-items: center; }
+    button { padding: 6px 12px; cursor: pointer; }
+    output { font-variant-numeric: tabular-nums; }
+    .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; }
+    .legend span::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 6px; background: var(--c); }
+  </style>
+</head>
+<body>
+  <h1>Ballistics and strikes</h1>
+  <p>
+    A 12-pounder fires round shot at a 0.3 m oak wall 40 m away across settled earth. Aim low and the ball bounds
+    off the ground before the wall; either way it goes through the oak with about a quarter of its speed lost and
+    skips on down the range. A rifle beside it fires groups of ten M855 rounds, each turned by its own jump.
+  </p>
+  <div class="views">
+    <canvas id="viewport" aria-label="A field gun and a rifle firing at an oak wall"></canvas>
+  </div>
+  <div class="controls">
+    <button id="cannon" type="button" disabled>Fire gun (Space)</button>
+    <button id="rifle" type="button" disabled>Fire rifle group (G)</button>
+    <button id="reset" type="button" disabled>Reset (R)</button>
+    <label for="elevation">Elevation
+      <input id="elevation" type="range" min="-4" max="4" step="0.1" value="0.4" disabled>
+    </label>
+    <output id="elevation-value" for="elevation">0.4°</output>
+    <label for="slow">Speed
+      <select id="slow" disabled>
+        <option value="1">Real time</option>
+        <option value="0.1">1/10</option>
+        <option value="0.02" selected>1/50</option>
+      </select>
+    </label>
+    <label><input id="debug-view" type="checkbox" checked disabled> Show debug view</label>
+  </div>
+  <p class="legend" aria-label="Debug view colours">
+    <span style="--c:#f2f2e6">trail</span>
+    <span style="--c:#ff4033">through</span>
+    <span style="--c:#ff8c26">lodged</span>
+    <span style="--c:#ffe633">bounded off the wall</span>
+    <span style="--c:#4ce6ff">bounded off the ground</span>
+    <span style="--c:#4c73ff">buried</span>
+    <span style="--c:#4dff73">holes</span>
+    <span style="--c:#ffd933">rifle cone, 2 sigma of jump</span>
+  </p>
+  <p><output id="last-strike">No strike yet.</output></p>
+  <p><output id="work">Work counts appear when the scene is ready.</output></p>
+  <p>
+    <code>@margoengine/physics/ballistics</code> · <code>@margoengine/physics/debug-view</code>. The rifle's rounds
+    are flown, not struck: the strike laws are a round ball's.
+  </p>
+  <p id="status" data-webgpu-status role="status">Starting the ballistics scene…</p>
+  <script type="module">
+    import { needsWebGPU } from './needs-webgpu.js';
+    needsWebGPU('#viewport').then((ok) => ok && import('./physics-ballistics.ts'));
+  </script>
+</body>
+</html>

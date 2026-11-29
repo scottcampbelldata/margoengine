@@ -46,6 +46,37 @@ export interface BallisticBand {
     readonly above: number;
 }
 
+export class BallisticsDebug {
+    readonly solver: BallisticsDebugSolver;
+    cones: readonly DispersionCone[];
+    constructor(solver: BallisticsDebugSolver, options?: BallisticsDebugOptions);
+    clear(): void;
+    debugRender(): DebugLines;
+}
+
+export interface BallisticsDebugOptions {
+    trails?: number | false;
+    strikes?: boolean;
+    holes?: boolean;
+    cones?: readonly DispersionCone[];
+    marker?: number;
+    style?: BallisticsDebugStyle;
+}
+
+export interface BallisticsDebugSolver {
+    shotRows(): Float64Array;
+    strikeRecords(): Float64Array;
+    readonly strikesRecorded: number;
+}
+
+export interface BallisticsDebugStyle {
+    trail?: DebugColor;
+    ended?: DebugColor;
+    kinds?: readonly DebugColor[];
+    hole?: DebugColor;
+    cone?: DebugColor;
+}
+
 export interface BallisticsOptions {
     readonly shots: readonly Shot[];
     readonly capacity?: number;
@@ -85,6 +116,7 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
     strikeRecords(): Float64Array;
     get strikesRecorded(): number;
     get work(): number;
+    get strikeWork(): readonly StrikeWork[];
     step(context: StepContext, dt: number): void;
     exportPorts(tick: number): readonly Port[];
     importPorts(_tick: number): void;
@@ -110,6 +142,14 @@ export interface Dispersion {
     readonly speed?: number;
     readonly horizontal?: number;
     readonly vertical?: number;
+}
+
+export interface DispersionCone {
+    readonly muzzle: Vec3;
+    readonly direction: Vec3;
+    readonly dispersion: Dispersion;
+    readonly range: number;
+    readonly sigmas?: number;
 }
 
 export interface DragLaw {
@@ -309,6 +349,12 @@ export interface Station {
     readonly pressure: number;
     readonly vapour: number;
     readonly gas: number;
+}
+
+export interface StrikeWork {
+    readonly strikes: number;
+    readonly steps: number;
+    readonly rays: number;
 }
 
 export interface Target {
@@ -2307,6 +2353,8 @@ interface StepContext {
     readonly inputs: ReadonlyMap<string, Port>;
     readonly cell: Cell;
 }
+
+type Vec3 = readonly [number, number, number];
 
 type Vec3 = readonly [number, number, number];
 
