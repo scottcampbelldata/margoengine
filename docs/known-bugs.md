@@ -551,6 +551,17 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   `facing` (`shared/shadow-source.js` `receiverNormal`); scatter's `lightSide` takes either form.
 - **Regression test:** `packages/shadows/test/back-face-browser.mjs` (both frames match, 0 differing pixels, on WebGPU
   and with `--compat`).
+### Fixed 2026-11-29: the stats browser check could not read the beacon on the shipped Firefox route (KB-FF-BEACON1, scripts; found by KB5076)
+
+- **Repro:** native Firefox 161.0 (WebDriver BiDi route), `stats/test:browser`: "Cannot read properties of null
+  (reading 'frames')" after `FrameBeacon` sent its report.
+- **Cause:** the check read the report through Playwright's request interception, `request.postData()`, which gives
+  no body for the beacon on that route. The beacon itself was sent.
+- **Fix:** scripts/test-stats-browser.mjs reads the beacon where it lands: a dev-server middleware records each POST to
+  the probe endpoint (method, content type, body), and the check judges what the server received, the same on every
+  route.
+- **Regression:** scripts/test-stats-browser.mjs (passes in Firefox 161.0 and Chromium; failed in Firefox before).
+
 ### Fixed 2026-11-29: Locator.fill neither replaced nor committed a field on the shipped Firefox route (KB-FF-FILL1, scripts; found by KB5076)
 
 - **Repro:** native Firefox 161.0 (MARGO_BROWSER=firefox-native, Playwright's WebDriver BiDi `moz-firefox` channel),

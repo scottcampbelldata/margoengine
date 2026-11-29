@@ -7,17 +7,43 @@ import { fileURLToPath } from 'node:url';
 import { openBrowser } from './browser.js';
 
 process.chdir(fileURLToPath(new URL('..', import.meta.url)));
+
+// The beacon is read where it lands: the dev server records each POST to the probe endpoint (method, content type,
+// body). Playwright's request interception gave no body for it on the shipped Firefox over WebDriver BiDi
+// (postData() null, KB-FF-BEACON1); what the server received is the same on every route.
+const beacons = [];
+let delivered;
+const arrived = new Promise((resolve) => (delivered = resolve));
+const beaconSink = {
+  name: 'stats-beacon-sink',
+  configureServer(server) {
+    server.middlewares.use('/stats-beacon-probe', (request, response) => {
+      const chunks = [];
+      request.on('data', (chunk) => chunks.push(chunk));
+      request.on('end', () => {
+        beacons.push({
+          method: request.method,
+          type: request.headers['content-type'] ?? '',
+          body: Buffer.concat(chunks).toString('utf8'),
+        });
+        response.statusCode = 204;
+        response.end();
+        delivered();
+      });
+    });
+  },
+};
 let browser;
 try {
-  browser = await openBrowser({ startPath: '/tests/browser/stats-native-passes.html', port: 5271 });
+  browser = await openBrowser({
+    startPath: '/tests/browser/stats-native-passes.html',
+    port: 5271,
+    plugins: [beaconSink],
+  });
   const { page, hardware } = browser,
     errors = [];
   assert.equal(hardware.webgpu?.fallback, false);
   page.on('pageerror', (error) => errors.push(error.stack ?? error.message));
-  const posted = page.waitForRequest((request) => request.url().endsWith('/stats-beacon-probe'), { timeout: 120000 });
-  // A failed check closes the browser, which rejects this wait; marked handled so the check's own error is the one
-  // reported (unhandled, the closed-page rejection ended the process first and hid it).
-  posted.catch(() => {});
   const proof = await page.evaluate(async () => {
     const { EngineKernel, box } = await import('/packages/core/dist/index.js');
     const { engineRuntime } = await import('/packages/core/dist/extension.js');
@@ -219,10 +245,14 @@ try {
     instance.dispose();
     return result;
   });
-  const request = await posted,
-    report = JSON.parse(request.postData());
-  assert.equal(request.method(), 'POST');
-  assert.match(request.headers()['content-type'], /^text\/plain/);
+  let late;
+  await Promise.race([arrived, new Promise((resolve) => (late = setTimeout(resolve, 120000)))]);
+  clearTimeout(late);
+  assert.ok(beacons.length > 0, 'the dev server received the beacon');
+  const [received] = beacons,
+    report = JSON.parse(received.body);
+  assert.equal(received.method, 'POST');
+  assert.match(received.type, /^text\/plain/);
   assert.ok(report.frames >= 5 && report.p50 > 0 && report.p99 >= report.p50 && report.max >= report.p99);
   assert.deepEqual(report.context, { probe: true });
   proof.beacon = report;
