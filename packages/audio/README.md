@@ -589,6 +589,55 @@ rain stimulus excerpt: [source/changes](tests/fixtures/NOTICE.md). That file val
 decoding/resampling and matrix output, not a microphone chain or recording provenance.
 Listening quality, other browsers/devices and performance remain unmeasured.
 
+### Binaural beds, orders 1 to 3 (`@margoengine/audio/binaural`)
+
+`BinauralAudio` plays an AmbiX bed of first, second or third order (4, 9 or 16 ACN/SN3D channels) over headphones
+through the browser's own HRTFs. The bed is decoded onto 32 virtual loudspeakers on a Gauss-Legendre sphere (four
+rings of eight), each a native `PannerNode` with `panningModel: 'HRTF'`, so front, back and height cues come from the
+browser rather than from the two cardioids of `AmbisonicAudio`. The audio root does not import this entry.
+
+```ts
+import {AudioListener} from 'margoengine/audio';
+import {BinauralAudio, ambixBasis} from 'margoengine/audio/binaural';
+
+const context = new OfflineAudioContext(2, 12288, 48000);
+using listener = new AudioListener({context, smoothing: 0});
+listener.follow(null).setPose([0, 0, 0], [0, 0, -1]); // facing -Z, the bed's front
+// A second-order plane wave from the bed's left ([front, left, up] = [0, 1, 0]): each channel is the tone times its harmonic.
+const gains = ambixBasis(2, [0, 1, 0]);
+const buffer = context.createBuffer(gains.length, 12288, 48000);
+for (let c = 0; c < gains.length; c++)
+  buffer.getChannelData(c).forEach((_, i, a) => { a[i] = 0.1 * gains[c] * Math.sin(2 * Math.PI * 500 * i / 48000); });
+using bed = new BinauralAudio(listener, buffer); // loops by default
+console.log(bed.order, bed.speakerCount); // 2 32
+bed.setRotation([0, Math.SQRT1_2, 0, Math.SQRT1_2]).play(); // turn the field 90 degrees about world Y
+const out = await context.startRendering();
+console.log(out.numberOfChannels, out.length); // 2 12288
+```
+
+- **Input.** AmbiX only (`format: 'ambix'`, the default): ACN channel order with SN3D normalisation, the layout
+  YouTube spatial audio and most ambisonic plug-ins use. The order comes from the channel count; any other count, a
+  zero-length buffer or another format throws MargoError code `unsupported` before any node is made. `setBuffer`
+  takes a buffer of the same order; a different order needs a new `BinauralAudio`. `ambixBasis(order, [front, left,
+  up])` gives the 1 to 16 harmonics of a direction, for encoding test signals as above.
+- **Transport.** It is an `Audio`: `play`, `stop`, seeks, fades, filters, `volume` and `using` work as for any sound;
+  `loop` defaults to `true`. `getOutput()` is the stereo output node, for analysers and wet sends.
+- **Orientation.** The listener's head orientation turns the virtual loudspeakers with the native HRTF panners, so the
+  field stays put in the world as the head turns. `setRotation([x, y, z, w])` turns the field itself in world
+  coordinates (normalised and copied; four finite values, not all zero, or a `state` error). Identity puts the bed's
+  front, left and up at world -Z, -X and +Y. The loudspeakers move with the listener's position, so the bed stays
+  infinitely distant; position changes move nothing you can hear.
+- **Cost.** 32 HRTF panners plus `32 x (order + 1)^2` gain nodes (128, 288 or 512) and one splitter per bed, built
+  once; moving the head or the field writes the 96 panner positions, smoothed at `listener.smoothing`, and schedules
+  nothing when unchanged. No convolution, worklet or per-sample JavaScript. Several beds multiply that; a busy scene
+  usually needs one.
+- **Localisation depends on the browser.** The HRTF set, its interpolation and so front/back and elevation accuracy are
+  the browser's, and none is personalised. The decode is tested against an independent offline render of the same 32
+  loudspeakers in real Web Audio (`tests/binaural-browser.js`, plus `tests/binaural.test.js` on stand-in audio);
+  listening tests and other browsers are not measured.
+- `dispose()` (or `using`, or the listener's `dispose()`) disconnects the whole graph and keeps the buffer; it can be
+  called again, and `setRotation` after it throws code `disposed`.
+
 The PCM proofs use real browser Web Audio offline rendering, without output-device PCM or listening measurements. Live Doppler regressions use real AudioContext nodes/state changes with controlled 60 Hz frame times and a 10.667 ms quantized audio clock. Long-loop markers at 130 bpm cover one hour at 8 kHz and five minutes each at 44.1/48 kHz; loop endpoints keep fractional sample positions rather than accumulating sample-rounding drift. Other browsers/devices remain unmeasured.
 
 ## Offline spectrograms
