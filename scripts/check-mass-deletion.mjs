@@ -32,6 +32,10 @@ export const APPROVED_COMMITS = new Map([
     '09d047fd4b65d5aa35575d12e691477b09f9f728',
     'Scott Campbell, 2026-11-29: the revert of the TAA reactive allowance undoes only 9f07d2577c, 0134142e0f and 469a78778f, named in prose instead of Reverts: lines',
   ],
+  [
+    'fd24a1a4e1af04e429c320164563d49e0f97d22d',
+    'Scott Campbell, 2026-11-29: leaf light back on by default undoes only 36067d0aee from the same lane (the interim off default), with no Reverts: line',
+  ],
 ]);
 const ABSENT = /^0+$/;
 const GENERATED = [
