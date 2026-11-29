@@ -21697,6 +21697,46 @@ and the accepted water columns. Departure uses the actual accepted mean velocity
 Jacques Vanneste and William R. Young distinguish Eulerian mean transport from second-order Stokes drift in *Stokes drift and its discontents* (2022), equations 2.7 and 2.10.
 [Bender and Koschier](https://doi.org/10.1145/2786784.2786796) · [Longuet-Higgins and Stewart](https://doi.org/10.1016/0011-7471(64)90001-4) · [Vanneste and Young](https://doi.org/10.1098/rsta.2021.0032)
 
+### SEA-04 impermeable advancing hull: research before the build (KB-SEA04-STEM1, 2026-11-29)
+
+Planned, not built. The steady cut-cell Neumann-Kelvin attempts in
+`packages/physics/scripts/sea04-stem-tow.md` all failed at partly exposed waterline cells. The methods read for the
+replacement all avoid cut cells: the hull and the free surface carry their own boundary elements, so the waterline
+is a panel edge on the hull, not a fraction of a Cartesian cell.
+
+- Dawson (1977) linearizes the free-surface condition about the double-body flow and places Rankine sources on the
+  hull and on the local free surface; the hull's normal condition is enforced at every hull panel, which is what the
+  volume source of today's tier lacks.
+- Jensen, Mi and Söding (1986) raise the free-surface sources above the surface and meet the radiation condition by
+  shifting the collocation points one panel upstream; they report convergence trouble at the waterline and suppress
+  the collocation points next to it.
+- Cao, Schultz and Beck (1991) move every singularity off the boundary and out of the fluid (desingularized point
+  sources), which removes the panel self-influence integrals and keeps the kernel smooth.
+- Nakos and Sclavounos (1990) give the discrete dispersion relation of a Rankine-panel free surface: the numerical
+  damping and dispersion of the scheme as a function of the panel Froude number, which sets the panel size.
+- Raven (1996, RAPID) iterates the exact free-surface conditions on the current wave surface; for the fixed Wigley at
+  Froude 0.316 his finest solution is about 11% low at the bow crest, and the linear Neumann-Kelvin and Dawson
+  results lie further off (§9.1). This is the state of the art the measured stem is judged against.
+- Peri (2026, SIREN) solves the nonlinear steady problem with sources on the whole hull (wet and dry) and on the free
+  surface, re-marks hull panels wet or dry against the moved surface each pass, and shifts collocation one row
+  upstream for radiation.
+- Mola, Heltai and DeSimone (2013) give the time-domain alternative: a deforming hull-fitted surface, implicit time
+  stepping and upwind stabilization, with the waterline velocity satisfying the hull and free-surface conditions at
+  once.
+
+Plan: (a) a steady linear tier from Dawson's linearization with desingularized sources and the upstream shift,
+checked against a sphere's exact double-body potential, the Kelvin transverse wavelength 2πU²/g and the Kajitani
+Wigley profiles held out; (b) Raven's nonlinear iteration with wet and dry re-marking as in SIREN; (c) the near field
+handed to `WakeSolver` as its source behind one option, the volume source staying the fast default.
+[Dawson 1977, as discussed in the Naval Hydrodynamics proceedings (National Academies Press)](https://nap.nationalacademies.org/read/1841/chapter/23) ·
+[Jensen, Mi and Söding 1986](https://trid.trb.org/View/400118) ·
+[Cao, Schultz and Beck 1991](https://doi.org/10.1002/fld.1650120807) ·
+[Nakos and Sclavounos 1990](https://www.cambridge.org/core/journals/journal-of-fluid-mechanics/article/on-steady-and-unsteady-ship-wave-patterns/2C189207ABA82D8E5B2FBAE316A27A25) ·
+[Raven 1996](https://www.vliz.be/imisdocs/publications/72/385172.pdf#page=158) ·
+[Peri 2026](https://arxiv.org/abs/2610.14027) ·
+[Mola, Heltai and DeSimone 2013](https://arxiv.org/pdf/1203.3384) ·
+[Kajitani et al. 1983](https://archive.org/details/DTIC_ADP003037)
+
 
 ### AERO-04 subsonic axial mean-line flow
 
