@@ -93,7 +93,7 @@ test('an eroding breach cuts back as a headcut, then through the crest falls and
     tc = 2,
     n = 0.02,
     g = 9.80665,
-    dam = { crest: 10, base: 0, crestLength: 100, crestWidth: 4, upstreamSlope: 3, downstreamSlope: 2 },
+    dam = { crest: 10, base: 0, crestLength: 10_000, crestWidth: 4, upstreamSlope: 3, downstreamSlope: 2 },
     breach = DamBreach.alone({
       dam,
       reservoir: { level: 9.5, storage: { volume: 1e15, exponent: 1 } },
@@ -163,7 +163,7 @@ test('the USDA-ARS overtopping tests: test 1 breaches near the published models,
   for (const [model, peak] of Object.entries(published))
     t.diagnostic(`${model}: log error ${Math.log10(peak / 6.5).toFixed(3)}`);
   // As accurate as HR BREACH's and NWS BREACH's predictions; WinDAM B's (8 percent low) and Zhong et al.'s (16 percent low)
-  // are nearer than this (18 percent low), recorded in docs/limits.md.
+  // are nearer than this (20 percent low), recorded in docs/limits.md.
   for (const model of ['HR BREACH', 'NWS BREACH'])
     assert.ok(Math.abs(error) <= Math.abs(Math.log10(published[model] / 6.5)), `${model} is nearer: ${error}`);
   // The final width against WinDAM B's 6.4 m (7 percent short).

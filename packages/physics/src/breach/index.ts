@@ -21,12 +21,14 @@
 //   tf = 0.00254 Vw^0.53 hb^-0.9 hours (as Wahl 1998 restates them).
 // - Prescribed: the final width, slopes, bottom and time given (a case's measured breach).
 // - Erosion, from the embankment's erodibility k_d and critical shear tau_c (a jet test's, Hanson and Cook 2004), in the
-//   stages WinDAM and the USBR's breach tools draw (Temple et al. 2005; Hunt et al. 2005; Hanson et al. 2011; Wahl and
-//   Lentz 2011): a headcut cuts back from the downstream toe at dX/dt = C (q H)^(1/3), C = 0.44 k_d (in ft/h per psf),
-//   q the breach's unit discharge and H the drop from its bottom to the toe; past the crest it cuts into the upstream face
-//   and the bottom falls by the advance over that face's slope; once through, the breach widens with vertical walls, each
-//   at k_d (tau - tau_c), tau = 0.7 rho g n^2 (g y_c) / y_c^(1/3) the wall shear of critical flow (n 0.02). A pipe widens
-//   at the excess shear of full pipe flow. The eroded embankment is published as a solids discharge for the mud it makes.
+//   stages USBR DSO-2017-02 describes for SIMBA and WinDAM: the downstream face wears under normal-depth flow (n 0.02)
+//   into a headcut, the eroding area widening at 1.4 times its deepening; once the headcut is taller than critical depth
+//   it cuts back through the crest at the excess-shear rate of flow down a 0.5H:1V face (the limit of Hanson et al.'s
+//   2001 stress-based advance for a face with no undrained strength), widening the area as much; past the crest it cuts
+//   into the upstream face, the breach takes the eroded area's width, and its bottom falls by the advance over that face's
+//   slope or by critical flow's shear, whichever is faster; then each vertical wall wears at k_d (0.7 tau - tau_c), tau
+//   critical flow's bed shear by Manning's law (Lane 1955; Hunt et al. 2005). A pipe widens at the excess shear of full
+//   pipe flow. The eroded embankment is published as a solids discharge for the mud it makes.
 import type { Bed, BedSample } from '@margoengine/math/fields';
 import { gravityMagnitude } from '@margoengine/math/gravity';
 import { cos, pow } from '@margoengine/math/pinned';
@@ -242,7 +244,9 @@ const BLAST_WIDTH = 26;
 const HEADCUT = 27;
 /** Erosion: how far the headcut's base stands below the breach's bottom (its height), m. */
 const DROP = 28;
-const WORDS = 29;
+/** Erosion: the width of the eroding area below the breach, which the breach takes once the headcut is through, m. */
+const CUT_WIDTH = 29;
+const WORDS = 30;
 /**
  * The fall of the face a headcut cuts back through: 0.5 horizontal to 1 vertical (Hanson et al. 2001; USBR DSO-2017-02,
  * appendix A), its energy slope sin(atan 2) = 2 / sqrt(5).
@@ -977,8 +981,11 @@ export class DamBreach implements Solver<DamBreachParams> {
             tauFace = density * g * yn * slope,
             tauControl = (density * g * n * n * g * yc) / pow(yc, 1 / 3),
             crest = dam.crestWidth ?? 5;
-          // The face below the breach wears down: the headcut's height grows, to the toe at most.
-          let drop = Math.min(zb - bottom, w[DROP]! + kd * Math.max(0, tauFace - tc) * dt),
+          // The face below the breach, while there is one, wears down: the headcut's height grows, to the toe at most,
+          // and the eroding area widens, each side at 0.7 of the rate (Lane 1955).
+          const wear = zb > bottom ? kd * Math.max(0, tauFace - tc) * dt : 0;
+          let drop = Math.min(zb - bottom, w[DROP]! + wear),
+            cut = w[CUT_WIDTH]! + 1.4 * wear,
             lower = 0,
             widen = 0;
           if (drop > yc) {
@@ -991,18 +998,20 @@ export class DamBreach implements Solver<DamBreachParams> {
               advance = kd * Math.max(0, density * g * yFace * HEADCUT_FALL - tc) * dt,
               x = w[HEADCUT]! + advance;
             w[HEADCUT] = x;
-            if (x > crest) {
-              lower = Math.min(advance, x - crest) / (dam.upstreamSlope ?? 3);
-              widen = advance;
-            }
+            // The overfall widens the eroding area by the advance.
+            cut += advance - 1.4 * wear;
+            if (x > crest) lower = Math.min(advance, x - crest) / (dam.upstreamSlope ?? 3);
           }
+          w[CUT_WIDTH] = Math.min(cut, dam.crestLength);
           if (w[HEADCUT]! >= crest) {
-            // Once through the crest, critical flow wears the bottom down where it wears faster than the headcut lowers
-            // it, and each wall at 0.7 of that shear (Lane 1955), where that is faster than the overfall widens it.
+            // Once through the crest the breach is the eroding area, critical flow wears its bottom down where it wears
+            // faster than the headcut lowers it, and each wall at 0.7 of that shear, where that is faster than the
+            // overfall widens it.
             const rate = kd * Math.max(0, tauControl - tc),
               walls = 2 * kd * Math.max(0, 0.7 * tauControl - tc);
             lower = Math.max(lower, rate * dt);
-            widen = Math.max(widen, walls * dt);
+            widen = Math.max(w[CUT_WIDTH]! - b, walls * dt);
+            w[CUT_WIDTH] = b + widen;
           }
           lower = Math.min(lower, zb - bottom);
           w[BOTTOM] = zb - lower;
