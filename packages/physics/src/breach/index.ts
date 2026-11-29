@@ -246,7 +246,9 @@ const HEADCUT = 27;
 const DROP = 28;
 /** Erosion: the width of the eroding area below the breach, which the breach takes once the headcut is through, m. */
 const CUT_WIDTH = 29;
-const WORDS = 30;
+/** The craters already looked at (a bit each), as BLAST_SEEN for charges. */
+const CRATER_SEEN = 30;
+const WORDS = 31;
 /**
  * The fall of the face a headcut cuts back through: 0.5 horizontal to 1 vertical (Hanson et al. 2001; USBR DSO-2017-02,
  * appendix A), its energy slope sin(atan 2) = 2 / sqrt(5).
@@ -256,6 +258,10 @@ const HEADCUT_FALL = 2 / Math.sqrt(5);
 const EXPLOSION_ROW = 14;
 const DETONATED = 9;
 const CRATER_RADIUS = 13;
+/** Words of a row of EARTH-06's craters field (CRATER_WORDS): x, y, z, ..., radius at 4, state at 16 (1 forming, 2 done). */
+const CRATER_ROW = 22;
+const CRATER_SIZE = 4;
+const CRATER_STATE = 16;
 /** The most charges a breach keeps track of (one bit each in an f64 word). */
 const MAX_CHARGES = 52;
 const INTACT = 0;
@@ -352,21 +358,31 @@ export class DamBreach implements Solver<DamBreachParams> {
 
   private readonly readsWater: boolean;
   private readonly explosions?: FieldDescriptor;
+  private readonly craters?: FieldDescriptor;
 
   /**
    * @param id The solver's id (default 'breach').
    * @param options `tailwater: true` to read the shallow water's surface below the dam (then give `tailwater` in its params);
-   * `explosions`, an `ExplosionSolver`'s explosionsField (FIRE-05), for the blasts that may break the dam (then give the dam its
-   * `position`).
+   * `explosions`, an `ExplosionSolver`'s explosionsField (FIRE-05), for the blasts that may break the dam, each by the crater
+   * radius the charge reports; `craters`, a `CraterSolver`'s cratersField (EARTH-06), for the craters the ground digs, each
+   * by its own radius once it starts to form, so the breach and the crater drawn agree (give one or both; then give the dam
+   * its `position`).
    */
   constructor(
     readonly id = 'breach',
-    options: { readonly tailwater?: boolean; readonly explosions?: FieldDescriptor } = {},
+    options: {
+      readonly tailwater?: boolean;
+      readonly explosions?: FieldDescriptor;
+      readonly craters?: FieldDescriptor;
+    } = {},
   ) {
     this.readsWater = options.tailwater === true;
     if (options.explosions !== undefined && !options.explosions?.name)
       throw invalidBreach("Give the breach an ExplosionSolver's explosionsField to read the blasts.");
+    if (options.craters !== undefined && !options.craters?.name)
+      throw invalidBreach("Give the breach a CraterSolver's cratersField to read the craters.");
     this.explosions = options.explosions;
+    this.craters = options.craters;
     if (typeof id !== 'string' || !id.trim() || id !== id.trim())
       throw invalidBreach('Give the breach an id: a nonempty name without outer whitespace.');
     this.outflowField = {
@@ -438,6 +454,7 @@ export class DamBreach implements Solver<DamBreachParams> {
         { field: this.mudField, access: 'write' },
         ...(this.readsWater ? [{ field: SURFACE_WATER_FIELD, access: 'read' as const }] : []),
         ...(this.explosions ? [{ field: this.explosions, access: 'read' as const }] : []),
+        ...(this.craters ? [{ field: this.craters, access: 'read' as const }] : []),
       ],
     };
   }
@@ -543,11 +560,11 @@ export class DamBreach implements Solver<DamBreachParams> {
       !(dam.along.length === 2 && dam.along.every(Number.isFinite) && (dam.along[0] !== 0 || dam.along[1] !== 0))
     )
       throw invalidBreach("Give the dam's crest direction as [x, z], two finite numbers not both 0.");
-    if (this.explosions && !dam.position)
+    if ((this.explosions || this.craters) && !dam.position)
       throw invalidBreach(
-        'A breach that reads explosions needs the dam position, [x, z], to find how far each blast is.',
+        'A breach that reads explosions or craters needs the dam position, [x, z], to find how far each blast is.',
       );
-    if (this.explosions && (params.timeScale ?? 1) !== 1)
+    if ((this.explosions || this.craters) && (params.timeScale ?? 1) !== 1)
       throw invalidBreach("A breach that reads explosions runs on the world's time; leave its timeScale at 1.");
     const rupture = positive(params.blast?.rupture, 1.5, 'The rupture zone, in crater radii'),
       plastic = positive(params.blast?.plastic, 2.5, 'The plastic zone, in crater radii');
@@ -608,7 +625,8 @@ export class DamBreach implements Solver<DamBreachParams> {
 
   step(context: StepContext, dt: number): void {
     const w = this.words();
-    if (this.explosions) this.readBlasts(context, w);
+    if (this.explosions) this.readBlasts(context, w, this.explosions, EXPLOSION_ROW, BLAST_SEEN);
+    if (this.craters) this.readBlasts(context, w, this.craters, CRATER_ROW, CRATER_SEEN);
     let tail = Number.NaN;
     if (this.params!.tailwater) {
       const port = context.inputs.get(SURFACE_WATER_FIELD.name),
@@ -765,18 +783,23 @@ export class DamBreach implements Solver<DamBreachParams> {
    * Looks at the charges that have gone off since the last step: each one's crater against the crest's distance, the worst
    * kept, to start the breach at the next piece (a cut through the bank, or cracking that pipes).
    */
-  private readBlasts(context: StepContext, w: Float64Array): void {
-    const port = context.inputs.get(this.explosions!.name),
-      region = port?.region;
+  private readBlasts(context: StepContext, w: Float64Array, field: FieldDescriptor, words: number, mask: number): void {
+    const port = context.inputs.get(field.name),
+      region = port?.region,
+      crater = words === CRATER_ROW;
     if (!region) return;
-    if (region.type !== 'f64' || region.byteLength % (EXPLOSION_ROW * F64) !== 0)
-      throw invalidBreach("Read the blasts from an ExplosionSolver's explosionsField, rows of 14 f64 words.");
+    if (region.type !== 'f64' || region.byteLength % (words * F64) !== 0)
+      throw invalidBreach(
+        crater
+          ? "Read the craters from a CraterSolver's cratersField, rows of 22 f64 words."
+          : "Read the blasts from an ExplosionSolver's explosionsField, rows of 14 f64 words.",
+      );
     const rows = new Float64Array(
         (region.memory ?? this.host!.memory).buffer,
         region.byteOffset,
         region.byteLength / F64,
       ),
-      charges = rows.length / EXPLOSION_ROW;
+      charges = rows.length / words;
     if (charges > MAX_CHARGES)
       throw invalidBreach(`A breach looks at up to ${MAX_CHARGES} charges; split the explosions.`);
     const { dam, blast = {} } = this.params!,
@@ -787,13 +810,14 @@ export class DamBreach implements Solver<DamBreachParams> {
       reach = Math.sqrt(ax0 * ax0 + az0 * az0),
       [ax, az] = [ax0 / reach, az0 / reach],
       half = dam.crestLength / 2;
-    let seen = w[BLAST_SEEN]!,
+    let seen = w[mask]!,
       bit = 1;
     for (let k = 0; k < charges; k++, bit *= 2) {
-      const at = k * EXPLOSION_ROW;
-      if (Math.floor(seen / bit) % 2 === 1 || rows[at + DETONATED] !== 1) continue;
+      const at = k * words;
+      if (Math.floor(seen / bit) % 2 === 1 || !(crater ? rows[at + CRATER_STATE]! >= 1 : rows[at + DETONATED] === 1))
+        continue;
       seen += bit;
-      const radius = rows[at + CRATER_RADIUS]!;
+      const radius = rows[at + (crater ? CRATER_SIZE : CRATER_RADIUS)]!;
       if (!(radius > 0)) continue;
       // The nearest point of the crest to the charge.
       const rx = rows[at]! - px,
@@ -811,7 +835,7 @@ export class DamBreach implements Solver<DamBreachParams> {
         }
       } else if (d < plastic * radius && w[BLAST_MODE] === 0) w[BLAST_MODE] = 2;
     }
-    w[BLAST_SEEN] = seen;
+    w[mask] = seen;
   }
 
   /** Starts the failure when its time or its water comes. */

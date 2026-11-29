@@ -98,6 +98,7 @@ export class DamBreach implements Solver<DamBreachParams> {
     constructor(id?: string, options?: {
         readonly tailwater?: boolean;
         readonly explosions?: FieldDescriptor;
+        readonly craters?: FieldDescriptor;
     });
     runoff(position: readonly [number, number], { direction }?: {
         readonly direction?: readonly [number, number];
