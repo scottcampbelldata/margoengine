@@ -16,6 +16,7 @@ import { closeAll, reportLinger, traceShutdown } from './support/shutdown.mjs';
 import { watchStartupErrors } from './support/page-startup.js';
 import { windowsSession } from './support/windows-session.mjs';
 import { typedFill } from './support/typed-fill.js';
+import { settleStartPage } from './support/start-settle.js';
 
 /** The report armed by the last suite close (reportLinger); a new suite in the same process clears it. */
 let linger;
@@ -633,7 +634,10 @@ export async function openBrowser({
       if (response.status() >= 500 && response.url().startsWith(origin))
         serverErrors.push(`${response.status()} ${response.statusText()} ${response.url()}`);
     });
+    // page.goto and page.reload wait for the start page's scripts to settle before leaving it (KB-FF-NAVIMPORT3).
+    const startPage = settleStartPage(page);
     await page.goto(`${origin}${openPath}`);
+    startPage.opened();
     const probeHardware = () =>
       page.evaluate(async (powerPreference) => {
         const canvas = document.createElement('canvas'),
@@ -668,6 +672,7 @@ export async function openBrowser({
         if (attempt >= 2 || reloads === handledReloads || !String(error).includes('Execution context was destroyed'))
           throw error;
         handledReloads = reloads;
+        startPage.forgive();
         await page.waitForLoadState('load');
         await server.waitForRequestsIdle();
       }
@@ -748,6 +753,7 @@ export async function openBrowser({
           linger = reportLinger();
         }
         if (unsettled) throw unsettled;
+        if (startPage.violations.length) throw new Error(startPage.violations.join('\n'));
         if (wgsl.modules.size)
           console.log(`WGSL: ${wgsl.modules.size} distinct shader modules compiled, ${wgsl.errors.length} errors`);
         if (wgsl.errors.length) throw new Error(`WGSL compile errors:\n${wgsl.errors.slice(0, 20).join('\n')}`);

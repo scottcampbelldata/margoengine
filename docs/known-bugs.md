@@ -853,6 +853,22 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   fails before the fix). The native Firefox reruns of terrain wet-ground, the physics ice film and scenes test:gpu are
   owed after the chunk run (KB5076).
 
+### Fixed 2026-11-29: about 120 browser checks left their start page before it had started (KB-FF-NAVIMPORT3, scripts; found by KB5076)
+
+- **Repro:** native Firefox 161.0: a check opened on its page by openBrowser and navigated at once (sky compat, vfx
+  seek --compat: KB-FF-NAVIMPORT1 and 2) failed on "error loading dynamically imported module". A scan found about
+  120 checks with `openBrowser({ startPath })` followed by `goto` before any wait.
+- **Cause:** the harness returned once the start page had loaded and its hardware was probed, while the page could
+  still be importing modules (an engine on the WebGL2 layer imports its compute runtime in `requestDevice`). Leaving
+  it cut the import off; Firefox reports that as a page error, Chromium drops it silently.
+- **Fix:** scripts/support/start-settle.js, installed by scripts/browser.js: page.goto and page.reload wait for the
+  start document's scripts to settle (none in flight for 250 ms, at most 60 s, naming what still loads); a navigation
+  around them while a start-page script is in flight fails openBrowser's close (Firefox: the aborted request;
+  Chromium: the main-frame navigation). The dev server's own startup reload is forgiven.
+- **Regression:** tests/start-settle.test.js (the wait, its bound, non-script requests, both detectors, the wiring;
+  fails without the module). Measured with a probe page whose import is held 2 s, on Firefox 161.0 and Edge: goto
+  waited 2.2 s with no page error; location.reload() in page.evaluate failed close.
+
 ### Fixed 2026-11-29: a broken shader brush's error held Firefox's source frame and a prelude line number (KB-FF-BRUSHMSG1, voxel-edit; found by KB5076)
 
 - **Repro:** native Firefox 161.0, `voxel-edit/test:gpu` (shaders-browser-check.mjs): the broken brush rejected with
@@ -872,10 +888,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Cause:** as KB-FF-NAVIMPORT1: the check opened on seek-check.html and loaded it again at once, cutting off the
   start page's WebGL2 layer import, which Firefox reports as a page error of the page being left.
 - **Fix:** packages/vfx/test/seek-check.mjs waits for the start page's `ready` before its first navigation.
-- **Regression:** seek-check.mjs --compat passes on native Firefox 161.0. Open class: about 120 browser checks open
-  their page and navigate before it is ready (a scan of `openBrowser({ startPath })` followed by `goto` before any
-  wait); only those whose start page makes a compat engine can fail, and only on Firefox. Each is fixed as its
-  Firefox run finds it; a harness-wide fix waits on a decision (KB5076).
+- **Regression:** seek-check.mjs --compat passes on native Firefox 161.0. The whole class is fixed in the harness by KB-FF-NAVIMPORT3.
 
 ### Fixed 2026-11-29: the sky compat check left its start page mid-startup, a page error on Firefox (KB-FF-NAVIMPORT1, sky; found by KB5076)
 
