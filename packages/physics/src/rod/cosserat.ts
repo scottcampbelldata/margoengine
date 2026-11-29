@@ -7,7 +7,16 @@ import type { Quat, Vec3 } from '@margoengine/math';
 import type { Bed, Wind } from '@margoengine/math/fields';
 import { MargoError } from '@margoengine/math/errors';
 import { hypot } from '@margoengine/math/pinned';
-import { type StrandAnchor, type StrandCapsule, type StrandLoadOptions, StrandSolver } from '../strands/index.js';
+import type { SegmentLoad, SegmentLoads, SegmentState } from '../loads/segments.js';
+import {
+  type StrandAnchor,
+  type StrandCapsule,
+  type StrandLoadOptions,
+  type StrandLoads,
+  type StrandPointLoad,
+  type StrandReading,
+  StrandSolver,
+} from '../strands/index.js';
 import type { PhysicsWorld } from '../world/world.js';
 
 /** Options of {@link CosseratRod.load}. Every field but the centre line has a default. */
@@ -42,6 +51,108 @@ export interface CosseratRodOptions {
   readonly colliders?: readonly (StrandCapsule | ((time: number) => StrandCapsule))[];
   /** Links touch one another (default true). */
   readonly selfContacts?: boolean;
+  /**
+   * The loads on its links, as `Rod` takes them: `segmentLoads(sea)` of `@margoengine/physics/loads` for water (buoyancy,
+   * Morison drag and the water's acceleration, vortex lift) or `segmentAirLoads(wind)`, in place of `wind`'s drag (default
+   * none). Each link's force goes half to each end and its moment as a couple across it, its drag as a damping toward
+   * the flow shared by its ends; its added mass is not carried (the strand solver keeps its points' own masses).
+   */
+  readonly loads?: SegmentLoads;
+}
+
+/** A rod's segment loads given to the strand solver's points (`StrandLoads`). */
+class SegmentsOnPoints implements StrandLoads {
+  private readonly states: SegmentState[] = [];
+  private readonly out: SegmentLoad[] = [];
+
+  constructor(
+    private readonly loads: SegmentLoads,
+    private readonly radius: number,
+    private readonly gravity: readonly [number, number, number],
+  ) {}
+
+  apply(_strand: number, points: readonly StrandReading[], time: number, dt: number, out: StrandPointLoad[]): void {
+    const n = points.length - 1;
+    while (this.states.length < n) {
+      this.states.push({
+        position: [0, 0, 0],
+        tangent: [0, 1, 0],
+        velocity: [0, 0, 0],
+        angularVelocity: [0, 0, 0],
+        diameter: 2 * this.radius,
+        length: 0,
+      });
+      this.out.push({
+        force: [0, 0, 0],
+        moment: [0, 0, 0],
+        drag: { across: 0, along: 0, flow: [0, 0, 0], at: [0, 0, 0] },
+        addedMass: 0,
+        addedInertia: 0,
+      });
+    }
+    const states = this.states.slice(0, n),
+      loads = this.out.slice(0, n);
+    for (let j = 0; j < n; j++) {
+      const a = points[j]!,
+        b = points[j + 1]!,
+        d: Vec3 = [b.position[0] - a.position[0], b.position[1] - a.position[1], b.position[2] - a.position[2]],
+        l = hypot(d[0], d[1], d[2]),
+        t: Vec3 = l > 0 ? [d[0] / l, d[1] / l, d[2] / l] : [0, 1, 0],
+        dv: Vec3 = [b.velocity[0] - a.velocity[0], b.velocity[1] - a.velocity[1], b.velocity[2] - a.velocity[2]],
+        state = states[j] as { -readonly [K in keyof SegmentState]: SegmentState[K] };
+      state.position = [
+        (a.position[0] + b.position[0]) / 2,
+        (a.position[1] + b.position[1]) / 2,
+        (a.position[2] + b.position[2]) / 2,
+      ];
+      state.tangent = t;
+      state.velocity = [
+        (a.velocity[0] + b.velocity[0]) / 2,
+        (a.velocity[1] + b.velocity[1]) / 2,
+        (a.velocity[2] + b.velocity[2]) / 2,
+      ];
+      // The segment's turn across it from its ends' speeds: t x (v_b - v_a) / l.
+      state.angularVelocity =
+        l > 0
+          ? [(t[1] * dv[2] - t[2] * dv[1]) / l, (t[2] * dv[0] - t[0] * dv[2]) / l, (t[0] * dv[1] - t[1] * dv[0]) / l]
+          : [0, 0, 0];
+      state.length = l;
+    }
+    this.loads.apply(states, { time, dt, gravity: this.gravity }, loads);
+    for (const point of out) {
+      point.flow = [0, 0, 0];
+      point.damping = 0;
+      point.force = [0, 0, 0];
+    }
+    for (let j = 0; j < n; j++) {
+      const { force, moment, drag } = loads[j]!,
+        t = states[j]!.tangent,
+        l = states[j]!.length,
+        // A moment M across the segment is the couple f = (M x t) / l at its ends, +f at its far end.
+        f: Vec3 =
+          l > 0
+            ? [
+                (moment[1] * t[2] - moment[2] * t[1]) / l,
+                (moment[2] * t[0] - moment[0] * t[2]) / l,
+                (moment[0] * t[1] - moment[1] * t[0]) / l,
+              ]
+            : [0, 0, 0];
+      for (const [k, sign] of [
+        [j, -1],
+        [j + 1, 1],
+      ] as const) {
+        const p = out[k]!,
+          c = drag.across / 2,
+          total = p.damping + c;
+        for (let i = 0; i < 3; i++) {
+          p.force[i] = p.force[i]! + force[i]! / 2 + sign * f[i]!;
+          // The flow each end sees, weighted by the damping each of its segments gives it.
+          p.flow[i] = total > 0 ? (p.flow[i]! * p.damping + drag.flow[i]! * c) / total : drag.flow[i]!;
+        }
+        p.damping = total;
+      }
+    }
+  }
 }
 
 function invalid(message: string): MargoError {
@@ -117,6 +228,9 @@ export class CosseratRod {
       attach = options.attachStart ?? 'fixed';
     if (attach !== 'fixed' && typeof attach !== 'function')
       throw invalid("CosseratRod attachStart is 'fixed' or a function of time giving the root's pose.");
+    if (options.loads !== undefined && typeof options.loads?.apply !== 'function')
+      throw invalid('CosseratRod loads are a provider with apply(segments, context, out); pass segmentLoads(sea).');
+    options.loads?.prepare?.(segments);
     const solver = await StrandSolver.load(load);
     world.add(solver, {
       strands: [
@@ -132,6 +246,7 @@ export class CosseratRod {
       ],
       ...(options.damping === undefined ? {} : { damping: options.damping }),
       ...(options.wind ? { wind: options.wind } : {}),
+      ...(options.loads ? { loads: new SegmentsOnPoints(options.loads, radius, world.gravity) } : {}),
       ...(options.bed ? { bed: options.bed } : {}),
       ...(options.colliders ? { colliders: options.colliders } : {}),
       selfCollision: options.selfContacts ?? true,

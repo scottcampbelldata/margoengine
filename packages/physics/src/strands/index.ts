@@ -29,7 +29,7 @@ const IDENTITY: Quat = [0, 0, 0, 1];
 const ZERO: Vec3 = [0, 0, 0];
 const Z: Vec3 = [0, 0, 1];
 const MATERIAL_WORDS = 13;
-const ENVIRONMENT_WORDS = 8;
+const ENVIRONMENT_WORDS = 11;
 const SCRATCH_WORDS = 25;
 const ROOT_WORDS = 9;
 const CAPSULE_WORDS = 7;
@@ -108,6 +108,24 @@ export interface StrandLoadOptions {
   readonly rigidCapsules?: readonly StrandRigidCapsule[];
 }
 
+/** What a {@link StrandLoads} provider gives one point: the flow it moves in, its drag and an external force. */
+export interface StrandPointLoad {
+  /** The fluid's velocity at the point, m/s. */
+  flow: [number, number, number];
+  /** Its drag as a damping toward `flow`, N s/m, taken implicitly. */
+  damping: number;
+  /** An external force on the point, N (buoyancy, pressure, vortex lift). */
+  force: [number, number, number];
+}
+
+/**
+ * External loads on a guide's points, each substep before the solve (`StrandParams.loads`): in place of the wind's drag,
+ * the flow and damping it gives, and a force beside gravity. Its points read as {@link StrandReading}s.
+ */
+export interface StrandLoads {
+  apply(strand: number, points: readonly StrandReading[], time: number, dt: number, out: StrandPointLoad[]): void;
+}
+
 /** Controls for a world-clock set of physical guides. */
 export interface StrandParams {
   readonly strands: readonly StrandSpec[];
@@ -131,6 +149,8 @@ export interface StrandParams {
   readonly contactGeometry?: 'points' | 'segments' | 'swept';
   /** World-owned wind, sampled for each point. Default still air at 1.225 kg/m³. */
   readonly wind?: Wind;
+  /** External loads on the points, in place of the wind's drag (default none: the wind's drag alone). */
+  readonly loads?: StrandLoads;
   /** Ground in SI world units. Omit for no terrain contact. */
   readonly bed?: Bed;
   /** Prescribed body volumes, sampled at the same tick as the anchors. */
@@ -273,6 +293,7 @@ export class StrandSolver implements Solver<StrandParams> {
   private cellSize = 4096;
   private damping = 2;
   private wind: Wind | undefined;
+  private loads: StrandLoads | undefined;
   private bed: Bed | undefined;
   private colliders: NonNullable<StrandParams['colliders']> = [];
   private readonly guides: Guide[] = [];
@@ -381,6 +402,9 @@ export class StrandSolver implements Solver<StrandParams> {
     this.damping = finite(params.damping ?? 2, 'damping per second', 0);
     this.cellSize = positive(params.cellSize ?? 4096, 'origin cell length');
     this.wind = params.wind;
+    this.loads = params.loads;
+    if (this.loads !== undefined && typeof this.loads?.apply !== 'function')
+      invalid('Pass strand loads as a provider with apply(strand, points, time, dt, out).');
     this.bed = params.bed;
     this.colliders = [...(params.colliders ?? [])];
     this.count = params.strands.reduce((n, guide) => n + guide.points.length, 0);
@@ -649,6 +673,55 @@ export class StrandSolver implements Solver<StrandParams> {
           env.set([...normal, finite(plane, 'bed contact plane')], at + 4);
         }
       }
+    if (this.loads) this.applyLoads(this.loads, t, dt);
+  }
+
+  /** The loads provider's flow, damping and force on each point, over the wind's: the kernel's drag is a rate per unit
+   * relative speed, so the damping c becomes c / (m |u - v|), and the force F an acceleration F / m. */
+  private applyLoads(loads: StrandLoads, t: number, dt: number): void {
+    const env = this.words(this.environment),
+      state = this.words(this.nodes),
+      material = this.words(this.material);
+    this.guides.forEach((guide, strand) => {
+      const points: StrandReading[] = [],
+        out: StrandPointLoad[] = [];
+      for (let k = 0; k < guide.count; k++) {
+        const at = STRAND_WORDS * (guide.first + k);
+        points.push({
+          position: xyz(state, at),
+          velocity: xyz(state, at + 3),
+          rotation: quaternion(state, at + 6),
+          spin: xyz(state, at + 10),
+        });
+        out.push({ flow: [0, 0, 0], damping: 0, force: [0, 0, 0] });
+      }
+      loads.apply(strand, points, t, dt, out);
+      for (let k = 0; k < guide.count; k++) {
+        const i = guide.first + k,
+          at = ENVIRONMENT_WORDS * i,
+          inverse = material[MATERIAL_WORDS * i]!,
+          { flow, damping, force } = out[k]!,
+          v = points[k]!.velocity,
+          speed = hypot(flow[0] - v[0], flow[1] - v[1], flow[2] - v[2]);
+        env.set(
+          [
+            finite(flow[0], 'load flow'),
+            finite(flow[1], 'load flow'),
+            finite(flow[2], 'load flow'),
+            finite((finite(damping, 'load damping', 0) * inverse) / Math.max(speed, 1e-6), 'load drag rate', 0),
+          ],
+          at,
+        );
+        env.set(
+          [
+            finite(force[0] * inverse, 'load force'),
+            finite(force[1] * inverse, 'load force'),
+            finite(force[2] * inverse, 'load force'),
+          ],
+          at + 8,
+        );
+      }
+    });
   }
 
   private updateRigidCapsules(port: Port | undefined, dt: number, cell: Cell): void {

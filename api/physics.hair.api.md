@@ -29,6 +29,10 @@ export interface StrandLoadOptions {
     readonly rigidCapsules?: readonly StrandRigidCapsule[];
 }
 
+export interface StrandLoads {
+    apply(strand: number, points: readonly StrandReading[], time: number, dt: number, out: StrandPointLoad[]): void;
+}
+
 export interface StrandParams {
     readonly strands: readonly StrandSpec[];
     readonly fidelity?: 'rod' | 'follow';
@@ -41,9 +45,16 @@ export interface StrandParams {
     readonly selfCollision?: boolean;
     readonly contactGeometry?: 'points' | 'segments' | 'swept';
     readonly wind?: Wind;
+    readonly loads?: StrandLoads;
     readonly bed?: Bed;
     readonly colliders?: readonly (StrandCapsule | ((time: number) => StrandCapsule))[];
     readonly cellSize?: number;
+}
+
+export interface StrandPointLoad {
+    flow: [number, number, number];
+    damping: number;
+    force: [number, number, number];
 }
 
 export interface StrandReading {

@@ -1622,6 +1622,20 @@ failing test on `main` (KB-SOFT-SPLITDENSITY1).
 
 Superhelices, calibrated moving clumps and horse bundles, guide interpolation, production shot wiring and additional reciprocal media remain open. The row stays REOPENED at four points.
 
+**Note for SOFT-03's owner from SOFT-02 (Claude, 2026-11-29).**
+- Added, additive, behaviour unchanged without it: `StrandParams.loads`, a host's per-point flow, damping (N s/m, given
+  to the kernel's implicit drag as a rate per relative speed) and force (N), in place of the wind's drag. The kernel's
+  `Environment` gains `force`, an acceleration added beside gravity in both prediction paths and skipped when zero, so
+  runs without loads are bit-identical (`test:browser:strands` replay 9245de2188de6730 and the hanging-rod and level-rod
+  digits unchanged); `ENVIRONMENT_WORDS` is 11 and the prediction banks were resized with it. `CosseratRod`
+  (`@margoengine/physics/cosserat-rod`, SOFT-02) wires a rod's `segmentLoads` through it; `tests/cosserat-rod.test.js`
+  checks a cable in a steady wind against the closed-form angle (3e-4 rad) and buoyancy halving a cantilever's droop
+  (0.03 %). Added mass is not carried (the points keep their own masses); an added-mass input would be the next hook.
+- Measured: bending converges first order in the links, a slender cantilever under its weight 9.8 % stiff at 20 links
+  and 5.0 % at 40, exactly the (1 - 1/n)^2 the row's own test derives for lumped point loads. The capsule-chain `Rod`
+  is second order (0.0002 % at 8 to 64 links in `kernel/tests/multibody_chain.rs`). Loading each point with its link's
+  consistent share (or the root node's half link carried into the first link) would make it second order; left to you.
+
 ### SOFT-04 volumetric solids (landed a0de32ed1b): REOPENED
 
 - **2026-11-29, points 3, 4 and 5 re-scored (Claude laptop):**

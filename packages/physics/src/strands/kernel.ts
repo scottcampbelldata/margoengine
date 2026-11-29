@@ -123,7 +123,7 @@ export function bindStrandPrediction(
   count: number,
 ): StrandPrediction {
   const { memory } = host;
-  const lengths = [13 * count, 13 * count, 8 * count, 25 * count, 10];
+  const lengths = [13 * count, 13 * count, 11 * count, 25 * count, 10];
   if (
     !Number.isSafeInteger(count) ||
     count < 2 ||

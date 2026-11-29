@@ -88,3 +88,101 @@ test('a slender cantilever converges on Euler-Bernoulli as its links grow, and b
     refused('attachStart'),
   );
 });
+
+test('a cable on segment loads hangs in a steady wind at the angle where its weight across it meets the drag', async () => {
+  // The strand solver's points take a rod's segment loads (`loads: segmentAirLoads(wind)`): each link's drag a damping
+  // toward the flow shared by its ends. Hanging free in a uniform wind, a cable's straight part stands at theta where its
+  // weight across it, w sin(theta), meets the drag on the wind across it, 1/2 rho C_D D (U cos(theta))^2. Its lower half
+  // (clear of the clamp's bending at the root) holds that line: 3e-4 rad measured, held to 2e-3.
+  const { reynoldsDrag, STANDARD_AIR, segmentAirLoads } = await import('../dist/loads.js');
+  const U = 8,
+    D = 0.006,
+    density = 1500,
+    n = 32,
+    { density: rho, viscosity: nu } = STANDARD_AIR;
+  const wind = {
+    medium: 'air',
+    cell: [0, 0, 0],
+    sample(_x, _y, _z, _t, out = { velocity: [0, 0, 0], density: 0, temperature: 0 }) {
+      out.velocity[0] = U;
+      out.velocity[1] = out.velocity[2] = 0;
+      out.density = rho;
+      out.temperature = 288.15;
+      return out;
+    },
+  };
+  const world = new PhysicsWorld({ rate: { num: 60, den: 1 } });
+  using rod = await CosseratRod.load(world, {
+    start: [0, 2, 0],
+    end: [0, 0, 0],
+    segments: n,
+    radius: D / 2,
+    density,
+    youngModulus: 1e7,
+    selfContacts: false,
+    loads: segmentAirLoads(wind, { vortex: false }),
+  });
+  world.advance(900);
+  const p = rod.points(),
+    angle = Math.atan2(p[3 * n] - p[3 * (n / 2)], p[3 * (n / 2) + 1] - p[3 * n + 1]),
+    w = ((density - rho) * Math.PI * D * D * g) / 4;
+  let theta = 0.5;
+  for (let k = 0; k < 40; k++) {
+    const q = 0.5 * rho * reynoldsDrag((U * Math.cos(theta) * D) / nu) * D * U * U;
+    let lo = 0,
+      hi = Math.PI / 2;
+    for (let j = 0; j < 60; j++) {
+      const mid = (lo + hi) / 2;
+      if (w * Math.sin(mid) > q * Math.cos(mid) ** 2) hi = mid;
+      else lo = mid;
+    }
+    theta = (lo + hi) / 2;
+  }
+  assert.ok(
+    Math.abs(angle - theta) < 2e-3,
+    `the cable's lower half hangs at ${angle} rad, the closed form at ${theta}`,
+  );
+});
+
+test("a cantilever twice as dense as water droops in still water half as far as in air: the water's buoyancy", async () => {
+  // segmentLoads on the points: the buoyancy rho_w V g lifts each link, half to each end. A rod of 2,000 kg/m^3 then carries
+  // half its weight in water, and its small droop halves: 0.50016 measured once settled (the water's drag slows it), held
+  // to 0.5 %.
+  const { segmentLoads } = await import('../dist/loads.js');
+  const water = {
+    density: 1000,
+    elevation: () => 10,
+    water: {
+      medium: 'water',
+      cell: [0, 0, 0],
+      sample(_x, _y, _z, _t, out = { velocity: [0, 0, 0], density: 0, temperature: 0 }) {
+        out.velocity[0] = out.velocity[1] = out.velocity[2] = 0;
+        out.density = 1000;
+        out.temperature = 293;
+        return out;
+      },
+    },
+  };
+  const droop = async (loads) => {
+    const world = new PhysicsWorld({ rate: { num: 60, den: 1 } });
+    using rod = await CosseratRod.load(world, {
+      start: [0, 0, 0],
+      end: [1, 0, 0],
+      segments: 20,
+      radius: 0.01,
+      density: 2000,
+      youngModulus: 1e10,
+      selfContacts: false,
+      ...(loads ? { loads } : {}),
+    });
+    world.advance(2400);
+    return -rod.points()[3 * 20 + 1];
+  };
+  const ratio = (await droop(segmentLoads(water, { period: Infinity, vortex: false }))) / (await droop(null));
+  assert.ok(Math.abs(ratio / 0.5 - 1) < 0.005, `in water the rod drooped ${ratio} times as far as in air`);
+  const world = new PhysicsWorld({ rate: { num: 60, den: 1 } });
+  await assert.rejects(CosseratRod.load(world, { start: [0, 0, 0], end: [1, 0, 0], loads: {} }), {
+    name: 'MargoError',
+    message: /segmentLoads/,
+  });
+});

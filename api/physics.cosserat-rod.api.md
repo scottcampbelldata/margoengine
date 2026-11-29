@@ -34,6 +34,7 @@ export interface CosseratRodOptions {
     readonly bed?: Bed;
     readonly colliders?: readonly (StrandCapsule | ((time: number) => StrandCapsule))[];
     readonly selfContacts?: boolean;
+    readonly loads?: SegmentLoads;
 }
 
 // Not exported from this entry, but used by the exports above:
@@ -194,6 +195,41 @@ interface RegisteredField {
     readonly previous: PublishedPort | undefined;
 }
 
+interface SegmentLoad {
+    force: [number, number, number];
+    moment: [number, number, number];
+    drag: {
+        across: number;
+        along: number;
+        flow: [number, number, number];
+        at: [number, number, number];
+    };
+    addedMass: number;
+    addedInertia: number;
+}
+
+interface SegmentLoadContext {
+    readonly time: number;
+    readonly dt: number;
+    readonly gravity: readonly [number, number, number];
+}
+
+interface SegmentLoads {
+    apply(segments: readonly SegmentState[], context: SegmentLoadContext, out: SegmentLoad[]): void;
+    prepare?(segments: number): void;
+    takeState?(): Float64Array;
+    restoreState?(state: Float64Array): void;
+}
+
+interface SegmentState {
+    readonly position: readonly [number, number, number];
+    readonly tangent: readonly [number, number, number];
+    readonly velocity: readonly [number, number, number];
+    readonly angularVelocity: readonly [number, number, number];
+    readonly diameter: number;
+    readonly length: number;
+}
+
 interface Snapshot {
     readonly bytes: Uint8Array;
     readonly hash: string;
@@ -257,6 +293,10 @@ interface StrandLoadOptions {
     readonly rigidCapsules?: readonly StrandRigidCapsule[];
 }
 
+interface StrandLoads {
+    apply(strand: number, points: readonly StrandReading[], time: number, dt: number, out: StrandPointLoad[]): void;
+}
+
 interface StrandParams {
     readonly strands: readonly StrandSpec[];
     readonly fidelity?: 'rod' | 'follow';
@@ -269,9 +309,16 @@ interface StrandParams {
     readonly selfCollision?: boolean;
     readonly contactGeometry?: 'points' | 'segments' | 'swept';
     readonly wind?: Wind;
+    readonly loads?: StrandLoads;
     readonly bed?: Bed;
     readonly colliders?: readonly (StrandCapsule | ((time: number) => StrandCapsule))[];
     readonly cellSize?: number;
+}
+
+interface StrandPointLoad {
+    flow: [number, number, number];
+    damping: number;
+    force: [number, number, number];
 }
 
 interface StrandReading {

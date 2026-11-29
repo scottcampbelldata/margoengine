@@ -20071,6 +20071,10 @@ it. No rival engine source and no paper's companion code was read.
 
 - The model is the strand solver's: Kugelstadt and Schömer, "Position and Orientation Based Cosserat Rods", SCA 2016, and
   Deul, Kugelstadt, Weiler and Bender, "Direct Position-Based Solver for Stiff Rods", CGF 2018, as recorded for SOFT-03.
+- Loads (2026-11-29): a segment's force split half to each end and its moment M as the couple f = (M x t) / l at its ends
+  (t x f l = M across it), and its drag damping shared by its ends with the flow weighted by it; own derivations. Tests:
+  the cable in a steady wind (the independence principle, as for `Rod`) and buoyancy halving the droop of a rod twice as
+  dense as water.
 - The tests' closed forms, standard beam theory: a hanging rod's stretch rho g L^2 / 2E (the integral of the weight below
   each slice over EA); a uniformly loaded cantilever's w L^4 / 8EI (Euler-Bernoulli) and its shear w L^2 / 2GA
   (Timoshenko, with the section's GA as the solver holds it).

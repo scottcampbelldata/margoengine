@@ -221,6 +221,19 @@ struct Environment {
     drag: f64,
     ground: V,
     plane: f64,
+    /// An external acceleration on the point (m/s^2): a host's loads (buoyancy, a fluid's pressure, vortex lift), added
+    /// beside gravity in the prediction. Zero leaves the step exactly as without it.
+    force: V,
+}
+
+/// Gravity over a substep with the point's external acceleration, gravity itself (to the bit) where there is none.
+#[inline(always)]
+fn pulled(gravity: V, air: &Environment, dt: f64) -> V {
+    if air.force.x == 0.0 && air.force.y == 0.0 && air.force.z == 0.0 {
+        gravity
+    } else {
+        gravity.add(air.force.scale(dt))
+    }
 }
 
 #[repr(C)]
@@ -936,7 +949,7 @@ fn predict_translation(node: &mut State, air: &Environment, gravity: V, cfg: &Ad
     let relative = node
         .velocity
         .scale(cfg.retention)
-        .add(gravity)
+        .add(pulled(gravity, air, cfg.dt))
         .subtract(air.wind);
     node.velocity = air
         .wind
@@ -956,18 +969,19 @@ fn predict_translation_pair(
     let dt = f64x2_splat(cfg.dt);
     let one = f64x2_splat(1.0);
     let minus_one = f64x2_splat(-1.0);
+    let (ga, gb) = (pulled(gravity, aa, cfg.dt), pulled(gravity, ba, cfg.dt));
     let relative = |velocity, wind, gravity| {
         f64x2_add(
-            f64x2_add(f64x2_mul(velocity, retention), f64x2_splat(gravity)),
+            f64x2_add(f64x2_mul(velocity, retention), gravity),
             f64x2_mul(wind, minus_one),
         )
     };
     let wind_x = f64x2(aa.wind.x, ba.wind.x);
     let wind_y = f64x2(aa.wind.y, ba.wind.y);
     let wind_z = f64x2(aa.wind.z, ba.wind.z);
-    let x = relative(f64x2(a.velocity.x, b.velocity.x), wind_x, gravity.x);
-    let y = relative(f64x2(a.velocity.y, b.velocity.y), wind_y, gravity.y);
-    let z = relative(f64x2(a.velocity.z, b.velocity.z), wind_z, gravity.z);
+    let x = relative(f64x2(a.velocity.x, b.velocity.x), wind_x, f64x2(ga.x, gb.x));
+    let y = relative(f64x2(a.velocity.y, b.velocity.y), wind_y, f64x2(ga.y, gb.y));
+    let z = relative(f64x2(a.velocity.z, b.velocity.z), wind_z, f64x2(ga.z, gb.z));
     // Each lane preserves the established (x² + y²) + z² order and drag grouping.
     let length = f64x2_sqrt(f64x2_add(
         f64x2_add(f64x2_mul(x, x), f64x2_mul(y, y)),

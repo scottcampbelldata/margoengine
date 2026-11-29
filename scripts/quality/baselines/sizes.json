@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22416918,
+  "total": 22418212,
   "history": [
     {
       "date": "2026-10-24",
@@ -16674,6 +16674,12 @@
       "commit": "pending",
       "reason": "scenes/fauld-blast 11,515 -> 11,524 B: the crater's lip",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "strand-loads",
+      "reason": "@margoengine/physics/strands 9,457 to 9,789 B ceiling (measured 9,504 + 3 %): StrandParams.loads, a per-point flow, damping and force from a host's loads provider (the kernel's Environment gains an external acceleration beside gravity, zero leaving runs bit-identical). @margoengine/physics/cosserat-rod 10,272 to 11,234 (measured 10,907 + 3 %): the adapter that gives a rod's segmentLoads to the strand points. A separate entry for either would add a request for every water rod for a few hundred bytes.",
+      "grew": 2
     }
   ],
   "items": {
@@ -17550,7 +17556,7 @@
     "@margoengine/physics/bubbles": 4709,
     "@margoengine/physics/celestial": 13511,
     "@margoengine/physics/clouds": 11687,
-    "@margoengine/physics/cosserat-rod": 10272,
+    "@margoengine/physics/cosserat-rod": 11234,
     "@margoengine/physics/crater": 5133,
     "@margoengine/physics/crush": 25099,
     "@margoengine/physics/debug-view": 1965,
@@ -17614,7 +17620,7 @@
     "@margoengine/physics/soft base (without soft body kernel (deflated Wasm blueprint and its column table))": 70429,
     "@margoengine/physics/soft lazy soft body kernel (deflated Wasm blueprint and its column table)": 138465,
     "@margoengine/physics/solid-exposure": 2760,
-    "@margoengine/physics/strands": 9457,
+    "@margoengine/physics/strands": 9789,
     "@margoengine/physics/surf": 12869,
     "@margoengine/physics/surge": 9351,
     "@margoengine/physics/synoptic": 9740,
