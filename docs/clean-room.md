@@ -91,6 +91,29 @@ curvature is dropped, which is negative because J is the norm of a function affi
 until the potential falls. The tests hold a sphere to the closed form at three fills, its stiffness dp / dlambda and a
 held-out sheet near the peak (`packages/physics/tests/soft-membrane.test.js`). No code was read.
 
+### A chain network and a relaxing arm for cells (P8, SOFT-04 and SOFT-06, point 2, 2026-11-29)
+
+`CellMaterial.network` (`RubberLaw::network` in `packages/physics/soft-kernel/src/rubber.rs`) is the same Davidson and
+Goulbourne (2013) law as the membrane's above, in a volume, with the volume term of the cells' chain law
+((bulk / 2 (J - 1) - pressure) (J - 1), the pressure 2 A'(3) for zero stress at rest and the bulk lambda + 2 A'(3) - 4 A''(3)
+from a hydrostatic strain's second derivative, A the chains' energy). The entanglement term needs the sum x of the principal
+stretches. It is taken from the invariants as the largest root of x^4 - 2 I1 x^2 - 8 J x + I1^2 - 4 I2, whose four roots
+are the sums of the stretches with an even number of minus signs: Anne Hoger and Donald E. Carlson, "Determination of the
+stretch and rotation in the polar decomposition of the deformation gradient", Quarterly of Applied Mathematics 42(1)
+(1984) 113-117 (<https://doi.org/10.1090/qam/736511>), and K. Sawyers, "Comments on the paper Determination of the stretch
+and rotation in the polar decomposition of the deformation gradient", Quarterly of Applied Mathematics 44(2) (1986)
+309-311 (<https://doi.org/10.1090/qam/856184>). Newton's method from sqrt(3 I1) (never below the root, by the
+power-mean inequality, and right of the quartic's inflections) descends to it; the first and second derivatives by the
+invariants are the implicit ones. The sum of 1 / l_i is then (x^2 - I1) / (2 J). The vertex block takes the whole
+symmetric second derivative where every principal minor is non-negative and the diagonal's positive part elsewhere,
+under the line search of Chen et al. (2024) the chain law already uses. For a crushed cell the smallest stretch is the
+least root of t^3 - x t^2 + P t - J (Newton's method from below Cauchy's root bound) and its reciprocal is continued by
+its tangent: Margo's own choice, made after two continuations on J each left an inverted cell with a lower energy
+further in. `CellMaterial.relaxation` is the membrane's arm (Simo 1987; Holzapfel 1996, cited above) on the cells'
+second Piola-Kirchhoff stress, S = 2 W1 I + 2 W2 (I1 I - C) + WJ J C^-1; its potential adds H : C / 2, whose block at a
+corner is (g . H g) I, kept where positive. Treloar's data is the membrane's file (`tests/data/treloar-1944.json`,
+already in `THIRD-PARTY-NOTICES.md`). No other engine's source was read.
+
 ### Directing soft volumes: cues and target shapes (P8, point 7, 2026-11-28)
 
 `SoftBody.cue` and `setTargetShape` (`packages/physics/src/soft-direct.ts`) are Margo's own scheduling over the existing

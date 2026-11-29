@@ -683,8 +683,44 @@ export interface SoftRubberCurve {
 type RubberWords = readonly [locking: number, transverse: number, spread: number];
 const NO_RUBBER: RubberWords = [0, 0, 0];
 
+/** The cells' relaxing arm: its strength and time, then its overstress and the stress it was advanced from (soft-kernel fem.rs). */
+const CELL_RELAX_COLUMNS = Array.from({ length: 14 }, (_, k) => `rx${k}`);
+/** Whether a material needs the isotropic vertex-block solver: a rubber curve, a network or a relaxing arm. */
+const needsVertexBlocks = (material: CellMaterial): boolean =>
+  !!(material.rubber || material.network || material.relaxation);
+
+/** A network's kernel words: the rubber row with a spread of 0, its second word the entanglements' share. */
+function networkWords(material: CellMaterial, network: SoftMembraneNetwork): RubberWords {
+  const locking = Math.fround(network.lockingStretch);
+  const share = Math.fround(network.entanglement ?? 0);
+  if (material.rubber)
+    throw new MargoError('state', 'A cell material takes a rubber curve or a network, not both. Clear one of them.');
+  if (!Number.isFinite(locking) || locking <= 1 || !(share >= 0 && share < 1))
+    throw new MargoError(
+      'state',
+      `network needs a finite lockingStretch above 1 and an entanglement share from 0 to below 1 (got ${network.lockingStretch} and ${network.entanglement ?? 0}).`,
+    );
+  if (material.model !== 'neo-hookean' || material.yieldStrain !== 0 || material.tearStrain !== 0)
+    throw new MargoError(
+      'state',
+      'The network needs reversible isotropic elasticity. Use the neo-hookean base and clear plastic and tear strain.',
+    );
+  // The kernel's volume modulus (soft-kernel rubber.rs): lambda + 2 A'(3) - 4 A''(3), A the chains' energy.
+  const [mu, lambda] = material.lame().map(Math.fround) as [number, number];
+  const lm2 = locking * locking;
+  const gc = (mu * (1 - share)) / (1 / 3 + (2 * lm2) / (3 * (lm2 - 1)));
+  const bulk = lambda + 2 * gc * (1 / 6 + lm2 / (3 * lm2 - 3)) - (4 * gc * lm2) / (3 * lm2 - 3) ** 2;
+  if (!(mu > 0 && Number.isFinite(bulk) && bulk > 0))
+    throw new MargoError(
+      'state',
+      'The network volume modulus is not positive and finite. Increase the Poisson ratio or the locking stretch.',
+    );
+  return [locking, share, 0];
+}
+
 function rubberWords(material: CellMaterial): RubberWords {
   const { rubber } = material;
+  if (material.network) return networkWords(material, material.network);
   if (!rubber) return NO_RUBBER;
   const locking = Math.fround(rubber.lockingStretch);
   const transverse = Math.fround(rubber.transverseFraction ?? 0);
@@ -905,6 +941,20 @@ export class CellMaterial {
   /** Optional large-strain response. Null keeps the native Neo-Hookean law. */
   rubber: SoftRubberCurve | null = null;
   /**
+   * Makes the cells the chain network of Davidson and Goulbourne (2013), the law `membrane.network` gives a sheet
+   * ({@link SoftMembraneNetwork}): chains that lock at `lockingStretch` and entanglements carrying the `entanglement`
+   * share of the shear modulus, which `youngsModulus` and `poissonRatio` still set at small strain. Null (default) keeps
+   * the neo-Hookean law. Needs the `'vertex-block'` solver, and no `rubber` curve, plastic flow or tearing.
+   */
+  network: SoftMembraneNetwork | null = null;
+  /**
+   * Viscoelasticity, the arm `membrane.relaxation` gives a sheet ({@link SoftMembraneRelaxation}): stretched and held,
+   * the cells' stress starts at (1 + `strength`) times the elastic one and falls to it as exp(-t / `time`). It acts on
+   * whichever elastic law the cells have (neo-Hookean, `rubber` or `network`). Null (default) is elastic. Needs the
+   * `'vertex-block'` solver and no plastic flow.
+   */
+  relaxation: SoftMembraneRelaxation | null = null;
+  /**
    * Damping of the elastic body as a share of critical for a cell's own shear wave (default 0): the cell's constraints lose
    * 2 x this x the cell's wave frequency (shear modulus over density, over its size) of their speed each second, on top of
    * `deformationDamping`. It damps deformation, not the body's motion as a whole.
@@ -957,7 +1007,11 @@ export class CellMaterial {
   tearStrain = 0;
   /** @internal */
   clone(): CellMaterial {
-    return Object.assign(new CellMaterial(), this, { rubber: this.rubber && { ...this.rubber } });
+    return Object.assign(new CellMaterial(), this, {
+      rubber: this.rubber && { ...this.rubber },
+      network: this.network && { ...this.network },
+      relaxation: this.relaxation && { ...this.relaxation },
+    });
   }
   /** @internal The Lame parameters. */
   lame(): [number, number] {
@@ -993,6 +1047,19 @@ function checkCellMaterial(m: CellMaterial): void {
   ] as const)
     if (!(value >= 0 && Number.isFinite(value))) throw softError(`${label} must be 0 or more.`);
   rubberWords(m);
+  const arm = m.relaxation;
+  if (arm) {
+    if (!(arm.strength > 0 && Number.isFinite(arm.strength) && arm.time > 0 && Number.isFinite(arm.time)))
+      throw new MargoError(
+        'state',
+        `relaxation is {strength, time}: a positive multiple of the cells' stiffness and positive seconds (got ${arm.strength} and ${arm.time}).`,
+      );
+    if (m.model !== 'neo-hookean' || m.yieldStrain !== 0)
+      throw new MargoError(
+        'state',
+        "relaxation needs the neo-hookean base and no plastic flow: the arm's stress is kept in the rest shape. Clear yieldStrain.",
+      );
+  }
 }
 
 /** Where a body's cells, clusters and cluster members sit in the kernel's rows. */
@@ -1218,7 +1285,7 @@ export interface SoftMembrane {
 }
 
 /**
- * Viscoelasticity for a membrane ({@link SoftMembrane.relaxation}): the standard linear solid at finite strain (Simo
+ * Viscoelasticity for a membrane ({@link SoftMembrane.relaxation}) or for cells ({@link CellMaterial.relaxation}): the standard linear solid at finite strain (Simo
  * 1987), one Prony term. Beside the sheet's elastic law, whose stress is the one it settles to, a Maxwell arm `strength`
  * times as stiff carries an overstress that relaxes over `time`: stretched and held, the sheet's stress starts at
  * (1 + `strength`) times the elastic one and falls to it as exp(-t / `time`). A bounce much shorter than `time` is
@@ -1233,7 +1300,7 @@ export interface SoftMembraneRelaxation {
 }
 
 /**
- * A stiffening law for a membrane ({@link SoftMembrane.network}): the nonaffine network of Davidson and Goulbourne
+ * A stiffening law for a membrane ({@link SoftMembrane.network}) or for cells ({@link CellMaterial.network}): the nonaffine network of Davidson and Goulbourne
  * (2013), W = Gc [I1 / 6 - lambda_max^2 ln(3 lambda_max^2 - I1)] + Ge sum (lambda_i + 1 / lambda_i), crosslinked chains
  * that lock at `lockingStretch` and entanglements. The membrane's `shearModulus` stays its small-strain shear modulus,
  * Gc (1 / 3 + 2 lambda_max^2 / (3 (lambda_max^2 - 1))) + Ge, of which `entanglement` is the share Ge carries. Fitted to
@@ -3790,10 +3857,13 @@ export class SoftBody {
     this.check();
     checkCellMaterial(material);
     checkSolverModel(this.solverKind, CELL_MODEL[material.model]);
-    if (material.rubber && (this.solverKind !== 'vertex-block' || this.orthotropy || this.coplanarToughness))
+    if (
+      needsVertexBlocks(material) &&
+      (this.solverKind !== 'vertex-block' || this.orthotropy || this.coplanarToughness)
+    )
       throw new MargoError(
         'state',
-        'The finite-chain rubber curve uses isotropic vertex blocks. Use vertex-block without a coplanar toughness setting.',
+        'A rubber curve, a network and relaxation use isotropic vertex blocks. Use vertex-block without a coplanar toughness setting.',
       );
     checkStrengthModel(this.orthotropicStrength, material);
     if (this.coplanarToughness && (material.model === 'volume' || material.yieldStrain > 0 || material.tearStrain > 0))
@@ -4268,11 +4338,11 @@ export class SoftBodies implements PhysicsAttachment {
     if (this.disposed)
       throw new MargoError('state', 'SoftBodies was disposed; attach a new one with SoftBodies.attach.');
     const mode = checkedSolver(desc.solver);
-    const usesRubber = desc.cellMaterial.rubber || desc.cellMaterials?.some((material) => material.rubber);
+    const usesRubber = needsVertexBlocks(desc.cellMaterial) || desc.cellMaterials?.some(needsVertexBlocks);
     if (usesRubber && (mode !== 'vertex-block' || desc.orthotropy || desc.coplanarToughness))
       throw new MargoError(
         'state',
-        'The finite-chain rubber curve uses isotropic vertex blocks. Choose vertex-block and clear orthotropic and coplanar toughness settings.',
+        'A rubber curve, a network and relaxation use isotropic vertex blocks. Choose vertex-block and clear orthotropic and coplanar toughness settings.',
       );
 
     if (
@@ -4991,11 +5061,11 @@ export class SoftBodies implements PhysicsAttachment {
     const { first, count } = body.cellRange;
     if (
       solver !== 'vertex-block' &&
-      (body.cellMaterial.rubber || body.cellMaterials?.some((material) => material.rubber))
+      (needsVertexBlocks(body.cellMaterial) || body.cellMaterials?.some(needsVertexBlocks))
     )
       throw new MargoError(
         'state',
-        'Finite-chain rubber needs vertex-block. Keep that solver or clear the material curve.',
+        'A rubber curve, a network and relaxation need vertex-block. Keep that solver or clear them from the material.',
       );
     if (count > 0) checkSolverModel(solver, f.model![first]!);
     if (solver !== 'vertex-block' && this.cellOrthotropy(body))
@@ -5045,6 +5115,8 @@ export class SoftBodies implements PhysicsAttachment {
       f.creep![t] = m.creep;
       f.tear![t] = m.tearStrain * resistance;
       f.flow_max![t] = m.plasticMax;
+      f.rx0![t] = m.relaxation?.strength ?? 0;
+      f.rx1![t] = m.relaxation?.time ?? 0;
       f.smooth![t] = m.tearSmoothing;
       f.interior![t] = m.interiorStrength;
       // A cell's shear wave crosses it in size / sqrt(mu / density): damping 2 zeta of that frequency.
@@ -5069,7 +5141,8 @@ export class SoftBodies implements PhysicsAttachment {
     const { first, count } = body.cellRange;
     if (
       !body.cellMaterial.rubber &&
-      !body.cellMaterials?.some((material) => material.rubber) &&
+      !body.cellMaterial.network &&
+      !body.cellMaterials?.some((material) => material.rubber || material.network) &&
       !this.exports.soft_fem_rubber_rows()
     )
       return;
@@ -5488,6 +5561,7 @@ export class SoftBodies implements PhysicsAttachment {
         'nb1',
         'nb2',
         'nb3',
+        ...CELL_RELAX_COLUMNS,
       ],
       edgeNames = ['e_yield', 'e_creep', 'e_max', 'e_flow', 'e_rest0', 'e_force', 'e_strain', 'e_smooth'],
       bodyNames = ['bd_tear_max', 'bd_min_piece'],
@@ -5712,8 +5786,13 @@ export class SoftBodies implements PhysicsAttachment {
       if (view.byteLength > 0 && !name.startsWith('fc_') && !COLLIDER_COLUMN.test(name))
         out.push([name, view as Float32Array | Uint32Array]);
     const cell = this.cellColumns();
+    // The relaxing arm's columns are state only where a body has one, so a world without keeps the layout it had.
+    const relaxing = this.bodies.some(
+      (b) => b.cellRange.count > 0 && (b.cellMaterial.relaxation || b.cellMaterials?.some((m) => m.relaxation)),
+    );
     for (const [name, view] of Object.entries(cell))
-      if (name !== 'load' && view.byteLength > 0) out.push([`cell.${name}`, view as Float32Array | Uint32Array]);
+      if (name !== 'load' && view.byteLength > 0 && (relaxing || !/^rx\d+$/.test(name)))
+        out.push([`cell.${name}`, view as Float32Array | Uint32Array]);
     if (
       cell.load &&
       this.bodies.some(

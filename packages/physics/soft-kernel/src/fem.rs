@@ -144,6 +144,9 @@ pub struct Fem {
     pub(crate) vertex_block: crate::vertex_block::VertexBlock,
     /// Optional immutable rest-space reinforcement (axis x/y/z and additional axial modulus).
     pub(crate) fiber: Col<[f32; 4]>,
+    /// A vertex-block cell's relaxing arm (vertex_block.rs): its strength and time, then its overstress Q and the elastic
+    /// stress it was last advanced from, both second Piola-Kirchhoff in the rest frame (xx, yy, zz, xy, xz, yz).
+    pub relax: [Col<f32>; 14],
     /// Optional elastic chain material (locking stretch, transverse fraction, invariant spread).
     pub(crate) rubber: Col<[f32; 3]>,
     /// Optional orthotropic axes and stiffness in the cell's rest coordinates.
@@ -219,6 +222,7 @@ impl Fem {
             ang: [F; 3],
             imp: crate::implicit::Implicit::new(),
             vertex_block: crate::vertex_block::VertexBlock::new(),
+            relax: [F; 14],
             fiber: Col::new(),
             rubber: Col::new(),
             orthotropy: Col::new(),
@@ -351,6 +355,9 @@ impl World {
         for c in f.quat.iter_mut() {
             c.resize(clusters);
         }
+        for c in f.relax.iter_mut() {
+            c.resize(tets);
+        }
         f.imp.reserve_cells(tets);
         f.vertex_block.next.resize(4 * tets);
         if !f.fiber.is_empty() {
@@ -426,6 +433,9 @@ impl World {
         f.damp[t] = -1.0;
         for k in 0..9 {
             f.b0[k][t] = inv[k];
+        }
+        for c in f.relax.iter_mut() {
+            c[t] = 0.0;
         }
         f.flowed[t] = 0.0;
         f.flow_max[t] = 0.0;

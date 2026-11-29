@@ -5,6 +5,7 @@ use crate::World;
 use crate::col::Col;
 use crate::fem::{NONE, TORN_TET, VERTEX_BLOCK_TET};
 use crate::rubber::{self, COMPONENTS, RubberLaw};
+use margoengine_physics_kernel_common::pinned::exp;
 
 pub(crate) type Vec3 = [f64; 3];
 pub(crate) type Columns = [Vec3; 3];
@@ -87,6 +88,67 @@ impl World {
         Some(law)
     }
 
+    /// The slopes of a cell's elastic energy by I1, I2 and J: its rubber law's, or the stable neo-Hookean's.
+    fn cell_slopes(&self, t: usize, i1: f64, i2: f64, j: f64) -> [f64; 3] {
+        if let Some(law) = self.rubber_law(t) {
+            return law.invariants(i1, i2, j).1;
+        }
+        let mu = self.fem.mu[t] as f64;
+        [0.5 * mu, 0.0, (self.fem.lambda[t] as f64 + mu) * (j - 1.0) - mu]
+    }
+
+    /// A cell's relaxing arm for a step of h, as the membrane's (membrane.rs, `Relaxing`): the standard linear solid at
+    /// finite strain of Simo (1987) and Holzapfel (1996). Beside the elastic law, whose stress S_e is the long-time one, a
+    /// Maxwell arm of `strength` times the law's stiffness carries an overstress Q that relaxes over `time`, stepped by
+    /// Q_n+1 = b Q_n + strength a (S_e,n+1 - S_e,n), a = exp(-h / 2 time), b = a^2. The step's stress is then that of the
+    /// potential (1 + strength a) psi(C) + H : C / 2 with H = b Q_n - strength a S_e,n known when the step starts.
+    /// Returns 1 + strength a, strength a and b, or None for a cell with no arm.
+    fn cell_relaxing(&self, t: usize, h: f64) -> Option<[f64; 3]> {
+        let (strength, time) = (self.fem.relax[0][t] as f64, self.fem.relax[1][t] as f64);
+        if !(strength > 0.0 && time > 0.0) {
+            return None;
+        }
+        let a = exp(-0.5 * h / time);
+        Some([1.0 + strength * a, strength * a, a * a])
+    }
+
+    /// The gain on a cell's elastic energy and its H (xx, yy, zz, xy, xz, yz), or None for a cell with no arm.
+    fn cell_history(&self, t: usize, h: f64) -> Option<(f64, [f64; 6])> {
+        let [gain, arm, keep] = self.cell_relaxing(t, h)?;
+        let r = &self.fem.relax;
+        Some((gain, core::array::from_fn(|k| keep * r[2 + k][t] as f64 - arm * r[8 + k][t] as f64)))
+    }
+
+    /// Brings each relaxing cell's overstress up to the start of this step, from the elastic stress where the last step
+    /// left it (the previous positions): S_e = 2 W1 I + 2 W2 (I1 I - C) + WJ J C^-1.
+    fn advance_cell_history(&mut self, h: f64) {
+        for t in 0..self.fem.count {
+            if !active_vertex_block(self.fem.flags[t]) || self.bsleep[self.fem.body[t] as usize] != 0 {
+                continue;
+            }
+            let Some([_, arm, keep]) = self.cell_relaxing(t, h) else { continue };
+            let corners = [0, 1, 2, 3].map(|j| self.fem.p[j][t] as usize);
+            let b = [0, 1, 2].map(|j| [0, 1, 2].map(|k| self.fem.b[3 * j + k][t] as f64));
+            let f = self.vertex_deformation(corners, b, true);
+            let cof = [cross(f[1], f[2]), cross(f[2], f[0]), cross(f[0], f[1])];
+            let j = dot(f[0], cof[0]);
+            // A cell crushed to no volume has no C^-1: its arm waits for it to open.
+            if !(j > 1e-9) {
+                continue;
+            }
+            let i1 = f.iter().map(|&axis| dot(axis, axis)).sum::<f64>();
+            let i2 = cof.iter().map(|&axis| dot(axis, axis)).sum::<f64>();
+            let [w1, w2, wj] = self.cell_slopes(t, i1, i2, j);
+            for (k, (a, c)) in COMPONENTS.into_iter().enumerate() {
+                let unit = if a == c { 1.0 } else { 0.0 };
+                let stress = 2.0 * w1 * unit + 2.0 * w2 * (i1 * unit - dot(f[a], f[c])) + wj * dot(cof[a], cof[c]) / j;
+                let r = &mut self.fem.relax;
+                r[2 + k][t] = (keep * r[2 + k][t] as f64 + arm * (stress - r[8 + k][t] as f64)) as f32;
+                r[8 + k][t] = stress as f32;
+            }
+        }
+    }
+
     /// Builds a deterministic incident-corner list. Rebuilding from live flags also handles tears and new body pieces.
     pub(crate) fn prepare_vertex_blocks(&mut self, h: f32, gravity: [f32; 3]) -> bool {
         if !(0..self.fem.count).any(|t| active_vertex_block(self.fem.flags[t])) {
@@ -110,6 +172,7 @@ impl World {
                 }
             }
         }
+        self.advance_cell_history(h as f64);
         self.first_guess(h, gravity);
         true
     }
@@ -201,6 +264,17 @@ impl World {
                 let damping = self.fem.imp.beta[t] as f64 / dt;
                 let prior = if damping > 0.0 { self.vertex_deformation(corners, b, true) } else { f };
                 let fg = transform(f, g);
+                let history = self.cell_history(t, dt);
+                let gain = history.map_or(1.0, |(gain, _)| gain);
+                if let Some((_, [xx, yy, zz, xy, xz, yz])) = history {
+                    // H : C / 2 has the gradient F H g at the corner and the block (g . H g) I, kept where it is positive.
+                    let hg = [xx * g[0] + xy * g[1] + xz * g[2], xy * g[0] + yy * g[1] + yz * g[2], xz * g[0] + yz * g[1] + zz * g[2]];
+                    let pull = transform(f, hg);
+                    for axis in 0..3 {
+                        grad[axis] += scale * pull[axis];
+                    }
+                    isotropic += scale * dot(g, hg).max(0.0);
+                }
                 if let Some(law) = self.rubber_law(t) {
                     has_rubber = true;
                     let (elastic, hessian) = rubber::vertex_terms(law, f, cof, g);
@@ -208,27 +282,28 @@ impl World {
                     let prior_j = dot(prior[0], cross(prior[1], prior[2]));
                     for axis in 0..3 {
                         let viscous = mu * (fg[axis] - pg[axis]) + lambda * (j - prior_j) * dj[axis];
-                        grad[axis] += scale * (elastic[axis] + damping * viscous);
+                        grad[axis] += scale * (gain * elastic[axis] + damping * viscous);
                     }
                     let viscous_scale = scale * damping;
                     isotropic += viscous_scale * mu * dot(g, g);
                     for (a, (j, k)) in COMPONENTS.into_iter().enumerate() {
-                        determinant[a] += scale * hessian[a] + viscous_scale * lambda * dj[j] * dj[k];
+                        determinant[a] += scale * gain * hessian[a] + viscous_scale * lambda * dj[j] * dj[k];
                     }
                 } else {
-                    let mut fg = fg;
-                    let mut volumetric = lambda * (j - 1.0) - mu;
+                    let now = fg;
+                    let mut fg = fg.map(|value| gain * value);
+                    let mut volumetric = gain * (lambda * (j - 1.0) - mu);
                     if damping > 0.0 {
                         let pg = transform(prior, g);
                         for axis in 0..3 {
-                            fg[axis] += damping * (fg[axis] - pg[axis]);
+                            fg[axis] += damping * (now[axis] - pg[axis]);
                         }
                         volumetric += damping * lambda * (j - dot(prior[0], cross(prior[1], prior[2])));
                     }
                     for axis in 0..3 {
                         grad[axis] += scale * (mu * fg[axis] + volumetric * dj[axis]);
                     }
-                    let stiff = scale * (1.0 + damping);
+                    let stiff = scale * (gain + damping);
                     isotropic += stiff * mu * dot(g, g);
                     for (a, (j, k)) in [(0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2)].into_iter().enumerate() {
                         determinant[a] += stiff * lambda * dj[j] * dj[k];
@@ -306,6 +381,13 @@ impl World {
             } else {
                 let gap = j - 1.0;
                 0.5 * mu * (i1 - 3.0) + (0.5 * lambda * gap - mu) * gap
+            };
+            let elastic = match self.cell_history(cell, dt) {
+                Some((gain, h)) => {
+                    let work: f64 = COMPONENTS.into_iter().enumerate().map(|(k, (a, c))| if a == c { 0.5 } else { 1.0 } * h[k] * dot(f[a], f[c])).sum();
+                    gain * elastic + work
+                }
+                None => elastic,
             };
             let damping = self.fem.imp.beta[cell] as f64 / dt;
             let prior = if damping > 0.0 { self.vertex_deformation(corners, b, true) } else { f };

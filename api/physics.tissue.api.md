@@ -108,6 +108,8 @@ class CellMaterial {
     poissonRatio: number;
     model: CellModel;
     rubber: SoftRubberCurve | null;
+    network: SoftMembraneNetwork | null;
+    relaxation: SoftMembraneRelaxation | null;
     elasticDampingRatio: number;
     deformationDamping: number | null;
     density: number;

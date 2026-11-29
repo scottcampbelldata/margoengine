@@ -59,7 +59,7 @@ pub(crate) type LawTerms = (f64, [f64; 2], [f64; 3]);
 
 impl Law {
     /// -ln(lock - i1) and its first two derivatives, continued past 99% of the lock.
-    fn chain(self, i1: f64) -> [f64; 3] {
+    pub(crate) fn chain(self, i1: f64) -> [f64; 3] {
         let edge = 0.99 * self.lock;
         let gap = self.lock - if i1 < edge { i1 } else { edge };
         let over = if i1 < edge { 0.0 } else { (i1 - edge) / gap };

@@ -56,6 +56,7 @@ fem_columns! {
     (cproxy, proxy), (cpx, pos[0]), (cpy, pos[1]), (cpz, pos[2]), (cqx, quat[0]), (cqy, quat[1]), (cqz, quat[2]), (cqw, quat[3]),
     (clx, lin[0]), (cly, lin[1]), (clz, lin[2]), (cax, ang[0]), (cay, ang[1]), (caz, ang[2]),
     (load, load),
+    (rx0, relax[0]), (rx1, relax[1]), (rx2, relax[2]), (rx3, relax[3]), (rx4, relax[4]), (rx5, relax[5]), (rx6, relax[6]), (rx7, relax[7]), (rx8, relax[8]), (rx9, relax[9]), (rx10, relax[10]), (rx11, relax[11]), (rx12, relax[12]), (rx13, relax[13]),
 }
 
 /// Makes room for tetrahedra, clusters and cluster members. Views over the memory are stale after it, and so are the soft world's.

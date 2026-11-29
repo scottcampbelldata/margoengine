@@ -1610,6 +1610,13 @@ Superhelices, calibrated moving clumps and horse bundles, guide interpolation, p
 
 ### SOFT-04 volumetric solids (landed a0de32ed1b): REOPENED
 
+- **2026-11-29, point 2 for the cells tier:** `CellMaterial.network` (Davidson-Goulbourne in a volume) and
+  `CellMaterial.relaxation` (the standard linear solid) landed for vertex-block cells. Measured: Treloar's held-out
+  equibiaxial and pure-shear series within the uniaxial fit's 95% prediction interval at all 26 points. Closed form: the
+  held cell's relaxation on both laws. Tried and stopped: the basketball drops on a wall of cells, because
+  `setGasPressure` refuses a body with cells ("Gas needs a hollow shell"); lifting that is a coupling piece of its own
+  (gas on the inner faces of a cell shell, about 3 agent hours, then the drop fit and test, about 2). Until then the
+  cells' arm is validated against measurement only through the membrane, which runs the same recurrence.
 - **Checked:** a0de32ed1b, 07a8b6b82 and the history behind them from b3a3d3a6e to 84a2a1985. CPU (four `volumetric-*.test.js` files, `soft-cells.test.js`, `world-soft-solver.test.js`): 96 pass, **1 fail** on `main`: `soft-cells.test.js` "a cloth torn in two becomes two cloths" throws "A trimesh with a mass or a density must be a closed surface" (KB-SOFT-SPLITDENSITY1). `test:browser:volumetric-solids` passes on WebGPU (0 WGSL errors); the script has no compatibility-layer run.
 - **Validation:** orthotropic compliance and fibre response are genuine exact solutions. The regime tests are circular: gelatin and flesh feed the measured μ (Gravelle et al. 2021; Geerligs et al. 2008) in and check one tet at 0.08% strain against μV/L² built from the same μ (`volumetric-solids.test.js:122`); ice passes the Frederking and Timco 1983 strain to `setTensileNucleation` and moves particles kinematically to 0.9 and 1.1 of it, never exercising the ice's elastic response (`:168`); beech uses the published strengths as the thresholds (`volumetric-strength.test.js:80`). The LH-4 sag bound is arbitrary (`:72`).
 - **Fails points:** 1, 2, 3, 4, 5, 6; 7 and 8 in part (`docs/limits.md` calls the regime checks validation).

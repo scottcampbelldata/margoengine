@@ -457,6 +457,8 @@ function splitCells(
       'vol0',
       'flowed',
       'load',
+      // The relaxing arm's overstress and the stress it was advanced from (the strength and time come with the material).
+      ...Array.from({ length: 12 }, (_, k) => `rx${k + 2}`),
     ];
     mine.forEach((t, i) => {
       const row = piece.cellRange.first + i;

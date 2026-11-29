@@ -1758,6 +1758,43 @@ The local solve checks decrease of the full elastic and inertial energy. The rev
 experiments at different strain rates or temperatures require their own material settings.
 [Validation evidence](../../docs/limits.md#volumetric-vertex-blocks-soft-04)
 
+#### A chain network and a relaxing arm
+
+`CellMaterial.network: {lockingStretch, entanglement}` makes vertex-block cells the nonaffine network of Davidson and
+Goulbourne (2013), the law `membrane.network` gives a sheet: crosslinked chains that lock at `lockingStretch` and
+entanglements that carry the share `entanglement` of the shear modulus, which Young's modulus and Poisson's ratio still
+set at small strain. Fitted to Treloar's (1944) uniaxial test alone (the numbers below), the kernel's cell gives his
+equibiaxial and pure-shear tests, both held out, within their 95% prediction intervals at all 26 points. A crushed or
+inverted cell is pushed back out by a finite force.
+
+`CellMaterial.relaxation: {strength, time}` makes the cells viscoelastic, the standard linear solid at finite strain
+(Simo 1987), one Prony term, on whichever elastic law they have (neo-Hookean, `rubber` or `network`): stretched at once
+and held, a cell's stress starts at (1 + `strength`) times the elastic one and falls to it as exp(-t / `time`), which the
+kernel follows to float rounding. Both need `'vertex-block'`; `network` takes no `rubber` curve, plastic flow or tearing,
+and `relaxation` no plastic flow. Both default to null.
+
+<!-- example:node -->
+```js
+import { Physics } from '@margoengine/physics';
+import { CellMaterial, SoftBodies, SoftBodyDesc } from '@margoengine/physics/soft';
+
+await Physics.load();
+const physics = new Physics(null, { gravity: [0, 0, 0] });
+const soft = await SoftBodies.attach(physics);
+const rubber = Object.assign(new CellMaterial(), {
+  youngsModulus: 1.08e6, poissonRatio: 0.45,
+  network: { lockingStretch: 4.93, entanglement: 0.387 },
+  relaxation: { strength: 1.5, time: 0.02 },
+});
+const block = soft.create(new SoftBodyDesc([
+  [0, 0, 0], [0.1, 0, 0], [0, 0.1, 0], [0, 0, 0.1],
+]).setCells([0, 1, 2, 3], rubber).setSurface().setSolver('vertex-block').setPinnedParticles([0, 1, 2]));
+block.applyParticleImpulse(3, [0, 0, 0.02]);
+physics.step();
+console.log(block.particlePosition(3));
+physics.dispose();
+```
+
 #### Projective Dynamics
 
 `setSolver('projective')` projects each tetrahedron onto a proper rotation and its original volume.

@@ -21,6 +21,8 @@ const PARTICLE_PINNED = 1;
 const PARTICLE_TARGETED = 2;
 const MATRIX_ENTRIES = [0, 1, 2, 3, 4, 5, 6, 7, 8] as const;
 const AXES = [0, 1, 2] as const;
+/** A cell's relaxing-arm stresses (soft-kernel fem.rs, `relax` 2 to 13). */
+const RELAX_HISTORY = Array.from({ length: 12 }, (_, k) => `rx${k + 2}`);
 const blend = (from: number, to: number, weight: number): number => (1 - weight) * from + weight * to;
 const vecOf = (at: (axis: 0 | 1 | 2) => number): Vec3 => [at(0), at(1), at(2)];
 
@@ -168,6 +170,8 @@ export function makeCutPieces(
         initialBasis: childBasis(cell, fem, row, 'o'),
         flowed: fem.flowed![row]!,
         load: fem.load![row]!,
+        // The relaxing arm's stresses live in the rest frame, which a child shares with its parent.
+        relax: RELAX_HISTORY.map((name) => fem[name]![row]!),
         fractureFlags: fractured ? NUCLEATED_CELL : cutFrontFlags(plan, cell, oldCells, flags),
         parent: cell.parent,
       };
@@ -279,6 +283,9 @@ export function makeCutPieces(
       f.vol0![row] = data.volume;
       f.flowed![row] = data.flowed;
       f.load![row] = data.load;
+      RELAX_HISTORY.forEach((name, k) => {
+        f[name]![row] = data.relax[k]!;
+      });
       f.flags![row] = f.flags![row]! | data.fractureFlags;
       if (damage) soft.restoreOrthotropicFailure(row, damage, data.parent);
       if (band) soft.restoreCrackBand(row, band, data.parent);
