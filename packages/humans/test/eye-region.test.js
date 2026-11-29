@@ -90,10 +90,16 @@ test('eyeRegionSkinMaps keeps its relief at any resolution and puts the wet marg
     for (let y = Math.floor(n * 0.5); y < Math.floor(n * 0.8); y++) for (let x = 0; x < n; x++) s += Math.abs(d[(y * n + x) * 4] - 127.5);
     return s / (n * Math.floor(n * 0.3));
   };
+  // From 512 up the relief is band-limited to a 512 texel's footprint, so a finer map draws the same relief: unfiltered,
+  // 1024 came out 1.44 times as steep as 512 and the skin read as plaster.
   const a = eyeRegionSkinMaps({ resolution: 256 }),
     b = eyeRegionSkinMaps({ resolution: 512 }),
-    ratio = slope(512, b) / slope(256, a);
-  assert.ok(ratio > 0.75 && ratio < 1.6, `slope ratio ${ratio}`);
+    c = eyeRegionSkinMaps({ resolution: 1024 }),
+    d = eyeRegionSkinMaps({ resolution: 2048 });
+  for (const [n, maps] of [[1024, c], [2048, d]]) {
+    const ratio = slope(n, maps) / slope(512, b);
+    assert.ok(ratio > 0.85 && ratio < 1.15, `slope ratio ${n} to 512: ${ratio}`);
+  }
   const rough = a.roughnessMap.source.data,
     at = (v) => rough[(Math.floor(v * 256) * 256 + 64) * 4];
   assert.ok(at(0.135) < at(0.6), 'the wet margin is smoother than the face');

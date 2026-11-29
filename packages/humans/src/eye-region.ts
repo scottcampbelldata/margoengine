@@ -897,6 +897,30 @@ export function eyeRegionSkinMaps(options: EyeRegionSkinMapOptions = {}): EyeReg
       thick[o + 3] = 255;
     }
   }
+  // The relief holds pores and grain finer than a 512 map's texels; its strength (2.25 at 512) was judged on how a 512
+  // map draws them. A finer map first averages the height over a 512 texel's footprint (a box n/512 texels wide, its
+  // end texels at half weight so it stays centred, run twice: a tent, which leaks less fine detail than one box), so every resolution draws the same relief, only cleaner: at 1024
+  // unfiltered, the pores came out about 45 percent steeper and the skin read as plaster.
+  if (n > 512) {
+    const k = n / 512,
+      half = k / 2,
+      blurred = new Float32Array(n * n),
+      weight = (d: number) => (Math.abs(d) === half ? 0.5 : 1) / k;
+    for (let pass = 0; pass < 2; pass++) {
+      for (let row = 0; row < n; row++)
+        for (let column = 0; column < n; column++) {
+          let s = 0;
+          for (let d = -half; d <= half; d++) s += height[row * n + ((column + d + n) % n)] * weight(d);
+          blurred[row * n + column] = s;
+        }
+      for (let row = 0; row < n; row++)
+        for (let column = 0; column < n; column++) {
+          let s = 0;
+          for (let d = -half; d <= half; d++) s += blurred[Math.min(n - 1, Math.max(0, row + d)) * n + column] * weight(d);
+          height[row * n + column] = s;
+        }
+    }
+  }
   // Normals from the relief, wrapping round the fissure, clamped at the sheet's inner and outer edges.
   // Slopes are differences over two texels, so a finer map takes a larger factor for the same relief: 2.25 at 512.
   const normals = new Uint8Array(n * n * 4),
