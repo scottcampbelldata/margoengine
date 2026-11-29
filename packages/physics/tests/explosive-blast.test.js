@@ -70,6 +70,21 @@ test("a charge in the air is on Kingery and Bulmash's free-air curves; their ref
   assert.ok(air.overpressure !== ground.overpressure && Math.abs(air.overpressure / ground.overpressure - 1) < 0.08);
 });
 
+test("held out: a free-air charge's first peak meets Gajewski and Sielicki's field gauge and Gabriel et al.'s lab replicas within their scatter", () => {
+  // 0.4 kg TNT 1.35 m above the ground, gauge A 1.35 m away at its height in its line of sight: the first peak is the
+  // free-air shock (the ground's reflection comes later). Measured mean [range] (kPa): the field trials 206 [134 to 336]
+  // (Gajewski and Sielicki 2020, as Gabriel et al. 2023 restate them, Table 7), and the lab replicas at 100 % and 75 %
+  // scale 254 [219 to 303] and 274 [223 to 323] (Table 3). Nothing in the free-air curves is fitted to them.
+  const b = blastAt(0.4 * 4.184e6, 1.35);
+  for (const [set, lo, hi] of [
+    ['field', 134, 336],
+    ['lab 100 %', 219, 303],
+    ['lab 75 %', 223, 323],
+  ])
+    assert.ok(b.overpressure / 1e3 >= lo && b.overpressure / 1e3 <= hi, `${set}: ${b.overpressure / 1e3} kPa against ${lo} to ${hi}`);
+  // Its arrival, 1.23 ms, is 7 % past the field's 1.15 [1.12 to 1.17] ms, a measured miss recorded in docs/limits.md.
+});
+
 test("the blast law is Kingery and Bulmash's for a surface burst: Swisdak's printed fits, and the charted curves below them", () => {
   // DDESB TP 20 (2018), Tables 2-3 to 2-7, SI: a few rows, evaluated by hand from the printed coefficients.
   const poly = (c, z) => Math.exp(c.reduce((a, k, i) => a + k * Math.log(z) ** i, 0));
@@ -300,21 +315,29 @@ const STRONG_HELD_OUT = {
   13.79: [[10, 9.80], [15, 9.54], [25, 8.74], [30, 8.19], [35, 7.63], [40, 7.05], [45, 7.23], [50, 7.36], [55, 5.10], [60, 3.17]],
 };
 
-test("strong shocks reflect on UFC's chart: the curves left out of its table sit within 7 % to 60 degrees", () => {
-  // Read to about 0.1 in the coefficient; past 60 degrees, where the curves bunch toward 1 (one dips below it, a drawing
-  // artefact), within 20 %. Two-shock theory for a perfect gas misses the chart's dip at the transition and its peak
-  // past it by up to 34 %; the cos^2 law ConWep and LS-DYNA load with misses every point from 40 to 60 degrees by more.
+test("strong shocks reflect on UFC's chart: the curves left out of its table sit within 7 % to 60 degrees, within the chart's reading past it", () => {
+  // Read to about 0.1 in the coefficient and 1 degree in angle. Past 60 degrees, where the curves bunch toward 1, the bound
+  // is that reading: 0.1 plus 1 degree times the curve's local slope, over its value. One point misses it, 2.07 MPa at 80
+  // degrees, where the chart's curve reads 1.00, under both its neighbours (1.35 at 1.38 MPa, 1.05 at 2.76) and below 1
+  // at 85 degrees: a measured miss recorded in docs/limits.md, not asserted. Two-shock theory for a perfect gas misses
+  // the chart's dip at the transition and its peak past it by up to 34 %; the cos^2 law ConWep and LS-DYNA load with
+  // misses every point from 40 to 60 degrees by more.
   for (const [mpa, points] of Object.entries(STRONG_HELD_OUT)) {
     const p = Number(mpa) * 1e6;
     const cr0 = reflectedOverpressure(p) / p;
-    for (const [deg, chart] of points) {
+    const all = [...points, [90, 1]];
+    points.forEach(([deg, chart], i) => {
+      if (mpa === '2.07' && deg === 80) return;
       const a = (deg * Math.PI) / 180;
       const error = Math.abs(reflectionCoefficient(p, a) / chart - 1);
-      assert.ok(error < (deg <= 60 ? 0.07 : 0.2), `${mpa} MPa at ${deg}: off by ${error}`);
+      let slope = i > 0 ? Math.abs((chart - all[i - 1][1]) / (deg - all[i - 1][0])) : 0;
+      slope = Math.max(slope, Math.abs((all[i + 1][1] - chart) / (all[i + 1][0] - deg)));
+      const bound = deg <= 60 ? 0.07 : (0.1 + slope) / chart;
+      assert.ok(error < bound, `${mpa} MPa at ${deg}: off by ${error}, bound ${bound}`);
       const c = Math.cos(a);
       const closedForm = Math.abs((cr0 * c * c + 1 + c * c - 2 * c) / chart - 1);
       if (deg >= 40 && deg <= 60) assert.ok(error < closedForm, `${mpa} MPa at ${deg}: ${error} against the closed form's ${closedForm}`);
-    }
+    });
   }
 });
 

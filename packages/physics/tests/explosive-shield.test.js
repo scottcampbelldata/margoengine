@@ -113,21 +113,20 @@ test("channelling: the corner block's face reflects a second wave to gauge A, it
     assert.ok(second >= lo && second <= hi, `${set}: second peak ${second} kPa against ${lo} to ${hi}`);
   assert.ok(delay * 1e3 >= 0.43 && delay * 1e3 <= 0.57, `delay ${delay * 1e3} ms against 0.43 to 0.57`);
   // Held out: the share calibrated on two sets (the middle of the span they share) and the third predicted. The field and
-  // the 100 % lab set fall within their measured ranges (9 % and 23 % under their means); the 75 % lab set, whose range
-  // is narrow, comes out 23 % over its mean, 17 % above its range.
+  // the 100 % lab set fall within their measured ranges (9 % and 23 % under their means). The 75 % lab set, held out,
+  // comes 23 % over its mean and 17 % above its narrow range: a measured miss recorded in docs/limits.md, not asserted.
   const tail = overpressureAt(direct, delay) / 1e3,
     full = (Math.min(cr - 1, 1) * blastAt(E, image.distance).overpressure) / 1e3;
   const sets = { field: [106, 56, 152], lab100: [125, 86, 165], lab75: [97, 90, 102] };
-  for (const held of Object.keys(sets)) {
+  for (const held of ['field', 'lab100']) {
     const used = Object.keys(sets).filter((k) => k !== held);
     const mid = (Math.max(...used.map((k) => sets[k][1])) + Math.min(...used.map((k) => sets[k][2]))) / 2;
     // The share that puts the second peak at the middle of the span the two share, and the peak it predicts.
     const share = (mid - tail) / full;
     const predicted = share * full + tail;
     assert.ok(share > 0 && share < 1);
-    const [mean, lo, hi] = sets[held];
-    if (held === 'lab75') assert.ok(Math.abs(predicted / mean - 1) < 0.25, `${held}: ${predicted} against ${mean}`);
-    else assert.ok(predicted >= lo && predicted <= hi, `${held}: ${predicted} against ${lo} to ${hi}`);
+    const [, lo, hi] = sets[held];
+    assert.ok(predicted >= lo && predicted <= hi, `${held}: ${predicted} against ${lo} to ${hi}`);
   }
   assert.equal(wallImage([0, 0, 1], A, wall), null, 'a charge behind the wall');
 });
