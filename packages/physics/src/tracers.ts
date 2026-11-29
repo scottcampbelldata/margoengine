@@ -66,6 +66,7 @@ import {
   type EvaporationRates,
   evaporatedFraction,
   evaporationRates,
+  type TracerFingasOilEvaporation,
   type TracerOilEvaporation,
 } from './tracer-evaporation.js';
 import { type FayCoefficients, fayAreaTime, fayCoefficients, fayRadius, fedOilRadius } from './tracer-fay.js';
@@ -121,7 +122,7 @@ export {
 } from './tracer-random-kernel.js';
 export type { TracerDiffusionKnot, TracerHorizontalDispersion } from './tracer-diffusion.js';
 export type { TracerBedWash } from './tracer-bed-wash.js';
-export type { TracerOilEvaporation } from './tracer-evaporation.js';
+export type { TracerFingasOilEvaporation, TracerOilEvaporation } from './tracer-evaporation.js';
 export type { TracerOilEmulsion, TracerOilEmulsification } from './tracer-emulsion.js';
 export type { TracerOilDissolution, TracerOilSolute, TracerOilSoluteMass } from './tracer-dissolution.js';
 export type { TracerFlocConditions, TracerFlocEnvironment, TracerFreshwaterFlocSettling } from './tracer-floc.js';
@@ -239,6 +240,8 @@ export interface TracerOilSpill {
   parcels?: number;
   /** Stiver–Mackay vapour loss from the expanding slick (default no evaporation). */
   evaporation?: TracerOilEvaporation;
+  /** Vapour loss by Fingas's time-temperature relation. Use in place of `evaporation`. */
+  fingasEvaporation?: TracerFingasOilEvaporation;
   /** Wind-dependent water uptake in the floating oil (default none). */
   emulsification?: TracerOilEmulsification;
   /** Dissolution and optional first-order biodegradation in a well-mixed water volume (default none). */
@@ -841,7 +844,10 @@ export class TracerSolver implements Solver<TracerParams> {
         throw tracerError('unsupported', 'Invalid oil yield stress; pass a finite, nonnegative shear yield stress in Pa.');
       if (!(releaseDuration >= 0 && Number.isFinite(releaseDuration)))
         throw tracerError('unsupported', 'Invalid oil release duration; pass a finite, nonnegative duration in seconds.');
-      const weathering = spill.evaporation || spill.dispersion || spill.emulsification || spill.dissolution;
+      if (spill.evaporation && spill.fingasEvaporation)
+        throw tracerError('unsupported', 'Two oil evaporation models were supplied. Use evaporation or fingasEvaporation.');
+      const evaporation = spill.evaporation ?? spill.fingasEvaporation;
+      const weathering = evaporation || spill.dispersion || spill.emulsification || spill.dissolution;
       if (releaseDuration > 0 && (spreadingCoefficient || weathering))
         throw tracerError(
           'unsupported',
@@ -852,7 +858,7 @@ export class TracerSolver implements Solver<TracerParams> {
           'unsupported',
           'Waxy oil uses a gravity-spreading law; use zero spreading coefficient and omit oil weathering.',
         );
-      if (spill.dissolution && (spill.evaporation || spill.dispersion))
+      if (spill.dissolution && (evaporation || spill.dispersion))
         throw tracerError(
           'unsupported',
           'Bulk evaporation and droplet dispersion do not track dissolved constituents; omit evaporation and dispersion when using dissolution.',
@@ -886,7 +892,7 @@ export class TracerSolver implements Solver<TracerParams> {
           yieldStress > 0 && releaseDuration > 0
             ? fedWaxFilm(volume, material.density, reducedGravity, yieldStress, waterDensity, viscosity)
             : undefined,
-        evaporation: spill.evaporation && evaporationRates(spill.evaporation, volume),
+        evaporation: evaporation && evaporationRates(evaporation, volume),
         emulsification: spill.emulsification && emulsionParameters(spill.emulsification, volume, waterDensity),
         dissolution,
         drops,

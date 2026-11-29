@@ -99,6 +99,12 @@ export interface TracerDiffusionKnot {
     diffusivity: number;
 }
 
+export interface TracerFingasOilEvaporation {
+    model: 'fingas-log' | 'fingas-sqrt';
+    temperature: number;
+    distilledMassFractionAt180C: number;
+}
+
 export interface TracerFlocConditions {
     concentration: number;
     shearRate: number;
@@ -198,6 +204,7 @@ export interface TracerOilSpill {
     material?: TracerMaterial;
     parcels?: number;
     evaporation?: TracerOilEvaporation;
+    fingasEvaporation?: TracerFingasOilEvaporation;
     emulsification?: TracerOilEmulsification;
     dissolution?: TracerOilDissolution;
     dispersion?: TracerOilDispersion;

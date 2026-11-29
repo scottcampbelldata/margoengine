@@ -15135,6 +15135,25 @@ exposure units for plot reading, and half a tick through Eq. 13. The peak discre
 This covers fixed exposure, with a constant-density conversion from volume to mass. An independent measurement
 of evaporation from a freely expanding slick remains open.
 
+The optional Fingas curves follow Merv Fingas, [“Modeling evaporation using models that are not
+boundary-layer regulated” (2004)](https://pubmed.ncbi.nlm.nih.gov/15036640/), and his
+[BSEE distillation study, Eqs. 10–11](https://www.bsee.gov/sites/bsee.gov/files/osrr-oil-spill-response-research/120bv.pdf).
+The dry mass fraction at 180 °C supplies the curve coefficient. The fractional law uses
+`0.165 D + 0.00045 (T − 288.15)` for `ln(t/60)`, and `0.0254 D + 0.0001 (T − 288.15)` for `sqrt(t/60)`.
+Here `t` is in seconds and `T` is in kelvin. For the log form, there is no negative vapour loss before one minute.
+Both forms use the existing vapour ledger and subtract only incremental losses when drops also leave a slick.
+
+The [SINTEF offshore data report (2005), Task 7, §5.1 and Tables 5.2, 5.4 and 5.5](https://www.boem.gov/newsroom/2005020)
+gives an untreated 25 m³ Sierra release of Troll crude oil, laboratory distillation, winds and sample-based
+evaporative losses. The two adjacent topping mass measurements convert 13.83 volume percent to approximately
+12.00 dry mass percent distilled at 180 °C. The separate Stiver–Mackay run linearizes the five volatile TBP
+points through 240 °C and uses Mackay et al. (1980), chapter 3, for transfer at the measured mean wind. Both
+use the nominal 15 °C stated in Figure 5.1. Neither model is fitted to an offshore loss measurement. Fingas
+gives 2.21 percentage points RMS weight loss error and the Fay exposure case gives 21.05 points. Figure 5.1
+labels the SINTEF OWM curve as a volume loss, while Table 5.2 lists weight loss. The report gives no repeat
+scatter for those five residue measurements. They are a field comparison with a stated error, without a
+state-of-the-art pass for this run. The setup treats the release as instantaneous.
+
 Water-in-oil emulsification applies the wind-dependent exponential uptake from M. Reed et al.,
 [“Revision of the OCS Oil-Weathering Model, Phases II and III,” MMS 2005-020, Eqs. 21–23 and 28](https://www.boem.gov/sites/default/files/boem-newsroom/Library/Publications/2005/2005_020.pdf).
 Each step samples the horizontal wind at ten metres above the slick. It normalizes `(1 + U)²` by 121 and

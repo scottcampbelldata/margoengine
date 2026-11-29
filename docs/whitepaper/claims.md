@@ -388,6 +388,10 @@ first: each names its scope, its evidence file and how to reproduce it.
   Three held-out radii average 0.757 m with a 0.0416 m sample standard deviation. The published model with its
   approximate disk integral gives 0.796 m. The fractured 30% run gives a 2.76-fold underprediction and falls outside
   the coherent film regime. [Brönner et al., Tables 1–2 and Eq. 6](https://doi.org/10.1016/j.marpolbul.2018.02.021).
+  Optional Fingas evaporation balances the mass ledger and replays both curve families exactly. At the untreated
+  offshore Troll Sierra test the log curve gives 2.21 percentage points RMS error on five residue samples versus
+  21.05 for the Stiver–Mackay calculation driven by Fay area. The comparison has no field replicate scatter.
+  [Fingas (2004)](https://pubmed.ncbi.nlm.nih.gov/15036640/) · [Field samples and separate laboratory inputs](https://www.boem.gov/newsroom/2005020).
   Reproduce with `node --test packages/physics/tests/coupling/tracers.test.js` after building Physics.
 
 - Static buoyancy and righting (SEA-12, 2026-11-26). A heeled box or closed triangle mesh reproduces the exact

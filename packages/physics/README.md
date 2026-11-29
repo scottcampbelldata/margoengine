@@ -5566,6 +5566,27 @@ world.advance(600);
 console.log(oil.evaporatedMass > 0); // true
 ```
 
+For oil with a measured dry mass fraction distilled by 180 °C, supply `fingasEvaporation` in place of
+`evaporation`. Select `fingas-log` or `fingas-sqrt` to match the oil's measured temperature and time curve.
+The temperature is in kelvin. The logarithmic curve starts at one minute. Vapour uses the same dry oil ledger.
+
+```ts
+import { TracerSolver } from 'margoengine/physics/tracers';
+import { PhysicsWorld } from 'margoengine/physics/world';
+
+const slick = new TracerSolver();
+const world = new PhysicsWorld({ rate: { num: 1, den: 1 } }).add(slick, {
+  oilSpills: [{
+    mass: 1,
+    position: [0, 0],
+    spreadingCoefficient: 0,
+    fingasEvaporation: { model: 'fingas-log', temperature: 288.15, distilledMassFractionAt180C: 0.12 },
+  }],
+});
+world.advance(180);
+console.log(slick.evaporatedMass); // about 0.0218 kg
+```
+
 Set `emulsification` to let floating oil take up water. Supply the maximum water fraction by volume, the
 field half time at 10 m/s wind in seconds, and the dry oil viscosity in Pa·s. Wind uses the existing sampler
 at 10 m above the slick, with a calm value of 0 m/s when omitted. The optional `minimumOilThickness`

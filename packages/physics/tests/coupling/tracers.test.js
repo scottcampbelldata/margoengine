@@ -708,6 +708,99 @@ test('SEA-15 a delayed oil spill keeps its slots and follows the current alongsi
   assert.ok(Math.abs(centre(2) - (2 - 0.5 * dt)) < 8 * Number.EPSILON);
 });
 
+test('SEA-15 Fingas evaporation preserves water and dry oil balances and replays both curve families', () => {
+  const makeWorld = (model, extra = {}) => {
+    const tracer = new TracerSolver();
+    const world = new PhysicsWorld({ rate: { num: 1, den: 1 } }).add(tracer, {
+      capacity: 2,
+      oilSpills: [{
+        mass: 1,
+        position: [0, 0],
+        spreadingCoefficient: 0,
+        parcels: 2,
+        fingasEvaporation: { model, temperature: 298.15, distilledMassFractionAt180C: 0.2 },
+        ...extra,
+      }],
+    });
+    return { world, tracer };
+  };
+  for (const model of ['fingas-log', 'fingas-sqrt']) {
+    const { world, tracer } = makeWorld(model);
+    world.advance(30);
+    if (model === 'fingas-log') assert.equal(tracer.evaporatedMass, 0);
+    const snapshot = world.takeSnapshot();
+    world.advance(180);
+    const expected =
+      model === 'fingas-log'
+        ? ((0.165 * 20 + 0.045 * 10) * Math.log(3)) / 100
+        : ((0.0254 * 20 + 0.01 * 10) * Math.sqrt(3)) / 100;
+    assert.ok(Math.abs(tracer.evaporatedMass - expected) < 16 * Number.EPSILON);
+    assert.ok(Math.abs(tracer.budget.surface + tracer.evaporatedMass - 1) < 16 * Number.EPSILON);
+    assert.deepEqual([tracer.budget.released, tracer.budget.water, tracer.budget.bed], [1, 0, 0]);
+    const hash = world.hash();
+    world.restoreSnapshot(snapshot.bytes);
+    world.advance(180);
+    assert.equal(world.hash(), hash);
+  }
+  assert.throws(() => makeWorld('fingas'), /Choose fingas-log or fingas-sqrt/);
+  assert.throws(
+    () => makeWorld('fingas-log', { evaporation: { massTransferCoefficient: 0 } }),
+    /Use evaporation or fingasEvaporation/,
+  );
+});
+
+test('SEA-15 Fingas evaporation reduces the held-out Sierra field sample error against Fay exposure', (t) => {
+  // SINTEF, OCS MMS 2005-020 Task 7, §5.1 and Tables 5.2, 5.4 and 5.5.
+  // The weathered, de-watered Sierra slick samples are held out. Distillation and wind are separate inputs.
+  const observations = [[0.4, 0.036], [0.7, 0.041], [0.9, 0.06], [3.1, 0.119], [7.2, 0.125]];
+  const temperature = 288.15; // Fig. 5.1 models both trials at 15 °C.
+  const density = 893;
+  const mass = 25 * density;
+  const material = { density, floats: true, colour: [0.1, 0.1, 0.1] };
+  // Table 5.5 gives 13.83 vol% at 180 °C, between 8 vol%/7 wt% and 15 vol%/13 wt% from lab topping.
+  const distilledMassFractionAt180C = 0.07 + ((0.1383 - 0.08) / (0.15 - 0.08)) * (0.13 - 0.07);
+
+  // Stiver–Mackay comparison. Linearize the separately measured volatile part of the true boiling curve
+  // through the 240 °C cut, using every tabulated point in the first quarter of distilled volume.
+  const cuts = [[0.0143, 65], [0.0304, 90], [0.0957, 150], [0.1383, 180], [0.2449, 240]];
+  const meanCut = cuts.reduce((sum, [fraction]) => sum + fraction, 0) / cuts.length;
+  const meanTemperature = cuts.reduce((sum, [, celsius]) => sum + celsius + 273.15, 0) / cuts.length;
+  const covariance = cuts.reduce((sum, [fraction, c]) => sum + (fraction - meanCut) * (c + 273.15 - meanTemperature), 0);
+  const spread = cuts.reduce((sum, [fraction]) => sum + (fraction - meanCut) ** 2, 0);
+  const distillationSlope = covariance / spread;
+  const initialBoilingPoint = meanTemperature - distillationSlope * meanCut;
+  const windByHalfHour = [5.6, 6.1, 5.6, 5.6, 5.6, 5.2, 4.7, 4.7, 4.2, 3.8, 3.3, 2.3, 1.4, 2.3, 2.3];
+  const meanWind = windByHalfHour.reduce((sum, value) => sum + value, 0) / windByHalfHour.length;
+  // Mackay et al., 1980, chapter 3. Transfer in m/s for its reference 100 m slick and cumene vapour.
+  const massTransferCoefficient = 0.0015 * meanWind ** 0.78;
+  const cases = [
+    { fingasEvaporation: { model: 'fingas-log', temperature, distilledMassFractionAt180C } },
+    { evaporation: { temperature, initialBoilingPoint, distillationSlope, massTransferCoefficient } },
+  ].map((model) => {
+    const tracer = new TracerSolver();
+    const world = new PhysicsWorld({ rate: { num: 1, den: 1 } }).add(tracer, {
+      capacity: 2,
+      horizontalDiffusivity: 0,
+      oilSpills: [{ mass, material, position: [0, 0], spreadingCoefficient: 0, parcels: 2, ...model }],
+    });
+    return { world, tracer };
+  });
+  let fingasSquared = 0;
+  let exposureSquared = 0;
+  for (const [hours, measured] of observations) {
+    const [estimated, fromArea] = cases.map(({ world, tracer }) => {
+      world.advance(Math.round(hours * 3600));
+      return tracer.evaporatedMass / mass;
+    });
+    fingasSquared += (estimated - measured) ** 2;
+    exposureSquared += (fromArea - measured) ** 2;
+    t.diagnostic(`${hours} h: ${[estimated, fromArea, measured].map((value) => (100 * value).toFixed(2)).join(' / ')} wt% (Fingas / exposure / sample).`);
+  }
+  const rms = (squared) => (100 * Math.sqrt(squared / observations.length)).toFixed(2);
+  t.diagnostic(`Sierra field residue RMS: ${rms(fingasSquared)} / ${rms(exposureSquared)} percentage points.`);
+  assert.ok(fingasSquared < exposureSquared);
+});
+
 test('SEA-15 evaporation integrates the spreading area and conserves released, liquid and vapour mass', () => {
   const mass = 0.025;
   const volume = mass / 870;
