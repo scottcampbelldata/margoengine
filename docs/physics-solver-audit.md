@@ -3920,6 +3920,15 @@ This checkpoint covers the live radiant kiln tier. Independent measured radiance
 
 This checkpoint covers closed-tube acoustics. PA-49 and nonlinear compressible flow remain open.
 
+#### FIRE-01 four-point pass
+
+- Point 5 (`272ec603fa`). `packages/physics/tests/coupling/wildfire-history.test.js` checks the inclusive observation boundary, exact unknown-cell behavior, frozen and high-epoch clocks, and a timed overflow refusal that leaves both accepted fields intact. Loading a differently shaped archive with the same cell count refuses the snapshot before writing. `packages/physics/wildfire-history-kernel/src/tests.rs` also checks signed zero, subnormal ages and late invalid timestamps without changes to the accepted bank or receipt.
+- Point 6 (`272ec603fa`). The coupling test checks all 66,563 cells of a signed rectangular grid with 33,281 native SIMD pairs and one tail cell per tick. The age, archive and count regions replay across plain and shared memory, frame cadences, origin shifts and restored state. The current native scan uses one participant.
+- Point 7 (`272ec603fa`). `packages/physics/tests/wildfire-history-film.browser.mjs` draws six selected UTC observations of the 2021 KNP Complex from the live accepted ages. The observed counts grow from 33 to 2,768 cells, with a last raster area of 389.25 km². Each renderer changes 43,022 pixels against the exact matched view without the survey layer. The image remains fixed between reports and full state and each renderer's pixels replay after hold, named restore and rewind with state hash `90d3056f910cc223`.
+- Point 8 (`272ec603fa`). The [archive limits](limits.md#recorded-wildfire-progression-fire-01) document the inferred source polygons, selected survey times, 375 m display sampling, cumulative footprint and schematic topography. The pinned import recreates the fixture byte for byte. No independent measured fire behavior is inferred from the replay.
+
+This checkpoint covers archived progression. Physical spread, fuel and atmosphere coupling, and PA-57 remain open.
+
 
 ### BREAK-01 Breakable objects (`physics/breakable`), scored against the eight points (2026-11-28, Claude laptop)
 

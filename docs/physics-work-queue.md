@@ -557,7 +557,7 @@ Film solvers are split so both sides finish them at once (Scott, 2026-11-26: "ge
 | EARTH-01 | MPM continuum | sparse MLS sand and snow, atomic bed and wake trials, voxel transfer and live snow release | Codex | REOPENED (4/8 at 34f4bb1ff7, points 5–8, [evidence](physics-solver-audit.md#earth-01-four-point-pass)) |
 | EARTH-02 | Depth-averaged granular flow | physics/granular-flow accepted material ledgers, large native runout and two-renderer replay | Codex | REOPENED (4/8 at cce2078537, points 5–8, [evidence](physics-solver-audit.md#earth-02-four-point-pass)) |
 | EARTH-04 | Discrete-element rubble and boulders | physics/rockfall compliant native contacts, spin and live chute replay | Codex | REOPENED (4/8 at 5093e7d445, points 5–8, [evidence](physics-solver-audit.md#earth-04-four-point-pass)) |
-| FIRE-01 | Wildfire spread | partial | Codex | BUILDING (codex/physics-fire-01) |
+| FIRE-01 | Wildfire spread | physics/wildfire-history and live archived KNP progression | Codex | REOPENED (4/8 at 272ec603fa, points 5–8 for archived progression, [evidence](physics-solver-audit.md#fire-01-four-point-pass)) |
 | FIRE-02 | Flame and fireball | physics/flame-emission and a live two-renderer kiln draught | Codex | REOPENED (4/8 at e4bb9dd3fa, points 5–8 for the radiant kiln tier, [evidence](physics-solver-audit.md#fire-02-four-point-pass)) |
 | FIRE-03 | Integral plume and thermal model | partial | Claude | CLAIMED (Fauld film) |
 | BIO-01 | Plant mechanics under wind and water | physics/vegetation and scatter/plant-motion | Codex | REOPENED (4/8 at a638e82e14, points 5–8, [evidence](physics-solver-audit.md#bio-01-four-point-pass)), prior landing a4d123a968 |
