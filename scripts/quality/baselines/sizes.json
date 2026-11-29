@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22285981,
+  "total": 22286158,
   "history": [
     {
       "date": "2026-10-24",
@@ -16404,6 +16404,12 @@
       "commit": "b9f5dde973",
       "reason": "@margoengine/physics/breach 5,832 to 6,618 B gzip budget (measured 5,576 to 6,362): a blast breaks the dam, reading FIRE-05's explosions field (each charge's crater against the crest's distance, the crater, rupture and plastic zones of Glasstone and Dolan, and the cut or the piping they start). It reads the field's rows by their layout, not the explosive entry's code, so the breach loads nothing more.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "HEAD",
+      "reason": "FIRE-05 seismograph share of quarry blasts",
+      "grew": 1
     }
   ],
   "items": {
@@ -17287,7 +17293,7 @@
     "@margoengine/physics/drainage-fog": 8025,
     "@margoengine/physics/earth": 3456,
     "@margoengine/physics/entry": 14608,
-    "@margoengine/physics/explosive": 20865,
+    "@margoengine/physics/explosive": 21042,
     "@margoengine/physics/falling": 8954,
     "@margoengine/physics/flame-emission": 2885,
     "@margoengine/physics/flight": 12898,

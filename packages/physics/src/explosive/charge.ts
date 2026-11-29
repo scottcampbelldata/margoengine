@@ -194,6 +194,59 @@ export const SEISMIC_COUPLING = { competentRock: 0.01, dryAlluvium: 5e-4 } as co
 export const MECHANICAL_SHARE = 0.17;
 
 /**
+ * The factor from the radiated seismic energy to what surface seismographs near a blast give as its seismic energy, by
+ * J. A. Sanchidrian, P. Segarra and L. M. Lopez's measure ("Energy components in rock blasting", Int. J. Rock Mech. Min.
+ * Sci. 44, 2007, eq 23: 4 pi r^2 rho (c_L int v1^2 + c_T int (v2^2 + v3^2)) from the surface velocity): 2 for the whole
+ * sphere counted where the waves fill a half-space, times 4 for the free surface doubling the velocity the waves bring.
+ */
+export const SEISMOGRAPH_FACTOR = 8;
+
+/**
+ * The share of a contained charge's radiated seismic energy a production blasthole radiates behind a quarry bench, beyond
+ * what its rock's throw and breakage take: fitted on Sanchidrian et al.'s eight El Alto production blasts (28
+ * seismographs; limestone, 142 mm holes) and held on their two Eibenstein blasts (8 seismographs; amphibolite, 92 mm
+ * holes). The burden in front takes the waves sent its way, and the bench's rock is broken by earlier blasts.
+ */
+export const BENCH_SEISMIC_FACTOR = 0.279;
+
+/** The blast a seismograph share is wanted for: its rock's coupling and what its throw and breakage took. */
+export interface SeismographBlast {
+  /** The radiated share of a contained charge in the rock (default `SEISMIC_COUPLING.competentRock`). */
+  readonly coupling?: number;
+  /** The kinetic energy of the thrown rock over the explosive's energy (default 0). */
+  readonly kinetic?: number;
+  /** The fragmentation (new surface) energy over the explosive's energy (default 0). */
+  readonly fragmentation?: number;
+  /** A production hole with a free face and burden, not a hole confined in solid rock (default false). */
+  readonly bench?: boolean;
+  /** The mechanical share (default {@link MECHANICAL_SHARE}). */
+  readonly mechanicalShare?: number;
+}
+
+/**
+ * The seismic energy, over the explosive's energy, that surface seismographs near a blast measure by Sanchidrian et al.'s
+ * measure: {@link SEISMOGRAPH_FACTOR} times the radiated share, times {@link BENCH_SEISMIC_FACTOR} for a bench hole, times
+ * exp(-(kinetic + fragmentation) / M), the share of the mechanical work M the rock's throw and breakage leave to the
+ * waves (the venting law of {@link energyBudget}). Their confined shot measured 8.6 % against 8.0 % here.
+ */
+export function seismographShare(blast: SeismographBlast = {}): number {
+  const coupling = blast.coupling ?? SEISMIC_COUPLING.competentRock;
+  const m = blast.mechanicalShare ?? MECHANICAL_SHARE;
+  const kinetic = blast.kinetic ?? 0,
+    fragmentation = blast.fragmentation ?? 0;
+  for (const [what, v] of [
+    ['Seismic coupling', coupling],
+    ['Kinetic share', kinetic],
+    ['Fragmentation share', fragmentation],
+  ] as const)
+    if (!(Number.isFinite(v) && v >= 0 && v <= 1))
+      throw invalidExplosive(`${what} must be from 0 to 1; got ${v}. Pass a share of the explosive's energy.`);
+  if (!(Number.isFinite(m) && m > 0 && m <= 1))
+    throw invalidExplosive(`Mechanical share must be above 0 and up to 1; got ${m}. Pass a share such as 0.17.`);
+  return SEISMOGRAPH_FACTOR * coupling * (blast.bench ? BENCH_SEISMIC_FACTOR : 1) * exp(-(kinetic + fragmentation) / m);
+}
+
+/**
  * Sonder, Graettinger and Valentine's (2015) single-blast crater law: the scaled crater radius (m J^-1/3) against scaled
  * depth, a parabola up to the optimal depth and a decaying root beyond it (Sonder et al. 2022, eq 11).
  */

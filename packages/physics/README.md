@@ -9712,8 +9712,10 @@ reads) and `ground`, and splits the ground's share three ways:
   includes the shock, and the rest of it is in the crater work and heat. Sonder et al.'s records fall linearly with the
   airborne energy to zero at M E, and this follows them to first order. Their 10 to 17 % "seismic" share is this
   mechanical work, not radiated energy: read with the physical factor of their dry fill, the same records hold 0.01 to
-  0.07 % radiated, inside Rodean's band. Quarry blasts' seismograph energies (1 to 3 %, 9 % confined; Sanchidrian et
-  al. 2007) lie between the radiated share and the mechanical work, as near-field measures do.
+  0.07 % radiated, inside Rodean's band. `seismographShare({coupling, kinetic, fragmentation, bench})` is what surface
+  seismographs near a quarry blast report (Sanchidrian et al. 2007's measure): 8 times the radiated share
+  (`SEISMOGRAPH_FACTOR`), times `BENCH_SEISMIC_FACTOR` for a production hole, times exp(-(kinetic + fragmentation) / M).
+  It predicts their confined shot (8.0 % against 8.6 %), and the bench factor fitted on one quarry holds the other.
 - `craterWork`: the least work that empties the crater, which is lifting the bowl and throwing it past the rim. The crater
   is a paraboloid of `craterRadius` (a survey's or the cratering solver's) and `depthRatio` (default 0.24, Fauld's) in
   host of `density` (default 1800 kg/m^3). Without a radius, Sonder et al.'s crater law `scaledCraterRadius` gives one;
@@ -9721,7 +9723,7 @@ reads) and `ground`, and splits the ground's share three ways:
 - `heat`: the rest, which is the cavity's hot gas, crushing and friction.
 
 ```ts
-import { energyBudget, MECHANICAL_SHARE, SEISMIC_COUPLING } from '@margoengine/physics/explosive';
+import { energyBudget, MECHANICAL_SHARE, SEISMIC_COUPLING, seismographShare } from '@margoengine/physics/explosive';
 
 // Fauld: the bomb store about 35 m down in gypsum and mudstone (Waltham 2001).
 const split = energyBudget(1.013e13, 35, { density: 2300 });
@@ -9729,6 +9731,8 @@ console.log(split.air, split.groundShock, split.craterWork, split.heat);
 // A contained charge in granite radiates 1 % and works the ground near it with 17 %.
 const deep = energyBudget(1e9, 40, { seismicCoupling: SEISMIC_COUPLING.competentRock });
 console.log(deep.groundShock / deep.energy, deep.groundWork / deep.energy, MECHANICAL_SHARE);
+// What surface seismographs would report for it, and for a quarry bench hole whose rock took 5 % in throw.
+console.log(seismographShare(), seismographShare({ bench: true, kinetic: 0.05 }));
 ```
 
 ```ts

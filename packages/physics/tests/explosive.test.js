@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   airborneFraction,
+  BENCH_SEISMIC_FACTOR,
   chargeEnergy,
   energyBudget,
   EXPLOSIVES,
@@ -16,6 +17,7 @@ import {
   scaledDepth,
   MECHANICAL_SHARE,
   SEISMIC_COUPLING,
+  seismographShare,
   TNT_JOULES_PER_KG,
   tntEquivalent,
 } from '../dist/explosive.js';
@@ -266,15 +268,64 @@ test("each against the other's data: Rodean's alluvium share fits Sonder's recor
   }
 });
 
-test('civil quarry blasts with seismograph records lie between the radiated share and the mechanical work, as their definition places them', () => {
-  // Sanchidrian, Segarra and Lopez, "Energy components in rock blasting", Int. J. Rock Mech. Min. Sci. 44 (2007) 130-147:
-  // ten production blasts in two quarries put 1 to 3 % of the explosive's energy into seismic energy measured on
-  // seismographs near the blast, a confined shot about 9 %; seismic, kinetic and fragmentation energy together reach 26 %.
-  // Not used to set anything here. Their seismic energy is the ground motion's energy flux within tens of metres, part of
-  // which is dissipated before the far field, so it lies above the radiated share and inside the mechanical work.
-  const rock = energyBudget(1e9, 0.02 * Math.cbrt(1e9), { seismicCoupling: SEISMIC_COUPLING.competentRock });
-  const radiated = rock.groundShock / rock.energy,
-    work = rock.groundWork / rock.energy;
-  for (const measured of [0.01, 0.03, 0.09]) assert.ok(radiated <= measured && measured <= work, `${measured}`);
-  assert.ok(work < 0.26, 'within the measured total of the mechanical terms');
+// Sanchidrian, Segarra and Lopez, "Energy components in rock blasting", Int. J. Rock Mech. Min. Sci. 44 (2007) 130-147:
+// each blast's kinetic and fragmentation energies over the heat of explosion (Tables 9 and 5, %) and the seismic energy
+// each surface seismograph gave by their eq 23 (Table 6, % of the heat of explosion, top and floor units).
+const QUARRY = {
+  '15/02': [4.9, 3.1, [1.6, 0.4]],
+  '29/02': [10.3, 3.2, [2.2, 1.5, 1.4, 1.0]],
+  '37/02': [4.0, 3.5, [1.5, 1.4, 0.7, 0.3]],
+  '43/03': [5.4, 3.6, [0.6, 3.5, 3.0, 3.6]],
+  '45/03': [3.3, 3.6, [2.0, 3.1, 1.4, 1.0]],
+  '50/03': [6.1, 1.9, [4.1, 0.3, 0.5]],
+  '54/03': [3.7, 6.0, [6.1, 0.5, 0.4, 0.7]],
+  '58/03': [10.2, 3.1, [2.7, 1.2, 2.0]],
+  '420-11': [20.7, 4.6, [1.2, 0.3, 0.5, 0.3]],
+  '440-04': [3.7, 5.3, [0.6, 1.9, 1.4, 0.6]],
+};
+// Their confined shot CB2 (a single 16.5 m hole far from the bench): three seismographs at 51.8 m.
+const CONFINED = [9.8, 6.7, 9.4];
+// Their stated relative standard error of each seismic energy (section 3.5): 0.48.
+const SEISMIC_ERROR = 0.48;
+
+test("quarry seismographs: the confined shot from Rodean's share, and bench holes fitted on one quarry and held on the other", () => {
+  const lnMean = (a) => a.reduce((s, x) => s + Math.log(x), 0) / a.length;
+  // The confined shot, predicted with nothing fitted: their measure counts a whole sphere for a half-space and the surface
+  // doubles the velocity, 8 times Rodean's 1 % in competent rock.
+  const confined = seismographShare({ coupling: SEISMIC_COUPLING.competentRock }) * 100;
+  const miss = lnMean(CONFINED) - Math.log(confined);
+  assert.ok(Math.abs(miss) < (2 * SEISMIC_ERROR) / Math.sqrt(CONFINED.length), `confined ${confined} %, miss ${miss}`);
+  // The bench holes: what their throw and breakage took leaves exp(-(K + F) / M) to the waves, and a bench hole radiates
+  // BENCH_SEISMIC_FACTOR of a confined one's. That factor is the El Alto blasts' geometric mean.
+  const misses = (site) =>
+    Object.entries(QUARRY)
+      .filter(([id]) => site(id))
+      .flatMap(([, [k, f, measured]]) => {
+        const free = seismographShare({ kinetic: k / 100, fragmentation: f / 100 }) * 100;
+        return measured.map((x) => Math.log(x / free));
+      });
+  const elAlto = misses((id) => id.includes('/')),
+    eibenstein = misses((id) => !id.includes('/'));
+  const fitted = Math.exp(elAlto.reduce((a, b) => a + b, 0) / elAlto.length);
+  assert.ok(Math.abs(fitted - BENCH_SEISMIC_FACTOR) < 5e-4, `fitted bench factor ${fitted}`);
+  // Held out: Eibenstein's amphibolite, smaller holes and other explosives, within two standard errors of its eight
+  // seismographs, the spread being El Alto's.
+  const spread = Math.sqrt(elAlto.reduce((a, x) => a + (x - Math.log(fitted)) ** 2, 0) / (elAlto.length - 1));
+  const held = eibenstein.reduce((a, b) => a + b, 0) / eibenstein.length - Math.log(fitted);
+  assert.ok(Math.abs(held) < (2 * spread) / Math.sqrt(eibenstein.length), `Eibenstein miss ${held}, spread ${spread}`);
+  // Without the throw and breakage the held-out quarry is missed: the term carries.
+  const bare = (site) =>
+    Object.entries(QUARRY)
+      .filter(([id]) => site(id))
+      .flatMap(([, [, , measured]]) => measured.map((x) => Math.log(x / (seismographShare() * 100))));
+  const bareFit = bare((id) => id.includes('/')),
+    bareHeld = bare((id) => !id.includes('/'));
+  const bareMean = bareFit.reduce((a, b) => a + b, 0) / bareFit.length;
+  const bareSpread = Math.sqrt(bareFit.reduce((a, x) => a + (x - bareMean) ** 2, 0) / (bareFit.length - 1));
+  assert.ok(
+    Math.abs(bareHeld.reduce((a, b) => a + b, 0) / bareHeld.length - bareMean) >
+      (2 * bareSpread) / Math.sqrt(bareHeld.length),
+  );
+  assert.ok(seismographShare({ bench: true }) < seismographShare());
+  assert.throws(() => seismographShare({ kinetic: 2 }), coded);
 });

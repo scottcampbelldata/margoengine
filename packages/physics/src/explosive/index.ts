@@ -3,6 +3,7 @@
 export {
   AIR_DEPTH_SCALE,
   airborneFraction,
+  BENCH_SEISMIC_FACTOR,
   AXIAL_FRAGMENT_SPREAD,
   axialFragmentLength,
   type CraterLaw,
@@ -24,6 +25,9 @@ export {
   meanFragmentLength,
   metalSpeed,
   SEISMIC_COUPLING,
+  SEISMOGRAPH_FACTOR,
+  type SeismographBlast,
+  seismographShare,
   SONDER_CRATER_LAW,
   ROCK_THROW,
   ROCK_UNIFORMITY,
