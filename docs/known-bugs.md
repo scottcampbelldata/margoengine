@@ -18674,10 +18674,18 @@ Fixed 2026-11-11 (bug sweep L3b, KB1843): the gathers are now scatter as gather 
 
 ## README examples
 
-### README examples still need matching inputs and repairs
+### Fixed 2026-11-29: README examples still need matching inputs and repairs (KB1867b, README runner)
 
-**Status:** open. The one listed example, the ragdoll's get-up, is owned by people (it needs get-up clips on a
-humanoid rig); the runner has nothing of its own left on the list.
+**Status:** fixed 2026-11-29. The last listed example, the ragdoll's get-up, runs: the runner's original test
+figure (`scripts/support/readme-humanoid.mjs`) is also served as `hero.glb`, Godot-named, with hand-keyed
+`GetUpFromBack` and `GetUpFromFront` clips (sit up and draw the feet in; push up to the knees; crouch; stand).
+`scripts/support/readme-run-known.json` is empty. The runner only loads the page, so the get-up the example
+starts after 2 s is checked by `packages/ragdoll/tests/getup-readme-hero.test.js`: thrown backward the figure
+lies face up and fits `GetUpFromBack` within 0.42 rad (2.72 rad for the other clip), thrown forward it fits
+`GetUpFromFront` within 0.15 rad, and either way it ends in Idle with the hips 0.95 m up. Before the fix the
+example failed with "Unknown animator clip GetUpFromBack". The two XR examples stay skipped for hardware
+(`scripts/support/readme-run-skip.json`: an AR headset or phone with hit testing, a body-tracking headset).
+The history below is kept as it was.
 
 - **What:** `npm run check:readme-run`, a step of `check:merge` since 2026-11-07, ran 641 of 767 examples that day (RTX A6000,
   Chromium). The other 126 went into `scripts/support/readme-run-known.json`; 101 are left there, each with its error. The voxel-pathtracer introduction now builds a complete generated model instead of fetching an absent raw array; its package regression executes the actual scene setup and the browser runner checks capture. A new failure fails the step, and

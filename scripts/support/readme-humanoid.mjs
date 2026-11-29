@@ -157,10 +157,10 @@ function box(a, b, r) {
 
 /**
  * The character as GLB bytes.
- * @param {{naming?: 'mixamo' | 'godot', shapes?: readonly string[]}} options `shapes`: the face's morph target names
- *   (default the 52 ARKit names).
+ * @param {{naming?: 'mixamo' | 'godot', shapes?: readonly string[], getUp?: boolean}} options `shapes`: the face's morph
+ *   target names (default the 52 ARKit names); `getUp` adds GetUpFromBack and GetUpFromFront clips (default false).
  */
-export function humanoidGLB({ naming = 'mixamo', shapes = ARKIT_SHAPES } = {}) {
+export function humanoidGLB({ naming = 'mixamo', shapes = ARKIT_SHAPES, getUp = false } = {}) {
   const bones = [
     ...(naming === 'godot' ? [['Root', null, [0, 0, 0]]] : []),
     ...BODY.map(([bone, parent, at]) => [
@@ -340,6 +340,84 @@ export function humanoidGLB({ naming = 'mixamo', shapes = ARKIT_SHAPES } = {}) {
       ['rightUpperArm', 0, 0.3],
     ]),
   ];
+  // Get-up clips, keyed by hand: the hips' height and the joints' bends about x at each key. Lying face up the body is
+  // turned -90 degrees about x (head to -z, face to +y), face down +90 degrees; the hips rest 0.12 m above the ground.
+  // From the back: sit up with the legs out, draw the feet in to a crouch, stand. From the front: push up to the
+  // knees, step to a crouch, stand. Spine leans forward (+x) while the weight comes over the feet.
+  const keyed = (clipName, times, hips, bends) => {
+    const input = push(new Float32Array(times), 'SCALAR', FLOAT, {
+        minmax: true,
+      }),
+      samplers = [],
+      channels = [];
+    const track = (node, path, values, type) => {
+      samplers.push({
+        input,
+        output: push(new Float32Array(values.flat()), type, FLOAT),
+        interpolation: 'LINEAR',
+      });
+      channels.push({ sampler: samplers.length - 1, target: { node, path } });
+    };
+    const top = index.get(name('hips'));
+    track(
+      top,
+      'translation',
+      hips.map(([height, forward]) => [0, height, forward]),
+      'VEC3',
+    );
+    track(
+      top,
+      'rotation',
+      hips.map(([, , angle]) => quat(0, angle)),
+      'VEC4',
+    );
+    for (const [bone, angles] of Object.entries(bends))
+      for (const side of bone.startsWith('*') ? ['left', 'right'] : [''])
+        track(
+          index.get(name(side ? side + bone.slice(1) : bone)),
+          'rotation',
+          angles.map((angle) => quat(0, angle)),
+          'VEC4',
+        );
+    return { name: clipName, samplers, channels };
+  };
+  const deg = Math.PI / 180;
+  const getUpClips = [
+    // [hips height, hips forward, hips turn], then each joint's bend, at 0, 0.6, 1.2 and 1.8 s.
+    keyed(
+      'GetUpFromBack',
+      [0, 0.6, 1.2, 1.8],
+      [
+        [0.12, 0, -90 * deg],
+        [0.14, 0, -20 * deg],
+        [0.5, 0.05, 25 * deg],
+        [0.95, 0, 0],
+      ],
+      {
+        spine: [0, 25 * deg, 20 * deg, 0],
+        '*UpperLeg': [0, -70 * deg, -110 * deg, 0],
+        '*LowerLeg': [0, 0, 120 * deg, 0],
+        '*UpperArm': [0, 0, -40 * deg, 0],
+      },
+    ),
+    keyed(
+      'GetUpFromFront',
+      [0, 0.6, 1.2, 1.8],
+      [
+        [0.12, 0, 90 * deg],
+        [0.5, -0.1, 40 * deg],
+        [0.5, 0.05, 25 * deg],
+        [0.95, 0, 0],
+      ],
+      {
+        spine: [0, 10 * deg, 20 * deg, 0],
+        '*UpperLeg': [0, -40 * deg, -110 * deg, 0],
+        '*LowerLeg': [0, 90 * deg, 120 * deg, 0],
+        '*UpperArm': [0, -60 * deg, -40 * deg, 0],
+      },
+    ),
+  ];
+  if (getUp) animations.push(...getUpClips);
   const bin = new Uint8Array((length + 3) & ~3);
   for (const [offset, bytes] of chunks) bin.set(bytes, offset);
   const json = {
@@ -379,7 +457,8 @@ function glb(json, bin) {
 
 /**
  * Writes the README runner's rig samples into `folder` and returns them as [file name, path] pairs: the Mixamo-named
- * character under the names the rigging examples use, the Godot-named one, and the VRM avatar.
+ * character under the names the rigging examples use, the Godot-named one, the Godot-named hero with get-up clips
+ * (the ragdoll get-up example), and the VRM avatar.
  */
 export async function writeReadmeRigs(folder) {
   const { writeFileSync } = await import('node:fs'),
@@ -419,6 +498,7 @@ export async function writeReadmeRigs(folder) {
     ['rigged.glb', mixamo],
     ['mixamo-walk.glb', mixamo],
     ['godot-hero.glb', godot],
+    ['hero.glb', write('hero.glb', humanoidGLB({ naming: 'godot', getUp: true }))],
     ['avatar.vrm', avatar],
   ];
 }

@@ -13,9 +13,10 @@ console.warn = () => {};
 await Physics.load();
 console.warn = warn;
 
-/** The document and binary chunk of a GLB under examples/assets, without its images. */
+/** The document and binary chunk of a GLB under examples/assets (or of GLB bytes), without its images. */
 export function glb(path) {
-  const bytes = readFileSync(new URL(`../../../examples/assets/${path}`, import.meta.url)),
+  const bytes =
+      path instanceof Uint8Array ? path : readFileSync(new URL(`../../../examples/assets/${path}`, import.meta.url)),
     chunks = glbChunks(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)),
     doc = JSON.parse(new TextDecoder().decode(chunks.find((chunk) => chunk.type === GLB_JSON).data)),
     bin = chunks.find((chunk) => chunk.type === GLB_BIN).data;
