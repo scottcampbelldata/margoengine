@@ -821,6 +821,16 @@ blend; 1x 0 either way); Above the Treeline's shallow, meadow and climb probes a
 to 75 before). Changed: every multisampled frame with GrassScatter (speckle and mean luma within a few percent, blades a
 little crisper). Missing: the WebGL2 layer's GPU repeat check of the meadow page and a non-NVIDIA 4x run.
 
+A camera-following GrassScatter gave each clump new blades as the camera moved (KB-SCATTER-FOLLOWSEED1): its blades
+were seeded from the bits of the clump's f32 world position, which the cull computes from the grid centre, and the
+centre moves with the camera in whole cells, so one world cell rounded to a neighbouring float from some camera cells.
+`grassPoseCode` now seeds the blades from the bits of the clump's yaw (`rotation.x`), which the cull draws from the
+instance's world-cell hash. Evidence: `packages/scatter/test/grass-dolly.browser.mjs` (RTX A6000: a camera dolly of
+13 steps over calm grass, 27,830 clump pairs, blade spines move at most 3.8e-6 m, 0.755 m before);
+`packages/scatter/test/grass.test.js` (the seed text); timber-valley town-street, fire off and calm, shimmerMoving
+early 1.243 to 0.118 and mid 0.597 to 0.071 percent (bound 0.5). Changed: every follow GrassScatter's blades take
+other random shapes than before (same distributions). Missing: a non-NVIDIA run.
+
 ### Section 5 evidence: DOF's blur cap is a share of the frame (dof, KB-DOF-CAPSCALE1, 2026-11-29)
 
 DOF's circle-of-confusion scale follows the view's height (thin lens, pixels per metre of sensor), but `maxRadius`

@@ -104,7 +104,11 @@ test('grassPoseCode: wraps scatterPose once with the shape compiled in', () => {
   // KB-SCATTER-SUBPIXEL1: the pose takes the camera's pixel footprint and floors the blade's width at it, keeping
   // w^2 / (w^2 + p^2) of the blades (w / 2p under a pixel) so the field's area stays the same.
   assert.match(code, /pixel:f32,sway:vec4f\)->ScatterPose \{/);
-  assert.match(code, /grassVertex\(p,position,wide,d\*pixel\/\(wide\*position\.w\),view\)/);
+  // KB-SCATTER-FOLLOWSEED1: blades seed from the clump's yaw bits (its own instance hash), never from its world
+  // position, which a follow grid rounds differently as its centre moves with the camera (grass-dolly.browser.mjs).
+  assert.match(code, /grassVertex\(p,bitcast<u32>\(rotation\.x\),wide,d\*pixel\/\(wide\*position\.w\),view\)/);
+  assert.match(code, /let seed=\(key\*0x9e3779b9u\)\^\(\(k\+1u\)\*0xc2b2ae35u\);/);
+  assert.doesNotMatch(code, /bitcast<u32>\(position\./);
   assert.match(code, /let foot=1\.5\*pix;/);
   // The floor and the kept share use the width the eye sees (seen at least 0.25; under a pixel edge on, left out).
   assert.match(code, /let wt=w\*\(1\.0-t\); let drawn=max\(wt,foot\/seen\);/);
@@ -320,7 +324,10 @@ test('grassPoseCode: cured blades take the dry colour at their own brightness, a
     code,
     /o\.color=material\[0\]\.rgb\*pose\.shade;\{let lum=dot\(o\.color,vec3f\(0\.2126,0\.7152,0\.0722\)\)\/max\(dot\(material\[0\]\.rgb,/,
   );
-  assert.match(code, /o\.color=mix\(o\.color,vec3f\(0\.5,0\.25,0\.125\)\*lum,max\(grassTone\.y,grassTip\)\);\}return o;/);
+  assert.match(
+    code,
+    /o\.color=mix\(o\.color,vec3f\(0\.5,0\.25,0\.125\)\*lum,max\(grassTone\.y,grassTip\)\);\}return o;/,
+  );
   // A stage with no colour (shadow, depth) is left as it was apart from the pose.
   const depth = grassPoseCode(litStage.replace(/var o:Output;.*return o;/, ''));
   assert.doesNotMatch(depth, /grassTone\.y/);
@@ -344,11 +351,20 @@ test('grassPoseCode: blades turn in hue, yellow, brown from the tip and tint the
   // Hue turn of up to 0.05 turn each way, a yellowing share of 0.4 and a dead tip of up to half the blade.
   assert.match(code, /\(grassHash\(seed\^0x1656671bu\)\*2\.0-1\.0\)\*0\.05,/);
   assert.match(code, /grassHash\(seed\^0x41c64e6du\)<0\.4\)\);/);
-  assert.match(code, /let dieback=0\.5\*grassHash\(seed\^0x0bf03d2bu\);grassTip=clamp\(\(along-1\.0\+dieback\)\/max\(dieback,1e-4\),0\.0,1\.0\);/);
+  assert.match(
+    code,
+    /let dieback=0\.5\*grassHash\(seed\^0x0bf03d2bu\);grassTip=clamp\(\(along-1\.0\+dieback\)\/max\(dieback,1e-4\),0\.0,1\.0\);/,
+  );
   assert.match(code, /o\.color=mix\(o\.color,vec3f\(0\.25,0\.5,0\.125\)\*lum,grassTone\.w\);/);
   assert.match(code, /let turn=grassTone\.z\*6\.2831853;/);
   assert.match(code, /i\.transl\)\*vec3f\(1\.5,1\.25,0\.0\)\*i\.color\+a;/);
-  for (const bad of [{ hue: 0.6 }, { yellow: -1 }, { tipBrown: 2 }, { yellowColor: [1, 2, 0] }, { transmittance: [5, 1, 1] }])
+  for (const bad of [
+    { hue: 0.6 },
+    { yellow: -1 },
+    { tipBrown: 2 },
+    { yellowColor: [1, 2, 0] },
+    { transmittance: [5, 1, 1] },
+  ])
     assert.throws(
       () => grassShape(bad),
       (e) => e instanceof RangeError && /hue 0-0\.5, yellow and tipBrown 0-1/.test(e.message),
@@ -369,10 +385,20 @@ test('grassShape: the yellowing colour and the light through a blade are the ANG
     });
   const near = (a, b, tolerance) => a.every((v, i) => Math.abs(v - b[i]) <= tolerance);
   const shape = grassShape();
-  assert.ok(near(colour(groups.yellowing.reflectance), shape.yellowColor, 1e-4), String(colour(groups.yellowing.reflectance)));
+  assert.ok(
+    near(colour(groups.yellowing.reflectance), shape.yellowColor, 1e-4),
+    String(colour(groups.yellowing.reflectance)),
+  );
   const r = colour(groups.green.reflectance),
     t = colour(groups.green.transmittance).map((v) => Math.max(v, 0));
-  assert.ok(near(t.map((v, i) => v / r[i]), shape.transmittance, 1e-3), String(t.map((v, i) => v / r[i])));
+  assert.ok(
+    near(
+      t.map((v, i) => v / r[i]),
+      shape.transmittance,
+      1e-3,
+    ),
+    String(t.map((v, i) => v / r[i])),
+  );
 });
 
 test('grassShape: tussock, dry, tone and dryColor are checked', () => {

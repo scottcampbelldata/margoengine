@@ -32,7 +32,11 @@ ring by coverage (`GrassScatter`) keeps each ring far to near instead, so a blad
 the order is by grid cell from the camera's cell, fixed at setup (4 B more per candidate, 64 ms for 1,000,000 cells).
 On a multisampled target those covered rings take alpha to coverage instead of blending, so a 4x meadow repeats bit for
 bit on NVIDIA too, where blending overlapping blades within one draw did not (KB-SCATTER-COVERREPEAT1, KB5700f);
-`node packages/scatter/test/grass-repeat.browser.mjs` checks four loads at 4x and at one sample.
+`node packages/scatter/test/grass-repeat.browser.mjs` checks four loads at 4x and at one sample. A camera-following
+`GrassScatter` also keeps each clump's blades as the camera moves: the blades take their seed from the clump's own
+world-cell hash, not from its float world position, which the moving grid centre rounds differently from cell to
+cell (KB-SCATTER-FOLLOWSEED1); `node packages/scatter/test/grass-dolly.browser.mjs` dollies a camera over calm grass
+and checks every clump's blade spines.
 
 ```ts
 import {Scatter} from 'margoengine/scatter';

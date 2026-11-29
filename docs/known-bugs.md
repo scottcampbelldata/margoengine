@@ -35,6 +35,23 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   bound (weight and upright moment over one support polygon in split stance).
 - **Bar:** no band worse than main on any figure or seed, and Seed-san's middle band at 15 or better.
 
+### Fixed 2026-11-29: a camera-following GrassScatter gave each clump new blades as the camera moved (KB-SCATTER-FOLLOWSEED1, scatter)
+
+- **Repro:** timber-valley town-street with `fire=none` and weather `calm`: shimmerMoving early 1.243 percent, mid
+  0.597 (bound 0.5), off pixels on near grass blades with no motion of their own; rail-line mid 0.68.
+  `packages/scatter/test/grass-dolly.browser.mjs` before the fix: blade spines moved up to 0.755 m over calm grass.
+- **Cause:** `grassPoseCode` seeded each clump's blades (heading, root, height, tone) from the bits of the clump's f32
+  world position. A follow grid computes that position from its centre, which moves with the camera in whole cells, so
+  one world cell rounded to a neighbouring float from some camera cells (about one cell in ten in a CPU replay of the
+  maths) and its blades took new shapes. lodSize, distance thinning and LOD switching were checked and are not involved:
+  the near layer draws every blade (split ring), and the clump stays in its ring.
+- **Fix:** the blades take their seed from the bits of the clump's yaw (`rotation.x`), which the cull draws from the
+  instance's own hash (of its world cell on a follow grid), so a clump keeps its blades from every camera position.
+- **Measured after:** dolly test 27,830 clump pairs, at most 3.8e-6 m; town-street calm early 0.118, mid 0.071; rail-line
+  fire off early 0.223, mid 0.278 (all pass 0.5).
+- **Regression:** `packages/scatter/test/grass-dolly.browser.mjs` (real GPU) and `packages/scatter/test/grass.test.js`
+  ("grassPoseCode: wraps scatterPose once").
+
 ### Fixed 2026-11-29: a Character Creator person drew a dark brown band across the top of the head over the hair (KB-HUMANS-SCALPBAND1, humans)
 
 - **Repro:** `addPerson` on the CC old man (`civ_old_man.fbx` converted with `@margoengine/fbx`), front view: a brown
@@ -2146,6 +2163,7 @@ both registry mirrors and the snapshot fingerprint.
   `docs/limits.md`.
 - **Rail-line look after the fix (still scene):** shimmerMoving early 0.934 to 0.842 percent, mid 0.644 to 0.503
   (bound 0.5): the change in near grass coverage with camera position (KB-LOOK-TV-POOLFAILS1) remains.
+  Fixed 2026-11-29 by KB-SCATTER-FOLLOWSEED1: rail-line mid 0.278, town-street calm early 0.118.
 
 ### Open 2026-11-28: four timber-valley shots fail look checks once they pool frames and carry velocity (KB-LOOK-TV-POOLFAILS1, scenes)
 
@@ -2329,7 +2347,9 @@ both registry mirrors and the snapshot fingerprint.
   (5,216) and 20 to 50 m (4,190), and the lower edge of the near bush. The blades' own motion past the camera is 0.08 to
   0.13 px median, so not sway; with weather `calm` it reads early 1.243, mid 0.597 (own motion 0.00 to 0.07 px
   median): the near grass changes with the camera, not the wind, the same band as rail-line mid (part 2 above); next:
-  lodSize, distance thinning and LOD switching in scatter and grass. Fire-off also fails lights (4
+  lodSize, distance thinning and LOD switching in scatter and grass. Found and fixed 2026-11-29: blades seeded from the
+  float world position, which the follow grid rounds differently as the camera moves (KB-SCATTER-FOLLOWSEED1; calm
+  early 0.118, mid 0.071). Fire-off also fails lights (4
   discs, early), chromaSmear early 2.57 percent and bounce 8.03 percent (bound 10 to 35, early and mid).
 - **Rail-line mid sky smear top-left (traced 2026-11-29, open in headless look):** 609 sky pixels in the top-left
   corner read darker than the sky in the probe. They are the trailing motion blur of a leaf at 9 m moving -61 px a frame

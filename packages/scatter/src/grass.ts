@@ -215,6 +215,10 @@ export function grassPoseCode(code: string, shape: GrassShape = {}): string {
     split = code.includes('const scatterSplit'),
     head = 'fn scatterPose(p:vec3f,n:vec3f,position:vec4f,';
   if (code.split(head).length !== 2) throw typeError('grassPoseCode takes a scatter vertex stage', 'scatter');
+  // In grassVertex, key is the clump's own seed: the bits of its yaw (rotation.x), which the cull draws from the
+  // instance's hash, of its world cell on a follow grid (KB-SCATTER-FOLLOWSEED1). The world position is no seed: a
+  // follow grid computes it from a centre that moves with the camera, so one world cell rounds to neighbouring floats
+  // from different camera cells and its blades would take new shapes as the camera moved.
   // In grassVertex, pix is the pixel in the blade's own units, foot the floor of an opaque ring (1.5 pixels) and view
   // the eye's direction in them. A strip seen at an angle shows seen of its width, so the floor is foot / seen across
   // it (seen at least 0.25, so a blade seen edge on is not widened without bound; one still under a pixel there is
@@ -230,9 +234,9 @@ struct GrassVertex {p:vec3f,n:vec3f}
 var<private> grassTone:vec4f=vec4f(1.0,0.0,0.0,0.0);
 var<private> grassTip:f32=0.0;
 fn grassHash(value:u32)->f32 {var x=value;x=(x^(x>>16u))*0x7feb352du;x=(x^(x>>15u))*0x846ca68bu;x=x^(x>>16u);return f32(x)/4294967296.0;}
-fn grassVertex(p:vec3f,position:vec4f,wide:f32,pix:f32,view:vec3f)->GrassVertex {
+fn grassVertex(p:vec3f,key:u32,wide:f32,pix:f32,view:vec3f)->GrassVertex {
  let side=p.x/${f(r)};let along=p.y/${f(s.height)};let k=u32(round((p.z/${f(r)}+1.0)*0.5*${f(s.blades - 1)}));
- let seed=(bitcast<u32>(position.x)*0x9e3779b9u)^(bitcast<u32>(position.z)*0x85ebca6bu)^((k+1u)*0xc2b2ae35u);
+ let seed=(key*0x9e3779b9u)^((k+1u)*0xc2b2ae35u);
  let a=grassHash(seed)*6.2831853;${
    s.tussock > 0
      ? // A tussock: roots gather toward the crown, blades fan out from it and the outer ones arch furthest.
@@ -296,7 +300,7 @@ ${
 fn scatterPose(p:vec3f,n:vec3f,position:vec4f,rotation:vec4f,ground:vec4f,blade:vec4f,eye:vec3f,wind:vec4f,pixel:f32,sway:vec4f)->ScatterPose {
  let d=distance(position.xyz,eye);let wide=1.0+d*blade.y;let c=cos(rotation.x);let s=sin(rotation.x);
  let look=(position.xyz-eye)/max(d,1e-6);let view=vec3f(c*look.x-s*look.z,look.y,s*look.x+c*look.z);
- let g=grassVertex(p,position,wide,d*pixel/(wide*position.w),view);
+ let g=grassVertex(p,bitcast<u32>(rotation.x),wide,d*pixel/(wide*position.w),view);
  var pose=scatterPoseBase(g.p,g.n,position,rotation,ground,blade,eye,wind,pixel,sway);pose.shade*=grassTone.x;return pose;
 }
 `

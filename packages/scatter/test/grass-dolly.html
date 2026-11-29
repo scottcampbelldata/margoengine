@@ -1,0 +1,36 @@
+<!doctype html><html><head><meta charset="utf-8"/><title>Scatter grass dolly check</title><style>body{margin:0}canvas{display:block;width:256px;height:256px}</style></head><body><canvas width="256" height="256"></canvas>
+<script type="module">
+// Real-GPU proof that a camera-following GrassScatter keeps every clump's blades as the camera moves
+// (grass-dolly.browser.mjs drives it, KB-SCATTER-FOLLOWSEED1): calm grass on a flat floor, the camera dollied across
+// many cells of the follow grid. A clump at one world spot must pose the same blades from every camera position.
+import {waitForPipelines} from '/scripts/support/gpu-ready.js';
+import {Engine} from '/packages/core/dist/index.js';
+import {GrassScatter} from '/packages/scatter/dist/grass.js';
+import {readScatter} from '/packages/scatter/dist/read.js';
+const canvas=document.querySelector('canvas'),errors=[];
+const engine=await Engine.create(canvas,{backend:'webgpu',camera:{position:[0,1.7,0],target:[0,0.4,8],near:0.1,far:100}}),device=engine.gpu;
+device.addEventListener('uncapturederror',e=>errors.push(e.error.message));
+// The near grass layer of a meadow (biomes objects.ts): 0.2 m follow cells over 40 m, rings at 12, 24 and 40 m.
+const scatter=GrassScatter.attach(engine,{count:40000,area:[40,40],follow:true,lod:[12,24,40],lodFade:0,seed:2});
+const frame=async()=>{engine.render({delta:0});await device.queue.onSubmittedWorkDone();};
+device.pushErrorScope('validation');
+await waitForPipelines(frame);
+{const e=await device.popErrorScope();if(e)errors.push(e.message);}
+window.check={
+ // The near ring from the camera at (x, 1.7, z), looking 8 m ahead: each clump's world root (to the millimetre) and
+ // its blade spines, the middle of each vertex pair across a blade (the width, which follows the eye, cancels).
+ async at(x,z){
+  engine.camera.position=[x,1.7,z];engine.camera.target=[x,0.4,z+8];
+  await frame();
+  const ring=(await readScatter(engine,scatter,{pose:true})).rings[0],t=ring.transforms,p=ring.posed.positions,
+   n=t.length/16,per=p.length/3/n,clumps={};
+  for(let i=0;i<n;i++){
+   const key=[t[i*16+12],t[i*16+14]].map(v=>Math.round(v*1000)).join(','),spine=[];
+   for(let v=0;v<per;v+=2){const a=(i*per+v)*3,b=a+3;spine.push((p[a]+p[b])/2,(p[a+1]+p[b+1])/2,(p[a+2]+p[b+2])/2);}
+   clumps[key]=spine;
+  }
+  return {clumps,errors:errors.splice(0)};
+ },
+};
+window.ready=true;
+</script></body></html>
