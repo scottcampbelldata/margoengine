@@ -145,6 +145,62 @@ asset compatibility claim. This entry builds rules only and imports no solver or
 
 `npm run test:gpu --workspace @margoengine/wfc` runs the overlapping solver beside WebGPU and WebGL2. Its server resolves the repository root from the script location, so workspace execution uses the same imports, and teardown closes the browser and server together.
 
+## Place loaded models on a solved grid (optional wfc/assemble)
+
+`assembleWFC` turns a solved grid into meshes: each cell gets a copy of its tile's model, turned by the variant's rotation. Copies share the template's geometry and materials, so core draws all copies of one primitive as one instanced batch.
+
+```ts
+import {Engine, box} from 'margoengine/core';
+import {assembleWFC} from 'margoengine/wfc/assemble';
+import {buildSocketTiles} from 'margoengine/wfc/sockets';
+import {ConstrainedWFC} from 'margoengine/wfc/constraints';
+const canvas = document.createElement('canvas');
+document.body.append(canvas);
+const engine = await Engine.create(canvas, {backend: 'webgpu'});
+// Two stand-in models; a model from loadGLTF (margoengine/gltf or gltf/pbr) passes as it is.
+const straight = engine.createMesh();
+const slab = engine.createMesh(straight).setGeometry(box(1, 0.2, 0.4));
+const corner = engine.createMesh();
+const arm = engine.createMesh(corner).setGeometry(box(0.6, 0.2, 0.4)).setPosition([0.2, 0, 0]);
+straight.visible = corner.visible = false; // hide the templates; their tiles still show
+const variants = buildSocketTiles([
+  {sockets: ['road', 'road', '', '', 'air', 'air']},
+  {sockets: ['road', 'air', '', '', 'road', 'air']},
+]);
+const cells = new ConstrainedWFC([6, 1, 6], variants).solve({seed: 3});
+const town = assembleWFC(engine, [6, 1, 6], cells, variants, [
+  {root: straight, meshes: [slab]},
+  {root: corner, meshes: [arm]},
+], {spacing: [2, 1, 2], origin: [-5, 0, -5]});
+console.log(town.cells.length, town.meshes.length); // 36 72
+console.log(town.cells[7].position.x, town.cells[7].position.z); // -3 -3
+engine.start();
+// town.dispose() removes the placed meshes; the templates stay yours.
+```
+
+- **Inputs.** `dimensions` is `[x, y, z]`, positive integers, at most 1,000,000 cells. `grid` holds one variant index
+  per cell, X fastest, then Y, then Z, as every solver here returns it. `variants[i]` is `{source, rotation}`: the index
+  of a model in `models` and a column-major 3x3 orthogonal matrix, so a rotation or a mirror (determinant -1), with no
+  scale or shear. `buildSocketTiles` returns exactly that, and a hand-written list works the same.
+- **Models.** Each model is `{root, meshes}`, as `loadGLTF` returns it: `meshes` are the primitives to copy, each
+  inside `root`. Every node from a primitive up to the root is copied with its name, local position, quaternion and
+  scale, geometry, material, `visible` and `receiveShadow`, so the copy keeps the model's hierarchy. A hidden template
+  root does not hide its tiles; a hidden inner node stays hidden in every copy. Models must belong to this engine and
+  be still: the copy is taken once, so later changes to a template do not reach its tiles.
+- **Placement.** Cell `(x, y, z)` sits at `origin + (x, y, z) * spacing` (defaults `[0, 0, 0]` and `[1, 1, 1]`), so
+  model origins land on the grid points: author tiles centred on their origin. A mirrored variant gets scale
+  `[-1, 1, 1]` on its cell node with the rotation taken from the rest. Everything hangs under `town.root`, a new
+  empty mesh under `parent` when you pass one (it must be of this engine), or at the top of the scene.
+- **What you get.** `root`, `cells` (one node per cell, in grid order) and `meshes` (the copied nodes, cell by cell).
+  `town.root.visible = false` hides the whole assembly; move or parent `root` to place it.
+- **Ownership.** The assembly owns its nodes; `dispose()` or `using` removes them, children first, and can run twice.
+  Geometry, materials and the template meshes stay yours and stay alive: dispose them yourself, after every assembly
+  that uses them.
+- **Errors.** Bad dimensions, spacing or origin, a grid of the wrong length, an unknown variant or model index, a
+  non-orthogonal rotation, a primitive outside its root or a mesh of another engine throw `RangeError` before anything
+  is made. `signal` is checked before and between cells; an abort throws its own reason. A failure part way removes
+  every mesh made so far.
+
 ## Large outputs and chunks (optional wfc/chunks, 3,647 B min+gzip)
 
 ```ts
