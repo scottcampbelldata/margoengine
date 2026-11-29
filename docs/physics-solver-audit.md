@@ -1186,7 +1186,7 @@ fabric's measured shear and held every diagonal at its length; with the shear (`
 fabric) the eight fabrics' mean miss falls from 3.8 points to 1.2 and the worst from 6.5 to 2.9, with nothing fitted
 (`packages/physics/tests/gpu-cloth-drape.test.js`; CLO's published mean miss is 8.8). (3) Settling: the XPBD tier is within
 a point of its 6 s value at 3 s; the GPU vertex-block tier settles P6 at 24.3 in 2 s; the CPU exact solve reads 29.4 at
-21 by 21 after 3 s. (4) Friction at the table's edge (0.5) was not the cause on any tier. Still open: the CPU vertex-block
+21 by 21 after 3 s (a probe, not a test: it takes 6 s a step there, 18 minutes a fabric; at 13 by 13, 0.6 s a step, the 2.5 cm cells cannot fold a 6 cm overhang and it reads 50.4 for P6 and 55.0 for P7 against 25.56 and 34.25, 2026-11-29, so the CPU exact solve's drape waits on its speed). (4) Friction at the table's edge (0.5) was not the cause on any tier. Still open: the CPU vertex-block
 solver creeps on a draped sheet (KB-SOFT-VBDCREEP1; 2026-11-29: its ground dashpot is fixed, so a sheet sent along its threads keeps
 its momentum, and so is its start at rest, by a line search along the rest of gravity's fall before the sweeps, with the
 particles a contact holds left out, so a sheet let go falls as a point does and one lying on a table stays on it; what is
