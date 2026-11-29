@@ -261,4 +261,15 @@ port2.close();
 
 ## Browser support
 
-The worker needs `OffscreenCanvas` and WebGPU (or WebGL2) in workers and `requestAnimationFrame` in workers. Proved on Chromium (`npm run test:gpu` in this package, real GPU); other browsers follow the same standards but have not been run. Keep a page path behind `workerCanvasSupported()` for browsers without them.
+The worker needs `HTMLCanvasElement.transferControlToOffscreen`, and in the worker `OffscreenCanvas`, `requestAnimationFrame` and WebGPU or WebGL2. `@margoengine/worker/auto` checks all of them and draws on the page when one is missing, so keep your scene behind `runScene` (or a page path behind `workerCanvasSupported()`) and it runs everywhere.
+
+| Browser (Windows 11, RTX A6000) | Canvas transfer, worker OffscreenCanvas, worker rAF | Worker WebGL2 | Worker WebGPU | What `runScene` did |
+| --- | --- | --- | --- | --- |
+| Chromium (bundled Playwright build) | yes | yes | yes | worker, WebGPU and WebGL2 (`npm run test:gpu`) |
+| Playwright Firefox 157, default profile (2026-11-29) | yes | yes | no adapter | worker on WebGL2: buffer transferred, centre pixel [213, 26, 1, 255], disposed |
+| Playwright WebKit 27.2 for Windows (2026-11-29) | no | no | no | page fallback (`fallbackReason.code` `'unsupported'`): buffer kept, same centre pixel, disposed |
+| Safari on macOS or iOS | not run | not run | not run | not run |
+
+- **How to run it.** `node packages/worker/tests/browser-matrix.mjs --browser=firefox` (or `webkit`, `chromium`) draws the shared WebGL2 scene through `runScene`, asserts the path it picked from the capabilities it found, the pixel and the disposal, and writes `test-results/worker-matrix-<browser>.json`. `--browser` names the engine exactly: an unknown name throws `TypeError('Unsupported browser')` before anything launches, and the receipt's `hardware.browserName` and `browserVersion` come from the launched browser, never from the user agent. `npm run test:browser:matrix` in this package runs it on Chromium.
+- **Firefox WebGPU.** Playwright's Firefox build gives no WebGPU adapter in a worker or on the page with its default profile, so the full `browser-check.mjs --browser=firefox` suite stops at its required worker WebGPU step; its assertions are not loosened for it. Worker WebGL2 is proved on Firefox; worker WebGPU on Firefox is not.
+- **WebKit is not Safari.** Playwright's WebKit for Windows is a separate build: its Safari user agent and `Apple GPU` renderer string do not make it Safari, and the receipt records `nativeSafari: false`. It proves the page fallback only. Native Safari on Apple hardware has not been run, so no Safari claim is made (`docs/limits.md`).
