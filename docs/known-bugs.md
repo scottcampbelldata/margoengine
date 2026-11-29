@@ -24217,10 +24217,23 @@ Audio follow-up (sweep L6, 2026-11-11, still open): not reproduced; the whole su
 
 **Status:** open, deferred (Scott: ignore for now): physical-device certification still open (hardware check).
 
-KB5076 (2026-11-29, lane D): certified on Playwright Firefox only for now. A serial full-package run
-(`MARGO_BROWSER=firefox node scripts/gpu-package-tests.mjs --serial`, Playwright Firefox 157, which gets a WebGPU
-adapter on the workstation) is recorded here when it ends. Native Firefox 159 waits on Scott's yes to install it;
-physical devices stay a hardware check.
+KB5076 (2026-11-29, lane D):
+
+- **Playwright Firefox 157** (Playwright's patched build, which gets a WebGPU adapter on the workstation headed):
+  `MARGO_BROWSER=firefox node scripts/gpu-package-tests.mjs --serial` passed the first 55 suites (through `clustered
+  test:gpu`) with no failure, then was stopped to run native Firefox in the same worktree.
+- **Native Firefox, on Scott's go ("Download Firefox", 2026-11-29):** Firefox 161.0 for Windows x64, en-US, Mozilla's
+  current release (the queue named 159.0, which was current when it was written). Source:
+  https://download-installer.cdn.mozilla.net/pub/firefox/releases/161.0/win64/en-US/Firefox%20Setup%20161.0.exe (where
+  `download.mozilla.org/?product=firefox-latest-ssl&os=win64&lang=en-US` redirects), 96,488,024 bytes, SHA-256
+  8368757B8E39FFE0441B2489E051D0D5FFC016C246ED5634495104DA0E66FA83, Authenticode valid, signed by Mozilla Corporation.
+  Installed silently outside the repository in `%LOCALAPPDATA%\margo-browsers\firefox-161.0` (from the desktop
+  app's packaged process that folder is redirected into the app's LocalCache; the harness starts it by its real path).
+- **Harness:** a shipped Firefox has no Playwright protocol, so it could not start on the `firefox` route;
+  `MARGO_BROWSER=firefox-native` (b8210fcd50) drives it over WebDriver BiDi (Playwright's `moz-firefox` channel). Firefox
+  161.0 there gives a WebGPU adapter on the RTX A6000, and the worker matrix passes (worker mode, WebGL2, centre pixel
+  [213, 26, 1, 255], disposed). The full serial package run on it is in progress (lane D `.lane/ff-native-run.log`).
+- Physical devices stay a hardware check.
 
 **Checked 2026-11-28 on main 31585d1f5a.** Only certification is open; the rest of this entry is history.
 
