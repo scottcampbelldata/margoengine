@@ -912,3 +912,39 @@ satellite images or third-party source code.
 - **Taken:** each recovered fragment's circumferential width, axial length, thickness and mass for the 34 tubes, as
   `packages/physics/tests/data/nieto-fuentes-2023-tubes.json`, parsed from the PDF's text and checked against the page
   images. Data only; no code, no figure.
+
+## Embankment dam breach measurements (HYDRO-05)
+
+Values typed into `packages/physics/tests/breach.test.js` (data only; no code, no figure).
+
+- **Wahl (1998)**, *Prediction of Embankment Dam Breach Parameters*, USBR DSO-98-004, Table A1. US federal report; no
+  licence statement. Taken: thirteen failures' volume, depths, breach width, side slope, formation time and peak outflow.
+- **Wahl (2004)**, "Uncertainty of Predictions of Embankment Dam Breach Parameters", J. Hydraul. Eng. 130(5):389–397,
+  doi:10.1061/(ASCE)0733-9429(2004)130:5(389); USBR copy
+  https://www.usbr.gov/tsc/techreferences/hydraulics_lab/pubs/PAP/PAP-0939.pdf. ©ASCE; no licence statement on the
+  USBR copy. Taken: the mean error and band of Froehlich's peak regression (Table 1).
+- **Yochum, Goertz and Jones (2008)**, "Case Study of the Big Bay Dam Failure", J. Hydraul. Eng. 134(9):1285,
+  doi:10.1061/(ASCE)0733-9429(2008)134:9(1285). ©ASCE. Taken: Big Bay's volume, depths, breach, time and peak.
+- **Pierce, Thornton and Abt (2010)**, *Predicting Peak Outflow from Breached Embankment Dams*, Colorado State University
+  for the NDSRB, https://damsafety-prod.s3.amazonaws.com/s3fs-public/files/PredictPeakOutflwBrchEmbkDms2010.pdf. No
+  licence statement. Taken: Taum Sauk's, Banqiao's and Shimantan's volumes, depths and peaks, and the USDA-ARS test 1
+  reservoir volume.
+- **West, Morris and Hassan (2018)**, *A guide to breach prediction*, HR Wallingford HRPP770,
+  https://eprints.hrwallingford.com/1341/1/HRPP770-A-guide-to-breach-prediction.pdf. No licence statement. Taken: Lake
+  Delhi's breach and time and Froehlich's 2016b peak relation as printed; the USDA-1 model results of Zhong et al. (2017).
+- **Hendron, Ehasz and Paul (2006)**, *Taum Sauk Upper Dam Breach*, FERC P-2277, https://efis.psc.mo.gov/Document/Display/103395,
+  and Missouri DNR (2005), *Taum Sauk Upper Reservoir Dam Failure*, https://efis.psc.mo.gov/Document/Display/114006. No
+  licence statement. Taken: the breach's top and base widths, its time and the reservoir's area.
+- **Independent Panel of Engineers (2010)**, *Report on Breach of Delhi Dam*, https://damfailures.org/sites/default/files/wp-pdf/IR_Delhi.pdf.
+  No licence statement. Taken: the two stage-storage points and the peak.
+- **USBR (1971)**, *Final EIS, Lower Teton Division*, https://www.usbr.gov/pn/studies/henrysfork/reference/tetondameis.pdf
+  (US federal work), and ASDSO's Little Deer Creek case study, https://damfailures.org (ASDSO copyright). Taken: the
+  reservoirs' areas.
+- **CEATI DSIG (2017)**, *Evaluation of Numerical Models for Simulating Embankment Dam Erosion and Breach Processes*, USBR
+  DSO-2017-02, https://www.usbr.gov/ssle/damsafety/TechDev/DSOTechDev/DSO-2017-02.pdf. US federal report; no licence
+  statement. Taken: the USDA-ARS tests' geometry, jet-test erodibility, reservoir volume, inflow and outcomes, and the
+  WinDAM B, HR BREACH and NWS BREACH results.
+- **Wu (2016)**, *Introduction to DLBreach* (v2016.4), Clarkson University,
+  https://webspace.clarkson.edu/~wwu/Reports/Technical%20Report%20of%20DLBreach%20Apr-2016.pdf. No licence statement.
+  Taken: the USDA-ARS test 1 and IMPACT field test 1 inputs and results (Tables 6.3 and 6.4). The report was read; no
+  DLBreach code was read or run.

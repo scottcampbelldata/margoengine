@@ -20,10 +20,13 @@
 // - Froehlich (1995b): B = 0.1803 K0 Vw^0.32 hb^0.19 (K0 1.4 overtopping, 1.0 otherwise), Z 1.4 or 0.9 and
 //   tf = 0.00254 Vw^0.53 hb^-0.9 hours (as Wahl 1998 restates them).
 // - Prescribed: the final width, slopes, bottom and time given (a case's measured breach).
-// - Erosion: the bottom wears at the excess shear rate of Hanson and Cook (2004), k_d (tau - tau_c), tau the bed shear of
-//   critical flow at the breach by Manning's law, and the sides at the same rate each, so it deepens along the dam to its
-//   base and then widens (the breach stages of Visser 1998), the eroded embankment published as a solids discharge for the
-//   mud it makes.
+// - Erosion, from the embankment's erodibility k_d and critical shear tau_c (a jet test's, Hanson and Cook 2004), in the
+//   stages WinDAM and the USBR's breach tools draw (Temple et al. 2005; Hunt et al. 2005; Hanson et al. 2011; Wahl and
+//   Lentz 2011): a headcut cuts back from the downstream toe at dX/dt = C (q H)^(1/3), C = 0.44 k_d (in ft/h per psf),
+//   q the breach's unit discharge and H the drop from its bottom to the toe; past the crest it cuts into the upstream face
+//   and the bottom falls by the advance over that face's slope; once through, the breach widens with vertical walls, each
+//   at k_d (tau - tau_c), tau = 0.7 rho g n^2 (g y_c) / y_c^(1/3) the wall shear of critical flow (n 0.02). A pipe widens
+//   at the excess shear of full pipe flow. The eroded embankment is published as a solids discharge for the mud it makes.
 import type { Bed, BedSample } from '@margoengine/math/fields';
 import { gravityMagnitude } from '@margoengine/math/gravity';
 import { cos, pow } from '@margoengine/math/pinned';
@@ -125,7 +128,7 @@ export interface BreachGrowth {
   readonly erodibility?: number;
   /** Erosion: its critical shear stress tau_c, Pa (default 2). */
   readonly criticalShear?: number;
-  /** Erosion: Manning's n of the breach channel, s/m^(1/3) (default 0.03). */
+  /** Erosion: Manning's n of the breach opening, s/m^(1/3) (default 0.02, Hunt et al. 2005). */
   readonly roughness?: number;
   /** Erosion: the solid share of the eroded embankment (1 - porosity, default 0.65), for the solids discharge. */
   readonly solids?: number;
@@ -204,6 +207,8 @@ export interface BreachState {
 
 const F64 = 8;
 const LAYOUT = 1;
+/** The state's own layout: 2 since the erosion law's headcut words. */
+const STATE_LAYOUT = 2;
 // State words.
 const TIME = 0;
 const VOLUME = 1;
@@ -233,7 +238,16 @@ const BLAST_SEEN = 23;
 const BLAST_MODE = 24;
 const BLAST_BOTTOM = 25;
 const BLAST_WIDTH = 26;
-const WORDS = 27;
+/** Erosion: how far the headcut has cut back from the downstream toe, m. */
+const HEADCUT = 27;
+/** Erosion: how far the headcut's base stands below the breach's bottom (its height), m. */
+const DROP = 28;
+const WORDS = 29;
+/**
+ * The fall of the face a headcut cuts back through: 0.5 horizontal to 1 vertical (Hanson et al. 2001; USBR DSO-2017-02,
+ * appendix A), its energy slope sin(atan 2) = 2 / sqrt(5).
+ */
+const HEADCUT_FALL = 2 / Math.sqrt(5);
 /** Words of a row of FIRE-05's explosions field (EXPLOSION_WORDS): x, y, z, time, ..., detonated at 9, crater radius at 13. */
 const EXPLOSION_ROW = 14;
 const DETONATED = 9;
@@ -429,7 +443,7 @@ export class DamBreach implements Solver<DamBreachParams> {
       throw invalidBreach('This breach is already in use; make a new DamBreach for another dam.');
     this.configure(params);
     this.gravity = gravityMagnitude(host.gravity);
-    this.stateRegion = host.allocate(`${this.id}:state`, WORDS * F64, 'f64', LAYOUT);
+    this.stateRegion = host.allocate(`${this.id}:state`, WORDS * F64, 'f64', STATE_LAYOUT);
     this.outflow = host.allocate(`${this.id}:outflow`, 3 * F64, 'f64', LAYOUT);
     this.solidsOut = host.allocate(`${this.id}:solids`, F64, 'f64', LAYOUT);
     this.mudOut = host.allocate(`${this.id}:mud`, F64, 'f64', LAYOUT);
@@ -869,6 +883,8 @@ export class DamBreach implements Solver<DamBreachParams> {
       slope = overtop ? 1 : 0.7;
       time = 63.2 * Math.sqrt(vw / (g * hb * hb));
     }
+    // An eroding breach widens with vertical walls (Hunt et al. 2005): its slopes are 0 unless given.
+    if (model === 'erosion') slope = 0;
     width = growth.width ?? width;
     slope = growth.sideSlope ?? slope;
     time = growth.time ?? time;
@@ -938,7 +954,7 @@ export class DamBreach implements Solver<DamBreachParams> {
     if (model === 'erosion') {
       const kd = growth.erodibility ?? 1e-5,
         tc = growth.criticalShear ?? 2,
-        n = growth.roughness ?? 0.03,
+        n = growth.roughness ?? 0.02,
         g = this.gravity,
         z = w[SLOPE]!;
       if (w[PHASE] === PIPING) {
@@ -953,15 +969,45 @@ export class DamBreach implements Solver<DamBreachParams> {
           b = w[WIDTH]!,
           y = level - zb;
         if (y > 0 && q > 0) {
-          // Critical flow at the breach: its width at that depth, the unit discharge and the critical depth.
-          const across = Math.max(b + z * y, 0.01),
-            unit = q / across,
+          const unit = q / Math.max(b + z * y, 0.01),
             yc = pow((unit * unit) / g, 1 / 3),
-            v = unit / yc,
-            tau = (density * g * n * n * v * v) / pow(yc, 1 / 3),
-            rate = kd * Math.max(0, tau - tc);
-          w[BOTTOM] = Math.max(bottom, zb - rate * dt);
-          w[WIDTH] = b + 2 * rate * dt;
+            slope = 1 / (dam.downstreamSlope ?? 2),
+            // Bare soil: the shear of normal-depth flow down the downstream face, and of critical flow at the breach.
+            yn = pow((n * unit) / Math.sqrt(slope), 0.6),
+            tauFace = density * g * yn * slope,
+            tauControl = (density * g * n * n * g * yc) / pow(yc, 1 / 3),
+            crest = dam.crestWidth ?? 5;
+          // The face below the breach wears down: the headcut's height grows, to the toe at most.
+          let drop = Math.min(zb - bottom, w[DROP]! + kd * Math.max(0, tauFace - tc) * dt),
+            lower = 0,
+            widen = 0;
+          if (drop > yc) {
+            // A plunging overfall: the headcut cuts back and the breach widens as much. A face with no undrained strength to
+            // stand on fails as fast as it wears, so the headcut advances at the excess-shear rate of normal-depth flow down
+            // a 0.5H:1V face (the limit of Hanson et al.'s 2001 stress-based advance, as SIMBA and WinDAM take it). Through
+            // the crest it cuts into the upstream face, and the bottom, where that face meets the headcut, falls by the
+            // advance over the face's slope.
+            const yFace = pow((n * unit) / Math.sqrt(HEADCUT_FALL), 0.6),
+              advance = kd * Math.max(0, density * g * yFace * HEADCUT_FALL - tc) * dt,
+              x = w[HEADCUT]! + advance;
+            w[HEADCUT] = x;
+            if (x > crest) {
+              lower = Math.min(advance, x - crest) / (dam.upstreamSlope ?? 3);
+              widen = advance;
+            }
+          }
+          if (w[HEADCUT]! >= crest) {
+            // Once through the crest, critical flow wears the bottom down where it wears faster than the headcut lowers
+            // it, and each wall at 0.7 of that shear (Lane 1955), where that is faster than the overfall widens it.
+            const rate = kd * Math.max(0, tauControl - tc),
+              walls = 2 * kd * Math.max(0, 0.7 * tauControl - tc);
+            lower = Math.max(lower, rate * dt);
+            widen = Math.max(widen, walls * dt);
+          }
+          lower = Math.min(lower, zb - bottom);
+          w[BOTTOM] = zb - lower;
+          w[DROP] = Math.max(0, drop - lower);
+          w[WIDTH] = b + widen;
         }
       }
     } else {
@@ -980,6 +1026,10 @@ export class DamBreach implements Solver<DamBreachParams> {
         w[BOTTOM] = Math.min(w[BOTTOM]!, z0 - f * (z0 - bottom));
         w[WIDTH] = Math.max(w[WIDTH]!, b0 + f * (finalBottomWidth - b0));
       }
+    }
+    if (w[PHASE] === OPEN) {
+      const most = Math.max(0, dam.crestLength - 2 * w[SLOPE]! * (dam.crest - w[BOTTOM]!));
+      if (w[WIDTH]! > most) w[WIDTH] = most;
     }
     if (w[PHASE] === PIPING) {
       const d = w[PIPE]!,
@@ -1018,7 +1068,13 @@ export class DamBreach implements Solver<DamBreachParams> {
       b = w[WIDTH]!,
       z = w[SLOPE]!;
     // Integral of (b + 2 z s)(wc + zs (h - s)) ds from 0 to h.
-    return b * wc * h + (b * zs * h * h) / 2 + z * wc * h * h + (z * zs * h * h * h) / 3;
+    const above = b * wc * h + (b * zs * h * h) / 2 + z * wc * h * h + (z * zs * h * h * h) / 3;
+    // Below the bottom, an eroding breach's headcut: the face it wore down below the breach, a wedge of its width to the
+    // headcut's height at the brink, and the slot it cut back into the crest, to the toe.
+    const below = Math.max(0, w[BOTTOM]! - (this.params!.growth?.bottom ?? dam.base)),
+      face = (b * w[DROP]! * (dam.downstreamSlope ?? 2) * below) / 2,
+      slot = b * below * Math.min(w[HEADCUT]!, wc);
+    return above + face + slot;
   }
 
   exportPorts(tick: number): readonly Port[] {

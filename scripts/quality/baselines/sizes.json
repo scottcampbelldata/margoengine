@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22296968,
+  "total": 22297238,
   "history": [
     {
       "date": "2026-10-24",
@@ -16464,6 +16464,12 @@
       "commit": "HEAD",
       "reason": "FIRE-04 Kingery-Bulmash blast law, near field and real-air reflection",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "HEAD",
+      "reason": "@margoengine/physics/breach 6,618 to 6,888 B gzip budget (measured 6,362 to 6,632): the erosion law in WinDAM's stages (the face wearing into a headcut, the headcut cutting back through the crest and into the upstream face, then vertical walls widening), the headcut's share of the eroded embankment, and the breach kept within the crest. Its own entry; nothing else pays for it.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17334,7 +17340,7 @@
     "@margoengine/physics/ageing": 8325,
     "@margoengine/physics/airborne": 12143,
     "@margoengine/physics/boundary-layer": 5681,
-    "@margoengine/physics/breach": 6618,
+    "@margoengine/physics/breach": 6888,
     "@margoengine/physics/breakable": 20904,
     "@margoengine/physics/bubbles": 4709,
     "@margoengine/physics/celestial": 13511,
