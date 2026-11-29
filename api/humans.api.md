@@ -40,6 +40,7 @@ export interface Person {
     readonly model: PBRModel;
     readonly materials: MaterialInstallation | undefined;
     readonly animation: Animation;
+    readonly blink: Blinker | undefined;
     readonly animator: Animator | undefined;
     readonly clips: readonly string[];
     readonly hands: Hands | undefined;
@@ -75,6 +76,7 @@ export interface PersonMaterialNames {
 export interface PersonOptions {
     skin?: SkinOptions | false;
     eyes?: EyeOptions | false;
+    blink?: BlinkOptions | false;
     hair?: HairOptions | false;
     cards?: HairCardOptions | false;
     materials?: PersonMaterialNames;
@@ -110,6 +112,45 @@ export function personEye(model: PBRModel, p: Primitive): Promise<EyeOptions>;
 export function personMaterials(names: readonly string[], options?: Pick<PersonOptions, 'skin' | 'eyes' | 'hair' | 'materials'>): Record<string, PersonLook>;
 
 // Not exported from this entry, but used by the exports above:
+
+interface BlinkOptions {
+    rate?: number;
+    close?: number;
+    open?: number;
+    brows?: number;
+    cheeks?: number;
+    squint?: number;
+    seed?: number;
+    targets?: BlinkTargets;
+    eyes?: readonly {
+        lidHeight: number;
+        lowerLidHeight: number;
+    }[];
+}
+
+interface BlinkTargets {
+    blink?: readonly string[];
+    brows?: readonly string[];
+    cheeks?: readonly string[];
+    squint?: readonly string[];
+}
+
+interface Blinker {
+    readonly name: string;
+    readonly late: true;
+    setup(engine: Engine): void;
+    onPreUpdate(delta: number): void;
+    dispose(): void;
+    [Symbol.dispose](): void;
+    time: number;
+    playing: boolean;
+    rate: number;
+    brows: number;
+    cheeks: number;
+    squint: number;
+    readonly closure: number;
+    blink(): void;
+}
 
 type Primitive = PBRModel['primitives'][number];
 ```

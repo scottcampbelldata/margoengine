@@ -41,6 +41,10 @@
       "types": "./dist/body.d.ts",
       "import": "./dist/body.js"
     },
+    "./blink": {
+      "types": "./dist/blink.d.ts",
+      "import": "./dist/blink.js"
+    },
     "./crowd": {
       "types": "./dist/crowd.d.ts",
       "import": "./dist/crowd.js"

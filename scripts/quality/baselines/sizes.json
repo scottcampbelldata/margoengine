@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22422116,
+  "total": 22427381,
   "history": [
     {
       "date": "2026-10-24",
@@ -16698,6 +16698,12 @@
       "commit": "HEAD",
       "reason": "FIRE-04 hand-offs to sound and camera and work counts",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "humans-blink",
+      "reason": "humans gains natural blinking, on by default in addPerson (Casse et al. 2007 lid timing, Bentivoglio et al. 1997 rates): the lids, brows, cheeks, lower lids and lashes move together on their morph targets and the eyes' lid shading follows. Measured against origin/main's source, gzip: humans 5,582 to 7,129 B and humans/body 7,906 to 9,439 B (both count the blink chunk addPerson loads with import(), which every default person loads), new entry humans/blink 1,750 B. Ceilings measured + max(3%, 256 B). The blinker is its own entry for use without addPerson; a person without blinking passes blink: false and loads none of it. Core and Stage are unchanged.",
+      "grew": 3
     }
   ],
   "items": {
@@ -17219,8 +17225,9 @@
     "@margoengine/html/inline": 2744,
     "@margoengine/html/texture": 5167,
     "@margoengine/html/texture-gl": 6858,
-    "@margoengine/humans": 5686,
-    "@margoengine/humans/body": 8162,
+    "@margoengine/humans": 7385,
+    "@margoengine/humans/blink": 2006,
+    "@margoengine/humans/body": 9722,
     "@margoengine/humans/cast": 15351,
     "@margoengine/humans/crowd": 1516,
     "@margoengine/humans/fit": 32521,

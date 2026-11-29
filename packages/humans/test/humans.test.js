@@ -71,6 +71,7 @@ test('addPerson checks its options before it changes anything', async (t) => {
   await assert.rejects(addPerson(engine, model, { shadows: {} }), TypeError);
   await assert.rejects(addPerson(engine, model, { materials: { hair: 'Hair' } }), TypeError);
   await assert.rejects(addPerson(engine, model, { materials: { shells: 'Std_Cornea_L' } }), TypeError);
+  await assert.rejects(addPerson(engine, model, { blink: 'often' }), TypeError);
   assert.equal(engine.plugins.size, 0, 'nothing was attached');
 });
 

@@ -19,6 +19,7 @@ import { eyeLidMargin } from './eye-lid.js';
 export { eyeLidMargin, type EyeBall, type EyeLidMargin } from './eye-lid.js';
 import { hair, hairCards, type HairCardOptions, type HairOptions } from '@margoengine/materials/hair';
 import type { Hands, HandsOptions } from '@margoengine/rigging/hands';
+import type { BlinkOptions, Blinker } from './blink.js';
 import type { AnatomicalRig, ClampIssue, Tier } from '@margoengine/rigging/anatomy';
 import type { FitHumanOptions } from '@margoengine/rigging/anatomy/human';
 import type { CouplingOptions } from '@margoengine/rigging/coupling';
@@ -100,6 +101,13 @@ export interface PersonOptions {
   /** Eye options for `eye()` from `@margoengine/materials/eye`, or false for none. Default `{}` (a grey blue iris). */
   eyes?: EyeOptions | false;
   /**
+   * Natural blinking (`@margoengine/humans/blink`): the lids close and open on a measured schedule (17 a minute, 0.10 s
+   * down, 0.21 s up), the brows, cheeks and lower lids moving a little with them, on every mesh with those morph targets
+   * (face, lashes, brows), and the eyes' lid shading following the lid. Inert on a model without blink targets. `false`
+   * for none. Default on.
+   */
+  blink?: BlinkOptions | false;
+  /**
    * Strand hair options for `hair()` from `@margoengine/materials/hair`, on head hair, brows, lashes and beard, or false
    * for none. Default `{strands: 1024}`: fine strands, each with its own highlight, that hold up in a close shot.
    */
@@ -166,6 +174,8 @@ export interface Person {
   readonly materials: MaterialInstallation | undefined;
   /** The model's Animation (skinning, clips). */
   readonly animation: Animation;
+  /** The blinking (`rate`, `blink()`, `time`). Undefined with `blink: false`. */
+  readonly blink: Blinker | undefined;
   /** The Animator that plays the clips: one state per clip, named as the clip. Undefined for a model with no clips. */
   readonly animator: Animator | undefined;
   /** The clips by name, in file order. */
@@ -506,6 +516,9 @@ export async function addPerson(engine: Engine, model: PBRModel, options: Person
     if (cardNames.includes(name)) features[name] = [...(features[name] ?? []), hairCards(options.cards || {})];
   // Defaults that live in other packages load first, so a failed load leaves the model as it was. Each is one line.
   const handsModule = options.hands === false ? undefined : await import('@margoengine/rigging/hands');
+  if (options.blink !== undefined && options.blink !== false && (typeof options.blink !== 'object' || !options.blink))
+    throw new TypeError('addPerson blink must be an options object or false');
+  const blinkModule = options.blink === false ? undefined : await import('./blink.js');
   if (
     options.anatomy !== undefined &&
     options.anatomy !== false &&
@@ -558,6 +571,24 @@ export async function addPerson(engine: Engine, model: PBRModel, options: Person
     into = kernel.sceneOf(model as never) ?? model.root.scene;
   kernel.use(animation, into);
   cleanups.push(() => animation.dispose());
+  // Blinking runs after the frame's animation (a late plugin), so it rides on what a clip puts on the face. Only eyes
+  // with both lids follow it with their shading.
+  let blink: Blinker | undefined;
+  if (blinkModule) {
+    const own = options.blink || {},
+      lidded = Object.keys(eyes)
+        .filter((name) => {
+          const merged = { ...eyes[name], ...(options.eyes || {}) };
+          return merged.lid !== false && merged.lowerLid !== false;
+        })
+        .flatMap((name) => (features[name] ?? []).filter((f) => f.name === 'eye')) as unknown as {
+        lidHeight: number;
+        lowerLidHeight: number;
+      }[];
+    const made = (blink = blinkModule.blinker(model, { eyes: lidded, ...own }));
+    kernel.use(made as never, into);
+    cleanups.push(() => made.dispose());
+  }
   let hands: Hands | undefined;
   if (animator) {
     kernel.use(animator, into);
@@ -606,6 +637,7 @@ export async function addPerson(engine: Engine, model: PBRModel, options: Person
     model,
     materials,
     animation,
+    blink,
     animator,
     clips,
     hands,
@@ -646,6 +678,7 @@ export async function addPerson(engine: Engine, model: PBRModel, options: Person
       if (animator) animator.time = value;
       else animation.seek(value);
       if (hands) hands.time = value;
+      if (blink) blink.time = value;
     },
     get playing() {
       return animator ? animator.playing : animation.playing;

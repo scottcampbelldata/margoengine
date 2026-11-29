@@ -231,6 +231,41 @@ console.log(eyeLidMargin({center: [0, 0, 0], axis: [0, 0, 1], radius: 1}, {posit
 Everything is checked before anything is attached: a bad option or an unknown clip rejects and leaves the model as it
 was.
 
+## Blinking (`./blink`)
+
+Every person blinks by default. The lids close in 0.10 s and open in 0.21 s, as spontaneous blinks do (Casse et al.
+2007), 17 times a minute at rest (Bentivoglio et al. 1997: 26 in conversation, 4.5 while reading), with log-normal gaps
+from a seeded generator, so the blinks fall at the same times on every run and a film can seek any frame. The face moves
+with the lid: each blink lowers the brows, lifts the cheeks and raises the lower lids by small shares of their morph
+targets, on every mesh that has them (face, lashes, brows), and the eyes' lid shading (`eye()` `lidHeight`) follows the
+lid down to the lower margin. It runs after the frame's animation, so what a clip puts on the face stays and the blink
+closes the rest of the way (a weight w becomes w + (1 - w) b). The targets are ARKit's (`eyeBlinkLeft`, `browDownLeft`,
+`cheekSquintLeft`, `eyeSquintLeft` and their right sides) and Character Creator's (`Eye_Blink_L`, `Brow_Drop_L`,
+`Cheek_Raise_L`, `Eye_Squint_L` ...); a model with none of the blink names is left alone.
+
+```ts
+import {blinker} from 'margoengine/humans/blink';
+const face = {primitives: [{targetNames: ['eyeBlinkLeft', 'browDownLeft'], weights: new Float32Array(2)}]};
+const blink = blinker(face as never, {rate: 26, brows: 0.25}); // talking, a firmer brow; engine.use(blink) on a real model
+blink.time = 12.5; // the schedule is a function of time: seek it with the film
+console.log(blink.closure, face.primitives[0].weights); // how shut the lids are now, and the weights it wrote
+```
+
+| Option | Meaning |
+| --- | --- |
+| `rate` | Blinks a minute, above 0, at most 120. Live (default 17) |
+| `close` | Seconds the lid takes to close, above 0, at most 1 (default 0.1) |
+| `open` | Seconds it takes to open, above 0, at most 2 (default 0.21) |
+| `brows` | Share of the brow-lowering targets at full closure, 0 to 1. Live (default 0.15) |
+| `cheeks` | Share of the cheek-raising targets at full closure, 0 to 1. Live (default 0.1) |
+| `squint` | Share of the lower-lid targets at full closure, 0 to 1. Live (default 0.15) |
+| `seed` | A whole number: people with different seeds blink apart (default 1) |
+| `targets` | `{blink, brows, cheeks, squint}`: lists of morph target names to drive (default the ARKit and Character Creator names) |
+| `eyes` | Eye features whose lid shading follows the lid (default none; `addPerson` passes the person's eyes) |
+
+`addPerson(engine, model, {blink: {rate: 26}})` passes options, `blink: false` turns it off, and `person.blink` is the
+blinker: `blink()` starts one now, `time` and `playing` follow `person.time` and the frames.
+
 ## Anatomy by default
 
 Every person obeys a human body with no configuration. `addPerson` fits the rig with the human table

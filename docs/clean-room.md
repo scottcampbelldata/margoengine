@@ -1659,6 +1659,17 @@ the ColorChecker skin patches' manufacturer sRGB (McCamy, Marcus and Davidson 19
 (a source at depth z sends 1/2 exp(-|z| sqrt(sigma_tr^2 + k^2)) of its light through a plane) was derived here from the
 point-source diffusion Green function. No companion code or engine source was read.
 
+### Blinking (humans, 2026-11-29)
+
+Read for `packages/humans/src/blink.ts`: Casse, Sauvage, Adenis and Robert, "Videonystagmography to assess blinking"
+(Graefe's Archive for Clinical and Experimental Ophthalmology 245(12), 2007, PubMed 17598124), spontaneous blinks
+closing in 0.10 +/- 0.02 s and opening in 0.21 +/- 0.04 s at 18.4 a minute; Bentivoglio, Bressman, Cassetta, Carretta,
+Tonali and Albanese, "Analysis of blink rate patterns in normal subjects" (Movement Disorders 12(6), 1997, PubMed
+9399231), 17 a minute at rest, 26 talking and 4.5 reading, log-normal across people; Ekman and Friesen, *Facial Action
+Coding System* (1978), action units 45 (blink), 6 and 7 (cheek raiser, lid tightener) for which parts of the face move
+with a blink. The ease curves, the log-normal spread of 0.5, the blend w + (1 - w) b and the generator (mulberry32)
+are our own choices. No companion code or engine source was read.
+
 ### Skin highlight, face roughness and Burley SSS (materials, post, 2026-11-29)
 
 Read for `skinRoughness` and the `oil` lobe in `packages/materials/src/skin.ts`: Ghosh, Hawkins, Peers, Frederiksen and
