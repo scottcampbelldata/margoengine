@@ -1592,6 +1592,46 @@ test("oars: Caplan and Gardner's Macon blade, Coppel et al.'s eight, and a singl
   );
 });
 
+test("a yacht hull the Delft series was not fitted to: Sysser 85's upright resistance, as the published regression predicts it", () => {
+  // Sysser 85, a TP52 parent tank-tested by the series' method after Keuning and Katgert's 2008 fit (N. Kleijweg, MSc
+  // thesis, TU Delft, 2016: the 2 m model, Tables 8.1 and C.3; its upright untrimmed resistance, Table 8.2; the measurement's
+  // expanded uncertainty 7.04 percent at Fn 0.45, 95 percent, Table 8.4; the regression's errors at full scale, Table
+  // B.5 f). The regression is the best published method for the hull and misses it by -0.7 to -11.3 percent; this
+  // implementation of it reproduces those errors within 3 points (it takes the regression's wetted area, 2 percent under
+  // the measured, and runs at model scale in 15 degree fresh water, where Kleijweg extrapolated) and is never worse than
+  // its worst.
+  const hull = {
+    length: 2,
+    beam: 0.4094,
+    draught: 0.0592,
+    volume: 0.01798,
+    waterplane: 14.06 * 0.04,
+    lcb: 1.077,
+    lcf: 5.734 * 0.2,
+    prismatic: 0.543,
+    midship: 0.683,
+    keel: { draught: 0.1, volume: 1e-5, root: 0.1, tip: 0.05, thickness: 0.1, centre: 0.02 },
+    rudder: { area: 0.01, chord: 0.05, thickness: 0.1 },
+  };
+  for (const [Fn, R, published] of [
+    [0.25, 1.8, -0.007],
+    [0.35, 3.96, -0.037],
+    [0.45, 8.97, -0.102],
+    [0.55, 14.12, -0.065],
+    [0.65, 19.08, -0.032],
+    [0.75, 23.11, 0.019],
+  ]) {
+    const off =
+      yachtWater(hull, Fn * Math.sqrt(9.81 * 2), 0, 0, { density: 1000, viscosity: 1.14e-6, gravity: 9.81 }).upright /
+        R -
+      1;
+    assert.ok(
+      Math.abs(off - published) < 0.03 && Math.abs(off) <= 0.113,
+      `Sysser 85 at Fn ${Fn}: ${off} against the regression's published ${published}`,
+    );
+  }
+});
+
 test("a sailing yacht by the Delft series and the ORC's sails: Sysser 44's wetted area, the YD-41's ORC polar, and a yacht on a rigid body at its VPP speed", () => {
   const kn = 0.514444;
   // Sysser 44 (Kleijweg, Table C.1): the wetted-area regression against its measured 23.83 m^2.

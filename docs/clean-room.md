@@ -18986,7 +18986,7 @@ Proof: `packages/physics/tests/ship.test.js`, "measured checks".
 
 `packages/physics/src/ship/sailing.ts`, written from N. Kleijweg, MSc thesis, TU Delft,
 https://repository.tudelft.nl/file/File_b89cddac-c130-429c-9b24-b71e453a1061 (eqs. 2.1 to 2.15, Tables B.2 to B.5 and C.1,
-read: Keuning and Katgert's 2008 regression and the Sysser hulls), G. Borba Labi, EMSHIP MSc thesis, Liege / Rostock 2019,
+read: Keuning and Katgert's 2008 regression and the Sysser hulls; Tables 8.1 to 8.4, B.5 f and C.3, read: Sysser 85's model, measured upright resistance, its uncertainty and the regression's errors on it, the held-out check), G. Borba Labi, EMSHIP MSc thesis, Liege / Rostock 2019,
 https://matheo.uliege.be/bitstream/2268.2/8502/1/BORBA%20LABI%20%20Gaetan%20(Solent)%20-%20URO.pdf (eqs. 73 to 91, Tables 10
 to 17, read: Keuning and Sonnenberg's 1998 heel, keel, side force and effective span), the ORC VPP Documentation 2023,
 https://orc2.orc.org/rules/ORC%20VPP%20Documentation%202023.pdf (section 5, Tables 5.1, 5.4 and 5.7, eqs. 5.34 to 5.48, the No Spinnaker configuration's jib downwind set on p. 45 and the blanketing of sections 5.6.2 and 5.6.3, the spinnakers' Tables 5.6 to 5.8, area eq. 5.11, centre of effort and heel limit of section 5.2.3, read; Teixeira's Tables X-1 and XIII-3, Forsatio's particulars and certificate, read),
