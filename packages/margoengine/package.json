@@ -1999,6 +1999,14 @@
       "types": "./dist/headless/look.d.ts",
       "import": "./dist/headless/look.js"
     },
+    "./headless/yuv420": {
+      "types": "./dist/headless/yuv420.d.ts",
+      "import": "./dist/headless/yuv420.js"
+    },
+    "./headless/yuv420-pool": {
+      "types": "./dist/headless/yuv420-pool.d.ts",
+      "import": "./dist/headless/yuv420-pool.js"
+    },
     "./horses": {
       "types": "./dist/horses.d.ts",
       "import": "./dist/horses.js"
