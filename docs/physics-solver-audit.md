@@ -1624,6 +1624,31 @@ Superhelices, calibrated moving clumps and horse bundles, guide interpolation, p
 
 ### SOFT-04 volumetric solids (landed a0de32ed1b): REOPENED
 
+- **2026-11-29, points 3, 4 and 5 re-scored (Claude laptop):**
+  - Point 3, met. The rivals are three.js `physics_ammo_volume` and Babylon's V1 soft bodies, both Ammo's `btSoftBody`;
+    PlayCanvas runs the same Ammo build, and Rapier has no 3D soft bodies. Ammo's volume has pressure, volume
+    conservation, pose matching, rigid anchors, aerodynamic drag and lift in a wind, soft-soft collision, cutting and
+    tetrahedral bodies. Margo has each: a sealed gas (`pressure`), a held volume, shape matching, `attachParticle` and
+    pins, face drag and lift in `SoftBodies.wind` (a flow field), `setSelfContacts`, `SoftBodies.cut` and the cells
+    tier. Past them: vents, bursts, membranes of measured rubber, gas inside cells, measured cell laws (network,
+    relaxation, rubber curves), placed cues and target shapes, and threads.
+  - Point 4, met for the neighbours on main that a film uses:
+    - Rigid bodies, both ways through the world's body fields (`tests/soft-volume.test.js`, "trade momentum both
+      ways"; `tests/coupling/gas-pressure.test.js`).
+    - Water, as SEA-12 loads a rigid body: buoyancy by hydrostatic pressure on the faces, added mass and drag, which
+      follow the body's motion ("floats where Archimedes says").
+    - Wind, one way as the coupling matrix sets ATMO to SOFT ("takes the push of the air on its windward side").
+    - KB-SOFT-F32MOMENTUM1, momentum kept within 1e-3, is the open conserved-quantity item (to-do below).
+  - Point 5, met. The ends of the documented ranges are covered by `tests/soft-volume-extremes.test.js`:
+    - the surface tier at 0.5 and 2,000 Hz undamped, heavily damped, sealed at the air, and thrown at 20 m/s, dense
+      too;
+    - the cells tier at 10 kPa and 100 MPa, Poisson 0.49, and thrown at 20 m/s.
+    Each starts at rest shape, and its kinetic plus potential energy never rises above where it started, with no NaN.
+    KB-SOFT-VBDEDGES1 (energy gain of cells with rigid edges) was fixed the same day. Refusals are coded
+    `MargoError`s: no bare `RangeError` is left in `soft.ts`.
+  - Point 6, met for many-body scenes (threads, above). One large body stays on one thread.
+  - Open, as before: point 2 for the cells' relaxing arm (Diani et al. 2013's measured ball, being built) and
+    KB-SOFT-F32MOMENTUM1.
 - **2026-11-29, point 6, threads for the cells tier:** `SoftBodies.attach(physics, {threads})` (1 to 8) sweeps the
   bodies of cells of each pass on that many threads: a shared-memory build of the soft kernel
   (`packages/physics/src/soft-threads-wasm.ts`, 323,533 B raw, 111,712 B deflated, a lazy chunk loaded only with
