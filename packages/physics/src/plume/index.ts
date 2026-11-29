@@ -13,3 +13,4 @@ export {
   thermalStart,
   thermalStep,
 } from './thermal.js';
+export { hotGasReleases, type PlumeRelease, plumeWind } from './wind.js';

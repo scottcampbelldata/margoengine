@@ -10689,6 +10689,13 @@ same cloud. It publishes each thermal's centre, radius, top, speed, temperature,
 `'<id>:thermals'` field (`THERMAL_WORDS` 10 a row), for renderers, the camera and the dust a cloud carries.
 `plume.thermal(i)` reads one, and `plume.counts.steps` gives the work done.
 
+The column carries its dust. `plumeWind(releases, air)` is a Wind (the framework's flow-field contract): the ambient wind,
+plus inside each thermal the air it carries up with it, in a profile whose mean over the cloud is the cloud's own
+velocity. `hotGasReleases(source.hotGas())` gives the releases. Give it to AirborneParticles (ATMO-06) as its `wind`,
+and send FIRE-05's crater dust in through the airborne emissions (`new ExplosionSolver(id, {dust: airborne.emissionField})`).
+The dust then rises with the column and settles where it stops, its mass kept by the airborne solver to rounding. Each
+thermal's history is integrated once on its own clock, so a sample depends only on its point and time.
+
 ```js
 import { ExplosionSolver } from '@margoengine/physics/explosive';
 import { PlumeSolver } from '@margoengine/physics/plume';
