@@ -13749,6 +13749,22 @@ exercise the same public bake as imported and procedural hulls.
   in 1 - e^(-x)). The 1 mm floor of water that holds waves: J. McCowan, "On the highest wave of permanent type",
   Philosophical Magazine 38(233), 351-358, 1894, https://doi.org/10.1080/14786449408620643 (a wave is at most 0.78 of the
   depth high). `oneLessExp` is the Taylor series of 1 - e^(-u) in Horner form, own construction.
+- The look for film (2026-11-29, P10 point 7, `SpectralSea` `look` and `setLook`, `tests/sea-look.test.js`): the limiting
+  average steepness S_p = 2 pi Hs / (g Tp^2) of 1/15 at Tp 8 s or less, 1/25 at 15 s or more and linear between is DNV,
+  "Recommended practice DNV-RP-C205: Environmental conditions and environmental loads", Det Norske Veritas, 2010 and
+  2014, section 3.5 (short-term wave conditions, steepness criteria), as Statens vegvesen's Bjornafjorden metocean design
+  basis (https://dokument.vegvesen.no/dokument/basis/fil/22040748, ref. [3]) quotes it; downloaded, read and deleted. The
+  depth factor is R. Miche, "Mouvements ondulatoires de la mer en profondeur constante ou decroissante", Annales des Ponts
+  et Chaussees, 1944 (the breaking steepness H/L of 0.142 tanh(k d), here its tanh(k d) applied to DNV's deep-water
+  limit). The swell's spread is the cos^(2s)(theta / 2) form of M. S. Longuet-Higgins, D. E. Cartwright and N. D. Smith,
+  "Observations of the directional spectrum of sea waves using the motions of a floating buoy", Ocean Wave Spectra,
+  Prentice-Hall, 111-136, 1963, with the s values of Y. Goda and Y. Suzuki, "Computation of refraction and diffraction of
+  sea waves with Mitsuyasu's directional spectrum", Tech. Note Port and Harbour Res. Inst. 230, 1975 (as Y. Goda, Random
+  Seas and Design of Maritime Structures, World Scientific, 2000, section 2.3 gives them: 10 wind waves, 25 swell after a
+  short decay, 75 after a long one); its mean cosine s / (s + 1) is own derivation (the Beta integrals of cos^(2s)). The test's exactness of the grid sum
+  for a trigonometric polynomial of degree below the point count is the periodic trapezoid rule (L. N. Trefethen and J. A.
+  C. Weideman, "The exponentially convergent trapezoidal rule", SIAM Review 56(3), 2014). The swell's frequency band is
+  the existing `jonswap` (Hasselmann et al. 1973); the rest is own construction.
 - Slopes and capillary waves (2026-11-29, P10 point 2, `tests/sea-slopes.test.js`): `elfouhaily` of
   `packages/physics/src/waves/spectral.ts` is written from T. Elfouhaily, B. Chapron, K. Katsaros and D. Vandemark, "A
   unified directional spectrum for long and short wind-driven waves", J. Geophys. Res. 102(C7), 15781-15796, 1997,

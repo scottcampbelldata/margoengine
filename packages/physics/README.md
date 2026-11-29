@@ -4408,6 +4408,34 @@ console.log(significantHeight(spectrum).toFixed(1)); // 2.6 (m)
 console.log(sea.waveCount > 2000); // true: from 90 m waves to centimetre ripples
 ```
 
+**The look for film: steepness and swell.** `look: {steepness?, swell?}` (or `sea.setLook(look)` live) reshapes the
+spectrum the sea sums and keeps it a sea that can be. `steepness` (default 1, 0 or more) multiplies every wave's height at
+its own length. `swell: {share, period, direction, spread?, peakedness?}` moves `share` (0 to 1) of the sea's variance into
+a JONSWAP band of that peak period (within the grid) and peak enhancement (default 3.3), spread as cos^(2s)(dtheta / 2)
+about the direction it travels toward (`spread` s, 1 to 100, default 25, a swell after a short decay; Goda and Suzuki 1975),
+so the height stays the same. Each wave keeps its phase, so a shot can ease from one look to another, and the renderer
+draws the looked sea through `waveComponents`. A look that would make the wind sea or the swell steeper than a real sea
+breaks at (DNV-RP-C205's limiting average steepness 2 pi Hs / (g Tp^2), 1/15 at 8 s or less to 1/25 at 15 s or more, times
+tanh(k_p D) over a bottom) throws a coded `MargoError` naming the largest steepness that passes; a refused `setLook` changes
+nothing (`tests/sea-look.test.js`).
+
+```ts
+import {SpectralSea} from 'margoengine/physics/sea';
+import {jonswap} from 'margoengine/physics/waves';
+
+const spectrum = {
+  frequencies: Float64Array.from({length: 34}, (_, i) => 0.04 * 25 ** (i / 33)),
+  directions: Float64Array.from({length: 36}, (_, j) => (2 * Math.PI * j) / 36),
+  energy: new Float64Array(34 * 36),
+  depth: Infinity,
+  density: 1025,
+};
+jonswap({height: 2, period: 8, direction: 0}, spectrum);
+const sea = new SpectralSea({waves: spectrum, look: {steepness: 1.3, swell: {share: 0.4, period: 14, direction: 0.6}}});
+sea.setLook({steepness: 0.8}); // a calmer take, the same waves
+console.log(sea.look?.steepness); // 0.8
+```
+
 ### Wakes: the water a hull pushes (`WakeSolver`, `@margoengine/physics/sea`)
 
 `WakeSolver` is SEA-04: the local free surface a hull disturbs, on a grid around the ship, stepped by the world. Each

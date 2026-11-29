@@ -447,6 +447,13 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
   damping times its measured heave squared (0.5 %; the stepped damping is the kernel's to w dt), and its waves' load
   averages to zero (2 % of its swing; the drift force is second order). Heave alone in the test: a free sphere drifts down
   the swell and pitches with almost no damping, so it never reaches a steady swing to judge.
+- **Point 7, directable for film (2026-11-29, Claude laptop):** met. A seed picks the sea, `waveHit` of the loads places
+  a NewWave, and `SpectralSea` `look` (or `setLook` live) steers the look: `steepness` scales every height at its length
+  and `swell` mixes a share of the variance into a long-crested JONSWAP band (cos^(2s) spread), the height kept and every
+  wave keeping its phase, drawn directly through `waveComponents`. A look steeper than DNV-RP-C205's limiting average
+  steepness (times tanh(k_p D), Miche 1944) is refused with a coded error naming the largest that passes
+  (`tests/sea-look.test.js`: the factor exact, m0 kept to f32 rounding, the swell's mean cosine s / (s + 1), the limit at
+  the derived height in deep and 10 m water).
 
 ### P11. SEA-04 Interactive water ripples
 

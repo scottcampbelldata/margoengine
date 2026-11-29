@@ -46,10 +46,17 @@ import type {
 } from '@margoengine/math/fields';
 import { MargoError } from '@margoengine/math/errors';
 import { DEFAULT_GRAVITY, gravityMagnitude } from '@margoengine/math/gravity';
-import { cos, exp, sin } from '@margoengine/math/pinned';
+import { cos, exp, pow, sin } from '@margoengine/math/pinned';
 import { philox } from '@margoengine/math/random';
 import { LineSink, type LoadLines } from '../loads/debug-lines.js';
-import { bandWidth, oneLessExp, wavenumber } from '../waves/spectral.js';
+import {
+  bandWidth,
+  jonswap,
+  oneLessExp,
+  peakFrequency,
+  significantHeight,
+  wavenumber,
+} from '../waves/spectral.js';
 
 const TWO_PI = 6.283185307179586;
 /**
@@ -117,6 +124,47 @@ export interface SpectralSeaOptions {
    * the surface where the patch gives its velocity there (`velocityAt`: a WakeSolver made with `waterBelow`).
    */
   patches?: readonly SeaPatch[];
+  /** How the sea looks: its steepness and a swell mixed in (default the spectrum as it is). See {@link SeaLook}. */
+  look?: SeaLook;
+}
+
+/**
+ * Look parameters of a {@link SpectralSea} for film: they reshape the spectrum the sea sums and keep it a sea that can be
+ * (every wave linear, the energy accounted, each part no steeper than a real sea breaks at). A look that would make a part
+ * steeper than DNV-RP-C205's limiting average steepness (2 pi Hs / (g Tp^2) at most 1/15 at a peak period of 8 s or less,
+ * 1/25 at 15 s or more, linear between; times tanh(k_p D) over a bottom, after Miche 1944) is refused with a coded error
+ * naming the largest steepness that passes.
+ *
+ * ```ts
+ * const sea = new SpectralSea({waves, look: {steepness: 1.3, swell: {share: 0.4, period: 14, direction: 0.5}}});
+ * sea.setLook({steepness: 0.8}); // live, for a calmer shot: the waves keep their phases
+ * ```
+ */
+export interface SeaLook {
+  /**
+   * Multiplies every wave's height at its own length, so the sea's steepness (and its significant height) by the same
+   * factor, 0 or more: 0 is a flat sea, 1 the spectrum's own. Default 1.
+   */
+  readonly steepness?: number;
+  /** A swell mixed into the sea: a share of its energy moved into long-crested waves from afar. Default none. */
+  readonly swell?: SeaSwell;
+}
+
+/** The swell of a {@link SeaLook}: a JONSWAP band with a narrow cos^(2s) spread, which takes a share of the sea's energy. */
+export interface SeaSwell {
+  /** The share of the sea's variance the swell holds, 0 to 1; the wind sea keeps the rest, so the height stays the same. */
+  readonly share: number;
+  /** The swell's peak period, s, within the spectrum's frequency grid. */
+  readonly period: number;
+  /** Direction the swell travels toward, radians from +x toward +z. */
+  readonly direction: number;
+  /**
+   * The spreading exponent s of cos^(2s)(dtheta / 2) (Longuet-Higgins et al. 1963), 1 to 100: Goda and Suzuki (1975) give
+   * 25 for swell after a short decay and 75 after a long one, 10 for wind waves. Default 25.
+   */
+  readonly spread?: number;
+  /** The swell's JONSWAP peak enhancement, above 0. Default 3.3. */
+  readonly peakedness?: number;
 }
 
 /** A local surface a sea adds to its waves (`SpectralSea` `patches`): a wake, a splash field. */
@@ -146,6 +194,34 @@ function within(x: number, y: number, z: number, t: number): void {
     throw seaError(
       `A sea answers at finite places within ${FARTHEST} m of its cell and times within ${LATEST} s (got x ${x}, y ${y}, z ${z}, t ${t}); move the cell (a floating origin) or the clock's origin for more.`,
     );
+}
+
+/** Checks a look's numbers (its steepness against breaking is checked on the spectrum) and returns a frozen copy. */
+function checkLook(look: SeaLook | undefined): SeaLook | undefined {
+  if (look === undefined) return undefined;
+  if (!look || typeof look !== 'object')
+    throw seaError('A sea look is an object {steepness, swell}; pass one, or undefined for none.');
+  const { steepness = 1, swell } = look;
+  if (!(steepness >= 0 && Number.isFinite(steepness)))
+    throw seaError(`A look's steepness is a finite factor of 0 or more (got ${steepness}); 1 keeps the spectrum's.`);
+  if (swell === undefined) return Object.freeze({ steepness });
+  if (!swell || typeof swell !== 'object')
+    throw seaError('A look\'s swell is an object {share, period, direction}; pass one or leave it out.');
+  const { share, period, direction, spread = 25, peakedness = 3.3 } = swell;
+  if (!(share >= 0 && share <= 1))
+    throw seaError(`A swell's share of the sea's energy is 0 to 1 (got ${share}); pass a fraction such as 0.3.`);
+  if (!(period > 0 && Number.isFinite(period)))
+    throw seaError(`A swell's period is finite seconds above 0 (got ${period}); pass one such as 14.`);
+  if (!Number.isFinite(direction))
+    throw seaError(`A swell's direction is finite radians (got ${direction}); pass the way it travels.`);
+  if (!(spread >= 1 && spread <= 100))
+    throw seaError(`A swell's spread exponent is 1 to 100 (got ${spread}); 25 is a swell after a short decay.`);
+  if (!(peakedness > 0 && Number.isFinite(peakedness)))
+    throw seaError(`A swell's peak enhancement is finite and above 0 (got ${peakedness}); 3.3 is JONSWAP's.`);
+  return Object.freeze({
+    steepness,
+    swell: Object.freeze({ share, period, direction, spread, peakedness }),
+  });
 }
 
 /**
@@ -188,6 +264,9 @@ export class SpectralSea implements SeaSurface {
   private waterDensity = 0;
   private readonly flow: FlowSample = { velocity: [0, 0, 0], density: 0, temperature: 0 };
   private readonly patches: readonly SeaPatch[];
+  // The look (checked and copied) and the energies it shapes the spectrum into.
+  private seaLook?: SeaLook;
+  private looked = new Float64Array(0);
   // The latest time the sea was asked about: the debug view's default time.
   private latest = 0;
   private readonly local = {
@@ -211,6 +290,7 @@ export class SpectralSea implements SeaSurface {
       temperature = 288.15,
       surfaceTension = 0,
       patches = [],
+      look,
     } = options ?? ({} as never);
     if (!waves || typeof waves !== 'object')
       throw seaError('A sea needs its waves: pass a WaveSpectrumField or a spectrum as `waves`.');
@@ -244,6 +324,7 @@ export class SpectralSea implements SeaSurface {
     if (!Array.isArray(patches) || patches.some((p) => typeof p?.sample !== 'function'))
       throw seaError("A sea's patches are surfaces with sample(x, z); pass WakeSolvers or none.");
     this.patches = patches;
+    this.seaLook = checkLook(look);
     this.cell = isField(waves) ? waves.cell : [0, 0, 0];
     const sea = this;
     this.water = {
@@ -334,12 +415,104 @@ export class SpectralSea implements SeaSurface {
     return n;
   }
 
+  /** The sea's look (a checked copy), or undefined for the spectrum as it is. */
+  get look(): SeaLook | undefined {
+    return this.seaLook;
+  }
+
+  /**
+   * Sets the sea's look live (undefined for none) and reshapes its waves; each keeps its phase, so a shot can ease from
+   * one look to another. Nothing changes when it throws.
+   * @throws MargoError (code 'state', help link physics-sea) for a look out of range, or one that would make the sea or
+   * its swell steeper than a real sea breaks at (the message names the largest steepness that passes).
+   */
+  setLook(look: SeaLook | undefined): this {
+    const before = this.seaLook,
+      next = checkLook(look);
+    this.seaLook = next;
+    try {
+      this.refresh();
+    } catch (error) {
+      // refresh writes nothing when it throws; put the old look back so the sea stays as it was.
+      this.seaLook = before;
+      throw error;
+    }
+    return this;
+  }
+
+  /**
+   * The energies the sea sums: the spectrum's, or with a look the wind sea's times steepness^2 (1 - share) plus the
+   * swell's JONSWAP band holding steepness^2 share of the variance, spread as cos^(2s)(dtheta / 2) about its direction.
+   * Refuses a look whose wind sea or swell would pass the limiting steepness; writes no state of the sea but its scratch.
+   */
+  private shape(s: WaveSpectrumSample): ArrayLike<number> {
+    const look = this.seaLook;
+    if (!look) return s.energy;
+    const { frequencies: fs, directions: ds, energy } = s,
+      nf = fs.length,
+      nd = ds.length,
+      steep = look.steepness ?? 1,
+      swell = look.swell,
+      share = swell ? swell.share : 0,
+      hs = significantHeight(s);
+    if (swell && !(1 / swell.period >= fs[0]! && 1 / swell.period <= fs[nf - 1]!))
+      throw seaError(
+        `A swell's period lies within the spectrum's grid, ${1 / fs[nf - 1]!} to ${1 / fs[0]!} s (got ${swell.period} s); pass one in it.`,
+      );
+    // The largest steepness factor each part passes at: the wind sea only when the look makes it steeper than it is.
+    let allowed = Infinity;
+    if (hs > 0 && steep * Math.sqrt(1 - share) > 1)
+      allowed = Math.min(allowed, this.steepest(1 / peakFrequency(s), s.depth) / (hs * Math.sqrt(1 - share)));
+    if (swell && hs > 0 && share > 0)
+      allowed = Math.min(allowed, this.steepest(swell.period, s.depth) / (hs * Math.sqrt(share)));
+    if (steep > allowed)
+      throw seaError(
+        `A look's steepness ${steep} makes ${swell && share > 0 ? 'the sea or its swell' : 'the sea'} steeper than a real sea breaks at (DNV-RP-C205); pass ${Math.floor(allowed * 1000) / 1000} or less.`,
+      );
+    const out = this.looked.length === energy.length ? this.looked : (this.looked = new Float64Array(energy.length)),
+      wind = steep * steep * (1 - share);
+    for (let n = 0; n < energy.length; n++) out[n] = wind * energy[n]!;
+    const height = steep * hs * Math.sqrt(share);
+    if (!swell || !(height > 0)) return out;
+    const band = jonswap(
+        { height, period: swell.period, direction: swell.direction, peakedness: swell.peakedness },
+        { ...s, energy: new Float64Array(energy.length) },
+        this.g,
+      ).energy,
+      weight = new Float64Array(nd),
+      s2 = swell.spread ?? 25;
+    let sum = 0;
+    for (let j = 0; j < nd; j++) sum += weight[j] = pow((1 + cos(ds[j]! - swell.direction)) / 2, s2);
+    // Each frequency keeps the band's energy and takes the narrow spread, so the swell's variance stays height^2 / 16.
+    for (let i = 0; i < nf; i++) {
+      let total = 0;
+      for (let j = 0; j < nd; j++) total += band[i * nd + j]!;
+      for (let j = 0; j < nd; j++) out[i * nd + j]! += (total * weight[j]!) / sum;
+    }
+    return out;
+  }
+
+  /**
+   * The largest significant height over its peak wavelength a sea of peak period `tp` s reaches before it breaks:
+   * DNV-RP-C205's limiting average steepness, 2 pi Hs / (g Tp^2) of 1/15 at 8 s or less to 1/25 at 15 s or more, linear
+   * between, over a bottom times tanh(k_p D) (Miche 1944). Returned as Hs at a factor of 1, m: limit / k_p * 2 pi.
+   */
+  private steepest(tp: number, depth: number): number {
+    const limit = tp <= 8 ? 1 / 15 : tp >= 15 ? 1 / 25 : 1 / 15 + ((tp - 8) / 7) * (1 / 25 - 1 / 15),
+      k = wavenumber(1 / tp, depth, this.g, 0),
+      // In deep water k = (2 pi / Tp)^2 / g, so Hs = limit g Tp^2 / (2 pi): DNV's own form.
+      kd = depth < Infinity ? k * depth : Infinity,
+      miche = kd < 20 ? (1 - exp(-2 * kd)) / (1 + exp(-2 * kd)) : 1;
+    return (limit * miche * TWO_PI) / k;
+  }
+
   /**
    * Reads the spectrum again (the wave solver moves it on with the world clock) and sets the waves' amplitudes from it. A
    * wave keeps its phase, so the sea changes smoothly as its spectrum grows or decays.
    * @throws MargoError (code 'state') for a spectrum whose energy does not match its frequencies and directions, whose
    * frequencies are not finite, above 0 and increasing, whose directions or energies are not finite (energies at least
-   * 0), or whose depth (0 for land, Infinity for deep water) or density is out of range. Nothing changes when it throws.
+   * 0), or whose depth (0 for land, Infinity for deep water) or density is out of range, or on which the sea's look
+   * would break (see {@link SeaLook}). Nothing changes when it throws.
    */
   refresh(): this {
     const s = isField(this.waves) ? this.waves.sample(this.at[0], this.at[1], this.spectrum) : this.waves,
@@ -377,6 +550,7 @@ export class SpectralSea implements SeaSurface {
       throw seaError(`A spectrum's depth is at least 0 m, Infinity for deep water (got ${s.depth}).`);
     if (s.depth > 0 && !(Number.isFinite(s.density) && s.density > 0))
       throw seaError(`Water has a finite density above 0 (got ${s.density} kg/m^3); pass about 1025 for sea water.`);
+    const shaped = this.shape(s);
     this.spectrum = s;
     this.depth = s.depth;
     this.waterDensity = s.depth > 0 ? s.density : 0;
@@ -404,7 +578,7 @@ export class SpectralSea implements SeaSurface {
       // waves with energy.
       let m = 0;
       for (let j = 0; j < nd; j++) {
-        if (!(energy[i * nd + j]! > 0)) continue;
+        if (!(shaped[i * nd + j]! > 0)) continue;
         philox(i, j, 0, 0, this.seed, PHASE_STREAM, random);
         lots[j] = random[1]! + j / nd;
         order[m++] = j;
@@ -417,7 +591,7 @@ export class SpectralSea implements SeaSurface {
         if (!(k > 0)) continue;
         const theta = ds[j]!;
         philox(i, j, 0, 0, this.seed, PHASE_STREAM, random);
-        this.amp[n] = Math.sqrt(2 * energy[i * nd + j]! * df * dtheta);
+        this.amp[n] = Math.sqrt(2 * shaped[i * nd + j]! * df * dtheta);
         this.k[n] = k;
         this.lift[n] = 1 + (capillarity * k * k) / this.g;
         this.kx[n] = k * cos(theta);

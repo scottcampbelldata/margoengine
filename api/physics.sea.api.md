@@ -40,6 +40,19 @@ export interface SeaDebugOptions {
     readonly velocity?: number;
 }
 
+export interface SeaLook {
+    readonly steepness?: number;
+    readonly swell?: SeaSwell;
+}
+
+export interface SeaSwell {
+    readonly share: number;
+    readonly period: number;
+    readonly direction: number;
+    readonly spread?: number;
+    readonly peakedness?: number;
+}
+
 export class SpectralSea implements SeaSurface {
     readonly cell: FlowCell;
     readonly water: SeaWater;
@@ -50,6 +63,8 @@ export class SpectralSea implements SeaSurface {
     elevation(x: number, z: number, t: number): number;
     pressure(x: number, y: number, z: number, t: number): number;
     waveComponents(t: number, out: Float32Array): number;
+    get look(): SeaLook | undefined;
+    setLook(look: SeaLook | undefined): this;
     refresh(): this;
     sample(x: number, z: number, t: number, out?: SeaSurfaceSample): SeaSurfaceSample;
     debugRender(options?: SeaDebugOptions): LoadLines;
@@ -64,6 +79,7 @@ export interface SpectralSeaOptions {
     temperature?: number;
     surfaceTension?: number;
     patches?: readonly SeaPatch[];
+    look?: SeaLook;
 }
 
 export interface SubmergedWakeSource {
