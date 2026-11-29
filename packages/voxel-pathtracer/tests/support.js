@@ -50,7 +50,7 @@ export function fakeDevice({
     lost: new Promise((resolve) => {
       lose = resolve;
     }),
-    lose: () => lose({ reason: 'destroyed', message: 'test' }),
+    lose: (info = { reason: 'destroyed', message: 'test' }) => lose(info),
     createBuffer({ size, usage }) {
       assert.ok(size <= maxBufferSize, `buffer ${size} exceeds maxBufferSize ${maxBufferSize}`);
       const data = new ArrayBuffer(size),

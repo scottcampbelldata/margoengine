@@ -178,6 +178,8 @@ interface SceneBuffers {
 interface Gpu {
   device: GPUDevice;
   lost: boolean;
+  /** Why the device was lost, as its `lost` promise gave it (KB-COMPAT-LOSTWHY1). */
+  lostWhy?: string;
   /** The work this device's trace submissions carry (dispatch.ts), from its measured speed. */
   pacer: WorkPacer;
   /** A viewport frame's submissions still being measured (one group at a time). */
@@ -359,22 +361,25 @@ let serial = 0;
 // back, so one per tracer kept each disposed tracer, its GPU state and (on the WebGL2 layer) its buffers' CPU copies
 // reachable for as long as the device lived. The device's one reaction closes over this set only; a released state
 // leaves it.
-const lostWatch = new WeakMap<GPUDevice, { lost: boolean; states: Set<{ lost: boolean }> }>();
-const watchLost = (device: GPUDevice, state: { lost: boolean }) => {
+// Each state also keeps why (the lost info's reason and message), so an error thrown for the loss names its cause.
+type LostState = { lost: boolean; lostWhy?: string };
+const lostWatch = new WeakMap<GPUDevice, { lost: boolean; why?: string; states: Set<LostState> }>();
+const watchLost = (device: GPUDevice, state: LostState) => {
   let watch = lostWatch.get(device);
   if (!watch) {
-    const w: { lost: boolean; states: Set<{ lost: boolean }> } = (watch = { lost: false, states: new Set() });
+    const w: { lost: boolean; why?: string; states: Set<LostState> } = (watch = { lost: false, states: new Set() });
     lostWatch.set(device, w);
-    void device.lost?.then(() => {
+    void device.lost?.then((info?: GPUDeviceLostInfo) => {
       w.lost = true;
-      for (const s of w.states) s.lost = true;
+      w.why = info ? `${info.reason}: ${info.message || 'no message'}` : undefined;
+      for (const s of w.states) (s.lost = true), (s.lostWhy = w.why);
       w.states.clear();
     });
   }
-  if (watch.lost) state.lost = true;
+  if (watch.lost) (state.lost = true), (state.lostWhy = watch.why);
   else watch.states.add(state);
 };
-const unwatchLost = (device: GPUDevice, state: { lost: boolean }) => lostWatch.get(device)?.states.delete(state);
+const unwatchLost = (device: GPUDevice, state: LostState) => lostWatch.get(device)?.states.delete(state);
 /** Returns `s`, or throws its motion interval error when `o` opens the shutter. */
 const moving = (s: SceneSnapshot, o: Settings): SceneSnapshot => {
   if (o.shutter > 0 && s.motionError) throw s.motionError;
@@ -2302,7 +2307,10 @@ export class VoxelPathTracer implements EnginePlugin {
         aborted(o.signal);
         this.#alive();
         if (gpu.lost || this.#gpu !== gpu)
-          throw new MargoError('failed', 'VoxelPathTracer lost its GPU device during the render; render again');
+          throw new MargoError(
+            'failed',
+            `VoxelPathTracer lost its GPU device during the render${gpu.lostWhy ? ` (${gpu.lostWhy})` : ''}; render again`,
+          );
       };
       for (let y0 = 0; y0 < o.height; y0 += TILE) {
         const rows = Math.min(TILE, o.height - y0),

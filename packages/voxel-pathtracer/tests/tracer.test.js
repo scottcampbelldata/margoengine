@@ -802,6 +802,20 @@ test('a capture whose device is lost rejects with MargoError failed', async () =
   tracer.dispose();
 });
 
+// Regression (KB-COMPAT-LOSTWHY1): on WebKit's Windows build the layer row failed with "lost its GPU device during the
+// render" and nothing more, so a run could not say whether the context was lost, the device destroyed or a lazy part
+// failed to load. The error now carries the lost info's reason and message.
+test('a render whose device is lost names why the device was lost', async () => {
+  const { tracer, device } = await ready();
+  device.lose({ reason: 'unknown', message: 'The WebGL2 context was lost' });
+  await settle();
+  await assert.rejects(
+    tracer.capture({ width: 8, height: 8, samples: 1 }),
+    (e) => isMargo('failed')(e) && /lost its GPU device during the render \(unknown: The WebGL2 context was lost\)/.test(e.message),
+  );
+  tracer.dispose();
+});
+
 // Regression (2026-11-11): every tracer hung a reaction on its device's `lost` promise whose closure held the tracer
 // and its GPU state, so a disposed tracer, its buffers and (on the WebGL2 layer) their CPU copies lived as long as the
 // device. A page that made a tracer per check grew to 4.7 GB of JavaScript heap over 204 renders and stalled.

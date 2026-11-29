@@ -4533,6 +4533,19 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   compiles again at its first draw for 3.0 s on Chrome's GPU main thread (`D3DCompile` there, one call), after its 3.8 s
   link on a worker; the page waits for it in the next framebuffer status check. Chrome keeps the context; it is the
   largest single wait left on that page's start after KB-COMPAT-SYNCLINK1.
+- **Regression found, 2026-11-29 (lane A):** the WebKit row now loses the context in every run: 10 of 10 on main
+  (52836a750b, 33 to 40 s each), against 2 of 25 on 2026-11-27. Bisected by building only the layer's `src` at each
+  commit, same page, same load (66 to 83 percent CPU from other apps): efdf5d9a0e^ 3 of 3 pass, efdf5d9a0e
+  (KB-COMPAT-SYNCLINK1) 2 of 2 pass, 85f5d957cf (KB-COMPAT-FBSTATUS1, the status read once per attachment signature)
+  2 of 2 lost. The per-framebuffer status read was where each program's draw-time compile was waited out on its own;
+  without it several compiles land in one later wait past WebKit's 15 s. Tried and dropped (5 of 5 still lost each): one
+  status read after each never-warmed program's first draw, then once per program and target layout, on every
+  renderer (WebKit reports "Apple GPU" over Direct3D, so the layer cannot test for Direct3D there). Next: log where the
+  waits fall in the WebKit page (each waiting call's time) at 85f5d957cf and its parent, and put the waits back where
+  the parent had them without the 2,473 reads of ten-thousand-trees, or revert 85f5d957cf if that cannot be done.
+- **Margo, 2026-11-29:** the tracer's error now names the loss ("lost its GPU device during the render (unknown: The
+  WebGL2 context was lost)"), as the device's lost info gives it, so a matrix row says why without page logging.
+  Regression: `packages/voxel-pathtracer/tests/tracer.test.js` ("a render whose device is lost names why").
 
 ### Open (below Margo) 2026-11-27: on WebKit's Windows build the WebGL2 layer copies unpremultiplied ImageBitmaps wrong (KB-WEBKIT-BITMAPALPHA1, browser; webgl2-compat)
 
