@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Rods, ropes and cables - Margo Engine Test</title>
+<style>
+  body { margin: 0; background: #0d1117; color: #c9d1d9; font: 14px system-ui, sans-serif; }
+  canvas { display: block; width: 100%; height: 70vh; outline: none; touch-action: none; }
+  #controls { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; }
+  button { font: inherit; padding: 6px 10px; }
+  #status, #help { padding: 0 8px 8px; }
+  output { font-variant-numeric: tabular-nums; }
+</style>
+<canvas id="view" tabindex="0" aria-label="A rope carrying a crate, a cable strumming in a current, a mooring line from a buoy and a load held over a bollard"></canvas>
+<div id="controls">
+  <button id="btnHaul">Haul the line over the bollard 0.5 m</button>
+  <button id="btnCurrent">Current to 1.2 m/s</button>
+  <button id="btnSurge">Surge the buoy</button>
+  <button id="btnCastOff">Cast the crate's rope off</button>
+  <button id="btnDebug">Debug view: off</button>
+</div>
+<p id="help">Left, a 50 kg load hangs on a line over a bollard, held at a cleat by a fifth of its weight (capstan friction, half a turn); hauling the cleat lifts it. Next, a rope from a hook carries a crate. Middle, a taut cable across a current strums across the flow as its wakes lock to it. Right, a mooring line runs from an anchor along the seabed to a buoy; a surging buoy lifts it off the seabed and its tension swings. The debug view draws the rope's and cable's links and joints.</p>
+<p><output id="readout">The readout appears when the scene is ready.</output></p>
+<div id="status" role="status">Starting the rods scene…</div>
+<script type="module" src="./rods.ts"></script></html>

@@ -607,6 +607,8 @@ Coming from three.js: the `physics_ammo_rope` example makes a rope as an Ammo so
 segment count, anchors its ends to bodies and lets it collide with them. Here that is `new Rod(physics, {start, end,
 segments, attachStart: body, attachEnd: body})`; its links collide through the rigid solver, `rod.points()` is the
 polyline to draw as a line or a tube, and the rod's bending, twisting, stretching, water and wind come with it.
+`examples/test-pages/rods.html` shows a rope carrying a crate, a cable strumming in a current, a mooring line from a buoy and
+a load held over a bollard, with the shared debug view (`PhysicsDebugView`), which draws a rod's links and joints.
 
 For direction, a rod blends toward a shape you give it: `rod.setTarget(points, {frequency, damping})` pulls each link toward
 its place on `points` as a spring on its own mass (default 1 Hz, critically damped), with its bending, loads and contacts
