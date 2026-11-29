@@ -9968,6 +9968,21 @@ scenes films use, and the joints solve by paths (a dense Newton solve along each
 four lanes would share. Wall-clock speed against Rapier's joint demos waits for the
 quiet speed phase.
 
+## Joint extremes (DYN-03 point 5, own solver)
+
+The documented range, swept by `packages/physics/tests/joint-extremes.test.js` at the default tier (8 substeps of a 60 Hz
+step): an end mass of 1/100 to 10,000 times the other links', chains of 1 to 512 links, links of 2 mm to 200 m, runs of
+20,000 steps (a double pendulum on ball joints and on hinges), and a whirl about a hinge to 1,000 rad/s. Across it no
+reading goes non-finite, the anchors stay within 0.1% of a link of each other (2.3e-4 at the 10,000 end mass, the worst)
+and the energy never rises by more than 0.1% of the chain's m g L n (6.4e-4 at the 1/100 end mass, the worst). A body
+orbiting an anchor it is off loses speed as its turn per substep grows, and never gains it: in 1 s the default tier keeps
+99.9998% of 10 rad/s, 99.97% of 30, 97% of 100 and 49% of 300 at a 0.1 m arm, and `fidelity: 'high'` (32 substeps) keeps
+99.87% of 10, 99.9996% of 30, 99.95% of 100 and 96% of 300; a spin about the joint axis through the body's centre keeps its speed exactly
+at 1,000 rad/s. Fast rotor blades and flails on offset hinges take `fidelity: 'high'` or more substeps. Refused with a
+coded `unsupported` error (`#physics-joints`): a non-finite anchor, a zero axis, limits with min above max, a negative or
+NaN `maxForce`, a non-finite motor target speed or position, a negative or non-finite motor stiffness or damping, a break
+limit of 0 or less and a rope length of 0 or less.
+
 ## Ragdoll balance on the kernel: motors alone hold a standing pose (accepted difference)
 
 On Rapier a powered ragdoll with no balance controller sank to 0.74 of its standing height in three seconds, its ankles rolling over (foot cone 0.66 rad), and `balance.test.js` asserted that. On the kernel the same motors hold the pose (hips at 98.4 percent of their height, still after ten seconds, feet deflected 0.24 rad). A straight standing pose needs about no ankle torque, and the motors are the same spring on both solvers: a rod on a spherical or a cone joint under a force-model motor sags by the closed form m g L / (2 k) (0.049 rad at k = 200 against the kernel's 0.049, spherical and cone alike, and Rapier's 0.056, within 15 percent, with a `maxForce` cap acting the same on both; `packages/physics/tests/next-cone-motor-oracle.test.js`). So the old expectation encoded Rapier's softer joints and contacts, and the test now asks that the motors hold the pose. Push recovery is not part of this difference: it is a ragdoll controller fault (KB-PHYS-SWITCH-BAL1).

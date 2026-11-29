@@ -233,7 +233,25 @@ const locks: Readonly<Partial<Record<JointType | 'cone', number>>> = {
 };
 
 /** A motor given as a frequency and damping ratio, as the stiffness and damping of the acceleration model it means. */
+/** Refuses a motor number that is not finite, and a negative stiffness or damping, which would feed energy in. */
+function checkMotor(
+  motor: Pick<MotorOptions, 'targetPosition' | 'stiffness' | 'damping'> & { targetVelocity?: unknown },
+): void {
+  const speed = motor.targetVelocity;
+  for (const v of Array.isArray(speed) ? speed : [speed])
+    if (v !== undefined && !Number.isFinite(v))
+      throw jointInput('Motor targetVelocity must be finite; pass radians or metres per second.');
+  if (motor.targetPosition !== undefined && !Number.isFinite(motor.targetPosition))
+    throw jointInput('Motor targetPosition must be finite; pass radians or metres.');
+  for (const key of ['stiffness', 'damping'] as const) {
+    const v = motor[key];
+    if (v !== undefined && !(v >= 0 && Number.isFinite(v)))
+      throw jointInput(`Motor ${key} must be a finite number of at least 0; a negative one would feed energy in.`);
+  }
+}
+
 function springForm(motor: MotorOptions): MotorOptions {
+  checkMotor(motor);
   const { frequency, dampingRatio } = motor;
   if (frequency === undefined) {
     if (dampingRatio !== undefined)
@@ -669,6 +687,7 @@ export class PhysicsJoint {
     const squared = x * x + y * y + z * z + w * w;
     if (!(squared > 0.998 && squared < 1.002))
       throw jointInput('Rotation motors need a unit quaternion [x, y, z, w]; normalize the rotation.');
+    checkMotor(motor);
     const cap = motor.maxForce ?? Infinity;
     if (!(cap >= 0)) throw jointInput('Motor maxForce must be 0 or more; pass newtons or newton metres.');
     const { row } = this,
