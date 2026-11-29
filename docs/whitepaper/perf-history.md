@@ -1,5 +1,19 @@
 # Performance history: losses, causes and fixes
 
+## WebGL2 layer: staged path programs compiled every page's code (2026-11-29, in part)
+
+- **Loss:** on ANGLE Direct3D 11 every staged program of the voxel path tracer compiles again at its first draw, and
+  WebKit's Windows build loses the context when one wait passes 15 s; the base tracer's longest program took 5.07 s
+  of `D3DCompile` offline (loaded workstation).
+- **Cause:** a program draws once for each state page it writes, and with the page a uniform each draw's program held
+  the code of all its pages; the compiler's time follows the live code, not the outputs.
+- **Fix:** seven stages are one pipeline per page they write, the page a pipeline constant, and the hit walk has one
+  half-block walk call site. Paired offline compiles, old and new interleaved, minimum of three rounds: longest
+  program 5.07 to 3.79 s, surface 5.07 to 2.63 s, hit 4.17 to 3.79 s; the cost is a longer cold start, all programs
+  19.84 to 24.92 s (base) and 81.07 to 105.59 s (mesh PBR, one round), mesh PBR's cold first image 98.7 to 104.8 s.
+  Same read-backs and images before and after. Known bug KB-COMPAT-LOSTWHY1; method in
+  [reproduce.md](reproduce.md#staged-path-programs-direct3d-11-compile-2026-11-29).
+
 ## WebGL2 layer: warmUp linked one pipeline per round (2026-11-28, fixed)
 
 - **Loss:** with `warmUp` (`@margoengine/quality/warm`) `demos/ten-thousand-trees` took 28 to 41 s to start on the

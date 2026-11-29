@@ -651,7 +651,8 @@ test("on the WebGL2 layer trace compiles as the route's staged fragment programs
   assert.equal(add.targets.find((t) => t.name === 'caustics').stores, 8, 'two lanes of four words');
   for (const stage of ['hit', 'vertex', 'surface', 'shadow'])
     assert.ok(
-      layer.draws.some((d) => d.label === `voxel-pathtracer ${stage}`),
+      // One pipeline a page for a stage compiled once a page (`voxel-pathtracer <stage> <page>`, KB-COMPAT-LOSTWHY1).
+      layer.draws.some((d) => d.label.replace(/ \d+$/, '') === `voxel-pathtracer ${stage}`),
       stage,
     );
   assert.ok(!layer.kernels.includes('trace'), 'no trace compute pipeline for the CPU tier');

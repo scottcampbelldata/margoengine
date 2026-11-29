@@ -22,6 +22,10 @@ const STAGES = ['start', 'hit', 'vertex', 'surface', 'sample', 'shadow', 'gather
 // The programs of a case: tracers with mesh emitters add `emit` (their radiance, KB5451).
 const stagesOf = (name) => (name === 'mesh' || name.startsWith('compose') ? [...STAGES, 'emit'] : STAGES);
 
+// A stage's pipeline: its first page's, for a stage compiled once a page (`voxel-pathtracer <stage> <page>`).
+const stageOf = (label) => label?.replace(/^(voxel-pathtracer \w+) \d+$/, '$1');
+const pipelineOf = (pipelines, stage) => pipelines.find((x) => stageOf(x.label) === `voxel-pathtracer ${stage}`);
+
 // A fake device of the WebGL2 layer: the tracer takes its compatibility route there.
 function harness() {
   const device = fakeDevice(),
@@ -108,7 +112,7 @@ for (const [name, attach] of cases)
         );
         assert.doesNotMatch(code, /z_once/, `${name}: a one-pass loop is left`);
       }
-      const labels = h.pipelines.map((p) => p.label);
+      const labels = h.pipelines.map((p) => stageOf(p.label));
       for (const stage of [...stagesOf(name), 'census']) assert.ok(labels.includes(`voxel-pathtracer ${stage}`), stage);
       // The census: no colour target; its mark writes stencil bit 1 where a path finished an iteration before, every
       // program of the loop draws only where it is 0 (start, which comes before any mark, and finish draw everywhere),
@@ -124,7 +128,7 @@ for (const [name, attach] of cases)
       assert.deepEqual(count.depthStencil.stencilFront, { compare: 'equal' });
       assert.equal(count.depthStencil.stencilWriteMask, 0);
       for (const stage of stagesOf(name)) {
-        const p = h.pipelines.find((x) => x.label === `voxel-pathtracer ${stage}`);
+        const p = pipelineOf(h.pipelines, stage);
         if (stage === 'start' || stage === 'finish') assert.equal(p.depthStencil, undefined, stage);
         else assert.deepEqual(p.depthStencil?.stencilFront, { compare: 'equal' }, stage);
       }
@@ -402,7 +406,7 @@ for (const [name, attach] of [...cases, meshPBRCase])
       tracer = await attach(h.engine);
     try {
       await tracer.ready;
-      const code = h.pipelines.find((x) => x.label === 'voxel-pathtracer surface').fragment.module.code;
+      const code = pipelineOf(h.pipelines, 'surface').fragment.module.code;
       const { copies } = inlinedCopies(code, 'stage');
       assert.equal(copies.get('localX'), 1, `${name}: ${copies.get('localX')} localX copies`);
       assert.equal(copies.get('motionRotation'), 3, `${name}: ${copies.get('motionRotation')} motion rotations`);
@@ -419,7 +423,7 @@ test('mesh PBR evaluates its shading normal and material in programs of their ow
     tracer = await meshPBRCase[1](h.engine);
   try {
     await tracer.ready;
-    const code = (stage) => h.pipelines.find((x) => x.label === `voxel-pathtracer ${stage}`)?.fragment.module.code,
+    const code = (stage) => pipelineOf(h.pipelines, stage)?.fragment.module.code,
       calls = (stage, fn) => inlinedCopies(code(stage), 'stage').copies.get(fn) ?? 0;
     assert.equal(calls('shading', 'triangleShading'), 1);
     assert.equal(calls('material', 'pbrMaterial'), 1);
@@ -438,7 +442,7 @@ test('mesh PBR evaluates its shading normal and material in programs of their ow
     mesh = await MeshPathTracer.create(plain.engine, { scene: meshScene() });
   try {
     await mesh.ready;
-    const labels = plain.pipelines.map((p) => p.label);
+    const labels = plain.pipelines.map((p) => stageOf(p.label));
     assert.ok(!labels.includes('voxel-pathtracer shading') && !labels.includes('voxel-pathtracer material'));
   } finally {
     mesh.dispose();
@@ -455,7 +459,7 @@ test('mesh emitters evaluate their radiance in a program of its own between samp
     tracer = await meshPBRCase[1](h.engine);
   try {
     await tracer.ready;
-    const code = (stage) => h.pipelines.find((x) => x.label === `voxel-pathtracer ${stage}`)?.fragment.module.code,
+    const code = (stage) => pipelineOf(h.pipelines, stage)?.fragment.module.code,
       calls = (stage, fn) => inlinedCopies(code(stage), 'stage').copies.get(fn) ?? 0;
     assert.equal(calls('emit', 'meshEmitterRadiance'), 1);
     assert.equal(calls('emit', 'pbrEmitterRadiance'), 1);
@@ -500,7 +504,7 @@ test('mesh emitters evaluate their radiance in a program of its own between samp
     base = await VoxelPathTracer.attach(plain.engine, { scene: simpleScene() });
   try {
     await base.ready;
-    assert.ok(!plain.pipelines.some((p) => p.label === 'voxel-pathtracer emit'));
+    assert.ok(!plain.pipelines.some((p) => stageOf(p.label) === 'voxel-pathtracer emit'));
     const trace = plain.modules.find((c) => c.includes('fn radiance(') && c.includes('fn trace('));
     assert.deepEqual(stagedTrace(trace).emits, []);
   } finally {
@@ -547,7 +551,7 @@ for (const [name, attach] of cases)
     try {
       await tracer.ready;
       const copies = (label) =>
-        inlinedCopies(h.pipelines.find((x) => x.label === `voxel-pathtracer ${label}`).fragment.module.code, 'stage')
+        inlinedCopies(pipelineOf(h.pipelines, label).fragment.module.code, 'stage')
           .copies;
       for (const label of ['sample', 'post']) {
         const c = copies(label);
@@ -585,7 +589,7 @@ for (const [name, attach] of cases)
       assert.ok(staged.length > 0);
       for (const code of staged) assert.doesNotMatch(code, /@location\(7\)/, `${name}: a program writes location 7`);
       for (const stage of STAGES.filter((s) => s !== 'finish')) {
-        const p = h.pipelines.find((x) => x.label === `voxel-pathtracer ${stage}`);
+        const p = pipelineOf(h.pipelines, stage);
         assert.equal(p.fragment.targets.length, 7, `${name}: ${stage} writes ${p.fragment.targets.length} layers`);
       }
     } finally {
@@ -750,6 +754,63 @@ const iterationPasses = (s) =>
       (s.emits.includes(q) ? s.writes.emit.length : 0),
     0,
   );
+
+// KB-COMPAT-LOSTWHY1: a program draws once for each page it writes, and with the page a uniform each draw's program held
+// the code of all seven pages; Direct3D's compiler spends its time on the live code, so the stages of PAGE_PROGRAMS are
+// one pipeline a page, the page the pipeline constant ZPAGE, and the compiler drops what that page does not hold. The
+// same pages, passes and values; `start`, `hit`, `post`, `sample` and `finish` stay one program.
+test('a stage of PAGE_PROGRAMS is compiled once for each page it writes (KB-COMPAT-LOSTWHY1)', async () => {
+  await moduleHooks([{ source: new URL('../src/', import.meta.url).href }]);
+  const { stagedTrace, PAGE_PROGRAMS } = await import('../src/compat-staged.ts');
+  for (const [name, attach] of [...cases, meshPBRCase]) {
+    const h = harness(),
+      tracer = await attach(h.engine);
+    try {
+      await tracer.ready;
+      const s = stagedTrace(h.modules.find((c) => c.includes('fn radiance(') && c.includes('fn trace('))),
+        of = (stage) => h.pipelines.filter((x) => stageOf(x.label) === `voxel-pathtracer ${stage}`);
+      assert.deepEqual(
+        s.paged,
+        Object.keys(s.modules).filter((k) => PAGE_PROGRAMS.has(k)),
+        name,
+      );
+      for (const stage of ['vertex', 'surface', 'shadow', 'gather']) assert.ok(s.paged.includes(stage), `${name} ${stage}`);
+      for (const stage of ['start', 'hit', 'post', 'sample', 'finish'])
+        assert.ok(!s.paged.includes(stage), `${name} ${stage}: one program`);
+      for (const stage of Object.keys(s.modules)) {
+        const ps = of(stage);
+        if (!PAGE_PROGRAMS.has(stage)) {
+          assert.equal(ps.length, 1, `${name} ${stage}: one program`);
+          assert.equal(ps[0].fragment.constants?.ZPAGE, undefined, `${name} ${stage}`);
+          continue;
+        }
+        assert.deepEqual(
+          ps.map((x) => x.fragment.constants.ZPAGE),
+          s.writes[stage],
+          `${name} ${stage}: one pipeline for each page it writes`,
+        );
+        assert.deepEqual(
+          ps.map((x) => x.label),
+          s.writes[stage].map((page) => `voxel-pathtracer ${stage} ${page}`),
+        );
+        const code = ps[0].fragment.module.code;
+        assert.ok(ps.every((x) => x.fragment.module === ps[0].fragment.module), `${name} ${stage}: one module`);
+        assert.match(code, /\boverride ZPAGE:u32=0u;/, `${name} ${stage}`);
+        assert.doesNotMatch(code, /zstep\.page/, `${name} ${stage}: the page is a constant`);
+        assert.doesNotThrow(() => checkWGSL(code), `${name} ${stage}`);
+      }
+      assert.match(of('start')[0].fragment.module.code, /zStore\(S,zstep\.page\)/, `${name}: start writes every page`);
+      if (name === 'base') assert.equal(iterationPasses(s), 42, 'the same passes an iteration');
+      // The voxel walk's half-block walks at one call site (SHAPE_WALK): hit held two octWalk copies.
+      const hit = inlinedCopies(of('hit')[0].fragment.module.code, 'stage').copies;
+      assert.equal(hit.get('octWalk'), 1, `${name}: octWalk copies in hit`);
+      assert.equal(hit.get('zShapeWalk'), 1, name);
+      assert.equal(hit.get('shapeCut') ?? 0, 0, name);
+    } finally {
+      tracer.dispose();
+    }
+  }
+});
 
 test('the staged state is laid out for the fewest passes an iteration (KB-L5a-10)', async () => {
   await moduleHooks([{ source: new URL('../src/', import.meta.url).href }]);

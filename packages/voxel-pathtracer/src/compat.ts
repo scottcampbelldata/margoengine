@@ -76,7 +76,11 @@ export interface TraceInputs {
 /** The route's stand-in for the `trace` compute pipeline: its programs, `sums` the last. */
 export interface RouteKernel {
   readonly sums: GPURenderPipeline;
-  readonly stages: Readonly<Record<Stage, GPURenderPipeline>>;
+  /**
+   * Each stage's pipeline for each page it writes: one per page for the stages of `StagedTrace.paged` (the page a
+   * pipeline constant), the same pipeline for every page of any other.
+   */
+  readonly stages: Readonly<Record<Stage, Readonly<Record<number, GPURenderPipeline>>>>;
 }
 
 const SUMS = 'rgba32float',
@@ -309,12 +313,19 @@ export class TraceRoute {
         stencilWriteMask: 0,
       },
       stages = Object.keys(this.#modules) as Stage[],
+      // [stage, page]: one pipeline a page of a stage of `paged` (ZPAGE that page, KB-COMPAT-LOSTWHY1), else one.
+      programs = stages.flatMap((stage): (readonly [Stage, number | undefined])[] =>
+        this.#staged.paged.includes(stage)
+          ? this.#staged.writes[stage]!.map((page) => [stage, page] as const)
+          : [[stage, undefined] as const],
+      ),
       pipelines = await Promise.all(
-        stages.map((stage) => {
+        programs.map(([stage, page]) => {
           const finish = stage === 'finish',
-            module = this.#modules[stage];
+            module = this.#modules[stage],
+            constants = { ...(tables ? { TABLES: 1 } : {}), ...(page === undefined ? {} : { ZPAGE: page }) };
           return device.createRenderPipelineAsync({
-            label: `voxel-pathtracer ${stage}`,
+            label: page === undefined ? `voxel-pathtracer ${stage}` : `voxel-pathtracer ${stage} ${page}`,
             layout: device.createPipelineLayout({
               bindGroupLayouts: [
                 this.#drawLayout,
@@ -330,7 +341,7 @@ export class TraceRoute {
               targets: finish
                 ? Array.from({ length: SUM_COUNT }, () => ({ format: SUMS as GPUTextureFormat }))
                 : Array.from({ length: LAYERS }, () => ({ format: STATE as GPUTextureFormat })),
-              ...(tables ? { constants: { TABLES: 1 } } : {}),
+              ...(Object.keys(constants).length ? { constants } : {}),
             },
             // Every program of the loop skips the marked paths; `start` (which clears the marks) and `finish` draw all.
             ...(finish || stage === 'start' ? {} : { depthStencil: skipMarked }),
@@ -371,8 +382,11 @@ export class TraceRoute {
         ]);
       this.#census = { mark, count };
     }
-    const all = Object.fromEntries(stages.map((s, i) => [s, pipelines[i]])) as Record<Stage, GPURenderPipeline>;
-    return { sums: all.finish, stages: all };
+    const all = Object.fromEntries(stages.map((s) => [s, {}])) as Record<Stage, Record<number, GPURenderPipeline>>;
+    programs.forEach(([stage, page], i) => {
+      for (const p of page === undefined ? this.#staged.writes[stage]! : [page]) all[stage][p] = pipelines[i];
+    });
+    return { sums: pipelines[programs.findIndex(([stage]) => stage === 'finish')], stages: all };
   }
 
   // An occlusion query set of at least `count` queries, with the buffers its results go through.
@@ -710,7 +724,7 @@ export class TraceRoute {
               })),
               ...(loop ? { depthStencilAttachment: { view: pages.markView, stencilReadOnly: true } } : {}),
             });
-            pass.setPipeline(kernel.stages[stage]);
+            pass.setPipeline(kernel.stages[stage][page]);
             pass.setBindGroup(0, groups.draw);
             pass.setBindGroup(1, read);
             pass.setBindGroup(2, this.#stepGroup, [(q * staged.pages + page) * SLOT, slot * SLOT]);
@@ -826,7 +840,7 @@ export class TraceRoute {
               storeOp: 'store' as const,
             })),
           });
-        pass.setPipeline(kernel.stages.finish);
+        pass.setPipeline(kernel.sums);
         pass.setBindGroup(0, groups.draw);
         pass.setBindGroup(1, this.#pageGroup(pages, mask()));
         pass.setBindGroup(2, this.#stepGroup, [0, slot * SLOT]);

@@ -1388,6 +1388,24 @@ GPU (packages/compute/tests). Pinned by `packages/voxel-pathtracer/tests/compat-
 compile (5 to 7 s, untouched here), compile seconds on a quiet machine, and a rerun of the WebKit matrix
 row; no program is yet under the 1.4 s of the fastest staged program, so the 15 s WebKit wait is not shown cleared.
 
+The programs' own compile, one program a page (2026-11-29): a staged program draws once for each state page it writes,
+and with the page a uniform each draw ran a program holding every page's stores and the code only those words need.
+Stubbing experiments on the re-extracted HLSL showed the state's loads and stores cost nothing (shadow with `shadow()`
+returning zero 0.13 of 2.99 s) and the output count costs nothing (one output holding all seven outputs' XOR as long as
+seven), while a page made a literal cut surface's longest page to 2.74 of 5.97 s. So the stages of `PAGE_PROGRAMS`
+(`vertex`, `shading`, `material`, `surface`, `emit`, `shadow`, `gather`) are one pipeline per page they write, the
+page the WGSL override `ZPAGE` (`voxel-pathtracer <stage> <page>`), which the layer emits as a GLSL constant (a partial
+evaluation on the page: Jones, Gomard and Sestoft 1993; what stays is the slice of its stores, Weiser 1984). `hit`,
+`post` and `sample` stay one program (labels without a page): compiled once a page their seconds summed grew more
+than 1.8 times on mesh PBR, whose cold first image has a 120 s bar; so do `start` (every page) and `finish`. The hit program walks a
+shaped cell through one call site on this route (`SHAPE_WALK`). Paired offline `D3DCompile` (ps_5_0, flags 0, old and
+new interleaved, minimum of three rounds, loaded workstation), base tracer: longest program 5.07 s (surface) to
+3.79 s (hit), all programs 19.84 to 24.92 s; mesh PBR (one round) 81.07 to 105.59 s, its cold first image in Edge
+over Direct3D 11 98.7 to 104.8 s. The same 1,630 read-backs of eight scripts and 29 browser-check images before and
+after. Tools: `packages/webgl2-compat/scripts/d3d11-compile-seconds.mjs` and `.py` (docs/whitepaper/reproduce.md).
+Missing: hit and shadow under 3.0 s, quiet-machine seconds, mesh PBR's hit and shadow (17 to 23 s each). The WebKit row
+passed 10 of 10 runs (waits not timed one by one).
+
 Pacing on a slow device (2026-11-29): one status read per attachment signature (KB-COMPAT-FBSTATUS1) took away the
 reads that had split those compiles into separate waits, and the WebKit row lost the context 10 of 10 times (a census
 query poll waited 15,000 ms behind about 25 s of compiles). The layer now times every waiting call it makes

@@ -594,7 +594,9 @@ The WebGL2 kernels are the WebGPU ones except `trace`: its stores cannot run on 
 as a sequence of fragment programs cut from the same shader text (`src/compat-staged.ts`): `start` (the camera ray),
 then per loop iteration `hit`, `vertex`, `surface`, and `sample`, `shadow` and `gather` for each light kind, then
 `post`, and `finish`, which writes four `rgba32float` sums that a small kernel adds to the image. No program holds more
-than one traversal. Every statement runs once, in the same order and with the same random numbers; against the
+than one traversal, and a program draws once for each state page it writes: `vertex`, `surface`, `shadow`, `gather`
+(and mesh PBR's `shading`, `material` and `emit`) are compiled once per page, the page a pipeline constant, so
+Direct3D's compiler drops the code the other pages need (KB-COMPAT-LOSTWHY1). Every statement runs once, in the same order and with the same random numbers; against the
 single-kernel route on ANGLE Vulkan, 345 of the 18,432 values of the `determinism` render differ, by 1 or 2 units in
 the last place (at most 2.0e-7 relative). The path's state lives between programs in `rgba32uint` pages, about 205 MB
 for a part of 131,072 paths; a page holds 7 layers, so no program writes fragment output location 7, which ANGLE's

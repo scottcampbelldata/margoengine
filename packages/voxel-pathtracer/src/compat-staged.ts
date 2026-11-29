@@ -126,6 +126,12 @@ export interface StagedTrace {
   readonly pages: number;
   /** The pages each program writes (`finish` writes the five sums instead). */
   readonly writes: Readonly<Partial<Record<Stage, readonly number[]>>>;
+  /**
+   * The stages compiled once for each page they write (PAGE_PROGRAMS): their module reads the page from the pipeline
+   * constant `ZPAGE`, which compat.ts sets to each page of `writes[stage]`. Every other stage is one pipeline that reads
+   * the page from its step uniform.
+   */
+  readonly paged: readonly Stage[];
   /** Words of path state. */
   readonly words: number;
   /** Light kinds a sample runs `sample`, `shadow` and `gather` for (kinds past the shader's bound do nothing). */
@@ -200,6 +206,31 @@ export const MAX_LIGHT_KINDS = 7;
 // (KB-VPT-GUIDE-COMPAT, docs/known-bugs.md); with 7 outputs 0 of 512 were, and every value is the same.
 export const LAYERS = 7;
 const PAGE_WORDS = LAYERS * 4;
+// The stages compiled once for each page they write, the page a pipeline constant (KB-COMPAT-LOSTWHY1). A program
+// draws once a page, and with the page a uniform every draw's program holds the code of every page: the stores of the
+// six pages it does not write and every statement only their words need. Direct3D's compiler spends its time on the
+// code that stays live, not on the outputs (one output holding the XOR of all seven took as long as seven), so with
+// the page a constant it drops what that page does not hold (a partial evaluation of the program on its page: Jones,
+// Gomard and Sestoft, "Partial Evaluation and Automatic Program Generation", 1993, https://www.itu.dk/people/sestoft/pebook/;
+// what stays is the slice of that page's stores, Weiser, "Program Slicing", IEEE TSE SE-10(4), 1984,
+// https://doi.org/10.1109/TSE.1984.5010248; WGSL override declarations, https://www.w3.org/TR/WGSL/#override-decls).
+// The same pages, passes and values; each pass runs less code, but a stage's pages each compile what they share again.
+// So a stage is compiled once a page only where its pages' seconds summed stay within 1.5 times its one program's on
+// mesh PBR (the tracer with the 120 s cold first image), paired offline D3DCompile, ps_5_0, seconds before and after:
+// vertex 3.22 to 3.89 (longest page 1.73), shading 2.42 to 1.54, material 5.01 to 5.60 (2.82), surface 9.55 to 13.46
+// (3.24), emit 13.49 to 8.61 (7.67), shadow 19.32 to 27.50 (14.00), gather 2.56 to 3.46 (1.48). Not hit (18.98 to
+// 46.64, every page holds the walk), post (2.06 to 5.31) or sample (6.32 to 11.55); not `start`, which writes every
+// page. On the base tracer the longest program went from surface's 4.39 s to hit's 4.09 s (surface's longest page
+// 2.29 s; docs/known-bugs.md, KB-COMPAT-LOSTWHY1).
+export const PAGE_PROGRAMS: ReadonlySet<Stage> = new Set<Stage>([
+  'vertex',
+  'shading',
+  'material',
+  'surface',
+  'emit',
+  'shadow',
+  'gather',
+]);
 // A light kind the shader runs several passes of in a row (resampled.ts: one pass per proposal).
 const REPEAT = /\bconst KIND_REPEAT=vec2u\((\d+)u,(\d+)u\);/;
 // Where the vertex program ends and the surface program begins (the hoisted `var n=vec3f(0.0);`).
@@ -277,6 +308,26 @@ const TEXEL = {
     'if(srgb){c=vec4f(select(c.rgb/12.92,pow((c.rgb+0.055)/1.055,vec3f(2.4)),c.rgb>vec3f(0.04045)),c.a);}' +
     'if((i&1u)==0u){lo=c;}else if(i==1u){r0=mix(lo,c,k.x);}else{r1=mix(lo,c,k.x);}}' +
     'if(!linear){return lo;}return mix(r0,r1,k.y);',
+} as const;
+// The voxel walk's half-block walks at one call site on this route (KB-COMPAT-LOSTWHY1): march walked a shaped cell
+// with shapeCut when it is cut out and with octWalk when not, and Direct3D's compiler inlined octWalk at both, the hit
+// program's two copies. zShapeWalk is shapeCut with a `plain` mode that makes its first octWalk with the arguments the
+// direct call had (fill and axis from the call site) and returns it, so march makes one call and every value is the
+// same; its loop's bound comes from the mask, so the compiler keeps one copy of the walk (the rule of
+// KB-COMPAT-FXCTIME1: a loop no compiler can count is not unrolled).
+const SHAPE_WALK = {
+  call: 'if(v!=want&&cutMat(v)){r=shapeCut(v,sm,o,d,c,vt,tc,va==3u);}else{r=octWalk(sm,o,d,c,vt,tc,va,v!=want);}',
+  to: 'r=zShapeWalk(v,sm,o,d,c,vt,tc,va==3u,!(v!=want&&cutMat(v)),v!=want,va);',
+  edits: [
+    [
+      'fn shapeCut(v:u32,sm:u32,o:vec3f,d:vec3f,c:vec3i,t0:f32,t1:f32,inside:bool)->vec2f {',
+      'fn zShapeWalk(v:u32,sm:u32,o:vec3f,d:vec3f,c:vec3i,t0:f32,t1:f32,inside:bool,plain:bool,pfill:bool,pa:u32)->vec2f {',
+    ],
+    ['let cut=mat(v*MV+7u).z;', 'var cut=0.0;if(!plain){cut=mat(v*MV+7u).z;}'],
+    ['var a=select(planeAxis(o+d*t0,c),3u,inside);', 'var a=pa;if(!plain){a=select(planeAxis(o+d*t0,c),3u,inside);}'],
+    ['let fill=(i&1u)==0u;', 'let fill=select((i&1u)==0u,pfill,plain);'],
+    ['let r=octWalk(sm,o,d,c,t,t1,a,fill);', 'let r=octWalk(sm,o,d,c,t,t1,a,fill);if(plain){return r;}'],
+  ],
 } as const;
 const SHADOW_IF = 'if(any(e.f>vec3f(0.0))&&(air||!far)){';
 const SHADOW = 'var v=shadow(o,wi,dist);';
@@ -704,6 +755,18 @@ export function stagedTrace(source: string): StagedTrace {
       throw stale('pbrTexture');
     code = code.slice(0, ti) + TEXEL.to + code.slice(end);
   }
+  // The voxel walk's half-block walks at one call site (SHAPE_WALK).
+  if (code.includes('fn march(')) {
+    unique(code, SHAPE_WALK.call);
+    code = code.replace(SHAPE_WALK.call, SHAPE_WALK.to);
+    const si = unique(code, SHAPE_WALK.edits[0][0]);
+    let fn = code.slice(si, matching(code, si + SHAPE_WALK.edits[0][0].length - 1) + 1);
+    for (const [from, to] of SHAPE_WALK.edits) {
+      unique(fn, from);
+      fn = fn.replace(from, to);
+    }
+    code = code.slice(0, si) + `${fn}\n` + code.slice(si);
+  }
   // Mesh emitters: their radiance in the `emit` program (EMITTER).
   const emitter = code.includes(EMITTER.fn);
   if (emitter) {
@@ -1097,19 +1160,26 @@ ${[...Array(pages).keys()]
  let zl=vec2u(g)%vec2u(f.tile.x,zpart.rows);
  let px=vec2u(zl.x+f.image.z,zpart.row0+zl.y+f.image.w);
 `,
-    program = (body: string) =>
-      `${prefix}${state}@fragment fn stage(@builtin(position) at:vec4f)->ZOut {${where}${body}}\n`,
-    pathStage = (text: string) =>
-      program(` if(textureLoad(zp0,g,0,0).x!=0u){return zKeep(g,zstep.page);}
+    // A stage of PAGE_PROGRAMS reads the page it writes from the pipeline constant ZPAGE (one pipeline a page, so the
+    // compiler drops every store but that page's and the code only other pages' words need); any other from zstep.
+    program = (body: string, paged = false) =>
+      `${prefix}${state}${paged ? 'override ZPAGE:u32=0u;\n' : ''}@fragment fn stage(@builtin(position) at:vec4f)->ZOut {${where}${body}}\n`,
+    pageOf = (stage: Stage) => (PAGE_PROGRAMS.has(stage) ? 'ZPAGE' : 'zstep.page'),
+    pathStage = (stage: Stage, text: string) =>
+      program(
+        ` if(textureLoad(zp0,g,0,0).x!=0u){return zKeep(g,${pageOf(stage)});}
  var S=zLoad(g);
 ${unpackPath} ${getPrivates}
  let limit=${limitInit};
  ${text}
  ${repackPath}${setPrivates}
- return zStore(S,zstep.page);
-`),
-    lightStage = (text: string, gate: string) =>
-      program(` if(textureLoad(zp0,g,0,0).x!=0u){return zKeep(g,zstep.page);}
+ return zStore(S,${pageOf(stage)});
+`,
+        PAGE_PROGRAMS.has(stage),
+      ),
+    lightStage = (stage: Stage, text: string, gate: string) =>
+      program(
+        ` if(textureLoad(zp0,g,0,0).x!=0u){return zKeep(g,${pageOf(stage)});}
  var S=zLoad(g);
  ${getPrivates}
  if(S.z_direct${gate}&&zstep.q<(${bound})){
@@ -1122,8 +1192,10 @@ ${scratch.map((d) => `  var ${d.name.slice(2)}=S.${d.name};\n`).join('')} ${dPro
   S.walk=walkV;S.dL=L;S.z_lskip=z_lskip;S.z_shadow=z_shadow;${scratch.map((d) => `S.${d.name}=${d.name.slice(2)};`).join('')}
  }
  ${setPrivates}
- return zStore(S,zstep.page);
-`),
+ return zStore(S,${pageOf(stage)});
+`,
+        PAGE_PROGRAMS.has(stage),
+      ),
     nonFields = pro.decls.filter((d) => !path.includes(d)),
     start = program(` var S:ZS;
  if(zv>=zpart.n){S.z_fin=true;return zStore(S,zstep.page);}
@@ -1159,15 +1231,15 @@ ${unpackPath}${nonFields.map((d) => ` var ${d.name}:${d.type};\n`).join('')} ${S
 `;
   const modules: Partial<Record<Stage, string>> = {
     start,
-    hit: pathStage(code_.hit),
-    vertex: pathStage(code_.vertex),
-    ...Object.fromEntries(Object.entries(split).map(([stage, run]) => [stage, pathStage(run)])),
-    surface: pathStage(code_.surface),
-    post: pathStage(code_.post),
-    sample: lightStage(code_.sample, ''),
-    ...(emitter ? { emit: lightStage(code_.emit, '&&!S.z_lskip') } : {}),
-    shadow: lightStage(code_.shadow, '&&!S.z_lskip'),
-    gather: lightStage(code_.gather, '&&!S.z_lskip'),
+    hit: pathStage('hit', code_.hit),
+    vertex: pathStage('vertex', code_.vertex),
+    ...Object.fromEntries(Object.entries(split).map(([stage, run]) => [stage, pathStage(stage as Stage, run)])),
+    surface: pathStage('surface', code_.surface),
+    post: pathStage('post', code_.post),
+    sample: lightStage('sample', code_.sample, ''),
+    ...(emitter ? { emit: lightStage('emit', code_.emit, '&&!S.z_lskip') } : {}),
+    shadow: lightStage('shadow', code_.shadow, '&&!S.z_lskip'),
+    gather: lightStage('gather', code_.gather, '&&!S.z_lskip'),
     finish,
   };
   const writes = Object.fromEntries((Object.keys(modules) as Stage[]).map((s) => [s, written(s)])) as unknown as Record<
@@ -1189,5 +1261,6 @@ struct ZCensus {k:u32,p0:u32,p1:u32,p2:u32}
 }
 `;
   if (word('z_fin') >= PAGE_WORDS || word('z_it') >= PAGE_WORDS) throw stale('the control words');
-  return { modules, pages, writes, words: total, census, kinds, steps, idle, emits };
+  const paged = (Object.keys(modules) as Stage[]).filter((s) => PAGE_PROGRAMS.has(s));
+  return { modules, pages, writes, paged, words: total, census, kinds, steps, idle, emits };
 }

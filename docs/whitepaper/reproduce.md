@@ -866,6 +866,25 @@ Only synthetic geometric inputs are proven; authored mesh placement and spectral
 Every public number should come from one of the commands below. Run them from the repository root on the commit you
 want to check. Status of each claim and which command backs it: [claims.md](claims.md).
 
+## Staged path programs' Direct3D 11 compile (2026-11-29)
+
+Build `@margoengine/voxel-pathtracer` with the old route and save its programs, then the same with the new one
+(Windows, Edge, ANGLE Direct3D 11):
+
+```sh
+node scripts/run-with-timeout.mjs --max=5 -- node packages/webgl2-compat/scripts/d3d11-compile-seconds.mjs <old folder> traversal
+node scripts/run-with-timeout.mjs --max=5 -- node packages/webgl2-compat/scripts/d3d11-compile-seconds.mjs <old folder>-pbr --page=packages/voxel-pathtracer/tests/mesh-pbr-lobes.html --console
+python packages/webgl2-compat/scripts/d3d11-compile-seconds.py --rounds=3 --outputs=7 <old folder> <new folder>
+```
+
+The `.mjs` saves each program's GLSL and ANGLE's translated HLSL (`WEBGL_debug_shaders`) in first-draw order with
+the wait its first draw made, and prints the check's seconds (`--console` prints the page's lines with their times:
+mesh-pbr-lobes' first `create` to `image` is the cold first image). The `.py` compiles every saved fragment program
+with `D3DCompile` (ps_5_0, flags 0) in one interleaved run, the order reversed every other round, and prints each
+file's minimum and each folder's sum; compare old and new only inside one run. The page each program writes is the
+`ZPAGE` constant in its GLSL. Same output: the read-back hashes of the voxel-pathtracer browser scripts and the
+browser-check images, old and new, are equal sets.
+
 ## WebGL2 layer warm frames (2026-11-28)
 
 Build `demos/ten-thousand-trees` twice as in the next section, once from main and once with the change, and run

@@ -5168,6 +5168,34 @@ checks the retained stations of a sheer hull and exact agreement of the native a
 - **Margo, 2026-11-29:** the tracer's error now names the loss ("lost its GPU device during the render (unknown: The
   WebGL2 context was lost)"), as the device's lost info gives it, so a matrix row says why without page logging.
   Regression: `packages/voxel-pathtracer/tests/tracer.test.js` ("a render whose device is lost names why").
+- **Margo, 2026-11-29 (lane A, the programs' own compile):** a staged program draws once for each state page it
+  writes, and with the page a uniform every draw's program held the code of all its pages. Direct3D's compiler spends
+  its time on the code that stays live, not on the outputs (one output holding all seven outputs' XOR took as long as
+  seven), so seven stages (`vertex`, `shading`, `material`, `surface`, `emit`, `shadow`, `gather`,
+  `PAGE_PROGRAMS` in `packages/voxel-pathtracer/src/compat-staged.ts`) are now one pipeline for each page they write,
+  the page the pipeline constant `ZPAGE`, and the compiler drops what that page does not hold; the same pages, the same
+  42 passes an iteration and the same values. `hit`, `post` and `sample` stay one program each: compiled once a page
+  their seconds summed more than 1.8 times over on mesh PBR (hit 18.98 to 46.64 s, every page holds the walk), which
+  would have put mesh PBR's cold first image past its 120 s bar (130 s measured with them, 99 s before). The hit
+  program's two inlined `octWalk` copies are one call site on this route (`SHAPE_WALK`: march walks every shaped cell
+  through one shapeCut whose `plain` mode makes the direct call's walk): paired 4.31 to 3.95 s on the base tracer,
+  20.44 against 20.51 s with mesh PBR. Folding `cutThrough`'s two texel reads into one loop was tried and dropped
+  (hit 3.91 to 4.18 s). Paired offline `D3DCompile` (ps_5_0, flags 0) of the base tracer's re-extracted HLSL, old and
+  new interleaved, minimum of three rounds, workstation loaded: longest program 5.07 s (surface) to 3.79 s (hit);
+  surface 5.07 to 2.63 s (longest of six pages), hit 4.17 to 3.79, shadow 3.70 to 3.06, vertex 2.64 to 1.47, gather
+  2.08 to 1.42; start, post and sample compile the same HLSL byte for byte; all programs summed 19.84 to 24.92 s.
+  Mesh PBR (one round): summed 81.07 to 105.59 s; its cold Direct3D 11 first image (Edge, `create` to the image)
+  98.7 s to 104.8 s on the same loaded machine. Same output: 1,630 read-back hashes of eight scripts (resampled,
+  guiding, media, spectral, mesh, compose, mesh-pbr, mesh-pbr-lobes; WebGPU, the layer on ANGLE Vulkan and guiding's
+  Direct3D 11 leg) and the 29 images of eight browser-check cases on the layer the same before and after. Pinned by
+  `packages/voxel-pathtracer/tests/compat-staged.test.js` ("a stage of PAGE_PROGRAMS is compiled once for each page it
+  writes (KB-COMPAT-LOSTWHY1)": one pipeline per written page with its ZPAGE, one `octWalk` in hit). Tools:
+  `packages/webgl2-compat/scripts/d3d11-compile-seconds.mjs` (saves each program's HLSL and first-draw wait) and
+  `.py` (times them offline). The WebKit row (`browser-matrix.mjs --browser=webkit --cases=voxel-pathtracer`,
+  loaded machine) passed 10 runs of 10, with the pacing of KB-COMPAT-FBSTATUS1 in place; its waits were not timed one
+  by one.
+  Still open: hit (3.79 s) and shadow (3.06 s) above the 3.0 s wanted; localX's motion branches are the next cut;
+  quiet-machine seconds; mesh PBR's hit and shadow programs (17 to 23 s each).
 
 ### Open (below Margo) 2026-11-27: on WebKit's Windows build the WebGL2 layer copies unpremultiplied ImageBitmaps wrong (KB-WEBKIT-BITMAPALPHA1, browser; webgl2-compat)
 
