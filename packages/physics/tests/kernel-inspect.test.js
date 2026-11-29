@@ -26,7 +26,10 @@ const ASSERT_DIFF = {
 test('a live body, with its world, prints under 100 KB with the options a failed assert uses', () => {
   const world = new Physics(null, {});
   try {
-    const body = world.addBody(null, { position: [0, 1, 0], colliders: [{ shape: 'box', halfExtents: [0.5, 0.5, 0.5] }] });
+    const body = world.addBody(null, {
+      position: [0, 1, 0],
+      colliders: [{ shape: 'box', halfExtents: [0.5, 0.5, 0.5] }],
+    });
     world.step(1 / 60);
     const text = inspect(body, ASSERT_DIFF);
     assert.ok(text.length < 100_000, `a body prints in ${text.length} characters`);
