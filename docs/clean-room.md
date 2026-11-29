@@ -12908,7 +12908,7 @@ companion code. The leaf atlas is drawn in code; no photograph or outside image 
 - R. Cook, J. Halstead, M. Planck and D. Ryu, "Stochastic simplification of aggregate detail", ACM TOG 26(3), 2007;
   M. Behrendt, C. Colditz, O. Franzke, J. Kopf and O. Deussen, "Realistic real-time rendering of landscapes using
   billboard clouds", Computer Graphics Forum 24(3), 2005. Used: area kept as cards are pruned (Cook et al.) and the far
-  level (crossed cards, each with its own baked view). Contrast compensation was judged and not used: the middle ring's
+  level (crossed boards, each with its own baked view). Contrast compensation was judged and not used: the middle ring's
   error was a shift of the mean, not of the variance.
 - R. Cook and J. Halstead, "Stochastic pruning", Pixar Technical Memo 06-05, 2006,
   https://graphics.pixar.com/library/StochasticPruning/paper.pdf; B. Neubert, S. Pirk, O. Deussen and C. Dachsbacher,
@@ -12926,6 +12926,44 @@ companion code. The leaf atlas is drawn in code; no photograph or outside image 
   pipe-model radii), set from the black alder's measured failures.
 - F. Richards, "A flexible growth function for empirical use", Journal of Experimental Botany 10(2), 1959. Used: the
   Chapman-Richards height-age form; its rates, the diameter curve, albedos and leaf sizes are ours.
+- The far ring (KB-PROCEDURAL-OAKIMPOSTER1, 2026-11-29), papers read as text, no companion code: X. Decoret,
+  F. Durand, F. Sillion and J. Dorsey, "Billboard clouds for extreme model simplification", ACM TOG 22(3), 2003,
+  https://doi.org/10.1145/882262.882326 (a model replaced by a few textured planes, each holding the geometry near it);
+  A. Fuhrmann, E. Umlauf and S. Mantler, "Extreme model simplification for forest rendering", Eurographics Workshop on
+  Natural Phenomena, 2005, https://doi.org/10.2312/NPH/NPH05/057-066 (trees as 15 to 50 textured polygons); J. D.
+  Lacewell, D. Edwards, P. Shirley and W. B. Thompson, "Stochastic billboard clouds for interactive foliage rendering",
+  Journal of Graphics Tools 11(1), 1-12, 2006, https://dblp.org/rec/journals/jgtools/LacewellEST06 (foliage grouped
+  and projected onto precomputed board textures); Behrendt et al. 2005 above (crossed boards for landscapes);
+  I. Castano, "Computing alpha mipmaps", 2010, http://www.ludicon.com/castano/blog/articles/computing-alpha-mipmaps/
+  (alpha kept on as many texels as the coverage sums to); S. Lloyd, "Least squares quantization in PCM", IEEE
+  Transactions on Information Theory 28(2), 1982, https://doi.org/10.1109/TIT.1982.1056489 (the k-means passes);
+  T. Gonzalez, "Clustering to minimize the maximum intercluster distance", Theoretical Computer Science 38, 1985,
+  https://doi.org/10.1016/0304-3975(85)90224-5 (farthest-point seeds); H. Vogel, "A better way to construct the
+  sunflower head", Mathematical Biosciences 44, 1979 (the golden angle) and M. Roberts, "The unreasonable effectiveness
+  of quasirandom sequences", 2018, https://extremelearning.com.au/unreasonable-effectiveness-of-quasirandom-sequences/
+  (the R2 sequence) for the fixed spread of board frames. Ours: 16 clusters of three crossed boards (a0, a1, up of a
+  frame turned by the golden angle in yaw and the R2 pair in tilt and roll), limb wood within 0.8 of a cluster's reach
+  baked onto its boards and the stem left out, an albedo-only bake at 2 by 2 samples a texel, shelf packing at one
+  texel density found by bisection, and one board size for the tree solved by a secant step so boards and stem cover
+  what the near tree covers inside its outline over 12 views. Compared and measured, not used: more boards a cluster,
+  a partition onto 6 to 13 planes, a convex shell of windows, the middle ring's pruning at far budgets, one size per
+  cluster, principal-axis frames and a baked depth shade (prototype runs, summarised in
+  KB-PROCEDURAL-OAKIMPOSTER1).
+- The far boards' normal map (KB-PROCEDURAL-OAKIMPOSTER1, 2026-11-29), papers read as text, no companion code and no
+  imposter tool's code: N. Max and K. Ohsaki, "Rendering Trees from Precomputed Z-Buffer Views", Rendering Techniques
+  '95, 74-81, https://doi.org/10.1007/978-3-7091-9430-0_8 and N. Max, "Hierarchical Rendering of Trees from Precomputed
+  Multi-Layer Z-Buffers", Rendering Techniques '96, https://doi.org/10.1007/978-3-7091-7484-5_17 (precomputed views of
+  a tree keep a normal per pixel and are shaded after reprojection); P. Cignoni, C. Montani, C. Rocchini and R.
+  Scopigno, "A general method for preserving attribute values on simplified meshes", IEEE Visualization 1998, 59-66,
+  https://doi.org/10.1109/VISUAL.1998.745285 (detail lost by simplification resampled into maps of the simple surface);
+  R. Brucks, "Octahedral Impostors", 2018, https://shaderbits.com/blog/octahedral-impostors (the description only: a
+  normal and depth baked per view so an imposter relights); C. Schueler, "Normal Mapping Without Precomputed Tangents",
+  2006/2013, http://www.thetenthplanet.de/archives/1180 (the decode Scatter already uses). Ours: each board texel keeps
+  the mean of its samples' shading normals, the interpolated vertex normal of the card or limb drawn there, flipped on
+  a back face as a double-sided draw does, encoded as x along the texture's u, y along its v and z along the board's
+  normal so Scatter's cotangent frame decodes it exactly; every board carries its plane's normal and the winding that
+  faces its baked side. Not used: one constant normal a board (the near cards facing away from the sun need their own)
+  and a tuned normal straight up.
 
 ## Blast thermal: weather/eruption BlastCloud (2026-11-24)
 

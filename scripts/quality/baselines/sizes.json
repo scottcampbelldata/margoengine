@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22402095,
+  "total": 22405260,
   "history": [
     {
       "date": "2026-10-24",
@@ -16614,6 +16614,12 @@
       "commit": "pending",
       "reason": "physics/ship-waves (new entry, SEA-04 point 1a) 4,110 B gzip, budget 4,366 B (measured + 256 B): the steady Rankine panel solve of a hull under way (flat source triangles on the hull, the waterline their top edge; raised free-surface sources on rows that follow the waterline; Dawson's double-body linearization; a dense direct solve). A new optional entry; core and stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "oakimposter1-far-ring-normals",
+      "reason": "@margoengine/procedural/broadleaves 14,470 to 17,328 B gzip (both measured on this tree), ceiling 14,683 to 17,848 B (measured + 3%): the far LOD ring becomes a billboard cloud (KB-PROCEDURAL-OAKIMPOSTER1): k-means clusters of the near cards, three crossed boards a cluster with an orthographic albedo bake and a coverage-matched alpha cut, tiles shelf-packed at one bisected texel density, one board size solved over 12 views of the near tree, the stem as the far wood, and a per-texel normal map baked into the boards (default on) so the far crown relights as the near cards do. It replaces the three-card imposter, which missed the near tree by 7 to 16 percent. broadleafLevels always builds the far ring for a leafed tree, so a lazy split would load the same bytes on every leafed tree through an async step the synchronous call does not have. Core and Stage are unchanged.",
+      "grew": 3165
     }
   ],
   "items": {
@@ -17651,7 +17657,7 @@
     "@margoengine/procedural": 20280,
     "@margoengine/procedural/broadleaf-settings": 2019,
     "@margoengine/procedural/broadleaf-species": 1564,
-    "@margoengine/procedural/broadleaves": 14683,
+    "@margoengine/procedural/broadleaves": 17848,
     "@margoengine/procedural/building-plans": 39215,
     "@margoengine/procedural/building-rules": 28575,
     "@margoengine/procedural/building-settings": 6573,

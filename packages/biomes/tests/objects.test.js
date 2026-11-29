@@ -94,7 +94,7 @@ test('each tree, shrub and rock part gets its LOD mesh chain, per-instance tint 
     return { trunk, canopy };
   };
   // procedural:broadleaf is the grown English oak (KB-PROCEDURAL-OAKBLOB1) at pole age, the reference size the
-  // reverse-J sizes scale (KB-BIOMES-BROADLEAFSIZE1): its levels, near and middle meshes and the imposter cards, the
+  // reverse-J sizes scale (KB-BIOMES-BROADLEAFSIZE1): its levels, near and middle meshes and the imposter boards, the
   // canopy white over its leaf atlas with an alpha cut-out.
   const { broadleafLevels } = await import('@margoengine/procedural/broadleaves'),
     oak = broadleafLevels('english-oak', { age: 'pole' }),
@@ -110,7 +110,11 @@ test('each tree, shrub and rock part gets its LOD mesh chain, per-instance tint 
     'broadleaf canopy: the oak levels',
   );
   assert.ok(broadleaf.canopy.options.textures?.baseColor, 'the oak canopy draws its leaf atlas');
-  assert.equal(triangles(broadleaf.canopy)[2], 72, 'three imposter cards in the far ring');
+  assert.equal(
+    triangles(broadleaf.canopy)[2],
+    96,
+    'the far ring: 16 clusters of three imposter boards, one winding each',
+  );
   const birch = tree('birch', (detail) => procedural.generateBirchMesh({ detail })),
     conifer = tree('conifer', (detail) => procedural.generateTreeMesh('conifer', { detail }));
   tree('palm', (detail) => procedural.generatePalmMesh({ detail }));

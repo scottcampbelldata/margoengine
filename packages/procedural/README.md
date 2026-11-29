@@ -1697,10 +1697,39 @@ band; of seeds 1 to 10, 7 are, and seeds 5, 6 and 9 show 0.206 to 0.217 of sky i
   of 0.5 and the back face's normal flipped, as core and scatter do (KB-PROCEDURAL-WINDING1); `skeleton` is the grown wood as nodes, parents,
   pipe-model radii and branch orders; `distanceTests` is the growth's work count. Growing takes a few hundred
   milliseconds for a mature tree.
-- `generateBroadleafImposter(mesh, {cards})`: three crossed cards (72 triangles) and an image holding the leaf atlas and,
-  below it, each card's own baked view of the near mesh (albedo, a depth occlusion term, alpha coverage).
+- `generateBroadleafImposter(mesh, {clusters, normals})`: the far ring, a billboard cloud (Decoret, Durand, Sillion and Dorsey
+  2003; Behrendt et al. 2005). The near cards are grouped by centre into `clusters` (4 to 32, default 16; farthest-point
+  seeds, then 12 Lloyd passes), and each cluster is drawn on three crossed boards through its centroid, their frame
+  turned by a fixed spread (golden angle and the R2 sequence, no random draw): 96 triangles, one winding on four vertices
+  a board. Each board holds its own orthographic bake of its cluster's cards and the limb wood within reach: albedo
+  only, 2 by 2 samples a texel, alpha on as many texels as the soft coverage sums to (Castano 2010), the tiles
+  shelf-packed into the lower half of the image at one texel density (about 9 texels a metre for a mature oak, 21 for an
+  alder at 512). Every board is then scaled by one size, solved over 12 views so the boards and `mesh.stem` cover as
+  much inside the near outline as the near tree (0.996 to 1.040 measured); the stem's own wood stays out of the boards.
+  With `normals` (default true) each texel also keeps the shading normal of the card or limb it shows, as a
+  double-sided draw of the near tree shades it from the board's baked side, in `normal`: a tangent-space map the size
+  of `image` (x along the texture's u, y along its v, z along the board, the frame Scatter's textured pass decodes),
+  flat over the leaf half; every board then carries its plane's normal (Max and Ohsaki 1995; Cignoni et al. 1998).
+  With `normals: false` the boards take one normal a corner, out from the crown centre.
+  Returns `{geometry, image, coverage, scale, density, normal}`. It needs leaf cards (a bare tree has no imposter) and an atlas
+  twice as tall as wide. It takes about 0.3 s for a mature alder and 0.9 to 1.3 s for a mature oak (12 near views and up
+  to 5 board views on a 400 by 400 grid, in JavaScript).
 - `broadleafLevels(species, options)`: the three scatter rings, near, middle and imposter, with the shared `textures`
-  (draw the canopy white: its colour is in the image). Bare trees draw their wood at three coarseness levels.
+  (draw the canopy white: its colour is in the image; `textures.normal` is the far boards' normal map, `normals`
+  default true). The far ring's wood (`trunk[2]`) is the stem (60 to 170
+  triangles); its limbs are in the boards. Bare trees draw their wood at three coarseness levels. Measured from 24 views
+  (8 azimuths, 0, 10 and 30 degrees up), the far ring of english-oak seeds 1 to 3 stays inside the near tree's own
+  change when turned 45 degrees (coverage 1.9 to 3.0 percent against 4.5 to 5.3, luminance 2.7 to 4.3 against 4.7 to
+  7.7), and so do black alder seeds 1 to 3 (coverage 3.3 to 4.5 against 3.9 to 7.3, luminance 3.4 to 3.7 against 5.2
+  to 5.7), each ring's wood drawn in its species' bark (`BROADLEAF_SPECIES[species].bark`, the colour biomes draws its
+  trunks with). That measure is albedo only. Lit by the sun in the same views (test/fixtures/lit-view.js), the per-texel
+  normals keep the far crown's mean within 3 to 13 percent of the near tree where one normal a corner was 55 to 107
+  percent off; in a lit scene the far crown still reads darker and greener than the near tree
+  (KB-PROCEDURAL-OAKIMPOSTER1 in docs/known-bugs.md). What it still lacks against the best web foliage imposters:
+  an octahedral imposter (a baked grid of views over the hemisphere, blended by view direction, with depth and normal
+  maps for parallax) changes with the view where these boards are fixed, and its normals are those of the view it
+  shows, where a board's back shows the normals of its front; nothing is measured above 30 degrees up; and the boards' limbs follow the
+  canopy's seasonal tint.
 - `parseBroadleafKey(key)`: what a biome mesh key names: `procedural:<species>`, `procedural:<species>/<age>`,
   `procedural:<species>/bare` and `procedural:broadleaf` (an English oak at pole age, 9.9 m: the reference size a
   biome's reverse-J sizes scale from about a third to 2.4 times, so its largest trees stay under the 28 m of a
@@ -1712,6 +1741,7 @@ const oak = generateBroadleafMesh('english-oak', {age: 'mature'});
 console.log(oak.form.height.toFixed(1), (oak.form.dbh * 100).toFixed(0), oak.form.crownWidth.toFixed(1), oak.limbs); // 18.8 82 19.8 5
 const beech = broadleafLevels('european-beech', {age: 'pole'});
 console.log(beech.canopy.length, beech.textures?.baseColor.width, beech.textures?.baseColor.height); // 3 512 1024
+console.log(beech.canopy[2].indices.length / 3, beech.trunk[2].indices.length / 3); // 192 100
 console.log(parseBroadleafKey('procedural:english-oak/old')?.age); // old
 ```
 

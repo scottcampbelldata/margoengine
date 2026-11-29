@@ -46,6 +46,9 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
 ### Open 2026-11-29: conifer imposter cards and fir sprays carry both windings on shared vertices (KB-PROCEDURAL-WINDING2, procedural)
 
+- **Owners (manager, 2026-11-29):** the conifer imposter's winding stays with KB-PROCEDURAL-OAKIMPOSTER1's lane (lane
+  C); fir sprays and shrubs, and back-face leaf transmission in scatter, are lane E's.
+
 - **Repro:** `generateConiferImposter` (packages/procedural/src/conifers.ts, `idx.push(a0, b0, a1, a1, b0, b1, a0, a1,
   b0, a1, b1, b0)`) and `generateFirSprayLevels` (packages/procedural/src/fir-sprays.ts, two `indices.push` a strip
   quad) build each quad twice, once a winding, on the same vertices.
@@ -201,18 +204,17 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   `relations` argument to `forEach`. Regression: `packages/ecs/test/relation-query.test.js` "negated and optional
   pair terms and the relation wildcard".
 
-### Fixed 2026-11-29: xr ar-extra had no route for the WebXR marker tracking draft's discovered markers (KB-XR-MARKERS1, xr ar-extra)
+### Open 2026-11-29: xr ar-extra has no route for the WebXR marker tracking draft's discovered markers (KB-XR-MARKERS1, xr ar-extra)
 
-- **Repro:** a session with the marker tracking module (https://github.com/immersive-web/marker-tracking) reports
-  markers it finds itself through `frame.getMarkerTrackingResults()` and adds `markerTrackingActive`,
-  `pauseMarkerTracking()` and `resumeMarkerTracking()`; `ImageTracking` read only `getImageTrackingResults()`, so such
-  a session gave no observations, and nothing exposed a marker's payload or extent or paused tracking.
-- **Cause:** `packages/xr/src/ar-extra.ts` was written against the image tracking module only, and both modules use
-  the feature name `'marker-tracking'`.
-- **Fix:** `MarkerTracking` (copied pose, payload, extent and state; `pause`, `resume`, `active`; the `ImageTracking`
-  lifetime rules), `markerTrackingSessionOptions()` and `trackingModule(session)`, which tells the modules apart by
-  their session members; each tracker refuses the other module's session. Regression:
-  `packages/xr/tests/ar-extra.test.js` "marker tracking module".
+- **Repro:** a session with the marker tracking draft (https://github.com/immersive-web/marker-tracking, started
+  December 2025) reports markers it finds itself through `frame.getMarkerTrackingResults()`, each with a `marker`
+  (`markerSpace`, `payloadString`, `extent`) and a `trackingState`, and adds `session.markerTrackingActive`,
+  `pauseMarkerTracking()` and `resumeMarkerTracking()`. `ImageTracking` reads only `getImageTrackingResults()`, so
+  such a session gives no observations, and nothing exposes a marker's payload or extent or pauses tracking.
+- **Cause:** `packages/xr/src/ar-extra.ts` was written against the image tracking module (targets given at session
+  start). Both drafts name the feature `'marker-tracking'`, so `imageTrackingSessionOptions` cannot tell which one a
+  browser grants. A match needs a `MarkerTracking` tracker with copied markers (pose, payload, extent, state), pause
+  and resume, the same lifetime rules as `ImageTracking`, and a way to tell the two modules apart.
 
 ### Fixed 2026-11-29: image trackability on Chrome's shipped image tracking threw `unsupported` (KB-XR-IMAGESCORES1, xr ar-extra)
 
@@ -1356,8 +1358,8 @@ both registry mirrors and the snapshot fingerprint.
   vertical cards each hold one baked view: seen between two cards the oblique cards add coverage the near tree does not
   have, and seen from 30 degrees above they lose the dome of the crown.
 - **Fix needed:** a view-dependent or soft-alpha bake (fewer artefacts than three fixed views), or a horizontal cap
-  card, judged on the same measure; the test holds the imposter at its measured ceiling (0.16 coverage, 0.25
-  luminance) until then.
+  card, judged on the same measure. Done on the measure for all six cases (far ring progress below); the far crown's
+  lighting in the scene stays open (below).
 - **Progress (middle ring, 2026-11-28):** the open-grown oak (wider crown, 7,248 near card faces) made every fourth
   card at one width fail: at 2.25 times the side coverage was 9.0 percent off, at 1.9 coverage passed and luminance was
   7.5 (the near tree's own 45 degree change 5.28 and 4.71). The cause: every k-th card samples all cards, while the
@@ -1378,6 +1380,91 @@ both registry mirrors and the snapshot fingerprint.
   coverage 2.4 to 2.9 percent (own 3.3 to 7.3), luminance 1.5 to 4.0 (own 3.4 to 6.1); old and sapling alder, beech
   seeds 1 to 3, old and sapling beech, oak seeds 1 to 5, old and sapling oak all pass. The mature oak's middle ring is
   unchanged. `test/broadleaf-lod.test.js` now holds alder seeds 1 to 3 and the wood budget.
+- **Progress (far ring, 2026-11-29):** `generateBroadleafImposter` is now a billboard cloud (Decoret et al. 2003;
+  Behrendt et al. 2005): the near cards in 16 clusters (farthest-point seeds, 12 Lloyd passes), three crossed boards
+  through each centroid on a fixed spread of frames (golden angle, R2), each board an albedo-only orthographic bake of
+  its cluster's cards and the limb wood within 0.8 of its reach, alpha on as many texels as the coverage sums to
+  (Castano 2010), and one board size per tree (0.996 to 1.040) solved over 12 views so boards and stem cover what the
+  near tree covers. `broadleafLevels` returns the stem (`wood` detail 0, 70 triangles on the mature oak, 150 on the
+  alder) as `trunk[2]`; the boards are 96 triangles, one winding a board (was 72, both windings). Near and middle rings are byte-identical (positions,
+  uvs and indices hashed for the six cases). The boards sit at their clusters' depth, so the test now draws the far
+  ring with the view's occlusion term (`occlude: true`) as it draws the near and middle rings (Scott, 2026-11-29); the
+  fixture and the bounds are unchanged.
+- **Measure change (wood in its species' bark, Scott, 2026-11-29):** the boards bake the limbs in the species' bark
+  (`BROADLEAF_SPECIES[species].bark`: the alder's 0.08, 0.06, 0.05, the colour biomes draws its trunks with), while the
+  test's crown view drew every ring's wood in its default 0.09, 0.075, 0.06 (the oak's bark), so the alder's far ring
+  read 1.5 to 2.2 percent darker than its near tree in the test alone and seed 1 failed. The test now passes each ring's
+  wood the species' bark from that table (near, middle, far and every defect alike); the fixture, the bounds and the
+  framing are unchanged. Worst of 24 views against the near tree's own 45 degree change, percent, before and after:
+
+  | case | far coverage | far luminance, oak bark (before) | far luminance, species bark (now) | middle luminance before, now |
+  |---|---|---|---|---|
+  | english-oak 1 | 3.04 / 5.28 | 3.70 / 4.71 | 3.70 / 4.71 | 2.54 / 4.71, same |
+  | english-oak 2 | 1.91 / 4.48 | 4.30 / 4.81 | 4.30 / 4.81 | 1.76 / 4.81, same |
+  | english-oak 3 | 2.20 / 4.50 | 2.69 / 7.70 | 2.69 / 7.70 | 2.98 / 7.70, same |
+  | black-alder 1 | 4.51 / 5.00 | **5.80 / 5.42 (failed)** | 3.66 / 5.68 | 2.27 / 5.42, 3.50 / 5.68 |
+  | black-alder 2 | 3.30 / 3.87 | 4.62 / 5.05 | 3.74 / 5.33 | 3.03 / 5.05, 2.94 / 5.33 |
+  | black-alder 3 | 3.30 / 7.31 | 3.73 / 5.16 | 3.38 / 5.21 | 4.01 / 5.16, 2.69 / 5.21 |
+
+  Coverage is the same either way (bark changes no pixel's kind). Baked in the fixture's bark instead, the six cases
+  measured exactly as the prototype (alder 1 luminance 4.23 / 5.42), but that bakes a colour the scene never draws;
+  twenty clusters did not help (alder 2 luminance 5.34 / 5.05). Defects the corrected measure still fails
+  (`test/broadleaf-lod.test.js`, guards): the old three-card imposter (a copy in `test/fixtures/three-card-imposter.js`)
+  on all six cases, coverage 7.1 to 16.2 percent and luminance 14.0 to 22.1 with its baked shade, 10.6 to 16.5 baked
+  as albedo only (10.0 to 12.0 under its own measure); boards at half size on all six (about 60 percent short); the
+  alder without its stem (12.9 to 15.7 short; the oak's short bole is about 1 percent of its outline, so its stem is
+  checked by its bytes); boards 2.2 percent darker in linear light (2.7 in luminance once stored as 8-bit sRGB), the
+  size of the old bark drift, on alder seed 1 (5.93 / 5.68) and oak seed 2 (4.92 / 4.81); and the oak's bark baked
+  into the alder's boards on seeds 2 and 3 (5.81 / 5.33 and 5.73 / 5.21; seed 1 moves from 3.66 to 5.28 of 5.68 and
+  stays inside, so the test holds it to the larger change only).
+- **Far crown lighting in the scene (causes found 2026-11-29; cause 1 fixed, cause 2 answered by a normal map, a gap left):** in the temperate meadow (`BiomeView`,
+  Bruneton sky at 15.5 h, shadows, TAA; a black alder about 200 m off through a 5 degree lens) the far crown is darker,
+  more saturated and blotchier than its near tree, on WebGPU and the WebGL2 layer alike: mean sRGB luma of the crown
+  pixels 48.9 near against 39.1 far (25 44 26 against 16 34 13 in the crown's interior pixels). The measure above is
+  albedo only and cannot see it. Two causes, measured by turning each off:
+  1. Every procedural card and board carries both faces on the same four vertices (two windings sharing one normal),
+     and biomes draws them with core's default double-sided `PbrMaterial`. Both windings are drawn at exactly equal
+     depth, the later one wins (`greater-equal`), and core flips the shading normal of a back face, so from one side of
+     every card the shading normal points into the crown. On a board of a few square metres a whole board goes dark:
+     the blotches. Drawn single-sided (one winding a side, no flip) the far crown rises from 39.1 to 45.0 and the near
+     from 48.9 to 52.3 (interior pixels 28.9 to 35.9 and 38.3 to 42.7; the WebGL2 layer within 0.4). Choosing each
+     board's winding order alone does not help (38.3): with a normal not along the board's axis one side always flips.
+     The fix belongs to how biomes draws procedural parts that carry both faces (`doubleSided: false`, which also draws
+     each fragment once) or to procedural emitting one winding a card; either changes how the near and middle rings
+     look (biomes) or their bytes (procedural), so it waits on Scott. **Fixed** by one winding a card and board
+     (KB-PROCEDURAL-WINDING1, 46a00d887d for the cards): the near crown rose to 52.2 (WebGPU) and 52.4 (WebGL2 layer).
+     The boards, still lit by one radial normal a corner, then fell to 35.7: from behind, a board's flipped normal
+     points into the crown, the case noted just above.
+  2. One normal a board cannot light its leaves as the near cards light theirs. The near cards facing away from the sun
+     take the blue sky alone, which is where the near crown's blue comes from (interior 28 49 27 against 22 42 15 with
+     both drawn single-sided). Board normals out from the crown centre (as built) give 45.0, the mean of each cluster's
+     near card normals 44.9, straight up 47.0, straight down 27.5. With shadows, ground contact and cluster shading
+     also off the interior gap shrinks to 48.0 against 46.1 (up), blue 29 against 20: the boards' texels sit at their
+     clusters' centroids, deeper in the crown than the outer leaves they show, and cluster shading tints and bends each
+     board corner by corner. The answer is a normal per texel baked into the boards (what an octahedral imposter
+     carries; Scatter already reads `textures.normal`), a new part of the far ring. **Built** (`normals`, default on):
+     each texel keeps the mean shading normal of the near card or limb it shows from the board's baked side (a back
+     face flipped, as the double-sided draw does), encoded in the frame Scatter's cotangent frame decodes, and every
+     board carries its plane's normal. Lit by the sun over the 24 views of the crown measure
+     (`test/fixtures/lit-view.js`, Scatter's decode ported), the far crown's mean against the near tree is 1.031 and
+     1.134 (oak seed 1, sun overhead and 40 degrees up from the side) and 0.953 and 1.064 (alder seed 1), where one
+     normal a corner gave 2.014, 1.643, 2.074 and 1.547; the worst view moves from 148 to 263 percent to 18 to 68.
+     With the sun overhead the near tree's own 45 degree change is 11 percent, so the far ring still misses that
+     bound there (17.6 alder, 27.9 oak); with a side sun the bound (174 to 212) tests nothing. Scene frames (tele3,
+     crown luma, interior pixels in brackets): near 51.3 (42.2), far 40.3 (30.7) on WebGPU and 40.4 (30.8) on the
+     WebGL2 layer, against 35.7 (25.9) with one radial normal a corner and 39.1 (28.9) before both fixes. The hard
+     dark boards are gone; the far crown is still darker, greener and less blue than the near tree (interior rgb 17
+     37 13 against 28 48 27): its texels sit at the clusters' centroids (more crown occlusion), cluster shading still
+     tints each board corner by corner, and a board's back shows its front's normals. Sources for the normal map (read the papers, never their code): Max and Ohsaki 1995, "Rendering Trees from Precomputed Z-Buffer Views", Rendering Techniques '95, 74 to 81, https://doi.org/10.1007/978-3-7091-9430-0_8 (views of a tree kept with a normal per pixel and shaded after reprojection); Max 1996, "Hierarchical Rendering of Trees from Precomputed Multi-Layer Z-Buffers", Rendering Techniques '96, https://doi.org/10.1007/978-3-7091-7484-5_17 (colours and normals in the precomputed images); Cignoni, Montani, Rocchini and Scopigno 1998, "A general method for preserving attribute values on simplified meshes", IEEE Visualization 1998, 59 to 66, https://doi.org/10.1109/VISUAL.1998.745285 (detail lost by simplification resampled into texture or bump maps of the simple surface); Decoret, Durand, Sillion and Dorsey 2003, "Billboard clouds for extreme model simplification", https://doi.org/10.1145/882262.882326; Brucks 2018, "Octahedral Impostors", https://shaderbits.com/blog/octahedral-impostors (a description: a baked normal and depth per view so an imposter relights); Schueler 2006 and 2013, "Normal Mapping Without Precomputed Tangents", http://www.thetenthplanet.de/archives/1180 (the cotangent frame Scatter decodes with, which the bake inverts).
+  Still to see on the frames after both: thin diagonal dark streaks across some boards (still on the 40.3 frames; likely shadow-map acne on the
+  large planes, not measured yet) and the boards' hard 0 or 255 alpha, which shows fewer sub-pixel sky gaps than the near
+  leaves.
+- **Still missing against the best web foliage imposters:** an octahedral imposter (a baked grid of views over the
+  hemisphere blended by view direction, with depth and normal maps for parallax and per-texel relighting) changes with
+  the view where these boards are fixed and relights per texel where these light by one normal a corner; nothing is
+  measured above 30 degrees up; the baked limbs take the canopy's seasonal tint and sway; building the far ring takes
+  0.9 to 1.3 s for a mature oak and 0.3 s for an alder (12 near views and up to 5 board views at 400 by 400 in
+  JavaScript; the plan's estimate was 60 to 100 ms).
 
 ### Open 2026-11-28: a broadleaf tree (oak, beech, alder) reads as a few smooth lime blobs (KB-PROCEDURAL-OAKBLOB1, procedural, biomes)
 
@@ -4822,20 +4909,6 @@ checks the retained stations of a sheer hull and exact agreement of the native a
 - **Margo, 2026-11-29:** the tracer's error now names the loss ("lost its GPU device during the render (unknown: The
   WebGL2 context was lost)"), as the device's lost info gives it, so a matrix row says why without page logging.
   Regression: `packages/voxel-pathtracer/tests/tracer.test.js` ("a render whose device is lost names why").
-- **Regression fixed, 2026-11-29 (lane A):** the waits were timed in the WebKit page by wrapping every WebGL2 call.
-  Reading the status on every framebuffer again, with the cached answer still returned, passes: the read itself, not
-  its value, matters. With one read per signature only two calls waited long: a 476 ms status read, then a
-  `getQueryParameter` (the census query poll) that returned after 15,000 ms with the context lost, about 25 s of
-  draw-time compiles queued behind it in 0.5 s. A `gl.flush()` in place of the read still lost it: only a wait splits
-  the queue. The layer now paces itself (`CompatDevice.waited` and `pacePass`): every waiting call it makes (a status
-  read, a query poll, its own pacing read) is timed, one over 250 ms sets a budget of one render pass, so the layer
-  waits once as each pass begins and no wait holds more than one pass's compile (4.3, 3.0, 5.7, 3.8, 2.1 s measured),
-  and 64 short waits in a row double the budget back to no pacing. A fast device never waits 250 ms, so it never
-  paces and keeps FBSTATUS1's reads. The WebKit row passes 2 of 2 (from 10 of 10 lost). Pass counts measured on cheap
-  passes did not work (a budget of 9 passes, from 7 passes in 746 ms, waited 15 s), nor did doubling after every short
-  wait. Still open, below Margo: one compile alone past 15 s (12.7 s seen with 40 busy threads).
-  Regression: `packages/webgl2-compat/test/framebuffer-status.test.js` ("a slow wait makes the layer wait after every
-  pass, short waits stop it, a fast device never paces").
 
 ### Open (below Margo) 2026-11-27: on WebKit's Windows build the WebGL2 layer copies unpremultiplied ImageBitmaps wrong (KB-WEBKIT-BITMAPALPHA1, browser; webgl2-compat)
 

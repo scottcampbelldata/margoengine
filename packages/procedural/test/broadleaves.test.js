@@ -196,7 +196,9 @@ test('levels: triangle budgets fall at least threefold a ring, with a bounded wo
   assert.equal(triangles(m.trunk, m.canopy), tris[0]);
   assert.ok(tris[0] <= 30000, `near ${tris[0]} triangles`);
   assert.ok(tris[1] <= 4000, `middle ${tris[1]} triangles`);
-  assert.equal(triangles(l.canopy[2]), 72);
+  // The far ring: 48 boards (16 clusters of three) and the stem.
+  assert.equal(triangles(l.canopy[2]), 96);
+  assert.equal(triangles(l.trunk[2]), triangles(generateBroadleafMesh('english-oak', { detail: 0 }).trunk));
   assert.ok(tris[0] > tris[1] * 3 && tris[1] > tris[2] * 3, `triangles ${tris}`);
   // Distance tests of the growth (point against node), no clock: a fixed bound for a mature oak.
   assert.ok(m.distanceTests > 1000 && m.distanceTests <= 5_000_000, `${m.distanceTests} distance tests`);
@@ -243,12 +245,12 @@ function wrongSides(g) {
   return { wrong, views };
 }
 
-test('a card lit from either side reads its true normal, one winding a card (KB-PROCEDURAL-WINDING1)', () => {
+test('a card or board lit from either side reads its true normal, one winding each (KB-PROCEDURAL-WINDING1)', () => {
   // Measured 2026-11-29 on whole-scene frames (docs/known-bugs.md): with both windings on a card's vertices the later,
   // flipped one won, and on most cards (10,644 of 14,496 views of the oak) the normal faced away from both sides.
   for (const sp of ['english-oak', 'black-alder']) {
     const l = broadleafLevels(sp, { seed: 1 });
-    for (const r of [0, 1]) {
+    for (const r of [0, 1, 2]) {
       const g = l.canopy[r],
         { wrong, views } = wrongSides(g);
       assert.equal(wrong, 0, `${sp} ring ${r}: ${wrong} of ${views} views read the card's normal turned away`);
@@ -322,7 +324,12 @@ test('keys, forms and errors', () => {
   assert.throws(() => generateBroadleafMesh('english-oak', { seed: -1 }), RangeError);
   assert.throws(() => generateBroadleafMesh('english-oak', { atlasSize: 100 }), RangeError);
   assert.throws(() => generateBroadleafMesh('toString'), RangeError);
-  assert.throws(() => generateBroadleafImposter(generateBroadleafMesh('english-oak'), { cards: 9 }), RangeError);
+  assert.throws(() => generateBroadleafImposter(generateBroadleafMesh('english-oak'), { clusters: 3 }), RangeError);
+  assert.throws(() => generateBroadleafImposter(generateBroadleafMesh('english-oak'), { clusters: 33 }), RangeError);
+  assert.throws(
+    () => generateBroadleafImposter(generateBroadleafMesh('english-oak', { condition: 'bare' })),
+    RangeError,
+  );
 });
 
 test('the same options give the same bytes, another seed another tree', () => {

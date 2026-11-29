@@ -1,23 +1,33 @@
-// Broadleaf levels of detail (@margoengine/procedural/broadleaves): the middle ring keeps the near tree's coverage and
-// colour from every side, as the conifer rule has it (test/conifer-lod.test.js): within the near tree's own change when
-// it is turned 45 degrees about its trunk. Aggregate geometry is simplified by stratified pruning on visibility: each
-// foliage mass keeps cards in proportion to what it shows, one card a cell of equal visibility, its size solved so the
-// mass shows as much as before (Cook, Halstead, Planck and Ryu 2007, "Stochastic simplification of aggregate detail";
-// Neubert, Pirk, Deussen and Dachsbacher 2011). It keeps at most half the near cards and a wood budget. Every fourth card grown at one width failed it on the open-grown oak:
-// at 2.25 times the side the coverage was 9.0 percent off, at 1.9 the coverage passed and the luminance was 7.5. The
-// far ring is an
-// imposter of three baked views (Behrendt, Colditz, Franzke, Kopf and Deussen 2005; Bruneton and Neyret 2012).
+// Broadleaf levels of detail (@margoengine/procedural/broadleaves): the middle and far rings keep the near tree's
+// coverage and colour from every side, as the conifer rule has it (test/conifer-lod.test.js): within the near tree's own
+// change when it is turned 45 degrees about its trunk. Aggregate geometry is simplified by stratified pruning on
+// visibility: each foliage mass keeps cards in proportion to what it shows, one card a cell of equal visibility, its size
+// solved so the mass shows as much as before (Cook, Halstead, Planck and Ryu 2007, "Stochastic simplification of
+// aggregate detail"; Neubert, Pirk, Deussen and Dachsbacher 2011). It keeps at most half the near cards and a wood
+// budget. Every fourth card grown at one width failed it on the open-grown oak: at 2.25 times the side the coverage was
+// 9.0 percent off, at 1.9 the coverage passed and the luminance was 7.5. The far ring is a billboard cloud (Decoret,
+// Durand, Sillion and Dorsey 2003; Behrendt, Colditz, Franzke, Kopf and Deussen 2005): 16 clusters of near cards, three
+// crossed boards each with its own albedo bake, one size solved per tree, and the stem as its own wood
+// (KB-PROCEDURAL-OAKIMPOSTER1, docs/known-bugs.md).
 //
-// KB-PROCEDURAL-OAKIMPOSTER1 (docs/known-bugs.md): the imposter does not meet that bound; its measured error is the
-// ceiling asserted below, kept as a regression guard until it is fixed.
-//
-// Every ring's wood is drawn in its species' own bark, from BROADLEAF_SPECIES, the table biomes draws the trunks with
-// (Scott, 2026-11-29). Until then the wood was drawn in the view's default bark, the oak's, so the alder's near tree was
-// lighter than the alder biomes draws.
+// Every ring is drawn with the occlusion term of the view (`occlude`): the boards sit at their clusters' depth and bake
+// albedo only. The three-card imposter it replaced baked a view-depth shade and was drawn without the term; a copy of it
+// (fixtures/three-card-imposter.js) and deliberately broken far rings are kept below as defects the measure must fail.
+// Every ring's wood is drawn in its species' own bark, from BROADLEAF_SPECIES, the table biomes draws the trunks with and
+// the boards bake their limbs from (Scott, 2026-11-29). Until then the wood was drawn in the view's default bark, the
+// oak's, so the alder's near tree was lighter than the alder biomes draws and its far ring, baked in the alder's bark,
+// read 1.5 to 2.2 percent darker in this test alone.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BROADLEAF_SPECIES, broadleafLevels } from '../dist/broadleaves.js';
+import {
+  BROADLEAF_SPECIES,
+  broadleafLevels,
+  generateBroadleafImposter,
+  generateBroadleafMesh,
+} from '../dist/broadleaves.js';
 import { AZIMUTHS, ELEVATIONS, view } from './fixtures/crown-view.js';
+import { litView } from './fixtures/lit-view.js';
+import { NO_STEM, threeCardImposter } from './fixtures/three-card-imposter.js';
 
 // Coverage and mean luminance inside the reference view's row span (its outline, row by row).
 function measure(image, outline) {
@@ -44,32 +54,113 @@ function measure(image, outline) {
   return { coverage: covered / inside, luminance: sum / inside };
 }
 
+const CASES = [
+  ['english-oak', 1],
+  ['english-oak', 2],
+  ['english-oak', 3],
+  ['black-alder', 1],
+  ['black-alder', 2],
+  ['black-alder', 3],
+];
+
+// Each board (four vertices, twelve indices) scaled about its own centre.
+function boardsAt(g, s) {
+  const P = Float32Array.from(g.positions);
+  for (let f = 0; f < P.length; f += 12)
+    for (let a = 0; a < 3; a++) {
+      const m = (P[f + a] + P[f + 3 + a] + P[f + 6 + a] + P[f + 9 + a]) / 4;
+      for (let i = 0; i < 4; i++) P[f + i * 3 + a] = m + (P[f + i * 3 + a] - m) * s;
+    }
+  return { ...g, positions: P };
+}
+
+// The atlas with the boards' texels (its lower half) scaled by `k` in linear light, stored back as 8-bit sRGB.
+const lin = (b) => {
+  const v = b / 255;
+  return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+};
+const srgb = (c) => Math.round(255 * Math.min(1, c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055));
+function boardsLit(image, k) {
+  const data = Uint8Array.from(image.data);
+  for (let i = image.width ** 2 * 4; i < data.length; i += 4)
+    for (let a = 0; a < 3; a++) data[i + a] = srgb(lin(data[i + a]) * k);
+  return { ...image, data };
+}
+
+// Per case, per view: [near, middle, far, then the defects the far ring's measure must fail], each measured inside the
+// near outline. Built once a case for every test below.
+const cache = new Map();
 function measures(species, seed) {
+  const key = `${species} ${seed}`;
+  if (cache.has(key)) return cache.get(key);
   const l = broadleafLevels(species, { seed }),
     f = l.form,
     radius = (f.crownWidth / 2) * 1.1,
     extent = Math.max(f.height / 2, radius) * 1.05,
     image = l.textures.baseColor,
-    // Near and middle rings take the occlusion term the imposter has baked in, their wood in the species' own bark.
+    // Today's three-card imposter, baked from the same near mesh over the bare leaf atlas.
+    leafAtlas = {
+      width: image.width,
+      height: image.height,
+      data: Uint8Array.from(image.data).fill(0, image.width ** 2 * 4),
+    },
+    mesh = { trunk: l.trunk[0], canopy: l.canopy[0], form: f, atlas: leafAtlas },
+    cards = threeCardImposter(mesh),
+    flat = threeCardImposter(mesh, { shade: false }),
+    // The alder's far ring with the oak's bark baked into its boards.
+    oakBark =
+      species === 'black-alder'
+        ? generateBroadleafImposter({ ...mesh, form: { ...f, species: 'english-oak' }, stem: l.trunk[2] })
+        : undefined,
+    // Every ring is drawn with the view's occlusion term, its wood in the species' own bark.
     albedo = BROADLEAF_SPECIES[species].bark,
+    ring = (trunk, canopy, atlas = image) => [
+      { geometry: trunk, albedo, occlude: true },
+      { geometry: canopy, atlas, occlude: true },
+    ],
     rings = [
-      [
-        { geometry: l.trunk[0], albedo, occlude: true },
-        { geometry: l.canopy[0], atlas: image, occlude: true },
-      ],
-      [
-        { geometry: l.trunk[1], albedo, occlude: true },
-        { geometry: l.canopy[1], atlas: image, occlude: true },
-      ],
-      [{ geometry: l.canopy[2], atlas: image }],
-    ];
-  return ELEVATIONS.map((el) =>
-    AZIMUTHS.map((az) => {
-      const views = rings.map((parts) => view(parts, az, el, extent, f.height / 2, radius));
-      return views.map((v) => measure(v, views[0]));
-    }),
-  );
+      ring(l.trunk[0], l.canopy[0]),
+      ring(l.trunk[1], l.canopy[1]),
+      ring(l.trunk[2], l.canopy[2]),
+      ring(NO_STEM, cards.geometry, cards.image),
+      ring(NO_STEM, flat.geometry, flat.image),
+      ring(l.trunk[2], boardsAt(l.canopy[2], 0.5)),
+      ring(NO_STEM, l.canopy[2]),
+      ring(l.trunk[2], l.canopy[2], boardsLit(image, 0.978)),
+      ...(oakBark ? [ring(l.trunk[2], oakBark.geometry, oakBark.image)] : []),
+    ],
+    results = ELEVATIONS.map((el) =>
+      AZIMUTHS.map((az) => {
+        const views = rings.map((parts) => view(parts, az, el, extent, f.height / 2, radius));
+        return views.map((v) => measure(v, views[0]));
+      }),
+    ),
+    out = { l, results };
+  cache.set(key, out);
+  return out;
 }
+const MIDDLE = 1,
+  FAR = 2,
+  THREE_CARDS = 3,
+  THREE_CARDS_ALBEDO = 4,
+  HALF_BOARDS = 5,
+  WITHOUT_STEM = 6,
+  DARKER_BOARDS = 7,
+  OAK_BARK = 8;
+
+// The rule: a ring's worst change over the 24 views against the near tree's own change when turned 45 degrees about
+// its trunk, its largest over the eight turns and three elevations.
+function rule(results, ring, key) {
+  let own = 0,
+    worst = 0;
+  for (const views of results)
+    views.forEach((each, k) => (own = Math.max(own, Math.abs(views[(k + 1) % 8][0][key] / each[0][key] - 1))));
+  for (const views of results)
+    for (const each of views) worst = Math.max(worst, Math.abs(each[ring][key] / each[0][key] - 1));
+  return { worst, own, pass: worst <= own };
+}
+const fails = (results, ring) => !(rule(results, ring, 'coverage').pass && rule(results, ring, 'luminance').pass),
+  pct = (x) => (x * 100).toFixed(2);
 
 test('the middle ring keeps the near coverage and colour from every side, within a 45 degree turn of the near tree', () => {
   // Measured 2026-11-29 (worst of 24 views, then the near tree's own 45 degree change): seed 1 coverage 2.19 of 5.28
@@ -77,28 +168,15 @@ test('the middle ring keeps the near coverage and colour from every side, within
   // Black alder (its middle ring at most half its 1,540 near cards, its middle wood at most 1,500 triangles): seed 1
   // 2.94 of 5.00 and 3.50 of 5.68; seed 2 2.81 of 3.87 and 2.94 of 5.33; seed 3 2.50 of 7.31 and 2.69 of 5.21 (with the
   // wood in the oak's bark, 2.27 of 5.42, 3.03 of 5.05 and 4.01 of 5.16; the oak's own figures are the same either way).
-  // With a quarter of the near cards and all its first-order wood the alder failed on all three seeds (KB-PROCEDURAL-OAKIMPOSTER1).
-  for (const [species, seed] of [
-    ['english-oak', 1],
-    ['english-oak', 2],
-    ['english-oak', 3],
-    ['black-alder', 1],
-    ['black-alder', 2],
-    ['black-alder', 3],
-  ]) {
-    const results = measures(species, seed);
+  // With a quarter of the near cards and all its first-order wood the alder failed on all three seeds
+  // (KB-PROCEDURAL-OAKIMPOSTER1).
+  for (const [species, seed] of CASES) {
+    const { results } = measures(species, seed);
     for (const key of ['coverage', 'luminance']) {
-      // The tolerance is the near tree's own change when turned 45 degrees about its trunk, its largest over the eight
-      // turns and three elevations.
-      let own = 0;
-      for (const views of results)
-        views.forEach((each, k) => (own = Math.max(own, Math.abs(views[(k + 1) % 8][0][key] / each[0][key] - 1))));
-      let worst = 0;
-      for (const views of results)
-        for (const each of views) worst = Math.max(worst, Math.abs(each[1][key] / each[0][key] - 1));
+      const { worst, own } = rule(results, MIDDLE, key);
       assert.ok(
         worst <= own,
-        `${species} seed ${seed}: middle ${key} differs by ${(worst * 100).toFixed(2)}%, a 45 degree turn by ${(own * 100).toFixed(2)}%`,
+        `${species} seed ${seed}: middle ${key} differs by ${pct(worst)}%, a 45 degree turn by ${pct(own)}%`,
       );
     }
   }
@@ -128,61 +206,218 @@ test('a tree of many limbs keeps its middle wood to 1,500 triangles, thinnest fi
   assert.equal(oak.trunk[1].indices.length / 3, 722);
 });
 
-test('the imposter keeps the near tree within its measured error from every side', () => {
-  const results = measures('english-oak', 1);
-  // Measured 2026-11-28: coverage -14 to +9 percent, luminance -22 to +9 percent against the near tree over the 24
-  // views (a 45 degree turn of the near tree changes it by 9.3 and 9.9 percent). Three vertical cards, each with its
-  // own baked view, show the union of oblique cards from between them and lose the dome from above.
-  for (const [key, ceiling] of [
-    ['coverage', 0.16],
-    ['luminance', 0.25],
-  ]) {
-    let worst = 0;
-    for (const views of results)
-      for (const each of views) worst = Math.max(worst, Math.abs(each[2][key] / each[0][key] - 1));
-    assert.ok(worst <= ceiling, `imposter ${key} differs by ${(worst * 100).toFixed(1)}%`);
+test('the far ring keeps the near coverage and colour from every side, within a 45 degree turn of the near tree', () => {
+  // Measured 2026-11-29 (worst of 24 views, then the near tree's own 45 degree change, percent): english-oak seed 1
+  // coverage 3.04 of 5.28, luminance 3.70 of 4.71; seed 2 1.91 of 4.48 and 4.30 of 4.81; seed 3 2.20 of 4.50 and 2.69
+  // of 7.70. Black alder seed 1 coverage 4.51 of 5.00, luminance 3.66 of 5.68; seed 2 3.30 of 3.87 and 3.74 of 5.33;
+  // seed 3 3.30 of 7.31 and 3.38 of 5.21. With every ring's wood in the oak's bark the alder's luminance read 5.80 of
+  // 5.42 (a fail), 4.62 of 5.05 and 3.73 of 5.16. The three-card imposter it replaced: oak 7.1 to 8.5 coverage, alder
+  // 10.5 to 16.2.
+  for (const [species, seed] of CASES) {
+    const { results } = measures(species, seed);
+    for (const key of ['coverage', 'luminance']) {
+      const { worst, own } = rule(results, FAR, key);
+      assert.ok(
+        worst <= own,
+        `${species} seed ${seed}: far ${key} differs by ${pct(worst)}%, a 45 degree turn by ${pct(own)}%`,
+      );
+    }
   }
 });
 
-test('the imposter is three cards at 60 degrees, each on its own baked view, the near tree as tall', () => {
-  const l = broadleafLevels('english-oak'),
-    near = l.canopy[0],
-    imp = l.canopy[2],
-    top = (g) => {
-      let y = 0;
-      for (let k = 1; k < g.positions.length; k += 3) y = Math.max(y, g.positions[k]);
-      return y;
-    },
-    image = l.textures.baseColor;
-  assert.equal(imp.indices.length / 3, 72);
-  // Cards as tall as the stem and crown together, and no wider than the crown.
-  let stem = 0;
-  for (let k = 1; k < l.trunk[0].positions.length; k += 3) stem = Math.max(stem, l.trunk[0].positions[k]);
-  assert.ok(Math.abs(top(imp) - Math.max(stem, top(near))) < 1e-3, 'cards as tall as the tree');
-  // Every card's uvs fall in its own tile of the lower half of the image (2 by 2 tiles); the baked views have both
-  // covered and empty texels, with the stem drawn at the ground.
-  const tiles = new Set();
-  for (let k = 0; k < imp.uvs.length; k += 2) {
-    const u = imp.uvs[k],
-      v = imp.uvs[k + 1];
-    assert.ok(v >= 0.5 && v <= 1 && u >= 0 && u <= 1);
-    tiles.add(`${Math.floor(u * 2)},${Math.floor((v - 0.5) * 4)}`);
+test('guard: the three-card imposter the far ring replaced still fails the far ring measure, baked shade or not', () => {
+  // It failed all six cases under its own measure (coverage 7.1 to 16.2 percent, luminance 10.0 to 12.0). Drawn with
+  // the view's occlusion term and the species' bark as every ring now is: coverage the same, luminance 14.0 to 22.1
+  // percent with its baked shade and 10.6 to 16.5 with albedo only, so the failure is the three cards, not a doubled
+  // shade.
+  for (const [species, seed] of CASES) {
+    const { results } = measures(species, seed);
+    for (const ring of [THREE_CARDS, THREE_CARDS_ALBEDO]) {
+      const c = rule(results, ring, 'coverage'),
+        y = rule(results, ring, 'luminance');
+      assert.ok(
+        fails(results, ring),
+        `${species} seed ${seed}: three cards (${ring === THREE_CARDS ? 'shaded' : 'albedo'}) pass: coverage ${pct(c.worst)} of ${pct(c.own)}, luminance ${pct(y.worst)} of ${pct(y.own)}`,
+      );
+    }
   }
-  assert.equal(tiles.size, 3);
-  const half = image.width / 2;
-  for (const [tx, ty] of [
-    [0, 0],
-    [1, 0],
-    [0, 1],
+});
+
+test('guard: a far ring with its boards at half size fails, and so does one without its stem where the bole shows', () => {
+  for (const [species, seed] of CASES) {
+    const { results } = measures(species, seed);
+    // Half-size boards: about 60 percent short on coverage.
+    assert.ok(fails(results, HALF_BOARDS), `${species} seed ${seed}: half-size boards pass`);
+    // No stem: the alder's long bare bole leaves it 12.9 to 15.7 percent short on coverage. The open-grown oak's short
+    // bole under its low crown is about 1 percent of the outline (3.4 against its own 5.28), so its stem is checked by
+    // its bytes in the next test.
+    if (species === 'black-alder') assert.ok(fails(results, WITHOUT_STEM), `${species} seed ${seed}: no stem passes`);
+  }
+});
+
+test('guard: a far ring a little too dark fails, and so does the alder with the oak bark baked into its boards', () => {
+  // Boards 2.2 percent darker in linear light (2.7 percent in luminance once stored as 8-bit sRGB), about the drift of
+  // the bark colour that made the alder's far ring miss before the wood took its species' bark: alder seed 1 then reads
+  // 5.93 of 5.68 (3.66 as built), and oak seed 2 4.92 of 4.81.
+  for (const [species, seed] of [
+    ['black-alder', 1],
+    ['english-oak', 2],
   ]) {
+    const { results } = measures(species, seed),
+      y = rule(results, DARKER_BOARDS, 'luminance');
+    assert.ok(!y.pass, `${species} seed ${seed}: darker boards pass, luminance ${pct(y.worst)} of ${pct(y.own)}`);
+  }
+  // The oak's bark baked into the alder's boards: seeds 2 and 3 fail (luminance 5.81 of 5.33 and 5.73 of 5.21). Seed 1
+  // stays inside its bar (5.28 of 5.68) but moves from 3.66 toward it, so it is held to the larger change.
+  for (const seed of [2, 3]) {
+    const { results } = measures('black-alder', seed),
+      y = rule(results, OAK_BARK, 'luminance');
+    assert.ok(
+      !y.pass,
+      `black-alder seed ${seed}: oak bark in the boards passes, luminance ${pct(y.worst)} of ${pct(y.own)}`,
+    );
+  }
+  const { results } = measures('black-alder', 1);
+  assert.ok(rule(results, OAK_BARK, 'luminance').worst > rule(results, FAR, 'luminance').worst);
+});
+
+test('the far ring is 16 clusters of three boards in the lower half of the image, the stem its wood', () => {
+  const { l } = measures('english-oak', 1),
+    imp = l.canopy[2],
+    image = l.textures.baseColor,
+    S = image.width;
+  // 48 boards, one winding on four vertices each.
+  assert.equal(imp.indices.length / 3, 96);
+  assert.equal(imp.positions.length / 3, 192);
+  assert.equal(l.textures.uvs[2], imp.uvs);
+  // The stem is the far ring's wood: the detail 0 trunk of the same tree.
+  const stem = generateBroadleafMesh('english-oak', { seed: 1, detail: 0 }).trunk;
+  assert.deepEqual(l.trunk[2].positions, stem.positions);
+  assert.deepEqual(l.trunk[2].indices, stem.indices);
+  assert.equal(l.trunk[2].indices.length / 3, 70);
+  // Every board's uvs fall in the lower half, and its tile holds both covered and empty texels.
+  for (let q = 0; q < imp.uvs.length; q += 8) {
+    let u0 = 1,
+      u1 = 0,
+      v0 = 1,
+      v1 = 0;
+    for (let k = 0; k < 4; k++) {
+      const u = imp.uvs[q + k * 2],
+        v = imp.uvs[q + k * 2 + 1];
+      assert.ok(v >= 0.5 && v <= 1 && u >= 0 && u <= 1, `board ${q / 8} uv ${u}, ${v}`);
+      u0 = Math.min(u0, u);
+      u1 = Math.max(u1, u);
+      v0 = Math.min(v0, v);
+      v1 = Math.max(v1, v);
+    }
     let covered = 0,
       empty = 0;
-    for (let y = 0; y < half; y++)
-      for (let x = 0; x < half; x++) {
-        const a = image.data[((image.width + ty * half + y) * image.width + tx * half + x) * 4 + 3];
+    for (let y = Math.round(v0 * image.height); y < Math.round(v1 * image.height); y++)
+      for (let x = Math.round(u0 * S); x < Math.round(u1 * S); x++) {
+        const a = image.data[(y * S + x) * 4 + 3];
         if (a === 255) covered++;
-        else empty++;
+        else if (a === 0) empty++;
       }
-    assert.ok(covered > half * half * 0.1 && empty > half * half * 0.1, `tile ${tx},${ty}: ${covered} covered`);
+    assert.ok(covered > 0 && empty > 0, `board ${q / 8}: ${covered} covered, ${empty} empty`);
   }
+  // The top half is the leaf atlas, untouched.
+  const leaves = generateBroadleafMesh('english-oak', { seed: 1 }).atlas.data;
+  assert.deepEqual(image.data.subarray(0, S * S * 4), leaves.subarray(0, S * S * 4));
+  // The same seed gives the same bytes.
+  const again = broadleafLevels('english-oak', { seed: 1 });
+  assert.deepEqual(again.canopy[2].positions, imp.positions);
+  assert.deepEqual(again.canopy[2].uvs, imp.uvs);
+  assert.deepEqual(again.canopy[2].indices, imp.indices);
+  assert.deepEqual(again.textures.baseColor.data, image.data);
+});
+
+// Lit views for the far boards' normal map (fixtures/lit-view.js): albedo luminance times max(0, n . sun), the normal
+// as a double-sided textured draw decodes it. Inside the near outline, like `measure`.
+function litMeasure(image, outline) {
+  let inside = 0,
+    sum = 0;
+  for (let y = 0; y < outline.H; y++) {
+    let lo = -1,
+      hi = -1;
+    for (let x = 0; x < outline.W; x++)
+      if (outline.kind[y * outline.W + x]) {
+        if (lo < 0) lo = x;
+        hi = x;
+      }
+    for (let x = lo; lo >= 0 && x <= hi; x++, inside++)
+      if (image.kind[y * outline.W + x]) sum += image.lum[y * outline.W + x];
+  }
+  return sum / inside;
+}
+
+test('the far boards carry the near shading normals per texel: sunlit, the far crown stays nearer the near tree than with one normal a corner', () => {
+  // Measured 2026-11-29 (24 views, worst change and mean ratio against the near tree, percent): english-oak seed 1,
+  // sun overhead: per-texel normals 27.9 and 1.031, one normal a corner (radial, `normals: false`) 173.3 and 2.014;
+  // sun 40 degrees up from the side: 67.8 and 1.134 against 173.9 and 1.643. Black alder seed 1: overhead 17.6 and
+  // 0.953 against 148.2 and 2.074; side 57.1 and 1.064 against 262.5 and 1.547. The near tree's own 45 degree change is
+  // 10.9 (overhead) and 178 (side, where turning the tree turns it against the sun): with the sun overhead the far ring
+  // still misses that bound (KB-PROCEDURAL-OAKIMPOSTER1, docs/known-bugs.md).
+  for (const [species, seed] of [
+    ['english-oak', 1],
+    ['black-alder', 1],
+  ]) {
+    const { l } = measures(species, seed),
+      flat = broadleafLevels(species, { seed, normals: false }),
+      f = l.form,
+      radius = (f.crownWidth / 2) * 1.1,
+      extent = Math.max(f.height / 2, radius) * 1.05,
+      albedo = BROADLEAF_SPECIES[species].bark,
+      t = l.textures,
+      rings = [
+        [
+          { geometry: l.trunk[0], albedo },
+          { geometry: l.canopy[0], atlas: t.baseColor, normal: t.normal },
+        ],
+        [
+          { geometry: l.trunk[2], albedo },
+          { geometry: l.canopy[2], atlas: t.baseColor, normal: t.normal },
+        ],
+        [
+          { geometry: flat.trunk[2], albedo },
+          { geometry: flat.canopy[2], atlas: flat.textures.baseColor },
+        ],
+      ];
+    for (const sun of [
+      [0, 1, 0],
+      [0.5, 0.6, 0.62],
+    ]) {
+      const worst = [0, 0],
+        mean = [0, 0];
+      for (const el of ELEVATIONS)
+        for (const az of AZIMUTHS) {
+          const v = rings.map((parts) => litView(parts, az, el, extent, f.height / 2, sun)),
+            near = litMeasure(v[0], v[0]);
+          for (const r of [0, 1]) {
+            const ratio = litMeasure(v[r + 1], v[0]) / near;
+            worst[r] = Math.max(worst[r], Math.abs(ratio - 1));
+            mean[r] += ratio / (ELEVATIONS.length * AZIMUTHS.length);
+          }
+        }
+      const at = `${species} seed ${seed}, sun ${sun}: worst ${pct(worst[0])} vs ${pct(worst[1])}%, mean ${mean.map((m) => m.toFixed(3))}`;
+      assert.ok(worst[0] < worst[1], at);
+      assert.ok(Math.abs(mean[0] - 1) < Math.abs(mean[1] - 1), at);
+    }
+  }
+});
+
+test('the far normal map is the atlas size, flat over the leaf half, and off with normals: false', () => {
+  const { l } = measures('english-oak', 1),
+    n = l.textures.normal,
+    b = l.textures.baseColor;
+  assert.deepEqual([n.width, n.height], [b.width, b.height]);
+  for (let q = 0; q < n.width * n.width * 4; q += 4)
+    assert.deepEqual([...n.data.subarray(q, q + 4)], [128, 128, 255, 255]);
+  // Every covered board texel's normal faces the board's baked side (z above the midpoint).
+  let covered = 0;
+  for (let q = n.width * n.width * 4; q < n.data.length; q += 4)
+    if (b.data[q + 3] === 255) covered++, assert.ok(n.data[q + 2] >= 128, `texel ${q / 4}`);
+  assert.ok(covered > 1000);
+  const off = broadleafLevels('english-oak', { seed: 1, normals: false });
+  assert.equal(off.textures.normal, undefined);
+  assert.deepEqual(off.canopy[2].positions, l.canopy[2].positions);
 });

@@ -1,6 +1,6 @@
 // Temperate broadleaf meshes (`@margoengine/procedural/broadleaves`): English oak, European beech and black alder at
-// any age, leafed or bare, each at three detail levels plus an imposter (three crossed cards, each with its own baked
-// view) for the far ring. Sizes and crowns come from `@margoengine/procedural/broadleaf-species` (Hemery's crown width
+// any age, leafed or bare, each at three detail levels plus an imposter (a billboard cloud: 16 clusters of leaf cards
+// on three crossed boards each, every board with its own baked view) for the far ring. Sizes and crowns come from `@margoengine/procedural/broadleaf-species` (Hemery's crown width
 // line, a Chapman-Richards height curve); the sources are listed there and in docs/clean-room.md.
 //
 // How the tree is built (our own construction, from the published growth descriptions only):
@@ -32,9 +32,13 @@
 //   then scaled until the mass shows as much inside the near outline as the near tree does (Gasch et al. 2018). Random
 //   every-k-th cards at one width cannot match both: they sample all cards, not the visible ones, so they come out
 //   darker. The far level is
-//   the billboard cloud of Behrendt, Colditz, Franzke, Kopf and Deussen 2005 ("Realistic real-time rendering of
-//   landscapes using billboard clouds", Computer Graphics Forum 24(3)): three cards, each with its own baked
-//   orthographic view of the near mesh (albedo, a depth-based occlusion term, alpha coverage).
+//   a billboard cloud (Decoret, Durand, Sillion and Dorsey 2003, "Billboard clouds for extreme model simplification",
+//   ACM TOG 22(3); Behrendt, Colditz, Franzke, Kopf and Deussen 2005, "Realistic real-time rendering of landscapes
+//   using billboard clouds", Computer Graphics Forum 24(3); Fuhrmann, Umlauf and Mantler 2005): the near cards in 16
+//   clusters (farthest-point seeds, Gonzalez 1985, then Lloyd 1982), three crossed boards through each centroid on a
+//   fixed spread of frames (golden angle, Vogel 1979; R2 sequence, Roberts 2018), each board an orthographic albedo
+//   bake of its cluster's cards and nearby limbs with a coverage-matched alpha cut (Castano 2010), all boards scaled by
+//   one size solved so boards and stem cover what the near tree covers. The stem is the far ring's own wood.
 import { geometryData, type GeometryData } from '@margoengine/geometry/utils';
 import {
   BROADLEAF_SPECIES,
@@ -110,8 +114,7 @@ const BREAST = 1.37,
   MIDDLE_CELLS = 5,
   MIDDLE_PASSES = 6,
   // How far, in mass radii, a sampled spot may lie outside every foliage mass before a fill mass goes there.
-  FILL_GAP = 1,
-  TILT = Math.tan(Math.PI / 12);
+  FILL_GAP = 1;
 
 function random(seed: number): () => number {
   let s = (Math.imul(seed >>> 0, 2654435761) + 97) >>> 0 || 1;
@@ -1344,26 +1347,256 @@ export function generateBroadleafMesh(species: BroadleafSpecies, options: Broadl
 
 /** Options of {@link generateBroadleafImposter}. */
 export interface BroadleafImposterOptions {
-  /** Vertical cards, 2 to 4, evenly turned, each with its own baked view. Default 3. */
-  readonly cards?: number;
+  /** Leaf clusters, 4 to 32, each drawn on three crossed boards with their own baked views. Default 16. */
+  readonly clusters?: number;
+  /**
+   * Bake a normal per texel into `normal` (the shading normal of the card or limb each texel shows, in the board's
+   * tangent frame) and give every board its plane's normal. Off, the boards take one normal a corner, out from the
+   * crown centre. Default true.
+   */
+  readonly normals?: boolean;
 }
 
-/** The far level of a broadleaf: crossed cards, their uvs and the image they sample. */
+/** The far level of a broadleaf: a billboard cloud of crossed boards, their uvs and the image they sample. */
 export interface BroadleafImposter {
-  /** The cards, both faces, standing on y = 0: 72 triangles for three cards. */
+  /** The boards, one winding on four vertices: two triangles a board, 96 for 16 clusters. */
   readonly geometry: GeometryData;
-  /** The leaf atlas (top half) with each card's baked view (bottom half, 2 by 2 tiles): sRGB colour, alpha coverage. */
+  /** The leaf atlas (top half) with each board's baked view packed into the bottom half: sRGB albedo, alpha coverage. */
   readonly image: BroadleafImage;
-  /** Share of the baked views' pixels the tree covers. */
+  /** Share of the baked tiles' texels the tree covers. */
   readonly coverage: number;
+  /** The one size every board was scaled by about its own centre, so boards and stem cover what the near tree covers. */
+  readonly scale: number;
+  /** Texels a metre of the baked tiles. */
+  readonly density: number;
+  /**
+   * With `normals` (the default): a tangent-space normal map the size of `image` (glTF normalTexture as Scatter reads
+   * it: x along the texture's u, y along its v, z along the board's normal), flat over the leaf atlas half.
+   */
+  readonly normal?: BroadleafImage;
+}
+
+const IMPOSTER_SAMPLES = 2,
+  IMPOSTER_PAD = 1,
+  IMPOSTER_LLOYD = 12,
+  IMPOSTER_REACH = 0.8,
+  IMPOSTER_VIEWS = 12,
+  IMPOSTER_GRID = 400;
+
+// One orthographic z-buffer: `kind` 1 for a leaf pixel, 2 for wood; `color` (linear albedo) when a bake needs it, and
+// `normal` (the shading normal, unnormalised) seen from `toward`, the unit direction to the viewer.
+interface Ortho {
+  W: number;
+  H: number;
+  depth: Float32Array;
+  kind: Uint8Array;
+  color?: Float32Array;
+  normal?: Float32Array;
+  toward?: readonly number[];
+}
+const ortho = (W: number, H: number, color: boolean): Ortho => ({
+  W,
+  H,
+  depth: new Float32Array(W * H).fill(-Infinity),
+  kind: new Uint8Array(W * H),
+  ...(color ? { color: new Float32Array(W * H * 3) } : {}),
+});
+
+// Draws triangle `t` (its first index) of `g` into `o`. `q` holds each vertex's pixel x, y and its z toward the viewer;
+// a leaf triangle (with `atlas`) is cut where the atlas alpha is under 128 and takes its texel's colour, wood takes
+// `bark`. `eps` is the inside test's slack: 0 for the views of the size solve, 1e-6 for the bakes.
+function drawTriangle(
+  o: Ortho,
+  q: Float64Array,
+  g: GeometryData,
+  t: number,
+  atlas: BroadleafImage | null,
+  bark: readonly number[],
+  eps: number,
+): void {
+  const I = g.indices,
+    UV = g.uvs,
+    a = I[t],
+    b = I[t + 1],
+    c = I[t + 2],
+    ax = q[a * 3],
+    ay = q[a * 3 + 1],
+    bx = q[b * 3],
+    by = q[b * 3 + 1],
+    cx = q[c * 3],
+    cy = q[c * 3 + 1],
+    area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+  if (eps ? Math.abs(area) < 1e-12 : !area) return;
+  const { W, H, depth, kind, color, normal, toward } = o,
+    N = g.normals;
+  // Seen from `toward`, a back face shades with its normal flipped, as a double-sided draw does: its front is where
+  // cross(b - a, c - a) points (counter-clockwise on screen).
+  let facing = 1;
+  if (normal && toward) {
+    const P = g.positions,
+      e = [P[b * 3] - P[a * 3], P[b * 3 + 1] - P[a * 3 + 1], P[b * 3 + 2] - P[a * 3 + 2]],
+      f = [P[c * 3] - P[a * 3], P[c * 3 + 1] - P[a * 3 + 1], P[c * 3 + 2] - P[a * 3 + 2]];
+    facing =
+      (e[1] * f[2] - e[2] * f[1]) * toward[0] +
+        (e[2] * f[0] - e[0] * f[2]) * toward[1] +
+        (e[0] * f[1] - e[1] * f[0]) * toward[2] <
+      0
+        ? -1
+        : 1;
+  }
+  const x0 = Math.max(0, Math.floor(Math.min(ax, bx, cx))),
+    x1 = Math.min(W - 1, Math.ceil(Math.max(ax, bx, cx))),
+    y0 = Math.max(0, Math.floor(Math.min(ay, by, cy))),
+    y1 = Math.min(H - 1, Math.ceil(Math.max(ay, by, cy)));
+  for (let y = y0; y <= y1; y++)
+    for (let x = x0; x <= x1; x++) {
+      const px = x + 0.5,
+        py = y + 0.5,
+        w0 = ((bx - px) * (cy - py) - (by - py) * (cx - px)) / area,
+        w1 = ((cx - px) * (ay - py) - (cy - py) * (ax - px)) / area,
+        w2 = 1 - w0 - w1;
+      if (w0 < -eps || w1 < -eps || w2 < -eps) continue;
+      const z = w0 * q[a * 3 + 2] + w1 * q[b * 3 + 2] + w2 * q[c * 3 + 2],
+        i = y * W + x;
+      if (z <= depth[i]) continue;
+      let k = 0;
+      if (atlas) {
+        const tu = w0 * UV[a * 2] + w1 * UV[b * 2] + w2 * UV[c * 2],
+          tv = w0 * UV[a * 2 + 1] + w1 * UV[b * 2 + 1] + w2 * UV[c * 2 + 1],
+          tx = Math.min(atlas.width - 1, Math.floor(tu * atlas.width)),
+          ty = Math.min(atlas.height - 1, Math.floor(tv * atlas.height));
+        k = (ty * atlas.width + tx) * 4;
+        if (atlas.data[k + 3] < 128) continue;
+      }
+      depth[i] = z;
+      kind[i] = atlas ? 1 : 2;
+      if (color) {
+        color[i * 3] = atlas ? toLinear(atlas.data[k]) : bark[0];
+        color[i * 3 + 1] = atlas ? toLinear(atlas.data[k + 1]) : bark[1];
+        color[i * 3 + 2] = atlas ? toLinear(atlas.data[k + 2]) : bark[2];
+      }
+      if (normal)
+        for (let j = 0; j < 3; j++)
+          normal[i * 3 + j] = facing * (w0 * N[a * 3 + j] + w1 * N[b * 3 + j] + w2 * N[c * 3 + j]);
+    }
+}
+
+// The tree seen orthographically from azimuth `az` and elevation `el` on a 400 by 400 grid about (0, cy, 0), `extent`
+// metres from the centre to the edge (the crown view of test/fixtures/crown-view.js): wood, then leaves cut by the
+// atlas.
+function crownView(
+  parts: readonly (readonly [GeometryData, BroadleafImage | null])[],
+  az: number,
+  el: number,
+  extent: number,
+  cy: number,
+): Ortho {
+  const d = [Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)],
+    l = Math.hypot(Math.cos(az), 0, -Math.sin(az)) || 1,
+    u = [Math.cos(az) / l, 0 / l, -Math.sin(az) / l],
+    v = [d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - d[1] * u[0]],
+    cell = extent / (IMPOSTER_GRID / 2),
+    W = IMPOSTER_GRID,
+    o = ortho(W, W, false);
+  for (const [g, atlas] of parts) {
+    const P = g.positions,
+      n = P.length / 3,
+      q = new Float64Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      const x = P[i * 3],
+        y = P[i * 3 + 1],
+        z = P[i * 3 + 2];
+      q[i * 3] = W / 2 + (x * u[0] + y * u[1] + z * u[2]) / cell;
+      q[i * 3 + 1] = W / 2 - (x * v[0] + (y - cy) * v[1] + z * v[2]) / cell;
+      q[i * 3 + 2] = x * d[0] + y * d[1] + z * d[2];
+    }
+    for (let t = 0; t < g.indices.length; t += 3) drawTriangle(o, q, g, t, atlas, [0, 0, 0], 0);
+  }
+  return o;
+}
+
+const dot3 = (a: readonly number[], b: readonly number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
+  cross3 = (a: readonly number[], b: readonly number[]): [number, number, number] => [
+    a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0],
+  ];
+
+// The near cards grouped by centre into `K` clusters: the card nearest the mean centre first, then farthest-point
+// seeds (Gonzalez 1985), then IMPOSTER_LLOYD passes of Lloyd's (1982) k-means.
+function cardClusters(cc: Float64Array, K: number): { groups: number[][]; cen: number[][] } {
+  const n = cc.length / 3,
+    mid = [0, 0, 0],
+    P = (j: number) => [cc[j * 3], cc[j * 3 + 1], cc[j * 3 + 2]];
+  for (let j = 0; j < n; j++) for (let a = 0; a < 3; a++) mid[a] += cc[j * 3 + a] / n;
+  let first = 0,
+    bd = Infinity;
+  for (let j = 0; j < n; j++) {
+    const d = Math.hypot(cc[j * 3] - mid[0], cc[j * 3 + 1] - mid[1], cc[j * 3 + 2] - mid[2]);
+    if (d < bd) (bd = d), (first = j);
+  }
+  const cen = [P(first)],
+    dist = new Float64Array(n).fill(Infinity);
+  while (cen.length < K) {
+    const last = cen[cen.length - 1];
+    let far = 0,
+      fd = -1;
+    for (let j = 0; j < n; j++) {
+      dist[j] = Math.min(dist[j], Math.hypot(cc[j * 3] - last[0], cc[j * 3 + 1] - last[1], cc[j * 3 + 2] - last[2]));
+      if (dist[j] > fd) (fd = dist[j]), (far = j);
+    }
+    cen.push(P(far));
+  }
+  const own = new Int32Array(n);
+  for (let it = 0; it < IMPOSTER_LLOYD; it++) {
+    for (let j = 0; j < n; j++) {
+      let b = 0,
+        d0 = Infinity;
+      for (let k = 0; k < K; k++) {
+        const d = (cc[j * 3] - cen[k][0]) ** 2 + (cc[j * 3 + 1] - cen[k][1]) ** 2 + (cc[j * 3 + 2] - cen[k][2]) ** 2;
+        if (d < d0) (d0 = d), (b = k);
+      }
+      own[j] = b;
+    }
+    const sum = cen.map(() => [0, 0, 0, 0]);
+    for (let j = 0; j < n; j++) {
+      const s = sum[own[j]];
+      s[0] += cc[j * 3];
+      s[1] += cc[j * 3 + 1];
+      s[2] += cc[j * 3 + 2];
+      s[3]++;
+    }
+    sum.forEach((s, k) => {
+      if (s[3]) cen[k] = [s[0] / s[3], s[1] / s[3], s[2] / s[3]];
+    });
+  }
+  const groups: number[][] = cen.map(() => []);
+  for (let j = 0; j < n; j++) groups[own[j]].push(j);
+  return { groups, cen };
+}
+
+interface Board {
+  n: number[];
+  u: number[];
+  v: number[];
+  u0: number;
+  u1: number;
+  v0: number;
+  v1: number;
+  off: number;
+  cards: readonly number[];
+  wood: readonly number[];
 }
 
 /**
- * Bakes a broadleaf mesh into an imposter: for each of `cards` vertical quads through the trunk axis, the near mesh
- * seen orthographically along the card's normal from 15 degrees above the horizon (the middle of the views a tree is
- * seen from), drawn into a tile of the lower half of the atlas with a z-buffer
- * (leaf cards cut by the atlas' alpha, bark, albedo darkened with depth into the crown as an occlusion term).
- * @throws RangeError for a bad card count or a mesh with no triangles.
+ * Bakes a broadleaf mesh into a billboard cloud (Decoret, Durand, Sillion and Dorsey 2003; Behrendt et al. 2005): the
+ * near cards are grouped into `clusters` by centre, and each cluster is drawn on three crossed boards through its
+ * centroid, their frame turned by a fixed spread (golden angle and the R2 sequence), each board holding its own
+ * orthographic view of the cluster's cards and of the limb wood within reach (albedo, coverage-matched alpha). The
+ * boards are then scaled by one size so boards and `stem` cover as much inside the near outline as the near tree,
+ * summed over 12 views. Pass the near mesh (canopy as quads of 6 indices, one winding, as `generateBroadleafMesh` makes it) and,
+ * when the far ring draws one, its stem: stem wood is left out of the boards.
+ * @throws RangeError for a bad cluster count, a mesh with no leaf cards or an atlas that is not twice as tall as wide.
  */
 export function generateBroadleafImposter(
   mesh: {
@@ -1371,188 +1604,425 @@ export function generateBroadleafImposter(
     readonly canopy: GeometryData;
     readonly form?: BroadleafForm;
     readonly atlas: BroadleafImage;
+    readonly stem?: GeometryData;
   },
   options: BroadleafImposterOptions = {},
 ): BroadleafImposter {
-  const cards = options.cards ?? 3,
-    S = mesh.atlas.width;
-  if (!(Number.isInteger(cards) && cards >= 2 && cards <= 4)) throw new RangeError('cards must be 2 to 4.');
-  const sp = mesh.form ? BROADLEAF_SPECIES[mesh.form.species] : BROADLEAF_SPECIES['english-oak'],
-    bark = sp.bark;
+  const K0 = options.clusters ?? 16,
+    normals = options.normals ?? true,
+    atlas = mesh.atlas,
+    S = atlas.width,
+    can = mesh.canopy,
+    wd = mesh.trunk,
+    stem = mesh.stem;
+  if (!(Number.isInteger(K0) && K0 >= 4 && K0 <= 32)) throw new RangeError('clusters must be 4 to 32.');
+  if (atlas.height !== 2 * S) throw new RangeError('The atlas must be twice as tall as it is wide.');
+  const nc = can.indices.length / 6;
+  if (!(nc >= 1 && Number.isInteger(nc))) throw new RangeError('The imposter needs leaf cards (quads of 6 indices).');
+  const sp = BROADLEAF_SPECIES[mesh.form?.species ?? 'english-oak'],
+    bark = sp.bark,
+    leaves = sp.leaves;
   let R = 0,
     top = 0;
-  for (const g of [mesh.trunk, mesh.canopy])
+  for (const g of [wd, can])
     for (let k = 0; k < g.positions.length; k += 3) {
       R = Math.max(R, Math.hypot(g.positions[k], g.positions[k + 2]));
       top = Math.max(top, g.positions[k + 1]);
     }
-  if (!(R > 0 && top > 0) || mesh.trunk.indices.length + mesh.canopy.indices.length === 0)
-    throw new RangeError('The imposter needs a mesh with triangles.');
-  const T = S / 2,
-    data = new Uint8Array(mesh.atlas.data),
-    atlas = mesh.atlas;
-  let covered = 0;
-  for (let c = 0; c < cards; c++) {
-    const a = (c / cards) * Math.PI,
-      ux = Math.cos(a),
-      uz = Math.sin(a),
-      nx = -Math.sin(a),
-      nz = Math.cos(a),
-      depth = new Float32Array(T * T).fill(-Infinity),
-      color = new Float32Array(T * T * 3);
-    for (const [g, leaf] of [
-      [mesh.trunk, false],
-      [mesh.canopy, true],
-    ] as const) {
-      const P = g.positions,
-        I = g.indices,
-        UV = g.uvs,
-        X = (i: number) => ((P[i * 3] * ux + P[i * 3 + 2] * uz + R) / (2 * R)) * T,
-        Z = (i: number) => P[i * 3] * nx + P[i * 3 + 2] * nz,
-        // Seen from 15 degrees above the horizon: nearer points sit lower on the card, so the card is right at that height.
-        Y = (i: number) => (1 - (P[i * 3 + 1] - Z(i) * TILT) / top) * T;
-      for (let t = 0; t < I.length; t += 3) {
-        const [i0, i1, i2] = [I[t], I[t + 1], I[t + 2]],
-          ax = X(i0),
-          ay = Y(i0),
-          bx = X(i1),
-          by = Y(i1),
-          cx = X(i2),
-          cy = Y(i2),
-          area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
-        if (Math.abs(area) < 1e-12) continue;
-        const x0 = Math.max(0, Math.floor(Math.min(ax, bx, cx))),
-          x1 = Math.min(T - 1, Math.ceil(Math.max(ax, bx, cx))),
-          y0 = Math.max(0, Math.floor(Math.min(ay, by, cy))),
-          y1 = Math.min(T - 1, Math.ceil(Math.max(ay, by, cy)));
-        for (let y = y0; y <= y1; y++)
-          for (let x = x0; x <= x1; x++) {
-            const px = x + 0.5,
-              py = y + 0.5,
-              w0 = ((bx - px) * (cy - py) - (by - py) * (cx - px)) / area,
-              w1 = ((cx - px) * (ay - py) - (cy - py) * (ax - px)) / area,
-              w2 = 1 - w0 - w1;
-            if (w0 < -1e-6 || w1 < -1e-6 || w2 < -1e-6) continue;
-            const z = w0 * Z(i0) + w1 * Z(i1) + w2 * Z(i2),
-              o = y * T + x;
-            if (z <= depth[o]) continue;
-            let r: number, gg: number, b: number;
-            if (leaf) {
-              const u = w0 * UV[i0 * 2] + w1 * UV[i1 * 2] + w2 * UV[i2 * 2],
-                v = w0 * UV[i0 * 2 + 1] + w1 * UV[i1 * 2 + 1] + w2 * UV[i2 * 2 + 1],
-                tx = Math.min(atlas.width - 1, Math.floor(u * atlas.width)),
-                ty = Math.min(atlas.height - 1, Math.floor(v * atlas.height)),
-                q = (ty * atlas.width + tx) * 4;
-              if (atlas.data[q + 3] < 128) continue;
-              r = toLinear(atlas.data[q]);
-              gg = toLinear(atlas.data[q + 1]);
-              b = toLinear(atlas.data[q + 2]);
-            } else [r, gg, b] = bark;
-            depth[o] = z;
-            const shade = 0.45 + 0.55 * Math.min(1, Math.max(0, (z + R) / (2 * R)) * 1.3);
-            color[o * 3] = r * shade;
-            color[o * 3 + 1] = gg * shade;
-            color[o * 3 + 2] = b * shade;
-          }
-      }
+  // Card centres (four vertices a card) and wood triangle centres.
+  const cc = new Float64Array(nc * 3),
+    nw = wd.indices.length / 3,
+    wc = new Float64Array(nw * 3);
+  for (let j = 0; j < nc; j++) {
+    const seen = [...new Set(Array.from({ length: 6 }, (_, k) => can.indices[j * 6 + k]))];
+    for (const i of seen) for (let a = 0; a < 3; a++) cc[j * 3 + a] += can.positions[i * 3 + a] / seen.length;
+  }
+  for (let t = 0; t < nw; t++)
+    for (let k = 0; k < 3; k++)
+      for (let a = 0; a < 3; a++) wc[t * 3 + a] += wd.positions[wd.indices[t * 3 + k] * 3 + a] / 3;
+  const K = Math.min(K0, nc),
+    { groups, cen } = cardClusters(cc, K);
+  // Limb wood: triangles not beside the stem (0.4 m in height and 0.3 m across from every stem vertex). Each goes to
+  // the nearest cluster centroid within IMPOSTER_REACH of that cluster's reach.
+  const reach = groups.map((g, k) => {
+      let r = 0;
+      for (const j of g)
+        r = Math.max(r, Math.hypot(cc[j * 3] - cen[k][0], cc[j * 3 + 1] - cen[k][1], cc[j * 3 + 2] - cen[k][2]));
+      return r;
+    }),
+    woodOf: number[][] = groups.map(() => []),
+    sv = stem?.positions ?? new Float32Array(0);
+  for (let t = 0; t < nw; t++) {
+    const p = [wc[t * 3], wc[t * 3 + 1], wc[t * 3 + 2]];
+    let beside = false;
+    for (let k = 0; k < sv.length && !beside; k += 3)
+      if (Math.abs(sv[k + 1] - p[1]) < 0.4 && Math.hypot(sv[k] - p[0], sv[k + 2] - p[2]) < 0.3) beside = true;
+    if (beside) continue;
+    let b = -1,
+      d0 = Infinity;
+    for (let k = 0; k < cen.length; k++) {
+      const d = Math.hypot(p[0] - cen[k][0], p[1] - cen[k][1], p[2] - cen[k][2]);
+      if (d < d0 && d < reach[k] * IMPOSTER_REACH) (d0 = d), (b = k);
     }
-    const ox = (c % 2) * T,
-      oy = S + (c >> 1) * T;
-    let mr = 0,
+    if (b >= 0) woodOf[b].push(t);
+  }
+  // Three boards a cluster: normals a0, a1 and up of a frame from a fixed spread (no random draw).
+  const boards: Board[] = [];
+  groups.forEach((g, j) => {
+    if (!g.length) return;
+    const yaw = j * 2.39996323,
+      tilt = Math.acos(1 - ((j * 0.7548776662) % 1)),
+      roll = ((j * 0.569840291) % 1) * 2 * Math.PI,
+      up = [Math.sin(tilt) * Math.cos(roll), Math.cos(tilt), Math.sin(tilt) * Math.sin(roll)],
+      a0 = norm(cross3(up, [Math.sin(yaw), 0, Math.cos(yaw)])),
+      a1 = cross3(up, a0);
+    for (const axis of [a0, a1, up]) {
+      const n = norm(axis as [number, number, number]),
+        w = Math.abs(n[1]) > 0.95 ? [1, 0, 0] : [0, 1, 0],
+        dw = dot3(w, n),
+        v = norm([w[0] - dw * n[0], w[1] - dw * n[1], w[2] - dw * n[2]]),
+        u = cross3(v, n);
+      let u0 = Infinity,
+        u1 = -Infinity,
+        v0 = Infinity,
+        v1 = -Infinity;
+      const eat = (P: ArrayLike<number>, i: number) => {
+        const p = [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]],
+          pu = dot3(p, u),
+          pv = dot3(p, v);
+        u0 = Math.min(u0, pu);
+        u1 = Math.max(u1, pu);
+        v0 = Math.min(v0, pv);
+        v1 = Math.max(v1, pv);
+      };
+      for (const c of g) for (let k = 0; k < 6; k++) eat(can.positions, can.indices[c * 6 + k]);
+      for (const t of woodOf[j]) for (let k = 0; k < 3; k++) eat(wd.positions, wd.indices[t * 3 + k]);
+      boards.push({ n, u, v, u0, u1, v0, v1, off: dot3(cen[j], n), cards: g, wood: woodOf[j] });
+    }
+  });
+  // One texel density for every tile, shelf-packed into the lower S by S half, found by bisection.
+  const packAt = (dens: number) => {
+    const tiles = boards.map((p, i) => ({
+      i,
+      w: Math.max(2, Math.ceil((p.u1 - p.u0) * dens)),
+      h: Math.max(2, Math.ceil((p.v1 - p.v0) * dens)),
+      x: 0,
+      y: 0,
+    }));
+    tiles.sort((a, b) => b.h - a.h);
+    let x = 0,
+      y = 0,
+      rowH = 0;
+    for (const t of tiles) {
+      if (t.w + IMPOSTER_PAD > S) return null;
+      if (x + t.w + IMPOSTER_PAD > S) (x = 0), (y += rowH + IMPOSTER_PAD), (rowH = 0);
+      t.x = x;
+      t.y = y;
+      x += t.w + IMPOSTER_PAD;
+      rowH = Math.max(rowH, t.h);
+    }
+    return y + rowH <= S ? tiles : null;
+  };
+  let dLo = 0.5,
+    dHi = 200,
+    tiles: ReturnType<typeof packAt> = null;
+  for (let it = 0; it < 30; it++) {
+    const m = (dLo + dHi) / 2,
+      t = packAt(m);
+    if (t) (tiles = t), (dLo = m);
+    else dHi = m;
+  }
+  if (!tiles) throw new RangeError('The atlas is too small for the imposter tiles.');
+  const data = new Uint8Array(atlas.data),
+    ss = IMPOSTER_SAMPLES,
+    pos: number[] = [],
+    uvs: number[] = [],
+    idx: number[] = [],
+    qc = new Float64Array(can.positions.length),
+    qw = new Float64Array(wd.positions.length),
+    boardNormals: (readonly number[])[] = [],
+    // The normal map: flat (0, 0, 1) wherever no board texel is.
+    nd = normals ? new Uint8Array(data.length).fill(255) : undefined;
+  if (nd) for (let q = 0; q < nd.length; q += 4) (nd[q] = 128), (nd[q + 1] = 128);
+  data.fill(0, S * S * 4);
+  let texels = 0,
+    covered = 0;
+  for (const t of tiles) {
+    const p = boards[t.i],
+      W = t.w * ss,
+      H = t.h * ss,
+      o = ortho(W, H, true),
+      sx = W / (p.u1 - p.u0),
+      sy = H / (p.v1 - p.v0),
+      project = (P: ArrayLike<number>, q: Float64Array, i: number) => {
+        const pp = [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]];
+        q[i * 3] = (dot3(pp, p.u) - p.u0) * sx;
+        q[i * 3 + 1] = (p.v1 - dot3(pp, p.v)) * sy;
+        q[i * 3 + 2] = dot3(pp, p.n);
+      };
+    if (nd) (o.normal = new Float32Array(W * H * 3)), (o.toward = p.n);
+    for (const c of p.cards) for (let k = 0; k < 6; k++) project(can.positions, qc, can.indices[c * 6 + k]);
+    for (const c of p.cards) for (let k = 0; k < 6; k += 3) drawTriangle(o, qc, can, c * 6 + k, atlas, bark, 1e-6);
+    for (const w of p.wood) for (let k = 0; k < 3; k++) project(wd.positions, qw, wd.indices[w * 3 + k]);
+    for (const w of p.wood) drawTriangle(o, qw, wd, w * 3, null, bark, 1e-6);
+    // Down to texels: soft coverage, mean colour; the tile's mean colour for the empty texels.
+    const n = t.w * t.h,
+      hits = new Uint8Array(n),
+      cl = new Float32Array(n * 3),
+      col = o.color as Float32Array;
+    let sumA = 0,
+      mr = 0,
       mg = 0,
       mb = 0,
-      n = 0;
-    for (let k = 0; k < T * T; k++)
-      if (depth[k] > -Infinity) {
-        mr += color[k * 3];
-        mg += color[k * 3 + 1];
-        mb += color[k * 3 + 2];
-        n++;
+      mn = 0;
+    for (let y = 0; y < t.h; y++)
+      for (let x = 0; x < t.w; x++) {
+        let h = 0,
+          r = 0,
+          g = 0,
+          b = 0;
+        for (let dy = 0; dy < ss; dy++)
+          for (let dx = 0; dx < ss; dx++) {
+            const i = (y * ss + dy) * W + x * ss + dx;
+            if (o.kind[i]) h++, (r += col[i * 3]), (g += col[i * 3 + 1]), (b += col[i * 3 + 2]);
+          }
+        const k = y * t.w + x;
+        hits[k] = h;
+        sumA += Math.fround(h / (ss * ss));
+        if (h)
+          (cl[k * 3] = r / h),
+            (cl[k * 3 + 1] = g / h),
+            (cl[k * 3 + 2] = b / h),
+            (mr += r),
+            (mg += g),
+            (mb += b),
+            (mn += h);
       }
-    covered += n;
-    const fill = n
-      ? [(mr / n) * 0.7, (mg / n) * 0.7, (mb / n) * 0.7]
-      : [sp.leaves[0] * 0.7, sp.leaves[1] * 0.7, sp.leaves[2] * 0.7];
-    for (let y = 0; y < T; y++)
-      for (let x = 0; x < T; x++) {
-        const k = y * T + x,
-          o = ((oy + y) * S + ox + x) * 4,
-          has = depth[k] > -Infinity;
-        data[o] = toSrgb(has ? color[k * 3] : fill[0]);
-        data[o + 1] = toSrgb(has ? color[k * 3 + 1] : fill[1]);
-        data[o + 2] = toSrgb(has ? color[k * 3 + 2] : fill[2]);
-        data[o + 3] = has ? 255 : 0;
+    // Coverage-matched cut (Castano 2010): alpha on as many texels as the soft coverage sums to, the most covered first.
+    const keep = Math.min(n, Math.round(sumA)),
+      on = new Uint8Array(n);
+    let kept = 0;
+    for (let h = ss * ss; h > 0 && kept < keep; h--)
+      for (let k = 0; k < n && kept < keep; k++) if (hits[k] === h) (on[k] = 1), kept++;
+    texels += n;
+    covered += kept;
+    const fill = mn
+      ? [(mr / mn) * 0.7, (mg / mn) * 0.7, (mb / mn) * 0.7]
+      : [leaves[0] * 0.7, leaves[1] * 0.7, leaves[2] * 0.7];
+    for (let y = 0; y < t.h; y++)
+      for (let x = 0; x < t.w; x++) {
+        const k = y * t.w + x,
+          q = ((S + t.y + y) * S + t.x + x) * 4,
+          has = hits[k] > 0;
+        data[q] = toSrgb(has ? cl[k * 3] : fill[0]);
+        data[q + 1] = toSrgb(has ? cl[k * 3 + 1] : fill[1]);
+        data[q + 2] = toSrgb(has ? cl[k * 3 + 2] : fill[2]);
+        data[q + 3] = on[k] ? 255 : 0;
       }
-  }
-  const p: number[] = [],
-    uv: number[] = [],
-    idx: number[] = [],
-    rows = 6,
-    inset = 0.5 / S;
-  for (let c = 0; c < cards; c++) {
-    const a = (c / cards) * Math.PI,
-      ux = Math.cos(a),
-      uz = Math.sin(a),
-      first = p.length / 3,
-      u0 = (c % 2) * 0.5 + inset,
-      u1 = (c % 2) * 0.5 + 0.5 - inset,
-      vTop = 0.5 + (c >> 1) * 0.25,
-      v0 = vTop + inset,
-      v1 = vTop + 0.25 - inset;
-    for (let r = 0; r <= rows; r++)
-      for (const side of [-1, 1]) {
-        p.push(ux * R * side, (top * r) / rows, uz * R * side);
-        uv.push(side < 0 ? u0 : u1, v1 - (v1 - v0) * (r / rows));
+    // Each texel's normal: the mean shading normal of its samples as the near tree shows them from the board's side
+    // (Max and Ohsaki 1995; Cignoni et al. 1998), in the frame Scatter's cotangent frame decodes on the board: x along
+    // the texture's u (the board's u), y along its v (against the board's v, as the tile's rows run down), z along the
+    // board's normal. A texel with no sample takes the tile's mean, so mip levels blend no foreign normal in.
+    if (nd && o.normal) {
+      const sn = o.normal,
+        tn = new Float32Array(n * 3),
+        mean = [0, 0, 0];
+      for (let y = 0; y < t.h; y++)
+        for (let x = 0; x < t.w; x++) {
+          const k = y * t.w + x;
+          for (let dy = 0; dy < ss; dy++)
+            for (let dx = 0; dx < ss; dx++) {
+              const i = (y * ss + dy) * W + x * ss + dx;
+              if (o.kind[i]) for (let j = 0; j < 3; j++) tn[k * 3 + j] += sn[i * 3 + j];
+            }
+          for (let j = 0; j < 3; j++) mean[j] += tn[k * 3 + j];
+        }
+      for (let k = 0; k < n; k++) {
+        const w = hits[k] ? [tn[k * 3], tn[k * 3 + 1], tn[k * 3 + 2]] : mean;
+        let nx = dot3(w, p.u),
+          ny = -dot3(w, p.v),
+          nz = Math.max(0, dot3(w, p.n));
+        const l = Math.hypot(nx, ny, nz);
+        if (l > 0) (nx /= l), (ny /= l), (nz /= l);
+        else (nx = 0), (ny = 0), (nz = 1);
+        const q = ((S + t.y + Math.floor(k / t.w)) * S + t.x + (k % t.w)) * 4;
+        nd[q] = Math.round((nx * 0.5 + 0.5) * 255);
+        nd[q + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+        nd[q + 2] = Math.round((nz * 0.5 + 0.5) * 255);
       }
-    for (let r = 0; r < rows; r++) {
-      const a0 = first + r * 2,
-        b0 = a0 + 1,
-        a1 = a0 + 2,
-        b1 = a0 + 3;
-      idx.push(a0, b0, a1, a1, b0, b1, a0, a1, b0, a1, b1, b0);
     }
+    // The board on its four vertices; its winding is picked once its normals are known.
+    const first = pos.length / 3,
+      mu = (p.u0 + p.u1) / 2,
+      mv = (p.v0 + p.v1) / 2;
+    for (const [cu, cv] of [
+      [p.u0, p.v0],
+      [p.u1, p.v0],
+      [p.u1, p.v1],
+      [p.u0, p.v1],
+    ]) {
+      const pu = mu + (cu - mu) * 1,
+        pv = mv + (cv - mv) * 1;
+      pos.push(
+        p.u[0] * pu + p.v[0] * pv + p.n[0] * p.off,
+        p.u[1] * pu + p.v[1] * pv + p.n[1] * p.off,
+        p.u[2] * pu + p.v[2] * pv + p.n[2] * p.off,
+      );
+      uvs.push(
+        (t.x + ((cu - p.u0) / (p.u1 - p.u0)) * t.w) / S,
+        (S + t.y + ((p.v1 - cv) / (p.v1 - p.v0)) * t.h) / atlas.height,
+      );
+    }
+    // With a normal map the board's front is the baked side, +n: (first, first + 1, first + 2) faces u x v.
+    const uv = [
+      p.u[1] * p.v[2] - p.u[2] * p.v[1],
+      p.u[2] * p.v[0] - p.u[0] * p.v[2],
+      p.u[0] * p.v[1] - p.u[1] * p.v[0],
+    ];
+    if (nd && dot3(uv, p.n) < 0) idx.push(first, first + 2, first + 1, first, first + 3, first + 2);
+    else idx.push(first, first + 1, first + 2, first, first + 2, first + 3);
+    if (nd) boardNormals.push(p.n);
   }
-  const quad = geometryData(p, new Array<number>(p.length).fill(0), uv, idx);
-  // Card normals: out from the axis and a little up, so a card lights as the crown does.
-  for (let k = 0; k < quad.positions.length; k += 3) {
-    const x = quad.positions[k],
-      z = quad.positions[k + 2],
-      l = Math.hypot(x, 0.45 * R, z) || 1;
-    quad.normals[k] = x / l;
-    quad.normals[k + 1] = (0.45 * R) / l;
-    quad.normals[k + 2] = z / l;
+  const geometry = geometryData(pos, new Array<number>(pos.length).fill(0), uvs, idx),
+    image = { width: S, height: atlas.height, data };
+  // One size for the tree (secant on the scale): boards and stem cover as many pixels inside the near outline's row
+  // spans as the near tree, summed over IMPOSTER_VIEWS views from 0 to 37 degrees up.
+  const height = mesh.form?.height ?? top,
+    radius = mesh.form ? (mesh.form.crownWidth / 2) * 1.1 : R * 1.1,
+    extent = Math.max(height / 2, radius) * 1.05,
+    cy = height / 2,
+    dirs = Array.from({ length: IMPOSTER_VIEWS }, (_, k) => [
+      k * 2.39996323,
+      Math.asin(0.6 * ((k + 0.5) / IMPOSTER_VIEWS)),
+    ]),
+    spans = dirs.map(([az, el]) => {
+      const v = crownView(
+          [
+            [wd, null],
+            [can, atlas],
+          ],
+          az,
+          el,
+          extent,
+          cy,
+        ),
+        lo = new Int32Array(v.H).fill(-1),
+        hi = new Int32Array(v.H).fill(-1);
+      let all = 0;
+      for (let y = 0; y < v.H; y++)
+        for (let x = 0; x < v.W; x++)
+          if (v.kind[y * v.W + x]) {
+            all++;
+            if (lo[y] < 0) lo[y] = x;
+            hi[y] = x;
+          }
+      return { lo, hi, all };
+    }),
+    total = spans.reduce((s, v) => s + v.all, 0),
+    base = Float32Array.from(geometry.positions),
+    P = geometry.positions,
+    apply = (s: number) => {
+      for (let f = 0; f < base.length; f += 12) {
+        const m = [0, 0, 0];
+        for (let i = 0; i < 4; i++) for (let a = 0; a < 3; a++) m[a] += base[f + i * 3 + a] / 4;
+        for (let i = 0; i < 4; i++)
+          for (let a = 0; a < 3; a++) P[f + i * 3 + a] = m[a] + (base[f + i * 3 + a] - m[a]) * s;
+      }
+    },
+    error = (s: number) => {
+      apply(s);
+      let all = 0;
+      dirs.forEach(([az, el], d) => {
+        const v = crownView([...(stem ? [[stem, null] as const] : []), [geometry, image]], az, el, extent, cy),
+          { lo, hi } = spans[d];
+        for (let y = 0; y < v.H; y++) for (let x = lo[y]; lo[y] >= 0 && x <= hi[y]; x++) if (v.kind[y * v.W + x]) all++;
+      });
+      return all / total - 1;
+    };
+  let s0 = 1,
+    e0 = error(s0),
+    s1 = 1.04,
+    e1 = error(s1);
+  for (let it = 0; it < 3 && Math.abs(e1) > 0.002; it++) {
+    const s2 = Math.min(1.5, Math.max(0.7, s1 - (e1 * (s1 - s0)) / (e1 - e0 || 1e-9)));
+    s0 = s1;
+    e0 = e1;
+    s1 = s2;
+    e1 = error(s1);
   }
-  return { geometry: quad, image: { width: S, height: atlas.height, data }, coverage: covered / (cards * T * T) };
+  if (nd) {
+    // With the normal map each board carries its plane's normal, toward its baked side; the texels carry the rest.
+    for (let k = 0; k < P.length; k += 3)
+      for (let j = 0; j < 3; j++) geometry.normals[k + j] = boardNormals[Math.floor(k / 12)][j];
+    return {
+      geometry,
+      image,
+      coverage: covered / texels,
+      scale: s1,
+      density: dLo,
+      normal: { width: S, height: atlas.height, data: nd },
+    };
+  }
+  // Board normals: out from the crown centre and a little up, so a board lights as the crown does.
+  for (let k = 0; k < P.length; k += 3) {
+    const x = P[k],
+      y = P[k + 1] - cy,
+      z = P[k + 2],
+      l = Math.hypot(x, y + 0.45 * R, z) || 1;
+    geometry.normals[k] = x / l;
+    geometry.normals[k + 1] = (y + 0.45 * R) / l;
+    geometry.normals[k + 2] = z / l;
+  }
+  // One winding a board, its front on the side its four normals lean to (KB-PROCEDURAL-WINDING1).
+  const N = geometry.normals,
+    I = geometry.indices;
+  for (let f = 0; f < I.length; f += 6) {
+    const a = I[f] * 3,
+      e = [P[a + 3] - P[a], P[a + 4] - P[a + 1], P[a + 5] - P[a + 2]],
+      g = [P[a + 6] - P[a], P[a + 7] - P[a + 1], P[a + 8] - P[a + 2]];
+    let lean = 0;
+    for (let i = 0; i < 4; i++)
+      lean +=
+        (e[1] * g[2] - e[2] * g[1]) * N[a + i * 3] +
+        (e[2] * g[0] - e[0] * g[2]) * N[a + i * 3 + 1] +
+        (e[0] * g[1] - e[1] * g[0]) * N[a + i * 3 + 2];
+    if (lean < 0) [I[f + 1], I[f + 2], I[f + 4], I[f + 5]] = [I[f + 2], I[f + 1], I[f + 5], I[f + 4]];
+  }
+  return { geometry, image, coverage: covered / texels, scale: s1, density: dLo };
 }
 
 /** Options of {@link broadleafLevels}. */
 export interface BroadleafLevelsOptions extends Omit<BroadleafMeshOptions, 'detail' | 'atlasSize'> {
-  /** Atlas image side (the imposter tiles are half of it). Default 512. */
+  /** Atlas image side; the imposter's tiles pack into the lower half. Default 512. */
   readonly imposterSize?: number;
+  /** Bake the far boards' normal map (see {@link BroadleafImposterOptions.normals}). Default true. */
+  readonly normals?: boolean;
 }
 
 /** The three LOD rings of a broadleaf for scatter: near and middle meshes and the imposter (leafed trees). */
 export interface BroadleafLevels {
   readonly form: BroadleafForm;
-  /** Wood per ring: near, middle, far (a leafed tree's far wood is in the imposter: one degenerate triangle). */
+  /** Wood per ring: near, middle, far (the stem alone for a leafed tree; its limbs are baked into the boards). */
   readonly trunk: readonly [GeometryData, GeometryData, GeometryData];
-  /** Cards per ring: near, middle, imposter cards; empty on a bare tree. */
+  /** Cards per ring: near, middle, imposter boards (192 triangles); empty on a bare tree. */
   readonly canopy: readonly [GeometryData, GeometryData, GeometryData];
   /** Scatter `textures` of the canopy rings: uvs per ring and the shared atlas (undefined on a bare tree). */
   readonly textures?: {
     readonly uvs: readonly [Float32Array, Float32Array, Float32Array];
     readonly baseColor: BroadleafImage;
+    /** The far boards' normal map (`normals`, default on): flat over the leaf atlas half. */
+    readonly normal?: BroadleafImage;
     readonly alphaCutoff: number;
   };
 }
 
 /**
  * A broadleaf's three scatter LOD rings: near (detail 2), middle (detail 1) and, for a leafed tree, the imposter of
- * the near mesh, all drawing one atlas image (draw the canopy white: its colour is in the image). A bare tree draws
+ * the near mesh beside its stem, all drawing one atlas image (draw the canopy white: its colour is in the image). A bare tree draws
  * its wood at three coarseness levels. The tree is grown once for all rings.
  */
 export function broadleafLevels(species: BroadleafSpecies, options: BroadleafLevelsOptions = {}): BroadleafLevels {
-  const { imposterSize, ...rest } = options,
+  const { imposterSize, normals, ...rest } = options,
     p = prepare(species, { ...rest, ...(imposterSize === undefined ? {} : { atlasSize: imposterSize }) }),
     seed = (options.seed ?? 1) >>> 0,
     near = wood(p, 2, seed),
@@ -1564,20 +2034,19 @@ export function broadleafLevels(species: BroadleafSpecies, options: BroadleafLev
   }
   const nearCanopy = canopyOf(p.cards, 1, 1, p.atlas.width),
     middleCanopy = canopyOf(middleCards(p, near.trunk, middle.trunk), 1, 1, p.atlas.width),
-    imp = generateBroadleafImposter({ trunk: near.trunk, canopy: nearCanopy, form: p.form, atlas: p.atlas }),
-    none = geometryData(
-      [0, 0, 0, 0, 0.001, 0, 0.001, 0, 0],
-      [0, 1, 0, 0, 1, 0, 0, 1, 0],
-      [0, 0, 0, 0, 0, 0],
-      [0, 1, 2],
+    stem = wood(p, 0, seed).trunk,
+    imp = generateBroadleafImposter(
+      { trunk: near.trunk, canopy: nearCanopy, form: p.form, atlas: p.atlas, stem },
+      normals === undefined ? {} : { normals },
     );
   return {
     form: p.form,
-    trunk: [near.trunk, middle.trunk, none],
+    trunk: [near.trunk, middle.trunk, stem],
     canopy: [nearCanopy, middleCanopy, imp.geometry],
     textures: {
       uvs: [nearCanopy.uvs, middleCanopy.uvs, imp.geometry.uvs],
       baseColor: imp.image,
+      ...(imp.normal ? { normal: imp.normal } : {}),
       alphaCutoff: 0.5,
     },
   };

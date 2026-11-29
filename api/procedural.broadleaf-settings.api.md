@@ -34,6 +34,7 @@ interface BroadleafFormOptions {
 
 interface BroadleafLevelsOptions extends Omit<BroadleafMeshOptions, 'detail' | 'atlasSize'> {
     readonly imposterSize?: number;
+    readonly normals?: boolean;
 }
 
 interface BroadleafMeshOptions extends BroadleafFormOptions {

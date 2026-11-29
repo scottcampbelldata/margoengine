@@ -43,10 +43,14 @@ export interface BroadleafImposter {
     readonly geometry: GeometryData;
     readonly image: BroadleafImage;
     readonly coverage: number;
+    readonly scale: number;
+    readonly density: number;
+    readonly normal?: BroadleafImage;
 }
 
 export interface BroadleafImposterOptions {
-    readonly cards?: number;
+    readonly clusters?: number;
+    readonly normals?: boolean;
 }
 
 export interface BroadleafKey {
@@ -62,12 +66,14 @@ export interface BroadleafLevels {
     readonly textures?: {
         readonly uvs: readonly [Float32Array, Float32Array, Float32Array];
         readonly baseColor: BroadleafImage;
+        readonly normal?: BroadleafImage;
         readonly alphaCutoff: number;
     };
 }
 
 export interface BroadleafLevelsOptions extends Omit<BroadleafMeshOptions, 'detail' | 'atlasSize'> {
     readonly imposterSize?: number;
+    readonly normals?: boolean;
 }
 
 export interface BroadleafMesh {
@@ -127,6 +133,7 @@ export function generateBroadleafImposter(mesh: {
     readonly canopy: GeometryData;
     readonly form?: BroadleafForm;
     readonly atlas: BroadleafImage;
+    readonly stem?: GeometryData;
 }, options?: BroadleafImposterOptions): BroadleafImposter;
 
 export function generateBroadleafMesh(species: BroadleafSpecies, options?: BroadleafMeshOptions): BroadleafMesh;
