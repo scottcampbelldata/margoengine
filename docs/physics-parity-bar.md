@@ -541,7 +541,13 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
      ambient, `Clustered` lights, `Shadows` sun shadows; "GPUFlock lit: ..." in `packages/vfx/test/flock-lit.test.js`);
      member defaults are measured animals in metres (`FLOCK_PRESET_DEFAULTS`: the starling of Ballerini et al. 2008,
      the rummy-nose tetra of Calovi et al. 2018; "GPUFlock defaults: ..." in `packages/vfx/test/flock-defaults.test.js`).
-     Still open: the rival re-check (three.js, Babylon, PlayCanvas, Yuka steering).
+     Rival re-check (2026-11-29): three.js `webgl_gpgpu_birds` / `webgpu_compute_birds`: the three rules, a pointer
+     predator, flapping birds: all in. Babylon and PlayCanvas ship no flocking (Babylon's navmesh crowd is a Part 3
+     row). Yuka, the best web steering library: seek (attractors), flee (predators), obstacle avoidance (`obstacles`,
+     `fields`), evade (the `'high'` tier's predicted closest approach), wander (`wander`, seeded, "GPUFlock wander: ..."
+     in `packages/vfx/test/flock-wander.test.js`): in. Still open: path following (Yuka `FollowPathBehavior`), a
+     stateless Reynolds (1999) tube along a polyline; arrive and offset pursuit do not apply to a flock whose members
+     never stop (`minSpeed > 0`); interpose is a single-agent game behaviour.
   4. Met: `SchoolSolver` is coupled both ways with the medium (`writeWake`: the medium takes minus the
      members' momentum change), with rigid bodies (`readBodies`: avoidance, plastic contacts whose opposite impulse
      goes through `bodyImpulses`, members + body + water momentum kept to f32 rounding) and with real LIFE-03

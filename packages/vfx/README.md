@@ -1831,6 +1831,20 @@ GPUFlock.attach(engine, {
 engine.start();
 ```
 
+**Wander.** `wander` (0 to 8, default 0) adds Reynolds's wander behaviour (1999): each boid also steers, by `wander`
+times `maxForce`, along its own direction, which turns smoothly about once every `wanderScale` it flies (default 4
+neighbour radii). The direction is a seeded field of the boid's index and position, not stored jitter, so the same
+seed gives the same flock on the GPU and the CPU twin, through `snapshot()`, `restore()` and `seek`:
+
+```ts
+import { Engine } from 'margoengine/core';
+import { GPUFlock } from 'margoengine/vfx/flocking';
+
+const engine = await Engine.create(document.querySelector<HTMLCanvasElement>('#viewport')!, { backend: 'webgpu' });
+GPUFlock.attach(engine, { count: 4096, seed: 21, wander: 0.6, wanderScale: 12 });
+engine.start();
+```
+
 **Film time.** `flock.advanceTime(delta)` is the CPU part of the flock's frame update (its `onPreUpdate` runs it): it
 owes one frame step of `delta` seconds (at most 0.25; none while `paused`), and the next simulate pass runs every owed
 step in order, once however many views draw. So `seek` from `margoengine/cutscene/seek` moves a flock to a cut: its

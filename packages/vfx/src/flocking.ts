@@ -39,6 +39,7 @@ import {
   createFlockState,
   FLOCK_BOID_FLOATS,
   FLOCK_FLOW_FLOATS,
+  flockCellSize,
   flockError,
   flockSubsteps,
   gridCellsForCount,
@@ -72,7 +73,9 @@ export {
   FLOCK_MAX_STEP,
   FLOCK_MAX_SUBSTEP,
   FLOCK_PRESET_DEFAULTS,
+  flockCellSize,
   flockStateHash,
+  flockWanderAt,
   gridCellsForCount,
   hashCell,
   MAX_FLOCK_ATTRACTORS,
@@ -83,6 +86,7 @@ export {
   MAX_FLOCK_OBSTACLES,
   MAX_FLOCK_PREDATORS,
   packFlockGeometry,
+  pcgHash,
   resolveFlockParams,
   sampleFlockField,
   sampleFlockFlow,
@@ -557,7 +561,7 @@ export class GPUFlock implements EnginePlugin {
       this.cpuDirty = false;
       // The inspected boid's record before its first step, so a paused flock's overlay shows it.
       const sel = params.debug.selectedIndex * FLOCK_BOID_FLOATS;
-      const cellSize = Math.max(params.neighborRadius, params.separationRadius, 0.25);
+      const cellSize = flockCellSize(params);
       const dbg = new Float32Array(32);
       dbg.set(state.boids.subarray(sel, sel + 8), 0);
       dbg[7] = 0;
@@ -573,7 +577,7 @@ export class GPUFlock implements EnginePlugin {
   private writeSimUniforms(device: GPUDevice, p: ResolvedFlockParams, h: number): void {
     const u = this.simU32;
     const f = this.simF32;
-    const cellSize = Math.max(p.neighborRadius, p.separationRadius, 0.25);
+    const cellSize = flockCellSize(p);
     u.set([p.count, this.gridCells, this.gridCells - 1, p.maxNeighbors], 0);
     f.set([...p.boundsCenter, p.boundsShape, ...p.boundsHalf, p.boundsRadius], 4);
     f.set([p.neighborRadius, p.separationRadius, p.cosHalfVision, 1 / cellSize], 12);
@@ -582,7 +586,7 @@ export class GPUFlock implements EnginePlugin {
     f.set([h, p.boundsMargin, p.scale, cellSize], 24);
     f.set([p.bankStrength, p.flapFrequency, p.preset === 'fish' ? 0.25 : 1.0, 0], 28);
     u.set([p.attractors.length, p.predators.length, p.obstacles.length, p.fidelity === 'high' ? 1 : 0], 32);
-    u.set([p.debug.enabled ? 1 : 0, p.debug.selectedIndex, 0, 0], 36);
+    u.set([p.debug.enabled ? 1 : 0, p.debug.selectedIndex, 0, p.seedHash], 36);
     p.attractors.forEach((a, i) => f.set([...a.position, a.strength ?? 2.5, a.radius ?? 0], 40 + i * 8));
     p.predators.forEach((q, i) =>
       f.set([...q.position, q.radius ?? 6, q.strength ?? 12, ...(q.velocity ?? [0, 0, 0])], 168 + i * 8),
@@ -591,6 +595,7 @@ export class GPUFlock implements EnginePlugin {
     f.set([p.orientationRadius, p.cruiseSpeed, 1 / p.responseSeconds, p.predictionSeconds], 552);
     sampleFlockFlow(p, this.time, f.subarray(556, 556 + FLOCK_FLOW_FLOATS));
     u[38] = p.fields.length;
+    f.set([p.wander, p.wanderInvScale, 0, 0], FLOCK_SIM_FLOATS - 4);
     let first = 0;
     p.fields.forEach((g, i) => {
       const at = FLOCK_SIM_FIELDS_AT + i * 20;

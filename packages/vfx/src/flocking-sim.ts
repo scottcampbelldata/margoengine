@@ -283,6 +283,16 @@ export interface GPUFlockOptions {
    * bird, `0.029` fish.
    */
   maxTurnAccel?: number;
+  /**
+   * Wander (Reynolds 1999): each boid also steers along its own seeded direction, which turns smoothly as it travels,
+   * `wander` times `maxForce`, `0..8`. Same seed, same wander. Default `0`, off.
+   */
+  wander?: number;
+  /**
+   * Distance a boid travels while its wander direction turns once, in world units, `>= 0.001`. Default 4 x
+   * `neighborRadius`.
+   */
+  wanderScale?: number;
   /** Up to 16 live attractors read each frame. Default `[]`. */
   attractors?: readonly FlockAttractor[];
   /** Up to 16 live predators read each frame (a pointer is a predator at its world position). Default `[]`. */
@@ -379,6 +389,12 @@ export interface ResolvedFlockParams {
   maxSpeed: number;
   maxForce: number;
   maxTurnAccel: number;
+  /** Wander weight, a fraction of `maxForce`. */
+  wander: number;
+  /** 1 / `wanderScale`. */
+  wanderInvScale: number;
+  /** PCG hash of the seed, the root of each boid's wander phases. */
+  seedHash: number;
   scale: number;
   bankStrength: number;
   flapFrequency: number;
@@ -540,6 +556,58 @@ export const DEFAULT_FLOCK_OPTIONS = /* @__PURE__ */ Object.freeze({
 export function flockError(message: string): MargoError {
   return new MargoError('unsupported', `${message} See https://margoengine.com/errors#flocking`);
 }
+
+/**
+ * The hash grid's cell width: the wider of the neighbour and separation radii, so a boid's 3 x 3 x 3 cells hold every
+ * boid it can see at any scale (a 31 mm tetra's school as a starling flock), with no fixed floor.
+ */
+export function flockCellSize(p: { neighborRadius: number; separationRadius: number }): number {
+  return Math.max(p.neighborRadius, p.separationRadius);
+}
+
+/** PCG hash (M. E. O'Neill 2014, in the form of Jarzynski and Olano 2020) of a u32; the WGSL `pcgWander` is the same. */
+export function pcgHash(v: number): number {
+  const state = (Math.imul(v >>> 0, 747796405) + 2891336453) >>> 0;
+  const word = Math.imul(((state >>> ((state >>> 28) + 4)) ^ state) >>> 0, 277803737) >>> 0;
+  return ((word >>> 22) ^ word) >>> 0;
+}
+
+// Wander's six fixed directions: each axis of the wander vector sums two waves along two of them.
+const WANDER_DIRS = [0.8, 0.6, 0, 0, 0.8, 0.6, 0.6, 0, 0.8, -0.6, 0.8, 0, 0, -0.6, 0.8, 0.8, 0, -0.6];
+
+/** A smooth (C1) wave of period 1 from -1 to 1, polynomial so the GPU and the CPU agree to rounding. */
+function wanderWave(x: number): number {
+  const t = Math.abs((x - Math.floor(x)) * 2 - 1);
+  return 2 * t * t * (3 - 2 * t) - 1;
+}
+
+/**
+ * Boid `i`'s wander direction at `(x, y, z)`, each component in [-1, 1]: per axis, the mean of two waves along fixed
+ * directions over `wanderScale`, shifted by phases hashed from the seed and the boid's index. A boid flying through it
+ * turns smoothly once every `wanderScale` or so, and no two boids share their phases (Reynolds 1999's wander, as a
+ * stateless field so it needs no stored jitter and replays bit for bit).
+ */
+export function flockWanderAt(
+  p: Pick<ResolvedFlockParams, 'wanderInvScale' | 'seedHash'>,
+  i: number,
+  x: number,
+  y: number,
+  z: number,
+  out: Float32Array | number[],
+): void {
+  const qx = x * p.wanderInvScale, qy = y * p.wanderInvScale, qz = z * p.wanderInvScale;
+  const root = pcgHash((i ^ p.seedHash) >>> 0);
+  for (let a = 0; a < 3; a++) {
+    let s = 0;
+    for (let k = 0; k < 2; k++) {
+      const j = a * 2 + k, d = j * 3;
+      const phase = pcgHash((root + j) >>> 0) / 4294967296;
+      s += wanderWave(qx * WANDER_DIRS[d]! + qy * WANDER_DIRS[d + 1]! + qz * WANDER_DIRS[d + 2]! + phase);
+    }
+    out[a] = 0.5 * s;
+  }
+}
+const wanderOut = [0, 0, 0];
 
 /** Power-of-two spatial-hash table size: 16,384 to 65,536 buckets, so one two-level 256-wide prefix scan covers it. */
 export function gridCellsForCount(count: number): number {
@@ -867,6 +935,9 @@ export function resolveFlockParams(options: GPUFlockOptions = {}, fixedCount?: n
     ambient: finiteNum(options.ambient, DEFAULT_FLOCK_OPTIONS.ambient, 'ambient', 0, 1),
     lit: resolveLit(options.lit),
     paused: Boolean(options.paused ?? false),
+    wander: finiteNum(options.wander, 0, 'wander', 0, 8),
+    wanderInvScale: 1 / finiteNum(options.wanderScale, 4 * neighborRadius, 'wanderScale', 0.001),
+    seedHash: pcgHash(seed >>> 0),
     attractors,
     predators,
     obstacles,
@@ -1201,7 +1272,7 @@ function substep(state: FlockSimulationState, p: ResolvedFlockParams, h: number,
   const { count, boids, debugData, scratch } = state;
   const { next, cellCounts, cellOffsets, cellCursor, boidCell, sortedIdx, seen, gridCells } = scratch;
   const mask = gridCells - 1;
-  const cellSize = Math.max(p.neighborRadius, p.separationRadius, 0.25);
+  const cellSize = flockCellSize(p);
   // The cell index is taken in f32, as the GPU does, so both sort a boid into the same bucket.
   const invCell = Math.fround(1 / cellSize);
   const cellOf = (x: number) => Math.floor(Math.fround(Math.fround(x) * invCell));
@@ -1541,10 +1612,20 @@ function substep(state: FlockSimulationState, p: ResolvedFlockParams, h: number,
       bndZ = wall(pz - bcz, bhz);
     }
 
+    // Wander: the boid's own seeded direction, a fraction of maxForce.
+    let wanX = 0, wanY = 0, wanZ = 0;
+    if (p.wander > 0) {
+      flockWanderAt(p, i, px, py, pz, wanderOut);
+      const s = p.wander * p.maxForce;
+      wanX = wanderOut[0]! * s;
+      wanY = wanderOut[1]! * s;
+      wanZ = wanderOut[2]! * s;
+    }
+
     // The flock's own rules share maxForce; fleeing and dodging may add up to 2.5 times it.
-    let accX = sfX + afX + cfX + attX + bndX;
-    let accY = sfY + afY + cfY + attY + bndY;
-    let accZ = sfZ + afZ + cfZ + attZ + bndZ;
+    let accX = sfX + afX + cfX + attX + wanX + bndX;
+    let accY = sfY + afY + cfY + attY + wanY + bndY;
+    let accZ = sfZ + afZ + cfZ + attZ + wanZ + bndZ;
     const baseLen = Math.hypot(accX, accY, accZ);
     if (baseLen > p.maxForce) {
       const s = p.maxForce / baseLen;

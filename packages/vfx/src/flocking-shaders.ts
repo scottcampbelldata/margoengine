@@ -9,9 +9,9 @@
 /**
  * Floats of the simulation uniform: ten vec4 of parameters, then 32 attractor, 32 predator and 64 obstacle vec4, then
  * the high tier's vec4, then the flow lattice: origin, spacing with an on flag and 64 velocities, then 4 field
- * obstacles of five vec4 each.
+ * obstacles of five vec4 each, then wander's vec4.
  */
-export const FLOCK_SIM_FLOATS = (10 + 32 + 32 + 64 + 1 + 2 + 64 + 20) * 4;
+export const FLOCK_SIM_FLOATS = (10 + 32 + 32 + 64 + 1 + 2 + 64 + 20 + 1) * 4;
 /** First float of the field obstacles in the simulation uniform: five vec4 a field. */
 export const FLOCK_SIM_FIELDS_AT = (10 + 32 + 32 + 64 + 1 + 2 + 64) * 4;
 
@@ -39,7 +39,7 @@ struct Sim {
   anim: vec4f,
   // attractors, predators, obstacles, tier (0 fast, 1 high)
   entities: vec4u,
-  // debug on, inspected boid, field obstacles, unused
+  // debug on, inspected boid, field obstacles, PCG hash of the seed (wander's root)
   debug: vec4u,
   // per attractor: (position, strength), (radius, 0, 0, 0)
   attractors: array<vec4f, 32>,
@@ -56,6 +56,8 @@ struct Sim {
   // per field obstacle: (grid min, first sample), (samples per axis, margin or 0), (spacing, strength),
   // (position, 0), rotation quaternion
   fields: array<vec4f, 20>,
+  // wander weight (a fraction of max force), 1 / wander scale, unused, unused
+  wander: vec4f,
 }
 @group(0) @binding(0) var<uniform> sim: Sim;
 // The medium's velocity at p, trilinear on the lattice the CPU samples over the bounds each step call and held at
@@ -73,6 +75,33 @@ fn flowAt(p: vec3f) -> vec3f {
     u = u + sim.flow[q.x + 4u * q.y + 16u * q.z].xyz * w;
   }
   return u;
+}
+// PCG hash (O'Neill 2014, as Jarzynski and Olano 2020 give it): the CPU twin's pcgHash.
+fn pcgWander(v: u32) -> u32 {
+  let state = v * 747796405u + 2891336453u;
+  let word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+  return (word >> 22u) ^ word;
+}
+// A smooth (C1) wave of period 1 from -1 to 1, polynomial so it matches the CPU to rounding.
+fn wanderWave(x: f32) -> f32 {
+  let t = abs(fract(x) * 2.0 - 1.0);
+  return 2.0 * t * t * (3.0 - 2.0 * t) - 1.0;
+}
+// Boid i's wander direction at p: per axis the mean of two waves along fixed directions over the wander scale,
+// shifted by phases hashed from the seed and the index (the CPU twin's flockWanderAt).
+fn wanderAt(i: u32, p: vec3f) -> vec3f {
+  var dirs = array<vec3f, 6>(
+    vec3f(0.8, 0.6, 0.0), vec3f(0.0, 0.8, 0.6), vec3f(0.6, 0.0, 0.8),
+    vec3f(-0.6, 0.8, 0.0), vec3f(0.0, -0.6, 0.8), vec3f(0.8, 0.0, -0.6),
+  );
+  let q = p * sim.wander.y;
+  let root = pcgWander(i ^ sim.debug.w);
+  var w = vec3f(0.0);
+  for (var j = 0u; j < 6u; j = j + 1u) {
+    let phase = f32(pcgWander(root + j)) / 4294967296.0;
+    w[j / 2u] = w[j / 2u] + 0.5 * wanderWave(dot(q, dirs[j]) + phase);
+  }
+  return w;
 }
 // Teschner et al. (2003): three large primes, XOR, then the table mask.
 fn hashCell(c: vec3i) -> u32 {
@@ -533,6 +562,10 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     }
   }
 
+  // Wander: the boid's own seeded direction, a fraction of max force (the CPU twin's flockWanderAt).
+  var wanF = vec3f(0.0);
+  if (sim.wander.x > 0.0) { wanF = wanderAt(i, myPos) * (sim.wander.x * maxForce); }
+
   // Predators push straight away, harder the closer they are: strength (1 + 2 u^2), u = 1 - d / radius.
   var predF = vec3f(0.0);
   for (var q = 0u; q < select(sim.entities.y, 0u, zonal); q = q + 1u) {
@@ -603,7 +636,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   }
 
   // The flock's own rules share maxForce; fleeing and dodging may add up to 2.5 times it.
-  var acc = sf + af + cf + attF + bndF;
+  var acc = sf + af + cf + attF + wanF + bndF;
   let baseLen = length(acc);
   if (baseLen > maxForce) { acc = acc * (maxForce / baseLen); }
   acc = acc + predF + obsF;

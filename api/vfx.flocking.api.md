@@ -226,6 +226,8 @@ export interface GPUFlockOptions {
     maxSpeed?: number;
     maxForce?: number;
     maxTurnAccel?: number;
+    wander?: number;
+    wanderScale?: number;
     attractors?: readonly FlockAttractor[];
     predators?: readonly FlockPredator[];
     obstacles?: readonly FlockObstacle[];
@@ -297,6 +299,9 @@ export interface ResolvedFlockParams {
     maxSpeed: number;
     maxForce: number;
     maxTurnAccel: number;
+    wander: number;
+    wanderInvScale: number;
+    seedHash: number;
     scale: number;
     bankStrength: number;
     flapFrequency: number;
@@ -322,7 +327,14 @@ export function createFishGeometry(): FlockGeometry;
 
 export function createFlockState(options?: GPUFlockOptions): FlockSimulationState;
 
+export function flockCellSize(p: {
+    neighborRadius: number;
+    separationRadius: number;
+}): number;
+
 export function flockStateHash(boids: Float32Array): string;
+
+export function flockWanderAt(p: Pick<ResolvedFlockParams, 'wanderInvScale' | 'seedHash'>, i: number, x: number, y: number, z: number, out: Float32Array | number[]): void;
 
 export function gridCellsForCount(count: number): number;
 
@@ -332,6 +344,8 @@ export function packFlockGeometry(geometry: FlockGeometry | FlockInterleavedGeom
     corners: Float32Array;
     vertexCount: number;
 };
+
+export function pcgHash(v: number): number;
 
 export function resolveFlockParams(options?: GPUFlockOptions, fixedCount?: number): ResolvedFlockParams;
 
