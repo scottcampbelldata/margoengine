@@ -2791,6 +2791,18 @@ the buoyancy was taken where the step starts, so an undamped floating box gained
 references at that pose. Still open from the list above: radiation damping by default for compact bodies, and decay
 against published floating model tests.
 
+**2026-11-29 drag and windage in the loads kernel; score 6 of 8 (Claude laptop, P12 point 6).** The drag of every
+wet compact body (`loads-kernel/src/drag.rs`) and the windage of every compact body (`wind.rs`, in rounds, the air
+sampled in JavaScript between them) joined the hydrostatics in the Rust/Wasm kernel: one row a body, split over 1 to
+8 threads, the same bits as the TypeScript path at 1, 2, 4 and 8 threads in still water, waves, a current and a wind
+that veers with height (`tests/loads-hydrostatics-native.test.js`), with `workCounts()` giving the rows, shares,
+silhouettes, rounds and heights. Each body's wrench is still added to its rigid row in body order in TypeScript: that
+order is what keeps the sum's bits when several bodies load one row. Open on point 6: the radiation memory (the
+exponential and resonant modes of `loadBody` and `addCoupledRadiation`) is still TypeScript; its state lives in the
+world's memory already, so the kernel can advance each body's own history slots and return a load and an inertia a
+mode for the same ordered sums. Open on point 2: the large sphere drops below, which cannot pass as they stand. The
+row stays BUILDING; the point-by-point score is in docs/physics-parity-bar.md, P12.
+
 **2026-11-28 the large sphere drops, stopped (Claude laptop, P12 point 2; Scott's stop rule).** Kramer et al.'s 0.3 D and
 0.5 D drops were 0.056 and 0.14 H0 root mean square off the measured series. The carried water's rate terms
 (KB-LOADS-ADDEDRATE1, 87b96ac272) brought them to 0.043 and 0.069 H0 (0.1 D: 0.017 to 0.015). Tried next, one hour: the
