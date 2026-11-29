@@ -846,6 +846,10 @@ all native/Wasm cases, including 2,160 predictive cases and hostile input tests.
 
 Apache-2.0 licensed.
 
+## Core compatibility
+
+No decoders entry attaches to an engine: every decoder takes bytes and returns bytes, images or meshes, and the GPU entries (`/texture`, `/ktx2-gpu`) take a `GPUDevice` you pass, never an engine. So no entry carries a core version check, and a decoder from one install works with an engine from another. Version checks happen in the packages that attach to an engine, such as `@margoengine/gltf` and `@margoengine/environment`; see [One core per engine](../core/README.md#one-core-per-engine-version-checks-extension) in the core README. Importing an entry registers nothing.
+
 ## Content Security Policy
 
 Wasm initialization needs `'wasm-unsafe-eval'` in `script-src` on restricted pages and worker responses. Blocked compilation rejects with MargoError code `failed` and a help link. See [the exact header and package requirements](../../docs/csp.md).

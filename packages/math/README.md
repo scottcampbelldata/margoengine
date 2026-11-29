@@ -313,6 +313,10 @@ clock.at(10, {num: 1, den: 2});            // a sub-frame half-way through frame
 console.log(clock.alpha(120));             // how far it is between two ticks of 1/120 s
 ```
 
+## Core compatibility at engine boundaries
+
+The build stamps the core version it was built for into `@margoengine/math/mesh`, the one entry that reads an engine: `meshWorldMatrix(engine, mesh)` checks the engine's core before it reads the mesh. A mismatched core version, or a second core module in the page (two installs, or one bundled twice), throws MargoError `'version'` naming both cores and the package, with the help link https://margoengine.com/errors#version. The cure is one core: dedupe or rebuild the packages against the same core build (`npm ls @margoengine/core` lists the copies); do not catch the error and go on. The check keeps no global state, and importing an entry registers nothing and attaches nothing. Details: [One core per engine](../core/README.md#one-core-per-engine-version-checks-extension) in the core README. Every other entry (`.`, the vector, matrix, colour, geodesy, curve and `errors` entries and the rest) never touches an engine, carries no check and loads no core at runtime; `errors` and the shared types are what other packages and core itself import.
+
 ## Speed
 
 Every class here assigns its fields in the constructor and declares none before it (`useDefineForClassFields: false`). A number field declared first would start as `undefined`, and V8 would then allocate on each write of a fraction: 10,000 `quaternion.setFromEuler(euler)` calls took 0.29 ms this way and 0.48 ms before on the machine that measured it (a one-off measurement; no benchmark script in the repository repeats it), so reuse one `Euler` and one `Quaternion` in a loop:

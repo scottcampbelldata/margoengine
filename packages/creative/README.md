@@ -302,6 +302,10 @@ engine.onFrame((_, delta) => {
 });
 ```
 
+## Core compatibility at engine boundaries
+
+Each engine-bound entry (`.`, `/paint`, `/paint-aniso`, `/particles`, `/toon`, `/post`, `/grass`, `/grass-terrain`, `/planet`, `/planet-atmosphere` and `/stars`) carries the core version its build was made for, stamped into its plugins and `engineRuntime` calls, and checks the engine's core when it attaches or its plugin is set up, before it reads or changes the engine. A mismatched core version, or a second core module in the page (two installs, or one bundled twice), throws MargoError `'version'` naming both cores and the package, with the help link https://margoengine.com/errors#version. The cure is one core: dedupe or rebuild the packages against the same core build (`npm ls @margoengine/core` lists the copies); do not catch the error and go on. The check keeps no global state, and importing an entry registers nothing and attaches nothing. Details: [One core per engine](../core/README.md#one-core-per-engine-version-checks-extension) in the core README. `/targets`, `/targets-depth` and `/grass-settings` are engine-free: they hold settings tables and render-target descriptions, carry no check and run without an engine.
+
 ## Preview tier contract
 
 GPU-only attachments refuse the small WebGL2 preview during setup with `MargoError` code `unsupported` and a help link. Native WebGPU and the full WebGL2 compatibility layer expose the WebGPU-shaped device these passes need. Use [automatic escalation](../webgl2-compat/README.md#automatic-escalation) with awaited setup to load the full layer when required. Existing real preview routes remain available.
