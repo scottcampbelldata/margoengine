@@ -44,13 +44,13 @@ test('a disposed SeaFoamSurface refuses setup', () => {
   );
 });
 
-test('SeaFoamSurface uploads active and total fractions from the current draw and checks their bounds', async () => {
+test('SeaFoamSurface uploads active and total fractions and the flow from the current draw and checks their bounds', async () => {
   const rig = optionalGPU();
   const { engine, pipelines } = rig;
   engine.gpu.limits.maxTextureDimension2D = 16;
   const uploads = [];
   engine.gpu.queue.writeTexture = ({ texture }, data, layout) => {
-    if (texture.format === 'rg32float') uploads.push({ data: [...data], stride: layout.bytesPerRow });
+    if (texture.format === 'rgba32float') uploads.push({ data: [...data], stride: layout.bytesPerRow });
   };
   const water = Water.attach(engine, { segments: 4 });
   const grid = {
@@ -62,18 +62,31 @@ test('SeaFoamSurface uploads active and total fractions from the current draw an
   const foam = SeaFoamSurface.attach(engine, { surface: water, source: grid });
   try {
     rig.frame();
-    assert.deepEqual(uploads.pop(), { data: [0.75, 0, 0.5, 0], stride: 16 });
+    // Per cell: total, active, and the flow's x and z (none given: still).
+    assert.deepEqual(uploads.pop(), { data: [0.75, 0, 0, 0, 0.5, 0, 0, 0], stride: 32 });
     grid.copyActiveCoverage = (out) => out.set([0.25, 0.5]);
     rig.frame();
-    assert.deepEqual(uploads.pop(), { data: [0.75, 0.25, 0.5, 0.5], stride: 16 });
+    assert.deepEqual(uploads.pop(), { data: [0.75, 0.25, 0, 0, 0.5, 0.5, 0, 0], stride: 32 });
+    grid.copyFlow = (out) => out.set([1, -0.5, 0, 2]);
+    rig.frame();
+    assert.deepEqual(uploads.pop(), { data: [0.75, 0.25, 1, -0.5, 0.5, 0.5, 0, 2], stride: 32 });
+    grid.copyFlow = (out) => out.set([1, Number.NaN, 0, 2]);
+    assert.throws(() => rig.frame(), { code: 'state', message: /finite \[x, z\] velocity/ });
+    delete grid.copyFlow;
     grid.copyActiveCoverage = (out) => out.set([0.25, 0.625]);
     assert.throws(() => rig.frame(), { code: 'state', message: /active fraction at most its total/ });
     grid.copyActiveCoverage = (out) => out.set([0.25]);
     assert.throws(() => rig.frame(), { code: 'state', message: /Fill every cell/ });
     assert.equal(uploads.length, 0, 'A partial or invalid field cannot replace the accepted texture.');
 
-    const shader = pipelines.map((pipeline) => pipeline.fragment?.module?.code).find((code) => code?.includes('seaFoamWeights'));
+    const shader = pipelines
+      .map((pipeline) => pipeline.fragment?.module?.code)
+      .find((code) => code?.includes('seaFoamWeights'));
     assert.ok(shader, 'The Water beauty shader includes the accepted foam adapter.');
+    assert.ok(
+      shader.includes('seaFoamBreakup'),
+      'Residual foam breaks into patches and streaks that keep its coverage.',
+    );
     const { checkWGSL } = await import('../../webgl2-compat/dist/wgsl.js');
     const { translateStage } = await import('../../webgl2-compat/dist/glsl.js');
     checkWGSL(shader);
@@ -114,7 +127,7 @@ test('SeaBubbleLight conserves parcel cross-section, detaches and composes the W
     rig.frame();
     const interior = accepted.at(-1);
     assert.equal(interior.data.filter((value) => value > 0).length, 8);
-    const crossSection = (2 * Math.PI) * radius ** 2 * count;
+    const crossSection = 2 * Math.PI * radius ** 2 * count;
     assert.ok(Math.abs(opticalArea(interior) - crossSection) <= crossSection * 1e-7);
     assert.deepEqual(interior.layout, { bytesPerRow: 16, rowsPerImage: 4 });
     xOffset = -1.16; // The same parcel lies next to the low wall. Retain its outside interpolation weight at the wall.
@@ -130,7 +143,9 @@ test('SeaBubbleLight conserves parcel cross-section, detaches and composes the W
     parcel = rows([0, 0, 0, -1, count, 0, 0]);
     assert.throws(() => rig.frame(), { code: 'state', message: /positive radii/ });
     assert.equal(opticalArea(accepted.at(-1)), 0, 'An invalid state cannot overwrite the prior texture.');
-    const shader = pipelines.map((pipeline) => pipeline.fragment?.module?.code).find((code) => code?.includes('fn bubbleOptics'));
+    const shader = pipelines
+      .map((pipeline) => pipeline.fragment?.module?.code)
+      .find((code) => code?.includes('fn bubbleOptics'));
     assert.ok(shader?.includes('fn acceptedSeaFoam'));
     const { checkWGSL } = await import('../../webgl2-compat/dist/wgsl.js');
     const { translateStage } = await import('../../webgl2-compat/dist/glsl.js');
@@ -143,4 +158,82 @@ test('SeaBubbleLight conserves parcel cross-section, detaches and composes the W
     foam.dispose();
     water.dispose();
   }
+});
+
+test("SeaFoamSurface's breakup keeps the coverage: its threshold field covers the asked fraction at every pixel scale", async () => {
+  // The shader's breakup, run on the CPU with the same constants: foam where a unit-variance field of three octaves
+  // falls below probit(c), each pixel's share Phi((probit(c) - resolved mean) / unresolved spread) (Dupuy and Bruneton
+  // 2012, eq. 6). The octaves are the Water shader's gradient noise, whose spread is 0.2159.
+  const { source: code } = {
+    source: (await import('node:fs')).readFileSync(new URL('../src/foam-surface.ts', import.meta.url), 'utf8'),
+  };
+  assert.ok(code.includes('0.2159') && code.includes('vec3f(9.0,3.1,1.07)'), 'the test mirrors the shader');
+  let seed = 7;
+  const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32,
+    grads = new Map(),
+    grad = (x, y) => {
+      const k = x * 100003 + y;
+      if (!grads.has(k)) {
+        const a = rnd() * 2 * Math.PI;
+        grads.set(k, [Math.cos(a), Math.sin(a)]);
+      }
+      return grads.get(k);
+    },
+    fade = (t) => t * t * t * (10 + t * (6 * t - 15)),
+    noise = (px, py) => {
+      const x0 = Math.floor(px),
+        y0 = Math.floor(py),
+        fx = px - x0,
+        fy = py - y0,
+        d = (gx, gy) => {
+          const [a, b] = grad(x0 + gx, y0 + gy);
+          return a * (fx - gx) + b * (fy - gy);
+        },
+        qx = fade(fx),
+        lo = d(0, 0) + qx * (d(1, 0) - d(0, 0)),
+        hi = d(0, 1) + qx * (d(1, 1) - d(0, 1));
+      return lo + fade(fy) * (hi - lo);
+    },
+    phi = (x) => {
+      const z = Math.abs(x) * 0.70710678,
+        t = 1 / (1 + 0.3275911 * z),
+        e =
+          1 -
+          ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) *
+            t *
+            Math.exp(-z * z);
+      return 0.5 * (1 + Math.sign(x) * e);
+    },
+    probit = (p) => {
+      const c = p - 0.5,
+        r = c * c;
+      return (
+        ((((((-3.969683028e1 * r + 2.209460984e2) * r - 2.759285104e2) * r + 1.383577518e2) * r - 3.066479806e1) * r +
+          2.506628277) *
+          c) /
+        (((((-5.44760988e1 * r + 1.615858368e2) * r - 1.556989798e2) * r + 6.680131188e1) * r - 1.328068155e1) * r + 1)
+      );
+    },
+    smooth = (a, b, x) => {
+      const t = Math.min(Math.max((x - a) / (b - a), 0), 1);
+      return t * t * (3 - 2 * t);
+    },
+    waves = [9, 3.1, 1.07],
+    weights = [1, 0.6, 0.35].map((w) => w / (0.2159 * Math.sqrt(1 + 0.36 + 0.1225))),
+    breakup = (x, z, c, footprint) => {
+      let mean = 0,
+        unresolved = 0;
+      for (let k = 0; k < 3; k++) {
+        const w = 1 - smooth(0.35 * waves[k], 1.4 * waves[k], footprint);
+        mean += w * noise(x / 3 / waves[k] + k * 17.3, z / waves[k] + k * 5.9) * weights[k];
+        unresolved += (1 - w * w) * weights[k] ** 2 * 0.04661;
+      }
+      return phi((probit(c) - mean) / Math.sqrt(unresolved + 0.0025));
+    };
+  for (const footprint of [0.05, 2, 8, 40])
+    for (const c of [0.1, 0.3, 0.5, 0.7, 0.9]) {
+      let sum = 0;
+      for (let i = 0; i < 20000; i++) sum += breakup(rnd() * 400, rnd() * 400, c, footprint);
+      assert.ok(Math.abs(sum / 20000 - c) < 0.015, `${c} at a ${footprint} m pixel covers ${sum / 20000}`);
+    }
 });

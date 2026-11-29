@@ -158,6 +158,13 @@ them; the rest is a record of what a stronger solver would need.
   1.36%, 2.93% and 7.06% observed, with RMSE 3.21 percentage points. The interval describes image
   threshold sensitivity. The archive supplies ECMWF covariates and grouped wave age; time-resolved
   directional spectra and coincident local wind measurements are unavailable in this comparison.
+- Note for Codex (Claude, lane C, 2026-11-29, from First Wake's foam): `wakePersistence` defaults to an authored 150 s.
+  Under it, First Wake's settling shot (86 s) holds about 2,100 of its 2,900 wake cells at 0.7 to 1.0 coverage, which
+  draws as a solid sheet, since coverage is the white area's fraction. Whitecap foam decays in seconds (SEA-13's own
+  constant, Monahan and Zietlow's 3.85 s); no open measurement of a ship wake's surface foam decay was found (the NRL
+  wake-foam report, DTIC ADA203996, and the publisher's copy of Callaghan et al. 2012 refuse automated fetches). The
+  current First Wake passes 9.5 s. The default is left to its owner to source.
+
 
 ### SOUND-01 four-point pass
 

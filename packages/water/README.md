@@ -569,6 +569,8 @@ detail models the difference between the advancing foam and trailing patches see
 pattern scales and contrast are rendering choices. [Callaghan and White (2009)](https://doi.org/10.1175/2008JTECHO634.1),
 [Callaghan et al. (2024)](https://doi.org/10.1029/2023JC020193), and [Dupuy and Bruneton (2012)](https://doi.org/10.1145/2407746.2407761).
 
+Residual foam (the cell's total less its active part) breaks into patches and streaks that keep its coverage, after Dupuy and Bruneton's threshold on a random field (2012, eq. 6): foam lies where a unit-variance field of three octaves (9, 3.1 and 1.07 m) falls below probit(coverage), and each pixel's share is Phi((probit(c) - resolved mean) / unresolved spread) over its footprint, so a close view shows crisp patches with open water between them and a distant one the cell's coverage, the same area either way (to 0.015 in `test/foam-surface.test.js`). The octaves stretch into streaks up to four times as long as wide: along `copyFlow(out)`'s surface flow, [x, z] m/s per cell, when the source gives one, and else along the coverage's own contours, as a ship's wake streaks along its track. A cell's coverage still decides how much is white: a cell at 0.95 can open only 5 percent of its water.
+
 At a beach, the roller and its trailing foam also break into separate patches along the moving crest. The optical
 patch size follows the surf model's directional crest length. Water filters the breakup in crest coordinates, so a
 grazing view can still resolve gaps along the crest when the pixel spans several metres across it. The patch

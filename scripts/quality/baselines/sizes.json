@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22500172,
+  "total": 22503786,
   "history": [
     {
       "date": "2026-10-24",
@@ -16914,6 +16914,12 @@
       "commit": "pending",
       "reason": "new entry @margoengine/physics/structure-elastic (BREAK-02's implicit elastic solve of a structure's elements and face springs): 4,927 B gzip on the Mac build. Ceiling measured + max(3%, 256 B). Its own entry, so a world without a structure does not carry it.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "pending",
+      "reason": "water/foam-surface 4,927 -> 5,964 B gzip measured (the recorded 2,350 had fallen behind the entry's earlier growth): residual foam broken into coverage-keeping patches and streaks, and an optional surface flow.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18651,7 +18657,7 @@
     "@margoengine/water/flood": 17569,
     "@margoengine/water/flood-bake": 4359,
     "@margoengine/water/flow": 3158,
-    "@margoengine/water/foam-surface": 2350,
+    "@margoengine/water/foam-surface": 5964,
     "@margoengine/water/ice": 13364,
     "@margoengine/water/liquid": 55695,
     "@margoengine/water/query": 4677,

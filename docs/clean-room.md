@@ -21357,6 +21357,18 @@ noise, 1.1 cell reach, a 3.3 cell octave of weight 0.75) and contour terraces (a
 phase wandering by a 7 cycle noise, 2.1 radians per layer); and the fir spray ring growth factors (1.17 x 1.1 and
 2.3 x 1.3) from the near ring's spray area.
 
+### Foam breakup in SeaFoamSurface (`@margoengine/water/foam-surface`, 2026-11-29)
+
+`packages/water/src/foam-surface.ts` (`seaFoamBreakup`, `seaFoamPhi`, `seaFoamProbit`), written from:
+- J. Dupuy and E. Bruneton, "Real-time Animation and Rendering of Ocean Whitecaps", SIGGRAPH Asia Technical Briefs,
+  2012, https://liris.cnrs.fr/Documents/Liris-5812.pdf (eq. 6: a pixel's whitecap coverage as the normal distribution of
+  a thresholded field over its footprint's mean and variance, read).
+- M. Abramowitz and I. A. Stegun, "Handbook of Mathematical Functions", 7.1.26 (erf), and P. J. Acklam's rational
+  approximation of the normal quantile (its published coefficients), known through their standard statements.
+- Own: the field (three octaves of the Water shader's own gradient noise, its spread 0.2159 measured over 2 million
+  samples, normalised to unit variance), the footprint split into resolved mean and unresolved spread, and the streak
+  direction along a given flow or along the coverage's contours.
+
 ### Gravity currents (EARTH-03, `@margoengine/physics/gravity-current`, 2026-11-29)
 
 `packages/physics/src/gravity-current/scheme.ts`, `model.ts` and `index.ts`, written from:
