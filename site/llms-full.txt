@@ -7136,15 +7136,21 @@ processed buoy moments gives 2.195 pp RMSE. Dropping one recording date at a tim
 model's difference from that result from −0.043 to +0.190 pp. Open-boundary losses, short simulations and
 packet overlap can reduce the accepted foam grid's area relative to the infinite-sea estimate.
 
-The independent SPACE08 camera tracks give a 2.50 s median normalized post-peak area integral over 508
-patches, with a 1.62–3.46 s interquartile range. Across their observed windows, the default 3.8 s exponential
-has 1.05 s unweighted and 1.37 s area-weighted integral RMSE. The historical 3.53 s exponential has 1.02 s
-unweighted and 1.46 s area-weighted error. The tracks supply bulk wave periods. Individual breaker periods,
-surfactants and view thresholds remain unknown. At Ekofisk, one independently observed 8 s, nearly 10 m
-breaker had a 14.75 s integral over its 51.05 s post-peak observation. The current closure gives 3.80 s
-there. A single partially shadowed storm observation constrains the documented limit. These records leave
-the individual-breaker decay law open. [SPACE08](https://doi.org/10.1029/2023JC020193) ·
-[Ekofisk](https://doi.org/10.1029/2025GL117684)
+The spectral seawater default estimates each breaker's residual e-folding time as 1.82044 times its formation
+time. The coefficient is the median of 20 filtered-seawater laboratory runs from Callaghan, Deane and Stokes
+(2024, Fig. 2a). Each laboratory lifetime is inferred over its actual post-peak camera window. On 508 independent
+SPACE08 field patches (Fig. 2c), using the observed onset-to-peak duration, the model gives 0.938 s unweighted and
+1.135 s peak-area-weighted RMSE in normalized post-peak area integral. The measured median is 2.50 s, with a
+1.62–3.46 s interquartile range. The historical 3.53 s Monahan exponential gives 1.016 s and 1.462 s RMSE.
+The previous 3.8 s exponential gives 1.047 s and 1.374 s. The model is at the state of the art against these
+published exponential baselines on this matched-window observable conditional on known formation time.
+It improves on both when any one recording date is excluded, with 0.835–0.992 s unweighted and 0.966–1.237 s
+area-weighted RMSE. At runtime the spectral breaker model supplies 0.8 of the wave period as the formation time
+proxy. These optical tracks do not identify the period of each breaker. Individual surfactant concentrations
+and view thresholds remain unknown. At Ekofisk, one observed 8 s, nearly 10 m breaker had a 14.75 s integral
+over a 51.05 s post-peak window, versus 3.80 s from the old fixed closure. Storm skill of the new period proxy
+still needs independent evidence. [Laboratory mechanism](https://doi.org/10.1175/JPO-D-12-0148.1) ·
+[SPACE08](https://doi.org/10.1029/2023JC020193) · [Ekofisk](https://doi.org/10.1029/2025GL117684)
 
 The hull-shape path accepts a design draft and half-entrance angle for a wedge bow, plus its stern waterline
 width. It normalizes the estimated crest height by draft for a visual opacity control and shifts the crest
@@ -20584,17 +20590,30 @@ both registry mirrors and the snapshot fingerprint.
 - **Needed to close:** trace the plate's speed and the pieces' lengths through the strike at 16 and 64 substeps against the
   fine step, find which piece loses the knock, fix it in `strike.rs` with a test at 100 kg/m3 inside the same 10 percent bar.
 
-### Open 2026-11-28: 21 web demos cannot be rebuilt from source/: the data files their code imports are missing (KB-DEMO-SOURCEDATA1, demos)
+### Fixed 2026-11-29: 46 web demos could not be rebuilt from source/: the data files their code names were missing (KB-DEMO-SOURCEDATA1, demos)
 
-- **Repro:** `node scripts/web-demos/build.mjs the-brain-scan` (or caustic-glass, character-course, cutscene-studio,
-  depth-video, directional-lightmaps, ground-projection, hdr-window, parallel-coordinates, the-ar-card,
-  the-climate-globe, the-contour-map, the-cut-house, the-laser-scan, the-lighting-store, the-simplifier, the-sky-clock,
-  the-sky-survey, the-weather-radar, wind-and-flow-painting, wind-over-america): Vite fails to resolve a relative
-  `?url` or JSON import such as `./assets/mri.bin`.
-- **Cause:** 3eb5f2dd23 added the demos with their built `assets/` but without the source copies of their data files.
-  height-streaming is fixed (its tiles restored from the shipped assets, byte for byte, guarded by
-  `tests/demo-source-data.test.js`); the rest need the same restore where the built page ships the file under a
-  content hash, and the original data where Vite inlined it.
+- **Repro:** `node scripts/web-demos/build.mjs the-brain-scan` (and 20 more): Vite fails to resolve a relative `?url`,
+  `?raw` or JSON import such as `./assets/mri.bin`. A Vite build of every demo's source with the build script's
+  config found 24 failing, and 25 more demos open a file with `new URL('./x', import.meta.url)` that was missing; Vite
+  only warns there, so their rebuilt pages would have fetched a 404.
+- **Cause:** 3eb5f2dd23 added the demos with their built `assets/` but without the source copies of 94 data files.
+  Two more faults showed once those were back: caustic-glass keeps its bake script `build-bakes.mjs` beside its page,
+  and the build took it for a second entry module ("cannot tell the entry"); the-sort-race imported `errorText`,
+  which `margo-demo-status` never exported (the shipped page's function is its `errorMessage`).
+- **Fix:** each file restored from what the built page ships. 74 are the shipped asset under its content hash, byte
+  for byte (Vite copies a `?url` or `new URL` file as is), so git stores them once: the 94 files add 20 new blobs,
+  198 KB. The rest were inlined into chunks and are read back from the committed chunk: `?raw` text (two WGSL
+  shaders, two IES profiles, six STEP and IGES samples), JSON (tide, frames, exhibit, pair, record, site, stats) and
+  one 2 KB IDS file from its data URL. Where the recorded generator needs no download it was checked against them: the
+  CAD shelf's four copied samples equal their repository sources and its fixture equals the test-file recipe;
+  the-engine-block's generator (brep only) reproduces its JSON and mesh exactly. Text files keep their content, not
+  always their line endings. hdr-window's `atrium-stats.json` has only `peak`, the one field the page ships; nothing
+  records what else it held. `scripts/web-demos/entry.mjs` (the entry guess, out of build.mjs) leaves out a module
+  that imports `node:` built-ins; the-sort-race imports `errorMessage as errorText`. All 236 demos with a source/
+  now build with the build script's config.
+- **Regression test:** `tests/demo-source-data.test.js`: every relative file a demo page module imports or opens with
+  `new URL(..., import.meta.url)` is a tracked file (it lists 146 missing names on the parent commit), and every demo
+  has one entry module.
 
 ### Fixed 2026-11-28: a floating body that reads the wake it feeds counts its own waves twice (KB-LOADS-OWNWAKE1, physics)
 
