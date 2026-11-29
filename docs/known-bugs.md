@@ -41,6 +41,16 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   built before a source changed, an old stamp and a kernel change the blueprint does not carry, and runs once both
   packages are built from the sources.
 
+- **Class closed (second part):** the check looked at the worktree's packages/, not at the dist a harness loaded, so a
+  frozen copy of physics reached through a node_modules link (for example `.lane/<job>/w`) was never checked. The sweep
+  now calls `assertLoadedDists` (scripts/measured-dist.mjs) on what its imports resolve to (`import.meta.resolve`): a dist
+  inside a checkout is checked against that checkout's stamps, a copy made by `node scripts/freeze-dist.mjs <package>
+  <folder>` (dist, package.json and `frozen-from.json`, the checkout and the stamp of the build) is checked against the
+  sources of that checkout now, and a copied dist with no `frozen-from.json` is refused, all with `MARGO_DIST_STALE` and
+  the fix command. A harness that copies the sweep keeps the check. Regression: the last three tests of
+  `packages/ragdoll/tests/push-sweep-stale.test.js` (a current frozen copy runs, a stale one and an unstamped one are
+  refused).
+
 ### Fixed 2026-11-29: Character Creator hair cards seen edge on drew as flat white slabs, and flyaway cards as stray pixels (KB-HUMANS-CARDANISO1, humans, gltf)
 
 - **Repro:** the CC old man through `addPerson` in the face harness (studio IBL added to the model): the side hair of

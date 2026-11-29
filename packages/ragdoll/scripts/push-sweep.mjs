@@ -17,15 +17,32 @@
 //
 // Needs the ragdoll and physics packages built from the sources checked out (node scripts/build-modern.js --precompiled
 // --only=physics,ragdoll). It refuses, with MARGO_DIST_STALE and that command, a dist built from other sources or a
-// physics kernel blueprint the kernel sources no longer make (scripts/measured-dist.mjs, KB-RAGDOLL-STALEDIST1). A full
+// physics kernel blueprint the kernel sources no longer make (scripts/measured-dist.mjs, KB-RAGDOLL-STALEDIST1). It checks the
+// dist its imports resolve to, not a folder it expects: a physics copy a harness reaches through node_modules is checked
+// against the stamp it carries (scripts/freeze-dist.mjs makes one), and a copy with no stamp is refused. A harness
+// that copies this sweep gets the check with it. A full
 // run of the matrix, 7 figures x 4 directions x 2 seeds x 3 speeds, takes some minutes; run figures in parallel with
 // --figures.
 import { writeFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { assertMeasuredDists } from '../../../scripts/measured-dist.mjs';
+import { assertLoadedDists } from '../../../scripts/measured-dist.mjs';
+
+// Where the sweep's imports resolve to, wherever that is: a checkout's packages, a node_modules link into another one or
+// a copy made by scripts/freeze-dist.mjs. The sweep checks what it will load, not the folder it expects (it needs no
+// harness to remember to).
+const resolved = (specifier, fallback) => {
+  try {
+    return import.meta.resolve(specifier);
+  } catch (error) {
+    if (error.code !== 'ERR_MODULE_NOT_FOUND') throw error;
+    return new URL(fallback, import.meta.url).href;
+  }
+};
 
 // Before the built packages load: a sweep of a stale dist measures other sources and says nothing of it.
-assertMeasuredDists(fileURLToPath(new URL('../../..', import.meta.url)), ['physics', 'ragdoll']);
+await assertLoadedDists([
+  resolved('@margoengine/physics', '../../physics/dist/index.js'),
+  new URL('../dist/index.js', import.meta.url).href,
+]);
 const { figure, figures, kin } = await import('../tests/figures.js');
 
 const args = Object.fromEntries(
