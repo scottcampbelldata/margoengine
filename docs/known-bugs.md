@@ -864,6 +864,25 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Regression:** `packages/react/tests/physics-props.test.js`, "a collider userData with a cycle mounts, keeps its
   identity and follows the prop in place".
 
+### Open 2026-11-29: a conifer beside the camera draws as huge flat triangles (KB-PROCEDURAL-SPRAYBLADES1, procedural, scatter)
+
+- **Repro:** a dense procedural Douglas-fir stand through `BiomeView`, the camera 14 m above ground with a tree beside it
+  (the view of `check.conifers()` in `packages/biomes/tests/objects-look.html`, moved to -300, +14 m, 40, looking at
+  -300, +8 m, -40; RTX A6000, WebGPU, 1280 x 800): flat pointed triangles hundreds of pixels long at the left edge.
+- **Cause:** `coniferLevels` points every near and middle spray vertex at the imposter image's solid texel, so each
+  spray, a cupped band of a few triangles several metres long, draws opaque.
+- **Tried, not landed:** a needle-shoot cut-out beside the imposter in the shared image, the sprays mapped flat onto it
+  (local branch `lane-e-spray-cutout-wip`). Near trees then show shoots, but the cut-out holds from 25 to 120 m too:
+  `speckle()` of `@margoengine/headless` on the `--stills` frames of `tools/shot/shots/timber-valley-rail-line.json`
+  (open bug KB-LOOK-TV-SPECKLE) went from 88.5 to 181.9 ppm early and 40.1 to 75.0 mid. Plain box-filtered mips for the
+  cut-out gave 167.8 and 66.3: the gaps are resolved there, not a mip effect.
+- **Next:** a cut that closes with distance from the camera (gaps whole near, solid far, shadows alike), which needs
+  `@margoengine/scatter` support beside its alpha cut-off; no look check may read worse.
+- **Also found:** the backlit fir guard of `packages/biomes/tests/objects-check.mjs` takes medians of per-region means,
+  each of the three frames' median from its own region; with the cut-out sprays the median region was bare ground and
+  the guard read the crown as doing nothing. The branch pairs the same pixels (solid sprays 0.807 of the crownless leaf
+  light, cut-out 0.768, bound 0.85).
+
 ### Open 2026-11-29: Above the Treeline firs do not read apart from their neighbours (KB-TREELINE-TREESEP1, biomes/scatter look)
 
 - **Repro:** `node tools/shot/cli.mjs examples/showcase-films/above-the-treeline.shot.json --stills --out <dir>` (RTX
