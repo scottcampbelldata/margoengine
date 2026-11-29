@@ -6393,7 +6393,19 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   replayer and failing recording stay outside the repository (lane C's `.lane/kbx-rec.js`, `kbx-replay.html`,
   `kbx-trace-fail.json`).
 
-### Fixed 2026-11-29: rubber, network and orthotropic cells locked near incompressibility (KB-SOFT-LOCKING2, physics soft)
+### Open 2026-11-29: blocks of cells at Poisson's ratio 0.4998 blow up a few steps after landing (KB-SOFT-NODALBLOWUP1, physics soft)
+
+- **Repro:** `node --test --test-name-pattern="same bits on 1 and 4" packages/physics/tests/soft-cells-locking.test.js`
+  throws "softContacts needs finite positions": four 0.4 m vertex-block boxes of cells (3 by 3 by 3, Young's modulus
+  2e5 Pa, Poisson's ratio 0.4998, `deformationDamping` 0.01; 4 pieces of 2 passes) dropped on a floor of friction 1
+  squash, rebound and, about 10 steps after landing, a box's centre jumps 0.16 m in a step and its particles go NaN
+  (step 26 to 28 of 30). At 0.45, 0.49 and 0.492 the same scene stays bounded.
+- **Cause:** not traced. Not KB-SOFT-F32MOMENTUM1 or KB-SOFT-LOCKING2: the kernel before both blows up the same way, its
+  NaN arriving at the last of the 30 steps, where the test's hashes of two NaN states compared equal and it passed;
+  4cc36ec8ec's numerics moved the NaN one step earlier, into the step that throws. With every body's frame off the
+  numbers are those of the kernel before it. Suspect the bulk held at the particles (lambda = 2499 mu) under 2 passes a
+  piece with the floor's contacts and friction: each vertex's step minimises an exactly quadratic energy, so a single
+  sweep cannot gain, but an unconverged piece leaves the stiff bulk's residual in the velocity the piece reads.
 
 - **Repro:** `node --test --test-name-pattern="KB-SOFT-LOCKING2" packages/physics/tests/soft-cells-locking.test.js`: a
   vertex-block ball of cells (8 across, G 2 MPa) dropped at 4 m/s with a `rubber` curve, a `network` or an isotropic
