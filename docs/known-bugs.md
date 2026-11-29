@@ -4319,6 +4319,26 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   velocities (as `thread_damping` does for sheets) conserves momentum (3.00045 N s) but lets a 1 g box leave a 1 kg
   particle cloth at 8.3 m/s where an elastic bounce allows 6.6, so it is not landed. The fix is a body frame whose
   per-axis offset puts every particle in one binade, which every soft solve, contact and GPU handoff must read.
+- **What was tried (2026-11-29), built and measured, not landed:** that frame, held inside the kernel from `begin` to
+  `finish` (each body's particles moved to the middle of one binade `[size, 2 size)`, `size` the power of two at least
+  the body's extent; the offset added back wherever a particle meets the world: `meet`, the collider table, face.rs,
+  the attachments of rigid.rs, collide.rs, skin.rs; positions are the world's again between steps, so the host and the
+  GPU read what they read now). It does what it was meant to: the one-way loss is gone and the result no longer depends
+  on where the body is (the repro's ball keeps its 3 N s to 5e-4 at the origin, at 37 m and at 100 m, where it lost
+  8e-3). It is not landed because one shared grid is 4 to 8 times coarser than the float32 of a body at the origin
+  (2.4e-7 m against 3e-8 m for the 0.8 m ball), and two things follow. (1) Taken from the positions, a piece's gain of
+  speed is rounded to a whole number of grid steps over the piece, the same way for every particle and every piece: a
+  6 N force on the 25.7 kg ball adds 4.2 steps a piece and is given 4, so `addForce` delivered 2.82 N s of 3
+  (`tests/soft-volume.test.js`, "F t of momentum from a force"), and an acceleration under 0.03 m/s^2 moves nothing.
+  Taking the velocity as the one the piece began with plus what the solves moved the particle by (exact in real
+  numbers, and it removes that rounding) shifts the floating test's waterline by 7e-4 to 8e-4 of the body's weight,
+  outside its bound of 5e-4 to 7e-4, with or without the frame; why is not yet known. (2) Every solve that moves all of
+  a body's particles each pass (the gas of a filled volume) rounds each move to the grid, an unbiased walk of the
+  momentum that grows with the grid: 4.9e-3 N s across in 1 s for the gas ball, against 2.5e-4 without the frame and a
+  bound of 3e-3. What is left to choose between: a frame at the body's centre (as fine as the origin, and the same
+  everywhere, but the one-way loss stays unless every damping term reads the piece's motion from the velocity and the
+  solves' moves, not from the rounded positions), or positions in float64 in the kernel with float32 views for the
+  host (no rounding to speak of; every column the host reads directly changes).
 - **Kept honest by:** `packages/physics/tests/soft-volume.test.js` ("an impulse moves a soft volume at J / M") holds
   momentum to 1e-3 of the impulse, the measured loss, and `docs/limits.md` states it.
 
