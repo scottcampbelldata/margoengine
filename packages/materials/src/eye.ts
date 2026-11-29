@@ -41,6 +41,14 @@
 // Assi, Indar, Bunce and Tyers, "Repeatability and reproducibility of upper eyelid measurements", Br J Ophthalmol
 // 85(1), 2001), and rises toward the corners. The term stays above the CC0 photograph's lower white (0.58 and 0.49 of
 // its middle in the bottom fifths, references/eyes/LABEL.md): the rest there is the ball turning away from the light.
+// Layers over that (2026-11-29). The limbal ring darkens a Gaussian band where cornea meets white, its default darkness and
+// width measured on a close-up photograph (the ring keeps 0.44 of the white's light beside it). Conjunctival veins are
+// hashed wavy spokes, two scales, densest toward the corners and fading at the limbus. The tear meniscus on the lower
+// margin (0.25 mm high, Savini, Barboni and Zanini 2006, OCT) is a concave strip whose normal turns from the ball's to the
+// eye's up across its height, so it catches a thin bright line under lights above. The iris has a second layer 0.45 mm
+// behind its front stroma (the iris's thickness, Wang et al. 2011), met by the same refracted ray further on, so it
+// shifts against the front with the view; crypts open the stroma onto it in three hashed rows about the collarette. The
+// lid margins' heights are live, so a blink moves the lid's shading with the lid.
 import { ggxD, smithGCorrelated } from '../../shared/light-terms.js';
 import { direction, float, localShaded, shaded, vertexFields, within } from './character-light.js';
 import { whiteTexture } from '../../shared/white-texture.js';
@@ -98,6 +106,39 @@ export interface EyeOptions {
    * (5.4 mm of 12, an adult's margin reflex distance 2), tilt 0, curve 0.3 (rising toward the corners), depth 1/6.
    */
   lowerLid?: EyeLid | false;
+  /**
+   * How dark the limbal ring is where the cornea meets the white, 0 (none) to 1 (black). Live on the feature. Default
+   * 0.6: in a close-up photograph of a living eye (Wikimedia Commons, Human_eye_close_up.jpg, CC BY-SA 4.0) the ring
+   * keeps 0.44 of the light of the white beside it, linear.
+   */
+  limbus?: number;
+  /**
+   * Width of the limbal ring at half its darkness, as a share of the iris's radius, above 0 and at most 1. Default 0.12
+   * (0.7 mm of a 5.85 mm iris radius, the dark band of the same photograph; about half the narrowest measured limbus).
+   */
+  limbusWidth?: number;
+  /**
+   * How strongly the conjunctival veins show on the white, 0 (none) to 1, densest toward the corners and fading at the
+   * limbus. Live on the feature. Default 0.35.
+   */
+  veins?: number;
+  /**
+   * Height of the tear meniscus, the wet strip along the lower lid's margin that catches a bright line of light, in
+   * eyeball radii, above 0 and at most 0.2, or false for none. Only with a lower lid. Default 0.25 / 12 (0.25 mm on a
+   * 12 mm eyeball, Savini et al. 2006).
+   */
+  meniscus?: number | false;
+  /**
+   * Depth of the iris's deeper layer behind its front stroma, in eyeball radii, from 0 to 0.2: the crypts in the stroma
+   * open onto it, refracted on its own, so the two layers move apart with the view. Default 0.45 / 12 (an iris 0.45 mm
+   * thick on a 12 mm eyeball, Wang et al. 2011).
+   */
+  stroma?: number;
+  /**
+   * Share of the stroma open in crypts, 0 to 1, drawn around the collarette. Default 0.4 without `irisMap`, 0 with one
+   * (a photograph already holds its crypts).
+   */
+  crypts?: number;
   /** The centre of the eyeball, in the mesh's axes. Default [0, 0, 0]. */
   center?: readonly [number, number, number];
   /**
@@ -127,6 +168,17 @@ export interface EyeFeature extends MaterialFeature {
   irisColor: [number, number, number];
   /** How much of the tear film's reflection shows, 0 to 1. */
   wetness: number;
+  /** How dark the limbal ring is, 0 to 1. */
+  limbus: number;
+  /** How strongly the veins show, 0 to 1. */
+  veins: number;
+  /**
+   * Height of the upper lid's margin above the eye's axis, in radii, from -1 to 1, so a blink or a squint moves the lid's
+   * shading with the lid. Throws on an eye made with `lid: false`.
+   */
+  lidHeight: number;
+  /** Height of the lower lid's margin, in radii, from -1 to 1. Throws on an eye made with `lowerLid: false`. */
+  lowerLidHeight: number;
 }
 // In the shader: `cn` is the cornea's own sphere, its apex on the mesh's; its normal bends the rays and carries the
 // reflection. `below` is how far under the upper lid's margin a point is, in radii, `lq` that over the lid's depth (the
@@ -144,7 +196,7 @@ const code = (
   mapPupil: string,
   cornea: string,
   mapRadius: string,
-) => `struct MargoEyeRows {iris:vec4f, shape:vec4f, centre:vec4f, axis:vec4f, right:vec4f, lid:vec4f, low:vec4f}
+) => `struct MargoEyeRows {iris:vec4f, shape:vec4f, centre:vec4f, axis:vec4f, right:vec4f, lid:vec4f, low:vec4f, look:vec4f, layer:vec4f}
 @group(${group}) @binding(132) var<uniform> margoEyeRows:MargoEyeRows;
 ${mapped ? `@group(${group}) @binding(133) var margoEyeMap:texture_2d<f32>;\n@group(${group}) @binding(134) var margoEyeSampler:sampler;\n` : ''}var<private> margoEyeCornea:f32;
 var<private> margoEyeLook:vec3f;
@@ -168,6 +220,20 @@ fn margoEyeFibres(q:vec2f,t:f32)->vec3f {
   let ring=exp(-pow((t-0.32)/0.14,2.0));
   return vec3f((0.45+0.35*fine+0.3*broad)*(0.8+0.5*ring));
 }
+fn margoEyeVein(a:f32,rho:f32,count:f32,seed:f32)->f32 {
+  let x=(a/6.2831853+0.5)*count; let cell=floor(x); let h=margoEyeHash(cell+seed); let h2=margoEyeHash(cell+seed+97.0);
+  let wobble=0.18*sin(rho*(5.0+9.0*h2)+h*6.2831853)+0.07*sin(rho*(17.0+11.0*h)+h2*6.2831853);
+  let gap=x-(cell+0.5+0.3*(h-0.5))-wobble; let width=0.05+0.05*h2; let wide=max(width,fwidth(x)*0.75);
+  return select(0.0,1.0,h2>0.3)*exp(-gap*gap/(wide*wide))*width/wide;
+}
+fn margoEyeCrypt(q:vec2f,t:f32,count:f32,seed:f32,ring:f32)->f32 {
+  let x=(atan2(q.y,q.x)/6.2831853+0.5)*count; let cell=floor(x); let h=margoEyeHash(cell+seed); let h2=margoEyeHash(cell+seed+422.0);
+  let ca=(x-(cell+0.5+0.3*(h-0.5)))/(0.12+0.22*h*h2); let ct=(t-(ring+0.16*(h2-0.5)))/(0.03+0.07*h2);
+  return select(0.0,1.0,h>0.45)*(1.0-smoothstep(0.3,1.0,ca*ca+ct*ct))*(0.55+0.45*h2);
+}
+fn margoEyeCrypts(q:vec2f,t:f32)->f32 {
+  return max(margoEyeCrypt(q,t,29.0,311.0,0.33),max(margoEyeCrypt(q,t,41.0,977.0,0.52),margoEyeCrypt(q,t,17.0,53.0,0.7)));
+}
 fn margoEyeSurface(i:Out,n:vec3f,under:Surface)->Surface {
   let axis=normalize(i.margoEyeAxis); let right=normalize(i.margoEyeRight-axis*dot(i.margoEyeRight,axis)); let up=cross(axis,right);
   let k=margoEyeRows.shape; let d=i.position-i.margoEyeCentre; let radius=length(d); let iris=radius*k.y;
@@ -179,10 +245,20 @@ fn margoEyeSurface(i:Out,n:vec3f,under:Surface)->Surface {
   let t=clamp((reach-k.z)/(1.0-k.z),0.0,1.0);
   let picture=${mapped ? `textureSampleGrad(margoEyeMap,margoEyeSampler,q/max(reach,0.00001)*mix(${mapPupil},1.0,t)*${mapRadius}+0.5,dx*${mapRadius},dy*${mapRadius}).rgb` : 'margoEyeFibres(q,t)'};
   let soft=max(length(dx)+length(dy),0.004);
-  let colour=margoEyeRows.iris.rgb*picture*smoothstep(k.z-soft,k.z+soft,reach)*mix(1.0,0.25,smoothstep(0.8,1.0,reach));
-  let inside=mix(colour,under.base.rgb*0.25,smoothstep(1.0,1.08,reach));
+  let look=margoEyeRows.look; let layer=margoEyeRows.layer;
+  let deep=d+r*((radius*(1.0-k.w-layer.x)-height)/min(dot(r,axis),-0.0001)); let q2=vec2f(dot(deep,right),dot(deep,up))/iris;
+  let t2=clamp((length(q2)-k.z)/(1.0-k.z),0.0,1.0);
+  let back=${mapped ? `textureSampleGrad(margoEyeMap,margoEyeSampler,q2/max(length(q2),0.00001)*mix(${mapPupil},1.0,t2)*${mapRadius}+0.5,dx*${mapRadius},dy*${mapRadius}).rgb` : 'margoEyeFibres(q2,t2)'};
+  let open=layer.y*margoEyeCrypts(q,t)*select(0.0,1.0,length(q2)<1.0);
+  let colour=margoEyeRows.iris.rgb*mix(picture,back*0.3,open)*smoothstep(k.z-soft,k.z+soft,reach)*mix(1.0,0.25,smoothstep(0.8,1.0,reach));
+  let around=atan2(dot(d,up),dot(d,right)); let side=abs(dot(d,right))/radius;
+  let vessels=look.z*(0.4+0.6*smoothstep(0.2,0.8,side))*(smoothstep(1.15,1.9,rim)*margoEyeVein(around,rim,18.0,41.0)+
+    0.6*smoothstep(1.05,1.5,rim)*(1.0-smoothstep(1.3,2.4,rim))*margoEyeVein(around,rim,54.0,613.0));
+  let white=under.base.rgb*mix(vec3f(1.0),vec3f(0.62,0.16,0.14),clamp(vessels,0.0,1.0));
+  let inside=mix(colour,white*0.25,smoothstep(1.0,1.08,reach));
   let cornea=select(0.0,1.0-smoothstep(0.94,1.06,rim),height>0.0);
-  var s=under; s.base=vec4f(mix(under.base.rgb,inside,cornea),under.base.a); s.n=normalize(mix(under.n,cn,cornea));
+  let z=(rim-1.0)*1.665/max(look.y,0.0001); let ring=select(1.0,1.0-look.x*exp(-z*z),height>0.0);
+  var s=under; s.base=vec4f(mix(white,inside,cornea)*ring,under.base.a); s.n=normalize(mix(under.n,cn,cornea));
   s.roughness=mix(under.roughness,0.05,cornea); s.metal=0.0;
   margoEyeCornea=cornea; margoEyeLook=axis; margoEyeRoughness=s.roughness; margoEyeWet=margoEyeRows.iris.a;
   let lid=margoEyeRows.lid; let sx=dot(d,right)/radius; let below=lid.x+(lid.y+lid.z*sx)*sx-dot(d,up)/radius;
@@ -190,6 +266,12 @@ fn margoEyeSurface(i:Out,n:vec3f,under:Surface)->Surface {
   let low=margoEyeRows.low; let above=dot(d,up)/radius-(low.x+(low.y+low.z*sx)*sx);
   let uq=max(above,0.0)/max(low.w,0.0001);
   s.occlusion*=select(1.0,${lidAmbient('lq')},lid.w>0.0)+select(0.0,-0.2015*(1.0-uq/sqrt(1.0+uq*uq)),low.w>0.0);
+  // The tear meniscus: a concave strip look.w radii high on the lower margin, its normal turning from the ball's to up.
+  let mt=above/max(look.w,0.0001); let edge=max(fwidth(mt),0.0001);
+  let strip=select(0.0,smoothstep(0.0,edge,mt)*(1.0-smoothstep(1.0-edge,1.0,mt)),low.w>0.0&&look.w>0.0&&height>0.0);
+  let ball=normalize(d); let lift=normalize(up-ball*dot(up,ball)); let turn=(1.0-clamp(mt,0.0,1.0))*1.5707963;
+  s.n=normalize(mix(s.n,cos(turn)*ball+sin(turn)*lift,strip)); s.roughness=mix(s.roughness,0.02,strip);
+  margoEyeRoughness=s.roughness;
   margoEyeUp=up; margoEyeBelow=below; margoEyeDepth=lid.w; margoEyeAbove=above; margoEyeLowDepth=low.w;
   return s;
 }
@@ -222,6 +304,9 @@ export function eye(options: EyeOptions = {}): EyeFeature {
       ior = 1.376,
       chamberIor = 1.336,
       center = [0, 0, 0],
+      limbusWidth = 0.12,
+      stroma = 0.45 / 12,
+      crypts = options.irisMap ? 0 : 0.4,
     } = options,
     look = direction(options.axis ?? [0, 0, 1], 'eye axis'),
     upward = direction(options.up ?? [0, 1, 0], 'eye up'),
@@ -248,6 +333,12 @@ export function eye(options: EyeOptions = {}): EyeFeature {
       ]
     : [0, 0, 0, 0];
   within(irisMapPupil, 0, 0.99, 'eye irisMapPupil');
+  within(limbusWidth, 0, 1, 'eye limbusWidth');
+  if (typeof stroma !== 'number' || !(stroma >= 0 && stroma <= 0.2))
+    throw new RangeError('eye stroma must be from 0 to 0.2 radii; pass 0.45 / 12 for an iris 0.45 mm thick');
+  if (typeof crypts !== 'number' || !(crypts >= 0 && crypts <= 1))
+    throw new RangeError('eye crypts must be from 0 to 1');
+  const meniscus = options.meniscus === false ? 0 : within(options.meniscus ?? 0.25 / 12, 0, 0.2, 'eye meniscus');
   within(irisMapRadius, 0, 0.5, 'eye irisMapRadius');
   if (options.follow !== undefined && typeof options.follow !== 'function')
     throw new TypeError('eye follow must be a function returning a 4x4 matrix of 16 numbers; pass one or leave it out');
@@ -275,12 +366,22 @@ export function eye(options: EyeOptions = {}): EyeFeature {
     ],
     f0 = ((ior - 1) / (ior + 1)) ** 2,
     cached = new Map<string, string>(),
-    data = new Float32Array(28),
+    data = new Float32Array(36),
     moved = new Float64Array(9),
     buffers = new Map<GPUDevice, { buffer: GPUBuffer; last: Float32Array }>();
   let users = 0,
     pupil = 0.3,
-    wetness = 1;
+    wetness = 1,
+    limbus = 0.6,
+    veins = 0.35;
+  const share = (v: unknown, label: string) => {
+    if (typeof v !== 'number' || !(v >= 0 && v <= 1)) throw new RangeError(`eye ${label} must be from 0 to 1`);
+    return v;
+  };
+  const margin = (row: number[], v: unknown, label: string) => {
+    if (!row[3]) throw new RangeError(`eye ${label} needs a lid; make the eye with one`);
+    row[0] = within(v, -1.000001, 1, `eye ${label}`);
+  };
   const feature: EyeFeature = {
     name: 'eye',
     serialization: () => ({
@@ -289,6 +390,10 @@ export function eye(options: EyeOptions = {}): EyeFeature {
       irisColor: [...feature.irisColor],
       pupil: feature.pupil,
       wetness: feature.wetness,
+      limbus: feature.limbus,
+      veins: feature.veins,
+      ...(lid ? { lid: { ...lid, height: lidRow[0] } } : {}),
+      ...(lower ? { lowerLid: { ...lower, height: lowRow[0] } } : {}),
       axis: [...look],
       center: [...center],
     }),
@@ -308,6 +413,30 @@ export function eye(options: EyeOptions = {}): EyeFeature {
       if (typeof v !== 'number' || !(v >= 0 && v <= 1))
         throw new RangeError('eye wetness must be from 0 to 1; pass 1 for a healthy wet eye');
       wetness = v;
+    },
+    get limbus() {
+      return limbus;
+    },
+    set limbus(v: number) {
+      limbus = share(v, 'limbus');
+    },
+    get veins() {
+      return veins;
+    },
+    set veins(v: number) {
+      veins = share(v, 'veins');
+    },
+    get lidHeight() {
+      return lidRow[0];
+    },
+    set lidHeight(v: number) {
+      margin(lidRow, v, 'lidHeight');
+    },
+    get lowerLidHeight() {
+      return lowRow[0];
+    },
+    set lowerLidHeight(v: number) {
+      margin(lowRow, v, 'lowerLidHeight');
     },
     shader(source, group) {
       const id = group + source;
@@ -362,6 +491,7 @@ export function eye(options: EyeOptions = {}): EyeFeature {
       data.set([moved[0], moved[1], moved[2], 1, moved[3], moved[4], moved[5], 0, moved[6], moved[7], moved[8], 0], 8);
       data.set(lidRow, 20);
       data.set(lowRow, 24);
+      data.set([limbus, limbusWidth, veins, lower ? meniscus : 0, stroma, crypts, 0, 0], 28);
       // Steady frames upload nothing.
       if (data.some((v, k) => v !== held.last[k])) {
         device.queue.writeBuffer(held.buffer, 0, data);
@@ -385,5 +515,7 @@ export function eye(options: EyeOptions = {}): EyeFeature {
   };
   feature.pupil = options.pupil ?? 0.3;
   feature.wetness = options.wetness ?? 1;
+  feature.limbus = options.limbus ?? 0.6;
+  feature.veins = options.veins ?? 0.35;
   return feature;
 }

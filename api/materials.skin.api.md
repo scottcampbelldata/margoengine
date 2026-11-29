@@ -7,11 +7,20 @@ import { Engine } from "@margoengine/core/extension";
 import { MaterialSide, TextureTransform } from "@margoengine/gltf/pbr";
 import { ColorInput } from "@margoengine/math";
 
+export interface SkinBurley {
+    radius: readonly [number, number, number];
+    albedo?: readonly [number, number, number];
+}
+
+export type SkinDiffusion = SkinGaussians | SkinBurley;
+
 export type SkinGaussians = readonly (readonly [number, number, number, number])[];
 
 export interface SkinOptions extends SkinPhysiology {
     unitsPerMeter?: number;
     thickness?: number;
+    radius?: readonly [number, number, number];
+    albedo?: readonly [number, number, number];
 }
 
 export interface SkinPhysiology {
@@ -20,6 +29,10 @@ export interface SkinPhysiology {
     hemoglobin?: number;
     oxygenation?: number;
 }
+
+export function besselK0(x: number): number;
+
+export function burleyScale(albedo: number): number;
 
 export function diffusionReflectance(scatter: number, absorb: number, ior?: number): number;
 
@@ -31,7 +44,9 @@ export const skinCurvature: (y: number) => number;
 
 export function skinFrequency(physiology: SkinPhysiology | undefined, k: number): [number, number, number];
 
-export function skinProfile(distance: number, profile?: SkinGaussians): [number, number, number];
+export const skinMeanFreePath: readonly [number, number, number];
+
+export function skinProfile(distance: number, profile?: SkinDiffusion): [number, number, number];
 
 export function skinProfileOf(physiology?: SkinPhysiology): [number, number, number, number][];
 
@@ -39,9 +54,9 @@ export const skinPublishedProfile: SkinGaussians;
 
 export function skinReflectance(physiology?: SkinPhysiology): Float64Array;
 
-export function skinTable(size?: number, profile?: SkinGaussians): Float32Array;
+export function skinTable(size?: number, profile?: SkinDiffusion): Float32Array;
 
-export function skinTransmittance(depth: number, profile?: SkinGaussians): [number, number, number];
+export function skinTransmittance(depth: number, profile?: SkinDiffusion): [number, number, number];
 
 export const skinWavelengths: readonly number[];
 

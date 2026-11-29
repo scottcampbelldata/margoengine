@@ -111,6 +111,10 @@ interface EyeFeature extends MaterialFeature {
     pupil: number;
     irisColor: [number, number, number];
     wetness: number;
+    limbus: number;
+    veins: number;
+    lidHeight: number;
+    lowerLidHeight: number;
 }
 
 interface EyeLid {
@@ -136,6 +140,12 @@ interface EyeOptions {
     up?: readonly [number, number, number];
     lid?: EyeLid | false;
     lowerLid?: EyeLid | false;
+    limbus?: number;
+    limbusWidth?: number;
+    veins?: number;
+    meniscus?: number | false;
+    stroma?: number;
+    crypts?: number;
     center?: readonly [number, number, number];
     follow?: () => ArrayLike<number>;
 }
@@ -647,6 +657,8 @@ type Shading = 'standard' | 'basic' | 'normal' | 'matcap' | 'depth' | 'distance'
 interface SkinOptions extends SkinPhysiology {
     unitsPerMeter?: number;
     thickness?: number;
+    radius?: readonly [number, number, number];
+    albedo?: readonly [number, number, number];
 }
 
 interface SkinPhysiology {

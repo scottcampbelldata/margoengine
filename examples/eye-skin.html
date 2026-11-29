@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Eye and skin shading · Margo Engine</title>
+  <link rel="stylesheet" href="./multi-view.css">
+  <style>.controls{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;margin:0 0 16px}.controls label{display:flex;gap:8px;align-items:center;color:#d8e4f5}select{font:inherit;background:#263449;color:#edf2fa;border:1px solid #62718b;border-radius:6px;padding:4px 8px}</style>
+</head>
+<body>
+<main>
+  <h1>Eye and skin, close up</h1>
+  <p><code>@margoengine/materials/eye</code> + <code>/skin</code> · An eyeball 24 mm across refracts its iris under the cornea (two iris layers, crypts, a limbal ring, veins, a tear film and the tear meniscus on the lower lid), set in lids of skin that scatter light by Burley's profile with per-colour radii. Move the view to see the iris sit inside the eye; change the light to see red bleed past the shadow edge.</p>
+  <div class="controls">
+    <label>View <input id="view" type="range" min="-40" max="40" value="12"></label>
+    <label>Light <input id="light" type="range" min="-90" max="90" value="-35"></label>
+    <label>Skin <select id="profile"><option value="radius">per-colour radius (Burley)</option><option value="published">published fit (d'Eon and Luebke)</option></select></label>
+    <label>Pupil <input id="pupil" type="range" min="15" max="60" value="32"></label>
+  </div>
+  <div class="views">
+    <canvas id="viewport" aria-label="A close-up of a human eye in skin lids, lit from one side"></canvas>
+  </div>
+  <p id="status" data-webgpu-status role="status">Starting WebGPU…</p>
+  <script type="module">
+    import { needsWebGPU } from './needs-webgpu.js';
+    needsWebGPU('#viewport').then((ok) => ok && import('./eye-skin.ts'));
+  </script>
+</main>
+</body>
+</html>

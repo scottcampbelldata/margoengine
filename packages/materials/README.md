@@ -1253,6 +1253,23 @@ nothing to blur. A normal map scatters too: red reads a softer normal than green
 | `melaninBlend` | Share of the melanin that is eumelanin (brown-black), the rest pheomelanin (yellow-red), 0 to 1 (default 0.7 once any of the four is set) |
 | `hemoglobin` | Volume fraction of blood in the dermis, 0.001 to 0.2 (default 0.005 once any of the four is set) |
 | `oxygenation` | Share of the hemoglobin carrying oxygen, 0 to 1 (default 0.75 once any of the four is set) |
+| `radius` | Mean free path of red, green and blue light under the surface, in scene units, each above 0: the profile becomes Burley's normalized diffusion with these per-colour radii, red longest in skin, the way offline renderers take a scatter radius. Replaces the physiology's profile (default none). `skinMeanFreePath` is measured skin's, in millimetres (Jensen et al. 2001, skin 1: 1.30, 0.95, 0.67) |
+| `albedo` | With `radius`: the surface albedo, red, green and blue, each above 0 and at most 1, that shapes the profile; pass the material's linear colour (default `skinColor()`) |
+
+Per-colour scatter radii: with `radius`, the profile is Burley's normalized diffusion,
+R(r) = (e^(-r/d) + e^(-r/3d)) / (8 pi d r) with d = l / s and s = 1.85 - A + 7 |A - 0.8|^3, the scale Christensen and
+Burley 2015 fitted to Monte Carlo for a surface albedo A and a volume mean free path l. It integrates to 1 over the plane;
+the table integrates its 1-D marginal, (K0(x/d) + K0(x/3d)) / (4 pi d), around the ring, and light through a slab of
+depth t leaves 0.25 e^(-t/d) + 0.75 e^(-t/3d). `skinProfile`, `skinTransmittance` and `skinTable` take `{radius, albedo}`
+in millimetres as well as Gaussians; `burleyScale(A)` is s and `besselK0` the Bessel function they use.
+
+```ts
+import {PbrMaterial} from 'margoengine/materials';
+import {skin, skinColor, skinMeanFreePath} from 'margoengine/materials/skin';
+const albedo = skinColor();
+const radius = skinMeanFreePath.map((mm) => mm / 1000) as [number, number, number]; // metres, red longest
+const face = new PbrMaterial({color: [...albedo, 1], roughness: 0.5, features: [skin({radius, albedo})]});
+```
 
 Skin from what is in it: with any of `melanin`, `melaninBlend`, `hemoglobin` or `oxygenation`, the profile is the
 two-layer spectral model of Donner and Jensen 2006 (an epidermis 0.25 mm deep with melanin over a dermis with blood,
@@ -1359,8 +1376,24 @@ const bare = eye({lid: false, lowerLid: false}); // an eyeball on its own
 | `up` | The eye's up, in the mesh's axes: where the upper lid is, and the iris picture's up (default `[0, 1, 0]`) |
 | `lid` | The upper lid, or `false` for a bare eyeball: `height` of its margin above the axis in radii, -1 to 1 (default 0.375, 4.5 mm of 12); `tilt`, its rise per radius toward the eye's right (`up` cross `axis`), -2 to 2 (default 0); `curve`, its fall toward the corners, the margin being height + tilt s + curve s^2 at s radii across, -2 to 2 (default -0.4); `depth`, how far it stands out from the ball in radii, above 0, at most 1 (default 1/6, 2 mm of 12) |
 | `lowerLid` | The lower lid: `{height, tilt, curve, depth}` in radii (height negative, under the axis), or `false` (default height -0.45, tilt 0, curve 0.3, depth 1/6) |
+| `limbus` | How dark the limbal ring is where the cornea meets the white, 0 to 1. Live on the feature (default 0.6: in a close-up photograph of a living eye, Wikimedia Commons Human_eye_close_up.jpg, CC BY-SA 4.0, the ring keeps 0.44 of the white's light beside it, linear) |
+| `limbusWidth` | Width of the ring at half its darkness, as a share of the iris's radius, above 0, at most 1 (default 0.12, 0.7 mm of a 5.85 mm iris radius, the same photograph's dark band) |
+| `veins` | How strongly the conjunctival veins show on the white, 0 to 1, densest toward the corners and fading at the limbus. Live on the feature (default 0.35) |
+| `meniscus` | Height of the tear meniscus, the wet strip on the lower lid's margin that catches a bright line, in eyeball radii, above 0, at most 0.2, or `false`. Only with a lower lid (default 0.25 / 12: 0.25 mm on a 12 mm eye, Savini et al. 2006) |
+| `stroma` | Depth of the iris's deeper layer behind its front stroma, in eyeball radii, 0 to 0.2: crypts open onto it, refracted on its own, so the layers move apart with the view (default 0.45 / 12, the iris's thickness, Wang et al. 2011) |
+| `crypts` | Share of the stroma open in crypts, 0 to 1, in three rows about the collarette (default 0.4 without `irisMap`, 0 with one: a photograph holds its own) |
 | `center` | The centre of the eyeball, in the mesh's axes (default `[0, 0, 0]`) |
 | `follow` | A function returning a column-major 4x4 matrix, read on every draw, that moves `center` and `axis` within the mesh: for an eyeball skinned to a joint, that joint's skin matrix (mesh inverse world x joint world x inverse bind), so the iris turns with the head (default none; `@margoengine/humans` `addPerson` and `personEye` set it) |
+
+`feature.limbus`, `feature.veins`, `feature.pupil`, `feature.irisColor` and `feature.wetness` are live, and so are
+`feature.lidHeight` and `feature.lowerLidHeight`, the margins' heights in radii: drive them with a blink or a squint and
+the lid's shading moves with the lid (an eye made with `lid: false` throws on `lidHeight`).
+
+```ts
+import {eye} from 'margoengine/materials/eye';
+const iris = eye({irisColor: [0.17, 0.27, 0.36], limbus: 0.7, veins: 0.5});
+iris.lidHeight = 0.1; // half closed: the lid's ambient occlusion and shadow follow the margin
+```
 
 On an RTX A6000 the highlights land within a row of the formula on a flat stand-in and reach 0.117 of the 0.121 possible
 on the real hair mesh of the Seed-san avatar, where turning the strands 90 degrees moves them completely (correlation

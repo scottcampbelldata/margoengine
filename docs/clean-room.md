@@ -1659,6 +1659,33 @@ the ColorChecker skin patches' manufacturer sRGB (McCamy, Marcus and Davidson 19
 (a source at depth z sends 1/2 exp(-|z| sqrt(sigma_tr^2 + k^2)) of its light through a plane) was derived here from the
 point-source diffusion Green function. No companion code or engine source was read.
 
+### Eye layers and skin scatter radii (materials, 2026-11-29)
+
+Target look described by two video tutorials, watched for what the result should look like only (an Arnold for Maya
+GPU eye and skin shading tutorial, and an Unreal Engine 5 eye shader tutorial's description: limbus control, iris
+colour, sclera veins, reflections); no node graph, shader, project file or code from either was read or used. Read for
+`packages/materials/src/skin.ts`: Christensen, "An Approximate Reflectance Profile for Efficient Subsurface Scattering"
+(SIGGRAPH 2015 Talks, https://doi.org/10.1145/2775280.2792555, read from the ACM SIGGRAPH history copy), Eq. 1 and 2
+and the cdf; Burley's two-exponential profile as that talk states it; Jensen, Marschner, Levoy and Hanrahan, "A
+Practical Model for Subsurface Light Transport" (SIGGRAPH 2001), Figure 5(b), skin 1's sigma_s' and sigma_a for
+`skinMeanFreePath`; Jimenez, Zsolnai, Jarabo, Freude, Auzinger, Wu, von der Pahlen, Wimmer and Gutierrez, "Separable
+Subsurface Scattering" (Computer Graphics Forum 34(6), 2015, https://doi.org/10.1111/cgf.12529) for integrating a
+radial profile across one axis to a 1-D kernel; Penner and Borshukov, "Pre-Integrated Skin Shading" (GPU Pro 2, 2011)
+for the table; Abramowitz and Stegun, *Handbook of Mathematical Functions* (1964), 9.6.24, 9.8.1, 9.8.5 and 9.8.6 for
+K0. The marginal (K0(x/d) + K0(x/3d)) / (4 pi d) and the slab transmittance 0.25 e^(-t/d) + 0.75 e^(-t/3d) were derived
+here. Read for `packages/materials/src/eye.ts`: Savini, Barboni and Zanini, "Tear meniscus evaluation by optical
+coherence tomography" (Ophthalmic Surgery, Lasers and Imaging 37(2), 2006, PubMed 16583632), control meniscus height
+0.25 +/- 0.08 mm; Wang, Narayanaswamy, Amerasinghe et al., "Increased iris thickness and association with primary angle
+closure glaucoma" (British Journal of Ophthalmology 95(1), 2011), normal iris thickness 0.45 to 0.48 mm; Le, Cordova, Xu
+and Deng, "In Vivo Evaluation of the Limbus Using Anterior Segment Optical Coherence Tomography" (Translational Vision
+Science and Technology 7(4):12, 2018), limbal widths 1.25 to 2.20 mm in Caucasian eyes, for the limbus's scale; Jimenez,
+Jarabo, Gutierrez, Danvoye and von der Pahlen, "Separable Subsurface Scattering and Photorealistic Eyes Rendering"
+(ACM SIGGRAPH 2012 Courses, Advances in Real-Time Rendering) for the eye's layers as a list (refracted iris, limbal
+darkening, wet film, veins). The limbal ring's default darkness and width were measured
+here on a photograph (Wikimedia Commons, "Human eye close up.jpg", CC BY-SA 4.0), read for numbers only and not copied
+into the repository. The vein and crypt patterns are our own hashed spokes and blobs. No companion code or engine
+source was read.
+
 ### Eye optics and tear film (materials, sheet row 15, 2026-11-18)
 
 Read for `packages/materials/src/eye.ts`: Atchison and Smith, *Optics of the Human Eye* (Butterworth-Heinemann, 2000),

@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22407900,
+  "total": 22414437,
   "history": [
     {
       "date": "2026-10-24",
@@ -16632,6 +16632,12 @@
       "commit": "pending",
       "reason": "physics/ballistics 12,526 to 13,648 B gzip: aim, the firing solution (low and high arcs, windage through wind, drift and the Earth's turning, out of reach refused with the farthest the shot goes). Worth it: a film lays guns on placed targets. A split would be a second entry of one function over the flight it calls. Core and stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "eye-skin-layers",
+      "reason": "materials/eye gains the limbal ring, conjunctival veins, the tear meniscus, a second refracted iris layer with crypts and live lid margins; materials/skin gains Burley's normalized diffusion with per-colour radii (Christensen and Burley 2015), K0 and the closed-form slab transmittance. Measured on this tree against origin/main's sources, gzip: eye 4,484 to 5,685 B, skin 15,366 to 16,144 B, settings 20,344 to 22,298 B and serialization 46,338 to 48,382 B (both import eye() and skin() for their feature lists). Ceilings measured + max(3%, 256 B). The eye's bytes are WGSL in the one shader every eye compiles and its live setters; skin's table is built synchronously when a material binds, so a lazy split would need an async step in bindings() that the material path does not have, and the radius path is the K0 series plus a few lines. Core and Stage are unchanged.",
+      "grew": 4
     }
   ],
   "items": {
@@ -17333,7 +17339,7 @@
     "@margoengine/materials/batched": 45270,
     "@margoengine/materials/batched-lod": 3846,
     "@margoengine/materials/curve-flow": 16007,
-    "@margoengine/materials/eye": 4661,
+    "@margoengine/materials/eye": 5941,
     "@margoengine/materials/fake-shadows": 39249,
     "@margoengine/materials/fur": 4051,
     "@margoengine/materials/hair": 4112,
@@ -17348,9 +17354,9 @@
     "@margoengine/materials/prefilter": 1933,
     "@margoengine/materials/presets": 7602,
     "@margoengine/materials/retroreflection": 1855,
-    "@margoengine/materials/serialization": 47515,
-    "@margoengine/materials/settings": 20831,
-    "@margoengine/materials/skin": 15827,
+    "@margoengine/materials/serialization": 49834,
+    "@margoengine/materials/settings": 22967,
+    "@margoengine/materials/skin": 16629,
     "@margoengine/materials/soot": 11604,
     "@margoengine/materials/stochastic": 2802,
     "@margoengine/materials/texture": 12436,

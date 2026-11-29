@@ -573,7 +573,7 @@ test('the eye wears an upper lid by default, measured from its up, and false lea
       queue: { writeBuffer: (_b, _o, data) => written.push(Float32Array.from(data)) },
     };
   eye().bindings(device);
-  assert.equal(written.at(-1).length, 28);
+  assert.equal(written.at(-1).length, 36);
   assert.deepEqual([...written.at(-1).slice(20, 24)], [0.375, 0, -0.4, 1 / 6].map(Math.fround));
   eye({ lid: false }).bindings(device);
   assert.deepEqual([...written.at(-1).slice(20, 24)], [0, 0, 0, 0]);
@@ -610,11 +610,11 @@ test('the eye wears a lower lid by default that shades the ground light above it
       queue: { writeBuffer: (_b, _o, data) => written.push(Float32Array.from(data)) },
     };
   eye().bindings(device);
-  assert.deepEqual([...written.at(-1).slice(24)], [-0.45, 0, 0.3, 1 / 6].map(Math.fround));
+  assert.deepEqual([...written.at(-1).slice(24, 28)], [-0.45, 0, 0.3, 1 / 6].map(Math.fround));
   eye({ lowerLid: false }).bindings(device);
-  assert.deepEqual([...written.at(-1).slice(24)], [0, 0, 0, 0]);
+  assert.deepEqual([...written.at(-1).slice(24, 28)], [0, 0, 0, 0]);
   eye({ lowerLid: { height: -0.42, tilt: -0.02, curve: 0.25, depth: 0.15 } }).bindings(device);
-  assert.deepEqual([...written.at(-1).slice(24)], [-0.42, -0.02, 0.25, 0.15].map(Math.fround));
+  assert.deepEqual([...written.at(-1).slice(24, 28)], [-0.42, -0.02, 0.25, 0.15].map(Math.fround));
   assert.throws(() => eye({ lowerLid: { depth: 0 } }), RangeError);
   assert.throws(() => eye({ lowerLid: { height: -2 } }), RangeError);
   assert.throws(() => eye({ lowerLid: true }), TypeError);

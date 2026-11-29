@@ -11,11 +11,20 @@
 // Jensen 2006 fitted with the same Gaussians (skin-spectrum.ts): measured against that model, the published fit holds
 // fair skin, but it spreads light about ten times too far for melanin-rich skin, whose epidermis absorbs the light that
 // would travel in the dermis (test/skin-measured.test.js).
+// Given a mean free path per colour (`radius`, the scatter radius artists set in offline renderers), the profile is
+// Burley's normalized diffusion, two exponentials over r, scaled to the surface albedo A by Christensen and Burley's fit
+// to Monte Carlo ("An Approximate Reflectance Profile for Efficient Subsurface Scattering", SIGGRAPH 2015 Talks, Eq. 1
+// and 2, the searchlight configuration and the volume mean free path l):
+//   R(r) = (e^(-r/d) + e^(-r/3d)) / (8 pi d r),  d = l / s,  s = 1.85 - A + 7 |A - 0.8|^3,
+// which integrates to 1 over the plane (the material's colour carries A). Around the ring the table integrates the
+// profile's 1-D marginal, the 2-D profile summed across the ring: int e^(-sqrt(x^2 + y^2) / d) / sqrt(x^2 + y^2) dy is
+// 2 K0(|x| / d), so the marginal is (K0(|x|/d) + K0(|x|/3d)) / (4 pi d), of integral 1 (K0 from Abramowitz and Stegun
+// 9.8.1, 9.8.5 and 9.8.6). Through a slab of depth t the profile leaves 0.25 e^(-t/d) + 0.75 e^(-t/3d) exactly.
 import { ggxD, smithGCorrelated } from '../../shared/light-terms.js';
-import { float, localShaded, shaded, within } from './character-light.js';
+import { float, localShaded, shaded, vec3, within } from './character-light.js';
 import { mipTexture } from './mips.js';
 import type { MaterialFeature, Texture } from './built-material.js';
-import { skinPhysiology, skinProfileOf, type SkinPhysiology } from './skin-spectrum.js';
+import { skinColor, skinPhysiology, skinProfileOf, type SkinPhysiology } from './skin-spectrum.js';
 export {
   diffusionReflectance,
   skinColor,
@@ -41,9 +50,81 @@ export interface SkinOptions extends SkinPhysiology {
    * furthest (ears, nostrils, fingers against a light). Default 0.004 (4 mm at `unitsPerMeter` 1).
    */
   thickness?: number;
+  /**
+   * Mean free path of red, green and blue light under the surface, in scene units, each above 0: the profile becomes
+   * Burley's normalized diffusion with these radii (red longest in skin). Replaces the physiology's profile. Default
+   * none: d'Eon and Luebke's fit, or the physiology's. `skinMeanFreePath` is measured skin's, in millimetres.
+   */
+  radius?: readonly [number, number, number];
+  /**
+   * With `radius`: the surface albedo, red, green and blue, each above 0 and at most 1, that shapes the profile (pass
+   * the material's linear colour). Default `skinColor()`.
+   */
+  albedo?: readonly [number, number, number];
 }
 /** A diffusion profile as Gaussians: rows of a variance in square millimetres, then the red, green and blue weights. */
 export type SkinGaussians = readonly (readonly [number, number, number, number])[];
+/** Burley's normalized diffusion profile: a mean free path per colour, in millimetres, and the surface albedo. */
+export interface SkinBurley {
+  /** Mean free path of red, green and blue, in millimetres, each above 0. */
+  radius: readonly [number, number, number];
+  /** Surface albedo of red, green and blue, each above 0 and at most 1. Default `skinColor()`. */
+  albedo?: readonly [number, number, number];
+}
+/** Any diffusion profile skin's functions take. */
+export type SkinDiffusion = SkinGaussians | SkinBurley;
+/**
+ * Mean free path of red, green and blue light in measured skin, in millimetres: 1 / (sigma_s' + sigma_a) of Jensen,
+ * Marschner, Levoy and Hanrahan's skin 1 ("A Practical Model for Subsurface Light Transport", SIGGRAPH 2001, Figure
+ * 5(b)). In metres for `skin({radius})` at `unitsPerMeter` 1, divide by 1000.
+ */
+export const skinMeanFreePath: readonly [number, number, number] = [1 / 0.772, 1 / 1.05, 1 / 1.49];
+/** Christensen and Burley's scale s for a surface albedo above 0 and at most 1 (2015, Eq. 2): d = l / s. */
+export function burleyScale(albedo: number): number {
+  within(albedo, 0, 1, 'burleyScale albedo');
+  return 1.85 - albedo + 7 * Math.abs(albedo - 0.8) ** 3;
+}
+let defaultAlbedo: [number, number, number] | undefined;
+// The width d of each colour, in millimetres, checked.
+function burleyWidths(profile: SkinBurley): [number, number, number] {
+  if (profile === null || typeof profile !== 'object')
+    throw new TypeError('skin profile must be Gaussians or { radius, albedo }; pass skinPublishedProfile or a radius');
+  const { radius } = profile,
+    albedo = profile.albedo ?? (defaultAlbedo ??= skinColor());
+  for (const [v, label, high] of [
+    [radius, 'radius', Number.MAX_VALUE],
+    [albedo, 'albedo', 1],
+  ] as const)
+    if (!Array.isArray(v) || v.length !== 3)
+      throw new TypeError(`skin ${label} must be three numbers, red, green and blue`);
+    else v.forEach((x: number) => within(x, 0, high, `skin ${label}`));
+  return [0, 1, 2].map((c) => radius[c] / burleyScale(albedo[c])) as [number, number, number];
+}
+/** K0, the modified Bessel function of the second kind, for x above 0 (Abramowitz and Stegun 9.8.1, 9.8.5, 9.8.6). */
+export function besselK0(x: number): number {
+  if (!(x > 0)) throw new RangeError('besselK0 needs x above 0');
+  if (x <= 2) {
+    const t = (x / 3.75) ** 2,
+      i0 = 1 + t * (3.5156229 + t * (3.0899424 + t * (1.2067492 + t * (0.2659732 + t * (0.0360768 + t * 0.0045813))))),
+      y = (x * x) / 4;
+    return (
+      -Math.log(x / 2) * i0 -
+      0.57721566 +
+      y * (0.4227842 + y * (0.23069756 + y * (0.0348859 + y * (0.00262698 + y * (0.0001075 + y * 0.0000074)))))
+    );
+  }
+  const y = 2 / x;
+  return (
+    (Math.exp(-x) / Math.sqrt(x)) *
+    (1.25331414 +
+      y * (-0.07832358 + y * (0.02189568 + y * (-0.01062446 + y * (0.00587872 + y * (-0.0025154 + y * 0.00053208))))))
+  );
+}
+// The 1-D marginal of Burley's profile of width d at x millimetres, of integral 1.
+const burleyMarginal = (x: number, d: number) => {
+  const r = Math.max(Math.abs(x), 1e-9);
+  return (besselK0(r / d) + besselK0(r / (3 * d))) / (4 * Math.PI * d);
+};
 /** d'Eon and Luebke's published fit, the default profile. */
 export const skinPublishedProfile: SkinGaussians = [
   [0.0064, 0.233, 0.455, 0.649],
@@ -55,10 +136,19 @@ export const skinPublishedProfile: SkinGaussians = [
 ];
 const tableSize = 64,
   steps = 256;
-/** The diffusion profile at `distance` millimetres, red, green and blue. */
-export function skinProfile(distance: number, profile: SkinGaussians = skinPublishedProfile): [number, number, number] {
+/**
+ * The diffusion profile at `distance` millimetres, red, green and blue, per square millimetre: over the plane each colour
+ * integrates to the sum of its weights (1 for Burley's profile and very nearly 1 for the published fit).
+ */
+export function skinProfile(distance: number, profile: SkinDiffusion = skinPublishedProfile): [number, number, number] {
   const out: [number, number, number] = [0, 0, 0];
-  for (const [variance, ...weights] of profile) {
+  if (!Array.isArray(profile)) {
+    const r = Math.max(distance, 1e-9);
+    return burleyWidths(profile as SkinBurley).map(
+      (d) => (Math.exp(-r / d) + Math.exp(-r / (3 * d))) / (8 * Math.PI * d * r),
+    ) as [number, number, number];
+  }
+  for (const [variance, ...weights] of profile as SkinGaussians) {
     const g = Math.exp((-distance * distance) / (2 * variance)) / (2 * Math.PI * variance);
     for (let c = 0; c < 3; c++) out[c] += weights[c] * g;
   }
@@ -72,10 +162,14 @@ export function skinProfile(distance: number, profile: SkinGaussians = skinPubli
  */
 export function skinTransmittance(
   depth: number,
-  profile: SkinGaussians = skinPublishedProfile,
+  profile: SkinDiffusion = skinPublishedProfile,
 ): [number, number, number] {
   const out: [number, number, number] = [0, 0, 0];
-  for (const [variance, ...weights] of profile) {
+  if (!Array.isArray(profile))
+    return burleyWidths(profile as SkinBurley).map(
+      (d) => 0.25 * Math.exp(-depth / d) + 0.75 * Math.exp(-depth / (3 * d)),
+    ) as [number, number, number];
+  for (const [variance, ...weights] of profile as SkinGaussians) {
     const t = Math.exp((-depth * depth) / (2 * variance));
     for (let c = 0; c < 3; c++) out[c] += weights[c] * t;
   }
@@ -87,21 +181,27 @@ export const skinCurvature = (y: number): number => y * y;
  * The pre-integrated table, `size` by `size` RGBA floats: x is n.l * 0.5 + 0.5, y the square root of curvature in 1 / mm.
  * Row 0 is a flat surface, plain n.l.
  */
-export function skinTable(size = tableSize, profile: SkinGaussians = skinPublishedProfile): Float32Array {
+export function skinTable(size = tableSize, profile: SkinDiffusion = skinPublishedProfile): Float32Array {
   const data = new Float32Array(size * size * 4),
     angles = new Float64Array(steps),
-    weights = new Float64Array(steps * 3);
+    weights = new Float64Array(steps * 3),
+    widths = Array.isArray(profile) ? undefined : burleyWidths(profile as SkinBurley),
+    // Burley's profile leaves 0.1% of its light past 20 widths (its cdf, 1 - e^(-r/d) / 4 - 3 e^(-r/3d) / 4).
+    far = widths ? 20 * Math.max(...widths) : 7;
   for (let row = 0; row < size; row++) {
     const y = (row + 0.5) / size,
       radius = 1 / skinCurvature(y),
-      // Past 14 mm, five of the widest Gaussian's deviations, the profile is nothing. The cube packs the samples at the
+      // Past 14 mm, five of the widest Gaussian's deviations, the Gaussians are nothing (Burley's: past 20 widths). The cube packs the samples at the
       // middle, where the narrowest Gaussian, 0.08 mm across, needs them.
-      reach = 2 * Math.asin(Math.min(1, 7 / radius)),
+      reach = 2 * Math.asin(Math.min(1, far / radius)),
       sum = [0, 0, 0];
     for (let k = 0; k < steps; k++) {
       const u = ((k + 0.5) / steps) * 2 - 1,
         x = reach * u ** 3,
-        r = skinProfile(2 * radius * Math.abs(Math.sin(x / 2)), profile);
+        chord = 2 * radius * Math.abs(Math.sin(x / 2)),
+        r = widths
+          ? (widths.map((d) => burleyMarginal(chord, d)) as [number, number, number])
+          : skinProfile(chord, profile);
       angles[k] = x;
       for (let c = 0; c < 3; c++) {
         weights[k * 3 + c] = r[c] * u * u;
@@ -145,17 +245,23 @@ fn margoSkinBend(n:vec3f,p:vec3f)->f32 {
 // lit band does not end at the terminator), leaving through the depth by skinTransmittance, as a Lambert exitance. It
 // takes the material's subsurface weight, colour, thickness and map, and like subsurface's own translucency it is the
 // directional light's, added outside its shadow (the shadow map sees the lit side of the part the light passes through).
-const through = (depth: string, profile: SkinGaussians) =>
+const through = (depth: string, profile: SkinDiffusion) =>
   `fn margoSkinThrough(i:Out,s:Surface,l:vec3f)->vec3f {
   let k=margoSurface.sss; let c=margoSurface.sssColor; let d=c.a*margoThickness(i)*${depth}; let d2=-d*d*0.5;
-  let t=${profile.map(([v, r, g, b]) => `vec3f(${[r, g, b].map(float).join(',')})*exp(d2/${float(v)})`).join('+')};
+  let t=${
+    Array.isArray(profile)
+      ? (profile as SkinGaussians)
+          .map(([v, r, g, b]) => `vec3f(${[r, g, b].map(float).join(',')})*exp(d2/${float(v)})`)
+          .join('+')
+      : `0.25*exp(-d/${vec3(burleyWidths(profile as SkinBurley))})+0.75*exp(-d/${vec3(burleyWidths(profile as SkinBurley).map((w) => 3 * w))})`
+  };
   return k.x*s.base.rgb*c.rgb*t*max(0.3-dot(margoSkinMesh,l),0.0)/3.14159265*f.radiance.rgb*f.light.w;
 }
 `;
 const statements =
   '  _=margoSkinMap;_=margoSkinSampler;margoSkinMesh=n; margoSkinCurve=margoSkinBend(n,i.position); margoSkinRoughness=s.roughness;';
 let published: Texture | undefined;
-const makeTable = (profile: SkinGaussians) =>
+const makeTable = (profile: SkinDiffusion) =>
   mipTexture([{ data: skinTable(tableSize, profile), width: tableSize, height: tableSize }], {
     format: 'rgba16float',
     minFilter: 'linear',
@@ -176,7 +282,19 @@ export function skin(options: SkinOptions = {}): MaterialFeature {
       (k) => options[k] !== undefined,
     ),
     physiology = given.length ? skinPhysiology(options) : undefined,
-    profile = physiology ? skinProfileOf(physiology) : skinPublishedProfile;
+    toMm = 1000 / unitsPerMeter,
+    burley: SkinBurley | undefined =
+      options.radius === undefined
+        ? undefined
+        : {
+            radius: (Array.isArray(options.radius) && options.radius.length === 3
+              ? options.radius.map((r: number) => r * toMm)
+              : options.radius) as [number, number, number],
+            albedo: options.albedo,
+          },
+    profile: SkinDiffusion = burley ?? (physiology ? skinProfileOf(physiology) : skinPublishedProfile);
+  if (burley) burleyWidths(burley);
+  else if (options.albedo !== undefined) throw new TypeError('skin albedo needs a radius; pass radius with it');
   // The published table is shared; a physiology's own lives with this feature and goes with its last material.
   let own: Texture | undefined,
     users = 0;
@@ -185,7 +303,12 @@ export function skin(options: SkinOptions = {}): MaterialFeature {
     cached = new Map<string, string>();
   return {
     name: 'skin',
-    serialization: () => ({ unitsPerMeter, thickness, ...Object.fromEntries(given.map((k) => [k, options[k]])) }),
+    serialization: () => ({
+      unitsPerMeter,
+      thickness,
+      ...Object.fromEntries(given.map((k) => [k, options[k]])),
+      ...(burley ? { radius: [...options.radius!], ...(options.albedo ? { albedo: [...options.albedo] } : {}) } : {}),
+    }),
     shader(source, group) {
       const id = group + source;
       let out = cached.get(id);
@@ -203,7 +326,7 @@ export function skin(options: SkinOptions = {}): MaterialFeature {
     },
     lit: (source) => localShaded(source, 'margoSkinLight'),
     bindings(device: GPUDevice) {
-      const table = physiology ? (own ??= makeTable(profile)) : (published ??= makeTable(profile)),
+      const table = physiology || burley ? (own ??= makeTable(profile)) : (published ??= makeTable(profile)),
         [view, sampler] = table.bind(device, false)!;
       return [
         { binding: 130, resource: view },

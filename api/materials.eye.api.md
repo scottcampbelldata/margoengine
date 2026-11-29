@@ -11,6 +11,10 @@ export interface EyeFeature extends MaterialFeature {
     pupil: number;
     irisColor: [number, number, number];
     wetness: number;
+    limbus: number;
+    veins: number;
+    lidHeight: number;
+    lowerLidHeight: number;
 }
 
 export interface EyeLid {
@@ -36,6 +40,12 @@ export interface EyeOptions {
     up?: readonly [number, number, number];
     lid?: EyeLid | false;
     lowerLid?: EyeLid | false;
+    limbus?: number;
+    limbusWidth?: number;
+    veins?: number;
+    meniscus?: number | false;
+    stroma?: number;
+    crypts?: number;
     center?: readonly [number, number, number];
     follow?: () => ArrayLike<number>;
 }

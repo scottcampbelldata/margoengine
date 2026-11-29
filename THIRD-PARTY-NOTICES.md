@@ -1032,3 +1032,14 @@ quotes the A b′ products of Table 4 and the drop-weight result of Fig. 17 (gra
 - **Taken:** nine stations of g zeta / U^2 along the waterline, 2x/L from -1.00 to -0.60, at Froude numbers 0.267 and
   0.316 for the fixed 2.5 m University of Tokyo model, in `packages/physics/scripts/sea04-stem-observations.json` and
   `packages/physics/tests/ship-waves.test.js`. Data only; no text, figure or code.
+
+## Eye and skin measurements (materials, 2026-11-29)
+
+Single published figures, typed in from the papers, used as defaults in `packages/materials/src/eye.ts` and
+`packages/materials/src/skin.ts`: the lower tear meniscus height of normal eyes, 0.25 mm (Savini, Barboni and Zanini,
+Ophthalmic Surgery, Lasers and Imaging 37(2), 2006); normal iris thickness, 0.45 mm (Wang et al., British Journal of
+Ophthalmology 95(1), 2011); measured skin's reduced scattering and absorption coefficients, skin 1 (Jensen, Marschner,
+Levoy and Hanrahan, SIGGRAPH 2001, Figure 5(b)). The limbal ring's darkness (0.44 of the white beside it) and width were
+measured on "Human eye close up.jpg" by Wikimedia Commons user Qirille,
+https://commons.wikimedia.org/wiki/File:Human_eye_close_up.jpg, CC BY-SA 4.0; the photograph is not in the
+repository, only the two numbers.
