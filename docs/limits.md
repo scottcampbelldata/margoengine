@@ -13888,3 +13888,54 @@ holds, is not modelled and would keep more of that contrast (Smolander and Stenb
 - The engine's directional light is a point source, so under a small key the relief breaks its mirror highlight on
   near-flat skin into separate points rather than a soft sheen; a portrait key belongs in the environment's softboxes
   (as `examples/human-eye.ts` does).
+
+## Size ceilings raised 2026-11-29: physics
+
+The sizes gate (local CI on 8a6464b603, and again on the newer base of this change) listed these over their ceilings or without one. Each growth was traced by building the package at older commits and gzipping the entry as the sizes gate does. "Before" is the size at the commit that wrote the old ceiling, "After" the size on this change's base. Each ceiling is After plus 3% or 256 B. Core and stage receive no bytes.
+
+### physics kernels
+
+| Entry | Before (B gzip) | After (B gzip) | New ceiling (B) |
+| --- | ---: | ---: | ---: |
+| `physics` | 1,150,410 | 1,176,540 | 1,211,837 |
+| `physics lazy kernels` | 880,542 | 1,066,684 | 1,098,685 |
+
+The lazy part first passed its ceiling in e5d10dd250, the blueprints regenerated after the contact-coupling and long-chain fixes, and grew on with four-wide contact solving (2cc5dd4e69), strike pieces for jointed islands (0d9a2f3291), later lock and CCD fixes and the floating origin (ff51383b27). The root entry ceiling was raised by hand at f0b0dfc708 while the entry already measured above it. The bytes are Wasm code: between a76606035f and 64a73f3e05 the code section of the SIMD build grew 741,938 to 995,600 B raw, and no name or debug section was added. A split would give each solver feature its own kernel, which one world cannot share state across without copying it every step.
+
+### soft bodies
+
+| Entry | Before (B gzip) | After (B gzip) | New ceiling (B) |
+| --- | ---: | ---: | ---: |
+| `physics/soft` | 199,813 | 343,875 | 354,192 |
+| `physics/soft base` | 68,377 | 73,150 | 75,345 |
+| `physics/soft lazy kernels` | 134,432 | 270,225 | 278,332 |
+
+The shared-memory kernel for 1 to 8 threads (574a3609d9) is a second blueprint of about 125 kB that only a soft world with `threads` above 1 loads. The gate counted it in the base (195,649 B at 64a73f3e05) because the split matched `soft-wasm-` alone; it now counts in the lazy part (KB-SIZES-SOFTSPLIT1). The rest is solver work: the cells network and Prony relaxing arm (fffdc4de02, 43acd065a8), gas inside shells (dbf37dbce8), the volume-locking fixes (f5206b06a9, 6b75b8a15c) and the cloth and thread fixes. The threaded kernel is already split out; splitting the single-thread kernel by material would compile several modules over one memory.
+
+### physics models
+
+| Entry | Before (B gzip) | After (B gzip) | New ceiling (B) |
+| --- | ---: | ---: | ---: |
+| `physics/schooling` | 4,846 | 9,828 | 10,123 |
+| `physics/foam` | 16,699 | 17,394 | 17,916 |
+| `physics/explosive` | 36,578 | 36,784 | 37,888 |
+| `physics/gravity-current` | 9,434 | 9,434 | 9,718 |
+
+Schooling gained seeded noise, placed events and renderer poses (0194835da5), 1 to 8 threads (df35579519), seven visible neighbours (c9c6ad4f95) and two-way coupling with water and bodies (53e0f4009d). Foam gained phase-anchored whitewater births and finite coastal release (c6a82043ff, 3b4f651329). Explosive gained the closed-form oblique shock, the shielded-element load and fragment landings (4311eaa2c5, 2bb7301217, 1a71eeea48). The gravity-current ceiling was written 7 B under the size at its own landing (84fee1d37e). Each is already an optional entry; a further split would put one option of a model behind a second import.
+
+### search-name entries
+
+| Entry | Before (B gzip) | After (B gzip) | New ceiling (B) |
+| --- | ---: | ---: | ---: |
+| `physics/buoyancy` | new | 90,573 | 93,291 |
+| `physics/cloth` | new | 369,265 | 380,343 |
+| `physics/ropes` | new | 12,224 | 12,591 |
+| `physics/fracture` | new | 27,958 | 28,797 |
+| `physics/vehicles` | new | 13,040 | 13,432 |
+| `physics/character` | new | 7,273 | 7,529 |
+| `physics/joints` | new | 1,079,017 | 1,111,388 |
+| `physics/soft-bodies` | new | 343,875 | 354,192 |
+| `physics/hair` | new | 10,065 | 10,367 |
+| `physics/explosions` | new | 36,784 | 37,888 |
+
+New rows for the names developers search for (916b4b59bb). Each re-exports names of existing entries (packages/physics/src/names) from the same chunks, so importing it downloads no code those entries would not; its size is the joined size of what it re-exports. Without a row the gate reports the entry as new.
