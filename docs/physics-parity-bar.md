@@ -541,19 +541,21 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
   thousands of agents; a predator or pointer avoidance; drives instanced or animated glTF birds or fish.
 - **Today:** sound on CPU (`@margoengine/physics/schooling`). The GPU path landed 2026-11-27: `GPUFlock` in `@margoengine/vfx/flocking` flies 16,384 boids on WebGPU (the check; up to 262,144) with the three rules, a vision cone, predators or the pointer, attractors and obstacles, as one instanced draw of built-in or glTF birds or fish, with a quick start, a three.js note, `examples/gpu-flocking.html` and a debug view; on the WebGL2 layer its CPU twin steps it. Open: speed against the rival demo, measured in the speed phase.
 - **Eight points, 2026-11-29: 7 met, 1 open; not DONE.**
-  1. Met: one flock API, two tiers behind `fidelity` (default `'fast'`, Reynolds, the rivals' model; `'high'`, the
-     zonal rule of `SchoolSolver` in f32: one step heads where the school's kernel steers the same 400 members within
+  1. Met: one flock API, two tiers behind `fidelity` (default `'fast'`, Reynolds, the rivals' model; `'high'` for
+     birds StarDisplay, Hildenbrandt et al. 2010, with fixed-wing flight and banked turns, since 2026-11-29; `'high'`
+     for fish the zonal rule of `SchoolSolver` in f32: one step heads where the school's kernel steers the same 400 members within
      f32 rounding, through its repulsion, predator and social branches, `tests/flock-tiers.test.js`); `SchoolSolver`
      stays the f64 world solver with SI locomotion and ports. Both default to topological neighbours, the 7 nearest visible (Ballerini et al. 2008), ranked by distance and then index:
      `GPUFlock` gives the same bits whatever the boid order ("topological: ..." in `packages/vfx/test/flocking.test.js`)
      and `SchoolSolver` ranks exactly the 7 nearest of each member's zone ("LIFE-04 scale: ..." in
      `tests/coupling/schooling-scale.test.js`).
   2. Open. Held out and passing: both tiers' polarization against the 24 starling flocks of Cavagna et al. 2010
-     (Table S1, mean 0.9645 +- 2 SD 0.0347), and the fast tier stays one group (fixed 2026-11-29, KB-FLOCK-FASTSPLIT1;
-     "GPUFlock held out: ..." and "GPUFlock cohesion: ..." in `packages/vfx/test/flock-cohesion.test.js`, data in
-     `packages/vfx/test/fixtures/starling-flocks.json`). Still open: the high tier sheds groups in free flight
-     (KB-FLOCK-HIGHSPLIT1); shape (thin along gravity, Ballerini 2008 Table 1), r_n against r1 n^(1/3) and the decay
-     of g(n) (Ballerini PNAS 2008) are not met by either tier yet; fish schools are not checked.
+     (Table S1, mean 0.9645 +- 2 SD 0.0347), and both tiers stay one group in free flight (fixed 2026-11-29,
+     KB-FLOCK-FASTSPLIT1 and KB-FLOCK-HIGHSPLIT1, the bird high tier now StarDisplay; "GPUFlock held out: ..." and
+     "GPUFlock cohesion: ..." in `packages/vfx/test/flock-cohesion.test.js`, data in
+     `packages/vfx/test/fixtures/starling-flocks.json`). Still open: StarDisplay's roost (the setup it was validated
+     in) and the check of shape (thin along gravity, Ballerini 2008 Table 1), r_n against r1 n^(1/3) and the decay
+     of g(n) (Ballerini PNAS 2008) in it; the fast tier's rework; fish schools are not checked.
   3. Met: obstacles of any shape are in (`fields`, distance fields of meshes baked by `bakeSDF`, placed or carried
      by a body; "GPUFlock fields: ..." in `packages/vfx/test/flock-fields.test.js`) and the scene's lights (`lit`: the engine's sun and
      ambient, `Clustered` lights, `Shadows` sun shadows; "GPUFlock lit: ..." in `packages/vfx/test/flock-lit.test.js`);

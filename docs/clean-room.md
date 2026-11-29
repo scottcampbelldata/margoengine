@@ -16279,6 +16279,15 @@ Gemini draft on Scott's order; every shader and step was rewritten or checked li
   scales its cohesion by the same centrality over every neighbour inside `neighborRadius`, summed in fixed point (1/4096)
   so the sum does not depend on the order the grid lists them. Without it the interior clumped into groups of
   `maxNeighbors + 1` and a free flock broke apart.
+- StarDisplay, the bird `'high'` tier (2026-11-29): the same two papers, Methods Equ. 1 to 22 and Table 1, read as
+  text (the equations are images): speed control m/tau (v0 - v) along the heading; separation from the neighbours in
+  every direction, full inside the 0.2 m hard sphere and a half-Gaussian (sigma 1.37 m) to 4 m, averaged over them;
+  cohesion a unit pull to the centre of those outside the hard sphere and the rear blind angle, times the centrality;
+  alignment to their mean heading; a random unit force of 0.01 N; lift L0 (v/v0)^2 along the banked up vector, drag
+  D0 (v/v0)^2, thrust T0, gravity; Euler integration. Margo's readings, each stated in docs/limits.md: the 7 nearest
+  stand for the adaptive radius to n_c 6.5 (no reaction-time lag), the bird turns only through its bank (rolling at
+  10 per second toward the bank whose lift gives the sideways steering), and cohesion is 0.5 N. Written from the
+  papers' text, no code read.
 - Path following (2026-11-29): Reynolds's path following (GDC 1999, above), from the paper's description: predict the
   agent's position a short time ahead, project it on the path's spine, and only when it lies outside the path's radius
   seek a target a set distance further along the spine. Here the spine is a polyline of up to 16 points with stored arc

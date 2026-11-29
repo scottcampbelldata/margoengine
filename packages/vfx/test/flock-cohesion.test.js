@@ -87,6 +87,20 @@ test('GPUFlock cohesion: a free fast-tier flock stays one group, polarized as me
   assert.ok(pol >= 0.844 && pol <= 0.995, `polarization ${pol.toFixed(3)} within Cavagna 2010's 0.844 to 0.995`);
 });
 
+// KB-FLOCK-HIGHSPLIT1: the bird 'high' tier steered by the zones of Couzin et al. (2002) over the 7 nearest, with the
+// repulsion zone at the measured 1.05 m spacing: half the flock sat in the priority repulsion branch at any moment and
+// only about one boid in eight felt any attraction, so the free flock of 400 shed groups (302/39/24/20 at 60 s). The
+// bird high tier is now StarDisplay (Hildenbrandt, Carere & Hemelrijk 2010): a half-Gaussian separation to 4 m,
+// cohesion scaled by centrality, alignment, cruise-speed control and banked flight.
+test('GPUFlock cohesion: a free high-tier flock of 400 birds stays one group for 60 s (KB-FLOCK-HIGHSPLIT1)', () => {
+  const n = 400;
+  const options = { count: n, seed: 11, fidelity: 'high', bounds: { shape: 'sphere', radius: 5000 } };
+  const s = ball(options, n);
+  for (let k = 0; k < 60 * 60; k++) stepFlockCPU(s, options, 1 / 60);
+  const sizes = clusters(s.boids, n, 3);
+  assert.ok(sizes[0] >= 0.95 * n, `one group: clusters ${sizes.slice(0, 4).join('/')}`);
+});
+
 // Held out: the defaults were set from Ballerini et al. 2008 (Animal Behaviour), Table 1's spacing and speeds, and from
 // the PNAS paper's six to seven neighbours; no default was fitted to polarization. The bound is the scatter of the 24
 // flocks of Cavagna et al. 2010, Table S1 (test/fixtures/starling-flocks.json): their mean +- 2 SD.

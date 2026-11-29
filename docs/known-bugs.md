@@ -6,18 +6,25 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
-### Open 2026-11-29: a free GPUFlock of the 'high' tier sheds groups (KB-FLOCK-HIGHSPLIT1, LIFE-04, vfx/flocking)
+### Fixed 2026-11-29: a free GPUFlock of the 'high' tier shed groups (KB-FLOCK-HIGHSPLIT1, LIFE-04, vfx/flocking)
 
-- **Repro:** the repro of KB-FLOCK-FASTSPLIT1 below with `fidelity: 'high'`: the clusters linked at 3 m go from one of
-  400 to 354/39/4/3 at 20 s and 302/39/24/20 at 60 s; polarization stays 0.96 to 0.98, inside the measured range.
-  Measured starling flocks are one group.
-- **Cause (not yet pinned down):** the tier steers by the zones of Couzin et al. (2002) over the 7 topological
-  neighbours, so a boid at the rim whose 7 nearest all lie inside `orientationRadius` feels no attraction and nothing
-  draws the rim back. Adding StarDisplay's centrality-weighted pull toward the neighbours' centre to the attraction
-  term (1 or 3 times the centrality) made it worse in a probe (groups of about 90 by 60 s), so the fix is not that
-  one term alone.
-- **Fix:** open; it goes with the StarDisplay rework of both tiers (soft separation, cruise-speed control, banked
-  turns under gravity), which must keep `SchoolSolver` (`@margoengine/physics/schooling`) and the high tier the same rule.
+- **Repro:** the repro of KB-FLOCK-FASTSPLIT1 below with `fidelity: 'high'`: the clusters linked at 3 m went from one of
+  400 to 354/39/4/3 at 20 s and 302/39/24/20 at 60 s; polarization stayed 0.96 to 0.98. Measured starling flocks are
+  one group.
+- **Cause:** the bird high tier steered by the fish zones of Couzin et al. (2002) over the 7 nearest, with the priority
+  repulsion zone at the bird's `separationRadius`, the measured mean spacing of 1.05 m. A census of the flock found
+  about half the boids in the repulsion branch at any moment (it overrides alignment and attraction) and, of the rest,
+  only about one in eight with a kept neighbour beyond `orientationRadius` to attract it: the flock pushed itself
+  apart and only alignment held it. Smaller repulsion zones (0.4 m, 0.7 m) split it faster, into cliques whose 7
+  nearest all lie inside them, so the zones themselves, not one radius, were the cause.
+- **Fix:** the bird high tier is now StarDisplay (Hildenbrandt, Carere & Hemelrijk 2010): a half-Gaussian separation
+  from every direction to 4 m, cohesion scaled by centrality, alignment, cruise-speed control, a seeded random force and
+  fixed-wing flight with banked turns, its neighbour radius four separation radii. Two readings were needed: a bird
+  turns only through its bank (a coordinated turn; with the steering applied both directly and through a bank rolled
+  at 10 per newton the lift amplified every sideways pull about eightfold and the flock tumbled), and cohesion is
+  0.5 N, half Table 1's 1 N (1 N packed cliques of four that drifted apart; 0.5 N holds one flock at a 1.06 m nearest
+  neighbour). Fish keep SchoolSolver's zones (`tests/flock-tiers.test.js`). Regression: "GPUFlock cohesion: a free
+  high-tier flock of 400 birds stays one group for 60 s" in `packages/vfx/test/flock-cohesion.test.js`.
 
 ### Fixed 2026-11-29: a free GPUFlock of the default 'fast' tier broke into groups of about 30 (KB-FLOCK-FASTSPLIT1, LIFE-04, vfx/flocking)
 

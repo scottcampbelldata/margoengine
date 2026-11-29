@@ -1,4 +1,5 @@
-// LIFE-04 point 1: one flock API, two tiers. GPUFlock's 'high' tier (`@margoengine/vfx/flocking`) is the rule of the
+// LIFE-04 point 1: one flock API, two tiers. GPUFlock's 'high' tier for fish (`@margoengine/vfx/flocking`; birds fly
+// StarDisplay, test/flock-cohesion.test.js in vfx) is the rule of the
 // physics SchoolSolver (`@margoengine/physics/schooling`) in f32: one step of its CPU twin, with the response time set
 // to the step and the force and turn limits out of the way, moves each boid at cruiseSpeed along the direction the
 // school's Wasm kernel steers the same members, through the repulsion, predator and social branches alike.
@@ -29,7 +30,7 @@ function members() {
   });
 }
 
-test('LIFE-04 tiers: a high-fidelity GPUFlock step heads where SchoolSolver steers the same members', async () => {
+test('LIFE-04 tiers: a high-fidelity fish GPUFlock step heads where SchoolSolver steers the same members', async () => {
   const rows = members();
   const school = await SchoolSolver.load();
   const world = new PhysicsWorld({ rate: { num: 60, den: 1 } }).add(school, {
@@ -47,6 +48,7 @@ test('LIFE-04 tiers: a high-fidelity GPUFlock step heads where SchoolSolver stee
 
   const options = {
     count: COUNT,
+    preset: 'fish',
     fidelity: 'high',
     separationRadius: REPULSION,
     orientationRadius: ORIENTATION,

@@ -69,6 +69,22 @@ struct Sim {
   path: array<vec4f, 16>,
 }
 @group(0) @binding(0) var<uniform> sim: Sim;
+// StarDisplay (Hildenbrandt, Carere & Hemelrijk 2010; Hemelrijk & Hildenbrandt 2011, Table 1), the CPU twin's SD: mass
+// kg, hard sphere m, separation radius m, Gaussian sigma m, separation / alignment / cohesion / random weights N, speed
+// relaxation s, drag at cruise N, roll rate 1/s, cos of half the 270 degree view, gravity m/s^2.
+const SD_MASS = 0.08;
+const SD_HARD = 0.2;
+const SD_SEP = 4.0;
+const SD_SIGMA = 1.37;
+const SD_WS = 1.0;
+const SD_WA = 0.5;
+const SD_WC = 0.5;
+const SD_WRAND = 0.01;
+const SD_TAU = 1.0;
+const SD_DRAG0 = 0.24;
+const SD_ROLL = 10.0;
+const SD_COS_VIEW = -0.70710678;
+const SD_G = 9.81;
 // The medium's velocity at p, trilinear on the lattice the CPU samples over the bounds each step call and held at
 // its edge outside it (the CPU twin's flowAt); zero when the flock has no flow.
 fn flowAt(p: vec3f) -> vec3f {
@@ -406,6 +422,42 @@ fn fieldAt(f: u32, p: vec3f) -> vec4f {
   let n = select(vec3f(0.0, 1.0, 0.0), rotateBy(rot, 1.0, grad / max(gl, 1e-12)), gl > 1e-12);
   return vec4f(n, dist + outLen);
 }
+// The high tiers' predator rule (SchoolSolver's, the CPU twin's predictedEscape): a predator whose predicted closest
+// approach within the prediction time falls inside its radius is fled along the outward normal of that approach, the
+// nearest winning. Returns the escape direction and 1, or 0 in w when nothing is fled.
+fn escapeFrom(i: u32, myPos: vec3f, myVel: vec3f) -> vec4f {
+  var nearest = 3.4e38;
+  var escape = vec3f(0.0);
+  for (var q = 0u; q < sim.entities.y; q = q + 1u) {
+    let pp = sim.predators[2u * q];
+    let pq = sim.predators[2u * q + 1u];
+    if (pq.x <= 0.0) { continue; }
+    let delta = myPos - pp.xyz;
+    let rel = myVel - pq.yzw;
+    let q2 = dot(rel, rel);
+    var t = 0.0;
+    if (q2 > 0.0) { t = clamp(-dot(delta, rel) / q2, 0.0, sim.zonal.w); }
+    let closest = delta + rel * t;
+    let dist = length(closest);
+    if (dist < pp.w && dist < nearest) {
+      nearest = dist;
+      if (dist > 0.0) {
+        escape = closest / dist;
+      } else {
+        // A head-on course has no outward normal: a fixed perpendicular, or a row axis when both are still.
+        var side = vec3f(0.0, rel.z, -rel.y);
+        if (abs(rel.x) > abs(rel.y)) { side = vec3f(-rel.z, 0.0, rel.x); }
+        let sl = length(side);
+        if (sl > 0.0) {
+          escape = side / sl;
+        } else {
+          escape = vec3f(f32(i % 3u == 0u), f32(i % 3u == 1u), f32(i % 3u == 2u));
+        }
+      }
+    }
+  }
+  return vec4f(escape, select(0.0, 1.0, nearest < 3.4e38));
+}
 // The total order of kept neighbours: nearer first, then the lower index.
 fn closer(d2: f32, j: u32, otherD2: f32, otherJ: u32) -> bool {
   return d2 < otherD2 || (d2 == otherD2 && j < otherJ);
@@ -425,10 +477,12 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let sepR = sim.radii.y;
   let cosHalfVision = sim.radii.z;
   let maxN = sim.counts.w;
+  // Tier: 0 fast, 1 the fish high tier (SchoolSolver's zones), 2 the bird high tier (StarDisplay).
   let zonal = sim.entities.w == 1u;
-  // The fast tier sees any neighbour closer than half the separation radius; the high tier, as the physics school,
-  // feels every neighbour inside its repulsion zone.
-  let seeAll = select(sepR * 0.5, sepR, zonal);
+  let flight = sim.entities.w == 2u;
+  // The fast tier sees any neighbour closer than half the separation radius; the fish high tier, as the physics school,
+  // feels every neighbour inside its repulsion zone; StarDisplay's birds rank neighbours in every direction.
+  let seeAll = select(select(sepR * 0.5, sepR, zonal), 3.4e38, flight);
   let g = sim.counts.y;
   let c = cellOf(myPos);
 
@@ -515,7 +569,52 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   // Reynolds steering: desired velocity at max speed along each rule, minus the velocity, times the rule's weight.
   var sf = vec3f(0.0);
   var fleeing = false;
-  if (zonal) {
+  if (flight) {
+    // StarDisplay's social forces (Hildenbrandt et al. 2010), per unit mass (the CPU twin's SD table): separation from
+    // every direction, full inside the hard sphere and a half-Gaussian beyond it to the separation radius, averaged
+    // over the kept neighbours; cohesion (a unit pull to the centre of those outside the hard sphere and the rear blind
+    // angle, times the centrality) and alignment to their mean heading.
+    var gs = vec3f(0.0);
+    var xs = vec3f(0.0);
+    var hs = vec3f(0.0);
+    var nCo = 0u;
+    for (var r = 0u; r < kept; r = r + 1u) {
+      let other = boidsIn[rankId[r]];
+      let diff = other.pos.xyz - myPos;
+      let d = sqrt(rankD2[r]);
+      let u = diff / d;
+      let over = d - SD_HARD;
+      var gw = 0.0;
+      if (over <= 0.0) { gw = 1.0; } else if (d < SD_SEP) { gw = exp(-(over * over) / (2.0 * SD_SIGMA * SD_SIGMA)); }
+      gs = gs - u * gw;
+      if (over > 0.0 && dot(u, fwd) >= SD_COS_VIEW) {
+        xs = xs + diff;
+        let w = length(other.vel.xyz);
+        if (w > 0.0) { hs = hs + other.vel.xyz / w; }
+        nCo = nCo + 1u;
+      }
+    }
+    if (kept > 0u) { sf = gs * (SD_WS / (SD_MASS * f32(kept))); }
+    let xl = length(xs);
+    if (nCo > 0u && xl > 1e-9) {
+      let centrality = min(length(vec3f(cenSum)) / (4096.0 * f32(max(cenN, 1u))), 1.0);
+      sf = sf + xs * ((centrality * SD_WC) / (SD_MASS * xl)) + (hs - fwd * f32(nCo)) * (SD_WA / (SD_MASS * f32(nCo)));
+    }
+    // Speed control back to the cruise speed over tau, along the heading.
+    sf = sf + fwd * ((sim.zonal.y - spd) / SD_TAU);
+    // A small seeded random force: a unit vector from the boid's index and its position's f32 bits (the CPU's draw).
+    let h1 = pcgWander(sim.debug.w ^ (i * 0x9e3779b9u) ^ bitcast<u32>(myPos.x));
+    let h2 = pcgWander(h1 ^ bitcast<u32>(myPos.z));
+    let rz = f32(h1) / 4294967296.0 * 2.0 - 1.0;
+    let rphi = f32(h2) / 4294967296.0 * 6.283185307;
+    let rr = sqrt(max(0.0, 1.0 - rz * rz));
+    sf = sf + vec3f(rr * cos(rphi), rz, rr * sin(rphi)) * (SD_WRAND / SD_MASS);
+    let escape = escapeFrom(i, myPos, myVel);
+    if (escape.w > 0.5) {
+      fleeing = true;
+      sf = sf + escape.xyz * maxForce;
+    }
+  } else if (zonal) {
     // The high tier: SchoolSolver's rule, the zones of Couzin et al. (2002) over the kept neighbours. A neighbour in
     // the repulsion zone repels first; else a predator whose predicted closest approach falls inside its radius is
     // fled; else unit(alignment) + unit(attraction). The boid steers to the cruise speed along it over the response.
@@ -544,39 +643,10 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       let l = length(rep);
       if (l > 0.0) { goal = rep / l; }
     } else {
-      var nearest = 3.4e38;
-      var escape = vec3f(0.0);
-      for (var q = 0u; q < sim.entities.y; q = q + 1u) {
-        let pp = sim.predators[2u * q];
-        let pq = sim.predators[2u * q + 1u];
-        if (pq.x <= 0.0) { continue; }
-        let delta = myPos - pp.xyz;
-        let rel = myVel - pq.yzw;
-        let q2 = dot(rel, rel);
-        var t = 0.0;
-        if (q2 > 0.0) { t = clamp(-dot(delta, rel) / q2, 0.0, sim.zonal.w); }
-        let closest = delta + rel * t;
-        let dist = length(closest);
-        if (dist < pp.w && dist < nearest) {
-          nearest = dist;
-          if (dist > 0.0) {
-            escape = closest / dist;
-          } else {
-            // A head-on course has no outward normal: a fixed perpendicular, or a row axis when both are still.
-            var side = vec3f(0.0, rel.z, -rel.y);
-            if (abs(rel.x) > abs(rel.y)) { side = vec3f(-rel.z, 0.0, rel.x); }
-            let sl = length(side);
-            if (sl > 0.0) {
-              escape = side / sl;
-            } else {
-              escape = vec3f(f32(i % 3u == 0u), f32(i % 3u == 1u), f32(i % 3u == 2u));
-            }
-          }
-        }
-      }
-      if (nearest < 3.4e38) {
+      let escape = escapeFrom(i, myPos, myVel);
+      if (escape.w > 0.5) {
         fleeing = true;
-        goal = escape;
+        goal = escape.xyz;
       } else {
         let ol = length(ori);
         let tl = length(att);
@@ -594,7 +664,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   }
   var af = vec3f(0.0);
   var cf = vec3f(0.0);
-  if (!zonal && neighCount > 0u) {
+  if (!zonal && !flight && neighCount > 0u) {
     if (sim.weights.y > 0.0) {
       let al = length(aliSum);
       if (al > 1e-5) { af = (aliSum * (maxSpeed / al) - myVel) * sim.weights.y; }
@@ -638,7 +708,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 
   // Predators push straight away, harder the closer they are: strength (1 + 2 u^2), u = 1 - d / radius.
   var predF = vec3f(0.0);
-  for (var q = 0u; q < select(sim.entities.y, 0u, zonal); q = q + 1u) {
+  for (var q = 0u; q < select(sim.entities.y, 0u, zonal || flight); q = q + 1u) {
     let pp = sim.predators[2u * q];
     let ps = sim.predators[2u * q + 1u].x;
     if (ps <= 0.0) { continue; }
@@ -708,19 +778,41 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   // The flock's own rules share maxForce; fleeing and dodging may add up to 2.5 times it.
   var acc = sf + af + cf + attF + wanF + bndF;
   let baseLen = length(acc);
-  if (baseLen > maxForce) { acc = acc * (maxForce / baseLen); }
+  if (!flight && baseLen > maxForce) { acc = acc * (maxForce / baseLen); }
   acc = acc + predF + obsF;
   let totalCap = select(maxForce, maxForce * 2.5, fleeing || dodging);
   let totalLen = length(acc);
-  if (totalLen > totalCap) { acc = acc * (totalCap / totalLen); }
+  if (!flight && totalLen > totalCap) { acc = acc * (totalCap / totalLen); }
 
-  // Turning is limited to maxTurn across the heading (twice that when fleeing or dodging).
+  // Turning is limited to maxTurn across the heading (twice that when fleeing or dodging); StarDisplay's birds are
+  // limited by their wings instead.
   let aPar = dot(acc, fwd);
   var lat = acc - fwd * aPar;
   let latLen = length(lat);
   let turnCap = select(maxTurn, maxTurn * 2.0, fleeing || dodging);
-  if (latLen > turnCap) { lat = lat * (turnCap / latLen); }
+  if (!flight && latLen > turnCap) { lat = lat * (turnCap / latLen); }
   acc = fwd * aPar + lat;
+
+  // StarDisplay's flight: no side thrust, so the sideways steering turns the bird only through its bank, which rolls
+  // toward the angle whose lift gives that pull at the roll rate; lift of the weight at cruise speed times the speed
+  // ratio squared along the banked up vector, thrust less drag along the heading, gravity down.
+  var flightBank = 0.0;
+  if (flight) {
+    var rgt = vec3f(fwd.z, 0.0, -fwd.x);
+    let rl = length(rgt);
+    rgt = select(vec3f(1.0, 0.0, 0.0), rgt / max(rl, 1e-12), rl > 1e-4);
+    let up0 = vec3f(-fwd.y * fwd.x, 1.0 - fwd.y * fwd.y, -fwd.y * fwd.z);
+    let ul = length(up0);
+    let up = select(vec3f(0.0, 0.0, 1.0), up0 / max(ul, 1e-12), ul > 1e-4);
+    let q = (spd / sim.zonal.y) * (spd / sim.zonal.y);
+    let liftA = SD_G * q;
+    let pull = dot(acc, rgt);
+    acc = acc - rgt * pull;
+    let want = clamp(atan2(-pull, max(liftA, 1e-3)), -1.4, 1.4);
+    flightBank = me.vel.w + (want - me.vel.w) * min(1.0, SD_ROLL * h);
+    let thrust = SD_DRAG0 * (1.0 - q) / SD_MASS;
+    acc = acc + (up * cos(flightBank) - rgt * sin(flightBank)) * liftA + fwd * thrust - vec3f(0.0, SD_G, 0.0);
+  }
 
   // Semi-implicit Euler: velocity first, clamped to [minSpeed, maxSpeed] (1.35 times max when fleeing), then position.
   var nv = myVel + acc * h;
@@ -801,7 +893,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let rawPhase = me.pos.w + h * sim.anim.y * (0.75 + 0.55 * sRatio) * twoPi;
   let newPhase = rawPhase - floor(rawPhase / twoPi) * twoPi;
 
-  boidsOut[i] = Boid(vec4f(np, newPhase), vec4f(nv, newBank));
+  boidsOut[i] = Boid(vec4f(np, newPhase), vec4f(nv, select(newBank, flightBank, flight)));
 
   // The inspected boid's record for the debug overlay (the CPU twin's debugData).
   if (sim.debug.x != 0u && i == sim.debug.y) {
