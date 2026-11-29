@@ -2,7 +2,21 @@
 export { type Aim, type AimOptions, aim } from './aim.js';
 export { type Dispersion, M855_M4, M855_TEST_BARREL, disperse } from './dispersion.js';
 export { ballisticsError } from './errors.js';
-export { type DragLaw, ROUND_SHOT, SPHERE_DRAG, dragCoefficient, dragLaw, machTable } from './drag.js';
+export {
+  type DragLaw,
+  G1,
+  G2,
+  G5,
+  G7,
+  GI,
+  GS,
+  RA4,
+  ROUND_SHOT,
+  SPHERE_DRAG,
+  dragCoefficient,
+  dragLaw,
+  machTable,
+} from './drag.js';
 export {
   type Air,
   EARTH_ROTATION,

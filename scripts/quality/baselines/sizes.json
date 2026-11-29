@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22430084,
+  "total": 22433020,
   "history": [
     {
       "date": "2026-10-24",
@@ -16716,6 +16716,12 @@
       "commit": "HEAD",
       "reason": "FIRE-04 free-air curves, strong-shock reflection, shielded impulse and the channelling echo",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "pending",
+      "reason": "BREAK-04 standard drag tables G1 G2 G5 G7 GI GS RA4 and ballisticCoefficient: 14,240 to 17,176 B; 1,146 measured numbers, each table /* @__PURE__ */ so an app that imports one drops the rest; a separate entry would add a package export for data that every bullet flight needs",
+      "grew": 1
     }
   ],
   "items": {
@@ -17586,7 +17592,7 @@
     "@margoengine/physics/aeolian": 8969,
     "@margoengine/physics/ageing": 8325,
     "@margoengine/physics/airborne": 12143,
-    "@margoengine/physics/ballistics": 14240,
+    "@margoengine/physics/ballistics": 17176,
     "@margoengine/physics/boundary-layer": 5681,
     "@margoengine/physics/breach": 6888,
     "@margoengine/physics/breakable": 28797,

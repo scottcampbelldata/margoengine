@@ -1018,6 +1018,24 @@ quotes the A b′ products of Table 4 and the drop-weight result of Fig. 17 (gra
   coefficient, lift slope and overturning moment slope at the Mach numbers fired. They are test data in
   `packages/physics/tests/ballistics.test.js` and the README example of `@margoengine/physics/ballistics`.
 
+## The standard drag functions G1, G2, G5, G7, GI, GS and RA4
+
+- **Source:** the data files data/g1.csv, g2.csv, g5.csv, g7.csv, gi.csv, gs.csv and ra4.csv of the ballistics-engine
+  crate, version 0.32.0 (https://github.com/ajokela/ballistics-engine, read on docs.rs), a secondary source. Their
+  stated origin is the US Army Ballistic Research Laboratory's standard projectiles, as E. D. Lowry, "Exterior
+  Ballistics of Small Arms Projectiles", Winchester-Western Division, Olin Mathieson, 1965, published them.
+- **Licence:** the data files are public domain (its data/LICENSE: a work of the US Government, measurements not
+  subject to copyright); the repository is MIT licensed, Copyright (c) 2025 Alex Jokela.
+- **What was taken:** the Mach numbers and drag coefficients of the seven tables, as numbers in
+  `packages/physics/src/ballistics/drag.ts`. Data only; no code was read or taken.
+
+## Courtney, Morris and Courtney's Doppler-radar ballistic coefficients (2016)
+
+- **Source:** E. Courtney, C. Morris and M. Courtney, "Accurate Measurements of Free Flight Drag Coefficients with
+  Amateur Doppler Radar", arXiv 1608.06500, 2016.
+- **What was taken:** measured numbers only, from Tables A1 and A2: the mean speed, G1 and G7 ballistic coefficients
+  and their standard errors of nine supersonic tracks, as test data in `packages/physics/tests/ballistics.test.js`.
+
 ## Celmins's jump test of the 5.56 mm M855 cartridge (2011)
 
 - **Source:** I. Celmins, "Accuracy and Jump Measurements of the 5.56-mm M855 Cartridge", ARL-TR-5540, US Army

@@ -22309,6 +22309,14 @@ samples, and the drag step for a kernel body, v / (1 + c dt), which is the close
   "Sequential minimax search for a maximum", Proc. Amer. Math. Soc. 4(3), 502-506, 1953 (golden section), and
   M. Dowell and P. Jarratt, "A modified regula falsi method for computing the root of an equation", BIT 11,
   168-174, 1971 (the Illinois method), both known through their standard restatements.
+- Standard drag functions (drag.ts, 2026-11-29): the tables G1, G2, G5, G7, GI, GS and RA4, as data, from the
+  ballistics-engine crate's data/*.csv files (0.32.0, docs.rs; those files public domain, the repository MIT), which
+  name the US Army Ballistic Research Laboratory and E. D. Lowry, "Exterior Ballistics of Small Arms Projectiles",
+  Winchester-Western, 1965, as their origin; only the CSV files and the licence files were opened, none of its code.
+  The ballistic coefficient as mass over form factor times diameter squared from R. L. McCoy, "Modern Exterior
+  Ballistics", 1999, ch. 4 (known through it). Held-out check: E. Courtney, C. Morris and M. Courtney, "Accurate
+  Measurements of Free Flight Drag Coefficients with Amateur Doppler Radar", arXiv 1608.06500, 2016 (read), Tables A1
+  and A2; B. Litz, "Calculating the drag model", Applied Ballistics ABDOC130 (the Mach 3 values, known through it).
 - Dispersion (dispersion.ts, 2026-11-29): I. Celmins, "Accuracy and Jump Measurements of the 5.56-mm M855
   Cartridge", ARL-TR-5540, US Army Research Laboratory, 2011, DTIC ADA542434 (read): the jump components and the
   total jump as an angle that does not change with distance (section 2), the launch velocity spread (section 4.1) and

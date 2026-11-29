@@ -120,7 +120,19 @@ export interface FlyOptions {
     readonly maxTime?: number;
 }
 
+export const G1: DragLaw;
+
+export const G2: DragLaw;
+
+export const G5: DragLaw;
+
+export const G7: DragLaw;
+
+export const GI: DragLaw;
+
 export const GRAVELLY_EARTH: Medium;
+
+export const GS: DragLaw;
 
 export const LIMESTONE: Medium;
 
@@ -159,6 +171,8 @@ export interface Penetration {
     readonly time: number;
 }
 
+export const RA4: DragLaw;
+
 export const ROUND_SHOT: DragLaw;
 
 export interface Ricochet {
@@ -190,6 +204,7 @@ export interface Shot {
     readonly diameter: number;
     readonly drag?: DragLaw;
     readonly formFactor?: number;
+    readonly ballisticCoefficient?: number;
     readonly spin?: Spin;
     readonly model?: 'point' | 'modified';
 }

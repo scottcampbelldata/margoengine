@@ -10625,6 +10625,22 @@ const lay = aim(ball, [0, 3, 0], [900, 2, 40], 458);
 console.log(lay.elevation.toFixed(4), lay.windage.toFixed(4), fly(ball, [0, 3, 0], lay.velocity, { ground: 2 }).position);
 ```
 
+### Standard drag functions and ballistic coefficients
+
+`G1`, `G2`, `G5`, `G7`, `GI` (Ingalls), `GS` (sphere) and `RA4` (.22 long rifle) are the standard projectiles'
+drag tables the web calculators ship, Mach 0 to 5 (GS and RA4 to 4). Give a bullet its published ballistic
+coefficient (`ballisticCoefficient`, lb/in^2, against the table it was quoted for) in place of a `formFactor`; a
+metric coefficient in kg/m^2 is 703.07 times the imperial one. Use G7 for long boat-tail bullets and G1 for the
+rest, as the maker quotes them.
+
+```ts
+import { G7, flightModel, fly } from '@margoengine/physics/ballistics';
+
+// A 155 grain .308 match bullet, G7 BC 0.221, at 2,900 ft/s, two minutes of angle up.
+const bullet = flightModel({ mass: 10.04e-3, diameter: 7.82e-3, drag: G7, ballisticCoefficient: 0.221 });
+console.log(fly(bullet, [0, 1.5, 0], [884 * Math.cos(5.8e-4), 884 * Math.sin(5.8e-4), 0]).range);
+```
+
 ### Dispersion: no two rounds alike
 
 `disperse(velocity, spread, seed, round)` turns an aimed velocity (an `aim` result's, say) into round `round` of a

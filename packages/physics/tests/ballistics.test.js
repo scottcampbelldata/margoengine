@@ -6,6 +6,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   EARTH_ROTATION,
+  G1,
+  G2,
+  G5,
+  G7,
+  GI,
+  GS,
+  RA4,
   M855_M4,
   M855_TEST_BARREL,
   aim,
@@ -565,4 +572,66 @@ test('dispersion: what it cannot use is refused with a coded error that names th
   refused(() => disperse([100, 0, 0], { horizontal: 0.2 }, 1, 0), '0 to 0.1 each');
   refused(() => disperse([100, 0, 0], {}, -1, 0), '4294967295');
   refused(() => disperse([100, 0, 0], {}, 1, 1.5), '2^53');
+});
+
+test('standard drag functions: G1 and G7 at Mach 3 are 0.51 and 0.24, and a ballistic coefficient flies as its form factor', () => {
+  // Litz (Applied Ballistics, ABDOC130) quotes the two at Mach 3 to two places.
+  assert.ok(Math.abs(dragCoefficient(G1, 3) - 0.51) < 0.005 && Math.abs(dragCoefficient(G7, 3) - 0.24) < 0.005);
+  for (const [law, rows, top] of [
+    [G1, 79, 5],
+    [G2, 85, 5],
+    [G5, 76, 5],
+    [G7, 84, 5],
+    [GI, 81, 5],
+    [GS, 81, 4],
+    [RA4, 87, 4],
+  ]) {
+    assert.ok(law.mach.length === rows && law.mach[rows - 1] === top && law.mach[0] === 0, law.name);
+    for (let j = 0; j < rows; j++) assert.ok(law.cd[j] > 0.1 && law.cd[j] < 1.1, `${law.name} row ${j}`);
+  }
+  // A coefficient in lb/in^2 sets the drag constant alone: i A / (2 m) = pi 0.0254^2 / (8 x 0.45359237 bc), whatever
+  // the mass and diameter, the same as the form factor it stands for.
+  const bc = 0.221;
+  const byBc = flightModel({ mass: 10.04e-3, diameter: 7.82e-3, drag: G7, ballisticCoefficient: bc });
+  assert.ok(Math.abs(byBc.k / ((Math.PI * 0.0254 ** 2) / (8 * 0.45359237 * bc)) - 1) < 1e-12);
+  const form = 10.04e-3 / 0.45359237 / (bc * (7.82e-3 / 0.0254) ** 2);
+  assert.equal(byBc.k, flightModel({ mass: 10.04e-3, diameter: 7.82e-3, drag: G7, formFactor: form }).k);
+  assert.ok(byBc.law === G7);
+});
+
+test("standard drag functions: Courtney et al.'s Doppler-radar G1 and G7 coefficients give one drag, supersonic", () => {
+  // E. Courtney, C. Morris and M. Courtney, arXiv 1608.06500 (2016), Tables A1 and A2: bullets tracked by Doppler
+  // radar, each fitted once with G1 and once with G7 (held out: the tables were not fitted to them). Both must give
+  // the same retardation, Cd_G1(M) / BC_G1 = Cd_G7(M) / BC_G7, at the track's mean speed over the ISO sea-level sound
+  // speed (1,116.45 ft/s). Bound: twice the two fits' standard errors combined. Only tracks above Mach 2.2 are read:
+  // nearer Mach 1 the ratio of the laws changes along a track and its mean speed does not stand for it.
+  // [ft/s, G1 BC, its SEM, G7 BC, its SEM]
+  const tracks = [
+    [2878, 0.446, 0.015, 0.221, 0.037],
+    [2544, 0.419, 0.016, 0.211, 0.016],
+    [2712, 0.559, 0.034, 0.281, 0.034],
+    [2888, 0.697, 0.014, 0.348, 0.014],
+    [2709, 0.448, 0.011, 0.225, 0.01],
+    [2815, 0.189, 0.032, 0.095, 0.032],
+    [2804, 0.264, 0.014, 0.132, 0.015],
+    [2823, 0.44, 0.006, 0.22, 0.006],
+    [2859, 0.508, 0.025, 0.254, 0.025],
+  ];
+  for (const [v, b1, s1, b7, s7] of tracks) {
+    const m = v / 1116.45;
+    const ratio = dragCoefficient(G1, m) / b1 / (dragCoefficient(G7, m) / b7);
+    assert.ok(Math.abs(ratio - 1) < 2 * Math.hypot(s1, s7), `${v} ft/s: ${ratio}`);
+  }
+});
+
+test('standard drag functions: a ballistic coefficient it cannot use is refused with a coded error that names the fix', () => {
+  const refused = (shot, text) =>
+    assert.throws(
+      () => flightModel(shot),
+      (e) => e.code === 'unsupported' && e.message.includes(text) && e.message.includes('#ballistics'),
+    );
+  const bullet = { mass: 10e-3, diameter: 7.8e-3, drag: G7 };
+  refused({ ...bullet, ballisticCoefficient: 0.2, formFactor: 1 }, 'pass one');
+  refused({ ...bullet, ballisticCoefficient: 5 }, '0.01 to 3');
+  refused({ mass: 10e-3, diameter: 0.2, drag: G7, ballisticCoefficient: 2 }, 'check all three');
 });

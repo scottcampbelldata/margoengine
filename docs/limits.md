@@ -13191,7 +13191,20 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   measured to a jump test was found); pass your own.
 - **No spin for round shot.** A ball's swerve from its own spin (a smoothbore's Magnus) is not there: it needs a
   sphere's lift against spin, which is not yet sourced.
-- **No standard bullet tables yet.** G1 and G7 are not shipped; pass your own table to `dragLaw`.
+- **The standard drag tables come from a secondary source** (2026-11-29). `G1`, `G2`, `G5`, `G7`, `GI`, `GS` and
+  `RA4` are the US Army Ballistic Research Laboratory's standard projectiles as E. D. Lowry published them
+  (Winchester-Western, 1965), which is not to be found; they are taken as the ballistics-engine crate's data files
+  (0.32.0, public domain) carry them. Two spot checks hold: Litz quotes G1 0.51 and G7 0.24 at Mach 3 (the tables
+  give 0.513 and 0.242), and Courtney et al.'s Doppler-radar G1 and G7 coefficients of nine supersonic tracks give
+  one drag within twice their fits' errors (arXiv 1608.06500). Nearer Mach 1 the tracks' mean speeds cannot check
+  them (the two laws' ratio changes along a track). G6 and G8, which some calculators offer, are not shipped (no
+  source found): pass them to `dragLaw`. A coefficient is one number over the whole flight: banded coefficients
+  (a different BC by speed, as some makers publish) are not read; make a table with `dragLaw` instead.
+- **No measured spin damping default.** `Spin.spinDamping` has no default (the spin is held): no measured C_lp of a
+  bullet was found in an open report (McCoy's BRL-MR-3733 has none). Pass a range's C_lp to `machTable`.
+- **The air is set by height and sea-level temperature only.** A calculator's station pressure and humidity are not
+  inputs (dry standard air at the given sea-level temperature); a range card (drop and drift at set ranges) is a loop
+  over `fly` or `stepFlight`, not built in.
 - **Drag does not depend on the Reynolds number**, only on the Mach number.
 - **Gravity is one vector.** It does not weaken with height or curve with the Earth, so a flight of tens of
   kilometres is a flat-Earth one. The Coriolis term is the only effect of the Earth's turning.
@@ -13317,7 +13330,7 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   gravity is taken to be the kernel's. The mouth of a bound's furrow is the ball's chord at the depth it dug.
 - **Not built yet:** craters (above), splinters, the Rust kernel for batches, the firing solution, spin drift, the
   debug view and the example page.
-- **Size:** the entry is 14,240 B gzip (13,648 B before the dispersion; 12,526 B before the firing solution; 11,441 B before the spin drift; 11,008 B before the roll and the bounded steps; 9,259 B before the ground, the record and the turn; 7,243 B before strikes; 4,483 B before the solver). Core and Stage gain zero bytes.
+- **Size:** the entry is 17,176 B gzip (14,240 B before the standard drag tables, seven tables an app that imports one of drops the rest of; 13,648 B before the dispersion; 12,526 B before the firing solution; 11,441 B before the spin drift; 11,008 B before the roll and the bounded steps; 9,259 B before the ground, the record and the turn; 7,243 B before strikes; 4,483 B before the solver). Core and Stage gain zero bytes.
 
 Light through leaves (2026-11-29). `ScatterOptions.leafTransmission` adds a Lambertian transmission lobe,
 albedo x T x 0.96 x (1 - metalness) x max(-f.l, 0) / pi, to core's direct light where the sun is behind the face seen,

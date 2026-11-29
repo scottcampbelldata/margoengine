@@ -46,6 +46,12 @@ export interface Shot {
   readonly drag?: DragLaw;
   /** Form factor: its drag coefficient over the law's, 0.1 to 10 (default 1). */
   readonly formFactor?: number;
+  /**
+   * Ballistic coefficient against its drag law, lb/in^2 as published (a metric one in kg/m^2 is 703.07 times it), 0.01
+   * to 3, in place of `formFactor`: the form factor is then the mass in pounds over the coefficient times the diameter
+   * in inches squared.
+   */
+  readonly ballisticCoefficient?: number;
   /** A rifled shot's spin and its aerodynamic slopes, for the modified point mass and its spin drift (default none). */
   readonly spin?: Spin;
   /**
@@ -139,11 +145,24 @@ const finite3 = (v: ArrayLike<number> | undefined, n = 3): boolean =>
 /** Checks a shot and its air and returns the model its flight integrates. */
 export function flightModel(shot: Shot, air: Air = {}): FlightModel {
   const { mass, diameter } = shot;
-  const form = shot.formFactor ?? 1;
+  const bc = shot.ballisticCoefficient;
+  if (bc !== undefined && shot.formFactor !== undefined)
+    throw ballisticsError(
+      'A shot has both a formFactor and a ballisticCoefficient; pass one, they say the same thing.',
+    );
+  if (bc !== undefined && !(bc >= 0.01 && bc <= 3))
+    throw ballisticsError(`A shot's ballisticCoefficient is ${bc}; pass lb/in^2 from 0.01 to 3.`);
+  // Pounds over inches squared: 1 lb is 0.45359237 kg, 1 in. is 0.0254 m.
+  const form = bc === undefined ? (shot.formFactor ?? 1) : mass / 0.45359237 / (bc * (diameter / 0.0254) ** 2);
   if (!(Number.isFinite(mass) && mass > 0)) throw ballisticsError(`A shot's mass is ${mass}; pass kilograms above 0.`);
   if (!(Number.isFinite(diameter) && diameter > 0))
     throw ballisticsError(`A shot's diameter is ${diameter}; pass metres above 0.`);
-  if (!(form >= 0.1 && form <= 10)) throw ballisticsError(`A shot's formFactor is ${form}; pass 0.1 to 10.`);
+  if (!(form >= 0.1 && form <= 10))
+    throw ballisticsError(
+      bc === undefined
+        ? `A shot's formFactor is ${form}; pass 0.1 to 10.`
+        : `A shot's ballisticCoefficient ${bc} gives a form factor of ${form} for its mass and diameter; check all three against the published figures (0.1 to 10).`,
+    );
   if (!(mass / (form * diameter * diameter) >= 1))
     throw ballisticsError(
       `A shot of ${mass} kg and ${diameter} m has under 1 kg per square metre of form factor times diameter squared, lighter than anything that flies as a projectile; pass a heavier or smaller shot.`,
