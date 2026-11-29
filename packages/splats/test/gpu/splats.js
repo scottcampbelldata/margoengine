@@ -26,6 +26,10 @@ import { engineRuntime } from '../../../core/dist/extension.js';
 const errors = [];
 addEventListener('error', (e) => errors.push(e.message));
 addEventListener('unhandledrejection', (e) => errors.push(String(e.reason)));
+// Engines this page made: check.mjs opens a fresh browser on Firefox before Firefox runs out of device memory
+// (KB-FF-DEVICES1).
+let made = 0;
+const createEngine = (...args) => (made++, Engine.create(...args));
 let engine,
   canvas,
   extras = [];
@@ -113,6 +117,9 @@ function later({ z = 0, x, size = 1.6, order = 5, color = [0, 0, 1, 1], at = [0,
 }
 window.check = {
   errors,
+  get made() {
+    return made;
+  },
   // {samples, splatZ, opacity, depth, threshold, before: z, after: z, orthographic, capture, afterX, disposeDepth}
   async build(o) {
     engine?.dispose();
@@ -142,7 +149,7 @@ window.check = {
         covariances: new Float32Array([0.25, 0, 0, 0.25, 0, 0.01]),
         colors: new Float32Array([1, 0, 0, o.opacity ?? 0.95]),
       };
-    engine = await Engine.create(canvas, { backend: 'webgpu', preserveDrawingBuffer: true, camera });
+    engine = await createEngine(canvas, { backend: 'webgpu', preserveDrawingBuffer: true, camera });
     engine.gpu.addEventListener('uncapturederror', (e) => errors.push(e.error.message));
     if (o.orthographic) CameraProjection.attach(engine).mode = 'orthographic';
     if (o.before !== undefined) {
@@ -283,7 +290,7 @@ window.check.lod = async (o) => {
     if (o.plain) source = undefined;
     var plain = data;
   }
-  engine = await Engine.create(canvas, { backend: 'webgpu', preserveDrawingBuffer: true, camera });
+  engine = await createEngine(canvas, { backend: 'webgpu', preserveDrawingBuffer: true, camera });
   engine.gpu.addEventListener('uncapturederror', (e) => errors.push(e.error.message));
   if (!source) {
     await Splats.attach(engine, plain).ready;
@@ -325,7 +332,7 @@ window.check.lod = async (o) => {
     canvas.remove();
     canvas = document.body.appendChild(document.createElement('canvas'));
     canvas.style.cssText = 'width:256px;height:256px;display:block';
-    engine = await Engine.create(canvas, { backend: 'webgpu', preserveDrawingBuffer: true, camera });
+    engine = await createEngine(canvas, { backend: 'webgpu', preserveDrawingBuffer: true, camera });
     engine.gpu.addEventListener('uncapturederror', (e) => errors.push(e.error.message));
     await Splats.attach(engine, data).ready;
     await waitForPipelines(draw);
@@ -347,7 +354,7 @@ window.check.sogV3 = async () => {
   globalThis.margoLow = 1;
   canvas = document.body.appendChild(document.createElement('canvas'));
   canvas.style.cssText = 'width:128px;height:128px';
-  engine = await Engine.create(canvas, {
+  engine = await createEngine(canvas, {
     backend: 'webgpu',
     preserveDrawingBuffer: true,
     camera: { position: [0, 0, 3], target: [0, 0, 0] },
@@ -399,7 +406,7 @@ window.check.modify = async (real = false) => {
     const at = sum.map((v) => v / n);
     camera = { position: [at[0] - 2.5, at[1], at[2]], target: at, near: 0.05, far: 100 };
   }
-  engine = await Engine.create(canvas, { backend: 'webgpu', preserveDrawingBuffer: true, camera });
+  engine = await createEngine(canvas, { backend: 'webgpu', preserveDrawingBuffer: true, camera });
   engine.gpu.addEventListener('uncapturederror', (e) => errors.push(e.error.message));
   const cloud = Splats.attach(engine, data);
   await cloud.ready;
@@ -496,7 +503,7 @@ window.check.set = async (o) => {
       colors: a.colors.map((v, i) => (i % 4 === 3 ? v : i % 4 === 1 ? Math.min(1, v * 1.5 + 0.2) : v * 0.3)),
     },
     b = transformSplats(tint, move);
-  engine = await Engine.create(canvas, {
+  engine = await createEngine(canvas, {
     backend: 'webgpu',
     preserveDrawingBuffer: true,
     camera: { position: [at[0] - 2.5, at[1], at[2]], target: at, near: 0.05, far: 100 },
@@ -552,7 +559,7 @@ window.check.relight = async (o) => {
       covariances[i * 6 + k] = (r === c ? 0.01 : 0) - (0.01 - 1e-6) * nv[r] * nv[c];
     colors.set([0.2 + 0.1 * (i % 3), 0.5, 0.8 - 0.05 * i, 0.9], i * 4);
   });
-  engine = await Engine.create(canvas, {
+  engine = await createEngine(canvas, {
     backend: 'webgpu',
     camera: { position: [0, 0, 3], target: [0, 0, 0], near: 0.05, far: 100 },
   });
@@ -635,7 +642,7 @@ window.check.splatShadow = async (o) => {
       data.colors.set([0.9, 0.2, 0.2, 1], i * 4);
     });
   }
-  engine = await Engine.create(canvas, {
+  engine = await createEngine(canvas, {
     backend: 'webgpu',
     preserveDrawingBuffer: true,
     camera: { position: [0, 4, 0.001], target: [0, 0, 0], near: 0.05, far: 100 },
@@ -691,7 +698,7 @@ window.check.brush = async (o) => {
     }
     if (sh) data.sphericalHarmonics = sh;
   }
-  engine = await Engine.create(canvas, { backend: 'webgpu', preserveDrawingBuffer: true, camera });
+  engine = await createEngine(canvas, { backend: 'webgpu', preserveDrawingBuffer: true, camera });
   engine.gpu.addEventListener('uncapturederror', (e) => errors.push(e.error.message));
   let matrix;
   engine.use({
@@ -770,7 +777,7 @@ window.check.splatPick = async (o) => {
     data.covariances.set([0.0009, 0, 0, 0.0009, 0, 0.0009], i * 6);
     data.colors.set(i === 64 ? [0, 0, 1, 0.95] : [1, 0, 0, 0.95], i * 4);
   }
-  engine = await Engine.create(canvas, {
+  engine = await createEngine(canvas, {
     backend: 'webgpu',
     preserveDrawingBuffer: true,
     camera: { position: [0, 0, 4], target: [0, 0, 0], near: 0.05, far: 100 },
@@ -840,7 +847,7 @@ window.check.animate = async (o) => {
       colors: new Float32Array([c, 0, 0, 0.9, c, 0, 0, 0.9, c, 0, 0, 0.5]),
     }),
     rest = frame(0, 0.004, 1);
-  engine = await Engine.create(canvas, { backend: 'webgpu', camera: { position: [0, 0, 3], target: [0, 0, 0] } });
+  engine = await createEngine(canvas, { backend: 'webgpu', camera: { position: [0, 0, 3], target: [0, 0, 0] } });
   engine.gpu.addEventListener('uncapturederror', (e) => errors.push(e.error.message));
   const cloud = Splats.attach(engine, rest);
   if (o.sequence) {
@@ -883,7 +890,7 @@ window.check.sequenceFiles = async ({ urls, fps = 30, times, stills }) => {
     extras = [];
     canvas = document.body.appendChild(document.createElement('canvas'));
     canvas.style.cssText = 'width:256px;height:256px;display:block';
-    engine = await Engine.create(canvas, { backend: 'webgpu', camera });
+    engine = await createEngine(canvas, { backend: 'webgpu', camera });
     engine.gpu.addEventListener('uncapturederror', (e) => errors.push(e.error.message));
     return Splats.attach(engine, data);
   };
@@ -930,7 +937,7 @@ window.check.antialias = async () => {
   canvas?.remove();
   canvas = document.body.appendChild(document.createElement('canvas'));
   canvas.style.cssText = 'width:128px;height:128px;display:block';
-  engine = await Engine.create(canvas, {
+  engine = await createEngine(canvas, {
     backend: 'webgpu',
     camera: { position: [0, 0, 3], target: [0, 0, 0], far: 100 },
   });
@@ -965,7 +972,7 @@ window.check.beside = async () => {
   canvas?.remove();
   canvas = document.body.appendChild(document.createElement('canvas'));
   canvas.style.cssText = 'width:128px;height:128px;display:block';
-  engine = await Engine.create(canvas, {
+  engine = await createEngine(canvas, {
     backend: 'webgpu',
     preserveDrawingBuffer: true,
     camera: { position: [0, 0, 3], target: [0, 0, 0], near: 0.05, far: 100 },
@@ -985,7 +992,7 @@ window.check.progressive = async () => {
   canvas?.remove();
   canvas = document.body.appendChild(document.createElement('canvas'));
   canvas.style.cssText = 'width:128px;height:128px;display:block';
-  engine = await Engine.create(canvas, {
+  engine = await createEngine(canvas, {
     backend: 'webgpu',
     preserveDrawingBuffer: true,
     camera: { position: [0, 0, 3], target: [0, 0, 0] },

@@ -18,11 +18,19 @@ import { checkStreamedSog } from './lod-sog-check.mjs';
 import { checkModifiers } from './modify-check.mjs';
 import { FRAMES, plyFrame } from '../fixtures/ply-frames.js';
 
-const context = await openBrowser({ startPath: '/packages/splats/test/gpu/splats.html', port: 'free' }),
-  { page } = context;
-const report = {};
-try {
-  const pageErrors = [];
+// Firefox 161 frees a destroyed GPUDevice's memory only when its page objects are collected, not at destroy(): a page
+// that makes about 64 engines in a row fails with "OperationError: Not enough memory left" (KB-FF-DEVICES1; raw
+// WebGPU fails at 86 to 97 devices, and neither a reload nor waiting frees them). Every window.check call builds its
+// own engine, so on Firefox the check opens a fresh browser once the page has made FRESH engines, between two calls,
+// keeping the page's errors. Chromium runs it in one page, as before.
+const FRESH = 32;
+const report = {},
+  pageErrors = [],
+  pastErrors = [];
+let context, page;
+const open = async () => {
+  context = await openBrowser({ startPath: '/packages/splats/test/gpu/splats.html', port: 'free' });
+  page = context.page;
   page.on('pageerror', (e) => pageErrors.push(e.message));
   page.on('console', (m) => {
     if (m.type() === 'error') pageErrors.push(m.text());
@@ -32,8 +40,22 @@ try {
     .catch((error) => {
       throw new Error(`the page did not start: ${pageErrors.join('; ') || error.message}`);
     });
+};
+const fresh = async () => {
+  if (context.hardware.browserName !== 'firefox' || (await page.evaluate(() => window.check.made)) < FRESH) return;
+  pastErrors.push(...(await page.evaluate(() => window.check.errors)));
+  await context.close();
+  await open();
+};
+// A page call that builds an engine: a fresh browser first where Firefox needs one.
+const evaluate = async (fn, arg) => {
+  await fresh();
+  return page.evaluate(fn, arg);
+};
+await open();
+try {
   const image = async (o) => {
-    await page.evaluate((options) => window.check.build(options), o);
+    await evaluate((options) => window.check.build(options), o);
     const url = await page.evaluate(() => window.check.pixels());
     return decodePNG(Buffer.from(url.split(',')[1], 'base64'));
   };
@@ -128,7 +150,7 @@ try {
   // ./lod, real capture: a hierarchy of 1,024-splat nodes. Fully refined (maxError 0) it draws every leaf, the whole
   // capture, as the plain cloud does; far away it draws the root alone.
   {
-    const lod = (o) => page.evaluate((options) => window.check.lod(options), o),
+    const lod = (o) => evaluate((options) => window.check.lod(options), o),
       decode = async (url) => decodePNG(Buffer.from(url.split(',')[1], 'base64'));
     const plain = await decode((await lod({ plain: true })).url),
       full = await lod({ maxError: 0, reference: true }),
@@ -166,7 +188,7 @@ try {
   // ./lod, stand-in hierarchy of 16,777,216 leaf splats (5.6 times the 3,000,000 cap of one cloud): a 2,097,152 budget
   // streams a cut that never exceeds it, refines near the camera and swaps as the camera moves.
   {
-    const big = await page.evaluate(() => window.check.lod({ virtual: true, budget: 2097152, move: [56, 3, 56] }));
+    const big = await evaluate(() => window.check.lod({ virtual: true, budget: 2097152, move: [56, 3, 56] }));
     report['lod stand-in'] = { ...big, url: undefined, moved: { ...big.moved, url: undefined } };
     assert.equal(big.total, 16777216);
     assert.deepEqual(big.errors, []);
@@ -181,7 +203,7 @@ try {
   // one, so it draws what the merged cloud (the same splats in the same order) draws, pixel for pixel.
   for (const samples of [1, 4]) {
     const run = async (o) => {
-      const r = await page.evaluate((options) => window.check.set(options), { samples, ...o });
+      const r = await evaluate((options) => window.check.set(options), { samples, ...o });
       return { ...r, image: await decodePNG(Buffer.from(r.url.split(',')[1], 'base64')) };
     };
     const compare = (x, y) => {
@@ -235,8 +257,8 @@ try {
       [0, 0, 0],
     ];
     const o = { normals, direction: [0.3, 0.5, 0.8, 3], radiance: [1, 0.9, 0.8, 0.2], ambient: [0.5, 0.6, 1] };
-    const r = await page.evaluate((options) => window.check.relight(options), o);
-    const off = await page.evaluate((options) => window.check.relight(options), { ...o, relight: false });
+    const r = await evaluate((options) => window.check.relight(options), o);
+    const off = await evaluate((options) => window.check.relight(options), { ...o, relight: false });
     const l = o.direction.slice(0, 3),
       ll = Math.hypot(...l);
     let worst = 0;
@@ -265,7 +287,7 @@ try {
     const shot = async (cast) =>
       decodePNG(
         Buffer.from(
-          (await page.evaluate((o) => window.check.splatShadow(o), { cast, capture })).url.split(',')[1],
+          (await evaluate((o) => window.check.splatShadow(o), { cast, capture })).url.split(',')[1],
           'base64',
         ),
       );
@@ -331,7 +353,7 @@ try {
         ['paint', { half: 'right' }, [0, 1, 0], 1],
         ['commit'],
       ];
-    const r = await page.evaluate((o) => window.check.brush(o), { steps, points: [grid(1), grid(7), grid(0)] }),
+    const r = await evaluate((o) => window.check.brush(o), { steps, points: [grid(1), grid(7), grid(0)] }),
       [nearest, strict, background, corner, , behind, , , , selected, , , committed] = r.out;
     report['edit picks'] = { nearest, strict, background, corner, behind, frame: r.frame };
     assert.equal(nearest, 64, 'the pick takes the nearest splat at the pixel, not the lowest index');
@@ -372,7 +394,7 @@ try {
   }
   // ./edit, SH cloud: paint sets the DC term to the blended colour and fades the higher bands by the strength.
   {
-    const r = await page.evaluate((o) => window.check.brush(o), {
+    const r = await evaluate((o) => window.check.brush(o), {
         sh: true,
         steps: [['paint', 'all', [0, 0, 1], 0.5], ['commit']],
       }),
@@ -395,7 +417,7 @@ try {
   // ./edit stroke history: edits between beginStroke and endStroke are one stroke, undo takes strokes back in order
   // (colours, opacities and SH as before), and reset restores the cloud from before the first edit.
   for (const sh of [false, true]) {
-    const r = await page.evaluate((o) => window.check.brush(o), {
+    const r = await evaluate((o) => window.check.brush(o), {
         sh,
         steps: [
           ['commit'],
@@ -435,7 +457,7 @@ try {
   }
   // ./edit, real capture: a pick at the centre finds a splat; a brush there erases what it selects, and only that.
   {
-    const r = await page.evaluate((o) => window.check.brush(o), {
+    const r = await evaluate((o) => window.check.brush(o), {
         capture: true,
         steps: [['pickCentre'], ['selectCentre', 12], ['selection'], ['erase', 'selection'], ['commit']],
       }),
@@ -458,7 +480,7 @@ try {
   // square of the distance (23/3)^2, so the filter follows the projected size; a splat about 4 px across (s near 14)
   // keeps 0.95 of its opacity or more.
   {
-    const r = await page.evaluate(() => window.check.antialias()),
+    const r = await evaluate(() => window.check.antialias()),
       ratio = r.on.map((v, i) => v / r.off[i]),
       s = ratio.map((t) => (0.3 * t) / (1 - t));
     report.antialias = { off: r.off, on: r.on, variances: s };
@@ -472,9 +494,7 @@ try {
   // A splat beside the camera (x / depth 30, far outside the view) draws nothing (KB2604f: without the clamped
   // linearisation point its ellipse covered the frame and the Truck capture rendered as a grey blur).
   {
-    const img = await decodePNG(
-      Buffer.from((await page.evaluate(() => window.check.beside())).split(',')[1], 'base64'),
-    );
+    const img = await decodePNG(Buffer.from((await evaluate(() => window.check.beside())).split(',')[1], 'base64'));
     let lit = 0;
     for (let i = 0; i < img.data.length; i += 4) if (img.data[i] > 2) lit++;
     report.beside = { lit };
@@ -483,13 +503,13 @@ try {
   // ./animate: a two-frame sequence at 30% of the way mixes centres, covariances and colours; a skin with joint 0
   // moving 1 along x and joint 1 turning 90 degrees about z poses each splat by its blended matrix, A S A^T.
   {
-    const r = await page.evaluate((o) => window.check.animate(o), { sequence: 0.3 }),
+    const r = await evaluate((o) => window.check.animate(o), { sequence: 0.3 }),
       close = (a, b, what) =>
         a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) < 1e-5, `${what} ${i}: ${v} against ${b[i]}`));
     close(r.positions, [-0.38, 0, 0, 0.12, 0.2, 0, 0.62, 0, 0], 'sequence centre');
     close(r.covariances.slice(0, 6), [0.0031, 0, 0, 0.001, 0, 0.001], 'sequence covariance');
     close(r.colors.slice(0, 4), [0.76, 0, 0, 0.9], 'sequence colour');
-    const s = await page.evaluate((o) => window.check.animate(o), {});
+    const s = await evaluate((o) => window.check.animate(o), {});
     // Splat 1 at (0, 0.2) turns to (-0.2, 0); its long x axis (0.004) becomes y. Splat 2 takes the half-half blend:
     // centre (0.5, 0) to (0.75, 0.25), linear part [[0.5, -0.5], [0.5, 0.5]].
     close(s.positions, [0.5, 0, 0, -0.2, 0, 0, 0.75, 0.25, 0], 'skin centre');
@@ -502,13 +522,14 @@ try {
   // ./animate with files: three PLY frames of Margo's own, in a per-frame capture's layout, play as the mix of the two
   // frames around each time, and each frame draws as a plain cloud of it.
   {
+    await fresh();
     await page.route('**/ply-frames/*', (route) =>
       route.fulfill({
         contentType: 'application/octet-stream',
         body: Buffer.from(plyFrame(Number(route.request().url().split('/').pop()))),
       }),
     );
-    const r = await page.evaluate((o) => window.check.sequenceFiles(o), {
+    const r = await evaluate((o) => window.check.sequenceFiles(o), {
       urls: Array.from({ length: FRAMES }, (_, f) => `/ply-frames/${f}`),
       times: [0, 0.25, 1, 1.5, 2.75],
       stills: [0, 2],
@@ -532,7 +553,7 @@ try {
         const pixels = Uint8Array.from({ length: width * height * 4 }, (_, i) => Math.min(255, Math.floor(fill(i))));
         return { width, height, pixels: [...pixels], file: [...encodeWebpLossless(pixels, width, height)] };
       });
-    const wrong = await page.evaluate(async (list) => {
+    const wrong = await evaluate(async (list) => {
       const device = await (await navigator.gpu.requestAdapter()).requestDevice(),
         out = [];
       for (const { width, height, pixels, file } of list) {
@@ -564,6 +585,7 @@ try {
           for (let x = 0; x < width * 4; x++) if (got[y * row + x] !== pixels[y * width * 4 + x]) bad++;
         out.push([bitmap.width, bitmap.height, bad]);
       }
+      device.destroy();
       return out;
     }, images);
     report['data webp'] = wrong;
@@ -584,9 +606,9 @@ try {
     ];
     for (const orthographic of [false, true]) {
       const tag = orthographic ? 'orthographic' : 'perspective',
-        r = await page.evaluate((o) => window.check.splatPick(o), { points, orthographic }),
-        strict = await page.evaluate((o) => window.check.splatPick(o), { points, orthographic, threshold: 0.99 }),
-        erased = await page.evaluate((o) => window.check.splatPick(o), { points, orthographic, erase: true });
+        r = await evaluate((o) => window.check.splatPick(o), { points, orthographic }),
+        strict = await evaluate((o) => window.check.splatPick(o), { points, orthographic, threshold: 0.99 }),
+        erased = await evaluate((o) => window.check.splatPick(o), { points, orthographic, erase: true });
       report[`pick ${tag}`] = { ...r, strict: strict.one, erased: erased.one };
       assert.deepEqual(r.one, [64, 'mesh', 0, -1], `${tag}: picking.pick takes the nearest of splats and meshes`);
       assert.deepEqual(
@@ -608,7 +630,7 @@ try {
       );
     }
   }
-  const streamed = await page.evaluate(() => window.check.progressive());
+  const streamed = await evaluate(() => window.check.progressive());
   const earlyImage = await decodePNG(Buffer.from(streamed.early.split(',')[1], 'base64'));
   assert.equal(streamed.count, 8385);
   assert.equal(streamed.visible, 8385);
@@ -618,9 +640,11 @@ try {
     'partial capture draws before the remaining network bytes',
   );
   report.progressive = { count: streamed.count, visible: streamed.visible };
+  await fresh();
   await checkStreamedSog(page);
+  await fresh();
   await checkModifiers(page);
-  const errors = await page.evaluate(() => window.check.errors);
+  const errors = pastErrors.concat(await page.evaluate(() => window.check.errors));
   console.log(JSON.stringify(report));
   assert.deepEqual(errors.concat(pageErrors), [], 'no GPU or shader errors');
   console.log('splats GPU check passed');

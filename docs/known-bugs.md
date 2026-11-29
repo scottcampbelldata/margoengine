@@ -660,6 +660,22 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   only on the BiDi Firefox route). The editor-pass check passed in Firefox with the swap on lane D's build; the other
   fill-using suites are rerun with the KB5076 chunk follow-up.
 
+### Fixed 2026-11-29: the splats GPU check ran Firefox out of device memory after 64 engines (KB-FF-DEVICES1, splats; found by KB5076)
+
+- **Repro:** native Firefox 161.0, `splats/test:gpu`: "OperationError: Not enough memory left" at the first capture
+  build, the 65th engine the page made.
+- **Cause:** Firefox 161 frees a destroyed GPUDevice's memory only when its page objects are collected, not at
+  `destroy()`. Measured in one page: raw WebGPU (adapter, device, destroy, await lost) fails at 86 to 97 devices,
+  Margo engines at 64 (with or without splats); neither a reload nor 60 s of waiting frees them, heap churn frees a
+  few. Margo holds nothing: in Chromium, after 10 disposed engines and a forced GC, no GPUDevice is left alive (1
+  when the probe keeps one). The check made a fresh engine for each of its shots in one page.
+- **Fix:** the page counts the engines it makes and, on Firefox, the check opens a fresh browser between two calls
+  once the page has made 32 (packages/splats/test/gpu/check.mjs, splats.js), keeping the page's errors; every call
+  builds its own engine, so nothing else carries over. The WebP data step destroys its own device. Chromium runs
+  the check in one page as before. The browser limit is in docs/limits.md.
+- **Regression:** packages/splats/test/gpu/check.mjs passes on native Firefox 161.0 (fails before the fix) and on
+  Chromium.
+
 ### Fixed 2026-11-29: ColorOutput threw on a browser without an rgba16float canvas instead of keeping SDR (KB-FF-HDRCANVAS1, environment; found by KB5076)
 
 - **Repro:** native Firefox 161.0, `tonemap/test:gpu:enhance`: `ColorOutput.attach(engine, { force: true })` threw
