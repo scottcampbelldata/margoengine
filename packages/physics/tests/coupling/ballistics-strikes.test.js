@@ -14,6 +14,8 @@ import {
   STRIKE_LAYOUT,
   STRIKE_WORDS,
   WATER,
+  airDrag,
+  flightModel,
   holeRadius,
   passage,
   penetration,
@@ -42,6 +44,18 @@ const code = (fn) => {
   return 'none';
 };
 const record = (solver, n) => solver.strikeRecords().slice((n - 1) * STRIKE_WORDS, n * STRIKE_WORDS);
+// The air's drag the solver hands the glance law for a ground strike's row: the flight's drag rate where it struck over
+// its speed through the air (next to none at 80 km).
+const THIN_AIR = flightModel(BALL, { altitude: 80000 });
+const airAt = (row) => {
+  const out = new Float64Array(6),
+    rate = airDrag(
+      THIN_AIR,
+      [row[3], row[4], row[5], row[9] * row[12], row[10] * row[12], row[11] * row[12], row[19]],
+      out,
+    );
+  return rate / Math.hypot(out[0], out[1], out[2]);
+};
 
 /** A ground at height 0 of `surface`, next to no air, and one shot coming down at `angle` below level at `speed`. */
 function groundWorld({
@@ -78,13 +92,13 @@ test('a shot bounds off the sea as the glance law says, flies on, bounds again a
   // The same strike by the law itself, from the speed and the direction the record gives.
   const struck = first[12],
     angle = Math.asin(-first[10]),
-    law = ricochet(SEA_WATER, BALL, struck, angle);
+    law = ricochet(SEA_WATER, BALL, struck, angle, 9.80665, airAt(first));
   assert.ok(Math.abs(struck - 300) < 0.1 && Math.abs(angle - 4 * DEG) < 1e-3, `struck at ${struck} m/s, ${angle} rad`);
   assert.equal(law.kind, 'ricochet');
   assert.ok(Math.abs(first[13] - law.speed) < 1e-9 * law.speed, 'the speed the law leaves it');
   assert.ok(Math.abs(Math.atan2(first[22], first[21]) - law.angle) < 1e-12, 'at the angle the law gives');
   assert.ok(Math.abs(first[6] - first[3] - law.travel) < 1e-9, 'it left where its bound ended');
-  assert.equal(first[16], law.depth);
+  assert.ok(Math.abs(first[16] - law.depth) < 1e-9 * law.depth, `a furrow ${first[16]} m deep`);
   assert.ok(Math.abs(first[17] - 0.5 * BALL.mass * (struck ** 2 - law.speed ** 2)) < 1e-9 * first[17], 'energy lost');
   assert.equal(first[20], 0, 'water keeps no hole');
   assert.ok(first[14] > 0 && first[14] <= BALL.diameter, `a furrow ${first[14]} m wide`);
@@ -102,6 +116,8 @@ test('a shot bounds off the sea as the glance law says, flies on, bounds again a
     assert.equal(row[2], k < n ? 4 : 5, `strike ${k} is kind ${row[2]}`);
     last = row[13];
   }
+  // It goes under still moving: a bound too low to lift it its radius no longer stops it dead at the surface.
+  assert.ok(last > 0, `under at ${last} m/s`);
   const end = solver.shotRows().slice(0, SHOT_WORDS);
   assert.equal(end[9], 2, 'ended');
   assert.ok(end[3] <= 0, 'at or under the surface');
@@ -114,11 +130,12 @@ test('a steep shot buries in earth at the depth the glance law gives, and its cr
   assert.equal(solver.strikesRecorded, 1);
   const row = record(solver, 1),
     shot = solver.shotRows().slice(0, SHOT_WORDS),
-    law = ricochet(SETTLED_EARTH, BALL, row[12], Math.asin(-row[10]));
+    law = ricochet(SETTLED_EARTH, BALL, row[12], Math.asin(-row[10]), 9.80665, airAt(row));
   assert.equal(law.kind, 'buried');
   assert.deepEqual([row[2], row[13], row[21], row[22], row[23]], [5, 0, 0, 0, 0], 'it stayed');
   assert.equal(shot[9], 2);
-  assert.ok(Math.abs(shot[3] + (law.depth - R)) < 1e-12, `its centre lies ${-shot[3]} m down`);
+  // The row's direction and speed give the strike's velocity to rounding, so the law is called with the air to rounding.
+  assert.ok(Math.abs(shot[3] + (law.depth - R)) < 1e-9 * law.depth, `its centre lies ${-shot[3]} m down`);
   assert.ok(law.depth > 0.8 && law.depth < 1.3, `about a metre into settled earth: ${law.depth}`);
   assert.ok(Math.abs(row[17] - 0.5 * BALL.mass * row[12] ** 2) < 1e-9 * row[17], 'all its energy');
   assert.ok(Math.abs(row[20] - row[17] / SETTLED_EARTH.strength) < 1e-12, "Didion's volume");

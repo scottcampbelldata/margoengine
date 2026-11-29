@@ -219,7 +219,7 @@ export function penetration(target: Medium, shot: Shot, speed: number): Penetrat
 
 export function residualSpeed(target: Medium, shot: Shot, speed: number, thickness: number): number;
 
-export function ricochet(surface: Medium, shot: Shot, speed: number, angle: number, gravity?: number): Ricochet;
+export function ricochet(surface: Medium, shot: Shot, speed: number, angle: number, gravity?: number, air?: number): Ricochet;
 
 export function ricochetAngle(surface: Medium, shot: Shot, speed: number, gravity?: number): number;
 

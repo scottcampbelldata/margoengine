@@ -22138,6 +22138,15 @@ samples, and the drag step for a kernel body, v / (1 + c dt), which is the close
   the abstract. `ricochet.ts` integrates that pressure itself (midpoint rule over the wetted cap, midpoint steps);
   its critical angle comes out 3 to 5% over the rule. Ground uses the same integral with Didion's constants, an
   element pressure of a + 2 b u^2, which is Margo's own step: it returns Didion's resistance on a buried ball.
+- The glance law's steps and its roll (BREAK-05, 2026-11-29, Margo's own): the step is bounded by a fiftieth of the
+  radius up or down, a fiftieth of the speed and a third of a radian of the vertical oscillation
+  sqrt(p 2 pi r / m) (the most the integral's force can change with depth: a sphere's zone area grows 2 pi r a unit
+  height), never by the path along the level surface; the state is the lowest point's height, so a contact far
+  shallower than the radius keeps its digits. A ball that turns down again in contact, leaves rising less than its
+  depth, or settles, rides at the shallowest depth where the integral holds its weight, found by halving. That
+  rolling resistance is the ploughing of the furrow, as M. G. Bekker's compaction resistance of a rigid wheel on
+  soil is the work of making its rut (*Theory of Land Locomotion*, University of Michigan Press, 1956; not read,
+  known through its textbook restatements); no friction or spin is added.
 - J. Roberts, *The Hand-book of Artillery*, part on ricochet, questions 1, 12 and 14: the angles at which shot
   bounds on water (4 or 5 degrees) and on ground of ordinary firmness (10), used to check.
 - Didion (as above), art. 183, "Forme du vide produit par les projectiles", eq. 5 (BREAK-05, 2026-11-29): the

@@ -599,23 +599,27 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
       rows[o + 9] = 2;
       return 0;
     }
-    const pull = Math.min(Math.max(-this.gravity[1], 0), 100),
-      r = ricochet(surface, shot, speed, atan2(-v[1]!, flat), pull),
+    // The air's drag on it while it touches: the flight's drag rate where it struck over its speed through the air.
+    const rate = airDrag(this.models[rows[o + 1]!]!, [p[0]!, p[1]!, p[2]!, v[0]!, v[1]!, v[2]!, clock + used], air),
+      through = Math.sqrt(air[0]! * air[0]! + air[1]! * air[1]! + air[2]! * air[2]!),
+      pull = Math.min(Math.max(-this.gravity[1], 0), 100),
+      r = ricochet(surface, shot, speed, atan2(-v[1]!, flat), pull, through > 0 ? Math.min(rate / through, 100) : 0),
       radius = 0.5 * shot.diameter,
       tx = flat > 0 ? v[0]! / flat : 0,
       tz = flat > 0 ? v[2]! / flat : 0,
       along = r.speed * cos(r.angle),
       up = r.speed * sin(r.angle);
     this.stepsTaken += r.steps;
-    // A bound that would not lift the ball its own radius is the end of its bounding: it rolls, which is not flown.
-    const bounds = r.kind === 'ricochet' && up * up > 2 * pull * radius,
-      out = bounds || r.kind === 'buried' ? [along * tx, up, along * tz] : [0, 0, 0],
+    // Every bound is flown on; a ball that could not leave rolled or planed along the surface to where it stopped or
+    // went under (the glance law follows it there).
+    const bounds = r.kind === 'ricochet',
+      out = [along * tx, up, along * tz],
       place = [
         p[0]! + r.travel * tx,
-        bounds ? ground + HAIR : r.kind === 'ricochet' ? ground : ground - Math.max(0, r.depth - radius),
+        bounds ? ground + HAIR : ground - Math.max(0, r.depth - radius),
         p[2]! + r.travel * tz,
       ],
-      lost = 0.5 * shot.mass * (speed * speed - (bounds || r.kind === 'buried' ? r.speed * r.speed : 0)),
+      lost = 0.5 * shot.mass * (speed * speed - r.speed * r.speed),
       dug = Math.min(r.depth, radius);
     this.note([
       rows[o]!,
@@ -630,7 +634,7 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
       v[1]! / speed,
       v[2]! / speed,
       speed,
-      bounds || r.kind === 'buried' ? r.speed : 0,
+      r.speed,
       2 * Math.sqrt(dug * (shot.diameter - dug)),
       0,
       r.depth,

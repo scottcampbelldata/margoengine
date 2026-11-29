@@ -11,7 +11,18 @@
 //   on a buried ball (the integral of u^3 over a hemisphere is half the great circle's), so ground is ricocheted
 //   off by the same integral with the medium's two constants; water is a medium of no strength and b = rho / 4.
 // The element pressure is integrated over the wetted cap by the midpoint rule and the ball is stepped through the
-// surface by the midpoint method, in steps of a fiftieth of its radius at most.
+// surface by the midpoint method. A step moves the ball a fiftieth of its radius up or down at most, changes its
+// velocity by a fiftieth at most, and is under a third of a radian of the ball's vertical oscillation on the medium
+// (sqrt(p 2 pi r / m) with p the pressure at its speed, the most the force can change with depth): the surface is
+// level and the same everywhere, so how far the ball goes along it does not limit the step, and a skim along it
+// costs as many steps as it changes the ball's motion, not as many as it travels. The state is the height of the
+// ball's lowest point above the surface, exact however shallow the contact.
+// Under gravity a ball that has risen and turns down again while still in contact, or that leaves rising less
+// than the depth it went in, or that settles where the medium holds its weight, is rolling (on ground) or planing
+// (on water): it then rides at the depth where the medium holds its weight at its speed (found by halving), slowed
+// by the medium in front and the air, a fiftieth of its speed a step, until it stops or the medium can no longer
+// hold it and it goes under. Rolling resistance on soil is this same ploughing (Bekker's compaction resistance).
+// A ball sinks without end where the medium's strength on its great circle cannot hold its weight.
 // A plank is the same integral over the part of the ball between its two faces (`thickness`): past the far face
 // nothing presses, so a ball leaving by it is turned toward that face's normal, as one entering is turned from it.
 import { atan2, cos, sin } from '@margoengine/math/pinned';
@@ -51,23 +62,28 @@ export interface Passage extends Omit<Ricochet, 'kind'> {
 // Midpoint-rule rings over the wetted cap and points round half of each ring (the other half mirrors it).
 const RINGS = 16,
   SPOKES = 16,
-  MOST_STEPS = 200000;
+  MOST_STEPS = 200000,
+  // The step limits: a share of the radius up or down, a share of the speed, and radians of oscillation.
+  DEPTH_STEP = 0.02,
+  SPEED_STEP = 0.02,
+  SWING_STEP = 0.3;
 const COS = /* @__PURE__ */ Float64Array.from({ length: SPOKES }, (_, i) => cos(((i + 0.5) * Math.PI) / SPOKES));
 const force = new Float64Array(2);
 
-// The medium's force on a ball of radius r whose centre is y above the surface and moves at (vx, vy), over its mass.
-function push(a: number, b2: number, r: number, y: number, vx: number, vy: number, perMass: number, t: number): void {
-  // Wetted: the band whose points y - r u lie below the surface and above the far face (t below it), u the cosine
-  // of the angle from the lowest point.
-  const lo = Math.max(y / r, -1),
-    hi = Math.min((y + t) / r, 1);
+// The medium's force on a ball of radius r whose lowest point is h above the surface and moves at (vx, vy), over its
+// mass. A band point's height above the lowest point is r w (w = 1 - u, u the cosine of its angle from the lowest
+// point), so the wetted band, below the surface and above the far face (t below it), is exact however shallow.
+function push(a: number, b2: number, r: number, h: number, vx: number, vy: number, perMass: number, t: number): void {
+  const wl = Math.max(-(h + t) / r, 0),
+    wh = Math.min(-h / r, 2);
   let fx = 0,
     fy = 0;
-  if (lo < hi) {
-    const du = (hi - lo) / RINGS;
+  if (wl < wh) {
+    const dw = (wh - wl) / RINGS;
     for (let i = 0; i < RINGS; i++) {
-      const u = lo + (i + 0.5) * du,
-        s = Math.sqrt(1 - u * u);
+      const w = wl + (i + 0.5) * dw,
+        u = 1 - w,
+        s = Math.sqrt(w * (2 - w));
       for (let j = 0; j < SPOKES; j++) {
         // The element's outward normal is (s cos phi, -u, s sin phi); it meets the medium only when moving into it.
         const into = vx * s * COS[j]! - vy * u;
@@ -78,7 +94,7 @@ function push(a: number, b2: number, r: number, y: number, vx: number, vy: numbe
         }
       }
     }
-    const area = ((2 * r * r * du * Math.PI) / SPOKES) * perMass;
+    const area = ((2 * r * r * dw * Math.PI) / SPOKES) * perMass;
     fx *= area;
     fy *= area;
   }
@@ -89,11 +105,21 @@ function push(a: number, b2: number, r: number, y: number, vx: number, vy: numbe
 /**
  * A ball striking a level surface at `speed` (m/s, above 0 to 1000) and `angle` below it (rad, above 0 to pi / 2):
  * whether it bounds off, and how. The surface is `WATER`, `SEA_WATER` or any `Medium` (ground, timber); `gravity`
- * is the pull into the surface, m/s^2 (default 9.80665, 0 to 100). No spin, no splash or crater lip, and the
- * surface stays level under the ball.
+ * is the pull into the surface, m/s^2 (default 9.80665, 0 to 100); `air` is the air's drag while it touches, as
+ * its deceleration over its speed squared, 1/m (default 0, up to 100; a flight's drag rate over its speed). Under
+ * gravity a ball that cannot leave rolls or planes along the surface (`travel`, `time`) until it stops in ground or
+ * goes under water. No spin, no splash or crater lip, and the surface stays level under the ball.
  */
-export function ricochet(surface: Medium, shot: Shot, speed: number, angle: number, gravity = 9.80665): Ricochet {
-  return glance(surface, shot, speed, angle, gravity, Number.POSITIVE_INFINITY) as Ricochet;
+export function ricochet(
+  surface: Medium,
+  shot: Shot,
+  speed: number,
+  angle: number,
+  gravity = 9.80665,
+  air = 0,
+): Ricochet {
+  if (!(air >= 0 && air <= 100)) throw ballisticsError(`The air's drag is ${air}; pass 1/m from 0 to 100.`);
+  return glance(surface, shot, speed, angle, gravity, Number.POSITIVE_INFINITY, air) as Ricochet;
 }
 
 /**
@@ -112,7 +138,7 @@ export function passage(
   gravity = 0,
 ): Passage {
   if (!(thickness > 0)) throw ballisticsError(`A plank's thickness is ${thickness}; pass metres above 0.`);
-  return glance(target, shot, speed, angle, gravity, thickness);
+  return glance(target, shot, speed, angle, gravity, thickness, 0);
 }
 
 function glance(
@@ -122,6 +148,7 @@ function glance(
   angle: number,
   gravity: number,
   thickness: number,
+  air: number,
 ): Passage {
   const { mass, diameter } = shot;
   if (!(mass > 0 && mass <= 1e6)) throw ballisticsError(`A shot's mass is ${mass}; pass kilograms above 0, up to 1e6.`);
@@ -135,60 +162,147 @@ function glance(
   const r = diameter / 2,
     a = surface.strength,
     b2 = 2 * surface.inertia,
-    perMass = 1 / mass;
+    perMass = 1 / mass,
+    // Below this speed it has stopped: a thousandth of its striking speed, or of the speed gravity gives it in its
+    // own radius (a slow strike settles at that scale).
+    rest = 1e-3 * Math.max(speed, Math.sqrt(gravity * r));
   let x = 0,
-    y = r,
+    h = 0,
     vx = speed * cos(angle),
     vy = -speed * sin(angle),
     t = 0,
-    low = r,
+    low = 0,
     steps = 0,
-    kind: Passage['kind'] = 'buried';
+    kind: Passage['kind'] = 'buried',
+    rolling = false,
+    rose = false,
+    // Without gravity nothing holds it to the surface: it is followed until it leaves or stops.
+    held = gravity > 0;
   for (; steps < MOST_STEPS; steps++) {
     const v = Math.sqrt(vx * vx + vy * vy);
-    // Out again and rising: a ricochet. Stopped, or wholly under a liquid and not rising (nothing lifts it then):
-    // buried. In ground it is followed until it stops.
-    if (y >= r && vy > 0) {
-      kind = 'ricochet';
-      break;
+    // Out again and rising: a ricochet, unless it rises less than the depth it went in (it rolls on).
+    if (h >= 0 && vy > 0) {
+      if (!held || vy * vy > -2 * gravity * low) {
+        kind = 'ricochet';
+        break;
+      }
+      rolling = true;
+      vy = 0;
     }
-    if (y <= -thickness - r) {
+    if (h <= -thickness - 2 * r) {
       kind = 'through';
       break;
     }
-    // Under a liquid with no far face nothing lifts it; in a plank of liquid it is followed to the far face.
-    if (v < 1e-3 * speed || (a === 0 && y <= -r && vy <= 0 && thickness === Number.POSITIVE_INFINITY)) break;
-    push(a, b2, r, y, vx, vy, perMass, thickness);
-    // A fiftieth of the radius, or less where the medium would take more than a tenth of the speed in the step
-    // (a light ball in strong ground): a resistance must never turn a ball round.
-    const f = Math.sqrt(force[0]! * force[0]! + force[1]! * force[1]!);
-    const dt = Math.min((0.02 * r) / v, f > 0 ? (0.1 * v) / f : Number.POSITIVE_INFINITY);
-    const mx = vx + 0.5 * dt * force[0]!,
-      my = vy + 0.5 * dt * (force[1]! - gravity);
-    push(a, b2, r, y + 0.5 * dt * vy, mx, my, perMass, thickness);
+    // Stopped, or wholly under a medium too weak to hold its weight and not rising: it sinks without end (a liquid
+    // holds nothing). In a plank it is followed to the far face.
+    if (
+      v < rest ||
+      (h <= -2 * r && vy <= 0 && thickness === Number.POSITIVE_INFINITY && a * Math.PI * r * r * perMass <= gravity)
+    )
+      break;
+    if (rolling) {
+      // Rolling: at the depth that holds its weight, slowed a fiftieth of its speed a step (midpoint in time).
+      const he = level(a, b2, r, vx, perMass, thickness, gravity);
+      if (Number.isNaN(he)) {
+        rolling = false;
+        held = false;
+        continue;
+      }
+      push(a, b2, r, he, vx, 0, perMass, thickness);
+      const ax = force[0]! - air * vx * vx,
+        dt = (SPEED_STEP * vx) / -ax,
+        mx = vx + 0.5 * dt * ax,
+        hm = level(a, b2, r, mx, perMass, thickness, gravity);
+      if (Number.isNaN(hm)) {
+        rolling = false;
+        held = false;
+        continue;
+      }
+      push(a, b2, r, hm, mx, 0, perMass, thickness);
+      x += dt * mx;
+      vx += dt * (force[0]! - air * mx * mx);
+      h = hm;
+      t += dt;
+      if (h < low) low = h;
+      continue;
+    }
+    push(a, b2, r, h, vx, vy, perMass, thickness);
+    const ax = force[0]! - air * v * vx,
+      ay = force[1]! - gravity - air * v * vy,
+      cuts = h > -2 * r || h + thickness < 0;
+    let dt = (SPEED_STEP * v) / Math.sqrt(ax * ax + ay * ay),
+      swing = 0;
+    if (cuts) {
+      // A face cuts the ball: the force changes with depth.
+      swing = Math.sqrt((a + b2 * v * v) * 2 * Math.PI * r * perMass);
+      dt = Math.min(
+        dt,
+        (DEPTH_STEP * r) / Math.abs(vy),
+        Math.sqrt((2 * DEPTH_STEP * r) / Math.abs(ay)),
+        SWING_STEP / swing,
+      );
+      if (vy > 0) rose = true;
+      else if (rose && held && h < 0) {
+        rolling = true;
+        vy = 0;
+        continue;
+      }
+    } else if (vy < 0) dt = Math.min(dt, (h + thickness + DEPTH_STEP * r) / -vy);
+    const mx = vx + 0.5 * dt * ax,
+      my = vy + 0.5 * dt * ay,
+      mv = Math.sqrt(mx * mx + my * my);
+    push(a, b2, r, h + 0.5 * dt * vy, mx, my, perMass, thickness);
+    const ex = force[0]! - air * mv * mx,
+      ey = force[1]! - gravity - air * mv * my;
     x += dt * mx;
-    y += dt * my;
-    vx += dt * force[0]!;
-    vy += dt * (force[1]! - gravity);
+    h += dt * my;
+    vx += dt * ex;
+    vy += dt * ey;
     t += dt;
-    if (y < low) low = y;
+    if (h < low) low = h;
+    // Settled where the medium holds its weight: its motion would not move it a thousandth of its depth.
+    if (cuts && held && h < 0 && Math.sqrt((my / swing) ** 2 + (ey / (swing * swing)) ** 2) < -1e-3 * low) {
+      rolling = true;
+      vy = 0;
+    }
   }
   if (steps === MOST_STEPS)
-    throw ballisticsError(
-      'A ricochet did not end in 200,000 steps; pass a steeper angle or a faster shot (it is skimming without end).',
-      'state',
-    );
+    throw ballisticsError(`A ricochet did not end in ${MOST_STEPS} steps; this is a bug, please report it.`, 'state');
   const v = Math.sqrt(vx * vx + vy * vy);
-  const stopped = kind === 'buried' && v < 1e-3 * speed;
+  const stopped = kind === 'buried' && v < rest;
   return {
     kind,
     speed: stopped ? 0 : v,
     angle: stopped ? 0 : atan2(vy, vx),
-    depth: r - low,
+    depth: -low,
     travel: x,
     time: t,
     steps,
   };
+}
+
+// The shallowest depth (the lowest point's height, below 0) at which the medium holds the ball's weight as it moves
+// level at vx: down in 32 even steps to the first that holds it, then halved 48 times. NaN where none does.
+function level(a: number, b2: number, r: number, vx: number, perMass: number, t: number, gravity: number): number {
+  let lo = Number.NaN,
+    hi = 0;
+  for (let k = 1; k <= 32; k++) {
+    const hk = (-2 * r * k) / 32;
+    push(a, b2, r, hk, vx, 0, perMass, t);
+    if (force[1]! >= gravity) {
+      lo = hk;
+      break;
+    }
+    hi = hk;
+  }
+  if (Number.isNaN(lo)) return lo;
+  for (let i = 0; i < 48; i++) {
+    const m = 0.5 * (lo + hi);
+    push(a, b2, r, m, vx, 0, perMass, t);
+    if (force[1]! >= gravity) lo = m;
+    else hi = m;
+  }
+  return lo;
 }
 
 /**

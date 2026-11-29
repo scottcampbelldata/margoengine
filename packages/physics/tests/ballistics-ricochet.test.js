@@ -110,6 +110,49 @@ test('across the range nothing is NaN, no bound gains energy, and the same strik
   assert.ok(slowed > 0 && slowed < 300);
 });
 
+test('a grazing ball skims, rolls or planes to its end in bounded steps, however far it goes', () => {
+  // These threw past 200,000 steps when a step was a fiftieth of the radius along the path (KB: the skim throw).
+  const light = { mass: 0.5, diameter: 0.2 };
+  const planed = ricochet(WATER, SHOT_24, 100, 0.01 * rad);
+  // On water it planes until the water can no longer hold its weight, and goes under still moving.
+  assert.equal(planed.kind, 'buried');
+  assert.ok(planed.speed > 0 && planed.speed < 100 && planed.angle < 0 && planed.travel > 10, JSON.stringify(planed));
+  for (const [m, shot] of [
+    [SETTLED_EARTH, light],
+    [OAK, SHOT_24],
+  ]) {
+    // On ground it rolls in the furrow it ploughs, and stops.
+    const rolled = ricochet(m, shot, 10, 0.01 * rad);
+    assert.ok(
+      rolled.kind === 'buried' && rolled.speed === 0 && rolled.travel > 0.1,
+      `${m.name}: ${JSON.stringify(rolled)}`,
+    );
+    assert.ok(rolled.depth > 0 && rolled.depth < shot.diameter / 2, `${m.name}: it rides in its furrow`);
+  }
+  // The air, given, shortens the plane and never lengthens it.
+  const aired = ricochet(WATER, SHOT_24, 100, 0.01 * rad, 9.80665, 1e-3);
+  assert.ok(aired.travel < planed.travel, `${aired.travel} against ${planed.travel}`);
+  // Across the corners of the range, with the strongest and weakest media allowed: finite, no gain, and a few tens
+  // of thousands of steps at most (the slowest strike on the hardest ground settles in the most).
+  const media = [WATER, OAK, { name: 'hard', strength: 1e10, inertia: 1e5 }, { name: 'soft', strength: 1, inertia: 1 }];
+  const shots = [ball(7.8, 0.001), { mass: 1e-3, diameter: 0.3 }, ball(1.9, 10), { mass: 1e6, diameter: 1 }, SHOT_24];
+  let most = 0;
+  for (const m of media)
+    for (const shot of shots)
+      for (const gravity of [0, 9.80665, 100])
+        for (const angle of [0.001, 0.1, 5, 90])
+          for (const speed of [0.001, 1, 1000]) {
+            const r = ricochet(m, shot, speed, angle * rad, gravity);
+            const fall = r.kind === 'ricochet' ? 0 : 2 * gravity * r.depth;
+            assert.ok(
+              Number.isFinite(r.travel + r.time + r.depth) && r.speed * r.speed <= speed * speed * (1 + 1e-12) + fall,
+              `${m.name} ${shot.mass} kg, g ${gravity}, ${angle} deg, ${speed} m/s: ${JSON.stringify(r)}`,
+            );
+            most = Math.max(most, r.steps);
+          }
+  assert.ok(most < 50000, `${most} steps at most`);
+});
+
 test('what it cannot use is refused with a coded error that names the fix', () => {
   const refused = (run, text) =>
     assert.throws(
@@ -122,4 +165,5 @@ test('what it cannot use is refused with a coded error that names the fix', () =
   refused(() => ricochet(WATER, SHOT_24, 100, 0), 'up to pi / 2');
   refused(() => ricochet(WATER, SHOT_24, 100, 2), 'up to pi / 2');
   refused(() => ricochet(WATER, SHOT_24, 100, 0.1, -1), '0 to 100');
+  refused(() => ricochet(WATER, SHOT_24, 100, 0.1, 9.8, -1), '1/m from 0 to 100');
 });

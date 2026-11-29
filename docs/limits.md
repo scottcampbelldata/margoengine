@@ -13116,7 +13116,14 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   Didion's resistance on a buried ball; for water Birkhoff's `rho u^2 / 2`). No spin (a spinning ball's longer or
   curving bound is not there), no splash, wave, cavity wall or crater lip, no friction, no elastic rebound (stone
   and iron plate do not throw a ball back), no ball that breaks, and the surface does not slope under the ball
-  during the bound. Speeds above 0 to 1,000 m/s, angles above 0 to 90 degrees, 200,000 steps at most.
+  during the bound. Speeds above 0 to 1,000 m/s, angles above 0 to 90 degrees. A ball that cannot leave rolls in
+  the furrow it ploughs (on ground) or planes (on water) at the depth where the medium holds its weight, slowed by
+  the ploughing in front of it and the `air` given: it stops in ground, or goes under water still moving once the
+  water can no longer hold it. Its rolling resistance is that ploughing alone, no friction, grass or spin: a
+  24-pounder at 10 m/s rolls 273 m on `SETTLED_EARTH` (a coefficient of 0.019) and 471 m on `OAK` (0.011), and
+  grazing water at 100 m/s without air it planes 1.75 km and goes under at 6.3 m/s. Nothing measured checks a roll
+  or a plane. The work is bounded: under 50,000 steps across the corners of the range (the slowest strikes on the
+  hardest ground take the most; a 4-degree bound off the sea takes 83); 200,000 would be a bug, refused as one.
 - **Ricochet off water is at the state of the art for the angle only.** The steepest angle a ball bounds at comes
   out at 18.5 to 18.8 degrees / sqrt(specific gravity) for aluminium, steel and lead (3 to 5% over Birkhoff's 18,
   his own estimate of the same integral, which Johnson and Reid's firings of 1975 bear out), the same at any size
@@ -13191,17 +13198,18 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   `ground`, a medium of strength 0 to 1e10 Pa and inertia term 1 to 1e5 kg/m^3; `strikes` 0 to 65,536 rows; more
   strikes in a step than the ring holds are refused. By method: the ground is a level plane at one height (no
   slope, terrain or waves; a TerrainBed or the sea's surface is not read), struck where the step's chord crosses
-  it at the velocity interpolated there, by the glance law (its limits above: no spin, splash or crater lip). A
-  bound whose rise would be under the ball's radius ends the shot there with all its energy lost (rolling is not
-  flown); so does a shot the step's bend brings to the ground while still rising. A shot that goes under water
+  it at the velocity interpolated there, by the glance law with the air's drag at the strike (its limits above: no
+  spin, splash or crater lip). Every bound is flown on, however low; a ball that cannot leave rolls or planes along
+  the surface inside the glance law and ends where it stopped or went under (until 2026-11-29 a bound under the
+  ball's radius ended the shot at the surface with all its energy lost). A shot the step's bend brings to the ground
+  while still rising ends there. Four strikes a step at most: a step's flight after a fourth bound is not flown. A shot that goes under water
   ends at the surface with the velocity it went under at: its path under water is not flown, and nothing is
   handed to a water solver. A buried shot ends below the ground by the depth the glance law gives. No crater is
   dug: EARTH-06's CraterSolver reads only an explosions field, so a strike's row (kinds 4 and 5) is there for it
-  to read once it takes one. A glancing ball that skims past 200,000 steps of the glance law is refused from the
-  step (state). A tracked body's row (kind 6) is written when its velocity changed by more than a hundredth of its
+  to read once it takes one. A tracked body's row (kind 6) is written when its velocity changed by more than a hundredth of its
   speed beyond gravity and the solver's own push in one step: its place is the body's centre at the step after,
   its body row and holes are not known (-1 and 0), another solver's push on it reads as a strike, and the air's
   gravity is taken to be the kernel's. The mouth of a bound's furrow is the ball's chord at the depth it dug.
 - **Not built yet:** craters (above), splinters, the Rust kernel for batches, the firing solution, spin drift, the
   debug view and the example page.
-- **Size:** the entry is 11,008 B gzip (9,259 B before the ground, the record and the turn; 7,243 B before strikes; 4,483 B before the solver). Core and Stage gain zero bytes.
+- **Size:** the entry is 11,441 B gzip (11,008 B before the roll and the bounded steps; 9,259 B before the ground, the record and the turn; 7,243 B before strikes; 4,483 B before the solver). Core and Stage gain zero bytes.
