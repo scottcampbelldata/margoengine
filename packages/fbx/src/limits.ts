@@ -9,6 +9,8 @@ export interface FBXImportLimits {
   sceneBytes: number;
   sceneWork: number;
   morphBytes: number;
+  /** Morph targets on one mesh, in-betweens counted. */
+  morphTargets: number;
   vertices: number;
   corners: number;
   geometryWork: number;
@@ -26,6 +28,7 @@ export const defaultLimits: Readonly<FBXImportLimits> = Object.freeze({
   sceneBytes: 128 * 1024 * 1024,
   sceneWork: 128_000_000,
   morphBytes: 64 * 1024 * 1024,
+  morphTargets: 256,
   vertices: 1_000_000,
   corners: 3_000_000,
   geometryWork: 40_000_000,

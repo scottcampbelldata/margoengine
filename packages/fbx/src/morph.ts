@@ -133,7 +133,7 @@ export function attachMorphs(ctx: SceneContext, mesh: MeshBinding): MorphBinding
       if (!Number.isFinite(percent))
         throw new RangeError('Invalid FBX morph weight; re-export the file, it looks damaged');
       for (const stop of stops) {
-        if (targets.length >= 256)
+        if (targets.length >= ctx.budget.limits.morphTargets)
           throw new RangeError(
             'FBX morph target budget exceeded; simplify or split the scene, the import limits are listed in the README',
           );

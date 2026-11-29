@@ -55,6 +55,7 @@ interface FBXImportLimits {
     sceneBytes: number;
     sceneWork: number;
     morphBytes: number;
+    morphTargets: number;
     vertices: number;
     corners: number;
     geometryWork: number;

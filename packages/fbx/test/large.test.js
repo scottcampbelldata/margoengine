@@ -183,3 +183,27 @@ test('gltf/pbr draws the 996,004-vertex FBX mesh as default-size parts that cove
   assert.ok(coverage.stored < corners * 1.01, `${coverage.stored} stored for ${corners}`);
   for (const p of parts) assert.equal(p.vertices.length, p.part.vertexMap.length * 20);
 });
+test('the morph target cap is a limit largeFBX raises: a 395-channel face head imports whole', async () => {
+  // Character Creator's and MetaHuman's face rigs carry 395 shape channels a mesh; a fixed 256 cap refused them even
+  // under largeFBX, which documents that it raises every cap.
+  const { exportFBX } = await import('../dist/export.js');
+  const quad = {
+    positions: new Float32Array([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0]),
+    normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]),
+    indices: new Uint32Array([0, 1, 2, 0, 2, 3]),
+  };
+  const morphs = Array.from({ length: 300 }, (_, i) => ({
+    name: `Shape_${i}`,
+    positions: new Float32Array([0, 0, i / 300, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+  }));
+  const { fbx } = await exportFBX({
+    nodes: [{ name: 'Face', geometry: { ...quad, morphs }, morphWeights: morphs.map(() => 0) }],
+  });
+  await assert.rejects(convertFBX(fbx), /morph target budget/);
+  await assert.rejects(convertFBX(fbx, { extensions: [largeFBX({ morphTargets: 299 })] }), /morph target budget/);
+  assert.equal(largeFBX().limits.morphTargets, 4096);
+  const { doc } = readGLB(await convertFBX(fbx, { extensions: [largeFBX()] }));
+  const mesh = doc.meshes.find((m) => m.primitives[0].targets);
+  assert.equal(mesh.primitives[0].targets.length, 300);
+  assert.equal(mesh.extras.targetNames[299], 'Shape_299');
+});
