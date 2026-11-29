@@ -551,6 +551,22 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   `facing` (`shared/shadow-source.js` `receiverNormal`); scatter's `lightSide` takes either form.
 - **Regression test:** `packages/shadows/test/back-face-browser.mjs` (both frames match, 0 differing pixels, on WebGPU
   and with `--compat`).
+### Fixed 2026-11-29: Locator.fill neither replaced nor committed a field on the shipped Firefox route (KB-FF-FILL1, scripts; found by KB5076)
+
+- **Repro:** native Firefox 161.0 (MARGO_BROWSER=firefox-native, Playwright's WebDriver BiDi `moz-firefox` channel),
+  `shader/test:gpu:editor-pass`: "1 !== 2" builds after `fill('1')` and Enter on the scale node's number field.
+- **Cause:** on that route `fill` sets the value by script: on a number input holding 0.5, `fill('1')` left "0.51",
+  and the field never fired `change`, on Enter or on blur. Select all, typed keys and Enter gave `input` then `change`
+  with "1" there, as `fill` does in Chromium. The node editor commits on `change`, correctly. The fill-using suites
+  (inspector, cutscene, shader editor, ui) were exposed the same way.
+- **Fix:** scripts/browser.js, on that route only, swaps Locator.prototype.fill (scripts/support/typed-fill.js): a text
+  field (an input that takes text, a textarea, an editable element) is focused, selected and typed into, or the
+  selection deleted for ''; anything else keeps Playwright's fill. Measured with a probe page: Firefox and Chromium then
+  end with the same values and `change` events (Firefox adds one `input` per key, as a person typing does).
+- **Regression:** tests/typed-fill.test.js (the swap types into text fields, keeps fill for others, happens once, and
+  only on the BiDi Firefox route). The editor-pass check passed in Firefox with the swap on lane D's build; the other
+  fill-using suites are rerun with the KB5076 chunk follow-up.
+
 ### Fixed 2026-11-29: a compute readback cut off by engine disposal rejected 'failed' in Firefox, not 'disposed' (KB-FF-READBACK1, shader; found by KB5076)
 
 - **Repro:** native Firefox 161.0, `shader/test:gpu`: "engine disposed at mapping: ... code 'failed' ... Compute

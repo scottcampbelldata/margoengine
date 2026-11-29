@@ -15,6 +15,7 @@ import { compatIgnoredLine, compatRun, compatShim } from './support/compat-shim.
 import { closeAll, reportLinger, traceShutdown } from './support/shutdown.mjs';
 import { watchStartupErrors } from './support/page-startup.js';
 import { windowsSession } from './support/windows-session.mjs';
+import { typedFill } from './support/typed-fill.js';
 
 /** The report armed by the last suite close (reportLinger); a new suite in the same process clears it. */
 let linger;
@@ -591,6 +592,9 @@ export async function openBrowser({
     else browser = await webkit.launch({ headless });
     const page = await browser.newPage({ viewport: { width: 1440, height: 1100 }, deviceScaleFactor });
     page.setDefaultTimeout(30000);
+    // On the shipped Firefox over WebDriver BiDi, fill replaces a field's text and commits it as on the other routes.
+    if (browser.browserType().name() === 'firefox' && resolveBrowser({ argv: [] }).name === 'firefox-native')
+      typedFill(page);
     // First, so every GPU wrapper below sees held promises: a document the tab has left runs no more of its GPU
     // continuations, which in WebKit wrote into the next document's window (support/stale-document.js, KB-L4-W1).
     await page.addInitScript(holdStaleDocumentGpu);
