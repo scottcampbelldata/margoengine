@@ -4113,6 +4113,39 @@ This is a complete sweep: pass 4's eight items, the whole `docs/limits.md` entry
 5. **Clamps other than the root are weak.** Any clamp other than the start's `'fixed'` "turns as a joint spring in the joint passes, which holds a light link only up to about EI / l of a few links". A rod clamped at both ends, or clamped to a body, cannot reach its stiffness. Solve such clamps in the tree's solve, as the root is, and test a clamped-clamped beam against its closed form.
 6. **The drag crisis is left out.** The drag across Re 2e5 to 5e5 is "a straight line in log Re, without the crisis's dip". Large hoses, risers and piles in strong currents sit in that range. Use a measured circular-cylinder drag curve through the crisis, with its roughness dependence (Achenbach 1971; Achenbach and Heinecke 1981), with a test against it.
 
+## Pass 21, 2026-11-29 (`main` at 77b1e836b)
+
+### EARTH-03 particle-laden gravity currents and the base surge, first check (`@margoengine/physics/gravity-current`, `GravityCurrentSolver`, commit 77b1e836b), owner Claude: REOPENED on six items
+
+This is a complete sweep at the row's first landing: the catalog row, the eight points, every validation test's bound and independence, the `docs/limits.md` entry, the sources, and the neighbours on `main` the Fauld film uses. The list is complete.
+
+**Checked.** `tests/gravity-current.test.js` and `tests/coupling/gravity-current.test.js`: 7 tests, 7 pass (on the physics package built from 77b1e836b).
+
+What holds:
+- frame-rate independence and seek;
+- a hot dusty column spreading downhill with its deposit on the bed;
+- a volume and grain ledger balancing to rounding;
+- every refusal a coded `MargoError`;
+- deterministic work counts;
+- releases placed in space and time.
+
+**Validation.** None of these is fitted.
+- **Rottman and Simpson, deep ambient:** 0.693 against 0.645, inside the bound 2√(0.01² + 0.044²) derived from the reading and the runs' scatter.
+- **Rottman and Simpson, full depth:** 0.527 against the measured 0.45, as close as the one-layer shallow-water model with Benjamin's front, the best published, on a converged grid.
+- **Sher and Woods (2015):** λ 1.38–1.49 against 1.6 ± 0.05, nearer than Johnson and Hogg's (2013) model's 1.39, and each run nearer than 1.05.
+- **Hogg, Huppert and Hallworth's M23/5:** 4.36 m against 4.96 m, nearer than their box model's 3.03 m.
+- **Volume growth:** about 6% against Sher and Woods' measured 3 to 4 times. That is what Johnson and Hogg's one-layer model gives, so it passes as at the state of the art (the lane manager's note).
+
+**Fails points** 2 and 4, and the catalog row's "blast base surge".
+
+**To do before it can be VERIFIED:**
+1. **EARTH-02 both ways.** The catalog's coupling row is EARTH-03 ↔ EARTH-02: "dense core produces the powder cloud; the cloud's deposit changes the bed". Both are on `main`, and the Fauld film uses EARTH-02. The solver deposits to the terrain bed but neither takes a cloud from a granular flow's dense core nor hands one back. Couple them, with a coupling test that accounts for mass.
+2. **The blast base surge has no source.** The catalog row lists "blast base surge", and the Fauld explosion is on `main` (FIRE-05). A current starts only from a placed release. Read FIRE-05's `explosions` field, or its crater ejecta and air share, as the surge's release, with a test.
+3. **Lofted grains go nowhere.** The ledger counts what lifts off (`lofted`), but nothing receives it. ATMO-06's airborne particles are on `main`, and the Fauld film uses them for crater dust. Publish the lofted grains as an airborne source, with a coupling test that accounts for mass.
+4. **The hot, lifting-off regime is not validated.** Every check is a cold lab current in water or salt water. The film's regime is a hot, dusty current in air that lifts off: a base surge, a pyroclastic current, a powder cloud. Check buoyancy reversal and lift-off against measured experiments, for example Hogg, Huppert and Hallworth's (1999) own reversing-buoyancy runs or scaled lab dilute pyroclastic currents. Check also one documented field current, at least as accurate as IMEX_SfloW2D v2's published validation of the same case.
+5. **Confirm the "best published" model for M23/5.** The test takes Hogg et al.'s box model (3.03 m) as the best published prediction. Shallow-water models of particle-driven currents (Bonnecaze, Huppert and Lister 1993, and the numerical solutions in Hogg et al. 1999) also predict such run-outs. Compare against the closest published prediction of this run, or state from the source that none exists.
+6. **The volume growth's record and test.** `docs/limits.md` and the queue row call it an "accepted difference". Under the pass rule it is "at the state of the art", so record Johnson and Hogg's model and its published value, and add a test that holds the solver's growth to theirs on the same release.
+
 ## Catalog gaps found
 
 - **Soft bodies cut or torn into separate bodies.** SOFT-06 (landed in `a82ff99eb`) does not cover this. What exists:
