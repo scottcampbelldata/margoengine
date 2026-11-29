@@ -343,6 +343,10 @@ clips play, that material variants change the picture, that picking hits the mod
 hotspot follows its node on screen, that disposing the extras puts the hotspot element back in its own container and leaves no poster image, that the `margo-viewer` element
 works, that the AR button is disabled with a reason where WebXR AR is missing, and that the page logs no errors.
 
+## Core compatibility at engine boundaries
+
+Each engine-bound entry (`.`, `/lights`, `/viewer-extras`) carries the core version its build was made for, stamped into its plugins, `attach` methods and `engineRuntime` calls, and checks the engine's core when it attaches or its plugin is set up, before it reads or changes the engine. A mismatched core version, or a second core module in the page (two installs, or one bundled twice), throws MargoError `'version'` naming both cores and the package, with the help link https://margoengine.com/errors#version. The cure is one core: dedupe or rebuild the packages against the same core build (`npm ls @margoengine/core` lists the copies); do not catch the error and go on. The check keeps no global state, and importing an entry registers nothing and attaches nothing. Details: [One core per engine](../core/README.md#one-core-per-engine-version-checks-extension) in the core README. The other entries (`/gltf`, `/sky`, `/particles`, `/effects`, `/environment`, `/shadows`, `/xr`, `/viewer`, `/physics`, `/scene`) carry no check of their own: the build found no plugin, `attach` or `engineRuntime` call in them, and anything they hand to an engine is checked by the entry that attaches it.
+
 ## Content Security Policy
 
 Creating the engine compiles core's embedded Rust transform kernel, so restricted pages need `'wasm-unsafe-eval'` in `script-src`. A stage creates that same engine. Every Margo engine page under a strict CSP needs this permission. A blocked compile or instantiate rejects with MargoError code `failed`, its original cause and a link to the CSP docs. Imports alone do not compile Wasm. See [the exact header and package requirements](../../docs/csp.md).
