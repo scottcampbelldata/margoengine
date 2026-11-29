@@ -117,8 +117,38 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Cause of what is left, as far as measured:** the patches sat where coat particles stood beyond their max distance
   from the skin (the walk log: particle 473 at 265 mm against a 177 mm limit through 0.5 to 0.8 s, particle 353 at
   248 mm against 40 mm with a 121 m/s spike at 0.13 s). Found and fixed 2026-11-29 as KB-CLOTH-SPIKE1 (below): a cloth
-  contact by a pinned side threw the free corner of its triangle. Whether any fleck is left is judged on the next
-  frames of the walk.
+  contact by a pinned side threw the free corner of its triangle. On the next frames (the textured coat of
+  `civ_old_man-clothversion.glb`, 2026-11-29) a few blue flecks still show at the front of the waist at 0.5 s, and at
+  1.2 s from the side the trousers show through a hole at the waist seam of KB-CLOTH-WAIST1. The coat's hip particles
+  still stand 2 to 7 cm past their 15 to 21 mm reach at 10 to 13 m/s through the stride: their skin targets lie inside
+  the trousers layer as the thigh swings, and the contact keeps them outside it.
+
+### Open 2026-11-29: the textured old man's coat parts at the waist, its skirt crumples and its hem shows spikes (KB-CLOTH-WAIST1, humans cloth)
+
+- **Repro:** `node packages/humans/test/cloth-walk.browser.mjs --model=civ_old_man-clothversion.glb
+  --shots=walk@0.5:q34,walk@0.85:back,walk@1.2:side` (the coat with the worn `TR_overcoat_frieze` material, 179,876
+  vertices, laptop): from behind and from the side a dark ledge runs round the waist where the worn top of the coat
+  (riding its skin exactly) meets the free skirt, the skirt crumples outward at the hip, and thin spikes stand off the
+  hem and the seam. Seen on frames made with the hands, neck and boots also met as `skin` layers (a trial since
+  reverted); the flat coat of the older export (75,525 vertices) shows no ledge from the three-quarter view.
+- **Cause, as far as measured:** the textured coat is two shells about 1.1 cm apart (36 percent of its vertices have a
+  vertex facing the other way within 2 cm) and its hem and cuffs are modelled frayed. Where the skirt goes free below
+  the hips, the two shells' cloth part from each other and the lining's dark side shows at the ledge; the spikes are
+  vertices embedded in a cloth triangle of the other shell or far across a fold. Not yet split out which.
+
+### Open 2026-11-29: a Character Creator coat holds the air it was modelled with: puffy sleeves and waist (KB-CLOTH-PUFF1, humans cloth)
+
+- **Repro:** the same walk: the sleeves stand as balloons round the arms. The coat's sleeve is 8.7 cm in radius round a
+  4.2 cm arm, 6 to 13 cm off the waist (`p6v-gap2.cjs` measure of the older export); the engine's own skin of the coat
+  (`--skinned`) is just as puffy, so it is in the asset, and the cloth keeps it because its worn part rides its skin.
+- **Cause:** Character Creator deletes the body hidden under clothes on export: in `civ_old_man-clothversion.glb` the
+  shirt and waistcoat are only the collar's V (1.36 to 1.51 m up), `Std_Skin_Body` is 408 vertices and the arms keep
+  only the hands and wrists. There is nothing for the coat to rest on, so a give about its skin only lets it slide.
+  Tried 2026-11-29: the worn part's reach set to its air over the layers under it (the cropped body, trousers), measured
+  along its normal: with nothing under the torso the waist ring, free in its reach, slid down and the front crumpled
+  into horizontal folds; reverted. Needed: a body under the clothes driven by the skeleton (arms and torso sized from
+  measured anthropometry, a `skin` layer), and a reach that lets a part fall only toward a layer below it, the whole
+  sleeve dropping together.
 
 ### Fixed 2026-11-29: cloth contacts by a pinned side threw coat particles 30 to 40 cm past their reach (KB-CLOTH-SPIKE1, physics soft)
 
