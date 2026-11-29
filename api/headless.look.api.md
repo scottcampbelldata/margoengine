@@ -60,6 +60,7 @@ export interface CheckedProbe {
 
 export interface ChromaSmearOptions extends RegionOptions {
     threshold?: number;
+    chroma?: 'sharp' | 'average';
 }
 
 export interface CrushOptions {
@@ -389,7 +390,7 @@ export function checkProbe(probe: LookProbe, bounds?: Readonly<Record<string, Lo
 
 export function checkShot({ manifest, read, signal, pitch, pixelsPerDegree, ...report }: CheckShotOptions): Promise<LookReport>;
 
-export function chromaSmear(frame: LookImage, { mask, threshold, bound }?: ChromaSmearOptions): LookResult;
+export function chromaSmear(frame: LookImage, { mask, threshold, bound, chroma }?: ChromaSmearOptions): LookResult;
 
 export function colourEdges(frame: LookImage, { mask, strong, bound }?: EdgeOptions): LookResult;
 

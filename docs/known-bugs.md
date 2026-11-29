@@ -863,6 +863,20 @@ both registry mirrors and the snapshot fingerprint.
   1920 x 1080), so the loss is real: many resolved silhouettes against saturated orange, 2.5 percent of the frame. Open
   for the manager or Scott: deliver this shot at 2160p (YouTube's 4K stream keeps a chroma sample per 1080p pixel), or
   frame it with fewer near trunks against the fire; bound unchanged.
+- **Fixed 2026-11-29 (KB-LOOK-RAIL-CHROMA1, headless, tools/shot):** the film encode now makes its own 4:2:0 picture.
+  `@margoengine/headless/yuv420` searches each chroma sample (damped Gauss-Newton on the sum of CIE76 differences of
+  the pixels it feeds) and each pixel's luma (pattern search over whole codes, after Ström et al. 2016) so the picture a
+  player decodes (bilinear, left-sited, BT.709 limited range, 8 bits) is closest to the source; `encodeWithFFmpeg` and
+  `tools/shot/encode.mjs` pipe it to ffmpeg as I420 by default (`chroma: 'scaler'` keeps the old route). `chromaSmear`
+  judges exactly `toYuv420` + `fromYuv420`, and its guard runs the plain filter on the same frame. Bound [0, 2]
+  unchanged: early probe 2.449 (FAIL) to 1.343 percent, mid 1.835 to 0.930. The real master of frames 0 to 32 (CRF 12)
+  decoded by ffmpeg: pixels over 6 from the source 3.716 to 2.170 percent of the frame (fire and trees crop 4.753 to
+  2.494). Through a YouTube-like re-encode at 8 Mbps (YouTube Help 1722171, 1080p SDR): H.264 6.489 to 5.078 (crop
+  8.598 to 6.227), VP9 7.067 to 5.901 (crop 9.033 to 7.242); the gain mostly survives (1.41 and 1.17 of 1.55 points),
+  while the codec's own loss at that rate is larger than the chroma loss. Cost: about 5 seconds a 1080p frame with much
+  fine colour detail on one core, run on every core but one. Regression: `packages/headless/tests/yuv420.test.js` (the
+  plain filter fails the real rail-line crop at bound 2, the sharp encode passes), `packages/headless/tests/video.test.js`
+  and `tests/shot-encode.test.js` (the encode's I420 input and tags).
 
 ### Open 2026-11-28: the timber-valley blowup shows single bright pixels through conifer foliage, 15 and 46 ppm (KB-LOOK-TV-SPECKLE, procedural, biomes)
 

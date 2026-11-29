@@ -75,6 +75,14 @@
     "./look": {
       "types": "./dist/look.d.ts",
       "import": "./dist/look.js"
+    },
+    "./yuv420": {
+      "types": "./dist/yuv420.d.ts",
+      "import": "./dist/yuv420.js"
+    },
+    "./yuv420-pool": {
+      "types": "./dist/yuv420-pool.d.ts",
+      "import": "./dist/yuv420-pool.js"
     }
   },
   "files": [

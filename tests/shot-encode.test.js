@@ -74,8 +74,10 @@ test('the MP4 reader finds the box order and the avc1 colr box', () => {
 });
 
 test('the master: H.264 High, the YouTube closed GOP of fps/2 and 2 B-frames, BT.709 limited range set on the frames themselves, moov first, no audio', () => {
-  const args = masterArguments({ pattern: 'frames/frame_%04d.png', fps: 60, frames: 480, output: 'a.mp4' });
+  const args = masterArguments({ size: [1920, 1080], fps: 60, frames: 480, output: 'a.mp4' });
   const after = (flag) => args[args.indexOf(flag) + 1];
+  // By default the engine makes the 4:2:0 picture (KB-LOOK-RAIL-CHROMA1): I420 on standard input, no scaler.
+  assert.deepEqual(args.slice(args.indexOf('-f'), args.indexOf('-i') + 2), ['-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-s', '1920x1080', '-framerate', '60', '-i', 'pipe:0']);
   assert.equal(after('-c:v'), 'libx264');
   assert.equal(after('-profile:v'), 'high');
   assert.equal(after('-g'), '30', '60 fps: a keyframe every half second');
@@ -90,8 +92,13 @@ test('the master: H.264 High, the YouTube closed GOP of fps/2 and 2 B-frames, BT
   assert.ok(args.includes('-an'));
   // ffmpeg 9 writes the frames' own colour tags over -color_primaries and -color_trc: without setparams the master's
   // primaries and transfer came out unspecified (2) in the bitstream and the colr box.
-  assert.match(after('-vf'), /out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv$/);
-  for (const [flag, value] of [['-colorspace', 'bt709'], ['-color_primaries', 'bt709'], ['-color_trc', 'bt709'], ['-color_range', 'tv']]) assert.equal(after(flag), value);
+  assert.equal(after('-vf'), 'setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv:chroma_location=left');
+  for (const [flag, value] of [['-colorspace', 'bt709'], ['-color_primaries', 'bt709'], ['-color_trc', 'bt709'], ['-color_range', 'tv'], ['-chroma_sample_location', 'left']]) assert.equal(after(flag), value);
+  // The scaler route stays for comparison: PNGs in, ffmpeg's BT.709 matrix, left-sited chroma tags.
+  const scaler = masterArguments({ pattern: 'frames/frame_%04d.png', fps: 60, frames: 480, output: 'a.mp4', chroma: 'scaler' });
+  assert.equal(scaler[scaler.indexOf('-i') + 1], 'frames/frame_%04d.png');
+  assert.match(scaler[scaler.indexOf('-vf') + 1], /out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv$/);
+  assert.throws(() => masterArguments({ size: [2, 2], fps: 60, frames: 1, output: 'a.mp4', chroma: 'nice' }), RangeError);
   const proxy = proxyArguments({ input: 'a.mp4', mbps: 8, output: 'p.mp4' });
   assert.equal(proxy[proxy.indexOf('-b:v') + 1], '8M');
   assert.equal(proxy[proxy.indexOf('-maxrate') + 1], '8M');
@@ -101,7 +108,7 @@ test("the GOP is half the frame rate and its read-back check fails the old setti
   assert.equal(gopFrames(60), 30);
   assert.equal(gopFrames(30), 15);
   assert.throws(() => gopFrames(25), RangeError);
-  const argsAt30 = masterArguments({ pattern: 'f_%04d.png', fps: 30, frames: 90, output: 'a.mp4' });
+  const argsAt30 = masterArguments({ size: [64, 64], fps: 30, frames: 90, output: 'a.mp4' });
   assert.equal(argsAt30[argsAt30.indexOf('-g') + 1], '15');
   // ffprobe `key_frame,pict_type` lines in display order: I B B P B B P ... with a keyframe every 6 frames
   const lines = (n, every, pattern) => Array.from({ length: n }, (_, i) => (i % every === 0 ? '1,I' : `0,${pattern[(i % every) - 1] ?? 'P'}`));

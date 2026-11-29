@@ -39,6 +39,7 @@ export interface FFmpegOptions {
     alpha?: boolean;
     layers?: readonly FFmpegLayer[];
     signal?: AbortSignal;
+    chroma?: 'sharp' | 'scaler';
 }
 
 export interface FFmpegResult {
@@ -69,7 +70,7 @@ export interface VideoProbe {
 
 export function encodeWithFFmpeg(frames: AsyncIterable<HeadlessPixels> | Iterable<HeadlessPixels>, options: FFmpegOptions): Promise<FFmpegResult>;
 
-export function ffmpegArguments(width: number, height: number, { output, fps, args, audio, alpha, layers }: Pick<FFmpegOptions, 'output' | 'fps' | 'args' | 'audio' | 'alpha' | 'layers'>): string[];
+export function ffmpegArguments(width: number, height: number, { output, fps, args, audio, alpha, layers, chroma }: Pick<FFmpegOptions, 'output' | 'fps' | 'args' | 'audio' | 'alpha' | 'layers' | 'chroma'>): string[];
 
 export function layersOverPicture(picture: string, output: string, options: LayersOverPictureOptions): Promise<void>;
 

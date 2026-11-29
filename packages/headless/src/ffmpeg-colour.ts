@@ -5,9 +5,13 @@
 // as encodeVideo states it, since the frames are sRGB-encoded renders; chroma is made on the left column between rows
 // (H.273 chroma_sample_loc_type 0, the H.264 default), as encodeVideo makes it.
 
+/** The tags the frames carry (setparams): ffmpeg 9 writes them into the stream over the output options. */
+export const TAG_FILTER =
+  'setparams=color_primaries=bt709:color_trc=iec61966-2-1:colorspace=bt709:range=tv:chroma_location=left';
+
 /** The filter that turns RGB(A) frames into `format` with the engine's matrix, range, chroma siting and tags. */
 export const colourFilter = (format: string): string =>
-  `scale=out_color_matrix=bt709:out_range=tv:out_chroma_loc=left,format=${format},setparams=color_primaries=bt709:color_trc=iec61966-2-1:colorspace=bt709:range=tv:chroma_location=left`;
+  `scale=out_color_matrix=bt709:out_range=tv:out_chroma_loc=left,format=${format},${TAG_FILTER}`;
 
 /** The output options that tag the stream as the filter made it. */
 export const COLOUR_TAGS: readonly string[] = [

@@ -7,6 +7,7 @@ import { inflateSync } from 'node:zlib';
 import { createHeadlessCanvas } from '../dist/index.js';
 import { encodeVideo, imageSequence, renderFrames, streamVideo } from '../dist/video.js';
 import { encodeWithFFmpeg, ffmpegArguments } from '../dist/ffmpeg.js';
+import { i420Bytes, toYuv420 } from '../dist/yuv420.js';
 import { spsWithRange } from '../src/avc-range.ts';
 
 /** Lets the event loop turn until `ready` holds. */
@@ -780,8 +781,9 @@ test('abort rejects with its reason at every stage, and closes the encoder', asy
 });
 
 test('ffmpegArguments picks the codec from the file name, and tags BT.709', () => {
-  const webm = ffmpegArguments(640, 360, { output: 'a.WEBM', fps: 24 }),
-    mp4 = ffmpegArguments(640, 360, { output: 'a.mp4' });
+  // The scaler's chain (chroma: 'scaler'); the engine's own I420 (the default) is the test after this one.
+  const webm = ffmpegArguments(640, 360, { output: 'a.WEBM', fps: 24, chroma: 'scaler' }),
+    mp4 = ffmpegArguments(640, 360, { output: 'a.mp4', chroma: 'scaler' });
   assert.deepEqual(webm.slice(0, 11), [
     '-y',
     '-f',
@@ -842,13 +844,62 @@ test('encodeWithFFmpeg pipes every frame, in order, to the program', async () =>
     await writeFile(script, STAND_IN);
     const big = 1 << 20, // Bigger than a pipe's buffer, so the wait for room runs.
       source = [0, 1, 2].map((value) => ({ width: 512, height: 512, data: new Uint8Array(big).fill(value) })),
-      result = await encodeWithFFmpeg(source, { output, ffmpeg: [process.execPath, script], fps: 12 }),
+      result = await encodeWithFFmpeg(source, {
+        output,
+        ffmpeg: [process.execPath, script],
+        fps: 12,
+        chroma: 'scaler',
+      }),
       written = await readFile(output);
     assert.deepEqual(result, { output, width: 512, height: 512, frames: 3 });
     assert.equal(written.length, big * 3);
     assert.deepEqual([written[0], written[big], written[big * 2], written.at(-1)], [0, 1, 2, 2]);
     const args = JSON.parse(await readFile(output + '.args', 'utf8'));
-    assert.deepEqual(args, ffmpegArguments(512, 512, { output, fps: 12 }));
+    assert.deepEqual(args, ffmpegArguments(512, 512, { output, fps: 12, chroma: 'scaler' }));
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
+test('by default the engine makes the 4:2:0 picture: ffmpeg reads I420 tagged BT.709, left siting, limited range', async () => {
+  // KB-LOOK-RAIL-CHROMA1: the frames go to ffmpeg as the sharp I420 of @margoengine/headless/yuv420, the picture the
+  // chromaSmear check judges, so no scaler filter runs; args, alpha and layers keep the scaler.
+  for (const output of ['a.mp4', 'a.webm']) {
+    const args = ffmpegArguments(640, 360, { output });
+    assert.equal(args[args.indexOf('-pix_fmt') + 1], 'yuv420p');
+    assert.ok(args.indexOf('-pix_fmt') < args.indexOf('-i'), 'the input is I420');
+    assert.equal(
+      args[args.indexOf('-vf') + 1],
+      'setparams=color_primaries=bt709:color_trc=iec61966-2-1:colorspace=bt709:range=tv:chroma_location=left',
+      "no scaler, only the frames' tags",
+    );
+    for (const [option, value] of [
+      ['-colorspace', 'bt709'],
+      ['-color_primaries', 'bt709'],
+      ['-color_trc', 'iec61966-2-1'],
+      ['-color_range', 'tv'],
+      ['-chroma_sample_location', 'left'],
+    ])
+      assert.equal(args[args.lastIndexOf(option) + 1], value, option);
+  }
+  const alpha = ffmpegArguments(4, 2, { output: 'a.webm', alpha: true });
+  assert.match(alpha[alpha.indexOf('-vf') + 1], /^scale=/, 'alpha keeps the scaler');
+  assert.throws(() => ffmpegArguments(4, 2, { output: 'a.mp4', chroma: 'nice' }), RangeError);
+  const folder = await mkdtemp(join(tmpdir(), 'margo-ffmpeg-'));
+  try {
+    const script = join(folder, 'stand-in.mjs'),
+      output = join(folder, 'odd.webm'),
+      data = Uint8Array.from({ length: 3 * 3 * 4 }, (_, i) => (i * 37) & 255);
+    await writeFile(script, STAND_IN);
+    const result = await encodeWithFFmpeg([{ width: 3, height: 3, data }], {
+        output,
+        ffmpeg: [process.execPath, script],
+      }),
+      padded = new Uint8Array(4 * 4 * 4);
+    for (let y = 0; y < 4; y++)
+      for (let x = 0; x < 4; x++) padded.set(data.subarray((Math.min(y, 2) * 3 + Math.min(x, 2)) * 4, (Math.min(y, 2) * 3 + Math.min(x, 2)) * 4 + 4), (y * 4 + x) * 4);
+    assert.deepEqual(result, { output, width: 4, height: 4, frames: 1 }, 'I420 codes sizes in steps of two');
+    assert.deepEqual([...(await readFile(output))], [...i420Bytes(toYuv420(padded, 4, 4))]);
   } finally {
     await rm(folder, { recursive: true, force: true });
   }
@@ -864,6 +915,7 @@ test('encodeWithFFmpeg gives H.264 an even size by repeating the last column and
       result = await encodeWithFFmpeg([{ width: 3, height: 3, data }], {
         output: mp4,
         ffmpeg: [process.execPath, script],
+        chroma: 'scaler',
       }),
       written = await readFile(mp4),
       args = JSON.parse(await readFile(mp4 + '.args', 'utf8'));
@@ -882,6 +934,7 @@ test('encodeWithFFmpeg gives H.264 an even size by repeating the last column and
         output,
         args,
         ffmpeg: [process.execPath, script],
+        chroma: 'scaler',
       });
       assert.deepEqual([kept.width, kept.height], [3, 3], output);
       assert.deepEqual([...(await readFile(output))], [...data], output);

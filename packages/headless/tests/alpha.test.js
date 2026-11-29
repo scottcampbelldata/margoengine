@@ -268,7 +268,10 @@ test('encodeWithFFmpeg alpha: VP9 with an alpha plane for .webm; refused elsewhe
     filter = args[args.indexOf('-vf') + 1];
   assert.match(filter, /format=yuva420p/);
   assert.equal(args[args.indexOf('-c:v') + 1], 'libvpx-vp9');
-  assert.match(ffmpegArguments(4, 2, { output: 'a.webm' })[args.indexOf('-vf') + 1], /format=yuv420p,/);
+  assert.match(
+    ffmpegArguments(4, 2, { output: 'a.webm', chroma: 'scaler' })[args.indexOf('-vf') + 1],
+    /format=yuv420p,/,
+  );
   const refused = { code: 'unsupported', message: /Alpha video needs a .webm file and the default arguments/ };
   assert.throws(() => ffmpegArguments(4, 2, { output: 'a.mp4', alpha: true }), refused);
   assert.throws(() => ffmpegArguments(4, 2, { output: 'a.webm', alpha: true, args: ['-c:v', 'libvpx-vp9'] }), refused);

@@ -40,6 +40,11 @@ H.264 High, progressive, CABAC, a closed GOP of half the frame rate (30 at 60 fp
 B-frames, BT.709, `+faststart`. The `gop` check reads the keyframe spacing, the B-frames and the x264 settings back with
 ffprobe. The masters are silent: the final edited upload carries AAC-LC audio at 48 kHz stereo, which the editor adds.
 
+The engine makes the master's 4:2:0 picture itself (`@margoengine/headless/yuv420`, sharp chroma, left-sited, the
+conversion the `chromaSmear` look check judges): each PNG is decoded, converted on every core but one, and piped to
+ffmpeg as I420, so ffmpeg's scaler never averages a dark needle's block into the fire glow (KB-LOOK-RAIL-CHROMA1).
+`masterArguments({ chroma: 'scaler', pattern })` keeps the old PNG-through-the-scaler route for comparison.
+
 | Option | Meaning |
 | --- | --- |
 | `--check` | Only check the shot file |

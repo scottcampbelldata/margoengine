@@ -1,4 +1,5 @@
 import { decodePNG } from './compare.js';
+import { fromYuv420, toYuv420 } from './yuv420.js';
 import { rangeError, typeError } from '../../shared/errors.js';
 
 import {
@@ -2005,80 +2006,48 @@ export function colourEdges(frame: LookImage, { mask, strong = 24, bound }: Edge
 export interface ChromaSmearOptions extends RegionOptions {
   /** A pixel whose CIE76 colour difference after the 4:2:0 round trip is over this is smeared. Default 6, clearly visible side by side. */
   threshold?: number;
+  /** The 4:2:0 conversion modelled: `'sharp'` (default), the one the engine's film encodes ship
+   * (`@margoengine/headless/yuv420`, `encodeWithFFmpeg`, the shot tool's master); `'average'`, a plain filter, the
+   * one a scaler makes. */
+  chroma?: 'sharp' | 'average';
 }
 
 /**
- * T7: percent of the pixels whose colour moves visibly when the frame is cut to 4:2:0 chroma, as a platform's H.264
- * encode does before any quantisation. The frame goes to BT.709 Y'CbCr (full range), Cb and Cr are averaged over
- * each 2 x 2 block (the frame's edge blocks use the pixels they have) and read back with the bilinear sampling a
- * player uses (the block centres, linear between them), and each pixel's CIE76 difference is counted over
- * `threshold`. It needs no encoder, so it runs on any frame, and finds the colour detail an encode will lose: where
- * {@link colourEdges} counts the edges that are one pixel wide, this counts what that loss does.
+ * T7: percent of the pixels whose colour moves visibly when the frame is cut to 4:2:0 chroma by the encode that ships
+ * it, before any quantisation of the codec. The frame goes through {@link toYuv420} (BT.709, limited range, 8 bits,
+ * chroma sited on the left column between rows, the H.264 default the encode states) and back the way a player reads
+ * it ({@link fromYuv420}: bilinear chroma, the matrix, the clamp), and each pixel's CIE76 difference from the source
+ * is counted over `threshold`. An odd width or height is padded by its last column or row, as the encoder pads it.
+ * It needs no encoder, so it runs on any frame; where {@link colourEdges} counts the colour edges one pixel wide, this
+ * counts what the encode's chroma does to them.
  */
-export function chromaSmear(frame: LookImage, { mask, threshold = 6, bound }: ChromaSmearOptions = {}): LookResult {
+export function chromaSmear(
+  frame: LookImage,
+  { mask, threshold = 6, bound, chroma = 'sharp' }: ChromaSmearOptions = {},
+): LookResult {
   const { width, height, data } = frame,
-    n = width * height,
     inside = maskBits(frame, mask, 'chromaSmear'),
-    Y = new Float32Array(n),
-    cb = new Float32Array(n),
-    cr = new Float32Array(n);
-  for (let i = 0, j = 0; i < n; i++, j += 4) {
-    const r = data[j],
-      g = data[j + 1],
-      b = data[j + 2],
-      y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    Y[i] = y;
-    cb[i] = (b - y) / 1.8556;
-    cr[i] = (r - y) / 1.5748;
-  }
-  const bw = (width + 1) >> 1,
-    bh = (height + 1) >> 1,
-    blockCb = new Float32Array(bw * bh),
-    blockCr = new Float32Array(bw * bh);
-  for (let by = 0; by < bh; by++)
-    for (let bx = 0; bx < bw; bx++) {
-      let sb = 0,
-        sr = 0,
-        count = 0;
-      for (let y = by * 2; y < Math.min(height, by * 2 + 2); y++)
-        for (let x = bx * 2; x < Math.min(width, bx * 2 + 2); x++) {
-          sb += cb[y * width + x];
-          sr += cr[y * width + x];
-          count++;
-        }
-      blockCb[by * bw + bx] = sb / count;
-      blockCr[by * bw + bx] = sr / count;
-    }
-  // Block k's chroma sits at pixel 2k + 0.5; a pixel at x reads blocks around (x - 0.5) / 2.
-  const sample = (plane: Float32Array, x: number, y: number) => {
-    const fx = Math.min(Math.max((x - 0.5) / 2, 0), bw - 1),
-      fy = Math.min(Math.max((y - 0.5) / 2, 0), bh - 1),
-      x0 = Math.floor(fx),
-      y0 = Math.floor(fy),
-      x1 = Math.min(x0 + 1, bw - 1),
-      y1 = Math.min(y0 + 1, bh - 1),
-      tx = fx - x0,
-      ty = fy - y0;
-    return (
-      (plane[y0 * bw + x0] * (1 - tx) + plane[y0 * bw + x1] * tx) * (1 - ty) +
-      (plane[y1 * bw + x0] * (1 - tx) + plane[y1 * bw + x1] * tx) * ty
-    );
-  };
-  const clamp = (v: number) => Math.min(255, Math.max(0, v));
+    w = width + (width & 1),
+    h = height + (height & 1),
+    padded = w === width && h === height ? data : new Uint8Array(w * h * 4);
+  if (padded !== data)
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const from = (Math.min(y, height - 1) * width + Math.min(x, width - 1)) * 4,
+          to = (y * w + x) * 4;
+        for (let c = 0; c < 4; c++) padded[to + c] = data[from + c];
+      }
+  const back = fromYuv420(toYuv420(padded, w, h, { chroma }));
   let counted = 0,
     smeared = 0;
   for (let y = 0; y < height; y++)
     for (let x = 0; x < width; x++) {
       const i = y * width + x;
       if (!inside[i]) continue;
-      const u = sample(blockCb, x, y),
-        v = sample(blockCr, x, y),
-        r = clamp(Y[i] + 1.5748 * v),
-        b = clamp(Y[i] + 1.8556 * u),
-        g = clamp((Y[i] - 0.2126 * r - 0.0722 * b) / 0.7152),
-        j = i * 4,
+      const j = i * 4,
+        k = (y * w + x) * 4,
         [L0, a0, b0] = lab(data[j], data[j + 1], data[j + 2]),
-        [L1, a1, b1] = lab(r, g, b);
+        [L1, a1, b1] = lab(back[k], back[k + 1], back[k + 2]);
       counted++;
       if (Math.hypot(L0 - L1, a0 - a1, b0 - b1) > threshold) smeared++;
     }

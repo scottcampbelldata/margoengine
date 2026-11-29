@@ -713,6 +713,16 @@ resolutions, two fields of view and two scales, within 2 percent; hysteresis). B
 when `lodPixels` is set; it is off by default because the timber-valley blowup's speckle rose with it (KB-LOOK-TV-SPECKLE).
 Missing: a default decided on frames from more than one shot.
 
+### Section 5 evidence: the film encode makes its own 4:2:0 picture (headless, tools/shot, KB-LOOK-RAIL-CHROMA1, 2026-11-29)
+
+`@margoengine/headless/yuv420` converts RGB to BT.709 limited-range, left-sited 4:2:0 itself: a plain filter, then a
+search of each chroma sample and each pixel's luma against the picture a player decodes (CIE76 sum). It is the default
+for `encodeWithFFmpeg` and the shot master (`tools/shot/encode.mjs`), which pipe I420 to ffmpeg; the quality gate
+`chromaSmear` models exactly this conversion and its regression test runs the plain filter on the same real frame,
+which must fail. Evidence: the rail-line early probe 2.449 (fail) to 1.343 percent at bound 2 unchanged; through an
+8 Mbps H.264 and VP9 re-encode the gain mostly survives (6.489 to 5.078, 7.067 to 5.901 percent of pixels over 6;
+docs/known-bugs.md). No core or GPU change. Missing: a real YouTube upload read back, and a 2160p comparison.
+
 ### Section 5 evidence: TAA on the timber-valley film shots (scenes, biomes, KB-SCENES-TVTAA1, 2026-11-27)
 
 `@margoengine/scenes/timber-valley` at `film` quality attaches `@margoengine/taa` with its defaults on the post stack's

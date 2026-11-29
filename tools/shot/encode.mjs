@@ -18,12 +18,14 @@
 //
 // MARGO_FFMPEG names ffmpeg (default `ffmpeg` on the PATH); ffprobe is the one beside it. Exit 0 when every check
 // passes, 1 when one fails (the report says which), 2 for bad arguments.
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { decodePNG } from '@margoengine/headless/compare';
+import { Yuv420Pool, yuv420Frames } from '@margoengine/headless/yuv420-pool';
 import { detailKeptFloor } from '@margoengine/headless/look';
 import { detailKept, imageDeltaE } from './colour.mjs';
 import { readMp4 } from './mp4.mjs';
@@ -49,33 +51,51 @@ export const CHART_DELTA_E = 1;
  */
 export const DETAIL_FLOOR = 0.5;
 
-// RGB to Y'CbCr by the BT.709 matrix at limited range, and the tags that say so (ffmpeg's scaler uses BT.601 unless
-// told otherwise).
-const COLOUR = ['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv'],
+// RGB to Y'CbCr by the BT.709 matrix at limited range, chroma on the left column between rows (H.273 type 0, the H.264
+// default), and the tags that say so (ffmpeg's scaler uses BT.601 unless told otherwise).
+const COLOUR = [
+    '-colorspace',
+    'bt709',
+    '-color_primaries',
+    'bt709',
+    '-color_trc',
+    'bt709',
+    '-color_range',
+    'tv',
+    '-chroma_sample_location',
+    'left',
+  ],
+  // The engine's own I420 (KB-LOOK-RAIL-CHROMA1): no scaler, only the frames' tags, which ffmpeg 9 writes over the
+  // output options.
+  TAGS = 'setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv:chroma_location=left',
   // setparams: the scaler sets the frames' matrix and range but leaves their primaries and transfer unset, and ffmpeg
   // 9 writes the frames' own tags over -color_primaries and -color_trc (2, unspecified, in the bitstream and colr).
   TO_YUV =
     'scale=in_range=full:out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv',
   FROM_YUV = 'scale=in_color_matrix=bt709:in_range=tv:out_range=full,format=rgb24';
 
-/** ffmpeg arguments of the master from a PNG sequence (`pattern`, e.g. frames/frame_%04d.png) at `fps`. */
-export function masterArguments({ pattern, fps, frames, output, crf = MASTER_CRF }) {
+/**
+ * ffmpeg arguments of the master at `fps`. `chroma: 'sharp'` (default): I420 frames of `size` on standard input, made
+ * by the engine (`@margoengine/headless/yuv420`, the conversion the chromaSmear check judges). `chroma: 'scaler'`: a
+ * PNG sequence (`pattern`, e.g. frames/frame_%04d.png) through ffmpeg's scaler.
+ */
+export function masterArguments({ pattern, size, fps, frames, output, crf = MASTER_CRF, chroma = 'sharp' }) {
+  if (chroma !== 'sharp' && chroma !== 'scaler') throw new RangeError(`chroma must be 'sharp' or 'scaler', not ${chroma}`);
+  const input =
+    chroma === 'sharp'
+      ? ['-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-s', `${size[0]}x${size[1]}`, '-framerate', String(fps), '-i', 'pipe:0']
+      : ['-framerate', String(fps), '-start_number', '0', '-i', pattern];
   return [
     '-y',
     '-hide_banner',
     '-loglevel',
     'error',
-    '-framerate',
-    String(fps),
-    '-start_number',
-    '0',
-    '-i',
-    pattern,
+    ...input,
     '-frames:v',
     String(frames),
     '-an',
     '-vf',
-    TO_YUV,
+    chroma === 'sharp' ? TAGS : TO_YUV,
     ...COLOUR,
     '-c:v',
     'libx264',
@@ -132,6 +152,56 @@ export function proxyArguments({ input, mbps, output }) {
     'yuv420p',
     output,
   ];
+}
+
+/** Runs ffmpeg with `args`, writing `chunks` (async iterable of bytes) to its standard input as it reads them. */
+async function runPiped(program, args, chunks, { timeout = 3_600_000 } = {}) {
+  const child = spawn(program, args, { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true }),
+    timer = setTimeout(() => child.kill(), timeout);
+  let log = '',
+    gone = false;
+  child.stderr.setEncoding('utf8').on('data', (text) => (log = (log + text).slice(-4000)));
+  child.stdin.on('error', () => {});
+  const done = new Promise((resolve, reject) => {
+    child.once('error', (error) => {
+      gone = true;
+      reject(new Error(`${program} did not run: ${error.message} (set MARGO_FFMPEG or --ffmpeg)`));
+    });
+    child.once('close', (code) => {
+      gone = true;
+      if (code === 0) resolve();
+      else reject(new Error(`${basename(program)} ${args.slice(0, 6).join(' ')} ... exited ${code}: ${log.slice(-800)}`));
+    });
+  });
+  done.catch(() => {});
+  try {
+    try {
+      for await (const bytes of chunks) {
+        if (gone) break;
+        if (!child.stdin.write(bytes)) await once(child.stdin, 'drain');
+      }
+      child.stdin.end();
+    } catch (error) {
+      // A closed pipe means ffmpeg stopped: its exit and log say why.
+      if (error?.code !== 'EOF' && error?.code !== 'EPIPE') throw error;
+    }
+    await done;
+  } finally {
+    clearTimeout(timer);
+    if (!gone) child.kill();
+  }
+}
+
+/** RGBA bytes of a decoded PNG (RGB, RGBA, grey or grey and alpha). */
+function rgbaFrame({ width, height, data }) {
+  const channels = data.length / (width * height);
+  if (channels === 4) return { width, height, data };
+  const out = new Uint8Array(width * height * 4);
+  for (let i = 0; i < width * height; i++) {
+    const at = i * channels;
+    out.set(channels >= 3 ? [data[at], data[at + 1], data[at + 2], 255] : [data[at], data[at], data[at], 255], i * 4);
+  }
+  return { width, height, data: out };
 }
 
 const run = (program, args, { timeout = 3_600_000, input } = {}) => {
@@ -329,10 +399,22 @@ export async function encodeShot(
     if (!pass) report.pass = false;
   };
   try {
-    run(
-      ffmpeg,
-      masterArguments({ pattern: join(frames, 'frames', 'frame_%04d.png'), fps, frames: count, output, crf }),
-    );
+    // The engine makes the 4:2:0 picture (sharp chroma, the conversion chromaSmear judges) on every core while
+    // ffmpeg reads it in order.
+    const pool = new Yuv420Pool();
+    try {
+      const decoded = async function* () {
+        for (const file of manifest.files)
+          yield rgbaFrame(await decodePNG(new Uint8Array(readFileSync(join(frames, file.file)))));
+      };
+      await runPiped(
+        ffmpeg,
+        masterArguments({ size: [width, height], fps, frames: count, output, crf }),
+        yuv420Frames(decoded(), pool),
+      );
+    } finally {
+      await pool.close();
+    }
     // The master's stream, tags and length.
     const info = probe(probeCommand, output),
       [num, den] = info.time_base.split('/').map(Number),
@@ -406,30 +488,21 @@ export async function encodeShot(
     });
     // Decode-back colour: the chart through the same encode.
     const chart = colourChart(width, height),
-      chartPng = join(work, 'chart_%04d.png');
-    writeFileSync(join(work, 'chart.rgba'), chart.rgba);
-    run(ffmpeg, [
-      '-y',
-      '-hide_banner',
-      '-loglevel',
-      'error',
-      '-f',
-      'rawvideo',
-      '-pix_fmt',
-      'rgba',
-      '-s',
-      `${width}x${height}`,
-      '-i',
-      join(work, 'chart.rgba'),
-      '-frames:v',
-      '1',
-      join(work, 'chart_0000.png'),
-    ]);
-    const chartFrames = gopFrames(fps);
-    for (let i = 1; i < chartFrames; i++)
-      writeFileSync(join(work, `chart_${String(i).padStart(4, '0')}.png`), readFileSync(join(work, 'chart_0000.png')));
+      chartFrames = gopFrames(fps);
     const chartMp4 = join(work, 'chart.mp4');
-    run(ffmpeg, masterArguments({ pattern: chartPng, fps, frames: chartFrames, output: chartMp4, crf }));
+    {
+      const pool = new Yuv420Pool(1);
+      try {
+        const bytes = await pool.convert(chart.rgba, width, height);
+        await runPiped(
+          ffmpeg,
+          masterArguments({ size: [width, height], fps, frames: chartFrames, output: chartMp4, crf }),
+          Array.from({ length: chartFrames }, () => bytes),
+        );
+      } finally {
+        await pool.close();
+      }
+    }
     const [back] = await decodeFrames(ffmpeg, chartMp4, { width, height, indices: [chartFrames - 1] });
     let chartSum = 0,
       chartMax = 0,

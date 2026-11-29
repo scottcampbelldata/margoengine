@@ -4,7 +4,8 @@ import { spawn } from 'node:child_process';
 import type { HeadlessPixels } from './index.js';
 import { fault, rangeError, typeError } from '../../shared/errors.js';
 import { hexColor } from '@margoengine/math/color';
-import { COLOUR_TAGS, colourFilter } from './ffmpeg-colour.js';
+import { COLOUR_TAGS, TAG_FILTER, colourFilter } from './ffmpeg-colour.js';
+import { Yuv420Pool } from './yuv420-pool.js';
 
 /** Options of {@link encodeWithFFmpeg}. */
 export interface FFmpegOptions {
@@ -28,6 +29,11 @@ export interface FFmpegOptions {
   layers?: readonly FFmpegLayer[];
   /** Stops ffmpeg; the promise rejects with the signal's reason, and a partial file may stay behind. Default none. */
   signal?: AbortSignal;
+  /** Who makes the 4:2:0 picture. `'sharp'` (default): the engine (`@margoengine/headless/yuv420`), choosing each
+   * block's chroma and each pixel's luma so the frame a player decodes matches the render, and ffmpeg reads I420;
+   * slower (seconds a 1080p frame with much fine colour detail), for film delivery. `'scaler'`: ffmpeg's scaler
+   * filters the RGBA frames. `args`, `alpha` and `layers` always use the scaler (the layer graph works in RGB). */
+  chroma?: 'sharp' | 'scaler';
 }
 
 /** A file laid over the rendered frames by {@link encodeWithFFmpeg}. */
@@ -120,7 +126,8 @@ export interface FFmpegResult {
 // The engine's colour chain (ffmpeg-colour.ts): BT.709 matrix and primaries, sRGB transfer, TV range, left chroma.
 const colour = (format: string) => ['-vf', colourFilter(format), ...COLOUR_TAGS],
   VP9 = ['-c:v', 'libvpx-vp9', '-crf', '32', '-b:v', '0'],
-  H264 = [...colour('yuv420p'), '-c:v', 'libx264', '-crf', '20', '-movflags', '+faststart'],
+  H264_CODEC = ['-c:v', 'libx264', '-crf', '20', '-movflags', '+faststart'],
+  H264 = [...colour('yuv420p'), ...H264_CODEC],
   MOST_LOG = 4096,
   SOUND_PIPE = 3, // The sound's pipe: stdio[3], ffmpeg's pipe:3.
   SOUND_BLOCK = 16384; // Sample frames per write to the sound pipe.
@@ -144,6 +151,18 @@ function interleave(channels: readonly Float32Array[], start: number, end: numbe
   for (let i = start, at = 0; i < end; i++)
     for (let c = 0; c < count; c++, at += 4) out.setFloat32(at, channels[c][i], true);
   return new Uint8Array(out.buffer);
+}
+
+/** Whether the engine makes the 4:2:0 picture itself (see {@link FFmpegOptions.chroma}). */
+function ownChroma({
+  args,
+  alpha,
+  layers,
+  chroma = 'sharp',
+}: Pick<FFmpegOptions, 'args' | 'alpha' | 'layers' | 'chroma'>): boolean {
+  if (chroma !== 'sharp' && chroma !== 'scaler')
+    throw rangeError(`chroma must be 'sharp' or 'scaler', got ${String(chroma)}`, 'headless');
+  return chroma === 'sharp' && !args && !alpha && !layers?.length;
 }
 
 /** Alpha has a binding in WebM only (Matroska BlockAdditions); with `args` the pixel format is the caller's. */
@@ -438,10 +457,12 @@ export function ffmpegArguments(
     audio,
     alpha,
     layers,
-  }: Pick<FFmpegOptions, 'output' | 'fps' | 'args' | 'audio' | 'alpha' | 'layers'>,
+    chroma = 'sharp',
+  }: Pick<FFmpegOptions, 'output' | 'fps' | 'args' | 'audio' | 'alpha' | 'layers' | 'chroma'>,
 ): string[] {
   checkAlpha(output, args, alpha);
-  const boxes = checkLayers(width, height, layers);
+  const boxes = checkLayers(width, height, layers),
+    own = ownChroma({ args, alpha, layers, chroma });
   const webm = /\.webm$/i.test(output),
     sound = audio
       ? {
@@ -468,7 +489,8 @@ export function ffmpegArguments(
       '-f',
       'rawvideo',
       '-pix_fmt',
-      'rgba',
+      own ? 'yuv420p' : 'rgba',
+      ...(own ? ['-color_range', 'tv', '-colorspace', 'bt709', '-chroma_sample_location', 'left'] : []),
       '-s',
       `${width}x${height}`,
       '-r',
@@ -476,7 +498,13 @@ export function ffmpegArguments(
       '-i',
       'pipe:0',
     ],
-    out = args ?? [...(webm ? [...colour(alpha ? 'yuva420p' : 'yuv420p'), ...VP9] : H264), ...(sound?.codec ?? [])];
+    // The engine's I420 already holds the matrix, range and siting: no scaler, only the frames' tags (ffmpeg 9 writes
+    // the frames' own tags over the output options) and the stream's.
+    out =
+      args ??
+      (own
+        ? ['-vf', TAG_FILTER, ...COLOUR_TAGS, '-pix_fmt', 'yuv420p', ...(webm ? VP9 : H264_CODEC), ...(sound?.codec ?? [])]
+        : [...(webm ? [...colour(alpha ? 'yuva420p' : 'yuv420p'), ...VP9] : H264), ...(sound?.codec ?? [])]);
   if (!boxes.length) return [...frames, ...(sound ? [...sound.input, ...sound.map] : ['-an']), ...out, output];
   // The output's -vf (the colour chain) moves to the end of the layer graph, which replaces it.
   const at = out.indexOf('-vf'),
@@ -599,7 +627,10 @@ export async function encodeWithFFmpeg(
   signal?.throwIfAborted();
   // Each layer file is read once first, so an untagged one is read with the engine's default matrix and range.
   const layers = options.layers === undefined ? undefined : await resolveLayers(options.layers, { ffmpeg, signal }),
-    settings = { ...options, layers };
+    settings = { ...options, layers },
+    own = ownChroma(settings),
+    pool = own ? new Yuv420Pool() : undefined,
+    ahead: Promise<Uint8Array>[] = [];
   const [program, ...first] = typeof ffmpeg === 'string' ? [ffmpeg] : ffmpeg;
   let child: ReturnType<typeof spawn> | undefined,
     finished: Promise<void> | undefined,
@@ -614,12 +645,24 @@ export async function encodeWithFFmpeg(
     sounding: Promise<void> | undefined;
   const stop = () => child?.kill();
   signal?.addEventListener('abort', stop, { once: true });
+  // One frame down the pipe, waiting for room when it is full.
+  const write = async (bytes: Uint8Array) => {
+    if (gone || !child) return;
+    if (!child.stdin!.write(bytes)) {
+      const pipe = child.stdin!,
+        room = () => wake();
+      pipe.once('drain', room);
+      await new Promise<void>((resolve) => (wake = resolve));
+      pipe.off('drain', room);
+    }
+  };
   try {
     for await (const frame of frames) {
       signal?.throwIfAborted();
       if (!child) {
         ({ width, height } = frame);
-        const even = !options.args && !/\.webm$/i.test(output);
+        // H.264 4:2:0 and the engine's own I420 code sizes in steps of two.
+        const even = (!options.args && !/\.webm$/i.test(output)) || own;
         [codedWidth, codedHeight] = even ? [width + (width & 1), height + (height & 1)] : [width, height];
         const running = spawn(program, [...first, ...ffmpegArguments(codedWidth, codedHeight, settings)], {
           stdio: audio ? ['pipe', 'ignore', 'pipe', 'pipe'] : ['pipe', 'ignore', 'pipe'],
@@ -662,19 +705,18 @@ export async function encodeWithFFmpeg(
         throw rangeError('Video frames must all be one size', 'headless');
       if (frame.data.length !== width * height * 4) throw rangeError('Frame data does not match its size', 'headless');
       if (gone) break;
-      const bytes =
+      const rgba =
         codedWidth === width && codedHeight === height
           ? frame.data
           : padFrame(frame.data, width, height, codedWidth, codedHeight);
-      if (!child.stdin!.write(bytes)) {
-        const pipe = child.stdin!,
-          room = () => wake();
-        pipe.once('drain', room);
-        await new Promise<void>((resolve) => (wake = resolve));
-        pipe.off('drain', room);
-      }
+      if (pool) {
+        // Converted on the pool ahead of the pipe, written in order.
+        ahead.push(pool.convert(rgba, codedWidth, codedHeight));
+        if (ahead.length >= pool.size * 2) await write(await ahead.shift()!);
+      } else await write(rgba);
       count++;
     }
+    while (ahead.length && !gone) await write(await ahead.shift()!);
     if (!child) throw fault('state', 'No frames to encode', 'headless');
     child.stdin!.end();
     await sounding;
@@ -692,6 +734,8 @@ export async function encodeWithFFmpeg(
   } finally {
     signal?.removeEventListener('abort', stop);
     if (child && !gone) child.kill();
+    for (const pending of ahead) pending.catch(() => {});
+    await pool?.close();
   }
 }
 
