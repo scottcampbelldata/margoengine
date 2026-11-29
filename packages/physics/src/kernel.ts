@@ -19,6 +19,7 @@ interface KernelExports extends WebAssembly.Exports {
   world_offset(column: number): number;
   world_columns(): number;
   world_reserve(bodies: number, colliders: number): number;
+  world_reserve_pairs(pairs: number): number;
   world_hash(): number;
   world_arena_hash(): number;
   world_workspace(column: number): number;
@@ -3575,6 +3576,18 @@ export class KernelWorld {
       throw bodyInput(
         `Cannot reserve ${bodies} bodies and ${colliders} colliders; the limit of each is 4194304 and what memory allows.`,
       );
+    this.bind();
+    return this;
+  }
+  /**
+   * Makes room for `pairs` pairs of colliders before a step needs them (doubling from the current rows, as a step grows
+   * them). A world's snapshots fit each other only at one capacity, so a scene that keys snapshots and then lets a pile
+   * of bodies come into contact reserves the pairs it will need first. Later steps give the same results.
+   * @throws MargoError (code `unsupported`) when the kernel cannot grow that far (536,870,912 pairs, or what memory allows).
+   */
+  reservePairs(pairs: number): this {
+    if (!Number.isSafeInteger(pairs) || pairs < 0 || !this.api.world_reserve_pairs(pairs))
+      throw bodyInput(`Cannot reserve ${pairs} pairs; the limit is 536870912 and what memory allows.`);
     this.bind();
     return this;
   }

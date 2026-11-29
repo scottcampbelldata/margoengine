@@ -568,8 +568,26 @@ impl World {
 
     /// Doubles the pair rows and the table, then fills the table again. False when memory cannot.
     fn grow_pairs(&mut self) -> bool {
+        let rows = self.header().capacity[3] * 2;
+        self.pairs_to(rows)
+    }
+
+    /// Grows the pair rows to at least `pairs` (doubling, as a step grows them, so the capacities are the ones a step would
+    /// reach), before any step needs them: a world whose snapshots must fit each other reserves its pairs first. Rows keep
+    /// their index and value, and the table is filled again, so later steps give the same results. False when memory cannot.
+    pub fn reserve_pairs(&mut self, pairs: u32) -> bool {
+        let mut rows = self.header().capacity[3];
+        while rows < pairs {
+            if rows > MAX_PAIRS / 2 {
+                return false;
+            }
+            rows *= 2;
+        }
+        rows == self.header().capacity[3] || self.pairs_to(rows)
+    }
+
+    fn pairs_to(&mut self, rows: u32) -> bool {
         let capacity = self.header().capacity;
-        let rows = capacity[3] * 2;
         let hulls = [capacity[7], capacity[8], capacity[9], capacity[10]];
         if rows > MAX_PAIRS || !self.grow(capacities(capacity[0], capacity[1], rows, hulls, capacity[11], mesh_capacity(&capacity), capacity[19], capacity[20], capacity[22])) {
             return false;

@@ -86,6 +86,11 @@ pub extern "C" fn world_columns() -> u32 {
 pub extern "C" fn world_reserve(bodies: u32, colliders: u32) -> u32 {
     world().reserve(bodies, colliders) as u32
 }
+/// Grows the pair rows to at least `pairs` before a step needs them; 0 when memory or the limit cannot.
+#[unsafe(no_mangle)]
+pub extern "C" fn world_reserve_pairs(pairs: u32) -> u32 {
+    world().reserve_pairs(pairs) as u32
+}
 /// Makes room for a snapshot of `bytes`; 0 when memory cannot hold it. JS then writes the block with one copy.
 #[unsafe(no_mangle)]
 pub extern "C" fn world_ensure(bytes: u32) -> u32 {

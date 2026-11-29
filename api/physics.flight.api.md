@@ -1146,6 +1146,7 @@ class KernelWorld {
     snapshot(): Uint8Array;
     restore(snapshot: Uint8Array): this;
     reserve(bodies: number, colliders?: number): this;
+    reservePairs(pairs: number): this;
 }
 
 interface KernelWorldOptions {
