@@ -174,6 +174,17 @@ test('an engine target: disposed, WebGL2 and disposal during the job', async () 
   engine.disposed = true;
   lose('destroyed', 'Device was destroyed.');
   await assert.rejects(job, failedWith(/Engine was disposed/, 'disposed'));
+  // Firefox 161 order (KB-FF-READBACK1): disposal rejects the pending map ("Buffer unmapped") at once and the device
+  // reports its loss later than the 50 ms a failing GPU call waits for it. Still 'disposed', not 'failed'.
+  let refuse;
+  const late = fakeDevice({ map: () => new Promise((_, reject) => (refuse = reject)) }),
+    second = { disposed: false, gpu: late.device },
+    pending = computeReadback(second, 4, body(output), output);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  second.disposed = true;
+  refuse(new DOMException('Buffer unmapped', 'AbortError'));
+  setTimeout(() => late.lose('destroyed', 'Device was destroyed.'), 200);
+  await assert.rejects(pending, failedWith(/Engine was disposed/, 'disposed'));
 });
 
 test('validation and memory errors from the GPU reject with the GPU message and release the job', async () => {

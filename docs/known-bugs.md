@@ -551,6 +551,19 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   `facing` (`shared/shadow-source.js` `receiverNormal`); scatter's `lightSide` takes either form.
 - **Regression test:** `packages/shadows/test/back-face-browser.mjs` (both frames match, 0 differing pixels, on WebGPU
   and with `--compat`).
+### Fixed 2026-11-29: a compute readback cut off by engine disposal rejected 'failed' in Firefox, not 'disposed' (KB-FF-READBACK1, shader; found by KB5076)
+
+- **Repro:** native Firefox 161.0, `shader/test:gpu`: "engine disposed at mapping: ... code 'failed' ... Compute
+  readback \"dispose-mapping\" failed: Buffer unmapped" where `'disposed'` is documented.
+- **Cause:** `computeReadback` names disposal only through `device.lost`: a failing GPU promise waits up to 50 ms for
+  the loss before settling `'failed'`. Firefox rejects the pending `mapAsync` at disposal and reports the loss later
+  than that, so the job settled `'failed'`.
+- **Fix:** a failing GPU call on a disposed engine settles `'disposed'` at once (packages/shader/src/readback.ts), and
+  so does one whose wait ends with the engine disposed. The 50 ms wait still separates a lost device from a GPU error.
+- **Regression:** packages/shader/test/readback.test.js "an engine target: disposed, WebGL2 and disposal during the
+  job" (a map refused at disposal, the loss 200 ms later; fails before the fix). The native Firefox rerun of
+  shader test:gpu is owed after the chunk run (KB5076).
+
 ### Fixed 2026-11-29: transitions' output-format check used `-srgb` targets core cannot draw, which only Firefox reported (KB-FF-SRGBVIEW1, transitions test; found by KB5076)
 
 - **Repro:** native Firefox 161.0, `transitions/test:gpu`: "1x output rgba8unorm-srgb: Validation Error ... In

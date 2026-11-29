@@ -103,25 +103,32 @@ export async function computeReadback<T extends StorageType>(
       else reject(error);
     };
     const abort = () => settle(signal?.reason ?? new DOMException(`Compute readback "${name}" aborted`, 'AbortError'));
+    const disposed = () =>
+      new MargoError('disposed', `Engine was disposed during compute readback "${name}"; nothing was read back`);
     const lost = (info: GPUDeviceLostInfo) =>
       settle(
         runtime?.disposed
-          ? new MargoError('disposed', `Engine was disposed during compute readback "${name}"; nothing was read back`)
+          ? disposed()
           : new MargoError(
               'failed',
               `GPU device was lost (${info.reason}: ${info.message}) during compute readback "${name}"; run it again on a live device`,
             ),
       );
     // A GPU promise that rejects because the device went away settles as that loss: give device.lost a moment first.
+    // A disposed engine needs no wait: Firefox 161 rejects the pending map ("Buffer unmapped") at disposal and reports
+    // the loss later than that moment, so the job failed with 'failed' there (KB-FF-READBACK1).
     const failed = (error: unknown) => {
+      if (runtime?.disposed) return settle(disposed());
       let pause: ReturnType<typeof setTimeout> | undefined;
       void Promise.race([device.lost, new Promise((wait) => (pause = setTimeout(wait, 50)))]).then(() => {
         clearTimeout(pause);
         settle(
-          new MargoError(
-            'failed',
-            `Compute readback "${name}" failed: ${error instanceof Error ? error.message : String(error)}`,
-          ),
+          runtime?.disposed
+            ? disposed()
+            : new MargoError(
+                'failed',
+                `Compute readback "${name}" failed: ${error instanceof Error ? error.message : String(error)}`,
+              ),
         );
       });
     };
