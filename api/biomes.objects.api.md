@@ -20,6 +20,7 @@ export interface BiomeMeshPart {
     readonly color: readonly [number, number, number];
     readonly kind: 'bark' | 'foliage' | 'stone';
     readonly textures?: ScatterTextures;
+    readonly leafTransmission?: boolean | readonly [number, number, number];
 }
 
 export class BiomeObjects implements Disposable {

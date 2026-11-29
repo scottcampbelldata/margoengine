@@ -8,7 +8,7 @@ import {
   type PassContext,
 } from '@margoengine/core/extension';
 import { windShader, validateSway, validateWind, type ScatterSway, type ScatterWind } from './wind.js';
-import { translucencyShader } from './translucency.js';
+import { lightSide, translucencyShader } from './translucency.js';
 import { sameBindings, snapshotBindings } from './bindings.js';
 import { MargoError } from '@margoengine/math/errors';
 import { overlayDepthPass } from '../../shared/pass.js';
@@ -434,7 +434,7 @@ export class ScatterInstances implements EnginePlugin {
   /** Core's lit shader with the instances' wind, vertex colour, occlusion, emission and translucency. */
   private colourCode(shader: string): string {
     const lucent = this.translucent;
-    return (
+    const code =
       windShader +
       (lucent ? translucencyShader : '') +
       shader
@@ -469,13 +469,14 @@ export class ScatterInstances implements EnginePlugin {
             'o.occlusion=clamp(i.vertexColor.a,0.0,1.0);',
         )
         .replace('i.color*(1.0-i.material.y)*', 'i.color*(1.0-i.material.y)*i.occlusion*')
-        .replace(
-          /let linear=([^;]+);/,
-          lucent
-            ? 'let linear=$1+foliageTranslucency(n,v,l,i.occlusion,i.translucency)*i.color*frame.radiance.xyz*frame.light.w+i.emissive;'
-            : 'let linear=$1+i.emissive;',
+        .replace(/let linear=([^;]+);/, 'let linear=$1+i.emissive;');
+    // Translucency joins core's direct light, so the sun's shadows apply to it.
+    return lucent
+      ? lightSide(code).replace(
+          'let direct=',
+          'let direct=foliageTranslucency(n,v,l,i.occlusion,i.translucency)*i.color+',
         )
-    );
+      : code;
   }
   private drawColour(c: ScatterPassContext): void {
     const changed = !sameBindings(this.bindings, c.bindings);

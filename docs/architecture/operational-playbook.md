@@ -12746,3 +12746,13 @@ coverage are included in snapshots. The clock region's identity records the
 shape so a differently shaped map with the same cell count cannot restore
 its rows under a new stride. The renderer reads the accepted field to draw
 observed perimeter changes in the documentary cutaway.
+
+### Section 5 evidence: foliage cards have one winding and pass sunlight (2026-11-29)
+
+- Every generator foliage card has one winding with its front toward its shading normal
+  (`packages/procedural/test/card-winding.test.js`); foliage draws double sided and core's flipped back-face normal is
+  the card's other side. No second back-face lighting model.
+- Light through leaves is a term of core's `direct`, so a patch of the sun's light (shadows) covers it; under shadows
+  drawn only under shadows; the lookup of a surface lit from behind offsets toward the sun (`packages/scatter/test/leaf-transmission.test.js`,
+  shader text under a shadow-patched core shader; frames of Above the Treeline on WebGPU).
+- Missing evidence: a pixel proof on the WebGL2 layer, and KB-SHADOWS-BACKFACE1 for core's own double-sided surfaces.

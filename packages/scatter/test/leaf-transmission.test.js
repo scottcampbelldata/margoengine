@@ -1,0 +1,89 @@
+// Light through leaves (2026-11-29, KB-SCATTER-LEAFLIGHT1): a tree's foliage lit from behind drew black, since nothing
+// but grass blades passed any sunlight. Leaf cards now take a diffuse transmission lobe in core's direct light, so the
+// sun's shadows apply to it, and the shadow lookup of a leaf lit from behind steps toward the sun.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Geometry, PbrMaterial } from '@margoengine/core';
+import { Scatter } from '../dist/index.js';
+import { GrassScatter } from '../dist/grass.js';
+import { optionalGPU } from '../../../tests/support/optional-gpu.js';
+import { wgsl } from '../../core/src/shaders.ts';
+
+const card = new Geometry([-0.5, 0, 0, 0.5, 0, 0, 0, 1, 0], [0, 0, 1, 0, 0, 1, 0, 0, 1], [0, 1, 2]);
+const textures = (alphaCutoff) => ({
+  uvs: new Float32Array([0, 0, 1, 0, 0.5, 1]),
+  baseColor: { width: 2, height: 2, data: new Uint8Array(16).fill(255) },
+  ...(alphaCutoff ? { alphaCutoff } : {}),
+});
+// Core's shader as an attached Shadows leaves it.
+const shadowed = wgsl.replace('let linear=direct*', 'let linear=shadowLit(direct,i.position,i.normal)*');
+
+/** The lit module's text for a scatter of `options`, under a shader a Shadows patched unless another is given. */
+function lit(options, Kind = Scatter, shader = shadowed) {
+  const h = optionalGPU();
+  h.engine.lighting = {
+    direction: new Float32Array([-1, 0.13, 0, 1]),
+    radiance: new Float32Array([1, 0.8, 0.54, 0.18]),
+  };
+  h.context.shader = shader;
+  h.context.bindings = [];
+  const effect = Kind === Scatter ? new Scatter(card, { count: 4, ...options }) : new Kind({ count: 4, ...options });
+  h.engine.use(effect);
+  h.engine.frameGraph.execute(h.context);
+  const code = h.pipelines.find((p) => p.fragment).vertex.module.code;
+  effect.dispose();
+  return code;
+}
+const leaves = { material: new PbrMaterial(), textures: textures(0.5) };
+const lightSide = 'shadowLit(direct,i.position,i.normal*select(-1.0,1.0,dot(i.normal,l)>=0.0))';
+
+test('leaf cards pass sunlight by default, inside the shadowed direct light', () => {
+  const code = lit(leaves);
+  assert.match(code, /let direct=scatterLeaf\(n,l,surfColor,surfMetal\)\+/);
+  assert.match(code, /vec3f\(1\.090900,1\.172600,0\.000000\)/, 'the measured green leaf');
+  assert.match(code, /max\(-dot\(n,l\),0\.0\)\/3\.14159265/, 'only a face turned from the sun');
+  assert.ok(code.includes(lightSide), 'the shadow lookup steps toward the sun');
+  assert.equal(code.match(/let linear=([^;]+);/)[1].includes('scatterLeaf'), false, 'not added past the shadows');
+});
+
+test('solid, one-sided and uncut surfaces pass none unless asked; false turns it off', () => {
+  for (const options of [
+    { material: new PbrMaterial() },
+    // A map without a stated cut-off (a bark): masked by the default, yet not taken for leaves.
+    { material: new PbrMaterial(), textures: textures(0) },
+    { material: new PbrMaterial({ doubleSided: false }), textures: textures(0.5) },
+    { ...leaves, leafTransmission: false },
+  ]) {
+    const code = lit(options);
+    assert.doesNotMatch(code, /scatterLeaf/);
+    assert.ok(code.includes('shadowLit(direct,i.position,i.normal)'), 'the lookup as before');
+  }
+  assert.match(
+    lit({ material: new PbrMaterial(), leafTransmission: true }),
+    /scatterLeaf\(n,l,i\.color,i\.material\.y\)/,
+  );
+  assert.match(lit({ ...leaves, leafTransmission: [0.5, 0.25, 0] }), /vec3f\(0\.500000,0\.250000,0\.000000\)/);
+});
+
+test('without shadows nothing says whether the sun reaches a leaf, and none passes', () => {
+  for (const options of [leaves, { ...leaves, leafTransmission: true }])
+    assert.doesNotMatch(lit(options, Scatter, wgsl), /scatterLeaf/);
+});
+
+test('leafTransmission is checked', () => {
+  const material = new PbrMaterial();
+  for (const leafTransmission of [[1, 1], [1, 1, 5], [-1, 0, 0], [NaN, 0, 0], 1])
+    assert.throws(() => new Scatter(card, { material, leafTransmission }), {
+      name: 'RangeError',
+      message: /true, false or three numbers/,
+    });
+  for (const options of [{ leafTransmission: true }, { material, blades: {}, leafTransmission: true }])
+    assert.throws(() => new Scatter(card, options), { name: 'RangeError', message: /needs a material; blades take/ });
+});
+
+test('light through grass blades is in the shadowed direct light too', () => {
+  const code = lit({ material: new PbrMaterial(), blades: { translucency: 0.6 } }, GrassScatter);
+  assert.match(code, /let direct=foliageTranslucency\([^;]+i\.transl\)\*vec3f\(1\.0909,1\.1726,0\.0\)\*i\.color\+/);
+  assert.ok(code.includes(lightSide));
+  assert.equal(code.match(/let linear=([^;]+);/)[1].includes('foliageTranslucency'), false);
+});

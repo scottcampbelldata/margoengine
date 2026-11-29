@@ -332,7 +332,7 @@ test('grassPoseCode: cured blades take the dry colour at their own brightness, a
 test('grassPoseCode: blades turn in hue, yellow, brown from the tip and tint the light through them', () => {
   const translucent = litStage.replace(
     'return o;}',
-    'return o;}\n@fragment fn fragment()->@location(0) vec4f {let linear=a+foliageTranslucency(n,v,l,1.0,i.transl)*i.color*frame.radiance.xyz*frame.light.w;}',
+    'return o;}\n@fragment fn fragment()->@location(0) vec4f {let direct=foliageTranslucency(n,v,l,1.0,i.transl)*i.color+a;}',
   );
   const code = grassPoseCode(translucent, {
     hue: 0.05,
@@ -347,7 +347,7 @@ test('grassPoseCode: blades turn in hue, yellow, brown from the tip and tint the
   assert.match(code, /let dieback=0\.5\*grassHash\(seed\^0x0bf03d2bu\);grassTip=clamp\(\(along-1\.0\+dieback\)\/max\(dieback,1e-4\),0\.0,1\.0\);/);
   assert.match(code, /o\.color=mix\(o\.color,vec3f\(0\.25,0\.5,0\.125\)\*lum,grassTone\.w\);/);
   assert.match(code, /let turn=grassTone\.z\*6\.2831853;/);
-  assert.match(code, /\*i\.color\*vec3f\(1\.5,1\.25,0\.0\)\*frame\.radiance\.xyz\*frame\.light\.w;/);
+  assert.match(code, /i\.transl\)\*vec3f\(1\.5,1\.25,0\.0\)\*i\.color\+a;/);
   for (const bad of [{ hue: 0.6 }, { yellow: -1 }, { tipBrown: 2 }, { yellowColor: [1, 2, 0] }, { transmittance: [5, 1, 1] }])
     assert.throws(
       () => grassShape(bad),

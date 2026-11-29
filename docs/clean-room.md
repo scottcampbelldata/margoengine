@@ -22355,3 +22355,21 @@ https://docs.unity.com/en-us/speedtree-modeler/10/leaf-generator-properties; doc
 `'surface'` shape's normal is the density field's gradient at the vertex itself, so no surface is extracted; leaf cards
 found as connected pieces of the mesh; the cone and ellipsoid in closed form; at most 4,000 cards as density
 generators.
+
+## Light through leaves (`@margoengine/scatter` `leafTransmission`, 2026-11-29)
+
+Written from the public descriptions of thin-leaf transmission; no engine source or companion code was read.
+
+- R. Habel, A. Kusternig and M. Wimmer, "Physically based real-time translucency for leaves", Rendering Techniques 2007
+  (Eurographics Symposium on Rendering), pp. 253-263, https://cg.tuwien.ac.at/research/publications/2007/Habel_2007_RTT
+  (abstract and search excerpts: light transmitted through a directly lit leaf is scattered inside it).
+- L. Wang, W. Wang, J. Dorsey, X. Yang, B. Guo and H.-Y. Shum, "Real-time rendering of plant leaves", ACM Transactions
+  on Graphics 24(3), 2005, pp. 712-719, https://doi.org/10.1145/1073204.1073252 (abstract and search excerpts: a leaf
+  as a reflectance and a transmittance distribution, both measurable).
+- Khronos Group, glTF extension proposal KHR_materials_diffuse_transmission,
+  https://github.com/KhronosGroup/glTF/pull/1825 (search excerpts: thin leaves as a mix of a diffuse reflection and a
+  diffuse transmission to the other side; not ratified).
+- Measured leaf transmittance and reflectance: ANGERS 2003, already credited in THIRD-PARTY-NOTICES.md for the grass.
+
+Margo's own: the lobe is the Lambertian one on the face turned from the sun, tinted by the measured ratio over the
+albedo, added to core's direct light so the sun's shadows apply, with the shadow offset toward the sun.

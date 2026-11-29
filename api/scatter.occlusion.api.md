@@ -193,6 +193,7 @@ interface ScatterOptions {
     color?: readonly [number, number, number];
     material?: PbrMaterial;
     textures?: ScatterTextures;
+    leafTransmission?: boolean | readonly [number, number, number];
     exclusions?: readonly GroundBounds[];
     clearings?: readonly ScatterClearing[];
     thinning?: ScatterThinningSource;

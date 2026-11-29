@@ -148,6 +148,16 @@ export interface ScatterOptions {
    * a vertex, three texture reads a pixel and, with a cut-out, a fragment stage in the shadow pass.
    */
   textures?: ScatterTextures;
+  /**
+   * Sunlight through thin leaves: a face turned from the sun shows the light its leaf transmits, a diffuse transmission
+   * lobe in the sun's shadows, drawn only where an attached `Shadows` covers the sun (the README's "Light through
+   * leaves" gives the reason and the research). `true` takes a measured green
+   * leaf's transmittance over reflectance, [1.0909, 1.1726, 0] in linear RGB, times the albedo; three numbers 0 to 4
+   * give another leaf's; `false` draws none. Default: `true` for leaf cards, a double-sided material whose textures
+   * state a cut-out (`textures.alphaCutoff` set above 0), and otherwise `false`. Needs `material`; `blades` take
+   * `blades.translucency` instead. Fixed for the scatter's life.
+   */
+  leafTransmission?: boolean | readonly [number, number, number];
   /** World XZ rectangles `[minX, minZ, maxX, maxZ]` kept free of instances (up to 1,000,000). */
   exclusions?: readonly GroundBounds[];
   /**

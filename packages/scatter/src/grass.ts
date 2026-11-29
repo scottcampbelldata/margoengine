@@ -315,8 +315,8 @@ fn scatterPose(p:vec3f,n:vec3f,position:vec4f,rotation:vec4f,ground:vec4f,blade:
     )
     .replace(
       // Light through the blade: the measured transmittance over reflectance tints the translucency term.
-      '*i.color*frame.radiance.xyz*frame.light.w',
-      `*i.color*vec3f(${s.transmittance.map(f).join(',')})*frame.radiance.xyz*frame.light.w`,
+      'i.transl)*',
+      `i.transl)*vec3f(${s.transmittance.map(f).join(',')})*`,
     );
 }
 

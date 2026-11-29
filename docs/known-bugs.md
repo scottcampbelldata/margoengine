@@ -117,6 +117,46 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Owners (manager, 2026-11-29):** the conifer imposter's winding stays with KB-PROCEDURAL-OAKIMPOSTER1's lane (lane
   C); fir sprays and shrubs, and back-face leaf transmission in scatter, are lane E's.
 
+### Fixed 2026-11-29: tree foliage seen from the side away from the sun drew near black (KB-SCATTER-LEAFLIGHT1, scatter)
+
+- **Seen:** Above the Treeline meadow stills: the subalpine firs' undersides near black, crowns merging into one dark
+  mass (fir pixels, linear luminance p10/p50/p90 0.0055/0.0210/0.0577).
+- **Cause:** only grass blades could pass sunlight; a leaf card lit from behind had sky light alone, though a leaf
+  passes about as much visible light as it reflects.
+- **Fix:** `ScatterOptions.leafTransmission`, a diffuse transmission lobe in core's direct light, on by default for
+  double-sided cut-out leaf cards under `Shadows`; the biome shrubs, ferns and palm fronds ask for it.
+- **Frames** (RTX A6000, WebGPU, the film's own stills, this change over ecd8c518b0): pixels changed by more than 8
+  levels are 16.4 percent of the meadow, 8.5 of the climb and 2.4 of the distant trees; their linear luminance, median,
+  0.0166 to 0.0387, 0.0193 to 0.0386 and 0.0238 to 0.0423. By eye the near crowns show green undersides and stand
+  apart; far stands change little. Not checked on the WebGL2 layer.
+- **Regression test:** `packages/scatter/test/leaf-transmission.test.js`.
+- **Open weak spots:** the biome look check's oak forest passes (0.0656 over ecd8c518b0, floor 0.062) because none is
+  drawn without shadows. Measured on e3e7982af9, where it stood at 0.0687: 0.0544 if the lobe were drawn there, and
+  under shadows 0.0591 against 0.0703 without the lobe. Conifer needles take the broadleaf transmittance, so the film's
+  firs turn a warmer, lighter green than a subalpine fir's.
+
+### Fixed 2026-11-29: light through blades and foliage ignored shadows (KB-SCATTER-TRANSLSHADOW1, scatter)
+
+- **Repro:** a `Scatter` with `blades.translucency`, or a `ScatterInstances` batch with `translucency`, under attached
+  `Shadows`: the lit fragment added the translucent term after `shadowLit(direct, ...)`, so a blade or leaf in a hill's
+  shadow glowed as in the sun.
+- **Cause:** both stages appended the term to `let linear=`, past the shadows patch of core's direct light.
+- **Fix:** the term is part of core's `direct`, so every patch of the sun's light applies to it, and the shadow lookup
+  of a surface lit from behind offsets toward the sun (`translucency.ts` `lightSide`).
+- **Regression test:** `packages/scatter/test/leaf-transmission.test.js` "light through grass blades is in the shadowed
+  direct light too"; `packages/scatter/test/instances.test.js` "foliage translucency adds wrapped back-light only when a
+  batch asks for it".
+
+### Open 2026-11-29: a double-sided surface lit on its back face looks up shadows on its dark side (KB-SHADOWS-BACKFACE1, shadows)
+
+- **Repro (from the code, not yet shown on a frame):** a double-sided core mesh whose vertex normal points away from
+  the sun, seen from the sunlit side, under `Shadows`: core shades it with the flipped normal, but the patched shader
+  calls `shadowLit(direct, i.position, i.normal)`, so the lookup's normal offset steps away from the sun, behind the
+  surface's own depth.
+- **Cause:** `Shadows.shader` and the virtual map's pass the vertex normal, not the one facing the viewer or the sun.
+  Scatter's leaf and translucent stages offset toward the sun themselves.
+- **Next:** pass the light-side normal from the shadows patches, with a pixel test on both backends.
+
 ### Fixed 2026-11-29: biomes copied the physics Wasm kernel loader, and quality duplicates went red on main (KB-DUP-WASMCOMPILE1, biomes)
 
 - **Seen:** local CI `npm run quality` (run 2026-11-29T03-00, at b14cc43c21): "quality duplicates: FAIL, 1 new or worse",

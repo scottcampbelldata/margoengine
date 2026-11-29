@@ -203,7 +203,7 @@ test('translucent blades add the sun seen through them, and translucency 0 leave
   assert.match(lucent, /fn foliageTranslucency\(/);
   assert.match(
     lucent,
-    /\+foliageTranslucency\(normalize\(i\.normal\)\*select\(-1\.0,1\.0,facing\),v,l,1\.0,i\.transl\)\*i\.color\*frame\.radiance\.xyz\*frame\.light\.w;/,
+    /let direct=foliageTranslucency\(normalize\(i\.normal\)\*select\(-1\.0,1\.0,facing\),v,l,1\.0,i\.transl\)\*i\.color\+/,
   );
   assert.match(lucent, /@location\(\d+\) @interpolate\(flat\) transl:f32/);
   assert.match(lucent, /o\.transl=material\[5\]\.x;/);

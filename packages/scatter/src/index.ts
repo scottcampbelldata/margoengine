@@ -29,7 +29,7 @@ import {
   type MipChain,
 } from './maps.js';
 export type { ScatterImage, ScatterTextures } from './maps.js';
-import { translucencyShader } from './translucency.js';
+import { leafStage, leafTransmittance, lightSide, translucencyShader } from './translucency.js';
 import { contactStages, contactValues } from './contact.js';
 export type { ScatterBase, ScatterCrown, ScatterSkyOcclusion } from './contact.js';
 import { fadeCode, pixelFootprint, poseShader } from './pose.js';
@@ -584,6 +584,8 @@ export class Scatter implements EnginePlugin {
   private readonly fade: boolean;
   /** `blades.translucency`, read from the material uniform once the lit shader has the stage (0: the shader as it was). */
   private translucency = 0;
+  /** Leaf transmittance over reflectance (`leafTransmission`), or none. */
+  private readonly leaf: readonly number[] | undefined;
   /** The cull reach before `blades.widen` widens it, and the last LOD distance the blades widen toward. */
   private bladeReach = 0;
   private lodEnd = 1;
@@ -668,6 +670,19 @@ export class Scatter implements EnginePlugin {
       );
       this.cut = cutoffOf(options.textures);
     }
+    const leaf = options.leafTransmission;
+    if (
+      leaf !== undefined &&
+      typeof leaf !== 'boolean' &&
+      !(Array.isArray(leaf) && leaf.length === 3 && leaf.every((v) => Number.isFinite(v) && v >= 0 && v <= 4))
+    )
+      throw new RangeError('Scatter leafTransmission must be true, false or three numbers from 0 to 4');
+    if (leaf && (!options.material || options.blades))
+      throw new RangeError('Scatter leafTransmission needs a material; blades take blades.translucency instead');
+    // On by default for leaf cards: a stated cut-out drawn from both sides.
+    const through =
+      leaf ?? ((options.textures?.alphaCutoff ?? 0) > 0 && !options.blades && options.material!.data[6] > 0.5);
+    this.leaf = through ? (through === true ? leafTransmittance : [...(through as readonly number[])]) : undefined;
     if (!Number.isFinite(lodFade) || lodFade < 0 || lodFade > 100000)
       throw new RangeError('Invalid scatter LOD fade; set lodFade to a finite number from 0 to 100000.');
     if (
@@ -1495,14 +1510,16 @@ export class Scatter implements EnginePlugin {
             coreNormal,
             'let n=normalize(mix(normalize(i.normal)*select(-1.0,1.0,facing),i.ground.xyz,i.ground.w));',
           );
-        // Translucent blades add the sun seen through them, from the blade's own normal (before the ground blend).
+        // Translucent blades add the sun seen through them to the direct light, from the blade's own normal (before the
+        // ground blend).
         if (translucent)
           code =
             translucencyShader +
-            code.replace(
-              /let linear=([^;]+);/,
-              `let linear=$1+foliageTranslucency(normalize(i.normal)*select(-1.0,1.0,facing),v,l,1.0,i.transl)*i.color*frame.radiance.xyz*frame.light.w;`,
+            lightSide(code).replace(
+              'let direct=',
+              'let direct=foliageTranslucency(normalize(i.normal)*select(-1.0,1.0,facing),v,l,1.0,i.transl)*i.color+',
             );
+        if (this.leaf) code = leafStage(code, this.leaf);
       }
       if (declarations !== undefined) {
         const captured = captureStage(code, declarations);

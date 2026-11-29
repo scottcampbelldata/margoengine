@@ -129,9 +129,10 @@ test('foliage translucency adds wrapped back-light only when a batch asks for it
   assert.match(lit.code, /o\.emissive=i\.emissive\.rgb\*frame\.windTime\.y;o\.translucency=i\.emissive\.w;/);
   assert.match(
     lit.code,
-    /let linear=direct\*0\.5\*[^;]+\+foliageTranslucency\(n,v,l,i\.occlusion,i\.translucency\)\*i\.color\*frame\.radiance\.xyz\*frame\.light\.w\+i\.emissive;/,
-    'added outside the shadowed direct term, before emission',
+    /let direct=foliageTranslucency\(n,v,l,i\.occlusion,i\.translucency\)\*i\.color\+/,
+    'part of the direct light, so what scales it (the sun shadows) scales the light through the leaf',
   );
+  assert.match(lit.code, /let linear=direct\*0\.5\*[^;]+\+i\.emissive;/);
   assert.equal(lit.render.vertex.buffers[1].attributes.find((a) => a.shaderLocation === 9).format, 'float32x4');
   assert.equal(lit.render.vertex.buffers[1].arrayStride, 144, 'packed into the unused emissive.w slot');
   assert.deepEqual(

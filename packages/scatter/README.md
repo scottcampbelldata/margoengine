@@ -168,7 +168,7 @@ core's shading normal untouched. Cost: one distance per vertex, one extra varyin
 and one mix and normalize per fragment.
 `translucency` (0-1, default 0) lets the sun through the blades, with the same wrapped back-light translucency
 as `ScatterBatch.translucency` (Barre-Brisebois and Bouchard, GDC 2011): blades glow against a low sun instead of
-reading as flat card; 0 leaves the lit shader as it was.
+reading as flat card, and the sun's shadows apply to that light; 0 leaves the lit shader as it was.
 
 LOD meshes must use matching origins, scale and shading. For procedural rocks,
 pass `true` as the third argument to `icosahedronGeometry(radius, detail, true)`
@@ -186,8 +186,8 @@ and water, so water refraction and depth occlusion include grass and rocks.
 cascade, depth only, with the colour pass's pose, ground fit and wind, its position `@invariant` (WGSL 12.10) as every Margo shadow caster's is, so another program drawing the same surface writes the same depth bit for bit (the per-cascade list draw and the full draw among them). A lit
 scatter (`material`) also receives. The instances drawn are the ones culled
 against the camera that frame, so an instance outside the view casts no shadow
-onto ground inside it (a tall tree just behind the camera, say), as with the
-unshadowed translucency below. Before the cascades draw, `prepareShadow` (which
+onto ground inside it (a tall tree just behind the camera, say). Before the
+cascades draw, `prepareShadow` (which
 `Shadows` calls once per frame) culls those instances per cascade in one compute
 pass: an instance whose posed bounds (the meshes' reach, doubled for wind and
 widened for blades, times its scale) lie wholly outside a cascade's light box
@@ -501,9 +501,9 @@ a lobe around the direction away from the sun, bent by the normal so curved
 canopies light unevenly, plus wrapped diffuse on the side facing away from it.
 It scales with the vertex occlusion (alpha), so outer leaves glow and a canopy's
 core does not, and with the albedo and sun colour; 1 matches the front-lit
-diffuse. It is not shadowed, because a canopy's own shadow map would hide its
-back-lit side, so a tree in a hill's shadow keeps a faint glow. It rides in the
-unused fourth float of the instance emission; without any translucent batch the
+diffuse. It is part of the direct light, so the sun's shadows apply to it: a
+tree in a hill's shadow does not glow, and a leaf behind other leaves takes what
+reaches it. It rides in the unused fourth float of the instance emission; without any translucent batch the
 shader and vertex layout are unchanged. Cost when on: about 15 ALU per fragment
 of that ScatterInstances draw.
 
@@ -581,6 +581,49 @@ WebGL2 compatibility layer a textured plain `Scatter` draws through the layer's 
 does), not scatter's own compatibility route. Sources: Khronos glTF 2.0 (2021) section 3.9; Schueler, "Normal Mapping
 Without Precomputed Tangents" (ShaderX5, 2006; note 2013); Mikkelsen, "Bump Mapping Unparametrized Surfaces on the GPU"
 (JGT 2010); Castano, "Computing Alpha Mipmaps" (2010); Wyman and McGuire, "Hashed Alpha Testing" (JCGT 6(2), 2017).
+
+## Light through leaves: `leafTransmission`
+
+A thin leaf passes about as much visible light as it reflects, so foliage seen from the side away from the sun glows
+rather than going black. A lit `Scatter` or `ScatterTiles` under attached `Shadows` adds that light on every face turned
+from the sun: a diffuse transmission lobe, albedo x T x 0.96 x max(-n.l, 0) / pi, where T is the leaf's transmittance
+over its reflectance and the transmitted albedo is held to what the reflected one leaves of 1. It is part of core's
+direct light, so the sun's shadows apply to it (the shadow lookup of a leaf lit from behind steps toward the sun), and
+each pixel still makes one shadow lookup. Add the scatter with `shadows.add` too, so crowns shade their own leaves.
+
+Without `Shadows` none is drawn: nothing then says whether the sun reaches a leaf's far side, every card of a crown
+would glow through, and the crown would lose the shading that parts its clusters.
+
+Under shadows it is on by default for leaf cards: a double-sided material whose `textures` state an `alphaCutoff` above 0 (the cards of
+`@margoengine/procedural`'s conifers and broadleaves, and glTF `MASK` plants). Set `leafTransmission: true` for leaves
+that are modelled rather than cut out (the biome forests do so for their shrubs, ferns and palm fronds), `false` to turn
+it off, or three numbers 0 to 4 for another leaf. The default T, [1.0909, 1.1726, 0] in linear RGB, is the measured one
+of green sycamore maple leaves (ANGERS Leaf Optical Properties Database, 2003; the values grass blades use), so conifer
+needles take a broadleaf's value too; pass your own for a species you have measured. Sky light through a leaf is not
+modelled.
+
+```ts
+import { Engine, Geometry, PbrMaterial } from '@margoengine/core';
+import { Scatter } from '@margoengine/scatter';
+import { Shadows } from '@margoengine/shadows';
+const engine = await Engine.create(document.querySelector('canvas')!);
+const shadows = Shadows.attach(engine);
+// A modelled leaf (no cut-out map), so ask for the light through it.
+const leaf = new Geometry([-0.1, 0, 0, 0.1, 0, 0, 0, 0.3, 0], [0, 0, 1, 0, 0, 1, 0, 0, 1], [0, 1, 2]);
+const plants = Scatter.attach(engine, leaf, {
+  count: 2000,
+  material: new PbrMaterial({ color: '#4b7a2c', roughness: 0.8 }),
+  leafTransmission: true,
+});
+shadows.add(plants);
+engine.start();
+```
+
+Sources: Habel, Kusternig and Wimmer, "Physically based real-time translucency for leaves" (Eurographics Symposium on
+Rendering 2007, 253-263, https://cg.tuwien.ac.at/research/publications/2007/Habel_2007_RTT); Wang, Wang, Dorsey, Yang,
+Guo and Shum, "Real-time rendering of plant leaves" (ACM Transactions on Graphics 24(3), 2005, 712-719,
+https://doi.org/10.1145/1073204.1073252); the diffuse transmission model of the glTF extension proposal
+`KHR_materials_diffuse_transmission` (Khronos Group).
 
 ## Whole glTF plants: `@margoengine/scatter/textured`
 

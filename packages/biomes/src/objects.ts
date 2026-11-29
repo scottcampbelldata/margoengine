@@ -137,6 +137,12 @@ export interface BiomeMeshPart {
    * base colour map (the glTF factor): `[1, 1, 1]` draws it as authored. Default none: `color` alone.
    */
   readonly textures?: ScatterTextures;
+  /**
+   * Sunlight through thin leaves, as `ScatterOptions.leafTransmission` of `@margoengine/scatter`: set it `true` for a
+   * foliage part of single leaves or fronds without a cut-out texture. Default: scatter's own, on for a part whose
+   * textures cut its leaf cards out.
+   */
+  readonly leafTransmission?: boolean | readonly [number, number, number];
 }
 
 /**
@@ -430,6 +436,8 @@ type Part = {
   kind: Kind;
   blades?: boolean;
   textures?: ScatterTextures;
+  /** Scatter's `leafTransmission`: set for thin leaves without a cut-out texture, else scatter's default. */
+  leafTransmission?: BiomeMeshPart['leafTransmission'];
   /**
    * The mean linear colour a textured part's image carries under its white `color` (a broadleaf's leaf atlas): the
    * seasons tint such a part by the ratio of the tinted mean to the mean, which is exact at the mean.
@@ -481,6 +489,7 @@ function partsOf(
       color: part.color,
       kind: part.kind,
       ...(part.textures ? { textures: part.textures } : {}),
+      ...(part.leafTransmission !== undefined ? { leafTransmission: part.leafTransmission } : {}),
     }));
   const name = key.startsWith('procedural:') ? key.slice(11) : key,
     chain = <T>(level: (detail: 0 | 1 | 2) => T) => OBJECT_LOD_DETAIL.map(level) as [T, T, T],
@@ -488,6 +497,8 @@ function partsOf(
     tree = (
       levels: [{ trunk: Data; canopy: Data }, ...{ trunk: Data; canopy: Data }[]],
       leaf: readonly [number, number, number],
+      // Thin leaves pass sunlight (the palm's fronds); closed lobes and skirts stand for whole leaf masses and do not.
+      thin = false,
     ) => {
       const many = levels.length === 3,
         pick = (part: 'trunk' | 'canopy') =>
@@ -495,7 +506,14 @@ function partsOf(
       return [
         { geometry: pick('trunk'), color: BARK, kind: 'bark' as const },
         ...(levels[0].canopy.indices.length
-          ? [{ geometry: pick('canopy'), color: leaf, kind: 'foliage' as const }]
+          ? [
+              {
+                geometry: pick('canopy'),
+                color: leaf,
+                kind: 'foliage' as const,
+                ...(thin ? { leafTransmission: true } : {}),
+              },
+            ]
           : []),
       ];
     };
@@ -507,7 +525,7 @@ function partsOf(
     leaf: readonly [number, number, number],
   ): Part[] => [
     { geometry: rings(stems), color: wood, kind: 'bark' },
-    { geometry: rings(leaves), color: leaf, kind: 'foliage' },
+    { geometry: rings(leaves), color: leaf, kind: 'foliage', leafTransmission: true },
   ];
   const conifer = conifers?.parseConiferKey(name);
   if (conifers && conifer) {
@@ -569,6 +587,7 @@ function partsOf(
       return tree(
         chain((detail) => p.generatePalmMesh({ detail })),
         PALM,
+        true,
       );
     case 'birch':
       return tree(
@@ -605,7 +624,9 @@ function partsOf(
       // path of looks.ts. Until 2026-11-28 it was (0.2, 0.4, 0.06), twice the measured green and half the blue.
       return [{ geometry: make(p.generateGrassMesh(3)), color: GREEN_GRASS, kind: 'foliage', blades: true }];
     case 'fern':
-      return [{ geometry: make(p.generateFernMesh()), color: [0.08, 0.28, 0.07], kind: 'foliage' }];
+      return [
+        { geometry: make(p.generateFernMesh()), color: [0.08, 0.28, 0.07], kind: 'foliage', leafTransmission: true },
+      ];
     case 'sedge':
       // Cured grass leaves: wild oat litter, ECOSTRESS Spectral Library 1.0 samples VH354 and VH355 (looks.ts).
       return [{ geometry: make(p.generateSedgeMesh()), color: [0.35, 0.24, 0.1], kind: 'foliage', blades: true }];
@@ -942,6 +963,7 @@ export class BiomeObjects implements Disposable {
                 ...(part.kind === 'stone' ? {} : { wind: [1, 0, 0.25] as const }),
                 // A scanned part draws its own maps (base colour with a cut-out, normal, occlusion-roughness-metal).
                 ...(part.textures ? { textures: part.textures } : {}),
+                ...(part.leafTransmission !== undefined ? { leafTransmission: part.leafTransmission } : {}),
                 ...this.#states(key, part.kind),
                 // A tree's canopy draws the trunk's objects: one set of records, culling and rings for both.
                 ...(list.length ? { share: list[0] } : {}),
@@ -1012,6 +1034,7 @@ export class BiomeObjects implements Disposable {
             count: Math.min(400000, Math.max(1000, Math.round(d.density * area * area * 0.25))),
             material,
             ...(parts[0].blades ? { blades: {} } : {}),
+            ...(parts[0].leafTransmission !== undefined ? { leafTransmission: parts[0].leafTransmission } : {}),
             ...this.#states(d.mesh, parts[0].kind),
           });
       if (blades)
