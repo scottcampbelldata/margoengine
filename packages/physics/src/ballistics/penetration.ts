@@ -38,7 +38,8 @@ import {
 
 /**
  * Which law a strike is worked by. `'high'` (the default): each strike kind's full law, a plate's cavity law
- * (`plate`). `'fast'`: its closed form, a plate's fitted strength and speed term. Media with no second law yet (the
+ * (`plate`), the glance law's midpoint rule (`ricochet`, `passage`). `'fast'`: its closed form, a plate's fitted
+ * strength and speed term, the glance law's rings in closed form (a sixteenth of the evaluations). Media with no second law yet (the
  * Metz media, concrete) take their closed form at both.
  */
 export type StrikeFidelity = 'high' | 'fast';

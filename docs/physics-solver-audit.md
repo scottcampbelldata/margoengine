@@ -5295,6 +5295,24 @@ fidelity refused with the TypeScript error). Still open in point 1: a high tier 
 fast tier for the glance law (Birkhoff's critical angle 1 / sqrt(10 sigma) rad, 18.1 degrees / sqrt(sigma), falls out
 of the glance law's own element pressure in the small-angle limit: the closed form to build and bound against it).
 
+2026-11-29, B5k: **point 1, second piece: the glance law's fast tier.** `ricochet`, `passage` and `ricochetAngle` take
+`fidelity` last; a solver passes its own to every ground and plank strike, and a kernel strike's word 23 picks the
+tier in strike.rs (`Glance::ring`, operation for operation ricochet.ts `ring`). At `'fast'` each ring's pressure is
+integrated round it in closed form (the element meets the medium over |phi| < phi0, cos(phi0) = vy u / (vx s); the
+integrals of 1, cos, cos^2, cos^3 are polynomials in sin(phi0) and phi0) and across the band by 8-point Gauss-Legendre
+on each half: 16 ring evaluations a force against the midpoint rule's 256 elements, the same steps. The two are
+quadratures of one integral: on 2,016 strikes every one ends the same way, speeds within 2% of the striking speed,
+angles within 0.06 rad, depths within 6%; travel and time apart by more than 5% on 7 and 27 strikes at the edge of a
+roll, where the high tier moves as much between 16 and 32 rings (tests/ballistics-ricochet.test.js, "fast: the glance
+law's rings"). The critical angle at `'fast'` is the small-angle closed form: the depth's equation along the surface
+with vy dropped and the speed held, d^2 delta / dx^2 = -(b2 pi r^2 / 2m) Q(W) - (a pi r^2 / m v^2) L(W) + g / v^2, turns
+the ball back while (v sin theta)^2 < 2 r P(W), largest where the lift falls back to g (a quadratic in W (2 - W)) or at
+W = 2; off water without gravity sin(theta_c) = 1 / sqrt(10 sigma) exactly (tested to 1e-14), and against the glance
+law within the derived tan(theta_c) + g d / (v sin theta_c)^2 on water and ground from 30 to 525 m/s (the test
+"fast: the critical angle"). The solver's ground strikes at `'fast'` take it (tests/coupling/ballistics-strikes.test.js);
+the kernel keeps the TypeScript bits at both tiers (tests/ballistics-kernel-strikes.test.js). Still open in point 1:
+the high tier for the Metz media and concrete.
+
 ### EARTH-06 note: strikes and secondaries, added by Physics D (2026-11-29), owner Lane C
 
 Added beside the CraterSolver, nothing of it changed (the same replay hash):

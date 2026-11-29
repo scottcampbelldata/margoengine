@@ -478,7 +478,7 @@ export function moistAirDensity(pressure: number, temperature: number, vapour: n
 
 export function noseFactor(crh: number): number;
 
-export function passage(target: Medium, shot: Shot, speed: number, angle: number, thickness: number, gravity?: number): Passage;
+export function passage(target: Medium, shot: Shot, speed: number, angle: number, thickness: number, gravity?: number, fidelity?: StrikeFidelity): Passage;
 
 export function passageTime(target: Medium, shot: Shot, speed: number, left: number, fidelity?: StrikeFidelity): number;
 
@@ -494,9 +494,9 @@ export function rangeCard(f: FlightModel, speed: number, ranges: readonly number
 
 export function residualSpeed(target: Medium, shot: Shot, speed: number, thickness: number, fidelity?: StrikeFidelity): number;
 
-export function ricochet(surface: Medium, shot: Shot, speed: number, angle: number, gravity?: number, air?: number): Ricochet;
+export function ricochet(surface: Medium, shot: Shot, speed: number, angle: number, gravity?: number, air?: number, fidelity?: StrikeFidelity): Ricochet;
 
-export function ricochetAngle(surface: Medium, shot: Shot, speed: number, gravity?: number): number;
+export function ricochetAngle(surface: Medium, shot: Shot, speed: number, gravity?: number, fidelity?: StrikeFidelity): number;
 
 export function stepFlight(f: FlightModel, s: Float64Array, dt: number): number;
 

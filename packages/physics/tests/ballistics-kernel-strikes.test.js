@@ -47,6 +47,20 @@ const requests = [
   { law: 'residualSpeed', target: al, shot: bullet, speed: 900, thickness: 0.0254 },
   { law: 'passageTime', target: al, shot: bullet, speed: 900, left: 300 },
   { law: 'ballisticLimit', target: al, shot: bullet, thickness: 0.0254, fidelity: 'fast' },
+  // The glance law's fast tier: each ring in closed form.
+  { law: 'ricochet', target: WATER, shot: ball, speed: 300, angle: 0.08, fidelity: 'fast' },
+  {
+    law: 'ricochet',
+    target: GRAVELLY_EARTH,
+    shot: ball,
+    speed: 200,
+    angle: 0.15,
+    gravity: 9.81,
+    air: 0.001,
+    fidelity: 'fast',
+  },
+  { law: 'ricochet', target: OAK, shot: ball, speed: 30, angle: 0.002, fidelity: 'fast' },
+  { law: 'passage', target: OAK, shot: ball, speed: 450, angle: 0.6, thickness: 0.3, fidelity: 'fast' },
 ];
 
 // The TypeScript function each strike names, with its arguments in order.
@@ -66,9 +80,9 @@ function reference(q) {
     case 'plateBallisticLimit':
       return plateBallisticLimit(t, s, q.thickness);
     case 'ricochet':
-      return ricochet(t, s, q.speed, q.angle, q.gravity, q.air);
+      return ricochet(t, s, q.speed, q.angle, q.gravity, q.air, q.fidelity);
     case 'passage':
-      return passage(t, s, q.speed, q.angle, q.thickness, q.gravity);
+      return passage(t, s, q.speed, q.angle, q.thickness, q.gravity, q.fidelity);
   }
 }
 

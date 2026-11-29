@@ -64,6 +64,7 @@ function groundWorld({
   angle = 4 * DEG,
   rate = { num: 60, den: 1 },
   strikes = 256,
+  fidelity = 'high',
 } = {}) {
   const solver = new BallisticsSolver('ballistics', {
     shots: [BALL],
@@ -71,6 +72,7 @@ function groundWorld({
     surface,
     strikes,
     air: { altitude: 80000 },
+    fidelity,
   });
   const world = new PhysicsWorld({ rate }).add(solver);
   solver.fire(0, [0, 2 * Math.sin(angle), 0], [speed * Math.cos(angle), -speed * Math.sin(angle), 0]);
@@ -121,6 +123,18 @@ test('a shot bounds off the sea as the glance law says, flies on, bounds again a
   const end = solver.shotRows().slice(0, SHOT_WORDS);
   assert.equal(end[9], 2, 'ended');
   assert.ok(end[3] <= 0, 'at or under the surface');
+});
+
+test("at fidelity 'fast' the world's strikes take the glance law's fast tier", () => {
+  const world = groundWorld({ fidelity: 'fast' }),
+    { solver } = world.made;
+  world.advance(1);
+  const first = record(solver, 1),
+    [fast, high] = ['fast', 'high'].map((f) =>
+      ricochet(SEA_WATER, BALL, first[12], Math.asin(-first[10]), 9.80665, airAt(first), f),
+    );
+  assert.equal(first[13], fast.speed, 'the speed the fast tier leaves it');
+  assert.notEqual(fast.speed, high.speed);
 });
 
 test('a steep shot buries in earth at the depth the glance law gives, and its crater volume is its energy over the strength', () => {

@@ -120,9 +120,9 @@ function reference(q: StrikeRequest): StrikeResult {
     case 'plateBallisticLimit':
       return plateBallisticLimit(t as Plate, shot, thickness!);
     case 'ricochet':
-      return ricochet(t, shot, speed!, angle!, gravity, air);
+      return ricochet(t, shot, speed!, angle!, gravity, air, fidelity);
     case 'passage':
-      return passage(t, shot, speed!, angle!, thickness!, gravity);
+      return passage(t, shot, speed!, angle!, thickness!, gravity, fidelity);
   }
 }
 

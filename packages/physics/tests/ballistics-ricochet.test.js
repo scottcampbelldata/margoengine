@@ -1,6 +1,8 @@
 // BREAK-05: a ball glancing off water or ground. Birkhoff's critical angle off water (18 degrees / sqrt(sigma), which
 // Johnson and Reid's firings of 1975 bear out), Roberts' gunnery rules for water and firm ground (held out), a shot
-// straight down against the penetration law, no gain of energy across the range, and the refusals.
+// straight down against the penetration law, no gain of energy across the range, and the refusals. The fast tier:
+// the critical angle in closed form against the glance law, and the glance law's rings in closed form against its
+// midpoint rule.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
@@ -11,6 +13,7 @@ import {
   SEA_WATER,
   SETTLED_EARTH,
   WATER,
+  passage,
   penetration,
   residualSpeed,
   ricochet,
@@ -166,4 +169,78 @@ test('what it cannot use is refused with a coded error that names the fix', () =
   refused(() => ricochet(WATER, SHOT_24, 100, 2), 'up to pi / 2');
   refused(() => ricochet(WATER, SHOT_24, 100, 0.1, -1), '0 to 100');
   refused(() => ricochet(WATER, SHOT_24, 100, 0.1, 9.8, -1), '1/m from 0 to 100');
+  refused(() => ricochet(WATER, SHOT_24, 100, 0.1, 9.8, 0, 'medium'), "pass 'high' or 'fast'");
+  refused(() => passage(OAK, SHOT_24, 100, 0.1, 0.1, 0, 'medium'), "pass 'high' or 'fast'");
+  refused(() => ricochetAngle(WATER, SHOT_24, 100, 9.8, 'medium'), "pass 'high' or 'fast'");
+  refused(() => ricochetAngle(WATER, SHOT_24, 0, 9.8, 'fast'), 'above 0, up to 1000');
+});
+
+test("fast: the critical angle in closed form, Birkhoff's 1 / sqrt(10 sigma) off water, within its bound of the glance law's", () => {
+  // Without gravity the small-angle limit of the glance law's own element pressure is sin(theta_c) = 1 / sqrt(10 sigma).
+  for (const sigma of [2.7, 7.8, 11.3]) {
+    const fast = ricochetAngle(WATER, ball(sigma, 0.0127), 200, 0, 'fast');
+    assert.ok(Math.abs(Math.sin(fast) * Math.sqrt(10 * sigma) - 1) < 1e-14, `sigma ${sigma}: ${fast}`);
+  }
+  // Against the glance law, water and ground, fast and slow: within tan(theta_c), the order of the dropped vertical
+  // speed, plus g d / (v sin theta_c)^2, gravity's share of the vertical energy over the depth d (at most a diameter).
+  for (const [m, shot, speed] of [
+    [WATER, ball(2.7, 0.0127), 200],
+    [SEA_WATER, SHOT_24, 30],
+    [SEA_WATER, SHOT_24, 100],
+    [SEA_WATER, SHOT_24, 525],
+    [SETTLED_EARTH, SHOT_24, 100],
+    [SETTLED_EARTH, SHOT_24, 525],
+    [CLAY, SHOT_24, 60],
+    [CLAY, ball(7.03, 0.01), 300],
+    [OAK, SHOT_24, 300],
+  ]) {
+    const fast = ricochetAngle(m, shot, speed, 9.80665, 'fast'),
+      high = ricochetAngle(m, shot, speed);
+    const bound = Math.tan(fast) + (9.80665 * shot.diameter) / (speed * Math.sin(fast)) ** 2;
+    assert.ok(
+      Math.abs(fast / high - 1) < bound,
+      `${m.name} at ${speed}: ${fast / rad} and ${high / rad} deg, ${bound}`,
+    );
+  }
+  // Where the ground holds nothing up at any depth, nothing bounds.
+  assert.equal(ricochetAngle(WATER, SHOT_24, 1, 100, 'fast'), 0);
+});
+
+test("fast: the glance law's rings in closed form part from its midpoint rule by the quadrature's error", () => {
+  // The tiers integrate one element pressure: 16 rings each in closed form against 16 by 16 elements, the steps the
+  // same. Every strike ends the same way; speeds within 2% of the striking speed, angles within 0.06 rad, depths
+  // within 6% (of the ball's radius at least). Travel and time part by more than 5% only at the edge of a roll (a
+  // ball that stops or rolls on), where the high tier moves as much between 16 and 32 rings: at most 1 and 2 strikes
+  // in a hundred.
+  let n = 0,
+    travel = 0,
+    time = 0,
+    steps = 0,
+    all = 0;
+  for (const m of [WATER, SEA_WATER, CLAY, MADE_EARTH, SETTLED_EARTH, GRAVELLY_EARTH, OAK])
+    for (const shot of [ball(7.03, 0.01), SHOT_24, ball(2.5, 1), ball(11.3, 0.3)])
+      for (const speed of [5, 60, 300, 1000])
+        for (const angle of [0.2, 2, 8, 20, 45, 90])
+          for (const thickness of [Number.POSITIVE_INFINITY, 0.05, 0.3]) {
+            const [high, fast] = ['high', 'fast'].map((f) =>
+              thickness === Number.POSITIVE_INFINITY
+                ? ricochet(m, shot, speed, angle * rad, 9.80665, 0, f)
+                : passage(m, shot, speed, angle * rad, thickness, 0, f),
+            );
+            const at = `${m.name}, ${shot.mass} kg, ${speed} m/s, ${angle} deg, ${thickness} m`;
+            assert.equal(fast.kind, high.kind, at);
+            assert.ok(Math.abs(fast.speed - high.speed) < 0.02 * speed, `${at}: ${fast.speed} and ${high.speed}`);
+            assert.ok(Math.abs(fast.angle - high.angle) < 0.06, `${at}: ${fast.angle} and ${high.angle}`);
+            const r = shot.diameter / 2;
+            assert.ok(Math.abs(fast.depth - high.depth) < 0.06 * Math.max(high.depth, r), `${at}: depth`);
+            if (Math.abs(fast.travel - high.travel) > 0.05 * Math.max(Math.abs(high.travel), r)) travel++;
+            if (Math.abs(fast.time - high.time) > 0.05 * high.time) time++;
+            steps += high.steps - fast.steps;
+            all += high.steps;
+            n++;
+          }
+  assert.equal(n, 2016);
+  assert.ok(travel <= 0.01 * n && time <= 0.02 * n, `${travel} travels and ${time} times past 5%`);
+  // The same steps, near enough: the saving is in each force (16 rings, not 256 elements).
+  assert.ok(Math.abs(steps) < 0.01 * all, `${steps} of ${all} steps apart`);
 });

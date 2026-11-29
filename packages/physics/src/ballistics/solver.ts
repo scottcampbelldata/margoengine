@@ -169,7 +169,8 @@ export interface BallisticsOptions {
   readonly kernel?: BallisticsKernel;
   /**
    * Which tier works every strike (`StrikeFidelity`): `'high'`, the default, each strike kind's full law (a plate's
-   * cavity law, in the kernel when the solver has one); `'fast'`, its closed form.
+   * cavity law, in the kernel when the solver has one); `'fast'`, its closed form (the glance law's quadrature of a
+   * sixteenth of the evaluations).
    */
   readonly fidelity?: StrikeFidelity;
 }
@@ -775,11 +776,21 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
     const plank = thickness !== Number.POSITIVE_INFINITY;
     if (this.kernel)
       return this.kernel.strikes([
-        { law: plank ? 'passage' : 'ricochet', target, shot, speed, angle, gravity, thickness, air },
+        {
+          law: plank ? 'passage' : 'ricochet',
+          target,
+          shot,
+          speed,
+          angle,
+          gravity,
+          thickness,
+          air,
+          fidelity: this.fidelity,
+        },
       ])[0] as Passage;
     return plank
-      ? passage(target, shot, speed, angle, thickness, gravity)
-      : ricochet(target, shot, speed, angle, gravity, air);
+      ? passage(target, shot, speed, angle, thickness, gravity, this.fidelity)
+      : ricochet(target, shot, speed, angle, gravity, air, this.fidelity);
   }
 
   // A point mass has come down on the ground at `part` of the chord it flew in `left` seconds (`state` its far end):

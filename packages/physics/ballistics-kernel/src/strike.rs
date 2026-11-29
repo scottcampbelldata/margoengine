@@ -441,11 +441,16 @@ struct Glance {
     per_mass: f64,
     t: f64,
     cosines: [f64; SPOKES],
+    // The tier: ricochet.ts `ring` at fast, `push` at high.
+    fast: bool,
 }
 
 impl Glance {
     // ricochet.ts push: the medium's force over the ball's mass, lowest point h above the surface, moving (vx, vy).
     fn push(&self, h: f64, vx: f64, vy: f64) -> (f64, f64) {
+        if self.fast {
+            return self.ring(h, vx, vy);
+        }
         let (a, b2, r) = (self.a, self.b2, self.r);
         let wl = jmax(-(h + self.t) / r, 0.0);
         let wh = jmin(-h / r, 2.0);
@@ -466,6 +471,52 @@ impl Glance {
                 }
             }
             let area = ((2.0 * r * r * dw * PI) / SPOKES as f64) * self.per_mass;
+            fx *= area;
+            fy *= area;
+        }
+        (fx, fy)
+    }
+
+    // ricochet.ts ring: each ring in closed form round it, 8-point Gauss-Legendre on each half of the wetted band.
+    fn ring(&self, h: f64, vx: f64, vy: f64) -> (f64, f64) {
+        let (a, b2, r) = (self.a, self.b2, self.r);
+        let wl = jmax(-(h + self.t) / r, 0.0);
+        let wh = jmin(-h / r, 2.0);
+        let (mut fx, mut fy) = (0.0, 0.0);
+        if wl < wh {
+            let q = 0.25 * (wh - wl);
+            let side = if vx < 0.0 { -1.0 } else { 1.0 };
+            let points = [
+                (-0.960289856497536, 0.1012285362903763),
+                (-0.7966664774136267, 0.2223810344533745),
+                (-0.525532409916329, 0.3137066458778873),
+                (-0.1834346424956498, 0.362683783378362),
+                (0.1834346424956498, 0.362683783378362),
+                (0.525532409916329, 0.3137066458778873),
+                (0.7966664774136267, 0.2223810344533745),
+                (0.960289856497536, 0.1012285362903763),
+            ];
+            for half in 0..2 {
+                for (x, weight) in points {
+                    let w = wl + q * (x + 1.0 + 2.0 * half as f64);
+                    let u = 1.0 - w;
+                    let s = sqrt(w * (2.0 - w));
+                    let al = side * vx * s;
+                    let be = vy * u;
+                    if !(al > be) {
+                        continue;
+                    }
+                    let c = if al > -be { be / al } else { -1.0 };
+                    let sn = sqrt(1.0 - c * c);
+                    let f0 = atan2(sn, c);
+                    let j1 = 2.0 * sn;
+                    let j2 = f0 + sn * c;
+                    let j3 = j1 - (j1 * sn * sn) / 3.0;
+                    fx -= weight * side * s * (a * j1 + b2 * (al * al * j3 - 2.0 * al * be * j2 + be * be * j1));
+                    fy += weight * u * (2.0 * a * f0 + b2 * (al * al * j2 - 2.0 * al * be * j1 + 2.0 * be * be * f0));
+                }
+            }
+            let area = r * r * q * self.per_mass;
             fx *= area;
             fy *= area;
         }
@@ -508,6 +559,7 @@ fn glance(
     gravity: f64,
     thickness: f64,
     air: f64,
+    fast: bool,
 ) -> Option<[f64; 7]> {
     let (mass, diameter) = (shot.mass, shot.diameter);
     if !(mass > 0.0 && mass <= 1e6)
@@ -523,7 +575,8 @@ fn glance(
         *c = cos(((i as f64 + 0.5) * PI) / SPOKES as f64);
     }
     let r = diameter / 2.0;
-    let g = Glance { a: surface.strength, b2: 2.0 * surface.inertia, r, per_mass: 1.0 / mass, t: thickness, cosines };
+    let g =
+        Glance { a: surface.strength, b2: 2.0 * surface.inertia, r, per_mass: 1.0 / mass, t: thickness, cosines, fast };
     let (a, b2, per_mass) = (g.a, g.b2, g.per_mass);
     let rest = 1e-3 * jmax(speed, sqrt(gravity * r));
     let (mut x, mut h, mut vx, mut vy, mut t, mut low) = (0.0, 0.0, speed * cos(angle), -speed * sin(angle), 0.0, 0.0);
@@ -685,12 +738,12 @@ fn work(row: &[f64; IN_WORDS], out: &mut [f64; OUT_WORDS]) -> Option<(usize, f64
                 if !(args[3] >= 0.0 && args[3] <= 100.0) {
                     return None;
                 }
-                glance(&t, &shot, args[0], args[1], args[2], f64::INFINITY, args[3])?
+                glance(&t, &shot, args[0], args[1], args[2], f64::INFINITY, args[3], fast == 1.0)?
             } else {
                 if !(args[2] > 0.0) {
                     return None;
                 }
-                glance(&t, &shot, args[0], args[1], args[3], args[2], 0.0)?
+                glance(&t, &shot, args[0], args[1], args[3], args[2], 0.0, fast == 1.0)?
             };
             out[..7].copy_from_slice(&r);
             r[6]

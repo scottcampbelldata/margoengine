@@ -25,10 +25,26 @@
 // A ball sinks without end where the medium's strength on its great circle cannot hold its weight.
 // A plank is the same integral over the part of the ball between its two faces (`thickness`): past the far face
 // nothing presses, so a ball leaving by it is turned toward that face's normal, as one entering is turned from it.
+// Two tiers (`StrikeFidelity`) integrate the same element pressure. `'high'`, the default: the midpoint rule, 16 rings
+// by 16 points round each. `'fast'`: round each ring in closed form (an element meets the medium while
+// vx s cos(phi) > vy u, so over |phi| < phi0, and the pressure's integrals of 1, cos, cos^2 and cos^3 are polynomials
+// in sin(phi0) and phi0), and 8-point Gauss-Legendre across each half of the wetted band: 16 ring evaluations a force
+// against 256 element evaluations, the steps the same. The tiers are two quadratures of one integral; they part by
+// the high tier's own quadrature error, as large as its change from 16 to 32 rings (docs/limits.md).
+// The critical angle at `'fast'` is closed form (`ricochetAngle`): in the small-angle limit (vy dropped from each
+// element's speed into the medium, the speed along the surface held at v) the depth obeys
+// d^2 delta / dx^2 = -(b2 pi r^2 / 2m) Q(W) - (a pi r^2 / m v^2) L(W) + g / v^2, W = delta / r,
+// Q = (W (2 - W))^2 / 4, L = W (2 - W) / 2. The ball turns back while (v sin theta)^2 < 2 r P(W),
+// P = (b2 pi r^2 / 2m) v^2 (W^3/3 - W^4/4 + W^5/20) + (a pi r^2 / m)(W^2/2 - W^3/6) - g W, which is largest where the
+// lift falls back to g (W past 1, a quadratic in W (2 - W)), or at W = 2. On water (a = 0, b2 = rho / 2) without
+// gravity that is sin(theta_c) = 1 / sqrt(10 sigma): 18.1 degrees / sqrt(sigma), Birkhoff's 18 / sqrt(sigma).
+// Dropping vy and holding v miss terms of order tan(theta_c), and gravity's work over the depth d (which can leave a
+// slow ball rolling on) is g d / (v sin theta_c)^2 of its vertical energy: the closed form is within the sum of the
+// two of the glance law's angle.
 import { atan2, cos, sin } from '@margoengine/math/pinned';
 import { ballisticsError } from './errors.js';
 import type { Shot } from './flight.js';
-import type { Medium } from './penetration.js';
+import type { Medium, StrikeFidelity } from './penetration.js';
 
 /** Fresh water as a surface to ricochet off: no strength, and a quarter of its density (Birkhoff's rho u^2 / 2). */
 export const WATER: Medium = { name: 'water', strength: 0, inertia: 250 };
@@ -69,6 +85,23 @@ const RINGS = 16,
   SWING_STEP = 0.3;
 const COS = /* @__PURE__ */ Float64Array.from({ length: SPOKES }, (_, i) => cos(((i + 0.5) * Math.PI) / SPOKES));
 const force = new Float64Array(2);
+// Gauss-Legendre, 8 points on [-1, 1] (plate.ts's).
+const GX = [
+  -0.960289856497536, -0.7966664774136267, -0.525532409916329, -0.1834346424956498, 0.1834346424956498,
+  0.525532409916329, 0.7966664774136267, 0.960289856497536,
+];
+const GW = [
+  0.1012285362903763, 0.2223810344533745, 0.3137066458778873, 0.362683783378362, 0.362683783378362, 0.3137066458778873,
+  0.2223810344533745, 0.1012285362903763,
+];
+type Press = typeof push;
+
+// The quadrature a tier names; anything but the two tiers is refused.
+function tier(fidelity: StrikeFidelity): Press {
+  if (fidelity !== 'high' && fidelity !== 'fast')
+    throw ballisticsError(`A strike's fidelity is ${String(fidelity)}; pass 'high' or 'fast'.`);
+  return fidelity === 'fast' ? ring : push;
+}
 
 // The medium's force on a ball of radius r whose lowest point is h above the surface and moves at (vx, vy), over its
 // mass. A band point's height above the lowest point is r w (w = 1 - u, u the cosine of its angle from the lowest
@@ -102,13 +135,50 @@ function push(a: number, b2: number, r: number, h: number, vx: number, vy: numbe
   force[1] = fy;
 }
 
+// push at `'fast'`: each ring in closed form, 8 Gauss rings on each half of the band. On a ring at w the element at
+// phi meets the medium at speed al cos(phi) - be (al = |vx| s, be = vy u), so over |phi| < phi0, cos(phi0) = be / al
+// (the whole ring when be <= -al); vx below 0 mirrors the ring, and its force along the surface.
+function ring(a: number, b2: number, r: number, h: number, vx: number, vy: number, perMass: number, t: number): void {
+  const wl = Math.max(-(h + t) / r, 0),
+    wh = Math.min(-h / r, 2);
+  let fx = 0,
+    fy = 0;
+  if (wl < wh) {
+    const q = 0.25 * (wh - wl),
+      side = vx < 0 ? -1 : 1;
+    for (let half = 0; half < 2; half++)
+      for (let i = 0; i < 8; i++) {
+        const w = wl + q * (GX[i]! + 1 + 2 * half),
+          u = 1 - w,
+          s = Math.sqrt(w * (2 - w)),
+          al = side * vx * s,
+          be = vy * u;
+        if (!(al > be)) continue;
+        const c = al > -be ? be / al : -1,
+          sn = Math.sqrt(1 - c * c),
+          f0 = atan2(sn, c),
+          j1 = 2 * sn,
+          j2 = f0 + sn * c,
+          j3 = j1 - (j1 * sn * sn) / 3;
+        fx -= GW[i]! * side * s * (a * j1 + b2 * (al * al * j3 - 2 * al * be * j2 + be * be * j1));
+        fy += GW[i]! * u * (2 * a * f0 + b2 * (al * al * j2 - 2 * al * be * j1 + 2 * be * be * f0));
+      }
+    const area = r * r * q * perMass;
+    fx *= area;
+    fy *= area;
+  }
+  force[0] = fx;
+  force[1] = fy;
+}
+
 /**
  * A ball striking a level surface at `speed` (m/s, above 0 to 1000) and `angle` below it (rad, above 0 to pi / 2):
  * whether it bounds off, and how. The surface is `WATER`, `SEA_WATER` or any `Medium` (ground, timber); `gravity`
  * is the pull into the surface, m/s^2 (default 9.80665, 0 to 100); `air` is the air's drag while it touches, as
  * its deceleration over its speed squared, 1/m (default 0, up to 100; a flight's drag rate over its speed). Under
  * gravity a ball that cannot leave rolls or planes along the surface (`travel`, `time`) until it stops in ground or
- * goes under water. No spin, no splash or crater lip, and the surface stays level under the ball.
+ * goes under water. No spin, no splash or crater lip, and the surface stays level under the ball. `fidelity`
+ * (default `'high'`) picks the quadrature of the element pressure; `'fast'` takes a sixteenth of the evaluations.
  */
 export function ricochet(
   surface: Medium,
@@ -117,9 +187,11 @@ export function ricochet(
   angle: number,
   gravity = 9.80665,
   air = 0,
+  fidelity: StrikeFidelity = 'high',
 ): Ricochet {
+  const press = tier(fidelity);
   if (!(air >= 0 && air <= 100)) throw ballisticsError(`The air's drag is ${air}; pass 1/m from 0 to 100.`);
-  return glance(surface, shot, speed, angle, gravity, Number.POSITIVE_INFINITY, air) as Ricochet;
+  return glance(surface, shot, speed, angle, gravity, Number.POSITIVE_INFINITY, air, press) as Ricochet;
 }
 
 /**
@@ -128,6 +200,7 @@ export function ricochet(
  * the near face's normal going in, toward the far face's coming out). `gravity` is the pull into the face (default 0:
  * a wall). The speed it gives a ball that goes through is within a few parts in a hundred of `residualSpeed` along
  * the straight line, which is the law the Metz firings measured: take the speed from that and the turn from this.
+ * `fidelity` as {@link ricochet}.
  */
 export function passage(
   target: Medium,
@@ -136,9 +209,22 @@ export function passage(
   angle: number,
   thickness: number,
   gravity = 0,
+  fidelity: StrikeFidelity = 'high',
 ): Passage {
+  const press = tier(fidelity);
   if (!(thickness > 0)) throw ballisticsError(`A plank's thickness is ${thickness}; pass metres above 0.`);
-  return glance(target, shot, speed, angle, gravity, thickness, 0);
+  return glance(target, shot, speed, angle, gravity, thickness, 0, press);
+}
+
+// A strike's shot, speed and gravity, checked.
+function check(shot: Shot, speed: number, gravity: number): void {
+  const { mass, diameter } = shot;
+  if (!(mass > 0 && mass <= 1e6)) throw ballisticsError(`A shot's mass is ${mass}; pass kilograms above 0, up to 1e6.`);
+  if (!(diameter > 0 && diameter <= 10))
+    throw ballisticsError(`A shot's diameter is ${diameter}; pass metres above 0, up to 10.`);
+  if (!(speed > 0 && speed <= 1000))
+    throw ballisticsError(`A striking speed is ${speed}; pass m/s above 0, up to 1000.`);
+  if (!(gravity >= 0 && gravity <= 100)) throw ballisticsError(`Gravity is ${gravity}; pass m/s^2 from 0 to 100.`);
 }
 
 function glance(
@@ -149,16 +235,12 @@ function glance(
   gravity: number,
   thickness: number,
   air: number,
+  push: Press,
 ): Passage {
   const { mass, diameter } = shot;
-  if (!(mass > 0 && mass <= 1e6)) throw ballisticsError(`A shot's mass is ${mass}; pass kilograms above 0, up to 1e6.`);
-  if (!(diameter > 0 && diameter <= 10))
-    throw ballisticsError(`A shot's diameter is ${diameter}; pass metres above 0, up to 10.`);
-  if (!(speed > 0 && speed <= 1000))
-    throw ballisticsError(`A striking speed is ${speed}; pass m/s above 0, up to 1000.`);
+  check(shot, speed, gravity);
   if (!(angle > 0 && angle <= Math.PI / 2))
     throw ballisticsError(`A striking angle is ${angle}; pass radians below the surface, above 0 and up to pi / 2.`);
-  if (!(gravity >= 0 && gravity <= 100)) throw ballisticsError(`Gravity is ${gravity}; pass m/s^2 from 0 to 100.`);
   const r = diameter / 2,
     a = surface.strength,
     b2 = 2 * surface.inertia,
@@ -202,7 +284,7 @@ function glance(
       break;
     if (rolling) {
       // Rolling: at the depth that holds its weight, slowed a fiftieth of its speed a step (midpoint in time).
-      const he = level(a, b2, r, vx, perMass, thickness, gravity);
+      const he = level(a, b2, r, vx, perMass, thickness, gravity, push);
       if (Number.isNaN(he)) {
         rolling = false;
         held = false;
@@ -212,7 +294,7 @@ function glance(
       const ax = force[0]! - air * vx * vx,
         dt = (SPEED_STEP * vx) / -ax,
         mx = vx + 0.5 * dt * ax,
-        hm = level(a, b2, r, mx, perMass, thickness, gravity);
+        hm = level(a, b2, r, mx, perMass, thickness, gravity, push);
       if (Number.isNaN(hm)) {
         rolling = false;
         held = false;
@@ -286,7 +368,16 @@ function glance(
 
 // The shallowest depth (the lowest point's height, below 0) at which the medium holds the ball's weight as it moves
 // level at vx: down in 32 even steps to the first that holds it, then halved 48 times. NaN where none does.
-function level(a: number, b2: number, r: number, vx: number, perMass: number, t: number, gravity: number): number {
+function level(
+  a: number,
+  b2: number,
+  r: number,
+  vx: number,
+  perMass: number,
+  t: number,
+  gravity: number,
+  push: Press,
+): number {
   let lo = Number.NaN,
     hi = 0;
   for (let k = 1; k <= 32; k++) {
@@ -309,10 +400,36 @@ function level(a: number, b2: number, r: number, vx: number, perMass: number, t:
 }
 
 /**
- * The steepest angle at which the ball still bounds off the surface at `speed`, rad, found by halving between 0 and
- * 45 degrees to a thousandth of a degree; 0 when it does not bound even at a graze.
+ * The steepest angle at which the ball still bounds off the surface at `speed`, rad; 0 when it does not bound even
+ * at a graze. At `fidelity` `'high'` (the default) the glance law's, found by halving between 0 and 45 degrees to a
+ * thousandth of a degree (16 glances); at `'fast'` the small-angle closed form (the comment above): 1 / sqrt(10 sigma)
+ * rad off water without gravity, within tan(theta_c) + g d / (v sin theta_c)^2 of the glance law's, d the depth.
  */
-export function ricochetAngle(surface: Medium, shot: Shot, speed: number, gravity = 9.80665): number {
+export function ricochetAngle(
+  surface: Medium,
+  shot: Shot,
+  speed: number,
+  gravity = 9.80665,
+  fidelity: StrikeFidelity = 'high',
+): number {
+  if (tier(fidelity) === ring) {
+    check(shot, speed, gravity);
+    const r = shot.diameter / 2,
+      kq = (surface.inertia * Math.PI * r * r) / shot.mass,
+      A = (surface.strength * Math.PI * r * r) / shot.mass;
+    let W = 2;
+    if (gravity > 0) {
+      // Where kq v^2 y^2 / 4 + A y / 2 = g, y = W (2 - W), on the side past W = 1.
+      const A1 = 0.5 * A,
+        y = (2 * gravity) / (A1 + Math.sqrt(A1 * A1 + kq * speed * speed * gravity));
+      if (y > 1) return 0;
+      W = 1 + Math.sqrt(1 - y);
+    }
+    const P = kq * speed * speed * W * W * W * (1 / 3 - W / 4 + (W * W) / 20) + A * W * W * (0.5 - W / 6) - gravity * W;
+    if (!(P > 0)) return 0;
+    const s2 = (2 * r * P) / (speed * speed);
+    return s2 >= 1 ? Math.PI / 2 : atan2(Math.sqrt(s2), Math.sqrt(1 - s2));
+  }
   let lo = 0,
     hi = Math.PI / 4;
   for (let i = 0; i < 16; i++) {
