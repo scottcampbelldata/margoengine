@@ -6762,10 +6762,18 @@ checks the retained stations of a sheer hull and exact agreement of the native a
     diffuse rows still wait for a run on that laptop; AMD and the RTX A6000 pass them.
   - `node packages/biomes/tests/browser-check.mjs`: `requestDevice` fails with DXGI_ERROR_DEVICE_REMOVED, then
     "[Device] is lost" (the parent run); past the 4-minute limit on main.
+    The time part is fixed (2026-11-29, cdd89aacba): the check's CPU ray march copied the whole height field
+    (`world.overview()`) for every pixel, so farForest's three green shares took 130 s and the check about 4 minutes on
+    every machine. The overview is taken once per world; on the RTX A6000 the same output in 1 min 18 s (was 3 min 50 s).
+    Regression: `packages/biomes/tests/browser-check-fixture.test.js`. The device-removed failure does not reproduce on
+    the RTX A6000 or the AMD RDNA2 iGPU (both pass); it waits for a run on the Arc laptop.
   - `node scripts/ssao-gpu-check.js`: "orthographic SSAO depends on the eye position along the view: 3 bytes over 2,
     worst 7".
     On AMD RDNA2 the same assertion read 96 bytes over 2, worst 5: the blur's plane prediction skipped negative
     orthographic depths, fixed 2026-11-27 (KB-SSAO-ORTHOBLUR1 below); the Arc still waits for a rerun.
+    Rerun 2026-11-29 on the workstation (re-recorded on base b8210fcd50, KB-BASELINE-STALE1): the RTX A6000 and the AMD
+    RDNA2 iGPU both pass, eye move worst 1 with 0 over 2, perspective frames 0 differing bytes. The check now serves on a
+    free port (77c886a96a): its fixed 5233 was held for hours by another worktree's dev server. The Arc still waits.
   - `node packages/sky/test/features-check.mjs sleet astro hillaire`: "sleet off by more than one half-float step".
     Reproduced on AMD RDNA2 (worst 0.1): the worst pixel was a rain pixel below 0, which the relative step measure
     blows up near 0. Rain and hail went below 0 at 4x on every GPU (7 pixels here, the RTX A6000 too), fixed 2026-11-27
