@@ -11339,6 +11339,32 @@ console.log(pane.broken, solver.fragmentRows().length / FRAGMENT_WORDS, 'pieces'
   their impulse to `bodyImpulses` themselves, so give them the solver, not the `BreakableWorld`, whose
   `applyImpact` pushes the body as well. `breakables.deposit({ point, direction?, impulse, energy?, area?, bodyRow?
   })` is the same impact applied at once, for code outside a world.
+- **A break placed for film.** `solver.breakAt(time, impact, { push? })` places a break on the world's clock: the
+  impact (as `deposit` takes it) lands in the step whose end reaches `time` seconds, at any frame rate, and a time
+  already past lands in the next step. It waits in the solver's state, so a snapshot taken before it lands carries
+  it and replays it exactly, and the pieces are the body's `seed`'s every time. With `push: true` the pieces within
+  the impact's area also take three quarters of its impulse along `direction`; without it the object breaks where it
+  stands and gravity takes the pieces. Breaks due in one step land in order of time.
+
+  ```ts
+  import { Physics } from '@margoengine/physics';
+  import { BreakableSolver, BreakableWorld } from '@margoengine/physics/breakable';
+  import { PhysicsWorld, RigidSolver } from '@margoengine/physics/world';
+
+  await Physics.load();
+  const physics = new Physics(null, { fixedTimestep: 1 / 60 });
+  const breakables = new BreakableWorld(physics);
+  const vase = breakables.add(null, { size: [0.3, 0.5, 0.3], position: [0, 0.25, 0], density: 2400, seed: 7, anchors: 'bottom' });
+  const solver = new BreakableSolver();
+  const world = new PhysicsWorld({ rate: { num: 24, den: 1 } });
+  world.add(new RigidSolver(), { physics }).add(solver, { breakables });
+  // Two and a half seconds in, a blow from the left at mid height.
+  solver.breakAt(2.5, { point: [-0.15, 0.25, 0], direction: [1, 0, 0], impulse: 300, area: 0.3 }, { push: true });
+  world.advance(59);
+  console.log(vase.broken); // false
+  world.advance(60);
+  console.log(vase.broken); // true
+  ```
 - **Order.** The solver reads `bodies`, so it steps after the rigid solver. A writer that also reads the fragments
   is coupled with both: `world.couple([writerId, 'rigid', 'breakable'], 'staggered')`.
 - **Snapshots.** The world's snapshot carries the breakable state; restore it before the next break, since the rigid

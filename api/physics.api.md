@@ -2434,8 +2434,8 @@ export function convertMesh(vertices: ArrayLike<number>, indices: ArrayLike<numb
 }>;
 export function convertMesh(vertices: ArrayLike<number>, indices: ArrayLike<number>, to: MeshConversion, options?: MeshConversionOptions): ColliderOptions;
 
-export { buildHull as convexHull };
-function buildHull(input: ArrayLike<number>): HullFaces;
+export { kernelHull as convexHull };
+function kernelHull(input: ArrayLike<number>): HullFaces;
 
 export function coupleDofs(physics: Physics, multibody: Multibody, linkA: PhysicsBody, linkB: PhysicsBody, options?: DofCouplingOptions): DofCoupling;
 

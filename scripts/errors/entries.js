@@ -4111,6 +4111,8 @@ export const entries = [
       "A breakable body's pieces must average 0.5 g or more (got 0.0000833 kg: 0.001 m³ at 1 kg/m³ in 12 pieces); set the real density (the default is 1 kg/m³), or use fewer cells or a larger body; see https://margoengine.com/errors#physics-breakable",
       'An impact needs an impulse or an energy above 0; give one of them; see https://margoengine.com/errors#physics-breakable',
       "Impacts field 'striker:impacts' lost rows: serial 3 is there and 1 is not; give the writer a longer ring (more rows than it writes between two steps of the breakable solver); see https://margoengine.com/errors#physics-breakable",
+      'breakAt needs a time of 0 s or more and an impact with a finite point, an impulse or an energy above 0, an area of 0 or more and a bodyRow of -1 or a body row; see https://margoengine.com/errors#physics-breakable',
+      'A pushing break needs a direction and an impulse above 0 and reaches every body within its area; give both and leave bodyRow out; see https://margoengine.com/errors#physics-breakable',
       'BreakableSolver is not in a world yet; add it with world.add(solver, { breakables }); see https://margoengine.com/errors#physics-breakable',
     ],
     cause:

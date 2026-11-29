@@ -18,7 +18,7 @@ import type {
 } from '../world/solver.js';
 import { rateOf } from '../world/solver.js';
 import { BODIES_FIELD } from '../world/solvers/rigid.js';
-import type { BreakableWorld } from './breakable.js';
+import type { BreakableImpact, BreakableWorld } from './breakable.js';
 import { breakableFault, breakableInput } from './errors.js';
 
 /**
@@ -68,6 +68,18 @@ export interface BreakableSolverCounts {
   readonly fragments: number;
 }
 
+/** What {@link BreakableSolver.breakAt} takes besides the impact. */
+export interface TimedBreakOptions {
+  /**
+   * Push as well as break (default `false`: the fracture alone, as a row of an impacts field). When `true` the pieces
+   * within reach take three quarters of the impulse along `direction`, as from {@link BreakableWorld.applyImpact}.
+   */
+  readonly push?: boolean;
+}
+
+/** Rows the timed breaks' region starts with; it grows when full. */
+const TIMED_ROWS = 8;
+
 /** Rows of the solver's own ring, for impacts given through {@link BreakableSolver.applyImpact}; it grows when full. */
 const OWN_ROWS = 16;
 
@@ -84,6 +96,8 @@ export class BreakableSolver implements Solver<BreakableSolverParams> {
   private fragments: Region | null = null;
   /** Impacts given by `applyImpact`, waiting for the next step. */
   private own: Region | null = null;
+  /** Breaks placed by {@link BreakableSolver.breakAt}: impact rows whose last word is 1 (waiting), 2 (waiting, to push) or 0 (empty). */
+  private timed: Region | null = null;
   /** The breakable world's own state (island ids, then its snapshot words), so the world snapshots and hashes it. */
   private mirror: Region | null = null;
   /** What the solver last wrote to `mirror`: a restore that changed the region is put back into the breakable world. */
@@ -137,6 +151,7 @@ export class BreakableSolver implements Solver<BreakableSolverParams> {
       FRAGMENT_LAYOUT,
     );
     this.own = host.allocate('impacts', OWN_ROWS * IMPACT_WORDS * 8, 'f64', IMPACT_LAYOUT);
+    this.timed = host.allocate('timed', TIMED_ROWS * IMPACT_WORDS * 8, 'f64', IMPACT_LAYOUT);
     this.mirror = host.allocate('breakables', 64 * 8, 'f64', 1);
     this.host = host;
     this.breakables = breakables;
@@ -244,6 +259,7 @@ export class BreakableSolver implements Solver<BreakableSolverParams> {
     const n = this.impacts.length;
     taken[n] = this.take(this.words(this.own!).slice(), taken[n]!, `${this.id}:applyImpact`);
     this.words(this.taken!).set(taken);
+    this.takeTimed();
 
     const live = [...this.breakables!.debris].sort((a, b) => a.id - b.id);
     if (live.length * FRAGMENT_WORDS * 8 > this.fragments!.byteLength)
@@ -314,6 +330,109 @@ export class BreakableSolver implements Solver<BreakableSolverParams> {
     this.words(this.taken!)[n + 1] = serial;
   }
 
+  /**
+   * A break placed for film: at `time` seconds on the world's clock the impact lands, in the step whose end reaches that
+   * time (a time already past lands in the next step). It waits in the solver's state, so a snapshot taken before it
+   * lands carries it and a restore replays it exactly; the pieces are the body's `seed`'s. Breaks due in one step land
+   * in order of time, then of placing.
+   * @param time - seconds on the world's clock, 0 or more.
+   * @param impact - the impact, as {@link BreakableWorld.deposit} takes it.
+   * @throws MargoError (`unsupported`) for a value out of range, and for a push with no direction, no impulse or a `bodyRow`.
+   */
+  breakAt(time: number, impact: BreakableImpact, options: TimedBreakOptions = {}): void {
+    this.live();
+    const {
+      point,
+      direction = [0, 0, 0],
+      impulse,
+      energy = -1,
+      area = 0,
+      bodyRow = -1,
+    } = impact ?? ({} as BreakableImpact);
+    const length =
+      Array.isArray(direction) || ArrayBuffer.isView(direction)
+        ? hypot(direction[0]!, direction[1]!, direction[2]!)
+        : Number.NaN;
+    if (
+      !(time >= 0 && Number.isFinite(time)) ||
+      !point ||
+      ![point[0], point[1], point[2], length].every(Number.isFinite) ||
+      !(impulse >= 0 && Number.isFinite(impulse)) ||
+      !(impact.energy === undefined || (energy >= 0 && Number.isFinite(energy))) ||
+      !(area >= 0 && Number.isFinite(area)) ||
+      !(Number.isInteger(bodyRow) && bodyRow >= -1) ||
+      !(impulse > 0 || energy > 0)
+    )
+      throw breakableInput(
+        'breakAt needs a time of 0 s or more and an impact with a finite point, an impulse or an energy above 0, an area of 0 or more and a bodyRow of -1 or a body row',
+      );
+    const push = options.push === true;
+    if (push && !(length > 0 && impulse > 0 && bodyRow === -1))
+      throw breakableInput(
+        'A pushing break needs a direction and an impulse above 0 and reaches every body within its area; give both and leave bodyRow out',
+      );
+    let rows = this.words(this.timed!),
+      at = 0;
+    while (at < rows.length && rows[at + 11] !== 0) at += IMPACT_WORDS;
+    if (at === rows.length) {
+      this.timed = this.host!.resize(this.timed!, rows.length * 2 * 8);
+      rows = this.words(this.timed);
+      rows.fill(0, at);
+    }
+    const unit = length > 0 ? 1 / length : 0;
+    rows.set(
+      [
+        point[0],
+        point[1],
+        point[2],
+        direction[0]! * unit,
+        direction[1]! * unit,
+        direction[2]! * unit,
+        impulse,
+        energy,
+        area,
+        bodyRow,
+        time,
+        push ? 2 : 1,
+      ],
+      at,
+    );
+  }
+
+  /** Lands the placed breaks whose time this step's end has reached, in order of time, then of row. */
+  private takeTimed(): void {
+    const rows = this.words(this.timed!).slice(),
+      due: number[] = [];
+    for (let o = 0; o < rows.length; o += IMPACT_WORDS)
+      if (rows[o + 11]! > 0 && rows[o + 10]! <= this.time) due.push(o);
+    due.sort((a, b) => rows[a + 10]! - rows[b + 10]! || a - b);
+    for (const o of due) {
+      const point: Vec3 = [rows[o]!, rows[o + 1]!, rows[o + 2]!],
+        j = rows[o + 6]!,
+        energy = rows[o + 7]!,
+        area = rows[o + 8]!;
+      // Marked taken before it lands: a break that throws is not tried again every step.
+      this.words(this.timed!)[o + 11] = 0;
+      const made =
+        rows[o + 11] === 2
+          ? this.breakables!.applyImpact(
+              point,
+              [rows[o + 3]! * j, rows[o + 4]! * j, rows[o + 5]! * j],
+              area > 0 ? Math.sqrt(area / Math.PI) : undefined,
+            )
+          : this.breakables!.deposit({
+              point,
+              direction: [rows[o + 3]!, rows[o + 4]!, rows[o + 5]!],
+              impulse: j,
+              ...(energy >= 0 ? { energy } : {}),
+              area,
+              bodyRow: rows[o + 9]!,
+            });
+      this.impactCount++;
+      this.fragmentCount += made.length;
+    }
+  }
+
   exportPorts(tick: number): readonly Port[] {
     this.live();
     return [{ field: this.fragmentsField.name, region: this.fragments!, tick, cell: [0, 0, 0] }];
@@ -325,7 +444,7 @@ export class BreakableSolver implements Solver<BreakableSolverParams> {
     this.live();
     this.pull();
     this.push();
-    return [this.taken!, this.fragments!, this.own!, this.mirror!];
+    return [this.taken!, this.fragments!, this.own!, this.timed!, this.mirror!];
   }
 
   extraState(): readonly Region[] {

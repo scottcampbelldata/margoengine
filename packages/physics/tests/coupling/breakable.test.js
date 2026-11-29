@@ -248,3 +248,68 @@ test("the solver's state is computed with pinned maths: an impact's impulse and 
   const source = readFileSync(new URL('../../src/breakable/solver.ts', import.meta.url), 'utf8');
   assert.deepEqual(hostMath(source), []);
 });
+
+// A break placed for film (point 7): at a time on the world's clock and a place, from the solver's state.
+const PLACED = { point: [-0.5, 0, 0], direction: [1, 0, 0], impulse: 5000, area: 4 * Math.PI };
+
+test('a placed break lands in the step that reaches its time, with a push when asked', () => {
+  for (const push of [false, true]) {
+    const { world, body, solver } = make();
+    solver.breakAt(0.25, PLACED, { push });
+    world.advance(14);
+    assert.ok(!body.broken, 'whole at 14 / 60 s');
+    world.advance(15);
+    assert.ok(body.broken, 'broken at 0.25 s');
+    assert.equal(solver.counts.impacts, 1);
+    world.advance(20);
+    assert.equal(solver.counts.impacts, 1, 'it lands once');
+    const p = momentum(body);
+    // Without the push nothing moves; with it the pieces carry three quarters of the impulse (f32 in the kernel).
+    const want = push ? 3750 : 0;
+    assert.ok(Math.abs(p[0] - want) <= 3750 * 12 * 2 ** -23 && Math.abs(p[1]) + Math.abs(p[2]) <= 1e-3, `${p}`);
+  }
+});
+
+test('placed breaks replay: the same at 24, 30 and 60 frames a second, through a seek, and from a snapshot taken before they land', () => {
+  const placed = (rate, time) => {
+    const made = make({ rate });
+    made.solver.breakAt(time, PLACED, { push: true });
+    // A second one, placed first in time by its time and not by its placing, on what the first left.
+    made.solver.breakAt(time + 0.5, { ...PLACED, point: [0.5, 0, 0], impulse: 200 });
+    return made.world;
+  };
+  frameRateIndependent((rate) => placed(rate, 0.5), { seconds: 2 });
+  seekEqualsContinuous(() => placed({ num: 24, den: 1 }, 0.25));
+  // A snapshot taken before the break lands carries the break: restored there, the run breaks as the unbroken run did.
+  const continuous = placed({ num: 60, den: 1 }, 0.25);
+  continuous.advance(40);
+  const seeking = placed({ num: 60, den: 1 }, 0.25);
+  seeking.advance(5);
+  const saved = seeking.takeSnapshot();
+  seeking.advance(10);
+  seeking.restoreSnapshot(saved.bytes);
+  assert.equal(seeking.hash(), saved.hash);
+  seeking.advance(40);
+  assert.ok(seeking.made.body.broken);
+  assert.equal(seeking.hash(), continuous.hash(), 'the placed break replays from the snapshot');
+});
+
+test('a placed break out of range is refused, naming the fix', () => {
+  const { solver } = make();
+  const refused = (run, pattern) =>
+    assert.throws(run, (error) => error.code === 'unsupported' && pattern.test(error.message));
+  for (const bad of [-1, Number.NaN, Infinity]) {
+    refused(() => solver.breakAt(bad, PLACED), /time of 0 s or more/);
+    refused(() => solver.breakAt(1, { ...PLACED, impulse: bad }), /impulse or an energy above 0/);
+    refused(() => solver.breakAt(1, { ...PLACED, area: bad }), /area of 0 or more/);
+  }
+  refused(() => solver.breakAt(1, { ...PLACED, point: [0, Number.NaN, 0] }), /finite point/);
+  refused(() => solver.breakAt(1, { ...PLACED, impulse: 0 }), /impulse or an energy above 0/);
+  refused(
+    () => solver.breakAt(1, { ...PLACED, direction: undefined }, { push: true }),
+    /needs a direction and an impulse/,
+  );
+  refused(() => solver.breakAt(1, { ...PLACED, bodyRow: 0 }, { push: true }), /leave bodyRow out/);
+  // More than the region's first rows: it grows.
+  for (let k = 0; k < 20; k++) solver.breakAt(100 + k, PLACED);
+});

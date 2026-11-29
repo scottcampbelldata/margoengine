@@ -4209,8 +4209,12 @@ The P9 checklist of docs/physics-parity-bar.md is met (b63a217ba). Against the e
    and was the rest of the gigajoule pane's gain.
 6. **Scale: open.** The Voronoi clip and mass properties are TypeScript, with no recorded work counts. The counts come
    first; a Rust port only if they show the clip is hot.
-7. **Direction: mostly met.** Seed, sites, pattern, `prefracture(point)`, `applyImpact`, `applyExplosion`, `onBreak`,
-   pieces as meshes the renderer draws. No break placed at a time on the world's clock.
+7. **Direction: met (2026-11-29).** Seed, sites, pattern, `prefracture(point)`, `applyImpact`, `applyExplosion`,
+   `onBreak`, pieces as meshes the renderer draws, and `BreakableSolver.breakAt(time, impact, { push })`: a break
+   placed at a time on the world's clock and a place, kept in the solver's state. `tests/coupling/breakable.test.js`
+   holds it: it lands in the step that reaches its time and once only, with three quarters of the impulse when it
+   pushes; two placed breaks give the same hash at 24, 30 and 60 frames a second, through a seek, and from a
+   snapshot taken before the first lands; out-of-range input is refused.
 8. **Honest: met for what exists** (docs/limits.md, "Breakable objects").
 
 Extras: quick start, three.js migration note and debug view are in; `examples/physics-breakable.html` has not been run

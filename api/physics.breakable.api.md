@@ -272,6 +272,7 @@ export class BreakableSolver implements Solver<BreakableSolverParams> {
     init(host: SolverHost, params: BreakableSolverParams): void;
     step(context: StepContext, _dt: number): void;
     applyImpact(point: Vec3, impulse: Vec3, radius?: number): void;
+    breakAt(time: number, impact: BreakableImpact, options?: TimedBreakOptions): void;
     exportPorts(tick: number): readonly Port[];
     importPorts(_tick: number): void;
     stateRegions(): readonly Region[];
@@ -379,6 +380,10 @@ export type FractureMaterialName = keyof typeof FRACTURE_MATERIALS;
 export const IMPACT_LAYOUT = 1;
 
 export const IMPACT_WORDS = 12;
+
+export interface TimedBreakOptions {
+    readonly push?: boolean;
+}
 
 export interface VoronoiFractureResult {
     readonly cells: readonly BreakableCell[];

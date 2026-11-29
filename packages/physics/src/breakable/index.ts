@@ -25,7 +25,7 @@ export {
   IMPACT_WORDS,
   impactsField,
 } from './solver.js';
-export type { BreakableSolverCounts, BreakableSolverParams } from './solver.js';
+export type { BreakableSolverCounts, BreakableSolverParams, TimedBreakOptions } from './solver.js';
 export {
   breakageProbability,
   FRACTURE_MATERIALS,
