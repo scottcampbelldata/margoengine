@@ -1,0 +1,241 @@
+// Builders for StructureSolver: walls in courses of masonry units, and a brick house of such walls with timber floors and a
+// flat timber roof deck. Each returns elements (boxes with their materials) that the solver joins across every face they
+// share, so a wall's bond, its openings and the floors bearing on it carry load the way they would.
+import type { Vec3 } from '../math.js';
+import { invalidStructure } from './errors.js';
+import { STRUCTURAL_MATERIALS, type StructuralElement, type StructuralMaterial } from './index.js';
+
+/** An opening in a wall (a window or a door): from and to along the wall from its start, its sill and head over the base, m. */
+export interface WallOpening {
+  readonly from: number;
+  readonly to: number;
+  readonly bottom: number;
+  readonly top: number;
+}
+
+/** A wall of masonry units: where it starts, which way it runs, and its size, units, bond and openings. */
+export interface MasonryWallOptions {
+  /** The wall's start at its base, on its centre line, [x, y, z] m. */
+  readonly start: Vec3;
+  /** It runs along +x or +z. */
+  readonly along: 'x' | 'z';
+  readonly length: number;
+  readonly height: number;
+  readonly thickness: number;
+  /** A unit's length and course height, m (default [0.45, 0.3]: an element of about two bricks by four courses). */
+  readonly unit?: readonly [number, number];
+  /** 'running' (default: each course offset by half a unit) or 'stack'. */
+  readonly bond?: 'running' | 'stack';
+  readonly openings?: readonly WallOpening[];
+  /** Default brick in lime mortar. */
+  readonly material?: StructuralMaterial;
+}
+
+/** The elements of a masonry wall: its courses of units, cut short at its ends and around its openings. */
+export function masonryWall(options: MasonryWallOptions): StructuralElement[] {
+  const { start, along, length, height, thickness } = options,
+    [unit, course] = options.unit ?? [0.45, 0.3],
+    material = options.material ?? STRUCTURAL_MATERIALS.brickLime,
+    running = (options.bond ?? 'running') === 'running';
+  if (!start || start.length !== 3 || !start.every(Number.isFinite))
+    throw invalidStructure('A wall starts at [x, y, z], three finite metres.');
+  if (along !== 'x' && along !== 'z') throw invalidStructure("A wall runs along 'x' or 'z'.");
+  for (const [v, label] of [
+    [length, 'length'],
+    [height, 'height'],
+    [thickness, 'thickness'],
+    [unit, 'unit length'],
+    [course, 'course height'],
+  ] as const)
+    if (!(v! > 0 && Number.isFinite(v))) throw invalidStructure(`A wall's ${label} is above 0 m (got ${v}).`);
+  const openings = options.openings ?? [];
+  for (const o of openings)
+    if (!(o.from < o.to && o.bottom < o.top && o.from >= 0 && o.to <= length && o.bottom >= 0 && o.top <= height))
+      throw invalidStructure(
+        'An opening lies inside its wall: from < to within the length, bottom < top within the height.',
+      );
+  const courses = Math.max(1, Math.round(height / course)),
+    h = height / courses,
+    out: StructuralElement[] = [];
+  for (let c = 0; c < courses; c++) {
+    const y0 = c * h,
+      y1 = y0 + h,
+      // The joints of this course: every unit, offset half a unit on odd courses, and each opening's sides.
+      cuts = new Set<number>([0, length]);
+    const offset = running && c % 2 === 1 ? unit / 2 : 0;
+    for (let s = offset; s < length - 1e-9; s += unit) if (s > 1e-9) cuts.add(s);
+    for (const o of openings)
+      if (o.bottom < y1 - 1e-9 && o.top > y0 + 1e-9) {
+        cuts.add(o.from);
+        cuts.add(o.to);
+      }
+    const edges = [...cuts].sort((a, b) => a - b);
+    for (let k = 0; k + 1 < edges.length; k++) {
+      const a = edges[k]!,
+        b = edges[k + 1]!;
+      if (b - a < 1e-6) continue;
+      const mid = (a + b) / 2;
+      // Left out where an opening is.
+      if (openings.some((o) => mid > o.from && mid < o.to && (y0 + y1) / 2 > o.bottom && (y0 + y1) / 2 < o.top))
+        continue;
+      const centre: Vec3 =
+        along === 'x'
+          ? [start[0] + mid, start[1] + (y0 + y1) / 2, start[2]]
+          : [start[0], start[1] + (y0 + y1) / 2, start[2] + mid];
+      out.push({
+        position: centre,
+        halfExtents: along === 'x' ? [(b - a) / 2, h / 2, thickness / 2] : [thickness / 2, h / 2, (b - a) / 2],
+        material,
+      });
+    }
+  }
+  return out;
+}
+
+/** A brick house: its footprint, storeys and walls, with timber floor joists and a flat timber roof deck. */
+export interface BrickHouseOptions {
+  /** The middle of its footprint at ground level, [x, y, z] m. */
+  readonly centre: Vec3;
+  /** Outside sizes along x and z, m (default 8 and 6). */
+  readonly width?: number;
+  readonly depth?: number;
+  /** Storeys and their height, m (default 2 of 2.7). */
+  readonly storeys?: number;
+  readonly storeyHeight?: number;
+  /** Wall thickness, m (default 0.225: one brick, solid, as pre-war British houses). */
+  readonly thickness?: number;
+  /** Windows a storey on each long wall and one door (default true). */
+  readonly openings?: boolean;
+  readonly unit?: readonly [number, number];
+  readonly masonry?: StructuralMaterial;
+  readonly timber?: StructuralMaterial;
+  /** The length of the pieces the floors' and roof's joists and boards are cut into along their span, m (default 1). */
+  readonly segment?: number;
+}
+
+/** The elements of a brick house: four walls, a timber floor between each storey tied into the long walls, and a roof deck. */
+export function brickHouse(options: BrickHouseOptions): StructuralElement[] {
+  const { centre } = options,
+    width = options.width ?? 8,
+    depth = options.depth ?? 6,
+    storeys = options.storeys ?? 2,
+    storeyHeight = options.storeyHeight ?? 2.7,
+    t = options.thickness ?? 0.225,
+    masonry = options.masonry ?? STRUCTURAL_MATERIALS.brickLime,
+    timber = options.timber ?? STRUCTURAL_MATERIALS.timberC24,
+    unit = options.unit ?? [0.45, 0.3],
+    segment = options.segment ?? 1;
+  if (!(segment > 0 && Number.isFinite(segment)))
+    throw invalidStructure(`A roof segment is above 0 m (got ${segment}).`);
+  if (!centre || centre.length !== 3 || !centre.every(Number.isFinite))
+    throw invalidStructure('A house stands at [x, y, z], three finite metres.');
+  if (!(width > 4 * t && depth > 4 * t))
+    throw invalidStructure('A house is wider and deeper than four wall thicknesses.');
+  if (!(Number.isInteger(storeys) && storeys >= 1 && storeys <= 6))
+    throw invalidStructure('A house has 1 to 6 storeys.');
+  const height = storeys * storeyHeight,
+    x0 = centre[0] - width / 2,
+    z0 = centre[2] - depth / 2,
+    y0 = centre[1],
+    out: StructuralElement[] = [];
+  // The long walls (along x) run the full width; the end walls (along z) fit between them.
+  const windows = (length: number): WallOpening[] => {
+    if (options.openings === false) return [];
+    const list: WallOpening[] = [];
+    for (let s = 0; s < storeys; s++) {
+      const sill = s * storeyHeight + 0.9,
+        head = s * storeyHeight + 2.1;
+      for (const at of [0.25, 0.75])
+        list.push({ from: at * length - 0.6, to: at * length + 0.6, bottom: sill, top: head });
+    }
+    return list;
+  };
+  out.push(
+    ...masonryWall({
+      start: [x0, y0, z0 + t / 2],
+      along: 'x',
+      length: width,
+      height,
+      thickness: t,
+      unit,
+      material: masonry,
+      openings: windows(width),
+    }),
+  );
+  out.push(
+    ...masonryWall({
+      start: [x0, y0, z0 + depth - t / 2],
+      along: 'x',
+      length: width,
+      height,
+      thickness: t,
+      unit,
+      material: masonry,
+      openings: windows(width),
+    }),
+  );
+  for (const x of [x0 + t / 2, x0 + width - t / 2])
+    out.push(
+      ...masonryWall({
+        start: [x, y0, z0 + t],
+        along: 'z',
+        length: depth - 2 * t,
+        height,
+        thickness: t,
+        unit,
+        material: masonry,
+      }),
+    );
+  // The roof: joists 0.05 by 0.2 m at 0.6 m, bearing on the long walls' tops, spanning z, and a deck over them. Each member
+  // is cut along its span into pieces of about `segment` m, joined face to face, so it bends and breaks where its moment
+  // passes its strength (the applied element method's members), rather than spanning whole and unbreakable.
+  const joist = [0.05, 0.2] as const,
+    span = depth,
+    pieces = Math.max(2, Math.round(span / segment)),
+    piece = span / pieces,
+    top = y0 + storeys * storeyHeight;
+  // The floors between storeys: joists 0.05 by 0.2 m at 0.4 m spanning between the long walls' inner faces, their tops at the
+  // floor, boards over them, cut the same way; they tie the walls at each floor, as a house's floors do.
+  const inner = depth - 2 * t,
+    floorPieces = Math.max(2, Math.round(inner / segment)),
+    floorPiece = inner / floorPieces;
+  for (let s = 1; s < storeys; s++) {
+    const floor = y0 + s * storeyHeight;
+    for (let k = 0; k < floorPieces; k++) {
+      const z = z0 + t + (k + 0.5) * floorPiece;
+      for (let x = x0 + t + 0.3; x < x0 + width - t - 0.2; x += 0.4)
+        out.push({
+          position: [x, floor - joist[1] / 2, z],
+          halfExtents: [joist[0] / 2, joist[1] / 2, floorPiece / 2],
+          material: timber,
+        });
+      for (let x = x0 + t; x < x0 + width - t - 1e-9; x += 1) {
+        const w = Math.min(1, x0 + width - t - x);
+        out.push({
+          position: [x + w / 2, floor + 0.0125, z],
+          halfExtents: [w / 2, 0.0125, floorPiece / 2],
+          material: timber,
+        });
+      }
+    }
+  }
+  for (let k = 0; k < pieces; k++) {
+    const z = z0 + (k + 0.5) * piece;
+    for (let x = x0 + 0.4; x < x0 + width - 0.3; x += 0.6)
+      out.push({
+        position: [x, top + joist[1] / 2, z],
+        halfExtents: [joist[0] / 2, joist[1] / 2, piece / 2],
+        material: timber,
+      });
+    // The deck: boards over the joists, 0.025 m thick, in strips 1 m wide along x.
+    for (let x = x0; x < x0 + width - 1e-9; x += 1) {
+      const w = Math.min(1, x0 + width - x);
+      out.push({
+        position: [x + w / 2, top + joist[1] + 0.0125, z],
+        halfExtents: [w / 2, 0.0125, piece / 2],
+        material: timber,
+      });
+    }
+  }
+  return out;
+}

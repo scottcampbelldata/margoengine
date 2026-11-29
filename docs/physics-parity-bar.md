@@ -605,7 +605,7 @@ forces (both), spatial audio (Babylon), N-body gravity (three.js protoplanet).
 | ID | Solver | Rivals | Must have | Status today | Verdict |
 |---|---|---|---|---|---|
 | BREAK-01 | Fracture and destruction | T ammo convex break | P9 | DONE 2026-11-29, 8 of 8 (physics/breakable; see P9) | PERFECT |
-| BREAK-02 | Structural collapse | none | Base | CLAIMED (Fauld film) | MEETS |
+| BREAK-02 | Structural collapse | none | Base | LANDED 2026-11-29: `StructureSolver`, `masonryWall`, `brickHouse`; faces loaded by FIRE-04; Jarrett's categories | MEETS |
 | BREAK-03 | Ductile crushing | none | Base | REOPENED | MEETS |
 | BREAK-04 | Exterior ballistics | none (projectiles are rigid bodies with CCD under P1) | Base | OPEN | DON'T BUILD |
 | BREAK-05 | Terminal ballistics | none | Base | OPEN | DON'T BUILD |

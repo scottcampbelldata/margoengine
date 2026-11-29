@@ -1,0 +1,942 @@
+// Structural collapse and load path (BREAK-02 of docs/physics-solvers.md), a framework solver: a building of masonry,
+// timber or steel members as rigid elements joined across every face they share by the springs of the applied element
+// method (Tagel-Din and Meguro 2000), as compliant fixed joints of the rigid world, normal stiffness E A / L and bending
+// stiffness E I / L over the face of area A and second moments I between centres L apart. The load path is the joints'
+// forces: gravity, wind, blast and impact reach the ground through them. After each step every live interface's force and
+// couple are read as the stresses over its face: the normal stress with the bending at its edges (sigma = N / A +- M / S),
+// the shear with the torsion (tau = V / A + T / (0.208 a b^2)). It cracks when its edge is pulled past the tensile strength
+// f_t, slides when its shear passes Coulomb's c + mu sigma (Mohr-Coulomb, sigma the compression across it), crushes when
+// its edge is pressed past f_c; a steel member's interface yields to a plastic hinge at its plastic moment and holds that
+// moment as it turns, until it has turned its rotation capacity. A failed joint breaks (the kernel's break, so snapshots and
+// replays keep it) and the elements meet as bodies from then on: collapse, debris and rubble are the rigid world's.
+//
+// It publishes its exposed faces (the parts of the elements' faces no other element covers) for an envelope blast load
+// (FIRE-04): `facesField`, twelve f64 words a face: the rigid body row, the face's centre x y z (world), its outward normal
+// nx ny nz, its area, the envelope (the structure) id, and the envelope's height and its extents along x and z (m).
+import type { Physics } from '../physics.js';
+import type { PhysicsBody } from '../body.js';
+import type { PhysicsJoint } from '../joints.js';
+import type { Vec3, Quat } from '../math.js';
+import {
+  type FieldDescriptor,
+  type Port,
+  RATE_LEVELS,
+  type RateLevel,
+  type Region,
+  type Solver,
+  type SolverDescription,
+  type SolverHost,
+  type StepContext,
+} from '../world/solver.js';
+import { hypot } from '@margoengine/math/pinned';
+import { invalidStructure } from './errors.js';
+
+export { invalidStructure } from './errors.js';
+export {
+  type BrickHouseOptions,
+  brickHouse,
+  type MasonryWallOptions,
+  masonryWall,
+  type WallOpening,
+} from './buildings.js';
+
+/** What an element is made of, and how the faces between elements hold. */
+export interface StructuralMaterial {
+  readonly name: string;
+  /** kg/m^3. */
+  readonly density: number;
+  /** Young's modulus, Pa. */
+  readonly youngs: number;
+  /** Tensile strength across a face (a mortar joint's bond, a member's own), Pa. */
+  readonly tensile: number;
+  /** Cohesion c of the face in shear, Pa. */
+  readonly cohesion: number;
+  /** Friction coefficient mu of the face, and of the elements' surfaces once apart. */
+  readonly friction: number;
+  /** Compressive strength, Pa. */
+  readonly compressive: number;
+  /** For a ductile member (steel): the yield stress, Pa, and the rotation a plastic hinge takes before it breaks, rad. Omit for brittle. */
+  readonly yield?: number;
+  readonly rotationCapacity?: number;
+  /** The joints' damping ratio (default 0.05). */
+  readonly damping?: number;
+  /** Where the values come from. */
+  readonly source: string;
+}
+
+/**
+ * Materials with their sources. Mean values, not design values: a collapse needs what the material does, not what a code
+ * lets it be designed for.
+ */
+export const STRUCTURAL_MATERIALS = Object.freeze({
+  /**
+   * Solid clay brick in lime mortar, as British houses were built before the war: the tensile bond and cohesion of lime
+   * mortar joints and their friction from the shear tests van der Pluijm reported and Lourenco used, and Eurocode 6's
+   * E = 1000 f_k for a masonry of f_k 4 MPa.
+   */
+  brickLime: Object.freeze<StructuralMaterial>({
+    name: 'solid brick in lime mortar',
+    density: 1800,
+    youngs: 4e9,
+    tensile: 0.15e6,
+    cohesion: 0.22e6,
+    friction: 0.75,
+    compressive: 6e6,
+    damping: 0.05,
+    source:
+      'R. van der Pluijm (1993) shear behaviour of bed joints; P. B. Lourenco (1996) PhD thesis, TU Delft, table 6.2; EN 1996-1-1 (Eurocode 6) 3.7.2',
+  }),
+  /** Softwood of strength class C24 (EN 338): mean stiffness, characteristic strengths. */
+  timberC24: Object.freeze<StructuralMaterial>({
+    name: 'softwood C24',
+    density: 420,
+    youngs: 11e9,
+    tensile: 14.5e6,
+    cohesion: 4e6,
+    friction: 0.5,
+    compressive: 21e6,
+    damping: 0.05,
+    source: 'EN 338:2016, strength class C24',
+  }),
+  /** A nailed or pegged timber connection: its strength, not the wood's (a fraction of the member's). */
+  timberJoint: Object.freeze<StructuralMaterial>({
+    name: 'nailed timber connection',
+    density: 420,
+    youngs: 11e9,
+    tensile: 0.6e6,
+    cohesion: 0.6e6,
+    friction: 0.5,
+    compressive: 21e6,
+    damping: 0.05,
+    source: 'EN 1995-1-1 (Eurocode 5) 8.3: a row of 3.1 mm nails across a 50 mm member, per face area',
+  }),
+  /** Structural steel S275 (EN 10025): yields and forms plastic hinges; 0.1 rad rotation capacity. */
+  steelS275: Object.freeze<StructuralMaterial>({
+    name: 'structural steel S275',
+    density: 7850,
+    youngs: 210e9,
+    tensile: 430e6,
+    cohesion: 250e6,
+    friction: 0.4,
+    compressive: 430e6,
+    yield: 275e6,
+    rotationCapacity: 0.1,
+    damping: 0.02,
+    source:
+      'EN 10025-2 (S275 yield 275 MPa, tensile 430 MPa); EN 1993-1-1 plastic hinge rotation capacity of class 1 sections',
+  }),
+});
+
+/** One element: a box of `halfExtents` m at `position`, turned by `rotation`, of `material`; `fixed` holds it (a footing). */
+export interface StructuralElement {
+  readonly position: Vec3;
+  readonly halfExtents: Vec3;
+  readonly rotation?: Quat;
+  readonly material: StructuralMaterial;
+  readonly fixed?: boolean;
+}
+
+/** A face between two elements that are not face to face (a rafter on a wall plate): where, which way and how big. */
+export interface StructuralConnection {
+  readonly a: number;
+  readonly b: number;
+  readonly point: Vec3;
+  /** From element a toward element b. */
+  readonly normal: Vec3;
+  /** The face's two sides, m (a along the first in-plane axis, b the second). */
+  readonly size: readonly [number, number];
+  /** The material whose strength the connection has (default the weaker of the two elements'). */
+  readonly material?: StructuralMaterial;
+}
+
+/** What a {@link StructureSolver} is made from. */
+export interface StructureParams {
+  /** The rigid world the elements live in (the Physics a RigidSolver steps). */
+  readonly physics: Physics;
+  readonly elements: readonly StructuralElement[];
+  /** Faces between elements that do not lie face to face, joined explicitly (default none). */
+  readonly connections?: readonly StructuralConnection[];
+  /** The ground's elevation, m: elements whose bottom face lies on it are joined to the ground (default none). */
+  readonly ground?: number;
+  /** The material of the joints to the ground (default each element's own). */
+  readonly groundMaterial?: StructuralMaterial;
+  /** How far apart two faces may be and still be one interface, m (default 1 mm). */
+  readonly tolerance?: number;
+  /**
+   * Seconds the structure takes up its own weight before its interfaces can fail (default 1): a building stands carrying
+   * its dead load before any event, while the elements here start unloaded and would ring as gravity takes them.
+   */
+  readonly settle?: number;
+  /** Strength scale for film direction: every interface's strengths times this (default 1). */
+  readonly strength?: number;
+  /** Its rate level (default 0). */
+  readonly rate?: RateLevel;
+  /**
+   * Where a blast comes from, [x, z] m (a charge's place): the faces field gives the building's width across that way and
+   * its depth along it, as FIRE-04's face loads read them (default the building's x extent across and z extent along).
+   */
+  readonly blastFrom?: readonly [number, number];
+  /** The building's envelope id in the faces field, so a blast tells two buildings apart (default 0). */
+  readonly envelope?: number;
+}
+
+/** One interface as it stands. */
+export interface StructuralInterface {
+  readonly a: number;
+  /** The other element, or -1 for the ground. */
+  readonly b: number;
+  readonly area: number;
+  /** 'intact', 'cracked' (tension), 'slid' (shear), 'crushed', 'hinge' (yielding steel), 'broken' (a hinge past its rotation). */
+  readonly state: 'intact' | 'cracked' | 'slid' | 'crushed' | 'hinge' | 'broken';
+  /** Its last normal stress (compression positive), shear and most tensile edge stress, Pa. */
+  readonly normal: number;
+  readonly shear: number;
+  readonly edge: number;
+}
+
+/** A failure: which interface, how, and when (the solver's step count). */
+export interface StructuralFailure {
+  readonly index: number;
+  readonly mode: 'cracked' | 'slid' | 'crushed' | 'broken';
+  readonly step: number;
+}
+
+/** Words of a face row of `facesField`. */
+export const STRUCTURE_FACE_WORDS = 12;
+const LAYOUT = 1;
+const F64 = 8;
+// Interface state words: state code, normal, shear, edge, hinge rotation, hinge reference twist (3), failed step.
+const IWORDS = 9;
+const INTACT = 0;
+const CRACKED = 1;
+const SLID = 2;
+const CRUSHED = 3;
+const HINGE = 4;
+const BROKEN = 5;
+const STATES = ['intact', 'cracked', 'slid', 'crushed', 'hinge', 'broken'] as const;
+/** The break limit a failed joint is given: it breaks at its next substep. */
+const SNAP = 1e-30;
+
+interface Interface {
+  a: number;
+  b: number;
+  joint: PhysicsJoint;
+  /** Normal from a to b, and the face's in-plane axes, world at the start; the bodies' turn carries them. */
+  normal: Vec3;
+  u: Vec3;
+  v: Vec3;
+  sizeU: number;
+  sizeV: number;
+  area: number;
+  material: StructuralMaterial;
+  /** A ductile interface's turning stiffness as the joint has it, N m/rad (0 for a brittle one). */
+  turning: number;
+  /** The frame the normal and axes are in: body a's rotation at the start (its inverse carries world to a's frame). */
+  local: { normal: Vec3; u: Vec3; v: Vec3 };
+}
+
+const dot = (a: readonly number[], b: readonly number[]): number => a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!;
+const sub = (a: readonly number[], b: readonly number[]): Vec3 => [a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!];
+const add = (a: readonly number[], b: readonly number[]): Vec3 => [a[0]! + b[0]!, a[1]! + b[1]!, a[2]! + b[2]!];
+const scale = (a: readonly number[], k: number): Vec3 => [a[0]! * k, a[1]! * k, a[2]! * k];
+function rotate(q: readonly number[], v: readonly number[]): Vec3 {
+  const [x, y, z, w] = q as [number, number, number, number],
+    tx = 2 * (y * v[2]! - z * v[1]!),
+    ty = 2 * (z * v[0]! - x * v[2]!),
+    tz = 2 * (x * v[1]! - y * v[0]!);
+  return [v[0]! + w * tx + (y * tz - z * ty), v[1]! + w * ty + (z * tx - x * tz), v[2]! + w * tz + (x * ty - y * tx)];
+}
+const conjugate = (q: readonly number[]): Quat => [-q[0]!, -q[1]!, -q[2]!, q[3]!];
+const IDENTITY: Quat = [0, 0, 0, 1];
+
+/** The structure's faces between elements found from the boxes: aligned faces that touch and overlap. */
+function findInterfaces(
+  elements: readonly StructuralElement[],
+  tolerance: number,
+): { a: number; b: number; point: Vec3; normal: Vec3; u: Vec3; v: Vec3; sizeU: number; sizeV: number }[] {
+  // Each element's six faces: centre, normal and in-plane axes with their half sizes.
+  const faces = elements.map((e) => {
+    const q = e.rotation ?? IDENTITY,
+      axes = [rotate(q, [1, 0, 0]), rotate(q, [0, 1, 0]), rotate(q, [0, 0, 1])];
+    const out: { centre: Vec3; normal: Vec3; u: Vec3; v: Vec3; hu: number; hv: number }[] = [];
+    for (let k = 0; k < 3; k++)
+      for (const s of [-1, 1]) {
+        const i = (k + 1) % 3,
+          j = (k + 2) % 3;
+        out.push({
+          centre: add(e.position, scale(axes[k]!, s * e.halfExtents[k]!)),
+          normal: scale(axes[k]!, s),
+          u: axes[i]!,
+          v: axes[j]!,
+          hu: e.halfExtents[i]!,
+          hv: e.halfExtents[j]!,
+        });
+      }
+    return out;
+  });
+  // Neighbours by a grid of cells as large as the largest element.
+  const size = Math.max(...elements.map((e) => 2 * Math.max(...e.halfExtents))) + tolerance,
+    key = (p: readonly number[]) =>
+      `${Math.floor(p[0]! / size)},${Math.floor(p[1]! / size)},${Math.floor(p[2]! / size)}`,
+    cells = new Map<string, number[]>();
+  elements.forEach((e, i) => {
+    const k = key(e.position);
+    cells.set(k, [...(cells.get(k) ?? []), i]);
+  });
+  const found: ReturnType<typeof findInterfaces> = [];
+  elements.forEach((e, a) => {
+    const [cx, cy, cz] = [0, 1, 2].map((k) => Math.floor(e.position[k]! / size));
+    for (let dx = -1; dx <= 1; dx++)
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dz = -1; dz <= 1; dz++)
+          for (const b of cells.get(`${cx! + dx},${cy! + dy},${cz! + dz}`) ?? []) {
+            if (b <= a) continue;
+            for (const fa of faces[a]!)
+              for (const fb of faces[b]!) {
+                if (dot(fa.normal, fb.normal) > -0.9999) continue;
+                if (Math.abs(dot(sub(fb.centre, fa.centre), fa.normal)) > tolerance) continue;
+                // B's face in A's in-plane axes: its axes must line up with A's (either way round).
+                const along = Math.abs(dot(fb.u, fa.u)) > 0.9999,
+                  across = Math.abs(dot(fb.u, fa.v)) > 0.9999;
+                if (!along && !across) continue;
+                const bu = along ? fb.hu : fb.hv,
+                  bv = along ? fb.hv : fb.hu,
+                  rel = sub(fb.centre, fa.centre),
+                  cu = dot(rel, fa.u),
+                  cv = dot(rel, fa.v),
+                  lowU = Math.max(-fa.hu, cu - bu),
+                  highU = Math.min(fa.hu, cu + bu),
+                  lowV = Math.max(-fa.hv, cv - bv),
+                  highV = Math.min(fa.hv, cv + bv);
+                if (!(highU - lowU > tolerance && highV - lowV > tolerance)) continue;
+                const point = add(add(fa.centre, scale(fa.u, (lowU + highU) / 2)), scale(fa.v, (lowV + highV) / 2));
+                found.push({
+                  a,
+                  b,
+                  point,
+                  normal: fa.normal,
+                  u: fa.u,
+                  v: fa.v,
+                  sizeU: highU - lowU,
+                  sizeV: highV - lowV,
+                });
+              }
+          }
+  });
+  return found;
+}
+
+function checkMaterial(m: StructuralMaterial, at: string): void {
+  if (!m || typeof m !== 'object')
+    throw invalidStructure(`Give ${at} a material, one of STRUCTURAL_MATERIALS or your own.`);
+  for (const key of ['density', 'youngs', 'tensile', 'cohesion', 'compressive'] as const)
+    if (!(m[key] > 0 && Number.isFinite(m[key])))
+      throw invalidStructure(`The ${key} of ${at}'s material is a finite number above 0 (got ${m[key]}).`);
+  if (!(m.friction >= 0 && Number.isFinite(m.friction)))
+    throw invalidStructure(`The friction of ${at}'s material is a finite number of 0 or more (got ${m.friction}).`);
+  if (m.yield !== undefined && !(m.yield > 0 && Number.isFinite(m.yield)))
+    throw invalidStructure(`A ductile material's yield stress is above 0 Pa (got ${m.yield}).`);
+  if (m.rotationCapacity !== undefined && !(m.rotationCapacity > 0))
+    throw invalidStructure(`A hinge's rotation capacity is above 0 rad (got ${m.rotationCapacity}).`);
+}
+
+const weaker = (a: StructuralMaterial, b: StructuralMaterial): StructuralMaterial => (a.tensile <= b.tensile ? a : b);
+
+/**
+ * A building as rigid elements joined by the applied element method's springs, a framework solver: add it to the world
+ * before the `RigidSolver` of its `physics` (its bodies must exist when the rigid world sizes itself) and before a FIRE-04
+ * `BlastSolver` that loads its faces. Its elements become rigid bodies of that world (`bodies`), joined across every
+ * face they share (`interfaces`); each step it reads their loads and breaks the ones that fail (`failures`).
+ */
+export class StructureSolver implements Solver<StructureParams> {
+  /** The exposed faces for an envelope blast load: {@link STRUCTURE_FACE_WORDS} words a face. */
+  readonly facesField: FieldDescriptor;
+  private host?: SolverHost;
+  private params?: StructureParams;
+  private state?: Region;
+  private facesRegion?: Region;
+  private rate: RateLevel = 0;
+  private items: Interface[] = [];
+  private elementBodies: PhysicsBody[] = [];
+  private groundBody?: PhysicsBody;
+  private faceRows: { element: number; local: Vec3; normal: Vec3; area: number }[] = [];
+  /** The envelope's id, height, width across the blast and depth along it, m, as the faces field gives them. */
+  private envelope: [number, number, number, number] = [0, 0, 0, 0];
+  /** The structure's clock, in the snapshot: its steps and its seconds (the settling time is measured on it). */
+  private clock?: Region;
+  private listeners = new Set<(failure: StructuralFailure) => void>();
+
+  constructor(readonly id = 'structure') {
+    if (typeof id !== 'string' || !id.trim() || id !== id.trim())
+      throw invalidStructure('Give the structure an id: a nonempty name without outer whitespace.');
+    // FIRE-04's faces field (`facesField(id)` of @margoengine/physics/explosive), described here so the entry loads none of it.
+    this.facesField = {
+      name: `${id}:faces`,
+      kind: 'surfaceSampleSet',
+      quantity: 'face body row, centre, outward normal, area, envelope id, height, width and depth',
+      unit: '1, m, 1, m^2, 1, m, m, m',
+      centring: 'particle',
+    };
+  }
+
+  describe(): SolverDescription {
+    return {
+      id: this.id,
+      rate: this.rate,
+      stableRate: () => this.rate,
+      fields: [{ field: this.facesField, access: 'write' }],
+    };
+  }
+
+  init(host: SolverHost, params: StructureParams): void {
+    if (this.state)
+      throw invalidStructure('This structure is already in a world; make a new StructureSolver for another.');
+    if (!params?.physics) throw invalidStructure('Give the structure the Physics its RigidSolver steps.');
+    if (!Array.isArray(params.elements) || params.elements.length === 0)
+      throw invalidStructure('Give the structure one element or more.');
+    const tolerance = params.tolerance ?? 1e-3;
+    if (!(tolerance > 0 && Number.isFinite(tolerance))) throw invalidStructure('The interface tolerance is above 0 m.');
+    const settle = params.settle ?? 1;
+    if (!(settle >= 0 && Number.isFinite(settle))) throw invalidStructure('The settling time is 0 s or more.');
+    if (params.blastFrom !== undefined && !(params.blastFrom.length === 2 && params.blastFrom.every(Number.isFinite)))
+      throw invalidStructure('Give where the blast comes from as [x, z], two finite metres.');
+    if (params.envelope !== undefined && !Number.isFinite(params.envelope))
+      throw invalidStructure('The envelope id is a finite number.');
+    const strength = params.strength ?? 1;
+    if (!(strength > 0 && Number.isFinite(strength)))
+      throw invalidStructure('The strength scale is a finite number above 0.');
+    const rate = params.rate ?? 0;
+    if (!Number.isInteger(rate) || rate < 0 || rate >= RATE_LEVELS)
+      throw invalidStructure(`Choose a rate level from 0 to ${RATE_LEVELS - 1}.`);
+    if (params.ground !== undefined && !Number.isFinite(params.ground))
+      throw invalidStructure('The ground is a finite elevation.');
+    params.elements.forEach((e, i) => {
+      if (!e?.position || e.position.length !== 3 || !e.position.every(Number.isFinite))
+        throw invalidStructure(`Element ${i}'s position is three finite metres.`);
+      if (
+        !e.halfExtents ||
+        e.halfExtents.length !== 3 ||
+        !e.halfExtents.every((h: number) => h > 0 && Number.isFinite(h))
+      )
+        throw invalidStructure(`Element ${i}'s half extents are three sizes above 0 m.`);
+      checkMaterial(e.material, `element ${i}`);
+    });
+    if (params.groundMaterial) checkMaterial(params.groundMaterial, 'the ground');
+    const physics = params.physics;
+    this.elementBodies = params.elements.map((e) =>
+      physics.addBody(null, {
+        type: e.fixed ? 'fixed' : 'dynamic',
+        position: [e.position[0], e.position[1], e.position[2]],
+        rotation: [...(e.rotation ?? IDENTITY)] as unknown as Quat,
+        colliders: {
+          shape: 'box',
+          halfExtents: [e.halfExtents[0], e.halfExtents[1], e.halfExtents[2]],
+          density: e.material.density,
+          friction: e.material.friction,
+          restitution: 0,
+        },
+      }),
+    );
+    const faces = findInterfaces(params.elements, tolerance).map((f) => ({
+      ...f,
+      material: weaker(params.elements[f.a]!.material, params.elements[f.b]!.material),
+    }));
+    for (const c of params.connections ?? []) {
+      if (
+        !(
+          Number.isInteger(c.a) &&
+          Number.isInteger(c.b) &&
+          c.a >= 0 &&
+          c.b >= 0 &&
+          c.a < params.elements.length &&
+          c.b < params.elements.length &&
+          c.a !== c.b
+        )
+      )
+        throw invalidStructure('A connection joins two different elements by their indices.');
+      const n = c.normal,
+        length = Math.sqrt(dot(n, n));
+      if (!(length > 0) || !c.point?.every(Number.isFinite) || !(c.size?.[0] > 0 && c.size?.[1] > 0))
+        throw invalidStructure(
+          'A connection has a finite point, a normal that is not zero and a size above 0 m each way.',
+        );
+      const normal = scale(n, 1 / length),
+        helper: Vec3 = Math.abs(normal[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0],
+        uRaw = sub(helper, scale(normal, dot(helper, normal))),
+        u = scale(uRaw, 1 / Math.sqrt(dot(uRaw, uRaw))),
+        v: Vec3 = [
+          normal[1] * u[2] - normal[2] * u[1],
+          normal[2] * u[0] - normal[0] * u[2],
+          normal[0] * u[1] - normal[1] * u[0],
+        ];
+      if (c.material) checkMaterial(c.material, 'a connection');
+      faces.push({
+        a: c.a,
+        b: c.b,
+        point: [...c.point] as Vec3,
+        normal,
+        u,
+        v,
+        sizeU: c.size[0],
+        sizeV: c.size[1],
+        material: c.material ?? weaker(params.elements[c.a]!.material, params.elements[c.b]!.material),
+      });
+    }
+    // The ground: one fixed body, joined to every element whose bottom lies on it.
+    if (params.ground !== undefined) {
+      const ground = params.ground;
+      this.groundBody = physics.addBody(null, { type: 'fixed', position: [0, ground, 0] });
+      params.elements.forEach((e, i) => {
+        if (e.fixed) return;
+        const q = e.rotation ?? IDENTITY,
+          down = rotate(q, [0, -1, 0]),
+          // The element's face that points down.
+          axes = [rotate(q, [1, 0, 0]), rotate(q, [0, 1, 0]), rotate(q, [0, 0, 1])],
+          k = axes.findIndex((a) => Math.abs(a[1]) > 0.9999);
+        if (k < 0) return;
+        const s = axes[k]![1] > 0 ? -1 : 1,
+          centre = add(e.position, scale(axes[k]!, s * e.halfExtents[k]!));
+        if (Math.abs(centre[1] - ground) > tolerance) return;
+        void down;
+        faces.push({
+          a: -1,
+          b: i,
+          point: centre,
+          normal: [0, 1, 0],
+          u: axes[(k + 1) % 3]!,
+          v: axes[(k + 2) % 3]!,
+          sizeU: 2 * e.halfExtents[(k + 1) % 3]!,
+          sizeV: 2 * e.halfExtents[(k + 2) % 3]!,
+          material: params.groundMaterial ?? e.material,
+        });
+      });
+    }
+    this.items = faces.map((f) => this.join(physics, params, f, strength));
+    this.exposed(params, faces);
+    this.state = host.allocate(`${this.id}:interfaces`, Math.max(1, this.items.length) * IWORDS * F64, 'f64', LAYOUT);
+    this.clock = host.allocate(`${this.id}:clock`, 2 * F64, 'f64', LAYOUT);
+    this.facesRegion = host.allocate(
+      `${this.id}:faces`,
+      Math.max(1, this.faceRows.length) * STRUCTURE_FACE_WORDS * F64,
+      'f64',
+      LAYOUT,
+    );
+    this.host = host;
+    this.params = params;
+    this.rate = rate;
+    this.measureEnvelope(params);
+    // A ductile interface remembers the turn it was built with, to measure its hinge's rotation from.
+    const w = this.words();
+    this.items.forEach((it, i) => {
+      if (it.material.yield === undefined) return;
+      const rel = this.relative(it.a < 0 ? this.groundBody! : this.elementBodies[it.a]!, this.elementBodies[it.b]!);
+      w.set(rel, i * IWORDS + 5);
+    });
+    this.publishFaces();
+  }
+
+  /** Joins two elements (or one and the ground) across a face by a compliant fixed joint of the face's stiffness. */
+  private join(
+    physics: Physics,
+    params: StructureParams,
+    f: {
+      a: number;
+      b: number;
+      point: Vec3;
+      normal: Vec3;
+      u: Vec3;
+      v: Vec3;
+      sizeU: number;
+      sizeV: number;
+      material: StructuralMaterial;
+    },
+    strength: number,
+  ): Interface {
+    const bodyA = f.a < 0 ? this.groundBody! : this.elementBodies[f.a]!,
+      bodyB = this.elementBodies[f.b]!,
+      area = f.sizeU * f.sizeV,
+      ea = f.a < 0 ? undefined : params.elements[f.a]!,
+      eb = params.elements[f.b]!,
+      // The spring length: centre to centre along the normal (the ground: the element's own half height).
+      length = ea
+        ? Math.abs(dot(sub(eb.position, ea.position), f.normal))
+        : 2 * Math.abs(dot(sub(eb.position, f.point), f.normal)),
+      m = f.material,
+      k = (m.youngs * area) / Math.max(length, 1e-6),
+      massOf = (e: StructuralElement | undefined, body: PhysicsBody) =>
+        !e || e.fixed ? Number.POSITIVE_INFINITY : body.mass,
+      inertiaOf = (e: StructuralElement | undefined, mass: number) =>
+        !e || e.fixed ? Number.POSITIVE_INFINITY : (2 * mass * dot(e.halfExtents, e.halfExtents)) / 9,
+      ma = massOf(ea, bodyA),
+      mb = massOf(eb, bodyB),
+      inverseMass = 1 / ma + 1 / mb,
+      bend =
+        (m.youngs * (f.sizeU * f.sizeV * f.sizeV * f.sizeV + f.sizeV * f.sizeU * f.sizeU * f.sizeU)) /
+        (24 * Math.max(length, 1e-6)),
+      inverseInertia = 1 / inertiaOf(ea, ma) + 1 / inertiaOf(eb, mb),
+      // The springs' own frequencies, held to a quarter of the rigid world's substep rate: stiffer than that the soft step
+      // cannot follow them, and a face that rings would read loads it does not carry (the soft-step bound of Catto 2011).
+      // A joint held there is stiffer per mass than the material; the stresses are its loads over its face all the same.
+      limit = 0.25 / physics.substepLength,
+      hertz = Math.min(limit, Math.sqrt(k * inverseMass) / (2 * Math.PI)),
+      angular = Math.min(limit, Math.sqrt(bend * inverseInertia) / (2 * Math.PI)),
+      // Damped critically for the step: the material's own few percent are below what the substeps resolve at that rate.
+      damping = Math.max(1, m.damping ?? 0.05);
+    const local = (body: PhysicsBody, point: Vec3) => rotate(conjugate(body.rotation), sub(point, body.position));
+    let joint: PhysicsJoint,
+      turning = 0;
+    if (m.yield !== undefined) {
+      // A ductile member: a ball joint holding the faces together, and a spring of the face's bending stiffness toward the
+      // turn it was built with, capped at the plastic moment f_y Z (Z = a b^2 / 4 of the solid rectangle about its weaker
+      // axis): elastic, then perfectly plastic, a plastic hinge (Neal 1977).
+      joint = physics.addJoint(bodyA, bodyB, {
+        type: 'spherical',
+        anchorA: local(bodyA, f.point),
+        anchorB: local(bodyB, f.point),
+        softness: { hertz, damping },
+      });
+      const thin = Math.min(f.sizeU, f.sizeV),
+        wide = Math.max(f.sizeU, f.sizeV),
+        plastic = (m.yield * strength * wide * thin * thin) / 4,
+        effective = 1 / Math.max(inverseInertia, 1e-30),
+        relative = this.relativeQuat(bodyA, bodyB),
+        // The same bound as the springs': no stiffer than the soft step follows at a quarter of the substep rate.
+        omega = 2 * Math.PI * limit,
+        stiffness = Math.min(bend, omega * omega * effective);
+      turning = stiffness;
+      joint.setRotationMotor(relative, {
+        model: 'force',
+        stiffness,
+        damping: 2 * damping * Math.sqrt(stiffness * effective),
+        maxForce: plastic,
+      });
+    } else
+      joint = physics.addJoint(bodyA, bodyB, {
+        type: 'fixed',
+        anchorA: local(bodyA, f.point),
+        anchorB: local(bodyB, f.point),
+        softness: { hertz, damping, angular: { hertz: angular, damping } },
+      });
+    const qa = conjugate(bodyA.rotation);
+    const scaled: StructuralMaterial =
+      strength === 1
+        ? m
+        : {
+            ...m,
+            tensile: m.tensile * strength,
+            cohesion: m.cohesion * strength,
+            compressive: m.compressive * strength,
+            ...(m.yield ? { yield: m.yield * strength } : {}),
+          };
+    return {
+      a: f.a,
+      b: f.b,
+      joint,
+      normal: f.normal,
+      u: f.u,
+      v: f.v,
+      sizeU: f.sizeU,
+      sizeV: f.sizeV,
+      area,
+      material: scaled,
+      turning,
+      local: { normal: rotate(qa, f.normal), u: rotate(qa, f.u), v: rotate(qa, f.v) },
+    };
+  }
+
+  /** The parts of the elements' faces no interface covers: one row each, for the blast. */
+  private exposed(
+    params: StructureParams,
+    faces: { a: number; b: number; point: Vec3; normal: Vec3; sizeU: number; sizeV: number }[],
+  ): void {
+    const covered = new Map<string, number>();
+    const faceKey = (element: number, normal: readonly number[]) =>
+      `${element}:${Math.round(normal[0]!)},${Math.round(normal[1]!)},${Math.round(normal[2]!)}`;
+    for (const f of faces) {
+      const area = f.sizeU * f.sizeV;
+      if (f.a >= 0) {
+        const qa = conjugate(params.elements[f.a]!.rotation ?? IDENTITY);
+        covered.set(faceKey(f.a, rotate(qa, f.normal)), (covered.get(faceKey(f.a, rotate(qa, f.normal))) ?? 0) + area);
+      }
+      const qb = conjugate(params.elements[f.b]!.rotation ?? IDENTITY),
+        nb = rotate(qb, scale(f.normal, -1));
+      covered.set(faceKey(f.b, nb), (covered.get(faceKey(f.b, nb)) ?? 0) + area);
+    }
+    this.faceRows = [];
+    params.elements.forEach((e, i) => {
+      for (let k = 0; k < 3; k++)
+        for (const s of [-1, 1]) {
+          const normal = [0, 0, 0] as [number, number, number];
+          normal[k] = s;
+          const i1 = (k + 1) % 3,
+            i2 = (k + 2) % 3,
+            whole = 4 * e.halfExtents[i1]! * e.halfExtents[i2]!,
+            open = whole - (covered.get(faceKey(i, normal)) ?? 0);
+          if (open > 1e-6 * whole)
+            this.faceRows.push({ element: i, local: scale(normal, e.halfExtents[k]!), normal, area: open });
+        }
+    });
+  }
+
+  /** The undamaged building's envelope: its height and its extents across and along the way the blast comes from. */
+  private measureEnvelope(params: StructureParams): void {
+    let minX = Infinity,
+      maxX = -Infinity,
+      minY = Infinity,
+      maxY = -Infinity,
+      minZ = Infinity,
+      maxZ = -Infinity;
+    for (const e of params.elements) {
+      // A turned element by its bounding sphere, an upright one by its box.
+      const h: Vec3 = e.rotation
+        ? [hypot(...e.halfExtents), hypot(...e.halfExtents), hypot(...e.halfExtents)]
+        : [e.halfExtents[0], e.halfExtents[1], e.halfExtents[2]];
+      minX = Math.min(minX, e.position[0] - h[0]);
+      maxX = Math.max(maxX, e.position[0] + h[0]);
+      minY = Math.min(minY, e.position[1] - h[1]);
+      maxY = Math.max(maxY, e.position[1] + h[1]);
+      minZ = Math.min(minZ, e.position[2] - h[2]);
+      maxZ = Math.max(maxZ, e.position[2] + h[2]);
+    }
+    const ex = maxX - minX,
+      ez = maxZ - minZ;
+    let dx = 0,
+      dz = 1;
+    if (params.blastFrom) {
+      const rx = params.blastFrom[0] - (minX + maxX) / 2,
+        rz = params.blastFrom[1] - (minZ + maxZ) / 2,
+        r = hypot(rx, rz);
+      if (r > 0) {
+        dx = rx / r;
+        dz = rz / r;
+      }
+    }
+    // The box's extent along the way (|d . x| ex + |d . z| ez) and across it.
+    this.envelope = [
+      params.envelope ?? 0,
+      maxY - minY,
+      Math.abs(dz) * ex + Math.abs(dx) * ez,
+      Math.abs(dx) * ex + Math.abs(dz) * ez,
+    ];
+  }
+
+  /** Writes the exposed faces where the elements stand now. */
+  private publishFaces(): void {
+    if (!this.host || !this.facesRegion) return;
+    const out = new Float64Array(
+        this.host.memory.buffer,
+        this.facesRegion.byteOffset,
+        this.faceRows.length * STRUCTURE_FACE_WORDS,
+      ),
+      [id, height, width, depth] = this.envelope;
+    this.faceRows.forEach((row, k) => {
+      const body = this.elementBodies[row.element]!,
+        q = body.rotation,
+        centre = add(body.position, rotate(q, row.local)),
+        normal = rotate(q, row.normal);
+      out.set(
+        [
+          body.row,
+          centre[0],
+          centre[1],
+          centre[2],
+          normal[0],
+          normal[1],
+          normal[2],
+          row.area,
+          id,
+          height,
+          width,
+          depth,
+        ],
+        k * STRUCTURE_FACE_WORDS,
+      );
+    });
+  }
+
+  private ticks(): Float64Array {
+    if (!this.host || !this.clock) throw invalidStructure('Add the structure to a PhysicsWorld before reading it.');
+    return new Float64Array(this.host.memory.buffer, this.clock.byteOffset, 2);
+  }
+
+  private words(): Float64Array {
+    if (!this.host || !this.state) throw invalidStructure('Add the structure to a PhysicsWorld before reading it.');
+    return new Float64Array(this.host.memory.buffer, this.state.byteOffset, this.items.length * IWORDS);
+  }
+
+  step(_context: StepContext, dt: number): void {
+    const clock = this.ticks();
+    clock[0] = clock[0]! + 1;
+    clock[1] = clock[1]! + dt;
+    const w = this.words(),
+      checking = clock[1]! > (this.params!.settle ?? 1);
+    for (let i = 0; i < this.items.length; i++) {
+      const it = this.items[i]!,
+        at = i * IWORDS,
+        code = w[at]!;
+      if (code === CRACKED || code === SLID || code === CRUSHED || code === BROKEN) continue;
+      if (it.joint.broken) continue;
+      const bodyA = it.a < 0 ? this.groundBody! : this.elementBodies[it.a]!,
+        q = bodyA.rotation,
+        n = rotate(q, it.local.normal),
+        u = rotate(q, it.local.u),
+        v = rotate(q, it.local.v),
+        force = it.joint.force,
+        torque = it.joint.torque,
+        // The joint's force on b: along n pushes b off a (compression across the face).
+        compression = dot(force, n) / it.area,
+        shearForce = sub(force, scale(n, dot(force, n))),
+        shear = Math.sqrt(dot(shearForce, shearForce)) / it.area,
+        a = Math.max(it.sizeU, it.sizeV),
+        b = Math.min(it.sizeU, it.sizeV),
+        torsion = Math.abs(dot(torque, n)) / (0.208 * a * b * b),
+        // Bending about u varies the stress along v: section modulus sizeU sizeV^2 / 6; about v, sizeV sizeU^2 / 6.
+        bending =
+          Math.abs(dot(torque, u)) / ((it.sizeU * it.sizeV * it.sizeV) / 6) +
+          Math.abs(dot(torque, v)) / ((it.sizeV * it.sizeU * it.sizeU) / 6),
+        edge = compression - bending,
+        peak = compression + bending,
+        m = it.material;
+      w[at + 1] = compression;
+      w[at + 2] = shear + torsion;
+      w[at + 3] = edge;
+      if (!checking) continue;
+      if (m.yield !== undefined) {
+        // A plastic hinge: yielding once its moment reaches the cap (the motor's), broken once it has turned its capacity.
+        const thin = Math.min(it.sizeU, it.sizeV),
+          wide = Math.max(it.sizeU, it.sizeV),
+          plastic = (m.yield * wide * thin * thin) / 4,
+          tu = dot(torque, u),
+          tv = dot(torque, v),
+          moment = Math.sqrt(tu * tu + tv * tv);
+        if (code === INTACT && moment >= 0.999 * plastic) w[at] = HINGE;
+        // The hinge's plastic rotation: its turn less the elastic turn its moment holds.
+        const plasticTurn = Math.max(0, this.hingeTurn(it, at, w) - moment / it.turning);
+        if (w[at] === HINGE && plasticTurn > (m.rotationCapacity ?? 0.1)) this.fail(i, BROKEN, 'broken');
+        else if (-compression > m.tensile) this.fail(i, CRACKED, 'cracked');
+        continue;
+      }
+      if (-edge > m.tensile) this.fail(i, CRACKED, 'cracked');
+      else if (shear + torsion > m.cohesion + m.friction * Math.max(0, compression)) this.fail(i, SLID, 'slid');
+      else if (peak > m.compressive) this.fail(i, CRUSHED, 'crushed');
+    }
+    this.publishFaces();
+  }
+
+  /** How far a ductile interface has turned from how it was built, rad. */
+  private hingeTurn(it: Interface, at: number, w: Float64Array): number {
+    const bodyA = it.a < 0 ? this.groundBody! : this.elementBodies[it.a]!,
+      rel = this.relative(bodyA, this.elementBodies[it.b]!),
+      d = [rel[0] - w[at + 5]!, rel[1] - w[at + 6]!, rel[2] - w[at + 7]!];
+    const turned = Math.sqrt(d[0]! * d[0]! + d[1]! * d[1]! + d[2]! * d[2]!);
+    w[at + 4] = turned;
+    return turned;
+  }
+
+  /** The rotation of b in a's frame, a unit quaternion. */
+  private relativeQuat(a: PhysicsBody, b: PhysicsBody): Quat {
+    const [x1, y1, z1, w1] = conjugate(a.rotation),
+      [x2, y2, z2, w2] = b.rotation;
+    const x = w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
+      y = w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2,
+      z = w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2,
+      w = w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2,
+      n = Math.sqrt(x * x + y * y + z * z + w * w);
+    return [x / n, y / n, z / n, w / n];
+  }
+
+  /** The turn of b relative to a as a rotation vector (small-angle: twice the relative quaternion's vector part). */
+  private relative(a: PhysicsBody, b: PhysicsBody): Vec3 {
+    const qa = conjugate(a.rotation),
+      qb = b.rotation,
+      [x1, y1, z1, w1] = qa,
+      [x2, y2, z2, w2] = qb as [number, number, number, number],
+      x = w1! * x2 + x1! * w2 + y1! * z2 - z1! * y2,
+      y = w1! * y2 - x1! * z2 + y1! * w2 + z1! * x2,
+      z = w1! * z2 + x1! * y2 - y1! * x2 + z1! * w2,
+      s = w1! * w2 - x1! * x2 - y1! * y2 - z1! * z2 >= 0 ? 2 : -2;
+    return [s * x, s * y, s * z];
+  }
+
+  private fail(i: number, code: number, mode: StructuralFailure['mode']): void {
+    const w = this.words();
+    w[i * IWORDS] = code;
+    const step = this.ticks()[0]!;
+    w[i * IWORDS + 8] = step;
+    this.items[i]!.joint.setBreakLimits(SNAP, SNAP);
+    const failure = { index: i, mode, step };
+    for (const listener of [...this.listeners]) listener(failure);
+  }
+
+  /** Calls `listener` with each interface that fails. Returns a function that stops it. */
+  onFailure(listener: (failure: StructuralFailure) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  /** The exposed faces as published (a copy): {@link STRUCTURE_FACE_WORDS} words a face. */
+  faces(): Float64Array {
+    if (!this.host || !this.facesRegion)
+      throw invalidStructure('Add the structure to a PhysicsWorld before reading it.');
+    return new Float64Array(
+      this.host.memory.buffer,
+      this.facesRegion.byteOffset,
+      this.faceRows.length * STRUCTURE_FACE_WORDS,
+    ).slice();
+  }
+
+  /** The elements' rigid bodies, in the order of the params' elements. */
+  get bodies(): readonly PhysicsBody[] {
+    return this.elementBodies;
+  }
+
+  /** Every interface as it stands. */
+  get interfaces(): readonly StructuralInterface[] {
+    const w = this.words();
+    return this.items.map((it, i) => ({
+      a: it.a,
+      b: it.b,
+      area: it.area,
+      state: STATES[w[i * IWORDS]!]!,
+      normal: w[i * IWORDS + 1]!,
+      shear: w[i * IWORDS + 2]!,
+      edge: w[i * IWORDS + 3]!,
+    }));
+  }
+
+  /** The share of the interfaces that have failed. */
+  get damage(): number {
+    const w = this.words();
+    let failed = 0;
+    for (let i = 0; i < this.items.length; i++) if (w[i * IWORDS] !== INTACT && w[i * IWORDS] !== HINGE) failed++;
+    return this.items.length ? failed / this.items.length : 0;
+  }
+
+  /** Deterministic work counts: steps, interfaces checked a step, exposed faces published, failures so far. */
+  get work(): {
+    readonly steps: number;
+    readonly interfaces: number;
+    readonly faces: number;
+    readonly failures: number;
+  } {
+    const w = this.words();
+    let failures = 0;
+    for (let i = 0; i < this.items.length; i++) if (w[i * IWORDS] !== INTACT) failures++;
+    return { steps: this.ticks()[0]!, interfaces: this.items.length, faces: this.faceRows.length, failures };
+  }
+
+  exportPorts(tick: number): readonly Port[] {
+    if (!this.facesRegion) throw invalidStructure('Add the structure to a PhysicsWorld before exporting it.');
+    return [{ field: this.facesField.name, region: this.facesRegion, tick, cell: [0, 0, 0] }];
+  }
+
+  importPorts(): void {}
+
+  stateRegions(): readonly Region[] {
+    return this.state && this.facesRegion && this.clock ? [this.state, this.facesRegion, this.clock] : [];
+  }
+
+  extraState(): readonly Region[] {
+    return [];
+  }
+}

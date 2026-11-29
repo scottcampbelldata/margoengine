@@ -13204,6 +13204,19 @@ Written clean room from the papers and reports below; no dam-break program's sou
 - M. W. Pierce, C. I. Thornton and S. R. Abt, "Predicting Peak Outflow from Breached Embankment Dams", Colorado State University for the NDSRB, 2010.
 - M. West, M. Morris and M. Hassan, "A guide to breach prediction", HR Wallingford HRPP770, 2018.
 
+### Structural collapse and load path (`@margoengine/physics/structure`, 2026-11-28)
+
+Written clean room from the papers, standards and reports below; no structural or applied-element program's source was read. Elements are rigid boxes joined across every face they share by compliant fixed joints of the rigid world (the applied element method's face springs gathered into one joint: normal stiffness E A / L, bending E I / L), the stiffness capped at a quarter of the substep's frequency and critically damped so the rigid solver holds it; each step the joint's force and couple are read as the face's stresses (N / A with the bending's M / S at its edges; shear V / A with the torsion's T / (0.208 a b^2)) and judged by the tensile cut-off, Mohr-Coulomb's c + mu sigma and the compressive strength; a steel face becomes a ball joint with a force-model turning motor capped at its plastic moment f_y b t^2 / 4, broken at its rotation capacity. A failed face breaks through the kernel's break limits. The exposed faces are published for an envelope blast load.
+
+- H. Tagel-Din and K. Meguro, "Applied Element Method for Simulation of Nonlinear Materials: Theory and Application for RC Structures", Structural Engineering/Earthquake Engineering (JSCE) 17(2), 2000 (face springs between rigid elements).
+- P. B. Lourenço, *Computational Strategies for Masonry Structures*, PhD thesis, Delft University of Technology, 1996 (the interface's tension cut-off, Coulomb friction and compression cap).
+- R. van der Pluijm, *Shear Behaviour of Bed Joints*, Proc. 6th North American Masonry Conference, 1993 (bond cohesion and friction of lime and cement mortar joints).
+- EN 338:2016, *Structural timber: strength classes* (C24's stiffness and strengths); EN 10025-2 and EN 1993-1-1 (S275's yield and the plastic moment of a rectangular section).
+- B. G. Neal, *The Plastic Methods of Structural Analysis*, 3rd ed., Chapman and Hall, 1977 (plastic hinges and their moment).
+- E. Catto, "Soft Constraints: Reinventing the Spring", Game Developers Conference, 2011 (a joint's frequency and damping ratio as the solver's softness).
+- P. M. Jarrett, "Measurement of the Effects of Explosions on Buildings", UK Explosives Storage and Transport Committee, 1968 (the house-damage categories against R = K W^(1/3) / (1 + (3175 / W)^2)^(1/6)).
+- US Department of Defense, *UFC 3-340-02, Structures to Resist the Effects of Accidental Explosions*, 2008, ch. 2 (the reflected pressure and the clearing time used only by the test's stand-in envelope load).
+
 ### Shape matching (`@margoengine/physics/soft`, 2026-11-24)
 
 - M. Müller, B. Heidelberger, M. Teschner and M. Gross, "Meshless Deformations Based on Shape Matching", ACM TOG 24(3), 2005.

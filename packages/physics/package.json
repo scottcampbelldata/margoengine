@@ -415,6 +415,10 @@
       "types": "./dist/breach/index.d.ts",
       "import": "./dist/breach.js"
     },
+    "./structure": {
+      "types": "./dist/structure/index.d.ts",
+      "import": "./dist/structure.js"
+    },
     "./drainage-fog": {
       "types": "./dist/drainage-fog/index.d.ts",
       "import": "./dist/drainage-fog.js"

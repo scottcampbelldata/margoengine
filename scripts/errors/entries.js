@@ -233,6 +233,15 @@ export const entries = [
     fix: 'Give elevations and lengths in metres with the crest above the base, the reservoir as {level, storage: {volume, exponent}} or {level, storage: {table: [[elevation, volume], ...]}} with rising pairs, a failure mode of overtopping, piping or instant, a prescribed breach its width and time, and make the breach with new DamBreach(id, { tailwater: true }) before giving it a tailwater on the ShallowWaterSolver bed. The error names the input and the change to make.',
   },
   {
+    id: 'structures',
+    title: '@margoengine/physics/structure inputs',
+    kind: 'family',
+    messages: [],
+    cause:
+      'A `StructureSolver` or a building helper got an element, material, connection or option it cannot use: no Physics to step, no elements, an element without three finite position metres or three half extents above 0, a material that is missing or has a density, stiffness or strength not above 0 or a negative friction, a ductile material without a yield stress or rotation capacity above 0, a connection that joins an element to itself or has no point, normal or size, an interface tolerance or strength scale not above 0, a negative settling time, a rate level out of range, a wall that does not run along x or z or has an opening outside it, a house narrower than four wall thicknesses or outside 1 to 6 storeys, or a read before the structure is in a PhysicsWorld.',
+    fix: 'Give positions and sizes in metres and materials from `STRUCTURAL_MATERIALS` (or your own with every property finite and above 0), join elements by their indices, add the structure to its `PhysicsWorld` before the `RigidSolver` that steps the same Physics, and read it after. The error names the input and the change to make.',
+  },
+  {
     id: 'explosives',
     title: '@margoengine/physics/explosive inputs',
     kind: 'family',

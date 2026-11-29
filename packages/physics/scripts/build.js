@@ -120,6 +120,7 @@ await build({
         surge: resolve(root, 'src/surge/index.ts'),
         runoff: resolve(root, 'src/runoff/index.ts'),
         breach: resolve(root, 'src/breach/index.ts'),
+        structure: resolve(root, 'src/structure/index.ts'),
         sediment: resolve(root, 'src/sediment/index.ts'),
         landscape: resolve(root, 'src/landscape/index.ts'),
         'boundary-layer': resolve(root, 'src/boundary-layer/index.ts'),

@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22451936,
+  "total": 22459086,
   "history": [
     {
       "date": "2026-10-24",
@@ -16782,6 +16782,12 @@
       "commit": "pending",
       "reason": "procedural/conifers: generateConiferImposter bakes a tangent-space normal map of the crown (KB-PROCEDURAL-WINDING2), one winding a card; 5,981 to 6,188 B gzip measured against origin/main's source, ceiling 6159 to 6444 (measured + 256 B). The bake shares the silhouette raster loop, so a separate entry would repeat it.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "HEAD",
+      "reason": "new optional entry @margoengine/physics/structure (BREAK-02): StructureSolver, a building as rigid elements joined by the applied element method's springs, faces failing by tension, Coulomb shear and crushing and steel by plastic hinges, its exposed faces published for FIRE-04's face loads, and the masonryWall and brickHouse builders: 6,894 B gzip, budget 7,150. Its own entry, so nothing else pays for it.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17725,6 +17731,7 @@
     "@margoengine/physics/soft lazy soft body kernel (deflated Wasm blueprint and its column table)": 138465,
     "@margoengine/physics/solid-exposure": 2760,
     "@margoengine/physics/strands": 9789,
+    "@margoengine/physics/structure": 7150,
     "@margoengine/physics/surf": 12869,
     "@margoengine/physics/surge": 9351,
     "@margoengine/physics/synoptic": 9740,

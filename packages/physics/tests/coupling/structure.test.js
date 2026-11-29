@@ -1,0 +1,159 @@
+// Structural collapse (BREAK-02, `StructureSolver`): elements joined by the applied element method's springs as compliant
+// joints of the rigid world. A wall stands under its own weight; a cantilever wall under a slowly rising pressure cracks at
+// its base at the closed-form pressure (f_t + rho g H) t^2 / (3 H^2); a steel post yields at its plastic moment and turns on
+// as a hinge; the exposed faces are published for the blast, which FIRE-04 loads face by face (a free-standing wall falls
+// close to a charge and stands far from it); and the world seeks bit for bit.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { Physics } from '../../dist/index.js';
+import { BlastSolver, ExplosionSolver, FACE_WORDS, facesField } from '../../dist/explosive.js';
+import { masonryWall, STRUCTURAL_MATERIALS, StructureSolver, STRUCTURE_FACE_WORDS } from '../../dist/structure.js';
+import { PhysicsWorld, RigidSolver } from '../../dist/world.js';
+import { seekEqualsContinuous } from './harness.js';
+
+await Physics.load();
+
+/** A column of `n` elements of `size` [x, y, z] m standing on the ground at y = 0. */
+const column = (n, size, material) =>
+  Array.from({ length: n }, (_, k) => ({
+    position: [0, size[1] * (k + 0.5), 0],
+    halfExtents: [size[0] / 2, size[1] / 2, size[2] / 2],
+    material,
+  }));
+
+function make(elements, { rate = { num: 60, den: 1 }, push } = {}) {
+  const physics = new Physics(null, { gravity: [0, -9.81, 0], fixedTimestep: 1 / 60 }),
+    structure = new StructureSolver('wall'),
+    world = new PhysicsWorld({ rate, gravity: [0, -9.81, 0] }).add(new RigidSolver(), { physics });
+  world.add(structure, { physics, elements, ground: 0 });
+  if (push) physics.onBeforeStep?.(push);
+  return { physics, structure, world };
+}
+
+test('a brick wall stands under its own weight', () => {
+  const { structure, world } = make(column(8, [1, 0.5, 0.225], STRUCTURAL_MATERIALS.brickLime));
+  world.advance(180);
+  assert.equal(structure.damage, 0);
+  assert.equal(structure.work.interfaces, 8);
+  const base = structure.interfaces.find((f) => f.b === 0);
+  // The base carries the wall's weight: rho g H over its face.
+  const expected = 1800 * 9.81 * 4;
+  assert.ok(Math.abs(base.normal - expected) < 0.02 * expected, `base stress ${base.normal} against ${expected}`);
+});
+
+test('a cantilever brick wall under a rising pressure cracks at its base at the closed-form pressure', () => {
+  const H = 3,
+    t = 0.225,
+    m = STRUCTURAL_MATERIALS.brickLime,
+    elements = column(6, [1, H / 6, t], m),
+    { physics, structure, world } = make(elements);
+  // A uniform pressure on the wall's face (its thickness runs along z), rising at 20 Pa/s: slow beside its own period.
+  let pressure = 0,
+    cracked = null;
+  structure.onFailure((f) => {
+    if (cracked === null) cracked = { pressure, index: f.index };
+  });
+  for (let frame = 1; frame <= 60 * 120 && cracked === null; frame++) {
+    pressure = 20 * (frame / 60);
+    // Forces persist on a rigid body until reset: this frame's pressure only.
+    for (const body of structure.bodies) body.resetForces().addForce([0, 0, pressure * 1 * (H / 6)]);
+    world.advance(frame);
+  }
+  const expected = ((m.tensile + m.density * 9.81 * H) * t * t) / (3 * H * H);
+  assert.ok(cracked, 'the wall cracked');
+  assert.equal(structure.interfaces[cracked.index].b, 0, 'at its base');
+  assert.ok(
+    Math.abs(cracked.pressure - expected) < 0.05 * expected,
+    `cracked at ${cracked.pressure} Pa against ${expected}`,
+  );
+  void physics;
+});
+
+test('a steel post yields at its plastic moment and turns on as a hinge', () => {
+  const L = 2,
+    b = 0.05,
+    steel = STRUCTURAL_MATERIALS.steelS275,
+    elements = column(4, [b, L / 4, b], steel),
+    { structure, world } = make(elements),
+    plastic = (steel.yield * b * b * b) / 4;
+  let force = 0,
+    yielded = null;
+  for (let frame = 1; frame <= 60 * 60; frame++) {
+    force = 200 * (frame / 60);
+    structure.bodies.at(-1).resetForces().addForce([force, 0, 0]);
+    world.advance(frame);
+    if (yielded === null && structure.interfaces.find((f) => f.b === 0).state === 'hinge') yielded = force;
+    if (yielded !== null && force > 1.2 * yielded) break;
+  }
+  // The tip load whose moment at the base (lever L - half the top element) reaches f_y Z.
+  const lever = L - L / 8,
+    expected = plastic / lever;
+  assert.ok(yielded !== null, 'the base yielded');
+  assert.ok(Math.abs(yielded - expected) < 0.05 * expected, `yielded at ${yielded} N against ${expected}`);
+});
+
+test('the exposed faces are published for the blast, and the world seeks bit for bit', () => {
+  const { structure, world } = make(column(3, [1, 1, 0.5], STRUCTURAL_MATERIALS.brickLime));
+  world.advance(1);
+  // Three stacked blocks on the ground: 4 sides each, and the top of the top one.
+  assert.equal(structure.work.faces, 13);
+  assert.equal(STRUCTURE_FACE_WORDS, 12);
+  seekEqualsContinuous(
+    () => make(column(4, [1, 0.5, 0.225], STRUCTURAL_MATERIALS.brickLime), { rate: { num: 24, den: 1 } }).world,
+  );
+});
+
+/** A free-standing brick wall 3 m long and 2.7 m high facing a 100 kg charge `d` m away, loaded face by face by FIRE-04. */
+function blasted(d, rate = { num: 60, den: 1 }) {
+  const physics = new Physics(null, { gravity: [0, -9.81, 0], fixedTimestep: 1 / 60 }),
+    structure = new StructureSolver('wall'),
+    source = new ExplosionSolver('charge'),
+    blast = new BlastSolver(source.explosionsField, 'blast', { faces: structure.facesField }),
+    elements = masonryWall({ start: [-1.5, 0, 0], along: 'x', length: 3, height: 2.7, thickness: 0.225 });
+  // The structure before the RigidSolver (its bodies size the rigid world), the blast after it.
+  const world = new PhysicsWorld({ rate, gravity: [0, -9.81, 0] })
+    .add(source, { charges: [{ position: [0, 1, -d], time: 1.2, mass: 100 }] })
+    .add(structure, { physics, elements, ground: 0, blastFrom: [0, -d] })
+    .add(new RigidSolver(), { physics })
+    .add(blast, { physics })
+    .couple(['blast', 'rigid'], 'staggered');
+  return { structure, blast, world, elements };
+}
+
+test("FIRE-04's blast loads the wall through the faces it publishes: close, it breaks and falls; far, it stands", () => {
+  assert.equal(new StructureSolver('house').facesField.name, facesField('house').name);
+  assert.equal(new StructureSolver('house').facesField.kind, facesField('house').kind);
+  for (const [d, falls] of [
+    [5, true],
+    [150, false],
+  ]) {
+    const { structure, blast, world } = blasted(d),
+      start = structure.bodies.map((b) => [...b.position]);
+    world.advance(150);
+    const faces = structure.faces(),
+      // The face toward the charge (outward normal -z) takes the reflected wave: its peak is the largest.
+      front = [];
+    for (let k = 0, i = 0; k < faces.length; k += FACE_WORDS, i++)
+      if (faces[k + 6] < -0.99) front.push(blast.faceLoad(i)[3]);
+    assert.ok(front.length > 0 && front.every((p) => p > 0), `${d} m: the front faces were loaded`);
+    // Its width across the blast is the wall's 3 m, its depth along it the wall's thickness.
+    assert.ok(
+      Math.abs(faces[10] - 3) < 1e-9 && Math.abs(faces[11] - 0.225) < 1e-9,
+      `envelope ${faces[10]} by ${faces[11]}`,
+    );
+    const moved = structure.bodies.filter(
+      (b, i) => Math.hypot(b.position[0] - start[i][0], b.position[1] - start[i][1], b.position[2] - start[i][2]) > 0.3,
+    ).length;
+    if (falls) {
+      assert.ok(structure.damage > 0.5, `${d} m: damage ${structure.damage}`);
+      assert.ok(moved > structure.bodies.length / 2, `${d} m: ${moved} elements thrown`);
+    } else {
+      assert.equal(structure.damage, 0, `${d} m: the wall stands`);
+      assert.equal(moved, 0);
+    }
+  }
+});
+
+test('the blasted wall seeks bit for bit', () => {
+  seekEqualsContinuous(() => blasted(20, { num: 24, den: 1 }).world, { frames: 60, at: 30 });
+});

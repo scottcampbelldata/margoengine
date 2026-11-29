@@ -5757,6 +5757,34 @@ const state = breach.advance(6 * 3600, 5);
 console.log(Math.round(state.peak), 'm^3/s at', Math.round(state.peakTime / 60), 'min'); // the hydrograph's peak
 ```
 
+### Structural collapse and load path (`StructureSolver`, `@margoengine/physics/structure`)
+
+A building of masonry, timber or steel members as rigid elements joined across every face they share by the applied element method's springs (Tagel-Din and Meguro 2000), as compliant joints of the rigid world. Gravity, wind, blast and impact reach the ground through the joints, so the load path is the joints' forces; when a face fails it breaks and the elements fall as rigid bodies, so collapse, debris and rubble are the rigid world's and replay with it.
+
+- **Elements** (`elements`): boxes of `halfExtents` at `position`, turned by `rotation`, of a `material`; `fixed` holds one (a footing). Faces that touch are found and joined (`tolerance`, default 0.01 m); `connections` join members that are not face to face (a rafter on a plate). `ground` (an elevation) joins the lowest elements to the ground with `groundMaterial`.
+- **Materials** (`STRUCTURAL_MATERIALS`): `brickLime` (solid brick in lime mortar), `timberC24` and `timberJoint` (EN 338's C24 and a nailed joint), `steelS275` (EN 10025's S275). Each gives density, Young's modulus, tensile bond, cohesion and friction, compressive strength, and for steel the yield stress and a hinge's rotation capacity.
+- **Failure**: each step every face's force and couple are read as stresses: it cracks when its edge is pulled past the tensile strength (N / A less the bending's M / S), slides when its shear and torsion pass Coulomb's c + mu sigma, crushes when its edge passes the compressive strength; a steel face holds its plastic moment f_y b t^2 / 4 as a hinge and breaks once it has turned its rotation capacity. `settle` (default 1 s) lets the building take its weight before faces are judged; `strength` scales every face for film.
+- **Builders**: `masonryWall({start, along, length, height, thickness, unit, bond, openings})` lays courses of units (default 0.45 by 0.3 m, running bond) cut around openings; `brickHouse({centre, width, depth, storeys, storeyHeight, thickness, openings, segment})` builds a pre-war British house: four solid walls with windows and a door, and a flat timber roof of joists and deck cut into `segment`-long pieces (default 1 m) so it bends and breaks.
+- **Blast** (FIRE-04): the structure publishes its exposed faces in `structure.facesField` (`'<id>:faces'`, FIRE-04's layout: body row, centre, outward normal, area, envelope id, height, width across the blast and depth along it, the last two from `blastFrom` [x, z], the charge's place). `new BlastSolver(explosions, id, { faces: structure.facesField })` loads the bodies face by face with UFC 3-340-02's reflected, side, roof and rear-wall pressures. Add the structure before the `RigidSolver` (its bodies size the rigid world) and the blast after it, coupled staggered.
+- **Reading**: `bodies`, `interfaces` (each face's state, normal and shear stress and edge stress), `damage` (the share failed), `onFailure(listener)`, `faces()`, `work`.
+
+```js
+import { Physics } from '@margoengine/physics';
+import { masonryWall, StructureSolver } from '@margoengine/physics/structure';
+import { PhysicsWorld, RigidSolver } from '@margoengine/physics/world';
+
+await Physics.load();
+const physics = new Physics(null, { gravity: [0, -9.81, 0], fixedTimestep: 1 / 60 });
+const wall = new StructureSolver('wall');
+const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity: [0, -9.81, 0] })
+  .add(wall, { physics, elements: masonryWall({ start: [0, 0, 0], along: 'x', length: 3, height: 2.4, thickness: 0.225 }), ground: 0 })
+  .add(new RigidSolver(), { physics });
+world.advance(120); // two seconds
+console.log(wall.bodies.length, wall.damage); // 60 0: the wall stands under its own weight
+```
+
+Validated (`tests/coupling/structure.test.js`, `structure-jarrett.test.js`): a cantilever wall cracks at its base within 5 percent of (f_t + rho g H) t^2 / (3 H^2) and a steel post hinges within 5 percent of its plastic moment; a free-standing wall falls 5 m from a 100 kg charge and stands at 150 m; and a `brickHouse` at Jarrett's (1968) category distances from a 250 kg charge, loaded by FIRE-04, takes A (89 percent of the brickwork destroyed), B (79 percent, where Jarrett's band ends at 75), Cb (the roof 60 percent and the walls 19 percent down), Ca (the roof up, 1 percent of the brickwork moved) and D (nothing moved), damage falling with distance (`docs/limits.md`).
+
 ### Tides, storm surge and currents (`@margoengine/physics/surge`)
 
 `SurgeSolver` forces a `ShallowWaterSolver` with the air's pressure and the Sun's and Moon's pull (SEA-07). Both act on the water as the gradient of a height:
