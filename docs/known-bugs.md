@@ -30,6 +30,20 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   charges (Fauld's store was in several bays) dig three craters, step the same at 24, 30 and 60 frames a second, restore
   from a snapshot taken before any charge, and a CraterSolver added first digs as many as it is given and refuses more.
 
+### Open 2026-11-29: the nonlinear ship-wave surface diverges with 35 mm cells on the Wigley at Froude 0.316 (KB-SEA04-FINE1, SEA-04, physics/ship-waves)
+
+- **Repro:** `steadyShipWaves(wigley, { speed: 0.316 * Math.sqrt(9.80665 * 2.5), surface: 'nonlinear', spacing:
+  0.035, upstream: 0.25, downstream: 0.3, side: 0.3 })` with the 2.5 m Wigley of `tests/ship-waves.test.js` throws
+  "the nonlinear surface diverged on pass 18". The same call with 40 or 50 mm cells converges in 19 and 14 passes, and
+  35 mm converges at Froude 0.267.
+- **Cause (not yet pinned down):** from about pass 7 the change of wave height peaks near the Kelvin cusp, 0.15 to
+  0.2 L off the track behind midships, and swaps between neighbouring nodes there pass by pass; near pass 16 the
+  first rows at the bow take it up and run away. It is not the relaxation (0.2 and 0.4 both diverge), the side edge
+  (a 0.4 L patch diverges the same way) or the centred surface slope (an upwind slope diverges the same way). The
+  finer cells resolve shorter, steeper waves the coarser cells' upwind difference damps out.
+- **Fix:** open. The tier's test runs 40 mm cells, where it holds Raven's accuracy; `docs/limits.md` ("Steady ship
+  waves by panels") records the limit.
+
 ### Fixed 2026-11-29: standing ragdoll figures crept with no push; Barbarian's feet slid 0.040 m in 5 s (KB-RAGDOLL-STANDCREEP1, ragdoll, physics)
 
 - **Repro:** `packages/ragdoll/tests/balance.test.js` "Barbarian settles on its own legs, whatever the rounding of its hull

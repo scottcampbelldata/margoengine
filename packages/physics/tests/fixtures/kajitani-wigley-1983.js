@@ -11,7 +11,11 @@ export const stations = [
   0.95, 1,
 ];
 
-/** Wave elevation on the hull, g zeta / U^2, fixed model (Table I continued, printed page 22), by Froude number. */
+/**
+ * Wave elevation on the hull, 2 g zeta / U^2 (zeta over the stagnation head U^2 / 2g), fixed model (Table I continued,
+ * printed page 22), by Froude number. The bow crest 0.328 at Froude 0.316 is zeta / L = 0.0164, the experiment Raven
+ * (1996) plots in his Figure 7.8.
+ */
 export const profile = {
   0.25: [0.307, 0.397, 0.346, 0.218, 0.077, -0.064, -0.141, -0.179, -0.179, -0.128, -0.051, 0.026, 0.013, -0.026, -0.077, -0.102, -0.09, -0.064, -0.026, -0.013, 0, -0.013, -0.013, 0, 0.026, 0.141],
   0.267: [0.246, 0.358, 0.336, 0.224, 0.101, -0.011, -0.09, -0.146, -0.168, -0.157, -0.112, -0.045, -0.011, 0, -0.022, -0.056, -0.078, -0.09, -0.078, -0.056, -0.034, -0.011, 0, 0.011, 0.056, 0.157],

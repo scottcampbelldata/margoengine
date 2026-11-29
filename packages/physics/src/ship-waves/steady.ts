@@ -25,7 +25,11 @@ export interface HullForm {
   readonly length: number;
   /** Draft below the still waterline, or the local draft (keel depth) at x. */
   readonly draft: number | ((x: number) => number);
-  /** Half-breadth at x and a depth below the waterline (0 at the waterline, positive down); 0 at both ends. */
+  /**
+   * Half-breadth at x and a depth below the still waterline (0 at the waterline, positive down); 0 at both ends. The
+   * nonlinear surface also asks above the still waterline (a negative depth, up to the bow wave's height plus one
+   * surface row), where a wall-sided hull returns its waterline breadth.
+   */
   halfBreadth(x: number, depth: number): number;
 }
 
@@ -51,6 +55,22 @@ export interface SteadyWaveOptions {
   readonly downstream?: number;
   /** Free surface out from the centreplane, 0.1 to 3 lengths. Default 0.4. */
   readonly side?: number;
+  /**
+   * The free-surface condition. `'linear'` (default, the fast tier, one solve): linearized about the base flow on the
+   * still water plane. `'nonlinear'` (the high-fidelity tier): Raven's (1996) iteration, the exact kinematic and
+   * dynamic conditions met on the wave surface itself and the hull wetted up to the wave at its side; one solve per
+   * pass, so about `passes` times slower. Its cells are square (`nearSpacing` defaults to `spacing`).
+   */
+  readonly surface?: 'linear' | 'nonlinear';
+  /** Most nonlinear passes before a coded refusal, 2 to 200. Default 60. */
+  readonly passes?: number;
+  /** Under-relaxation of each nonlinear pass's change of wave height, 0.05 to 1. Default 0.4. */
+  readonly relaxation?: number;
+  /**
+   * Nonlinear stop: the largest change of wave height (the dynamic residual), in U^2 / g, under this on two passes in
+   * a row (Raven 1996, section 7.2.7); 1e-4 to 0.05. Default 2e-3.
+   */
+  readonly tolerance?: number;
 }
 
 /** A solved steady wave pattern, in the ship's frame (x forward, y up, z to the side; stem at +length / 2). */
@@ -67,11 +87,16 @@ export interface SteadyWaves {
   readonly hullResidual: number;
   /**
    * Wave resistance coefficient R / (1/2 rho U^2 S): the pressure 1/2 rho (U^2 - |u|^2) - rho g z integrated over the
-   * still wetted hull (both sides), S its area. The resistance in newtons is this times 1/2 rho U^2 wettedArea.
+   * still wetted hull (both sides; the nonlinear surface's hull is wetted up to the wave), S the still wetted area.
+   * The resistance in newtons is this times 1/2 rho U^2 wettedArea.
    */
   readonly resistanceCoefficient: number;
   /** Still-water wetted area of the paneled hull, both sides, m^2. */
   readonly wettedArea: number;
+  /** Solves made: 1 for the linear surface, the passes to convergence for the nonlinear one. */
+  readonly passes: number;
+  /** Largest change of wave height on the last nonlinear pass, in U^2 / g, outside the absorbing edges (0 for the linear surface). */
+  readonly surfaceResidual: number;
   /** Work counts: hull panels, free-surface sources, unknowns and influence evaluations. */
   readonly work: { readonly hullPanels: number; readonly surfaceSources: number; readonly unknowns: number; readonly influences: number };
 }
@@ -94,6 +119,7 @@ interface Panel {
   readonly n: Float64Array;
   readonly c: Float64Array;
   readonly area: number;
+  readonly r: number; // farthest vertex from the centroid
 }
 
 /**
@@ -197,8 +223,11 @@ export function range(name: string, v: number | undefined, lo: number, hi: numbe
   return v;
 }
 
-/** The starboard wetted hull as triangles whose top edges lie on the waterline. */
-function hullPanels(hull: HullForm, stations: number, levels: number): Panel[] {
+/**
+ * The starboard wetted hull as triangles whose top edges lie on the waterline: the still one, or `top[i]` above it at
+ * station i (the wave at the hull's side).
+ */
+function hullPanels(hull: HullForm, stations: number, levels: number, top?: Float64Array): Panel[] {
   const L = hull.length;
   if (!finite(L) || L <= 0) throw shipWavesError(`ship-waves: hull.length must be above 0 m; got ${String(L)}.`);
   if (typeof hull.halfBreadth !== 'function') throw shipWavesError('ship-waves: hull.halfBreadth must be a function (x, depth) => metres.');
@@ -209,9 +238,9 @@ function hullPanels(hull: HullForm, stations: number, levels: number): Panel[] {
     const k = keel(x);
     if (!finite(k) || k < 0 || k >= L || (k === 0 && i > 0 && i < stations))
       throw shipWavesError(`ship-waves: the draft at x = ${x.toFixed(3)} m must be above 0 (0 only at the ends) and below the length; got ${String(k)}.`);
-    const col: number[] = [];
+    const t = top ? top[i] : 0, col: number[] = [];
     for (let j = 0; j <= levels; j++) {
-      const depth = k * sin((0.5 * Math.PI * j) / levels);
+      const depth = j === levels ? k : -t + (k + t) * sin((0.5 * Math.PI * j) / levels);
       const b = hull.halfBreadth(x, depth);
       if (!finite(b) || b < 0) throw shipWavesError(`ship-waves: halfBreadth(${x.toFixed(3)}, ${depth.toFixed(3)}) must be 0 or more metres; got ${String(b)}.`);
       if ((i === 0 || i === stations) && b > 1e-3 * L)
@@ -235,7 +264,10 @@ function hullPanels(hull: HullForm, stations: number, levels: number): Panel[] {
       for (let k = 0; k < 3; k++) { const t = v[3 + k]; v[3 + k] = v[6 + k]; v[6 + k] = t; }
       nx = -nx; ny = -ny; nz = -nz;
     }
-    panels.push({ v, n: new Float64Array([nx, ny, nz]), c: new Float64Array([(v[0] + v[3] + v[6]) / 3, (v[1] + v[4] + v[7]) / 3, (v[2] + v[5] + v[8]) / 3]), area: 0.5 * a2 });
+    const m = new Float64Array([(v[0] + v[3] + v[6]) / 3, (v[1] + v[4] + v[7]) / 3, (v[2] + v[5] + v[8]) / 3]);
+    let r = 0;
+    for (let k = 0; k < 9; k += 3) r = Math.max(r, hypot(v[k] - m[0], v[k + 1] - m[1], v[k + 2] - m[2]));
+    panels.push({ v, n: new Float64Array([nx, ny, nz]), c: m, area: 0.5 * a2, r });
   };
   for (let i = 0; i < stations; i++) {
     const A = grid[i], B = grid[i + 1];
@@ -317,9 +349,477 @@ export function doubleBodyFlow(hull: HullForm, speed: number, options: Pick<Stea
 }
 
 /**
+ * Velocity and the potential Hessian at P of a unit point source at S and its starboard-port mirror:
+ * out = [ux, uy, uz, xx, xy, xz, yy, yz, zz].
+ */
+function pointHess(sx: number, sy: number, sz: number, px: number, py: number, pz: number, out: Float64Array): void {
+  out.fill(0);
+  for (let m = 0; m < 2; m++) {
+    const rx = px - sx, ry = py - (m ? -sy : sy), rz = pz - sz;
+    const r2 = rx * rx + ry * ry + rz * rz, r3 = r2 * Math.sqrt(r2), r5 = r3 * r2;
+    out[0] += rx / r3; out[1] += ry / r3; out[2] += rz / r3;
+    out[3] += 1 / r3 - (3 * rx * rx) / r5; out[4] -= (3 * rx * ry) / r5; out[5] -= (3 * rx * rz) / r5;
+    out[6] += 1 / r3 - (3 * ry * ry) / r5; out[7] -= (3 * ry * rz) / r5; out[8] += 1 / r3 - (3 * rz * rz) / r5;
+  }
+  for (let k = 0; k < 9; k++) out[k] /= FOUR_PI;
+}
+
+const hv = new Float64Array(3), hp = new Float64Array(3), hm = new Float64Array(3);
+/**
+ * pointHess's layout for a unit source density on hull panel p (with its mirror): a point source of the panel's area
+ * beyond five panel radii (the quadrupole error is under 1 %), the exact triangle with central differences closer.
+ * The xx entry is left 0 there (no caller reads it).
+ */
+function panelHess(p: Panel, px: number, py: number, pz: number, e: number, out: Float64Array): void {
+  const c = p.c, dx = px - c[0], dz = pz - c[2], dy = Math.min(Math.abs(py - c[1]), Math.abs(py + c[1]));
+  if (dx * dx + dy * dy + dz * dz > 25 * p.r * p.r) {
+    pointHess(c[0], c[1], c[2], px, py, pz, out);
+    for (let k = 0; k < 9; k++) out[k] *= p.area;
+    return;
+  }
+  const i2 = 1 / (2 * e);
+  panelVel(p, px, py, pz, false, false, hv);
+  out[0] = hv[0]; out[1] = hv[1]; out[2] = hv[2]; out[3] = 0;
+  panelVel(p, px, py + e, pz, false, false, hp); panelVel(p, px, py - e, pz, false, false, hm);
+  out[4] = (hp[0] - hm[0]) * i2; out[6] = (hp[1] - hm[1]) * i2; out[7] = (hp[2] - hm[2]) * i2;
+  panelVel(p, px, py, pz + e, false, false, hp); panelVel(p, px, py, pz - e, false, false, hm);
+  out[5] = (hp[0] - hm[0]) * i2; out[8] = (hp[2] - hm[2]) * i2;
+}
+
+// the streamwise differences (upstream offsets and weights times dx): third-order upwind-biased, and second-order
+// upwind on the last station
+const U3: readonly (readonly [number, number])[] = [[-1, 1 / 3], [0, 0.5], [1, -1], [2, 1 / 6]];
+const B2: readonly (readonly [number, number])[] = [[0, 1.5], [1, -2], [2, 0.5]];
+
+/** An LU factorization with partial pivoting, kept to precondition the next passes' solves. */
+interface Factored {
+  readonly a: Float64Array;
+  readonly piv: Int32Array;
+  readonly n: number;
+}
+
+/** Factors A in place (unit lower and upper triangles), recording the row swaps. */
+function luFactor(A: Float64Array, n: number): Factored {
+  const piv = new Int32Array(n);
+  for (let k = 0; k < n; k++) {
+    let p = k, big = Math.abs(A[k * n + k]);
+    for (let i = k + 1; i < n; i++) {
+      const a = Math.abs(A[i * n + k]);
+      if (a > big) { big = a; p = i; }
+    }
+    if (!(big > 0)) throw shipWavesError('ship-waves: the panel system is singular; check the hull offsets for a closed, non-degenerate surface.');
+    piv[k] = p;
+    if (p !== k) for (let j = 0; j < n; j++) { const t = A[k * n + j]; A[k * n + j] = A[p * n + j]; A[p * n + j] = t; }
+    const rk = k * n, akk = A[rk + k];
+    for (let i = k + 1; i < n; i++) {
+      const ri = i * n, f = (A[ri + k] /= akk);
+      if (f === 0) continue;
+      for (let j = k + 1; j < n; j++) A[ri + j] -= f * A[rk + j];
+    }
+  }
+  return { a: A, piv, n };
+}
+
+/** Solves with a factorization, in place on b. */
+function luSolve(F: Factored, b: Float64Array): Float64Array {
+  const { a, piv, n } = F;
+  // the factorization swapped whole rows, so the swaps go first, in order
+  for (let k = 0; k < n; k++) {
+    const p = piv[k];
+    if (p !== k) { const t = b[k]; b[k] = b[p]; b[p] = t; }
+  }
+  for (let k = 0; k < n; k++) {
+    const bk = b[k];
+    if (bk !== 0) for (let i = k + 1; i < n; i++) b[i] -= a[i * n + k] * bk;
+  }
+  for (let i = n - 1; i >= 0; i--) {
+    let t = b[i];
+    for (let j = i + 1; j < n; j++) t -= a[i * n + j] * b[j];
+    b[i] = t / a[i * n + i];
+  }
+  return b;
+}
+
+/**
+ * Solves A x = b by GMRES (Saad and Schultz 1986) right-preconditioned with an earlier pass's factorization: the
+ * passes change A little, so a few dozen products replace a new O(n^3) factorization. Null when it has not reached
+ * a relative residual of 1e-11 within `most` products (the caller then factors A afresh).
+ */
+function gmresSolve(A: Float64Array, b: Float64Array, M: Factored, most: number): Float64Array | null {
+  const n = M.n, m = most, V: Float64Array[] = [], Hm = new Float64Array((m + 1) * m), cs = new Float64Array(m), sn = new Float64Array(m);
+  const gv = new Float64Array(m + 1), w = new Float64Array(n);
+  let bn = 0;
+  for (let i = 0; i < n; i++) bn += b[i] * b[i];
+  bn = Math.sqrt(bn);
+  if (!(bn > 0)) return new Float64Array(n);
+  V.push(Float64Array.from(b, (x) => x / bn));
+  gv[0] = bn;
+  let k = 0;
+  for (; k < m; k++) {
+    const z = luSolve(M, V[k].slice());
+    for (let i = 0; i < n; i++) {
+      let t = 0;
+      const r = i * n;
+      for (let j = 0; j < n; j++) t += A[r + j] * z[j];
+      w[i] = t;
+    }
+    for (let j = 0; j <= k; j++) {
+      const vj = V[j];
+      let h = 0;
+      for (let i = 0; i < n; i++) h += w[i] * vj[i];
+      Hm[j * m + k] = h;
+      for (let i = 0; i < n; i++) w[i] -= h * vj[i];
+    }
+    let wn = 0;
+    for (let i = 0; i < n; i++) wn += w[i] * w[i];
+    wn = Math.sqrt(wn);
+    Hm[(k + 1) * m + k] = wn;
+    for (let j = 0; j < k; j++) {
+      const a = Hm[j * m + k], c = Hm[(j + 1) * m + k];
+      Hm[j * m + k] = cs[j] * a + sn[j] * c;
+      Hm[(j + 1) * m + k] = -sn[j] * a + cs[j] * c;
+    }
+    const a = Hm[k * m + k], c = Hm[(k + 1) * m + k], d = Math.sqrt(a * a + c * c);
+    cs[k] = a / d; sn[k] = c / d;
+    Hm[k * m + k] = d; Hm[(k + 1) * m + k] = 0;
+    gv[k + 1] = -sn[k] * gv[k]; gv[k] *= cs[k];
+    if (Math.abs(gv[k + 1]) < 1e-11 * bn) { k++; break; }
+    if (!(wn > 0)) return null;
+    V.push(Float64Array.from(w, (x) => x / wn));
+  }
+  if (!(Math.abs(gv[k]) < 1e-11 * bn) && k >= m) return null;
+  const y = new Float64Array(k);
+  for (let i = k - 1; i >= 0; i--) {
+    let t = gv[i];
+    for (let j = i + 1; j < k; j++) t -= Hm[i * m + j] * y[j];
+    y[i] = t / Hm[i * m + i];
+  }
+  const u = new Float64Array(n);
+  for (let j = 0; j < k; j++) for (let i = 0; i < n; i++) u[i] += y[j] * V[j][i];
+  return luSolve(M, u);
+}
+
+/** A solved nonlinear field: the stream, the hull's panels (starboard-port mirrored) and the raised surface sources. */
+interface Field {
+  readonly panels: Panel[];
+  readonly sigma: Float64Array;
+  readonly src: Float64Array;
+  readonly e: number;
+}
+
+const jh = new Float64Array(9);
+/** A field's velocity at P (out[0..2]) and its y (out[3..5]) and z (out[6..8]) derivatives. */
+function fieldJet(f: Field, U: number, px: number, py: number, pz: number, out: Float64Array): void {
+  const { panels, sigma, src } = f, Nh = panels.length, Nf = src.length / 3;
+  out.fill(0);
+  out[0] = -U;
+  for (let c = 0; c < Nh + Nf; c++) {
+    if (c < Nh) panelHess(panels[c], px, py, pz, f.e, jh);
+    else { const m = 3 * (c - Nh); pointHess(src[m], src[m + 1], src[m + 2], px, py, pz, jh); }
+    const s = sigma[c];
+    out[0] += s * jh[0]; out[1] += s * jh[1]; out[2] += s * jh[2];
+    out[3] += s * jh[4]; out[4] += s * jh[6]; out[5] += s * jh[7];
+    out[6] += s * jh[5]; out[7] += s * jh[7]; out[8] += s * jh[8];
+  }
+}
+
+/** Wave resistance coefficient from the pressure on the hull panels (both sides); `vel` with the panel's own index. */
+function resistance(panels: Panel[], U: number, g: number, area: number, vel: (i: number, out: Float64Array) => void): number {
+  const u = new Float64Array(3);
+  let R = 0;
+  for (let i = 0; i < panels.length; i++) {
+    const p = panels[i];
+    vel(i, u);
+    R += (0.5 * (U * U - u[0] * u[0] - u[1] * u[1] - u[2] * u[2]) - g * p.c[2]) * p.n[0] * p.area;
+  }
+  return (2 * R) / (0.5 * U * U * area);
+}
+
+interface NonlinearSetup {
+  readonly hull: HullForm;
+  readonly U: number;
+  readonly g: number;
+  readonly stations: number;
+  readonly levels: number;
+  readonly dx: number;
+  readonly rows: number[];
+  readonly widths: number[];
+  readonly nx: number;
+  readonly xUp: number;
+  readonly db: DoubleBody | null;
+  readonly passes: number;
+  readonly relax: number;
+  readonly tol: number;
+  readonly wettedArea: number;
+}
+
+/**
+ * Raven's (1996, chapter 7) nonlinear iteration. Each pass takes the last pass's surface H and velocity u on it and
+ * imposes the kinematic condition with the wave height from the dynamic one, both linearized in the change of
+ * potential (his equation 7.6, the transfer terms left out as he does):
+ *   -(1/g)(u_x d/dx + u_y d/dy)(u_h . grad Phi) + Phi_x H_x + Phi_y H_y - Phi_z = -(1/2g)(u_x d/dx + u_y d/dy)|u|^2 + u_x H_x + u_y H_y,
+ * d/dx and d/dy along the surface, the streamwise one by the same upwind-biased difference as the linear surface, and
+ * u_h the horizontal velocity: the u_z Phi_z part, exact only once the surface has settled, is left out of the
+ * difference because the raised source over each node makes it swamp the diagonal. The nodes sit on the surface,
+ * their sources one cell above it; the cells are square, since a point source over a long thin cell leaves lumps a
+ * cell long. The hull is paneled up to the wave at its side (Raven's extra dry row above it was tried and ran the
+ * bow wave away at Froude 0.267, docs/clean-room.md). The new wave height
+ * (U^2 - |u|^2) / 2g moves the nodes, under-relaxed. The last half wavelength downstream and the outer tenth of a
+ * length abeam are absorbing edges: there the surface eases back to the still level and the condition to the uniform
+ * stream's (Neumann-Kelvin), so the waves leave without a nonlinear sawtooth growing where the radiation difference
+ * ends. The passes stop when the change of wave height is under the tolerance twice in a row (his section 7.2.7).
+ */
+function nonlinearWaves(s: NonlinearSetup): SteadyWaves {
+  const { hull, U, g, stations, levels, dx, rows, widths, nx, xUp, db, relax, tol } = s;
+  const L = hull.length, halfL = 0.5 * L, ny = rows.length, Nf = nx * ny, unit = (U * U) / g;
+  if (ny < 2) throw shipWavesError('ship-waves: the nonlinear surface needs at least two rows; widen side.');
+  const X = new Float64Array(nx);
+  for (let i = 0; i < nx; i++) X[i] = xUp - (i + 0.5) * dx;
+  const hx = new Float64Array(stations + 1);
+  for (let k = 0; k <= stations; k++) hx[k] = -halfL * cos((Math.PI * k) / stations);
+  const s0 = rows[0], s1 = rows[1], e = 1e-4 * dx, eb = 1e-6 * L;
+  // absorbing edges: weight 1 inside, easing to 0 over the last half wavelength downstream and the outer L / 10 abeam
+  const wgt = new Float64Array(Nf), nb = Math.ceil((Math.PI * U * U) / g / dx), yEnd = rows[ny - 1];
+  for (let i = 0; i < nx; i++)
+    for (let j = 0; j < ny; j++)
+      wgt[i * ny + j] = Math.min(1, Math.max(0, (nx - 1 - i) / nb), Math.max(0, (yEnd - rows[j]) / (0.1 * L)));
+  const H = new Float64Array(Nf), wl = new Float64Array(nx), top = new Float64Array(stations + 1);
+  const node = new Float64Array(3 * Nf), src = new Float64Array(3 * Nf), slope = new Float64Array(Nf);
+  const u = new Float64Array(3 * Nf), Jy = new Float64Array(3 * Nf), Jz = new Float64Array(3 * Nf);
+  const Hx = new Float64Array(Nf), Hy = new Float64Array(Nf), jet = new Float64Array(9);
+  const v = new Float64Array(3), vp = new Float64Array(3), vm = new Float64Array(3), wp = new Float64Array(3), wm = new Float64Array(3);
+  const h = new Float64Array(9);
+  const breadth = (x: number, t: number) => (Math.abs(x) < halfL ? hull.halfBreadth(x, -t) : 0);
+  // the waterline height at x, from the wave heights carried to the hull by the first two rows
+  const wlAt = (x: number) => {
+    if (Math.abs(x) >= halfL) return 0;
+    const i = Math.min(nx - 2, Math.max(0, Math.floor((xUp - x) / dx - 0.5)));
+    const f = (X[i] - x) / dx;
+    return (1 - f) * wl[i] + f * wl[i + 1];
+  };
+  const base = (px: number, py: number, pz: number, out: Float64Array) => {
+    if (db) db.vel(px, py, pz, out); else { out[0] = -U; out[1] = 0; out[2] = 0; }
+  };
+  let field: Field | null = null, pass = 0, dyn = Infinity, under = 0, influences = 0, Nh = 0, hullResidual = 0;
+  let next = new Float64Array(Nf), lu: Factored | null = null;
+  for (;;) {
+    pass++;
+    for (let i = 0; i < nx; i++) wl[i] = Math.abs(X[i]) < halfL ? (s1 * H[i * ny] - s0 * H[i * ny + 1]) / (s1 - s0) : 0;
+    for (let k = 0; k <= stations; k++) top[k] = wlAt(hx[k]);
+    const panels = hullPanels(hull, stations, levels, top);
+    Nh = panels.length;
+    const N = Nh + Nf, M = N + 1;
+    if (N > MAX_UNKNOWNS)
+      throw shipWavesError(`ship-waves: this setup needs ${N} unknowns, over the 4,096 the dense solve holds; widen spacing, take fewer stations or levels, or shrink upstream, downstream or side.`);
+    for (let i = 0; i < nx; i++) {
+      const x = X[i], t = wl[i], b = breadth(x, t);
+      const bp = Math.abs(x) < halfL - eb ? (hull.halfBreadth(x + eb, -t) - hull.halfBreadth(x - eb, -t)) / (2 * eb) : 0;
+      for (let j = 0; j < ny; j++) {
+        const k = i * ny + j, y = b + rows[j];
+        node[3 * k] = x; node[3 * k + 1] = y; node[3 * k + 2] = H[k]; slope[k] = bp;
+        src[3 * k] = x; src[3 * k + 1] = y; src[3 * k + 2] = H[k] + Math.sqrt(dx * widths[j]);
+      }
+    }
+    // the last pass's velocity on this surface and its y and z derivatives, eased to the stream's at the edges
+    for (let k = 0; k < Nf; k++) {
+      const x = node[3 * k], y = node[3 * k + 1], z = node[3 * k + 2], o = 3 * k;
+      if (field) fieldJet(field, U, x, y, z, jet);
+      else {
+        base(x, y, z, v); base(x, y + e, z, vp); base(x, y - e, z, vm); base(x, y, z + e, wp); base(x, y, z - e, wm);
+        for (let c = 0; c < 3; c++) { jet[c] = v[c]; jet[3 + c] = (vp[c] - vm[c]) / (2 * e); jet[6 + c] = (wp[c] - wm[c]) / (2 * e); }
+      }
+      const w = wgt[k];
+      u[o] = w * jet[0] - (1 - w) * U; u[o + 1] = w * jet[1]; u[o + 2] = w * jet[2];
+      for (let c = 0; c < 3; c++) { Jy[o + c] = w * jet[3 + c]; Jz[o + c] = w * jet[6 + c]; }
+    }
+    influences += Nf * (field ? Nh + Nf : db ? 5 * 4 * db.panels.length : 0);
+    // the surface's slopes: across the rows from the waterline out, along them centred
+    for (let i = 0; i < nx; i++)
+      for (let j = 0; j < ny; j++) {
+        const k = i * ny + j;
+        let hy: number;
+        if (j === ny - 1) hy = (H[k] - H[k - 1]) / (rows[j] - rows[j - 1]);
+        else {
+          const ya = j ? rows[j - 1] : 0, ha = j ? H[k - 1] : wl[i], y0 = rows[j], da = y0 - ya, dbb = rows[j + 1] - y0;
+          hy = (dbb * dbb * (H[k] - ha) + da * da * (H[k + 1] - H[k])) / (da * dbb * (da + dbb));
+        }
+        const hxi = i === 0 ? (H[k] - H[k + ny]) / dx : i === nx - 1 ? (H[k - ny] - H[k]) / dx : (H[k - ny] - H[k + ny]) / (2 * dx);
+        Hy[k] = hy; Hx[k] = hxi - slope[k] * hy;
+      }
+
+    const A = new Float64Array(N * N), rhs = new Float64Array(N);
+    for (let i = 0; i < Nh; i++) {
+      const c = panels[i].c, n = panels[i].n, row = i * N;
+      for (let j = 0; j < Nh; j++) {
+        panelVel(panels[j], c[0], c[1], c[2], false, i === j, v);
+        A[row + j] = v[0] * n[0] + v[1] * n[1] + v[2] * n[2];
+      }
+      for (let m = 0; m < Nf; m++) {
+        pointHess(src[3 * m], src[3 * m + 1], src[3 * m + 2], c[0], c[1], c[2], h);
+        A[row + Nh + m] = h[0] * n[0] + h[1] * n[1] + h[2] * n[2];
+      }
+      rhs[i] = U * n[0];
+    }
+    influences += 2 * Nh * Nh + 2 * Nh * Nf;
+    // per station: Q = u_h . grad G, its y derivative along the surface Sy, and the kinematic part Kn of every column
+    // (column N is the stream -U x); uu = u_h^2 - u_z^2 and its Sy
+    const station = (i: number) => {
+      const Q = new Float64Array(ny * M), Sy = new Float64Array(ny * M), Kn = new Float64Array(ny * M);
+      const uu = new Float64Array(ny), Suu = new Float64Array(ny);
+      for (let j = 0; j < ny; j++) {
+        const k = i * ny + j, o = j * M, x = node[3 * k], y = node[3 * k + 1], z = node[3 * k + 2];
+        const ux = u[3 * k], uy = u[3 * k + 1], uz = u[3 * k + 2];
+        const yx = Jy[3 * k], yy = Jy[3 * k + 1], yz = Jy[3 * k + 2], zx = Jz[3 * k], zy = Jz[3 * k + 1], zz = Jz[3 * k + 2];
+        const hy = Hy[k], hxk = Hx[k];
+        const put = (c: number, gx: number, gy: number, gz: number, axy: number, ayy: number, ayz: number, axz: number) => {
+          Q[o + c] = ux * gx + uy * gy;
+          // d/dy (u_h . grad_h G) + H_y d/dz (u_h . grad_h G); G's Hessian is symmetric (yz = zy)
+          Sy[o + c] = yx * gx + yy * gy + ux * axy + uy * ayy + hy * (zx * gx + zy * gy + ux * axz + uy * ayz);
+          Kn[o + c] = gx * hxk + gy * hy - gz;
+        };
+        for (let c = 0; c < Nh; c++) {
+          panelHess(panels[c], x, y, z, e, h);
+          put(c, h[0], h[1], h[2], h[4], h[6], h[7], h[5]);
+        }
+        for (let m = 0; m < Nf; m++) {
+          pointHess(src[3 * m], src[3 * m + 1], src[3 * m + 2], x, y, z, h);
+          put(Nh + m, h[0], h[1], h[2], h[4], h[6], h[7], h[5]);
+        }
+        put(N, -U, 0, 0, 0, 0, 0, 0);
+        uu[j] = ux * ux + uy * uy - uz * uz;
+        Suu[j] = 2 * (ux * (yx + hy * zx) + uy * (yy + hy * zy) - uz * (yz + hy * zz));
+      }
+      influences += ny * (Nh + Nf);
+      return { Q, Sy, Kn, uu, Suu };
+    };
+    const win = new Map<number, ReturnType<typeof station>>();
+    const get = (i: number) => {
+      let st = win.get(i);
+      if (!st) { st = station(i); win.set(i, st); }
+      return st;
+    };
+    for (let i = 0; i < nx; i++) {
+      win.delete(i - 3);
+      const here = get(i), stencil = i === nx - 1 ? B2 : U3;
+      // ahead of the first station the water is undisturbed: u . grad Phi = |u|^2 = U^2, all of it the stream's
+      let ahead = 0;
+      const parts: (readonly [ReturnType<typeof station>, number])[] = [];
+      for (const [off, c] of stencil) if (i - off >= 0) parts.push([get(i - off), c / dx]); else ahead += c / dx;
+      for (let j = 0; j < ny; j++) {
+        const k = i * ny + j, row = (Nh + k) * N, o = j * M, bp = slope[k], ux = u[3 * k], uy = u[3 * k + 1];
+        const coef = (c: number) => {
+          let dq = c === N ? -ahead * U * U : 0;
+          for (const [st, w] of parts) dq -= w * st.Q[o + c];
+          const sy = here.Sy[o + c];
+          return -(ux * (dq - bp * sy) + uy * sy) / g + here.Kn[o + c];
+        };
+        for (let c = 0; c < N; c++) A[row + c] = coef(c);
+        let du = -ahead * U * U;
+        for (const [st, w] of parts) du -= w * st.uu[j];
+        const suu = here.Suu[j];
+        rhs[Nh + k] = -coef(N) - ((ux * (du - bp * suu) + uy * suu) / (2 * g) - ux * Hx[k] - uy * Hy[k]);
+      }
+    }
+    win.clear();
+    const hullRows = A.slice(0, Nh * N), hullRhs = rhs.slice(0, Nh);
+    // the first pass factors; later passes reuse those factors to precondition GMRES while it converges
+    let sigma = lu && lu.n === N ? gmresSolve(A, rhs, lu, 60) : null;
+    if (!sigma) {
+      lu = luFactor(A, N);
+      sigma = luSolve(lu, rhs.slice());
+    }
+    field = { panels, sigma, src: src.slice(), e };
+    hullResidual = 0;
+    for (let i = 0; i < Nh; i++) {
+      let r = -hullRhs[i];
+      for (let c = 0; c < N; c++) r += hullRows[i * N + c] * sigma[c];
+      hullResidual = Math.max(hullResidual, Math.abs(r) / U);
+    }
+
+    // the new wave height from the dynamic condition, and its change on this surface
+    dyn = 0;
+    next = new Float64Array(Nf);
+    for (let k = 0; k < Nf; k++) {
+      fieldJet(field, U, node[3 * k], node[3 * k + 1], node[3 * k + 2], jet);
+      next[k] = (U * U - jet[0] * jet[0] - jet[1] * jet[1] - jet[2] * jet[2]) / (2 * g);
+      if (wgt[k] === 1) dyn = Math.max(dyn, Math.abs(next[k] - H[k]) / unit);
+    }
+    influences += Nf * (Nh + Nf);
+    if (!(dyn < 1))
+      throw shipWavesError(`ship-waves: the nonlinear surface diverged on pass ${pass} (a wave height over U^2 / g); lower relaxation, or the speed or the hull's fullness is past what a steady potential flow holds (breaking).`);
+    under = dyn < tol ? under + 1 : 0;
+    if (under === 2) break;
+    if (pass >= s.passes)
+      throw shipWavesError(`ship-waves: the nonlinear surface did not settle in ${s.passes} passes (change of wave height ${dyn.toExponential(2)} U^2/g); raise passes or lower relaxation.`);
+    for (let k = 0; k < Nf; k++) H[k] += relax * wgt[k] * (next[k] - H[k]);
+  }
+
+  const F = field as Field, t = new Float64Array(9);
+  // The answer is the surface the passes settled on: the dynamic height at the nodes, where the conditions hold,
+  // interpolated between them (the raised sources leave the field between nodes a little lumpy). Off the patch, the
+  // dynamic condition by fixed point from the still level.
+  const far = (x: number, y: number) => {
+    let z = 0;
+    for (let it = 0; it < 8; it++) {
+      fieldJet(F, U, x, y, z, t);
+      z = (U * U - t[0] * t[0] - t[1] * t[1] - t[2] * t[2]) / (2 * g);
+    }
+    return z;
+  };
+  const bAt = (x: number) => breadth(x, wlAt(x));
+  const at = (i: number, y: number) => {
+    // across station i at distance y from the waterline: linear between rows, extrapolated inside the first
+    const j = y <= rows[1] ? 0 : Math.min(ny - 2, rows.findIndex((r) => r >= y) - 1), f = (y - rows[j]) / (rows[j + 1] - rows[j]);
+    return (1 - f) * next[i * ny + j] + f * next[i * ny + j + 1];
+  };
+  const surfaceAt = (x: number, y: number) => {
+    const q = (xUp - x) / dx - 0.5;
+    if (q < 0 || q > nx - 1 || y > rows[ny - 1]) return null;
+    const i = Math.min(nx - 2, Math.floor(q)), f = q - i;
+    return (1 - f) * at(i, y) + f * at(i + 1, y);
+  };
+  const fv = new Float64Array(3), fp = new Float64Array(5);
+  // exact velocity at a hull panel's own centroid (its wetted side), for the pressure
+  const atPanel = (i: number, out: Float64Array) => {
+    const c = F.panels[i].c;
+    out[0] = -U; out[1] = 0; out[2] = 0;
+    for (let j = 0; j < Nh; j++) {
+      panelVel(F.panels[j], c[0], c[1], c[2], false, j === i, fv);
+      out[0] += F.sigma[j] * fv[0]; out[1] += F.sigma[j] * fv[1]; out[2] += F.sigma[j] * fv[2];
+    }
+    for (let m = 0; m < Nf; m++) {
+      pointVel(F.src[3 * m], F.src[3 * m + 1], F.src[3 * m + 2], c[0], c[1], c[2], fp);
+      const q = F.sigma[Nh + m];
+      out[0] += q * fp[0]; out[1] += q * fp[1]; out[2] += q * fp[2];
+    }
+  };
+  return {
+    elevation: (x, z) => {
+      const b = bAt(x), y = Math.max(Math.abs(z), b);
+      return surfaceAt(x, Math.max(0, y - b)) ?? far(x, y);
+    },
+    waterline: (x) => surfaceAt(x, 0) ?? far(x, bAt(x)),
+    velocity(x, y, z, out) {
+      const o = engineOut(out);
+      fieldJet(F, U, x, z, y, t);
+      o[0] = t[0]; o[1] = t[2]; o[2] = t[1];
+      return o;
+    },
+    wavelength: (2 * Math.PI * U * U) / g,
+    hullResidual,
+    resistanceCoefficient: resistance(F.panels, U, g, s.wettedArea, atPanel),
+    wettedArea: s.wettedArea,
+    passes: pass,
+    surfaceResidual: dyn,
+    work: { hullPanels: Nh, surfaceSources: Nf, unknowns: Nh + Nf, influences },
+  };
+}
+
+/**
  * Solves the steady wave pattern of a hull moving straight ahead at `speed` in calm deep water: hull panels that let
  * no water through (the waterline is their top edge), a free surface linearized about the double-body flow, and
- * waves radiated aft. Dense direct solve: the unknowns are capped at 4,096 (about 134 MB).
+ * waves radiated aft. Dense direct solve: the unknowns are capped at 4,096 (about 134 MB; the nonlinear surface keeps a
+ * second matrix, its first pass's factors, to precondition the later passes, so about 268 MB there).
  */
 export function steadyShipWaves(hull: HullForm, options: SteadyWaveOptions): SteadyWaves {
   const U = options?.speed;
@@ -327,13 +827,18 @@ export function steadyShipWaves(hull: HullForm, options: SteadyWaveOptions): Ste
   const g = range('gravity', options.gravity, 0.1, 100, 9.80665);
   const base = options.baseFlow ?? 'double-body';
   if (base !== 'double-body' && base !== 'uniform') throw shipWavesError(`ship-waves: baseFlow must be 'double-body' or 'uniform'; got ${String(base)}.`);
+  const surface = options.surface ?? 'linear';
+  if (surface !== 'linear' && surface !== 'nonlinear') throw shipWavesError(`ship-waves: surface must be 'linear' or 'nonlinear'; got ${String(surface)}.`);
+  const passes = range('passes', options.passes, 2, 200, 60, true);
+  const relax = range('relaxation', options.relaxation, 0.05, 1, 0.4);
+  const tol = range('tolerance', options.tolerance, 1e-4, 0.05, 2e-3);
   const stations = range('stations', options.stations, 4, 256, 24, true);
   const levels = range('levels', options.levels, 2, 64, 6, true);
   const L = hull?.length;
   const panels = hullPanels(hull, stations, levels);
   const lambda = (2 * Math.PI * U * U) / g;
   const dx = range('spacing', options.spacing, 1e-4 * L, L, Math.min(lambda / 12, L / 30));
-  const dy0 = range('nearSpacing', options.nearSpacing, 1e-3 * dx, dx, dx / 3);
+  const dy0 = range('nearSpacing', options.nearSpacing, 1e-3 * dx, dx, surface === 'nonlinear' ? dx : dx / 3);
   const up = range('upstream', options.upstream, 0.05, 3, 0.3);
   const down = range('downstream', options.downstream, 0, 5, 0.5);
   const side = range('side', options.side, 0.1, 3, 0.4) * L;
@@ -347,6 +852,12 @@ export function steadyShipWaves(hull: HullForm, options: SteadyWaveOptions): Ste
   const Nh = panels.length, Nf = nx * ny, N = Nh + Nf;
   if (N > MAX_UNKNOWNS)
     throw shipWavesError(`ship-waves: this setup needs ${N} unknowns, over the 4,096 the dense solve holds; widen spacing or nearSpacing, take fewer stations or levels, or shrink upstream, downstream or side.`);
+  if (surface === 'nonlinear') {
+    let wettedArea = 0;
+    for (const p of panels) wettedArea += 2 * p.area;
+    const db = base === 'double-body' ? solveDoubleBody(panels, U) : null;
+    return nonlinearWaves({ hull, U, g, stations, levels, dx, rows, widths, nx, xUp, db, passes, relax, tol, wettedArea });
+  }
   const node = new Float64Array(2 * Nf), src = new Float64Array(3 * Nf), slope = new Float64Array(Nf);
   for (let i = 0; i < nx; i++) {
     const x = xUp - (i + 0.5) * dx, b = bwl(x), e = 1e-6 * L;
@@ -426,7 +937,6 @@ export function steadyShipWaves(hull: HullForm, options: SteadyWaveOptions): Ste
     influences += ny * (6 * Nh + 2 * Nf);
     return { Q, Qy, R };
   };
-  const U3: [number, number][] = [[-1, 1 / 3], [0, 0.5], [1, -1], [2, 1 / 6]], B2: [number, number][] = [[0, 1.5], [1, -2], [2, 0.5]];
   const win = new Map<number, ReturnType<typeof station>>();
   const get = (i: number) => {
     let s = win.get(i);
@@ -507,6 +1017,8 @@ export function steadyShipWaves(hull: HullForm, options: SteadyWaveOptions): Ste
     hullResidual,
     resistanceCoefficient: R / (0.5 * U * U * wettedArea),
     wettedArea,
+    passes: 1,
+    surfaceResidual: 0,
     work: { hullPanels: Nh, surfaceSources: Nf, unknowns: N, influences },
   };
 }

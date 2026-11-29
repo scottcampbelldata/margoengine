@@ -4474,7 +4474,7 @@ console.log(wake.hullExchange()?.joules);
 
 ### A hull's steady wave pattern (`@margoengine/physics/ship-waves`)
 
-`steadyShipWaves(hull, { speed })` solves the waves a hull makes going straight ahead at a steady speed in calm deep water, by a Rankine panel method (SEA-04). The hull carries flat source triangles whose top edges are the waterline, so the water cannot pass through it; the free surface carries sources raised above it on rows that follow the waterline; the surface condition is linearized about the double-body flow (Dawson), and an upwind-biased difference sends the waves aft. `waterline(x)` is the wave against the hull, `elevation(x, z)` the surface anywhere on the patch, `velocity(x, y, z)` the water's velocity in the ship's frame (the stream is `-speed` along x), `resistanceCoefficient` the wave resistance R / (1/2 rho U^2 S) from the pressure integrated over the still wetted hull (S is `wettedArea`, both sides, m^2), and `work` the counts. `doubleBodyFlow(hull, speed)` is the zero-Froude flow alone.
+`steadyShipWaves(hull, { speed })` solves the waves a hull makes going straight ahead at a steady speed in calm deep water, by a Rankine panel method (SEA-04). The hull carries flat source triangles whose top edges are the waterline, so the water cannot pass through it; the free surface carries sources raised above it on rows that follow the waterline; the surface condition is linearized about the double-body flow (Dawson), and an upwind-biased difference sends the waves aft. That is the fast tier; `surface: 'nonlinear'` is the high-fidelity one, Raven's (1996) iteration: the exact kinematic and dynamic conditions met on the wave surface itself and the hull wetted up to the wave at its side, one solve per pass until the wave height stops changing (about 20 to 30 passes). `waterline(x)` is the wave against the hull, `elevation(x, z)` the surface anywhere on the patch, `velocity(x, y, z)` the water's velocity in the ship's frame (the stream is `-speed` along x), `resistanceCoefficient` the wave resistance R / (1/2 rho U^2 S) from the pressure integrated over the still wetted hull (S is `wettedArea`, both sides, m^2), and `work` the counts. `doubleBodyFlow(hull, speed)` is the zero-Froude flow alone.
 
 The hull is given by its offsets in metres: `length` (stern at x = -length / 2, stem at +length / 2), `draft` (a number or the keel depth at x) and `halfBreadth(x, depth)`, symmetric about the centreplane and closing to 0 at the stem and stern. Frame: x forward, y up, z to the side. The solve is dense and direct: a few seconds for about 1,000 unknowns, at most 4,096.
 
@@ -4485,27 +4485,34 @@ The hull is given by its offsets in metres: `length` (stern at x = -length / 2, 
 | `baseFlow` | `'double-body'` (Dawson) | or `'uniform'` (Neumann-Kelvin) |
 | `stations`, `levels` | 24, 6 hull panel rows | 4 to 256, 2 to 64 |
 | `spacing` | min(2 pi U^2 / g / 12, length / 30) | 1e-4 to 1 hull length |
-| `nearSpacing` | spacing / 3 (first row against the hull; rows widen by 1.2) | up to `spacing` |
+| `nearSpacing` | spacing / 3 (first row against the hull; rows widen by 1.2); `spacing` for the nonlinear surface | up to `spacing` |
 | `upstream`, `downstream`, `side` | 0.3, 0.5, 0.4 hull lengths | 0.05 to 3, 0 to 5, 0.1 to 3 |
+| `surface` | `'linear'` (one solve) | or `'nonlinear'` (Raven's iteration) |
+| `passes` | 60 (nonlinear passes before a coded refusal) | 2 to 200 |
+| `relaxation` | 0.4 (share of each pass's change of wave height taken) | 0.05 to 1 |
+| `tolerance` | 2e-3 U^2 / g (change of wave height, twice in a row) | 1e-4 to 0.05 |
 
-Checked against a sphere's exact potential flow (first order in the panel size), the scheme's own discrete dispersion and the Kelvin transverse wavelength 2 pi U^2 / g, zero normal flow at every hull panel, and Kajitani et al.'s measured Wigley profile, held out: the linear tier gives the stem but under half the measured bow crest, and a wave resistance 16 to 62 % above the measured pressure resistance, the linear free surface's known misses (see `docs/limits.md`). The same call twice gives the same bits.
+Checked against a sphere's exact potential flow (first order in the panel size), the scheme's own discrete dispersion and the Kelvin transverse wavelength 2 pi U^2 / g, zero normal flow at every hull panel, and Kajitani et al.'s measured Wigley profile, held out: the linear tier stands too high at the stem and about a fifth low at the bow crest, with a wave resistance 16 to 62 % above the measured pressure resistance, the linear free surface's known misses; the nonlinear tier (40 mm square cells) puts the crest 9.8 % and 8.4 % under the measured at Froude 0.316 and 0.267 (Raven's own method: 11 % at 0.316), the whole profile within the tanks' scatter, and the wave resistance where the measured pressure resistance less its viscous part says (see `docs/limits.md`). `passes` and `surfaceResidual` report the iteration. The same call twice gives the same bits.
 
 ```ts
 import { steadyShipWaves } from '@margoengine/physics/ship-waves';
 
 // The Wigley model: 2.5 m long, 0.25 m beam, 0.156 m draft, towed at Froude number 0.3.
 const L = 2.5, B = 0.25, T = 0.156;
-const hull = { length: L, draft: T, halfBreadth: (x: number, d: number) => (B / 2) * (1 - (2 * x / L) ** 2) * (1 - (d / T) ** 2) };
+// Wall-sided above the waterline: the nonlinear surface asks the breadth up to the bow wave's height (depth < 0).
+const hull = { length: L, draft: T, halfBreadth: (x: number, d: number) => (B / 2) * (1 - (2 * x / L) ** 2) * (1 - (Math.max(0, d) / T) ** 2) };
 const waves = steadyShipWaves(hull, { speed: 0.3 * Math.sqrt(9.80665 * L), spacing: 0.1, side: 0.3 });
 console.log(waves.waterline(1.2).toFixed(4), waves.elevation(-2, 0).toFixed(4), waves.work.unknowns); // metres, metres, count
 console.log(waves.resistanceCoefficient * 0.5 * 1000 * 0.3 ** 2 * 9.80665 * L * waves.wettedArea); // newtons in fresh water
+const exact = steadyShipWaves(hull, { speed: 0.3 * Math.sqrt(9.80665 * L), spacing: 0.1, side: 0.3, surface: 'nonlinear' });
+console.log(exact.waterline(1.1).toFixed(4), exact.passes, exact.surfaceResidual.toExponential(1)); // metres, solves, U^2 / g
 ```
 
 ### The panel tier in a hull's wake (`shipPressure`, SEA-04)
 
 `shipPressure(hull, { speed, density })` solves the same steady waves and turns them into the moving surface pressure that makes a `WakeSolver` carry that pattern: in the hull's frame the grid's linearized surface holds a pressure p as the steady pattern h with p = rho h (U^2 kx^2 / k - g), mode by mode, so the panel elevation (the waterplane filled with its waterline height) gives p. `pressure(x, z)` reads it in Pa, 0 farther than `band` from the waterplane; wavenumbers past half the solve's own Nyquist taper off (the solve resolves nothing shorter than its spacing). Options beyond `steadyShipWaves`'s: `density` (default 1025 kg/m^3), `cellSize` (default length / 60, from length / 1000 to length / 8) and `band` (default length / 4, up to `side`).
 
-Pass it to `HullSolver` as the wake's `panels` option to take the advancing source from the panel solve, whose hull lets no water through, instead of the default fast volume source. It needs `advance: true` and does not pair with `reaction`; set `minimumRadius` to the wake's cell size (it sets the pressure lattice's spacing, length / 480 to length / 60). The hull mesh is read as offsets at its still waterline; the solve runs once per through-water speed on a ladder of 2 % steps from Froude 0.1 (a few seconds each), its pressure scaled by the speed squared between steps. On the towed Wigley the grid carries the panel solve's bow waterline to 0.009 U^2 / g RMS where the volume source is 0.09 off (`tests/coupling/sea04-panels.test.js`).
+Pass it to `HullSolver` as the wake's `panels` option to take the advancing source from the panel solve, whose hull lets no water through, instead of the default fast volume source. For the high-fidelity tier pass `panels: (form, options) => shipPressure(form, { ...options, surface: 'nonlinear' })`; each step of the speed ladder is then a nonlinear solve of 20 to 30 passes, so hold the speed steady. It needs `advance: true` and does not pair with `reaction`; set `minimumRadius` to the wake's cell size (it sets the pressure lattice's spacing, length / 480 to length / 60). The hull mesh is read as offsets at its still waterline; the solve runs once per through-water speed on a ladder of 2 % steps from Froude 0.1 (a few seconds each), its pressure scaled by the speed squared between steps. On the towed Wigley the grid carries the panel solve's bow waterline to 0.009 U^2 / g RMS where the volume source is 0.09 off (`tests/coupling/sea04-panels.test.js`).
 
 ```ts
 import { HullSolver } from '@margoengine/physics/seakeeping';

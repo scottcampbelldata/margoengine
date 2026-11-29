@@ -2,7 +2,7 @@
   "source": "https://archive.org/details/DTIC_ADP003037",
   "source_pdf_sha256": "3be6aa01e7b63dd8536d5c7aadab7a6d919ed4f0c95dff4cd289d20d48b27f14",
   "reference": "Kajitani et al., 1983, Table I continued, printed page 22, fixed L=2.5 m (UT)",
-  "ordinate": "g*zeta/U^2",
+  "ordinate": "2*g*zeta/U^2",
   "abscissa": "2*x/L with x increasing aft, -1 at the stem",
   "printed_ordinate_step": 0.001,
   "measurement_uncertainty": null,

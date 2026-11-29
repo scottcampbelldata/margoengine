@@ -12110,17 +12110,37 @@ The optional seakeeping entry is 24,518 B gzip with a 25,254 B ceiling. Core and
 
 ### Steady ship waves by panels (`@margoengine/physics/ship-waves`, SEA-04 point 1a)
 
-`steadyShipWaves` is linear: the free surface is linearized about the double-body flow (Dawson) and evaluated on
-the still waterplane, so the wave cannot climb the hull above it and the bow crest is low. On Kajitani et al.'s
-fixed Wigley (1983, held out) it gives the stem within 0.031 of the measured g zeta / U^2 but under half the
-measured crest at 2x/L = -0.95 (0.17 against 0.358 at Froude 0.267, 0.14 against 0.312 at 0.316), nine-station
-RMS 0.12 and 0.11. An independent linear check, Michell's thin ship by a two-dimensional Fourier transform, gives the
-same crest (0.16): the miss is the linear model's, as Raven (1996, section 9.1) reports for linear Neumann-Kelvin and
-Dawson methods. Its wave resistance, the pressure integrated over the still wetted hull, rises with speed as measured but lies above
-Kajitani et al.'s measured pressure resistance (fixed model, which also holds the viscous pressure drag): 1.40, 1.62,
-1.50 and 1.16 times it at Froude 0.25, 0.267, 0.289 and 0.316 (Neumann-Kelvin, `baseFlow: 'uniform'`, gives 0.70
-times at 0.316). The nonlinear tier (point 1b) is the fix; a first attempt did not converge (2026-11-29,
-`docs/physics-solver-audit.md`). Also: deep water only; calm water and a straight course;
+`steadyShipWaves` has two tiers behind its `surface` option. The default, `'linear'`, linearizes the free surface
+about the double-body flow (Dawson) on the still waterplane, so the wave cannot climb the hull above it. On Kajitani
+et al.'s fixed Wigley (1983, held out; the table is 2 g zeta / U^2, zeta over the stagnation head) it puts the stem
+0.18 to 0.20 too high and the crest at 2x/L = -0.9 about a fifth low (0.27 against 0.336 at Froude 0.267, 0.26
+against 0.328 at 0.316), nine-station RMS 0.080 and 0.077, as Raven (1996, section 9.1) reports for linear
+Neumann-Kelvin and Dawson methods. Its wave resistance, the pressure integrated over the still wetted hull, lies
+above Kajitani et al.'s measured pressure resistance (which also holds the viscous pressure drag): 1.62 and 1.16
+times it at Froude 0.267 and 0.316 on the test's 70 mm rows (`baseFlow: 'uniform'`, Neumann-Kelvin, gives 0.70 times
+at 0.316). Its default first row is a third of the spacing wide; a point source raised over a cell more than about
+twice as long as it is wide leaves lumps a cell long, and at spacings under 50 mm the linear profile turns noisy:
+set `nearSpacing` equal to `spacing` there.
+
+The high-fidelity tier, `surface: 'nonlinear'`, is Raven's (1996, chapter 7) iteration: the exact kinematic and
+dynamic conditions on the wave surface itself, the hull wetted up to the wave at its side, one dense solve per pass.
+At the state of the art: on the same held-out Wigley with 40 mm square cells (the change of wave height under 2e-3
+U^2 / g twice in a row, 19 and 15 passes) the bow crest is 0.296 against 0.328 measured at Froude 0.316 (9.8 % low,
+where Raven reports his finest grid 11 % low) and 0.328 against 0.358 at 0.267 (8.4 % low); the profiles are 0.045
+and 0.049 RMS over the nine bow stations and 0.029 and 0.035 over the hull (the three tanks' models scatter 5 to 10
+%, 0.033 at the crest); the wave resistance at 0.316 is 1.416e-3, 0.79 of the measured pressure resistance, inside
+the 0.68 to 0.93 left for the wave part once the viscous pressure drag (k Cf, 0.28e-3 to 0.43e-3) and the scatter
+are taken off. What it does not do: the stem itself and the rise at 2x/L = -0.95 are late and low (0.21 against
+0.31 at Froude 0.316); at 0.267 the wave resistance, 0.77 of the measured pressure resistance, is above the 0.42 to
+0.72 the same estimate leaves; its cells must be square (the point-source lumps above); refinement is not yet
+monotone: with 35 mm cells at Froude 0.316 the waves near the Kelvin cusp steepen pass by pass and the iteration
+diverges with a coded refusal, at any relaxation tried (`docs/known-bugs.md`, KB-SEA04-FINE1); it costs 15 to 25
+passes, the first a dense factorization and the rest GMRES preconditioned by it (66 s for 2,130 unknowns on a
+loaded laptop, about 268 MB at the 4,096 cap); the last half wavelength downstream and the outer tenth of a length
+abeam are absorbing edges where the surface is eased back to the still level and the condition to the uniform
+stream's, so waves there are not answers; a hull wall-sided above its waterline is asked its breadth up to the bow
+wave's height; Raven's dry hull row above the waterline is left out (it ran the bow wave away at 0.267); a speed or
+fullness where the steady surface would break diverges with a coded refusal. Also: deep water only; calm water and a straight course;
 hulls symmetric about the centreplane that close at the stem and stern (no transom, no bulb: a blunt end is
 refused); no sinkage or trim; no viscosity or breaking; constant-strength flat panels, first order in the panel size
 (a sphere's potential flow is 1.5% off at 368 panels); the streamwise difference damps and shortens waves under about

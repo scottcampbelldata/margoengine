@@ -257,7 +257,8 @@ if (command === 'predict') {
   );
   const scores = Object.keys(frozen.predictedSha).flatMap((name) =>
     read(name).forecasts.map((result) => {
-      const scale = result.speed_mps ** 2 / plan.g_mps2;
+      // Table I is 2 g zeta / U^2 (zeta over the stagnation head; Raven 1996, Figure 7.8, plots it as zeta / L)
+      const scale = result.speed_mps ** 2 / (2 * plan.g_mps2);
       const index = 1 + plan.froude.indexOf(result.froude);
       const observation = data.rows.map((measured) => scale * measured[index]);
       const latest = result.history.find((snapshot) => snapshot.targetTravelLengths === plan.selectedTravelLength);

@@ -676,6 +676,10 @@ interface SteadyWaveOptions {
     readonly upstream?: number;
     readonly downstream?: number;
     readonly side?: number;
+    readonly surface?: 'linear' | 'nonlinear';
+    readonly passes?: number;
+    readonly relaxation?: number;
+    readonly tolerance?: number;
 }
 
 interface SteadyWaves {
@@ -686,6 +690,8 @@ interface SteadyWaves {
     readonly hullResidual: number;
     readonly resistanceCoefficient: number;
     readonly wettedArea: number;
+    readonly passes: number;
+    readonly surfaceResidual: number;
     readonly work: {
         readonly hullPanels: number;
         readonly surfaceSources: number;

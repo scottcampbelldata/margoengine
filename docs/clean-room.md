@@ -22096,6 +22096,22 @@ current surface, transfer terms left out (his 7.3 to 7.6); the base velocities r
 wave-height change under-relaxed; convergence judged on both residuals (7.7 to 7.10). Its numbers and why it stopped
 are in `docs/physics-solver-audit.md` (SEA-04).
 
+Second attempt at (b), 2026-11-29, landed as `surface: 'nonlinear'`. Raven's own Figure 7.8 (his experiments plotted
+as zeta / L) showed Kajitani et al.'s Table I is 2 g zeta / U^2, not g zeta / U^2: the bow crest 0.328 at Froude
+0.316 is zeta / L = 0.0164. Two changes then made the same iteration converge. Square free-surface cells: a point
+source raised over a cell two or more times longer than wide leaves lumps a cell long (the linear tier's profile goes
+noisy under refinement at a third-width first row, and smooth with square cells), so the nonlinear surface's first
+row is as wide as the spacing; Raven's raised panels would allow long cells, but square cells made them unneeded.
+Absorbing edges: the last half wavelength downstream and the outer tenth of a length abeam ease the surface back to
+the still level and the condition to the uniform stream's, where the nonlinear sawtooth had grown. Raven's dry hull
+row above the waterline (his 7.2.3) raised the Froude 0.316 crest by a tenth but ran the bow wave away at 0.267, so
+the hull ends at the wave. The iteration stops when the change of wave height is under the tolerance twice in a row
+(his 7.2.7); the kinematic residual by central differences does not match the upwind-differenced condition at the
+stem and is not used. After the first pass, each pass's dense system is solved by GMRES (Saad and Schultz 1986)
+preconditioned with the first pass's LU factors, which agrees with a fresh factorization to 1e-11 and turns the
+O(n^3) per pass into O(n^2). A stretched streamwise grid was not needed: the 40 mm square grid puts the crest
+within Raven's 11 % at both Froude numbers.
+
 Piece (c), 2026-11-29: the hand-off. The wake grid (Tessendorf's linearized surface, eqs. 14 and 19) holds a pressure
 moving at U as the steady pattern whose transform obeys -U^2 kx^2 h / K = -g h - p / rho; read the other way round,
 p = rho h (U^2 kx^2 / K - g), a finite factor per mode, so the panel elevation gives the pressure directly (the moving
@@ -22113,6 +22129,7 @@ handed to `WakeSolver` as its source behind one option, the volume source stayin
 [Cao, Schultz and Beck 1991](https://doi.org/10.1002/fld.1650120807) ·
 [Nakos and Sclavounos 1990](https://www.cambridge.org/core/journals/journal-of-fluid-mechanics/article/on-steady-and-unsteady-ship-wave-patterns/2C189207ABA82D8E5B2FBAE316A27A25) ·
 [Raven 1996](https://www.vliz.be/imisdocs/publications/72/385172.pdf#page=158) ·
+[Saad and Schultz 1986](https://doi.org/10.1137/0907058) ·
 [Peri 2026](https://arxiv.org/abs/2610.14027) ·
 [Mola, Heltai and DeSimone 2013](https://arxiv.org/pdf/1203.3384) ·
 [Darmon, Benzaquen and Raphael 2014](https://doi.org/10.1017/jfm.2013.607) ·
