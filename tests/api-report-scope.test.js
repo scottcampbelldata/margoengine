@@ -10,6 +10,7 @@ import {
   parseApiReportArguments,
   refreshApiSurfaceGzip,
   refreshSurfaceGzip,
+  scopeCoverageProblems,
 } from '../scripts/api-report-scope.mjs';
 
 test('API report scope requires an explicit package for an entry and rejects unknown arguments', () => {
@@ -121,4 +122,16 @@ test('committed API totals include every package table row and the umbrella expo
     [...row.split('|')[2].matchAll(/`[^`]+`\s+(\d+)/g)].map((match) => Number(match[1])),
   );
   assert.deepEqual(summary.slice(1).map(Number), [rows.length, counts.length, counts.reduce((a, b) => a + b, 0)]);
+});
+
+test('a scoped update answers only for its own package reports, so two packages that each gained an entry can update', () => {
+  const problems = [
+    'api/materials.iris.api.md: new entry, no report yet',
+    'api/humans.eye-region.api.md: new entry, no report yet',
+    'api/humans.api.md: missing TypeScript block or unresolved export',
+    'packages/humans: missing exports',
+    'api/humans-extra.api.md: entry no longer exists',
+  ];
+  assert.deepEqual(scopeCoverageProblems(problems, 'humans'), problems.slice(1, 4));
+  assert.deepEqual(scopeCoverageProblems(problems, 'materials'), problems.slice(0, 1));
 });

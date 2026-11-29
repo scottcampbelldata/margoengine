@@ -70,6 +70,18 @@ export interface SkinOptions extends SkinPhysiology {
   oil?: number;
   /** Roughness of the oil film's lobe, above 0 and at most 1, as the material's `roughness`. Default 0.25. */
   oilRoughness?: number;
+  /**
+   * Strength of the skin's own fine relief, drawn on the GPU at any distance, 0 to 2: pores and follicle pits about 0.2 to
+   * 0.4 mm apart, the epidermis' crossing furrows about 0.14 mm apart and the corneocytes' grain under 0.06 mm, in
+   * millimetres of the world (`unitsPerMeter`), projected on the surface's nearest axis plane. Pores and furrows also
+   * darken a little and roughen, and they break the oil film into beads (`sebum`). 1 is a young adult's face; 0 leaves the
+   * material's own normal map alone. Default 0. Scales from measured facial microgeometry (Graham et al., "Measurement-
+   * Based Synthesis of Facial Microgeometry", Eurographics 2013) and the microrelief review "Skin microrelief:
+   * definitions and measurements" (PMC4337418), as in `./skin-detail`.
+   */
+  micro?: number;
+  /** With `micro`, the weight of the sebum's narrow highlight on the plateaus between pores, 0 to 1. Default 0.36. */
+  sebum?: number;
 }
 /**
  * Measured roughness of facial skin by region, as a material `roughness` (the GGX alpha is its square): Ghosh, Hawkins,
@@ -272,6 +284,53 @@ fn margoSkinBend(n:vec3f,p:vec3f)->f32 {
   return sqrt(clamp(bend*${scale},0.0,1.0));
 }
 `;
+const microCode = (toMm: string, amplitude: string, sebum: string) => `var<private> margoSebumWeight:f32;
+var<private> margoSebumRough:f32;
+fn margoMicroHash(p:vec2f)->f32 {let q=fract(p*vec2f(0.1031,0.1030)); let r=q+dot(q,q.yx+33.33); return fract((r.x+r.y)*r.x);}
+fn margoMicroNoise(p:vec2f)->f32 {
+  let i=floor(p); let f=fract(p); let u=f*f*(3.0-2.0*f);
+  return mix(mix(margoMicroHash(i),margoMicroHash(i+vec2f(1.0,0.0)),u.x),mix(margoMicroHash(i+vec2f(0.0,1.0)),margoMicroHash(i+vec2f(1.0,1.0)),u.x),u.y);
+}
+fn margoDermal(mm:vec2f)->vec3f {
+  let a=margoMicroNoise(mm*2.55+vec2f(4.1,-2.7)); let b=margoMicroNoise(mm*4.3+vec2f(-6.3,5.2));
+  let pore=pow(clamp(1.0-a*1.46,0.0,1.0),3.0)*0.72+pow(clamp(1.0-b*1.42,0.0,1.0),2.8)*0.42;
+  let ra=vec2f(mm.x*0.84+mm.y*0.54,-mm.x*0.54+mm.y*0.84)*6.8; let rb=vec2f(mm.x*0.42-mm.y*0.91,mm.x*0.91+mm.y*0.42)*7.6;
+  let fa=abs(margoMicroNoise(vec2f(ra.x,ra.y*0.48))-0.5)*2.0; let fb=abs(margoMicroNoise(vec2f(rb.x,rb.y*0.48))-0.5)*2.0;
+  let furrow=clamp(1.0-min(fa,fb)*3.4,0.0,1.0);
+  let grain=(margoMicroNoise(mm*18.5+vec2f(11.3,7.9))-0.5)*0.34+(margoMicroNoise(mm*31.0-vec2f(5.4,13.1))-0.5)*0.16;
+  return vec3f(-pore*0.58-furrow*0.24+grain*0.22,pore,furrow);
+}
+fn margoSkinMicro(i:Out,under:Surface)->Surface {
+  var s=under;
+  let w=i.position*${toMm}; let g=abs(margoSkinMesh);
+  var ea=vec3f(1.0,0.0,0.0); var eb=vec3f(0.0,1.0,0.0); var mm=w.xy;
+  if (g.x>=g.y && g.x>=g.z) {ea=vec3f(0.0,0.0,1.0); eb=vec3f(0.0,1.0,0.0); mm=w.zy;}
+  else if (g.y>=g.z) {ea=vec3f(1.0,0.0,0.0); eb=vec3f(0.0,0.0,1.0); mm=w.xz;}
+  let e=0.032; let c=margoDermal(mm);
+  let da=(margoDermal(mm+vec2f(e,0.0)).x-c.x)/e; let db=(margoDermal(mm+vec2f(0.0,e)).x-c.x)/e;
+  let ta=normalize(ea-s.n*dot(s.n,ea)); let tb=normalize(eb-s.n*dot(s.n,eb));
+  s.n=normalize(s.n-(ta*da+tb*db)*${amplitude});
+  let crevice=clamp(c.y*0.65+c.z*0.35,0.0,1.0);
+  s.base=vec4f(s.base.rgb*(1.0-crevice*0.085),s.base.a);
+  s.roughness=clamp(s.roughness+0.06+crevice*0.16-(1.0-crevice)*0.04,0.1,0.92);
+  let oilPatch=margoMicroNoise(mm*0.38+vec2f(2.3,8.7))*0.65+margoMicroNoise(mm*1.15-vec2f(5.1,3.4))*0.35;
+  margoSebumWeight=(0.45+0.55*oilPatch)*clamp(1.0-c.y*1.55-c.z*0.72,0.0,1.0)*${sebum};
+  margoSebumRough=0.22-oilPatch*0.065;
+  margoSkinRoughness=s.roughness;
+  return s;
+}
+fn margoSkinSebum(n:vec3f,v:vec3f,l:vec3f)->vec3f {
+  let nl=clamp(dot(n,l),0.0,1.0);
+  if (nl<=0.0 || margoSebumWeight<=0.001) {return vec3f(0.0);}
+  let h=normalize(v+l); let nv=max(dot(n,v),0.001); let nh=clamp(dot(n,h),0.0,1.0); let vh=clamp(dot(v,h),0.0,1.0);
+  let a=margoSebumRough*margoSebumRough; let a2=max(a*a,1e-5); let nxh=cross(n,h); let k=dot(nxh,nxh)+a2*nh*nh;
+  let d=a2/max(3.14159265*k*k,1e-6); let g=0.5/max(nl*sqrt(nv*nv*(1.0-a2)+a2)+nv*sqrt(nl*nl*(1.0-a2)+a2),1e-5);
+  return vec3f(d*g*(0.036+0.964*pow(1.0-vh,5.0))*nl*margoSebumWeight);
+}
+`;
+// The sebum lobe: the oil on the plateaus between pores is a second, narrower highlight (lipid index about 1.47, so
+// F0 0.036), broken into beads where pores and furrows cut it (Donner and Jensen 2005 and Jimenez et al. 2010 both
+// light skin with two specular lobes).
 // Light through thin skin (Jimenez, Whelan, Sundstedt and Gutierrez 2010): the back's irradiance is the front albedo
 // times max(0.3 - n.l, 0) on the mesh normal (Eq. 10: the reversed normal stands for the back's, widened by 0.3 so the
 // lit band does not end at the terminator), leaving through the depth by skinTransmittance, as a Lambert exitance. It
@@ -307,7 +366,9 @@ const wrapCall = 'direct_light(s,v,l)+margoSubsurfaceWrap(s,l)',
  * `normalMap` and `roughness`. Metalness is ignored. Lengths are real ones: pass `unitsPerMeter` for a model not in metres.
  */
 export function skin(options: SkinOptions = {}): MaterialFeature {
-  const { unitsPerMeter = 1, thickness = 0.004, oil = 0, oilRoughness = 0.25 } = options;
+  const { unitsPerMeter = 1, thickness = 0.004, oil = 0, oilRoughness = 0.25, micro = 0, sebum = 0.36 } = options;
+  within(micro, -1e-9, 2, 'skin micro');
+  within(sebum, -1e-9, 1, 'skin sebum');
   if (typeof oil !== 'number' || !(oil >= 0 && oil <= 1)) throw new RangeError('skin oil must be from 0 to 1');
   within(oilRoughness, 0, 1, 'skin oilRoughness');
   within(unitsPerMeter, 0, Number.MAX_VALUE, 'skin unitsPerMeter');
@@ -342,13 +403,18 @@ export function skin(options: SkinOptions = {}): MaterialFeature {
       thickness,
       ...Object.fromEntries(given.map((k) => [k, options[k]])),
       ...(oil ? { oil, oilRoughness } : {}),
+      ...(micro ? { micro, sebum } : {}),
       ...(burley ? { radius: [...options.radius!], ...(options.albedo ? { albedo: [...options.albedo] } : {}) } : {}),
     }),
     shader(source, group) {
       const id = group + source;
       let out = cached.get(id);
       if (out !== undefined) return out;
-      out = code(group, scale, oil, oilRoughness * oilRoughness) + shaded(source, 'margoSkinLight', statements, 'skin');
+      out = micro
+        ? microCode(float(1000 / unitsPerMeter), float(0.064 * micro), float(sebum)) +
+          code(group, scale, oil, oilRoughness * oilRoughness).replace('return (1-fresnel)', 'return margoSkinSebum(n,v,l)+(1-fresnel)') +
+          shaded(source, 'margoSkinLight', `${statements} s=margoSkinMicro(i,s);`, 'skin')
+        : code(group, scale, oil, oilRoughness * oilRoughness) + shaded(source, 'margoSkinLight', statements, 'skin');
       // With subsurface: the profile already carries light past the terminator, so its wrap goes, and light through
       // the part leaves by the skin profile in place of the generic translucency lobe.
       if (out.includes(sssCall))

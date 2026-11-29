@@ -1,0 +1,108 @@
+// eyeRegion: the skin sheet, caruncle, conjunctiva, meniscus, lashes and brow hairs about one eye; its blink, mirror and
+// scale; the lid fits for eye(); and eyeRegionSkinMaps' relief, which must keep its slope at any resolution.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { eyeRegion, eyeRegionSkinMaps, eyeballGeometry } from '../dist/eye-region.js';
+
+const finite = (a) => a.every(Number.isFinite);
+const meanZ = (n) => {
+  let s = 0;
+  for (let i = 2; i < n.length; i += 3) s += n[i];
+  return s / (n.length / 3);
+};
+
+test('every part is finite, faces out of the face, and the lashes and brows have their counts', () => {
+  const r = eyeRegion();
+  for (const g of [r.skin, r.caruncle, r.conjunctiva, r.meniscus, r.lashes, r.brows]) {
+    assert.ok(finite(g.positions) && finite(g.normals), 'finite');
+    assert.equal(g.positions.length, g.normals.length);
+    assert.equal(g.uvs.length / 2, g.positions.length / 3);
+    assert.ok(Math.max(...g.indices) < g.positions.length / 3);
+  }
+  assert.ok(meanZ(r.skin.normals) > 0.5, 'the skin faces forward');
+  // Lashes and brow hairs are 3-sided tubes of 8 and 5 rings.
+  assert.equal(r.lashes.positions.length / 3, (142 + 64) * 8 * 3);
+  assert.equal(r.brows.positions.length / 3, 960 * 5 * 3);
+  const none = eyeRegion({ lashes: 0, lowerLashes: 0, brows: 0 });
+  assert.equal(none.lashes.positions.length, 0);
+  assert.equal(none.brows.positions.length, 0);
+});
+
+test('a blink closes the lids, the gaze lifts them, and the lid heights follow for eye()', () => {
+  const r = eyeRegion(),
+    open = r.lidHeight - r.lowerLidHeight;
+  // An open fissure about 9 to 10 mm high on a 12 mm ball.
+  assert.ok(open > 0.7 && open < 0.95, `open ${open * 12} mm`);
+  assert.ok(Math.abs(r.lidHeight - r.lid.height) < 0.03, 'the fit passes through the open margin');
+  r.pose({ blink: 1 });
+  assert.ok(r.lidHeight - r.lowerLidHeight < 0.02, `closed gap ${(r.lidHeight - r.lowerLidHeight) * 12} mm`);
+  r.pose({ gaze: 0.3 });
+  assert.ok(r.lidHeight > r.lid.height + 0.05, 'looking up lifts the upper lid');
+  assert.throws(() => r.pose({ blink: 1.2 }), RangeError);
+  assert.throws(() => r.pose({ lag: 0.5 }), RangeError);
+});
+
+test('the right eye mirrors the left and still faces out; radius scales everything', () => {
+  const left = eyeRegion(),
+    right = eyeRegion({ side: 'right' }),
+    big = eyeRegion({ radius: 0.024 });
+  for (let i = 0; i < left.skin.positions.length; i += 3) {
+    assert.ok(Math.abs(right.skin.positions[i] + left.skin.positions[i]) < 1e-7);
+    assert.ok(Math.abs(big.skin.positions[i + 1] - 2 * left.skin.positions[i + 1]) < 1e-7);
+  }
+  assert.ok(meanZ(right.skin.normals) > 0.5, 'mirrored triangles still face forward');
+  assert.ok(Math.abs(right.lid.tilt + left.lid.tilt) < 1e-6, 'the fit mirrors too');
+  assert.ok(Math.abs(right.lid.height - left.lid.height) < 1e-6);
+});
+
+test('brow hairs ride the skin: a pose moves each hair root as the skin under it moves', () => {
+  const r = eyeRegion({ lashes: 0, lowerLashes: 0 }),
+    hairs = Float32Array.from(r.brows.positions),
+    skin = Float32Array.from(r.skin.positions);
+  r.pose({ blink: 1, gaze: 0.2 });
+  let worst = 0,
+    most = 0;
+  // Every hair's first ring (3 vertices of 15), checked against the nearest skin vertex before the pose.
+  for (let h = 0; h < hairs.length / 45; h += 7) {
+    const o = h * 45;
+    let best = Infinity,
+      at = 0;
+    for (let s = 0; s < skin.length; s += 3) {
+      const d = (skin[s] - hairs[o]) ** 2 + (skin[s + 1] - hairs[o + 1]) ** 2 + (skin[s + 2] - hairs[o + 2]) ** 2;
+      if (d < best) (best = d), (at = s);
+    }
+    for (let c = 0; c < 3; c++) {
+      const hairMove = r.brows.positions[o + c] - hairs[o + c],
+        skinMove = r.skin.positions[at + c] - skin[at + c];
+      worst = Math.max(worst, Math.abs(hairMove - skinMove));
+      most = Math.max(most, Math.abs(skinMove));
+    }
+    assert.ok(hairs[o + 1] > 0.003, 'brow hairs sit above the eye');
+  }
+  assert.ok(most > 1e-4, 'the brow skin moves in this pose');
+  assert.ok(worst < Math.max(2e-4, most * 0.35), `hair roots left the skin by ${worst * 1000} mm of ${most * 1000} mm`);
+});
+
+test('eyeRegionSkinMaps keeps its relief at any resolution and puts the wet margin smoother than the skin', () => {
+  const slope = (n, maps) => {
+    const d = maps.normalMap.source.data;
+    let s = 0;
+    for (let y = Math.floor(n * 0.5); y < Math.floor(n * 0.8); y++) for (let x = 0; x < n; x++) s += Math.abs(d[(y * n + x) * 4] - 127.5);
+    return s / (n * Math.floor(n * 0.3));
+  };
+  const a = eyeRegionSkinMaps({ resolution: 256 }),
+    b = eyeRegionSkinMaps({ resolution: 512 }),
+    ratio = slope(512, b) / slope(256, a);
+  assert.ok(ratio > 0.75 && ratio < 1.6, `slope ratio ${ratio}`);
+  const rough = a.roughnessMap.source.data,
+    at = (v) => rough[(Math.floor(v * 256) * 256 + 64) * 4];
+  assert.ok(at(0.135) < at(0.6), 'the wet margin is smoother than the face');
+  assert.throws(() => eyeRegionSkinMaps({ resolution: 300 }), RangeError);
+});
+
+test('eyeballGeometry puts the cornea pole at v 0 on +z', () => {
+  const g = eyeballGeometry(0.012, 16, 8);
+  assert.ok(Math.abs(g.positions[2] - 0.012) < 1e-9);
+  assert.equal(g.uvs[1], 0);
+  assert.throws(() => eyeballGeometry(0.012, 4, 8), RangeError);
+});

@@ -2071,6 +2071,10 @@
       "types": "./dist/humans/blink.d.ts",
       "import": "./dist/humans/blink.js"
     },
+    "./humans/eye-region": {
+      "types": "./dist/humans/eye-region.d.ts",
+      "import": "./dist/humans/eye-region.js"
+    },
     "./humans/crowd": {
       "types": "./dist/humans/crowd.d.ts",
       "import": "./dist/humans/crowd.js"
@@ -2795,6 +2799,14 @@
       "types": "./dist/materials/skin.d.ts",
       "import": "./dist/materials/skin.js"
     },
+    "./materials/skin-detail": {
+      "types": "./dist/materials/skin-detail.d.ts",
+      "import": "./dist/materials/skin-detail.js"
+    },
+    "./materials/iris": {
+      "types": "./dist/materials/iris.d.ts",
+      "import": "./dist/materials/iris.js"
+    },
     "./materials/stochastic": {
       "types": "./dist/materials/stochastic.d.ts",
       "import": "./dist/materials/stochastic.js"
@@ -3487,6 +3499,10 @@
       "types": "./dist/physics/ballistics.d.ts",
       "import": "./dist/physics/ballistics.js"
     },
+    "./physics/ballistics/kernel": {
+      "types": "./dist/physics/ballistics/kernel.d.ts",
+      "import": "./dist/physics/ballistics/kernel.js"
+    },
     "./physics/ship-waves": {
       "types": "./dist/physics/ship-waves.d.ts",
       "import": "./dist/physics/ship-waves.js"
@@ -3666,6 +3682,10 @@
     "./physics/breach": {
       "types": "./dist/physics/breach.d.ts",
       "import": "./dist/physics/breach.js"
+    },
+    "./physics/structure": {
+      "types": "./dist/physics/structure.d.ts",
+      "import": "./dist/physics/structure.js"
     },
     "./physics/drainage-fog": {
       "types": "./dist/physics/drainage-fog.d.ts",

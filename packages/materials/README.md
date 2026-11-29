@@ -1267,6 +1267,63 @@ import {skin, skinColor, skinRoughness} from 'margoengine/materials/skin';
 const forehead = new PbrMaterial({color: [...skinColor(), 1], roughness: skinRoughness.forehead, features: [skin({oil: 0.3})]});
 ```
 
+Micro-relief for close-ups: `micro` draws the skin's dermal relief in the shader, where no texture is fine enough at a
+few centimetres. Pores (two scales, 0.2 to 0.4 mm apart), the criss-cross furrows of the skin's surface and a soft grain
+bend the normal, darken and roughen the crevices, and a thin sebum film (`sebum`) adds a sharp second highlight on the
+plateaus only, broken into patches. The relief is laid out in millimetres of world position on the plane facing the
+surface, so it needs no UVs and keeps its size on any mesh. Sizes follow measured facial microgeometry (Graham et al.,
+Eurographics 2013, and the microrelief review PMC4337418, as `skinDetail` does); the sebum lobe is GGX with the F0 of a
+lipid film, 0.036 (refractive index about 1.47), the second specular lobe of Donner and Jensen 2005.
+
+| Option | Meaning |
+| --- | --- |
+| `micro` | Strength of the GPU micro-relief, 0 to 2 (default 0: off). 0.6 reads as healthy skin at a few centimetres |
+| `sebum` | With `micro`: weight of the sebum highlight on the plateaus, 0 to 1 (default 0.36) |
+
+```ts
+import {PbrMaterial} from 'margoengine/materials';
+import {skin, skinColor} from 'margoengine/materials/skin';
+const lid = new PbrMaterial({color: [...skinColor(), 1], roughness: 0.48, features: [skin({micro: 0.6, sebum: 0.3})]});
+console.log(lid.features.length); // 1
+```
+
+The relief is fixed to world position, so on a mesh that deforms (a blinking lid) it slides by the deformation, under a
+millimetre; a mesh that moves rigidly should bake its relief with `skinDetail` instead (see `docs/limits.md`).
+
+#### Iris, sclera and skin tiles (`@margoengine/materials/iris`, `/skin-detail`)
+
+Baked on the CPU, once, into textures for close-ups of a face.
+
+- `irisTexture({preset, melanin, lipochrome, ...})`: the iris as an image for `eye()` (spread the result into it): the
+  stroma's colour from its melanin and lipochrome (blue from little melanin, brown from much), Fuchs' crypts, the
+  collarette, contraction furrows and pigment spots. Presets: `blue`, `grey`, `green`, `hazel`, `amber`, `brown`,
+  `darkBrown`. `irisStromaColor(melanin, lipochrome)` gives the colour alone.
+- `scleraTexture({side, vessels, resolution})`: the white of the eye for an eyeball whose UVs run round the eye (u) and
+  from the cornea's pole back (v), as `@margoengine/humans/eye-region`'s `eyeballGeometry` makes them: a warm, uneven
+  white, a greyer ring at the limbus, pinker corners (the nasal one more) and conjunctival vessels that branch and fade
+  short of the cornea (daughter vessels about 0.7 of the parent's width, near Murray's law; bulbar redness grade 1 of
+  Efron et al. 2001). It returns `map` (sRGB) and `normalMap`, and its relief keeps its slope at any resolution.
+- `skinDetail({size, pores, lines, relief, ...})`: a tiling skin tile: furrows, pores, mesostructure cobbles, blood and
+  melanin mottle, as colour, normal and roughness maps whose colour averages to 1, to multiply over a skin colour.
+  `skinDetailHeights` gives the height field and colour alone.
+
+```ts
+import {irisTexture, scleraTexture} from 'margoengine/materials/iris';
+import {skinDetailHeights} from 'margoengine/materials/skin-detail';
+const iris = irisTexture({preset: 'hazel', resolution: 256});
+const sclera = scleraTexture({side: 'left', resolution: 256});
+const tile = skinDetailHeights({size: 0.004, resolution: 128});
+console.log(iris.irisMapRadius, sclera.map.source.width, tile.resolution); // 0.5 256 128
+sclera.dispose();
+```
+
+| `scleraTexture` option | Meaning |
+| --- | --- |
+| `resolution` | Texels round the eye, half as many front to back, a power of two from 128 to 4096 (default 1024) |
+| `side` | `'left'` or `'right'`: the nasal corner, a little pinker, is toward -x for the left eye (default `'left'`) |
+| `vessels` | Conjunctival vessel trunks from the corners, an integer 0 to 80 (default 26) |
+| `seed` | Seed of the vessels, an integer (default 1) |
+
 Per-colour scatter radii: with `radius`, the profile is Burley's normalized diffusion,
 R(r) = (e^(-r/d) + e^(-r/3d)) / (8 pi d r) with d = l / s and s = 1.85 - A + 7 |A - 0.8|^3, the scale Christensen and
 Burley 2015 fitted to Monte Carlo for a surface albedo A and a volume mean free path l. It integrates to 1 over the plane;

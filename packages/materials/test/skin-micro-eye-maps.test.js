@@ -1,0 +1,138 @@
+// skin()'s GPU micro-relief and sebum lobe, and the eye and skin maps baked on the CPU: scleraTexture, irisTexture and
+// skinDetail. The shader checks read the generated WGSL; the bakes are checked by their numbers.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { skin } from '../dist/skin.js';
+import { irisTexture, irisStromaColor, scleraTexture } from '../dist/iris.js';
+import { skinDetailHeights } from '../dist/skin-detail.js';
+
+globalThis.GPUBufferUsage ??= { UNIFORM: 64, COPY_DST: 8 };
+const source =
+  'fn direct_light(s:Surface,v:vec3f,l:vec3f)->vec3f {return vec3f(0);}\nfn fs(){\n  if(!facing&&f.settings.z<0.5){discard;}\n}';
+
+// The WGSL specification's reserved words (WGSL, W3C Candidate Recommendation, section 15.4 "Reserved Words"): a
+// `let`, `var` or `fn` named one of these fails to compile ('patch' did, in the first micro-relief shader).
+const reserved = new Set(
+  `NULL Self abstract active alignas alignof as asm asm_fragment async attribute auto await become binding_array cast
+  catch class co_await co_return co_yield coherent column_major common compile compile_fragment concept const_cast
+  consteval constexpr constinit crate debugger decltype delete demote demote_to_helper do dynamic_cast enum explicit
+  export extends extern external fallthrough filter final finally friend from fxgroup get goto groupshared highp impl
+  implements import inline instanceof interface layout lowp macro macro_rules match mediump meta mod module move mut
+  mutable namespace new nil noexcept noinline nointerpolation noperspective null nullptr of operator package
+  packoffset partition pass patch pixelfragment precise precision premerge priv protected pub public readonly ref
+  regardless register reinterpret_cast require resource restrict self set shared sizeof smooth snorm static
+  static_assert static_cast std subroutine super target template this thread_local throw trait try type typedef
+  typeid typename typeof union unless unorm unsafe unsized use using varying virtual volatile wgsl where with
+  writeonly yield`.split(/\s+/),
+);
+const declared = (wgsl) => [...wgsl.matchAll(/\b(?:let|var|fn)\s+([A-Za-z_][A-Za-z0-9_]*)/g)].map((m) => m[1]);
+
+test('skin micro is off by default and, on, adds the dermal relief after the skin statements and the sebum lobe', () => {
+  const plain = skin().shader(source, 2),
+    micro = skin({ micro: 0.6, sebum: 0.3 }).shader(source, 2);
+  assert.ok(!plain.includes('margoSkinMicro'), 'plain skin draws no micro-relief');
+  assert.ok(micro.includes('fn margoSkinMicro(i:Out,under:Surface)->Surface'));
+  assert.ok(micro.includes('s=margoSkinMicro(i,s);'), 'the relief runs on the surface');
+  assert.ok(micro.includes('return margoSkinSebum(n,v,l)+(1-fresnel)'), 'the sebum lobe joins the light');
+  // 0.064 a unit of strength, in millimetres of slope; metres to millimetres at unitsPerMeter 1.
+  assert.match(micro, /\(ta\*da\+tb\*db\)\*3\.84\d*e-2/);
+  assert.match(micro, /let w=i\.position\*1e\+?3;/);
+  assert.deepEqual(skin({ micro: 0.6, sebum: 0.3 }).serialization(), { unitsPerMeter: 1, thickness: 0.004, micro: 0.6, sebum: 0.3 });
+  assert.throws(() => skin({ micro: 2.5 }), RangeError);
+  assert.throws(() => skin({ micro: -0.1 }), RangeError);
+  assert.throws(() => skin({ sebum: 1.5 }), RangeError);
+});
+
+test('no name the skin shaders declare is a WGSL reserved word', () => {
+  for (const options of [{}, { oil: 0.3 }, { micro: 1 }, { micro: 1, oil: 0.2 }]) {
+    const bad = declared(skin(options).shader(source, 2)).filter((name) => reserved.has(name));
+    assert.deepEqual(bad, [], `skin(${JSON.stringify(options)}) declares ${bad.join(', ')}`);
+  }
+});
+
+const pixels = (t) => (t.map ?? t).source.data;
+const meanRed = (t, w, h, from, to, rows) => {
+  const d = pixels(t);
+  let sum = 0,
+    n = 0;
+  for (let y = rows[0]; y < rows[1]; y++)
+    for (let x = Math.floor(from * w); x < Math.floor(to * w); x++) {
+      const k = (y * w + x) * 4;
+      sum += d[k] - (d[k + 1] + d[k + 2]) / 2;
+      n++;
+    }
+  return sum / n;
+};
+
+test('scleraTexture is a warm white, pinker at the nasal corner, with vessels that redden it, and mirrors by side', () => {
+  const w = 256,
+    h = 128,
+    rows = [Math.floor(h * 0.3), Math.floor(h * 0.45)],
+    left = scleraTexture({ resolution: w, vessels: 0 }),
+    right = scleraTexture({ resolution: w, side: 'right', vessels: 0 }),
+    veined = scleraTexture({ resolution: w });
+  assert.equal(left.map.source.width, w);
+  assert.equal(left.map.source.height, h);
+  // u 0.5 is -x (the left eye's nasal corner), u 0 is +x.
+  const nasalLeft = meanRed(left, w, h, 0.47, 0.53, rows),
+    templeLeft = meanRed(left, w, h, 0, 0.03, rows),
+    nasalRight = meanRed(right, w, h, 0, 0.03, rows);
+  assert.ok(nasalLeft > templeLeft + 2, `nasal ${nasalLeft} over temporal ${templeLeft}`);
+  assert.ok(Math.abs(nasalRight - nasalLeft) < 2, 'the right eye mirrors the left');
+  // Near the cornea's pole the sclera is a warm white.
+  const d = pixels(left),
+    k = (Math.floor(h * 0.25) * w + Math.floor(w * 0.25)) * 4;
+  assert.ok(d[k] > 200 && d[k] >= d[k + 1] && d[k + 1] >= d[k + 2], `white ${d.slice(k, k + 3)}`);
+  assert.ok(meanRed(veined, w, h, 0.4, 0.6, rows) > nasalLeft + 0.5, 'vessels redden the corner');
+  for (const bad of [{ resolution: 100 }, { side: 'up' }, { vessels: 81 }, { seed: 0.5 }])
+    assert.throws(() => scleraTexture(bad), bad.side ? TypeError : bad.seed !== undefined ? TypeError : RangeError);
+  // The relief keeps its slope whatever the resolution (differences over two texels, scaled). The finest noise
+  // octave is only resolved from about 1024 round, so the check compares 1024 with 2048; unscaled, the ratio was 0.55.
+  const slope = (t, w2, h2) => {
+    const n = pixels(t.normalMap ?? t);
+    let s = 0;
+    for (let y = Math.floor(h2 * 0.3); y < Math.floor(h2 * 0.6); y++)
+      for (let x = 0; x < w2; x++) s += Math.abs(n[(y * w2 + x) * 4] - 127.5);
+    return s / (w2 * Math.floor(h2 * 0.3));
+  };
+  const coarse = slope(scleraTexture({ resolution: 1024, vessels: 0 }).normalMap, 1024, 512),
+    fine = slope(scleraTexture({ resolution: 2048, vessels: 0 }).normalMap, 2048, 1024);
+  assert.ok(fine / coarse > 0.85 && fine / coarse < 1.2, `slope ratio ${fine / coarse}`);
+});
+
+test('irisTexture: darker presets carry more melanin, the map is square, and options are checked', () => {
+  const blue = irisTexture({ preset: 'blue', resolution: 128 }),
+    brown = irisTexture({ preset: 'darkBrown', resolution: 128 });
+  const mean = (p) => p.reduce((a, b) => a + b, 0) / p.length;
+  assert.ok(mean(brown.pixels) < mean(blue.pixels), 'dark brown is darker than blue');
+  assert.equal(blue.irisMap.width, 128);
+  assert.equal(blue.irisMapRadius, 0.5);
+  const [r, , b] = irisStromaColor(0.02, 0),
+    [r2, , b2] = irisStromaColor(0.9, 0.3);
+  assert.ok(b > r, 'little melanin scatters blue');
+  assert.ok(r2 > b2, 'much melanin is brown');
+  assert.throws(() => irisTexture({ resolution: 100 }), RangeError);
+});
+
+test('skinDetail averages the skin colour to 1, tiles without a seam, and its relief band adds height', () => {
+  const options = { size: 0.004, resolution: 128, seed: 3 },
+    { heights, color, resolution: n } = skinDetailHeights(options);
+  for (let c = 0; c < 3; c++) {
+    let s = 0;
+    for (let k = 0; k < n * n; k++) s += color[k * 3 + c];
+    assert.ok(Math.abs(s / (n * n) - 1) < 1e-4, `channel ${c} mean ${s / (n * n)}`);
+  }
+  // The step across the tile's edge is no larger than the steps inside it.
+  let inside = 0,
+    edge = 0;
+  for (let row = 0; row < n; row++) {
+    inside = Math.max(inside, Math.abs(heights[row * n + 1] - heights[row * n]));
+    edge = Math.max(edge, Math.abs(heights[row * n] - heights[row * n + n - 1]));
+  }
+  assert.ok(edge <= inside * 1.5 + 1e-6, `edge ${edge} against ${inside}`);
+  const flat = skinDetailHeights({ ...options, relief: 0 }).heights;
+  let differ = 0;
+  for (let k = 0; k < n * n; k++) differ = Math.max(differ, Math.abs(flat[k] - heights[k]));
+  assert.ok(differ > 0.005, `relief changes heights by ${differ} mm`);
+  assert.throws(() => skinDetailHeights({ relief: -1 }), RangeError);
+});

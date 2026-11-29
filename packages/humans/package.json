@@ -45,6 +45,10 @@
       "types": "./dist/blink.d.ts",
       "import": "./dist/blink.js"
     },
+    "./eye-region": {
+      "types": "./dist/eye-region.d.ts",
+      "import": "./dist/eye-region.js"
+    },
     "./crowd": {
       "types": "./dist/crowd.d.ts",
       "import": "./dist/crowd.js"

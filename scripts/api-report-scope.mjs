@@ -298,3 +298,13 @@ export function apiReportScope(selected, manifests, augments = new Map()) {
   }
   return scope;
 }
+
+// A scoped update answers for its own package's reports only: another package's new entry with no report yet is that
+// package's update to write, and once failed every scoped update while two packages each gained an entry, as neither
+// could go first (KB-TOOL-APISCOPE2). Problems name `api/<dir>.<entry>.api.md`, `api/<dir>.api.md` or `packages/<dir>`.
+export function scopeCoverageProblems(problems, dir) {
+  return problems.filter((problem) => {
+    const subject = problem.slice(0, problem.indexOf(':'));
+    return subject === `packages/${dir}` || subject === `api/${dir}.api.md` || subject.startsWith(`api/${dir}.`);
+  });
+}

@@ -36,6 +36,7 @@ import {
   packageMatchesApiReportScope,
   parseApiReportArguments,
   refreshSurfaceGzip,
+  scopeCoverageProblems,
 } from './api-report-scope.mjs';
 import { createGlobalReports } from './api-report-globals.mjs';
 import { rebuildStalePackages } from './support/fresh-dist.mjs';
@@ -433,7 +434,8 @@ const stored = new Map(
     .map((file) => [file, readFileSync(join(apiDir, file), 'utf8').replaceAll('\r\n', '\n')]),
 );
 const coverageReports = update ? (scopedPackage ? new Map([...stored, ...expected]) : expected) : stored;
-const lockProblems = checkCoverage(root, lock, coverageReports);
+const coverage = checkCoverage(root, lock, coverageReports);
+const lockProblems = update && scopedPackage ? scopeCoverageProblems(coverage, scopedPackage.dir) : coverage;
 // Watch mode must not hide a newly unresolved export in the generated build.
 for (const [file, text] of expected)
   if (!/```ts\n/.test(text) || /\/\/ unresolved\b/.test(text))

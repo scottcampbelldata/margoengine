@@ -112,6 +112,14 @@
       "types": "./dist/skin.d.ts",
       "import": "./dist/skin.js"
     },
+    "./skin-detail": {
+      "types": "./dist/skin-detail.d.ts",
+      "import": "./dist/skin-detail.js"
+    },
+    "./iris": {
+      "types": "./dist/iris.d.ts",
+      "import": "./dist/iris.js"
+    },
     "./stochastic": {
       "types": "./dist/stochastic.d.ts",
       "import": "./dist/stochastic.js"

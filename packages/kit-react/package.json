@@ -1431,6 +1431,14 @@
       "types": "./dist/materials/skin.d.ts",
       "import": "./dist/materials/skin.js"
     },
+    "./materials/skin-detail": {
+      "types": "./dist/materials/skin-detail.d.ts",
+      "import": "./dist/materials/skin-detail.js"
+    },
+    "./materials/iris": {
+      "types": "./dist/materials/iris.d.ts",
+      "import": "./dist/materials/iris.js"
+    },
     "./materials/stochastic": {
       "types": "./dist/materials/stochastic.d.ts",
       "import": "./dist/materials/stochastic.js"
