@@ -4402,6 +4402,9 @@ checks the retained stations of a sheer hull and exact agreement of the native a
 - **Next:** the check now names the layer on the next failure: it reads the canvas in each render's task and the
   device's loss, and the shared harness (`packages/post/test/post-browser.mjs`) prints page errors and warnings as they
   arrive.
+- **Checked 2026-11-29 (lane A):** 3 more runs on the layer, 0 wrong. Ruled out: a disposed engine's late `destroy()` putting
+  its last frame back on the shared page canvas (`keepFrame`): the canvas context moves to the new device at that
+  device's first present (`shownBy`), so the old device no longer lists it. Waits for the next failure's own record.
 
 ### Fixed 2026-11-27: volume files drew Beer-Lambert in display space, up to 22 levels off (KB-VOL-TINT-DISPLAY1, gltf)
 
