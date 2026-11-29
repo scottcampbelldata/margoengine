@@ -140,8 +140,10 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   Minnesota), Ward's Collection hand specimens with no ancillary record, through `albedo()`: linear (0.370, 0.356,
   0.325), (0.278, 0.270, 0.250), (0.275, 0.259, 0.230), (0.197, 0.187, 0.175); red over blue 1.11 to 1.20, against the
   Arizona Granite_H2/H3/H5 mean's 1.45. No measured weathered or lichen-grown granite surface is grey; the rock target
-  stays 0.75 of the ECOSTRESS H2/H3/H5 mean until a measured weathered spectrum or Scott's choice of a fresh grey
-  sample.
+  stays 0.75 of the ECOSTRESS H2/H3/H5 mean until a measured weathered spectrum exists.
+- **Ruling (lane manager, 2026-11-29):** the target stays until a measured weathered spectrum exists; a fresh hand
+  specimen is not the surface the film shows, so none of the fresh samples replaces it. Under the corrected sun the
+  hero boulders read red over blue 1.30 (opening still). Open until such a spectrum is found.
 
 ### Open 2026-11-29: two physics measurement scripts start a bare python, so the find-python check is red on main (KB-PHYS-BAREPYTHON1, HYDRO-01, SEA-04, physics scripts)
 
