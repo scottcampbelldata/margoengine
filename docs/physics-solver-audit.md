@@ -4146,6 +4146,32 @@ What holds:
 5. **Confirm the "best published" model for M23/5.** The test takes Hogg et al.'s box model (3.03 m) as the best published prediction. Shallow-water models of particle-driven currents (Bonnecaze, Huppert and Lister 1993, and the numerical solutions in Hogg et al. 1999) also predict such run-outs. Compare against the closest published prediction of this run, or state from the source that none exists.
 6. **The volume growth's record and test.** `docs/limits.md` and the queue row call it an "accepted difference". Under the pass rule it is "at the state of the art", so record Johnson and Hogg's model and its published value, and add a test that holds the solver's growth to theirs on the same release.
 
+## Pass 22, 2026-11-29 (`main` at 51bbe7d5d)
+
+### FIRE-04 explosive blast loading, third check (`@margoengine/physics/explosive`, commits 7c379e04a, f9e3d7aac and 51bbe7d5d), owner Claude: REOPENED on three items
+
+Only pass 19's seven items and what their fixes changed were checked. The list is complete.
+
+**Checked.** Every `tests/explosive*.test.js` and `tests/coupling/explosive*.test.js` file, and `tests/coupling/breach-blast.test.js`: 105 tests, 105 pass (on the physics package built from 51bbe7d5d).
+
+**Pass 19 items.**
+- **3, shielded impulse: closed by the lane manager's ruling** under Scott's stop-when-no-benefit rule. That covers the lab sets' B2 peaks against their CFD's 10%, and the field impulses 13 to 23% low against their CFD's 14%. The reference is a full CFD solve, the field and lab sets disagree by 27 to 29% themselves, and the film shows no difference. Both misses are recorded in `docs/limits.md`, set by set.
+- **5, rigid bodies: done.** A body that is not a structure's loads on its colliders' faces at its pose: a box's six, a sphere as an icosahedron, a hull's polygons, a mesh's triangles. They go through the structures' face procedure. Bodies shield by their boxes and reflect off upright faces of a square metre or more. A plate turned 30 degrees is pushed sideways as well.
+- **6, ground wave: done.** The ground's reflection of an air burst reaches every face with both phases.
+- **7, drag blend: done.** It now follows the shape of Glasstone and Dolan's (1977, Figure 4.64) drag against angle, in place of the solver's own cos² blend.
+- **1, free air: partly done.** An air burst now takes Kingery and Bulmash's free-air curves (the JRC's Figure 13), not the surface curves at 1/1.8 of its energy. The chart's reflected curve, used nowhere else, checks the real-air reflection within 2%.
+- **2, strong shocks: partly done.** Above 1 MPa the oblique reflection follows UFC's strong-shock chart (Figure 6a). Seven curves are read into the table, and the five held out sit within 7% to 60 degrees.
+- **4, channelling: partly done.**
+  - The echo's delay is now predicted with nothing fitted: 0.51 ms against the measured 0.43 to 0.57.
+  - The echo's Mach share is calibrated on two sets and predicts the third. The field set and the 100% lab set fall within their measured ranges.
+
+**Fails point** 2.
+
+**To do before it can be VERIFIED:**
+1. **A held-out free-air record.** The free-air curves are checked only against the same chart they are read from. Check peak overpressure and impulse against at least one measured free-air (spherical) record not behind Kingery and Bulmash's fits. Measured near-field free-air arena tests from the protective-structures literature are a candidate. Bound the check by that record's stated scatter.
+2. **The strong-shock bound past 60 degrees is set by hand.** The held-out curves are held to 7% up to 60 degrees and to 20% past it, "where the curves bunch toward 1". Derive the bound past 60 degrees from the chart's reading error, 0.1 in the coefficient, as the region below 60 degrees uses. Or read the curves there finely enough to meet it.
+3. **The echo misses one held-out set, special-cased in the test.** Predicted from the other two, the 75% lab set's second peak comes out 23% over its mean, 17% above its measured range. `explosive-shield.test.js` holds that one set to a hand-set 25% (`if (held === 'lab75') ... < 0.25`), where the other two must fall inside their ranges. No published model reports that peak, so the bar is the measurement. Bring the held-out prediction inside the 75% set's range, or show from the source that its narrow range is inconsistent with the other two sets.
+
 ## Catalog gaps found
 
 - **Soft bodies cut or torn into separate bodies.** SOFT-06 (landed in `a82ff99eb`) does not cover this. What exists:
