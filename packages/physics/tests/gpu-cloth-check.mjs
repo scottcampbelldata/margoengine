@@ -28,6 +28,11 @@ try {
   // Determinism: no atomics, every thread writes its own particle or its edge's two, so a run repeats to the bit.
   assert.equal(r.hashes[1], r.hashes[0], 'the same 60 steps from the start give the same state');
   assert.equal(r.hashes[2], r.hashes[0], 'a snapshot restored at step 30 repeats the rest');
+  assert.equal(
+    r.seek[1],
+    r.seek[0],
+    'a seek (advanceTime with no draw, then a frame) steps the cloth as live frames do',
+  );
   assert.ok(r.finite, 'every particle finite after 60 steps');
   // One step against the CPU twin. On the WebGL2 layer the twin is the cloth, so they are equal. On WebGPU both run the
   // same passes in the same order; float32 against the twin's float64 arithmetic stored in float32 moves a particle by

@@ -2105,7 +2105,7 @@ both registry mirrors and the snapshot fingerprint.
   tables (`docs/clean-room.md` PK63 and PK65, and rows of `docs/limits.md` split from their table by a paragraph).
 - **Regression:** that test.
 
-### Open 2026-11-28: a film seek cannot move GPU cloth, so it restarts at every cut (KB-FILM-CLOTH1, physics gpu-cloth)
+### Fixed 2026-11-29: a film seek could not move GPU cloth, so it restarted at every cut (KB-FILM-CLOTH1, physics gpu-cloth)
 
 - **Repro:** a cloth from `@margoengine/physics/gpu-cloth` in a film rendered scene by scene: `seek` from
   `@margoengine/cutscene/seek` replays every clock's `advanceTime` to the scene's film time, but the cloth has none, so
@@ -2114,9 +2114,13 @@ both registry mirrors and the snapshot fingerprint.
 - **Cause:** `GPUCloth.onPreUpdate(delta)` adds the frame delta to `pending` and plans the frame's substeps from the
   physics world's pin and collider poses after its step; with no `advanceTime` the seek leaves it alone, and the world
   it reads is not replayed either.
-- **Fix wanted (owner of SOFT-01, docs/physics-work-queue.md):** `advanceTime(delta)` owing the frame's steps as
-  `GPUFlock` does (KB-FILM-FLOCK1), fed the replayed world poses, with a seek check on WebGPU and the WebGL2 layer.
-  Until then `scripts/film-time-reviewed.json` names this entry for the hit.
+- **Fix:** `GPUCloth.advanceTime(delta)` is the frame update (`onPreUpdate` calls it) and `time` its clock (0 fresh):
+  the CPU routes step at once, and on WebGPU each planned frame is owed and the next simulate pass runs them in order,
+  each but the last in a submit of its own (a frame writes the slots, pins, colliders and ties its passes read); `step`
+  runs owed frames first and `restore` drops them, as the CPU routes' steps are overwritten. Pins and colliders read
+  the bodies as the replayed world has them at each call. Regression: `packages/physics/tests/gpu-cloth-seek.test.js`
+  (90 advanceTime frames step it as 90 live frames and 90 steps do) and `tests/gpu-cloth-check.mjs` (`seek`, WebGPU and
+  the WebGL2 layer, first run in the final pass); the `scripts/film-time-reviewed.json` entry is gone.
 
 ### Fixed 2026-11-28: ten-thousand-trees hung on the WebGL2 layer; warmUp could not warm terrain, Water or Bloom (KB-WATER-WARMUP1, quality, water, post)
 

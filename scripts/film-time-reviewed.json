@@ -172,9 +172,6 @@
   "packages/physics/src/dynamic-character.ts": {
     "delta": "controller state stepped by the app's world step (the airborne countdown runs on the step's dt); no plugin frame update and nothing drawn from a frame delta"
   },
-  "packages/physics/src/gpu-cloth.ts": {
-    "delta": "open defect KB-FILM-CLOTH1 (docs/known-bugs.md): GPU cloth has no advanceTime yet, so a seek restarts it; owner SOFT-01"
-  },
   "packages/physics/src/kernel-thread.ts": {
     "wall": "profiling: the kernel thread's clock import fills KernelWorld.timing, which no step reads back; it changes no step, snapshot or hash"
   },

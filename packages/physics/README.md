@@ -1625,6 +1625,7 @@ console.log(flag.cues.length); // 3
 ```
 
 - **Pins.** `pin(i, point?)` holds a particle at a point (setting it again moves it over the next step), `attach(i, body, point?, {twoWay})` ties it to a rigid body, `unpin(i)` lets go; the description's `setPinnedParticles` are pins at their rest points. A tie to a dynamic body is two way by default: the body is solved inside the cloth's substeps with its own mass and inertia, so a flag's weight pulls and turns its pole and a swung box swings the strip it hangs from, momentum passing whole between them (at most 32 bodies a cloth; on WebGPU the rigid world gets the cloth's pull from a read back a frame or two late, while the cloth's own solve holds the body where the cloth puts it). A kinematic or fixed body, or `{twoWay: false}`, carries the particle without feeling it.
+- **Film seeks.** `advanceTime(delta)` is the cloth's frame update and `time` its clock (0 fresh), so `seek` of `@margoengine/cutscene/seek` brings it to a scene's film time as a continuous run has it.
 
 ```js
 import { Physics } from '@margoengine/physics';

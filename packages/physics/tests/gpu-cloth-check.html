@@ -93,6 +93,16 @@ window.check = async () => {
   const runC = await cloth.hash();
   const finite = (await cloth.readPositions()).every(Number.isFinite);
 
+  // A film seek (KB-FILM-CLOTH1): 20 frame updates with no draw, as @margoengine/cutscene/seek replays a clock's
+  // advanceTime, then a frame, step the cloth as 21 live frames do.
+  cloth.restore(start);
+  for (let k = 0; k < 21; k++) engine.render({ delta: 1 / 60 });
+  const live = await cloth.hash();
+  cloth.restore(start);
+  for (let k = 0; k < 20; k++) cloth.advanceTime(1 / 60);
+  engine.render({ delta: 1 / 60 });
+  const seek = [live, await cloth.hash()];
+
   const shot = new OffscreenCanvas(W, H);
   const ctx = shot.getContext('2d', { willReadFrequently: true });
   const compat = cloth.stats.backend === 'webgl2-compat';
@@ -139,6 +149,7 @@ window.check = async () => {
     errors,
     stats,
     hashes: [runA, runB, runC],
+    seek,
     startHash: clothStateHash(start.state),
     worst,
     off,

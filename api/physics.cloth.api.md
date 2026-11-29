@@ -259,7 +259,9 @@ export class GPUCloth implements EnginePlugin {
     get vertexBuffer(): GPUBuffer | undefined;
     setup(engine: Engine): void;
     registerPasses(graph: FrameGraph): void;
+    get time(): number;
     onPreUpdate(delta: number): void;
+    advanceTime(delta: number): void;
     onDeviceRestored(engine: Engine): void;
     dispose(): void;
     [Symbol.dispose]: () => void;

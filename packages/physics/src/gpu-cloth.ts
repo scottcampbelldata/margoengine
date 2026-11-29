@@ -246,7 +246,7 @@ export class GPUCloth implements EnginePlugin {
   /** Each particle's nearest pin along the cloth and the rest distance to it, rebuilt when the pins change. */
   private tethers: Uint32Array | null = null;
   private tethersUploaded = false;
-  private time = 0;
+  private simTime = 0;
   private pending = 0;
   private cueList: GPUClothCue[] = [];
   private readonly pullFrom = new Map<GPUClothCue, number[]>();
@@ -256,7 +256,8 @@ export class GPUCloth implements EnginePlugin {
   private targetOmega = 0;
   private targetDirty = false;
   private readonly targetsDone = new Set<GPUClothCue>();
-  private frame: { frame: ClothFrame; steps: number } | null = null;
+  /** The frames `advanceTime` planned and the GPU has not run yet, in order (the WebGPU route). */
+  private frames: { frame: ClothFrame; steps: number }[] = [];
   private engine?: Engine;
   private runtime?: Runtime;
   private compat = false;
@@ -494,9 +495,9 @@ export class GPUCloth implements EnginePlugin {
 
   /** Packs `steps` steps from the poses now and moves every pin's and collider's start to its pose now. */
   private plan(steps: number, params: ResolvedClothParams): ClothFrame {
-    this.advancePulls(this.time, this.time + steps * params.timestep);
+    this.advancePulls(this.simTime, this.simTime + steps * params.timestep);
     for (const cue of this.cueList)
-      if ('target' in cue && this.time >= cue.at - 1e-9 && !this.targetsDone.has(cue)) {
+      if ('target' in cue && this.simTime >= cue.at - 1e-9 && !this.targetsDone.has(cue)) {
         this.setTargetShape(cue.target.shape, { frequency: cue.target.frequency });
         this.targetsDone.add(cue);
       }
@@ -508,7 +509,7 @@ export class GPUCloth implements EnginePlugin {
       params,
       this.count,
       steps,
-      this.time,
+      this.simTime,
       pins,
       this.shapes,
       this.sdf(),
@@ -520,15 +521,15 @@ export class GPUCloth implements EnginePlugin {
     for (const pin of pins) pin.from = pinPoint(pin);
     for (const body of tied.bodies) if (body) this.tiedFrom.set(body, { c: body.worldCenterOfMass, q: body.rotation });
     for (const c of this.shapes) c.from = c.pose();
-    for (let k = 0; k < steps; k++) this.time += params.timestep;
+    for (let k = 0; k < steps; k++) this.simTime += params.timestep;
     return frame;
   }
 
   /** `steps`, or fewer so the frame ends where the next target cue lands: a target starts on its own step however the steps are batched. */
   private untilCue(steps: number, params: ResolvedClothParams): number {
     for (const cue of this.cueList)
-      if ('target' in cue && !this.targetsDone.has(cue) && cue.at > this.time + 1e-9)
-        steps = Math.min(steps, Math.max(1, Math.ceil((cue.at - this.time) / params.timestep - 1e-9)));
+      if ('target' in cue && !this.targetsDone.has(cue) && cue.at > this.simTime + 1e-9)
+        steps = Math.min(steps, Math.max(1, Math.ceil((cue.at - this.simTime) / params.timestep - 1e-9)));
     return steps;
   }
 
@@ -549,7 +550,7 @@ export class GPUCloth implements EnginePlugin {
       );
     this.checkPull(
       2 * Math.PI * frequency,
-      resolveClothParams(this.options, this.topology, this.world?.gravity, this.time, this.centre()),
+      resolveClothParams(this.options, this.topology, this.world?.gravity, this.simTime, this.centre()),
     );
     const N = this.count;
     if (!shape || typeof shape.length !== 'number' || shape.length !== 3 * N)
@@ -630,8 +631,8 @@ export class GPUCloth implements EnginePlugin {
     this.live('cue');
     const c = cue as Record<string, unknown> | null;
     const at = c?.at;
-    if (typeof at !== 'number' || !Number.isFinite(at) || at < this.time - 1e-9)
-      throw clothError(`A GPUCloth cue's at is a time in seconds, now (${this.time}) or later (got ${String(at)}).`);
+    if (typeof at !== 'number' || !Number.isFinite(at) || at < this.simTime - 1e-9)
+      throw clothError(`A GPUCloth cue's at is a time in seconds, now (${this.simTime}) or later (got ${String(at)}).`);
     if (c && 'tear' in c)
       throw clothError(
         'The GPU cloth does not tear: a torn cloth is the CPU cloth of SoftBodies, body.cue({at, tear}).',
@@ -872,20 +873,22 @@ export class GPUCloth implements EnginePlugin {
     if (!Number.isInteger(steps) || steps < 1 || steps > 1000)
       throw clothError(`GPUCloth.step takes a whole number of steps from 1 to 1000, not ${String(steps)}.`);
     for (let done = 0; done < steps; ) {
-      const params = resolveClothParams(this.options, this.topology, this.world?.gravity, this.time, this.centre());
+      const params = resolveClothParams(this.options, this.topology, this.world?.gravity, this.simTime, this.centre());
       const n = this.untilCue(
         Math.min(steps - done, Math.max(1, Math.floor(GPU_CLOTH_FRAME_SUBSTEPS / params.substeps))),
         params,
       );
-      const frame = this.plan(n, params);
       const rt = this.runtime;
       if (rt && !this.compat) {
-        const encoder = rt.device.createCommandEncoder();
-        this.encode(rt, encoder, frame);
+        // Frames owed by advanceTime run first, so the steps keep their order.
+        this.frames.push({ frame: this.plan(n, params), steps: n });
+        const own = this.runOwed(rt)!,
+          encoder = rt.device.createCommandEncoder();
+        this.encode(rt, encoder, own.frame);
         rt.device.queue.submit([encoder.finish()]);
         this.stats.steps += n;
         this.readTies(rt);
-      } else this.runCPU(frame, n);
+      } else this.runCPU(this.plan(n, params), n);
       done += n;
     }
   }
@@ -941,7 +944,7 @@ export class GPUCloth implements EnginePlugin {
   async snapshot(): Promise<GPUClothSnapshot> {
     this.live('snapshot');
     await this.readBack();
-    return { count: this.count, steps: this.stats.steps, time: this.time, state: this.mirror.slice() };
+    return { count: this.count, steps: this.stats.steps, time: this.simTime, state: this.mirror.slice() };
   }
 
   /** The state's hash after a read back: equal for two runs that did the same. */
@@ -984,7 +987,7 @@ export class GPUCloth implements EnginePlugin {
     this.tiedFrom.clear();
     for (const pin of this.pins.values()) if (pin.body) pin.from = pinPoint(pin);
     this.stats.steps = snapshot.steps;
-    this.time = snapshot.time;
+    this.simTime = snapshot.time;
     // The pulls and targets from the restored time on start again.
     for (const cue of this.cueList)
       if (cue.at >= snapshot.time - 1e-9) {
@@ -993,6 +996,8 @@ export class GPUCloth implements EnginePlugin {
         this.targetsDone.delete(cue);
       }
     this.pending = 0;
+    // Frames planned before the restore are dropped, as the CPU routes' steps are overwritten.
+    this.frames = [];
     // The draw vertices of the restored shape; the snapshot's own normals stay (a copy takes the recomputed ones).
     this.kernel.surface(this.mirror.subarray(0, 12 * N), this.mirror.slice(12 * N), this.vertices, false);
     this.revision++;
@@ -1008,7 +1013,7 @@ export class GPUCloth implements EnginePlugin {
     this.live('debugRender');
     if (this.runtime && !this.compat && !this.reading)
       this.reading = this.readBack().finally(() => (this.reading = null));
-    const params = resolveClothParams(this.options, this.topology, this.world?.gravity, this.time, this.centre());
+    const params = resolveClothParams(this.options, this.topology, this.world?.gravity, this.simTime, this.centre());
     const N = this.count;
     return clothDebugLines(
       this.mirror.subarray(0, N * 4),
@@ -1048,10 +1053,26 @@ export class GPUCloth implements EnginePlugin {
     graph.add({ name: this.name, order: -10, execute: (c) => c.backend === 'webgpu' && this.simulate(c) });
   }
 
-  /** @internal Each frame, after the physics step: reads the pins' and colliders' poses and plans the frame's steps. */
+  /** Seconds of cloth time stepped so far, in whole timesteps (a fresh cloth reads 0; `restore` sets it back). */
+  get time(): number {
+    return this.simTime;
+  }
+
+  /** @internal Each frame, after the physics step: {@link GPUCloth.advanceTime}. */
   onPreUpdate(delta: number): void {
+    this.advanceTime(delta);
+  }
+
+  /**
+   * The frame's update without a draw: takes the frame delta `delta` (seconds, at most 0.25 counted), reads the pins'
+   * and colliders' poses now and steps the cloth by the whole timesteps owed. The CPU routes step at once; on WebGPU the
+   * frame is planned now and the next simulate pass runs every frame planned since, in order, so a film seek
+   * (`@margoengine/cutscene/seek`, which replays each clock's `advanceTime` to a scene's film time) moves the cloth as a
+   * continuous run does. The engine calls it each frame after the rigid world's step.
+   */
+  advanceTime(delta: number): void {
     if (this.disposed) return;
-    const params = resolveClothParams(this.options, this.topology, this.world?.gravity, this.time, this.centre());
+    const params = resolveClothParams(this.options, this.topology, this.world?.gravity, this.simTime, this.centre());
     if (params.paused || !(delta > 0)) return;
     this.pending += Math.min(delta, FRAME_DELTA_CAP);
     const most = Math.max(1, Math.floor(GPU_CLOTH_FRAME_SUBSTEPS / params.substeps));
@@ -1067,18 +1088,38 @@ export class GPUCloth implements EnginePlugin {
     steps = now;
     const frame = this.plan(steps, params);
     if (this.compat || !this.runtime) this.runCPU(frame, steps);
-    else this.frame = { frame, steps };
+    else this.frames.push({ frame, steps });
+  }
+
+  /**
+   * Runs every owed frame but the last, each in a submit of its own (a frame writes the slots, pins, colliders and ties
+   * its passes read, and the queue's writes land before the next submit), and returns the last for the caller to encode.
+   */
+  private runOwed(rt: Runtime): { frame: ClothFrame; steps: number } | null {
+    const owed = this.frames;
+    this.frames = [];
+    const last = owed.pop() ?? null;
+    for (const planned of owed) {
+      const encoder = rt.device.createCommandEncoder();
+      this.encode(rt, encoder, planned.frame);
+      rt.device.queue.submit([encoder.finish()]);
+      this.stats.steps += planned.steps;
+    }
+    return last;
   }
 
   private simulate(c: Context): void {
     const rt = this.runtime;
     if (this.disposed || !rt || this.compat) return;
-    const planned = this.frame;
-    this.frame = null;
-    // Submitted before this frame's commands, so it reads the corrections as the last frame left them: never while the
+    // Submitted before the owed frames' commands, so it reads the corrections as the last frame left them: never while a
     // frame about to run takes a correction off (it would be read again).
-    if (!planned?.frame.ties.some((_, k) => k % GPU_CLOTH_TIE_IN_FLOATS === 3 && planned.frame.ties[k]! > 0))
+    if (
+      !this.frames.some(({ frame }) =>
+        frame.ties.some((_, k) => k % GPU_CLOTH_TIE_IN_FLOATS === 3 && frame.ties[k]! > 0),
+      )
+    )
       this.readTies(rt);
+    const planned = this.runOwed(rt);
     if (!planned && !this.needsUpload && this.dirtyMass.size === 0) return;
     this.encode(rt, c.encoder, planned?.frame);
     if (planned) this.stats.steps += planned.steps;
@@ -1414,7 +1455,7 @@ export class GPUCloth implements EnginePlugin {
   private release(): void {
     for (const b of this.runtime?.owned ?? []) b.destroy();
     this.runtime = undefined;
-    this.frame = null;
+    this.frames = [];
   }
 
   /** @internal Rebuilds the GPU buffers after a device restore; the cloth goes on from the last state read back. */
