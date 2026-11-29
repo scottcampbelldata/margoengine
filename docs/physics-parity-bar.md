@@ -317,6 +317,12 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
 - **Rope (Ammo `physics_ammo_rope`):** anchored at either end to a point or a rigid body; collides with rigid bodies;
   length, stiffness and segment count; drawn as a line or tube.
 - **Chains:** chains of rigid links through joints.
+- **Today (2026-11-29, Claude):** `Rod` (`@margoengine/physics/rod`) anchors either end to a point or a body, collides
+  through its capsule links, takes length, stiffness and segment count, and draws from `rod.points()`; chains of rigid
+  links are multibody joints. Quick start, the `physics_ammo_rope` migration note and the debug view
+  (`PhysicsDebugView`, a rod's links and joints) are in `packages/physics/README.md`; the example page is
+  `examples/test-pages/rods.html` (a rope with a crate, a strumming cable, a mooring line and a capstan, each button
+  checked, on WebGPU and the WebGL2 layer). Speed against the rival's demo waits for the quiet speed phase.
 
 ### P8. SOFT-04 and SOFT-06 Soft volumes (counted as one item)
 
