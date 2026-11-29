@@ -223,6 +223,7 @@
 <tr class="group"><th scope="rowgroup" colspan="6"><code>@margoengine/weather</code></th></tr>
 <tr><th scope="row"><code>mann-fft.wasm</code></th><td>Rust SIMD atmospheric turbulence FFT</td><td class="num">25,652</td><td class="num">10,306</td><td class="num">8,962</td><td>MannBox.create(), only from weather/turbulence; one private plan per participating thread</td></tr>
 <tr><th scope="row"><code>workers/mann-fft.js</code></th><td>Mann turbulence component FFT worker</td><td class="num">1,599</td><td class="num">832</td><td class="num">699</td><td>MannBox.create({ threads: 2 or 3 }); one worker asset shared by the independent component helpers</td></tr>
+<tr><th scope="row"><code>eruption-kernel.wasm</code></th><td>Volcanic plume axis integration (Rust, SIMD)</td><td class="num">8,111</td><td class="num">3,173</td><td class="num">2,975</td><td>Eruption.load(), only from weather/eruption</td></tr>
 <tr><th scope="row"><code>surface-energy-kernel.wasm</code></th><td>Independent surface-energy patch bisection (Rust, SIMD)</td><td class="num">7,688</td><td class="num">2,934</td><td class="num">2,638</td><td>SurfaceEnergySolver.load() with one participant</td></tr>
 <tr><th scope="row"><code>surface-energy-kernel-shared.wasm</code></th><td>Shared surface-energy patch bisection (Rust, SIMD)</td><td class="num">7,688</td><td class="num">2,934</td><td class="num">2,638</td><td>SurfaceEnergySolver.load() with two or four participants</td></tr>
 <tr><th scope="row"><code>workers/surface-energy.js</code></th><td>Deterministic surface-energy batch worker</td><td class="num">1,321</td><td class="num">654</td><td class="num">561</td><td>SurfaceEnergySolver.load() with two or four participants</td></tr>
@@ -4063,7 +4064,7 @@
 <tr><td><code>./snow</code></td><td class="num">11,106</td><td class="num">4,537</td></tr>
 <tr><td><code>./snow-drift</code></td><td class="num">14,592</td><td class="num">5,577</td></tr>
 <tr><td><code>./avalanche</code></td><td class="num">18,826</td><td class="num">7,195</td></tr>
-<tr><td><code>./eruption</code></td><td class="num">24,673</td><td class="num">10,138</td></tr>
+<tr><td><code>./eruption</code></td><td class="num">31,914</td><td class="num">13,050</td></tr>
 <tr><td><code>./turbulence</code></td><td class="num">13,442</td><td class="num">5,597</td></tr>
 <tr><td><code>./boundary-layer</code></td><td class="num">15,471</td><td class="num">6,278</td></tr>
 <tr><td><code>./precipitation</code></td><td class="num">15,029</td><td class="num">5,702</td></tr>

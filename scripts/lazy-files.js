@@ -1074,6 +1074,14 @@ export const LAZY_FILES = [
   },
   {
     package: '@margoengine/weather',
+    file: 'packages/weather/dist/eruption-kernel.wasm',
+    label: 'eruption-kernel.wasm',
+    kind: 'Volcanic plume axis integration (Rust, SIMD)',
+    measure: 'file',
+    when: 'Eruption.load(), only from weather/eruption',
+  },
+  {
+    package: '@margoengine/weather',
     file: 'packages/weather/dist/surface-energy-kernel.wasm',
     label: 'surface-energy-kernel.wasm',
     kind: 'Independent surface-energy patch bisection (Rust, SIMD)',

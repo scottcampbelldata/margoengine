@@ -9,6 +9,14 @@
 export const entries = [
   {
     kind: 'family',
+    id: 'weather-eruption',
+    title: '@margoengine/weather/eruption: Volcanic columns',
+    messages: [],
+    cause: 'The plume received an invalid setting, clock reading, atmospheric input or native profile.',
+    fix: 'Use finite authored settings within their documented ranges and a nonnegative film time. Supply a finite wind or set its explicit options. Serve eruption-kernel.wasm beside the installed weather entry when using Eruption.load().',
+  },
+  {
+    kind: 'family',
     id: 'physics-projector',
     title: '@margoengine/physics/projector: Projector transport',
     messages: [],

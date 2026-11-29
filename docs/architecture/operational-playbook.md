@@ -3264,6 +3264,13 @@ GPU list is usable for one tick at matching packed poses. Otherwise the solver e
 candidate order on the CPU. The world takes its normal snapshots with both routes. The native proof
 contains a 100,000-body tick with 50,000 contact impulses and a signed-cell replay of the same solver.
 
+EARTH-09's optional Rust SIMD axis kernel (`packages/weather/eruption-kernel`) accepts 11 binary64 input
+words and emits nine-word steady-profile rows. It runs three paired f64 SIMD operations for the six flux and
+position components in each RK stage. The dependent arc steps run in order. Its imported memory holds private
+scratch only. The weather value API owns the copied profile and caches positions. The world solver snapshots
+its elapsed ticks and accepted summary. The scoped tests prove exact native and TypeScript output across six
+regimes and exact replay following a signed origin shift. WebGPU and WebGL2 draw the same world result.
+
 LIFE-07's optional projector entry resolves two reels and their unilateral film spans on one
 deterministic native step. A single lazy Wasm module packs the reels into paired f64 SIMD lanes
 for roll geometry and inertia. Shaft and film trial data stay in private scratch memory until

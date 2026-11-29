@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22251952,
+  "total": 22254964,
   "history": [
     {
       "date": "2026-10-24",
@@ -16302,6 +16302,12 @@
       "commit": "soft-05-sheet-drag-size",
       "reason": "SOFT-05 physics/soft 194887 to 194890 B gzip for the tetrahedral drag guard. The previous 193804 B cap predates the shipped membrane kernel in 7eaa6950d1. Cap 195146 B records the current full entry. Base and lazy parts remain below their existing separate caps. The split kernel is already lazy. Core and stage gain zero bytes.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "earth-09-native-eruption",
+      "reason": "EARTH-09 weather/eruption 10138 to 13050 B gzip, ceiling 10430 to 13442 B. The existing direct-time API, a bit-identical native loader and the world adapter share the axis and fallout outputs. A separate public entry would repeat the model boundary for callers and receivers. The numerical integrator is already a separate 3173 B gzip lazy Wasm asset. Core and stage gain zero bytes.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18045,7 +18051,7 @@
     "@margoengine/weather/cover": 1795,
     "@margoengine/weather/data": 2788,
     "@margoengine/weather/drive": 9747,
-    "@margoengine/weather/eruption": 10430,
+    "@margoengine/weather/eruption": 13442,
     "@margoengine/weather/gltf": 6856,
     "@margoengine/weather/hail": 5699,
     "@margoengine/weather/hail-physics": 1312,

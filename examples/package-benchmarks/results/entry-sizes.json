@@ -19054,8 +19054,8 @@
         "gzip": 7195
       },
       "./eruption": {
-        "raw": 24673,
-        "gzip": 10138
+        "raw": 31914,
+        "gzip": 13050
       },
       "./turbulence": {
         "raw": 13442,
@@ -19844,6 +19844,11 @@
       "raw": 1599,
       "gzip": 832,
       "brotli": 699
+    },
+    "packages/weather/dist/eruption-kernel.wasm": {
+      "raw": 8111,
+      "gzip": 3173,
+      "brotli": 2975
     },
     "packages/weather/dist/surface-energy-kernel.wasm": {
       "raw": 7688,

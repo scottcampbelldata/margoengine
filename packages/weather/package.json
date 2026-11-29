@@ -145,6 +145,7 @@
     "build": "node scripts/build.js weather",
     "test": "npm run build && node --test tests/*.test.js",
     "test:gpu:surface-energy-surface": "cd ../.. && node packages/weather/tests/surface-energy-surface.browser.mjs && node packages/weather/tests/surface-energy-surface.browser.mjs --compat",
+    "test:gpu:eruption-film": "cd ../.. && node scripts/run-with-timeout.mjs --max=3 -- node packages/weather/tests/eruption-film.browser.mjs && node scripts/run-with-timeout.mjs --max=3 -- node packages/weather/tests/eruption-film.browser.mjs --compat",
     "test:gpu:lava-surface": "cd ../.. && node packages/weather/tests/lava-surface.browser.mjs && node packages/weather/tests/lava-surface.browser.mjs --compat",
     "test:gpu:material-wet": "cd ../.. && node packages/weather/tests/material-wet-browser.mjs && node packages/weather/tests/material-wet-browser.mjs --compat",
     "test:gpu:mann-fft": "cd ../.. && node packages/weather/tests/mann-fft.browser.mjs",

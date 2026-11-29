@@ -152,6 +152,12 @@ export const BLUEPRINTS = [
     script: 'packages/weather/scripts/build-mann-fft.mjs',
   },
   {
+    name: 'eruption-kernel',
+    crate: 'packages/weather/eruption-kernel',
+    blueprint: 'packages/weather/src/eruption-kernel.wasm',
+    script: 'packages/weather/scripts/build-eruption-kernel.mjs',
+  },
+  {
     name: 'surface-energy-kernel',
     crate: 'packages/weather/surface-energy-kernel',
     blueprint: 'packages/weather/src/surface-energy-kernel.wasm',

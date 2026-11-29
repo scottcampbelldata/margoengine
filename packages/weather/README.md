@@ -519,14 +519,15 @@ field Snow reads.
 
 ## Volcanic eruption columns
 
-`Eruption` from `margoengine/weather/eruption` is an eruption column over film time with no physics engine. The vent
+`Eruption` from `margoengine/weather/eruption` provides an eruption column over film time, with direct-time and physics-world entry points. The vent
 jets a hot mix of gas and ash; the dense gas-thrust region slows until the air it takes in and heats makes it lighter
 than the air, then it rises as a buoyant plume (Morton, Taylor and Turner 1956; Woods 1988), bent over by the wind
 (Woodhouse et al. 2013), to a height that follows Mastin et al.'s (2009) fit of real eruptions within its 50 percent
 band. Too slow or gas-poor a jet collapses as a fountain (`column().collapse`). Its top rises over film time; at the
 level of neutral buoyancy the umbrella cloud spreads as a gravity current (Woods and Kienle 1994; Suzuki and Koyaguchi
 2009) and drifts with the wind; each grain size of the ash leaves the column where it can no longer be carried (Carey
-and Sparks 1986), falls through the wind (Bonadonna et al. 1998, 2005) and lands, so `ashThickness`, `ashGrid` and
+and Sparks 1986), falls through the wind (Bonadonna et al. 1998, 2005) and lands. The deposit contains only the vent's
+solid mass. The moving front is always the last drawn axis sample. `ashThickness`, `ashGrid` and
 `visibility` grow downwind over time and `ashEvent()` hands the whole fall to `GroundChange` of
 `margoengine/terrain/ground-change` as an ash cover. Lightning flashes in the plume and at the vent, more as it is
 stronger; `flashLightning(sky)` fires each strike once through the sky's `Weather`, so its light, the cloud deck and
@@ -563,6 +564,33 @@ The rows are `ERUPTION_SETTINGS` in `margoengine/weather/settings` (25 rows on t
 Mastin's rate for that height), with the looks `weather`, `plinian`, `weakPlume` and `strongPlume` (Costa et al.
 2016's test eruptions), `collapsing` and `slowMotion`. `mastinRate(height)`, `mastinHeight(rate)`,
 `standardAtmosphere(z)` (ICAO Doc 7488 and ISO 2533, re-exported from `@margoengine/math/atmosphere`, the one implementation the engine shares) and `ashFallSpeed(d, rho, air)` are exported too.
+
+### Native eruption in a physics world
+
+`Eruption.load(options, signal)` loads the optional Rust SIMD integrator. `new Eruption(options)` remains
+available for synchronous direct-time callers. Both use the same profile and pinned math. `fork()` starts
+a new eruption at film second zero and reuses a loaded kernel.
+
+<!-- example:node -->
+```js
+import { Eruption, EruptionSolver } from '@margoengine/weather/eruption';
+import { PhysicsWorld } from '@margoengine/physics/world';
+
+const source = await Eruption.load({
+  vent: [0, 1700, 0], massRate: 1e6, rise: 20, wind: 10, windDirection: 42,
+});
+const plume = new EruptionSolver();
+const world = new PhysicsWorld({ rate: { num: 60, den: 1 } });
+world.add(plume, { eruption: source, timeScale: 20 });
+world.advance(120);
+console.log(plume.reading().top, plume.reading().eruptedMass);
+```
+
+At add time the solver captures the options, wind and the source's current film time. The clock's default
+scale is the source's `timeScale` or 1. The world publishes an eight-word f64 summary and owns its clock
+and snapshot. Sample `column()` and `umbrella()` or call `drawPlume(clouds)` at an accepted frame. Restore
+with the same authored inputs. Keep `source.update()` for direct-clock use. See
+[volcanic column limits](../../docs/limits.md#volcanic-column-world-solver-earth-09).
 
 ## Boundary-layer wind and turbulence (the physics framework's wind)
 

@@ -157,6 +157,25 @@ test('ash falls downwind, coarse first; the ground holds every kilogram that has
   assert.ok(f.airAsh(0, 20000) > 0);
 });
 
+test('ash deposition conserves solid ejecta and excludes magmatic gas', () => {
+  const gasFraction = 0.2;
+  const massRate = 1e7;
+  const e = new Eruption({ massRate, gasFraction, rise: 1, duration: 10, wane: 1, wind: 0, diffusion: 0 });
+  // A phi=10 grain is about one micrometre. Even falling from the 80 km model ceiling
+  // at the Stokes speed takes over a billion seconds. Include it before checking mass.
+  e.seek(3000);
+  assert.ok(e.umbrella(), 'the neutral-level travel time is under 3,000 s');
+  const finest = ashFallSpeed(1e-3 / 1024, 2500, 1.225);
+  e.seek(e.end + 3000 + 80000 / finest);
+  // Calm fallout is axisymmetric. The 2 m radial step resolves the roughly 132 m
+  // source radius, and 100 km captures the full calm Gaussian tail.
+  const dr = 2;
+  let deposit = 0;
+  for (let r = dr / 2; r < 100000; r += dr) deposit += 2 * Math.PI * r * dr * e.ashLoad(r, 0);
+  const ejectedSolids = (1 - gasFraction) * massRate * (0.5 + 10 + 0.5);
+  assert.ok(Math.abs(deposit / ejectedSolids - 1) < 1e-4, `${deposit} kg versus ${ejectedSolids} kg of solid ejecta`);
+});
+
 test('ashEvent fits GroundChange to the deposit: the same thickness at the vent and the same quarter reach downwind', () => {
   const e = new Eruption({ vent: [100, 0, -200], massRate: 1e6, rise: 1, duration: 600, wane: 1, wind: 8 });
   const ev = e.ashEvent();
@@ -241,17 +260,46 @@ test('drawPlume adds the column and the umbrella to clouds and takes out what ha
   e.clearPlume();
 });
 
-test('validation', () => {
-  assert.throws(() => new Eruption({ massRate: 0 }), RangeError);
-  assert.throws(() => new Eruption({ gasFraction: 0.5 }), RangeError);
-  assert.throws(() => new Eruption({ vent: [0, 0] }), TypeError);
-  assert.throws(() => new Eruption({ color: [2, 0, 0] }), RangeError);
-  assert.throws(() => new Eruption({ seed: 1.5 }), RangeError);
-  assert.throws(() => validateEruption(null), TypeError);
+test('invalid eruption settings and time name the repair without changing the accepted time', () => {
+  const coded = (repair) => (error) =>
+    error.name === 'MargoError' &&
+    error.code === 'state' &&
+    repair.test(error.message) &&
+    /#weather-eruption/.test(error.message);
+  assert.throws(() => new Eruption({ massRate: 0 }), coded(/Set eruption massRate/));
+  assert.throws(() => new Eruption({ gasFraction: 0.5 }), coded(/Set eruption gasFraction/));
+  assert.throws(() => new Eruption({ vent: [0, 0] }), coded(/Supply three finite components/));
+  assert.throws(() => new Eruption({ vent: new Array(3) }), coded(/Supply three finite components/));
+  assert.throws(() => new Eruption({ color: [2, 0, 0] }), coded(/components to values from 0 to 1/));
+  assert.throws(() => new Eruption({ seed: 1.5 }), coded(/Set the eruption seed/));
+  assert.throws(() => validateEruption(null), coded(/Use \{\} for defaults/));
   assert.doesNotThrow(() => new Eruption({ height: null }));
   const e = new Eruption();
-  assert.throws(() => e.seek(-1), RangeError);
-  assert.throws(() => e.update(Number.NaN), RangeError);
+  e.seek(2);
+  assert.throws(() => e.seek(-1), coded(/Seek the eruption/));
+  assert.throws(() => e.update(Number.NaN), coded(/Advance the eruption/));
+  assert.equal(e.time, 2);
+  const live = new Eruption({ weather: { state: { wind: Infinity, windDirection: 0 } } });
+  assert.throws(() => live.windNow(), coded(/Supply a finite nonnegative weather wind/));
+});
+
+test('the rising front stays on the displayed axis between integration rows', () => {
+  const e = new Eruption({ massRate: 1e7, rise: 1, wind: 0 });
+  e.seek(1.0001);
+  const early = e.column();
+  e.seek(1.0002);
+  const later = e.column();
+  assert.ok(later.top > early.top, 'the front moves between RK4 profile rows');
+  assert.equal(early.samples.at(-1).position[1], early.top);
+  assert.equal(later.samples.at(-1).position[1], later.top);
+  assert.ok(later.samples.length <= 257);
+});
+
+test('a mixture already lighter than air at the vent starts as a rising plume', () => {
+  const column = steady({ exitTemperature: 1600, gasFraction: 0.2 }).column();
+  assert.ok(column.samples[0].density < column.samples[0].airDensity);
+  assert.equal(column.buoyantFrom, 0);
+  assert.equal(column.collapse, false);
 });
 
 test('every slider row is read: a value off its default changes the eruption; null wind rows follow the weather', async () => {
@@ -311,4 +359,38 @@ test('every slider row is read: a value off its default changes the eruption; nu
   applyEruptionSettings(e, ERUPTION_LOOKS.collapsing);
   e.seek(600);
   assert.ok(e.column().collapse, 'the collapsing look collapses');
+});
+
+test('the native loader preserves profile, umbrella and ash output on six distinct plume regimes', async () => {
+  const cases = [
+    { massRate: 1e7, wind: 0 },
+    { massRate: 1.5e6, ventAltitude: 1500, exitVelocity: 135, exitTemperature: 1273, gasFraction: 0.03, wind: 10 },
+    { massRate: 1.5e9, ventAltitude: 1500, exitVelocity: 275, exitTemperature: 1053, gasFraction: 0.05, wind: 0 },
+    { massRate: 1e8, exitVelocity: 60, gasFraction: 0.01, wind: 0 },
+    { massRate: 1e7, vent: [625, -140, -300], exitTemperature: 1600, gasFraction: 0.2, wind: 0 },
+    { massRate: 1e9, ventAltitude: 8000, exitVelocity: 600, exitTemperature: 1600, gasFraction: 0.2, wind: 60 },
+  ];
+  for (const settings of cases) {
+    const opts = { rise: 1, windDirection: 45, ...settings };
+    const native = await Eruption.load(opts);
+    const scalar = new Eruption(opts);
+    const fresh = native.fork();
+    for (const time of [0, 3 / 2, 67, 3000]) {
+      native.seek(time);
+      scalar.seek(time);
+      fresh.seek(time);
+      const profile = scalar.column();
+      assert.deepEqual(native.column(), profile, 'same integrated axis, front and physical regime');
+      assert.deepEqual(native.umbrella(), scalar.umbrella());
+      assert.equal(native.ashLoad(190, 850), scalar.ashLoad(190, 850));
+      assert.deepEqual(fresh.column(), profile);
+    }
+  }
+});
+
+test('aborting the optional eruption load preserves the caller abort reason', async () => {
+  await assert.rejects(
+    Eruption.load({}, AbortSignal.abort(new Error('Cancelled eruption load'))),
+    /Cancelled eruption load/,
+  );
 });

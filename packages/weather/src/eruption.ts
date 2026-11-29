@@ -54,6 +54,9 @@
 // neutral level when the top first reaches it; each grain class of the ash leaves the column where it can no longer be
 // carried, falls through the wind and lands, the erupted mass arriving after its rise and fall times.
 import { standardAtmosphere } from '@margoengine/math/atmosphere';
+import { MargoError } from '@margoengine/math/errors';
+import { atan2, cos, exp, hypot, pow, sin } from '@margoengine/math/pinned';
+import { loadEruptionNative } from './eruption-native.js';
 
 export { standardAtmosphere };
 
@@ -258,33 +261,39 @@ const RANGES: Record<string, readonly [number, number]> = {
   timeScale: [0, 100],
 };
 
-/** Throws for any invalid field of `o`. */
+function eruptionError(message: string, code: 'state' | 'failed' = 'state'): MargoError {
+  return new MargoError(code, message + ' See https://margoengine.com/errors#weather-eruption');
+}
+
+/** Throws a coded error for invalid authored eruption settings. */
 export function validateEruption(o: EruptionOptions): void {
-  if (!o || typeof o !== 'object') throw new TypeError('Eruption options must be an object');
+  if (!o || typeof o !== 'object' || Array.isArray(o))
+    throw eruptionError('Provide an eruption options object. Use {} for defaults.');
   for (const [name, [lo, hi]] of Object.entries(RANGES)) {
     const v = (o as Record<string, unknown>)[name];
     if (v === undefined || (v === null && name === 'height')) continue;
     if (typeof v !== 'number' || !Number.isFinite(v) || v < lo || v > hi)
-      throw new RangeError(`Eruption ${name} must be a finite number from ${lo} to ${hi}; got ${String(v)}`);
+      throw eruptionError(`Set eruption ${name} to a finite number from ${lo} to ${hi}.`);
   }
   for (const name of ['vent', 'color', 'umbrellaColor'] as const) {
     const v = o[name];
     if (v === undefined) continue;
-    if (!Array.isArray(v) || v.length !== 3 || !v.every((x) => typeof x === 'number' && Number.isFinite(x)))
-      throw new TypeError(`Eruption ${name} must be three finite numbers`);
+    if (!Array.isArray(v) || v.length !== 3 || ![v[0], v[1], v[2]].every(Number.isFinite))
+      throw eruptionError(`Supply three finite components for eruption ${name}.`);
     if (name !== 'vent' && !v.every((x) => x >= 0 && x <= 1))
-      throw new RangeError(`Eruption ${name} must be from 0 to 1`);
+      throw eruptionError(`Set eruption ${name} components to values from 0 to 1.`);
   }
-  if (o.seed !== undefined && !Number.isInteger(o.seed)) throw new RangeError('Eruption seed must be an integer');
+  if (o.seed !== undefined && !Number.isInteger(o.seed))
+    throw eruptionError('Set the eruption seed to a finite whole number.');
 }
 
 /** Mass eruption rate, kg/s, of a column `height` metres above the vent: Mastin et al. (2009), 2500 (H / 2 km)^4.15. */
 export function mastinRate(height: number): number {
-  return MAGMA * (height / 2000) ** 4.15;
+  return MAGMA * pow(height / 2000, 4.15);
 }
 /** Column height above the vent, metres, for a mass eruption rate `rate` kg/s: Mastin et al. (2009) inverted. */
 export function mastinHeight(rate: number): number {
-  return 2000 * (rate / MAGMA) ** (1 / 4.15);
+  return 2000 * pow(rate / MAGMA, 1 / 4.15);
 }
 
 /**
@@ -294,7 +303,7 @@ export function mastinHeight(rate: number): number {
 export function ashFallSpeed(d: number, rho: number, air: number, viscosity = AIR_VISCOSITY): number {
   const stokes = (rho * G * d * d) / (18 * viscosity);
   if ((air * stokes * d) / viscosity < 6) return stokes;
-  const mid = d * ((4 * rho * rho * G * G) / (225 * viscosity * air)) ** (1 / 3);
+  const mid = d * pow((4 * rho * rho * G * G) / (225 * viscosity * air), 1 / 3);
   if ((air * mid * d) / viscosity < 500) return mid;
   return Math.sqrt((3.1 * rho * G * d) / air);
 }
@@ -318,7 +327,54 @@ interface Profile {
   readonly collapse: boolean;
 }
 
+function profileError(status: number): MargoError {
+  if (status === -2 || status === -3)
+    return eruptionError(
+      'The column exceeds the model domain or work range. Use a smaller vent source or a more realistic wind.',
+    );
+  return eruptionError(
+    'The column has a nonfinite thermodynamic state. Set a realistic vent altitude, temperature and wind.',
+  );
+}
+
+function acceptedProfile(rate: number, count: number, rows: Float64Array): Profile {
+  const offsets = Array.from({ length: 9 }, () => new Float64Array(count));
+  for (let i = 0; i < count; i++) for (let j = 0; j < offsets.length; j++) offsets[j]![i] = rows[3 + 9 * i + j]!;
+  const [s, x, z, b, u, rho, air, T, time] = offsets as [
+    Float64Array,
+    Float64Array,
+    Float64Array,
+    Float64Array,
+    Float64Array,
+    Float64Array,
+    Float64Array,
+    Float64Array,
+    Float64Array,
+  ];
+  const buoyantFrom = rows[0]!;
+  const neutralIndex = rows[1]!;
+  const collapse = rows[2] === 1;
+  return {
+    rate,
+    s,
+    x,
+    z,
+    b,
+    u,
+    rho,
+    air,
+    T,
+    time,
+    top: z[count - 1]!,
+    buoyantFrom: buoyantFrom < 0 ? null : buoyantFrom,
+    neutral: neutralIndex < 0 ? null : z[neutralIndex]!,
+    neutralIndex,
+    collapse,
+  };
+}
+
 interface FallClass {
+  // Fraction of the vent's total mixture mass belonging to this solid size class.
   readonly share: number;
   readonly radius: number;
   /** Seconds from the vent to landing. */
@@ -360,6 +416,7 @@ export class Eruption {
   readonly name: string = 'eruption';
   private engine?: EruptionEngine;
   private film = 0;
+  private native?: Awaited<ReturnType<typeof loadEruptionNative>>;
   private cache = new Map<string, Profile>();
   private fallKey = '';
   private fall: FallClass[] = [];
@@ -370,6 +427,23 @@ export class Eruption {
   constructor(options: EruptionOptions = {}) {
     validateEruption(options);
     this.options = options;
+  }
+
+  /**
+   * Create an eruption with the optional Rust SIMD column integrator. The ordinary constructor
+   * continues to provide a synchronous TypeScript fallback. A signal cancels the asset load.
+   */
+  static async load(options: EruptionOptions = {}, signal?: AbortSignal): Promise<Eruption> {
+    const result = new Eruption(options);
+    result.native = await loadEruptionNative(signal);
+    return result;
+  }
+
+  /** Make an eruption with fresh time and derived caches, reusing the loaded integrator if present. */
+  fork(options: EruptionOptions = this.options): Eruption {
+    const result = new Eruption(options);
+    result.native = this.native;
+    return result;
   }
 
   /**
@@ -424,12 +498,13 @@ export class Eruption {
   /** Moves film time on by `delta` real seconds times `timeScale`. */
   update(delta: number): void {
     if (!(delta >= 0) || !Number.isFinite(delta))
-      throw new RangeError('Eruption update needs a finite delta, 0 or more');
+      throw eruptionError('Advance the eruption by a finite nonnegative delta in seconds.');
     this.seek(this.film + delta * (this.options.timeScale ?? 1));
   }
   /** Goes to film second `t`; going back fires no lightning again. */
   seek(t: number): void {
-    if (!(t >= 0) || !Number.isFinite(t)) throw new RangeError('Eruption seek needs a finite time, 0 or more');
+    if (!(t >= 0) || !Number.isFinite(t))
+      throw eruptionError('Seek the eruption to a finite nonnegative time in seconds.');
     validateEruption(this.options);
     if (t < this.film) this.fired = t;
     this.film = t;
@@ -477,21 +552,26 @@ export class Eruption {
       s = o.weather?.state,
       w = o.wind ?? s?.wind ?? 0,
       d = o.windDirection != null ? (o.windDirection * Math.PI) / 180 : (s?.windDirection ?? 0);
-    return [w * Math.sin(d), w * Math.cos(d)];
+    if (!(w >= 0 && Number.isFinite(w) && Number.isFinite(d)))
+      throw eruptionError(
+        'Supply a finite nonnegative weather wind and finite direction, or set explicit eruption wind options.',
+      );
+    const angle = d % (2 * Math.PI);
+    return [w * sin(angle), w * cos(angle)];
   }
 
   private windAt(speed10: number, z: number): number {
     const o = this.options,
       ground = o.ventAltitude ?? o.vent?.[1] ?? 0,
       cap = Math.max(10, (o.tropopause ?? 11000) - ground);
-    return speed10 * (Math.min(Math.max(z, 1), cap) / 10) ** (1 / 7);
+    return speed10 * pow(Math.min(Math.max(z, 1), cap) / 10, 1 / 7);
   }
 
   /** The steady column for mass rate `rate` (Woods 1988 bent over as Woodhouse et al. 2013), cached. */
   private profile(rate: number): Profile {
     const o = this.options,
       [wx, wz] = this.windNow(),
-      V10 = Math.hypot(wx, wz),
+      V10 = hypot(wx, wz),
       key = [
         rate,
         V10,
@@ -520,10 +600,17 @@ export class Eruption {
       Q0 = rate / Math.PI,
       solids = (1 - n0) * Q0,
       vapour = n0 * Q0;
+    if (this.native) {
+      const native = this.native.run([rate, V10, ground, sea, tropo, u0, T0, n0, alpha, beta, front]);
+      if (native.count <= 0) throw profileError(native.count);
+      const result = acceptedProfile(rate, native.count, native.rows);
+      this.rememberProfile(key, result);
+      return result;
+    }
     // State along the axis: mass flux Q, horizontal and vertical momentum fluxes, energy flux, x and z (per pi).
     const mix = (y: readonly number[]) => {
       const [Q, Px, Pz, E, , z] = y as [number, number, number, number, number, number],
-        u = Math.hypot(Px, Pz) / Q,
+        u = hypot(Px, Pz) / Q,
         air = Q - Q0,
         cp = (solids * C_SOLID + vapour * C_VAPOUR + air * C_AIR) / Q,
         T = (E / Q - 0.5 * u * u - G * z) / cp,
@@ -534,6 +621,7 @@ export class Eruption {
         rho = 1 / ((n * Rg * T) / Pa + (1 - n) / MAGMA),
         rhoA = Pa / (R_AIR * Ta),
         b = Math.sqrt(Q / (rho * u));
+      if (![u, T, rho, rhoA, Ta, b].every((value) => value > 0 && Number.isFinite(value))) throw profileError(-1);
       return { u, T, rho, rhoA, Ta, b };
     };
     const rhs = (y: readonly number[]): number[] => {
@@ -574,16 +662,43 @@ export class Eruption {
       TI.push(time);
     };
     record();
-    for (let i = 0; i < 200000 && y[2]! > 0 && y[5]! < 80000; i++) {
-      const m = mix(y),
-        ds = Math.min(50, Math.max(0.5, 0.1 * m.b)),
-        k1 = rhs(y),
-        k2 = rhs(y.map((v, j) => v + 0.5 * ds * k1[j]!)),
-        k3 = rhs(y.map((v, j) => v + 0.5 * ds * k2[j]!)),
-        k4 = rhs(y.map((v, j) => v + ds * k3[j]!)),
-        next = y.map((v, j) => v + (ds / 6) * (k1[j]! + 2 * k2[j]! + 2 * k3[j]! + k4[j]!));
-      if (!(next[2]! > 0) || !next.every(Number.isFinite)) break;
-      time += ds / (front * Math.max(1e-3, 0.5 * (m.u + Math.hypot(next[1]!, next[2]!) / next[0]!)));
+    if (R[0]! < A[0]!) {
+      buoyant = true;
+      buoyantFrom = 0;
+    }
+    const ascending = (state: readonly number[]) => {
+      if (!state.every(Number.isFinite)) throw profileError(-1);
+      return state[2]! > 0;
+    };
+    let reachedTop = false;
+    for (let i = 0; i < 200000 && y[5]! < 80000; i++) {
+      const m = mix(y);
+      const ds = Math.min(50, Math.max(0.5, 0.1 * m.b));
+      const k1 = rhs(y);
+      const mid1 = y.map((v, j) => v + 0.5 * ds * k1[j]!);
+      if (!ascending(mid1)) {
+        reachedTop = true;
+        break;
+      }
+      const k2 = rhs(mid1);
+      const mid2 = y.map((v, j) => v + 0.5 * ds * k2[j]!);
+      if (!ascending(mid2)) {
+        reachedTop = true;
+        break;
+      }
+      const k3 = rhs(mid2);
+      const end = y.map((v, j) => v + ds * k3[j]!);
+      if (!ascending(end)) {
+        reachedTop = true;
+        break;
+      }
+      const k4 = rhs(end);
+      const next = y.map((v, j) => v + (ds / 6) * (k1[j]! + 2 * k2[j]! + 2 * k3[j]! + k4[j]!));
+      if (!ascending(next)) {
+        reachedTop = true;
+        break;
+      }
+      time += ds / (front * Math.max(1e-3, 0.5 * (m.u + hypot(next[1]!, next[2]!) / next[0]!)));
       y = next;
       s += ds;
       const after = mix(y);
@@ -596,6 +711,7 @@ export class Eruption {
       }
       record();
     }
+    if (!reachedTop) throw profileError(-3);
     const top = Z[Z.length - 1]!;
     if (buoyant && neutral === null) {
       neutral = top;
@@ -618,16 +734,20 @@ export class Eruption {
       neutralIndex,
       collapse: !buoyant,
     };
-    if (this.cache.size > 64) this.cache.clear();
-    this.cache.set(key, p);
+    this.rememberProfile(key, p);
     return p;
+  }
+
+  private rememberProfile(key: string, result: Profile): void {
+    if (this.cache.size > 64) this.cache.clear();
+    this.cache.set(key, result);
   }
 
   /** The world place of a point `along` metres downwind and `up` metres above the vent. */
   private world(along: number, up: number, across = 0): [number, number, number] {
     const v = this.options.vent ?? [0, 0, 0],
       [wx, wz] = this.windNow(),
-      l = Math.hypot(wx, wz),
+      l = hypot(wx, wz),
       dx = l > 0 ? wx / l : 0,
       dz = l > 0 ? wz / l : 1;
     return [v[0] + along * dx + across * dz, v[1] + up, v[2] + along * dz - across * dx];
@@ -639,22 +759,32 @@ export class Eruption {
       since = this.film - (this.options.start ?? 0);
     if (!(rate > 0))
       return { massRate: 0, top: 0, steadyTop: 0, buoyantFrom: null, neutral: null, collapse: false, samples: [] };
-    const p = this.profile(rate),
-      samples: ColumnSample[] = [];
-    let top = 0;
-    for (let i = 0; i < p.s.length; i++) {
-      if (p.time[i]! > since) break;
-      top = p.z[i]!;
-      if (i % Math.max(1, Math.floor(p.s.length / 256)) === 0 || i === p.s.length - 1)
-        samples.push({
-          position: this.world(p.x[i]!, p.z[i]!),
-          radius: p.b[i]!,
-          speed: p.u[i]!,
-          density: p.rho[i]!,
-          airDensity: p.air[i]!,
-          temperature: p.T[i]!,
-        });
+    const p = this.profile(rate);
+    const sample = (i: number, next = i, fraction = 0): ColumnSample => {
+      const at = (series: Float64Array) => series[i]! + fraction * (series[next]! - series[i]!);
+      return {
+        position: this.world(at(p.x), at(p.z)),
+        radius: at(p.b),
+        speed: at(p.u),
+        density: at(p.rho),
+        airDensity: at(p.air),
+        temperature: at(p.T),
+      };
+    };
+    let left = 0;
+    let right = p.time.length;
+    while (right - left > 1) {
+      const middle = Math.floor((left + right) / 2);
+      if (p.time[middle]! <= since) left = middle;
+      else right = middle;
     }
+    const samples: ColumnSample[] = [];
+    const stride = Math.max(1, Math.ceil((p.time.length - 1) / 256));
+    for (let i = 0; i < left; i += stride) samples.push(sample(i));
+    const next = Math.min(left + 1, p.time.length - 1);
+    const fraction = next === left ? 0 : (since - p.time[left]!) / (p.time[next]! - p.time[left]!);
+    samples.push(sample(left, next, fraction));
+    const top = p.z[left]! + fraction * (p.z[next]! - p.z[left]!);
     return {
       massRate: rate,
       top,
@@ -690,18 +820,18 @@ export class Eruption {
       N = Math.sqrt(Math.max(1e-6, (G / Ta) * ((Tb - Ta) / 100 + G / C_AIR))),
       lambda = o.umbrellaSpread ?? 0.2,
       // Volume flux into the umbrella at the full rate, scaled by the share erupting (pi b^2 u at the neutral level).
-      qPeak = Math.PI * peak.b[i]! ** 2 * peak.u[i]!,
+      qPeak = Math.PI * peak.b[i]! * peak.b[i]! * peak.u[i]!,
       volume = (qPeak / this.peakRate()) * Math.max(0, this.erupted(t) - this.erupted(t0)),
       // dR/dt = lambda N h with h = volume / (pi R^2): R^3 grows as 3 lambda N times the volume's integral / pi.
-      R = Math.cbrt(((3 * lambda * N) / Math.PI) * this.volumeIntegral(t0, t, qPeak)),
+      R = pow(((3 * lambda * N) / Math.PI) * this.volumeIntegral(t0, t, qPeak), 1 / 3),
       [wx, wz] = this.windNow(),
-      V = this.windAt(Math.hypot(wx, wz), zB),
+      V = this.windAt(hypot(wx, wz), zB),
       along = peak.x[i]! + V * (t - t0),
       thickness = R > 0 ? volume / (Math.PI * R * R) : 0,
       [aloft, area] = this.umbrellaAsh(t),
       // Extinction 3 C / (2 rho r) summed over the classes aloft (van de Hulst 1957).
       ext = volume > 0 ? (3 * area) / (2 * (o.ashDensity ?? 2500) * volume) : 0;
-    return { centre: this.world(along, zB), radius: R, thickness, ash: aloft, opacity: 1 - Math.exp(-ext * thickness) };
+    return { centre: this.world(along, zB), radius: R, thickness, ash: aloft, opacity: 1 - exp(-ext * thickness) };
   }
 
   /** The integral of the umbrella's volume from `t0` to `t` (it grows at q times the envelope). */
@@ -722,7 +852,7 @@ export class Eruption {
       [wx, wz] = this.windNow(),
       key = [
         this.peakRate(),
-        Math.hypot(wx, wz),
+        hypot(wx, wz),
         o.grainSize,
         o.grainSorting,
         o.ashDensity,
@@ -748,18 +878,19 @@ export class Eruption {
       ground = o.ventAltitude ?? o.vent?.[1] ?? 0,
       sea = o.airTemperature ?? 288.15,
       tropo = o.tropopause ?? 11000,
-      V10 = Math.hypot(wx, wz),
+      V10 = hypot(wx, wz),
       out: FallClass[] = [];
     let total = 0;
     const weights: number[] = [];
     for (let phi = -5; phi <= 10; phi++) {
-      const w = Math.exp(-0.5 * ((phi - mean) / sort) ** 2);
+      const offset = (phi - mean) / sort;
+      const w = exp(-0.5 * offset * offset);
       weights.push(w);
       total += w;
     }
     const top = p.neutralIndex >= 0 ? p.neutralIndex : p.s.length - 1;
     for (let c = 0, phi = -5; phi <= 10; phi++, c++) {
-      const d = 1e-3 * 2 ** -phi;
+      const d = 1e-3 * pow(2, -phi);
       // Where the column can no longer carry it: its speed under the grain's fall speed, else the neutral level.
       let k = top;
       for (let i = 0; i <= top; i++) {
@@ -788,7 +919,7 @@ export class Eruption {
       // The umbrella's fines leave over twice the column's radius at the neutral level (a model choice), the rest its radius.
       const source = umbrella ? 2 * p.b[k]! : p.b[k]!;
       out.push({
-        share: weights[c]! / total,
+        share: ((1 - (o.gasFraction ?? 0.04)) * weights[c]!) / total,
         radius: d / 2,
         delay: p.time[k]! + fallTime,
         along: p.x[k]! + drift,
@@ -819,7 +950,7 @@ export class Eruption {
   ashLoad(x: number, z: number): number {
     const v = this.options.vent ?? [0, 0, 0],
       [wx, wz] = this.windNow(),
-      l = Math.hypot(wx, wz),
+      l = hypot(wx, wz),
       dx = l > 0 ? wx / l : 0,
       dz = l > 0 ? wz / l : 1,
       rx = x - v[0],
@@ -830,8 +961,8 @@ export class Eruption {
     for (const k of this.classes()) {
       const landed = k.share * this.erupted(this.film - k.delay);
       if (!(landed > 0)) continue;
-      const r2 = (s - k.along) ** 2 + c * c;
-      load += (landed / (2 * Math.PI * k.sigma * k.sigma)) * Math.exp(-r2 / (2 * k.sigma * k.sigma));
+      const r2 = (s - k.along) * (s - k.along) + c * c;
+      load += (landed / (2 * Math.PI * k.sigma * k.sigma)) * exp(-r2 / (2 * k.sigma * k.sigma));
     }
     return load;
   }
@@ -843,7 +974,7 @@ export class Eruption {
   airAsh(x: number, z: number): number {
     const v = this.options.vent ?? [0, 0, 0],
       [wx, wz] = this.windNow(),
-      l = Math.hypot(wx, wz),
+      l = hypot(wx, wz),
       dx = l > 0 ? wx / l : 0,
       dz = l > 0 ? wz / l : 1,
       s = (x - v[0]) * dx + (z - v[2]) * dz,
@@ -852,8 +983,8 @@ export class Eruption {
     for (const k of this.classes()) {
       const flux = k.share * this.peakRate() * this.envelope(this.film - k.delay);
       if (!(flux > 0)) continue;
-      const r2 = (s - k.along) ** 2 + c * c;
-      conc += ((flux / (2 * Math.PI * k.sigma * k.sigma)) * Math.exp(-r2 / (2 * k.sigma * k.sigma))) / k.speed;
+      const r2 = (s - k.along) * (s - k.along) + c * c;
+      conc += ((flux / (2 * Math.PI * k.sigma * k.sigma)) * exp(-r2 / (2 * k.sigma * k.sigma))) / k.speed;
     }
     return conc;
   }
@@ -861,7 +992,7 @@ export class Eruption {
   visibility(x: number, z: number): number {
     const v = this.options.vent ?? [0, 0, 0],
       [wx, wz] = this.windNow(),
-      l = Math.hypot(wx, wz),
+      l = hypot(wx, wz),
       dx = l > 0 ? wx / l : 0,
       dz = l > 0 ? wz / l : 1,
       s = (x - v[0]) * dx + (z - v[2]) * dz,
@@ -871,8 +1002,8 @@ export class Eruption {
     for (const k of this.classes()) {
       const flux = k.share * this.peakRate() * this.envelope(this.film - k.delay);
       if (!(flux > 0)) continue;
-      const r2 = (s - k.along) ** 2 + c * c,
-        conc = ((flux / (2 * Math.PI * k.sigma * k.sigma)) * Math.exp(-r2 / (2 * k.sigma * k.sigma))) / k.speed;
+      const r2 = (s - k.along) * (s - k.along) + c * c,
+        conc = ((flux / (2 * Math.PI * k.sigma * k.sigma)) * exp(-r2 / (2 * k.sigma * k.sigma))) / k.speed;
       ext += (3 * conc) / (2 * rho * k.radius);
     }
     return 3.912 / ext;
@@ -909,7 +1040,7 @@ export class Eruption {
       classes = this.classes(),
       v = o.vent ?? [0, 0, 0],
       [wx, wz] = this.windNow(),
-      l = Math.hypot(wx, wz),
+      l = hypot(wx, wz),
       dx = l > 0 ? wx / l : 0,
       dz = l > 0 ? wz / l : 1,
       first = Math.min(...classes.map((c) => c.delay)),
@@ -1002,7 +1133,7 @@ export class Eruption {
     for (const s of list) {
       const dx = s.ground[0] - (sky.listener[0] ?? 0),
         dz = s.ground[2] - (sky.listener[2] ?? 0);
-      sky.strike({ distance: Math.min(1e5, Math.hypot(dx, dz)), azimuth: Math.atan2(dx, dz), strength: s.strength });
+      sky.strike({ distance: Math.min(1e5, hypot(dx, dz)), azimuth: atan2(dx, dz), strength: s.strength });
     }
     return list;
   }
@@ -1105,6 +1236,8 @@ export class Eruption {
     this.puffs.clear();
   }
 }
+
+export { EruptionSolver, type EruptionReading, type EruptionSolverParams } from './eruption-world.js';
 
 export {
   BlastCloud,

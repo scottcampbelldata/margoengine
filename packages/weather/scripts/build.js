@@ -7,7 +7,12 @@ await import('../../../scripts/build-optional.js');
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const dist = distDir(root);
-const nativeAssets = ['mann-fft.wasm', 'surface-energy-kernel.wasm', 'surface-energy-kernel-shared.wasm'];
+const nativeAssets = [
+  'mann-fft.wasm',
+  'surface-energy-kernel.wasm',
+  'surface-energy-kernel-shared.wasm',
+  'eruption-kernel.wasm',
+];
 await Promise.all(nativeAssets.map((file) => copyFile(join(root, 'src', file), join(dist, file))));
 
 // Keep the Wasm external in the package build and in downstream Vite library builds.
@@ -22,3 +27,12 @@ const exposed = code.replace(url, '');
 if (!exposed.includes('./mann-fft.wasm?no-inline'))
   throw new Error('Weather lost the external Mann FFT URL. Keep its no-inline asset reference in the native chunk.');
 if (exposed !== code) await writeFile(path, exposed);
+
+const nativeEruption = (await readdir(dist)).find((file) => /^eruption-native-.*\.js$/.test(file)) ?? 'eruption.js';
+const eruptionPath = join(dist, nativeEruption);
+const eruption = await readFile(eruptionPath, 'utf8');
+const eruptionUrl = /\/\*\s*@vite-ignore\s*\*\/\s*(?=["']\.\/eruption-kernel\.wasm\?no-inline["'])/g;
+if (!eruption.includes('./eruption-kernel.wasm?no-inline'))
+  throw new Error('Weather lost the external eruption kernel URL. Keep its no-inline asset reference.');
+const exposedEruption = eruption.replace(eruptionUrl, '');
+if (exposedEruption !== eruption) await writeFile(eruptionPath, exposedEruption);

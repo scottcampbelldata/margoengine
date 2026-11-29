@@ -11843,6 +11843,17 @@ and S. A. Behnke et al., J. Volcanol. Geotherm. Res. 259, 214-234, 2013, https:/
 (extinction efficiency 2). The front speed share, the diffusion and the lightning rate are documented model choices;
 the abstracts only were read of Woods 1988, Woodhouse 2013, Suzuki and Koyaguchi 2009 and the lightning papers.
 
+EARTH-09 retains Woods's two-component vent mass balance when forming the deposit. The normalized size
+weights partition only the solid share `1 − gasFraction`. Gas still contributes to the column's density
+and energy. The zero-wind regression integrates the Gaussian deposit after the last class lands.
+The displayed tip interpolates the two bracketing arrival rows of the RK4 profile.
+A vent mixture already less dense than the surrounding atmosphere first becomes buoyant at the vent.
+The native solve checks upward momentum before evaluating a trial mixture above the ascending branch.
+Its RK4 rows are compared with the pinned TypeScript model. The film scene uses synthetic terrain
+inspired by the USGS photograph and the column in Professional Paper 1386-J, Figure 12B. It uses no
+photographic textures or field measurements as input.
+[USGS field reference](https://pubs.usgs.gov/pp/p1386j/us/westus-lores.pdf).
+
 ## Lava flows and bombs: weather/lava (2026-11-18)
 
 Written from the papers' text and equations only; no other engine's or tool's code was read. Sources: R. W.
