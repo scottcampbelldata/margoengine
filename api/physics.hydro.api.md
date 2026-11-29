@@ -128,10 +128,16 @@ export interface ShallowNativeWorkerWork {
 
 export interface ShallowRunoffInput {
     readonly field: FieldDescriptor;
-    readonly outlets: ReadonlyArray<{
-        readonly sourceCell: number;
-        readonly position: readonly [number, number];
-    }>;
+    readonly outlets: ReadonlyArray<ShallowRunoffOutlet>;
+}
+
+export interface ShallowRunoffOutlet {
+    readonly sourceCell: number;
+    readonly position: readonly [number, number];
+    readonly width?: number;
+    readonly widthWord?: number;
+    readonly direction?: readonly [number, number];
+    readonly velocityWord?: number;
 }
 
 export type ShallowSide = 'wall' | 'open' | 'periodic' | {

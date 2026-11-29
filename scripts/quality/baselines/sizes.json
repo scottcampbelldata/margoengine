@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22279967,
+  "total": 22280310,
   "history": [
     {
       "date": "2026-10-24",
@@ -16368,6 +16368,12 @@
       "commit": "fluid-05-acoustic-tube",
       "reason": "FLUID-05 optional acoustic-tube observer starts at 2670 B gzip with a 2926 B ceiling. Pressure, velocity and their atomic trial share one tube attachment. Splitting them would duplicate native loading and lose their common time step. Plain and shared Wasm stay lazy at 1056 and 1056 B gzip. Core and Stage gain zero bytes.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "20b4fff9b7",
+      "reason": "@margoengine/physics/breach 5,489 to 5,832 B gzip budget (measured 5,576): the outflow's jet (its critical-section speed and top width, published with the discharge) so the flood takes it across the breach with its momentum. Its own entry; nothing else pays for it.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17238,7 +17244,7 @@
     "@margoengine/physics/ageing": 8325,
     "@margoengine/physics/airborne": 11199,
     "@margoengine/physics/boundary-layer": 5681,
-    "@margoengine/physics/breach": 5489,
+    "@margoengine/physics/breach": 5832,
     "@margoengine/physics/breakable": 20904,
     "@margoengine/physics/bubbles": 3289,
     "@margoengine/physics/celestial": 13511,

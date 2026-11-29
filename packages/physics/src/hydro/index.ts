@@ -19,7 +19,7 @@
 import type { Bed, FlowField, FlowSample, Precipitation, Wind } from '@margoengine/math/fields';
 import { MargoError } from '@margoengine/math/errors';
 import { gravityMagnitude } from '@margoengine/math/gravity';
-import { cos, sin } from '@margoengine/math/pinned';
+import { cos, hypot, sin } from '@margoengine/math/pinned';
 import { type BedShape, bedVertexCount } from '../earth/bed.js';
 import { regionWords } from '../world/memory.js';
 import {
@@ -106,7 +106,22 @@ export interface ShallowRunoffInput {
   /** Layout-1 f64 outlet discharges, in m³/s, such as a RainfallRunoff outletField. */
   readonly field: FieldDescriptor;
   /** Map each selected index in the upstream outlet grid to [x, z] metres on the shallow-water bed. */
-  readonly outlets: ReadonlyArray<{ readonly sourceCell: number; readonly position: readonly [number, number] }>;
+  readonly outlets: ReadonlyArray<ShallowRunoffOutlet>;
+}
+
+/**
+ * Where one outlet's discharge enters: at `position`, or with `width` (m, or `widthWord`, the field's word holding a width
+ * that changes, such as a growing breach) spread evenly over the cells on the line across the flow there, and with
+ * `direction` ([x, z], the way the flow leaves) and `velocityWord` (the field's word holding its speed, m/s) bringing the
+ * momentum it carries, Q u, not only its water.
+ */
+export interface ShallowRunoffOutlet {
+  readonly sourceCell: number;
+  readonly position: readonly [number, number];
+  readonly width?: number;
+  readonly widthWord?: number;
+  readonly direction?: readonly [number, number];
+  readonly velocityWord?: number;
 }
 
 /**
@@ -233,6 +248,9 @@ export class ShallowWaterSolver implements Solver<ShallowWaterParams> {
   private runoff?: ShallowRunoffInput;
   private runoffCells: ReadonlyArray<{ readonly sourceCell: number; readonly cell: number }> = [];
   private runoffWork = new Float64Array(0);
+  /** Each outlet's speed (m/s), unit direction and the cells it spreads over with their shares (and the width they were found for). */
+  private runoffSpeed = new Float64Array(0);
+  private runoffSpread: { direction: [number, number]; width: number; cells: number[]; shares: number[] }[] = [];
   private rain: Precipitation | undefined;
   private wind: Wind | undefined;
   private windDragLimit = WIND_DRAG_LIMIT;
@@ -264,11 +282,24 @@ export class ShallowWaterSolver implements Solver<ShallowWaterParams> {
       if (runoff.field.unit !== 'm^3/s')
         throw shallowError('Shallow-water runoff is a discharge; bind an outlet field in m^3/s.');
       const seen = new Set<number>();
-      const outlets = runoff.outlets.map(({ sourceCell, position }) => {
+      const outlets = runoff.outlets.map((outlet) => {
+        const { sourceCell, position, width, widthWord, direction, velocityWord } = outlet;
         if (!Number.isSafeInteger(sourceCell) || sourceCell < 0 || seen.has(sourceCell))
           throw shallowError('Invalid shallow-water runoff outlet; use a unique nonnegative source cell index.');
+        if (width !== undefined && !(width >= 0 && Number.isFinite(width)))
+          throw shallowError('A runoff outlet width is a finite number of metres, 0 or more.');
+        for (const word of [widthWord, velocityWord])
+          if (word !== undefined && !(Number.isSafeInteger(word) && word >= 0))
+            throw shallowError('A runoff outlet word is a whole number of 0 or more.');
+        if (
+          direction !== undefined &&
+          !(direction.length === 2 && direction.every(Number.isFinite) && hypot(direction[0], direction[1]) > 0)
+        )
+          throw shallowError('A runoff outlet direction is [x, z], two finite numbers not both 0.');
+        if ((velocityWord !== undefined || width !== undefined || widthWord !== undefined) && direction === undefined)
+          throw shallowError('Give a runoff outlet that spreads or carries momentum its direction, [x, z].');
         seen.add(sourceCell);
-        return { sourceCell, position: [position[0], position[1]] as const };
+        return { ...outlet, position: [position[0], position[1]] as const };
       });
       this.runoff = { field: { ...runoff.field }, outlets };
     }
@@ -609,6 +640,15 @@ export class ShallowWaterSolver implements Solver<ShallowWaterParams> {
         cell: this.inflowCell(position),
       })) ?? [];
     this.runoffWork = new Float64Array(this.runoffCells.length);
+    this.runoffSpeed = new Float64Array(this.runoffCells.length);
+    this.runoffSpread =
+      this.runoff?.outlets.map((outlet, i) => {
+        const [x, z] = outlet.direction ?? [1, 0],
+          length = hypot(x, z);
+        const spread = { direction: [x / length, z / length] as [number, number], width: -1, cells: [], shares: [] };
+        this.spreadOutlet(spread, outlet.position, outlet.width ?? 0, this.runoffCells[i]!.cell);
+        return spread;
+      }) ?? [];
     this.state = host.allocate('state', count * 3 * 8, 'f64', SURFACE_WATER_LAYOUT);
     this.ledger = host.allocate('ledger', LEDGER * 8, 'f64', SURFACE_WATER_LAYOUT);
     this.published = host.allocate('published', count * 3 * 4, 'f32', SURFACE_WATER_LAYOUT);
@@ -690,6 +730,36 @@ export class ShallowWaterSolver implements Solver<ShallowWaterParams> {
   /** The water's density, kg/m^3. */
   get waterDensity(): number {
     return this.density;
+  }
+
+  /** The cells on the line across the flow at `position`, `width` m long, each with its share of the outflow. */
+  private spreadOutlet(
+    spread: { direction: [number, number]; width: number; cells: number[]; shares: number[] },
+    position: readonly [number, number],
+    width: number,
+    centre: number,
+  ): void {
+    if (width === spread.width) return;
+    spread.width = width;
+    const counts = new Map<number, number>(),
+      step = Math.min(this.grid.dx, this.grid.dz) / 4,
+      samples = Math.max(1, Math.ceil(width / step)),
+      [ax, az] = [-spread.direction[1], spread.direction[0]];
+    if (!(width > 0)) counts.set(centre, 1);
+    else
+      for (let k = 0; k < samples; k++) {
+        const s = ((k + 0.5) / samples - 0.5) * width,
+          x = position[0] + ax * s,
+          z = position[1] + az * s,
+          i = Math.floor((x - this.x0) / this.grid.dx),
+          j = Math.floor((z - this.z0) / this.grid.dz);
+        // The part of the line off the grid enters at the grid's edge cell.
+        const cell = Math.min(this.nx - 1, Math.max(0, i)) + this.nx * Math.min(this.nz - 1, Math.max(0, j));
+        counts.set(cell, (counts.get(cell) ?? 0) + 1);
+      }
+    const total = [...counts.values()].reduce((a, b) => a + b, 0);
+    spread.cells = [...counts.keys()];
+    spread.shares = spread.cells.map((cell) => counts.get(cell)! / total);
   }
 
   private inflowCell(position: readonly [number, number]): number {
@@ -783,6 +853,15 @@ export class ShallowWaterSolver implements Solver<ShallowWaterParams> {
         if (!(flow >= 0 && Number.isFinite(flow)))
           throw shallowError('Publish finite nonnegative runoff discharge for each mapped outlet.');
         runoff[i] = flow;
+        const outlet = this.runoff!.outlets[i]!,
+          speed = outlet.velocityWord === undefined ? 0 : words[outlet.velocityWord]!,
+          width = outlet.widthWord === undefined ? (outlet.width ?? 0) : words[outlet.widthWord]!;
+        if (!(Number.isFinite(speed) && speed >= 0) || !(Number.isFinite(width) && width >= 0))
+          throw shallowError(
+            'Publish a finite outflow speed and width of 0 or more for each runoff outlet that reads them.',
+          );
+        this.runoffSpeed[i] = speed;
+        this.spreadOutlet(this.runoffSpread[i]!, outlet.position, width, this.runoffCells[i]!.cell);
       }
     }
     if (!this.cylinder) {
@@ -999,8 +1078,17 @@ export class ShallowWaterSolver implements Solver<ShallowWaterParams> {
         }
     if (runoff)
       for (let i = 0; i < this.runoffCells.length; i++) {
-        const q = runoff[i]!;
-        rh[this.runoffCells[i]!.cell]! += q / area;
+        const q = runoff[i]!,
+          { cells, shares, direction } = this.runoffSpread[i]!,
+          // The momentum the outflow brings: Q u along its direction.
+          push = q * this.runoffSpeed[i]!;
+        for (let k = 0; k < cells.length; k++) {
+          const cell = cells[k]!,
+            share = shares[k]! / area;
+          rh[cell]! += q * share;
+          rhu[cell]! += push * direction[0] * share;
+          rhv[cell]! += push * direction[1] * share;
+        }
         inflow += q;
       }
     if (this.rain || this.wind) {
