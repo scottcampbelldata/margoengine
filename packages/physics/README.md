@@ -1624,7 +1624,27 @@ flag.step(60);
 console.log(flag.cues.length); // 3
 ```
 
-- **Pins.** `pin(i, point?)` holds a particle at a point (setting it again moves it over the next step), `attach(i, body, point?)` ties it to a rigid body, read after the physics step every frame, `unpin(i)` lets go; the description's `setPinnedParticles` are pins at their rest points. A tie is one way: the body does not feel the cloth (the CPU cloth's `attachParticle` is two way).
+- **Pins.** `pin(i, point?)` holds a particle at a point (setting it again moves it over the next step), `attach(i, body, point?, {twoWay})` ties it to a rigid body, `unpin(i)` lets go; the description's `setPinnedParticles` are pins at their rest points. A tie to a dynamic body is two way by default: the body is solved inside the cloth's substeps with its own mass and inertia, so a flag's weight pulls and turns its pole and a swung box swings the strip it hangs from, momentum passing whole between them (at most 32 bodies a cloth; on WebGPU the rigid world gets the cloth's pull from a read back a frame or two late, while the cloth's own solve holds the body where the cloth puts it). A kinematic or fixed body, or `{twoWay: false}`, carries the particle without feeling it.
+
+```js
+import { Physics } from '@margoengine/physics';
+import { GPUCloth } from '@margoengine/physics/gpu-cloth';
+import { SoftBodyDesc } from '@margoengine/physics/soft';
+
+await Physics.load();
+await GPUCloth.load();
+const physics = new Physics(null);
+const box = physics.addBody(null, { position: [0.2, 0.95, 0], colliders: { shape: 'box', halfExtents: [0.2, 0.05, 0.05], mass: 1 } });
+// A strip pinned along its top, its bottom row tied to the box: the box hangs from it instead of falling.
+const strip = SoftBodyDesc.cloth([0, 2, 0], [0.1, 0, 0], [0, -0.1, 0], 5, 11).setPinnedParticles([0, 11, 22, 33, 44]);
+const cloth = new GPUCloth(strip, { physics });
+for (let i = 0; i < 5; i++) cloth.attach(i * 11 + 10, box);
+for (let k = 0; k < 60; k++) {
+  physics.step();
+  cloth.step();
+}
+console.log(box.position[1].toFixed(2)); // about 0.94: hanging from the strip
+```
 - **Colliders.** `addCollider({shape, ...})`, or `colliders: [...]` at construction (up to 32), takes a `sphere` (`radius`), a `capsule` (`radius`, `halfHeight`, along its local y), a `box` (`halfExtents`), a `plane` (`normal`, default up) or an `sdf` (any mesh as a signed distance field: a `MeshSDF` of `margoengine/bvh/sdf` passes as it is), each at `position` and `rotation`, in the world or on a `body`; `friction` (default the cloth's 0.4) is Coulomb's, held in position (Macklin et al. 2014). A moving collider is swept: each substep meets it where it is by then, and friction follows its surface's motion. The returned collider's `position` and `rotation` can be set each frame (a pointer's sphere), and `remove()` takes it away. The cloth keeps `thickness` from every collider (default the description's particle radius, else half its shortest edge).
 - **Air.** `wind` (a velocity, a function of the cloth's time, or a `FlowField` of `margoengine/math/fields` such as the framework's shared wind, sampled once a frame at the cloth's centre, its density the air's unless `airDensity` is set) with `turbulence` (0 to 1, default 0.25: smooth gusts along and across it), `airDensity` (1.2) and `drag` (1.17): a flat plate's normal force on the air through each face, which carries both its drag and its lift.
 - **Drawing.** `drawGPUCloth(engine, cloth, {material, images})` of `margoengine/gltf/soft-mesh` draws it as a PBR mesh (shadows, picking and the PBR model API included) from the cloth's own `vertexBuffer`; attach it after the cloth. Texture coordinates come from the grid (or `uvs` at construction).

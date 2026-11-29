@@ -47,10 +47,23 @@ const H_BLOCK_COLORS: usize = 27; // u32 [2 per colour]: first particle, particl
 const H_BLOCK_COLOR_COUNT: usize = 28; // 0 on the constraints solver
 const H_STARTS: usize = 29; // f32 [8 per particle, then the chosen start]: the vertex-block start's safeguard
 const H_SHAPE: usize = 30; // f32 [4 per particle, then 24]: the target shape's points, then its fit (fit_target)
+const H_TIES: usize = 31; // f32: the bodies tied both ways, TIE_IN floats each, then their corrections, TIE_OUT each
+
+// A tied body's record (gpu-cloth.ts `tieRecords`, TIE_IN floats): its centre of mass where the frame starts (xyz, w 1
+// when the record carries an absorb) and where it ends (w 1 for a body newly tied), its inverse mass along each world
+// axis, its turn where the frame starts and ends, its principal frame, its inverse principal inertia, which world axes it
+// may turn about (1 free, 0 locked), then the correction the host has given the body since the last frame (offset,
+// velocity, turn, spin), taken off the correction at the frame's first substep. A correction (TIE_OUT floats): offset,
+// velocity, turn (a quaternion), spin, then the offset and turn at the substep's start.
+const TIE_MAX_BODIES: usize = 32;
+const TIE_IN: usize = 48;
+const TIE_OUT: usize = 24;
 const WORK: usize = 8; // work words a thread: substeps, particle updates, edge solves, collider tests, bend solves
 const BEND: usize = 32;
 
 const NO_EDGE: u32 = 0xffff_ffff;
+// A tether's anchor word with this bit: its particle is tied both ways, and solve_ties holds it with its body.
+const TIED: u32 = 0x8000_0000;
 const SLOT: usize = 64;
 const COLLIDER: usize = 32;
 const VERTEX: usize = 20;
@@ -840,6 +853,7 @@ pub unsafe extern "C" fn cloth_step_part(header: *const u32, thread: u32, thread
     let block_lists = h.u32s(H_BLOCKS, 0);
     let mut starts = h.f32s(H_STARTS, 8 * n + 8);
     let shape = h.f32s(H_SHAPE, 4 * n + 24);
+    let ties = h.f32s(H_TIES, TIE_MAX_BODIES * (TIE_IN + TIE_OUT));
     let mut work = Buf((h.word(H_WORK) as *mut u32).wrapping_add(WORK * thread));
     for k in 0..WORK {
         work[k] = 0;
@@ -948,14 +962,11 @@ pub unsafe extern "C" fn cloth_step_part(header: *const u32, thread: u32, thread
             if pull > 0.0 {
                 // Toward the particle's point of the target shape as fitted: ((first - x) + (c - first)) + (R q - R g).
                 let f = 4 * n;
-                let qs = [
-                    shape[p] as f64,
-                    shape[p + 1] as f64,
-                    shape[p + 2] as f64,
-                ];
+                let qs = [shape[p] as f64, shape[p + 1] as f64, shape[p + 2] as f64];
                 let mut goal = [0.0f64; 3];
                 for a in 0..3 {
-                    goal[a] = ((shape[f + 20 + a] as f64 - state[p + a] as f64) + shape[f + a] as f64)
+                    goal[a] = ((shape[f + 20 + a] as f64 - state[p + a] as f64)
+                        + shape[f + a] as f64)
                         + (shape[f + 4 + a] as f64 * qs[0]
                             + shape[f + 8 + a] as f64 * qs[1]
                             + shape[f + 12 + a] as f64 * qs[2]
@@ -978,9 +989,13 @@ pub unsafe extern "C" fn cloth_step_part(header: *const u32, thread: u32, thread
             state[q + 3] = 0.0;
         }
         barrier.meet();
-        // Pins: held particles move from where the pin was to where it is, by the substep's share of the frame.
+        // Pins: held particles move from where the pin was to where it is, by the substep's share of the frame. A tie
+        // both ways (its body's tag in the record's last word) leaves its particle free: solve_ties holds it.
         for k in pin_lo..pin_hi {
             let b = k * 8;
+            if pins[b + 7] > 0.0 {
+                continue;
+            }
             let i = pins_u[b + 3] as usize;
             let p = i * 4;
             let v = (n + i) * 4;
@@ -1161,13 +1176,33 @@ pub unsafe extern "C" fn cloth_step_part(header: *const u32, thread: u32, thread
             }
             barrier.meet();
         }
+        // Ties both ways, by one thread in pin order: a body's ties all move the same correction.
+        let tie_bodies = slots_u(slots, o + 60) as usize;
+        if tie_bodies > 0 {
+            if thread == 0 {
+                let stretch = slots[o + 21] as f64;
+                solve_ties(
+                    state,
+                    pins,
+                    ties,
+                    tethers,
+                    stretch,
+                    pin_count,
+                    tie_bodies,
+                    dt,
+                    a1,
+                    a0 == 0.0,
+                );
+            }
+            barrier.meet();
+        }
         // Tethers: a free particle past its rest distance along the cloth (times 1 + slack) from its pin is pulled back.
         if let Some(t) = &tethers {
             let stretch = slots[o + 21] as f64;
             for i in lo..hi {
                 let anchor = t[i * 2];
                 let p = i * 4;
-                if anchor == NO_EDGE || state[p + 3] == 0.0 {
+                if anchor == NO_EDGE || anchor & TIED != 0 || state[p + 3] == 0.0 {
                     continue;
                 }
                 let a = anchor as usize * 4;
@@ -1235,6 +1270,240 @@ pub unsafe extern "C" fn cloth_step_part(header: *const u32, thread: u32, thread
             );
             barrier.meet();
         }
+    }
+}
+
+/// Quaternion product a b (x, y, z, w).
+fn qmul(a: [f64; 4], b: [f64; 4]) -> [f64; 4] {
+    [
+        a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+        a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+        a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+        a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
+    ]
+}
+
+fn qnorm(q: [f64; 4]) -> [f64; 4] {
+    let l = sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+    if l > 0.0 {
+        [q[0] / l, q[1] / l, q[2] / l, q[3] / l]
+    } else {
+        [0.0, 0.0, 0.0, 1.0]
+    }
+}
+
+/// q turned by the small rotation vector `t` (Mueller et al. 2020, eq. 8): q + 1/2 [t, 0] q, normalised.
+fn qturn(q: [f64; 4], t: [f64; 3]) -> [f64; 4] {
+    let d = qmul([t[0], t[1], t[2], 0.0], q);
+    qnorm([
+        q[0] + 0.5 * d[0],
+        q[1] + 0.5 * d[1],
+        q[2] + 0.5 * d[2],
+        q[3] + 0.5 * d[3],
+    ])
+}
+
+fn read3(d: F, at: usize) -> [f64; 3] {
+    [d[at] as f64, d[at + 1] as f64, d[at + 2] as f64]
+}
+fn read4(d: F, at: usize) -> [f64; 4] {
+    [
+        d[at] as f64,
+        d[at + 1] as f64,
+        d[at + 2] as f64,
+        d[at + 3] as f64,
+    ]
+}
+fn write3(mut d: F, at: usize, v: [f64; 3]) {
+    d[at] = v[0] as f32;
+    d[at + 1] = v[1] as f32;
+    d[at + 2] = v[2] as f32;
+}
+fn write4(mut d: F, at: usize, v: [f64; 4]) {
+    d[at] = v[0] as f32;
+    d[at + 1] = v[1] as f32;
+    d[at + 2] = v[2] as f32;
+    d[at + 3] = v[3] as f32;
+}
+/// The body's inverse inertia in the world times `v`, at its turn `q` (the body's pose times its principal frame): the
+/// locked world axes (`lock`, 1 free and 0 locked) take and give nothing, as `effectiveWorldInverseInertia`.
+fn inertia_times(d: F, at: usize, q: [f64; 4], v: [f64; 3]) -> [f64; 3] {
+    let lock = read3(d, at + 4);
+    let u = [v[0] * lock[0], v[1] * lock[1], v[2] * lock[2]];
+    let mut l = rotate([-q[0], -q[1], -q[2], q[3]], u);
+    for a in 0..3 {
+        l[a] *= d[at + a] as f64;
+    }
+    let w = rotate(q, l);
+    [w[0] * lock[0], w[1] * lock[1], w[2] * lock[2]]
+}
+
+/// The ties both ways, one substep (`first`: the frame's first), on one thread: every dynamic body a tie holds is solved
+/// inside the cloth's substep as a rigid body of its own mass and inertia (Mueller, Macklin, Chentanez, Jeschke and Kim,
+/// "Detailed rigid body simulation with extended position based dynamics", 2020), as a correction to the path the rigid
+/// world stepped it on this frame: the correction's offset, velocity, turn and spin (Dx, Dv, Dq, Dw) move it off that
+/// path. On the path the body's centre goes straight and its turn by nlerp from the frame's start to its end, so a tie's
+/// arm keeps its length however fast the body spins, and the inertia turns with the body. Each tie is a zero-length XPBD
+/// attachment between its particle and its point on the body, along the gap n:
+/// dl = -C / (w_p + n M^-1 n + (r x n) I^-1 (r x n)); the particle moves by w_p dl n, the body takes -dl n at the point.
+/// The gap's impulse passes whole between the two, so cloth and body keep their momentum. The host reads the corrections
+/// after the frame and gives them to the body (`absorb` in its next record subtracts them here, so a correction read back
+/// frames late is never given twice).
+#[allow(clippy::too_many_arguments)]
+fn solve_ties(
+    mut state: F,
+    pins: F,
+    ties: F,
+    tethers: Option<U>,
+    stretch: f64,
+    pin_count: usize,
+    bodies: usize,
+    dt: f64,
+    a1: f64,
+    first: bool,
+) {
+    let base = TIE_MAX_BODIES * TIE_IN;
+    for b in 0..bodies {
+        let i = b * TIE_IN;
+        let c = base + b * TIE_OUT;
+        let mut dx = read3(ties, c);
+        let mut dv = read3(ties, c + 4);
+        let mut dq = read4(ties, c + 8);
+        let mut dw = read3(ties, c + 12);
+        if first && ties[i + 7] > 0.0 {
+            // A body newly tied: its record's correction starts afresh.
+            dx = [0.0; 3];
+            dv = [0.0; 3];
+            dq = [0.0, 0.0, 0.0, 1.0];
+            dw = [0.0; 3];
+        }
+        if first && ties[i + 3] > 0.0 {
+            let ax = read3(ties, i + 32);
+            let av = read3(ties, i + 36);
+            let aq = read4(ties, i + 40);
+            let aw = read3(ties, i + 44);
+            for a in 0..3 {
+                dx[a] -= ax[a];
+                dv[a] -= av[a];
+                dw[a] -= aw[a];
+            }
+            dq = qnorm(qmul(dq, [-aq[0], -aq[1], -aq[2], aq[3]]));
+        }
+        // Predicted: the correction carries on at its own velocity and spin over the substep.
+        write3(ties, c + 4, dv);
+        write3(ties, c + 12, dw);
+        write3(ties, c + 16, dx);
+        write4(ties, c + 20, dq);
+        for a in 0..3 {
+            dx[a] += dv[a] * dt;
+        }
+        dq = qturn(dq, [dw[0] * dt, dw[1] * dt, dw[2] * dt]);
+        write3(ties, c, dx);
+        write4(ties, c + 8, dq);
+    }
+    for k in 0..pin_count {
+        let o = k * 8;
+        let tag = pins[o + 7] as f64;
+        if !(tag > 0.0) {
+            continue;
+        }
+        let b = tag as usize - 1;
+        let i = b * TIE_IN;
+        let c = base + b * TIE_OUT;
+        let p = pins[o + 3].to_bits() as usize * 4;
+        let wp = state[p + 3] as f64;
+        let mut dx = read3(ties, c);
+        let mut dq = read4(ties, c + 8);
+        // The body's turn now: its correction times its path's, and its principal frame for the inertia.
+        let turn = qmul(dq, nlerp(ties, i + 12, i + 16, a1));
+        let frame = qmul(turn, read4(ties, i + 20));
+        // A two-way tie's record holds its arm from the centre of mass in the body's frame where a pin holds its start.
+        let r = rotate(turn, read3(pins, o));
+        let (c0, c1) = (read3(ties, i), read3(ties, i + 4));
+        let mut gap = [0.0f64; 3];
+        for a in 0..3 {
+            gap[a] = state[p + a] as f64 - (c0[a] + (c1[a] - c0[a]) * a1 + dx[a] + r[a]);
+        }
+        let len = len3(gap[0], gap[1], gap[2]);
+        if !(len > 1e-12) {
+            continue;
+        }
+        let nrm = [gap[0] / len, gap[1] / len, gap[2] / len];
+        let rn = cross3(r, nrm);
+        let irn = inertia_times(ties, i + 24, frame, rn);
+        let wb = ties[i + 8] as f64 * nrm[0] * nrm[0]
+            + ties[i + 9] as f64 * nrm[1] * nrm[1]
+            + ties[i + 10] as f64 * nrm[2] * nrm[2]
+            + dot3(rn, irn);
+        let w = wp + wb;
+        if !(w > 0.0) {
+            continue;
+        }
+        let dl = -len / w;
+        for a in 0..3 {
+            state[p + a] = (state[p + a] as f64 + wp * dl * nrm[a]) as f32;
+            dx[a] -= ties[i + 8 + a] as f64 * dl * nrm[a];
+        }
+        // The body's turn from the impulse -dl n at its point: I^-1 (r x -dl n) = -dl I^-1 (r x n).
+        dq = qturn(dq, [-dl * irn[0], -dl * irn[1], -dl * irn[2]]);
+        // The particle's tether (Kim, Chentanez and Mueller 2012), with the body it now holds: past its most from its
+        // anchor along the cloth, particle and body point go back to it together, the body taking the impulse that moves
+        // its point there (j = -C / w_b along the tether), as a pin holds a body through the cloth.
+        if let Some(t) = tethers {
+            let anchor = t[2 * (p / 4)];
+            if anchor != NO_EDGE && anchor & TIED != 0 {
+                let a = (anchor & !TIED) as usize * 4;
+                let mut d = [0.0f64; 3];
+                for e in 0..3 {
+                    d[e] = state[p + e] as f64 - state[a + e] as f64;
+                }
+                let l = len3(d[0], d[1], d[2]);
+                let most = f32::from_bits(t[2 * (p / 4) + 1]) as f64 * stretch;
+                if l > most {
+                    let m = [d[0] / l, d[1] / l, d[2] / l];
+                    let turn = qmul(dq, nlerp(ties, i + 12, i + 16, a1));
+                    let frame = qmul(turn, read4(ties, i + 20));
+                    let r = rotate(turn, read3(pins, o));
+                    let rm = cross3(r, m);
+                    let irm = inertia_times(ties, i + 24, frame, rm);
+                    let wm = ties[i + 8] as f64 * m[0] * m[0]
+                        + ties[i + 9] as f64 * m[1] * m[1]
+                        + ties[i + 10] as f64 * m[2] * m[2]
+                        + dot3(rm, irm);
+                    let cut = l - most;
+                    for e in 0..3 {
+                        state[p + e] = (state[p + e] as f64 - cut * m[e]) as f32;
+                    }
+                    if wm > 0.0 {
+                        let j = -cut / wm;
+                        for e in 0..3 {
+                            dx[e] += ties[i + 8 + e] as f64 * j * m[e];
+                        }
+                        dq = qturn(dq, [j * irm[0], j * irm[1], j * irm[2]]);
+                    }
+                }
+            }
+        }
+        write3(ties, c, dx);
+        write4(ties, c + 8, dq);
+    }
+    for b in 0..bodies {
+        let c = base + b * TIE_OUT;
+        let (dx, before) = (read3(ties, c), read3(ties, c + 16));
+        write3(
+            ties,
+            c + 4,
+            [
+                (dx[0] - before[0]) / dt,
+                (dx[1] - before[1]) / dt,
+                (dx[2] - before[2]) / dt,
+            ],
+        );
+        let dq = read4(ties, c + 8);
+        let q0 = read4(ties, c + 20);
+        let d = qmul(dq, [-q0[0], -q0[1], -q0[2], q0[3]]);
+        let s = if d[3] < 0.0 { -2.0 / dt } else { 2.0 / dt };
+        write3(ties, c + 12, [d[0] * s, d[1] * s, d[2] * s]);
     }
 }
 

@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22395109,
+  "total": 22397729,
   "history": [
     {
       "date": "2026-10-24",
@@ -16602,6 +16602,12 @@
       "commit": "p11-wake-reaction-roll-pitch",
       "reason": "SEA-04 and SEA-12 hull wake reaction (KB-LOADS-WAKEWORK, both pieces): @margoengine/physics/seakeeping 53,151 B gzip at its last recorded row (SEA-10, 2026-11-28) to 55,694 B measured on this tree (153,294 B minified), ceiling 54,745 to 57,365 B (measured + 3%). The reaction returns the wake's push on the hull as the exact reverse of its source rows for surge, heave, roll and pitch, so the hull loses what the wake gains; it restamps the rows through the wake's own ProjectedWakeSource and RealFft2, which the entry now loads. A split entry would make the option a separately imported object built from the hull's own depth bands, after the hull exists, which HullSolver's synchronous setup does not have. Core and Stage are unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "soft01-gpu-ties",
+      "reason": "@margoengine/physics/gpu-cloth 22,475 to 25,017 B gzip (both measured on this tree, scripts/measure-size.js bundleBytes), ceiling 23,150 to 25,770 B: SOFT-01 point 4, ties both ways to rigid bodies: one more WGSL pass (CLOTH_TIES_WGSL, each tied body solved in the cloth substep with its mass and inertia, its tether held with it), the host's body records, the read back of the corrections and their hand-over to the bodies. A split would load the ties shader through an async step before attach could tie a body, which GPUCloth's synchronous attach does not have. The lazy cloth-kernel.wasm grows 27,843 to 33,408 B (11,292 to 13,675 B gzip) for the twin's ties. Core and Stage are unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17495,7 +17501,7 @@
     "@margoengine/physics/fluid-sound": 3702,
     "@margoengine/physics/foam": 17200,
     "@margoengine/physics/glacier": 6185,
-    "@margoengine/physics/gpu-cloth": 23150,
+    "@margoengine/physics/gpu-cloth": 25770,
     "@margoengine/physics/gpu-rigid": 7992,
     "@margoengine/physics/granular-flow": 7219,
     "@margoengine/physics/granular-mpm": 7245,

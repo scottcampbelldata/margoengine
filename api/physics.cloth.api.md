@@ -235,7 +235,9 @@ export class GPUCloth implements EnginePlugin {
     }): Promise<void>;
     static attach(engine: EngineKernel, desc: SoftBodyDesc, options?: GPUClothCreateOptions): GPUCloth;
     pin(index: number, point?: Vec3): this;
-    attach(index: number, body: PhysicsBody, point?: Vec3): this;
+    attach(index: number, body: PhysicsBody, point?: Vec3, options?: {
+        twoWay?: boolean;
+    }): this;
     unpin(index: number): this;
     get pinned(): number[];
     addCollider(desc: GPUClothColliderDesc): ClothCollider;

@@ -20926,6 +20926,28 @@ and tip dieback per blade by hashes of the blade, the transmittance over reflect
 the two-octave value-noise patch mask with a soft rim against a per instance hash, and the smoothstep clearing
 product.
 
+### GPU cloth ties both ways (`GPUCloth.attach`, `@margoengine/physics/gpu-cloth`, SOFT-01 point 4, 2026-11-29)
+
+`CLOTH_TIES_WGSL` of `packages/physics/src/gpu-cloth-shaders.ts`, `solve_ties` of `cloth-kernel/src/lib.rs`, and
+`tieRecords`, `absorbTies` and `readTies` of `src/gpu-cloth.ts`. Written clean room from the papers below; no companion code
+was read. Three ways were compared. Giving the body each frame's tie impulses after the frame (explicit coupling, the
+first attempt of 2026-11-28) passes momentum but lets the body's turn answer a frame late, so a box hung on a stiff strip
+rang and grew. A monolithic or pre-stabilized solve of rigid and deformable bodies together (Tamar Shinar, Craig Schroeder
+and Ronald Fedkiw, "Two-way Coupling of Rigid and Deformable Bodies", SCA 2008, <https://doi.org/10.2312/SCA/SCA08/095-103>)
+is stable but needs the rigid world's own constraints in the cloth's solve. The one built solves each tied body inside the
+cloth's substeps as a rigid body of its own mass and inertia, by positional XPBD constraints with the generalized inverse
+mass at the point, w = n M^-1 n + (r x n) I^-1 (r x n), the turn made unit again and the velocities from the pose change
+(Matthias Mueller, Miles Macklin, Nuttapong Chentanez, Stefan Jeschke and Tae-Yong Kim, "Detailed Rigid Body Simulation with
+Extended Position Based Dynamics", SCA 2020, <https://doi.org/10.1111/cgf.14105>, equations 2 to 9), as a correction to
+the path the rigid world stepped the body on (its centre straight, its turn by nlerp, so a tie's arm keeps its length at
+any spin and the inertia turns with the body), handed to the body after the frame and taken off the solver's at the next
+frame's start, so a read back that arrives late is never given twice. A tied particle's long range attachment (Tae-Yong
+Kim, Nuttapong Chentanez and Matthias Mueller-Fischer, "Long Range Attachments - A Method to Simulate Inextensible
+Clothing in Computer Games", SCA 2012, <https://doi.org/10.2312/SCA/SCA12/305-310>) is solved with its body: projecting
+the particle alone pumped energy into a heavy body (1 J in 4 s, measured), so particle and body point go back together,
+the body taking j = -C / w along the tether. The momentum, energy and first-order angular momentum bounds of
+`tests/gpu-cloth-ties.test.js` are derived in the test.
+
 ### GPU cloth target shape (`GPUCloth.setTargetShape`, `@margoengine/physics/gpu-cloth`, SOFT-01, 2026-11-29)
 
 `CLOTH_TARGET_FIT_WGSL` and the integrate pass of `packages/physics/src/gpu-cloth-shaders.ts`, `fit_target` of

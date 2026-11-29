@@ -32,6 +32,7 @@ import {
   CLOTH_SURFACE_WGSL,
   CLOTH_TARGET_FIT_WGSL,
   CLOTH_TETHER_WGSL,
+  CLOTH_TIES_WGSL,
 } from './gpu-cloth-shaders.js';
 import {
   buildClothTethers,
@@ -46,8 +47,12 @@ import {
   GPU_CLOTH_VERTEX_FLOATS,
   MAX_GPU_CLOTH_COLLIDERS,
   MAX_GPU_CLOTH_GUSTS,
+  GPU_CLOTH_TIE_IN_FLOATS,
+  GPU_CLOTH_TIE_OUT_FLOATS,
+  MAX_GPU_CLOTH_TIE_BODIES,
   packClothFrame,
   pinPoint,
+  quatMul,
   resolveClothParams,
   rotate,
   type ClothFrame,
@@ -138,6 +143,14 @@ declare const GPUShaderStage: { COMPUTE: number };
 const FRAME_DELTA_CAP = 0.25;
 let nextClothId = 0;
 
+/** A ties buffer with every correction at rest: offsets, velocities and spins 0, turns the identity. */
+function clearedTies(): Float32Array<ArrayBuffer> {
+  const t = new Float32Array(MAX_GPU_CLOTH_TIE_BODIES * (GPU_CLOTH_TIE_IN_FLOATS + GPU_CLOTH_TIE_OUT_FLOATS));
+  for (let b = 0; b < MAX_GPU_CLOTH_TIE_BODIES; b++)
+    t[MAX_GPU_CLOTH_TIE_BODIES * GPU_CLOTH_TIE_IN_FLOATS + b * GPU_CLOTH_TIE_OUT_FLOATS + 11] = 1;
+  return t;
+}
+
 interface Runtime {
   device: GPUDevice;
   owned: GPUBuffer[];
@@ -146,6 +159,11 @@ interface Runtime {
   normals: GPUBuffer;
   pins: GPUBuffer;
   tethers: GPUBuffer;
+  /** The tied bodies' records, then their corrections (cloth-kernel TIE_*). */
+  ties: GPUBuffer;
+  tiesPass: [GPUComputePipeline, GPUBindGroup];
+  /** A read back of the ties' corrections under way. */
+  tieRead: boolean;
   target: GPUBuffer;
   fit: [GPUComputePipeline, GPUBindGroup];
   shapes: GPUBuffer;
@@ -215,6 +233,12 @@ export class GPUCloth implements EnginePlugin {
   private sdfDirty = true;
   private sdfVersion = 0;
   private dirtyMass = new Set<number>();
+  /** Each body tied both ways: its record in the ties buffer, kept while it stays tied. */
+  private readonly tieSlots = new Map<PhysicsBody, number>();
+  /** Each body tied both ways: its centre of mass and turn where the last frame ended (the start of the next). */
+  private readonly tiedFrom = new Map<PhysicsBody, { c: Vec3; q: number[] }>();
+  /** The corrections given to bodies and not yet taken off the solver's (16 floats: offset, velocity, turn, spin). */
+  private readonly absorbs = new Map<PhysicsBody, Float32Array>();
   /** Each particle's nearest pin along the cloth and the rest distance to it, rebuilt when the pins change. */
   private tethers: Uint32Array | null = null;
   private tethersUploaded = false;
@@ -335,18 +359,29 @@ export class GPUCloth implements EnginePlugin {
   private known(i: number): Vec3 {
     return [this.mirror[i * 4]!, this.mirror[i * 4 + 1]!, this.mirror[i * 4 + 2]!];
   }
-  private pinAt(i: number, local: Vec3, body: PhysicsBody | null): void {
-    const pin: ClothPin = { index: i, point: local, body, from: [0, 0, 0] };
+  private pinAt(i: number, local: Vec3, body: PhysicsBody | null, twoWay = false): void {
+    const pin: ClothPin = { index: i, point: local, body, twoWay: twoWay && body !== null, from: [0, 0, 0] };
     pin.from = pinPoint(pin);
     this.pins.delete(i);
     this.pins.set(i, pin);
-    this.mirror[i * 4 + 3] = 0;
+    this.mirror[i * 4 + 3] = this.both(pin) ? 1 / this.topology.masses[i]! : 0;
     this.dirtyMass.add(i);
     this.tethers = null;
   }
+  /** Whether a pin is a tie both ways now: to a dynamic body with mass, its particle free and the body solved with it. */
+  private both(pin: ClothPin): boolean {
+    const b = pin.body;
+    return pin.twoWay && !!b && b.valid && b.type === 'dynamic' && b.inverseMass > 0;
+  }
   private tetherTable(): Uint32Array {
     if (!this.tethers) {
-      this.tethers = buildClothTethers(this.topology, this.pins.keys());
+      // The tethers anchor on the held particles only: a particle tied both ways moves with its body.
+      const held = [...this.pins.values()].filter((pin) => !this.both(pin)).map((pin) => pin.index);
+      this.tethers = buildClothTethers(this.topology, held);
+      // A particle tied both ways keeps its tether, flagged: the ties pass holds it with its body (cloth-kernel TIED).
+      for (const pin of this.pins.values())
+        if (this.both(pin) && this.tethers[pin.index * 2] !== 0xffffffff)
+          this.tethers[pin.index * 2] = this.tethers[pin.index * 2]! | 0x80000000;
       this.tethersUploaded = false;
     }
     return this.tethers;
@@ -369,11 +404,14 @@ export class GPUCloth implements EnginePlugin {
   }
 
   /**
-   * Ties particle `index` to `body` at `point` (world, default where the cloth last had it): the body carries the particle
-   * every frame, read after the physics step. The tie is one way: the body does not feel the cloth's pull (the CPU cloth's
-   * `attachParticle` is two way).
+   * Ties particle `index` to `body` at `point` (world, default where the cloth last had it). Both ways by default
+   * (`twoWay`, default true): on a dynamic body the particle keeps its mass and the body is solved inside the cloth's
+   * substeps with its own mass and inertia (as a correction to the path the physics step gave it), so the cloth's weight
+   * and pull move and turn the body and the body's swing moves the cloth, momentum passing whole between them; the
+   * correction goes to the body after each frame. A kinematic or fixed body, or `twoWay: false`, carries the particle
+   * without feeling it. At most {@link MAX_GPU_CLOTH_TIE_BODIES} bodies a cloth are tied both ways.
    */
-  attach(index: number, body: PhysicsBody, point?: Vec3): this {
+  attach(index: number, body: PhysicsBody, point?: Vec3, options: { twoWay?: boolean } = {}): this {
     this.live('attach');
     const i = this.index(index, 'attach');
     if (!body || typeof body !== 'object' || !Array.isArray(body.position))
@@ -384,7 +422,9 @@ export class GPUCloth implements EnginePlugin {
       throw clothError('GPUCloth.attach point must be [x, y, z], finite.');
     const x = body.position,
       q = body.rotation;
-    this.pinAt(i, rotate([-q[0], -q[1], -q[2], q[3]], [p[0] - x[0], p[1] - x[1], p[2] - x[2]]), body);
+    const twoWay = options?.twoWay ?? true;
+    if (typeof twoWay !== 'boolean') throw clothError('GPUCloth.attach options.twoWay is true or false.');
+    this.pinAt(i, rotate([-q[0], -q[1], -q[2], q[3]], [p[0] - x[0], p[1] - x[1], p[2] - x[2]]), body, twoWay);
     return this;
   }
 
@@ -459,6 +499,7 @@ export class GPUCloth implements EnginePlugin {
     const omega = this.target ? this.targetOmega : 0;
     this.checkPull(omega, params);
     const pins = [...this.pins.values()];
+    const tied = this.tieRecords(pins);
     const frame = packClothFrame(
       params,
       this.count,
@@ -469,8 +510,11 @@ export class GPUCloth implements EnginePlugin {
       this.sdf(),
       this.cueList,
       omega * omega,
+      tied.bodies,
+      tied.records,
     );
     for (const pin of pins) pin.from = pinPoint(pin);
+    for (const body of tied.bodies) if (body) this.tiedFrom.set(body, { c: body.worldCenterOfMass, q: body.rotation });
     for (const c of this.shapes) c.from = c.pose();
     for (let k = 0; k < steps; k++) this.time += params.timestep;
     return frame;
@@ -645,6 +689,150 @@ export class GPUCloth implements EnginePlugin {
     return this;
   }
 
+  /**
+   * The ties buffer's records for this frame: each body tied both ways keeps its record while it stays tied (a new one
+   * starts its correction afresh), with its centre of mass and turn where the frame starts and ends, its inverse mass, its
+   * principal frame and inverse inertia and the axes it may turn about, and the correction given to it since the last frame. Each pin's particle mass follows whether it is a tie
+   * both ways now (a body can turn kinematic), the tethers rebuilt when that changes.
+   */
+  private tieRecords(pins: readonly ClothPin[]): { bodies: (PhysicsBody | null)[]; records: Float32Array } {
+    const live = new Set<PhysicsBody>();
+    for (const pin of pins) {
+      const both = this.both(pin),
+        w = both ? 1 / this.topology.masses[pin.index]! : 0;
+      if (this.mirror[pin.index * 4 + 3] !== w) {
+        this.mirror[pin.index * 4 + 3] = w;
+        this.dirtyMass.add(pin.index);
+        this.tethers = null;
+      }
+      if (both) live.add(pin.body!);
+    }
+    for (const body of [...this.tieSlots.keys()])
+      if (!live.has(body)) {
+        this.tieSlots.delete(body);
+        this.tiedFrom.delete(body);
+        this.absorbs.delete(body);
+      }
+    const fresh = new Set<number>();
+    for (const body of live)
+      if (!this.tieSlots.has(body)) {
+        const used = new Set(this.tieSlots.values());
+        let slot = 0;
+        while (used.has(slot)) slot++;
+        if (slot >= MAX_GPU_CLOTH_TIE_BODIES)
+          throw clothError(
+            `A GPUCloth ties at most ${MAX_GPU_CLOTH_TIE_BODIES} bodies both ways; attach the rest with {twoWay: false}.`,
+          );
+        this.tieSlots.set(body, slot);
+        fresh.add(slot);
+      }
+    const bodies: (PhysicsBody | null)[] = [];
+    for (const [body, slot] of this.tieSlots) {
+      while (bodies.length <= slot) bodies.push(null);
+      bodies[slot] = body;
+    }
+    const records = new Float32Array(Math.max(1, bodies.length) * GPU_CLOTH_TIE_IN_FLOATS);
+    bodies.forEach((body, slot) => {
+      if (!body) return;
+      const o = slot * GPU_CLOTH_TIE_IN_FLOATS,
+        now = body.worldCenterOfMass,
+        q = body.rotation,
+        from = this.tiedFrom.get(body) ?? { c: now, q };
+      records.set(from.c, o);
+      records.set(now, o + 4);
+      if (fresh.has(slot)) records[o + 7] = 1;
+      records.set(body.effectiveInverseMass, o + 8);
+      records.set(from.q, o + 12);
+      records.set(q, o + 16);
+      records.set(body.inertiaFrame, o + 20);
+      records.set(body.inversePrincipalInertia, o + 24);
+      records.set(
+        body.enabledRotations.map((on) => (on ? 1 : 0)),
+        o + 28,
+      );
+      const absorb = this.absorbs.get(body);
+      if (absorb) {
+        records[o + 3] = 1;
+        records.set(absorb, o + 32);
+        this.absorbs.delete(body);
+      }
+    });
+    return { bodies, records };
+  }
+
+  /**
+   * Gives each body tied both ways the correction the cloth's solve made to it (`out`, the ties buffer's corrections in
+   * record order): its centre of mass moved and its pose turned about it, its velocity and spin added, then the same move
+   * put on the starts of its pins and of its path, so the next frame starts where the body now is. The correction is
+   * taken off the solver's at the next frame's start (its `absorb`), however late it was read.
+   */
+  private absorbTies(bodies: readonly (PhysicsBody | null)[], out: Float32Array): void {
+    bodies.forEach((body, slot) => {
+      if (!body?.valid || this.tieSlots.get(body) !== slot) return;
+      const o = slot * GPU_CLOTH_TIE_OUT_FLOATS,
+        dx = [out[o]!, out[o + 1]!, out[o + 2]!],
+        dq = [out[o + 8]!, out[o + 9]!, out[o + 10]!, out[o + 11]!];
+      const c = body.worldCenterOfMass,
+        q = quatMul(dq, body.rotation),
+        ql = Math.hypot(...q),
+        turned = q.map((v) => v / ql) as [number, number, number, number],
+        centre: Vec3 = [c[0] + dx[0]!, c[1] + dx[1]!, c[2] + dx[2]!],
+        arm = rotate(turned, body.centerOfMass),
+        v = body.linearVelocity,
+        w = body.angularVelocity;
+      body.setPosition([centre[0] - arm[0], centre[1] - arm[1], centre[2] - arm[2]]);
+      body.setRotation(turned);
+      body.setLinearVelocity([v[0] + out[o + 4]!, v[1] + out[o + 5]!, v[2] + out[o + 6]!]);
+      body.setAngularVelocity([w[0] + out[o + 12]!, w[1] + out[o + 13]!, w[2] + out[o + 14]!]);
+      const move = (x: Vec3): Vec3 => {
+        const r = rotate(dq, [x[0] - c[0], x[1] - c[1], x[2] - c[2]]);
+        return [centre[0] + r[0], centre[1] + r[1], centre[2] + r[2]];
+      };
+      const from = this.tiedFrom.get(body);
+      if (from) this.tiedFrom.set(body, { c: move(from.c), q: quatMul(dq, from.q) });
+      for (const pin of this.pins.values()) if (pin.body === body) pin.from = move(pin.from);
+      const absorb = new Float32Array(16);
+      absorb.set(out.subarray(o, o + 15));
+      absorb[3] = absorb[7] = absorb[15] = 0;
+      this.absorbs.set(body, absorb);
+    });
+  }
+
+  /**
+   * Reads the ties' corrections back from the GPU (one read at a time, none while a correction given to a body is still
+   * to be taken off the GPU's) and gives them to their bodies when the read arrives, usually a frame or two later: until
+   * then the rigid world steps the body without the cloth's latest pull, while the cloth's solve keeps it where the cloth
+   * put it (its correction stays on the GPU until taken off), so nothing is lost or given twice.
+   */
+  private readTies(rt: Runtime): void {
+    if (rt.tieRead || this.absorbs.size > 0 || this.tieSlots.size === 0) return;
+    const bodies: (PhysicsBody | null)[] = [];
+    for (const [body, slot] of this.tieSlots) {
+      while (bodies.length <= slot) bodies.push(null);
+      bodies[slot] = body;
+    }
+    const floats = bodies.length * GPU_CLOTH_TIE_OUT_FLOATS,
+      staging = rt.device.createBuffer({ size: floats * 4, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST }),
+      encoder = rt.device.createCommandEncoder();
+    encoder.copyBufferToBuffer(rt.ties, MAX_GPU_CLOTH_TIE_BODIES * GPU_CLOTH_TIE_IN_FLOATS * 4, staging, 0, floats * 4);
+    rt.device.queue.submit([encoder.finish()]);
+    rt.tieRead = true;
+    staging
+      .mapAsync(GPUMapMode.READ)
+      .then(
+        () => {
+          if (this.runtime === rt && !this.disposed)
+            this.absorbTies(bodies, new Float32Array(staging.getMappedRange()).slice());
+        },
+        // Disposed, or the device lost and rebuilt, while the read was in flight: there is nothing to give.
+        () => undefined,
+      )
+      .finally(() => {
+        rt.tieRead = false;
+        staging.destroy();
+      });
+  }
+
   private runCPU(frame: ClothFrame, steps: number): void {
     const N = this.count;
     const work: ClothWork = this.kernel.step(
@@ -654,6 +842,7 @@ export class GPUCloth implements EnginePlugin {
       frame,
       frame.tethers ? this.tetherTable() : undefined,
     );
+    if (frame.tieBodies.length) this.absorbTies(frame.tieBodies, this.kernel.tieCorrections(frame.tieBodies.length));
     const total = this.stats.work;
     total.substeps += work.substeps;
     total.particles += work.particles;
@@ -690,6 +879,7 @@ export class GPUCloth implements EnginePlugin {
         this.encode(rt, encoder, frame);
         rt.device.queue.submit([encoder.finish()]);
         this.stats.steps += n;
+        this.readTies(rt);
       } else this.runCPU(frame, n);
       done += n;
     }
@@ -756,7 +946,8 @@ export class GPUCloth implements EnginePlugin {
 
   /**
    * Puts the cloth back to a `snapshot` of a cloth of as many particles; the steps after it repeat exactly when the pins
-   * and colliders do. The pins in force now are kept. Checks the whole snapshot before it writes anything.
+   * and colliders do. The pins in force now are kept (those on bodies, and ties, starting from where the bodies are now).
+   * Checks the whole snapshot before it writes anything.
    */
   restore(snapshot: GPUClothSnapshot): void {
     this.live('restore');
@@ -775,7 +966,18 @@ export class GPUCloth implements EnginePlugin {
     for (let i = 0; i < s.length; i++)
       if (!Number.isFinite(s[i])) throw clothError(`GPUCloth.restore: snapshot value ${i} is not finite.`);
     this.mirror.set(s);
-    for (let i = 0; i < N; i++) this.mirror[i * 4 + 3] = this.pins.has(i) ? 0 : 1 / this.topology.masses[i]!;
+    for (let i = 0; i < N; i++) {
+      const pin = this.pins.get(i);
+      this.mirror[i * 4 + 3] = pin && !this.both(pin) ? 0 : 1 / this.topology.masses[i]!;
+    }
+    // The ties' corrections were all given to their bodies: none is carried over the restore, and the pins and ties on
+    // bodies start from where the bodies are now.
+    this.kernel.clearTies();
+    if (this.runtime) this.runtime.device.queue.writeBuffer(this.runtime.ties, 0, clearedTies());
+    this.absorbs.clear();
+    this.tieSlots.clear();
+    this.tiedFrom.clear();
+    for (const pin of this.pins.values()) if (pin.body) pin.from = pinPoint(pin);
     this.stats.steps = snapshot.steps;
     this.time = snapshot.time;
     // The pulls and targets from the restored time on start again.
@@ -868,6 +1070,10 @@ export class GPUCloth implements EnginePlugin {
     if (this.disposed || !rt || this.compat) return;
     const planned = this.frame;
     this.frame = null;
+    // Submitted before this frame's commands, so it reads the corrections as the last frame left them: never while the
+    // frame about to run takes a correction off (it would be read again).
+    if (!planned?.frame.ties.some((_, k) => k % GPU_CLOTH_TIE_IN_FLOATS === 3 && planned.frame.ties[k]! > 0))
+      this.readTies(rt);
     if (!planned && !this.needsUpload && this.dirtyMass.size === 0) return;
     this.encode(rt, c.encoder, planned?.frame);
     if (planned) this.stats.steps += planned.steps;
@@ -892,6 +1098,11 @@ export class GPUCloth implements EnginePlugin {
     const normals = buffer(N * 16, S | GPUBufferUsage.COPY_SRC);
     const pins = buffer(N * 32, S);
     const tethers = buffer(N * 8, S);
+    const ties = buffer(
+      MAX_GPU_CLOTH_TIE_BODIES * (GPU_CLOTH_TIE_IN_FLOATS + GPU_CLOTH_TIE_OUT_FLOATS) * 4,
+      S | GPUBufferUsage.COPY_SRC,
+      clearedTies(),
+    );
     // ponytail: the target's buffer is made with the cloth (16 bytes a particle) though most cloths set none; make it on
     // the first setTargetShape and rebuild the two bind groups if that memory matters.
     const target = buffer(N * 16, S);
@@ -962,6 +1173,7 @@ export class GPUCloth implements EnginePlugin {
     }
     const [collideP, collideL] = pipeline(CLOTH_COLLIDE_WGSL, [RW, RO, RO]);
     const [tetherP, tetherL] = pipeline(CLOTH_TETHER_WGSL, [RW, RO]);
+    const [tiesP, tiesL] = pipeline(CLOTH_TIES_WGSL, [RW, RO, RW, RO]);
     const [surfaceP, surfaceL] = pipeline(CLOTH_SURFACE_WGSL, [RO, RW, RO, RO, RO, RW]);
     this.runtime = {
       device,
@@ -971,6 +1183,9 @@ export class GPUCloth implements EnginePlugin {
       normals,
       pins,
       tethers,
+      ties,
+      tiesPass: [tiesP, group(tiesL, [{ buffer: state }, { buffer: pins }, { buffer: ties }, { buffer: tethers }])],
+      tieRead: false,
       target,
       fit: [fitP, group(fitL, [{ buffer: state }, { buffer: target }, { buffer: fit }])],
       shapes,
@@ -1066,6 +1281,14 @@ export class GPUCloth implements EnginePlugin {
     }
     q.writeBuffer(rt.slots, 0, frame.slots as Float32Array<ArrayBuffer>, 0, frame.slotCount * GPU_CLOTH_SLOT_FLOATS);
     if (frame.pinCount) q.writeBuffer(rt.pins, 0, frame.pins as Float32Array<ArrayBuffer>, 0, frame.pinCount * 8);
+    if (frame.tieBodies.length)
+      q.writeBuffer(
+        rt.ties,
+        0,
+        frame.ties as Float32Array<ArrayBuffer>,
+        0,
+        frame.tieBodies.length * GPU_CLOTH_TIE_IN_FLOATS,
+      );
     if (frame.colliderCount)
       q.writeBuffer(
         rt.shapes,
@@ -1141,6 +1364,12 @@ export class GPUCloth implements EnginePlugin {
             pass.setBindGroup(1, rt.bends[1][c]!);
             pass.dispatchWorkgroups(Math.ceil(colors[c]![1] / 64));
           }
+        }
+        if (frame.tieBodies.length) {
+          // The ties both ways, one invocation in pin order (cloth-kernel solve_ties).
+          pass.setPipeline(rt.tiesPass[0]);
+          pass.setBindGroup(1, rt.tiesPass[1]);
+          pass.dispatchWorkgroups(1);
         }
         if (frame.tethers) {
           pass.setPipeline(rt.tether[0]);

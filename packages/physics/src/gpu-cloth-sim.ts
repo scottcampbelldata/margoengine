@@ -701,8 +701,30 @@ export interface ClothPin {
   index: number;
   point: Vec3;
   body: PhysicsBody | null;
+  /** A tie the body feels (`attach`'s `twoWay`): on a dynamic body its particle keeps its mass and the body is solved with the cloth. */
+  twoWay: boolean;
   /** Where the pin was when the last step ended (the start of the next). */
   from: Vec3;
+}
+
+/** The most bodies a cloth ties both ways (each a record of the ties buffer). */
+export const MAX_GPU_CLOTH_TIE_BODIES = 32;
+/**
+ * Floats of a tied body's record: centre of mass at the frame's start and end, inverse mass, turn at the start and end,
+ * principal frame, inverse principal inertia, free turning axes, and the correction given to the body (cloth-kernel lib.rs).
+ */
+export const GPU_CLOTH_TIE_IN_FLOATS = 48;
+/** Floats of a tied body's correction: offset, velocity, turn, spin, and the offset and turn at the substep's start. */
+export const GPU_CLOTH_TIE_OUT_FLOATS = 24;
+
+/** The quaternion product a b (x, y, z, w). */
+export function quatMul(a: ArrayLike<number>, b: ArrayLike<number>): [number, number, number, number] {
+  return [
+    a[3]! * b[0]! + a[0]! * b[3]! + a[1]! * b[2]! - a[2]! * b[1]!,
+    a[3]! * b[1]! - a[0]! * b[2]! + a[1]! * b[3]! + a[2]! * b[0]!,
+    a[3]! * b[2]! + a[0]! * b[1]! - a[1]! * b[0]! + a[2]! * b[3]!,
+    a[3]! * b[3]! - a[0]! * b[0]! - a[1]! * b[1]! - a[2]! * b[2]!,
+  ];
 }
 
 /** One collider as the cloth holds it; its pose is read each frame. */
@@ -858,6 +880,10 @@ export interface ClothFrame {
   sdf: Float32Array;
   /** Whether the tether pass runs. */
   tethers: boolean;
+  /** The bodies tied both ways, by record (null for a free record; the ties pass runs when there is one). */
+  tieBodies: readonly (PhysicsBody | null)[];
+  /** {@link GPU_CLOTH_TIE_IN_FLOATS} floats a tied body. */
+  ties: Float32Array;
 }
 
 /**
@@ -875,6 +901,8 @@ export function packClothFrame(
   sdf: Float32Array,
   gusts: readonly GPUClothCue[] = [],
   pull = 0,
+  tieBodies: readonly (PhysicsBody | null)[] = [],
+  ties: Float32Array = new Float32Array(GPU_CLOTH_TIE_IN_FLOATS),
 ): ClothFrame {
   const sub = params.substeps,
     total = steps * sub,
@@ -920,6 +948,8 @@ export function packClothFrame(
       for (let a = 0; a < 3; a++) slots[at + 4 + a] = g.velocity[a]! * k;
     }
     slotsU[o + 27] = blowing;
+    slotsU[o + 60] = tieBodies.length;
+    slotsU[o + 61] = params.tethers && pins.length > 0 ? 1 : 0;
   }
   const pinData = new Float32Array(Math.max(1, pins.length) * 8);
   const pinU = new Uint32Array(pinData.buffer);
@@ -929,6 +959,14 @@ export function packClothFrame(
     pinData.set(pin.from, k * 8);
     pinU[k * 8 + 3] = pin.index;
     pinData.set(to, k * 8 + 4);
+    // A tie both ways carries its body's record number plus one in its last word (a held pin 0), and its arm from the
+    // body's centre of mass in the body's frame where a pin holds its start.
+    const tag = pin.twoWay && pin.body ? tieBodies.indexOf(pin.body) + 1 : 0;
+    if (tag > 0) {
+      const c = pin.body!.centerOfMass;
+      pinData[k * 8 + 7] = tag;
+      for (let a = 0; a < 3; a++) pinData[k * 8 + a] = pin.point[a]! - c[a]!;
+    }
   }
   const data = new Float32Array(Math.max(1, colliders.length) * GPU_CLOTH_COLLIDER_FLOATS);
   const dataU = new Uint32Array(data.buffer);
@@ -972,6 +1010,8 @@ export function packClothFrame(
     colliderCount: colliders.length,
     sdf,
     tethers: params.tethers && pins.length > 0,
+    tieBodies,
+    ties,
   };
 }
 

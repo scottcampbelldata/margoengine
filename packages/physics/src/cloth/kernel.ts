@@ -9,6 +9,9 @@ import {
   GPU_CLOTH_VERTEX_FLOATS,
   MAX_GPU_CLOTH_COLLIDERS,
   GPU_CLOTH_FRAME_SUBSTEPS,
+  GPU_CLOTH_TIE_IN_FLOATS,
+  GPU_CLOTH_TIE_OUT_FLOATS,
+  MAX_GPU_CLOTH_TIE_BODIES,
 } from '../gpu-cloth-sim.js';
 
 interface Exports {
@@ -221,6 +224,7 @@ export class ClothKernel {
       ['blockColors', Math.max(1, topology.blocks?.colors.length ?? 0) * 8],
       ['starts', topology.blocks ? (8 * N + 8) * 4 : 4],
       ['shape', (4 * N + 24) * 4],
+      ['ties', MAX_GPU_CLOTH_TIE_BODIES * (GPU_CLOTH_TIE_IN_FLOATS + GPU_CLOTH_TIE_OUT_FLOATS) * 4],
     ];
     let end = STACK * threads;
     for (const [name, bytes] of sizes) {
@@ -271,6 +275,7 @@ export class ClothKernel {
       topology.blocks?.colors.length ?? 0,
       this.at.starts!,
       this.at.shape!,
+      this.at.ties!,
     ]);
     // The barrier (two words) lies in the control region, after the generation, done, ready and error words.
     for (let k = 1; k < threads; k++) {
@@ -286,6 +291,7 @@ export class ClothKernel {
       });
       this.workers.push(worker);
     }
+    this.clearTies();
     this.u32('edges', topology.edges.length).set(topology.edges);
     this.u32('colors', topology.colors.length * 2).set(topology.colors.flat());
     this.u32('adjacency', topology.adjacency.length).set(topology.adjacency);
@@ -340,6 +346,10 @@ export class ClothKernel {
     );
     if (frame.sdf.length > 1) this.f32('sdf', frame.sdf.length).set(frame.sdf);
     if (tethers) this.u32('tethers', 2 * N).set(tethers);
+    if (frame.tieBodies.length)
+      this.f32('ties', frame.tieBodies.length * GPU_CLOTH_TIE_IN_FLOATS).set(
+        frame.ties.subarray(0, frame.tieBodies.length * GPU_CLOTH_TIE_IN_FLOATS),
+      );
     const h = this.u32('header', HEADER_WORDS);
     h[11] = frame.slotCount;
     h[12] = frame.substeps;
@@ -381,6 +391,23 @@ export class ClothKernel {
         'failed',
         'A GPUCloth worker thread stopped; make the cloth again. See https://margoengine.com/errors#gpu-cloth',
       );
+  }
+
+  /**
+   * The tied bodies' corrections after the last step ({@link GPU_CLOTH_TIE_OUT_FLOATS} floats a body, in the frame's
+   * record order), a copy.
+   */
+  tieCorrections(bodies: number): Float32Array {
+    const at = this.at.ties! + MAX_GPU_CLOTH_TIE_BODIES * GPU_CLOTH_TIE_IN_FLOATS * 4;
+    return new Float32Array(this.memory.buffer, at, bodies * GPU_CLOTH_TIE_OUT_FLOATS).slice();
+  }
+
+  /** Clears every tied body's correction (a restore). */
+  clearTies(): void {
+    const t = this.f32('ties', MAX_GPU_CLOTH_TIE_BODIES * (GPU_CLOTH_TIE_IN_FLOATS + GPU_CLOTH_TIE_OUT_FLOATS)).fill(0);
+    // Each correction's turn starts at the identity quaternion.
+    for (let b = 0; b < MAX_GPU_CLOTH_TIE_BODIES; b++)
+      t[MAX_GPU_CLOTH_TIE_BODIES * GPU_CLOTH_TIE_IN_FLOATS + b * GPU_CLOTH_TIE_OUT_FLOATS + 11] = 1;
   }
 
   /** Ends the cloth's worker threads. */

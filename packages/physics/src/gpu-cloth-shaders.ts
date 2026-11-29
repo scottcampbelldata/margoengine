@@ -36,6 +36,8 @@ struct Sim {
   seed: vec3f,
   gustCount: u32,
   gusts: array<vec4f, 8>,
+  tieBodies: u32,
+  tieTethers: u32,
 }
 @group(0) @binding(0) var<uniform> sim: Sim;
 `;
@@ -332,7 +334,8 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
 /**
  * Tethers: each free particle kept within its rest distance along the cloth (times 1 + slack) of its nearest pin, a long
  * range attachment (Kim, Chentanez and Mueller 2012): one-sided, the pin does not move. tethers holds two words a
- * particle: its nearest pin's index (0xffffffff for none, or for a pin itself) and the rest distance's bits.
+ * particle: its nearest pin's index (0xffffffff for none, or for a pin itself; bit 31 set for a particle tied both ways,
+ * which CLOTH_TIES_WGSL holds with its body) and the rest distance's bits.
  */
 export const CLOTH_TETHER_WGSL = /* wgsl */ `${SIM}
 @group(1) @binding(0) var<storage, read_write> state: array<vec4f>;
@@ -344,13 +347,158 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   if (i >= sim.count) { return; }
   let t = tethers[i];
   let p = state[i];
-  if (t.x == 0xffffffffu || p.w == 0.0) { return; }
+  if (t.x == 0xffffffffu || (t.x & 0x80000000u) != 0u || p.w == 0.0) { return; }
   let a = state[t.x].xyz;
   let d = p.xyz - a;
   let l = length(d);
   let most = bitcast<f32>(t.y) * sim.tetherStretch;
   if (!(l > most)) { return; }
   state[i] = vec4f(a + d * (most / l), p.w);
+}
+`;
+
+/**
+ * Ties both ways (cloth-kernel/src/lib.rs `solve_ties`, the same steps in the same order): one invocation, every body a
+ * tie holds solved inside the substep as a rigid body of its own mass and inertia (Mueller, Macklin, Chentanez, Jeschke
+ * and Kim 2020), as a correction (offset, velocity, turn, spin) to the path the rigid world stepped it on this frame. ties
+ * holds TIE_IN / 4 vec4 a body's record from 0 (gpu-cloth.ts `tieRecords`: centre of mass at the frame's start, w the
+ * absorb flag; at its end, w the fresh flag; inverse mass; turn at the start and end; principal frame; inverse principal
+ * inertia; free turning axes; then the correction given to the body since, taken off at the frame's first substep), and
+ * from 32 records on TIE_OUT / 4 vec4 a body's correction (offset, velocity, turn, spin, and the offset and turn at the
+ * substep's start). A tie's pin record holds its arm from the centre of mass in the body's frame in place of its start,
+ * and its record number plus one in its last word. Each tie is a zero-length XPBD attachment along the gap n,
+ * dl = -C / (w_p + n M^-1 n + (r x n) I^-1 (r x n)); a tied particle's tether (anchor word with bit 31) brings particle and
+ * body point back together, the body taking j = -C / w_b along it. One invocation keeps a body's ties in pin order.
+ * Uncompiled until the final pass's check:wgsl and gpu-cloth-check.mjs (Node's Dawn segfaults on every cloth shader here).
+ */
+export const CLOTH_TIES_WGSL = /* wgsl */ `${SIM}
+@group(1) @binding(0) var<storage, read_write> state: array<vec4f>;
+@group(1) @binding(1) var<storage, read> pins: array<vec4f>;
+@group(1) @binding(2) var<storage, read_write> ties: array<vec4f>;
+@group(1) @binding(3) var<storage, read> tethers: array<vec2u>;
+
+const TIE_IN4 = 12u;
+const TIE_OUT4 = 6u;
+const OUT_BASE = 384u;
+
+fn qmul(a: vec4f, b: vec4f) -> vec4f {
+  return vec4f(a.w * b.xyz + b.w * a.xyz + cross(a.xyz, b.xyz), a.w * b.w - dot(a.xyz, b.xyz));
+}
+fn conj(q: vec4f) -> vec4f { return vec4f(-q.xyz, q.w); }
+fn qnorm(q: vec4f) -> vec4f {
+  let l = length(q);
+  if (l > 0.0) { return q / l; }
+  return vec4f(0.0, 0.0, 0.0, 1.0);
+}
+fn turned(q: vec4f, t: vec3f) -> vec4f { return qnorm(q + 0.5 * qmul(vec4f(t, 0.0), q)); }
+fn rot(q: vec4f, v: vec3f) -> vec3f {
+  let t = 2.0 * cross(q.xyz, v);
+  return v + q.w * t + cross(q.xyz, t);
+}
+fn qmix(a: vec4f, b: vec4f, t: f32) -> vec4f {
+  var s = 1.0;
+  if (dot(a, b) < 0.0) { s = -1.0; }
+  return normalize(a + (s * b - a) * t);
+}
+fn inertia(rb: u32, q: vec4f, v: vec3f) -> vec3f {
+  let lock = ties[rb + 7u].xyz;
+  let l = rot(conj(q), v * lock) * ties[rb + 6u].xyz;
+  return rot(q, l) * lock;
+}
+fn arm_turn(rb: u32, cor: u32) -> vec4f {
+  return qmul(ties[cor + 2u], qmix(ties[rb + 3u], ties[rb + 4u], sim.alpha1));
+}
+fn eff(rb: u32, r: vec3f, n: vec3f, q: vec4f) -> vec4f {
+  let rn = cross(r, n);
+  let irn = inertia(rb, qmul(q, ties[rb + 5u]), rn);
+  return vec4f(irn, dot(ties[rb + 2u].xyz * n, n) + dot(rn, irn));
+}
+
+@compute @workgroup_size(1)
+fn main() {
+  let start0 = sim.alpha0 == 0.0;
+  for (var b = 0u; b < sim.tieBodies; b++) {
+    let rb = b * TIE_IN4;
+    let cor = OUT_BASE + b * TIE_OUT4;
+    var dx = ties[cor].xyz;
+    var dv = ties[cor + 1u].xyz;
+    var dq = ties[cor + 2u];
+    var dw = ties[cor + 3u].xyz;
+    if (start0 && ties[rb + 1u].w > 0.0) {
+      dx = vec3f(0.0);
+      dv = vec3f(0.0);
+      dq = vec4f(0.0, 0.0, 0.0, 1.0);
+      dw = vec3f(0.0);
+    }
+    if (start0 && ties[rb].w > 0.0) {
+      dx -= ties[rb + 8u].xyz;
+      dv -= ties[rb + 9u].xyz;
+      dq = qnorm(qmul(dq, conj(ties[rb + 10u])));
+      dw -= ties[rb + 11u].xyz;
+    }
+    ties[cor + 1u] = vec4f(dv, 0.0);
+    ties[cor + 3u] = vec4f(dw, 0.0);
+    ties[cor + 4u] = vec4f(dx, 0.0);
+    ties[cor + 5u] = dq;
+    ties[cor] = vec4f(dx + dv * sim.dt, 0.0);
+    ties[cor + 2u] = turned(dq, dw * sim.dt);
+  }
+  for (var k = 0u; k < sim.pinCount; k++) {
+    let a = pins[2u * k];
+    let tag = pins[2u * k + 1u].w;
+    if (!(tag > 0.0)) { continue; }
+    let b = u32(tag) - 1u;
+    let rb = b * TIE_IN4;
+    let cor = OUT_BASE + b * TIE_OUT4;
+    let i = bitcast<u32>(a.w);
+    var p = state[i];
+    var dx = ties[cor].xyz;
+    var dq = ties[cor + 2u];
+    var q = arm_turn(rb, cor);
+    var r = rot(q, a.xyz);
+    let centre = mix(ties[rb].xyz, ties[rb + 1u].xyz, sim.alpha1);
+    let gap = p.xyz - (centre + dx + r);
+    let len = length(gap);
+    if (!(len > 1e-12)) { continue; }
+    let n = gap / len;
+    let e = eff(rb, r, n, q);
+    let w = p.w + e.w;
+    if (!(w > 0.0)) { continue; }
+    let dl = -len / w;
+    p = vec4f(p.xyz + p.w * dl * n, p.w);
+    dx -= ties[rb + 2u].xyz * dl * n;
+    dq = turned(dq, -dl * e.xyz);
+    let t = tethers[i];
+    if (sim.tieTethers != 0u && t.x != 0xffffffffu && (t.x & 0x80000000u) != 0u) {
+      let d = p.xyz - state[t.x & 0x7fffffffu].xyz;
+      let l = length(d);
+      let most = bitcast<f32>(t.y) * sim.tetherStretch;
+      if (l > most) {
+        let m = d / l;
+        q = qmul(dq, qmix(ties[rb + 3u], ties[rb + 4u], sim.alpha1));
+        r = rot(q, a.xyz);
+        let f = eff(rb, r, m, q);
+        let cut = l - most;
+        p = vec4f(p.xyz - cut * m, p.w);
+        if (f.w > 0.0) {
+          let j = -cut / f.w;
+          dx += ties[rb + 2u].xyz * j * m;
+          dq = turned(dq, j * f.xyz);
+        }
+      }
+    }
+    state[i] = p;
+    ties[cor] = vec4f(dx, 0.0);
+    ties[cor + 2u] = dq;
+  }
+  for (var b = 0u; b < sim.tieBodies; b++) {
+    let cor = OUT_BASE + b * TIE_OUT4;
+    ties[cor + 1u] = vec4f((ties[cor].xyz - ties[cor + 4u].xyz) / sim.dt, 0.0);
+    let d = qmul(ties[cor + 2u], conj(ties[cor + 5u]));
+    var s = 2.0 / sim.dt;
+    if (d.w < 0.0) { s = -s; }
+    ties[cor + 3u] = vec4f(d.xyz * s, 0.0);
+  }
 }
 `;
 

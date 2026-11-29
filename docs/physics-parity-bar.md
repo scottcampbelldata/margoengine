@@ -303,9 +303,10 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
   inside a collider leaves it at 0.1 m/s, KB-SOFT-STARTPOP1 fixed); 6 met; 7 met (the GPU cloth's target shape landed on
   2026-11-29); 8 met. The row stays open.
   Open against the eight points: (4) the GPU cloth's
-  ties to dynamic bodies are one way: two-way ties were built and measured (momentum to 2e-5 at 8 substeps) but a box
-  hung on a stiff strip rings and grows, because the body's turn answers a frame late; it needs the body's inertia in the
-  cloth's own solve; (6) the CPU route's threads landed (`threads`, a static schedule, the same bits at 1 to 8 threads, each thread's work counted); and speed against the rival's demo (quiet speed phase).
+  ties to dynamic bodies are two way since 2026-11-29 (each tied body solved in the cloth's substeps with its mass and
+  inertia, Mueller et al. 2020: momentum whole, angular momentum to first order in the substep, the energy of a hung or
+  swung box never rising, `tests/gpu-cloth-ties.test.js`; the WGSL pass not yet compiled on a GPU); its colliders on
+  dynamic bodies are still one way (a cloth draped on a free body does not weigh on it); (6) the CPU route's threads landed (`threads`, a static schedule, the same bits at 1 to 8 threads, each thread's work counted); and speed against the rival's demo (quiet speed phase).
 
 ### P7. SOFT-02 Ropes and chains
 
