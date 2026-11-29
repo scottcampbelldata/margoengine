@@ -941,6 +941,12 @@ export class StageEmitter {
           this.storeBuffer(r, `(${this.load(r)} ${s.op === '++' ? '+' : '-'} ${one})`);
           return;
         }
+        const one = (): string => this.literal(1, elementOfT(storeOf(s.lhs.type)) as ScalarType);
+        const write = this.vectorWrite(s.lhs, (v) => `(${v} ${s.op === '++' ? '+' : '-'} ${one()})`, true);
+        if (write) {
+          this.line(`${write};`);
+          return;
+        }
         const r = this.lvalue(s.lhs, false);
         this.line(`${r}${s.op};`);
         return;
@@ -1295,6 +1301,9 @@ export class StageEmitter {
         return this.value(s.call);
       case 'assign': {
         if (!s.lhs) return this.value(s.rhs);
+        // A vector component write goes through its helper (`vectorWrite`); a compound one keeps `v[c] op= x` (no temporaries in a header).
+        const write = s.op === '=' ? this.vectorWrite(s.lhs, () => this.value(s.rhs), false) : null;
+        if (write) return write;
         const target = this.lvalue(s.lhs, false);
         if (s.op === '=') return `${target} = ${this.value(s.rhs)}`;
         const bin = s.op.slice(0, -1),
@@ -1334,12 +1343,21 @@ export class StageEmitter {
         this.storeBuffer(r, this.value(rhs));
         return;
       }
-      this.line(`${this.lvalue(lhs, false)} = ${this.value(rhs)};`);
+      const write = this.vectorWrite(lhs, () => this.value(rhs), false);
+      this.line(`${write ?? `${this.lvalue(lhs, false)} = ${this.value(rhs)}`};`);
       return;
     }
     const bin = op.slice(0, -1);
     const store = storeOf(lhs.type),
       el = elementOfT(store) as ScalarType;
+    if (!buffer) {
+      const left = { kind: 'literal', type: store, start: 0, end: 0 } as IRExpr;
+      const write = this.vectorWrite(lhs, (v) => this.binaryText(bin, left, rhs, store, v), true);
+      if (write) {
+        this.line(`${write};`);
+        return;
+      }
+    }
     const direct =
       (bin === '+' || bin === '-' || bin === '*' || bin === '&' || bin === '|' || bin === '^') && !(el.name === 'bool');
     if (buffer) {
@@ -1481,6 +1499,12 @@ export class StageEmitter {
    * which fxc compiles slowly (KB-COMPAT-LOSTWHY1).
    */
   private vectorPick(t: Type): string | null {
+    const tag = this.vectorTag(t);
+    return tag ? this.helper(`_vi${tag}`) : null;
+  }
+
+  /** The helper suffix (`f3`, `u4`, ...) of a vector type the select helpers cover, or null. */
+  private vectorTag(t: Type): string | null {
     if (t.kind !== 'vector') return null;
     const s = t.element;
     const tag = isUint(s)
@@ -1492,8 +1516,28 @@ export class StageEmitter {
           : s.name === 'f32' || s.name === 'abstract-float'
             ? 'f'
             : null;
-    return tag ? this.helper(`_vi${tag}${t.size}`) : null;
+    return tag ? `${tag}${t.size}` : null;
   }
+
+  /**
+   * A write to a component of a vector variable at a runtime index, as a call of the branch helper `_vw<tag>`
+   * (helpers.ts `vectorWrites`) instead of `v[c] = x`, which ANGLE's Direct3D back end emulates with a read and a write
+   * helper per use (KB-COMPAT-LOSTWHY1). `value` builds the new component from the current one's text (compound
+   * assignment, increment); with it the vector and the index are evaluated once, into temporaries. Null when `lhs` is
+   * no such write (a constant index, an array, a buffer, a pointer let, an f16 vector).
+   */
+  private vectorWrite(lhs: IRExpr, value: (current: string) => string, compound: boolean): string | null {
+    if (lhs.kind !== 'index' || typeof lhs.index.value === 'number' || this.inBuffer(lhs)) return null;
+    const outer = storeOf(lhs.object.type),
+      tag = this.vectorTag(outer);
+    if (!tag) return null;
+    const base = this.ref(lhs.object, compound);
+    if (base.kind !== 'lvalue') return null;
+    const c = this.clampedIndex(lhs.index, String((outer as { size: number }).size), compound);
+    const current = compound ? `${this.helper(`_vi${tag}`)}(${base.code}, ${c})` : '';
+    return `${this.helper(`_vw${tag}`)}(${base.code}, ${c}, ${value(current)})`;
+  }
+
 
   /** A dynamic index clamped into [0, n): WGSL keeps out-of-bounds accesses inside the array. */
   private clampedIndex(index: IRExpr, n: string, stable: boolean): string {

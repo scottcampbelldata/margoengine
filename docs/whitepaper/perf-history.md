@@ -15,7 +15,12 @@
   shadow 2.47 to 2.24 s (same method), mesh PBR hit 40.07 to 36.35 s and shadow 7.80 to 6.57 s (medians).
   Third cut: the layer reads a vector component at a runtime index by a select chain, not `v[c]` (which ANGLE's
   Direct3D back end emulates with a helper per use): base hit 3.80 to 2.81 s (minimum of five rounds), mesh PBR's
-  largest program 26.28 to 16.35 s (three rounds, loaded); one small base program slower, 0.31 to 0.46 s.
+  largest program 26.28 to 16.35 s (three rounds, loaded). A small base program first reported slower (0.31 to
+  0.46 s) was a mismatched pair (different ZPAGE constants); matched, it is 0.24 to 0.24 s over 21 rounds and no
+  changed program is slower.
+  Fourth cut: writes `v[c] = x` to a local vector by branches that each write one fixed component, not `v[c]`: mesh
+  PBR's program with writes 4.32 to 3.90 s, base 0.87 to 0.86 s (five rounds, alone); a select form, 3.93 to 4.50 s,
+  was rejected.
   Same read-backs and images before and after. Known bug KB-COMPAT-LOSTWHY1; method in
   [reproduce.md](reproduce.md#staged-path-programs-direct3d-11-compile-2026-11-29).
 

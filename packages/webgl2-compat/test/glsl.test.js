@@ -216,7 +216,7 @@ test('dynamic indexes are clamped into range; constant ones are kept', () => {
 // KB-COMPAT-LOSTWHY1 (third cut): a GLSL `v[c]` on a vector with a runtime `c` makes ANGLE's Direct3D back end write a
 // dyn_index helper per use, which fxc compiles slowly (the voxel tracer's hit program: 3.03 s). Reads pick the
 // component by selects instead; constant indexes, arrays and matrices keep `[ ]`.
-test('runtime vector component reads pick by selects; constant ones, arrays and writes keep [ ]', () => {
+test('runtime vector component reads pick by selects; constant ones and arrays keep [ ]', () => {
   const glsl = frag(
     '',
     'let i = u32(p.x) % 4u; let a = vec2f(p.x, 2.0); let b = vec3f(p.y, 3.0, 4.0); let c = vec4f(p); ' +
@@ -232,11 +232,52 @@ test('runtime vector component reads pick by selects; constant ones, arrays and 
   assert.match(glsl, /bool _vib3\(bvec3 v, int c\)/);
   assert.match(glsl, /_vif3\(\(\w+ \* 2\.0\), int\(min\(/, 'an expression object is an argument, evaluated once');
   assert.match(glsl, /_vif3\(lw_\d+, int\(min\(/, 'a vector variable read picks too');
-  // The only runtime bracket indexes left: the array read and the vector write; the constant b[1] stays.
+  // The only runtime bracket index left is the array read (the vector write picks too); the constant b[1] stays.
   assert.match(glsl, /lb_\d+\[1\]/, 'a constant index stays');
   assert.match(glsl, /larr_\d+\[int\(min\(/, 'an array keeps [ ]');
-  assert.match(glsl, /lw_\d+\[int\(min\([^\n]*\] = 1\.0;/, 'a write keeps [ ]');
-  assert.equal(glsl.match(/l\w+\[int\(min\(/g)?.length, 2, 'no other runtime [ ] on a local');
+  assert.match(glsl, /_vwf3\(lw_\d+, int\(min\([^\n]*\), 1\.0\);/, 'a write picks by selects');
+  assert.equal(glsl.match(/l\w+\[int\(min\(/g)?.length, 1, 'no other runtime [ ] on a local');
+});
+
+test('runtime vector component writes go through branch helpers; the vector and index of a compound write are read once', () => {
+  const glsl = frag(
+    '',
+    'let i = u32(p.x) % 4u; var a = vec2f(0.0); var b = vec3i(0); var c = vec4u(0u); var g = vec3<bool>(false); ' +
+      'var m = array<vec3f, 2>(vec3f(0.0), vec3f(1.0)); a[i] = 1.0; b[i] += 2; c[i]++; c[i] >>= 1u; g[i] = true; ' +
+      'm[i % 2u][i] *= 3.0; b[1] = 5; for (var k = vec2u(0u); k.x < 2u; k[i] = k.x + 1u) {} ' +
+      'return vec4u(u32(a.x), u32(b.y), c.z + u32(g.x), u32(m[0].y));',
+  );
+  for (const name of ['_vwf2', '_vwi3', '_vwu4', '_vwb3', '_vwf3', '_vwu2'])
+    assert.ok(glsl.includes(`${name}(`), `${name} is used`);
+  assert.match(
+    glsl,
+    /void _vwf3\(inout vec3 v, int c, float x\) \{ if \(c < 1\) v\.x = x; else if \(c < 2\) v\.y = x; else v\.z = x; \}/,
+  );
+  // A compound write: the clamped index goes to a temporary that both the read and the write use.
+  assert.match(glsl, /int (_t\d+) = int\(min\([^\n]*;\s*_vwi3\(lb_\d+, \1, \(_vii3\(lb_\d+, \1\) \+ 2\)\);/);
+  assert.match(glsl, /int (_t\d+) = int\(min\([^\n]*;\s*_vwu4\(lc_\d+, \1, \(_viu4\(lc_\d+, \1\) \+ 1u\)\);/);
+  // The array element of a nested compound write is evaluated once too (its index in a temporary).
+  assert.match(glsl, /_vwf3\(lm_\d+\[_t\d+\], _t\d+, /);
+  assert.match(glsl, /_vwu2\(lk_\d+, int\(min\(/, 'a for-loop update writes by selects');
+  assert.match(glsl, /lb_\d+\[1\] = 5;/, 'a constant index stays');
+  assert.doesNotMatch(glsl, /l[abcgkm]_\d+(\[_t\d+\])?\[(int\(min|clamp|_t)[^\n]*\] (=|\+=|\*=|>>=)/, 'no [ ] write');
+});
+
+test('every vector write helper sets exactly component c and keeps the others bit for bit (no arithmetic)', () => {
+  const values = [1.5, Number.NaN, -0, 7],
+    x = -2.25;
+  // The helper's GLSL body, run as JavaScript (if/else, < and = mean the same; v.x is v[0]) on a copy of the values.
+  for (const [name, helper] of Object.entries(GLSL_HELPERS).filter(([k]) => /^_vw[fiub][234]$/.test(k))) {
+    const n = Number(name[4]),
+      body = /\) \{ (.*) \}$/.exec(helper.source)[1].replace(/v\.([xyzw])/g, (_, k) => `v[${'xyzw'.indexOf(k)}]`);
+    const write = new Function('v', 'c', 'x', `${body} return v;`);
+    for (let c = 0; c < n; c++) {
+      const out = write(values.slice(0, n), c, x);
+      assert.equal(out.length, n, name);
+      for (let k = 0; k < n; k++) assert.ok(Object.is(out[k], k === c ? x : values[k]), `${name} at ${c}, component ${k}`);
+    }
+  }
+  assert.equal(Object.keys(GLSL_HELPERS).filter((k) => /^_vw/.test(k)).length, 12);
 });
 
 test('every vector pick helper returns exactly v[c] for each in-range component (no arithmetic)', () => {

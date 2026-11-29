@@ -128,6 +128,7 @@ export const HELPERS: Readonly<Record<string, Helper>> = {
   _asin: { source: `float _asin(float x) { return _atan2(x, sqrt((1.0 - x) * (1.0 + x))); }`, deps: ['_atan2'] },
   _acos: { source: `float _acos(float x) { return _atan2(sqrt((1.0 - x) * (1.0 + x)), x); }`, deps: ['_atan2'] },
   ...vectorPicks(),
+  ...vectorWrites(),
 };
 
 /**
@@ -149,6 +150,28 @@ function vectorPicks(): Record<string, Helper> {
       let pick = `v.${'xyzw'[n - 1]}`;
       for (let k = n - 2; k >= 0; k--) pick = `(c < ${k + 1} ? v.${'xyzw'[k]} : ${pick})`;
       out[`_vi${e}${n}`] = { source: `${scalar} _vi${e}${n}(${vec}${n} v, int c) { return ${pick}; }` };
+    }
+  return out;
+}
+
+/**
+ * `_vw<e><n>(v, c, x)`: writes `x` to component `c` (already clamped to [0, n)) of a vector variable by a chain of
+ * branches, each writing one fixed component, the others kept as they are: exactly `v[c] = x`, which ANGLE's Direct3D
+ * back end emulates with a read and a write helper of its own per use (KB-COMPAT-LOSTWHY1, fourth cut). A rebuild of the
+ * whole vector by `c == k ? x : v.k` selects compiled slower in fxc (mesh PBR program 3.93 to 4.50 s).
+ */
+function vectorWrites(): Record<string, Helper> {
+  const out: Record<string, Helper> = {};
+  for (const [e, scalar, vec] of [
+    ['f', 'float', 'vec'],
+    ['i', 'int', 'ivec'],
+    ['u', 'uint', 'uvec'],
+    ['b', 'bool', 'bvec'],
+  ] as const)
+    for (const n of [2, 3, 4]) {
+      let write = `v.${'xyzw'[n - 1]} = x;`;
+      for (let k = n - 2; k >= 0; k--) write = `if (c < ${k + 1}) v.${'xyzw'[k]} = x; else ${write}`;
+      out[`_vw${e}${n}`] = { source: `void _vw${e}${n}(inout ${vec}${n} v, int c, ${scalar} x) { ${write} }` };
     }
   return out;
 }

@@ -6072,13 +6072,30 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   keep `[ ]`. Paired offline `D3DCompile` of re-extracted HLSL (Edge, ANGLE D3D11; old and new interleaved, minimum of
   five rounds, one at a time, loaded workstation): base hit 3.80 to 2.81 s, a shadow-sized program 2.32 to 1.98 s; mesh
   PBR's largest program 26.28 to 16.35 s and another 6.53 to 2.11 s (three rounds, nine pairs at once, so loaded);
-  one small base program got slower, 0.31 to 0.46 s, and one mesh PBR program is even (6.76 to 6.29 s). The `dyn_index`
-  helpers in the largest programs went from 4 to 40 each to 0; two programs keep 8, from writes. Same output: 30 of 30
+  one mesh PBR program is even (6.76 to 6.29 s). A small base program first read as slower, 0.31 to 0.46 s, was a
+  mismatched pair: the pairing script matched programs by function names only, so the old ZPAGE 0 build met the new
+  ZPAGE 2 build. Matched by their constants as well, every changed program is even or faster (three rounds, one at a
+  time, loaded): that one 0.27 to 0.29 s (0.24 to 0.24 s over 21 rounds) and its ZPAGE 2 twin 0.46 to 0.44 s; the
+  other base programs 0.86 to 1.96 s even within 0.05 s or faster (1.96 to 1.64, 1.63 to 1.52); mesh PBR's largest
+  14.69 to 11.66 s, 5.19 to 2.13, 4.89 to 4.44, 2.86 to 2.61, 0.98 to 0.82 and 1.23 to 1.23 s (one program of each
+  shape). The `dyn_index` helpers in the largest programs went from 4 to 40 each to 0; two programs kept 8, from
+  writes, fixed in the fourth cut below. Same output: 30 of 30
   browser-check digests on the layer over Vulkan, over Direct3D 11 and on WebGPU, and the read-backs of resampled
   (402), guiding (621), mesh-pbr (126) and media (35) the same old and new. Pinned by
   `packages/webgl2-compat/test/glsl.test.js` (the picks are used, constant indexes, arrays and writes keep `[ ]`, and
   each helper returns exactly `v[c]`, NaN and -0 included). Not run before the push: the corpus draw on every program
   (local CI runs the whole layer).
+  2026-11-29, fourth cut (lane A): a write `v[c] = x` to a local vector at a runtime index (and `v[c] op= x`, `v[c]++`)
+  goes through `_vw<e><n>(v, c, x)` (`vectorWrites` in `glsl/helpers.ts`, `vectorWrite` in `glsl/emit.ts`), a chain of
+  branches each writing one fixed component: exactly the indexed write. A compound write reads the vector and index
+  once, into temporaries. ANGLE had made a read and a write `dyn_index` helper for each (8 in two programs; now 0 in
+  every captured base and mesh PBR program). Rebuilding the vector with `c == k ? x : v.k` selects was measured first
+  and rejected: mesh PBR's program 3.93 to 4.50 s. The branch form, paired five rounds alone on re-extracted HLSL:
+  that program 4.32 to 3.90 s, the base one 0.87 to 0.86 s; no other program's text changes. Same output, before and after: 30 of 30
+  browser-check digests on the layer over Vulkan and over Direct3D 11, and the read-backs of resampled (402), guiding
+  (621), media (35), spectral (54), mesh (114), compose (212), mesh-pbr (126) and mesh-pbr-lobes (66).
+  Pinned by `glsl.test.js` (every write form uses its helper, a compound write reads once, each helper sets exactly
+  component c and keeps the others bit for bit, NaN and -0 included).
   Still open: hit (3.03 s) just above the 3.0 s wanted; ANGLE turns every runtime vector index into a `dyn_index`
   switch function, and emitting those reads as selects in the layer (`webgl2-compat` GLSL emit) measured 0.83 on
   hit and 0.81 to 0.83 on mesh PBR hit, the next cut, with layer-wide proof; localX's motion branches (about 28% of

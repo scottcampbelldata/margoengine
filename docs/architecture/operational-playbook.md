@@ -1500,7 +1500,13 @@ the same component. Evidence: base hit 3.80 to 2.81 s and mesh PBR's largest pro
 `D3DCompile` (paired, loaded), 30 of 30 browser-check digests (layer over Vulkan and D3D11, WebGPU) and the read-backs
 of resampled, guiding, mesh-pbr and media the same old and new; glsl.test.js pins the emit and each helper's pick.
 Missing before the push: the corpus draw over every program on D3D11 and Vulkan (local CI), a quiet-machine rerun of
-the times, and writes `v[c] = x`, which still make helpers (8 in two programs).
+the times. The small base program once listed as slower (0.31 to 0.46 s) was a mismatched pair (ZPAGE 0 against
+ZPAGE 2); matched by constants every changed program is even or faster. Fourth cut (2026-11-29): writes `v[c] = x`,
+`v[c] op= x` and `v[c]++` to a local vector go through `_vw<e><n>`, branches that each write one fixed component
+(exactly the indexed write), which removes ANGLE's last 8 `dyn_index` helpers in two programs: mesh PBR's 4.32 to
+3.90 s, base 0.87 to 0.86 s (paired, five rounds); a select rebuild of the vector measured slower (3.93 to 4.50 s) and
+was not used. Same output: 30 of 30 browser-check digests on the layer over
+Vulkan and Direct3D 11, and the 1,630 read-backs of the eight pathtracer browser scripts, before and after.
 The WebKit row passed 10 of 10 runs (waits not timed one by one). Second cut (2026-11-29): a cut-out material's plain
 cell and a shaped cell share one inlined texel walk, `zShapeWalk` (`SHAPE_WALK`, `SHADOW_WALK`), in place of
 `cutThrough` plus `shapeCut`: hit 3.79 to 3.03 s, shadow 2.47 to 2.24 s, mesh PBR hit and shadow ratios 0.91 and 0.84,
