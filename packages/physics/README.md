@@ -4273,7 +4273,9 @@ queries still give the perturbation. Use `parcelTransport()` to read the mean cu
 Both solvers use the same signed cell, rest density and 60 Hz clock. Set `sponge: 0` and keep all
 water columns positive. Start DFSPH with at least one active particle at the matching density so
 the planner can establish a common particle mass. If a later member of the staggered group fails
-after DFSPH advances, restore the preceding whole-world snapshot before retrying.
+after DFSPH advances, restore the whole-world snapshot taken before that tick, then advance again.
+The rerun matches a run that never failed, bit for bit. Advancing without the restore throws a
+`state` error, because DFSPH has already stepped.
 
 ```ts
 import { DfsphSolver } from 'margoengine/physics/dfsph';

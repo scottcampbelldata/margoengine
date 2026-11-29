@@ -113,7 +113,9 @@ function gridOf(state: Float64Array): WakeSourceGrid {
  * Use the same cell and 60 Hz staggered order: planner, DFSPH, then wake. Establish matching
  * rest density with at least one live particle before emitting. Actual accepted receipts settle volume and
  * horizontal impulse. Vertical momentum and local shear need a different receiver.
- * After an error between staggered solvers, restore the previous whole-world snapshot before re-advancing.
+ * After an error inside the group, restore the whole-world snapshot taken before that tick and advance again: the
+ * run then matches one that never failed, bit for bit. Advancing without the restore is refused, because DFSPH may
+ * already have stepped.
  */
 export class WakeParcelExchange implements Solver<WakeParcelCommands> {
   readonly id: string;
@@ -193,7 +195,14 @@ export class WakeParcelExchange implements Solver<WakeParcelCommands> {
     const previousTick = this.words(this.history)[2]!;
     if (!Number.isSafeInteger(tick) || tick < 0 || tick < previousTick)
       throw parcelFailure('Advance parcel planning in clock order, or restore the earlier world snapshot first.');
-    if (tick === previousTick) return;
+    if (tick === previousTick) {
+      // Planned, but the wake never accepted it: a member failed after this planner ran, and DFSPH may have stepped.
+      if (inputs.get(this.transport.name)?.tick === tick - 1)
+        throw parcelFailure(
+          'A solver in the wake parcel group failed part way through this tick. You must restore the whole-world snapshot taken before it, then advance again.',
+        );
+      return;
+    }
     const commands = this.commands ? this.commands(tick) : [];
     if (!Array.isArray(commands) || commands.length > this.capacity)
       throw parcelFailure('Keep the number of parcel commands within the shared parcel capacity.');

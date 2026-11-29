@@ -232,6 +232,42 @@ test('an unauthenticated receipt leaves the whole accepted wake and ticket reusa
   assert.deepEqual(world.takeSnapshot().bytes, reference.world.takeSnapshot().bytes);
 });
 
+test('a failure inside the group is refused until the snapshot is restored, then replays bit for bit', async () => {
+  const { world, wake, liquid } = await make();
+  const reference = await make();
+  const startVolume = wakeVolume(wake, depth) + liquid.mass / density;
+  const startP = liquidMomentum(liquid);
+  world.advance(1);
+  const before = world.takeSnapshot();
+  const accepted = wake.parcelTransport();
+  // Tick 1 emits a parcel. The planner and DFSPH step, then the wake fails before it accepts anything.
+  const step = wake.step;
+  wake.step = () => {
+    throw new Error('injected wake failure');
+  };
+  assert.throws(() => world.advance(2), /injected wake failure/);
+  wake.step = step;
+  assert.equal(liquid.statistics.particles, 1, 'DFSPH already holds the emitted parcel');
+  assert.deepEqual(wake.parcelTransport(), accepted);
+  const torn = world.takeSnapshot();
+  assert.notDeepEqual(torn.bytes, before.bytes);
+  assert.throws(() => world.advance(2), {
+    code: 'state',
+    message: /failed part way through this tick. You must restore the whole-world snapshot.*errors#physics-wake/,
+  });
+  assert.deepEqual(world.takeSnapshot().bytes, torn.bytes, 'the refusal steps nothing a second time');
+  world.restoreSnapshot(before.bytes);
+  world.advance(5);
+  reference.world.advance(5);
+  assert.deepEqual(world.takeSnapshot().bytes, reference.world.takeSnapshot().bytes);
+  const volume = wakeVolume(wake, depth);
+  const p = liquidMomentum(liquid);
+  const { current } = wake.parcelTransport();
+  near(volume + liquid.mass / density, startVolume, 8 * grid.cells[0] * grid.cells[1] * Number.EPSILON * startVolume);
+  const pBound = 32 * Number.EPSILON * Math.max(...startP.map(Math.abs));
+  for (const axis of [0, 1]) near(density * volume * current[axis] + p[axis], startP[axis], pBound);
+});
+
 test('emission receipts bind the live particle slot and exact requested impulse', async () => {
   const simulation = await make();
   const reference = await make();
