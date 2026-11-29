@@ -180,6 +180,15 @@ export const entries = [
     fix: 'Take the ground from `CRATER_GROUNDS` or fit constants within the ranges the message names, pass a charge energy above 0 J and a depth of 0 m or more, give the world gravity, pass shells from 4 to 256 and size and pace from 0.1 to 10, add the solver with `world.add(solver, {bed: {...}})`, keep the ExplosionSolver and CraterSolver in one origin cell, and read rows from 0 to the capacity minus 1.',
   },
   {
+    id: 'plumes',
+    title: '@margoengine/physics/plume: the thermal an explosion lifts',
+    kind: 'family',
+    messages: [],
+    cause:
+      "The plume entry was given something it cannot use: heat or a fireball radius not above 0, a release that is not three finite numbers, a time outside 0 to 7,200 s, air at height 0 outside 150 to 350 K or 10 to 200 kPa, a lapse rate of 0.1 K/m or more either way, gravity outside 0 to 100 m/s^2, an entrainment outside 0 to 1 or an added mass outside 0 to 2, a PlumeSolver given another field than an ExplosionSolver's hot gas or added before it, or a thermal index past its rows.",
+    fix: "Pass the value the message names, in SI units (joules, metres, seconds, kelvin, pascals): heat and a radius above 0 (FIRE-05's hot gas gives both), air within the ranges named, `new PlumeSolver(source.hotGasField)` added after its ExplosionSolver, and a thermal index from 0 to one less than the charges and guns.",
+  },
+  {
     id: 'ship-waves',
     title: '@margoengine/physics/ship-waves: the steady wave pattern of a hull under way',
     kind: 'family',
@@ -556,7 +565,8 @@ export const entries = [
     title: '@margoengine/physics/seakeeping hulls, sea queries and loads',
     kind: 'family',
     messages: [],
-    cause: 'A hull mesh, rigid body row, sea sample, coupled field, panel setting or computed load is invalid, or the wake `panels` tier was set without `advance: true`, with `reaction`, or to something other than `shipPressure`.',
+    cause:
+      'A hull mesh, rigid body row, sea sample, coupled field, panel setting or computed load is invalid, or the wake `panels` tier was set without `advance: true`, with `reaction`, or to something other than `shipPressure`.',
     fix: 'Use a closed outward-wound mesh, finite metre coordinates, one hull per rigid row, and the rigid rate and origin cell size. Keep the sea in the hull’s cell and supply finite sea heights, pressures and velocities. Reduce the scale, density or relative speed when a force exceeds the rigid columns. For the wake panels tier pass `shipPressure` from @margoengine/physics/ship-waves with `advance: true` and no `reaction`.',
   },
   {
@@ -599,6 +609,15 @@ export const entries = [
     messages: [],
     cause: 'A wake step, incoming source bank or computed wave exceeds the supported range.',
     fix: 'Use a live wake, positive finite duration and resolved grid. Supply finite pressure and volume in aligned f64 rows in their owning memory and match the wake and source signed cells. Reduce forcing when a wave or its velocity would overflow.',
+  },
+  {
+    id: 'physics-sea',
+    title: '@margoengine/physics/sea spectral sea surface',
+    kind: 'family',
+    messages: [],
+    cause:
+      'A SpectralSea was given waves that are not a spectrum or spectrum field, a spectrum that is not a finite grid of energies, or a gravity, seed, place, temperature, current, patch, time or output array out of range.',
+    fix: 'Pass the wave solver field or a spectrum with finite increasing frequencies above 0, finite directions, one finite energy of at least 0 for each frequency and direction, a depth of at least 0 (Infinity for deep water) and a positive water density. Use positive finite gravity, a whole seed from 0 to 2^32 - 1, a finite place and kelvin temperature, a water flow field as current and surfaces with `sample(x, z)` as patches. Give `waveComponents` a finite time and a Float32Array of four numbers a wave.',
   },
   {
     id: 'physics-sail',

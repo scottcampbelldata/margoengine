@@ -2619,6 +2619,13 @@ live in two packages and take different inputs. The rows' evidence files were ch
   The sea is within 2 sd on every statistic, closer than Naess's bandwidth model on 5 of the 6 height rows (Naess is
   closer on H1/10 of 2021-01-26) and closer than Rayleigh on all. Before the fix the same comparison missed H1/10 of
   2020-11-09 by 4.2 sd.
+- **Point 5 in part (2026-11-29):** every refusal of `SpectralSea` is a coded `MargoError` ('state', help link
+  `errors#physics-sea`, entry in scripts/errors/entries.js and site/errors.html) naming its fix, replacing the bare
+  TypeError and RangeError (audit to-do 7); a spectrum with a NaN, infinite or negative energy, frequencies that are not
+  finite, above 0 and increasing, a non-finite direction, a NaN or negative depth or a bad density is now refused instead
+  of silently dropping waves, and a refused refresh leaves the sea's waves bit for bit
+  (`tests/sea-surface.test.js` "a spectrum out of range is refused"). Open for point 5: a sweep of the documented range
+  (heights, periods, depths, far times and places) for NaN and precision.
 - **Still open for point 2:** crest heights (linear crests are low against measured ones; needs the second-order tier of
   point 1, Forristall 2000 is the published bar), slope statistics (Cox and Munk 1954 need waves shorter than the wave
   solver's 1 Hz grid edge, which the drawn FFTOcean holds but this sea does not), and a spectrum grown by the wave

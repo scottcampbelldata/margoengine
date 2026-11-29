@@ -39,6 +39,7 @@ import type {
   WaveSpectrumField,
   WaveSpectrumSample,
 } from '@margoengine/math/fields';
+import { MargoError } from '@margoengine/math/errors';
 import { DEFAULT_GRAVITY, gravityMagnitude } from '@margoengine/math/gravity';
 import { cos, exp, sin } from '@margoengine/math/pinned';
 import { philox } from '@margoengine/math/random';
@@ -83,6 +84,10 @@ export interface SeaPatch {
    */
   velocityAt?(x: number, y: number, z: number, out?: [number, number, number]): [number, number, number];
 }
+
+/** A coded error of the sea, naming its fix, with the help link of margoengine.com/errors#physics-sea. */
+const seaError = (fix: string): MargoError =>
+  new MargoError('state', `Invalid sea. ${fix} See https://margoengine.com/errors#physics-sea`);
 
 const isField = (waves: WaveSpectrumField | WaveSpectrumSample): waves is WaveSpectrumField =>
   typeof (waves as WaveSpectrumField).sample === 'function';
@@ -131,8 +136,9 @@ export class SpectralSea implements SeaSurface {
   };
 
   /**
-   * @throws TypeError for waves that are neither a spectrum field nor a spectrum; RangeError for a spectrum whose energy
-   * does not match its frequencies and directions, or a gravity, seed, place or temperature out of range.
+   * @throws MargoError (code 'state', help link physics-sea) for waves that are neither a spectrum field nor a spectrum,
+   * a spectrum that is not a finite grid of energies (see {@link SpectralSea.refresh}), or a gravity, seed, place,
+   * temperature, current or patch out of range.
    */
   constructor(options: SpectralSeaOptions) {
     const {
@@ -145,23 +151,23 @@ export class SpectralSea implements SeaSurface {
       patches = [],
     } = options ?? ({} as never);
     if (!waves || typeof waves !== 'object')
-      throw new TypeError('A sea needs its waves: a WaveSpectrumField or a spectrum.');
+      throw seaError('A sea needs its waves: pass a WaveSpectrumField or a spectrum as `waves`.');
     if (!(gravity > 0 && Number.isFinite(gravity)))
-      throw new RangeError(
+      throw seaError(
         `Gravity is a finite number above 0 (got ${gravity}); pass m/s^2 such as 9.81, or leave it out for the world's gravity.`,
       );
     if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff)
-      throw new RangeError(
+      throw seaError(
         `A sea's seed is a whole number from 0 to 2^32 - 1 (got ${seed}); pass an integer seed in that range.`,
       );
     if (!(Number.isFinite(at?.[0]) && Number.isFinite(at?.[1])))
-      throw new RangeError('A sea reads its spectrum at a finite [x, z]; pass `at`.');
+      throw seaError('A sea reads its spectrum at a finite [x, z]; pass `at`.');
     if (!(temperature > 0 && Number.isFinite(temperature)))
-      throw new RangeError(
+      throw seaError(
         `A water temperature is finite kelvin above 0 (got ${temperature}); pass kelvin such as 288.15 (15 C).`,
       );
     if (current !== undefined && (typeof current.sample !== 'function' || current.medium !== 'water'))
-      throw new TypeError('A current is a flow field of water (medium "water"); pass one, or none.');
+      throw seaError('A current is a flow field of water (medium "water"); pass one, or none.');
     this.waves = waves;
     this.at = [at[0], at[1]];
     this.seed = seed;
@@ -169,7 +175,7 @@ export class SpectralSea implements SeaSurface {
     this.g = gravity;
     this.temperature = temperature;
     if (!Array.isArray(patches) || patches.some((p) => typeof p?.sample !== 'function'))
-      throw new TypeError("A sea's patches are surfaces with sample(x, z); pass WakeSolvers or none.");
+      throw seaError("A sea's patches are surfaces with sample(x, z); pass WakeSolvers or none.");
     this.patches = patches;
     this.cell = isField(waves) ? waves.cell : [0, 0, 0];
     const sea = this;
@@ -237,12 +243,14 @@ export class SpectralSea implements SeaSurface {
    * rad/m, amplitude in m, and the phase at `t` in rad, so a wave's height at (x, z) is amplitude cos(kx x + kz z +
    * phase)); returns how many. The phase is worked out in doubles and brought into [0, 2 pi) before it is rounded to the
    * f32 of `out`, so a GPU summing these draws the surface `sample` gives, to f32 precision, at any time.
-   * @throws RangeError when `out` is shorter than four numbers a wave.
+   * @throws MargoError (code 'state') when `out` is not a Float32Array of at least four numbers a wave, or `t` is not
+   * finite.
    */
   waveComponents(t: number, out: Float32Array): number {
     const n = this.count;
-    if (!(out.length >= 4 * n))
-      throw new RangeError(`waveComponents writes ${4 * n} numbers (${n} waves); pass a Float32Array that long.`);
+    if (!(out instanceof Float32Array && out.length >= 4 * n))
+      throw seaError(`waveComponents writes ${4 * n} numbers (${n} waves); pass a Float32Array that long.`);
+    if (!Number.isFinite(t)) throw seaError(`waveComponents takes a finite time (got ${t}); pass seconds.`);
     for (let i = 0; i < n; i++) {
       const phase = this.phase[i]! - this.omega[i]! * t;
       out[4 * i] = this.kx[i]!;
@@ -256,7 +264,9 @@ export class SpectralSea implements SeaSurface {
   /**
    * Reads the spectrum again (the wave solver moves it on with the world clock) and sets the waves' amplitudes from it. A
    * wave keeps its phase, so the sea changes smoothly as its spectrum grows or decays.
-   * @throws RangeError for a spectrum whose energy does not match its frequencies and directions.
+   * @throws MargoError (code 'state') for a spectrum whose energy does not match its frequencies and directions, whose
+   * frequencies are not finite, above 0 and increasing, whose directions or energies are not finite (energies at least
+   * 0), or whose depth (0 for land, Infinity for deep water) or density is out of range. Nothing changes when it throws.
    */
   refresh(): this {
     const s = isField(this.waves) ? this.waves.sample(this.at[0], this.at[1], this.spectrum) : this.waves,
@@ -264,9 +274,26 @@ export class SpectralSea implements SeaSurface {
       nf = fs?.length ?? 0,
       nd = ds?.length ?? 0;
     if (!(nf >= 1 && nd >= 1 && energy?.length === nf * nd))
-      throw new RangeError(
+      throw seaError(
         `A wave spectrum holds frequencies x directions energies (got ${nf} x ${nd} and ${energy?.length}); pass the wave solver's sample.`,
       );
+    for (let i = 0; i < nf; i++)
+      if (!(Number.isFinite(fs[i]) && fs[i]! > 0 && (i === 0 || fs[i]! > fs[i - 1]!)))
+        throw seaError(
+          `A spectrum's frequencies are finite, above 0 and increasing (frequency ${i} is ${fs[i]} Hz); pass the wave solver's grid.`,
+        );
+    for (let j = 0; j < nd; j++)
+      if (!Number.isFinite(ds[j]))
+        throw seaError(`A spectrum's directions are finite radians (direction ${j} is ${ds[j]}).`);
+    for (let i = 0; i < nf * nd; i++)
+      if (!(Number.isFinite(energy[i]) && energy[i]! >= 0))
+        throw seaError(
+          `A spectrum's energies are finite and at least 0 (energy ${i} is ${energy[i]} m^2/Hz/rad); pass the wave solver's sample.`,
+        );
+    if (!(s.depth >= 0))
+      throw seaError(`A spectrum's depth is at least 0 m, Infinity for deep water (got ${s.depth}).`);
+    if (s.depth > 0 && !(Number.isFinite(s.density) && s.density > 0))
+      throw seaError(`Water has a finite density above 0 (got ${s.density} kg/m^3); pass about 1025 for sea water.`);
     this.spectrum = s;
     this.depth = s.depth;
     this.waterDensity = s.depth > 0 ? s.density : 0;

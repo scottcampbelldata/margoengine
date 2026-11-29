@@ -215,7 +215,7 @@ test('a sea adds its wake: sample, elevation and pressure carry the wake over th
     assert.ok(Math.abs(sea.pressure(x, -1, z, 0) - 1025 * sea['g'] * (w.height + 1)) < 1e-6);
     assert.equal(sea.pressure(x, w.height + 0.01, z, 0), 0, 'nothing above the raised surface');
   }
-  assert.throws(() => new SpectralSea({ waves: spectrum, patches: [{}] }), TypeError);
+  assert.throws(() => new SpectralSea({ waves: spectrum, patches: [{}] }), { name: 'MargoError', code: 'state' });
 });
 
 for (const depth of [Infinity, 3])

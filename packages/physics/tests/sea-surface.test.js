@@ -163,11 +163,48 @@ test('a field is read at its place and keeps its cell; bad options are refused',
   assert.deepEqual(asked, [[100, -50]]);
   sea.refresh();
   assert.equal(asked.length, 2);
-  assert.throws(() => new SpectralSea({}), TypeError);
-  assert.throws(() => new SpectralSea({ waves: s, gravity: 0 }), RangeError);
-  assert.throws(() => new SpectralSea({ waves: s, seed: 1.5 }), RangeError);
-  assert.throws(() => new SpectralSea({ waves: { ...s, energy: new Float64Array(3) } }), RangeError);
-  assert.throws(() => new SpectralSea({ waves: s, current: { medium: 'air', sample() {} } }), TypeError);
+  const coded = { name: 'MargoError', code: 'state', message: /errors#physics-sea/ };
+  assert.throws(() => new SpectralSea({}), coded);
+  assert.throws(() => new SpectralSea({ waves: s, gravity: 0 }), coded);
+  assert.throws(() => new SpectralSea({ waves: s, seed: 1.5 }), coded);
+  assert.throws(() => new SpectralSea({ waves: { ...s, energy: new Float64Array(3) } }), coded);
+  assert.throws(() => new SpectralSea({ waves: s, current: { medium: 'air', sample() {} } }), coded);
+});
+
+test('a spectrum out of range is refused with a coded error naming the fix, and a refused refresh changes nothing', () => {
+  const coded = { name: 'MargoError', code: 'state', message: /errors#physics-sea/ },
+    s = jonswap({ height: 2, period: 8, direction: 0 }, grid(30), G),
+    bad = (patch) => ({ ...s, ...patch });
+  const nan = Float64Array.from(s.energy);
+  nan[100] = Number.NaN;
+  const negative = Float64Array.from(s.energy);
+  negative[100] = -1e-6;
+  const flipped = Float64Array.from(s.frequencies);
+  [flipped[3], flipped[4]] = [flipped[4], flipped[3]];
+  for (const waves of [
+    bad({ energy: nan }),
+    bad({ energy: negative }),
+    bad({ frequencies: flipped }),
+    bad({ frequencies: Float64Array.from(s.frequencies, (f, i) => (i ? f : 0)) }),
+    bad({ directions: Float64Array.from(s.directions, (d, j) => (j ? d : Number.POSITIVE_INFINITY)) }),
+    bad({ depth: Number.NaN }),
+    bad({ depth: -1 }),
+    bad({ density: 0 }),
+  ])
+    assert.throws(() => new SpectralSea({ waves }), coded);
+  // Land (depth 0) and deep water (Infinity) are in range.
+  assert.equal(new SpectralSea({ waves: bad({ depth: 0 }) }).waveCount, 0);
+  assert.ok(new SpectralSea({ waves: bad({ depth: Number.POSITIVE_INFINITY }) }).waveCount > 0);
+  // A field whose next sample goes bad: the refresh throws and the sea keeps its waves bit for bit.
+  let next = s;
+  const field = { cell: [0, 0, 0], sample: () => next },
+    sea = new SpectralSea({ waves: field, seed: 4 }),
+    before = sea.sample(12, -3, 40);
+  next = bad({ energy: nan });
+  assert.throws(() => sea.refresh(), coded);
+  assert.deepEqual(sea.sample(12, -3, 40), before);
+  assert.throws(() => sea.waveComponents(Number.NaN, new Float32Array(4 * sea.waveCount)), coded);
+  assert.throws(() => sea.waveComponents(0, new Array(4 * sea.waveCount).fill(0)), coded);
 });
 
 test('elevation is the height alone; pressure is hydrostatic plus the waves dynamic pressure, 0 at the surface', () => {
@@ -262,7 +299,7 @@ test("lane B's hull floats on the sea as it is: a still sea gives Archimedes' bu
 test('waveComponents gives a renderer the waves at a time: their f32 sum is the height sample gives', () => {
   const sea = new SpectralSea({ waves: jonswap({ height: 2, period: 8, direction: 0.3 }, grid(20), G), seed: 9 }),
     rows = new Float32Array(4 * sea.waveCount);
-  assert.throws(() => sea.waveComponents(0, new Float32Array(3)), RangeError);
+  assert.throws(() => sea.waveComponents(0, new Float32Array(3)), { name: 'MargoError', code: 'state' });
   for (const [x, z, t] of [
     [0, 0, 0],
     [15, -8, 12.5],

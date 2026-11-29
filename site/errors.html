@@ -421,6 +421,11 @@
       <p><strong>Cause.</strong> A wake step, incoming source bank or computed wave exceeds the supported range.</p>
       <p><strong>Fix.</strong> Use a live wake, positive finite duration and resolved grid. Supply finite pressure and volume in aligned f64 rows in their owning memory and match the wake and source signed cells. Reduce forcing when a wave or its velocity would overflow.</p>
     </section>
+    <section id="physics-sea">
+      <h2><a href="#physics-sea">@margoengine/physics/sea spectral sea surface</a></h2>
+      <p><strong>Cause.</strong> A SpectralSea was given waves that are not a spectrum or spectrum field, a spectrum that is not a finite grid of energies, or a gravity, seed, place, temperature, current, patch, time or output array out of range.</p>
+      <p><strong>Fix.</strong> Pass the wave solver field or a spectrum with finite increasing frequencies above 0, finite directions, one finite energy of at least 0 for each frequency and direction, a depth of at least 0 (Infinity for deep water) and a positive water density. Use positive finite gravity, a whole seed from 0 to 2^32 - 1, a finite place and kelvin temperature, a water flow field as current and surfaces with <code>sample(x, z)</code> as patches. Give <code>waveComponents</code> a finite time and a Float32Array of four numbers a wave.</p>
+    </section>
     <section id="physics-sail">
       <h2><a href="#physics-sail">@margoengine/physics/soft sail air loads</a></h2>
       <p><strong>Cause.</strong> A cloth grid, wind sample, signed origin, air-load trial or sail snapshot does not match the solver.</p>
