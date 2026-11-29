@@ -2390,6 +2390,17 @@ processed buoy moments gives 2.195 pp RMSE. Dropping one recording date at a tim
 model's difference from that result from −0.043 to +0.190 pp. Open-boundary losses, short simulations and
 packet overlap can reduce the accepted foam grid's area relative to the infinite-sea estimate.
 
+For wind-only Water, Callaghan et al. (2008), equations 1 and 2, replace the old Monahan–O'Muircheartaigh
+target. The two continuous ranges meet at their exact intersection near 10.18 m/s. On 100 independent HiWinGS
+camera hours inside the published 3.7–23.09 m/s domain the new target gives 1.528 percentage points RMSE,
+versus 2.635 for the old target. On the 73-hour shared range it is at the state of the art among the three
+independent wind fits compared here, with 1.454 pp RMSE against 1.475 pp for Brumer's SO-GasEx fit and
+1.518 pp for Schwendeman–Thomson. The relative ordering describes these samples. The model assumes open
+water and does not resolve wave age, local spray or sea-state history. Automatic coverage holds at 7.59% above
+23.09 m/s. HiWinGS reported that hourly optical coverage leveled off at high wind and stayed below 10%.
+The upper hold is a visual extrapolation policy. [Callaghan et al.](https://doi.org/10.1029/2008GL036165) ·
+[Brumer et al.](https://doi.org/10.1175/JPO-D-17-0005.1) · [Schwendeman and Thomson](https://doi.org/10.1002/2015JC011196)
+
 The spectral seawater default estimates each breaker's residual e-folding time as 1.82044 times its formation
 time. The coefficient is the median of 20 filtered-seawater laboratory runs from Callaghan, Deane and Stokes
 (2024, Fig. 2a). Each laboratory lifetime is inferred over its actual post-peak camera window. On 508 independent
@@ -2403,8 +2414,20 @@ area-weighted RMSE. At runtime the spectral breaker model supplies 0.8 of the wa
 proxy. These optical tracks do not identify the period of each breaker. Individual surfactant concentrations
 and view thresholds remain unknown. At Ekofisk, one observed 8 s, nearly 10 m breaker had a 14.75 s integral
 over a 51.05 s post-peak window, versus 3.80 s from the old fixed closure. Storm skill of the new period proxy
-still needs independent evidence. [Laboratory mechanism](https://doi.org/10.1175/JPO-D-12-0148.1) ·
+still needs independent evidence. The published 8 s period gives 11.505 s using the runtime duration proxy.
+The observed 3.740 s formation interval gives 6.805 s when supplied directly. Moving the integration cut
+to either neighboring camera sample gives 14.555–14.931 s in the measured data while holding the peak area
+fixed. The record includes crest shadowing and comes from one breaker. [Laboratory mechanism](https://doi.org/10.1175/JPO-D-12-0148.1) ·
 [SPACE08](https://doi.org/10.1029/2023JC020193) · [Ekofisk](https://doi.org/10.1029/2025GL117684)
+
+Water's optional `SeaBubbleLight` uses geometric extinction and large-angle clean-sphere Fresnel scattering
+from the solver's accepted parcel counts and sizes. Its 1,048,576-voxel ceiling is 4 MiB of texture data, with
+up to 48 midpoint samples on each clipped refracted ray. It assumes clear-interface optics, Water's existing
+absorption coefficients and a representative diffuse-sky direction. Coatings, the near-critical forward and
+backscatter lobes, multiple scattering, dense-plume shadowing and submerged camera views are outside this
+approximation. Zhang et al. measured angular scattering enhanced by organic films. That observable constrains
+the model's angular domain. The measurements were normalized to Mie scattering over the observation interval,
+so they do not establish absolute radiance or pixel-level accuracy here. [Angular scattering measurements](https://doi.org/10.4319/lo.2002.47.5.1273)
 
 The hull-shape path accepts a design draft and half-entrance angle for a wedge bow, plus its stern waterline
 width. It normalizes the estimated crest height by draft for a visual opacity control and shifts the crest
@@ -13428,8 +13451,10 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   second (through the speed of sound) differs by under 1% of the speed it lost. The air gives a tracked body no
   torque, lift or Magnus force, and its spin is the kernel's alone. From ATMO-01's field only the wind's
   velocity is read (trilinear between samples, the nearest face's outside the grid, at the coupling tick); the
-  air's density and temperature stay the standard atmosphere's. The solver keeps its shots in the world's
-  first origin cell: a world that shifts its floating origin is not followed yet. `fire`, `fireGun`,
+  air's density and temperature stay the standard atmosphere's. The solver steps in its own origin cell and follows a
+  floating-origin shift to the bit; a wind grid in another cell is read through the cell difference (to 1e-9 of the
+  same grid in the solver's cell, the offsets rounding differently); bodies and fragments stepped in another cell
+  are refused (`originCellSize` must be the world's `cellSize`, default 4,096 m). `fire`, `fireGun`,
   `track` and `remove` are called between world steps.
 - **Strikes in a world (`impacts`, 2026-11-29).** Enforced: `impacts` 1 to 65,536 ring rows and only with
   `bodies: true`; a `Physics` at `world.add`; each target a body row and a medium (strength 0 to 1e10 Pa, inertia
