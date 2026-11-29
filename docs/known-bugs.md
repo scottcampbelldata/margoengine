@@ -1234,7 +1234,10 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   the device are core's; no package sees a destroy before `device.lost`. The check's recovery wait no longer
   depends on animation frames alone, so a page that stops them fails at its 10 s deadline.
 - **Still open, upstream:** a loss Firefox reports late without a `destroy()` call (a driver reset) can still present
-  two frames before `device.lost`; Margo cannot see it sooner. To file with Mozilla with the minimal page above.
+  two frames before `device.lost`; Margo cannot see it sooner.
+- **Upstream note (draft, nothing filed):** `docs/upstream-reports/KB-FF-DESTROYPRESENT1/report.md` with the plain
+  WebGPU page `destroy-present.html`: on 2026-11-29 Firefox 161 gave no animation frame after 3 presents from a
+  destroyed device (2 of 2), and kept them after 0 or 1; Edge 158 keeps them. External reports are Scott's to send.
 - **Regression:** `packages/core/tests/destroy-present.test.js` (no present between the destroy and a late
   `device.lost`, then the restore presents; fails without the fix); `modern:test:wrapper` 4 of 4 on Firefox 161 in
   about 5 s, and on Chromium.
@@ -1460,8 +1463,11 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   asked, while Chromium 158 honours them). `VoxelRenderer`'s pass held the stencil aspect read-only around its bundle.
 - **Fix:** packages/voxel/src/render.ts: on a format with stencil the pass loads and stores it; no voxel pipeline writes
   stencil, so the values are unchanged. A format without stencil names no stencil operation.
-- **Still open, upstream:** any bundle run in a pass with a read-only aspect fails on Firefox 161; to file with Mozilla.
+- **Still open, upstream:** any bundle run in a pass with a read-only aspect fails on Firefox 161.
   Margo's other bundle (core's snapshot) runs in writable passes.
+- **Upstream note (draft, nothing filed):** `docs/upstream-reports/KB-FF-BUNDLEFLAGS1/report.md` with the plain
+  WebGPU page `bundle-flags.html`: on 2026-11-29 Firefox 161 rejected all four read-only cases and accepted the
+  writable control; Edge 158 accepts all five. External reports are Scott's to send.
 - **Regression:** packages/voxel/tests/render.test.js "the pass that runs the bundle holds no stencil aspect
   read-only".
 

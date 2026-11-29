@@ -1,0 +1,50 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Render bundle read-only depth and stencil flags</title>
+<pre id="out">running</pre>
+<script type="module">
+  // Plain WebGPU: a render bundle made with depthReadOnly / stencilReadOnly, executed in a pass with the same flags.
+  // Every case is valid, so every row should say "ok".
+  const adapter = await navigator.gpu.requestAdapter();
+  const device = await adapter.requestDevice();
+  const color = device.createTexture({ size: [4, 4], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT });
+  const cases = [
+    { name: 'control: nothing read-only', format: 'depth24plus-stencil8', depth: false, stencil: false },
+    { name: 'depth read-only', format: 'depth32float', depth: true, stencil: false },
+    { name: 'depth read-only', format: 'depth24plus-stencil8', depth: true, stencil: false },
+    { name: 'stencil read-only', format: 'depth24plus-stencil8', depth: false, stencil: true },
+    { name: 'depth and stencil read-only', format: 'depth24plus-stencil8', depth: true, stencil: true },
+  ];
+  const rows = [];
+  for (const { name, format, depth, stencil } of cases) {
+    const target = device.createTexture({ size: [4, 4], format, usage: GPUTextureUsage.RENDER_ATTACHMENT });
+    device.pushErrorScope('validation');
+    const bundle = device
+      .createRenderBundleEncoder({
+        colorFormats: ['rgba8unorm'],
+        depthStencilFormat: format,
+        depthReadOnly: depth,
+        stencilReadOnly: stencil,
+      })
+      .finish();
+    const attachment = { view: target.createView() };
+    if (depth) attachment.depthReadOnly = true;
+    else Object.assign(attachment, { depthLoadOp: 'load', depthStoreOp: 'store' });
+    if (format.endsWith('stencil8')) {
+      if (stencil) attachment.stencilReadOnly = true;
+      else Object.assign(attachment, { stencilLoadOp: 'load', stencilStoreOp: 'store' });
+    }
+    const encoder = device.createCommandEncoder();
+    const pass = encoder.beginRenderPass({
+      colorAttachments: [{ view: color.createView(), loadOp: 'clear', storeOp: 'store' }],
+      depthStencilAttachment: attachment,
+    });
+    pass.executeBundles([bundle]);
+    pass.end();
+    device.queue.submit([encoder.finish()]);
+    const error = await device.popErrorScope();
+    rows.push(`${format}, ${name}: ${error ? error.message.replace(/\s+/g, ' ') : 'ok'}`);
+  }
+  window.result = { userAgent: navigator.userAgent, rows };
+  document.getElementById('out').textContent = [navigator.userAgent, ...rows].join('\n');
+</script>

@@ -1,0 +1,63 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Two presents from a destroyed device stop requestAnimationFrame</title>
+<canvas width="400" height="300" style="width: 400px; height: 300px"></canvas>
+<pre id="out">running</pre>
+<script type="module">
+  // Plain WebGPU. A canvas is drawn every animation frame, its device is destroyed, and ?frames=N more frames are
+  // drawn (default 3; try 0 and 1 as controls). The page then counts its animation frames for 3 seconds.
+  const frames = Number(new URLSearchParams(location.search).get('frames') ?? 3);
+  const adapter = await navigator.gpu.requestAdapter();
+  const device = await adapter.requestDevice();
+  const context = document.querySelector('canvas').getContext('webgpu');
+  context.configure({ device, format: navigator.gpu.getPreferredCanvasFormat(), alphaMode: 'premultiplied' });
+  let ticks = 0;
+  const count = () => {
+    ticks++;
+    requestAnimationFrame(count);
+  };
+  requestAnimationFrame(count);
+  let drawing = true;
+  const draw = () => {
+    const encoder = device.createCommandEncoder();
+    encoder
+      .beginRenderPass({
+        colorAttachments: [
+          {
+            view: context.getCurrentTexture().createView(),
+            loadOp: 'clear',
+            storeOp: 'store',
+            clearValue: [0, 0.5, 0.3, 1],
+          },
+        ],
+      })
+      .end();
+    device.queue.submit([encoder.finish()]);
+  };
+  const loop = () => {
+    if (!drawing) return;
+    draw();
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  await wait(1000);
+  drawing = false;
+  const before = ticks;
+  device.destroy();
+  // Timers, not animation frames, bound the wait: a stopped page would never leave a frame-based one.
+  for (let i = 0; i < frames; i++) {
+    await Promise.race([new Promise((resolve) => requestAnimationFrame(resolve)), wait(500)]);
+    draw();
+  }
+  const afterDraws = ticks;
+  await wait(3000);
+  const result = {
+    userAgent: navigator.userAgent,
+    framesBeforeDestroy: before,
+    framesDrawnAfterDestroy: frames,
+    animationFramesIn3sAfterwards: ticks - afterDraws,
+  };
+  window.result = result;
+  document.getElementById('out').textContent = JSON.stringify(result, null, 2);
+</script>

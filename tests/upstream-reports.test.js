@@ -30,3 +30,10 @@ test('the README table lists exactly the report folders', () => {
   });
   assert.deepEqual(listed.sort(), folders);
 });
+
+// KB-FF-DESTROYPRESENT1: a repro page whose animation frames stop leaves its result with timers; Playwright's default
+// frame-based wait would never see it.
+test('the repro driver waits for the result by timer, not by animation frame', () => {
+  const driver = readFileSync(new URL('run-page.mjs', root), 'utf8');
+  assert.match(driver, /window\.result !== undefined, null, \{ timeout, polling: 100 \}/);
+});

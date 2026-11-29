@@ -55,7 +55,8 @@ try {
       window.go = k;
     }, k);
   }
-  await page.waitForFunction(() => window.result !== undefined, null, { timeout });
+  // Polled by a timer: a page whose animation frames stopped (KB-FF-DESTROYPRESENT1) would never end a frame-based wait.
+  await page.waitForFunction(() => window.result !== undefined, null, { timeout, polling: 100 });
   console.log(JSON.stringify({ browser: browserName, version: browser.version(), url, result: await page.evaluate(() => window.result) }, null, 2));
 } finally {
   await browser?.close();
