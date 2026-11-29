@@ -2166,6 +2166,20 @@ The two renderers agree with each other and replay exactly; the shortfall is the
    thresholds over 12-minute bursts. The Ekofisk event gives optical area and threshold depth separately.
    Neither archive measures the injected gas volume. [North Pacific archive](https://doi.org/10.5061/dryad.d7wm37q6z)
    · [Ekofisk archive](https://doi.org/10.5281/zenodo.15690116).
+3. The 508 SPACE08 tracks fall on three recording dates. For matched post-peak windows, the 3.8 s
+   baseline exceeds the independent 3.53 s Monahan laboratory model in event-weighted RMSE by 0.030 s.
+   Dropping a recording date changes that excess to 0.018–0.043 s. Peak-area weighting reverses the
+   full-window ordering and gives 3.8 s the lower RMSE by 0.089 s. On a common four-second window,
+   both weighting schemes favor 3.53 s. Individual field validation needs effective bubble injection
+   depth or another independent predictor. The C18 plume-depth estimates use the very optical tracks
+   being tested. [SPACE08 archive](https://doi.org/10.6084/m9.figshare.24534922.v2) ·
+   [Callaghan's C18 model](https://doi.org/10.1175/JPO-D-17-0124.1).
+4. `packages/physics/tests/sea13-hiwings-coverage.test.js` resamples complete UTC dates on the
+   matched wind ranges. Hwang–Sletten minus Brumer RMSE is +0.082 pp over 66 hours, with a paired
+   95% interval of −0.088 to +0.212 pp. Hwang–Sletten minus Schwendeman–Thomson is +0.059 pp over
+   68 hours (−0.035 to +0.208 pp). The available observations leave equivalence to both wind-only
+   fits unresolved. On the separate 73-hour comparison of wind-only fits, Brumer improves on the
+   Monahan–O'Muircheartaigh visual target by 0.253 pp (0.063 to 0.456 pp).
 5. `bf6af725bd`, `packages/water/test/fft.test.js` and `fft.browser.mjs` close GAP-FILM-FOAM. The native and
    compatibility runs reproduce complete retained fields and camera bytes at 24, 30 and 60 fps through cold cuts,
    repeated views and rewind. The maximum per-step recurrence error is 5.94e-8 on WebGPU and 6.36e-8 on WebGL2.
@@ -2174,6 +2188,10 @@ The two renderers agree with each other and replay exactly; the shortfall is the
    accepted fractions, differentiating 4,916 pixels on each renderer. `sea13-flip-whitewater.browser.mjs` shows
    velocity-streaked spray and smaller translucent bubbles with exact shutter off/on/reset on both. The
    production diffuse phase counts and the wave geometry of the open-sea rollers still need evidence.
+   `c6a82043ff`, `packages/physics/tests/coupling/sea13-wind-coverage.test.js`, places births on the
+   moving carrier's forward face in the signed single-wave test. The browser fixture compares the
+   phase-coupled take separately from the statistical transport take because those two producers lay
+   foam at different positions.
 
 ### SEA-04 Local dispersive free surface (`physics/sea`, commits 33ab69766, 10d649b5c, 4ec0717e8), owner Codex: REOPENED
 

@@ -562,6 +562,13 @@ detail models the difference between the advancing foam and trailing patches see
 pattern scales and contrast are rendering choices. [Callaghan and White (2009)](https://doi.org/10.1175/2008JTECHO634.1),
 [Callaghan et al. (2024)](https://doi.org/10.1029/2023JC020193), and [Dupuy and Bruneton (2012)](https://doi.org/10.1145/2407746.2407761).
 
+At a beach, the roller and its trailing foam also break into separate patches along the moving crest. The optical
+patch size follows the surf model's directional crest length. Water filters the breakup in crest coordinates, so a
+grazing view can still resolve gaps along the crest when the pixel spans several metres across it. The patch
+contrast controls the rendered coverage. [Baker et al. (2023)](https://doi.org/10.1016/j.coastaleng.2023.104327),
+[Haller and Catalán (2009)](https://doi.org/10.1029/2008JC005185), and
+[Turner and Turner (2011)](https://elischolar.library.yale.edu/journal_of_marine_research/330/).
+
 Pass the lower X/Z corner and spacing in metres in the same coordinate frame as the Water mesh. With a floating
 origin, translate the grid corner by the solver cell minus the render cell, times the world cell size.
 
@@ -587,8 +594,9 @@ world.add(waves, { start: { height: 4, period: 6, direction: 0 } });
 const foam = await FoamSolver.load();
 const cells = [64, 64] as const;
 const origin = [-32, -32] as const;
-world.add(foam, { waves, cells, cellSize: 1 });
-const surface = Water.attach(engine, { sea: new SpectralSea({ waves: waves.field }), whitecaps: 0 });
+const sea = new SpectralSea({ waves: waves.field });
+world.add(foam, { waves, crestSurface: sea, cells, cellSize: 1 });
+const surface = Water.attach(engine, { sea, whitecaps: 0 });
 const copyFraction = (out: Float32Array, channel: 0 | 1) => {
   const port = world.fields.port(SEA_FOAM_FIELD.name);
   if (!port || port.region.type !== 'f32' || port.region.layout !== SEA_FOAM_LAYOUT) {

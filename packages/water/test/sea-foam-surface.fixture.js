@@ -21,7 +21,7 @@ const origin = cells.map((n) => (-n * spacing) / 2);
 const highSea = { height: 4, period: 6, direction: 0 };
 const seed = 42;
 
-async function winterSea(withFoam, withWindSeaCoverage = false) {
+async function winterSea(withFoam, withWindSeaCoverage = false, alignToCrests = false) {
   const world = new PhysicsWorld({ rate: { num: fps, den: 1 }, seed });
   const wind = await BoundaryLayerSolver.load({ id: 'winter-sea-wind' });
   const profile = new BoundaryLayerWind({ speed: 22, roughness: 0.0002, turbulence: false });
@@ -46,7 +46,7 @@ async function winterSea(withFoam, withWindSeaCoverage = false) {
   if (foam)
     world.add(foam, {
       waves: waves.field,
-      crestSurface: sea,
+      ...(alignToCrests ? { crestSurface: sea } : {}),
       cells,
       cellSize: spacing,
       wind,
@@ -106,6 +106,7 @@ export async function setupSeaFoam() {
     active: await winterSea(true),
     clear: await winterSea(false),
     windSea: await winterSea(true, true),
+    aligned: await winterSea(true, true, true),
   };
   let take = takes.active;
   const sampleSea = {

@@ -6,7 +6,8 @@
 // shader's own surfHere along a 1:50 beach at 40 phases over two group periods, on WebGPU or (MARGO_COMPAT=1) the WebGL2
 // compatibility layer, and checks that the setup has lulls, that the zone does not move with them, and that the
 // shoreline gate stays shut across the surf zone at every phase.
-// KB-WATER-FOAMSTREAK1: a constant band of shore influence must still break along the shore at a resolved footprint.
+// KB-WATER-FOAMSTREAK1: both the shore film and the roller and trail of a saturated surf profile have gaps along the
+// crest. A grazing pixel can resolve those gaps even when its cross-crest footprint spans several metres.
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { openBrowser } from '../../../scripts/browser.js';
@@ -72,8 +73,9 @@ try {
     if (!source) return { error: 'the water shader has no surfHere' };
     const xs = Array.from({ length: 160 }, (_, i) => 1 + i * 2),
       shore = Array.from({ length: 128 }, (_, i) => [0, -16 + i * 0.25, 0.05, 1]),
+      grazing = Array.from({ length: 128 }, (_, i) => [0, -32 + i * 0.5, 0.0, 2]),
       device = engine.gpu,
-      data = new Float32Array(xs.map((x) => [x, 0, 0.5, 0]).concat(shore).flat()),
+      data = new Float32Array(xs.map((x) => [x, 0, 0.5, 0]).concat(shore, grazing).flat()),
       queries = device.createBuffer({ size: data.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST }),
       results = device.createBuffer({ size: data.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC }),
       read = device.createBuffer({ size: results.size, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
@@ -87,6 +89,13 @@ try {
 @group(0) @binding(9) var<storage,read_write> results:array<vec4f>;
 @compute @workgroup_size(32) fn probe(@builtin(global_invocation_id) id:vec3u){
  if(id.x>=arrayLength(&queries)){return;}let q=queries[id.x];
+ if(q.w>1.5){
+  let heading=vec2f(1,0);let section=vec4f(0,1.0/18.0,3.0,0.06);
+  let narrow=surfSpots(q.xy,heading,section,vec2f(0,0.1),vec2f(3.5,0));
+  let averaged=surfSpots(q.xy,heading,section,vec2f(0,10),vec2f(3.5,0));
+  results[id.x]=vec4f(narrow,averaged);
+  return;
+ }
  if(q.w>0.5){
   let lace=foamLace(q.xy,q.z);
   results[id.x]=vec4f(shorelineFilm(0.3,lace),shorelineFilm(0.3,foamLace(q.xy,2.0)),shorelineFilm(0.0,lace),0.0);
@@ -128,12 +137,16 @@ try {
       gate = xs.map(() => 0),
       weight = xs.map(() => 1);
     let film;
+    let patches;
     // fixed-wait: 40 deliberate sample phases, each set by setTime (no readiness is awaited).
     for (let step = 0; step < 40; step++) {
       water.setTime(40 + step * 1.3);
       engine.render({ delta: 0 });
       const v = await sample();
-      if (!film) film = shore.map((_, i) => v.slice((xs.length + i) * 4, (xs.length + i) * 4 + 3));
+      if (!film) {
+        film = shore.map((_, i) => v.slice((xs.length + i) * 4, (xs.length + i) * 4 + 3));
+        patches = grazing.map((_, i) => v.slice((xs.length + shore.length + i) * 4, (xs.length + shore.length + i + 1) * 4));
+      }
       xs.forEach((_, i) => {
         instant[i] = [Math.min(instant[i][0], v[i * 4]), Math.max(instant[i][1], v[i * 4])];
         zone[i] = [Math.min(zone[i][0], v[i * 4 + 1]), Math.max(zone[i][1], v[i * 4 + 1])];
@@ -147,7 +160,7 @@ try {
     read.destroy();
     scene.destroy();
     engine.dispose();
-    return { xs, instant, zone, gate, weight, film, validation };
+    return { xs, instant, zone, gate, weight, film, patches, validation };
   });
   assert.equal(result.error, undefined, result.error);
   assert.equal(result.validation, undefined, result.validation);
@@ -155,6 +168,12 @@ try {
   assert.ok(Math.min(...resolved) < 0.12 && Math.max(...resolved) > 0.78, 'The band has open gaps and bright lace.');
   assert.ok(result.film.every(([, distant, farFromLand]) => distant === 0.5 && farFromLand === 0),
     'Subpixel detail returns the mean coverage, and removing the coastal support leaves clear water.');
+  for (const [lane, name] of ['roller', 'trail'].entries()) {
+    const values = result.patches.map((p) => p[lane]);
+    assert.ok(Math.min(...values) < 0.05 && Math.max(...values) > 0.9, `${name} has gaps even at a grazing angle`);
+    const blurred = result.patches.map((p) => p[2 + lane]);
+    assert.ok(Math.max(...blurred) - Math.min(...blurred) < 1e-6, `${name} converges to its mean when unresolved along the crest`);
+  }
   const { xs, instant, zone, gate, weight } = result,
     depth = (x) => x / 50,
     band = (lo, hi) => xs.map((x, i) => [x, i]).filter(([x]) => depth(x) >= lo && depth(x) < hi);

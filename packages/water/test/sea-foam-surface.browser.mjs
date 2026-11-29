@@ -133,6 +133,20 @@ try {
   assert.deepEqual(await show(laterFrame, 'windSea'), windSea);
   assert.deepEqual((await capture('wind-sea-replayed')).data, windImage.data);
   console.log(backend, 'Wind-sea coverage', JSON.stringify(closure));
+  // Keep the original statistical transport witness above. Aligning births to crests changes which
+  // fronts cross the finite picture during this seed and changes individual footprint centroids.
+  const aligned = await show(laterFrame, 'aligned', 'save');
+  const alignedImage = await capture('aligned');
+  assert.deepEqual(aligned.waveProfile, windSea.waveProfile);
+  assert.equal(aligned.expectedCoverage, windSea.expectedCoverage);
+  assert(aligned.activeArea > 0 && aligned.residualArea > 0, JSON.stringify(aligned));
+  const alignedContrast = foamPixels(alignedImage, clearLaterImage);
+  assert(alignedContrast.bright > 0, 'The phase-aligned rollers appear in the lit water.');
+  assert.notDeepEqual(alignedImage.data, windImage.data, 'Crest alignment changes the drawn footprint.');
+  await show(cue + duration, 'aligned');
+  assert.deepEqual(await show(laterFrame, 'aligned', 'restore'), aligned);
+  assert.deepEqual((await capture('aligned-restored')).data, alignedImage.data);
+  console.log(backend, 'Phase-aligned whitecap footprint', JSON.stringify({ aligned, alignedContrast }));
   assert.deepEqual(await show(laterFrame), later);
   assert.deepEqual((await capture('replayed')).data, laterImage.data);
   await page.evaluate(() => window.coastalFoam.resize(true));

@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { gunzipSync } from 'node:zlib';
+import { createRandom } from '@margoengine/math/mathutils';
 import { breakingStatistics, FoamSolver, windSeaCoverage } from '../dist/foam.js';
 import { PhysicsWorld, worldMemory } from '../dist/world.js';
 
@@ -14,6 +15,13 @@ const spectraSha256 = '7c7d313ab02dbfa48be7048fd49b60fc09dad2b9a93b9f765b49a1c29
 const radians = Math.PI / 180;
 const mean = (values) => values.reduce((total, value) => total + value, 0) / values.length;
 const nearSixteen = ({ wind, inverseAge }) => wind >= 15.5 && wind < 16.5 && inverseAge >= 0.8 && inverseAge <= 3;
+const windSeaDomain = ({ inverseAge }) => inverseAge >= 0.8 && inverseAge <= 3;
+const soGasExDomain = ({ wind }) => wind >= 5.61 && wind <= 15.82;
+const pacificDomain = ({ wind }) => wind >= 5.5 && wind <= 16;
+// Brumer et al. (2017) Table 1 SO GasEx-only fit; in percentage points, doi:10.1175/JPO-D-17-0005.1.
+const soGasExWind = ({ wind }) => 0.0231 * (wind - 4.2) ** 2.03;
+// Schwendeman & Thomson (2015) Table 2, multiplied by 100 from fraction, doi:10.1002/2015JC011196.
+const pacificWind = ({ wind }) => 0.00281 * (wind - 3.87) ** 2.76;
 
 function readObservations() {
   const raw = readFileSync(source, 'utf8').replaceAll('\r\n', '\n');
@@ -78,14 +86,121 @@ function sampleScatter(values) {
   return Math.sqrt(values.reduce((total, value) => total + (value - average) ** 2, 0) / (values.length - 1));
 }
 
+// Paired cluster bootstrap after Field & Welsh (2007), doi:10.1111/j.1467-9868.2007.00593.x.
+// Sample whole UTC dates with replacement, retaining the exact same observed hours and model pair on each date.
+// Recompute the hourly-weighted errors, including observed zeros, in each replicate.
+function pairedDateDifference(rows, predict, compare) {
+  const dates = new Map();
+  for (const row of rows) {
+    const key = Math.floor(row.dayOfYear);
+    const day = dates.get(key) ?? { hours: 0, squaredError: 0, comparisonError: 0 };
+    day.hours++;
+    day.squaredError += (predict(row) - row.observed) ** 2;
+    day.comparisonError += (compare(row) - row.observed) ** 2;
+    dates.set(key, day);
+  }
+  const blocks = [...dates.values()];
+  const difference = (hours, squaredError, comparisonError) =>
+    Math.sqrt(squaredError / hours) - Math.sqrt(comparisonError / hours);
+  let hours = 0;
+  let squaredError = 0;
+  let comparisonError = 0;
+  for (const day of blocks) {
+    hours += day.hours;
+    squaredError += day.squaredError;
+    comparisonError += day.comparisonError;
+  }
+  const omitted = blocks.map((day) =>
+    difference(hours - day.hours, squaredError - day.squaredError, comparisonError - day.comparisonError),
+  );
+  const random = createRandom(0x6d617267);
+  const replicates = new Float64Array(100_000);
+  for (let i = 0; i < replicates.length; i++) {
+    let sampleHours = 0;
+    let sampleError = 0;
+    let sampleComparison = 0;
+    for (let draw = 0; draw < blocks.length; draw++) {
+      const day = blocks[Math.floor(random() * blocks.length)];
+      sampleHours += day.hours;
+      sampleError += day.squaredError;
+      sampleComparison += day.comparisonError;
+    }
+    replicates[i] = difference(sampleHours, sampleError, sampleComparison);
+  }
+  replicates.sort();
+  const quantile = (p) => {
+    const index = (replicates.length - 1) * p;
+    const lower = Math.floor(index);
+    return replicates[lower] + (index - lower) * (replicates[lower + 1] - replicates[lower]);
+  };
+  return {
+    hours,
+    dates: blocks.length,
+    rmse: Math.sqrt(squaredError / hours),
+    comparisonRmse: Math.sqrt(comparisonError / hours),
+    difference: difference(hours, squaredError, comparisonError),
+    central95: [quantile(0.025), quantile(0.975)],
+    upper95: quantile(0.95),
+    leaveOneDateOut: [Math.min(...omitted), Math.max(...omitted)],
+  };
+}
+
+test('HiWinGS paired UTC dates bound the wind-only whitecap accuracy comparison', (context) => {
+  const rows = readObservations();
+  const waveHours = rows.filter(windSeaDomain);
+  assert.equal(waveHours.length, 101);
+  assert.equal(new Set(waveHours.map(({ dayOfYear }) => Math.floor(dayOfYear))).size, 15);
+  const waveModel = ({ wind, density, height, period }) => 100 * windSeaCoverage(wind, density, height, period, gravity);
+  const brumerHours = waveHours.filter(soGasExDomain);
+  const pacificHours = waveHours.filter(pacificDomain);
+  const common = brumerHours.filter(pacificDomain);
+  const comparisons = {
+    waveMinusSOGasEx: pairedDateDifference(brumerHours, waveModel, soGasExWind),
+    waveMinusNorthPacific: pairedDateDifference(pacificHours, waveModel, pacificWind),
+    // Both wind laws on their common original wind range, also inside the wave model's domain.
+    SOGasExMinusNorthPacific: pairedDateDifference(common, soGasExWind, pacificWind),
+    // Compare two wind-only laws without conditioning on wave age. Monahan–O'Muircheartaigh (1980)
+    // is Water's existing wind-only render target; these observations fall below its clipping range.
+    legacyMinusSOGasEx: pairedDateDifference(
+      rows.filter(soGasExDomain),
+      ({ wind }) => 3.84e-4 * wind ** 3.41,
+      soGasExWind,
+    ),
+  };
+  const { waveMinusSOGasEx, waveMinusNorthPacific, SOGasExMinusNorthPacific, legacyMinusSOGasEx } = comparisons;
+  assert.deepEqual(
+    Object.values(comparisons).map(({ hours, dates }) => [hours, dates]),
+    [[66, 13], [68, 13], [66, 13], [73, 14]],
+  );
+  for (const paired of [waveMinusSOGasEx, waveMinusNorthPacific]) {
+    assert.ok(paired.difference > 0 && paired.leaveOneDateOut[0] > 0, 'the wind-only fit has the lower point estimate');
+    assert.ok(paired.central95[0] < 0 && paired.central95[1] > 0, 'the measurements do not resolve the difference');
+    assert.ok(paired.upper95 > 0, 'the one-sided bound does not establish wave-model noninferiority at zero margin');
+  }
+  assert.ok(SOGasExMinusNorthPacific.difference < 0);
+  assert.ok(SOGasExMinusNorthPacific.central95[0] < 0 && SOGasExMinusNorthPacific.central95[1] > 0);
+  assert.ok(legacyMinusSOGasEx.central95[0] > 0, 'the SO GasEx law improves on the legacy wind-only target here');
+  // The intervals reflect between-date sampling variation on this one cruise. They establish neither
+  // equivalence nor accuracy in shallow water, outside the measured wind range or without measured wind.
+  context.diagnostic(JSON.stringify({
+    comparisons,
+    commonSupport: {
+      observedSampleScatter: sampleScatter(common.map(({ observed }) => observed)),
+      hwangSletten: score(common, waveModel),
+      soGasEx: score(common, soGasExWind),
+      northPacific: score(common, pacificWind),
+    },
+  }));
+});
+
 test('wind-sea coverage matches the untuned Hwang–Sletten model on independent HiWinGS hours', (context) => {
   const rows = readObservations().map((row) => {
     const { wind, density, height, period } = row;
     const expected = hwangSletten(row);
     return { ...row, expected, actual: windSeaCoverage(wind, density, height, period, gravity) };
   });
-  const inDomain = rows.filter((row) => row.inverseAge >= 0.8 && row.inverseAge <= 3);
-  const beyondDomain = rows.filter((row) => row.inverseAge < 0.8 || row.inverseAge > 3);
+  const inDomain = rows.filter(windSeaDomain);
+  const beyondDomain = rows.filter((row) => !windSeaDomain(row));
   assert.equal(inDomain.length, 101);
   assert.equal(beyondDomain.length, 7);
   const actual = score(inDomain, (row) => 100 * row.actual);
@@ -121,8 +236,8 @@ test('wind-sea coverage matches the untuned Hwang–Sletten model on independent
   // this test and did not use these HiWinGS outcomes. Score each on its own
   // published range and compare Hwang–Sletten on exactly the same hours.
   const ageRange = inDomain.filter(({ inverseAge }) => 1 / inverseAge >= 0.69 && 1 / inverseAge <= 1.86);
-  const windRange = inDomain.filter(({ wind }) => wind >= 5.61 && wind <= 15.82);
-  const thomsonRange = inDomain.filter(({ wind }) => wind >= 5.5 && wind <= 16);
+  const windRange = inDomain.filter(soGasExDomain);
+  const thomsonRange = inDomain.filter(pacificDomain);
   const benchmarks = {
     brumerSO: {
       windSeaWaveAge: {
@@ -130,13 +245,13 @@ test('wind-sea coverage matches the untuned Hwang–Sletten model on independent
         hwangSletten: score(ageRange, publishedFormula),
       },
       windOnly: {
-        newer: score(windRange, ({ wind }) => 0.0231 * (wind - 4.2) ** 2.03),
+        newer: score(windRange, soGasExWind),
         hwangSletten: score(windRange, publishedFormula),
       },
     },
     // Schwendeman & Thomson (2015), Table 2, doi:10.1002/2015JC011196.
     schwendemanThomsonWindOnly: {
-      newer: score(thomsonRange, ({ wind }) => 0.00281 * (wind - 3.87) ** 2.76),
+      newer: score(thomsonRange, pacificWind),
       hwangSletten: score(thomsonRange, publishedFormula),
     },
   };
