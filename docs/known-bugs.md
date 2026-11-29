@@ -2368,6 +2368,16 @@ both registry mirrors and the snapshot fingerprint.
 - **Needed to close:** trace the plate's speed and the pieces' lengths through the strike at 16 and 64 substeps against the
   fine step, find which piece loses the knock, fix it in `strike.rs` with a test at 100 kg/m3 inside the same 10 percent bar.
 
+### Open 2026-11-29: hdr-window's atrium-stats.json holds only the peak the page ships (KB-DEMO-HDRSTATS1, demos)
+
+- **Repro:** `demos/hdr-window/source/atrium-stats.json` is `{"peak":9.243481249999999}`. It was restored for
+  KB-DEMO-SOURCEDATA1 from the built page, which carries only the field `scene.js` reads (`bakedStats.peak`); the
+  bundler left out any other field the file had.
+- **Cause:** 3eb5f2dd23 shipped the demo without the file, and no script in its source records how it was made
+  (`author-environment.mjs` does not write it), so the rest of its contents cannot be rebuilt.
+- **Left:** the demo builds and draws as shipped. Closing this needs the file's generator written into the demo's
+  source (the peak of `atrium.exr`, and whatever else the page should report), run, and checked against 9.2435.
+
 ### Fixed 2026-11-29: 46 web demos could not be rebuilt from source/: the data files their code names were missing (KB-DEMO-SOURCEDATA1, demos)
 
 - **Repro:** `node scripts/web-demos/build.mjs the-brain-scan` (and 20 more): Vite fails to resolve a relative `?url`,
@@ -5503,8 +5513,21 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   `.py` (times them offline). The WebKit row (`browser-matrix.mjs --browser=webkit --cases=voxel-pathtracer`,
   loaded machine) passed 10 runs of 10, with the pacing of KB-COMPAT-FBSTATUS1 in place; its waits were not timed one
   by one.
-  Still open: hit (3.79 s) and shadow (3.06 s) above the 3.0 s wanted; localX's motion branches are the next cut;
-  quiet-machine seconds; mesh PBR's hit and shadow programs (17 to 23 s each).
+  2026-11-29, second cut: the hit and shadow walks ran a cut-out material's plain cell through `cutThrough` and a
+  shaped cell through `shapeCut`, two inlined copies of the same texel test. Both now go through the one
+  `zShapeWalk` (`SHAPE_WALK`, `SHADOW_WALK` in `compat-staged.ts`): a flag `ct` makes it test the cell's two faces
+  with no octant walk, so the plain cell gives the same hit as before. Paired offline `D3DCompile` (old and new
+  interleaved, minimum of three rounds, loaded workstation): hit 3.79 to 3.03 s, shadow 2.47 to 2.24 s (median
+  per-round ratios 0.87 and 0.77, four pinned workers); mesh PBR hit 0.91 (40.07 to 36.35 s median) and shadow 0.84
+  (7.80 to 6.57 s). The same read-backs of all eight scripts (1,630 lines) and 30 of 30 browser-check digests on the
+  layer over Vulkan, over Direct3D 11 and on WebGPU before and after. Pinned by the same test (one `texelAt`, one
+  `zShapeWalk`, no `cutThrough` in hit and shadow). Tried and dropped: branchless picks for the hit's vec3 index
+  reads (0.81 on base hit, 1.07 on mesh PBR hit: a loss there).
+  Still open: hit (3.03 s) just above the 3.0 s wanted; ANGLE turns every runtime vector index into a `dyn_index`
+  switch function, and emitting those reads as selects in the layer (`webgl2-compat` GLSL emit) measured 0.83 on
+  hit and 0.81 to 0.83 on mesh PBR hit, the next cut, with layer-wide proof; localX's motion branches (about 28% of
+  hit); quiet-machine seconds; mesh PBR's cold first image (127.5 s on one loaded run against 109.8 s before, noise
+  of about 20 s between runs, 120 s bar) needs a quiet rerun.
 
 ### Open (below Margo) 2026-11-27: on WebKit's Windows build the WebGL2 layer copies unpremultiplied ImageBitmaps wrong (KB-WEBKIT-BITMAPALPHA1, browser; webgl2-compat)
 
