@@ -2368,17 +2368,30 @@ both registry mirrors and the snapshot fingerprint.
 - **Needed to close:** trace the plate's speed and the pieces' lengths through the strike at 16 and 64 substeps against the
   fine step, find which piece loses the knock, fix it in `strike.rs` with a test at 100 kg/m3 inside the same 10 percent bar.
 
-### Open 2026-11-28: 21 web demos cannot be rebuilt from source/: the data files their code imports are missing (KB-DEMO-SOURCEDATA1, demos)
+### Fixed 2026-11-29: 46 web demos could not be rebuilt from source/: the data files their code names were missing (KB-DEMO-SOURCEDATA1, demos)
 
-- **Repro:** `node scripts/web-demos/build.mjs the-brain-scan` (or caustic-glass, character-course, cutscene-studio,
-  depth-video, directional-lightmaps, ground-projection, hdr-window, parallel-coordinates, the-ar-card,
-  the-climate-globe, the-contour-map, the-cut-house, the-laser-scan, the-lighting-store, the-simplifier, the-sky-clock,
-  the-sky-survey, the-weather-radar, wind-and-flow-painting, wind-over-america): Vite fails to resolve a relative
-  `?url` or JSON import such as `./assets/mri.bin`.
-- **Cause:** 3eb5f2dd23 added the demos with their built `assets/` but without the source copies of their data files.
-  height-streaming is fixed (its tiles restored from the shipped assets, byte for byte, guarded by
-  `tests/demo-source-data.test.js`); the rest need the same restore where the built page ships the file under a
-  content hash, and the original data where Vite inlined it.
+- **Repro:** `node scripts/web-demos/build.mjs the-brain-scan` (and 20 more): Vite fails to resolve a relative `?url`,
+  `?raw` or JSON import such as `./assets/mri.bin`. A Vite build of every demo's source with the build script's
+  config found 24 failing, and 25 more demos open a file with `new URL('./x', import.meta.url)` that was missing; Vite
+  only warns there, so their rebuilt pages would have fetched a 404.
+- **Cause:** 3eb5f2dd23 added the demos with their built `assets/` but without the source copies of 94 data files.
+  Two more faults showed once those were back: caustic-glass keeps its bake script `build-bakes.mjs` beside its page,
+  and the build took it for a second entry module ("cannot tell the entry"); the-sort-race imported `errorText`,
+  which `margo-demo-status` never exported (the shipped page's function is its `errorMessage`).
+- **Fix:** each file restored from what the built page ships. 74 are the shipped asset under its content hash, byte
+  for byte (Vite copies a `?url` or `new URL` file as is), so git stores them once: the 94 files add 20 new blobs,
+  198 KB. The rest were inlined into chunks and are read back from the committed chunk: `?raw` text (two WGSL
+  shaders, two IES profiles, six STEP and IGES samples), JSON (tide, frames, exhibit, pair, record, site, stats) and
+  one 2 KB IDS file from its data URL. Where the recorded generator needs no download it was checked against them: the
+  CAD shelf's four copied samples equal their repository sources and its fixture equals the test-file recipe;
+  the-engine-block's generator (brep only) reproduces its JSON and mesh exactly. Text files keep their content, not
+  always their line endings. hdr-window's `atrium-stats.json` has only `peak`, the one field the page ships; nothing
+  records what else it held. `scripts/web-demos/entry.mjs` (the entry guess, out of build.mjs) leaves out a module
+  that imports `node:` built-ins; the-sort-race imports `errorMessage as errorText`. All 236 demos with a source/
+  now build with the build script's config.
+- **Regression test:** `tests/demo-source-data.test.js`: every relative file a demo page module imports or opens with
+  `new URL(..., import.meta.url)` is a tracked file (it lists 146 missing names on the parent commit), and every demo
+  has one entry module.
 
 ### Fixed 2026-11-28: a floating body that reads the wake it feeds counts its own waves twice (KB-LOADS-OWNWAKE1, physics)
 

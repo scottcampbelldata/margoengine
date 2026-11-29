@@ -1,4 +1,4 @@
-import { demoStatus, errorText } from 'margo-demo-status';
+import { demoStatus, errorMessage as errorText } from 'margo-demo-status';
 import { COUNT, samples, valueAt } from './input.mjs';
 import { createPlot } from './plot.js';
 
