@@ -1750,9 +1750,17 @@ band; of seeds 1 to 10, 7 are, and seeds 5, 6 and 9 show 0.206 to 0.217 of sky i
   With `softAlpha` (default true) each texel's alpha is the share of its 4 by 4 samples the cluster covers, so a
   gap smaller than a texel keeps its share of light where the boards are drawn with alpha as coverage (Scatter
   `textures.alphaCoverage`); the size is then solved on expected coverage, every layer's 1 - alpha multiplied, and
-  `coverage` is the mean alpha; `broadleafLevels` then sets `textures.alphaCoverage` to `[false, false, true]`. Seen 4 by
-  4 samples a pixel, the soft boards keep the near crown's partly covered pixels (far of near 1.41 on the oak, 0.98 and
-  1.00 on the alder) where binary ones lost them (0.52, 0.77, 0.78); in the meadow frames at a fixed exposure the far
+  `coverage` is the mean alpha; `broadleafLevels` then sets `textures.alphaCoverage` to `[false, false, true]`. With
+  `normals` as well, the normal map's alpha over the boards holds each texel's edge-fade keep threshold (Scatter
+  `textures.edgeFade`): one hashed value a card, the card most of the texel's samples show, so a board turning edge-on
+  drops whole cards, the same ones on the three boards of a cluster, and `broadleafLevels` sets `edgeFade: true`; the
+  size is solved with the boards faded as Scatter draws them. Seen 4 by 4 samples a pixel as Scatter draws them (one
+  alpha a pixel at its centre: bilinear where magnified, Scatter's `scatterSpan` box where minified; fade and
+  magnified texels decided once a pixel), the soft boards keep the near crown's partly covered pixels in each of 24
+  views: oak seeds 1 to 3 far 0.115 to 0.141, 0.106 to 0.133, 0.112 to 0.141 inside the near's 0.100 to 0.153 (means
+  0.125, 0.120, 0.126 against 0.126, 0.116, 0.124); alder 0.293 to 0.340, 0.292 to 0.325, 0.302 to 0.336 inside
+  0.288 to 0.349 (means 0.322, 0.308, 0.326 against 0.329, 0.305, 0.322); binary boards lose them in
+  every view (oak 0.048 to 0.080, alder 0.223 to 0.271); in the meadow frames at a fixed exposure the far
   alder crown reads luma 0.0610 against its near 0.0602 on WebGPU and the WebGL2 layer alike (binary: 0.0543 against
   0.0578). `softAlpha: false` keeps the binary cut (2 by 2 samples, coverage-matched, Castano 2010).
   Returns `{geometry, image, coverage, scale, density, normal}`. It needs leaf cards (a bare tree has no imposter) and an atlas

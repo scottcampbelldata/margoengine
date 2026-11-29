@@ -288,6 +288,7 @@ interface ScatterTextures {
     readonly occlusionRoughnessMetal?: ScatterImage;
     readonly alphaCutoff?: number;
     readonly alphaCoverage?: boolean | readonly [boolean, boolean, boolean];
+    readonly edgeFade?: boolean;
 }
 
 interface ScatterThinningSource {

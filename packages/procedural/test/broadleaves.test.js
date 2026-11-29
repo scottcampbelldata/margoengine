@@ -244,12 +244,14 @@ test('levels: triangle budgets fall at least threefold a ring, with a bounded wo
   assert.equal(l.textures.alphaCutoff, 0.5);
   // Soft far boards by default, drawn as coverage; binary with softAlpha false (KB-PROCEDURAL-OAKIMPOSTER1).
   assert.deepEqual(l.textures.alphaCoverage, [false, false, true]);
+  assert.equal(l.textures.edgeFade, true);
   const board = l.textures.baseColor.data.subarray(512 * 512 * 4);
   let soft = 0;
   for (let q = 3; q < board.length; q += 4) if (board[q] > 0 && board[q] < 255) soft++;
   assert.ok(soft > 1000, `${soft} partly covered board texels`);
   const binary = broadleafLevels('english-oak', { softAlpha: false });
   assert.equal(binary.textures.alphaCoverage, undefined);
+  assert.equal(binary.textures.edgeFade, undefined);
   assert.ok(
     binary.textures.baseColor.data.subarray(512 * 512 * 4).every((v, q) => q % 4 !== 3 || v === 0 || v === 255),
   );

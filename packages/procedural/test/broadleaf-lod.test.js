@@ -114,12 +114,13 @@ function measures(species, seed) {
     flat = threeCardImposter(mesh, { shade: false }),
     // Every ring is drawn with the view's occlusion term, its wood in the species' own bark.
     albedo = BROADLEAF_SPECIES[species].bark,
-    // Soft board alpha (the default far ring's, and its defects') is seen 4 by 4 samples a pixel.
+    // Soft board alpha (the default far ring's, and its defects') is seen 4 by 4 samples a pixel, faded edge-on as
+    // Scatter draws it (`textures.edgeFade`).
     ring = (trunk, canopy, atlas = image, soft = atlas !== leafAtlas) =>
       Object.assign(
         [
           { geometry: trunk, albedo, occlude: true },
-          { geometry: canopy, atlas, occlude: true, soft },
+          { geometry: canopy, atlas, occlude: true, soft, edgeFade: soft, keep: l.textures.normal },
         ],
         { samples: soft ? 4 : 1 },
       ),
@@ -210,10 +211,14 @@ test('a tree of many limbs keeps its middle wood to 1,500 triangles, thinnest fi
 });
 
 test('the far ring keeps the near coverage and colour from every side, within a 45 degree turn of the near tree', () => {
-  // Measured 2026-11-29 with soft boards seen 4 by 4 samples a pixel (worst of 24 views, then the near tree's own 45
-  // degree change, percent): english-oak seed 1 coverage 2.42 of 5.28, luminance 2.99 of 4.71; seed 2 2.36 of 4.48 and
-  // 3.24 of 4.81; seed 3 2.09 of 4.50 and 2.31 of 7.70. Black alder seed 1 coverage 3.40 of 5.00, luminance 3.96 of
-  // 5.68; seed 2 3.26 of 3.87 and 3.18 of 5.33; seed 3 2.47 of 7.31 and 2.48 of 5.21. The binary boards before them:
+  // Measured 2026-11-29 with soft boards seen 4 by 4 samples a pixel as Scatter draws them (alpha and colour once a
+  // pixel, the colour premultiplied; worst of 24 views, then the near tree's own 45 degree change, percent):
+  // english-oak seed 1 coverage 2.84 of 5.28, luminance 3.77 of 4.71; seed 2 2.69 of 4.48 and 3.70 of 4.81; seed 3
+  // 2.38 of 4.50 and 3.08 of 7.70. Black alder seed 1 coverage 3.62 of 5.00, luminance 5.08 of 5.68; seed 2 3.59 of
+  // 3.87 and 3.33 of 5.33; seed 3 3.36 of 7.31 and 2.96 of 5.21. The far ring reads mostly under the near: alpha to
+  // coverage gives every board stacked in a pixel the same samples (docs/known-bugs.md). Colour filtered without the
+  // premultiply took alder seed 1 to 6.72 of 5.68 (the empty texels' fill mixed in). Per sample, before:
+  // oak 2.42, 2.36, 2.09 coverage and 2.99, 3.24, 2.31 luminance; alder 3.40, 3.26, 2.47 and 3.96, 3.18, 2.48. The binary boards before them:
   // oak 3.04, 1.91, 2.20 coverage and 3.70, 4.30, 2.69 luminance; alder 4.51, 3.30, 3.30 and 3.66, 3.74, 3.38. With every ring's wood in the oak's bark the alder's luminance read 5.80 of
   // 5.42 (a fail), 4.62 of 5.05 and 3.73 of 5.16. The three-card imposter it replaced: oak 7.1 to 8.5 coverage, alder
   // 10.5 to 16.2.
@@ -465,42 +470,70 @@ test('the far normal map is the atlas size, flat over the leaf half, and off wit
   assert.ok(covered > 1000);
   const off = broadleafLevels('english-oak', { seed: 1, normals: false });
   assert.equal(off.textures.normal, undefined);
-  assert.deepEqual(off.canopy[2].positions, l.canopy[2].positions);
+  // Without the normal map there are no edge-fade thresholds, so the one board size is solved without the fade: the
+  // same boards about the same centres.
+  assert.equal(off.textures.edgeFade, undefined);
+  const P = off.canopy[2].positions,
+    Q = l.canopy[2].positions;
+  assert.equal(P.length, Q.length);
+  for (let f = 0; f < P.length; f += 12)
+    for (let a = 0; a < 3; a++) {
+      const mean = (X) => (X[f + a] + X[f + 3 + a] + X[f + 6 + a] + X[f + 9 + a]) / 4;
+      assert.ok(Math.abs(mean(P) - mean(Q)) < 1e-5, `board ${f / 12}`);
+    }
 });
 
-// Partly covered pixels (1 to 15 of 16 samples) and fully covered ones inside the near outline, each a share of the
-// outline's pixels, near ring and far ring, from a view of 4 by 4 samples a pixel; the mean over the 24 views.
-function partialShares(species, seed, softAlpha) {
-  const near = broadleafLevels(species, { seed }),
-    far = broadleafLevels(species, { seed, softAlpha }),
-    f = near.form,
+// Partly covered pixels (1 to 15 of 16 samples) inside the near outline, a share of the outline's pixels, near ring and
+// far ring, from each of the 24 views of 4 by 4 samples a pixel; and the share of the covered leaf samples whose face
+// is edge-on (|cos| under 0.1), the worst view's. `far` holds the far ring's options: `softAlpha`, and `edgeFade`
+// (default true where the levels have it) to draw the far ring without the fade.
+const nearCache = new Map(),
+  shareCache = new Map();
+function partialShares(species, seed, options = {}) {
+  const at = `${species} ${seed} ${options.softAlpha ?? true} ${options.edgeFade ?? true}`;
+  if (!shareCache.has(at)) shareCache.set(at, measureShares(species, seed, options));
+  return shareCache.get(at);
+}
+function measureShares(species, seed, { softAlpha = true, edgeFade = true }) {
+  const far = broadleafLevels(species, { seed, softAlpha }),
+    f = far.form,
     radius = (f.crownWidth / 2) * 1.1,
     extent = Math.max(f.height / 2, radius) * 1.05,
     albedo = BROADLEAF_SPECIES[species].bark,
-    out = { near: [0, 0], far: [0, 0] };
-  for (const el of ELEVATIONS)
-    for (const az of AZIMUTHS) {
-      const [a, b] = [
-          [near, 0, false],
-          [far, 2, softAlpha],
-        ].map(([l, r, soft]) =>
-          pixelCover(
-            view(
-              [
-                { geometry: l.trunk[r], albedo },
-                { geometry: l.canopy[r], atlas: l.textures.baseColor, soft },
-              ],
-              az,
-              el,
-              extent,
-              f.height / 2,
-              radius,
-              4,
-            ),
-          ),
-        ),
-        s = { near: [0, 0], far: [0, 0] };
-      let inside = 0;
+    draw = (l, r, soft, fade) =>
+      view(
+        [
+          { geometry: l.trunk[r], albedo },
+          { geometry: l.canopy[r], atlas: l.textures.baseColor, soft, edgeFade: fade, keep: l.textures.normal },
+        ],
+        az,
+        el,
+        extent,
+        f.height / 2,
+        radius,
+        4,
+      );
+  let az = 0,
+    el = 0;
+  const key = `${species} ${seed}`;
+  if (!nearCache.has(key)) {
+    const near = broadleafLevels(species, { seed }),
+      views = [];
+    for (el of ELEVATIONS) for (az of AZIMUTHS) views.push(draw(near, 0, false, false));
+    nearCache.set(key, views);
+  }
+  const fade = edgeFade && (far.textures.edgeFade ?? false),
+    out = { near: [], far: [], edgeOn: { near: 0, far: 0 } };
+  let k = 0;
+  for (el of ELEVATIONS)
+    for (az of AZIMUTHS) {
+      const nv = nearCache.get(key)[k++],
+        fv = draw(far, 2, softAlpha, fade),
+        a = pixelCover(nv),
+        b = pixelCover(fv);
+      let inside = 0,
+        pn = 0,
+        pf = 0;
       for (let y = 0; y < 400; y++) {
         let lo = -1,
           hi = -1;
@@ -511,52 +544,80 @@ function partialShares(species, seed, softAlpha) {
           }
         for (let x = lo; lo >= 0 && x <= hi; x++) {
           inside++;
-          for (const [key, c] of [
-            ['near', a],
-            ['far', b],
-          ]) {
-            const k = c[y * 400 + x];
-            if (k > 0 && k < 16) s[key][0]++;
-            if (k === 16) s[key][1]++;
-          }
+          if (a[y * 400 + x] > 0 && a[y * 400 + x] < 16) pn++;
+          if (b[y * 400 + x] > 0 && b[y * 400 + x] < 16) pf++;
         }
       }
-      for (const key of ['near', 'far'])
-        for (const j of [0, 1]) out[key][j] += s[key][j] / inside / (ELEVATIONS.length * AZIMUTHS.length);
+      out.near.push(pn / inside);
+      out.far.push(pf / inside);
+      for (const [side, v] of [
+        ['near', nv],
+        ['far', fv],
+      ]) {
+        let leaf = 0,
+          edge = 0;
+        for (let i = 0; i < v.kind.length; i++)
+          if (v.kind[i] === 1) {
+            leaf++;
+            if (v.facing[i] < 0.1) edge++;
+          }
+        out.edgeOn[side] = Math.max(out.edgeOn[side], edge / leaf);
+      }
     }
   return out;
 }
 
-const SOFT_CASES = [
-  ['english-oak', 1],
-  ['black-alder', 1],
-  ['black-alder', 2],
-];
+const SEEDS = [1, 2, 3],
+  SOFT_SPECIES = ['english-oak', 'black-alder'];
+// The near tree's own spread of the partly covered share over the 24 views and the three seeds, per species.
+const spread = (rows) => {
+  const all = rows.flatMap((s) => s.near);
+  return [Math.min(...all), Math.max(...all)];
+};
+const outside = (s, [lo, hi]) => s.far.filter((p) => p < lo || p > hi).length;
 
-test('soft far boards keep the partly covered pixels of the near crown, seen 4 by 4 samples a pixel (KB-PROCEDURAL-OAKIMPOSTER1)', () => {
-  // A gap smaller than a board texel (11 cm on the oak, 4.7 cm on the alder) lights its share of a pixel. Measured
-  // 2026-11-29, mean over 24 views (partial share far of near; full share far, near): english-oak seed 1 0.178 of 0.126
-  // (1.41), full 0.735 of 0.769; black-alder seed 1 0.324 of 0.329 (0.98), full 0.504 of 0.499; seed 2 0.304 of 0.305
-  // (1.00), full 0.570 of 0.567.
-  for (const [species, seed] of SOFT_CASES) {
-    const s = partialShares(species, seed, true),
-      ratio = s.far[0] / s.near[0],
-      at = `${species} seed ${seed}: partial ${s.far[0].toFixed(3)} of ${s.near[0].toFixed(3)}, full ${s.far[1].toFixed(3)} of ${s.near[1].toFixed(3)}`;
-    assert.ok(ratio >= 0.85 && ratio <= 1.5, at);
-    assert.ok(s.far[1] <= s.near[1] + 0.02, at);
+test('soft far boards keep the partly covered pixels of the near crown in every view, seen 4 by 4 samples a pixel (KB-PROCEDURAL-OAKIMPOSTER1)', () => {
+  // A gap smaller than a board texel (11 cm on the oak, 4.7 cm on the alder) lights its share of a pixel. The bar (the
+  // edge-fade ruling, 2026-11-29): every far view's partly covered share inside the near tree's own spread over the 24
+  // views and seeds 1 to 3. Measured 2026-11-29, near spread and far range: english-oak 0.100 to 0.153, far 0.112 to
+  // 0.146, 0.102 to 0.136, 0.107 to 0.145 (means 0.123, 0.117, 0.125 against 0.126, 0.116, 0.124); black-alder 0.288
+  // to 0.349, far 0.289 to 0.344, 0.280 to 0.319, 0.293 to 0.339.
+  for (const species of SOFT_SPECIES) {
+    const rows = SEEDS.map((seed) => partialShares(species, seed)),
+      range = spread(rows);
+    rows.forEach((s, i) =>
+      assert.equal(
+        outside(s, range),
+        0,
+        `${species} seed ${SEEDS[i]}: far ${s.far.map((p) => p.toFixed(4)).join(' ')} against ${range.map((p) => p.toFixed(4)).join(' to ')}`,
+      ),
+    );
   }
 });
 
-test('guard: binary far boards (softAlpha false) fail it: their sub-texel gaps close into solid cores', () => {
-  // The coverage-matched cut of 2 by 2 samples, the bake until soft alpha: partial 0.066 of 0.126 (0.52), full 0.817 of
-  // 0.769 on the oak; 0.255 of 0.329 (0.77), full 0.556 of 0.499 and 0.238 of 0.305 (0.78), full 0.620 of 0.567 on the
-  // alder (2026-11-29), the dark cores the far ring showed in the meadow frames.
-  for (const [species, seed] of SOFT_CASES) {
-    const s = partialShares(species, seed, false),
-      ratio = s.far[0] / s.near[0];
-    assert.ok(
-      ratio < 0.85 && s.far[1] > s.near[1] + 0.02,
-      `${species} seed ${seed}: partial ${s.far[0].toFixed(3)} of ${s.near[0].toFixed(3)}, full ${s.far[1].toFixed(3)} of ${s.near[1].toFixed(3)}`,
-    );
+test('the faded far boards draw no more edge-on leaf than the near tree in any view; un-faded boards draw more (the streaks)', () => {
+  // A board seen edge-on drew its texels stretched into light streaks. Worst view's share of covered leaf samples on a
+  // face under |cos| 0.1, 2026-11-29: english-oak seed 1 near 0.0131, faded 0.0030, un-faded 0.0159; black-alder seed
+  // 1 near 0.0138, faded 0.0049, un-faded 0.0255.
+  for (const species of SOFT_SPECIES)
+    for (const seed of SEEDS) {
+      const faded = partialShares(species, seed),
+        plain = partialShares(species, seed, { edgeFade: false }),
+        at = `${species} seed ${seed}: near ${faded.edgeOn.near.toFixed(4)}, faded ${faded.edgeOn.far.toFixed(4)}, un-faded ${plain.edgeOn.far.toFixed(4)}`;
+      assert.ok(faded.edgeOn.far <= faded.edgeOn.near, at);
+      assert.ok(plain.edgeOn.far > faded.edgeOn.near, at);
+    }
+});
+
+test('guard: binary far boards (softAlpha false) fail the partial bar in most views: their sub-texel gaps close into solid cores', () => {
+  // The coverage-matched cut of 2 by 2 samples, the bake until soft alpha: every view under the near spread on both
+  // species, seeds 1 to 3 (2026-11-29; oak far 0.048 to 0.080, alder 0.223 to 0.271), the dark cores the far ring showed
+  // in the meadow frames.
+  for (const species of SOFT_SPECIES) {
+    const range = spread(SEEDS.map((seed) => partialShares(species, seed)));
+    for (const seed of SEEDS) {
+      const s = partialShares(species, seed, { softAlpha: false });
+      assert.ok(outside(s, range) >= 20, `${species} seed ${seed}: far ${s.far.map((p) => p.toFixed(4)).join(' ')}`);
+    }
   }
 });

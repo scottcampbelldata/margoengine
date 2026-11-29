@@ -73,6 +73,20 @@ export interface ScatterTextures {
    * `broadleafLevels(species, {softAlpha: true})`. Needs `baseColor`. Default false.
    */
   readonly alphaCoverage?: boolean | readonly [boolean, boolean, boolean];
+  /**
+   * The rings drawn as coverage (`alphaCoverage`) fade as a face turns edge-on to the eye: a texel is kept where its
+   * keep threshold, the `normal` map's alpha t, has (t + 0.5) / 256 under min(1, sqrt(3) |n . v|), n the face's own
+   * normal (from its position derivatives), v toward the eye. With thresholds spread evenly the expected coverage is
+   * alpha times that weight; `broadleafLevels` bakes one threshold a card, so every kept leaf stays whole and a card
+   * is kept or dropped together on every board of its cluster. The choice is made once a pixel, on the level whose
+   * texels are at least a pixel, and the normal map's mips pick their alpha rather than average it. For crossed boards
+   * of three orthonormal normals (the far ring of `broadleafLevels`): the squares of a view's three cosines sum to 1,
+   * so one board of each cluster always meets the eye at 1/sqrt(3) or more and is drawn whole, while a board seen
+   * edge-on, whose texels stretch into streaks, gives way to the boards facing the eye (view-weighted slices: Jakulin
+   * 2000). Colour passes only; shadow casters keep the full alpha. Needs a coverage ring and a `normal` map carrying the
+   * thresholds. Default false.
+   */
+  readonly edgeFade?: boolean;
 }
 
 /** A map's mip chain: RGBA8 levels, full size first. */
@@ -113,6 +127,15 @@ export function checkTextures(textures: unknown, vertexCounts: readonly number[]
     throw typeError('Scatter textures.alphaCoverage must be a boolean or three (near, middle, far)', 'scatter');
   if (coverageRings(t).some(Boolean) && !t.baseColor)
     throw typeError('Scatter textures.alphaCoverage needs a baseColor map whose alpha it draws', 'scatter');
+  if (t.edgeFade !== undefined && typeof t.edgeFade !== 'boolean')
+    throw typeError('Scatter textures.edgeFade must be a boolean', 'scatter');
+  if (t.edgeFade && !coverageRings(t).some(Boolean))
+    throw typeError('Scatter textures.edgeFade fades the rings drawn as coverage: set alphaCoverage', 'scatter');
+  if (t.edgeFade && !t.normal)
+    throw typeError(
+      "Scatter textures.edgeFade reads each texel's keep threshold from the normal map's alpha",
+      'scatter',
+    );
   const ring = (t.uvs as ArrayLike<unknown>)?.[0];
   const list =
     typeof ring === 'object' && ring !== null ? (t.uvs as readonly ArrayLike<number>[]) : [t.uvs, t.uvs, t.uvs];
@@ -243,7 +266,9 @@ const COVERAGE_BLOCK = 8;
  * thickened to make up for it, and editing one area moved the other. Yuksel's alpha distribution ("Alpha Distribution
  * for Alpha Testing", PACMCGIT 1(1), I3D 2018, https://doi.org/10.1145/3203185) keeps coverage local by spreading
  * alpha between neighbouring texels; the block scale is our own, a cheaper form of the same aim, found in both
- * directions so a block that gained coverage in the box filter is thinned as one that lost it is thickened.
+ * directions so a block that gained coverage in the box filter is thinned as one that lost it is thickened. With
+ * `keep` a `'normal'` chain's alpha is `textures.edgeFade`'s keep threshold, each level's texel taking the first of
+ * its block's, so the thresholds stay evenly spread on every level.
  */
 export function mipChain(
   data: Uint8Array | Uint8ClampedArray,
@@ -252,6 +277,7 @@ export function mipChain(
   kind: 'color' | 'normal' | 'data',
   cut = 0,
   plain?: Uint8Array,
+  keep = false,
 ): MipChain {
   if (!(width > 0 && height > 0 && data.length === width * height * 4))
     throw rangeError('Scatter texture data must hold width x height RGBA texels', 'scatter');
@@ -306,7 +332,9 @@ export function mipChain(
           const v = [s[0] / 4 / 127.5 - 1, s[1] / 4 / 127.5 - 1, s[2] / 4 / 127.5 - 1], // float division: texel only
             l = Math.hypot(v[0], v[1], v[2]) || 1;
           for (let c = 0; c < 3; c++) out[o + c] = Math.round((v[c] / l + 1) * 127.5);
-          out[o + 3] = Math.round(s[3] / 4);
+          // With `keep` the alpha is `textures.edgeFade`'s threshold: picked (the block's first texel), not averaged, so
+          // it stays evenly spread on every level.
+          out[o + 3] = keep ? src[(y * 2 * w + x * 2) * 4 + 3] : Math.round(s[3] / 4);
         } else for (let c = 0; c < 4; c++) out[o + c] = Math.round(s[c] / 4);
       }
     step *= 2;
@@ -407,6 +435,24 @@ export function uploadChain(d: GPUDevice, chain: MipChain, format: GPUTextureFor
   return texture;
 }
 
+/**
+ * A copy of an RGBA8 sRGB image with its `plain` texels' (the coverage rings') colour premultiplied by their alpha in
+ * linear light, so the sampler's bilinear and trilinear filters weigh each texel's colour by its coverage and the
+ * fragment divides by the filtered alpha (`texturedFragment`): the colour of a partly covered pixel is its covered
+ * texels' mean, not darkened or tinted by the empty texels' fill colour (Porter and Duff, "Compositing Digital Images",
+ * SIGGRAPH 1984). A far crown read 1.1 to 1.7 percent darker than its near tree without it, the empty board texels' fill
+ * mixed into the leaves' edges once a pixel (KB-PROCEDURAL-OAKIMPOSTER1).
+ */
+export function premultiplied(data: Uint8Array | Uint8ClampedArray, plain: Uint8Array): Uint8Array {
+  const out = Uint8Array.from(data);
+  for (let i = 0; i < plain.length; i++)
+    if (plain[i]) {
+      const a = out[i * 4 + 3] / 255;
+      for (let c = 0; c < 3; c++) out[i * 4 + c] = toSrgb(toLinear[out[i * 4 + c]] * a);
+    }
+  return out;
+}
+
 /** The three maps' mip chains (a default 1x1 texel for a map not given). */
 export function chainsOf(
   t: ScatterTextures,
@@ -415,9 +461,10 @@ export function chainsOf(
   const make = (image: ScatterImage | undefined, kind: 'color' | 'normal' | 'data', fallback: number[]) => {
     if (!image) return { width: 1, height: 1, levels: [Uint8Array.from(fallback)] };
     const p = pixelsOf(image);
-    return kind === 'color'
-      ? mipChain(p.data, p.width, p.height, kind, cutoffOf(t), plainTexels(uvs, coverageRings(t), p.width, p.height))
-      : mipChain(p.data, p.width, p.height, kind, 0);
+    if (kind !== 'color')
+      return mipChain(p.data, p.width, p.height, kind, 0, undefined, kind === 'normal' && (t.edgeFade ?? false));
+    const plain = plainTexels(uvs, coverageRings(t), p.width, p.height);
+    return mipChain(plain ? premultiplied(p.data, plain) : p.data, p.width, p.height, kind, cutoffOf(t), plain);
   };
   return {
     base: make(t.baseColor, 'color', [255, 255, 255, 255]),
@@ -458,15 +505,102 @@ fn scatterPerturb(n:vec3f,dp1:vec3f,dp2:vec3f,duv1:vec2f,duv2:vec2f,t:vec3f)->ve
 `;
 
 /**
+ * WGSL of `textures.edgeFade`'s weight: min(1, sqrt(3) |n . v|), n the face's normal from the fragment's position
+ * derivatives (`sdp1`, `sdp2`), v toward the eye (core's `frame.eye`).
+ */
+export const edgeFadeShader =
+  'min(1.0,1.7320508*abs(dot(normalize(cross(sdp1,sdp2)),normalize(frame.eye.xyz-i.position))))';
+
+/**
+ * WGSL of pcg2d (Jarzynski and Olano, "Hash Functions for GPU Rendering", JCGT 9(3), 2020) as a chance in [0, 1), the
+ * first word's top 24 bits: `scatterSharp`'s draws.
+ */
+export const pcgShader = `
+fn scatterPcg(c:vec2u)->f32 {
+ var v=c*1664525u+1013904223u;v.x+=v.y*1664525u;v.y+=v.x*1664525u;v=v^(v>>vec2u(16u));
+ v.x+=v.y*1664525u;v.y+=v.x*1664525u;v=v^(v>>vec2u(16u));
+ return f32(v.x>>8u)*(1.0/16777216.0);
+}
+`;
+
+/**
+ * WGSL of `textures.edgeFade`'s keep: 1 for a texel kept, 0 for one dropped. A texel is kept when its keep threshold t
+ * (the normal map's alpha, 0 to 255) has (t + 0.5) / 256 under `fade`, read with `textureLoad` from the level whose
+ * texels are at least a pixel (the larger screen rate, rounded up), so the choice is one a pixel and holds still on the
+ * board as it moves. Scaling the alpha by the weight instead drew each faded board's leaves half covered, pale glass
+ * against the sky. `broadleafLevels` bakes each board texel's threshold from the card it shows, so a card is kept or
+ * dropped whole, and together on every board of its cluster: hashing each texel on its own cut the cards into squares
+ * whose edges, where faded boards overlapped, turned full pixels partial (KB-PROCEDURAL-OAKIMPOSTER1). The normal
+ * map's mips pick their alpha (`mipChain` with `keep`), so a threshold stays uniform on every level.
+ */
+export const edgeKeepShader = `
+fn scatterEdgeKeep(uv:vec2f,d1:vec2f,d2:vec2f,fade:f32)->f32 {
+ let dims=vec2f(textureDimensions(scatterNormal));
+ let top=floor(log2(max(dims.x,dims.y)));
+ let lod=min(max(ceil(log2(max(max(length(d1*dims),length(d2*dims)),1e-20))),0.0),top);
+ let size=vec2i(textureDimensions(scatterNormal,u32(lod)));
+ let at=clamp(vec2i(floor(uv*dims/exp2(lod))),vec2i(0),size-vec2i(1));
+ return select(0.0,1.0,(round(textureLoad(scatterNormal,at,i32(lod)).a*255.0)+0.5)/256.0<fade);
+}
+`;
+
+/**
+ * WGSL of a coverage ring's alpha drawn on 4 samples (`scatterSharp(uv, d1, d2, alpha)`). Magnified, where a texel
+ * spans more than a pixel, its soft alpha drawn as coverage made every pixel under it partly covered, a fuzz the near
+ * leaves' edges do not have (a texel s pixels across holds an edge through about s of its s^2 pixels). So with the
+ * chance 1 - min(1, (ru + rv) / 2), ru and rv the texels a pixel along u and v (the edge-crossing share of a texel that
+ * many pixels across), a pixel draws the texel binary instead, covered where a hash of a cell at least a pixel across
+ * each way (2^ceil(log2 ru) by 2^ceil(log2 rv) texels) is under its alpha. Either draw keeps the alpha as the expected coverage. The cell hash
+ * is the pixel-scale hash of Wyman and McGuire ("Hashed Alpha Testing", I3D 2017); the sharpening of alpha to coverage
+ * at magnification follows Golus ("Anti-aliased Alpha Test: The Esoteric Alpha To Coverage", 2017).
+ *
+ * Minified (`scatterSpan`), the sampler's trilinear alpha is a tent about two pixels wide, so an edge's partly covered
+ * band was about twice the near leaves' one pixel and a far crown drew about 1.55 times their partly covered pixels
+ * (KB-PROCEDURAL-OAKIMPOSTER1). So the alpha is read with `textureLoad` on level L = floor(log2 rate), texels half a
+ * pixel to a pixel, where each axis takes its own texel or the pair under its level L + 1 texel, the pair with the
+ * chance 1 - min(1, max(0, 2 - r / 2^L)) for that axis' rate r: each axis' footprint is a pixel on average, a box as
+ * a pixel's own coverage is, and the axes are drawn apart, so a small feature's partly covered area (the product of
+ * the two) is a pixel's on average too; one level drawn for both axes made it the larger. The box mips keep the mean,
+ * so the alpha is still the expected coverage. Choosing one texel or level at random a lookup, unbiased in
+ * expectation, is stochastic texture filtering (Pharr, Wronski, Salvi and Fajardo, "Filtering After Shading With
+ * Stochastic Texture Filtering", I3D 2024); each choice is hashed on its level L + 1 texel, so it holds still on the
+ * board as it moves.
+ */
+export const sharpShader = `
+fn scatterSpan(uv:vec2f,dims:vec2f,rate:f32,ru:f32,rv:f32)->f32 {
+ let lv=min(floor(log2(rate)),floor(log2(max(dims.x,dims.y))));let li=i32(lv);let lu=u32(lv);
+ let size=vec2i(textureDimensions(scatterBase,lu));
+ let at=clamp(vec2i(floor(uv*vec2f(size))),vec2i(0),size-vec2i(1));let b=at&vec2i(-2);let c=bitcast<vec2u>(b)>>vec2u(1u);
+ let p=clamp(vec2f(2.0)-vec2f(ru,rv)/exp2(lv),vec2f(0.0),vec2f(1.0));
+ let one=vec2<bool>(scatterPcg(vec2u(c.x+0x51ed27u,c.y^(lu*0x9e3779b9u)))<p.x,scatterPcg(vec2u(c.x+0x3c6ef3u,c.y^((lu+64u)*0x9e3779b9u)))<p.y);
+ let lo=select(b,at,one);let hi=min(select(b+vec2i(1),at,one),size-vec2i(1));
+ return (textureLoad(scatterBase,lo,li).a+textureLoad(scatterBase,vec2i(hi.x,lo.y),li).a+textureLoad(scatterBase,vec2i(lo.x,hi.y),li).a+textureLoad(scatterBase,hi,li).a)*0.25;
+}
+fn scatterSharp(uv:vec2f,d1:vec2f,d2:vec2f,a:f32)->f32 {
+ let dims=vec2f(textureDimensions(scatterBase));
+ let rate=max(length(d1*dims),length(d2*dims));
+ let ru=max(abs(d1.x),abs(d2.x))*dims.x;let rv=max(abs(d1.y),abs(d2.y))*dims.y;
+ if(rate>1.0){return scatterSpan(uv,dims,rate,ru,rv);}
+ if(!(rate<1.0)||a<=0.0||a>=1.0){return a;}
+ let l=ceil(log2(max(vec2f(ru,rv),vec2f(1e-20))));let k=u32(-l.x)*32u+u32(-l.y);
+ let cell=bitcast<vec2u>(vec2i(floor(uv*dims/exp2(l))));
+ let h=scatterPcg(cell+vec2u(k*2u*0x9e3779b9u,0u));let h2=scatterPcg(cell+vec2u((k*2u+1u)*0x9e3779b9u,0u));
+ return select(a,select(0.0,1.0,h<a),h2<1.0-min(1.0,(ru+rv)*0.5));
+}
+`;
+
+/**
  * Edits core's lit fragment stage (already carrying Scatter's other edits) to read the maps: base colour times the
  * material colour, the alpha cut-off, roughness and metalness times the material's, occlusion on the ambient term
- * and the normal map through the cotangent frame. Every map is sampled first, in uniform control flow.
+ * and the normal map through the cotangent frame. With `edgeFade` a coverage ring's alpha fades by
+ * `edgeFadeShader`. Every map is sampled first, in uniform control flow.
  */
 export function texturedFragment(
   code: string,
   cut: number,
   normalLine: string,
   coverage?: 'samples' | 'hashed',
+  edgeFade = false,
 ): string {
   const at = code.indexOf('@fragment fn fragment');
   if (at < 0) throw typeError('Scatter textures need a lit shader with a fragment stage', 'scatter');
@@ -479,14 +613,20 @@ export function texturedFragment(
     '\n let surfBase=textureSample(scatterBase,scatterSampler,i.uv);let surfOrm=textureSample(scatterOrm,scatterSampler,i.uv);' +
     'let surfMap=textureSample(scatterNormal,scatterSampler,i.uv).xyz*2.0-1.0;' +
     'let sdp1=dpdx(i.position);let sdp2=dpdy(i.position);let suv1=dpdx(i.uv);let suv2=dpdy(i.uv);' +
+    (coverage
+      ? `let surfAlpha=${coverage === 'samples' ? 'scatterSharp(i.uv,suv1,suv2,surfBase.a)' : 'surfBase.a'}${edgeFade ? `*scatterEdgeKeep(i.uv,suv1,suv2,${edgeFadeShader})` : ''};`
+      : '') +
     (coverage === 'hashed'
-      ? 'if(surfBase.a<scatterHashed(i.uv)){discard;}'
+      ? 'if(surfAlpha<scatterHashed(i.uv)){discard;}'
       : coverage === 'samples'
-        ? 'scatterAlpha=surfBase.a;'
+        ? 'scatterAlpha=surfAlpha;'
         : cut > 0
           ? `if(surfBase.a<${cut.toFixed(6)}){discard;}`
           : '') +
-    'var surfColor=surfBase.rgb*i.color;var surfRough=clamp(surfOrm.g*i.material.x,0.02,1.0);var surfMetal=surfOrm.b*i.material.y;';
+    (coverage
+      ? 'var surfColor=min(surfBase.rgb/max(surfBase.a,0.0039216),vec3f(1.0))*i.color;'
+      : 'var surfColor=surfBase.rgb*i.color;') +
+    'var surfRough=clamp(surfOrm.g*i.material.x,0.02,1.0);var surfMetal=surfOrm.b*i.material.y;';
   let rest = body
     .slice(open)
     .replaceAll('i.color', 'surfColor')
@@ -506,6 +646,8 @@ export function texturedFragment(
     head +
     mapsShader(2) +
     (coverage === 'hashed' ? hashedAlphaShader : '') +
+    (coverage === 'samples' ? pcgShader + sharpShader : '') +
+    (coverage && edgeFade ? edgeKeepShader : '') +
     body.slice(0, open) +
     sample +
     rest

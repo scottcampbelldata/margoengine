@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22485928,
+  "total": 22488164,
   "history": [
     {
       "date": "2026-10-24",
@@ -16854,6 +16854,12 @@
       "commit": "pending",
       "reason": "BREAK-04 McDrag: drag from shape (McCoy 1981) with G6/G8 estimates, 19,284 to 20,988 B; one module of five drag parts and three small curves, a split would only move the bytes",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "pending",
+      "reason": "@margoengine/procedural/broadleaves 17,830 to 18,200 B gzip (scripts/measure-size.js bundleBytes, both on this tree), ceiling 17,848 to 18,746 B (measured + 3%): the far boards' edge fade (KB-PROCEDURAL-OAKIMPOSTER1): each board texel's keep threshold baked into the normal map's alpha from the card most of its samples show, and the board size solved with the boards faded as Scatter draws them. broadleafLevels always builds the far ring for a leafed tree, so a split would load the same bytes through an async step the synchronous call does not have. @margoengine/scatter 36,140 to 37,439 B, ceiling 37,224 to 38,562 B (measured + 3%): the edge fade keep (textureLoad of the normal map's threshold), the magnified sharpen, the minified `scatterSpan` and the coverage rings' premultiplied colour (`premultiplied`, the fragment dividing by the filtered alpha) (a box a pixel wide on average a axis in place of the trilinear tent, so a far crown keeps its near tree's partly covered pixels), WGSL that goes in every coverage-ring pipeline the main entry builds; a split entry would load the same shader text the synchronous attach needs. Core and stage unchanged.",
+      "grew": 370
     }
   ],
   "items": {
@@ -17379,10 +17385,10 @@
     "@margoengine/humans/blink": 2006,
     "@margoengine/humans/body": 9722,
     "@margoengine/humans/cast": 15351,
+    "@margoengine/humans/cloth": 11096,
     "@margoengine/humans/crowd": 1516,
     "@margoengine/humans/fit": 32521,
     "@margoengine/humans/wardrobe": 2784,
-    "@margoengine/humans/cloth": 11096,
     "@margoengine/ifc": 3434,
     "@margoengine/ifc dist/workers/ifc-stream.js": 4259,
     "@margoengine/ifc dist/workers/ifc.js": 4075,
@@ -17896,7 +17902,7 @@
     "@margoengine/procedural": 20280,
     "@margoengine/procedural/broadleaf-settings": 2019,
     "@margoengine/procedural/broadleaf-species": 1564,
-    "@margoengine/procedural/broadleaves": 17848,
+    "@margoengine/procedural/broadleaves": 18746,
     "@margoengine/procedural/building-plans": 39215,
     "@margoengine/procedural/building-rules": 28575,
     "@margoengine/procedural/building-settings": 6573,
@@ -18045,7 +18051,7 @@
     "@margoengine/save/scene-state": 1267,
     "@margoengine/save/signed": 2837,
     "@margoengine/save/slots": 6151,
-    "@margoengine/scatter": 37224,
+    "@margoengine/scatter": 38562,
     "@margoengine/scatter/attributes": 2319,
     "@margoengine/scatter/clearing-map": 1711,
     "@margoengine/scatter/foliage": 3502,

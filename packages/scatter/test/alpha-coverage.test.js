@@ -16,6 +16,7 @@ const {
   hashedAlphaShader,
   sampleAlpha,
   writesOneColour,
+  edgeFadeShader,
 } = await import('../src/maps.ts');
 
 const hash = (x, y) => {
@@ -126,7 +127,16 @@ test('a coverage ring writes its base alpha as the output alpha with alpha to co
   assert.ok(writesOneColour(lit));
   assert.match(samples, /^var<private> scatterAlpha:f32=1\.0;/);
   assert.doesNotMatch(samples, /discard/);
-  assert.match(samples, /scatterAlpha=surfBase\.a;/);
+  // Magnified soft texels are drawn binary a pixel in their edge-crossing share (`scatterSharp`).
+  assert.match(samples, /let surfAlpha=scatterSharp\(i\.uv,suv1,suv2,surfBase\.a\);.*scatterAlpha=surfAlpha;/);
+  assert.ok(samples.includes('fn scatterSharp(uv:vec2f,d1:vec2f,d2:vec2f,a:f32)->f32'));
+  assert.ok(samples.includes('fn scatterPcg(c:vec2u)->f32'));
+  // Minified, the trilinear tent's two-pixel edges are read instead as a box a pixel wide on average a axis
+  // (`scatterSpan`, KB-PROCEDURAL-OAKIMPOSTER1): one texel or its level L + 1 pair a axis, on level floor(log2 rate).
+  assert.ok(samples.includes('fn scatterSpan(uv:vec2f,dims:vec2f,rate:f32,ru:f32,rv:f32)->f32'));
+  assert.match(samples, /let lv=min\(floor\(log2\(rate\)\),/);
+  assert.match(samples, /if\(rate>1\.0\)\{return scatterSpan\(uv,dims,rate,ru,rv\);\}\n if\(!\(rate<1\.0\)/);
+  assert.equal(samples.match(/textureLoad\(scatterBase,/g)?.length, 4);
   assert.match(samples, /fn scatterSampled\(i:Output,front:bool\)->vec4f \{/);
   assert.match(
     samples,
@@ -134,7 +144,7 @@ test('a coverage ring writes its base alpha as the output alpha with alpha to co
   );
   assert.equal(samples.split('@fragment').length, 2);
   const hashed = texturedFragment(lit, 0.5, normal, 'hashed');
-  assert.match(hashed, /if\(surfBase\.a<scatterHashed\(i\.uv\)\)\{discard;\}/);
+  assert.match(hashed, /let surfAlpha=surfBase\.a;if\(surfAlpha<scatterHashed\(i\.uv\)\)\{discard;\}/);
   assert.match(hashed, /fn scatterHashed\(uv:vec2f\)->f32/);
   // A stage of another output (a capture's) cannot carry alpha to coverage: Scatter tests it hashed.
   const captured = lit.replace('->@location(0) vec4f', '->MargoSSR');
@@ -142,6 +152,73 @@ test('a coverage ring writes its base alpha as the output alpha with alpha to co
   assert.throws(() => sampleAlpha(captured), TypeError);
   // The cut ring is unchanged.
   assert.match(texturedFragment(lit, 0.5, normal), /if\(surfBase\.a<0\.500000\)\{discard;\}/);
+});
+
+test('textures.edgeFade fades a coverage ring by its face against the eye, on 4 samples and on 1, and needs a coverage ring', () => {
+  // Edge-on far boards drew their texels stretched into light streaks (KB-PROCEDURAL-OAKIMPOSTER1, 2026-11-29).
+  const samples = texturedFragment(lit, 0.5, normal, 'samples', true),
+    hashed = texturedFragment(lit, 0.5, normal, 'hashed', true),
+    keep = `*scatterEdgeKeep(i.uv,suv1,suv2,${edgeFadeShader});`;
+  assert.equal(
+    edgeFadeShader,
+    'min(1.0,1.7320508*abs(dot(normalize(cross(sdp1,sdp2)),normalize(frame.eye.xyz-i.position))))',
+  );
+  for (const [code, alpha] of [
+    [samples, 'scatterSharp(i.uv,suv1,suv2,surfBase.a)'],
+    [hashed, 'surfBase.a'],
+  ]) {
+    const fade = `let surfAlpha=${alpha}${keep}`;
+    assert.ok(code.includes(fade), code);
+    assert.ok(code.includes('fn scatterEdgeKeep(uv:vec2f,d1:vec2f,d2:vec2f,fade:f32)->f32'));
+    // The keep threshold is the normal map's alpha, loaded unfiltered from the level of texels a pixel or more.
+    assert.match(code, /textureLoad\(scatterNormal,at,i32\(lod\)\)\.a\*255\.0\)\+0\.5\)\/256\.0<fade/);
+    // The face normal comes from the position derivatives the stage takes first.
+    assert.ok(code.indexOf('let sdp2=dpdy(i.position);') < code.indexOf(fade));
+  }
+  assert.match(samples, /scatterAlpha=surfAlpha;/);
+  assert.match(hashed, /if\(surfAlpha<scatterHashed\(i\.uv\)\)\{discard;\}/);
+  // Off, and on a cut ring, nothing fades.
+  assert.ok(!texturedFragment(lit, 0.5, normal, 'samples').includes(edgeFadeShader));
+  assert.ok(!texturedFragment(lit, 0.5, normal, undefined, true).includes('surfAlpha'));
+  const image = { width: 1, height: 1, data: new Uint8Array(4) },
+    t = { uvs: [0, 0], baseColor: image, normal: image };
+  checkTextures({ ...t, alphaCoverage: [false, false, true], edgeFade: true }, [1, 1, 1]);
+  assert.throws(() => checkTextures({ ...t, edgeFade: true }, [1, 1, 1]), TypeError);
+  assert.throws(() => checkTextures({ ...t, alphaCoverage: true, edgeFade: 1 }, [1, 1, 1]), TypeError);
+  // The thresholds live in the normal map's alpha: no normal map, no fade.
+  assert.throws(
+    () => checkTextures({ uvs: [0, 0], baseColor: image, alphaCoverage: true, edgeFade: true }, [1, 1, 1]),
+    TypeError,
+  );
+});
+
+test("with edgeFade the normal map's mips pick their alpha, so the keep thresholds stay evenly spread on every level", () => {
+  // Averaged, the thresholds of a level crowd round the middle (a mean of four even draws), so faded boards kept nearly
+  // every card where the fade was over a half and almost none under it, once minified (KB-PROCEDURAL-OAKIMPOSTER1).
+  const W = 64,
+    d = new Uint8Array(W * W * 4);
+  for (let k = 0; k < W * W; k++)
+    (d[k * 4] = 128), (d[k * 4 + 1] = 128), (d[k * 4 + 2] = 255), (d[k * 4 + 3] = (k * 151 + (k >> 6) * 37) & 255);
+  const share = (level, lo, hi) => {
+    let n = 0;
+    for (let q = 3; q < level.length; q += 4) if (level[q] >= lo && level[q] < hi) n++;
+    return n / (level.length / 4);
+  };
+  const picked = mipChain(d, W, W, 'normal', 0, undefined, true),
+    averaged = mipChain(d, W, W, 'normal');
+  for (const level of [1, 2, 3]) {
+    // The first texel of each block, and the normals still averaged and renormalised.
+    const n = W >> level;
+    for (let y = 0; y < n; y++)
+      for (let x = 0; x < n; x++)
+        assert.equal(
+          picked.levels[level][(y * n + x) * 4 + 3],
+          picked.levels[level - 1][(y * 2 * (n * 2) + x * 2) * 4 + 3],
+        );
+    assert.ok(Math.abs(share(picked.levels[level], 0, 64) - 0.25) < 0.08, `level ${level}`);
+    assert.ok(share(averaged.levels[level], 0, 64) < 0.1, `level ${level} averaged`);
+    assert.deepEqual([...picked.levels[level].subarray(0, 3)], [...averaged.levels[level].subarray(0, 3)]);
+  }
 });
 
 test('a coverage ring casts hashed shadows', () => {

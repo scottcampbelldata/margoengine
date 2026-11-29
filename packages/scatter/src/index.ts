@@ -522,6 +522,8 @@ export class Scatter implements EnginePlugin {
   private readonly cut: number = 0;
   /** Per ring: whether it draws its base colour's alpha as coverage (`textures.alphaCoverage`). */
   private readonly soft: readonly boolean[] = [false, false, false];
+  /** Whether the coverage rings fade as their faces turn edge-on (`textures.edgeFade`). */
+  private readonly edgeFade: boolean = false;
   private chains?: { base: MipChain; normal: MipChain; orm: MipChain };
   private maps?: { textures: GPUTexture[]; groups: Map<GPURenderPipeline, GPUBindGroup>; sampler: GPUSampler };
   private readonly pbrValues = new Float32Array(32);
@@ -693,6 +695,7 @@ export class Scatter implements EnginePlugin {
       );
       this.cut = cutoffOf(options.textures);
       this.soft = coverageRings(options.textures);
+      this.edgeFade = options.textures.edgeFade ?? false;
     }
     const leaf = options.leafTransmission;
     if (
@@ -1585,7 +1588,13 @@ export class Scatter implements EnginePlugin {
       const samples =
         soft && declarations === undefined && (c.descriptor.multisample?.count ?? 1) > 1 && writesOneColour(code);
       if (lit && this.uvs)
-        code = texturedFragment(code, this.cut, coreNormal, soft ? (samples ? 'samples' : 'hashed') : undefined);
+        code = texturedFragment(
+          code,
+          this.cut,
+          coreNormal,
+          soft ? (samples ? 'samples' : 'hashed') : undefined,
+          soft && this.edgeFade,
+        );
       if (lit && this.contact)
         code = contactStages(
           code,

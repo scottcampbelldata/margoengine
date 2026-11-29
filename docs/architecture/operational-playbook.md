@@ -525,6 +525,26 @@ exposure EV 3) compile with 0 WGSL errors on WebGPU and the WebGL2 layer; the fa
 on four (`maps.browser.mjs` covers the cut only); the far crowns now hold more partly covered pixels than the near
 (0.232 against 0.143 on tele3), a softer edge.
 
+Edge fade and magnified coverage (2026-11-29): a coverage ring with `textures.edgeFade` keeps a texel where the normal
+map's alpha (a keep threshold, `broadleafLevels` baking one a card) is under min(1, sqrt(3) |n . v|) of the face's own
+normal, read with `textureLoad` once a pixel on the mip level of texels a pixel or more; the normal map's mips pick
+their alpha so the thresholds stay uniform. On 4 samples a magnified soft texel is drawn binary a pixel with the chance
+1 - min(1, (ru + rv) / 2), hashed on a pixel-sized cell, the alpha its expected coverage either way. Minified,
+`scatterSpan` reads the alpha with four `textureLoad`s on level floor(log2 rate): each axis its own texel or its level
+L + 1 pair, the pair with the chance 1 - min(1, max(0, 2 - r / 2^L)), axes drawn apart, so the footprint is a box a
+pixel wide on average where the trilinear tent spanned about two (stochastic texture filtering, Pharr, Wronski, Salvi
+and Fajardo, I3D 2024). A coverage ring's colour is premultiplied by its alpha in linear light before the mips and
+divided by the filtered alpha in the fragment, so the empty texels' fill no longer darkens a far crown's edges. Evidence: CPU crown views as Scatter draws them (`packages/procedural/test/fixtures/crown-view.js`,
+one alpha a pixel at its centre, bilinear magnified and `scatterSpan` minified): every far view's partly covered share
+inside the near tree's spread, 72 views (oak and alder, seeds 1 to 3, 24 views each), where the GPU's trilinear read
+modelled the same way held the alder far ring 1.55 times as fuzzy; the edge-on leaf share under the near tree's in
+every view with the fade and over it without (`broadleaf-lod.test.js`); `alpha-coverage.test.js` for the WGSL, the
+threshold mips and the checks; `premultiplied.test.js` for the colour. Open: stacked boards share alpha to coverage's
+samples a pixel, so the far ring covers 1 to 3.6 percent under the near in most views (docs/known-bugs.md; WebGL2 has
+no sample mask to break the tie). Missing: the browser leg (`alpha-coverage.browser.mjs`: edge fade at cos 0.25, 0.4,
+0.75, a magnified soft card and a minified striped card) and the tele3 frames are not yet run on WebGPU and the WebGL2
+layer.
+
 ### Section 5 evidence: the flood solver on the GPU, WebGPU and the WebGL2 layer (water/flood push 3, 2026-11-17)
 
 `@margoengine/water/flood` (`packages/water/src/flood.ts`, `flood-shaders.ts`) runs the reference's scheme as one WGSL

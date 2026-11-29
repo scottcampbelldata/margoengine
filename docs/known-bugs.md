@@ -2238,6 +2238,45 @@ both registry mirrors and the snapshot fingerprint.
   Real GPU (packages/scatter/test/alpha-coverage.browser.mjs): a card of alpha bands 0, 64, 128, 192, 255 drawn as a
   coverage ring covers 0.251, 0.498, 0.749 of its bands on 4 samples and 0.276, 0.566, 0.745 on 1 (hashed), the same on
   WebGPU and the WebGL2 layer (ANGLE D3D11); the plain cut covers 0, 1, 1.
+- **Edge fade (2026-11-29, lane C, step 4):** edge-on boards drew light streaks. Scatter `textures.edgeFade` keeps a
+  coverage ring's texel where its keep threshold (the normal map's alpha) is under min(1, sqrt(3) |n . v|), and
+  `broadleafLevels` bakes one threshold a card and turns it on. Three causes of extra partly covered pixels were found
+  and fixed: (1) a hash per texel cut cards into squares, and where faded boards overlapped, dropping one layer turned
+  full pixels partial (alder seed 1 at 30 degrees up, 45 round: 0.357 against a near top of 0.349); a threshold a card
+  drops it whole and together on the three boards of its cluster; (2) the CPU crown view made Scatter's once-a-pixel
+  choices per sample, cutting pixels the GPU never cuts; (3) on 4 samples a magnified soft texel spread its partial
+  alpha over every pixel under it (oak seed 1 far 0.195 against near 0.126 before any fix); it is now drawn binary a
+  pixel with the chance 1 - (ru + rv) / 2. Measured, 24 views, near spread over seeds 1 to 3 (test/broadleaf-lod.test.js):
+  oak 0.100 to 0.153, far 0.112 to 0.146, 0.102 to 0.136, 0.107 to 0.145; alder 0.288 to 0.349, far 0.289 to 0.344,
+  0.280 to 0.319, 0.293 to 0.339. Edge-on leaf share (|cos| under 0.1, worst view): oak seed 1 near 0.0131, faded
+  0.0030, un-faded 0.0159; alder seed 1 0.0138, 0.0049, 0.0255.
+  **Fixed with it, the minified fuzz (2026-11-29):** two alder seed 2 views read under the near spread (0.2795 at 10
+  degrees up, 135 round, against 0.2880). Cause: the CPU crown view read soft alpha per sample from level 0, which the
+  GPU never does. Modelled as the GPU draws (one trilinear alpha a pixel), the alder far ring held 0.475 to 0.547
+  partly covered against the near's 0.288 to 0.349, about 1.55 times as fuzzy (the tele3 frames' 0.232 against 0.143),
+  because the trilinear tent spans about two pixels where a leaf edge crosses one. Per-sample bilinear taps were still
+  too fuzzy (alder 0.315 to 0.388), and one random level for both axes ran high on small features (alder seed 1 to
+  0.360). Scatter's `scatterSpan` now reads a minified coverage ring's alpha as a box a pixel wide on average a axis,
+  the axes drawn apart (stochastic texture filtering, Pharr et al., I3D 2024), and the crown view reads alpha once a
+  pixel as Scatter does (bilinear magnified, `scatterSpan` minified). 24 views, all 72 inside the near spread: oak far
+  0.115 to 0.141, 0.106 to 0.133, 0.112 to 0.141; alder 0.293 to 0.340, 0.292 to 0.325, 0.302 to 0.336. Edge-on leaf
+  share (worst view): oak seed 1 near 0.0131, faded 0.0029, un-faded 0.0156; alder seed 1 0.0138, 0.0047, 0.0248.
+  Guards: test/broadleaf-lod.test.js (range bar, streaks, binary boards fail), packages/scatter/test/alpha-coverage.test.js
+  (the WGSL) and the browser leg (a minified striped card, at most 1.5 pixels partly covered an edge a row).
+  Reading colour once a pixel as the GPU does (trilinear) showed a second cause: the sampler mixed the empty board
+  texels' fill colour into the leaves' edges, alder seed 1 far luminance 6.72 percent off the near against a 5.68 bar.
+  Scatter now premultiplies a coverage ring's colour by its alpha in linear light before the mips and divides by the
+  filtered alpha (packages/scatter/test/premultiplied.test.js); worst far luminance now 3.77, 3.70, 3.08 (oak) and
+  5.08, 3.33, 2.96 (alder) percent, inside every bar.
+- **Open (2026-11-29, lane C): stacked soft boards under-cover.** Alpha to coverage gives every board drawn in a pixel
+  the same samples for the same alpha (the hardware pattern depends on the pixel and the alpha, not the draw), so two
+  half-covered boards in one pixel cover half of it, where separate leaves cover about three quarters. The far ring's
+  coverage reads 1 to 3.6 percent under the near tree's in most views (alder seed 1 at 0 degrees up, 315 round: -3.62;
+  a per-board shift of the sample order in the CPU crown view brings it to -2.38, and the mean from about -1.8 to -0.5).
+  Inside the far ring's bar (the near tree's own 45 degree change, 3.87 to 7.31), so no test is red. Cause known; the
+  fix needs a per-board sample mask (`@builtin(sample_mask)` from a hashed rotation) on WebGPU, which the WebGL2 layer
+  has no form of (GLSL ES 3.00 has no gl_SampleMask), so the two backends would differ. Repro: the per-view coverage of
+  the far ring in `node --test --test-name-pattern="the far ring keeps" packages/procedural/test/broadleaf-lod.test.js`.
 - **Still missing against the best web foliage imposters:** an octahedral imposter (a baked grid of views over the
   hemisphere blended by view direction, with depth and normal maps for parallax and per-texel relighting) changes with
   the view where these boards are fixed and relights per texel where these light by one normal a corner; nothing is

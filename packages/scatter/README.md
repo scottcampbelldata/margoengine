@@ -579,6 +579,53 @@ alpha baked as coverage: `broadleafLevels(species, {softAlpha: true})` from `@ma
 `textures.alphaCoverage` to `[false, false, true]` for its far boards. It costs two pipelines more (colour and shadow)
 when one ring differs from the others.
 
+On 4 samples a coverage ring also keeps magnified soft texels crisp: where a texel spans more than a pixel its soft
+alpha would leave every pixel under it partly covered, a fuzz no leaf edge has, so a pixel draws it binary instead with
+the chance 1 - min(1, (ru + rv) / 2), ru and rv the texels a pixel along u and v (about the share of its pixels a leaf
+edge through it would cross), covered where a hash of a pixel-sized cell is under the alpha. The expected coverage is
+the alpha either way (Golus, "Anti-aliased Alpha Test: The Esoteric Alpha To Coverage", 2017; the pixel-scale hash of
+Wyman and McGuire 2017).
+
+Minified, a coverage ring on 4 samples reads its alpha as a box a pixel wide instead of the sampler's trilinear tent,
+which spans about two pixels and drew each soft edge's partly covered band about twice a leaf edge's one pixel (a far
+crown about 1.55 times as fuzzy as its near tree). On mip level L = floor(log2 rate), texels half a pixel to a pixel,
+each axis takes its own texel or the pair under its level L + 1 texel, the pair with the chance
+1 - min(1, max(0, 2 - r / 2^L)) for that axis' rate r, so each axis' footprint is a pixel on average; the two axes are
+drawn apart, so a small feature's partly covered area is a pixel's on average too. The box mips keep the mean, so the
+alpha stays the expected coverage (stochastic texture filtering: Pharr, Wronski, Salvi and Fajardo, "Filtering After
+Shading With Stochastic Texture Filtering", I3D 2024). Each choice is hashed on its level L + 1 texel, so it holds
+still on the board. It costs four `textureLoad`s a fragment on those rings only.
+
+A coverage ring's texels are stored with their colour premultiplied by their alpha (in linear light, before the mips),
+and its fragment divides the filtered colour by the filtered alpha, so a partly covered pixel takes its covered
+texels' colour rather than a mix with the fill an empty texel holds (Porter and Duff, "Compositing Digital Images",
+SIGGRAPH 1984). Rings drawn with the alpha cut keep their colour as given.
+
+`edgeFade` (default false) fades the coverage rings as a face turns edge-on to the eye, for crossed boards whose texels
+would otherwise stretch into light streaks: a texel is kept where its keep threshold, the `normal` map's alpha t, has
+(t + 0.5) / 256 under min(1, sqrt(3) |n . v|), n the face's own normal and v toward the eye. Three orthonormal boards
+always show one of them at 1/sqrt(3) or more, drawn whole, while a board seen edge-on gives way. The choice is made once
+a pixel, on the mip level whose texels are at least a pixel, and the normal map's mips pick their alpha rather than
+average it, so evenly spread thresholds stay evenly spread at every distance. `broadleafLevels` bakes one threshold a
+card into its far boards' normal map and sets `edgeFade: true`, so a card is kept or dropped whole, and together on the
+three boards of its cluster. It needs a coverage ring and a `normal` map; colour passes only (shadow casters keep the
+full alpha).
+
+```ts
+import {Engine, Geometry, PbrMaterial} from 'margoengine';
+import {Scatter} from 'margoengine/scatter';
+const engine = await Engine.create(document.querySelector('canvas')!);
+// One upright board of four opaque texels; the normal map is flat, its alpha four keep thresholds spread over 0 to 255.
+const board = new Geometry([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], [0, 1, 2, 0, 2, 3]);
+const baseColor = {width: 2, height: 2, data: new Uint8Array(16).fill(255)};
+const normal = {width: 2, height: 2, data: new Uint8Array([128, 128, 255, 32, 128, 128, 255, 96, 128, 128, 255, 160, 128, 128, 255, 224])};
+const boards = Scatter.attach(engine, board, {
+  count: 500,
+  material: new PbrMaterial({color: [0.2, 0.5, 0.15], roughness: 0.8}),
+  textures: {uvs: [0, 1, 1, 1, 1, 0, 0, 0], baseColor, normal, alphaCoverage: true, edgeFade: true},
+});
+```
+
 ```ts
 import {Engine, Geometry, PbrMaterial} from 'margoengine';
 import {Scatter} from 'margoengine/scatter';

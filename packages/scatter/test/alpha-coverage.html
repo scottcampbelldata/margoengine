@@ -1,34 +1,43 @@
 <!doctype html><html><head><meta charset="utf-8"/><title>Scatter alpha coverage check</title><style>body{margin:0}canvas{display:block;width:256px;height:256px}</style></head><body>
 <script type="module">
 // Real-GPU proof of `textures.alphaCoverage` (alpha-coverage.browser.mjs reads the canvas): one upright 4 x 4 m card in
-// the YZ plane (normal +X, toward the camera and the sun), its base colour map 20 texels along z in five bands of four,
-// alpha 0, 64, 128, 192 and 255, the colour the same white in every band. Drawn as a `ScatterTiles` record on an engine of 4 samples (alpha to
-// coverage) and of 1 sample (`antialias: false`, the hashed alpha test), with the coverage on or off (the 0.5 cut).
+// the YZ plane (normal +X, toward the camera and the sun), its base colour map in five bands along z, alpha 0, 64, 128,
+// 192 and 255, the colour the same white in every band: 80 by 256 texels, a texel or more a pixel each way, or with
+// `magnified` 20 by 1, each texel many pixels across, or `minified` 160 by 160, about 1.6 texels a pixel, in stripes 8
+// texels wide along z, alpha 255 and 0, each edge texel 128 (an edge through its middle). Drawn as a `ScatterTiles` record on an engine of 4 samples (alpha to
+// coverage) and of 1 sample (`antialias: false`, the hashed alpha test), with the coverage on or off (the 0.5 cut). With
+// `turn` the card is all alpha 255 (64 by 64 texels) and seen from `turn` = cos of the angle between its normal and the eye, narrower
+// lens, with `textures.edgeFade` on (its thresholds in a flat normal map's alpha) or off.
 import {waitForPipelines} from '/scripts/support/gpu-ready.js';
 import {Engine,Geometry,PbrMaterial} from '/packages/core/dist/index.js';
 import {ScatterTiles} from '/packages/scatter/dist/tiles.js';
 const card=new Geometry([0,0,-2, 0,0,2, 0,4,2, 0,4,-2],[1,0,0, 1,0,0, 1,0,0, 1,0,0],[0,2,1, 0,3,2]),
   uvs=[0,1, 1,1, 1,0, 0,0],
   ALPHA=[0,64,128,192,255],
-  data=new Uint8Array(20*4);
-for(let i=0;i<20;i++)data.set([230,230,230,ALPHA[i>>2]],i*4);
-const base={width:20,height:1,data},
+  bands=(w,h)=>{const data=new Uint8Array(w*h*4);for(let i=0;i<w*h;i++)data.set([230,230,230,ALPHA[Math.floor((i%w)*5/w)]],i*4);return {width:w,height:h,data};};
+const base=bands(80,256),magnified=bands(20,1),
+  minified={width:160,height:160,data:new Uint8Array(160*160*4).map((_,k)=>{const x=Math.floor(k/4)%160;return k%4<3?230:x%8===0?128:x%16<8?255:0;})},
+  // All opaque, 64 texels a side: the edge fade keeps or drops each texel by its threshold, the flat normal map's alpha,
+  // spread evenly over 0 to 255 (a golden-ratio sequence).
+  solid={width:64,height:64,data:new Uint8Array(64*64*4).map((_,k)=>k%4===3?255:230)},
+  thresholds={width:64,height:64,data:new Uint8Array(64*64*4).map((_,k)=>k%4===3?Math.floor(((Math.floor(k/4)+1)*0.6180339887%1)*256):k%4===2?255:128)},
   // One record at the tile's middle, no turn, scale 1 (as maps.html): the card faces +X.
   record=new Uint8Array(new Uint32Array([32768|(32768<<16),128<<8]).buffer);
 let engine,scatter,canvas;
 window.check={
   ALPHA,
-  async show(samples,coverage){
+  async show(samples,coverage,turn,edgeFade=false,magnify=false){
     scatter?.dispose();engine?.dispose();canvas?.remove();
     canvas=document.createElement('canvas');canvas.width=canvas.height=256;document.body.append(canvas);
     const errors=[];
-    engine=await Engine.create(canvas,{camera:{position:[9,2,0],target:[0,2,0],near:0.5,far:100},...(samples===1?{antialias:false}:{})});
+    const at=turn?[9*turn,2,9*Math.sqrt(1-turn*turn)]:[9,2,0];
+    engine=await Engine.create(canvas,{camera:{position:at,target:[0,2,0],near:0.5,far:100,...(turn?{fov:20}:{})},...(samples===1?{antialias:false}:{})});
     const device=engine.gpu;
     device.addEventListener('uncapturederror',e=>errors.push(e.error.message));
     engine.lighting.direction.set([1,0.3,0]);
     device.pushErrorScope('validation');
     const material=new PbrMaterial({color:[1,1,1],roughness:0.9});
-    scatter=ScatterTiles.attach(engine,card,{bounds:[-20,-20,20,20],material,lodFade:0,textures:{uvs,baseColor:base,alphaCoverage:coverage}});
+    scatter=ScatterTiles.attach(engine,card,{bounds:[-20,-20,20,20],material,lodFade:0,textures:{uvs,baseColor:turn?solid:magnify==='minified'?minified:magnify?magnified:base,alphaCoverage:coverage,...(edgeFade?{edgeFade,normal:thresholds}:{})}});
     scatter.setTile('0,0',[-20,-20],40,record);
     await waitForPipelines(async()=>{engine.render({delta:0});await device.queue.onSubmittedWorkDone();});
     const e=await device.popErrorScope();if(e)errors.push(e.message);

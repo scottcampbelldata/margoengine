@@ -156,6 +156,8 @@ test('each tree, shrub and rock part gets its LOD mesh chain, per-instance tint 
   assert.ok(broadleaf.canopy.options.textures.alphaCutoff > 0);
   // The oak's far boards bake soft alpha, drawn as coverage (KB-PROCEDURAL-OAKIMPOSTER1); its cards keep the cut.
   assert.deepEqual(broadleaf.canopy.options.textures.alphaCoverage, [false, false, true]);
+  // Faded as they turn edge-on, so they draw no light streaks.
+  assert.equal(broadleaf.canopy.options.textures.edgeFade, true);
   // Each canopy tree its own green (the palette of the biomes look round 1, kept under the variation), each brighter
   // than its colour before that round: one leaf green (0.08, 0.2, 0.05; luma 0.162) and the needles (0.05, 0.14, 0.06;
   // luma 0.115).

@@ -957,7 +957,15 @@ function prepare(species: BroadleafSpecies, options: BroadleafMeshOptions): Prep
     live = condition === 'live',
     made = live ? makeCards(tree, drawn.cover, species) : { cards: [], leafArea: 0 };
   const crown = live ? crownLightOf(tree.masses, made.leafArea) : undefined;
-  return { form, tree, cards: made.cards, leafArea: made.leafArea, atlas: drawn.image, live, ...(crown ? { crown } : {}) };
+  return {
+    form,
+    tree,
+    cards: made.cards,
+    leafArea: made.leafArea,
+    atlas: drawn.image,
+    live,
+    ...(crown ? { crown } : {}),
+  };
 }
 
 // A sub-skeleton of the nodes `keep` accepts (their parents are kept too: orders never fall toward the leaves).
@@ -1451,7 +1459,8 @@ export interface BroadleafImposterOptions {
   /**
    * Bake each board texel's alpha as the share of its 4 by 4 samples the cluster covers (soft alpha), so a gap smaller
    * than a texel keeps its share of light: draw the boards with alpha to coverage or a hashed alpha test (Scatter
-   * `textures.alphaCoverage`). Off, each texel is on or off, the most covered kept until they sum to the soft
+   * `textures.alphaCoverage`), faded edge-on with `normals` (Scatter `textures.edgeFade`): the board size is solved
+   * on the coverage drawn that way. Off, each texel is on or off, the most covered kept until they sum to the soft
    * coverage (a coverage-matched cut of 2 by 2 samples, for an alpha cut at 0.5). Default true.
    */
   readonly softAlpha?: boolean;
@@ -1472,7 +1481,9 @@ export interface BroadleafImposter {
   /**
    * With `normals` (the default): a tangent-space normal map the size of `image` (glTF normalTexture, as Scatter reads
    * it: x along the texture's u, y up the image (against its v), z along the board's normal), flat over the leaf atlas
-   * half.
+   * half. Its alpha over the boards is each texel's edge-fade keep threshold (Scatter `textures.edgeFade`): one value
+   * a card (or wood triangle), the one most of the texel's samples show, spread evenly by a hash, so a faded board
+   * keeps or drops each card whole and the three boards of a cluster drop a card together.
    */
   readonly normal?: BroadleafImage;
 }
@@ -1498,6 +1509,14 @@ interface Ortho {
   // With soft alpha: each pixel's chance of showing sky, every leaf texel's (1 - alpha) multiplied in whatever its
   // depth (independent layers, as a hashed alpha test draws them); wood makes it 0.
   clear?: Float32Array;
+  // With soft alpha and `keep`, the view direction: a leaf triangle's texels are kept as Scatter's `textures.edgeFade`
+  // draws them, where (t + 0.5) / 256 is under min(1, sqrt(3) |n . d|), n its face normal, t the texel's threshold.
+  fade?: readonly number[];
+  // With a bake's normal map: the card (or wood triangle) each pixel shows, `part` for the triangles drawn now.
+  card?: Int32Array;
+  part?: number;
+  // With `fade`: the atlas' normal map, its alpha each leaf texel's edge-fade keep threshold (see `edgeKeepOf`).
+  keep?: Uint8Array;
 }
 const ortho = (W: number, H: number, color: boolean): Ortho => ({
   W,
@@ -1506,6 +1525,15 @@ const ortho = (W: number, H: number, color: boolean): Ortho => ({
   kind: new Uint8Array(W * H),
   ...(color ? { color: new Float32Array(W * H * 3) } : {}),
 });
+
+// The edge-fade keep threshold of a card (or any other id) as an 8-bit value: Scatter's `textures.edgeFade` keeps a
+// texel whose threshold t has (t + 0.5) / 256 under the fade. An integer hash (the pcg output mix: Jarzynski and Olano,
+// "Hash Functions for GPU Rendering", JCGT 9(3), 2020).
+function edgeKeepOf(id: number): number {
+  let h = (Math.imul(id >>> 0, 747796405) + 2891336453) >>> 0;
+  h = Math.imul((h >>> ((h >>> 28) + 4)) ^ h, 277803737) >>> 0;
+  return ((h >>> 22) ^ h) >>> 24;
+}
 
 // Draws triangle `t` (its first index) of `g` into `o`. `q` holds each vertex's pixel x, y and its z toward the viewer;
 // a leaf triangle (with `atlas`) is cut where the atlas alpha is under 128 and takes its texel's colour, wood takes
@@ -1549,6 +1577,15 @@ function drawTriangle(
         ? -1
         : 1;
   }
+  // Scatter's edge fade of a coverage ring (`Ortho.fade`): the face normal against the view.
+  let fade = 1;
+  if (o.clear && o.fade && o.keep && atlas) {
+    const P = g.positions,
+      e = [P[b * 3] - P[a * 3], P[b * 3 + 1] - P[a * 3 + 1], P[b * 3 + 2] - P[a * 3 + 2]],
+      f = [P[c * 3] - P[a * 3], P[c * 3 + 1] - P[a * 3 + 1], P[c * 3 + 2] - P[a * 3 + 2]],
+      n = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]];
+    fade = Math.min(1, (Math.sqrt(3) * Math.abs(dot3(n, o.fade))) / (Math.hypot(n[0], n[1], n[2]) || 1));
+  }
   const x0 = Math.max(0, Math.floor(Math.min(ax, bx, cx))),
     x1 = Math.min(W - 1, Math.ceil(Math.max(ax, bx, cx))),
     y0 = Math.max(0, Math.floor(Math.min(ay, by, cy))),
@@ -1572,7 +1609,7 @@ function drawTriangle(
           ty = Math.min(atlas.height - 1, Math.floor(tv * atlas.height));
         k = (ty * atlas.width + tx) * 4;
         if (o.clear) {
-          o.clear[i] *= 1 - atlas.data[k + 3] / 255;
+          if (!o.keep || (o.keep[k + 3] + 0.5) / 256 < fade) o.clear[i] *= 1 - atlas.data[k + 3] / 255;
           continue;
         }
         if (atlas.data[k + 3] < 128) continue;
@@ -1582,6 +1619,7 @@ function drawTriangle(
       }
       depth[i] = z;
       kind[i] = atlas ? 1 : 2;
+      if (o.card) o.card[i] = o.part ?? -1;
       if (color) {
         color[i * 3] = atlas ? toLinear(atlas.data[k]) : bark[0];
         color[i * 3 + 1] = atlas ? toLinear(atlas.data[k + 1]) : bark[1];
@@ -1595,7 +1633,8 @@ function drawTriangle(
 
 // The tree seen orthographically from azimuth `az` and elevation `el` on a 400 by 400 grid about (0, cy, 0), `extent`
 // metres from the centre to the edge (the crown view of test/fixtures/crown-view.js): wood, then leaves cut by the
-// atlas, or with `soft` each pixel's expected cover in `clear` (see `Ortho`).
+// atlas, or with `soft` each pixel's expected cover in `clear` (see `Ortho`), with `keep` (the normal map) each leaf
+// face's texels kept as Scatter's `textures.edgeFade` draws them.
 function crownView(
   parts: readonly (readonly [GeometryData, BroadleafImage | null])[],
   az: number,
@@ -1603,6 +1642,7 @@ function crownView(
   extent: number,
   cy: number,
   soft = false,
+  keep?: Uint8Array,
 ): Ortho {
   const d = [Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)],
     l = Math.hypot(Math.cos(az), 0, -Math.sin(az)) || 1,
@@ -1612,6 +1652,7 @@ function crownView(
     W = IMPOSTER_GRID,
     o = ortho(W, W, false);
   if (soft) o.clear = new Float32Array(W * W).fill(1);
+  if (soft && keep) (o.fade = d), (o.keep = keep);
   for (const [g, atlas] of parts) {
     const P = g.positions,
       n = P.length / 3,
@@ -1875,11 +1916,12 @@ export function generateBroadleafImposter(
         q[i * 3 + 1] = (p.v1 - dot3(pp, p.v)) * sy;
         q[i * 3 + 2] = dot3(pp, p.n);
       };
-    if (nd) (o.normal = new Float32Array(W * H * 3)), (o.toward = p.n);
+    if (nd) (o.normal = new Float32Array(W * H * 3)), (o.toward = p.n), (o.card = new Int32Array(W * H).fill(-1));
     for (const c of p.cards) for (let k = 0; k < 6; k++) project(can.positions, qc, can.indices[c * 6 + k]);
-    for (const c of p.cards) for (let k = 0; k < 6; k += 3) drawTriangle(o, qc, can, c * 6 + k, atlas, bark, 1e-6);
+    for (const c of p.cards)
+      for (let k = 0; k < 6; k += 3) (o.part = c), drawTriangle(o, qc, can, c * 6 + k, atlas, bark, 1e-6);
     for (const w of p.wood) for (let k = 0; k < 3; k++) project(wd.positions, qw, wd.indices[w * 3 + k]);
-    for (const w of p.wood) drawTriangle(o, qw, wd, w * 3, null, bark, 1e-6);
+    for (const w of p.wood) (o.part = nc + w), drawTriangle(o, qw, wd, w * 3, null, bark, 1e-6);
     // Down to texels: soft coverage, mean colour; the tile's mean colour for the empty texels.
     const n = t.w * t.h,
       hits = new Uint8Array(n),
@@ -1965,6 +2007,22 @@ export function generateBroadleafImposter(
         nd[q] = Math.round((nx * 0.5 + 0.5) * 255);
         nd[q + 1] = Math.round((ny * 0.5 + 0.5) * 255);
         nd[q + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+        // The edge-fade keep: the card (or wood triangle) most of the texel's samples show, so every board of a
+        // cluster keeps or drops a card whole and together; an empty texel takes its own place's.
+        const ty = Math.floor(k / t.w),
+          tx = k % t.w,
+          seen = new Map<number, number>();
+        let best = -1,
+          most = 0;
+        for (let dy = 0; dy < ss; dy++)
+          for (let dx = 0; dx < ss; dx++) {
+            const id = (o.card as Int32Array)[(ty * ss + dy) * W + tx * ss + dx];
+            if (id < 0) continue;
+            const m = (seen.get(id) ?? 0) + 1;
+            seen.set(id, m);
+            if (m > most) (most = m), (best = id);
+          }
+        nd[q + 3] = edgeKeepOf(best >= 0 ? best : 0x40000000 + (S + t.y + ty) * S + t.x + tx);
       }
     }
     // The board on its four vertices; its winding is picked once its normals are known.
@@ -2049,7 +2107,15 @@ export function generateBroadleafImposter(
       apply(s);
       let all = 0;
       dirs.forEach(([az, el], d) => {
-        const v = crownView([...(stem ? [[stem, null] as const] : []), [geometry, image]], az, el, extent, cy, soft),
+        const v = crownView(
+            [...(stem ? [[stem, null] as const] : []), [geometry, image]],
+            az,
+            el,
+            extent,
+            cy,
+            soft,
+            nd,
+          ),
           { lo, hi } = spans[d],
           clear = v.clear;
         for (let y = 0; y < v.H; y++)
@@ -2141,6 +2207,11 @@ export interface BroadleafLevels {
     readonly alphaCutoff: number;
     /** With `softAlpha` (the default): [false, false, true], the far ring's soft board alpha drawn as coverage (Scatter). */
     readonly alphaCoverage?: readonly [boolean, boolean, boolean];
+    /**
+     * With `softAlpha` and `normals` (the defaults): true, the far boards fade as they turn edge-on (Scatter
+     * `textures.edgeFade`), each board texel's keep threshold in the normal map's alpha.
+     */
+    readonly edgeFade?: boolean;
   };
 }
 
@@ -2178,6 +2249,7 @@ export function broadleafLevels(species: BroadleafSpecies, options: BroadleafLev
       ...(imp.normal ? { normal: imp.normal } : {}),
       alphaCutoff: 0.5,
       ...((softAlpha ?? true) ? { alphaCoverage: [false, false, true] as const } : {}),
+      ...((softAlpha ?? true) && imp.normal ? { edgeFade: true } : {}),
     },
   };
 }

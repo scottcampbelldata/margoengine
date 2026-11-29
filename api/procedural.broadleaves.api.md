@@ -79,6 +79,7 @@ export interface BroadleafLevels {
         readonly normal?: BroadleafImage;
         readonly alphaCutoff: number;
         readonly alphaCoverage?: readonly [boolean, boolean, boolean];
+        readonly edgeFade?: boolean;
     };
 }
 
