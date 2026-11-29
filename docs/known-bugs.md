@@ -16,6 +16,34 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Regression:** `packages/physics/tests/coupling/ship.test.js`, "ShipSolver on a track while gathering way beside a quay: a seek equals a continuous run".
 - **The class check:** `packages/physics/tests/coupling/ship-snapshot-class.test.js` runs every ship option while it changes and holds each to seek-equals-continuous: the speed order in level ice, in pack ice, in an irregular sea and beside a quay, the autopilot on a track, a heading held on the bow thruster, and planing, sailing and rowing. With 5ba4b993a reverted it fails on level ice, the sea and the quay.
 
+### Open 2026-11-29: a touching pile of convex bodies lighter than about 0.1 g each is thrown apart on the first step (KB-PHYS-LIGHTPILE1, physics kernel)
+
+- **Repro:** `const { cells } = voronoiFractureBox([0.1, 0.1, 0.1], { cellCount: 12, seed: 3, density: 1 })` (from
+  `@margoengine/physics/breakable`; twelve convex cells that fill a 10 cm cube, 0.08 g each on average); in a
+  `new Physics(null, { gravity: [0, 0, 0] })` add each as
+  `addBody(null, { position: [...cell.centroid], colliders: { shape: 'convexHull', points: Array.from(cell.hullPoints), density: 1 } })`
+  and call `physics.step()` three times: it throws "Body row 0 went past 1e15 in position or speed". Nothing was
+  moving and there is no gravity. The same cells at 1,000 kg/m³ stay exactly still, and so does a 2 cm cube at 1,000
+  kg/m³ (0.67 g a cell) and a 1 cm cube at 20,000 kg/m³ (1.7 g); a 1 cm cube at 1,000 kg/m³ (0.08 g) throws.
+- **Cause:** not found. It follows the bodies' mass, not their size or their moments: across cubes of 3 mm to 1 m,
+  1 to 20,000 kg/m³, in 12 and in 64 cells, every pile whose cells average 0.13 g or more is still and every pile at
+  0.083 g or less throws (one at 0.059 g gained energy without throwing). Setting the mass properties by
+  `setMassProperties` or leaving them to the collider's density changes nothing, and two touching cubes of 0.06 mg
+  each are still, so it needs the many-contact pile. The contact solve is the place to look for a constant in
+  kilograms (a regularisation or a cap on inverse mass). The breakable entry refuses a body whose pieces would average
+  under 0.1 g (`tests/breakable-extremes.test.js`); that check goes when this is fixed.
+
+### Open 2026-11-29: a breakable pane hit with a gigajoule a kilogram comes apart with 4.5 times the energy given (KB-BREAK-HYPERSPEED1, physics breakable)
+
+- **Repro:** a `BreakableWorld` body `{ size: [1, 0.005, 1], density: 1, cellCount: 12, seed: 3, bondStrength: 1e-9 }`
+  in a world without gravity, `body.applyImpact([0, 0.0025, 0], [0, -J, 0], 2)` with J = m sqrt(2e9) (44.7 km/s for
+  the 5 g pane), three steps: the pieces carry 2.28e7 J for the 5e6 J given. At a megajoule a kilogram and below, and
+  for cubes at any energy tried, they carry 0.6 of it.
+- **Cause:** the pieces leave with different shares of the impulse, so neighbours slide past each other at
+  kilometres a second, hundreds of times their size a step, while still in contact; the energy comes from the
+  contacts between them, not from the push (the shares are the same at every energy). Not traced further. A film
+  has no use for 200 times TNT's energy a kilogram; the sweep stops at a megajoule a kilogram and docs/limits.md says so.
+
 ### Open 2026-11-28: a blast or a fragment hit on a breakable body given as a `BreakableWorld` adds its impulse twice (KB-BREAK-BLASTTWICE1, physics explosive)
 
 - **Repro:** a world with a `RigidSolver`, an `ExplosionSolver` with a 1 kg charge and a `BlastSolver` made with

@@ -662,6 +662,16 @@ export class BreakableBody {
       this.boundsMax[1] - this.boundsMin[1],
       this.boundsMax[2] - this.boundsMin[2],
     );
+    const minExtent = Math.min(
+      this.boundsMax[0] - this.boundsMin[0],
+      this.boundsMax[1] - this.boundsMin[1],
+      this.boundsMax[2] - this.boundsMin[2],
+    );
+    // The range the clipper, the colliders and the kernel are checked over (tests/breakable-extremes.test.js).
+    if (!(minExtent >= 1e-3 && maxExtent <= 100))
+      throw breakableInput(
+        `A breakable body is 1 mm to 100 m along each side (got ${minExtent} to ${maxExtent} m); scale the mesh, or split a larger structure into bodies`,
+      );
     this.defaultImpactRadius = options.impactRadius ?? Math.max(0.25, maxExtent * 0.45);
     checkPositiveFinite(this.defaultImpactRadius, 'impactRadius');
 
@@ -693,9 +703,16 @@ export class BreakableBody {
     if (this.criterion !== 'impulse' && this.criterion !== 'energy')
       throw breakableInput(`criterion must be 'impulse' or 'energy' (got ${String(this.criterion)})`);
     this.fractureModel = this.criterion === 'energy' ? resolveFracture(options.fracture ?? 'granulite') : null;
-    if (this.fractureModel)
-      for (let i = 0; i < this.baseParts.length; i++)
-        this._baseVolume += computePolyhedronMassProperties(this.baseParts[i]!, 1).volume;
+    for (let i = 0; i < this.baseParts.length; i++)
+      this._baseVolume += computePolyhedronMassProperties(this.baseParts[i]!, 1).volume;
+    // The rigid kernel throws a touching pile of bodies lighter than about 0.1 g apart (KB-PHYS-LIGHTPILE1), and the
+    // pieces keep their true mass, so a body whose pieces would be that light is refused here, not at the break.
+    const pieces = this.fractureModel && this.fractureMode === 'impact' ? 256 : this.cellCount;
+    const pieceMass = (this._baseVolume * this.density) / pieces;
+    if (!(pieceMass >= 1e-4))
+      throw breakableInput(
+        `A breakable body's pieces must average 0.1 g or more (got ${pieceMass} kg: ${this._baseVolume} m³ at ${this.density} kg/m³ in ${pieces} pieces); set the real density (the default is 1 kg/m³), or use fewer cells or a larger body`,
+      );
 
     this.initializeIntact();
   }
@@ -1922,7 +1939,7 @@ export class BreakableBody {
 
     // Apply exact polyhedral mass and principal inertia tensor (Mirtich 1996).
     body.setMassProperties({
-      mass: Math.max(1e-5, props.mass),
+      mass: props.mass,
       centerOfMass: [0, 0, 0],
       inertia: props.principalInertia,
       inertiaFrame: props.inertiaFrame,

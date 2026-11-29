@@ -4184,7 +4184,15 @@ The P9 checklist of docs/physics-parity-bar.md is met (b63a217ba). Against the e
    explosives' change, written in the Mac handoff). BREAK-04/05 (ballistics, another lane) builds against the
    impacts field. Nothing is published for SOUND-04 or dust beyond the fragments field; their readers are their
    builders' to add.
-5. **Robustness: partly.** Inputs are refused with coded errors; there is no sweep across the documented range.
+5. **Robustness: met over the documented range (2026-11-29).** `tests/breakable-extremes.test.js` sweeps both tiers
+   over a 2 cm chip, a 5 mm pane and blocks to 100 m, 1 to 20,000 kg/m³ and 1e-6 to 1e6 J/kg: finite pieces of the
+   body's own mass, nothing moving without momentum given, no kinetic energy past what a hit brought. Outside the
+   range (a side under 1 mm or over 100 m, pieces averaging under 0.1 g) `add` refuses with a coded error naming
+   the fix. The sweep found and fixed three faults: a 10 mg floor on a piece's mass (a light body's pieces up to
+   40,000 times too heavy), a 1e-6 kg m² floor on every moment, and floors in cubic metres that dropped the cells of
+   a small body. Two things stay open in docs/known-bugs.md: the rigid kernel throws a pile of bodies under 0.1 g
+   apart (KB-PHYS-LIGHTPILE1, the reason for the 0.1 g rule), and a pane at a gigajoule a kilogram gains energy
+   (KB-BREAK-HYPERSPEED1, past any film's use).
 6. **Scale: open.** The Voronoi clip and mass properties are TypeScript, with no recorded work counts. The counts come
    first; a Rust port only if they show the clip is hot.
 7. **Direction: mostly met.** Seed, sites, pattern, `prefracture(point)`, `applyImpact`, `applyExplosion`, `onBreak`,

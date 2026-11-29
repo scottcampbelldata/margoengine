@@ -11296,6 +11296,10 @@ pieces live when it was taken, so take it after the last break. The fracture hel
 `voronoiFractureGeometry`, `voronoiFractureDecomposition` (a concave mesh's parts), `voronoiFracturePolyhedron` and
 `computePolyhedronMassProperties` give the cells and their mass properties without a world.
 
+Range: a body is 1 mm to 100 m along each side, and its pieces must average 0.1 g or more (its volume times
+`density` over `cellCount`), or `add` throws `MargoError` (`unsupported`) naming the fix. The default density is
+1 kg/m³, so give anything smaller than about 10 cm its real density.
+
 In a physics world (`@margoengine/physics/world`), `BreakableSolver` is the breakables' solver: other solvers reach
 them through fields, and the world snapshots and hashes their state with everything else. A shot through a pane:
 

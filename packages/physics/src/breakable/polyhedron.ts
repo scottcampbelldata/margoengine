@@ -579,7 +579,9 @@ export function diagonalizeSymmetric3x3(
   }
 
   const quaternion = rotationMatrixToQuat(v);
-  const minMoment = 1e-6;
+  // A flat or thin piece keeps a millionth of its largest moment, so every axis can turn. No floor in kg m²: a 1 cm
+  // chip of stone has 1e-9, and a floor above it would stop it tumbling.
+  const minMoment = 1e-6 * Math.max(a[0]![0]!, a[1]![1]!, a[2]![2]!);
   const eigenvalues: [number, number, number] = [
     Math.max(minMoment, a[0]![0]!),
     Math.max(minMoment, a[1]![1]!),
@@ -697,7 +699,7 @@ export function computePolyhedronMassProperties(poly: BreakablePolyhedron, densi
     }
   }
 
-  if (!(volume > 1e-12)) {
+  if (!(volume > 0)) {
     return {
       volume: 0,
       mass: 0,
@@ -756,7 +758,7 @@ export function combineCellMassProperties(cells: readonly BreakableCell[]): Brea
     cz += c.mass * c.centroid[2];
   }
 
-  if (!(mass > 1e-12)) {
+  if (!(mass > 0)) {
     return {
       volume: 0,
       mass: 0,
@@ -1107,7 +1109,7 @@ export function generateVoronoiSites(
   }
 
   // Stratified 3D jittered grid so chunks stay well-proportioned with deterministic seeding.
-  const vol = Math.max(1e-9, sx * sy * sz);
+  const vol = sx * sy * sz;
   const step = Math.cbrt(vol / count);
   const nx = Math.max(1, Math.round(sx / step));
   const ny = Math.max(1, Math.round(sy / step));
@@ -1179,7 +1181,7 @@ export function voronoiFracturePolyhedron(
     throw breakableInput(`uvScale must be a positive finite number (got ${uvScale})`);
 
   const totalProps = computePolyhedronMassProperties(poly, density);
-  const minCellVolume = Math.max(1e-10, totalProps.volume * 1e-6);
+  const minCellVolume = totalProps.volume * 1e-6;
 
   // Clip polyhedron for each site against every other site's bisector, nearest-first for fast culling.
   const siteToCellIndex = new Int32Array(sites.length).fill(-1);
