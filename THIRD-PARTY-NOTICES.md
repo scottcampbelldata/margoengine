@@ -629,7 +629,8 @@ packages/water/test/gpu-liquid-dambreak.test.js holds measured values copied unc
   1.0): the front's mean speeds of their Table 1 (1.56 and 1.34 sqrt(g H) at 300 and 600 mm, and the 1.14 to 1.74 range
   of the dam breaks it gathers); and the pressure impulse at sensor 1: its medians (5.15 and 12.74 mbar s), the median
   rise and decay times (3 + 85 ms and 7 + 104 ms) and the 2.5% and 97.5% points of the 100 tests read off Figs. 24 and
-  37 (`packages/water/test/gpu-liquid-dambreak.test.js`).
+  37; and the sensors' heights with the 2.5% and 97.5% levels of their peak pressures at 300 and 600 mm (Tables 2
+  and 4) (`packages/water/test/gpu-liquid-dambreak.test.js`).
 
 No program code is included.
 

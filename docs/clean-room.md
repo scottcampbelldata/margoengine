@@ -16010,6 +16010,19 @@ compute shaders), and no companion code of any paper was opened.
   37 rendered at three times their size): 0.035 and 0.37 at 300 mm, 0.015 and 0.775 at 600 mm on the figures' axis,
   whose unit rho g^(1/2) H^(1/3) in SI units puts the stated medians at 0.246 and 0.482, where the curves cross one
   half.
+  For the peak of the wall face's mean pressure (2026-11-28): the sensors' heights and the 2.5% and 97.5% levels of
+  their peaks (Tables 2 and 4).
+- Published models the two open measurements of P13 were judged against (2026-11-28; papers only, read as text and
+  figures, no code): Shannon Leakey, Vassilis Glenis and Caspar J. M. Hewett,
+  [Riemann solvers and pressure gradients in Godunov-type schemes for variable density incompressible flows](https://arxiv.org/abs/2108.08769)
+  (2021), Fig. 7, the surge front of Martin and Moyce's square columns over their whole range, its curves and points
+  read from the PDF's vector paths; Tormod Landet, Kent-Andre Mardal and Mikael Mortensen,
+  [Slope limiting the velocity field in a discontinuous Galerkin divergence free two-phase flow solver](https://arxiv.org/abs/1803.06976)
+  (2018), section 4.2 and Fig. 6, table 2's column to Z = 5 with free-slip walls; Bo Zhang, Nikolaus Adams and
+  Xiangyu Hu,
+  [Towards high-order consistency and convergence of conservative SPH approximations](https://arxiv.org/abs/2406.02576)
+  (2024), section 5.5 and Fig. 20, the pressure at Lobovsky et al.'s sensors, read off the figure as an image.
+  Nothing of them is in the solver; docs/limits.md gives the numbers.
 - W. Daniel Hillis and Guy L. Steele, [Data Parallel Algorithms](https://doi.org/10.1145/7902.7903) (CACM 29(12),
   1986), and Guy E. Blelloch, [Prefix Sums and Their Applications](https://www.cs.cmu.edu/~guyb/papers/Ble93.pdf) (CMU
   technical report, 1990): the inclusive scan inside a workgroup and the per-block counts scanned once more, so the drains'

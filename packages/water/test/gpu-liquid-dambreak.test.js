@@ -19,7 +19,8 @@
 // The late run-out, where the tongue thins to a few millimetres and the bed's friction slows it, is checked to Z = 13 in
 // table 1 (the last station with runs of the 2 1/4 in column simulated here; Z = 14 has only the 4 1/2 in column's) and
 // to Z = 12 in table 2; table 3's runs end at Z = 7.67. Past Z = 12 in table 2 the simulated front lags the runs by a
-// little more than the bound (docs/limits.md gives the numbers).
+// little more than the bound, 3.1% of T at Z = 14, which is nearer than the one published model run over the whole range
+// (Leakey, Glenis and Hewett 2021, 5 to 6% at Z = 14): at the state of the art (docs/limits.md gives the numbers).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LIQUID_PARTICLE_FLOATS as F, createLiquidState, resolveLiquidParams, stepLiquidCPU } from '../dist/liquid.js';
@@ -168,6 +169,35 @@ for (const profile of ['accurate', 'fast'])
 // sensor's (58 against a median 91 mbar at 300 mm) and its own half-peak times are not theirs; the impulse is taken
 // over their median impact time from the moment the pressure passes half its peak, the anchor of their rise time.
 // 600 mm is held out.
+//
+// The peak of that face's mean pressure is checked against the peaks their sensors measured over the face's height
+// (their Tables 2 and 4: each sensor's height above the bed in mm and the 2.5% and 97.5% levels of its 100 peaks in
+// mbar; sensor 1's values hold from the bed to its centre, the rest are joined by straight lines). The face's top is
+// its least loaded point, so the mean's peak is no lower than the 2.5% level there, and the mean's peak is no higher
+// than the mean of the points' own peaks, taken at their 97.5% levels. 600 mm is held out. A sensor's own peak is not
+// resolved (docs/limits.md, "at the state of the art").
+const PEAKS = {
+  0.3: [
+    [3, 75.06, 130.98],
+    [15, 53.26, 63.31],
+    [30, 39.79, 49.62],
+    [80, 24.18, 36.32],
+  ],
+  0.6: [
+    [3, 161.5, 343.8],
+    [15, 149.4, 205.2],
+    [30, 115.4, 153.7],
+    [80, 80.8, 96.1],
+  ],
+};
+/** A level of the measured peaks (1: 2.5%, 2: 97.5%) at z mm above the bed, in mbar. */
+function measuredPeak(H, z, level) {
+  const rows = PEAKS[H];
+  if (z <= rows[0][0]) return rows[0][level];
+  const i = rows.findIndex((r) => r[0] >= z);
+  const [a, b] = [rows[i - 1], rows[i]];
+  return a[level] + ((b[level] - a[level]) * (z - a[0])) / (b[0] - a[0]);
+}
 const IMPULSE = {
   0.3: { time: 0.088, low: 0.035, high: 0.37 },
   0.6: { time: 0.111, low: 0.015, high: 0.775 },
@@ -232,5 +262,14 @@ for (const profile of ['accurate', 'fast'])
       assert.ok(
         impulse / 100 >= low && impulse / 100 <= high,
         `wall pressure impulse ${(impulse / 100).toFixed(2)} mbar s against ${low.toFixed(2)} to ${high.toFixed(2)}`,
+      );
+      // The face's top in mm, and the mean of the 97.5% peaks over the face a millimetre at a time.
+      const faceTop = cell * 1000;
+      let peakHigh = 0;
+      for (let z = 0.5; z < faceTop; z++) peakHigh += measuredPeak(H, z, 2) / faceTop;
+      const peakLow = measuredPeak(H, faceTop, 1);
+      assert.ok(
+        peak / 100 >= peakLow && peak / 100 <= peakHigh,
+        `wall pressure peak ${(peak / 100).toFixed(1)} mbar against ${peakLow.toFixed(1)} to ${peakHigh.toFixed(1)}`,
       );
     });

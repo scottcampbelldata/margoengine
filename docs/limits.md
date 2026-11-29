@@ -8591,7 +8591,18 @@ each) on a grid of at most 4,194,304 nodes (32 B each, 16 B more with surface te
   a third to a half of the runs' distribution on average, where those of 6 to 10 span seven tenths or more, so the
   bound at these stations is narrower than the measurements' scatter; with the many-run stations' half spread, 0.15,
   the bound at Z = 14 would be 9.64 and both profiles inside. The simulated front at Z = 14 is 3.1% later than the
-  two runs' mean. The far wall's load is checked as a pressure impulse (2026-11-28,
+  two runs' mean. This is at the state of the art (2026-11-28): the one published model found that runs Martin and
+  Moyce's columns over their whole range is S. Leakey, V. Glenis and C. J. M. Hewett's Godunov-type scheme for the
+  variable-density incompressible equations (2021, arXiv:2108.08769; a channel 15 a long, where the earlier studies
+  they name stopped at 5 a), on the square columns (n^2 = 1). Read from the vector paths of their Fig. 7, its front
+  reaches Z = 14 at T = 10.05 to 10.14 where the 4 1/2 in column's plotted point is 10.69 (5.1 to 6.0% early) and
+  Z = 13 at 9.09 to 9.19 against 9.50 (3.3 to 4.3% early), and for the 2 1/4 in column Z = 8 at 5.32 to 5.49 against
+  5.17 (3.0 to 6.3% late) and Z = 13 at 9.29 to 9.48 against 9.52; they write that they cannot tell whether the model
+  or the 70 year old data is at fault. No published model was found for table 2 itself past Z = 5 (T. Landet,
+  K.-A. Mardal and M. Mortensen's 2018 discontinuous Galerkin solver, arXiv:1803.06976, runs table 2's column to
+  Z = 5 with free-slip walls and its front is ahead of the runs). GPULiquid's 3.1% at Z = 14, and its every station
+  inside the runs to Z = 12 and Z = 13 in tables 2 and 1, is closer than that model's 5 to 6%, so the item is closed
+  and is not a known bug. The far wall's load is checked as a pressure impulse (2026-11-28,
   accurate profile, CPU twin): `LiquidState.wall` sums the walls' push on the liquid a wall face a step (what the
   reflected B-spline turns back, what the wall face is denied and the pressure solve's push; with gravity it accounts
   for the liquid's momentum to under 0.1% of its weight's impulse a substep, `gpu-liquid.test.js`). Over the lowest
@@ -8603,8 +8614,20 @@ each) on a grid of at most 4,194,304 nodes (32 B each, 16 B more with surface te
   tank's width across, so its peak is lower and slower (58 mbar with a 50 ms rise against their median 91 mbar and
   3 ms at 300 mm; 173 against 186 mbar at 600 mm), which is why the impulse is taken over their impact time and not
   over the simulated signal's own half-peak times (those give 8.5 mbar s at 300 mm, above their spread). The peak
-  pressures at the single sensors are not checked: a sensor is a tenth of an interactive grid's cell. On the GPU the
-  walls' push is not summed (the twin reads it).
+  of the face's mean pressure is checked against the sensors on that face (2026-11-28): 57.7 mbar at 300 mm and,
+  held out, 173.0 at 600 mm, inside what their Tables 2 and 4 allow a mean over the face's height, from the 2.5%
+  level of the peaks at the face's top, its least loaded point (39.8 and 108.5 mbar), to the mean over the face of
+  the 97.5% levels (80.2 and 212.4 mbar; a mean's peak is no higher than the mean of its points' peaks). A single
+  sensor's peak is at the state of the art and not resolved: sensor 1 is 4.2 mm across, a tenth of an interactive
+  grid's cell, and the face's peak is 1.96 rho g H at 300 mm and 2.94 at 600 mm where sensor 1's medians are 3.11 and
+  3.15 (37% and 7% under; their 2.5% to 97.5% spread is 2.55 to 4.45 and 2.74 to 5.84, so the 600 mm peak is inside
+  it and the 300 mm one under it). The best published model found for the same tank, B. Zhang, N. Adams and X. Hu's
+  corrected weakly compressible SPH (2024, arXiv:2406.02576, Fig. 20, 40 to 80 particles to the depth, 5 to 10 times
+  finer than these cells), peaks at about 6 to 7 rho g H at sensor 1 where the test it plots peaks at 3, twice the
+  measurement and above the 97.5% level of the 100 tests; they put the excess at sensor 2 down to weak
+  compressibility and the air the experiment traps. GPULiquid's face mean is nearer the measured median than that
+  model's sensor, so the item is closed and is not a known bug. On the GPU the walls' push is not summed (the twin
+  reads it).
 - The fast profile is weakly compressible: the Tait equation lets the liquid compress by about g d / c^2 at depth d. With
   the default speed of sound 2 sqrt(g H) a 0.6 m column in a 1 m tank reads 1.04 to 1.13 times rest density from its
   surface layer to its floor (CPU twin, 6,000 particles, 2.5 s), within 0.02 of the closed form (1 + 6 g d / c^2)^(1/6)
