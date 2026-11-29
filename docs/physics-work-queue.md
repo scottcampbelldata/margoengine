@@ -555,7 +555,7 @@ Film solvers are split so both sides finish them at once (Scott, 2026-11-26: "ge
 | HYDRO-03 | Sediment transport and channel morphodynamics | physics/sediment and water/shallow-surface | Codex | REOPENED (4/8 at 0991351637, points 5–8, [evidence](physics-solver-audit.md#hydro-03-four-point-pass)), prior landing db1950c88f |
 | ATMO-10 | Synoptic weather and moisture transport | stand-in | Codex | REOPENED (4/8 at 34145ff6d6, points 5–8, [evidence](physics-solver-audit.md#atmo-10-four-point-pass)), prior landing d19267aa1e |
 | EARTH-01 | MPM continuum | stand-in | Open | OPEN |
-| EARTH-02 | Depth-averaged granular flow | partial | Open | OPEN |
+| EARTH-02 | Depth-averaged granular flow | partial | Codex | BUILDING (codex/physics-earth-02) |
 | EARTH-04 | Discrete-element rubble and boulders | partial | Open | OPEN |
 | FIRE-01 | Wildfire spread | partial | Open | OPEN |
 | FIRE-02 | Flame and fireball | stand-in | Open | OPEN |
