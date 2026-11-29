@@ -223,3 +223,82 @@ test('tear line: a clear glossy strip with the shader roughness', async () => {
   assert.ok(m.pbrMetallicRoughness.baseColorFactor[3] < 0.5);
   assert.equal(m.pbrMetallicRoughness.baseColorTexture, undefined);
 });
+
+// Character Creator's export folder without its json: textures/<file>/<object>/<mesh>/<material>/<material>_<kind>, the
+// object being the file's name for the character's own meshes and the mesh for an accessory. The fixture's mesh is "Mesh".
+/** A 2 by 2 normal map tilted by `angle` radians about y: (sin, 0, cos) as an 8-bit map stores it. */
+const tilted = (angle) => {
+  const px = [Math.sin(angle), 0, Math.cos(angle)].map((c) => Math.round(((c + 1) / 2) * 255)),
+    data = new Uint8Array(16);
+  for (let i = 0; i < 16; i += 4) data.set([...px, 255], i);
+  return encodePNG({ width: 2, height: 2, data });
+};
+const tiltOf = (texel) => Math.atan2((texel[0] / 255) * 2 - 1, (texel[2] / 255) * 2 - 1);
+const fromFolder = async (name, map, cc = null) => {
+  const read = files(map),
+    glb = await convertFBX(fbx(name), {
+      extensions: [pbrMaterials, characterCreator(cc, { name: 'man', base: 'https://assets.example/', read })],
+      resourcePath: 'https://assets.example/',
+      fetch: async () => new Response('', { status: 404 }),
+    });
+  const { doc, bin } = readGLB(glb),
+    image = (info) => {
+      const view = doc.bufferViews[doc.images[doc.textures[info.index].source].bufferView];
+      return decodePNG(new Uint8Array(bin.buffer, bin.byteOffset + (view.byteOffset ?? 0), view.byteLength));
+    };
+  return { m: doc.materials[0], image };
+};
+test('without the json, a skin takes its normal blend and cavity maps by the export folder layout', async () => {
+  const cavity = new Uint8Array(16);
+  // White (between UV islands) is left out of the plateau: the median of 200, 200 and 100 is 200.
+  [255, 200, 200, 100].forEach((v, i) => cavity.set([v, v, v, 255], i * 4));
+  const own = 'textures/man/man/Mesh/Std_Skin_Head/Std_Skin_Head_',
+    { m, image } = await fromFolder('Std_Skin_Head', {
+      [`${own}NBMap.jpg`]: await tilted(0.3),
+      [`${own}Cavitymap.jpg`]: await encodePNG({ width: 2, height: 2, data: cavity }),
+    });
+  // No base normal: the blend map is the normal, within 8-bit rounding (1/255 per component, about 0.5 degrees).
+  const n = image(m.normalTexture).data;
+  assert.ok(Math.abs(tiltOf(n) - 0.3) < 0.01, `normal blend tilt ${tiltOf(n)}`);
+  assert.equal(m.normalTexture.scale ?? 1, 1);
+  const occlusion = image(m.occlusionTexture).data;
+  assert.deepEqual([occlusion[0], occlusion[4], occlusion[8], occlusion[12]], [255, 255, 255, 128]);
+  assert.equal(m.occlusionTexture.strength ?? 1, 1);
+  assert.equal(m.extras.characterCreator.shader, 'RLHead');
+  // An accessory's skin sits under its own mesh's name.
+  const accessory = await fromFolder('Std_Skin_Arm', {
+    'textures/man/Mesh/Mesh/Std_Skin_Arm/Std_Skin_Arm_Cavitymap.jpg': await grey(100),
+  });
+  assert.equal(accessory.image(accessory.m.occlusionTexture).data[0], 255);
+  assert.equal(accessory.m.extras.characterCreator.shader, 'RLSkin');
+  // Not a skin material, or no maps: the FBX material as it was.
+  for (const name of ['Boxers', 'Std_Skin_Leg']) {
+    const plain = (await fromFolder(name, { [`${own}NBMap.jpg`]: await tilted(0.3) })).m;
+    assert.equal(plain.normalTexture, undefined);
+    assert.equal(plain.extras?.characterCreator, undefined);
+  }
+  assert.throws(() => characterCreator(undefined), /FBX name/);
+  assert.throws(() => characterCreator(null, { name: 'x/man' }), /without its folder/);
+});
+test('the normal blend map turns with the base normal (reoriented normal mapping): two tilts about one axis add', async () => {
+  const head = (variables) =>
+    json({
+      Std_Skin_Head: {
+        Textures: { Normal: { 'Texture Path': './t/n.png', Strength: 100 } },
+        'Custom Shader': {
+          'Shader Name': 'RLHead',
+          Image: { 'Normal Blend Map': { 'Texture Path': './t/nb.png' } },
+          Variable: variables,
+        },
+      },
+    });
+  const maps = { 't/n.png': await tilted(0.35), 't/nb.png': await tilted(0.25) },
+    blended = await fromFolder('Std_Skin_Head', maps, head({})),
+    tilt = tiltOf(blended.image(blended.m.normalTexture).data);
+  // Rotating the detail's frame by the base's tilt about the same axis gives 0.35 + 0.25; three 8-bit roundings stay
+  // within 0.02 rad.
+  assert.ok(Math.abs(tilt - 0.6) < 0.02, `blended tilt ${tilt}`);
+  // A blend strength of 0 keeps the base.
+  const base = await fromFolder('Std_Skin_Head', maps, head({ 'Normal Blend Strength': 0 }));
+  assert.ok(Math.abs(tiltOf(base.image(base.m.normalTexture).data) - 0.35) < 0.02);
+});

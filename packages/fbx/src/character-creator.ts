@@ -62,6 +62,14 @@ export interface CharacterCreatorOptions {
   read?: (url: string, signal?: AbortSignal) => Promise<Uint8Array | undefined>;
   /** Stops the map reads. */
   signal?: AbortSignal;
+  /**
+   * The FBX file's name without its extension. With it, a skin material (`Std_Skin_*`) the json does not name, or every
+   * one of them when there is no json, takes the detail maps Character Creator exports beside the FBX by its folder
+   * layout, `textures/<name>/<object>/<mesh>/<material>/<material>_<kind>` (the object being `<name>` for the character's
+   * own meshes and the mesh itself for an accessory), with `base` the FBX's folder: the normal blend map (`NBMap`), the
+   * cavity map (`Cavitymap`), the micro normal (`MicroN`) and its mask (`MicroNMask`). Default none.
+   */
+  name?: string;
 }
 type Pixels = { width: number; height: number; data: Uint8Array };
 
@@ -154,8 +162,12 @@ export function eyeOcclusionAlpha(
  * A material the json does not name is left as the FBX has it. Runs with `loadFBX` and `convertFBX` on the page.
  */
 export function characterCreator(json: unknown, options: CharacterCreatorOptions = {}): FBXExtension {
-  const materials = materialsOf(json),
-    { read = fetchBytes, signal } = options,
+  const { read = fetchBytes, signal, name: folder } = options;
+  if (folder !== undefined && (typeof folder !== 'string' || !folder || /[\/]/.test(folder)))
+    throw new TypeError('characterCreator name must be the FBX file name without its folder or extension');
+  if (json == null && folder === undefined)
+    throw new TypeError('characterCreator needs the json Character Creator wrote, or the FBX name to find its maps by');
+  const materials = json == null ? new Map<string, CCMaterial>() : materialsOf(json),
     base = options.base ?? (globalThis as { location?: { href: string } }).location?.href;
   if (typeof read !== 'function') throw new TypeError('characterCreator read must be a function returning bytes');
   const maps = new Map<string, Promise<TextureData | undefined>>(),
@@ -198,8 +210,31 @@ export function characterCreator(json: unknown, options: CharacterCreatorOptions
     }
     return loading;
   };
+  // Each material's mesh, by name, as the scene hook found them: the folder layout names the mesh.
+  const meshOf = new Map<string, string>();
+  // A skin material's detail maps from Character Creator's export folder, as the json would list them.
+  async function fromFolder(material: string): Promise<CCMaterial | undefined> {
+    const mesh = meshOf.get(material);
+    if (!folder || !mesh || !/^Std_Skin_/.test(material)) return undefined;
+    const found = async (path: string) => ((await map({ 'Texture Path': path })) ? path : undefined),
+      at = (object: string, kind: string, ext: string) =>
+        `textures/${folder}/${object}/${mesh}/${material}/${material}_${kind}.${ext}`;
+    // The character's own meshes sit under the file's name, an accessory under its own: the first map found says which.
+    let object: string | undefined;
+    for (const candidate of [folder, mesh])
+      for (const kind of ['NBMap', 'Cavitymap', 'MicroNMask'])
+        if (!object && (await found(at(candidate, kind, 'jpg')))) object = candidate;
+    if (!object) return undefined;
+    const image: Record<string, { 'Texture Path': string }> = {};
+    for (const [kind, key] of FOLDER_MAPS)
+      for (const ext of ['jpg', 'png']) {
+        const path = image[key] ? undefined : await found(at(object, kind, ext));
+        if (path) image[key] = { 'Texture Path': path };
+      }
+    return { 'Custom Shader': { 'Shader Name': material === 'Std_Skin_Head' ? 'RLHead' : 'RLSkin', Image: image } };
+  }
   async function finish({ out }: MaterialRead): Promise<void> {
-    const cc = materials.get(String(out.name ?? ''));
+    const cc = materials.get(String(out.name ?? '')) ?? (await fromFolder(String(out.name ?? '')));
     if (!cc) return;
     const shader = cc['Custom Shader']?.['Shader Name'],
       variables = cc['Custom Shader']?.Variable ?? {},
@@ -231,16 +266,43 @@ export function characterCreator(json: unknown, options: CharacterCreatorOptions
       out.normalTexture = normal;
       out.normalScale = strength('Normal');
     }
+    const images = cc['Custom Shader']?.Image ?? {},
+      [blend, cavity] = await Promise.all([map(images['Normal Blend Map']), map(images['Cavity Map'])]);
+    if (blend) {
+      out.normalTexture = await blendNormals(
+        String(out.name),
+        out.normalTexture && decode(out.normalTexture),
+        Math.max(0, num(out.normalScale, 1)),
+        decode(blend),
+        Math.max(0, num(variables['Normal Blend Strength'], 1)),
+      );
+      out.normalScale = 1;
+    }
+    if (cavity) {
+      out.occlusionTexture = await cavityOcclusion(
+        String(out.name),
+        decode(cavity),
+        out.occlusionTexture && decode(out.occlusionTexture),
+        unit(num(out.occlusionStrength, 1)),
+      );
+      out.occlusionStrength = 1;
+    }
     out.extras = { ...out.extras, characterCreator: { shader: shader ?? 'Pbr' } };
   }
   // The eye occlusion shells' top shadow starts at the lid margin the head's skin leaves visible (eye-margin.ts).
   function scene(ctx: SceneContext): boolean {
-    const shaderOf = (mesh: MeshBinding) => {
-      const source = (ctx.incoming.get(id(mesh.model.properties[0])) ?? [])
+    const sourceOf = (mesh: MeshBinding) =>
+      (ctx.incoming.get(id(mesh.model.properties[0])) ?? [])
         .map((c) => (c.kind === 'OO' ? ctx.document.objects.get(c.child) : undefined))
         .filter((n) => n?.name === 'Material')[mesh.materialIndex];
+    const shaderOf = (mesh: MeshBinding) => {
+      const source = sourceOf(mesh);
       return source && materials.get(objectName(source))?.['Custom Shader']?.['Shader Name'];
     };
+    for (const mesh of ctx.meshes) {
+      const source = mesh.materialIndex < 0 ? undefined : sourceOf(mesh);
+      if (source && !meshOf.has(objectName(source))) meshOf.set(objectName(source), objectName(mesh.model));
+    }
     const shells: MeshBinding[] = [],
       heads: MeshBinding[] = [];
     for (const mesh of ctx.meshes) {
@@ -495,4 +557,101 @@ async function tearLine(out: MaterialData, variables: Record<string, unknown>): 
   out.alphaMode = 'BLEND';
   delete out.alphaCutoff;
   out.extras = { ...out.extras, characterCreator: { shader: 'RLEyeTearline' } };
+}
+
+/** Character Creator's exported map kinds a skin material reads from its folder, and the json image each stands for. */
+const FOLDER_MAPS = [
+  ['NBMap', 'Normal Blend Map'],
+  ['Cavitymap', 'Cavity Map'],
+  ['MicroN', 'MicroNormal'],
+  ['MicroNMask', 'MicroNormalMask'],
+] as const;
+/** A channel of an image at u, v (0 to 1), bilinear between texel centres, 0 to 1. */
+const bilinear = (p: Pixels, u: number, v: number, channel: number): number => {
+  const step = p.data.length / (p.width * p.height),
+    x = Math.min(p.width - 1, Math.max(0, u * p.width - 0.5)),
+    y = Math.min(p.height - 1, Math.max(0, v * p.height - 0.5)),
+    x0 = x | 0,
+    y0 = y | 0,
+    x1 = Math.min(p.width - 1, x0 + 1),
+    y1 = Math.min(p.height - 1, y0 + 1),
+    fx = x - x0,
+    fy = y - y0,
+    at = (xx: number, yy: number) => p.data[(yy * p.width + xx) * step + channel];
+  return ((at(x0, y0) * (1 - fx) + at(x1, y0) * fx) * (1 - fy) + (at(x0, y1) * (1 - fx) + at(x1, y1) * fx) * fy) / 255;
+};
+/**
+ * The skin's normal map with Character Creator's normal blend map (the face's finer wrinkles and age detail) laid over
+ * it at `strength`, by reoriented normal mapping: the detail normal is rotated into the frame the base normal tilts the
+ * surface to, so both reliefs keep their full slopes (Barre-Brisebois and Hill, "Blending in Detail", 2012,
+ * https://blog.selfshadow.com/publications/blending-in-detail/). The base comes in at its glTF `normalScale`, so the
+ * result carries a scale of 1. The output has the larger of the two maps' sizes.
+ */
+async function blendNormals(
+  name: string,
+  base: Pixels | undefined,
+  scale: number,
+  detail: Pixels,
+  strength: number,
+): Promise<TextureData> {
+  const width = Math.max(base?.width ?? 1, detail.width),
+    height = Math.max(base?.height ?? 1, detail.height),
+    data = new Uint8Array(width * height * 4),
+    unitNormal = (p: Pixels | undefined, u: number, v: number, k: number): [number, number, number] => {
+      const x = p ? (bilinear(p, u, v, 0) * 2 - 1) * k : 0,
+        y = p ? (bilinear(p, u, v, 1) * 2 - 1) * k : 0,
+        z = p ? Math.max(1e-4, bilinear(p, u, v, 2) * 2 - 1) : 1,
+        l = Math.hypot(x, y, z);
+      return [x / l, y / l, z / l];
+    };
+  for (let j = 0, i = 0; j < height; j++)
+    for (let k = 0; k < width; k++, i += 4) {
+      const u = (k + 0.5) / width,
+        v = (j + 0.5) / height,
+        [ax, ay, az] = unitNormal(base, u, v, scale),
+        [bx, by, bz] = unitNormal(detail, u, v, strength),
+        // t = n1 + (0, 0, 1), w = n2 (-1, -1, 1), r = t (t . w) / t.z - w.
+        tz = az + 1,
+        d = (ax * -bx + ay * -by + tz * bz) / tz,
+        rx = ax * d + bx,
+        ry = ay * d + by,
+        rz = tz * d - bz,
+        l = Math.hypot(rx, ry, rz);
+      data[i] = Math.round(((rx / l + 1) / 2) * 255);
+      data[i + 1] = Math.round(((ry / l + 1) / 2) * 255);
+      data[i + 2] = Math.round(((rz / l + 1) / 2) * 255);
+      data[i + 3] = 255;
+    }
+  return { name: `${name} normal`, mimeType: 'image/png', image: await encodePNG({ width, height, data }) };
+}
+/**
+ * Character Creator's cavity map as glTF ambient occlusion: the dark of pores and creases relative to the skin between
+ * them, the median of the map's texels below white (white being the unused space between the UV islands), so the
+ * crevices lose the room's light the way the cavity map's localized occlusion says while open skin keeps all of it
+ * (Reallusion, Character Creator 5 manual, "Editing Cavity Maps"). Multiplied into the material's own ambient
+ * occlusion at its strength, if it has one.
+ */
+async function cavityOcclusion(
+  name: string,
+  cavity: Pixels,
+  occlusion: Pixels | undefined,
+  occlusionStrength: number,
+): Promise<TextureData> {
+  const step = cavity.data.length / (cavity.width * cavity.height),
+    counts = new Float64Array(255);
+  for (let i = 0; i < cavity.data.length; i += step) if (cavity.data[i] < 255) counts[cavity.data[i]]++;
+  let half = counts.reduce((a, b) => a + b, 0) / 2,
+    plateau = 255;
+  for (let v = 0; v < 255 && half > 0; v++) if ((half -= counts[v]) <= 0) plateau = Math.max(1, v);
+  const { width, height } = cavity,
+    data = new Uint8Array(width * height * 4);
+  for (let j = 0, i = 0; j < height; j++)
+    for (let k = 0; k < width; k++, i += 4) {
+      const own = occlusion
+          ? 1 - occlusionStrength + occlusionStrength * bilinear(occlusion, (k + 0.5) / width, (j + 0.5) / height, 0)
+          : 1,
+        g = Math.round(255 * own * Math.min(1, cavity.data[(j * width + k) * step] / plateau));
+      data.set([g, g, g, 255], i);
+    }
+  return { name: `${name} occlusion`, mimeType: 'image/png', image: await encodePNG({ width, height, data }) };
 }
