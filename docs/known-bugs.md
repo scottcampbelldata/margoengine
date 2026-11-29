@@ -6,6 +6,17 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-11-29: image trackability on Chrome's shipped image tracking threw `unsupported` (KB-XR-IMAGESCORES1, xr ar-extra)
+
+- **Repro (before):** a legacy `'image-tracking'` session in Chrome, `ImageTracking.attach(xr).trackability()`: MargoError
+  `'unsupported'`, "The session cannot report image trackability".
+- **Cause:** the legacy route looked for `session.getImageTrackingScores`, a name no browser has. Chrome's shipped module
+  and the image tracking explainer name it `getTrackedImageScores()` (immersive-web image-tracking explainer,
+  https://github.com/immersive-web/image-tracking); the current draft names it `getImageTrackability()`.
+- **Fix:** `trackability` reads `getImageTrackability`, else `getTrackedImageScores` (`packages/xr/src/ar-extra.ts`).
+- **Regression:** `packages/xr/tests/ar-extra.test.js`, "image observations and scores use the legacy native module",
+  which gives the stand-in session `getTrackedImageScores`.
+
 ### Open 2026-11-29: ecs object fields hold only strong references, with no weak-reference field (KB-ECS-WEAKFIELD1, ecs objects)
 
 - **Repro:** `new ObjectComponent(world, {cache: objectField()})` keeps every stored object alive for as long as its row

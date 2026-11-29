@@ -76,7 +76,7 @@ export interface TrackedImageInit {
 }
 /** Chooses the current marker-tracking feature or legacy image-tracking feature explicitly. */
 export interface ImageTrackingSessionOptions {
-  /** Use image-tracking/getImageTrackingScores on older runtimes. Default false. */
+  /** Use the image-tracking feature and getTrackedImageScores of Chrome's shipped module. Default false. */
   legacy?: boolean;
 }
 /** Configures image targets before session negotiation. Default current marker-tracking feature. */
@@ -190,9 +190,9 @@ export class ImageTracking {
   async trackability(signal?: AbortSignal): Promise<readonly string[]> {
     const session = this.lifetime.session as XRNativeSession & {
       getImageTrackability?(): Promise<readonly string[]>;
-      getImageTrackingScores?(): Promise<readonly string[]>;
+      getTrackedImageScores?(): Promise<readonly string[]>;
     };
-    const read = session.getImageTrackability ?? session.getImageTrackingScores;
+    const read = session.getImageTrackability ?? session.getTrackedImageScores;
     if (!read)
       throw margoError(
         'unsupported',

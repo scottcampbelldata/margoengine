@@ -84,7 +84,8 @@ test('image tracking explicitly negotiates current and legacy modules with copie
 for (const legacy of [false, true])
   test(`image observations and scores use the ${legacy ? 'legacy' : 'current'} native module`, async () => {
     const f = fixture([legacy ? 'image-tracking' : 'marker-tracking']);
-    f.session[legacy ? 'getImageTrackingScores' : 'getImageTrackability'] = async () => ['trackable'];
+    // Chrome's shipped module names it getTrackedImageScores (KB-XR-IMAGESCORES1); the draft, getImageTrackability.
+    f.session[legacy ? 'getTrackedImageScores' : 'getImageTrackability'] = async () => ['trackable'];
     const tracker = ImageTracking.attach(f.host);
     assert.deepEqual(await tracker.trackability(), ['trackable']);
     const matrix = identity(),
