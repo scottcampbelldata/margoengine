@@ -108,6 +108,11 @@ export interface AirborneOptions {
   readonly whitecaps?: boolean;
   /** Read one kg/s layout-1 f64 value per explicit source. Default false. */
   readonly emissions?: boolean;
+  /**
+   * Write `depositField`: the mass laid on the ground, kg/m^2 at each terrain-bed vertex, summed over the run. Needs the
+   * terrain (a TerrainBed or a static Bed). Its integral over the bed equals `budget.deposited`. Default false.
+   */
+  readonly deposit?: boolean;
 }
 
 /** Deterministic environmental inputs and storage limits. */
@@ -211,6 +216,8 @@ interface State {
   cellSize: number;
   bed: Bed | undefined;
   terrain: BedShape | undefined;
+  /** The deposit field's region and each vertex's area, with the option. */
+  deposit?: { region: Region; areas: Float64Array; shape: BedShape };
   bounds?: readonly [AirborneVector, AirborneVector];
   capacity: number;
   sprayCells: number;
@@ -360,7 +367,8 @@ function fieldData(
 function isBelow(terrain: Bed, sample: BedSample, x: number, y: number, z: number, radius: number): boolean {
   return y < terrain.sample(x, z, sample).elevation + radius;
 }
-function hitsBed(terrain: Bed, sample: BedSample, prev: Float64Array, p: Float64Array, i: number, o: number): boolean {
+/** The share of the step's path at which a parcel first lies on the ground, or -1 if it stays above it. */
+function hitsBed(terrain: Bed, sample: BedSample, prev: Float64Array, p: Float64Array, i: number, o: number): number {
   const x = prev[i]!,
     y = prev[i + 1]!,
     z = prev[i + 2]!;
@@ -381,9 +389,36 @@ function hitsBed(terrain: Bed, sample: BedSample, prev: Float64Array, p: Float64
     );
   for (let j = 1; j <= steps; j++) {
     const f = j / steps;
-    if (isBelow(terrain, sample, x + f * dx, y + f * dy, z + f * dz, radius)) return true;
+    if (isBelow(terrain, sample, x + f * dx, y + f * dy, z + f * dz, radius)) return f;
   }
-  return false;
+  return -1;
+}
+
+/**
+ * Adds `mass` kg landed at (x, z) to the vertices of the bed triangle there (the kernel's split, clamped onto the grid), by
+ * its barycentric weights over each vertex's area: kg/m^2 whose integral over the bed is `mass`.
+ */
+function depositAt(field: Float64Array, d: NonNullable<State['deposit']>, x: number, z: number, mass: number): void {
+  const { columns, rows, width, depth, centre } = d.shape,
+    gx = Math.min(Math.max(((x - centre[0] + width / 2) / width) * columns, 0), columns),
+    gz = Math.min(Math.max(((z - centre[1] + depth / 2) / depth) * rows, 0), rows),
+    c = Math.min(Math.floor(gx), columns - 1),
+    r = Math.min(Math.floor(gz), rows - 1),
+    u = gx - c,
+    v = gz - r,
+    at = (row: number, column: number) => row + (rows + 1) * column,
+    add = (k: number, w: number) => {
+      if (w > 0) field[k]! += (mass * w) / d.areas[k]!;
+    };
+  if (u + v <= 1) {
+    add(at(r, c), 1 - u - v);
+    add(at(r + 1, c), v);
+    add(at(r, c + 1), u);
+  } else {
+    add(at(r + 1, c + 1), u + v - 1);
+    add(at(r, c + 1), 1 - v);
+    add(at(r + 1, c), 1 - u);
+  }
 }
 
 /** Natural dust and water droplet transport on the fixed physics world clock. */
@@ -395,6 +430,8 @@ export class AirborneParticles implements Solver<AirborneParams> {
   readonly particleField: FieldDescriptor;
   /** Layout-1 f64 mass ledger in the same order as {@link AirborneMass}. */
   readonly massField: FieldDescriptor;
+  /** With the `deposit` option: layout-1 f64 kg/m^2 laid on the ground at each terrain-bed vertex, in the bed's layout. */
+  readonly depositField: FieldDescriptor;
   readonly #options: AirborneOptions;
   #state?: State;
   #disposed = false;
@@ -415,6 +452,13 @@ export class AirborneParticles implements Solver<AirborneParams> {
     this.emissionField = layout(`${this.id}:emissions`, 'environmentalMassFlux', 'kg/s', 'scalarSeries');
     this.particleField = layout(`${this.id}:particles`, 'environmentalParticleState', 'record', 'particleSet');
     this.massField = layout(`${this.id}:mass`, 'environmentalParticleMass', 'kg', 'scalarSeries');
+    this.depositField = {
+      name: `${this.id}:deposit`,
+      quantity: 'environmentalDepositedMass',
+      unit: 'kg/m^2',
+      kind: 'uniformGrid',
+      centring: 'vertex',
+    };
   }
 
   /** Loads the native kernel without importing it into the Physics root. */
@@ -452,6 +496,7 @@ export class AirborneParticles implements Solver<AirborneParams> {
     if (this.#options.dustField) fields.push({ field: this.#options.dustField, access: 'read' });
     if (this.#options.whitecaps) fields.push({ field: SEA_FOAM_FIELD, access: 'read' });
     if (this.#options.emissions) fields.push({ field: this.emissionField, access: 'read' });
+    if (this.#options.deposit) fields.push({ field: this.depositField, access: 'write' });
     return { id: this.id, fields, rate: RATE, stableRate: () => RATE };
   }
 
@@ -509,6 +554,13 @@ export class AirborneParticles implements Solver<AirborneParams> {
         'Spume needs the live open-ocean foam field and neutral 10 m winds. Enable whitecaps and supply a wind field.',
       );
     const bed = terrain && 'sample' in terrain ? terrain : undefined;
+    if (this.#options.deposit !== undefined && typeof this.#options.deposit !== 'boolean')
+      throw new MargoError('state', 'Set the airborne deposit option to true or false.');
+    if (this.#options.deposit && !(this.#options.terrain || bed))
+      throw new MargoError(
+        'state',
+        'The deposit field lies on the ground: pass terrain: true with a TerrainBed, or a static Bed as terrain.',
+      );
     if (this.#options.dustField && !this.#options.terrain && !bed)
       throw new MargoError(
         'state',
@@ -595,6 +647,20 @@ export class AirborneParticles implements Solver<AirborneParams> {
       sprayCells: spray?.cells ?? 0,
       spume,
     };
+    if (this.#options.deposit) {
+      const shape = terrain as BedShape;
+      state.deposit = {
+        region: reserve('deposit', bedVertexCount(shape)),
+        areas: bedVertexAreas(shape),
+        shape: {
+          columns: shape.columns,
+          rows: shape.rows,
+          width: shape.width,
+          depth: shape.depth,
+          centre: shape.centre,
+        },
+      };
+    }
     const p = words(state, state.particles);
     const count = words(state, state.count);
     const mass = words(state, state.ledger);
@@ -795,6 +861,8 @@ export class AirborneParticles implements Solver<AirborneParams> {
       air[a + 10] = kind === 2 ? s.equilibrium * body[p + 11]! : 0;
     }
     this.phase.apply(s.candidate, s.samples, n, dt);
+    // Landings wait here, (x, z, kg) each, until the step is accepted.
+    const landed: number[] = [];
     let live = 0;
     let airborne = 0;
     for (let i = 0; i < n; i++) {
@@ -814,9 +882,17 @@ export class AirborneParticles implements Solver<AirborneParams> {
         );
       mass[VAPOUR]! += before[previous + 3]! - remaining;
       if (!remaining) continue;
-      if (terrain && hitsBed(terrain, ground, before, body, previous, p)) {
-        mass[DEPOSIT]! += remaining;
-        continue;
+      if (terrain) {
+        const f = hitsBed(terrain, ground, before, body, previous, p);
+        if (f >= 0) {
+          mass[DEPOSIT]! += remaining;
+          if (s.deposit) {
+            const x = before[previous]!,
+              z = before[previous + 2]!;
+            landed.push(x + f * (body[p]! - x), z + f * (body[p + 2]! - z), remaining);
+          }
+          continue;
+        }
       }
       if (s.bounds && s.bounds[0].some((v, k) => body[p + k]! < v || body[p + k]! > s.bounds![1][k]!)) {
         mass[EXIT]! += remaining;
@@ -841,6 +917,11 @@ export class AirborneParticles implements Solver<AirborneParams> {
     acceptedMass.set(mass);
     acceptedCount.set(count);
     acceptedPending.set(pending);
+    if (s.deposit) {
+      const field = words(s, s.deposit.region);
+      for (let k = 0; k < landed.length; k += 3)
+        depositAt(field, s.deposit, landed[k]!, landed[k + 1]!, landed[k + 2]!);
+    }
     this.#lastWork = work;
   }
 
@@ -888,14 +969,25 @@ export class AirborneParticles implements Solver<AirborneParams> {
     return [
       { field: this.particleField.name, region: s.particles, tick, cell: s.host.cell },
       { field: this.massField.name, region: s.ledger, tick, cell: s.host.cell },
+      ...(s.deposit ? [{ field: this.depositField.name, region: s.deposit.region, tick, cell: s.host.cell }] : []),
     ];
+  }
+
+  /** With the `deposit` option, a copy of the mass laid on the ground, kg/m^2 at each terrain-bed vertex in the bed's layout. */
+  deposited(): Float64Array {
+    const s = this.#live();
+    if (!s.deposit)
+      throw new MargoError('state', 'Load the airborne solver with deposit: true to read what it laid on the ground.');
+    return words(s, s.deposit.region).slice();
   }
 
   importPorts(): void {}
 
   stateRegions(): readonly Region[] {
     const s = this.#live();
-    return [s.particles, s.ledger, s.count, s.pending];
+    return s.deposit
+      ? [s.particles, s.ledger, s.count, s.pending, s.deposit.region]
+      : [s.particles, s.ledger, s.count, s.pending];
   }
 
   extraState(): readonly Region[] {

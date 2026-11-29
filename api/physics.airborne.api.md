@@ -25,6 +25,7 @@ export interface AirborneOptions {
     readonly dustField?: FieldDescriptor;
     readonly whitecaps?: boolean;
     readonly emissions?: boolean;
+    readonly deposit?: boolean;
 }
 
 export interface AirborneParams {
@@ -60,6 +61,7 @@ export class AirborneParticles implements Solver<AirborneParams> {
     readonly emissionField: FieldDescriptor;
     readonly particleField: FieldDescriptor;
     readonly massField: FieldDescriptor;
+    readonly depositField: FieldDescriptor;
     private constructor();
     static load(options?: AirborneOptions): Promise<AirborneParticles>;
     [Symbol.dispose](): void;
@@ -71,6 +73,7 @@ export class AirborneParticles implements Solver<AirborneParams> {
     readParticles(): readonly AirborneSample[];
     get budget(): AirborneMass;
     exportPorts(tick: number): readonly Port[];
+    deposited(): Float64Array;
     importPorts(): void;
     stateRegions(): readonly Region[];
     extraState(): readonly Region[];

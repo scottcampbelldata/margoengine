@@ -11360,7 +11360,11 @@ Schiller–Naumann transition and a constant-drag high-Re approximation. Prescri
 over each 1/240 s interval. Turbulence is homogeneous and Gaussian, with zero initial gust. Diffusion-limited
 evaporation uses prescribed humidity and a salt-dependent equilibrium diameter. Dry salt is conserved. The
 terrain sweep subdivides the path every half horizontal grid interval up to 4,096 samples per tick. Contact
-moves mass into the deposition ledger. Rebound and resuspension remain open.
+moves mass into the deposition ledger. Rebound and resuspension remain open. With `deposit: true` the mass also
+lands in `depositField`, kg/m^2 at each bed vertex: shared over the triangle it lands in by barycentric weight over
+each vertex's area, so the field's integral is the ledger's deposited mass to rounding. The landing point is the
+sweep's first sample on the ground, within half a grid interval of the true crossing. A deposit never moves again,
+and it does not change the bed's height (no feedback to EARTH-07 or the TerrainBed).
 
 The natural spray volume draws accepted mass, droplet diameter and material density. The render resolution
 sets the Gaussian footprint for a representative parcel. Its normalized kernel conserves optical area in
@@ -11369,7 +11373,7 @@ Beard–Pruppacher settling comparisons cover 0.1–0.5 mm. Several Gunn–Kinze
 measurement resolution and uncertainty. Ventilation, wet-bulb cooling, inhomogeneous stochastic drift, other
 materials, droplet collisions and feedback to the air remain open.
 
-The Physics entry measures 11,050 B gzip within 11,319 B. Environment density-volume measures 5,140 B gzip
+The Physics entry measures 12,509 B gzip within 12,509 B (11,989 B before the deposit field). Environment density-volume measures 5,140 B gzip
 within 5,396 B. Each local native image is 1,444 B raw and 918 B gzip. Core and Stage gain no bytes.
 
 ### Developmental wood growth (BIO-02)

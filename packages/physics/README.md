@@ -9993,6 +9993,28 @@ Supply `sources` for existing waterfall mist or mineral footstep dust. If `emiss
 optional source owns one layout-1 f64 kg/s value for each row. Closed mass accounting includes the
 discrete parcels, waiting source mass, vapour, settled mass and open outflow.
 
+Where the mass lands is a field of its own. With `AirborneParticles.load({ deposit: true })` over a terrain (a live `TerrainBed` with `terrain: true`, or a static `Bed` as the `terrain` parameter), `depositField` holds the mass laid on the ground in kg/m^2 at each bed vertex, in the bed's own layout, summed over the run:
+
+- Each landing parcel's mass is shared over the three vertices of the bed triangle it comes down in, by its barycentric weights, over each vertex's area. So the field's integral over the bed (`sum(field * bedVertexAreas(shape))`) is the ledger's `budget.deposited`.
+- `deposited()` gives a copy.
+- Without the option the solver keeps no such region, and a world's state and replay hash are as before.
+
+```ts
+import { AirborneParticles } from '@margoengine/physics/airborne';
+import { bedSurface, bedVertexAreas } from '@margoengine/physics/earth';
+import { PhysicsWorld } from '@margoengine/physics/world';
+
+const shape = { columns: 4, rows: 4, width: 4, depth: 4, centre: [0, 0] as [number, number] };
+using dust = await AirborneParticles.load({ deposit: true });
+const world = new PhysicsWorld({ rate: { num: 60, den: 1 } }).add(dust, {
+  initial: [{ kind: 'mineral-dust', diameter: 6e-5, mass: 0.002, position: [0.5, 0.2, -0.5] }],
+  terrain: bedSurface(shape, new Float64Array(25)),
+});
+world.advance(600);
+const areas = bedVertexAreas(shape);
+console.log(dust.deposited().reduce((sum, kg, k) => sum + kg * areas[k], 0).toFixed(4), dust.budget.deposited); // 0.0020 0.002
+```
+
 Use `AirborneParticles.load({ threads: 4 })` with `worldMemory(true)` to integrate four partitions.
 For browser threading, start the world in an isolated Worker. The default is one partition on either memory
 type. `workCounts()` gives the last accepted tick's native parcel, SIMD axis-pair and evaporation work. Wind

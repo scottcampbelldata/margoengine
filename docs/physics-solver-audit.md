@@ -5298,3 +5298,15 @@ Validated, held out, on Fauld's secondaries (Fielder and Guest 1968): 1,560 over
 
 Not done: the CraterSolver's strikes input, which Lane C can wire to `impactCrater`. Tests: `packages/physics/tests/crater-secondaries.test.js`.
 
+### ATMO-06 note: the deposit field, added by Physics D (2026-11-29), owner Codex
+
+The queue item's deposited-mass field is done, additively. `AirborneParticles.load({ deposit: true })` writes `'<id>:deposit'`: layout-1 f64 kg/m^2 at each TerrainBed vertex, uniformGrid, vertex-centred. Each landing parcel's mass is shared over the triangle it lands in, by barycentric weight over each vertex's area, and applied when the step is accepted.
+
+The checks (`packages/physics/tests/airborne-deposit.test.js`):
+- Its integral over the bed equals `budget.deposited` to 1e-12.
+- Mass lands only round where each drop fell in still air.
+- Without the option, the parcels, the ledger and the world hash are unchanged.
+- With it, a snapshot restore replays the same hash.
+
+Still open for the item: the vapour mass field, and the source flux promotion.
+

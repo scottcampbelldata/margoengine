@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22526047,
+  "total": 22526413,
   "history": [
     {
       "date": "2026-10-24",
@@ -17016,6 +17016,12 @@
       "commit": "pending",
       "reason": "structure-elastic: a released face's elements rest on its four corners, contact points in the implicit solve (no tension, Coulomb friction, their stiffness held to what the substep resolves), the Newton rounds' active set and backtracking line search, and the preconditioner refactored where the structure stands: 6,747 to 8,474 B gzip on the Mac build. Ceiling measured + max(3%, 256 B). A cracked or shattering structure needs every part; a split would load a second entry for every structure that can fail.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "HEAD",
+      "reason": "physics/airborne 11,989 to 12,509 B gzip: the opt-in deposit field (kg/m^2 per TerrainBed vertex, its integral the deposited ledger). A split would load a second entry to read one region the solver writes. Core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17886,7 +17892,7 @@
     "@margoengine/physics/acoustic-tube": 2926,
     "@margoengine/physics/aeolian": 8969,
     "@margoengine/physics/ageing": 8325,
-    "@margoengine/physics/airborne": 12143,
+    "@margoengine/physics/airborne": 12509,
     "@margoengine/physics/ballistics": 25787,
     "@margoengine/physics/ballistics/kernel": 8118,
     "@margoengine/physics/boundary-layer": 5681,
