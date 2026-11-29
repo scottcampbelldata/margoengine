@@ -699,6 +699,12 @@ pub unsafe extern "C" fn cloth_step_part(header: *const u32, thread: u32, thread
         ];
         let turbulence = slots[o + 11] as f64;
         let drag_k = slots[o + 12] as f64;
+        let seed = [
+            slots[o + 24] as f64,
+            slots[o + 25] as f64,
+            slots[o + 26] as f64,
+        ];
+        let gust_count = slots_u(slots, o + 27) as usize;
         let thickness = slots[o + 13] as f64;
         if thread == 0 {
             work[0] += 1;
@@ -725,14 +731,32 @@ pub unsafe extern "C" fn cloth_step_part(header: *const u32, thread: u32, thread
                 (state[v + 2] as f64 + (state[p + 2] as f64 - state[q + 2] as f64) / dt) * damp;
             let area = normals[p + 3] as f64;
             if drag_k > 0.0 && area > 0.0 {
-                let u = wind_at(
+                let (x, y, z) = (state[p] as f64, state[p + 1] as f64, state[p + 2] as f64);
+                let mut u = wind_at(
                     wind,
                     turbulence,
-                    state[p] as f64,
-                    state[p + 1] as f64,
-                    state[p + 2] as f64,
+                    x + seed[0],
+                    y + seed[1],
+                    z + seed[2],
                     time,
                 );
+                // The placed gusts (gpu-cloth.ts cues): each a smooth bump (1 - (r / radius)^2)^2 of its velocity.
+                for g in 0..gust_count {
+                    let c = o + 28 + 8 * g;
+                    let (dx, dy, dz) = (
+                        x - slots[c] as f64,
+                        y - slots[c + 1] as f64,
+                        z - slots[c + 2] as f64,
+                    );
+                    let radius = slots[c + 3] as f64;
+                    let q = (dx * dx + dy * dy + dz * dz) / (radius * radius);
+                    if q < 1.0 {
+                        let k = (1.0 - q) * (1.0 - q);
+                        for a in 0..3 {
+                            u[a] += slots[c + 4 + a] as f64 * k;
+                        }
+                    }
+                }
                 let nx = normals[p] as f64;
                 let ny = normals[p + 1] as f64;
                 let nz = normals[p + 2] as f64;

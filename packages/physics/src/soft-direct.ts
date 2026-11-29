@@ -9,6 +9,7 @@
 // about the centre, since sum m p x R q is the axial vector of A R^T - R A^T, which is 0 because A R^T is the symmetric
 // factor of A's polar decomposition. R is found by the rotation extraction of Matthias Mueller, Jan Bender, Nuttapong
 // Chentanez and Miles Macklin, "A Robust Method to Extract the Rotational Part of Deformations" (MIG 2016).
+import { sin } from '@margoengine/math/pinned';
 import type { Vec3 } from './math.js';
 import type { SoftVentOptions } from './soft-vent.js';
 
@@ -31,7 +32,47 @@ export type SoftCue =
   | {
       readonly at: number;
       readonly target: { readonly shape: ArrayLike<number> | null; readonly frequency?: number };
-    };
+    }
+  /** A gust: wind of `velocity` m/s added to the air at the body's faces within `radius` of `center`, for `duration` s. */
+  | { readonly at: number; readonly gust: SoftGust }
+  /** A pull: the particles dragged by `offset` metres over `duration` s, as a hand holding them, then let go or kept. */
+  | { readonly at: number; readonly pull: SoftPull }
+  /** A tear: every edge of the body whose middle lies within `radius` of `point` is torn at once. */
+  | { readonly at: number; readonly tear: { readonly point: Vec3; readonly radius: number } };
+
+/**
+ * A placed gust (SOFT-01 point 7). The air's velocity at a face gains `velocity` times a smooth bump in space, (1 - (r /
+ * radius)^2)^2 inside the radius, and in time, sin^2(pi t / duration), so it rises from nothing and dies back: the faces
+ * feel it through their own drag and lift, with the air as the outside, so the cloth takes the gust's momentum as from wind.
+ */
+export interface SoftGust {
+  readonly center: Vec3;
+  readonly radius: number;
+  readonly velocity: Vec3;
+  readonly duration: number;
+}
+
+/** A placed pull (SOFT-01 point 7): particles moved along `offset` at a steady speed over `duration`, held there if `hold`. */
+export interface SoftPull {
+  readonly particles: readonly number[];
+  readonly offset: Vec3;
+  readonly duration: number;
+  /** Keep the particles pinned where the pull left them (default false: they are let go with their velocity). */
+  readonly hold?: boolean;
+}
+
+/** The gust's air velocity at `point`, `time` seconds after it began (0 outside it). */
+export function gustAt(gust: SoftGust, point: readonly number[], time: number): Vec3 {
+  if (!(time >= 0 && time <= gust.duration)) return [0, 0, 0];
+  const dx = point[0]! - gust.center[0],
+    dy = point[1]! - gust.center[1],
+    dz = point[2]! - gust.center[2],
+    q = (dx * dx + dy * dy + dz * dz) / (gust.radius * gust.radius);
+  if (!(q < 1)) return [0, 0, 0];
+  const s = sin((Math.PI * time) / gust.duration),
+    k = (1 - q) * (1 - q) * s * s;
+  return [gust.velocity[0] * k, gust.velocity[1] * k, gust.velocity[2] * k];
+}
 
 type M3 = [number, number, number, number, number, number, number, number, number];
 

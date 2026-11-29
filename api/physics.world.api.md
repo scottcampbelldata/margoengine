@@ -2506,6 +2506,15 @@ class SoftBody {
     burstStretch: number | null;
     vents: SoftVent[];
     cues: SoftCue[];
+    gusts: {
+        gust: SoftGust;
+        start: number;
+    }[];
+    pulls: {
+        pull: SoftPull;
+        from: number[];
+        start: number;
+    }[];
     target: Float64Array | null;
     targetOmega: number;
     targetRotation: number[];
@@ -2835,6 +2844,21 @@ type SoftCue =
         readonly shape: ArrayLike<number> | null;
         readonly frequency?: number;
     };
+}
+ | {
+    readonly at: number;
+    readonly gust: SoftGust;
+}
+ | {
+    readonly at: number;
+    readonly pull: SoftPull;
+}
+ | {
+    readonly at: number;
+    readonly tear: {
+        readonly point: Vec3;
+        readonly radius: number;
+    };
 };
 
 interface SoftDebugOptions {
@@ -2865,6 +2889,13 @@ interface SoftGasState {
     readonly volume: number;
     readonly pressure: number;
     readonly ambientPressure: number;
+}
+
+interface SoftGust {
+    readonly center: Vec3;
+    readonly radius: number;
+    readonly velocity: Vec3;
+    readonly duration: number;
 }
 
 interface SoftMembrane {
@@ -2913,6 +2944,13 @@ interface SoftOrthotropy {
     readonly poissonRatios: Vec3;
     readonly axes?: readonly [Vec3, Vec3];
     readonly strength?: SoftOrthotropicStrength;
+}
+
+interface SoftPull {
+    readonly particles: readonly number[];
+    readonly offset: Vec3;
+    readonly duration: number;
+    readonly hold?: boolean;
 }
 
 interface SoftRubberCurve {

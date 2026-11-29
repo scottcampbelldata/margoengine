@@ -8,7 +8,9 @@
  * alpha0 the share of the frame done when the substep starts (pins and colliders move by it) and alpha1 the share done
  * when it ends; time the cloth time at its end, s (the wind's gusts); damp the velocity factor of a substep,
  * exp(-damping dt); dragK 1/2 rho Cd; thickness the distance kept from colliders, m; count the particles; compliance
- * stretch, shear and bend, m/N; tetherStretch 1 + the tethers' slack; sweeps the vertex-block sweeps a substep.
+ * stretch, shear and bend, m/N; tetherStretch 1 + the tethers' slack; sweeps the vertex-block sweeps a substep; seed
+ * the shift of the gusts' field the cloth's seed picks, m; gusts the placed gusts blowing this substep, two vec4f each
+ * (centre and radius, then the velocity already scaled by the gust's rise and fall over its life).
  */
 const SIM = /* wgsl */ `
 struct Sim {
@@ -30,6 +32,9 @@ struct Sim {
   tetherStretch: f32,
   sweeps: u32,
   pad2: u32,
+  seed: vec3f,
+  gustCount: u32,
+  gusts: array<vec4f, 8>,
 }
 @group(0) @binding(0) var<uniform> sim: Sim;
 `;
@@ -50,7 +55,15 @@ export const CLOTH_INTEGRATE_WGSL = /* wgsl */ `${SIM}
 @group(1) @binding(0) var<storage, read_write> state: array<vec4f>;
 @group(1) @binding(1) var<storage, read> normals: array<vec4f>;
 
-fn windAt(p: vec3f, t: f32) -> vec3f {
+fn windAt(at: vec3f, t: f32) -> vec3f {
+  var placed = vec3f(0.0);
+  for (var g = 0u; g < sim.gustCount; g++) {
+    let c = sim.gusts[2u * g];
+    let d = at - c.xyz;
+    let q = dot(d, d) / (c.w * c.w);
+    if (q < 1.0) { placed += sim.gusts[2u * g + 1u].xyz * ((1.0 - q) * (1.0 - q)); }
+  }
+  let p = at + sim.seed;
   let gust = sin(0.9 * p.x + 1.7 * t) * cos(1.1 * p.z + 1.3 * t) + 0.5 * sin(2.3 * p.y - 2.9 * t + 1.1 * p.x);
   let speed = length(sim.wind);
   let side = sim.turbulence * speed * 0.5 * sin(1.3 * p.x + 0.7 * p.z + 2.3 * t);
@@ -58,7 +71,7 @@ fn windAt(p: vec3f, t: f32) -> vec3f {
   let k = 1.0 + sim.turbulence * gust;
   var s = speed;
   if (s == 0.0) { s = 1.0; }
-  return vec3f(sim.wind.x * k - side * sim.wind.z / s, sim.wind.y * k + up, sim.wind.z * k + side * sim.wind.x / s);
+  return placed + vec3f(sim.wind.x * k - side * sim.wind.z / s, sim.wind.y * k + up, sim.wind.z * k + side * sim.wind.x / s);
 }
 
 @compute @workgroup_size(64)

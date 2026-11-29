@@ -10,6 +10,7 @@
 import type { Quat, Vec3 } from '@margoengine/math';
 import type { FlowField, FlowSample } from '@margoengine/math/fields';
 import { MargoError } from '@margoengine/math/errors';
+import { sin } from '@margoengine/math/pinned';
 import type { PhysicsBody } from './body.js';
 import type { DebugLines } from './debug.js';
 import type { SoftBodyDesc } from './soft.js';
@@ -139,6 +140,45 @@ export interface GPUClothOptions {
    * ignores it.
    */
   sweeps?: number;
+  /**
+   * Picks the gusts' pattern, a whole number from 0 to 2^31 - 1 (default 0): the same seed gives the same flapping, another
+   * seed another take of the same wind (the gust field shifted in space).
+   */
+  seed?: number;
+}
+
+/**
+ * A film cue of a {@link GPUCloth} ({@link GPUCloth.cue}), at `at` seconds of the cloth's clock: a gust placed in its air, or
+ * a pull on particles.
+ */
+export type GPUClothCue =
+  /** Wind of `velocity` m/s added within `radius` of `center` for `duration` s, rising and dying as sin^2 (as the CPU cloth's). */
+  | {
+      readonly at: number;
+      readonly gust: {
+        readonly center: Vec3;
+        readonly radius: number;
+        readonly velocity: Vec3;
+        readonly duration: number;
+      };
+    }
+  /** The particles moved by `offset` metres at a steady speed over `duration` s, as a hand would, then let go unless `hold`. */
+  | {
+      readonly at: number;
+      readonly pull: {
+        readonly particles: readonly number[];
+        readonly offset: Vec3;
+        readonly duration: number;
+        readonly hold?: boolean;
+      };
+    };
+
+/** Most gusts blowing at once (the substep record holds four). */
+export const MAX_GPU_CLOTH_GUSTS = 4;
+
+/** The shift of the gust field a seed picks, metres: three whole numbers under 1000 from the seed. */
+export function seedShift(seed: number): Vec3 {
+  return [(seed * 7919) % 1000, (seed * 104729) % 1000, (seed * 1299709) % 1000];
 }
 
 /** Options of the debug lines, {@link GPUCloth.debugRender}. */
@@ -212,6 +252,7 @@ export interface ResolvedClothParams {
   tethers: boolean;
   tetherSlack: number;
   sweeps: number;
+  seed: Vec3;
 }
 
 /** The cloth's fixed parts, built once from its description. */
@@ -316,6 +357,7 @@ export function resolveClothParams(
     tethers: options.tethers === undefined ? true : !!options.tethers,
     tetherSlack: num(options.tetherSlack, 0.01, 'tetherSlack', 0, 10),
     sweeps: whole(options.sweeps, 4, 'sweeps', 1, 64),
+    seed: seedShift(whole(options.seed, 0, 'seed', 0, 2 ** 31 - 1)),
   };
 }
 
@@ -800,6 +842,7 @@ export function packClothFrame(
   pins: readonly ClothPin[],
   colliders: readonly ClothCollider[],
   sdf: Float32Array,
+  gusts: readonly GPUClothCue[] = [],
 ): ClothFrame {
   const sub = params.substeps,
     total = steps * sub,
@@ -827,6 +870,23 @@ export function packClothFrame(
     slotsU[o + 20] = colliders.length;
     slots[o + 21] = 1 + params.tetherSlack;
     slotsU[o + 22] = params.sweeps;
+    slots.set(params.seed, o + 24);
+    // The gusts blowing at the substep's middle, each scaled by its rise and fall, sin^2(pi t / duration).
+    const mid = slots[o + 3]! - dt / 2;
+    let blowing = 0;
+    for (const cue of gusts) {
+      if (!('gust' in cue) || blowing === MAX_GPU_CLOTH_GUSTS) continue;
+      const age = mid - cue.at,
+        g = cue.gust;
+      if (!(age >= 0 && age <= g.duration)) continue;
+      const s = sin((Math.PI * age) / g.duration),
+        k = s * s,
+        at = o + 28 + 8 * blowing++;
+      slots.set(g.center, at);
+      slots[at + 3] = g.radius;
+      for (let a = 0; a < 3; a++) slots[at + 4 + a] = g.velocity[a]! * k;
+    }
+    slotsU[o + 27] = blowing;
   }
   const pinData = new Float32Array(Math.max(1, pins.length) * 8);
   const pinU = new Uint32Array(pinData.buffer);

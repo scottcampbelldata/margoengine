@@ -46,6 +46,9 @@ export class GPUCloth implements EnginePlugin {
     get pinned(): number[];
     addCollider(desc: GPUClothColliderDesc): ClothCollider;
     get colliders(): readonly ClothCollider[];
+    cue(cue: GPUClothCue): this;
+    get cues(): readonly GPUClothCue[];
+    clearCues(): this;
     step(steps?: number): void;
     positions(out?: Float32Array<ArrayBuffer>): Float32Array;
     readPositions(): Promise<Float32Array>;
@@ -86,6 +89,26 @@ export interface GPUClothCreateOptions extends GPUClothOptions {
     threads?: number;
 }
 
+export type GPUClothCue =
+{
+    readonly at: number;
+    readonly gust: {
+        readonly center: Vec3;
+        readonly radius: number;
+        readonly velocity: Vec3;
+        readonly duration: number;
+    };
+}
+ | {
+    readonly at: number;
+    readonly pull: {
+        readonly particles: readonly number[];
+        readonly offset: Vec3;
+        readonly duration: number;
+        readonly hold?: boolean;
+    };
+};
+
 export interface GPUClothDebugOptions {
     edges?: boolean;
     bendEdges?: boolean;
@@ -115,6 +138,7 @@ export interface GPUClothOptions {
     tetherSlack?: number;
     paused?: boolean;
     sweeps?: number;
+    seed?: number;
 }
 
 export interface GPUClothSDF {
@@ -176,6 +200,8 @@ export const GPU_CLOTH_VERTEX_FLOATS = 20;
 export const MAX_GPU_CLOTH_COLLIDERS = 32;
 
 export const MAX_GPU_CLOTH_DEGREE = 16;
+
+export const MAX_GPU_CLOTH_GUSTS = 4;
 
 export const MAX_GPU_CLOTH_PARTICLES = 262144;
 

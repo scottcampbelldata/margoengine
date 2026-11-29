@@ -4174,6 +4174,18 @@ checks the retained stations of a sheer hull and exact agreement of the native a
 - **Regression:** `packages/netcode/tests/browser/media.mjs` (the untouched listener, strict autoplay policy) and
   `packages/netcode/tests/media.test.js` "KB-NETCODE-VOICEGESTURE1".
 
+### Open 2026-11-28: a round cloth laid on a round table stays flat on the CPU cloth (KB-SOFT-DISKDRAPE1, physics soft)
+
+- **Repro:** a 30 cm polar-mesh trimesh (rings every 2 cm) of `SoftBodyMaterial.fabric(FABRICS.cottonShirting)` with
+  `bending = {warp: 0.00767, weft: 0.00767}` and 104 g/m^2, laid 3 mm over a fixed `cylinder` collider of radius 0.09 m
+  (friction 0.5), 300 steps on either solver: no particle falls below 0.002 m, though 6 cm of the cloth overhangs the disk.
+  The same cloth with no disk falls, and a square `SoftBodyDesc.cloth` on the cylinder drapes its corners. The GPU cloth on
+  a signed distance field of the same disk drapes it (DC 15.5 percent on its XPBD tier after 15 s).
+- **Cause:** not found yet. Candidates: the overhang can only fall if its circumference shortens, so the inextensible
+  edges, which resist compression, must buckle into nodes first, and the disk's friction holds the ring the folds must slide
+  in from; the contact planes the cylinder query returns near the rim may also hold the ring up.
+- **Next:** separate the two (frictionless disk, tension-only threads), then fix in the soft kernel's contact or edges.
+
 ### Fixed 2026-11-28: a measured cloth on the vertex-block solver gained energy and hung past its elastica (KB-SOFT-VBDBEND1, physics soft)
 
 - **Repro (before):** the 10-cell cantilever of `packages/physics/tests/soft-bending.test.js` (flannel's warp, KES-FB2 B

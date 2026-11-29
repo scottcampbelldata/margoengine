@@ -1160,6 +1160,25 @@ Still open against the eight points:
   skin friction) on the GPU path.
 - Speed against the rival's demo: waits for the quiet speed phase.
 
+### SOFT-01 point 2: the Cusick drape coefficient, stopped by the two-hour rule (2026-11-28, Claude, laptop)
+
+Data found (downloaded under Scott's 2026-11-28 yes, credited in THIRD-PARTY-NOTICES.md when copied into a test): Gürarda
+and Çeven, "Influence of women's dress woven fabric structure on bending and drapability properties", Uludağ University
+Journal of the Faculty of Engineering 22(1), 2017, https://doi.org/10.17482/uumfd.309475: eight viscose wovens with their
+weight, cantilever bending length warp and weft (ASTM D1388) and Cusick drape coefficient (ISO 9073-9, 30 cm on 18 cm),
+DC 25.6 to 34.3 percent. Kim and Lee, "Investigating parameters affecting the real and virtual drapability of silk fabrics
+for traditional Hanbok", Fashion and Textiles 11:21, 2024 (CC BY 4.0), https://doi.org/10.1186/s40691-024-00388-6: 30 silks'
+real and CLO 3D drape coefficients (the best published commercial model: mean 0.674 against 0.762 real, a 0.088 miss,
+within 2.5 points on the limpest group), with KES-FB B by group only. Sanad's thesis (Leeds 2013) and Luible's (Geneva 2008)
+have FAST data but drape only in figures or not at all.
+
+Tried: a 30 cm polar-mesh specimen on an 18 cm disk (a signed distance field), the fabric's B as the mean of warp and weft,
+the projected area rastered at 1 mm. For P6 (104 g/m^2, DC 25.6 measured) after 15 s: the GPU cloth's XPBD tier gives 15.5
+percent, its vertex-block tier is still settling at 50.6 percent, and the CPU cloth on a rigid cylinder stays flat (98.9
+percent, KB-SOFT-DISKDRAPE1). Where it stands: no pass yet. Next: settle the vertex-block tier (it creeps under its start's
+safeguard), give the specimen its measured shear and in-plane compression (a woven thread buckles, so the circumference must
+shorten for the nodes to form), run all eight and compare the miss with CLO's.
+
 ### Notes on the open Claude rows (2026-11-26)
 
 Progress and research for the reopened rows above, for whoever builds the upgrade next.

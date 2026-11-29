@@ -14,7 +14,7 @@ import { checkVec, type Quat, type Vec3 } from './math.js';
 import type { Physics, PhysicsAttachment } from './physics.js';
 import { planPlaneCut, type SlicePlan, TETRA_EDGES } from './soft-plane-cut.js';
 import { makeCutPieces } from './soft-plane-pieces.js';
-import { type SoftCue, targetPull } from './soft-direct.js';
+import { gustAt, type SoftCue, type SoftGust, type SoftPull, targetPull } from './soft-direct.js';
 import { type SoftVent, type SoftVentOptions, ventStep, ventThrust } from './soft-vent.js';
 import {
   bindSkin,
@@ -2885,6 +2885,15 @@ export class SoftBody {
   /** @internal */ burstStretch: number | null = null;
   /** @internal Its open vents (openVent). */ vents: SoftVent[] = [];
   /** @internal Its cues still to come, by time (cue). */ cues: SoftCue[] = [];
+  /** @internal The gusts blowing on it, each with the clock time it began (cue). */ gusts: {
+    gust: SoftGust;
+    start: number;
+  }[] = [];
+  /** @internal The pulls under way, each with where its particles began and the clock time it began (cue). */ pulls: {
+    pull: SoftPull;
+    from: number[];
+    start: number;
+  }[] = [];
   /** @internal The target shape (flat positions) it is drawn toward, its pull in rad/s and the last rotation found. */
   target: Float64Array | null = null;
   /** @internal */ targetOmega = 0;
@@ -3248,7 +3257,9 @@ export class SoftBody {
 
   /**
    * Places a cue: at `at` seconds of the soft world's clock ({@link SoftBodies.time}) the body takes an impulse, a poke, a
-   * blast, a vent, its vents' closing or a target shape, at the start of the first step that begins then or later, so a
+   * blast, a vent, its vents' closing, a target shape, a gust, a pull or a tear (a cloth's film events: a gust blows through
+   * its faces' own drag and lift, a pull drags particles as a hand would, a tear parts the edges round a point), at the
+   * start of the first step that begins then or later, so a
    * film's events land on the frame the director put them on and replay the same after a snapshot. Cues at one time run in
    * the order they were placed. Each is checked when placed (a vent's gas when it opens).
    * @throws MargoError (`unsupported`) for a cue with no time, a time in the past, or an action out of range.
@@ -3258,9 +3269,11 @@ export class SoftBody {
     const at = (cue as { at?: unknown })?.at;
     if (typeof at !== 'number' || !Number.isFinite(at) || at < this.owner.time)
       throw volumeError(`A cue's at is a time in seconds, now (${this.owner.time}) or later (got ${String(at)}).`);
-    const keys = ['impulse', 'poke', 'blast', 'vent', 'closeVents', 'target'].filter((key) => key in cue);
+    const keys = ['impulse', 'poke', 'blast', 'vent', 'closeVents', 'target', 'gust', 'pull', 'tear'].filter(
+      (key) => key in cue,
+    );
     if (keys.length !== 1)
-      throw volumeError('A cue holds one action: impulse, poke, blast, vent, closeVents or target.');
+      throw volumeError('A cue holds one action: impulse, poke, blast, vent, closeVents, target, gust, pull or tear.');
     const finite = (v: unknown, name: string): void => {
       if (!Array.isArray(v) || v.length !== 3 || !v.every(Number.isFinite))
         throw volumeError(`${name} is three finite numbers.`);
@@ -3281,6 +3294,33 @@ export class SoftBody {
     }
     if ('vent' in cue) this.resolveVent(cue.vent);
     if ('target' in cue) this.checkedTarget(cue.target?.shape ?? null, cue.target?.frequency);
+    const positive = (v: unknown, name: string): void => {
+      if (typeof v !== 'number' || !Number.isFinite(v) || !(v > 0))
+        throw volumeError(`${name} is a finite number above 0.`);
+    };
+    if ('gust' in cue) {
+      finite(cue.gust?.center, 'A gust centre');
+      finite(cue.gust?.velocity, 'A gust velocity (m/s)');
+      positive(cue.gust?.radius, 'A gust radius (metres)');
+      positive(cue.gust?.duration, 'A gust duration (seconds)');
+      if (!(this.triangleList.length > 0))
+        throw volumeError('A gust blows on faces: give the body triangles (a cloth).');
+    }
+    if ('pull' in cue) {
+      const list = cue.pull?.particles;
+      if (
+        !Array.isArray(list) ||
+        list.length === 0 ||
+        !list.every((i) => Number.isInteger(i) && i >= 0 && i < this.particles)
+      )
+        throw volumeError(`A pull's particles are indices from 0 to ${this.particles - 1}.`);
+      finite(cue.pull.offset, 'A pull offset (metres)');
+      positive(cue.pull.duration, 'A pull duration (seconds)');
+    }
+    if ('tear' in cue) {
+      finite(cue.tear?.point, 'A tear point');
+      positive(cue.tear?.radius, 'A tear radius (metres)');
+    }
     let k = this.cues.length;
     while (k > 0 && this.cues[k - 1]!.at > at) k--;
     this.cues.splice(k, 0, cue);
@@ -5648,7 +5688,7 @@ export class SoftBodies implements PhysicsAttachment {
       if (this.waterAccel.length < 3 * this.particleCount) this.waterAccel = new Float64Array(3 * this.particleCount);
       this.waterAccel.fill(0);
     }
-    this.runCues();
+    this.runCues(dt);
     this.clock += dt;
     this.applyForces(this.columns(), dt);
     this.vent(dt);
@@ -6432,7 +6472,7 @@ export class SoftBodies implements PhysicsAttachment {
   }
 
   /** Runs every cue that is due by the start of this step, by time and then in the order placed. */
-  private runCues(): void {
+  private runCues(dt: number): void {
     for (const body of [...this.bodies]) {
       while (body.cues.length && body.cues[0]!.at <= this.clock + 1e-9) {
         const cue = body.cues.shift()!;
@@ -6442,9 +6482,64 @@ export class SoftBodies implements PhysicsAttachment {
         else if ('vent' in cue) {
           if (this.gasState(body)) body.openVent(cue.vent);
         } else if ('closeVents' in cue) body.closeVents();
+        else if ('gust' in cue) body.gusts.push({ gust: cue.gust, start: cue.at });
+        else if ('pull' in cue) {
+          const p = body.particlePositions();
+          body.pulls.push({
+            pull: cue.pull,
+            from: cue.pull.particles.flatMap((i) => [p[3 * i]!, p[3 * i + 1]!, p[3 * i + 2]!]),
+            start: cue.at,
+          });
+        } else if ('tear' in cue) this.tearAround(body, cue.tear.point, cue.tear.radius);
         else body.setTargetShape(cue.target.shape, { frequency: cue.target.frequency ?? 2 });
       }
+      if (!body.removed) this.advancePulls(body, dt);
+      body.gusts = body.gusts.filter(({ gust, start }) => this.clock < start + gust.duration);
     }
+  }
+
+  /** Tears every edge of `body` whose middle lies within `radius` of `point` (a tear cue). */
+  private tearAround(body: SoftBody, point: Vec3, radius: number): void {
+    const p = body.particlePositions(),
+      pairs = body.edges(),
+      r2 = radius * radius,
+      edges: number[] = [];
+    for (let e = 0; e < pairs.length / 2; e++) {
+      const a = pairs[2 * e]!,
+        b = pairs[2 * e + 1]!,
+        mx = (p[3 * a]! + p[3 * b]!) / 2 - point[0],
+        my = (p[3 * a + 1]! + p[3 * b + 1]!) / 2 - point[1],
+        mz = (p[3 * a + 2]! + p[3 * b + 2]!) / 2 - point[2];
+      if (mx * mx + my * my + mz * mz <= r2) edges.push(e);
+    }
+    if (edges.length) this.tear(body, { edges });
+  }
+
+  /**
+   * Moves each pull's particles on to where it has them at the end of this step, at a steady speed over its duration, as
+   * kinematic targets (so contacts and friction see them move); the step after it ends lets them go with the speed they
+   * moved at, unless the pull holds them.
+   */
+  private advancePulls(body: SoftBody, dt: number): void {
+    if (!body.pulls.length) return;
+    const end = this.clock + dt;
+    body.pulls = body.pulls.filter(({ pull, from, start }) => {
+      const share = (this.clock - start) / pull.duration;
+      if (share >= 1 - 1e-9) {
+        if (!pull.hold) for (const i of pull.particles) if (i < body.particles) body.setParticlePinned(i, false);
+        return false;
+      }
+      const to = Math.min(1, (end - start) / pull.duration);
+      pull.particles.forEach((i, k) => {
+        if (i < body.particles)
+          body.setParticleKinematicTarget(i, [
+            from[3 * k]! + to * pull.offset[0],
+            from[3 * k + 1]! + to * pull.offset[1],
+            from[3 * k + 2]! + to * pull.offset[2],
+          ]);
+      });
+      return true;
+    });
   }
 
   /**
@@ -6889,6 +6984,10 @@ export class SoftBodies implements PhysicsAttachment {
         if (typeof wind === 'function') air = wind(middle, time);
         else if (wind !== null) air = wind;
         rho = standardDensity(middle[1]);
+      }
+      for (const { gust, start } of body.gusts) {
+        const g = gustAt(gust, middle, this.clock - dt / 2 - start);
+        air = [air[0] + g[0], air[1] + g[1], air[2] + g[2]];
       }
       const rx = (c.vx[a]! + c.vx[b]! + c.vx[d]!) / 3 - air[0],
         ry = (c.vy[a]! + c.vy[b]! + c.vy[d]!) / 3 - air[1],
@@ -7667,7 +7766,7 @@ export { SailForce, type SailOptions } from './sail.js';
 // Skinned cloth: the skinned mesh a cloth is held to, from a skeleton's joint matrices.
 export { type SkinBinding, type SkinnedVertices, skinVertices } from './soft-skinning.js';
 export { type SoftVent, type SoftVentOptions, ventFlow, ventStep, ventThrust } from './soft-vent.js';
-export { extractRotation, type SoftCue, targetPull } from './soft-direct.js';
+export { extractRotation, type SoftCue, type SoftGust, type SoftPull, targetPull } from './soft-direct.js';
 
 /**
  * How the faces of a cloth meet the air ({@link SoftBodyDesc.setAerodynamics}). Each face is a thin plate: attached flow

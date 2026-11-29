@@ -44,6 +44,7 @@ import {
   GPU_CLOTH_SLOT_FLOATS,
   GPU_CLOTH_VERTEX_FLOATS,
   MAX_GPU_CLOTH_COLLIDERS,
+  MAX_GPU_CLOTH_GUSTS,
   packClothFrame,
   pinPoint,
   resolveClothParams,
@@ -55,6 +56,7 @@ import {
   type GPUClothColliderDesc,
   type GPUClothDebugOptions,
   type GPUClothOptions,
+  type GPUClothCue,
   type GPUClothSnapshot,
   type GPUClothSolver,
   type GPUClothStats,
@@ -70,6 +72,7 @@ export {
   GPU_CLOTH_VERTEX_FLOATS,
   MAX_GPU_CLOTH_COLLIDERS,
   MAX_GPU_CLOTH_DEGREE,
+  MAX_GPU_CLOTH_GUSTS,
   MAX_GPU_CLOTH_PARTICLES,
   MAX_GPU_CLOTH_SUBSTEPS,
 } from './gpu-cloth-sim.js';
@@ -80,6 +83,7 @@ export type {
   GPUClothOptions,
   GPUClothSDF,
   GPUClothShape,
+  GPUClothCue,
   GPUClothSnapshot,
   GPUClothSolver,
   GPUClothStats,
@@ -213,6 +217,9 @@ export class GPUCloth implements EnginePlugin {
   private tethersUploaded = false;
   private time = 0;
   private pending = 0;
+  private cueList: GPUClothCue[] = [];
+  private readonly pullFrom = new Map<GPUClothCue, number[]>();
+  private readonly pullsDone = new Set<GPUClothCue>();
   private frame: { frame: ClothFrame; steps: number } | null = null;
   private engine?: Engine;
   private runtime?: Runtime;
@@ -435,12 +442,112 @@ export class GPUCloth implements EnginePlugin {
 
   /** Packs `steps` steps from the poses now and moves every pin's and collider's start to its pose now. */
   private plan(steps: number, params: ResolvedClothParams): ClothFrame {
+    this.advancePulls(this.time, this.time + steps * params.timestep);
     const pins = [...this.pins.values()];
-    const frame = packClothFrame(params, this.count, steps, this.time, pins, this.shapes, this.sdf());
+    const frame = packClothFrame(params, this.count, steps, this.time, pins, this.shapes, this.sdf(), this.cueList);
     for (const pin of pins) pin.from = pinPoint(pin);
     for (const c of this.shapes) c.from = c.pose();
     for (let k = 0; k < steps; k++) this.time += params.timestep;
     return frame;
+  }
+
+  /**
+   * Each pull under way over the frame from `start` to `end`: its particles pinned where it has them at the frame's end (a
+   * steady speed over its duration; the pins move there over the frame), and let go (unless it holds) on the first frame
+   * after it ends. A pull begins on the first frame that starts at or after its time, as a CPU cloth's cue does.
+   */
+  private advancePulls(start: number, end: number): void {
+    for (const cue of this.cueList) {
+      if (!('pull' in cue) || start < cue.at - 1e-9 || this.pullsDone.has(cue)) continue;
+      const pull = cue.pull;
+      let from = this.pullFrom.get(cue);
+      if (!from) {
+        from = pull.particles.flatMap((i) => this.known(i));
+        this.pullFrom.set(cue, from);
+      }
+      if (start >= cue.at + pull.duration - 1e-9) {
+        if (!pull.hold) for (const i of pull.particles) this.unpin(i);
+        this.pullsDone.add(cue);
+        continue;
+      }
+      const share = Math.min(1, (end - cue.at) / pull.duration);
+      pull.particles.forEach((i, k) =>
+        this.pin(i, [
+          from![3 * k]! + share * pull.offset[0],
+          from![3 * k + 1]! + share * pull.offset[1],
+          from![3 * k + 2]! + share * pull.offset[2],
+        ]),
+      );
+    }
+  }
+
+  /**
+   * Places a film cue on the cloth's clock: a gust in its air (`{at, gust: {center, radius, velocity, duration}}`, up to four
+   * blowing at once) or a pull on particles (`{at, pull: {particles, offset, duration, hold}}`), landing on the first step
+   * that begins at or after `at`. Cues stay placed: a `restore` to before one replays it. The GPU cloth does not tear; a torn
+   * film cloth is the CPU cloth's `cue({at, tear})`.
+   * @throws MargoError (`unsupported`) for a cue in the past, out of range, a fifth gust at once, or a tear.
+   */
+  cue(cue: GPUClothCue): this {
+    this.live('cue');
+    const c = cue as Record<string, unknown> | null;
+    const at = c?.at;
+    if (typeof at !== 'number' || !Number.isFinite(at) || at < this.time - 1e-9)
+      throw clothError(`A GPUCloth cue's at is a time in seconds, now (${this.time}) or later (got ${String(at)}).`);
+    if (c && 'tear' in c)
+      throw clothError(
+        'The GPU cloth does not tear: a torn cloth is the CPU cloth of SoftBodies, body.cue({at, tear}).',
+      );
+    const keys = ['gust', 'pull'].filter((k) => c && k in c);
+    if (keys.length !== 1) throw clothError('A GPUCloth cue holds one action: gust or pull.');
+    const vec3 = (v: unknown, name: string): void => {
+      if (!Array.isArray(v) || v.length !== 3 || !v.every(Number.isFinite))
+        throw clothError(`${name} is three finite numbers [x, y, z].`);
+    };
+    const positive = (v: unknown, name: string): void => {
+      if (typeof v !== 'number' || !Number.isFinite(v) || !(v > 0))
+        throw clothError(`${name} is a finite number above 0.`);
+    };
+    if ('gust' in cue) {
+      const g = cue.gust;
+      vec3(g?.center, 'A gust centre');
+      vec3(g?.velocity, 'A gust velocity (m/s)');
+      positive(g?.radius, 'A gust radius (metres)');
+      positive(g?.duration, 'A gust duration (seconds)');
+      const overlapping = this.cueList.filter(
+        (o) => 'gust' in o && o.at < at + g.duration && at < o.at + o.gust.duration,
+      ).length;
+      if (overlapping >= MAX_GPU_CLOTH_GUSTS)
+        throw clothError(`A GPUCloth has at most ${MAX_GPU_CLOTH_GUSTS} gusts blowing at once; move this one in time.`);
+    } else {
+      const pull = cue.pull,
+        list = pull?.particles;
+      if (
+        !Array.isArray(list) ||
+        list.length === 0 ||
+        !list.every((i) => Number.isInteger(i) && i >= 0 && i < this.count)
+      )
+        throw clothError(`A pull's particles are indices from 0 to ${this.count - 1}.`);
+      vec3(pull.offset, 'A pull offset (metres)');
+      positive(pull.duration, 'A pull duration (seconds)');
+    }
+    let k = this.cueList.length;
+    while (k > 0 && this.cueList[k - 1]!.at > at) k--;
+    this.cueList.splice(k, 0, cue);
+    return this;
+  }
+
+  /** The cues placed, in time order. */
+  get cues(): readonly GPUClothCue[] {
+    return this.cueList;
+  }
+
+  /** Takes every cue away (a pull under way stops where it is). */
+  clearCues(): this {
+    this.cueList = [];
+    this.pullFrom.clear();
+    this.pullsDone.clear();
+    return this;
   }
 
   private runCPU(frame: ClothFrame, steps: number): void {
@@ -573,6 +680,12 @@ export class GPUCloth implements EnginePlugin {
     for (let i = 0; i < N; i++) this.mirror[i * 4 + 3] = this.pins.has(i) ? 0 : 1 / this.topology.masses[i]!;
     this.stats.steps = snapshot.steps;
     this.time = snapshot.time;
+    // The pulls from the restored time on start again.
+    for (const cue of this.cueList)
+      if ('pull' in cue && cue.at >= snapshot.time - 1e-9) {
+        this.pullFrom.delete(cue);
+        this.pullsDone.delete(cue);
+      }
     this.pending = 0;
     // The draw vertices of the restored shape; the snapshot's own normals stay (a copy takes the recomputed ones).
     this.kernel.surface(this.mirror.subarray(0, 12 * N), this.mirror.slice(12 * N), this.vertices, false);

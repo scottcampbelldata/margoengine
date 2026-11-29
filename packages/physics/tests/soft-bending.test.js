@@ -170,7 +170,7 @@ test('a strip of KES-FB2 measured bending droops in the cantilever test where FA
   // and Luible found the face and back of her fabrics differing by up to 89 percent (section 4.3), so B is known to within
   // +-44.5 percent of itself, and the bending length, B^(1/3), to within 0.82 to 1.13 of itself. The simulated angle must
   // lie where the elastica puts that band. Linen's warp, the one outside it (FAST measures it 1.64 times KES-FB2's B), is
-  // recorded in docs/limits.md and checked here at what it is.
+  // the instruments disagreeing, not the model: the next test.
   for (const [name, { weight, kes, fast }] of Object.entries(MEASURED))
     for (const [k, direction] of ['warp', 'weft'].entries()) {
       const density = weight / 1000,
@@ -190,4 +190,38 @@ test('a strip of KES-FB2 measured bending droops in the cantilever test where FA
         `${name} ${direction}: the measured 41.5 degrees in the band ${stiff} to ${soft}`,
       );
     }
+});
+
+test("linen's warp is outside the band because FAST and KES-FB2 disagree on it, not because of the model", async () => {
+  // Given FAST's own B, the strip hangs on the cantilever's 41.5 degrees (the elastica FAST inverts), so the model reproduces
+  // either instrument. The miss is between the instruments: FAST reads linen's warp 1.65 times KES-FB2's B where the other
+  // seven directions read 0.95 to 1.41 times, and it is not the bending hysteresis (Grosberg's frictional couple): flannel's
+  // warp, whose 2HB is 0.89 of its B (Luible 2008, Annex C) against linen's 0.46, reads only 1.2 times. Any elastic model fed
+  // KES-FB2's B misses linen's warp the same way (docs/limits.md, "at the state of the art").
+  const HB = {
+    '11 flannel': [0.257, 0.176],
+    '05 gabardine': [0.018, 0.017],
+    '04 linen': [0.127, 0.096],
+    '24 satin': [0.096, 0.244],
+  };
+  const ratios = [];
+  for (const [name, { kes, fast }] of Object.entries(MEASURED))
+    for (const k of [0, 1])
+      ratios.push({ name, k, ratio: (fast[k] * 1e-6) / fabricBendingRigidity(kes[k]), hb: HB[name][k] / kes[k] });
+  const linen = ratios.find((r) => r.name === '04 linen' && r.k === 0),
+    others = ratios.filter((r) => r !== linen);
+  assert.ok(linen.ratio > 1.6, `linen warp reads ${linen.ratio} times`);
+  for (const r of others) assert.ok(r.ratio > 0.9 && r.ratio < 1.45, `${r.name} ${r.k}: ${r.ratio}`);
+  assert.ok(
+    others.some((r) => r.hb > linen.hb && r.ratio < 1.3),
+    'a fabric of larger hysteresis reads closer',
+  );
+  const { weight, fast } = MEASURED['04 linen'],
+    density = weight / 1000,
+    rigidity = fast[0] * 1e-6,
+    bending = Math.cbrt(rigidity / (9.8 * density)),
+    angle = await cantilever(2 * bending, rigidity, density),
+    exact = elastica(2 * bending, rigidity, density * G);
+  assert.ok(Math.abs(angle - exact) <= (1 / 10.5) ** 2 * exact, `with FAST's B: ${angle} degrees against ${exact}`);
+  assert.ok(Math.abs(exact - SLOPE) < 0.6, `FAST's B puts the elastica on the slope: ${exact}`);
 });

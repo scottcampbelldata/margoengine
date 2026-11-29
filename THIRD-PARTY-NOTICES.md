@@ -837,3 +837,14 @@ A. I. Gmel, E. H. Haraldsdóttir, F. M. Serra Bragança, A. M. Cruz and M. A. We
   2 and 3 of Loic Tadrist and Baptiste Darbois Texier, "Open questions on the impact of an inflated ball",
   arXiv:1708.01282 (2017), https://arxiv.org/abs/1708.01282 (arXiv non-exclusive distribution licence, no Creative
   Commons licence): five numbers, with credit; nothing else of the paper is copied.
+### SOFT-01 cloth drape and bending measurements
+
+`docs/physics-solver-audit.md` (SOFT-01 point 2) quotes summary values from: Ayşe Gürarda and Erhan Kenan Çeven (2017),
+[*Influence of women's dress woven fabric structure on bending and drapability properties*](https://doi.org/10.17482/uumfd.309475),
+Uludağ University Journal of the Faculty of Engineering 22(1) (the drape coefficient range of its eight fabrics); Hyunjin
+Kim and Jeong Ran Lee (2024), [*Investigating parameters affecting the real and virtual drapability of silk fabrics for
+traditional Hanbok*](https://doi.org/10.1186/s40691-024-00388-6), Fashion and Textiles 11:21,
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) (the mean real and virtual drape coefficients). `packages/physics/tests/soft-bending.test.js`
+transcribes KES-FB2 B and 2HB and FAST bending rigidity, weight and extensibility of four fabrics from Christiane Luible,
+[*Study of mechanical properties in the simulation of 3D garments*](https://doi.org/10.13097/archive-ouverte/unige:688),
+doctoral thesis, University of Geneva, 2008 (Annex C and section 4.2.2). No figure or code is included.

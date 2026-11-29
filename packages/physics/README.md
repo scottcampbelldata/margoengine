@@ -1441,6 +1441,24 @@ curtain.step(5);
 console.log(curtain.stats.solverWork.blocks > 0, curtain.stats.bendColors > 0); // true true
 ```
 
+- **Directing it for film.** `cue({at, gust})` places a gust in the cloth's air (`{center, radius, velocity, duration}`, up
+  to four at once, the CPU cloth's sin^2 bump) and `cue({at, pull})` a hand's pull (`{particles, offset, duration, hold}`),
+  each landing on the first step that begins at or after `at` on the cloth's clock; cues stay placed, so a `restore` to
+  before one replays it (`cues`, `clearCues()`). `seed` (default 0) picks another take of the same gusty wind: the gust
+  field shifted in space, the same seed the same flapping. A tear is the CPU cloth's (`body.cue({at, tear})`).
+
+```js
+import {GPUCloth} from 'margoengine/physics/gpu-cloth';
+import {SoftBodyDesc} from 'margoengine/physics/soft';
+
+await GPUCloth.load();
+const flag = new GPUCloth(SoftBodyDesc.cloth([0, 2, 0], [0.1, 0, 0], [0, -0.1, 0], 12, 8).setPinnedParticles([0, 1, 2, 3, 4, 5, 6, 7]), {wind: [4, 0, 1], seed: 3});
+flag.cue({at: 0.5, gust: {center: [0.6, 1.6, 0], radius: 1, velocity: [0, 0, 10], duration: 0.4}});
+flag.cue({at: 0.6, pull: {particles: [95], offset: [0.3, 0, 0.4], duration: 0.5}});
+flag.step(60);
+console.log(flag.cues.length); // 2
+```
+
 - **Pins.** `pin(i, point?)` holds a particle at a point (setting it again moves it over the next step), `attach(i, body, point?)` ties it to a rigid body, read after the physics step every frame, `unpin(i)` lets go; the description's `setPinnedParticles` are pins at their rest points. A tie is one way: the body does not feel the cloth (the CPU cloth's `attachParticle` is two way).
 - **Colliders.** `addCollider({shape, ...})`, or `colliders: [...]` at construction (up to 32), takes a `sphere` (`radius`), a `capsule` (`radius`, `halfHeight`, along its local y), a `box` (`halfExtents`), a `plane` (`normal`, default up) or an `sdf` (any mesh as a signed distance field: a `MeshSDF` of `margoengine/bvh/sdf` passes as it is), each at `position` and `rotation`, in the world or on a `body`; `friction` (default the cloth's 0.4) is Coulomb's, held in position (Macklin et al. 2014). A moving collider is swept: each substep meets it where it is by then, and friction follows its surface's motion. The returned collider's `position` and `rotation` can be set each frame (a pointer's sphere), and `remove()` takes it away. The cloth keeps `thickness` from every collider (default the description's particle radius, else half its shortest edge).
 - **Air.** `wind` (a velocity, a function of the cloth's time, or a `FlowField` of `margoengine/math/fields` such as the framework's shared wind, sampled once a frame at the cloth's centre, its density the air's unless `airDensity` is set) with `turbulence` (0 to 1, default 0.25: smooth gusts along and across it), `airDensity` (1.2) and `drag` (1.17): a flat plate's normal force on the air through each face, which carries both its drag and its lift.
@@ -2200,8 +2218,12 @@ console.log(ball.centerOfMass(), ball.surfaceVolume());
   ```
 - **Directing it for film.** `body.cue({at, ...})` places an event on the soft world's clock (`soft.time`, seconds): an
   `impulse` on the whole body, a `poke` (an impulse falling off from a point), a `blast` from a centre, a `vent`, a
-  `closeVents` or a `target` shape. It runs at the start of the first step that begins then or later, in the order placed,
-  and replays the same after a snapshot. `body.setTargetShape(shape, {frequency})` (default 2 Hz) draws the body toward a
+  `closeVents` or a `target` shape, and for a cloth a `gust` (`{center, radius, velocity, duration}`: wind added to the air
+  at its faces, a smooth bump in space that rises and dies as sin^2 over its life, felt through the faces' own drag and
+  lift), a `pull` (`{particles, offset, duration, hold}`: the particles dragged by the offset at a steady speed, as a hand
+  would, then let go with that speed unless `hold`) or a `tear` (`{point, radius}`: every edge whose middle lies within the
+  radius parts, and the tear listeners hear it). It runs at the start of the first step that begins then or later, in the
+  order placed, and replays the same after a snapshot. `body.setTargetShape(shape, {frequency})` (default 2 Hz) draws the body toward a
   shape (one point a particle) fitted to where it is, its centre of mass and best-fit turn (shape matching's goal), so the
   pulls add to no force and no torque: it squashes, stretches or poses as directed while it falls, bounces and spins as the
   physics says. `null` lets it go; `pendingCues()` and `clearCues()` read and drop the cues.
@@ -2222,6 +2244,22 @@ console.log(ball.centerOfMass(), ball.surfaceVolume());
   jelly.cue({ at: 1, target: { shape: tall, frequency: 6 } });
   for (let i = 0; i < 120; i++) physics.step();
   console.log(soft.time, jelly.centerOfMass());
+  ```
+
+  <!-- example:node -->
+  ```js
+  import { Physics } from '@margoengine/physics';
+  import { SoftBodies, SoftBodyDesc } from '@margoengine/physics/soft';
+
+  await Physics.load();
+  const physics = new Physics(null);
+  const soft = await SoftBodies.attach(physics);
+  const flag = soft.create(SoftBodyDesc.cloth([0, 2, 0], [0.1, 0, 0], [0, -0.1, 0], 8, 6).setPinnedParticles([0, 1, 2, 3, 4, 5]));
+  flag.cue({ at: 0.2, gust: { center: [0.4, 1.7, 0], radius: 1, velocity: [0, 0, 8], duration: 0.5 } });
+  flag.cue({ at: 0.4, pull: { particles: [47], offset: [0, 0.2, 0.1], duration: 0.3 } });
+  flag.cue({ at: 0.8, tear: { point: [0.4, 1.6, 0], radius: 0.12 } });
+  for (let i = 0; i < 60; i++) physics.step();
+  console.log(soft.time, flag.pendingCues().length); // 1 0
   ```
 - **Anchoring.** Every `SoftBodyDesc` setting applies to the description it returns: `setPinnedParticles([i])` pins a
   particle, `setParticleKinematicTarget(i, position)` on the body drags one, `attachParticle(i, rigidBody)` ties

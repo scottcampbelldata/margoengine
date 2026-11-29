@@ -256,8 +256,23 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
   elements, each tier validated on the exact heavy elastica (`tests/gpu-cloth-bending.test.js`, `tests/soft-bending.test.js`:
   the vertex-block tier within (cell / length)^2 at the defaults on both backends, the GPU XPBD tier's error second order in
   the substep and extrapolating onto it), and the CPU vertex-block cantilever's 64.7 degrees fixed (KB-SOFT-VBDBEND1).
+  Point 7, 2026-11-28: placed gusts, pulls and tears on the CPU cloth's `cue`, with its target shapes, and gusts, pulls and a
+  `seed` on the GPU cloth (`tests/soft-cloth-direct.test.js`, `tests/gpu-cloth-direct.test.js`); open: the GPU cloth's target
+  shape. Point 2, 2026-11-28: linen's warp is the instruments disagreeing, not the model (with FAST's own B the strip hangs on
+  FAST's 41.5 degrees; FAST reads it 1.65 times KES-FB2's B where the other seven read 0.95 to 1.41), so any elastic model
+  fed KES-FB2's B misses it alike, at the state of the art (`tests/soft-bending.test.js`).
+  Point 3 re-scored 2026-11-28 against every web rival's documented cloth features (three.js `webgpu_compute_cloth`,
+  `physics_ammo_cloth` and its Ammo soft body: anchors with hardness, rigid and soft contact, cluster collision, `cutLink`,
+  aero models with lift and drag, pressure and volume, damping and friction; Babylon's V1 cloth on Ammo; PlayCanvas and Rapier,
+  which have none): every row is met on the CPU cloth (two-way anchors, continuous self and soft-soft contact, tearing and
+  cuts, per-face lift and stall, gas pressure and volume, skinning, tethers, water, snapshots, threads, measured fabrics,
+  two solvers, cues) and the GPU cloth is a superset of three.js's compute cloth (more colliders, measured bending, two
+  solvers, cues, a Rust twin on WebGL2). Rows a rival has on the GPU path that the GPU cloth lacks: none; the GPU cloth's own
+  gaps against the CPU cloth (self contact, tearing, per-face lift, target shape) are listed in docs/limits.md.
   Open against the eight points: (2) the Cusick drape
-  coefficient (no published set with weight, KES-FB2 B and drape coefficient together was found on 2026-11-27); (4) the GPU cloth's
+  coefficient: a set with weight, bending length and drape coefficient (Gürarda and Çeven 2017) and CLO's published miss
+  (Kim and Lee 2024) were found and the drape test built, stopped by the two-hour rule short of a pass
+  (docs/physics-solver-audit.md, "SOFT-01 point 2"; KB-SOFT-DISKDRAPE1); (4) the GPU cloth's
   ties to dynamic bodies are one way: two-way ties were built and measured (momentum to 2e-5 at 8 substeps) but a box
   hung on a stiff strip rings and grows, because the body's turn answers a frame late; it needs the body's inertia in the
   cloth's own solve; (6) the CPU route's threads landed (`threads`, a static schedule, the same bits at 1 to 8 threads, each thread's work counted); and speed against the rival's demo (quiet speed phase).
