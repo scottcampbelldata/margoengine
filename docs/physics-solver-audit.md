@@ -1642,6 +1642,21 @@ Superhelices, calibrated moving clumps and horse bundles, guide interpolation, p
 
 ### SOFT-04 volumetric solids (landed a0de32ed1b): REOPENED
 
+- **2026-11-29, point 2 PASSES at the state of the art: the cells' Prony series against Diani's bounce (Claude laptop).**
+  - Model: a ball of cells 8 across graded to a quarter of a cell at its foot (`SoftVolumeOptions.refine`, 6,872 cells),
+    1 microsecond pieces of 2 passes, the bulk elastic (3.11 GPa) and held at the particles (KB-SOFT-LOCKING1), and per
+    temperature at most 16 Prony terms reduced from the paper's 40-term DMA series alone by non-negative least squares
+    (no restitution read). `tests/soft-cells-diani.test.js`, fixture `tests/data/diani-2014-bounce.json` (in
+    87608c3a03, pushed under its working title 'WIP diani' by mistake; this entry describes it).
+  - Result on the 14 temperatures their Abaqus model covers: RMS 0.122, worst 0.194 (72.9 C), against their model's
+    RMS 0.147, worst 0.248 (72.9 C). All 20: RMS 0.104. Per temperature: 20.4 C 0.962, 29.5 0.968, 40.6 0.939,
+    51.6 0.890, 62.3 0.795, 67.6 0.691, 72.9 0.557, 78.1 0.397, 84.4 0.236, 88.5 0.212, 93.6 0.263, 98.7 0.389,
+    103.8 0.534, 113.9 0.761, 123.9 0.874, 133.9 0.903, 143.8 0.924, 153.7 0.964, 163.6 0.970, 193.4 0.966.
+  - Converged: 88.5 C graded 0.212 against 0.210 at 14 uniform cells across (18,432 cells); 78.1 C graded to a quarter
+    0.399, to an eighth 0.398; 2 passes against 4 within 0.002. Each case runs under 5 minutes on threads.
+  - Where both models miss (62 to 79 C and 104 to 124 C, the ball too lively) is the material model's, from DMA: the
+    state of the art, recorded in docs/limits.md. Point 2 met; the row stays REOPENED for KB-SOFT-F32MOMENTUM1.
+
 - **2026-11-29, point 2, why refining moved away: volumetric locking (Claude laptop), KB-SOFT-LOCKING1 fixed.**
   - Checked in the coordinator's order. Contact: the floor is a hard constraint inside the passes, so there is no
     penetration to scale with the cell. Stiffness: an elastic rubbery ball's contact time fell 11% from Poisson 0.45 to

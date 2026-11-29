@@ -10,9 +10,10 @@
 // non-negative least squares (Lawson and Hanson 1974) on G' - G_inf and G'' at 80 frequencies over [0.01, 100] / tc,
 // with times two a decade over [max(2 dt, tc / 300), 300 tc] and one at 1e4 tc, tc Hertz's contact time at |G*|
 // (iterated). The ball is 8 cells across, graded to a quarter of a cell at its foot (the bounce settles there: 88.5 C
-// 0.212 against 0.210 at 14 uniform cells across), pieces of 1 microsecond, its bulk elastic (B = 3.11 GPa) and held at
-// the particles. Point 2 passes when the ball is at least as close to the measurements as their model at both RMS and
-// worst point on those 14 temperatures. Cases group the balls by contact time, one thread a ball, each under 5 minutes.
+// 0.212 against 0.210 at 14 uniform cells across), pieces of 1 microsecond of 2 passes (4 passes: 78.1 C 0.399 against
+// 0.397, 88.5 C 0.212 against 0.212), its bulk elastic (B = 3.11 GPa) and held at the particles. Point 2 passes when the ball is at least as close to the measurements as their model at both RMS and
+// worst point on those 14 temperatures: measured RMS 0.122 and worst 0.194 (72.9 C), all 20 RMS 0.104. Cases group the
+// balls by contact time, one thread a ball, each under 5 minutes (265 to 295 s with three cases at once).
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -169,7 +170,8 @@ function sphere(r, w, h) {
 }
 
 /** The balls of these temperatures dropped together, one thread each: their restitution, the rebound speed of the
- * centre of mass over the impact speed once each has left the floor (two of Hertz's times). */
+ * centre of mass over the impact speed when the ball leaves the floor, as Diani et al. read it (when the floor's
+ * reaction returns to zero): every particle clear of the floor for 10 steps running, within two of Hertz's times. */
 async function bounce(temps) {
   const physics = new Physics(null, { gravity: [0, 0, 0], fixedTimestep: DT * SUBSTEPS });
   physics.addBody(null, {
@@ -177,7 +179,7 @@ async function bounce(temps) {
     position: [0, -0.05, 0],
     colliders: { shape: 'box', halfExtents: [2, 0.05, 0.1], friction: 0 },
   });
-  const soft = await SoftBodies.attach(physics, { substeps: SUBSTEPS, iterations: 4, threads: temps.length });
+  const soft = await SoftBodies.attach(physics, { substeps: SUBSTEPS, iterations: 2, threads: temps.length });
   const nu = (3 * B - 2 * GINF) / (2 * (3 * B + GINF)),
     size = (2 * R) / 8,
     mesh = sphere(R, 192, 96);
@@ -210,7 +212,17 @@ async function bounce(temps) {
     for (let i = 0; i < body.numParticles(); i++) body.setParticleVelocity(i, [0, -V0, 0]);
     return body;
   });
-  for (let time = 0; time < end; time += DT * SUBSTEPS) physics.step();
+  const clear = bodies.map(() => 0);
+  for (let time = 0; time < end && clear.some((steps) => steps < 10); time += DT * SUBSTEPS) {
+    physics.step();
+    bodies.forEach((body, k) => {
+      const p = body.particlePositions();
+      let lowest = Infinity;
+      for (let i = 1; i < p.length; i += 3) lowest = Math.min(lowest, p[i]);
+      clear[k] = time > 0 && lowest > 2e-6 ? clear[k] + 1 : 0;
+    });
+  }
+  assert.ok(clear.every((steps) => steps >= 10), `every ball left the floor (${clear})`);
   const out = bodies.map((body) => {
     const v = body.particleVelocities(),
       m = body.masses;
