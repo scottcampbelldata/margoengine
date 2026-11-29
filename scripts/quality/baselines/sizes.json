@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22416028,
+  "total": 22416647,
   "history": [
     {
       "date": "2026-10-24",
@@ -16650,6 +16650,12 @@
       "commit": "scatter-leaf-face",
       "grew": 1,
       "reason": "@margoengine/scatter measures 33218 B gzip (ceiling 33015 -> 34215, measured + max(3%, 256 B)). 33174 B before this change on the same build, already over the ceiling since b578a21735 (alpha mips keep each area's coverage); the 44 B are the leaf light's face from screen derivatives (KB-SCATTER-LEAFFACE1), shader text inside the leaf stage, which a split would load for every leaf scatter anyway."
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "shadows-back-face",
+      "grew": 1,
+      "reason": "@margoengine/shadows/virtual measures 18485 B gzip (ceiling 18421 -> 19040, measured + max(3%, 256 B)); 18420 B before this change on the same build. The 65 B pick the receiver's lookup normal by whether the shader declares core's facing, so a lit back face no longer shadows itself (KB-SHADOWS-BACKFACE1). The root entry takes the same helper (22069 -> 22140 B, under its ceiling). A split would load it for every receiver anyway."
     }
   ],
   "items": {
@@ -17999,7 +18005,7 @@
     "@margoengine/shadows/style": 799,
     "@margoengine/shadows/transmission": 1026,
     "@margoengine/shadows/viewer": 2540,
-    "@margoengine/shadows/virtual": 18421,
+    "@margoengine/shadows/virtual": 19040,
     "@margoengine/shadows/vsm": 2046,
     "@margoengine/sky": 28081,
     "@margoengine/sky/aerial": 7124,

@@ -96,20 +96,16 @@ test("core's shader keeps a non-receiving mesh's direct light, patched only whil
     engine.render();
     const original = shadows.shader(wgsl),
       plain = shadows.shader(custom);
-    assert.ok(original.includes('let linear=shadowLit(direct,i.position,i.normal)*frame.radiance.xyz'));
+    // Core's shader shades back faces, so the lookup runs along the face the viewer sees (KB-SHADOWS-BACKFACE1).
+    const lit = 'shadowLit(direct,i.position,i.normal*select(-1.0,1.0,facing))';
+    assert.ok(original.includes(`let linear=${lit}*frame.radiance.xyz`));
+    assert.ok(plain.includes('let linear=shadowLit(direct,i.position,i.normal)*'), 'no facing: the vertex normal');
     mesh.receiveShadow = false;
     engine.render();
     const patched = shadows.shader(wgsl);
-    assert.ok(
-      patched.includes(
-        'let linear=select(direct,shadowLit(direct,i.position,i.normal),fract(i.material.z+0.125)<0.25)*frame.radiance.xyz',
-      ),
-    );
+    assert.ok(patched.includes(`let linear=select(direct,${lit},fract(i.material.z+0.125)<0.25)*frame.radiance.xyz`));
     assert.equal(
-      patched.replace(
-        'select(direct,shadowLit(direct,i.position,i.normal),fract(i.material.z+0.125)<0.25)',
-        'shadowLit(direct,i.position,i.normal)',
-      ),
+      patched.replace(`select(direct,${lit},fract(i.material.z+0.125)<0.25)`, lit),
       original,
       'nothing else changes',
     );

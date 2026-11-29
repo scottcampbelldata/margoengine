@@ -199,6 +199,25 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Open weak spots:** conifer needles take the broadleaf transmittance, so the film's firs turn a warmer, lighter green
   than a subalpine fir's. The frames above were drawn by the shading normal, before KB-SCATTER-LEAFFACE1.
 
+### Open 2026-11-29: with the sun behind the trees, leaf light flattens a shadowed forest's crowns (KB-SCATTER-LEAFBACKLIT1, scatter)
+
+- **Repro:** the oak forest of `packages/biomes/tests/objects-look.html` under a default `Shadows`, the sun's direction
+  set behind the trees. Median tree luma texture, leaf light off then on (RTX A6000, WebGPU; the check's floor for its
+  own view is 0.062): `[-3,5,-4]` 0.0697, 0.0600; `[0,5,-5]` 0.0697, 0.0604; `[0,3,-5]` 0.0623, 0.0553;
+  `[-3,3,-5]` 0.0592, 0.0531; `[0,1.5,-5]` 0.0532, 0.0507. The default `[3,5,4]`: 0.0670, 0.0629.
+- **Cause:** the lobe takes the shadow map's word for which leaf the sun reaches, and the default map cannot resolve a
+  crown: its distance here is 20 times the camera's 300 m to its target, and the lookup steps over a texel toward the
+  sun. With `distance: 400, resolution: 4096` at `[-3,5,-4]` the figure is 0.0645 on and 0.0668 off.
+- **Ruled out:** one clump self-shading factor, the shoot scattering coefficient of S. Smolander and P. Stenberg, "A
+  method to account for shoot scale clumping in coniferous canopy reflectance models", Remote Sensing of Environment 88,
+  2003, 363-373, https://doi.org/10.1016/j.rse.2003.06.003: at 0.75, 0.57 and 0.4 of the transmittance the figure at
+  `[-3,5,-4]` stays 0.0587 to 0.0593, since any light on the dark side of a crown flattens it.
+- **Tried, not landed:** the lobe times `exp(-t max(-n.l, 0))`, n the shading normal: the sun ray's chord through a
+  round crown. `t = 4` gives 0.0653, 0.0655, 0.0618 and 0.0632 at `[-3,5,-4]`, `[0,5,-5]`, `[0,3,-5]` and the default,
+  but it would also dim a single leaf whose normal is its face, and `t` is not measured.
+- **Next:** occlusion that depends on where the leaf sits in its crown, switched on only for crown-normalled cards, then
+  the `[-3,5,-4]` view added to the oak check.
+
 ### Fixed 2026-11-29: leaf light glowed on cards the sun and the viewer saw from the same side (KB-SCATTER-LEAFFACE1, scatter)
 
 - **Repro:** `node packages/biomes/tests/objects-check.mjs`: the oak forest drawn under an attached `Shadows` measured
@@ -230,15 +249,17 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   direct light too"; `packages/scatter/test/instances.test.js` "foliage translucency adds wrapped back-light only when a
   batch asks for it".
 
-### Open 2026-11-29: a double-sided surface lit on its back face looks up shadows on its dark side (KB-SHADOWS-BACKFACE1, shadows)
+### Fixed 2026-11-29: a double-sided surface lit on its back face looked up shadows on its dark side (KB-SHADOWS-BACKFACE1, shadows)
 
-- **Repro (from the code, not yet shown on a frame):** a double-sided core mesh whose vertex normal points away from
-  the sun, seen from the sunlit side, under `Shadows`: core shades it with the flipped normal, but the patched shader
-  calls `shadowLit(direct, i.position, i.normal)`, so the lookup's normal offset steps away from the sun, behind the
-  surface's own depth.
-- **Cause:** `Shadows.shader` and the virtual map's pass the vertex normal, not the one facing the viewer or the sun.
-  Scatter's leaf and translucent stages offset toward the sun themselves.
-- **Next:** pass the light-side normal from the shadows patches, with a pixel test on both backends.
+- **Seen:** a double-sided core mesh whose vertex normal points away from the viewer, lit by a low sun under `Shadows`:
+  24,346 of 74,240 pixels of a wavy sheet drew differently from the same sheet normalled toward the viewer (24,345 of
+  them darker), the surface shadowing itself.
+- **Cause:** core shades a back face with the flipped normal, but the shadows patches looked the shadow up along the
+  vertex normal, so the lookup's normal offset stepped behind the surface's own depth.
+- **Fix:** `Shadows` and `VirtualShadows` pass the normal facing the viewer where the patched fragment declares core's
+  `facing` (`shared/shadow-source.js` `receiverNormal`); scatter's `lightSide` takes either form.
+- **Regression test:** `packages/shadows/test/back-face-browser.mjs` (both frames match, 0 differing pixels, on WebGPU
+  and with `--compat`).
 
 ### Fixed 2026-11-29: biomes copied the physics Wasm kernel loader, and quality duplicates went red on main (KB-DUP-WASMCOMPILE1, biomes)
 

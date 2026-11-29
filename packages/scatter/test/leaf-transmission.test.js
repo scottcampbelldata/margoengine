@@ -16,7 +16,8 @@ const textures = (alphaCutoff) => ({
   ...(alphaCutoff ? { alphaCutoff } : {}),
 });
 // Core's shader as an attached Shadows leaves it.
-const shadowed = wgsl.replace('let linear=direct*', 'let linear=shadowLit(direct,i.position,i.normal)*');
+const lookup = 'shadowLit(direct,i.position,i.normal*select(-1.0,1.0,facing))';
+const shadowed = wgsl.replace('let linear=direct*', `let linear=${lookup}*`);
 
 /** The lit module's text for a scatter of `options`, under a shader a Shadows patched unless another is given. */
 function lit(options, Kind = Scatter, shader = shadowed) {
@@ -58,13 +59,18 @@ test('solid, one-sided and uncut surfaces pass none unless asked; false turns it
   ]) {
     const code = lit(options);
     assert.doesNotMatch(code, /scatterLeaf/);
-    assert.ok(code.includes('shadowLit(direct,i.position,i.normal)'), 'the lookup as before');
+    assert.ok(code.includes(lookup), 'the lookup as before');
   }
   assert.match(
     lit({ material: new PbrMaterial(), leafTransmission: true }),
     /scatterLeaf\(i\.position,v,l,i\.color,i\.material\.y\)/,
   );
   assert.match(lit({ ...leaves, leafTransmission: [0.5, 0.25, 0] }), /vec3f\(0\.500000,0\.250000,0\.000000\)/);
+});
+
+test('a receiver that looks up along the vertex normal turns to the light side too', () => {
+  const plain = wgsl.replace('let linear=direct*', 'let linear=shadowLit(direct,i.position,i.normal)*');
+  assert.ok(lit(leaves, Scatter, plain).includes(lightSide));
 });
 
 test('without shadows nothing says whether the sun reaches a leaf, and none passes', () => {

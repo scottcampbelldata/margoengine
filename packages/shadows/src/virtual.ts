@@ -14,7 +14,7 @@ import { preset } from '../../shared/preset.js';
 import { compatibilityLevel } from '../../shared/compat.js';
 import { instancedDepth } from '../../shared/instances.js';
 import { displacedDepth } from '../../shared/displacement.js';
-import { shadowPrimitivesInto, coreReceives, unshadowedCore } from '../../shared/shadow-source.js';
+import { shadowPrimitivesInto, coreReceives, unshadowedCore, receiverNormal } from '../../shared/shadow-source.js';
 import { viewMatrix } from '../../shared/view.js';
 import { geometrySurface, meshTriangles } from '../../shared/mesh-source.js';
 import { sectionState, sectionShader } from '../../shared/section.js';
@@ -491,11 +491,10 @@ export class VirtualShadows implements EnginePlugin {
     let cache = this.shaders.get(key);
     const cached = cache?.get(source);
     if (cached) return cached;
+    const lit = `shadowLit(direct,i.position,${receiverNormal(source)})`;
     let code = source.replace(
       'let linear=direct*',
-      receive
-        ? `let linear=select(direct,shadowLit(direct,i.position,i.normal),${coreReceives})*`
-        : 'let linear=shadowLit(direct,i.position,i.normal)*',
+      receive ? `let linear=select(direct,${lit},${coreReceives})*` : `let linear=${lit}*`,
     );
     if (code === source) code = source.replace('direct+ambient(s)', 'shadowLit(direct,i.position,s.n)+ambient(s)');
     if (code === source)

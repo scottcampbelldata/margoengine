@@ -1,0 +1,42 @@
+<!doctype html><html><head><meta charset="utf-8"/><title>Shadows: a back face lit by the sun</title><style>body{margin:0;background:#000}canvas{width:640px;height:480px;display:block}</style></head><body><canvas width="640" height="480"></canvas>
+<script type="module">
+// One wavy double-sided sheet under a low sun, seen from above, built twice from the same points: `front` with its
+// winding and normals toward the viewer, `back` with both turned away, so the viewer and the sun see its back face and
+// core flips its normal. The two light the same surface and must draw the same picture. back-face-browser.mjs compares.
+import {Engine,Geometry,PbrMaterial} from '/packages/core/dist/index.js';
+import {Shadows} from '/packages/shadows/dist/index.js';
+import {VirtualShadows} from '/packages/shadows/dist/virtual.js';
+const canvas=document.querySelector('canvas'),errors=[];
+const virtual=new URLSearchParams(location.search).has('virtual');
+const engine=await Engine.create(canvas,{backend:'webgpu',camera:{position:[0,9,7],target:[0,0,0],near:0.1,far:100}}),device=engine.gpu;
+engine.stop();
+engine.onError=(e)=>errors.push(String(e));
+device.addEventListener('uncapturederror',e=>errors.push(e.error.message));
+// About 14 degrees up: much of the sheet's far slopes meet the light at a grazing angle.
+engine.lighting.direction.set([1,0.25,0.2]);
+const N=96,SIZE=8,height=(x,z)=>0.18*Math.sin(2.1*x)*Math.cos(1.3*z);
+function sheet(side){
+ const positions=[],normals=[],indices=[];
+ for(let j=0;j<=N;j++)for(let i=0;i<=N;i++){
+  const x=(i/N-0.5)*SIZE,z=(j/N-0.5)*SIZE,dx=0.18*2.1*Math.cos(2.1*x)*Math.cos(1.3*z),dz=-0.18*1.3*Math.sin(2.1*x)*Math.sin(1.3*z),l=Math.hypot(dx,1,dz);
+  positions.push(x,height(x,z),z);normals.push(-side*dx/l,side/l,-side*dz/l);
+ }
+ for(let j=0;j<N;j++)for(let i=0;i<N;i++){
+  const a=j*(N+1)+i,b=a+1,c=a+N+1,d=c+1;
+  if(side>0)indices.push(a,c,b,b,c,d);else indices.push(a,b,c,b,d,c);
+ }
+ return new Geometry(positions,normals,indices);
+}
+let mesh,shadows;
+const render=async()=>{device.pushErrorScope('validation');for(let i=0;i<4;i++){engine.render();await device.queue.onSubmittedWorkDone();}if(virtual&&shadows){await shadows.ready;for(let i=0;i<4;i++){engine.render();await device.queue.onSubmittedWorkDone();}}const e=await device.popErrorScope();if(e)errors.push(e.message);};
+window.check={
+ async show(face,shadowed){
+  shadows?.dispose();shadows=undefined;mesh?.dispose();
+  mesh=engine.createMesh().setGeometry(sheet(face==='front'?1:-1)).setMaterial(new PbrMaterial({color:'#b0b0b0',roughness:0.9,doubleSided:true}));
+  if(shadowed){shadows=(virtual?VirtualShadows:Shadows).attach(engine,virtual?{}:{resolution:1024,jitter:false});shadows.add(mesh);}
+  await render();
+  return errors.splice(0);
+ },
+};
+window.ready=true;
+</script></body></html>

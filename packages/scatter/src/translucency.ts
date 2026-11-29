@@ -33,7 +33,8 @@ export const leafTransmittance: readonly [number, number, number] = [1.0909, 1.1
  */
 export const lightSide = (code: string): string =>
   code.replace(
-    'shadowLit(direct,i.position,i.normal)',
+    // As the shadows patch leaves it: along the vertex normal, or the face the viewer sees where core's shader has one.
+    /shadowLit\(direct,i\.position,i\.normal(\*select\(-1\.0,1\.0,facing\))?\)/,
     'shadowLit(direct,i.position,i.normal*select(-1.0,1.0,dot(i.normal,l)>=0.0))',
   );
 
