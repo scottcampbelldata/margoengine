@@ -71,6 +71,11 @@ export interface Blinker {
   squint: number;
   /** How closed the lids are now, 0 open to 1 closed. */
   readonly closure: number;
+  /**
+   * How many morph target weights close the lids: one per blink target on each primitive that has it. 0 means the model
+   * has none of the blink names and the blink is inert; check it after loading a character whose face should blink.
+   */
+  readonly lids: number;
   /** Starts a blink now, outside the schedule. */
   blink(): void;
 }
@@ -270,6 +275,7 @@ export function blinker(model: PBRModel, options: BlinkOptions = {}): Blinker {
     get closure() {
       return closure;
     },
+    lids: slots.filter((slot) => slot.group === 0).length,
     blink() {
       extra.push(time);
       if (extra.length > 8) extra.shift();

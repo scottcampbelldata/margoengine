@@ -42,6 +42,7 @@ export interface Blinker {
     cheeks: number;
     squint: number;
     readonly closure: number;
+    readonly lids: number;
     blink(): void;
 }
 

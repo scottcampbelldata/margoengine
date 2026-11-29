@@ -140,3 +140,18 @@ test('any clock time costs two schedule blocks: a far seek returns at once and s
     was = fresh.closure;
   }
 });
+
+// Scott's CC old man (a Blender re-export) has no face morph targets: its only 30, all named "Target 0".."Target 29"
+// (no extras.targetNames), sit on the overcoat. The blink did nothing and said nothing; `lids` now says so, and a file
+// that lost only the names is driven by the loader's "Target i" names.
+test('lids counts the lid targets found: 0 on a face without them, and nameless targets are reached as Target i', () => {
+  assert.equal(blinker(face()).lids, 3, 'eyeBlinkLeft, eyeBlinkRight and Eye_Blink_L');
+  const coat = { primitives: [{ targetNames: ['Target 0', 'Target 1'], weights: new Float32Array(2) }] };
+  assert.equal(blinker(coat).lids, 0, 'no blink name: inert, and it says so');
+  const named = blinker(coat, { targets: { blink: ['Target 1'] } });
+  assert.equal(named.lids, 1);
+  named.blink();
+  named.time = 0.1;
+  near(coat.primitives[0].weights[1], 1, 'Target 1 closes');
+  assert.equal(coat.primitives[0].weights[0], 0);
+});
