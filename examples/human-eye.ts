@@ -8,7 +8,7 @@
 import { Engine } from '@margoengine/core';
 import { PbrMaterial, createMesh } from '@margoengine/materials';
 import { eye } from '@margoengine/materials/eye';
-import { irisTexture, scleraTexture, type IrisPreset } from '@margoengine/materials/iris';
+import { irisTexture, irisTextureAsync, scleraTexture, type IrisPreset } from '@margoengine/materials/iris';
 import { skin } from '@margoengine/materials/skin';
 import { hair, melaninAbsorption } from '@margoengine/materials/hair';
 import { eyeRegion, eyeRegionSkinMaps, eyeballGeometry } from '@margoengine/humans/eye-region';
@@ -121,20 +121,20 @@ try {
     pitch = 0;
   // The ball turns inside the head as the region was posed: region.turn, yaw then the gaze, up positive.
   const follow = () => region.turn;
-  const makeEye = (preset: IrisPreset, picture = irisTexture({ preset, seed: 5 })) =>
-    eye({
-      ...picture,
-      scleraMap: sclera.map,
-      scleraNormalMap: sclera.normalMap,
-      scleraNormalScale: 0.24,
-      pupil: 0.3,
-      lid: { ...region.lid },
-      lowerLid: { ...region.lowerLid },
-      follow,
-      // The lids stay in the head while the ball turns, so their shading reads the head frame.
-      lidFollow: () => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
-    });
-  let iris = makeEye('blue', firstIris);
+  const iris = eye({
+    ...firstIris,
+    scleraMap: sclera.map,
+    scleraNormalMap: sclera.normalMap,
+    scleraNormalScale: 0.24,
+    pupil: 0.3,
+    lid: { ...region.lid },
+    lowerLid: { ...region.lowerLid },
+    follow,
+    // The lids stay in the head while the ball turns, so their shading reads the head frame.
+    lidFollow: () => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+  });
+  let picture = firstIris,
+    baking: AbortController | undefined;
   const ballMaterial = new PbrMaterial({
     color: [1, 1, 1, 1],
     roughness: 0.11,
@@ -166,11 +166,12 @@ try {
     clock = 0,
     hold = false;
   const rand = (a: number, b: number) => a + Math.random() * (b - a);
+  // The eye follows the pointer while it moves; Auto Gaze's own glances come back 2.5 s after it stops.
   canvas.addEventListener('pointermove', (e) => {
-    if (auto) return;
     const r = canvas.getBoundingClientRect();
     targetYaw = ((e.clientX - r.left) / r.width - 0.5) * 0.8;
     targetPitch = -((e.clientY - r.top) / r.height - 0.5) * 0.5;
+    nextFix = clock + 2.5;
   });
   const blink = () => {
     blinkStart = clock;
@@ -182,11 +183,22 @@ try {
   });
   document.querySelectorAll<HTMLButtonElement>('[data-iris]').forEach((b) =>
     b.addEventListener('click', () => {
-      iris = makeEye(b.dataset.iris as IrisPreset);
-      ballMaterial.features = [iris];
-      iris.lidHeight = region.lidHeight;
-      iris.lowerLidHeight = region.lowerLidHeight;
+      // The new iris bakes a slice at a time while the eye keeps moving, then swaps in on the same eye: no new shader.
       document.querySelectorAll('[data-iris]').forEach((o) => o.setAttribute('aria-pressed', String(o === b)));
+      baking?.abort();
+      const stop = new AbortController();
+      baking = stop;
+      irisTextureAsync({ preset: b.dataset.iris as IrisPreset, seed: 5, signal: stop.signal }).then(
+        (next) => {
+          const old = picture;
+          iris.irisMap = next.irisMap;
+          picture = next;
+          old.dispose();
+        },
+        (cause) => {
+          if (!stop.signal.aborted) page.error(cause);
+        },
+      );
     }),
   );
   document.querySelector('#btn-blink')!.addEventListener('click', blink);
@@ -277,7 +289,7 @@ try {
   engine.start();
   requestAnimationFrame(tick);
   document.querySelector<HTMLElement>('#hud')!.hidden = false;
-  page.ready('Move the pointer with Auto Gaze off · click or Space to blink · H hides this');
+  page.ready('Move the pointer to steer the eye · click or Space to blink · H hides this');
 } catch (cause) {
   page.error(cause);
 }

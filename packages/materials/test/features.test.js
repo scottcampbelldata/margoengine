@@ -819,6 +819,31 @@ test('lidFollow keeps the lid shading in the head frame while follow turns the b
   assert.throws(() => eye({ follow: () => turned, lidFollow: () => [1, 2] }).bindings(device), TypeError);
 });
 
+// Changing the iris colour built a whole new eye feature, so every pipeline of the material compiled again and the
+// page stopped for seconds: the picture now swaps live on the same feature, with the same shader.
+test('an eye made with an iris picture swaps it live without a new shader', () => {
+  const device = { createBuffer: () => ({ destroy() {} }), queue: { writeBuffer() {} } },
+    texture = (name) => ({ bind: () => [name + ' view', name + ' sampler'] }),
+    first = texture('blue'),
+    second = texture('brown'),
+    feature = eye({ irisMap: first }),
+    source =
+      'fn direct_light(s:Surface,v:vec3f,l:vec3f)->vec3f {x}\nstruct Out {\n a:f32\n}\nlet p=f.model*vec4f(i.p,1);\nif(!facing&&f.settings.z<0.5){discard;}',
+    before = feature.shader(source, 3),
+    view = () => feature.bindings(device).find((e) => e.binding === 133).resource;
+  assert.equal(view(), 'blue view');
+  feature.irisMap = second;
+  assert.equal(feature.irisMap, second);
+  assert.equal(view(), 'brown view');
+  assert.equal(feature.shader(source, 3), before);
+  assert.throws(() => {
+    feature.irisMap = undefined;
+  }, TypeError);
+  assert.throws(() => {
+    eye({}).irisMap = first;
+  }, TypeError);
+});
+
 test('an iris picture keeps its own colour: the grey blue tint is only for the drawn fibres', () => {
   // Scott's CC old man: his grey green hazel iris map times the default grey blue drew a saturated, even blue.
   const map = { bind: () => undefined };

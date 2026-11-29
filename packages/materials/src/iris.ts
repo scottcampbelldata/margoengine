@@ -17,7 +17,7 @@
 // Lengths in the map are shares of the iris's radius. The map is the picture `eye()` reads with `irisMapPupil` and
 // `irisMapRadius`; spread {@link irisTexture}'s result into `eye()`.
 import { mipTexture } from './mips.js';
-import { boxChain, toSrgb } from './bake.js';
+import { boxChainRows, toSrgb } from './bake.js';
 import type { Texture } from './built-material.js';
 import { Texture as TextureClass } from './texture.js';
 
@@ -160,14 +160,8 @@ export function irisStromaColor(melanin: number, lipochrome: number): [number, n
   }) as [number, number, number];
 }
 
-/**
- * Bakes an iris for `eye()`: `eye({...irisTexture({preset: 'hazel'}), lid})`. The picture carries the colour, so
- * `irisColor` is white; change the stroma with `melanin`, `lipochrome` and `centre`, the pattern with `seed`.
- * @example
- * const iris = irisTexture({ preset: 'green', seed: 7 });
- * const feature = eye({ ...iris, pupil: 0.32 });
- */
-export function irisTexture(options: IrisOptions = {}): IrisTexture {
+// The bake, a row at a time: irisTexture runs it through, irisTextureAsync in slices.
+function* irisBake(options: IrisOptions): Generator<void, IrisTexture, void> {
   const preset = options.preset ?? 'blue';
   if (!(preset in PRESETS)) throw new TypeError(`irisTexture preset must be one of ${Object.keys(PRESETS).join(', ')}`);
   const base = PRESETS[preset],
@@ -249,7 +243,7 @@ export function irisTexture(options: IrisOptions = {}): IrisTexture {
     ruff = [0.035, 0.018, 0.01],
     out = [0, 0, 0],
     pixels = new Float32Array(n * n * 3);
-  for (let row = 0; row < n; row++)
+  for (let row = 0; row < n; row++) {
     for (let col = 0; col < n; col++) {
       // The map's centre is the pupil's; radius 0.5 in UV is the iris's rim.
       const x = ((col + 0.5) / n - 0.5) * 2,
@@ -340,10 +334,16 @@ export function irisTexture(options: IrisOptions = {}): IrisTexture {
       const past = smooth(1.0, 1.06, r);
       for (let i = 0; i < 3; i++) pixels[k + i] = Math.max(0, out[i] * (1 - past) + rootColor[i] * 0.5 * past);
     }
-  const irisMap = mipTexture(
-    boxChain(n, 3, pixels, (v) => [toSrgb(Math.min(1, v[0])), toSrgb(Math.min(1, v[1])), toSrgb(Math.min(1, v[2])), 1]),
-    { colorSpace: 'srgb', minFilter: 'linear', magFilter: 'linear', anisotropy: 8 },
-  );
+    // A sliced bake (irisTextureAsync) hands the page back its thread between rows.
+    yield;
+  }
+  const levels = yield* boxChainRows(n, 3, pixels, (v) => [
+      toSrgb(Math.min(1, v[0])),
+      toSrgb(Math.min(1, v[1])),
+      toSrgb(Math.min(1, v[2])),
+      1,
+    ]),
+    irisMap = mipTexture(levels, { colorSpace: 'srgb', minFilter: 'linear', magFilter: 'linear', anisotropy: 8 });
   return {
     irisMap,
     irisMapPupil: pupil,
@@ -352,6 +352,51 @@ export function irisTexture(options: IrisOptions = {}): IrisTexture {
     pixels,
     dispose: () => irisMap.dispose(),
   };
+}
+
+/**
+ * Bakes an iris for `eye()`: `eye({...irisTexture({preset: 'hazel'}), lid})`. The picture carries the colour, so
+ * `irisColor` is white; change the stroma with `melanin`, `lipochrome` and `centre`, the pattern with `seed`.
+ * @example
+ * const iris = irisTexture({ preset: 'green', seed: 7 });
+ * const feature = eye({ ...iris, pupil: 0.32 });
+ */
+export function irisTexture(options: IrisOptions = {}): IrisTexture {
+  const bake = irisBake(options);
+  let step = bake.next();
+  while (!step.done) step = bake.next();
+  return step.value;
+}
+
+/** Options of {@link irisTextureAsync}: {@link IrisOptions} and how the bake shares the page's thread. */
+export interface IrisBakeOptions extends IrisOptions {
+  /** Milliseconds of baking before the page gets its thread back for a turn, above 0. Default 8 (half a 60 Hz frame). */
+  slice?: number;
+  /** Stops the bake: the promise rejects with `signal.reason`. */
+  signal?: AbortSignal;
+}
+
+/**
+ * {@link irisTexture} without stopping the page: the same picture, to the bit, baked a few rows at a time with a turn
+ * for the page between, so an animation keeps running while a new iris bakes (a 1024 map blocked the page for about
+ * a second in one go). Swap the result in with `feature.irisMap` on an eye made with a picture.
+ * @example
+ * const next = await irisTextureAsync({ preset: 'brown', seed: 5 });
+ * feature.irisMap = next.irisMap;
+ */
+export async function irisTextureAsync(options: IrisBakeOptions = {}): Promise<IrisTexture> {
+  const { slice = 8, signal, ...iris } = options;
+  if (typeof slice !== 'number' || !(slice > 0)) throw new RangeError('irisTextureAsync slice must be above 0 milliseconds');
+  signal?.throwIfAborted();
+  const bake = irisBake(iris);
+  let step = bake.next();
+  for (;;) {
+    const end = performance.now() + slice;
+    while (!step.done && performance.now() < end) step = bake.next();
+    if (step.done) return step.value;
+    await new Promise((turn) => setTimeout(turn, 0));
+    signal?.throwIfAborted();
+  }
 }
 
 /** Options of {@link scleraTexture}. */
@@ -460,7 +505,9 @@ export function scleraTexture(options: ScleraOptions = {}): ScleraTexture {
         (0.3 + 0.7 * Math.abs(Math.cos(around)) ** 2.1) *
           cubic(clamp01((polar - 0.6) / 0.56)) *
           0.48 *
-          (sx * nasal > 0 ? 1.22 : 0.88),
+          // Nasal 1.22 to temporal 0.88, blended round the ball: a switch where the halves met (straight above and below
+          // the cornea) drew a hard line across the white once the eye turned it into view.
+          (0.88 + 0.34 * cubic(0.5 + 0.5 * Math.cos(around) * nasal)),
       );
       r = mix(r, 0.74, corner);
       g = mix(g, 0.44, corner);
@@ -493,19 +540,30 @@ export function scleraTexture(options: ScleraOptions = {}): ScleraTexture {
       const f = n / steps;
       if (v < 0.178) break;
       const radius = width * (1 - 0.68 * f),
-        strength = (1 - 0.62 * f) * cubic(clamp01((v - 0.175) / 0.05)),
-        cx = Math.floor((((u % 1) + 1) % 1) * w),
-        cy = Math.min(h - 1, Math.max(0, Math.floor(v * h))),
-        reach = Math.ceil(radius) + 1;
-      for (let j = -reach; j <= reach; j++) {
-        const yy = cy + j;
-        if (yy < 0 || yy >= h) continue;
-        for (let i = -reach; i <= reach; i++) {
-          const d = Math.hypot(i, j);
-          if (d >= radius + 1) continue;
-          const t = cubic(clamp01(1 - d / (radius + 0.7))) * strength,
-            at = yy * w + ((cx + i + w) % w);
-          if (t > blood[at]) blood[at] = t;
+        reach = Math.ceil(radius) + 1,
+        // Discs a step apart left a thin vessel as a row of dots (a step is about 2.5 texels, a thin vessel's disc
+        // under one): the step is stamped at spacings of at most half the radius, a third of a texel at the least.
+        stamps = Math.max(1, Math.ceil(Math.hypot(du * w, dv * h) / Math.max(1 / 3, radius / 2)));
+      for (let m = 0; m < stamps; m++) {
+        const su = u + (du * m) / stamps,
+          sv = v + (dv * m) / stamps;
+        if (sv < 0.178) break;
+        const strength = (1 - 0.62 * f) * cubic(clamp01((sv - 0.175) / 0.05)),
+          fx = (((su % 1) + 1) % 1) * w,
+          fy = sv * h,
+          cx = Math.floor(fx),
+          cy = Math.min(h - 1, Math.max(0, Math.floor(fy)));
+        for (let j = -reach; j <= reach; j++) {
+          const yy = cy + j;
+          if (yy < 0 || yy >= h) continue;
+          for (let i = -reach; i <= reach; i++) {
+            // Distance from the stamp's own point to the texel's centre, so stamps between texels draw a smooth line.
+            const d = Math.hypot(cx + i + 0.5 - fx, yy + 0.5 - fy);
+            if (d >= radius + 1) continue;
+            const t = cubic(clamp01(1 - d / (radius + 0.7))) * strength,
+              at = yy * w + ((cx + i + w) % w);
+            if (t > blood[at]) blood[at] = t;
+          }
         }
       }
       const heading = Math.atan2(dv, du) + (hash3(n, depth * 31, key) - 0.5) * 0.22,

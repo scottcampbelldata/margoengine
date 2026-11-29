@@ -237,6 +237,12 @@ export interface EyeFeature extends MaterialFeature {
   lidHeight: number;
   /** Height of the lower lid's margin, in radii, from -1 to 1. Throws on an eye made with `lowerLid: false`. */
   lowerLidHeight: number;
+  /**
+   * The iris picture. On an eye made with an `irisMap` it can be swapped live for another drawn the same way (the same
+   * `irisMapPupil` and `irisMapRadius`, as every `irisTexture` is): only the texture changes, so no shader is rebuilt.
+   * Throws on an eye made without one, whose shader draws the fibres instead.
+   */
+  irisMap: Texture | undefined;
 }
 // In the shader: `cn` is the cornea's own sphere, its apex on the mesh's; its normal bends the rays and carries the
 // reflection. `below` is how far under the upper lid's margin a point is, in radii, `lq` that over the lid's depth (the
@@ -409,7 +415,7 @@ const orthonormal = (axis: number[], right: number[]): number[][] => {
  */
 export function eye(options: EyeOptions = {}): EyeFeature {
   const {
-      irisMap,
+      irisMap: firstIrisMap,
       irisMapPupil = 0.3,
       irisMapRadius = 0.5,
       irisRadius = 0.49,
@@ -430,6 +436,8 @@ export function eye(options: EyeOptions = {}): EyeFeature {
     lid = options.lid === false ? undefined : (options.lid ?? {}),
     lower = options.lowerLid === false ? undefined : (options.lowerLid ?? {}),
     lashes = options.lashes || undefined;
+  // Live: an eye made with a picture may swap it for another (feature.irisMap).
+  let irisMap = firstIrisMap;
   if (options.lashes !== undefined && options.lashes !== false && (lashes === null || typeof lashes !== 'object'))
     throw new TypeError('eye lashes must be {reach, lift} in eyeball radii, or false for none');
   if (lashes && !lid) throw new RangeError('eye lashes stand on the upper lid; make the eye with a lid');
@@ -575,6 +583,15 @@ export function eye(options: EyeOptions = {}): EyeFeature {
     },
     get lowerLidHeight() {
       return lowRow[0];
+    },
+    get irisMap() {
+      return irisMap;
+    },
+    set irisMap(v: Texture | undefined) {
+      if (!firstIrisMap)
+        throw new TypeError('eye irisMap can be swapped only on an eye made with one; pass irisMap to eye() to start');
+      if (typeof v?.bind !== 'function') throw new TypeError('eye irisMap must be a Texture; pass one');
+      irisMap = v;
     },
     set lowerLidHeight(v: number) {
       margin(lowRow, v, 'lowerLidHeight');

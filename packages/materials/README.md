@@ -1316,6 +1316,9 @@ Baked on the CPU, once, into textures for close-ups of a face.
   stroma's colour from its melanin and lipochrome (blue from little melanin, brown from much), Fuchs' crypts, the
   collarette, contraction furrows and pigment spots. Presets: `blue`, `grey`, `green`, `hazel`, `amber`, `brown`,
   `darkBrown`. `irisStromaColor(melanin, lipochrome)` gives the colour alone.
+- `irisTextureAsync({...irisOptions, slice, signal})`: the same picture to the bit, baked `slice` milliseconds at a
+  time (default 8) with a turn for the page between, so a scene keeps animating while a new iris bakes (a 1024 map
+  stops the page for about a second in one go); `signal` stops it. Swap the result in with `feature.irisMap`.
 - `scleraTexture({side, vessels, resolution})`: the white of the eye for an eyeball whose UVs run round the eye (u) and
   from the cornea's pole back (v), as `@margoengine/humans/eye-region`'s `eyeballGeometry` makes them: a warm, uneven
   white, a greyer ring at the limbus, pinker corners (the nasal one more) and conjunctival vessels that branch and fade
@@ -1328,12 +1331,14 @@ Baked on the CPU, once, into textures for close-ups of a face.
   `skinDetailHeights` gives the height field and colour alone.
 
 ```ts
-import {irisTexture, scleraTexture} from 'margoengine/materials/iris';
+import {irisTexture, irisTextureAsync, scleraTexture} from 'margoengine/materials/iris';
 import {skinDetailHeights} from 'margoengine/materials/skin-detail';
 const iris = irisTexture({preset: 'hazel', resolution: 256});
 const sclera = scleraTexture({side: 'left', resolution: 256});
 const tile = skinDetailHeights({size: 0.004, resolution: 128});
 console.log(iris.irisMapRadius, sclera.map.source.width, tile.resolution); // 0.5 256 128
+const next = await irisTextureAsync({preset: 'brown', resolution: 128, slice: 4}); // the page keeps running meanwhile
+console.log(next.irisMapPupil); // 0.3
 sclera.dispose();
 ```
 
@@ -1461,7 +1466,7 @@ modelled.
 
 | Option | Meaning |
 | --- | --- |
-| `irisMap` | Iris picture, its centre at the middle of the map (default none: fibres drawn in `irisColor`) |
+| `irisMap` | Iris picture, its centre at the middle of the map. Live on an eye made with one: `feature.irisMap = next.irisMap` swaps the picture with no shader rebuilt (default none: fibres drawn in `irisColor`) |
 | `irisMapPupil` | Pupil radius in `irisMap`, as a share of the iris's radius (default 0.3) |
 | `irisMapRadius` | Iris radius in `irisMap`, in UV units from the map's middle, above 0, at most 0.5 (default 0.5, the iris fills the map; Character Creator's eye maps: 0.123) |
 | `scleraMap` | The white of the eye as a picture, drawn in the eye's own frame (u round the axis from its right toward its up, v from the cornea's pole back, as `scleraTexture` bakes it), so it turns with `follow` (default none) |
@@ -1490,7 +1495,8 @@ modelled.
 | `center` | The centre of the eyeball, in the mesh's axes (default `[0, 0, 0]`) |
 | `follow` | A function returning a column-major 4x4 matrix, read on every draw, that moves `center` and `axis` within the mesh: for an eyeball skinned to a joint, that joint's skin matrix (mesh inverse world x joint world x inverse bind), so the iris turns with the head (default none; `@margoengine/humans` `addPerson` and `personEye` set it) |
 
-`feature.limbus`, `feature.veins`, `feature.pupil`, `feature.irisColor` and `feature.wetness` are live, and so are
+`feature.limbus`, `feature.veins`, `feature.pupil`, `feature.irisColor`, `feature.wetness` and, on an eye made with a
+picture, `feature.irisMap` are live, and so are
 `feature.lidHeight` and `feature.lowerLidHeight`, the margins' heights in radii: drive them with a blink or a squint and
 the lid's shading moves with the lid (an eye made with `lid: false` throws on `lidHeight`).
 

@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { skin } from '../dist/skin.js';
 import { eye } from '../dist/eye.js';
-import { irisTexture, irisStromaColor, scleraTexture } from '../dist/iris.js';
+import { irisTexture, irisTextureAsync, irisStromaColor, scleraTexture } from '../dist/iris.js';
 import { skinDetailHeights } from '../dist/skin-detail.js';
 
 globalThis.GPUBufferUsage ??= { UNIFORM: 64, COPY_DST: 8 };
@@ -128,6 +128,84 @@ test('scleraTexture runs vessels all round the ball, not only in the corners the
       }
     assert.ok(hit / n > 0.05, `sector ${s}: ${((100 * hit) / n).toFixed(1)}% carries vessels`);
   }
+});
+
+// The nasal half's pinker tint switched to the temporal half's in one texel straight above and below the cornea, a hard
+// line across the white once a turned eye showed it.
+test('scleraTexture blends its corner tint round the ball with no seam above or below the cornea', () => {
+  const w = 1024,
+    h = 512,
+    d = pixels(scleraTexture({ resolution: w, vessels: 0 }));
+  for (const u of [0.25, 0.75]) {
+    const c = Math.round(u * w);
+    let seam = 0,
+      typical = 0;
+    for (let y = Math.floor(h * 0.6); y < Math.floor(h * 0.75); y++) {
+      const at = (x) => d[(y * w + x) * 4 + 1];
+      seam = Math.max(seam, Math.abs(at(c) - at(c - 1)));
+      typical = Math.max(typical, Math.abs(at(c + 8) - at(c + 7)), Math.abs(at(c - 8) - at(c - 9)));
+    }
+    assert.ok(seam <= typical + 1, `u ${u}: green steps ${seam} across the meridian, ${typical} beside it`);
+  }
+});
+
+// A colour change baked a new 1024 iris in one go and stopped the page for about a second (far longer on a slow
+// machine): the sliced bake gives the same picture and hands the thread back between slices.
+test('irisTextureAsync bakes the same iris in slices, giving the page turns, and stops on its signal', async () => {
+  const options = { preset: 'hazel', seed: 3, resolution: 256 },
+    whole = irisTexture(options);
+  let turns = 0,
+    running = true;
+  const count = () => {
+    if (!running) return;
+    turns++;
+    setTimeout(count, 0);
+  };
+  setTimeout(count, 0);
+  const sliced = await irisTextureAsync({ ...options, slice: 0.5 });
+  running = false;
+  assert.deepEqual(sliced.pixels, whole.pixels);
+  assert.ok(turns > 3, `the page got ${turns} turns during the bake`);
+  const stop = new AbortController();
+  const pending = irisTextureAsync({ ...options, slice: 0.5, signal: stop.signal });
+  stop.abort(new Error('changed my mind'));
+  await assert.rejects(pending, /changed my mind/);
+  await assert.rejects(irisTextureAsync({ slice: 0 }), RangeError);
+  await assert.rejects(irisTextureAsync({ resolution: 100 }), RangeError);
+});
+
+// Each vessel was a row of discs one walk step apart, about 2.5 texels, wider than a thin vessel's disc, so the thin
+// ones were drawn as dotted lines: four trunks and their branches came out as 1927 separate pieces.
+test('scleraTexture draws its vessels as continuous lines, not rows of dots', () => {
+  const w = 1024,
+    h = 512,
+    bare = pixels(scleraTexture({ resolution: w, vessels: 0 })),
+    veined = pixels(scleraTexture({ resolution: w, vessels: 4 })),
+    mask = new Uint8Array(w * h),
+    seen = new Uint8Array(w * h);
+  for (let k = 0; k < w * h; k++) mask[k] = bare[k * 4 + 1] - veined[k * 4 + 1] > 4 ? 1 : 0;
+  let pieces = 0;
+  for (let k = 0; k < w * h; k++) {
+    if (!mask[k] || seen[k]) continue;
+    pieces++;
+    const stack = [k];
+    seen[k] = 1;
+    while (stack.length) {
+      const p = stack.pop(),
+        x = p % w,
+        y = Math.floor(p / w);
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dx = -1; dx <= 1; dx++) {
+          const yy = y + dy,
+            q = yy * w + ((x + dx + w) % w);
+          if (yy >= 0 && yy < h && mask[q] && !seen[q]) {
+            seen[q] = 1;
+            stack.push(q);
+          }
+        }
+    }
+  }
+  assert.ok(pieces <= 40, `four trunks drew ${pieces} separate pieces`);
 });
 
 test('irisTexture: darker presets carry more melanin, the map is square, and options are checked', () => {

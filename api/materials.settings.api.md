@@ -115,6 +115,7 @@ interface EyeFeature extends MaterialFeature {
     veins: number;
     lidHeight: number;
     lowerLidHeight: number;
+    irisMap: Texture | undefined;
 }
 
 interface EyeLashes {
