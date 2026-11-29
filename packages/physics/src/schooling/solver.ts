@@ -101,7 +101,11 @@ export interface SchoolParams {
   readonly orientationRadius?: number;
   /** Cohesion outside the orientation radius out to this sensing radius (default 6). */
   readonly attractionRadius?: number;
-  /** Maximum eligible social neighbours. Defaults to all members inside the sensing zone. */
+  /**
+   * Topological neighbours: the most social neighbours a member ranks, nearest first by distance and then row, inside
+   * the sensing radius (default 7, the six to seven neighbours a starling interacts with whatever their distance,
+   * Ballerini et al. 2008). Pass the member count for the metric zones of Couzin et al. (2002).
+   */
   readonly neighbours?: number;
   /** Cosine of the half-angle of the field of view for social neighbours (default -1, full view). */
   readonly visionDot?: number;
@@ -341,7 +345,7 @@ export class SchoolSolver implements Solver<SchoolParams>, Disposable {
       );
     if (!(Number.isFinite(vision) && vision >= -1 && vision <= 1))
       throw refuse('Set visionDot to a cosine from -1 to 1.');
-    const neighbours = count(params.neighbours ?? members.length, 'neighbours', 1);
+    const neighbours = count(params.neighbours ?? 7, 'neighbours', 1);
     const threat = nonnegative(params.predatorRadius ?? 2, 'predatorRadius');
     const prediction = nonnegative(params.predictionSeconds ?? 1, 'predictionSeconds');
     const cellSize = positive(params.cellSize ?? 4096, 'cellSize');

@@ -49,23 +49,30 @@ async function run(count, frames) {
 // metre a bin of 2 m holds 8, and no member can measure more than 27 * 8 = 216 on average.
 const PER_MEMBER = 27 * (2 * ATTRACTION) ** 3;
 
-test('LIFE-04 scale: 10,000 members measure a bounded neighbourhood and rank every true neighbour', async () => {
+test('LIFE-04 scale: 10,000 members measure a bounded neighbourhood and rank their 7 nearest true neighbours', async () => {
   const count = 10_000;
   const { members, first, last } = await run(count, 4);
   assert.equal(first.members, count);
   assert.ok(first.candidates <= count * PER_MEMBER, 'candidates ' + first.candidates);
   assert.ok(first.candidates < (count * (count - 1)) / 50, 'far below the all-pairs count');
-  // The exact answer by all pairs in f64: every ordered pair from the repulsion to the sensing radius is ranked.
-  let pairs = 0;
+  // The exact answer by all pairs in f64: a member ranks the members from the repulsion to the sensing radius, at most
+  // its 7 topological neighbours (the default).
+  const zone = new Uint32Array(count);
   for (let i = 0; i < count; i++) {
     const a = members[i].position;
     for (let j = i + 1; j < count; j++) {
       const b = members[j].position;
       const distance = Math.sqrt((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2);
-      if (distance >= REPULSION && distance <= ATTRACTION) pairs += 2;
+      if (distance >= REPULSION && distance <= ATTRACTION) {
+        zone[i]++;
+        zone[j]++;
+      }
     }
   }
-  assert.equal(first.ranked, pairs);
+  let ranked = 0;
+  for (const n of zone) ranked += Math.min(n, 7);
+  assert.ok(zone.some((n) => n > 7), 'some members have more than 7 in their zone');
+  assert.equal(first.ranked, ranked);
   assert.ok(last.candidates <= count * PER_MEMBER && last.ranked <= last.candidates);
 });
 

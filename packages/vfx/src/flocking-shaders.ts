@@ -241,6 +241,10 @@ export const FLOCK_STEP_WGSL =
 @group(0) @binding(4) var<storage, read> grid: array<u32>;
 @group(0) @binding(5) var<storage, read_write> boidsOut: array<Boid>;
 @group(0) @binding(6) var<storage, read_write> debugOut: array<vec4f, 8>;
+// The total order of kept neighbours: nearer first, then the lower index.
+fn closer(d2: f32, j: u32, otherD2: f32, otherJ: u32) -> bool {
+  return d2 < otherD2 || (d2 == otherD2 && j < otherJ);
+}
 @compute @workgroup_size(256)
 fn main(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x;
@@ -256,7 +260,6 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let sepR = sim.radii.y;
   let cosHalfVision = sim.radii.z;
   let maxN = sim.counts.w;
-  let cellCap = maxN * 2u;
   let g = sim.counts.y;
   let c = cellOf(myPos);
 
@@ -267,11 +270,16 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   var neighCount = 0u;
   var seen: array<u32, 27>;
   var nSeen = 0u;
-  var done = false;
+  // Topological neighbours (Ballerini et al. 2008): the maxN nearest seen inside the neighbour radius, ranked by
+  // distance and then index, so the choice does not depend on the buckets or the boid order. A boid sees a neighbour
+  // in its vision cone, or any neighbour closer than half the separation radius.
+  var rankD2: array<f32, 128>;
+  var rankId: array<u32, 128>;
+  var kept = 0u;
   // Cells z, then y, then x, from -1 to 1: the CPU twin's order.
-  for (var dz = -1; dz <= 1 && !done; dz = dz + 1) {
-    for (var dy = -1; dy <= 1 && !done; dy = dy + 1) {
-      for (var dx = -1; dx <= 1 && !done; dx = dx + 1) {
+  for (var dz = -1; dz <= 1; dz = dz + 1) {
+    for (var dy = -1; dy <= 1; dy = dy + 1) {
+      for (var dx = -1; dx <= 1; dx = dx + 1) {
         let b = hashCell(c + vec3i(dx, dy, dz));
         // Two of the 27 cells can share a bucket; its boids are counted once.
         var dup = false;
@@ -282,7 +290,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         seen[nSeen] = b;
         nSeen = nSeen + 1u;
         let start = grid[g + b];
-        let cnt = min(grid[b], cellCap);
+        let cnt = grid[b];
         for (var k = 0u; k < cnt; k = k + 1u) {
           let j = keys[3u * n + start + k];
           if (j == i) { continue; }
@@ -291,24 +299,36 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
           let d2 = dot(diff, diff);
           if (d2 <= 1e-8 || d2 > neighR2) { continue; }
           let d = sqrt(d2);
-          let dir = diff / d;
-          let dotFwd = dot(dir, fwd);
-          // Separation sees a neighbour in the cone, or any neighbour closer than half the separation radius.
-          if (d < sepR && (dotFwd >= cosHalfVision || d < sepR * 0.5)) {
-            sepSum = sepSum - dir * ((sepR - d) / (sepR * max(d, 0.05)));
-            sepCount = sepCount + 1u;
+          if (dot(diff / d, fwd) < cosHalfVision && d >= sepR * 0.5) { continue; }
+          if (kept == maxN && !closer(d2, j, rankD2[maxN - 1u], rankId[maxN - 1u])) { continue; }
+          var at = kept;
+          if (kept == maxN) { at = maxN - 1u; } else { kept = kept + 1u; }
+          while (at > 0u && closer(d2, j, rankD2[at - 1u], rankId[at - 1u])) {
+            rankD2[at] = rankD2[at - 1u];
+            rankId[at] = rankId[at - 1u];
+            at = at - 1u;
           }
-          if (dotFwd >= cosHalfVision) {
-            aliSum = aliSum + other.vel.xyz;
-            cohSum = cohSum + other.pos.xyz;
-            neighCount = neighCount + 1u;
-            if (neighCount >= maxN) {
-              done = true;
-              break;
-            }
-          }
+          rankD2[at] = d2;
+          rankId[at] = j;
         }
       }
+    }
+  }
+
+  // The rules over the kept neighbours, nearest first: the same sums whatever order the boids were found in.
+  for (var r = 0u; r < kept; r = r + 1u) {
+    let other = boidsIn[rankId[r]];
+    let diff = other.pos.xyz - myPos;
+    let d = sqrt(rankD2[r]);
+    let dir = diff / d;
+    if (d < sepR) {
+      sepSum = sepSum - dir * ((sepR - d) / (sepR * max(d, 0.05)));
+      sepCount = sepCount + 1u;
+    }
+    if (dot(dir, fwd) >= cosHalfVision) {
+      aliSum = aliSum + other.vel.xyz;
+      cohSum = cohSum + other.pos.xyz;
+      neighCount = neighCount + 1u;
     }
   }
 

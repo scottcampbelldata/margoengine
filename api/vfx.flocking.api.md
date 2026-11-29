@@ -19,7 +19,7 @@ export const DEFAULT_FLOCK_OPTIONS: Readonly<{
     neighborRadius: 2.6;
     separationRadius: 1.1;
     visionAngle: number;
-    maxNeighbors: 24;
+    maxNeighbors: 7;
     minSpeed: 4;
     maxSpeed: 10;
     maxForce: 14;

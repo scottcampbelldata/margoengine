@@ -143,8 +143,9 @@ export interface GPUFlockOptions {
   /** Full forward vision cone angle in radians `[0.05, 2*PI]`; neighbours behind it are not seen. Default `1.5 * PI`. */
   visionAngle?: number;
   /**
-   * Most neighbours a boid steers by, integer `1..128`, taken in grid order (cell by cell, lowest index first in a cell);
-   * it bounds the work a boid does in a dense crowd. Default `24`.
+   * Topological neighbours a boid steers by, integer `1..128`: the nearest it sees inside `neighborRadius`, ranked by
+   * distance and then index, so the choice does not depend on the grid or the boid order. Default `7`, the six to
+   * seven neighbours starlings interact with (Ballerini et al. 2008).
    */
   maxNeighbors?: number;
   /** Minimum cruising speed in world units per second, `> 0`. Default `4`. */
@@ -284,7 +285,7 @@ export const DEFAULT_FLOCK_OPTIONS = /* @__PURE__ */ Object.freeze({
   neighborRadius: 2.6,
   separationRadius: 1.1,
   visionAngle: Math.PI * 1.5,
-  maxNeighbors: 24,
+  maxNeighbors: 7,
   minSpeed: 4.0,
   maxSpeed: 10.0,
   maxForce: 14.0,
@@ -733,6 +734,9 @@ export function stepFlockCPU(state: FlockSimulationState, options: GPUFlockOptio
   return n;
 }
 
+let rankScratch: Float64Array | undefined;
+let rankIdScratch: Uint32Array | undefined;
+
 function substep(state: FlockSimulationState, p: ResolvedFlockParams, h: number): void {
   const { count, boids, debugData, scratch } = state;
   const { next, cellCounts, cellOffsets, cellCursor, boidCell, sortedIdx, seen, gridCells } = scratch;
@@ -743,7 +747,10 @@ function substep(state: FlockSimulationState, p: ResolvedFlockParams, h: number)
   const cellOf = (x: number) => Math.floor(Math.fround(Math.fround(x) * invCell));
   const neighR2 = p.neighborRadius * p.neighborRadius;
   const sepR = p.separationRadius;
-  const cellCap = p.maxNeighbors * 2;
+  const K = p.maxNeighbors;
+  // The kept neighbours' squared distances and indices, nearest first; 128 is the most `maxNeighbors` takes.
+  const rankD2 = (rankScratch ??= new Float64Array(128));
+  const rankId = (rankIdScratch ??= new Uint32Array(128));
   const F = FLOCK_BOID_FLOATS;
 
   // 1. Hash each boid into its bucket and count the buckets.
@@ -785,8 +792,12 @@ function substep(state: FlockSimulationState, p: ResolvedFlockParams, h: number)
     let aliX = 0, aliY = 0, aliZ = 0;
     let cohX = 0, cohY = 0, cohZ = 0, neighCount = 0;
     let nSeen = 0;
+    let kept = 0;
 
-    outer: for (let dz = -1; dz <= 1; dz++)
+    // Topological neighbours (Ballerini et al. 2008): the K nearest a boid sees inside the neighbour radius, ranked by
+    // distance and then index, a total order, so which boids steer it does not depend on the grid, the buckets or the
+    // boid order. A boid sees a neighbour in its vision cone, or any neighbour closer than half the separation radius.
+    for (let dz = -1; dz <= 1; dz++)
       for (let dy = -1; dy <= 1; dy++)
         for (let dx = -1; dx <= 1; dx++) {
           const b = hashCell(cx + dx, cy + dy, cz + dz, mask);
@@ -796,7 +807,7 @@ function substep(state: FlockSimulationState, p: ResolvedFlockParams, h: number)
           if (dup) continue;
           seen[nSeen++] = b;
           const start = cellOffsets[b];
-          const lim = Math.min(cellCounts[b], cellCap);
+          const lim = cellCounts[b];
           for (let k = 0; k < lim; k++) {
             const j = sortedIdx[start + k];
             if (j === i) continue;
@@ -805,27 +816,43 @@ function substep(state: FlockSimulationState, p: ResolvedFlockParams, h: number)
             const d2 = ddx * ddx + ddy * ddy + ddz * ddz;
             if (d2 <= 1e-8 || d2 > neighR2) continue;
             const d = Math.sqrt(d2);
-            const dirX = ddx / d, dirY = ddy / d, dirZ = ddz / d;
-            const dotFwd = dirX * fx + dirY * fy + dirZ * fz;
-            // Separation sees a neighbour in the cone, or any neighbour closer than half the separation radius.
-            if (d < sepR && (dotFwd >= p.cosHalfVision || d < sepR * 0.5)) {
-              const rep = (sepR - d) / (sepR * Math.max(d, 0.05));
-              sepX -= dirX * rep;
-              sepY -= dirY * rep;
-              sepZ -= dirZ * rep;
-              sepCount++;
+            const dotFwd = (ddx / d) * fx + (ddy / d) * fy + (ddz / d) * fz;
+            if (dotFwd < p.cosHalfVision && d >= sepR * 0.5) continue;
+            if (kept === K && !(d2 < rankD2[K - 1] || (d2 === rankD2[K - 1] && j < rankId[K - 1]))) continue;
+            let at = kept === K ? K - 1 : kept++;
+            while (at > 0 && (d2 < rankD2[at - 1] || (d2 === rankD2[at - 1] && j < rankId[at - 1]))) {
+              rankD2[at] = rankD2[at - 1];
+              rankId[at] = rankId[at - 1];
+              at--;
             }
-            if (dotFwd >= p.cosHalfVision) {
-              aliX += boids[jo + 4];
-              aliY += boids[jo + 5];
-              aliZ += boids[jo + 6];
-              cohX += boids[jo];
-              cohY += boids[jo + 1];
-              cohZ += boids[jo + 2];
-              if (++neighCount >= p.maxNeighbors) break outer;
-            }
+            rankD2[at] = d2;
+            rankId[at] = j;
           }
         }
+
+    // The rules over the kept neighbours, nearest first: the same sums whatever order the boids were found in.
+    for (let r = 0; r < kept; r++) {
+      const jo = rankId[r] * F;
+      const ddx = boids[jo] - px, ddy = boids[jo + 1] - py, ddz = boids[jo + 2] - pz;
+      const d = Math.sqrt(rankD2[r]);
+      const dirX = ddx / d, dirY = ddy / d, dirZ = ddz / d;
+      if (d < sepR) {
+        const rep = (sepR - d) / (sepR * Math.max(d, 0.05));
+        sepX -= dirX * rep;
+        sepY -= dirY * rep;
+        sepZ -= dirZ * rep;
+        sepCount++;
+      }
+      if (dirX * fx + dirY * fy + dirZ * fz >= p.cosHalfVision) {
+        aliX += boids[jo + 4];
+        aliY += boids[jo + 5];
+        aliZ += boids[jo + 6];
+        cohX += boids[jo];
+        cohY += boids[jo + 1];
+        cohZ += boids[jo + 2];
+        neighCount++;
+      }
+    }
 
     // Reynolds steering: desired velocity at max speed along each rule, minus the current velocity, times its weight.
     let sfX = 0, sfY = 0, sfZ = 0;

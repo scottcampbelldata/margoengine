@@ -211,6 +211,41 @@ test('separation drives close boids apart and the vision cone hides neighbours b
   assert.ok(ahead.boids[4] > 0.1, `a neighbour ahead turns it: vx ${ahead.boids[4]}`);
 });
 
+test('topological: a boid steers by its maxNeighbors nearest, whatever the grid or the boid order', () => {
+  // Three near neighbours to the right (+x), listed last, and ten farther ones to the left in the cell the grid visits
+  // first: with maxNeighbors 3 the cohesion target is the right three, so the boid turns right.
+  const opts = {
+    separation: 0,
+    alignment: 0,
+    cohesion: 4,
+    separationRadius: 0.2,
+    neighborRadius: 3,
+    visionAngle: Math.PI * 2,
+    maxNeighbors: 3,
+    minSpeed: 4,
+    maxSpeed: 6,
+    bounds: { shape: 'box', halfSize: [50, 50, 50] },
+  };
+  const left = Array.from({ length: 10 }, (_, k) => [-2.5, 0.05 * (k - 4.5), 0.03 * k, 0, 0, 5]);
+  const right = [0, 1, 2].map((k) => [1, 0.1 * (k - 1), 0.02 * k, 0, 0, 5]);
+  const near = stateOf(opts, [[0, 0, 0, 0, 0, 5], ...left, ...right]);
+  stepFlockCPU(near, opts, 1 / 60);
+  assert.ok(near.boids[4] > 0.05, `turns toward the three nearest: vx ${near.boids[4]}`);
+
+  // A dense flock (most boids see more than maxNeighbors) steps to the same state, bit for bit, with its boids listed
+  // in reverse: the kept neighbours and their sums are a function of positions alone.
+  const dense = { count: 900, bounds: { shape: 'box', halfSize: [4, 3, 4] }, seed: 7 };
+  const forward = createFlockState(dense);
+  const reversed = createFlockState(dense);
+  const n = dense.count;
+  for (let i = 0; i < n; i++) reversed.boids.set(forward.boids.subarray((n - 1 - i) * F, (n - i) * F), i * F);
+  stepFlockCPU(forward, dense, 1 / 60);
+  stepFlockCPU(reversed, dense, 1 / 60);
+  for (let i = 0; i < n; i++)
+    for (let k = 0; k < F; k++)
+      assert.equal(reversed.boids[(n - 1 - i) * F + k], forward.boids[i * F + k], `boid ${i} float ${k}`);
+});
+
 test('regression: two neighbouring cells that share a hash bucket count their boids once', () => {
   const opts = {
     neighborRadius: 2.6,

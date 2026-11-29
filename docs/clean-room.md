@@ -16139,8 +16139,9 @@ Gemini draft on Scott's order; every shader and step was rewritten or checked li
   Theoretical Biology 218, 2002): a blind volume behind the animal (`visionAngle`) and a bounded turning rate (here a
   cap on the acceleration across the heading, `maxTurnAccel`).
 - Michele Ballerini et al., [Interaction ruling animal collective behavior depends on topological rather than metric distance](https://doi.org/10.1073/pnas.0711437105)
-  (PNAS 105, 2008): real flocks steer by a bounded number of neighbours. `maxNeighbors` bounds the count, but takes the
-  neighbours in grid order, not the nearest (the physics `SchoolSolver` takes the nearest; `docs/limits.md`).
+  (PNAS 105, 2008): a starling interacts with a fixed number of nearest neighbours, six to seven, whatever their
+  distance. `maxNeighbors` (default 7) keeps the nearest a boid sees, ranked by distance and then index, so the choice
+  is a function of the positions alone, not of the grid or the boid order (2026-11-29).
 - Matthias Teschner, Bruno Heidelberger, Matthias Müller, Danat Pomeranets and Markus Gross,
   [Optimized Spatial Hashing for Collision Detection of Deformable Objects](https://matthias-research.github.io/pages/publications/tetraederCollision.pdf)
   (VMV 2003): the cell hash, three large primes XORed and masked to a power-of-two table.

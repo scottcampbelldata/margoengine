@@ -1780,8 +1780,10 @@ engine.start();
 
 A step hashes each boid into a bucket of a spatial-hash grid one neighbour radius wide, sorts the boids into their
 buckets (an atomic count, two prefix scans, then a rank by index so a bucket lists its boids in the same order on every
-run), and moves each boid by the boids of its 3 x 3 x 3 cells: eight compute passes. A boid steers by at most
-`maxNeighbors` neighbours (default 24) in that grid order, which bounds its work in a dense crowd. The same options and
+run), and moves each boid by the boids of its 3 x 3 x 3 cells: eight compute passes. A boid steers by its
+`maxNeighbors` topological neighbours (default 7, the six to seven a starling interacts with, Ballerini et al. 2008):
+the nearest it sees inside `neighborRadius`, ranked by distance and then index, so which boids steer it does not depend
+on the grid, the buckets or the boid order, and their sums run nearest first. The same options and
 seed give the same state on the same GPU and driver, step for step, also after `snapshot()` and `restore()`; the CPU
 twin `stepFlockCPU` runs the same steps in the same order (one 16,384-boid step on WebGPU matches it within 1e-6 m).
 On the WebGL2 compatibility layer the flock steps that CPU twin (`flock.stats.backend` is `'webgl2-compat'`) and the
@@ -1871,7 +1873,7 @@ Options (every one but `count` can change between frames, through `flock.options
 | `separation`, `alignment`, `cohesion` | 1.8, 1.1, 1 | Rule weights, 0 or more. |
 | `separationRadius`, `neighborRadius` | 1.1, 2.6 | Separation range and the alignment and cohesion range, world units. |
 | `visionAngle` | 1.5 pi (270 degrees) | Full vision cone, 0.05 to 2 pi; separation also sees any boid within half its radius. |
-| `maxNeighbors` | 24 | Neighbours a boid steers by, 1 to 128, in grid order. |
+| `maxNeighbors` | 7 | Topological neighbours a boid steers by, 1 to 128: the nearest it sees, by distance then index. |
 | `minSpeed`, `maxSpeed` | 4, 10 | Cruise speed limits (1.35 times max while fleeing). |
 | `maxForce`, `maxTurnAccel` | 14, 12 | Steering and turning acceleration caps (2.5 and 2 times while fleeing or dodging). |
 | `attractors` | `[]` | Up to 16 `{ position, strength = 2.5, radius = 0 (everywhere) }`; `setAttractors`. |
