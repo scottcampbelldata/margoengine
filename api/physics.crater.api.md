@@ -6,6 +6,14 @@
 import { MargoError } from "@margoengine/math";
 import { BedGrid } from "@margoengine/math/fields";
 
+export interface BlockLanding {
+    readonly at: readonly [number, number];
+    readonly height: number;
+    readonly time: number;
+    readonly speed: number;
+    readonly angle: number;
+}
+
 export const CRATER_GROUNDS: Readonly<Record<'drySand' | 'drySoil' | 'wetSoil' | 'softRock' | 'wetSoftRock' | 'hardRock' | 'ice', CraterGround>>;
 
 export const CRATER_LAYOUT = 1;
@@ -95,11 +103,62 @@ export interface CraterWork {
     shells: number;
 }
 
+export interface EjectaBlock {
+    readonly diameter: number;
+    readonly mass: number;
+    readonly speed: number;
+    readonly azimuth: number;
+    readonly from: number;
+}
+
+export interface EjectaBlockOptions {
+    readonly smallest?: number;
+    readonly largest?: number;
+    readonly massExponent?: number;
+    readonly density?: number;
+    readonly limit?: number;
+    readonly seed?: number;
+    readonly gravity?: number;
+}
+
+export const IMPACT_GROUNDS: Readonly<Record<'drySand' | 'drySoil' | 'wetSoil' | 'softRock' | 'hardRock', ImpactGround>>;
+
+export interface ImpactCrater {
+    readonly radius: number;
+    readonly depth: number;
+    readonly rim: number;
+    readonly volume: number;
+    readonly ejecta: number;
+    readonly formation: number;
+    readonly strength: number;
+    readonly regime: 'strength' | 'gravity';
+}
+
+export interface ImpactGround {
+    readonly density: number;
+    readonly k1: number;
+    readonly k2: number;
+    readonly mu: number;
+    readonly nu: number;
+    readonly strength: number;
+    readonly flawed: boolean;
+    readonly kr: number;
+    readonly kd: number;
+}
+
+export function blockLanding(block: EjectaBlock, centre: readonly [number, number], height: (x: number, z: number) => number, gravity?: number, horizon?: number): BlockLanding;
+
 export function checkGround(ground: CraterGround): void;
+
+export function checkImpactGround(ground: ImpactGround): void;
 
 export function craterError(message: string, code?: 'unsupported' | 'state'): MargoError;
 
 export function craterSize(energy: number, depth: number, ground: CraterGround, gravity?: number): CraterSize;
+
+export function ejectaBlocks(crater: CraterSize, ground: CraterGround, options?: EjectaBlockOptions): EjectaBlock[];
+
+export function impactCrater(mass: number, speed: number, angle: number, ground: ImpactGround, density?: number, gravity?: number): ImpactCrater;
 
 // Not exported from this entry, but used by the exports above:
 

@@ -502,6 +502,15 @@ const dig = await fauldDig(FAULD_BLASTS);
 console.log(Math.round(2 * dig.lip), dig.event.kind, Math.round(dig.launch)); // 288 crater 28
 ```
 
+Given the ground (`fauldDig(releases, gravity, { height })`, as the scene does), the crater throws its blocks too (EARTH-06's `ejectaBlocks`, 2 m and up). Each lands on that ground (`blockLanding`) and digs a secondary crater where it strikes the wet soil (`impactCrater`). They make `dig.secondaries`, one terrain `craters` event. The crater's blanket takes its `rays` from the mass that landed in each of 32 sectors, leaving its noise pits to the real secondaries:
+
+```ts
+import { fauldDig, FAULD_BLASTS } from 'margoengine/scenes/fauld-blast';
+
+const dig = await fauldDig(FAULD_BLASTS, 9.80665, { height: () => 0 });
+console.log(dig.blocks, dig.secondaries.craters.length, dig.event.rays.length); // 14144 14144 32
+```
+
 The blast rows of the shot list (`margo:scenes/fauld-blast`) come from the same `node tools/shot/fauld-shots.mjs`. Every
 blast camera stays over the 6.4 km world and 150 m or more under the overcast deck's base in world height; the
 generator records the OS Terrain 50 ground under each camera key in `packages/scenes/test/fauld-blast-ground.json`

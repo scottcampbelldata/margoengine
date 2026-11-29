@@ -46,6 +46,24 @@ export interface CraterEvent extends Timed {
     heaveTime?: number;
     domeSpread?: number;
     ejecta?: number;
+    rays?: readonly number[];
+    pits?: boolean;
+}
+
+export interface CraterField {
+    readonly craters: Float64Array;
+    readonly origin: readonly [number, number];
+    readonly cell: number;
+    readonly columns: number;
+    readonly rows: number;
+    readonly offsets: Uint32Array;
+    readonly members: Uint32Array;
+}
+
+export interface CratersEvent extends Timed {
+    kind: 'craters';
+    craters: readonly SmallCrater[];
+    ejecta?: number;
 }
 
 export const GROUND_DURATIONS: Readonly<Record<GroundEventKind, number>>;
@@ -124,7 +142,7 @@ export interface GroundCover {
     ashen: number;
 }
 
-export type GroundEvent = GullyEvent | BankEvent | ScourEvent | SlideEvent | MudEvent | AshEvent | LavaEvent | BurnEvent | CraterEvent;
+export type GroundEvent = CratersEvent | GullyEvent | BankEvent | ScourEvent | SlideEvent | MudEvent | AshEvent | LavaEvent | BurnEvent | CraterEvent;
 
 export type GroundEventKind = GroundEvent['kind'];
 
@@ -243,6 +261,8 @@ export interface ResolvedEvent {
     readonly line?: Line;
     readonly dir?: readonly [number, number];
     readonly profile?: LavaProfile;
+    readonly rays?: Float64Array;
+    readonly field?: CraterField;
 }
 
 export interface ScourEvent extends Timed {
@@ -262,6 +282,14 @@ export interface SlideEvent extends Timed {
     depth?: number;
     length?: number;
     bulking?: number;
+}
+
+export interface SmallCrater {
+    center: GroundPoint;
+    start: number;
+    radius: number;
+    depth: number;
+    duration?: number;
 }
 
 export const crustThickness: (seconds: number) => number;

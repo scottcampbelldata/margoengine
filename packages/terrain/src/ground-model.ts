@@ -259,9 +259,45 @@ export interface CraterEvent extends Timed {
   domeSpread?: number;
   /** Volume of the ejecta blanket over the bowl's, 0 to 1.5. Default 0.7. */
   ejecta?: number;
+  /**
+   * The blanket's share by direction: 3 to 360 weights 0 or more (not all 0) for equal sectors from +X toward +Z, the
+   * first centred on +X, such as the mass a crater's ejecta landed with in each (EARTH-06's `ejectaBlocks`). Scaled to a
+   * mean of 1 and read linearly between sector centres, in place of the noise rays. Default: noise rays.
+   */
+  rays?: readonly number[];
+  /**
+   * Whether to scatter noise secondary pits over the blanket (true), or leave them to crater events of their own (false,
+   * as when the secondaries come from the blocks' strikes). Default true.
+   */
+  pits?: boolean;
+}
+/** One crater of a {@link CratersEvent}. */
+export interface SmallCrater {
+  center: GroundPoint;
+  /** Film seconds it starts, 0 or more. */
+  start: number;
+  /** Bowl radius and depth below the old ground, metres above 0. */
+  radius: number;
+  depth: number;
+  /** Seconds it takes to open, above 0. Default 0.5. */
+  duration?: number;
+}
+/**
+ * A field of small craters each opening at its own time, such as the secondary craters a crater's blocks dig where they
+ * land (EARTH-06's `impactCrater` of each `blockLanding`): each a paraboloid bowl with its lip and an ejecta blanket thinning
+ * as (r / R)^-3 to 5 R, as the crater event's, without its dome. Thousands are cheap: each point reads only the craters
+ * near it.
+ */
+export interface CratersEvent extends Timed {
+  kind: 'craters';
+  /** 1 to 200,000 craters. */
+  craters: readonly SmallCrater[];
+  /** Volume of each blanket over its bowl's, 0 to 1.5. Default 0.8 (Holsapple's ejecta of a strike's crater). */
+  ejecta?: number;
 }
 /** Every event the ground can take. */
 export type GroundEvent =
+  | CratersEvent
   | GullyEvent
   | BankEvent
   | ScourEvent
@@ -285,6 +321,7 @@ export const GROUND_DURATIONS: Readonly<Record<GroundEventKind, number>> = {
   lava: 120,
   burn: 600,
   crater: 6,
+  craters: 0.5,
 };
 
 /** The surface a point shows: shares 0 to 1. */
@@ -332,6 +369,21 @@ export interface ResolvedEvent {
   readonly dir?: readonly [number, number];
   /** A lava event's per-point arrival, width, thickness and glow (each one value per path point). */
   readonly profile?: LavaProfile;
+  /** A crater's blanket share by sector, scaled to a mean of 1. */
+  readonly rays?: Float64Array;
+  /** A craters event's craters (x, z, start, radius, depth, duration, six numbers each) and the buckets that find them. */
+  readonly field?: CraterField;
+}
+/** A craters event's index: craters by bucket of a square grid, each bucket holding the craters whose blankets reach it. */
+export interface CraterField {
+  readonly craters: Float64Array;
+  readonly origin: readonly [number, number];
+  readonly cell: number;
+  readonly columns: number;
+  readonly rows: number;
+  /** Start of each bucket's list in `members` (rows x columns + 1 offsets). */
+  readonly offsets: Uint32Array;
+  readonly members: Uint32Array;
 }
 /** Per-point values of a lava event along its path. */
 export interface LavaProfile {
@@ -534,6 +586,15 @@ function craterPits(x: number, z: number, radius: number, seed: number): number 
   // A small bowl with a low lip (the same shape as the crater, h ~ -(1 - d^2) inside, a rim to 1.3 a).
   return d < 1 ? -0.35 * a * (1 - d * d) + 0.05 * a * smooth(0.8, 1, d) : d < 1.3 ? 0.05 * a * smooth(1.3, 1, d) : 0;
 }
+/** A blanket's share at the direction (cos, sin): linear between the centres of `rays`' equal sectors, the first on +X. */
+function sectorShare(rays: Float64Array, cos: number, sin: number): number {
+  const n = rays.length,
+    turn = Math.atan2(sin, cos) / (2 * Math.PI),
+    at = (((turn * n) % n) + n) % n,
+    i = Math.floor(at),
+    f = at - i;
+  return rays[i]! + (rays[(i + 1) % n]! - rays[i]!) * f;
+}
 /** Value noise 0 to 1 at (x, z) in lattice units, seeded. */
 export function groundNoise(x: number, z: number, seed: number): number {
   const fx = Math.floor(x),
@@ -649,12 +710,101 @@ export function resolveEvent(event: GroundEvent, order: number, top: number): Re
       o.heaveTime = number(e, 'heaveTime', o.heave > 0 ? Math.sqrt((2 * o.heave) / 9.80665) : 0.001, 0, 60, true);
       o.domeSpread = number(e, 'domeSpread', 1.3, 1, 3);
       o.ejecta = number(e, 'ejecta', 0.7, 0, 1.5);
+      if (e.pits !== undefined && typeof e.pits !== 'boolean') bad(kind, 'pits must be true or false.');
+      o.pits = e.pits === false ? 0 : 1;
+      let rays: Float64Array | undefined;
+      if (e.rays !== undefined) {
+        const r = e.rays as unknown;
+        if (!Array.isArray(r) || r.length < 3 || r.length > 360 || !r.every((w) => finite(w) && (w as number) >= 0))
+          bad(kind, 'rays must be 3 to 360 weights of 0 or more.');
+        const list = r as number[],
+          mean = list.reduce((a, w) => a + w, 0) / list.length;
+        if (!(mean > 0)) bad(kind, 'rays must not all be 0.');
+        rays = Float64Array.from(list, (w) => w / mean);
+      }
       // The blanket h_r ((r / R)^-3 - 1/125) / (1 - 1/125) from R to 5 R holds 2 pi R^2 h_r (0.8 - 0.096) / 0.992;
       // the bowl pi R^2 D / 2.
       o.rim = (o.ejecta * o.depth) / (4 * (0.704 / 0.992));
       const c = e.center as GroundPoint,
         pad = o.radius * 5.5;
-      return make([c[0] - pad, c[1] - pad, c[0] + pad, c[1] + pad], end + o.heaveTime);
+      return make([c[0] - pad, c[1] - pad, c[0] + pad, c[1] + pad], end + o.heaveTime, rays ? { rays } : {});
+    }
+    case 'craters': {
+      const list = e.craters as unknown;
+      if (!Array.isArray(list) || list.length < 1 || list.length > 200000)
+        bad(kind, 'craters must be 1 to 200,000 craters.');
+      o.ejecta = number(e, 'ejecta', 0.8, 0, 1.5);
+      const n = list.length,
+        craters = new Float64Array(n * 6);
+      let x0 = Infinity,
+        z0 = Infinity,
+        x1 = -Infinity,
+        z1 = -Infinity,
+        first = Infinity,
+        last = 0,
+        widest = 0;
+      for (let i = 0; i < n; i++) {
+        const c = list[i] as Record<string, unknown>;
+        if (typeof c !== 'object' || c === null || !point(c.center))
+          bad(kind, `craters[${i}].center must be an [x, z] point.`);
+        const at = c.center as GroundPoint,
+          begin = c.start,
+          radius = c.radius,
+          depth = c.depth,
+          take = c.duration ?? 0.5;
+        if (!finite(begin) || begin < 0 || !finite(radius) || radius <= 0 || !finite(depth) || depth <= 0)
+          bad(kind, `craters[${i}] needs a start of 0 or more and a radius and depth above 0.`);
+        if (!finite(take) || take <= 0) bad(kind, `craters[${i}].duration must be above 0.`);
+        craters.set([at[0], at[1], begin, radius, depth, take], i * 6);
+        const reach = 5 * radius;
+        x0 = Math.min(x0, at[0] - reach);
+        z0 = Math.min(z0, at[1] - reach);
+        x1 = Math.max(x1, at[0] + reach);
+        z1 = Math.max(z1, at[1] + reach);
+        first = Math.min(first, begin);
+        last = Math.max(last, begin + take);
+        widest = Math.max(widest, reach);
+      }
+      // Buckets of about four of the widest blankets, at most 1,024 a side.
+      const cell = Math.max(2 * widest, Math.max(x1 - x0, z1 - z0) / 1024),
+        columns = Math.max(1, Math.ceil((x1 - x0) / cell)),
+        rows = Math.max(1, Math.ceil((z1 - z0) / cell)),
+        counts = new Uint32Array(columns * rows + 1),
+        span = (i: number) => {
+          const x = craters[i * 6]!,
+            z = craters[i * 6 + 1]!,
+            r = 5 * craters[i * 6 + 3]!;
+          return [
+            Math.min(columns - 1, Math.floor((x - r - x0) / cell)),
+            Math.min(rows - 1, Math.floor((z - r - z0) / cell)),
+            Math.min(columns - 1, Math.floor((x + r - x0) / cell)),
+            Math.min(rows - 1, Math.floor((z + r - z0) / cell)),
+          ] as const;
+        };
+      for (let i = 0; i < n; i++) {
+        const [a0, b0, a1, b1] = span(i);
+        for (let b = b0; b <= b1; b++) for (let a = a0; a <= a1; a++) counts[b * columns + a + 1]!++;
+      }
+      for (let k = 1; k < counts.length; k++) counts[k]! += counts[k - 1]!;
+      const members = new Uint32Array(counts[counts.length - 1]!),
+        fill = counts.slice(0, -1);
+      for (let i = 0; i < n; i++) {
+        const [a0, b0, a1, b1] = span(i);
+        for (let b = b0; b <= b1; b++) for (let a = a0; a <= a1; a++) members[fill[b * columns + a]!++] = i;
+      }
+      // The lip of each from its blanket's volume, as the crater event's: ejecta x D / (4 x 0.704 / 0.992).
+      o.lip = o.ejecta / (4 * (0.704 / 0.992));
+      return {
+        kind,
+        start: first,
+        duration: Math.max(last - first, 1e-6),
+        settle: last,
+        bounds: [x0, z0, x1, z1],
+        order,
+        source: event,
+        o,
+        field: { craters, origin: [x0, z0], cell, columns, rows, offsets: counts, members },
+      } as ResolvedEvent;
     }
     case 'slide': {
       if (!point(e.from) || !point(e.to)) bad(kind, 'from and to must be [x, z] points.');
@@ -959,16 +1109,54 @@ export function sampleEvent(e: ResolvedEvent, x: number, z: number, t: number, b
       } else if (rho < 5) {
         // The blanket in rays and patches: thicker tongues and thinner gaps around the crater, as the 1944 aerial view
         // shows (a model choice), and the old cover showing through where it is thin.
-        const rays = 1 + Math.min(k, 1) * (1.2 * ring(6, 19) + 0.9 * wobble(x, z, o.radius * 0.6, o.seed + 23)),
+        const rays = e.rays
+            ? sectorShare(e.rays, cos, sin)
+            : 1 + Math.min(k, 1) * (1.2 * ring(6, 19) + 0.9 * wobble(x, z, o.radius * 0.6, o.seed + 23)),
           blanket = (o.rim * q * Math.max(rays, 0) * (rho ** -3 - 1 / 125)) / (1 - 1 / 125);
         dh += blanket;
         soil = k > 0 ? smooth(0.02, 0.4, blanket) : smooth(0, 0.05, blanket);
         // Secondary pits where big clods landed, scattered over the blanket out to 4 R.
-        if (k > 0 && rho < 4) dh += q * Math.min(k, 1) * craterPits(x, z, o.radius, o.seed);
+        if (k > 0 && rho < 4 && o.pits) dh += q * Math.min(k, 1) * craterPits(x, z, o.radius, o.seed);
       }
       // Blocks and rubble on the floor, the walls and the rim: thrown-back slabs of the cap rock (a model choice).
       if (k > 0 && rho < 1.6)
         dh += q * Math.min(k, 1) * craterBlocks(x, z, o.radius, o.seed) * (rho < 1 ? 1 : smooth(1.6, 1, rho));
+      out[0] += dh;
+      cover(out, 'soil', soil);
+      return;
+    }
+    case 'craters': {
+      const f = e.field!,
+        a = Math.floor((x - f.origin[0]) / f.cell),
+        b = Math.floor((z - f.origin[1]) / f.cell);
+      if (a < 0 || b < 0 || a >= f.columns || b >= f.rows) return;
+      const k = b * f.columns + a,
+        list = f.members,
+        c = f.craters;
+      let dh = 0,
+        soil = 0;
+      for (let m = f.offsets[k]!; m < f.offsets[k + 1]!; m++) {
+        const i = list[m]! * 6,
+          age = t - c[i + 2]!;
+        if (!(age > 0)) continue;
+        const R = c[i + 3]!,
+          r = Math.hypot(x - c[i]!, z - c[i + 1]!),
+          rho = r / R;
+        if (rho >= 5) continue;
+        // Each opens as the crater event's bowl does (its radius from half to whole), with its lip and blanket.
+        const q = runoutProgress(clamp01(age / c[i + 5]!)),
+          grown = rho / (0.5 + 0.5 * q),
+          D = c[i + 4]!,
+          rim = o.lip * D;
+        if (grown < 1) {
+          dh += -D * q * (1 - grown * grown) + rim * q * smooth(0.85, 1, grown);
+          soil = 1;
+        } else if (grown < 5) {
+          const blanket = (rim * q * (grown ** -3 - 1 / 125)) / (1 - 1 / 125);
+          dh += blanket;
+          soil = Math.max(soil, smooth(0.02, 0.4, blanket));
+        }
+      }
       out[0] += dh;
       cover(out, 'soil', soil);
       return;

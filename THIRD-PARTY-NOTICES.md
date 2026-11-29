@@ -1274,6 +1274,19 @@ markers cannot be counted as separate observations. No image, author code or fit
   carbon yield, as numbers in `packages/physics/src/plume/optics.ts` and `packages/physics/tests/plume-optics.test.js`. Data
   only; no code, no figure.
 
+## Impact scaling constants and the Fauld secondary craters (EARTH-06 strikes and blocks)
+
+- **Sources:** K. A. Holsapple, "IMPACTS!", arXiv 2203.07476 (2022), Tables 1 and 2 (arXiv licence); G. Fielder and J. E.
+  Guest, "Explosion craters on the Earth and Moon", Comm. Lunar Planet. Lab. 115 (1968), pp. 111-114 (University of
+  Arizona LPL archive, https://sic.lpl.arizona.edu/); P. Lee et al., Icarus 120 (1996), Moore, NASA SP-232 (1971) and
+  Gault, Shoemaker and Moore, NASA TN D-1767 (1963) (US government works), the last three as restated in S. Schroder et
+  al., arXiv 2009.00957 (2020).
+- **Licence:** as given for each; used as measured data under the project's rule for measured data sets.
+- **Taken:** each ground's K1, K2, mu, nu, cratering strength, density, Kr and Kd, and the rim, ejecta and formation
+  factors; the largest-block law's coefficient and exponent, the ejecta's mass-size exponent; Fauld's secondary count
+  and Roberts's 4 to 11.5 % range as Fielder and Guest state them, as numbers in `packages/physics/src/crater/impact.ts`,
+  `blocks.ts` and `packages/physics/tests/crater-secondaries.test.js`. Data only; no code, no figure.
+
 ## Mercia Mudstone properties for the Fauld store's rock
 
 - **Source:** A. Hobbs et al., *Engineering geology of British rocks and soils: Mudstones of the Mercia Mudstone Group*,

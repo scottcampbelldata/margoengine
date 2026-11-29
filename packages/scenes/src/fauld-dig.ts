@@ -4,8 +4,11 @@
 // (`craterSize` of @margoengine/physics/crater, EARTH-06). Its apparent radius and depth, the time it takes to form, the
 // share of the bowl thrown out (bulked) and the ejecta's launch speed at the rim set the terrain's crater event
 // (`GroundChange` of @margoengine/terrain/ground-change: the heave dome, then the bowl, lip and ejecta blanket) and the
-// thrown earth's and gypsum's launch (`Debris` of @margoengine/vfx/debris).
-import type { CraterEvent } from '@margoengine/terrain/ground-change';
+// thrown earth's and gypsum's launch (`Debris` of @margoengine/vfx/debris). Given the ground, the crater's blocks fly
+// too (EARTH-06's `ejectaBlocks`: Lee et al.'s largest, Gault, Shoemaker and Moore's sizes, the point-source launch),
+// land on it (`blockLanding`) and dig the secondary craters (`impactCrater` into wet soil, Holsapple's scaling) that
+// Fielder and Guest counted in their thousands round Fauld, and the blanket's rays follow the mass they landed with.
+import type { CraterEvent, CratersEvent } from '@margoengine/terrain/ground-change';
 
 /** The bomb store's depth below the ground, m, and the ground it lay in (waterlogged Mercia Mudstone: wet soft rock, whose walls slump). */
 export const FAULD_STORE = Object.freeze({ depth: 35, ground: 'wetSoftRock' as const });
@@ -22,7 +25,24 @@ export interface FauldDig {
   readonly volume: number;
   /** The lip's crest radius, m: where the crater is measured across its rim. */
   readonly lip: number;
+  /** The secondary craters the blocks dig, as one terrain event (with the ground given; else null). */
+  readonly secondaries: CratersEvent | null;
+  /** How many blocks were thrown (with the ground given; else 0). */
+  readonly blocks: number;
 }
+
+/** Options for {@link fauldDig}. */
+export interface FauldDigOptions {
+  /** The ground's height at (x, z), m: given, the blocks fly and land on it and dig the secondaries. */
+  readonly height?: (x: number, z: number) => number;
+  /** The smallest block thrown, m. Default 2 (its crater about a metre across, the terrain's texel). */
+  readonly smallest?: number;
+}
+
+/** Sectors the blanket's rays are counted in. */
+const RAY_SECTORS = 32;
+/** The smallest secondary kept as ground, its bowl radius in m (a smaller one falls between the terrain's texels). */
+const SMALLEST_PIT = 0.75;
 
 /**
  * The crater the releases dig: one charge of their summed TNT (kg) at their energy-weighted centre, starting with the
@@ -34,12 +54,15 @@ export interface FauldDig {
 export async function fauldDig(
   releases: readonly { readonly at: number; readonly at_: readonly [number, number]; readonly tnt: number }[],
   gravity = 9.80665,
+  options: FauldDigOptions = {},
 ): Promise<FauldDig> {
   if (!(releases.length > 0 && releases.every((r) => r.tnt > 0 && r.at >= 0)))
     throw new RangeError(
       'fauld dig: pass one or more releases, each with TNT above 0 kg and a film time of 0 or more.',
     );
-  const { craterSize, CRATER_GROUNDS } = await import('@margoengine/physics/crater');
+  const { craterSize, CRATER_GROUNDS, ejectaBlocks, blockLanding, impactCrater, IMPACT_GROUNDS } = await import(
+    '@margoengine/physics/crater'
+  );
   const ground = CRATER_GROUNDS[FAULD_STORE.ground],
     tnt = releases.reduce((s, r) => s + r.tnt, 0),
     centre: [number, number] = [
@@ -49,17 +72,50 @@ export async function fauldDig(
     size = craterSize(tnt * 4.184e6, FAULD_STORE.depth, ground, gravity),
     // What lands beyond the rim over the bowl's volume: the share thrown out, bulked as it falls.
     ejecta = (ground.ejected ?? 0.6) * (ground.bulking ?? 1);
+  const start = Math.min(...releases.map((r) => r.at));
+  // The blocks leave as the dome vents (the crater event's default dome, 0.4 of the depth, at sqrt(2 H / g)), land on the
+  // ground and dig their pits; the blanket's rays are the mass landed in each sector round the centre.
+  let secondaries: CratersEvent | null = null,
+    rays: number[] | undefined,
+    thrown = 0;
+  if (options.height) {
+    const height = options.height,
+      vent = start + Math.sqrt((2 * 0.4 * size.depth) / gravity),
+      blocks = ejectaBlocks(size, ground, { smallest: options.smallest ?? 2, seed: 1944, gravity }),
+      mass = new Array<number>(RAY_SECTORS).fill(0),
+      pits: CratersEvent['craters'][number][] = [];
+    thrown = blocks.length;
+    for (const block of blocks) {
+      const land = blockLanding(block, centre, height, gravity),
+        pit = impactCrater(block.mass, land.speed, land.angle, IMPACT_GROUNDS.wetSoil, ground.density, gravity),
+        turn = Math.atan2(land.at[1] - centre[1], land.at[0] - centre[0]) / (2 * Math.PI);
+      mass[((Math.round(turn * RAY_SECTORS) % RAY_SECTORS) + RAY_SECTORS) % RAY_SECTORS]! += block.mass;
+      if (pit.radius >= SMALLEST_PIT)
+        pits.push({
+          center: land.at,
+          start: vent + land.time,
+          radius: pit.radius,
+          depth: pit.depth,
+          duration: Math.max(pit.formation, 0.05),
+        });
+    }
+    rays = mass;
+    if (pits.length) secondaries = Object.freeze({ kind: 'craters', craters: pits, seed: 1944 }) as CratersEvent;
+  }
   return Object.freeze({
     event: Object.freeze({
       kind: 'crater',
       center: centre,
-      start: Math.min(...releases.map((r) => r.at)),
+      start,
       duration: size.formation,
       radius: size.radius,
       depth: size.depth,
       ejecta,
       seed: 1944,
+      ...(rays ? { rays, pits: false } : {}),
     }) as CraterEvent,
+    secondaries,
+    blocks: thrown,
     launch: (ground.launch ?? 0.78) * Math.sqrt(gravity * size.radius),
     radius: size.radius,
     depth: size.depth,

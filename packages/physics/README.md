@@ -10843,6 +10843,31 @@ const fauld = craterSize(5.34e6 * 0.45359237 * 4.184e6, 35, CRATER_GROUNDS.wetSo
 console.log(Math.round(2 * fauld.lip), Math.round(fauld.depth)); // 260 44 (the survey: a rim 220 by 270 m, about 30 m deep)
 ```
 
+A strike digs a crater too. `impactCrater(mass, speed, angle, ground, density, gravity)` is the bowl a body of `mass` kg and `density` kg/m^3 (default 2,300) digs striking at `speed` m/s, `angle` radians off the vertical:
+
+- It uses Holsapple's point-source impact scaling (IMPACTS, 2022, eq 3), and only the normal part of the speed counts.
+- The ground's constants are his Table 1 (`IMPACT_GROUNDS`: `drySand`, `drySoil`, `wetSoil`, `softRock`, `hardRock`). Rock's strength falls with the crater's size as (10 cm / D)^(1/4).
+- The bowl's radius and depth are his Table 2's Kr and Kd times V^(1/3). It returns those, the rim at 1.3 R, the ejecta (80 percent of the bowl) and the time to form.
+
+`ejectaBlocks(crater, ground, { smallest })` throws a crater's blocks:
+
+- The largest is Lee et al.'s 0.25 D^0.7 (1996), inside Moore's range for lunar and explosion craters.
+- The sizes below it follow Gault, Shoemaker and Moore's (1963) mass law, the ground's ejected share of the crater's mass.
+- Each leaves at 45 degrees by the point-source speed law FIRE-05 uses, held to spallation's v_rim B / l.
+
+`blockLanding(block, centre, height)` brings one down on the ground. Fauld's blocks dig a few thousand secondaries over 5 m across, as Fielder and Guest counted; the largest is 3.9 % of the primary, just under the 4 to 11.5 % of non-explosive secondaries (docs/limits.md).
+
+```ts
+import { blockLanding, CRATER_GROUNDS, craterSize, ejectaBlocks, IMPACT_GROUNDS, impactCrater } from '@margoengine/physics/crater';
+
+const fauld = craterSize(5.34e6 * 0.45359237 * 4.184e6, 35, CRATER_GROUNDS.wetSoftRock, 9.81);
+const blocks = ejectaBlocks(fauld, CRATER_GROUNDS.wetSoftRock, { smallest: 3 });
+const big = blocks.reduce((a, b) => (b.diameter > a.diameter ? b : a));
+const land = blockLanding(big, [0, 0], () => 0);
+const pit = impactCrater(big.mass, land.speed, land.angle, IMPACT_GROUNDS.wetSoil, 2100);
+console.log(blocks.length, big.diameter.toFixed(1), (2 * pit.radius).toFixed(1)); // 3500 '11.3' '9.2'
+```
+
 ## Gravity currents (`@margoengine/physics/gravity-current`)
 
 Dusty gravity currents on the terrain bed (EARTH-03): a base surge, a pyroclastic density current, a powder cloud's dense core, a turbidity current in water. `GravityCurrentSolver` is a depth-averaged current of up to eight grain classes in a hot gas, after de' Michieli Vitturi, Esposti Ongaro and Engwell's IMEX_SfloW2D v2 (2023):

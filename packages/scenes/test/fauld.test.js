@@ -183,6 +183,29 @@ test("fauld-blast's crater is sized by the crater physics: the releases as one c
   await assert.rejects(blast.fauldDig([{ at: 0, at_: [0, 0], tnt: 0 }]), RangeError);
 });
 
+test("given the ground, fauld-blast's crater throws its blocks: secondaries where they land, rays from their mass", async () => {
+  const plain = await blast.fauldDig(blast.FAULD_BLASTS);
+  assert.equal(plain.secondaries, null);
+  assert.equal(plain.event.rays, undefined, 'without the ground the crater keeps its noise rays and pits');
+  const dig = await blast.fauldDig(blast.FAULD_BLASTS, 9.80665, { height: () => 0 }),
+    pits = dig.secondaries.craters,
+    vent = Math.sqrt((2 * 0.4 * dig.depth) / 9.80665);
+  assert.equal(dig.secondaries.kind, 'craters');
+  assert.ok(dig.blocks > 1000 && pits.length > 1000 && pits.length <= dig.blocks, `${pits.length} of ${dig.blocks}`);
+  // Every pit after the dome vents, beyond the bowl's centre, at least the smallest kept (0.75 m) and no deeper than wide.
+  for (const p of pits) {
+    assert.ok(p.start > vent && p.radius >= 0.75 && p.depth < p.radius);
+    assert.ok(Math.hypot(p.center[0] - dig.event.center[0], p.center[1] - dig.event.center[1]) > 0.5 * dig.radius);
+  }
+  // The rays: 32 sectors of landed mass, none empty; the crater leaves its noise pits to the real ones.
+  assert.equal(dig.event.rays.length, 32);
+  assert.ok(dig.event.rays.every((m) => m > 0));
+  assert.equal(dig.event.pits, false);
+  // The same ground for the same releases (seeded).
+  const again = await blast.fauldDig(blast.FAULD_BLASTS, 9.80665, { height: () => 0 });
+  assert.deepEqual(again.secondaries.craters, pits);
+});
+
 test('fauld-blast shares the world, holds the two releases 1.6 s apart and checks its film time before building', async () => {
   assert.equal(blast.FAULD_PLACES, countryside.FAULD_PLACES);
   assert.ok(Object.isFrozen(blast.FAULD_BLASTS));

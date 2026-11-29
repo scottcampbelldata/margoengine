@@ -5286,3 +5286,15 @@ high tier in the kernel when it has one (tests/coupling/ballistics-impacts.test.
 fidelity refused with the TypeScript error). Still open in point 1: a high tier for the Metz media and concrete, and a
 fast tier for the glance law (Birkhoff's critical angle 1 / sqrt(10 sigma) rad, 18.1 degrees / sqrt(sigma), falls out
 of the glance law's own element pressure in the small-angle limit: the closed form to build and bound against it).
+
+### EARTH-06 note: strikes and secondaries, added by Physics D (2026-11-29), owner Lane C
+
+Added beside the CraterSolver, nothing of it changed (the same replay hash):
+
+- `impactCrater(mass, speed, angle, ground)`: Holsapple's impact scaling, Table 1's grounds as `IMPACT_GROUNDS`. It answers the queue's strikes request when the CraterSolver reads `'<id>:strikes'`: a strike row's mass, striking speed and direction give its crater.
+- `ejectaBlocks` and `blockLanding`: a crater's blocks, with Lee et al.'s largest and Gault, Shoemaker and Moore's sizes, launched by the point-source law and landed on the ground.
+
+Validated, held out, on Fauld's secondaries (Fielder and Guest 1968): 1,560 over 5 m across against "a few thousand". The largest is 3.9 % against Roberts's 4 to 11.5 %, a measured miss recorded in docs/limits.md, Craters.
+
+Not done: the CraterSolver's strikes input, which Lane C can wire to `impactCrater`. Tests: `packages/physics/tests/crater-secondaries.test.js`.
+

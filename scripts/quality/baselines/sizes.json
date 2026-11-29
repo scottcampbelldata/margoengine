@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22519695,
+  "total": 22524320,
   "history": [
     {
       "date": "2026-10-24",
@@ -16992,6 +16992,24 @@
       "commit": "pending",
       "reason": "BREAK-05 point 1: a kernel strike's fidelity",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "HEAD",
+      "reason": "physics/crater 5,222 to 6,797 B gzip: impactCrater, ejectaBlocks and blockLanding. A split would load a second entry beside craterSize for the same ground constants. Core and stage unchanged.",
+      "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "HEAD",
+      "reason": "terrain/ground-change 15,901 to 16,917 B gzip: crater rays and pits options and the craters event. A split would put one event kind in an entry every ground change loads anyway. Core and stage unchanged.",
+      "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "HEAD",
+      "reason": "scenes/fauld-blast 14,773 to 15,086 B gzip (main was 14,773 against a 12,574 budget not raised for earlier FIRE-05 landings): fauldDig throws the blocks and binds their secondaries and rays. Core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17872,7 +17890,7 @@
     "@margoengine/physics/celestial": 13511,
     "@margoengine/physics/clouds": 11687,
     "@margoengine/physics/cosserat-rod": 11979,
-    "@margoengine/physics/crater": 5222,
+    "@margoengine/physics/crater": 6797,
     "@margoengine/physics/crush": 25099,
     "@margoengine/physics/debug-view": 1965,
     "@margoengine/physics/decomposition": 11487,
@@ -18217,7 +18235,7 @@
     "@margoengine/scene/tags": 2932,
     "@margoengine/scenes": 4642,
     "@margoengine/scenes/dune-coast": 7618,
-    "@margoengine/scenes/fauld-blast": 12574,
+    "@margoengine/scenes/fauld-blast": 15086,
     "@margoengine/scenes/fauld-countryside": 8841,
     "@margoengine/scenes/fauld-crater": 8804,
     "@margoengine/scenes/fauld-tunnels": 13903,
@@ -18473,7 +18491,7 @@
     "@margoengine/terrain/displace": 4701,
     "@margoengine/terrain/dunes": 2250,
     "@margoengine/terrain/far": 3798,
-    "@margoengine/terrain/ground-change": 16379,
+    "@margoengine/terrain/ground-change": 16917,
     "@margoengine/terrain/ground-change-settings": 2159,
     "@margoengine/terrain/ground-contact": 3564,
     "@margoengine/terrain/ground-contact-settings": 1438,

@@ -20,7 +20,7 @@ import { PhysicsWorld } from "@margoengine/physics/world";
 import { Shadows } from "@margoengine/shadows";
 import { PresetScene } from "@margoengine/sky/scenes";
 import { VolumetricClouds } from "@margoengine/sky/volumetric-clouds";
-import { CraterEvent, GroundChange } from "@margoengine/terrain/ground-change";
+import { CraterEvent, CratersEvent, GroundChange } from "@margoengine/terrain/ground-change";
 import { Clouds } from "@margoengine/vfx/clouds";
 import { WeatherMachine } from "@margoengine/weather";
 import { BlastCloud } from "@margoengine/weather/eruption";
@@ -211,6 +211,8 @@ export interface FauldDig {
     readonly depth: number;
     readonly volume: number;
     readonly lip: number;
+    readonly secondaries: CratersEvent | null;
+    readonly blocks: number;
 }
 
 export type FauldEra = 'before' | '1944' | 'today';
@@ -344,7 +346,7 @@ export function fauldDig(releases: readonly {
     readonly at: number;
     readonly at_: readonly [number, number];
     readonly tnt: number;
-}[], gravity?: number): Promise<FauldDig>;
+}[], gravity?: number, options?: FauldDigOptions): Promise<FauldDig>;
 
 export function fauldExplosion({ height, blasts, pieces, wind }: {
     readonly height: (x: number, z: number) => number;
@@ -369,6 +371,11 @@ export function fauldSurge({ height, blasts }: {
 }): Promise<FauldSurgeFlow>;
 
 // Not exported from this entry, but used by the exports above:
+
+interface FauldDigOptions {
+    readonly height?: (x: number, z: number) => number;
+    readonly smallest?: number;
+}
 
 interface FauldMudBlast {
     readonly at: number;

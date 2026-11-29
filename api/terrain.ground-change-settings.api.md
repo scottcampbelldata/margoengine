@@ -71,6 +71,14 @@ interface CraterEvent extends Timed {
     heaveTime?: number;
     domeSpread?: number;
     ejecta?: number;
+    rays?: readonly number[];
+    pits?: boolean;
+}
+
+interface CratersEvent extends Timed {
+    kind: 'craters';
+    craters: readonly SmallCrater[];
+    ejecta?: number;
 }
 
 class GroundChange implements EnginePlugin, TerrainLighting {
@@ -145,7 +153,7 @@ interface GroundCover {
     ashen: number;
 }
 
-type GroundEvent = GullyEvent | BankEvent | ScourEvent | SlideEvent | MudEvent | AshEvent | LavaEvent | BurnEvent | CraterEvent;
+type GroundEvent = CratersEvent | GullyEvent | BankEvent | ScourEvent | SlideEvent | MudEvent | AshEvent | LavaEvent | BurnEvent | CraterEvent;
 
 interface GroundGrid {
     size: readonly [number, number];
@@ -280,6 +288,14 @@ interface SlideEvent extends Timed {
     depth?: number;
     length?: number;
     bulking?: number;
+}
+
+interface SmallCrater {
+    center: GroundPoint;
+    start: number;
+    radius: number;
+    depth: number;
+    duration?: number;
 }
 
 class Terrain implements EnginePlugin {

@@ -1466,6 +1466,14 @@ engine.start();
     the rim and an ejecta blanket thinning as (r / R)^-3 (McGetchin et al. 1973) out to 5 R, holding `ejecta` of the
     bowl's volume. Pair it with `BlastCloud` of `margoengine/weather/eruption` for the cloud:
     `{kind: 'crater', center: [0, 0], radius: 120, depth: 30, heave: 20, start: 2}`.
+    `rays` (3 to 360 weights, one per equal sector from +X toward +Z, such as the mass a crater's blocks landed with
+    in each) shapes the blanket by direction in place of noise rays, keeping its volume; `pits: false` leaves out the
+    noise secondary pits when the real ones are a `craters` event of their own.
+  - `craters` (`craters`: 1 to 200,000 `{center, start, radius, depth, duration}`, `ejecta` 0.8): a field of small
+    craters, each opening at its own time as a `crater` without its dome (a paraboloid bowl, its lip and a blanket to
+    5 R), such as the secondaries a crater's blocks dig where they land (`impactCrater` of each `blockLanding` in
+    `@margoengine/physics/crater`). Each point reads only the craters near it, so thousands cost little:
+    `{kind: 'craters', craters: [{center: [40, 10], start: 6, radius: 2, depth: 1}]}`.
   - `slide` (`from` crown, `to` toe, `width` 20, `depth` 3, `length` 40% of the way, `bulking` 1.15): the scar fails in
     the first third and the lobe runs out as a block under friction, holding the scar's volume times `bulking`.
   - `mud` (`shore`, `land` side, `reach` 400, `thickness` 0.25, `decay` reach / 3, `drying` 1,800 s): the front slows

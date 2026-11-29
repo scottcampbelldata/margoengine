@@ -219,12 +219,13 @@ export async function attach(engine: EngineKernel, settings: FauldBlastSettings 
     disposers.push(() => blast.clear());
     // The crater the releases dig, opening on the film clock in the terrain's own heightmap.
     let film = -1;
+    // The crater, its blocks' secondaries over the real ground and its blanket's rays from their landed mass.
     const [dig, { GroundChange }] = await Promise.all([
-        fauldDig(FAULD_BLASTS),
+        fauldDig(FAULD_BLASTS, 9.80665, { height: ground }),
         import('@margoengine/terrain/ground-change'),
       ]),
       crater = GroundChange.attach(engine, world.view.terrain, {
-        events: [dig.event],
+        events: dig.secondaries ? [dig.event, dig.secondaries] : [dig.event],
         clock: () => Math.max(film, 0),
         shadows: world.shadows,
       });
