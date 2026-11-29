@@ -4189,7 +4189,8 @@ This checkpoint covers archived progression. Physical spread, fuel and atmospher
 
 ### BREAK-01 Breakable objects (`physics/breakable`), scored against the eight points (2026-11-28, Claude laptop)
 
-The P9 checklist of docs/physics-parity-bar.md is met (b63a217ba). Against the eight points the row is not done:
+The P9 checklist of docs/physics-parity-bar.md is met (b63a217ba). Against the eight points the row is done, 8 of 8
+(2026-11-29; the worker and the cull of point 6 landed fdd3f8751b):
 
 1. **Tiers: met (2026-11-28).** One option, `criterion`: `'impulse'` (the default, the fast tier: a bond's impulse
    budget) and `'energy'`, the high-fidelity tier: Tavares' single-particle breakage model (KONA 39, 2022). A piece

@@ -332,7 +332,30 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
 - **Convex breaker (three.js `physics_ammo_break`):** a convex object breaks on impact above a threshold into convex
   pieces around the impact point; the pieces become rigid bodies with the right mass; works with any convex glTF mesh.
 - Pre-fractured pieces as an option.
-- **Today:** `@margoengine/physics/breakable` (landed b63a217ba): convex breaker, pre-fractured or at the hit, pieces as rigid bodies of the exact mass, any convex glTF mesh, quick start, three.js migration note, example page (`examples/physics-breakable.html`) and debug view (`debugRender`). X-40 and X-43 DONE, X-41 and X-42 PARTIAL (a concave mesh breaks as itself through `parts`, its `convexDecomposition`, since 2026-11-28, the decomposition being a build-time step; rigid bonds hold an impulse, not a strain). Scored against the eight points in `docs/physics-solver-audit.md` (BREAK-01): points 1, 2, 4 and 6 are open. PA-40, 41 and 44 (voxel collapse and block damage, BREAK-02) and PA-50 (vfx ejecta into rigid bodies) are open in their own packages. Speed against the rival's demo waits for the quiet speed phase. Since 2026-11-28 it has two tiers behind `criterion`: the impulse breaker (fast, default) and an energy tier from Tavares' measured single-particle breakage model, with Grady's fragment size for fast runtime splits (`tests/breakable-energy.test.js`).
+- **Today:** `@margoengine/physics/breakable` (landed b63a217ba): convex breaker, pre-fractured or at the hit, pieces as rigid bodies of the exact mass, any convex glTF mesh, quick start, three.js migration note, example page (`examples/physics-breakable.html`) and debug view (`debugRender`). X-40 and X-43 DONE, X-41 and X-42 PARTIAL (a concave mesh breaks as itself through `parts`, its `convexDecomposition`, since 2026-11-28, the decomposition being a build-time step; rigid bonds hold an impulse, not a strain). Scored against the eight points in `docs/physics-solver-audit.md` (BREAK-01): all eight are met (the score below). PA-40, 41 and 44 (voxel collapse and block damage, BREAK-02) and PA-50 (vfx ejecta into rigid bodies) are open in their own packages. Speed against the rival's demo waits for the quiet speed phase. Since 2026-11-28 it has two tiers behind `criterion`: the impulse breaker (fast, default) and an energy tier from Tavares' measured single-particle breakage model, with Grady's fragment size for fast runtime splits (`tests/breakable-energy.test.js`).
+
+- **Score (2026-11-29, Claude laptop, under the rules of 2026-11-28): DONE, 8 of 8.** Each point with its commit and
+  test (`packages/physics/tests/`; the full text is in `docs/physics-solver-audit.md`, BREAK-01):
+  1. Tiers behind `criterion` (default `'impulse'`, the fast tier; `'energy'`, Tavares' measured model): 6c8b3554ea;
+     `breakable-energy.test.js`.
+  2. Measured validation, at the state of the art: 6c8b3554ea; `breakable-energy.test.js` (the breakage probability,
+     the measured size curves of two stones and, held out, the drop-weight result of Tavares' Fig. 17).
+  3. Breadth past three.js `ConvexObjectBreaker`: b63a217ba3 (bonds, anchors, debris policy, blast, snapshots) and
+     4cb678a9c8 (a concave mesh through its convex parts); `breakable.test.js`, `breakable-concave.test.js`.
+  4. Coupling with the neighbours on main, through the impacts and fragments fields: 91f66ca30a;
+     `coupling/breakable.test.js`. Explosives given the `BreakableWorld` itself still add their impulse twice
+     (KB-BREAK-BLASTTWICE1, the explosives' change, in docs/known-bugs.md).
+  5. Robust over the documented range, coded errors outside it: b02c283f8f, 96a8e79eea and e46e5536a8;
+     `breakable-extremes.test.js`.
+  6. Scale: e46e5536a8 (work counts) and fdd3f8751b (the fracture worker, bit for bit, and the bounding-box cull);
+     `breakable.test.js` ("a fracture reports its work counts"), `breakable-worker.test.js`, and the worker in a
+     browser by `npm run test:physics-breakable-page`. No Rust/Wasm port, by measurement. Not moved off the stepping
+     thread: the hit (the kernel builds and steps the pieces there) and an `'impact'` body's cut.
+  7. Direction for film (seed, sites, pattern, a break placed at a time and place): 7fac780f01;
+     `coupling/breakable.test.js`.
+  8. Honest: docs/limits.md ("Breakable objects") and docs/known-bugs.md, kept with each commit above.
+  Extras: quick start, three.js migration note and debug view (b63a217ba3), the example page checked in a browser on
+  WebGPU and the WebGL2 layer (7317a43bab).
 
 ### P10. SEA-02 Ocean surface
 
@@ -520,7 +543,7 @@ forces (both), spatial audio (Babylon), N-body gravity (three.js protoplanet).
 
 | ID | Solver | Rivals | Must have | Status today | Verdict |
 |---|---|---|---|---|---|
-| BREAK-01 | Fracture and destruction | T ammo convex break | P9 | LANDED (physics/breakable, b63a217ba) | PERFECT |
+| BREAK-01 | Fracture and destruction | T ammo convex break | P9 | DONE 2026-11-29, 8 of 8 (physics/breakable; see P9) | PERFECT |
 | BREAK-02 | Structural collapse | none | Base | CLAIMED (Fauld film) | MEETS |
 | BREAK-03 | Ductile crushing | none | Base | REOPENED | MEETS |
 | BREAK-04 | Exterior ballistics | none (projectiles are rigid bodies with CCD under P1) | Base | OPEN | DON'T BUILD |
