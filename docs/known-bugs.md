@@ -196,20 +196,24 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Regression:** `packages/react/tests/physics-rival.test.js`, "RigidBody passes castShadow, receiveShadow and layers
   to its mesh".
 
-### Open 2026-11-29: a body of vertex-block cells that also has edges gains energy at fine pieces (KB-SOFT-VBDEDGES1, physics soft)
+### Fixed 2026-11-29: a body of vertex-block cells that also has edges gained energy at fine pieces (KB-SOFT-VBDEDGES1, physics soft)
 
 - **Repro:** a hollow sphere of cells (icosphere split once, 0.5 to 1 m, two layers of prisms cut into three
   tetrahedra, 480 cells, 1 MPa, Poisson 0.3, density 1000) given its outer triangles as a `SoftBodyDesc.trimesh(...,
   {bending: false})` with `setShapeMatching(false)`, `setCells(...)`, `setSolver('vertex-block')`, no gravity, linear
-  damping 5, every particle moved out by 0.1%: at 1 piece of 8 passes the breathing decays to rest; at 4 pieces it
-  grows slowly; at 16 pieces it reaches 15% of the radius in 200 steps of 1/240 s. The same body with
-  `setSolver('fem')` or `'constraints'`, or built `new SoftBodyDesc(points).setCells(...).setSurface()` (no edges),
-  settles at every piece count.
-- **Cause (narrowed, not yet proven):** only the vertex-block solver with edges: the pass count does not change it
-  (1 and 8 passes grow alike), the piece count does. The edges are XPBD projections solved before each sweep, outside
-  the blocks' energy (`pass_head` in `packages/physics/soft-kernel/src/world.rs`), so each pass alternates two solvers
-  that minimise different objectives. The fix to try first: the edges' springs inside the vertex block, as Chen et al.
-  (2024) put mass-spring energies in it. Found while building gas in cells (whose bodies have no edges).
+  damping 5, given a breathing kick: at 1 piece of 8 passes it settles; at 4 pieces its kinetic energy reached 7 times
+  what it was given; at 16 pieces the breathing reached 15% of the radius in 200 steps of 1/240 s. The same body on
+  `'fem'` or `'constraints'`, or with compliant edges, or with no edges, settled at every piece count.
+- **Cause:** the edges (rigid ones: zero natural frequency) were projected at the head of each pass, before the
+  vertex-block sweep, so every pass and so every piece ended on the sweep's last move, which pulls the particles off the
+  edges. The velocity was read from that move; the next piece's first projection put the particles back on the edges,
+  and its velocity counted that correction as motion too. Position-based dynamics reads the velocity only once the
+  solve ends on its constraints (Mueller et al. 2007, algorithm 1); the fem and constraints solvers project their cells
+  in the same pass as the edges, so they did.
+- **Fix:** an edge at a particle of the sweep is projected after the sweep (`edge_after_sweep`, `pass_tail` in
+  `packages/physics/soft-kernel/src/world.rs`); every other edge stays where it was.
+- **Regression:** `packages/physics/tests/soft-cells-gas.test.js`, "a shell of vertex-block cells with rigid edges never
+  gains energy, at any number of pieces" (kinetic energy never past what it was given, at 1, 4 and 16 pieces).
 
 ### Fixed 2026-11-29: ecs relation queries had no negated or optional pair terms and no wildcard over relations (KB-ECS-RELQUERY1, ecs relation-query)
 

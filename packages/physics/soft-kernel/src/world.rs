@@ -719,7 +719,9 @@ impl World {
     /// A pass, up to the vertex-block sweep.
     pub fn pass_head(&mut self, h: f32, pass: u32, iterations: u32) {
         for e in 0..self.edges {
-            self.solve_edge(e, h);
+            if !self.edge_after_sweep(e) {
+                self.solve_edge(e, h);
+            }
         }
         if self.pre_flags & PRE_CLOTH_BLOCK != 0 {
             // Each pass sweeps the blocks enough times that a piece sweeps them at least BLOCK_SWEEPS times
@@ -742,7 +744,26 @@ impl World {
 
     /// A pass, after the vertex-block sweep.
     pub fn pass_tail(&mut self, h: f32) {
+        if self.pre_flags & PRE_VERTEX_BLOCK != 0 {
+            for e in 0..self.edges {
+                if self.edge_after_sweep(e) {
+                    self.solve_edge(e, h);
+                }
+            }
+        }
         self.solve_volume(h);
+    }
+
+    /// An edge at a particle of the vertex-block sweep is projected after the sweep, so each pass, and so the piece, ends on
+    /// the edges, as position-based dynamics ends its solve on its constraints before it reads the velocity from the move
+    /// (Mueller et al. 2007, algorithm 1). Projected before the sweep, the edges left the piece where the sweep's last move had
+    /// pulled the particles off them; the next piece's first projection put them back after the velocity had counted that
+    /// move, and the next sweep pulled them off again, so a body of cells with stiff edges gained energy each piece, the more
+    /// the shorter the pieces (KB-SOFT-VBDEDGES1).
+    fn edge_after_sweep(&self, e: usize) -> bool {
+        let head = &self.fem.vertex_block.head;
+        self.pre_flags & PRE_VERTEX_BLOCK != 0
+            && (head[self.ea[e] as usize] != crate::fem::NONE || head[self.eb[e] as usize] != crate::fem::NONE)
     }
 
     /// After the passes, up to the contacts.

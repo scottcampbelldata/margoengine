@@ -1644,7 +1644,8 @@ Superhelices, calibrated moving clumps and horse bundles, guide interpolation, p
   480 cells and 5.3% at 3,840, the bound first-order convergence (the error at least halves with the cells' size, same
   sign); Boyle's pressure at the held strain to 0.1%; bit-for-bit replay after a snapshot; refusals with the fix for no
   cavity, two, another solver and any wall that could open. Tried: the basketball drop on cells for the relaxing arm. A 2.5 mm wall of one layer of linear tetrahedra (960 cells) locks in bending: elastic, it bounces 0.785, 0.797 and 0.815 at 0, 2 and 12 psi gauge against the measured 0.407, 0.674 and 0.865, so no relaxation fits it; stopped by the stop rule (a wall that does not lock needs more cells than a test steps). A measured test of the arm in a bulk of cells (a solid that does not lock) is the next try.
-  Found: KB-SOFT-VBDEDGES1 (vertex-block cells with edges gain energy at fine pieces), filed in `docs/known-bugs.md`.
+  Found: KB-SOFT-VBDEDGES1 (vertex-block cells with edges gain energy at fine pieces), filed in `docs/known-bugs.md`;
+  fixed the same day: the edges at the sweep's particles are projected after the sweep, so each piece ends on them.
 - **2026-11-29, point 2 for the cells tier:** `CellMaterial.network` (Davidson-Goulbourne in a volume) and
   `CellMaterial.relaxation` (the standard linear solid) landed for vertex-block cells. Measured: Treloar's held-out
   equibiaxial and pure-shear series within the uniaxial fit's 95% prediction interval at all 26 points. Closed form: the

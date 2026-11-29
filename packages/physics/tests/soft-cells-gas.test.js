@@ -207,6 +207,48 @@ test('a filled ball of cells reports its gas, refills, and replays bit for bit a
   for (const r of [a, b]) r.physics.dispose();
 });
 
+// --- A shell of cells with edges ---------------------------------------------------------------------------------------
+
+// KB-SOFT-VBDEDGES1: a body of vertex-block cells that also has rigid edges (its outer triangles, built with `trimesh`)
+// gained energy at fine pieces, its breathing growing to 15% of its radius in 200 steps at 16 pieces, because the edges
+// were projected before each sweep and the piece ended off them. Bound: nothing does work on the body (no gravity, no
+// contact, no gas), it starts at rest shape, and damping and projections only take energy, so its kinetic energy can
+// never exceed what it was given.
+test('a shell of vertex-block cells with rigid edges never gains energy, at any number of pieces', async () => {
+  const ball = hollowBall(1, 2, A, B),
+    unit = icosphere(1),
+    skin = unit.faces.flat().map((v) => v + 2 * unit.positions.length);
+  for (const substeps of [1, 4, 16]) {
+    const { physics, soft } = await world({ substeps }),
+      desc = SoftBodyDesc.trimesh(ball.positions, skin, { bending: false })
+        .setShapeMatching(false)
+        .setCells(ball.cells, material({ density: 1000 }))
+        .setSolver('vertex-block')
+        .setParticleRadius(0)
+        .setAirDrag(false)
+        .setLinearDamping(5)
+        .setGravityScale(0),
+      body = soft.create(desc),
+      masses = desc.resolvedMasses(),
+      count = masses.length,
+      energy = () => {
+        let sum = 0;
+        for (let i = 0; i < count; i++) sum += 0.5 * masses[i] * body.particleVelocity(i).reduce((s, v) => s + v * v, 0);
+        return sum;
+      };
+    // A breathing kick: every particle moves out at a tenth of its distance from the centre per second.
+    for (let i = 0; i < count; i++) body.setParticleVelocity(i, body.particlePosition(i).map((v) => 0.1 * v));
+    const given = energy();
+    let most = 0;
+    for (let step = 0; step < 200; step++) {
+      physics.step();
+      most = Math.max(most, energy());
+    }
+    assert.ok(most <= given, `${substeps} pieces: kinetic energy ${most} J past the ${given} J given`);
+    physics.dispose();
+  }
+});
+
 // --- Refusals ----------------------------------------------------------------------------------------------------------
 
 test('gas in cells is refused, with the fix, where its wall could open or there is no single cavity', async () => {
