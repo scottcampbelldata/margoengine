@@ -127,3 +127,18 @@ test('a chassis asked to sleep goes at the next step, and a replay sleeps at the
   a.physics.dispose();
   physics.dispose();
 });
+
+test('a parked car given a speed in the step it would fall asleep drives off awake', () => {
+  const sleepsAt = (() => {
+    const { physics, cars } = road(1);
+    for (let i = 1; i < 240; i++) if ((physics.step(), cars[0].chassis.sleeping)) return physics.dispose(), i;
+    return -1;
+  })();
+  assert.ok(sleepsAt > 1, `it sleeps at step ${sleepsAt}`);
+  const { physics, cars } = road(1);
+  for (let i = 1; i < sleepsAt; i++) physics.step();
+  cars[0].chassis.setLinearVelocity([0, 0, 15]);
+  physics.step();
+  assert.ok(!cars[0].chassis.sleeping && cars[0].chassis.linearVelocity[2] > 10, 'the speed set since the last step counts');
+  physics.dispose();
+});

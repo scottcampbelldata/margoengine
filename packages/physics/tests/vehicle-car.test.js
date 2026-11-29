@@ -27,6 +27,9 @@ const run = (physics, steps) => {
 
 test('a car rests on four springs that carry a quarter of its weight each, at the sag their closed form gives', () => {
   const { physics, chassis, car } = scene();
+  // Kept awake so it settles all the way: a parked car falls asleep once its motion is under its sleepThreshold, where it
+  // stands, a fraction of a millimetre short of the closed form (KB-PHYS-VEHICLESLEEP1, vehicle-work.test.js).
+  chassis.canSleep = false;
   run(physics, 300);
   // r = 0.35 min(0.9, 2) = 0.315, rest = 0.85 r, sag = rest / 3, k = g / (4 sag) per kilogram. A car at rest has dampers that read
   // nothing, so each spring alone holds a quarter of the weight at the static sag. The dampers once read the chassis's end-of-step

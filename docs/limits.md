@@ -10093,6 +10093,36 @@ work. It sleeps only on fixed ground: a car on a dynamic deck or a moving platfo
 body every step and the deck's waking would not reach a raycast wheel. Brake and steering leave a sleeping car asleep
 (its drawn wheels still steer); drive, or its road's collider going, wakes it (KB-PHYS-VEHICLESLEEP1, fixed).
 
+## Vehicle extremes (DYN-04 point 5, own solver)
+
+`packages/physics/tests/vehicle-extremes.test.js` holds a vehicle at the edges of this range at 60 Hz: chassis masses of
+10 g to 1,000 t (the suspension is set per kilogram, so a car rests at the same height to 1e-6 m whatever its mass), cars
+of 2 cm to 200 m long (`Vehicle.car` sets each spring's travel to its rest length, so a big car keeps its springs),
+spring stiffness of 0 to 100,000 per kilogram, dampers of 0 to 1,000, braking from 400 m/s with and without a tyre
+model, slopes to 80 degrees and ten-minute runs. Nothing goes NaN, no motion grows from one window to the next, and
+braking never adds kinetic energy beyond what the springs trade with the bounce in a step.
+
+- **Springs the step cannot carry are softened.** The springs push once a step, so a mode of stiffness K and damping C
+  a kilogram is stable only while K dt^2 + 2 C dt <= 4. The vehicle bounds its fastest mode by Gershgorin's circles of
+  the chassis's stiffness and damping matrices and holds it to 3 (`Vehicle.springLimit`): the springs keep two thirds
+  of that at the most and the dampers the rest. The share depends on the layout, the step and the mass alone, so it does
+  not change while the car drives. Below a car of about 12 cm at 60 Hz, `Vehicle.car`'s springs are softened so far
+  that it rests on its body; step at a smaller timestep for a smaller car. The bound is for level ground: a slope
+  stiffens a spring along its normal by 1 / cos^2, which the margin up to 4 takes to 30 degrees for a car at the limit.
+- **Brakes hold on a slope.** A brake and the side grip cancel the whole of what gravity adds in a step, the lag it left
+  in the last step's end speed and the drift of the next, shared as m g dt over the grounded wheels, so a braked car
+  without a tyre model stands still on a slope its brakes can hold (30 degrees in the test) and falls asleep there. Past
+  its grip (80 degrees in the test) it slides and tumbles, and gravity's work pays for all of its energy.
+- **A tyre model creeps on a slope** (KB-PHYS-TYRECREEP1, open): a slip-based tyre makes no force without slip, so a
+  braked car on tyres holds a 5 degree slope but creeps down 20 degrees at 0.05 m/s. The relaxation-length state of the
+  MF 6.x tier is the fix.
+- **Coded errors.** A negative or non-finite `suspensionStiffness`, `suspensionCompression`, `suspensionRelaxation`,
+  `maxSuspensionTravel`, `frictionSlip` or `sideFrictionStiffness`, a negative or NaN `maxSuspensionForce` (Infinity is
+  no cap), and an `engineForce`, `steering` or `brake` set to a non-finite value (or a negative brake) are refused with a
+  MargoError linking margoengine.com/errors#vehicles.
+- **Locked wheels at speed.** All four wheels locked from 100 m/s spin the car round, as a car without ABS does: a
+  locked tyre has no side grip to keep it straight.
+
 ## Measured double pendulum (DYN-03 point 2, own solver)
 
 Two revolute joints are checked against a real double pendulum, the IBM Double Pendulum Chaotic films (400 frames a

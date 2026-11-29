@@ -390,6 +390,12 @@ function steeredAxle(w: { direction: V; axle: V; steering: number }, rotation: r
   );
 }
 
+/**
+ * The most K dt^2 + 2 C dt a suspension mode may reach in a step (`Vehicle.springLimit`): 3 of the 4 at which it stops decaying, so
+ * its fastest mode still loses energy every step.
+ */
+const SPRING_LIMIT = 3;
+
 /** The mean velocity over the last step of the point of `body` now at `point`, from the body's pose before and after it. */
 function poseVelocity(body: PhysicsBody, point: V, dt: number): V {
   const p = body.pose,
@@ -512,6 +518,8 @@ export class Vehicle implements PhysicsAttachment {
   private lastStep = 0;
   /** Seconds the chassis has stood parked (`parked`), kept in the motion state so a replay sleeps at the same step. */
   private still = 0;
+  private limitKey: number[] = [];
+  private limit: [number, number] = [1, 1];
   private readonly work = { casts: 0, tyreEvaluations: 0 };
   private readonly position = [0, 0, 0];
   private readonly quaternion = [0, 0, 0, 1];
@@ -593,6 +601,20 @@ export class Vehicle implements PhysicsAttachment {
       const made = this.wheels[this.wheels.length - 1]!;
       if (made.cast !== 'ray' && made.cast !== 'shape')
         throw invalidVehicle(`Wheel cast must be 'ray' or 'shape'; got ${String(made.cast)}.`);
+      for (const [value, label] of [
+        [made.stiffness, 'suspensionStiffness'],
+        [made.compression, 'suspensionCompression'],
+        [made.relaxation, 'suspensionRelaxation'],
+        [made.travel, 'maxSuspensionTravel'],
+        [made.slip, 'frictionSlip'],
+        [made.side, 'sideFrictionStiffness'],
+      ] as const)
+        if (typeof value !== 'number' || !(Number.isFinite(value) && value >= 0))
+          throw invalidVehicle(`Wheel ${label} must be a finite number of 0 or more; got ${String(value)}.`);
+      if (typeof made.maxForce !== 'number' || !(made.maxForce >= 0))
+        throw invalidVehicle(
+          `Wheel maxSuspensionForce must be 0 or more newtons (Infinity for no cap); got ${String(made.maxForce)}.`,
+        );
       if (made.tyre && typeof made.tyre.forces !== 'function')
         throw invalidVehicle(
           'A tyre model is an object with a forces(sample) method; pass pacejkaTyre() or brushTyre().',
@@ -658,7 +680,7 @@ export class Vehicle implements PhysicsAttachment {
    * `0.2 r` above the bottom of the body (which rides `0.8 r` off the ground). The springs
    * are set so the car rests with each spring a third of the way in (`suspensionStiffness = g / (4 sag)` per kilogram of
    * chassis, `sag = rest / 3`), damped at 0.3 of critical on compression and 0.5 on extension, each carrying up to six times
-   * its share of the weight. Grip, engine force (the chassis mass in newtons a wheel, 0.4 g in all), brakes and steering keep
+   * its share of the weight and travelling its whole rest length, so the layout holds at any size. Grip, engine force (the chassis mass in newtons a wheel, 0.4 g in all), brakes and steering keep
    * the {@link Vehicle} defaults. `wheel` overrides any of these for every wheel; `forward` turns the whole layout (default +Z).
    * @param physics The world the chassis belongs to.
    * @param chassis A dynamic body with a collider, for example `{shape: 'box', halfExtents: [0.9, 0.3, 2], mass: 1200}`.
@@ -749,6 +771,7 @@ export class Vehicle implements PhysicsAttachment {
         suspensionCompression: 0.3 * critical,
         suspensionRelaxation: 0.5 * critical,
         maxSuspensionForce: (6 * chassis.mass * g) / 4,
+        maxSuspensionTravel: restLength,
         width: 0.6 * radius,
         steer: ahead > 0,
         ...(wheelMeshes[i] ? { mesh: wheelMeshes[i]! } : {}),
@@ -931,8 +954,8 @@ export class Vehicle implements PhysicsAttachment {
 
   /**
    * True once, when the chassis has stood parked for its `sleepTime`: no drive, every wheel on fixed ground, the wheels not
-   * turning and the chassis's mean motion over the last step (`previous` seconds, from its two poses) under its
-   * `sleepThreshold`. The kernel cannot see this itself: the suspension pushes once a step and gravity acts in every substep, so
+   * turning, and the chassis's mean motion over the last step (`previous` seconds, from its two poses) and its speed now under
+   * its `sleepThreshold`. The kernel cannot see this itself: the suspension pushes once a step and gravity acts in every substep, so
    * a chassis held still ends each step moving at 7/16 g dt (KB-PHYS-VEHICLESLEEP1). Asked once, the chassis sleeps with its
    * island, and the request holds until it does or something wakes it.
    */
@@ -960,17 +983,110 @@ export class Vehicle implements PhysicsAttachment {
         energy =
           0.5 * dot(v, v) +
           (0.5 * (inertia[0] * local[0] * local[0] + inertia[1] * local[1] * local[1] + inertia[2] * local[2] * local[2])) / chassis.mass;
-      still = energy <= threshold;
+      // And its speed now, less the lag gravity leaves at the end of a step, is still: a speed set since the last step counts.
+      const n = Math.max(1, this.physics.substeps),
+        behind = (chassis.gravityScale * dt * (n - 1)) / (2 * n),
+        g = this.physics.gravity,
+        u = chassis.linearVelocity,
+        w = chassis.angularVelocity,
+        now: V = [u[0] - g[0] * behind, u[1] - g[1] * behind, u[2] - g[2] * behind],
+        spin = rotate(conjugate(multiply(chassis.rotation, chassis.inertiaFrame)), [w[0], w[1], w[2]]),
+        moving =
+          0.5 * dot(now, now) +
+          (0.5 * (inertia[0] * spin[0] * spin[0] + inertia[1] * spin[1] * spin[1] + inertia[2] * spin[2] * spin[2])) / chassis.mass;
+      still = energy <= threshold && moving <= threshold;
     }
     const was = this.still;
     this.still = still ? was + dt : 0;
     return was < chassis.sleepTime && this.still >= chassis.sleepTime;
   }
 
+  /**
+   * The share of its stiffness and damping each spring keeps, 1 unless the suspension rings faster than one push a step can
+   * follow. The springs push once a step from where the step begins (symplectic Euler), so a mode of stiffness K and damping C a
+   * kilogram grows unless K dt^2 + 2 C dt <= 4 (Jury's test on its two-step recurrence); a small car's springs, scaled to its
+   * size, cross that at 60 Hz below about 0.1 m of wheel radius. The fastest mode is bounded by Gershgorin's circles of the
+   * chassis's 6 by 6 stiffness and damping matrices: each spring pushing up its suspension at its wheel's foot (and each anti-roll
+   * bar between its two), in the chassis's principal frame scaled by mass and inertia, on level ground (a slope stiffens a
+   * spring along its normal by 1 / cos^2, which the margin of `SPRING_LIMIT` below 4 takes up to 30 degrees for a car at the
+   * limit). Above `SPRING_LIMIT` the springs keep two thirds of it at the most and the dampers the rest, as the
+   * rigid solver holds a contact's stiffness to its step. It depends on the layout, the step and the chassis's mass alone, so it
+   * holds still while the car drives: a share that changed with the contacts would move the car's rest height and pump it.
+   */
+  private springLimit(dt: number): [number, number] {
+    const chassis = this.chassis,
+      mass = chassis.mass,
+      inertia = chassis.principalInertia,
+      key = [dt, mass, inertia[0], inertia[1], inertia[2]];
+    if (this.limitKey.length && this.limitKey.every((v, i) => v === key[i])) return this.limit;
+    const centre = chassis.centerOfMass,
+      back = conjugate(chassis.inertiaFrame),
+      k = new Float64Array(36),
+      c = new Float64Array(36),
+      rows: Float64Array[] = [],
+      root = Math.sqrt(mass);
+    for (const wheel of this.wheels) {
+      const d = wheel.direction,
+        n: V = [-d[0], -d[1], -d[2]],
+        reach = wheel.rest + wheel.radius,
+        r: V = [
+          wheel.connection[0] + d[0] * reach - centre[0],
+          wheel.connection[1] + d[1] * reach - centre[1],
+          wheel.connection[2] + d[2] * reach - centre[2],
+        ],
+        turn = rotate(back, cross(r, n)),
+        j = new Float64Array([
+          n[0] / root,
+          n[1] / root,
+          n[2] / root,
+          inertia[0] > 0 ? turn[0] / Math.sqrt(inertia[0]) : 0,
+          inertia[1] > 0 ? turn[1] / Math.sqrt(inertia[1]) : 0,
+          inertia[2] > 0 ? turn[2] / Math.sqrt(inertia[2]) : 0,
+        ]),
+        stiff = wheel.stiffness * mass,
+        damp = Math.max(wheel.compression, wheel.relaxation) * mass;
+      rows.push(j);
+      for (let a = 0; a < 6; a++)
+        for (let b = 0; b < 6; b++) {
+          k[a * 6 + b] = k[a * 6 + b]! + stiff * j[a]! * j[b]!;
+          c[a * 6 + b] = c[a * 6 + b]! + damp * j[a]! * j[b]!;
+        }
+    }
+    for (const bar of this.bars) {
+      const ja = rows[bar.a]!,
+        jb = rows[bar.b]!;
+      for (let a = 0; a < 6; a++)
+        for (let b = 0; b < 6; b++)
+          k[a * 6 + b] = k[a * 6 + b]! + bar.stiffness * (ja[a]! - jb[a]!) * (ja[b]! - jb[b]!);
+    }
+    const largest = (m: Float64Array): number => {
+      let most = 0;
+      for (let a = 0; a < 6; a++) {
+        let sum = 0;
+        for (let b = 0; b < 6; b++) sum += Math.abs(m[a * 6 + b]!);
+        most = Math.max(most, sum);
+      }
+      return most;
+    };
+    // The springs keep two thirds of the budget at the most and the dampers what is left, so a stiff spring keeps its damping.
+    const spring = largest(k) * dt * dt,
+      damper = 2 * largest(c) * dt,
+      stiffness = spring > (2 * SPRING_LIMIT) / 3 ? (2 * SPRING_LIMIT) / 3 / spring : 1,
+      room = SPRING_LIMIT - stiffness * spring;
+    this.limitKey = key;
+    this.limit = [stiffness, damper > room ? room / damper : 1];
+    return this.limit;
+  }
+
   /** @internal casts the wheels and applies suspension, drive, brake and grip; called by the world before each step. */
   beforeStep(dt: number): void {
     this.work.casts = this.work.tyreEvaluations = 0;
     if (this.disposed || !this.chassis.valid) return;
+    if (!Number.isFinite(this.engineForce) || !Number.isFinite(this.steering) || !(this.brake >= 0 && this.brake < Infinity))
+      throw invalidVehicle(
+        `Vehicle engineForce and steering must be finite and brake finite and 0 or more; got ${this.engineForce}, ${this.steering}, ${this.brake}. Use setInput for driver input.`,
+        'state',
+      );
     const chassis = this.chassis,
       previous = this.lastStep;
     this.lastStep = dt;
@@ -980,7 +1096,9 @@ export class Vehicle implements PhysicsAttachment {
       if (this.engineForce === 0 && this.wheels.every((wheel) => !wheel.ground || wheel.ground.valid)) return;
       chassis.wakeUp();
       this.still = 0;
-    } else if (this.parked(previous, dt)) chassis.sleep();
+    }
+    // Asked at the end of the step's pushes, so they are the ones a car at rest makes, and what it reports while it sleeps.
+    const park = this.parked(previous, dt);
     const position = chassis.position,
       rotation = chassis.rotation,
       velocity = chassis.linearVelocity,
@@ -1027,7 +1145,16 @@ export class Vehicle implements PhysicsAttachment {
     const substeps = Math.max(1, this.physics.substeps),
       lag = (dt * (substeps - 1)) / (2 * substeps),
       gravity = this.physics.gravity,
-      fall = (body: PhysicsBody | undefined): number => (body?.type === 'dynamic' ? body.gravityScale * lag : 0);
+      fall = (body: PhysicsBody | undefined): number => (body?.type === 'dynamic' ? body.gravityScale * lag : 0),
+      // What gravity adds to the chassis's mean speed over the coming step, dt (n + 1) / (2 n) of it, and the lag it left in the
+      // end speed of the last one, dt (n - 1) / (2 n): a brake or a grip that holds the car still cancels the step's whole g dt,
+      // the lag and the drift, or a car braked on a slope creeps down it every step. Gravity pulls at the centre of mass, so its part
+      // is the chassis's mass shared by the grounded wheels, m g dt / n each, with no turn: the springs take the pitch it leaves.
+      ahead = (chassis.gravityScale * dt * (substeps + 1)) / (2 * substeps),
+      drift: V = [gravity[0] * ahead, gravity[1] * ahead, gravity[2] * ahead],
+      behind = fall(chassis),
+      pull: V = [gravity[0] * (ahead + behind), gravity[1] * (ahead + behind), gravity[2] * (ahead + behind)],
+      mean = (v: V): V => [v[0] - gravity[0] * behind, v[1] - gravity[1] * behind, v[2] - gravity[2] * behind];
     // The ground's side is read from its own two poses, the one before the step and the one after: its mean speed at the contact
     // over the step, exact whatever holds it. A deck resting on a floor is held by contacts inside every substep, so it ends the
     // step no further along gravity than its mean speed says, while a floating one is not; the poses read both right.
@@ -1053,7 +1180,9 @@ export class Vehicle implements PhysicsAttachment {
       for (const wheel of this.wheels) wheel.torque = 0;
       indexes.forEach((i, k) => (this.wheels[i]!.torque = torques[k]!));
     }
-    // The springs first, every one seeing the same chassis.
+    // The springs first, every one seeing the same chassis: each wheel finds the ground, then the step's spring limit is set from all
+    // of them, then each spring pushes.
+    const materials: (WheelGroundMaterial | undefined)[] = [];
     for (const wheel of this.wheels) {
       const origin = rotate(rotation, wheel.connection).map((c, i) => c + position[i]!) as V,
         down = rotate(rotation, wheel.direction);
@@ -1137,9 +1266,17 @@ export class Vehicle implements PhysicsAttachment {
       const minimum = Math.max(0, wheel.rest - wheel.travel),
         length = Math.min(wheel.rest, Math.max(minimum, hit.distance - wheel.radius));
       wheel.length = length;
-      const normal = hit.normal,
-        r: V = [hit.point[0] - centreWorld[0], hit.point[1] - centreWorld[1], hit.point[2] - centreWorld[2]],
-        cosine = -dot(normal, down),
+      materials[this.wheels.indexOf(wheel)] = material;
+    }
+    const [soften, calm] = this.springLimit(dt);
+    for (const [index, wheel] of this.wheels.entries()) {
+      if (!wheel.contact) continue;
+      const material = materials[index],
+        length = wheel.length,
+        normal = wheel.normal,
+        hitPoint = wheel.point,
+        r: V = [hitPoint[0] - centreWorld[0], hitPoint[1] - centreWorld[1], hitPoint[2] - centreWorld[2]],
+        cosine = -dot(normal, wheel.down),
         pv = meanVelocity(wheel, r);
       // The ground pushes along its normal as hard as the spring pushes along the suspension: 1 / cos of the angle between
       // them. Past cos 0.1 (84.3 degrees, a wall more than a road) that factor stays at 10 and the dampers read no speed, so a
@@ -1150,24 +1287,24 @@ export class Vehicle implements PhysicsAttachment {
         inverse = 1 / cosine;
         relative = dot(normal, pv) * inverse;
       }
-      let force = wheel.stiffness * (wheel.rest - length) * inverse;
-      force -= (relative < 0 ? wheel.compression : wheel.relaxation) * relative;
+      let force = soften * wheel.stiffness * (wheel.rest - length) * inverse;
+      force -= calm * (relative < 0 ? wheel.compression : wheel.relaxation) * relative;
       force *= mass;
       if (material?.soil && force > 0) {
         const projection = 1 / inverse;
         const result = groundYield(
           material.soil,
           force,
-          wheel.stiffness * inverse * inverse * mass,
+          soften * wheel.stiffness * inverse * inverse * mass,
           (wheel.rest - length) * projection,
           wheel.maxForce,
         );
         wheel.sinkage = result.depth;
         wheel.length += result.depth * inverse;
         wheel.point = [
-          hit.point[0] - normal[0] * result.depth,
-          hit.point[1] - normal[1] * result.depth,
-          hit.point[2] - normal[2] * result.depth,
+          hitPoint[0] - normal[0] * result.depth,
+          hitPoint[1] - normal[1] * result.depth,
+          hitPoint[2] - normal[2] * result.depth,
         ];
         force = result.force;
       }
@@ -1180,7 +1317,7 @@ export class Vehicle implements PhysicsAttachment {
     for (const bar of this.bars) {
       const a = this.wheels[bar.a]!,
         b = this.wheels[bar.b]!,
-        force = bar.stiffness * (a.rest - a.length - (b.rest - b.length)) * dt;
+        force = soften * bar.stiffness * (a.rest - a.length - (b.rest - b.length)) * dt;
       if (force === 0) continue;
       for (const [wheel, sign] of [
         [a, 1],
@@ -1236,7 +1373,7 @@ export class Vehicle implements PhysicsAttachment {
       let drive = wheel.drive ? this.engineForce * dt : 0;
       const rolling = dot(forward, pv);
       if (wheel.brake && this.brake > 0) {
-        const stop = -rolling / forwardInverse / grounded,
+        const stop = -dot(forward, mean(pv)) / forwardInverse / grounded - (dot(forward, pull) * mass) / grounded,
           limit = this.brake * dt;
         drive += Math.max(-limit, Math.min(limit, stop));
       }
@@ -1247,14 +1384,14 @@ export class Vehicle implements PhysicsAttachment {
         lifted: V = [r[0] - up[0] * height, r[1] - up[1] * height, r[2] - up[2] * height],
         elevated: V = [centreWorld[0] + lifted[0], centreWorld[1] + lifted[1], centreWorld[2] + lifted[2]],
         sideInverse = contactInverse(wheel, lifted, elevated, side),
-        slide = ((-dot(side, pv) / sideInverse) * wheel.side) / grounded;
+        slide = (-dot(side, mean(pv)) / sideInverse / grounded - (dot(side, pull) * mass) / grounded) * wheel.side;
       if (wheel.tyre) {
         // A tyre model: the wheel keeps its own spin, and the model turns the slips and the load into forces. The forces are those the
         // step ends with, found implicitly: a force changes the wheel's surface speed and the chassis's speed at the contact, which
         // changes the slip the force came from, so the step takes the force that agrees with the slip it leaves (bisection on a
         // force that rises as the slip falls, taken over a few sweeps for the two that act together). A stiff tyre at low speed then
         // brings the slip to rest, where a force found at the slip the step began with would ring.
-        this.driveBrake(wheel, dt);
+        const [unheld, cut] = this.driveBrake(wheel, dt);
         let soilImpulse: number | undefined;
         let soilSide: number | undefined;
         let contactSpeed = pv;
@@ -1297,12 +1434,11 @@ export class Vehicle implements PhysicsAttachment {
           }
         }
         const radius = wheel.radius,
-          forwardSpeed = dot(forward, contactSpeed),
-          sideSpeed = dot(side, contactSpeed),
+          forwardSpeed = dot(forward, contactSpeed) + dot(forward, drift),
+          sideSpeed = dot(side, contactSpeed) + dot(side, drift),
           surface = wheel.omega * radius - forwardSpeed,
           reference = Math.max(Math.abs(forwardSpeed), 1),
           floorSpeed = Math.max(Math.abs(forwardSpeed), 0.5),
-          gainForward = dt * ((radius * radius) / wheel.inertia + forwardInverse * grounded),
           gainSide = dt * sideInverse * grounded,
           rolling = Math.sign(surface) || 1,
           sliding = Math.sign(sideSpeed) || 1,
@@ -1310,16 +1446,31 @@ export class Vehicle implements PhysicsAttachment {
         const soilForce = Math.abs(soilImpulse ?? 0) / dt;
         let fx = 0,
           fy = 0;
-        const slips = (f: number, g: number): [number, number] => [
-          (rolling * (Math.abs(surface) - f * gainForward)) / reference,
-          sliding * atan2(Math.abs(sideSpeed) - g * gainSide, floorSpeed),
-        ];
+        // The brake holds the wheel through the step, as Coulomb friction: the tyre's force turns the wheel only past what the brake
+        // grips (`cut`), so a braked wheel stays locked and the force slows the chassis alone. A force found as if the wheel spun
+        // freely would be cut to the speed it could take off a free wheel, and a braked car would roll down a slope.
+        const free = wheel.omega + unheld,
+          turn = (radius * dt) / wheel.inertia,
+          chassisGain = dt * forwardInverse * grounded,
+          spin = (f: number): number => {
+            const x = free - rolling * f * turn;
+            return Math.abs(x) <= cut ? 0 : x - Math.sign(x) * cut;
+          },
+          slips = (f: number, g: number): [number, number] => [
+            (spin(f) * radius - forwardSpeed - rolling * f * chassisGain) / reference,
+            sliding * atan2(Math.abs(sideSpeed) - g * gainSide, floorSpeed),
+          ];
+        // The force that leaves no slip, the top of the search: with the wheel held, or else turning less the brake's grip.
+        let still = (-rolling * forwardSpeed) / chassisGain;
+        const at = free - rolling * still * turn;
+        if (Math.abs(at) > cut)
+          still = (rolling * ((free - Math.sign(at) * cut) * radius - forwardSpeed)) / (turn * radius + chassisGain);
         for (let sweep = 0; sweep < 3; sweep++) {
           for (const which of [0, 1] as const) {
             if (which === 0 && soilImpulse !== undefined) continue;
             if (which === 1 && soilSide !== undefined) continue;
             let low = 0,
-              high = which === 0 ? Math.abs(surface) / gainForward : Math.abs(sideSpeed) / gainSide;
+              high = which === 0 ? still : Math.abs(sideSpeed) / gainSide;
             if (!(high > 0)) continue;
             for (let i = 0; i < 14; i++) {
               this.work.tyreEvaluations++;
@@ -1354,7 +1505,7 @@ export class Vehicle implements PhysicsAttachment {
         [wheel.kappa, wheel.alpha] = slips(fx, fy);
         const longitudinal = rolling * fx,
           lateral = sliding * fy;
-        wheel.omega -= (longitudinal * radius * dt) / wheel.inertia;
+        wheel.omega = spin(fx);
         wheel.rotation += wheel.omega * dt;
         wheel.forwardImpulse = soilImpulse ?? longitudinal * dt;
         wheel.sideImpulse = soilSide ?? -lateral * dt;
@@ -1386,6 +1537,7 @@ export class Vehicle implements PhysicsAttachment {
       pushWheel(wheel, [side[0] * across, side[1] * across, side[2] * across], elevated);
       wheel.rotation += (rolling / wheel.radius) * dt;
     }
+    if (park) chassis.sleep();
   }
 
   /** The wheels a drivetrain drives, as vehicle wheel indexes: the first axle's two, then the second's. */
@@ -1393,16 +1545,22 @@ export class Vehicle implements PhysicsAttachment {
     return this.drivetrain ? this.drivetrain.drivenWheels : [];
   }
 
-  /** Drive and brake torque on a wheel with a tyre model, over a step: the brake stops the wheel and does not turn it back. */
-  private driveBrake(wheel: WheelSetup, dt: number): void {
-    let omega = wheel.omega;
+  /**
+   * Drive and brake torque on a wheel with a tyre model, over a step: the brake stops the wheel and does not turn it back. Returns
+   * the spin the brake took off and the most it can take in a step, so a tyre force can be held by what grip it has left.
+   */
+  private driveBrake(wheel: WheelSetup, dt: number): [number, number] {
+    let omega = wheel.omega,
+      cut = 0;
     if (this.drivetrain) omega += (wheel.torque * dt) / wheel.inertia;
     else if (wheel.drive) omega += (this.engineForce * wheel.radius * dt) / wheel.inertia;
+    const spun = omega;
     if (wheel.brake && this.brake > 0) {
-      const cut = (this.brake * wheel.radius * dt) / wheel.inertia;
+      cut = (this.brake * wheel.radius * dt) / wheel.inertia;
       omega = Math.abs(omega) <= cut ? 0 : omega - Math.sign(omega) * cut;
     }
     wheel.omega = omega;
+    return [spun - omega, cut];
   }
 
   /**

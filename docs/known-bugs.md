@@ -19,6 +19,17 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   ambient per shader, a model's own ambient still owning it) as the sky's is taken, with a test that a loaded model in
   an attached environment composes `iblShade`. Found by the face lane while wiring skin's environment subsurface.
 
+### Open 2026-11-29: a braked car on a tyre model creeps down a slope (KB-PHYS-TYRECREEP1, physics)
+
+- **Repro:** `Vehicle.car` with `wheel: {tyre: pacejkaTyre()}` on a floor tilted 20 degrees, `setInput({brake: 1})` every
+  step: after 5 s it creeps down at 0.05 m/s (0.075 m/s at 30 degrees) and never sleeps; at 5 degrees it holds and sleeps.
+  The same car without a tyre model holds still at 30 degrees (`vehicle-extremes.test.js`).
+- **Cause:** a slip-based tyre model makes its longitudinal force from the slip ratio, (spin r - v) / max(|v|, 1); a
+  locked wheel at standstill has none, so it holds only by creeping fast enough for the slip to make the force the slope
+  needs. A tyre at rest holds by the deflection of its tread, which the model has no state for. The fix is the
+  relaxation-length (transient slip) state of the MF 6.x tier, DYN-04 point 1. The brake now holds the wheel through the
+  tyre's own solve, which cured the creep at 5 degrees.
+
 ### Fixed 2026-11-29: a parked vehicle's chassis never fell asleep, so a parked car costs four casts a step forever (KB-PHYS-VEHICLESLEEP1, physics)
 
 - **Repro:** `Vehicle.car` on a fixed road, no input, 1,200 steps: `chassis.sleeping` stays false, and

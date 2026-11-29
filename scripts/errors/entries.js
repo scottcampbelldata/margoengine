@@ -273,8 +273,8 @@ export const entries = [
     kind: 'family',
     messages: [],
     cause:
-      'A `Vehicle`, `Vehicle.car`, `Motorcycle`, `TrackedVehicle`, tyre model or `Drivetrain` received a chassis, wheel, option, input, buffer or call it cannot use: a chassis from another world or without a collider, no wheels, a vector that is not three finite numbers, a size, force or stiffness that is negative or not finite, a wheel index past the wheels, or a disposed vehicle.',
-    fix: 'Pass a dynamic chassis body of this world with a collider, at least one wheel with a `position` and a positive `radius`, directions that are not zero, sizes, forces and stiffnesses in SI units, driver input from -1 to 1 (brake and clutch from 0 to 1), a tyre model on every wheel a drivetrain drives, and a motion buffer of `motionStateWords` values this vehicle wrote. `Vehicle.car` needs a box collider on the chassis or `halfExtents`. The error names the input and the change to make.',
+      'A `Vehicle`, `Vehicle.car`, `Motorcycle`, `TrackedVehicle`, tyre model or `Drivetrain` received a chassis, wheel, option, input, buffer or call it cannot use: a chassis from another world or without a collider, no wheels, a vector that is not three finite numbers, a size, force, stiffness, damping or grip that is negative or not finite, an `engineForce`, `steering` or `brake` field set to a value that is not finite (or a negative brake), a wheel index past the wheels, or a disposed vehicle.',
+    fix: 'Pass a dynamic chassis body of this world with a collider, at least one wheel with a `position` and a positive `radius`, directions that are not zero, sizes, forces and stiffnesses in SI units, driver input from -1 to 1 (brake and clutch from 0 to 1) through `setInput` or finite fields, a tyre model on every wheel a drivetrain drives, and a motion buffer of `motionStateWords` values this vehicle wrote. `Vehicle.car` needs a box collider on the chassis or `halfExtents`. The error names the input and the change to make.',
   },
   {
     id: 'physics-fields',

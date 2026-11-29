@@ -18443,6 +18443,31 @@ The wheel layout (radius from the body's smaller half size, rest length, track a
 choice for a car that looks and drives right with no tuning, and the debug lines are Margo's own drawing of state the
 vehicle already keeps.
 
+### Vehicle extremes: the spring step bound, brakes on a slope, parked sleep (DYN-04 points 5 and 6)
+
+`Vehicle.springLimit` softens a suspension the step cannot carry, the brakes and side grip cancel a step's gravity,
+and `Vehicle.parked` lets a still car sleep. Sources:
+
+- E. I. Jury, *Theory and Application of the z-Transform Method*, Wiley, 1964, chapter 3: the stability test of a
+  second-order recurrence, applied to the spring's two-step recurrence under symplectic Euler, `x'' = -K x - C x'`
+  stepped `v += dt (-K x - C v)`, `x += dt v`: its characteristic polynomial `l^2 - (2 - C dt - K dt^2) l + (1 - C dt)`
+  has both roots in the unit circle exactly while `C dt <= 2` and `K dt^2 + 2 C dt <= 4`.
+- E. Hairer, C. Lubich and G. Wanner, *Geometric Numerical Integration*, 2nd ed., Springer, 2006,
+  [doi:10.1007/3-540-30666-8](https://doi.org/10.1007/3-540-30666-8), chapter I.1: symplectic Euler, the scheme of a
+  spring pushed once at the start of a step.
+- S. Gershgorin, "Über die Abgrenzung der Eigenwerte einer Matrix", *Izvestiya Akademii Nauk SSSR, Otdelenie
+  Matematicheskikh i Estestvennykh Nauk* 6 (1931) 749-754: every eigenvalue lies in a disc of a row's absolute sum,
+  the bound taken on the chassis's 6 by 6 stiffness and damping matrices in its mass- and inertia-scaled principal frame.
+- E. Catto, "Soft Constraints: Reinventing the Spring", Game Developers Conference, 2011
+  ([box2d.org/publications](https://box2d.org/publications/)): holding a spring's stiffness to what its step can carry,
+  the same rule the rigid solver applies to its contacts.
+- K. Erleben, *Stable, Robust, and Versatile Multibody Dynamics Animation*, PhD thesis, University of Copenhagen, 2005,
+  section 6.5: a body sleeps once its kinetic energy per unit of mass stays under a threshold for a window; the parked
+  car's test reads that energy from the chassis's two poses, its mean motion over the step.
+
+The share of the bound left to the dampers (a third at the least), the margin of 3 below 4 and the brakes' cancelling of
+the step's gravity as `m g dt` over the grounded wheels are Margo's own choices from the analysis above.
+
 ### Vehicle road loads and lane pursuit (DYN-04)
 
 - R. Craig Coulter, [Implementation of the Pure Pursuit Path Tracking Algorithm](https://publications.ri.cmu.edu/storage/publications/pub_files/pub3/coulter_r_craig_1992_1/coulter_r_craig_1992_1.pdf) (1992), §§2.0–3.3, gives curvature `2 x/l²` from the lateral target offset and squared chord. RoadDriver finds the first forward intersection of the look-ahead circle and the lane segments. The bicycle steering geometry gives `tan(delta) = wheelbase × curvature`.
