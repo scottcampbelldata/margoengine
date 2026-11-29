@@ -1577,8 +1577,9 @@ pass through, `'noForces'` keeps its contacts and events without pushes, and `tr
 contactFilter>` and `intersectionFilter` props run first, then every mounted hook in mount order, and the strictest
 answer wins. A hook mounting or unmounting never rebuilds the world or touches its bodies. With no filter mounted the
 world asks none, which is cheapest. A set filter is called for every candidate pair each step, and it takes those pairs
-off the narrow phase's batched path, which changes the floating-point result even when it answers true. So the world's
-filter goes in with the first filter and comes out with the last. `keepPairFilter` keeps it in for the whole run, so a
+off the narrow phase's batched path, which today changes the floating-point result even when it answers true (a kernel
+defect, KB-PHYS-FILTERPATH1 in docs/known-bugs.md). So the world's filter goes in with the first filter and comes out
+with the last. Until the kernel fix lands, `keepPairFilter` is the workaround that keeps it in for the whole run, so a
 recorded shot stays on one path.
 
 ```tsx

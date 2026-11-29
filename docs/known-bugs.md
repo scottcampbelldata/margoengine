@@ -6,6 +6,20 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-11-29: a contact filter that accepts every pair changes the simulation (KB-PHYS-FILTERPATH1, DYN-01, physics kernel; owner lane P)
+
+- **Repro:** two `new Physics` worlds of 100 boxes resting on a floor, stepped 120 times, one with no `contactFilter`
+  and one with `contactFilter: () => true`. The kernel hash is 1666190878 without the filter and 3777800039 with it,
+  though the filter answers true for every pair (18,304 calls, about 153 a step). A filter that accepts every pair must
+  give the same result to the bit as no filter.
+- **Cause:** with a filter set, `packages/physics/kernel/src/narrow.rs` (line 651) takes the asked pairs off the batched
+  narrow-phase path, and the two paths round differently. `kernel/src/events.rs` (line 114) skips the ask while no
+  filter is set.
+- **Owner:** DYN-01, physics lane P (`docs/physics-work-queue.md`); found by lane C while building the react pair-filter
+  hooks, kernel not touched.
+- **Workaround:** `@margoengine/react/physics` installs its filter only while a filter exists, and `keepPairFilter`
+  keeps one path for a whole recorded shot.
+
 ### Fixed 2026-11-29: hiding a WFC template's root hid every tile assembled from it (KB-WFC-HIDDENTEMPLATE1, wfc assemble)
 
 - **Repro (before):** load a tile model, set `model.root.visible = false` to keep the template out of view, then
