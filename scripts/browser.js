@@ -446,6 +446,22 @@ export function reassociateMath() {
 }
 
 /**
+ * Page init script for a GPU that runs far behind the page: every `GPUBuffer.mapAsync` resolves `ms` later than the
+ * GPU finishes it (the data unchanged; errors pass through), so a pick or any other readback answers late. A fanless
+ * Intel UHD on Mesa ran 0.6 s behind the page and answered a pick 0.56 to 1.26 s after the click (KB-GPUMAIN1); a check
+ * that reads the page a fixed time after a click, instead of waiting for the answer, fails here as it did there.
+ * Native WebGPU only (the WebGL2 layer's buffers are not wrapped). `openBrowser({ readbackDelayMs })`,
+ * MARGO_READBACK_DELAY_MS or `--readback-delay=<ms>` (the `:slow-readback` scripts).
+ */
+export function delayReadback(ms) {
+  if (typeof GPUBuffer === 'undefined') return;
+  const original = GPUBuffer.prototype.mapAsync;
+  GPUBuffer.prototype.mapAsync = function (...args) {
+    return original.apply(this, args).then(() => new Promise((resolve) => setTimeout(resolve, ms)));
+  };
+}
+
+/**
  * Page init script for a slow CPU: every message a Worker posts to the page arrives `ms` later (the `onmessage` and
  * `addEventListener('message')` handlers run late; the messages are unchanged). A check that waits a fixed number of
  * frames for meshes or decodes from workers fails here as it would on a slower machine. `openBrowser({
@@ -521,6 +537,11 @@ export async function openBrowser({
       process.argv.find((a) => a.startsWith('--pipeline-delay='))?.slice('--pipeline-delay='.length) ??
       0,
   ),
+  readbackDelayMs = Number(
+    process.env.MARGO_READBACK_DELAY_MS ??
+      process.argv.find((a) => a.startsWith('--readback-delay='))?.slice('--readback-delay='.length) ??
+      0,
+  ),
   workerDelayMs = Number(
     process.env.MARGO_WORKER_DELAY_MS ??
       process.argv.find((a) => a.startsWith('--worker-delay='))?.slice('--worker-delay='.length) ??
@@ -584,6 +605,7 @@ export async function openBrowser({
     if (mathErrorScale > 0) await page.addInitScript(perturbBuiltinMath, mathErrorScale);
     if (reassociate) await page.addInitScript(reassociateMath);
     if (workerDelayMs > 0) await page.addInitScript(delayWorkerMessages, workerDelayMs);
+    if (readbackDelayMs > 0) await page.addInitScript(delayReadback, readbackDelayMs);
     // After the delay, so the count of pipelines in flight includes it (scripts/support/gpu-ready.js).
     await page.addInitScript(trackPipelines);
     // Forced compatibility: the page's WebGPU runs on the WebGL2 layer (scripts/support/compat-shim.js).
@@ -683,6 +705,7 @@ export async function openBrowser({
     if (mathErrorScale > 0) hardware.mathErrorScale = mathErrorScale;
     if (reassociate) hardware.reassociateMath = true;
     if (workerDelayMs > 0) hardware.workerDelayMs = workerDelayMs;
+    if (readbackDelayMs > 0) hardware.readbackDelayMs = readbackDelayMs;
     if (browserName === 'firefox') hardware.firefoxUserPrefs = firefoxUserPrefs;
     if (process.env.GPU_VENDOR) {
       assert.ok(

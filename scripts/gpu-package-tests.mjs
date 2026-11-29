@@ -59,6 +59,7 @@ export const ROOT = {
   'modern:test:usdz:browser': 'USDZ textures and the file-picker demo',
   'modern:test:postfx:browser': 'DOF and tonemapping pixels',
   'test:docs:browser': 'README quickstart and the task guides, run as written',
+  'test:docs:browser:slow-readback': 'the guides that pick, with every GPU readback 900 ms late (a GPU behind the page)',
   'test:modules:browser': 'Margo modules and FBX playback',
   'test:catalog:browser': 'catalog layout, clicks and clipboard',
   'test:lifecycle:browser': 'background tab, no WebGPU, fractional zoom and device loss on the stage and React',

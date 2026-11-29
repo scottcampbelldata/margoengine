@@ -179,6 +179,7 @@
     "hygiene": "node scripts/hygiene.js",
     "docs:links": "node scripts/docs-links.mjs",
     "test:docs:browser": "node scripts/docs-browser-test.mjs",
+    "test:docs:browser:slow-readback": "node scripts/docs-browser-test.mjs --only=quickstart,interaction,react-first,react-document --readback-delay=900",
     "quality": "node scripts/quality-gate.mjs",
     "check:parity": "node scripts/check-parity-table.mjs",
     "check:xr-runs": "node scripts/check-xr-runs.mjs",

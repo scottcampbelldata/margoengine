@@ -70,6 +70,18 @@ async function main() {
   const browser = await openBrowser({ startPath: url(all[0]), plugins: [assets], port: 5199 });
   const { page } = browser;
   await page.setViewportSize({ width: 1280, height: 720 });
+  // Counts the page's writes to its status line. A pick answers a frame or more after the click, and the guides write the
+  // line when it does (docs/guides/interaction.md, "Picking is asynchronous"); a GPU that runs behind the page answers
+  // a second or more later (KB-GPUMAIN1), so a click waits for the write, not a fixed time.
+  await page.addInitScript(() => {
+    globalThis.__statusWrites = 0;
+    new MutationObserver((records) => {
+      for (const r of records) {
+        const at = r.target.nodeType === 1 ? r.target : r.target.parentElement;
+        if (at?.closest?.('#status, #doc-status')) return void globalThis.__statusWrites++;
+      }
+    }).observe(document, { subtree: true, childList: true, characterData: true });
+  });
   const problems = [];
   page.on('console', (m) => m.type() === 'error' && problems.push(`console error: ${m.text()}`));
   page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
@@ -87,10 +99,18 @@ async function main() {
     const b = await box();
     return [b.x + b.width * fx, b.y + b.height * fy];
   };
+  const writes = () => page.evaluate(() => globalThis.__statusWrites);
+  /** Clicks, then waits for the page to write its status line (the pick's answer), at most 5 s. */
   const click = async (fx, fy) => {
-    const [x, y] = await at(fx, fy);
+    const [x, y] = await at(fx, fy),
+      before = await writes();
     await page.mouse.click(x, y);
-    await wait(500);
+    await page
+      .waitForFunction((n) => globalThis.__statusWrites > n, before, { timeout: 5000, polling: 50 })
+      .catch((error) => {
+        if (error.name !== 'TimeoutError') throw error; // a React guide writes nothing on a miss: read it as it stands
+      });
+    await wait(100);
   };
   const drag = async (from, to, steps = 12, button = 'left') => {
     const [x0, y0] = await at(...from),
