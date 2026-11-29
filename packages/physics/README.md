@@ -1315,6 +1315,36 @@ The accepted travel is bounded by `maxTravel`, which sets the candidate search r
 or use a faster solver rate when the trial travels farther. Use distinct sphere centres within the tray.
 `work()` reports accepted pair visits, pair impulses, plane impulses and peak travel.
 
+### Projector transport (`@margoengine/physics/projector`)
+
+Drive a film gate and a torque-limited take-up reel while the feed brake opposes winding. Each
+reel gains or loses wound film, changing its radius, inertia and angular speed. Read the accepted
+reel angles, roll radii and gate travel to animate a projector. Both spans report tension and slack.
+
+```ts
+import { ProjectorTransportSolver } from '@margoengine/physics/projector';
+import { PhysicsWorld } from '@margoengine/physics/world';
+
+const projector = await ProjectorTransportSolver.load();
+const world = new PhysicsWorld({ rate: { num: 60, den: 1 } });
+world.add(projector, {
+  feed: { hubRadius: 0.024, dryInertia: 0.00017, initialLength: 40, viscousDrag: 0.00085 },
+  takeUp: { hubRadius: 0.024, dryInertia: 0.00015, initialLength: 0, viscousDrag: 0.00085 },
+  feedBrake: 0.003,
+  takeUpTorque: 0.032,
+});
+world.advance(180);
+console.log(projector.state().takeUp.tension);
+```
+
+`load({ id, rate, signal })` defaults to ID `projector` and dyadic rate level 2 (240 Hz). Use a
+separate loaded solver per world. Defaults are 0.456 m/s (35 mm four-perforation film at 24 fps),
+a cue at zero seconds with a 0.5 s linear ramp, 0.14 mm film thickness, 0.00686 kg/m film mass,
+1,800 N/m span stiffness and 0.25 m per span. Each reel's viscous drag defaults to zero. The
+clock sets the mean gate speed. Slack has zero tension and the reels cannot run in reverse.
+A trial that exhausts the feed or stretches an entire span leaves the previous state readable.
+See [projector limits](../../docs/limits.md#loaded-projector-transport-life-07).
+
 ### GPU cloth (`@margoengine/physics/gpu-cloth`)
 
 The same cloth description, stepped in compute on WebGPU and drawn straight from the buffer the compute writes: thousands of particles a frame with no readback and no upload. Build it with `SoftBodyDesc.cloth`, `clothAnisotropic` or `trimesh` (its particles, masses, pins, edges, bend edges, damping, gravity scale and radius carry over) and pick where it runs: `soft.create(desc)` on the CPU, `GPUCloth.attach(engine, desc)` on the GPU.

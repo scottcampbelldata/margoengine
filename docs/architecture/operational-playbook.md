@@ -3264,6 +3264,15 @@ GPU list is usable for one tick at matching packed poses. Otherwise the solver e
 candidate order on the CPU. The world takes its normal snapshots with both routes. The native proof
 contains a 100,000-body tick with 50,000 contact impulses and a signed-cell replay of the same solver.
 
+LIFE-07's optional projector entry resolves two reels and their unilateral film spans on one
+deterministic native step. A single lazy Wasm module packs the reels into paired f64 SIMD lanes
+for roll geometry and inertia. Shaft and film trial data stay in private scratch memory until
+both spans and the material ledger can be committed. Only the accepted 16-word f64 region belongs
+to the world snapshot. `tests/coupling/projector.test.js` checks both rollback cases, authored clock
+boundaries, exact snapshots at 24, 30 and 60 fps and replay with a shifted origin. The registered
+projector film test checks live geometry and exact hold and rewind on WebGPU and WebGL2. Independent
+physical validation of the projector and a general mechanical actuator interface remain open.
+
 ## 2. Precise GPU mathematics
 
 WGSL permits large builtin errors and floating-point reassociation. `packages/shared/precise-math.js` provides 19 f32

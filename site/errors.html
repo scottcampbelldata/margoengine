@@ -66,6 +66,11 @@
       <p><strong>Fix.</strong> Release the first owner (call its <code>dispose()</code> or the function it returned) before attaching another, or create a separate target for the second. The message names what is already attached.</p>
     </section>
     <h2>Messages</h2>
+    <section id="physics-projector">
+      <h2><a href="#physics-projector">@margoengine/physics/projector: Projector transport</a></h2>
+      <p><strong>Cause.</strong> The reel geometry, stock, drive or film span could not supply an accepted transport step.</p>
+      <p><strong>Fix.</strong> Supply finite positive hub radii and inertias and a feed reel with film stock. Reduce the drive or use a longer span if a trial overextends the film. Serve projector-kernel.wasm beside the installed entry.</p>
+    </section>
     <section id="gpu-rigid">
       <h2><a href="#gpu-rigid">@margoengine/physics/gpu-rigid: Sphere candidates, contacts and settling</a></h2>
       <p><strong>Cause.</strong> The grid, sphere rows, device, enclosure or trial travel could not be used for a candidate or contact step.</p>

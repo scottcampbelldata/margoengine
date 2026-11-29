@@ -92,6 +92,12 @@ export const BLUEPRINTS = [
     args: ['shared'],
   },
   {
+    name: 'projector-kernel',
+    crate: 'packages/physics/projector-kernel',
+    blueprint: 'packages/physics/src/projector/projector-kernel.wasm',
+    script: 'packages/physics/scripts/build-projector-kernel.mjs',
+  },
+  {
     name: 'ice-thermal-kernel',
     crate: 'packages/physics/ice-thermal-kernel',
     blueprint: 'packages/physics/src/ice/ice-thermal-kernel.wasm',

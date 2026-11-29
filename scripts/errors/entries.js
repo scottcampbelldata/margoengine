@@ -9,6 +9,14 @@
 export const entries = [
   {
     kind: 'family',
+    id: 'physics-projector',
+    title: '@margoengine/physics/projector: Projector transport',
+    messages: [],
+    cause: 'The reel geometry, stock, drive or film span could not supply an accepted transport step.',
+    fix: 'Supply finite positive hub radii and inertias and a feed reel with film stock. Reduce the drive or use a longer span if a trial overextends the film. Serve projector-kernel.wasm beside the installed entry.',
+  },
+  {
+    kind: 'family',
     id: 'gpu-rigid',
     title: '@margoengine/physics/gpu-rigid: Sphere candidates, contacts and settling',
     messages: [],

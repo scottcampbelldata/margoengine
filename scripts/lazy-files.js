@@ -810,6 +810,14 @@ export const LAZY_FILES = [
   },
   {
     package: '@margoengine/physics',
+    file: 'packages/physics/dist/projector-kernel.wasm',
+    label: 'projector-kernel.wasm',
+    kind: 'Rust reel dynamics and unilateral film tension',
+    measure: 'file',
+    when: 'ProjectorTransportSolver.load() from the optional /projector entry',
+  },
+  {
+    package: '@margoengine/physics',
     file: 'packages/physics/dist/outdoor-sound-kernel.wasm',
     label: 'outdoor-sound-kernel.wasm',
     kind: 'Rust SIMD octave loss and time-of-flight integration',

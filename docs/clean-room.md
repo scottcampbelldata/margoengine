@@ -19599,6 +19599,35 @@ motivates the dyadic substep controls. This solver uses velocity projection with
 [Tonge et al.](https://www.richardtonge.com/papers/Tonge-2012-MassSplittingForJitterFreeParallelRigidBodySimulation-preprint.pdf).
 [Macklin et al.](https://mmacklin.com/smallsteps.pdf).
 
+### Loaded projector transport (`@margoengine/physics/projector`, LIFE-07)
+
+- Kinoton, *Operating Manual FP 30 D*, May 2011, §6.4.11. The feed spool uses drag and the
+  spring/fluid take-up clutch supplies the winding torque. Margo models this as a feed brake,
+  viscous bearing drag and independently specified take-up torque.
+  [Manual](https://patrimoine.bourgognefranchecomte.fr/documents/Kinoton_FP_30_D.pdf).
+- Hua Zhong and Lucy Y. Pao, “Regulating Web Tension in Tape Systems with Time-varying Radii,”
+  American Control Conference, 2009, §II. The film load is tangential, so each roll's load torque
+  is tension times wound radius. The roll radius and wound mass change with the stock length.
+  [Paper](https://skoge.folk.ntnu.no/prost/proceedings/acc09/data/papers/1123.pdf).
+- Hakan Koç, Dominique Knittel, Michel de Mathelin and Gabriel Abba, “Modeling and Robust Control of
+  Winding Systems for Elastic Webs,” *IEEE Transactions on Control Systems Technology*, 2002,
+  §II. The free span stretches with the mismatch of the two line speeds. The projector uses a
+  fixed geometric span, prescribed mean gate speed and tensile-only spring.
+  [Paper](https://doi.org/10.1109/87.987065).
+- SMPTE ST 56:2005 gives the 0.1870 in KS perforation pitch. Four perforations per frame at
+  24 fps give 0.4559808 m/s. SMPTE RP 106:1994 gives a take-up tension recommendation for
+  projection. It is an operating specification and supplies no held-out startup measurements.
+  [Pitch](https://pub.smpte.org/latest/st56/st0056-2005_stable2015.pdf).
+  [Tension practice](https://pub.smpte.org/pub/rp106/rp0106-1994_stable2012.pdf).
+
+A wound annulus gives `R² = h² + t L / π` and `J = J_dry + λ L (R² + h²)/2`, where `h` is hub
+radius, `t` is thickness and `λ` is line density. The film crossing the boundary co-moves with
+the roll and carries specific angular momentum `R² ω`. Since `dJ/dL = λ R²`, its momentum flux
+cancels the inertia-derivative term of the open-system shaft balance. Freeze radius and inertia
+for the force solve in each small tick. The two winding speeds and signed extensions use the
+same transfer increments in the stock and tension calculations. Margo wrote the solver and its
+determinant, stock and replay tests independently from these physical descriptions.
+
 ### GPU cloth (`@margoengine/physics/gpu-cloth`, SOFT-01, 2026-11-27)
 
 Built from papers and texts only; no engine source was read (three.js's `webgpu_compute_cloth` and Ammo's cloth were

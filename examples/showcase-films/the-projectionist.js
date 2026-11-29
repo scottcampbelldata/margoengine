@@ -4,6 +4,8 @@ import { VolumetricFog } from '@margoengine/environment/volumetric';
 import { geometryData } from '@margoengine/geometry/utils';
 import { loadGLTF } from '@margoengine/gltf/pbr';
 import { Material, Texture, UnlitMaterial } from '@margoengine/materials';
+import { ProjectorTransportSolver } from '@margoengine/physics/projector';
+import { PhysicsWorld } from '@margoengine/physics/world';
 import { finishTexture, mix, ramp, shotAt } from './film.js';
 import { surface, texturedGround } from './environment-films.js';
 import { asset as libraryAsset } from './assets.js';
@@ -12,17 +14,18 @@ const input = new URL(libraryAsset('showcase-12-15-inputs/projectionist.glb'));
 const motorStart = 49.7;
 const lampStart = 54.3;
 const countdownStart = 66;
+const framePitch = 0.187 * 0.0254 * 4;
 const feed = [0.282, 2.12, 0.105];
 const takeUp = [0.282, 0.9, 0.105];
 
-function printLeader(canvas, time) {
+function printLeader(canvas, time, illuminated) {
   const ctx = canvas.getContext('2d');
   const { width, height } = canvas;
   const running = time - countdownStart;
   const square = 34;
   ctx.fillStyle = '#161819';
   ctx.fillRect(0, 0, width, height);
-  if (time < lampStart) return;
+  if (!illuminated) return;
   if (running < 0) {
     ctx.fillStyle = '#b3aa95';
     ctx.fillRect(square, square, width - square * 2, height - square * 2);
@@ -152,11 +155,27 @@ function threadedFilm(shop, material) {
 }
 
 export async function buildProjectionist(engine, shop, cluster) {
-  const [actor, floor, plaster] = await Promise.all([
+  const [actor, floor, plaster, transport] = await Promise.all([
     loadGLTF(engine, input.href, { signal: AbortSignal.timeout(30_000) }),
     surface('concrete_floor_02', { color: '#707070', normalScale: 0.58 }),
     surface('concrete_floor_02', { color: '#655e57', normalScale: 0.3 }),
+    ProjectorTransportSolver.load(),
   ]);
+  const transportRate = 240;
+  const filmThickness = 0.00014;
+  const hub = 0.053;
+  const stockRadius = 0.208;
+  const stockLength = (radius) => (Math.PI * (radius * radius - hub * hub)) / filmThickness;
+  const drive = new PhysicsWorld({ rate: { num: transportRate, den: 1 } }).add(transport, {
+    feed: { hubRadius: hub, dryInertia: 0.016, initialLength: stockLength(stockRadius), viscousDrag: 0.006 },
+    takeUp: { hubRadius: hub, dryInertia: 0.014, initialLength: stockLength(stockRadius * 0.26), viscousDrag: 0.004 },
+    filmThickness,
+    feedBrake: 0.35,
+    takeUpTorque: 0.18,
+    rampTime: 3.2,
+  });
+  const driveStart = drive.takeSnapshot().bytes;
+  let driveFrame = 0;
   const performance = new Animation(actor);
   performance.play('Thread the projector');
   performance.loop = false;
@@ -256,7 +275,7 @@ export async function buildProjectionist(engine, shop, cluster) {
   });
   const rolls = [feed, takeUp].map((center, i) => {
     const root = group('Wound film', stand, center);
-    ring([0.208, 0.208, 0.035], filmStock, [0, 0, 0], [0, 0, Math.PI / 2], root, 72);
+    ring([stockRadius, stockRadius, 0.035], filmStock, [0, 0, 0], [0, 0, Math.PI / 2], root, 72);
     if (i) root.setScale([1, 0.26, 0.26]);
     return root;
   });
@@ -356,27 +375,35 @@ export async function buildProjectionist(engine, shop, cluster) {
     [90, [1.72, 1.75, 1.34], [1.9, 1.76, 1.49], [0.12, 1.56, -1.75], [0.05, 1.57, -1.92], 53],
   ];
   let lastPictureFrame = -1;
+  let lampWasOn = false;
   return {
     apply(time) {
       performance.seek(time);
       gate.setRotation([0, mix(-0.97, 0, ramp(time, 38.6, 41.1)), 0]);
       toggle.setRotation([0, 0, mix(-0.55, 0.53, ramp(time, 49.3, 49.8))]);
-      const speed = ramp(time, motorStart, motorStart + 3.2);
-      const elapsed = Math.max(0, time - motorStart);
-      const angle = 2.52 * elapsed * (0.53 + 0.47 * speed);
-      wheels[0].setRotation([angle, 0, 0]);
-      wheels[1].setRotation([-angle * 1.27, 0, 0]);
-      const transferred = ramp(time, motorStart, 113);
-      rolls[0].setScale([1, mix(1, 0.45, transferred), mix(1, 0.45, transferred)]);
-      rolls[1].setScale([1, mix(0.26, 0.89, transferred), mix(0.26, 0.89, transferred)]);
+      const frame = Math.max(0, Math.round((time - motorStart) * transportRate));
+      if (frame < driveFrame) drive.restoreSnapshot(driveStart);
+      if (frame !== driveFrame) {
+        drive.advance(frame);
+        driveFrame = frame;
+      }
+      const reels = transport.state();
+      wheels[0].setRotation([reels.feed.angle, 0, 0]);
+      wheels[1].setRotation([-reels.takeUp.angle, 0, 0]);
+      const feedScale = reels.feed.radius / stockRadius;
+      const takeScale = reels.takeUp.radius / stockRadius;
+      rolls[0].setScale([1, feedScale, feedScale]);
+      rolls[1].setScale([1, takeScale, takeScale]);
       for (let i = 0; i < ribbon.length; i++) ribbon[i].visible = time >= 17.7 + i * 1.54;
       const light = ramp(time, lampStart, lampStart + 0.65);
       lens.emissiveIntensity = 2.13 * light;
-      const pictureFrame = Math.floor(time * 24);
-      if (pictureFrame !== lastPictureFrame) {
-        printLeader(canvas, pictureFrame / 24);
+      const pictureFrame = Math.floor(reels.filmAdvanced / framePitch);
+      const lampOn = time >= lampStart;
+      if (pictureFrame !== lastPictureFrame || lampOn !== lampWasOn) {
+        printLeader(canvas, motorStart + pictureFrame / 24, lampOn);
         picture.update();
         lastPictureFrame = pictureFrame;
+        lampWasOn = lampOn;
       }
       cluster.setLights([
         { position: [-1.39, 2.09, -2.55], color: [1, 0.7, 0.42], intensity: 19, range: 6.5 },
@@ -401,9 +428,10 @@ export async function buildProjectionist(engine, shop, cluster) {
       [41.22, 44.73, 'The gate holds the film flat in front of the lens.'],
       [49.78, 54.15, 'The motor starts. The take-up reel begins winding.'],
       [56.1, 64.5, 'The lamp sends the image through the projection port.'],
-      [66.7, 72.7, 'The countdown fills the auditorium screen.'],
+      [68.3, 74.3, 'The countdown fills the auditorium screen.'],
     ],
     models: [actor, base, house],
+    inspection: { projectorTransport: () => transport.state() },
     dispose() {
       performance.dispose();
       actor.dispose();

@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22244075,
+  "total": 22246751,
   "history": [
     {
       "date": "2026-10-24",
@@ -16278,6 +16278,12 @@
       "commit": "dyn-08-settling-world-step",
       "reason": "DYN-08 @margoengine/physics/gpu-rigid 5154 to 7736 B gzip, ceiling 5410 to 7992 B. Add accepted world state and snapshot, shared candidate ordering, GPU preparation and validated native settling. The optional contact/settling Wasm is 4426 B gzip lazy Wasm asset. Core and stage receive zero bytes.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "life-07-projector-transport",
+      "reason": "LIFE-07 @margoengine/physics/projector starts at 2420 B gzip, ceiling 2676 B. Accepted reel state, clock and native packing share one optional entry. The numerical step is a separate 1635 B gzip lazy Wasm asset. Core and stage receive zero bytes.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17191,6 +17197,7 @@
     "@margoengine/physics/pack-ice": 7778,
     "@margoengine/physics/pbf": 5833,
     "@margoengine/physics/pedestrians": 7531,
+    "@margoengine/physics/projector": 2676,
     "@margoengine/physics/rail": 12367,
     "@margoengine/physics/robots": 5083,
     "@margoengine/physics/rod": 4755,

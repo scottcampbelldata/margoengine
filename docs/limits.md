@@ -9513,6 +9513,28 @@ can supply one step, after comparing its padded position rows with the world's c
 candidate route uses the same cell and body order. The GPU buffers and the last-route diagnostic are outside
 the snapshot. Dense-grain independent measurements remain open.
 
+## Loaded projector transport (LIFE-07)
+
+`@margoengine/physics/projector` uses one prescribed mean gate speed, two fixed span lengths, a
+passive one-way feed brake and one torque-limited take-up clutch. The motor and gate share a linear
+command ramp. The gate neither stalls nor resolves the intermittent claw, shutter or sprocket
+impacts. Film acts as an axial spring with zero compressive force. Slack is a signed extension,
+with no lateral motion or contact. Changing the renderer does not change the transport step.
+
+Each fixed tick freezes the roll radius and inertia at the start of the tick, then solves the two
+unilateral backward-Euler force balances and recomputes the radii for the accepted stock lengths.
+The shared material ledger is `L_feed + L_take + S_feed - x_feed + S_take - x_take`, with wound
+length `L`, geometric span `S` and signed extension `x`. Changes in dry shaft speed affect film
+tension, and tension applies the opposite tangential torque to the corresponding reel. The step
+rejects feed depletion and extension at or above the geometric span length before accepting its trial.
+
+The layout-1 port is 16 f64 words: feed and take-up stock lengths, angular speeds, accumulated
+angles and extensions (two words each), gate travel, the two tensions, the two radii, mean gate
+speed, mean motor torque and accepted work steps. Immutable reel and drive parameters must match
+when restoring. The renderer tests prove 8,640 native steps and exact replay. There is no published
+accuracy claim for measured projector startup or tension yet. General drivetrains, reciprocal shaft
+loads from other solvers and mount vibration are outside this entry.
+
 ## Physics world parameters and readings (own solver)
 
 `maxCcdSubsteps` is 0 (CCD off for the world) or any number that runs the one pass a step takes: the sweep resolves a body's whole step in that pass, so 2 or more is the same as 1, where Rapier uses the substeps to carry on after a first impact. `lengthUnit` scales the contact reach, the allowed penetration, the push-out speeds and the sleep speed only; the kernel's other constants (the CCD touch distance of 1 mm, the hull skin) stay in metres, so a world in kilometres or smaller than centimetres needs its own check. `timing` is wall-clock milliseconds from `performance.now()`, with the step and seven phases; it is not part of a snapshot, so a restored world reads the last step it ran, and Rapier's finer solver timers are not split out. `forEachActiveBody` lists awake dynamic bodies and moving kinematic ones as the solver's awake list holds them, in its order, not the order of creation. A vehicle's `rollInfluence` (default 0.1) moves the point its sideways grip pushes at toward the centre of mass: a car with the default does not tip over in a bend, where a value of 1 (the physical one) rolls a light, grippy car. A body whose only collider is switched off keeps its mass in the own solver and falls; Rapier works the mass out again and leaves the massless body where it is.

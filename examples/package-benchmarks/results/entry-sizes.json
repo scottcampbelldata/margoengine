@@ -15869,6 +15869,10 @@
         "raw": 19859,
         "gzip": 7736
       },
+      "./projector": {
+        "raw": 5174,
+        "gzip": 2420
+      },
       "./boundary-layer": {
         "raw": 14370,
         "gzip": 5705
@@ -19685,6 +19689,11 @@
       "raw": 11057,
       "gzip": 4426,
       "brotli": 3891
+    },
+    "packages/physics/dist/projector-kernel.wasm": {
+      "raw": 7163,
+      "gzip": 1635,
+      "brotli": 1491
     },
     "packages/physics/dist/room-sound-kernel.wasm": {
       "raw": 2717,

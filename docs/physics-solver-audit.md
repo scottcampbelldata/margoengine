@@ -276,6 +276,35 @@ An unsteady shed wake, meaningful post-stall lift, measured cambered-sail agreem
   allowance of roughly 0.16–0.18 ms. Predictions are consistently 0.042–0.133 ms early. The one
   scene validates early reflection timing. Independent amplitude, late decay and further rooms remain open.
 
+### LIFE-07 four-point pass
+
+- Point 5. `packages/physics/tests/coupling/projector.test.js` derives the first angular and tension
+  step independently. With the same drive, a taut span slows the take-up, and static feed drag can
+  hold the reel while retaining nonzero tension. The suite checks the stock ledger, the ramp boundary,
+  steady command, coded refusal and preservation of accepted state on depletion and overextension.
+- Point 6. `packages/physics/tests/coupling/projector.test.js` checks exact accepted snapshots at 24,
+  30 and 60 fps and byte-exact rewind across a signed origin shift. The native Rust tests in
+  `packages/physics/projector-kernel/src/lib.rs` exercise the same two-span solve. The shipped Wasm
+  uses paired f64 SIMD for winding geometry and inertia. `packages/physics/tests/projector-film.browser.mjs`
+  completes 8,640 native ticks with the same 797-byte snapshot (`0529c91a1ad9b717`) on both renderers.
+- Point 7. `packages/physics/tests/projector-film.browser.mjs` draws live reel and film geometry in the
+  same fixed-camera cutaway on WebGPU and WebGL2. Added load drops take-up spin from 20.36 to 4.44 rad/s
+  under the same torque. The feed roll shrinks from 49.48 to 42.16 mm, take-up grows from 25.06 to
+  36.03 mm and both renderers replay their raw frames exactly. The spin, load and winding changes
+  affect 12,321, 2,480 and 16,444 pixels at 896 × 504. In the authored *The Projectionist* shot the
+  take-up reaches 2.19 rad/s at 50.8 s. At 70.2 s each renderer reports 8.618 m advanced with 1.754 N
+  feed and 2.584 N take-up tension. That shot uses local production assets. The registered test has
+  a self-contained scene.
+- Point 8. [Limits](limits.md#loaded-projector-transport-life-07) record the mean-speed gate, the
+  two-span model, snapshot layout, accepted-state constraints and validation scope.
+
+Point 2 remains open. Dos Reis, Couto and Morandin Junior's independent geared-motor traces record
+drive voltage, current and speed for a different gearbox and inertial load. They have no projector
+film or span tension and are unsuitable for measuring this transport's error. The analytic tests
+and two-renderer results do not use those traces as inputs or reference measurements. Intermittent
+film advance, optical and mount dynamics, and the general PA-80 mechanism path remain open.
+[Data](https://data.mendeley.com/datasets/2rkpsss6fd/2).
+
 ### DYN-08 four-point pass
 
 - Point 5 (`76bb68d231`). `packages/physics/tests/coupling/gpu-rigid-settling.test.js` checks free fall, a supported sphere,

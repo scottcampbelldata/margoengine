@@ -3711,6 +3711,10 @@
       "types": "./dist/physics/gpu-rigid.d.ts",
       "import": "./dist/physics/gpu-rigid.js"
     },
+    "./physics/projector": {
+      "types": "./dist/physics/projector.d.ts",
+      "import": "./dist/physics/projector.js"
+    },
     "./physics/boundary-layer": {
       "types": "./dist/physics/boundary-layer.d.ts",
       "import": "./dist/physics/boundary-layer.js"

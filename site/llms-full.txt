@@ -1359,7 +1359,7 @@ console.log(meshes.length);
 ## No bundler: an import map from a CDN
 
 Every entry is a plain ES module, so a page can load Margo straight from a CDN with an import map.
-`margoengine/dist/importmap.json` maps every `margoengine` and `@margoengine/*` entry (3,508 of them) to jsDelivr;
+`margoengine/dist/importmap.json` maps every `margoengine` and `@margoengine/*` entry (3,510 of them) to jsDelivr;
 copy it into the page, or only the lines your imports reach:
 
 ```html
@@ -14275,6 +14275,28 @@ WebGPU generates ordered candidates and the native SIMD kernel applies gravity a
 can supply one step, after comparing its padded position rows with the world's current rows. The matching CPU
 candidate route uses the same cell and body order. The GPU buffers and the last-route diagnostic are outside
 the snapshot. Dense-grain independent measurements remain open.
+
+## Loaded projector transport (LIFE-07)
+
+`@margoengine/physics/projector` uses one prescribed mean gate speed, two fixed span lengths, a
+passive one-way feed brake and one torque-limited take-up clutch. The motor and gate share a linear
+command ramp. The gate neither stalls nor resolves the intermittent claw, shutter or sprocket
+impacts. Film acts as an axial spring with zero compressive force. Slack is a signed extension,
+with no lateral motion or contact. Changing the renderer does not change the transport step.
+
+Each fixed tick freezes the roll radius and inertia at the start of the tick, then solves the two
+unilateral backward-Euler force balances and recomputes the radii for the accepted stock lengths.
+The shared material ledger is `L_feed + L_take + S_feed - x_feed + S_take - x_take`, with wound
+length `L`, geometric span `S` and signed extension `x`. Changes in dry shaft speed affect film
+tension, and tension applies the opposite tangential torque to the corresponding reel. The step
+rejects feed depletion and extension at or above the geometric span length before accepting its trial.
+
+The layout-1 port is 16 f64 words: feed and take-up stock lengths, angular speeds, accumulated
+angles and extensions (two words each), gate travel, the two tensions, the two radii, mean gate
+speed, mean motor torque and accepted work steps. Immutable reel and drive parameters must match
+when restoring. The renderer tests prove 8,640 native steps and exact replay. There is no published
+accuracy claim for measured projector startup or tension yet. General drivetrains, reciprocal shaft
+loads from other solvers and mount vibration are outside this entry.
 
 ## Physics world parameters and readings (own solver)
 

@@ -551,6 +551,10 @@ const ASSETS = [
     'Kitty Hawk film, the Wright camp (1903 hangar, 1901 shed, launching rail, props): build_camp.py reads CC0 4K texture sets that are never committed and live only in the asset library beside the checkout, with the built models: Poly Haven Hinoki Planks (https://polyhaven.com/a/hinoki_planks), Wood Planks Grey (https://polyhaven.com/a/wood_planks_grey) and Bitumen (https://polyhaven.com/a/bitumen), CC0 1.0 (https://polyhaven.com/license). The models are Margo-made in Blender by script, from National Park Service, Library of Congress and published diary descriptions and photographs cited in the label',
   ],
   [
+    'docs/physics-solver-audit.md',
+    'LIFE-07 validation research only: Permanent Magnet Direct Current Worm Geared Motor Data: Voltage, Current, and Speed, v2, Wallace dos Reis, Giselle Couto and Orides Morandin Junior, 2021, https://data.mendeley.com/datasets/2rkpsss6fd/2, CC BY 4.0. The independent workbook was inspected for suitability and is excluded from the repository and packages. It measures a different mechanism with no film tension, and provides no projector validation or calibration.',
+  ],
+  [
     'scripts/reference-rendering/NOTICE.md',
     'batch 160 outside reference data, never shipped: Khronos MetalRoughSpheresNoTextures (CC0-1.0, Krill Gavrilov, 2019) and the IORTestGrid determinism fixture (CC0-1.0, Eric Chadwick, 2023), pinned source/scene/picture hashes and hosted Sample Viewer PNG provenance; original assets, legal notices and pictures stay in engine-bench/batch-160. Also records outside standard assets for the existing gltf/pbr GPU checks',
   ],
