@@ -175,6 +175,9 @@ pub struct World {
     /// A membrane on the closed surface (src/membrane.rs): per body, mu H in N/m (0 for none); per triangle of `vtri`, the
     /// inverse of its rest shape in its own plane (row major: mt_a, mt_b; mt_c, mt_d) and its rest area.
     pub vb_mu: Col<f32>,
+    /// The membrane's network law (membrane.rs `Law`): per body, Ge H in N/m and 3 lambda_max^2 (0 for neo-Hookean).
+    pub vb_me: Col<f32>,
+    pub vb_lock: Col<f32>,
     pub mt_a: Col<f32>,
     pub mt_b: Col<f32>,
     pub mt_c: Col<f32>,
@@ -378,7 +381,7 @@ impl World {
         for v in [&mut self.vgx, &mut self.vgy, &mut self.vgz] {
             grow(v, particles);
         }
-        for v in [&mut self.vb_target, &mut self.vb_ambient, &mut self.vb_omega, &mut self.vb_zeta, &mut self.vb_lambda, &mut self.vb_mu] {
+        for v in [&mut self.vb_target, &mut self.vb_ambient, &mut self.vb_omega, &mut self.vb_zeta, &mut self.vb_lambda, &mut self.vb_mu, &mut self.vb_me, &mut self.vb_lock] {
             grow(v, bodies);
         }
         grow(&mut self.vb_on, bodies);
@@ -552,6 +555,9 @@ impl World {
         }
         if vertex_block {
             self.solve_vertex_block_translation(h);
+        }
+        if membrane {
+            self.solve_membrane_translation(h);
         }
         if cloth_block {
             self.limit_cloth_blocks();

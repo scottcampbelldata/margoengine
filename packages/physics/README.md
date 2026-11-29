@@ -2055,6 +2055,28 @@ console.log(ball.centerOfMass(), ball.surfaceVolume());
   for (let i = 0; i < 120; i++) physics.step();
   console.log(balloon.gasState());
   ```
+- **Rubber that stiffens.** The neo-Hookean sheet is the fast default and is good to a stretch of about 1.5; past that
+  real rubber stiffens as its chains run out of length. `membrane.network: {lockingStretch, entanglement}` makes the
+  sheet the nonaffine network of Davidson and Goulbourne (2013): crosslinked chains that lock at `lockingStretch` and
+  entanglements that carry the share `entanglement` of `shearModulus`. Fitted to Treloar's (1944) uniaxial test alone
+  (the numbers below), the kernel's sheet gives his equibiaxial and pure-shear tests, both held out, within their 95%
+  prediction intervals at all 26 points, and a balloon blown to three times its radius holds the closed form's pressure
+  within 0.1%. A sheet thrown past its lock is pulled back by a finite force.
+
+  <!-- example:node -->
+  ```js
+  import { Physics } from '@margoengine/physics';
+  import { SoftBodies, SoftBodyDesc } from '@margoengine/physics/soft';
+  import { sphereGeometry } from '@margoengine/geometry/primitives';
+
+  await Physics.load();
+  const physics = new Physics(null, { gravity: [0, 0, 0] });
+  const soft = await SoftBodies.attach(physics);
+  const rubber = { shearModulus: 371e3, thickness: 0.5e-3, network: { lockingStretch: 4.93, entanglement: 0.387 } };
+  const balloon = soft.create(SoftBodyDesc.volume(sphereGeometry(0.1, 16, 12), { pressure: 900_000, membrane: rubber }));
+  for (let i = 0; i < 120; i++) physics.step();
+  console.log(balloon.gasState());
+  ```
 - **Venting and bursting.** `body.openVent({particle, area})` opens a hole in a gas shell: the gas leaves as an ideal gas
   through an orifice (choked above a pressure ratio of 1.89 for air, `dischargeCoefficient` default 0.61, a sharp-edged hole
   in a thin wall), the fill's pressure falls as it goes, and the jet pushes the shell the other way, so a loose balloon flies

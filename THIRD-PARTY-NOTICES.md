@@ -809,3 +809,15 @@ A. I. Gmel, E. H. Haraldsdóttir, F. M. Serra Bragança, A. M. Cruz and M. A. We
 ### AERO-02 flume diagnostic data
 
 `packages/physics/scripts/aero02-sail-measured.mjs` includes camber section samples derived from the zero-twist specimen in Abel Arredondo Galeana and Ignazio Maria Viola’s [PIV dataset for near wake of spinnaker (2020)](https://doi.org/10.7488/ds/2857), University of Edinburgh, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The archived solid was reduced to a sampled midsurface with dimensions rounded to 0.01 mm. The script identifies the archive member and checksum. Held-out force coefficients transcribe five Figure 4(a) readings from Abel Arredondo-Galeana, Holger Babinsky and Ignazio Maria Viola, [Vortex Flow of Downwind Sails (2023)](https://doi.org/10.1017/flo.2023.1), also CC BY 4.0. This repository contains the derived numbers and source references.
+
+## Treloar (1944) rubber stress-stretch measurements
+
+- **Source:** L. R. G. Treloar, "Stress-strain data for vulcanised rubber under various types of deformation",
+  Transactions of the Faraday Society 40 (1944) 59-70, https://doi.org/10.1039/TF9444000059, as transcribed in the
+  Rubber20 benchmark of H. Holthusen, M. Flaschel, D. Martonova and E. Kuhl, "Benchmarking data-driven material models
+  on the classic Treloar dataset (source code and results)", Zenodo (2026), https://doi.org/10.5281/zenodo.21915635,
+  file `CODEs/RUBBER/rubber20_data.py`.
+- **Licence:** Creative Commons Attribution 4.0 International (CC BY 4.0), the Zenodo record's; the measurements are
+  Treloar's.
+- **Taken:** the three measured series of stretch against nominal stress (uniaxial, equibiaxial, pure shear; 14 points
+  each), as `packages/physics/tests/data/treloar-1944.json`. Data only; no code.

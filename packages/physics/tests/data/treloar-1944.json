@@ -1,0 +1,19 @@
+{
+  "source": "L. R. G. Treloar, 'Stress-strain data for vulcanised rubber under various types of deformation', Trans. Faraday Soc. 40 (1944) 59-70, as transcribed in the Rubber20 benchmark of Holthusen, Flaschel, Martonova and Kuhl, 'Benchmarking data-driven material models on the classic Treloar dataset (source code and results)', Zenodo (2026), doi:10.5281/zenodo.21915635, file CODEs/RUBBER/rubber20_data.py",
+  "licence": "CC BY 4.0 (the Zenodo record); the measurements are Treloar's (1944)",
+  "taken": "the three measured stretch and nominal (first Piola-Kirchhoff) stress series only; no code",
+  "units": { "stretch": "1", "stress": "MPa, nominal (force per undeformed area)" },
+  "note": "The record's own NN copy differs at the second pure-shear stress (0.063 vs 0.0625 MPa); the record's canonical value 0.0625 is used.",
+  "uniaxial": {
+    "stretch": [1.0, 1.13, 1.41, 1.89, 2.45, 3.06, 3.62, 4.06, 4.82, 5.41, 5.79, 6.23, 6.96, 7.25],
+    "stress": [0.0, 0.136, 0.334, 0.519, 0.68, 0.866, 1.06, 1.24, 1.6, 1.95, 2.3, 2.68, 3.78, 4.49]
+  },
+  "equibiaxial": {
+    "stretch": [1.0, 1.08, 1.15, 1.21, 1.32, 1.43, 1.7, 1.95, 2.5, 3.04, 3.44, 4.03, 4.26, 4.45],
+    "stress": [0.0, 0.16, 0.26, 0.331, 0.439, 0.514, 0.657, 0.773, 0.968, 1.26, 1.47, 1.97, 2.23, 2.45]
+  },
+  "pureShear": {
+    "stretch": [1.0, 1.05, 1.13, 1.2, 1.33, 1.45, 1.86, 2.4, 2.99, 3.5, 3.98, 4.39, 4.72, 4.99],
+    "stress": [0.0, 0.0625, 0.158, 0.238, 0.33, 0.417, 0.594, 0.767, 0.945, 1.13, 1.3, 1.48, 1.64, 1.82]
+  }
+}

@@ -332,6 +332,45 @@ impl World {
     /// Minimize the implicit objective along the free translation after the local sweeps.
     /// Internal strain and its damping only depend on relative positions. Translating an
     /// unpinned body to its inertial mass center changes only the quadratic inertial term.
+    /// Takes off the net translation a body's block passes left in it. Its elastic energy does not change when the whole
+    /// body moves, so the step's potential is least, over such moves, where the mass-weighted mean of (x - target) is zero:
+    /// the passes, which visit one particle at a time, reach that only once converged, and until then the body would gain
+    /// momentum from its own inner forces.
+    pub(crate) fn free_translation(&mut self, b: usize, h: f32) {
+        // A body the passes held off a still body has an outside reaction, as a pinned one has: its translation is not free.
+        if self.bsleep[b] != 0 || self.pressed[b] != 0 {
+            return;
+        }
+        let first = self.b_first[b] as usize;
+        let last = first + self.b_count[b] as usize;
+        let mut total_mass = 0.0;
+        let mut residual = [0.0; 3];
+        for i in first..last {
+            let inverse_mass = self.w[i] as f64;
+            if inverse_mass == 0.0 {
+                // A pin supplies an external reaction, so uniform translation is not free.
+                total_mass = 0.0;
+                break;
+            }
+            let mass = inverse_mass.recip();
+            total_mass += mass;
+            let target = [self.px[i] + h * self.vx[i], self.py[i] + h * self.vy[i], self.pz[i] + h * self.vz[i]];
+            let solved = [self.x[i], self.y[i], self.z[i]];
+            for a in 0..3 {
+                residual[a] += mass * (target[a] as f64 - solved[a] as f64);
+            }
+        }
+        if total_mass == 0.0 {
+            return;
+        }
+        let delta = residual.map(|value| value / total_mass);
+        for i in first..last {
+            self.x[i] = (self.x[i] as f64 + delta[0]) as f32;
+            self.y[i] = (self.y[i] as f64 + delta[1]) as f32;
+            self.z[i] = (self.z[i] as f64 + delta[2]) as f32;
+        }
+    }
+
     pub(crate) fn solve_vertex_block_translation(&mut self, h: f32) {
         // The host keeps cell ranges contiguous by body, including after compaction or a cut.
         let mut previous = None;
@@ -344,38 +383,7 @@ impl World {
                 continue;
             }
             previous = Some(b);
-            // A body the passes held off a still body has an outside reaction, as a pinned one has: its translation is not free.
-            if self.bsleep[b] != 0 || self.pressed[b] != 0 {
-                continue;
-            }
-            let first = self.b_first[b] as usize;
-            let last = first + self.b_count[b] as usize;
-            let mut total_mass = 0.0;
-            let mut residual = [0.0; 3];
-            for i in first..last {
-                let inverse_mass = self.w[i] as f64;
-                if inverse_mass == 0.0 {
-                    // A pin supplies an external reaction, so uniform translation is not free.
-                    total_mass = 0.0;
-                    break;
-                }
-                let mass = inverse_mass.recip();
-                total_mass += mass;
-                let target = [self.px[i] + h * self.vx[i], self.py[i] + h * self.vy[i], self.pz[i] + h * self.vz[i]];
-                let solved = [self.x[i], self.y[i], self.z[i]];
-                for a in 0..3 {
-                    residual[a] += mass * (target[a] as f64 - solved[a] as f64);
-                }
-            }
-            if total_mass == 0.0 {
-                continue;
-            }
-            let delta = residual.map(|value| value / total_mass);
-            for i in first..last {
-                self.x[i] = (self.x[i] as f64 + delta[0]) as f32;
-                self.y[i] = (self.y[i] as f64 + delta[1]) as f32;
-                self.z[i] = (self.z[i] as f64 + delta[2]) as f32;
-            }
+            self.free_translation(b, h);
         }
     }
 }

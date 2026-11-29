@@ -35,9 +35,73 @@ fn cross(a: V3, b: V3) -> V3 {
     [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
 
-/// One triangle's terms at one of its corners: the energy per rest area over mu H, its gradient (same scale) and q, the
-/// gradient of the area stretch J; None for a triangle flattened to no area.
-fn corner_terms(e1: V3, e2: V3, m: [f64; 4], s: [f64; 2]) -> Option<(f64, V3, V3, f64)> {
+/// The sheet's law: its energy per rest area as a function of T = tr C and the area stretch J (the thickness stretch is 1 / J).
+///
+/// With `lock` 0 it is the neo-Hookean sheet above, (mu / 2) (T + 1 / J^2 - 3), `mu` being mu H.
+///
+/// With `lock` = 3 lambda_max^2 it is the nonaffine network of Davidson and Goulbourne ("A nonaffine network model for
+/// elastomers undergoing finite deformations", J. Mech. Phys. Solids 61, 2013): crosslinked chains that lock as I1 nears
+/// 3 lambda_max^2, and entanglements that act on the principal stretches,
+///   W = Gc [I1 / 6 - lambda_max^2 ln(3 lambda_max^2 - I1)] + Ge sum_i (lambda_i + 1 / lambda_i),
+/// with `mu` = Gc H and `entangle` = Ge H. In the sheet I1 = T + 1 / J^2, and with s = lambda_1 + lambda_2 = sqrt(T + 2 J)
+/// the sums are s + 1 / J and s / J + J, so the law is still a function of T and J alone. Past 99% of the lock the
+/// logarithm is continued by its second-order Taylor polynomial, so a sheet thrown past its lock has a finite energy and
+/// is pulled back.
+#[derive(Clone, Copy)]
+pub(crate) struct Law {
+    pub mu: f64,
+    pub entangle: f64,
+    pub lock: f64,
+}
+
+/// A law's value, its first derivatives by (T, J) and its second ones (TT, TJ, JJ).
+pub(crate) type LawTerms = (f64, [f64; 2], [f64; 3]);
+
+impl Law {
+    /// -ln(lock - i1) and its first two derivatives, continued past 99% of the lock.
+    fn chain(self, i1: f64) -> [f64; 3] {
+        let edge = 0.99 * self.lock;
+        let gap = self.lock - if i1 < edge { i1 } else { edge };
+        let over = if i1 < edge { 0.0 } else { (i1 - edge) / gap };
+        [-ln(gap) + over + 0.5 * over * over, (1.0 + over) / gap, 1.0 / (gap * gap)]
+    }
+
+    pub(crate) fn terms(self, t: f64, j: f64) -> LawTerms {
+        let j2 = j * j;
+        let j3 = j2 * j;
+        if !(self.lock > 0.0) {
+            return (0.5 * self.mu * (t + 1.0 / j2 - 3.0), [0.5 * self.mu, -self.mu / j3], [0.0, 0.0, 3.0 * self.mu / (j2 * j2)]);
+        }
+        let i1 = t + 1.0 / j2;
+        let lm2 = self.lock / 3.0;
+        let [l, l1, l2] = self.chain(i1);
+        let [rest, _, _] = self.chain(3.0);
+        // A(I1) = Gc [(I1 - 3) / 6 + lm2 (L - L(3))], and I1's derivatives by J: -2 / J^3 and 6 / J^4.
+        let a = self.mu * ((i1 - 3.0) / 6.0 + lm2 * (l - rest));
+        let a1 = self.mu * (1.0 / 6.0 + lm2 * l1);
+        let a2 = self.mu * lm2 * l2;
+        let ij = -2.0 / j3;
+        // B = Ge [s (1 + 1 / J) + 1 / J + J - 6].
+        let s = sqrt64(t + 2.0 * j);
+        let s3 = s * s * s;
+        let (st, sj, stt, stj, sjj) = (0.5 / s, 1.0 / s, -0.25 / s3, -0.5 / s3, -1.0 / s3);
+        let k = 1.0 + 1.0 / j;
+        let e = self.entangle;
+        let value = a + e * (s * k + 1.0 / j + j - 6.0);
+        let first = [a1 + e * st * k, a1 * ij + e * (sj * k - s / j2 - 1.0 / j2 + 1.0)];
+        let second = [
+            a2 + e * stt * k,
+            a2 * ij + e * (stj * k - st / j2),
+            a2 * ij * ij + a1 * 6.0 / (j2 * j2) + e * (sjj * k - 2.0 * sj / j2 + 2.0 * s / j3 + 2.0 / j3),
+        ];
+        (value, first, second)
+    }
+}
+
+/// A triangle's stretch at one of its corners: T = tr C, J, half the gradient of T, the gradient q of J, and w, with
+/// which the Hessian of J at the corner is (|w|^2 I - w w^T - q q^T) / J (J = |n| and n moves by d x w when the corner
+/// moves by d); None for a triangle flattened to no area.
+fn corner_terms(e1: V3, e2: V3, m: [f64; 4], s: [f64; 2]) -> Option<(f64, f64, V3, V3, V3)> {
     // F = [e1 e2] Dm^-1, the inverse stored row major: f0 = m00 e1 + m10 e2, f1 = m01 e1 + m11 e2.
     let f0 = [0, 1, 2].map(|k| m[0] * e1[k] + m[2] * e2[k]);
     let f1 = [0, 1, 2].map(|k| m[1] * e1[k] + m[3] * e2[k]);
@@ -47,14 +111,23 @@ fn corner_terms(e1: V3, e2: V3, m: [f64; 4], s: [f64; 2]) -> Option<(f64, V3, V3
         return None;
     }
     let u = [n[0] / j, n[1] / j, n[2] / j];
-    // dJ/dx = s0 (f1 x u) + s1 (u x f0).
-    let a = cross(f1, u);
-    let b = cross(u, f0);
-    let q = [0, 1, 2].map(|k| s[0] * a[k] + s[1] * b[k]);
-    let energy = 0.5 * (dot(f0, f0) + dot(f1, f1) + 1.0 / (j * j) - 3.0);
-    let inv3 = 1.0 / (j * j * j);
-    let grad = [0, 1, 2].map(|k| s[0] * f0[k] + s[1] * f1[k] - inv3 * q[k]);
-    Some((energy, grad, q, j))
+    let w = [0, 1, 2].map(|k| s[0] * f1[k] - s[1] * f0[k]);
+    // dJ/dx = w x u.
+    let q = cross(w, u);
+    let half = [0, 1, 2].map(|k| s[0] * f0[k] + s[1] * f1[k]);
+    Some((dot(f0, f0) + dot(f1, f1), j, half, q, w))
+}
+
+/// The part of a symmetric 2 x 2 matrix (xx, xy, yy) with no negative eigenvalue, as its eigenvalues and unit vectors.
+fn positive_part(m: [f64; 3]) -> [(f64, [f64; 2]); 2] {
+    let mean = 0.5 * (m[0] + m[2]);
+    let half = 0.5 * (m[0] - m[2]);
+    let r = sqrt64(half * half + m[1] * m[1]);
+    // The eigenvector of mean + r, taken from the larger of its two forms so it is never 0 / 0.
+    let v = if half >= 0.0 { [half + r, m[1]] } else { [m[1], r - half] };
+    let n = sqrt64(v[0] * v[0] + v[1] * v[1]);
+    let v = if n > 0.0 { [v[0] / n, v[1] / n] } else { [1.0, 0.0] };
+    [((mean + r).max(0.0), v), ((mean - r).max(0.0), [-v[1], v[0]])]
 }
 
 impl World {
@@ -83,7 +156,29 @@ impl World {
                 }
             }
         }
+        // A shell imploding fast can be carried through itself by the step's own prediction, x = previous + h v, to where
+        // its gas has no volume and its energy no value, and no pass could then start. Such a body starts its passes
+        // from where it was instead: the passes' target is still the prediction, so its momentum is kept, and each move
+        // lowers the potential, whose -nRT ln V keeps the volume positive from there (KB-SOFT-MEMBRANEIMPLODE1).
+        for b in 0..self.bodies {
+            if !(self.vb_mu[b] > 0.0) || self.vb_count[b] == 0 || self.vb_on[b] != 2 || self.membrane_volume(b) > 0.0 {
+                continue;
+            }
+            let p0 = self.b_first[b] as usize;
+            for i in p0..p0 + self.b_count[b] as usize {
+                if self.w[i] > 0.0 {
+                    self.x[i] = self.px[i];
+                    self.y[i] = self.py[i];
+                    self.z[i] = self.pz[i];
+                }
+            }
+        }
         true
+    }
+
+    /// The body's sheet law (see [`Law`]): `vb_lock` 0 for neo-Hookean, else 3 lambda_max^2 of the network law.
+    fn membrane_law(&self, b: usize) -> Law {
+        Law { mu: self.vb_mu[b] as f64, entangle: self.vb_me[b] as f64, lock: self.vb_lock[b] as f64 }
     }
 
     fn membrane_position(&self, i: usize) -> V3 {
@@ -114,12 +209,12 @@ impl World {
             let k = s % 3;
             let p = [0, 1, 2].map(|c| if c == k { moved } else { self.membrane_position(self.vtri[3 * t + c] as usize) });
             let m = [self.mt_a[t] as f64, self.mt_b[t] as f64, self.mt_c[t] as f64, self.mt_d[t] as f64];
-            let scale = self.vb_mu[self.pbody[i] as usize] as f64 * self.mt_area[t] as f64;
-            if !(scale > 0.0) {
+            let area = self.mt_area[t] as f64;
+            if !(area > 0.0) {
                 continue;
             }
             match corner_terms(sub(p[1], p[0]), sub(p[2], p[0]), m, [0.0, 0.0]) {
-                Some((e, _, _, _)) => energy += scale * e,
+                Some((tr, j, _, _, _)) => energy += area * self.membrane_law(self.pbody[i] as usize).terms(tr, j).0,
                 None => return f64::INFINITY,
             }
         }
@@ -133,6 +228,16 @@ impl World {
         energy
     }
 
+    /// After the passes: each membrane body's net translation is taken off (vertex_block.rs `free_translation`), so a
+    /// balloon let go does not fly off on its own inner forces (KB-SOFT-MEMBRANEDRIFT1).
+    pub(crate) fn solve_membrane_translation(&mut self, h: f32) {
+        for b in 0..self.bodies {
+            if self.vb_mu[b] > 0.0 && self.vb_count[b] > 0 {
+                self.free_translation(b, h);
+            }
+        }
+    }
+
     /// One pass over the particles on membranes.
     pub(crate) fn solve_membranes(&mut self, h: f32) {
         let dt = h as f64;
@@ -143,7 +248,7 @@ impl World {
             }
             let mut volume = self.membrane_volume(b);
             let gas = if self.vb_on[b] == 2 { Some((self.vb_target[b] as f64, self.vb_ambient[b] as f64)) } else { None };
-            let mu = self.vb_mu[b] as f64;
+            let law = self.membrane_law(b);
             let p0 = self.b_first[b] as usize;
             for i in p0..p0 + self.b_count[b] as usize {
                 if self.mh_head[i] == NONE || !(self.w[i] > 0.0) {
@@ -162,6 +267,8 @@ impl World {
                 let mut gv = [0.0; 3];
                 let mut slot = self.mh_head[i];
                 let mut flat = false;
+                // The square of the shortest edge at this particle.
+                let mut reach = f64::INFINITY;
                 while slot != NONE {
                     let s = slot as usize;
                     slot = self.mh_next[s];
@@ -175,6 +282,9 @@ impl World {
                         _ => [m[2], m[3]],
                     };
                     let (e1, e2) = (sub(p[1], p[0]), sub(p[2], p[0]));
+                    for edge in [sub(p[(k + 1) % 3], p[k]), sub(p[(k + 2) % 3], p[k])] {
+                        reach = reach.min(dot(edge, edge));
+                    }
                     // The volume's gradient at this corner: the triangle's area normal over 3 (src/volume.rs).
                     let an = cross(e1, e2);
                     for a in 0..3 {
@@ -184,22 +294,39 @@ impl World {
                     if !(self.mt_area[t] > 0.0) {
                         continue;
                     }
-                    let Some((_, g, q, j)) = corner_terms(e1, e2, m, coefficients) else {
+                    let Some((tr, j, half, q, w)) = corner_terms(e1, e2, m, coefficients) else {
                         flat = true;
                         continue;
                     };
-                    let scale = h2 * mu * self.mt_area[t] as f64;
+                    let scale = h2 * self.mt_area[t] as f64;
+                    let (_, first, second) = law.terms(tr, j);
                     for a in 0..3 {
-                        grad[a] += scale * g[a];
+                        grad[a] += scale * (2.0 * first[0] * half[a] + first[1] * q[a]);
                     }
-                    let iso = scale * (coefficients[0] * coefficients[0] + coefficients[1] * coefficients[1]);
-                    let rank = scale * 3.0 / (j * j * j * j);
-                    hess[0] += iso + rank * q[0] * q[0];
-                    hess[1] += iso + rank * q[1] * q[1];
-                    hess[2] += iso + rank * q[2] * q[2];
-                    hess[3] += rank * q[0] * q[1];
-                    hess[4] += rank * q[0] * q[2];
-                    hess[5] += rank * q[1] * q[2];
+                    // The Hessian, kept positive: T's is 2 |s|^2 I; J's, (|w|^2 I - w w^T - q q^T) / J, is positive (J is
+                    // the norm of a function affine in the corner), so it is dropped where the law's slope by J is
+                    // negative; and the law's own curvature by (T, J) enters by its positive part.
+                    let pull = first[1].max(0.0) / j;
+                    let ww = dot(w, w);
+                    let iso = scale
+                        * (2.0 * first[0].max(0.0) * (coefficients[0] * coefficients[0] + coefficients[1] * coefficients[1])
+                            + pull * ww);
+                    let mut rank = |v: V3, weight: f64| {
+                        hess[0] += weight * v[0] * v[0];
+                        hess[1] += weight * v[1] * v[1];
+                        hess[2] += weight * v[2] * v[2];
+                        hess[3] += weight * v[0] * v[1];
+                        hess[4] += weight * v[0] * v[2];
+                        hess[5] += weight * v[1] * v[2];
+                    };
+                    rank(w, -scale * pull);
+                    rank(q, -scale * pull);
+                    for (value, v) in positive_part(second) {
+                        rank([0, 1, 2].map(|a| 2.0 * v[0] * half[a] + v[1] * q[a]), scale * value);
+                    }
+                    hess[0] += iso;
+                    hess[1] += iso;
+                    hess[2] += iso;
                 }
                 if flat {
                     continue;
@@ -220,6 +347,16 @@ impl World {
                 let mut step = crate::vertex_block::solve(hess, grad).map(|v| -v);
                 if !step.iter().all(|v| v.is_finite()) || dot(step, step) == 0.0 {
                     continue;
+                }
+                // One pass moves a particle at most half its shortest edge. The gas pushes every particle with its whole
+                // pressure, and a particle solved alone against a fill far above what the sheet holds would otherwise
+                // leap out through its neighbours as a spike, leaving a tangle whose signed volume means nothing
+                // (KB-SOFT-MEMBRANESPIKE1). A shorter step along the same descent direction is still cut back until the
+                // potential falls.
+                let long = dot(step, step);
+                if long > 0.25 * reach {
+                    let scale = sqrt64(0.25 * reach / long);
+                    step = step.map(|v| v * scale);
                 }
                 let inertia = |d: V3| {
                     let r = [x[0] + d[0] - target[0], x[1] + d[1] - target[1], x[2] + d[2] - target[2]];

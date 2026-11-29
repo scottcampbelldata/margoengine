@@ -2496,6 +2496,8 @@ class SoftBody {
     volumeOn: boolean;
     membrane: number;
     membraneRest: Float32Array;
+    membraneEntangle: number;
+    membraneLock: number;
     burstStretch: number | null;
     vents: SoftVent[];
     cues: SoftCue[];
@@ -2636,6 +2638,8 @@ class SoftBodyDesc {
     gas: SoftGasPressure | null;
     membrane: number;
     burstStretch: number | null;
+    membraneEntangle: number;
+    membraneLock: number;
     groups: number | undefined;
     selfContacts: boolean;
     selfFriction: number;
@@ -2858,6 +2862,12 @@ interface SoftMembrane {
     readonly shearModulus: number;
     readonly thickness: number;
     readonly burstStretch?: number;
+    readonly network?: SoftMembraneNetwork;
+}
+
+interface SoftMembraneNetwork {
+    readonly lockingStretch: number;
+    readonly entanglement?: number;
 }
 
 class SoftMeshBinding {

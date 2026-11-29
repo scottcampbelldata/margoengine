@@ -1182,7 +1182,8 @@ export interface SoftVolumeOptions {
   /**
    * `'surface'` tier with a gas fill (`pressure`): the shell is a hyperelastic sheet of rubber in place of springs, an
    * incompressible neo-Hookean membrane of `shearModulus` and `thickness` ({@link SoftMembrane}), so a balloon or a ball
-   * inflates, stiffens and squashes as the sheet and the gas balance (default none: the springs of `stiffness`).
+   * inflates, stiffens and squashes as the sheet and the gas balance (default none: the springs of `stiffness`). Its
+   * `network` makes it a chain network that stiffens at large stretch, as measured rubber does.
    */
   readonly membrane?: SoftMembrane;
 }
@@ -1204,6 +1205,26 @@ export interface SoftMembrane {
    * it, the sheet tears there, its gas goes, and {@link SoftBodies.onBurst} reports it. Above 1.
    */
   readonly burstStretch?: number;
+  /**
+   * Makes the sheet a chain network that stiffens as its chains run out of length ({@link SoftMembraneNetwork}), which
+   * the neo-Hookean sheet cannot (default none: neo-Hookean, the fast law, good to a stretch of about 1.5).
+   */
+  readonly network?: SoftMembraneNetwork;
+}
+
+/**
+ * A stiffening law for a membrane ({@link SoftMembrane.network}): the nonaffine network of Davidson and Goulbourne
+ * (2013), W = Gc [I1 / 6 - lambda_max^2 ln(3 lambda_max^2 - I1)] + Ge sum (lambda_i + 1 / lambda_i), crosslinked chains
+ * that lock at `lockingStretch` and entanglements. The membrane's `shearModulus` stays its small-strain shear modulus,
+ * Gc (1 / 3 + 2 lambda_max^2 / (3 (lambda_max^2 - 1))) + Ge, of which `entanglement` is the share Ge carries. Fitted to
+ * Treloar's (1944) uniaxial test of vulcanised rubber alone (`shearModulus` 3.71e5 Pa, `lockingStretch` 4.93,
+ * `entanglement` 0.387) it predicts his equibiaxial and pure-shear tests within their 95% prediction intervals.
+ */
+export interface SoftMembraneNetwork {
+  /** The chain stretch at which the network locks: the sheet's I1 cannot pass 3 `lockingStretch`^2. Above 1. */
+  readonly lockingStretch: number;
+  /** The share of the small-strain shear modulus that entanglements carry, 0 (default) to below 1. */
+  readonly entanglement?: number;
 }
 
 /** Reported once a step bursts a membrane ({@link SoftMembrane.burstStretch}). */
@@ -1286,6 +1307,8 @@ export class SoftBodyDesc {
   /** @internal */ gas: SoftGasPressure | null = null;
   /** @internal The membrane's shear modulus times its thickness, N/m (SoftVolumeOptions.membrane); 0 for none. */ membrane = 0;
   /** @internal The membrane's burst stretch, or null. */ burstStretch: number | null = null;
+  /** @internal A network membrane's Ge H (N/m) and 3 lambda_max^2 (0: neo-Hookean); `membrane` is then Gc H. */ membraneEntangle = 0;
+  /** @internal */ membraneLock = 0;
   /** @internal */ groups: number | undefined = undefined;
   /** @internal */ selfContacts = false;
   /** @internal */ selfFriction = 0;
@@ -1823,6 +1846,26 @@ export class SoftBodyDesc {
       positive(membrane.thickness, 'membrane.thickness (metres)');
       if (membrane.burstStretch !== undefined && !(membrane.burstStretch > 1 && Number.isFinite(membrane.burstStretch)))
         throw volumeError(`membrane.burstStretch must be a finite stretch above 1 (got ${membrane.burstStretch}).`);
+      const network = membrane.network;
+      if (network !== undefined) {
+        if (network === null || typeof network !== 'object')
+          throw volumeError('membrane.network is {lockingStretch, entanglement}.');
+        if (!(network.lockingStretch > 1 && Number.isFinite(network.lockingStretch)))
+          throw volumeError(
+            `membrane.network.lockingStretch must be a finite stretch above 1 (got ${network.lockingStretch}).`,
+          );
+        const share = network.entanglement ?? 0;
+        if (!(share >= 0 && share < 1))
+          throw volumeError(`membrane.network.entanglement is a share from 0 to below 1 (got ${share}).`);
+        // The least I1 a sheet whose greater stretch is b can have is the uniaxial b^2 + 2 / b.
+        if (
+          membrane.burstStretch !== undefined &&
+          membrane.burstStretch ** 2 + 2 / membrane.burstStretch >= 0.99 * 3 * network.lockingStretch ** 2
+        )
+          throw volumeError(
+            `membrane.burstStretch ${membrane.burstStretch} lies past what the network can reach (lockingStretch ${network.lockingStretch}); lower it or raise lockingStretch.`,
+          );
+      }
     }
     const desc = SoftBodyDesc.trimesh(welded.positions, welded.triangles)
       .setShapeMatching(false)
@@ -1837,6 +1880,15 @@ export class SoftBodyDesc {
       desc.edgeKinds = [];
       desc.edgeShear = [];
       desc.membrane = Math.fround(membrane.shearModulus * membrane.thickness);
+      if (membrane.network) {
+        // shearModulus = Gc (1 / 3 + 2 lm^2 / (3 (lm^2 - 1))) + Ge, the network's small-strain shear modulus.
+        const lm2 = membrane.network.lockingStretch ** 2,
+          share = membrane.network.entanglement ?? 0,
+          sheet = membrane.shearModulus * membrane.thickness;
+        desc.membrane = Math.fround((sheet * (1 - share)) / (1 / 3 + (2 * lm2) / (3 * (lm2 - 1))));
+        desc.membraneEntangle = Math.fround(sheet * share);
+        desc.membraneLock = Math.fround(3 * lm2);
+      }
       desc.burstStretch = membrane.burstStretch ?? null;
       if (!(desc.membrane > 0 && Number.isFinite(desc.membrane)))
         throw volumeError('membrane.shearModulus times membrane.thickness must be a finite positive float32 (N/m).');
@@ -2785,6 +2837,8 @@ export class SoftBody {
   /** @internal Whether its surface holds a volume, and the volume at rest. */ volumeOn = false;
   /** @internal A membrane's mu H (N/m, 0 for none) and per triangle its rest shape's inverse (4) and rest area. */ membrane = 0;
   /** @internal */ membraneRest: Float32Array = new Float32Array(0);
+  /** @internal A network membrane's Ge H and 3 lambda_max^2 (SoftBodyDesc.membraneLock). */ membraneEntangle = 0;
+  /** @internal */ membraneLock = 0;
   /** @internal */ burstStretch: number | null = null;
   /** @internal Its open vents (openVent). */ vents: SoftVent[] = [];
   /** @internal Its cues still to come, by time (cue). */ cues: SoftCue[] = [];
@@ -4299,6 +4353,8 @@ export class SoftBodies implements PhysicsAttachment {
       body.membrane = desc.membrane;
       body.membraneRest = membraneRest(desc.positions, desc.triangles);
       body.burstStretch = desc.burstStretch;
+      body.membraneEntangle = desc.membraneEntangle;
+      body.membraneLock = desc.membraneLock;
     }
     body.selfThickness = Math.min(radius, half);
     body.dominance = desc.dominance;
@@ -4473,6 +4529,8 @@ export class SoftBodies implements PhysicsAttachment {
           "A membrane body's triangles changed; a membrane shell cannot be cut or retriangulated. Make a new body.",
         );
       c.vb_mu[b.handle] = b.membrane;
+      c.vb_me[b.handle] = b.membraneEntangle;
+      c.vb_lock[b.handle] = b.membraneLock;
       for (let t = 0, first = at / 3; t < b.triangleList.length / 3 && b.membrane > 0; t++) {
         c.mt_a[first + t] = b.membraneRest[t * 5]!;
         c.mt_b[first + t] = b.membraneRest[t * 5 + 1]!;
@@ -5209,6 +5267,8 @@ export class SoftBodies implements PhysicsAttachment {
         'vb_target',
         'vb_ambient',
         'vb_mu',
+        'vb_me',
+        'vb_lock',
       ] as const,
       ecols = ['rest', 'omega', 'zeta', 'lambda', 'tear', 'eflags'] as const,
       saved = keep.map((b) => ({

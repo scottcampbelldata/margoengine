@@ -34,6 +34,31 @@ workers are Margo's own code over the W3C WebAssembly JavaScript Interface
 
 ### A membrane shell for soft volumes (P8, SOFT-04 and SOFT-06, point 2, 2026-11-28)
 
+`SoftMembrane.network` (the `Law` of `packages/physics/soft-kernel/src/membrane.rs`) is the nonaffine network model of
+Jacob D. Davidson and N. C. Goulbourne, "A nonaffine network model for elastomers undergoing finite deformations",
+Journal of the Mechanics and Physics of Solids 61(8) (2013) 1784-1797 (<https://doi.org/10.1016/j.jmps.2013.03.009>):
+W = Gc [I1 / 6 - lm^2 ln(3 lm^2 - I1)] + Ge sum (lambda_i + 1 / lambda_i). In an incompressible sheet I1 = tr C + 1 / J^2
+and, with s = sqrt(tr C + 2 J) the sum of the in-plane stretches, the principal sums are s + 1 / J and s / J + J, so the
+energy is a function of tr C and J alone; its vertex Hessian uses the exact second derivative of J at a corner,
+(|w|^2 I - w w^T - q q^T) / J, kept where the law's slope by J is positive, and the positive part of the law's 2 x 2
+curvature. It was chosen by fitting published laws to Treloar's uniaxial series alone and scoring the two held-out
+series (relative RMS error, equibiaxial then pure shear): neo-Hookean 20% and 6%; Gent (1996) 23% and 13%; Arruda-Boyce
+five-term (1993) 22% and 12%; Arruda-Boyce with the Gent-Thomas second-invariant term (the cells' law) 14% and 10%;
+Pucci-Saccomandi Gent-Gent (2002) 14% and 10%; Carroll (2011) 17% and 8%; Kaliske-Heinrich extended tube (1999) 100% and
+16%; Xiang et al. (2018) 26% and 8%; Davidson-Goulbourne 9% and 5%. The laws are from: A. N. Gent, "A new constitutive
+relation for rubber", Rubber Chem. Technol. 69 (1996); E. Pucci and G. Saccomandi, "A note on the Gent model for
+rubber-like materials", Rubber Chem. Technol. 75 (2002); M. M. Carroll, "A strain energy function for vulcanized natural
+rubber", J. Elasticity 103 (2011); M. Kaliske and G. Heinrich, "An extended tube-model for rubber elasticity", Rubber
+Chem. Technol. 72 (1999); Y. Xiang et al., "A general constitutive model of soft elastomers", J. Mech. Phys. Solids 117
+(2018). That a fit to one test does not fix the others is R. W. Ogden, G. Saccomandi and I. Sgura, "Fitting hyperelastic
+models to experimental data", Computational Mechanics 34 (2004) 484-502
+(<https://doi.org/10.1007/s00466-004-0593-y>); the prediction interval is the ordinary one of nonlinear least squares,
+t sqrt(s^2 (1 + j^T (J^T J)^-1 j)) (G. A. F. Seber and C. J. Wild, *Nonlinear Regression*, Wiley 1989, ch. 5). The
+measurements are L. R. G. Treloar, "Stress-strain data for vulcanised rubber under various types of deformation", Trans.
+Faraday Soc. 40 (1944) 59-70 (<https://doi.org/10.1039/TF9444000059>), as transcribed in the Rubber20 benchmark of
+Holthusen, Flaschel, Martonova and Kuhl (Zenodo 2026, <https://doi.org/10.5281/zenodo.21915635>, CC BY 4.0;
+`THIRD-PARTY-NOTICES.md`): the numbers only, none of its code.
+
 `SoftVolumeOptions.membrane` (`packages/physics/soft-kernel/src/membrane.rs`, the rest shapes in `membraneRest` of
 `soft-volume.ts`) makes the surface tier's shell an incompressible neo-Hookean membrane: per triangle the 3 x 2
 deformation gradient F of its rest shape in its own plane, C = F^T F, area stretch J = sqrt(det C), the thickness H / J

@@ -2348,6 +2348,25 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   its divergence left. The multigrid has not been measured on the staggered grid yet; this entry stays open until it
   is.
 
+### Fixed 2026-11-28: a membrane balloon let go far above what its sheet holds tangled, flew off and lost its volume (KB-SOFT-MEMBRANESPIKE1, KB-SOFT-MEMBRANEDRIFT1, KB-SOFT-MEMBRANEIMPLODE1, physics soft kernel)
+
+- **Repro:** with no gravity, `SoftBodyDesc.volume(sphereGeometry(0.1, 24, 16), {pressure: 900_000, membrane: {shearModulus:
+  371e3, thickness: 0.5e-3}})`, 240 steps of 1/60 s. `gasState()` threw "The gas shell has lost its positive volume" from
+  step 20 on. Before that the shell was a tangle 5 to 11 m across whose signed volume still read 0.036 m3, and its middle
+  was 18 m from where it began. At 300 kPa the shell kept its shape but its middle moved 0.11 m in 200 steps.
+- **Cause:** three faults in `packages/physics/soft-kernel/src/membrane.rs`. (1) Each pass solves one particle at a time
+  against the gas's whole pressure, so with a fill far above what the sheet holds a particle's Newton step leapt out
+  through its neighbours as a spike 0.4 m long. (2) The passes are not converged, and until they are the body's inner
+  forces leave it a net push; the cells' passes take that off (`solve_vertex_block_translation`), the membrane's did
+  not. (3) A shell imploding fast was carried through itself by the step's prediction, x = previous + h v; there the gas
+  has no volume, the potential no value, and no pass could start.
+- **Fix:** a pass moves a particle at most half its shortest edge, along the same descent direction and still cut back
+  until the potential falls; `free_translation` (now shared with the cells) takes the membrane body's net translation
+  off after the passes; a gas membrane whose predicted volume is not positive starts its passes from its previous
+  positions, the passes' target staying the prediction. Regression:
+  `packages/physics/tests/soft-membrane-treloar.test.js`, "a balloon let go at nine atmospheres stays a ball where it
+  was", for the neo-Hookean and the network sheet.
+
 ### Open 2026-11-28: a rung under its own weight no longer cracks in the remeshing test (KB-SOFT-LADDERCRACKS1, physics soft tests)
 
 - **Repro:** `node --test packages/physics/tests/coupling/volumetric-solids.test.js`, "automatic cracks remain finite when
