@@ -1377,12 +1377,25 @@ engine.start();
   environment `Fog`, sky light and local lights. Depth-based haze (sky fog, `AerialPerspective`) reads the imposters'
   per-pixel depth. Only the direct BRDF stays the imposter's: a foliage texel's lobe widened by its normals' spread.
   An unlit scatter's imposters keep lod's own light. `imposterLitCode(litShader)` returns the composed shader.
+- Light through leaves: bake the leaf parts with `leafTransmission: true` (a `foliage` bake, see `@margoengine/lod`)
+  and, under `Shadows`, the imposters take the sunlight through them that the scatter's leaf cards take: its
+  `leafTransmission` colour and, with `crownLight`, the crown's own leaves between the sun and the leaf, as the mean (no
+  sunflecks at far-ring distance). `ImposterTiles` reads both from the first mesh of its sharing group that has leaf
+  light. A texel holds many cards, so its lobe is the mean over their faces from the mean face and its length (the two
+  moments lod's foliage lobe uses; Banerjee et al. 2005), times the texel's leaf share; the model is the leaf cards'
+  (Habel, Kusternig and Wimmer, EGSR 2007; Norman and Welles 1983). Without `Shadows`, without a leaf atlas or without
+  leaf light on the scatter, nothing is added. `imposterLitCode(shader, undefined, {leaf: true, crown: true})` returns
+  that shader. On a grove of 60 English oaks half under a roof's shadow (RTX A6000, camera 240 m out, mean luma of tree
+  pixels, shaded / sunlit half, WebGPU and the WebGL2 layer alike): meshes 15.6 / 34.5, boards 17.2 / 34.9, imposters
+  17.7 / 33.6 (17.7 / 28.5 without the leaf light).
+  Sources: the leaf light section's, above; Norman and Welles, "Radiative transfer in an array of canopies" (Agronomy
+  Journal 75(3), 1983, 481-488, https://doi.org/10.2134/agronj1983.00021962007500030016x); Banerjee, Dhillon, Ghosh and
+  Sra, "Clustering on the unit hypersphere using von Mises-Fisher distributions" (Journal of Machine Learning Research
+  6, 2005, 1345-1382, https://jmlr.org/papers/v6/banerjee05a.html).
 - Bake the same mesh the far ring uses, in its own local space, so the imposter has the same bounds: the cull radius
   comes from the ring meshes.
 - Limits: imposters ignore `wind`, `blades`, `variation` and `clusters` (they are baked still and untinted), and the
-  far ring still casts shadows with its mesh. They take no light through leaves (`leafTransmission`), so under
-  `Shadows` a sunlit far canopy of leaf cards is darker than its meshes (KB-SCATTER-IMPOSTERLEAF1). A disposed
-  imposter, or one with no device yet, draws the far mesh again.
+  far ring still casts shadows with its mesh. A disposed imposter, or one with no device yet, draws the far mesh again.
 - Real-GPU proof: `npm run test:browser:imposter --workspace @margoengine/scatter` (build the packages first). It
   includes the light: under a roof's shadow, fog and a sky's cloud shadows the imposters change as the meshes do, on
   WebGPU and the WebGL2 layer.
@@ -1414,9 +1427,8 @@ trunks.setTile('0,0', [0, 0], 256, new Uint8Array(8 * 100));
 engine.start();
 ```
 
-Like `ImposterScatter`, the strip runs on WebGPU and the WebGL2 layer (`test:browser:imposter`). Both are lit by the
-engine's sun and sky alone: received shadows, haze and cloud shadows reach the near meshes and not the imposters
-(KB-SCATTER-IMPOSTERLIGHT1).
+Like `ImposterScatter`, the strip runs on WebGPU and the WebGL2 layer (`test:browser:imposter`) and, with a `material`,
+takes the light its meshes take (above).
 
 ## Automatic LOD rings: `@margoengine/scatter/simplify`
 

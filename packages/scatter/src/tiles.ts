@@ -342,6 +342,13 @@ export class ScatterTiles extends Scatter {
   protected drawsFar(): boolean {
     return false;
   }
+  /** The leaf light of this mesh's sharing group, from its first mesh that has any, the leader first. */
+  protected groupLeafLight(): Scatter['imposterLeaf'] {
+    const leader = this.#leader ?? this;
+    let held = leader.imposterLeaf;
+    for (let i = 0; !held && i < leader.#followers.length; i++) held = leader.#followers[i].imposterLeaf;
+    return held;
+  }
   protected override drawsRing(ring: number): boolean {
     if (ring !== 2) return true;
     const leader = this.#leader ?? this;

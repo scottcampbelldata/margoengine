@@ -22,6 +22,12 @@ export interface ImposterPart {
   };
   /** Texels with alpha below it are not drawn (glTF alphaCutoff), 0 to 1. Default 0.5 with `baseColor`. */
   readonly alphaCutoff?: number;
+  /**
+   * Thin leaves that pass sunlight through (scatter's `leafTransmission`): a `foliage` bake keeps, a texel, the share of
+   * its covered subsamples on such parts and the mean of their faces toward the view, so a far ring can light them from
+   * behind as their meshes are lit (`@margoengine/scatter/imposter`). Default false.
+   */
+  readonly leafTransmission?: boolean;
 }
 /** @internal One core part of a bake: geometry, material and its transform relative to the baked root (identity when absent), with its optional base colour map. */
 export interface Part {
@@ -31,6 +37,7 @@ export interface Part {
   uvs?: Float32Array;
   baseColor?: { width: number; height: number; data: Uint8Array };
   alphaCutoff?: number;
+  leaf?: boolean;
 }
 /** Checks parts given as an `ImposterSource` and copies them into bake parts. */
 export function imposterParts(parts: readonly ImposterPart[]): Part[] {
@@ -68,6 +75,8 @@ export function imposterParts(parts: readonly ImposterPart[]): Part[] {
           `Imposter part ${i} baseColor must hold width x height RGBA8 texels`,
         );
     }
+    if (p.leafTransmission !== undefined && typeof p.leafTransmission !== "boolean")
+      throw new TypeError(`Imposter part ${i} leafTransmission must be true or false`);
     const cut = p.alphaCutoff ?? 0.5;
     if (!(cut >= 0 && cut <= 1))
       throw new RangeError(`Imposter part ${i} alphaCutoff must be 0 to 1`);
@@ -76,6 +85,7 @@ export function imposterParts(parts: readonly ImposterPart[]): Part[] {
       material: p.material ?? new PbrMaterial(),
       ...(matrix ? { matrix } : {}),
       ...(uvs ? { uvs } : {}),
+      ...(p.leafTransmission ? { leaf: true } : {}),
       ...(b
         ? {
             baseColor: {

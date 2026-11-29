@@ -23,6 +23,7 @@ import {
   imposterShader,
 } from "../dist/index.js";
 import { optionalGPU } from "../../../tests/support/optional-gpu.js";
+import { checkWGSL } from "../../webgl2-compat/dist/wgsl.js";
 
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
   cross = (a, b) => [
@@ -420,6 +421,39 @@ test("bakeShader adds an early return to the gltf/pbr beauty fragment only", () 
   assert.match(out, /@group\(2\) @binding\(96\) var<uniform> lod_bake/);
   assert.equal(out.match(/return lod_bake_out/g).length, 1);
   assert.throws(() => bakeShader("fn x(){}", 2), /gltf\/pbr shader/);
+});
+
+test('mock GPU: a foliage bake of leafTransmission parts draws the leaf pass and resolves a leaf atlas; it needs foliage', async () => {
+  const s = await gpu(),
+    { engine, h } = s;
+  try {
+    const card = box(1, 1, 0.01),
+      parts = [
+        { geometry: card, material: new PbrMaterial({ doubleSided: true }), leafTransmission: true },
+        { geometry: box(0.1, 0.5, 0.1) },
+      ],
+      imposter = Imposter.bake(engine, parts, { foliage: true, frames: 4, frameSize: 16 });
+    assert.equal(imposter.leafy, true);
+    const resolve = h.pipelines.find((p) => p.fragment?.module.code.includes('var leafView:texture_2d<f32>;'));
+    assert.ok(resolve, 'the resolve reads the leaf pass');
+    assert.deepEqual(
+      resolve.fragment.targets.map((t) => t.format),
+      ['rgba8unorm-srgb', 'rgba16float', 'rgba8unorm-srgb', 'rgba8unorm'],
+    );
+    assert.doesNotThrow(() => checkWGSL(resolve.fragment.module.code));
+    // The leaf part's second texture coordinates hold 1 (float 14 of each 80-byte vertex), the other part's 0.
+    const vertices = h.resources.filter((b) => b.data && b.size % 80 === 0).map((b) => new Float32Array(b.data));
+    assert.ok(
+      vertices.some((v) => v[14] === 1) && vertices.some((v) => v.length >= 20 && v[14] === 0 && v[19] === 1),
+      'marked',
+    );
+    imposter.dispose();
+    assert.equal(Imposter.bake(engine, [parts[1]], { foliage: true, frames: 4, frameSize: 16 }).leafy, false);
+    assert.throws(() => Imposter.bake(engine, parts, { frames: 4, frameSize: 16 }), RangeError);
+    assert.throws(() => Imposter.bake(engine, [{ ...parts[0], leafTransmission: 1 }], { foliage: true }), TypeError);
+  } finally {
+    s.dispose?.();
+  }
 });
 
 test("mock GPU: parts with a base colour map bake through a MASK material that samples the map (handoff 87 gap A)", async () => {

@@ -151,7 +151,7 @@ export function crownLightValues(crown: ScatterCrownLight | undefined, leaf: boo
  * "Radiative transfer in an array of canopies", Agronomy Journal 75(3), 1983, 481-488,
  * https://doi.org/10.2134/agronj1983.00021962007500030016x.
  */
-const crownLightShader = /* wgsl */ `
+export const crownLightShader = /* wgsl */ `
 fn scatterUnturn(v:vec3f,c:f32,s:f32,up:vec3f)->vec3f {
  let k=vec3f(up.z,0,-up.x);let r=v*up.y-cross(k,v)+k*dot(k,v)/(1.0+up.y);
  return vec3f(c*r.x-s*r.z,r.y,s*r.x+c*r.z);

@@ -7,6 +7,11 @@ import { EngineKernel, Geometry, PbrMaterial } from "@margoengine/core";
 import { Engine, EnginePlugin, FrameGraph, PassContext } from "@margoengine/core/extension";
 import { Imposter } from "@margoengine/lod";
 
+export interface ImposterLitOptions {
+    leaf?: boolean;
+    crown?: boolean;
+}
+
 export class ImposterScatter extends Scatter {
     readonly imposter: Imposter;
     constructor(geometry: Geometry | readonly [Geometry, Geometry, Geometry], options: ImposterScatterOptions);
@@ -33,7 +38,7 @@ export interface ImposterTilesOptions extends ScatterTilesOptions {
     imposter: Imposter;
 }
 
-export function imposterLitCode(lit: string, code?: string): string;
+export function imposterLitCode(lit: string, code?: string, options?: ImposterLitOptions): string;
 
 export function imposterRingCode(code: string): string;
 
@@ -79,6 +84,10 @@ class Scatter implements EnginePlugin {
     protected terrain?: GPUTexture;
     protected computeGroup?: GPUBindGroup;
     readonly options: ScatterOptions;
+    protected readonly imposterLeaf?: {
+        readonly over: readonly number[];
+        readonly crown?: Float32Array;
+    };
     constructor(geometry: Geometry | readonly [Geometry, Geometry, Geometry], input?: ScatterOptions);
     static attach(engine: EngineKernel, geometry: Geometry | readonly [Geometry, Geometry, Geometry], options?: ScatterOptions): Scatter;
     setup(engine: Engine): void;
@@ -309,6 +318,7 @@ class ScatterTiles extends Scatter {
     setTile(key: string, origin: readonly [number, number], side: number, records: Uint8Array): void;
     removeTile(key: string): boolean;
     protected drawsFar(): boolean;
+    protected groupLeafLight(): Scatter['imposterLeaf'];
     protected drawsRing(ring: number): boolean;
     protected cullCode(): string;
     protected ringCapacity(): number;

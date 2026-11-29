@@ -547,10 +547,17 @@ with the same code the meshes run. Only the direct BRDF stays lod's foliage lobe
 frame's shader changes and the group when its bindings do. Evidence: `imposter-light.browser.mjs` on WebGPU and the
 WebGL2 layer, the ratio of each covered pixel to its unlit frame, imposters against meshes: roof shadow 0.869 / 0.865,
 environment Fog 1.295 / 1.286, sky cloud shadows 0.652 / 0.663 (the parent commit: 1.000 under the roof); the composed
-WGSL is checked with core's shader and a Shadows-patched one in `imposter.test.js`. Missing: light through leaves
-(KB-SCATTER-IMPOSTERLEAF1): under Shadows the sunlit half of the biomes oak grove reads mesh 34.5, boards 34.9,
-imposter 28.2 luma, so biomes keeps boards as the far-ring default; depth-based haze (sky fog, `AerialPerspective`)
-reads the imposter's per-pixel depth and has no imposter-specific check.
+WGSL is checked with core's shader and a Shadows-patched one in `imposter.test.js`. Light through leaves
+(KB-SCATTER-IMPOSTERLEAF1): a foliage bake of `leafTransmission` parts keeps, a texel, the mean card face toward the
+view (from the screen derivatives of the position), its resultant length and the leaf share; `imposterLitCode` adds
+scatter's leaf term from those two moments (Banerjee et al. 2005), with the crown's Beer-Lambert transmittance (Norman
+and Welles 1983; Habel, Kusternig and Wimmer 2007), only where the sun's shadows wrap the direct light. Evidence: the
+faces point toward the bake view on both backends (`packages/lod/test/imposter-leaf-check.mjs`, least cosine 1.000 over
+42 views), the composed shader and its binding in `imposter.test.js`, and a probe of the biomes oak grove under a
+roof's shadow (shaded / sunlit luma: mesh 15.6 / 34.5, boards 17.2 / 34.9, imposter 17.7 / 33.6, 17.7 / 28.5 without
+the term). Missing: a committed pixel check of the leaf light against the meshes; sunflecks (the far ring takes their
+mean); depth-based haze (sky fog, `AerialPerspective`) reads the imposter's per-pixel depth and has no imposter-specific
+check. Biomes keeps boards as the far-ring default (cost and the sunlit half).
 
 ### Section 5 evidence: scatter alpha as coverage and soft far boards (KB-PROCEDURAL-OAKIMPOSTER1, 2026-11-29)
 

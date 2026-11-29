@@ -876,6 +876,7 @@ export class LODSystem implements EnginePlugin {
             { binding: 4, resource: this.sampler! },
             { binding: 5, resource: { buffer: imp.uniform! } },
             { binding: 6, resource: imp.glow!.createView() },
+            { binding: 7, resource: imp.leaf!.createView() },
           ],
         });
       }
@@ -1121,6 +1122,7 @@ export class LODSystem implements EnginePlugin {
             { binding: 4, resource: this.sampler! },
             { binding: 5, resource: { buffer: imp.uniform! } },
             { binding: 6, resource: imp.glow!.createView() },
+            { binding: 7, resource: imp.leaf!.createView() },
           ],
         });
       }

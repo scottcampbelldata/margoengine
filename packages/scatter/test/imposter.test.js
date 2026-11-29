@@ -208,3 +208,103 @@ test("an unlit scatter's imposters keep lod's shader; imposterLitCode checks its
   assert.throws(() => imposterLitCode('@fragment fn fragment(){}'), { code: 'unsupported' });
   assert.throws(() => imposterLitCode(wgsl, imposterShader), TypeError);
 });
+
+// KB-SCATTER-IMPOSTERLEAF1: a far ring of a leaf scatter lost the sunlight its leaf meshes take from behind, so a
+// sunlit grove darkened at the imposter distance. An atlas baked with leaf parts now takes the same light under the
+// sun's shadows; the faces it holds are proved on a GPU in lod's imposter-leaf-check.mjs.
+const leafAtlas = (h) => {
+  const size = 4 * 16;
+  return Imposter.fromData(h.engine, {
+    frames: 4,
+    frameSize: 16,
+    center: [0, 0.5, 0],
+    radius: 0.9,
+    shading: 'core',
+    foliage: true,
+    color: new Uint8Array(size * size * 4),
+    normal: new Uint16Array(size * size * 4),
+    emissive: new Uint8Array(size * size * 4),
+    leaf: new Uint8Array(size * size * 4),
+  });
+};
+const leafTerm = 'margoImposterDirect+=min(albedo*imposter_leaf.over.rgb';
+const crownLight = { height: 0.5, radius: [0.8, 0.6], extinction: 2, mass: 0.5 };
+const draw = (h) => {
+  h.context.shader = wgsl;
+  h.context.bindings = [];
+  h.engine.frameGraph.execute(h.context);
+};
+const leafValues = (h) => {
+  const group = h.groups.find(
+    (g) =>
+      g.entries?.some((e) => e.binding === 5) &&
+      g.entries.some((e) => e.binding === 8 && e.resource.buffer?.size === 48),
+  );
+  return group && [...new Float32Array(group.entries.find((e) => e.binding === 8).resource.buffer.data)];
+};
+const near = (actual, expected, what) => {
+  assert.equal(actual.length, expected.length, what);
+  expected.forEach((v, k) => assert.ok(Math.abs(actual[k] - v) < 1e-6, `${what} ${k}: ${actual[k]} against ${v}`));
+};
+
+test("a leaf scatter's imposters take the light through its leaves under Shadows, and only there", () => {
+  assert.ok(
+    !imposterLitCode(wgsl, undefined, { leaf: true, crown: true }).includes('imposter_leaf.'),
+    'no shadowLit, no leaf light, as the leaf meshes',
+  );
+  const options = { count: 64, leafTransmission: [0.5, 0.9, 0.25], crownLight };
+  for (const shadows of [true, false]) {
+    const h = optionalGPU(),
+      imposter = leafAtlas(h),
+      effect = new ImposterScatter(box(), { ...options, imposter, material: new PbrMaterial({ doubleSided: true }) });
+    h.engine.lighting = { direction: new Float32Array([0, 1, 0, 1]), radiance: new Float32Array([1, 1, 1, 0.2]) };
+    if (shadows) h.engine.use(new Shadows({ resolution: 256 }));
+    h.engine.use(effect);
+    draw(h);
+    const code = strips(h)[0].vertex.module.code;
+    assert.doesNotThrow(() => checkWGSL(code), `the strip, shadows ${shadows}`);
+    assert.equal(code.includes(leafTerm), shadows, 'the leaf term');
+    assert.equal(code.includes('scatterCrownSun(leafL,'), shadows, "the crown's own leaves");
+    if (shadows) near(leafValues(h), [0.5, 0.9, 0.25, 0, 0.5, 0.8, 0.6, 2, 0.5, -1, 0.8 / 3, 0], 'binding 8');
+    else assert.equal(leafValues(h), undefined, 'no binding 8 without the term');
+    effect.dispose();
+    imposter.dispose();
+  }
+  // An atlas without leaf parts has nothing to light from behind.
+  const h = optionalGPU(),
+    imposter = atlas(h),
+    effect = new ImposterScatter(box(), { ...options, imposter, material: new PbrMaterial({ doubleSided: true }) });
+  h.engine.lighting = { direction: new Float32Array([0, 1, 0, 1]), radiance: new Float32Array([1, 1, 1, 0.2]) };
+  h.engine.use(new Shadows({ resolution: 256 }));
+  h.engine.use(effect);
+  draw(h);
+  assert.ok(!strips(h)[0].vertex.module.code.includes('imposter_leaf.'));
+  assert.equal(leafValues(h), undefined);
+  effect.dispose();
+  imposter.dispose();
+});
+
+test("ImposterTiles takes the leaf light of its group's leaf mesh", () => {
+  const h = optionalGPU(),
+    imposter = leafAtlas(h),
+    trunk = new ImposterTiles(box(), { ...treeOptions, imposter, material: new PbrMaterial() }),
+    canopy = new ScatterTiles(box(), {
+      ...treeOptions,
+      share: trunk,
+      material: new PbrMaterial({ doubleSided: true }),
+      leafTransmission: [0.25, 0.5, 0.125],
+    });
+  h.engine.lighting = { direction: new Float32Array([0, 1, 0, 1]), radiance: new Float32Array([1, 1, 1, 0.2]) };
+  h.engine.use(new Shadows({ resolution: 256 }));
+  h.engine.use(trunk);
+  h.engine.use(canopy);
+  trunk.setTile('0,0', [0, 0], 256, tile(10));
+  draw(h);
+  const code = strips(h)[0].vertex.module.code;
+  assert.ok(code.includes(leafTerm), 'the leaf term');
+  assert.ok(!code.includes('fn scatterCrownSun('), 'no crownLight, no crown');
+  near(leafValues(h), [0.25, 0.5, 0.125, 0, 0, 0, 0, 0, 0, 0, 0, 0], 'binding 8');
+  canopy.dispose();
+  trunk.dispose();
+  imposter.dispose();
+});

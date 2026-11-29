@@ -62,10 +62,11 @@ export interface BiomeObjectsOptions {
    * `'boards'` (default) the crossed boards of the species' far mesh; `'imposter'` bakes each tree form once into
    * octahedral imposters (`@margoengine/lod` `Imposter.bake` with `foliage`, drawn by scatter's `ImposterTiles`), on
    * WebGPU and the WebGL2 layer, closer to the near mesh in shape and colour. The imposter takes the light a mesh
-   * takes (received shadows, haze, cloud shadows) but no light through its leaves, so under `Shadows` a sunlit far
-   * crown is darker than its mesh and its boards (KB-SCATTER-IMPOSTERLEAF1), which is why it is not the default. A tree also keeps its boards when it is seasonal, has a `states` response, comes from
-   * the `meshes` registry or draws a part whose image is not pixel data, or when the engine has no GPU device. Shadows
-   * are cast by the far mesh either way. About 37 MB of atlas a tree form.
+   * takes (received shadows, haze, cloud shadows, and under `Shadows` the sunlight through its leaves). Boards stay the
+   * default: under `Shadows` they read closer to the meshes on a sunlit crown, and the imposter needs
+   * `@margoengine/lod` and about 45 MB of atlas a tree form. A tree also keeps its boards when it is seasonal, has a
+   * `states` response, comes from the `meshes` registry or draws a part whose image is not pixel data, or when the
+   * engine has no GPU device. Shadows are cast by the far mesh either way.
    */
   readonly farRing?: 'imposter' | 'boards';
   /**
@@ -982,7 +983,7 @@ export class BiomeObjects implements Disposable {
       held = this.#imposters.get(id);
     if (held) return held;
     const parts: import('@margoengine/lod').ImposterPart[] = [];
-    for (const { geometry, color, textures } of form) {
+    for (const { geometry, color, textures, kind, leafTransmission } of form) {
       const near = (Array.isArray(geometry) ? geometry[0] : geometry) as Geometry,
         image = textures?.baseColor as { width: number; height: number; data?: ArrayLike<number> } | undefined,
         uvs = textures?.uvs as ArrayLike<number> | readonly ArrayLike<number>[] | undefined;
@@ -991,6 +992,10 @@ export class BiomeObjects implements Disposable {
       parts.push({
         geometry: near,
         material: new core.PbrMaterial({ color, roughness: 0.85 }),
+        // The leaves that take light through them on the near mesh (scatter's leafTransmission, on by default for cut
+        // leaf cards) keep their faces in the atlas, so the far ring takes it too.
+        leafTransmission:
+          leafTransmission !== undefined ? !!leafTransmission : kind === 'foliage' && (textures?.alphaCutoff ?? 0) > 0,
         ...(image && uvs
           ? {
               uvs: (typeof uvs[0] === 'number' ? uvs : uvs[0]) as ArrayLike<number>,

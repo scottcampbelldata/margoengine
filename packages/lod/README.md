@@ -227,6 +227,24 @@ far.dispose();
 
 The map is sampled trilinear and repeating; its mips keep the texels' cut coverage level by level (gltf/pbr's MASK chain), so a far view of a thin card does not thin out. A part list needs at least one part; a map needs uvs, width x height x 4 bytes and a cut from 0 to 1, and a bad part throws (TypeError or RangeError, naming the part).
 
+### Leaf parts: `leafTransmission`
+
+A leaf lit from behind passes light through, and an atlas of mean normals cannot say which side of its leaves a view saw. Mark a part `leafTransmission: true` in a `foliage` bake and the atlas keeps one more map (`leaf`, RGBA8, level 0 only): per texel the mean face of its leaf subsamples turned toward the view (octahedral), the length of that mean and the share of the covered subsamples that are leaf. The face is the card's own plane, from the screen derivatives of its position, not its shading normal. lod draws its own imposters as before; `imposterShader` hands a lit shader the blended `leafMean` and `leafShare`, and `@margoengine/scatter/imposter` adds the light through the leaves from them. `export()` and `fromData` keep the map. It costs 4 bytes a texel (7.9 MB at the foliage defaults, about 45 MB with the rest) and one more bake pass a view. A bake with `leafTransmission` parts and no `foliage` throws a RangeError.
+
+```ts
+import {createStage} from 'margoengine';
+import {box, PbrMaterial} from 'margoengine/core';
+import {Imposter, type ImposterPart} from 'margoengine/lod';
+const stage = await createStage('#viewport', {backend: 'webgpu'});
+const card = box(2, 2, 0.01); // stands in for a leaf card
+const parts: ImposterPart[] = [
+  {geometry: card, material: new PbrMaterial({color: '#3c8c32', doubleSided: true}), leafTransmission: true},
+];
+const far = Imposter.bake(stage.engine, parts, {foliage: true});
+console.log(far.leafy); // true
+far.dispose();
+```
+
 ## Selection outlines on imposters
 
 `@margoengine/selection` outlines an object shown as an imposter like any other, x-ray included. Select its anchor or any of its levels: the outline stays through a level switch.

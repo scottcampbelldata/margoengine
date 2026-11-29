@@ -20,6 +20,7 @@ export class ScatterTiles extends Scatter {
     setTile(key: string, origin: readonly [number, number], side: number, records: Uint8Array): void;
     removeTile(key: string): boolean;
     protected drawsFar(): boolean;
+    protected groupLeafLight(): Scatter['imposterLeaf'];
     protected drawsRing(ring: number): boolean;
     protected cullCode(): string;
     protected ringCapacity(): number;
@@ -84,6 +85,10 @@ class Scatter implements EnginePlugin {
     protected terrain?: GPUTexture;
     protected computeGroup?: GPUBindGroup;
     readonly options: ScatterOptions;
+    protected readonly imposterLeaf?: {
+        readonly over: readonly number[];
+        readonly crown?: Float32Array;
+    };
     constructor(geometry: Geometry | readonly [Geometry, Geometry, Geometry], input?: ScatterOptions);
     static attach(engine: EngineKernel, geometry: Geometry | readonly [Geometry, Geometry, Geometry], options?: ScatterOptions): Scatter;
     setup(engine: Engine): void;

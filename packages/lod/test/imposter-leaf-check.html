@@ -1,0 +1,37 @@
+<!doctype html><html><head><meta charset="utf-8"/><title>LOD: imposter leaf faces</title></head><body><canvas width="64" height="64"></canvas>
+<script type="module">
+// One leaf card facing +z with a trunk box through it, baked into a foliage atlas: every view's leaf texels must hold
+// the card's face turned toward that view (+z from the front, -z from behind), and the trunk's texels no leaf share.
+const compat=new URLSearchParams(location.search).has('compat');
+if(compat){const {install}=await import('/packages/webgl2-compat/dist/index.js');await install({force:true});}
+const {Engine,Geometry,PbrMaterial,box}=await import('/packages/core/dist/index.js');
+const {Imposter,frameDirection,octDecode}=await import('/packages/lod/dist/index.js');
+const engine=await Engine.create(document.querySelector('canvas'),{backend:'webgpu'}),errors=[];
+engine.gpu.addEventListener('uncapturederror',e=>errors.push(e.error.message));
+const card=new Geometry([-0.5,0,0, 0.5,0,0, 0.5,1,0, -0.5,1,0],[0,0,1,0,0,1,0,0,1,0,0,1],[0,1,2,0,2,3]);
+const parts=[{geometry:card,material:new PbrMaterial({color:[0.2,0.6,0.1],doubleSided:true}),leafTransmission:true},{geometry:box(0.1,0.5,0.1)}];
+window.check={
+  errors,
+  async run(){
+    const imposter=Imposter.bake(engine,parts,{foliage:true,frames:8,frameSize:32}),data=await imposter.export();
+    const {frames:n,frameSize:side,leaf,color}=data,size=n*side,views=[];
+    let bare=0;
+    for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+      const d=frameDirection(i,j,n,true),face=[0,0,0];let texels=0,share=0,length=0;
+      for(let y=0;y<side;y++)for(let x=0;x<side;x++){
+        const p=((j*side+y)*size+i*side+x)*4;
+        if(!leaf[p+3]){if(color[p+3]===255)bare++;continue;}
+        const v=octDecode(leaf[p]/127.5-1,leaf[p+1]/127.5-1);
+        for(let k=0;k<3;k++)face[k]+=v[k];
+        texels++;share+=leaf[p+3]/255;length+=leaf[p+2]/255;
+      }
+      views.push({d:[...d],texels,face:face.map(v=>v/Math.max(texels,1)),share:share/Math.max(texels,1),length:length/Math.max(texels,1)});
+    }
+    const leafy=imposter.leafy;
+    imposter.dispose();
+    await engine.gpu.queue.onSubmittedWorkDone();
+    return {leafy,bare,views};
+  },
+};
+window.ready=true;
+</script></body></html>

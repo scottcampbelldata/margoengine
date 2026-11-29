@@ -20,6 +20,7 @@ export class Imposter {
     readonly foliage: boolean;
     readonly hemisphere: boolean;
     readonly parallaxSteps: number;
+    readonly leafy: boolean;
     readonly center: MutableVec3;
     radius: number;
     readonly shading: "core" | "gltf";
@@ -27,6 +28,7 @@ export class Imposter {
     color?: GPUTexture;
     normal?: GPUTexture;
     glow?: GPUTexture;
+    leaf?: GPUTexture;
     uniform?: GPUBuffer;
     device?: GPUDevice;
     private constructor();
@@ -52,6 +54,7 @@ export interface ImposterData {
     foliage?: boolean;
     hemisphere?: boolean;
     parallaxSteps?: number;
+    leaf?: Uint8Array;
 }
 
 export class ImposterFrames {
@@ -102,6 +105,7 @@ export interface ImposterPart {
         readonly data: ArrayLike<number>;
     };
     readonly alphaCutoff?: number;
+    readonly leafTransmission?: boolean;
 }
 
 export type ImposterSource = Geometry | Mesh | PBRModel | readonly ImposterPart[];

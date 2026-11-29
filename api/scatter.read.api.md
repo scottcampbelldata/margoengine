@@ -77,6 +77,10 @@ class Scatter implements EnginePlugin {
     protected terrain?: GPUTexture;
     protected computeGroup?: GPUBindGroup;
     readonly options: ScatterOptions;
+    protected readonly imposterLeaf?: {
+        readonly over: readonly number[];
+        readonly crown?: Float32Array;
+    };
     constructor(geometry: Geometry | readonly [Geometry, Geometry, Geometry], input?: ScatterOptions);
     static attach(engine: EngineKernel, geometry: Geometry | readonly [Geometry, Geometry, Geometry], options?: ScatterOptions): Scatter;
     setup(engine: Engine): void;

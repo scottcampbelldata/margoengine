@@ -119,6 +119,11 @@ export interface ImposterData {
   hemisphere?: boolean;
   /** Parallax steps of the draw, 1 to 8. Default 1. */
   parallaxSteps?: number;
+  /**
+   * RGBA8 leaf atlas of a `foliage` bake with `leafTransmission` parts: the mean face toward the view (octahedral, x and
+   * y as 0..1), its mean resultant length and the share of the texel on leaves.
+   */
+  leaf?: Uint8Array;
 }
 
 // Octahedral directions with +y at the grid centre and -y at the corners; the sign helper keeps zero on the positive side.
@@ -215,14 +220,23 @@ export function frameMatrix(
   out[15] = 1;
   return out;
 }
-/** Early return added to gltf/pbr's beauty fragment: albedo (mode 0), octahedral normal, depth and roughness*32+metalness in 31 steps each (mode 1, exact in float16), or emissive (mode 2). */
+/**
+ * Early return added to gltf/pbr's beauty fragment: albedo (mode 0), octahedral normal, depth and roughness*32+metalness
+ * in 31 steps each (mode 1, exact in float16), emissive (mode 2), or the leaf pass (mode 3): the octahedral face toward
+ * the view, from the screen derivatives of the position (the card itself, not its shading normal), and 1 on a
+ * `leafTransmission` part (its second texture coordinates' x, which a bake of parts sets to 1 on such a part and 0 on
+ * the others; only a bake of parts draws the leaf pass), else 0.
+ */
 export function bakeShader(code: string, group: number): string {
   let found = false;
   const out = code.replace(
     /@fragment fn fragment\([\s\S]*?let s=surface\(i,front\);/,
     (head) => {
       found = true;
-      return head + "\n  if(lod_bake.x<3.0){return lod_bake_out(s,i.clip.z);}";
+      return (
+        head +
+        `\n  let lod_face=-cross(dpdx(i.position),dpdy(i.position));\n  if(lod_bake.x<4.0){return lod_bake_out(s,i.clip.z,lod_face,i.uv.z);}`
+      );
     },
   );
   if (!found)
@@ -231,7 +245,7 @@ export function bakeShader(code: string, group: number): string {
       "Imposter baking requires the gltf/pbr shader; pass the shader of a gltf/pbrModel",
     );
   return (
-    `@group(${group}) @binding(96) var<uniform> lod_bake:vec4f;\n${octWGSL}\nfn lod_bake_out(s:Surface,z:f32)->vec4f {if(lod_bake.x<0.5){return vec4f(s.base.rgb,1.0);}if(lod_bake.x>1.5){return vec4f(s.emissive,1.0);}return vec4f(lod_encode(normalize(s.n)),z*2.0-1.0,round(s.roughness*31.0)*32.0+round(s.metal*31.0));}\n` +
+    `@group(${group}) @binding(96) var<uniform> lod_bake:vec4f;\n${octWGSL}\nfn lod_bake_out(s:Surface,z:f32,face:vec3f,leaf:f32)->vec4f {if(lod_bake.x<0.5){return vec4f(s.base.rgb,1.0);}if(lod_bake.x>2.5){return vec4f(lod_encode(select(vec3f(0.0,1.0,0.0),normalize(face),dot(face,face)>0.0)),select(0.0,1.0,leaf>0.0),1.0);}if(lod_bake.x>1.5){return vec4f(s.emissive,1.0);}return vec4f(lod_encode(normalize(s.n)),z*2.0-1.0,round(s.roughness*31.0)*32.0+round(s.metal*31.0));}\n` +
     out
   );
 }
@@ -255,17 +269,18 @@ export function resolveCode(
   samples: number,
   foliage: boolean,
   emissive: boolean,
+  leaf = false,
 ): string {
   const glow = emissive || foliage;
   return `${octWGSL}
-@group(0) @binding(0) var albedo:texture_2d<f32>;@group(0) @binding(1) var normal:texture_2d<f32>;${emissive ? "@group(0) @binding(2) var glow:texture_2d<f32>;" : ""}
-struct Out {@location(0) albedo:vec4f,@location(1) normal:vec4f${glow ? ",@location(2) glow:vec4f" : ""}}
+@group(0) @binding(0) var albedo:texture_2d<f32>;@group(0) @binding(1) var normal:texture_2d<f32>;${emissive ? "@group(0) @binding(2) var glow:texture_2d<f32>;" : ""}${leaf ? `@group(0) @binding(${emissive ? 3 : 2}) var leafView:texture_2d<f32>;` : ""}
+struct Out {@location(0) albedo:vec4f,@location(1) normal:vec4f${glow ? ",@location(2) glow:vec4f" : ""}${leaf ? ",@location(3) leaf:vec4f" : ""}}
 @vertex fn vertex(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {let p=array<vec2f,3>(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3));return vec4f(p[i],0,1);}
 @fragment fn fragment(@builtin(position) p:vec4f)->Out {
- let o=vec2u(p.xy)*${samples}u;var c=vec4f(0.0);var e=vec3f(0.0);var m=vec3f(0.0);var z=0.0;var yy=0.0;var rm=vec2f(0.0);var k=0.0;
+ let o=vec2u(p.xy)*${samples}u;var c=vec4f(0.0);var e=vec3f(0.0);var m=vec3f(0.0);var z=0.0;var yy=0.0;var rm=vec2f(0.0);var k=0.0;var face=vec3f(0.0);var leaves=0.0;
  for(var y=0u;y<${samples}u;y++){for(var x=0u;x<${samples}u;x++){
   let t=vec2i(o+vec2u(x,y));let a=textureLoad(albedo,t,0);c+=vec4f(a.rgb*a.a,a.a);${emissive ? "e+=textureLoad(glow,t,0).rgb;" : ""}
-  if(a.a>0.5){let n=textureLoad(normal,t,0);let d=lod_decode(n.xy);m+=d;yy+=d.y*d.y;z+=n.z;let packed=floor(n.w/32.0);rm+=vec2f(packed,n.w-packed*32.0);k+=1.0;}
+  if(a.a>0.5){let n=textureLoad(normal,t,0);let d=lod_decode(n.xy);m+=d;yy+=d.y*d.y;z+=n.z;let packed=floor(n.w/32.0);rm+=vec2f(packed,n.w-packed*32.0);k+=1.0;${leaf ? "let q=textureLoad(leafView,t,0);if(q.z>0.5){face+=lod_decode(q.xy);leaves+=1.0;}" : ""}}
  }}
  let count=${samples * samples}.0;var out:Out;out.albedo=c/count;${glow ? `out.glow=vec4f(e/count,${foliage ? "yy/max(k,1.0)" : "c.a/count"});` : ""}
  if(k<0.5){let side=vec2i(textureDimensions(albedo));var zs=0.0;var ks=0.0;
@@ -274,6 +289,7 @@ struct Out {@location(0) albedo:vec4f,@location(1) normal:vec4f${glow ? ",@locat
    if(all(t>=vec2i(0))&&all(t<side)){if(textureLoad(albedo,t,0).a>0.5){zs+=textureLoad(normal,t,0).z;ks+=1.0;}}
   }}}}
   out.normal=vec4f(0.0,0.0,zs/max(ks,1.0),0.0);return out;}
+${leaf ? "\n let f=length(face);out.leaf=select(vec4f(0.0),vec4f(lod_encode(face/max(f,1e-20))*0.5+0.5,clamp(f/max(leaves,1.0),0.0,1.0),leaves/k),f>1e-6);" : ""}
  let l=length(m);let second=${foliage ? "round(clamp(l/k,0.0,1.0)*31.0)" : "round(rm.y/k)"};
  out.normal=vec4f(lod_encode(select(vec3f(0.0,1.0,0.0),m/max(l,1e-20),l>1e-6)),z/k,round(rm.x/k)*32.0+second);return out;
 }`;
@@ -346,6 +362,7 @@ export function coreVertices({
   geometry: g,
   matrix: m = identity,
   uvs,
+  leaf,
 }: Part): { vertices: Float32Array; indices: Uint32Array } {
   // Normals transform by the cofactor matrix; a mirroring transform also flips the winding so front faces stay front.
   const v = g.vertices,
@@ -378,6 +395,8 @@ export function coreVertices({
       out[o + 12] = uvs[i * 2];
       out[o + 13] = uvs[i * 2 + 1];
     }
+    // The second texture coordinates (no core part samples them) mark a leaf part for the bake's leaf pass.
+    if (leaf) out[o + 14] = 1;
     out.fill(1, o + 16, o + 20);
   }
   let indices = g.indices;
@@ -468,6 +487,8 @@ export class Imposter {
   readonly hemisphere: boolean;
   /** Parallax steps of the draw. */
   readonly parallaxSteps: number;
+  /** Holds a leaf atlas: baked as `foliage` from `leafTransmission` parts, or restored with `leaf` data. */
+  readonly leafy: boolean;
   readonly center: MutableVec3 = [0, 0, 0];
   radius = 1;
   readonly shading: "core" | "gltf";
@@ -475,6 +496,7 @@ export class Imposter {
   /** @internal */ color?: GPUTexture; /** @internal */
   normal?: GPUTexture; /** @internal */
   glow?: GPUTexture; /** @internal */
+  leaf?: GPUTexture; /** @internal */
   uniform?: GPUBuffer; /** @internal */
   device?: GPUDevice;
   private source?: Part[] | PBRModel;
@@ -550,6 +572,13 @@ export class Imposter {
       if (!this.source.length)
         throw new TypeError("Imposter mesh needs a geometry");
     } else if (!data) throw new TypeError("Expected an imposter source");
+    this.leafy = data
+      ? !!data.leaf
+      : Array.isArray(this.source) && this.source.some((p) => p.leaf);
+    if (this.leafy && !this.foliage)
+      throw new RangeError(
+        "Imposter leafTransmission parts need a foliage bake; pass foliage: true",
+      );
     this.shading = data
       ? data.shading
       : this.source instanceof PBRModel
@@ -587,6 +616,10 @@ export class Imposter {
             data.parallaxSteps >= 1 &&
             data.parallaxSteps <= 8)) &&
         (!data.foliage || data.emissive !== undefined) &&
+        (data.leaf === undefined ||
+          (data.leaf instanceof Uint8Array &&
+            data.leaf.length === size * size * 4 &&
+            !!data.foliage)) &&
         data.radius > 0 &&
         data.center?.length === 3 &&
         data.center.every(Number.isFinite);
@@ -643,8 +676,24 @@ export class Imposter {
         GPUTextureUsage.COPY_DST |
         GPUTextureUsage.COPY_SRC,
     });
+    // Without leaf data the shader reads one clear texel.
+    this.leaf = device.createTexture({
+      size: this.leafy ? [size, size] : [1, 1],
+      format: "rgba8unorm",
+      usage:
+        GPUTextureUsage.TEXTURE_BINDING |
+        GPUTextureUsage.COPY_DST |
+        GPUTextureUsage.COPY_SRC,
+    });
+    if (!this.leafy)
+      device.queue.writeTexture(
+        { texture: this.leaf },
+        new Uint8Array(4),
+        { bytesPerRow: 4 },
+        [1, 1],
+      );
     this.uniform = device.createBuffer({
-      size: 48,
+      size: 64,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
     // Without an emissive atlas the shader reads one black texel; foliage keeps its mean n_y^2 in the alpha.
@@ -679,6 +728,13 @@ export class Imposter {
         { bytesPerRow: size * 8 },
         [size, size],
       );
+      if (this.data.leaf)
+        device.queue.writeTexture(
+          { texture: this.leaf },
+          this.data.leaf as Uint8Array<ArrayBuffer>,
+          { bytesPerRow: size * 4 },
+          [size, size],
+        );
       if (this.data.emissive)
         device.queue.writeTexture(
           { texture: this.glow },
@@ -703,6 +759,10 @@ export class Imposter {
         +this.foliage,
         +this.hemisphere,
         this.parallaxSteps,
+        +this.leafy,
+        0,
+        0,
+        0,
       ]),
     );
     return true;
@@ -789,14 +849,17 @@ export class Imposter {
         normal = target("rgba16float"),
         depth = target("depth32float"),
         glow = this.emissive ? target("rgba8unorm-srgb") : undefined,
+        leafTarget = this.leafy ? target("rgba16float") : undefined,
         views = [albedo, normal, depth].map((texture) => texture.createView()),
-        glowView = glow?.createView();
+        glowView = glow?.createView(),
+        leafView = leafTarget?.createView();
       // The resolve: one full-screen triangle a view into frame-size targets, copied to the atlas in place of the views.
       const out = resolve
           ? [
               target("rgba8unorm-srgb", fs),
               target("rgba16float", fs),
               ...(glow || this.foliage ? [target("rgba8unorm-srgb", fs)] : []),
+              ...(leafTarget ? [target("rgba8unorm", fs)] : []),
             ]
           : [albedo, normal, ...(glow ? [glow] : [])],
         outViews = out.map((texture) => texture.createView());
@@ -804,7 +867,7 @@ export class Imposter {
         { pipeline: GPURenderPipeline; group: GPUBindGroup } | undefined;
       if (resolve) {
         const module = device.createShaderModule({
-            code: resolveCode(this.samples, this.foliage, !!glow),
+            code: resolveCode(this.samples, this.foliage, !!glow, this.leafy),
           }),
           pipeline = device.createRenderPipeline({
             layout: "auto",
@@ -819,7 +882,12 @@ export class Imposter {
           pipeline,
           group: device.createBindGroup({
             layout: pipeline.getBindGroupLayout(0),
-            entries: [views[0], views[1], ...(glowView ? [glowView] : [])].map(
+            entries: [
+              views[0],
+              views[1],
+              ...(glowView ? [glowView] : []),
+              ...(leafView ? [leafView] : []),
+            ].map(
               (resource, binding) => ({
                 binding,
                 resource,
@@ -828,7 +896,7 @@ export class Imposter {
           }),
         };
       }
-      const modes = [0, 1, 2].map((mode) => {
+      const modes = [0, 1, 2, 3].map((mode) => {
         const buffer = device.createBuffer({
           size: 16,
           usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
@@ -915,6 +983,24 @@ export class Imposter {
             context.format = "rgba8unorm-srgb";
             model.draw(context, "beauty", glowView, views[2]);
           }
+          if (leafView) {
+            encoder
+              .beginRenderPass({
+                colorAttachments: [
+                  {
+                    view: leafView,
+                    loadOp: "clear",
+                    storeOp: "store",
+                    clearValue: [0, 0, 0, 0],
+                  },
+                ],
+                depthStencilAttachment: clearDepth,
+              })
+              .end();
+            mode = 3;
+            context.format = "rgba16float";
+            model.draw(context, "beauty", leafView, views[2]);
+          }
           if (resolver) {
             const pass = encoder.beginRenderPass({
               colorAttachments: outViews.map((view) => ({
@@ -929,7 +1015,7 @@ export class Imposter {
             pass.draw(3);
             pass.end();
           }
-          const atlas = [this.color!, this.normal!, this.glow!];
+          const atlas = [this.color!, this.normal!, this.glow!, this.leaf!];
           out.forEach((from, k) =>
             encoder.copyTextureToTexture(
               { texture: from },
@@ -990,7 +1076,8 @@ export class Imposter {
     const color = await read(this.color!, 4),
       normal = await read(this.normal!, 8),
       emissive =
-        this.emissive || this.foliage ? await read(this.glow!, 4) : undefined;
+        this.emissive || this.foliage ? await read(this.glow!, 4) : undefined,
+      leaf = this.leafy ? await read(this.leaf!, 4) : undefined;
     return {
       frames: this.frames,
       frameSize: this.frameSize,
@@ -1004,14 +1091,16 @@ export class Imposter {
       color,
       normal: new Uint16Array(normal.buffer),
       ...(emissive ? { emissive } : {}),
+      ...(leaf ? { leaf } : {}),
     };
   }
   private release(): void {
     this.color?.destroy();
     this.normal?.destroy();
     this.glow?.destroy();
+    this.leaf?.destroy();
     this.uniform?.destroy();
-    this.color = this.normal = this.glow = this.uniform = undefined;
+    this.color = this.normal = this.glow = this.leaf = this.uniform = undefined;
     this.device = undefined;
   }
   dispose(): void {
@@ -1144,7 +1233,7 @@ fn lod_cover(tile:vec2f,at:vec2f,level:i32)->f32 {
 export const imposterShader = `${neutralShader}
 ${octWGSL}
 struct Frame {camera:mat4x4f,eye:vec4f,light:vec4f,radiance:vec4f,options:vec4f}
-struct Atlas {center:vec4f,grid:vec4f,look:vec4f}
+struct Atlas {center:vec4f,grid:vec4f,look:vec4f,leaf:vec4f}
 @group(0) @binding(0) var<uniform> frame:Frame;
 struct Instance {m:mat4x4f,color:vec4f,emissive:vec4f}
 @group(0) @binding(1) var<storage,read> instances:array<Instance>;
@@ -1153,6 +1242,7 @@ struct Instance {m:mat4x4f,color:vec4f,emissive:vec4f}
 @group(0) @binding(4) var colorSampler:sampler;
 @group(0) @binding(5) var<uniform> atlas:Atlas;
 @group(0) @binding(6) var glowMap:texture_2d<f32>;
+@group(0) @binding(7) var leafMap:texture_2d<f32>;
 ${fadeTest}
 struct Out {@builtin(position) clip:vec4f,@location(0) p:vec3f,@location(1) @interpolate(flat) eye:vec3f,@location(2) @interpolate(flat) a:vec4f,@location(3) @interpolate(flat) b:vec2f,@location(4) @interpolate(flat) w:vec3f,@location(5) @interpolate(flat) id:u32}
 struct Pixel {@location(0) color:vec4f,@builtin(frag_depth) depth:f32}
@@ -1175,7 +1265,7 @@ ${coverWGSL}
  let c=atlas.center.xyz;let r=atlas.center.w;let n=atlas.grid.x;let size=vec2f(textureDimensions(normalMap));let ray=i.p-i.eye;
  let tiles=array<vec2f,3>(i.a.xy,i.a.zw,i.b);let weights=array<f32,3>(i.w.x,i.w.y,i.w.z);let levels=f32(textureNumLevels(colorMap))-1.0;
  // Everything is blended by the view weights (no single "best" view), so nothing switches abruptly while the camera turns.
- let foliage=atlas.look.y>0.5;var acc=vec4f(0.0);var emit=vec3f(0.0);var normal=select(vec3f(0.0,1e-5,0.0),vec3f(0.0),foliage);var along=0.0;var surface=vec2f(0.0);var own=0.0;var yy=0.0;var cover=0.0;
+ let foliage=atlas.look.y>0.5;var acc=vec4f(0.0);var emit=vec3f(0.0);var normal=select(vec3f(0.0,1e-5,0.0),vec3f(0.0),foliage);var along=0.0;var surface=vec2f(0.0);var own=0.0;var yy=0.0;var cover=0.0;var face=vec3f(0.0);var leafOwn=0.0;
  let soft=atlas.look.x>0.5;let top=min(levels,log2(atlas.grid.w));
  for(var k=0;k<3;k++){
   // Reproject the pixel's ray onto view k's plane through the centre.
@@ -1200,7 +1290,8 @@ ${coverWGSL}
   if(soft&&inside>0.5){let l0=min(floor(lod),top);var cv=lod_cover(tiles[k],at,i32(l0));let t=select(0.0,fract(lod),lod<top);
    if(t>0.0){cv=mix(cv,lod_cover(tiles[k],at,i32(l0)+1),t);}cover+=weights[k]*cv;}
   let weight=weights[k]*sample.a;acc+=weights[k]*sample;emit+=weights[k]*textureSampleLevel(glowMap,colorSampler,at,lod).rgb*inside;
-  if(foliage){let t=vec2i(clamp(at*size,vec2f(0.0),size-1.0));let texel=weights[k]*textureLoad(colorMap,t,0).a*inside;normal+=lod_decode(nd.xy)*second/31.0*texel;yy+=textureLoad(glowMap,t,0).a*texel;own+=texel;}
+  if(foliage){let t=vec2i(clamp(at*size,vec2f(0.0),size-1.0));let texel=weights[k]*textureLoad(colorMap,t,0).a*inside;normal+=lod_decode(nd.xy)*second/31.0*texel;yy+=textureLoad(glowMap,t,0).a*texel;own+=texel;
+   if(atlas.leaf.x>0.5){let q=textureLoad(leafMap,t,0);face+=lod_decode(q.xy*2.0-1.0)*q.z*texel*q.w;leafOwn+=texel*q.w;}}
   else{normal+=lod_decode(nd.xy)*weight;}
   // View k's surface point on this pixel's ray (depth nd.z in radius units along d); the weights sum to alpha.
   along+=(start+nd.z*r/denom)*weight;surface+=vec2f(packed,second)*weight;
@@ -1215,6 +1306,8 @@ ${coverWGSL}
  let instance=instances[i.id];let m=instance.m;let world=(m*vec4f(i.eye+ray*(along/max(alpha,0.000001)),1.0)).xyz;let clip=frame.camera*vec4f(world,1.0);
  let albedo=acc.rgb/max(alpha,0.0001)*instance.color.rgb;let glow=emit/max(alpha,0.0001)+instance.emissive.rgb;let rm=surface/max(alpha,0.000001)/31.0;let rough=clamp(rm.x,0.045,1.0);
  let metal=select(clamp(rm.y,0.0,1.0),0.0,foliage);let mean=select(vec3f(0.0),normal/max(own,0.000001),own>0.000001);let spread=select(1.0,clamp(length(mean),0.0,1.0),foliage);
+ // Light through leaves (scatter's far ring): the mean face toward the view of the leaf texels and their share.
+ let leafMean=select(vec3f(0.0),face/max(leafOwn,0.000001),leafOwn>0.000001);let leafShare=select(0.0,leafOwn/max(own,0.000001),own>0.000001);
  let bent=mat3x3f(cross(m[1].xyz,m[2].xyz),cross(m[2].xyz,m[0].xyz),cross(m[0].xyz,m[1].xyz))*normalize(normal)*select(-1.0,1.0,dot(m[0].xyz,cross(m[1].xyz,m[2].xyz))>=0.0);let nn=normalize(select(vec3f(0,1,0),bent,dot(bent,bent)>0.0));
  let v=normalize(frame.eye.xyz-world);let l=frame.light.xyz;let h=(v+l)/max(length(v+l),0.0001);
  let nl=clamp(dot(nn,l),0.0,1.0);let nv=clamp(dot(nn,v),0.0001,1.0);let nh=clamp(dot(nn,h),0.0,1.0);let vh=clamp(dot(v,h),0.0,1.0);

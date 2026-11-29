@@ -611,6 +611,12 @@ export class Scatter implements EnginePlugin {
   private translucency = 0;
   /** Leaf transmittance over reflectance (`leafTransmission`), or none. */
   private readonly leaf: readonly number[] | undefined;
+  /**
+   * The light through this scatter's leaves that an imposter of it takes: `leafTransmission`'s transmittance over
+   * reflectance and `crownLight`'s two material vectors, or undefined without leaf light. Made once, so an imposter's
+   * draw allocates nothing.
+   */
+  protected readonly imposterLeaf?: { readonly over: readonly number[]; readonly crown?: Float32Array };
   /** The cull reach before `blades.widen` widens it, and the last LOD distance the blades widen toward. */
   private bladeReach = 0;
   private lodEnd = 1;
@@ -810,6 +816,7 @@ export class Scatter implements EnginePlugin {
     this.values[74] = Math.min(edgeShrink, lod[2]);
     this.contact = contactValues(options.base, options.skyOcclusion);
     this.crownLight = crownLightValues(options.crownLight, this.leaf !== undefined);
+    if (this.leaf) this.imposterLeaf = { over: this.leaf, crown: this.crownLight };
     const tail = (this.contact?.length ?? 0) + (this.crownLight?.length ?? 0);
     if (tail) this.materialValues = new Float32Array(28 + tail);
     const { blades } = options;

@@ -18,6 +18,7 @@ import { sameBindings, snapshotBindings } from './bindings.js';
 import { overlayDepthPass } from '../../shared/pass.js';
 import { applyView } from '../../shared/view-rect.js';
 import { fadeCode, poseShader } from './pose.js';
+import { crownLightShader } from './translucency.js';
 import { unitLight } from '../../shared/unit-light.js';
 import { linearHdr } from '../../shared/hdr-format.js';
 
@@ -64,7 +65,40 @@ const coreDirect = 'let direct=(0.96*w*(1.0-i.material.y)*i.color/3.14159265+d*g
 const lodDirect = /var direct=\((.*)\)\*frame\.radiance\.rgb\*frame\.light\.w;\n \/\*lod:direct\*\/[\s\S]*$/;
 // lod's names that a lit shader's own may hold; the imposter's copies take a prefix of their own.
 const lodNames =
-  /\b(Frame|frame|Out|Pixel|Instance|Atlas|atlas|colorMap|normalMap|colorSampler|glowMap|ring|srgb|pbrNeutral)\b/g;
+  /\b(Frame|frame|Out|Pixel|Instance|Atlas|atlas|colorMap|normalMap|colorSampler|glowMap|leafMap|ring|srgb|pbrNeutral)\b/g;
+
+/**
+ * Sunlight through a far crown's leaves, as scatter's leaf cards take it (`leafStage` and `crownLitShader` in
+ * translucency.ts: Habel, Kusternig and Wimmer 2007; Norman and Welles 1983): min(albedo T, 1 - albedo) (1 - F0)
+ * (1 - metal) lobe crown / pi. A texel holds many cards, so the lobe is the mean of max(-f.l, 0) over its leaf faces
+ * toward the view, from their mean and its resultant length as lod's `lod_leaf` takes a texel's normals (Banerjee et al.
+ * 2005), the spread taken as even about the mean, times the texel's share on leaves. The crown's sun is the envelope's
+ * Beer-Lambert transmittance at the texel's point toward the sun, in the object's own frame, and the mass term along the
+ * mean card's way out of its mass; a far crown takes the mean of its sunflecks (scatter's own fade to the mean).
+ */
+const leafLightCode = (crown: boolean): string => `
+ let leafL=normalize(transpose(mat3x3f(m[0].xyz,m[1].xyz,m[2].xyz))*l);let leafR=length(leafMean);
+ var leafLobe=lod_leaf(leafMean,leafMean.y*leafMean.y+(1.0-leafR*leafR)/3.0,-leafL)*leafShare;${
+   crown
+     ? `
+ let leafAt=i.eye+ray*(along/max(alpha,0.000001));let leafN=normalize(select(vec3f(0.0,1.0,0.0),mean,dot(mean,mean)>0.0));let leafF=leafMean/max(leafR,0.000001);
+ let leafSide=leafF*select(-1.0,1.0,dot(leafF,leafN)>=0.0);let leafOut=2.0*dot(leafN,leafSide)*leafN-leafSide;
+ leafLobe*=scatterCrownSun(leafL,leafAt,imposter_leaf.crown,imposter_leaf.mass.y)*exp(-imposter_leaf.mass.x*max(-dot(leafOut,leafL),0.0));`
+     : ''
+ }
+ margoImposterDirect+=min(albedo*imposter_leaf.over.rgb,max(vec3f(1.0)-albedo,vec3f(0.0)))*(0.96*(1.0-metal)*leafLobe/3.14159265);`;
+
+/** What {@link imposterLitCode} adds besides the lit shader's own light. */
+export interface ImposterLitOptions {
+  /**
+   * Sunlight through the leaves, as the scatter's leaf cards take it: needs an atlas baked with `leafTransmission`
+   * parts, and a lit shader whose direct light the sun's shadows wrap (as scatter's own leaf light does). Its values are
+   * binding 8 of group 1: transmittance over reflectance, then `crownLight`'s two vectors. Default false.
+   */
+  leaf?: boolean;
+  /** With `leaf`: the crown's own leaves between the sun and a leaf (`crownLight`). Default false. */
+  crown?: boolean;
+}
 
 /**
  * The imposter strip `code` (see {@link imposterRingCode}) shaded by `lit`, a scene's lit mesh shader as the pass context
@@ -76,7 +110,11 @@ const lodNames =
  * same terms, with a foliage lobe's spread. A baked glow joins the linear light.
  * @throws MargoError `'unsupported'` when `lit` has no core lit fragment, or `code` is not the imposter strip.
  */
-export function imposterLitCode(lit: string, code = imposterRingCode(imposterShader)): string {
+export function imposterLitCode(
+  lit: string,
+  code = imposterRingCode(imposterShader),
+  options: ImposterLitOptions = {},
+): string {
   if (lit.split(litHead).length !== 2 || !/let linear=[^;]+;/.test(lit) || !lit.includes('@vertex fn vertex('))
     throw new MargoError(
       'unsupported',
@@ -86,7 +124,9 @@ export function imposterLitCode(lit: string, code = imposterRingCode(imposterSha
     fragmentAt = code.indexOf(fragmentHead);
   if (vertexAt < 0 || fragmentAt < vertexAt || !lodDirect.test(code) || !code.includes('fn scatterInstance('))
     throw typeError("imposterLitCode takes imposterRingCode's strip; pass imposterRingCode(imposterShader)", 'scatter');
-  const taa = lit.includes('var<uniform> taaCamera:');
+  const taa = lit.includes('var<uniform> taaCamera:'),
+    leaf = !!options.leaf && lit.includes('shadowLit(direct,'),
+    crown = leaf && !!options.crown;
   const own = (text: string) =>
     text
       .replace(lodNames, (name) => (name[0] < 'a' ? 'Imposter' : 'imposter_') + name)
@@ -106,7 +146,7 @@ export function imposterLitCode(lit: string, code = imposterRingCode(imposterSha
       code.slice(fragmentAt).replace(
         lodDirect,
         (_, direct) =>
-          `margoImposterDirect=${direct};
+          `margoImposterDirect=${direct};${leaf ? leafLightCode(crown) : ''}
  var o:Output;o.clip=i.clip;o.position=world;o.normal=nn;o.color=albedo;o.material=vec4f(rough,metal,1.0,1.0);margoImposterGlow=glow;
  return Pixel(vec4f(margoImposterLit(o,true).rgb,coverage),clamp(clip.z/clip.w,0.0,1.0));
 }`,
@@ -121,7 +161,7 @@ export function imposterLitCode(lit: string, code = imposterRingCode(imposterSha
   return `${shaded}
 var<private> margoImposterDirect:vec3f;
 var<private> margoImposterGlow:vec3f;
-${prelude}${vertex}${fragment}`;
+${leaf ? `struct ImposterLeaf {over:vec4f,crown:vec4f,mass:vec4f}\n@group(1) @binding(8) var<uniform> imposter_leaf:ImposterLeaf;\n${crown ? crownLightShader : ''}` : ''}${prelude}${vertex}${fragment}`;
 }
 
 /**
@@ -135,6 +175,8 @@ class ImposterRing {
   readonly #pass = overlayDepthPass();
   #uniform?: GPUBuffer;
   #litUniform?: GPUBuffer;
+  #leafUniform?: GPUBuffer;
+  readonly #leaf = new Float32Array(12);
   #indirect?: GPUBuffer;
   #pipeline?: GPURenderPipeline;
   #key = '';
@@ -154,14 +196,25 @@ class ImposterRing {
    * Draws `ring` (the far ring's instance buffer) as imposters; `commands` holds its count at byte 44 (word 1 of the
    * third indexed command) and `align` is the scatter's alignToGround. A `lit` scatter's imposters are shaded by the
    * pass context's lit shader, as its mesh rings are ({@link imposterLitCode}); an unlit one's by lod's imposter shader.
+   * `leaf` is the light through the leaves of the scatter (or its sharing group), which a lit imposter baked with leaf
+   * parts takes under the sun's shadows, as the meshes do.
    */
-  draw(c: Context, engine: EngineKernel, ring: GPUBuffer, commands: GPUBuffer, align: number, lit: boolean): void {
+  draw(
+    c: Context,
+    engine: EngineKernel,
+    ring: GPUBuffer,
+    commands: GPUBuffer,
+    align: number,
+    lit: boolean,
+    leaf?: { readonly over: readonly number[]; readonly crown?: Float32Array },
+  ): void {
     const imp = this.imposter;
     if (!imp.ready()) return;
     const d = c.device,
       samples = c.descriptor.multisample?.count ?? 1,
       depth = c.descriptor.depthStencil!.format,
-      key = `${c.format}:${samples}:${depth}:${+lit}`;
+      leafy = lit && !!leaf && imp.leafy && c.shader.includes('shadowLit(direct,'),
+      key = `${c.format}:${samples}:${depth}:${+lit}:${+leafy}:${+!!leaf?.crown}`;
     if (!this.#uniform) {
       this.#uniform = d.createBuffer({ size: 128, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
       this.#litUniform = d.createBuffer({ size: 128, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
@@ -187,10 +240,21 @@ class ImposterRing {
       if (lighting.ambient) l.set(lighting.ambient, 28);
       d.queue.writeBuffer(this.#litUniform!, 0, l as Float32Array<ArrayBuffer>);
     }
+    if (leafy) {
+      // Transmittance over reflectance, then the crown's two material vectors (see crownLightValues).
+      const v = this.#leaf,
+        { over, crown } = leaf!;
+      for (let k = 0; k < 3; k++) v[k] = over[k];
+      for (let k = 0; k < 8; k++) v[4 + k] = crown?.[k] ?? 0;
+      this.#leafUniform ??= d.createBuffer({ size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+      d.queue.writeBuffer(this.#leafUniform, 0, v as Float32Array<ArrayBuffer>);
+    }
     // The lit shader changes with the effects attached (and their settings): a new one is a new pipeline.
     if (this.#key !== key || (lit && this.#shader !== c.shader)) {
       const module = d.createShaderModule({
-        code: lit ? imposterLitCode(c.shader) : imposterRingCode(imposterShader),
+        code: lit
+          ? imposterLitCode(c.shader, undefined, { leaf: leafy, crown: !!leaf?.crown })
+          : imposterRingCode(imposterShader),
       });
       this.#pipeline = d.createRenderPipeline({
         layout: 'auto',
@@ -219,6 +283,8 @@ class ImposterRing {
           { binding: 4, resource: this.#sampler! },
           { binding: 5, resource: { buffer: imp.uniform! } },
           { binding: 6, resource: imp.glow!.createView() },
+          { binding: 7, resource: imp.leaf!.createView() },
+          ...(leafy ? [{ binding: 8, resource: { buffer: this.#leafUniform! } }] : []),
         ],
       });
     }
@@ -247,9 +313,11 @@ class ImposterRing {
   release(): void {
     this.#uniform?.destroy();
     this.#litUniform?.destroy();
+    this.#leafUniform?.destroy();
     this.#indirect?.destroy();
     this.#uniform =
       this.#litUniform =
+      this.#leafUniform =
       this.#indirect =
       this.#pipeline =
       this.#group =
@@ -310,7 +378,15 @@ export class ImposterScatter extends Scatter {
 
   protected override drawn(c: Context): void {
     super.drawn(c);
-    this.#ring.draw(c, this.engine!, this.instances[2], this.commands!, this.values[72], !!this.options.material);
+    this.#ring.draw(
+      c,
+      this.engine!,
+      this.instances[2],
+      this.commands!,
+      this.values[72],
+      !!this.options.material,
+      this.imposterLeaf,
+    );
   }
 
   protected override release(): void {
@@ -363,7 +439,16 @@ export class ImposterTiles extends ScatterTiles {
 
   protected override drawn(c: Context): void {
     super.drawn(c);
-    this.#ring.draw(c, this.engine!, this.instances[2], this.commands!, this.values[72], !!this.options.material);
+    this.#ring.draw(
+      c,
+      this.engine!,
+      this.instances[2],
+      this.commands!,
+      this.values[72],
+      !!this.options.material,
+      // A tree's leaves are usually a sharing mesh, not the one that draws its imposter.
+      this.groupLeafLight(),
+    );
   }
 
   protected override release(): void {

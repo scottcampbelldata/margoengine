@@ -23293,3 +23293,24 @@ body cannot keep its corners' share, by the sagitta); the contacts that gave way
 leaves at the speed of the middle of its gap. The host gives a body placed with `setNextPosition` the speed that reaches its
 target over the step, since the soft step runs before the rigid step works that speed out.
 
+## Light through leaves on far imposters (`@margoengine/lod` leaf atlas, `@margoengine/scatter/imposter`, KB-SCATTER-IMPOSTERLEAF1, 2026-11-29)
+
+Written from the papers and the specification below; no other engine's source read.
+
+- Habel, Kusternig and Wimmer, "Physically based real-time translucency for leaves", Eurographics Symposium on Rendering
+  2007, https://cg.tuwien.ac.at/research/publications/2007/Habel_2007_RTT : light leaving a leaf's far side is nearly
+  even in all directions.
+- Wang, Wang, Dorsey, Yang, Guo and Shum, "Real-time rendering of plant leaves", ACM Transactions on Graphics 24(3),
+  2005, https://doi.org/10.1145/1073204.1073252 : a leaf's measured transmittance beside its reflectance.
+- Khronos Group, glTF extension `KHR_materials_diffuse_transmission` : the diffuse transmission term the leaf cards use.
+- Norman and Welles, "Radiative transfer in an array of canopies", Agronomy Journal 75(3), 1983,
+  https://doi.org/10.2134/agronj1983.00021962007500030016x : a crown as a turbid envelope (Beer-Lambert).
+- Banerjee, Dhillon, Ghosh and Sra, "Clustering on the unit hypersphere using von Mises-Fisher distributions", Journal of
+  Machine Learning Research 6, 2005, https://jmlr.org/papers/v6/banerjee05a.html : the spread of directions from the
+  length of their mean, so a texel of many cards keeps two moments.
+
+What Margo does with them: a foliage bake keeps, a texel, the mean card face toward the view, its resultant length and
+the share of leaf subsamples; the lit imposter takes the mean clamped cosine of the light behind those faces from the two
+moments (the lobe lod's foliage normals already use, the spread taken as even about the mean) and adds scatter's leaf
+term, with the crown's transmittance at the texel's point.
+

@@ -269,10 +269,12 @@ A grown broadleaf's far ring is crossed boards by default. With `farRing: 'impos
 its near meshes and leaf atlas, into octahedral imposters (`@margoengine/lod`, an optional peer: install it for this
 option) and drawn by scatter's `ImposterTiles`, on WebGPU and the WebGL2 layer. On a grove of English oaks the imposter
 sits closer to the near meshes than the boards do (RTX A6000, same camera: coverage overlap 0.885 against 0.851, mean
-leaf and bark colour within 1.4 of 255 against 7.9). It is lit by the engine's sun and sky only, so it takes no received
-shadows, haze or cloud shadows (KB-SCATTER-IMPOSTERLIGHT1), which is why it is not the default; up close its 64 texel
-views are soft, so keep it to the far ring. Seasonal trees, trees with a `states` response and meshes of your own keep
-their boards. About 37 MB of atlas a tree form, baked while `attach` builds the scatters.
+leaf and bark colour within 1.4 of 255 against 7.9). It takes the light the meshes take: received shadows, haze, cloud
+shadows and, under `Shadows`, the sunlight through its leaves. Boards stay the default: under `Shadows` they read closer
+to the meshes on a grove's sunlit half (mean luma: meshes 34.5, boards 34.9, imposters 33.6), and the imposter needs
+`@margoengine/lod` installed and about 45 MB of atlas for each tree form, baked while `attach` builds the scatters. Up
+close its 64 texel views are soft, so keep it to the far ring. Seasonal trees, trees with a `states` response and meshes
+of your own keep their boards.
 
 ```js
 import { Engine } from '@margoengine/core';

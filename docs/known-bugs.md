@@ -21854,19 +21854,21 @@ voxel path tracer is excluded on this hardware (hardware check).
 
 ## Open defects
 
-### Open 2026-11-29: a scatter imposter far ring takes no light through leaves (KB-SCATTER-IMPOSTERLEAF1, scatter, lod, missing feature)
+### Fixed 2026-11-29: a scatter imposter far ring took no light through leaves (KB-SCATTER-IMPOSTERLEAF1, scatter, lod)
 
-- **What:** a lit scatter's leaf cards add sunlight through the leaf (`leafTransmission`, with `crownLight`'s crown
-  extinction) wherever an attached `Shadows` wraps the direct light. The imposter of the same tree is a baked picture
-  of its reflected light, so its far crowns take none, and under `Shadows` the sunlit side of a far canopy is darker
-  than its meshes and its boards.
 - **Repro:** the biomes oak grove (`procedural:broadleaf`, 60 trees, camera 240 m out) under `Shadows` with a roof
-  shading the half x<0: tree-pixel mean luma on the sunlit half is mesh 34.5, boards 34.9, imposter 28.2 (without
-  `Shadows` 29.1, 30.7 and 28.6). The shaded half holds: mesh 15.6, boards 17.2, imposter 17.6.
+  shading the half x<0: tree-pixel mean luma on the sunlit half was mesh 34.5, boards 34.9, imposter 28.5.
 - **Cause:** `imposterLitCode` puts lod's foliage lobe (`lod_leaf`, the reflected light of the texel's normal
   distribution) in place of core's direct term; scatter's `leafStage` adds its transmission lobe to the meshes' direct
-  term only, from the card's own face, which an atlas texel does not keep.
-- **Until fixed:** biomes keeps `farRing: 'boards'` as the default.
+  term only, from the card's own face, which an atlas texel did not keep.
+- **Fixed:** a foliage bake of `leafTransmission` parts keeps each texel's mean card face toward the view, its length
+  and the leaf share, and the lit imposter adds scatter's leaf term from them, with `crownLight`'s transmittance. Shaded
+  / sunlit luma, WebGPU and the WebGL2 layer alike: mesh 15.6 / 34.5, boards 17.2 / 34.9, imposter 17.7 / 33.6 (shaded
+  half unchanged; without `Shadows` every ring reads as before). Biomes marks its cut leaf parts and keeps
+  `farRing: 'boards'` as the default (docs/limits.md, "Biome far imposters").
+- **Regression:** `packages/scatter/test/imposter.test.js` ("a leaf scatter's imposters take the light through its
+  leaves under Shadows, and only there"), `packages/lod/test/lod.test.js` ("a foliage bake of leafTransmission parts"),
+  `packages/lod/test/imposter-leaf.test.js` and `packages/lod/test/imposter-leaf-check.mjs`.
 
 ### Fixed 2026-11-29: a scatter imposter far ring took none of the scene's lighting effects (KB-SCATTER-IMPOSTERLIGHT1, scatter)
 
