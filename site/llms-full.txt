@@ -14321,10 +14321,11 @@ The circular-disc analytic mode uses the reported sites, independently measured 
 ## Physics solver settings and speed caps (own solver)
 
 Breakable objects (`@margoengine/physics/breakable`, BREAK-01, 2026-11-27):
-- Range (2026-11-29, `tests/breakable-extremes.test.js`): a body is 1 mm to 100 m along each side and its pieces average 0.1 g or more (volume times density over the cell count; 256 for a runtime split on the energy tier); outside it `add` throws `MargoError` (`unsupported`) naming the fix. The default density is 1 kg/m³, so a body under about 10 cm needs its real density. Swept on both tiers: a 2 cm chip, a 5 mm pane and blocks of 0.3, 1, 10 and 100 m, at 1, 30, 1,000 and 20,000 kg/m³, hit with a millionth of a joule to a megajoule a kilogram: the pieces are finite, carry the body's own mass to f32 rounding, do not move when no momentum is given, and carry no more kinetic energy than a pushing hit brought (about 0.6 of it).
-  - The 0.1 g floor is the rigid kernel's, not the fracture's: a touching pile of lighter bodies is thrown apart (KB-PHYS-LIGHTPILE1). Until that is fixed a light body is refused rather than broken wrongly. Before 2026-11-29 a piece under 10 mg was given 10 mg (up to 40,000 times its mass) and every moment under 1e-6 kg m² was raised to it; both floors are gone, and a thin piece keeps a millionth of its largest moment.
-  - Above a megajoule a kilogram (1.4 km/s) nothing is refused and the energy is not bounded: at a gigajoule a kilogram a 5 mm pane's pieces came out with 4.5 times the energy given (KB-BREAK-HYPERSPEED1).
+- Range (2026-11-29, `tests/breakable-extremes.test.js`): a body is 1 mm to 100 m along each side and its pieces average 0.5 g or more (volume times density over the cell count; 256 for a runtime split on the energy tier); outside it `add` throws `MargoError` (`unsupported`) naming the fix. The default density is 1 kg/m³, so a body under about 20 cm needs its real density. Swept on both tiers: a 3 cm chip, 5 mm panes of 0.5 and 1 m and blocks of 0.3, 1, 10 and 100 m, at 1, 30, 1,000 and 20,000 kg/m³, hit with a millionth of a joule to a million megajoules a kilogram (1,400 km/s): the pieces are finite, carry the body's own mass to f32 rounding, do not move when no momentum is given, and carry no more kinetic energy spin included, than a pushing hit brought (0.5625 to 0.565 of it: a push from code gives the pieces three quarters of its impulse, shared by mass times falloff, so pieces at one distance leave at one speed).
+  - The 0.5 g floor is the rigid kernel's, not the fracture's: a touching pile of lighter bodies is thrown apart (KB-PHYS-LIGHTPILE1; at rest under 0.1 g, moving under about 0.4 g, and the fault thins out with mass rather than stopping: one 1 g pane at 14 km/s came out with 0.98 of the energy given where 0.565 is right). Until that is fixed a light body is refused rather than broken wrongly. Before 2026-11-29 a piece under 10 mg was given 10 mg (up to 40,000 times its mass) and every moment under 1e-6 kg m² was raised to it; both floors are gone, and a thin piece keeps a millionth of its largest moment.
+  - A push from code (`applyImpact`) has the energy of its impulse on the mass it moves: with a reach smaller than the body it moves the pieces within the reach, and their energy is at most (0.75 J)² / (2 sum of mass times falloff), more than J² / 2M of the whole body. Before 2026-11-29 the share went by falloff alone, a light piece took a heavy one's impulse, and a 0.5 m pane's pieces left with 1.23 times the whole body's energy at every speed (KB-BREAK-HYPERSPEED1, closed). `applyExplosion`'s impulse is each piece's own at the centre, as in game engines' explosion calls, not shared: for a measured blast use the explosives' solvers. Past 1,400 km/s nothing is swept; the kernel refuses a speed past 1e15.
   - A pane thinner than about 1/350 of a cell's width has its cells dropped as slivers (the line below): a 1 m pane of 1 mm in 12 cells keeps a quarter of its mass. Use more cells or a thicker pane.
+- Placed breaks (`BreakableSolver.breakAt`, 2026-11-29): a break lands at the end of the step that reaches its time, so on a clock of 24 frames a second a time between frames lands up to 1/24 s late; put it on a frame time for the same instant at every rate. A snapshot replays a break that had not landed when it was taken; the rigid world cannot be restored back across one that had. The pattern is the body's `seed`'s: a placed break has no seed of its own.
 - Enforced: 2 to 256 cells; sizes, strengths, densities, impulses and radii positive and finite; restitution 0 to 1; a geometry whose points span a volume. Bad input throws `MargoError` (`unsupported`) with the `#physics-breakable` help link.
 - By method, the shape: a mesh passed as `geometry` breaks as its convex hull, so a concave mesh fills in. Pass a concave mesh's `convexDecomposition` as `parts` (2026-11-28) and it breaks as itself: every part is cut by the same Voronoi cells, and cells of two parts are bonded where their faces lie on each other (back to back within 1e-4 of the largest side), by the exact shared area. The cells fill the parts' hulls, not the mesh: the volume (and mass) is above the mesh's by what the hulls add, at most 4/3 pi (c s / 0.3)^3 a part for a part of reported concavity c and a mesh of largest side s (0.07 % on the L prism of `tests/breakable-concave.test.js`, exact when the parts are convex pieces of the mesh). Parts are read as their hull points; a decomposition's `borderRadius` is not used. A part's face is drawn with the interior material when over half of it lies on other parts. Cut faces are flat (Voronoi planes), with planar UVs.
 - By method, the cells: a cell whose inscribed ball about its centroid is under 1/1000 of its own diagonal is a sliver and is dropped, so its volume (and mass) is lost. A cell under 1e-6 of its part's volume is dropped the same way, which a concave body's parts meet more often (a cell that only clips a part's corner): up to 5e-9 of the volume in the L test, and that cell's share of a bond's area with it. Only a site outside the body or two sites almost on top of each other make one; sites inside a box never do (`tests/breakable.test.js`, every pattern and seed at 1e-9 of the volume). Sites of the built-in patterns come from the body's bounds, so a non-box shape loses the cells of sites that fall outside it (fewer, larger pieces) and a little volume at those slivers (under 1 % in the octahedron test).
@@ -14341,7 +14342,7 @@ Breakable objects (`@margoengine/physics/breakable`, BREAK-01, 2026-11-27):
   - `density` defaults to 1 kg/m³ as on the fast tier: set the real one, since the test is per kilogram.
 - By method, the colliders (2026-11-28): a cell's collider welds corners closer than 1/1000 of the cell's span, since the kernel refuses a hull with a face that small (KB-HULL-MICROFACE1); the drawn piece and its mass keep every corner.
 - In a physics world (`BreakableSolver`, 2026-11-28): impacts come in as rows of each writer's impacts field and the fragments go out as a field (docs/physics-framework.md, section 4). The solver adds no momentum: the writer delivers the impulse through `bodyImpulses`, and pieces broken off a fixed structure take 0.35 of it, a set share, not a computed one. The contact area only widens the damage zone past the body's `impactRadius`; it sets no stress. The `'impulse'` criterion ignores the energy word and the `'energy'` criterion uses J² / 2m when the energy is below 0. An impact is taken at the solver's next step (60 a second), not at its time word. Positions are in the rigid world's frame: the solver does not convert between large-world cells. The fragments field is as of the solver's last step. The world's snapshot carries the breakable state, but a restore across a break is refused, as the rigid world's is. Explosives given the `BreakableWorld` itself as `breakables` add their impulse twice (KB-BREAK-BLASTTWICE1): give them the solver.
-- Size: the entry is 26,307 B gzip (the framework solver, the clipper, the energy tier and its measured stones, the face clip that bonds a concave body's parts, mass properties, bond graph, debris policy and debug view in one entry).
+- Size: the entry is 26,974 B gzip (the framework solver, the framework solver, the clipper, the energy tier and its measured stones, the face clip that bonds a concave body's parts, mass properties, bond graph, debris policy and debug view in one entry).
 
 Elastic rods (`@margoengine/physics/rod`, 2026-11-26):
 - Enforced: 2 to 4,096 links; radius, density and moduli positive and finite; damping 0 or more; `loads` a provider with `apply`. `segmentLoads`: roughness, drag, added mass and viscosity finite and 0 or more, period above 0 (Infinity a steady current), a Strouhal number above 0.
@@ -17745,7 +17746,7 @@ observational resolution. The optional entry is 2,396 B gzip under a 2,652 B
 ceiling. Both native assets are 906 B raw and 585 B gzip. Core and Stage gain
 zero bytes.
 
-## Ballistics (BREAK-04, `@margoengine/physics/ballistics`)
+## Ballistics (BREAK-04 and BREAK-05, `@margoengine/physics/ballistics`)
 
 What the flight is: a point mass under gravity, drag by a Mach-number table on the frontal area, the standard
 atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-order Runge-Kutta.
@@ -17771,9 +17772,32 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   step's travel between two steps above the ground is passed over; use a smaller `dt` over broken ground.
 - **Ranges:** a shot of at least 1 kg per square metre of form factor times diameter squared; altitude -2,000 to
   80,000 m; `dt` 1e-5 to 0.1 s; a flight of 600 s at most; a step is cut into at most 1,024 parts.
+- **Penetration is a round ball striking square (BREAK-05, first piece).** `penetration` and `residualSpeed` are
+  the Metz law of 1834 and 1835 (Didion, *Traite de balistique*, 1860, arts. 174 to 184): a resistance of
+  `strength + inertia v^2` on the ball's great circle. No oblique strike, no ricochet, no pointed or long shot, no
+  shot that breaks (iron balls broke on masonry at Metz even at a quarter charge), no plate or armour law, no
+  spall, hole or crater, and the far face of a plank is not weaker than its middle. Speeds 0 to 1,000 m/s are
+  taken; the firings run from 120 to 540 m/s.
+- **Penetration is at the state of the art for round shot.** The law gives the K and u Didion prints for each
+  medium (K to 1.5%, his own rounding) and his calculated depths for the 13 rows of the Metz firings into
+  Saint-Julien clay to 3 cm. Against those rows' measured means it is inside one shot's scatter (12% root mean
+  square about a row's mean, from the 36 single shots that read cleanly) from 190 to 538 m/s, and a tenth
+  shallow at 120 m/s, as Didion says of the slowest shots. Held out, Roberts' 24-pounder at 100 yards with a third
+  charge (striking at 525 m/s by `ROUND_SHOT` from the Ordnance Manual's 1,870 ft/s): oak 1.54 m for his 4 ft 6 in
+  (1.37 m, 12% over) and old parapet earth 2.34 m for his 8 ft 6 in (2.59 m, 10% under), both inside twice the
+  scatter. His masonry is harder than Didion's of the same name: rubble stone 1 ft 10 in (0.56 m) lies between
+  `LIMESTONE` (0.31 m) and `MASONRY` (0.68 m), and brick 3 ft (0.91 m) between `MASONRY` and `BRICK` (1.18 m).
+  Roberts gives one figure a material and no spread.
+- **Media left out.** Didion's table of earths has rows whose alpha and K disagree in the scan (sand with gravel,
+  earth with sand and gravel, wet potter's clay, light old parapet earth); they and the freshly dug earth beside
+  them are not shipped. Poplar's alpha is taken from its K, which the Ordnance Manual's multiple of oak confirms.
+  The oak table of the Ordnance Manual could not be read row by row from the scan and is not used.
+- **`vfx/gunfire` still uses its own oak** (7.4 MPa and 340 kg/m^3 in this law's terms): it lets a shot about twice
+  as deep into oak as the Metz firings. Pass `wood: { density: 2 * OAK.inertia, strength: OAK.strength }` to it
+  until it reads this entry.
 - **Not built yet:** the framework solver and its fields (the wind field of ATMO-01, the hand-off from a gun and to
   a rigid body), the Rust kernel for batches, the firing solution, the debug view and the example page.
-- **Size:** the entry is 2,960 B gzip. Core and Stage gain zero bytes.
+- **Size:** the entry is 3,711 B gzip. Core and Stage gain zero bytes.
 
 === Known bugs and unverified features (docs/known-bugs.md) ===
 
@@ -17810,18 +17834,15 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   `setMassProperties` or leaving them to the collider's density changes nothing, and two touching cubes of 0.06 mg
   each are still, so it needs the many-contact pile. The contact solve is the place to look for a constant in
   kilograms (a regularisation or a cap on inverse mass). The breakable entry refuses a body whose pieces would average
-  under 0.1 g (`tests/breakable-extremes.test.js`); that check goes when this is fixed.
-
-### Open 2026-11-29: a breakable pane hit with a gigajoule a kilogram comes apart with 4.5 times the energy given (KB-BREAK-HYPERSPEED1, physics breakable)
-
-- **Repro:** a `BreakableWorld` body `{ size: [1, 0.005, 1], density: 1, cellCount: 12, seed: 3, bondStrength: 1e-9 }`
-  in a world without gravity, `body.applyImpact([0, 0.0025, 0], [0, -J, 0], 2)` with J = m sqrt(2e9) (44.7 km/s for
-  the 5 g pane), three steps: the pieces carry 2.28e7 J for the 5e6 J given. At a megajoule a kilogram and below, and
-  for cubes at any energy tried, they carry 0.6 of it.
-- **Cause:** the pieces leave with different shares of the impulse, so neighbours slide past each other at
-  kilometres a second, hundreds of times their size a step, while still in contact; the energy comes from the
-  contacts between them, not from the push (the shares are the same at every energy). Not traced further. A film
-  has no use for 200 times TNT's energy a kilogram; the sweep stops at a megajoule a kilogram and docs/limits.md says so.
+  under 0.5 g (`tests/breakable-extremes.test.js`); that check goes when this is fixed.
+- **A moving pile fails heavier (2026-11-29, the breakable lane):** the 0.1 g line is for a pile at rest. The pieces
+  of a breakable body pushed as one (`body.applyImpact(point, [0, -J, 0], 2 * size)` with `bondStrength: 1e-9`, 12
+  cells, no gravity, three steps), which leave at nearly one speed and stay touching, throw "went past 1e15" at any
+  speed down to 1.4 mm/s when they average 0.1 to 0.2 g; at 0.3 g from about 14 m/s; at 0.4 g four of 259 runs gained
+  energy (up to 100,000 times, from 800 m/s up); at 0.5 g and 0.7 g none of 518 did; at 1 g one 5 mm pane at 14 km/s
+  came out with 0.98 of the energy given where 0.565 is right. So the fault thins out with mass and grows with speed
+  rather than stopping at a line. This is what KB-BREAK-HYPERSPEED1 (closed 2026-11-29) was, once the breakable's own
+  share of it was fixed.
 
 ### Open 2026-11-28: a blast or a fragment hit on a breakable body given as a `BreakableWorld` adds its impulse twice (KB-BREAK-BLASTTWICE1, physics explosive)
 
@@ -50504,76 +50525,60 @@ Start with the scene below, then add optional controls, models and materials as 
 at the subpath named for its package; [SCENE.md](SCENE.md) lists the optional peers. For a textured,
 shadowed scene with click-to-select, follow the [React first scene guide](../../docs/guides/react-first-scene.md).
 
-## Install
+## React 18 and 19, one package, no reconciler
 
-Package name: `@margoengine/react`, version `1.0.0`. **It is not on npm yet**, so `npm install @margoengine/react` does
-not work today. Two routes do. Both start from a clone of the repository (see [Install](../../README.md#install) in the
-main README for Git LFS and Node.js: 22.12+ to use the package, 24.18+ to build it from the repository).
+One package covers both React majors. `@margoengine/react` declares `react` and `react-dom` as peers at
+`^18.0.0 || ^19.0.0`, so there is no `@18` or `@19` build to pick and a team that upgrades React does not change its
+Margo install.
 
-**Route 1: a Vite app of your own, from local tarballs.** In the clone:
+- **No custom reconciler.** `<Canvas>` creates one engine, and its children are ordinary React components that edit it.
+  Nothing renders through a renderer that has to track React's internals, so there is no renderer version locked to a
+  React version. The only reconciler in the tree is `react-dom`'s, which means React DevTools, context, Suspense and
+  error boundaries behave as in any other React tree.
+- **Stable engine refs.** The components use `forwardRef` and `useImperativeHandle`, so a ref gives you the live engine
+  object (a `Mesh` ref is the engine mesh) and keeps pointing at it across re-renders, StrictMode replays and Suspense.
+- **Tree-shakeable per entry.** The package has 47 export entries (the list is in [SCENE.md](SCENE.md)) and
+  `"sideEffects": false`. The optional parts, `margoengine/react/gltf`, `/fbx`, `/animation`, `/materials`, `/shadows`
+  and the rest, load only when you import them, so a page without a model ships without the glTF loader.
 
-```sh
-npm ci
-npm run pack:packages
-```
-
-`pack:packages` builds every package and writes one `.tgz` file each to `test-results/`. Then, in a new folder next to
-the clone (shown for a shell that expands `*.tgz`, such as Git Bash, macOS or Linux):
-
-```sh
-mkdir my-react-app && cd my-react-app
-npm init -y
-npm pkg set type=module
-npm install ../margoengine/test-results/*.tgz react react-dom vite @vitejs/plugin-react typescript @types/react @types/react-dom
-```
-
-Add an `index.html` with
-`<div id="root"></div>` and `<script type="module" src="/src/main.tsx"></script>`, put the first scene below in
-`src/main.tsx`, and run `npm exec -- vite`.
-
-**Route 2: use the examples inside the clone.** `npm ci`, `npm run build:packages`, then
-`npm run dev --workspace @margoengine/react-viewer` for the resizable Vite example.
-
-**TypeScript with this package alone.** The types check under a strict `tsconfig.json` (`"skipLibCheck": false`)
-without the optional peers; options typed by a peer you have not installed are `any` until you install it.
-
-**After 1.0.0 is published**, `npm install margoengine react react-dom` replaces the tarballs and nothing else changes.
-[SCENE.md](SCENE.md) lists the optional peers each component uses.
-
-## First scene
-
-A box lit by the default sun, with a click handler:
-
-`Mesh` keeps the immutable React props for live pointer-handler lookup rather than copying a handler record on
-every render. Replacing a callback still takes effect without re-registering the mesh. All transform effects run
-as before. This removes prop-copy work; no measured speedup or comparison win is claimed.
+A glTF model in a `<Canvas>`, with a ref to a mesh and a frame callback that writes to it. `Model` has no ref of its own:
+read its nodes with `useModelParts()` (see [Models and environment](#models-and-environment)).
 
 ```tsx
-import { createRoot } from 'react-dom/client';
-import { Canvas, Stage, Mesh, BoxGeometry, PbrMaterial } from 'margoengine/react';
-
-export function App() {
-  return (
-    <Canvas style={{ height: 400 }}>
-      <Stage camera={{ position: [0, 2, 5] }}>
-        <Mesh position={[0, 1, 0]} onClick={event => console.log('Selected mesh', event.object)}>
-          <BoxGeometry args={[1, 1, 1]} />
-          <PbrMaterial color="#84d6bd" />
-        </Mesh>
-      </Stage>
-    </Canvas>
-  );
+import { Suspense, useRef } from 'react';
+import { Canvas, Mesh, BoxGeometry, PbrMaterial, Sun, useFrame, type MeshRef } from 'margoengine/react';
+import { Model } from 'margoengine/react/gltf';
+function Scene() {
+  const box = useRef<MeshRef>(null);
+  useFrame((_, dt) => { if (box.current) box.current.rotation.y += dt; });
+  return <>
+    <Sun direction={[2, 4, 3]} />
+    <Suspense fallback={null}><Model src="/model.glb" /></Suspense>
+    <Mesh ref={box} position={[2, 1, 0]}><BoxGeometry /><PbrMaterial /></Mesh>
+  </>;
 }
-
-createRoot(document.getElementById('root')!).render(<App />);
+export const App = () => <Canvas style={{ height: 400 }}><Scene /></Canvas>;
 ```
 
-This first scene needs no model or texture files. For a reader moving from another renderer, `Mesh`,
-`BoxGeometry`, `PbrMaterial` and the stage camera fill the familiar roles; Canvas owns the renderer and cleanup.
+The same scene in React Three Fiber (R3F) with `@react-three/drei`'s `useGLTF`, shown for comparison only (the README
+checks do not run it):
 
-## Components
-
-`Stage` configures the existing canvas stage and renders its children once that stage is available. Its `camera` prop updates the active camera; `shadows` uses the canvas's existing optional `@margoengine/shadows` lifecycle. Install that peer when enabling shadows. Canvas still creates and disposes the single engine and stage.
+```jsx
+import { Suspense, useRef } from 'react';
+import { Canvas, useFrame } from '@react-three/fiber';
+import { useGLTF } from '@react-three/drei';
+function Scene() {
+  const box = useRef();
+  const { scene } = useGLTF('/model.glb');
+  useFrame((_, dt) => { box.current.rotation.y += dt; });
+  return <>
+    <directionalLight position={[2, 4, 3]} />
+    <primitive object={scene} />
+    <mesh ref={box} position={[2, 1, 0]}><boxGeometry /><meshStandardMaterial /></mesh>
+  </>;
+}
+export const App = () => <Canvas style={{ height: 400 }}><Suspense fallback={null}><Scene /></Suspense></Canvas>;
+```
 
 [README continues: https://margoengine.com/llms/packages/react.md]
 
