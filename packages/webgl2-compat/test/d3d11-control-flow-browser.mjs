@@ -6,15 +6,13 @@
 // real ANGLE back end of the platform, against a CPU reference; every shape must match it on the GLSL (fragment) tier.
 import assert from 'node:assert/strict';
 import { openBrowser } from '../../../scripts/browser.js';
-import { ANGLE_BACKENDS } from './angle-backends.mjs';
+import { angleBackends } from './angle-backends.mjs';
 
 const path = '/packages/webgl2-compat/test/d3d11-control-flow.html';
-const backends = ANGLE_BACKENDS[process.platform];
-if (!backends)
-  throw new Error(`No ANGLE backends listed for ${process.platform}; add its real backends to ANGLE_BACKENDS`);
 const clean = (wrong) => Object.fromEntries(Object.keys(wrong).map((k) => [k, 0]));
 
 const native = await openBrowser({ startPath: path, port: 'free', compat: false, args: [] });
+const browserName = native.hardware.browserName;
 try {
   await native.page.waitForFunction(() => window.ready, null, { timeout: 60000 });
   const r = await native.page.evaluate(() => window.check.native());
@@ -23,8 +21,9 @@ try {
 } finally {
   await native.close();
 }
-for (const [backend, renderer] of backends) {
-  const context = await openBrowser({ startPath: path, port: 'free', compat: false, args: [`--use-angle=${backend}`] });
+const backends = angleBackends(process.platform, browserName);
+for (const [backend, renderer, args] of backends) {
+  const context = await openBrowser({ startPath: path, port: 'free', compat: false, args });
   const errors = [];
   context.page.on('pageerror', (error) => errors.push(error.message));
   try {

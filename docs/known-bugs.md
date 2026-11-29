@@ -1025,6 +1025,20 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   only on the BiDi Firefox route). The editor-pass check passed in Firefox with the swap on lane D's build; the other
   fill-using suites are rerun with the KB5076 chunk follow-up.
 
+### Fixed 2026-11-29: the ANGLE back-end checks forced Chromium's --use-angle on Firefox, which has one WebGL back end (KB-FF-ANGLEPICK1, webgl2-compat; found by KB5076)
+
+- **Repro:** native Firefox 161.0, `webgl2-compat/test:gpu:bias`: "The input did not match the regular expression
+  /Vulkan/", input "ANGLE (NVIDIA, NVIDIA GeForce 8800 GTX Direct3D11 vs_5_0 ps_5_0), or similar".
+- **Cause:** bias-browser.mjs and d3d11-control-flow-browser.mjs ran every ANGLE back end of the platform
+  (angle-backends.mjs: Direct3D 11 and Vulkan on Windows), each picked by Chromium's `--use-angle` switch. Firefox has
+  no such switch: its WebGL on Windows is ANGLE Direct3D 11 only, so the Vulkan leg drew on Direct3D 11 again and
+  failed its renderer check. The Direct3D 11 leg passed.
+- **Fix:** `angleBackends(platform, browserName)` in packages/webgl2-compat/test/angle-backends.mjs gives each check
+  its back ends with the switches that pick them; on Firefox that is the one back end Firefox gives (Direct3D 11 on
+  Windows, matched by its renderer), with no switch. Chromium keeps every back end.
+- **Regression:** packages/webgl2-compat/test/angle-backends.test.js (fails before the fix: no `angleBackends`). On
+  the dev PC: bias 45 s and control flow 25 s pass on native Firefox 161.0, and 17 s and 8 s on Edge, both back ends.
+
 ### Fixed 2026-11-29: terrain's test:gpu ran 39 browser checks in one step, past its 10 minute limit on Firefox (KB-FF-TERRAINSTEP1, terrain; found by KB5076)
 
 - **Repro:** native Firefox 161.0, `terrain/test:gpu`: about 16 minutes in the chunk run, against the runner's
