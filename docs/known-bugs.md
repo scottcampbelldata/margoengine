@@ -17109,6 +17109,8 @@ corpus, fuzz, memory, upload and entry acceptance remain open; prebuilt retained
 
 Waiting on Scott's ruling (2026-11-25), not started: the BC1/BC3 bar was set against a private draft that is gone and is never to be used, and the Basis replacement is weeks of work against a corpus the public repository does not have (it tracks 17 of the 51 active-corpus files by SHA-256, 13 of the 51 historical-baseline files). Stays open.
 
+Parked on Scott's hold (2026-11-29): Basis is on hold under his standing order, so batch 134 stays parked and nobody works it; the prebuilt Basis transcoder ships. The open choice, for when the hold lifts: rulings of 2026-11-10 both parked batch 134 until after launch and asked to ship the clean-room transcoder in its best form with every losing pair published; the private draft they were measured on is gone (above), so a restart is from scratch, and the BC1/BC3 bar must be chosen again (the original-source SSE bar, where even zero added payload error loses 7/98 pairs, with the losses published, or the scalar "same payload decode" rule of "Do recommend" extended to colour).
+
 ### Resolved scalar bar: batch 134 source-reference mismatch (2026-11-09)
 
 Scott's written "Do recommend" replaces scalar acceptance with per-file SSE
@@ -17865,6 +17867,8 @@ field. The historical baseline is retained, and its timings are not transplanted
 onto new inputs. Replacement timing and the transcoder's acceptance gates remain.
 
 Waiting on Scott's ruling (2026-11-25), not started: the BC1/BC3 bar was set against a private draft that is gone and is never to be used, and the Basis replacement is weeks of work against a corpus the public repository does not have (it tracks 17 of the 51 active-corpus files by SHA-256, 13 of the 51 historical-baseline files). Stays open.
+
+Parked on Scott's hold (2026-11-29): Basis is on hold under his standing order, so batch 134 stays parked and nobody works it; the prebuilt Basis transcoder ships. The open choice, for when the hold lifts: rulings of 2026-11-10 both parked batch 134 until after launch and asked to ship the clean-room transcoder in its best form with every losing pair published; the private draft they were measured on is gone (above), so a restart is from scratch, and the BC1/BC3 bar must be chosen again (the original-source SSE bar, where even zero added payload error loses 7/98 pairs, with the losses published, or the scalar "same payload decode" rule of "Do recommend" extended to colour).
 
 ### Fixed 2026-11-09: batch 133 crafted capped-fan point mapping
 
