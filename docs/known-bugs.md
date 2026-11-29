@@ -2451,15 +2451,30 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   scene to the committed reports). `--package=physics` now loads 18 of 108 packages. Regression:
   `tests/api-report-scope-closure.test.js`.
 
-### Open 2026-11-28: cells on the constraint solver are not converged under a static load at their passes (KB-SOFT-XPBDSTATIC1, physics soft)
+### Fixed 2026-11-28: cells on the constraint solver crept and collapsed under a static load (KB-SOFT-XPBDSTATIC1, physics soft kernel)
 
 - **Repro:** a 10 cm cube of 100 kPa rubber on the default `'constraints'` solver, base pinned, its top pressed by 10 N
-  (1% unconfined): at 20 pieces of 20 passes it sinks 0.61%; at the default 8 x 2 it collapses (113%), as a 1 MPa cube
-  under gravity at 20 g does.
-- **Cause:** not traced to one line. XPBD's stiffness depends on its passes (`SoftSolver` says so), and the passes start
-  from each piece's full prediction, as the vertex-block passes did before KB-SOFT-VBDGUESS1; the vertex-block cure (a first
-  guess without the piece's acceleration) does not carry over, since XPBD's inertia is where its passes start.
-- **Kept honest by:** `SoftBodyDesc.volume`'s `'cells'` tier uses the vertex-block solver; `docs/limits.md` states it.
+  (1% unconfined): at 20 pieces of 20 passes it sank 0.61% in 2 s and went on sinking; at the default 8 x 2 it passed
+  through its base (113%), as a 1 MPa cube under gravity at 20 g did.
+- **Cause:** three faults in the Neo-Hookean cells of the constraint solve (`packages/physics/soft-kernel/src/fem.rs`).
+  (1) The damping share of a cell's rows was its rate times its compliance over h (alpha rate / h), not a time over h: 4e5
+  for a 1.25 cm cell of 100 kPa, so the cell was a dashpot whose elastic term was divided by that share, and it crept
+  under any steady load at a speed set by its passes. (2) The hydrostatic row took Lame's lambda as it was, where the
+  stable Neo-Hookean energy needs lambda + mu to have lambda at rest (the vertex-block solve adds it): Poisson's ratio
+  0.167 for 0.3, a body 8% too soft; the `'fem'` solve's stress (`implicit.rs`) had the same fault, and a 12 by 3 cell
+  cantilever read 86% of Euler-Bernoulli on it where the vertex-block solve of the same cells reads 72.5%. (3) The two rows were |F| and J - 1 - mu / lambda, whose multipliers at rest are
+  large and only cancel; the whole shear stiffness is then the geometric stiffness XPBD leaves out of its matrix, so
+  the solve was explicit in shear: with the dashpot gone, the edge particles of an unloaded cube moved 5.6 mm in one step.
+- **Fix:** the same energy, mu / 2 (I1 - 3) - mu (J - 1) + (lambda + mu) / 2 (J - 1)^2, as two rows that are zero at
+  rest: sqrt(I1 + J^2 - 4 J) with stiffness mu and J - 1 with stiffness lambda (the square root of an energy as a
+  constraint, Bender et al. 2014; the sum in f64, since it cancels near rest), and the damping share tau / h with tau
+  the cell's rate over the square of its wave frequency, as the other cell solvers read it. An unloaded cube now stays
+  within 2.4e-9 m, the cube sinks 1.006% at 20 x 20 and settles at 1.44% at 8 x 2 (softer, as XPBD is at few passes,
+  but still), and the three solvers sag a cantilever alike (0.0567 to 0.0569 m at 12 by 3 cells). Tests:
+  packages/physics/tests/soft-cells.test.js, "cells on the constraint solver rest unloaded and hold a steady load
+  without creep", and its cantilever and fem tests, which hold the solvers to each other within 2%. Six tests there
+  had the dashpot in their numbers (a twist that stayed for good, a tear limit no load ever reached, a ring calmed
+  by a rate of 40) and now state what an elastic body does.
 
 ### Fixed 2026-11-28: vertex-block and fem cells stopped short of their load at the default passes (KB-SOFT-VBDGUESS1, physics soft kernel)
 

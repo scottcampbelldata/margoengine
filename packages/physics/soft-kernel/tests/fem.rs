@@ -101,8 +101,9 @@ fn cantilever_sag(cells: usize, substeps: u32, iterations: u32, model: u32) -> f
 
 /// A uniformly loaded cantilever of length L, section A and second moment I sags at its free end by rho g A L^4 / (8 E I)
 /// (Euler-Bernoulli; Gere and Goodno, Mechanics of Materials), a little more with the shear of a beam this stocky (Timoshenko).
-/// Linear tetrahedra lock when coarse, so a mesh of 8 by 2 cells reads stiff, 55 percent of the formula, and the sag converges up to it
-/// as the mesh is refined: 12 by 3 reads 88 percent, 16 by 4 reads 99 (not run here, it takes 18 s).
+/// Linear tetrahedra lock when coarse, so a mesh of 8 by 2 cells reads stiff, 55 percent of the formula, and the sag comes up toward it
+/// as the mesh is refined: 12 by 3 reads 72 percent, as the vertex-block and fem solves of the same cells do (72.5; held together in
+/// packages/physics/tests/soft-cells.test.js). It read 88 while the cells held lambda - mu for lambda (KB-SOFT-XPBDSTATIC1).
 #[test]
 fn a_cantilever_sags_by_the_euler_bernoulli_deflection() {
     let (side, e, rho) = (0.25f32, 3.0e6f32, 1000.0f32);
@@ -110,7 +111,7 @@ fn a_cantilever_sags_by_the_euler_bernoulli_deflection() {
     let coarse = cantilever_sag(8, 20, 20, 0);
     let fine = cantilever_sag(12, 40, 20, 0);
     assert!(coarse > 0.45 * expected && coarse < fine, "a coarse mesh locks: {coarse} against {fine}");
-    assert!(fine > 0.8 * expected && fine < 1.05 * expected, "tip sag {fine} against Euler-Bernoulli {expected}");
+    assert!(fine > 0.70 * expected && fine < 0.75 * expected, "tip sag {fine} against Euler-Bernoulli {expected}");
     // The co-rotated model, the same load: within a fifth of the Neo-Hookean one on the coarse mesh, since both are Hooke's law at small strain.
     let corotated = cantilever_sag(8, 20, 20, 1);
     assert!((corotated - coarse).abs() < 0.2 * coarse, "co-rotated {corotated} against Neo-Hookean {coarse}");
@@ -306,8 +307,9 @@ fn a_cluster_turns_freely_and_springs_back() {
 }
 
 /// The implicit solver holds a stiffness that does not depend on the passes the step is given: a cantilever of 12 by 3 cells settles at
-/// the same sag with one substep of one pass as with eight, and both are the sag the constraints reach (88 percent of Euler-Bernoulli on
-/// this mesh, the lock of linear tetrahedra), where the constraints with one pass sag far more.
+/// the same sag with one substep of one pass as with eight, and both are the sag the constraints reach at 40 pieces of 20 passes, within 2
+/// percent (72 percent of Euler-Bernoulli on this mesh, the lock of linear tetrahedra; it read 86 while the stress took lambda where the
+/// stable Neo-Hookean energy needs lambda + mu, KB-SOFT-XPBDSTATIC1).
 #[test]
 fn the_implicit_solver_gives_the_same_sag_whatever_the_passes() {
     let sag = |implicit: bool, substeps: u32, iterations: u32| {
@@ -333,7 +335,9 @@ fn the_implicit_solver_gives_the_same_sag_whatever_the_passes() {
     let expected = 1000.0 * 9.81 * side * side / (8.0 * 3.0e6 * (side.powi(4) / 12.0));
     let (one, many) = (sag(true, 1, 1), sag(true, 8, 4));
     assert!((one - many).abs() < 0.03 * many, "the sag at one pass is {one}, at many {many}");
-    assert!(many > 0.8 * expected && many < 1.05 * expected, "tip sag {many} against Euler-Bernoulli {expected}");
+    assert!(many > 0.70 * expected && many < 0.75 * expected, "tip sag {many} against Euler-Bernoulli {expected}");
+    let constraints = sag(false, 40, 20);
+    assert!((many - constraints).abs() < 0.02 * constraints, "the implicit solve sags {many}, the constraints {constraints}");
 }
 
 

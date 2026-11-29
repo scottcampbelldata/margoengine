@@ -248,6 +248,17 @@ The gradient of the shape function is `g`. A single vertex displacement changes 
 quadratic without eigenvalue filtering. The dissipative potential uses squared differences in `F` and `J`
 from the start of the substep, scaled by the existing stiffness damping coefficient divided by the step
 length. Its local Hessian has the same form. The VBD paper's §3.3 uses a block-local Rayleigh force.
+The `'constraints'` solver holds the same energy as two XPBD rows a cell (KB-SOFT-XPBDSTATIC1, 2026-11-28). Miles
+Macklin and Matthias Müller, “A Constraint-based Formulation of Stable Neo-Hookean Materials” (2021,
+https://doi.org/10.1145/3487983.3488289), §3–4, solve the pair `‖F‖` and `J − 1 − μ/λ` together; at rest both carry
+multipliers that cancel, so the shear stiffness is geometric stiffness outside the XPBD matrix (Miles Macklin, Matthias
+Müller and Nuttapong Chentanez, “XPBD: Position-Based Simulation of Compliant Constrained Dynamics”, 2016, eq. 18 and
+26, https://doi.org/10.1145/2994258.2994272). Jan Bender, Dan Koschier, Patrick Charrier and Daniel Weber,
+“Position-Based Simulation of Continuous Materials” (Computers & Graphics 44, 2014,
+https://doi.org/10.1016/j.cag.2014.07.004), §4, take a strain energy itself as the constraint. Margo regroups Smith et
+al.'s energy as `μ/2 (I₁ + J² − 4J) + λ/2 (J − 1)²` and takes the square root of the first bracket as one row and
+`J − 1` as the other: `I₁ ≥ 3J^(2/3)` and `u²(u⁴ − 4u + 3) ≥ 0` (u³ = J) keep the bracket non-negative, both rows
+are zero at rest, and the damping share is the XPBD paper's `αβ/h` with `β = τ/α`. No code was read.
 Sofien Bouaziz, Sebastian Martin, Tiantian Liu, Ladislav Kavan and Mark Pauly, “Projective Dynamics: Fusing
 Constraint Projections for Fast Simulation” (2014), §3.3, describes the alternating independent projections
 and global linear system of the X-33 method. The implementation uses its Eq. 10, Eq. 15 and Appendix A

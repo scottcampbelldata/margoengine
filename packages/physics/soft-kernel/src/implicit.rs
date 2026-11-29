@@ -228,7 +228,9 @@ impl World {
                     self.fem.imp.grad[3 * i + a][t] = g[i][a];
                 }
             }
-            // The stress: stable Neo-Hookean (mu F + lambda (J - 1 - mu / lambda) cof F) or co-rotated linear.
+            // The stress: stable Neo-Hookean, mu (F - cof F) + (lambda + mu) (J - 1) cof F (the energy of fem.rs and
+            // vertex_block.rs, Lame's lambda at rest; with lambda alone the body had lambda - mu, KB-SOFT-XPBDSTATIC1), or
+            // co-rotated linear.
             let mut p = [0.0f32; 9];
             if self.fem.model[t] == COROTATED {
                 let rt = transposed(&r);
@@ -242,10 +244,9 @@ impl World {
                 let cross = |a: [f32; 3], b: [f32; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
                 let (c0, c1, c2) = (cross(col(1), col(2)), cross(col(2), col(0)), cross(col(0), col(1)));
                 let cof = [c0[0], c1[0], c2[0], c0[1], c1[1], c2[1], c0[2], c1[2], c2[2]];
-                let gamma = 1.0 + mu / lambda;
                 let j = det(&f);
                 for k in 0..9 {
-                    p[k] = mu * f[k] + lambda * (j - gamma) * cof[k];
+                    p[k] = mu * (f[k] - cof[k]) + (lambda + mu) * (j - 1.0) * cof[k];
                 }
             }
             for i in 0..4 {

@@ -516,25 +516,34 @@ impl World {
         g
     }
 
+    /// The damping share of cell `t`'s constraints, gamma = tau / h (Macklin et al. 2016, eq. 26: gamma = alpha beta / h, with
+    /// beta = tau / alpha a damping in proportion to the stiffness). tau is the time the cell's row holds (`imp.beta`, its
+    /// rate over the square of its wave frequency, as the other cell solvers read it), so the constraints lose the rate of
+    /// their speed each second and the cell still comes to its static strain. A cell with no row of its own takes the world's
+    /// rate over the square of the constraint's own frequency, `jwj` / (`a` h^2), with `a` = compliance / h^2 and `jwj` its
+    /// J W J^T. Multiplying the rate by `a` instead, as this did, made a small soft cell a dashpot: its elastic term was
+    /// divided by a share of 10^5, and it crept without limit under a steady load (KB-SOFT-XPBDSTATIC1).
+    fn damping_share(&self, t: usize, a: f32, jwj: f32, h: f32) -> f32 {
+        if self.fem.damp[t] < 0.0 {
+            if jwj > 0.0 { self.fem.damping * a * h / jwj } else { 0.0 }
+        } else {
+            self.fem.imp.beta[t] / h
+        }
+    }
+
     /// One XPBD step on the two constraints of an element together, as Macklin and Mueller 2021 solve the stable Neo-Hookean pair (their
-    /// section 4): at F = I neither is zero (the deviatoric one has the gradient the hydrostatic one cancels), so a constraint at a time
-    /// would settle where the element is inflated. The 2 by 2 system is
+    /// section 4), so neither waits a pass for the other. The 2 by 2 system is
     ///
-    ///   [ (1 + g_D) J_D W J_D^T + a_D   (1 + g_D) J_D W J_H^T       ] [dl_D]     [ C_D + a_D l_D + g_D J_D dx ]
-    ///   [ (1 + g_H) J_H W J_D^T         (1 + g_H) J_H W J_H^T + a_H  ] [dl_H] = - [ C_H + a_H l_H + g_H J_H dx ]
+    ///   [ (1 + g) J_D W J_D^T + a_D   (1 + g) J_D W J_H^T       ] [dl_D]     [ C_D + a_D l_D + g J_D dx ]
+    ///   [ (1 + g) J_H W J_D^T         (1 + g) J_H W J_H^T + a_H  ] [dl_H] = - [ C_H + a_H l_H + g J_H dx ]
     ///
-    /// (the damping factor of a row multiplies the whole row, as in the single constraint of Macklin et al. 2016 eq. 26, so a state
-    /// whose multipliers cancel in position, the rest of a stable Neo-Hookean element, moves nothing).
-    ///
-    /// with a = compliance / h^2 and g the damping share. A constraint with a zero compliance and no gradient is left out.
+    /// with a = compliance / h^2 and g = compliance x beta / h = tau / h the damping share (`damping_share`, Macklin et al. 2016 eq. 26), the same for
+    /// both rows. A constraint with a zero compliance and no gradient is left out.
     #[allow(clippy::too_many_arguments)]
     fn tet_pair(&mut self, t: usize, corners: [usize; 4], cd: f32, pd: &M3, ad: f32, ch: f32, ph: &M3, ah: f32, h: f32) {
         let gd = self.corner_gradients(t, pd);
         let gh = self.corner_gradients(t, ph);
         let (ad, ah) = (ad / (h * h), ah / (h * h));
-        let rate = if self.fem.damp[t] < 0.0 { self.fem.damping } else { self.fem.damp[t] };
-        let damping = rate * h;
-        let (gam_d, gam_h) = (ad * damping, ah * damping);
         let (mut dd, mut dh, mut hh, mut reld, mut relh) = (0.0, 0.0, 0.0, 0.0, 0.0);
         for k in 0..4 {
             let i = corners[k];
@@ -546,12 +555,12 @@ impl World {
             reld += gd[k][0] * vx + gd[k][1] * vy + gd[k][2] * vz;
             relh += gh[k][0] * vx + gh[k][1] * vy + gh[k][2] * vz;
         }
-        let a = (1.0 + gam_d) * dd + ad;
-        let d = (1.0 + gam_h) * hh + ah;
-        let rd = -(cd + ad * self.fem.ld[t] + gam_d * reld);
-        let rh = -(ch + ah * self.fem.lh[t] + gam_h * relh);
-        // Each row carries its own damping factor, so the matrix is not symmetric.
-        let (bd, bh) = ((1.0 + gam_d) * dh, (1.0 + gam_h) * dh);
+        let gam = self.damping_share(t, ad, dd, h);
+        let a = (1.0 + gam) * dd + ad;
+        let d = (1.0 + gam) * hh + ah;
+        let rd = -(cd + ad * self.fem.ld[t] + gam * reld);
+        let rh = -(ch + ah * self.fem.lh[t] + gam * relh);
+        let (bd, bh) = ((1.0 + gam) * dh, (1.0 + gam) * dh);
         let det = a * d - bd * bh;
         if !(det.abs() > 1e-30) {
             return;
@@ -573,14 +582,13 @@ impl World {
     fn tet_single(&mut self, t: usize, corners: [usize; 4], value: f32, p: &M3, a: f32, h: f32) {
         let g = self.corner_gradients(t, p);
         let a = a / (h * h);
-        let rate = if self.fem.damp[t] < 0.0 { self.fem.damping } else { self.fem.damp[t] };
-        let gam = a * rate * h;
         let (mut gg, mut rel) = (0.0, 0.0);
         for k in 0..4 {
             let i = corners[k];
             gg += self.w[i] * (g[k][0] * g[k][0] + g[k][1] * g[k][1] + g[k][2] * g[k][2]);
             rel += g[k][0] * (self.x[i] - self.px[i]) + g[k][1] * (self.y[i] - self.py[i]) + g[k][2] * (self.z[i] - self.pz[i]);
         }
+        let gam = self.damping_share(t, a, gg, h);
         let denom = (1.0 + gam) * gg + a;
         if !(denom > 1e-30) {
             return;
@@ -629,20 +637,40 @@ impl World {
                 let value = f[0] * r[0] + f[1] * r[1] + f[2] * r[2] + f[3] * r[3] + f[4] * r[4] + f[5] * r[5] + f[6] * r[6] + f[7] * r[7] + f[8] * r[8] - 3.0;
                 self.tet_pair(t, c, n, &p, 1.0 / (2.0 * mu * vol), value, &r, 1.0 / (lambda * vol), h);
             } else {
-                let n = frob(&f);
-                let mut p = f;
-                if n > 1e-7 {
-                    for v in p.iter_mut() {
-                        *v /= n;
+                // The stable Neo-Hookean energy of Smith, de Goes and Kim 2018 in the form of Macklin and Mueller 2021,
+                //   mu / 2 (I1 - 3) - mu (J - 1) + (lambda + mu) / 2 (J - 1)^2
+                // (Lame's mu and lambda at rest; the vertex-block solve holds the same energy), split into two constraints
+                // that are both zero at rest:
+                //   C_S = sqrt(I1 + J^2 - 4 J), stiffness mu,   and   C_H = J - 1, stiffness lambda.
+                // I1 + J^2 - 4 J = (I1 - 3) - 2 (J - 1) + (J - 1)^2 is never negative: I1 >= 3 J^(2/3) and, with u the cube
+                // root of J, 3 u^2 + u^6 - 4 u^3 = u^2 (u^4 - 4 u + 3) >= 0. Macklin and Mueller's own pair, |F| and
+                // J - 1 - mu / lambda, holds rest multipliers that only cancel: the whole shear stiffness is then the
+                // geometric stiffness XPBD leaves out of its matrix, so the solve was explicit in shear and a cell moved
+                // at rest once h^2 mu / (rho size^2) passed about 1 (KB-SOFT-XPBDSTATIC1). The square root of an energy
+                // as a constraint is Bender, Koschier, Charrier and Weber 2014's. The sum cancels near rest, so it is
+                // taken in f64.
+                let fd = f.map(|v| v as f64);
+                let col = |k: usize| [fd[k], fd[3 + k], fd[6 + k]];
+                let cross = |a: [f64; 3], b: [f64; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+                let (c0, c1, c2) = (cross(col(1), col(2)), cross(col(2), col(0)), cross(col(0), col(1)));
+                // d(det F) / dF: the columns are cross products of the other two columns of F.
+                let cd = [c0[0], c1[0], c2[0], c0[1], c1[1], c2[1], c0[2], c1[2], c2[2]];
+                let cof: M3 = cd.map(|v| v as f32);
+                let j = fd[0] * cd[0] + fd[1] * cd[1] + fd[2] * cd[2];
+                let i1: f64 = fd.iter().map(|v| v * v).sum();
+                let square = (i1 - 3.0) + (j - 1.0) * (j - 3.0);
+                let shear = if square > 1e-14 { crate::math::sqrt64(square) } else { 0.0 };
+                let mut p = [0.0f32; 9];
+                if shear > 0.0 {
+                    for k in 0..9 {
+                        p[k] = ((fd[k] + (j - 2.0) * cd[k]) / shear) as f32;
                     }
                 }
-                // d(det F) / dF: the columns are cross products of the other two columns of F.
-                let col = |k: usize| [f[k], f[3 + k], f[6 + k]];
-                let cross = |a: [f32; 3], b: [f32; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-                let (c0, c1, c2) = (cross(col(1), col(2)), cross(col(2), col(0)), cross(col(0), col(1)));
-                let cof: M3 = [c0[0], c1[0], c2[0], c0[1], c1[1], c2[1], c0[2], c1[2], c2[2]];
-                let gamma = 1.0 + mu / lambda;
-                self.tet_pair(t, c, n, &p, 1.0 / (mu * vol), det(&f) - gamma, &cof, 1.0 / (lambda * vol), h);
+                if lambda > 0.0 {
+                    self.tet_pair(t, c, shear as f32, &p, 1.0 / (mu * vol), (j - 1.0) as f32, &cof, 1.0 / (lambda * vol), h);
+                } else {
+                    self.tet_single(t, c, shear as f32, &p, 1.0 / (mu * vol), h);
+                }
             }
         }
         self.solve_clusters(h);

@@ -51,7 +51,7 @@ test('a cantilever sags by the Euler-Bernoulli deflection as its mesh is refined
     rho = 1000;
   // rho g A L^4 / (8 E I), with L = 1 and I = side^4 / 12.
   const expected = (rho * 9.81 * side * side) / (8 * e * (side ** 4 / 12));
-  const sag = async (cells) => {
+  const sag = async (cells, solver = 'constraints') => {
     const { physics, soft } = await create();
     const desc = SoftBodyDesc.box(
       [0, 0, 0],
@@ -59,7 +59,10 @@ test('a cantilever sags by the Euler-Bernoulli deflection as its mesh is refined
       [cells, cells / 4, cells / 4],
       rubber({ youngsModulus: e, density: rho }),
     );
-    desc.setPinnedParticles(plane(desc, 0, 0)).setLinearDamping(4);
+    desc
+      .setPinnedParticles(plane(desc, 0, 0))
+      .setLinearDamping(4)
+      .setSolver(solver);
     soft.cellDamping = 20;
     const body = soft.create(desc);
     steps(physics, 360);
@@ -67,9 +70,15 @@ test('a cantilever sags by the Euler-Bernoulli deflection as its mesh is refined
     return side / 2 - far.reduce((sum, i) => sum + body.particlePosition(i)[1], 0) / far.length;
   };
   const coarse = await sag(8),
-    fine = await sag(12);
+    fine = await sag(12),
+    block = await sag(8, 'vertex-block');
+  // Linear tetrahedra lock in bending, so the sag comes up to the formula from below as the mesh is refined: 55% of it
+  // at 8 by 2 cells and 72% at 12 by 3. (The fine mesh read 88% while the cells held Lame's lambda less mu, a Poisson's
+  // ratio of 0.167 for the 0.3 asked: softer and locking less, KB-SOFT-XPBDSTATIC1.) What the constraints must match
+  // is the vertex-block solve of the same cells and the same energy, a different method: within 2% (0.2% measured).
   assert.ok(coarse > 0.45 * expected && coarse < fine, `a coarse mesh locks: ${coarse} against ${fine}`);
-  assert.ok(fine > 0.8 * expected && fine < 1.05 * expected, `tip sag ${fine} against Euler-Bernoulli ${expected}`);
+  assert.ok(fine < 1.05 * expected, `tip sag ${fine} against Euler-Bernoulli ${expected}`);
+  assert.ok(Math.abs(coarse - block) < 0.02 * block, `the constraints sag ${coarse}, the vertex blocks ${block}`);
 });
 
 test('a near-incompressible rubber keeps its volume when stretched and a compressible one does not', async () => {
@@ -184,26 +193,37 @@ test('a block with shape matching clusters keeps its overall shape when its cell
       body.setParticlePosition(i, [0.2 + (x - 0.2) * c - (z - 0.2) * s, y, 0.2 + (x - 0.2) * s + (z - 0.2) * c]);
     }
     physics.gravity = [0, 0, 0];
-    steps(physics, 300);
     // How far the particles are from the rest block, after the best move of it: the spread of their distances from the centre.
-    const p = body.particlePositions();
-    let worst = 0;
-    const c = body.centerOfMass();
-    for (let i = 0; i < desc.particleCount; i++) {
-      const rest = Math.hypot(
-          desc.positions[i * 3] - 0.2,
-          desc.positions[i * 3 + 1] - 0.7,
-          desc.positions[i * 3 + 2] - 0.2,
-        ),
-        now = Math.hypot(p[i * 3] - c[0], p[i * 3 + 1] - c[1], p[i * 3 + 2] - c[2]);
-      worst = Math.max(worst, Math.abs(now - rest));
+    const spread = () => {
+      const p = body.particlePositions();
+      let worst = 0;
+      const c = body.centerOfMass();
+      for (let i = 0; i < desc.particleCount; i++) {
+        const rest = Math.hypot(
+            desc.positions[i * 3] - 0.2,
+            desc.positions[i * 3 + 1] - 0.7,
+            desc.positions[i * 3 + 2] - 0.2,
+          ),
+          now = Math.hypot(p[i * 3] - c[0], p[i * 3 + 1] - c[1], p[i * 3 + 2] - c[2]);
+        worst = Math.max(worst, Math.abs(now - rest));
+      }
+      return worst;
+    };
+    let peak = 0;
+    for (let step = 0; step < 300; step++) {
+      steps(physics, 1);
+      peak = Math.max(peak, spread());
     }
-    return worst;
+    return { peak, last: spread() };
   };
   const without = await flop(false),
     held = await flop(true);
-  assert.ok(held < 1e-3, `a cluster holds the shape: ${held}`);
-  assert.ok(without > 0.02, `soft cells alone leave the twist in: ${without}`);
+  assert.ok(held.last < 1e-3, `a cluster holds the shape: ${held.last}`);
+  // Let go, soft cells alone swing through the twist before they come back: an elastic body rings and recovers. (This
+  // read the spread after 5 s and found the twist still in, which was the cells' damping share of 10^5 holding them as
+  // dashpots, KB-SOFT-XPBDSTATIC1.)
+  assert.ok(without.peak > 0.02, `soft cells alone swing out of shape: ${without.peak}`);
+  assert.ok(without.last < without.peak / 2, `and come back: ${without.last} after ${without.peak}`);
 });
 
 test('a rubber block dropped on a floor with the default settings settles on it with its volume kept', async () => {
@@ -355,7 +375,12 @@ test('a cell material damps by its damping ratio and by its deformation damping'
   };
   const free = await ring({}),
     byRatio = await ring({ elasticDampingRatio: 1 }),
-    byRate = await ring({ deformationDamping: 40 });
+    // A rate damps in proportion to stiffness: a mode of frequency w loses rate x (w / w_cell)^2 / 2 of its swing a
+    // second, w_cell = sqrt(mu / rho) / size the cell's wave frequency (175 rad/s here). The bar's first bending mode
+    // is 3.516 sqrt(E I / (rho A L^4)) = 9.0 rad/s, so over the 1.5 s a rate of 400 leaves exp(-400 x 0.0026 x 0.75)
+    // = 0.46 of it. (A rate of 40 calmed it when the damping share was the rate times the compliance over h, which
+    // froze the cells, KB-SOFT-XPBDSTATIC1; it now leaves 0.92.)
+    byRate = await ring({ deformationDamping: 400 });
   assert.ok(byRatio < free * 0.6, `a damping ratio calms the ring: ${byRatio} against ${free}`);
   assert.ok(byRate < free * 0.6, `a deformation damping calms the ring: ${byRate} against ${free}`);
 });
@@ -434,7 +459,8 @@ const drawn = async (material, stretch, { counts = [6, 1, 1], size = [0.6, 0.1, 
   if (settings) desc.setMaterial(settings);
   const body = soft.create(desc),
     perStep = [];
-  let before = 0;
+  let before = 0,
+    parted = -1;
   for (let step = 0; step < 180; step++) {
     const t = Math.min(step / 60, 1);
     for (const i of right)
@@ -447,8 +473,10 @@ const drawn = async (material, stretch, { counts = [6, 1, 1], size = [0.6, 0.1, 
     const torn = body.tornCells().length;
     perStep.push(torn - before);
     before = torn;
+    if (parted < 0 && torn > 0 && pieces(body) > 1) parted = step;
   }
-  return { body, perStep, desc };
+  // `parted`: the first step after which the bar is in more than one piece (-1: never).
+  return { body, perStep, desc, parted };
 };
 
 test('a tear waits for the smallest piece it may split off and goes ahead when the pieces are big enough', async () => {
@@ -457,10 +485,17 @@ test('a tear waits for the smallest piece it may split off and goes ahead when t
   const free = await drawn(material(), 1.7),
     small = await drawn(material(), 1.7, { settings: least(10) }),
     big = await drawn(material(), 1.7, { settings: least(30) });
-  assert.equal(pieces(free.body), 2, 'the bar tears in two');
+  // The bar strains evenly, so every section passes the threshold in the same step and it may part at more than one.
+  // (It parted at one, and a least piece of 30 held it whole for good, while its cells were dashpots that strained
+  // from the drawn end inward and never loaded the last ligament: KB-SOFT-XPBDSTATIC1.)
+  assert.ok(pieces(free.body) >= 2 && free.parted >= 0, `the bar tears apart: ${pieces(free.body)} pieces`);
   assert.equal(pieces(small.body), 2, 'pieces of 18 cells are over the least of 10');
-  assert.equal(pieces(big.body), 1, 'a piece of 18 cells is under the least of 30, so the last tear waits');
-  assert.ok(big.body.tornCells().length > 0, 'the cells that do not split it still tear');
+  // A piece of 18 cells is under the least of 30, so the tear that would part the bar waits, while the cells that do
+  // not part it tear; it goes ahead only once the last ligament carries twice its threshold (the kernel's rule, as
+  // for maxTearsPerStep), which is later than the free bar parts.
+  const first = big.perStep.findIndex((n) => n > 0);
+  assert.ok(first >= 0 && first < big.parted, `the cells that do not split it tear first: ${first}, ${big.parted}`);
+  assert.ok(big.parted > free.parted, `the parting tear waits: step ${big.parted} against ${free.parted}`);
 });
 
 test('a body tears at most maxTearsPerStep elements a step, the most loaded first', async () => {
@@ -473,7 +508,23 @@ test('a body tears at most maxTearsPerStep elements a step, the most loaded firs
     });
   assert.ok(Math.max(...any.perStep) > 1, `without a limit many cells tear in a step: ${Math.max(...any.perStep)}`);
   assert.ok(one.body.tornCells().length > 0, 'a limited body still tears');
-  assert.ok(Math.max(...one.perStep) <= 1, `one a step: ${Math.max(...one.perStep)}`);
+  // A load past twice its threshold tears regardless of the limit (SoftBodyMaterial.maxTearsPerStep), and the last
+  // cells of a section carry that once the rest are torn. So the limit is read where no load can be there yet: in
+  // the step the tearing starts the draw has taken the cells 2% past their threshold (0.7 of strain over 60 steps
+  // against 0.5), and the limited body tears one where the other tears many. (No step tore more than one while the
+  // cells were dashpots, KB-SOFT-XPBDSTATIC1: the load never reached the last cells.)
+  const start = any.perStep.findIndex((n) => n > 0);
+  assert.equal(
+    one.perStep.findIndex((n) => n > 0),
+    start,
+    'both start to tear in the same step',
+  );
+  assert.ok(any.perStep[start] > 1 && one.perStep[start] === 1, `one in the first step: ${one.perStep[start]}`);
+  const tearing = (run) => run.perStep.filter((n) => n > 0).length;
+  assert.ok(
+    tearing(one) > tearing(any),
+    `the limit spreads the tears over more steps: ${tearing(one)} against ${tearing(any)}`,
+  );
 });
 
 test('a load that is smoothed over time does not tear on a spike, and the interior holds longer than the surface', async () => {
@@ -807,22 +858,33 @@ test('a cluster spring that is switched on pulls a twisted body back to its shap
         s = Math.sin(angle);
       body.setParticlePosition(i, [0.2 + (x - 0.2) * c - (z - 0.2) * s, y, 0.2 + (x - 0.2) * s + (z - 0.2) * c]);
     }
-    steps(physics, 300);
-    const p = body.particlePositions(),
-      centre = body.centerOfMass();
-    let worst = 0;
-    for (let i = 0; i < desc.particleCount; i++)
-      worst = Math.max(
-        worst,
-        Math.abs(
-          Math.hypot(p[i * 3] - centre[0], p[i * 3 + 1] - centre[1], p[i * 3 + 2] - centre[2]) -
-            Math.hypot(desc.positions[i * 3] - 0.2, desc.positions[i * 3 + 1] - 0.7, desc.positions[i * 3 + 2] - 0.2),
-        ),
-      );
-    return worst;
+    const spread = () => {
+      const p = body.particlePositions(),
+        centre = body.centerOfMass();
+      let worst = 0;
+      for (let i = 0; i < desc.particleCount; i++)
+        worst = Math.max(
+          worst,
+          Math.abs(
+            Math.hypot(p[i * 3] - centre[0], p[i * 3 + 1] - centre[1], p[i * 3 + 2] - centre[2]) -
+              Math.hypot(desc.positions[i * 3] - 0.2, desc.positions[i * 3 + 1] - 0.7, desc.positions[i * 3 + 2] - 0.2),
+          ),
+        );
+      return worst;
+    };
+    let peak = 0;
+    for (let step = 0; step < 300; step++) {
+      steps(physics, 1);
+      peak = Math.max(peak, spread());
+    }
+    return { peak, last: spread() };
   };
-  assert.ok((await twisted(true)) < 1e-3, 'the spring holds the shape');
-  assert.ok((await twisted(false)) > 0.02, 'without it the twist stays');
+  const [on, off] = [await twisted(true), await twisted(false)];
+  assert.ok(on.last < 1e-3, `the spring holds the shape: ${on.last}`);
+  // Without the spring the soft cells swing through the twist before they come back, as an elastic body does (the
+  // twist used to stay for good: the cells were dashpots, KB-SOFT-XPBDSTATIC1).
+  assert.ok(off.peak > 0.02, `without it the body swings out of shape: ${off.peak}`);
+  assert.ok(on.peak < off.peak, `the spring keeps it closer: ${on.peak} against ${off.peak}`);
 });
 
 test('the fem solver gives a stiffness that does not depend on the passes, and holds a very stiff material', async () => {
@@ -849,7 +911,12 @@ test('the fem solver gives a stiffness that does not depend on the passes, and h
   const expected = (1000 * 9.81 * side * side) / (8 * 3e6 * (side ** 4 / 12));
   const [one, many] = [await sag('fem', 1, 1), await sag('fem', 8, 4)];
   assert.ok(Math.abs(one - many) < 0.03 * many, `one pass: ${one}, many: ${many}`);
-  assert.ok(many > 0.8 * expected && many < 1.05 * expected, `tip sag ${many} against Euler-Bernoulli ${expected}`);
+  // The fem solve reads the same cells with the same energy as the vertex-block solve, so the two agree: within 2%
+  // (0.02% measured), under Euler-Bernoulli by the locking of linear tetrahedra (72% at 12 by 3 cells). It read 86%
+  // while its stress took Lame's lambda where the energy needs lambda + mu (KB-SOFT-XPBDSTATIC1).
+  const block = await sag('vertex-block', 20, 20);
+  assert.ok(Math.abs(many - block) < 0.02 * block, `the fem solve sags ${many}, the vertex blocks ${block}`);
+  assert.ok(many < 1.05 * expected, `tip sag ${many} against Euler-Bernoulli ${expected}`);
   const constraints = await sag('constraints', 1, 1);
   assert.ok(constraints > 2 * many, `the constraints with one pass sag far more: ${constraints} against ${many}`);
   // Steel-like stiffness and one substep: the implicit step does not blow up, and the beam hardly bends.
@@ -1257,4 +1324,55 @@ test('a constraint-solved body pressed on the ground is held by the ground insid
   }
   const strain = top.reduce((s, i, k) => s + (0.1 - body.particlePosition(i)[1]) * share[k], 0) / whole / 0.1;
   assert.ok(strain > 0 && strain < 0.02, `the top sank by a strain of ${strain}, under twice the unconfined 1%`);
+});
+
+test('cells on the constraint solver rest unloaded and hold a steady load without creep (KB-SOFT-XPBDSTATIC1)', async () => {
+  // A 10 cm cube of 100 kPa rubber on the default 'constraints' solver, its base pinned.
+  const block = async (substeps, iterations, cells) => {
+    const { physics, soft } = await create([0, 0, 0], substeps, iterations);
+    const material = rubber({ youngsModulus: 1e5, poissonRatio: 0.3 });
+    const desc = SoftBodyDesc.box([0, 0, 0], [0.1, 0.1, 0.1], [cells, cells, cells], material).setCanSleep(false);
+    desc.setPinnedParticles(plane(desc, 1, 0));
+    const top = plane(desc, 1, 0.1),
+      edge = (v) => (Math.abs(v) < 1e-9 || Math.abs(v - 0.1) < 1e-9 ? 1 : 2),
+      share = top.map((i) => edge(desc.positions[i * 3]) * edge(desc.positions[i * 3 + 2])),
+      whole = share.reduce((s, w) => s + w, 0),
+      body = soft.create(desc);
+    const strain = () => top.reduce((s, i, k) => s + (0.1 - body.particlePosition(i)[1]) * share[k], 0) / whole / 0.1;
+    const press = (newtons) => top.forEach((i, k) => body.addParticleForce(i, [0, (-newtons * share[k]) / whole, 0]));
+    return { physics, body, desc, strain, press };
+  };
+  // Unloaded, at the default 8 pieces of 2 passes: no particle leaves its place by more than a float32 step of the
+  // cube's 0.1 m (2^-27 m). The constraints were |F| and J - 1 - mu / lambda, whose rest multipliers only cancel, so
+  // the solve was explicit in shear and edge particles moved 5.6 mm in the first step.
+  const idle = await block(8, 2, 8);
+  steps(idle.physics, 60);
+  let moved = 0;
+  for (let i = 0; i < idle.desc.particleCount; i++)
+    moved = Math.max(
+      moved,
+      ...idle.body.particlePosition(i).map((v, k) => Math.abs(v - idle.desc.positions[i * 3 + k])),
+    );
+  assert.ok(moved <= 2 ** -27, `an unloaded block moved ${moved} m`);
+  // Pressed by 10 N on its top (1 kPa, 1% unconfined): with the base held from spreading the top sinks between the
+  // oedometric strain p / M (M = E (1 - nu) / ((1 + nu)(1 - 2 nu)), 0.743% at nu 0.3) and the unconfined p / E, and
+  // stays there. The damping share was the rate times the compliance over h, 10^5 for these cells, so they were
+  // dashpots: the top sank 0.61% at 2 s and went on sinking, and at 8 x 2 it passed through the base (113%).
+  const fine = await block(20, 20, 4);
+  fine.press(10);
+  steps(fine.physics, 120);
+  const early = fine.strain();
+  steps(fine.physics, 120);
+  const late = fine.strain();
+  assert.ok(late > 0.00743 && late < 0.01, `the top sank by a strain of ${late}, between 0.743% and 1%`);
+  assert.ok(Math.abs(late - early) < 1e-5, `the top crept from ${early} to ${late} over 2 s`);
+  // At the default passes the block is softer (XPBD's stiffness follows its passes) but settles: no creep, no collapse.
+  const coarse = await block(8, 2, 8);
+  coarse.press(10);
+  steps(coarse.physics, 120);
+  const before = coarse.strain();
+  steps(coarse.physics, 120);
+  const after = coarse.strain();
+  assert.ok(after > 0.00743 && after < 0.02, `at 8 x 2 the top sank by a strain of ${after}`);
+  assert.ok(Math.abs(after - before) < 1e-5, `at 8 x 2 the top crept from ${before} to ${after} over 2 s`);
 });
