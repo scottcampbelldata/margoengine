@@ -6619,7 +6619,7 @@ only: no timings.
 | Limit | Starts at | Why | What you see | Escape hatch |
 | --- | --- | --- | --- | --- |
 | Physics kernel download (`@margoengine/physics`, `Physics.load()`, 2026-11-24) | By size: the kernel is a deflated Wasm blueprint inside the entry's JavaScript, inflated and compiled by the first `Physics.load()`, once per app; no Wasm file, bundler plugin or peer install. Before 2026-11-24 the solver was Rapier, a 3,082,103 byte Wasm (1,176,707 gzip) with a 270,338 byte lazy chunk. | One file less for every app, and a solver that is Margo's own. | `Physics.load()` rejects with a `MargoError` (`failed`) when the blueprint cannot be compiled (a Content Security Policy without `'wasm-unsafe-eval'` among them); the next call tries again. | Allow `'wasm-unsafe-eval'` as `docs/csp.md` says. |
-| Floating origin (`KernelWorld.shiftOrigin`, physics kernel `origin.rs`, KB-PHYS-POSEROUND1, 2026-11-29) | By size: stage 1 (the kernel shift) grew each raw kernel build by about 2.5 kB, simd 1,009,066 to 1,011,538 B (+2,472), scalar 835,467 to 837,939 B (+2,472), threads 856,854 to 859,343 B (+2,489), deflated inside the entry by about 1.2 kB each (simd 367,624 to 368,802 B), against the plan's 0.7 to 1.2 kB raw. The reason: the shift is not one subtraction a column but a two-sum in doubles with its exact error per word, to tell an exact shift from a rounded one and round box ends outward (`shifted`, `step_toward`), plus the walk of rounded box ends through the sweep's lists and the tree (`walk`, `tree_meet` made reachable), the couplings' world points and six header words; none of it runs in a step. Stage 2 (scene coordinates at `KernelWorld`) grew the physics root entry from 1,789,739 to 1,791,277 B raw and 1,178,606 to 1,179,051 B gzip (+445 B, vite minified as `measure-size` bundles it); `./soft` and `./world` did not change. Stage 3 (`Physics.shiftOrigin`, `origin`, `'originshift'`, the `origin` option) added the API over it, the root entry 1,792,265 to 1,793,382 B raw and 1,179,374 to 1,179,731 B gzip (+357 B). By method, the band beyond the zero: the shift keeps only what lies near the zero in the fine binades, so a part of a scene far from it keeps the rounding of its distance. A ball's resting depth in the 2e-4 m contact slop is 2.171e-4 m at the zero, 1.831e-4 m at 100 m and 0 deep at 1 km (the depth rounds to a whole last place of the pose); with the zero under it, 2.171e-4 m again in each case, bit for bit. A scene wider or taller than the distance kept (a ball 100 m up a tower while the zero follows the ground) stays at its distance's figure, inside the slop. Its full fix is the 64-bit build (rapier-parity B-02). | A far scene steps in the binades near zero instead of 6.1e-5 m grains 1 km out. | `shiftOrigin` refuses an offset that is not three finite numbers or an origin past 1e15 m, and a call inside a step. Raw `columns` are frame local: a reader adds `KernelWorld.origin` itself. | Read poses through the methods, or add `origin` to raw column reads. |
+| Floating origin (`KernelWorld.shiftOrigin`, physics kernel `origin.rs`, KB-PHYS-POSEROUND1, 2026-11-29) | By size: stage 1 (the kernel shift) grew each raw kernel build by about 2.5 kB, simd 1,009,066 to 1,011,538 B (+2,472), scalar 835,467 to 837,939 B (+2,472), threads 856,854 to 859,343 B (+2,489), deflated inside the entry by about 1.2 kB each (simd 367,624 to 368,802 B), against the plan's 0.7 to 1.2 kB raw. The reason: the shift is not one subtraction a column but a two-sum in doubles with its exact error per word, to tell an exact shift from a rounded one and round box ends outward (`shifted`, `step_toward`), plus the walk of rounded box ends through the sweep's lists and the tree (`walk`, `tree_meet` made reachable), the couplings' world points and six header words; none of it runs in a step. Stage 2 (scene coordinates at `KernelWorld`) grew the physics root entry from 1,789,739 to 1,791,277 B raw and 1,178,606 to 1,179,051 B gzip (+445 B, vite minified as `measure-size` bundles it); `./soft` and `./world` did not change. Stage 3 (`Physics.shiftOrigin`, `origin`, `'originshift'`, the `origin` option) added the API over it, the root entry 1,792,265 to 1,793,382 B raw and 1,179,374 to 1,179,731 B gzip (+357 B). By method, the band beyond the zero: the shift keeps only what lies near the zero in the fine binades, so a part of a scene far from it keeps the rounding of its distance. A ball's resting depth in the 2e-4 m contact slop is 2.171e-4 m at the zero, 1.831e-4 m at 100 m and 0 deep at 1 km (the depth rounds to a whole last place of the pose); with the zero under it, 2.171e-4 m again in each case, bit for bit. A scene wider or taller than the distance kept (a ball 100 m up a tower while the zero follows the ground) stays at its distance's figure, inside the slop. Its full fix is the 64-bit build (rapier-parity B-02). Stage 4 (`recenter`, off by default; the root entry 1,796,172 to 1,797,897 B raw and 1,180,505 to 1,180,990 B gzip, +485 B) moves the zero by whole grains (default 8 m, a power of two) once the middle of the awake moving bodies (or one body followed) is more than the radius (default 16 m) from it along an axis, so a scene keeps within the radius plus one step's travel of its zero; a part of it farther out than that keeps its distance's band. | A far scene steps in the binades near zero instead of 6.1e-5 m grains 1 km out. | `shiftOrigin` refuses an offset that is not three finite numbers or an origin past 1e15 m, and a call inside a step. Raw `columns` are frame local: a reader adds `KernelWorld.origin` itself. | Read poses through the methods, or add `origin` to raw column reads. |
 | Boundary-layer wind and Mann turbulence (ATMO-01) | Dyer–Paulson stability is a surface-layer closure for fixed roughness above flat ground. Positive L is stable, negative L is unstable and positive infinity is neutral. The finite Mann box advects with the sampled mean layer, tapers within one vertical cell at the boundaries and tiles horizontally. Shear and taper are algebraic, without projection. | Pinned scalar Weather and native Physics agree on the same grid and continuous queries. Multiple native threads require shared world memory and a Worker outside the browser Window. | Terrain speed-up and shelter, stability-dependent spectral intensity, top-of-boundary-layer entrainment and two-way feedback remain open. | Use the original Mann model entry for periodic turbulence synthesis, and matching finite cells for a registered wind grid. |
 | Mann spectral synthesis and placed gusts (ATMO-02) | Default 512 × 32 × 32 grid over 4,096 × 256 × 256 m. Axis lengths use factors of 2, 3 and 5 up to the FFT's 2²⁴ limit. Retain transverse or vertical modes for along-wind variance. The scalar path uses one 32-bit random index per cell. The spectral grid is periodic and finite-band. | `MannBox.create()` runs the Rust Wasm SIMD transforms in one to three threads, with private FFT plans for concurrent components. It retains the pinned TypeScript noise and spectral factors, with equal tile bytes across routes. The Wasm path also needs a representable wasm32 allocation for each private plan. Its lazy Wasm asset is 25,652 B raw and 10,306 B gzip. The helper script is 1,599 B raw and 832 B gzip. A one-cosine slab advances on the world clock and preserves the base field's cell and thermodynamics. | The gust taper is prescribed. The uniform shear model and finite domain overpredict near-neutral vertical co-coherence in the Vindeby holdout (refined RMSE 0.409). Ground blocking, stability-dependent spectra, terrain response and two-way coupling remain open. | Choose box lengths of several integral scales and a repeat outside the shot. Set gust position, speed and extent in SI units and match the world cell size. |
 | Precipitation (`@margoengine/weather/precipitation`, 2026-11-25, ATMO-04) | By method: raindrop fall speeds from the Loftus and Wordsworth drag balance run up to 7 percent under Gunn and Kinzer's measurements (6.6 percent at 1 mm, 3.5 percent at 2 to 4 mm, 0.3 percent at 5.8 mm); snow aggregates take the Brown and Francis mass law with maximum dimension (its authors used a mean dimension, which makes flakes heavier and up to about a third faster than measured below 2 mm); graupel's speeds follow Heymsfield and Wright's fit within 2 percent from 2 to 5 mm but fall to half of their power law at 0.5 mm; no evaporation below cloud base, no aggregation or breakup on the way down, hail and graupel do not melt, 192 size-resolved midpoint rays carry the shaft sideways, a raindrop takes the air's temperature, and the snow share uses air temperature alone (no humidity). Each active species uses 64 bulk-moment nodes. Enforced: rates 0 or more, sizes, heights, temperatures and gravity finite and above 0, graupel and hail fractions in [0, 1] with a sum of at most 1, hail density at most solid ice's 917 kg/m^3. | Fall speeds from each particle's physics follow the air with height, and one rate sets the sizes, counts and energy of what lands. | No below-cloud evaporation, no melting of hail, no humidity in the snow line. | Take rain cells from the cloud solver (ATMO-03). Sample a grid and use the native falling path for individual particles. |
@@ -6666,7 +6666,7 @@ only: no timings.
 | Field registry of the physics framework (`FieldRegistry` and `Arena` in `@margoengine/physics/world`, 2026-11-25) | Enforced: one writer per field; every solver describes a field alike (kind, quantity, unit, centring); a quantity in `QUANTITY_UNITS` must be in its SI unit; an owner's port keeps the element type, length and layout version of its first publish, and a contribution its length; an owner publishes in time order; every contribution to a field covers the same elements. By method: an owner's port is copied into one of two mirror regions at each publish (one copy of the field per coupling tick); contributions are summed element by element, so an impulse at a point is given as a per-body push (force and torque about the centre of mass) rather than a list of points; regions are never freed, so a solver removed from a world leaves its regions allocated. | Readers see the value at the coupling tick and the previous one stays for interpolation; sums are the same bits in any order; the state hash and a snapshot carry the registry with the solvers. | A field whose element count changes (a particle set that grows) is sized to its capacity. | Size each port to the most elements it will hold and say how many are live in the port's own words. |
 | Rigid mobility and frame-zero seek (SEA-12, 2026-11-26) | `bodyMobility` carries 36 bytes per rigid row, in the producer and in both retained mirrors. The registry reserves each f64 accumulator sum from the first contributor's declared publication. Existing `bodies` consumers retain the 25-word layout. | A live origin shift preserves both mirror payloads and their time tags. Frame-zero seek preserves pending forces and impulses. | A checkpoint taken before an old registry allocated its first sum lacks that region. A checkpoint taken before the rigid mobility field lacks its mirror regions. | Recreate a checkpoint that lacks a sum. Use `new RigidSolver('rigid', {publishMobility: false})` to restore the previous rigid layout in the same scene, or capture a checkpoint with mobility enabled. |
 | Solver modules on one memory (`loadSolverModule` and `worldMemory` in `@margoengine/physics/world`, 2026-11-25) | By design: 16 module slots of 64 KiB of static data each, from 64 KiB, so regions start at 1,114,112 bytes (`DYNAMIC_BASE`) and a world's memory is at least 17 pages; a module with more static data, or a 17th module, needs the layout widened in `scripts/physics-modules.mjs` and `world/memory.ts` together. A module keeps no state in statics and links no allocator. Each instance's stack is a region of 64 KiB by default (`STACK_BYTES`), with no guard below it: a module that recurses deeper than its stack writes the region under it. Enforced: a build whose data lies outside its slot's window, or that imports more than the memory, is refused (`unsupported`) before it writes the world's memory. A shared memory needs a cross-origin-isolated page in a browser (COOP and COEP headers); elsewhere `worldMemory()` makes a plain memory and the plain build runs on one thread, with the same bits (`tests/world-modules.test.js`). The shared build uses the `atomics` target feature, which stable Rust 1.99 accepts with a warning that it is unstable. | The linker places each module's data at its slot's `--global-base`, but rustc links `--stack-first`, which puts every module's stack at address 0, so the stack is linked at size 0 and the loader points each instance's exported `__stack_pointer` at a region of its own. | Two builds of each module, about 0.5 to 1 KB each for the prototype modules. | Serve the page cross-origin isolated for threads; give a deep solver a bigger `stackBytes`. |
-| Sea surface (`SpectralSea` in `@margoengine/physics/sea`, 2026-11-25) | By method: linear (first-order) waves, one per frequency and direction bin of the spectrum, each at its own frequency within its bin (single summation, so a record at one place is ergodic; since 2026-11-29 its zero-crossing heights match two measured CDIP storm records within their 3-hour scatter, `tests/sea-measured.test.js`), so crests and troughs are alike (no Stokes asymmetry, no breaking); when a refresh changes which directions of a bin hold energy, that bin's waves move to new frequencies within it and its part of the surface jumps; between the still-water level and a crest the water moves as it does at the still level, and the pressure takes its depth factor there; one flat bottom at the spectrum's depth; the spectrum is read at one place (`at`) and taken for the whole sea until `refresh()`. Each sample sums every wave with energy (34 x 24 bins at most on the wave solver's default grid, about 400 with a cos^2 spread), with pinned sin, cos and exp: cost grows with the waves and the samples (not timed, speed phase). The drawn GPU ocean of `@margoengine/water` is not yet driven by this sea, so the drawn and simulated surfaces can differ until it is. | Linear theory is exact to first order in wave steepness and is what the hull's strip theory and the wave solver assume; the sum is pure, so hulls, swimmers and the drawn water can read the same sea at their own rates. | Steep seas look rounder than real ones; a crest's water above the still level moves with the still level's speed. | Breaking crests and spray are SEA-13 and FLUID-03; call `refresh()` each coupling tick for a growing sea. |
+| Sea surface (`SpectralSea` in `@margoengine/physics/sea`, 2026-11-25) | By method: linear (first-order) waves, one per frequency and direction bin of the spectrum, each at its own frequency within its bin (single summation, so a record at one place is ergodic; since 2026-11-29 its zero-crossing heights match two measured CDIP storm records within their 3-hour scatter, `tests/sea-measured.test.js`), so crests and troughs are alike (no Stokes asymmetry, no breaking); when a refresh changes which directions of a bin hold energy, that bin's waves move to new frequencies within it and its part of the surface jumps; between the still-water level and a crest the water moves as it does at the still level, and the pressure takes its depth factor there; one flat bottom at the spectrum's depth, and below it the pressure's wave factor is the bottom's; water under 1 mm deep holds no waves (McCowan's limit keeps any there under 0.8 mm); the spectrum is read at one place (`at`) and taken for the whole sea until `refresh()`. Since 2026-11-29 (KB-SEA-EXTREMES1, `tests/sea-extremes.test.js`) it answers at places within 1e9 m of its cell and times within 1e10 s, refusing beyond with a coded error; a phase is summed in doubles, so its error is a few ulp of its terms (1e-6 rad at 1e10 rad, a 1 Hz wave after 50 years); linear theory holds where the wave height is well under the depth and the steepness well under 1/7, and beyond that the answers are finite but not physical. Each sample sums every wave with energy (34 x 24 bins at most on the wave solver's default grid, about 400 with a cos^2 spread), with pinned sin, cos and exp: cost grows with the waves and the samples (not timed, speed phase). The drawn GPU ocean of `@margoengine/water` is not yet driven by this sea, so the drawn and simulated surfaces can differ until it is. | Linear theory is exact to first order in wave steepness and is what the hull's strip theory and the wave solver assume; the sum is pure, so hulls, swimmers and the drawn water can read the same sea at their own rates. | Steep seas look rounder than real ones; a crest's water above the still level moves with the still level's speed. | Breaking crests and spray are SEA-13 and FLUID-03; call `refresh()` each coupling tick for a growing sea. |
 | Bubbles (`BubbleSolver` in `@margoengine/physics/bubbles`, 2026-11-26, FW-4) | By method: parcels of one radius from 20 um to 1 mm (the rise formula's range; larger bubbles, which rise faster than a rigid sphere and surface within seconds, are left out), carried by a prescribed flow: they do not push on the water (no buoyant plume driving the flow, no two-way coupling to a liquid), do not break up or coalesce, and take no gas through a propeller's pressure field (rectified diffusion) or from cavitation; a ship's air enters only where its race boils up (10 percent void over 0.1 m, the injection void of Carrica et al. and Paterson et al., a tuned strength in every model cited), not at its bow wave, contact line or transom; dissolution is Castro's model with the far field saturated at the surface's pressure; the surfaced air's foam is a patch the air would cover a millimetre deep. CPU, in TypeScript, one pass over the parcels a step (no Wasm yet). Measured: terminal rise for immobilized 0.41 to 0.82 mm diameter bubbles against independent high-speed observations (see SEA-13 below); Castro's dissolution time scales (about 2 min at 100 um, 2.5 s at 10 um, a metre down) within 25 percent; the air's mass kept to 1e-12 (taken in = held + dissolved + surfaced). | The physics of each bubble from the papers, for any flow the world gives. | Measured ship-wake void fractions and sizes (Trevorrow et al. 1994, Stanic et al. 2009) are known only from abstracts, so the plume's strength is not yet checked against a wake. | Couple the bubbles after the solver whose flow they ride (`couple(['ship', 'rigid', 'bubbles'], 'staggered')`); raise `capacity` for long or strong plumes. |
 | Grid-particle liquids (`FlipSolver`, `DeckWaterSolver` in `@margoengine/physics/flip`, 2026-11-26, FLUID-03) | Enforced: 1 to 1024 cells a side, 1 to 4096 substeps a step (default at most 64; a faster liquid is refused, naming the fix), eight particles a cell where it starts (at the octants' centres, not jittered, so still water holds still), capacity as given. By method: APIC on a MAC grid in a box of uniform cells, a ghost-fluid free surface of first order in its place (a liquid's surface is placed within about half a cell), solids as whole cells (axis-aligned boxes) that the water slips along as along the box's own sides (a dam break on a solid floor gives the box floor's front to round-off), a particle carried into a solid coming out at the face it went in by, no surface tension, no viscosity, no air; after each advection Kugelstadt et al.'s implicit density projection moves particles that cluster apart (a second pressure solve, the density held to 0.5 to 1.5 of rest and to 1 or more beside the air, the walls counted as water at rest), so the liquid keeps its volume, but particles are not added or removed, so a liquid stretched thinner than its particles can leave cells empty; the pressure solve is MIC(0) conjugate gradients to a relative residual of 1e-6 (at most 400 iterations). A box with a `sea` starts as that sea and holds a band of `blend` cells at its x and z sides to the sea's motion and level, its sides taking the sea's velocity (prescribed faces): waves enter and leave there, and water that leaves through those sides is the sea's again (no sink); the band is the sea's linear water, so a wave breaking inside it is damped back to the sea's. The band takes the sea's velocity before gravity and the pressure solve, each of its cells holds eight particles times its share under the sea's surface, and the density projection leaves it alone (a wall to it), so a calm sea's box stays still (under 1 mm/s) and the box keeps its water under a passing wave (0.06 percent in 2.4 s; KB-FLIP-SEABAND1). A wave 3 cm high and 1 m long passes through with its amplitude within 6 percent, its phase within 0.012 rad and its mean level within 1.5 mm (cells of 1.25 cm), the phase and mean converging with the cells (-0.17, -0.012 and 0.036 rad; 2.2, 1.5 and 0.35 mm at 2.5, 1.25 and 0.625 cm). A dispersively focused packet in Erinin et al.'s tank (their frequencies, 0.91 m deep; `packages/physics/scripts/check-breaker.mjs`, not run in a gate, minutes a run) plunges at S = 0.55, measured as they measure it (the crest's speed at jet formation and the jet tip's velocity at impact, from cubic fits). It does not converge with the grid and is not like-for-like: from cells of 1.25 to 0.9 to 0.65 cm the crest at its highest is 150, 168 and 182 mm (theirs 108 to 112), formation to impact 146, 183 and 208 ms (149 to 170), the tip 2.29, 2.10 and 2.76 m/s (1.90 to 2.01) and jet tip over crest 1.34, 1.14 and 1.42 (1.24 to 1.33). Crests of their height (S = 0.46) spill rather than plunge at these grids. The crest's overturning is not resolved even at 0.65 cm, and the crest still grows as the cells shrink (KB-FLIP-CREST1). Made with `seaSource`, the box gives a wake its water, rows of `seaTile` tiles: what leaves over the open sides, what crosses the sides held to the sea and what the band removes or adds to hold the sea's level, so box and wake keep their water between them to round-off; with a wake made with `waterBelow` as its sea, the wake's waves come into the box at its sides. Not yet two-way for waves: the band holds both the sea's level and its velocity, so a wave made inside the box ends there, its water handed to the wake where the band removes it but not as the wave it was, and a level raised inside the box is held there (tried and not shipped: holding the sides at the sea's pressure, the hydrostatic part taken under the box's own surface, lets a mound's water leave for the wake with box and wake keeping their water, and keeps a calm box under 1 mm/s; but without the band's hold on the velocity a 3 cm wave comes in 73 percent too high, and with it 43 percent too high and the box's own water held in again; passing the box's waves out needs the wake to carry them before they reach the band, an overlapping coupling that keeps the water, not yet built). Air and spray for SEA-13: `aeration()` is the air the liquid closes over (cells that are not liquid and that the open air cannot reach), measured by the water missing over those cells and the cells round them, so a pocket reads its own volume (25 cells of air read as 25, where phi's air cells give 16); it is gathered over the world's 60 Hz base step and taken in when the cavities hold more than they have since there were none, so a new cavity that opens while an older, larger one still stands is not counted; air carried down under a cell's size (by drops landing, a jet's rim, turbulence) is not seen; `foam` whitens the surface over each cavity (whiteness 1, as the foam solver's active breakers); `spray()` is the water in cells that are not liquid and in liquid cells with no liquid beside them. Two bodies of water join about a cell before they touch (phi's particle radius), and the pressure solve then treats the closing air as water: a block of water dropped 0.3 m into a pool (cells of 2 cm) meets it at about 1.25 m/s rather than free fall's 2.43 m/s, so impacts at the grid's scale are softened, a plunging jet's included. The deck volume's box rides its body: its water feels the frame's acceleration (from the body's velocity and spin a step apart), and the hull carries the water as rigid added mass in an implicit solve, so water heavier than its hull stays stable (other loads on the hull, contacts and joints, act on the hull's own mass, as the hull solver takes them); the deck's load is the pressure on the box's closed walls and solid boxes, carried half a cell to each wall; water over an open side leaves to the sea (`seaSources()`), and the sea's inflow arrives a tick after the exceedance solver writes it. CPU, in TypeScript: the README's dam break (80 x 32 x 1 cells, 2,304 particles) runs half a simulated second in about 0.3 s on an Apple M6 (not timed in a gate); cost grows with cells and particles, so large volumes are slow until the transfers and the solve move to Wasm. Measured: Martin and Moyce's dam-break front within 2.8 percent at Z = 2.1 to 14 (cells a / 12); in three dimensions, Lobovsky et al.'s tank (1.61 x 0.6 x 0.15 m, 0.3 m of water, the gate gone at once; `packages/physics/scripts/check-dambreak3d.mjs`): the front's mean speed after t* = 1 is 1.55, 1.57, 1.65 and 1.68 sqrt(g H) at cells of 3, 2, 1.5 and 1 cm, against their 1.56 with a gate that lifts in 0.06 to 0.1 s (within the 1.14 to 1.74 their Table 1 gathers from measured dam breaks, but still rising with the cells), and the peak pressure on the far wall at 1 cm cells is 88.4 mbar at 3 mm (their median 91.44, 2.5 to 97.5 percent 75.06 to 130.98), 68.0 at 15 mm (53.26 to 63.31), 35.0 at 30 mm (39.79 to 49.62) and 13.1 at 80 mm (24.18 to 36.32), the wall's pressure read once a 240 Hz frame; slack deck water heeled 8 degrees gives the free-surface-corrected moment within m g h / 2 (the free surface's rho g i tan(theta) taken off), and sloshes at 2.836 s against the tank's 2.902 s (2 m, 0.2 m deep, cells of 2.5 cm); a held hull fed by the sea's inflow carries its deck water's weight within 4 percent, the particles at about 7 a cell; the added mass keeps water three times its hull's mass stable; still water's pressure rho g depth to a cell; APIC's momentum kept to 1e-15. | The particles carry the water's shape and momentum; the grid keeps it incompressible. Every step is a function of the state, so a seek replays it. | A sheet thinner than a cell is held by its particles alone (no pressure). | Use cells a tenth of the smallest water you show; raise the rate for fast water rather than maxSubsteps. |
 | Water entry and exit (`EntrySolver` in `@margoengine/physics/entry`, 2026-11-26, SEA-14) | By method: the slam (Wagner's wetted radius, Korobkin's modified Logvinovich model) is for the body's equivalent body of revolution about the surface normal through its lowest point, and holds while the wetted radius is inside the widest section; the impact pressure, the slam and which faces are wet use the local surface plane under the body's centre (the sea's own pressure uses the whole sea), so a body much longer than the waves is wetted as on a plane; the cavity is Duclaux's and Aristoff's (radial walls, the contact line pinned at the widest section, no air pressure, no surface seal: a fast entry whose splash domes over before the deep seal is not modelled), 64 sections along the path; the jet's speed is 9.85 times the entry's normal speed, calibrated on one sphere (about 25 percent uncertain); no wave radiation, so a body left floating bobs with only the impact pressure's damping (float it with `HullSolver` instead); a streamlined body under water takes Hoerner's drag, a blunt one the impact pressure (C_D about 0.5 for a sphere). Measured: a sphere's slam peaks at C = 1.02 at h / R = 0.13 (about 1 at 0.1 to 0.2 measured); the ricochet's critical angle 12.4 and 5.8 degrees at sigma 2 and 7.86 against 12.7 and 6.4; a steel ball's pinch within 3 percent of the cavity model on its own path; Speirs’s 50 mm sphere produced a normalized impulse of 0.067 ± 0.003 through descending half-peak. The live solver gives 0.04520 (32.5% low); 1 kHz resampling does not close the gap. The observed descending half-peak is approximately 4.3 ± 1 ms versus 1.98 ms modelled, so the pulse is too narrow. Antolik’s 22.23 mm rigid nose at 4 m/s gives 0.01560 over its first (R/U) versus 0.01823 modelled (+16.8%). Both are independent measurements. See `packages/physics/scripts/sea14-entry-measured.mjs`. Each slam builds two profiles of 40 planes over the mesh. The profiled region clips to the local surface; this does not add a resolved liquid sheet. | The scalar entry and optional Rust f64x2 profiler preserve the same triangle sum and solve the same approximation. 1/2/4 participants match accepted state on signed cells. Multiple participants need Node or an isolated browser. Guarded publication leaves force, wake, splash and cavity unchanged if a sample is invalid or the load exceeds the rigid Float32 columns. Foam notifications follow acceptance and a custom sink owns its own errors. | Surface seal, the bubble left behind pinch, an evolving crown sheet, and asymmetric collapse remain open. The fixed-camera tank test renders actual events with Water ShotSplash but does not re-render the original lake and reef shots. | Keep meshes to a few thousand triangles. Small, fast bodies require fine timesteps (960 Hz or more), and smaller steps do not correct the measured impulse bias. Physics entry is 14,182 B gzip; plain and shared assets are 3,365 B raw and 1,697 B gzip each. |
@@ -14858,20 +14858,26 @@ body every step and the deck's waking would not reach a raycast wheel. Brake and
 
 ## Vehicle extremes (DYN-04 point 5, own solver)
 
-`packages/physics/tests/vehicle-extremes.test.js` holds a vehicle at the edges of this range at 60 Hz: chassis masses of
+`packages/physics/tests/vehicle-extremes.test.js` holds a vehicle at the edges of this range (at 60 Hz, or at the step a
+refusal names): chassis masses of
 10 g to 1,000 t (the suspension is set per kilogram, so a car rests at the same height to 1e-6 m whatever its mass), cars
 of 2 cm to 200 m long (`Vehicle.car` sets each spring's travel to its rest length, so a big car keeps its springs),
 spring stiffness of 0 to 100,000 per kilogram, dampers of 0 to 1,000, braking from 400 m/s with and without a tyre
 model, slopes to 80 degrees and ten-minute runs. Nothing goes NaN, no motion grows from one window to the next, and
 braking never adds kinetic energy beyond what the springs trade with the bounce in a step.
 
-- **Springs the step cannot carry are softened.** The springs push once a step, so a mode of stiffness K and damping C
-  a kilogram is stable only while K dt^2 + 2 C dt <= 4. The vehicle bounds its fastest mode by Gershgorin's circles of
-  the chassis's stiffness and damping matrices and holds it to 3 (`Vehicle.springLimit`): the springs keep two thirds
-  of that at the most and the dampers the rest. The share depends on the layout, the step and the mass alone, so it does
-  not change while the car drives. Below a car of about 12 cm at 60 Hz, `Vehicle.car`'s springs are softened so far
-  that it rests on its body; step at a smaller timestep for a smaller car. The bound is for level ground: a slope
-  stiffens a spring along its normal by 1 / cos^2, which the margin up to 4 takes to 30 degrees for a car at the limit.
+- **Springs the step cannot carry are refused, never softened.** The springs push once a world step, so a mode of
+  stiffness K and damping C a kilogram is stable only while K dt^2 + 2 C dt <= 4. The vehicle bounds its fastest mode by
+  Gershgorin's circles of the chassis's stiffness and damping matrices, and above 3 (`Vehicle.springLimit`) its first
+  step throws a MargoError (code `unsupported`, errors#vehicles) that names the largest `fixedTimestep` carrying the
+  requested rates and the share of every spring, damper and anti-roll bar this step carries (both rounded down). The
+  rates are never changed: a silent softening would change the car's ride without telling anyone. The kernel's
+  `substeps` do not help, since the suspension pushes once a world step. At 60 Hz, `Vehicle.car` is refused below a car
+  about 60 cm long (wheel radius about 5 cm; the needed step goes as the square root of the size, so the 2 cm car runs
+  at 328 Hz and rides on its springs); springs of 3,000 per kilogram need 114 Hz, springs of 100,000 610 Hz, and
+  dampers of 1,000 about 7,300 Hz. The bound is checked again when the step, the chassis mass or its
+  inertia changes. It is for level ground: a slope stiffens a spring along its normal by 1 / cos^2, which the margin up
+  to 4 takes to 30 degrees for a car at the limit.
 - **Brakes hold on a slope.** A brake and the side grip cancel the whole of what gravity adds in a step, the lag it left
   in the last step's end speed and the drift of the next, shared as m g dt over the grounded wheels, so a braked car
   without a tyre model stands still on a slope its brakes can hold (30 degrees in the test) and falls asleep there. Past
@@ -14885,6 +14891,23 @@ braking never adds kinetic energy beyond what the springs trade with the bounce 
   MargoError linking margoengine.com/errors#vehicles.
 - **Locked wheels at speed.** All four wheels locked from 100 m/s spin the car round, as a car without ABS does: a
   locked tyre has no side grip to keep it straight.
+
+## Directing a vehicle (DYN-04 point 7, own solver)
+
+`directVehicle(vehicle)` (`packages/physics/tests/vehicle-cues.test.js`) drives a car only through its own controls and a
+real impulse, so it never moves the car where its tyres cannot take it. What it does not do:
+
+- **Forward only.** `follow` drives a path forward; it does not reverse along one or plan a three-point turn.
+- **Nearest point by scan.** Each step it scans every segment of the path for the point nearest the rear axle, so a path
+  that crosses itself can jump to the nearer crossing, and a path of thousands of points costs that many tests a step.
+- **A planned stop, not a grip-aware one.** An open path's stop is planned at 0.3 g whatever the tyres can hold; on ice
+  the car overruns the end and then brakes there.
+- **A proportional speed hold.** Throttle and brake are full at 2 m/s of error with no integral term, so the car settles
+  a little under its speed: 7.99 m/s for 8 on a level road in the test, and further under on a climb.
+- **Pure pursuit's line.** It cuts a corner by about the look-ahead's reach: its steady state on a circle is the circle
+  (within 0.05 m for the arcade car on a 30 m one at 8 m/s, a 72-point path), but a sharp corner is rounded.
+- **The clutch reads engaged.** A control nothing directs keeps what the program set, read back from the vehicle's
+  `engineForce`, `brake` and `steering`; the clutch is not kept on the vehicle, so it reads as up (engaged).
 
 ## Measured double pendulum (DYN-03 point 2, own solver)
 
@@ -18835,6 +18858,19 @@ The floating origin gives and takes scene points through the world (201e101bd7, 
 
 Velocity is taken relative to the eye (45f9ba5e79, 70bcc5f055). Height fog integrates beyond its near distance (bb0f7cac50). The voxel path tracer names why a device was lost, compiles staged stages once and walks cut-out and shaped cells together (fead1ab836, 4a1c46e5e1, 0e732f80c3). Water gained held foam history, replayed FFT foam, measured wind coverage, foam patches, hull exclusions (its own new entry), a surface mask and a Firefox fix (1744e6d8b9, bf6af725bd, 3b4f651329, 06e2fd11fa, cba5e1750f, 26c7bc309d, 2b87e1764f). The WebGL2 layer reads vector components by selects (8e00ea04bb). Each is a fix or part of the drawing path the entry already loads, so a split would add a request without removing a byte from a frame. The WebGL2 base stays far above the 73,000 B limit of 2026-10-30 recorded above; earlier landings had raised the gate to 97,864 B.
 
+## Size ceilings raised 2026-11-29: sea and vehicles
+
+Two entries went over while the sweep was landing. "Before" is the size at b2209a4d35, "After" with the two fixes. Each ceiling is After plus 3% or 256 B. Core and stage receive no bytes.
+
+### physics sea and vehicles
+
+| Entry | Before (B gzip) | After (B gzip) | New ceiling (B) |
+| --- | ---: | ---: | ---: |
+| `physics/sea` | 27,686 | 28,079 | 28,922 |
+| `physics/vehicles` | 13,040 | 14,330 | 14,760 |
+
+The sea is ergodic against two measured storms and refuses a spectrum out of range with a coded error (b9ef4e18c7, 61290f4952). A vehicle holds at its extremes, softens springs its step cannot carry and holds on a slope (91b1d87869). Both are fixes inside the model, so a split would leave an app without them until a second import.
+
 === Known bugs and unverified features (docs/known-bugs.md) ===
 
 # Known bugs and unverified features
@@ -18845,7 +18881,65 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
-### Open 2026-11-29: an EnvironmentLighting attached to the engine lights core meshes but not a glTF model until `lighting.add(model)` (KB-ENV-GLTFJOIN1, environment, gltf)
+### Fixed 2026-11-29: the ragdoll push sweep measured a physics dist built from other sources and said nothing (KB-RAGDOLL-STALEDIST1, ragdoll)
+
+- **Repro:** in a worktree, build physics (`node scripts/build-modern.js --precompiled --only=physics`), then land or
+  check out physics changes without building again, and run `node packages/ragdoll/scripts/push-sweep.mjs --bands`. On
+  2026-11-29 lane P's packages/physics/dist was built at 09:45 and was not main's build later that day (it had no
+  `addJointTree` and another kernel blueprint hash), and the ragdoll band tables of 5032930136, de2ffb4266 and
+  f636d3a63d were swept on it. The sweep ran and printed its tables.
+- **Cause:** push-sweep.mjs (and the harnesses copied from it) loaded whatever packages/ragdoll/dist and
+  packages/physics/dist held. build-modern already records what each dist was built from
+  (test-results/package-stamps/<dir>.json, scripts/package-stamps.mjs, which the API report reads), but no measurement
+  read it, and a `--precompiled` build keeps whatever kernel blueprint is in src/wasm.ts even when the kernel sources
+  moved on.
+- **Fix:** `scripts/measured-dist.mjs`: `assertMeasuredDists(root, dirs)` compares each package's recorded stamp with
+  the stamp of its sources now (the package's src, kernel and scripts, what it builds after, the build tools), and for
+  physics also checks that the kernel blueprints in src carry the hash of the kernel sources (`staleStamps` and
+  `kernelSourceHash`, as check:kernel-stamps does). push-sweep.mjs calls it for physics and ragdoll before it loads
+  either, and refuses with `MARGO_DIST_STALE`, each stale dist, and the fix: `node scripts/build-modern.js
+  --precompiled --only=physics,ragdoll`, after `npm run build:physics-kernel` when the blueprint is the stale part. A
+  harness that loads a dist of its own calls `assertMeasuredDists` the same way, or runs a control row first.
+- **Audit:** every band table landed on 2026-11-29 from that worktree was swept again on a physics build of origin/main
+  (6fe3f1f592, built from a `git archive` of it; seeds 1, 7 and 11, 140 pushes a band a seed, every figure). Control:
+  main's `balance.ts` reads 16/29/51, 15/29/49, 16/29/49 and the `balance.ts` before f636d3a63d 17/31/52, 18/31/54,
+  18/31/56, per figure as landed. 5032930136's baseline (its parent's `balance.ts`) reads 18/46/55, 18/41/55, 19/43/57;
+  de2ffb4266's D1 16/42/99, 17/40/102, 16/41/100, D2 18/35/45, 18/36/44, 19/38/46 and D4 18/33/42 on seed 1;
+  f636d3a63d's (a) alone 28/63/88, 28/62/84, 28/63/90, (b) two feet only 21/34/48, 21/35/48, 21/33/48 and (b) through a
+  step 19/34/60, 19/35/60, 19/35/61. Spot checks, two of 5032930136's 20 variants (the gather step, 18/31/56 and 18/32/55;
+  a foot under 3 percent of the weight, 22/40/49 and 20/39/50, seeds 1 and 7) and two of f636d3a63d's 17 combinations
+  ((a) + (b) two feet, 27/59/92, 28/60/91, 28/60/86; (a) + (b) two feet + sink + D4, 14/33/52, 16/32/53, 14/31/56). Every
+  figure of every row is the landed one, so no table changes: the stale dist stepped these figures as main does. D4,
+  which the KB2208 table gives on seed 1 only, reads 18/35/46 on seed 7 and 19/33/45 on seed 11.
+- **Regression:** `packages/ragdoll/tests/push-sweep-stale.test.js` builds a small tree in a temp folder (push-sweep and
+  the scripts it runs, copied as they are, stand-in packages and figures): the sweep refuses a dist with no stamp, one
+  built before a source changed, an old stamp and a kernel change the blueprint does not carry, and runs once both
+  packages are built from the sources.
+
+- **Class closed (second part):** the check looked at the worktree's packages/, not at the dist a harness loaded, so a
+  frozen copy of physics reached through a node_modules link (for example `.lane/<job>/w`) was never checked. The sweep
+  now calls `assertLoadedDists` (scripts/measured-dist.mjs) on what its imports resolve to (`import.meta.resolve`): a dist
+  inside a checkout is checked against that checkout's stamps, a copy made by `node scripts/freeze-dist.mjs <package>
+  <folder>` (dist, package.json and `frozen-from.json`, the checkout and the stamp of the build) is checked against the
+  sources of that checkout now, and a copied dist with no `frozen-from.json` is refused, all with `MARGO_DIST_STALE` and
+  the fix command. A harness that copies the sweep keeps the check. Regression: the last three tests of
+  `packages/ragdoll/tests/push-sweep-stale.test.js` (a current frozen copy runs, a stale one and an unstamped one are
+  refused).
+
+### Fixed 2026-11-29: Character Creator hair cards seen edge on drew as flat white slabs, and flyaway cards as stray pixels (KB-HUMANS-CARDANISO1, humans, gltf)
+
+- **Repro:** the CC old man through `addPerson` in the face harness (studio IBL added to the model): the side hair of
+  the front frame (x 520 to 650, y 40 to 300) drew as flat white sheets with stair edges, and single bright pixels sat on
+  the background beside it.
+- **Cause:** the cards are cut by sample coverage from their opacity map read with trilinear filtering, which picks the
+  mip for the long side of a grazing footprint (Williams 1983) and so averages a card's strands and gaps across its
+  short side into one even alpha; the coverage cut turns that into a solid slab, and a thin flyaway card into isolated
+  pixels. Fixed with `PBRModel.setAnisotropy(material, level)` (gltf) and `addPerson` setting 16 on hair cards: with
+  anisotropic filtering the slabs break into strands and the stray pixels join into the flyaway strands they belong to
+  (frames face-v13). Regression: packages/gltf/test/materials-ext.test.js ("setAnisotropy raises one material's...")
+  and packages/humans/test/humans.test.js ("hair finer than a pixel ...", the 16x level and its dispose).
+
+### Fixed 2026-11-29: an EnvironmentLighting attached to the engine lit core meshes but not a glTF model until `lighting.add(model)` (KB-ENV-GLTFJOIN1, environment, gltf)
 
 - **Repro:** `EnvironmentLighting.attach(engine, environment)`, then `loadGLTF` and `addPerson` a Character Creator
   head: the head's shader holds no `iblShade` (its `lit` text never sees the IBL), and the face is lit by the sun and
@@ -18855,8 +18949,13 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Cause:** KB-GLTF-SCENESKY1 made a glTF model join the scene's `'sky'` plugin before each draw (`joinSceneSky` in
   packages/gltf/src/model.ts), but nothing joins it to the scene's `environment:lighting` plugin, so a model left out of
   `add(model)` keeps the flat ambient. The fix belongs in the same join: take the scene's EnvironmentLighting (one
-  ambient per shader, a model's own ambient still owning it) as the sky's is taken, with a test that a loaded model in
-  an attached environment composes `iblShade`. Found by the face lane while wiring skin's environment subsurface.
+  ambient per shader, a model's own ambient still owning it) as the sky's is taken. Found by the face lane while wiring
+  skin's environment subsurface.
+- **Fix:** the join (`PBRModel.sceneSky`, default true; false opts out) now takes the scene's `'environment:lighting'`
+  plugin first and the sky only without one, the precedence core's shader has (sky's `sky:environment` pass). It also
+  no longer counts the scene light it joined by itself as the model's own ambient, which had left a model whose sky
+  was joined first with no ambient for one draw when an environment was attached. No core bytes. Regression:
+  packages/gltf/test/scene-environment.test.js.
 
 ### Open 2026-11-29: a braked car on a tyre model creeps down a slope (KB-PHYS-TYRECREEP1, physics)
 
@@ -19182,6 +19281,20 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   `state` refusal naming `craters`. Regression test: `packages/physics/tests/coupling/crater.test.js`, three separate
   charges (Fauld's store was in several bays) dig three craters, step the same at 24, 30 and 60 frames a second, restore
   from a snapshot taken before any charge, and a CraterSolver added first digs as many as it is given and refuses more.
+
+### Fixed 2026-11-29: the sea went NaN 47 hours into a run or 300 km from its cell, and lost digits in very shallow water (KB-SEA-EXTREMES1, SEA-02, physics/sea)
+
+- **Repro:** `new SpectralSea({waves: jonswap({height: 3, period: 9, direction: 0.4}, grid)}).sample(0, 0, 1.7e5)` gave a
+  NaN height, as did `sample(3e5, 0, 0)`; a spectrum 1e-15 m deep gave NaN everywhere.
+- **Cause:** the pinned sin and cos answer only below 2^20 rad (NaN beyond, by contract), and the sea handed them each
+  wave's raw phase k . x - omega t + phi, which passes 2^20 rad for a 1 Hz wave after 46 hours or 260 km. Separately,
+  1 - e^(-2 k D) cancelled as k D fell, in the sea's coth and depth profile and the wave solver's tanh and sinh, so the
+  wavenumber lost digits (5e-10 of k at 1 um) and reached 0 / 0 near k D = 1e-17.
+- **Fix:** each phase is brought into [0, 2 pi) in doubles before the pinned functions; 1 - e^(-u) is a Taylor series
+  below 1/16 (`oneLessExp` in waves/spectral.ts); water under 1 mm holds no waves (McCowan's 0.78 D limit); below the
+  bottom the pressure's wave factor is the bottom's; places beyond 1e9 m, times beyond 1e10 s, NaN queries and energies
+  with no finite wave are refused with the coded physics-sea error. Regression test:
+  `packages/physics/tests/sea-extremes.test.js` (its five tests fail before the fix).
 
 ### Fixed 2026-11-29: the nonlinear ship-wave surface ran away with 35 mm cells on the Wigley at Froude 0.316, where it is now refused at the spacing its difference holds (KB-SEA04-FINE1, SEA-04, physics/ship-waves)
 
@@ -19801,6 +19914,64 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Regression:** tests/typed-fill.test.js (the swap types into text fields, keeps fill for others, happens once, and
   only on the BiDi Firefox route). The editor-pass check passed in Firefox with the swap on lane D's build; the other
   fill-using suites are rerun with the KB5076 chunk follow-up.
+
+### Open: the cloth walk's generated overcoat fails to load, "Zero or non-finite glTF normal" (KB-HUMANS-CLOTHWALK1, humans; found 2026-11-29 by lane D)
+
+- **Repro:** `node scripts/run-with-timeout.mjs --max=10 -- node packages/humans/test/cloth-walk.browser.mjs` (Edge,
+  dev PC, main 40eaffdba3, no `--model`): "page.evaluate: RangeError: glTF mesh 2 "Fauld Frieze Wool" primitive 0:
+  Zero or non-finite glTF normal", 4 s in. The garment is built in code (packages/humans/test/cloth-garments.js), so
+  no outside asset is involved.
+- **Cause:** not found yet; the owner of `@margoengine/humans/cloth` (SOFT-01) owns it. The garment's normals are
+  zero or not finite where the glTF loader reads them.
+- **Found by:** check:gpu-packages refused to plan (`--list` threw) because the file was in no package GPU chain
+  (tests/gpu-browser-registration.test.js failed on main). It is now the last step of humans `test:gpu`, so this
+  failure shows there until it is fixed.
+
+### Fixed 2026-11-29: the ANGLE back-end checks forced Chromium's --use-angle on Firefox, which has one WebGL back end (KB-FF-ANGLEPICK1, webgl2-compat; found by KB5076)
+
+- **Repro:** native Firefox 161.0, `webgl2-compat/test:gpu:bias`: "The input did not match the regular expression
+  /Vulkan/", input "ANGLE (NVIDIA, NVIDIA GeForce 8800 GTX Direct3D11 vs_5_0 ps_5_0), or similar".
+- **Cause:** bias-browser.mjs and d3d11-control-flow-browser.mjs ran every ANGLE back end of the platform
+  (angle-backends.mjs: Direct3D 11 and Vulkan on Windows), each picked by Chromium's `--use-angle` switch. Firefox has
+  no such switch: its WebGL on Windows is ANGLE Direct3D 11 only, so the Vulkan leg drew on Direct3D 11 again and
+  failed its renderer check. The Direct3D 11 leg passed.
+- **Fix:** `angleBackends(platform, browserName)` in packages/webgl2-compat/test/angle-backends.mjs gives each check
+  its back ends with the switches that pick them; on Firefox that is the one back end Firefox gives (Direct3D 11 on
+  Windows, matched by its renderer), with no switch. Chromium keeps every back end.
+- **Regression:** packages/webgl2-compat/test/angle-backends.test.js (fails before the fix: no `angleBackends`). On
+  the dev PC: bias 45 s and control flow 25 s pass on native Firefox 161.0, and 17 s and 8 s on Edge, both back ends.
+
+### Fixed 2026-11-29: terrain's test:gpu ran 39 browser checks in one step, past its 10 minute limit on Firefox (KB-FF-TERRAINSTEP1, terrain; found by KB5076)
+
+- **Repro:** native Firefox 161.0, `terrain/test:gpu`: about 16 minutes in the chunk run, against the runner's
+  10 minute step limit. Timed one check at a time (dev PC, GPU at 100 % with other lanes): 1,628 s in all; origin
+  168 s, planet 139 s, wet-ground 128 s, displace 118 s, ground-change 118 s, planet-recipes 117 s, sky-ambient 98 s,
+  far 93 s, relief-lighting 91 s, the other 30 checks 6 to 62 s each. Three of the times include a 30 s close that ran
+  out of budget (KB-FF-ORPHAN1 found the Firefoxes left running then).
+- **Cause:** one script held every check, so the step's time was the sum of 39 browser starts and checks. No single
+  check is near the limit.
+- **Fix:** packages/terrain/package.json splits the same 39 checks, in the same order, into five steps by topic:
+  `test:gpu` (surface, materials, streaming and sculpt, 18 checks, about 340 s of the times above),
+  `test:gpu:displace` (8, about 218 s), `test:gpu:planet` (5, about 471 s), `test:gpu:ground` (5, about 366 s) and
+  `test:gpu:relief` (3, about 235 s). Every check still runs, with the 10 minute limit unchanged.
+- **Regression:** the runner's coverage guard (scripts/gpu-package-tests.mjs: every browser test file is reached by a
+  package GPU script) holds the 39 files; the steps rerun on native Firefox after the chunk run (KB5076).
+
+### Fixed 2026-11-29: a Firefox suite killed at its time limit left Firefox running for the rest of the day (KB-FF-ORPHAN1, scripts; found by KB5076)
+
+- **Repro:** `MARGO_BROWSER=firefox-native`, a suite that opens a page and hangs, under
+  `node scripts/run-with-timeout.mjs --max=0.75`: the run exits 124 and its Firefox (the browser and its content and
+  GPU processes) keeps running with no parent. 13 such Firefoxes were found on the dev PC, the oldest 6 hours old,
+  each holding a WebGPU device while the GPU was at 100 %.
+- **Cause:** on Windows the firefox.exe Playwright starts is Firefox's launcher process, which starts the browser and
+  exits at once. The browser's parent is then gone, so it is in no process tree: run-with-timeout's
+  `taskkill /T` of the suite and Playwright's own kill on exit reach only the launcher's pid. A normal close (over
+  WebDriver BiDi) still ended it, so only killed or crashed suites leaked.
+- **Fix:** scripts/lib/browser.mjs `firefoxLaunchOptions` passes Firefox's `-wait-for-browser` on Windows, which
+  keeps the launcher running as the browser's parent until the browser exits; the tree kill then ends both.
+- **Regression:** tests/browser-selection.test.js "Firefox on Windows keeps its launcher as the browser's parent"
+  (fails before the fix). On the dev PC, with the fix, the hung suite killed at its limit and a suite that closes
+  normally both leave no Firefox process (native Firefox 161.0).
 
 ### Fixed 2026-11-29: the tonemap seek check ran past its 120 s limit on Firefox, whose GPU waits take 100 ms (KB-FF-POLL1, tonemap; found by KB5076)
 
@@ -27608,8 +27779,13 @@ The low camera check isolates the original band mechanism. The original film sti
   at home once the origin follows it": with the zero following the deck by 8 m grains the box falls back the same bits from
   0, 1 km and 100 km, under 2.5 mm in the minute, where it falls back over 0.3 m from 1 km without; and
   `packages/physics/tests/origin-attachments.test.js` (a character controller, a ray-cast car and a pulley across shifts).
+- **Stage 4 (`recenter`, 2026-11-29):** `PhysicsOptions.recenter` (and `physics.recenter`) moves the zero at the start
+  of each step by whole 8 m grains when the middle of the awake moving bodies, or one body followed, strays past 16 m; off
+  by default. `packages/physics/tests/origin-recenter.test.js`: with it on, the deck repro slips the same bits from 0, 1 km
+  and 100 km with no shift written by hand.
 - **Still:** a scene wider than the distance it keeps from its zero keeps its far parts' slop band (docs/limits.md,
-  floating origin), and the zero follows only when told until `recenter` lands.
+  floating origin). `recenter` stays off by default: turning it on moves the replay goldens of every scene it shifts, which
+  is Scott's call.
 - **For B-02 (the 64-bit build):** compensated summation was refused here because removing the rounding deadband let
   resting bodies' residual speeds move them, and the 210-cube pyramid slept at step 420 where it sleeps by 300. A 64-bit
   world removes the same deadband, so the same late sleep is likely to come back there: run
@@ -48932,7 +49108,7 @@ const image = await loadEnvironmentImage('/studio.hdr'); // .hdr, .exr or UltraH
 const environment = await Environment.attach(engine, image, {rotation: 0.5}); // rebuilds itself after a device loss
 EnvironmentBackground.attach(engine, environment, {exposure: 1, blur: 0});
 const lighting = EnvironmentLighting.attach(engine, environment);               // core meshes: IBL replaces the constant ambient term
-lighting.add(await loadGLTF(engine, '/helmet.glb'));       // glTF PBR models: same, scaled by occlusion maps
+await loadGLTF(engine, '/helmet.glb');                     // glTF PBR models in the scene: same by default, scaled by occlusion maps
 engine.start();
 // On teardown: engine.dispose() disposes every plugin; lighting.dispose() also detaches it from models.
 ```
