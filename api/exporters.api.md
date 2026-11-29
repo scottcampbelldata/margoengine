@@ -192,6 +192,7 @@ export interface GLTFOptions extends SceneOptions {
     generator?: string;
     sparseMorphs?: boolean;
     styleExtensions?: boolean;
+    vertexColors?: 'tint' | 'data';
 }
 
 export interface GeometryData {

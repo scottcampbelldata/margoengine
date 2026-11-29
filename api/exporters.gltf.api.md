@@ -28,6 +28,7 @@ export interface GLTFOptions extends SceneOptions {
     generator?: string;
     sparseMorphs?: boolean;
     styleExtensions?: boolean;
+    vertexColors?: 'tint' | 'data';
 }
 
 export function base64(bytes: Uint8Array): string;
@@ -660,6 +661,7 @@ class Writer {
     length: number;
     pixelArt?: PixelArtSampling;
     sparseMorphs: boolean;
+    colorPrefix: string;
     styleExtensions: boolean;
     constructor(maxBinary?: number, maxFile?: number);
     fits(bytes: number): void;

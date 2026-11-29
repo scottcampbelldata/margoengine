@@ -6,19 +6,19 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
-### Open 2026-11-29: a Character Creator FBX converts with its cyan vertex-colour mask as COLOR_0, so the whole character draws cyan (KB-FBX-CCCOLOR1, fbx)
+### Fixed 2026-11-29: a Character Creator FBX converted with its cyan vertex-colour mask as COLOR_0, so the whole character drew cyan (KB-FBX-CCCOLOR1, fbx)
 
 - **Repro:** convert the CC old man (`civ_old_man.fbx`, Character Creator 5, not kept in this repository) with
   `convertFBX(..., {extensions: [largeFBX(), deformers, pbrMaterials]})` and draw it with gltf/pbr: skin, hair and
-  cloth come out cyan. Every mesh's first `LayerElementColor` holds (0, 1, 1, 1) on every vertex.
-- **Cause:** the converter writes the first FBX colour layer as `COLOR_0`, which glTF 2.0 (section 3.7.2.1) multiplies
-  into the base colour. FBX materials (Lambert, Phong and the PBR property sets) have no vertex-colour input, and the
-  tools that read FBX leave a colour layer out of the material unless the shading uses it; Character Creator writes a
-  mask there. Blender's glTF exporter makes the same choice by default (a colour attribute reaches `COLOR_0` only when
-  the material reads it).
-- **Fix planned:** colour layers arrive as data (`_COLOR_0`, `_COLOR_1`, glTF's application-specific attribute names)
-  unless an option asks for them to tint, with a regression test on a coloured cube and the `layers` proof updated.
-  Until then, drop `COLOR_0` from the converted file before drawing.
+  cloth came out cyan. Every mesh's first `LayerElementColor` holds (0, 1, 1, 1) on every vertex.
+- **Cause:** the converter wrote the first FBX colour layer as `COLOR_0`, which glTF 2.0 multiplies into the base
+  colour. FBX materials (Lambert, Phong and the PBR property sets) have no vertex-colour input, and the tools that read
+  FBX (Blender, Unity, Unreal) leave a colour layer out of the material unless the shading uses it; Character Creator
+  writes a mask there.
+- **Fix:** colour layers arrive as data, `_COLOR_0` and `_COLOR_1` (glTF application-specific attributes), unless
+  `vertexColors: 'tint'` asks for `COLOR_0` and `COLOR_1`; the glTF writer gained `vertexColors: 'tint' | 'data'`.
+  Regression: `packages/fbx/test/layers-option.test.js` "colour layers are data unless vertexColors asks them to tint
+  the base colour", `packages/exporters/tests/gltf-entry.test.js` "vertexColors 'data' ...".
 
 ### Open 2026-11-29: the black alder's octahedral far ring misses the near tree's own 45 degree change by a hair (KB-LOD-OCTFOLIAGE1, lod, procedural)
 

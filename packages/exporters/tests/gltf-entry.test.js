@@ -30,3 +30,13 @@ test('the entry writes a GLB read here from its own header and JSON chunk', () =
 test('the entry also holds exportGLTF', () => {
   assert.equal(typeof exportGLTF, 'function');
 });
+
+test("vertexColors 'data' writes colours as _COLOR_0, application-specific, and refuses an unknown value", () => {
+  const coloured = scene();
+  coloured.nodes[0].geometry.colors = new Float32Array([0, 1, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1]);
+  const names = (options) => Object.keys(exportGLTF(coloured, options).json.meshes[0].primitives[0].attributes);
+  assert.ok(names({}).includes('COLOR_0'));
+  assert.ok(names({ vertexColors: 'data' }).includes('_COLOR_0'));
+  assert.ok(!names({ vertexColors: 'data' }).includes('COLOR_0'));
+  assert.throws(() => exportGLTF(coloured, { vertexColors: 'mask' }), TypeError);
+});

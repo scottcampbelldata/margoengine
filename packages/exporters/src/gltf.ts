@@ -60,6 +60,13 @@ export interface GLTFOptions extends SceneOptions {
    * `KHR_materials_unlit`. Default false.
    */
   styleExtensions?: boolean;
+  /**
+   * How `colors` and `colors1` are written: 'tint' as `COLOR_0` and `COLOR_1`, which a glTF reader multiplies into
+   * the base colour (glTF 2.0 section 3.9.2), or 'data' as `_COLOR_0` and `_COLOR_1`, application-specific attributes
+   * (section 3.7.2.1) that keep the values for your own reader and leave the shading alone, for a source whose colour
+   * layer is a mask rather than a tint. Default 'tint'.
+   */
+  vertexColors?: 'tint' | 'data';
 }
 
 /**
@@ -152,6 +159,8 @@ class Writer {
   pixelArt?: PixelArtSampling;
   /** GLTFOptions.sparseMorphs. */
   sparseMorphs = true;
+  /** GLTFOptions.vertexColors: the colour attributes' prefix. */
+  colorPrefix = 'COLOR_';
   /** GLTFOptions.styleExtensions. */
   styleExtensions = false;
   /** BIN bytes the collected scene is known to need (vertex attributes, images) before they are written. */
@@ -352,9 +361,13 @@ class Writer {
       if (owner.uvs2) attributes.TEXCOORD_2 = this.floatAccessor(owner.uvs2, 2, 'VEC2');
       if (owner.uvs3) attributes.TEXCOORD_3 = this.floatAccessor(owner.uvs3, 2, 'VEC2');
       if (owner.colors)
-        attributes.COLOR_0 = this.floatAccessor(owner.colors, owner.colorSize, owner.colorSize === 3 ? 'VEC3' : 'VEC4');
+        attributes[this.colorPrefix + 0] = this.floatAccessor(
+          owner.colors,
+          owner.colorSize,
+          owner.colorSize === 3 ? 'VEC3' : 'VEC4',
+        );
       if (owner.colors1)
-        attributes.COLOR_1 = this.floatAccessor(
+        attributes[this.colorPrefix + 1] = this.floatAccessor(
           owner.colors1,
           owner.colors1Size!,
           owner.colors1Size === 3 ? 'VEC3' : 'VEC4',
@@ -869,6 +882,9 @@ function document(
   if (options.styleExtensions !== undefined && typeof options.styleExtensions !== 'boolean')
     throw new TypeError('styleExtensions must be boolean');
   writer.styleExtensions = options.styleExtensions ?? false;
+  if (options.vertexColors !== undefined && options.vertexColors !== 'tint' && options.vertexColors !== 'data')
+    throw new TypeError("vertexColors must be 'tint' or 'data'");
+  writer.colorPrefix = options.vertexColors === 'data' ? '_COLOR_' : 'COLOR_';
   writer.pixelArt = pixelArtOf(options.pixelArt);
   const roots = collect(source, options, (bytes) => writer.plan(bytes), 'refuse', [...writes, 'sparseMorphs']);
   prepare?.(roots);

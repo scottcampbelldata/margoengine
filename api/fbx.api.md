@@ -18,9 +18,10 @@ export interface FBXOptions {
     allowedURLs?: readonly string[];
     extensions?: readonly FBXExtension[];
     layers?: boolean;
+    vertexColors?: 'data' | 'tint';
 }
 
-export function convertFBX(input: ArrayBuffer | ArrayBufferView, { resourcePath, signal, fetch: get, allowedURLs, extensions, layers }?: FBXOptions): Promise<ArrayBuffer>;
+export function convertFBX(input: ArrayBuffer | ArrayBufferView, { resourcePath, signal, fetch: get, allowedURLs, extensions, layers, vertexColors }?: FBXOptions): Promise<ArrayBuffer>;
 
 export function loadFBX(engine: EngineKernel, url: string | URL, options?: FBXOptions): Promise<PBRModel>;
 

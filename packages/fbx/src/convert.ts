@@ -17,6 +17,7 @@ export async function convert(
     allowedURLs?: readonly string[];
     extensions?: readonly FBXExtension[];
     layers?: boolean;
+    vertexColors?: 'data' | 'tint';
   } = {},
 ): Promise<ArrayBuffer> {
   const document = await parseDocument(
@@ -37,7 +38,13 @@ export async function convert(
   await attachMaterials(ctx, resourcePath, options);
   signal?.throwIfAborted();
   const animations = buildAnimations(ctx, morphs),
-    bytes = exportGLB({ nodes: ctx.roots, animations }, { generator: 'Margo Engine fbx' });
+    bytes = exportGLB(
+      { nodes: ctx.roots, animations },
+      {
+        generator: 'Margo Engine fbx',
+        vertexColors: options.vertexColors === 'tint' ? 'tint' : 'data',
+      },
+    );
   signal?.throwIfAborted();
   if (bytes.byteLength > ctx.budget.limits.outputBytes)
     throw new RangeError(

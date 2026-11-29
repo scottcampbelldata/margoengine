@@ -43,5 +43,6 @@ interface FBXOptions {
     allowedURLs?: readonly string[];
     extensions?: readonly FBXExtension[];
     layers?: boolean;
+    vertexColors?: 'data' | 'tint';
 }
 ```

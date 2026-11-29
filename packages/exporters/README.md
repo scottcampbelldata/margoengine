@@ -230,6 +230,7 @@ Engine export entrypoints also bake back-only optional PBR triangles by reversin
 | `flatten` | glTF | `false`. World transforms on root nodes instead of the hierarchy |
 | `generator` | glTF | `'Margo Engine exporters'`, written to `asset.generator` |
 | `sparseMorphs` | glTF | `true`. Morph target deltas sparse when smaller; see [sparse morph targets](#sparse-morph-targets). `false` writes them dense |
+| `vertexColors` | glTF | `'tint'`. `colors` and `colors1` as `COLOR_0`, `COLOR_1`, multiplied into the base colour; `'data'` writes `_COLOR_0`, `_COLOR_1`, application-specific attributes the shading leaves alone, for a mask |
 | `maxBinaryBytes`, `maxBytes` | `exportGLB` | 4,294,967,295 (the GLB format limit). Output limits; see [GLB size limits](#glb-size-limits) |
 | `embed` | `exportGLTF` | `true`, base64 data URI. `false` returns `bin` for a separate file |
 | `binUri` | `exportGLTF` | `'scene.bin'`, a relative file name |

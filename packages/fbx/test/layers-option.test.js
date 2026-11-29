@@ -29,10 +29,11 @@ test('real Blender grid: three UV maps and two colour layers keep every value', 
       ['detail', accessor(attributes.TEXCOORD_2)],
     ],
     colors = [
-      ['Tint', accessor(attributes.COLOR_0)],
-      ['Wetness', accessor(attributes.COLOR_1)],
+      ['Tint', accessor(attributes._COLOR_0)],
+      ['Wetness', accessor(attributes._COLOR_1)],
     ];
   assert.equal(attributes.TEXCOORD_3, undefined);
+  assert.equal(attributes.COLOR_0, undefined);
   const count = positions.length / 3;
   assert.equal(count, 9);
   for (let i = 0; i < count; i++) {
@@ -54,9 +55,26 @@ test('real Blender grid: three UV maps and two colour layers keep every value', 
 test('without the option only the first UV set and colour layer are kept, as before', async () => {
   const { doc } = readGLB(await convertFBX(file('blender-layers.fbx'))),
     { attributes } = doc.meshes[0].primitives[0];
-  assert.ok(attributes.TEXCOORD_0 !== undefined && attributes.COLOR_0 !== undefined);
+  assert.ok(attributes.TEXCOORD_0 !== undefined && attributes._COLOR_0 !== undefined);
   assert.equal(attributes.TEXCOORD_1, undefined);
-  assert.equal(attributes.COLOR_1, undefined);
+  assert.equal(attributes._COLOR_1, undefined);
+});
+
+// KB-FBX-CCCOLOR1: Character Creator writes a (0, 1, 1, 1) mask in every mesh's colour layer, and as COLOR_0 glTF
+// multiplied it into the base colour, so the whole character drew cyan. FBX materials have no vertex-colour input.
+test('colour layers are data unless vertexColors asks them to tint the base colour', async () => {
+  const data = readGLB(await convertFBX(file('blender-layers.fbx'), { layers: true })).doc.meshes[0].primitives[0],
+    tint = readGLB(await convertFBX(file('blender-layers.fbx'), { layers: true, vertexColors: 'tint' })).doc.meshes[0]
+      .primitives[0];
+  assert.deepEqual(
+    Object.keys(data.attributes).filter((name) => name.includes('COLOR')),
+    ['_COLOR_0', '_COLOR_1'],
+  );
+  assert.deepEqual(
+    Object.keys(tint.attributes).filter((name) => name.includes('COLOR')),
+    ['COLOR_0', 'COLOR_1'],
+  );
+  await assert.rejects(convertFBX(file('blender-layers.fbx'), { vertexColors: 'paint' }), TypeError);
 });
 
 test('a corner that differs only in its second UV set keeps its own vertex', async () => {
@@ -187,11 +205,16 @@ test('a texture that names a UV set samples that set, and the model takes it', a
   }
 });
 
-test('the worker takes the option', () =>
+test('the worker takes the layers and vertexColors options', () =>
   headlessModels(async () => {
     const worker = new URL('../dist/workers/fbx.js', import.meta.url),
       input = new Uint8Array(file('blender-layers.fbx')).buffer,
-      prepared = await runParseWorker(worker, { input, resourcePath: 'https://example.test/', layers: true }),
+      prepared = await runParseWorker(worker, {
+        input,
+        resourcePath: 'https://example.test/',
+        layers: true,
+        vertexColors: 'tint',
+      }),
       model = modelFromPrepared(await headless(), prepared);
     assert.notEqual(prepared.doc.meshes[0].primitives[0].attributes.TEXCOORD_2, undefined);
     assert.notEqual(prepared.doc.meshes[0].primitives[0].attributes.COLOR_1, undefined);

@@ -19,12 +19,20 @@ export interface FBXOptions {
   extensions?: readonly FBXExtension[];
   /** Keep up to four UV sets and two colour layers instead of the first of each. Default false. */
   layers?: boolean;
+  /**
+   * How colour layers arrive. 'data' (default) writes them as `_COLOR_0` and `_COLOR_1`, glTF application-specific
+   * attributes that keep every value and leave the shading alone: FBX materials have no vertex-colour input, so a
+   * colour layer is data the shading may or may not use, and Character Creator writes a mask there that would tint a
+   * whole character cyan. 'tint' writes `COLOR_0` and `COLOR_1`, which glTF multiplies into the base colour, for a file
+   * painted in vertex colours.
+   */
+  vertexColors?: 'data' | 'tint';
 }
 
 /** Converts native binary or ASCII FBX through Margo's first-party glTF writer. */
 export async function convertFBX(
   input: ArrayBuffer | ArrayBufferView,
-  { resourcePath = '', signal, fetch: get, allowedURLs, extensions, layers }: FBXOptions = {},
+  { resourcePath = '', signal, fetch: get, allowedURLs, extensions, layers, vertexColors }: FBXOptions = {},
 ): Promise<ArrayBuffer> {
   signal?.throwIfAborted();
   const limits = importLimits(extensions);
@@ -38,7 +46,9 @@ export async function convertFBX(
     );
   if (resourcePath && !['http:', 'https:'].includes(new URL(resourcePath, globalThis.location?.href).protocol))
     throw new TypeError('FBX resources need HTTP(S)');
-  return convert(input, resourcePath, signal, { fetch: get, allowedURLs, extensions, layers });
+  if (vertexColors !== undefined && vertexColors !== 'data' && vertexColors !== 'tint')
+    throw new TypeError("FBX vertexColors must be 'data' or 'tint'");
+  return convert(input, resourcePath, signal, { fetch: get, allowedURLs, extensions, layers, vertexColors });
 }
 
 /**

@@ -32,7 +32,7 @@ animation.play(0); // the first clip; a name from animation.clips, such as 'Walk
 
 ## UV sets and colour layers
 
-`layers: true` keeps up to four UV sets and two colour layers instead of the first of each, for lightmaps and detail textures. They arrive as `TEXCOORD_0` to `TEXCOORD_3` and `COLOR_0`, `COLOR_1`, in the file's layer order.
+`layers: true` keeps up to four UV sets and two colour layers instead of the first of each, for lightmaps and detail textures. They arrive as `TEXCOORD_0` to `TEXCOORD_3` and `COLOR_0`, `COLOR_1`, in the file's layer order; colour layers arrive as `_COLOR_0`, `_COLOR_1` unless `vertexColors: 'tint'` (below).
 
 ```ts
 import {loadFBX} from 'margoengine/fbx';
@@ -45,6 +45,16 @@ console.log(model.primitives.length);
 A texture whose `UVSet` names a later set samples that set (`texCoord`); the first set, `default` or a name the mesh does not have stays on the first set. The option also works in `convertFBX`, `parseFBX` and the worker entry. Default `false`, which leaves the first set and layer alone and splits vertices on those only.
 
 A vertex that differs in any kept layer is split, so a file with a separate lightmap layout can gain vertices. Sets past the fourth and layers past the second are dropped. gltf/pbr draws `COLOR_0` only, so `COLOR_1` is there for your own reader; it packs `TEXCOORD_2` and `3` only when a material reads them.
+
+`vertexColors` says what a colour layer is. FBX materials (Lambert, Phong and the PBR property sets) have no vertex-colour input, so a colour layer is data that a shader may or may not read: Character Creator writes a (0, 1, 1, 1) mask on every mesh, which as `COLOR_0` would tint the whole character cyan. The default, `'data'`, writes the layers as `_COLOR_0` and `_COLOR_1`, glTF application-specific attributes that keep every value and leave the shading alone, as Blender, Unity and Unreal leave an imported colour layer out of the material. `'tint'` writes `COLOR_0` and `COLOR_1`, which glTF multiplies into the base colour, for a model painted in vertex colours:
+
+```ts
+import {loadFBX} from 'margoengine/fbx';
+import {Engine} from 'margoengine/core';
+const engine = await Engine.create(document.querySelector('canvas')!);
+const painted = await loadFBX(engine, '/assets/low-poly-tree.fbx', {vertexColors: 'tint'});
+console.log(painted.primitives.length);
+```
 
 Proof: a grid from Blender's own exporter with three UV maps and two colour attributes (`test/fixtures/blender-layers.py`) keeps every value Blender reports.
 

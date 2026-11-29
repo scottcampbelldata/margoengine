@@ -23007,3 +23007,22 @@ Margo's own: the drawn outline as the texel centres inside a ring's uv triangles
 texel weighted by the box-filtered share of its footprint inside it; the linear rise over `coverageFarLevels`; one
 scale per ring and level, applied to a copy so the next level filters the unscaled one; the premultiplied colour scaled
 with the alpha; and the plain, cut and unreached classes of `plainTexels` (KB-SCATTER-MIPSTRADDLE1).
+
+## FBX colour layers as data (`@margoengine/fbx` `vertexColors`, exporters glTF `vertexColors`, 2026-11-29)
+
+A Character Creator 5 FBX holds (0, 1, 1, 1) in every mesh's colour layer, a mask, and written as `COLOR_0` it tinted
+the whole character cyan. The question is what an FBX colour layer means to the material.
+
+- Khronos Group, "glTF 2.0 Specification", 2021, section 3.7.2.1 (`COLOR_n` multiplies the base colour;
+  application-specific attribute names start with an underscore) and section 3.9.2,
+  <https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#meshes-overview>.
+- Autodesk, "FBX SDK Programmer's Guide", FbxLayerElementVertexColor and FbxSurfaceLambert / FbxSurfacePhong
+  property lists, FBX SDK 2020, <https://help.autodesk.com/view/FBX/2020/ENU/>: the surface materials list no
+  vertex-colour input, so a colour layer is per-vertex data beside the material.
+- Blender Foundation, "Blender 4.2 Manual: glTF 2.0, Export, Mesh, Vertex Color" (default: a colour attribute is
+  written as `COLOR_0` only when the material reads it), <https://docs.blender.org/manual/en/4.2/addons/import_export/scene_gltf2.html>;
+  Unity, "Model Import Settings" and Epic Games, "Unreal Engine 5 FBX Static Mesh Pipeline: vertex colour import"
+  (colours imported into the mesh, read by a material only through a vertex-colour node).
+- Margo's own code: the FBX converter passes `vertexColors: 'data'` by default, so the glTF writer names the layers
+  `_COLOR_0`, `_COLOR_1`; `'tint'` keeps `COLOR_0`, `COLOR_1` for a model painted in vertex colours.
+

@@ -33,9 +33,12 @@ type FBXJob = {
   allowedURLs?: readonly string[];
   extensions?: readonly string[];
   layers?: boolean;
+  vertexColors?: 'data' | 'tint';
   limits?: Readonly<FBXImportLimits>;
 };
-serve(async ({ url, input, resourcePath, allowedURLs, extensions, layers, limits = defaultLimits }: FBXJob) => {
+serve(async (job: FBXJob) => {
+  const { url, allowedURLs, extensions, layers, vertexColors, limits = defaultLimits } = job;
+  let { input, resourcePath } = job;
   if (url) {
     const response = await fetch(url);
     input = (await readResponse(response, { maxBytes: limits.inputBytes, label: 'FBX' })).buffer;
@@ -48,6 +51,7 @@ serve(async ({ url, input, resourcePath, allowedURLs, extensions, layers, limits
       allowedURLs,
       extensions: [...known.filter((extension) => extensions?.includes(extension.name)), { name: 'large', limits }],
       layers,
+      vertexColors,
     }),
     undefined,
     limits === defaultLimits ? undefined : limits.outputBytes,
