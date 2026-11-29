@@ -263,6 +263,18 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
   (`@margoengine/physics/debug-view`) landed. Still open: PA-67 (humans, horses and armies packages do not use the world),
   PA-77 (foot locking in the animator), PA-78 in part (the controls walker has `airControl` now but no mass), and the ragdoll's `fitRagdollShapes` is a call of its
   own rather than automatic.
+- **2026-11-29 (Claude, laptop), scored on the eight points:** open points, each a gap to build.
+  1 PARTIAL: the fast tier (`DynamicCharacter`) and the high tier (powered ragdoll with capture-point balance) are two
+  APIs joined by the bridge, not one option with a documented default; no physics-driven walking (it steps only to
+  recover) and no grasping (finger wrap, grip force, friction closure). 2 OPEN: every balance test is internal; none
+  checks held-out human push-recovery measurements (tether-release lean and step length and time, extrapolated centre
+  of mass foot placement, quiet-standing centre of pressure). 3 PARTIAL: grasping, shapes from the skin as their own
+  call, PA-78's walker without mass. 4 OPEN: PA-67 (humans, horses, armies), LIFE-05 crush forces and BREAK-04/05 hits
+  not coupled. 5 PARTIAL: input errors are coded since 09952225c4; no extremes sweep (mass ratio, scale, long runs) for
+  the balance. 6 OPEN: the balance is per figure in TypeScript, no crowd work counts or threads. 7 PARTIAL: hits and
+  motor targets steer it; placed events and seeds are not one documented API. 8 PARTIAL: the humanoid profile's joint
+  ranges are one symmetric cone per joint, uncited, where measured ranges (Soucie et al. 2011) are asymmetric (hip
+  flexion past 100 degrees against extension under 30). Extras: all four present.
 
 ### P5. DYN-04 Wheeled vehicles
 
