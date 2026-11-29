@@ -57,6 +57,7 @@ export interface BallisticsOptions {
     readonly bodies?: boolean;
     readonly impacts?: number;
     readonly fragments?: FieldDescriptor;
+    readonly originCellSize?: number;
 }
 
 export interface BallisticsParams {

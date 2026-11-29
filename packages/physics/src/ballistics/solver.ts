@@ -148,6 +148,11 @@ export interface BallisticsOptions {
    * none: a piece is struck only if it is itself a target (or by `otherwise`).
    */
   readonly fragments?: FieldDescriptor;
+  /**
+   * The side of the world's origin cells, m: `PhysicsWorld.cellSize` (default 4,096). The solver steps in its own cell's
+   * frame and reads a wind grid published in another cell through the whole-cell difference.
+   */
+  readonly originCellSize?: number;
 }
 
 /** What `world.add(solver, params)` takes: nothing without `impacts`; with it, the Physics and the targets. */
@@ -208,6 +213,9 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
   private impulses: Region | null = null;
   private counter: Region | null = null;
   private samples: Float64Array | null = null;
+  // The wind grid's frame less the solver's, m: the cell difference times the cell size.
+  private readonly windShift = [0, 0, 0];
+  private readonly originCellSize: number;
   private stepsTaken = 0;
 
   /**
@@ -230,12 +238,25 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
       fragments,
       surface,
       strikes = 0,
+      originCellSize = 4096,
     } = options ?? { shots: [] };
     if (typeof id !== 'string' || !id) throw ballisticsError('A BallisticsSolver needs an id: pass a name.');
     if (!Array.isArray(shots) || shots.length < 1 || shots.length > 256)
       throw ballisticsError('A BallisticsSolver flies the kinds of shot it is given: pass shots, 1 to 256 of them.');
     if (!Number.isSafeInteger(capacity) || capacity < 1 || capacity > 65536)
       throw ballisticsError(`Shot capacity is ${capacity}; pass a whole number from 1 to 65,536.`);
+    if (
+      !(
+        Number.isInteger(originCellSize) &&
+        originCellSize >= 1 &&
+        originCellSize <= 1048576 &&
+        (originCellSize & (originCellSize - 1)) === 0
+      )
+    )
+      throw ballisticsError(
+        `The originCellSize is ${originCellSize}; pass the world's cellSize, a power of two of metres from 1 to 2^20.`,
+      );
+    this.originCellSize = originCellSize;
     if (ground !== undefined && !Number.isFinite(ground))
       throw ballisticsError(`The ground is at ${ground}; pass a height in metres, or leave it out.`);
     if (!Number.isSafeInteger(impacts) || impacts < 0 || impacts > 65536)
@@ -387,7 +408,7 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
       f = [0, 0, 0];
     for (let a = 0; a < 3; a++) {
       const n = g.cells[a]!,
-        u = Math.min(Math.max((p[a]! - g.origin[a]!) / g.spacing[a]!, 0), n - 1),
+        u = Math.min(Math.max((p[a]! + this.windShift[a]! - g.origin[a]!) / g.spacing[a]!, 0), n - 1),
         i = Math.min(Math.floor(u), Math.max(0, n - 2));
       i0[a] = i;
       f[a] = n > 1 ? u - i : 0;
@@ -893,7 +914,20 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
   step(context: StepContext, dt: number): void {
     const host = this.live();
     const view = (port: Port | undefined): Region | undefined => port?.region;
-    const windRegion = this.wind ? view(context.inputs.get(this.wind.field.name)) : undefined;
+    const windPort = this.wind ? context.inputs.get(this.wind.field.name) : undefined,
+      windRegion = view(windPort),
+      cell = context.cell;
+    // Floating origin: the shots are offsets in this solver's cell; a wind grid in another cell is read through the
+    // whole-cell difference, and the bodies it strikes must be stepped in the same cell.
+    for (let a = 0; a < 3; a++) this.windShift[a] = windPort ? (cell[a]! - windPort.cell[a]!) * this.originCellSize : 0;
+    for (const name of [BODIES_FIELD.name, this.fragments?.name]) {
+      const c = name === undefined ? undefined : context.inputs.get(name)?.cell;
+      if (c && (c[0] !== cell[0] || c[1] !== cell[1] || c[2] !== cell[2]))
+        throw ballisticsError(
+          `The ${name} field comes from origin cell [${c.join(', ')}] and the BallisticsSolver steps in [${cell.join(', ')}]; set the RigidSolver, the BreakableSolver and the BallisticsSolver to one cell (world.setCell).`,
+          'state',
+        );
+    }
     if (this.wind) {
       const n = this.wind.cells[0] * this.wind.cells[1] * this.wind.cells[2];
       if (!windRegion || windRegion.type !== 'f64' || windRegion.byteLength / 8 < n * 5)
@@ -1083,11 +1117,11 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
   }
 
   exportPorts(tick: number): readonly Port[] {
-    this.live();
-    const ports: Port[] = [{ field: this.shotsField.name, region: this.rows!, tick, cell: [0, 0, 0] }];
-    if (this.impulses) ports.push({ field: BODY_IMPULSES_FIELD.name, region: this.impulses, tick, cell: [0, 0, 0] });
-    if (this.ring) ports.push({ field: this.impactsField.name, region: this.ring, tick, cell: [0, 0, 0] });
-    if (this.record) ports.push({ field: this.strikesField.name, region: this.record, tick, cell: [0, 0, 0] });
+    const cell = this.live().cell;
+    const ports: Port[] = [{ field: this.shotsField.name, region: this.rows!, tick, cell }];
+    if (this.impulses) ports.push({ field: BODY_IMPULSES_FIELD.name, region: this.impulses, tick, cell });
+    if (this.ring) ports.push({ field: this.impactsField.name, region: this.ring, tick, cell });
+    if (this.record) ports.push({ field: this.strikesField.name, region: this.record, tick, cell });
     return ports;
   }
 

@@ -10964,6 +10964,12 @@ the `BoundaryLayerSolver` of `@margoengine/physics/boundary-layer` was added wit
 where it is, interpolated between the samples. Without it the `air`'s own `wind` is used. `air` is the flight
 law's `Air` (altitude, sea-level temperature, gravity, the Earth's turning).
 
+In a large world the solver steps in its own origin cell (`world.setCell(id, cell)`), its shots' positions offsets
+in that cell, and follows `world.shiftOrigin` without a bit of change. A wind grid stepped in another cell is read
+where it stands, through the whole-cell difference (pass `originCellSize`, the world's `cellSize`, when it is not
+the default 4,096 m); the `RigidSolver` and `BreakableSolver` whose bodies it strikes must step in its cell (another
+is refused, naming the fix).
+
 ```ts
 import { BallisticsSolver, ROUND_SHOT } from '@margoengine/physics/ballistics';
 import { PhysicsWorld } from '@margoengine/physics/world';

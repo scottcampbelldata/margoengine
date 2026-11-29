@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22467679,
+  "total": 22467938,
   "history": [
     {
       "date": "2026-10-24",
@@ -16806,6 +16806,12 @@
       "commit": "pending",
       "reason": "physics/ballistics/kernel (new entry, BREAK-04 point 6) 3,818 B gzip: loadBallisticsKernel, the flight step of many shots in Rust and Wasm, two to a SIMD pair, on 1, 2 or 4 participants; its two .wasm files load only with it. A new optional entry; core and stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "pending",
+      "reason": "physics/ballistics 18,724 -> 18,983 B gzip: BallisticsSolver steps in its own origin cell, reads a wind grid in another cell through the cell difference and refuses bodies in another (BREAK-04 point 6). Core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17676,7 +17682,7 @@
     "@margoengine/physics/aeolian": 8969,
     "@margoengine/physics/ageing": 8325,
     "@margoengine/physics/airborne": 12143,
-    "@margoengine/physics/ballistics": 18724,
+    "@margoengine/physics/ballistics": 18983,
     "@margoengine/physics/ballistics/kernel": 3818,
     "@margoengine/physics/boundary-layer": 5681,
     "@margoengine/physics/breach": 6888,

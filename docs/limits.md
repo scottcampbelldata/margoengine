@@ -13398,8 +13398,10 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   second (through the speed of sound) differs by under 1% of the speed it lost. The air gives a tracked body no
   torque, lift or Magnus force, and its spin is the kernel's alone. From ATMO-01's field only the wind's
   velocity is read (trilinear between samples, the nearest face's outside the grid, at the coupling tick); the
-  air's density and temperature stay the standard atmosphere's. The solver keeps its shots in the world's
-  first origin cell: a world that shifts its floating origin is not followed yet. `fire`, `fireGun`,
+  air's density and temperature stay the standard atmosphere's. The solver steps in its own origin cell and follows a
+  floating-origin shift to the bit; a wind grid in another cell is read through the cell difference (to 1e-9 of the
+  same grid in the solver's cell, the offsets rounding differently); bodies and fragments stepped in another cell
+  are refused (`originCellSize` must be the world's `cellSize`, default 4,096 m). `fire`, `fireGun`,
   `track` and `remove` are called between world steps.
 - **Strikes in a world (`impacts`, 2026-11-29).** Enforced: `impacts` 1 to 65,536 ring rows and only with
   `bodies: true`; a `Physics` at `world.add`; each target a body row and a medium (strength 0 to 1e10 Pa, inertia
@@ -13451,7 +13453,7 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   same on 4 participants, 250 shots each). Not done: a wind function (refused: the kernel reads a steady wind), and
   `BallisticsSolver` still steps its shots in TypeScript. Its download is 3,818 B gzip and two 8,855 B .wasm files.
 - **Not built yet:** craters (above), splinters, the debug view and the example page.
-- **Size:** the entry is 18,724 B gzip (17,176 B before the station weather, banded coefficients and range cards; 14,240 B before the standard drag tables, seven tables an app that imports one of drops the rest of; 13,648 B before the dispersion; 12,526 B before the firing solution; 11,441 B before the spin drift; 11,008 B before the roll and the bounded steps; 9,259 B before the ground, the record and the turn; 7,243 B before strikes; 4,483 B before the solver). Core and Stage gain zero bytes.
+- **Size:** the entry is 18,983 B gzip (18,724 B before the floating origin; 17,176 B before the station weather, banded coefficients and range cards; 14,240 B before the standard drag tables, seven tables an app that imports one of drops the rest of; 13,648 B before the dispersion; 12,526 B before the firing solution; 11,441 B before the spin drift; 11,008 B before the roll and the bounded steps; 9,259 B before the ground, the record and the turn; 7,243 B before strikes; 4,483 B before the solver). Core and Stage gain zero bytes.
 
 Light through leaves (2026-11-29). `ScatterOptions.leafTransmission` adds a Lambertian transmission lobe,
 albedo x T x 0.96 x (1 - metalness) x max(-f.l, 0) / pi, to core's direct light where the sun is behind the face seen,
