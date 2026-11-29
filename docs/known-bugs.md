@@ -35,6 +35,55 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   cells' collider corners at 1/1000 of the cell's span (`colliderPoints` in `src/breakable/breakable.ts`;
   `tests/breakable-energy.test.js`, "a cell with a face a few millionths of its size across"); any other caller that
   passes such points still gets the refusal.
+- **Fix:** the speed the gains were placed at is a word of the autopilot's state in world memory. A restored world places its gains at the same speed. Regression: `packages/physics/tests/coupling/ship.test.js`, "ShipSolver on a track while gathering way: a seek equals a continuous run".
+
+### Open 2026-11-29: KVLCC2's forward bank force is predicted worse than Vantorre et al.'s regression, and its sign at h/T 1.1 (KB-SHIP-BANKBOW1, physics ship)
+
+- **Repro:** in `packages/physics/tests/ship.test.js` ("banks and shallows against measurement"), KVLCC2 at FHR by a quay
+  (Van Hoydonck et al. 2019, Table 4, cases 1b to 5b, screw stopped). `bankLoads` predicts the force at the forward
+  perpendicular with R^2 0.25 over the five cases, where Vantorre et al. 2003's regression gives 0.70. At h/T 1.1 the
+  total force is a slight repulsion (Y' -0.009) where a slight attraction was measured (+0.0105).
+- **Cause:** the hull's part is Lataire's form with one constant set for every hull, fitted to Vantorre et al.'s
+  carriers D and C2; it carries the hull's shape only through C_B.
+  - Refitting all its constants on all four measured hulls gives KVLCC2 0.60, and leaving each hull out predicts it worse.
+  - Adding Delefortrie et al.'s 2024 bow term (eq. 60) does not fix it. That term is the repulsion from the Froude number
+    on the bow's running under-keel clearance, with the measured bow sinkage, a shared critical value and a shared slope.
+    It fits the carriers to 0.92 to 0.96, but held out KVLCC2 reaches only 0.48 and A01 goes to -5.1.
+  - The h/T 1.1 sign stays wrong in every variant.
+  - Delefortrie et al. fit each ship's own coefficients, critical value included (0.57 to 0.95), so the published forms
+    give no hull-form law for them.
+### Open 2026-11-28: a hung pendulum gains height at fine substeps, the lock projection's closed threshold (KB-PHYS-LOCKCLOSED1, physics kernel)
+
+Repro: one 26 mm steel ball on a 247 mm arm, hung from a fixed body by a revolute joint about z, lifted 34 degrees and let
+go, `new Physics(null, { fidelity: 'high' })` (32 substeps): its turning height reads 1.0008, 1.003, 1.006, 1.009 and 1.012
+of the release height over its first swings, where the same ball at `'standard'` (8 substeps) keeps 0.999, and where it kept
+0.999 at both tiers before 59be68b76 (KB2161). `packages/physics/tests/rigid-validation.test.js`, "high: a hung touching
+Newton's cradle swings one in, one out for 60 s and keeps its energy" (the swing keeps 1.28 of its height) and "high: a hung
+cradle at e = 0.995 hands on (1 + e) / 2 of the speed" (0.9821 against 0.9802) fail on it; the standard tier passes.
+
+Cause: `project_to` (`packages/physics/kernel/src/joints.rs`) steps a path only while its widest lock stands open by more
+than `LOCK_CLOSED`, 1e-6 m. A swing at 0.9 m/s opens its pivot's lock by the sagitta of a substep's chord, (v h)^2 / 2 l:
+7e-6 m at 8 substeps and 4.5e-7 m at 32, under the threshold. So at fine substeps the counted stage of `project_locks`,
+whose shift `lock_speeds` turns into the locks' speed (the centripetal part of the midpoint rule), does not run, while
+`shed_locks` and `take_back_locked` have already taken the midpoint move from the body; the gap adds up until it passes the
+threshold and is then closed as a move alone, which gives no speed. With `LOCK_CLOSED` at 1e-8 the lone ball keeps 0.999 at
+both tiers, the e = 0.995 hand-on passes and the 60 s cradle keeps 1.0005 (its bound is 1.0001), so the threshold is the
+cause and a small rest remains. The fix belongs in the projection: the counted stage has to step whenever a body of the
+path took a midpoint move, whatever the gap's size, with the threshold kept for the stage that closes old gaps, and
+`a_grid_s_loops_take_no_projection_iterate_and_a_chain_takes_a_few` (KB-PHYS-LOCKGRIDSLOW1) kept passing. Not done here:
+the lane that wrote the projection is still changing it (KB-PHYS-LOCKTURN1), and the measurements are handed to it.
+
+### Fixed 2026-11-28: a hung cradle's strike was shared, the midpoint move took half of it back (KB-PHYS-HUNGCRADLE2, physics kernel)
+
+Since 59be68b76 (KB2161) the pose of a body a lock holds moves by the midpoint rule: `shed_locks` reads the substep's change
+of speed from the speeds it began with (MID_START) as an acceleration and moves the pose back h^2 a / 2. A strike resolved
+pair by pair (`collide_pairwise`) changes the speed at an instant and is placed in time by its own shift (`shift_poses`), so
+it is no load over the substep; counted as one, a hung ball that struck stopped half a substep's travel late and the ball it
+sent off left as much early, the line no longer touched and the next strike was shared: the middle balls of a hung cradle
+swung 0.86 degrees (bound 0.34). The start speeds now take a strike's change, as they take a rigid coupling's.
+Regression: `packages/physics/tests/rigid-validation.test.js`, "standard: a hung touching Newton's cradle swings one in, one
+out for 60 s and keeps its energy (KB-PHYS-HUNGCRADLE1)" (red on main since 59be68b76, green again; the high tier's cradle
+tests stay red on KB-PHYS-LOCKCLOSED1 above).
 
 ### Open 2026-11-28: Fauld's crater comes out about twice as deep as the survey's (KB-CRATER-FAULDDEPTH1, physics crater)
 

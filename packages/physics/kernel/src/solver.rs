@@ -34,6 +34,7 @@
 // is still open notes the speed it will meet the surface with, gravity's gain over the gap added.
 use crate::batch::Job;
 use crate::contact::tangent_of;
+#[cfg(not(all(target_arch = "wasm32", not(target_feature = "simd128"))))]
 use crate::lanes::F4;
 use crate::integrate::apply_inverse_inertia;
 use crate::joints::HELD_BODIES;
@@ -862,6 +863,20 @@ impl World {
                     // pushed the line, which then swung as one. The poses move after the solve, not now: moved now, the
                     // ball the line sends off would overlap its neighbour by up to its whole substep's travel through the
                     // contact solve, whose push then moved it further.
+                    // A strike is an impulse at an instant, placed in time by the shift below: its change of speed is no load over
+                    // the substep. The midpoint move of a body a lock holds reads the substep's change of speed from its start
+                    // speeds (MID_START, `shed_locks`) as an acceleration and moves the pose back h^2 a / 2 by it, half the
+                    // strike's change times h: a hung ball that struck stopped half a substep's travel late and the one it sent
+                    // off left as much early, the line no longer touched, the next strike was shared, and a hung cradle's
+                    // middle balls swung 0.86 degrees where a clean exchange leaves them under 0.34 (KB-PHYS-HUNGCRADLE2).
+                    // So the start speeds take the strike's change, as they take a rigid coupling's (couplings.rs).
+                    for &(body, linear, angular) in &moved[..count] {
+                        if self.flags(body) & KIND == DYNAMIC && self.is_awake(body) {
+                            let (gain, spin) = (self.v(LINEAR_X, body).sub(linear), self.v(ANGULAR_X, body).sub(angular));
+                            self.set_v(MID_START_X, body, self.v(MID_START_X, body).add(gain));
+                            self.set_v(MID_START_SPIN_X, body, self.v(MID_START_SPIN_X, body).add(spin));
+                        }
+                    }
                     let listed = |body: usize| hit[..hits].iter().position(|&listed| listed == body).map_or(0.0, |place| struck_at[place]);
                     let own = if gap > 0.0 { gap / -speed } else { 0.0 };
                     let when = own.max(listed(a)).max(listed(b)).min(h);
@@ -1094,7 +1109,7 @@ impl World {
             (jobs[held], held_key) = (job, key);
             held += 1;
             if held == 4 {
-                self.solve_rows::<F4>(&jobs, 4, h, biased, turn, last, &mut impacts);
+                self.solve_wide(&jobs, 4, h, biased, turn, last, &mut impacts);
                 held = 0;
             }
         }
@@ -1103,12 +1118,26 @@ impl World {
         self.window.impacts = impacts;
     }
 
+    /// The first `live` pairs of `jobs`, of one colour, side by side in four lanes. The Wasm build without SIMD solves them one
+    /// after another instead: a lane's bits are its own pair's alone, so the result is the same, and that build then carries
+    /// the rows' program once, for one lane, and not again for four lanes of an array (28 kB of its gzip).
+    #[allow(clippy::too_many_arguments)]
+    #[inline]
+    fn solve_wide(&mut self, jobs: &[Job; 4], live: usize, h: f32, biased: bool, turn: usize, last: bool, impacts: &mut usize) {
+        #[cfg(not(all(target_arch = "wasm32", not(target_feature = "simd128"))))]
+        self.solve_rows::<F4>(jobs, live, h, biased, turn, last, impacts);
+        #[cfg(all(target_arch = "wasm32", not(target_feature = "simd128")))]
+        for job in &jobs[..live] {
+            self.solve_rows::<f32>(&[*job; 4], 1, h, biased, turn, last, impacts);
+        }
+    }
+
     /// A run of one colour that ended short of four: three go side by side with the fourth lane repeating the third, fewer go one
     /// at a time. The same on every build, though only a lane's own pair decides its bits.
     #[allow(clippy::too_many_arguments)]
     fn solve_held(&mut self, jobs: &[Job; 4], held: usize, h: f32, biased: bool, turn: usize, last: bool, impacts: &mut usize) {
         if held == 3 {
-            self.solve_rows::<F4>(&[jobs[0], jobs[1], jobs[2], jobs[2]], 3, h, biased, turn, last, impacts);
+            self.solve_wide(&[jobs[0], jobs[1], jobs[2], jobs[2]], 3, h, biased, turn, last, impacts);
         } else {
             for job in &jobs[..held] {
                 self.solve_rows::<f32>(&[*job; 4], 1, h, biased, turn, last, impacts);

@@ -109,6 +109,11 @@ Status 2026-11-27 (Claude, laptop). Met: every checklist row above but Rapier pa
   narrow phase and the broad phase's boxes (2026-11-28, below) run on threads, and the contact rows go four side by side
   (2026-11-28, below); the broad phase's walks and tree moves stay serial, each following the moves before it.
 
+- Point 2 and 3, the hung cradle at the high tier (2026-11-28): red on main since 59be68b76 (KB2161). Two causes: a strike's
+  change of speed was taken as a load by the midpoint move (KB-PHYS-HUNGCRADLE2, fixed, the standard tier is green again), and
+  a pendulum gains height at 32 substeps because the lock projection does not step under its 1e-6 m threshold
+  (KB-PHYS-LOCKCLOSED1, open in `docs/known-bugs.md` with its repro, cause and the measurement that confirms it).
+
 Closed since (2026-11-27, Claude, laptop):
 - Point 6, four-wide contact batches over colours (2026-11-28): each pair of an island takes the colour of its level in the
   listed order, the passes visit the island by colour, and four pairs of one colour and point count (or three, the last lane

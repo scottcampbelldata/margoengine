@@ -55,7 +55,9 @@ struct MovingL<L: Lane> {
     inertia: SymL<L>,
     linear: V3L<L>,
     angular: V3L<L>,
-    /// The lanes that hold a pair of their own; the rest repeat the last and are never written back.
+    /// The lanes that hold a pair of their own; the rest repeat the last and are never written back. Read by the native
+    /// ledger of driven work alone.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     live: usize,
 }
 
@@ -150,9 +152,9 @@ impl World {
     pub(crate) fn solve_rows<L: Lane>(&mut self, jobs: &[Job; 4], live: usize, h: f32, biased: bool, turn: usize, last: bool, impacts: &mut usize) {
         let width = live;
         debug_assert!(live >= 1 && live <= L::WIDTH);
-        let count = self.uu(PAIR_CONTACTS, jobs[0].row) as usize;
         #[cfg(feature = "counts")]
         {
+            let count = self.uu(PAIR_CONTACTS, jobs[0].row) as usize;
             use core::sync::atomic::Ordering::Relaxed;
             let slot = if width > 1 { 0 } else { 1 };
             LANES[slot].fetch_add(width as u64, Relaxed);
