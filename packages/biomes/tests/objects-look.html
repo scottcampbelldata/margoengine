@@ -5,9 +5,12 @@
 // tree is a connected region of the pixels the objects change against the same view without objects (its inner
 // pixels: all four neighbours covered too). window.check.run() returns per tree its luma texture (the standard deviation
 // of sRGB luma less its 7x7 local mean over the tree, the leaf clusters with the large lit-to-shaded gradient taken out)
-// and the hue of its brighter half (the lit leaves), read from the linear scene texture before display.
+// and the hue of its brighter half (the lit leaves), read from the linear scene texture before display. `shadowed`
+// measures the same pixels of the same forest drawn again under an attached Shadows with its defaults, as films draw
+// it: shadows change what a leaf shows, never where a tree is.
 import {Engine} from '/packages/core/dist/index.js';
 import {Bloom} from '/packages/post/dist/bloom.js';
+import {Shadows} from '/packages/shadows/dist/index.js';
 import {BiomeWorld} from '/packages/biomes/dist/index.js';
 import {BiomeView} from '/packages/biomes/dist/view.js';
 import {presets} from '/packages/biomes/dist/presets.js';
@@ -36,21 +39,27 @@ window.check={
   const ground=(x,z)=>world.sample(x,z).height,p=engine.camera.position,target=engine.camera.target;
   p[0]=-300;p[1]=ground(-300,200)+40;p[2]=200;target[0]=-300;target[1]=ground(-300,-100);target[2]=-100;
   const look={canopy:0,far:false};let view=await BiomeView.attach(engine,world,{objects:false,...look});const bare=await shot(view);view.dispose();
-  view=await BiomeView.attach(engine,world,look);const full=await shot(view);view.dispose();world.dispose();
+  view=await BiomeView.attach(engine,world,look);const full=await shot(view);view.dispose();
+  const shadows=Shadows.attach(engine);view=await BiomeView.attach(engine,world,{...look,shadows});const under=await shot(view);view.dispose();shadows.dispose();world.dispose();
+  const trees=measure(bare,full,full),shadowed=measure(bare,full,under);
+  const error=await device.popErrorScope();
+  return {trees,shadowed,validation:error?.message??null,errors:errors.splice(0)};
+ }
+};
+// The trees are the regions `full` differs from `bare` in; their texture and hue are read from `frame`.
+function measure(bare,full,frame){
   const {width:W,height:H}=full,mask=new Uint8Array(W*H),seen=new Uint8Array(W*H),L=new Float32Array(W*H),trees=[];
-  for(let i=0;i<W*H;i++){L[i]=luma(full.data,i*4);mask[i]=Math.abs(L[i]-luma(bare.data,i*4))>0.02?1:0;}
+  for(let i=0;i<W*H;i++){L[i]=luma(frame.data,i*4);mask[i]=Math.abs(luma(full.data,i*4)-luma(bare.data,i*4))>0.02?1:0;}
   for(let i=0;i<W*H;i++){
    if(!mask[i]||seen[i])continue;const stack=[i],region=[];seen[i]=1;
    while(stack.length){const j=stack.pop(),x=j%W,y=(j-x)/W;region.push(j);for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){const u=x+dx,v=y+dy,k=v*W+u;if(u>=0&&v>=0&&u<W&&v<H&&mask[k]&&!seen[k]){seen[k]=1;stack.push(k);}}}
    const inner=region.filter(j=>{const x=j%W,y=(j-x)/W;return x>0&&y>0&&x<W-1&&y<H-1&&mask[j-1]&&mask[j+1]&&mask[j-W]&&mask[j+W];});
    if(inner.length<100)continue;
    let texture=0;for(const j of inner){const x=j%W,y=(j-x)/W;let sum=0,n=0;for(let v=Math.max(0,y-3);v<=Math.min(H-1,y+3);v++)for(let u=Math.max(0,x-3);u<=Math.min(W-1,x+3);u++){const k=v*W+u;if(mask[k]){sum+=L[k];n++;}}texture+=(L[j]-sum/n)**2;}
-   const lit=[...inner].sort((a,b)=>L[b]-L[a]).slice(0,inner.length>>1);let r=0,g=0,b=0;for(const j of lit){r+=full.data[j*4];g+=full.data[j*4+1];b+=full.data[j*4+2];}
+   const lit=[...inner].sort((a,b)=>L[b]-L[a]).slice(0,inner.length>>1);let r=0,g=0,b=0;for(const j of lit){r+=frame.data[j*4];g+=frame.data[j*4+1];b+=frame.data[j*4+2];}
    trees.push({pixels:inner.length,texture:Math.sqrt(texture/inner.length),hue:hue(r,g,b)});
   }
-  const error=await device.popErrorScope();
-  return {trees,validation:error?.message??null,errors:errors.splice(0)};
- }
-};
+  return trees;
+}
 window.ready=true;
 </script></body></html>

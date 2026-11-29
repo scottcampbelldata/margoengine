@@ -139,8 +139,7 @@ export interface BiomeMeshPart {
   readonly textures?: ScatterTextures;
   /**
    * Sunlight through thin leaves, as `ScatterOptions.leafTransmission` of `@margoengine/scatter`: set it `true` for a
-   * foliage part of single leaves or fronds without a cut-out texture. Default: scatter's own, on for a part whose
-   * textures cut its leaf cards out.
+   * foliage part to show it under attached `Shadows`. Default scatter's own, `false`.
    */
   readonly leafTransmission?: boolean | readonly [number, number, number];
 }
@@ -280,7 +279,10 @@ const CANOPY_DEPTH = 0.5,
  * Screen-space LOD switches when this projects under a pixel (Luebke, Reddy, Cohen, Varshney, Watson and Huebner 2003,
  * Level of Detail for 3D Graphics, ch. 4: the projected size of a level's geometric error picks the level).
  */
-export function foliageWidth(geometry: { readonly vertices: ArrayLike<number>; readonly indices: ArrayLike<number> }): number {
+export function foliageWidth(geometry: {
+  readonly vertices: ArrayLike<number>;
+  readonly indices: ArrayLike<number>;
+}): number {
   const v = geometry.vertices,
     ix = geometry.indices,
     rows: [number, number][] = [];
@@ -436,7 +438,7 @@ type Part = {
   kind: Kind;
   blades?: boolean;
   textures?: ScatterTextures;
-  /** Scatter's `leafTransmission`: set for thin leaves without a cut-out texture, else scatter's default. */
+  /** Scatter's `leafTransmission`, as the part's maker set it. */
   leafTransmission?: BiomeMeshPart['leafTransmission'];
   /**
    * The mean linear colour a textured part's image carries under its white `color` (a broadleaf's leaf atlas): the
@@ -497,8 +499,6 @@ function partsOf(
     tree = (
       levels: [{ trunk: Data; canopy: Data }, ...{ trunk: Data; canopy: Data }[]],
       leaf: readonly [number, number, number],
-      // Thin leaves pass sunlight (the palm's fronds); closed lobes and skirts stand for whole leaf masses and do not.
-      thin = false,
     ) => {
       const many = levels.length === 3,
         pick = (part: 'trunk' | 'canopy') =>
@@ -506,14 +506,7 @@ function partsOf(
       return [
         { geometry: pick('trunk'), color: BARK, kind: 'bark' as const },
         ...(levels[0].canopy.indices.length
-          ? [
-              {
-                geometry: pick('canopy'),
-                color: leaf,
-                kind: 'foliage' as const,
-                ...(thin ? { leafTransmission: true } : {}),
-              },
-            ]
+          ? [{ geometry: pick('canopy'), color: leaf, kind: 'foliage' as const }]
           : []),
       ];
     };
@@ -525,7 +518,7 @@ function partsOf(
     leaf: readonly [number, number, number],
   ): Part[] => [
     { geometry: rings(stems), color: wood, kind: 'bark' },
-    { geometry: rings(leaves), color: leaf, kind: 'foliage', leafTransmission: true },
+    { geometry: rings(leaves), color: leaf, kind: 'foliage' },
   ];
   const conifer = conifers?.parseConiferKey(name);
   if (conifers && conifer) {
@@ -587,7 +580,6 @@ function partsOf(
       return tree(
         chain((detail) => p.generatePalmMesh({ detail })),
         PALM,
-        true,
       );
     case 'birch':
       return tree(
@@ -624,9 +616,7 @@ function partsOf(
       // path of looks.ts. Until 2026-11-28 it was (0.2, 0.4, 0.06), twice the measured green and half the blue.
       return [{ geometry: make(p.generateGrassMesh(3)), color: GREEN_GRASS, kind: 'foliage', blades: true }];
     case 'fern':
-      return [
-        { geometry: make(p.generateFernMesh()), color: [0.08, 0.28, 0.07], kind: 'foliage', leafTransmission: true },
-      ];
+      return [{ geometry: make(p.generateFernMesh()), color: [0.08, 0.28, 0.07], kind: 'foliage' }];
     case 'sedge':
       // Cured grass leaves: wild oat litter, ECOSTRESS Spectral Library 1.0 samples VH354 and VH355 (looks.ts).
       return [{ geometry: make(p.generateSedgeMesh()), color: [0.35, 0.24, 0.1], kind: 'foliage', blades: true }];
@@ -777,7 +767,14 @@ export class BiomeObjects implements Disposable {
         'BiomeObjects needs a heightmap function and the bounds [minX, minZ, maxX, maxZ] it covers',
         'biomes',
       );
-    for (const key of ['radius', 'nearRadius', 'detailRadius', 'detailResolution', 'detailBudget', 'lodPixels'] as const)
+    for (const key of [
+      'radius',
+      'nearRadius',
+      'detailRadius',
+      'detailResolution',
+      'detailBudget',
+      'lodPixels',
+    ] as const)
       if (options[key] !== undefined && !(options[key]! > 0))
         throw rangeError(`BiomeObjects ${key} must be above 0`, 'biomes');
     if (!(b[2] > b[0] && b[3] > b[1]))

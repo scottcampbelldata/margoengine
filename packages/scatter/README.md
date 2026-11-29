@@ -587,22 +587,23 @@ Wyman and McGuire, "Hashed Alpha Testing" (JCGT 6(2), 2017).
 ## Light through leaves: `leafTransmission`
 
 A thin leaf passes about as much visible light as it reflects, so foliage seen from the side away from the sun glows
-rather than going black. A lit `Scatter` or `ScatterTiles` under attached `Shadows` adds that light on every face turned
-from the sun: a diffuse transmission lobe, albedo x T x 0.96 x max(-n.l, 0) / pi, where T is the leaf's transmittance
-over its reflectance and the transmitted albedo is held to what the reflected one leaves of 1. It is part of core's
-direct light, so the sun's shadows apply to it (the shadow lookup of a leaf lit from behind steps toward the sun), and
-each pixel still makes one shadow lookup. Add the scatter with `shadows.add` too, so crowns shade their own leaves.
+rather than going black. A lit `Scatter` or `ScatterTiles` with `leafTransmission` set, under attached `Shadows`, adds
+that light on every face turned from the sun: a diffuse transmission lobe, albedo x T x 0.96 x max(-n.l, 0) / pi, where
+T is the leaf's transmittance over its reflectance and the transmitted albedo is held to what the reflected one leaves
+of 1. It is part of core's direct light, so the sun's shadows apply to it (the shadow lookup of a leaf lit from behind
+steps toward the sun), and each pixel still makes one shadow lookup. Add the scatter with `shadows.add` too, so crowns
+shade their own leaves.
 
 Without `Shadows` none is drawn: nothing then says whether the sun reaches a leaf's far side, every card of a crown
 would glow through, and the crown would lose the shading that parts its clusters.
 
-Under shadows it is on by default for leaf cards: a double-sided material whose `textures` state an `alphaCutoff` above 0 (the cards of
-`@margoengine/procedural`'s conifers and broadleaves, and glTF `MASK` plants). Set `leafTransmission: true` for leaves
-that are modelled rather than cut out (the biome forests do so for their shrubs, ferns and palm fronds), `false` to turn
-it off, or three numbers 0 to 4 for another leaf. The default T, [1.0909, 1.1726, 0] in linear RGB, is the measured one
-of green sycamore maple leaves (ANGERS Leaf Optical Properties Database, 2003; the values grass blades use), so conifer
-needles take a broadleaf's value too; pass your own for a species you have measured. Sky light through a leaf is not
-modelled.
+It is off by default (`false`). Set `leafTransmission: true` for a plant's leaves, cut-out cards or modelled ones, or
+three numbers 0 to 4 for another leaf. It suits single plants and open foliage; in a dense crown it fills part of the
+shade that parts the leaf clusters, since a shadow map holds nothing finer than its texels (on the biome look check's
+oak forest under shadows the crowns' luma texture falls from 0.067 to 0.054). The T that `true` takes, [1.0909, 1.1726,
+0] in linear RGB, is the measured one of green sycamore maple leaves (ANGERS Leaf Optical Properties Database, 2003; the
+values grass blades use), so conifer needles take a broadleaf's value too; pass your own for a species you have
+measured. Sky light through a leaf is not modelled.
 
 ```ts
 import { Engine, Geometry, PbrMaterial } from '@margoengine/core';
@@ -610,7 +611,7 @@ import { Scatter } from '@margoengine/scatter';
 import { Shadows } from '@margoengine/shadows';
 const engine = await Engine.create(document.querySelector('canvas')!);
 const shadows = Shadows.attach(engine);
-// A modelled leaf (no cut-out map), so ask for the light through it.
+// One open plant: ask for the light through its leaves (off by default).
 const leaf = new Geometry([-0.1, 0, 0, 0.1, 0, 0, 0, 0.3, 0], [0, 0, 1, 0, 0, 1, 0, 0, 1], [0, 1, 2]);
 const plants = Scatter.attach(engine, leaf, {
   count: 2000,

@@ -13269,15 +13269,12 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
 
 Light through leaves (2026-11-29). `ScatterOptions.leafTransmission` adds a Lambertian transmission lobe,
 albedo x T x 0.96 x (1 - metalness) x max(-n.l, 0) / pi, to core's direct light on faces turned from the sun, only under attached `Shadows` (without them: none drawn), T the
-transmittance over reflectance per linear RGB channel (0 to 4; default [1.0909, 1.1726, 0], green sycamore maple leaves,
-ANGERS 2003), the transmitted albedo held to 1 less the albedo. On by default for a double-sided material whose textures
-state an `alphaCutoff` above 0, and for the biome shrubs, ferns and palm fronds; off for closed crown lobes, cone skirts,
-bark and stone. Not modelled: sky light through a leaf, thickness or per-species spectra (conifer needles take the
+transmittance over reflectance per linear RGB channel (0 to 4; `true` takes [1.0909, 1.1726, 0], green sycamore maple
+leaves, ANGERS 2003), the transmitted albedo held to 1 less the albedo. Off by default, in scatter and in the biome
+parts. Not modelled: sky light through a leaf, thickness or per-species spectra (conifer needles take the
 broadleaf value), a leaf's own scattering lobe. Under `Shadows` a pixel still makes one lookup, offset toward the sun.
 A shader whose plugin replaced core's `direct` draws none. Fixed for the scatter's life.
-Accepted trade, measured on the RTX A6000 at e3e7982af9 (the biome look check's oak forest): median tree luma texture
-0.0687 without shadows, unchanged (0.0656 over ecd8c518b0, whose far ring differs). The lobe lifts a crown's dark cards, which that number counts against: drawn without shadows it
-fell to 0.0544 (floor 0.062, hence the gate); in a run of the same forest with shadows and every part casting, 0.0703
-without the lobe and 0.0591 with it, while by eye the distant crowns read green and parted rather than black. Leaf-scale
-self-shading inside a card, finer than a shadow map holds, is not modelled and would keep more of that contrast
-(Smolander and Stenberg 2003, shoot scale clumping, is the next model to try).
+Why it is off, measured on the RTX A6000 (the biome look check's oak forest, median tree luma texture, floor 0.062):
+0.0703 without shadows; under attached `Shadows` with every part casting, 0.0670 without the lobe and 0.0536 with it.
+The lobe fills the shade inside a crown, which a shadow map is too coarse to give back. Leaf-scale self-shading inside a
+card, finer than a shadow map holds, is not modelled (KB-SCATTER-LEAFSELFSHADE1).

@@ -56,13 +56,20 @@ await runSuite(
       middle = (list) => [...list].sort((a, b) => a - b)[list.length >> 1],
       texture = middle(green.map((t) => t.texture)),
       mean = green.reduce((a, t) => a + t.hue, 0) / green.length,
-      spread = Math.sqrt(green.reduce((a, t) => a + (t.hue - mean) ** 2, 0) / green.length);
+      spread = Math.sqrt(green.reduce((a, t) => a + (t.hue - mean) ** 2, 0) / green.length),
+      under = look.shadowed.filter((t) => t.hue > 0.15 && t.hue < 0.5),
+      shaded = middle(under.map((t) => t.texture));
+    console.log('biomes objects look measured: texture', texture.toFixed(4), 'under shadows', shaded?.toFixed(4));
     await writeFile('test-results/biomes-objects-look.json', JSON.stringify({ hardware, look }, null, 1));
     assert.equal(look.validation, null);
     assert.deepEqual(look.errors, []);
     assert.deepEqual(pageErrors, []);
     assert.ok(green.length >= 40, `green trees measured: ${green.length} of ${look.trees.length}`);
     assert.ok(texture > 0.062, `median tree luma texture ${texture.toFixed(4)}: the canopy shades as one smooth blob`);
+    // The same forest under shadows, as films draw it, holds the same floor (leaf light drawn only there once fell
+    // under it, unseen by the pass above).
+    assert.ok(under.length >= 40, `green trees measured under shadows: ${under.length} of ${look.shadowed.length}`);
+    assert.ok(shaded > 0.062, `median tree luma texture under shadows ${shaded.toFixed(4)}: the crowns lose clusters`);
     assert.ok(spread > 3 * 0.0044, `hue spread over the trees ${spread.toFixed(4)}: the trees share one colour`);
     console.log(
       'ok biomes objects look:',
@@ -71,6 +78,9 @@ await runSuite(
       texture.toFixed(4),
       'hue spread',
       spread.toFixed(4),
+      'under shadows',
+      under.length,
+      shaded.toFixed(4),
     );
   },
   () => context.close(),

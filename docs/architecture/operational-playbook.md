@@ -12752,6 +12752,9 @@ observed perimeter changes in the documentary cutaway.
 - Every generator foliage card has one winding with its front toward its shading normal
   (`packages/procedural/test/card-winding.test.js`); foliage draws double sided and core's flipped back-face normal is
   the card's other side. No second back-face lighting model.
+- The biome look check (`packages/biomes/tests/objects-check.mjs`, real GPU) holds its oak forest's crown texture above
+  one floor twice: without shadows and under an attached `Shadows` with its defaults, the setup films draw. Light
+  through leaves is off by default while it fails the second (KB-SCATTER-LEAFSELFSHADE1).
 - Light through leaves is a term of core's `direct`, so a patch of the sun's light (shadows) covers it; under shadows
   drawn only under shadows; the lookup of a surface lit from behind offsets toward the sun (`packages/scatter/test/leaf-transmission.test.js`,
   shader text under a shadow-patched core shader; frames of Above the Treeline on WebGPU).

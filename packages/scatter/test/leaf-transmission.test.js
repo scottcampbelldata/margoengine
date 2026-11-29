@@ -34,10 +34,19 @@ function lit(options, Kind = Scatter, shader = shadowed) {
   effect.dispose();
   return code;
 }
-const leaves = { material: new PbrMaterial(), textures: textures(0.5) };
+const cards = { material: new PbrMaterial(), textures: textures(0.5) };
+const leaves = { ...cards, leafTransmission: true };
 const lightSide = 'shadowLit(direct,i.position,i.normal*select(-1.0,1.0,dot(i.normal,l)>=0.0))';
 
-test('leaf cards pass sunlight by default, inside the shadowed direct light', () => {
+// Off until asked: drawn by default it took the shadowed oak forest of the biome look check under its floor
+// (packages/biomes/tests/objects-check.mjs, which holds the pixels).
+test('no leaf passes sunlight unless asked, leaf cards included', () => {
+  const code = lit(cards);
+  assert.doesNotMatch(code, /scatterLeaf/);
+  assert.ok(code.includes('shadowLit(direct,i.position,i.normal)'), 'the lookup as before');
+});
+
+test('asked leaf cards pass sunlight inside the shadowed direct light', () => {
   const code = lit(leaves);
   assert.match(code, /let direct=scatterLeaf\(n,l,surfColor,surfMetal\)\+/);
   assert.match(code, /vec3f\(1\.090900,1\.172600,0\.000000\)/, 'the measured green leaf');
@@ -46,14 +55,8 @@ test('leaf cards pass sunlight by default, inside the shadowed direct light', ()
   assert.equal(code.match(/let linear=([^;]+);/)[1].includes('scatterLeaf'), false, 'not added past the shadows');
 });
 
-test('solid, one-sided and uncut surfaces pass none unless asked; false turns it off', () => {
-  for (const options of [
-    { material: new PbrMaterial() },
-    // A map without a stated cut-off (a bark): masked by the default, yet not taken for leaves.
-    { material: new PbrMaterial(), textures: textures(0) },
-    { material: new PbrMaterial({ doubleSided: false }), textures: textures(0.5) },
-    { ...leaves, leafTransmission: false },
-  ]) {
+test('false draws none; an uncut surface asked passes it, and so does a leaf of its own ratio', () => {
+  for (const options of [{ material: new PbrMaterial() }, { ...cards, leafTransmission: false }]) {
     const code = lit(options);
     assert.doesNotMatch(code, /scatterLeaf/);
     assert.ok(code.includes('shadowLit(direct,i.position,i.normal)'), 'the lookup as before');
