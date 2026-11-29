@@ -22718,6 +22718,25 @@ samples, and the drag step for a kernel body, v / (1 + c dt), which is the close
   crater of 4a with a force linear in depth and its continuity conditions (eqs. 3 to 9), and the six firing series of
   their figures 1 to 4 and Table 1, read off the figures as data. The crater's time and the speed left inside it are
   own (the harmonic motion of their eq. 5 solved for them); S as a power of fc is own, through two series.
+- M. J. Forrestal, V. K. Luk and N. S. Brar, "Perforation of aluminum armor plates with conical-nose projectiles",
+  Mech. Mater. 10, 97-105, 1990, and M. J. Forrestal and T. L. Warren, "Perforation equations for conical and ogival
+  nose rigid projectiles into aluminum target plates", Int. J. Impact Eng. 36, 220-225, 2009 (BREAK-05, 2026-11-29),
+  known through Guo's restatement: the plate as thin layers normal to the shot, each opened radially by the nose as a
+  cylindrical cavity (CCE), frictionless, the energy balance through the plate's thickness. Not read in full.
+- Z. Guo, "Rate-dependent dynamic cylindrical cavity expansion for ballistic perforation of ductile target plates",
+  INL/JOU-22-65791, 2022, https://www.osti.gov/servlets/purl/1895364 (BREAK-05, 2026-11-29): the model's form in words
+  (its equations are missing from the OSTI copy), Warren's rate-decoupled overstress alpha (rate / rate_0)^beta,
+  6061-T6511's constants, N = 0.1272 at crh 3, its five variations and fig. 3's curves and firings, read as data. Own,
+  derived here: the quasi-static cavity stress of a Mises metal in plane strain with Ludwik hardening as an integral over
+  x = a^2 / r^2, the self-similar dynamic solution (incompressible plastic zone, compressible elastic wave ahead,
+  plastic boundary at gamma V with gamma^2 = sqrt(3) G / Y) giving the inertia term in closed form and its continuation
+  past the elastic wave speed, the strain-rate term's closed integral, the thin-layer nose factor
+  N = 2 R^2 ln(R / (R - 1)) - 2 R - 1 (R = 2 psi; it reproduces Guo's 0.1272), the integration over the nose and the
+  plate, and the fast law's least-squares fit to the full one. T. L. Warren, "The effect of strain rate on the dynamic
+  expansion of cylindrical cavities", J. Appl. Mech. 83, 2016, named by Guo for the rate law, not read.
+- M. J. Forrestal and S. J. Hanchak, "Perforation experiments on HY-100 steel plates with 4340 R c 38 and maraging
+  T-250 steel rod projectiles", SAND98-0064C, 1998, https://www.osti.gov/servlets/purl/642786 (BREAK-05, 2026-11-29):
+  their estimated ballistic limits of flat-nosed 30 mm rods, used only to state the blunt-nose limit in docs/limits.md.
 - D. J. Frew, S. J. Hanchak, M. L. Green and M. J. Forrestal, "Penetration of concrete targets with ogive-nose steel
   rods", Int. J. Impact Eng. 21(6), 489-497, 1998: S = 82.6 fc^-0.544, known through later papers' restatements and
   used only as the published model the held-out firings are compared against.

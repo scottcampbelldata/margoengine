@@ -13463,6 +13463,37 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   not measured with pointed shot. The nose does not erode or bend (Forrestal's firings keep it whole to 800 m/s;
   faster, the law reads deep), the glance law (`ricochet`, `passage`) and the hole (`holeRadius`, the strikes ring's
   hole diameters) are still a ball's, and there is no yaw on striking: a shot that strikes turned goes on as if square.
+- **Metal plates: pointed shot, by thin-layer cavity expansion (2026-11-29).** `plate(metal)` takes the plate as thin
+  layers normal to the shot, each opened as a cylindrical cavity (Forrestal, Luk and Brar 1990; Guo 2022), its stress
+  derived from the metal's constants (Mises, plane strain, incompressible plastic zone, compressible elastic wave
+  ahead, Ludwik hardening, Warren's rate overstress); nothing is fitted to firings. Against Ryan et al.'s 27 visible
+  7.62 mm APM2 ballistic limits into 6061-T6511 plates 26 to 57 mm thick (Guo's fig. 3, every one held out; markers
+  hidden behind others in the two thick clusters are not read), the full law (`plateResidualSpeed`,
+  `plateBallisticLimit`) misses by 66 m/s root mean square with a -31 m/s bias, inside twice the firings' own scatter
+  (60 m/s pooled within thickness), and lies within 2.5% of Guo's rate-dependent curve with inertia, the best published
+  model without fitted constants: at the state of the art. Its worst misses are three firings into 52 mm at 1,020 to
+  1,081 m/s, 130 to 190 m/s above every model's curve and the rest of their thickness. The fast law (the plate as a
+  `Medium`: `residualSpeed`, `ballisticLimit`, a `BallisticsSolver` target) is a least-squares fit to the full law on a
+  crh 3 ogive of 4 mm radius from 25 to 1,000 m/s: within 1% of it on that bullet (69 m/s rms on the firings); on
+  another calibre its rate term is the 4 mm one (the overstress goes as the cavity radius to the -0.35: 2% in strength
+  between 4 and 6.35 mm). Limits: the nose stays rigid and whole (a hard core; a soft lead bullet that flattens is not
+  modelled), there is no friction, no plate bending, dishing, petalling or plugging, the plate is struck square
+  (an oblique strike takes the thickness along the path; the glance law is still a ball's), and past a cavity speed
+  of the elastic wave over gamma (480 m/s in 6061) the elastic term is continued analytically, not solved for a
+  plastic shock. Only 6061-T6511 is shipped (`AL_6061_T6511`); any metal with measured constants may be passed.
+  Strikes 0 to 2,000 m/s in the full law, to 1,000 m/s in the fast one.
+- **A flat or round nose into a metal plate is not modelled (2026-11-29).** A blunt nose punches a plug and bends the
+  plate rather than opening a hole: Forrestal and Hanchak's flat-nosed 30 mm rods (1.56 kg and 0.52 kg) through HY-100
+  plates 5.3 and 10.5 mm thick perforate at about 100, 125 and 180 m/s (SAND98-0064C, 1998), with global bending
+  taking most of the energy and a residual speed that jumps from zero at the limit, which their rigid-plastic beam
+  model holds and the cavity law cannot (it has no plug and no bending; a hemisphere's thin-layer nose factor is
+  infinite). `plate` reads any nose blunter than crh 1 as crh 1 and is not validated for it: a musket ball against a
+  breastplate reads as a sharp ogive and goes through too easily.
+- **No spall or behind-armour debris (2026-11-29).** A perforated plate throws no debris cone from its back face: no
+  open measured set of behind-armour debris for bullets through plates was found (searched: OSTI, DTIC, publisher open
+  access, the 2023 International Symposium on Ballistics paper on a 12.7 mm AP bullet through 6.35 mm steel, whose
+  text is not open), so no law is built without data to check it against. The strikes ring and the breakable impacts
+  field carry the energy left in the plate for a fracture or debris solver to read.
 - **Concrete is at the state of the art (2026-11-29).** `concrete(fc, density)` is Forrestal, Altman, Cargile and
   Hanchak's eq. 9 (SAND92-1948C, 1992): S fc + rho V^2 / 2 beyond an entry crater of two calibres, with S =
   82.96 fc^-0.5363 (fc in MPa) fitted through their 13.5 MPa grout (psi 3) and 96.7 MPa concrete series only, the
@@ -13617,7 +13648,7 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   (tests/ballistics-debug.test.js): square through or into oak, one strike, no glance steps and two casts; a glance
   off oak or a bound off the sea takes the glance law's steps. Strikes stay in TypeScript (point 6 of BREAK-05 open).
 - **Not built yet:** craters (above) and splinters.
-- **Size:** the entry is 23,691 B gzip (23,182 B before the pointed shot and concrete; 22,779 B before the placed strikes; 20,988 B before the debug source and the strike work counts; 19,284 B before McDrag; 18,983 B before the kernel option; 18,724 B before the floating origin; 17,176 B before the station weather, banded coefficients and range cards; 14,240 B before the standard drag tables, seven tables an app that imports one of drops the rest of; 13,648 B before the dispersion; 12,526 B before the firing solution; 11,441 B before the spin drift; 11,008 B before the roll and the bounded steps; 9,259 B before the ground, the record and the turn; 7,243 B before strikes; 4,483 B before the solver). Core and Stage gain zero bytes.
+- **Size:** the entry is 25,418 B gzip (23,691 B before the metal plates; 23,182 B before the pointed shot and concrete; 22,779 B before the placed strikes; 20,988 B before the debug source and the strike work counts; 19,284 B before McDrag; 18,983 B before the kernel option; 18,724 B before the floating origin; 17,176 B before the station weather, banded coefficients and range cards; 14,240 B before the standard drag tables, seven tables an app that imports one of drops the rest of; 13,648 B before the dispersion; 12,526 B before the firing solution; 11,441 B before the spin drift; 11,008 B before the roll and the bounded steps; 9,259 B before the ground, the record and the turn; 7,243 B before strikes; 4,483 B before the solver). Core and Stage gain zero bytes.
 
 Light through leaves (2026-11-29). `ScatterOptions.leafTransmission` adds a Lambertian transmission lobe,
 albedo x T x 0.96 x (1 - metalness) x max(-f.l, 0) / pi, to core's direct light where the sun is behind the face seen,

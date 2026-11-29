@@ -1077,6 +1077,18 @@ quotes the A b′ products of Table 4 and the drop-weight result of Fig. 17 (gra
   firings (striking speed and depth) read off figures 1 to 4 at 300 dpi, as numbers in
   `packages/physics/tests/ballistics-pointed.test.js`. Data only; no text, figure or code.
 
+## Ryan et al.'s APM2 firings into 6061-T6511 plates, as Guo plots them (2022)
+
+- **Source:** Z. Guo, "Rate-dependent dynamic cylindrical cavity expansion for ballistic perforation of ductile target
+  plates", INL/JOU-22-65791, Idaho National Laboratory, 2022, https://www.osti.gov/servlets/purl/1895364 (the firings
+  are Ryan et al.'s, 2018; the alloy's constants are T. L. Warren and M. J. Forrestal's).
+- **Licence:** a work of the United States Government (DOE contract), distribution unlimited; public domain in the
+  United States.
+- **Taken:** the 27 visible ballistic limits of the 7.62 mm APM2 against plate thickness, read off fig. 3's raster;
+  three of Guo's curves read at 60, 70 and 79 mm; the alloy's E, nu, Y, rho, n and its rate constants alpha, beta and
+  reference rate; the bullet's mass, radius and crh. As numbers in `packages/physics/tests/ballistics-plate.test.js`
+  and `AL_6061_T6511`. Data only; no text, figure or code.
+
 ## McCoy's aerodynamic coefficients of 7.62 mm match bullets (1988)
 
 - **Source:** R. L. McCoy, "The aerodynamic characteristics of 7.62mm match bullets", Memorandum Report BRL-MR-3733,

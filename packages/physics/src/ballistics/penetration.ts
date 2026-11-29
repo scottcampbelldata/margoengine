@@ -27,6 +27,7 @@
 import { atan, atan2, exp, ln } from '@margoengine/math/pinned';
 import { ballisticsError } from './errors.js';
 import type { Shot } from './flight.js';
+import { type Plate, noseFactor } from './plate.js';
 
 /**
  * A solid medium as a shot meets it: a resistance of `strength + inertia v^2` on the shot's cross-section, the
@@ -150,7 +151,7 @@ export interface Penetration {
 function law(target: Medium, shot: Shot, speed: number) {
   const k = reach(shot, speed),
     a = target.strength,
-    b = target.inertia * nose(shot),
+    b = target.inertia * nose(shot, target),
     z = (target.crater ?? 0) * shot.diameter;
   if (!(z > 0)) return { k, a, b, z: 0, w2: 0, v1: speed };
   const v12 = (speed * speed - z * k * a) / (1 + z * k * b),
@@ -158,12 +159,14 @@ function law(target: Medium, shot: Shot, speed: number) {
   return { k, a, b, z, w2: (k * (a + b * v1 * v1)) / z, v1 };
 }
 
-// A nose's speed term over a round nose's: N(psi) / N(1/2), with N = (8 psi - 1) / (24 psi^2) (Forrestal et al.).
-function nose(shot: Shot): number {
+// A nose's speed term over a round nose's: N(psi) / N(1/2), with N = (8 psi - 1) / (24 psi^2) (Forrestal et al.); in a
+// plate's thin layers (`plate`) N is the layered one, `noseFactor(psi)`, any nose read as an ogive of crh 1 or more.
+function nose(shot: Shot, target: Medium): number {
   const psi = shot.crh;
-  if (psi === undefined) return 1;
-  if (!(psi >= 0.5 && psi <= 20))
+  if (psi !== undefined && !(psi >= 0.5 && psi <= 20))
     throw ballisticsError(`A shot's crh is ${psi}; pass calibres from 0.5 (a round nose) to 20.`);
+  if ((target as Plate).cavity) return 2 * noseFactor(psi ?? 1);
+  if (psi === undefined) return 1;
   return (8 * psi - 1) / (12 * psi * psi);
 }
 
@@ -216,6 +219,22 @@ export function residualSpeed(target: Medium, shot: Shot, speed: number, thickne
   const q = a / b;
   const v2 = (v1 * v1 + q) * exp(-2 * b * k * (thickness - z)) - q;
   return v2 > 0 ? Math.sqrt(v2) : 0;
+}
+
+/**
+ * The slowest square strike, m/s, that gets a shot through `thickness` metres (0 or more) of a medium, by the same law
+ * as `residualSpeed` (the fast tier): past the crater v1^2 = (a / b)(exp(2 b A (h - z) / m) - 1), and the crater's own
+ * stiffness within it. 0 for a liquid, which never stops a shot. A plate's high-fidelity limit is `plateBallisticLimit`.
+ * @throws MargoError (`unsupported`) for a shot or a thickness out of range.
+ */
+export function ballisticLimit(target: Medium, shot: Shot, thickness: number): number {
+  const { k, a, b, z } = law(target, shot, 0);
+  if (!(thickness >= 0 && thickness <= 1e4))
+    throw ballisticsError(`A thickness is ${thickness}; pass metres, 0 to 1e4.`);
+  if (!(a > 0)) return 0;
+  if (thickness <= z) return thickness * Math.sqrt((k * a) / z);
+  const v12 = (a / b) * (exp(2 * b * k * (thickness - z)) - 1);
+  return Math.sqrt(v12 * (1 + z * k * b) + z * k * a);
 }
 
 /**

@@ -79,6 +79,7 @@ export {
   POTTERS_CLAY,
   type Penetration,
   SETTLED_EARTH,
+  ballisticLimit,
   concrete,
   holeRadius,
   medium,
@@ -86,6 +87,18 @@ export {
   penetration,
   residualSpeed,
 } from './penetration.js';
+export {
+  AL_6061_T6511,
+  type CavityLaw,
+  type Metal,
+  type MetalRate,
+  type Plate,
+  cavityStress,
+  noseFactor,
+  plate,
+  plateBallisticLimit,
+  plateResidualSpeed,
+} from './plate.js';
 export { type Passage, type Ricochet, SEA_WATER, WATER, passage, ricochet, ricochetAngle } from './ricochet.js';
 export {
   type BallisticsOptions,

@@ -7,6 +7,8 @@ import { EngineKernel, EnginePlugin, Geometry, Mesh } from "@margoengine/core";
 import { Mesh } from "@margoengine/core/extension";
 import { MargoError } from "@margoengine/math";
 
+export const AL_6061_T6511: Metal;
+
 export interface Aim {
     readonly velocity: [number, number, number];
     readonly elevation: number;
@@ -143,6 +145,14 @@ export const CLAY: Medium;
 
 export const CONCRETE: Medium;
 
+export interface CavityLaw {
+    readonly statical: number;
+    readonly front: number;
+    readonly wave: number;
+    readonly plastic: number;
+    readonly elastic: number;
+}
+
 export interface Dispersion {
     readonly speed?: number;
     readonly horizontal?: number;
@@ -246,6 +256,22 @@ export interface Medium {
     readonly crater?: number;
 }
 
+export interface Metal {
+    readonly name: string;
+    readonly yieldStress: number;
+    readonly modulus: number;
+    readonly poisson: number;
+    readonly density: number;
+    readonly hardening?: number;
+    readonly rate?: MetalRate;
+}
+
+export interface MetalRate {
+    readonly stress: number;
+    readonly exponent: number;
+    readonly reference: number;
+}
+
 export interface MuzzleSpeed {
     readonly shotVelocity: number;
 }
@@ -269,6 +295,11 @@ export interface PlacedStrike {
     readonly serial: number;
     readonly aim: Aim;
     readonly fires: number;
+}
+
+export interface Plate extends Medium {
+    readonly metal: Metal;
+    readonly cavity: CavityLaw;
 }
 
 export const RA4: DragLaw;
@@ -414,7 +445,11 @@ export function aim(f: FlightModel, from: Vec3, target: Vec3, speed: number, opt
 
 export function airDrag(f: FlightModel, s: ArrayLike<number>, out: Float64Array): number;
 
+export function ballisticLimit(target: Medium, shot: Shot, thickness: number): number;
+
 export function ballisticsError(message: string, code?: 'unsupported' | 'state'): MargoError;
+
+export function cavityStress(target: Plate, speed: number, radius: number): number;
 
 export function concrete(fc: number, density?: number): Medium;
 
@@ -438,11 +473,19 @@ export function medium(name: string, strength: number, inertia: number, crater?:
 
 export function moistAirDensity(pressure: number, temperature: number, vapour: number): number;
 
+export function noseFactor(crh: number): number;
+
 export function passage(target: Medium, shot: Shot, speed: number, angle: number, thickness: number, gravity?: number): Passage;
 
 export function passageTime(target: Medium, shot: Shot, speed: number, left: number): number;
 
 export function penetration(target: Medium, shot: Shot, speed: number): Penetration;
+
+export function plate(metal: Metal): Plate;
+
+export function plateBallisticLimit(target: Plate, shot: Shot, thickness: number): number;
+
+export function plateResidualSpeed(target: Plate, shot: Shot, speed: number, thickness: number): number;
 
 export function rangeCard(f: FlightModel, speed: number, ranges: readonly number[], options?: RangeCardOptions): RangeCard;
 

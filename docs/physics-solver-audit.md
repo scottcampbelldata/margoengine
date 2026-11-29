@@ -5210,3 +5210,19 @@ square misses 6.3 to 14.7%, each within twice one firing's scatter (8.7%, 30 rep
 published S = 82.6 fc^-0.544; biases inside twice the standard error except the one-tenth scale (+10.8%, the
 published law +13.3%), recorded at the state of the art in docs/limits.md. Spall: no measured behind-armour debris
 set found open yet. Still open: 1, 2 and 3 (plates and armour), 6. BREAK-05 stays at 4 of 8.
+
+2026-11-29, B5h: **metal plates** (points 2 and 3, second piece). `plate(metal)`: thin-layer cylindrical cavity
+expansion (Forrestal, Luk and Brar 1990; Guo 2022, OSTI 1895364) with the cavity's stress derived clean room from the
+metal's constants (quasi-static Mises and Ludwik hardening, the self-similar inertia of an incompressible plastic zone
+and a compressible elastic wave, Warren's rate overstress), the thin-layer ogive nose factor in closed form (0.1272 at
+crh 3, as Guo prints), `plateResidualSpeed` and `plateBallisticLimit` integrating it over the nose and the plate, and the
+plate as a `Medium` whose fast closed form is fitted to the full law within 1%; `ballisticLimit` for any medium.
+Nothing fitted to firings: Ryan et al.'s 27 visible APM2 ballistic limits into 6061-T6511 (Guo's fig. 3) all held out,
+full law rms 66 m/s, fast 69, both inside twice the firings' scatter (60 m/s), and the full law within 2.5% of Guo's
+rate-dependent curve (his best no-fit model) and his rate-free curves without the rate (tests/ballistics-plate.test.js).
+Recorded in docs/limits.md: the HY-100 flat-rod plugging case (Forrestal and Hanchak, SAND98-0064C) not modelled, and no
+spall (no open measured behind-armour debris set; searched OSTI, DTIC and open access). Rivals (three.js and its
+ecosystem, Babylon, PlayCanvas, Rapier) have no terminal ballistics at all; with wood, earth and masonry (Metz),
+concrete (Forrestal), metal plates (CCE), ricochet off water and ground and the strikes into breakables, point 3 is met
+with spall a stated limit. Points 2 and 3 met. Still open: 1 (tiers per strike kind), 6 (strikes in Rust). BREAK-05 is
+6 of 8.

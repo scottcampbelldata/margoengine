@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22506311,
+  "total": 22508038,
   "history": [
     {
       "date": "2026-10-24",
@@ -16932,6 +16932,12 @@
       "commit": "pending",
       "reason": "structure-elastic gains ElasticBodies (the springs' solve coupled to a Physics' bodies, as StructureSolver's interface asks), faceStiffness, a plastic hinge, a crack band's stiffness scale and damping at the structure's first mode: 4,927 to 6,747 B gzip on the Mac build. Ceiling measured + max(3%, 256 B). Every use of the entry is a structure that needs all of it; nothing splits off.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "pending",
+      "reason": "BREAK-05 metal plates: thin-layer cylindrical cavity expansion with the target's inertia and strain rate, a fast closed form fitted to it, ballisticLimit (+1,727 B; a separate entry would be loaded by every plate strike, since the solver's law reads the plate's nose factor)",
+      "grew": 1
     }
   ],
   "items": {
@@ -17803,7 +17809,7 @@
     "@margoengine/physics/aeolian": 8969,
     "@margoengine/physics/ageing": 8325,
     "@margoengine/physics/airborne": 12143,
-    "@margoengine/physics/ballistics": 23691,
+    "@margoengine/physics/ballistics": 25418,
     "@margoengine/physics/ballistics/kernel": 4092,
     "@margoengine/physics/boundary-layer": 5681,
     "@margoengine/physics/breach": 6888,

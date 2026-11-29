@@ -11169,6 +11169,21 @@ console.log(residualSpeed(CONCRETE, shot, 600, 0.3).toFixed(0)); // 422 m/s left
 console.log(penetration(concrete(97e6), shot, 600).depth.toFixed(2)); // 0.40 m into 97 MPa concrete
 ```
 
+#### Metal plates and armour
+
+`plate(metal)` is a plate of a ductile metal as a pointed shot perforates it: thin layers, each pushed aside by the passing nose as a cylindrical cavity opens (Forrestal, Luk and Brar 1990; Forrestal and Warren 2009), the cavity's stress derived from the metal's yield stress, modulus, Poisson's ratio, density, hardening and strain-rate overstress, with nothing fitted to firings. `plateResidualSpeed` and `plateBallisticLimit` integrate the full law (the target's speed-dependent inertia and the metal's strain rate, layer by layer over the shot's own nose). The plate is also a `Medium` whose fast closed form (`residualSpeed`, `ballisticLimit`, a `BallisticsSolver` target) is fitted to the full law within 1%. Against Ryan et al.'s 7.62 mm APM2 firings into 6061-T6511 plates 26 to 57 mm thick (Guo 2022), all held out, the full law misses by 66 m/s root mean square and the fast one by 69, inside twice the firings' own scatter (60 m/s); the full law lies on Guo's rate-dependent curve within 2.5%. `AL_6061_T6511` holds that alloy's measured constants; pass any `Metal`. Every nose is read as an ogive of crh 1 or more: a flat or round nose plugs a plate, which this law does not model (docs/limits.md).
+
+```ts
+import { AL_6061_T6511, ballisticLimit, plate, plateBallisticLimit, plateResidualSpeed } from '@margoengine/physics/ballistics';
+
+const armour = plate(AL_6061_T6511);
+// A 7.62 mm armour-piercing bullet: 10.8 g, crh 3.
+const apm2 = { mass: 0.0108, diameter: 0.00786, crh: 3 };
+console.log(plateBallisticLimit(armour, apm2, 0.025).toFixed(0)); // 576 m/s gets it through 25 mm
+console.log(ballisticLimit(armour, apm2, 0.025).toFixed(0)); // 574 m/s by the fast closed form
+console.log(plateResidualSpeed(armour, apm2, 850, 0.025).toFixed(0)); // 550 m/s left behind the plate
+```
+
 ### Ricochet: a ball glancing off water or ground
 
 `ricochet(surface, shot, speed, angle)` says whether a ball striking a level surface at `angle` radians below it bounds off, and gives the speed and angle it leaves with, how deep it dipped, how far it ran along the surface and for how long. `ricochetAngle(surface, shot, speed)` is the steepest angle it still bounds at. The surface is `WATER`, `SEA_WATER` or any medium of the table above: each part of the ball moving into the surface meets the medium's pressure (Birkhoff's for water, Didion's constants for ground), and the ball is stepped through it. `gravity` (the fifth argument) is 9.80665 m/s^2 by default, 0 to 100, and `air` (the sixth) is the air's drag while it touches, its deceleration over its speed squared in 1/m (default 0; `BallisticsSolver` passes the flight's own). A ball that cannot leave rolls in its furrow or planes on water at the depth that holds its weight, so `travel` and `time` run to where it stopped or went under.
