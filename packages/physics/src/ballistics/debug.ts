@@ -164,7 +164,8 @@ export class BallisticsDebug {
       live = new Set<number>();
     for (let o = 0; o < rows.length; o += SHOT_WORDS) {
       const serial = rows[o]!;
-      if (!(serial > 0)) continue;
+      // A shot waiting to be fired has no trail yet.
+      if (!(serial > 0) || rows[o + 9] === 4) continue;
       live.add(serial);
       let trail = this.kept.get(serial);
       if (!trail) this.kept.set(serial, (trail = []));

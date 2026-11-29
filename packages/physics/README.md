@@ -11023,7 +11023,7 @@ console.log(((ricochetAngle(SEA_WATER, shot, 300) * 180) / Math.PI).toFixed(1));
   answer while the drag coefficient holds through the step, so no step turns a body round.
 
 Every shot is a row of the `'<id>:shots'` field (`shotsField`, `SHOT_WORDS` = 16 f64: serial, type, position,
-velocity, time of flight, state 1 flying, 2 ended or 3 lodged in a body, the kernel body row that carries it or -1,
+velocity, time of flight, state 1 flying, 2 ended, 3 lodged in a body or 4 waiting to be fired at a placed time, the kernel body row that carries it or -1,
 the path flown, a lodged shot's place in its body's frame), which `shotRows()` reads; `remove(serial)` ends one.
 `capacity` rows (default 256, up to 65,536) are reused as shots end; a lodged shot keeps its row until every other
 is in flight. `work` counts the Runge-Kutta steps and drag impulses of the last step.
@@ -11168,6 +11168,42 @@ view.add(new BallisticsDebug(shots));
 shots.fire(0, [9, 0, 0], [450, 0, 0]);
 world.advance(1);
 console.log(view.collect().vertices.length / 6, shots.strikeWork[1]); // 67 { strikes: 1, steps: 0, rays: 2 }
+```
+
+Placed strikes (for film). `fireAt(type, position, velocity, at)` fires a point mass at world time `at` (s): its row
+waits (state 4, word 8 the time) and the step that holds `at` flies it from `position` for the part of the step after
+`at`, the same bits through a snapshot, a seek and the kernel. `strikeAt(type, muzzle, target, at, speed, options)`
+places a strike: it lays the shot on `target` by `aim` (the low arc unless `options.arc`, and `aim`'s other options)
+and fires it at `at` less the time of flight, so it strikes there at `at` to the aim's tolerance (0.01 m by default).
+With `options.dispersion` (and `seed`, `round`) the round leaves turned as `disperse` turns it: a seeded group about
+the placed strike. It returns `{ serial, aim, fires }`; a firing time the world has passed is refused (`state`, naming
+the fix), and `clock` is the world time the solver last stepped to. The aim flies the solver's own `air`, not a wind
+grid it reads.
+
+```ts
+import { Physics } from '@margoengine/physics';
+import { BallisticsSolver, OAK, ROUND_SHOT, STRIKE_WORDS } from '@margoengine/physics/ballistics';
+import { PhysicsWorld, RigidSolver } from '@margoengine/physics/world';
+
+await Physics.load();
+const physics = new Physics(null);
+// An oak wall 1 m thick, its near face 100 m off.
+const wall = physics.addBody(null, {
+  type: 'fixed',
+  position: [100.5, 3, 0],
+  colliders: { shape: 'box', halfExtents: [0.5, 3, 3] },
+});
+const ball = { mass: 5.58, diameter: 0.115, drag: ROUND_SHOT }; // a 12-pounder's round shot
+const shots = new BallisticsSolver('ballistics', { shots: [ball], bodies: true, impacts: 16, strikes: 16 });
+const world = new PhysicsWorld({ rate: { num: 60, den: 1 } })
+  .add(new RigidSolver(), { physics })
+  .add(shots, { physics, targets: [{ body: wall, medium: OAK }] })
+  .couple(['ballistics', 'rigid'], 'staggered');
+// Strike the wall 1.5 m up at 2 s on the world clock, from a gun 1.2 m up firing at 450 m/s.
+const { fires } = shots.strikeAt(0, [0, 1.2, 0], [100, 1.5, 0], 2, 450);
+world.advance(150);
+const strike = shots.strikeRecords().subarray(0, STRIKE_WORDS);
+console.log(fires.toFixed(3), strike[3].toFixed(2), strike[4].toFixed(2), strike[19].toFixed(3)); // 1.765 100.00 1.50 2.000
 ```
 
 ## Natural lightning and thunder

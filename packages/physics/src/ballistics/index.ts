@@ -90,6 +90,8 @@ export {
   type BallisticsParams,
   BallisticsSolver,
   type MuzzleSpeed,
+  type PlacedStrike,
+  type StrikeAtOptions,
   SHOT_LAYOUT,
   SHOT_WORDS,
   STRIKE_LAYOUT,

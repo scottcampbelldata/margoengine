@@ -110,6 +110,9 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
     fireGun(type: number, firing: MuzzleSpeed, muzzle: Vec3, direction: Vec3, gunVelocity?: Vec3): number;
     track(type: number, body: number): number;
     remove(serial: number): boolean;
+    fireAt(type: number, position: Vec3, velocity: Vec3, at: number): number;
+    strikeAt(type: number, muzzle: Vec3, target: Vec3, at: number, speed: number, options?: StrikeAtOptions): PlacedStrike;
+    get clock(): number;
     shotRows(): Float64Array;
     impactRows(): Float64Array;
     get strikes(): number;
@@ -259,6 +262,12 @@ export interface Penetration {
     readonly time: number;
 }
 
+export interface PlacedStrike {
+    readonly serial: number;
+    readonly aim: Aim;
+    readonly fires: number;
+}
+
 export const RA4: DragLaw;
 
 export const ROUND_SHOT: DragLaw;
@@ -302,7 +311,7 @@ export const SEA_WATER: Medium;
 
 export const SETTLED_EARTH: Medium;
 
-export const SHOT_LAYOUT = 3;
+export const SHOT_LAYOUT = 4;
 
 export const SHOT_WORDS = 16;
 
@@ -349,6 +358,12 @@ export interface Station {
     readonly pressure: number;
     readonly vapour: number;
     readonly gas: number;
+}
+
+export interface StrikeAtOptions extends AimOptions {
+    readonly dispersion?: Dispersion;
+    readonly seed?: number;
+    readonly round?: number;
 }
 
 export interface StrikeWork {

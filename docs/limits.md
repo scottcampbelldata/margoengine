@@ -13550,6 +13550,12 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   the rest the glance steps of shot skipping on water). Stays in TypeScript: a strike's rest of the step (passes 2 to
   4) and tracked bodies, the kernel's rigid bodies already. Its download is 4,092 B gzip and two 11,105 B .wasm files
   (3,818 B and 8,855 B before the wind grid).
+- **Placed strikes (B5f).** `strikeAt` lands a strike at its target and time to `aim`'s tolerance (0.01 m by default)
+  plus the Runge-Kutta error of starting the flight at a fraction of a step (tests/ballistics-placed.test.js: a
+  12-pounder at 100 m within 0.01 m and 0.01 m over its speed of the placed second). The aim flies the solver's `air`;
+  a wind grid it reads (ATMO-01) is not in the aim, so a strike through a gusty grid lands where that wind takes it.
+  A tracked body (`track`) is not placed: `fireAt` fires point masses. A placed time before the solver's first step
+  fires at that step's start.
 - **Debug view and strike work (B5e).** `BallisticsDebug` draws a solver's rows for `physics/debug-view`: a shot's
   trail is its places at each `debugRender()` (one a frame, up to `trails` points; a strike between two frames is
   drawn by the strike's own lines, not the trail), and a hole is a circle of the record's diameter square to the line
@@ -13560,7 +13566,7 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   (tests/ballistics-debug.test.js): square through or into oak, one strike, no glance steps and two casts; a glance
   off oak or a bound off the sea takes the glance law's steps. Strikes stay in TypeScript (point 6 of BREAK-05 open).
 - **Not built yet:** craters (above) and splinters.
-- **Size:** the entry is 22,779 B gzip (20,988 B before the debug source and the strike work counts; 19,284 B before McDrag; 18,983 B before the kernel option; 18,724 B before the floating origin; 17,176 B before the station weather, banded coefficients and range cards; 14,240 B before the standard drag tables, seven tables an app that imports one of drops the rest of; 13,648 B before the dispersion; 12,526 B before the firing solution; 11,441 B before the spin drift; 11,008 B before the roll and the bounded steps; 9,259 B before the ground, the record and the turn; 7,243 B before strikes; 4,483 B before the solver). Core and Stage gain zero bytes.
+- **Size:** the entry is 23,182 B gzip (22,779 B before the placed strikes; 20,988 B before the debug source and the strike work counts; 19,284 B before McDrag; 18,983 B before the kernel option; 18,724 B before the floating origin; 17,176 B before the station weather, banded coefficients and range cards; 14,240 B before the standard drag tables, seven tables an app that imports one of drops the rest of; 13,648 B before the dispersion; 12,526 B before the firing solution; 11,441 B before the spin drift; 11,008 B before the roll and the bounded steps; 9,259 B before the ground, the record and the turn; 7,243 B before strikes; 4,483 B before the solver). Core and Stage gain zero bytes.
 
 Light through leaves (2026-11-29). `ScatterOptions.leafTransmission` adds a Lambertian transmission lobe,
 albedo x T x 0.96 x (1 - metalness) x max(-f.l, 0) / pi, to core's direct light where the sun is behind the face seen,

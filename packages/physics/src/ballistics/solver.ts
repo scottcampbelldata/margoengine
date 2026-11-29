@@ -50,6 +50,8 @@ import { type Medium, passageTime, penetration, residualSpeed } from './penetrat
 import { passage, ricochet } from './ricochet.js';
 import { type Air, FLIGHT_WORDS, type FlightModel, type Shot, airDrag, flightModel, stepFlight } from './flight.js';
 import type { BallisticsKernel } from './kernel.js';
+import { type Aim, type AimOptions, aim } from './aim.js';
+import { type Dispersion, disperse } from './dispersion.js';
 
 type Vec3 = readonly [number, number, number];
 
@@ -58,13 +60,14 @@ export const SHOT_WORDS = 16;
 /**
  * The layout version of the shots field. A row is: 0 the shot's serial (1 and up, rising by one a shot; 0 an empty
  * row), 1 its type (the index into the solver's `shots`), 2-4 its position (m), 5-7 its velocity (m/s), 8 its time of
- * flight (s), 9 its state (1 flying, 2 ended, 3 lodged in a body and carried by it), 10 the kernel body row that
+ * flight (s; while it waits, the world time it fires at), 9 its state (1 flying, 2 ended, 3 lodged in a body and
+ * carried by it, 4 waiting to be fired at a placed time), 10 the kernel body row that
  * carries it (a tracked body, or the body it lodged in; -1 for a point mass in flight), 11 the length of the path
  * flown (m), 12-14 a lodged shot's place in its body's frame (m), or the change of velocity the solver's push gave a
  * tracked body last step (m/s), 15 its spin (rad/s, positive right-handed: a shot with `Shot.spin` fired from its
  * twist, 0 for a point mass and after it strikes anything).
  */
-export const SHOT_LAYOUT = 3;
+export const SHOT_LAYOUT = 4;
 
 /** f64 words of a row of the `'<id>:strikes'` ring. */
 export const STRIKE_WORDS = 24;
@@ -172,6 +175,26 @@ export interface BallisticsParams {
   readonly targets?: readonly Target[];
   /** The medium of every body not listed in `targets`. Default none: shots fly through them. */
   readonly otherwise?: Medium;
+}
+
+/** How `BallisticsSolver.strikeAt` aims: `aim`'s options, and a gun's dispersion about the aimed round. */
+export interface StrikeAtOptions extends AimOptions {
+  /** Spreads of the gun (`M855_M4`, say): the round leaves turned by its jump, as `disperse` turns it (default none). */
+  readonly dispersion?: Dispersion;
+  /** The dispersion's seed, 0 to 2^32 - 1 (default 0). */
+  readonly seed?: number;
+  /** The dispersed round's number, 0 to 2^53 (default the shot's serial). */
+  readonly round?: number;
+}
+
+/** A strike placed by `BallisticsSolver.strikeAt`: the shot's serial, the aim it was laid with and when it fires. */
+export interface PlacedStrike {
+  /** The shot's serial, as `fire` returns it. */
+  readonly serial: number;
+  /** The firing solution to the target (its `time` the time of flight, s). */
+  readonly aim: Aim;
+  /** The world time it fires at, s: the strike's time less the time of flight. */
+  readonly fires: number;
 }
 
 /** The work of one kind of strike in a step (`BallisticsSolver.strikeWork`). */
@@ -410,8 +433,9 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
     this.rows = host.allocate('ballistics-shots', this.capacity * SHOT_WORDS * 8, 'f64', SHOT_LAYOUT);
     if (this.strikeRows)
       this.record = host.allocate('ballistics-strikes', this.strikeRows * STRIKE_WORDS * 8, 'f64', STRIKE_LAYOUT);
-    // The serial of the last shot fired, of the last impact written and of the last strike recorded.
-    this.counter = host.allocate('ballistics-serial', 24, 'f64', 2);
+    // The serial of the last shot fired, of the last impact written and of the last strike recorded, and the world
+    // time the solver last stepped to.
+    this.counter = host.allocate('ballistics-serial', 32, 'f64', 3);
     // The rigid solver before this one fixed the body rows.
     if (this.bodies)
       this.impulses = host.allocate('ballistics-impulses', host.bodyRows() * IMPULSE_WORDS * 8, 'f64', 1);
@@ -473,7 +497,7 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
     for (let o = 0; o < rows.length && free < 0; o += SHOT_WORDS) {
       const state = rows[o]! > 0 ? rows[o + 9] : 0;
       if (state === 3 && (oldest < 0 || rows[o]! < rows[oldest]!)) oldest = o;
-      if (state !== 1 && state !== 3) free = o;
+      if (state !== 1 && state !== 3 && state !== 4) free = o;
     }
     if (free < 0) free = oldest;
     if (free >= 0) {
@@ -551,16 +575,83 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
 
   /**
    * Ends shot `serial` (it struck something, say, or lies lodged and is no longer wanted): its row reads state 2 and
-   * may be reused. True if it was flying or lodged.
+   * may be reused. True if it was flying, lodged or waiting to be fired.
    */
   remove(serial: number): boolean {
     const rows = this.words(this.rows!);
     for (let o = 0; o < rows.length; o += SHOT_WORDS)
-      if (rows[o] === serial && (rows[o + 9] === 1 || rows[o + 9] === 3)) {
+      if (rows[o] === serial && (rows[o + 9] === 1 || rows[o + 9] === 3 || rows[o + 9] === 4)) {
         rows[o + 9] = 2;
         return true;
       }
     return false;
+  }
+
+  /**
+   * Fires a point mass as `fire` does, but at world time `at` (s): its row waits (state 4) and the step that holds
+   * `at` flies it from `position` for the part of the step after `at`, so a film places a shot to the step's
+   * fraction. Returns its serial. A time before the solver's first step fires at that step's start.
+   * @throws MargoError (`unsupported`) for a bad type, position, velocity or time; (`state`) for a time the world has
+   * passed, or when every row is in use.
+   */
+  fireAt(type: number, position: Vec3, velocity: Vec3, at: number): number {
+    const now = this.clock;
+    if (!Number.isFinite(at) || Math.abs(at) > 1e9)
+      throw ballisticsError(`A placed shot's time is ${at} s; pass a finite world time, within 1e9 s.`);
+    if (at < now)
+      throw ballisticsError(
+        `A placed shot fires at ${at} s but the world is at ${now} s; pass a time from now on.`,
+        'state',
+      );
+    const serial = this.fire(type, position, velocity),
+      rows = this.words(this.rows!);
+    for (let o = 0; o < rows.length; o += SHOT_WORDS)
+      if (rows[o] === serial) {
+        rows[o + 8] = at;
+        rows[o + 9] = 4;
+      }
+    return serial;
+  }
+
+  /**
+   * Places a strike: lays shot `type` from `muzzle` on `target` at muzzle `speed` (m/s) by `aim` (low arc unless
+   * `options.arc`), and fires it so it arrives at world time `at` (s), turned by `options.dispersion` if given. The
+   * aim flies the solver's own air; a wind grid the solver reads is not in it.
+   * @throws MargoError (`unsupported`) for what `aim`, `disperse` or `fireAt` refuse; (`state`) when the time of
+   * flight puts the firing before now (a later strike, a nearer gun or a faster shot fixes it).
+   */
+  strikeAt(
+    type: number,
+    muzzle: Vec3,
+    target: Vec3,
+    at: number,
+    speed: number,
+    options: StrikeAtOptions = {},
+  ): PlacedStrike {
+    const model = this.models[type];
+    if (!model)
+      throw ballisticsError(
+        `Shot type ${type} is not one of the solver's ${this.models.length} shots; pass its index.`,
+      );
+    if (!Number.isFinite(at)) throw ballisticsError(`A placed strike's time is ${at} s; pass a finite world time.`);
+    const laid = aim(model, muzzle, target, speed, options),
+      fires = at - laid.time;
+    if (fires < this.clock)
+      throw ballisticsError(
+        `A strike at ${at} s takes ${laid.time} s of flight, so it fires at ${fires} s, before the world's ${this.clock} s; place it later, or the gun nearer.`,
+        'state',
+      );
+    const counter = this.words(this.counter!),
+      round = options.round ?? counter[0]! + 1,
+      velocity = options.dispersion
+        ? disperse(laid.velocity, options.dispersion, options.seed ?? 0, round)
+        : laid.velocity;
+    return { serial: this.fireAt(type, muzzle, velocity, fires), aim: laid, fires };
+  }
+
+  /** The world time the solver last stepped to, s (0 before its first step). */
+  get clock(): number {
+    return this.words(this.counter!)[3]!;
   }
 
   /** The shots field's rows now, a fresh view (`SHOT_WORDS` a row): read it, do not keep it across steps. */
@@ -1059,15 +1150,27 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
     }
     for (let o = 0; o < rows.length; o += SHOT_WORDS) {
       if (rows[o]! > 0 && rows[o + 9] === 3) this.carry(rows, o, bodies, dt);
+      // A placed shot fires in the step that holds its time and flies the part of the step after it; it was not in
+      // the kernel's pass, which is the whole step's.
+      let start = dt,
+        placed = false;
+      if (rows[o]! > 0 && rows[o + 9] === 4) {
+        const at = rows[o + 8]!;
+        if (at >= time + dt) continue;
+        start = at > time ? time + dt - at : dt;
+        rows[o + 8] = 0;
+        rows[o + 9] = 1;
+        placed = true;
+      }
       if (!(rows[o]! > 0) || rows[o + 9] !== 1) continue;
       const f = this.models[rows[o + 1]!]!,
         body = rows[o + 10]!;
       if (body < 0) {
         // A point mass: the flight law's own step, then what stood in its way, then the ground. A shot that strikes
         // flies the rest of the step from where the strike left it: four strikes a step at most.
-        let left = dt;
+        let left = start;
         for (let pass = 0; pass < 4 && left > 0 && rows[o + 9] === 1; pass++) {
-          if (pass === 0 && first) {
+          if (pass === 0 && first && !placed) {
             state.set(first.subarray(FLIGHT_WORDS * flown, FLIGHT_WORDS * flown + FLIGHT_WORDS));
             work += firstSteps![flown++]!;
           } else {
@@ -1205,6 +1308,7 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
     }
     this.samples = null;
     this.stepsTaken += work;
+    this.words(this.counter!)[3] = time + dt;
   }
 
   exportPorts(tick: number): readonly Port[] {

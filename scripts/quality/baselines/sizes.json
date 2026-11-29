@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22489955,
+  "total": 22490358,
   "history": [
     {
       "date": "2026-10-24",
@@ -16866,6 +16866,12 @@
       "commit": "pending",
       "reason": "physics/ballistics 20,988 -> 22,779 B gzip: BallisticsDebug, the debug source of shots and strikes for physics/debug-view (trails, strikes by kind, holes, dispersion cones; BREAK-04 and BREAK-05's debug view), and BallisticsSolver.strikeWork, the work count of each strike kind (BREAK-05 point 6). Kept in the entry as breakable keeps its debug view: a split entry would be re-exported by the game and margoengine facades for 1.7 kB, and with sideEffects false an app that never imports BallisticsDebug drops it. Core and stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "pending",
+      "reason": "physics/ballistics 22,779 -> 23,182 B gzip: placed strikes (BREAK-05 point 7): BallisticsSolver.fireAt fires a shot at a placed world time to the step's fraction, strikeAt lays it by aim (and a seeded dispersion) to strike a placed target at a placed time, the clock kept in the solver's state. Core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17737,7 +17743,7 @@
     "@margoengine/physics/aeolian": 8969,
     "@margoengine/physics/ageing": 8325,
     "@margoengine/physics/airborne": 12143,
-    "@margoengine/physics/ballistics": 22779,
+    "@margoengine/physics/ballistics": 23182,
     "@margoengine/physics/ballistics/kernel": 4092,
     "@margoengine/physics/boundary-layer": 5681,
     "@margoengine/physics/breach": 6888,

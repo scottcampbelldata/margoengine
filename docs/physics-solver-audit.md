@@ -4996,3 +4996,11 @@ kind's strikes, glance steps and casts for the last step (square through or into
 a glance and a bound off the sea: the glance law's steps, which dominate). Point 6 stays open until strikes run in
 the Rust kernel or the counts prove them off the hot loop. BREAK-05 stays at 3 of 8. A stale `SHOT_LAYOUT` 2 in
 tests/coupling/ballistics-strikes.test.js (the layout is 3 since the spin word) is corrected.
+
+2026-11-29, B5f: **BREAK-05 point 7 (direction) met, 4 of 8** (met: 4, 5, 7, 8). `fireAt` fires a shot at a placed
+world time, flown from its muzzle for the part of the step after it (a shot row waits in state 4; `SHOT_LAYOUT` 4);
+`strikeAt` lays it by `aim` to strike a placed target at a placed time, with an optional seeded `dispersion` about it
+(round n of a seed always the same); the strikes ring is what a renderer or a crater reads. Tests
+(tests/ballistics-placed.test.js): a 12-pounder strikes oak at 100 m within the aim's 0.01 m and at the placed
+second; a placed shot is the shot fired between steps bit for bit at a step's start and the flight law over the
+rest of its step inside one; the same bits through a snapshot and a seek and on the Rust kernel. Open: 1, 2, 3, 6.

@@ -66,7 +66,7 @@ test('a point mass in the world is the flight law, step for step, and ends at th
   assert.equal(solver.fire(0, [0, 1, 0], [1, 0, 0]), 2);
   assert.equal(solver.shotRows()[0], 2);
   assert.equal(solver.shotsField.name, 'ballistics:shots');
-  assert.equal(SHOT_LAYOUT, 3);
+  assert.equal(SHOT_LAYOUT, 4);
 });
 
 test('a spinning shot in the world is the modified point mass, step for step, its spin in word 15', () => {
