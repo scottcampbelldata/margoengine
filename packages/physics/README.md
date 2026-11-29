@@ -11260,6 +11260,49 @@ pieces live when it was taken, so take it after the last break. The fracture hel
 `voronoiFractureGeometry`, `voronoiFractureDecomposition` (a concave mesh's parts), `voronoiFracturePolyhedron` and
 `computePolyhedronMassProperties` give the cells and their mass properties without a world.
 
+In a physics world (`@margoengine/physics/world`), `BreakableSolver` is the breakables' solver: other solvers reach
+them through fields, and the world snapshots and hashes their state with everything else. A shot through a pane:
+
+```ts
+import { Physics } from '@margoengine/physics';
+import { BreakableSolver, BreakableWorld, FRAGMENT_WORDS, impactsField } from '@margoengine/physics/breakable';
+import { PhysicsWorld, RigidSolver } from '@margoengine/physics/world';
+
+await Physics.load();
+const physics = new Physics(null, { fixedTimestep: 1 / 60 });
+const breakables = new BreakableWorld(physics);
+const pane = breakables.add(null, { size: [2, 2, 0.1], position: [0, 1, 0], anchors: 'bottom' });
+const solver = new BreakableSolver([impactsField('ballistics')]);
+const world = new PhysicsWorld({ rate: { num: 24, den: 1 } });
+world.add(new RigidSolver(), { physics }).add(solver, { breakables });
+solver.applyImpact([0, 1, 0.05], [0, 0, -400], 1.5);
+world.advance(24);
+console.log(pane.broken, solver.fragmentRows().length / FRAGMENT_WORDS, 'pieces');
+```
+
+- **Impacts in.** `new BreakableSolver(impacts, id = 'breakable')` reads each impacts field it is given:
+  `impactsField(writerId)`, the field `<writerId>:impacts` that solver `writerId` owns, a ring of f64 rows of
+  `IMPACT_WORDS` (12; layout `IMPACT_LAYOUT`): point x, y, z (m); direction of travel (a unit vector, or zeros);
+  impulse (N s); energy left in the target (J; below 0 when not known); contact area (m², 0 for the body's own
+  `impactRadius`; a larger area widens the damage zone); the kernel body row struck (-1 for every piece within reach);
+  the time (s); and the serial (1, 2, 3...; 0 for an empty row). The writer puts impact n at row (n - 1) mod its rows
+  and adds the impulse to the struck body's `bodyImpulses` row itself: the solver decides the fracture and pushes no
+  free body, so momentum is counted once (pieces off a fixed structure take 0.35 of it). Each serial is taken once; a
+  ring lapped before its rows were taken throws `MargoError` `state`. A field nobody writes yet is skipped.
+- **Fragments out.** `solver.fragmentsField` (`<id>:fragments`) holds the live fragments in id order, f64 rows of
+  `FRAGMENT_WORDS` (16; layout `FRAGMENT_LAYOUT`): id (0 ends the list), the breakable body's id, kernel body row,
+  mass (kg), centre of mass (m), velocity (m/s), angular velocity (rad/s), volume (m³), age (s), 1 while asleep.
+  `solver.fragmentRows()` is a copy, and `solver.counts` gives `{ impacts, fragments }` taken and made so far.
+- **Without a field.** `solver.applyImpact(point, impulse, radius?)` keeps an impact in the solver's state for its next
+  step, as a row would be. It is what an `ExplosionSolver` or `BlastSolver` takes as its `breakables`: both add
+  their impulse to `bodyImpulses` themselves, so give them the solver, not the `BreakableWorld`, whose
+  `applyImpact` pushes the body as well. `breakables.deposit({ point, direction?, impulse, energy?, area?, bodyRow?
+  })` is the same impact applied at once, for code outside a world.
+- **Order.** The solver reads `bodies`, so it steps after the rigid solver. A writer that also reads the fragments
+  is coupled with both: `world.couple([writerId, 'rigid', 'breakable'], 'staggered')`.
+- **Snapshots.** The world's snapshot carries the breakable state; restore it before the next break, since the rigid
+  world cannot go back across one (`MargoError` `state`).
+
 What it does not do (`docs/limits.md`): a concave mesh passed as `geometry` breaks as its convex hull (pass its
 `convexDecomposition` as `parts`, whose cells fill the parts' hulls); the fast tier's damage is an impulse budget per
 bond; the energy tier treats each piece as one particle of a measured stone and resolves fragments down to the cell

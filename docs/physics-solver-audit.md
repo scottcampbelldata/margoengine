@@ -4168,11 +4168,19 @@ The P9 checklist of docs/physics-parity-bar.md is met (b63a217ba). Against the e
    mesh by planes through the hit; this has bonds, anchors, debris policy, runtime and pre-fracture, blast damage and
    snapshots. A concave mesh breaks as itself through `parts` (2026-11-28, `tests/breakable-concave.test.js`); the
    decomposition is the caller's step and the cells fill the parts' hulls.
-4. **Coupling: open.** `BreakableWorld` is an attachment of the rigid world (`Physics`), two-way with DYN-01 (contacts
-   damage bonds, pieces become bodies), but it is not a framework `Solver`, reads and writes no field and has no
-   `tests/coupling` harness test. Explosives (FIRE-04, FIRE-05) reach it by a direct `applyImpact` call. Nothing is
-   published for SOUND-04 or dust. Next: a framework `BreakableSolver` with an impact input field and a fragments
-   output field, which BREAK-05 (terminal ballistics, another lane) will drive once it is on main.
+4. **Coupling: met for the neighbours on main (2026-11-28).** `BreakableSolver` is the framework solver
+   (docs/physics-framework.md, section 4, "impacts" and "fragments"): it reads each writer's impacts field (point,
+   direction, impulse, energy, contact area, body row, time, serial), reads `bodies` and writes the fragments field.
+   `tests/coupling/breakable.test.js` holds it to the harness: an impact row breaks a crate and the striker reads the
+   fragments back (effect both ways); the striker's 5,000 N s, delivered through `bodyImpulses`, is the pieces'
+   momentum to f32 rounding (counted once); the energy tier reads the energy word; the same hash at 24, 30 and 60
+   frames a second and after a snapshot, a seek and a capped re-run across a break's debris; a lapped ring is refused.
+   DYN-01 stays two-way through the rigid world (contacts damage bonds, pieces become bodies). FIRE-04 and FIRE-05
+   (the Mac's) still call `applyImpact` on what they are given: given the solver, the blast's impulse is the pieces'
+   momentum (the regression test); given the `BreakableWorld`, it is added twice (KB-BREAK-BLASTTWICE1, the
+   explosives' change, written in the Mac handoff). BREAK-04/05 (ballistics, another lane) builds against the
+   impacts field. Nothing is published for SOUND-04 or dust beyond the fragments field; their readers are their
+   builders' to add.
 5. **Robustness: partly.** Inputs are refused with coded errors; there is no sweep across the documented range.
 6. **Scale: open.** The Voronoi clip and mass properties are TypeScript, with no recorded work counts. The counts come
    first; a Rust port only if they show the clip is hot.

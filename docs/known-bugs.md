@@ -16,6 +16,20 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Regression:** `packages/physics/tests/coupling/ship.test.js`, "ShipSolver on a track while gathering way beside a quay: a seek equals a continuous run".
 - **The class check:** `packages/physics/tests/coupling/ship-snapshot-class.test.js` runs every ship option while it changes and holds each to seek-equals-continuous: the speed order in level ice, in pack ice, in an irregular sea and beside a quay, the autopilot on a track, a heading held on the bow thruster, and planing, sailing and rowing. With 5ba4b993a reverted it fails on level ice, the sea and the quay.
 
+### Open 2026-11-28: a blast or a fragment hit on a breakable body given as a `BreakableWorld` adds its impulse twice (KB-BREAK-BLASTTWICE1, physics explosive)
+
+- **Repro:** a world with a `RigidSolver`, an `ExplosionSolver` with a 1 kg charge and a `BlastSolver` made with
+  `breakables: breakableWorld`, and a free 1 by 4 by 4 m breakable panel of 100 kg/m³ 20 m away: after 20 frames the
+  pieces carry 625.6 N s where the blast put 504.3 N s into `bodyImpulses`
+  (`packages/physics/tests/coupling/breakable.test.js`, the last test, with `run('world')`).
+- **Cause:** `BlastSolver.step` and `ExplosionSolver`'s hits add each impulse to the body's `bodyImpulses` row and
+  then call `breakables.applyImpact(point, impulse)`. `BreakableWorld.applyImpact` is the call for code that has no
+  other way to push the body: it applies the impulse to the body (or 0.75 of it to the pieces) as well as the damage.
+  The fix on the breakable side is in: `BreakableSolver.applyImpact` takes the same call, decides the fracture after
+  the rigid step that landed the impulse and adds no momentum (the regression test, with `run('solver')`). What is
+  left is the explosives' (the Mac's rows, FIRE-04 and FIRE-05): publish an impacts field, or document and check that
+  `breakables` is a `BreakableSolver` (physics-handoff-for-mac.md).
+
 ### Open 2026-11-28: a convex hull with a face a few millionths of its size across is refused as not convex (KB-HULL-MICROFACE1, physics hull)
 
 - **Repro:** `physics.addBody(null, { colliders: { shape: 'convexHull', points } })` with the ten points

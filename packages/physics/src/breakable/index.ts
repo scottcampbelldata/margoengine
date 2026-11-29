@@ -12,10 +12,20 @@ export type {
   BreakableExplosionOptions,
   BreakableFractureMode,
   BreakableFragment,
+  BreakableImpact,
   BreakableSnapshot,
   BreakableWorldOptions,
   BreakEvent,
 } from './breakable.js';
+export {
+  BreakableSolver,
+  FRAGMENT_LAYOUT,
+  FRAGMENT_WORDS,
+  IMPACT_LAYOUT,
+  IMPACT_WORDS,
+  impactsField,
+} from './solver.js';
+export type { BreakableSolverCounts, BreakableSolverParams } from './solver.js';
 export {
   breakageProbability,
   FRACTURE_MATERIALS,

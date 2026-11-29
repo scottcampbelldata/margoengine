@@ -115,6 +115,26 @@ export interface BreakEvent {
   readonly fragments: readonly BreakableFragment[];
 }
 
+/**
+ * An impact given whole, for {@link BreakableWorld.deposit}: where it lands, which way it travels, its impulse, the energy
+ * it leaves in the target and the area it lands on. Its momentum is the caller's to deliver (a contact, or the rigid
+ * solver's `bodyImpulses`): the breakable world decides the fracture and pushes no free body.
+ */
+export interface BreakableImpact {
+  /** World-space point of the impact, m. */
+  readonly point: Vec3;
+  /** The way the striker travels (any length; default none). */
+  readonly direction?: Vec3;
+  /** Impulse, N s (0 or more): what the `'impulse'` criterion reads. */
+  readonly impulse: number;
+  /** Energy left in the target, J (0 or more): what the `'energy'` criterion reads (default: J² / 2m from the impulse). */
+  readonly energy?: number;
+  /** Contact area, m² (default 0): the damage reaches the larger of the body's impact radius and this area's radius. */
+  readonly area?: number;
+  /** The kernel body row struck (default -1: every breakable piece within reach of the point). */
+  readonly bodyRow?: number;
+}
+
 /** Options for {@link BreakableWorld.applyExplosion} and {@link BreakableBody.applyExplosion}. */
 export interface BreakableExplosionOptions {
   /** Upward lift share added to radial blast impulses so debris arcs upward (default `0.25`). */
@@ -827,6 +847,26 @@ export class BreakableBody {
     checkNonNegativeFinite(lift, 'Explosion lift');
 
     return this.applyDamageInternal(center, impulse, null, radius, true, lift);
+  }
+
+  /** @internal {@link BreakableWorld.deposit} on this body's pieces, its input checked there. */
+  depositInternal(
+    point: Vec3,
+    direction: [number, number, number] | null,
+    impulse: number,
+    energy: number,
+    area: number,
+    row: number,
+  ): readonly BreakableFragment[] {
+    const radius = Math.max(this.defaultImpactRadius, Math.sqrt(area / Math.PI));
+    const spawned: BreakableFragment[] = [];
+    for (const island of [...this._islands]) {
+      if (island.removed || !island.body.valid || (row >= 0 && island.body.row !== row)) continue;
+      if (island.isDebris && !this.secondaryFracture) continue;
+      const made = this.applyDamageToIsland(island, point, impulse, direction, radius, false, 0, true, energy);
+      for (let k = 0; k < made.length; k++) spawned.push(made[k]!);
+    }
+    return spawned;
   }
 
   /** Resets this breakable body to its undamaged intact state and cleans up all spawned fragments. */
@@ -2083,6 +2123,41 @@ export class BreakableWorld implements PhysicsAttachment {
     for (const body of [...this._bodies]) {
       const frags = body.applyImpact(point, impulse, radius);
       for (let i = 0; i < frags.length; i++) spawned.push(frags[i]!);
+    }
+    return spawned;
+  }
+
+  /**
+   * An impact whose momentum the caller delivers itself (a projectile or a blast that loads the body through the rigid
+   * solver's `bodyImpulses`, a contact): the fracture is decided from its impulse (`criterion: 'impulse'`) or the energy
+   * it leaves (`'energy'`), and no free body is pushed, so momentum is counted once. Pieces broken off a held structure
+   * take 0.35 of the impulse, the rest going to the ground through the anchor. {@link BreakableWorld.applyImpact} is the
+   * call that pushes as well.
+   * @throws MargoError (`unsupported`) for a value out of range, or an impact with neither impulse nor energy.
+   */
+  deposit(impact: BreakableImpact): readonly BreakableFragment[] {
+    this.assertLive();
+    checkVec3(impact?.point, 'Impact point');
+    const { impulse, energy = -1, area = 0, bodyRow = -1 } = impact;
+    checkNonNegativeFinite(impulse, 'Impact impulse');
+    if (impact.energy !== undefined) checkNonNegativeFinite(energy, 'Impact energy');
+    checkNonNegativeFinite(area, 'Impact area');
+    if (!(Number.isInteger(bodyRow) && bodyRow >= -1))
+      throw breakableInput(`Impact bodyRow must be a kernel body row or -1 (got ${bodyRow})`);
+    if (!(impulse > 0 || energy > 0))
+      throw breakableInput('An impact needs an impulse or an energy above 0; give one of them');
+    let direction: [number, number, number] | null = null;
+    if (impact.direction !== undefined) {
+      checkVec3(impact.direction, 'Impact direction');
+      const [x, y, z] = impact.direction;
+      const length = Math.hypot(x, y, z);
+      if (length > 0) direction = [x / length, y / length, z / length];
+    }
+    const spawned: BreakableFragment[] = [];
+    for (const body of [...this._bodies]) {
+      if (body.removed) continue;
+      const made = body.depositInternal(impact.point, direction, impulse, energy, area, bodyRow);
+      for (let i = 0; i < made.length; i++) spawned.push(made[i]!);
     }
     return spawned;
   }

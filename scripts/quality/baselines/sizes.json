@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22347752,
+  "total": 22350130,
   "history": [
     {
       "date": "2026-10-24",
@@ -16512,6 +16512,12 @@
       "commit": "simd-contact-batches",
       "reason": "@margoengine/physics budget 1013233 to 1044771 B gzip, by the 31,538 B the four-wide contact batches of 2cc5dd4e6 add to the three kernel blueprints (SIMD 352,266 to 366,682 B, threads 326,023 to 340,472 B, scalar 335,614 to 338,287 B): the contact rows' program is carried once for one lane and once for four in the SIMD and threads builds. The scalar build first carried both and grew 27,988 B; it now solves a batch's pairs one after another, the same bits, and keeps one copy. One program for both widths, with the one-lane pairs as idle-lane batches, would save about 14 kB a build and solve the 16 to 45 percent of rows that go one at a time in four lanes for nothing. The entry measured 1,148,576 B with these: the other 125,986 B came with the kernel commits b8fac3f54 to 9f5e55395, which recorded none and whose owners record or shrink it, so this budget does not cover it. Core and stage gain zero bytes.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "breakable-solver",
+      "reason": "BREAK-01 in the physics framework: BreakableSolver (impacts fields in, a fragments field out, the breakable state mirrored into a world region for snapshot and hash, a ring for impacts given by call) and BreakableWorld.deposit, an impact that adds no momentum. Measured before -> after: 23,780 -> 26,089 B gzip. Worth it: explosives and ballistics reach breakables through fields with momentum counted once, and the world snapshots them. A split into an entry of its own would save a non-world user 2.3 kB before tree-shaking and cost every world user a second import for one feature; a bundler drops the class when it is unused.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17383,7 +17389,7 @@
     "@margoengine/physics/airborne": 12143,
     "@margoengine/physics/boundary-layer": 5681,
     "@margoengine/physics/breach": 6888,
-    "@margoengine/physics/breakable": 24494,
+    "@margoengine/physics/breakable": 26872,
     "@margoengine/physics/bubbles": 4709,
     "@margoengine/physics/celestial": 13511,
     "@margoengine/physics/clouds": 11687,
