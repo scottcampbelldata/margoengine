@@ -1,15 +1,18 @@
 // Pixel maths of the shot tool's capture (tools/shot/driver.js runs it in the page; tests/shot-file.test.js runs it in
-// Node): sub-frames summed in linear light, a Catmull-Rom (Keys cubic) downsample of the colour from the supersampled
+// Node): sub-frames summed in linear light, a cubic (Mitchell-Netravali) downsample of the colour from the supersampled
 // canvas to the shot's size and an area-filter one of its masks, and one encode to 8-bit sRGB with a blue-noise dither.
 // The functions use no imports and nothing of this module but each other, because render.mjs installs their source in
 // the page together (pixelScript).
 //
 // Sources: accumulation of sub-frames over the shutter, Haeberli and Akeley, "The accumulation buffer: hardware support
 // for high-quality rendering", SIGGRAPH 1990. Area (box) resampling in linear light, Wolberg, "Digital Image Warping",
-// IEEE Computer Society Press 1990, chapter 5. The colour's reconstruction filter: Keys, "Cubic Convolution
-// Interpolation for Digital Image Processing", IEEE TASSP 29(6), 1981, https://doi.org/10.1109/TASSP.1981.1163711 (a =
-// -0.5, the Catmull-Rom spline); Mitchell and Netravali, "Reconstruction Filters in Computer Graphics", SIGGRAPH 1988
-// (the B, C family it belongs to, B = 0, C = 0.5); Pharr, Jakob and Humphreys, "Physically Based Rendering", 4th ed.,
+// IEEE Computer Society Press 1990, chapter 5. The colour's reconstruction filter: Mitchell and Netravali,
+// "Reconstruction Filters in Computer Graphics", SIGGRAPH 1988 (the B, C family, here B = 5/24, C = 19/48 on its line
+// B + 2C = 1); Keys, "Cubic Convolution Interpolation for Digital Image Processing", IEEE TASSP 29(6), 1981,
+// https://doi.org/10.1109/TASSP.1981.1163711 (B = 0, Catmull-Rom, used first: it rang to black, KB-SHOT-RESOLVE2);
+// a bound measured and not taken, Zalesak, "Fully multidimensional flux-corrected transport algorithms for fluids",
+// J. Comput. Phys. 31(3), 1979; spaces measured and not taken, Karis, "High Quality Temporal
+// Supersampling", SIGGRAPH 2014 Advances in Real-Time Rendering; Pharr, Jakob and Humphreys, "Physically Based Rendering", 4th ed.,
 // 2023, section 8.8 (filters over a pixel's samples); compared by ISO 12233:2017 slanted-edge MTF (Burns, "Slanted-Edge
 // MTF for Digital Camera and Scanner Analysis", PICS 2000), KB-SHOT-RESOLVE1 in docs/limits.md. The sRGB transfer
 // functions, IEC 61966-2-1:1999. Blue-noise dither arrays by the void-and-cluster method, Ulichney, "The
@@ -55,14 +58,14 @@ export function areaWeights(from, to) {
 }
 
 /**
- * The colour's resolve filter from `from` pixels to `to` pixels along one axis, laid out like `areaWeights`: Keys' cubic
- * convolution kernel with a = -0.5 (Catmull-Rom), two output pixels either side of output pixel j's centre, read at the
- * input pixels' centres and scaled to add up to 1 (a pixel at the frame's edge loses the taps beyond it). Against the box
- * of `areaWeights` it keeps the detail under half the Nyquist rate (slanted-edge MTF at 0.25 cycles a pixel 0.93, the
- * box 0.92 at a 2x step) and lets almost nothing above Nyquist fold back as single bright or dark pixels (0.06 at 0.75
- * cycles, the box 0.36), and its sharpness is the same at every step, where the box's blurs at a step that is not a
- * whole number (KB-SHOT-RESOLVE1). At the same size it is the identity. The last weight takes what rounding leaves, so
- * the weights summed in order are exactly 1 and a flat field stays exact.
+ * The colour's resolve filter from `from` pixels to `to` pixels along one axis, laid out like `areaWeights`: Mitchell
+ * and Netravali's cubic at B = 5/24, C = 19/48, two output pixels either side of output pixel j's centre, read at the
+ * input pixels' centres and scaled to add up to 1 (a pixel at the frame's edge loses the taps beyond it). It keeps the
+ * detail under half the Nyquist rate as the films' 1.5x box did (slanted-edge MTF at 0.25 cycles a pixel 0.87, the box
+ * 0.86) and lets almost nothing above Nyquist fold back as single bright or dark pixels (0.05 to 0.08 at 0.75 cycles, the
+ * 2x box 0.36), and its sharpness is the same at every step, where the box's blurs at a step that is not a whole number
+ * (KB-SHOT-RESOLVE1, KB-SHOT-RESOLVE2). At the same size it is the identity. The last weight takes what rounding leaves,
+ * so the weights summed in order are exactly 1 and a flat field stays exact.
  */
 export function cubicWeights(from, to) {
   const scale = from / to,
@@ -72,10 +75,25 @@ export function cubicWeights(from, to) {
     count = new Int32Array(to),
     offset = new Int32Array(to),
     list = [];
-  const keys = (x) => {
+  // Mitchell and Netravali's cubic at B = 5/24, C = 19/48 (on their line B + 2C = 1), times 6; the scale goes with the
+  // normalising below.
+  const kernel = (x) => {
     const t = Math.abs(x);
-    return t < 1 ? (1.5 * t - 2.5) * t * t + 1 : t < 2 ? ((-0.5 * t + 2.5) * t - 4) * t + 2 : 0;
+    return t < 1
+      ? ((31 / 4) * t - 105 / 8) * t * t + 67 / 12
+      : t < 2
+        ? (((-31 / 12) * t + 105 / 8) * t - 43 / 2) * t + 67 / 6
+        : 0;
   };
+  // At the same size there is nothing to resample: the canvas is kept as it is (a cubic with B above 0 does not
+  // interpolate, so filtering would only blur it).
+  if (from === to)
+    return {
+      first: Int32Array.from({ length: to }, (_, j) => j),
+      count: new Int32Array(to).fill(1),
+      offset: Int32Array.from({ length: to }, (_, j) => j),
+      weights: new Float64Array(to).fill(1),
+    };
   for (let j = 0; j < to; j++) {
     const centre = (j + 0.5) * scale,
       start = Math.max(0, Math.ceil(centre - 2 * span - 0.5)),
@@ -83,7 +101,7 @@ export function cubicWeights(from, to) {
       taps = [];
     let total = 0;
     for (let i = start; i <= end; i++) {
-      const w = keys((i + 0.5 - centre) / span);
+      const w = kernel((i + 0.5 - centre) / span);
       taps.push(w);
       total += w;
     }
@@ -131,7 +149,7 @@ export function addSubframe(sum, { width, height, rgba, half, stride }) {
 }
 
 /**
- * The kept frame from the summed sub-frames: the mean of `count` sub-frames, the Catmull-Rom filter (`cubicWeights`) from
+ * The kept frame from the summed sub-frames: the mean of `count` sub-frames, the cubic filter (`cubicWeights`) from
  * `width` x `height` to `outWidth` x `outHeight`, then one encode to 8-bit sRGB with the blue-noise dither `noise` (ranks 0 to n - 1 of a
  * `noiseSize` square, tiled; each channel reads it at its own offset), remapped to a triangular law two levels wide so
  * the dither's noise does not depend on where a colour falls between two codes, so the step from float to 8 bits leaves no
@@ -142,8 +160,9 @@ export function addSubframe(sum, { width, height, rgba, half, stride }) {
 export function resolveFrame({ sum, width, height, count, outWidth, outHeight, noise, noiseSize, precise }) {
   if (precise && precise.length !== outWidth * outHeight * 3)
     throw new RangeError(`precise holds ${precise.length} floats, not ${outWidth} x ${outHeight} x 3`);
-  // The colour takes the Catmull-Rom filter (cubicWeights, KB-SHOT-RESOLVE1); its overshoot past 0 or 1 at a hard edge
-  // is clipped by the encode below. Masks, motion and nearness keep the area filter: they are shares of the footprint.
+  // The colour takes the cubic of cubicWeights (KB-SHOT-RESOLVE1, KB-SHOT-RESOLVE2); its overshoot past 1 at a hard edge
+  // and undershoot below 0 are clipped by the encode below (KB-SHOT-RESOLVE3: a pixel can still clip to black). Masks,
+  // motion and nearness keep the area filter: they are shares of the footprint.
   const across = cubicWeights(width, outWidth),
     down = cubicWeights(height, outHeight),
     rows = new Float32Array(outWidth * height * 3);

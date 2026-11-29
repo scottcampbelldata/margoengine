@@ -13,7 +13,7 @@
 //   not depend on the browser compositing the canvas: in a session with no desktop, such as a Windows SSH session, the
 //   compositor's copy is black while the GPU draws normally. Other canvases (WebGL2) are copied with drawImage.
 //   The canvas renders at the shot's size times its supersampling; sub-frames add up in linear light, and the kept
-//   frame is their mean taken down to the shot's size by Catmull-Rom (KB-SHOT-RESOLVE1), encoded once to 8 bits with
+//   frame is their mean taken down to the shot's size by a cubic (KB-SHOT-RESOLVE2), encoded once to 8 bits with
 //   a blue-noise dither (pixels.js, installed beside this as globalThis.__margoShotPixels). One sub-frame of an 8-bit canvas at the shot's own size
 //   is kept as its bytes are.
 // - masks() reads the shot's masks (AOVs) from textures the page gives, through a blit of their first channel into a

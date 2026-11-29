@@ -92,10 +92,10 @@ draws itself; sub-frame accumulation is for the shots that need it (fast sparks,
   is what core read). Use one sample for a scene with BLEND glass on NVIDIA: 4x MSAA there is not byte-repeatable
   between renders (KB5700f, KB1824, docs/limits.md), and the Orrery's dome is such glass.
 - **Supersampling.** The window, so the canvas that fills it, is `size` times `supersample`, each side rounded, at a
-  pixel ratio of 1. Each frame is taken down to `size` by the Catmull-Rom filter (Keys 1981: each output pixel takes
-  the canvas pixels within two output pixels of its centre, weighted by the cubic at their distance) in linear light,
-  so a black and white pair makes sRGB 188, not 128, and the frame is as sharp at 1.5x as at 2x (KB-SHOT-RESOLVE1,
-  docs/limits.md). A step that is not a whole number buys less than its sample count: 2x is the setting that takes
+  pixel ratio of 1. Each frame is taken down to `size` by Mitchell and Netravali's cubic at B = 5/24, C = 19/48 (each
+  output pixel takes the canvas pixels within two output pixels of its centre, weighted by the cubic at their distance)
+  in linear light, so a black and white pair makes sRGB 188, not 128, and the frame is as sharp at 1.5x as at 2x
+  (KB-SHOT-RESOLVE1, KB-SHOT-RESOLVE2, docs/limits.md). At `supersample` 1 the canvas is kept as it is. A step that is not a whole number buys less than its sample count: 2x is the setting that takes
   one-sample speckle down. Masks are made at the canvas size, `sky` and `water` included, and taken down by the area
   filter (each output pixel takes every canvas pixel by the share of it inside its footprint; Wolberg 1990), so an edge
   pixel of a mask holds the share it covers, with an exact half rounding down to 127: 128 and above (inside, to the

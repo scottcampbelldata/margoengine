@@ -46,6 +46,42 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   MASK cards, so they write depth and the layer beneath fails the depth test in any order; dispose blends them again.
   Regression: `packages/humans/test/humans.test.js` "hair cards a file marks BLEND cut by sample coverage ...".
 
+### Open 2026-11-29: the shot resolve's cubic still rings some pixels below 0, which the encode clips to black (KB-SHOT-RESOLVE3, tools/shot)
+
+- **Repro:** `tests/shot-resolve.test.js` "fewer values ring to black": bright specks over a near-black ground (0.002
+  linear) resolve with 10,452, 9,060 and 9,660 channel values at 0 at 1.5x, 2x and 3x though every canvas sample is
+  above 0; on the treeline's shallow, meadow and climb canvases, 749 values at 2x. On Above the Treeline's ten stills at 4x and 2x it shows
+  most in caption and end-card text: near-black pixels (0, 0, about 12) inside the dark text box beside white letters,
+  which lift opening from 1.5 to 7.7 ppm, treeline 3.9 to 15.5 and credit 2.4 to 7.7.
+- **Cause:** the filter has negative lobes (B = 5/24, C = 19/48), taken in linear light, where a dark pixel beside a
+  bright one sits near 0, and the encode clips what goes below.
+- **Tried, not taken (bench at 1.5x, 2x, 3x; MTF at 0.25 and 0.75 on a 0.1 to 0.9 slanted edge):** holding the output
+  at or above the lowest sample under the filter's support, on the low side only (Zalesak, J. Comput. Phys. 31, 1979):
+  speckle 270, 216 and 144 ppm, no black where the samples are above 0 and the mean unchanged, but MTF at 0.25 0.839,
+  0.843 and 0.846 (the bar is 0.86) and at 0.75 0.109 at 3x (the bar is 0.1), and on a 0.002 to 0.9 edge 0.843 at 2x
+  against plain clipping's 0.847: the edge's own dark side is the support's lowest sample, so the bound takes the
+  undershoot that makes the edge sharp. Filtering in sRGB-encoded values or log light fails MTF at 0.75 (0.12 to 0.30)
+  and darkens the mean; Karis's tonemap weight still clips. A positive floor at a fixed share of the positive lobes is
+  a tuned number and was not taken.
+- **Next:** a bound from the data that leaves a hard edge's undershoot alone: per tap pair, or from a low-order positive
+  filter's result (the low-order solution of flux-corrected transport). The test's bounds only come down.
+
+### Fixed 2026-11-29: the shot resolve's Catmull-Rom rang below 0 beside bright features and clipped those pixels to black (KB-SHOT-RESOLVE2, tools/shot)
+
+- **Repro:** Above the Treeline's ten stills at 4x MSAA and 2x on main 1e18289e06: speckle above the 1.5x box's on
+  every still but alpine (shallow 362 to 464 ppm, meadow 205 to 283, treeline 3.9 to 26.1), the new lone pixels pure
+  black (0, 0, 0) by sky behind fir needles and inside the caption box.
+- **Cause:** the filter is taken in linear light, where a dark pixel beside a bright one sits near 0, and Catmull-Rom's
+  negative lobe takes it below 0; the encode clips it to black. On the bench dark lone pixels outnumbered bright ones
+  two to one.
+- **Fix:** Mitchell and Netravali's cubic at B = 5/24, C = 19/48, the lowest speckle along B + 2C = 1 that keeps MTF at
+  0.25 cycles at least the films' 1.5x box (0.86) and at 0.75 at most 0.1 (bench at 2x: 533 to 246 ppm, black values
+  3,260 to 749; table in docs/limits.md). At the same size the canvas is kept as it is. The rest of the clipping is
+  KB-SHOT-RESOLVE3.
+- **Measured, ten stills:** opening 1.5 to 7.7, shallow 362 to 247, meadow 205 to 120, climb 94 to 37, trees 48 to 22, edge 23 to 18, treeline 3.9 to 15.5, alpine 3.9 to 0.5, summit 2.4 to 1.5, credit 2.4 to 7.7 (Catmull-Rom read 14.0, 464, 283, 112, 69, 40, 26.1, 3.9, 4.4 and 2.9); the rises on opening, treeline and credit are near-black pixels inside the caption and end-card text boxes beside white letters (KB-SHOT-RESOLVE3).
+- **Regression:** `tests/shot-resolve.test.js` (values clipped to black at or under the bound, which Catmull-Rom
+  exceeds: 13,647 against 10,452 at 1.5x; MTF at least 0.86 and at most 0.1; speckle falling; flat field exact).
+
 ### Fixed 2026-11-29: a GrassScatter meadow at 4x MSAA drew other bits from render to render (KB-SCATTER-COVERREPEAT1, KB5700f, scatter)
 
 - **Repro:** `node packages/scatter/test/grass-repeat.browser.mjs` on the RTX A6000 before the fix: four loads of

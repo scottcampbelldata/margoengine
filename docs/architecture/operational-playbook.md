@@ -775,6 +775,19 @@ one warning over two frames; exactly the need or no limit: traced, no warning; a
 copy per level runs in order; at the full level no copy). Missing: a run on a real OpenGL ES or Direct3D 11 class
 device.
 
+### Section 5 evidence: the shot resolve takes the colour down by a softer-lobed cubic (tools/shot, KB-SHOT-RESOLVE2, 2026-11-29)
+
+Catmull-Rom, taken in linear light, rang below 0 beside bright sub-pixel features, and the encode clipped those pixels
+to black: lone dark pixels by sky behind fir needles and inside captions, so at 4x MSAA and 2x the ten treeline stills
+read above the old 1.5x box's speckle. The colour now takes Mitchell and Netravali's cubic at B = 5/24, C = 19/48, the
+lowest speckle along B + 2C = 1 that keeps slanted-edge MTF at 0.25 cycles at least the films' 1.5x box (0.86) and at
+0.75 at most 0.1. Filtering in a tonemap-weighted, sRGB or log space, and holding the output at the support's lowest
+sample (Zalesak 1979), were measured and fail a bar (docs/limits.md). Evidence: `tests/shot-resolve.test.js` (MTF 0.868
+to 0.870 and 0.046 to 0.082; speckle falling; flat field exact; the identity at the same size; values clipped to black
+on specks over a near-black ground at or under the measured bound, which main's Catmull-Rom exceeds). Ten stills:
+opening 1.5 to 7.7, shallow 362 to 247, meadow 205 to 120, climb 94 to 37, trees 48 to 22, edge 23 to 18, treeline 3.9 to 15.5, alpine 3.9 to 0.5, summit 2.4 to 1.5, credit 2.4 to 7.7 (Catmull-Rom read 14.0, 464, 283, 112, 69, 40, 26.1, 3.9, 4.4 and 2.9); the rises on opening, treeline and credit are near-black pixels inside the caption and end-card text boxes beside white letters (KB-SHOT-RESOLVE3). Changed: every shot's frames (a little softer than Catmull-Rom, as sharp as the 1.5x box). Missing: a bound
+from the data that stops the rest of the clipping (KB-SHOT-RESOLVE3); lane A moves the films to 2x with 4x MSAA.
+
 ### Section 5 evidence: the shot resolve takes the colour down by Catmull-Rom, not the box (tools/shot, KB-SHOT-RESOLVE1, 2026-11-29)
 
 The shot tool took each supersampled frame down to the shot's size by the area (box) filter. At a step that is not a

@@ -1,7 +1,10 @@
-// The shot resolve's colour filter (tools/shot/pixels.js cubicWeights, KB-SHOT-RESOLVE1): Catmull-Rom (Keys 1981) from
-// the supersampled canvas to the shot's size. A box (area) filter shared a canvas pixel between two output pixels at a
-// step that is not a whole number and none at a whole one, so its sharpness and its lone-pixel speckle jumped with the
-// supersample: on the treeline stills a 2x step gave twice the speckle of 1.5x. Plain data: no browser and no GPU.
+// The shot resolve's colour filter (tools/shot/pixels.js cubicWeights and resolveFrame): Mitchell and Netravali's cubic
+// at B = 5/24, C = 19/48 from the supersampled canvas to the shot's size. A box (area) filter
+// shared a canvas pixel between two output pixels at a step that is not a whole number and none at a whole one, so its
+// sharpness and its lone-pixel speckle jumped with the supersample: on the treeline stills a 2x step gave twice the
+// speckle of 1.5x (KB-SHOT-RESOLVE1). Catmull-Rom, which replaced it, rang below 0 beside a bright feature and clipped
+// to black, lone dark pixels by sky and captions (KB-SHOT-RESOLVE2); this cubic rings less, and what it still clips is
+// open (KB-SHOT-RESOLVE3). Plain data: no browser and no GPU.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { blueNoise, cubicWeights, linearToSrgb, resolveFrame, srgbToLinear } from '../tools/shot/pixels.js';
@@ -30,6 +33,26 @@ function canvas(w, h, step, value) {
       precise,
     });
   return { rgba, precise };
+}
+
+/** Integer hash of a cell to 0 to 1. */
+function hash(x, y) {
+  let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+/** Bright specks (0.9) a fifth of an output pixel across over `ground`, fixed in the picture: hashed cells of half an
+ * output pixel, three in ten holding a speck. */
+function specks(ground) {
+  return (x, y) => {
+    const cx = Math.floor(x * 2),
+      cy = Math.floor(y * 2);
+    if (hash(cx, cy) > 0.3) return ground;
+    const px = (cx + 0.2 + 0.6 * hash(cx + 7919, cy)) / 2,
+      py = (cy + 0.2 + 0.6 * hash(cx, cy + 7919)) / 2;
+    return Math.hypot(x - px, y - py) < 0.1 ? 0.9 : ground;
+  };
 }
 
 /** Pixels per million at least 24 luma levels above or below all eight neighbours (headless `speckle`'s count). */
@@ -88,25 +111,11 @@ test('a flat field resolves exactly at 1.5x, 2x and 3x', () => {
 });
 
 test('speckle falls as the supersample rises: 1.5x, 2x, 3x, on sub-pixel highlights drawn one sample a pixel', () => {
-  // Bright specks a fifth of an output pixel across, fixed in the picture (hashed cells of half an output pixel), over
-  // mid grey: what a one-sample canvas makes of sub-pixel flower heads and lit blade tips.
-  const hash = (x, y) => {
-    let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263);
-    h = Math.imul(h ^ (h >>> 13), 1274126177);
-    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-  };
-  const value = (x, y) => {
-    const cx = Math.floor(x * 2),
-      cy = Math.floor(y * 2),
-      r = hash(cx, cy);
-    if (r > 0.3) return 0.12;
-    const px = (cx + 0.2 + 0.6 * hash(cx + 7919, cy)) / 2,
-      py = (cy + 0.2 + 0.6 * hash(cx, cy + 7919)) / 2;
-    return Math.hypot(x - px, y - py) < 0.1 ? 0.9 : 0.12;
-  };
+  // Bright specks a fifth of an output pixel across over mid grey: what a one-sample canvas makes of sub-pixel flower
+  // heads and lit blade tips.
   const w = 320,
     h = 200,
-    ppm = STEPS.map((step) => speckle(canvas(w, h, step, value).rgba, w, h));
+    ppm = STEPS.map((step) => speckle(canvas(w, h, step, specks(0.12)).rgba, w, h));
   for (let k = 1; k < ppm.length; k++)
     assert.ok(
       ppm[k] < ppm[k - 1],
@@ -116,8 +125,9 @@ test('speckle falls as the supersample rises: 1.5x, 2x, 3x, on sub-pixel highlig
 
 test('a slanted edge keeps its in-band sharpness and folds back almost nothing (ISO 12233 MTF)', () => {
   // A 5 degree edge, 0.1 to 0.9 linear, drawn one sample a canvas pixel. Its edge spread binned at a quarter pixel across
-  // the edge, differentiated, Hamming-windowed and transformed (Burns, PICS 2000). The box filter measured 0.92 at 0.25
-  // cycles a pixel and 0.36 at 0.75 at a 2x step; Catmull-Rom 0.93 and 0.05 to 0.10 at 1.5x, 2x and 3x.
+  // the edge, differentiated, Hamming-windowed and transformed (Burns, PICS 2000). The bar at 0.25 cycles a pixel is the
+  // box filter at the 1.5x step the films shipped with, 0.86 (so no film is softer); at 0.75 it is 0.1. The box read 0.36
+  // at 0.75 at 2x, Catmull-Rom 0.93 and 0.05 to 0.10, this cubic 0.868 to 0.870 and 0.046 to 0.082.
   const w = 96,
     h = 96,
     slope = Math.tan((5 * Math.PI) / 180),
@@ -152,7 +162,21 @@ test('a slanted edge keeps its in-band sharpness and folds back almost nothing (
     };
     const inBand = mtf(0.25) / mtf(0),
       folded = mtf(0.75) / mtf(0);
-    assert.ok(inBand >= 0.92, `${step}x: MTF at 0.25 cycles ${inBand.toFixed(3)}`);
+    assert.ok(inBand >= 0.86, `${step}x: MTF at 0.25 cycles ${inBand.toFixed(3)}`);
     assert.ok(folded <= 0.1, `${step}x: MTF at 0.75 cycles ${folded.toFixed(3)}`);
+  }
+});
+
+test('fewer values ring to black: a ratchet on what the cubic still clips (KB-SHOT-RESOLVE2, KB-SHOT-RESOLVE3)', () => {
+  // The specks over a near-black ground (0.002 linear, about 6 codes of sRGB): a negative lobe beside a speck takes the
+  // ground below 0 and the encode clips it to black, though every canvas sample is above 0. Measured channel values at 0
+  // of 160 x 100 x 3: Catmull-Rom 13,647, 10,872 and 11,178 at 1.5x, 2x and 3x; this cubic 10,452, 9,060 and 9,660. The
+  // bounds only come down: a fix for KB-SHOT-RESOLVE3 lowers them to what it measures, toward 0.
+  const BOUND = { 1.5: 10452, 2: 9060, 3: 9660 };
+  for (const step of STEPS) {
+    const { precise } = canvas(160, 100, step, specks(0.002));
+    let black = 0;
+    for (let i = 0; i < precise.length; i++) if (!(precise[i] > 0)) black++;
+    assert.ok(black <= BOUND[step], `${step}x: ${black} channel values at 0, bound ${BOUND[step]}`);
   }
 });

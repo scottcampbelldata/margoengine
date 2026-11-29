@@ -9025,15 +9025,18 @@ height up to 128 px, as its circle of confusion does, so a 2x shot keeps the nea
 1 or 4 scene samples through what core reads (`globalThis.margoLow`), which is also core's pixel-ratio cap; at the
 shot's pixel ratio of 1 the cap changes no size. Sub-frames are drawn on the page's own frame loop: a page whose
 effects keep history across frames (TAA) carries it from sub-frame to sub-frame, and a closed shutter (`shutter` 0)
-averages only what changes between draws. The resolve (mean, Catmull-Rom filter, dither) runs on the CPU in the page,
+averages only what changes between draws. The resolve (mean, cubic filter, dither) runs on the CPU in the page,
 one pass a kept frame.
 
-The colour is taken down by Catmull-Rom (Keys 1981, `cubicWeights`, KB-SHOT-RESOLVE1, 2026-11-29), two output pixels
-either side, so a frame is equally sharp at every `supersample`; the area (box) filter it replaced blurred at a step
-that is not a whole number and folded detail above Nyquist back as lone pixels at a whole one. Masks, motion and
-nearness keep the area filter. The filter's negative lobes overshoot a straight hard edge by about 4 percent of its step,
-clipped at black and white by the encode. A step of 1.5 gives less than its sample count: with Catmull-Rom the three
-stills below read 736 ppm at 1.5x and 533 at 2x, so a shot that wants the speckle down takes 2x. Measured on the
+The colour is taken down by Mitchell and Netravali's cubic at B = 5/24, C = 19/48 (`cubicWeights`, KB-SHOT-RESOLVE2,
+2026-11-29), two output pixels either side, so a frame is equally sharp at every `supersample`; the area (box) filter
+before it blurred at a step that is not a whole number and folded detail above Nyquist back as lone pixels at a whole
+one (KB-SHOT-RESOLVE1). At the same size the canvas is kept as it is. Masks, motion and nearness keep the area filter.
+Catmull-Rom, chosen first, rang below 0 beside bright sub-pixel features, and the encode clipped those pixels to black,
+lone dark pixels by sky and in captions: at 4x and 2x the ten treeline stills read above the 1.5x box's on all but
+alpine. This cubic's negative lobes are smaller; what they still take below 0 is clipped too (749 channel values at 2x
+on the three stills below, Catmull-Rom 3,260; open as KB-SHOT-RESOLVE3). A step of 1.5 gives less than its sample count
+(246 ppm at 2x against 318 at 1.5x below), so a shot that wants the speckle down takes 2x. Measured on the
 shallow, meadow and climb stills of Above the Treeline drawn at one sample a pixel at 1920 x 1080 (RTX A6000) and
 taken down by 1.5, 2 and 3 in Node (speckle the mean of the three, ppm), and on a 5 degree slanted edge drawn at one
 sample a canvas pixel (ISO 12233:2017, Burns 2000; MTF50 in cycles an output pixel, MTF at 0.25 cycles is detail
@@ -9042,7 +9045,15 @@ kept, at 0.75 detail folded back):
 | Filter | 1.5x speckle | 2x speckle | 3x speckle | MTF50 at 2x | MTF at 0.25, 2x | MTF at 0.75, 2x |
 | --- | --- | --- | --- | --- | --- | --- |
 | Box (area), before | 534 | 1,062 | 628 | 0.650 | 0.92 | 0.36 |
-| Catmull-Rom (Keys 1981), chosen | 736 | 533 | 387 | 0.490 | 0.93 | 0.06 |
+| Catmull-Rom (Keys 1981), chosen first | 736 | 533 | 387 | 0.490 | 0.93 | 0.06 |
+| Mitchell-Netravali, B = 1/12, C = 11/24 | 534 | 384 | 276 | | 0.90 | 0.06 |
+| Mitchell-Netravali, B = 1/6, C = 5/12 | 379 | 291 | 200 | | 0.88 | 0.05 |
+| Mitchell-Netravali, B = 5/24, C = 19/48, chosen | 318 | 246 | 155 | 0.460 | 0.87 | 0.05 |
+| B = 5/24, C = 19/48 held at the support's lowest sample (Zalesak 1979) | 270 | 216 | 144 | | 0.843 | 0.09 |
+| Mitchell-Netravali, B = 1/4, C = 3/8 | 274 | 211 | 137 | | 0.858 | 0.05 |
+| Catmull-Rom weighted by 1 / (1 + max channel) (Karis 2014) | 654 | 468 | 340 | | 0.95 | 0.13 |
+| Catmull-Rom in sRGB-encoded values | 531 | 401 | 309 | | 0.94 | 0.16 |
+| Catmull-Rom in log light (plus 1/1024) | 616 | 485 | 368 | | 0.98 | 0.25 |
 | Lanczos, radius 2 | 779 | 577 | 403 | 0.495 | 0.93 | 0.04 |
 | Blackman-Harris, radius 1 (Harris 1978) | 964 | 787 | 598 | 0.615 | 0.90 | 0.32 |
 | Mitchell-Netravali, B = C = 1/3 (1988) | 193 | 145 | 89 | 0.435 | 0.83 | 0.04 |
@@ -9050,9 +9061,18 @@ kept, at 0.75 detail folded back):
 | Gaussian, radius 1.5, sigma 0.5 (pbrt-v4 default) | 48 | 37 | 18 | 0.380 | 0.74 | 0.06 |
 | Tent, radius 1 | 118 | 71 | 104 | 0.410 | 0.78 | 0.05 |
 
-Chosen by in-band sharpness first (MTF at 0.25 cycles not below the 2x box's 0.92) and folded detail second: the box's
-MTF50 above Nyquist is aliasing, not sharpness. `tests/shot-resolve.test.js` holds Catmull-Rom to at least 0.92 and at
-most 0.1 at 1.5x, 2x and 3x (measured 0.93, and 0.05 to 0.10).
+Chosen as the lowest speckle of the filters along B + 2C = 1 (B 0 to 1/3 in steps of 1/24) that keep MTF at 0.25 cycles
+at least 0.86, the box at the 1.5x step the films shipped with, and at 0.75 cycles at most 0.1, at 1.5x, 2x and 3x:
+B = 1/4 reads 0.857. The box's MTF50 above Nyquist is aliasing, not sharpness. Filtering after a tonemap weight (Karis,
+"High Quality Temporal Supersampling", SIGGRAPH 2014 Advances course), in sRGB-encoded values or in log light bends a
+hard edge and folds 0.10 to 0.30 above Nyquist, and the last two darken the mean by 1.5 to 5 percent (all with B = 0
+to 1/3; Karis still clips 119 to 2,463 values at 2x): none passes. `tests/shot-resolve.test.js` holds the chosen filter
+to at least 0.86 and at most 0.1 at 1.5x, 2x and 3x (measured 0.868 to 0.870, and 0.046 to 0.082), speckle falling from
+1.5x to 2x to 3x, a flat field exact, and the values it clips to black on bright specks over a near-black ground at or
+under what it measures (a bound that only comes down, KB-SHOT-RESOLVE3).
+
+Above the Treeline's ten stills at 4x MSAA and 2x, sun penumbra (speckle, ppm; before: 1.5x box, the coverage blend
+and the pixel DOF cap; after: this cubic, alpha to coverage and the frame-share DOF cap): opening 1.5 to 7.7, shallow 362 to 247, meadow 205 to 120, climb 94 to 37, trees 48 to 22, edge 23 to 18, treeline 3.9 to 15.5, alpine 3.9 to 0.5, summit 2.4 to 1.5, credit 2.4 to 7.7 (Catmull-Rom read 14.0, 464, 283, 112, 69, 40, 26.1, 3.9, 4.4 and 2.9); the rises on opening, treeline and credit are near-black pixels inside the caption and end-card text boxes beside white letters (KB-SHOT-RESOLVE3).
 
 ## Look checks (headless/look, shorts P4, 2026-11-14)
 
