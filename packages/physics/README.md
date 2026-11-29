@@ -10878,7 +10878,23 @@ for (let n = 0; n < 10; n++) console.log(fly(shot, [0, 1.5, 0], disperse(lay.vel
 
 ### Many shots at once: the Rust kernel (`@margoengine/physics/ballistics/kernel`)
 
-`loadBallisticsKernel({ threads })` loads the flight step in Rust and Wasm with SIMD: `kernel.step(models, states, dt)` advances every shot's flight state (`FLIGHT_WORDS` words each, shot i at word 8i) as `stepFlight(models[i], state, dt)` does, to the same bits and the same Runge-Kutta steps, and returns each shot's steps. Shots go two to a f64x2 pair, and with `threads` 2 or 4 the list is split in order across helper workers (shared memory: Node, or a cross-origin isolated page). `kernel.workCounts()` reports the shots, steps, rates and paired steps of the last step, each participant's share in `workers`. A model with a wind function is refused: the kernel reads a steady wind.
+`loadBallisticsKernel({ threads })` loads the flight step in Rust and Wasm with SIMD: `kernel.step(models, states, dt)` advances every shot's flight state (`FLIGHT_WORDS` words each, shot i at word 8i) as `stepFlight(models[i], state, dt)` does, to the same bits and the same Runge-Kutta steps, and returns each shot's steps. Shots go two to a f64x2 pair, and with `threads` 2 or 4 the list is split in order across helper workers (shared memory: Node, or a cross-origin isolated page). `kernel.workCounts()` reports the shots, steps, rates and paired steps of the last step, each participant's share in `workers`. A model with a wind function reads the grid passed as `step`'s fourth argument (`{ samples, cells, origin, spacing, shift }`, five words a sample, trilinear as `BallisticsSolver` reads ATMO-01's wind), and without one it is refused.
+
+A `BallisticsSolver` made with `kernel` flies every point mass's step on it, the wind grid read in Rust, to the same bits as without it; a strike's rest of the step and tracked bodies stay in TypeScript. The caller keeps and closes the kernel:
+
+```ts
+import { BallisticsSolver, G7 } from '@margoengine/physics/ballistics';
+import { loadBallisticsKernel } from '@margoengine/physics/ballistics/kernel';
+import { PhysicsWorld } from '@margoengine/physics/world';
+
+using kernel = await loadBallisticsKernel({ threads: 1 });
+const rifle = { mass: 0.0097, diameter: 0.00782, drag: G7, ballisticCoefficient: 0.243 };
+const solver = new BallisticsSolver('ballistics', { shots: [rifle], ground: 0, kernel });
+const world = new PhysicsWorld({ rate: { num: 60, den: 1 } }).add(solver);
+for (let i = 0; i < 100; i++) solver.fire(0, [0, 1.5, 0], [880, 0.2 + i / 500, 0]);
+world.advance(60);
+console.log(solver.work, kernel.workCounts());
+```
 
 | Option | Default | Range |
 | --- | --- | --- |

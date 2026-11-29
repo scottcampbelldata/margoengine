@@ -5,7 +5,7 @@
 ```ts
 export interface BallisticsKernel {
     readonly threads: number;
-    step(models: readonly FlightModel[], states: Float64Array, dt: number): Uint32Array;
+    step(models: readonly FlightModel[], states: Float64Array, dt: number, wind?: BallisticsKernelWind): Uint32Array;
     workCounts(): BallisticsWorkCounts | undefined;
     close(): void;
     [Symbol.dispose](): void;
@@ -14,6 +14,14 @@ export interface BallisticsKernel {
 export interface BallisticsKernelOptions {
     readonly threads?: 1 | 2 | 4;
     readonly signal?: AbortSignal;
+}
+
+export interface BallisticsKernelWind {
+    readonly samples: Float64Array;
+    readonly cells: Vec3;
+    readonly origin: Vec3;
+    readonly spacing: Vec3;
+    readonly shift?: Vec3;
 }
 
 export interface BallisticsWorkCounts extends BallisticsWorkerWork {
@@ -70,6 +78,8 @@ interface Station {
     readonly vapour: number;
     readonly gas: number;
 }
+
+type Vec3 = readonly [number, number, number];
 
 type Vec3 = readonly [number, number, number];
 

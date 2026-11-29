@@ -58,6 +58,7 @@ export interface BallisticsOptions {
     readonly impacts?: number;
     readonly fragments?: FieldDescriptor;
     readonly originCellSize?: number;
+    readonly kernel?: BallisticsKernel;
 }
 
 export interface BallisticsParams {
@@ -363,6 +364,34 @@ class Arena {
     free(region: Region): void;
     resize(region: Region, byteLength: number): Region;
     words(region: Region): RegionWords;
+}
+
+interface BallisticsKernel {
+    readonly threads: number;
+    step(models: readonly FlightModel[], states: Float64Array, dt: number, wind?: BallisticsKernelWind): Uint32Array;
+    workCounts(): BallisticsWorkCounts | undefined;
+    close(): void;
+    [Symbol.dispose](): void;
+}
+
+interface BallisticsKernelWind {
+    readonly samples: Float64Array;
+    readonly cells: Vec3;
+    readonly origin: Vec3;
+    readonly spacing: Vec3;
+    readonly shift?: Vec3;
+}
+
+interface BallisticsWorkCounts extends BallisticsWorkerWork {
+    readonly threads: number;
+    readonly workers: readonly BallisticsWorkerWork[];
+}
+
+interface BallisticsWorkerWork {
+    readonly shots: number;
+    readonly steps: number;
+    readonly rates: number;
+    readonly pairedSteps: number;
 }
 
 interface BodyOptions {
@@ -2242,6 +2271,8 @@ interface StepContext {
     readonly inputs: ReadonlyMap<string, Port>;
     readonly cell: Cell;
 }
+
+type Vec3 = readonly [number, number, number];
 
 type Vec3 = readonly [number, number, number];
 

@@ -2,8 +2,21 @@
 // on 1, 2 and 4 participants, with its work counted.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { G1, G7, flightModel, machTable, stepFlight } from '../../dist/ballistics.js';
+import { BoundaryLayerWind } from '@margoengine/weather/boundary-layer';
+import {
+  BallisticsSolver,
+  G1,
+  G7,
+  ROUND_SHOT,
+  SHOT_WORDS,
+  WATER,
+  flightModel,
+  machTable,
+  stepFlight,
+} from '../../dist/ballistics.js';
 import { loadBallisticsKernel } from '../../dist/ballistics-kernel.js';
+import { BoundaryLayerSolver } from '../../dist/boundary-layer.js';
+import { PhysicsWorld, worldMemory } from '../../dist/world.js';
 
 const slopes = (lo, hi) => machTable('slope', [0, 1, 3], [lo, (lo + hi) / 2, hi]);
 const rifle = flightModel(
@@ -120,4 +133,105 @@ test('ballistics kernel: a wind function, a broken state and a closed kernel are
   assert.throws(() => kernel.step([rifle], new Float64Array(7), 0.01), { code: 'unsupported' });
   kernel.close();
   assert.throws(() => kernel.step([rifle], fired().subarray(0, 8), 0.01), { code: 'state' });
+});
+
+// A BallisticsSolver world: ATMO-01's gusty wind grid stepped in the next cell, a spun rifle bullet, a banded G1
+// bullet, a light ball cut into parts and round shot skipping on water, flown with the kernel or without it.
+async function volley(kernel) {
+  const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, memory: worldMemory(false) });
+  const wind = await BoundaryLayerSolver.load();
+  const profile = new BoundaryLayerWind({ speed: 14, roughness: 0.03, turbulence: {} });
+  const grid = { cells: [4, 3, 3], origin: [4096 - 50, 0, -300], spacing: [200, 10, 300] };
+  world.add(wind, { profile: profile.profile, grid });
+  const solver = new BallisticsSolver('ballistics', {
+    shots: [
+      {
+        mass: 0.0097,
+        diameter: 0.00782,
+        drag: G7,
+        ballisticCoefficient: 0.243,
+        spin: {
+          twist: 0.254,
+          axialInertia: 6.5e-8,
+          lift: slopes(2.1, 2.9),
+          overturning: slopes(2.6, 3.1),
+          magnus: slopes(-0.3, 0.2),
+          yawDrag: slopes(3, 6),
+          spinDamping: slopes(-0.011, -0.014),
+        },
+      },
+      {
+        mass: 0.0113,
+        diameter: 0.00782,
+        drag: G1,
+        ballisticCoefficient: [
+          { coefficient: 0.462, above: 600 },
+          { coefficient: 0.42, above: 0 },
+        ],
+      },
+      { mass: 0.00012, diameter: 0.01 },
+      { mass: 12.3 * 0.45359237, diameter: 4.52 * 0.0254, drag: ROUND_SHOT },
+    ],
+    air: { earth: { latitude: 0.7 } },
+    wind: { field: wind.sampleField, ...grid },
+    ground: 0,
+    surface: WATER,
+    ...(kernel ? { kernel } : {}),
+  });
+  world.add(solver);
+  world.setCell('boundary-layer', [0, 0, 0]).setCell('ballistics', [1, 0, 0]);
+  const fired = [
+    [0, [0, 1.5, 0], [880, 3, 40]],
+    [1, [0, 2, 5], [800, 6, -30]],
+    [2, [0, 1, 0], [1500, 40, 0]],
+    [3, [0, 3, 0], [400, -2, 10]],
+    [0, [10, 50, 0], [600, 30, 0]],
+    [3, [0, 8, -5], [250, 5, 0]],
+    [1, [0, 2, 0], [50, -300, 0]],
+  ];
+  const work = [];
+  let counted = 0;
+  for (let n = 0; n < 90; n++) {
+    if (n % 15 === 0) for (const [type, p, v] of fired) solver.fire(type, p, v);
+    world.advance(1);
+    work.push(solver.work);
+    if (kernel) counted += kernel.workCounts()?.steps ?? 0;
+  }
+  const rows = solver.shotRows().slice();
+  wind[Symbol.dispose]();
+  return { rows, work, counted, fired: 6 * fired.length };
+}
+
+test('ballistics kernel: a BallisticsSolver flies its shots on the kernel, wind grid and all, bit for bit', async () => {
+  const plain = await volley();
+  const live = [];
+  for (let o = 0; o < plain.rows.length; o += SHOT_WORDS) if (plain.rows[o] > 0) live.push(plain.rows[o + 9]);
+  assert.ok(live.includes(1) && live.length < plain.fired, `shots in flight, and some ended in the water: ${live}`);
+  for (const threads of [1, 2]) {
+    using kernel = await loadBallisticsKernel({ threads });
+    const flown = await volley(kernel);
+    assert.equal(bits(flown.rows), bits(plain.rows), `every shot row, ${threads} participants`);
+    assert.deepEqual(flown.work, plain.work, 'the same work every step');
+    assert.ok(flown.counted > 0 && flown.counted <= plain.work.reduce((a, b) => a + b, 0), 'the kernel took the steps');
+  }
+  // The kernel is the solver's caller's: an air wind function with no grid cannot be read in Rust.
+  using kernel = await loadBallisticsKernel();
+  const gust = (_x, _y, _z, _t, out) => out.fill(1);
+  assert.throws(
+    () => new BallisticsSolver('b', { shots: [{ mass: 0.01, diameter: 0.008 }], air: { wind: gust }, kernel }),
+    {
+      code: 'unsupported',
+    },
+  );
+  assert.throws(() => new BallisticsSolver('b', { shots: [{ mass: 0.01, diameter: 0.008 }], kernel: {} }), {
+    code: 'unsupported',
+  });
+  const gusty = flightModel({ mass: 0.01, diameter: 0.008 }, { wind: gust });
+  const grid = { samples: new Float64Array(5), cells: [1, 1, 1], origin: [0, 0, 0], spacing: [1, 1, 1] };
+  assert.throws(() => kernel.step([gusty], new Float64Array(8), 0.01, { ...grid, spacing: [1, 0, 1] }), {
+    code: 'unsupported',
+  });
+  assert.throws(() => kernel.step([gusty], new Float64Array(8), 0.01, { ...grid, samples: new Float64Array(4) }), {
+    code: 'unsupported',
+  });
 });

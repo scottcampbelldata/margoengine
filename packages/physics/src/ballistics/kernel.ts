@@ -9,12 +9,15 @@ import type { DragLaw } from './drag.js';
 import { ballisticsError } from './errors.js';
 import { FLIGHT_WORDS, type FlightModel } from './flight.js';
 
+type Vec3 = readonly [number, number, number];
+
 const JOB = 16;
 const CONTROL = 64;
 const WORK = 256;
 const PAGE = 65_536;
 const MODEL_WORDS = 36;
 const WORK_WORDS = 4;
+const GRID_WORDS = 13;
 const INVALID_JOB = 0xffff_ffff;
 
 /** Work one participant (the caller or a helper worker) did in the ballistics kernel. */
@@ -36,6 +39,23 @@ export interface BallisticsWorkCounts extends BallisticsWorkerWork {
   readonly workers: readonly BallisticsWorkerWork[];
 }
 
+/**
+ * A wind grid the kernel reads for every model with a wind function, as `BallisticsSolver` reads ATMO-01's: samples of
+ * 5 words (velocity first, m/s) along X, then Y, then Z, trilinear between them and the nearest face's outside.
+ */
+export interface BallisticsKernelWind {
+  /** The samples, 5 words each, at least `cells[0] * cells[1] * cells[2]` of them. */
+  readonly samples: Float64Array;
+  /** Samples along X, Y and Z, whole numbers of 1 or more. */
+  readonly cells: Vec3;
+  /** Position of the first sample, m. */
+  readonly origin: Vec3;
+  /** Step between samples, m, above 0. */
+  readonly spacing: Vec3;
+  /** Added to a shot's position before the grid is read, m (the grid's frame less the shots'). Default [0, 0, 0]. */
+  readonly shift?: Vec3;
+}
+
 /** The ballistics kernel, from `loadBallisticsKernel`. */
 export interface BallisticsKernel {
   /** Participants sharing each step, the caller included. */
@@ -43,9 +63,10 @@ export interface BallisticsKernel {
   /**
    * Advances every shot's flight state by `dt` seconds in place, as `stepFlight(models[i], state i, dt)` does, bit for
    * bit: shot i's state is words 8i to 8i + 7 of `states` (`FLIGHT_WORDS` each: position, velocity, time, spin).
-   * Returns each shot's Runge-Kutta steps. A model with a wind function is refused (the kernel reads a steady wind).
+   * Returns each shot's Runge-Kutta steps. A model with a wind function reads `wind` in its place (the function must
+   * be that grid's, as `BallisticsSolver`'s is); without `wind` such a model is refused.
    */
-  step(models: readonly FlightModel[], states: Float64Array, dt: number): Uint32Array;
+  step(models: readonly FlightModel[], states: Float64Array, dt: number, wind?: BallisticsKernelWind): Uint32Array;
   /** What the last `step` did, or undefined before the first. */
   workCounts(): BallisticsWorkCounts | undefined;
   /** Stops the helper workers; the kernel refuses further steps. */
@@ -131,7 +152,7 @@ export async function loadBallisticsKernel({
   };
   return {
     threads,
-    step(models, states, dt) {
+    step(models, states, dt, wind) {
       if (closed) throw ballisticsError('This ballistics kernel is closed; load a new one.', 'state');
       const count = models.length;
       if (!(states instanceof Float64Array && states.length === FLIGHT_WORDS * count))
@@ -139,6 +160,23 @@ export async function loadBallisticsKernel({
           `The ballistics kernel was given ${count} models and ${states?.length} state words; pass ${FLIGHT_WORDS} words a shot.`,
         );
       if (!(dt > 0 && Number.isFinite(dt))) throw ballisticsError(`The kernel's dt is ${dt}; pass seconds above 0.`);
+      const cells = wind?.cells,
+        shift = wind?.shift ?? [0, 0, 0];
+      if (
+        wind &&
+        !(
+          cells &&
+          cells.length === 3 &&
+          cells.every((n) => Number.isSafeInteger(n) && n >= 1) &&
+          [wind.origin, wind.spacing, shift].every((v) => v?.length === 3 && v.every(Number.isFinite)) &&
+          wind.spacing.every((d) => d > 0) &&
+          wind.samples instanceof Float64Array &&
+          wind.samples.length >= 5 * cells[0] * cells[1] * cells[2]
+        )
+      )
+        throw ballisticsError(
+          'The kernel wind grid has whole cells of 1 or more, a finite origin, shift and spacings above 0, and 5 sample words a cell; pass the grid as BallisticsSolver reads it.',
+        );
       // The distinct models and tables, each written once.
       const rows = new Map<FlightModel, number>(),
         laws = new Map<DragLaw | Float64Array, number>(),
@@ -155,9 +193,9 @@ export async function loadBallisticsKernel({
         const f = models[i]!;
         let row = rows.get(f);
         if (row === undefined) {
-          if (f.wind)
+          if (f.wind && !wind)
             throw ballisticsError(
-              'The ballistics kernel reads a steady wind; fly a shot with a wind function by stepFlight.',
+              'The ballistics kernel reads a steady wind or a wind grid; pass the grid, or fly a shot with a wind function by stepFlight.',
             );
           rows.set(f, (row = list.length));
           list.push(f);
@@ -173,7 +211,9 @@ export async function loadBallisticsKernel({
         indexAt = tablesAt + 8 * words,
         statesAt = indexAt + 8 * Math.ceil(count / 2),
         stepsAt = statesAt + 8 * states.length,
-        end = stepsAt + 4 * count;
+        gridAt = stepsAt + 8 * Math.ceil(count / 2),
+        samplesAt = gridAt + 8 * GRID_WORDS,
+        end = wind ? samplesAt + 8 * wind.samples.length : gridAt;
       const pages = Math.ceil(end / PAGE);
       if (pages > MAX_MEMORY_PAGES)
         throw ballisticsError('These shots do not fit the kernel memory; step fewer at a time.', 'state');
@@ -217,14 +257,33 @@ export async function loadBallisticsKernel({
             ...ref(s?.spinDamping ?? null),
             ...ref(s?.magnus ?? null),
             ...ref(s?.yawDrag ?? null),
-            0,
+            f.wind ? 1 : 0,
           ],
           n * MODEL_WORDS,
         );
       }
       new Uint32Array(buffer, indexAt, count).set(index);
       new Float64Array(buffer, statesAt, states.length).set(states);
-      new Uint32Array(buffer, JOB, 8).set([modelsAt, tablesAt, indexAt, statesAt, stepsAt, WORK, count, 0]);
+      if (wind) {
+        new Uint32Array(buffer, gridAt, 2).set([samplesAt, 0]);
+        new Float64Array(buffer, gridAt + 8, GRID_WORDS - 1).set([
+          ...cells!,
+          ...wind.origin,
+          ...wind.spacing,
+          ...shift,
+        ]);
+        new Float64Array(buffer, samplesAt, wind.samples.length).set(wind.samples);
+      }
+      new Uint32Array(buffer, JOB, 8).set([
+        modelsAt,
+        tablesAt,
+        indexAt,
+        statesAt,
+        stepsAt,
+        WORK,
+        count,
+        wind ? gridAt : 0,
+      ]);
       new Float64Array(buffer, JOB + 32, 1)[0] = dt;
       const status = pool ? pool.phase(0, () => apply(JOB, 0, 0, threads)) : apply(JOB, 0, 0, 1);
       if (status === INVALID_JOB)

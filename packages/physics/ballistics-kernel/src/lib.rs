@@ -71,7 +71,20 @@ struct Model {
     spin_damping: Table,
     magnus: Table,
     yaw_drag: Table,
-    _reserved: f64,
+    /// 1: the wind is the job's grid, read where the shot is; 0: the steady `wind`.
+    grid: f64,
+}
+
+/// A wind grid (solver.ts `windAt`): `cells` samples of 5 words (velocity first) from `origin`, `spacing` apart, read
+/// at a point plus `shift` (the grid's frame less the shots', m).
+#[repr(C)]
+pub struct Grid {
+    samples: *const f64,
+    _pad: u32,
+    cells: [f64; 3],
+    origin: [f64; 3],
+    spacing: [f64; 3],
+    shift: [f64; 3],
 }
 
 #[repr(C)]
@@ -83,12 +96,13 @@ pub struct Job {
     steps: *mut u32,
     work: *mut [f64; 4],
     count: u32,
-    _reserved: u32,
+    grid: *const Grid,
     dt: f64,
 }
 
 const _: [(); 288] = [(); core::mem::size_of::<Model>()];
 const _: [(); 40] = [(); core::mem::size_of::<Job>()];
+const _: [(); 104] = [(); core::mem::size_of::<Grid>()];
 
 #[inline]
 fn sqrt(x: f64) -> f64 {
@@ -98,6 +112,11 @@ fn sqrt(x: f64) -> f64 {
 #[inline]
 fn ceil(x: f64) -> f64 {
     f64x2_extract_lane::<0>(f64x2_ceil(f64x2_splat(x)))
+}
+
+#[inline]
+fn floor(x: f64) -> f64 {
+    f64x2_extract_lane::<0>(f64x2_floor(f64x2_splat(x)))
 }
 
 #[inline]
@@ -146,10 +165,57 @@ fn moist_air_density(p: f64, temperature: f64, x: f64) -> f64 {
     ((p * MA) / (z * R * temperature)) * (1.0 - x * VAPOUR_LIGHTNESS)
 }
 
+// solver.ts windAt: trilinear between the samples, the nearest face's outside the grid, the operations in its order
+// (a coordinate that is not a number gives a wind that is not one, as there).
+unsafe fn grid_wind(g: &Grid, x: f64, y: f64, z: f64) -> [f64; 3] {
+    let (p, mut i0, mut fr) = ([x, y, z], [0.0; 3], [0.0; 3]);
+    for a in 0..3 {
+        let n = g.cells[a];
+        let v = (p[a] + g.shift[a] - g.origin[a]) / g.spacing[a];
+        if v.is_nan() {
+            return [f64::NAN; 3];
+        }
+        let v = if v > 0.0 { v } else { 0.0 };
+        let u = if v < n - 1.0 { v } else { n - 1.0 };
+        let top = if n - 2.0 > 0.0 { n - 2.0 } else { 0.0 };
+        let base = floor(u);
+        let i = if base < top { base } else { top };
+        i0[a] = i;
+        fr[a] = if n > 1.0 { u - i } else { 0.0 };
+    }
+    let (nx, ny) = (g.cells[0], g.cells[1]);
+    let mut out = [0.0; 3];
+    for c in 0..8u32 {
+        let (dx, dy, dz) = (c & 1, (c >> 1) & 1, c >> 2);
+        let pick = |d: u32, f: f64| if d != 0 { f } else { 1.0 - f };
+        let weight = pick(dx, fr[0]) * pick(dy, fr[1]) * pick(dz, fr[2]);
+        if weight == 0.0 {
+            continue;
+        }
+        let o = ((i0[0] + dx as f64 + nx * (i0[1] + dy as f64 + ny * (i0[2] + dz as f64))) * 5.0) as usize;
+        for (k, word) in out.iter_mut().enumerate() {
+            *word += weight * unsafe { *g.samples.add(o + k) };
+        }
+    }
+    out
+}
+
 // flight.ts rate: d(position, velocity, spin)/dt into `out`; returns the drag's rate, 1/s.
 #[allow(clippy::too_many_arguments)]
-unsafe fn rate(f: &Model, tables: *const f64, y: f64, vx: f64, vy: f64, vz: f64, p: f64, out: &mut [f64; 7]) -> f64 {
-    let (rx, ry, rz) = (vx - f.wind[0], vy - f.wind[1], vz - f.wind[2]);
+unsafe fn rate(
+    f: &Model,
+    tables: *const f64,
+    grid: *const Grid,
+    at: [f64; 3],
+    vx: f64,
+    vy: f64,
+    vz: f64,
+    p: f64,
+    out: &mut [f64; 7],
+) -> f64 {
+    let w = if f.grid != 0.0 { unsafe { grid_wind(&*grid, at[0], at[1], at[2]) } } else { f.wind };
+    let y = at[1];
+    let (rx, ry, rz) = (vx - w[0], vy - w[1], vz - w[2]);
     let speed = sqrt(rx * rx + ry * ry + rz * rz);
     let (mut temperature, mut pressure) = standard_atmosphere(f.altitude + y, f.sea_level, 11000.0);
     let (mach, rho);
@@ -220,6 +286,7 @@ unsafe fn rate(f: &Model, tables: *const f64, y: f64, vx: f64, vy: f64, vz: f64,
 struct Lanes<'a> {
     models: [&'a Model; 2],
     tables: *const f64,
+    grid: *const Grid,
     two: bool,
 }
 
@@ -234,7 +301,9 @@ impl Lanes<'_> {
             }
             let at = |w: usize| lane(s[w], one);
             unsafe {
-                rate(self.models[one as usize], self.tables, at(1), at(3), at(4), at(5), at(7), &mut out[one as usize])
+                let place = [at(0), at(1), at(2)];
+                let (m, k) = (self.models[one as usize], &mut out[one as usize]);
+                rate(m, self.tables, self.grid, place, at(3), at(4), at(5), at(7), k)
             };
         }
         for w in 0..7 {
@@ -294,7 +363,7 @@ impl Job {
     // stepFlight's first rate and the parts the step is cut into, or None where it cannot follow the drag.
     unsafe fn parts(&self, f: &Model, s: &[f64; 8], k1: &mut [f64; 7]) -> Option<f64> {
         let p = if f.spin != 0.0 { s[7] } else { 0.0 };
-        let r = unsafe { rate(f, self.tables, s[1], s[3], s[4], s[5], p, k1) };
+        let r = unsafe { rate(f, self.tables, self.grid, [s[0], s[1], s[2]], s[3], s[4], s[5], p, k1) };
         let c = ceil(r * self.dt);
         if c.is_nan() {
             return None;
@@ -356,7 +425,7 @@ impl Job {
                     return i as u32 + 2;
                 };
                 if pa == pb {
-                    let lanes = Lanes { models: [a, b], tables: self.tables, two: true };
+                    let lanes = Lanes { models: [a, b], tables: self.tables, grid: self.grid, two: true };
                     unsafe { self.fly(&lanes, [i, i + 1], [ka, kb], pa) };
                     work.steps += 2.0 * pa;
                     work.paired += pa;
@@ -364,7 +433,7 @@ impl Job {
                     continue;
                 }
             }
-            let lanes = Lanes { models: [a, a], tables: self.tables, two: false };
+            let lanes = Lanes { models: [a, a], tables: self.tables, grid: self.grid, two: false };
             unsafe { self.fly(&lanes, [i, i], [ka, ka], pa) };
             work.steps += pa;
             i += 1;

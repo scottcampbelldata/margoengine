@@ -13425,10 +13425,16 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   pages. Shots go two to a f64x2 pair where both are cut into the same parts (a shot cut otherwise flies alone);
   the flight law's rate is scalar per lane, so the pair speeds the stage sums only. Work counted: shots, Runge-Kutta
   steps, rates (four a step) and paired steps (1,000 like shots for 240 steps: 240,000 steps, 120,000 paired, the
-  same on 4 participants, 250 shots each). Not done: a wind function (refused: the kernel reads a steady wind), and
-  `BallisticsSolver` still steps its shots in TypeScript. Its download is 3,818 B gzip and two 8,855 B .wasm files.
+  same on 4 participants, 250 shots each). A model with a wind function reads a wind grid passed with the step
+  (trilinear, the nearest face's outside, as `BallisticsSolver` reads ATMO-01's) and is refused without one.
+  `BallisticsSolver`'s `kernel` option flies every point mass's first flight pass of a step on it, the grid read in
+  Rust (checked: 90 steps of 42 mixed shots in a gusty grid stepped in the next cell, every shot row the same bits and
+  every step the same work count on 1 and 2 participants; the kernel took 1,440 of the solver's 10,530 counted steps,
+  the rest the glance steps of shot skipping on water). Stays in TypeScript: a strike's rest of the step (passes 2 to
+  4) and tracked bodies, the kernel's rigid bodies already. Its download is 4,092 B gzip and two 11,105 B .wasm files
+  (3,818 B and 8,855 B before the wind grid).
 - **Not built yet:** craters (above), splinters, the debug view and the example page.
-- **Size:** the entry is 18,724 B gzip (17,176 B before the station weather, banded coefficients and range cards; 14,240 B before the standard drag tables, seven tables an app that imports one of drops the rest of; 13,648 B before the dispersion; 12,526 B before the firing solution; 11,441 B before the spin drift; 11,008 B before the roll and the bounded steps; 9,259 B before the ground, the record and the turn; 7,243 B before strikes; 4,483 B before the solver). Core and Stage gain zero bytes.
+- **Size:** the entry is 19,284 B gzip (18,983 B before the kernel option; 18,724 B before the floating origin; 17,176 B before the station weather, banded coefficients and range cards; 14,240 B before the standard drag tables, seven tables an app that imports one of drops the rest of; 13,648 B before the dispersion; 12,526 B before the firing solution; 11,441 B before the spin drift; 11,008 B before the roll and the bounded steps; 9,259 B before the ground, the record and the turn; 7,243 B before strikes; 4,483 B before the solver). Core and Stage gain zero bytes.
 
 Light through leaves (2026-11-29). `ScatterOptions.leafTransmission` adds a Lambertian transmission lobe,
 albedo x T x 0.96 x (1 - metalness) x max(-f.l, 0) / pi, to core's direct light where the sun is behind the face seen,

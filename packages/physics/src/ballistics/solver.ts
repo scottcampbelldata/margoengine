@@ -49,6 +49,7 @@ import { ballisticsError } from './errors.js';
 import { type Medium, passageTime, penetration, residualSpeed } from './penetration.js';
 import { passage, ricochet } from './ricochet.js';
 import { type Air, FLIGHT_WORDS, type FlightModel, type Shot, airDrag, flightModel, stepFlight } from './flight.js';
+import type { BallisticsKernel } from './kernel.js';
 
 type Vec3 = readonly [number, number, number];
 
@@ -153,6 +154,14 @@ export interface BallisticsOptions {
    * frame and reads a wind grid published in another cell through the whole-cell difference.
    */
   readonly originCellSize?: number;
+  /**
+   * A loaded ballistics kernel (`loadBallisticsKernel()` from `@margoengine/physics/ballistics/kernel`): every point
+   * mass in flight takes its step's flight in one Rust and Wasm call, two shots to a SIMD pair and on the kernel's
+   * threads, the wind grid read in Rust, every bit as without it (`kernel.workCounts()` counts its work). A strike's
+   * rest of the step and a tracked body stay here. The caller keeps and closes it. Default none: every step in
+   * TypeScript. An `air` wind function needs a `wind` grid with it, or it is refused.
+   */
+  readonly kernel?: BallisticsKernel;
 }
 
 /** What `world.add(solver, params)` takes: nothing without `impacts`; with it, the Physics and the targets. */
@@ -214,9 +223,10 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
   private counter: Region | null = null;
   private samples: Float64Array | null = null;
   // The wind grid's frame less the solver's, m: the cell difference times the cell size.
-  private readonly windShift = [0, 0, 0];
+  private readonly windShift: [number, number, number] = [0, 0, 0];
   private readonly originCellSize: number;
   private stepsTaken = 0;
+  private readonly kernel: BallisticsKernel | null;
 
   /**
    * @param id - the solver's id (default `'ballistics'`).
@@ -239,6 +249,7 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
       surface,
       strikes = 0,
       originCellSize = 4096,
+      kernel,
     } = options ?? { shots: [] };
     if (typeof id !== 'string' || !id) throw ballisticsError('A BallisticsSolver needs an id: pass a name.');
     if (!Array.isArray(shots) || shots.length < 1 || shots.length > 256)
@@ -297,6 +308,13 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
         );
     }
     this.wind = wind ?? null;
+    if (kernel !== undefined && (!kernel || typeof kernel.step !== 'function'))
+      throw ballisticsError('kernel is what loadBallisticsKernel() gives; pass one, or leave it out.');
+    if (kernel && !wind && typeof air.wind === 'function')
+      throw ballisticsError(
+        'The ballistics kernel reads a steady wind or the wind grid; pass air.wind as [x, y, z], or a wind grid, or leave the kernel out.',
+      );
+    this.kernel = kernel ?? null;
     // Each kind's flight law, checked once; with a wind grid the law's wind is the grid's, read at each step.
     const sample = (x: number, y: number, z: number, _time: number, out: Float64Array): void =>
       this.windAt(x, y, z, out);
@@ -973,6 +991,36 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
     this.recorded = 0;
     this.stepsTaken = 0;
     let work = 0;
+    // With the kernel, every point mass in flight takes its first flight pass at once (a strike's rest stays here):
+    // nothing a row does in its turn below changes another row's flight, so the bits are those of the loop's own.
+    let first: Float64Array | null = null,
+      firstSteps: Uint32Array | null = null,
+      flown = 0;
+    if (this.kernel) {
+      const models: FlightModel[] = [],
+        at: number[] = [];
+      for (let o = 0; o < rows.length; o += SHOT_WORDS)
+        if (rows[o]! > 0 && rows[o + 9] === 1 && rows[o + 10]! < 0) {
+          models.push(this.models[rows[o + 1]!]!);
+          at.push(o);
+        }
+      if (models.length) {
+        first = new Float64Array(FLIGHT_WORDS * models.length);
+        for (const [i, o] of at.entries()) {
+          first.set(rows.subarray(o + 2, o + 9), FLIGHT_WORDS * i);
+          first[FLIGHT_WORDS * i + 7] = rows[o + 15]!;
+        }
+        const g = this.wind;
+        firstSteps = this.kernel.step(
+          models,
+          first,
+          dt,
+          g && this.samples
+            ? { samples: this.samples, cells: g.cells, origin: g.origin, spacing: g.spacing, shift: this.windShift }
+            : undefined,
+        );
+      }
+    }
     for (let o = 0; o < rows.length; o += SHOT_WORDS) {
       if (rows[o]! > 0 && rows[o + 9] === 3) this.carry(rows, o, bodies, dt);
       if (!(rows[o]! > 0) || rows[o + 9] !== 1) continue;
@@ -983,9 +1031,14 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
         // flies the rest of the step from where the strike left it: four strikes a step at most.
         let left = dt;
         for (let pass = 0; pass < 4 && left > 0 && rows[o + 9] === 1; pass++) {
-          state.set(rows.subarray(o + 2, o + 9));
-          state[7] = rows[o + 15]!;
-          work += stepFlight(f, state, left);
+          if (pass === 0 && first) {
+            state.set(first.subarray(FLIGHT_WORDS * flown, FLIGHT_WORDS * flown + FLIGHT_WORDS));
+            work += firstSteps![flown++]!;
+          } else {
+            state.set(rows.subarray(o + 2, o + 9));
+            state[7] = rows[o + 15]!;
+            work += stepFlight(f, state, left);
+          }
           const dx = state[0]! - rows[o + 2]!,
             dy = state[1]! - rows[o + 3]!,
             dz = state[2]! - rows[o + 4]!;

@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22468772,
+  "total": 22469347,
   "history": [
     {
       "date": "2026-10-24",
@@ -16824,6 +16824,18 @@
       "commit": "pending",
       "reason": "KB-SCATTER-CONIFERBACKLIT1: procedural/conifers gives a live tree's crown for Scatter crownLight (a cone fitted to the crown profile, STAR from the genus's measured shoot clumping times the needle area density of Massman's 1982 Douglas-fir crowns, kept as their table). Measured gzip against origin/main's source: 6,251 to 6,626 B, ceiling 6,444 to 6,882 B (measured + 256 B). The crown is computed with the near mesh that coniferLevels builds anyway, so a separate entry would only move the fit and its table. Scatter (crownLight's cone, per-fragment path and per-clump sunflecks) 36,140 to 36,690 B stays under its 37,224 B ceiling; procedural/conifer-species 2,054 to 2,083, procedural/broadleaves 17,830 to 17,838 and biomes/objects 8,008 stay under theirs. Core and Stage are unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "pending",
+      "reason": "physics/ballistics 18,983 -> 19,284 B gzip: BallisticsSolver's kernel option flies every point mass's step on the ballistics kernel, bit for bit (BREAK-04 point 6). Core and stage unchanged.",
+      "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "pending",
+      "reason": "physics/ballistics/kernel 3,818 -> 4,092 B gzip (each .wasm 8,855 -> 11,105 B): the wind grid read in Rust, trilinear as BallisticsSolver reads it, so the solver's shots fly on the kernel (BREAK-04 point 6). Core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17694,8 +17706,8 @@
     "@margoengine/physics/aeolian": 8969,
     "@margoengine/physics/ageing": 8325,
     "@margoengine/physics/airborne": 12143,
-    "@margoengine/physics/ballistics": 18983,
-    "@margoengine/physics/ballistics/kernel": 3818,
+    "@margoengine/physics/ballistics": 19284,
+    "@margoengine/physics/ballistics/kernel": 4092,
     "@margoengine/physics/boundary-layer": 5681,
     "@margoengine/physics/breach": 6888,
     "@margoengine/physics/breakable": 28797,
