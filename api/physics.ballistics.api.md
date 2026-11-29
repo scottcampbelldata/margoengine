@@ -92,6 +92,18 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
     extraState(): readonly Region[];
 }
 
+export interface BulletShape {
+    diameter: number;
+    length: number;
+    noseLength: number;
+    ogiveRadius?: number;
+    meplat?: number;
+    boattailLength?: number;
+    baseDiameter?: number;
+    bandDiameter?: number;
+    boundaryLayer?: 'laminar-nose' | 'turbulent';
+}
+
 export const CLAY: Medium;
 
 export interface Dispersion {
@@ -140,7 +152,17 @@ export const G2: DragLaw;
 
 export const G5: DragLaw;
 
+export const G6_ESTIMATE: McDrag;
+
+export const G6_SHAPE: Readonly<BulletShape>;
+
 export const G7: DragLaw;
+
+export const G7_SHAPE: Readonly<BulletShape>;
+
+export const G8_ESTIMATE: McDrag;
+
+export const G8_SHAPE: Readonly<BulletShape>;
 
 export const GI: DragLaw;
 
@@ -158,7 +180,19 @@ export const MADE_EARTH: Medium;
 
 export const MASONRY: Medium;
 
+export const MCDRAG_MACH: readonly number[];
+
 export const MIDDLING_MASONRY: Medium;
+
+export interface McDrag extends DragLaw {
+    readonly parts: {
+        readonly head: Float64Array;
+        readonly boattail: Float64Array;
+        readonly band: Float64Array;
+        readonly skin: Float64Array;
+        readonly base: Float64Array;
+    };
+}
 
 export interface Medium {
     readonly name: string;
@@ -330,6 +364,8 @@ export function fly(f: FlightModel, position: Vec3, velocity: Vec3, options?: Fl
 export function holeRadius(target: Medium, shot: Shot, speed: number, depth?: number): number;
 
 export function machTable(name: string, mach: ArrayLike<number>, values: ArrayLike<number>): DragLaw;
+
+export function mcDrag(shape: BulletShape, name?: string): McDrag;
 
 export function medium(name: string, strength: number, inertia: number): Medium;
 

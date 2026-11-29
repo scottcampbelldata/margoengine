@@ -10836,6 +10836,23 @@ console.log(fly(bullet, [0, 1.5, 0], [884 * Math.cos(5.8e-4), 884 * Math.sin(5.8
 A maker that publishes the coefficient by speed band passes the bands, fastest first: each `{ coefficient, above }`
 holds from its `above` air speed (m/s) up to the band before it, and the last down to a stop (1 to 16 bands).
 
+### Drag from shape (McDrag)
+
+`mcDrag(shape)` estimates a bullet's or shell's drag law from its outline by McCoy's MC DRAG (BRL, 1981): nose,
+boattail, rotating band, skin friction and base drag at Mach 0.5 to 4, within 6% subsonic, 11% transonic and 3%
+supersonic of range data (McCoy's 1 sigma). Lengths are in calibers, the diameter in metres; `law.parts` holds each
+part. `G6_ESTIMATE` and `G8_ESTIMATE` are McDrag on the G6 and G8 outlines (estimates, not the BRL tables; see
+docs/limits.md).
+
+```ts
+import { dragCoefficient, flightModel, mcDrag } from '@margoengine/physics/ballistics';
+
+// McCoy's BRL-1: 5.48 calibers, a 3 caliber nose on an 18.55 caliber secant ogive, a 1 caliber 7 degree boattail.
+const drag = mcDrag({ diameter: 0.0057, length: 5.48, noseLength: 3, ogiveRadius: 18.55, boattailLength: 1, baseDiameter: 0.754 });
+console.log(dragCoefficient(drag, 2)); // about 0.24
+const bullet = flightModel({ mass: 3.6e-3, diameter: 0.0057, drag });
+```
+
 ### Station weather and range cards
 
 `Air.station` takes the weather as a ballistic calculator does, measured at the firing point (the world's y = 0):

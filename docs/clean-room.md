@@ -22561,6 +22561,22 @@ samples, and the drag step for a kernel body, v / (1 + c dt), which is the close
   Ballistics", 1999, ch. 4 (known through it). Held-out check: E. Courtney, C. Morris and M. Courtney, "Accurate
   Measurements of Free Flight Drag Coefficients with Amateur Doppler Radar", arXiv 1608.06500, 2016 (read), Tables A1
   and A2; B. Litz, "Calculating the drag model", Applied Ballistics ABDOC130 (the Mach 3 values, known through it).
+- Drag from shape (mcdrag.ts, 2026-11-29): R. L. McCoy, "MC DRAG - A Computer Program for Estimating the Drag
+  Coefficients of Projectiles", BRL ARBRL-TR-02293, 1981, DTIC ADA098110 (read: sections I to X, the figures and the
+  printed output of Figs. 26 to 28; the program listing, PDF pages 62 to 64, was not read). Equations 2 to 19 as the
+  text gives them. Where the scan is unclear the printed output decided between readings: eq. 9's A1 is the sum of
+  its first two terms (a plus sign lost in the scan), its L_CYL is the cylinder alone, and eq. 18's afterbody length
+  is total less nose (the three printed tables then give one [PB/p] curve to 0.001). Figure 5's slopes (1.765 at
+  Mach 1.0, 1.099 at 1.1) and Figure 6's band curve were read off the scan by pixel; Figure 7's base curve is the one
+  the printed tables carry, checked against the scan (within 0.007, 0.018 at Mach 1). The report states no boattail
+  rule below Mach 1 (its Fig. 5 data at Mach 0.9 sit on the 1.1 line, but its base correlation was fitted with
+  little boattail drag there). No other published rule was found (searched: BRL and NASA afterbody reports). Ours:
+  the drag-rise shape of Lock's fourth-power law, (M - Mc)^4, as given by N. Gur, W. H. Mason and J. A. Schetz,
+  "Full-Configuration Drag Estimation", J. Aircraft 47(4), 1356-1367, 2010, https://doi.org/10.2514/1.47557 (known
+  through it), scaled to the Mach 1 correlation, from the head's critical Mach number of eq. 8. The secant ogive's
+  pointed length (for R_T/R) is plane geometry. Standard projectile outlines: Fr. Frog's "External Ballistics" page,
+  https://www.frfrogspad.com/extbal.htm (2014; G6, G7, G8 lengths, noses and ogive radii), with Outer Edge
+  Projectiles' glossary, https://outeredgeprojectiles.com.au/glossary-of-terms/ (G7, agreeing); dimensions only.
 - Station weather (air.ts, 2026-11-29): A. Picard, R. S. Davis, M. Glaser and K. Fujii, "Revised formula for the
   density of moist air (CIPM-2007)", Metrologia 45 (2008) 149-155, https://doi.org/10.1088/0026-1394/45/2/004 (read,
   NIST's copy): equation (1), the vapour fraction (A1.1 to A1.3, Davis's saturation pressure and the enhancement

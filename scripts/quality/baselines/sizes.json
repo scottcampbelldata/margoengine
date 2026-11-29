@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22484224,
+  "total": 22485928,
   "history": [
     {
       "date": "2026-10-24",
@@ -16848,6 +16848,12 @@
       "commit": "84a31f6ee2",
       "reason": "Add the optional @margoengine/humans/cloth entry (garments worn as cloth on a person), 10773 bytes gzip measured, with no core or stage additions.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "pending",
+      "reason": "BREAK-04 McDrag: drag from shape (McCoy 1981) with G6/G8 estimates, 19,284 to 20,988 B; one module of five drag parts and three small curves, a split would only move the bytes",
+      "grew": 1
     }
   ],
   "items": {
@@ -17719,7 +17725,7 @@
     "@margoengine/physics/aeolian": 8969,
     "@margoengine/physics/ageing": 8325,
     "@margoengine/physics/airborne": 12143,
-    "@margoengine/physics/ballistics": 19284,
+    "@margoengine/physics/ballistics": 20988,
     "@margoengine/physics/ballistics/kernel": 4092,
     "@margoengine/physics/boundary-layer": 5681,
     "@margoengine/physics/breach": 6888,

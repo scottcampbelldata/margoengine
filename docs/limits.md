@@ -13315,9 +13315,25 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   (0.32.0, public domain) carry them. Two spot checks hold: Litz quotes G1 0.51 and G7 0.24 at Mach 3 (the tables
   give 0.513 and 0.242), and Courtney et al.'s Doppler-radar G1 and G7 coefficients of nine supersonic tracks give
   one drag within twice their fits' errors (arXiv 1608.06500). Nearer Mach 1 the tracks' mean speeds cannot check
-  them (the two laws' ratio changes along a track). G6 and G8, which some calculators offer, are not shipped (no
-  source found that may be copied in): pass them to `dragLaw`. A banded coefficient (`{ coefficient, above }` bands)
+  them (the two laws' ratio changes along a track). G6 and G8 ship as McDrag estimates (`G6_ESTIMATE`,
+  `G8_ESTIMATE`), not the BRL tables, which were not found; see "G6 and G8 are estimates" below. A banded coefficient (`{ coefficient, above }` bands)
   switches at each band's speed, a step in the drag as the makers publish it, not a blend.
+- **McDrag, drag from shape** (2026-11-29). `mcDrag` is McCoy's MC DRAG (BRL 1981): head, boattail, band, skin
+  friction and base drag at Mach 0.5 to 4 (held below and above), for noses of 1 to 6 calibers, boattails up to 1.5,
+  bases from 0.65 and 4 to 400 mm; shapes beyond are refused, as McCoy warns. McCoy's own 1-sigma error against BRL
+  range data: 6% subsonic, 11% transonic, 3% supersonic. Against the report's printed BRL-1 and M549 output it holds
+  to 0.002 in the drag coefficient except: (1) below Mach 1 the report states no boattail rule; ours is Lock's
+  fourth-power rise from the head's critical Mach number, under the program by 4 to 9% of the total at Mach 0.9 to
+  0.975 (BRL-1: -4.0, -5.5, -6.8, -8.4%; M549: -3.0, -4.3, -6.5, -8.9%); (2) at Mach 0.975 to 1 the program carries
+  a meplat term the text does not state, about 0.25 dM^2 (0.002 for the M549's 0.09 meplat), which is left out. The
+  band and base curves were read off the report's figures to 0.003 (0.03 on the band's steep rise, Mach 0.8 to 0.93;
+  base 0.018 at Mach 1, where the printed output's value is used). Skin friction is at the sea-level Reynolds number
+  of eq. 17. Zero yaw only: no yaw drag.
+- **G6 and G8 are estimates.** `G6_ESTIMATE` and `G8_ESTIMATE` are McDrag on the outlines a secondary source gives
+  (flat base; G6 4.81 calibers, 2.53 nose, 6.99 caliber secant ogive; G8 3.64, 2.18 nose, 10 caliber ogive; pointed,
+  7.82 mm). McDrag on the G7 outline differs from the official G7 table by 11% rms subsonic, 9% transonic (17% at
+  Mach 0.975, where the drag rise falls) and 4% supersonic; expect that difference from the official G6 or G8 when
+  flying a published G6 or G8 ballistic coefficient. (On the G1 outline: 9%, 10% and 6%, 24% at Mach 1.1.)
 - **No measured spin damping default.** `Spin.spinDamping` has no default (the spin is held): no measured C_lp of a
   bullet was found in an open report (McCoy's BRL-MR-3733 has none). Pass a range's C_lp to `machTable`.
 - **Station weather keeps the standard lapse** (2026-11-29). `Air.station` sets the pressure, temperature and
@@ -13471,7 +13487,7 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   4) and tracked bodies, the kernel's rigid bodies already. Its download is 4,092 B gzip and two 11,105 B .wasm files
   (3,818 B and 8,855 B before the wind grid).
 - **Not built yet:** craters (above), splinters, the debug view and the example page.
-- **Size:** the entry is 19,284 B gzip (18,983 B before the kernel option; 18,724 B before the floating origin; 17,176 B before the station weather, banded coefficients and range cards; 14,240 B before the standard drag tables, seven tables an app that imports one of drops the rest of; 13,648 B before the dispersion; 12,526 B before the firing solution; 11,441 B before the spin drift; 11,008 B before the roll and the bounded steps; 9,259 B before the ground, the record and the turn; 7,243 B before strikes; 4,483 B before the solver). Core and Stage gain zero bytes.
+- **Size:** the entry is 20,988 B gzip (19,284 B before McDrag; 18,983 B before the kernel option; 18,724 B before the floating origin; 17,176 B before the station weather, banded coefficients and range cards; 14,240 B before the standard drag tables, seven tables an app that imports one of drops the rest of; 13,648 B before the dispersion; 12,526 B before the firing solution; 11,441 B before the spin drift; 11,008 B before the roll and the bounded steps; 9,259 B before the ground, the record and the turn; 7,243 B before strikes; 4,483 B before the solver). Core and Stage gain zero bytes.
 
 Light through leaves (2026-11-29). `ScatterOptions.leafTransmission` adds a Lambertian transmission lobe,
 albedo x T x 0.96 x (1 - metalness) x max(-f.l, 0) / pi, to core's direct light where the sun is behind the face seen,

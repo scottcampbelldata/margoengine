@@ -1077,6 +1077,24 @@ quotes the A b′ products of Table 4 and the drop-weight result of Fig. 17 (gra
 - **What was taken:** the Mach numbers and drag coefficients of the seven tables, as numbers in
   `packages/physics/src/ballistics/drag.ts`. Data only; no code was read or taken.
 
+## McCoy's MC DRAG curves (BRL, 1981)
+
+- **Source:** R. L. McCoy, "MC DRAG - A Computer Program for Estimating the Drag Coefficients of Projectiles", US
+  Army Ballistic Research Laboratory ARBRL-TR-02293, 1981 (DTIC ADA098110), Figures 5, 6 and 7 and the printed output
+  of Figures 26 to 28.
+- **Licence:** a work of the US Government, approved for public release, not subject to copyright.
+- **What was taken:** Figure 6's rotating band curve and Figure 7's base pressure parameter at the report's 24 Mach
+  numbers and Figure 5's two correlation slopes, as numbers in `packages/physics/src/ballistics/mcdrag.ts`; the printed BRL-1 and M549 drag coefficients as
+  test data in `packages/physics/tests/ballistics-mcdrag.test.js`. Data only; the program listing was not read.
+
+## Standard projectile outlines G6, G7 and G8
+
+- **Source:** Fr. Frog's "External Ballistics" page, https://www.frfrogspad.com/extbal.htm (updated 2014-09-14), and
+  Outer Edge Projectiles' "Glossary of Terms", https://outeredgeprojectiles.com.au/glossary-of-terms/ (G7).
+- **What was taken:** the lengths, nose lengths and ogive radii in calibers (and G7's boattail), the facts of the
+  standard shapes, in G6_SHAPE, G7_SHAPE and G8_SHAPE of packages/physics/src/ballistics/mcdrag.ts. No text, drawing
+  or code was copied.
+
 ## Courtney, Morris and Courtney's Doppler-radar ballistic coefficients (2016)
 
 - **Source:** E. Courtney, C. Morris and M. Courtney, "Accurate Measurements of Free Flight Drag Coefficients with

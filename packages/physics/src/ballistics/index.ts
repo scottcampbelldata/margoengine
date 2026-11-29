@@ -27,6 +27,17 @@ export {
   machTable,
 } from './drag.js';
 export {
+  type BulletShape,
+  G6_ESTIMATE,
+  G6_SHAPE,
+  G7_SHAPE,
+  G8_ESTIMATE,
+  G8_SHAPE,
+  MCDRAG_MACH,
+  type McDrag,
+  mcDrag,
+} from './mcdrag.js';
+export {
   type Air,
   type BallisticBand,
   EARTH_ROTATION,
