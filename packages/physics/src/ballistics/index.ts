@@ -34,3 +34,4 @@ export {
   penetration,
   residualSpeed,
 } from './penetration.js';
+export { type Ricochet, SEA_WATER, WATER, ricochet, ricochetAngle } from './ricochet.js';

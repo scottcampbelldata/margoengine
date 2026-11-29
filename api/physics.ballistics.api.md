@@ -80,6 +80,18 @@ export interface Penetration {
 
 export const ROUND_SHOT: DragLaw;
 
+export interface Ricochet {
+    readonly kind: 'ricochet' | 'buried';
+    readonly speed: number;
+    readonly angle: number;
+    readonly depth: number;
+    readonly travel: number;
+    readonly time: number;
+    readonly steps: number;
+}
+
+export const SEA_WATER: Medium;
+
 export const SETTLED_EARTH: Medium;
 
 export const SPHERE_DRAG: DragLaw;
@@ -102,6 +114,8 @@ export interface Trajectory {
     readonly steps: number;
 }
 
+export const WATER: Medium;
+
 export type Wind = (x: number, y: number, z: number, time: number, out: Float64Array) => void;
 
 export function ballisticsError(message: string, code?: 'unsupported' | 'state'): MargoError;
@@ -119,6 +133,10 @@ export function medium(name: string, strength: number, inertia: number): Medium;
 export function penetration(target: Medium, shot: Shot, speed: number): Penetration;
 
 export function residualSpeed(target: Medium, shot: Shot, speed: number, thickness: number): number;
+
+export function ricochet(surface: Medium, shot: Shot, speed: number, angle: number, gravity?: number): Ricochet;
+
+export function ricochetAngle(surface: Medium, shot: Shot, speed: number, gravity?: number): number;
 
 export function stepFlight(f: FlightModel, s: Float64Array, dt: number): number;
 

@@ -20,7 +20,7 @@ import type { Shot } from './flight.js';
 export interface Medium {
   /** The medium's name, for messages. */
   readonly name: string;
-  /** The resistance at rest, Pa (Didion's alpha), 1e4 to 1e10. */
+  /** The resistance at rest, Pa (Didion's alpha), 1e4 to 1e10; 0 for a liquid (`WATER`). */
   readonly strength: number;
   /** The resistance that grows with the square of the speed, kg/m^3 (Didion's beta), 1 to 1e5. */
   readonly inertia: number;
@@ -99,6 +99,9 @@ export function penetration(target: Medium, shot: Shot, speed: number): Penetrat
   const k = reach(shot, speed),
     a = target.strength,
     b = target.inertia;
+  // A liquid (no strength) never stops a ball by this law.
+  if (!(a > 0))
+    return speed > 0 ? { depth: Number.POSITIVE_INFINITY, time: Number.POSITIVE_INFINITY } : { depth: 0, time: 0 };
   return {
     depth: ln(1 + (b * speed * speed) / a) / (2 * b * k),
     time: atan(speed * Math.sqrt(b / a)) / (k * Math.sqrt(a * b)),

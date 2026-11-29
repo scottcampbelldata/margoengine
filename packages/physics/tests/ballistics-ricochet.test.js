@@ -1,0 +1,125 @@
+// BREAK-05: a ball glancing off water or ground. Birkhoff's critical angle off water (18 degrees / sqrt(sigma), which
+// Johnson and Reid's firings of 1975 bear out), Roberts' gunnery rules for water and firm ground (held out), a shot
+// straight down against the penetration law, no gain of energy across the range, and the refusals.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  CLAY,
+  GRAVELLY_EARTH,
+  MADE_EARTH,
+  OAK,
+  SEA_WATER,
+  SETTLED_EARTH,
+  WATER,
+  penetration,
+  residualSpeed,
+  ricochet,
+  ricochetAngle,
+} from '../dist/ballistics.js';
+
+const rad = Math.PI / 180;
+const ball = (sigma, diameter) => ({ mass: (sigma * 1000 * Math.PI * diameter ** 3) / 6, diameter });
+// The Ordnance Manual's 24-pounder shot: 24.25 lb, 5.68 in.
+const SHOT_24 = { mass: 24.25 * 0.45359237, diameter: 5.68 * 0.0254 };
+
+test("off water a ball bounds below Birkhoff's 18 degrees / sqrt(specific gravity), whatever its size and speed", () => {
+  // Aluminium, steel and lead. The rule is Birkhoff's own closed estimate of this integral; 5% covers the two.
+  for (const sigma of [2.7, 7.8, 11.3]) {
+    const critical = ricochetAngle(WATER, ball(sigma, 0.0127), 200, 0) / rad;
+    const rule = 18 / Math.sqrt(sigma);
+    assert.ok(
+      Math.abs(critical / rule - 1) < 0.05,
+      `sigma ${sigma}: ${critical.toFixed(2)} deg for ${rule.toFixed(2)}`,
+    );
+    // Without gravity nothing sets a scale: a cannon ball at another speed turns at the same angle.
+    const big = ricochetAngle(WATER, ball(sigma, 0.15), 450, 0) / rad;
+    assert.ok(Math.abs(big - critical) < 2e-3, `sigma ${sigma}: ${big} and ${critical}`);
+  }
+  // Each side of the angle.
+  const steel = ball(7.8, 0.0127);
+  assert.equal(ricochet(WATER, steel, 200, 5 * rad).kind, 'ricochet');
+  const sunk = ricochet(WATER, steel, 200, 9 * rad);
+  assert.equal(sunk.kind, 'buried');
+  assert.ok(sunk.speed > 0 && sunk.speed < 200 && sunk.angle < 0 && sunk.depth >= 0.0127);
+});
+
+test("Roberts' rules (held out): iron shot bounds on water at 4 and 5 degrees, on firm ground at 10", () => {
+  // "The projectile which falls on ground of ordinary firmness at an angle not greater than 10 degrees, or upon water
+  // at 4 or 5 degrees, will make one or more bounds" (Hand-book of Artillery, part on ricochet, question 1).
+  for (const speed of [100, 250, 400, 525]) {
+    for (const angle of [1, 4, 5]) {
+      const r = ricochet(SEA_WATER, SHOT_24, speed, angle * rad);
+      assert.equal(r.kind, 'ricochet', `water, ${speed} m/s, ${angle} deg`);
+      // It leaves flatter than it came, and slower.
+      assert.ok(r.angle > 0 && r.angle < angle * rad && r.speed < speed && r.speed > 0.7 * speed, JSON.stringify(r));
+    }
+    // Past the critical angle (7 degrees for iron) it goes under.
+    assert.equal(ricochet(SEA_WATER, SHOT_24, speed, 9 * rad).kind, 'buried', `water, ${speed} m/s, 9 deg`);
+    // Ground of ordinary firmness: an old parapet's settled earth. Ricochet fire uses two thirds to one eighth of
+    // the charge (his question 12), so the full charge's 525 m/s at 100 yards is not asked to bound at 10 degrees.
+    for (const angle of speed > 400 ? [3, 6] : [3, 6, 10])
+      assert.equal(ricochet(SETTLED_EARTH, SHOT_24, speed, angle * rad).kind, 'ricochet', `earth, ${speed}, ${angle}`);
+  }
+  // His flattened ricochet (6 degrees and under) is for great speeds and his curvated one (10 to 12) for small:
+  // the angle a shot still bounds at falls as its speed rises.
+  const slow = ricochetAngle(SETTLED_EARTH, SHOT_24, 100),
+    fast = ricochetAngle(SETTLED_EARTH, SHOT_24, 525);
+  assert.ok(
+    slow > 12 * rad && fast > 9.5 * rad && fast < 10 * rad && fast < slow,
+    `${slow / rad} and ${fast / rad} deg`,
+  );
+});
+
+test('a shot straight into the ground stops near the depth of the penetration law', () => {
+  for (const [m, speed] of [
+    [SETTLED_EARTH, 400],
+    [CLAY, 200],
+    [OAK, 500],
+  ]) {
+    const r = ricochet(m, SHOT_24, speed, Math.PI / 2, 0);
+    const { depth } = penetration(m, SHOT_24, speed);
+    assert.equal(r.kind, 'buried');
+    assert.equal(r.speed, 0);
+    // The law counts the ball as buried to its great circle from the face on; here the first radius meets less of
+    // the medium, so the nose ends up to a diameter deeper, and never shallower.
+    assert.ok(r.depth > depth && r.depth < depth + 2 * SHOT_24.diameter, `${m.name}: ${r.depth} for ${depth}`);
+    assert.ok(Math.abs(r.travel) < 1e-9);
+  }
+});
+
+test('across the range nothing is NaN, no bound gains energy, and the same strike gives the same bits', () => {
+  let bounds = 0;
+  for (const m of [WATER, SEA_WATER, CLAY, MADE_EARTH, SETTLED_EARTH, GRAVELLY_EARTH, OAK])
+    for (const shot of [ball(7.03, 0.01), SHOT_24, ball(2.5, 1), ball(11.3, 0.3)])
+      for (const speed of [5, 60, 300, 1000])
+        for (const angle of [0.2, 2, 8, 20, 45, 90]) {
+          const r = ricochet(m, shot, speed, angle * rad);
+          for (const k of ['speed', 'angle', 'depth', 'travel', 'time'])
+            assert.ok(Number.isFinite(r[k]), `${k} ${r[k]}`);
+          // A bound leaves at the height it came in at; a ball going under has fallen at most its depth.
+          const fall = r.kind === 'ricochet' ? 0 : 2 * 9.80665 * r.depth;
+          assert.ok(r.speed * r.speed <= speed * speed + fall && r.depth >= 0 && r.time > 0, JSON.stringify(r));
+          if (r.kind === 'ricochet') bounds++;
+        }
+  assert.ok(bounds > 150 && bounds < 500, `${bounds} of 672 strikes bound`);
+  assert.deepEqual(ricochet(SEA_WATER, SHOT_24, 300, 4 * rad), ricochet(SEA_WATER, SHOT_24, 300, 4 * rad));
+  // Water has no strength: a ball is never stopped by the penetration law, only slowed.
+  assert.equal(penetration(WATER, SHOT_24, 300).depth, Number.POSITIVE_INFINITY);
+  assert.deepEqual(penetration(WATER, SHOT_24, 0), { depth: 0, time: 0 });
+  const slowed = residualSpeed(WATER, SHOT_24, 300, 2);
+  assert.ok(slowed > 0 && slowed < 300);
+});
+
+test('what it cannot use is refused with a coded error that names the fix', () => {
+  const refused = (run, text) =>
+    assert.throws(
+      run,
+      (e) => e.code === 'unsupported' && e.message.includes(text) && e.message.includes('#ballistics'),
+    );
+  refused(() => ricochet(WATER, { mass: 0, diameter: 0.1 }, 100, 0.1), 'kilograms above 0');
+  refused(() => ricochet(WATER, { mass: 1, diameter: 0 }, 100, 0.1), 'metres above 0');
+  refused(() => ricochet(WATER, SHOT_24, 0, 0.1), 'above 0, up to 1000');
+  refused(() => ricochet(WATER, SHOT_24, 100, 0), 'up to pi / 2');
+  refused(() => ricochet(WATER, SHOT_24, 100, 2), 'up to pi / 2');
+  refused(() => ricochet(WATER, SHOT_24, 100, 0.1, -1), '0 to 100');
+});

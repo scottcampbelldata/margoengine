@@ -4259,7 +4259,10 @@ BREAK-05, 2 of 8 met (2026-11-29; points 5 and 8, for the penetration law that e
 1860 tables. Point 2 is met for round shot only: Didion's printed K, u and calculated depths are reproduced, the
 Metz firings' measured means are inside one shot's 12% scatter, and Roberts' 24-pounder (held out) gives oak 1.54 m
 for 1.37 m and old parapet earth 2.34 m for 2.59 m, inside twice the scatter; his masonry sits under Didion's
-classes (`docs/limits.md`). Open: ricochet, oblique strikes, plates and armour, pointed shot, the impact solver and
+classes (`docs/limits.md`). `ricochet` and `ricochetAngle` (2026-11-29) step a ball through a level surface under
+the medium's element pressure: off water the critical angle is within 5% of Birkhoff's 18 degrees / sqrt(sigma),
+and Roberts' rules hold (iron shot bounds on water at 4 and 5 degrees, on settled earth at 10); the speed and angle
+after the bound have no measurement behind them. Open: oblique strikes into timber, plates and armour, pointed shot, the impact solver and
 its hand-off to BREAK-01 (it writes `ballistics:impacts`, 12-word rows, delivers the momentum itself through
 `bodyImpulses`, and reads `breakable:fragments`), spall, holes and craters, the Rust kernel, direction, the example
 and the debug view. `vfx/gunfire`'s own oak is about 2.8 times too soft against these constants and does not read

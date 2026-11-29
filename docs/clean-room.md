@@ -22006,6 +22006,17 @@ Written from papers and books; no other engine's or ballistics program's code wa
   Read as the scan's text; a constant was used only where its row's alpha, K and u agree.
 - The 1861 Ordnance Manual, ch. XIII, "Penetration", and J. Roberts, *The Hand-book of Artillery*, part VI,
   question 16: the multiples of oak for other woods and the 24-pounder's depths at 100 yards, used to check.
+- G. Birkhoff, G. D. Birnbaum and others, "Ricochet off water", Applied Mathematics Panel memorandum 42.4M, 1944,
+  and W. Johnson and S. R. Reid, "Ricochet of spheres off water", J. Mech. Eng. Sci. 17(2), 71-81, 1975 (BREAK-05,
+  2026-11-29): the undisturbed surface, the pressure rho u^2 / 2 on each wetted element moving into the water at
+  normal speed u, and the critical angle 18 degrees / sqrt(sigma). Neither was read (a wartime memorandum and a
+  paywall); both are known through I. M. Hutchings, "The ricochet of spheres and cylinders from the surface of
+  water", Int. J. Mech. Sci. 18, 1976, https://www3.eng.cam.ac.uk/~hemh1/dambusters/ricochet_hutchings1.pdf, and
+  the abstract. `ricochet.ts` integrates that pressure itself (midpoint rule over the wetted cap, midpoint steps);
+  its critical angle comes out 3 to 5% over the rule. Ground uses the same integral with Didion's constants, an
+  element pressure of a + 2 b u^2, which is Margo's own step: it returns Didion's resistance on a buried ball.
+- J. Roberts, *The Hand-book of Artillery*, part on ricochet, questions 1, 12 and 14: the angles at which shot
+  bounds on water (4 or 5 degrees) and on ground of ordinary firmness (10), used to check.
 
 The integrator is the classical fourth-order Runge-Kutta step (K18), with a step cut into equal parts where the drag
 would take more than the shot's air speed within it; the landing is found by halving the last step.

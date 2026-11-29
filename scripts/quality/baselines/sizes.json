@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22371349,
+  "total": 22372121,
   "history": [
     {
       "date": "2026-10-24",
@@ -16548,6 +16548,12 @@
       "commit": "pending",
       "reason": "BREAK-05 penetration: the Metz law, 13 media, and the pinned ln, exp and atan it needs (2,960 to 3,711 B); a split entry would cost a second import for one feature",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "pending",
+      "reason": "BREAK-05 ricochet off water and ground: the stepped element-pressure integral and its critical angle (3,711 to 4,483 B); a split entry would cost a second import for one feature",
+      "grew": 1
     }
   ],
   "items": {
@@ -17417,7 +17423,7 @@
     "@margoengine/physics/aeolian": 8969,
     "@margoengine/physics/ageing": 8325,
     "@margoengine/physics/airborne": 12143,
-    "@margoengine/physics/ballistics": 3711,
+    "@margoengine/physics/ballistics": 4483,
     "@margoengine/physics/boundary-layer": 5681,
     "@margoengine/physics/breach": 6888,
     "@margoengine/physics/breakable": 27784,

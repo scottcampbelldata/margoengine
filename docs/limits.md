@@ -13012,7 +13012,7 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   80,000 m; `dt` 1e-5 to 0.1 s; a flight of 600 s at most; a step is cut into at most 1,024 parts.
 - **Penetration is a round ball striking square (BREAK-05, first piece).** `penetration` and `residualSpeed` are
   the Metz law of 1834 and 1835 (Didion, *Traite de balistique*, 1860, arts. 174 to 184): a resistance of
-  `strength + inertia v^2` on the ball's great circle. No oblique strike, no ricochet, no pointed or long shot, no
+  `strength + inertia v^2` on the ball's great circle. No oblique strike into a plank, no pointed or long shot, no
   shot that breaks (iron balls broke on masonry at Metz even at a quarter charge), no plate or armour law, no
   spall, hole or crater, and the far face of a plank is not weaker than its middle. Speeds 0 to 1,000 m/s are
   taken; the firings run from 120 to 540 m/s.
@@ -13026,6 +13026,23 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   scatter. His masonry is harder than Didion's of the same name: rubble stone 1 ft 10 in (0.56 m) lies between
   `LIMESTONE` (0.31 m) and `MASONRY` (0.68 m), and brick 3 ft (0.91 m) between `MASONRY` and `BRICK` (1.18 m).
   Roberts gives one figure a material and no spread.
+- **Ricochet is a ball on a level, undisturbed surface.** `ricochet` integrates the medium's pressure over the
+  part of the ball below the surface and moving into it (`strength + 2 inertia u^2` at normal speed u, which is
+  Didion's resistance on a buried ball; for water Birkhoff's `rho u^2 / 2`). No spin (a spinning ball's longer or
+  curving bound is not there), no splash, wave, cavity wall or crater lip, no friction, no elastic rebound (stone
+  and iron plate do not throw a ball back), no ball that breaks, and the surface does not slope under the ball
+  during the bound. Speeds above 0 to 1,000 m/s, angles above 0 to 90 degrees, 200,000 steps at most.
+- **Ricochet off water is at the state of the art for the angle only.** The steepest angle a ball bounds at comes
+  out at 18.5 to 18.8 degrees / sqrt(specific gravity) for aluminium, steel and lead (3 to 5% over Birkhoff's 18,
+  his own estimate of the same integral, which Johnson and Reid's firings of 1975 bear out), the same at any size
+  and speed without gravity. Iron shot bounds on water at 4 and 5 degrees and goes under at 9, as Roberts'
+  gunnery rule has it. **The speed and angle a ball leaves with have no measurement behind them here:** at 4
+  degrees and 300 m/s a 24-pounder shot leaves at 3.6 degrees with 86% of its speed. Hutchings (1976) derives
+  17.3 for a spinning cylinder; spin is not modelled.
+- **Ricochet off ground is checked against one gunnery rule.** On `SETTLED_EARTH` a 24-pounder shot bounds at 10
+  degrees up to 400 m/s (Roberts: ground of ordinary firmness, 10 degrees) and the limit falls from 23 degrees at
+  100 m/s to 9.9 at 525 m/s (his curvated ricochet at 10 to 12 degrees is for small speeds, his flattened one at
+  6 and under for great ones). No measured bound length or speed after the bound is checked.
 - **Media left out.** Didion's table of earths has rows whose alpha and K disagree in the scan (sand with gravel,
   earth with sand and gravel, wet potter's clay, light old parapet earth); they and the freshly dug earth beside
   them are not shipped. Poplar's alpha is taken from its K, which the Ordnance Manual's multiple of oak confirms.
@@ -13035,4 +13052,4 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   until it reads this entry.
 - **Not built yet:** the framework solver and its fields (the wind field of ATMO-01, the hand-off from a gun and to
   a rigid body), the Rust kernel for batches, the firing solution, the debug view and the example page.
-- **Size:** the entry is 3,711 B gzip. Core and Stage gain zero bytes.
+- **Size:** the entry is 4,483 B gzip. Core and Stage gain zero bytes.

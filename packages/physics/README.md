@@ -10313,6 +10313,22 @@ const { depth, time } = penetration(OAK, shot, strike);
 console.log(depth.toFixed(2), (time * 1000).toFixed(1), residualSpeed(OAK, shot, strike, 0.6).toFixed(0)); // m, ms, m/s
 ```
 
+### Ricochet: a ball glancing off water or ground
+
+`ricochet(surface, shot, speed, angle)` says whether a ball striking a level surface at `angle` radians below it bounds off, and gives the speed and angle it leaves with, how deep it dipped, how far it ran along the surface and for how long. `ricochetAngle(surface, shot, speed)` is the steepest angle it still bounds at. The surface is `WATER`, `SEA_WATER` or any medium of the table above: each part of the ball moving into the surface meets the medium's pressure (Birkhoff's for water, Didion's constants for ground), and the ball is stepped through it. `gravity` (the fifth argument) is 9.80665 m/s^2 by default, 0 to 100.
+
+Off water a ball bounds below 18 degrees over the square root of its specific gravity (Birkhoff's rule, borne out by Johnson and Reid's firings): 7 degrees for iron, which is why gunners skipped shot at 4 or 5. On an old parapet's settled earth an iron ball bounds at 10 degrees up to about 500 m/s and at steeper angles when slower, as Roberts' rules for ricochet fire have it. A result of `kind: 'buried'` went under the water, or stayed in the ground at `depth`.
+
+```ts
+import { SEA_WATER, ricochet, ricochetAngle } from '@margoengine/physics/ballistics';
+
+// A 24-pounder's shot skipping off the sea at 300 m/s, 4 degrees below the horizon.
+const shot = { mass: 11, diameter: 0.144 };
+const skip = ricochet(SEA_WATER, shot, 300, (4 * Math.PI) / 180);
+console.log(skip.kind, skip.speed.toFixed(0), ((skip.angle * 180) / Math.PI).toFixed(1)); // ricochet 257 3.6
+console.log(((ricochetAngle(SEA_WATER, shot, 300) * 180) / Math.PI).toFixed(1)); // 7.1 degrees: steeper, it goes under
+```
+
 ## Natural lightning and thunder
 
 `LightningSolver` advances a single cloud-to-ground leader in the electric field above a flat plane or a sampled
