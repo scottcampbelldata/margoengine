@@ -2002,7 +2002,7 @@ both registry mirrors and the snapshot fingerprint.
   smooth and on one surface moves a landing by under a pixel, which the four-tap range tolerates as it does a camera
   landing's rounding.
 - **Creek mid shimmerMoving (KB-LOOK-TV-CREEKWATER1, part 1 fixed 2026-11-29 in water and headless look; part 2
-  open):** the off pixels were the creek's water surface, not the near ground: the bank warps exactly along the camera
+  fixed the same day in the shot page):** the off pixels were the creek's water surface, not the near ground: the bank warps exactly along the camera
   landing. Water within 8 m dims by its Fresnel view angle as the low camera moves (the reflection's share falls with
   the angle, a smooth brightness slope over the surface), which the four-tap range counted as shimmer. Fixed: the water
   writes a surface mask (`Water.surfaceTexture`, r8unorm, 1 wherever the water is the surface drawn, never the fire or
@@ -2015,11 +2015,17 @@ both registry mirrors and the snapshot fingerprint.
   off the water fail at every radius from 1 to 10. Creek mid on a fresh render: 0.95 to 0.171 percent with camera and
   with velocity reprojection (bound 0.5); early 0.008 / 0.007. Regression: `packages/headless/tests/look-clean.test.js`
   ("takes a water surface`s smooth view-angle brightness change by a local gain") and
-  `packages/water/test/near-detail.browser.mjs` (surface near 1, sky 0, still and moving). Part 2 (open): water at 15
-  to 25 m lands 1 to 2 px off its camera landing, steadily downward. The probe's distance at water pixels is the creek
-  bed (SceneTargets draws no water), so the warp uses the bed's depth for the surface above it; the first suspect is
-  the wave displacement (height and choppy offsets) missing from the velocity or from the depth the warp uses, being
-  measured next.
+  `packages/water/test/near-detail.browser.mjs` (surface near 1, sky 0, still and moving). Part 2 (fixed
+  2026-11-29, scenes test page): water at 15 to 25 m landed 1 to 2 px off its camera landing, steadily downward. The
+  timber-valley shot page drew only the terrain and objects into its SceneTargets, so on water pixels the depth and the
+  ground masks held the creek bed under the water (lit or shadowed ground on 865,755 of 866,116 water pixels early,
+  every one mid) and the check warped the water by the bed's distance. A diagnostic that put the water surface's own
+  distance in the depth read creek mid 0.041; the page now adds the water to both its SceneTargets as not ground (water's
+  capture hook, `packages/post/test/scene-targets-water-browser.mjs`), and creek reads early 0.013 / 0.012, mid 0.042 /
+  0.042 (camera / velocity). The water already writes its own TAA velocity. The same fix shows creek's bounce and
+  shadowTint "80 percent covered" was the bed under the water's reactive mask: the ground nothing is drawn over is
+  0.43 percent covered, with 8 to 11 shadowed pixels left (still short of 30, KB-LOOK-TV-POOLFAILS1). Regression:
+  `packages/scenes/test/timber-valley-water-check.mjs` (no interior water pixel reads as ground).
 - **Rail-line penumbra mid (traced, 2026-11-29):** the fresh render finds 1,699 interior pixels of penumbra ground
   (bound needs 2,055). Plants cover 87,848 of the 98,853 penumbra pixels; the 11,005 on the ground are mostly far
   (median nearness 225 of 255 at scale 2,000 m: about 250 m), where a 20 m tree's penumbra is about 0.2 m wide, under a

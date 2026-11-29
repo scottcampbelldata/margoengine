@@ -858,8 +858,9 @@ under half the 6 code threshold for 99.9 percent of water pixels). Gennert and N
 gain in image matching), Crow 1984 (summed area tables). Evidence: `packages/headless/tests/look-clean.test.js`
 (a 0.88 dimming of water under a 2 px pan passes with the mask and fails without it; injected sparkle, point-sampled
 wave crests and the same dimming off the water still fail at radius 1 to 10), `packages/water/test/near-detail.browser.mjs`
-(the mask reads 1 on water and 0 on sky, WebGPU and the WebGL2 layer). Creek mid render: 0.95 to 0.171 percent. Missing:
-the surface's own motion and distance in the velocity and depth the warp uses (far water lands 1 to 2 px off, open).
+(the mask reads 1 on water and 0 on sky, WebGPU and the WebGL2 layer). Creek mid render: 0.95 to 0.171 percent;
+with the water in the shot page's SceneTargets (its depth, not the bed's, for the warp) 0.042
+(`packages/scenes/test/timber-valley-water-check.mjs`). Missing: none known for the creek.
 
 ### Section 5 evidence: screen-space LOD rings in scatter (scatter, biomes, KB-BIOMES-SCREENLOD1, 2026-11-28)
 
