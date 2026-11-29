@@ -12,6 +12,12 @@ import { matrixRotation, matrixScale } from './transform.js';
  * first 16 a column-major matrix. `createInstancedMesh` of `@margoengine/materials` gives one.
  */
 export interface InstancedTarget {
+  /**
+   * The node the instance matrices are relative to (`mesh.root` of `createInstancedMesh`). While the world's zero is away
+   * from the scene's ({@link Physics.origin}), it is placed at the zero and the matrices hold poses from there, so their
+   * float32 places keep the precision the bodies step with. A target without one gets scene poses.
+   */
+  readonly root?: { setPosition(position: [number, number, number]): unknown };
   readonly instances: {
     readonly data: Float32Array;
     readonly capacity: number;
@@ -35,8 +41,10 @@ const fault = (code: 'unsupported' | 'state', message: string): MargoError => ne
  * One body per instance of `mesh`: `bodies[i]` (or `body(i)`) moves instance `i`. Each body starts at its instance's
  * matrix (position and rotation; the instance's scale is kept for drawing and never given to the collider), and after
  * every sync the bodies' poses, interpolated as a mesh body's are, are written to the instance matrices in one
- * `setMatrices` call, skipped while every body sleeps. Instance matrices are world poses, so keep `mesh.root` at the
- * identity. `remove()` (or `using`) removes the bodies and stops writing.
+ * `setMatrices` call, skipped while every body sleeps. The matrices are read as scene poses at the start, with `mesh.root`
+ * at the identity; from then on `mesh.root` is kept at the world's zero ({@link Physics.origin}, the identity while the
+ * zero is the scene's) and the matrices are relative to it, so a scene far out draws its instances to the bits its bodies
+ * step with (KB-PHYS-POSEROUND1). `remove()` (or `using`) removes the bodies and stops writing.
  * @throws MargoError (code `unsupported`, linking margoengine.com/errors#physics-instances) for a mesh without instances,
  * a count past them or no colliders.
  */
@@ -48,6 +56,8 @@ export class InstancedBodies implements PhysicsAttachment {
   private released = false;
   /** True until a write after every body fell asleep, so the resting poses land once. */
   private moving = true;
+  /** Where `mesh.root` was last placed: the world's zero the matrices are relative to. */
+  private readonly base = [0, 0, 0];
 
   constructor(
     private readonly physics: Physics,
@@ -107,8 +117,15 @@ export class InstancedBodies implements PhysicsAttachment {
   /** @internal Writes every body's interpolated pose to its instance matrix. */
   afterSync(): void {
     if (this.released) return;
-    const { bodies, matrices, scales } = this,
-      alpha = this.physics.alpha;
+    const { bodies, matrices, scales, base } = this,
+      alpha = this.physics.alpha,
+      root = this.mesh.root,
+      origin = this.physics.origin,
+      // The scene place of the zero the matrices are drawn from: the world's zero under a root, else the scene's.
+      bx = root ? origin[0] : 0,
+      by = root ? origin[1] : 0,
+      bz = root ? origin[2] : 0,
+      rebased = bx !== base[0] || by !== base[1] || bz !== base[2];
     let awake = false;
     for (let i = 0; i < bodies.length; i++) {
       const body = bodies[i]!;
@@ -116,10 +133,11 @@ export class InstancedBodies implements PhysicsAttachment {
       if (!body.sleeping) awake = true;
       const p = body.pose,
         t = alpha;
-      // Position lerp and shortest-arc normalised lerp of the two step rotations.
-      const x = p[0]! + (p[7]! - p[0]!) * t,
-        y = p[1]! + (p[8]! - p[1]!) * t,
-        z = p[2]! + (p[9]! - p[2]!) * t,
+      // Position lerp and shortest-arc normalised lerp of the two step rotations. The scene pose is the frame local
+      // float32 column plus the zero in doubles, so taking the zero off again gives the column back to a double's rounding.
+      const x = p[0]! - bx + (p[7]! - p[0]!) * t,
+        y = p[1]! - by + (p[8]! - p[1]!) * t,
+        z = p[2]! - bz + (p[9]! - p[2]!) * t,
         sign = p[3]! * p[10]! + p[4]! * p[11]! + p[5]! * p[12]! + p[6]! * p[13]! < 0 ? -1 : 1;
       let qx = p[3]! + (sign * p[10]! - p[3]!) * t,
         qy = p[4]! + (sign * p[11]! - p[4]!) * t,
@@ -151,8 +169,14 @@ export class InstancedBodies implements PhysicsAttachment {
       matrices[o + 14] = z;
       matrices[o + 15] = 1;
     }
-    if (!awake && !this.moving) return;
+    if (!awake && !this.moving && !rebased) return;
     this.moving = awake;
+    if (rebased && root) {
+      base[0] = bx;
+      base[1] = by;
+      base[2] = bz;
+      root.setPosition([bx, by, bz]);
+    }
     this.mesh.instances.setMatrices(0, matrices);
   }
 

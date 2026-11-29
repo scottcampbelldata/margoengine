@@ -88,8 +88,8 @@ there, add a line below with the solver ID and what is needed, and build against
   PhysicsWorld whose cell follows it slips as at home (`kernel/tests/origin.rs` deck repro), and the SEA-12 shift tests
   still pass. The rigid solver's own shift must go through an internal route, as `Physics.shiftOrigin` refuses once a
   `RigidSolver` has read `statefulAttachments`.
-  Once recenter is on, the float32 instance matrices need an origin-relative upload (instances.test.js at origin
-  [248, 248, 0] rounds by 1.53e-5 m against its 1e-5 tolerance, which is not widened).
+  The float32 instance matrices of `InstancedBodies` are written relative to the world's zero, with `mesh.root` kept
+  there (lane P, 2026-11-29, `packages/physics/src/instances.ts`); a rigid solver drawing instances needs nothing more.
 
 - **SOUND-04 (Codex), from DYN-01 lane P, KB-PHYS-POSEROUND1 stage 3, 2026-11-29.** `src/modal-sound/rigid.ts` reads the
   raw `centerX` and `contactX` columns (lines about 104, 130 and 178). From stage 3 they are frame local: the scene point

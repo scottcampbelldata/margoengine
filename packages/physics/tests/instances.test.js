@@ -15,6 +15,14 @@ const instanced = (count) => {
   }
   return {
     writes,
+    // mesh.root of createInstancedMesh: the instance matrices are relative to it.
+    root: {
+      position: [0, 0, 0],
+      setPosition(position) {
+        this.position = [...position];
+        return this;
+      },
+    },
     instances: {
       data,
       capacity: count,
@@ -46,8 +54,12 @@ test('each instance gets a body at its matrix, and the bodies write their poses 
   physics.sync(1);
   for (const i of [0, 250, 499]) {
     const [x, y, z] = group.body(i).position,
-      row = mesh.instances.data.subarray(i * 24, i * 24 + 16);
-    assert.ok(Math.abs(row[12] - x) < 1e-5 && Math.abs(row[13] - y) < 1e-5 && Math.abs(row[14] - z) < 1e-5);
+      row = mesh.instances.data.subarray(i * 24, i * 24 + 16),
+      // The matrices are relative to the root, which stays at the identity while the world's zero is the scene's.
+      [ox, oy, oz] = mesh.root.position;
+    assert.ok(
+      Math.abs(ox + row[12] - x) < 1e-5 && Math.abs(oy + row[13] - y) < 1e-5 && Math.abs(oz + row[14] - z) < 1e-5,
+    );
     assert.ok(y < 1 + i, `instance ${i} fell under gravity`);
     assert.ok(Math.abs(Math.hypot(row[0], row[1], row[2]) - 2) < 1e-5, 'the x scale of 2 is kept');
     assert.ok(Math.abs(Math.hypot(row[4], row[5], row[6]) - 1) < 1e-5);
@@ -57,6 +69,54 @@ test('each instance gets a body at its matrix, and the bodies write their poses 
   assert.equal(physics.bodyCount, 0, 'remove takes the bodies out');
   physics.sync(1);
   assert.equal(mesh.writes.length, 1, 'nothing is written once removed');
+});
+
+test('under a recentred zero the instances draw where their bodies are, to the float32 bits the bodies step with', () => {
+  // 500 boxes from (0, 1, 0) to (499, 500, 0): their middle is 248 m out, so the zero moves there at the first step. Scene
+  // poses in float32 would round by up to 1.5e-5 m out at 500 m (half of 2^-15); the matrices hold the poses from the zero.
+  const physics = new Physics(null, { recenter: true }),
+    mesh = instanced(500),
+    group = new InstancedBodies(physics, mesh, { colliders: { shape: 'box', halfExtents: [0.5, 0.5, 0.5] } });
+  for (let i = 0; i < 30; i++) physics.step();
+  physics.sync(1);
+  assert.deepEqual(physics.origin, [248, 248, 0]);
+  assert.deepEqual(mesh.root.position, [248, 248, 0], 'the root sits at the zero');
+  for (const i of [0, 250, 499]) {
+    const [x, y, z] = group.body(i).position,
+      row = mesh.instances.data.subarray(i * 24, i * 24 + 16),
+      [ox, oy, oz] = mesh.root.position;
+    assert.ok(
+      Math.abs(ox + row[12] - x) < 1e-5 && Math.abs(oy + row[13] - y) < 1e-5 && Math.abs(oz + row[14] - z) < 1e-5,
+      `instance ${i} draws at ${[ox + row[12], oy + row[13], oz + row[14]]}, its body is at ${[x, y, z]}`,
+    );
+    assert.equal(row[12], Math.fround(x - ox), 'the float32 place from the zero, unrounded');
+    assert.equal(row[13], Math.fround(y - oy));
+  }
+  // Back home: the root returns to the identity and the matrices to scene poses.
+  physics.shiftOrigin([-248, -248, 0]);
+  physics.recenter = false;
+  physics.sync(1);
+  assert.deepEqual(mesh.root.position, [0, 0, 0]);
+  const [x] = group.body(499).position;
+  assert.equal(mesh.instances.data[499 * 24 + 12], Math.fround(x));
+});
+
+test('the root follows the zero while every instance sleeps', () => {
+  const physics = new Physics(null),
+    mesh = instanced(2),
+    group = new InstancedBodies(physics, mesh, { colliders: { shape: 'sphere', radius: 0.5 } });
+  for (const b of group.bodies) b.sleep();
+  physics.step();
+  physics.sync(1);
+  const writes = mesh.writes.length;
+  physics.step();
+  physics.sync(1);
+  assert.equal(mesh.writes.length, writes, 'no write while all sleep');
+  physics.shiftOrigin([8, 0, 0]);
+  physics.sync(1);
+  assert.equal(mesh.writes.length, writes + 1, 'a shift writes the poses from the new zero once');
+  assert.deepEqual(mesh.root.position, [8, 0, 0]);
+  assert.equal(mesh.instances.data[24 + 12], 1 - 8, 'instance 1 at x 1, from a zero at x 8');
 });
 
 test('sleeping instances cost no write once their rest is drawn', () => {

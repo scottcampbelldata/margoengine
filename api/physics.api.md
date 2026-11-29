@@ -615,6 +615,9 @@ export interface InstancedBodiesOptions extends Omit<BodyOptions, 'position' | '
 }
 
 export interface InstancedTarget {
+    readonly root?: {
+        setPosition(position: [number, number, number]): unknown;
+    };
     readonly instances: {
         readonly data: Float32Array;
         readonly capacity: number;

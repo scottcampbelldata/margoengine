@@ -9098,6 +9098,10 @@ The low camera check isolates the original band mechanism. The original film sti
   of each step by whole 8 m grains when the middle of the awake moving bodies, or one body followed, strays past 16 m; off
   by default. `packages/physics/tests/origin-recenter.test.js`: with it on, the deck repro slips the same bits from 0, 1 km
   and 100 km with no shift written by hand.
+- **Instances (2026-11-29):** `InstancedBodies` keeps `mesh.root` at the world's zero and writes the float32 instance
+  matrices relative to it, so under a zero at [248, 248, 0] an instance 500 m out draws at its body's place to the bit,
+  where a scene pose in float32 rounded by 1.53e-5 m. Regression `packages/physics/tests/instances.test.js`, "under a
+  recentred zero the instances draw where their bodies are".
 - **Still:** a scene wider than the distance it keeps from its zero keeps its far parts' slop band (docs/limits.md,
   floating origin). `recenter` stays off by default: turning it on moves the replay goldens of every scene it shifts, which
   is Scott's call.
