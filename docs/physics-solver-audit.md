@@ -3856,3 +3856,12 @@ The row stays REOPENED at four points.
 
 Measured load response, articulated rider motion, mount integration and production shot evidence stay open. The row stays REOPENED at four points.
 
+#### FIRE-07 four-point pass
+
+- Point 5 (`ea478dc407`). `packages/physics/tests/coupling/solid-exposure.test.js` checks independently derived heating and cooling crossings, mixed-rate holds and a diffusing cell next to an insulated guard. `packages/physics/solid-exposure-kernel/src/tests.rs` checks upper-range and subnormal arithmetic and exact rollback of both accepted banks after a late bad sample or numeric overflow.
+- Point 6 (`ea478dc407`). The coupling test advances a signed grid of 16,641 cells with the native two-wide Wasm loop and its odd tail. Each tick visits 8,320 pairs and one scalar cell. Plain and shared world memory, hold, rewind and frame-rate changes preserve the accepted exposure and temperature history. This observer uses one participant.
+- Point 7 (`ea478dc407`). `packages/physics/tests/solid-exposure-film.browser.mjs` uses a placed bench-press cue and real accepted exposure for a decorative finish. The warm sample reaches 373.627 K and retains 30.023 K s after cooling to 308.789 K. Both renderers show 58 marked cells and 3,360 changed finish pixels, with no change to the control coupon. Bypassing the finish reproduces the baseline image. Holds and named restore replay each renderer's pixels and world state `5af25dc9107be443`.
+- Point 8 (`ea478dc407`). The [solid exposure limits](limits.md#solid-thermal-exposure-fire-07) document the read-only grid, authored finish, sampling limits and absence of independently measured material-response validation.
+
+This checkpoint covers the contact-heated solid tier. PA-58 and physical material decomposition, gas exchange, strength loss and hull response remain open.
+
