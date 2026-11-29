@@ -3431,6 +3431,10 @@
       "types": "./dist/physics/rod-plasticity.d.ts",
       "import": "./dist/physics/rod-plasticity.js"
     },
+    "./physics/cosserat-rod": {
+      "types": "./dist/physics/cosserat-rod.d.ts",
+      "import": "./dist/physics/cosserat-rod.js"
+    },
     "./physics/mooring": {
       "types": "./dist/physics/mooring.d.ts",
       "import": "./dist/physics/mooring.js"

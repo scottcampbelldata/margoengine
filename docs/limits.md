@@ -9570,6 +9570,10 @@ Elastic rods (`@margoengine/physics/rod`, 2026-11-26):
   - Model (2026-11-29): bending and twisting are Kugelstadt and Schömer's Cosserat rod (2016), each link's energy on its
     joint's springs. Bergou et al.'s discrete elastic rods (2008) are not built, by decision: no web rival has them, no
     film needs a plectoneme, and the Cosserat model covers bend and twist for Margo's uses.
+  - `CosseratRod` (`@margoengine/physics/cosserat-rod`, 2026-11-29): the strand solver's rod with a rod's words, so its
+    limits are the strand solver's: bending converges as 1 / links (9.8 % stiff at 20 links, 5.0 % at 40, on a slender
+    cantilever under its weight), shear with the section's GA (no shear coefficient), a root held fixed or posed and the
+    other end free, no water loads (no `segmentLoads`; `wind` takes a water flow for drag only).
   - Plasticity (`rodPlasticity`, 2026-11-29): each joint's section is 96 fibres (6 Gauss rings of 16), within 0.3 % of
     the elastic-perfectly-plastic circle's moment to five times its yield curvature and 0.8 % at ten; the section is
     updated once a step after it, its moment and tangent stiffness set on the joint's springs (Newton's step on the

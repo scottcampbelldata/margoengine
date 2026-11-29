@@ -660,6 +660,25 @@ for (let i = 0; i < 120; i++) physics.step();
 console.log(wire.points()[31] < -0.4); // true: with no weight on it, it keeps its droop
 ```
 
+A rod that stretches and shears as it bends, a soft cable, a rubber hose or a vine, is `CosseratRod` of
+`@margoengine/physics/cosserat-rod`: Kugelstadt and Schömer's Cosserat rod, solved by the strand solver of
+`@margoengine/physics/strands`, set up from the same words as `Rod` (`points` or `start` and `end`, `segments`, `radius`,
+`density`, `youngModulus`, `shearModulus`) and held at its root (`attachStart: 'fixed'`, or a pose at each time). It lives
+in a `PhysicsWorld`, which steps it; `wind`, `bed` and `colliders` are the strand solver's. A rubber rod hanging from its
+root stretches by rho g L^2 / 2E within 0.03 %, and a short thick one droops by Timoshenko's bending and shear; bending
+converges as 1 / links (5 % stiff at 40 on a slender cantilever), so give a stiff one more links than a `Rod`.
+
+```ts
+import {CosseratRod} from 'margoengine/physics/cosserat-rod';
+import {PhysicsWorld} from 'margoengine/physics/world';
+
+const world = new PhysicsWorld({rate: {num: 60, den: 1}});
+// A rubber cord, 1 m, hanging from a hook.
+using cord = await CosseratRod.load(world, {start: [0, 0, 0], end: [0, -1, 0], segments: 20, density: 1000, youngModulus: 1e6, selfContacts: false});
+world.advance(240);
+console.log(cord.points()[3 * 20 + 1] < -1.004); // true: it stretched under its own weight
+```
+
 A rope over bollards, pulleys and fairleads is `WrappedRope` (`@margoengine/physics/wrapped-rope`): its mass in nodes, and between two nodes a straight span or
 a wrap over a fixed cylinder that the rope's material slides through (after Sueda, Jones, Levin and Pai's strands, 2011).
 Each wrap holds by static friction while the tensions either side are within the capstan ratio `e^(mu phi)`, `phi` its

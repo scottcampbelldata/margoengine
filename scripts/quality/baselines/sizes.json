@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22303445,
+  "total": 22313717,
   "history": [
     {
       "date": "2026-10-24",
@@ -16494,6 +16494,12 @@
       "commit": "HEAD",
       "reason": "@margoengine/scenes/fauld-blast 11,515 to 12,365 B gzip budget (measured 12,004): the reservoir's bank broken by the store's blast in physics (the releases as one FIRE-05 charge, EARTH-06's crater and the pond's ring bank for HYDRO-05) in place of a film-time cut, and the reservoir and works moved to their places on the OS six-inch map with the sourced volume. The physics entries load by import() with the mud, so the entry pulls in none of them.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "cosserat-rod",
+      "reason": "new entry @margoengine/physics/cosserat-rod (CosseratRod, the strand solver's extensible, shearable Cosserat rod set up from a rod's words, SOFT-02 item 5): measured 9,973 B gzip, of which the strand solver it wraps is 9,457 (a shared chunk in the build); ceiling 10,272 (+3 %).",
+      "grew": 1
     }
   ],
   "items": {
@@ -17369,6 +17375,7 @@
     "@margoengine/physics/bubbles": 4709,
     "@margoengine/physics/celestial": 13511,
     "@margoengine/physics/clouds": 11687,
+    "@margoengine/physics/cosserat-rod": 10272,
     "@margoengine/physics/crater": 4862,
     "@margoengine/physics/crush": 25099,
     "@margoengine/physics/debug-view": 1965,

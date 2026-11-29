@@ -191,6 +191,10 @@
       "types": "./dist/rod-plasticity/index.d.ts",
       "import": "./dist/rod-plasticity.js"
     },
+    "./cosserat-rod": {
+      "types": "./dist/cosserat-rod/index.d.ts",
+      "import": "./dist/cosserat-rod.js"
+    },
     "./mooring": {
       "types": "./dist/mooring/index.d.ts",
       "import": "./dist/mooring.js"

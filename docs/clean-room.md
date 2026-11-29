@@ -19887,6 +19887,18 @@ for the force solve in each small tick. The two winding speeds and signed extens
 same transfer increments in the stock and tension calculations. Margo wrote the solver and its
 determinant, stock and replay tests independently from these physical descriptions.
 
+## physics CosseratRod (`@margoengine/physics/cosserat-rod`, SOFT-02, 2026-11-29)
+
+Files: `packages/physics/src/rod/cosserat.ts`, `packages/physics/src/cosserat-rod/index.ts`,
+`packages/physics/tests/cosserat-rod.test.js`. A facade over the strand solver (SOFT-03, its own record above), no change to
+it. No rival engine source and no paper's companion code was read.
+
+- The model is the strand solver's: Kugelstadt and Schömer, "Position and Orientation Based Cosserat Rods", SCA 2016, and
+  Deul, Kugelstadt, Weiler and Bender, "Direct Position-Based Solver for Stiff Rods", CGF 2018, as recorded for SOFT-03.
+- The tests' closed forms, standard beam theory: a hanging rod's stretch rho g L^2 / 2E (the integral of the weight below
+  each slice over EA); a uniformly loaded cantilever's w L^4 / 8EI (Euler-Bernoulli) and its shear w L^2 / 2GA
+  (Timoshenko, with the section's GA as the solver holds it).
+
 ## physics rod plasticity (`@margoengine/physics/rod-plasticity`, SOFT-02, 2026-11-29)
 
 Files: `packages/physics/src/rod/plastic.ts`, `packages/physics/src/rod-plasticity/index.ts`, the joint hook in
