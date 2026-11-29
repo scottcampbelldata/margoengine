@@ -67,6 +67,7 @@ export class BiomeView implements Disposable {
     get water(): Water | undefined;
     get plantStates(): PlantStates | undefined;
     get relief(): TerrainReliefLighting | undefined;
+    get horizonRelief(): TerrainReliefLighting | undefined;
     get wetGround(): WetGround | undefined;
     get groundContact(): TerrainGroundContact | undefined;
     setCapture(hook: ViewCapture): () => void;

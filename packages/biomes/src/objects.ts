@@ -941,7 +941,11 @@ export class BiomeObjects implements Disposable {
                 heightmap,
                 slots,
                 slotSize,
-                lod: [r * 0.15, r * 0.4, r],
+                // The species' own rings where its rule gives them (KB-BIOMES-DEADFIELDS1: main read radius alone),
+                // capped at the draw distance its tiles are held for.
+                lod: species?.lod
+                  ? [Math.min(species.lod[0], r), Math.min(species.lod[1], r), Math.min(species.lod[2], r)]
+                  : [r * 0.15, r * 0.4, r],
                 lodFade: 0,
                 // Foliage with detail levels switches ring by its sprays' projected width as well (KB-BIOMES-SCREENLOD1).
                 ...(screen && this.#options.lodPixels ? { lodSize: screen, lodPixels: this.#options.lodPixels } : {}),

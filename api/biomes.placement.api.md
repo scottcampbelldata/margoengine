@@ -93,6 +93,7 @@ export interface PlacedSpecies {
     readonly clustered: boolean;
     readonly sink?: number;
     readonly alignToGround?: number;
+    readonly lod?: readonly [number, number, number];
     readonly cover?: number;
     readonly color?: {
         readonly hue?: number;

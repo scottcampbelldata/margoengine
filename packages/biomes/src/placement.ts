@@ -104,6 +104,8 @@ export interface PlacedSpecies {
   /** The rule's `sink` and `alignToGround`, how the objects stand on the ground; undefined when the rule gives none. */
   readonly sink?: number;
   readonly alignToGround?: number;
+  /** The rule's `lod` distances in metres; undefined when the rule gives none. */
+  readonly lod?: readonly [number, number, number];
   /** The share of a stand the species' `stands` rule closes, 0-1; undefined without one. */
   readonly cover?: number;
   /** The rule's `color`, the hue and value jitter its objects take; undefined without one. */
@@ -448,6 +450,7 @@ function planOf(biomes: readonly BiomeDefinition[], options: PlacementOptions): 
           clustered: !!rule.cluster,
           sink: rule.sink,
           alignToGround: rule.alignToGround,
+          lod: rule.lod,
           cover: rule.stands?.cover,
           color: rule.color,
           index,
@@ -1480,6 +1483,7 @@ export class BiomePlacement implements Disposable {
           clustered: s.clustered,
           sink: s.sink,
           alignToGround: s.alignToGround,
+          lod: s.lod,
           cover: s.cover,
           color: s.color,
         }),

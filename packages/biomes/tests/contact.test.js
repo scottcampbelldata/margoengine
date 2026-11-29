@@ -21,11 +21,14 @@ const attach = async (options = {}) => {
           density: 100,
           radius: 2,
           sink: 0.27,
+          lod: [5, 12, 30],
           color: { hue: 0.7, value: 0.3 },
           stands: { scale: 60, cover: 0.8 },
         },
       ],
-      rocks: [{ id: 'stone', mesh: 'procedural:rock', density: 20, radius: 0.4, sink: 0.12, alignToGround: 0.65 }],
+      rocks: [
+        { id: 'stone', mesh: 'procedural:rock', density: 20, radius: 0.4, sink: 0.12, alignToGround: 0.65, lod: [2, 4, 1e6] },
+      ],
     }),
     dry = defineBiome({
       id: 'dunes',
@@ -71,6 +74,27 @@ test('a species sink and alignToGround reach its scatters', async () => {
   for (const part of parts['fell/fir']) assert.equal(part.sink, 0.27);
   assert.equal(parts['dunes/stone'][0].sink, undefined);
   done();
+});
+
+test("a species' lod sets its scatters' rings, capped at the draw radius (KB-BIOMES-DEADFIELDS1)", async () => {
+  // Main took every ring from the draw radius ([0.15, 0.4, 1] * r) and nothing read the rule's lod.
+  const { species, parts, done } = await attach({ radius: 200, nearRadius: 60 });
+  assert.deepEqual(species['fell/fir'].lod, [5, 12, 30]);
+  assert.equal(species['dunes/stone'].lod, undefined);
+  for (const part of parts['fell/fir']) assert.deepEqual(part.lod, [5, 12, 30]);
+  for (const part of parts['fell/stone']) assert.deepEqual(part.lod, [2, 4, 60], 'the far ring stops at nearRadius');
+  for (const part of parts['dunes/stone']) assert.deepEqual(part.lod, [9, 24, 60], 'no lod: [0.15, 0.4, 1] * r');
+  done();
+  const { defineBiome } = await import('../dist/index.js'),
+    rule = (lod) => ({
+      id: 'b',
+      climate: {},
+      ground: [{ material: 'grass' }],
+      rocks: [{ id: 's', mesh: 'procedural:rock', density: 1, radius: 1, lod }],
+    });
+  for (const lod of [[10, 5, 20], [0, 1, 2], [1, 2], [1, 2, Infinity], 'near'])
+    assert.throws(() => defineBiome(rule(lod)), RangeError, JSON.stringify(lod));
+  assert.deepEqual(defineBiome(rule([1, 2, 3])).rocks[0].lod, [1, 2, 3]);
 });
 
 test("a species' colour jitter reaches its leaves and stone, never its bark (KB-BIOMES-SPECIESCOLOR1)", async () => {

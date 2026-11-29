@@ -334,9 +334,12 @@ On by default in `BiomeView`:
   scatter yourself joins with `thinning: clearingMap(() => view.groundContact?.mask())`
   (`@margoengine/scatter/clearing-map`).
 - A species' `color: { hue, value }` sets the jitter of its leaf and stone parts.
+- A species' `lod: [near, mid, far]` (metres, ascending) sets where its objects change detail level and stop drawing,
+  each capped at their draw radius; default `[0.15, 0.4, 1] * radius`.
 - `relief` (default true, or `TerrainReliefLighting` settings): ridges cast on the ground behind them and gullies keep
-  less sky at every distance on the world's own terrain, not the horizon ring (`view.relief`), rebaked when the
-  engine's sun turns or the world's heights change.
+  less sky at every distance on the world's own terrain (`view.relief`), rebaked when the engine's sun turns or the
+  world's heights change. The horizon ring gets its own with the same settings (`view.horizonRelief`,
+  KB-BIOMES-HORIZONRELIEF1). `false` leaves both out.
 
 ```ts
 import { Engine } from '@margoengine/core';

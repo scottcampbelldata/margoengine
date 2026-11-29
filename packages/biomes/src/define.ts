@@ -158,6 +158,12 @@ export interface SpeciesRule {
    * `sink * scale * (1 + tan(slope))`), so stones bed into the hill and trunks stay rooted on its downhill side.
    */
   readonly sink?: number;
+  /**
+   * The distances in metres where this species' objects hand over from the near mesh to the middle one, from it to the
+   * far level (a tree's imposter) and where they stop drawing (`ScatterOptions.lod` of `BiomeObjects`' scatters).
+   * Ascending, above 0. Each is capped at the objects' draw radius (`radius`, or `nearRadius` for small plants, rocks
+   * and props). Default `[0.15, 0.4, 1] * radius`.
+   */
   readonly lod?: readonly [near: number, mid: number, far: number];
   readonly color?: ColorVariation;
   readonly tags?: readonly string[];
@@ -333,6 +339,12 @@ function species(list: unknown, what: string): void {
       !(s.stands?.scale >= 50 && s.stands.scale <= 2000 && s.stands.cover >= 0.1 && s.stands.cover <= 1)
     )
       throw rangeError('A species stands rule needs scale 50..2000 metres and cover 0.1..1', 'biomes');
+    if (
+      s.lod !== undefined &&
+      !(Array.isArray(s.lod) && s.lod.length === 3 && s.lod[0] > 0 && s.lod[1] > s.lod[0] && s.lod[2] > s.lod[1] &&
+        Number.isFinite(s.lod[2]))
+    )
+      throw rangeError('A species lod is three ascending distances in metres above 0: [near, mid, far]', 'biomes');
     if (s.fuel !== undefined && !(typeof s.fuel === 'string' && FUEL.test(s.fuel)))
       throw typeError('A species fuel is a fuel model name such as "FM8"', 'biomes');
   }

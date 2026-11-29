@@ -75,6 +75,10 @@ await runSuite(
     console.log('horizon rock', JSON.stringify(far));
     assert.ok(far.pixels > 1000, `horizon rock in the frame: ${far.pixels} pixels`);
     assert.ok(far.form >= 1.15 * far.plain, `horizon rock form ${far.form} at least 1.15x plain rock's ${far.plain}`);
+    // The ring takes relief shading of its own (KB-BIOMES-HORIZONRELIEF1): main's ring rock read the same with relief on
+    // and off (0), while the world's changed.
+    console.log('relief change, world rock', alpine.worldRelief, 'horizon rock', far.relief);
+    assert.ok(far.relief > 0.25 * alpine.worldRelief, `horizon rock changes with relief: ${far.relief} vs ${alpine.worldRelief}`);
     assert.ok(alpine.snow > 0.01, `snow outweighs rock on over 1 percent of the frame: ${alpine.snow}`);
     assert.ok(
       alpine.snowLuma > 0.82 * alpine.snowWhite,
@@ -124,6 +128,21 @@ await runSuite(
     assert.deepEqual(pageErrors, []);
     await mkdir('test-results', { recursive: true });
     await writeFile('test-results/biomes-browser-check.json', JSON.stringify({ hardware, result: r }, null, 1));
+    // The alpine shot with relief on and off, for judging the horizon ring by eye.
+    const frames = await page.evaluate(async () => {
+      const { look, noRelief, W, H } = window.alpineFrames,
+        png = async (data) => {
+          const c = new OffscreenCanvas(W, H);
+          c.getContext('2d').putImageData(new ImageData(Uint8ClampedArray.from(data), W, H), 0, 0);
+          const bytes = new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer());
+          let s = '';
+          for (const v of bytes) s += String.fromCharCode(v);
+          return btoa(s);
+        };
+      return { on: await png(look), off: await png(noRelief) };
+    });
+    await writeFile('test-results/biomes-alpine-relief-on.png', Buffer.from(frames.on, 'base64'));
+    await writeFile('test-results/biomes-alpine-relief-off.png', Buffer.from(frames.off, 'base64'));
     console.log(
       'ok biomes view: grass',
       r.before.map((v) => v.toFixed(3)),

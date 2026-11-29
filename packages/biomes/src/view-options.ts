@@ -158,7 +158,8 @@ export interface BiomeViewOptions {
    * The ground's own relief shades it at every distance (`TerrainReliefLighting` of
    * `@margoengine/terrain/relief-lighting`, `view.relief`): ridges cast on the ground behind them and gullies keep less
    * of the sky, past the reach of `shadows` too. Rebaked when the engine's sun turns or the world's heights change.
-   * `false` leaves it out; settings pass through. Default true.
+   * The horizon ring gets its own (`view.horizonRelief`), with the same settings. `false` leaves both out; settings
+   * pass through. Default true.
    */
   readonly relief?: boolean | TerrainReliefLightingOptions;
   /**

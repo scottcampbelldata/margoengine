@@ -120,9 +120,15 @@ async function alpine(){
  const far=i=>{const k=i*4;return Math.abs(mask[k]-maskWorld[k])+Math.abs(mask[k+1]-maskWorld[k+1])+Math.abs(mask[k+2]-maskWorld[k+2])>6;};
  const part=sel=>{const all=rock.slice();let c=0;for(let i=0;i<W*H;i++){if(rock[i]&&!sel(i))rock[i]=0;c+=rock[i];}const r={form:form(look),plain:form(plainRock),pixels:c};rock.set(all);return r;};
  const worldRock=part(i=>!far(i)),horizonRock=part(far);
+ // Relief on against off (KB-BIOMES-HORIZONRELIEF1): the mean |ln| of the default look over the same look with relief
+ // off, on the world's rock and on the horizon's. Main's ring had no relief, so its rock read the same both ways (0).
+ const noRelief=await s.pixels(world,{relief:false});
+ const shade=sel=>{let c=0,v=0;for(let i=0;i<W*H;i++)if(rock[i]&&sel(i)){const a=luma(look,i*4),b=luma(noRelief,i*4);if(a>0&&b>0){c++;v+=Math.abs(Math.log(a/b));}}return v/Math.max(1,c);};
+ worldRock.relief=shade(i=>!far(i));horizonRock.relief=shade(far);
+ window.alpineFrames={look:Array.from(look),noRelief:Array.from(noRelief),W,H};
  const mean=sum/Math.max(1,n),errors=s.errs.splice(0),rockForm=worldRock.form,plainForm=worldRock.plain;
  s.dispose();world.dispose();
- return {rockForm,plainForm,horizonRock,rock:n/(W*H),rockSd:Math.sqrt(Math.max(0,sq/Math.max(1,n)-mean*mean)),saturated:mask.filter((v,k)=>k%4===0&&v===255).length,snow:sn/(W*H),snowLuma:ss/Math.max(1,sn),snowWhite:sw/Math.max(1,sn),errors};
+ return {rockForm,plainForm,horizonRock,worldRelief:worldRock.relief,rock:n/(W*H),rockSd:Math.sqrt(Math.max(0,sq/Math.max(1,n)-mean*mean)),saturated:mask.filter((v,k)=>k%4===0&&v===255).length,snow:sn/(W*H),snowLuma:ss/Math.max(1,sn),snowWhite:sw/Math.max(1,sn),errors};
 }
 // Shot 08: the temperate world with desert painted (constant, radius 260 m at [0, -300]) from 110 m over [0, 500]. On the
 // screen row through the circle's centre, the largest change between neighbouring pixels (the sum of the absolute R, G

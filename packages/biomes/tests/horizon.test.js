@@ -156,6 +156,56 @@ test('regression KB-BIOMES-WORLDEDGE1: a land-locked view draws far ground to th
   }
 });
 
+test('regression KB-BIOMES-HORIZONRELIEF1: the horizon ring takes relief shading of its own, and relief: false drops both', async () => {
+  // Main gave TerrainReliefLighting the world's terrain only: the ring, a second terrain, kept flat-lit ridges (the
+  // alpine shot of browser-check.html read the same horizon rock with relief on and off).
+  const usage = globalThis.GPUTextureUsage;
+  globalThis.GPUTextureUsage = { TEXTURE_BINDING: 4, COPY_DST: 2, RENDER_ATTACHMENT: 16, STORAGE_BINDING: 8 };
+  const used = [],
+    engine = {
+      backend: 'webgpu',
+      gpu: {
+        limits: { maxTextureDimension2D: 8192 },
+        createTexture: () => ({ destroy() {} }),
+        queue: { writeTexture() {} },
+      },
+      camera: { position: [0, 0, 0] },
+      use(plugin) {
+        used.push(plugin);
+      },
+      removePlugin() {},
+      sceneOf: () => undefined,
+    };
+  try {
+    const land = await BiomeWorld.create({
+        size: [1024, 1024],
+        biomes: [presets.temperate],
+        height: { field: (x, z) => 200 + 0.05 * x + 0.03 * z },
+        climate: { latitude: 45 },
+      }),
+      options = { objects: false, water: false, radius: 50, textureResolution: 16 },
+      view = await BiomeView.attach(engine, land, { ...options, relief: { rays: 8 } });
+    assert.ok(view.horizon && view.relief && view.horizonRelief, 'a relief for the world and one for the ring');
+    assert.notEqual(view.horizonRelief, view.relief);
+    // Each shades its own terrain.
+    assert.equal(view.relief.terrain, view.terrain);
+    assert.equal(view.horizonRelief.terrain, view.horizon);
+    assert.ok(used.includes(view.horizonRelief), 'the ring relief runs as an engine plugin');
+    view.dispose();
+    const flat = await BiomeView.attach(engine, land, { ...options, relief: false });
+    assert.ok(flat.horizon);
+    assert.equal(flat.relief, undefined);
+    assert.equal(flat.horizonRelief, undefined);
+    flat.dispose();
+    const none = await BiomeView.attach(engine, land, { ...options, horizon: false });
+    assert.ok(none.relief);
+    assert.equal(none.horizonRelief, undefined, 'no ring, no ring relief');
+    none.dispose();
+  } finally {
+    globalThis.GPUTextureUsage = usage;
+  }
+});
+
 test('regression KB-BIOMES-RIVERSTEP1: the riverbed paints the ground under the rivers, and the canopy stays the last material', async () => {
   // Main's first riverbed went after the canopy, which the cover writes at the last index: the forest drew as riverbed.
   const usage = globalThis.GPUTextureUsage;

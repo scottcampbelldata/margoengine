@@ -831,6 +831,8 @@ export class BiomeView implements Disposable {
   #wetGround?: WetGround;
   #groundContact?: TerrainGroundContact;
   #relief?: TerrainReliefLighting;
+  /** The horizon ring's own relief shading (KB-BIOMES-HORIZONRELIEF1): the ring is a second terrain. */
+  #horizonRelief?: TerrainReliefLighting;
   /** The world's heights changed and the relief has not been rebaked over all of the new ones yet. */
   #reliefStale = false;
   #statesOf?: import('./objects.js').BiomeObjectsOptions['states'];
@@ -1303,10 +1305,18 @@ export class BiomeView implements Disposable {
       const relief = options.relief ?? true;
       if (relief !== false && !view.#disposed) {
         const { TerrainReliefLighting } = await import('@margoengine/terrain/relief-lighting');
-        if (!view.#disposed)
+        if (!view.#disposed) {
           view.#relief = held.run(() =>
             TerrainReliefLighting.attach(engine, view.terrain, { follow: true, ...(relief === true ? {} : relief) }),
           );
+          // The far ground is its own terrain, so the world's relief never reached it and its ridges stayed flat lit
+          // (KB-BIOMES-HORIZONRELIEF1). Its heights are fixed, so it follows only the sun.
+          const ring = view.#horizon;
+          if (ring)
+            view.#horizonRelief = held.run(() =>
+              TerrainReliefLighting.attach(engine, ring, { follow: true, ...(relief === true ? {} : relief) }),
+            );
+        }
       }
       if (wetness && !view.#disposed) {
         const { WetGround } = await import('@margoengine/terrain/wet-ground');
@@ -2140,6 +2150,11 @@ export class BiomeView implements Disposable {
     return this.#relief;
   }
 
+  /** The horizon ring's relief shading (`relief` with `horizon`), undefined without either. */
+  get horizonRelief(): TerrainReliefLighting | undefined {
+    return this.#horizonRelief;
+  }
+
   /** The wet ground effect made for the `wetness` option (its `setLook` changes the look live), or undefined without one. */
   get wetGround(): WetGround | undefined {
     return this.#wetGround;
@@ -2248,6 +2263,7 @@ export class BiomeView implements Disposable {
     this.#wetGround?.dispose();
     this.#groundContact?.dispose();
     this.#relief?.dispose();
+    this.#horizonRelief?.dispose();
     this.terrain.dispose();
     this.#horizon?.dispose();
     this.#objects?.dispose();
