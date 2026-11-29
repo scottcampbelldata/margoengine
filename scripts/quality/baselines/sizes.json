@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25357924,
+  "total": 25359533,
   "history": [
     {
       "date": "2026-10-24",
@@ -17094,6 +17094,24 @@
       "commit": "scatter-imposter-leaf",
       "reason": "KB-SCATTER-IMPOSTERLEAF1: the leaf atlas in lod and light through leaves in scatter/imposter",
       "grew": 2
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "HEAD",
+      "reason": "scenes/fauld-countryside 8,775 to 9,597 B gzip: the 1944 era digs its crater by physics (fauldDig with the ground, its blocks, secondaries and rays, through GroundChange) in place of the crater model. A split would load a second entry for every 1944 place. Core and stage unchanged.",
+      "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "HEAD",
+      "reason": "scenes/fauld-crater 8,739 to 9,563 B gzip: the 1944 crater dug by physics in place of the crater model (the same fauld-world change). Core and stage unchanged.",
+      "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "HEAD",
+      "reason": "scenes/fauld-blast 15,284 to 15,378 B gzip: FAULD_BLASTS moved beside the crater physics in fauld-dig and the 1944 crater branch of fauld-world. Core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18334,9 +18352,9 @@
     "@margoengine/scene/tags": 2932,
     "@margoengine/scenes": 4642,
     "@margoengine/scenes/dune-coast": 7618,
-    "@margoengine/scenes/fauld-blast": 15284,
-    "@margoengine/scenes/fauld-countryside": 8841,
-    "@margoengine/scenes/fauld-crater": 8804,
+    "@margoengine/scenes/fauld-blast": 15378,
+    "@margoengine/scenes/fauld-countryside": 9597,
+    "@margoengine/scenes/fauld-crater": 9563,
     "@margoengine/scenes/fauld-tunnels": 14896,
     "@margoengine/scenes/library": 5040,
     "@margoengine/scenes/look-family": 1100,

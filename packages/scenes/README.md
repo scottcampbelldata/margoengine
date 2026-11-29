@@ -298,8 +298,10 @@ edge or a gate), hedgerows and woods grown by the biome view from library trees 
 lanes, mud and woodland floor from Poly Haven ground scans (CC0) at their own repeats, and an overcast late-November
 sky, clouds and weather calibrated to photographs of the area; the haze lies in the boundary layer, thinning by e
 every 500 m over the ground round the subject (`FAULD_HAZE_SCALE_HEIGHT`, the sky fog's `scaleHeight`), so drone views
-look down through thin air. `fauld-crater` stamps the 1944 crater (`era: '1944'`, bare
-marl and gypsum) or the wooded hollow today (`era: 'today'`) into the terrain from its model's heights. Before the blast
+look down through thin air. `fauld-crater` shows the 1944 crater (`era: '1944'`, bare marl and gypsum) dug by physics
+into the filled ridge and settled (`fauldDig` with the ground: EARTH-06's crater, its blocks' secondaries and its
+blanket's rays, drawn by the terrain's GroundChange, cameras and props standing on the changed ground), or the wooded
+hollow today (`era: 'today'`) stamped into the terrain from its model's heights. Before the blast
 (`era: 'before'`, the default) there is no crater: the survey is modern and holds today's hollow, so the disc 200 m round
 the centre is filled with the harmonic surface its edge sets (the Poisson integral, 128 samples of the ground round it),
 easing back into the survey from 160 m, and the farm stands on its ridge. Models, scans and

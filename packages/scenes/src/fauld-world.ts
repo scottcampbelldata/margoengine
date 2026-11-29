@@ -36,6 +36,7 @@ import { textured } from '@margoengine/gltf/textured';
 import { Shadows } from '@margoengine/shadows';
 import { GTAO } from '@margoengine/post/gtao';
 import { DOF } from '@margoengine/dof';
+import { FAULD_BLASTS, fauldDig } from './fauld-dig.js';
 import { libraryMesh } from './library-mesh.js';
 import { libraryParts } from './library-parts.js';
 
@@ -358,6 +359,9 @@ const ring = (c: readonly [number, number], r: number, k = 24) =>
       [c[0] + r * Math.cos((i / k) * 2 * Math.PI), c[1] + r * Math.sin((i / k) * 2 * Math.PI)] as [number, number],
   );
 
+/** Film seconds after the blast at which the 1944 crater is shown: long settled (an hour). */
+const FAULD_SETTLED = 3600;
+
 /** The modern hollow's fill before the blast: its radius and where it eases back into the survey, m, and edge samples. */
 const HOLLOW = { radius: 200, blend: 160, edge: 128 };
 
@@ -407,11 +411,11 @@ export async function layFauldGround(options: FauldGroundOptions): Promise<Fauld
     n = FAULD_SIZE / FAULD_STEP + 1,
     samples = new Float32Array(n * n),
     // Before the blast there was no crater, but OS Terrain 50 is a modern survey and holds today's hollow, about 30 m
-    // deep within 100 m of the centre. Before it, the disc out to HOLLOW.radius is filled with the harmonic surface its
+    // deep within 100 m of the centre (1944's crater is dug into the filled ground by physics). Before today, the disc out to HOLLOW.radius is filled with the harmonic surface its
     // edge sets (the Poisson integral for a disc, HOLLOW.edge samples of the ground round it), eased back into the survey
     // from HOLLOW.blend: the ridge as the ground about it has it, with no farm-sized pit.
     edge =
-      era === 'before'
+      era !== 'today'
         ? Array.from({ length: HOLLOW.edge }, (_, k) => {
             const a = (k / HOLLOW.edge) * 2 * Math.PI;
             return demAt(
@@ -513,19 +517,17 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
     throw new RangeError(`fauld: radius ${radius} is outside 200 to 3,000 metres; pass a radius in that range.`);
   try {
     const demAt = await loadDem(settings.dem ?? join(library, 'dem/os-terrain-50/fauld_sk12_sk23.f32'), signal),
-      // The crater model gives only its heights (the terrain draws the crater, textured like the ground round it).
+      // Today's wooded hollow from its model's heights (the terrain draws it, textured like the ground round it). The
+      // 1944 crater is physics instead: dug below, after the view.
       crater =
-        era === 'before'
+        era !== 'today'
           ? undefined
-          : await libraryMesh(
-              join(library, `margo-library/fauld/crater/crater_inner_${era === '1944' ? '1944' : 'today'}.gltf`),
-              {
-                kind: 'stone',
-                color: [0.5, 0.5, 0.5],
-                maxTriangles: 600000,
-                ...(signal ? { signal } : {}),
-              },
-            );
+          : await libraryMesh(join(library, 'margo-library/fauld/crater/crater_inner_today.gltf'), {
+              kind: 'stone',
+              color: [0.5, 0.5, 0.5],
+              maxTriangles: 600000,
+              ...(signal ? { signal } : {}),
+            });
     const ground = await layFauldGround({
       era,
       seed,
@@ -534,7 +536,8 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
       ...(signal ? { signal } : {}),
     });
     disposers.push(() => ground.dispose());
-    const { world, farm, height } = ground;
+    const { world, farm } = ground;
+    let height = ground.height;
     const sun = sunPath({ latitude: degrees(52.84), dayOfYear: 332, hour: settings.hour ?? sky.hour }),
       preset = PresetScene.attach(engine, {
         ...SCENE_PRESETS[sky.preset],
@@ -606,6 +609,23 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
       ...(signal ? { signal } : {}),
     });
     disposers.push(() => view.dispose());
+    // The fresh crater of 1944, dug by physics into the filled ground and settled: EARTH-06's crater, its blocks landed
+    // on the ground and their secondaries, and the blanket's rays from the landed mass (./fauld-dig.ts). Cameras and
+    // props stand on the changed ground.
+    if (era === '1944') {
+      const base = height,
+        [dig, { GroundChange }] = await Promise.all([
+          fauldDig(FAULD_BLASTS, 9.80665, { height: base }),
+          import('@margoengine/terrain/ground-change'),
+        ]),
+        change = GroundChange.attach(engine, view.terrain, {
+          events: dig.secondaries ? [dig.event, dig.secondaries] : [dig.event],
+          clock: () => FAULD_SETTLED,
+          shadows,
+        });
+      disposers.push(() => change.dispose());
+      height = (x: number, z: number) => base(x, z) + change.sample(x, z, FAULD_SETTLED).change;
+    }
     // The winter haze lies in the boundary layer, not at every height: the sky fog thins by e every 500 m above the
     // ground round the subject (a stable November boundary layer is 100 to 500 m deep; Stull, "An Introduction to
     // Boundary Layer Meteorology", 1988, ch. 12), so the drone shots look down through thin air onto the fields instead

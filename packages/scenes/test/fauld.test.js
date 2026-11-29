@@ -234,11 +234,26 @@ test('regression: before the blast the ground has no crater, though the modern s
     },
     ground = await countryside.layFauldGround({ dem, era: 'before' });
   try {
-    for (const [x, z] of [[0, 0], [40, -30], [-90, 60], [150, 0]])
+    for (const [x, z] of [
+      [0, 0],
+      [40, -30],
+      [-90, 60],
+      [150, 0],
+    ])
       assert.ok(Math.abs(ground.height(x, z) - 120) < 0.5, `the ridge at ${x}, ${z}: ${ground.height(x, z)} m`);
     // Beyond the filled disc the survey is the ground.
     assert.ok(Math.abs(ground.height(400, 0) - dem(FAULD_CENTRE.easting + 400, FAULD_CENTRE.northing)) < 1e-3);
   } finally {
     ground.dispose();
   }
+  // 1944's ground under the physics crater is the same filled ridge: its crater is dug by fauldDig, not the survey's pit.
+  const fresh = await countryside.layFauldGround({ dem, era: '1944' });
+  try {
+    assert.ok(Math.abs(fresh.height(0, 0) - 120) < 0.5, `1944 under its crater: ${fresh.height(0, 0)} m`);
+  } finally {
+    fresh.dispose();
+  }
+  // The blast's releases live with the crater's physics and are the same object through the blast entry.
+  const dig = await import('@margoengine/scenes/fauld-blast');
+  assert.equal(dig.FAULD_BLASTS, blast.FAULD_BLASTS);
 });

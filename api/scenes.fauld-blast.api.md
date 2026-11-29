@@ -215,6 +215,11 @@ export interface FauldDig {
     readonly blocks: number;
 }
 
+export interface FauldDigOptions {
+    readonly height?: (x: number, z: number) => number;
+    readonly smallest?: number;
+}
+
 export type FauldEra = 'before' | '1944' | 'today';
 
 export interface FauldExplosionBlast {
@@ -371,11 +376,6 @@ export function fauldSurge({ height, blasts }: {
 }): Promise<FauldSurgeFlow>;
 
 // Not exported from this entry, but used by the exports above:
-
-interface FauldDigOptions {
-    readonly height?: (x: number, z: number) => number;
-    readonly smallest?: number;
-}
 
 interface FauldMudBlast {
     readonly at: number;

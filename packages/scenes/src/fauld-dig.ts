@@ -10,6 +10,16 @@
 // Fielder and Guest counted in their thousands round Fauld, and the blanket's rays follow the mass they landed with.
 import type { CraterEvent, CratersEvent } from '@margoengine/terrain/ground-change';
 
+/**
+ * The two releases: 3,700 tonnes of bombs, a share of it high explosive, given as 4,000 t of TNT equivalent split
+ * 55 / 45 between two explosions 1.6 s apart (a model choice from the two shocks the witnesses heard), the second
+ * 95 m east of the first along the crater's long axis.
+ */
+export const FAULD_BLASTS = Object.freeze([
+  { at: 0, at_: [-40, 10] as const, tnt: 2.2e6 },
+  { at: 1.6, at_: [55, -15] as const, tnt: 1.8e6 },
+]);
+
 /** The bomb store's depth below the ground, m, and the ground it lay in (waterlogged Mercia Mudstone: wet soft rock, whose walls slump). */
 export const FAULD_STORE = Object.freeze({ depth: 35, ground: 'wetSoftRock' as const });
 

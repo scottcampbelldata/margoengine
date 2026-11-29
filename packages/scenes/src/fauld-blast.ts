@@ -26,7 +26,7 @@ import { PBRInstances } from '@margoengine/gltf/pbr-instancing';
 import type { GroundChange } from '@margoengine/terrain/ground-change';
 import { Water } from '@margoengine/water';
 import { ShallowWaterSurface } from '@margoengine/water/shallow-surface';
-import { FAULD_STORE, type FauldDig, fauldDig } from './fauld-dig.js';
+import { FAULD_BLASTS, FAULD_STORE, type FauldDig, fauldDig } from './fauld-dig.js';
 import { type FauldExplosionFlow, type FauldSound, fauldExplosion } from './fauld-explosion.js';
 import { type FauldMudFlow, fauldMud } from './fauld-mud.js';
 import { type FauldSurgeFlow, fauldSurge } from './fauld-surge.js';
@@ -40,7 +40,7 @@ export {
 } from './fauld-surge.js';
 import { attachFauldWorld, FAULD_PLACES, type FauldWorld, type FauldWorldSettings } from './fauld-world.js';
 
-export { FAULD_STORE, type FauldDig, fauldDig } from './fauld-dig.js';
+export { FAULD_BLASTS, FAULD_STORE, type FauldDig, type FauldDigOptions, fauldDig } from './fauld-dig.js';
 
 export {
   FAULD_CAMERA,
@@ -121,16 +121,6 @@ export interface FauldBlast extends FauldWorld {
    */
   soundtrack(start: number, seconds: number, at?: Vec3): FauldSound;
 }
-
-/**
- * The two releases: 3,700 tonnes of bombs, a share of it high explosive, given as 4,000 t of TNT equivalent split
- * 55 / 45 between two explosions 1.6 s apart (a model choice from the two shocks the witnesses heard), the second
- * 95 m east of the first along the crater's long axis.
- */
-export const FAULD_BLASTS = Object.freeze([
-  { at: 0, at_: [-40, 10] as const, tnt: 2.2e6 },
-  { at: 1.6, at_: [55, -15] as const, tnt: 1.8e6 },
-]);
 
 /** Seconds a landing's dust puff shows, and the most puffs drawn at once (the latest). */
 const PUFF_LIFE = 12,
